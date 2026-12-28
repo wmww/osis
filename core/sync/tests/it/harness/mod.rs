@@ -1346,7 +1346,7 @@ impl World {
         }
     }
 
-    /// At quiet, no party opens, holds a key of or was given what the role commits made give it no right to
+    /// At quiet, no party opens, holds a key of or was given what the role commits made give it no role to
     /// (`ear`): of every entry sent by anyone, by every secret it ever had.
     fn heard(&mut self) {
         std::mem::take(&mut self.net.tapped).iter().for_each(|(w, b)| self.ears.hears(w, b));

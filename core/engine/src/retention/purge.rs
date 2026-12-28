@@ -1,6 +1,6 @@
 //! Purge requests (spec/history.md §8, §2). Every question about one comes down
-//! to two: does it name a delta (`names`), and does it have the right? The right has two readings:
-//! `holds_right` by the role timeline, which what a request drops follows (`stands`,
+//! to two: does it name a delta (`names`), and may it purge it? That has two readings:
+//! `may_purge` by the role timeline, which what a request drops follows (`stands`,
 //! `rejudge_purges`), and `authors_could`, by roles of any validity at any time, for what must not
 //! turn on arrival (`could_stand`). A header never names role parts (`Header::validate`).
 
@@ -64,37 +64,37 @@ fn names(p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
     names_t(p, &Target::of(ch, a, c))
 }
 
-/// Whether a snapshot `who` would write now (author and purge author `who`) holds the right over
-/// held body `(tid, ak)` of `c` (`holds_right` for a snapshot not written yet): `who`'s effective
+/// Whether a snapshot `who` would write now (author and purge author `who`) may purge
+/// held body `(tid, ak)` of `c` (`may_purge` for a snapshot not written yet): `who`'s effective
 /// role on the current grants at the judging time (`State::role_now`), which a stamp above every
 /// held commit's is judged by, the write's own check keeping the last word. A purge-on-replace
 /// cover asks it (`replace::judge`).
-pub(super) fn would_hold_right(st: &State, who: &Tid, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+pub(super) fn may_purge_if_written(st: &State, who: &Tid, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(m) = st.ix.commits.get(c) else { return false };
     let Some(a) = m.aspect(tid, ak).and_then(|ai| m.header.aspects.get(ai)) else { return false };
     Grade::of_role(st.role_now(who, &a.tid)).gives(&super::snapshot::header_fact(m.view.purge_author, a), |x| x == who)
 }
 
-/// Whether commit `pc` (header `p`: a purge request or a snapshot) holds the right over
-/// delta `a` of a commit with header `ch` (spec/history.md §2): a request by its right as the
+/// Whether commit `pc` (header `p`: a purge request or a snapshot) may purge
+/// delta `a` of a commit with header `ch` (spec/history.md §2): a request by its roles as the
 /// walk judges it along the path it states for the thing (admin; write where the delta's
 /// purge-by is `writer`, or `author_or_admin` with the delta's purge author on its path), a
 /// snapshot by its own validity and its author's role at its key. A function of the walk, the
 /// void set and the headers, so any node holding them judges alike, in any arrival order;
 /// `rejudge_purges` follows it when those change.
-pub(super) fn holds_right(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header) -> bool {
-    right_holds(core, p, pc, &a.tid, &a.ak, &super::snapshot::header_fact(ch.purge_author(), a))
+pub(super) fn may_purge(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header) -> bool {
+    may_purge_fact(core, p, pc, &a.tid, &a.ak, &super::snapshot::header_fact(ch.purge_author(), a))
 }
 
-/// `holds_right` over delta `t`.
-fn holds_right_t(core: &Core, p: &Header, pc: &CommitId, t: &Target) -> bool {
-    right_holds(core, p, pc, &t.tid, &t.ak, &t.fact)
+/// `may_purge` over delta `t`.
+fn may_purge_t(core: &Core, p: &Header, pc: &CommitId, t: &Target) -> bool {
+    may_purge_fact(core, p, pc, &t.tid, &t.ak, &t.fact)
 }
 
 /// The role a request (or a snapshot) holds on one `(thing, aspect)` it may drop
 /// deltas of, whatever the delta (spec/history.md §2): admin, write or none. Which deltas it
-/// gives the right over follows from the delta's purge-by and purge author alone (`gives`), so a
-/// right moves only as this does: what the rights table follows (`Rights`).
+/// lets it purge follows from the delta's purge-by and purge author alone (`gives`), so what
+/// it may purge moves only as this does: what the grades table follows (`Grades`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Grade(u8);
 
@@ -123,7 +123,7 @@ impl Grade {
         Grade(b & (Grade::WRITE | Grade::ADMIN))
     }
 
-    /// Whether it gives the right over a delta judged by `f`, `on_path` telling whether a purge
+    /// Whether it lets one purge a delta judged by `f`, `on_path` telling whether a purge
     /// author is on the path it acts along.
     fn gives(self, f: &osis_crdt::Fact, on_path: impl FnOnce(&Tid) -> bool) -> bool {
         self.0 & Grade::ADMIN != 0 || self.0 & Grade::WRITE != 0 && (f.by.writer() || f.purge_author.is_some_and(|a| on_path(&a)))
@@ -153,8 +153,8 @@ fn view_of(core: &State, p: &Header, pc: &CommitId) -> Arc<crate::engine::View> 
 
 /// The grade commit `pc` (header `p`) holds on `(tid, ak)` (spec/history.md §2): none while void;
 /// a snapshot its author's role on `tid` just before its key while its part there is
-/// valid; a request its right as the walk judges its item there along the path it states for
-/// the thing (`judge_right`: a point query over what is held, the request held yet or not; a
+/// valid; a request's as the walk judges its item there along the path it states for
+/// the thing (`judge_request`: a point query over what is held, the request held yet or not; a
 /// writer checks its own before it applies, its split paths opened by the roles secrets it
 /// holds), read through the walk's verdicts on `pc` alone (`held::Timelines::verdicts`).
 pub(crate) fn grade(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak) -> Grade {
@@ -166,11 +166,11 @@ pub(crate) fn grade(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak)
         let at = osis_perm::At::before(Point { ts: p.ts, node: p.author, commit: *pc });
         return if valid { Grade::of_role(core.timelines().role(&osis_base::Actor::Thing(p.author), tid, at)) } else { Grade::default() };
     }
-    // its items on one (thing, aspect) are one request there: one path, one right
+    // its items on one (thing, aspect) are one request there: one path, one grade
     let Some(j) = p.purge.iter().position(|it| it.tid() == tid && it.ak() == ak) else { return Grade::default() };
     let view = view_of(core, p, pc);
     let reading = crate::apply::validity::reading_of(core, pc, p, &view).deltas();
-    match core.timelines().verdicts(pc).paths().judge_right(&reading, crate::apply::validity::request_part(p, j)) {
+    match core.timelines().verdicts(pc).paths().judge_request(&reading, crate::apply::validity::request_part(p, j)) {
         Some(r) => Grade::of(r.admin, r.write),
         None => Grade::default(),
     }
@@ -181,9 +181,9 @@ pub(crate) fn grades(core: &State, p: &Header, pc: &CommitId) -> Vec<Grade> {
     named_aspects(p).iter().map(|(t, ak)| grade(core, p, pc, t, ak)).collect()
 }
 
-/// `holds_right` over a delta on `(tid, ak)` judged by `f`: its grade there gives it, by author
+/// `may_purge` over a delta on `(tid, ak)` judged by `f`: its grade there gives it, by author
 /// where the delta's purge author is on the request's path (a snapshot's: its own author).
-fn right_holds(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak, f: &osis_crdt::Fact) -> bool {
+fn may_purge_fact(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak, f: &osis_crdt::Fact) -> bool {
     grade(core, p, pc, tid, ak).gives(f, |purge_author| {
         if p.kind.is_compaction() {
             return *purge_author == p.author;
@@ -193,28 +193,28 @@ fn right_holds(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak, f: &
 }
 
 /// The writer's check of its own request `pc` (header `p`), built but not applied: each item that
-/// names held deltas must drop one of them by `holds_right`, as a receiver judges it, or the
+/// names held deltas must drop one of them by `may_purge`, as a receiver judges it, or the
 /// request is refused (`Permission` on the item's thing). An item naming none held is written: a
 /// request naming a delta that arrives later is honored then.
 pub(crate) fn check_request(core: &Core, p: &Header, pc: &CommitId) -> Result<()> {
     // a destruction's role is checked as any part's (`write::commit_mutation`)
     for item in p.purge.iter().filter(|i| !i.destroys()) {
-        // the right once per fact, as `apply_request` judges it; `names` skips snapshots, so
+        // asked once per fact, as `apply_request` judges it; `names` skips snapshots, so
         // whether one is held (a compaction, a purge's re-snapshot) never decides
-        let mut rights: BTreeMap<osis_crdt::Fact, bool> = BTreeMap::new();
+        let mut may: BTreeMap<osis_crdt::Fact, bool> = BTreeMap::new();
         for c in named_by(core, item, p.ts) {
             let Some((m, ai)) = core.ix.commits.get(&c).and_then(|m| Some((m, m.aspect(item.tid(), item.ak())?))) else { continue };
             let Some(a) = m.header.aspects.get(ai).filter(|a| names(p, a, &m.header, &c)) else { continue };
-            if *rights.entry(super::snapshot::header_fact(m.view.purge_author, a)).or_insert_with(|| holds_right(core, p, pc, a, &m.header)) {
+            if *may.entry(super::snapshot::header_fact(m.view.purge_author, a)).or_insert_with(|| may_purge(core, p, pc, a, &m.header)) {
                 break;
             }
         }
         // a commit forgotten here whose copies a held snapshot carries: judged by its name, as by
         // its header (`names`)
         for t in core.forgotten_on(item.tid(), item.ak()).into_iter().filter(|t| reaches(item, t) && names_t(p, t)) {
-            rights.entry(t.fact).or_insert_with(|| holds_right_t(core, p, pc, &t));
+            may.entry(t.fact).or_insert_with(|| may_purge_t(core, p, pc, &t));
         }
-        if !rights.is_empty() && !rights.values().any(|r| *r) {
+        if !may.is_empty() && !may.values().any(|r| *r) {
             return Err(Error::Permission { tid: *item.tid(), needs: osis_base::Role::Admin });
         }
     }
@@ -223,11 +223,11 @@ pub(crate) fn check_request(core: &Core, p: &Header, pc: &CommitId) -> Result<()
 
 /// Whether request `pc` (header `p`) drops delta `a` of commit `c` (header `ch`).
 pub(crate) fn stands(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
-    names(p, a, ch, c) && holds_right(core, p, pc, a, ch)
+    names(p, a, ch, c) && may_purge(core, p, pc, a, ch)
 }
 
-/// Whether a request with header `p` is signed by ones that could ever hold the right over delta
-/// `a` of a commit with header `ch`: `holds_right` with roles of any validity at any time, so held
+/// Whether a request with header `p` is signed by ones that could ever purge delta
+/// `a` of a commit with header `ch`: `may_purge` with roles of any validity at any time, so held
 /// inputs only widen it.
 fn authors_could(core: &crate::engine::State, p: &Header, tid: &Tid, f: &osis_crdt::Fact) -> bool {
     let held = &core.ix.held;
@@ -242,19 +242,19 @@ fn authors_could(core: &crate::engine::State, p: &Header, tid: &Tid, f: &osis_cr
 }
 
 /// Whether a request with header `p` names delta `a` of commit `c` (header `ch`), signed by ones
-/// that could ever hold the right.
+/// that could ever purge it.
 fn could_stand(core: &crate::engine::State, p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
     names(p, a, ch, c) && authors_could(core, p, &a.tid, &super::snapshot::header_fact(ch.purge_author(), a))
 }
 
-/// Whether snapshot `s` may stand for body `(tid, ak)` of `c`: its purge author holds the right over it
-/// (`holds_right`; spec/history.md §2). Without it the snapshot still carries the body's live
+/// Whether snapshot `s` may stand for body `(tid, ak)` of `c`: its purge author may purge it
+/// (`may_purge`; spec/history.md §2). Without it the snapshot still carries the body's live
 /// writes and leaves it may-hold, but no node drops it for this snapshot. Either class (a memory
 /// delta's purge-by is `writer`).
-pub(crate) fn snapshot_right(core: &State, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+pub(crate) fn snapshot_may_purge(core: &State, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let (Some(sm), Some(m)) = (core.ix.commits.get(s), core.ix.commits.get(c)) else { return false };
     let Some(a) = m.aspect(tid, ak).and_then(|ai| m.header.aspects.get(ai)) else { return false };
-    holds_right(core, &sm.header, s, a, &m.header)
+    may_purge(core, &sm.header, s, a, &m.header)
 }
 
 /// Whether held commit `m` keeps its header under a unit whose things `on` says, for good
@@ -265,14 +265,14 @@ pub(crate) fn lasting(core: &State, m: &crate::engine::Meta, on: &dyn Fn(&Tid) -
     m.header.aspects.iter().enumerate().any(|(ai, a)| (m.stripped(ai) || (m.is_dropped(ai) && !m.dropped_invalid(ai))) && on(&a.tid) && super::history::permanent(core, &m.header, a))
 }
 
-/// Whether request `pc` (header `p`) holds the right over no delta it could name, by the role
+/// Whether request `pc` (header `p`) may purge no delta it could name, by the role
 /// timeline now (spec/history.md §2: an invalid request purges nothing): on no item's thing does
-/// it hold write, which every right needs. Forgetting such a request changes no read
-/// (`Engine::forgettable`); a re-grant giving it the right back brings it again as any forgotten
+/// it hold write, which every purge needs. Forgetting such a request changes no read
+/// (`Engine::forgettable`); a re-grant giving it the role back brings it again as any forgotten
 /// commit.
 pub(crate) fn drops_nothing(core: &Core, pc: &CommitId, p: &Header) -> bool {
     let widest = osis_crdt::Fact::new(osis_base::PurgeBy::Writer, p.author, false);
-    p.purge.iter().all(|item| !right_holds(core, p, pc, item.tid(), item.ak(), &widest))
+    p.purge.iter().all(|item| !may_purge_fact(core, p, pc, item.tid(), item.ak(), &widest))
 }
 
 /// The requests in a list record: their IDs back to back.
@@ -352,8 +352,8 @@ pub(crate) fn purged_by(j: &mut Judge<'_, '_>, ch: &Header, c: &CommitId, ai: us
     Ok(requests.iter().filter(|(pc, p)| stands(j.st(), p, pc, a, ch, c)).min_by_key(|(pc, p)| (p.ts, *pc)).map(|x| x.0))
 }
 
-/// The held purge requests whose right may rest on `node` standing on `things`: signed by it or a
-/// possible writer of it (the right by author runs author, purge author, thing), on one of `things` or on
+/// The held purge requests whose roles may rest on `node` standing on `things`: signed by it or a
+/// possible writer of it (a purge by its author runs author, purge author, thing), on one of `things` or on
 /// a thing one of them may write. A role elsewhere on the path may stay, so the class falling on the
 /// request's own thing does not say. Listing one more costs its bytes only.
 pub(crate) fn requests_resting_on(core: &Core, node: &Tid, things: &BTreeSet<Tid>) -> Vec<CommitId> {
@@ -378,27 +378,27 @@ pub(crate) fn known_purged(j: &mut Judge<'_, '_>, ch: &Header, c: &CommitId, ai:
     Ok(purged_by(j, ch, c, ai)?.is_some())
 }
 
-/// The rights table's place in the fixed order: with validity, whose flags a compaction
+/// The grades table's place in the fixed order: with validity, whose flags a compaction
 /// snapshot's grade reads, its acts after validity's in each pass (`validity::rejudge_all`).
 pub(crate) const STRATUM: u8 = crate::apply::validity::STRATUM;
 
-/// The rights table (`Tables::rights`): each held commit's grades on the aspects its purge items
+/// The grades table (`Tables::grades`): each held commit's grades on the aspects its purge items
 /// name (`grades`; none for a commit naming none). The held state its acts keep is the grades
-/// each request's purges were last judged by (`Meta::rights`, persisted with its validity), so an
-/// open finds them as they were and acts on no right that did not move.
-pub(crate) type Rights = osis_base::memo::Verdicts<CommitId, Vec<Grade>>;
+/// each request's purges were last judged by (`Meta::grades`, persisted with its validity), so an
+/// open finds them as they were and acts on no grade that did not move.
+pub(crate) type Grades = osis_base::memo::Verdicts<CommitId, Vec<Grade>>;
 
-/// A new rights table, its subjects the held commits.
-pub(crate) fn rights_table(commits: &crate::engine::Commits) -> Rights {
-    osis_base::memo::Verdicts::new("purge rights", STRATUM, commits.feed(), commits.removals())
+/// A new grades table, its subjects the held commits.
+pub(crate) fn grades_table(commits: &crate::engine::Commits) -> Grades {
+    osis_base::memo::Verdicts::new("purge grades", STRATUM, commits.feed(), commits.removals())
 }
 
 /// Held commit `id`'s grades (`grades`): its header, the indexes its reading reads and the
 /// walk's verdicts on it, each stamped.
-fn judge_rights(st: &State, id: &CommitId) -> Vec<Grade> {
+fn judge_grades(st: &State, id: &CommitId) -> Vec<Grade> {
     let Some(m) = st.ix.commits.get(id).filter(|m| m.view.purges) else { return Vec::new() };
     // scale checks: judged only as what it reads moves
-    osis_base::costs::count("purge rights: judged", 1);
+    osis_base::costs::count("purge grades: judged", 1);
     grades(st, &m.header, id)
 }
 
@@ -406,17 +406,17 @@ fn judge_rights(st: &State, id: &CommitId) -> Vec<Grade> {
 /// (or was never judged here), that aspect's purges are judged again (`rejudge_purges`), each
 /// once, and the grades noted as acted on. `act` false (an open rebuilding its index, whose
 /// purges are as the commit records keep them) notes them alone.
-pub(crate) fn settle_rights(tx: &mut Tx<'_>, act: bool, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
-    let news = crate::engine::tables::judged(tx, |c| &mut c.tables.rights, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge_rights(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.rights() == v.as_slice()));
+pub(crate) fn settle_grades(tx: &mut Tx<'_>, act: bool, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+    let news = crate::engine::tables::judged(tx, |c| &mut c.tables.grades, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge_grades(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.grades() == v.as_slice()));
     let mut aspects: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     for (pc, now) in news {
         let Some(m) = tx.core.ix.commits.get(&pc) else { continue };
-        let was = m.rights();
+        let was = m.grades();
         aspects.extend(named_aspects(&m.header).into_iter().enumerate().filter(|(i, _)| was.get(*i) != now.get(*i)).map(|x| x.1));
-        tx.core.ix.commits.update(&pc, |m| m.set_rights(now));
+        tx.core.ix.commits.update(&pc, |m| m.set_grades(now));
     }
     if act {
-        osis_base::costs::count("purge rights: aspects judged again", aspects.len() as u64);
+        osis_base::costs::count("purge grades: aspects judged again", aspects.len() as u64);
         for (tid, ak) in aspects {
             rejudge_purges(tx, &tid, &ak, changed)?;
         }
@@ -447,7 +447,7 @@ pub(crate) fn rejudge_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Ti
 }
 
 /// The held requests with an item on one aspect, asked per delta in one walk of it. Those by name
-/// wait under the commit they name. For the others, naming the aspect, a request's right is the same
+/// wait under the commit they name. For the others, naming the aspect, what a request may purge is the same
 /// for every delta of one fact, and the newest standing reaches every delta any of them does. So a
 /// walk costs the aspect's length, plus the requests per fact met, whatever their number.
 struct AspectRequests {
@@ -492,12 +492,12 @@ impl AspectRequests {
 
     /// `standing` over delta `t`.
     fn standing_t(&mut self, core: &Core, t: &Target) -> Option<CommitId> {
-        let by_name = self.named.get(&(t.ts, t.src.clone())).into_iter().flatten().find(|(pc, p)| t.ts < p.ts && holds_right_t(core, p, pc, t));
+        let by_name = self.named.get(&(t.ts, t.src.clone())).into_iter().flatten().find(|(pc, p)| t.ts < p.ts && may_purge_t(core, p, pc, t));
         if let Some((pc, _)) = by_name {
             return Some(*pc);
         }
         let wide = &self.wide;
-        let newest = self.newest.entry(t.fact).or_insert_with(|| wide.iter().filter(|(pc, p)| holds_right_t(core, p, pc, t)).map(|(pc, p)| (p.ts, *pc)).max());
+        let newest = self.newest.entry(t.fact).or_insert_with(|| wide.iter().filter(|(pc, p)| may_purge_t(core, p, pc, t)).map(|(pc, p)| (p.ts, *pc)).max());
         newest.filter(|n| t.ts < n.0).map(|n| n.1)
     }
 }
@@ -588,7 +588,7 @@ pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut 
 /// The copies the held valid snapshots of `(tid, ak)` carry of commits this node holds no header
 /// of (forgotten under their author's cover, or never received), judged by those snapshots'
 /// `Facts` and the copies' stamps (spec/history.md §8 Purge, spec/crdt.md §8): where a held
-/// request names one and holds the right over it by the join of what they state of it,
+/// request names one and may purge it by the join of what they state of it,
 /// its copies' writes are gone (`Owned::Dots`, the only such entries on a list: a held
 /// delta's writes go on by its own range). Judged whole again on each call, so one no request
 /// takes any more leaves the list, its carriers kept as their leftovers as on any fall
@@ -703,9 +703,9 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
 /// only on deltas no write of which the state holds) changes nothing, so it asks for no snapshot.
 pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Option<&BTreeSet<usize>>, purged: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     for item in items(h, ais) {
-        // one that is not by name asks of every delta: the right once per fact, so a request with
+        // one that is not by name asks of every delta: asked once per fact, so a request with
         // none costs a look per delta
-        let mut rights: BTreeMap<osis_crdt::Fact, bool> = BTreeMap::new();
+        let mut may: BTreeMap<osis_crdt::Fact, bool> = BTreeMap::new();
         let (mut held, mut stood) = (BTreeSet::new(), false);
         for c in named_by(tx.core, item, h.ts) {
             let core = &*tx.core;
@@ -713,7 +713,7 @@ pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Opt
             let Some(a) = m.header.aspects.get(ai) else { continue };
             // applied here: held, or dropped as covered (its writes in the state through its cover)
             let applied = m.view.kind.has_own_writes() && (!m.body_gone(ai) || m.dropped(ai).is_some_and(|d| d.as_cover()));
-            if !(matches!(item, PurgeItem::Commit { .. }) || *rights.entry(super::snapshot::header_fact(m.view.purge_author, a)).or_insert_with(|| holds_right(core, h, id, a, &m.header))) {
+            if !(matches!(item, PurgeItem::Commit { .. }) || *may.entry(super::snapshot::header_fact(m.view.purge_author, a)).or_insert_with(|| may_purge(core, h, id, a, &m.header))) {
                 continue;
             }
             let brings = may_bring_back(tx, &c, ai)?;
@@ -824,8 +824,8 @@ impl Engine {
     }
 
     /// Whether a held request names a delta of `parts` of `c` and does not drop it, signed by one
-    /// that could ever hold the right: a delete that took the body at a peer may be that request's,
-    /// not its keep bounds' (spec/sync-judgement.md §4). A request no author ever had the right for took
+    /// that could ever purge it: a delete that took the body at a peer may be that request's,
+    /// not its keep bounds' (spec/sync-judgement.md §4). A request no author ever had the role for took
     /// nothing: a plain writer's aspect-wide one must not reopen every delete on the aspect.
     pub fn named_by_a_fallen_purge(&mut self, c: &CommitId, parts: &[usize]) -> Result<bool> {
         let c = *c;
@@ -834,7 +834,7 @@ impl Engine {
             for ai in parts {
                 let Some(a) = h.aspects.get(*ai) else { continue };
                 let requests = requests_on(&mut Judge::of(tx), a, &h, &c)?;
-                if requests.iter().any(|(pc, p)| could_stand(tx.core, p, a, &h, &c) && !holds_right(tx.core, p, pc, a, &h)) {
+                if requests.iter().any(|(pc, p)| could_stand(tx.core, p, a, &h, &c) && !may_purge(tx.core, p, pc, a, &h)) {
                     return Ok(true);
                 }
             }

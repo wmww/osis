@@ -1,10 +1,10 @@
-//! Hand worlds of purge requests' rights and own covers, each read by `Paths` and by the model (`agree`), with the
+//! Hand worlds of purge requests' roles and own covers, each read by `Paths` and by the model (`agree`), with the
 //! reading asserted. What a request names, and so what is purged, is the engine's (`retention::purge`).
 //! spec/history.md §2 Holding a role, §11 Destruction; spec/validity.md §2.4 Own cover.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{agree, all, as_known, model_cid, walk};
-use osis_perm::paths::{Content, Right};
+use osis_perm::paths::{Content, RequestRoles};
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Write};
 
@@ -17,18 +17,18 @@ fn base() -> World {
     w
 }
 
-/// The walk's right of request `q` at view `v`, once it agrees with the model there.
+/// The walk's roles of request `q` at view `v`, once it agrees with the model there.
 #[track_caller]
-fn right(w: &World, v: &View, q: Id) -> Right {
+fn request_roles(w: &World, v: &View, q: Id) -> RequestRoles {
     agree(w, v);
     let w = as_known(w, v);
     let (inp, p) = walk(&w, v);
-    p.right(&inp.ids[&q]).unwrap()
+    p.request_roles(&inp.ids[&q]).unwrap()
 }
 
-const NONE: Right = Right { admin: false, write: false };
-const ADMIN: Right = Right { admin: true, write: false };
-const BOTH: Right = Right { admin: true, write: true };
+const NONE: RequestRoles = RequestRoles { admin: false, write: false };
+const ADMIN: RequestRoles = RequestRoles { admin: true, write: false };
+const BOTH: RequestRoles = RequestRoles { admin: true, write: true };
 
 /// Whether model content `i` shows in the walk at view `v` (valid, or a copy), once it agrees.
 #[track_caller]
@@ -48,7 +48,7 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     w.content(B, 2, &[A], T1);
     let by_w = w.request(W, 3, &[], T1, Names::Aspect);
     let by_b = w.request(B, 4, &[A], T1, Names::Aspect);
-    assert_eq!((right(&w, &all(&w, &[]), by_w), right(&w, &all(&w, &[]), by_b)), (Right { admin: false, write: true }, BOTH));
+    assert_eq!((request_roles(&w, &all(&w, &[]), by_w), request_roles(&w, &all(&w, &[]), by_b)), (RequestRoles { admin: false, write: true }, BOTH));
 }
 
 // spec/history.md §2 Holding a role: a revoked author's backdated request by whole aspect, and its
@@ -61,16 +61,16 @@ fn a_revoked_authors_backdated_request_or_destruction_takes_nothing() {
         let q = w.request(X, 5, &[A], T1, names);
         let r = w.grant(H, 6, &[], A, X, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert_eq!(right(&w, &all(&w, &trust), q), NONE, "{names:?} {trust:?}");
+            assert_eq!(request_roles(&w, &all(&w, &trust), q), NONE, "{names:?} {trust:?}");
         }
         w.edit(r, |k| k.listing(Set::from([q])));
-        assert!(right(&w, &all(&w, &[r]), q).admin, "{names:?}");
+        assert!(request_roles(&w, &all(&w, &[r]), q).admin, "{names:?}");
     }
 }
 
 // spec/history.md §11 Destruction: a destruction is judged as any request: Z, admin of T1 by
 // H's direct grant (or of A), destroys T1 at 4; H's revoke of Z from that grant at 6, listing
-// nothing, takes its right, as it would from a hostile party's backdated destruction made after the
+// nothing, takes its roles, as it would from a hostile party's backdated destruction made after the
 // revoke (one held set); listed by the revoke it stands.
 #[test]
 fn a_destruction_falls_with_a_later_cut_as_any_request() {
@@ -83,10 +83,10 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
         let q = w.request(Z, 4, path, T1, Names::Destroy);
         let r = w.grant(H, 6, at, grant, Z, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert_eq!(right(&w, &all(&w, &trust), q), NONE, "{on_thing} {trust:?}");
+            assert_eq!(request_roles(&w, &all(&w, &trust), q), NONE, "{on_thing} {trust:?}");
         }
         w.edit(r, |k| k.listing(Set::from([q])));
-        assert_eq!(right(&w, &all(&w, &[r]), q), ADMIN, "{on_thing}");
+        assert_eq!(request_roles(&w, &all(&w, &[r]), q), ADMIN, "{on_thing}");
     }
 }
 
@@ -142,7 +142,7 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
 }
 
 // spec/history.md §2, spec/validity.md §1.7: a request the revoke does not name is kept by the word of one who holds the role: an
-// admin's keeps both rights, a writer's the writer's.
+// admin's keeps both roles, a writer's the writer's.
 #[test]
 fn a_request_is_kept_by_a_vouch_as_far_as_its_writer_could() {
     for (by, path, want) in [(B, &[A][..], (true, true)), (W, &[], (false, true))] {
@@ -150,30 +150,30 @@ fn a_request_is_kept_by_a_vouch_as_far_as_its_writer_could() {
         w.content(H, 2, &[A], T1);
         let q = w.request(X, 4, &[A], T1, Names::Aspect);
         let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-        assert_eq!(right(&w, &all(&w, &[r]), q), NONE);
+        assert_eq!(request_roles(&w, &all(&w, &[r]), q), NONE);
         w.vouch(by, 7, path, T1, r, &[q]);
-        assert_eq!(right(&w, &all(&w, &[r]), q), Right { admin: want.0, write: want.1 });
+        assert_eq!(request_roles(&w, &all(&w, &[r]), q), RequestRoles { admin: want.0, write: want.1 });
     }
 }
 
 // ---- the walk's own ----
 
-// spec/history.md §11 Destruction (spec/history.md §2): a destruction holds the `admin` right
+// spec/history.md §11 Destruction (spec/history.md §2): a destruction holds admin
 // alone: a writer's holds nothing; an admin's holds admin.
 #[test]
 fn a_destruction_by_a_writer_takes_nothing() {
     let mut w = base();
     w.content(W, 2, &[], T1);
     let by_w = w.request(W, 3, &[], T1, Names::Destroy);
-    assert_eq!(right(&w, &all(&w, &[]), by_w), NONE);
+    assert_eq!(request_roles(&w, &all(&w, &[]), by_w), NONE);
     let mut w = base();
     w.content(W, 2, &[], T1);
     let by_b = w.request(B, 3, &[A], T1, Names::Destroy);
-    assert_eq!(right(&w, &all(&w, &[]), by_b), ADMIN);
+    assert_eq!(request_roles(&w, &all(&w, &[]), by_b), ADMIN);
 }
 
 // spec/validity.md §1.4 Strikes: each revoke asks for itself: one dated between a request and a revoke that does not
-// list it, and listing it, gives it no right back.
+// list it, and listing it, gives it no role back.
 #[test]
 fn a_backdated_cut_listing_a_request_answers_no_later_one() {
     let mut w = World::new(&[(H, A), (A, T1)]);
@@ -181,9 +181,9 @@ fn a_backdated_cut_listing_a_request_answers_no_later_one() {
     w.content(H, 2, &[A], T1);
     let q = w.request(X, 3, &[A], T1, Names::Aspect);
     w.grant(H, 9, &[], A, X, Gone, &[]);
-    assert_eq!(right(&w, &all(&w, &[]), q), NONE);
+    assert_eq!(request_roles(&w, &all(&w, &[]), q), NONE);
     w.grant(H, 5, &[], A, X, Gone, &[q]);
-    assert_eq!(right(&w, &all(&w, &[]), q), NONE);
+    assert_eq!(request_roles(&w, &all(&w, &[]), q), NONE);
     super::every_order(&w);
 }
 

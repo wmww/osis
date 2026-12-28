@@ -10,7 +10,7 @@
 //! - **The log** (`Log`): the role commits made, read in the clear, replayed by a few lines of their own.
 //! - **Judged**: a party opens a content part, or holds a key by which it could, only where the log has it
 //!   reading the thing at some time since the part or key was made, and, where its grant gave no history, from
-//!   before it. Who made a key, or wrote, and by what right, is no matter.
+//!   before it. Who made a key, or wrote, and by what role, is no matter.
 //! - **Served** (`Ears::served`): a party is taken to hold a role on a thing only while the log, as far as whoever
 //!   takes it so had heard it, gives it that role in one whole reading.
 //! - **Excused** (`Log::excused`): the windows of issues/revoked-party-reads-until-actors-rotate.md, and no
@@ -384,7 +384,7 @@ impl Ears {
         true
     }
 
-    /// Finds what each party opens by now, and says what of it, or of what it holds, the log gives it no right to.
+    /// Finds what each party opens by now, and says what of it, or of what it holds, the log gives it no role to.
     pub fn listen(&mut self) -> Vec<String> {
         self.try_all();
         if let Some((a, b)) = self.hand {
@@ -759,7 +759,7 @@ impl Log {
         }
         let by: BTreeSet<Actor> = [Actor::Thing(o.by)].into();
         let mut why = None;
-        // the readings its writer may have written in; one no reading gives the right, in any
+        // the readings its writer may have written in; one no reading gives the role, in any
         let sides = self.readings(&o.by);
         let wrote = |side: &Option<Tid>| self.replay(*side, o.ts, |_, _| ()).role(&by, &o.on).is_some_and(|x| x.role >= Role::Write);
         let some = sides.iter().any(wrote);

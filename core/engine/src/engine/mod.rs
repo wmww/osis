@@ -811,16 +811,16 @@ impl Core {
         }
     }
 
-    /// Whether a validity verdict, a purge right or how far a path is judged may be due for `rejudged`
-    /// (`apply::validity::Table`, `retention::purge::Rights`).
+    /// Whether a validity verdict, whether a request may purge, or how far a path is judged may be due for `rejudged`
+    /// (`apply::validity::Table`, `retention::purge::Grades`).
     pub fn stale(&self) -> bool {
-        self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.rights.as_ref().is_some_and(|t| t.may_be_due())
+        self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.grades.as_ref().is_some_and(|t| t.may_be_due())
     }
 
     /// `stale`, but for verdicts that read a thing's keys as they wait to be read again (`memo::Cutoff`),
     /// which no transaction does: judged once they are.
     pub fn moved_again(&self) -> bool {
-        self.tables.validity.as_ref().is_some_and(|t| t.moved()) || self.tables.rights.as_ref().is_some_and(|t| t.moved())
+        self.tables.validity.as_ref().is_some_and(|t| t.moved()) || self.tables.grades.as_ref().is_some_and(|t| t.moved())
     }
 
     /// Notes that the running transaction writes the state of `k` (evicted on rollback).

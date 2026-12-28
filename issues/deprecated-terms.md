@@ -8,7 +8,6 @@ One job, with nothing else in flight, no behaviour changed. The words: notes/ter
 ## To rename
 | Old | New | Where |
 |---|---|---|
-| **purge right**, **right holder** | who **may purge** | `holds_right`, `judge_right`, comments, roles-model |
 | **kept history**, **keep at least**, **compaction snapshot**, **role-class**, **examined again** | **accessible history**, **keep bound**, **snapshot**, **role part**, **judged again** | comments, tests |
 | **parked** for a commit ahead of the clock | **pending**; parked is what this build cannot read | engine tests |
 | **epoch**, **keyset** | **key** | comments, test names |

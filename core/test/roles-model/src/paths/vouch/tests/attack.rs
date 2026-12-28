@@ -85,12 +85,12 @@ fn a_purge_kept_back_falls_with_the_friend_who_named_it() {
     let (mut f, g) = team(&[ALICE, BOB, CAROL, ERIN]);
     let purge = f.w.push(BOB, 3, &[], A, Kind::Purge { names: Names::Aspect });
     let rb = f.w.grant(CAROL, 5, &[], A, BOB, Out, &[g[1], purge]);
-    let right = |f: &Facts, how| judge(&f.w, &rules(how), &View::all(&f.w)).rights.get(&purge).copied().unwrap_or_default();
-    assert!(right(&f, RULE).admin);
+    let request_roles = |f: &Facts, how| judge(&f.w, &rules(how), &View::all(&f.w)).requests.get(&purge).copied().unwrap_or_default();
+    assert!(request_roles(&f, RULE).admin);
     let ra = f.w.grant(ALICE, 8, &[], A, CAROL, Out, &[g[2], rb]);
-    assert!(!right(&f, RULE).admin && right(&f, LAST).admin);
+    assert!(!request_roles(&f, RULE).admin && request_roles(&f, LAST).admin);
     f.vouch(ERIN, 9, &[], A, ra, &[purge]);
-    assert!(right(&f, RULE).admin && right(&f, RULE).write);
+    assert!(request_roles(&f, RULE).admin && request_roles(&f, RULE).write);
 }
 /// Without a new act: Bob lets Carol in again and leaves. Each side then has Carol in and Bob out, yet the two read what Carol
 /// did meanwhile apart, and the fork is open.

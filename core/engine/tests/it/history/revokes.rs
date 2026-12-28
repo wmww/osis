@@ -135,7 +135,7 @@ fn a_write_in_an_undone_entry_shows_only_where_a_snapshot_carries_it() {
     }
 }
 
-// spec/history.md §11 Destruction: judged as any request: it falls with its author's right. The
+// spec/history.md §11 Destruction: judged as any request: it falls with its author's role. The
 // rest of the revoke, which waited on the destroyed thing where it came late, joins then
 // (spec/commits.md §4 Judged again).
 #[test]

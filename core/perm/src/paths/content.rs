@@ -6,7 +6,7 @@ use super::judge::{Asks, Class};
 use super::look::Look;
 use super::parts::{Key, Parts};
 use super::path::shape;
-use super::{Changed, Commit, Content, DeltaClass, PartKind, Right};
+use super::{Changed, Commit, Content, DeltaClass, PartKind, RequestRoles};
 use crate::graph::Records;
 use crate::types::{CommitList, WriteId};
 use osis_base::{Ak, CommitId, Actor, Role, Tid, Ts};
@@ -199,13 +199,13 @@ impl<S: Store> Facts<S> {
         Fact { id, ts: c.ts, author: c.author, pos: Key::start(c.ts), on: p.on, aspect: d.aspect.clone(), needs: d.needs, class, hops: sh.hops, well: sh.well && purge_author }
     }
 
-    /// The right part `ix` of `c`, a purge request, holds over the held set, held or not (`None`
+    /// The roles part `ix` of `c`, a purge request, holds over the held set, held or not (`None`
     /// where it is no request).
-    pub(super) fn judge_right(&self, tl: &Look<'_>, c: &Commit, ix: u32) -> Option<Right> {
+    pub(super) fn judge_request(&self, tl: &Look<'_>, c: &Commit, ix: u32) -> Option<RequestRoles> {
         let p = c.parts.get(usize::try_from(ix).ok()?)?;
         let PartKind::Delta(d) = &p.kind else { return None };
         let f = Self::fact(&tl.p.records, c, WriteId(c.id, ix), p, d);
-        matches!(f.class, FactClass::Purge(_)).then(|| self.right_fact(tl, &f))
+        matches!(f.class, FactClass::Purge(_)).then(|| self.roles_of_request(tl, &f))
     }
 
     /// The verdict part `ix` of `c` has as a delta of the held set, held or not (a point query,
@@ -426,26 +426,26 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    // ---- a purge request's right (spec/history.md §2 Holding a role), by point query ----
+    // ---- a purge request's roles (spec/history.md §2 Holding a role), by point query ----
 
-    /// The right request `q` holds: admin, and write, each as a delta of it needing that role is valid; a
+    /// The roles request `q` holds: admin, and write, each as a delta of it needing that role is valid; a
     /// destruction, a closing part, admin alone, where it stands (spec/history.md §11 Destruction).
-    fn right_fact(&self, tl: &Look<'_>, q: &Fact) -> Right {
+    fn roles_of_request(&self, tl: &Look<'_>, q: &Fact) -> RequestRoles {
         match q.class {
             FactClass::Purge(true) => {
                 // one not held (a writer's check of its own): its path gives admin before it
                 let admin = if tl.p.part(&q.id).is_some() { tl.applies(&q.id) } else { q.well && tl.upheld(&q.hops, q.pos, &Asks { names: &[], on: q.on, role: Role::Admin, class: Class::Asked }) };
-                Right { admin, write: false }
+                RequestRoles { admin, write: false }
             }
-            FactClass::Purge(false) => Right { admin: self.by_path(tl, q, Role::Admin), write: self.by_path(tl, q, Role::Write) },
-            _ => Right::default(),
+            FactClass::Purge(false) => RequestRoles { admin: self.by_path(tl, q, Role::Admin), write: self.by_path(tl, q, Role::Write) },
+            _ => RequestRoles::default(),
         }
     }
 
-    /// A held request's right, judged now (a point query along its path).
-    pub(super) fn right_of(&self, tl: &Look<'_>, id: &WriteId) -> Option<Right> {
+    /// A held request's roles, judged now (a point query along its path).
+    pub(super) fn request_roles(&self, tl: &Look<'_>, id: &WriteId) -> Option<RequestRoles> {
         let q = self.store.get(id).filter(|q| matches!(q.class, FactClass::Purge(_)))?;
-        Some(self.right_fact(tl, &q))
+        Some(self.roles_of_request(tl, &q))
     }
 
     /// The own covers that a lowering among `parts` (whose status changed) lists, by its author:

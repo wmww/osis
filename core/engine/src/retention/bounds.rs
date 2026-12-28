@@ -894,7 +894,7 @@ impl Engine {
     /// §1): its keep-at-least bound on this node's clock (`part_keep`; a local drop changes only
     /// this node's reads, which follow its clock; deleting it at peers waits `MAX_DRIFT` more,
     /// `Dropped::peer_delete_from`). Out of history nothing promises to keep it, so the cover's writer
-    /// need not hold the purge right.
+    /// need not be one that may purge.
     pub fn drop_from(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<u64> {
         let (c, tid, ak) = (*c, *tid, ak.clone());
         self.read(|tx| part_keep(tx, &c, &tid, &ak))

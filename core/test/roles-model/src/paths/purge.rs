@@ -419,7 +419,7 @@ fn named(w: &World, q: Id, d: Id) -> bool {
         }
 }
 
-/// Whether `q`'s right (admin, write) reaches `d`: the members of `d`'s purge-by set it holds.
+/// Whether `q`'s roles (admin, write) reach `d`: the members of `d`'s purge-by set it holds.
 fn reaches(w: &World, q: Id, d: Id, admin: bool, write: bool) -> bool {
     if matches!(w.commits[q].kind, Kind::Purge { names: Names::Destroy }) {
         return admin;
@@ -433,7 +433,7 @@ fn reaches(w: &World, q: Id, d: Id, admin: bool, write: bool) -> bool {
             })
 }
 
-/// A store that cannot judge acts on a request that could hold the right (spec/history.md §2
+/// A store that cannot judge acts on a request that could ever purge (spec/history.md §2
 /// Could ever purge): each grant of its path a record grant or set at `r` or above by some held
 /// grant write, whatever its validity.
 pub fn could_hold(w: &World, held: &Set, q: Id, r: Role) -> bool {
@@ -525,7 +525,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
         if !rd.purged.is_subset(&req) {
             st.fail("purge safety", i, format!("node {n}: purged {:?}, wanted at most {req:?}", rd.purged));
         }
-        // a store that cannot judge would have acted on every request that holds the right
+        // a store that cannot judge would have acted on every request that may purge
         for &d in &rd.purged {
             st.count("could hold");
             let need = |q: Id| if w.commits[d].purge_by == PurgeBy::Admin || matches!(w.commits[q].kind, Kind::Purge { names: Names::Destroy }) { Role::Admin } else { Role::Write };

@@ -1,10 +1,10 @@
 //! Purge on replace (spec/history.md §4): no bound of its own, only the principle's one drop. A
 //! held body out of history (a purge-on-replace body once replaced) that a held valid snapshot
-//! covers goes as covered at every node, the snapshot's writer holding the purge right over it or
-//! not; a writer holding a replaced purge-on-replace body that no snapshot holding the right
-//! covers writes one, unless its own would hold no right either and another held cover already
+//! covers goes as covered at every node, whether the snapshot's writer may purge it or
+//! not; a writer holding a replaced purge-on-replace body that no snapshot which may purge it
+//! covers writes one, unless its own may not purge it either and another held cover already
 //! drops it, so the body goes there at once and everywhere else when that snapshot arrives: the
-//! right holders' covers keep the promise. A node without write writes none and drops only under
+//! covers of those who may purge keep the promise. A node without write writes none and drops only under
 //! a writer's snapshot.
 //!
 //! One verdict per aspect (`judge`, a table of stratum 5 over the aspects with commits purged
@@ -27,18 +27,18 @@ use std::collections::{BTreeMap, BTreeSet};
 /// A part: its commit and index.
 type Part = (CommitId, usize);
 
-/// The held valid snapshot of `(tid, ak)` that covers held body `c`, holding the right over it
-/// when `right`, latest first (spec/history.md §5 Covered; of two covered-equal snapshots only the
+/// The held valid snapshot of `(tid, ak)` that covers held body `c`, and may purge it
+/// when `may_purge`, latest first (spec/history.md §5 Covered; of two covered-equal snapshots only the
 /// lower ID covers, spec/sync-compaction.md §1), never another node's own cover at a revoke
 /// (`others_own_cover`: only its writer drops under it).
-fn coverer<R: Reads>(r: &mut R, c: &CommitId, tid: &Tid, ak: &Ak, right: bool) -> Result<Option<CommitId>> {
+fn coverer<R: Reads>(r: &mut R, c: &CommitId, tid: &Tid, ak: &Ak, may_purge: bool) -> Result<Option<CommitId>> {
     let mut snaps: Vec<(Ts, CommitId)> = r.st().held_snapshots(&(*tid, ak.clone())).map(|x| (x.0, x.1)).filter(|x| x.1 != *c).collect();
     snaps.sort();
     for (_, s) in snaps.into_iter().rev() {
         if super::others_own_cover(r.st(), &s) {
             continue;
         }
-        if (!right || super::purge::snapshot_right(r.st(), &s, c, tid, ak)) && super::snapshot::drops_under(r, &s, c, tid, ak)? {
+        if (!may_purge || super::purge::snapshot_may_purge(r.st(), &s, c, tid, ak)) && super::snapshot::drops_under(r, &s, c, tid, ak)? {
             return Ok(Some(s));
         }
     }
@@ -145,10 +145,10 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Owed {
 
 /// `judge`'s verdict:
 /// - Strips: its parts dropped as covered that strip now (`strip_due`).
-/// - Covers: of its held bodies no snapshot holding the right covers, those replaced under purge
-///   on replace (`under_purge`), where this node may write a snapshot now (every writer holds the
-///   right over a `writer` body, spec/history.md §2) and its own would hold the right over the
-///   body or no other held cover drops it (one holding no right over a body another held cover
+/// - Covers: of its held bodies no snapshot which may purge them covers, those replaced under purge
+///   on replace (`under_purge`), where this node may write a snapshot now (every writer may
+///   purge a `writer` body, spec/history.md §2) and its own may purge the
+///   body or no other held cover drops it (one that may not purge a body another held cover
 ///   already drops adds nothing); a cover ending by now covers nothing (spec/history.md §9).
 /// - Drops: each held body a held cover drops (`coverer`), out of history and past its keep
 ///   bounds (`bounds::cover_due`, spec/history.md §4). A live delta is no purge-on-replace body: it drops as any covered body
@@ -189,7 +189,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
             if !under_purge(j, c, *ai)? {
                 continue;
             }
-            if !super::purge::would_hold_right(j.st(), &me, c, tid, ak) && coverer(j, c, tid, ak, false)?.is_some() {
+            if !super::purge::may_purge_if_written(j.st(), &me, c, tid, ak) && coverer(j, c, tid, ak, false)?.is_some() {
                 continue;
             }
             let ends = j.st().ix.commits.get(c).and_then(|m| m.header.ends(*ai));

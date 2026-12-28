@@ -1,6 +1,6 @@
 //! Who opens what, as grants change (spec/keys.md): nodes that give each other every unit they share, sealed
 //! as a sync carries it, and an ear (`common::ear`) for each, for one outsider and for whoever saw a link, which
-//! opens all it can of all of it and fails the test where the log gives it no right to, whenever all is at rest.
+//! opens all it can of all of it and fails the test where the log gives it no role to, whenever all is at rest.
 //!
 //! `World` speaks of nodes by number and of things by name. `tell` gives everyone everything until nothing
 //! new is written: what a sync with everyone comes to.
@@ -317,7 +317,7 @@ impl World {
         names.fold(said, |s, (t, n)| s.replace(&format!("{t:?}"), &n))
     }
 
-    /// Gives the ears what was sealed, and what each node holds: none opens what it has no right to.
+    /// Gives the ears what was sealed, and what each node holds: none opens what it has no role to.
     fn listen(&mut self) {
         self.sealed.values().for_each(|m| self.ears.hears(&m.wrap, &m.bytes));
         // a node put in another's place is nobody's (`alone`)
@@ -364,7 +364,7 @@ fn deep() -> World {
     w
 }
 
-// The ears' control: a key slipped to a party that has no right to it is told, with what it opens, and so is a role
+// The ears' control: a key slipped to a party that has no role to it is told, with what it opens, and so is a role
 // served to it; to one that has, neither.
 #[test]
 fn the_ears_hear() {

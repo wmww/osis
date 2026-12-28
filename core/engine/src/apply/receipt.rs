@@ -14,7 +14,7 @@ impl Engine {
     /// per aspect the scope puts in question and per lowered node, that node's commits this
     /// node received by `as_of` (at their meta's receipt time; bodies held, dropped or compacted
     /// alike; memory commits as durable ones, a forgotten one not received); and, where it falls
-    /// below write, its held commits acting for that thing; and every purge request whose right
+    /// below write, its held commits acting for that thing; and every purge request whose role
     /// may rest on a role it puts in question (`retention::requests_resting_on`). This node's own receipts only. A lowering stamps it as
     /// of now; an earlier `as_of` gives the list as of then.
     pub fn list(&mut self, scope: &LoweringScope, as_of: Time) -> Result<CommitList> {
@@ -105,7 +105,7 @@ impl Engine {
                     }
                 }
             }
-            // a request's right ends with the role unless the list names it (spec/history.md
+            // what a request may purge ends with the role unless the list names it (spec/history.md
             // §2): one this node received stays rightful, whatever became of its body and on
             // whatever aspect its own delta lies
             let mut requests = Vec::new();

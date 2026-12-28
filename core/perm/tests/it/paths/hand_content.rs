@@ -216,7 +216,7 @@ fn a_re_granted_writers_later_vouch_speaks() {
 
 // ---- Purge authors ----
 
-// spec/history.md §2: the author right is held only through the request's own chain.
+// spec/history.md §2: a purge by its author goes only through the request's own chain.
 #[test]
 fn a_purge_holds_the_right_only_through_its_own_chain() {
     let mut w = may_grant_world();

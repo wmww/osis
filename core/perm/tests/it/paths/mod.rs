@@ -1,7 +1,7 @@
 //! `Paths` against its oracle, core/test/roles-model `paths` under `Judging::Spec` (spec/validity.md §1, §2, §5). For
 //! a node's view of a world (what it holds, its trust set) both read: which acts stand and which are undecided, the
 //! role of every grant at every time, which content is valid, and what of both may hold or surely does on every side,
-//! the copies valid snapshots show, each purge request's right, and the forks, open and settled.
+//! the copies valid snapshots show, each purge request's roles, and the forks, open and settled.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod content;
@@ -17,7 +17,7 @@ mod shapes;
 
 use crate::common::{seeded, sharded};
 use osis_base::{Ak, CommitId, Actor, Role, KeyActorId, Tid, Ts, Time};
-use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Key, Part, PartKind, Paths, Right, Side, Verdict};
+use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Key, Part, PartKind, Paths, RequestRoles, Side, Verdict};
 use osis_perm::{Grant, CommitList, WriteId};
 use roles_model::paths::loops;
 use roles_model::paths::{self as m, Id, Kind, Rules, Thing, TinyKind, View, World};
@@ -292,12 +292,12 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
             return Some(format!("left out along {hops:?}: model {model:?}, here {here:?}"));
         }
     }
-    // each request's right (spec/history.md §2 Holding a role); which deltas it names is the engine's
+    // each request's roles (spec/history.md §2 Holding a role); which deltas it names is the engine's
     for (&i, id) in &inp.ids {
-        if let Some(r) = rd.rights.get(&i) {
-            let (a, b) = (Right { admin: r.admin, write: r.write }, p.right(id));
+        if let Some(r) = rd.requests.get(&i) {
+            let (a, b) = (RequestRoles { admin: r.admin, write: r.write }, p.request_roles(id));
             if Some(a) != b {
-                return Some(format!("request {i}: model right {a:?}, here {b:?}"));
+                return Some(format!("request {i}: model roles {a:?}, here {b:?}"));
             }
         }
     }

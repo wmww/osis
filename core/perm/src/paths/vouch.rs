@@ -46,7 +46,7 @@ impl<S: Store + Clone> Paths<S> {
     /// Whether a part of held commit `c` on `on` counts.
     fn counts(&self, c: &CommitId, on: &Tid) -> bool {
         self.acts_of(c).any(|(_, it)| it.on == *on && self.look().applies(&it.id))
-            || self.facts.store.of_commit(c, Some(on)).iter().any(|id| match self.right(id) {
+            || self.facts.store.of_commit(c, Some(on)).iter().any(|id| match self.request_roles(id) {
                 Some(r) => r.admin || r.write,
                 None => self.content(id) == Some(Content::Valid),
             })

@@ -70,8 +70,8 @@ tables! {
     fallen: crate::flows::vouches::Table = |st: &State| crate::flows::vouches::table(&st.ix.commits);
     /// The validity table (`apply::validity`), its subjects the held commits.
     validity: crate::apply::validity::Table = |st: &State| crate::apply::validity::table(&st.ix.commits);
-    /// The purge rights table (`retention::purge`), its subjects the held commits.
-    rights: crate::retention::purge::Rights = |st: &State| crate::retention::purge::rights_table(&st.ix.commits);
+    /// The purge grades table (`retention::purge`), its subjects the held commits.
+    grades: crate::retention::purge::Grades = |st: &State| crate::retention::purge::grades_table(&st.ix.commits);
     /// The drop table (`retention::drops`), its subjects `Subjects::parts`.
     drops: crate::retention::drops::Table = |st: &State| crate::retention::drops::table(st.ix.drops.parts());
     /// The chains table (`retention::drops::Chains`), its subjects `Subjects::parts`.

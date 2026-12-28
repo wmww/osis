@@ -189,8 +189,8 @@ fn verify_waiting(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_commit::Part
 /// left with no write has nothing to join, as a held one is nothing (`make_leftover`). A part of
 /// a pending commit pends with it whatever is left (a purge never makes a commit judgeable). One
 /// with a page away, or parked (this build cannot read it), cannot be decoded. Either goes, as a
-/// part missing when purged, which reads as one held and removed (its writes have no effect). One with its thing's record away cannot occur: no right can stand without
-/// it (`holds_right`), spec/history.md §8 states the limit. A bad one is `examine`'s. A snapshot
+/// part missing when purged, which reads as one held and removed (its writes have no effect). One with its thing's record away cannot occur: none may purge without
+/// it (`may_purge`), spec/history.md §8 states the limit. A bad one is `examine`'s. A snapshot
 /// has no writes of its own: kept whole, dropped once applied (`purge_one`).
 fn strip_purged(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBlob, h: &Header, ai: usize) -> Result<()> {
     let o = super::writes_of(h, id, ai);

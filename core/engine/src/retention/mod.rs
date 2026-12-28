@@ -990,7 +990,7 @@ impl Engine {
     /// (`kept_purged`, either class) once none of its purged parts is listed
     /// (`purged_unlisted`): its gone writes read nothing. One
     /// carrying a purge request, every part dropped as covered or invalid and one at least as
-    /// invalid, goes where its request holds the right over nothing (`purge::drops_nothing`: an
+    /// invalid, goes where its request may purge nothing (`purge::drops_nothing`: an
     /// invalid request purges nothing). An invalid part that turns valid later comes back only as a copy arriving again, judged anew.
     pub fn forgettable(&mut self, c: &CommitId) -> Result<bool> {
         // counted: tests read how many commits forgetting looks at

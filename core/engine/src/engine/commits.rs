@@ -72,8 +72,8 @@ pub struct Meta {
     /// Validity per aspect (spec/validity.md §2).
     valid: Vec<bool>,
     /// A purge request's grades on the aspects it names, as its purges were last judged by
-    /// (`retention::purge::Rights`); empty for any other commit, and for a request until judged.
-    rights: Vec<crate::retention::purge::Grade>,
+    /// (`retention::purge::Grades`); empty for any other commit, and for a request until judged.
+    grades: Vec<crate::retention::purge::Grade>,
     /// What this node holds of each part, by part index (`Hold`).
     hold: Vec<Hold>,
     rec: Rec,
@@ -89,7 +89,7 @@ impl Meta {
     /// A meta of its fields.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn of(view: Arc<View>, header: Arc<Header>, received: Time, origin: Origin, repair: Option<Arc<BTreeSet<BlobId>>>, signed: osis_commit::Signed, valid: Vec<bool>, hold: Vec<Hold>) -> Meta {
-        Meta { view, header, received, origin, repair, signed, valid, rights: Vec::new(), hold, rec: Rec::default() }
+        Meta { view, header, received, origin, repair, signed, valid, grades: Vec::new(), hold, rec: Rec::default() }
     }
     /// How many parts the commit has (fixed by its header).
     pub fn parts(&self) -> usize {
@@ -120,13 +120,13 @@ impl Meta {
     pub(crate) fn set_valid(&mut self, v: Vec<bool>) {
         self.valid = v;
     }
-    /// The grades its purges were last judged by (`rights`).
-    pub(crate) fn rights(&self) -> &[crate::retention::purge::Grade] {
+    /// The grades its purges were last judged by (`grades`).
+    pub(crate) fn grades(&self) -> &[crate::retention::purge::Grade] {
         self.rec.read(Facet::Rest);
-        &self.rights
+        &self.grades
     }
-    pub(crate) fn set_rights(&mut self, r: Vec<crate::retention::purge::Grade>) {
-        self.rights = r;
+    pub(crate) fn set_grades(&mut self, r: Vec<crate::retention::purge::Grade>) {
+        self.grades = r;
     }
     pub(crate) fn valid_mut(&mut self) -> &mut Vec<bool> {
         &mut self.valid
@@ -305,7 +305,7 @@ impl Commits {
                 if !fixed_same(o, n) {
                     self.stamps.wrote(c, true);
                 }
-                if o.signed != n.signed || o.repair != n.repair || o.rights != n.rights {
+                if o.signed != n.signed || o.repair != n.repair || o.grades != n.grades {
                     self.stamps.wrote(&Facet::Rest(*c), true);
                 }
                 let mut any = false;
@@ -417,7 +417,7 @@ impl Commits {
 impl Meta {
     /// A copy outside the index, reading nothing (the index's own upkeep).
     fn clone_raw(&self) -> Meta {
-        Meta { view: self.view.clone(), header: self.header.clone(), received: self.received, origin: self.origin, repair: self.repair.clone(), signed: self.signed, valid: self.valid.clone(), rights: self.rights.clone(), hold: self.hold.clone(), rec: Rec::default() }
+        Meta { view: self.view.clone(), header: self.header.clone(), received: self.received, origin: self.origin, repair: self.repair.clone(), signed: self.signed, valid: self.valid.clone(), grades: self.grades.clone(), hold: self.hold.clone(), rec: Rec::default() }
     }
 }
 

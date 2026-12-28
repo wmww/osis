@@ -1138,7 +1138,7 @@ impl Run {
     fn purge(&mut self, i: usize, m: Mutation, anyway: bool, one: bool, named: impl Fn(&str, &Named) -> bool) -> Result<bool, Error> {
         let p = &mut self.lp.peers[i];
         let Some(c) = (if anyway { p.engine.commit_hostile(m)? } else { p.engine.commit(m)? }) else { return Ok(false) };
-        // one it had no right to make asks for nothing
+        // one it had no role to make asks for nothing
         for (name, n) in self.p.values.iter_mut().filter(|_| !anyway) {
             // a write named by its commit is known though that is forgotten, or the request is refused
             if named(name, n) && (p.engine.header(&n.commit).is_some() || one) {

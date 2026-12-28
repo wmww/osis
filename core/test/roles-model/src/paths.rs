@@ -12,7 +12,7 @@
 //!   (`World::push_marked`), else by their direct grant. A grant write whose path ends at the actor of the
 //!   grant it sets is a leave.
 //! - **What stands** is `loops`' to say, of what a node holds and trusts (`View`). `judge` reads content, copies
-//!   and purge rights from it.
+//!   and which requests may purge from it.
 
 use crate::{Rng, Role};
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,7 +39,7 @@ pub enum Kind {
     /// (spec/validity.md §1.7 Words), so it answers every cut that commit makes.
     Vouch { revoke: Id, list: Set },
     /// A purge request (spec/history.md §8 Purge; spec/history.md §2): it names
-    /// deltas on its thing (`Names`) and drops each it holds a right over (`purges`). Content-class,
+    /// deltas on its thing (`Names`) and drops each it may purge (`purges`). Content-class,
     /// judged as a content write along its path.
     Purge { names: Names },
     /// A compaction snapshot of its thing (spec/history.md §5 Covered), carrying the content
@@ -64,7 +64,7 @@ pub enum Names {
     /// `[tid, ak, ts, source]`: one delta, stamped before it.
     Commit(Id),
     /// `[tid, created.0]`: the thing's creation (spec/history.md §11 Destruction): every delta on it,
-    /// whatever its `ts`, by the `admin` right alone.
+    /// whatever its `ts`, by admin alone.
     Destroy,
 }
 
@@ -148,10 +148,10 @@ pub enum Close {
 pub struct Rules {
     pub judging: loops::Judging,
     pub close: Close,
-    /// A request holds the author right over a delta only where its own chain ([author, path..]) holds the
+    /// A request purges a delta as its author only where its own chain ([author, path..]) holds the
     /// delta's purge author (notes/write-path.md §1). False: its path giving write on the thing suffices.
     pub purge_chain: bool,
-    /// Variant: a request holds a role iff its path gives it at its key; no later cut takes the right.
+    /// Variant: a request holds a role iff its path gives it at its key; no later cut takes it.
     pub purge_at_key: bool,
     /// A cover marked as its writer's own is also valid, where its path gave write just before it, while a
     /// lowering by its writer at or after it that applies names it, whatever cuts its path later
@@ -539,10 +539,10 @@ pub struct Reading {
     pub applied: Set,
     /// Valid content-class commits.
     pub valid: Set,
-    /// Held content a valid purge request holding the right over it names.
+    /// Held content a valid purge request which may purge it names.
     pub purged: Set,
-    /// Each held purge request's right (`right_of`).
-    pub rights: BTreeMap<Id, Right>,
+    /// Each held purge request's roles (`request_roles`).
+    pub requests: BTreeMap<Id, RequestRoles>,
     /// Writes shown only by a valid cover's copy.
     pub copied: Set,
     /// Each grant's role in the end, the key hops' apart.
@@ -624,10 +624,10 @@ pub fn judge(w: &World, rules: &Rules, v: &View) -> Reading {
         _ => Set::new(),
     };
     let copied: Set = valid.iter().flat_map(carried).filter(|j| !valid.contains(j)).collect();
-    let rights: BTreeMap<Id, Right> = v.held.iter().filter(|&&q| matches!(w.commits[q].kind, Kind::Purge { .. })).map(|&q| (q, right_of(w, rules, &st, q))).collect();
-    let purged = purges(w, rules, v, &rights, &copied);
+    let requests: BTreeMap<Id, RequestRoles> = v.held.iter().filter(|&&q| matches!(w.commits[q].kind, Kind::Purge { .. })).map(|&q| (q, request_roles(w, rules, &st, q))).collect();
+    let purged = purges(w, rules, v, &requests, &copied);
     let (keys, roles): (BTreeMap<Grant, Role>, BTreeMap<Grant, Role>) = st.finals.iter().map(|(&e, &r)| (e, r)).partition(|(e, _)| is_key(e.0));
-    Reading { applied: st.applied, valid, purged, rights, copied, roles, keys: keys.into_iter().filter(|(_, r)| *r > Role::None).collect() }
+    Reading { applied: st.applied, valid, purged, requests, copied, roles, keys: keys.into_iter().filter(|(_, r)| *r > Role::None).collect() }
 }
 
 /// The valid content-class commits.
@@ -641,12 +641,12 @@ fn content(w: &World, rules: &Rules, v: &View, st: &loops::Standing) -> Set {
     }).collect()
 }
 
-/// The content the held purge requests hold a right over (spec/history.md §2), of commits held and of those a
+/// The content the held purge requests may purge (spec/history.md §2), of commits held and of those a
 /// valid cover shows (§8 Purge, Without the header).
-fn purges(w: &World, rules: &Rules, v: &View, rights: &BTreeMap<Id, Right>, copied: &Set) -> Set {
+fn purges(w: &World, rules: &Rules, v: &View, requests: &BTreeMap<Id, RequestRoles>, copied: &Set) -> Set {
     let cands: Set = v.held.iter().chain(copied).copied().filter(|&d| matches!(w.commits[d].kind, Kind::Content)).collect();
     let mut out = Set::new();
-    for (&q, right) in rights {
+    for (&q, roles) in requests {
         let Kind::Purge { names } = w.commits[q].kind else { continue };
         let named = |d: Id| {
             let before = w.commits[d].ts < w.commits[q].ts;
@@ -658,7 +658,7 @@ fn purges(w: &World, rules: &Rules, v: &View, rights: &BTreeMap<Id, Right>, copi
                     Names::Destroy => true,
                 }
         };
-        out.extend(cands.iter().copied().filter(|&d| named(d) && right.over(w, rules, q, d)));
+        out.extend(cands.iter().copied().filter(|&d| named(d) && roles.over(w, rules, q, d)));
     }
     out
 }
@@ -666,13 +666,13 @@ fn purges(w: &World, rules: &Rules, v: &View, rights: &BTreeMap<Id, Right>, copi
 /// The roles a content-class part holds as a purge request (spec/history.md §2 Holding a
 /// role), each judged at its key along its path (`holds`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Right {
+pub struct RequestRoles {
     pub admin: bool,
     pub write: bool,
 }
 
-impl Right {
-    /// Whether part `q`, holding these roles, holds a right over delta `d` (spec/history.md §2
+impl RequestRoles {
+    /// Whether part `q`, holding these roles, may purge delta `d` (spec/history.md §2
     /// Who may purge): `admin` over any; `write` over one purgeable by `writer`, or by
     /// `author_or_admin` where `q`'s chain holds `d`'s purge author.
     fn over(self, w: &World, rules: &Rules, q: Id, d: Id) -> bool {
@@ -687,13 +687,13 @@ impl Right {
     }
 }
 
-/// `Right` of part `q`: a destruction holds the `admin` right alone (`created.0` is purgeable by
+/// `RequestRoles` of part `q`: a destruction holds admin alone (`created.0` is purgeable by
 /// admin), where it stands as a closing part (spec/history.md §11 Destruction).
-fn right_of(w: &World, rules: &Rules, st: &loops::Standing, q: Id) -> Right {
+fn request_roles(w: &World, rules: &Rules, st: &loops::Standing, q: Id) -> RequestRoles {
     if w.closes(q).is_some() {
-        return Right { admin: st.applied.contains(&q), write: false };
+        return RequestRoles { admin: st.applied.contains(&q), write: false };
     }
-    Right { admin: holds(w, rules, st, q, Role::Admin), write: holds(w, rules, st, q, Role::Write) }
+    RequestRoles { admin: holds(w, rules, st, q, Role::Admin), write: holds(w, rules, st, q, Role::Write) }
 }
 
 /// Whether request `q` holds role `r` on its thing (spec/history.md §2: exactly when a

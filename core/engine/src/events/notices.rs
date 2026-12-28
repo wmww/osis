@@ -65,7 +65,7 @@ impl Note {
 
     /// Own commits turned invalid.
     pub fn own_write_invalid(commit: CommitId, things: Vec<Tid>) -> Note {
-        Note::new(K::OwnWriteInvalid(OwnWriteInvalid { commit, things: weaks(things) }), "A change made on this device no longer counts (its writer lost the right to make it). Make it again if it still matters.", "")
+        Note::new(K::OwnWriteInvalid(OwnWriteInvalid { commit, things: weaks(things) }), "A change made on this device no longer counts (its writer lost the role to make it). Make it again if it still matters.", "")
     }
 
     /// Read access lost.

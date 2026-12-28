@@ -1,6 +1,6 @@
 //! Roles and content along stated paths (notes/perm-paths.md; spec/permissions.md §1, §2, spec/validity.md §1,
 //! §2, §5): every grant-class part is judged by its reasons (`judge`), under a set of trusted takings; a delta is
-//! judged along its path by a point query on that (`look`, `content`), and a purge request's right as a delta of it
+//! judged along its path by a point query on that (`look`, `content`), and a purge request's roles as a delta of it
 //! needing each role (spec/history.md §2 Holding a role). Which deltas a request names is the engine's.
 //!
 //! The input is plain structs, independent of the header's types.
@@ -125,16 +125,16 @@ pub enum DeltaClass {
     /// A vouch (spec/validity.md §1.7 Words): the commit whose lowerings it speaks against, and its commit's list.
     Vouch { of: CommitId, list: CommitList },
     /// A purge request on this part's thing (spec/history.md §8 Purge): an edit, judged as a delta
-    /// along its path for its right. `destroy`: a request on `created.0`, a closing part
+    /// along its path for its roles. `destroy`: a request on `created.0`, a closing part
     /// (spec/history.md §11 Destruction).
     Purge { destroy: bool },
 }
 
-/// The right a purge request holds (spec/history.md §2 Holding a role): admin, and write, each judged as a
+/// The roles a purge request holds (spec/history.md §2 Holding a role): admin, and write, each judged as a
 /// delta of it needing that role (a later cut below write that its list leaves out takes write
 /// alone where a cut below admin listing it keeps admin). A destruction holds admin alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Right {
+pub struct RequestRoles {
     pub admin: bool,
     pub write: bool,
 }
@@ -157,7 +157,7 @@ pub struct Forks {
 
 /// What an update changed in the node's own reading. A delta's verdict can change only where: it is in `parts` (new), a
 /// grant of its path is in `grants` at a key before its position, or in `cuts` at a key at or after it, its commit is in
-/// `named`, or a vouch so reached names it. A request's right changes only there too. Whether a delta that is not valid is
+/// `named`, or a vouch so reached names it. A request's roles change only there too. Whether a delta that is not valid is
 /// shown by a snapshot's copy (`Content::Copied`) may change besides.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Changed {
@@ -730,10 +730,10 @@ impl<S: Store> Paths<S> {
         of.iter().map(best).find(|c| *c != Some(Content::Valid)).unwrap_or(Some(Content::Valid))
     }
 
-    /// The right part `ix` of `c`, a purge request, holds over what is held, whether `c` is held
-    /// or not (`None`: no request): the same point query as `right`.
-    pub fn judge_right(&self, c: &Commit, ix: u32) -> Option<Right> {
-        self.facts.judge_right(&self.look(), c, ix)
+    /// The roles part `ix` of `c`, a purge request, holds over what is held, whether `c` is held
+    /// or not (`None`: no request): the same point query as `request_roles`.
+    pub fn judge_request(&self, c: &Commit, ix: u32) -> Option<RequestRoles> {
+        self.facts.judge_request(&self.look(), c, ix)
     }
 
     /// Every held delta's verdict.
@@ -747,9 +747,9 @@ impl<S: Store> Paths<S> {
         self.facts.copies(&self.look())
     }
 
-    /// The right a held purge request holds (spec/history.md §2 Holding a role).
-    pub fn right(&self, id: &WriteId) -> Option<Right> {
-        self.facts.right_of(&self.look(), id)
+    /// The roles a held purge request holds (spec/history.md §2 Holding a role).
+    pub fn request_roles(&self, id: &WriteId) -> Option<RequestRoles> {
+        self.facts.request_roles(&self.look(), id)
     }
 
     /// A held delta's path grants and position (the start of its `ts`).

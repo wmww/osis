@@ -61,7 +61,7 @@ fn a_revoked_authors_backdated_request_or_destruction_takes_nothing() {
 
 /// A destruction is judged as any request (spec/history.md §11 Destruction): Z, admin of T1 by
 /// H's direct grant (or of A), destroys T1 at 4; H's revoke of Z from that grant at 6, listing
-/// nothing, takes its right, as it would from a hostile party's backdated destruction made after the
+/// nothing, takes its roles, as it would from a hostile party's backdated destruction made after the
 /// revoke (one held set); listed by the revoke it stands.
 #[test]
 fn a_destruction_falls_with_a_later_cut_as_any_request() {
@@ -92,8 +92,8 @@ fn witnessed() -> (World, Id) {
     (w, h)
 }
 
-/// A vouch by an actor of the role the class needs keeps the request: B's (admin) keeps the admin right; W's (write) only the
-/// write right, so H's admin delta stays.
+/// A vouch by an actor of the role the class needs keeps the request: B's (admin) keeps admin; W's (write) only
+/// write, so H's admin delta stays.
 #[test]
 fn a_vouch_by_an_actor_of_the_class_keeps_a_request() {
     let rules = Rules::spec();
@@ -203,7 +203,7 @@ fn a_request_made_after_the_revoke_is_kept_by_no_witness() {
     assert!(!read(&w, &rules, &[r]).purged.contains(&h), "{q}");
 }
 
-/// Purge worlds at small size: the rules hold every check; a right read at its key alone fails safety.
+/// Purge worlds at small size: the rules hold every check; a role read at its key alone fails safety.
 #[test]
 #[ignore = "property"]
 fn purge_worlds_hold_plain() {

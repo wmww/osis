@@ -877,7 +877,7 @@ pub(crate) fn nonce_of(form: Form) -> [u8; osis_crdt::SESSION_NONCE_LEN] {
 pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<CommitId> {
     let built = build(tx, plan, deltas)?;
     let id = built.commit.id();
-    // rights are checked before anything leaves the node: a request dropping nothing is refused
+    // roles are checked before anything leaves the node: a request dropping nothing is refused
     match tx.core.faults.skip_writer_rules {
         false => crate::retention::check_request(tx.core, &built.commit.header, &id)?,
         // hostile test authors: the blob as sent, whatever this node's own copy drops of it

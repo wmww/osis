@@ -694,11 +694,11 @@ pub(crate) fn misjudged(core: &Core) -> Option<String> {
 
 fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
     let h = &m.header;
-    // a request's purges were last judged by its grades now (`retention::purge::Rights`)
+    // a request's purges were last judged by its grades now (`retention::purge::Grades`)
     if m.view.purges {
         let now = crate::retention::purge::grades(core, h, id);
-        if now != m.rights() {
-            return Some(format!("purge rights of {id:?} by {}: {:?} acted on, {now:?} now", h.author, m.rights()));
+        if now != m.grades() {
+            return Some(format!("purge grades of {id:?} by {}: {:?} acted on, {now:?} now", h.author, m.grades()));
         }
     }
     let now = parts_valid(core, h, &m.view, id);
@@ -807,9 +807,9 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 })?;
             }
         }
-        // a request's right rests on its authors' roles as a write's validity does
-        // (spec/history.md §2): the purge rights table, after the flags it reads
-        crate::retention::purge::settle_rights(tx, rebuild, &mut flipped)
+        // what a request may purge rests on its authors' roles as a write's validity does
+        // (spec/history.md §2): the purge grades table, after the flags it reads
+        crate::retention::purge::settle_grades(tx, rebuild, &mut flipped)
     })?;
     // memory parts turned valid may supersede held ones (spec/sync-compaction.md §2): after the rebuilds,
     // as a cover's keep bound reads the state (`bounds::part_keep`)

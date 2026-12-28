@@ -7,7 +7,7 @@
 use super::made;
 use super::{cid, commit, delta_on, ids, ms, own, t};
 use osis_base::{Ak, Actor, CommitId, Role, KeyActorId, Tid, Ts};
-use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Verdict};
+use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, RequestRoles, Verdict};
 use osis_perm::{Grant, CommitList, WriteId};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,12 +17,12 @@ fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, list: Option<&
 }
 
 /// All `p` reads.
-type Reading = (BTreeMap<WriteId, [Option<Verdict>; 2]>, BTreeMap<WriteId, [Option<Verdict>; 2]>, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, Vec<Option<Right>>);
+type Reading = (BTreeMap<WriteId, [Option<Verdict>; 2]>, BTreeMap<WriteId, [Option<Verdict>; 2]>, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, Vec<Option<RequestRoles>>);
 
 pub fn reading(p: &Paths) -> Reading {
     let contents = p.contents();
-    let rights = contents.keys().map(|id| p.right(id)).collect();
-    (p.verdicts(true), p.verdicts(false), contents, p.copies(), rights)
+    let requests = contents.keys().map(|id| p.request_roles(id)).collect();
+    (p.verdicts(true), p.verdicts(false), contents, p.copies(), requests)
 }
 
 /// Every check of this module on one input: from scratch, arrival forward, backward and in a shuffled order, half of it
@@ -284,7 +284,7 @@ fn request(on: u32, path: &[u32], destroy: bool) -> Part {
 }
 
 // spec/history.md §2 Holding a role: hostile requests judge without panicking, read alike however
-// they arrive, and hold no right they should not: along a made-up path, on a made-up aspect, a
+// they arrive, and hold no role they should not: along a made-up path, on a made-up aspect, a
 // destruction by the revoked Z; Y's (admin) along [A] holds both. A copy a held snapshot carries
 // is no copy once the snapshot is not held.
 #[test]
@@ -310,9 +310,9 @@ fn hostile_requests_judge_alike_without_panicking() {
         commit(13, ms(6), Z, vec![request(T1, &[A], true)]),
     ];
     let p = robust(&records(), &with(junk), &mut rng);
-    let both = Right { admin: true, write: true };
-    let rights: Vec<Option<Right>> = [9, 11, 12, 13].iter().map(|&c| p.right(&WriteId(cid(c), 0))).collect();
-    assert_eq!(rights, [Some(both), Some(both), Some(Right::default()), Some(Right::default())]);
+    let both = RequestRoles { admin: true, write: true };
+    let requests: Vec<Option<RequestRoles>> = [9, 11, 12, 13].iter().map(|&c| p.request_roles(&WriteId(cid(c), 0))).collect();
+    assert_eq!(requests, [Some(both), Some(both), Some(RequestRoles::default()), Some(RequestRoles::default())]);
     // a snapshot not held: what it carries is no copy here
     let snap = commit(16, ms(5), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Snapshot { carries: ids(&[3]), own: false })]);
     let mut cs = with(vec![snap]);
