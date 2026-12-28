@@ -326,9 +326,10 @@ pub(super) fn dead<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Re
 /// (`Meta::stripped`), and with its own writes gone (`Meta::own_gone`).
 pub(crate) type Form = (bool, bool);
 
-/// The form of part `(tid, ak)` of `c` when held and valid (a body the held writes note).
+/// The form of part `(tid, ak)` of `c` when held and valid (a body the held writes note): none where no state joins it, as it
+/// replaces nothing.
 pub(crate) fn form(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Option<Form> {
-    let ai = held_part(core, c, tid, ak)?;
+    let ai = held_part(core, c, tid, ak).filter(|_| !crate::keys::only_added(ak.as_str()))?;
     let m = core.ix.commits.get(c)?;
     m.valid_at(ai).then(|| (m.stripped(ai), m.own_gone(ai)))
 }

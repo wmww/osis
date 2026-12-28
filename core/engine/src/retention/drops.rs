@@ -42,7 +42,7 @@ pub(crate) fn subject(m: &Meta, ai: usize) -> bool {
 
 /// The AK of part `ai` of `m` where it writes keys, which goes once they are spent (`State::keys_spent`).
 fn keyed(m: &Meta, ai: usize) -> Option<&str> {
-    m.view.aspects.get(ai).map(|a| a.ak.as_str()).filter(|ak| crate::keys::only_added(ak))
+    m.view.aspects.get(ai).map(|a| a.ak.as_str()).filter(|ak| matches!(*ak, "keys.0" | "secrets.0"))
 }
 
 /// The drop verdict of part `k` (the module doc): a dropped part stays dropped for its reason

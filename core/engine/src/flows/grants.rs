@@ -77,7 +77,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
     }
     let mut grant = grant.clone();
     if !actor.is_public() && !tx.core.is_actor(&actor) {
-        return Err(Error::NotActor(actor));
+        return Err(if tx.core.created(&actor).is_some() { Error::NotActor(actor) } else { Error::UnknownThing(actor) });
     }
     // by the actor's own grant it would take nothing, and so apply nowhere (spec/validity.md §1.3)
     if held == Some(perm_grant(&grant)) {

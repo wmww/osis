@@ -75,9 +75,10 @@ pub(crate) fn permanent(core: &State, h: &osis_commit::Header, a: &osis_commit::
 /// history. O(settings x named AKs).
 pub(crate) fn setting_kept(core: &crate::engine::State, tid: &Tid, c: &CommitId) -> bool {
     let all = crate::apply::validity::settings(core, tid);
-    let Some(j) = all.iter().position(|(p, _)| p.commit == *c) else { return false };
-    let Some(next) = all.get(j + 1).map(|n| n.0.ts) else { return false };
-    if all.iter().take(j).any(|(p, _)| crate::apply::validity::setting_body_held(core, tid, &p.commit)) {
+    let Some(at) = all.iter().find(|(p, _)| p.commit == *c).map(|x| x.0.ts) else { return false };
+    // (a snapshot of a setting stands at its place: neither older nor what replaces it)
+    let Some(next) = all.iter().map(|n| n.0.ts).find(|ts| *ts > at) else { return false };
+    if all.iter().take_while(|x| x.0.ts < at).any(|(p, _)| crate::apply::validity::setting_body_held(core, tid, &p.commit)) {
         return true;
     }
     let named: std::collections::BTreeSet<Ak> = all.iter().flat_map(|(_, s)| s.rules.keys().cloned()).filter(|ak| osis_commit::retention::fixed_purge_by(ak.as_str()).is_none()).collect();

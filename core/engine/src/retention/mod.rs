@@ -98,7 +98,8 @@ fn known_part(core: &State, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<(usize, 
 /// Whether the bodies of `(tid, ak)` have a relative keep bound (spec/history.md §3 Accessible history): only then is
 /// when a body was replaced asked (`bounds::part_replaced_at`).
 pub(crate) fn bounded(core: &State, tid: &Tid, ak: &Ak) -> bool {
-    history::of(core, tid, ak).dated()
+    // (what no state joins replaces nothing)
+    !crate::keys::only_added(ak.as_str()) && history::of(core, tid, ak).dated()
 }
 
 /// The part of `(tid, ak)` in held commit `c` that stands for its body there (`Meta::aspect`),
