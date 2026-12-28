@@ -18,29 +18,10 @@ pub struct Composite {
     pub w: Option<Stamp>,
 }
 
-/// Whether set element `e` at dot `d` is hidden by a value removal among `elems` (§5.5): one of
-/// its tid, stamped after its write, naming a part `d` lies in. It stays held and reads as
-/// nothing.
-pub fn hidden(d: &Dot, e: &Elem, elems: &BTreeMap<Dot, Elem>) -> bool {
-    let Some(Frag::Register { write: Some((s, v)), .. }) = e.frag.as_deref() else { return false };
-    elems.values().any(|x| x.gone.as_ref().is_some_and(|g| g.value == *v && g.stamp > *s && g.seen.iter().any(|(f, hi)| f.source == d.source && f.ctr <= d.ctr && d.ctr < *hi)))
-}
-
-/// A set's value removal (§5.5), a write of its own: its stamp, the tid it removes and the parts
-/// it covers, each `(first dot, hi)`: the dots of the first's source in `[first.ctr, hi)`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Removal {
-    pub stamp: Stamp,
-    pub value: Value,
-    pub seen: Vec<(Dot, u64)>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Elem {
     pub reset: Option<Stamp>,
     pub frag: Option<Box<Frag>>,
-    /// A set's value removal (§5.5).
-    pub gone: Option<Removal>,
 }
 
 /// A map entry record's identity (§5.6): the entry's dot and key; no key for the dot's key-erased record, holding its removals alone.
@@ -305,7 +286,7 @@ impl Frag {
     /// `W` rule (§3.3).
     pub fn inner_max(&self, valued: bool) -> Option<Stamp> {
         let child = |f: &Frag| if valued { max_opt(f.written(), f.reset()) } else { f.all_max() };
-        let elems_max = |elems: &BTreeMap<Dot, Elem>| elems.values().fold(None, |m, e| max_opt(max_opt(max_opt(m, e.reset.clone()), e.gone.as_ref().map(|g| g.stamp.clone())), e.frag.as_deref().and_then(child)));
+        let elems_max = |elems: &BTreeMap<Dot, Elem>| elems.values().fold(None, |m, e| max_opt(max_opt(m, e.reset.clone()), e.frag.as_deref().and_then(child)));
         match self {
             Frag::Register { write, .. } => write.as_ref().map(|w| w.0.clone()),
             Frag::Slots { .. } => self.slots().into_iter().fold(None, |m, f| max_opt(m, child(f))),
@@ -381,7 +362,7 @@ impl Frag {
                         a.insert(d, eb);
                     }
                     Some(ea) => {
-                        a.insert(d, Elem { reset: max_opt(ea.reset, eb.reset), frag: jopt(ea.frag, eb.frag), gone: ea.gone.max(eb.gone) });
+                        a.insert(d, Elem { reset: max_opt(ea.reset, eb.reset), frag: jopt(ea.frag, eb.frag) });
                     }
                 }
             }
@@ -552,7 +533,7 @@ impl Frag {
                         el.frag = None;
                     }
                 }
-                el.reset.is_some() || el.frag.is_some() || el.gone.is_some()
+                el.reset.is_some() || el.frag.is_some()
             });
         }
         match self {
@@ -576,12 +557,6 @@ impl Frag {
             }
             Frag::Set { c, elems } => {
                 prune_written(c, e);
-                // a value removal is a write of its own (§5.5)
-                for el in elems.values_mut() {
-                    if el.gone.as_ref().is_some_and(|g| !survives(&g.stamp, e)) {
-                        el.gone = None;
-                    }
-                }
                 prune_elems(elems, e);
             }
             Frag::Struct { c, fields } => {
@@ -849,11 +824,8 @@ impl Frag {
                 if !k(&el.reset) {
                     el.reset = None;
                 }
-                if !el.gone.as_ref().is_some_and(|g| keep(origin(&g.stamp.dot))) {
-                    el.gone = None;
-                }
                 keep_in(&mut el.frag, keep);
-                el.reset.is_some() || el.frag.is_some() || el.gone.is_some()
+                el.reset.is_some() || el.frag.is_some()
             }),
             Frag::Struct { fields: m, .. } => m.retain(|_, f| {
                 f.keep_writes(keep);

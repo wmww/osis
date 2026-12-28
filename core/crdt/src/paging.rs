@@ -58,22 +58,14 @@ impl Fragment {
 
     /// What a paged map or set's index finds element `d` by (`PageWalk::dots_of`): the keys of a
     /// map's records of `d` holding content (a tombstone's key finds nothing live), the value of a
-    /// set element or the reference its value removal names (§5.5). Empty for a key-erased element
+    /// set element. Empty for a key-erased element
     /// and other encodings.
     pub fn index_values(&self, d: &Dot) -> Vec<Value> {
         match self {
             Fragment::Map(_) => self.entry_keys(d).into_iter().cloned().collect(),
-            Fragment::Set(_) => self.set_record_value(d).into_iter().collect(),
+            Fragment::Set(s) => s.elems.get(d).and_then(|e| e.written()).map(|w| w.0.clone()).into_iter().collect(),
             _ => Vec::new(),
         }
-    }
-
-    /// A set's record `d`: the tid its value removal names, or its element's value (hidden or
-    /// not, §5.5); `None` for a tombstone or another encoding.
-    pub fn set_record_value(&self, d: &Dot) -> Option<Value> {
-        let Fragment::Set(s) = self else { return None };
-        let e = s.elems.get(d)?;
-        e.removes().or_else(|| e.written().map(|w| w.0)).cloned()
     }
 
     /// The same collection holding only its root elements in `[lo, hi)`, with the own reset and
@@ -301,8 +293,7 @@ pub struct PagedTouch {
     /// Per paged map or set, the values whose records the join reaches wherever they are: a
     /// map's keys its records hold (a key reads as the join of its records, §5.6, so the join
     /// reaches every record of a key it reaches, `Fragment::reach`), a set's values holding
-    /// references its elements and value removals name (equal values read once, and a value
-    /// removal hides or is hidden by the records of its reference, §5.5).
+    /// references (equal values read once, §5.5).
     pub values: BTreeMap<Vec<Step>, Vec<Value>>,
 }
 
@@ -363,13 +354,13 @@ impl Fragment {
     }
 
     /// The values whose records the records of dot `d` here are read with (`PagedTouch::values`):
-    /// a map's keys of the dot's records, content or not; a set's values holding references its
-    /// element and value removal there name (a join may replace that copy, §4.1, so the records
-    /// equal to it, or that it hid or was hidden by, are read again).
+    /// a map's keys of the dot's records, content or not; a set's value holding a reference its
+    /// element there names (a join may replace that copy, §4.1, so the records equal to it are read
+    /// again).
     pub fn dot_values(&self, d: &Dot) -> Vec<&Value> {
         match self {
             Fragment::Map(m) => m.of_dot(d).filter_map(|(id, _)| id.key()).collect(),
-            Fragment::Set(s) => s.elems.get(d).into_iter().flat_map(crate::fragment::Elem::references).collect(),
+            Fragment::Set(s) => s.elems.get(d).into_iter().filter_map(crate::fragment::Elem::reference).collect(),
             _ => Vec::new(),
         }
     }

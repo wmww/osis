@@ -2,10 +2,10 @@
 //! write of `a` is dead in `a ⊔ b` iff it wins in `a` and not in `a ⊔ b`; retention dates bodies
 //! from that set (spec/history.md §1).
 
-use crate::fragment::{Elem, Fragment};
+use crate::fragment::Fragment;
 use crate::seq::SeqContent;
 use crate::stamp::{Dot, Stamp};
-use crate::walk::{Next, Rec, Sink, walk};
+use crate::walk::{Sink, walk};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A step from a position into one inside it. A `Slots` position adds none: its slots are one
@@ -24,11 +24,6 @@ pub enum Place {
     /// The content of the entry or element above: below its own writes (its reset prunes it,
     /// its content's writes supersede none of its own).
     In,
-    /// A set's value removal, beside its elements, by its record's dot (§5.5). Its reference and
-    /// parts are payload, decided by copy order like a value (§4.1), never which write it is: so
-    /// are a set element's value, so its register sits at `In` whatever it holds. Which elements
-    /// a removal hides is read in the copies held as they join (`held::Held`).
-    Gone(Dot),
 }
 
 /// Which write at a position.
@@ -166,21 +161,6 @@ impl Sink for Held {
     }
 }
 
-/// Every set or bag element record, to a callback (`Fragment::each_set_elem`).
-struct Elems<'a>(&'a mut dyn FnMut(&[Place], &Dot, &Elem));
-
-impl Sink for Elems<'_> {
-    fn put(&mut self, _: &[Place], _: Kind, _: &Stamp) -> bool {
-        false
-    }
-    fn rec(&mut self, path: &[Place], r: Rec<'_>) -> Next {
-        if let Rec::Elem(d, e, _) = r {
-            (self.0)(path, d, e);
-        }
-        Next::On
-    }
-}
-
 /// How many write copies are carried.
 struct Count(usize);
 
@@ -235,12 +215,6 @@ impl Fragment {
             }),
             Fragment::Bag(_) | Fragment::Set(_) | Fragment::Map(_) | Fragment::Slots(_) => false,
         }
-    }
-
-    /// Calls `f` with every set or bag element record the fragment holds, hidden or not: its
-    /// set's position, its dot and the record.
-    pub(crate) fn each_set_elem(&self, f: &mut dyn FnMut(&[Place], &Dot, &Elem)) {
-        walk(self, &mut Elems(f));
     }
 
     /// How many write copies the fragment carries, winning or not: a sequence element's `prev`

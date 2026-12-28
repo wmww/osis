@@ -93,7 +93,7 @@ pub fn diff(w: &mut Writer, st: Option<&Frag>, ty: &Ty, v: &Value) -> Option<Fra
             for it in items {
                 if !live.iter().any(|(_, x)| x == it) {
                     let d = w.stamp().dot;
-                    de.insert(d, Elem { reset: None, frag: Some(Box::new(crate::ops::register(w, it.clone()))), gone: None });
+                    de.insert(d, Elem { reset: None, frag: Some(Box::new(crate::ops::register(w, it.clone()))) });
                 }
             }
             f

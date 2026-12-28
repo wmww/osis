@@ -581,13 +581,13 @@ fn writes_are_the_models(ours: &Fragment, model: &MFrag) {
         let ts = |s: &crdt_model::stamp::Stamp| crate::testutil::ts(s.ts);
         let elems = |es: &BTreeMap<MDot, Elem>, out: &mut Vec<(Dot, bool, Option<Ts>)>| {
             for (d, e) in es {
-                // a set or bag element's value register is written by its creation, its removal
-                // read as the creator's when its own (spec/crdt.md §5.5)
+                // a set or bag element's value register is written by its creation
+                // (spec/crdt.md §5.5)
                 let at = match e.frag.as_deref() {
                     Some(F::Register { write, .. }) => write.as_ref().filter(|w| w.0.dot.source == d.source).map(|w| ts(&w.0)),
-                    _ => e.gone.as_ref().filter(|g| g.stamp.dot.source == d.source).map(|g| ts(&g.stamp)),
+                    _ => None,
                 };
-                out.push((o(d), e.frag.is_some() || e.gone.is_some(), at));
+                out.push((o(d), e.frag.is_some(), at));
                 e.frag.iter().for_each(|x| ids(x, o, out));
             }
         };
@@ -611,7 +611,7 @@ fn writes_are_the_models(ours: &Fragment, model: &MFrag) {
     let mut stamps: BTreeSet<(Dot, Option<Ts>)> = BTreeSet::new();
     for (name, _) in crdt_model::writes::writes(model) {
         for s in name {
-            if let Step::Reset(s) | Step::Gone(s) | Step::W(s) | Step::Write(s) | Step::Case(s) | Step::Created(s) | Step::Pos(s) | Step::Flag(s) = s {
+            if let Step::Reset(s) | Step::W(s) | Step::Write(s) | Step::Case(s) | Step::Created(s) | Step::Pos(s) | Step::Flag(s) = s {
                 stamps.insert((o(&s.dot), Some(crate::testutil::ts(s.ts))));
             }
         }
@@ -652,7 +652,7 @@ fn writes_are_the_models_writes() {
 /// write's dot is also another's): `writes_are_the_models` finds each one.
 #[test]
 fn every_write_slot_is_a_write() {
-    use crdt_model::state::{Anchor, Composite, Content, Elem, Entry, Removal, SeqElem};
+    use crdt_model::state::{Anchor, Composite, Content, Elem, Entry, SeqElem};
     use crdt_model::stamp::Stamp as MStamp;
     use crdt_model::value::Value as MValue;
     let mut k = 0u64;
@@ -666,9 +666,9 @@ fn every_write_slot_is_a_write() {
     let set = MFrag::Set {
         c: c(None, None),
         elems: [
-            // a value removal alone, and a tombstone
-            (e1.dot.clone(), Elem { reset: Some(st()), frag: None, gone: Some(Removal { stamp: st(), value: MValue::Int(1), seen: vec![] }) }),
-            (e2.dot.clone(), Elem { reset: Some(st()), frag: None, gone: None }),
+            (e1.dot.clone(), Elem { reset: Some(st()), frag: Some(Box::new(reg(None, st()))) }),
+            // a tombstone
+            (e2.dot.clone(), Elem { reset: Some(st()), frag: None }),
         ]
         .into(),
     };
@@ -733,22 +733,19 @@ fn no_content_skips_a_records_content() {
 
 /// spec/history.md §14 Undo expiry, spec/crdt.md §4.7: the writes an undo writing back a read
 /// copies (`Fragment::shown_writes`) are the value-carrying writes of what the read shows: no
-/// reset, no unchosen case's or slot's payload, no element a value removal hides, nothing in a
-/// record not live. A live map record shows its key through its creation alone, so inside it the
+/// reset, no unchosen case's or slot's payload, nothing in a record not live. A live map record shows its key through its creation alone, so inside it the
 /// same holds: a deleted element and its flag are not shown.
 #[test]
 fn shown_writes_are_what_the_read_shows() {
-    use crdt_model::state::{Anchor, Composite, Content, Elem, Entry, Removal, SeqElem};
+    use crdt_model::state::{Anchor, Composite, Content, Elem, Entry, SeqElem};
     use crdt_model::stamp::Stamp as MStamp;
     use crdt_model::value::Value as MValue;
     let st = |n: u8| MStamp { ts: u64::from(n) << 16, dot: MDot { source: MSource::session(n, 0), ctr: 1 } };
     let reg = |n: u8, v: MValue| MFrag::Register { reset: None, write: Some((st(n), v)) };
-    let tid = MValue::Strong([7; 15]);
     let set = MFrag::Set {
         c: Composite::default(),
         elems: [
-            (st(7).dot, Elem { frag: Some(Box::new(reg(7, tid.clone()))), ..Elem::default() }),
-            (st(8).dot, Elem { gone: Some(Removal { stamp: st(8), value: tid, seen: vec![(st(7).dot, 2)] }), ..Elem::default() }),
+            (st(7).dot, Elem { reset: Some(st(8)), ..Elem::default() }),
             (st(9).dot, Elem { frag: Some(Box::new(reg(9, MValue::Int(1)))), ..Elem::default() }),
         ]
         .into(),
@@ -815,12 +812,12 @@ fn every_write_in_a_keyed_map_record_is_valued() {
     assert_eq!(out, want);
 }
 
-/// `has_any_reset` sees every reset, an element's or entry's tombstone, a list delete and a set's
-/// value removal included, never a text delete; `has_position_reset` only a position's, at any depth (inside an element or entry
+/// `has_any_reset` sees every reset, an element's or entry's tombstone and a list delete included,
+/// never a text delete; `has_position_reset` only a position's, at any depth (inside an element or entry
 /// too).
 #[test]
 fn resets_anywhere_and_at_positions() {
-    use crdt_model::state::{Composite, Content, Elem, Entry, Removal, SeqElem};
+    use crdt_model::state::{Composite, Content, Elem, Entry, SeqElem};
     use crdt_model::stamp::Stamp as MStamp;
     use crdt_model::value::Value as MValue;
     let st = |n: u8| MStamp { ts: u64::from(n) << 16, dot: MDot { source: MSource::session(n, 0), ctr: 1 } };
@@ -828,16 +825,15 @@ fn resets_anywhere_and_at_positions() {
     let field = |reset: bool| MFrag::Struct { c: Composite::default(), fields: [(1, reg(reset))].into() };
     let set = |e: Elem| MFrag::Set { c: Composite::default(), elems: [(st(1).dot, e)].into() };
     let map = |e: Entry| MFrag::Map { c: Composite::default(), entries: [((st(1).dot, Some(MValue::Int(1))), e)].into() };
-    let elem = |reset, gone: bool, inner| Elem { reset, frag: Some(Box::new(inner)), gone: gone.then(|| Removal { stamp: st(3), value: MValue::Int(1), seen: vec![] }) };
+    let elem = |reset, inner| Elem { reset, frag: Some(Box::new(inner)) };
     let entry = |reset, inner| Entry { reset, frag: Some(Box::new(inner)), created: Some(st(1)) };
     let seq = |text, e: SeqElem| MFrag::Seq { text, c: Composite::default(), elems: [(st(1).dot, e)].into() };
     let cases = [
         (field(false), false, false),
         (field(true), true, true),
-        (set(elem(None, false, reg(false))), false, false),
-        (set(elem(Some(st(2)), false, reg(false))), true, false),
-        (set(elem(None, true, reg(false))), true, false),
-        (set(elem(None, false, field(true))), true, true),
+        (set(elem(None, reg(false))), false, false),
+        (set(elem(Some(st(2)), reg(false))), true, false),
+        (set(elem(None, field(true))), true, true),
         (map(entry(None, reg(false))), false, false),
         (map(entry(Some(st(2)), reg(false))), true, false),
         (map(entry(None, field(true))), true, true),

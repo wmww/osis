@@ -20,8 +20,7 @@ impl Default for Fragment {
 }
 
 /// A last-writer-wins write: its stamp, and the copy order of its payload (§4.1): of two copies
-/// of one write (equal stamps) the greater wins. Resets, `W`, flags, creations, values, value
-/// removals.
+/// of one write (equal stamps) the greater wins. Resets, `W`, flags, creations, values.
 pub(crate) trait Write {
     fn stamp(&self) -> &Stamp;
     /// Copy order against another copy of the same write.
@@ -53,15 +52,6 @@ impl Write for RegWrite {
     }
     fn copy_cmp(&self, o: &Self) -> Ordering {
         opt_value_cmp(Some(&self.value), Some(&o.value))
-    }
-}
-
-impl Write for crate::fragment::Removal {
-    fn stamp(&self) -> &Stamp {
-        &self.stamp
-    }
-    fn copy_cmp(&self, o: &Self) -> Ordering {
-        self.cmp(o)
     }
 }
 
@@ -206,7 +196,6 @@ fn join_opt(s: &mut Option<Box<Fragment>>, d: Option<Box<Fragment>>, e: Option<&
 /// Prunes a set or bag element; `false` when the record goes (§4.2).
 fn prune_elem(el: &mut Elem, e: Option<&Stamp>, ch: &mut Changes) -> bool {
     prune_write(&mut el.reset, e, ch);
-    prune_write(&mut el.gone, e, ch);
     let ee = max_opt(e.cloned(), el.reset.clone());
     prune_opt(&mut el.frag, ee.as_ref(), ch);
     el.holds()
@@ -227,9 +216,6 @@ fn join_elems(s: &mut BTreeMap<Dot, Elem>, d: BTreeMap<Dot, Elem>, e: Option<&St
                     prune_opt(&mut se.frag, ee.as_ref(), ch);
                 }
                 join_opt(&mut se.frag, de.frag, ee.as_ref(), ch);
-                // a value removal is a write of its own (§5.5)
-                join_write(&mut se.gone, de.gone, ch);
-                prune_write(&mut se.gone, e, ch);
                 if !se.holds() {
                     s.remove(&dot);
                 }
@@ -611,7 +597,6 @@ impl Fragment {
             Fragment::Struct(Struct { fields: m, .. }) | Fragment::Enum(Enum { payloads: m, .. }) => m.values().for_each(|x| x.values_with(mode, f)),
             Fragment::Bag(Bag { elems, .. }) if all => elems.values().filter_map(|e| e.frag.as_deref()).for_each(|x| x.values_with(mode, f)),
             Fragment::Bag(_) => {}
-            // a value removal names no value it holds; an element it hides is dead (§4.8, §5.5);
             // equal values of several live elements read once, the lowest dot's (§5.5)
             Fragment::Set(s) if mode == Values::Read => {
                 let mut seen = std::collections::BTreeSet::new();
@@ -622,10 +607,7 @@ impl Fragment {
                     }
                 }
             }
-            Fragment::Set(s) => {
-                let gone = crate::fragment::removed(&s.elems);
-                s.elems.iter().filter(|(d, e)| !crate::fragment::hidden(d, e, &gone)).filter_map(|(_, e)| e.frag.as_deref()).for_each(|x| x.values_with(mode, f));
-            }
+            Fragment::Set(s) => s.elems.values().filter_map(|e| e.frag.as_deref()).for_each(|x| x.values_with(mode, f)),
             Fragment::Map(m) if mode.reads() => {
                 for (k, x) in m.read_records() {
                     if x.read().is_some() {
@@ -791,7 +773,7 @@ impl Fragment {
     fn inner_any(&self) -> bool {
         let slot = |m: &SlotRef| m.present() || m.reset().is_some();
         let child = |f: &Fragment| slot(&SlotRef::Frag(f));
-        let elems_any = |elems: &BTreeMap<Dot, Elem>| elems.values().any(|e| e.reset.is_some() || e.gone.is_some() || e.frag.as_deref().is_some_and(child));
+        let elems_any = |elems: &BTreeMap<Dot, Elem>| elems.values().any(|e| e.reset.is_some() || e.frag.as_deref().is_some_and(child));
         match self {
             Fragment::Register(r) => r.write.is_some(),
             Fragment::Slots(_) => self.slots().iter().any(slot),
@@ -808,7 +790,7 @@ impl Fragment {
     pub(crate) fn inner_max(&self, valued: bool) -> Option<Stamp> {
         let slot = |m: &SlotRef| if valued { max_opt(m.written(), m.reset()) } else { m.all_max() };
         let child = |f: &Fragment| slot(&SlotRef::Frag(f));
-        let elems_max = |elems: &BTreeMap<Dot, Elem>| elems.values().fold(None, |m, e| max_opt(max_opt(max_opt(m, e.reset.clone()), e.gone.as_ref().map(|g| g.stamp.clone())), e.frag.as_deref().and_then(child)));
+        let elems_max = |elems: &BTreeMap<Dot, Elem>| elems.values().fold(None, |m, e| max_opt(max_opt(m, e.reset.clone()), e.frag.as_deref().and_then(child)));
         match self {
             Fragment::Register(r) => r.write.as_ref().map(|w| w.stamp.clone()),
             Fragment::Slots(_) => self.slots().iter().fold(None, |x, m| max_opt(x, slot(m))),

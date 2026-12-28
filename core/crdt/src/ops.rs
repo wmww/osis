@@ -5,7 +5,7 @@ use crate::changes::Changes;
 use crate::error::Error;
 use crate::fragment::{Bag, BagKind, CaseWrite, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Struct, live_elems};
 use crate::seq;
-use crate::stamp::{CounterRange, Dot, DotRange, Source, Stamp};
+use crate::stamp::{CounterRange, Dot, Source, Stamp};
 use crate::view::View;
 use osis_base::{Float, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,33 +24,18 @@ pub struct Writer {
     next: u64,
     keyed: bool,
     copied: BTreeSet<Dot>,
-    seen: Vec<DotRange>,
 }
 
 impl Writer {
     /// `lo` is the first unused counter of `src` for this aspect (≥ 1). Map removals are keyless.
     pub fn new(ts: osis_base::Ts, src: Source, lo: u64) -> Writer {
         let lo = lo.max(1);
-        Writer { ts, src, lo, next: lo, keyed: false, copied: BTreeSet::new(), seen: Vec::new() }
+        Writer { ts, src, lo, next: lo, keyed: false, copied: BTreeSet::new() }
     }
     /// Whether map removals carry the removed record's key (role aspects only,
     /// §5.6); else a removal is the dot's key-erased record.
     pub fn keyed_removals(mut self, on: bool) -> Writer {
         self.keyed = on;
-        self
-    }
-    /// The parts of this aspect the writer holds as headers only (§2.4): a removal of a
-    /// reference covers their elements of it (§5.5). Sorted and merged here.
-    pub fn seen_headers(mut self, mut seen: Vec<DotRange>) -> Writer {
-        seen.sort();
-        let mut out: Vec<DotRange> = Vec::with_capacity(seen.len());
-        for r in seen.into_iter().filter(|r| r.hi > r.first.ctr) {
-            match out.last_mut() {
-                Some(l) if l.first.src == r.first.src && r.first.ctr <= l.hi => l.hi = l.hi.max(r.hi),
-                _ => out.push(r),
-            }
-        }
-        self.seen = out;
         self
     }
     /// The origin dots of the writes whose content an undo wrote back (spec/history.md §14 Undo: from
@@ -186,16 +171,6 @@ fn reg(w: &Writer, v: Value) -> Fragment {
 pub(crate) fn set_elem(w: &mut Writer, v: Value) -> (Dot, Elem) {
     let d = w.fresh().dot;
     (d, Elem::of_frag(reg(w, v)))
-}
-
-/// A value removal of reference `v` over the parts the writer holds as headers only (§5.5): a fresh
-/// dot, stamped as the delta's resets; `None` when there are none.
-pub(crate) fn set_removal(w: &mut Writer, v: &Value) -> Option<(Dot, Elem)> {
-    if w.seen.is_empty() || !v.is_reference() {
-        return None;
-    }
-    let d = w.fresh().dot;
-    Some((d, Elem::removal(crate::fragment::Removal { stamp: w.delta_stamp(), value: v.clone(), seen: w.seen.clone() })))
 }
 
 fn contribution(w: &mut Writer, kind: BagKind, v: Value) -> Fragment {
@@ -627,16 +602,9 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
             let enc = view.encoding().or_else(|| cur.map(|c| c.chosen().encoding()));
             let slot = enc.and_then(|e| present_slot(cur, e));
             match (enc, slot.as_deref()) {
-                // the live elements held, and a reference's elements in parts held as headers (§5.5)
-                (Some(Encoding::Set), slot @ (Some(Fragment::Set(_)) | None)) => {
-                    let mut elems: BTreeMap<Dot, Elem> = match slot {
-                        Some(Fragment::Set(s)) => {
-                            let ev = view.element().ok_or(Error::Mismatch("set without element type"))?;
-                            live_elems(&s.elems).filter(|(_, _, v)| projected(&ev, v).as_ref() == Some(x)).map(|(d, _, _)| (d.clone(), Elem::tomb(&r))).collect()
-                        }
-                        _ => BTreeMap::new(),
-                    };
-                    elems.extend(set_removal(w, x));
+                (Some(Encoding::Set), Some(Fragment::Set(s))) => {
+                    let ev = view.element().ok_or(Error::Mismatch("set without element type"))?;
+                    let elems: BTreeMap<Dot, Elem> = live_elems(&s.elems).filter(|(_, _, v)| projected(&ev, v).as_ref() == Some(x)).map(|(d, _, _)| (d.clone(), Elem::tomb(&r))).collect();
                     Ok((!elems.is_empty()).then(|| Fragment::Set(Set::new(Meta::default(), elems))))
                 }
                 (Some(Encoding::Map), Some(Fragment::Map(m))) => {
@@ -649,7 +617,7 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
                         .collect();
                     Ok((!entries.is_empty()).then(|| Fragment::Map(Map::new(Meta::default(), entries))))
                 }
-                (Some(Encoding::Map), None) => Ok(None),
+                (Some(Encoding::Set | Encoding::Map), None) => Ok(None),
                 _ => Err(Error::Mismatch("remove needs a set or map")),
             }
         }

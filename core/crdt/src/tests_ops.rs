@@ -761,48 +761,27 @@ fn diff_writes_every_stored_key_of_a_projected_key() {
     assert_eq!(sort(got), sort(want));
 }
 
-/// §5.5, removing drops only what the remover had seen: a
-/// tid's removal drops the adds of it the remover held and those in parts it held as headers
-/// only, in any join order; an add it never saw, and one after it, shows. Undoing it adds the tid
-/// back. Another value names no part.
+/// §5.5: a removal, of a reference as of any value, resets the elements held alone: in any join
+/// order an add its writer did not hold, before it or after, shows. Undoing it adds the value
+/// back.
 #[test]
-fn tid_removal_covers_what_the_remover_saw() {
-    use crate::stamp::DotRange;
+fn a_removal_takes_what_its_writer_held() {
     let view = TyView(Ty::Set(Box::new(Ty::Register)));
-    let t = Value::Weak(Tid::from_bytes([7; 15]));
-    let node = |n: u8| node(n);
     let writer = |n: u8, at: u64| Writer::new(ts(at << 16), node(n), 1);
-    let one = |w: &mut Writer, op: Op, st: Option<&Fragment>| crate::ops::leaf(w, st, &view, &op, true).unwrap().unwrap();
-    let add_a = one(&mut writer(1, 1), Op::Add(t.clone()), None);
-    let add_b = one(&mut writer(2, 2), Op::Add(t.clone()), None);
-    let add_d = one(&mut writer(4, 2), Op::Add(t.clone()), None);
-    // C holds A's add, and B's part as a header only (its dots 1..2); D's not even that
-    let mut held = Fragment::default();
-    held.join(add_a.clone());
-    let seen = vec![DotRange { first: Dot::new(node(2), 1), hi: 2 }];
-    let rm = one(&mut writer(3, 3).seen_headers(seen.clone()), Op::Remove(t.clone()), Some(&held));
-    let other = crate::ops::leaf(&mut writer(3, 3).seen_headers(seen), None, &view, &Op::Remove(Value::Int(1)), true).unwrap();
-    assert!(other.is_none(), "another value: only held elements, none here");
-    let add_late = one(&mut writer(5, 4), Op::Add(t.clone()), None);
-    let (empty, just_t) = (Some(Value::Set(Default::default())), Some(Value::Set([t.clone()].into())));
-    for order in [[&add_a, &add_b, &rm], [&rm, &add_b, &add_a], [&add_b, &rm, &add_a]] {
-        let mut st = Fragment::default();
-        for d in order {
-            st.join((*d).clone());
+    let one = |w: &mut Writer, op: Op, st: Option<&Fragment>| crate::ops::leaf(w, st, &view, &op, true).unwrap();
+    for t in [Value::Weak(Tid::from_bytes([7; 15])), Value::Strong(Tid::from_bytes([7; 15])), Value::Int(1)] {
+        let held = one(&mut writer(1, 1), Op::Add(t.clone()), None).unwrap();
+        let unheld = one(&mut writer(2, 2), Op::Add(t.clone()), None).unwrap();
+        let rm = one(&mut writer(3, 3), Op::Remove(t.clone()), Some(&held)).unwrap();
+        assert!(one(&mut writer(3, 3), Op::Remove(t.clone()), None).is_none(), "nothing held: nothing written");
+        let just_t = Some(Value::Set([t.clone()].into()));
+        assert_eq!(joined(&held, &rm).read(), Some(Value::Set(Default::default())));
+        for order in [[&held, &unheld, &rm], [&rm, &unheld, &held], [&unheld, &rm, &held]] {
+            assert_eq!(order.into_iter().fold(Fragment::default(), |st, d| joined(&st, d)).read(), just_t, "an add not held shows");
         }
-        assert_eq!(st.read(), empty, "A's held add and B's add seen by header go");
-        for (d, what) in [(&add_d, "an add never seen"), (&add_late, "an add after it")] {
-            let x = joined(&st, d);
-            assert_eq!(x.read(), just_t, "{what} shows");
-        }
-        // undoing the removal against the state before it adds the tid back
-        let mut before = Fragment::default();
-        before.join(add_a.clone());
-        before.join(add_b.clone());
-        let mut w = Writer::new(ts(9 << 16), node(9), 1);
-        let u = undo(&mut w, &Undone { delta: &rm, source: &node(3), range: CounterRange { lo: 1, hi: 2 } }, &st, &before, &view).unwrap().unwrap();
-        let back = joined(&st, &u);
-        assert_eq!(back.read(), just_t, "undone");
+        let st = joined(&held, &rm);
+        let u = undo(&mut writer(9, 9), &Undone { delta: &rm, source: &node(3), range: CounterRange { lo: 1, hi: 2 } }, &st, &held, &view).unwrap().unwrap();
+        assert_eq!(joined(&st, &u).read(), just_t, "undone");
     }
 }
 

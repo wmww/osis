@@ -106,8 +106,7 @@ Bag      := [1|2|3, R, W, [Elem*]]
 Struct   := [4, R, W, {field_id: Fragment}]
 Enum     := [5, R, W, Case, {case_id: Fragment}]   Case := Opt([Stamp, case_id])
 Set      := [6, R, W, [Elem*]]
-Elem     := [Dot, R, Opt(Fragment)] | [Dot, R, Opt(Fragment), Stamp, Value, [Seen+]]   ; the second: a value removal, §5.5
-Seen     := [Dot, n]                     ; the dots of Dot's source with counters in [ctr, ctr + n), n ≥ 1
+Elem     := [Dot, R, Opt(Fragment)]
 Map      := [7, R, W, [Entry*]]
 Entry    := [Dot, Ci, R, Value, Opt(Fragment)] | [Dot, R, Value, Opt(Fragment)] | [Dot, R, []]   ; keyed record (Value is the key), with or without its creation's commit | keyless record, §5.6
 Seq      := [8|9, R, W, [Run*]]
@@ -156,10 +155,6 @@ A fragment has many encodings: how long its runs and flag ranges are, the order 
   - an entry `Ci` naming this commit, or a commit of another source than the entry's dot;
   - outside a role aspect, a keyed record with a reset;
   - a set or bag element whose fragment is not a `Register`, or whose register write has another source than the element's dot.
-- **Value removals** (§5.5):
-  - one in a bag, or whose value is not a reference;
-  - `Seen` parts not ascending by first dot and apart: on one source, each starts above the previous one's last counter plus one;
-  - a part whose end, `ctr + n`, overflows.
 - **Registers**: a `Register` carrying a reset other than at an aspect root or as a slot of a `Slots`.
 - **`Slots`**:
   - fewer than two slots, a first slot not a register, or slot encodings unsorted or repeated;
@@ -200,7 +195,7 @@ Every fragment has an **effective reset** `E = max(E_parent, own R)`, `-inf` wit
 
 ### 4.3 Presence
 A register is present iff it holds a surviving write. A composite (bag, struct, enum, set, map, sequence) is present iff its **presence stamp** survives: the greatest stamp of its explicit `W` and of every write inside it, but not of its own reset.
-- The writes inside it are its children's writes; element creations, a map entry's being its keyed record's; element resets, value removals and nested resets; case, position and flag writes.
+- The writes inside it are its children's writes; element creations, a map entry's being its keyed record's; element resets and nested resets; case, position and flag writes.
 - A sequence creation counts iff it is valued (in text, its char is held; in a list, always), or its element has a flag write in text or is reset in a list.
 - Only `W` is stored, and carried by every snapshot of the state; the rest is computed from the surviving writes, so a write going (§4.6, §4.7) can lower presence. A writer writes `W`, a commit-level write, only when creating or replacing a composite with no content writes in the delta, such as an empty set.
 - An aspect is present on a thing iff its root fragment is.
@@ -210,7 +205,7 @@ A fragment not present reads absent; each encoding's read is in §5. In a struct
 
 ### 4.5 Ops
 A commit carries what its ops come to, each resolved against local state when written, as one delta per touched aspect. §5 lists each op's writes.
-- Resolving an op turns index paths, keys and values into dots. So a removal names only what the writer observed: dots and, for a reference, also the ranges it holds as headers only (§5.5).
+- Resolving an op turns index paths, keys and values into dots. So a removal names only what the writer observed, by its dots.
 - A register written twice carries the last value. All deletions of a commit are one flag write at the delta stamp.
 - An element created and removed in one commit is left out, unless a write the commit keeps anchors at it: then a list element stays with its reset, a text element as its creation without its char.
 
@@ -230,14 +225,14 @@ A gone write has no effect on any read.
 
 ### 4.8 Death of a write
 History dates a replaced body by the deaths of its writes (spec/history.md §1), judged from the valid writes a node holds.
-- A write is **superseded** when a reset prunes it, a register's implied reset (§5.1) included; when a greater stamp beats it as a register, case, flag or position winner; when its element is deleted or tombstoned; or when a value removal hides it (§5.5).
+- A write is **superseded** when a reset prunes it, a register's implied reset (§5.1) included; when a greater stamp beats it as a register, case, flag or position winner; or when its element is deleted or tombstoned.
 - A write is **dead** once writes lasting at least as long supersede it: for one with no expiry, writes with none; for one with an expiry, writes expiring no sooner or never. One that only writes ending sooner supersede has no death: once they end, it reads again. A gone write is not dead: it is not held.
 - **When**: a write dies at the earliest ts among the held valid writes, lasting at least as long, that supersede it, each judged against the write alone.
   - A write's ts is its own commit's, also when a snapshot carries it.
   - It is held while any held body holds a copy of it, or of its embedding (§7), which supersedes as the write does. A valid snapshot's copy of a write whose own delta is invalid counts as the write.
   - A text element's creation dies only by a delete that beats the latest undelete of it held, being stamped after it or a copy of its stamp (a delete wins the tie, §4.1).
 - **Which write**: a write is its position, kind and stamp, never its stamp alone, as one op stamps many writes.
-  - Its position is a struct field, an enum payload, a set or bag element, a value removal by its dot, a map entry by its dot (all its records together, §5.6), each sequence element, or an entry's or element's content below its own writes. A `Slots` position's slots are one position.
+  - Its position is a struct field, an enum payload, a set or bag element, a map entry by its dot (all its records together, §5.6), each sequence element, or an entry's or element's content below its own writes. A `Slots` position's slots are one position.
   - Copies of one write (§4.1) are one write, so losing by copy order is no death. An embedded char's creation, with its position write, is the register write it copies (§7), and dies only with it.
 - **Winning writes** of a fragment are all it holds, except:
   - of a sequence element's position writes, `prev`, and `cur` where it is the creation's own (it wins as the creation);
@@ -245,7 +240,6 @@ History dates a replaced body by the deaths of its writes (spec/history.md §1),
   - in a map dot's records, a write beaten at its position by one in another record of the dot.
 
   A write of fragment `A` is dead in `A ⊔ B` iff it wins in `A` and not in `A ⊔ B`.
-- Which elements a value removal hides is read in the copies held as they join, whether or not a reset prunes the element's write or the removal.
 - A reset stamped as a register write, at its position in another encoding, is the reset that write implies, and no death while the write wins.
 - **Revival**: only un-merge and gone writes revive a dead write, as invalid and gone writes supersede nothing. A valid write un-merged with the record it sits in still dies at a valid superseder, such as a reset on that record.
 - **Hidden writes**: a write in an element not live (§5.6, §5.7 Live), or in a payload of a case not current, is not dead by that. It dies when a reset prunes it or a delete beats a text undelete, a compacting writer's sweep included (spec/sync-compaction.md §1).
@@ -263,7 +257,7 @@ Each encoding gives its state, its join beyond §4.1, its read and its ops. In o
   - `replace v` at the root → `[0, [D], D, v]`.
 
 ### 5.2 Bags: counter (1), max (2), min (3)
-- State and join as a set (§5.5), without value removals. Each element's register holds a contribution; none is ever folded or dropped for not being the extreme.
+- State and join as a set (§5.5). Each element's register holds a contribution; none is ever folded or dropped for not being the extreme.
 - Read, bit-identical on every node:
   - counter: the sum of live contributions. Ints sum exactly, then clamp to i64. Floats sum as f64 in dot order from +0.0. A bag holding both, which only §7 makes, reads as the float sum plus the int sum converted to f64.
   - max, min: the extreme. An int compares against an int by value; anything with a float by IEEE 754 totalOrder on f64: -0.0 < 0.0, the canonical NaN greatest. The fold runs in dot order and replaces only when strictly greater (less), so the lowest dot wins among equals.
@@ -292,14 +286,13 @@ Each encoding gives its state, its join beyond §4.1, its read and its ops. In o
 - A path op into the payload of a case that is not current is refused.
 
 ### 5.5 Set (6)
-- State: `R`, `W`, elements `{dot: (R_elem, value register, removal)}`. The value register is written only by the element's creation.
-- A **value removal** `(stamp, v, parts)` is a write naming a reference `v` (spec/data-model.md §8) and counter ranges of sources (`Seen`), on a fresh dot holding nothing else, at `D`. It hides an element whose value is `v`, whose dot lies in one of its parts and whose register write is stamped below it. A hidden element stays in the state, its write dead (§4.8). A removal below `E_parent` is pruned.
-- Join: union by dot. Per element, `R` max, register by stamp, and removal max by `(stamp, v, parts)`: `v` by bytes, parts as the sequence of their `(first dot, end)`.
-- **Live**: an element whose register is present under `E_elem` and that no value removal hides.
+- State: `R`, `W`, elements `{dot: (R_elem, value register)}`. The value register is written only by the element's creation.
+- Join: union by dot. Per element, `R` max, register by stamp.
+- **Live**: an element whose register is present under `E_elem`.
 - Read: the distinct values of live elements, a large one compared by keyed content hash (spec/data-model.md §6). Of equal links, the read shows the lowest live element's.
 - Ops:
   - `add v` → nothing if an element of value `v` is live, else `[6, [], [], [[k, [], [[0, [], D, v]]]]]`.
-  - `remove v` → a record `[dot, [D], []]` for every live element of value `v`. For a reference `v`, also a value removal `[k, [], [], 0, v, [Seen+]]` naming the counter range of each part of the aspect the writer holds as a header only: valid at the writer, its body not received, and not stamped below a held reset of the aspect root.
+  - `remove v` → a record `[dot, [D], []]` for every live element of value `v`.
   - `replace {v…}` → reset `D`, then adds.
 
 ### 5.6 Map (7)

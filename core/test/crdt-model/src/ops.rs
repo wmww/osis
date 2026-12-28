@@ -87,7 +87,7 @@ fn comp(reset: Option<Stamp>) -> Composite {
 
 /// Live elements of a set/bag: dot -> value.
 pub fn live_elems(elems: &BTreeMap<Dot, Elem>) -> Vec<(&Dot, Value)> {
-    elems.iter().filter(|(d, e)| !crate::state::hidden(d, e, elems)).filter_map(|(d, e)| e.frag.as_ref().and_then(|f| f.read()).map(|v| (d, v))).collect()
+    elems.iter().filter_map(|(d, e)| e.frag.as_ref().and_then(|f| f.read()).map(|v| (d, v))).collect()
 }
 /// Live map entry records: key -> live records (ascending).
 pub fn live_entries(entries: &BTreeMap<Eid, Entry>) -> BTreeMap<Value, Vec<Eid>> {
@@ -199,7 +199,7 @@ pub fn create(w: &mut Writer, ty: &Ty, v: &Value) -> Frag {
             };
             let d = w.stamp().dot;
             let mut elems = BTreeMap::new();
-            elems.insert(d, Elem { reset: None, frag: Some(Box::new(register(w, v.clone()))), gone: None });
+            elems.insert(d, Elem { reset: None, frag: Some(Box::new(register(w, v.clone()))) });
             Frag::Bag { kind, c: comp(None), elems }
         }
         (Ty::Text, Value::Str(s)) => {
@@ -240,7 +240,7 @@ pub fn create(w: &mut Writer, ty: &Ty, v: &Value) -> Frag {
             }
             for it in items {
                 let d = w.stamp().dot;
-                elems.insert(d, Elem { reset: None, frag: Some(Box::new(register(w, it.clone()))), gone: None });
+                elems.insert(d, Elem { reset: None, frag: Some(Box::new(register(w, it.clone()))) });
             }
             Frag::Set { c, elems }
         }
@@ -316,7 +316,7 @@ fn seq_delta(text: bool) -> Frag {
 pub fn bag_inc(w: &mut Writer, kind: BagKind, amount: Value) -> Frag {
     let d = w.stamp().dot;
     let mut elems = BTreeMap::new();
-    elems.insert(d, Elem { reset: None, frag: Some(Box::new(register(w, amount))), gone: None });
+    elems.insert(d, Elem { reset: None, frag: Some(Box::new(register(w, amount))) });
     let f = Frag::Bag { kind, c: comp(None), elems };
     f
 }
@@ -328,7 +328,7 @@ pub fn elem_reset(w: &mut Writer, enc: u8, dots: &[Dot]) -> Frag {
     match &mut f {
         Frag::Bag { elems, .. } | Frag::Set { elems, .. } => {
             for d in dots {
-                elems.insert(d.clone(), Elem { reset: Some(s.clone()), frag: None, gone: None });
+                elems.insert(d.clone(), Elem { reset: Some(s.clone()), frag: None });
             }
         }
         _ => panic!("elem_reset"),
@@ -344,29 +344,16 @@ pub fn set_add(w: &mut Writer, state: Option<&Frag>, v: &Value) -> Option<Frag> 
     }
     let d = w.stamp().dot;
     let mut elems = BTreeMap::new();
-    elems.insert(d, Elem { reset: None, frag: Some(Box::new(register(w, v.clone()))), gone: None });
+    elems.insert(d, Elem { reset: None, frag: Some(Box::new(register(w, v.clone()))) });
     let f = Frag::Set { c: comp(None), elems };
     Some(f)
 }
 
-/// `remove v` (§5.5): an element reset of each live element of `v` held, and for a reference a value
-/// removal over `seen`, the parts the writer holds as headers only (each `(first dot, hi)`,
-/// ascending and apart), on a fresh dot at the delta's stamp.
-pub fn set_remove(w: &mut Writer, state: Option<&Frag>, v: &Value, seen: &[(Dot, u64)]) -> Option<Frag> {
-    let dots: Vec<Dot> = match state {
-        Some(Frag::Set { elems, .. }) => live_elems(elems).into_iter().filter(|(_, x)| x == v).map(|(d, _)| d.clone()).collect(),
-        _ => Vec::new(),
-    };
-    let mut f = if dots.is_empty() { Frag::Set { c: comp(None), elems: BTreeMap::new() } } else { elem_reset(w, 6, &dots) };
-    if v.is_reference() && !seen.is_empty() {
-        let Frag::Set { elems, .. } = &mut f else { unreachable!() };
-        let d = w.stamp().dot;
-        elems.insert(d, Elem { reset: None, frag: None, gone: Some(crate::state::Removal { stamp: w.delta(), value: v.clone(), seen: seen.to_vec() }) });
-    }
-    match &f {
-        Frag::Set { elems, .. } if elems.is_empty() => None,
-        _ => Some(f),
-    }
+/// `remove v` (§5.5): an element reset of each live element of `v` held.
+pub fn set_remove(w: &mut Writer, state: Option<&Frag>, v: &Value) -> Option<Frag> {
+    let Some(Frag::Set { elems, .. }) = state else { return None };
+    let dots: Vec<Dot> = live_elems(elems).into_iter().filter(|(_, x)| x == v).map(|(d, _)| d.clone()).collect();
+    (!dots.is_empty()).then(|| elem_reset(w, 6, &dots))
 }
 
 pub fn map_put(w: &mut Writer, state: Option<&Frag>, vt: &Ty, k: &Value, v: &Value) -> Option<Frag> {

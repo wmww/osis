@@ -146,12 +146,8 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
                 Some(Fragment::Set(p)) => Some(&p.elems),
                 _ => None,
             };
-            let hiding = pe.map(crate::fragment::removed).unwrap_or_default();
-            // a held element of `prev` live there: its value and content
-            let live = |d: &Dot, e: &'_ Elem| -> Option<osis_base::Value> { if crate::fragment::hidden(d, e, &hiding) { None } else { e.frag.as_deref()?.read() } };
             let mut elems = BTreeMap::new();
-            // what the undone delta removed and was live before it: a removed dot, or an element
-            // of a value removal's tid in the parts it names (§5.5); each value back once, with a
+            // the elements the undone delta removed, live before it: each value back once, with a
             // fresh dot
             let mut back: BTreeMap<osis_base::Value, (&Dot, &Fragment)> = BTreeMap::new();
             for (d, e) in &x.elems {
@@ -162,16 +158,10 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
                 let Some(pe) = pe else { continue };
                 if e.reset.is_some()
                     && let Some((pd, el)) = pe.get_key_value(d)
-                    && let (Some(v), Some(f)) = (live(pd, el), el.frag.as_deref())
+                    && let Some(f) = el.frag.as_deref()
+                    && let Some(v) = f.read()
                 {
                     back.entry(v).or_insert((pd, f));
-                }
-                if let Some(g) = &e.gone {
-                    for (pd, el) in pe.iter().filter(|(pd, _)| g.seen.iter().any(|s| s.covers(pd))) {
-                        if let (Some(v), Some(f)) = (live(pd, el).filter(|v| *v == g.value), el.frag.as_deref()) {
-                            back.entry(v).or_insert((pd, f));
-                        }
-                    }
                 }
             }
             for (v, (pd, f)) in back {
@@ -332,8 +322,7 @@ fn restores_at(u: &Undone, o: &Fragment) -> bool {
     }
     match o {
         Fragment::Register(r) => r.reset.is_some() || r.write.is_some(),
-        Fragment::Bag(x) => x.elems.values().any(|e| e.reset.is_some()),
-        Fragment::Set(x) => x.elems.values().any(|e| e.reset.is_some() || e.gone.is_some()),
+        Fragment::Bag(Bag { elems, .. }) | Fragment::Set(Set { elems, .. }) => elems.values().any(|e| e.reset.is_some()),
         Fragment::Map(m) => m.entries.iter().any(|(id, e)| e.reset.is_some() || (!u.made(&id.dot) && e.frag.as_deref().is_some_and(|f| restores_at(u, f)))),
         Fragment::Struct(x) => x.fields.values().any(|f| restores_at(u, f)),
         Fragment::Enum(x) => x.case.is_some() || x.payloads.values().any(|f| restores_at(u, f)),
@@ -379,12 +368,9 @@ fn tells_at(u: &Undone, o: &Fragment, b: Option<&Fragment>) -> bool {
         return false;
     }
     match (o, b) {
-        (Fragment::Bag(x), Some(Fragment::Bag(b))) => x.elems.iter().filter(|(d, e)| e.reset.is_some() && !u.made(d)).all(|(d, _)| b.elems.get(d).is_some_and(|e| e.frag.is_some())),
-        (Fragment::Set(x), Some(Fragment::Set(b))) => x.elems.iter().all(|(d, e)| {
-            let removed = e.reset.is_none() || u.made(d) || b.elems.get(d).is_some_and(|e| e.frag.is_some());
-            let value = |g: &crate::fragment::Removal| b.elems.iter().any(|(pd, el)| g.seen.iter().any(|s| s.covers(pd)) && el.frag.as_deref().and_then(Fragment::read).as_ref() == Some(&g.value));
-            removed && e.gone.as_ref().is_none_or(value)
-        }),
+        (Fragment::Bag(Bag { elems: x, .. }), Some(Fragment::Bag(Bag { elems: b, .. }))) | (Fragment::Set(Set { elems: x, .. }), Some(Fragment::Set(Set { elems: b, .. }))) => {
+            x.iter().filter(|(d, e)| e.reset.is_some() && !u.made(d)).all(|(d, _)| b.get(d).is_some_and(|e| e.frag.is_some()))
+        }
         (Fragment::Map(x), Some(Fragment::Map(b))) => x.entries.iter().filter(|(id, _)| !u.made(&id.dot)).all(|(id, e)| {
             b.of_dot(&id.dot).any(|(_, e)| e.created.is_some())
                 || e.reset.is_none() && e.frag.as_deref().is_none_or(|f| id.key().is_some_and(|k| tells_at(u, f, entry_frag(b, id, k).as_ref())))

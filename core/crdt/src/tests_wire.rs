@@ -4,7 +4,7 @@
 use crate::codec::{decode_delta, decode_snapshot, encode_delta, encode_snapshot};
 use crate::fragment::{Elem, Fragment, Meta, RegWrite, Register, Set};
 use crate::stamp::{CounterRange, Dot, Interner, Source, Stamp};
-use crate::testutil::{frag, sess, sess_value, snap_cx, snapshot, source, ts, writer_cx};
+use crate::testutil::{frag, sess, sess_value, snap_cx, snapshot, ts, writer_cx};
 use crate::wire::{Delta, DeltaCtx, DeltaKind, Frontiers, Snapshot};
 use crdt_model::ops::Ty;
 use crdt_model::stamp::Source as MSource;
@@ -180,7 +180,7 @@ fn snapshot_frontiers() {
     let mut elems = BTreeMap::new();
     for (k, src) in [(1u8, sess(tid(5))), (2, Source::session(session)), (3, Source::commit(osis_base::CommitId([7; 32])))] {
         let dot = Dot::new(src, 4);
-        elems.insert(dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: Stamp { ts: ts((u64::from(k) + 1) << 16), dot }, value: Value::Int(i64::from(k)) }) }))), gone: None });
+        elems.insert(dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: Stamp { ts: ts((u64::from(k) + 1) << 16), dot }, value: Value::Int(i64::from(k)) }) }))) });
     }
     let fragment = Fragment::Set(Set::new(Meta::default(), elems));
     let first = crate::Session { node: tid(5), nonce: [0; crate::SESSION_NONCE_LEN] };
@@ -236,7 +236,7 @@ fn set_element_is_a_register() {
     let mut w = writer(&mw);
     let d = w.fresh().dot;
     let nested = create(&mut w, &TyView(pair.clone()), &v).unwrap();
-    let bad = Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(d, Elem { reset: None, frag: Some(Box::new(nested)), gone: None })])));
+    let bad = Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(d, Elem { reset: None, frag: Some(Box::new(nested)) })])));
     let bytes = encode_delta(&Delta { nonce: [1; 16], fragment: bad }, &cx, None).unwrap();
     let e = decode_delta(&bytes, &cx, &mut Interner::new(), None).unwrap_err();
     assert_eq!(e.class(), ErrorClass::BadInput);
@@ -397,7 +397,7 @@ fn rejects_set_value_of_another_source() {
     use crate::fragment::{Elem, Fragment, Meta, RegWrite, Register, Set};
     use crate::stamp::{Dot, Stamp};
     let reg = Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: Stamp::new(ts(5 << 16), sess(tid(3)), 1), value: i(1) }) });
-    let f = Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(Dot::new(sess(tid(1)), 3), Elem { reset: None, frag: Some(Box::new(reg)), gone: None })])));
+    let f = Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(Dot::new(sess(tid(1)), 3), Elem { reset: None, frag: Some(Box::new(reg)) })])));
     let b = encode_snapshot(&snapshot(&f), &cx, None).unwrap();
     assert!(!snap_ok(&b, &cx), "node 3 wrote node 1's element value");
 }
@@ -555,41 +555,6 @@ fn snapshot_carries_no_own_writes() {
     let scx = DeltaCtx { ts: ts(5 << 16), own: sess(tid(1)), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
     let b = osis_base::encode(&l(vec![Value::Bytes(vec![0; 16]), l(vec![]), l(vec![]), f, l(vec![]), l(vec![])]));
     assert!(decode_snapshot(&b, &scx, &mut Interner::new(), None).is_err());
-}
-
-/// §3.2, §3.3: a set's value removal `[Dot, R, Opt(Fragment), Stamp, Value, [Seen+]]`
-/// names a reference and the parts it covers, ascending and apart. One naming another value or no
-/// part, parts out of order, touching or empty, a record with no write, or a removal in a bag is
-/// bad input. Model and implementation agree on each.
-#[test]
-fn value_removal_form() {
-    use crate::fragment::Removal;
-    use crate::stamp::DotRange;
-    let mw = crdt_model::ops::Writer::new(MSource::session(1, 0), 1 << 16, 1);
-    let cx = writer_cx(&mw);
-    let own = |c| Dot::new(source(&mw.source), c);
-    let r = Stamp::new(ts(1 << 16), source(&mw.source), 1);
-    let part = |n: u8, lo: u64, hi: u64| DotRange { first: Dot::new(sess(tid(n)), lo), hi };
-    let rm = |v: Value, seen: Option<Vec<DotRange>>| Elem { reset: None, frag: None, gone: seen.map(|seen| Removal { stamp: r.clone(), value: v, seen }) };
-    let set = |e: Elem| Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(own(1), e)])));
-    let t = Value::Weak(tid(3));
-    let ok = set(rm(t.clone(), Some(vec![part(2, 1, 3), part(2, 4, 5), part(4, 1, 9)])));
-    let bytes = encode_delta(&Delta { nonce: [1; 16], fragment: ok.clone() }, &cx, None).unwrap();
-    assert_eq!(decode_delta(&bytes, &cx, &mut Interner::new(), None).unwrap().fragment, ok);
-    assert!(crdt_model::wire::decode_delta(&bytes, &mut Ctx::writer(mw.ts, mw.source.clone(), mw.lo, mw.hi())).is_ok(), "the model reads it");
-    for bad in [
-        set(rm(Value::Int(3), Some(vec![part(2, 1, 3)]))),
-        set(rm(t.clone(), Some(vec![]))),
-        set(rm(t.clone(), Some(vec![part(2, 1, 3), part(2, 3, 5)]))),
-        set(rm(t.clone(), Some(vec![part(2, 4, 5), part(2, 1, 3)]))),
-        set(rm(t.clone(), Some(vec![part(2, 3, 3)]))),
-        set(rm(t.clone(), None)),
-        Fragment::Bag(crate::fragment::Bag { kind: crate::fragment::BagKind::Counter, meta: Meta::default(), elems: BTreeMap::from([(own(1), rm(t.clone(), Some(vec![part(2, 1, 3)])))]) }),
-    ] {
-        let bytes = encode_delta(&Delta { nonce: [1; 16], fragment: bad.clone() }, &cx, None).unwrap();
-        assert_eq!(decode_delta(&bytes, &cx, &mut Interner::new(), None).unwrap_err().class(), ErrorClass::BadInput, "{bad:?}");
-        assert!(crdt_model::wire::decode_delta(&bytes, &mut Ctx::writer(mw.ts, mw.source.clone(), mw.lo, mw.hi())).is_err(), "the model refuses it: {bad:?}");
-    }
 }
 
 /// §2.1, §3.2 `PosW`, §3.3: a position write stamped with its element's dot is that

@@ -100,8 +100,8 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> BTreeSet<CommitId> {
 
 /// The stamps `(ts, origin source)` of every value-carrying write (spec/crdt.md §4.7) the held
 /// snapshots of `k` carry, valid or not, and of every write in a keyed map record (it holds the
-/// key): one body read each. A purge acts only on values, so elsewhere a reset, flag, position
-/// write or value removal (a set element's tombstone among them) needs no name.
+/// key): one body read each. A purge acts only on values, so elsewhere a reset, flag or
+/// position write (a set element's tombstone among them) needs no name.
 fn carried(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> Result<BTreeSet<(Ts, Source)>> {
     let st = j.st();
     let snaps: Vec<(CommitId, usize)> = st.held_snapshots(k).filter_map(|x| st.ix.commits.get(&x.1).and_then(|m| m.aspect(&k.0, &k.1).filter(|ai| m.holds(*ai))).map(|ai| (x.1, ai))).collect();

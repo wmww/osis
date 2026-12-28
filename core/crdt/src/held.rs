@@ -17,8 +17,6 @@
 //!   by theirs, so a reset reads only the positions written since the reset before it
 //!   lasting as long (`below`), and a write asks only the positions holding a kind written
 //!   after it for the writes superseding it;
-//! - set + `V` + the reference's hash + the removal's hash, its dot and stamp: the set's value
-//!   removals by the reference their joined copy names (§5.5);
 //! - body + `D` + death (inverted): how many of the body's winning writes died then, so its
 //!   date (the latest, `date`) follows each death moved without reading the body; body + `U`:
 //!   how many have not died (`alive`);
@@ -40,8 +38,8 @@
 //! end, so the walks above read a class of writes lasting long enough as they read a kind: a
 //! lasting write's death reads only lasting writes, whatever expiring ones lie between.
 
-use crate::fragment::{Elem, Fragment, Removal};
-use crate::stamp::{Dot, DotRange, Session, Source, SourceKind, Stamp};
+use crate::fragment::Fragment;
+use crate::stamp::{Dot, Session, Source, SourceKind, Stamp};
 use crate::winners::{Kind, Place, Winners, Won, supersedes};
 use osis_base::{CommitId, Ts, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -153,61 +151,23 @@ fn put_end(out: &mut Vec<u8>, e: End) {
     }
 }
 
-/// What a body gives the index: every write it holds (`Fragment::held_writes`), those winning in
-/// it (`Fragment::winners`; none for a body whose values are not kept, which dates nothing), and
-/// its copies of what decides hiding (§5.5): each set element register write's value and each
-/// value removal.
+/// What a body gives the index: every write it holds (`Fragment::held_writes`) and those winning
+/// in it (`Fragment::winners`; none for a body whose values are not kept, which dates nothing).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BodyWrites {
     held: Winners,
     wins: Winners,
-    values: BTreeMap<Won, Option<Value>>,
-    removals: BTreeMap<Won, Removal>,
 }
 
 impl BodyWrites {
     /// Of fragment `f`; `dates`: whether the body is dated by its winners (it holds its values).
     pub fn of(f: &Fragment, dates: bool) -> BodyWrites {
-        let mut out = BodyWrites { held: f.held_writes(), wins: if dates { f.winners() } else { Winners::default() }, ..Default::default() };
-        f.each_set_elem(&mut |set, d, e| out.elem(set, d, e));
-        out
+        BodyWrites { held: f.held_writes(), wins: if dates { f.winners() } else { Winners::default() } }
     }
-    fn elem(&mut self, set: &[Place], d: &Dot, e: &Elem) {
-        if let Some((v, s)) = e.written() {
-            let path = [set, &[Place::Elem(d.clone()), Place::In]].concat();
-            self.values.insert(Won { path, kind: Kind::Value, stamp: s.clone() }, Some(v.clone()));
-        }
-        if let Some(g) = &e.gone {
-            let path = [set, &[Place::Gone(d.clone())]].concat();
-            self.removals.insert(Won { path, kind: Kind::Reset, stamp: g.stamp.clone() }, g.clone());
-        }
-    }
-    /// Of a set of writes alone: no body winning them, no copies.
+    /// Of a set of writes alone: no body winning them.
     #[cfg(test)]
     pub fn of_writes(held: Winners) -> BodyWrites {
         BodyWrites { held, ..Default::default() }
-    }
-    /// A holder's copy payload of write `w`.
-    fn payload(&self, w: &Won) -> Vec<u8> {
-        let mut out = Vec::new();
-        if let Some(v) = self.values.get(w) {
-            match v {
-                None => out.push(1),
-                Some(v) => {
-                    out.push(2);
-                    osis_base::cbor::encode_into(v, &mut out);
-                }
-            }
-        } else if let Some(g) = self.removals.get(w) {
-            out.push(3);
-            osis_base::cbor::encode_into(&g.value, &mut out);
-            put_u64(&mut out, g.seen.len() as u64);
-            for r in &g.seen {
-                put_dot(&mut out, &r.first);
-                put_u64(&mut out, r.hi);
-            }
-        }
-        out
     }
 }
 
@@ -461,10 +421,6 @@ fn put_step(out: &mut Vec<u8>, s: &StepOf) {
             put_dot(out, d);
         }
         StepOf::At(Place::In) => out.push(7),
-        StepOf::At(Place::Gone(d)) => {
-            out.push(8);
-            put_dot(out, d);
-        }
     }
 }
 
@@ -477,7 +433,6 @@ fn read_step(r: &mut Rd<'_>) -> Result<Step, Corrupt> {
         5 => StepOf::Bucket(r.dot()?),
         6 => StepOf::At(Place::Item(r.dot()?)),
         7 => StepOf::At(Place::In),
-        8 => StepOf::At(Place::Gone(r.dot()?)),
         _ => return Err(Corrupt("held writes row: step")),
     }))
 }
@@ -510,18 +465,6 @@ fn pos_key(tag: u8, pos: &[Step]) -> Vec<u8> {
     out.extend_from_slice(&[0; 16]);
     out.push(tag);
     out
-}
-
-/// The `V` key of the set at `set`'s value removal at dot `d` stamped `s` naming `value`, and
-/// its row: the dot and stamp.
-fn named_key(set: &[Step], value: &Value, d: &Dot, s: &Stamp) -> (Vec<u8>, Vec<u8>) {
-    let mut row = Vec::new();
-    put_dot(&mut row, d);
-    put_stamp(&mut row, s);
-    let mut k = under(b'V', set);
-    k.extend_from_slice(&short(&osis_base::cbor::encode(value)));
-    k.extend_from_slice(&short(&row));
-    (k, row)
 }
 
 /// The prefix of the rows under one position.
@@ -557,12 +500,11 @@ fn point_key(pos: &[Step], kind: Kind, e: End, s: &Stamp) -> Vec<u8> {
 
 // ---- rows
 
-/// A body holding a write: whether the write wins in it, and its copy of what decides hiding.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A body holding a write, and whether the write wins in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Holder {
     body: Body,
     wins: bool,
-    payload: Vec<u8>,
 }
 
 /// A write's row: who holds it, by (`ts`, commit), and when it died for each end among its
@@ -604,8 +546,6 @@ fn put_holders(out: &mut Vec<u8>, hs: &[Holder]) {
         put_u64(out, h.body.ts.to_u64());
         put_end(out, h.body.ends);
         out.push(u8::from(h.body.snap) | u8::from(h.wins) << 1);
-        put_u64(out, h.payload.len() as u64);
-        out.extend_from_slice(&h.payload);
     }
 }
 
@@ -617,8 +557,7 @@ fn read_holders(r: &mut Rd<'_>) -> Result<Vec<Holder>, Corrupt> {
         let ts = r.ts()?;
         let ends = r.ends()?;
         let flags = r.u8()?;
-        let len = r.u64()? as usize;
-        out.push(Holder { body: Body { c, ts, snap: flags & 1 != 0, ends }, wins: flags & 2 != 0, payload: r.take(len)?.to_vec() });
+        out.push(Holder { body: Body { c, ts, snap: flags & 1 != 0, ends }, wins: flags & 2 != 0 });
     }
     Ok(out)
 }
@@ -667,39 +606,6 @@ impl Cell {
         self.holders.retain(|x| x.body.c != h.body.c);
         let at = self.holders.partition_point(|x| (x.body.ts, x.body.c) < (h.body.ts, h.body.c));
         self.holders.insert(at, h);
-    }
-    /// The joined copy of a set element register write's value (§4.1 copy order), if this is one.
-    fn value(&self) -> Result<Option<Value>, Corrupt> {
-        let mut best: Option<Value> = None;
-        for h in &self.holders {
-            if h.payload.first() == Some(&2) {
-                let mut r = Rd(h.payload.get(1..).unwrap_or_default());
-                let v = r.value()?;
-                if crate::state::opt_value_cmp(Some(&v), best.as_ref()).is_gt() {
-                    best = Some(v);
-                }
-            }
-        }
-        Ok(best)
-    }
-    /// The joined copy of a value removal (§5.5: the greatest), if this is one.
-    fn removal(&self, stamp: &Stamp) -> Result<Option<Removal>, Corrupt> {
-        let mut best: Option<Removal> = None;
-        for h in &self.holders {
-            if h.payload.first() == Some(&3) {
-                let mut r = Rd(h.payload.get(1..).unwrap_or_default());
-                let value = r.value()?;
-                let mut seen = Vec::new();
-                for _ in 0..r.u64()? {
-                    seen.push(DotRange { first: r.dot()?, hi: r.u64()? });
-                }
-                let g = Removal { stamp: stamp.clone(), value, seen };
-                if best.as_ref().is_none_or(|b| g > *b) {
-                    best = Some(g);
-                }
-            }
-        }
-        Ok(best)
     }
 }
 
@@ -870,11 +776,11 @@ struct At {
     gaps: BTreeMap<(Kind, End), Vec<Gap>>,
 }
 
-/// A body's own writes: at points (with whether each wins in it and its copy payload), and per
+/// A body's own writes: at points (with whether each wins in it), and per
 /// bucket on its elements.
 #[derive(Default)]
 struct Own {
-    points: Vec<(Pos, Kind, Stamp, bool, Vec<u8>)>,
+    points: Vec<(Pos, Kind, Stamp, bool)>,
     buckets: BTreeMap<Pos, Vec<(u64, Kind, Stamp, bool)>>,
 }
 
@@ -1440,10 +1346,10 @@ impl<R: Rows> Held<R> {
         Ok(out)
     }
 
-    /// When the write `kind` stamped `st` at point `pos` (row `cell`) died for a holder ending
+    /// When the write `kind` stamped `st` at point `pos` died for a holder ending
     /// at `min`, by the rows as they are (§4.8 When): the earliest `ts` among the writes lasting
     /// at least as long superseding it, which is the least stamp's (stamps order by `ts` first).
-    fn point_death(&mut self, pos: &[Step], kind: Kind, st: &Stamp, cell: &Cell, min: End) -> Result<Option<Ts>, R::Err> {
+    fn point_death(&mut self, pos: &[Step], kind: Kind, st: &Stamp, min: End) -> Result<Option<Ts>, R::Err> {
         let mut best = self.above(pos, st, min, &mut None)?.map(|s| s.ts);
         for k in Kind::ALL {
             if !can_supersede(k, kind, true) {
@@ -1452,26 +1358,6 @@ impl<R: Rows> Held<R> {
             for (e, top) in self.classes(pos, k, min)? {
                 if top > *st {
                     best = min_ts(best, self.succ(pos, k, e, st)?.map(|s| s.ts));
-                }
-            }
-        }
-        // a set element's register write: the value removals hiding it (§5.5)
-        if kind == Kind::Value
-            && let [set @ .., e, Step { of: StepOf::At(Place::In), .. }] = pos
-            && let Some(Place::Elem(d)) = e.place()
-            && let Some(v) = cell.value()?
-        {
-            let mut from = under(b'V', set);
-            from.extend_from_slice(&short(&osis_base::cbor::encode(&v)));
-            for (_, row) in self.rows.scan(&from, &end_of(&from), usize::MAX)? {
-                let mut r = Rd(&row);
-                let (rd, rs) = (r.dot()?, r.stamp()?);
-                let gone = [set, &[Step::at(Place::Gone(rd))]].concat();
-                if let Some((_, c)) = self.point(&gone, Kind::Reset, &rs)?
-                    && outlasts(c.life(), min)
-                    && c.removal(&rs)?.is_some_and(|g| g.hides(d, st))
-                {
-                    best = min_ts(best, Some(rs.ts));
                 }
             }
         }
@@ -1541,10 +1427,7 @@ impl<R: Rows> Held<R> {
                 let b = self.bucket(bucket)?;
                 self.item_death(bucket, b.0.get(&ctr), w.kind, &w.stamp, None, &mut None)
             }
-            None => {
-                let c = self.point(&pos, w.kind, &w.stamp)?.map(|x| x.1).unwrap_or_default();
-                self.point_death(&pos, w.kind, &w.stamp, &c, None)
-            }
+            None => self.point_death(&pos, w.kind, &w.stamp, None),
         }
     }
 
@@ -1586,10 +1469,7 @@ impl<R: Rows> Held<R> {
             let wins = w.wins.contains(&won);
             match item_of(&pos) {
                 Some((bucket, ctr)) => own.buckets.entry(bucket.to_vec()).or_default().push((ctr, won.kind, won.stamp, wins)),
-                None => {
-                    let payload = w.payload(&won);
-                    own.points.push((pos, won.kind, won.stamp, wins, payload));
-                }
+                None => own.points.push((pos, won.kind, won.stamp, wins)),
             }
         }
         self.rows.put(&body_key(&b.c), tag)?;
@@ -1643,7 +1523,7 @@ impl<R: Rows> Held<R> {
                 }
                 rec.u8()?;
                 if point {
-                    own.points.push((pos, kind_of(rec.u8()?)?, rec.stamp()?, false, Vec::new()));
+                    own.points.push((pos, kind_of(rec.u8()?)?, rec.stamp()?, false));
                     rec.end()?;
                 } else {
                     let Some(d) = pos.last().and_then(Step::bucket) else { return Err(Corrupt("held writes: not a bucket").into()) };
@@ -1663,8 +1543,8 @@ impl<R: Rows> Held<R> {
         let mut out = BTreeMap::new();
         match m {
             Moved::Point(pos, kind, st) => {
-                if let Some((_, c)) = self.point(pos, *kind, st)? {
-                    out.insert((0, *kind, st.clone()), self.point_death(pos, *kind, st, &c, EVERY)?);
+                if self.point(pos, *kind, st)?.is_some() {
+                    out.insert((0, *kind, st.clone()), self.point_death(pos, *kind, st, EVERY)?);
                 }
             }
             Moved::Bucket(pos) => {
@@ -1714,7 +1594,7 @@ impl<R: Rows> Held<R> {
         self.moved.insert(body.c);
         self.tops.values_mut().for_each(|a| a.gaps.clear());
         let probes = if join || !date { Vec::new() } else { self.ending(body, &own)? };
-        // the writes whose coming, going, end or joined copy may move a death, each with the
+        // the writes whose coming, going or end may move a death, each with the
         // longest end it had or has, and the positions whose tops they move
         let mut sources: Vec<(Won, End)> = Vec::new();
         let mut raised: Vec<(Pos, Stamp)> = Vec::new();
@@ -1727,14 +1607,14 @@ impl<R: Rows> Held<R> {
         let mut added: BTreeMap<(Pos, Kind, End), Vec<Stamp>> = BTreeMap::new();
         let mut taken: BTreeMap<(Pos, Kind, End), Vec<Stamp>> = BTreeMap::new();
         let mut moved: BTreeSet<Moved> = BTreeSet::new();
-        for (pos, kind, stamp, wins, payload) in own.points {
+        for (pos, kind, stamp, wins) in own.points {
             let (was, old) = match self.point(&pos, kind, &stamp)? {
                 Some((e, c)) => (Some(e), Some(c)),
                 None => (None, None),
             };
             let mut new = old.clone().unwrap_or_default();
             if join {
-                new.add(Holder { body: *body, wins, payload });
+                new.add(Holder { body: *body, wins });
             } else {
                 new.holders.retain(|h| h.body.c != body.c);
             }
@@ -1779,27 +1659,12 @@ impl<R: Rows> Held<R> {
             if gone {
                 lowered.push((pos.clone(), stamp.clone()));
             }
-            // a value removal's row under the reference its joined copy names
-            let mut copies = old.is_none() || gone || was != now;
-            if let [set @ .., Step { of: StepOf::At(Place::Gone(d)), .. }] = pos.as_slice() {
-                let (was, now) = (old.as_ref().map(|c| c.removal(&stamp)).transpose()?.flatten(), if gone { None } else { new.removal(&stamp)? });
-                if was != now {
-                    copies = true;
-                    for (g, put) in [(was, false), (now, true)] {
-                        let Some(g) = g else { continue };
-                        let (k, row) = named_key(set, &g.value, d, &stamp);
-                        if put { self.rows.put(&k, &row)? } else { self.rows.del(&k)? }
-                    }
-                }
-            } else if kind == Kind::Value && old.as_ref().map(|c| c.value()).transpose()?.flatten() != new.value()? {
-                copies = true;
-            }
             let life = match (was, now) {
                 (Some(a), Some(b)) => longer(a, b),
                 (Some(a), None) | (None, Some(a)) => a,
                 (None, None) => None,
             };
-            if copies {
+            if old.is_none() || was != now {
                 sources.push((Won { path: path_of(&pos), kind, stamp }, life));
             } else if new_end {
                 moved.insert(Moved::Point(pos, kind, stamp));
@@ -1831,7 +1696,7 @@ impl<R: Rows> Held<R> {
                 let old = bucket.get(*ctr, *kind, stamp).cloned();
                 let mut new = old.clone().unwrap_or_default();
                 if join {
-                    new.add(Holder { body: *body, wins: *wins, payload: Vec::new() });
+                    new.add(Holder { body: *body, wins: *wins });
                 } else {
                     new.holders.retain(|h| h.body.c != body.c);
                 }
@@ -1901,7 +1766,7 @@ impl<R: Rows> Held<R> {
     fn redate_point(&mut self, pos: &[Step], kind: Kind, st: &Stamp, c: &Cell, key: &[u8]) -> Result<(), R::Err> {
         let mut deaths = Vec::new();
         for e in c.lives() {
-            deaths.push((e, self.point_death(pos, kind, st, c, e)?));
+            deaths.push((e, self.point_death(pos, kind, st, e)?));
         }
         if deaths != c.deaths {
             let new = Cell { deaths, holders: c.holders.clone() };
@@ -1923,11 +1788,10 @@ impl<R: Rows> Held<R> {
     }
 
     /// The writes whose death may have moved when write `s`, lasting to `life`, came or went, or
-    /// its end or joined copy changed, on the rows after: `s` itself; per kind and end at each
+    /// its end changed, on the rows after: `s` itself; per kind and end at each
     /// position at or below `s`'s, the greatest write stamped no later than `s` (every lower one
     /// is superseded by that one, which lasts as long, no later than by `s`); every write of a
-    /// bucket there; of a value removal, every element register write of its set (which it hides
-    /// is read in the copies as joined). None stamped before the `floor` of `s` lasting at least
+    /// bucket there. None stamped before the `floor` of `s` lasting at least
     /// to `life`: superseded by that reset, stamped before `s`, for every holder `s` counts for.
     /// So a reset reads only what came since the lasting reset before it.
     fn moved_by(&mut self, s: &Won, life: End, out: &mut BTreeSet<Moved>) -> Result<(), R::Err> {
@@ -1966,24 +1830,6 @@ impl<R: Rows> Held<R> {
                     && supersedes(depth, s.kind, &s.stamp, &Won { path: path.clone(), kind: k, stamp: st.clone() })
                 {
                     out.insert(Moved::Point(q.clone(), k, st));
-                }
-            }
-        }
-        if let [set @ .., Step { of: StepOf::At(Place::Gone(_)), .. }] = pos.as_slice() {
-            let floor = self.floor(set, &s.stamp, life)?;
-            for q in self.below(set, floor.as_ref())? {
-                if !matches!(q.get(set.len()..), Some([Step { of: StepOf::At(Place::Elem(_)), .. }, Step { of: StepOf::At(Place::In), .. }])) {
-                    continue;
-                }
-                for (e, _) in self.classes(&q, Kind::Value, EVERY)? {
-                    let from = class_key(&q, Kind::Value, e);
-                    let start = match &floor {
-                        Some(f) => [&from[..], &stamp_bytes(f)].concat(),
-                        None => from.clone(),
-                    };
-                    for (k, _) in self.rows.scan(&start, &end_of(&from), usize::MAX)? {
-                        out.insert(Moved::Point(q.clone(), Kind::Value, Rd(k.get(from.len()..).unwrap_or_default()).stamp()?));
-                    }
                 }
             }
         }
@@ -2054,7 +1900,7 @@ impl<R: Rows> Held<R> {
                 }
                 let mut want = Vec::new();
                 for e in c.lives() {
-                    want.push((e, self.point_death(&pos, kind, &st, &c, e)?));
+                    want.push((e, self.point_death(&pos, kind, &st, e)?));
                 }
                 if c.deaths != want {
                     return Ok(Err(format!("{:?} {kind:?} {st:?}: deaths {:?} kept, {want:?} by the rows", path_of(&pos), c.deaths)));

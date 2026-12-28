@@ -292,7 +292,7 @@ mod entry_copies {
         let d = Dot { source: Source::session(1, 0), ctr: 1 };
         let w = Frag::Register { reset: None, write: Some((st(1, 5), Value::Int(1))) };
         let reg = Frag::Register { reset: None, write: Some((st(1, 5), Value::Int(7))) };
-        let forged = Frag::Bag { kind: BagKind::Counter, c: Default::default(), elems: BTreeMap::from([(Dot { source: Source::session(1, 0), ctr: 5 }, Elem { reset: None, frag: Some(Box::new(reg)), gone: None })]) };
+        let forged = Frag::Bag { kind: BagKind::Counter, c: Default::default(), elems: BTreeMap::from([(Dot { source: Source::session(1, 0), ctr: 5 }, Elem { reset: None, frag: Some(Box::new(reg)) })]) };
         assert_eq!(joined(&frag(&forged), &frag(&w)), frag(&w));
         assert_eq!(joined(&frag(&w), &frag(&forged)), frag(&w));
         let rec = |k: &str, f: &Frag| Frag::Map { c: Default::default(), entries: BTreeMap::from([((d.clone(), Some(str(k))), Entry { reset: None, frag: Some(Box::new(f.clone())), created: Some(st(1, 1)) })]) };
@@ -307,7 +307,7 @@ mod entry_copies {
     fn slot_copies_of_the_register_write_are_told_by_stamp() {
         let s = Frag::Register { reset: None, write: Some((st(1, 5), str("a"))) };
         let g = Frag::Register { reset: None, write: Some((st_at(2, 2, 6), Value::Int(2))) };
-        let bag = Frag::Bag { kind: BagKind::Counter, c: Default::default(), elems: BTreeMap::from([(Dot { source: Source::session(1, 0), ctr: 5 }, Elem { reset: None, frag: Some(Box::new(Frag::Register { reset: None, write: Some((st_at(4, 1, 5), Value::Int(7))) })), gone: None })]) };
+        let bag = Frag::Bag { kind: BagKind::Counter, c: Default::default(), elems: BTreeMap::from([(Dot { source: Source::session(1, 0), ctr: 5 }, Elem { reset: None, frag: Some(Box::new(Frag::Register { reset: None, write: Some((st_at(4, 1, 5), Value::Int(7))) })) })]) };
         let d = Dot { source: Source::Derived(Box::new(Dot { source: Source::session(1, 0), ctr: 5 })), ctr: 1 };
         let el = SeqElem::new(Stamp { ts: (1 << 16) + 4, dot: d.clone() }, Anchor::Head, Content::Char('z'));
         let text = Frag::Seq { text: true, c: Default::default(), elems: BTreeMap::from([(d, el)]) };

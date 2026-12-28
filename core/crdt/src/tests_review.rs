@@ -29,7 +29,7 @@ fn unembedded_slots_are_embedded() {
     let counter = Fragment::Bag(Bag {
         kind: BagKind::Counter,
         meta: Meta::default(),
-        elems: BTreeMap::from([(c.dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(reg(c.clone(), 3)))), gone: None })]),
+        elems: BTreeMap::from([(c.dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(reg(c.clone(), 3)))) })]),
     });
     let snap = Fragment::Slots(Slots { reg: Some(reg(st(10, 1, 1), 5)), slots: BTreeMap::from([(Encoding::Counter, counter)]) });
     let mut x = Fragment::default();
@@ -690,7 +690,7 @@ fn many_commits(n: u64) -> crate::Snapshot {
         for (src, ts_, ctr) in [(c, (5_000 + k) << 16, 1), (one.clone(), (100 + k) << 16, k + 1)] {
             let st = Stamp { ts: ts(ts_), dot: Dot::new(src.clone(), ctr) };
             let reg = reg(st.clone(), i64::try_from(ts_).unwrap());
-            elems.insert(st.dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(reg))), gone: None });
+            elems.insert(st.dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(reg))) });
             s.facts.insert((st.ts, src), crate::Fact::new(PurgeBy::AuthorOrAdmin, tid(k, 3), true));
         }
         let only = Source::session(crate::Session { node: tid(k, 4), nonce: [9; crate::SESSION_NONCE_LEN] });

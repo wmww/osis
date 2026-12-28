@@ -26,8 +26,6 @@ struct Raw {
     shadow: bool,
     /// A register write's value (a set element's: the value its copy holds).
     value: Option<Value>,
-    /// A set's value removal: its reference and parts.
-    removal: Option<(Value, Vec<crate::stamp::DotRange>)>,
     /// A text copy of register write `w` (§7): its embedded char's record. The join applies no
     /// register write's reset from it and it beats only the creations of its record, though it
     /// is the register write (§4.8 When judges it as one).
@@ -77,14 +75,14 @@ fn embedded(mut all: Vec<Raw>) -> Vec<Raw> {
         for i in cs {
             let d = Dot::new(src.clone(), i);
             let c = Won { path: [w.path.as_slice(), &[Place::Item(d.clone())]].concat(), kind: Kind::Created, stamp: Stamp { ts: w.stamp.ts, dot: d } };
-            all.push(Raw { w: c, text_creation: false, shadow: true, value: None, removal: None, copy: None });
+            all.push(Raw { w: c, text_creation: false, shadow: true, value: None, copy: None });
         }
     }
     all
 }
 
 fn put(out: &mut Vec<Raw>, path: &[Place], kind: Kind, s: &Stamp) {
-    out.push(Raw { w: Won { path: path.to_vec(), kind, stamp: s.clone() }, text_creation: false, shadow: false, value: None, removal: None, copy: None });
+    out.push(Raw { w: Won { path: path.to_vec(), kind, stamp: s.clone() }, text_creation: false, shadow: false, value: None, copy: None });
 }
 
 fn walk(f: &Fragment, path: &mut Vec<Place>, out: &mut Vec<Raw>) {
@@ -128,12 +126,6 @@ fn walk(f: &Fragment, path: &mut Vec<Place>, out: &mut Vec<Raw>) {
         Fragment::Set(b) => {
             meta(out, path, &b.meta);
             for (d, e) in &b.elems {
-                if let Some(g) = &e.gone {
-                    path.push(Place::Gone(d.clone()));
-                    put(out, path, Kind::Reset, &g.stamp);
-                    out.last_mut().unwrap().removal = Some((g.value.clone(), g.seen.clone()));
-                    path.pop();
-                }
                 path.push(Place::Elem(d.clone()));
                 e.reset.iter().for_each(|s| put(out, path, Kind::Reset, s));
                 if let Some(x) = e.frag.as_deref() {
@@ -184,13 +176,13 @@ fn walk(f: &Fragment, path: &mut Vec<Place>, out: &mut Vec<Raw>) {
                         // a copy of register write `(c.ts, d's origin)`, its own position write too (§7)
                         Some((c, _)) if s.text && d.src.is_derived() && c.dot == d => {
                             let at = path[..path.len() - 1].to_vec();
-                            out.push(Raw { w: Won { path: at, kind: Kind::Value, stamp: Stamp { ts: c.ts, dot: d.origin().clone() } }, text_creation: false, shadow: false, value: None, removal: None, copy: Some(d.clone()) });
+                            out.push(Raw { w: Won { path: at, kind: Kind::Value, stamp: Stamp { ts: c.ts, dot: d.origin().clone() } }, text_creation: false, shadow: false, value: None, copy: Some(d.clone()) });
                         }
-                        Some((c, _)) => out.push(Raw { w: Won { path: path.clone(), kind: Kind::Created, stamp: c.clone() }, text_creation: s.text, shadow: false, value: None, removal: None, copy: None }),
+                        Some((c, _)) => out.push(Raw { w: Won { path: path.clone(), kind: Kind::Created, stamp: c.clone() }, text_creation: s.text, shadow: false, value: None, copy: None }),
                         None => {}
                     }
                     for p in e.pos.iter().filter(|p| !(s.text && d.src.is_derived() && p.0.dot == d)) {
-                        out.push(Raw { w: Won { path: path.clone(), kind: Kind::Pos, stamp: p.0.clone() }, text_creation: false, shadow: p.0.dot == d, value: None, removal: None, copy: None });
+                        out.push(Raw { w: Won { path: path.clone(), kind: Kind::Pos, stamp: p.0.clone() }, text_creation: false, shadow: p.0.dot == d, value: None, copy: None });
                     }
                     if let Some((st, v)) = &e.deleted {
                         let kind = match (s.text, v) {
@@ -198,7 +190,7 @@ fn walk(f: &Fragment, path: &mut Vec<Place>, out: &mut Vec<Raw>) {
                             (true, true) => Kind::Delete,
                             (true, false) => Kind::Undelete,
                         };
-                        out.push(Raw { w: Won { path: path.clone(), kind, stamp: st.clone() }, text_creation: false, shadow: false, value: None, removal: None, copy: None });
+                        out.push(Raw { w: Won { path: path.clone(), kind, stamp: st.clone() }, text_creation: false, shadow: false, value: None, copy: None });
                     }
                     if let SeqContent::Frag(x) = &e.content {
                         inside(x, path, out);
@@ -216,15 +208,9 @@ fn walk(f: &Fragment, path: &mut Vec<Place>, out: &mut Vec<Raw>) {
 /// the register write.
 fn pruned(w: &Raw, all: &[Raw], when: bool) -> bool {
     let prefix = |p: &[Place]| w.w.path.starts_with(p);
-    // a value removal of a set: its tid's elements there, hidden (§5.5)
-    let removes = |s: &Raw| match (s.w.path.split_last(), w.w.path.as_slice(), &s.removal, &w.value) {
-        (Some((Place::Gone(_), at)), [up @ .., Place::Elem(d), Place::In], Some((g, seen)), Some(v)) => at == up && g == v && seen.iter().any(|r| r.covers(d)),
-        _ => false,
-    };
     all.iter().any(|s| {
         s.w.stamp > w.w.stamp
             && match s.w.kind {
-                Kind::Reset if removes(s) => true,
                 Kind::Value if s.copy.is_some() && !when => false,
                 Kind::Reset | Kind::Value => prefix(&s.w.path),
                 Kind::ElemReset => s.w.path.len() < w.w.path.len() && prefix(&s.w.path),
@@ -367,28 +353,18 @@ fn lifetimes_check(bodies: &[Fragment], r: &mut crate::testutil::SeedRng) {
     }
 }
 
-/// Each copy's payload as the copies of `all` join (§4.1 copy order): a set element's value, a
-/// removal's reference and parts. Which elements a removal hides is read so (§4.8 Which write).
+/// Each register write's value as its copies in `all` join (§4.1 copy order).
 fn as_joined(all: &mut [Raw]) {
     let mut values: BTreeMap<Won, Option<Value>> = BTreeMap::new();
-    let mut removals: BTreeMap<Won, (Value, Vec<crate::stamp::DotRange>)> = BTreeMap::new();
-    for r in all.iter() {
-        if r.w.kind == Kind::Value {
-            let v = values.entry(r.w.clone()).or_default();
-            if crate::state::opt_value_cmp(r.value.as_ref(), v.as_ref()).is_gt() {
-                *v = r.value.clone();
-            }
-        }
-        if let Some(g) = &r.removal {
-            removals.entry(r.w.clone()).and_modify(|x| *x = x.clone().max(g.clone())).or_insert_with(|| g.clone());
+    for r in all.iter().filter(|r| r.w.kind == Kind::Value) {
+        let v = values.entry(r.w.clone()).or_default();
+        if crate::state::opt_value_cmp(r.value.as_ref(), v.as_ref()).is_gt() {
+            *v = r.value.clone();
         }
     }
     for r in all.iter_mut() {
         if let Some(v) = values.get(&r.w) {
             r.value = v.clone();
-        }
-        if let Some(g) = removals.get(&r.w) {
-            r.removal = Some(g.clone());
         }
     }
 }
@@ -429,7 +405,7 @@ pub(crate) fn held_of_writes(sets: &[&Winners]) -> Held<MemRows> {
 
 /// `Held::dies` against the from-scratch earliest: the least `ts` among the writes of `bodies`
 /// superseding each write; a text element's creation only by deletes after the latest undelete
-/// held (§4.8 When); hiding read in the copies as joined; in the index kept as bodies come
+/// held (§4.8 When); in the index kept as bodies come
 /// (`incremental_check`).
 fn first_superseding_check(bodies: &[Fragment]) {
     let mut ix = incremental_check(bodies);
@@ -599,18 +575,11 @@ fn set_of(elems: Vec<(Dot, Elem)>) -> Fragment {
 /// Set element `v` written at `s`.
 fn elem_at(s: &Stamp, v: Value) -> Elem {
     use crate::fragment::{RegWrite, Register};
-    Elem { reset: None, frag: Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: s.clone(), value: v }) }))), gone: None }
-}
-
-/// A value removal of `v` at `s`, naming the parts of `x()` from counter 1 below `hi`.
-fn removal_at(s: &Stamp, v: Value, hi: u64) -> Elem {
-    let seen = vec![crate::stamp::DotRange { first: Dot::new(x(), 1), hi }];
-    Elem { reset: None, frag: None, gone: Some(crate::fragment::Removal { stamp: s.clone(), value: v, seen }) }
+    Elem { reset: None, frag: Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: s.clone(), value: v }) }))) }
 }
 
 /// The writes a join of `y` into `st` kills, each dated as the engine dates it (`Killed::note`:
-/// the writes held at the reach before and after the join and in `y`, and what hides a write in
-/// the join), the reach law checked first.
+/// the writes held at the reach before and after the join and in `y`), the reach law checked first.
 fn killed(st: &Fragment, y: &Fragment) -> Vec<(Won, Option<Ts>)> {
     let after = joined(st, y);
     crate::tests_model::reach_holds_the_change(st, &after, y);
@@ -638,7 +607,7 @@ fn set_element_copies_are_one_write_whatever_they_hold() {
 }
 
 /// What a node holding `held` dates `w` (a write of `held[0]`) at: `None` while the join of
-/// `held` keeps it winning, else the earliest superseder by the held writes and the hiders noted
+/// `held` keeps it winning, else the earliest superseder by the held writes noted
 /// from `held` in that order (as `dated_replaced_at` reads the held bodies).
 fn held_date(held: &[&Fragment], w: &Won) -> Option<Option<Ts>> {
     let joined = held.iter().fold(Fragment::default(), |f, b| joined(&f, b));
@@ -668,9 +637,8 @@ fn perms(v: &[usize]) -> Vec<Vec<usize>> {
 /// spec/crdt.md §4.8 When: `w`, the write of `bodies[0]`, dated by every held set holding it, in every
 /// arrival order: `want` gives each set's date by mask over `bodies[1..]` (`None`: not dead), the
 /// same in every order the set's bodies are noted; an apply's kill (`killed`) in every order of
-/// every body is never earlier than its held set's date. With `monotone`, a set holding more
-/// dates no later.
-fn held_set_dates(bodies: &[Fragment], w: &Won, want: &[Option<Option<Ts>>], monotone: bool) {
+/// every body is never earlier than its held set's date. A set holding more dates no later.
+fn held_set_dates(bodies: &[Fragment], w: &Won, want: &[Option<Option<Ts>>]) {
     let n = bodies.len() - 1;
     let set = |mask: usize| -> Vec<usize> { std::iter::once(0).chain((0..n).filter(|i| mask >> i & 1 == 1).map(|i| i + 1)).collect() };
     let dates: Vec<Option<Option<Ts>>> = (0..1usize << n)
@@ -682,11 +650,9 @@ fn held_set_dates(bodies: &[Fragment], w: &Won, want: &[Option<Option<Ts>>], mon
             got[0]
         })
         .collect();
-    if monotone {
-        for (a, b) in (0..1usize << n).flat_map(|a| (0..1usize << n).map(move |b| (a, b))).filter(|(a, b)| a & b == *a && a != b) {
-            if let (Some(Some(da)), Some(Some(db))) = (dates[a], dates[b]) {
-                assert!(db <= da, "holding {b:b} dates no later than {a:b}");
-            }
+    for (a, b) in (0..1usize << n).flat_map(|a| (0..1usize << n).map(move |b| (a, b))).filter(|(a, b)| a & b == *a && a != b) {
+        if let (Some(Some(da)), Some(Some(db))) = (dates[a], dates[b]) {
+            assert!(db <= da, "holding {b:b} dates no later than {a:b}");
         }
     }
     let mut kills = 0;
@@ -708,61 +674,6 @@ fn held_set_dates(bodies: &[Fragment], w: &Won, want: &[Option<Option<Ts>>], mon
         }
     }
     assert!(kills > 0, "some order kills {w:?}");
-}
-
-/// §4.1 Copy order, §4.8, §5.5: copies of one removal (t15), one naming the part holding the
-/// write's dot, the other (greater, so it wins the join) not: the write is hidden only where the
-/// covering copy alone is held, the date a function of the copies held, alike in every order. A
-/// node holding the forged copy too dates later (t29, by the reset) or not at all: a forged copy
-/// un-hides, so holding more dates later here (issues/forged-copy-undetected.md).
-#[test]
-fn removal_copies_covering_the_dot_in_one_date_by_the_joined_copy() {
-    let b = Value::Strong(Tid::from_bytes([2; 15]));
-    let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
-    let won = Won { path: vec![Place::Elem(d.clone()), Place::In], kind: Kind::Value, stamp: s.clone() };
-    let w = set_of(vec![(d.clone(), elem_at(&s, b.clone()))]);
-    let (rd, rs) = (Dot::new(x(), 7), Stamp::new(ts(15), x(), 7));
-    let covering = set_of(vec![(rd.clone(), removal_at(&rs, b.clone(), 4))]);
-    let seen = vec![crate::stamp::DotRange { first: Dot::new(x(), 2), hi: 4 }];
-    let other = set_of(vec![(rd, Elem::removal(crate::fragment::Removal { stamp: rs, value: b, seen }))]);
-    let tomb = set_of(vec![(d, Elem::tomb(&Stamp::new(ts(29), x(), 9)))]);
-    let at = |t| Some(Some(ts(t)));
-    // masks over [covering, other, X29]
-    held_set_dates(&[w.clone(), covering.clone(), other.clone(), tomb.clone()], &won, &[None, at(15), None, None, at(29), at(15), at(29), at(29)], false);
-    first_superseding_check(&[w, covering, other, tomb]);
-}
-
-/// §5.5 Live, §4.8: a removal hides a write only when its value is the removal's, its dot lies in
-/// the removal's parts and it is stamped below the removal: at each boundary but the last (one
-/// above), the write dies by the later reset alone (t29), never at the removal.
-#[test]
-fn a_removal_dates_only_writes_it_hides() {
-    let (b, c) = (Value::Strong(Tid::from_bytes([2; 15])), Value::Strong(Tid::from_bytes([3; 15])));
-    let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
-    let won = Won { path: vec![Place::Elem(d.clone()), Place::In], kind: Kind::Value, stamp: s.clone() };
-    let w = set_of(vec![(d.clone(), elem_at(&s, b.clone()))]);
-    let tomb = set_of(vec![(d, Elem::tomb(&Stamp::new(ts(29), x(), 9)))]);
-    let removal = |rs: Stamp, v: Value, first: u64| {
-        let seen = vec![crate::stamp::DotRange { first: Dot::new(x(), first), hi: 4 }];
-        set_of(vec![(Dot::new(x(), 7), Elem::removal(crate::fragment::Removal { stamp: rs, value: v, seen }))])
-    };
-    let cases = [
-        ("stamped as the write", removal(s.clone(), b.clone(), 1), None),
-        ("stamped below", removal(Stamp::new(ts(2), x(), 7), b.clone(), 1), None),
-        ("another value", removal(Stamp::new(ts(15), x(), 7), c, 1), None),
-        ("parts not holding the dot", removal(Stamp::new(ts(15), x(), 7), b.clone(), 2), None),
-        ("one above", removal(Stamp::new(ts(3), x(), 2), b, 1), Some(ts(3))),
-    ];
-    for (what, r, hides) in cases {
-        assert_eq!(held_date(&[&w, &r], &won), hides.map(Some), "{what}: the removal alone");
-        let want = hides.unwrap_or(ts(29));
-        assert_eq!(held_date(&[&w, &r, &tomb], &won), Some(Some(want)), "{what}");
-        for (st, y) in [(w.clone(), joined(&r, &tomb)), (joined(&w, &r), tomb.clone()), (joined(&r, &tomb), w.clone())] {
-            let k: Vec<Option<Ts>> = killed(&st, &y).into_iter().filter(|(k, _)| *k == won).map(|(_, t)| t).collect();
-            assert!(k.iter().all(|t| *t == Some(want)), "{what}: the kill {k:?}");
-        }
-        first_superseding_check(&[w.clone(), r, tomb.clone()]);
-    }
 }
 
 /// §4.1, §5.1, §7: copies of one stamp (a forged copy), one a text's reset (`remove_aspect`), the
@@ -882,7 +793,7 @@ fn an_embedding_copy_cut_to_the_winning_copy_is_no_death() {
     let won = Won { path: vec![], kind: Kind::Value, stamp: st.clone() };
     let at = |t| Some(Some(ts(t)));
     // masks over [the register copy, the later write]: the text copy alone holds s
-    held_set_dates(&[text.clone(), reg.clone(), later.clone()], &won, &[None, None, at(9), at(9)], true);
+    held_set_dates(&[text.clone(), reg.clone(), later.clone()], &won, &[None, None, at(9), at(9)]);
     first_superseding_check(&[text, reg, later]);
 }
 

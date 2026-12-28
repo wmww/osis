@@ -575,13 +575,6 @@ fn overlay_elems(am: Meta, ae: BTreeMap<Dot, Elem>, bm: Meta, be: BTreeMap<Dot, 
     let (mut meta, mut elems) = start(am, ae, bm);
     let mut omitted = false;
     for (dot, de) in be {
-        if let Some(v) = de.removes() {
-            // a value removal: one per tid in a commit, every one naming the same parts (§5.5)
-            if !elems.values().any(|x| x.removes() == Some(v)) {
-                elems.insert(dot, de);
-            }
-            continue;
-        }
         if de.reset.is_some() && w.made(&dot) {
             // created and removed in this commit: omitted (§4.5)
             omitted |= elems.remove(&dot).is_some();
@@ -589,7 +582,7 @@ fn overlay_elems(am: Meta, ae: BTreeMap<Dot, Elem>, bm: Meta, be: BTreeMap<Dot, 
         }
         let prev = elems.remove(&dot).unwrap_or_default();
         let frag = overlay_opt(prev.frag, de.frag, de.reset.is_some(), w);
-        elems.insert(dot, Elem { reset: de.reset.or(prev.reset), frag, gone: prev.gone });
+        elems.insert(dot, Elem { reset: de.reset.or(prev.reset), frag });
     }
     keep_present(&mut meta, omitted && elems.is_empty(), w);
     (meta, elems)

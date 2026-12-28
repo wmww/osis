@@ -2,7 +2,7 @@
 //! deltas share it; a state holds every stamp in full. Sequences live in `seq`.
 
 use crate::seq::Seq;
-use crate::stamp::{Dot, DotRange, Stamp};
+use crate::stamp::{Dot, Stamp};
 use osis_base::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -106,68 +106,37 @@ pub struct Register {
 }
 
 /// A set or bag element: its reset and its value register (§5.2, §5.5). A record with a reset and
-/// no content is a tombstone. A set's record may instead (a forged copy: as well) carry a **value
-/// removal** (§5.5), a write of its own.
+/// no content is a tombstone.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Elem {
     pub(crate) reset: Option<Stamp>,
     pub(crate) frag: Option<Box<Fragment>>,
-    pub(crate) gone: Option<Removal>,
-}
-
-/// A value removal (§5.5): it hides the elements of tid `value` stamped below `stamp` whose dots
-/// lie in `seen`, the parts its writer held as headers only.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Removal {
-    pub(crate) stamp: Stamp,
-    pub(crate) value: Value,
-    pub(crate) seen: Vec<DotRange>,
-}
-
-impl Removal {
-    /// Whether it hides the element of its value at dot `d` written at `s`.
-    pub(crate) fn hides(&self, d: &Dot, s: &Stamp) -> bool {
-        *s < self.stamp && self.seen.iter().any(|r| r.covers(d))
-    }
 }
 
 impl Elem {
     /// A tombstone: reset `r`, no content.
     pub(crate) fn tomb(r: &Stamp) -> Elem {
-        Elem { reset: Some(r.clone()), frag: None, gone: None }
-    }
-    /// A value removal (§5.5).
-    pub(crate) fn removal(r: Removal) -> Elem {
-        Elem { reset: None, frag: None, gone: Some(r) }
-    }
-    /// The tid the record's value removal names, if it carries one.
-    pub(crate) fn removes(&self) -> Option<&Value> {
-        self.gone.as_ref().map(|g| &g.value)
+        Elem { reset: Some(r.clone()), frag: None }
     }
     /// Whether the record holds a write (§4.2).
     pub(crate) fn holds(&self) -> bool {
-        self.reset.is_some() || self.frag.is_some() || self.gone.is_some()
+        self.reset.is_some() || self.frag.is_some()
     }
     /// An element holding fragment `f`.
     pub(crate) fn of_frag(f: Fragment) -> Elem {
-        Elem { reset: None, frag: Some(Box::new(f)), gone: None }
+        Elem { reset: None, frag: Some(Box::new(f)) }
     }
-    /// The value and stamp of the element's register write; `None` for a tombstone or a value
-    /// removal alone.
+    /// The value and stamp of the element's register write; `None` for a tombstone.
     pub(crate) fn written(&self) -> Option<(&Value, &Stamp)> {
         match self.frag.as_deref() {
             Some(Fragment::Register(Register { write: Some(w), .. })) => Some((&w.value, &w.stamp)),
             _ => None,
         }
     }
-    /// The value the record's element holds and the reference its value removal names (§5.5).
-    pub(crate) fn values(&self) -> impl Iterator<Item = &Value> {
-        self.removes().into_iter().chain(self.written().map(|w| w.0))
-    }
-    /// `values` that may hold a reference: one at any depth, or a link, whose content may
+    /// Its value where that may hold a reference: one at any depth, or a link, whose content may
     /// (spec/data-model.md §6, §8).
-    pub(crate) fn references(&self) -> impl Iterator<Item = &Value> {
-        self.values().filter(|v| v.holds_reference_or_link())
+    pub(crate) fn reference(&self) -> Option<&Value> {
+        self.written().map(|w| w.0).filter(|v| v.holds_reference_or_link())
     }
 }
 
@@ -296,15 +265,15 @@ pub struct Set {
 impl Set {
     /// The records at `d`'s dots, and with `refs` the records of the values holding references
     /// named there by `d`'s records, this set's and `prior`'s (a copy's value is payload, decided
-    /// by copy order, §4.1): equal values read once, and a value removal hides or is hidden by
-    /// them (§5.5), so these are what a join of `d` supersedes and moves the references read of.
+    /// by copy order, §4.1): equal values read once (§5.5), so these are what a join of `d` moves the
+    /// references read of.
     fn at(&self, d: &Set, prior: Option<&Set>, refs: bool) -> Set {
         let mut keep: BTreeMap<Dot, Elem> = d.elems.keys().filter_map(|k| Some((k.clone(), self.elems.get(k)?.clone()))).collect();
         if refs {
-            let named: BTreeSet<Value> = d.elems.iter().flat_map(|(k, e)| [Some(e), keep.get(k), prior.and_then(|p| p.elems.get(k))].into_iter().flatten().flat_map(Elem::references)).cloned().collect();
+            let named: BTreeSet<Value> = d.elems.iter().flat_map(|(k, e)| [Some(e), keep.get(k), prior.and_then(|p| p.elems.get(k))].into_iter().flatten().filter_map(Elem::reference)).cloned().collect();
             if !named.is_empty() {
                 for (k, e) in &self.elems {
-                    if e.values().any(|v| named.contains(v)) {
+                    if e.written().is_some_and(|(v, _)| named.contains(v)) {
                         keep.entry(k.clone()).or_insert_with(|| e.clone());
                     }
                 }
@@ -318,26 +287,9 @@ impl Set {
     }
 }
 
-/// A set's value removals by the tid each names (§5.5).
-pub(crate) fn removed(elems: &BTreeMap<Dot, Elem>) -> BTreeMap<&Value, Vec<&Removal>> {
-    let mut out: BTreeMap<&Value, Vec<&Removal>> = BTreeMap::new();
-    for r in elems.values().filter_map(|e| e.gone.as_ref()) {
-        out.entry(&r.value).or_default().push(r);
-    }
-    out
-}
-
-/// Whether element `e` at dot `d` is hidden by a value removal of its tid (`removed`, §5.5): it
-/// stays in the state, as a deleted text element's creation does, and reads as nothing.
-pub(crate) fn hidden(d: &Dot, e: &Elem, removed: &BTreeMap<&Value, Vec<&Removal>>) -> bool {
-    matches!(e.written(), Some((v, s)) if removed.get(v).is_some_and(|rs| rs.iter().any(|r| r.hides(d, s))))
-}
-
-/// The live elements of a set or bag's `elems` with their reads: present, and in a set not
-/// hidden by a value removal (§5.5).
+/// The live elements of a set or bag's `elems` with their reads (§5.5).
 pub(crate) fn live_elems(elems: &BTreeMap<Dot, Elem>) -> impl Iterator<Item = (&Dot, &Elem, Value)> {
-    let gone = removed(elems);
-    elems.iter().filter(move |(d, e)| !hidden(d, e, &gone)).filter_map(|(d, e)| Some((d, e, e.frag.as_deref()?.read()?)))
+    elems.iter().filter_map(|(d, e)| Some((d, e, e.frag.as_deref()?.read()?)))
 }
 
 /// §5.6.
@@ -472,9 +424,8 @@ impl Fragment {
     /// or bag the elements `x` holds, of a sequence the records holding a dot of `x`'s, each with
     /// this fragment's meta; anything else whole. A narrowed field left empty is left out (a join
     /// drops empty children). Of a set also the records of the values holding references `x`
-    /// names or this fragment's records at `x`'s dots name (equal values read once, and a value
-    /// removal hides or is hidden by them, §5.5; a copy's value is payload, §4.1): what a join of
-    /// `x` supersedes.
+    /// names or this fragment's records at `x`'s dots name (equal values read once, §5.5; a copy's
+    /// value is payload, §4.1): what a join of `x` supersedes, or moves the references read of.
     pub fn part_at(&self, x: &Fragment) -> Fragment {
         self.piece_at(x, true)
     }
@@ -603,7 +554,7 @@ impl Fragment {
         self.reset().is_some()
             || match self {
                 Fragment::Register(_) => false,
-                Fragment::Bag(Bag { elems, .. }) | Fragment::Set(Set { elems, .. }) => elems.values().any(|x| records && (x.reset.is_some() || x.gone.is_some()) || inner(x.frag.as_deref())),
+                Fragment::Bag(Bag { elems, .. }) | Fragment::Set(Set { elems, .. }) => elems.values().any(|x| records && x.reset.is_some() || inner(x.frag.as_deref())),
                 Fragment::Struct(Struct { fields: m, .. }) | Fragment::Enum(Enum { payloads: m, .. }) => m.values().any(|x| inner(Some(x))),
                 Fragment::Map(m) => m.entries.values().any(|e| records && e.reset.is_some() || inner(e.frag.as_deref())),
                 Fragment::Seq(s) => records && s.elems().iter().any(|(_, e)| !s.text && e.deleted.is_some() || matches!(&e.content, crate::seq::SeqContent::Frag(x) if x.resets_in(true))),

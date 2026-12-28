@@ -78,7 +78,7 @@ mod direct {
     }
     /// A bag of `kind` with contributions `vs`, element `i` node 1's dot `i + 1`.
     fn bag(kind: BagKind, vs: &[Value]) -> Fragment {
-        let elems = vs.iter().enumerate().map(|(k, v)| (Dot::new(src(1), k as u64 + 1), Elem { reset: None, frag: Some(Box::new(reg(st(1, k as u64 + 1), v.clone()))), gone: None })).collect();
+        let elems = vs.iter().enumerate().map(|(k, v)| (Dot::new(src(1), k as u64 + 1), Elem { reset: None, frag: Some(Box::new(reg(st(1, k as u64 + 1), v.clone()))) })).collect();
         Fragment::Bag(Bag { kind, meta: Meta::default(), elems })
     }
     fn f(x: f64) -> Value {
@@ -139,7 +139,7 @@ mod direct {
         let set = |meta: Meta, elems: Vec<(Dot, Elem)>| Fragment::Set(Set::new(meta, elems.into_iter().collect()));
         let empty = Value::Set(Default::default());
         assert_eq!(set(Meta { reset: None, w: Some(st(1, 1)) }, vec![]).read(), Some(empty.clone()));
-        let mut s = set(Meta::default(), vec![(Dot::new(src(1), 1), Elem { reset: None, frag: Some(Box::new(reg(st(1, 1), Value::Int(4)))), gone: None })]);
+        let mut s = set(Meta::default(), vec![(Dot::new(src(1), 1), Elem { reset: None, frag: Some(Box::new(reg(st(1, 1), Value::Int(4)))) })]);
         s.join(set(Meta::default(), vec![(Dot::new(src(1), 1), Elem::tomb(&st(2, 1)))]));
         assert_eq!(s.read(), Some(empty));
         s.join(set(Meta { reset: Some(st(3, 1)), w: None }, vec![]));

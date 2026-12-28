@@ -172,8 +172,7 @@ impl Fragment {
         let reg = |r: &crate::fragment::Register| opt_stamp(&r.reset) + r.write.as_ref().map_or(0, |w| STAMP + value_bytes(&w.value));
         match self {
             Fragment::Register(r) => reg(r),
-            Fragment::Bag(Bag { meta, elems, .. }) => meta_bytes(meta) + tree(elems) + elems.values().map(|e| opt_stamp(&e.reset) + boxed(&e.frag)).sum::<usize>(),
-            Fragment::Set(s) => meta_bytes(&s.meta) + tree(&s.elems) + s.elems.values().map(|e| opt_stamp(&e.reset) + boxed(&e.frag) + e.gone.as_ref().map_or(0, |g| STAMP + value_bytes(&g.value) + g.seen.len() * STAMP)).sum::<usize>(),
+            Fragment::Bag(Bag { meta, elems, .. }) | Fragment::Set(crate::fragment::Set { meta, elems }) => meta_bytes(meta) + tree(elems) + elems.values().map(|e| opt_stamp(&e.reset) + boxed(&e.frag)).sum::<usize>(),
             Fragment::Struct(Struct { meta, fields }) => meta_bytes(meta) + tree(fields) + fields.values().map(Fragment::approx_bytes).sum::<usize>(),
             Fragment::Enum(Enum { meta, case, payloads }) => meta_bytes(meta) + case.as_ref().map_or(0, |_| STAMP) + tree(payloads) + payloads.values().map(Fragment::approx_bytes).sum::<usize>(),
             Fragment::Map(m) => {

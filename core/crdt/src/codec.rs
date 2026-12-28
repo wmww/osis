@@ -6,12 +6,12 @@
 //! pruning drops (`prune_stable`).
 
 use crate::error::Error;
-use crate::fragment::{Bag, CaseWrite, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, RegWrite, Register, Slots};
+use crate::fragment::{Bag, CaseWrite, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Slots};
 use crate::page::{PageError, PageParams, PageSink, PageSource, Paged};
 use crate::page_view::View;
 use crate::paging::Step;
 use crate::seq;
-use crate::stamp::{Dot, DotRange, Interner, Source, SourceKind, Stamp, max_opt};
+use crate::stamp::{Dot, Interner, Source, SourceKind, Stamp, max_opt};
 use crate::wire::{Dec, Delta, DeltaCtx, DeltaKind, Enc, Facts, Frontiers, NONCE_LEN, Snapshot, Track, Walk, as_array, as_uint};
 use osis_base::cbor::{Item, List, encode_into, head_len, LINK_LEN, put_array, put_bytes, put_link, put_map, put_uint};
 use osis_base::format::{MAX_BLOB, MAX_OBJECT_DEPTH, MAX_VALUE_DEPTH};
@@ -279,24 +279,12 @@ pub fn page_array(mut pages: Option<&mut dyn PageSink>, items: &[Value]) -> Resu
     Ok(out)
 }
 
-/// A bag or set element `[Dot, R, Opt(Fragment)]`, with a value removal
-/// `[Dot, R, Opt(Fragment), Stamp, Value, [Seen+]]`, `Seen := [Dot, n]` (§3.2).
-pub(crate) fn encode_elem(cx: &mut Enc, out: &mut Vec<u8>, d: &Dot, e: &Elem) -> Result<(), Error> {
-    put_array(out, if e.gone.is_some() { 6 } else { 3 });
+/// A bag or set element `[Dot, R, Opt(Fragment)]`.
+fn encode_elem(cx: &mut Enc, out: &mut Vec<u8>, d: &Dot, e: &Elem) -> Result<(), Error> {
+    put_array(out, 3);
     cx.dot(out, d);
     cx.opt_stamp(out, e.reset.as_ref());
-    opt_frag(cx, out, e.frag.as_deref())?;
-    if let Some(g) = &e.gone {
-        cx.stamp(out, &g.stamp);
-        encode_into(&g.value, out);
-        put_array(out, g.seen.len());
-        for r in &g.seen {
-            put_array(out, 2);
-            cx.dot(out, &r.first);
-            put_uint(out, r.hi - r.first.ctr);
-        }
-    }
-    Ok(())
+    opt_frag(cx, out, e.frag.as_deref())
 }
 
 /// The collection `f` being encoded, a page at a time: `f` itself, or where it is kept as pages
@@ -819,8 +807,8 @@ pub(crate) fn decode_page(cx: &mut Dec, f: &mut Fragment, page: Item, order: &mu
 /// The items of collection `f` written at `page` (inline, or a leaf page) into `f`.
 fn decode_items(cx: &mut Dec, f: &mut Fragment, page: Item, order: &mut Order) -> Result<(), Error> {
     match f {
-        Fragment::Bag(b) => decode_elem_items(cx, as_array(page)?, false, &mut b.elems, order),
-        Fragment::Set(x) => decode_elem_items(cx, as_array(page)?, true, &mut x.elems, order),
+        Fragment::Bag(b) => decode_elem_items(cx, as_array(page)?, &mut b.elems, order),
+        Fragment::Set(x) => decode_elem_items(cx, as_array(page)?, &mut x.elems, order),
         Fragment::Map(m) => decode_entries(cx, as_array(page)?, m, order),
         Fragment::Seq(s) => seq::decode_elems(s, as_array(page)?, cx, order),
         Fragment::Struct(x) => decode_fields(cx, page, Step::Field, &mut x.fields, order),
@@ -855,48 +843,13 @@ fn decode_meta(cx: &mut Dec, r: Item, w: Item) -> Result<Meta, Error> {
     Ok(Meta { reset: cx.opt_level_stamp(r)?, w: cx.opt_level_stamp(w)? })
 }
 
-/// Bag or set elements into `out`; a set's value removals too (§3.2).
-fn decode_elem_items(cx: &mut Dec, items: List, set: bool, out: &mut BTreeMap<Dot, Elem>, order: &mut Order) -> Result<(), Error> {
+/// Bag or set elements into `out`.
+fn decode_elem_items(cx: &mut Dec, items: List, out: &mut BTreeMap<Dot, Elem>, order: &mut Order) -> Result<(), Error> {
     for e in items {
-        let a = as_array(e)?;
-        let (d, r, f, gone) = match (a.tuple(), a.tuple()) {
-            (Some([d, r, f]), _) => (d, r, f, None),
-            (_, Some([d, r, f, g, v, seen])) => (d, r, f, Some((g, v, seen))),
-            _ => return Err(Error::Malformed("element")),
-        };
+        let Some([d, r, f]) = as_array(e)?.tuple() else { return Err(Error::Malformed("element")) };
         let dot = cx.dot(d)?;
         order.next(cx, Eid::erased(dot.clone()))?;
         let reset = cx.opt_level_stamp(r)?;
-        // a value removal: a set's, naming a reference and at least one part, its parts ascending and
-        // apart (§3.3)
-        let gone = match gone {
-            Some((g, v, seen)) => {
-                let stamp = cx.level_stamp(g)?;
-                let value = v.to_value()?;
-                if !set || !value.is_reference() {
-                    return Err(Error::Malformed("value removal"));
-                }
-                let mut out: Vec<DotRange> = Vec::new();
-                for x in as_array(seen)? {
-                    let Some([first, n]) = as_array(x)?.tuple() else { return Err(Error::Malformed("value removal part")) };
-                    let first = cx.dot(first)?;
-                    let hi = match as_uint(n)? {
-                        0 => None,
-                        n => first.ctr.checked_add(n),
-                    };
-                    let Some(hi) = hi else { return Err(Error::Malformed("value removal part")) };
-                    if out.last().is_some_and(|l| first <= l.first || (l.first.src == first.src && first.ctr <= l.hi)) {
-                        return Err(Error::Malformed("value removal parts not ascending and apart"));
-                    }
-                    out.push(DotRange { first, hi });
-                }
-                if out.is_empty() {
-                    return Err(Error::Malformed("value removal without a part"));
-                }
-                Some(crate::fragment::Removal { stamp, value, seen: out })
-            }
-            None => None,
-        };
         let frag = opt_stamp_only(f, |x| cx.fragment(x))?.map(Box::new);
         // a set or bag element's value is one register (§3.2), written only by the element's
         // creation, so by its dot's source (§3.3)
@@ -906,10 +859,10 @@ fn decode_elem_items(cx: &mut Dec, items: List, set: bool, out: &mut BTreeMap<Do
             Some(Fragment::Register(_)) => return Err(Error::Malformed("set or bag element value written by another source")),
             Some(_) => return Err(Error::Malformed("set or bag element not a register")),
         }
-        if reset.is_none() && gone.is_none() && frag.as_deref().is_none_or(Fragment::is_empty) {
+        if reset.is_none() && frag.as_deref().is_none_or(Fragment::is_empty) {
             return Err(Error::Malformed("record without a write"));
         }
-        out.insert(dot, Elem { reset, frag, gone });
+        out.insert(dot, Elem { reset, frag });
     }
     Ok(())
 }
@@ -1080,8 +1033,7 @@ pub(crate) fn derived_ok(f: &Fragment) -> bool {
     let meta = |m: &Meta| ok(m.reset.as_ref()) && ok(m.w.as_ref());
     match f {
         Fragment::Register(r) => ok(r.reset.as_ref()) && ok(r.write.as_ref().map(|w| &w.stamp)),
-        Fragment::Bag(Bag { meta: m, elems, .. }) => meta(m) && elems.values().all(|e| ok(e.reset.as_ref())),
-        Fragment::Set(s) => meta(&s.meta) && s.elems.values().all(|e| ok(e.reset.as_ref()) && ok(e.gone.as_ref().map(|g| &g.stamp))),
+        Fragment::Bag(Bag { meta: m, elems, .. }) | Fragment::Set(Set { meta: m, elems }) => meta(m) && elems.values().all(|e| ok(e.reset.as_ref())),
         Fragment::Struct(x) => meta(&x.meta),
         Fragment::Enum(x) => meta(&x.meta) && ok(x.case.as_ref().map(|c| &c.stamp)),
         Fragment::Map(x) => meta(&x.meta) && x.entries.values().all(|e| ok(e.reset.as_ref()) && ok(e.created.as_ref())),

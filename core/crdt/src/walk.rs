@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 /// A record the walk meets, before its writes and content.
 #[derive(Clone, Copy)]
 pub(crate) enum Rec<'a> {
-    /// A set or bag element, and whether a value removal hides it (§5.5).
-    Elem(&'a Dot, &'a Elem, bool),
+    /// A set or bag element.
+    Elem(&'a Dot, &'a Elem),
     Entry(&'a Eid, &'a Entry),
     /// A sequence record (whole, a range record too, unless the sink expands them) and whether
     /// the sequence is text.
@@ -27,9 +27,8 @@ impl Rec<'_> {
     /// those writes, each by its own stamp.
     fn created(self) -> bool {
         match self {
-            // a set or bag element's creation is its value register; a value removal's record
-            // is the removal's own
-            Rec::Elem(_, x, _) => x.frag.is_some() || x.gone.is_some(),
+            // a set or bag element's creation is its value register
+            Rec::Elem(_, x) => x.frag.is_some(),
             Rec::Entry(_, e) => e.created.is_some(),
             Rec::Seq(_, e, _) => e.created.is_some(),
         }
@@ -49,8 +48,7 @@ pub(crate) enum Next {
 pub(crate) trait Sink {
     /// The writes that win (§4.8) instead of every write held: of a sequence element's position
     /// writes only `cur`; a text flag write only where it wins; no text creation under a delete
-    /// but an embedded char's (a copy of its register write, §7, which no delete beats); nothing
-    /// inside a set element a value removal hides; a map dot's records as their join. Records
+    /// but an embedded char's (a copy of its register write, §7, which no delete beats); a map dot's records as their join. Records
     /// are then not shown (`rec`, `left`).
     const WINNING: bool = false;
     /// Sequence range records one element at a time. Else whole: their writes are their first
@@ -143,23 +141,18 @@ impl<S: Sink> Walk<'_, S> {
         }
     }
 
-    /// A set's or bag's elements; a value removal is a write of its own, beside its record's
-    /// element (§5.5).
+    /// A set's or bag's elements.
     fn elems(&mut self, es: &BTreeMap<Dot, Elem>) -> bool {
-        let gone = crate::fragment::removed(es);
         for (d, e) in es {
-            let hidden = crate::fragment::hidden(d, e, &gone);
-            let next = self.rec(Rec::Elem(d, e, hidden));
-            // an element a value removal hides does not win: it stays hidden (§5.5)
+            let next = self.rec(Rec::Elem(d, e));
             let stop = next == Next::Stop
-                || e.gone.as_ref().is_some_and(|g| self.under(Place::Gone(d.clone()), |w| w.put(Kind::Reset, Some(&g.stamp))))
                 || self.under(Place::Elem(d.clone()), |w| {
-                    w.put(Kind::Reset, e.reset.as_ref()) || (next == Next::On && !(S::WINNING && hidden) && e.frag.as_deref().is_some_and(|f| w.inside(f)))
+                    w.put(Kind::Reset, e.reset.as_ref()) || (next == Next::On && e.frag.as_deref().is_some_and(|f| w.inside(f)))
                 });
             if stop {
                 return true;
             }
-            self.left(Rec::Elem(d, e, hidden));
+            self.left(Rec::Elem(d, e));
         }
         false
     }
@@ -270,10 +263,10 @@ impl Sink for Writes {
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
         let ts = match r {
             _ if !r.created() => return Next::On,
-            Rec::Elem(d, x, _) => match x.frag.as_deref() {
+            Rec::Elem(d, x) => match x.frag.as_deref() {
                 // the value register is written only by the element's creation (spec/crdt.md §5.5)
                 Some(Fragment::Register(r)) => r.write.as_ref().filter(|w| w.stamp.dot.src == d.src).map(|w| w.stamp.ts),
-                _ => x.gone.as_ref().filter(|g| g.stamp.dot.src == d.src).map(|g| g.stamp.ts),
+                _ => None,
             },
             Rec::Entry(_, e) => e.created.as_ref().map(|c| c.ts),
             Rec::Seq(_, e, _) => e.created.as_ref().map(|(st, _)| st.ts),
@@ -350,7 +343,7 @@ impl Sink for Shown<'_> {
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
         let taken = match r {
             Rec::Entry(id, e) => e.created.as_ref().map(|c| &c.dot).filter(|_| id.key.is_some() && e.frag.as_deref().is_some_and(Fragment::present)),
-            Rec::Elem(d, x, hidden) => (!hidden && x.frag.as_deref().is_some_and(Fragment::present)).then_some(d),
+            Rec::Elem(d, x) => (x.frag.as_deref().is_some_and(Fragment::present)).then_some(d),
             Rec::Seq(d, el, true) => el.char_by().map(|(_, by)| by.map_or(d, |f| &f.dot)),
             Rec::Seq(d, el, false) => crate::seq::is_visible(el, false).then_some(d),
         };
@@ -459,7 +452,7 @@ impl Sink for HoldsWrite<'_> {
     }
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
         match r {
-            Rec::Elem(d, x, _) if x.frag.is_some() && d.origin() == self.0 => Next::Stop,
+            Rec::Elem(d, x) if x.frag.is_some() && d.origin() == self.0 => Next::Stop,
             _ => Next::On,
         }
     }

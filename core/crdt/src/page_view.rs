@@ -263,7 +263,7 @@ fn graft(f: &mut Fragment, rel: &[(Step, Option<Value>, Option<crate::Stamp>)], 
 /// strip, grafted at its path below the skeleton's spine along it and the record of each paged
 /// collection on the way (`View::context`). With `keys`, a page of a map or set also holds the
 /// records of the keys or values its records hold that lie on other pages (a key reads as the
-/// join of its records, §5.6; a value's records hide each other, §5.5), so each piece reads as
+/// join of its records, §5.6; equal values read once, §5.5), so each piece reads as
 /// the whole does there; `Ok(None)` when a collection is paged inside another's elements (a key's
 /// records then reach into pages below: the caller reads whole). `each` returns whether to stop;
 /// the result is whether it did.

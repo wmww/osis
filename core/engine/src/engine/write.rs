@@ -1321,7 +1321,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         let keyed = osis_schema::core_types::is_role_class(ak.as_str());
         // a hostile writer (tests) mints a held record again: as over no state
         let remint = tx.core.faults.skip_writer_rules && ak.as_str() == CREATED.ak();
-        let w = seeing(tx, &tid, &ak, &am.ops, Writer::new(ts, own_source(form, node), lo).keyed_removals(keyed))?;
+        let w = Writer::new(ts, own_source(form, node), lo).keyed_removals(keyed);
         let run = |tx: &Tx<'_>| {
             let state = if remint { &empty } else { tx.cached(&tid, &ak).unwrap_or(&empty) };
             let w = w.clone();
@@ -1367,38 +1367,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     let id = build_and_apply(tx, plan, deltas)?;
     Ok(Some(id))
-}
-
-/// `w` for ops `ops` on aspect `(tid, ak)`: a removal of a tid among them covers the parts held
-/// as headers only too (`header_only_parts`, spec/crdt.md §5.5).
-pub(crate) fn seeing(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ops: &[PathOp], w: Writer) -> Result<Writer> {
-    if !ops.iter().any(|o| matches!(o.op, Op::Remove(Value::Weak(_)))) {
-        return Ok(w);
-    }
-    Ok(w.seen_headers(header_only_parts(tx, tid, ak)?))
-}
-
-/// The parts of aspect `(tid, ak)` this node holds as headers only, by their dots (spec/crdt.md
-/// §2.4): valid here, not received yet (`Hold::Missing`), and not stamped below a held root
-/// reset, which leaves them nothing. What a removal of a tid there covers beside the elements
-/// held (§5.5).
-fn header_only_parts(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Vec<osis_crdt::DotRange>> {
-    let cs: Vec<CommitId> = tx.core.ix.missing.get(&(ak.clone(), *tid)).into_iter().flatten().copied().collect();
-    if cs.is_empty() {
-        return Ok(Vec::new());
-    }
-    // the root's reset, held whatever pages are loaded
-    tx.load_lazy(tid, ak)?;
-    let reset = tx.cached(tid, ak).and_then(Fragment::reset).map(|r| r.ts);
-    let mut out = Vec::new();
-    for c in cs {
-        let Some(m) = tx.core.ix.commits.get(&c) else { continue };
-        let Some(a) = m.aspect(tid, ak).filter(|ai| m.valid_at(*ai) && m.missing(*ai)).and_then(|ai| m.view.aspects.get(ai)) else { continue };
-        if a.lo < a.hi && reset.is_none_or(|r| m.view.ts >= r) {
-            out.push(osis_crdt::DotRange { first: osis_crdt::Dot::new(m.view.form.own_source(m.view.author, c), a.lo), hi: a.hi });
-        }
-    }
-    Ok(out)
 }
 
 /// Records schema `s` as the local schema of each AK it declares, in memory and in the store

@@ -377,8 +377,7 @@ pub struct Indexes {
     pub commits: Commits = apart,
     /// Commits with a part invalid here, per aspect (`Core::index_validity`).
     pub invalid: Sole<filing::Filing, JSetMap<(Tid, Ak), CommitId>>,
-    /// Held commits with a part not held (`Hold::Missing`), per aspect, AK first: among
-    /// them the commits a removal of a reference there must cover (`write::seeing`).
+    /// Held commits with a part not held (`Hold::Missing`), per aspect, AK first.
     pub missing: Sole<filing::Filing, JSetMap<(Ak, Tid), CommitId>>,
     /// `missing`'s keys, thing first: whether a thing holds a missing part is read per thing
     /// (`Engine::unit_settled`).

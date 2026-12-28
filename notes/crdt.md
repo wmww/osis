@@ -29,7 +29,7 @@
 
 **Removal**
 - A removal in a role aspect's map names its key. Elsewhere a tombstone names only dots, since an app's key is user content that must not outlive the entry.
-- A thing removed from a set is hidden by tid, so that a removal holds also where the add is held only as a header.
+- A removal takes what its writer held, a reference as any value: an add it knew only by its header shows once it arrives, and is removed again.
 - **Hidden writes go by a sweep**, which a writer commits before a snapshot, never in the join: a join that prunes them depends on order. What a later arrival could still show is not swept.
 
 **Map entries**
