@@ -32,9 +32,9 @@ pub enum Error {
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;
     /// the call's `leave_adminless` option says it is meant.
     LeavesNoAdmin { tid: Tid },
-    /// A grant, or a `Write::create`, names as actor or admin a thing that is no actor: only an
-    /// actor holds a role (`Osis::make_actor`, `ReadOnly::actors`).
-    NotActor { tid: Tid },
+    /// A role was to go to `tid`, which is no actor: only an actor holds a role. `actor` is the thing's own, to name
+    /// in its place; `None` where it has none or this node may not read it (`Osis::make_actor`, `ReadOnly::actors`).
+    NotActor { tid: Tid, actor: Option<Tid> },
     /// This node has no side in a fork that `tid` depends on (its admins revoked each other, and
     /// nothing here says which revoke counts), so it reads and writes nothing of `tid` until a
     /// side is chosen (`Osis::forks`, `Osis::choose_side`). Not the caller's error: offer the
@@ -77,7 +77,8 @@ osis_base::impl_error!(Error {
     NotUndoable { commit, reason } => ("cannot revert {commit:?}: {reason:?}"),
     Stranded { things } => ("{} thing(s) stranded: they cannot sync", things.len()),
     LeavesNoAdmin { tid } => ("this would leave {tid} with no admin"),
-    NotActor { tid } => ("{tid} is no actor: only an actor holds a role"),
+    NotActor { tid, actor: Some(a) } => ("{tid} is no actor: name {a}, its actor"),
+    NotActor { tid, actor: None } => ("{tid} is no actor: only an actor holds a role, and one of its admins can make it one"),
     Pending { tid } => ("{tid} is pending on a fork: choose a side"),
     Invalid(m) => ("invalid: {m}"),
     Storage(m) => ("storage: {m}"),
@@ -107,7 +108,7 @@ impl From<osis_engine::Error> for Error {
             N::Permission { tid, needs } => Error::Permission { tid, needs },
             N::UnknownThing(tid) => Error::UnknownThing { tid },
             N::LeavesNoAdmin(tid) => Error::LeavesNoAdmin { tid },
-            N::NotActor(tid) => Error::NotActor { tid },
+            N::NotActor(tid) => Error::NotActor { tid, actor: None },
             N::Pending(tid) => Error::Pending { tid },
             N::Path(p) => p.into(),
             N::PastBound { bound } => Error::TooLarge { limit: bound },

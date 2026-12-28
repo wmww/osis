@@ -72,6 +72,9 @@ pub(crate) enum WriteOp {
 /// Writes that become one commit (two: below), all or nothing. Reads meanwhile do not see them. What cannot share
 /// a commit fails `commit` with `Invalid`, naming what clashed; writing it as several commits is up
 /// to the app:
+/// - A commit is by one actor (`act_as`). What this node may write only as different ones goes in a write for each: what is
+///   meant for its other nodes, say, and what the person they are shares. Its own node root is no part of this: what is
+///   written there goes beside the rest as whoever that is by.
 /// - A commit is durable or ephemeral (keys marked `+`; a purge is durable whatever it names), and
 ///   an ephemeral signal (keys marked `+~`) is a commit of its own. A new thing is durable, so ephemeral writes on it go in a later commit.
 ///
@@ -92,7 +95,7 @@ pub struct Write<'d> {
     keys: Vec<DynamicAspectKey>,
     /// `keys` by AK and the address of the writer's schema (0: untyped).
     key_ix: BTreeMap<(Ak, usize), u32>,
-    acts_as: Tid,
+    acts_as: Option<Tid>,
     created: Vec<Tid>,
     /// A thing that must still be known (`Reader::knows`) when the write commits, checked under
     /// the commit's lock: a text session never recreates a thing deleted since it knew it.
@@ -103,9 +106,9 @@ pub struct Write<'d> {
 }
 
 impl Osis {
-    /// A new write acting as `author()`.
+    /// A new write.
     pub fn write(&self) -> Write<'_> {
-        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: self.author(), created: Vec::new(), alive: None, refused: None }
+        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: None, created: Vec::new(), alive: None, refused: None }
     }
 
     /// Destroys `tid` for everyone: every node drops the thing, whole, and ignores what is written on it later.
@@ -124,7 +127,6 @@ impl Osis {
             }
             let mut m = Mutation::new();
             m.destroy(tid)?;
-            m.act_as(self.author());
             if let Some(a) = ra.acting {
                 m.confine(a);
             }
@@ -137,6 +139,27 @@ impl Osis {
 /// Why no op may name `ak`: the engine and the sharing calls write it (`engine_written`).
 fn not_writable(ak: &str) -> Option<String> {
     osis_schema::core_types::engine_written(ak).then(|| format!("{ak} is written only by the engine or the sharing calls"))
+}
+
+/// `err` of a write of `things`, as `named` where given, as its caller is told: which actor to name in place of a thing that
+/// is none, and where the node may write each thing but no one actor may write all, as whom it writes which.
+fn told(e: &osis_engine::Engine, err: osis_engine::Error, named: Option<Tid>, things: &[Tid]) -> Error {
+    if !matches!(err, osis_engine::Error::Permission { .. }) || named.is_some() {
+        return crate::share::no_actor(e, err);
+    }
+    let node = e.tid();
+    let mut by: BTreeMap<Tid, Vec<String>> = BTreeMap::new();
+    for t in things.iter().filter(|t| **t != node) {
+        // (a mint admin the write names)
+        let of = if e.is_actor(t) { Some(*t) } else { e.signs_on(t, None).map(|s| s.by().actor) };
+        let Some(a) = of else { return err.into() };
+        by.entry(a).or_default().push(t.to_string());
+    }
+    if by.len() < 2 {
+        return err.into();
+    }
+    let each: Vec<String> = by.into_iter().map(|(a, ts)| format!("{} as {a}", ts.join(", "))).collect();
+    Error::Invalid(format!("no one actor may make all of this write, and a commit is by one. Make a write for each: {}", each.join("; ")))
 }
 
 pub(crate) fn segs(p: &Path) -> Result<Vec<PathSeg>> {
@@ -169,9 +192,11 @@ impl<'d> Write<'d> {
         self.db
     }
 
-    /// Writes as `thing` instead of `author()`; this node needs that thing's roles.
-    pub fn act_as(&mut self, thing: Tid) -> &mut Self {
-        self.acts_as = thing;
+    /// Writes as `actor`, whom others then see as the author; this node has to be it, or have write on the thing it is
+    /// the actor of. Without it, the write is by whichever actor may make all of it: with the best role, then with the
+    /// fewest others between it and this node.
+    pub fn act_as(&mut self, actor: Tid) -> &mut Self {
+        self.acts_as = Some(actor);
         self
     }
 
@@ -222,7 +247,7 @@ impl<'d> Write<'d> {
         out
     }
 
-    /// The write as the client port carries it (`WRITE`, notes/client-port.md §2): `[thing,
+    /// The write as the client port carries it (`WRITE`, notes/client-port.md §2): `[Opt(actor),
     /// [ak*], [op*]]`, the nonce put before it as it is sent.
     fn wire(self) -> Vec<Value> {
         use crate::port::codec::Form;
@@ -234,7 +259,7 @@ impl<'d> Write<'d> {
     /// them; refused past `MAX_WRITE_OPS` ops.
     pub(crate) fn from_wire(db: &'d Osis, args: Vec<Value>) -> Result<Write<'d>> {
         use crate::port::codec::Form;
-        let (acts_as, aks, ops): (Tid, Vec<Ak>, Vec<WriteOp>) = Form::from_wire(Value::List(args))?;
+        let (acts_as, aks, ops): (Option<Tid>, Vec<Ak>, Vec<WriteOp>) = Form::from_wire(Value::List(args))?;
         if ops.len() > crate::port::MAX_WRITE_OPS {
             return Err(Error::Invalid(format!("a write through a connection has at most {} ops", crate::port::MAX_WRITE_OPS)));
         }
@@ -271,15 +296,16 @@ impl<'d> Write<'d> {
     }
 
     /// A new thing with admin `admin` (its mint admin), stored with this commit: an actor
-    /// (`NotActor` at commit otherwise: only an actor holds a role) the acting thing may write
-    /// (`Permission` at commit otherwise). The mint admin is an ordinary admin, removable like any
+    /// (`NotActor` at commit otherwise: only an actor holds a role) this node writes as
+    /// (`Permission` at commit otherwise): its node root, or the actor of a thing it has write on (`actors`). The write is by that
+    /// actor. The mint admin is an ordinary admin, removable like any
     /// other.
     ///
     /// With `expires` the thing ends then, whole and with everything written on it, at every node,
     /// and nothing can keep it longer: the expiry is part of what makes its tid. `Invalid` when the
     /// time is not in the future.
     ///
-    /// Whoever reads `admin` (usually the thing that holds it) reads it, and until it is first
+    /// Whoever reads the thing `admin` is the actor of reads it, and until it is first
     /// shared directly it may be up to ten times lighter to make and sync than one shared directly.
     /// A thin client's thing goes with the client, so it is refused as admin (`Invalid` at commit).
     ///
@@ -369,14 +395,16 @@ impl<'d> Write<'d> {
                     return Err(Error::UnknownThing { tid: t });
                 }
             }
-            let who = self.acts_as;
+            let (named, things) = (self.acts_as, self.things());
             let strongs = self.strongs_written();
             let mut m = self.build(&mut ra.on(e))?;
             // whatever thing the write names, an acting handle's write is the acting thing's alone
             if let Some(a) = ra.acting {
                 m.confine(a);
             }
-            let r = match e.write(m)? {
+            let who = named.unwrap_or(db.author());
+            let written = e.write(m).map_err(|err| told(e, err, named, &things))?;
+            let r = match written {
                 Some(w) => Some(crate::commits::written_in(&mut ra.on(e), w, who)?.reporting(db)),
                 None => None,
             };
@@ -397,6 +425,13 @@ impl<'d> Write<'d> {
         let acting = self.db.acting;
         let Write { ops, keys, acts_as, .. } = self;
         let mut m = Mutation::new();
+        if let Some(a) = acts_as {
+            // a client writes as itself, or lets the node pick among those it may write as
+            if acting.is_some_and(|c| c != a) {
+                return Err(Error::Permission { tid: a, needs: osis_base::Role::Write });
+            }
+            m.author(a);
+        }
         let now = r.e.wall();
         let key = |i: u32| keys.get(i as usize).ok_or_else(|| Error::Invalid("op names no key of its write".into()));
         for op in ops {
@@ -433,9 +468,14 @@ impl<'d> Write<'d> {
                         if k.ak.ephemeral() {
                             return Err(Error::Invalid(format!("{} is ephemeral: nobody holds its fires, so none is replaced", k.ak)));
                         }
-                        if !r.e.replaceable(&tid, &k.ak, &o, &acting.unwrap_or(acts_as))? {
-                            return Err(Error::Invalid(format!("{} on {tid} is not a fire of the acting thing listed here, valid, that replaces none itself", CommitId(o))));
-                        }
+                        // only its author replaces a fire, so the write is by that one; and a client only what it fired
+                        let by = r.e.header(&o).map(|h| h.author());
+                        let own = by.filter(|a| acts_as.is_none_or(|x| x == *a) && acting.is_none_or(|c| crate::read::behind(r.e, &o).pop().unwrap_or(*a) == c));
+                        let own = match own {
+                            Some(a) if r.e.replaceable(&tid, &k.ak, &o, &a)? => a,
+                            _ => return Err(Error::Invalid(format!("{} on {tid} is not a fire of whoever this write is by listed here, valid, that replaces none itself", CommitId(o)))),
+                        };
+                        m.author(own);
                         m.replaces(tid, k, o)?;
                     }
                 }
@@ -469,7 +509,6 @@ impl<'d> Write<'d> {
                 }
             }
         }
-        m.act_as(acts_as);
         Ok(m)
     }
 }
@@ -563,14 +602,14 @@ impl<K: SignalKey> AspectWrite<'_, '_, K> {
         Ok(())
     }
 
-    /// Replaces the acting thing's fire `original` with `v`, whole: listings and `commit` show the fire
+    /// Replaces fire `original` of an actor this node writes as with `v`, whole: listings and `commit` show the fire
     /// in its place, under its id, reading `v` (`Part::edited`), and `on_fire` hears it as a
     /// change of `original`; earlier versions stay listed by `versions` until their own keep
     /// bound, expiry or purge. To drop the earlier text, purge `original` in the same write
     /// (`Purge::Commit` takes every version but this one). It is a fire of the write, as `fire`,
     /// and ends with `original` unless it says otherwise; the commit `commit` returns has no part
     /// here, as it lists under `original`. `Invalid` at `commit` unless `original`
-    /// is the acting thing's fire of this durable signal, listed here and valid, and replaces none
+    /// is that actor's fire of this durable signal, listed here and valid, and replaces none
     /// itself (`replace` the fire, never a replacement), or when the thing's setting refuses
     /// replacements (`RetentionEntry::refuse_replace`).
     pub fn replace(&mut self, original: CommitId, v: &K::T) -> Result<()> {

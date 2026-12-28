@@ -302,14 +302,14 @@ fn commit_of(r: &mut Reader<'_>, rel: &mut Relations, row: CommitRow, limit: usi
                 Err(e) => return Err(e),
             },
             PartBody::TooLarge => Body::TooLarge { limit: limit as u64 },
-            PartBody::Purged(by) => Body::Purged { by: CommitId(by), author: r.e.commit_purge_author(&by) },
+            PartBody::Purged(by) => Body::Purged { by: CommitId(by), author: r.e.header(&by).map(|h| h.author()) },
             PartBody::Dropped | PartBody::NotFetched => Body::NotFetched,
         };
         parts.push((p.tid, p.ak, Part { valid: p.valid, body, edited: p.version.map(CommitPos) }));
     }
     let reverted_by = rel.reverters(r.e, id);
     let in_effect = rel.in_effect(r.e, id);
-    let stamp = Stamp::new(id, row.purge_author, row.ts, row.received);
+    let stamp = Stamp::new(id, row.node, crate::read::behind(r.e, &id.0), row.ts, row.received);
     Ok(Commit::of(stamp, kind_of(row.kind, row.undoes.is_some()), row.undoes.map(CommitId), reverted_by, in_effect, parts))
 }
 
@@ -320,11 +320,17 @@ fn matches(q: &CommitQuery, c: &Commit) -> bool {
         && q.in_effect.is_none_or(|b| c.in_effect == b)
 }
 
+/// Who made commit `c` of `author`, all the way in: the node, or the client of one.
+fn made_by(e: &osis_engine::Engine, c: &osis_base::CommitId, author: Tid) -> Tid {
+    crate::read::behind(e, c).pop().unwrap_or(author)
+}
+
 /// The undo and redo candidates of a scope, newest first: with the revert depth (0 for a commit,
 /// odd for an undo, even above 0 for a redo).
 struct Found {
     id: CommitId,
-    author: Tid,
+    /// The node or client that made it (`made_by`).
+    by: Tid,
     kind: CommitKind,
     in_effect: bool,
     depth: usize,
@@ -450,14 +456,14 @@ impl Osis {
         self.on_commits(Address::Writes(scope.clone()), Box::new(f))
     }
 
-    /// Undoes the newest commit of `author()` in effect in `scope` (a redo counts as a commit): reverts
-    /// it. `None` when there is none, `NotUndoable` when it cannot be reverted (nothing older is
+    /// Undoes the newest commit in effect in `scope` that this node made, as whichever actor (a redo counts as a commit),
+    /// or on a client with an actor of its own, that client: reverts it. `None` when there is none, `NotUndoable` when it cannot be reverted (nothing older is
     /// undone instead).
     pub fn undo(&self, scope: &Scope) -> Result<Option<Commit>> {
         self.step(scope, false)
     }
 
-    /// Redoes the newest undo of `author()` in effect in `scope`, unless a new commit of it came
+    /// Redoes the newest undo in effect in `scope` that this node (`undo`) made, unless it made a new commit
     /// after it there: reverts the undo. `None` when there is none.
     pub fn redo(&self, scope: &Scope) -> Result<Option<Commit>> {
         self.step(scope, true)
@@ -498,7 +504,7 @@ impl Osis {
             }
             let r = match self.acting {
                 Some(a) => e.revert_as(c, a)?,
-                None => e.revert_commit(c, me)?,
+                None => e.revert_commit(c, None)?,
             };
             match r {
                 Reverted::Written(w) => written_in(&mut ra.on(l.engine()), w, me),
@@ -525,6 +531,7 @@ fn commit_in(r: &mut Reader<'_>, id: CommitId) -> Result<Option<Commit>> {
 /// signal's) with no parts: no listing shows it.
 pub(crate) fn written_in(r: &mut Reader<'_>, w: osis_engine::Written, author: Tid) -> Result<Commit> {
     let id = CommitId(w.id);
+    let author = r.e.header(&w.id).map_or(author, |h| h.author());
     match commit_in(r, id) {
         Ok(Some(c)) => return Ok(c),
         // the node closed after the commit landed (a failed write of the work after it): the
@@ -532,7 +539,7 @@ pub(crate) fn written_in(r: &mut Reader<'_>, w: osis_engine::Written, author: Ti
         Ok(None) | Err(Error::Closed) => {}
         Err(e) => return Err(e),
     }
-    Ok(Commit::of(Stamp::new(id, author, w.ts, w.ts.wall_ms()), CommitKind::Content, None, Vec::new(), true, Vec::new()))
+    Ok(Commit::of(Stamp::new(id, author, crate::read::behind(r.e, &w.id), w.ts, w.ts.wall_ms()), CommitKind::Content, None, Vec::new(), true, Vec::new()))
 }
 
 /// Why a commit cannot be reverted.
@@ -736,19 +743,18 @@ impl crate::handle::ReadOnly {
             base.into_iter()
                 .map(|c| {
                     let id = CommitId(c.id);
-                    Found { id, author: c.purge_author, kind: kind_of(c.header.kind, undoes(&c.header).is_some()), in_effect: !out_of.contains(&id), depth: depth_of(id) }
+                    Found { id, by: made_by(e, &c.id, c.header.author()), kind: kind_of(c.header.kind, undoes(&c.header).is_some()), in_effect: !out_of.contains(&id), depth: depth_of(id) }
                 })
                 .collect::<Vec<_>>()
         });
         Ok(found)
     }
 
-    /// The commit undo (redo) of the scope of `found` reverts: the acting thing's newest commit in
-    /// effect (a redo counts as a commit); for redo its newest undo in effect, unless a new commit
-    /// of the acting thing came after it.
+    /// The commit undo (redo) of the scope of `found` reverts: the newest commit in effect that this node or client made
+    /// (a redo counts as a commit); for redo its newest undo in effect, unless it made a new commit after it.
     fn pick(&self, found: Vec<Found>, redo: bool) -> Option<Found> {
         let me = self.author();
-        let mut mine = found.into_iter().filter(|f| f.author == me && matches!(f.kind, CommitKind::Content | CommitKind::Revert));
+        let mut mine = found.into_iter().filter(|f| f.by == me && matches!(f.kind, CommitKind::Content | CommitKind::Revert));
         if redo {
             mine.take_while(|f| f.depth > 0).find(|f| f.in_effect && f.depth % 2 == 1)
         } else {

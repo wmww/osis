@@ -214,7 +214,7 @@ codec_struct! {
 codec_struct! {
     /// One entry of `clients^.0` (spec/data-model.md §9): a thin client's secret hash and end.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Client { 0 secret_hash: [u8; 32], 1 until: Option<Time> }
+    pub struct Client { 0 secret_hash: [u8; 32], 1 until: Option<Time>, 2 thing: Weak }
 }
 #[doc(hidden)]
 impl Codec for osis_base::PurgeBy {

@@ -361,7 +361,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         }),
         method::LISTING => on(args, |(a, q): (Address, crate::CommitQuery)| Ok(fitted(h.listing_here(&a, &q, limit)?, limit))),
         method::LISTED_COMMIT => on(args, |(a, id)| h.listed_here(&a, id)),
-        method::MAKE_LINK => on(args, |(t, role, admin, until, single_use)| h.make_link(t, role, admin, crate::LinkOpts { until, single_use })),
+        method::MAKE_LINK => on(args, |(t, role, keeper, until, single_use)| h.make_link(t, role, keeper, crate::LinkOpts { until, single_use })),
         method::LOCATOR => on(args, |(t,)| h.locator(t)),
         method::BACKLINKS => on(args, |(t, q)| h.backlinks(t, &q)),
         method::HOLDS => on(args, |(by, t)| h.holds(by, t)),
@@ -377,8 +377,8 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
         method::FORKS => on(args, |()| h.forks()),
-        method::CHOOSE_SIDE => on(args, |(commit, actor)| h.choose_side(commit, actor)),
-        method::ADD_CLIENT => on(args, |(admin, until)| h.add_client(admin, until)),
+        method::CHOOSE_SIDE => on(args, |(commit, took)| h.choose_side(commit, took)),
+        method::ADD_CLIENT => on(args, |(keeper, until)| h.add_client(keeper, until)),
         method::CLIENTS => on(args, |()| h.clients()),
         method::REMOVE_CLIENT => on(args, |(t,)| h.remove_client(t)),
         method::ROTATE_CLIENT_SECRET => on(args, |(t,)| h.rotate_client_secret(t)),
@@ -419,8 +419,8 @@ fn wait_row(h: &crate::Osis, method: u64, args: Value) -> Result<Pending> {
             Ok(pending(h.syncing(s)))
         }
         method::REDEEM => {
-            let (l, joiner): (crate::Link, Tid) = Form::from_wire(args)?;
-            Ok(pending(h.redeeming(&l, joiner)?))
+            let (l, holder): (crate::Link, Tid) = Form::from_wire(args)?;
+            Ok(pending(h.redeeming(&l, holder)?))
         }
         method::WAIT_KNOWN => {
             let (actor,) = Form::from_wire(args)?;
@@ -593,7 +593,7 @@ fn aspect_told(db: &ReadOnly, last: &mut BTreeMap<Ak, Option<Digest>>, t: Tid, a
         return None;
     }
     last.insert(ak.clone(), now);
-    Some(((ak.clone(), value, *origin).to_wire(), Value::List(vec![ak.to_wire(), limit])))
+    Some(((ak.clone(), value, origin.clone()).to_wire(), Value::List(vec![ak.to_wire(), limit])))
 }
 
 /// The value a Sub's Reply carries and how it goes on: each kind read as `ra`, the session's

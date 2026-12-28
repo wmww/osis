@@ -1,23 +1,32 @@
-//! Forks, which every node settles for itself: people cut each other off, none having seen the other's revoke
-//! (spec/validity.md §5).
+//! Forks, which every node settles for itself: people cut each other off, or an actor's keys were replaced apart, none
+//! having seen the other's (spec/validity.md §5, spec/actors.md §3.4).
 
 use crate::commit_id::CommitId;
 use crate::error::{Error, Result};
 use crate::handle::Osis;
 use osis_base::{Role, Tid};
 
-/// One revoke of a fork: in `commit`, `author` revoked or lowered `actor` on `thing`, or destroyed
-/// `thing` (`actor` is `None`). A fork is several, each taking away the ground another stands on.
+/// What one party of a fork did (`Taking::took`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Took {
+    /// It revoked or lowered this actor on `Taking::thing`.
+    Role(Tid),
+    /// It gave the actor `Taking::thing` new keys: somebody behind that actor shut somebody out, and another did so apart.
+    Keys,
+}
+
+/// One party of a fork: in `commit`, `author` took something on `thing`. A fork is several, each taking away the ground
+/// another stands on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Taking {
-    /// The commit that made it. With `actor`, it names the taking (`Osis::choose_side`).
+    /// The commit that made it. With `took`, it names the taking (`Osis::choose_side`).
     pub commit: CommitId,
     /// The thing it is on.
     pub thing: Tid,
     /// Who made it.
     pub author: Tid,
-    /// Whom it revoked or lowered.
-    pub actor: Option<Tid>,
+    /// What it did.
+    pub took: Took,
     /// Whether it counts at this node. Where none of a fork's does, the thing is pending here.
     pub stands: bool,
     /// Who would have a grant on `thing` were it chosen, and its role.
@@ -38,26 +47,30 @@ impl Osis {
         }
         self.locked(|l| {
             let (forks, left) = l.engine().forks(LIST_MAX);
-            let taking = |t: osis_engine::Taking| Taking { commit: CommitId(t.commit), thing: t.thing, author: t.author, actor: t.actor, stands: t.stands, roles: t.roles.into_iter().collect() };
+            let taking = |t: osis_engine::Taking| Taking { commit: CommitId(t.commit), thing: t.thing, author: t.author, took: t.actor.map_or(Took::Keys, Took::Role), stands: t.stands, roles: t.roles.into_iter().collect() };
             Ok((forks.into_iter().map(|f| f.into_iter().map(taking).collect()).collect(), left))
         })
     }
 
-    /// Makes one revoke of a fork count at this node, whatever the others say, until another is chosen: other nodes
+    /// Makes one party of a fork count at this node, whatever the others say, until another is chosen: other nodes
     /// may stand on another side until they switch, and read something else then. Switching may re-read everything the
     /// fork touches and is slow on a long history.
     ///
     /// Choosing the revoke of the role by which this node made a revoke of its own in the fork **gives way for everybody**: its
     /// own falls at every node, whichever side they stood on, and between two nobody is asked any more. You are out: what you
     /// did by that role since falls too, and only a new grant lets you in again. Where that would not make it fall, as where each
-    /// of three revoked both others, the choice is this node's alone, as any, and `forks` lists the fork still. `Invalid` when no fork held has that revoke; `Unsupported` on a
+    /// of three revoked both others, the choice is this node's alone, as any, and `forks` lists the fork still. `Invalid` when no fork held has that party; `Unsupported` on a
     /// client with a thing of its own.
-    pub fn choose_side(&self, commit: CommitId, actor: Option<Tid>) -> Result<()> {
+    pub fn choose_side(&self, commit: CommitId, took: Took) -> Result<()> {
         if !self.has_store() {
-            return self.forward(crate::port::method::CHOOSE_SIDE, (commit, actor));
+            return self.forward(crate::port::method::CHOOSE_SIDE, (commit, took));
         }
+        let actor = match took {
+            Took::Role(a) => Some(a),
+            Took::Keys => None,
+        };
         self.locked(|l| match l.engine().choose(commit.0, actor) {
-            Err(osis_engine::Error::UnknownCommit(_)) => Err(Error::Invalid("no fork here has that revoke".into())),
+            Err(osis_engine::Error::UnknownCommit(_)) => Err(Error::Invalid("no fork here has that party".into())),
             r => Ok(r?),
         })
     }

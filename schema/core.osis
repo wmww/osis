@@ -270,10 +270,12 @@ type client = struct {
     secret_hash 0: blob,
     /// When its access ends; absent: never.
     until 1: option<timestamp>,
+    /// The thing whose actor the client is.
+    thing 2: weak,
 };
 
-/// The thin clients this node serves, by the client's thing (on the node root: the node acts
-/// for the thing an entry names, so only the node writes them).
+/// The thin clients this node serves, by the actor each is (on the node root: the node acts
+/// as whom an entry names, so only the node writes them).
 admin aspect clients^.0: map<weak, client>;
 
 // ---- Retention ----

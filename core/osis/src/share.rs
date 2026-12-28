@@ -46,6 +46,22 @@ fn marked<R>(e: &mut osis_engine::Engine, adminless: bool, f: impl FnOnce(&mut o
     }
 }
 
+/// `err`, a thing that is no actor told with its own (`Error::NotActor`).
+pub(crate) fn no_actor(e: &osis_engine::Engine, err: osis_engine::Error) -> Error {
+    match err {
+        osis_engine::Error::NotActor(t) => Error::NotActor { tid: t, actor: e.actors_of(&t).first().copied() },
+        err => err.into(),
+    }
+}
+
+/// The actor this node writes `t` as: `Permission` where it may not.
+pub(crate) fn writes_as(e: &osis_engine::Engine, t: Tid) -> Result<Tid> {
+    if !e.knows(&t) {
+        return Err(Error::UnknownThing { tid: t });
+    }
+    e.signs_on(&t, None).map(|s| s.by().actor).ok_or(Error::Permission { tid: t, needs: Role::Write })
+}
+
 /// Refuses where this node may not end `actor`'s grant on `t` for `Osis::leave`.
 fn leave_allowed(e: &mut osis_engine::Engine, actor: Tid, t: Tid, own: bool) -> Result<()> {
     match e.may_revoke(&t, actor)? {
@@ -243,7 +259,7 @@ impl Address {
 fn known_actor(e: &osis_engine::Engine, actor: Tid) -> Result<()> {
     match actor.is_public() || e.grantable(&actor) {
         true => Ok(()),
-        false if e.knows(&actor) => Err(Error::NotActor { tid: actor }),
+        false if e.knows(&actor) => Err(no_actor(e, osis_engine::Error::NotActor(actor))),
         false => Err(Error::UnknownThing { tid: actor }),
     }
 }
@@ -365,7 +381,12 @@ impl Osis {
                 }
                 None => None,
             };
-            Ok::<_, Error>(marked(e, o.leave_adminless, |e| e.lower(&t, &flows::Lowering { actor: m, new, retain: o.retain_copy }))?)
+            // whoever joined by a link that works still may join by it again, so that ends with it (spec/links.md §4)
+            let link = if new.is_none() { joined_by(e, t, m)? } else { None };
+            Ok::<_, Error>(marked(e, o.leave_adminless, |e| match link {
+                Some(l) => e.revoke_joiner(&l, m, o.retain_copy),
+                None => e.lower(&t, &flows::Lowering { actor: m, new, retain: o.retain_copy }),
+            })?)
         })?;
         Ok(())
     }
@@ -426,18 +447,20 @@ impl Osis {
     }
 
     /// Makes a share link to `target` with `role` (read or above: `Invalid` below). Anyone
-    /// holding the link can redeem it until `until` or `end_link`. The link's thing is minted
-    /// with admin `admin` (as `Write::create`'s: an actor, `NotActor` otherwise), a thing this node
-    /// is an admin of (`Permission` otherwise): every node holding `admin` holds the link, and any of its admins lists and
-    /// ends it (`links`, `end_link`). A person's links take their account, so each of its
-    /// nodes sees and ends them.
-    pub fn make_link(&self, target: Tid, role: Role, admin: Tid, opts: LinkOpts) -> Result<Link> {
+    /// holding the link can redeem it until `until` or `end_link`. It is kept on `keeper`, a thing this node has admin on
+    /// (`Permission` otherwise): every node that reads `keeper` lists it (`links`), and any with admin on `target` ends
+    /// it (`end_link`). Whoever joins by it has a grant on `target` of their own. Others with a role on `target` see the link
+    /// as one more actor.
+    pub fn make_link(&self, target: Tid, role: Role, keeper: Tid, opts: LinkOpts) -> Result<Link> {
         if !self.has_store() {
-            return self.forward(crate::port::method::MAKE_LINK, (target, role, admin, opts.until, opts.single_use));
+            return self.forward(crate::port::method::MAKE_LINK, (target, role, keeper, opts.until, opts.single_use));
         }
-        let peers = self.link_peers();
+        let peers = self.link_peers(target)?;
         let spec = flows::LinkSpec { target, role, until: opts.until.map(|t| osis_base::Time(t.0)), peers, single_use: opts.single_use };
-        let (link, _, _) = self.engine(|e| e.create_link(&admin, &spec))?;
+        let link = self.engine(|e| {
+            let sharer = writes_as(e, keeper)?;
+            e.create_link(&sharer, &spec).map(|x| x.0).map_err(Error::from)
+        })?;
         Ok(Link(link.to_text().map_err(bad("link"))?))
     }
 
@@ -450,16 +473,41 @@ impl Osis {
         if !self.has_store() {
             return self.forward(crate::port::method::LOCATOR, (target,));
         }
-        let peers = self.link_peers();
+        let peers = self.link_peers(target)?;
         let link = self.engine(|e| e.locator(&target, peers));
         let link = link.ok_or_else(|| Error::Invalid(format!("{target} is not held here")))?;
         Ok(Link(link.to_text().map_err(bad("link"))?))
     }
 
-    /// A link's first-contact peers (spec/wire.md §10): this node by its dialable key,
-    /// then the nodes it dials by configured address (`Config::dial`).
-    fn link_peers(&self) -> Vec<osis_blob::DialHint> {
-        self.locked(|l| osis_blob::link_peers(l.secret.public_key(), &[], &l.node.config().dial))
+    /// The first-contact peers of a link to `target` (spec/wire.md §10): this node by its dialable key and its name for the
+    /// actor it has its role on `target` as, then each node it dials by configured address (`Config::dial`) whose name for that
+    /// same actor it knows.
+    ///
+    /// Invariant (privacy): no name for another actor goes with it. Whoever knows a name is shown its actor, so a name another node
+    /// of the account goes by there would show that node's root.
+    fn link_peers(&self, target: Tid) -> Result<Vec<osis_blob::DialHint>> {
+        self.locked(|l| {
+            let (own, dial) = (l.secret.public_key(), l.node.config().dial.clone());
+            let e = l.engine();
+            if !e.knows(&target) {
+                return Err(Error::UnknownThing { tid: target });
+            }
+            let names = e.names();
+            let served = e.served(&target);
+            let of = |a: &Tid| names.iter().find(|n| n.0 == *a).map(|n| n.1);
+            let best = served.iter().filter_map(|(a, r)| Some((*r, of(a.actor())?))).max().map(|x| x.1);
+            // where the public alone has a role there: as whom this node has it
+            let name = e.name_on(&target).or(best).or_else(|| e.wanted_for(&target).iter().find_map(of)).ok_or(Error::Permission { tid: target, needs: Role::Read })?;
+            let mut known = Vec::new();
+            if !dial.is_empty() {
+                let listing: Vec<Tid> = e.core.ix.aspect_things.get(&crate::read::ak_of(&ct::DIAL)?).into_iter().flatten().copied().collect();
+                for t in listing.into_iter().filter(|t| e.name_on(t) == Some(name)).collect::<Vec<_>>() {
+                    known.extend(e.dial_peers(&osis_engine::sync::Unit::thing(t))?.iter().map(|h| (h.dialable, h.name)));
+                }
+            }
+            let dial: Vec<([u8; 32], osis_blob::Address)> = dial.into_iter().filter_map(|a| Some((known.iter().find(|k| k.0 == a.key)?.1, a))).collect();
+            Ok(osis_blob::link_peers(name, own, &[], &dial))
+        })
     }
 
     /// Gives `thing` an actor and returns its tid: grant that a role on another thing, and everyone with a role on `thing`
@@ -469,7 +517,7 @@ impl Osis {
         if !self.has_store() {
             return self.forward(crate::port::method::MAKE_ACTOR, (thing,));
         }
-        Ok(self.engine(|e| e.make_actor(&thing))?)
+        Ok(self.engine(|e| e.make_actor(&thing))?.0)
     }
 
     /// Waits until `actor` is known here, so that `grant` can give it a role (`grant` says what makes it
@@ -489,28 +537,29 @@ impl Osis {
         })
     }
 
-    /// Redeems a link for `joiner`: reaches what it names and joins it, returning the thing.
-    /// `joiner` is the thing given the role and holding the thing by a strong from its `holds.0`
-    /// (`node()`, or a thing this node writes). Returns once the join is written here; it waits for the
+    /// Redeems a link for `holder`: reaches what it names and joins it, returning the thing.
+    /// `holder` is a thing this node writes (`node()` among them): it holds what the link names by a strong from its
+    /// `holds.0`, and whichever actor this node writes `holder` as is given the role. Returns once the join is written here; it waits for the
     /// link's node meanwhile, for about an hour from the first call (this
     /// node's policy), then fails with `Network` and keeps nothing: redeem it again to try again. A
-    /// link known here to give `joiner` no more than it has, or to have ended while `joiner` has a role, joins
+    /// link known here to give that actor no more than it has, or to have ended while it has a role, joins
     /// nothing and returns at once. What a share link holds is kept
     /// until the join is held elsewhere or the node gives up, a dropped call included. A locator
-    /// joins nothing: `joiner` holds the thing by its strong, written once the thing is
+    /// joins nothing: `holder` holds the thing by its strong, written once the thing is
     /// found public or this node is found to hold a role on it.
-    pub async fn redeem(&self, link: &Link, joiner: Tid) -> Result<Tid> {
+    pub async fn redeem(&self, link: &Link, holder: Tid) -> Result<Tid> {
         if !self.has_store() {
-            return self.remote_wait(crate::port::method::REDEEM, (link.clone(), joiner))?.await;
+            return self.remote_wait(crate::port::method::REDEEM, (link.clone(), holder))?.await;
         }
-        self.redeeming(link, joiner)?.await
+        self.redeeming(link, holder)?.await
     }
 
     /// `redeem` here, as a future holding nothing of the node (the port runs it for a main
     /// session).
-    pub(crate) fn redeeming(&self, link: &Link, joiner: Tid) -> Result<impl std::future::Future<Output = Result<Tid>> + Send + 'static> {
+    pub(crate) fn redeeming(&self, link: &Link, holder: Tid) -> Result<impl std::future::Future<Output = Result<Tid>> + Send + 'static> {
         let link = link.parse()?;
         let target = link.target();
+        let joiner = self.engine(|e| writes_as(e, holder))?;
         let mut started = false;
         // a locator is redeemed whatever this node reaches, since its redeem writes the joiner's strong
         // (spec/links.md §5)
@@ -521,7 +570,7 @@ impl Osis {
             }
             let reached = db.engine(|e| {
                 let given = match &link {
-                    osis_blob::Link::Share(l) => e.gives_no_more(l, &joiner),
+                    osis_blob::Link::Share(l) => gives_no_more(e, l, joiner),
                     osis_blob::Link::Locator(_) => true,
                 };
                 given && e.core.exists(&target) && e.node_role(&target).is_some()
@@ -533,8 +582,8 @@ impl Osis {
         }))
     }
 
-    /// The links that still work made with an `admin` (`make_link`) this node holds, whichever
-    /// node made them: an admin of that `admin` ends them (`end_link`). None it left (`leave`). Filter by
+    /// The links that still work kept on a thing this node reads (`make_link`), whichever
+    /// node made them. Filter by
     /// `LinkInfo::target`. `Unsupported` on a client with a thing of its own, which is also why a node
     /// connected with a client secret adds none.
     pub fn links(&self) -> Result<Vec<LinkInfo>> {
@@ -547,7 +596,7 @@ impl Osis {
                 if h.until.is_some_and(|t| e.reached(t)) {
                     return None;
                 }
-                Some(LinkInfo { id: LinkId(h.actor), target: h.target, role: e.grants(&h.target).get(&h.actor)?.role, until: h.until, single_use: h.single_use })
+                Some(LinkInfo { id: LinkId(h.l), target: h.target, role: e.grants(&h.target).get(&h.l)?.role, until: h.until, single_use: h.single_use })
             }).collect())
         })
     }
@@ -555,7 +604,7 @@ impl Osis {
     /// Ends a link: nobody can use it from now on. Those who joined by it keep their role; to revoke
     /// one, `set_role`. Writes at once: a join this node has not received yet is undone (one another
     /// writer received stands, as `set_role` says). `Permission` unless this node is an admin of
-    /// the link's `admin` (`make_link`); `Unsupported` on a client with a thing of its own.
+    /// the link's target; `Unsupported` on a client with a thing of its own.
     pub fn end_link(&self, id: LinkId) -> Result<()> {
         if !self.has_store() {
             return self.forward(crate::port::method::END_LINK, (id,));
@@ -565,6 +614,25 @@ impl Osis {
             r => Ok(r.map(drop)?),
         }
     }
+}
+
+/// Whether `l` gives `joiner` no more than it has: it reads the target, and no lower than the link gives.
+fn gives_no_more(e: &osis_engine::Engine, l: &osis_blob::ShareLink, joiner: Tid) -> bool {
+    let on = e.grants(&l.target);
+    let role = |a: &Tid| on.get(a).map(|g| g.role);
+    role(&joiner) >= Some(Role::Read) && role(&joiner) >= role(&link_actor(l))
+}
+
+/// The link that works still and that `actor` had its grant on `t` by, where this node has its seed.
+fn joined_by(e: &mut osis_engine::Engine, t: Tid, actor: Tid) -> Result<Option<Tid>> {
+    let gave = e.core.perm().on(&t).last_giving(&actor, &t, None).map(|x| x.0.0);
+    let Some(by) = gave.and_then(|c| e.header(&c)).map(|h| h.author()) else { return Ok(None) };
+    for l in e.held_links()?.iter().filter(|h| h.target == t && h.l != actor).map(|h| h.l).collect::<Vec<_>>() {
+        if e.link_adders(&l)?.is_some_and(|(_, adders)| adders.contains(&by)) {
+            return Ok(Some(l));
+        }
+    }
+    Ok(None)
 }
 
 /// Starts redeeming `link` for `joiner` on a redeem's first check: an error when the node can never

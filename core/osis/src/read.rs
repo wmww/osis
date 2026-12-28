@@ -30,15 +30,17 @@ pub struct Grant {
 /// A commit's author and time, as the commit itself signs them (a `CommitKind::Snapshot` is reported
 /// as itself, never as the writes it stands in for): why a watch fired, a commit's, a thing's
 /// creation or last change (`Osis::created`, `Osis::changed`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stamp {
     /// The commit.
     pub id: CommitId,
-    /// Whom it is by: the identity it was written as (the thing it was signed as, or what it acted as).
-    /// Checked only where a part of the commit is valid (`Part::valid`): the node that signed
-    /// it wrote through that identity. It says who made this commit, not who first wrote a value
+    /// The actor it was written as, as everybody sees it. Checked only where a part of the commit is valid
+    /// (`Part::valid`). It says who made this commit, not who first wrote a value
     /// the commit carries (a `CommitKind::Snapshot` is by the snapshot's writer).
     pub author: Tid,
+    /// Who wrote it as `author`, as far as this node may see: the actor whose role on `author`'s thing was used, then
+    /// who wrote as that one, and so on. Empty for whoever has no role on that thing, and where `author` is a node.
+    pub behind: Vec<Tid>,
     /// When it was written, by the author's clock: the same on every node.
     pub written: Time,
     /// When this node received it (per node).
@@ -48,8 +50,8 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    pub(crate) fn new(id: CommitId, author: Tid, ts: Ts, received: Time) -> Stamp {
-        Stamp { id, author, written: ts.wall_ms(), received, ts }
+    pub(crate) fn new(id: CommitId, author: Tid, behind: Vec<Tid>, ts: Ts, received: Time) -> Stamp {
+        Stamp { id, author, behind, written: ts.wall_ms(), received, ts }
     }
 
     /// The time to show and sort by: the earlier of `written` and `received`, as an author's clock
@@ -63,8 +65,15 @@ impl Stamp {
     }
 }
 
-fn stamp(c: osis_engine::Creation) -> Stamp {
-    Stamp::new(CommitId(c.commit), c.purge_author, c.ts, c.received)
+fn stamp(e: &Engine, c: osis_engine::Creation) -> Stamp {
+    Stamp::new(CommitId(c.commit), c.node, behind(e, &c.commit), c.ts, c.received)
+}
+
+/// Who wrote commit `c` as its author, a step in at a time, as far as this node opened it (`Stamp::behind`).
+pub(crate) fn behind(e: &Engine, c: &osis_base::CommitId) -> Vec<Tid> {
+    let first = e.core.ix.makers.get(c);
+    // (the public stands for one whose signature is false)
+    std::iter::successors(first, |m| m.inner.as_deref()).map(|m| m.actor).take_while(|a| !a.is_public()).collect()
 }
 
 /// The grants on a thing, by actor.
@@ -348,7 +357,7 @@ impl Reader<'_> {
     /// `ReadOnly::actors`.
     pub(crate) fn actors(&mut self, thing: Tid) -> Result<std::collections::BTreeSet<Tid>> {
         self.pending(thing)?;
-        Ok(if self.hidden(thing) { Default::default() } else { self.e.actors(&thing) })
+        Ok(if self.hidden(thing) { Default::default() } else { self.e.actors_of(&thing) })
     }
 
     /// The grants on `thing`, shown only to a reader of it (`shows_grants`).
@@ -403,7 +412,7 @@ impl Reader<'_> {
         if self.hidden(tid) || self.e.destroyed(&tid) {
             return Ok(None);
         }
-        Ok(self.e.creation(&tid).map(stamp))
+        Ok(self.e.creation(&tid).map(|c| stamp(self.e, c)))
     }
 
     /// `ReadOnly::changed`: of the held commits writing its aspects (not `created.0`, role or ephemeral
@@ -413,7 +422,7 @@ impl Reader<'_> {
         if self.hidden(tid) || self.e.destroyed(&tid) {
             return Ok(None);
         }
-        Ok(self.e.changed(&tid).map(stamp))
+        Ok(self.e.changed(&tid).map(|c| stamp(self.e, c)))
     }
 }
 

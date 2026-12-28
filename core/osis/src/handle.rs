@@ -606,8 +606,8 @@ impl Osis {
         Osis(ReadOnly { inner, user: false, acting, tracking: None })
     }
 
-    /// A handle acting as `thing`, a thing this node administers (notes/client-port.md §3): `author()`
-    /// is that thing, a read shows what it may read and nothing else (what it may not reads as a
+    /// A handle acting as `thing`, an actor whose keys this node holds (notes/client-port.md §3): `author()`
+    /// is that one, a read shows what it may read and nothing else (what it may not reads as a
     /// thing this node does not know), a write or revert needs its roles, not this node's. Calls
     /// on the tid-addressed read and write paths only: the sharing, sync and process-wide calls do
     /// not honour it yet (issues/act-as-several.md), so it stays inside the crate.
@@ -652,8 +652,8 @@ impl ReadOnly {
         ReadOnly { inner, user: true, acting: None, tracking: None }
     }
 
-    /// This node's own thing, the node root: what it signs as and holds roles as, and what holds
-    /// what this node keeps (`Write::hold(node(), t)`: this node alone syncs and keeps `t` so) and
+    /// This node's own thing, the node root, which is an actor too: whom to grant what this node alone is to have, and what
+    /// holds what this node keeps (`Write::hold(node(), t)`: this node alone syncs and keeps `t` so) and
     /// names the thing it keeps its settings on (`core::SETTINGS`, read by `settings_thing`). No
     /// other node reads it unless granted a role on it, as on any thing. Its writes beside others in a
     /// `Write` are a commit of their own in the same transaction, so a thing it holds can be made
@@ -662,9 +662,8 @@ impl ReadOnly {
         self.inner.thin.get().map_or(self.inner.node, |t| t.node)
     }
 
-    /// The thing this handle writes as: the author of its writes (`Stamp::author`) and the actor
-    /// whose roles they use. On a node, its node root (`node()`); on a client with its own
-    /// thing, that thing.
+    /// Who this handle is: on a node, its node root (`node()`); on a client with an actor of its own, that actor. What it
+    /// writes is written as this one, or as an actor this one may write as (`Write::act_as`).
     pub fn author(&self) -> Tid {
         self.acting.unwrap_or_else(|| self.inner.thin.get().map_or(self.inner.node, |t| t.author))
     }
@@ -797,7 +796,14 @@ impl ReadOnly {
                 grants.retain(|t| t != thing);
             }
             l.seq += 1;
-            self.inner.dispatch.send(l.seq, Msg::Event(e));
+            let m = match &e {
+                Event::Applied { id, .. } | Event::Ephemeral { id, .. } => {
+                    let by = crate::read::behind(l.engine(), id);
+                    Msg::Written(e, by)
+                }
+                _ => Msg::Event(e),
+            };
+            self.inner.dispatch.send(l.seq, m);
         }
         for thing in grants {
             l.seq += 1;

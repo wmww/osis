@@ -10,14 +10,14 @@ use crate::read::{Grant, Grants, Stamp};
 use crate::share::{GrantOpts, Link, LinkId, LinkInfo, Reads, SetRoleOpts};
 use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 use crate::clients::{Client, ClientSecret};
-use crate::forks::Taking;
+use crate::forks::{Taking, Took};
 use crate::syncing::{Status, SyncScope, SyncState, ThingSync};
 use crate::watch::{DerivedFrom, Origin};
 use crate::write::{Expiry, WriteOp};
 use osis_base::{Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_proto::api::{ApiCode, Outcome};
-use osis_schema::{Codec, Path, PurgeBy, Step};
+use osis_schema::{Path, PurgeBy, Step};
 use std::time::Duration;
 
 /// A method row's argument list or result as it travels (`port::serve::row`,
@@ -255,6 +255,15 @@ impl<T: Form> Form for Vec<T> {
     }
 }
 
+impl Form for std::collections::BTreeSet<Tid> {
+    fn to_wire(&self) -> Value {
+        Value::List(self.iter().map(Form::to_wire).collect())
+    }
+    fn from_wire(v: Value) -> Result<Self> {
+        list(v, "tids")?.into_iter().map(Form::from_wire).collect()
+    }
+}
+
 /// An argument list: `[a, ..]`.
 macro_rules! form_tuple {
     ($($t:ident $v:ident),+) => {
@@ -367,8 +376,8 @@ form_place!(Reads, "reads", [Reads::Kept, Reads::FromNow, Reads::All]);
 form_struct!(GrantOpts, "grant options", [may_grant, reads]);
 form_struct!(SetRoleOpts, "role options", [retain_copy, leave_adminless]);
 form_struct!(LinkInfo, "link info", [id, target, role, until, single_use]);
-form_struct!(Taking, "taking", [commit, thing, author, actor, stands, roles]);
-form_struct!(Client, "client", [thing, until]);
+form_struct!(Taking, "taking", [commit, thing, author, took, stands, roles]);
+form_struct!(Client, "client", [actor, until]);
 form_struct!(Backlink, "backlink", [ak, tid, kind]);
 form_struct!(BacklinkQuery, "query", [aspect, after, limit]);
 form_struct!(BacklinkPage, "page", [backlinks, more]);
@@ -404,6 +413,7 @@ form_enum!(WriteOp, "write op", {
 });
 form_enum!(Origin, "origin", { 0 => Initial, 1 => Local(s), 2 => Remote(s), 3 => Derived(d) });
 form_enum!(Body<Value>, "body", { 0 => Held(v), 1 => TooLarge { limit }, 2 => Purged { by, author }, 3 => NotFetched });
+form_enum!(Took, "taking", { 0 => Role(actor), 1 => Keys });
 form_enum!(Scope, "scope", { 0 => Thing(t), 1 => Aspects(v) });
 form_enum!(Address, "address", { 0 => Writes(s), 1 => Fired(t, ak), 2 => Versions(t, ak, c) });
 form_enum!(CommitFrom, "from", { 0 => Newest, 1 => Oldest, 2 => Before(p), 3 => After(p) });
@@ -499,14 +509,15 @@ impl Form for Grants {
     }
 }
 
-/// An origin's, a commit's, and `created`, `changed` (in an `Opt`): `[commit id, author, ts, received]`.
+/// An origin's, a commit's, and `created`, `changed` (in an `Opt`): `[commit id, author, [behind*], ts,
+/// received]`.
 impl Form for Stamp {
     fn to_wire(&self) -> Value {
-        (self.id, self.author, self.ts, self.received).to_wire()
+        (self.id, self.author, self.behind.clone(), self.ts, self.received).to_wire()
     }
     fn from_wire(v: Value) -> Result<Stamp> {
-        let (id, author, ts, received) = Form::from_wire(v)?;
-        Ok(Stamp::new(id, author, ts, received))
+        let (id, author, behind, ts, received) = Form::from_wire(v)?;
+        Ok(Stamp::new(id, author, behind, ts, received))
     }
 }
 
@@ -594,7 +605,7 @@ error_codes! {
     CLOSED => Closed,
     IN_USE => InUse,
     LEAVES_NO_ADMIN => LeavesNoAdmin { tid },
-    NOT_ACTOR => NotActor { tid },
+    NOT_ACTOR => NotActor { tid, actor },
     PENDING => Pending { tid },
     NO_STORE => NoStore,
 }

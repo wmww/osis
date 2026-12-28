@@ -27,7 +27,7 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Why a watched value changed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
     /// The first call of `on_change`, with the value at registration.
     Initial,
@@ -252,6 +252,8 @@ pub(crate) enum Delivery {
 
 pub(crate) enum Msg {
     Event(Event),
+    /// A commit applied, durable or ephemeral, and who wrote it as its author (`Stamp::behind`).
+    Written(Event, Vec<Tid>),
     /// Sync stepped: status may read otherwise.
     Status,
     Initial(u64),
@@ -592,8 +594,8 @@ impl Dispatch {
 fn aspect_event(m: &Msg) -> Option<(&[(Tid, Ak)], Origin)> {
     match m {
         // a commit changing a read here opened a section of it: the path it states there is known
-        Msg::Event(Event::Applied { id, origin, purge_author, ts, received, changed, .. }) | Msg::Event(Event::Ephemeral { id, origin, purge_author, ts, received, changed, .. }) => {
-            let s = Stamp::new(CommitId(*id), *purge_author, *ts, *received);
+        Msg::Written(Event::Applied { id, origin, author, ts, received, changed, .. } | Event::Ephemeral { id, origin, author, ts, received, changed, .. }, behind) => {
+            let s = Stamp::new(CommitId(*id), *author, behind.clone(), *ts, *received);
             Some((changed, if *origin == EventOrigin::Local { Origin::Local(s) } else { Origin::Remote(s) }))
         }
         Msg::Event(Event::Changed { cause, changed }) => Some((changed, Origin::Derived((*cause).into()))),
@@ -660,7 +662,7 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
             .filter_map(|(id, i)| {
                 let s = r.sub(id, seq)?;
                 let pre = match changed.get(i) {
-                    Some((t, ak)) => Pre::Aspect { tid: *t, ak: ak.clone(), origin },
+                    Some((t, ak)) => Pre::Aspect { tid: *t, ak: ak.clone(), origin: origin.clone() },
                     None => Pre::Ready(Delivery::Due),
                 };
                 Some((s, pre))

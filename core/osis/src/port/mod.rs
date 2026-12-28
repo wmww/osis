@@ -27,11 +27,11 @@ pub mod method {
     pub const GRANTS: u64 = 6;
     /// `[tid] -> Opt(role)`
     pub const ROLE_ON: u64 = 7;
-    /// `[tid] -> Opt([commit id, author, ts, received])`
+    /// `[tid] -> Opt(stamp)`
     pub const CREATED: u64 = 8;
-    /// `[tid] -> Opt([commit id, author, ts, received])`
+    /// `[tid] -> Opt(stamp)`
     pub const CHANGED: u64 = 9;
-    /// `[nonce, thing, [ak*], [op*]] -> Opt(commit)`
+    /// `[nonce, Opt(actor), [ak*], [op*]] -> Opt(commit)`
     pub const WRITE: u64 = 10;
     /// `[nonce, scope] -> Opt(commit)`: the revert made
     pub const UNDO: u64 = 11;
@@ -58,7 +58,7 @@ pub mod method {
     pub const LISTING: u64 = 16;
     /// `[address, commit id] -> Opt(commit)` (`AspectRef::commit`)
     pub const LISTED_COMMIT: u64 = 17;
-    /// `[tid, role, admin, Opt(until), single_use] -> link text` (`make_link`)
+    /// `[tid, role, keeper, Opt(until), single_use] -> link text` (`make_link`)
     pub const MAKE_LINK: u64 = 18;
     /// `[tid] -> link text` (`locator`)
     pub const LOCATOR: u64 = 23;
@@ -90,22 +90,22 @@ pub mod method {
     pub const ROTATE_PEER_ADDRESS: u64 = 40;
     /// `[] -> [[fork*], left out]` (`forks`)
     pub const FORKS: u64 = 41;
-    /// `[commit id, Opt(actor)] -> []` (`choose_side`)
+    /// `[commit id, took] -> []` (`choose_side`)
     pub const CHOOSE_SIDE: u64 = 42;
-    /// `[admin, Opt(until)] -> [thing, secret]` (`add_client`)
+    /// `[keeper, Opt(until)] -> [actor, secret]` (`add_client`)
     pub const ADD_CLIENT: u64 = 43;
     /// `[] -> [client*]` (`clients`)
     pub const CLIENTS: u64 = 44;
-    /// `[thing] -> bool` (`remove_client`)
+    /// `[actor] -> bool` (`remove_client`)
     pub const REMOVE_CLIENT: u64 = 45;
-    /// `[thing] -> secret` (`rotate_client_secret`)
+    /// `[actor] -> secret` (`rotate_client_secret`)
     pub const ROTATE_CLIENT_SECRET: u64 = 46;
 
     // Rows that wait: never a Call, only as a Sub `[filter::WAIT, method, [arg*]]`.
 
     /// `[sync scope] -> []` (`wait_synced`), scope `[0]` all, `[1, tid]`.
     pub const WAIT_SYNCED: u64 = 27;
-    /// `[link text, joiner] -> tid` (`redeem`)
+    /// `[link text, holder] -> tid` (`redeem`)
     pub const REDEEM: u64 = 29;
     /// `[tid] -> []` (`wait_known`)
     pub const WAIT_KNOWN: u64 = 33;
