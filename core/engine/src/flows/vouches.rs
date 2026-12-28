@@ -296,7 +296,7 @@ pub(crate) fn asking_named<'a>(st: &'a State, c: &CommitId) -> impl Iterator<Ite
 
 /// A vouch of this node's stamped now, by `author` at `level`, that names nothing yet.
 fn vouch_of(core: &Core, author: Tid, level: Role) -> Option<osis_perm::Commit> {
-    let signed = core.signer(&author, level)?.by().keys().to_vec();
+    let signed = core.acting_keys(&author, level)?.by().keys().to_vec();
     Some(osis_perm::Commit { id: CommitId([0; 32]), ts: core.peek_ts(), received: core.now().0, author, signed, word: None, parts: Vec::new() })
 }
 
@@ -307,13 +307,13 @@ fn write(tx: &mut Tx<'_>, t: Tid, all: &[Said]) -> Result<()> {
     let room = (max.saturating_sub(16) / 34).max(1);
     for said in all {
         for some in said.word.names.commits().chunks(room) {
-            let signer = tx.core.signer(&said.by, said.level).ok_or(Error::Permission { tid: t, needs: Role::Write })?;
+            let acting_keys = tx.core.acting_keys(&said.by, said.level).ok_or(Error::Permission { tid: t, needs: Role::Write })?;
             let mut m = Mutation::new();
             let now = tx.core.now();
             m.set(t, &ct::VOUCHES, &now)?;
             m.list(osis_perm::CommitList::new(some.iter().copied()));
             m.author(said.by);
-            m.signed(signer, said.level);
+            m.signed(acting_keys, said.level);
             m.against = said.word.against.clone();
             Engine::commit_tx(tx, m)?;
         }

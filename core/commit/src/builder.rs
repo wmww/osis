@@ -8,7 +8,7 @@ use crate::lists::{BlobSink, write_list};
 use crate::Error;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_BLOB, MAX_LIST_BYTES};
 use osis_base::{Ak, BlobId, CommitId, Tid, Ts};
-use osis_crypto::{CryptoRng, Secret32, Signer, delta_hash};
+use osis_crypto::{CryptoRng, Secret32, ActingKeys, delta_hash};
 use osis_schema::PurgeBy;
 use crate::Behind;
 
@@ -89,7 +89,7 @@ impl CommitBuilder {
     /// as `by`, seals who made it (`behind` the author, the outermost step first, none for an author with nothing behind it)
     /// and checks the result against every header rule and that the commit fits one blob.
     /// `dedup` gives each thing's dedup secret.
-    pub fn build(mut self, by: &Signer, behind: &[Behind], dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRng) -> Result<Built, Error> {
+    pub fn build(mut self, by: &ActingKeys, behind: &[Behind], dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRng) -> Result<Built, Error> {
         let kind = self.kind;
         let author = by.by().actor;
 

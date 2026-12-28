@@ -6,19 +6,19 @@ use rand_core::CryptoRng;
 
 /// An actor and the keys to sign as it with.
 #[derive(Clone, Debug)]
-pub struct Signer {
+pub struct ActingKeys {
     by: SignedBy,
     /// In the order of `by`'s.
     keys: Vec<ActorSecret>,
 }
 
-impl Signer {
+impl ActingKeys {
     /// `None` where `keys` is empty.
-    pub fn new(actor: Tid, keys: impl IntoIterator<Item = ActorSecret>) -> Option<Signer> {
+    pub fn new(actor: Tid, keys: impl IntoIterator<Item = ActorSecret>) -> Option<ActingKeys> {
         let mut keys: Vec<ActorSecret> = keys.into_iter().collect();
         keys.sort_by_key(ActorSecret::id);
         keys.dedup_by_key(|k| k.id());
-        Some(Signer { by: SignedBy::new(actor, keys.iter().map(ActorSecret::id))?, keys })
+        Some(ActingKeys { by: SignedBy::new(actor, keys.iter().map(ActorSecret::id))?, keys })
     }
     pub fn by(&self) -> &SignedBy {
         &self.by
@@ -74,16 +74,16 @@ mod tests {
         let mut rng = SeededRng::from_u64(0);
         let key = |n| ActorSecret::from_seed(&Secret32::from_bytes([n; 32]));
         let t = Tid::from_bytes([1; 24]);
-        let signer = Signer::new(t, [key(2), key(1), key(2)]).unwrap();
-        let sigs = signer.sign(Domain::Commit, &[7; 32], &mut rng).unwrap();
-        let keys: Vec<ActorKey> = signer.by().keys().iter().map(|i| [key(1), key(2)].iter().find(|k| k.id() == *i).unwrap().key().clone()).collect();
+        let acting_keys = ActingKeys::new(t, [key(2), key(1), key(2)]).unwrap();
+        let sigs = acting_keys.sign(Domain::Commit, &[7; 32], &mut rng).unwrap();
+        let keys: Vec<ActorKey> = acting_keys.by().keys().iter().map(|i| [key(1), key(2)].iter().find(|k| k.id() == *i).unwrap().key().clone()).collect();
         let ok = |s: &Signatures, by: &SignedBy, keys: &[ActorKey]| s.verify(Domain::Commit, &[7; 32], by, keys).is_ok();
-        assert!(ok(&sigs, signer.by(), &keys));
-        assert!(!ok(&Signatures(sigs.0[..1].to_vec()), signer.by(), &keys), "one missing");
-        assert!(!ok(&Signatures(vec![sigs.0[0].clone(); 2]), signer.by(), &keys), "one twice");
+        assert!(ok(&sigs, acting_keys.by(), &keys));
+        assert!(!ok(&Signatures(sigs.0[..1].to_vec()), acting_keys.by(), &keys), "one missing");
+        assert!(!ok(&Signatures(vec![sigs.0[0].clone(); 2]), acting_keys.by(), &keys), "one twice");
         let one = SignedBy::new(t, [keys[0].id()]).unwrap();
         assert!(ok(&Signatures(sigs.0[..1].to_vec()), &one, &keys[..1]));
         assert!(!ok(&Signatures(sigs.0[1..].to_vec()), &one, &keys[1..]), "a key not named");
-        assert!(Signer::new(t, []).is_none());
+        assert!(ActingKeys::new(t, []).is_none());
     }
 }

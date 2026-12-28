@@ -169,7 +169,7 @@ pub struct Liar {
     /// The nodes that lie with it.
     pub fellows: BTreeSet<usize>,
     /// What signs as its node root, and its transport key.
-    pub key: Option<(osis_crypto::Signer, [u8; 32])>,
+    pub key: Option<(osis_crypto::ActingKeys, [u8; 32])>,
     /// Requests of the lie's own so far.
     asked: u32,
     /// The first proof of each other peer.

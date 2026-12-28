@@ -11,7 +11,7 @@ use crate::engine::rec::Rec;
 use crate::engine::{State, Tx, thing_run};
 use crate::error::Result;
 use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid, Value, Weak};
-use osis_crypto::{ActorSecret, SealSlot, Secret32, Signer, open_hidden, open_seal, open_told};
+use osis_crypto::{ActorSecret, SealSlot, Secret32, ActingKeys, open_hidden, open_seal, open_told};
 use osis_keys::{ActorView, Actors, Behind, SealsOf, SeedSeals, SeedWhy, Succeeded};
 use osis_perm::{Maker, Side};
 use super::read::sure;
@@ -252,20 +252,20 @@ impl State {
     pub(crate) fn signs(&self, f: &Tid) -> Option<Role> {
         // (a link's holds its whole key, for its join and its leave alone: `writer` picks none)
         let level = if self.link_actors.contains_key(f) { Role::Admin } else { *self.node_actors().get(f)? };
-        [Role::Admin, Role::Write, Role::Read].into_iter().filter(|l| *l <= level).find(|l| self.signer(f, *l).is_some())
+        [Role::Admin, Role::Write, Role::Read].into_iter().filter(|l| *l <= level).find(|l| self.acting_keys(f, *l).is_some())
     }
 
     /// What signs as `f` at `level` (spec/actors.md §4.1): its key of that level of each current set, and of those it holds of
     /// rivals it does not go by.
-    pub(crate) fn signer(&self, f: &Tid, level: Role) -> Option<Signer> {
+    pub(crate) fn acting_keys(&self, f: &Tid, level: Role) -> Option<ActingKeys> {
         // the node root signs before any commit carries its record
         if *f == self.tid() && self.created(f).is_none() {
-            return self.id.signer();
+            return self.id.acting_keys();
         }
         let (view, secrets) = (self.actor_view(f)?, self.secrets_of(f));
         let held = |k: &ActorKeyId| secrets.iter().find(|s| s.id() == *k).cloned();
         let current = view.current(level).iter().map(held).collect::<Option<Vec<_>>>().filter(|c| !c.is_empty())?;
-        Signer::new(*f, current.into_iter().chain(view.astray(level).iter().filter_map(held)))
+        ActingKeys::new(*f, current.into_iter().chain(view.astray(level).iter().filter_map(held)))
     }
 
     /// The things behind `f` this node reads, with its actors.

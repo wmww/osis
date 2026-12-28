@@ -74,7 +74,7 @@ fn rejections() {
         ("ping", &[1], int(0), ID),
         ("notify", &[1], int(27), ID),
         ("no record", &[1], int(top | 1), ID),
-        ("prove", &[3, 1], none.clone(), Error::Malformed("proof signer")),
+        ("prove", &[3, 1], none.clone(), Error::Malformed("proof author")),
         ("prove", &[3, 2], none.clone(), Error::Malformed("proof signatures")),
         ("status", &[2], none.clone(), Error::Malformed("status codes")),
         ("delete", &[2], bytes(32), Error::Malformed("message")),

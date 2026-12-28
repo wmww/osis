@@ -13,7 +13,7 @@ use crate::error::Result;
 use crate::sync::{Holding, Unit, UnitKind};
 use osis_base::{ActorKey, ActorKeyId, CommitId, Role, SignedBy, Tid, Ts};
 use osis_blob::{Certificates, Stamp};
-use osis_crypto::Signer;
+use osis_crypto::ActingKeys;
 use osis_perm::{Keys, Side};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -145,8 +145,8 @@ impl State {
     }
 
     /// What signs as `own` for another node to serve it: its read keys, every current set held.
-    fn shows_now(&self, own: &Tid) -> Option<Signer> {
-        self.node_actors().contains_key(own).then(|| self.signer(own, Role::Read)).flatten()
+    fn shows_now(&self, own: &Tid) -> Option<ActingKeys> {
+        self.node_actors().contains_key(own).then(|| self.acting_keys(own, Role::Read)).flatten()
     }
 
     /// `Engine::wanted_for`.
@@ -229,7 +229,7 @@ impl Engine {
 
     /// What proves its actor `own` to another node (spec/sync-opens.md §2 Proof): its read keys, those of every current set
     /// held. None where one is lacking.
-    pub fn shows(&self, own: &Tid) -> Option<Signer> {
+    pub fn shows(&self, own: &Tid) -> Option<ActingKeys> {
         self.judged(|st| st.shows_now(own))
     }
 
@@ -407,11 +407,11 @@ impl Engine {
 
     /// What signs a stamp or a delete on `t`, where this node writes `t` now: as one of the actors of side `among`, where
     /// given.
-    pub fn signs_on(&self, t: &Tid, among: Option<&Roles>) -> Option<Signer> {
+    pub fn signs_on(&self, t: &Tid, among: Option<&Roles>) -> Option<ActingKeys> {
         self.judged(|st| {
             let among: Option<BTreeMap<Tid, Role>> = among.map(|m| m.iter().filter(|x| matches!(x.0, By::Tid(_))).map(|(a, r)| (*a.actor(), *r)).collect());
             let by = (st.node_role(t) >= Some(Role::Write)).then(|| st.writer(&[(*t, Role::Write)], among.as_ref())).flatten()?;
-            st.signer(&by, Role::Write)
+            st.acting_keys(&by, Role::Write)
         })
     }
 

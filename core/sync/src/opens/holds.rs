@@ -348,9 +348,9 @@ impl Holds for NodeHolds<'_, '_> {
     }
 
     fn prove(&mut self, own: &Tid, b: &Binding, by_listener: bool) -> Option<Proof> {
-        let signer = self.cx.engine.shows(own)?;
+        let acting_keys = self.cx.engine.shows(own)?;
         let challenge = if by_listener { &b.dialer_challenge } else { &b.listener_challenge };
-        Proof::sign(&signer, by_listener, challenge, &b.listener_key, self.cx.rng).ok()
+        Proof::sign(&acting_keys, by_listener, challenge, &b.listener_key, self.cx.rng).ok()
     }
 
     fn seen(&mut self, at: Party, x: Option<Shown>) -> Seen {

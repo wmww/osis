@@ -324,7 +324,7 @@ impl Engine {
     pub fn succeed_naming(&mut self, f: Tid, names: &[CommitId], lower: bool) -> Result<Vec<u8>> {
         use osis_schema::core_types::{Gives, SUCCESSION, Succession};
         let level = if lower { osis_base::Role::Write } else { osis_base::Role::Admin };
-        let by = self.core.signer(&f, level).ok_or(Error::NotActor(f))?;
+        let by = self.core.acting_keys(&f, level).ok_or(Error::NotActor(f))?;
         let key = self.run(|tx| Ok(osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::random(&mut *tx.rng)).key().clone()))?;
         let gives = if lower { Gives::Lower { write: key, read: None } } else { Gives::Whole(osis_base::KeySet { admin: key, write: None, read: None }) };
         let mut m = crate::Mutation::new();

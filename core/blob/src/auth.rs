@@ -6,7 +6,7 @@ use crate::cbor::get_bytes;
 use crate::{Error, UnitName, Wrap};
 use osis_base::cbor::encode;
 use osis_base::{ActorKey, BlobId, SignedBy, Value};
-use osis_crypto::{CryptoRng, Domain, Signatures, Signer};
+use osis_crypto::{CryptoRng, Domain, Signatures, ActingKeys};
 use std::sync::Arc;
 
 /// BLAKE3 of canonical `[unit, what.., actor, [key_id+]]`.
@@ -30,7 +30,7 @@ impl Stamp {
         digest(by, unit, [Value::bytes(&blob.0), Value::bytes(wrap.as_bytes())])
     }
 
-    pub fn sign(by: &Signer, unit: &UnitName, blob: &BlobId, wrap: &Wrap, rng: &mut dyn CryptoRng) -> Result<Stamp, Error> {
+    pub fn sign(by: &ActingKeys, unit: &UnitName, blob: &BlobId, wrap: &Wrap, rng: &mut dyn CryptoRng) -> Result<Stamp, Error> {
         let sigs = by.sign(Domain::Stamp, &Stamp::digest(by.by(), unit, blob, wrap), rng)?;
         Ok(Stamp { by: Arc::new(by.by().clone()), sigs })
     }
@@ -69,7 +69,7 @@ fn signed_from(v: &Value) -> Result<(SignedBy, Signatures), Error> {
 /// `delete` `[actor, [key_id+], [sig+]]`. `salt`: a freed link's delete names the piece salt its thing
 /// gives it, and is taken only for a blob whose prefix bears it (spec/sync-store.md §6 Delete).
 ///
-/// Invariant: signed for one receiver on one connection (`to`, `osis_crypto::proof_digest` as its signer proves
+/// Invariant: signed for one receiver on one connection (`to`, `osis_crypto::proof_digest` as who signs it proves
 /// there). What a store holds beside the entry decides whether it may go, so a store that takes a delete cannot
 /// have another take it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +89,7 @@ impl DeleteItem {
         digest(by, unit, [Value::bytes(to), Value::bytes(&blob.0), opt_salt(salt)])
     }
 
-    pub fn sign(by: &Signer, unit: &UnitName, to: &[u8; 32], blob: BlobId, salt: Option<[u8; 16]>, rng: &mut dyn CryptoRng) -> Result<DeleteItem, Error> {
+    pub fn sign(by: &ActingKeys, unit: &UnitName, to: &[u8; 32], blob: BlobId, salt: Option<[u8; 16]>, rng: &mut dyn CryptoRng) -> Result<DeleteItem, Error> {
         let sigs = by.sign(Domain::Delete, &DeleteItem::digest(by.by(), unit, to, &blob, salt.as_ref()), rng)?;
         Ok(DeleteItem { blob, salt, by: by.by().clone(), sigs })
     }
@@ -137,8 +137,8 @@ mod tests {
         ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))
     }
 
-    fn signer(actor: u8, keys: &[u8]) -> Signer {
-        Signer::new(t(actor), keys.iter().map(|k| secret(*k))).unwrap()
+    fn acting_keys(actor: u8, keys: &[u8]) -> ActingKeys {
+        ActingKeys::new(t(actor), keys.iter().map(|k| secret(*k))).unwrap()
     }
 
     fn keys(by: &SignedBy) -> Vec<ActorKey> {
@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn a_stamp_binds_what_it_says() {
         let (u, b, w) = (Unit::kept(t(3)).name(), BlobId([1; 32]), Wrap::Sealed([2; 57]));
-        for by in [signer(1, &[1]), signer(1, &[1, 2])] {
+        for by in [acting_keys(1, &[1]), acting_keys(1, &[1, 2])] {
             let s = Stamp::sign(&by, &u, &b, &w, &mut SeededRng::from_u64(0)).unwrap();
             assert_eq!(Stamp::from_value(&s.to_value()).unwrap(), s);
             let k = keys(&s.by);
@@ -162,8 +162,8 @@ mod tests {
             assert!(as_other.verify(&k, &u, &b, &w).is_err(), "another actor");
         }
         // a signature short of the keys named is no stamp
-        let two = Stamp::sign(&signer(1, &[1, 2]), &u, &b, &w, &mut SeededRng::from_u64(0)).unwrap();
-        let one = Stamp::sign(&signer(1, &[1]), &u, &b, &w, &mut SeededRng::from_u64(0)).unwrap();
+        let two = Stamp::sign(&acting_keys(1, &[1, 2]), &u, &b, &w, &mut SeededRng::from_u64(0)).unwrap();
+        let one = Stamp::sign(&acting_keys(1, &[1]), &u, &b, &w, &mut SeededRng::from_u64(0)).unwrap();
         assert!(Stamp::from_value(&Stamp { sigs: one.sigs, ..two }.to_value()).is_err());
     }
 
@@ -171,7 +171,7 @@ mod tests {
     // one, and whom it is said to; no stamp is a delete
     #[test]
     fn a_delete_binds_what_it_says() {
-        let (u, b, by) = (Unit::kept(t(3)).name(), BlobId([1; 32]), signer(1, &[1]));
+        let (u, b, by) = (Unit::kept(t(3)).name(), BlobId([1; 32]), acting_keys(1, &[1]));
         let k = keys(by.by());
         let to = osis_crypto::proof_digest(false, &[8; 32], &[9; 32], by.by());
         for salt in [None, Some([5; 16])] {

@@ -103,10 +103,10 @@ impl Engine {
             b.aspects = writes;
             b.ephemeral = Some(EphClass::Relay);
             let core = &*tx.core;
-            let signer = core.signer(&by, Role::Write).ok_or(Error::Permission { tid: by, needs: Role::Write })?;
+            let acting_keys = core.acting_keys(&by, Role::Write).ok_or(Error::Permission { tid: by, needs: Role::Write })?;
             let steps = crate::engine::write::made_by(core, &by, Role::Write)?;
             let behind: Vec<osis_commit::Behind> = steps.iter().map(|(key, by)| osis_commit::Behind { key, by }).collect();
-            let built = b.build(&signer, &behind, &|t| crate::engine::write::dedup_of(core, &creates, t), &mut MemoryBlobs::default(), &mut *tx.rng)?;
+            let built = b.build(&acting_keys, &behind, &|t| crate::engine::write::dedup_of(core, &creates, t), &mut MemoryBlobs::default(), &mut *tx.rng)?;
             Ok(EphCommit { id: built.commit.id(), blob: built.commit })
         })
     }

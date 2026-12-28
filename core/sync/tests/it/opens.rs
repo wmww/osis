@@ -3,7 +3,7 @@
 
 use osis_base::{CommitId, Role, Tid, Value};
 use osis_blob::{Certificates, Unit, UnitKind};
-use osis_crypto::{ActorSecret, NodeRng, Secret32, SeededRng, Signer};
+use osis_crypto::{ActorSecret, NodeRng, Secret32, SeededRng, ActingKeys};
 use osis_engine::sync::{By, Roles};
 use osis_proto::msg::Flow;
 use osis_proto::{Id, Msg, Proof, SourceClass, UnitsKind};
@@ -41,7 +41,7 @@ fn proof(actor: Tid, epoch: u8) -> Proof {
     MADE.lock().unwrap().entry((actor, epoch)).or_insert_with(|| {
         let mut seed = [epoch; 32];
         seed[..24].copy_from_slice(actor.as_bytes());
-        let s = Signer::new(actor, [ActorSecret::from_seed(&Secret32::from_bytes(seed))]).unwrap();
+        let s = ActingKeys::new(actor, [ActorSecret::from_seed(&Secret32::from_bytes(seed))]).unwrap();
         Proof::sign(&s, false, &[0; 32], &[0; 32], &mut SeededRng::from_u64(0)).unwrap()
     }).clone()
 }

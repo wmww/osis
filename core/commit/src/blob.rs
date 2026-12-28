@@ -17,7 +17,7 @@ use crate::header::{Header, LIMITS};
 use crate::Error;
 use osis_base::cbor::{Item, MAJOR_ARRAY, MAJOR_UINT, head, put_array, put_bytes, put_uint};
 use osis_base::{CommitId, KeyId};
-use osis_crypto::{CryptoRng, Domain, SECTION_NONCE_LEN, Secret32, Signatures, Signer};
+use osis_crypto::{CryptoRng, Domain, SECTION_NONCE_LEN, Secret32, Signatures, ActingKeys};
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -50,7 +50,7 @@ pub struct Sigs {
 
 impl Sigs {
     /// The signatures of commit `id` by `by`, beside `maker`.
-    pub fn signed(id: &CommitId, by: &Signer, maker: Option<Arc<[u8]>>, rng: &mut dyn CryptoRng) -> Result<Sigs, Error> {
+    pub fn signed(id: &CommitId, by: &ActingKeys, maker: Option<Arc<[u8]>>, rng: &mut dyn CryptoRng) -> Result<Sigs, Error> {
         Ok(Sigs { signatures: by.sign(Domain::Commit, &id.0, rng)?, maker })
     }
 

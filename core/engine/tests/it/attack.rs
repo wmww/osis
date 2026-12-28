@@ -8,7 +8,7 @@ use osis_base::{ActorKeyId, CommitId, CreationRecord, KeySet, Role, Tid, Ts, Val
 use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, Form, Kind, writer_ctx};
 use osis_crdt::{Delta, Op, PathOp, Writer, encode_delta};
 use osis_engine::Mutation;
-use osis_crypto::{ActorSecret, SeededRng, Secret32, Signer};
+use osis_crypto::{ActorSecret, SeededRng, Secret32, ActingKeys};
 use osis_engine::peer::Package;
 use osis_engine::sync::Unit;
 use osis_schema::Codec;
@@ -44,17 +44,17 @@ impl Forger {
     }
 
     /// It as `f`, by the key `k`; none where it has it not.
-    fn by_key(&self, f: Tid, k: ActorKeyId) -> Option<Signer> {
-        Signer::new(f, self.secrets.iter().filter(|s| s.id() == k).cloned())
+    fn by_key(&self, f: Tid, k: ActorKeyId) -> Option<ActingKeys> {
+        ActingKeys::new(f, self.secrets.iter().filter(|s| s.id() == k).cloned())
     }
 
     /// It as `f`, by `f`'s first key of level `l`.
-    fn first(&self, f: Tid, l: Role) -> Option<Signer> {
+    fn first(&self, f: Tid, l: Role) -> Option<ActingKeys> {
         self.by_key(f, self.records[&f].keys()?.at(l).id())
     }
 
     /// Role commit of parts `parts` dated `at` (wall ms), with `more` set on it.
-    fn role(&mut self, by: &Signer, at: u64, parts: &[(Tid, &str, Value)], more: impl FnOnce(&mut CommitBuilder)) -> Package {
+    fn role(&mut self, by: &ActingKeys, at: u64, parts: &[(Tid, &str, Value)], more: impl FnOnce(&mut CommitBuilder)) -> Package {
         let ts = Ts::make(osis_base::Time(at), 0).unwrap();
         let mut cb = CommitBuilder::new(Kind::Role, ts, Form::Commit);
         for (t, a, v) in parts {
@@ -71,26 +71,26 @@ impl Forger {
         pack(self.build(cb, by))
     }
 
-    fn build(&mut self, cb: CommitBuilder, by: &Signer) -> CommitBlob {
+    fn build(&mut self, cb: CommitBuilder, by: &ActingKeys) -> CommitBlob {
         let records = &self.records;
         let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
         cb.build(by, &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut self.rng).unwrap().commit
     }
 
-    fn succession(&mut self, by: &Signer, at: u64, gives: ct::Gives) -> Package {
+    fn succession(&mut self, by: &ActingKeys, at: u64, gives: ct::Gives) -> Package {
         let v = ct::Succession::new(gives, None).to_value();
         self.role(by, at, &[(by.by().actor, "succession.0", v)], |_| ())
     }
 
     /// A lower one of `by`'s actor, to keys of its own.
-    fn lower(&mut self, by: &Signer, at: u64) -> (Package, Signer) {
+    fn lower(&mut self, by: &ActingKeys, at: u64) -> (Package, ActingKeys) {
         let k = self.fresh();
-        (self.succession(by, at, ct::Gives::Lower { write: k.key().clone(), read: None }), Signer::new(by.by().actor, [k]).unwrap())
+        (self.succession(by, at, ct::Gives::Lower { write: k.key().clone(), read: None }), ActingKeys::new(by.by().actor, [k]).unwrap())
     }
 
-    fn whole(&mut self, by: &Signer, at: u64) -> (Package, Signer) {
+    fn whole(&mut self, by: &ActingKeys, at: u64) -> (Package, ActingKeys) {
         let k = self.fresh();
-        (self.succession(by, at, ct::Gives::Whole(KeySet { admin: k.key().clone(), write: None, read: None })), Signer::new(by.by().actor, [k]).unwrap())
+        (self.succession(by, at, ct::Gives::Whole(KeySet { admin: k.key().clone(), write: None, read: None })), ActingKeys::new(by.by().actor, [k]).unwrap())
     }
 }
 

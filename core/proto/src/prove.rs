@@ -8,7 +8,7 @@
 use crate::Error;
 use crate::dec;
 use osis_base::{ActorKey, SignedBy, Value};
-use osis_crypto::{CryptoRng, Domain, Signatures, Signer, proof_digest};
+use osis_crypto::{CryptoRng, Domain, Signatures, ActingKeys, proof_digest};
 
 /// A proof `[actor, [key_id+], [sig+]]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,7 +18,7 @@ pub struct Proof {
 }
 
 impl Proof {
-    pub fn sign(by: &Signer, by_listener: bool, challenge: &[u8; 32], listener_key: &[u8; 32], rng: &mut dyn CryptoRng) -> Result<Proof, osis_crypto::Error> {
+    pub fn sign(by: &ActingKeys, by_listener: bool, challenge: &[u8; 32], listener_key: &[u8; 32], rng: &mut dyn CryptoRng) -> Result<Proof, osis_crypto::Error> {
         let sigs = by.sign(Domain::ConnectionProof, &proof_digest(by_listener, challenge, listener_key, by.by()), rng)?;
         Ok(Proof { by: by.by().clone(), sigs })
     }
@@ -35,7 +35,7 @@ impl Proof {
 
     pub fn from_value(v: Value) -> Result<Proof, Error> {
         dec::tuple(v, "proof", |f| {
-            let by = SignedBy::from_values(&f.next()?, &f.next()?).ok_or(Error::Malformed("proof signer"))?;
+            let by = SignedBy::from_values(&f.next()?, &f.next()?).ok_or(Error::Malformed("proof author"))?;
             let sigs = Signatures::from_value(&f.next()?).filter(|s| s.iter().len() == by.keys().len()).ok_or(Error::Malformed("proof signatures"))?;
             Ok(Proof { by, sigs })
         })
@@ -58,9 +58,9 @@ mod tests {
     // spec/wire.md §11.2: a proof verifies only with the challenge and listener key it
     // was signed over, as the actor and under the keys it names
     #[test]
-    fn proof_binds_challenge_listener_and_signer() {
+    fn proof_binds_challenge_listener_and_actor() {
         let t = Tid::from_bytes([9; 24]);
-        let p = Proof::sign(&Signer::new(t, [key(9)]).unwrap(), false, &C, &L, &mut SeededRng::from_u64(0)).unwrap();
+        let p = Proof::sign(&ActingKeys::new(t, [key(9)]).unwrap(), false, &C, &L, &mut SeededRng::from_u64(0)).unwrap();
         let k = [key(9).key().clone()];
         assert!(p.verify(&k, false, &C, &L), "the proof it was made for");
         assert!(!p.verify(&k, true, &C, &L), "the other direction");

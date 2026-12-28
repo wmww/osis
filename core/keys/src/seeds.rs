@@ -5,7 +5,7 @@ use crate::actors::{Actors, LEVELS, Stands, stand};
 use crate::held::SealedTo;
 use crate::{Error, Ring};
 use osis_base::{ActorKey, ActorKeyId, KeySet, Role, Tid, Weak};
-use osis_crypto::{ActorSecret, CryptoRng, KemPublicKey, SealSlot, Secret32, Signer, make_seal};
+use osis_crypto::{ActorSecret, CryptoRng, KemPublicKey, SealSlot, Secret32, ActingKeys, make_seal};
 use osis_schema::core_types::{ActorNames, Gives, SeedId, SeedName, SeedSeal, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -68,7 +68,7 @@ pub struct SeedTo {
 pub struct Replacing {
     pub gives: Gives,
     /// With a key of each set held at its level: what the commit is signed by, and so what it replaces.
-    pub by: Signer,
+    pub by: ActingKeys,
     pub seeds: Seeds,
     pub secrets: Vec<ActorSecret>,
 }
@@ -162,7 +162,7 @@ impl Behind<'_> {
 
     /// The keys that sign a succession at `level` (admin: a whole one, else a lower one), of those `ring` holds: of each set the
     /// node goes by, and of each rival it does not. `None`: not of every set it goes by.
-    pub fn signer(&self, level: Role, ring: &Ring) -> Option<Signer> {
+    pub fn acting_keys(&self, level: Role, ring: &Ring) -> Option<ActingKeys> {
         let level = level.max(Role::Write);
         let view = self.actors.get(self.actor)?;
         let current = view.current(level).iter().map(|k| ring.secret(self.actor, k)).collect::<Option<Vec<_>>>()?;
@@ -170,12 +170,12 @@ impl Behind<'_> {
         if current.is_empty() {
             return None;
         }
-        Signer::new(*self.actor, current.into_iter().chain(astray).cloned())
+        ActingKeys::new(*self.actor, current.into_iter().chain(astray).cloned())
     }
 
     /// New keys at `level` and below, each of a fresh seed, sealed to those who have the role. They are in the ring after.
     pub fn replace(&self, level: Role, ring: &mut Ring, rng: &mut dyn CryptoRng) -> Result<Replacing, Error> {
-        let by = self.signer(level, ring).ok_or(Error::Unable("a key of the actor not held"))?;
+        let by = self.acting_keys(level, ring).ok_or(Error::Unable("a key of the actor not held"))?;
         let mut fresh = || ActorSecret::from_seed(&Secret32::random(rng));
         let (write, read) = (fresh(), fresh());
         let admin = (level == Role::Admin).then(&mut fresh);

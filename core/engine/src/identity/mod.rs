@@ -2,7 +2,7 @@
 //! whose seed never leaves the node. Creation records of new things (spec/data-model.md §1).
 
 use osis_base::{CreationRecord, KeySet, Tid};
-use osis_crypto::{ActorSecret, CryptoRng, Secret32, Signer};
+use osis_crypto::{ActorSecret, CryptoRng, Secret32, ActingKeys};
 
 /// The node root and its key.
 #[derive(Clone)]
@@ -40,8 +40,8 @@ impl Identity {
         &self.key
     }
     /// What signs as the node root.
-    pub fn signer(&self) -> Option<Signer> {
-        Signer::new(self.tid, [self.key.clone()])
+    pub fn acting_keys(&self) -> Option<ActingKeys> {
+        ActingKeys::new(self.tid, [self.key.clone()])
     }
 }
 

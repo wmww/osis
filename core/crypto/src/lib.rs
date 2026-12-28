@@ -17,7 +17,7 @@ mod proofs;
 mod rng;
 mod secret;
 mod sign;
-mod signer;
+mod acting;
 
 #[doc(hidden)]
 pub use aead::{Opener, opener, sealed_in};
@@ -30,7 +30,7 @@ pub use proofs::proof_digest;
 pub use rng::{NodeRng, OsRng, SeededRng};
 pub use secret::Secret32;
 pub use sign::{Domain, SIGNATURE_LEN, Signature, SigningSecret, VerifyingKey};
-pub use signer::{Signatures, Signer};
+pub use acting::{Signatures, ActingKeys};
 
 pub use rand_core::{CryptoRng, Rng, TryCryptoRng, TryRng};
 pub use zeroize::Zeroizing;

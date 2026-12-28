@@ -187,7 +187,7 @@ pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, snap: &os
 pub fn sign(p: &mut Peer, cb: osis_commit::CommitBuilder) -> osis_commit::CommitBlob {
     let records: std::collections::BTreeMap<Tid, osis_base::CreationRecord> = cb.aspects.iter().map(|a| a.tid).map(|t| (t, p.engine.get_typed(&t, &ct::CREATED).unwrap().unwrap())).collect();
     let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
-    cb.build(&p.engine.identity().signer().unwrap(), &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit
+    cb.build(&p.engine.identity().acting_keys().unwrap(), &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit
 }
 
 /// The session form of `p`'s engine: what its own commits write under.

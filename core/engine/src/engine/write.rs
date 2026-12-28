@@ -55,7 +55,7 @@ pub struct Mutation {
     /// The actor it is written as, where its caller names one.
     pub(crate) author: Option<Tid>,
     /// What signs it, where its flow says: at a level, or with more keys than the author's own (`Mutation::signed`, `level`).
-    pub(crate) by: Option<osis_crypto::Signer>,
+    pub(crate) by: Option<osis_crypto::ActingKeys>,
     pub(crate) level: Option<Role>,
     /// The commits a vouch's words are against (spec/actors.md §5).
     pub(crate) against: Vec<CommitId>,
@@ -110,7 +110,7 @@ impl Mutation {
     }
 
     /// Signed `by`, at `level` (a succession).
-    pub(crate) fn signed(&mut self, by: osis_crypto::Signer, level: Role) -> &mut Self {
+    pub(crate) fn signed(&mut self, by: osis_crypto::ActingKeys, level: Role) -> &mut Self {
         (self.by, self.level) = (Some(by), Some(level));
         self
     }
@@ -429,7 +429,7 @@ pub(crate) struct CommitPlan {
     pub undoes: Option<CommitId>,
     pub list: Option<osis_perm::CommitList>,
     /// What signs it: the author, at the least level that will do (spec/actors.md §4.1).
-    pub by: osis_crypto::Signer,
+    pub by: osis_crypto::ActingKeys,
     /// The level it is signed at, for who made it (`State::way_in`).
     pub level: Role,
     /// What a role commit names of its thing's others (spec/commits.md §2 Basis).
@@ -580,9 +580,9 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
 
 /// Who makes a commit by `author` signed at `level`, for those behind it, one step in at a time (spec/actors.md §6): what each
 /// signs with, and the key it is sealed under.
-pub(crate) fn made_by(core: &State, author: &Tid, level: Role) -> Result<Vec<(osis_crypto::ReadKey, osis_crypto::Signer)>> {
+pub(crate) fn made_by(core: &State, author: &Tid, level: Role) -> Result<Vec<(osis_crypto::ReadKey, osis_crypto::ActingKeys)>> {
     let way = core.way_in(author, level).ok_or(Error::Misuse("no way to act as the author"))?;
-    let steps = way.iter().map(|(a, g)| Some((core.write_key(a)?.1.clone(), core.signer(g, level)?))).collect::<Option<Vec<_>>>();
+    let steps = way.iter().map(|(a, g)| Some((core.write_key(a)?.1.clone(), core.acting_keys(g, level)?))).collect::<Option<Vec<_>>>();
     steps.ok_or(Error::Misuse("no key to say who made it under"))
 }
 
@@ -804,7 +804,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
         }
     }
-    let by = m.by.take().or_else(|| tx.core.signer(&node, level)).ok_or(Error::Permission { tid: on.first().map_or(node, |x| x.0), needs: level })?;
+    let by = m.by.take().or_else(|| tx.core.acting_keys(&node, level)).ok_or(Error::Permission { tid: on.first().map_or(node, |x| x.0), needs: level })?;
     if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.list.is_none()) {
         return Err(Error::Misuse("an undo mutation carries no other ops"));
     }

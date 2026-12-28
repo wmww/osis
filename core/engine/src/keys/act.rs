@@ -10,7 +10,7 @@ use crate::flows::Done;
 use osis_base::memo::{Effects, Verdicts};
 use osis_base::{ActorKeyId, CommitId, KeyId, KeySet, Role, Tid, Weak};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_crypto::{ActorSecret, Secret32, Signer};
+use osis_crypto::{ActorSecret, Secret32, ActingKeys};
 use osis_keys::{Actors, Counts, Earlier, Found, KeyWriter, Made, Readers, Ring, Said, SeedTo, SeedWhy, ThingKeys};
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
@@ -138,7 +138,7 @@ impl State {
     /// Invariant: whoever can makes a whole one, as under it nothing is asked against a lower one that a revoked writer makes after.
     fn replaces(&self, a: &Tid, f: &Tid) -> Option<Role> {
         let due = self.seeds_due(a, f);
-        let may = |l: Role| self.signer(f, l).is_some();
+        let may = |l: Role| self.acting_keys(f, l).is_some();
         if !due.is_empty() && may(Role::Admin) {
             return Some(Role::Admin);
         }
@@ -254,13 +254,13 @@ pub(crate) fn replace(tx: &mut Tx<'_>, a: Tid, f: Tid, done: &mut Done) -> Resul
 
 /// Closes `f`, an actor of `a` (spec/actors.md §9): a last succession that gives no keys.
 pub(crate) fn close_actor(tx: &mut Tx<'_>, a: Tid, f: Tid, done: &mut Done) -> Result<()> {
-    let by = tx.core.signer(&f, Role::Admin).ok_or(Error::Permission { tid: f, needs: Role::Admin })?;
+    let by = tx.core.acting_keys(&f, Role::Admin).ok_or(Error::Permission { tid: f, needs: Role::Admin })?;
     succeed(tx, a, f, Role::Admin, by, ct::Gives::Nothing, ct::Seeds::default(), BTreeSet::new(), done)
 }
 
 /// Writes a succession of `f`, with `seeds` and what made it due told to those behind it, and has `seeds` stand on `a`.
 #[allow(clippy::too_many_arguments)]
-fn succeed(tx: &mut Tx<'_>, a: Tid, f: Tid, level: Role, by: Signer, gives: ct::Gives, seeds: ct::Seeds, causes: BTreeSet<CommitId>, done: &mut Done) -> Result<()> {
+fn succeed(tx: &mut Tx<'_>, a: Tid, f: Tid, level: Role, by: ActingKeys, gives: ct::Gives, seeds: ct::Seeds, causes: BTreeSet<CommitId>, done: &mut Done) -> Result<()> {
     let key = tx.core.told_key(&a, &causes).ok_or(Error::NotHeld(a))?;
     let mut told = ct::SuccessionTold { seeds: seeds.clone(), ..Default::default() };
     let mut room = osis_base::format::MAX_BLOB / 2;

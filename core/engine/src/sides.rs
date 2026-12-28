@@ -280,12 +280,12 @@ impl crate::engine::Engine {
         let forks = self.core.perm().forks();
         let Some(fork) = forks.open.iter().chain(&forks.settled).find(|f| !f.is_disjoint(picks)) else { return Ok(()) };
         let Some((_, me, target)) = picks.iter().find_map(|w| self.core.taking(w)) else { return Ok(()) };
-        let Some(signer) = self.core.signer(&me, Role::Admin) else { return Ok(()) };
+        let Some(acting_keys) = self.core.acting_keys(&me, Role::Admin) else { return Ok(()) };
         let mine: Vec<(WriteId, osis_base::Ts)> = fork.iter().filter(|w| !picks.contains(*w)).filter_map(|w| Some((*w, self.core.ix.commits.get(&w.0).filter(|m| m.view.author == me)?.view.ts))).collect();
         let Some(ts) = mine.iter().map(|m| m.1).min().and_then(|t| osis_base::Ts::from_u64(t.to_u64().checked_sub(1)?)) else { return Ok(()) };
         // (first of its `ts`: that one ends the least)
         let kind = PartKind::Grant(GrantWrite { actor: me, value: None, list: None });
-        let leave = osis_perm::Commit { id: CommitId([0; 32]), ts, received: self.core.now().0, author: me, signed: signer.by().keys().to_vec(), word: None, parts: vec![osis_perm::Part { on: target, kind }] };
+        let leave = osis_perm::Commit { id: CommitId([0; 32]), ts, received: self.core.now().0, author: me, signed: acting_keys.by().keys().to_vec(), word: None, parts: vec![osis_perm::Part { on: target, kind }] };
         let mut then = osis_perm::Perm::clone(self.core.perm());
         then.add(&[leave]);
         if mine.iter().any(|m| then.applies_as(&m.0, Side::May)) {

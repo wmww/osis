@@ -37,7 +37,7 @@ fn cidn(i: u8, tag: u8) -> CommitId {
 
 /// A stamp every store of the fake takes.
 fn stamp() -> Stamp {
-    let by = osis_crypto::Signer::new(S.tid, [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([1; 32]))]).unwrap();
+    let by = osis_crypto::ActingKeys::new(S.tid, [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([1; 32]))]).unwrap();
     Stamp::sign(&by, &S.name(), &BlobId([0; 32]), &Wrap::Sealed([0; osis_crypto::WRAP_LEN]), &mut osis_crypto::SeededRng::from_u64(0)).unwrap()
 }
 

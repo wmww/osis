@@ -68,7 +68,7 @@ pub fn signed(e: &mut Engine, cb: CommitBuilder) -> Option<CommitBlob> {
     let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
     let seed = osis_base::encode(&Value::List(cb.aspects.iter().map(|a| Value::bytes(&a.delta)).collect()));
     let seed = u64::from_le_bytes(osis_base::hash::hash(&seed)[..8].try_into().unwrap());
-    Some(cb.build(&e.identity().signer()?, &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(seed)).ok()?.commit)
+    Some(cb.build(&e.identity().acting_keys()?, &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(seed)).ok()?.commit)
 }
 
 /// `own`, a role commit of `e`'s, signed again with the parts of `from`, another's, in place of its own.

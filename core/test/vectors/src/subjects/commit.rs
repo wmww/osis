@@ -8,7 +8,7 @@ use std::convert::Infallible;
 use osis_commit::*;
 use osis_base::{Ak, CommitId, Tid, Ts, Value, Time};
 use osis_crdt::{AnyView, Delta, Frontiers, Snapshot, Source, Writer, create, encode_delta, encode_snapshot};
-use osis_crypto::{ActorSecret, ReadKey, Secret32, Signer};
+use osis_crypto::{ActorSecret, ReadKey, Secret32, ActingKeys};
 use osis_schema::{PurgeBy};
 
 const SPEC: &str = "spec/wire.md §4";
@@ -56,8 +56,8 @@ fn grant(m: u8, role: u64) -> Value {
 }
 
 /// The author, by its one key.
-fn signer() -> Signer {
-    Signer::new(AUTHOR, [ActorSecret::from_seed(&s32(0x35))]).unwrap()
+fn acting_keys() -> ActingKeys {
+    ActingKeys::new(AUTHOR, [ActorSecret::from_seed(&s32(0x35))]).unwrap()
 }
 
 fn verified(c: &CommitBlob) {
@@ -65,7 +65,7 @@ fn verified(c: &CommitBlob) {
 }
 
 fn built(b: CommitBuilder) -> CommitBlob {
-    let c = b.build(&signer(), &[], &dedup, &mut MemoryBlobs::default(), &mut FixedRng::new(&[&RND])).unwrap().commit;
+    let c = b.build(&acting_keys(), &[], &dedup, &mut MemoryBlobs::default(), &mut FixedRng::new(&[&RND])).unwrap().commit;
     verified(&c);
     c
 }
@@ -176,7 +176,7 @@ pub fn headers() -> VecFile {
 
 /// `b` built under the rng seeded `seed`, with every byte it drew, so the vector can list them:
 /// built again from just those bytes, it is the same commit.
-fn build_recorded(b: CommitBuilder, by: &Signer, behind: &[Behind], seed: u8, sink: &mut MemoryBlobs) -> (Built, Vec<u8>) {
+fn build_recorded(b: CommitBuilder, by: &ActingKeys, behind: &[Behind], seed: u8, sink: &mut MemoryBlobs) -> (Built, Vec<u8>) {
     let mut rec = Recording(osis_crypto::SeededRng::from_seed([seed; 32]), Vec::new());
     let first = b.clone().build(by, behind, &dedup, &mut MemoryBlobs::default(), &mut rec).unwrap();
     let again = b.build(by, behind, &dedup, sink, &mut FixedRng::new(&[&rec.1])).unwrap();
@@ -266,7 +266,7 @@ fn more_accepted() -> Vec<Record> {
         b.aspects.push(a);
     }
     let mut sink = MemoryBlobs::default();
-    let (bl, randomness) = build_recorded(b, &signer(), &[], 0x36, &mut sink);
+    let (bl, randomness) = build_recorded(b, &acting_keys(), &[], 0x36, &mut sink);
     let c = bl.commit;
     assert!(c.header.links.aspects.is_some());
     let mut back = CommitBlob::decode(&c.encode()).unwrap();
@@ -294,10 +294,10 @@ fn made_behind() -> Record {
         b.aspects.push(AspectWrite::new(t, Ak::new("app:title.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str(format!("t{i}")), 12 + i as u8)));
     }
     let secret = |n: u8| ActorSecret::from_seed(&s32(n));
-    let by = Signer::new(AUTHOR, [secret(0x35), secret(0x37)]).unwrap();
+    let by = ActingKeys::new(AUTHOR, [secret(0x35), secret(0x37)]).unwrap();
     let makers = [(ReadKey::new(s32(0x3a)), Tid::from_bytes([0x25; 24]), 0x3b), (ReadKey::new(s32(0x3c)), Tid::from_bytes([0x26; 24]), 0x3d)];
-    let signers = makers.clone().map(|(_, t, seed)| Signer::new(t, [secret(seed)]).unwrap());
-    let behind: Vec<Behind> = makers.iter().zip(&signers).map(|((key, ..), by)| Behind { key, by }).collect();
+    let acting = makers.clone().map(|(_, t, seed)| ActingKeys::new(t, [secret(seed)]).unwrap());
+    let behind: Vec<Behind> = makers.iter().zip(&acting).map(|((key, ..), by)| Behind { key, by }).collect();
     let (bl, randomness) = build_recorded(b, &by, &behind, 0x38, &mut MemoryBlobs::default());
     let c = bl.commit;
     let digest = c.header.maker_digest().unwrap();

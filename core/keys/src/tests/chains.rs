@@ -346,7 +346,7 @@ fn an_actors_seeds_reach_whom_the_grants_name() {
     // the reader is revoked, and a writer replaces what is due
     a.roles.remove(&tid(6));
     assert_eq!((a.is_due(0), a.is_due(5)), (vec![Role::Read], vec![Role::Read]));
-    assert!(a.with(6, |b, r| b.signer(Role::Read, r)).is_none(), "a reader replaces nothing");
+    assert!(a.with(6, |b, r| b.acting_keys(Role::Read, r)).is_none(), "a reader replaces nothing");
     a.replace(5, Role::Read, rng);
     assert_eq!((all(&a), a.is_due(0)), ([3, 2, 0, 0], vec![]));
     // the writer is, which takes an admin only for the admin key
@@ -380,7 +380,7 @@ fn a_writer_leaves_the_admin_key_to_an_admin() {
     a.reseal(0, rng);
     a.roles.remove(&tid(0));
     assert_eq!(a.is_due(5), [Role::Read, Role::Write, Role::Admin]);
-    assert!(a.with(5, |b, r| b.signer(Role::Admin, r)).is_none());
+    assert!(a.with(5, |b, r| b.acting_keys(Role::Admin, r)).is_none());
     a.replace(5, Role::Write, rng);
     assert_eq!((a.is_due(5), a.acts(0)), (vec![Role::Admin], vec![Role::Admin]));
     a.replace(7, Role::Admin, rng);

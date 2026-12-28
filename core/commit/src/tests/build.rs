@@ -7,7 +7,7 @@ use crate::*;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_BLOB};
 use osis_base::{Ak, CommitId, KeyId, Tid, Ts, Value};
 use osis_crdt::{AnyView, Delta, Writer, create, encode_delta};
-use osis_crypto::{ActorSecret, SeededRng, Secret32, Signer};
+use osis_crypto::{ActorSecret, SeededRng, Secret32, ActingKeys};
 use osis_schema::{PurgeBy};
 
 pub(crate) fn secret(n: u8) -> ActorSecret {
@@ -15,8 +15,8 @@ pub(crate) fn secret(n: u8) -> ActorSecret {
 }
 
 /// The test author, by its one key.
-pub(crate) fn key() -> Signer {
-    Signer::new(t(1), [secret(0x41)]).unwrap()
+pub(crate) fn key() -> ActingKeys {
+    ActingKeys::new(t(1), [secret(0x41)]).unwrap()
 }
 
 pub(crate) fn keys() -> [osis_base::ActorKey; 1] {

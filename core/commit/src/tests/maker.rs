@@ -5,7 +5,7 @@ use crate::tests::t;
 use crate::tests::verify::dedup;
 use crate::*;
 use osis_base::ActorKey;
-use osis_crypto::{ReadKey, Secret32, Signer};
+use osis_crypto::{ReadKey, Secret32, ActingKeys};
 
 fn read(n: u8) -> ReadKey {
     ReadKey::new(Secret32::from_bytes([n; 32]))
@@ -13,7 +13,7 @@ fn read(n: u8) -> ReadKey {
 
 /// A commit of `things` things by the test author, made by t(2), of two rival keys, on the thing behind it, and by t(3) on the one behind t(2).
 fn made(things: usize) -> CommitBlob {
-    let (two, three) = (Signer::new(t(2), [secret(2), secret(3)]).unwrap(), Signer::new(t(3), [secret(4)]).unwrap());
+    let (two, three) = (ActingKeys::new(t(2), [secret(2), secret(3)]).unwrap(), ActingKeys::new(t(3), [secret(4)]).unwrap());
     content(things).build(&key(), &[Behind { key: &read(1), by: &two }, Behind { key: &read(2), by: &three }], &dedup, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
 }
 
@@ -50,7 +50,7 @@ fn a_maker_is_bound_to_its_commit() {
     let linked = made(2000).header;
     let mut one_less = linked.clone();
     one_less.aspects.pop();
-    let changed: [(&Header, Header); 3] = [(&c.header, Header { undoes: None, own_cover: true, ..c.header.clone() }), (&c.header, Header { by: Signer::new(t(9), [secret(0x41)]).unwrap().by().clone(), ..c.header.clone() }), (&linked, one_less)];
+    let changed: [(&Header, Header); 3] = [(&c.header, Header { undoes: None, own_cover: true, ..c.header.clone() }), (&c.header, Header { by: ActingKeys::new(t(9), [secret(0x41)]).unwrap().by().clone(), ..c.header.clone() }), (&linked, one_less)];
     for (h, x) in changed {
         assert_ne!(x.maker_digest(), h.maker_digest());
     }

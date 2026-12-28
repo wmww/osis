@@ -6,7 +6,7 @@ use crate::cbor::item;
 use crate::header::{LIMITS, read_by};
 use osis_base::cbor::{Item, put_array, put_bytes};
 use osis_base::{ActorKey, SignedBy};
-use osis_crypto::{CryptoRng, Domain, ReadKey, Signatures, Signer};
+use osis_crypto::{CryptoRng, Domain, ReadKey, Signatures, ActingKeys};
 
 /// One step in from a commit's author, or from the step before.
 #[derive(Clone, Copy, Debug)]
@@ -14,7 +14,7 @@ pub struct Behind<'a> {
     /// The newest current read key of the thing behind the actor of the step before.
     pub key: &'a ReadKey,
     /// The actor by which the writer has its role there.
-    pub by: &'a Signer,
+    pub by: &'a ActingKeys,
 }
 
 /// A step opened. Who signed is not checked yet (`verify`).

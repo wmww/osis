@@ -537,7 +537,7 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
         if !any {
             continue;
         }
-        let by = snapshot_signer(tx.core, tid, ak, false, None)?;
+        let by = snapshot_keys(tx.core, tid, ak, false, None)?;
         out.push(build_snapshot(tx, *tid, ak.clone(), snap, ts, by, Frontiers::default(), Default::default(), Some(t), false)?);
     }
     Ok(out)
@@ -977,10 +977,10 @@ fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<Role> {
 
 /// What signs a snapshot of `(tid, ak)`: as `by` where given, else as the actor this node writes it as; at the least level that
 /// lets it drop what it covers, admin where `admin` says so.
-fn snapshot_signer(st: &State, tid: &Tid, ak: &Ak, admin: bool, by: Option<Tid>) -> Result<(osis_crypto::Signer, Role)> {
+fn snapshot_keys(st: &State, tid: &Tid, ak: &Ak, admin: bool, by: Option<Tid>) -> Result<(osis_crypto::ActingKeys, Role)> {
     let level = if admin { Role::Admin } else { crate::engine::write::required_role(ak.as_str()) };
     let by = by.or_else(|| st.writer(&[(*tid, level)], None)).unwrap_or(st.tid());
-    st.signer(&by, level).map(|s| (s, level)).ok_or(Error::Permission { tid: *tid, needs: level })
+    st.acting_keys(&by, level).map(|s| (s, level)).ok_or(Error::Permission { tid: *tid, needs: level })
 }
 
 /// Writes and applies a snapshot of `(tid, ak)` from this node's whole state (`memory`: the aspect
@@ -1008,7 +1008,7 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
     if ends.is_some_and(|t| t <= ts.wall_ms().0) {
         return Ok(None);
     }
-    let by = snapshot_signer(tx.core, &tid, &ak, admin, own_cover)?;
+    let by = snapshot_keys(tx.core, &tid, &ak, admin, own_cover)?;
     let own_cover = own_cover.is_some();
     let Some(st) = snapshot_state(tx, &tid, &ak, ends)? else { return Ok(None) };
     let valid_on = |c: &CommitId| claims(tx.core, c, &tid, &ak);
@@ -1038,7 +1038,7 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
 /// the commits it carries, expiring at `expires` (an expiring snapshot, `write_expiring`), an own
 /// cover when `own_cover` (`write_snapshot`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, (by, level): (osis_crypto::Signer, Role), mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, Tid>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
+pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, (by, level): (osis_crypto::ActingKeys, Role), mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, Tid>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
     let kind = Kind::Snapshot;
     let cx = osis_commit::writer_ctx(Form::Commit, kind, ts, by.by().actor, 0, 0);
     let mut listed = st.walk(&mut tx.txn, &tid, &ak, |p| osis_crdt::sources_of(p, &cx))?;

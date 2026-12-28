@@ -8,7 +8,7 @@ use osis_base::{BlobId, Tid, Time};
 use osis_sync::types::{Unit, UnitName};
 use osis_base::memo::StampedSet;
 use osis_blob::{Class, Prefix, Stamp, Wrap};
-use osis_crypto::{ActorSecret, Signer, Secret32, SeededRng, WRAP_LEN};
+use osis_crypto::{ActorSecret, ActingKeys, Secret32, SeededRng, WRAP_LEN};
 use osis_engine::sync::Holding;
 use osis_proto::limits::{REPLY_BUDGET, SMALL_REPLY, TOP_BIT};
 use osis_proto::{Code, Event, Id, Msg, Pull};
@@ -585,8 +585,8 @@ fn added(r: &[(UnitName, Event)]) -> Vec<BlobId> {
 // ---- kept in a blind store ----
 
 /// Writer `n`: whom it signs as, and its key.
-fn writer(n: u8) -> Signer {
-    Signer::new(Tid::from_bytes([n; 24]), [ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
+fn writer(n: u8) -> ActingKeys {
+    ActingKeys::new(Tid::from_bytes([n; 24]), [ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
 }
 
 fn sealed(n: u8) -> Wrap {
