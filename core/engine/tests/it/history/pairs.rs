@@ -99,8 +99,8 @@ fn with_every(name: &str) {
             let [b, y] = [b, y].map(|s| if f.0 == "destroyed" { s } else { meet_at(f.0, "1", g.0, s) });
             let mut steps = [vec![A.keeps(DAY)], a, b, x, y].concat();
             if g.0 == "destroyed" && f.0 != "destroyed" {
-                steps.retain(|s| !matches!(s.what, What::Mint(_)));
-                steps.splice(0..0, [A.mints("note22"), A.keeps(DAY).on("note22")]);
+                steps.retain(|s| !(matches!(s.what, What::Mint(_)) || s.on == "note22" && matches!(s.what, What::Grant(..))));
+                steps.splice(0..0, [A.mints_shared("note22"), vec![A.keeps(DAY).on("note22")]].concat());
             }
             let h = play_allowing(&steps);
             assert_eq!(h.refused.len(), refused, "refused: {:#?}", h.refused);

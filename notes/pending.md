@@ -9,7 +9,7 @@ A pending copy is a cache of what its **carriers** would bring again. It is kept
 
 A hostile source keeps a reader's copy as long as it shows the entry. Dropping it would only mean fetching it again.
 
-It may wait for what sources have (a record or grant on its path, a role commit its header names, pages), or for this node: the clock, its thing entering the node closure, an open or an upgrade.
+It may wait for what sources have (its author's record, keys or grant, a word where those keys were replaced, a role commit its header names, pages), or for this node: the clock, its thing entering the node closure, an open or an upgrade.
 
 ## How it is built
 - **Carrier rows** (`apply::carriers`): a verdict per commit forgets an uncarried copy at the transaction's end.

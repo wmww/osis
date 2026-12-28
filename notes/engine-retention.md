@@ -68,7 +68,7 @@ An expired or purged write has no effect on the read. It is removed from every h
 - When a purge falls, a part whose own writes were gone counts as never received. A part stripped only of copies is **short**: read as held and fetched again whole. Making it missing would lose the other writes.
 
 ## Purge requests
-- Its author must be one who may purge, along the path the request states, at its own time (notes/deletion.md). Requests are listed before their commit joins, so a later delta is purged on arrival.
+- Its author must be one who may purge at its own time (notes/deletion.md). Requests are listed before their commit joins, so a later delta is purged on arrival.
 - **After a purge of a replacing write, a node that had dropped the old value may owe a snapshot**, as it takes no copy of that body again. Hence spec/overview.md's "once a writer of that data has synced".
 - Items name a commit by time and source, so a node that forgot its header still finds the copies. Who may purge comes from the snapshots' word, joined: a lie can block a purge, and widens one only where no honest snapshot is held.
 

@@ -14,7 +14,7 @@ A write lives by its own delta. At its expiry or purge all the delta's writes go
 
 ## Who may purge
 - Each delta says who may purge it: admins only (the default), its author too, or any writer. **No set leaves out admins**: otherwise a writer could fill a thing with content nobody can remove.
-- **A purge request is an edit.** It counts exactly where a delta needing that role, along the path the request states, at its time, would be valid. So it stands and falls like any edit.
+- **A purge request is an edit.** It counts exactly where a delta needing that role, by its author at its time, would be valid. Its author is an actor, so whoever may act as one may purge as author what any of those behind it wrote. A node signs it with an admin key only where it takes what an admin alone may. So it stands and falls like any edit.
 - A keep bound binds compaction, never a purge.
 - **The request stays whole** at every node and store for good, or one that was away reads the value on. **Lasting headers** (spec/history.md §8) are apart from that: a purged permanent delta keeps its own header for good, so that history lists it as purged at every node, new ones included.
 
@@ -32,7 +32,7 @@ What users can see of this:
 How the engine does it: notes/engine-retention.md. What changes with vision's Purge: issues/purge-history-expiry.md.
 
 ## Creation records
-**A node applies nothing it cannot judge.** A part whose record or path is not held waits (notes/pending.md). Its seals are opened all the same, for reading only: one proves itself by what it opens, and it is how a grantee reaches the unit whose only key is in the grant.
+**A node applies nothing it cannot judge.** A part whose record or grants are not held waits (notes/pending.md). Its seals are opened all the same, for reading only: one proves itself by what it opens, and it is how a grantee reaches the unit whose only key is in the grant.
 
 ## Destroyed things
 A thing ends at its record's expiry or by an admin's destruction (spec/history.md §11). A disappearing message is a thing that expires.
@@ -43,7 +43,7 @@ A thing ends at its record's expiry or by an admin's destruction (spec/history.m
 
 ### Things relying on a destroyed thing
 Authority that passed through it stands as its history says. Records are identity.
-- So its role history travels with whatever relies on it, and so do its record, with its expiry, and every destruction. The commit that made it does not: the first commit of a thing may name others it wrote, and a permissions unit is open to anyone. A destruction is a commit of its own for the same reason.
+- So its role history travels with whatever relies on it, and so do its record, with its expiry, and every destruction. The commit that made it does not: the first commit of a thing may name others it wrote, and role entries are open to blind stores. A destruction is a commit of its own for the same reason.
 - Keys through it end at the next rotation of what it held roles on, as after a revoke.
 - Cutting the authority as well was rejected: past writes need the same history anyway.
 
