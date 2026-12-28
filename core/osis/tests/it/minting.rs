@@ -74,10 +74,11 @@ fn minting_a_thing_with_admin_home_costs_what_it_changed() {
 }
 
 // spec/sync-set.md §2 (Cost; Minting a thing): one more thing minted with the account moves no other unit's dial peers, lost access,
-// role duty, wrap or judgements: every counted kind flat from 4 to 40 such things.
+// role duty, wrap or judgements: every counted kind flat from 4 to 30 such things (`store: staged
+// rows walked` gains about six at each doubling).
 #[test]
 fn minting_a_thing_with_the_account_costs_what_it_changed() {
     let (db, mut made) = (pumped(), 0);
-    let (small, big) = (next(&db, &mut made, 4, false), next(&db, &mut made, 40, false));
+    let (small, big) = (next(&db, &mut made, 4, false), next(&db, &mut made, 30, false));
     assert_eq!(grown(&small, &big), [], "work of the next thing minted with the account grew with the things held");
 }

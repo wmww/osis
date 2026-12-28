@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const SPEC: &str = "spec/data-model.md §9";
 
 fn tid(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
+    Tid::from_bytes([n; 24])
 }
 /// (case, AK, value) per core aspect a commit writes; inputs are repeated bytes.
 fn samples() -> Vec<(&'static str, &'static str, Value)> {

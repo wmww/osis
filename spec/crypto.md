@@ -31,7 +31,7 @@ Only key actors sign. Signed input is `domain || digest`: an ASCII domain string
 | `"osis v1 connection proof"` | spec/wire.md §11.2 Prove (spec/sync-opens.md §2) |
 
 ## 3. Derivations
-A tid as input is its 15 bytes.
+A tid as input is its 24 bytes.
 - **Key actor** (spec/permissions.md §1.1), from one random 32-byte seed: its Ed25519 key is the one with RFC 8032 seed `kdf("sign", seed)`, its KEM key pair comes from `kdf("kem", seed)`. Its **ID** is the hash of both public keys (spec/wire.md §3).
 - **Sealing key** of a read key k: the KEM key pair from `kdf("kem", kdf("actor kem", k))`.
 - **Derived key** (spec/keys.md §2) of thing D at base b, a key of its mint admin: `kdf("thing read", b, D's tid)`.

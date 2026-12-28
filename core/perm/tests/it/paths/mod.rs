@@ -29,7 +29,7 @@ pub fn rules() -> Rules {
 }
 
 pub fn tid(t: Thing) -> Tid {
-    let mut b = [0u8; 15];
+    let mut b = [0u8; 24];
     b[0] = t;
     Tid::from_bytes(b)
 }
@@ -37,7 +37,7 @@ pub fn tid(t: Thing) -> Tid {
 /// The key a record of `t` holds where it names no mint admin (hand inputs and model worlds alike).
 pub fn own(t: Tid) -> KeyActorId {
     let mut b = [0xff; 32];
-    b[..15].copy_from_slice(t.as_bytes());
+    b[..24].copy_from_slice(t.as_bytes());
     KeyActorId(b)
 }
 
@@ -63,7 +63,7 @@ pub fn hand_records(mint: impl IntoIterator<Item = (Tid, Tid)>) -> BTreeMap<Tid,
 
 /// Thing `n` of a hand-built input (one the walk reads directly, not a model world's).
 pub fn t(n: u32) -> Tid {
-    let mut b = [0u8; 15];
+    let mut b = [0u8; 24];
     b[..4].copy_from_slice(&n.to_be_bytes());
     Tid::from_bytes(b)
 }

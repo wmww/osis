@@ -769,7 +769,7 @@ fn a_removal_takes_what_its_writer_held() {
     let view = TyView(Ty::Set(Box::new(Ty::Register)));
     let writer = |n: u8, at: u64| Writer::new(ts(at << 16), node(n), 1);
     let one = |w: &mut Writer, op: Op, st: Option<&Fragment>| crate::ops::leaf(w, st, &view, &op, true).unwrap();
-    for t in [Value::Weak(Tid::from_bytes([7; 15])), Value::Strong(Tid::from_bytes([7; 15])), Value::Int(1)] {
+    for t in [Value::Weak(Tid::from_bytes([7; 24])), Value::Strong(Tid::from_bytes([7; 24])), Value::Int(1)] {
         let held = one(&mut writer(1, 1), Op::Add(t.clone()), None).unwrap();
         let unheld = one(&mut writer(2, 2), Op::Add(t.clone()), None).unwrap();
         let rm = one(&mut writer(3, 3), Op::Remove(t.clone()), Some(&held)).unwrap();

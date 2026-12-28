@@ -276,7 +276,7 @@ fn own(b: BlobId, class: Class, expiry: u64) -> Entry {
     Entry { blob: b, wrap: osis_sync::types::Wrap::Sealed([1; osis_crypto::WRAP_LEN]), stamp: None, own: true, class, expires: Some(Time(expiry)) }
 }
 
-const SID: Unit = Unit { tid: Tid::from_bytes([7; 15]), kind: osis_blob::UnitKind::Thing };
+const SID: Unit = Unit { tid: Tid::from_bytes([7; 24]), kind: osis_blob::UnitKind::Thing };
 
 // notes/sync-driver.md, Failures: a step whose durable write fails closes the node: every
 // connection closes and nothing the step queued goes, no wake is asked, and an input after takes
@@ -445,7 +445,7 @@ impl Table {
 
 /// The node root a test dial peer's entry is keyed by.
 fn node(key: &[u8; 32]) -> Tid {
-    Tid::from_bytes(key[..15].try_into().unwrap())
+    Tid::from_bytes(key[..24].try_into().unwrap())
 }
 
 impl Peers for Table {
@@ -677,7 +677,7 @@ fn work_at(n: u32) -> (u64, u64) {
     let mut d = Dials::default();
     let mut t = Table::default();
     let sid = |k: u32| {
-        let mut b = [0u8; 15];
+        let mut b = [0u8; 24];
         b[..4].copy_from_slice(&k.to_be_bytes());
         Unit::thing(Tid::from_bytes(b))
     };
@@ -946,7 +946,7 @@ fn dead_addresses_take_turns_at_the_redial_pace() {
     let hint = Address { url: "quic://10.0.0.3:4040".into(), key: synced.key };
     let configured = Address { url: "quic://10.0.0.2:4040".into(), key: synced.key };
     for i in 0..50u8 {
-        t.set(Unit::thing(Tid::from_bytes([i; 15])), vec![synced.clone()]);
+        t.set(Unit::thing(Tid::from_bytes([i; 24])), vec![synced.clone()]);
     }
     d.settle_peers(&mut t, T0);
     d.hint(std::slice::from_ref(&hint), T0);

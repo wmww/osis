@@ -9,8 +9,8 @@ use osis_schema::core_types::{Keys, Secrets};
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-const X: Tid = Tid::from_bytes([1; 15]);
-const M: Tid = Tid::from_bytes([2; 15]);
+const X: Tid = Tid::from_bytes([1; 24]);
+const M: Tid = Tid::from_bytes([2; 24]);
 
 fn person(n: u8) -> KeyActor {
     KeyActor::from_seed(&Secret32::from_bytes([n; 32]))

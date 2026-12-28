@@ -5,7 +5,7 @@
 
 ## 1. Conventions
 - Every structure below is canonical CBOR in the profile of spec/data-model.md §5 unless it is given as a fixed byte layout. `[a, b]` is an array with exactly those positions; `Opt(X) := [] | [X]`; `X*` repeats X zero or more times, `X+` one or more. A decoder rejects any other length, a wrong major type, or an item outside its stated size.
-- Inside structures (not values): a tid is a 15-byte byte string, a commit ID, blob ID or hash a 32-byte byte string, a unit a 33-byte byte string (its name, §8), a time (wall ms) or `ts` an unsigned integer. A **value** (spec/data-model.md §4) embedded in a structure keeps its value encoding (tags included).
+- Inside structures (not values): a tid is a 24-byte byte string, a commit ID, blob ID or hash a 32-byte byte string, a unit a 33-byte byte string (its name, §8), a time (wall ms) or `ts` an unsigned integer. A **value** (spec/data-model.md §4) embedded in a structure keeps its value encoding (tags included).
 - A role in a structure is a uint: 0 read, 1 write, 2 admin, 3 sync (ordered sync < read < write < admin). A key ID or a key actor's ID is a 32-byte byte string. An **actor** is a tid (a thing's, or the zero tid for the public) or a key actor's ID. A purge-by: 1 `admin`, 2 `author_or_admin`, 3 `writer`.
 - Signed digests: a signature's digest (spec/crypto.md §2) is BLAKE3 of the canonical bytes of the array the layout names.
 - Ed25519 keys and signatures in structures are raw (32 and 64 bytes) where a layout says `pk` or `sig`; where it says `signing_key` it holds the agility enum value (§3).
@@ -68,7 +68,7 @@ Not format constants. A value marked recommended is advice.
 - A **creation record** (spec/data-model.md §1) is the value `creation = struct { admin 0: weak, key 1: actor_keys, nonce 2: blob, link 3: weak, expires 5: timestamp }`, its nonce 32 random bytes, of one of these forms:
   - `{0: admin, 2: nonce}`: a thing minted with admin (spec/permissions.md §1.3 Mint admin). It may also have field 3, the target, in a link's thing K (spec/links.md §1), and field 5, the thing's expiry (wall ms, at most 2^63 - 1, spec/history.md §11);
   - `{1: its keys, 2: nonce}`: a thing minted with a key actor.
-- **tid** = first 15 bytes of BLAKE3(the record's canonical bytes).
+- **tid** = first 24 bytes of BLAKE3(the record's canonical bytes).
 - `created.0` holds the record (spec/data-model.md §9). One whose read is of neither form (a closed struct: no other field is parked) or does not hash to its tid is bad input; an unknown case in `key` parks the thing (spec/versioning.md §2).
 - **Record blob** (spec/sync-judgement.md §2 Records): a blob whose plaintext, in place of a `CommitBlobPlaintext`, is `RecordBlobPlaintext := ["record", creation]`, read as `created.0` reads one; durable, with no expiry. Anything else is bad input.
   - Its blob key is `kdf("record", s, r)` and its prefix salt the first 16 bytes of `kdf("record salt", s, r)`: r the record's canonical bytes, s the roles secret (spec/crypto.md §3) of the key of the unit's thing that it is wrapped under, or the dedup secret of its own thing where it goes in the clear.
@@ -104,7 +104,7 @@ By position. A header breaking a rule given here is bad input, as is one with a 
    - A **`Split`** is the purge author (`[]` the author, else `[tid]`, not the author), then one entry per distinct tid `aspects` names, in that order (their number is checked once `aspects` resolves). It has at least two entries, no two with one commitment, and never stands on a role commit.
      - Thing T's entry (spec/crypto.md §4 Path entry) is the 32-byte commitment to T's **path key**, then XChaCha20-Poly1305, nonce 24 zero bytes, empty AD, under that key, of T's padded path list.
      - The path list is the canonical `[tid*]` of the things T is written along (T itself listed last where it is the purge author), followed inside that list by its `marks` as a `Path`'s where a hop of T's path is marked (hop j of T's path).
-     - It is padded with zero bytes to the length of the canonical `[tid*, marks]` of the smallest class c of 4, 16 and `MAX_PATH_THINGS` things at or above its count of tids, `marks` there of ⌈(c + 1)/8⌉ bytes: an entry is 115, 309 or 1084 bytes, and no other length.
+     - It is padded with zero bytes to the length of the canonical `[tid*, marks]` of the smallest class c of 4, 16 and `MAX_PATH_THINGS` things at or above its count of tids, `marks` there of ⌈(c + 1)/8⌉ bytes: an entry is 155, 469 or 1724 bytes, and no other length.
      - An entry that does not open to such a list is no header fault: spec/commits.md §4 Path entries.
 3. `kind`: 0 content, 1 role, 2 snapshot (spec/commits.md §2).
 4. `ts` (spec/crdt.md §2.2).

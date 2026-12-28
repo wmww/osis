@@ -117,7 +117,7 @@ fn signed(v: &Value) -> R {
         Value::List(x) if x.len() == 2 => b(&x[1], 32).map(|()| &x[0])?,
         x => x,
     };
-    b(author, 15)?;
+    b(author, 24)?;
     let Value::Bytes(t) = author else { return Err("author") };
     let author = osis_base::Tid::from_bytes(t.as_slice().try_into().map_err(|_| "author")?);
     ok(osis_commit::Path::from_value(&a[1], &author).is_ok_and(|p| p.purge == 0), "path")?;
@@ -369,7 +369,7 @@ impl Rng {
 
 fn leaf(r: &mut Rng) -> Value {
     const INTS: [u64; 24] = [0, 1, 2, 3, 4, 7, 8, 9, 12, 13, 14, 16, 30, 31, 256, 16_383, 16_384, 1 << 30, 1 << 31, (1 << 31) + 1, 1 << 32, REPLY_BUDGET, REPLY_BUDGET + 1, i64::MAX as u64];
-    const LENS: [usize; 20] = [0, 1, 14, 15, 16, 17, 31, 32, 33, 56, 57, 58, 63, 64, 65, 256, 257, 323, 324, 1024];
+    const LENS: [usize; 22] = [0, 1, 15, 16, 17, 23, 24, 25, 31, 32, 33, 56, 57, 58, 63, 64, 65, 256, 257, 323, 324, 1024];
     match r.below(9) {
         0..=2 => Value::uint(INTS[r.below(INTS.len())]),
         3..=5 => Value::Bytes(vec![r.next() as u8; LENS[r.below(LENS.len())]]),

@@ -247,7 +247,7 @@ mod tests {
     use super::*;
     
     fn mismatch(n: u8) -> Note {
-        Note::new(NotificationKind::Mismatch(About { thing: Weak(Tid::from_bytes([n; 15])) }), "m", "")
+        Note::new(NotificationKind::Mismatch(About { thing: Weak(Tid::from_bytes([n; 24])) }), "m", "")
     }
 
     // notes/notifications.md, Coalescing: past SUBJECTS subjects a kind goes to one

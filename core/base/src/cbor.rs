@@ -247,7 +247,7 @@ pub fn put_bool(out: &mut Vec<u8>, b: bool) {
     out.push(if b { TRUE } else { FALSE });
 }
 
-/// A tid inside a structure (spec/wire.md §1): a 15-byte byte string.
+/// A tid inside a structure (spec/wire.md §1): a 24-byte byte string.
 pub fn put_tid(out: &mut Vec<u8>, t: &Tid) {
     put_bytes(out, t.as_bytes());
 }
@@ -447,7 +447,7 @@ impl<'a> Item<'a> {
         self.reader().text().ok()
     }
 
-    /// A tid inside a structure (spec/wire.md §1): a 15-byte byte string.
+    /// A tid inside a structure (spec/wire.md §1): a 24-byte byte string.
     pub fn as_tid(self) -> Option<Tid> {
         self.as_array::<TID_LEN>().map(Tid::from_bytes)
     }

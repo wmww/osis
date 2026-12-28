@@ -347,7 +347,7 @@ fn an_ended_part_is_unrecoverable_beside_one_that_lasts() {
     }
     let found = |w: &mut World, i: usize| {
         let attack = w.forensic(i);
-        [0, 1].map(|m| attack.iter().any(|r| r.plain.windows(15).any(|x| x == &marks[m].as_bytes()[..15])))
+        [0, 1].map(|m| attack.iter().any(|r| r.plain.windows(24).any(|x| x == &marks[m].as_bytes()[..24])))
     };
     assert_eq!([found(&mut w, 0), found(&mut w, 1)], [[true; 2]; 2], "control: the attack finds both");
     w.power_off(1);

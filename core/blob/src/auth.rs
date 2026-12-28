@@ -168,7 +168,7 @@ mod tests {
     use osis_crypto::Secret32;
 
     fn t(n: u8) -> Tid {
-        Tid::from_bytes([n; 15])
+        Tid::from_bytes([n; 24])
     }
 
     fn key(n: u8) -> SigningSecret {

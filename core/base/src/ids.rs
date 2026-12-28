@@ -8,7 +8,7 @@ use crate::{ErrorClass, hash};
 use std::fmt;
 use std::sync::Arc;
 
-/// A thing's identity: 120 bits, minted offline when it is created. `Display` and `parse` give its
+/// A thing's identity: 192 bits, minted offline when it is created. `Display` and `parse` give its
 /// text form.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Tid([u8; TID_LEN]);
@@ -24,7 +24,7 @@ impl Tid {
         *self == Tid::PUBLIC
     }
 
-    /// From its 15 bytes. Any bytes are a valid reference, perhaps to nothing.
+    /// From its 24 bytes. Any bytes are a valid reference, perhaps to nothing.
     pub const fn from_bytes(b: [u8; TID_LEN]) -> Tid {
         Tid(b)
     }
@@ -35,7 +35,7 @@ impl Tid {
     pub fn to_uri(&self) -> String {
         format!("osis://{self}")
     }
-    /// Parses the 20-character text form, with or without `osis://`.
+    /// Parses the 32-character text form, with or without `osis://`.
     pub fn parse(s: &str) -> Result<Tid, TidParseError> {
         let s = s.strip_prefix("osis://").unwrap_or(s);
         if s.len() != TID_TEXT_LEN {
@@ -46,7 +46,7 @@ impl Tid {
     }
 }
 
-/// Unpadded base64url; 15 bytes give exactly 20 characters.
+/// Unpadded base64url; 24 bytes give exactly 32 characters.
 impl fmt::Display for Tid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&crate::base64url::encode(&self.0))
@@ -285,7 +285,7 @@ impl CreationRecord {
     pub fn nonce(&self) -> &[u8; 32] {
         &self.nonce
     }
-    /// The thing's tid: the first 15 bytes of BLAKE3 of the record's encoding (spec/wire.md §3).
+    /// The thing's tid: the first 24 bytes of BLAKE3 of the record's encoding (spec/wire.md §3).
     pub fn tid(&self) -> Tid {
         let h = hash::hash(&encode(&self.to_value()));
         let mut b = [0u8; TID_LEN];
@@ -689,25 +689,25 @@ impl Role {
 mod tests {
     use super::*;
 
-    // spec/data-model.md §1: text form is 20 chars of unpadded base64url, `osis://` optional.
+    // spec/data-model.md §1: text form is 32 chars of unpadded base64url, `osis://` optional.
     #[test]
     fn tid_text_round_trip() {
-        let t = Tid::from_bytes(*b"\x00\x10\x83\x10Q\x87 \x92\x8b0\xd3\x8f\x41\x14\x93");
+        let t = Tid::from_bytes(*b"\x00\x10\x83\x10Q\x87 \x92\x8b0\xd3\x8f\x41\x14\x93QU\x97a\x96\x9bq\xd7\x9f");
         let s = t.to_string();
-        assert_eq!(s.len(), 20);
-        assert_eq!(s, "ABCDEFGHIJKLMNOPQRST");
+        assert_eq!(s.len(), 32);
+        assert_eq!(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef");
         assert_eq!(Tid::parse(&s), Ok(t));
         assert_eq!(Tid::parse(&t.to_uri()), Ok(t));
-        let all = Tid::from_bytes([0xff; 15]);
-        assert_eq!(all.to_string(), "____________________");
-        assert_eq!(Tid::parse("____________________"), Ok(all));
+        let all = Tid::from_bytes([0xff; 24]);
+        assert_eq!(all.to_string(), "________________________________");
+        assert_eq!(Tid::parse("________________________________"), Ok(all));
         assert!(Tid::PUBLIC.is_public() && !all.is_public());
     }
 
-    // spec/data-model.md §1: anything but 20 base64url chars is rejected.
+    // spec/data-model.md §1: anything but 32 base64url chars is rejected.
     #[test]
     fn tid_parse_rejects() {
-        for s in ["", "ABCDEFGHIJKLMNOPQRS", "ABCDEFGHIJKLMNOPQRSTU", "ABCDEFGHIJKLMNOPQRS=", "ABCDEFGHIJKLMNOPQRS+", "osis:/ABCDEFGHIJKLMNOPQRST"] {
+        for s in ["", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcde", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcde=", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcde+", "osis:/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef"] {
             assert_eq!(Tid::parse(s), Err(TidParseError), "{s}");
         }
     }
@@ -716,16 +716,16 @@ mod tests {
         crate::hex::decode(s).unwrap()
     }
 
-    // spec/wire.md §3: frozen layout of the record forms; tid = first 15 bytes of BLAKE3 of
+    // spec/wire.md §3: frozen layout of the record forms; tid = first 24 bytes of BLAKE3 of
     // exactly these bytes.
     #[test]
     fn creation_record_bytes() {
-        let r = CreationRecord::with_admin(Tid::from_bytes([7; 15]), [1; 32]);
-        let rb = hex(&format!("a2 00 d90655 4f{} 02 5820{}", "07".repeat(15), "01".repeat(32)));
-        let l = CreationRecord { link: Some(Tid::from_bytes([8; 15])), ..r.clone() };
+        let r = CreationRecord::with_admin(Tid::from_bytes([7; 24]), [1; 32]);
+        let rb = hex(&format!("a2 00 d90655 5818{} 02 5820{}", "07".repeat(24), "01".repeat(32)));
+        let l = CreationRecord { link: Some(Tid::from_bytes([8; 24])), ..r.clone() };
         assert_ne!(l.tid(), r.tid(), "the link's target is in the tid");
         assert!(l.is_link() && !r.is_link());
-        assert_eq!(l.link_target(), Some(Tid::from_bytes([8; 15])));
+        assert_eq!(l.link_target(), Some(Tid::from_bytes([8; 24])));
         assert_eq!(CreationRecord::from_value(&l.to_value()), Some(l.clone()));
         // `link` only a weak
         let with = |f: &dyn Fn(&mut crate::ValueMap)| {
@@ -742,7 +742,7 @@ mod tests {
         assert_ne!(e.tid(), r.tid(), "the expiry is in the tid");
         assert_eq!((e.expires(), r.expires(), k.expires()), (Some(5), None, None));
         assert_eq!(CreationRecord::from_value(&e.to_value()), Some(e.clone()));
-        let eb = hex(&format!("a3 00 d90655 4f{} 02 5820{} 05 05", "07".repeat(15), "01".repeat(32)));
+        let eb = hex(&format!("a3 00 d90655 5818{} 02 5820{} 05 05", "07".repeat(24), "01".repeat(32)));
         assert_eq!(encode(&e.to_value()), eb);
         let field = |base: &CreationRecord, v: Value| {
             let Value::Map(mut m) = base.to_value() else { panic!() };
@@ -756,7 +756,7 @@ mod tests {
         let kb = hex(&format!("a2 01 a2 00 d90651 82 01 5820{} 01 d90651 82 01 5904c0{} 02 5820{}", "09".repeat(32), "08".repeat(KEM_KEY_LEN), "01".repeat(32)));
         for (rec, bytes) in [(r, rb), (k, kb)] {
             assert_eq!(encode(&rec.to_value()), bytes);
-            assert_eq!(rec.tid().as_bytes()[..], blake3::hash(&bytes).as_bytes()[..15]);
+            assert_eq!(rec.tid().as_bytes()[..], blake3::hash(&bytes).as_bytes()[..24]);
             assert_eq!(CreationRecord::from_value(&rec.to_value()), Some(rec));
         }
     }
@@ -765,7 +765,7 @@ mod tests {
     // cases and their lengths, no other field.
     #[test]
     fn creation_record_rejects() {
-        let admin = Tid::from_bytes([7; 15]);
+        let admin = Tid::from_bytes([7; 24]);
         let r = CreationRecord::with_admin(admin, [1; 32]);
         assert_ne!(r.tid(), CreationRecord::with_admin(admin, [2; 32]).tid());
         assert_eq!(CreationRecord::from_value(&Value::Int(0)), None);
@@ -819,13 +819,13 @@ mod tests {
         let m = |ephemeral, admin_only, signal| Markers { ephemeral, admin_only, signal };
         let markers = |a: &Ak| m(a.ephemeral(), a.admin_only(), a.signal());
         assert_eq!((a.version(), a.tid(), markers(&a)), (0, None, m(false, false, false)));
-        let t = Tid::from_bytes([7; 15]);
+        let t = Tid::from_bytes([7; 24]);
         let b = Ak::new(format!(":{t}:a_1:b+^.12")).unwrap();
         assert_eq!(b.segments().collect::<Vec<_>>(), ["a_1", "b"]);
         assert_eq!((b.version(), b.tid(), markers(&b)), (12, Some(t), m(true, true, false)));
         assert_eq!(Ak::new("roles.0").unwrap().segments().count(), 1);
         assert!(Ak::new("roles.0").unwrap().core() && !a.core());
-        // no tid segment: none, whatever its name's first 20 characters
+        // no tid segment: none, whatever its name's first 32 characters
         assert_eq!(Ak::new(format!("{}.0", "a".repeat(24))).unwrap().tid(), None);
         // every marker combination, each marker independent
         for e in [false, true] {
@@ -839,7 +839,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(Ak::markers_of(":AAAAAAAAAAAAAAAAAAAA:a+^~12"), m(true, true, true));
+        assert_eq!(Ak::markers_of(":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:a+^~12"), m(true, true, true));
         for bad in ["x@~0", "x@.0", "x@~", "@~0"] {
             assert_eq!(Ak::new(bad), Err(AkError), "{bad}");
         }
@@ -848,11 +848,11 @@ mod tests {
         for bad in [
             "", "x", "x.", "x~", "x+", "x+~", ".0", "~0", "/x.0", "x.00", "x.01", "x~01", "x.-1", "X.0", "1x.0", "x:.0", ":x.0", "x::y.0", "x-y.0", "x^+.0", "x++.0",
             "x^^.0", "x.~0", "x~.0", "x+^", "x.0^", "x.0~", "x.0*", "x*0", "x.^", "x.0^0", "x+.0+", "x.0 ", "x.0.0", "x.18446744073709551616", "x:Y.0",
-            ":AAAAAAAAAAAAAAAAAAAA.0", ":AAAAAAAAAAAAAAAAAAAA:x.0", ":AAAAAAAAAAAAAAAAAAA:x.0", ":AAAAAAAAAAAAAAAAAAA=:x.0",
+            ":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.0", ":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x.0", ":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x.0", ":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:x.0",
         ] {
             assert_eq!(Ak::new(bad), Err(AkError), "{bad}");
         }
-        assert!(Ak::new(":AAAAAAAAAAAAAAAAAAAA:x:y.0").is_ok());
+        assert!(Ak::new(":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:y.0").is_ok());
         assert!(Ak::new(format!("{}.0", "a".repeat(MAX_AK_BYTES - 2))).is_ok());
         assert!(Ak::new(format!("{}.0", "a".repeat(MAX_AK_BYTES - 1))).is_err());
         assert_eq!(Ak::MIN.segments().count(), 0);

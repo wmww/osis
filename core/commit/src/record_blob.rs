@@ -32,7 +32,7 @@ mod tests {
     // spec/wire.md §3 (record blob): a record round-trips; another tag or a malformed record is bad input
     #[test]
     fn record_blob_round_trips() {
-        let r = CreationRecord::with_admin(Tid::from_bytes([1; 15]), [1; 32]);
+        let r = CreationRecord::with_admin(Tid::from_bytes([1; 24]), [1; 32]);
         assert_eq!(decode_record_blob(&encode_record_blob(&r)).unwrap(), r);
         let bad = |tag: &str, v: Value| decode_record_blob(&osis_base::encode(&Value::List(vec![Value::Str(tag.into()), v])));
         assert_eq!(bad("records", r.to_value()), Err(Error::Malformed("record blob tag")));

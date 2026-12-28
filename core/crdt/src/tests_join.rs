@@ -65,8 +65,8 @@ mod direct {
     use std::collections::BTreeMap;
 
     fn src(n: u8) -> Source {
-        let mut b = [0u8; 15];
-        b[14] = n;
+        let mut b = [0u8; 24];
+        b[23] = n;
         sess(Tid::from_bytes(b))
     }
     /// Session 1's write at ts `t`·2^16, counter `c`.

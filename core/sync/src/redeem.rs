@@ -158,7 +158,7 @@ impl Redemptions {
         if self.started {
             return Ok(false);
         }
-        let thing = |rows: &[u8], k: &[u8]| k.get(rows.len()..).and_then(|x| <[u8; 15]>::try_from(x).ok()).map(Tid::from_bytes);
+        let thing = |rows: &[u8], k: &[u8]| k.get(rows.len()..).and_then(|x| <[u8; 24]>::try_from(x).ok()).map(Tid::from_bytes);
         for (k, v) in cx.store.with_read(|t| t.scan_local(ROWS, b"", usize::MAX))? {
             if let (Some(k), Some(p)) = (thing(ROWS, &k), Pending::decode(&v)) {
                 self.follow(cx, k, p)?;

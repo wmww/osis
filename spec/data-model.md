@@ -12,7 +12,7 @@
 ## 1. Things and tids
 - A **thing** holds aspects and nothing else.
 - Its **creation record** names its mint admin, a thing or a key actor (spec/permissions.md §1.3), a random nonce, and optionally a link target (spec/links.md §1 Link) and an `expires` (spec/history.md §11). Layout: spec/wire.md §3. It never changes: a thing's admins change by grants.
-- Its **tid** is the first 120 bits of BLAKE3 over the record's canonical encoding. Text form: 20 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
+- Its **tid** is the first 192 bits of BLAKE3 over the record's canonical encoding. Text form: 32 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
 - A node checks a record by hashing it. One that hashes to a tid whose different record the node holds is bad input: the held one stays.
 - A tid is never a value: a value names a thing only by a reference (§8), whose target may not exist.
 
@@ -71,8 +71,8 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 | map | map (major 5) |
 | struct | map with int keys (field IDs) |
 | set | tag 258 around an array |
-| strong | tag 1620 (STRONG) around the target's tid, a 15-byte byte string |
-| weak | tag 1621 (WEAK) around the target's tid, a 15-byte byte string |
+| strong | tag 1620 (STRONG) around the target's tid, a 24-byte byte string |
+| weak | tag 1621 (WEAK) around the target's tid, a 24-byte byte string |
 | enum | tag 1617 (ENUM) around `[case_id]` or `[case_id, payload]`, `case_id` a major-0 integer at most 2^63 - 1 |
 | link | tag 1618 (LINK) around `[content hash, blob ID, suite byte \|\| key, salt]` (§6) |
 

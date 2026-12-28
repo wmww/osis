@@ -16,7 +16,7 @@ use osis_sync::types::{ConnId, RecordId, Scope, SourceClass, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const S: Unit = Unit { tid: Tid::from_bytes([1; 15]), kind: UnitKind::Thing };
+const S: Unit = Unit { tid: Tid::from_bytes([1; 24]), kind: UnitKind::Thing };
 const A: ConnId = ConnId(1);
 const B: ConnId = ConnId(2);
 const RA: RecordId = [0xa; 16];
@@ -40,14 +40,14 @@ fn kid(i: u32) -> Unit {
 }
 
 fn sid_tid(i: u32) -> Tid {
-    let mut b = [0u8; 15];
+    let mut b = [0u8; 24];
     b[..4].copy_from_slice(&i.to_le_bytes());
-    b[14] = 0x77;
+    b[23] = 0x77;
     Tid::from_bytes(b)
 }
 
 fn tid(i: u8) -> Tid {
-    Tid::from_bytes([i; 15])
+    Tid::from_bytes([i; 24])
 }
 
 fn reader(r: RecordId, account: u8) -> Src {

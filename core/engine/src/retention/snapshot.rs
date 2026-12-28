@@ -590,7 +590,7 @@ pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> Frontiers {
             }
         }
     }
-    let from = (*tid, ak.clone(), osis_crdt::Source::session(osis_crdt::Session { node: Tid::from_bytes([0; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }));
+    let from = (*tid, ak.clone(), osis_crdt::Source::session(osis_crdt::Session { node: Tid::from_bytes([0; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }));
     for ((_, _, n), ranges) in tx.core.ix.ranges.range(from..).take_while(|((t, a, _), _)| t == tid && a == ak) {
         let mut next = frontiers.of(n).saturating_add(1);
         for ((lo, c), hi) in ranges {
@@ -1146,7 +1146,7 @@ mod tests {
     // a write its body holds, so runs join where they meet or touch and keep every gap.
     #[test]
     fn runs_keep_their_gaps() {
-        let (a, b) = (Source::session(Session::from_bytes(&[1; 31])), Source::session(Session::from_bytes(&[2; 31])));
+        let (a, b) = (Source::session(Session::from_bytes(&[1; osis_crdt::SESSION_LEN])), Source::session(Session::from_bytes(&[2; osis_crdt::SESSION_LEN])));
         let s = Carried::of([(a.clone(), 5, 7), (a.clone(), 1, 3), (a.clone(), 3, 4), (a.clone(), 9, 10), (b.clone(), 4, 5), (a.clone(), 6, 9)]);
         assert_eq!(s.entries().map(|(x, lo, hi)| (x == &a, lo, hi)).collect::<Vec<_>>(), [(true, 1, 4), (true, 5, 10), (false, 4, 5)]);
         for (lo, hi, want) in [(0, 1, false), (0, 2, true), (4, 5, false), (3, 5, true), (4, 6, true), (10, 20, false), (9, 10, true)] {

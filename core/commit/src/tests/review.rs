@@ -116,9 +116,9 @@ fn list_items_cost_at_most_their_bytes_times_six() {
     let mut m = MemoryBlobs::default();
     let n = 1 << 18;
     let tid = |i: usize| {
-        let mut b = vec![0x4f];
+        let mut b = vec![0x58, 24];
         b.extend(&(i as u64).to_be_bytes());
-        b.extend([0; 7]);
+        b.extend([0; 16]);
         b
     };
     let id = |i: usize| {
@@ -146,7 +146,7 @@ const CHUNK_THRESHOLD_PLUS: usize = osis_base::format::CHUNK_THRESHOLD + 1;
 fn lists_go_by_their_size() {
     let mut h = sample_header();
     h.aspects[0].expires = None;
-    let at = |i: usize| osis_base::Tid::from_bytes([(i % 251) as u8, (i / 251) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
+    let at = |i: usize| osis_base::Tid::from_bytes([(i % 251) as u8, (i / 251) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
     h.aspects = (0..3000).map(|i| AspectEntry { tid: at(i), ..h.aspects[0].clone() }).collect();
     h.aspects.sort_by(|a, b| crate::header::aspect_order(&a.tid, a.ak.as_str()).cmp(&crate::header::aspect_order(&b.tid, b.ak.as_str())));
     let inline = h.encode();
@@ -154,9 +154,9 @@ fn lists_go_by_their_size() {
     assert!(matches!(Header::decode(&inline), Err(Error::Malformed("inline list above CHUNK_THRESHOLD"))));
     assert_eq!(Header::decode_stored(&inline).unwrap(), h);
 
-    // purge items of 21 bytes and the last one longer: a list of the threshold exactly
-    let n = (CHUNK_THRESHOLD_PLUS - 4) / 21;
-    let item = |i: usize| PurgeItem::Aspect { tid: at(i), ak: Ak::new(if i < n - 1 { "a.0".into() } else { format!("{}.0", "a".repeat(1 + (CHUNK_THRESHOLD_PLUS - 4) % 21)) }).unwrap() };
+    // purge items of 31 bytes and the last one longer: a list of the threshold exactly
+    let n = (CHUNK_THRESHOLD_PLUS - 4) / 31;
+    let item = |i: usize| PurgeItem::Aspect { tid: at(i), ak: Ak::new(if i < n - 1 { "a.0".into() } else { format!("{}.0", "a".repeat(1 + (CHUNK_THRESHOLD_PLUS - 4) % 31)) }).unwrap() };
     let mut h = sample_header();
     h.aspects[0].expires = None;
     h.purge = (0..n).map(item).collect();

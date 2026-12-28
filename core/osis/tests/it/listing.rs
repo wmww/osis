@@ -85,7 +85,7 @@ fn page_and_listener() {
     let next = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Before(got.commits.last().unwrap().pos()), 1)).unwrap();
     assert_eq!(next.commits.len(), 1);
     // an unknown thing: empty, not an error
-    let none = db.writes(&one(Tid::from_bytes([7; 15]), &untyped("t:msg.0")), &page(CommitFrom::Newest, 5)).unwrap();
+    let none = db.writes(&one(Tid::from_bytes([7; 24]), &untyped("t:msg.0")), &page(CommitFrom::Newest, 5)).unwrap();
     assert!(none.commits.is_empty() && !none.more);
 }
 

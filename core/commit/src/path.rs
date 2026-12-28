@@ -182,7 +182,7 @@ pub const ENTRY_CLASSES: [usize; 3] = [4, 16, MAX_PATH_THINGS];
 /// marked: a class's padded plaintext (spec/wire.md §4 `Split`).
 fn listed_len(k: usize) -> usize {
     let m = (k + 1).div_ceil(8);
-    head_len(k as u64 + 1) + k * (1 + TID_LEN) + head_len(m as u64) + m
+    head_len(k as u64 + 1) + k * (head_len(TID_LEN as u64) + TID_LEN) + head_len(m as u64) + m
 }
 
 /// Bytes of an entry's commitment to its path key (`key_commitment`).

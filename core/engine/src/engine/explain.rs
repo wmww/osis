@@ -255,12 +255,12 @@ impl Engine {
                     i += 32;
                     continue;
                 }
-                let t = rest.get(i..i + 15).and_then(|b| <[u8; 15]>::try_from(b).ok()).map(Tid::from_bytes).filter(|t| known.contains(t));
+                let t = rest.get(i..i + 24).and_then(|b| <[u8; 24]>::try_from(b).ok()).map(Tid::from_bytes).filter(|t| known.contains(t));
                 if let Some(t) = t {
                     flush(&mut key, &mut run);
                     let _ = write!(key, "t:{t} ");
                     tids.insert(t);
-                    i += 15;
+                    i += 24;
                     continue;
                 }
                 run.extend(rest.get(i).copied());

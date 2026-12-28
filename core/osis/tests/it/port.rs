@@ -83,7 +83,7 @@ fn changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Change<Valu
 fn a_hidden_thing_reads_as_unknown_through_a_thin_client() {
     let w = world(None);
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
-    let never = Tid::from_bytes([9; 15]);
+    let never = Tid::from_bytes([9; 24]);
     for t in [w.t, never] {
         assert_eq!(cl.at(t, v()).get().unwrap(), None);
         assert!(!cl.has_content(t).unwrap());
@@ -643,7 +643,7 @@ fn a_hidden_thing_notifies_nothing() {
     x.commit().unwrap();
     w.a.grant(seen, w.client, Role::Read, osis::GrantOpts::default()).unwrap();
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
-    let never = Tid::from_bytes([9; 15]);
+    let never = Tid::from_bytes([9; 24]);
     let (_a, hidden) = changes(&cl, w.t);
     let (_b, unknown) = changes(&cl, never);
     let (_c, read) = changes(&cl, seen);
@@ -697,7 +697,7 @@ fn a_grants_watch_through_a_thin_client() {
     };
     let (_a, seen) = grants(w.t);
     let (_b, hid) = grants(hidden);
-    let (_c, unknown) = grants(Tid::from_bytes([9; 15]));
+    let (_c, unknown) = grants(Tid::from_bytes([9; 24]));
     cl.settle();
     assert_eq!(seen.try_recv().unwrap().unwrap(), w.a.grants(w.t).unwrap());
     let other = w.a.add_client(w.a.node(), None).unwrap().0;

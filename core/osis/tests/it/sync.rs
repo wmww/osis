@@ -121,7 +121,7 @@ fn a_strong_nothing_carries_is_reported() {
         w.commit().unwrap();
         (x, held)
     };
-    let never = osis::Tid::from_bytes([7; 15]);
+    let never = osis::Tid::from_bytes([7; 24]);
     let mut w = db.write();
     w.hold(x, never).unwrap();
     w.hold(x, held).unwrap();
@@ -140,7 +140,7 @@ fn a_wait_on_a_thing_never_arrived_runs_on_unlisted() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 6, &c);
-    let never = osis::Tid::from_bytes([7; 15]);
+    let never = osis::Tid::from_bytes([7; 24]);
     let mut f = std::pin::pin!(a.wait_synced(osis::SyncScope::Thing(never)));
     for _ in 0..3 {
         assert!(f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending());
@@ -244,7 +244,7 @@ fn other_auths_and_calls_before_auth_are_refused() {
 #[test]
 fn a_clients_thing_reads_only_what_it_may() {
     let (db, t, client, secret) = port_node();
-    let unknown = osis::Tid::from_bytes([3; 15]);
+    let unknown = osis::Tid::from_bytes([3; 24]);
     let r = osis::internals::port_answers(&db, 1, false, vec![auth(Some(secret)), get(t, "x:v.0"), get(unknown, "x:v.0"), Msg::Call { id: 3, max_reply: 4096, method: 999, args: vec![] }]);
     assert!(ok_reply(&r[0]));
     assert_eq!(r[1], r[2], "as unknown");

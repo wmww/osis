@@ -453,7 +453,7 @@ fn reused_request_id_closes() {
 fn pushes_wait_for_room() {
     let mut p = quiet_pair();
     let digest = small_push();
-    let name = osis_blob::Unit::thing(osis_base::Tid::from_bytes([2; 15])).name();
+    let name = osis_blob::Unit::thing(osis_base::Tid::from_bytes([2; 24])).name();
     let big = Msg::Units { kind: osis_proto::UnitsKind::Name, n: 0, round: 0, units: vec![osis_proto::Named::new(name, Some(osis_proto::SourceClass::Reader)); 4096], more: false, at: None };
     let n = big.encode().len() as u64 + 4;
     let fit = (REPLY_BUDGET as u64 / n) as usize;

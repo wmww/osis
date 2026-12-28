@@ -3,7 +3,7 @@
 
 ## Tids
 - A tid commits to its mint admin, so nobody can publish a competing creation. A nonce keeps a bare tid from revealing that admin.
-- Margin: a second record for a given tid costs about 2^120 hashes, or 2^90 for any of 2^30 known tids. A crafted pair (2^60) can be replayed against every node. Hence: keep the record held, notify, never panic.
+- Margin: a second record for a given tid costs about 2^192 hashes and a crafted pair 2^96, so neither can be made. Code meeting a second record keeps the one held and never panics.
 
 ## Values and CBOR
 - Strict deterministic CBOR: bytes are hashed and stored as received, never re-encoded. Floats are always 8 bytes. New types are tags, so they need no new format version.

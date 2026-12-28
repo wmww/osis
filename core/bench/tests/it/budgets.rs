@@ -7,11 +7,11 @@ use osis_bench::assert_budget;
 use osis_base::{CreationRecord, Tid, encode};
 
 // spec/wire.md §3: a creation record is a 3-entry struct around a tid or key and a 32-byte nonce;
-// an ordinary thing's encodes in under 64 bytes.
+// an ordinary thing's encodes in under 72 bytes.
 #[test]
 fn budget_creation_record() {
-    let rec = CreationRecord::with_admin(Tid::from_bytes([1; 15]), [2; 32]);
-    assert_budget("creation record (thing)", encode(&rec.to_value()).len(), 64);
+    let rec = CreationRecord::with_admin(Tid::from_bytes([1; 24]), [2; 32]);
+    assert_budget("creation record (thing)", encode(&rec.to_value()).len(), 72);
 }
 
 // spec/commits.md §1: a minimal content commit (header plus one register delta, untyped `author`
@@ -21,13 +21,13 @@ fn budget_minimal_commit() {
     use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, MemoryBlobs, writer_ctx};
     use osis_base::{Ak, Ts, Value, Time};
     use osis_crdt::{AnyView, Delta, Writer, create, encode_delta};
-    let (author, at) = (Tid::from_bytes([1; 15]), Ts::make(Time(1_700_000_000_000), 0).unwrap());
+    let (author, at) = (Tid::from_bytes([1; 24]), Ts::make(Time(1_700_000_000_000), 0).unwrap());
     let form = Form::Session([6; 16]);
     let mut w = Writer::new(at, form.own_source(author, osis_base::CommitId([0; 32])), 1);
     let fragment = create(&mut w, &AnyView, &Value::Str("hello".into())).unwrap();
     let d = encode_delta(&Delta { nonce: [1; 16], fragment }, &writer_ctx(form, Kind::Content, at, author, 1, 2), None).unwrap();
-    let mut b = CommitBuilder::new(Kind::Content, at, author, osis_commit::Path::through(Tid::from_bytes([2; 15])), form);
-    b.aspects.push(AspectWrite::new(Tid::from_bytes([3; 15]), Ak::new("app:title.0").unwrap(), 1, 2, d));
+    let mut b = CommitBuilder::new(Kind::Content, at, author, osis_commit::Path::through(Tid::from_bytes([2; 24])), form);
+    b.aspects.push(AspectWrite::new(Tid::from_bytes([3; 24]), Ak::new("app:title.0").unwrap(), 1, 2, d));
     let key = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]));
     let c = b.build(&key, &|_: &Tid| Some(osis_crypto::Secret32::from_bytes([1; 32])), &mut MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit;
     assert_budget("minimal content commit plaintext", c.encode().len(), 350);

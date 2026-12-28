@@ -18,7 +18,7 @@ fn list_struct_warning() {
 // collision is a codegen error, not a duplicate item in the generated module.
 #[test]
 fn colliding_constant_names_refused() {
-    for (a, b) in [("a:b_c.0", "a_b:c.0"), ("x:y.1", "x:y_v1.0"), ("a:b_c.0", "a_b:c+.0"), (":AAAAAAAAAAAAAAAAAAAA:x:y.0", "x:y^.0"), ("t:schema.0", "t:z.0")] {
+    for (a, b) in [("a:b_c.0", "a_b:c.0"), ("x:y.1", "x:y_v1.0"), ("a:b_c.0", "a_b:c+.0"), (":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:y.0", "x:y^.0"), ("t:schema.0", "t:z.0")] {
         let d = |k: &str| format!("{}aspect {k}: int", if k.contains('+') { "ephemeral " } else if k.contains('^') { "admin " } else { "" });
         let src = format!("revision 1;\n{};\n{};\n", d(a), d(b));
         let s = parse("c.osis", &src).unwrap();

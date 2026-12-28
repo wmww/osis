@@ -512,7 +512,7 @@ impl World {
         let now = self.now();
         let (t, src, lo) = if skew > 0 {
             self.fresh += 1;
-            let mut b = [0xee; 15];
+            let mut b = [0xee; 24];
             b[..8].copy_from_slice(&self.fresh.to_le_bytes());
             let floor = st.reset().map_or(0, |x| (x.ts.to_u64() >> 16) + 1);
             // below the clock (a node's clock is above every stamp it holds, §2.2)

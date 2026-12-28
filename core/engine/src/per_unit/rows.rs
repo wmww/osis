@@ -92,7 +92,7 @@ impl Engine {
         let r = &self.core.units.rows;
         r.fates.unfollow(c);
         r.units.unfollow(c);
-        r.bodies.unfollow_from(&(*c, Unit::thing(Tid::from_bytes([0; 15]))), |k| k.0 == *c);
+        r.bodies.unfollow_from(&(*c, Unit::thing(Tid::from_bytes([0; 24]))), |k| k.0 == *c);
     }
 
     fn held_fate_now(&mut self, c: &CommitId) -> Result<Option<HeldFate>> {

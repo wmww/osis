@@ -12,7 +12,7 @@ use osis_schema::core_types::{SealId, Keys, Secrets};
 use std::sync::Arc;
 
 pub fn tid(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
+    Tid::from_bytes([n; 24])
 }
 pub fn thing(n: u8) -> Actor {
     Actor::Thing(tid(n))

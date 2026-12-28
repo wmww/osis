@@ -201,7 +201,7 @@ enum Bytes {
 }
 
 /// Stands in a written value for the thing its part names (`Part::to`).
-const NOBODY: Tid = Tid::from_bytes([0xff; 15]);
+const NOBODY: Tid = Tid::from_bytes([0xff; 24]);
 
 /// `v` with its strongs to `NOBODY` to `t`.
 fn linked(v: Value, t: Tid) -> Value {

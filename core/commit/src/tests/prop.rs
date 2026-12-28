@@ -14,7 +14,7 @@ fn purge_by() -> impl Strategy<Value = PurgeBy> {
 }
 
 fn tid() -> impl Strategy<Value = Tid> {
-    any::<[u8; 15]>().prop_map(Tid::from_bytes)
+    any::<[u8; 24]>().prop_map(Tid::from_bytes)
 }
 
 fn aspect() -> impl Strategy<Value = AspectEntry> {

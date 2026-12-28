@@ -20,7 +20,7 @@ pub fn seed() -> VecFile {
             .with("actor-keys", hex(&encode(&a.keys().to_value())))
             .with("id", hex(&a.id().0)),
     );
-    let (tid, derived) = (Tid::from_bytes([0x01; 15]), Tid::from_bytes([0x02; 15]));
+    let (tid, derived) = (Tid::from_bytes([0x01; 24]), Tid::from_bytes([0x02; 24]));
     let k = ReadKey::new(seed.clone());
     let d = k.derive(&derived);
     cases.push(

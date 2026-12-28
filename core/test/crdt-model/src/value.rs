@@ -15,8 +15,8 @@ pub enum Value {
     Float(u64),
     Str(String),
     Bytes(Vec<u8>),
-    Strong([u8; 15]),
-    Weak([u8; 15]),
+    Strong([u8; 24]),
+    Weak([u8; 24]),
     List(Vec<Value>),
     /// Sorted by canonical key bytes, unique keys. Structs are maps with int keys.
     Map(Vec<(Value, Value)>),
@@ -99,7 +99,7 @@ impl Value {
                 Value::Map(kv)
             }
             Item::Tag(t @ (TAG_STRONG | TAG_WEAK), b) => match &**b {
-                Item::Bytes(x) if x.len() == 15 => {
+                Item::Bytes(x) if x.len() == 24 => {
                     let x = x[..].try_into().unwrap();
                     if *t == TAG_STRONG { Value::Strong(x) } else { Value::Weak(x) }
                 }

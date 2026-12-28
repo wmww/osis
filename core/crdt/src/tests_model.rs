@@ -77,7 +77,7 @@ fn pick<T: Clone>(r: &mut Rng, xs: &[T]) -> T {
     xs[r.below(xs.len())].clone()
 }
 
-/// Writer sources: nodes' sessions, sessions of one node beside others' (31-byte `Source`, order
+/// Writer sources: nodes' sessions, sessions of one node beside others' (40-byte `Source`, order
 /// by tid then nonce, §2.1), or commit form (own source sorting below the other commits, §3.3).
 fn sources(r: &mut Rng, n: usize) -> Vec<MSource> {
     match r.below(3) {

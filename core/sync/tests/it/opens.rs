@@ -24,7 +24,7 @@ type Counted = BTreeMap<BTreeSet<KeyActorId>, BTreeMap<Actor, Role>>;
 type Held = BTreeMap<Tid, BTreeMap<u8, Write>>;
 
 fn t(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
+    Tid::from_bytes([n; 24])
 }
 
 /// Node `n`'s node root, and its key actor.
@@ -208,7 +208,7 @@ impl Holds for Facts {
             let Value::List(v) = v else { panic!("no write") };
             let bytes = |i: usize| v[i].as_bytes().unwrap().to_vec();
             let actor = match bytes(2) {
-                b if b.len() == 15 => Actor::Thing(Tid::from_bytes(b.try_into().unwrap())),
+                b if b.len() == 24 => Actor::Thing(Tid::from_bytes(b.try_into().unwrap())),
                 b => Actor::Key(KeyActorId(b.try_into().unwrap())),
             };
             let role = [None, Some(Role::Sync), Some(Role::Read), Some(Role::Write), Some(Role::Admin)][v[3].as_uint().unwrap() as usize];

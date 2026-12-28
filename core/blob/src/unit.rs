@@ -94,7 +94,7 @@ mod tests {
     // a row's unit reads back from exactly its bytes
     #[test]
     fn row_bytes() {
-        for u in [Unit::thing(Tid::from_bytes([1; 15])), Unit::kept(Tid::from_bytes([1; 15])), Unit::permissions(Tid::from_bytes([1; 15]))] {
+        for u in [Unit::thing(Tid::from_bytes([1; 24])), Unit::kept(Tid::from_bytes([1; 24])), Unit::permissions(Tid::from_bytes([1; 24]))] {
             assert_eq!(Unit::from_bytes(&u.to_bytes()), Some(u));
         }
         for b in [vec![1; UNIT_LEN - 1], vec![0; UNIT_LEN + 1], vec![3; UNIT_LEN]] {

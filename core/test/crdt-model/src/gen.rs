@@ -89,7 +89,7 @@ pub fn random_value(r: &mut Rng, ty: &Ty, depth: u32) -> Value {
 /// A set element: a register set holds a reference half the time.
 fn elem_value(r: &mut Rng, et: &Ty, depth: u32) -> Value {
     if matches!(et, Ty::Register) && r.chance(1, 2) {
-        let t = [r.below(3) as u8; 15];
+        let t = [r.below(3) as u8; 24];
         return if r.chance(1, 2) { Value::Strong(t) } else { Value::Weak(t) };
     }
     random_value(r, et, depth)

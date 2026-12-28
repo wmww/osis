@@ -11,9 +11,9 @@ use osis_sync::leave::{Ground, Leave};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn tid(i: u8) -> Tid {
-    let mut b = [0u8; 15];
+    let mut b = [0u8; 24];
     b[0] = i;
-    b[14] = 0x55;
+    b[23] = 0x55;
     Tid::from_bytes(b)
 }
 

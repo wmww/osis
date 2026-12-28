@@ -168,7 +168,7 @@ fn exit_codes_plan_cli_6() {
     // 3: absent, unknown thing; a failure always says why
     let o = s.call(&["get", &t, "a:b.0"], "");
     assert_eq!((o.code, o.err.trim_end()), (3, format!("error: absent: a:b.0 of {t}").as_str()));
-    let other = "osis://AAAAAAAAAAAAAAAAAAAA";
+    let other = "osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     assert_eq!(s.code(&["set", other, "a:b.0", "1"]), 3);
     // 7: invalid (role aspects are written only through sharing calls)
     assert_eq!(s.code(&["set", &t, "roles.0", "{}"]), 7);
@@ -346,7 +346,7 @@ fn write_script_atomic_plan_cli_4() {
     assert_eq!(s.ok(&["get", &n, "note:title.0"]).line(), "\"a b\"");
     assert_eq!(s.ok(&["get", &n, "note:m.0", "[\"k\"]"]).line(), format!("[weak({n}), weak({})]", s.me()));
     // the third line fails: nothing of the script is committed
-    let bad = format!("create --as x a:b.0 1\nset {n} a:c.0 2\nset osis://AAAAAAAAAAAAAAAAAAAA a:b.0 1\n");
+    let bad = format!("create --as x a:b.0 1\nset {n} a:c.0 2\nset osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA a:b.0 1\n");
     let o = s.call(&["write"], &bad);
     assert_eq!(o.code, 3, "{}", o.err);
     assert_eq!(s.code(&["get", &n, "a:c.0"]), 3);

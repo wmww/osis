@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// `v` with `y` put for `x` wherever it is.
 pub fn swap(v: &Value, x: &[u8], y: &[u8]) -> Value {
     let go = |v: &Value| swap(v, x, y);
-    let tid = |t: &Tid| Tid::from_bytes(<[u8; 15]>::try_from(if t.as_bytes()[..] == *x { y } else { &t.as_bytes()[..] }).unwrap());
+    let tid = |t: &Tid| Tid::from_bytes(<[u8; 24]>::try_from(if t.as_bytes()[..] == *x { y } else { &t.as_bytes()[..] }).unwrap());
     match v {
         Value::Bytes(b) if b == x => Value::Bytes(y.to_vec()),
         Value::Strong(t) => Value::Strong(tid(t)),

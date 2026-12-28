@@ -35,7 +35,7 @@ int    := "-"? digits                          (i64; no leading zeros)
 float  := "-"? digits ("." digits)? (("e"|"E") ("+"|"-")? digits)?  with "." or exponent
         | "NaN" | "Infinity" | "-Infinity"     (printer: Rust's shortest round-trip form; -0.0)
 ref    := ("strong" | "weak") "(" target ")"  |  target (input only, where the type is strong or weak)
-target := tid | alias                          tid := "osis://" 20 base64url chars
+target := tid | alias                          tid := "osis://" 32 base64url chars
 list   := "[" (value ","?)* "]"                set := "#{" (value ","?)* "}"
 map    := "{" (key ":" value ","?)* "}"        key := value | field-name (typed struct) | "name"
 enum   := "#" (u64 | case-name) ("(" value ")")?

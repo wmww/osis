@@ -8,7 +8,7 @@ use osis_crypto::{Secret32, SigningSecret, delta_hash};
 
 pub(crate) fn sec(tag: u8, tid: &Tid) -> Secret32 {
     let mut b = [tag; 32];
-    b[..15].copy_from_slice(tid.as_bytes());
+    b[..24].copy_from_slice(tid.as_bytes());
     Secret32::from_bytes(b)
 }
 

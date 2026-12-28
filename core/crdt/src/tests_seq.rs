@@ -410,13 +410,13 @@ fn rejects_bad_runs() {
     // a flag write off the delta stamp
     bad(text_with(vec![run(i(1), 1, l(vec![]), l(vec![]), vec![], vec![l(vec![i(0), i(0), l(vec![i(0), i(4)]), Value::Bool(true)])])]));
     // a run carrying no write, in any delta
-    let srcs = || vec![sess_value(osis_base::Tid::from_bytes([9; 15]))];
+    let srcs = || vec![sess_value(osis_base::Tid::from_bytes([9; 24]))];
     let m = crate::MAX_RUN as i64;
     let bare = text_with(vec![run(l(vec![i(1), i(1)]), m, l(vec![]), l(vec![]), vec![], vec![])]);
     rejects(&delta(srcs(), vec![], bare.clone()), &wcx(), ErrorClass::BadInput);
     rejects(&delta(srcs(), vec![], bare), &snap_cx(), ErrorClass::BadInput);
     // a segment's commit has the run's source
-    let (a, b) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
+    let (a, b) = (osis_base::Tid::from_bytes([1; 24]), osis_base::Tid::from_bytes([2; 24]));
     let commits = vec![l(vec![i(1), i(10), i(0), i(1)]), l(vec![i(2), i(10), i(0), i(1)])];
     let segment_of = |ci: i64| {
         let r = run(l(vec![i(1), i(1)]), 1, l(vec![i(0), l(vec![l(vec![i(ci), i(1)])])]), s("a"), vec![], vec![]);
@@ -430,7 +430,7 @@ fn rejects_bad_runs() {
     let f = text_with(vec![run(l(vec![i(1), i(1)]), 1, created(1), s("a"), vec![], vec![])]);
     rejects(&delta(vec![l(vec![i(0), i(3)])], vec![], f), &wcx(), ErrorClass::BadInput);
     let f = text_with(vec![run(i(3), 1, l(vec![l(vec![i(2), i(1)]), l(vec![l(vec![i(0), i(1)])])]), s("q"), vec![], vec![])]);
-    decode_delta(&delta(vec![sess_value(osis_base::Tid::from_bytes([9; 15])), l(vec![i(1), i(4)])], vec![], f), &wcx(), &mut Interner::new(), None).unwrap();
+    decode_delta(&delta(vec![sess_value(osis_base::Tid::from_bytes([9; 24])), l(vec![i(1), i(4)])], vec![], f), &wcx(), &mut Interner::new(), None).unwrap();
     // runs that overlap (the second starts inside the first, or lies within it), in a snapshot
     // of a typed text that decodes with one run
     let Value::List(mut top) = osis_base::decode(&snapshot_bytes(&typed("abcde").1), &osis_base::Limits::DEFAULT).unwrap() else { panic!("snapshot") };
@@ -684,8 +684,8 @@ fn snapshot_runs_decode_to_ranges() {
     let deleted = deleted_text();
     assert_eq!(records(&deleted), crate::MAX_RUN as usize - 1, "a range write splits nothing into a per-element state");
     let bytes = snapshot_bytes(&deleted);
-    // 138 bytes, 66 of them its two session sources
-    assert!(bytes.len() < 144, "{} bytes", bytes.len());
+    // 156 bytes, 84 of them its two session sources
+    assert!(bytes.len() < 162, "{} bytes", bytes.len());
     let back = decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), None).unwrap().fragment;
     assert_eq!(records(&back), 1);
     assert_eq!(back, as_carried(&deleted));
@@ -1174,5 +1174,5 @@ fn a_writers_delta_holds_any_number_of_bare_elements() {
     let m = crate::MAX_RUN as i64;
     let flag = || vec![l(vec![i(0), i(m - 1), i(0), Value::Bool(true)])];
     let runs = text_with((0..65).map(|j| run(l(vec![i(1), i(1 + j * m)]), m, l(vec![]), l(vec![]), vec![], flag())).collect());
-    decode_delta(&delta(vec![sess_value(osis_base::Tid::from_bytes([9; 15]))], vec![], runs), &wcx(), &mut Interner::new(), None).expect("a long delete decodes");
+    decode_delta(&delta(vec![sess_value(osis_base::Tid::from_bytes([9; 24]))], vec![], runs), &wcx(), &mut Interner::new(), None).expect("a long delete decodes");
 }

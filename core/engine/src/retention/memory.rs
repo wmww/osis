@@ -411,7 +411,7 @@ mod tests {
     use osis_crdt::{AnyView, DeltaBuilder, Fragment, Op, PathOp, PathSeg, Session, Source, Writer};
 
     fn src(n: u8) -> Source {
-        Source::session(Session { node: Tid::from_bytes([n; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
+        Source::session(Session { node: Tid::from_bytes([n; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
     }
 
     /// `n`'s delta of `op` at `path` over `st`, stamped `ts`.

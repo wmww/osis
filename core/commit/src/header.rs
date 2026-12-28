@@ -630,10 +630,10 @@ impl Signed {
 
 // About the fewest bytes an item takes: what a list reserves for by its count, so a count the bytes
 // cannot pay for reserves nothing. A wrong value only costs a reallocation.
-const MIN_THING_PARTS: usize = 58;
-const MIN_PURGE: usize = 20;
+const MIN_THING_PARTS: usize = 68;
+const MIN_PURGE: usize = 30;
 const MIN_ID: usize = 33;
-const MIN_ACTOR: usize = 16;
+const MIN_ACTOR: usize = 26;
 
 /// An array of items in strictly ascending bytes, a rule every list of a header keeps. So a repeated
 /// chunk of a list ends the read where it starts.
@@ -749,7 +749,7 @@ fn read_purge(r: &mut Reader<'_>) -> Result<PurgeItem, Error> {
             let ts = Ts::from_u64(r.uint()?).ok_or(Error::Malformed("purge ts"))?;
             let b = r.bytes()?;
             let src = match b.len() {
-                31 => osis_crdt::Source::session(osis_crdt::Session::from_bytes(b.try_into().map_err(|_| Error::Malformed("purge source"))?)),
+                osis_crdt::SESSION_LEN => osis_crdt::Source::session(osis_crdt::Session::from_bytes(b.try_into().map_err(|_| Error::Malformed("purge source"))?)),
                 32 => osis_crdt::Source::commit(CommitId(b.try_into().map_err(|_| Error::Malformed("purge source"))?)),
                 _ => return Err(Error::Malformed("purge source")),
             };

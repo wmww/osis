@@ -148,7 +148,7 @@ impl Form for Duration {
     }
 }
 
-/// A tid in a structure (spec/wire.md §1): a 15-byte byte string.
+/// A tid in a structure (spec/wire.md §1): a 24-byte byte string.
 impl Form for Tid {
     fn to_wire(&self) -> Value {
         Value::bytes(self.as_bytes())

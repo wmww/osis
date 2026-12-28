@@ -9,6 +9,6 @@ fuzz_target!(|data: &[u8]| {
     let Ok(v) = decode(data, &Limits::DEFAULT) else { return };
     if let Some(r) = CreationRecord::from_value(&v) {
         assert_eq!(r.to_value(), v);
-        assert_eq!(&hash::hash(&encode(&v))[..15], r.tid().as_bytes());
+        assert_eq!(&hash::hash(&encode(&v))[..24], r.tid().as_bytes());
     }
 });

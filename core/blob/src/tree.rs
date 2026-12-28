@@ -488,11 +488,11 @@ mod tests {
         use osis_crdt::{AnyView, CounterRange, DeltaCtx, DeltaKind, Frontiers, Interner, Snapshot, Source, Writer, create, decode_snapshot, encode_snapshot};
         use osis_base::{Tid, Ts};
         let ts = Ts::from_u64(1 << 40).unwrap();
-        let own = Source::session(osis_crdt::Session { node: Tid::from_bytes([5; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] });
+        let own = Source::session(osis_crdt::Session { node: Tid::from_bytes([5; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] });
         let elems: osis_base::ValueSet = (0..20_000).map(|i| Value::Str(format!("element {i}"))).collect();
         let fragment = create(&mut Writer::new(ts, own.clone(), 1), &AnyView, &Value::Set(elems)).unwrap();
         let snap = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [0; 16], fragment, frontiers: Frontiers::default() };
-        let cx = DeltaCtx { ts, own: Source::session(osis_crdt::Session { node: Tid::from_bytes([250; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
+        let cx = DeltaCtx { ts, own: Source::session(osis_crdt::Session { node: Tid::from_bytes([250; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
         let f = framing();
         let mut store = MemoryBlobs::default();
         let mut rng = SeededRng::from_u64(0);

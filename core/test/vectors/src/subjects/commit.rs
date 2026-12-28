@@ -16,10 +16,10 @@ fn dedup(_: &Tid) -> Option<Secret32> {
     Some(s32(0x30))
 }
 
-const AUTHOR: Tid = Tid::from_bytes([0x21; 15]);
+const AUTHOR: Tid = Tid::from_bytes([0x21; 24]);
 /// The thing the content commits' paths list (spec/wire.md §4 field 2).
-const LISTED: Tid = Tid::from_bytes([0x22; 15]);
-const THING: Tid = Tid::from_bytes([0x23; 15]);
+const LISTED: Tid = Tid::from_bytes([0x22; 24]);
+const THING: Tid = Tid::from_bytes([0x23; 24]);
 const BLIND: [u8; 16] = [0x34; 16];
 /// The author's session nonce (spec/crdt.md §2.1).
 const NONCE: [u8; osis_crdt::SESSION_NONCE_LEN] = [0x28; osis_crdt::SESSION_NONCE_LEN];
@@ -52,7 +52,7 @@ fn core_delta(ak: &str, form: Form, kind: Kind, at: Ts, lo: u64, v: Value, nonce
 /// A `roles.0` value granting `role` (an enum case id) to the tid of bytes `m`.
 fn grant(m: u8, role: u64) -> Value {
     let grant = Value::Map([(Value::Int(0), Value::Enum(role, None))].into_iter().collect());
-    Value::Map([(Value::Weak(Tid::from_bytes([m; 15])), grant)].into_iter().collect())
+    Value::Map([(Value::Weak(Tid::from_bytes([m; 24])), grant)].into_iter().collect())
 }
 
 fn built(b: CommitBuilder) -> CommitBlob {
@@ -283,13 +283,13 @@ fn more_accepted() -> Vec<Record> {
 /// randomness is the header blind.
 fn several_things() -> Vec<Record> {
     let at = ts(1_700_000_005_000);
-    let other = Tid::from_bytes([0x24; 15]);
+    let other = Tid::from_bytes([0x24; 24]);
     let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
     for (i, t) in [THING, other].into_iter().enumerate() {
         b.aspects.push(AspectWrite::new(t, Ak::new("app:title.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str(format!("t{i}")), 12 + i as u8)));
     }
     let key = SigningSecret::from_seed(&s32(0x35));
-    let roles = [(THING, s32(0x3a), vec![LISTED], 0), (other, s32(0x3b), vec![Tid::from_bytes([0x26; 15]), LISTED], 0b100)];
+    let roles = [(THING, s32(0x3a), vec![LISTED], 0), (other, s32(0x3b), vec![Tid::from_bytes([0x26; 24]), LISTED], 0b100)];
     let mut out = Vec::new();
     for split in [false, true] {
         let mut b = b.clone();

@@ -26,8 +26,8 @@ proptest! {
 // ---- negative tests (§2.3, §3.3)
 
 fn tid(n: u8) -> Tid {
-    let mut b = [0u8; 15];
-    b[14] = n;
+    let mut b = [0u8; 24];
+    b[23] = n;
     Tid::from_bytes(b)
 }
 
@@ -101,8 +101,8 @@ fn writer_delta_rejections() {
         ("a stamp below lo", reg(l(vec![i(0), i(2)])), bad, ""),
         ("an own element dot at hi", one(elem(i(6), 1)), bad, ""),
         ("unsorted elements", delta(vec![], vec![], set_with(vec![elem(i(4), 1), elem(i(3), 2)])), bad, ""),
-        ("a bare tid source", delta(vec![Value::Bytes(vec![9; 15])], vec![], set_with(vec![elem(i(3), 1)])), bad, "source length"),
-        ("a source twice", delta(vec![Value::Bytes(vec![9; 31]), Value::Bytes(vec![9; 31])], vec![], set_with(vec![elem(i(3), 1)])), bad, "repeated"),
+        ("a bare tid source", delta(vec![Value::Bytes(vec![9; 24])], vec![], set_with(vec![elem(i(3), 1)])), bad, "source length"),
+        ("a source twice", delta(vec![Value::Bytes(vec![9; 40]), Value::Bytes(vec![9; 40])], vec![], set_with(vec![elem(i(3), 1)])), bad, "repeated"),
         ("the own source repeated", delta(vec![sess_value(tid(1))], vec![], set_with(vec![elem(i(3), 1)])), bad, ""),
         ("a bad nonce", osis_base::encode(&l(vec![Value::Bytes(vec![0; 15]), l(vec![]), l(vec![]), set_with(vec![])])), bad, ""),
         ("a foreign stamp", delta(vec![sess_value(tid(9))], vec![l(vec![i(1), i(1), i(0), i(1)])], l(vec![i(0), l(vec![]), i(1), i(1)])), bad, "foreign stamps"),
@@ -327,7 +327,7 @@ fn snap_facts(more_src: Vec<Value>, more_commits: Vec<Value>, f: Value, facts: O
     let srcs = [vec![sess_value(tid(1))], more_src].concat();
     let commits = [vec![l(vec![i(1), i(5), i(0), i(3)])], more_commits].concat();
     // one frontier entry per session source of the table (§8), claiming nothing
-    let fr: Vec<Value> = srcs.iter().enumerate().filter(|(_, s)| matches!(s, Value::Bytes(b) if b.len() == 15 || b.len() == 31)).map(|(k, _)| l(vec![i(k as i64 + 1), i(0)])).collect();
+    let fr: Vec<Value> = srcs.iter().enumerate().filter(|(_, s)| matches!(s, Value::Bytes(b) if b.len() == 24 || b.len() == 40)).map(|(k, _)| l(vec![i(k as i64 + 1), i(0)])).collect();
     let commits = l(commits);
     let facts = facts.unwrap_or_else(|| crate::testutil::narrowest_facts(&commits));
     let b = osis_base::encode(&l(vec![Value::Bytes(vec![0; 16]), l(srcs), commits, f, l(fr), l(vec![]), facts]));

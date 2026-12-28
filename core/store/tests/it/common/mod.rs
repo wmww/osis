@@ -14,7 +14,7 @@ pub fn cfg() -> StoreConfig {
 }
 
 pub fn tid(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
+    Tid::from_bytes([n; 24])
 }
 
 pub fn ak(s: &str) -> Ak {

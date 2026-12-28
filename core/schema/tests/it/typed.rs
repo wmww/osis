@@ -188,9 +188,9 @@ fn arb(schema: &Schema, ty: &Type, depth: u32) -> BoxedStrategy<Value> {
             Type::Bool => any::<bool>().prop_map(Value::Bool).boxed(),
             Type::Int => any::<i64>().prop_map(Value::Int).boxed(),
             Type::Float => any::<f64>().prop_map(Value::float).boxed(),
-            Type::Strong => any::<[u8; 15]>().prop_map(|b| Value::Strong(Tid::from_bytes(b))).boxed(),
-            Type::Weak => any::<[u8; 15]>().prop_map(|b| Value::Weak(Tid::from_bytes(b))).boxed(),
-            Type::Ref => (any::<bool>(), any::<[u8; 15]>()).prop_map(|(s, b)| if s { Value::Strong(Tid::from_bytes(b)) } else { Value::Weak(Tid::from_bytes(b)) }).boxed(),
+            Type::Strong => any::<[u8; 24]>().prop_map(|b| Value::Strong(Tid::from_bytes(b))).boxed(),
+            Type::Weak => any::<[u8; 24]>().prop_map(|b| Value::Weak(Tid::from_bytes(b))).boxed(),
+            Type::Ref => (any::<bool>(), any::<[u8; 24]>()).prop_map(|(s, b)| if s { Value::Strong(Tid::from_bytes(b)) } else { Value::Weak(Tid::from_bytes(b)) }).boxed(),
             _ => any::<i64>().prop_map(Value::Int).boxed(),
         }
     };
@@ -271,9 +271,9 @@ aspect n:a.0: struct { tids 0: set<weak>, ints 1: set<int>, roles 2: set<role>, 
         (3, set(link.clone()), true),
         (4, set(link.clone()), true),
         (4, set(st(&[(0, link.clone()), (1, s("x"))])), false),
-        (4, set(st(&[(0, Value::Weak(Tid::from_bytes([1; 15]))), (1, link.clone())])), true),
+        (4, set(st(&[(0, Value::Weak(Tid::from_bytes([1; 24]))), (1, link.clone())])), true),
         (5, map(link.clone(), s("x")), false),
-        (5, map(Value::Weak(Tid::from_bytes([1; 15])), link.clone()), true),
+        (5, map(Value::Weak(Tid::from_bytes([1; 24])), link.clone()), true),
         (6, map(link.clone(), Value::Int(1)), true),
         (6, map(s("k"), link.clone()), false),
         (7, link.clone(), false),
@@ -304,7 +304,7 @@ aspect n:a.0: struct { tids 0: set<weak>, r 1: role, free 2: any, n 3: counter<i
     let view = Schema::view(&sc, "n:a.0").unwrap();
     let ts = osis_base::Ts::make(osis_base::Time(1), 0).unwrap();
     let w = || Writer::new(ts, Source::commit(osis_base::CommitId([0; 32])), 1);
-    let tid = Value::Weak(Tid::from_bytes([1; 15]));
+    let tid = Value::Weak(Tid::from_bytes([1; 24]));
     let set = |v: Value| Value::Set([v].into_iter().collect());
     let cases = [
         (st(&[(0, set(tid.clone()))]), true),

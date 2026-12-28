@@ -119,7 +119,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
 #[test]
 fn a_bare_name_learns_what_a_random_tid_learns() {
     let (mut w, s) = held();
-    let random = Tid::from_bytes([0x9d; 15]);
+    let random = Tid::from_bytes([0x9d; 24]);
     // a unit is named on the wire by its kind and its thing's address
     let names = |t: Tid| [osis_blob::Unit::thing(t), osis_blob::Unit::kept(t)].map(|u| format!("{:?}", u.name()));
     let mask = |v: &[Msg]| {

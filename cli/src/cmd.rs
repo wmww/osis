@@ -1452,7 +1452,7 @@ mod tests {
         use osis::core::NotificationKind as K;
         let db = osis::internals::create(osis::internals::Opening::memory()).unwrap();
         let key = db.aspect_key("notification~0").ok();
-        let (a, b) = (db.node(), osis::Tid::from_bytes([7; 15]));
+        let (a, b) = (db.node(), osis::Tid::from_bytes([7; 24]));
         let kind = K::NotHeld(osis::core::NotHeld { thing: osis::Weak(a), target: osis::Weak(b) });
         let n = osis::core::Notification { kind: Some(kind), message: "m".into(), details: String::new(), count: 1, first: osis::Time(0), last: osis::Time(0) };
         let line = super::notification_line(&n, key.as_ref(), false);
@@ -1504,7 +1504,7 @@ mod tests {
     // both forms.
     #[test]
     fn status_shows_not_taking_notes_api() {
-        let g = osis::Tid::from_bytes([7; 15]);
+        let g = osis::Tid::from_bytes([7; 24]);
         let mut s = osis::Status::default();
         s.things.insert(g, osis::ThingSync { state: osis::SyncState::Syncing, not_taking: 2, stranded_by: Default::default() });
         let (l, j) = super::status_out(&s);

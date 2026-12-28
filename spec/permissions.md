@@ -21,7 +21,7 @@ Which grants count, and since when, is spec/validity.md's. This section says wha
 Only an actor is granted a role.
 - **Thing actor**: a thing that was made an actor and has not closed (§1.5).
 - **Key actor**: a signing key and a KEM key from one seed (spec/crypto.md §3), named by its **ID**, the hash of both. It is no thing: it has no aspects and no grants on it, and never changes. It signs commits. Its public keys stand in each grant to it, and in the creation record of a thing minted with it.
-- **The public**: every party, named by the **zero tid**, 15 zero bytes, which no creation record hashes to. Nothing signs as it, no path lists it and nothing has a role on it.
+- **The public**: every party, named by the **zero tid**, 24 zero bytes, which no creation record hashes to. Nothing signs as it, no path lists it and nothing has a role on it.
 - A **node** has one key actor of its own, with which it minted its node root (spec/sync-set.md §1), and that of each link it is redeeming (spec/links.md §2). Its **own things** are those its key actors hold grants on. Its role on a thing is the best that one of its key actors has (§1.7).
 
 ### 1.2 Roles

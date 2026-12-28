@@ -253,8 +253,8 @@ pub(crate) mod tests {
     pub(crate) fn link() -> ShareLink {
         ShareLink {
             seed: Secret32::from_bytes([1; 32]),
-            target: Tid::from_bytes([2; 15]),
-            k: Tid::from_bytes([3; 15]),
+            target: Tid::from_bytes([2; 24]),
+            k: Tid::from_bytes([3; 24]),
             peers: vec![DialHint { dialable: [6; 32], urls: vec!["quic://example.org:4040".into()] }],
             until: Some(Time(1_900_000_000_000)),
             single_use: true,

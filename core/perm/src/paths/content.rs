@@ -143,7 +143,7 @@ impl Store for MemStore {
     fn of_commit(&self, c: &CommitId, on: Option<&Tid>) -> Vec<WriteId> {
         match on {
             Some(on) => self.by_commit_on.get(&(*c, *on)).into_iter().flatten().copied().collect(),
-            None => self.by_commit_on.range((*c, Tid::from_bytes([0; 15]))..).take_while(|(k, _)| k.0 == *c).flat_map(|(_, v)| v.into_iter().copied()).collect(),
+            None => self.by_commit_on.range((*c, Tid::from_bytes([0; 24]))..).take_while(|(k, _)| k.0 == *c).flat_map(|(_, v)| v.into_iter().copied()).collect(),
         }
     }
     fn carrying(&self, c: &CommitId) -> Vec<WriteId> {

@@ -102,6 +102,6 @@ pub use state::SlotRef;
 pub use seq::{Anchor, Seq, SeqContent, SeqElem};
 pub use seq_diff::changes;
 pub use seq_place::{PlaceBlock, PlaceDiff, PlaceMisses, PlaceRow, PlaceTop, SeqPlace};
-pub use stamp::{CounterRange, Dot, Interner, SESSION_NONCE_LEN, Session, Source, SourceKind, Stamp};
+pub use stamp::{CounterRange, Dot, Interner, SESSION_LEN, SESSION_NONCE_LEN, Session, Source, SourceKind, Stamp};
 pub use view::{AnyView, View};
 pub use wire::{Dec, Delta, DeltaCtx, DeltaKind, Enc, Fact, Facts, Frontiers, fact_source, MAX_RUN, NONCE_LEN, Snapshot};

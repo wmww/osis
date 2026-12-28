@@ -148,9 +148,9 @@ mod tests {
     // made once for every clone, and a key actor is named by both its keys
     #[test]
     fn derivations() {
-        let (t1, t2) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
+        let (t1, t2) = (Tid::from_bytes([1; 24]), Tid::from_bytes([2; 24]));
         let k = read(5);
-        assert_eq!(*k.derive(&t1).secret().expose(), *kdf("thing read", &[5; 32], &[1; 15]).expose());
+        assert_eq!(*k.derive(&t1).secret().expose(), *kdf("thing read", &[5; 32], &[1; 24]).expose());
         assert_ne!(k.derive(&t1), k.derive(&t2));
         assert_ne!(k.check(&t1), k.check(&t2));
         assert_ne!(k.check(&t1), read(6).check(&t1));

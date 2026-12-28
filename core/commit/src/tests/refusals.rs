@@ -307,10 +307,10 @@ fn header_fields() {
         read(&f)
     };
     let base = [me, Value::Str("a.0".into()), int(1 << 20)];
-    for n in [31, 32] {
+    for n in [osis_crdt::SESSION_LEN, 32] {
         purge(&[&base[..], &[bytes(n)]].concat()).unwrap();
     }
-    assert_eq!(purge(&[&base[..], &[bytes(30)]].concat()), Err(Malformed("purge source")));
+    assert_eq!(purge(&[&base[..], &[bytes(31)]].concat()), Err(Malformed("purge source")));
     assert_eq!(purge(&base[..1]), Err(Malformed("purge item arity")));
 }
 

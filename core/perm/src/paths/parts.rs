@@ -44,7 +44,7 @@ pub struct Key {
 impl Key {
     /// The start of `ts` (spec/validity.md §2.1 Position): before every part at that `ts`.
     pub fn start(ts: Ts) -> Key {
-        Key { ts, author: Tid::from_bytes([0; 15]), commit: CommitId([0; 32]), part: 0 }
+        Key { ts, author: Tid::from_bytes([0; 24]), commit: CommitId([0; 32]), part: 0 }
     }
     /// Before every part of its commit.
     pub(super) fn first(self) -> Key {
@@ -57,9 +57,9 @@ impl Key {
 }
 
 /// Before every part.
-pub(super) const FIRST: Key = Key { ts: Ts::ZERO, author: Tid::from_bytes([0; 15]), commit: CommitId([0; 32]), part: 0 };
+pub(super) const FIRST: Key = Key { ts: Ts::ZERO, author: Tid::from_bytes([0; 24]), commit: CommitId([0; 32]), part: 0 };
 /// After every part.
-pub(super) const END: Key = Key { ts: Ts::MAX, author: Tid::from_bytes([0xff; 15]), commit: CommitId([0xff; 32]), part: u32::MAX };
+pub(super) const END: Key = Key { ts: Ts::MAX, author: Tid::from_bytes([0xff; 24]), commit: CommitId([0xff; 32]), part: u32::MAX };
 
 /// What an act needs of one grant it rests on (spec/validity.md §1.3).
 #[derive(Clone, Copy, Debug)]
@@ -123,7 +123,7 @@ pub(super) struct Item {
 
 impl Item {
     fn nil() -> Item {
-        let none = Tid::from_bytes([0; 15]);
+        let none = Tid::from_bytes([0; 24]);
         Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, on: none, e: E::MAX, value: None, list: None, vouch: None, hops: vec![], well: false, leave: false, close: false, make: false, under: vec![], could: false }
     }
     pub fn ts(&self) -> Ts {
@@ -245,7 +245,7 @@ pub(super) struct Parts {
 
 impl Parts {
     pub fn new(records: &BTreeMap<Tid, Actor>) -> Parts {
-        let nil = GrantInfo { name: (Actor::Thing(Tid::from_bytes([0; 15])), Tid::from_bytes([0; 15])), record: false, close: false, closer: None, on: Set::new(), resting: Set::new(), could: Set::new(), makes: Set::new() };
+        let nil = GrantInfo { name: (Actor::Thing(Tid::from_bytes([0; 24])), Tid::from_bytes([0; 24])), record: false, close: false, closer: None, on: Set::new(), resting: Set::new(), could: Set::new(), makes: Set::new() };
         let mut w = Parts { records: Records::default(), grants: Tab::new(nil), held_by: SetMap::default(), firsts_made: Set::new(), closes: Set::new(), grant_ids: Map::new(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), commits: Map::new(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), due: Due::default() };
         for (t, a) in records {
             w.records.set(*t, Some(*a));

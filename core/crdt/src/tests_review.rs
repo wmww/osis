@@ -118,7 +118,7 @@ fn scx() -> DeltaCtx {
 /// commit (index 1: source 1 at wall 5, its frontier 0) stamps the elements' resets.
 fn snapshot_with(elems: Value) -> Vec<u8> {
     let l = Value::List;
-    let source = Value::Bytes([[0; 14].as_slice(), &[1], &[0; 16]].concat());
+    let source = Value::Bytes([[0; 23].as_slice(), &[1], &[0; 16]].concat());
     let commits = l(vec![l(vec![Value::Int(1), Value::Int(5), Value::Int(0), Value::Int(1)])]);
     let frontiers = l(vec![l(vec![Value::Int(1), Value::Int(0)])]);
     let facts = crate::testutil::narrowest_facts(&commits);
@@ -676,7 +676,7 @@ fn many_commits(n: u64) -> crate::Snapshot {
     use crate::fragment::{Elem, Meta, Set};
     use osis_base::{CommitId, PurgeBy, Tid};
     let tid = |k: u64, tag: u8| {
-        let mut b = [tag; 15];
+        let mut b = [tag; 24];
         b[..8].copy_from_slice(&k.to_be_bytes());
         Tid::from_bytes(b)
     };

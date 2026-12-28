@@ -22,7 +22,7 @@ fn int(i: i64) -> Value {
 
 /// A source table's `Session` source `n` (node `[0 * 14, n]`, nonce zero).
 fn session(n: u8) -> Value {
-    Value::Bytes([[0; 14].as_slice(), &[n], &[0; 16]].concat())
+    Value::Bytes([[0; 23].as_slice(), &[n], &[0; 16]].concat())
 }
 
 /// Whether the implementation and the model accept `b` as a writer delta of session 1 at

@@ -63,7 +63,7 @@ fn sealed(b: u8) -> Wrap {
 
 /// A certificate copy in shape alone, with a creation record.
 fn certificates() -> Certificates {
-    Certificates { commits: vec![Value::List(vec![Value::List(vec![]), Value::Int(1), Value::List(vec![])])], records: vec![CreationRecord::with_admin(Tid::from_bytes([0x0e; 15]), [0x0f; 32])], pieces: vec![(0, vec![0x0d; 40])] }
+    Certificates { commits: vec![Value::List(vec![Value::List(vec![]), Value::Int(1), Value::List(vec![])])], records: vec![CreationRecord::with_admin(Tid::from_bytes([0x0e; 24]), [0x0f; 32])], pieces: vec![(0, vec![0x0d; 40])] }
 }
 
 fn cursor(b: u8) -> Cursor {
@@ -81,8 +81,8 @@ pub fn proof(b: u8) -> Proof {
 pub fn messages() -> Vec<(&'static str, Msg)> {
     let f = Fixture::new(0x10);
     let u = f.unit;
-    let other = osis_blob::Unit::kept(Tid::from_bytes([0x0b; 15])).name();
-    let perms = osis_blob::Unit::permissions(Tid::from_bytes([0x0c; 15])).name();
+    let other = osis_blob::Unit::kept(Tid::from_bytes([0x0b; 24])).name();
+    let perms = osis_blob::Unit::permissions(Tid::from_bytes([0x0c; 24])).name();
     let id = |b: u8| BlobId([b; 32]);
     let top = |n: u32| crate::limits::TOP_BIT | n;
     let entry = f.entry(Fixture::blob(1));
@@ -102,9 +102,9 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("wanted", Msg::Wanted { id: top(47), items: vec![crate::WantedItem { commit: osis_base::CommitId([0xc1; 32]), entry: Some((Fixture::blob(3), role_wrap, None)) }, crate::WantedItem { commit: osis_base::CommitId([0xc4; 32]), entry: None }] }),
         ("auth of a main session", Msg::Auth { id: 24, secret: None, session_id: [0x24; 16] }),
         ("auth of a client's thing", Msg::Auth { id: 24, secret: Some(s32(0x25)), session_id: [0x24; 16] }),
-        ("call", Msg::Call { id: 25, max_reply: 16_384, method: 3, args: vec![Value::bytes(&[0x25; 15]), Value::Str("t:reg.0".into())] }),
+        ("call", Msg::Call { id: 25, max_reply: 16_384, method: 3, args: vec![Value::bytes(&[0x25; 24]), Value::Str("t:reg.0".into())] }),
         ("reply", Msg::Reply { id: 25, outcome: Outcome::Ok { value: Value::uint(7) } }),
-        ("reply with an error", Msg::Reply { id: 25, outcome: Outcome::Err { code: crate::ApiCode::PERMISSION, detail: vec![Value::bytes(&[0x26; 15]), Value::uint(1)] } }),
+        ("reply with an error", Msg::Reply { id: 25, outcome: Outcome::Err { code: crate::ApiCode::PERMISSION, detail: vec![Value::bytes(&[0x26; 24]), Value::uint(1)] } }),
         ("sub", Msg::Sub { id: 27, max_reply: 65_536, filter: Value::List(vec![Value::uint(1)]) }),
         ("unsub", Msg::Unsub { id: 28, sub_id: 27 }),
         ("notify", Msg::Notify { sub_id: 27, payload: Payload::Delivery { value: Value::uint(9) } }),

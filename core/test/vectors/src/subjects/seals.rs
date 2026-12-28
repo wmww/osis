@@ -40,8 +40,8 @@ pub fn seals() -> VecFile {
     cases.push(hybrid("hybrid sealed payload wrong ad").with("ad", hex(b"ae")).with("sealed", hex(&sealed)).with("reject", "decrypt"));
 
     // a seal to each kind of actor, and a joint one, opened by all its keys together alone
-    let (thing, key, secret) = (Tid::from_bytes([1; 15]), KeyId([2; 32]), s32(9));
-    let (m, k) = (Actor::Thing(Tid::from_bytes([3; 15])), Actor::Key(KeyActorId([4; 32])));
+    let (thing, key, secret) = (Tid::from_bytes([1; 24]), KeyId([2; 32]), s32(9));
+    let (m, k) = (Actor::Thing(Tid::from_bytes([3; 24])), Actor::Key(KeyActorId([4; 32])));
     let (a, b) = (KeyId([5; 32]), KeyId([6; 32]));
     for (name, actor, to, with) in [("seal to a key actor", k, vec![], vec![&one]), ("seal to a thing actor", m, vec![a], vec![&one]), ("joint seal", m, vec![a, b], vec![&one, &two])] {
         let slot = SealSlot { thing: &thing, key: &key, actor: &actor, to: &to };

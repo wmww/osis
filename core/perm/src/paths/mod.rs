@@ -793,7 +793,7 @@ impl<S: Store> Paths<S> {
 
     /// The things with their first making at `key` or later, each with the targets of the grants it holds.
     pub fn made_from(&self, key: &Key) -> Vec<(Tid, Vec<Tid>)> {
-        self.parts.firsts_made.range((*key, Tid::from_bytes([0; 15]))..).map(|(_, g)| (*g, self.targets(g))).collect()
+        self.parts.firsts_made.range((*key, Tid::from_bytes([0; 24]))..).map(|(_, g)| (*g, self.targets(g))).collect()
     }
 
     fn targets(&self, g: &Tid) -> Vec<Tid> {

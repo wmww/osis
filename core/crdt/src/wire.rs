@@ -743,7 +743,7 @@ impl<'a> Dec<'a> {
     pub(crate) fn add_source(&mut self, s: Item) -> Result<(), Error> {
         let src = match (s.as_bytes(), s.as_list().map(List::tuple)) {
             (Some(b), _) => {
-                if let Ok(x) = <[u8; 31]>::try_from(b) {
+                if let Ok(x) = <[u8; crate::SESSION_LEN]>::try_from(b) {
                     Source::session(Session::from_bytes(&x))
                 } else if let Ok(c) = <[u8; 32]>::try_from(b) {
                     Source::commit(CommitId(c))
@@ -850,8 +850,8 @@ mod tests {
     use osis_base::Value;
 
     fn tid(n: u8) -> Tid {
-        let mut b = [0u8; 15];
-        b[14] = n;
+        let mut b = [0u8; 24];
+        b[23] = n;
         Tid::from_bytes(b)
     }
     fn sess(n: u8) -> Source {

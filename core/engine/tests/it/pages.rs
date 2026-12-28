@@ -71,7 +71,7 @@ impl PageSink for Sink<'_> {
 
 /// A source that sorts by `x` among the others.
 fn source(x: u8) -> Source {
-    Source::session(Session { node: Tid::from_bytes([x; 15]), nonce: [x; osis_crdt::SESSION_NONCE_LEN] })
+    Source::session(Session { node: Tid::from_bytes([x; 24]), nonce: [x; osis_crdt::SESSION_NONCE_LEN] })
 }
 
 fn writer(ts: Ts, x: u8) -> Writer {

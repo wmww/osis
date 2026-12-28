@@ -150,8 +150,8 @@ mod tests {
     fn kem(b: u8) -> KemSecret {
         KemSecret::derive(&sec(b))
     }
-    const THING: Tid = Tid::from_bytes([1; 15]);
-    const M: Actor = Actor::Thing(Tid::from_bytes([2; 15]));
+    const THING: Tid = Tid::from_bytes([1; 24]);
+    const M: Actor = Actor::Thing(Tid::from_bytes([2; 24]));
     const KEY: KeyId = KeyId([9; 32]);
 
     // spec/keys.md §3: a joint seal opens only with every key it names, in order, and only as the seal
@@ -169,7 +169,7 @@ mod tests {
         }
         let one = SealSlot { to: &to[..1], ..slot };
         assert!(open_seal(&one, &[&a], &v).is_err(), "one key of two, named alone");
-        let (thing, key, actor) = (Tid::from_bytes([3; 15]), KeyId([8; 32]), Actor::Thing(THING));
+        let (thing, key, actor) = (Tid::from_bytes([3; 24]), KeyId([8; 32]), Actor::Thing(THING));
         for other in [SealSlot { thing: &thing, ..slot }, SealSlot { key: &key, ..slot }, SealSlot { actor: &actor, ..slot }] {
             assert_eq!(open_seal(&other, &[&a, &b], &v), Err(Error::Decrypt));
         }

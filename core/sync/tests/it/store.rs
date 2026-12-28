@@ -44,11 +44,11 @@ fn syncs(st: &mut Store, units: &[(Unit, Holding)]) {
 
 /// A kept unit, and a thing unit.
 fn unit(n: u8) -> Unit {
-    Unit::kept(Tid::from_bytes([n; 15]))
+    Unit::kept(Tid::from_bytes([n; 24]))
 }
 
 fn thing(n: u8) -> Unit {
-    Unit::thing(Tid::from_bytes([n; 15]))
+    Unit::thing(Tid::from_bytes([n; 24]))
 }
 
 /// A fresh device keeping `unit(10)` in a blind store.
@@ -74,7 +74,7 @@ fn wrap(n: u8) -> Wrap {
 /// Writer `n`: whom it signs as, and its key.
 fn writer(n: u8) -> (Along, KeyActor) {
     let key = KeyActor::from_seed(&Secret32::from_bytes([n; 32]));
-    (Along { author: Tid::from_bytes([n; 15]), key: Some(key.id()), path: Default::default() }, key)
+    (Along { author: Tid::from_bytes([n; 24]), key: Some(key.id()), path: Default::default() }, key)
 }
 
 /// An entry of `b` under `s`, stamped by writer 1; `role`: a role entry, which no one stamps.
@@ -619,7 +619,7 @@ fn log_reads_by_member() {
 #[test]
 fn stands_live_in_the_record() {
     let (dev, s, mut st) = one_kept();
-    let rec = st.with_tx(|t| t.record_create([1; 32], &Tid::from_bytes([1; 15]))).unwrap();
+    let rec = st.with_tx(|t| t.record_create([1; 32], &Tid::from_bytes([1; 24]))).unwrap();
     let stand = Stand { at: Time(5), logged: BlobId([2; 32]), ground: 3 };
     let (src, conn) = (Source::Record(rec), Source::Conn(ConnId(9)));
     st.set_stand(src, &s, b"body", Some(&stand)).unwrap();
@@ -655,13 +655,13 @@ fn shred_drops_everything_of_s() {
     let (b2, x2) = blob(101, Class::Durable, None);
     st.take(&s, &entry(&s, b2, false), x2).unwrap();
     delete(&mut st, &s, &[del(&s, b2, None)]);
-    let rec = st.with_tx(|t| t.record_create([1; 32], &Tid::from_bytes([1; 15]))).unwrap();
+    let rec = st.with_tx(|t| t.record_create([1; 32], &Tid::from_bytes([1; 24]))).unwrap();
     st.saw_deleted(Source::Record(rec), &s, &b2).unwrap();
     let conn = Source::Conn(ConnId(4));
     let held = st.memory_held();
     st.saw_deleted(conn, &s, &b2).unwrap();
     // opens' rejoin rows in the record: S's go, another unit's stay
-    let other = Unit::kept(Tid::from_bytes([7; 15]));
+    let other = Unit::kept(Tid::from_bytes([7; 24]));
     st.with_tx(|t| {
         t.record_put_row(&rec, b'O', &s, b"k", vec![1])?;
         t.record_put_row(&rec, b'O', &other, b"k", vec![1])
@@ -747,7 +747,7 @@ fn crash_at_every_write_is_before_or_after() {
     let start = |dev: &Dev| {
         let mut st = dev.open();
         syncs(&mut st, &[(s, Holding::Kept)]);
-        let rec = st.with_tx(|t| t.record_create([1; 32], &Tid::from_bytes([1; 15]))).unwrap();
+        let rec = st.with_tx(|t| t.record_create([1; 32], &Tid::from_bytes([1; 24]))).unwrap();
         (st, rec)
     };
     // the store after `ops` 0..n, reopened over its device

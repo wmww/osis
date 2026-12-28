@@ -1,6 +1,6 @@
 //! `crdt/deltas.vec`: delta and snapshot bytes (spec/crdt.md §3, §8) as osis-crdt writes them,
 //! with what they read as, and rejections (§2.3, §3.3). Case fields: `kind` (`writer` or
-//! `snapshot`), the header facts `ts`, `own` (the delta's own source: a 15-byte tid, or a 32-byte
+//! `snapshot`), the header facts `ts`, `own` (the delta's own source: a 24-byte tid, or a 32-byte
 //! commit ID for commit form) and, for a writer, `range` (`lo,hi`); then `delta` (the bytes) with
 //! `pages` (page plaintexts, comma-separated; a page link's content hash is the unkeyed BLAKE3 of
 //! its plaintext) and `read` (canonical bytes of the read, or `absent`; `read-blake3` their
@@ -49,7 +49,7 @@ impl View for V {
 }
 
 fn tid(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
+    Tid::from_bytes([n; 24])
 }
 fn ts(wall: u64) -> Ts {
     Ts::from_u64(wall << 16).unwrap()
@@ -157,7 +157,7 @@ fn delta_bytes(sources: Vec<Value>, commits: Vec<Value>, f: Value) -> Vec<u8> {
 }
 /// A hand-built snapshot: a frontier of 0 per session source, the narrowest fact per commit.
 fn snapshot_bytes(sources: Vec<Value>, commits: Vec<Value>, f: Value) -> Vec<u8> {
-    let frontiers = (1..).zip(&sources).filter(|(_, s)| matches!(s, Value::Bytes(b) if b.len() == 31)).map(|(k, _)| l(vec![i(k), i(0)])).collect();
+    let frontiers = (1..).zip(&sources).filter(|(_, s)| matches!(s, Value::Bytes(b) if b.len() == osis_crdt::SESSION_LEN)).map(|(k, _)| l(vec![i(k), i(0)])).collect();
     let facts = commits.iter().map(|_| i(1)).collect();
     osis_base::encode(&l(vec![Value::Bytes(vec![3; 16]), l(sources), l(commits), f, l(frontiers), l(vec![]), l(facts)]))
 }
@@ -224,7 +224,7 @@ pub fn deltas() -> VecFile {
     let many_sessions = Frontiers {
         sessions: (0..2100u64)
             .map(|k| {
-                let mut t = [5; 15];
+                let mut t = [5; 24];
                 t[..8].copy_from_slice(&k.to_be_bytes());
                 (Session { node: Tid::from_bytes(t), nonce: [6; SESSION_NONCE_LEN] }, k + 1)
             })
@@ -286,7 +286,7 @@ pub fn deltas() -> VecFile {
 fn decode(c: &Record) -> Result<Option<Value>, osis_crdt::Error> {
     let tsv = Ts::from_u64(c.req("ts").unwrap().parse().unwrap()).unwrap();
     let own = unhex(c.req("own").unwrap()).unwrap();
-    let own = match <[u8; 31]>::try_from(own.as_slice()) {
+    let own = match <[u8; osis_crdt::SESSION_LEN]>::try_from(own.as_slice()) {
         Ok(s) => Source::session(Session::from_bytes(&s)),
         Err(_) => Source::commit(CommitId(own.as_slice().try_into().unwrap())),
     };

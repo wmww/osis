@@ -15,7 +15,7 @@ The purge author in the clear, then one sealed entry per thing written.
 - **Each entry commits to its key.** A thing's path key reaches readers by several routes, and XChaCha20-Poly1305 commits to no key: a writer choosing two keys builds one ciphertext that opens under both, and two readers would read different paths. Rejected: a salted hash of the path beside the entry (the salt is key material again); leading zero bytes in the plaintext (a property ChaCha20 does not claim).
 - **Every encryption of T's parts carries T's path key**, so a re-encryption or a copy reaches readers who lack the first key.
 - **A bad entry harms its own thing alone**: T's parts hold nothing at every reader of T, and the other things' writes stand.
-- **Padding** (`osis_commit::ENTRY_CLASSES`): each entry is padded to the smallest of 4, 16 or 64 listed things at or above its count (115, 309 or 1084 bytes). Real paths list 0 to 3 things. What stays visible: that a path lists more than 4 (or 16) things, and that the commit is split. With no classes the size shows the count; with the largest alone every split commit pays 1 KiB a thing.
+- **Padding** (`osis_commit::ENTRY_CLASSES`): each entry is padded to the smallest of 4, 16 or 64 listed things at or above its count (155, 469 or 1724 bytes). Real paths list 0 to 3 things. What stays visible: that a path lists more than 4 (or 16) things, and that the commit is split. With no classes the size shows the count; with the largest alone every split commit pays 1 KiB a thing.
 
 ## Whom a write is by
 - One purge author per commit, on every thing's path: the author, a listed thing, or the thing written.

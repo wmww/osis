@@ -8,7 +8,7 @@ use osis_schema::*;
 use std::collections::BTreeMap;
 
 fn tid(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
+    Tid::from_bytes([n; 24])
 }
 
 #[test]

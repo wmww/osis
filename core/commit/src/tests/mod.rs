@@ -14,7 +14,7 @@ use osis_crypto::{Secret32, SigningSecret};
 use osis_schema::{PurgeBy};
 
 pub(crate) fn t(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
+    Tid::from_bytes([n; 24])
 }
 
 pub(crate) fn ts(wall: u64) -> Ts {

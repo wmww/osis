@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     /// A node's session: tid then 16-byte nonce (spec/crdt.md §2.1).
-    Session([u8; 31]),
+    Session([u8; 40]),
     Commit([u8; 32]),
     /// Synthetic source produced by lattice embeddings (spec/crdt.md §7); belongs to the author of the dot.
     Derived(Box<Dot>),
@@ -27,9 +27,9 @@ impl Source {
     }
     /// Test helper: session `nonce` of node `n` (a small number).
     pub fn session(n: u8, nonce: u8) -> Source {
-        let mut b = [nonce; 31];
-        b[..15].fill(0);
-        b[14] = n;
+        let mut b = [nonce; 40];
+        b[..24].fill(0);
+        b[23] = n;
         Source::Session(b)
     }
 }

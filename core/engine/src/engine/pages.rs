@@ -2025,7 +2025,7 @@ mod tests {
 
     /// A session of the made-up node `n` (tid bytes all `n`).
     fn sess(n: u8) -> Source {
-        Source::session(osis_crdt::Session { node: Tid::from_bytes([n; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
+        Source::session(osis_crdt::Session { node: Tid::from_bytes([n; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
     }
 
     /// The value of `n` ints keyed 0..n.
@@ -2039,7 +2039,7 @@ mod tests {
     #[test]
     fn dropped_body_unindexed() {
         let (mut store, mut rng) = store();
-        let (tid, ak) = (Tid::from_bytes([5; 15]), osis_base::Ak::new("app:keys.0").unwrap());
+        let (tid, ak) = (Tid::from_bytes([5; 24]), osis_base::Ak::new("app:keys.0").unwrap());
         let node = sess(1);
         let mut w = Writer::new(Ts::from_u64(1 << 16).unwrap(), node.clone(), 1);
         let body = create(&mut w, &AnyView, &ints(6000, 1)).unwrap();
@@ -2074,7 +2074,7 @@ mod tests {
     #[test]
     fn map_join_loads_its_reach() {
         let (mut store, mut rng) = store();
-        let (tid, ak) = (Tid::from_bytes([7; 15]), osis_base::Ak::new("app:map.0").unwrap());
+        let (tid, ak) = (Tid::from_bytes([7; 24]), osis_base::Ak::new("app:map.0").unwrap());
         let ts = |n: u64| Ts::from_u64(n << 16).unwrap();
         let mut w = Writer::new(ts(1), sess(1), 1);
         let base = create(&mut w, &AnyView, &ints(300, 1)).unwrap();

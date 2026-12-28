@@ -355,7 +355,7 @@ fn gives(core: &State, hops: &[(Actor, Tid)], key: KeyActorId, author: Tid, alon
     let marks = u32::try_from(n).ok().and_then(|n| 1u128.checked_shl(n)).map_or(direct, |m| direct & (m - 1));
     let part = Part { on, path, direct: marks, kind: PartKind::Delta(Delta { aspect, needs: Role::Sync, purge_author: 0, class: DeltaClass::Plain }) };
     let one = osis_perm::paths::Commit { id: at.commit, ts: at.ts, author, key, parts: vec![part] };
-    let place = osis_perm::timeline::key_of(Point { node: Tid::from_bytes([0; 15]), commit: CommitId([0; 32]), ..at });
+    let place = osis_perm::timeline::key_of(Point { node: Tid::from_bytes([0; 24]), commit: CommitId([0; 32]), ..at });
     // nearly every path gives, by each grant's own history: only one that may not is read through the whole walk
     let held = core.timelines();
     let alone = |h: &(Actor, Tid)| {

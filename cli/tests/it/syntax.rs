@@ -34,8 +34,8 @@ fn leaf() -> impl Strategy<Value = Value> {
         any::<bool>().prop_map(Value::Bool),
         prop::collection::vec(any::<char>(), 0..6).prop_map(|c| Value::Str(c.into_iter().collect())),
         prop::collection::vec(any::<u8>(), 0..30).prop_map(Value::Bytes),
-        any::<[u8; 15]>().prop_map(|b| Value::Strong(Tid::from_bytes(b))),
-        any::<[u8; 15]>().prop_map(|b| Value::Weak(Tid::from_bytes(b))),
+        any::<[u8; 24]>().prop_map(|b| Value::Strong(Tid::from_bytes(b))),
+        any::<[u8; 24]>().prop_map(|b| Value::Weak(Tid::from_bytes(b))),
         prop_oneof![Just(0u64), Just(23), Just(300), Just(i64::MAX as u64)].prop_map(|c| Value::Enum(c, None)),
     ]
 }
@@ -82,7 +82,7 @@ fn rec() -> impl Strategy<Value = Value> {
         prop::collection::btree_map(any::<i64>().prop_map(Value::Int), any::<i64>().prop_map(Value::Int), 0..3),
         prop_oneof![Just(Value::Enum(0, None)), floats().prop_map(|f| Value::Enum(1, Some(Box::new(f))))],
         value(),
-        any::<[u8; 15]>(),
+        any::<[u8; 24]>(),
         s(),
         any::<i64>(),
     );
@@ -152,7 +152,7 @@ fn m(e: Vec<(Value, Value)>) -> Value {
 // notes/cli.md Value syntax table: one printed form per kind.
 #[test]
 fn printed_forms_plan_cli_3() {
-    let t = Tid::from_bytes([0; 15]);
+    let t = Tid::from_bytes([0; 24]);
     let v = Value::List(vec![
         Value::Str("a\"\n\u{1}é".into()),
         Value::Bytes(vec![0, 255]),
@@ -174,7 +174,7 @@ fn printed_forms_plan_cli_3() {
     ]);
     assert_eq!(
         print(&v, None),
-        r#"["a\"\n\u0001é", h'00ff', true, -3, 1.0, 0.0025, -0.0, NaN, -Infinity, 1e300, strong(osis://AAAAAAAAAAAAAAAAAAAA), weak(osis://AAAAAAAAAAAAAAAAAAAA), {1: 2}, #{1}, #3, #3(5), tag(259, 7)]"#
+        r#"["a\"\n\u0001é", h'00ff', true, -3, 1.0, 0.0025, -0.0, NaN, -Infinity, 1e300, strong(osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA), weak(osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA), {1: 2}, #{1}, #3, #3(5), tag(259, 7)]"#
     );
 }
 
@@ -194,7 +194,7 @@ fn input_forms_plan_cli_3() {
     assert!(p("#{1, 1}").is_err());
     assert!(p("99999999999999999999").is_err());
     assert!(p("tag(258, [])").is_err(), "a known tag has its own form");
-    let t = Tid::from_bytes([1; 15]);
+    let t = Tid::from_bytes([1; 24]);
     let al = move |w: &str| (w == "me").then_some(t);
     assert_eq!(parse("[weak(me)]", None, &al), Ok(Value::List(vec![Value::Weak(t)])));
     assert!(parse("[me]", None, &al).is_err(), "an untyped reference names its kind");
@@ -246,7 +246,7 @@ fn json_mapping_plan_cli_5() {
     assert_eq!(j(&Value::float(1.0)), "1.0");
     assert_eq!(j(&Value::float(f64::NAN)), "\"NaN\"");
     assert_eq!(j(&Value::float(f64::INFINITY)), "\"Infinity\"");
-    assert_eq!(j(&Value::Strong(Tid::from_bytes([0; 15]))), r#"{"$strong":"osis://AAAAAAAAAAAAAAAAAAAA"}"#);
+    assert_eq!(j(&Value::Strong(Tid::from_bytes([0; 24]))), r#"{"$strong":"osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#);
     assert_eq!(j(&Value::Bytes(vec![0, 255])), r#"{"$blob":"AP8"}"#);
     assert_eq!(j(&Value::Set(osis::ValueSet::from([Value::Int(1)]))), r#"{"$set":[1]}"#);
     assert_eq!(j(&Value::Enum(2, None)), r#"{"$case":2}"#);

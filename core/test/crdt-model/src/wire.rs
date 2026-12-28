@@ -152,7 +152,7 @@ impl Ctx {
         }
         self.commits.get(i as usize - 1).cloned().ok_or(Error::Bad("commit index"))
     }
-    /// `Sources := [Source*]`, `Source := bytes(31) | bytes(32) | [Src, ctr]`.
+    /// `Sources := [Source*]`, `Source := bytes(40) | bytes(32) | [Src, ctr]`.
     pub fn sources_item(&self) -> Item {
         Item::Array(
             self.sources
@@ -169,7 +169,7 @@ impl Ctx {
         self.sources.clear();
         for s in it.array()? {
             let src = match s {
-                Item::Bytes(b) if b.len() == 31 => Source::Session(b[..].try_into().unwrap()),
+                Item::Bytes(b) if b.len() == 40 => Source::Session(b[..].try_into().unwrap()),
                 Item::Bytes(b) if b.len() == 32 => Source::Commit(b[..].try_into().unwrap()),
                 Item::Array(a) if a.len() == 2 => {
                     let d = Dot { source: self.source(a[0].uint()?)?, ctr: nonzero(a[1].uint()?)? };
@@ -1227,7 +1227,7 @@ pub fn decode_snapshot(bytes: &[u8], cx: &mut Ctx) -> Result<(Frag, Vec<(Source,
             // where not the author (not modeled)
             let by = |x: &Item, all: &[u64]| x.uint().is_ok_and(|c| all.contains(&c));
             let fact = |x: &Item| match x {
-                Item::Array(v) => matches!(v.as_slice(), [c, Item::Bytes(b)] if by(c, &[2, 6]) && b.len() == 15),
+                Item::Array(v) => matches!(v.as_slice(), [c, Item::Bytes(b)] if by(c, &[2, 6]) && b.len() == 24),
                 x => by(x, &[1, 2, 3, 5, 6, 7]),
             };
             if facts.len() != cx.commits.len() || !facts.iter().all(fact) {

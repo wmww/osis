@@ -79,8 +79,8 @@ fn leaf() -> impl Strategy<Value = Value> {
         any::<bool>().prop_map(Value::Bool),
         prop::collection::vec(any::<char>(), 0..6).prop_map(|c| Value::Str(c.into_iter().collect())),
         prop::collection::vec(any::<u8>(), 0..30).prop_map(Value::Bytes),
-        any::<[u8; 15]>().prop_map(|b| Value::Strong(Tid::from_bytes(b))),
-        any::<[u8; 15]>().prop_map(|b| Value::Weak(Tid::from_bytes(b))),
+        any::<[u8; 24]>().prop_map(|b| Value::Strong(Tid::from_bytes(b))),
+        any::<[u8; 24]>().prop_map(|b| Value::Weak(Tid::from_bytes(b))),
         (any::<[u8; 32]>(), any::<[u8; 32]>(), any::<u8>(), any::<[u8; 32]>(), any::<[u8; 16]>())
             .prop_map(|(hash, blob, suite, key, salt)| Value::link(Link { hash, blob: BlobId(blob), suite, key, salt })),
         prop_oneof![Just(0u64), Just(23), Just(300), Just(i64::MAX as u64)].prop_map(|c| Value::Enum(c, None)),
@@ -395,8 +395,8 @@ fn rejections() {
         (format!("{set} 82 01 01"), SetOrder),
         (format!("{set} a0"), TagContent(TAG_SET)),
         // Known tags with the wrong content.
-        (format!("{strong} 4e {}", "00".repeat(14)), TagContent(TAG_STRONG)),
-        (format!("{weak} 6f {}", "61".repeat(15)), TagContent(TAG_WEAK)),
+        (format!("{strong} 57 {}", "00".repeat(23)), TagContent(TAG_STRONG)),
+        (format!("{weak} 7818 {}", "61".repeat(24)), TagContent(TAG_WEAK)),
         (format!("{en} 80"), TagContent(TAG_ENUM)),
         (format!("{en} 83 00 00 00"), TagContent(TAG_ENUM)),
         (format!("{en} 81 20"), TagContent(TAG_ENUM)),
@@ -522,7 +522,7 @@ fn hostile_shapes() -> Vec<Shape> {
         ("unknown tag", |n| repeated(n, &[0xc0, 0])),
         ("unknown tag around a list", |n| [&[0xc0][..], &repeated(n, &[0])].concat()),
         ("unknown tags at the depth limit", |n| repeated(n, &[&[0xc0; 63][..], &[0]].concat())),
-        ("strong", |n| repeated(n, &[&[0xd9, 0x06, 0x54, 0x4f][..], &[1; 15][..]].concat())),
+        ("strong", |n| repeated(n, &[&[0xd9, 0x06, 0x54, 0x58, 24][..], &[1; 24][..]].concat())),
         ("lists at the depth limit", |n| repeated(n, &nested(63, &[0]))),
         ("maps at the depth limit", |n| repeated(n, &[&[0xa1, 0][..]; 63].concat().into_iter().chain([0]).collect::<Vec<u8>>())),
         ("big map", |n| {
@@ -752,7 +752,7 @@ proptest! {
 proptest! {
     // The single-item writers write what `encode` writes for that value.
     #[test]
-    fn writers_match_encode(n in 0..=i64::MAX as u64, b in prop::collection::vec(any::<u8>(), 0..300), s in ".{0,40}", t in any::<[u8; 15]>(), hash in any::<[u8; 32]>(), suite in any::<u8>()) {
+    fn writers_match_encode(n in 0..=i64::MAX as u64, b in prop::collection::vec(any::<u8>(), 0..300), s in ".{0,40}", t in any::<[u8; 24]>(), hash in any::<[u8; 32]>(), suite in any::<u8>()) {
         use osis_base::cbor::*;
         let w = |f: &dyn Fn(&mut Vec<u8>)| { let mut out = Vec::new(); f(&mut out); out };
         prop_assert_eq!(w(&|o| put_uint(o, n)), encode(&Value::uint(n)));

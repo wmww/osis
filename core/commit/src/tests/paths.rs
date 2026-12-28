@@ -45,9 +45,9 @@ fn path_len(h: &Header) -> usize {
 // marked direct (`marks`) in each, so a mark shows nothing either.
 #[test]
 fn entries_pad_to_their_class() {
-    assert_eq!([0, 1, 4].map(|k| entry_len(k).unwrap()), [115; 3]);
-    assert_eq!([5, 16].map(|k| entry_len(k).unwrap()), [309; 2]);
-    assert_eq!([17, MAX_PATH_THINGS].map(|k| entry_len(k).unwrap()), [1084; 2]);
+    assert_eq!([0, 1, 4].map(|k| entry_len(k).unwrap()), [155; 3]);
+    assert_eq!([5, 16].map(|k| entry_len(k).unwrap()), [469; 2]);
+    assert_eq!([17, MAX_PATH_THINGS].map(|k| entry_len(k).unwrap()), [1724; 2]);
     assert_eq!(entry_len(MAX_PATH_THINGS + 1), None);
 }
 
@@ -112,7 +112,7 @@ fn split_paths_open_from_the_roles_secret_and_from_every_encryption() {
     let things = c.header.things();
     assert_eq!(c.header.purge_author(), t(2));
     let Paths::Split(sp) = &c.header.path else { panic!("split") };
-    assert_eq!((sp.entries.len(), path_len(&c.header)), (3, 1 + 17 + 1 + 3 * (2 + 115)));
+    assert_eq!((sp.entries.len(), path_len(&c.header)), (3, 1 + 27 + 1 + 3 * (2 + 155)));
     let want = |i: usize| if i == 0 { Path::through(t(2)) } else { Path { purge: 2, things: vec![t(9), t(2)], direct: 0 } };
     for (i, x) in things.iter().enumerate() {
         let k = path_key(&roles(x), &c.header.blind, x);
@@ -241,7 +241,7 @@ fn interim_acting_is_the_one_purge_author() {
 // states none past its hops.
 #[test]
 fn marks_round_trip() {
-    let many: Vec<_> = (0..MAX_PATH_THINGS).map(|i| osis_base::Tid::from_bytes([i as u8 + 20; 15])).collect();
+    let many: Vec<_> = (0..MAX_PATH_THINGS).map(|i| osis_base::Tid::from_bytes([i as u8 + 20; 24])).collect();
     let all_hops: crate::Marks = (1 << (MAX_PATH_THINGS + 1)) - 1;
     for p in [Path { purge: 0, things: vec![], direct: 1 }, Path { purge: 1, things: vec![t(2)], direct: 0b10 }, Path { purge: 0, things: vec![t(2), t(4)], direct: 0b101 }, Path { purge: 3, things: many.clone(), direct: all_hops }, Path { purge: 0, things: many.clone(), direct: 1 << MAX_PATH_THINGS }] {
         let h = one(p.clone());

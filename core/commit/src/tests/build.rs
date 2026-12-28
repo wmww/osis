@@ -23,7 +23,7 @@ pub(crate) fn content(n: usize) -> CommitBuilder {
     let mut b = CommitBuilder::new(Kind::Content, at, t(1), crate::Path::through(t(2)), SESSION);
     for i in 0..n {
         let d = register_delta(t(1), at, 1, &format!("v{i}"));
-        let tid = Tid::from_bytes([(i % 251) as u8, (i / 251) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
+        let tid = Tid::from_bytes([(i % 251) as u8, (i / 251) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
         b.aspects.push(AspectWrite::new(tid, Ak::new("app:title.0").unwrap(), 1, 2, d));
     }
     b
@@ -374,7 +374,7 @@ fn purge_rewrite() {
 fn many_writes_per_thing_fit_one_blob() {
     let mut b = content(7500);
     for (i, a) in b.aspects.iter_mut().enumerate() {
-        a.tid = Tid::from_bytes([(i / 3 % 251) as u8, (i / 3 / 251) as u8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]);
+        a.tid = Tid::from_bytes([(i / 3 % 251) as u8, (i / 3 / 251) as u8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]);
         a.ak = Ak::new(format!("app:f{}.0", i % 3)).unwrap();
     }
     let c = build(b, &mut MemoryBlobs::default()).unwrap().commit;

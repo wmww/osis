@@ -11,7 +11,7 @@ use osis_schema::RawKey;
 fuzz_target!(|data: &[u8]| {
     let kem = KemSecret::derive(&Secret32::from_bytes([1; 32]));
     let s = Secret32::from_bytes([2; 32]);
-    let thing = Tid::from_bytes([3; 15]);
+    let thing = Tid::from_bytes([3; 24]);
     let key = KeyId([6; 32]);
     let _ = open_sealed(&kem, b"ad", data);
     if let Some((nonce, sealed)) = data.split_first_chunk::<HISTORY_NONCE_LEN>() {
@@ -25,7 +25,7 @@ fuzz_target!(|data: &[u8]| {
         let _ = open_public_seal(&v);
         let _ = open_seal(&SealSlot { thing: &thing, key: &key, actor: &Actor::Key(KeyActorId([4; 32])), to: &[] }, &[&kem], &v);
         let joint = [KeyId([4; 32]), KeyId([5; 32])];
-        let _ = open_seal(&SealSlot { thing: &thing, key: &key, actor: &Actor::Thing(Tid::from_bytes([4; 15])), to: &joint }, &[&kem, &kem], &v);
+        let _ = open_seal(&SealSlot { thing: &thing, key: &key, actor: &Actor::Thing(Tid::from_bytes([4; 24])), to: &joint }, &[&kem, &kem], &v);
         let _ = ct::SECRETS.decode(&v);
         let _ = ct::KEYS.decode(&v);
     }

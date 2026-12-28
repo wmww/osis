@@ -18,8 +18,8 @@ use osis_sync::types::{ConnId, Entry, Wrap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const S: Unit = Unit { tid: Tid::from_bytes([1; 15]), kind: UnitKind::Thing };
-const S2: Unit = Unit { tid: Tid::from_bytes([2; 15]), kind: UnitKind::Thing };
+const S: Unit = Unit { tid: Tid::from_bytes([1; 24]), kind: UnitKind::Thing };
+const S2: Unit = Unit { tid: Tid::from_bytes([2; 24]), kind: UnitKind::Thing };
 const KC: ConnId = ConnId(1);
 const K: Source = Source::Conn(KC);
 const RC: ConnId = ConnId(2);
@@ -540,7 +540,7 @@ impl Fake {
     /// Record blob `b` under S as `f` leaves it.
     fn put_record(&mut self, s: Unit, open: bool, b: BlobId, f: impl FnOnce(&mut RecordBlob)) {
         let mut all = self.records.get(&(s, open)).cloned().unwrap_or_default();
-        let empty = RecordBlob { tid: Tid::from_bytes([0; 15]), own: None, tombstoned: false, shown: BTreeSet::new(), deleted: BTreeSet::new(), awaited: false };
+        let empty = RecordBlob { tid: Tid::from_bytes([0; 24]), own: None, tombstoned: false, shown: BTreeSet::new(), deleted: BTreeSet::new(), awaited: false };
         f(all.entry(b).or_insert(empty));
         self.records.insert((s, open), all);
     }
@@ -1764,7 +1764,7 @@ fn a_body_this_node_may_not_log_is_may_hold_until_it_may() {
 #[test]
 fn what_s_carries_is_logged_once_s_comes_to_be_read() {
     let mut w = W::new();
-    let r1 = osis_base::Tid::from_bytes([1; 15]);
+    let r1 = osis_base::Tid::from_bytes([1; 24]);
     w.g.set_reads(S, false);
     w.g.needs.insert((S, true), [r1].into());
     w.hold(cid(1), &[S], uncovered());
@@ -2238,7 +2238,7 @@ fn replaced_bodies_leave_no_pieces_followed_once_released() {
 fn a_freed_link_is_dropped_deleted_at_stores_then_done() {
     for role in [false, true] {
         let mut w = W::new();
-        let t = Tid::from_bytes([7; 15]);
+        let t = Tid::from_bytes([7; 24]);
         if role {
             w.g.role_pieces.insert(bid(10));
         }
@@ -2338,7 +2338,7 @@ fn a_store_keeps_one_blob_of_each_record_needed() {
     w.g.done.insert(S, 0);
     w.g.place = 5;
     w.g.heard.insert(S, true);
-    let (needed, not) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
+    let (needed, not) = (osis_base::Tid::from_bytes([1; 24]), osis_base::Tid::from_bytes([2; 24]));
     let own = entry(1, true, false);
     for (b, t, own) in [(1, needed, Some(own)), (2, needed, None), (3, not, None)] {
         w.g.put_record(S, false, BlobId([b; 32]), |x| {

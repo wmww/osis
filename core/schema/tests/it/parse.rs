@@ -143,10 +143,10 @@ fn validation_rules() {
         assert!(e.msg.contains(needle), "{src}: {e}");
     }
     // tid-prefixed app keys, a marker run (spec/data-model.md §2)
-    let s = app("aspect :AAAAAAAAAAAAAAAAAAAA:x:a.0: int; ephemeral admin aspect :AAAAAAAAAAAAAAAAAAAA:x:a+^.1: text;").unwrap();
+    let s = app("aspect :AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:a.0: int; ephemeral admin aspect :AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:a+^.1: text;").unwrap();
     assert_eq!(s.aspects.len(), 2);
     // one name segment after a tid is a core key form, never an app's
-    assert!(app("aspect x:b.0: int; aspect :AAAAAAAAAAAAAAAAAAAA:a.0: int;").is_err());
+    assert!(app("aspect x:b.0: int; aspect :AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:a.0: int;").is_err());
     // ephemeral and signal are the key's markers (spec/data-model.md §2), no flag; the form round-trips
     let s = app("expires(5s) ephemeral aspect x:e+.0: int; ephemeral signal x:s+~0: string; aspect x:d.0: int; signal x:l~0: string; expires(1d) signal x:f~0: int;").unwrap();
     assert_eq!(s.defaults("x:e+.0").unwrap().expires, Some(5_000));
@@ -170,7 +170,7 @@ fn keywords_match_markers() {
         ("ephemeral aspect x:a+~0: int;", "`ephemeral aspect` needs `x:a+.0`"),
         ("ephemeral signal x:a+.0: int;", "`ephemeral signal` needs `x:a+~0`"),
         ("signal x:a+~0: int;", "`signal` needs `x:a~0`"),
-        ("ephemeral admin signal :AAAAAAAAAAAAAAAAAAAA:x:a.1: int;", "`ephemeral admin signal` needs `:AAAAAAAAAAAAAAAAAAAA:x:a+^~1`"),
+        ("ephemeral admin signal :AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:a.1: int;", "`ephemeral admin signal` needs `:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:a+^~1`"),
     ] {
         let e = err(src);
         assert!(e.msg.contains(want), "{src}: {e}");
@@ -252,7 +252,7 @@ fn field_and_case_syntax() {
 
 #[test]
 fn markers_not_part_of_name() {
-    for (a, b) in [("x:a.0", "x:a+.0"), ("x:a.0", "x:a^.0"), ("x:a+.0", "x:a+~0"), ("x:a^.0", "x:a+^.0"), (":AAAAAAAAAAAAAAAAAAAA:x:a.0", ":AAAAAAAAAAAAAAAAAAAA:x:a+~0")] {
+    for (a, b) in [("x:a.0", "x:a+.0"), ("x:a.0", "x:a^.0"), ("x:a+.0", "x:a+~0"), ("x:a^.0", "x:a+^.0"), (":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:a.0", ":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:a+~0")] {
         let kw = |k: &str| {
             let m = osis_base::Ak::markers_of(k);
             format!("{}{}{}", if m.ephemeral { "ephemeral " } else { "" }, if m.admin_only { "admin " } else { "" }, if m.signal { "signal" } else { "aspect" })
@@ -260,7 +260,7 @@ fn markers_not_part_of_name() {
         let e = err(&format!("{} {a}: int; {} {b}: int;", kw(a), kw(b)));
         assert!(e.msg.contains("only in markers"), "{a} {b}: {e}");
     }
-    app("aspect x:a.0: int; ephemeral aspect x:a+.1: int; admin aspect x:b^.0: int; ephemeral aspect :AAAAAAAAAAAAAAAAAAAA:x:a+.0: int;").unwrap();
+    app("aspect x:a.0: int; ephemeral aspect x:a+.1: int; admin aspect x:b^.0: int; ephemeral aspect :AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:a+.0: int;").unwrap();
     let e = parse("c.osis", "revision 1;\naspect x.0: int;\nadmin aspect x^.0: int;").unwrap_err();
     assert!(e.msg.contains("only in markers"), "{e}");
 }

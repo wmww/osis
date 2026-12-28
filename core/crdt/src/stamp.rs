@@ -1,5 +1,6 @@
 //! Sources, dots, stamps and their total order; counter ranges; source interning (spec/crdt.md §2).
 
+use osis_base::format::TID_LEN;
 use osis_base::{CommitId, Tid, Ts};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -10,6 +11,9 @@ use std::sync::Arc;
 /// Length of a session's random nonce (§2.1).
 pub const SESSION_NONCE_LEN: usize = 16;
 
+/// Length of a session's wire bytes, tid then nonce.
+pub const SESSION_LEN: usize = TID_LEN + SESSION_NONCE_LEN;
+
 /// A node's session (§2.1): the node, and a nonce drawn at random at each start. Its writes
 /// belong to the node; its counters run per aspect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -19,18 +23,18 @@ pub struct Session {
 }
 
 impl Session {
-    /// Its wire bytes: tid, then nonce (31 bytes).
-    pub fn to_bytes(&self) -> [u8; 31] {
-        let mut b = [0u8; 31];
-        b[..15].copy_from_slice(self.node.as_bytes());
-        b[15..].copy_from_slice(&self.nonce);
+    /// Its wire bytes: tid, then nonce.
+    pub fn to_bytes(&self) -> [u8; SESSION_LEN] {
+        let mut b = [0u8; SESSION_LEN];
+        b[..TID_LEN].copy_from_slice(self.node.as_bytes());
+        b[TID_LEN..].copy_from_slice(&self.nonce);
         b
     }
-    pub fn from_bytes(b: &[u8; 31]) -> Session {
-        let mut t = [0u8; 15];
-        t.copy_from_slice(&b[..15]);
+    pub fn from_bytes(b: &[u8; SESSION_LEN]) -> Session {
+        let mut t = [0u8; TID_LEN];
+        t.copy_from_slice(&b[..TID_LEN]);
         let mut nonce = [0u8; SESSION_NONCE_LEN];
-        nonce.copy_from_slice(&b[15..]);
+        nonce.copy_from_slice(&b[TID_LEN..]);
         Session { node: Tid::from_bytes(t), nonce }
     }
 }
@@ -85,7 +89,7 @@ fn split_dot(d: &Dot) -> (&Dot, Option<u64>) {
     }
 }
 
-/// A shared, cheaply cloned source: a state holds a pointer per write, not 15 or 32 bytes. Equal
+/// A shared, cheaply cloned source: a state holds a pointer per write, not 32 or 40 bytes. Equal
 /// sources from one `Interner` share the allocation; equality and order never depend on sharing.
 #[derive(Clone)]
 pub struct Source(Arc<SourceKind>);
@@ -272,8 +276,8 @@ mod tests {
     use super::*;
 
     fn tid(n: u8) -> Tid {
-        let mut b = [0u8; 15];
-        b[14] = n;
+        let mut b = [0u8; TID_LEN];
+        b[23] = n;
         Tid::from_bytes(b)
     }
     fn ts(n: u64) -> Ts {

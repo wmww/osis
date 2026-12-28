@@ -196,7 +196,7 @@ use osis_perm::{Grant, Point};
 rec!(Point { ts, node, commit });
 rec!(Grant { role, may_grant, floor });
 
-/// A thing by its 15 tid bytes, a key by its 32.
+/// A thing by its 24 tid bytes, a key by its 32.
 impl Rec for osis_base::Actor {
     fn to(&self) -> Value {
         match self {
@@ -338,7 +338,7 @@ impl Rec for osis_crdt::Source {
     }
     fn from(v: &Value) -> Option<Self> {
         let Value::Bytes(b) = v else { return None };
-        if let Ok(s) = <[u8; 31]>::try_from(b.as_slice()) {
+        if let Ok(s) = <[u8; osis_crdt::SESSION_LEN]>::try_from(b.as_slice()) {
             return Some(osis_crdt::Source::session(osis_crdt::Session::from_bytes(&s)));
         }
         Some(osis_crdt::Source::commit(CommitId(b.as_slice().try_into().ok()?)))

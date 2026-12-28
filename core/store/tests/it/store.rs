@@ -111,7 +111,7 @@ fn shredded_drops_rotate_once() {
 fn table_rows_range_descending() {
     let (_dev, mut rng, mut s) = fresh(cfg());
     let mut t = s.transaction(&mut rng).unwrap();
-    let (tid, ak) = (osis_base::Tid::from_bytes([7; 15]), osis_base::Ak::new("x:m.0").unwrap());
+    let (tid, ak) = (osis_base::Tid::from_bytes([7; 24]), osis_base::Ak::new("x:m.0").unwrap());
     let table = t.create_table(&tid, &ak, 3).unwrap();
     for i in 0..600u32 {
         t.table_put(table, &(i * 3).to_be_bytes(), vec![i as u8; 40], Shred::No).unwrap();

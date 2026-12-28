@@ -598,7 +598,7 @@ fn killed(st: &Fragment, y: &Fragment) -> Vec<(Won, Option<Ts>)> {
 #[test]
 fn set_element_copies_are_one_write_whatever_they_hold() {
     let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(5), x(), 1));
-    let (strong, weak) = (Value::Strong(Tid::from_bytes([0; 15])), Value::Weak(Tid::from_bytes([2; 15])));
+    let (strong, weak) = (Value::Strong(Tid::from_bytes([0; 24])), Value::Weak(Tid::from_bytes([2; 24])));
     for (a, b) in [(Value::Int(5), strong.clone()), (strong, weak)] {
         let (fa, fb) = (set_of(vec![(d.clone(), elem_at(&s, a.clone()))]), set_of(vec![(d.clone(), elem_at(&s, b.clone()))]));
         assert!(killed(&fa, &fb).is_empty(), "{a:?} then {b:?}");

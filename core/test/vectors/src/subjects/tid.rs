@@ -11,7 +11,7 @@ const SPEC: &str = "spec/wire.md §3";
 /// Thing records and the field rejections. Records holding a key need osis-crypto
 /// (`tid/key.vec`).
 pub fn thing() -> VecFile {
-    let admin = Tid::from_bytes([1; 15]);
+    let admin = Tid::from_bytes([1; 24]);
     let nonce = [2u8; 32];
     // a thing that expires: field 5, in the tid
     let mut cases: Vec<Record> = [("thing", None), ("thing that expires", Some(1_700_000_000_000u64))]
@@ -20,7 +20,7 @@ pub fn thing() -> VecFile {
             let rec = CreationRecord { expires, ..CreationRecord::with_admin(admin, nonce) };
             let bytes = encode(&rec.to_value());
             let tid = rec.tid();
-            assert_eq!(osis_base::hash::hash(&bytes)[..15], tid.as_bytes()[..], "tid is BLAKE3 of the record");
+            assert_eq!(osis_base::hash::hash(&bytes)[..24], tid.as_bytes()[..], "tid is BLAKE3 of the record");
             let r = Record::new().with("case", name).with("spec", SPEC).with("admin", hex(admin.as_bytes())).with("nonce", hex(&nonce));
             let r = match expires {
                 Some(t) => r.with("expires", t.to_string()),
@@ -52,7 +52,7 @@ pub fn thing() -> VecFile {
 pub fn key() -> VecFile {
     let seed = osis_crypto::Secret32::from_bytes([3; 32]);
     let actor = osis_crypto::KeyActor::from_seed(&seed);
-    let (admin, target) = (Tid::from_bytes([1; 15]), Tid::from_bytes([5; 15]));
+    let (admin, target) = (Tid::from_bytes([1; 24]), Tid::from_bytes([5; 24]));
     let node = CreationRecord::with_key(actor.keys().clone(), [4; 32]);
     let link = CreationRecord { link: Some(target), ..CreationRecord::with_admin(admin, [4; 32]) };
     let mut cases = Vec::new();

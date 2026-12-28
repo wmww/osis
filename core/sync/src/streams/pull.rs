@@ -1561,7 +1561,7 @@ mod tests {
     // a body is queued once, found and dropped by its entry, and each unit with one is named
     #[test]
     fn the_queue_by_entry_is_the_queue_by_order() {
-        let t = |n: u8| crate::types::Unit::thing(osis_base::Tid::from_bytes([n; 15]));
+        let t = |n: u8| crate::types::Unit::thing(osis_base::Tid::from_bytes([n; 24]));
         let id = |n: u8| osis_base::BlobId([n; 32]);
         let (a, b, c) = (t(1), t(2), t(3));
         let mut q = super::Queue::default();

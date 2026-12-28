@@ -94,8 +94,8 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     keyed(&mut w, 1, 11, 0, &[10], &[(person(9), &[])]);
     let (mine, theirs) = (Readers::from([(thing(2), 0), (person(9), 0)]), Readers::from([(thing(1), 0)]));
     let grants = |x: &'static Tid, r| Grants { thing: x, readers: r, author_reads: &|_| true };
-    const ONE: &Tid = &Tid::from_bytes([1; 15]);
-    const TWO: &Tid = &Tid::from_bytes([2; 15]);
+    const ONE: &Tid = &Tid::from_bytes([1; 24]);
+    const TWO: &Tid = &Tid::from_bytes([2; 24]);
     assert_eq!(seal_at(&w, ONE, &key(11), &thing(2), 0), Some(Sealing::LeftOut));
     assert_eq!(missing(&w, &grants(ONE, &mine), |k| *k == key(11)), Vec::new());
     assert_eq!(due(&w, &grants(ONE, &mine), None), None);
@@ -352,7 +352,7 @@ fn writes(k: &Keys, s: &Secrets, granted: &BTreeSet<Actor>, admin: Tid) -> bool 
 // spec/keys.md §1 Who adds: a part needs only read where all it adds is for actors its commit grants read
 #[test]
 fn what_needs_write() {
-    const ADMIN: Tid = Tid::from_bytes([2; 15]);
+    const ADMIN: Tid = Tid::from_bytes([2; 24]);
     let granted = BTreeSet::from([person(7)]);
     let one = |k: KeyId, a: Actor| {
         let at = at(k, a);

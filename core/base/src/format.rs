@@ -107,7 +107,7 @@ pub const MAX_URL_BYTES: usize = 256;
 /// Largest node-to-node frame (spec/wire.md §11.1): protocol version 1, not a format constant.
 pub const MAX_MESSAGE: usize = 9 * MIB;
 
-/// Tid length in bytes: 120 bits (spec/data-model.md §1). fixed.
-pub const TID_LEN: usize = 15;
-/// Text form length of a tid: 20 base64url characters. fixed.
-pub const TID_TEXT_LEN: usize = 20;
+/// Tid length in bytes: 192 bits (spec/data-model.md §1). fixed.
+pub const TID_LEN: usize = 24;
+/// Text form length of a tid: 32 base64url characters. fixed.
+pub const TID_TEXT_LEN: usize = 32;

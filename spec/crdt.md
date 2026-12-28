@@ -88,7 +88,7 @@ Deltas and snapshots are osis canonical CBOR (spec/data-model.md §5). A **delta
 Delta    := [nonce, Sources, Commits, Fragment]
 Snapshot := [nonce, Sources, Commits, Fragment, Frontiers, Absorbed, Facts]   ; §8
 Sources  := [Source*]                    ; foreign sources; each root table may be paged: [Link+], §8
-Source   := bytes(31) | bytes(32) | [Src, ctr]   ; Session tid ‖ nonce | Commit ID | Derived of a Session or Commit dot
+Source   := bytes(40) | bytes(32) | [Src, ctr]   ; Session tid ‖ nonce | Commit ID | Derived of a Session or Commit dot
 Commits  := [[Src, dwall, logical, base]*]
 Src      := uint                         ; index into Sources; 0 = own (session form: the session; commit form: this commit), never stored
 Ci       := uint                         ; commit index: 0 = this commit, i = Commits entry i
@@ -403,7 +403,7 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5). Besid
 - **Sources** holds the sources that occur in the fragment (in a stamp, an element or entry dot, an anchor or a sibling key, tombstones included), and the own source of each session-form commit with a delta on the aspect that the writer holds. The writer holds a commit here while it holds a part of it, as its body or its leftover (spec/history.md §8), of any aspect and however judged; not one it holds the header of alone.
 - **Applied**, here, are the writes of a valid delta that is joined, that a held valid snapshot's tables reach, whose writes are gone at the writer, or that has an expiry and is not received. Not applied are those of a delta that is invalid, or otherwise not received (spec/commits.md §4), such as a pending commit's.
 - **Frontiers** holds one entry per `Session` source of `Sources`, in table order: `ctr` ≥ 0 is the greatest counter up to which the writer has applied all that source's writes in this aspect. 0 says it applied none contiguously.
-- **Absorbed** lists every commit-form commit whose writes in this aspect the writer has applied, and whose source occurs in the fragment or that the writer holds with a delta on the aspect: the commit ID, once, then its author's 15-byte tid.
+- **Absorbed** lists every commit-form commit whose writes in this aspect the writer has applied, and whose source occurs in the fragment or that the writer holds with a delta on the aspect: the commit ID, once, then its author's 24-byte tid.
 - **Absence**: a commit the tables do not name left no write in the fragment. A reader takes it for that, never for "not received". Neither table is a receipt (spec/validity.md §1.7): they serve covering (spec/history.md §5).
 - **Facts** holds one entry per `Commits` entry, in table order: what that commit's writes are judged by where its header is not held, by a purge (spec/history.md §8) and for purge on replace (spec/history.md §3).
   - `by` is the `by` of the commit's delta on this aspect (spec/wire.md §4): its purge-by and whether it is purged on replace. Under `author_or_admin` the entry adds the commit's purge author (spec/history.md §2) where that is not its author, a session's tid or the tid its `Absorbed` entry names. A `Derived` source's entry is that of its underlying source's commit.

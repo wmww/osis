@@ -110,7 +110,7 @@ mod tests {
         let mut p = prover(9).sign(false, &[1; 32], &[2; 32]);
         p.record = prover(8).record;
         assert!(Proof::from_value(p.to_value()).is_err(), "another key's node root");
-        p.record = Some(CreationRecord::with_admin(Tid::from_bytes([1; 15]), [9; 32]));
+        p.record = Some(CreationRecord::with_admin(Tid::from_bytes([1; 24]), [9; 32]));
         assert!(Proof::from_value(p.to_value()).is_err(), "a thing minted with a thing");
         p.record = None;
         assert_eq!(Proof::from_value(p.to_value()).map(|p| p.node()), Ok(None), "a key alone");

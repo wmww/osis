@@ -438,7 +438,7 @@ fn snapshot_roots(w: &mut World, i: usize) {
 /// What a set removal's tombstone may add to the roots' snapshots, in their records (`c/`) and
 /// in their blobs: notes/test-scale.md Scale, a few bytes per removal (issues/zero-growth.md,
 /// Set removals: no cover can drop one).
-const TOMBSTONE_BYTES: usize = 32;
+const TOMBSTONE_BYTES: usize = 42;
 
 /// `h` holds what a fresh node of the same account holds (`fresh`), after `removals` set
 /// removals in the roots: every family's rows, but the schemas it learned (`d/`, the node's

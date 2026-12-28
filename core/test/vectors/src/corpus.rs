@@ -40,8 +40,8 @@ pub fn seeds() -> Vec<(&'static str, Vec<Vec<u8>>)> {
     records.extend(cbor.iter().cloned());
     let mut tids = field_text("tid", "text");
     tids.extend(field_text("tid", "uri"));
-    tids.push(b"AAAAAAAAAAAAAAAAAAAA".to_vec());
-    tids.push(b"osis://_-_-_-_-_-_-_-_-_-_-".to_vec());
+    tids.push(b"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_vec());
+    tids.push(b"osis://_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-".to_vec());
     let mut chunk = vec![3u8];
     chunk.extend(xof("osis fuzz chunker", 4000));
     // schema_dsl: a leading 0 byte means a schema value (CBOR), anything else DSL text.
@@ -88,7 +88,7 @@ fn delta_seeds() -> Vec<Vec<u8>> {
         Value::Map([(s("x"), Value::Int(1)), (s("y"), Value::List(vec![Value::Int(2)]))].into_iter().collect()),
         Value::Set([Value::Int(1), Value::Int(2)].into_iter().collect()),
     ];
-    let writer = Source::session(osis_crdt::Session { node: Tid::from_bytes([1; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] });
+    let writer = Source::session(osis_crdt::Session { node: Tid::from_bytes([1; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] });
     let mut out = Vec::new();
     for v in &values {
         let mut w = Writer::new(ts, writer.clone(), 1);
@@ -99,7 +99,7 @@ fn delta_seeds() -> Vec<Vec<u8>> {
         }
         let mut st = Fragment::default();
         st.join(fragment);
-        let cx = DeltaCtx { ts, own: Source::session(osis_crdt::Session { node: Tid::from_bytes([9; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
+        let cx = DeltaCtx { ts, own: Source::session(osis_crdt::Session { node: Tid::from_bytes([9; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
         let snap = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [2; 16], fragment: st, frontiers: Frontiers::default() };
         if let Ok(b) = encode_snapshot(&snap, &cx, None) {
             out.push([vec![1], b].concat());

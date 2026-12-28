@@ -35,7 +35,7 @@ impl View for TextView {
 
 /// Session source of writer `n`: tid and nonce all `n` bytes.
 fn session(n: u8) -> Source {
-    Source::session(Session { node: Tid::from_bytes([n; 15]), nonce: [n; SESSION_NONCE_LEN] })
+    Source::session(Session { node: Tid::from_bytes([n; 24]), nonce: [n; SESSION_NONCE_LEN] })
 }
 
 /// The context frame `frame` of an input decodes under: writer `source % 4` at a rising time,

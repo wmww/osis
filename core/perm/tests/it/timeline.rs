@@ -46,7 +46,7 @@ impl HeldSet for World {
 /// The commit that makes `t` an actor.
 fn making(t: &Tid) -> CommitId {
     let mut b = [0xee; 32];
-    b[..15].copy_from_slice(t.as_bytes());
+    b[..24].copy_from_slice(t.as_bytes());
     CommitId(b)
 }
 
