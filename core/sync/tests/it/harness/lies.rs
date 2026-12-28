@@ -10,7 +10,7 @@ use osis_base::{BlobId, CommitId, Tid};
 use osis_blob::{Certificates, Stamp, Unit, UnitName, Wrap};
 use osis_proto::limits::{MAX_FETCH_IDS, TOP_BIT};
 use osis_proto::msg::{Named, WantId, flow};
-use osis_proto::{Code, Event, Flow, FrameDecoder, Hello, Msg, Proof, Prover, Pull, SourceClass, Stream, UnitsKind, encode_frame};
+use osis_proto::{Code, Event, Flow, FrameDecoder, Hello, Msg, Proof, Pull, SourceClass, Stream, UnitsKind, encode_frame};
 use osis_sync::{ConnId, Out};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -74,7 +74,7 @@ pub enum Of {
     /// Every other.
     Content,
     /// What goes by a permissions unit.
-    Permissions,
+    Keys,
     /// What tells of roles: Ended and Show.
     Ends,
     /// The names of what it holds.
@@ -102,7 +102,7 @@ impl Knows {
     }
 
     fn units(&self) -> Vec<Unit> {
-        self.things.iter().flat_map(|t| [Unit::thing(*t), Unit::kept(*t), Unit::permissions(*t)]).collect()
+        self.things.iter().flat_map(|t| [Unit::thing(*t), Unit::kept(*t), Unit::keys(*t)]).collect()
     }
 
     /// The unit of the same kind of the thing after that of `s`.
@@ -168,10 +168,8 @@ pub struct Liar {
     pub only: Option<BTreeSet<usize>>,
     /// The nodes that lie with it.
     pub fellows: BTreeSet<usize>,
-    /// Its key actor and its transport key.
-    pub key: Option<(osis_crypto::KeyActor, [u8; 32])>,
-    /// Along what it stamps.
-    pub along: Option<Arc<osis_blob::Along>>,
+    /// What signs as its node root, and its transport key.
+    pub key: Option<(osis_crypto::Signer, [u8; 32])>,
     /// Requests of the lie's own so far.
     asked: u32,
     /// The first proof of each other peer.
@@ -221,7 +219,6 @@ impl Liar {
             only: None,
             fellows: BTreeSet::new(),
             key: None,
-            along: None,
             asked: 0,
             proved: BTreeMap::new(),
             last: None,
@@ -236,7 +233,7 @@ impl Liar {
 
     /// The same liar with no connection.
     pub fn restarted(&self) -> Liar {
-        Liar { knows: self.knows.clone(), only: self.only.clone(), fellows: self.fellows.clone(), key: self.key.clone(), along: self.along.clone(), ..Liar::new(self.lies.clone()) }
+        Liar { knows: self.knows.clone(), only: self.only.clone(), fellows: self.fellows.clone(), key: self.key.clone(), ..Liar::new(self.lies.clone()) }
     }
 
     fn does(&self, l: Lie) -> bool {
@@ -304,8 +301,8 @@ impl Liar {
         for (m, body) in msgs {
             let Some(m) = m else { continue };
             heard.push(m.clone());
-            if let Msg::Prove { proofs, .. } | Msg::Proved { proofs, .. } = &m
-                && let (Some(f), Some(p)) = (self.conns.get(&conn), proofs.first())
+            if let Msg::Prove { proof: p, .. } | Msg::Found { found: Some((_, p)), .. } = &m
+                && let Some(f) = self.conns.get(&conn)
                 && !self.fellows.contains(&f.peer)
             {
                 self.proved.insert(f.peer, p.clone());
@@ -345,7 +342,7 @@ impl Liar {
     /// Sends `m`, heard on `from`, to every other peer, once to each, as what may come unasked.
     fn repeats(&mut self, from: ConnId, m: &Msg) {
         let m = match m {
-            Msg::Proved { proofs, .. } => Msg::Prove { id: 0, proofs: proofs.clone() },
+            Msg::Found { found: Some((_, proof)), .. } => Msg::Prove { id: 0, name: [0; 32], proof: proof.clone() },
             Msg::PullReply(r) => bare_stream(r.events.iter().filter(|e| !matches!(e.1, Event::Began)).cloned().collect()),
             Msg::Stream(s) => bare_stream(s.events.iter().filter(|e| !matches!(e.1, Event::Began)).cloned().collect()),
             Msg::Prove { .. } | Msg::Delete { .. } | Msg::Show { .. } | Msg::Ended { .. } | Msg::Units { .. } | Msg::Applied { .. } | Msg::Resume { .. } => m.clone(),
@@ -396,10 +393,10 @@ impl Liar {
         match l {
             Lie::Names(class) => {
                 let fits = |u: &&Unit| match class {
-                    SourceClass::Reader => u.kind != osis_blob::UnitKind::Permissions,
+                    SourceClass::Reader => u.kind != osis_blob::UnitKind::Keys,
                     SourceClass::Store => u.kind == osis_blob::UnitKind::Kept,
                     SourceClass::Wanted => u.kind != osis_blob::UnitKind::Kept,
-                    SourceClass::Open => u.kind == osis_blob::UnitKind::Permissions,
+                    SourceClass::Open => u.kind == osis_blob::UnitKind::Keys,
                 };
                 let units: Vec<Named> = units.iter().filter(fits).map(|u| Named::new(u.name(), Some(class))).collect();
                 units.chunks(64).map(|p| Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: p.to_vec(), more: false, at }).collect()
@@ -429,12 +426,12 @@ impl Liar {
             (Lie::Unanswering, Msg::Units { kind: UnitsKind::Answer, .. }) | (Lie::Unreporting, Msg::Applied { .. }) => Vec::new(),
             (Lie::Omits(Of::Ends), Msg::Ended { .. } | Msg::Show { .. }) => Vec::new(),
             (Lie::Omits(Of::Names), Msg::Units { kind, n, round, more, at, .. }) => vec![Msg::Units { kind, n, round, units: Vec::new(), more, at }],
-            (Lie::Omits(Of::Permissions), Msg::Units { kind, n, round, mut units, more, at }) => {
+            (Lie::Omits(Of::Keys), Msg::Units { kind, n, round, mut units, more, at }) => {
                 units.retain(|u| u.unit.0[0] != 2);
                 vec![Msg::Units { kind, n, round, units, more, at }]
             }
-            (Lie::Claims, Msg::Prove { id, proofs }) => vec![Msg::Prove { id, proofs: self.claims(c, proofs) }],
-            (Lie::Claims, Msg::Proved { id, proofs }) => vec![Msg::Proved { id, proofs: self.claims(c, proofs) }],
+            (Lie::Claims, Msg::Prove { id, name, proof }) => vec![Msg::Prove { id, name, proof: self.claims(c, proof) }],
+            (Lie::Claims, Msg::Found { id, found: Some((tag, proof)) }) => vec![Msg::Found { id, found: Some((tag, self.claims(c, proof))) }],
             (Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches | Lie::Bares, Msg::Stream(mut s)) => {
                 s.events = self.log(l, s.events);
                 vec![Msg::Stream(s)]
@@ -477,13 +474,10 @@ impl Liar {
         }
     }
 
-    /// `proofs`, then what another peer proved, over this one's signature.
-    fn claims(&self, c: ConnId, mut proofs: Vec<Proof>) -> Vec<Proof> {
-        let (Some((key, own)), Some(f)) = (&self.key, self.conns.get(&c)) else { return proofs };
-        // signed by this one's key, under theirs
-        let sig = Prover { key: key.clone(), record: None }.sign(f.listener.is_none(), &f.greeted, &f.listener.unwrap_or(*own), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().sig;
-        proofs.extend(self.proved.iter().find(|(p, _)| **p != f.peer).map(|(_, x)| Proof { sig, ..x.clone() }));
-        proofs
+    /// What another peer proved, over signatures by this one's keys; `proof` before it met one.
+    fn claims(&self, c: ConnId, proof: Proof) -> Proof {
+        let theirs = self.conns.get(&c).and_then(|f| self.proved.iter().find(|(p, _)| **p != f.peer));
+        theirs.map(|(_, x)| Proof { by: x.by.clone(), sigs: proof.sigs.clone() }).unwrap_or(proof)
     }
 
     fn log(&mut self, l: Lie, events: Vec<(UnitName, Event)>) -> Vec<(UnitName, Event)> {
@@ -492,7 +486,7 @@ impl Liar {
             .filter_map(|(s, e)| match (l, e) {
                 (Lie::RefuseRoles | Lie::Omits(Of::Roles), Event::Added { wrap, .. }) if wrap.is_open() => None,
                 (Lie::Omits(Of::Content), Event::Added { wrap, .. }) if !wrap.is_open() => None,
-                (Lie::Omits(Of::Permissions), _) if s.0[0] == 2 => None,
+                (Lie::Omits(Of::Keys), _) if s.0[0] == 2 => None,
                 (Lie::Forget, Event::Added { blob_id, .. }) => Some((s, Event::Deleted(blob_id))),
                 (Lie::Crosses(of), Event::Added { blob_id, mut blob, mut wrap, mut stamp }) => {
                     let was = self.last.replace((blob.clone(), wrap, stamp.clone()));
@@ -506,8 +500,7 @@ impl Liar {
                     Some((s, Event::Added { blob_id, blob, wrap, stamp }))
                 }
                 (Lie::Vouches, Event::Added { blob_id, blob, wrap, .. }) if !wrap.is_open() => {
-                    let (key, along) = (&self.key.as_ref()?.0, self.along.clone()?);
-                    let stamp = Stamp::sign(key.sign(), along, &s, &blob_id, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+                    let stamp = Stamp::sign(&self.key.as_ref()?.0, &s, &blob_id, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
                     Some((s, Event::Added { blob_id, blob, wrap, stamp: Some(stamp) }))
                 }
                 (Lie::Bares, Event::Added { blob_id, blob, .. }) if self.knows.bare(&blob_id).is_some() => {

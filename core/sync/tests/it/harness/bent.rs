@@ -272,13 +272,6 @@ impl World {
         k
     }
 
-    /// The keys of the blobs node `i` has entries of and opened.
-    pub fn blob_keys(&mut self, i: usize) -> BTreeMap<osis_base::BlobId, osis_crypto::Secret32> {
-        let store = self.store(i);
-        let all: BTreeSet<_> = store.held_ids().unwrap().into_iter().flat_map(|s| store.entries(&s).unwrap()).map(|e| e.blob).collect();
-        all.into_iter().filter_map(|b| Some((b, self.engine(i).blob_of(&b)?.seal.as_ref()?.key.clone()))).collect()
-    }
-
     /// The creation records the hostile nodes hold of `things`.
     fn records(&mut self, things: &BTreeSet<Tid>) -> Vec<CreationRecord> {
         things.iter().filter_map(|t| [EVE, TWIN].into_iter().find_map(|i| self.engine(i).get_typed(t, &ct::CREATED).ok().flatten())).collect()

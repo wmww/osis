@@ -4,7 +4,7 @@
 //! hold one shared set, and nothing of a thing a node does not hold stays in its store.
 
 use super::{Step, World, grant};
-use osis_base::{Actor, Ak, CommitId, Role, Tid, Value};
+use osis_base::{Ak, CommitId, Role, Tid, Value};
 use osis_engine::flows::grants::Lowering;
 use osis_engine::sync::{Holding, Unit};
 use osis_engine::{Engine, Mutation};
@@ -119,7 +119,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
         Step::Lower(_, k, h, g) => lower(w, i, *k, *h, Some(*g)),
         Step::Revoke(_, k, h) => lower(w, i, *k, *h, None),
         Step::Rotate(_, k) => match thing(w, *k) {
-            Some(t) => w.write(i, |e| e.set_actor(&t, true)).map(|_| String::new()).map_err(|e| e.to_string()),
+            Some(t) => w.write(i, |e| e.rotate_now(&t)).map(|_| String::new()).map_err(|e| e.to_string()),
             None => Ok("skipped: no such thing".into()),
         },
         Step::Strong(_, from, k) => strong(w, i, *from, *k, true),
@@ -146,15 +146,16 @@ fn write(w: &mut World, i: usize, k: usize) -> Result<String, String> {
 /// Node `i` revokes node `j` from its account, as the library's `revoke_node` does: its grant goes. Node `j`
 /// acts for no account from then on.
 fn unpair(w: &mut World, i: usize, j: usize) -> Result<String, String> {
-    let a = w.node(i).account.ok_or("no account")?;
-    if j >= w.len() || j == i || w.node(j).account != Some(a) {
+    let of = w.node(i).account.ok_or("no account")?;
+    let a = of.thing;
+    if j >= w.len() || j == i || w.node(j).account != Some(of) {
         return Ok("skipped: not another node of the account".into());
     }
     let node = w.nodes[j].node.engine().tid();
     // node j loses read on what the account reads
     w.expect_lost(j);
     w.expect_fallen(j);
-    w.write(i, |e| e.lower(&a, &Lowering { actor: Actor::Thing(node), new: None, retain: None })).map_err(|e| e.to_string())?;
+    w.write(i, |e| e.lower(&a, &Lowering { actor: node, new: None, retain: None })).map_err(|e| e.to_string())?;
     w.nodes[j].account = None;
     Ok(String::new())
 }
@@ -163,31 +164,37 @@ fn thing(w: &World, k: usize) -> Option<Tid> {
     w.history.things.get(k).map(|x| x.0)
 }
 
-fn grantee_tid(w: &World, h: Grantee) -> Option<Tid> {
+fn grantee_tid(w: &mut World, i: usize, h: Grantee) -> Option<Tid> {
     match h {
-        Grantee::Node(j) => (j < w.len()).then(|| w.node(j).account).flatten(),
-        Grantee::Thing(k) => thing(w, k),
+        Grantee::Node(j) => (j < w.len()).then(|| w.node(j).account.map(|a| a.actor)).flatten(),
+        Grantee::Thing(k) => thing(w, k).and_then(|t| actor_of(w, i, t)),
         Grantee::Public => Some(Tid::PUBLIC),
     }
 }
 
-/// Node `i` mints a thing with its account (`None`) or thing `k` as admin, held there by a
+/// The actor of thing `t`, made by node `i` where it has none.
+fn actor_of(w: &mut World, i: usize, t: Tid) -> Option<Tid> {
+    let had = w.engine(i).actors_of(&t).into_iter().next();
+    had.or_else(|| w.write(i, |e| e.make_actor(&t)).ok().map(|x| x.0))
+}
+
+/// Node `i` mints a thing with its account's actor (`None`) or that of thing `k` as admin, held from home or `k` by a
 /// strong in the same commit, a value written.
 fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, String> {
     let account = w.node(i).account.ok_or("no account")?;
-    let admin = match mint_admin {
+    let (admin, from) = match mint_admin {
         Some(k) => match thing(w, k) {
-            Some(t) => t,
+            Some(t) => (actor_of(w, i, t).ok_or("no actor")?, t),
             None => return Ok("skipped: no such thing".into()),
         },
-        None => account,
+        None => (account.actor, account.home),
     };
     let v = w.history.value();
     let (t, c) = w.write(i, |e| -> osis_engine::Result<_> {
         let mut m = Mutation::new();
         let t = e.new_thing(&mut m, admin);
         m.set(t, &value_ak(), &Value::Str(v.clone()))?;
-        strong_in(&mut m, admin, t, true)?;
+        strong_in(&mut m, from, t, true)?;
         Ok((t, e.commit(m)?))
     }).map_err(|e| e.to_string())?;
     let h = &mut w.history;
@@ -199,13 +206,13 @@ fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, St
 /// Node `i` gives actor `h` role `g` on thing `k`, telling nobody: the actor's nodes enter `k`
 /// only by references they already follow.
 fn give(w: &mut World, i: usize, k: usize, h: Grantee, g: Gives) -> Result<String, String> {
-    let (Some(t), Some(actor)) = (thing(w, k), grantee_tid(w, h)) else { return Ok("skipped: no such thing or actor".into()) };
+    let (Some(t), Some(actor)) = (thing(w, k), grantee_tid(w, i, h)) else { return Ok("skipped: no such thing or actor".into()) };
     w.grants(i, t, actor, &grant(g.role())).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
 /// Node `i` lowers actor `h` on thing `k` to `g`, or revokes it (`None`).
 fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Gives>) -> Result<String, String> {
-    let (Some(t), Some(actor)) = (thing(w, k), grantee_tid(w, h)) else { return Ok("skipped: no such thing or actor".into()) };
+    let (Some(t), Some(actor)) = (thing(w, k), grantee_tid(w, i, h)) else { return Ok("skipped: no such thing or actor".into()) };
     // the lowered actor's nodes, and those reading through it, lose read on t (through a thing,
     // on what it holds roles on too) and writes the lowering left out fall
     let chain = matches!(h, Grantee::Thing(_));
@@ -215,7 +222,7 @@ fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Gives>) -> Res
         matches!(k, N::LostAccess(x) if on(&x.thing)) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(on))
     });
     let new = g.map(|g| grant(g.role()));
-    w.write(i, |e| e.lower(&t, &Lowering { actor: Actor::Thing(actor), new, retain: None })).map(|_| String::new()).map_err(|e| e.to_string())
+    w.write(i, |e| e.lower(&t, &Lowering { actor: actor, new, retain: None })).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
 /// Node `i` adds or removes a strong from its account (`None`) or from thing `from` to
@@ -223,7 +230,7 @@ fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Gives>) -> Res
 fn strong(w: &mut World, i: usize, from: Option<usize>, k: usize, on: bool) -> Result<String, String> {
     let Some(t) = thing(w, k) else { return Ok("skipped: no such thing".into()) };
     let account = w.node(i).account.ok_or("no account")?;
-    let Some(from) = from.map_or(Some(account), |f| thing(w, f)) else { return Ok("skipped: no such thing".into()) };
+    let Some(from) = from.map_or(Some(account.home), |f| thing(w, f)) else { return Ok("skipped: no such thing".into()) };
     w.write(i, |e| -> osis_engine::Result<_> {
         let mut m = Mutation::new();
         strong_in(&mut m, from, t, on)?;
@@ -235,7 +242,7 @@ fn strong(w: &mut World, i: usize, from: Option<usize>, k: usize, on: bool) -> R
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reads {
     pub value: Option<Value>,
-    pub roles: Vec<(Actor, Role)>,
+    pub roles: Vec<(Tid, Role)>,
 }
 
 pub fn reads(e: &mut Engine, t: &Tid) -> Reads {
@@ -320,7 +327,7 @@ pub fn introduce(w: &mut World) {
     let mut ones: Vec<usize> = (0..n).filter(|&i| w.node(i).account.is_some_and(|a| seen.insert(a))).collect();
     ones.reverse();
     let pairs: Vec<(usize, usize)> = ones.iter().enumerate().flat_map(|(x, &i)| ones.iter().skip(x + 1).map(move |&j| (i, j))).collect();
-    let links: Vec<(usize, osis_blob::ShareLink)> = pairs.iter().filter_map(|&(i, j)| Some((j, w.make_link(i, w.node(i).profile?, osis_base::Role::Read)))).collect();
+    let links: Vec<(usize, osis_blob::ShareLink)> = pairs.iter().filter_map(|&(i, j)| Some((j, w.make_link(i, w.node(i).account?.profile, osis_base::Role::Read)))).collect();
     for (j, l) in &links {
         w.redeem(*j, l);
     }

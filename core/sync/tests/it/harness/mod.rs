@@ -10,12 +10,6 @@
 //! a `Lie` (`lies`). Fixtures are worlds built once per process through the product's own flows
 //! and copied per test (`fixture`). A hand world is a list of `Step`s (`play`).
 
-// the engine's: what every party could open, judged by who held which role when
-#[path = "../../../../engine/tests/it/common/ear.rs"]
-pub mod ear;
-#[path = "../../../../engine/tests/it/common/forge.rs"]
-pub mod forge;
-pub mod bent;
 pub mod history;
 pub mod lies;
 mod quiet;
@@ -139,10 +133,18 @@ pub struct WNode {
     pub store: Store,
     clock: Arc<NodeClock>,
     pub key: NodeKey,
-    /// Its account (notes/accounts.md): the thing it acts for, signing as its node root.
-    pub account: Option<Tid>,
-    /// Its account's profile thing.
-    pub profile: Option<Tid>,
+    /// Its account (notes/accounts.md), if it is of one.
+    pub account: Option<Account>,
+}
+
+/// An account: the thing its nodes have roles on, that one's actor, the home the actor's things are held from, and its
+/// profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Account {
+    pub thing: Tid,
+    pub actor: Tid,
+    pub home: Tid,
+    pub profile: Tid,
 }
 
 /// One delivery, as `World::trace` records it.
@@ -200,17 +202,6 @@ impl DiskFault {
 /// Each blob a node fetched from one peer: how it held the unit it asked it under, per fetch.
 pub type Fetches = BTreeMap<osis_base::BlobId, Vec<Option<osis_engine::sync::Holding>>>;
 
-/// What a node gave another, as the ears judge it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Gives {
-    /// Sealed entries of a unit.
-    Entries(Unit),
-    /// Entries of it all may read, or its name as held.
-    Name(Unit),
-    /// A role commit, shown for the thing.
-    Shown(Tid, osis_base::CommitId),
-}
-
 /// The network: links between world nodes, the inputs in flight (queued now, or held back to a
 /// time), the wakes asked.
 #[derive(Clone, Default)]
@@ -246,13 +237,8 @@ pub struct Net {
     /// (`fetched`); off, no frame is decoded for it.
     pub count_fetched: bool,
     pub fetched: BTreeMap<(usize, usize), Fetches>,
-    /// Every entry sent since the ears last heard, and each thing one node gave another sealed entries of, with the
-    /// role that takes and when.
-    tapped: Vec<(osis_blob::Wrap, Vec<u8>)>,
-    given: BTreeSet<(usize, usize, Gives, osis_base::Ts)>,
-    /// What each Fetch and Want out asks, under which unit, by its asker's end and ID.
-    #[allow(clippy::type_complexity)]
-    asked_under: BTreeMap<(usize, ConnId, u32), BTreeMap<[u8; 32], osis_blob::UnitName>>,
+    /// Set: every byte each node was sent, by receiver (`World::found`).
+    pub said: Option<BTreeMap<usize, Vec<u8>>>,
     /// Each Fetch out, by its asker's end and id: per blob, how the asker held the unit it
     /// asked it under (`fetched`).
     asks: BTreeMap<(usize, ConnId, u32), BTreeMap<osis_base::BlobId, Option<osis_engine::sync::Holding>>>,
@@ -355,30 +341,21 @@ impl Net {
         self.queue.push_back((target, Input::Up { conn: accepted, peer: eph, rank, dialed: false, listener: NodeKey(to.key) }));
     }
 
-    fn send(&mut self, from: usize, conn: ConnId, bytes: &[u8], store: &Store, clock: osis_base::Ts) {
+    fn send(&mut self, from: usize, conn: ConnId, bytes: &[u8], store: &Store) {
         // bytes on a connection the peer already closed are lost, as on a transport
         let Some((to, tc)) = self.links.get(&(from, conn)).copied() else { return };
         self.bytes += bytes.len() as u64;
+        if let Some(said) = &mut self.said {
+            said.entry(to).or_default().extend(bytes);
+        }
         *self.between.entry((from, to)).or_default() += bytes.len() as u64;
         let (f, hello) = self.splitters.entry((from, conn)).or_default();
         f.push(bytes);
-        let mut told = Vec::new();
         while let Ok(Some(body)) = f.next_frame() {
             let kind = if std::mem::replace(hello, true) { trace::kind_name(&body) } else { "Hello" };
             let t = self.frames.entry((from, to, kind)).or_default();
             t.0 += 1;
             t.1 += 4 + body.len() as u64;
-            if matches!(kind, "Stream" | "PullReply" | "FetchReply" | "Wanted" | "Units" | "Ended" | "Show") {
-                told.push(body.clone());
-            }
-            if matches!(kind, "Fetch" | "Want") {
-                let (id, asked) = match osis_proto::Msg::decode(&body) {
-                    Ok(osis_proto::Msg::Fetch { id, ids, .. }) => (id, ids.into_iter().flat_map(|(s, x)| x.into_iter().map(move |b| (b.0, s))).collect()),
-                    Ok(osis_proto::Msg::Want { id, ids, .. }) => (id, ids.into_iter().flat_map(|(s, x)| x.into_iter().map(move |w| (w.commit.0, s))).collect()),
-                    _ => (0, BTreeMap::new()),
-                };
-                self.asked_under.insert((from, conn, id), asked);
-            }
             if self.count_fetched && (kind == "Fetch" || kind == "FetchReply") {
                 match osis_proto::Msg::decode(&body) {
                     Ok(osis_proto::Msg::Fetch { id, ids, .. }) => {
@@ -396,7 +373,6 @@ impl Net {
                 }
             }
         }
-        told.iter().for_each(|b| self.tap(from, to, tc, b, store, clock));
         let w = self.written.entry((from, conn)).or_default();
         *w += bytes.len() as u64;
         let total = *w;
@@ -404,58 +380,6 @@ impl Net {
             self.push(to, tc, Input::Bytes { conn: tc, bytes: bytes.to_vec() }, self.delay_ms);
         }
         self.queue.push_back((from, Input::Taken { conn, bytes: total }));
-    }
-
-    /// Keeps the entries message `body` of node `from` gives node `to`, for the ears, and what it names.
-    fn tap(&mut self, from: usize, to: usize, conn: ConnId, body: &[u8], store: &Store, clock: osis_base::Ts) {
-        use osis_blob::{UnitName, Wrap};
-        use osis_proto::{Msg, SourceClass};
-        let mut gives = BTreeSet::new();
-        let mut entry = |s: &UnitName, wrap: &Wrap| {
-            gives.extend(store.unit_named(s).map(|u| if wrap.is_open() { Gives::Name(u) } else { Gives::Entries(u) }));
-        };
-        match Msg::decode(body) {
-            Ok(Msg::Stream(x)) => self.tap_events(x.events, &mut entry),
-            Ok(Msg::PullReply(x)) => self.tap_events(x.events, &mut entry),
-            Ok(Msg::FetchReply { id, items }) => {
-                let asked = self.asked_under.remove(&(to, conn, id)).unwrap_or_default();
-                for (n, (b, w, _)) in items.into_iter().filter_map(|i| Some((i.blob_id.0, i.entry?))) {
-                    asked.get(&n).into_iter().for_each(|s| entry(s, &w));
-                    self.tapped.push((w, b));
-                }
-            }
-            Ok(Msg::Wanted { id, items }) => {
-                let asked = self.asked_under.remove(&(to, conn, id)).unwrap_or_default();
-                for (n, (b, w, _)) in items.into_iter().filter_map(|i| Some((i.commit.0, i.entry?))) {
-                    asked.get(&n).into_iter().for_each(|s| entry(s, &w));
-                    self.tapped.push((w, b));
-                }
-            }
-            Ok(Msg::Units { units, .. }) => {
-                // a permissions unit may be named before it is known whether there is one (spec/sync-judgement.md §2 Reach)
-                let held = units.iter().filter(|n| n.class.is_some_and(|c| !matches!(c, SourceClass::Wanted | SourceClass::Open)));
-                gives.extend(held.filter_map(|n| store.unit_named(&n.unit)).map(Gives::Name));
-            }
-            Ok(Msg::Ended { address, shown } | Msg::Show { address, shown }) => {
-                let mut n = UnitName([0; 33]);
-                n.0[1..].copy_from_slice(&address);
-                let ids = shown.commits.iter().filter_map(|c| Some(osis_commit::CommitBlob::decode(&osis_base::encode(c)).ok()?.id()));
-                gives.extend(store.unit_named(&n).into_iter().flat_map(|u| ids.clone().map(move |c| Gives::Shown(u.tid, c))));
-            }
-            _ => {}
-        }
-        // when it was given: this millisecond, but before whatever the sender made or took after it
-        let at = |l| osis_base::Ts::make(self.now, l).unwrap();
-        let now = clock.clamp(at(0), at(0xffff));
-        self.given.extend(gives.into_iter().map(|g| (from, to, g, now)));
-    }
-
-    fn tap_events(&mut self, events: Vec<(osis_blob::UnitName, osis_proto::Event)>, entry: &mut dyn FnMut(&osis_blob::UnitName, &osis_blob::Wrap)) {
-        for (s, e) in events {
-            let osis_proto::Event::Added { blob, wrap, .. } = e else { continue };
-            entry(&s, &wrap);
-            self.tapped.extend(blob.map(|b| (wrap, b)));
-        }
     }
 
     fn close(&mut self, from: usize, conn: ConnId) {
@@ -524,8 +448,6 @@ struct NodeLinks<'a> {
     store: &'a Store,
     /// The node's `NodeClock::boot`: its monotonic clock plus this is the world's.
     boot: u64,
-    /// The latest `ts` the node made or applied (`Engine::clock_last`).
-    clock: osis_base::Ts,
 }
 
 impl Links for NodeLinks<'_> {
@@ -534,7 +456,7 @@ impl Links for NodeLinks<'_> {
     }
 
     fn send(&mut self, conn: ConnId, bytes: &[u8]) {
-        self.net.send(self.node, conn, bytes, self.store, self.clock);
+        self.net.send(self.node, conn, bytes, self.store);
     }
 
     fn close(&mut self, conn: ConnId) {
@@ -600,9 +522,6 @@ pub struct World {
     pub id: u32,
     /// The notifications the test expects (`expect`).
     expected: Vec<Expected>,
-    /// What each node could open, and one who is none of them (`heard`), and the commits they know of.
-    pub ears: ear::Ears,
-    known: BTreeSet<osis_base::CommitId>,
     /// Deliveries at the last run's end: the world is still at that quiet while equal.
     quiet_at: Option<u64>,
 }
@@ -678,8 +597,6 @@ impl World {
             tracer: trace::Tracer::from_env().map(Box::new),
             id: next_world(),
             expected: Vec::new(),
-            ears: ear::Ears::new([]),
-            known: BTreeSet::new(),
             quiet_at: None,
         }
     }
@@ -714,11 +631,8 @@ impl World {
     /// publishing where (`publish`). Settled once.
     pub fn add_node(&mut self) -> usize {
         let i = self.add_bare_node();
-        let (account, profile) = self.write(i, make_account).expect("an account");
-        if let Some(n) = self.nodes.get_mut(i) {
-            n.account = Some(account);
-            n.profile = Some(profile);
-        }
+        let a = self.write(i, make_account).expect("an account");
+        self.node_mut(i).account = Some(a);
         self.publish(i);
         i
     }
@@ -737,7 +651,8 @@ impl World {
     /// back A's locator, which it redeems for its node root; then it publishes where it is dialed.
     pub fn pair(&mut self, i: usize) -> usize {
         let j = self.add_bare_node();
-        let (acc, profile) = (self.node(i).account.expect("an account"), self.node(i).profile);
+        let account = self.node(i).account.expect("an account");
+        let acc = account.thing;
         let node = self.engine(j).tid();
         let admin = grant(osis_base::Role::Admin);
         match self.grants(i, acc, node, &admin) {
@@ -756,10 +671,7 @@ impl World {
         let n = self.node_mut(j);
         assert!(!matches!(n.node.redeem(&link, root), osis_sync::types::Waiting::Never(_)), "A's link redeemed");
         self.deliver(j, Input::Wrote);
-        if let Some(n) = self.nodes.get_mut(j) {
-            n.account = Some(acc);
-            n.profile = profile;
-        }
+        self.node_mut(j).account = Some(account);
         self.publish(j);
         self.pairing.insert(j, i);
         j
@@ -771,7 +683,7 @@ impl World {
     fn pairs_entered(&mut self) {
         let clean = self.liars.is_empty();
         for (j, i) in self.pairing.clone() {
-            let Some(a) = self.node(j).account else {
+            let Some(a) = self.node(j).account.map(|a| a.thing) else {
                 self.pairing.remove(&j);
                 continue;
             };
@@ -789,28 +701,34 @@ impl World {
     /// does; then it is stepped.
     pub fn publish(&mut self, i: usize) {
         let (key, items) = (self.node(i).key.0, self.net.items(i));
-        let also: Vec<Tid> = self.node(i).account.into_iter().chain(self.node(i).profile).collect();
+        let also: Vec<Tid> = self.node(i).account.into_iter().flat_map(|a| [a.thing, a.profile]).collect();
         self.write(i, |e| e.publish_dial(key, items, &also)).expect("publish dial");
     }
 
     /// Node `i`'s read link to `target` as the product's `make_link` makes it (spec/wire.md §10:
     /// the node's dialable key and where it is reached, as first-contact hints).
     pub fn make_link(&mut self, i: usize, target: Tid, role: osis_base::Role) -> osis_blob::ShareLink {
-        let me = self.node(i).account.expect("an account");
-        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.items(i), &self.node(i).node.config().dial);
+        let me = self.node(i).account.expect("an account").actor;
+        let peers = self.own_hints(i, target).expect("node i writes the target");
         let spec = osis_engine::flows::LinkSpec { target, role, until: None, peers, single_use: false };
         self.write(i, |e| e.create_link(&me, &spec)).expect("a link").0
+    }
+
+    /// Where node `i` is found as whom it writes `t`, as a link names it.
+    pub fn own_hints(&mut self, i: usize, t: Tid) -> Option<Vec<osis_blob::DialHint>> {
+        let name = self.engine(i).name_on(&t)?;
+        Some(osis_blob::link_peers(name, self.node(i).key.0, &self.net.items(i), &[]))
     }
 
     /// Node `i`'s locator of `target` (`Engine::locator`, as the product's `locator`
     /// makes it: the node's dialable key and where it is reached, as first-contact hints); `None`
     /// while the thing `target`'s key derives from owns no unit at node `i`.
     pub fn locator(&mut self, i: usize, target: Tid) -> Option<osis_blob::Link> {
-        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.items(i), &self.node(i).node.config().dial);
+        let peers = self.own_hints(i, target)?;
         self.write(i, |e| e.locator(&target, peers)).map(osis_blob::Link::Locator)
     }
 
-    /// Node `i` grants `actor` `grant` on `t`, shown `actor`'s role commits first where it holds none of them
+    /// Node `i` grants `actor` `grant` on `t`, shown `actor`'s key unit first where it holds none
     /// (spec/permissions.md §2.4: a granter holds the grantee's current keys).
     pub fn grants(&mut self, i: usize, t: Tid, actor: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
         self.grants_with(i, t, actor, grant, osis_engine::flows::grants::History::All)
@@ -819,22 +737,16 @@ impl World {
     /// `grants`, handing `history` of what was written before it.
     pub fn grants_with(&mut self, i: usize, t: Tid, actor: Tid, grant: &osis_schema::core_types::Grant, history: osis_engine::flows::grants::History) -> osis_engine::Result<osis_engine::flows::Done> {
         let pass = self.engine(i).open_pass();
-        if actor != Tid::PUBLIC && self.engine(i).current_keys(&actor).is_empty() {
-            let from = (0..self.len()).find(|&j| j != i && self.engine(j).closure_holds(&actor));
-            if let Some(j) = from {
-                let shown = self.engine(j).reached_shown(&actor)?;
-                for s in shown {
-                    self.write(i, |e| e.take_shown(&s))?;
-                }
-            }
+        // (in a product a contact's profile names it, spec/permissions.md §2.4)
+        if !self.engine(i).grantable(&actor) {
+            let from = (0..self.len()).find(|&j| j != i && self.engine(j).grantable(&actor)).expect("somebody holds the actor's keys");
+            let e = self.engine(from);
+            let record = e.core.created(&actor).cloned().expect("its record");
+            let of: BTreeSet<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role() && h.author() == actor && h.things().contains(&actor))).collect();
+            let shown = e.shown(&of)?;
+            self.write(i, |e| e.learn_records(vec![record]).and_then(|_| e.take_shown(&shown)))?;
         }
-        let done = self.write(i, |e| {
-            // only an actor is granted a role (spec/permissions.md §1.1): made one where node `i` may
-            if actor != Tid::PUBLIC && e.role_on(&actor) >= Some(osis_base::Role::Write) {
-                e.set_actor(&actor, true)?;
-            }
-            e.grant_with(&t, actor, grant, history)
-        });
+        let done = self.write(i, |e| e.grant_with(&t, actor, grant, history));
         if !self.node_mut(i).node.engine().closed() {
             self.engine(i).close_pass(pass)?;
         }
@@ -851,7 +763,7 @@ impl World {
     /// Node `i` tells `actor` of its role on `t`: each node acting for `actor` (or whose node
     /// thing it is) redeems node `i`'s locator of `t`.
     pub fn tell(&mut self, i: usize, t: Tid, actor: Tid) {
-        let to: Vec<usize> = (0..self.len()).filter(|&j| j != i && (self.node(j).account == Some(actor) || self.nodes[j].node.engine().tid() == actor)).collect();
+        let to: Vec<usize> = (0..self.len()).filter(|&j| j != i && (self.node(j).account.is_some_and(|a| a.actor == actor) || self.nodes[j].node.engine().tid() == actor)).collect();
         if !to.is_empty()
             && let Some(link) = self.locator(i, t)
         {
@@ -878,13 +790,8 @@ impl World {
 
     /// Node `i` redeems a link of either format for its account (else its node root).
     pub fn redeem_any(&mut self, i: usize, link: &osis_blob::Link) -> osis_sync::types::Waiting {
-        // who saw a link's seed has it for good
-        if let osis_blob::Link::Share(l) = link {
-            self.parties();
-            self.ears.acts_as(i, &osis_crypto::KeyActor::from_seed(&l.seed));
-        }
         let n = self.node_mut(i);
-        let joiner = n.account.unwrap_or_else(|| n.node.engine().tid());
+        let joiner = n.account.map_or_else(|| n.node.engine().tid(), |a| a.actor);
         let w = n.node.redeem(link, joiner);
         self.deliver(i, Input::Wrote);
         w
@@ -910,9 +817,16 @@ impl World {
         self.net.keys.insert(key.0, i);
         self.net.online.push(true);
         self.net.accepted.push(0);
-        self.nodes.push(WNode { node, disk, store, clock, key, account: None, profile: None });
+        self.nodes.push(WNode { node, disk, store, clock, key, account: None });
         self.tick(i);
         i
+    }
+
+    /// The keys of the blobs node `i` has entries of and opened.
+    fn blob_keys(&mut self, i: usize) -> BTreeMap<osis_base::BlobId, osis_crypto::Secret32> {
+        let store = self.store(i);
+        let all: BTreeSet<_> = store.held_ids().unwrap().into_iter().flat_map(|s| store.entries(&s).unwrap()).map(|e| e.blob).collect();
+        all.into_iter().filter_map(|b| Some((b, self.engine(i).blob_of(&b)?.seal.as_ref()?.key.clone()))).collect()
     }
 
     pub fn node(&self, i: usize) -> &WNode {
@@ -952,6 +866,14 @@ impl World {
         n.node.engine().forensic(&b).expect("forensic")
     }
 
+    /// Which of `names` stand anywhere in what node `i` was sent (`Net::said`) or in what its device gives (`forensic`).
+    pub fn found<'a>(&mut self, i: usize, names: &[(&'a str, Vec<u8>)]) -> BTreeSet<&'a str> {
+        let mut all: Vec<Vec<u8>> = self.forensic(i).into_iter().map(|r| r.plain).collect();
+        all.extend(self.net.said.as_ref().expect("a world that keeps what is said").get(&i).cloned());
+        let within = |p: &[u8], b: &[u8]| p.windows(b.len()).any(|w| w == b);
+        names.iter().filter(|(_, b)| all.iter().any(|p| within(p, b))).map(|x| x.0).collect()
+    }
+
     /// What node `i`'s disk holds: (rows, row bytes, blobs, blob bytes).
     pub fn disk_use(&self, i: usize) -> (u64, u64, u64, u64) {
         let b = &self.node(i).disk.backend;
@@ -975,7 +897,7 @@ impl World {
     pub fn view(&mut self, i: usize, t: &Tid) -> String {
         let mut names: Vec<(String, String)> = (0..self.nodes.len()).map(|j| (self.engine(j).tid().to_string(), format!("n{j}"))).collect();
         for j in 0..self.nodes.len() {
-            if let Some(a) = self.node(j).account.map(|a| a.to_string())
+            if let Some(a) = self.node(j).account.map(|a| a.actor.to_string())
                 && !names.iter().any(|(x, _)| *x == a)
             {
                 names.push((a, format!("account of n{j}")));
@@ -1155,9 +1077,9 @@ impl World {
             let links = &self.net.links;
             t.sent(i, &out, |c| links.get(&(i, c)).map(|x| x.0));
         }
-        let (boot, clock) = (self.node(i).clock.boot(), self.nodes[i].node.engine().clock_last());
+        let boot = self.node(i).clock.boot();
         let store = &self.nodes[i].store;
-        apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot, clock });
+        apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot });
         self.reopen_closed(i);
         if traced {
             self.traced(i);
@@ -1243,9 +1165,9 @@ impl World {
 
     /// Tests of the harness only: carries out `out` as node `i`'s outputs.
     pub fn apply_as(&mut self, i: usize, out: Vec<Out>) {
-        let (boot, clock) = (self.node(i).clock.boot(), self.nodes[i].node.engine().clock_last());
+        let boot = self.node(i).clock.boot();
         let store = &self.nodes[i].store;
-        apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot, clock });
+        apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot });
     }
 
     /// Steps node `i` with `input` from a scripted peer outside the network (a hostile probe):
@@ -1330,70 +1252,11 @@ impl World {
                 self.pairs_entered();
                 self.must_holds();
                 self.wanted_blobs_in_reach();
-                self.heard();
                 if self.liars.is_empty() {
                     history::check(self);
                 }
             });
         }
-    }
-
-    /// An ear for each node that has none yet.
-    fn parties(&mut self) {
-        for i in self.ears.nodes()..self.nodes.len() {
-            let e = self.nodes[i].node.engine();
-            self.ears.joins(e.tid(), e.identity().actor());
-        }
-    }
-
-    /// At quiet, no party opens, holds a key of or was given what the role commits made give it no role to
-    /// (`ear`): of every entry sent by anyone, by every secret it ever had.
-    fn heard(&mut self) {
-        std::mem::take(&mut self.net.tapped).iter().for_each(|(w, b)| self.ears.hears(w, b));
-        let on: Vec<usize> = (0..self.nodes.len()).filter(|i| self.online(*i)).collect();
-        self.parties();
-        for &i in &on {
-            let new: Vec<_> = self.engine(i).commit_ids().into_iter().filter(|c| !self.known.contains(c)).collect();
-            for c in new {
-                if let Some(p) = self.engine(i).package(&c).unwrap() {
-                    let b = osis_commit::CommitBlob::decode(&p.bytes).unwrap();
-                    self.ears.made(&b);
-                    // what one lacks of it another may have
-                    if b.parts.len() == b.header.aspects.len() {
-                        self.known.insert(c);
-                    }
-                }
-            }
-            // who has had a write has heard of it, whoever brought it
-            let now = osis_base::Ts::make(self.now(), 0xffff).unwrap();
-            let hostile = self.ears.log.hostile.clone();
-            let e = self.engine(i);
-            let ids: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role()) && !e.pends(c)).collect();
-            // of what the hostile sign, whether it holds whom they grant
-            let theirs: Vec<_> = ids.iter().filter(|c| e.header(c).is_some_and(|h| hostile.contains(&h.author))).copied().collect();
-            let granted: Vec<_> = theirs.into_iter().filter(|c| {
-                let b = e.package(c).ok().flatten().and_then(|p| osis_commit::CommitBlob::decode(&p.bytes).ok());
-                b.is_some_and(|b| b.parts.iter().any(|p| b.header.aspects[p.ai].ak.as_str() == "roles.0"))
-            }).map(|c| (i, c)).collect();
-            self.ears.log.granted.extend(granted);
-            ids.into_iter().for_each(|c| self.ears.log.gave(i, c, now));
-            let (keys, roles) = self.engine(i).all_secrets_held();
-            self.ears.holds(i, &keys, &roles);
-        }
-        let mut wrong = self.ears.listen();
-        use osis_base::Role::{Read, Sync};
-        // what one that lies gives is its own to give
-        let given = std::mem::take(&mut self.net.given).into_iter().filter(|g| !self.ears.log.hostile.contains(&self.ears.node(g.0)));
-        wrong.extend(given.filter_map(|(from, to, g, at)| match g {
-            Gives::Entries(u) => self.ears.served(from, to, &u.tid, if u.kind == osis_blob::UnitKind::Thing { Read } else { Sync }, at),
-            Gives::Name(u) => self.ears.named(from, to, &u, Sync, at),
-            Gives::Shown(t, c) => self.ears.shown(from, to, &t, &c, at),
-        }.map(|why| format!("{why}, {} ms in", at.wall_ms().0 - START.0))));
-        let links = self.net.links.iter().map(|((a, _), (b, _))| (*a, *b)).collect();
-        self.ears.rests(&links, osis_base::Ts::make(self.now(), 0xffff).unwrap());
-        let names: Vec<_> = (0..self.nodes.len()).map(|i| (format!("{:?}", self.ears.node(i)), format!("#{i}"))).collect();
-        let said = names.iter().fold(wrong.join("\n"), |s, (t, n)| s.replace(t, n));
-        assert!(wrong.is_empty(), "heard at quiet:\n{said}");
     }
 
     /// From now on, notifications of node `i` of a kind `f` takes are expected: every other one a
@@ -1636,7 +1499,7 @@ impl World {
                     let dc: Arc<dyn Clock> = c.clone();
                     let node = n.node.test_copy(dc.clone()).expect("node copy");
                     let store = n.store.test_copy(dc).expect("store copy");
-                    WNode { node, disk: n.disk.test_copy(), store, clock: c, key: n.key, account: n.account, profile: n.profile }
+                    WNode { node, disk: n.disk.test_copy(), store, clock: c, key: n.key, account: n.account }
                 })
                 .collect()
         });
@@ -1666,8 +1529,6 @@ impl World {
             tracer: self.tracer.clone(),
             id: next_world(),
             expected: self.expected.clone(),
-            ears: self.ears.clone(),
-            known: self.known.clone(),
             quiet_at: None,
         };
         copy.quiet_at = None;
@@ -1702,26 +1563,33 @@ pub fn fixture_with<T: Clone + Send + 'static>(key: &str, build: impl FnOnce() -
     (w, x)
 }
 
-/// Makes an account on `e`, a node acting for none, as the account library's `Account::make` does, the realm's own
-/// aspects left out: A, its mint admin the node, and its profile, its mint admin A. A and the profile.
-fn make_account(e: &mut Engine) -> osis_engine::Result<(Tid, Tid)> {
+/// Makes an account on `e`, a node of none, as the account library does (notes/accounts.md): A, minted with the node, and
+/// its actor F; the home, minted with F and held from A; the profile, minted with F and held from home.
+fn make_account(e: &mut Engine) -> osis_engine::Result<Account> {
     use osis_schema::core_types as ct;
     let node = e.tid();
     let mut m = osis_engine::Mutation::new();
-    let a = e.new_actor_in(&mut m, node);
-    let profile = e.new_actor_in(&mut m, a);
-    for (actor, t) in [(node, a), (a, profile)] {
-        history::strong_in(&mut m, actor, t, true)?;
-    }
-    m.set(node, &ct::SETTINGS, &osis_base::Weak(a))?;
+    let thing = e.new_thing(&mut m, node);
+    history::strong_in(&mut m, node, thing, true)?;
+    m.set(node, &ct::SETTINGS, &osis_base::Weak(thing))?;
     e.commit(m)?;
-    e.publish_dial_on(&[a, profile])?;
-    Ok((a, profile))
+    let actor = e.make_actor(&thing)?.0;
+    let record = e.thing_record(actor, None);
+    let mut m = osis_engine::Mutation::new();
+    history::strong_in(&mut m, thing, record.tid(), true)?;
+    e.commit(m)?;
+    let mut m = osis_engine::Mutation::new();
+    let home = m.create(record);
+    let profile = e.new_thing(&mut m, actor);
+    history::strong_in(&mut m, home, profile, true)?;
+    e.commit(m)?;
+    e.publish_dial_on(&[thing, profile])?;
+    Ok(Account { thing, actor, home, profile })
 }
 
 /// A plain grant of `role`: no may-grant flag or floor.
 pub fn grant(role: osis_base::Role) -> osis_schema::core_types::Grant {
-    osis_schema::core_types::Grant { role, may_grant: false, floor: None, keys: None }
+    osis_schema::core_types::Grant { role, may_grant: false, floor: None }
 }
 
 /// Two nodes, each with an account of its own, quiet.
