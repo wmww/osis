@@ -498,20 +498,24 @@ fn one_revoked_who_goes_on_making_things_up_gets_nowhere() {
 // F leaves from before its own revoke, so F is out for everybody and node 3 stays
 #[test]
 fn a_node_gives_way_as_the_actor_it_wrote_by() {
-    [true, false].into_iter().for_each(gives_way);
+    for minted in ["#2", "F"] {
+        [true, false].into_iter().for_each(|apart| gives_way(minted, apart));
+    }
 }
 
-/// `apart`: the two revokes are not of one millisecond.
-fn gives_way(apart: bool) {
+/// T minted with `minted`. `apart`: the two revokes are not of one millisecond.
+fn gives_way(minted: &str, apart: bool) {
     let mut w = World::new(4);
     w.make(0, "A", "#0", &[1]);
     w.grants(0, "A", "#1", Admin);
     w.tell();
     w.actor(0, "F", "A");
     w.tell();
-    w.make(2, "T", "#2", &[0, 1, 3]);
-    w.grants(2, "T", "F", Admin);
-    w.grants(2, "T", "#3", Admin);
+    let by = if minted == "F" { 0 } else { 2 };
+    w.make(by, "T", minted, &[0, 1, 2, 3]);
+    for to in ["F", "#2", "#3"].into_iter().filter(|a| *a != minted) {
+        w.grants(by, "T", to, Admin);
+    }
     w.tell();
     let (t, f, frank) = (w.is("T"), w.is("F"), w.is("#3"));
     let revoke = |actor| osis_engine::flows::Lowering { actor, new: None, retain: None };
@@ -526,7 +530,7 @@ fn gives_way(apart: bool) {
     let other = fork.iter().find(|t| t.actor == Some(f)).unwrap();
     let held: BTreeSet<_> = w.nodes[0].engine.commit_ids().into_iter().collect();
     w.nodes[0].engine.choose(other.commit, other.actor).unwrap();
-    assert_eq!([&f, &frank].map(|a| w.nodes[0].engine.core.role_now(a, &t)), [None, Some(Admin)], "who chose");
+    assert_eq!([&f, &frank].map(|a| w.nodes[0].engine.core.role_now(a, &t)), [None, Some(Admin)], "who chose, minted with {minted}, apart {apart}");
     w.tick();
     // (who left a thing serves it no more: its leave is handed over, as sync does)
     let left: Vec<_> = w.nodes[0].engine.commit_ids().into_iter().filter(|c| !held.contains(c)).collect();
@@ -539,4 +543,52 @@ fn gives_way(apart: bool) {
         assert_eq!((role(&f), role(&frank)), (None, Some(Admin)), "node {i}");
         assert!(w.nodes[i].engine.forks_held().is_empty(), "node {i}");
     }
+}
+
+// The same where F had let node 3 in in the very millisecond of its revoke: no leave fits between, so the choice is that node's alone,
+// and stands there though the choice takes the node's own role on T
+#[test]
+fn a_choice_with_no_room_for_a_leave_is_its_nodes_alone() {
+    [0, 1, 2, 3].into_iter().for_each(no_room);
+}
+
+/// `n` other writes of node 0 in that millisecond before its revoke: they move its stamp.
+fn no_room(n: usize) {
+    let mut w = World::new(4);
+    w.make(0, "A", "#0", &[1]);
+    w.grants(0, "A", "#1", Admin);
+    w.tell();
+    w.actor(0, "F", "A");
+    w.tell();
+    w.make(0, "T", "F", &[1, 2, 3]);
+    w.grants(0, "T", "#2", Write);
+    w.tell();
+    let (t, f, frank) = (w.is("T"), w.is("F"), w.is("#3"));
+    let revoke = |actor| osis_engine::flows::Lowering { actor, new: None, retain: None };
+    let pass = w.nodes[0].engine.open_pass();
+    w.show(0, frank);
+    w.nodes[0].engine.grant(&t, frank, &grant(Admin)).unwrap();
+    w.sync(3);
+    for i in 0..n {
+        let mut m = Mutation::new();
+        m.set(t, &REG, &s(&format!("{i}"))).unwrap();
+        w.nodes[0].engine.commit(m).unwrap();
+    }
+    w.nodes[0].engine.lower(&t, &revoke(frank)).unwrap();
+    w.nodes[0].engine.close_pass(pass).unwrap();
+    w.nodes[3].engine.lower(&t, &revoke(f)).unwrap();
+    w.tick();
+    w.tell();
+    let role = |w: &World, i: usize| [&f, &frank].map(|a| w.nodes[i].engine.core.role_now(a, &t));
+    assert_eq!(role(&w, 0), [Some(Admin), None]);
+    let fork = w.nodes[0].engine.forks_held().into_iter().next().unwrap();
+    let other = fork.iter().find(|x| x.actor == Some(f)).unwrap();
+    w.nodes[0].engine.choose(other.commit, other.actor).unwrap();
+    assert_eq!(role(&w, 0), [None, Some(Admin)], "who chose");
+    w.nodes[0].engine.tick().unwrap();
+    assert_eq!(role(&w, 0), [None, Some(Admin)], "who chose, a tick on");
+    w.tick();
+    w.tell();
+    assert_eq!(role(&w, 0), [None, Some(Admin)], "who chose, at rest, {n}");
+    assert_eq!(role(&w, 2), [Some(Admin), None], "who did not");
 }

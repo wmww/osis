@@ -795,9 +795,12 @@ impl Core {
             }
             successions.extend(st.succession(id));
         }
+        // Invariant: a commit held already may be given again, as a part of it goes, and that is no making of it: its side was
+        // chosen then, and its user may have chosen another since
+        let new: BTreeSet<CommitId> = ids.iter().filter(|c| self.st.perm.peek().takings(c).is_empty()).copied().collect();
         let c = self.st.perm.update(&osis_perm::Moves { records: &records, actors: &actors, gone: &gone, commits: &commits, successions: &successions }, &carriers);
         self.perm_changed(&c);
-        crate::sides::after_update(self, &ids);
+        crate::sides::after_update(self, &new);
     }
 
     /// Whether a validity verdict, whether a request may purge, or how far a path is judged may be due for `rejudged`

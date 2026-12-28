@@ -71,7 +71,7 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 /// The takings in a commit this node made are chosen by making it, all as one choice (spec/validity.md §5.2 Its own); `ids`: the
-/// commits perm was just given.
+/// commits perm was just given that it did not hold.
 /// Invariant: only `apply::apply_local` (a commit this engine built) gives `Local`, kept in the commit's record: a copy
 /// reaching it from outside is another party's.
 pub(crate) fn after_update(core: &mut Core, ids: &BTreeSet<CommitId>) {
