@@ -1,8 +1,8 @@
 //! Small worlds walked whole over the rules themselves: every order in which a few nodes act and sync.
 //! Each weaker rule must break the invariant it is named for.
 
-use super::{aid, aids, commit, key, plain_actors, tid, view, whole};
-use crate::{Actors, Behind, Counts, Grants, Readers, Record, RoleLog, Said, SealOf, SeedSeals, SeedTo, Succeeded, ThingKeys, due, may_carry, missing, plan};
+use super::{Succeeded, aid, aids, commit, key, plain_actors, tid, view, whole};
+use crate::{Actors, Behind, Counts, Grants, Readers, Record, RoleLog, Said, SealOf, SeedSeals, SeedTo, ThingKeys, due, may_carry, missing, plan};
 use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::Hash;

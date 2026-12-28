@@ -12,7 +12,7 @@
 
 use crate::parts::{giving, slot, taking, Act, Dated, Item, Key, Need, Parts, Slot, ADMIN, E, END, FIRST};
 use osis_base::flat::{Map, Set, SetMap};
-use crate::actors::Auth;
+use crate::auth::Auth;
 use osis_base::{CommitId, Role, Tid};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};

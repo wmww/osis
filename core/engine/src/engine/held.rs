@@ -68,6 +68,8 @@ pub struct Held {
     successions: OrdMap<CommitId, Arc<Successor>>,
     /// (Actor, succession).
     of_actor: OrdSet<(Tid, CommitId)>,
+    /// The keys these give.
+    keys: OrdMap<(Tid, ActorKeyId, CommitId), ActorKey>,
     changes: u64,
     /// What perm has to take up (`take_moves`).
     records_moved: BTreeSet<Tid>,
@@ -311,6 +313,7 @@ impl Held {
         self.changes += 1;
         let (f, id) = (s.it.actor, s.it.id);
         self.of_actor.insert((f, id));
+        self.keys.extend(s.keys().map(|k| ((f, k.id(), id), k.clone())));
         self.successions.insert(id, Arc::new(s));
         self.rest.wrote(&Row::Unit(&f), true);
         self.rest.wrote(&Row::Id(&id), true);
@@ -326,6 +329,12 @@ impl Held {
         self.rest.read(&Row::Unit(actor));
         let first = self.created(actor).and_then(CreationRecord::keys).into_iter().flat_map(|s| s.keys().map(|x| x.1.clone()).collect::<Vec<_>>());
         first.chain(self.successions(actor).flat_map(|s| s.keys().cloned())).map(|k| (k.id(), k)).collect()
+    }
+    /// The one of them with this ID.
+    pub fn key_of(&self, actor: &Tid, key: &ActorKeyId) -> Option<&ActorKey> {
+        self.rest.read(&Row::Unit(actor));
+        let first = self.created(actor).and_then(CreationRecord::keys).into_iter().flat_map(|s| s.keys()).map(|x| x.1).find(|k| k.id() == *key);
+        first.or_else(|| self.keys.range((*actor, *key, CommitId([0; 32]))..=(*actor, *key, CommitId([0xff; 32]))).next().map(|x| x.1))
     }
 
     // ---- what perm takes ----
@@ -345,6 +354,7 @@ impl Held {
         if let Some(s) = self.successions.remove(id) {
             self.changes += 1;
             self.of_actor.remove(&(s.it.actor, *id));
+            s.keys().for_each(|k| _ = self.keys.remove(&(s.it.actor, k.id(), *id)));
             self.rest.wrote(&Row::Unit(&s.it.actor), self.created.contains_key(&s.it.actor));
             self.commits_moved.insert(*id);
         }
@@ -532,7 +542,7 @@ impl Perms {
         }
         on.iter().for_each(|t| self.stamps.on.wrote(t, true));
         c.could.iter().for_each(|e| self.stamps.could.wrote_added(e, true, true));
-        let keys: BTreeSet<Tid> = c.signed.keys().map(|k| k.0).chain(actors.iter().copied()).collect();
+        let keys: BTreeSet<Tid> = c.actors.iter().chain(actors).copied().collect();
         if !keys.is_empty() {
             self.stamps.whole.wrote(&(), true);
         }
@@ -561,7 +571,7 @@ impl Perms {
         self.changes += 1;
         let c = self.of.sync(m, carriers);
         let records = m.records.iter().map(|r| r.0).collect();
-        // (a succession that goes is known to perm alone: its actor is among `Changed::signed`)
+        // (a succession that goes is known to perm alone: its actor is among `Changed::actors`)
         let actors = m.actors.iter().map(|a| a.0).chain(m.successions.iter().map(|s| s.actor)).collect();
         self.moved(&c, &records, &actors);
         c

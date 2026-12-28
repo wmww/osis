@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod actors;
+mod auth;
 mod content;
 mod could;
 mod count;
@@ -12,9 +13,11 @@ mod look;
 mod parts;
 mod perm;
 mod types;
+mod unit;
 mod vouch;
 
-pub use actors::{Actors, Auth, Gives, KeyFork, Keys, InnerAuthor, Moved, Rivals, Succession};
+pub use actors::{Actors, Gives, KeyFork, Keys, InnerAuthor, Moved, Rivals, Succession};
+pub use auth::Auth;
 pub use content::{Fact, FactClass, MemStore, Pair, Store};
 pub use could::Lacks;
 pub use count::{commits_walked, uncounted};
@@ -23,4 +26,5 @@ pub use look::{Side, Values};
 pub use parts::Key;
 pub use perm::{Changed, Forks, Kept, Moves, Perm};
 pub use types::*;
+pub use unit::Stand;
 pub use vouch::Words;

@@ -19,4 +19,5 @@ osis-crypto.workspace = true
 osis-schema.workspace = true
 
 [dev-dependencies]
+osis-perm.workspace = true
 proptest.workspace = true

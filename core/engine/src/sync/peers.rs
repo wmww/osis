@@ -263,10 +263,7 @@ impl Engine {
 
     /// The public halves of the keys `by` names, in its order: any its actor has or had. None while one is not known here.
     pub fn keys_named(&self, by: &SignedBy) -> Option<Vec<ActorKey>> {
-        self.judged(|st| {
-            let known = st.ix.held.keys_of(&by.actor);
-            by.keys().iter().map(|k| known.get(k).cloned()).collect()
-        })
+        self.judged(|st| by.keys().iter().map(|k| st.ix.held.key_of(&by.actor, k).cloned()).collect())
     }
 
     /// Whether what `by` signs now stands at `level` (spec/sync-opens.md §2 Proof): its keys pass every current set of its

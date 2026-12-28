@@ -8,7 +8,9 @@ The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes
 ## The parts
 | file | holds |
 |---|---|
-| `actors.rs` | an actor's sets of keys, rivals, which this node goes by, and what a commit's keys take to be its actor's (`Auth`) |
+| `actors.rs` | the successions held and trusted, and what moves as they come and go |
+| `unit.rs` | an actor's sets of keys as a graph (`Form`), and what who goes by some of them reads there (`Way`, `Unit`) |
+| `auth.rs` | what a commit's keys take to be its actor's (`Auth`) |
 | `parts.rs` | the held grant writes and words, their acts, what each needs, and who reads an act |
 | `could.rs` | what could have applied; a part that could not has no act |
 | `judge.rs` | a `Reading`: verdicts, settling, loops, words, and keeping it |
@@ -21,8 +23,11 @@ A grant write has at most two acts: what it gives and what it takes. A commit's 
 
 ## Keys
 - Perm is given no succession of an actor with nothing behind it: the engine refuses it where it comes (`check_succession`), and only it holds the records that tell.
-- `Unit::new` works out an actor's sets from nothing at each succession that comes or goes, in rounds: a succession counts once all its keys are known. So nothing depends on the order they came in.
+- `Form::new` works out an actor's sets from nothing at each succession that comes or goes, in rounds: a succession counts once all its keys are known. So nothing depends on the order they came in.
 - A key given by two successions stands in two sets, and what it signs replaces both. Giving way (spec/actors.md §8) rests on that.
+- **The graph is as big as the successions**: sets that are replaced together are one list (`Of`), however many successions replace them, and every walk takes a list once. Else n sets of one key and n successions signed with it are n² edges, and who has any role on a thing can send such to all who hold it.
+- What a commit is asked starts at the last set of the line with no choice that its keys came of (`Way::top`). So `Unit::moved_since` finds the keys that may read otherwise without asking for each.
+- osis-keys takes how each set stands from here (`Actors::stands`): only one place says which successions count.
 - A lower set may come of rivals. It is over on the line of each that is replaced, and stands on the others'.
 - **`Auth`** is a list of tests over words, the same for all signed alike. It knows no time of receipt: it holds the last ms at which each succession was still ahead, by its date and by when it came. So `Changed::signed` says per key after which ms commits read otherwise, and content had in time is not looked at again.
 - **In time is only for keys on the line the node goes by.** Else a rival made by one long revoked turns good once an honest succession takes it along.
@@ -69,7 +74,7 @@ A taking that no side can hold falls (spec/validity.md §1.5, 3), but trust is a
 ## What it costs
 - One more act costs what it reads. k revokes of one actor that name nothing cost what hangs on that actor, each.
 - Beside an open fork, or one trust settled, an act that a held one reads costs what is undecided in the open reading (issues/side-judgement-work.md).
-- A succession costs its actor's successions so far, and the role commits by that actor.
+- A succession costs its actor's successions so far, and the role commits by the keys whose reading it moves: `counts::many_successions_cost_what_they_weigh`. A key given again on a longer line costs more (issues/copied-keys-void-successions.md).
 - A delta costs the lowerings after it on its author's grant, and what names its commit, junk included: a hostile party can make one judgement long.
 
 ## Content

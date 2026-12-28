@@ -52,6 +52,8 @@ pub struct Changed {
     /// Commits the words for which moved: named by a list that came or went, or resting on a grant that moved, carried by a snapshot a held list names that came, went or changed what it
     /// carries; an own cover a lowering of its author lists that came to stand or no more.
     pub named: BTreeSet<CommitId>,
+    /// The actors whose sets of keys, or which of them the node goes by, are others.
+    pub actors: BTreeSet<Tid>,
     /// Per actor and key, the ms after which commits signed with it came that may be its actor's no more, or now.
     pub signed: BTreeMap<(Tid, ActorKeyId), u64>,
     /// What may be taken by a succession's date, or no more: per actor and key, the ms after which and by which it came. And the
@@ -78,6 +80,7 @@ impl Changed {
             let at = self.signed.entry(k).or_insert(t);
             *at = (*at).min(t);
         }
+        self.actors.extend(o.actors);
         self.named.extend(o.named);
         self.dated.extend(o.dated);
         self.dates.extend(o.dates);
@@ -173,7 +176,7 @@ impl<S: Store + Clone> Perm<S> {
         }
         let gone: Vec<CommitId> = m.gone.iter().chain(m.successions.iter().map(|s| &s.id)).filter(|c| self.parts.actors.holds(c)).copied().collect();
         let moved = if m.actors.is_empty() && gone.is_empty() && m.successions.is_empty() { Moved::default() } else { self.parts.actors.sync(m.actors, &gone, m.successions) };
-        self.parts.sign_again(&moved.actors, &BTreeSet::new());
+        self.parts.sign_again(&moved.keys, &BTreeSet::new());
         let held: BTreeSet<CommitId> = given.iter().map(|c| c.id).chain(m.gone.iter().copied()).filter(|c| self.holds(c)).collect();
         let held: Vec<CommitId> = held.into_iter().collect();
         let lists: BTreeSet<CommitId> = held.iter().flat_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter()).filter_map(|&s| self.parts.it(s).list.as_ref()).flat_map(|l| l.commits().iter().copied()).collect();
@@ -199,9 +202,9 @@ impl<S: Store + Clone> Perm<S> {
         let moved = self.judge();
         let mut ch = self.finish(&was.0, &was.1, moved, taken);
         // a word whose own author moved may speak otherwise for content
-        let words = signed.actors.iter().flat_map(|f| self.parts.by_author.of(f).iter().copied().collect::<Vec<_>>()).filter(|&s| self.parts.it(s).speaks());
+        let words = self.parts.signed(&signed.keys).into_iter().filter(|&s| self.parts.it(s).speaks());
         ch.named.extend(words.flat_map(|s| self.parts.told_by(s)).collect::<Vec<_>>());
-        ch.and(Changed { signed: signed.keys, ..Changed::default() });
+        ch.and(Changed { signed: signed.keys, actors: signed.actors, ..Changed::default() });
         ch
     }
 
@@ -213,7 +216,7 @@ impl<S: Store + Clone> Perm<S> {
         if moved.actors.is_empty() && commits.is_empty() {
             return Changed::default();
         }
-        self.parts.sign_again(&moved.actors, &commits);
+        self.parts.sign_again(&moved.keys, &commits);
         let mut ch = self.turn(&was, moved, content::Taken::default());
         ch.named.extend(commits.iter().flat_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter()).flat_map(|&s| self.parts.told_by(s)));
         ch.parts.extend(commits.iter().flat_map(|c| self.facts.of_commit(c)));
@@ -375,10 +378,12 @@ impl<S: Store + Clone> Perm<S> {
     fn leave_out(&mut self) -> Changed {
         // (those left out so far in this batch, and those left out a second time)
         let (mut ch, mut once, mut twice) = (Changed::default(), BTreeSet::new(), BTreeSet::new());
+        let inner_authors = self.parts.actors.inner_authors();
         loop {
-            let inner_authors = self.parts.actors.inner_authors();
             let was: BTreeSet<CommitId> = self.parts.actors.out().iter().copied().collect();
-            let mut out: BTreeSet<CommitId> = inner_authors.iter().filter(|(_, m)| !m.iter().any(|(l, m)| self.is_in(m, *l))).map(|x| x.0).collect();
+            let mut are_in: BTreeMap<&(Role, InnerAuthor), bool> = BTreeMap::new();
+            let mut is_in = |m| *are_in.entry(m).or_insert_with(|| self.is_in(&m.1, m.0));
+            let mut out: BTreeSet<CommitId> = inner_authors.iter().filter(|(_, m)| !m.iter().any(&mut is_in)).map(|x| x.0).collect();
             out.extend(twice.iter().copied());
             if out == was {
                 return ch;
@@ -480,9 +485,14 @@ impl<S: Store + Clone> Perm<S> {
         ch.named.extend(own);
         ch.parts.extend(taken.deltas);
         // what a succession takes by its date goes by its actor's grant, and by who names it
-        let named = ch.named.iter().filter_map(|c| self.parts.actors.succession(c)).map(|s| s.actor);
-        let of: BTreeSet<Tid> = ch.grants.keys().map(|g| g.0).chain(named).collect();
-        for f in of {
+        for s in ch.named.iter().filter(|s| self.parts.actors.is_gone_by(s)) {
+            if let Some(f) = self.parts.actors.succession(s).map(|s| s.actor) {
+                let late = self.parts.actors.late_by(s);
+                ch.dates.extend((!late.is_empty()).then_some(*s));
+                ch.dated.extend(late.into_iter().map(|(k, after, by)| (f, k, after, by)));
+            }
+        }
+        for f in ch.grants.keys().map(|g| g.0).collect::<BTreeSet<Tid>>() {
             let late = self.parts.actors.late(&f);
             if !late.is_empty() {
                 ch.dated.extend(late.into_iter().map(|(k, after, by)| (f, k, after, by)));

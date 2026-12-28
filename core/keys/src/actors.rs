@@ -1,19 +1,9 @@
 //! An actor's keys as a node goes by them (spec/actors.md §2, §3): which are current at each level, and how any
 //! other stands. Which successions count and which it goes by is osis-perm's.
 
-use osis_base::{ActorKey, ActorKeyId, CommitId, LevelKeys, Role, Tid};
-use osis_schema::core_types::Gives;
+use osis_base::{ActorKey, ActorKeyId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-
-/// A held succession that counts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Succeeded {
-    pub id: CommitId,
-    /// The keys its commit is signed with: it replaces the sets they are of.
-    pub by: Vec<ActorKeyId>,
-    pub gives: Gives,
-}
 
 /// How a key stands at a level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,12 +25,12 @@ pub struct ActorView {
     astray: [BTreeSet<ActorKeyId>; 3],
     /// Those that are or were for read alone.
     for_read: BTreeSet<ActorKeyId>,
-    /// Those nothing can be sealed to (spec/crypto.md §1).
+    /// Those of the current ones nothing can be sealed to (spec/crypto.md §1).
     invalid: BTreeSet<ActorKeyId>,
     /// The greatest level each stood for in the set it came with.
     levels: BTreeMap<ActorKeyId, Role>,
-    /// The keys of each set and pair.
-    sets: Vec<BTreeSet<ActorKeyId>>,
+    /// The keys that came with each in a set or pair.
+    beside: BTreeMap<ActorKeyId, BTreeSet<ActorKeyId>>,
 }
 
 /// What a node knows of the actors a judgement names.
@@ -57,99 +47,40 @@ fn at(level: Role) -> usize {
     }
 }
 
-/// The first set, a whole one, or a pair for write and read.
-struct Set {
+/// A set of keys, or a pair for write and read, and how it stands at each level, as osis-perm has it.
+#[derive(Clone, Debug)]
+pub struct SetStands {
     /// By level; no admin key in a pair.
-    keys: [Option<ActorKeyId>; 3],
-    /// The sets its succession replaces.
-    after: BTreeSet<usize>,
-    /// The first level it replaces them at.
-    from: usize,
-    went: bool,
+    pub keys: [Option<ActorKeyId>; 3],
+    pub stands: [Stands; 3],
 }
 
 impl ActorView {
-    /// Of an actor of first keys `first`, `goes_by` telling the successions the node goes by. One signed with a key of
-    /// no set given is left out.
-    pub fn of(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn(&CommitId) -> bool) -> ActorView {
-        let mut public = BTreeMap::new();
-        let mut whole = |s: &LevelKeys| {
-            public.extend(s.keys().map(|(_, k)| (k.id(), k.clone())));
-            LEVELS.map(|l| Some(s.at(l).id()))
-        };
-        let mut sets = vec![Set { keys: whole(first), after: BTreeSet::new(), from: 0, went: true }];
-        let mut left: Vec<&Succeeded> = successions.iter().collect();
-        loop {
-            let before = left.len();
-            left.retain(|s| {
-                let level = at(if matches!(s.gives, Gives::Lower { .. }) { Role::Write } else { Role::Admin });
-                let of = |k: &ActorKeyId| (0..sets.len()).filter(|i| sets.get(*i).and_then(|x| x.keys.get(level)).is_some_and(|x| x.as_ref() == Some(k))).collect::<BTreeSet<usize>>();
-                let of: Vec<BTreeSet<usize>> = s.by.iter().map(of).collect();
-                if of.iter().any(BTreeSet::is_empty) {
-                    return true;
-                }
-                let keys = match &s.gives {
-                    Gives::Whole(k) => Some(whole(k)),
-                    Gives::Lower { write, read } => {
-                        let k = whole(&LevelKeys { admin: write.clone(), write: None, read: read.clone() });
-                        let [_, w, r] = k;
-                        Some([None, w, r])
-                    }
-                    Gives::Nothing => None,
-                };
-                sets.push(Set { keys: keys.unwrap_or_default(), after: of.into_iter().flatten().collect(), from: level, went: goes_by(&s.id) });
-                false
-            });
-            if left.len() == before {
-                break;
-            }
-        }
-        // a whole one replaces also each pair that came of what it replaces, whichever was heard of first
-        let mut after: Vec<BTreeSet<usize>> = sets.iter().map(|s| s.after.clone()).collect();
-        loop {
-            let of: Vec<(usize, BTreeSet<usize>)> = (0..).zip(sets.iter().zip(&after)).filter(|(_, (s, _))| s.from == 1).map(|(p, (_, a))| (p, a.clone())).collect();
-            let mut more = false;
-            for (_, a) in sets.iter().zip(&mut after).filter(|(s, _)| s.from == 0) {
-                let came: Vec<usize> = of.iter().filter(|(p, q)| !a.contains(p) && !q.is_disjoint(a)).map(|x| x.0).collect();
-                more |= !came.is_empty();
-                a.extend(came);
-            }
-            if !more {
-                break;
-            }
-        }
-        let mut replaced: [BTreeSet<usize>; 3] = Default::default();
-        for (s, a) in sets.iter().zip(&after).filter(|(s, _)| s.went) {
-            replaced.iter_mut().skip(s.from).for_each(|r| r.extend(a));
-        }
-        // what a set the node has come to, or one replaced by what it goes by, came of is behind it
-        let mut past: BTreeSet<usize> = BTreeSet::new();
-        let mut go: Vec<usize> = (0..).zip(&sets).filter(|(_, s)| s.went).map(|x| x.0).collect();
-        while let Some(i) = go.pop() {
-            go.extend(after.get(i).into_iter().flatten().filter(|a| past.insert(**a)));
-        }
-        let mut levels = BTreeMap::new();
-        for s in &sets {
+    /// Of an actor of these `sets`, `public` telling all keys it has or had.
+    pub fn of(public: BTreeMap<ActorKeyId, ActorKey>, sets: &[SetStands]) -> ActorView {
+        let mut out = ActorView { public, ..ActorView::default() };
+        for s in sets {
+            let all: BTreeSet<ActorKeyId> = s.keys.iter().flatten().copied().collect();
             for (l, k) in LEVELS.iter().zip(s.keys).filter_map(|(l, k)| Some((l, k?))) {
-                levels.entry(k).or_insert(*l);
+                out.levels.entry(k).or_insert(*l);
             }
-        }
-        let sets_of = sets.iter().map(|s| s.keys.iter().flatten().copied().collect()).collect();
-        let mut out = ActorView { invalid: public.iter().filter(|(_, k)| osis_crypto::KemPublicKey::from_slice(k.kem()).is_err()).map(|x| *x.0).collect(), public, sets: sets_of, levels, ..ActorView::default() };
-        for (l, replaced) in replaced.iter().enumerate() {
-            for (i, x) in sets.iter().enumerate() {
-                let Some(k) = x.keys.get(l).copied().flatten() else { continue };
-                if l == 2 && !x.keys.iter().take(2).any(|w| *w == Some(k)) {
+            for (l, (k, stands)) in s.keys.iter().zip(s.stands).enumerate().filter_map(|(l, (k, s))| Some((l, ((*k)?, s)))) {
+                if l == 2 && !s.keys.iter().take(2).any(|w| *w == Some(k)) {
                     out.for_read.insert(k);
                 }
-                let to = match (x.went, replaced.contains(&i)) {
-                    (true, false) => &mut out.current,
-                    (false, false) if !past.contains(&i) => &mut out.astray,
-                    _ => continue,
+                let to = match stands {
+                    Stands::Current => &mut out.current,
+                    Stands::Astray => &mut out.astray,
+                    Stands::Replaced | Stands::Unknown => continue,
                 };
                 to.get_mut(l).into_iter().for_each(|s| s.extend([k]));
             }
+            for k in all.iter().filter(|_| all.len() > 1) {
+                out.beside.entry(*k).or_default().extend(all.iter().filter(|x| *x != k));
+            }
         }
+        let valid = |k: &ActorKeyId| out.public.get(k).is_some_and(|k| osis_crypto::KemPublicKey::from_slice(k.kem()).is_ok());
+        out.invalid = out.current.iter().flatten().collect::<BTreeSet<_>>().into_iter().filter(|k| !valid(k)).copied().collect();
         out
     }
 
@@ -189,7 +120,7 @@ impl ActorView {
     }
     /// Whether `other`, another key, came with `key` in one set or pair.
     pub fn with(&self, key: &ActorKeyId, other: &ActorKeyId) -> bool {
-        key != other && self.sets.iter().any(|s| s.contains(key) && s.contains(other))
+        self.beside.get(key).is_some_and(|s| s.contains(other))
     }
     /// Whether it is or was a key for read alone.
     pub fn for_read(&self, key: &ActorKeyId) -> bool {

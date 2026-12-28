@@ -1,7 +1,7 @@
 //! Real keys, from the writer that makes them to a reader that holds only what is kept.
 
-use super::{at, commit, said};
-use crate::{ActorView, Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, Succeeded, ThingKeys, derived_id, due, granted, hide, missing, rest, take_seeds, well_formed};
+use super::{Succeeded, actor_view, at, commit, said};
+use crate::{Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, ThingKeys, derived_id, due, granted, hide, missing, rest, take_seeds, well_formed};
 use osis_base::{ActorKey, KeyId, LevelKeys, Role, Tid, Weak};
 use osis_crypto::{ActorSecret, Secret32, SeededRng};
 use osis_schema::core_types::{ActorNames, Gives, Keys, Secrets, Seeds};
@@ -44,7 +44,7 @@ struct Scene {
 
 impl Scene {
     fn new() -> Scene {
-        let actors = (0..12).map(|n| (tid(n), Arc::new(ActorView::of(&one(secret(n).key()), &[], |_| true)))).collect();
+        let actors = (0..12).map(|n| (tid(n), Arc::new(actor_view(&one(secret(n).key()), &[], |_| true)))).collect();
         Scene { parts: Vec::new(), keys: ThingKeys::default(), actors, written: BTreeSet::new(), ring: ring_of(0), rng: SeededRng::from_u64(1) }
     }
     fn writer(&mut self) -> KeyWriter<'_> {
@@ -159,7 +159,7 @@ fn a_derived_key_becomes_an_ordinary_one() {
     let (guest, f1, f2) = (tid(5), secret(12), secret(13));
     let next = |n: u8, by: &ActorSecret, k: &ActorSecret| Succeeded { id: commit(n), by: vec![by.id()], gives: Gives::Whole(one(k.key())) };
     let first = next(1, &f1, &f2);
-    s.actors.insert(F, Arc::new(ActorView::of(&one(f1.key()), std::slice::from_ref(&first), |_| true)));
+    s.actors.insert(F, Arc::new(actor_view(&one(f1.key()), std::slice::from_ref(&first), |_| true)));
     [&f1, &f2].into_iter().for_each(|k| s.ring.act_as(&F, k.clone()));
     let (d1, d2) = (s.ring.derive(&X, &F, &f1.id()).unwrap(), s.ring.derive(&X, &F, &f2.id()).unwrap());
     assert_ne!(d1, d2);
@@ -177,7 +177,7 @@ fn a_derived_key_becomes_an_ordinary_one() {
     let readers = Readers::from([(F, 0), (guest, 0)]);
     assert!(!s.is_due(&readers));
     let f3 = secret(14);
-    s.actors.insert(F, Arc::new(ActorView::of(&one(f1.key()), &[first, next(2, &f2, &f3)], |_| true)));
+    s.actors.insert(F, Arc::new(actor_view(&one(f1.key()), &[first, next(2, &f2, &f3)], |_| true)));
     assert!(s.is_due(&readers));
     let k = s.rotate(&readers, false);
     assert!(!s.is_due(&readers));
@@ -291,7 +291,7 @@ impl Account {
         out
     }
     fn view(&mut self) {
-        self.actors.insert(F, Arc::new(ActorView::of(&self.first, &self.successions, |_| true)));
+        self.actors.insert(F, Arc::new(actor_view(&self.first, &self.successions, |_| true)));
     }
     fn held(&self) -> SeedSeals {
         let mut held = SeedSeals::new();

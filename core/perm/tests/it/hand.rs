@@ -390,3 +390,29 @@ fn a_date_takes_a_word_as_what_it_speaks_for() {
     // (Zed's revoke rests on it: a fork, and the node stays)
     assert!(is_admin(&p, ZED) && !is_admin(&p, ANN) && p.forks().open.is_empty());
 }
+
+// spec/actors.md §2: keys are no secret, so who holds one that was replaced can give those of honest successions again, by
+// successions of its own that come late. None of that takes an honest succession down. Each: what F did, what then comes, and who
+// is out by what F did last
+#[test]
+#[ignore = "issues/copied-keys-void-successions.md"]
+fn repro_keys_given_again_void_no_succession() {
+    let x = Succession { gives: Gives::Keys(Keys { read: key(23), ..Keys::one(key(60)) }), ..next(20, &[20], 0, 20, 20) };
+    let line = || vec![next(10, &[20], 21, 10, 10), next(11, &[21], 22, 11, 11), next(12, &[22], 23, 12, 12)];
+    let lower = Succession { gives: Gives::Keys(Keys { admin: None, write: key(60), read: key(22) }), ..next(20, &[20], 0, 20, 20) };
+    let joined = vec![next(10, &[20], 21, 10, 10), next(11, &[20], 31, 11, 11), next(12, &[31], 32, 12, 12), next(13, &[32], 33, 13, 13), next(14, &[21, 33], 23, 14, 14)];
+    let mut void = vec![];
+    for (what, honest, made_up) in [
+        ("a key for read", line(), vec![lower]),
+        ("a key on a way on which the next was had", line(), vec![x, next(21, &[60], 22, 21, 21)]),
+        ("one of two that a succession is signed with, on a way from the other", joined, vec![next(20, &[21], 60, 20, 20), next(21, &[60], 33, 21, 21), next(22, &[60], 61, 22, 22)]),
+    ] {
+        let mut p = node();
+        honest.iter().for_each(|s| give(&mut p, &[], std::slice::from_ref(s)));
+        let current = |p: &Perm| p.actors().current(&tid(F), Role::Admin, false);
+        assert_eq!(current(&p), [Keys::one(key(23))], "{what}: control");
+        give(&mut p, &[], &made_up);
+        void.extend((current(&p) != [Keys::one(key(23))]).then_some(what));
+    }
+    assert!(void.is_empty(), "taken down by {void:?}");
+}

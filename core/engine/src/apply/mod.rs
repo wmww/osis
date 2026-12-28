@@ -35,7 +35,7 @@ use crate::events::notices::Note;
 use osis_schema::core_types::Refusal;
 use osis_commit::{CommitBlob, Decoded, Header, Kind, delta_ctx, verify_part};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{ActorKey, Tid, BlobId, Classified, CommitId, CreationRecord, ErrorClass, Value, Time};
+use osis_base::{ActorKey, ActorKeyId, Tid, BlobId, Classified, CommitId, CreationRecord, ErrorClass, Value, Time};
 use osis_crdt::Interner;
 use osis_crypto::dedup_secret;
 use osis_blob::BlobReader;
@@ -306,9 +306,8 @@ pub(crate) fn carried_records(h: &Header, blob: &CommitBlob, id: &CommitId) -> B
 /// Invariant: the one source of a commit's keys, so those a part is judged by are exactly those its signatures verified
 /// with. The record is fixed by the author's tid, a succession by keys that came of it.
 pub(crate) fn commit_keys(st: &crate::engine::State, h: &Header, record: Option<&CreationRecord>) -> Option<Vec<ActorKey>> {
-    let mut known = st.ix.held.keys_of(&h.by.actor);
-    known.extend(record.and_then(CreationRecord::keys).into_iter().flat_map(|s| s.keys()).map(|(_, k)| (k.id(), k.clone())));
-    h.by.keys().iter().map(|k| known.get(k).cloned()).collect()
+    let first = |k: &ActorKeyId| record.and_then(CreationRecord::keys).into_iter().flat_map(|s| s.keys()).map(|x| x.1).find(|x| x.id() == *k);
+    h.by.keys().iter().map(|k| first(k).or_else(|| st.ix.held.key_of(&h.by.actor, k)).cloned()).collect()
 }
 
 /// Whether `sigs` are commit `id`'s signatures under the keys its header names (spec/crypto.md §2), `keys`: their verdict, or

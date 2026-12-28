@@ -68,11 +68,16 @@ impl std::str::FromStr for Tid {
 /// One key of an actor (spec/crypto.md §3): the public halves of what signs as it and what is sealed to it, from one
 /// seed.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ActorKey {
+pub struct ActorKey(Arc<Halves>);
+
+#[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Halves {
     /// Its ML-DSA-65 key, `SIGN_KEY_LEN` bytes.
-    sign: Arc<[u8]>,
+    sign: Box<[u8]>,
     /// Its hybrid KEM key, `KEM_KEY_LEN` bytes.
-    kem: Arc<[u8]>,
+    kem: Box<[u8]>,
+    /// The hash of both.
+    id: ActorKeyId,
 }
 
 /// Bytes of a `signing_key`, ML-DSA-65 (spec/wire.md §3).
@@ -82,22 +87,28 @@ pub const KEM_KEY_LEN: usize = 1216;
 
 impl ActorKey {
     pub fn new(sign: [u8; SIGN_KEY_LEN], kem: [u8; KEM_KEY_LEN]) -> ActorKey {
-        ActorKey { sign: Arc::new(sign), kem: Arc::new(kem) }
+        ActorKey::made(&sign, &kem)
+    }
+    fn made(sign: &[u8], kem: &[u8]) -> ActorKey {
+        ActorKey(Arc::new(Halves { sign: sign.into(), kem: kem.into(), id: ActorKeyId(hash::hash(&encode(&ActorKey::value(sign, kem)))) }))
+    }
+    fn value(sign: &[u8], kem: &[u8]) -> Value {
+        let case_1 = |b: &[u8]| Value::Enum(1, Some(Box::new(Value::Bytes(b.to_vec()))));
+        Value::Map([(Value::Int(0), case_1(sign)), (Value::Int(1), case_1(kem))].into_iter().collect())
     }
     pub fn sign(&self) -> &[u8] {
-        &self.sign
+        &self.0.sign
     }
     pub fn kem(&self) -> &[u8] {
-        &self.kem
+        &self.0.kem
     }
     /// What names it: the hash of both halves (spec/wire.md §3).
     pub fn id(&self) -> ActorKeyId {
-        ActorKeyId(hash::hash(&encode(&self.to_value())))
+        self.0.id
     }
     /// The `actor_key` value (spec/wire.md §3).
     pub fn to_value(&self) -> Value {
-        let case_1 = |b: &[u8]| Value::Enum(1, Some(Box::new(Value::Bytes(b.to_vec()))));
-        Value::Map([(Value::Int(0), case_1(&self.sign)), (Value::Int(1), case_1(&self.kem))].into_iter().collect())
+        ActorKey::value(self.sign(), self.kem())
     }
     /// Reads an `actor_key` value of the known cases and their lengths; `None` for anything else.
     pub fn from_value(v: &Value) -> Option<ActorKey> {
@@ -111,7 +122,7 @@ impl ActorKey {
         };
         let (sign, kem) = (case_1(0)?, case_1(1)?);
         (m.len() == 2 && sign.len() == SIGN_KEY_LEN && kem.len() == KEM_KEY_LEN).then_some(())?;
-        Some(ActorKey { sign: sign.into(), kem: kem.into() })
+        Some(ActorKey::made(sign, kem))
     }
 }
 

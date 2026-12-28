@@ -6,10 +6,10 @@ mod chains;
 mod tables;
 mod walks;
 
-use crate::{ActorView, Actors, Counts, Found, Said, Succeeded};
-use osis_base::{ActorKey, ActorKeyId, CommitId, KEM_KEY_LEN, KeyId, LevelKeys, SIGN_KEY_LEN, Tid, Weak};
+use crate::{ActorView, Actors, Counts, Found, SetStands, Said, Stands};
+use osis_base::{ActorKey, ActorKeyId, CommitId, KEM_KEY_LEN, KeyId, LevelKeys, SIGN_KEY_LEN, Tid, Ts, Weak};
 use osis_schema::core_types::{Gives, Keys, SealId, Secrets};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 pub fn tid(n: u8) -> Tid {
@@ -44,9 +44,44 @@ pub fn aids(ks: &[u8]) -> BTreeSet<ActorKeyId> {
 pub fn whole(n: u8, by: &[u8]) -> Succeeded {
     Succeeded { id: commit(n), by: by.iter().map(|k| aid(*k)).collect(), gives: Gives::Whole(LevelKeys::one(public(n))) }
 }
+/// A succession, signed with keys `by`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Succeeded {
+    pub id: CommitId,
+    pub by: Vec<ActorKeyId>,
+    pub gives: Gives,
+}
+/// An actor of first keys `first` as osis-perm has it, `goes_by` telling which rivals the node goes by.
+pub fn actor_view(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn(&CommitId) -> bool) -> ActorView {
+    let f = tid(0);
+    let mut public: BTreeMap<ActorKeyId, ActorKey> = first.keys().map(|(_, k)| (k.id(), k.clone())).collect();
+    let mut all = vec![];
+    for (n, s) in successions.iter().enumerate() {
+        let (gives, keys) = match &s.gives {
+            Gives::Whole(k) => (osis_perm::Gives::Keys(osis_perm::Keys::of(k)), k.keys().map(|x| x.1.clone()).collect()),
+            Gives::Lower { write, read } => (osis_perm::Gives::Keys(osis_perm::Keys { admin: None, write: write.id(), read: read.as_ref().unwrap_or(write).id() }), std::iter::once(write.clone()).chain(read.clone()).collect()),
+            Gives::Nothing => (osis_perm::Gives::Nothing, vec![]),
+        };
+        public.extend(keys.into_iter().map(|k| (k.id(), k)));
+        all.push(osis_perm::Succession { id: s.id, actor: f, ts: Ts::ZERO, received: n as u64, signed: s.by.clone(), gives, names: vec![], inner_author: None });
+    }
+    let mut actors = osis_perm::Actors::default();
+    actors.set_out(successions.iter().map(|s| s.id).filter(|c| !goes_by(c)).collect());
+    actors.sync(&[(f, Some(osis_perm::Keys::of(first)))], &[], &all);
+    let stand = |s| match s {
+        osis_perm::Stand::Current => Stands::Current,
+        osis_perm::Stand::Replaced => Stands::Replaced,
+        osis_perm::Stand::Astray => Stands::Astray,
+    };
+    let sets: Vec<SetStands> = actors.stands(&f).into_iter().map(|(k, s)| SetStands { keys: [k.admin, Some(k.write), Some(k.read)], stands: s.map(stand) }).collect();
+    // (one signed with a key of none of them is not known to be its)
+    let known: BTreeSet<ActorKeyId> = sets.iter().flat_map(|s| s.keys).flatten().collect();
+    public.retain(|k, _| known.contains(k));
+    ActorView::of(public, &sets)
+}
 /// An actor of first key `first`, of these successions, all but `not` gone by.
 pub fn view(first: u8, successions: &[Succeeded], not: &[u8]) -> Arc<ActorView> {
-    Arc::new(ActorView::of(&LevelKeys::one(public(first)), successions, |c| !not.contains(&c.0[0])))
+    Arc::new(actor_view(&LevelKeys::one(public(first)), successions, |c| !not.contains(&c.0[0])))
 }
 /// Actors `ns`, each by the one key of its number.
 pub fn plain_actors(ns: &[u8]) -> Actors {

@@ -1,7 +1,8 @@
 //! The grant writes and words held, as acts on interned grants (spec/validity.md §1.1, §1.3): what each part gives and
 //! takes, what it needs of its author's grant, whose it is, and what lists and words name. Which stand is `judge`'s.
 
-use crate::actors::{Actors, Auth, Rivals};
+use crate::actors::{Actors, Rivals};
+use crate::auth::Auth;
 use crate::judge::{Asks, Class};
 use crate::types::{mark, Commit, CommitList, Delta, DeltaClass, Grant, PartKind, WriteId};
 use osis_base::flat::{Map, Set, SetMap};
@@ -263,11 +264,11 @@ pub(super) struct Parts {
     pub ids: Map<WriteId, Slot>,
     /// What successions take by their dates of the parts held, by succession, and the parts each may take.
     pub dated: Map<Dated, Slot>,
-    dated_by: SetMap<CommitId, Slot>,
+    pub dated_by: SetMap<CommitId, Slot>,
     taking_of: SetMap<Slot, Slot>,
     pub commits: Map<CommitId, Arc<Vec<Slot>>>,
-    /// The held parts of each actor.
-    pub by_author: SetMap<Tid, Slot>,
+    /// The held parts of each actor, by the keys that signed them.
+    by_key: SetMap<(Tid, ActorKeyId), Slot>,
     /// Per commit, the held parts whose list names it; and per commit of a lowering or succession and commit named, the words.
     pub named: SetMap<CommitId, Slot>,
     pub vouched: SetMap<(CommitId, CommitId), Slot>,
@@ -283,7 +284,7 @@ pub(super) struct Parts {
 impl Parts {
     pub fn new() -> Parts {
         let nil = GrantInfo { name: (Tid::PUBLIC, Tid::PUBLIC), record: false, on: Set::new(), resting: Set::new(), could: Set::new() };
-        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), dated: Map::new(), dated_by: SetMap::default(), taking_of: SetMap::default(), commits: Map::new(), by_author: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
+        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), dated: Map::new(), dated_by: SetMap::default(), taking_of: SetMap::default(), commits: Map::new(), by_key: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
     }
 
     pub fn is_record(&self, (actor, target): &(Tid, Tid)) -> bool {
@@ -332,9 +333,14 @@ impl Parts {
         }
     }
 
-    /// The parts of `actors`, and those of `commits`, are read again as to whose they are.
-    pub fn sign_again(&mut self, actors: &BTreeSet<Tid>, commits: &BTreeSet<CommitId>) {
-        let mut of: BTreeSet<Slot> = actors.iter().flat_map(|f| self.by_author.of(f).iter().copied().collect::<Vec<_>>()).collect();
+    /// The parts signed with one of `keys`.
+    pub fn signed(&self, keys: &BTreeMap<(Tid, ActorKeyId), u64>) -> BTreeSet<Slot> {
+        keys.keys().flat_map(|k| self.by_key.of(k).iter().copied().collect::<Vec<_>>()).collect()
+    }
+
+    /// The parts signed with one of `keys`, and those of `commits`, are read again as to whose they are.
+    pub fn sign_again(&mut self, keys: &BTreeMap<(Tid, ActorKeyId), u64>, commits: &BTreeSet<CommitId>) {
+        let mut of = self.signed(keys);
         of.extend(commits.iter().filter_map(|c| self.commits.get(c)).flat_map(|v| v.iter().copied()));
         for s in of {
             let it = self.it(s);
@@ -596,7 +602,9 @@ impl Parts {
             self.ids.remove(&it.id);
             self.due.could.remove(&k);
         }
-        self.by_author.mark(it.author, s, on);
+        for a in it.signed.iter() {
+            self.by_key.mark((it.author, *a), s, on);
+        }
         mark(&mut self.grants[it.by].resting, k, on);
         if !it.idle() {
             mark(&mut self.grants[it.e].on, k, on);

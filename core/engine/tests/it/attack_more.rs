@@ -461,7 +461,7 @@ fn swamp_by_a_reader(n: usize) -> (usize, [std::time::Duration; 3]) {
 
 // Work without end by little: whoever only reads one thing of a node's holds it up for hours with a megabyte or two
 #[test]
-#[ignore = "fault: what an actor's successions cost grows with the fourth power of their number (osis_perm Unit::new, by_key); prints times"]
+#[ignore = "by hand: prints times; the work is counted by osis-perm (counts::many_successions_cost_what_they_weigh)"]
 fn a_readers_successions_cost_what_they_weigh() {
     let all = [20, 40, 80, 120].map(|n| (n, swamp_by_a_reader(n)));
     all.iter().for_each(|x| println!("{x:?}"));

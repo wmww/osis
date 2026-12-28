@@ -52,18 +52,28 @@ impl<S: Store + Clone> Perm<S> {
                 Some(r) => r.admin || r.write,
                 None => self.content(id) == Some(Content::Valid),
             })
-            || self.parts.actors.succession(c).is_some_and(|s| self.dated_on(&s.actor, on).iter().any(|d| d.by == *c && self.takes_by_date(d, &s.actor)))
+            || self.parts.actors.succession(c).is_some_and(|s| self.dated_by(c, &s.actor).iter().any(|d| d.on == *on && self.takes_by_date(d, &s.actor)))
     }
 
     /// What successions of `f` may take of what is held on `on`, by their dates.
     fn dated_on(&self, f: &Tid, on: &Tid) -> BTreeSet<Dated> {
         let acts = self.parts.grant(f, on).into_iter().flat_map(|e| self.parts.ed(e).resting.iter()).filter_map(|x| self.parts.it(x.1).dated);
-        let texts = self.parts.actors.late(f).into_iter().flat_map(|(k, after, by)| self.facts.store.signed(f, &k, after, by)).filter_map(|id| self.facts.store.get(&id)).filter(|t| t.on == *on);
-        let texts = texts.flat_map(|t| {
+        acts.chain(self.dated_texts(f, self.parts.actors.late(f)).filter(|d| d.on == *on)).collect()
+    }
+
+    /// What succession `s` of `f` may take by its date.
+    fn dated_by(&self, s: &CommitId, f: &Tid) -> BTreeSet<Dated> {
+        let acts = self.parts.dated_by.of(s).iter().filter_map(|&x| self.parts.it(x).dated).collect::<Vec<_>>();
+        acts.into_iter().chain(self.dated_texts(f, self.parts.actors.late_by(s)).filter(|d| d.by == *s)).collect()
+    }
+
+    /// Of content, by what keys signed it and when it came.
+    fn dated_texts<'a>(&'a self, f: &'a Tid, late: Vec<(ActorKeyId, u64, u64)>) -> impl Iterator<Item = Dated> + 'a {
+        let texts = late.into_iter().flat_map(|(k, after, by)| self.facts.store.signed(f, &k, after, by)).filter_map(|id| self.facts.store.get(&id));
+        texts.flat_map(|t| {
             let by = self.parts.actors.auth(f, &t.signed, t.needs, Rivals::Own).dated(t.received);
-            by.into_iter().map(move |by| Dated { by, on: *on, need: Need::Role(t.needs) })
-        });
-        acts.chain(texts).collect()
+            by.into_iter().map(move |by| Dated { by, on: t.on, need: Need::Role(t.needs) })
+        })
     }
 
     /// Whether `d`, of `f`, takes what it does here.
@@ -132,7 +142,7 @@ impl<S: Store + Clone> Perm<S> {
         let Some(x) = self.as_whole(c, on, l) else { return BTreeSet::new() };
         // (of a rival on a line of its own only what came before it: whatever is written since fails it too, a vouch as well, so
         // there would be no end to it)
-        let had = |s: &CommitId| self.parts.actors.goes_by(&author).contains(s) && self.parts.actors.succession(s).is_some_and(|x| received < x.received) && !self.may_be_dated(c, on, s, &author);
+        let had = |s: &CommitId| self.parts.actors.is_gone_by(s) && self.parts.actors.succession(s).is_some_and(|x| received < x.received) && !self.may_be_dated(c, on, s, &author);
         let before = |s: &CommitId| !self.parts.actors.apart(&author, s) || self.parts.actors.succession(s).is_some_and(|s| received < s.received);
         against.into_iter().filter(|(s, in_time)| (is_in && before(s) || counts && (*in_time || had(s))) && !self.all_spoken(c, on, s, &x, l)).map(|x| x.0).collect()
     }
@@ -203,8 +213,7 @@ impl<S: Store + Clone> Perm<S> {
     /// lowering of its actor's grant that it came in time against (`owed`).
     pub fn struck_dates(&self, s: &CommitId) -> BTreeSet<Tid> {
         let Some(f) = self.parts.actors.succession(s).map(|s| s.actor) else { return BTreeSet::new() };
-        let things = self.parts.grant_ids.range((f, Tid::from_bytes([0; 24]))..).map(|x| x.0).take_while(|g| g.0 == f).map(|g| g.1);
-        things.filter(|t| self.dated_on(&f, t).iter().any(|d| d.by == *s && !self.unnamed(d, &f, &Tid::PUBLIC).is_empty())).collect()
+        self.dated_by(s, &f).iter().filter(|d| !self.unnamed(d, &f, &Tid::PUBLIC).is_empty()).map(|d| d.on).collect()
     }
 
     /// The lowerings that strike `d`, what a succession of `f` took by its date, no word for that standing: those it came in time

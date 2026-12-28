@@ -12,8 +12,8 @@ use crate::engine::{State, Tx, thing_run};
 use crate::error::Result;
 use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid, Value, Weak};
 use osis_crypto::{ActorSecret, SealSlot, Secret32, ActingKeys, open_hidden, open_seal, open_told};
-use osis_keys::{ActorView, Actors, Behind, SealsOf, SeedSeals, SeedWhy, Succeeded};
-use osis_perm::{InnerAuthor, Side};
+use osis_keys::{ActorView, Actors, Behind, SetStands, SealsOf, SeedSeals, SeedWhy, Stands};
+use osis_perm::{InnerAuthor, Side, Stand};
 use super::read::sure;
 use osis_base::memo::Cutoff;
 use osis_schema::Codec;
@@ -181,9 +181,13 @@ impl State {
     pub(crate) fn actor_view(&self, f: &Tid) -> Option<Arc<ActorView>> {
         self.created(f)?.keys()?;
         Some(self.keys.actor.get(f, || {
-            let goes_by = self.perm().keys(f).actors().goes_by(f);
-            let succeeded: Vec<Succeeded> = self.ix.held.successions(f).map(|s| Succeeded { id: s.it.id, by: s.it.signed.clone(), gives: s.gives.clone() }).collect();
-            Arc::new(self.created(f).and_then(|r| r.keys()).map(|first| ActorView::of(first, &succeeded, |c| goes_by.contains(c))).unwrap_or_default())
+            let stand = |s| match s {
+                Stand::Current => Stands::Current,
+                Stand::Replaced => Stands::Replaced,
+                Stand::Astray => Stands::Astray,
+            };
+            let sets: Vec<SetStands> = self.perm().keys(f).actors().stands(f).into_iter().map(|(k, s)| SetStands { keys: [k.admin, Some(k.write), Some(k.read)], stands: s.map(stand) }).collect();
+            Arc::new(ActorView::of(self.ix.held.keys_of(f), &sets))
         }))
     }
 
@@ -478,7 +482,7 @@ impl State {
     fn may_give(&self, c: &CommitId, a: &Tid, ak: &str) -> bool {
         let Some(p) = self.ix.hidden.get(c) else { return true };
         let Some(left) = p.left.get(ak) else { return true };
-        let lacks = |of: &Tid, k: &ActorKeyId| self.ix.held_seeds.get(&(*of, *k)).is_none() && self.ix.held.keys_of(of).contains_key(k);
+        let lacks = |of: &Tid, k: &ActorKeyId| self.ix.held_seeds.get(&(*of, *k)).is_none() && self.ix.held.key_of(of, k).is_some();
         left.iter().any(|k| self.read_key(a, k).is_some())
             || ak == ct::SEEDS.name().as_str() && (p.earlier.iter().any(|(f, k)| lacks(f, k) && !p.bad.contains(&handed(f, k)))
                 || p.seals.iter().any(|(id, to)| !p.bad.contains(id) && lacks(&id.of.0, &id.key) && self.opens_to(&id.to.0, to)))
@@ -511,7 +515,7 @@ pub(crate) fn take_seeds(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, s: &Seeds) -> b
         p.seals.extend(s.seals.iter().map(|(id, x)| (*id, x.keys.clone())));
         p.earlier.extend(s.earlier.keys().map(|n| (n.of.0, n.key)));
     });
-    let lacks = |tx: &Tx<'_>, id: &SeedId| tx.core.ix.held_seeds.get(&(id.of.0, id.key)).is_none() && tx.core.ix.held.keys_of(&id.of.0).contains_key(&id.key);
+    let lacks = |tx: &Tx<'_>, id: &SeedId| tx.core.ix.held_seeds.get(&(id.of.0, id.key)).is_none() && tx.core.ix.held.key_of(&id.of.0, &id.key).is_some();
     let mut bad = BTreeSet::new();
     let mut hold = |tx: &mut Tx<'_>, id: SeedId, seed: Option<Secret32>| match seed.filter(|s| ActorSecret::from_seed(s).id() == id.key) {
         Some(seed) => tx.core.ix.held_seeds.put(HeldSeeds(()), (id.of.0, id.key), seed),
@@ -612,8 +616,7 @@ pub(crate) fn inner_author(st: &State, h: &osis_commit::Header, sigs: &osis_comm
     };
     type On = (Tid, osis_commit::InnerAuthor);
     fn made(st: &State, of: &[u8; 32], (a, m): On, step: &dyn Fn(&Tid, &[u8]) -> Option<On>) -> InnerAuthor {
-        let known = st.ix.held.keys_of(&m.by.actor);
-        let keys: Option<Vec<_>> = m.by.keys().iter().map(|k| known.get(k).cloned()).collect();
+        let keys: Option<Vec<_>> = m.by.keys().iter().map(|k| st.ix.held.key_of(&m.by.actor, k).cloned()).collect();
         let held = keys.is_some_and(|k| m.verify(of, &k).is_ok());
         let inner = m.inner.as_ref().and_then(|i| step(&m.by.actor, i)).map(|x| Box::new(made(st, of, x, step)));
         InnerAuthor { thing: a, actor: if held { m.by.actor } else { Tid::PUBLIC }, signed: m.by.keys().to_vec(), inner }

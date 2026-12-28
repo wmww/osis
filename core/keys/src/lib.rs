@@ -18,7 +18,7 @@ mod seeds;
 #[cfg(test)]
 mod tests;
 
-pub use actors::{ActorView, Actors, LEVELS, Stands, Succeeded};
+pub use actors::{ActorView, Actors, SetStands, LEVELS, Stands};
 pub use basis::{Counts, RoleLog, may_carry};
 pub use held::{Record, Said, SealOf, SealedTo, ThingKeys};
 pub use judge::{Grants, Plan, Seal, Sealing, Why, due, granted, missing, plan, seal_at};
