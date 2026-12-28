@@ -1248,11 +1248,6 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         let n = tx.core.tables.needed.as_ref().map_or(0, |t| t.len() as u64);
         r = then(r, || Ok(guard.round(acted, || (4 * n + 4, format!("{n} things")))?));
     }
-    // what the held changes above moved in the walk is judged here: a transaction leaves the
-    // next nothing of its own to judge, a split path the steps above let open included
-    // (`apply::paths::settle`: a commit whose path opens turns stale)
-    if r.is_ok() {
-    }
     then(r, || crate::retention::drops::settle(tx))
 }
 

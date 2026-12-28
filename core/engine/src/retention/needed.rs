@@ -1,7 +1,7 @@
 //! What the node holds of a thing outside its node closure (spec/history.md §12 What a held thing
 //! needs; `Holding`, the one rule a pass end and a release both judge by): its certificates alone (its
 //! record and role parts) while something held needs it, never its content, whether or not it was ever in
-//! the node closure; nothing once nothing does. So an actor's permissions unit (spec/sync-judgement.md §2) and a
+//! the node closure; nothing once nothing does. So an actor's key unit (spec/sync-judgement.md §2) and a
 //! released thing's record and role commits stay only while needed. `needs` says what needs it, `rooted`
 //! what is kept for itself; everything else goes whole, as never received, when the pass that brought it
 //! ends or its last need went (`settle`).
@@ -15,7 +15,7 @@
 //!
 //! The judgement walks the needs up from the thing (`search`) and stops at the first rooted one, so it
 //! costs O(1) while the thing is needed and the unrooted things reached when it is not, which go together:
-//! needs may form cycles (actors granted on each other). Things holding only commits on them (no record
+//! needs may form cycles (pending commits on several things). Things holding only commits on them (no record
 //! or wait) are no subjects.
 
 use crate::engine::judge::Judge;

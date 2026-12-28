@@ -322,19 +322,6 @@ pub(crate) fn may_write_held(st: &super::State, tid: &Tid) -> MayWrite {
     if !st.awaits_setting(tid) && !st.fork_pending(tid) { MayWrite::Yes } else { MayWrite::Later }
 }
 
-
-/// The key a commit writes `t` under (spec/keys.md §10): this node's write key; for a thing `creates`
-/// mints, derived from that of the first thing up its chain it does not.
-pub(crate) fn write_under(core: &State, creates: &Creates, t: &Tid) -> Option<(osis_base::KeyId, osis_crypto::ReadKey)> {
-    let Some(rec) = creates.get(t) else { return core.write_key(t) };
-    let m = rec.mint_admin()?;
-    let first = creates.get(&m).and_then(CreationRecord::keys).map(|k| BTreeSet::from([k.at(Role::Read).id()]));
-    let current = first.or_else(|| Some(core.actor_view(&m)?.current(Role::Read).clone()))?;
-    let base = core.secrets_of(&m).into_iter().find(|s| current.contains(&s.id()))?;
-    let d = base.derive(t);
-    Some((osis_keys::derived_id(t, &base.id(), &d.check(t)), d))
-}
-
 /// Readies each of `things`, written by a content commit minting `creates`, to be encrypted
 /// (spec/keys.md §5, §10): the rotation due of the thing its key comes from goes
 /// first, but in a memory transaction, which writes no role commit (`Engine::write` readies an

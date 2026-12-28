@@ -82,15 +82,6 @@ pub(crate) fn put_grant(m: &mut Mutation, target: Tid, actor: Tid, e: &ct::Grant
     Ok(())
 }
 
-pub(crate) fn now_ts(core: &Core) -> osis_base::Ts {
-    ts_at(core.now().0)
-}
-
-/// Wall ms `now` as a `ts`.
-pub(crate) fn ts_at(now: u64) -> osis_base::Ts {
-    osis_base::Ts::make(Time(now), 0).unwrap_or_default()
-}
-
 /// The unit this node holds `t` by: its thing unit, or its kept unit where it keeps it in a blind store.
 fn held_in(tx: &Tx<'_>, t: &Tid) -> Option<crate::sync::Unit> {
     let follows = tx.core.ix.closure.reaches(t) || tx.core.followed.contains(t);

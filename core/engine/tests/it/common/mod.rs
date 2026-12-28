@@ -11,7 +11,6 @@ use osis_schema::core_types as ct;
 use osis_schema::{Aspect, StaticSchema};
 
 pub mod ear;
-#[allow(dead_code)]
 pub mod forge;
 pub mod world;
 

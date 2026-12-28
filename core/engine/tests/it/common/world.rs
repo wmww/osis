@@ -8,7 +8,6 @@ use osis_base::{CommitId, Strong};
 use osis_engine::flows::Lowering;
 use osis_engine::sync::{Entry, Opened, Unit, role_in};
 use osis_engine::{Error, Mutation};
-use osis_schema::RawKey;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct World {

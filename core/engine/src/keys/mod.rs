@@ -52,10 +52,6 @@ impl Part {
     fn of(thing: Tid) -> Part {
         Part { thing, keys: Keys::default(), seals: BTreeSet::new(), history: BTreeSet::new() }
     }
-    /// What the parts `bodies` (by AK) of a role commit on `thing` say.
-    pub(crate) fn said(thing: Tid, bodies: &[(&str, &Fragment)]) -> Part {
-        Part::of(thing).with(bodies)
-    }
     fn with(mut self, bodies: &[(&str, &Fragment)]) -> Part {
         for (ak, f) in bodies {
             match *ak {

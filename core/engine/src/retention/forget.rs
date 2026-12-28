@@ -1,5 +1,5 @@
 //! Forgetting what this node lost read access to (spec/keys.md §12 Lost: a node that learns it
-//! lost read access to a thing drops every local unit it can no longer read by another path;
+//! lost read access to a thing drops every local unit it can no longer read as any of its actors;
 //! spec/crypto.md, Deleted stays deleted). Runs in the transaction that drops the lost
 //! secrets, so it is done whole or not at all.
 //!
@@ -51,7 +51,7 @@ pub(crate) enum Scope<'a> {
 /// What goes of a thing `forget` reaches.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fate {
-    /// It stays: another path reads it, or it was not lost.
+    /// It stays: the node reads it still, or it was not lost.
     Stays,
     /// A kept copy (`Core::ix.kept`).
     Kept,
@@ -62,15 +62,14 @@ enum Fate {
     Whole,
 }
 
-/// Whether a held path reads `t`, its record held: an own thing (the node's account, itself, a
-/// held link key), or one the node reads by its role there (`State::role_here`,
+/// Whether the node reads `t`, its record held: its node root, or by its role there (`State::role_here`,
 /// notes/node-closure.md The node's role): the one role the lost-access drop judges by, so what
 /// it keeps is what that role reads.
-pub(crate) fn read_path(core: &State, t: &Tid) -> bool {
+pub(crate) fn reads_still(core: &State, t: &Tid) -> bool {
     core.created(t).is_some() && (*t == core.tid() || core.role_here(t) >= Some(osis_base::Role::Read))
 }
 
-/// `t` when the secrets of `lost` are dropped: forgotten when they are its own and no held path
+/// `t` when the secrets of `lost` are dropped: forgotten when they are its own and the node no longer
 /// reads it; one whose record is not held loses its content alone.
 fn fate(core: &Core, scope: Scope<'_>, t: &Tid) -> Fate {
     let lost = match scope {
@@ -79,7 +78,7 @@ fn fate(core: &Core, scope: Scope<'_>, t: &Tid) -> Fate {
         Scope::Local(_) => return Fate::Local,
         Scope::Whole(ts) => return if ts.contains(t) { Fate::Whole } else { Fate::Stays },
     };
-    if !lost.contains(t) || read_path(core, t) {
+    if !lost.contains(t) || reads_still(core, t) {
         return Fate::Stays;
     }
     if core.ix.kept.contains_key(t) {
@@ -112,10 +111,9 @@ pub(crate) fn frozen(core: &State, t: &Tid, ak: &Ak) -> bool {
     !osis_schema::core_types::is_role_aspect(ak.as_str()) && is_copy(core, t)
 }
 
-/// Whether `t`, its record held, is a kept copy (`Core::ix.kept`), unless a held path still
-/// reads it, which is then no copy.
+/// Whether `t`, its record held, is a kept copy (`Core::ix.kept`), unless the node reads it still, which is then no copy.
 pub(crate) fn is_copy(core: &State, t: &Tid) -> bool {
-    core.created(t).is_some() && core.ix.kept.contains_key(t) && !read_path(core, t)
+    core.created(t).is_some() && core.ix.kept.contains_key(t) && !reads_still(core, t)
 }
 
 /// Indices of the aspects forgotten, of a commit's `aspects`, `role` a role commit's.
@@ -176,7 +174,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
         return Ok(());
     }
     let mut memo: BTreeMap<Tid, Fate> = BTreeMap::new();
-    // the things reached, found down the record chains (`under`), and their aspects forgotten,
+    // the things reached and their aspects forgotten,
     // held in states or in commits
     let cands: BTreeSet<Tid> = match scope {
         Scope::Lost(lost) => lost.clone(),
@@ -322,7 +320,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
         let cause = if matches!(scope, Scope::Lost(_)) { Cause::LostAccess } else { Cause::Released };
         tx.core.events.queue(Event::Changed { cause, changed: aspects.into_iter().collect() });
     }
-    // a rotation forgotten whole moves its account's chain: judged again in this transaction
+    // a role commit forgotten whole moves what rests on it: judged again in this transaction
     if tx.core.stale() {
         crate::apply::atomic::rejudged(tx, false)?;
     }

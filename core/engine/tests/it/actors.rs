@@ -481,7 +481,7 @@ fn one_revoked_who_goes_on_making_things_up_gets_nowhere() {
     w.away = [1].into();
     w.tell();
     let steps: [fn(&mut World); 5] = [
-        |w| drop(w.writes(0, "T", "honest").unwrap()),
+        |w| _ = w.writes(0, "T", "honest").unwrap(),
         |w| w.grants(0, "T", "#3", Read),
         |w| w.revokes(0, "A", "#3").unwrap(),
         |w| w.revokes(2, "T", "#3").unwrap(),

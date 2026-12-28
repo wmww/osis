@@ -94,7 +94,7 @@ impl Engine {
 
     /// The things `actor` holds a current grant on.
     pub fn grants_of(&self, actor: Tid) -> Vec<Tid> {
-        let a = actor.into();
+        let a = actor;
         self.judged(|st| {
             let on: Vec<Tid> = st.ix.held.named_on(a).copied().collect();
             on.into_iter().filter(|t| st.grant_now(t, &a).is_some()).collect()

@@ -313,11 +313,11 @@ impl State {
         let mut seeds = SeedSeals::new();
         let mut go: Vec<Tid> = roles.keys().copied().chain([*actor]).collect();
         while let Some(x) = go.pop() {
-            if !seeds.contains_key(&x) {
+            seeds.entry(x).or_insert_with(|| {
                 let of = self.seals_of(&x);
                 go.extend(of.values().flatten().map(|s| s.0));
-                seeds.insert(x, of);
-            }
+                of
+            });
         }
         let actors = self.actor_views(seeds.keys().copied());
         f(&Behind { actor, roles: &roles, seeds: &seeds, actors: &actors })
@@ -593,7 +593,8 @@ pub(crate) fn maker(st: &State, h: &osis_commit::Header, sigs: &osis_commit::Sig
     let step = |f: &Tid, sealed: &[u8]| {
         st.things_of(f).into_iter().find_map(|a| st.read_keys_of(&a).into_iter().find_map(|(_, k)| osis_commit::Maker::open(&of, sealed, &k).ok()?).map(|m| (a, m)))
     };
-    fn made(st: &State, of: &[u8; 32], (a, m): (Tid, osis_commit::Maker), step: &dyn Fn(&Tid, &[u8]) -> Option<(Tid, osis_commit::Maker)>) -> Maker {
+    type On = (Tid, osis_commit::Maker);
+    fn made(st: &State, of: &[u8; 32], (a, m): On, step: &dyn Fn(&Tid, &[u8]) -> Option<On>) -> Maker {
         let known = st.ix.held.keys_of(&m.by.actor);
         let keys: Option<Vec<_>> = m.by.keys().iter().map(|k| known.get(k).cloned()).collect();
         let held = keys.is_some_and(|k| m.verify(of, &k).is_ok());

@@ -345,9 +345,9 @@ impl<'a> Node<'a> {
             Way::Writer => {
                 n.peer = h.writer.borrow_mut().take().unwrap();
                 n.fell = n.peer.engine.fell_feed();
-                n.peer.engine.grants(&h.things[THING]).get(&h.people[&A].into())?;
+                n.peer.engine.grants(&h.things[THING]).get(&h.people[&A])?;
                 // what it reads by itself alone is no reader's to compare
-                let reads = |t: &Tid, who: Tid| n.peer.engine.grants(t).get(&who.into()).is_some_and(|g| g.role >= Role::Read);
+                let reads = |t: &Tid, who: Tid| n.peer.engine.grants(t).get(&who).is_some_and(|g| g.role >= Role::Read);
                 if h.things.values().any(|t| *t != h.things[THING] && reads(t, h.people[&A]) && !reads(t, h.actors[THING])) {
                     return None;
                 }
@@ -802,6 +802,6 @@ impl<'a> Node<'a> {
 
     /// The same on thing `t`.
     pub fn role_on(&self, t: &str, who: impl Into<Grantee>) -> Option<Role> {
-        self.peer.engine.grants(&self.thing(t)).get(&self.of.grantee(&who.into()).into()).map(|g| g.role)
+        self.peer.engine.grants(&self.thing(t)).get(&self.of.grantee(&who.into())).map(|g| g.role)
     }
 }

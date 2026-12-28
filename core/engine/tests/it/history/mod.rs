@@ -771,8 +771,11 @@ struct Stage {
     thing: [Tid; 2],
 }
 
+/// The writers' nodes with the thing, and its actor.
+type Stage = Option<(Nodes, [Tid; 2])>;
+
 thread_local! {
-    static STAGE: std::cell::RefCell<std::mem::ManuallyDrop<Option<(Nodes, [Tid; 2])>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
+    static STAGE: std::cell::RefCell<std::mem::ManuallyDrop<Stage>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// The three writers and the reader before any history: built once per test thread.
@@ -990,11 +993,11 @@ impl Run {
                 !e.grant(&t, self.p.grantee(to), &g)?.commits.is_empty()
             }
             What::Revoke(who) => {
-                let done = e.lower(&t, &Lowering { actor: self.p.grantee(who).into(), new: None, retain: None })?.commits;
+                let done = e.lower(&t, &Lowering { actor: self.p.grantee(who), new: None, retain: None })?.commits;
                 self.p.revoke = done.iter().copied().find(|c| e.header(c).is_some_and(|h| h.list.is_some())).or(self.p.revoke);
                 !done.is_empty()
             }
-            What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.grantee(who).into(), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
+            What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.grantee(who), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
             What::Unmake => !e.close_actor(&self.p.actors[&x.on])?.commits.is_empty(),
             What::Keep(entry) => {
                 let mut m = Mutation::new();
@@ -1039,7 +1042,7 @@ impl Run {
                 undo.is_some()
             }
             What::Snapshot => {
-                let admin = e.grants(&t).get(&self.p.people[&x.by].into()).is_some_and(|g| g.role == Role::Admin);
+                let admin = e.grants(&t).get(&self.p.people[&x.by]).is_some_and(|g| g.role == Role::Admin);
                 let on: Vec<Ak> = e.all_aspects()?.into_iter().filter(|(x, a)| *x == t && (a.as_str().starts_with("t:") && !a.signal() || admin && *a == ct::RETENTION.name())).map(|x| x.1).collect();
                 let mut any = false;
                 for a in on {

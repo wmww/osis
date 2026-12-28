@@ -88,7 +88,7 @@ impl Ear {
     }
 
     pub fn hears(&mut self, id: BlobId, wrap: &Wrap, bytes: &[u8]) {
-        self.blobs.entry(id).or_insert_with(|| (wrap.clone(), bytes.to_vec()));
+        self.blobs.entry(id).or_insert_with(|| (*wrap, bytes.to_vec()));
     }
 
     /// What whoever has `first` alone opens.

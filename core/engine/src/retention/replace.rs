@@ -410,7 +410,7 @@ pub(crate) fn table(st: &State) -> Table {
 }
 
 /// The may-write verdict of waiting aspect `k` (`write::may_write_held`), the rule it entered
-/// the waits by: its thing's record chain, setting and destruction.
+/// the waits by: its thing's record, setting and destruction.
 fn judge_wait(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("may write: judged", 1);
