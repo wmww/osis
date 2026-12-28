@@ -102,12 +102,16 @@ impl State {
         }
     }
 
+    /// The held writes on `t` that grant `a` a role, whether or not they apply.
+    fn gave<'a>(&'a self, t: &'a Tid, a: &'a Tid) -> impl Iterator<Item = osis_perm::WriteId> + 'a {
+        self.ix.held.grants_on(t).flat_map(move |c| c.ops.iter().filter(|(_, o)| o.actor == *a && o.value.is_some()).map(|(i, _)| osis_perm::WriteId(c.id, *i)))
+    }
+
     /// The writes on `t` by which the grant of `a` ended: the revoke that applies, or what struck a write that gave it.
     fn ends_of(&self, t: &Tid, a: &Tid) -> BTreeSet<CommitId> {
         let perm = self.perm().on(t);
         let last = perm.last(a, t, None).filter(|(_, g)| g.is_none_or(|g| g.role < Role::Read)).map(|x| x.0.0);
-        let gave = self.ix.held.grants_on(t).flat_map(|c| c.ops.iter().filter(|(_, o)| o.actor == *a && o.value.is_some()).map(|(i, _)| osis_perm::WriteId(c.id, *i)));
-        last.into_iter().chain(gave.filter(|w| perm.applies(w) == Some(false)).filter_map(|w| perm.cut_by(&w))).collect()
+        last.into_iter().chain(self.gave(t, a).filter(|w| perm.applies(w) == Some(false)).filter_map(|w| perm.cut_by(&w))).collect()
     }
 
     /// The writes on `t` by which writes held here against the grant of `a` do not apply. One who holds only the write
@@ -162,7 +166,11 @@ impl State {
         let on = self.ix.held.named_on(*peer).filter_map(|t| Some((t, self.span(t, peer)?)));
         // as one on it, or, where the public's grant alone gives it to this node, as whom it wants it
         let of = |(t, theirs): (&Tid, (Ts, Ts))| {
-            let named: Vec<Tid> = own.keys().filter(|a| self.span(t, a).is_some_and(|x| x.0 < theirs.1 && theirs.0 < x.1)).copied().collect();
+            let named: Vec<Tid> = own.keys().filter(|a| match self.span(t, a) {
+                Some(x) => x.0 < theirs.1 && theirs.0 < x.1,
+                // a grant to it counts for nothing here, as a join that another came before: one who has a role may know better
+                None => theirs.1 == Ts::MAX && self.gave(t, a).next().is_some(),
+            }).copied().collect();
             let public = theirs.1 == Ts::MAX && named.is_empty() && self.read_role(t, &Tid::PUBLIC).is_some();
             named.into_iter().chain(public.then(|| self.wanted_for(t)).into_iter().flatten().filter(|a| own.contains_key(a)))
         };
@@ -177,9 +185,8 @@ impl State {
     /// never had one.
     fn span(&self, t: &Tid, a: &Tid) -> Option<(Ts, Ts)> {
         let perm = self.perm().on(t);
-        let gave = self.ix.held.grants_on(t).flat_map(|c| c.ops.iter().filter(|(_, o)| o.actor == *a && o.value.is_some()).map(|(i, _)| osis_perm::WriteId(c.id, *i)));
         let ts = |c: &CommitId| self.ix.commits.get(c).map(|m| m.header.ts);
-        let from = gave.filter(|w| perm.applies(w) == Some(true) || perm.cut_by(w).is_some()).filter_map(|w| ts(&w.0)).min();
+        let from = self.gave(t, a).filter(|w| perm.applies(w) == Some(true) || perm.cut_by(w).is_some()).filter_map(|w| ts(&w.0)).min();
         // a thing's record gives its first admin a role by no write
         let minted = self.created(t).is_some_and(|r| r.origin == osis_base::Origin::MintedWith(*a)).then_some(Ts::ZERO);
         match self.read_role(t, a) {

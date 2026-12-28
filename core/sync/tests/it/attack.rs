@@ -118,7 +118,15 @@ fn two_connections_of_one_node_have_nothing_in_common() {
     assert!(each.iter().any(|x| x.2) && each.iter().any(|x| x.3), "control: {each:?}");
     assert!(!each.iter().any(|x| x.2 && x.3), "one connection names both: {each:?}");
     // every ID, key, nonce and seal is a run of 16 bytes that vary; framing and stamps are none
-    let of = |p: &[u8]| p.windows(16).filter(|b| b.iter().collect::<BTreeSet<_>>().len() >= 14).map(<[u8]>::to_vec).collect::<HashSet<_>>();
+    // (node 2's own actor is named on both, its peer on each: where it stands beside framing is no news)
+    let name = osis_blob::Unit::keys(o).name().0;
+    let of = |p: &[u8]| {
+        let mut p = p.to_vec();
+        while let Some(at) = p.windows(name.len()).position(|x| x == name) {
+            p[at..at + name.len()].fill(0);
+        }
+        p.windows(16).filter(|b| b.iter().collect::<BTreeSet<_>>().len() >= 14).map(<[u8]>::to_vec).collect::<HashSet<_>>()
+    };
     let said = |name: &Tid| on.iter().filter(|(_, p)| has(p, name)).map(|(_, p)| of(p)).collect::<Vec<_>>();
     // (what node 2 said itself comes back to it)
     let own: HashSet<Vec<u8>> = w.net.said_on.iter().filter(|(k, _)| k.2 == 2).flat_map(|(_, p)| of(p)).collect();
