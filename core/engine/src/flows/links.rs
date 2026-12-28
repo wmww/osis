@@ -93,17 +93,6 @@ impl Engine {
         })
     }
 
-    /// Whether `link` is known here to give `joiner` nothing more: it has joined (`joined_link`), or it has a
-    /// role on the target by its grants (the public's aside, which may end) and the link has ended or its thing
-    /// holds at most that role there.
-    pub fn gives_no_more(&mut self, link: &ShareLink, joiner: &Tid) -> bool {
-        if self.joined_link(&link.k) {
-            return true;
-        }
-        let Some(has) = self.acting_role(joiner, &link.target) else { return false };
-        self.link_ended(link) || self.judged(|st| st.grant_now(&link.target, &Actor::Thing(link.k))).is_some_and(|g| g.role <= has)
-    }
-
     /// Whether this node can write a link's join now (spec/links.md §2): both grants are held, and it
     /// opens K's current key, which the join seals to the joiner.
     pub fn redeemable(&mut self, link: &ShareLink) -> bool {
@@ -186,54 +175,6 @@ impl Engine {
     pub fn link_ended(&self, link: &ShareLink) -> bool {
         let l = KeyActor::from_seed(&link.seed).id();
         link.until.is_some_and(|t| self.reached(t)) || self.grant_gone(&link.k, l) || self.grant_gone(&link.target, link.k)
-    }
-
-    /// Whether `k` is a link a joiner this node acts as joined that has ended (spec/links.md
-    /// §3, Joiner's leave): it holds K by a grant (`joiner_of`), and the held role
-    /// history shows K's grant on the target K's record names gone. The caller
-    /// leaves K (`leave_link`): sync's duty follows it per thing (`osis_sync::life`). Only K's
-    /// creator wrote that target, and it may revoke any joiner anyway.
-    pub fn joined_link_ended(&self, k: &Tid) -> bool {
-        let Some(target) = self.core.created(k).and_then(|r| r.link_target()) else { return false };
-        self.joined_link(k) && self.grant_gone(&target, k)
-    }
-
-    /// The target link's thing `k`'s record names (spec/links.md §1); none for any other thing.
-    pub fn link_target(&self, k: &Tid) -> Option<Tid> {
-        self.core.created(k).and_then(|r| r.link_target())
-    }
-
-    /// Whether a joiner this node acts as holds link's thing `k` by a grant (`joiner_of`): a
-    /// redeem of its link writes no other (spec/links.md §2 Redeem).
-    pub fn joined_link(&self, k: &Tid) -> bool {
-        self.joiner_of(k).is_some()
-    }
-
-    /// The joiner of link's thing `k` this node acts as (spec/links.md §3): an actor on K by a
-    /// grant, neither K's mint admin nor a link's key actor (one granted may-grant), that is this
-    /// node's or one it administers.
-    pub fn joiner_of(&self, k: &Tid) -> Option<Actor> {
-        let mint = self.core.created(k).map(osis_base::CreationRecord::actor);
-        self.judged(|st| st.grants_now(k).into_iter().find(|(a, g)| Some(*a) != mint && !(g.may_grant && a.thing().is_none()) && st.joins(a)).map(|x| x.0))
-    }
-
-    /// Whether a join of link's thing `k` granting a joiner this node acts as is held while the grant of
-    /// the key actor that signed it is lowered with no explicit write since: a single-use
-    /// race, whose revoke by the sharer may still make that join stand (spec/links.md §2 Kept peers).
-    pub fn join_unsettled(&self, k: &Tid) -> bool {
-        let core = &self.core;
-        let Some(tl) = core.timelines().get(k) else { return false };
-        core.on_thing(k).filter_map(|c| tl.role_commit(&c)).any(|mc| {
-            let l = Actor::Key(mc.key);
-            mc.author == *k && mc.ops.iter().any(|o| o.target == *k && o.grant.is_some() && o.actor != l && core.joins(&o.actor)) && tl.unanswered(&l, k)
-        })
-    }
-
-    /// The leave of link's thing `k` by the joiner this node acts as (`joined_link_ended`): a
-    /// self-revoke of its grant on K. Idempotent: once a leave is here, the grant is gone.
-    pub fn leave_link(&mut self, k: &Tid) -> Result<Done> {
-        let Some(actor) = self.joiner_of(k) else { return Ok(Done::default()) };
-        self.lower(k, &Lowering { actor, new: None, retain: None })
     }
 
     /// Ends a link (spec/links.md §4): a sharer node's explicit revoke from K of everyone who may add
@@ -343,10 +284,6 @@ fn let_seeds_go(tx: &mut Tx<'_>, keeps: &[Tid]) -> Result<()> {
 }
 
 impl crate::engine::State {
-    /// Whether this node acts as `a` or administers it: whom it joins a link for.
-    fn joins(&self, a: &Actor) -> bool {
-        self.acts_as(a) || a.thing().is_some_and(|t| self.own_role(&t) == Some(Role::Admin))
-    }
 }
 
 fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, seed: &Secret32) -> Result<(Tid, Tid, Done)> {

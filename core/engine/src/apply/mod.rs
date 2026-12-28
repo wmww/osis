@@ -13,7 +13,6 @@ pub(crate) mod waits;
 pub(crate) mod pend;
 pub(crate) mod receipt;
 pub(crate) mod validity;
-pub(crate) mod paths;
 
 
 pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
@@ -79,14 +78,13 @@ pub enum Reason {
     /// Unjudgeable: the record of the author or of a thing on a record chain is missing, or nothing
     /// leads from the author to the thing.
     MissingChain(Tid),
-    /// Unjudgeable: the record of a thing whose part it holds, or of its purge author, is unknown.
+    /// Unjudgeable: the record of a thing whose part it holds is unknown.
     UnknownCreated(Tid),
     /// Unjudgeable: a content part on a thing the node does not hold whole (outside the node
     /// closure, spec/commits.md §4 Outside the node closure), until it enters.
     Outside(Tid),
-    /// A role commit on `on` naming this one, not held (spec/commits.md §2 Basis). It gives `gives` a role: they count
-    /// for reach while it pends (spec/sync-judgement.md §3), or whom it names would never come.
-    Basis { names: CommitId, on: Tid, gives: Vec<Tid> },
+    /// A role commit on `on` naming this one, not held (spec/commits.md §2 Basis).
+    Basis { names: CommitId, on: Tid },
     /// A role commit no part of which could have applied, that pended for something else before that was known: these
     /// grants lacked a write (`Ingested::Refused`), each with its place among what `Timelines::could_at` counts.
     Ungranted(Vec<((Actor, Tid), u64)>),
@@ -612,7 +610,6 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     }
     // a split commit's parts whose thing's path key no opened encryption carried, or whose entry
     // opens to a bad path, hold nothing (spec/wire.md §4 `Split`): every held part's path is known
-    blob.settle_paths();
     let h = blob.header.clone();
     let carried = carried_records(&h, blob, id);
     // the record of its purge author, a member of every thing's path
@@ -632,12 +629,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         if skip.contains(&ai) || blob.part(ai).is_none() {
             continue;
         }
-        // a hostile writer (tests) applies its own commits whatever path they state
-        let path = match blob.path(&a.tid) {
-            Some(osis_commit::ThingPath::Known(p)) if !hostile => Some(p),
-            _ => None,
-        };
-        if let Some(wait) = part_wait(tx.core, &h, id, a, path.as_ref().map(|p| (p.to(&a.tid), p.direct)), &record, &chain_rec, origin == Origin::Remote) {
+        if let Some(wait) = part_wait(tx.core, &h, id, a, &record, &chain_rec, origin == Origin::Remote) {
             unjudged.insert(ai, wait);
         }
     }
@@ -774,11 +766,11 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             return Err(out.bad.take().unwrap_or(Error::BadInput("a role commit without its grant part")));
         }
         // one whose grant part waits too: whoever never had a grant to sign it by makes nothing pend
-        let gives = match validity::taken(tx.core, &h, id, &out.whole, &carried) {
-            Ok(gives) => gives,
+        match validity::taken(tx.core, &h, id, &out.whole, &carried) {
+            Ok(()) => {}
             Err(l) => return Ok(Exam::Refused(l)),
         };
-        if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits).or_else(|| basis_wait(tx.core, &h, &gives)) {
+        if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits).or_else(|| basis_wait(tx.core, &h)) {
             validity::note_said(tx.core, &h, id, &out.whole);
             return Ok(Exam::Pending(r));
         }
@@ -902,12 +894,11 @@ pub(crate) fn part_wait(
     h: &Header,
     id: &CommitId,
     a: &osis_commit::AspectEntry,
-    path: Option<(&[Tid], osis_base::format::PathMarks)>,
     record: &dyn Fn(&Tid) -> Option<CreationRecord>,
     chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>,
     remote: bool,
 ) -> Option<Reason> {
-    if let Some(wait) = thing_wait(core, h, id, a, path, record, chain_rec) {
+    if let Some(wait) = thing_wait(core, h, id, a, record, chain_rec) {
         return Some(wait);
     }
     // a role commit is no content, a destruction among them
@@ -922,25 +913,13 @@ pub(crate) fn key_wait(core: &crate::engine::State, h: &Header, author: &Creatio
     matches!(commit_key(core, h, author), Ok(None)).then_some(Reason::MissingChain(h.author))
 }
 
-/// The wait of role commit `h`, which gives the actors `gives` a role, for the first role commit it names that this
-/// node does not hold.
-/// Invariant: whoever holds a key record holds every revoke its writer held, on its thing and on those that read it
-/// (spec/commits.md §2 Basis).
-/// Invariant: a name of a commit on a thing that `h`'s own does not reach is of none held, wherever that one is held:
-/// else who holds both things takes `h` and rests its own on it, and those reach nobody who holds this one alone, a
-/// revoke among them.
-pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header, gives: &[Tid]) -> Option<Reason> {
+/// The wait of role commit `h` for the first role commit it names that this node does not hold on its thing.
+/// Invariant: whoever holds a key record holds every revoke its writer held on its thing (spec/commits.md §2 Basis).
+pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header) -> Option<Reason> {
     let t = h.aspects.first()?.tid;
-    let on = |c: &CommitId| core.ix.commits.get(c).filter(|m| m.header.role.is_some()).and_then(|m| Some(m.view.aspects.first()?.tid));
-    let mut reached: Option<BTreeSet<Tid>> = None;
-    let mut taken = |c: &CommitId| {
-        on(c).is_some_and(|x| x == t || {
-            // most name their own thing's alone
-            reached.get_or_insert_with(|| core.reached_from(gives.iter().copied().chain([t])).into_iter().chain(gives.iter().copied()).collect()).contains(&x)
-        })
-    };
-    let names = *h.role.as_ref()?.names().find(|c| !taken(c))?;
-    Some(Reason::Basis { names, on: t, gives: gives.to_vec() })
+    let on = |c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.header.role.is_some() && m.view.aspects.first().is_some_and(|a| a.tid == t));
+    let names = *h.role.as_ref()?.names().find(|c| !on(c))?;
+    Some(Reason::Basis { names, on: t })
 }
 
 /// The author's record of commit `h`, else what it waits for whole: that record, or the record
@@ -949,8 +928,7 @@ pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header, gives: &[Tid])
 // (`thing_wait`)
 fn header_wait(h: &Header, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> std::result::Result<CreationRecord, Reason> {
     let author = record(&h.author).ok_or(Reason::MissingChain(h.author))?;
-    let acting = h.purge_author();
-    record(&acting).map(|_| author).ok_or(Reason::UnknownCreated(acting))
+    Ok(author)
 }
 
 /// What thing `a.tid` waits for: its `created.0` record, the record chain up to its top, an
@@ -960,7 +938,6 @@ fn thing_wait(
     h: &Header,
     id: &CommitId,
     a: &osis_commit::AspectEntry,
-    path: Option<(&[Tid], osis_base::format::PathMarks)>,
     record: &dyn Fn(&Tid) -> Option<CreationRecord>,
     chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>,
 ) -> Option<Reason> {
@@ -976,36 +953,22 @@ fn thing_wait(
             ChainStep::Up { .. } | ChainStep::Key(_) => {}
         }
     }
-    // every grant of the path stated for the thing is a record grant or has a held grant write
-    // ordered before the part, and a path not opened here holds no part
-    let (along, direct) = path?;
-    // each listed thing's record and those up its chain before the grants to it (spec/commits.md §4
-    // Unjudgeable): a wait by record wakes, and learns, the record a record blob brings
-    let of = |t: &Tid| chain_rec(t, core);
-    if h.role.is_some() {
-        return validity::record_missing(h.author, along, &a.tid, &of).map(Reason::UnknownCreated);
-    }
-    let at = osis_perm::Point { ts: h.ts, node: h.author, commit: *id };
-    match validity::path_judged(core, h.author, h.key, along, direct, &a.tid, at, &of) {
-        validity::Along::Record(t) => Some(Reason::UnknownCreated(t)),
-        validity::Along::Grant => Some(Reason::MissingChain(h.author)),
-        validity::Along::Ends | validity::Along::Whole => None,
-    }
+    // the author's grant on the thing: the record's, or one a held write ordered before the part makes. A role commit is
+    // taken by what could have applied (`validity::taken`)
+    let who = osis_base::Actor::Thing(h.author);
+    let granted = h.author == a.tid || record(&a.tid).is_some_and(|r| r.actor() == who) || core.ix.held.writes_on(who, &a.tid, None).next().is_some_and(|w| w.ts < h.ts);
+    (h.role.is_none() && !granted).then_some(Reason::MissingChain(h.author))
 }
 
 /// Whether part `ai` of an applied commit (`h`, its view `view`), held or not, cannot be judged
 /// here (spec/commits.md §4 Unjudgeable): what `examine` waits for, read from the held records
-/// (`header_wait`, `thing_wait`), or its thing's path opens nowhere here (a split commit's,
-/// spec/wire.md §4 `Split`). Its
-/// validity flag reads false meanwhile, but it is not judged invalid
+/// (`header_wait`, `thing_wait`). Its validity flag reads false meanwhile, but it is not judged invalid
 /// (`retention::drops_invalid`).
 pub(crate) fn unjudgeable(core: &crate::engine::State, id: &CommitId, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
     let Some(a) = h.aspects.get(ai) else { return false };
     let held = |t: &Tid| core.created(t).cloned();
-    let path = validity::stated(h, view, &a.tid);
     header_wait(h, &held).is_err()
-        || view.paths.as_deref().is_some_and(|p| !p.contains_key(&a.tid))
-        || thing_wait(core, h, id, a, path.as_ref().map(|p| (p.0.as_slice(), p.1)), &held, &|t, core| core.created(t).cloned()).is_some()
+        || thing_wait(core, h, id, a, &held, &|t, core| core.created(t).cloned()).is_some()
 }
 
 /// Applies or stores one decoded commit blob.
@@ -1805,11 +1768,6 @@ impl Engine {
         v.into_iter().map(|x| x.1).collect()
     }
 
-    /// The one purge author of held commit `id` (spec/history.md §2).
-    pub fn commit_purge_author(&self, id: &CommitId) -> Option<Tid> {
-        self.core.ix.commits.get(id).map(|m| m.view.purge_author)
-    }
-
     /// The header of an applied commit.
     pub fn header(&self, id: &CommitId) -> Option<Arc<Header>> {
         self.core.ix.commits.get(id).map(|m| m.header.clone())
@@ -1836,8 +1794,7 @@ impl crate::engine::State {
         self.ix.by_aspect.get(&(*tid, ak.clone()))?.iter().find_map(|(_, id)| {
             let m = self.ix.commits.get(id)?;
             let ai = m.aspect(tid, &ak)?;
-            let purge_author = m.valid_at(ai).then_some(m.view.purge_author)?;
-            Some(Creation { commit: *id, ts: m.header.ts, node: m.header.author, purge_author, received: m.received })
+            m.valid_at(ai).then_some(Creation { commit: *id, ts: m.header.ts, node: m.header.author, received: m.received })
         })
     }
 
@@ -1865,8 +1822,7 @@ impl crate::engine::State {
                 if m.header.kind != Kind::Content || !valid {
                     continue;
                 }
-                let purge_author = m.view.purge_author;
-                let c = Creation { commit: *id, ts: m.header.ts, node: m.header.author, purge_author, received: m.received };
+                let c = Creation { commit: *id, ts: m.header.ts, node: m.header.author, received: m.received };
                 if best.as_ref().is_none_or(|b| shown(&c) > shown(b)) {
                     best = Some(c);
                 }
@@ -1944,11 +1900,11 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         ids.sort();
         for (_, id) in ids {
             // the view, not the header
-            let Some((v, path)) = tx.core.ix.commits.get(&id).map(|m| (m.view.clone(), m.header.path.clone())) else { continue };
+            let Some(v) = tx.core.ix.commits.get(&id).map(|m| m.view.clone()) else { continue };
             // every row is what its record reads now (rewritten with it: late parts, drops;
             // `Engine::check_index` compares them)
             let parts = grants.remove(&id).ok_or(Error::Corrupt("grants row missing"))?;
-            validity::hold_role_commit(tx.core, &v, &path, &id, &parts);
+            validity::hold_role_commit(tx.core, &v, &id, &parts);
         }
         drop(_s);
     } else {
@@ -1975,9 +1931,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             let h = Arc::new(blob.header.clone());
             let valid = vec![true; h.aspects.len()];
             let missing = (0..h.aspects.len()).filter(|ai| blob.part(*ai).is_none() && !head.dropped.contains_key(ai) && !head.stripped.contains(ai)).collect();
-            // the paths of a split commit's things as the held keys and secrets open them, again
-            // as the secrets load (`paths::settle`)
-            let m = Meta::new(h.clone(), paths::decided(tx.core, &h, &blob.keys), valid, head, missing);
+            let m = Meta::new(h.clone(), valid, head, missing);
             filing::index_commit(tx.core, &id, &m.view);
             tx.core.put_meta(id, m);
             if blob.header.kind.is_compaction() {
@@ -2023,8 +1977,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             if !b.header.kind.is_role() {
                 continue;
             }
-            let (v, path) = tx.core.ix.commits.get(&id).map(|m| (m.view.clone(), m.header.path.clone())).ok_or(Error::Corrupt("commit meta"))?;
-            validity::hold_role_commit(tx.core, &v, &path, &id, read.perm());
+            let v = tx.core.ix.commits.get(&id).map(|m| m.view.clone()).ok_or(Error::Corrupt("commit meta"))?;
+            validity::hold_role_commit(tx.core, &v, &id, read.perm());
             #[cfg(debug_assertions)]
             tx.core.unchecked.perm.insert(id, read.perm().clone());
         }
@@ -2358,6 +2312,5 @@ pub struct Creation {
     pub commit: CommitId,
     pub ts: osis_base::Ts,
     pub node: Tid,
-    pub purge_author: Tid,
     pub received: Time,
 }

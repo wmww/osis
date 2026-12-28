@@ -160,19 +160,12 @@ impl World {
 // spec/commits.md §2 Held whole, spec/keys.md §1 Frozen (the model withheld's stories): a server that is W's only peer keeps back
 // what it likes. W is never stopped from writing, and never hands the revoked party the key made without it: no
 // seal there, and no history that holds it. Once W hears the rest, all is as if it always had.
-//
-// Each story on the thing W writes, and on the actor it is read by, whose permissions unit W has.
 macro_rules! keeps_back {
     ($($test:ident: $story:literal,)*) => {
         $(mod $test {
             #[test]
             fn parts_of_a_thing() {
                 super::kept_back("t", $story);
-            }
-
-            #[test]
-            fn parts_of_a_permissions_unit() {
-                super::kept_back("M", $story);
             }
         })*
     };

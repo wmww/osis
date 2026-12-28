@@ -107,11 +107,11 @@ impl State {
     }
 
     /// Whether the grants the node holds of `a` count for its role: a strong of the node closure names
-    /// it, it is leaving, a link or locator being redeemed names it, or the node reads a held thing by it. A grant of any other thing is
+    /// it, it is leaving, or a link or locator being redeemed names it. A grant of any other thing is
     /// held as another's evidence and gives nothing.
     pub(crate) fn grants_count(&self, a: &Tid) -> bool {
         let cl = &self.ix.closure;
-        *a == self.tid() || cl.reaches(a) || cl.left_at(a).is_some() || self.followed.contains(a) || self.on_way(a)
+        *a == self.tid() || cl.reaches(a) || cl.left_at(a).is_some() || self.followed.contains(a)
     }
 
     /// Whether `tid` is an actor here (spec/permissions.md §1.1): its `actor.0` is true and it is not

@@ -9,7 +9,7 @@
 
 pub(crate) mod touch;
 
-use crate::engine::write::{Asked, CommitPlan, Resolved, build_and_apply, check_acts, settle};
+use crate::engine::write::{Asked, CommitPlan, Resolved, build_and_apply, settle};
 use crate::engine::{Core, Engine, Mutation, Owned, Tx};
 use crate::ephemeral::Written;
 use crate::error::{Error, Result};
@@ -293,11 +293,10 @@ pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, acts_for: Tid, ts: Opti
     let Some((deltas, form)) = undo_writes(tx, target, ts)? else { return Err(Error::Misuse("nothing to undo")) };
     let node = tx.core.tid();
     // roles: its own commit applies only if valid here, as at every receiver (`apply_local`)
-    check_acts(tx.core, node, &|_| None, &acts_for, ts)?;
     if confined {
         crate::engine::acting::check_undo(tx, acts_for, &deltas, ts)?;
     }
-    let plan = CommitPlan { kind: Kind::Content, ts, acts_for, form, creates: Default::default(), purge: Vec::new(), undoes: Some(target), list: None, author: node, key: None, role: None, own_cover: false, frozen_on: BTreeSet::new(), path: None };
+    let plan = CommitPlan { kind: Kind::Content, ts, form, creates: Default::default(), purge: Vec::new(), undoes: Some(target), list: None, author: node, key: None, role: None, own_cover: false };
     build_and_apply(tx, plan, deltas)
 }
 
@@ -375,11 +374,6 @@ fn undone_parts(tx: &mut Tx<'_>, target: &CommitId, ts: Ts) -> Result<Vec<Invert
     for (ai, a) in h.aspects.iter().enumerate() {
         if a.ak.signal() || minted.contains(&a.tid) || a.ak.as_str() == osis_commit::retention::RETENTION || a.ak.as_str() == osis_commit::retention::PURGE {
             continue;
-        }
-        // a part not received on a thing whose path opens nowhere here is not judged here: the
-        // commit cannot be undone here (spec/history.md §14)
-        if m.missing(ai) && !m.view.path_known(&a.tid) {
-            return Err(Error::NotKept(*target));
         }
         if !m.valid_at(ai) {
             continue;
@@ -483,13 +477,11 @@ fn schema_of(core: &Core, ak: &Ak) -> Option<std::sync::Arc<osis_schema::Schema>
     core.schemas.get(ak.as_str()).cloned().or_else(|| osis_schema::core_types::is_core_key(ak.as_str()).then(|| std::sync::Arc::new(osis_schema::core_schema().clone())))
 }
 
-/// A held commit as the `osis` commit query reads it: its signed header and purge author.
+/// A held commit as the `osis` commit query reads it: its signed header.
 #[derive(Clone, Debug)]
 pub struct HeldCommit {
     pub id: CommitId,
     pub header: std::sync::Arc<osis_commit::Header>,
-    /// Its purge author (`View::purge_author`).
-    pub purge_author: Tid,
 }
 
 impl Engine {
@@ -558,7 +550,7 @@ impl Engine {
                 let m = self.core.ix.commits.get(&id)?;
                 let header = m.header.clone();
                 let touches = header.aspects.iter().enumerate().any(|(ai, a)| m.valid_at(ai) && keep.contains(&(a.tid, a.ak.clone())));
-                touches.then_some(HeldCommit { id, header, purge_author: m.view.purge_author })
+                touches.then_some(HeldCommit { id, header })
             })
             .collect()
     }

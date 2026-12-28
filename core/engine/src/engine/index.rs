@@ -192,8 +192,7 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
 
 /// A commit's `METAS` row: what this node judged of it, never what its header says (an open
 /// decodes the header for that): the part count, a byte per part, a request's grades its purges
-/// were last judged by (`Meta::grades`: a count, a byte each), and in a split commit what is
-/// decided here of each thing's path (`View::paths`).
+/// were last judged by (`Meta::grades`: a count, a byte each).
 pub(super) fn meta_row(_core: &Core, _id: &CommitId, m: &Meta) -> Vec<u8> {
     let grades = m.grades();
     let mut out = Vec::with_capacity(12 + m.parts() + grades.len());
@@ -203,49 +202,18 @@ pub(super) fn meta_row(_core: &Core, _id: &CommitId, m: &Meta) -> Vec<u8> {
     }
     out.extend_from_slice(&(grades.len() as u32).to_be_bytes());
     out.extend(grades.iter().map(|g| g.byte()));
-    let mut w = records::Wr(out);
-    if let Some(p) = &m.view.paths {
-        w = w.raw(&(p.len() as u32).to_be_bytes());
-        for (t, path) in p.iter() {
-            w = w.raw(t.as_bytes()).u8(u8::from(path.is_some()));
-            if let Some(path) = path {
-                w = w.u32(path.purge as u32).raw(&path.direct.to_be_bytes()).u32(path.things.len() as u32);
-                for x in &path.things {
-                    w = w.raw(x.as_bytes());
-                }
-            }
-        }
-    }
-    w.take()
+    out
 }
 
-/// A `METAS` row read: its part bytes, a request's grades (`Meta::grades`) and decided paths.
-type MetaRow<'a> = (&'a [u8], Vec<crate::retention::purge::Grade>, Option<Arc<super::Decided>>);
-
-/// A `METAS` row's part bytes, grades and decided paths.
-fn parse_meta_row(row: &[u8]) -> Result<MetaRow<'_>> {
+/// A `METAS` row's part bytes and grades (`Meta::grades`).
+fn parse_meta_row(row: &[u8]) -> Result<(&[u8], Vec<crate::retention::purge::Grade>)> {
     let mut r = records::Rd::new(row);
     let n = r.u32()? as usize;
     let parts = r.take(n)?;
     let n = r.u32()? as usize;
     let grades = r.take(n)?.iter().map(|b| crate::retention::purge::Grade::from_byte(*b)).collect();
-    if r.is_empty() {
-        return Ok((parts, grades, None));
-    }
-    let mut m = std::collections::BTreeMap::new();
-    for _ in 0..r.u32()? {
-        let t = r.tid()?;
-        let path = if r.u8()? != 0 {
-            let (purge, direct, n) = (r.u32()? as usize, u128::from_be_bytes(r.arr()?), r.u32()?);
-            let things = (0..n).map(|_| r.tid()).collect::<Result<Vec<Tid>>>()?;
-            Some(osis_commit::Path { purge, things, direct })
-        } else {
-            None
-        };
-        m.insert(t, path);
-    }
     r.end()?;
-    Ok((parts, grades, Some(Arc::new(m))))
+    Ok((parts, grades))
 }
 
 /// A commit record's head and its blob bytes.
@@ -439,7 +407,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     })?;
     for (id, mut head, header) in recs {
         let row = rows.remove(&id).ok_or(Error::Corrupt("meta row missing"))?;
-        let (parts, grades, paths) = parse_meta_row(&row)?;
+        let (parts, grades) = parse_meta_row(&row)?;
         if header.aspects.len() != parts.len() {
             return Err(Error::Corrupt("meta row"));
         }
@@ -449,7 +417,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
             valid.push(p & 1 != 0);
             hold.push(super::Hold::stored(ai, &mut head, p & 32 != 0));
         }
-        let view = Arc::new(super::View::of(&header, paths));
+        let view = Arc::new(super::View::of(&header));
         super::filing::index_commit(tx.core, &id, &view);
         let mut m = Meta::of(view, header, head.received, head.origin, head.repair.clone(), head.signed, valid, hold);
         m.set_grades(grades);

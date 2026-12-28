@@ -20,7 +20,9 @@ F is an actor, A the thing behind it, T a thing F has a role on, N the node root
 - each actor that a thing it reads says is its own (`actor.0`);
 - one it was told to grant to, or whose link it redeems.
 
-One step, never further. In a kept unit they go sealed, for the things of its scope.
+One step, never further. A role commit with a seal to a key its actor's unit does not show yet pends for that unit. This takes the place of naming the role commits below: whoever holds a thing's new key holds the successions its writer knew, and seals to no key replaced by one.
+
+In a kept unit they go sealed, for the things of its scope.
 
 **4. When a commit came**: `Meta::received`, there today. New: a pending copy keeps its first arrival, and applying takes that one. It is sound before the signature is checked, as an ID is a hash of the header. It goes with the commit: one forgotten and fetched again came again.
 
@@ -41,9 +43,9 @@ What an input's own acts leave due is made at once by the revoker; by others aft
 **9. Purging**: `writer` and `admin` as they are; *author* is the commit's actor. The purge author goes from headers, views and facts.
 
 ## Order, by module
-Deleting (now):
+Deleting (begun; the crate does not compile until step 3):
 - `apply/paths.rs`, `Tables::paths`, `View::{paths, purge_author, key}`; `validity::{path_judged, hops_to, chains, gives, chain, stated}`; in `write.rs` `path_with` to `clear_tells_nothing`, `acts_for`; `Trusting::path`.
-- `closure/units.rs`: reach at any depth, `on_way`, `way`, `permissions_parts`; `apply::waits` `pend_gives`; `Reason::Basis::gives`; `held.rs` `reach`, `upstream`, `ever_*` past one thing, `mint_admin_of`, `keys_of`.
+- `closure/units.rs`: reach at any depth, `on_way`, `way`, `permissions_parts`; `apply::waits` `pend_gives`; `Reason::Basis::gives`; `held.rs` `reach`, `upstream`, `ever_*` past one thing, `keys_of`.
 - `keys/read.rs`: `key_world`, `names_below`, `rests` past the thing itself, `closed_as`, the author walk of `reads_standing`.
 - `flows/links.rs`: all of K. `keys::act::make_actor`, `set_actor`, closes of things as actors.
 
@@ -110,9 +112,9 @@ struct Changed { grants, reached, authored: BTreeSet<CommitId>, actors: BTreeSet
 ## Tests (core/engine/tests/it)
 Go, as their subject goes:
 - `keys/stated.rs`, `history/paths.rs` but *a grant gives nothing from before it*, *one who may grant*, *a thing no path reads any more goes*.
-- `keys/open.rs`: what a permissions unit holds, tells or judges, and grants along a thing never made an actor. `keys/withheld.rs` *parts of a permissions unit*, `waits.rs` *a role commit of a later build…*.
-- `keys/carried.rs`: keys sealed to one that knew an end, keys marking an actor closed. `keys/told.rs`: names of what is below. `keys/seals.rs`: a fork two down, a seal to a key that fails.
-- `keys/links.rs`: a link naming another target, a joiner that goes with K.
+- `keys/open.rs`: what a permissions unit holds, tells or judges, and grants along a thing never made an actor. `keys/withheld.rs` *parts of a permissions unit*, `keys/peers.rs` *a permissions unit tells…*, `waits.rs` *a role commit of a later build…*.
+- `keys/carried.rs`: keys sealed to one that knew an end, keys marking an actor closed. `keys/told.rs`: names of what is below (*who has not heard of an actor's new key* comes back as a seal waiting for the key unit). `keys/seals.rs`: a fork two down, a seal to a key that fails.
+- `keys/links.rs`: a link naming another target, a joiner that goes with K, a link redeemed in a fork of K (comes back as a fork of the target).
 
 Stay, on the new types: `history` else, `values`, `pages`, `faults`, `compaction`, `counts`, `covered`, `refusals`; `keys.rs` with a revoke three actors deep and things that read each other as its core; `sides`, `retained`, `leaving`, `peers`, `swapped`.
 

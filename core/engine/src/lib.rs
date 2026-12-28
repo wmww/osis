@@ -27,7 +27,7 @@ pub use apply::{Creation, Ingested, Reason};
 pub use apply::carriers::Carrier;
 pub use apply::walks::Wants;
 pub use apply::receipt::LoweringScope;
-pub use engine::{Engine, MintAdmin, Mutation};
+pub use engine::{Engine, Mutation};
 pub use engine::view::View;
 /// A lowering's list, as `Mutation::list` takes it.
 pub use osis_perm::CommitList;

@@ -428,8 +428,6 @@ pub(crate) enum Need {
     Named,
     /// A pending commit `t` signed, or one awaiting `t`'s record first, writes on `x`.
     Pending(osis_base::CommitId),
-    /// A held commit acting as `t` writes on `x`: `t`'s record judges it.
-    Acting(osis_base::CommitId),
     /// `x` is in the node closure and a held commit on `t` has a part missing on it.
     Missing(osis_base::CommitId),
     /// `x` is in the node closure and its aspect holds a strong to `t`.
@@ -472,14 +470,9 @@ pub(crate) fn needs(j: &mut Judge<'_, '_>, t: &Tid) -> Result<Vec<(Tid, Need)>> 
     // closure holds those parts are on (spec/history.md §12: one the node fetches again): what
     // arrives there may reference it, and the commit stays whole for it
     let waiting = core.on_thing(t).flat_map(|c| core.ix.commits.get(&c).into_iter().flat_map(move |m| m.missing_parts().filter_map(move |ai| m.view.aspects.get(ai).map(|a| (a.tid, Need::Missing(c)))))).filter(|(x, _)| core.ix.closure.holds(x));
-    // a held commit naming it as purge author (a member of its path, `apply::header_wait`), on the
-    // things it writes on: its path lists it, so its record judges the commit (spec/commits.md §4
-    // Unjudgeable)
-    let acting = core.acting_for(t).flat_map(|c| core.ix.commits.get(&c).into_iter().flat_map(move |m| m.view.aspects.iter().map(move |a| (a.tid, Need::Acting(c)))));
     let names = |x: &&Tid| core.mint_admin(x) == Some(*t) || core.timelines().on(x).is_some_and(|on| on.once_named(&osis_base::Actor::Thing(*t)));
-    // (one of a commit that pends for what it names too, as for reach: `State::reaches`)
-    let named = core.ix.held.named_on(t).filter(names).copied().chain(core.pending_gives(t).filter(|x| x.1 == *t).map(|x| x.0)).map(|x| (x, Need::Named));
-    let mut out: Vec<(Tid, Need)> = named.chain(pending).chain(acting).chain(waiting).collect();
+    let named = core.ix.held.named_on(t).filter(names).copied().map(|x| (x, Need::Named));
+    let mut out: Vec<(Tid, Need)> = named.chain(pending).chain(waiting).collect();
     // a strong from a thing the node closure holds (a weak only points; one kept only
     // as a certificate needs nothing by what its state names)
     let refs = crate::engine::refs::to(j.rows(), t)?;

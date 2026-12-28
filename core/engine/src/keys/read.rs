@@ -113,15 +113,6 @@ impl State {
         }
     }
 
-    /// Whether `m` is closed, read as `by`: as hinders what a grant it holds gives, so `Side::May` says it is on every
-    /// side.
-    fn closed_as(&self, by: Side, m: &Tid) -> bool {
-        match self.timelines().unsettled().filter(|_| by != Side::Own) {
-            None => self.closed(m),
-            Some(tl) => tl.paths().closed(m, None, by) || self.destroyed(m),
-        }
-    }
-
     /// `t`'s keys as they may stand on some side (spec/keys.md §9): one that counts on some side alone is frozen.
     fn keys_may(&self, t: &Tid) -> Arc<ThingKeys> {
         if self.timelines().unsettled().is_none() {
@@ -574,36 +565,6 @@ impl State {
         let basis = r.log.newest(valid, |e| !r.fallen.contains(e));
         let beside = r.log.beside(&basis, applied);
         RoleHead { basis, beside, ..RoleHead::default() }
-    }
-
-    /// What a role commit on `t` of head `head`, sealing to the things `to`, names of others (spec/commits.md §2 Held
-    /// beside): of each thing that reads `t`, directly or through others, the role commits held that nothing named reaches.
-    /// Invariant: so whoever holds a seal holds every revoke its writer knew of below it, and seals to no key made
-    /// before one. And what is named once is reached from then on, so names grow with the role commits of who reads,
-    /// not with rotations.
-    pub(crate) fn names_below(&self, t: &Tid, head: &RoleHead, to: &[Tid]) -> Vec<CommitId> {
-        let (mut below, mut go) = (BTreeSet::new(), to.to_vec());
-        while let Some(x) = go.pop() {
-            if x != *t && !x.is_public() && below.insert(x) {
-                go.extend(self.key_readers(&x).keys().filter_map(Actor::thing));
-            }
-        }
-        // a name of what `t` does not reach would hold the commit up for ever (`apply::basis_wait`)
-        let reached = self.reached_from(to.iter().copied().chain([*t]));
-        let newest: BTreeSet<CommitId> = below.iter().filter(|x| to.contains(x) || reached.contains(x)).flat_map(|x| self.role_head(x).names().copied().collect::<Vec<_>>()).collect();
-        let ts = |c: &CommitId| self.ix.commits.get(c).map(|m| m.header.ts);
-        let Some(oldest) = newest.iter().filter_map(ts).min() else { return Vec::new() };
-        let (mut seen, mut go): (BTreeSet<CommitId>, Vec<CommitId>) = (BTreeSet::new(), head.names().chain(&newest).copied().collect());
-        let mut named: BTreeSet<CommitId> = head.names().copied().collect();
-        while let Some(c) = go.pop() {
-            // a commit names none stamped after it
-            let Some(m) = self.ix.commits.get(&c).filter(|m| m.header.ts > oldest && seen.insert(c)) else { continue };
-            for n in m.header.role.iter().flat_map(|r| r.names()) {
-                named.insert(*n);
-                go.push(*n);
-            }
-        }
-        newest.difference(&named).copied().collect()
     }
 
     // ---- what is kept ----

@@ -22,38 +22,6 @@ impl World {
     }
 }
 
-// promise: no-taking-back
-// spec/commits.md §2 Held beside: M reads T, and #2 is revoked from M. T's next key, made since, is sealed to M's new one.
-// #1, that has T's commits and nothing newer of M, takes no commit that rests on it, so makes no key over T's new one
-// sealed to M's old one, which #2 opens.
-#[test]
-fn who_has_not_heard_of_an_actors_new_key_waits_for_it() {
-    let mut w = World::new(4);
-    w.make(&["M", "T"]);
-    w.given(&[("M", "#2", Read), ("T", "M", Read), ("T", "#1", Write), ("T", "#3", Read)]);
-    w.gone.insert(1);
-    w.revokes(0, "M", "#2");
-    w.revokes(0, "T", "#3");
-    w.tell();
-    let hidden = w.writes(0, "T", "hidden").unwrap();
-    w.tell();
-    assert!(!w.hears(2, &hidden));
-    let pass = w.nodes[1].engine.open_pass();
-    for p in w.roles_on("T") {
-        let _ = w.serves(1, &p);
-    }
-    w.nodes[1].engine.close_pass(pass).unwrap();
-    let t = w.things["T"];
-    w.nodes[1].engine.rotate_now(&t).unwrap();
-    w.gone.clear();
-    w.note();
-    assert!(!w.hears(2, &hidden), "a key over it is sealed to M's old one");
-    w.tell();
-    let after = w.writes(1, "T", "after").unwrap();
-    w.tell();
-    assert!(!w.hears(2, &after) && !w.hears(2, &hidden) && w.hears(0, &after));
-}
-
 /// #0 makes `t` a key it seals to `to` alone; what it adds since is held back.
 fn sealed_to(w: &mut World, t: &str, to: &[&str]) {
     let actors: Vec<Actor> = to.iter().map(|a| w.actor(a)).collect();
@@ -121,43 +89,6 @@ fn rotated(w: &mut World, on: Tid) -> Vec<Package> {
     let mut ids: Vec<_> = e.commit_ids().into_iter().map(|c| (e.header(&c).unwrap(), c)).filter(|(h, _)| h.role.is_some() && h.aspects[0].tid == on).collect();
     ids.sort_by_key(|x| x.0.ts);
     ids.iter().map(|(_, c)| e.package(c).unwrap().unwrap()).collect()
-}
-
-// spec/commits.md §4 Pending: #1 names, in a rotation of t, a commit nobody has, and one of v, which #0 alone holds. Each
-// holds up its own commit, at #0 as at #2, and nothing made beside or after it.
-#[test]
-fn a_name_of_what_others_lack_holds_up_its_commit_alone() {
-    let mut w = World::new(4);
-    w.make(&["M", "t", "v"]);
-    w.given(&[("M", "#3", Read), ("t", "M", Read), ("t", "#1", Write), ("t", "#2", Write)]);
-    let v = w.roles_on("v").last().unwrap().id;
-    // so that the next key's commit names something of M
-    w.revokes(0, "M", "#3");
-    w.tell();
-    let made = w.roles_on("t").into_iter().rev().find(|p| !w.names(p).is_empty()).unwrap();
-    let named = w.names(&made)[0];
-    let t = w.things["t"];
-    w.gone.insert(1);
-    let mine = w.aside(1, |w| w.nodes[1].engine.rotate_now(&t).unwrap()).pop().unwrap();
-    // one of its own names, or the one above, is put for what it likes
-    let has = blob(&mine).header.role.unwrap().names().next().copied().unwrap_or(named);
-    let false_ones: Vec<Package> = [v, CommitId([7; 32])].iter().map(|y| {
-        let b = swapped(&mut w.nodes[1].engine, &blob(&mine), &has.0, &y.0).unwrap();
-        Package { id: b.id(), bytes: b.encode(), ..mine.clone() }
-    }).collect();
-    let passes = [0, 2].map(|i| w.nodes[i].engine.open_pass());
-    for p in &false_ones {
-        for i in [0, 2] {
-            w.serves(i, p).unwrap();
-            assert!(w.nodes[i].engine.pends(&p.id), "node {i}");
-        }
-    }
-    for (i, v) in [(0, "by none"), (2, "by two")] {
-        w.writes(i, "t", v).unwrap();
-        w.tell();
-        assert!([0, 2].iter().all(|n| w.reads(*n, "t").as_deref() == Some(v)));
-    }
-    [0, 2].iter().zip(passes).for_each(|(i, p)| w.nodes[*i].engine.close_pass(p).unwrap());
 }
 
 // spec/keys.md Properties, Growth: a reader is granted and revoked again and again. What is kept of keys, and the names of

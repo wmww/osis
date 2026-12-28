@@ -46,13 +46,6 @@ fn no_key_made_knowing_an_end_of_its_thing() {
     assert!(!w.hears(1, &c), "revoked on the side it was written on");
 }
 
-#[test]
-fn no_key_sealed_to_one_made_knowing_an_end() {
-    let mut w = apart(&["M", "t"], "M", &[("M", "#1", Admin), ("M", "#2", Write), ("M", "#3", Write), ("t", "M", Write)], |_| ());
-    let c = goes_over(&mut w, 2, 1, "t");
-    assert!(!w.hears(1, &c), "revoked from M on the side it was written on");
-}
-
 // The keys of `d` are derived from M's until it is granted to another, on the side gone over to.
 #[test]
 fn no_key_derived_of_one_made_knowing_an_end() {
@@ -70,31 +63,4 @@ fn no_key_derived_of_one_made_knowing_an_end() {
     w.writes(2, "d", "last").unwrap();
     w.tell();
     assert!(!w.hears(1, &c), "revoked from M on the side it was written on");
-}
-
-// M closed on one side alone: no end of `t` or of a key says so but the mark.
-#[test]
-fn no_key_marking_an_actor_closed() {
-    let given = [("M", "#1", Admin), ("M", "#4", Read), ("t", "M", Read), ("t", "#2", Write), ("t", "#3", Write)];
-    let mut w = apart(&["M", "t"], "M", &given, |w| {
-        let m = w.things["M"];
-        w.nodes[0].engine.set_actor(&m, false).unwrap();
-    });
-    let c = goes_over(&mut w, 2, 1, "t");
-    assert!(!w.hears(4, &c), "a reader of M, closed on the side it was written on");
-    let last = w.writes(2, "t", "last").unwrap();
-    w.tell();
-    assert!(w.hears(4, &last), "M reads on this side");
-}
-
-// The same one thing further up: `T` reads `G`, and the mark is on `T`'s key.
-#[test]
-fn no_key_sealed_to_one_marking_an_actor_closed() {
-    let given = [("M", "#1", Admin), ("M", "#4", Read), ("T", "M", Read), ("T", "#2", Write), ("T", "#3", Write), ("g", "T", Write)];
-    let mut w = apart(&["M", "T", "g"], "M", &given, |w| {
-        let m = w.things["M"];
-        w.nodes[0].engine.set_actor(&m, false).unwrap();
-    });
-    let c = goes_over(&mut w, 2, 1, "g");
-    assert!(!w.hears(4, &c), "a reader of M, closed on the side it was written on");
 }

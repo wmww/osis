@@ -657,7 +657,7 @@ fn facts_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, st: &SnapState) -> Result<osis_
         let held = held_by_stamp(tx.core, tid, ak, k.0, &k.1);
         let headers = held.iter().filter_map(|(c, ai)| {
             let m = tx.core.ix.commits.get(c)?;
-            Some(header_fact(m.view.purge_author, m.header.aspects.get(*ai)?))
+            Some(header_fact(m.view.author, m.header.aspects.get(*ai)?))
         });
         if let Some(f) = headers.chain(said.iter().filter_map(|facts| facts.get(&k).copied())).reduce(osis_crdt::Fact::join) {
             out.insert(k, f);
@@ -782,7 +782,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
     // the snapshot states no less than the body does of each commit both carry (spec/history.md §5
     // Covered): `facts_of` joins every held statement, so a writer's own snapshot always does
     if held {
-        let own = h.aspects.get(cai).filter(|_| !is_snapshot).map(|a| ((h.ts, h.form.own_source(h.author, *c)), header_fact(m.view.purge_author, a)));
+        let own = h.aspects.get(cai).filter(|_| !is_snapshot).map(|a| ((h.ts, h.form.own_source(h.author, *c)), header_fact(m.view.author, a)));
         if body.facts.iter().flatten().map(|(k, f)| (k, *f)).chain(own.iter().map(|(k, f)| (k, *f))).any(|(k, f)| facts.get(k).is_some_and(|g| g.join(f) != *g)) {
             return Ok(Some(false));
         }
@@ -1069,7 +1069,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
-    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, list: None, author: node, key: None, role: None, own_cover, frozen_on: Default::default(), path: None };
+    let plan = CommitPlan { kind, ts, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, list: None, author: node, key: None, role: None, own_cover };
     let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, settled: crate::engine::write::Settled { purge_by, purge_on_replace: false, expires }, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }

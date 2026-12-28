@@ -68,7 +68,6 @@ fn need(core: &Core, x: &Tid, n: &Need) -> String {
     match n {
         Need::Named => format!("the record of {x} or a grant write on it names it"),
         Need::Pending(c) => format!("pending commit c:{} on {x} is signed by it or awaits its record", short(c)),
-        Need::Acting(c) => format!("held commit c:{} on {x} acts as it", short(c)),
         Need::Missing(c) => format!("held commit c:{} on it has a part missing on {x}", short(c)),
         Need::Strong(ak) => format!("{x}'s {ak} holds a strong to it"),
     }
@@ -115,7 +114,7 @@ fn kept_lines(core: &Core, t: &Tid, out: &mut String) {
 
 impl Engine {
     /// Debug builds: what node-held commit `c` is, for naming a trace's `C..`: its kind, its
-    /// author and the thing it acts for (`View::purge_author`), each thing and aspect it writes
+    /// author, each thing and aspect it writes
     /// with that part's validity and hold here, and its rotation, re-seal, undo or expiry if any.
     /// `None` when this node holds no record of it.
     #[doc(hidden)]
@@ -123,7 +122,7 @@ impl Engine {
         let core = &self.core;
         let m = core.ix.commits.get(c)?;
         let v = &m.view;
-        let mut out = format!("c:{} {:?} by {} as {}", short(c), v.kind, label(core, &v.author), label(core, &v.purge_author));
+        let mut out = format!("c:{} {:?} by {}", short(c), v.kind, label(core, &v.author));
         let parts: Vec<String> = v.aspects.iter().enumerate().map(|(ai, a)| {
             let valid = if m.valid_at(ai) { "" } else { " invalid" };
             let hold = m.hold(ai).map_or("no hold".to_owned(), |h| format!("{h:?}"));

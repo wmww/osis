@@ -168,15 +168,6 @@ pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId
     }
 }
 
-/// Adds a commit whose purge author is not its author to `Indexes::by_acting` (that thing, a
-/// member of its path, is needed while the commit is held).
-pub(crate) fn index_acting(core: &mut Core, id: &CommitId, h: &super::View) {
-    // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
-    if let Some(x) = h.other_purge_author() {
-        core.ix.by_acting.own(Filing(())).insert(x, *id);
-    }
-}
-
 /// Adds a commit to the per-aspect and session range indexes.
 pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View) {
     for a in &h.aspects {
@@ -186,7 +177,6 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View) {
             core.ix.ranges.own(Filing(())).insert((a.tid, a.ak.clone(), h.form.own_source(h.author, *id)), (a.lo, *id), a.hi);
         }
     }
-    index_acting(core, id, h);
     edits::index_commit(core, id, h);
 }
 
@@ -204,10 +194,6 @@ pub(crate) fn unindex_commit(core: &mut Core, id: &CommitId, m: &Meta) {
             core.ix.ranges.own(Filing(())).remove(&(a.tid, a.ak.clone(), v.form.own_source(v.author, *id)), &(a.lo, *id));
         }
         forget_snapshot(core, &a.tid, &a.ak, id);
-    }
-    // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
-    if let Some(x) = v.other_purge_author() {
-        core.ix.by_acting.own(Filing(())).remove(&x, id);
     }
 }
 

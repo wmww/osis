@@ -5,7 +5,6 @@
 //! and evicts the states it wrote.
 
 pub(crate) mod acting;
-pub use acting::MintAdmin;
 pub(crate) mod blobs;
 pub(crate) mod clock;
 pub(crate) mod commits;
@@ -188,13 +187,8 @@ impl Hold {
     }
 }
 
-/// What a node decided of the path a split commit states for each thing it writes
-/// (`apply::paths::decided`): the path opened, `None` where its entry opens to a bad list, absent
-/// while it opens nowhere here.
-pub type Decided = BTreeMap<Tid, Option<osis_commit::Path>>;
-
 /// What the per-commit indexes (`apply::index_commit`, validity, the role filter) read of
-/// a header (`View::of`), with what this node decided of a split commit's paths.
+/// a header (`View::of`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub ts: Ts,
@@ -203,12 +197,6 @@ pub struct View {
     pub author: Tid,
     /// The key actor it names as signing it (`Header::key`); `None`: its author's record's.
     pub key: Option<osis_base::KeyActorId>,
-    /// Its one purge author (`Header::purge_author`), in the clear in either path form: a member
-    /// of the path of every thing it writes.
-    pub purge_author: Tid,
-    /// In a split commit, what this node decided of each thing's path (`Decided`): a part on a
-    /// thing whose path is not known is judged invalid. `None` where the path is in the clear.
-    pub paths: Option<Arc<Decided>>,
     /// A memory commit (the ephemeral marker): held in memory, never durable to node-sync,
     /// receipts or lowerings' lists.
     pub memory: bool,
@@ -240,8 +228,8 @@ pub struct AspectView {
 }
 
 impl View {
-    /// The view of `h`, the things of a split commit whose paths are known here `paths`.
-    pub fn of(h: &Header, paths: Option<Arc<Decided>>) -> View {
+    /// The view of `h`.
+    pub fn of(h: &Header) -> View {
         // what `View::aspect` searches by (spec/wire.md §4)
         debug_assert!(h.aspects.is_sorted_by_key(|a| (a.tid, a.ak.as_str().len(), a.ak.as_str().as_bytes())), "aspects sorted");
         View {
@@ -250,8 +238,6 @@ impl View {
             form: h.form,
             author: h.author,
             key: h.key,
-            purge_author: h.purge_author(),
-            paths,
             memory: h.ephemeral.is_some(),
             aspects: h.aspects.iter().map(|a| AspectView { tid: a.tid, ak: a.ak.clone(), lo: a.lo, hi: a.hi, replaces: a.replaces, original_floor: a.original_floor }).collect(),
             list: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_list(h) } else { None },
@@ -260,16 +246,6 @@ impl View {
             names: h.role.iter().flat_map(|r| r.names()).copied().collect(),
             retains: h.role.iter().flat_map(|r| &r.retains).copied().collect(),
         }
-    }
-
-    /// Its purge author where that is not its author.
-    pub fn other_purge_author(&self) -> Option<Tid> {
-        Some(self.purge_author).filter(|x| *x != self.author)
-    }
-
-    /// Whether the path it states for thing `t` is known here and not bad (`paths`).
-    pub fn path_known(&self, t: &Tid) -> bool {
-        self.paths.as_ref().is_none_or(|p| p.get(t).is_some_and(Option::is_some))
     }
 
     /// The index of aspect `(tid, ak)`'s part (`osis_commit::aspect_position`).
@@ -413,10 +389,6 @@ pub struct Indexes {
     pub forgotten_names: Facts<crate::retention::names::Names>,
     /// Where a later memory part finds what it supersedes.
     pub supersedable: crate::retention::memory::Supersedable = apart,
-    /// Held commits per purge author, where that is not the author: each such thing is needed
-    /// while one is held (`retention::needed::Need::Acting`). Interim
-    /// (issues/stated-path-certificates.md).
-    pub by_acting: Sole<filing::Filing, JSetMap<Tid, CommitId>>,
     /// Node- and session-form ranges per (tid, ak, own source): (lo, commit) -> hi. Keyed by
     /// commit too: equivocating commits of one range are all held (spec/commits.md §4).
     pub ranges: Sole<filing::Filing, JNested<(Tid, Ak, osis_crdt::Source), (u64, CommitId), u64>>,
@@ -446,8 +418,6 @@ pub struct Indexes {
     /// purge author where it differs, from the header), as a held commit's, and the thing whose record
     /// or chain it awaits (`apply::pend::Found::needs`).
     pub pend_by: Sole<crate::apply::pend::Finding, JSetMap<Tid, CommitId>> = apart,
-    /// The commits pending for what they name (`Reason::Basis`), by their thing and by each actor they give a role.
-    pub pend_gives: Sole<crate::apply::waits::Pending, JSetMap<Tid, CommitId>> = apart,
     pub void: Facts<crate::apply::atomic::Void>,
     /// The links dropped bodies freed.
     pub freed: crate::retention::freed::FreedLinks,
@@ -687,11 +657,6 @@ impl crate::engine::State {
     pub(crate) fn missing_on(&self, t: &Tid) -> impl Iterator<Item = (&Ak, &CommitId)> {
         let t = *t;
         self.ix.missing.run(thing_run(&t), (t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t).flat_map(|((_, ak), cs)| cs.iter().map(move |c| (ak, c)))
-    }
-
-    /// The held commits acting for `thing` by another author (a range of `by_acting`).
-    pub fn acting_for(&self, thing: &Tid) -> impl Iterator<Item = CommitId> + '_ {
-        self.ix.by_acting.get(thing).into_iter().flatten().copied()
     }
 
     /// Whether `t` exists here: its record is held and it has not been destroyed. What may read a thing
@@ -1256,7 +1221,6 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // next nothing of its own to judge, a split path the steps above let open included
     // (`apply::paths::settle`: a commit whose path opens turns stale)
     if r.is_ok() {
-        crate::apply::paths::settle(tx);
     }
     then(r, || crate::retention::drops::settle(tx))
 }

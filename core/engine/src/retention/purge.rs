@@ -38,7 +38,7 @@ pub(crate) struct Target {
 impl Target {
     /// Delta `a` of commit `c` (header `h`).
     pub(crate) fn of(h: &Header, a: &AspectEntry, c: &CommitId) -> Target {
-        Target { tid: a.tid, ak: a.ak.clone(), ts: h.ts, src: h.form.own_source(h.author, *c), fact: super::snapshot::header_fact(h.purge_author(), a), own_writes: h.kind.has_own_writes() }
+        Target { tid: a.tid, ak: a.ak.clone(), ts: h.ts, src: h.form.own_source(h.author, *c), fact: super::snapshot::header_fact(h.author, a), own_writes: h.kind.has_own_writes() }
     }
 }
 
@@ -72,7 +72,7 @@ fn names(p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
 pub(super) fn may_purge_if_written(st: &State, who: &Tid, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(m) = st.ix.commits.get(c) else { return false };
     let Some(a) = m.aspect(tid, ak).and_then(|ai| m.header.aspects.get(ai)) else { return false };
-    Grade::of_role(st.role_now(who, &a.tid)).gives(&super::snapshot::header_fact(m.view.purge_author, a), |x| x == who)
+    Grade::of_role(st.role_now(who, &a.tid)).gives(&super::snapshot::header_fact(m.view.author, a), |x| x == who)
 }
 
 /// Whether commit `pc` (header `p`: a purge request or a snapshot) may purge
@@ -83,7 +83,7 @@ pub(super) fn may_purge_if_written(st: &State, who: &Tid, c: &CommitId, tid: &Ti
 /// void set and the headers, so any node holding them judges alike, in any arrival order;
 /// `rejudge_purges` follows it when those change.
 pub(super) fn may_purge(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header) -> bool {
-    may_purge_fact(core, p, pc, &a.tid, &a.ak, &super::snapshot::header_fact(ch.purge_author(), a))
+    may_purge_fact(core, p, pc, &a.tid, &a.ak, &super::snapshot::header_fact(ch.author, a))
 }
 
 /// `may_purge` over delta `t`.
@@ -147,7 +147,7 @@ pub(crate) fn named_aspects(p: &Header) -> Vec<(Tid, Ak)> {
 fn view_of(core: &State, p: &Header, pc: &CommitId) -> Arc<crate::engine::View> {
     match core.ix.commits.get(pc) {
         Some(m) => m.view.clone(),
-        None => Arc::new(crate::engine::View::of(p, crate::apply::paths::decided(core, p, &BTreeMap::new()))),
+        None => Arc::new(crate::engine::View::of(p)),
     }
 }
 
@@ -185,10 +185,7 @@ pub(crate) fn grades(core: &State, p: &Header, pc: &CommitId) -> Vec<Grade> {
 /// where the delta's purge author is on the request's path (a snapshot's: its own author).
 fn may_purge_fact(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak, f: &osis_crdt::Fact) -> bool {
     grade(core, p, pc, tid, ak).gives(f, |purge_author| {
-        if p.kind.is_compaction() {
-            return *purge_author == p.author;
-        }
-        crate::apply::validity::chain(p, &view_of(core, p, pc), tid).is_some_and(|c| c.contains(purge_author))
+        *purge_author == p.author
     })
 }
 
@@ -205,7 +202,7 @@ pub(crate) fn check_request(core: &Core, p: &Header, pc: &CommitId) -> Result<()
         for c in named_by(core, item, p.ts) {
             let Some((m, ai)) = core.ix.commits.get(&c).and_then(|m| Some((m, m.aspect(item.tid(), item.ak())?))) else { continue };
             let Some(a) = m.header.aspects.get(ai).filter(|a| names(p, a, &m.header, &c)) else { continue };
-            if *may.entry(super::snapshot::header_fact(m.view.purge_author, a)).or_insert_with(|| may_purge(core, p, pc, a, &m.header)) {
+            if *may.entry(super::snapshot::header_fact(m.view.author, a)).or_insert_with(|| may_purge(core, p, pc, a, &m.header)) {
                 break;
             }
         }
@@ -235,16 +232,15 @@ fn authors_could(core: &crate::engine::State, p: &Header, tid: &Tid, f: &osis_cr
     let could = |who: &Tid| {
         in_set(held.ever_admins(tid), who)
             || (f.by.writer() && in_set(held.ever_writers(tid), who))
-            || f.purge_author.is_some_and(|x| (*who == x || in_set(held.ever_writers(&x), who)) && in_set(held.ever_writers(tid), &x))
+            || f.purge_author == Some(*who) && in_set(held.ever_writers(tid), who)
     };
-    let p_author = p.purge_author();
-    could(&p.author) && (p_author == p.author || could(&p_author))
+    could(&p.author)
 }
 
 /// Whether a request with header `p` names delta `a` of commit `c` (header `ch`), signed by ones
 /// that could ever purge it.
 fn could_stand(core: &crate::engine::State, p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
-    names(p, a, ch, c) && authors_could(core, p, &a.tid, &super::snapshot::header_fact(ch.purge_author(), a))
+    names(p, a, ch, c) && authors_could(core, p, &a.tid, &super::snapshot::header_fact(ch.author, a))
 }
 
 /// Whether snapshot `s` may stand for body `(tid, ak)` of `c`: its purge author may purge it
@@ -361,8 +357,7 @@ pub(crate) fn requests_resting_on(core: &Core, node: &Tid, things: &BTreeSet<Tid
     let mut reach: BTreeMap<Tid, bool> = BTreeMap::new();
     let mut out = Vec::new();
     for (pc, m) in core.ix.commits.iter().filter(|(_, m)| m.view.purges) {
-        let purge_author = m.view.purge_author;
-        if !(m.view.author == *node || purge_author == *node || writers.contains(&Actor::Thing(m.view.author)) || writers.contains(&Actor::Thing(purge_author))) {
+        if !(m.view.author == *node || writers.contains(&Actor::Thing(m.view.author))) {
             continue;
         }
         let on = |t: &Tid| *reach.entry(*t).or_insert_with(|| things.contains(t) || core.ix.held.ever_writers(t).iter().filter_map(Actor::thing).any(|x| things.contains(&x)));
@@ -713,7 +708,7 @@ pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Opt
             let Some(a) = m.header.aspects.get(ai) else { continue };
             // applied here: held, or dropped as covered (its writes in the state through its cover)
             let applied = m.view.kind.has_own_writes() && (!m.body_gone(ai) || m.dropped(ai).is_some_and(|d| d.as_cover()));
-            if !(matches!(item, PurgeItem::Commit { .. }) || *may.entry(super::snapshot::header_fact(m.view.purge_author, a)).or_insert_with(|| may_purge(core, h, id, a, &m.header))) {
+            if !(matches!(item, PurgeItem::Commit { .. }) || *may.entry(super::snapshot::header_fact(m.view.author, a)).or_insert_with(|| may_purge(core, h, id, a, &m.header))) {
                 continue;
             }
             let brings = may_bring_back(tx, &c, ai)?;

@@ -505,10 +505,10 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
 
     // creation records first: perm and dedup secrets need them
     let mut held_changed = note_created(tx, &h, &parts.whole)?;
-    let view = Arc::new(crate::engine::View::of(&h, super::paths::decided(tx.core, &h, &blob.keys)));
+    let view = Arc::new(crate::engine::View::of(&h));
     let read = super::PartsRead::of(&h, &parts.whole);
     if h.kind.is_role() {
-        validity::hold_role_commit(tx.core, &view, &h.path, &id, read.perm());
+        validity::hold_role_commit(tx.core, &view, &id, read.perm());
         tx.core.update_timelines();
         held_changed = true;
     }
@@ -561,9 +561,9 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     // commit's
     crate::retention::compact::Trigger::applied(tx, &id, &h, blob)?;
     if h.ephemeral.is_some() {
-        tx.core.events.queue(Event::Ephemeral { id, origin, author: h.author, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
+        tx.core.events.queue(Event::Ephemeral { id, origin, author: h.author, ts: h.ts, received, changed: changed.into_iter().collect() });
     } else {
-        tx.core.events.queue(Event::Applied { id, origin, author: h.author, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
+        tx.core.events.queue(Event::Applied { id, origin, author: h.author, ts: h.ts, received, changed: changed.into_iter().collect() });
     }
     if !flipped.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::Validity, changed: flipped });
@@ -657,25 +657,12 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     tx.core.touch();
     let mut meta = tx.core.ix.commits.get(id).cloned().ok_or(Error::Corrupt("commit index"))?;
     let h = meta.header.clone();
-    // a late encryption carries the path keys of its things (spec/wire.md §4 `Split`): a split
-    // commit's paths decided here again, its parts judged again where more are known
-    let paths = super::paths::decided(tx.core, &h, &merged.keys);
-    let learned = paths != meta.view.paths;
-    if learned {
-        meta.view = Arc::new(crate::engine::View { paths, ..(*meta.view).clone() });
-        filing::index_acting(tx.core, id, &meta.view);
-        let v = validity::parts_valid(tx.core, &h, &meta.view, id);
-        meta.set_valid(v);
-    }
     for ai in parts.ais() {
         if meta.missing(ai) {
             meta.set_hold(ai, Hold::Body);
         }
     }
     tx.core.put_meta(*id, meta.clone());
-    if learned {
-        tx.core.index_validity(id);
-    }
     let late = parts.ais();
     let mut held_changed = note_created(tx, &h, &parts.whole)?;
     validity::note_role_parts(tx.core, &h, id, &parts.whole);
@@ -698,7 +685,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     if meta.origin == Origin::Remote && h.kind.is_role() {
         crate::waits::held::note_arrival(tx, &h);
     }
-    tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.author, purge_author: meta.view.purge_author, ts: h.ts, received: meta.received });
+    tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.author, ts: h.ts, received: meta.received });
     let changed = j.changed;
     if !changed.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::LateDelta, changed: changed.into_iter().collect() });

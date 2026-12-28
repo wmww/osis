@@ -220,29 +220,6 @@ impl State {
 }
 
 impl Core {
-    /// The path by which `author` holds admin on `target` once a lowering of `grants` it makes at `ts` is chosen, where its
-    /// reading gives it none (it answers its own revoke): read without what the lowering takes out, the takings that
-    /// rest on `grants`.
-    pub(crate) fn trusting_path(&self, author: Tid, target: Tid, grants: &[(Actor, Tid)], ts: osis_base::Ts) -> Option<crate::engine::write::Found> {
-        struct Without<'a>(&'a Core, BTreeSet<CommitId>);
-        impl osis_perm::HeldSet for Without<'_> {
-            fn created(&self, t: &Tid) -> Option<osis_base::CreationRecord> {
-                osis_perm::HeldSet::created(self.0, t)
-            }
-            fn signed_as(&self, author: &Tid) -> Vec<CommitId> {
-                osis_perm::HeldSet::signed_as(self.0, author)
-            }
-            fn commit(&self, id: &CommitId) -> Option<osis_perm::Held> {
-                (!self.1.contains(id)).then(|| osis_perm::HeldSet::commit(self.0, id)).flatten()
-            }
-        }
-        let tl = self.timelines();
-        let out: BTreeSet<CommitId> = grants.iter().flat_map(|(a, t)| tl.paths().resting(a, t)).filter(|c| !tl.paths().takings(c).is_empty()).collect();
-        let mut trial: osis_perm::Timeline = (**tl).clone();
-        trial.update(&Without(self, out.clone()), &out, &BTreeSet::new());
-        let (ways, _) = trial.ways_now(&target, osis_perm::Need::Role(Role::Admin), ts);
-        ways.path(trial.records(), &author)
-    }
 }
 
 impl crate::engine::Engine {

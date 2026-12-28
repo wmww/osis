@@ -58,7 +58,7 @@ impl Fact for Names {
 /// Commit `id`, being forgotten: a name on each aspect it has writes of its own on where a
 /// snapshot is held (one may carry them; the names table keeps it only if one does, `judge`).
 pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) {
-    let Some((h, purge_author)) = tx.core.ix.commits.get(id).map(|m| (m.header.clone(), m.view.purge_author)) else { return };
+    let Some((h, purge_author)) = tx.core.ix.commits.get(id).map(|m| (m.header.clone(), m.view.author)) else { return };
     if !h.kind.has_own_writes() {
         return;
     }

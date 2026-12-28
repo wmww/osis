@@ -83,11 +83,11 @@ pub(crate) fn judge(j: &mut Judge<'_, '_>, id: &CommitId) -> Stands {
     judged(j, id).0
 }
 
-/// The things a copy's header writes on, and its author and purge author.
+/// The things a copy's header writes on, and its author.
 type Names = (Vec<Tid>, BTreeSet<Tid>);
 
 fn names(h: &osis_commit::Header) -> Names {
-    (h.aspects.iter().map(|a| a.tid).collect(), BTreeSet::from([h.author, h.purge_author()]))
+    (h.aspects.iter().map(|a| a.tid).collect(), BTreeSet::from([h.author]))
 }
 
 /// `judge`, with what the copy's header names.
@@ -119,9 +119,8 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
         return (Stands::Waits { expired: true, head: Vec::new(), parts: Vec::new() }, on);
     }
     copy.header = h.clone();
-    copy.settle_paths();
     let carried = super::carried_records(&h, &copy, id);
-    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author, h.purge_author()]).filter_map(|t| j.created(&t).map(|r| (t, r))).collect();
+    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author]).filter_map(|t| j.created(&t).map(|r| (t, r))).collect();
     let record = |t: &Tid| held.get(t).cloned().or_else(|| carried.get(t).cloned());
     let carried_rec = |t: &Tid| carried.get(t).cloned();
     let mut head = Vec::new();
@@ -132,7 +131,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     if j.drifts(h.ts) {
         head.push(Reason::Drift);
     }
-    head.extend(j.basis_wait(id, &h));
+    head.extend(j.basis_wait(&h));
     if let Some(Reason::Ungranted(lacks)) = j.pending(id).filter(|_| meta.is_none()) {
         head.push(Reason::Ungranted(j.st().timelines().could_at(lacks.iter().map(|x| x.0).collect())));
     }
@@ -146,14 +145,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
         let state = if skip || j.frozen(a) {
             Part::Skip
         } else {
-            let path = match &meta {
-                Some(m) => j.stated(m, &a.tid),
-                None => match copy.path(&a.tid) {
-                    Some(osis_commit::ThingPath::Known(x)) => Some((x.to(&a.tid).to_vec(), x.direct)),
-                    _ => None,
-                },
-            };
-            let wait = j.part_wait(&h, id, a, path.as_ref().map(|(x, d)| (x.as_slice(), *d)), &record, &carried_rec);
+            let wait = j.part_wait(&h, id, a, &record, &carried_rec);
             match (j.purged(&h, id, p.ai) || j.carries_gone(id, p, &h), wait) {
                 (true, w) => Part::Gone(w),
                 (false, Some(r)) => Part::Waits(r),

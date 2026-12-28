@@ -119,26 +119,6 @@ fn build_forked() -> World {
     w
 }
 
-// M's fork: t's writer has N's permissions unit by M's, and is asked for a side. With either it counts M's key of
-// that side alone, rotates t no more than it must, and whom that side revoked opens no key of t made after (the ears hear
-// to that).
-#[test]
-fn a_fork_of_an_actor_two_down() {
-    for with in [1, 2] {
-        let mut w = forked();
-        let before = w.made_of("t");
-        w.tell();
-        w.sides(4, with);
-        w.tell();
-        let (m, side) = (w.things["M"], if with == 1 { 1 } else { 5 });
-        let keys = w.nodes[4].engine.current_keys(&m);
-        assert_eq!((keys.len(), &keys), (1, &w.nodes[side].engine.current_keys(&m)), "with {with}");
-        w.writes(4, "t", "new").unwrap();
-        w.tell();
-        assert!(w.made_of("t") - before <= 2, "{} rotations", w.made_of("t") - before);
-    }
-}
-
 /// N reads M, which #1 and #2 write; t is read by M, and #4 reads t alone. t's key is sealed to N's own key, one that counts.
 fn written() -> World {
     let mut w = World::new(5);
@@ -193,33 +173,6 @@ fn the_lies_of_a_writer() {
         assert_eq!((w.made_of("M"), w.reads(4, "t").as_deref()), (rest, Some(what)), "{what}");
         w = copy;
     }
-}
-
-// One more lie: a seal to a key of N that a reader of N made, which counts for nothing. Who holds M sees the key
-// fail by it, and so does who has M's permissions unit alone.
-#[test]
-fn a_seal_to_a_key_that_fails() {
-    let mut w = written();
-    // a writer of N once, revoked since: its key could have applied, and fails
-    w.grants(0, "N", "#3", Write);
-    w.revokes(0, "N", "#3");
-    w.note();
-    [1, 2, 4].into_iter().for_each(|i| w.sync(i));
-    let j = w.lies(3, "N", |_, _, _| ());
-    w.hands("N", &j, &[0, 1, 2]);
-    w.tell();
-    let copy = w.copy();
-    let k = w.lies(1, "M", |k, keys, _| {
-        keys.sealed_to.insert(SealId { key: *k, actor: copy.actor("N") }, [j].into());
-    });
-    w.hands("M", &k, &[0, 2]);
-    w.tell();
-    w.alike("M", 0, &[4], "after the lie");
-    assert!(!w.keys_at(0, "M").contains(&k));
-    let m = w.things["M"];
-    w.nodes[0].engine.rotate_now(&m).unwrap();
-    w.tell();
-    w.alike("M", 0, &[4], "after a rotation");
 }
 
 /// The parts a node holds of role commit `c`.

@@ -204,26 +204,6 @@ fn a_reader_serves_by_its_own_side_what_an_actor_it_keeps_reads() {
     assert_eq!(role, None, "{actors:?} {served:?}");
 }
 
-// spec/sync-judgement.md §2 Permissions units, spec/history.md §11: a node with a destroyed actor's permissions unit
-// alone judges it closed, so it reads nothing by it and nothing is sealed to it.
-#[test]
-fn a_permissions_unit_tells_of_a_destruction() {
-    let mut w = World::new(3);
-    w.make(&["M", "t"]);
-    w.given(&[("M", "#2", Read), ("t", "M", Read), ("t", "#1", Write)]);
-    let (m, t) = (w.things["M"], w.things["t"]);
-    assert!(w.nodes[1].engine.syncs_permissions(&m) && !w.nodes[1].engine.closure_holds(&m));
-    let role = |w: &World| w.nodes[1].engine.peer_role(&t, &w.proven(2));
-    assert_eq!(role(&w), Some(Read));
-    w.nodes[0].engine.destroy(&m).unwrap();
-    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
-    w.tell();
-    assert_eq!(role(&w), None);
-    let c = w.writes(1, "t", "after").unwrap();
-    w.tell();
-    assert!(!w.hears(2, &c));
-}
-
 // §6 Show: what gives a node its role on a thing is of that thing alone.
 #[test]
 fn what_gives_a_role_shows_no_actor_granted_beside_it() {

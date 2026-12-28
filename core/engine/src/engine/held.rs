@@ -183,24 +183,6 @@ impl Held {
         self.writes.get(thing).and_then(|m| m.get(&actor)).into_iter().flat_map(move |m| m.range::<_, Point>((from, Unbounded)).map(|(p, _)| p))
     }
 
-    /// `from` and everything authority flows to from them: what they own, the things they are
-    /// named on as actors, transitively (spec/permissions.md §1.7 Effective role: paths climb record links and
-    /// role grants). A change of authority at `from` changes it only there.
-    pub fn reach(&self, from: &BTreeSet<Tid>) -> BTreeSet<Tid> {
-        walk(from, |t, s| s.extend(self.mint_admin_of(t).chain(self.named_on(t))))
-    }
-
-    /// `from` and every actor authority comes to them from: their mint admins and the actors named
-    /// on them, transitively (the search `reach` answers forward). A changed grant to actor `z`
-    /// changes the roles only of `upstream(z)`.
-    pub fn upstream(&self, from: Actor) -> BTreeSet<Actor> {
-        walk(&BTreeSet::from([from]), |a, s| {
-            if let Some(t) = a.thing() {
-                s.extend(self.created(&t).map(CreationRecord::actor).into_iter().chain(self.actors_of(&t).copied()));
-            }
-        })
-    }
-
     /// Who named whom on `t` with `role` or above, as (author, actor), of any validity and whatever
     /// followed, by grant writes.
     fn named_with(&self, t: &Tid, role: Role) -> impl Iterator<Item = (Tid, Actor)> {
@@ -907,26 +889,6 @@ impl Timelines {
         for t in roles.keys().filter_map(Actor::thing).chain([*thing]) {
             self.stamps.read(&Read::Into(t));
         }
-    }
-
-    /// The grants a stated path rests on (`Timeline::path_hops`): what its things' records say, no grant read.
-    pub fn path_hops(&self, key: osis_base::KeyActorId, author: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid) -> Option<Vec<(Actor, Tid)>> {
-        // a record coming to be known moves what is read on its thing
-        path.iter().chain([&author, &on]).for_each(|t| self.stamps.read(&Read::Known(*t)));
-        self.of.path_hops(key, author, path, direct, on)
-    }
-
-    /// The path from thing `node` into `thing` giving `need` on the current grants at `ts`
-    /// (`osis_perm::Timeline::ways_now`): the things listed, the hops marked direct, and whether
-    /// its last hop is a record grant.
-    pub fn path_now(&self, node: &Tid, thing: &Tid, need: osis_perm::Need, ts: osis_base::Ts) -> Option<(Vec<Tid>, osis_base::format::PathMarks, bool)> {
-        // the search reads the grants on everything that reaches `thing`
-        self.stamps.read(&Read::Whole);
-        let (ways, _) = self.ways.at((*thing, need), ts, || {
-            let (w, holds) = self.of.ways_now(thing, need, ts);
-            (Arc::new(w), holds)
-        });
-        ways.path(self.of.records(), node)
     }
 
     /// Every actor's effective role on `thing` on the current grants at `ts`, and the times

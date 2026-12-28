@@ -111,12 +111,6 @@ impl State {
         self.ix.opened_under.by().run(crate::engine::thing_run(t), (*t, KeyId([0; 32]))..).take_while(|(k, _)| k.0 == *t).map(|(k, _)| k.1).collect()
     }
 
-    /// The things granted read or above on `t` that are closed: a key made now says so.
-    pub(super) fn closed_readers(&self, t: &Tid) -> BTreeSet<Tid> {
-        let on = self.timelines().on(t).map(|on| on.grants_of_closed()).unwrap_or_default();
-        on.into_iter().filter(|(_, g)| g.role >= Role::Read).map(|x| x.0).collect()
-    }
-
     /// The public keys of the key actors among `readers`.
     fn public_keys(&self, readers: &Readers) -> BTreeMap<KeyActorId, ActorKeys> {
         let ids = readers.keys().filter_map(|a| if let Actor::Key(k) = a { Some(*k) } else { None });
@@ -201,9 +195,6 @@ impl KeyWrite {
         let entry = |field: u64, k: osis_base::Value, v: osis_base::Value| PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Put(v) };
         let t = self.thing;
         m.supersedes = self.made.supersedes;
-        if !self.made.secrets.seals.is_empty() {
-            m.seals_to = self.readers.keys().filter_map(Actor::thing).collect();
-        }
         for (k, r) in &self.made.keys.records {
             m.op(t, &ct::KEYS, entry(0, k.to_value(), r.to_value()))?;
         }
@@ -249,26 +240,6 @@ pub(crate) fn rotate(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     let mut w = KeyWrite::new(&tx.core.st, t, |_| ());
     w.rotate(tx, false)?;
     commit(tx, Mutation::new(), w, done)
-}
-
-/// Makes `t` an actor (spec/keys.md §5), `rec` its record where it is new: with a rotation where its key
-/// is derived, as every thing's is that was minted with a thing, and for one minted with a key actor
-/// its first key.
-pub(crate) fn make_actor(tx: &mut Tx<'_>, t: Tid, rec: Option<CreationRecord>, done: &mut Done) -> Result<()> {
-    let mut m = Mutation::new();
-    m.op(t, &ct::ACTOR, PathOp { path: Vec::new(), op: Op::Replace(true.to_value()) })?;
-    let keyed = rec.is_none() && tx.core.derives_from(&t).is_none();
-    let minted = rec.clone();
-    if let Some(rec) = rec {
-        m.create(rec);
-    }
-    if keyed {
-        done.add(Engine::commit_tx(tx, m)?);
-        return Ok(());
-    }
-    let mut w = KeyWrite::new(&tx.core.st, t, |r| r.extend(minted.iter().map(|r| (r.actor(), 0))));
-    w.rotate(tx, false)?;
-    commit(tx, m, w, done)
 }
 
 /// Before this node encrypts under `t`'s key (spec/keys.md §5): the rotation due of it, or of the mint
@@ -363,20 +334,5 @@ impl Engine {
         self.judged(|st| st.holds_key(t))
     }
 
-    /// Makes `t` an actor (`actor`), or ends its being one for good (spec/permissions.md §1.1).
-    pub fn set_actor(&mut self, t: &Tid, actor: bool) -> Result<Done> {
-        let t = *t;
-        self.run(|tx| {
-            let mut done = Done::default();
-            if actor {
-                make_actor(tx, t, None, &mut done)?;
-                return Ok(done);
-            }
-            let mut m = Mutation::new();
-            m.op(t, &ct::ACTOR, PathOp { path: Vec::new(), op: Op::Replace(false.to_value()) })?;
-            done.add(Engine::commit_tx(tx, m)?);
-            Ok(done)
-        })
-    }
 }
 

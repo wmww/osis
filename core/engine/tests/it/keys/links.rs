@@ -109,42 +109,6 @@ fn a_stranger_joins_by_a_link() {
     assert!(w.hears(3, &c), "who saw the seed reads until the link ends");
 }
 
-// spec/validity.md §5.4: a fork on a link's thing, heard of whole, leaves who redeems the link its target, and the join.
-#[test]
-fn a_link_redeemed_while_two_of_its_admins_revoke_each_other() {
-    let (mut w, link) = shared_by(|_| ());
-    for i in [1, 3] {
-        w.nodes[i].engine.hold(Strong(link.k)).unwrap();
-    }
-    w.given(&[("K", "#1", Admin), ("K", "#3", Admin)]);
-    for (by, who) in [(1, 3), (3, 1)] {
-        let actor = Actor::Thing(w.node(who));
-        w.nodes[by].engine.lower(&link.k, &Lowering { actor, new: None, retain: None }).unwrap();
-    }
-    w.note();
-    w.nodes[2].engine.follow_link(&link).unwrap();
-    w.ears.acts_as(2, &osis_crypto::KeyActor::from_seed(&link.seed));
-    w.nodes[2].engine.begin_batch();
-    w.sync(2);
-    w.nodes[2].engine.end_batch().unwrap();
-    let forks = w.nodes[2].engine.forks_held();
-    assert!(!forks.is_empty() && forks.iter().flatten().all(|t| !t.stands), "it takes no side");
-    assert!(!w.nodes[2].engine.pending_on_a_fork(&w.things["t"]) && w.reads(2, "t").is_some());
-    w.joins(2, &link).unwrap();
-}
-
-// §2: a link is worth what K's grant on the target it names is, whatever its text says.
-#[test]
-fn a_link_naming_another_target() {
-    let (mut w, link) = shared_by(|_| ());
-    w.make(&["u"]);
-    let lie = ShareLink { target: w.things["u"], seed: link.seed.clone(), k: link.k, peers: Vec::new(), until: None, single_use: false };
-    w.follows(2, &lie);
-    assert!(!w.nodes[2].engine.redeemable(&lie));
-    assert!(w.joins(2, &lie).is_err());
-    assert_eq!(w.reads(2, "u"), None);
-}
-
 // §4: a link of one use: the first join ends it; of two that raced, the sharer's revoke keeps the one it had, and
 // the other reads nothing written after.
 #[test]
@@ -201,38 +165,6 @@ fn a_link_that_ended() {
     w.tell();
     assert!(!w.hears(3, &c));
     assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
-}
-
-// §3: K's grant on the target gone, who joined by the link leaves K; §4: a joiner revoked with the link cannot come
-// back by its seed.
-#[test]
-fn a_joiner_goes() {
-    let (mut w, link) = shared_by(|_| ());
-    w.follows(2, &link);
-    w.joins(2, &link).unwrap();
-    w.tell();
-    assert!(!w.nodes[2].engine.joined_link_ended(&link.k));
-    let mut x = w.copy();
-    x.revokes(0, "t", "K");
-    x.tell();
-    assert!(x.nodes[2].engine.joined_link_ended(&link.k));
-    x.nodes[2].engine.leave_link(&link.k).unwrap();
-    x.tell();
-    assert!(!x.on_link(0, 2));
-    let c = x.writes(0, "t", "two").unwrap();
-    x.tell();
-    assert!(!x.hears(2, &c));
-    // revoked by name, with the link's key
-    let two = w.node(2);
-    w.nodes[0].engine.revoke_joiner(&link.k, two, None).unwrap();
-    w.after(1_000);
-    w.tell();
-    assert!(!w.on_link(1, 2) && w.nodes[1].engine.held_links().unwrap().is_empty());
-    w.follows(2, &link);
-    assert!(w.joins(2, &link).is_err());
-    let c = w.writes(0, "t", "two").unwrap();
-    w.tell();
-    assert!(!w.hears(2, &c));
 }
 
 // §4: a link ends with every key its may-grant was handed on to, those the sharer never heard of too: whom such a

@@ -52,10 +52,6 @@ impl Engine {
         if m.confined {
             self.check_confined(&m, &acts_for)?;
         }
-        if !m.unchecked {
-            let ts = Ts::make(self.core.now(), 0).unwrap_or_default();
-            crate::engine::write::check_acts(&self.core, node, &|t| m.creates.get(t), &acts_for, ts)?;
-        }
         let mut eph_ops: Vec<(Tid, Ak, AspectMut)> = Vec::new();
         for ((tid, ak), a) in std::mem::take(&mut m.aspects) {
             if !ak.ephemeral() {
@@ -71,7 +67,7 @@ impl Engine {
         // a memory commit's writes and a durable commit's are not one (spec/commits.md §2)
         // a purge request is durable whatever it names (its `purge.0` delta is no write of the app's)
         let durable = (!m.purge.is_empty()).then(|| "a purge".to_string());
-        let durable = durable.or_else(|| m.aspects.keys().next().map(|(t, k)| format!("{t} {k}"))).or_else(|| m.creates.keys().copied().chain(m.actors.iter().map(|r| r.tid())).next().map(|t| format!("the creation of {t}")));
+        let durable = durable.or_else(|| m.aspects.keys().next().map(|(t, k)| format!("{t} {k}"))).or_else(|| m.creates.keys().copied().next().map(|t| format!("the creation of {t}")));
         let durable = durable.or_else(|| (!(m.dead_resets.is_empty() && m.fresh_resets.is_empty() && m.undoes.is_none())).then(|| "the rest".to_string()));
         if let (Some(d), Some((t, k, _))) = (&durable, eph_ops.first()) {
             return Err(Error::Clash(format!("a commit is durable or ephemeral, and this write is both: {t} {k} is ephemeral, {d} is not. Write them as separate commits")));
@@ -108,10 +104,6 @@ impl Engine {
         if !signals.is_empty() {
             if let Some((t, k, _)) = eph_ops.iter().find(|(_, k, _)| !k.signal()) {
                 return Err(Error::Clash(format!("an ephemeral signal is a commit of its own, and this write also writes {t} {k}. Write them as separate commits")));
-            }
-            // at its stamp, as `commit_in` judges a commit: the check above read the last step's time
-            if !m.unchecked {
-                crate::engine::write::check_acts(&self.core, node, &|_| None, &acts_for, ts)?;
             }
             // on the node root beside others: a relay-only commit of their own (spec/sync-set.md §1),
             // both built before either fires, so a failure fires neither

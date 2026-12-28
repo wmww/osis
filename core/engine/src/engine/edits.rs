@@ -33,7 +33,7 @@ fn signal_parts(v: &View) -> impl Iterator<Item = (usize, &AspectView)> + '_ {
 /// The `versions` key of `v`'s claim at `a`, if any: keyed by its purge author (spec/history.md
 /// §7 Signals: the same verified purge author).
 fn claim(v: &View, a: &AspectView) -> Option<(Tid, Ak, CommitId, Tid)> {
-    Some((a.tid, a.ak.clone(), a.replaces?, v.purge_author))
+    Some((a.tid, a.ak.clone(), a.replaces?, v.author))
 }
 
 /// Reads back a fire's place (an open from the persisted index).
@@ -135,8 +135,8 @@ fn place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ts: Ts, v: &CommitId, fold: Option
 
 /// Every claim under `o` re-placed; `o` told when its reading may have changed, its moved claims too.
 fn refold(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &CommitId) -> Result<()> {
-    let Some((ots, purge_author)) = tx.core.ix.commits.get(o).map(|m| (m.view.ts, m.view.purge_author)) else { return Ok(()) };
-    let k = (*tid, ak.clone(), *o, purge_author);
+    let Some((ots, author)) = tx.core.ix.commits.get(o).map(|m| (m.view.ts, m.view.author)) else { return Ok(()) };
+    let k = (*tid, ak.clone(), *o, author);
     let claims: Vec<(Ts, CommitId)> = tx.core.ix.versions.get(&k).map(|s| s.iter().copied().collect()).unwrap_or_default();
     if claims.is_empty() {
         return Ok(());
@@ -153,8 +153,8 @@ fn refold(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &CommitId) -> Result<()> {
 
 /// Claim `v` on `(tid, ak)` naming `o` re-placed (`v` changed).
 fn reclaim(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &CommitId, v: &CommitId, ts: Ts) -> Result<()> {
-    let purge_author = tx.core.ix.commits.get(v).map(|m| m.view.purge_author);
-    let fold = match (tx.core.ix.commits.get(o).map(|m| (m.view.ts, m.view.purge_author)), purge_author) {
+    let author = tx.core.ix.commits.get(v).map(|m| m.view.author);
+    let fold = match (tx.core.ix.commits.get(o).map(|m| (m.view.ts, m.view.author)), author) {
         (Some((ots, oa)), Some(va)) if oa == va && tx.core.ix.versions.get(&(*tid, ak.clone(), *o, va)).is_some_and(|s| s.contains(&(ts, *v))) => Some((ots, *o, original(tx, o, tid, ak)?)),
         _ => None,
     };
@@ -228,12 +228,12 @@ pub(super) fn newest_version(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid
         return Ok(None);
     }
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(None) };
-    let purge_author = m.view.purge_author;
+    let author = m.view.author;
     let (place, own) = ((m.view.ts, *c), m.view.aspects.get(ai).and_then(|a| a.replaces));
     if own.is_some() {
         return Ok(None);
     }
-    let key = (*tid, ak.clone(), *c, purge_author);
+    let key = (*tid, ak.clone(), *c, author);
     let mut below = None;
     loop {
         let Some(set) = tx.core.ix.versions.get(&key) else { return Ok(None) };
@@ -251,11 +251,11 @@ pub(super) fn newest_version(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid
 }
 
 impl super::Engine {
-    /// Whether `purge_author` may replace fire `o` on `(tid, ak)` now: it is `purge_author`'s, held, listed and
+    /// Whether `author` may replace fire `o` on `(tid, ak)` now: it is `author`'s, held, listed and
     /// valid there, and replaces none itself, so a replacement written now is honored here
     /// (spec/history.md §7 Signals).
-    pub fn replaceable(&mut self, tid: &Tid, ak: &Ak, o: &CommitId, purge_author: &Tid) -> Result<bool> {
-        if !durable_signal(ak) || self.core.ix.commits.get(o).is_none_or(|m| m.view.purge_author != *purge_author) {
+    pub fn replaceable(&mut self, tid: &Tid, ak: &Ak, o: &CommitId, author: &Tid) -> Result<bool> {
+        if !durable_signal(ak) || self.core.ix.commits.get(o).is_none_or(|m| m.view.author != *author) {
             return Ok(false);
         }
         let (tid, ak, o) = (*tid, ak.clone(), *o);
@@ -265,8 +265,8 @@ impl super::Engine {
     /// The valid claims naming `o` on `(tid, ak)` by `o`'s purge author, honored or not: what a purge of
     /// `o` names besides it.
     pub fn claims_on(&self, tid: &Tid, ak: &Ak, o: &CommitId) -> Vec<CommitId> {
-        let Some(purge_author) = self.core.ix.commits.get(o).map(|m| m.view.purge_author) else { return Vec::new() };
-        self.core.ix.versions.get(&(*tid, ak.clone(), *o, purge_author)).map(|s| s.iter().map(|x| x.1).collect()).unwrap_or_default()
+        let Some(author) = self.core.ix.commits.get(o).map(|m| m.view.author) else { return Vec::new() };
+        self.core.ix.versions.get(&(*tid, ak.clone(), *o, author)).map(|s| s.iter().map(|x| x.1).collect()).unwrap_or_default()
     }
 
     /// Up to `n` places past `from` in its direction among original `o` on `(tid, ak)` and its
@@ -278,8 +278,8 @@ impl super::Engine {
         if !durable_signal(ak) || !self.core.ix.originals.get(&(*tid, ak.clone())).is_some_and(|s| s.contains(&place)) {
             return Vec::new();
         }
-        let purge_author = m.view.purge_author;
-        let key = (*tid, ak.clone(), *o, purge_author);
+        let author = m.view.author;
+        let key = (*tid, ak.clone(), *o, author);
         let set = self.core.ix.versions.of(&key);
         let honored = |x: &&(Ts, CommitId)| folded(&self.core, &x.1, tid, ak);
         // every honored version sorts after its original

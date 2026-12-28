@@ -198,11 +198,9 @@ pub(crate) fn check_grants(h: &Header, id: &CommitId, parts: &[(usize, Decoded)]
 
 /// Gives perm's held set the grant writes of role commit `id`, `parts` its `roles.0`: held whole or not at all, so once
 /// for as long as it is held. The caller gives the walk the change (`Core::update_timelines`).
-pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Paths, id: &CommitId, parts: &PermParts) {
+pub(crate) fn hold_role_commit(core: &mut Core, h: &View, id: &CommitId, parts: &PermParts) {
     let at = h.aspects.iter().enumerate().find(|(_, a)| grant_ak(a.ak.as_str()));
     let ops = at.map_or_else(Vec::new, |(ai, a)| grant_ops(&a.tid, &h.retains, parts.grants.iter().find(|x| x.0 == ai).map_or(&[], |x| x.1.as_slice()), Owned::of_view(h, id, ai).as_ref()));
-    // a role commit states one path (spec/wire.md §4)
-    let osis_commit::Paths::One(p) = path else { return };
     if ops.is_empty() {
         return;
     }
@@ -216,31 +214,6 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
 /// stands in, which no record holds and no grant names.
 pub(crate) fn signing_key(core: &crate::engine::State, h: &View) -> KeyActorId {
     h.key.or_else(|| core.created(&h.author).and_then(|r| r.key_actor()).map(osis_base::ActorKeys::id)).unwrap_or(KeyActorId([0; 32]))
-}
-
-/// What a part is judged by of the path it states (spec/commits.md §4 Unjudgeable).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Along {
-    /// It waits for the record of this thing.
-    Record(Tid),
-    /// It waits for a grant.
-    Grant,
-    /// It is judged: the way to one of the things listed gives nothing there, so no more of the path says anything.
-    Ends,
-    /// Every grant of it has arrived.
-    Whole,
-}
-
-/// The first record that is not held (`record`) of the things the commit is signed as, `t` it writes and lists `along`,
-/// each with those up its chain: what a part of a role commit waits for (spec/commits.md §4 Unjudgeable). Whether the
-/// grants it rests on came is asked of the commit as a whole (`taken`).
-pub(crate) fn record_missing(author: Tid, along: &[Tid], t: &Tid, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<Tid> {
-    [author].iter().chain(along).chain([t]).find_map(|m| unknown_above(m, record))
-}
-
-/// The first thing up `m`'s record chain, itself among them, whose record is not held.
-fn unknown_above(m: &Tid, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<Tid> {
-    osis_base::record_chain(*m, |t| record(t).map(|r| r.record_link())).find_map(|step| if let osis_base::ChainStep::Unknown(t) = step { Some(t) } else { None })
 }
 
 /// Whether this build reads the grant parts of `blob` (commit `id`, header `h`), pages it lacks aside: no other can be
@@ -282,90 +255,6 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
     let role = (!ops.is_empty()).then(|| Arc::new(RoleCommit { id: *id, ts: h.ts, author: h.author, key, listed: path.clone(), direct, list: header_list(h), ops }));
     let c = osis_perm::Held { id: *id, ts: h.ts, author: h.author, key, parts, role, carriers: Vec::new() };
     core.timelines().takes(&c, &carried.iter().map(|(t, r)| (*t, r.actor())).collect()).map(|()| gives)
-}
-
-/// How far the path a content part states can be judged by what is held: each of its things in turn, until one has not
-/// arrived or the path gives nothing to it. The part is by `author` on `t` along `along`, its hops `direct` marked, of the
-/// commit at `at`. A path stating no grants (a thing named twice, a bad mark) is judged as it is. `record`: the records
-/// held, or carried by the commit. No other path is read: one that would also lead to `t` judges nothing (§1.4 Paths).
-///
-/// Invariant: what is past a grant that gives nothing is neither waited for nor shown, so nobody learns by stating a
-/// path it has no role along whether the rest of it exists.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn path_judged(core: &State, author: Tid, key: Option<KeyActorId>, along: &[Tid], direct: osis_base::format::PathMarks, t: &Tid, at: Point, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Along {
-    // the key its signature verified with (`apply::commit_key`)
-    let key = key.or_else(|| record(&author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id))).unwrap_or(KeyActorId([0; 32]));
-    let mint = chains([author, *t].into_iter().chain(along.iter().copied()), record);
-    // content is judged before every grant write at its `ts` (spec/validity.md §2.1 Position)
-    let arrived = |(p, q): &(Actor, Tid)| mint.get(q) == Some(p) || core.ix.held.writes_on(*p, q, None).next().is_some_and(|w| w.ts < at.ts);
-    for n in 0..=along.len() {
-        if let Some(t) = n.checked_sub(1).and_then(|i| along.get(i)).and_then(|m| unknown_above(m, record)) {
-            return Along::Record(t);
-        }
-        let hops = hops_to(&mint, key, author, along, direct, n);
-        if !hops.iter().all(arrived) {
-            return Along::Grant;
-        }
-        if !hops.is_empty() && !gives(core, &hops, key, author, along, direct, n, at) {
-            return Along::Ends;
-        }
-    }
-    match osis_perm::paths::hops(&|t| mint.get(t).copied(), key, author, along, direct, *t, None, false).iter().all(arrived) {
-        true => Along::Whole,
-        false => Along::Grant,
-    }
-}
-
-/// The grants of the first `n` steps of a path: to the `n`th of its author and the things listed, or for their count
-/// the whole, which is `t`'s.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn hops_to(mint: &BTreeMap<Tid, Actor>, key: KeyActorId, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, n: usize) -> Vec<(Actor, Tid)> {
-    let (on, path) = match n.checked_sub(1).and_then(|i| Some((along.get(i)?, along.get(..i)?))) {
-        Some((on, path)) => (*on, path),
-        None => (author, &[][..]),
-    };
-    let marks = u32::try_from(n).ok().and_then(|n| 1u128.checked_shl(n)).map_or(direct, |m| direct & (m - 1));
-    osis_perm::paths::hops(&|t| mint.get(t).copied(), key, author, path, marks, on, None, false)
-}
-
-/// The record chains of `members` (`record` the records read), each record's actor: what a
-/// path's descents and record grants read, a record's key included.
-pub(crate) fn chains(members: impl IntoIterator<Item = Tid>, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> BTreeMap<Tid, Actor> {
-    let mut mint: BTreeMap<Tid, Actor> = BTreeMap::new();
-    for start in members {
-        // a thing noted already was walked up from: the walk ends there
-        osis_base::record_chain(start, |t| {
-            let r = record(t).filter(|_| !mint.contains_key(t))?;
-            mint.insert(*t, r.actor());
-            Some(r.record_link())
-        })
-        .end();
-    }
-    mint
-}
-
-/// Whether the path to its `n`th thing, of the grants `hops`, all arrived, may give a role there at `at`
-/// (spec/validity.md §5.3). What a list keeps or a later grant restores
-/// counts as given (spec/validity.md §2).
-#[allow(clippy::too_many_arguments)]
-fn gives(core: &State, hops: &[(Actor, Tid)], key: KeyActorId, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, n: usize, at: Point) -> bool {
-    let on = n.checked_sub(1).and_then(|i| along.get(i)).copied().unwrap_or(author);
-    let Ok(aspect) = osis_base::Ak::new(osis_commit::retention::ROLES) else { return false };
-    let path = along.get(..n.saturating_sub(1)).unwrap_or_default().to_vec();
-    let marks = u32::try_from(n).ok().and_then(|n| 1u128.checked_shl(n)).map_or(direct, |m| direct & (m - 1));
-    let part = Part { on, path, direct: marks, kind: PartKind::Delta(Delta { aspect, needs: Role::Sync, purge_author: 0, class: DeltaClass::Plain }) };
-    let one = osis_perm::paths::Commit { id: at.commit, ts: at.ts, author, key, parts: vec![part] };
-    let place = osis_perm::timeline::key_of(Point { node: Tid::from_bytes([0; 24]), commit: CommitId([0; 32]), ..at });
-    // nearly every path gives, by each grant's own history: only one that may not is read through the whole walk
-    let held = core.timelines();
-    let alone = |h: &(Actor, Tid)| {
-        let closed = h.0.thing().is_some_and(|a| held.closed(&a));
-        held.history_to(h, place.ts).gave_along(std::slice::from_ref(h), &place, Side::Own) && !closed
-    };
-    if hops.iter().all(alone) {
-        return true;
-    }
-    held.gave_along(hops, &place, Side::May) || held.judge(&one, 0, Side::May) == Some(Content::Valid)
 }
 
 /// Notes what the parts of role commit `id` read whole say of keys and of being an actor (`keys::note`), the commit held or
@@ -460,26 +349,6 @@ pub(crate) fn setting_now(core: &crate::engine::State, tid: &Tid) -> Option<Arc<
     settings(core, tid).last().map(|x| x.1.clone())
 }
 
-/// The path commit `h` (view `view`) states for thing `t`: the things it writes `t` along, the
-/// hops marked direct, and its purge author as an index into [author, the things, `t`]. `None`
-/// where a split commit's entry for `t` is bad or opens nowhere here.
-pub(crate) fn stated(h: &Header, view: &View, t: &Tid) -> Option<(Vec<Tid>, osis_base::format::PathMarks, u32)> {
-    let known;
-    let p = match &h.path {
-        osis_commit::Paths::One(p) => p,
-        osis_commit::Paths::Split(_) => {
-            known = view.paths.as_ref()?.get(t)?.clone()?;
-            &known
-        }
-    };
-    let along = p.to(t);
-    let author = match p.purge.checked_sub(1).and_then(|j| p.things.get(j)) {
-        None => 0,
-        Some(x) => along.iter().position(|y| y == x).unwrap_or(along.len()) + 1,
-    };
-    Some((along.to_vec(), p.direct, u32::try_from(author).ok()?))
-}
-
 /// Held commit `id` as the walk reads it (`osis_perm::HeldSet::commit`), a function of the index:
 /// part `ai` is aspect `ai`'s delta along the path the commit states for its thing, needing the
 /// role its aspect does, a closing part where it is an un-making, or
@@ -563,11 +432,6 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
     osis_perm::Held { id: *id, ts: h.ts, author: h.author, key: signing_key(core, view), parts, role: core.ix.held.held_commit(id), carriers }
 }
 
-/// [author, the things `t` is written along] of the path commit `h` states for `t` (`stated`).
-pub(crate) fn chain(h: &Header, view: &View, t: &Tid) -> Option<Vec<Tid>> {
-    stated(h, view, t).map(|(along, _, _)| std::iter::once(h.author).chain(along).collect())
-}
-
 /// The walk's index of purge item `j` of a commit with header `h` (`reading`).
 pub(crate) fn request_part(h: &Header, j: usize) -> u32 {
     (h.aspects.len() + j) as u32
@@ -612,11 +476,6 @@ impl<'a> Judge<'a> {
             return true;
         }
         if core.ix.void.contains(id) {
-            return false;
-        }
-        // a split commit's part whose thing's path is not known here (or opened bad) is judged
-        // invalid until it opens (spec/wire.md §4 `Split`, `apply::paths`)
-        if !view.path_known(&a.tid) {
             return false;
         }
         self.by_path(h, view, id, ai, a) && !core.waits_for_side(id, ai, &a.tid)

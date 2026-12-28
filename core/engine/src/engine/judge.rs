@@ -293,24 +293,15 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 
     /// `apply::basis_wait`.
-    pub(crate) fn basis_wait(&self, id: &CommitId, h: &Header) -> Option<Reason> {
-        let gives = match self.st().ix.pending.get(id) {
-            Some(Reason::Basis { gives, .. }) => gives.as_slice(),
-            _ => &[],
-        };
-        crate::apply::basis_wait(self.st(), h, gives)
+    pub(crate) fn basis_wait(&self, h: &Header) -> Option<Reason> {
+        crate::apply::basis_wait(self.st(), h)
     }
 
     /// What part `a` of `h` waits for (`apply::part_wait`).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn part_wait(&self, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, path: Option<(&[Tid], osis_base::format::PathMarks)>, record: &dyn Fn(&Tid) -> Option<CreationRecord>, carried: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<Reason> {
+    pub(crate) fn part_wait(&self, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, record: &dyn Fn(&Tid) -> Option<CreationRecord>, carried: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<Reason> {
         let chain_rec = |t: &Tid, st: &State| st.created(t).cloned().or_else(|| carried(t));
-        crate::apply::part_wait(self.st, h, id, a, path, record, &chain_rec, true)
-    }
-
-    /// The path a held commit states for thing `t` (`validity::stated`).
-    pub(crate) fn stated(&self, m: &Meta, t: &Tid) -> Option<(Vec<Tid>, osis_base::format::PathMarks)> {
-        crate::apply::validity::stated(&m.header, &m.view, t).map(|(along, direct, _)| (along, direct))
+        crate::apply::part_wait(self.st, h, id, a, record, &chain_rec, true)
     }
 
     /// Whether a late copy of dropped or stripped part `ai` of held `id` joins (`retention::takes_late`).

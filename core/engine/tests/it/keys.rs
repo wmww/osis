@@ -28,7 +28,6 @@ mod open;
 mod peers;
 mod retained;
 mod sides;
-mod stated;
 mod swapped;
 mod told;
 mod withheld;
