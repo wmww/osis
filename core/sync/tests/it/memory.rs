@@ -11,7 +11,7 @@ fn world() -> (World, Tid) {
     let a = w.node(0).account.unwrap();
     let t = w.write(0, |e| {
         let mut m = Mutation::new();
-        let t = e.new_thing(&mut m, a);
+        let t = crate::harness::mint(e, &mut m, &a);
         m.set(t, &value_ak(), &Value::Str("new".into())).unwrap();
         e.commit(m).unwrap();
         t

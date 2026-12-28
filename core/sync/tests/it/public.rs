@@ -9,13 +9,14 @@ use osis_base::{Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_schema::core_types as ct;
 
-/// Node `i` makes a thing minted with `admin`, holding `v`, held by a strong from `admin`.
-fn make(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
+/// Node `i` makes a thing of its account, holding `v`, held from home.
+fn make(w: &mut World, i: usize, v: &str) -> Tid {
+    let a = w.node(i).account.unwrap().actor;
     w.write(i, |e| {
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(admin, None));
+        let t = m.create(e.thing_record(a.actor, None));
         m.set(t, &value_ak(), &Value::Str(v.into())).unwrap();
-        strong(&mut m, admin, t);
+        strong(&mut m, a.home, t);
         e.commit(m).unwrap();
         t
     })
@@ -33,8 +34,7 @@ fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 /// node 1 alone, which keeps T in a blind store: whatever node 2 reads of P it reads from T's unit.
 fn reaching_public() -> (World, Tid, Tid) {
     let (mut w, t, _) = history::three(Gives::Reads, 1);
-    let a = w.node(0).account.unwrap();
-    let p = make(&mut w, 0, a, "p1");
+    let p = make(&mut w, 0, "p1");
     w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.write(0, |e| {
         let mut m = Mutation::new();
@@ -75,8 +75,7 @@ fn revoking_the_public_ends_what_a_reader_of_the_referrer_reads() {
 #[test]
 fn a_public_redeem_goes_on_across_a_restart() {
     let mut w = two_nodes();
-    let a = w.node(0).account.unwrap();
-    let p = make(&mut w, 0, a, "p1");
+    let p = make(&mut w, 0, "p1");
     w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     let link = w.locator(0, p).expect("P is public");
@@ -100,7 +99,7 @@ fn a_public_redeem_goes_on_across_a_restart() {
 
 /// Node 0 grants node 1's account `role` on `t`, telling it (`World::told`).
 fn give(w: &mut World, t: Tid, role: Role) {
-    let b = w.node(1).account.unwrap();
+    let b = w.node(1).account.unwrap().actor;
     w.told(0, t, b, &grant(role)).unwrap();
 }
 
@@ -109,9 +108,9 @@ fn revoke(w: &mut World, t: Tid, actor: Tid) {
     w.write(0, |e| e.lower(&t, &osis_engine::flows::Lowering { actor: actor.into(), new: None, retain: None })).unwrap();
 }
 
-/// Node 1's account strongs `t` from `holds.0`.
+/// Node 1 holds `t` from home.
 fn hold(w: &mut World, t: Tid) {
-    let b = w.node(1).account.unwrap();
+    let b = w.node(1).account.unwrap().home;
     w.write(1, |e| {
         let mut m = Mutation::new();
         strong(&mut m, b, t);
@@ -126,8 +125,7 @@ fn hold(w: &mut World, t: Tid) {
 #[test]
 fn the_publics_revoke_ends_what_it_alone_gave() {
     let mut w = crate::harness::contacts();
-    let a = w.node(0).account.unwrap();
-    let [p, q] = ["p", "q"].map(|v| make(&mut w, 0, a, v));
+    let [p, q] = ["p", "q"].map(|v| make(&mut w, 0, v));
     for t in [p, q] {
         w.write(0, |e| e.grant(&t, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     }

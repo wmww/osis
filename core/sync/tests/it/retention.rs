@@ -255,7 +255,7 @@ fn a_purge_reaches_one_granted_without_history() {
     w.run();
     w.partition(0, 1);
     w.partition(1, 2);
-    let to = w.node(2).account.unwrap();
+    let to = w.node(2).account.unwrap().actor;
     w.grants_with(0, t, to, &crate::harness::grant(osis_base::Role::Read), osis_engine::flows::grants::History::None).unwrap();
     w.tell(0, t, to);
     w.run();
@@ -286,18 +286,17 @@ fn a_purge_reaches_one_granted_without_history() {
     assert_eq!((held, e.get(&t, &other).unwrap()), (vec!["purge.0"], Some(Value::Str("since".into()))));
 }
 
-/// Node 0 mints a thing, an `actor`, minted in a role commit, or none, minted in the content commit that has it
-/// held; writes "secret" there, which any writer may purge, and grants node 2 write without history, node 1 read. The thing and the write.
-fn written_then_granted_without_history(actor: bool) -> (World, Tid, CommitId) {
+/// Node 0 mints a thing and writes "secret" there, which any writer may purge, and grants node 2 write without history, node 1 read. The thing and the write.
+fn written_then_granted_without_history() -> (World, Tid, CommitId) {
     let mut w = world_of(0, 3, 3);
-    let of = [0, 1, 2].map(|i| w.node(i).account.unwrap());
+    let of = [0, 1, 2].map(|i| w.node(i).account.unwrap().actor);
+    let home = w.node(0).account.unwrap();
     let t = w.write(0, |e| {
         let mut m = Mutation::new();
-        let t = if actor { e.new_actor_in(&mut m, of[0]) } else { e.new_thing(&mut m, of[0]) };
+        let t = crate::harness::mint(e, &mut m, &home);
         e.commit(m).unwrap();
         t
     });
-    crate::harness::bent::hold(&mut w, 0, t);
     let c = w.write(0, |e| {
         let mut m = Mutation::new();
         m.set(t, &value_ak(), &Value::Str("secret".into())).unwrap().purge_by(t, &value_ak(), osis_schema::PurgeBy::Writer).unwrap();
@@ -307,7 +306,7 @@ fn written_then_granted_without_history(actor: bool) -> (World, Tid, CommitId) {
     w.grants_with(0, t, of[2], &crate::harness::grant(osis_base::Role::Write), osis_engine::flows::grants::History::None).unwrap();
     w.tell(0, t, of[2]);
     w.run();
-    [1, 2].into_iter().for_each(|i| crate::harness::bent::hold(&mut w, i, t));
+    [1, 2].into_iter().for_each(|i| crate::harness::hold(&mut w, i, t));
     w.run();
     assert_eq!([1, 2].map(|i| w.engine(i).get(&t, &value_ak()).unwrap()), [(); 2].map(|_| Some(Value::Str("secret".into()))), "control: they read it");
     (w, t, c)
@@ -317,7 +316,7 @@ fn written_then_granted_without_history(actor: bool) -> (World, Tid, CommitId) {
 // snapshot, everywhere: naming the whole aspect, as it never held the header that tells which one write that is.
 #[test]
 fn one_granted_without_history_purges_what_it_was_given() {
-    let (mut w, t, c) = written_then_granted_without_history(true);
+    let (mut w, t, c) = written_then_granted_without_history();
     w.write(2, |e| {
         let mut m = Mutation::new();
         m.purge_commit(c, t, value_ak());
@@ -350,7 +349,7 @@ fn read(w: &mut World, t: Tid) -> [Option<Value>; 3] {
 // though it was given nothing from before: not the commit that made the thing, minted beside the strong to it.
 #[test]
 fn one_granted_write_without_history_writes_purges_and_mints() {
-    let (mut w, t, c) = written_then_granted_without_history(false);
+    let (mut w, t, c) = written_then_granted_without_history();
     assert!(!w.engine(2).holds_commit(&c), "control: it was given no write from before");
     w.write(2, |e| {
         let mut m = Mutation::new();
@@ -363,11 +362,11 @@ fn one_granted_write_without_history_writes_purges_and_mints() {
     w.run();
     assert_eq!(read(&mut w, t), [(); 3].map(|_| Some(Value::Str("its own".into()))));
     // a mint admin is an actor
-    w.write(0, |e| e.set_actor(&t, true)).unwrap();
+    let f = w.write(0, |e| e.make_actor(&t)).unwrap().0;
     w.run();
     let under = w.write(2, |e| {
         let mut m = Mutation::new();
-        let x = m.create(e.thing_record(t, None));
+        let x = m.create(e.thing_record(f, None));
         m.op(t, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(x)) }).unwrap();
         m.set(x, &value_ak(), &Value::Str("under it".into())).unwrap();
         e.commit(m).unwrap();
@@ -382,7 +381,7 @@ fn one_granted_write_without_history_writes_purges_and_mints() {
 #[test]
 fn a_destroyed_thing_takes_no_write_from_one_granted_without_history() {
     for write_first in [false, true] {
-        let (mut w, t, _) = written_then_granted_without_history(false);
+        let (mut w, t, _) = written_then_granted_without_history();
         w.partition(0, 1);
         w.partition(0, 2);
         w.partition(1, 2);
@@ -413,21 +412,21 @@ fn a_destroyed_thing_takes_no_write_from_one_granted_without_history() {
 #[test]
 fn a_thing_ends_at_its_time_for_one_granted_without_history() {
     let mut w = world_of(0, 3, 3);
-    let of = [0, 2].map(|i| w.node(i).account.unwrap());
+    let of = [0, 2].map(|i| w.node(i).account.unwrap().actor);
+    let home = w.node(0).account.unwrap().home;
     let t = w.write(0, |e| {
         let at = osis_base::Time(e.wall().0 + 2 * osis_base::format::ROLE_KEEP_MS);
         let mut m = Mutation::new();
         let t = m.create(e.thing_record(of[0], Some(at)));
-        m.op(of[0], &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        crate::harness::history::strong_in(&mut m, home, t, true).unwrap();
         m.expires_all(at);
         e.commit(m).unwrap();
         t
     });
-    crate::harness::bent::hold(&mut w, 0, t);
     w.grants_with(0, t, of[1], &crate::harness::grant(osis_base::Role::Write), osis_engine::flows::grants::History::None).unwrap();
     w.tell(0, t, of[1]);
     w.run();
-    crate::harness::bent::hold(&mut w, 2, t);
+    crate::harness::hold(&mut w, 2, t);
     w.run();
     sets(&mut w, 2, t, "to stay").unwrap();
     w.run();

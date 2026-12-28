@@ -262,7 +262,7 @@ fn build_replaced() -> (World, (Tid, CommitId, String)) {
     let a = w.node(0).account.unwrap();
     let t = w.write(0, |e| {
         let mut m = Mutation::new();
-        let t = e.new_thing(&mut m, a);
+        let t = crate::harness::mint(e, &mut m, &a);
         let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
         m.set(t, &ct::RETENTION, &x).unwrap();
         e.commit(m).unwrap();
@@ -378,7 +378,7 @@ fn a_purge_strips_a_part_dropped_as_covered_from_its_blobs() {
     let a = w.node(0).account.unwrap();
     let t = w.write(0, |e| {
         let mut m = Mutation::new();
-        let t = e.new_thing(&mut m, a);
+        let t = crate::harness::mint(e, &mut m, &a);
         e.commit(m).unwrap();
         t
     });
@@ -427,9 +427,9 @@ fn a_purge_strips_a_part_dropped_as_covered_from_its_blobs() {
 #[test]
 fn a_new_reader_of_a_cover_stripped_commit_misses_nothing() {
     let (mut w, t, c, _) = replaced_beside_a_kept_part();
-    // t's key derives from the account's: its unit is the account's
+    // t's key derives from that of the account's actor: its unit is home's
     let a = w.node(0).account.unwrap();
-    let s = Unit::thing(a);
+    let s = Unit::thing(a.home);
     let n = w.pair(0);
     w.run();
     assert!(w.engine(n).holds_commit(&c), "the new node holds the commit");
@@ -456,24 +456,24 @@ fn covers_cover(purge_on_replace: bool) {
     let d = w.node(1).account.unwrap();
     let (t, c) = w.write(1, |e| {
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(d, None));
+        let t = m.create(e.thing_record(d.actor, None));
         if purge_on_replace {
             let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
             m.set(t, &ct::RETENTION, &x).unwrap();
         }
         m.set(t, &value_ak(), &Value::Str("v0".into())).unwrap();
-        m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
         (t, e.commit(m).unwrap().unwrap())
     });
     w.set_value(1, t, "v1");
     w.run();
-    w.told(2, t, a0, &grant(Role::Read)).unwrap();
+    w.told(2, t, a0.actor, &grant(Role::Read)).unwrap();
     w.set_value(2, t, "v2");
     w.set_value(1, t, "v3");
     let d = w.node(0).account.unwrap();
     w.write(0, |e| {
         let mut m = Mutation::new();
-        m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
         e.commit(m).unwrap()
     });
     w.run();
@@ -488,8 +488,8 @@ fn make_held(w: &mut World) -> Tid {
     let d = w.node(0).account.unwrap();
     w.write(0, |e| {
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(d, None));
-        m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        let t = m.create(e.thing_record(d.actor, None));
+        m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
         e.commit(m).unwrap();
         t
     })
@@ -509,11 +509,11 @@ fn every_held_blob_is_made_again_from_its_seal() {
     for (i, ts) in [(1, vec![a, c]), (2, vec![c])] {
         let to = w.node(i).account.unwrap();
         for t in ts {
-            w.told(0, t, to, &grant(Role::Write)).unwrap();
+            w.told(0, t, to.actor, &grant(Role::Write)).unwrap();
             let d = w.node(i).account.unwrap();
             w.write(i, |e| {
                 let mut m = Mutation::new();
-                m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+                m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
                 e.commit(m).unwrap();
             });
         }
@@ -603,11 +603,11 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither() {
     for (i, ts) in [(1, vec![a, c]), (2, vec![b, c]), (3, vec![c])] {
         let to = w.node(i).account.unwrap();
         for t in ts {
-            w.told(0, t, to, &grant(Role::Write)).unwrap();
+            w.told(0, t, to.actor, &grant(Role::Write)).unwrap();
             let d = w.node(i).account.unwrap();
             w.write(i, |e| {
                 let mut m = Mutation::new();
-                m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+                m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
                 e.commit(m).unwrap();
             });
         }
@@ -669,17 +669,17 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
     let d = w.node(1).account.unwrap();
     let (t, c) = w.write(1, |e| {
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(d, None));
+        let t = m.create(e.thing_record(d.actor, None));
         let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
         m.set(t, &ct::RETENTION, &x).unwrap();
         m.set(t, &value_ak(), &Value::Str("v0".into())).unwrap();
-        m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
         (t, e.commit(m).unwrap().unwrap())
     });
     w.set_value(1, t, "v1");
     w.run();
-    // t's key derives from the account's: its unit is the account's
-    let s = Unit::thing(d);
+    // t's key derives from that of the account's actor: its unit is home's
+    let s = Unit::thing(d.home);
     assert!(!w.engine(2).holds_commit(&c), "node 2 is cut off");
     w.heal();
     w.run();

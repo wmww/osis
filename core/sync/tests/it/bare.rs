@@ -3,7 +3,7 @@
 //! nor any of its activity.
 
 use crate::harness::history::world_of;
-use crate::harness::{World, grant};
+use crate::harness::{Account, World, grant};
 use osis_base::{Ak, BlobId, CommitId, Role, Tid, Value};
 use osis_crdt::{Op, PathOp};
 use osis_engine::Mutation;
@@ -17,22 +17,22 @@ use osis_sync::{ConnId, Input, NodeKey, Out};
 /// granted sync on it, held there kept in a blind store. Its unit.
 fn held() -> (World, Tid) {
     let mut w = world_of(0, 2, 2);
-    let d = w.node(0).account.unwrap();
+    let Account { actor: d, home, .. } = w.node(0).account.unwrap();
     let ak = Ak::new("x:v.0").unwrap();
     let t = w.write(0, |e| {
         let mut m = Mutation::new();
         let t = e.new_thing(&mut m, d);
         m.set(t, &ak, &Value::Int(1)).unwrap();
-        m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
+        m.op(home, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
         e.commit(m).unwrap();
         t
     });
-    let carol = w.node(1).account.unwrap();
+    let Account { actor: carol, home: theirs, .. } = w.node(1).account.unwrap();
     w.told(0, t, carol, &grant(Role::Sync)).unwrap();
     w.run();
     w.write(1, |e| {
         let mut m = Mutation::new();
-        m.op(carol, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
+        m.op(theirs, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
         e.commit(m).unwrap();
     });
     w.run();
@@ -82,12 +82,13 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let challenge = [0x3c; 32];
     let now = w.now().0;
     let bytes = |m: &Msg| encode_frame(&m.encode());
-    let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Prove { id: 1, proofs: Vec::new() }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
+    let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Seek { id: 1, tags: vec![[0x33; 32]] }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
     // T's kept unit: node 1 keeps T in a blind store, and its readers hold it to serve node 1
     let u = osis_blob::Unit::kept(s).name();
+    let k = w.engine(i).identity().signer();
     let asks = [
-        Msg::Delete { id: 3, unit: u, items: vec![osis_blob::DeleteItem { blob, salt: None, by: osis_blob::Along { author: s, key: None, path: Default::default() }, sig: osis_crypto::Signature::from_slice(&[7; osis_crypto::SIGNATURE_LEN]).unwrap() }] },
+        Msg::Delete { id: 3, unit: u, items: vec![osis_blob::DeleteItem { blob, salt: None, by: k.by().clone(), sigs: k.sign(osis_crypto::Domain::Delete, &[7; 32], &mut osis_crypto::SeededRng::from_u64(7)).unwrap() }] },
         Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![blob])] },
         Msg::Want { id: TOP_BIT | 6, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![osis_proto::WantId { commit, ends: None }])] },
         Msg::Pull(Box::new(Pull { id: TOP_BIT | 7, cursor: None, joins: vec![(u, None)], inline_limit: 0, max_reply: REPLY_BUDGET as u64, follow: false, ephemeral: false })),

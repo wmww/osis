@@ -1593,6 +1593,35 @@ pub fn grant(role: osis_base::Role) -> osis_schema::core_types::Grant {
     osis_schema::core_types::Grant { role, may_grant: false, floor: None }
 }
 
+/// A thing node `i` mints with its account's actor, held from home, a value written.
+pub fn make(w: &mut World, i: usize) -> Tid {
+    let k = w.history.things.len();
+    history::step(w, &Step::New(i));
+    w.history.things[k].0
+}
+
+/// Mints a thing in `m` with `of`'s actor, held from its home.
+pub fn mint(e: &mut Engine, m: &mut osis_engine::Mutation, of: &Account) -> Tid {
+    let t = m.create(e.thing_record(of.actor, None));
+    history::strong_in(m, of.home, t, true).expect("holds.0 takes a strong");
+    t
+}
+
+/// Node `i` holds `t` from home.
+pub fn hold(w: &mut World, i: usize, t: Tid) {
+    let home = w.node(i).account.unwrap().home;
+    w.write(i, |e| {
+        let mut m = osis_engine::Mutation::new();
+        history::strong_in(&mut m, home, t, true).unwrap();
+        e.commit(m).unwrap();
+    });
+}
+
+/// The actor of thing `t`, whose admin node `i` acts as.
+pub fn actor_of(w: &mut World, i: usize, t: Tid) -> Tid {
+    history::actor_of(w, i, t).expect("an admin of the thing")
+}
+
 /// Two nodes, each with an account of its own, quiet.
 pub fn two_nodes() -> World {
     fixture("two_nodes", || {

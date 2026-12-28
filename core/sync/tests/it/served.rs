@@ -1,9 +1,8 @@
 //! What of an entry's kind decides whom it reaches (spec/sync-opens.md, Properties; spec/sync-store.md §3).
 
-use crate::harness::bent::{hold, make};
-use crate::harness::{RULE_CAP, World, grant};
+use crate::harness::{RULE_CAP, World, grant, hold, make};
 use crate::hostile::gives;
-use osis_base::{Actor, Role};
+use osis_base::{Role, Tid};
 use osis_schema::core_types::Grant;
 
 fn nodes(n: usize) -> World {
@@ -20,10 +19,9 @@ fn nodes(n: usize) -> World {
     w
 }
 
-/// Key actors, so many that a role commit granting them all has its part in pages.
-fn many() -> Vec<(Actor, Option<Grant>)> {
-    let keys = (0..60).map(|n| osis_crypto::KeyActor::from_seed(&osis_crypto::Secret32::from_bytes([n; 32])).keys().clone());
-    keys.map(|k| (Actor::Key(k.id()), Some(Grant { keys: Some(k), ..grant(Role::Sync) }))).collect()
+/// Actors so many that a role commit granting them all has its part in pages.
+fn many() -> Vec<(Tid, Option<Grant>)> {
+    (0..=250).map(|n| (Tid::from_bytes([n; 24]), Some(grant(Role::Sync)))).collect()
 }
 
 // spec/sync-store.md §3 Taken on their own signature, spec/sync-opens.md §4 Wanted: the pages of a role commit come with it
@@ -33,7 +31,7 @@ fn many() -> Vec<(Actor, Option<Grant>)> {
 fn a_role_commit_in_pages_reaches_who_judges_by_it() {
     for before in [true, false] {
         let mut w = nodes(2);
-        let t = make(&mut w, 0, false);
+        let t = make(&mut w, 0);
         w.run();
         let signs = |w: &mut World| w.write(0, |e| e.sign_role(&t, None, &many(), &[])).unwrap().unwrap();
         let early = before.then(|| signs(&mut w));
@@ -52,7 +50,7 @@ fn a_role_commit_in_pages_reaches_who_judges_by_it() {
 fn pages_lost_with_a_connection_are_asked_for_again() {
     for after in 0..6 {
         let mut w = nodes(2);
-        let t = make(&mut w, 0, false);
+        let t = make(&mut w, 0);
         w.run();
         let c = w.write(0, |e| e.sign_role(&t, None, &many(), &[])).unwrap().unwrap();
         gives(&mut w, 0, t, 1, Role::Read);
@@ -75,12 +73,12 @@ fn pages_lost_with_a_connection_are_asked_for_again() {
 fn a_revoke_in_pages_is_told() {
     let mut w = nodes(2);
     w.expect_lost(1);
-    let t = make(&mut w, 0, false);
+    let t = make(&mut w, 0);
     gives(&mut w, 0, t, 1, Role::Read);
     w.run();
     hold(&mut w, 1, t);
     w.run();
-    let bob = Actor::Thing(w.node(1).account.unwrap());
+    let bob = w.node(1).account.unwrap().actor;
     w.partition(0, 1);
     let ends: Vec<_> = std::iter::once((bob, None)).chain(many()).collect();
     w.write(0, |e| e.sign_role(&t, Some(&[]), &ends, &[])).unwrap().unwrap();

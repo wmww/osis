@@ -2,43 +2,43 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 // (not on actors yet) mod forks;
-// (not on actors yet) mod flows;
+mod flows;
 // (not on actors yet) mod growth;
-// (not on actors yet) mod idle;
-// (not on actors yet) mod memory;
-// (not on actors yet) mod first;
+mod idle;
+mod memory;
+mod first;
 mod harness;
 mod stories;
 // (not on actors yet) mod holding;
-// (not on actors yet) mod hostile;
-// (not on actors yet) mod keep;
+mod hostile;
+mod keep;
 // (not on actors yet) mod leave;
 // (not on actors yet) mod links;
 // (not on actors yet) mod grants;
-// (not on actors yet) mod served;
+mod served;
 mod session;
-// (not on actors yet) mod silent;
+mod silent;
 mod read;
-// (not on actors yet) mod rest;
-// (not on actors yet) mod retention;
-// (not on actors yet) mod rotation;
+mod rest;
+mod retention;
+mod rotation;
 mod status;
 mod store;
 mod opens;
 // (not on actors yet) mod permissions;
-// (not on actors yet) mod pieces;
-// (not on actors yet) mod public;
+mod pieces;
+mod public;
 mod streams;
-// (not on actors yet) mod writes;
-// (not on actors yet) mod deletes;
-// (not on actors yet) mod writer_deletes;
-// (not on actors yet) mod again;
-// (not on actors yet) mod bare;
+mod writes;
+mod deletes;
+mod writer_deletes;
+mod again;
+mod bare;
 // (not on actors yet) mod bent;
-// (not on actors yet) mod destruction;
+mod destruction;
 mod driver;
 // (not on actors yet) mod ears;
-// (not on actors yet) mod ephemeral;
+mod ephemeral;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).
 #[global_allocator]

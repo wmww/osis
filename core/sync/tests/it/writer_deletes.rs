@@ -13,15 +13,15 @@ use osis_proto::Code;
 
 /// A Delete of `b` under `s` as node `by` signs it now, if it writes the thing.
 fn item(w: &mut World, by: usize, s: &Unit, b: BlobId) -> Option<DeleteItem> {
-    let k = w.engine(by).signs_as(&s.tid)?;
-    Some(DeleteItem::sign(&k.key, (*k.by).clone(), &s.name(), &[0; 32], b, None, &mut osis_crypto::SeededRng::from_u64(0)).unwrap())
+    let k = w.engine(by).signs_on(&s.tid, None)?;
+    Some(DeleteItem::sign(&k, &s.name(), &[0; 32], b, None, &mut osis_crypto::SeededRng::from_u64(0)).unwrap())
 }
 
 /// Node 1's store answers `item` under `s`, judged by its engine (`Store::take_delete`).
 fn take(w: &mut World, s: &Unit, item: DeleteItem) -> Code {
     let mut st = w.store(1).clone();
     let e = w.engine(1);
-    st.take_delete(s, &[item], &mut |d, stamp| e.along_key(&d.by).is_some_and(|k| d.verify(&k, &s.name(), &[0; 32]).is_ok()) && e.deletes(&s.tid, &d.by, stamp.map(|x| &*x.by))).unwrap()[0]
+    st.take_delete(s, &[item], &mut |d, stamp| e.keys_named(&d.by).is_some_and(|k| d.verify(&k, &s.name(), &[0; 32]).is_ok()) && e.may_delete(&s.tid, &d.by, stamp.map(|x| &*x.by))).unwrap()[0]
 }
 
 /// Node `i` writes `ak` of thing `t`, purgeable by `by`.

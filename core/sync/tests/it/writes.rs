@@ -2,7 +2,7 @@
 //! timed: each commit of its store file and each write of the file's root (`osis_store::Faults::writes`).
 
 use crate::harness::{DiskFault, World, fixture_with};
-use osis_base::{Actor, Role, Tid, Value};
+use osis_base::{Role, Tid, Value};
 use osis_blob::ShareLink;
 use osis_engine::Mutation;
 use std::collections::BTreeSet;
@@ -16,7 +16,7 @@ fn sharer(n: usize) -> (World, ShareLink) {
         let mut w = World::new(0);
         w.add_node();
         w.add_node();
-        let p = w.node(0).profile.unwrap();
+        let p = w.node(0).account.unwrap().profile;
         let link = (0..=n).map(|_| w.make_link(0, p, Role::Read)).last().unwrap();
         w.run();
         (w, link)
@@ -34,9 +34,9 @@ fn join(n: usize) -> (u64, u64) {
 }
 
 fn joined(w: &mut World, link: &ShareLink) {
-    let me = Actor::Thing(w.node(1).account.unwrap());
+    let me = w.node(1).account.unwrap().actor;
     for i in [0, 1] {
-        assert!(w.engine(i).grants(&link.k).contains_key(&me), "node {i}: joined");
+        assert!(w.engine(i).grants(&link.target).contains_key(&me), "node {i}: joined");
     }
 }
 
@@ -48,7 +48,7 @@ fn pair(n: usize) -> (u64, u64) {
     for _ in 0..n {
         w.write(0, |e| {
             let mut m = Mutation::new();
-            let t = e.new_thing(&mut m, me);
+            let t = crate::harness::mint(e, &mut m, &me);
             m.set(t, &crate::harness::history::value_ak(), &Value::Int(1))?;
             e.commit(m)
         }).unwrap();
@@ -127,7 +127,7 @@ fn holding(alone: usize, n: usize, paired: bool) -> (World, Vec<Tid>) {
             w.write(0, |e| {
                 let mut m = Mutation::new();
                 for _ in 0..many {
-                    let t = e.new_thing(&mut m, me);
+                    let t = crate::harness::mint(e, &mut m, &me);
                     m.set(t, &crate::harness::history::value_ak(), &Value::Int(1))?;
                     made.push(t);
                 }
@@ -164,7 +164,7 @@ fn letting_go(n: usize, (mut w, things): (World, Vec<Tid>)) -> (World, Vec<Tid>)
     let me = w.node(0).account.unwrap();
     let mut m = Mutation::new();
     for t in &things[..n] {
-        let_go(&mut m, me, *t);
+        let_go(&mut m, me.home, *t);
     }
     w.engine(0).commit(m).unwrap();
     let rest = things[n..].to_vec();
@@ -285,11 +285,11 @@ fn one_change_costs_the_same_whatever_is_held() {
                 match what {
                     "edit" => _ = m.set(t, &v, &Value::Int(7)).unwrap(),
                     "new" => {
-                        let t = e.new_thing(&mut m, me);
+                        let t = crate::harness::mint(e, &mut m, &me);
                         m.set(t, &v, &Value::Int(1)).unwrap();
                     }
-                    "grant" => return drop(e.grant(&t, Actor::PUBLIC, &crate::harness::grant(Role::Read)).unwrap()),
-                    _ => let_go(&mut m, me, t),
+                    "grant" => return drop(e.grant(&t, Tid::PUBLIC, &crate::harness::grant(Role::Read)).unwrap()),
+                    _ => let_go(&mut m, me.home, t),
                 }
                 e.commit(m).unwrap();
             });

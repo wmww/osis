@@ -235,7 +235,7 @@ impl Redemptions {
     fn follow(&mut self, cx: &mut Cx, k: Tid, p: Pending) -> Result<()> {
         match &p.link {
             Link::Share(l) => cx.engine.follow_link(l).map(drop),
-            Link::Locator(l) => cx.engine.follow_locator(l, cx.engine.writes_as(&p.holder).unwrap_or(p.holder)),
+            Link::Locator(l) => cx.engine.follow_locator(l, p.holder),
         }
         .local()?;
         self.follows += 1;

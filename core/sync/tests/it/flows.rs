@@ -15,7 +15,7 @@ fn a_revoked_reader_asking_two_sources_at_two_heads_goes_quiet() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, _) = three(Gives::Reads, 1);
     w.expect_lost(2);
-    let a2 = w.node(2).account.unwrap();
+    let a2 = w.node(2).account.unwrap().actor;
     w.write(0, |e| {
         e.lower(&t, &Lowering { actor: a2.into(), new: None, retain: None })?;
         let mut m = Mutation::new();
@@ -37,7 +37,7 @@ fn a_revoke_is_logged_before_what_was_written_after_it() {
     let (mut w, t, s) = three(Gives::Reads, 1);
     w.expect_lost(2);
     let s = Unit::kept(s);
-    let a2 = w.node(2).account.unwrap();
+    let a2 = w.node(2).account.unwrap().actor;
     let made: Vec<osis_base::CommitId> = w.write(0, |e| {
         let write = |e: &mut osis_engine::Engine, i: usize| {
             let mut m = Mutation::new();
@@ -71,7 +71,7 @@ fn a_paired_node_pairs_another() {
     let mut w = crate::harness::siblings();
     let n = w.pair(2);
     w.run();
-    assert_eq!(w.engine(n).settings_thing().unwrap(), w.node(1).account, "the third node acts for the account");
+    assert_eq!(w.engine(n).settings_thing().unwrap(), w.node(1).account.map(|a| a.thing), "the third node acts for the account");
 }
 
 // spec/keys.md §8, §10, §11, notes/history-less-grant.md (What
@@ -88,7 +88,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     let before: Vec<(String, osis_base::CommitId)> = w.history.values.clone().into_iter().collect();
     assert_eq!(before.len(), 2, "two writes before the grant");
     let now = w.engine(0).get(&t, &value_ak()).unwrap().expect("a current value");
-    let a1 = w.node(1).account.unwrap();
+    let a1 = w.node(1).account.unwrap().actor;
     w.grants_with(0, t, a1, &grant(Role::Read), osis_engine::flows::grants::History::None).unwrap();
     w.tell(0, t, a1);
     w.run();

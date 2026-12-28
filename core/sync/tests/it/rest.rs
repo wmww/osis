@@ -5,7 +5,7 @@
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, Grantee, world_of};
 use crate::harness::{World, fixture, grant, play};
-use osis_base::{Actor, Role, Tid};
+use osis_base::{Role, Tid};
 use osis_engine::flows::Lowering;
 use osis_schema::core_types::NotificationKind;
 
@@ -36,7 +36,7 @@ fn thing(w: &World, k: usize) -> Tid {
 }
 
 fn account(w: &World, i: usize) -> Tid {
-    w.node(i).account.unwrap()
+    w.node(i).account.unwrap().actor
 }
 
 /// Admins 0 and 1 of thing 1 revoke each other apart, node 2 down: it comes to hold both revokes at once, so it is
@@ -46,7 +46,7 @@ fn fork(w: &mut World) {
     w.power_off(2);
     w.partition(0, 1);
     for (i, j) in [(0, 1), (1, 0)] {
-        let other = Actor::Thing(account(w, j));
+        let other = account(w, j);
         w.write(i, |e| e.lower(&t, &Lowering { actor: other, new: None, retain: None })).unwrap();
     }
     w.flush();

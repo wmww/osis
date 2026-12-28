@@ -173,7 +173,7 @@ fn grantee_tid(w: &mut World, i: usize, h: Grantee) -> Option<Tid> {
 }
 
 /// The actor of thing `t`, made by node `i` where it has none.
-fn actor_of(w: &mut World, i: usize, t: Tid) -> Option<Tid> {
+pub(super) fn actor_of(w: &mut World, i: usize, t: Tid) -> Option<Tid> {
     let had = w.engine(i).actors_of(&t).into_iter().next();
     had.or_else(|| w.write(i, |e| e.make_actor(&t)).ok().map(|x| x.0))
 }
