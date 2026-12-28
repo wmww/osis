@@ -8,7 +8,7 @@
 
 use osis_base::memo::Stamped;
 use osis_base::{BlobId, CommitId, Tid, Time};
-use osis_blob::{Along, Stamp, Unit, UnitKind};
+use osis_blob::{Stamp, Unit, UnitKind};
 use osis_crypto::Signature;
 use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, Form, Loss, PieceLink, Strip};
 use osis_sync::Result;
@@ -37,7 +37,8 @@ fn cidn(i: u8, tag: u8) -> CommitId {
 
 /// A stamp every store of the fake takes.
 fn stamp() -> Stamp {
-    Stamp { by: Arc::new(Along { author: S.tid, key: None, path: Default::default() }), sig: Signature::from_slice(&[1; osis_crypto::SIGNATURE_LEN]).unwrap() }
+    let by = osis_crypto::Signer::new(S.tid, [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([1; 32]))]).unwrap();
+    Stamp::sign(&by, &S.name(), &BlobId([0; 32]), &Wrap::Sealed([0; osis_crypto::WRAP_LEN]), &mut osis_crypto::SeededRng::from_u64(0)).unwrap()
 }
 
 /// A body as S carries it.

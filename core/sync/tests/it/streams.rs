@@ -7,8 +7,8 @@ use osis_base::format::TOMBSTONE_LIFETIME_MS;
 use osis_base::{BlobId, Tid, Time};
 use osis_sync::types::{Unit, UnitName};
 use osis_base::memo::StampedSet;
-use osis_blob::{Along, Class, Prefix, Stamp, Wrap};
-use osis_crypto::{KeyActor, Secret32, SeededRng, WRAP_LEN};
+use osis_blob::{Class, Prefix, Stamp, Wrap};
+use osis_crypto::{ActorSecret, Signer, Secret32, SeededRng, WRAP_LEN};
 use osis_engine::sync::Holding;
 use osis_proto::limits::{REPLY_BUDGET, SMALL_REPLY, TOP_BIT};
 use osis_proto::{Code, Event, Id, Msg, Pull};
@@ -65,8 +65,8 @@ struct Table {
     pieces: BTreeSet<BlobId>,
     newly: Vec<BlobId>,
     /// Role commits refused until a write comes on one of these grants, and the grants written since the last look.
-    lacks: BTreeMap<BlobId, BTreeSet<(osis_base::Actor, Tid)>>,
-    grants: Vec<(osis_base::Actor, Tid)>,
+    lacks: BTreeMap<BlobId, BTreeSet<(Tid, Tid)>>,
+    grants: Vec<(Tid, Tid)>,
     /// A role entry that is no commit reads as one of a later build.
     shut: bool,
     /// Role entries by which a writer's role ends as they open (`Ground::open`).
@@ -108,7 +108,7 @@ impl Ground for Table {
             }
         })
     }
-    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<(osis_base::Actor, Tid)>>) -> Vec<(osis_base::Actor, Tid)> {
+    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<(Tid, Tid)>>) -> Vec<(Tid, Tid)> {
         std::mem::take(&mut self.grants)
     }
     fn pieces_wanted(&mut self, _f: &mut Option<osis_base::memo::Feed<BlobId>>) -> Vec<BlobId> {
@@ -118,8 +118,8 @@ impl Ground for Table {
         self.taken.contains(b)
     }
     fn stamp_taken(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) -> bool {
-        let w = stamp.by.author.as_bytes()[0];
-        self.writers.contains(&w) && stamp.verify(writer(w).1.sign().verifying_key(), &s.name(), b, wrap).is_ok()
+        let w = stamp.by.actor.as_bytes()[0];
+        self.writers.contains(&w) && stamp.verify(&[ActorSecret::from_seed(&Secret32::from_bytes([w; 32])).key().clone()], &s.name(), b, wrap).is_ok()
     }
     fn unkept(&mut self, _store: &Store, b: &BlobId) -> Result<()> {
         self.unkept.push(*b);
@@ -257,13 +257,13 @@ impl Side {
         let (backend, root) = (MemoryBackend::new(), MemoryRoot::new());
         let mut store = Store::open(crate::harness::alone(&backend, &root), Box::new(SeededRng::from_u64(seed))).unwrap();
         let log = Log::default();
-        let record = store.with_tx(|t| t.record_create([seed as u8; 32], &Tid::from_bytes([9; 24]))).unwrap();
+        let record = store.with_tx(|t| t.record_create([seed as u8; 32], &[9; 32])).unwrap();
         Side { backend, root, streams: Streams::new(store.clone()), store, table: Table { log: log.clone(), ..Table::default() }, pipe: Pipe { log, ..Pipe::default() }, open: Open { record: Some(record), ..Open::default() }, set: BTreeMap::new(), down: false, faulty: false }
     }
 
     /// Another peer record in this side's store.
     fn new_record(&mut self, r: u8) -> RecordId {
-        self.store.with_tx(|t| t.record_create([r; 32], &Tid::from_bytes([9; 24]))).unwrap()
+        self.store.with_tx(|t| t.record_create([r; 32], &[9; 32])).unwrap()
     }
 
     fn hold(&mut self, s: Unit, h: Holding) {
@@ -585,9 +585,8 @@ fn added(r: &[(UnitName, Event)]) -> Vec<BlobId> {
 // ---- kept in a blind store ----
 
 /// Writer `n`: whom it signs as, and its key.
-fn writer(n: u8) -> (Along, KeyActor) {
-    let key = KeyActor::from_seed(&Secret32::from_bytes([n; 32]));
-    (Along { author: Tid::from_bytes([n; 24]), key: Some(key.id()), path: Default::default() }, key)
+fn writer(n: u8) -> Signer {
+    Signer::new(Tid::from_bytes([n; 24]), [ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
 }
 
 fn sealed(n: u8) -> Wrap {
@@ -597,7 +596,7 @@ fn sealed(n: u8) -> Wrap {
 /// `b` under `s` stamped by writer `w`, or (none) a role entry.
 fn entry(s: &Unit, b: BlobId, w: Option<u8>) -> Entry {
     let wrap = if w.is_some() { sealed(3) } else { Wrap::Open([3; osis_crypto::OPEN_WRAP_LEN]) };
-    let stamp = w.map(writer).map(|(by, key)| Stamp::sign(key.sign(), by.into(), &s.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
+    let stamp = w.map(writer).map(|by| Stamp::sign(&by, &s.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
     Entry { blob: b, wrap, stamp, own: false, class: Class::Durable, expires: None }
 }
 
@@ -2702,7 +2701,8 @@ fn a_reconnect_after_a_restart_costs_the_same_at_10n() {
         // a fresh cursor each reply (never the one given: equal bytes would tell the requester
         // the server's log did not move), so each side stores its cursor once
         assert!(commits <= 2, "at n = {n}: {commits} store commits");
-        crate::opens::restart_reconnect_bytes(n) + streams
+        // (opens' part comes back with tests/it/opens.rs)
+        streams
     };
     let (small, large) = (at(10), at(100));
     assert!(large <= small + 32, "{small} bytes at n, {large} at 10n");
@@ -2730,7 +2730,7 @@ fn relay_stream(x: &Unit, n: usize, expiry: u64, stamp: Option<u8>) -> (BlobId, 
     let (_, bytes) = osis_blob::frame(&p, &vec![n as u8; n], &mut rng).unwrap();
     let b = osis_blob::blob_id(&bytes);
     let wrap = sealed(0);
-    let stamp = stamp.map(writer).map(|(by, key)| Stamp::sign(key.sign(), by.into(), &x.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
+    let stamp = stamp.map(writer).map(|by| Stamp::sign(&by, &x.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
     let ev = Event::Added { blob_id: b, blob: Some(bytes), wrap, stamp };
     (b, Msg::Stream(Box::new(osis_proto::Stream { events: vec![(x.name(), ev)], cursor: None, report: false, seq: 0 })))
 }
@@ -3207,7 +3207,7 @@ fn a_body_asked_by_id_keeps_s_busy_until_answered() {
 // and holds nothing up meanwhile.
 #[test]
 fn a_refused_role_commit_is_wanted_again_by_its_grants_alone() {
-    let of = |n: u8| (osis_base::Actor::Thing(Tid::from_bytes([n; 24])), Tid::from_bytes([9; 24]));
+    let of = |n: u8| (Tid::from_bytes([n; 24]), Tid::from_bytes([9; 24]));
     for h in [Holding::Kept, Holding::Open, Holding::Read] {
         let (mut p, k) = (Pair::new(), Unit::kept(Tid::from_bytes([10; 24])));
         p.a.hold(k, Holding::Kept);

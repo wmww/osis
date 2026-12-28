@@ -10,7 +10,7 @@ use osis_engine::sync::{BodyId, Holding};
 use osis_proto::limits::PASS_WAIT_MS;
 use osis_sync::Result;
 use osis_sync::read::Verdict;
-use osis_sync::status::{Ground, Net, Src, Status, Up};
+use osis_sync::status::{Ground, Net, Src, Status};
 use osis_sync::store::Source;
 use osis_sync::types::{ConnId, RecordId, Scope, SourceClass, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,11 +51,11 @@ fn tid(i: u8) -> Tid {
 }
 
 fn reader(r: RecordId, account: u8) -> Src {
-    Src { class: SourceClass::Reader, at: Source::Record(r), node: Some(tid(account)) }
+    Src { class: SourceClass::Reader, at: Source::Record(r) }
 }
 
 fn store(r: RecordId) -> Src {
-    Src { class: SourceClass::Store, at: Source::Record(r), node: None }
+    Src { class: SourceClass::Store, at: Source::Record(r) }
 }
 
 #[derive(Default)]
@@ -274,7 +274,7 @@ impl T {
     /// `conn` holds `src`'s record (as `Moved::Taken`) and S is a member of it (as a member
     /// opening).
     fn join(&mut self, s: Unit, conn: ConnId, src: Src) {
-        self.st.taken(src.at, Up { conn, node: src.node });
+        self.st.taken(src.at, conn);
         self.on.insert(conn, src.at);
         self.st.opened(s, src.at, src.class);
         self.settle();
@@ -450,7 +450,7 @@ fn a_commit_of_two_bodies_is_held_once_both_are() {
 #[test]
 fn a_body_no_other_node_may_hold_is_held() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, B, Src { class: SourceClass::Store, at: Source::Record(RB), node: None });
+    t.join(S, B, Src { class: SourceClass::Store, at: Source::Record(RB) });
     t.caught(B, S, 0);
     t.own(S, cid(1), blob(1));
     t.settle();
@@ -1093,7 +1093,7 @@ fn reconnect_of(n: u32) -> u64 {
     t.release(B);
     t.settle();
     osis_base::costs::take();
-    t.st.taken(Source::Record(RB), Up { conn: ConnId(3), node: None });
+    t.st.taken(Source::Record(RB), ConnId(3));
     t.on.insert(ConnId(3), Source::Record(RB));
     t.settle();
     let moved = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "status: members moved").map(|(.., v)| v).sum();
@@ -1123,7 +1123,7 @@ fn a_taken_record_is_caught_up_per_connection() {
     t.caught(B, S, 0);
     assert!(t.heard_out(S));
     t.release(B);
-    t.st.taken(Source::Record(RB), Up { conn: ConnId(3), node: Some(tid(1)) });
+    t.st.taken(Source::Record(RB), ConnId(3));
     t.settle();
     assert!(!t.heard_out(S), "the new connection's stream has said nothing yet");
     t.caught(ConnId(3), S, 0);

@@ -4,8 +4,8 @@
 
 use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
 use osis_base::{BlobId, Tid, Time};
-use osis_blob::{Along, Class, DeleteItem, Prefix, Stamp, Unit, Wrap};
-use osis_crypto::{KeyActor, OPEN_WRAP_LEN, Secret32, SeededRng, WRAP_LEN};
+use osis_blob::{Class, DeleteItem, Prefix, Stamp, Unit, Wrap};
+use osis_crypto::{ActorSecret, Signer, OPEN_WRAP_LEN, Secret32, SeededRng, WRAP_LEN};
 use osis_engine::sync::Holding;
 use osis_proto::Code;
 use osis_store::{Fault, Faults, MemoryBackend, MemoryRoot, NodeEvent, RecordId};
@@ -74,24 +74,21 @@ fn wrap(n: u8) -> Wrap {
     Wrap::Sealed([n; WRAP_LEN])
 }
 
-/// Writer `n`: whom it signs as, and its key.
-fn writer(n: u8) -> (Along, KeyActor) {
-    let key = KeyActor::from_seed(&Secret32::from_bytes([n; 32]));
-    (Along { author: Tid::from_bytes([n; 24]), key: Some(key.id()), path: Default::default() }, key)
+/// What signs as writer `n`.
+fn writer(n: u8) -> Signer {
+    Signer::new(Tid::from_bytes([n; 24]), [ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
 }
 
 /// An entry of `b` under `s`, stamped by writer 1; `role`: a role entry, which no one stamps.
 fn entry(s: &Unit, b: BlobId, role: bool) -> Entry {
-    let (by, key) = writer(1);
     let wrap = if role { Wrap::Open([1; OPEN_WRAP_LEN]) } else { wrap(1) };
-    let stamp = (!role).then(|| Stamp::sign(key.sign(), by.into(), &s.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
+    let stamp = (!role).then(|| Stamp::sign(&writer(1), &s.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
     Entry { blob: b, wrap, stamp, own: false, class: Class::Durable, expires: None }
 }
 
 /// Writer 1's delete of `b`.
 fn del(s: &Unit, b: BlobId, salt: Option<[u8; 16]>) -> DeleteItem {
-    let (by, key) = writer(1);
-    DeleteItem::sign(key.sign(), by, &s.name(), &[0; 32], b, salt, &mut osis_crypto::SeededRng::from_u64(0)).unwrap()
+    DeleteItem::sign(&writer(1), &s.name(), &[0; 32], b, salt, &mut osis_crypto::SeededRng::from_u64(0)).unwrap()
 }
 
 /// The store's answer to `items`, each taken by its caller's judgement.
@@ -622,7 +619,7 @@ fn log_reads_by_member() {
 #[test]
 fn stands_live_in_the_record() {
     let (dev, s, mut st) = one_kept();
-    let rec = st.with_tx(|t| t.record_create([1; 32], &Tid::from_bytes([1; 24]))).unwrap();
+    let rec = st.with_tx(|t| t.record_create([1; 32], &[1; 32])).unwrap();
     let stand = Stand { at: Time(5), logged: BlobId([2; 32]), ground: 3 };
     let (src, conn) = (Source::Record(rec), Source::Conn(ConnId(9)));
     st.set_stand(src, &s, b"body", Some(&stand)).unwrap();
@@ -658,7 +655,7 @@ fn shred_drops_everything_of_s() {
     let (b2, x2) = blob(101, Class::Durable, None);
     st.take(&s, &entry(&s, b2, false), x2).unwrap();
     delete(&mut st, &s, &[del(&s, b2, None)]);
-    let rec = st.with_tx(|t| t.record_create([1; 32], &Tid::from_bytes([1; 24]))).unwrap();
+    let rec = st.with_tx(|t| t.record_create([1; 32], &[1; 32])).unwrap();
     st.saw_deleted(Source::Record(rec), &s, &b2).unwrap();
     let conn = Source::Conn(ConnId(4));
     let held = st.memory_held();
@@ -750,7 +747,7 @@ fn crash_at_every_write_is_before_or_after() {
     let start = |dev: &Dev| {
         let mut st = dev.open();
         syncs(&mut st, &[(s, Holding::Kept)]);
-        let rec = st.with_tx(|t| t.record_create([1; 32], &Tid::from_bytes([1; 24]))).unwrap();
+        let rec = st.with_tx(|t| t.record_create([1; 32], &[1; 32])).unwrap();
         (st, rec)
     };
     // the store after `ops` 0..n, reopened over its device

@@ -4,10 +4,10 @@
 
 use osis_base::copying::{cached, copying};
 use osis_base::{Clock, ManualClock, Mono, Tid, Time};
-use osis_crypto::{KeyActor, SeededRng, Secret32};
+use osis_crypto::SeededRng;
 use osis_engine::Engine;
 use osis_proto::limits::{MAX_MESSAGE, NO_RECORD_ID, REPLY_BUDGET, SMALL_REPLY, TOP_BIT};
-use osis_proto::{Code, FrameDecoder, Hello, Msg, OFFSET_REPORT_MS, Prover, Pull, PullReply, encode_frame};
+use osis_proto::{Code, FrameDecoder, Hello, Msg, OFFSET_REPORT_MS, Pull, PullReply, encode_frame};
 use osis_store::{MemoryBackend, MemoryRoot};
 use osis_sync::session::{Close, Incoming, PINGS, STALL_TIMEOUT_MS, DIAL_TIMEOUT_MS, Owes, Session, Sessions, To};
 use osis_sync::types::Cx;
@@ -32,10 +32,6 @@ struct End {
 impl End {
     fn cx(&mut self) -> Cx<'_> {
         Cx { engine: &mut self.engine, store: &mut self.store, now: self.now, mono: Mono(self.now.0), rng: &mut self.rng, out: &mut self.out }
-    }
-
-    fn node(&self) -> Option<Tid> {
-        Some(self.engine.tid())
     }
 }
 
@@ -133,11 +129,6 @@ fn listener_with_scripted_dialer() -> (End, End, Session, Hello) {
     (d, l, ls, h.expect("listener hello"))
 }
 
-/// A link key's prover.
-fn link_key(seed: u8) -> Prover {
-    Prover { key: KeyActor::from_seed(&Secret32::from_bytes([seed; 32])), record: None }
-}
-
 /// A push of a few bytes.
 fn small_push() -> Msg {
     Msg::Units { kind: osis_proto::UnitsKind::Size, n: 0, round: 1, units: Vec::new(), more: false, at: None }
@@ -151,11 +142,10 @@ fn pull_reply(id: u32) -> Msg {
     Msg::PullReply(Box::new(PullReply { id, events: Vec::new(), cursor: None, whole: true, trimmed: false, more: false, report: false, joins: Vec::new() }))
 }
 
-/// A pair past Hello, proofs and pings: nothing out on either side.
+/// A pair past Hello and pings: nothing out on either side.
 fn quiet_pair() -> Pair {
     let mut p = Pair::new();
     p.flow();
-    assert!(p.ds.proofs_done() && p.ls.proofs_done());
     assert_eq!(p.ds.deadline(), None, "nothing out");
     p
 }
@@ -182,12 +172,11 @@ fn hello_first() {
 // so neither side proves anything; its client-port requests and their answers, and Notifies,
 // go to the port.
 #[test]
-fn a_client_connection_proves_nothing() {
+fn a_client_connection_begins_no_exchange() {
     let mut p = Pair::new();
     p.ds.client();
     p.flow();
-    assert!(!p.ds.proofs_done() && !p.ls.proofs_done());
-    assert!(p.ds.acted_for().is_none() && p.ls.proven().is_empty());
+    assert!(p.d_in.is_empty() && p.l_in.is_empty(), "no Hello of its peer's is told, so nobody is sought");
     let id = p.ds.request(To::Port, Msg::Call { id: 0, max_reply: SMALL_REPLY as u64, method: 0, args: Vec::new() });
     p.flow();
     let Some(Incoming::Request(rid, m)) = p.l_in.pop() else { panic!("no request: {:?}", p.l_in) };
@@ -252,69 +241,6 @@ fn malformed_messages() {
     assert!(ins.is_empty());
     let (_, ms) = frames(&ls.take_bytes(), false);
     assert_eq!(ms, [Msg::Error { id: 5, code: Code::MALFORMED }, Msg::Error { id: 6, code: Code::UNSUPPORTED }, Msg::Error { id: 0, code: Code::MALFORMED }]);
-}
-
-// spec/sync-opens.md §2 (Proof), §1 (Policy): by default the dialer proves first,
-// after the listener's Hello, and the listener answers with its own proofs, to a dialer it holds
-// nothing of too; both report Proved, each having judged the other's node.
-#[test]
-fn strangers_prove_to_each_other() {
-    let mut p = Pair::new();
-    p.flow();
-    assert!(matches!(p.l_in.as_slice(), [Incoming::Proved]), "{:?}", p.l_in);
-    assert!(matches!(p.d_in.as_slice(), [Incoming::Proved]), "{:?}", p.d_in);
-    assert_eq!(p.ls.proven().node, p.d.node(), "the dialer's node");
-    assert_eq!(p.ds.proven().node, p.l.node(), "the listener's node");
-    for (by, at, node) in [(&p.ds, &p.ls, p.d.node()), (&p.ls, &p.ds, p.l.node())] {
-        assert!(node.is_some());
-        assert_eq!(Some(&at.proven().keys), by.acted_for(), "judged by the key actors it proved");
-    }
-}
-
-// spec/wire.md §11.2 (Prove): a verifier checks proofs in order and stops at the first that does
-// not verify: those before it stand, whether this node knows their things or not.
-#[test]
-fn proofs_stop_at_the_first_bad() {
-    let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
-    let b = *ls.binding().expect("binding");
-    let good = link_key(1).sign(false, &b.listener_challenge, &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-    let bad = link_key(2).sign(false, &[0; 32], &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-    let after = link_key(3).sign(false, &b.listener_challenge, &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-    let wrong_side = link_key(4).sign(true, &b.listener_challenge, &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-    ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![good.clone(), bad, after] }), &mut l.cx()).expect("kept");
-    assert_eq!(ls.proven().keys.iter().copied().collect::<Vec<_>>(), [good.key.id()]);
-    let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
-    ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![wrong_side] }), &mut l.cx()).expect("kept");
-    assert!(ls.proven().is_empty(), "a proof made as the listener proves nothing from the dialer");
-}
-
-// spec/sync-opens.md §2 Proof, spec/wire.md §11.2 (Prove): either side proves again on a connection,
-// over the verifier's challenge; what it proves takes the place of what it signed before, and the answer
-// carries nothing. A listener that has not answered the dialer's first is refused.
-#[test]
-fn either_side_proves_again() {
-    let prove = |id, proofs| frame(&Msg::Prove { id, proofs });
-    let answered = |s: &mut Session| frames(&s.take_bytes(), false).1;
-    let mut p = quiet_pair();
-    let b = *p.ds.binding().expect("binding");
-    let by = |seed, by_listener, challenge: &[u8; 32]| link_key(seed).sign(by_listener, challenge, &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-    let (one, two) = (by(1, false, &b.listener_challenge), by(2, false, &b.listener_challenge));
-    let (theirs, forged) = (by(3, true, &b.dialer_challenge), by(4, false, &b.dialer_challenge));
-    let keys = |s: &Session| s.proven().keys.iter().copied().collect::<Vec<_>>();
-    for (id, x) in [(1_000, &one), (1_001, &two)] {
-        let ins = p.ls.receive(&prove(id, vec![x.clone()]), &mut p.l.cx()).expect("kept");
-        assert!(matches!(ins[..], [osis_sync::session::Incoming::Proved]));
-        assert_eq!(answered(&mut p.ls), [Msg::Proved { id, proofs: Vec::new() }]);
-        assert_eq!(keys(&p.ls), [x.key.id()]);
-    }
-    p.ds.receive(&prove(1_002, vec![theirs.clone(), forged]), &mut p.d.cx()).expect("kept");
-    assert_eq!(keys(&p.ds), [theirs.key.id()]);
-    let mut p = Pair::new();
-    p.ds.take_bytes();
-    p.ds.receive(&encode_frame(&Hello::new(T0.0, [3; 32]).encode()), &mut p.d.cx()).expect("hello");
-    p.ds.take_bytes();
-    assert!(p.ds.receive(&prove(6, vec![theirs]), &mut p.d.cx()).expect("kept").is_empty());
-    assert_eq!(answered(&mut p.ds), [Msg::Error { id: 6, code: Code::MALFORMED }]);
 }
 
 // spec/wire.md §11.1-§11.2 (ids): requests get nonzero ids not in use; the shared set's and the
@@ -411,7 +337,7 @@ fn routing_by_kind() {
     assert_eq!(Incoming::Push(Msg::Unsub { id: 1, sub_id: 2 }).to(), None);
     assert_eq!(Incoming::Push(small_push()).to(), Some(To::Opens));
     assert_eq!(Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(vec![1]).expect("cursor") }).to(), Some(To::Streams));
-    assert_eq!(Incoming::Proved.to(), Some(To::Opens));
+    assert_eq!(Incoming::Greeted.to(), Some(To::Opens));
 }
 
 // promise: peer-word-bounded
