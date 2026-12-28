@@ -156,6 +156,7 @@ impl Wants {
     /// Role entry `b` of S was given and is not taken, as these grants lack a write.
     pub(super) fn refuse(&mut self, s: Unit, b: BlobId, lacks: Lacks) {
         self.unrefuse(&(s, b));
+        #[cfg(debug_assertions)]
         osis_base::trace::note(|| format!("streams: role commit in {b:?} of {s:?} refused, lacking {lacks:?}"));
         for g in &lacks {
             self.by_grant.entry(*g).or_default().insert((s, b));
@@ -272,6 +273,7 @@ impl Streams {
         }
         for g in ctx.ground.grants_written(&mut self.wants.grants) {
             for k in self.wants.by_grant.get(&g).cloned().unwrap_or_default() {
+                #[cfg(debug_assertions)]
                 osis_base::trace::note(|| format!("streams: {k:?} wanted again, {g:?} written"));
                 self.wants.unrefuse(&k);
                 self.wants.retry.insert(k);

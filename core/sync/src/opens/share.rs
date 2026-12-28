@@ -964,6 +964,7 @@ impl Opens {
         if was == now {
             return;
         }
+        #[cfg(debug_assertions)]
         osis_base::trace::note(|| format!("opens: {s:?} on {conn:?}: {was:?} -> {now:?}"));
         self.dirty(rid).members.insert(s);
         self.weigh(rid, s, moved);
