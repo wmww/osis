@@ -1009,6 +1009,29 @@ fn two_naming_a_unit_for_each_others_sake_come_to_rest() {
     }
 }
 
+// §4 Statements: node 1 names an actor's unit only as node 0 does. Node 0 lets it go and names it anew, as node 1's word
+// that it names it no more is on its way: the answer to that word takes nothing from what node 0 named since.
+#[test]
+fn a_unit_named_anew_as_the_peer_lets_it_go_is_shared_at_both() {
+    let (x, m) = (t(1), t(9));
+    let mut w = Nodes::new(2);
+    w.reads(0, 1, 1);
+    w.nodes[1].facts.strongs.remove(&x);
+    w.nodes[0].facts.actors.insert(m, [x].into());
+    w.nodes[1].facts.actors.insert(m, [t(2)].into());
+    let c = w.connect(0, 1);
+    assert_eq!(w.both(0, 1), [Unit::permissions(m)]);
+    w.nodes[0].facts.actors.remove(&m);
+    w.nodes[0].settle();
+    while w.deliver(0, 1, c.0, c.1) {}
+    w.nodes[1].settle();
+    w.nodes[0].facts.actors.insert(m, [x].into());
+    w.nodes[0].settle();
+    while w.deliver(0, 1, c.0, c.1) {}
+    w.run();
+    assert_eq!(w.both(0, 1), [Unit::permissions(m)]);
+}
+
 // §4 Wanted: what this node wants is pulled from whoever repeats the name it was told and says it holds it, and served to
 // none but whom the roster gives a role; an actor's unit is served to anyone
 #[test]

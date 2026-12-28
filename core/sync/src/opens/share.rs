@@ -887,10 +887,15 @@ impl Opens {
             }
             let s = unit_of(kind, t);
             self.stamps.peers.wrote(&s, true);
+            // Invariant: what this side named no more was shared no more as it said so. If it is shared again, the peer
+            // named it since, which the answer to the earlier word does not speak of
+            if n.class.is_none() {
+                continue;
+            }
             let class = theirs.iter().find(|x| x.unit == n.unit || kind < 2 && x.class == Some(SourceClass::Wanted)).and_then(|x| x.class);
             let own = self.own(rid, &s);
             let now = own.zip(class).filter(|(o, c)| fits(&s, *o, *c)).map(|(own, class)| Member { class, own });
-            if kind < 2 && n.class.is_some() && own.is_some() && now.is_none() && class.is_none()
+            if kind < 2 && own.is_some() && now.is_none() && class.is_none()
                 && let Some(c) = self.conns.get_mut(&conn)
             {
                 c.show.refused(t);
