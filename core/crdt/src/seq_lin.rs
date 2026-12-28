@@ -491,20 +491,6 @@ impl Placement {
         out
     }
 
-    /// The last visible node before position `i`.
-    pub(crate) fn shown_before(&self, i: usize) -> Option<&Row> {
-        let (k, o) = self.locate(i).unwrap_or((self.order.len(), 0));
-        let here = match self.order.get(k) {
-            Some(b) if o > 0 => self.block(*b).get(..o).unwrap_or_default(),
-            _ => &[],
-        };
-        here.iter().rev().find(|r| r.shown).or_else(|| {
-            let before = self.order.get(..k).unwrap_or_default();
-            let b = before.iter().rev().find(|b| self.blocks.get(**b).is_some_and(|x| x.shown > 0))?;
-            self.block(*b).iter().rev().find(|r| r.shown)
-        })
-    }
-
     /// Position of the first row of block `b`.
     fn base(&self, b: usize) -> usize {
         self.order.iter().take_while(|x| **x != b).map(|x| self.n_of(*x)).sum()

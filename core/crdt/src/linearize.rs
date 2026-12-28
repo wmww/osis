@@ -228,7 +228,7 @@ pub(crate) fn place_idx(elems: &Elems) -> Placed<'_> {
 }
 
 /// Places the elements of a sequence (§6), by dot.
-#[cfg(any(test, fuzzing))]
+#[cfg(test)]
 pub(crate) fn place(elems: &Elems, text: bool) -> crate::seq_lin::Placement {
     crate::seq_lin::Placement::of(&place_idx(elems), text)
 }

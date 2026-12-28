@@ -45,7 +45,6 @@
 - **Text deletes by a flag, lists by resetting the element.** Text content never changes, so clearing the flag restores it. A list element's content merges, and a flag would hide newer nested writes from nodes that started from a snapshot.
 - **Order comes from valid writes only.** An element anchored at an invalid one lands at the end. Keeping the invalid one as a hidden anchor let a revoked writer keep steering the order.
 - A move writes positions only for the moved range's roots. A cycle of moves is broken by demoting the oldest, the one the other movers did not know about.
-- **Paste of cut text** (`Op` in `ops.rs`; no API yet) brings back the elements a cut deleted: a move of their slice, then an undelete. It applies only where they still lie in the placement order in the clipboard's order with no visible element between them; else the text is inserted anew.
 - **Sibling keys**: undoing a move carries the restored write's old key, so the element returns exactly where it was.
 - Siblings sort newest first, so a newer insert lands nearer its anchor.
 

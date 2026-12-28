@@ -1452,7 +1452,7 @@ pub(crate) fn attach_ops(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
         // ops by index; an edit (resolved around its change when the read there matches its
         // base); anything inside an element at an index (never paged apart from its sequence)
         let k = op.path.iter().position(|s| matches!(s, PathSeg::Index(_)));
-        let by_index = k.is_some() || matches!(op.op, Op::Insert { .. } | Op::Delete { .. } | Op::Move { .. } | Op::Paste { .. } | Op::Edit { .. });
+        let by_index = k.is_some() || matches!(op.op, Op::Insert { .. } | Op::Delete { .. } | Op::Move { .. } | Op::Edit { .. });
         if !by_index {
             return Ok(false);
         }

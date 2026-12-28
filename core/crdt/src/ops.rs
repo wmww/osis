@@ -130,10 +130,6 @@ pub enum Op {
     /// Sequence move of `len` visible elements from `at` so the range starts at index `to` of the
     /// sequence without it (§5.7).
     Move { at: usize, len: usize, to: usize },
-    /// Text paste of cut elements `dots` (`cut_dots`) at visible index `at` of the text without
-    /// them: a move plus an undelete (§5.7 paste; no API yet: issues/api-deferred.md). Fails
-    /// when the clipboard no longer matches (the caller inserts).
-    Paste { dots: Vec<Dot>, at: usize },
     /// Sequence edit from `base` to `new` (`diff_values`), rebased onto the current sequence by
     /// matching `base` to its read (notes/api.md `edit`).
     Edit { base: Value, new: Value },
@@ -630,7 +626,7 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
                 .ok_or(Error::Mismatch("inc needs a counter, max or min"))?;
             Ok(Some(contribution(w, kind, a.clone())))
         }
-        Op::Insert { .. } | Op::Delete { .. } | Op::Move { .. } | Op::Paste { .. } | Op::Edit { .. } | Op::InsertAfter { .. } | Op::DeleteDots { .. } => {
+        Op::Insert { .. } | Op::Delete { .. } | Op::Move { .. } | Op::Edit { .. } | Op::InsertAfter { .. } | Op::DeleteDots { .. } => {
             let text = seq_text(view, op)?;
             let slot = present_slot(cur, if text { Encoding::Text } else { Encoding::List });
             let s = match slot.as_deref() {

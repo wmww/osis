@@ -1,5 +1,5 @@
 //! Sequence ops (spec/crdt.md §5.7 Ops, Undo; §4.5 net effect): creation runs, delete, move,
-//! paste (move + undelete), list element edits, undo. Index paths resolve against local state
+//! list element edits, undo. Index paths resolve against local state
 //! and never go on the wire.
 
 use crate::error::Error;
@@ -90,11 +90,6 @@ fn range_of(l: &Lin, vis: &Vis, at: usize, len: usize) -> Result<Range<usize>, E
     Ok(i0..i1 + 1)
 }
 
-/// First dots of the nodes in `r`.
-fn dots_of(p: &Placement, r: Range<usize>) -> Vec<Dot> {
-    p.rows(r.clone()).map(|r| r.dot.clone()).collect()
-}
-
 fn position(w: &mut Writer, a: Anchor) -> SeqElem {
     SeqElem { pos: vec![(w.fresh(), a, None)], ..SeqElem::bare() }
 }
@@ -145,20 +140,6 @@ fn move_writes(w: &mut Writer, p: &Placement, range: Range<usize>, pred: Anchor,
         anchor = Anchor::Dot(nth(&l.dot, l.span - 1));
     }
     out
-}
-
-/// The visible element before node `i` in placement order, or HEAD.
-fn pred_of(p: &Placement, i: usize) -> Anchor {
-    p.shown_before(i).map_or(Anchor::Head, |r| Anchor::Dot(r.dot.clone()))
-}
-
-/// The dots a cut of `len` visible elements from `at` removes and a paste restores: the visible
-/// ones (the clipboard text). A client would remember them beside the clipboard (issues/api-deferred.md).
-pub fn cut_dots(state: &Fragment, at: usize, len: usize) -> Result<Vec<Dot>, Error> {
-    let crate::state::SlotRef::Frag(Fragment::Seq(s)) = state.chosen_slot() else { return Err(Error::Mismatch("not a sequence")) };
-    let vis = visible(s);
-    let end = at.checked_add(len).filter(|e| *e <= vis.len()).ok_or(Error::Mismatch("range out of range"))?;
-    Ok(vis.iter().skip(at).take(end - at).cloned().collect())
 }
 
 /// Sequence op against present state `s` (§5.7 Ops); `None` if a no-op.
@@ -227,33 +208,6 @@ pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&dyn SeqRead>, v
             let dest = anchor_outside(&vis, range.clone(), *to)?;
             let pred = anchor_after(&vis, *at)?;
             *out.elems_mut() = move_writes(w, p, range, pred, dest, &|d| s.holding(d).is_some_and(|e| !e.pos.is_empty()));
-        }
-        Op::Paste { dots, at } => {
-            if !text {
-                return Err(Error::Mismatch("paste is a text op"));
-            }
-            let held = |d: &Dot| s.rec(d).is_some_and(|e| e.held_char().is_some());
-            let vis = visible(s);
-            let p = &vis.0.p;
-            let idx: Vec<usize> = dots.iter().filter_map(|d| vis.0.index(d)).collect();
-            // the clipboard's dots held, in its order in the placement, with no other visible
-            // text between them: the paste reads as its text
-            let clip: HashSet<&Dot> = dots.iter().collect();
-            let other_text = |r: &[Dot]| r.iter().any(|d| !clip.contains(d) && s.rec(d).is_some_and(|e| is_visible(e, text)));
-            let (i0, i1) = match (idx.first(), idx.last()) {
-                (Some(&i0), Some(&i1)) if dots.iter().all(held) && idx.len() == dots.len() && idx.is_sorted_by(|a, b| a < b) && !other_text(&dots_of(p, i0..i1 + 1)) => (i0, i1),
-                _ => return Err(Error::Mismatch("the clipboard no longer matches")),
-            };
-            let dest = anchor_outside(&vis, i0..i1 + 1, *at)?;
-            let pred = pred_of(p, i0);
-            *out.elems_mut() = move_writes(w, p, i0..i1 + 1, pred, dest, &|d| s.holding(d).is_some_and(|e| !e.pos.is_empty()));
-            let d = w.delta_stamp();
-            for dot in dots {
-                let c = s.rec(dot).and_then(|e| e.held_char().map(|x| x.0));
-                let el = out.elems_mut().entry(dot.clone()).or_insert_with(SeqElem::bare);
-                el.deleted = Some((d.clone(), false));
-                el.undel = c;
-            }
         }
         Op::Edit { base, new } => return crate::seq_diff::edit(w, s, view, base, new),
         _ => return Err(Error::Mismatch("not a sequence op")),

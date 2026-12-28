@@ -20,8 +20,7 @@ use crate::delta::DeltaBuilder;
 use crate::codec::{decode_delta, decode_snapshot, encode_delta, encode_snapshot};
 use crate::fragment::Fragment;
 use crate::ops::{Op, PathOp, PathSeg, Writer};
-use crate::seq::SeqContent;
-use crate::stamp::{CounterRange, Dot, Interner, Source};
+use crate::stamp::{CounterRange, Interner, Source};
 use crate::testutil::{Pager, TyView, check_lin, frag, mapply, partial_follow, sess, source, ts, value};
 use crate::undo::{Undone, undo};
 use crate::wire::{Delta, DeltaCtx, DeltaKind, Snapshot};
@@ -74,9 +73,9 @@ pub enum LocalOp {
     Insert { at: u16, item: u8 },
     Delete { at: u16, len: u8 },
     Move { at: u16, len: u8, to: u16 },
-    /// Text: a paste of the `run`-th run of deleted chars (adjacent in placement order) at `at`;
-    /// a list: a nested field set of the item at `run`.
-    Paste { run: u8, at: u16 },
+    /// A list: a nested field set (field and value by `set`) of the item at `item`; a text: an
+    /// insert.
+    Nested { item: u8, set: u16 },
     /// An edit (notes/api.md `edit`) from the read, or (`stale`, first op only) from the
     /// replica's read before its last commit, to it with a splice at `at`.
     Edit { at: u16, del: u8, item: u8, stale: bool },
@@ -135,8 +134,6 @@ struct World {
     log: Vec<Commit>,
     clock: u64,
     fresh: u64,
-    /// Dots pasted by the commit being resolved.
-    pasted: std::cell::RefCell<BTreeSet<Dot>>,
     stats: Stats,
 }
 
@@ -146,7 +143,7 @@ pub fn replay(s: &Script) -> Stats {
     let reps = (0..REPLICAS)
         .map(|i| Rep { st: Fragment::default(), ms: None, tracked: true, whole: true, seen: BTreeSet::new(), msrc: MSource::session(i as u8 + 1, 0), lo: 1, stale: None, last: None })
         .collect();
-    let mut w = World { list: s.list, view: TyView(ty.clone()), ty, reps, log: Vec::new(), clock: 0, fresh: 0, pasted: Default::default(), stats: Stats::default() };
+    let mut w = World { list: s.list, view: TyView(ty.clone()), ty, reps, log: Vec::new(), clock: 0, fresh: 0, stats: Stats::default() };
     for st in s.steps.iter().take(MAX_STEPS) {
         w.step(st);
     }
@@ -162,7 +159,7 @@ pub fn random_script(r: &mut Rng, steps: usize) -> Script {
         0 | 1 => LocalOp::Insert { at: w(r), item: b(r) },
         2 => LocalOp::Delete { at: w(r), len: b(r) },
         3 => LocalOp::Move { at: w(r), len: b(r), to: w(r) },
-        4 => LocalOp::Paste { run: b(r), at: w(r) },
+        4 => LocalOp::Nested { item: b(r), set: w(r) },
         5 | 6 => LocalOp::Edit { at: w(r), del: b(r), item: b(r), stale: r.chance(1, 4) },
         _ => LocalOp::Set { item: b(r) },
     };
@@ -252,30 +249,6 @@ fn joined_items(list: bool, it: &[Value]) -> Value {
     }
 }
 
-/// Runs of deleted chars, adjacent in placement order (what a paste of cut text restores).
-fn deleted_runs(st: &Fragment) -> Vec<Vec<Dot>> {
-    let Fragment::Seq(sq) = st else { return Vec::new() };
-    let mut runs: Vec<Vec<Dot>> = vec![vec![]];
-    for d in crate::linearize::place(sq.elems(), sq.text).iter().map(|r| r.dot.clone()) {
-        let Some(e) = crate::seq_span::Recs::elem(sq.elems(), &d) else { continue };
-        match (e.deletes(), &e.content) {
-            (true, SeqContent::Char(_)) => runs.last_mut().into_iter().for_each(|x| x.push(d.clone())),
-            (true, _) => {}
-            _ => runs.push(vec![]),
-        }
-    }
-    runs.retain(|x| !x.is_empty());
-    runs
-}
-
-fn char_of(st: &Fragment, d: &Dot) -> Option<Value> {
-    let Fragment::Seq(sq) = st else { return None };
-    match crate::seq_span::Recs::elem(sq.elems(), d)?.content {
-        SeqContent::Char(c) => Some(Value::Str(c.into())),
-        _ => None,
-    }
-}
-
 fn wrap(x: usize, n: usize) -> usize {
     if n == 0 { 0 } else { x % n }
 }
@@ -347,12 +320,11 @@ impl World {
                 m.splice(to..to, x);
                 plain(Op::Move { at, len, to })
             }
-            LocalOp::Paste { run, at } if self.list => {
-                // a nested field set of an item
-                let i = wrap(run.into(), n);
+            LocalOp::Nested { item, set } if self.list => {
+                let i = wrap(item.into(), n);
                 let x = m.get_mut(i)?;
-                let f = 1 + u64::from(at % 2);
-                let v = Value::Int(i64::from(at >> 1) % 5);
+                let f = 1 + u64::from(set % 2);
+                let v = Value::Int(i64::from(set >> 1) % 5);
                 match x {
                     Value::Map(kv) => {
                         kv.insert(Value::Int(f as i64), v.clone());
@@ -361,20 +333,7 @@ impl World {
                 }
                 Some(PathOp { path: vec![PathSeg::Index(i), PathSeg::Field(f)], op: Op::Set(v) })
             }
-            LocalOp::Paste { run, at } => {
-                // a run pasted once in this commit is visible again: not pasted twice
-                let mut runs = deleted_runs(st);
-                runs.retain(|x| !x.iter().any(|d| self.pasted.borrow().contains(d)));
-                if runs.is_empty() {
-                    return None;
-                }
-                let dots = runs.swap_remove(wrap(run.into(), runs.len()));
-                self.pasted.borrow_mut().extend(dots.iter().cloned());
-                let at = wrap(at.into(), n + 1);
-                let cs: Vec<Value> = dots.iter().filter_map(|d| char_of(st, d)).collect();
-                m.splice(at..at, cs);
-                plain(Op::Paste { dots, at })
-            }
+            LocalOp::Nested { item, set } => self.resolve(&LocalOp::Insert { at: set, item }, first, m, st, stale, known),
             LocalOp::Edit { at, del, item, stale: s } => {
                 let base = match stale {
                     Some(v) if s && first => {
@@ -533,7 +492,6 @@ impl World {
         // below newer siblings an insert lands after their subtrees (§6.1), not at its index
         let mut known = skew == 0;
         let mut pops = Vec::new();
-        self.pasted.borrow_mut().clear();
         for (j, o) in ops.iter().take(MAX_OPS).enumerate() {
             let o = match o {
                 // below stamps already there: inserts only (§2.2's clock rule, checked by `DeltaBuilder`)
@@ -550,7 +508,7 @@ impl World {
         // a move where concurrent moves closed cycles (§6.2: broken by demotion) may re-place
         // the elements of a broken cycle too
         let cyc = st.seq_place().map(|p| p.top().cyc).unwrap_or_default();
-        known &= cyc.is_empty() || !pops.iter().any(|o| matches!(o.op, Op::Move { .. } | Op::Paste { .. }));
+        known &= cyc.is_empty() || !pops.iter().any(|o| matches!(o.op, Op::Move { .. }));
         let now = self.now();
         let (t, src, lo) = if skew > 0 {
             self.fresh += 1;

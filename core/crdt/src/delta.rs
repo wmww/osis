@@ -41,7 +41,7 @@ pub fn out_of_profile<V: View>(op: &PathOp, view: &V) -> bool {
             let item_at = if at <= MAX_VALUE_DEPTH && is_text(view, &op.path) { at } else { at + 1 };
             items.iter().any(|v| bad(v, item_at))
         }
-        Op::RemoveAspect | Op::Delete { .. } | Op::Move { .. } | Op::Paste { .. } | Op::DeleteDots { .. } => at > MAX_VALUE_DEPTH,
+        Op::RemoveAspect | Op::Delete { .. } | Op::Move { .. } | Op::DeleteDots { .. } => at > MAX_VALUE_DEPTH,
     }
 }
 
@@ -123,7 +123,7 @@ fn seq_point(path: &[PathSeg], op: &crate::ops::Op) -> Option<(usize, bool)> {
             PathSeg::Key(_) => return None,
         }
     }
-    matches!(op, Op::Insert { .. } | Op::Delete { .. } | Op::Move { .. } | Op::Paste { .. } | Op::Edit { .. }).then_some((path.len(), false))
+    matches!(op, Op::Insert { .. } | Op::Delete { .. } | Op::Move { .. } | Op::Edit { .. }).then_some((path.len(), false))
 }
 
 /// The fragment of `f` at a sequence point and the reset from above there, as `resolve` reaches

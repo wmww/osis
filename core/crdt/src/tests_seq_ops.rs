@@ -1,4 +1,4 @@
-//! Sequence ops, net effect, undo, cut/paste, diff and `edit` (spec/crdt.md §4.5, §5.7, §9, spec/history.md §14).
+//! Sequence ops, net effect, undo, diff and `edit` (spec/crdt.md §4.5, §5.7, §9, spec/history.md §14).
 
 use crate::delta::DeltaBuilder;
 use crate::fragment::Fragment;
@@ -117,8 +117,8 @@ fn op(o: Op) -> PathOp {
 }
 
 /// A random text op against the current read of length `n`.
-fn random_text_op(r: &mut Rng, n: usize, st: &Fragment) -> Op {
-    match r.below(7) {
+fn random_text_op(r: &mut Rng, n: usize) -> Op {
+    match r.below(6) {
         0 | 1 => Op::Insert { at: r.below(n + 1), items: vec![s(&(crdt_model::r#gen::random_text(r, 3) + "z"))] },
         2 if n > 0 => {
             let at = r.below(n);
@@ -130,31 +130,12 @@ fn random_text_op(r: &mut Rng, n: usize, st: &Fragment) -> Op {
             Op::Move { at, len, to: r.below(n - len + 1) }
         }
         5 => Op::Set(s(&crdt_model::r#gen::random_text(r, 6))),
-        6 => {
-            // paste a run of cut (deleted) text, adjacent in placement order
-            let Fragment::Seq(sq) = st else { return Op::Insert { at: 0, items: vec![s("a")] } };
-            let mut runs: Vec<Vec<crate::Dot>> = vec![vec![]];
-            for d in crate::linearize::place(sq.elems(), sq.text).iter().map(|r| r.dot.clone()) {
-                let e = crate::seq_span::Recs::elem(sq.elems(), &d).unwrap();
-                match (e.flag(), &e.content) {
-                    (true, crate::seq::SeqContent::Char(_)) => runs.last_mut().unwrap().push(d),
-                    (true, _) => {}
-                    _ => runs.push(vec![]),
-                }
-            }
-            runs.retain(|x| !x.is_empty());
-            if runs.is_empty() {
-                return Op::Insert { at: 0, items: vec![s("b")] };
-            }
-            let dots = runs.swap_remove(r.below(runs.len()));
-            Op::Paste { dots, at: r.below(n + 1) }
-        }
         _ => Op::Insert { at: 0, items: vec![s("a")] },
     }
 }
 
-/// What `o` does to a plain string (the sequential model); `st` is the state it applies to.
-fn apply_text(model: &mut Vec<char>, o: &Op, st: &Fragment) {
+/// What `o` does to a plain string (the sequential model).
+fn apply_text(model: &mut Vec<char>, o: &Op) {
     match o {
         Op::Insert { at, items } => {
             let cs: Vec<char> = items.iter().flat_map(|i| if let Value::Str(x) = i { x.chars().collect::<Vec<_>>() } else { vec![] }).collect();
@@ -166,11 +147,6 @@ fn apply_text(model: &mut Vec<char>, o: &Op, st: &Fragment) {
         Op::Move { at, len, to } => {
             let m: Vec<char> = model.drain(*at..*at + *len).collect();
             model.splice(*to..*to, m);
-        }
-        Op::Paste { dots, at } => {
-            let Fragment::Seq(sq) = st else { return };
-            let cs: Vec<char> = dots.iter().filter_map(|d| if let crate::seq::SeqContent::Char(c) = sq.elems()[d].content { Some(c) } else { None }).collect();
-            model.splice(*at..*at, cs);
         }
         Op::Set(Value::Str(x)) => *model = x.chars().collect(),
         _ => {}
@@ -192,7 +168,7 @@ proptest! {
         for k in 0..6u64 {
             for i in 0..2 {
                 let n = read_str(&reps[i].state).chars().count();
-                let o = random_text_op(&mut r, n, &reps[i].state);
+                let o = random_text_op(&mut r, n);
                 if !matches!(o, Op::Set(_)) && let Some((d, _, _)) = reps[i].commit(2 + 2 * k + i as u64, &[op(o)], &text_view()) {
                     reps[1 - i].state.join(d);
                 }
@@ -208,11 +184,11 @@ proptest! {
         let mut model: Vec<char> = read_str(&base).chars().collect();
         let mut ops = Vec::new();
         for _ in 0..8 {
-            let o = random_text_op(&mut r, model.len(), &base);
-            if matches!(o, Op::Paste { .. } | Op::Set(_)) {
+            let o = random_text_op(&mut r, model.len());
+            if matches!(o, Op::Set(_)) {
                 continue;
             }
-            apply_text(&mut model, &o, &base);
+            apply_text(&mut model, &o);
             ops.push(op(o));
         }
         a.commit(40, &ops, &text_view());
@@ -417,7 +393,7 @@ fn text_batch(a: &mut Replica, r: &mut Rng, fixed: Vec<Op>, each: usize, least: 
     let mut model: Vec<char> = read_str(&base).chars().collect();
     let (mut ops, mut kinds) = (Vec::new(), Vec::new());
     let mut push = |model: &mut Vec<char>, kind: usize, o: Op| {
-        apply_text(model, &o, &base);
+        apply_text(model, &o);
         ops.push(op(o));
         kinds.push(kind);
     };
@@ -555,24 +531,6 @@ fn list_edit_never_deletes_through_a_pair() {
         a.commit(4, &ops, &view);
         assert_eq!(a.state.read(), Some(Value::List(vec![item(7, 7), item(1, 5)])), "edit to {new:?}");
     }
-}
-
-/// §5.7 paste: the clipboard no longer matches when visible text lies inside its range.
-#[test]
-fn paste_refuses_a_range_with_visible_text() {
-    let mut a = Replica::new(1);
-    a.commit(1, &[op(Op::Set(s("abcdef")))], &text_view());
-    let dots = crate::cut_dots(&a.state, 1, 3).unwrap(); // "bcd"
-    a.commit(2, &[op(Op::Delete { at: 1, len: 3 })], &text_view());
-    // someone types inside the cut range (anchored at the hidden "c")
-    let mut b = a.fork(2);
-    let mut d = crate::seq::Seq::empty(true);
-    let st = crate::stamp::Stamp::new(ts(3 << 16), node(2), 1);
-    d.elems_mut().insert(st.dot.clone(), crate::seq::SeqElem { created: Some((st.clone(), crate::seq::Anchor::Dot(dots[1].clone()))), content: crate::seq::SeqContent::Char('X'), pos: vec![(st, crate::seq::Anchor::Dot(dots[1].clone()), None)], deleted: None, undel: None, span: 1, each: None });
-    b.state.join(Fragment::Seq(d));
-    assert_eq!(read_str(&b.state), "aXef");
-    let mut bt = DeltaBuilder::new(&b.state, Writer::new(ts(5 << 16), node(2), 2));
-    assert!(bt.apply(&op(Op::Paste { dots, at: 3 }), &text_view()).is_err());
 }
 
 /// §9 identity rule: a list diff keeps the dot of an element it edits (paired in order), so a
@@ -799,28 +757,6 @@ fn move_beside_broken_cycle_matches_model() {
     }
     // the corner: a move re-placing the cycle's elements reads unlike the same move on plain text
     assert!(replaced > 0, "no move re-placed the cycle");
-}
-
-/// §5.7 cut, paste: a paste of cut text moves the original elements back and undeletes them; one
-/// whose clipboard the state does not hold fails.
-#[test]
-fn cut_and_paste_keeps_identity() {
-    let mut a = Replica::new(1);
-    a.commit(1, &[op(Op::Set(s("one two three")))], &text_view());
-    let dots = crate::cut_dots(&a.state, 4, 4).unwrap(); // "two "
-    a.commit(2, &[op(Op::Delete { at: 4, len: 4 })], &text_view());
-    assert_eq!(read_str(&a.state), "one three");
-    a.commit(3, &[op(Op::Paste { dots: dots.clone(), at: 9 })], &text_view());
-    assert_eq!(read_str(&a.state), "one threetwo ");
-    // the pasted elements are the cut ones
-    let Fragment::Seq(sq) = &a.state else { panic!() };
-    let vis = visible(sq);
-    assert_eq!(vis.iter().skip(9).take(4).cloned().collect::<Vec<_>>(), dots);
-    // a paste whose clipboard no longer matches fails (the caller inserts instead)
-    let mut c = Replica::new(3);
-    c.commit(1, &[op(Op::Set(s("x")))], &text_view());
-    let mut bt = DeltaBuilder::new(&c.state, Writer::new(ts(5 << 16), node(3), c.lo));
-    assert!(bt.apply(&op(Op::Paste { dots, at: 0 }), &text_view()).is_err());
 }
 
 /// §5.7 Live: a list delete against a concurrent newer nested write: the element stays deleted on
@@ -1235,7 +1171,7 @@ fn resolved_ops_on_embedded_text_and_skew() {
     assert_eq!(after[ai + 1].0.src, node(5), "the newer sibling places first");
 }
 
-/// §5.7 Ops, §6, §8 (pages are joined independently), `seq_place`: ops by index (insert, delete, move, paste; two in one commit)
+/// §5.7 Ops, §6, §8 (pages are joined independently), `seq_place`: ops by index (insert, delete, move; two in one commit)
 /// on a sequence held in part as a node holds a paged one (records in pages, the placement's
 /// blocks and dot-map chunks loaded on a miss and the ops run again) write what they write on
 /// the whole state, loading part of it; so do an edit and a `Set`, and a read held in part
@@ -1257,17 +1193,13 @@ fn index_ops_on_partial_placement_match_whole() {
             let mut mk = |r: &mut Rng| -> Op {
                 let at = r.below(n.max(1));
                 let len = 1 + r.below((n.saturating_sub(at)).clamp(1, 6));
-                match r.below(if text { 4 } else { 3 }) {
+                match r.below(3) {
                     0 => Op::Insert { at: r.below(n + 1), items: vec![new_item(r, &ty, "pq")] },
                     1 => Op::Delete { at, len },
-                    2 => {
+                    _ => {
                         moves += 1;
                         Op::Move { at, len, to: r.below(n.saturating_sub(len) + 1) }
                     }
-                    _ => match crate::seq_ops::cut_dots(&st, at, len.min(n - at.min(n))) {
-                        Ok(dots) if !dots.is_empty() => Op::Paste { dots, at: r.below(n + 1) },
-                        _ => Op::Delete { at, len },
-                    },
                 }
             };
             let mut ops: Vec<Op> = (0..1 + r.below(2)).map(|_| mk(&mut r)).collect();
@@ -1586,29 +1518,6 @@ fn removed_anchor_goes_charless() {
         assert_eq!(f.read(), Some(s("hebllo")));
         assert_eq!(via_snapshot(f).read(), Some(s("hebllo")));
     }
-}
-
-/// §5.7 paste: a paste whose dots no longer lie in the placement in the clipboard's order fails
-/// (the caller inserts), so a paste reads as the clipboard's text. Here a paste re-anchors `d`
-/// (below `x`, outside the pasted slice) at `f`, before `q`.
-#[test]
-fn paste_out_of_clipboard_order_fails() {
-    let view = text_view();
-    let mut a = Replica::new(1);
-    a.commit(1, &[op(Op::Insert { at: 0, items: vec![s("xd")] })], &view);
-    a.commit(2, &[op(Op::Insert { at: 1, items: vec![s("cfq")] })], &view);
-    assert_eq!(read_str(&a.state), "xcfqd");
-    let xc = crate::cut_dots(&a.state, 0, 2).unwrap();
-    let qd = crate::cut_dots(&a.state, 3, 2).unwrap();
-    a.commit(3, &[op(Op::Delete { at: 3, len: 2 }), op(Op::Delete { at: 0, len: 2 })], &view);
-    assert_eq!(read_str(&a.state), "f");
-    // q goes from below f to HEAD, f to HEAD before it
-    a.commit(4, &[op(Op::Move { at: 0, len: 1, to: 0 })], &view);
-    // d hangs below x outside the slice: re-anchored at f, the visible element before x
-    a.commit(5, &[op(Op::Paste { dots: xc, at: 0 })], &view);
-    assert_eq!(read_str(&a.state), "xcf");
-    let mut b = DeltaBuilder::new(&a.state, Writer::new(ts(6 << 16), a.src.clone(), a.lo));
-    assert!(b.apply(&op(Op::Paste { dots: qd, at: 3 }), &view).is_err(), "d lies before q");
 }
 
 /// §5.7; notes/test-scale.md, Scale: a deleted list element stays as a dead record (a later

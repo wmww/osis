@@ -65,7 +65,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [read-alike] **Two implementations read any delta or snapshot alike, however its writer encoded it**: holds.
 - [join-laws] **Order, duplication and partial receipt do not matter** (§1): holds except reach-page-linked-twice.
 - [removal-final] **Removal is final** (§1): holds.
-- [crdt-ops] **Operations do what §5 says**: holds except seq-paste-index-row-start.
+- [crdt-ops] **Operations do what §5 says**: holds.
 
 ## Sync (spec/sync*.md)
 - [one-kind-of-node] **One kind of node** (spec/sync.md §2): holds.

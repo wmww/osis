@@ -416,7 +416,7 @@ form_enum!(Op, "op", {
     8 => Delete { at, len },
     9 => Move { at, len, to },
     10 => Edit { base, new },
-} refused Op::InsertAfter { .. } | Op::DeleteDots { .. } | Op::Paste { .. });
+} refused Op::InsertAfter { .. } | Op::DeleteDots { .. });
 form_enum!(WriteOp, "write op", {
     0 => Create(rec),
     1 => CreateActor(rec),

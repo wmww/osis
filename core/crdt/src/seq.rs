@@ -251,7 +251,7 @@ impl SeqElem {
             _ => if let SeqContent::Char(c) = self.content { Some((c, None)) } else { None },
         }
     }
-    /// A char the record holds for the element, shown or not (paste, undo): the winning write's
+    /// A char the record holds for the element, shown or not (undo): the winning write's
     /// first (an undelete's under a winning flag, else the creation's), else the other; with
     /// the write it is the value of, as `char_by`.
     pub(crate) fn held_char(&self) -> Option<(char, Option<&Stamp>)> {
