@@ -635,11 +635,21 @@ impl Unit {
             some(some(of.to_vec(), &|s| !out(s)), &trusted)
         };
         let mut on = vec![false; f.sets.len()];
-        let mut todo = vec![0];
-        while let Some(x) = todo.pop() {
-            if let Some(o) = on.get_mut(x).filter(|o| !**o) {
+        // (each stands after those it replaced; per set, at how many of these it is picked)
+        let mut picks = vec![0; f.sets.len()];
+        for (x, s) in f.sets.iter().enumerate() {
+            let come = s.of.iter().filter(|&&o| on.get(o) == Some(&true)).count();
+            // Invariant: where one is picked at a set and a rival of it at another, a join by replaced keys brings nobody along
+            if x > 0 && (come == 0 || picks.get(x) != Some(&come)) {
+                continue;
+            }
+            if let Some(o) = on.get_mut(x) {
                 *o = true;
-                todo.extend(f.sets.get(x).into_iter().flat_map(|s| &s.next).flat_map(|l| pick(l)));
+            }
+            for y in s.next.iter().flat_map(|l| pick(l)) {
+                if let Some(n) = picks.get_mut(y) {
+                    *n += 1;
+                }
             }
         }
         let way = Way::new(f, on);

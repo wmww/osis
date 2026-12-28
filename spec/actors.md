@@ -46,6 +46,8 @@ Of the rivals that replace a set, a node picks:
 2. of these, the ones in its trust set, where there are any;
 3. else all.
 
+It goes by a succession only where it picks it at each set, of those it has come to, that this one replaces.
+
 - The **trust set** (spec/validity.md §5.1) holds, beside takings, the successions a node goes by at the end of each batch, and no others. So of rivals a node goes by what it had first, and by both where they came in one batch.
 - Where things have roles on each other, 1 may turn on itself: a rival left out by it a second time within one batch stays out until the next.
 

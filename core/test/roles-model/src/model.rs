@@ -308,10 +308,12 @@ impl<'a> Model<'a> {
                 u.sets.push(KeyedSet { by: Some(c), names, keys: *keys, lower, of: of.into_iter().collect() });
             }
         }
-        let mut todo = vec![0];
-        while let Some(x) = todo.pop() {
-            if u.on.insert(x) {
-                todo.extend(self.pick(&u, x, true).into_iter().chain(self.pick(&u, x, false)));
+        // (what a set replaced stands before it)
+        u.on.insert(0);
+        for y in 1..u.sets.len() {
+            let come: Vec<usize> = u.sets[y].of.iter().copied().filter(|x| u.on.contains(x)).collect();
+            if !come.is_empty() && come.iter().all(|&x| self.pick(&u, x, u.sets[y].lower).contains(&y)) {
+                u.on.insert(y);
             }
         }
         u

@@ -73,8 +73,8 @@ fn ends(p: &Perm) -> Vec<BTreeSet<CommitId>> {
     LEVELS.iter().map(|&l| p.actors().ends(&f(), l).into_iter().map(|x| x.0).collect()).collect()
 }
 
-/// What goes wrong in world `i`, if anything (`moves`: with what moves a node that held the honest ones); and whether a new node saw a fork.
-fn one(i: u64, moves: bool, build: &dyn Fn(&[Succession]) -> Vec<Succession>) -> (Option<&'static str>, bool) {
+/// What goes wrong in world `i`, if anything; and whether a new node saw a fork.
+fn one(i: u64, build: &dyn Fn(&[Succession]) -> Vec<Succession>) -> (Option<&'static str>, bool) {
     let mut w = World { rng: Rng::thread(0xa3e, i as usize), all: vec![], keys: 0, build };
     let mut p = start();
     let honest = 2 + w.rng.below(6);
@@ -116,7 +116,7 @@ fn one(i: u64, moves: bool, build: &dyn Fn(&[Succession]) -> Vec<Succession>) ->
     if ends(&p).iter().zip(&had).any(|(now, had)| now.intersection(&ours).any(|s| !had.contains(s))) {
         return (Some("a replaced set is current again"), false);
     }
-    if moves && !held.iter().any(|k| now.contains(k)) && current(&p) != was {
+    if !held.iter().any(|k| now.contains(k)) && current(&p) != was {
         return (Some("replaced keys move a node"), false);
     }
     // one that hears all at once goes by both, and says so
@@ -133,25 +133,17 @@ fn one(i: u64, moves: bool, build: &dyn Fn(&[Succession]) -> Vec<Succession>) ->
     (None, fork)
 }
 
-// spec/actors.md §2
+// spec/actors.md §2, §3.3
 #[test]
 fn what_one_gives_takes_nothing_away() {
     let mut forks = 0;
     for i in 0..3000 {
-        let (bad, fork) = one(i, false, &|all| all.to_vec());
+        let (bad, fork) = one(i, &|all| all.to_vec());
         assert_eq!(bad, None, "world {i}");
         forks += u32::from(fork);
     }
     assert!(forks > 100, "{forks}");
     // control: by keys, each of these goes wrong
-    let wrong: BTreeSet<&str> = (0..3000).filter_map(|i| one(i, false, &by_keys).0).collect();
+    let wrong: BTreeSet<&str> = (0..3000).filter_map(|i| one(i, &by_keys).0).collect();
     assert!(["one that counted counts for nothing", "a replaced set is current again"].iter().all(|x| wrong.contains(x)), "{wrong:?}");
-}
-
-// spec/actors.md §3.3
-#[test]
-#[ignore = "issues/a-join-goes-round-a-pick.md"]
-fn repro_replaced_keys_move_no_node() {
-    let bad: Vec<u64> = (0..3000).filter(|&i| one(i, true, &|all| all.to_vec()).0.is_some()).collect();
-    assert!(bad.is_empty(), "{bad:?}");
 }
