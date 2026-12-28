@@ -399,14 +399,16 @@ pub(crate) fn readable(h: &Header, id: &CommitId, blob: &osis_commit::CommitBlob
 
 /// Whether role commit `id` of header `h`, its parts `parts` decoded, is one a node takes: a part of it could have
 /// applied (spec/validity.md §1.9, spec/sync-store.md §3). Else the grants that lacked a write for one to. `carried`: the
-/// records it brings. A grant part not among `parts` waits for pages: by any grant whatever it could be one.
-pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, Decoded)], carried: &BTreeMap<Tid, CreationRecord>) -> std::result::Result<(), BTreeSet<(Actor, Tid)>> {
+/// records it brings. The actors it gives a role. A grant part not among `parts` waits for pages: by any grant whatever it could be one.
+pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, Decoded)], carried: &BTreeMap<Tid, CreationRecord>) -> std::result::Result<Vec<Tid>, BTreeSet<(Actor, Tid)>> {
     let osis_commit::Paths::One(p) = &h.path else { return Err(BTreeSet::new()) };
     let Some(t) = h.aspects.first().map(|a| a.tid) else { return Err(BTreeSet::new()) };
     let record = |t: &Tid| core.created(t).cloned().or_else(|| carried.get(t).cloned());
     let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id))).unwrap_or(KeyActorId([0; 32]));
     let retains = h.role.as_ref().map_or(&[][..], |r| &r.retains);
     let ops: Vec<GrantOp> = PermParts::of(h, parts).grants.iter().flat_map(|(ai, es)| grant_ops(&t, retains, es, Owned::of(h, id, *ai).as_ref())).collect();
+    // a record grant is one it gives too, where it makes the thing
+    let gives = ops.iter().filter(|o| o.grant.is_some()).map(|o| o.actor).chain(carried.get(&t).map(CreationRecord::actor)).filter_map(|a| a.thing()).collect();
     let bodies: Vec<(&str, &Fragment)> = parts.iter().filter_map(|(ai, d)| Some((h.aspects.get(*ai)?.ak.as_str(), d.fragment()))).collect();
     let said = crate::keys::Part::said(t, &bodies);
     let kind = |a: &osis_commit::AspectEntry| {
@@ -424,7 +426,7 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
     let parts = kinds.map(|kind| Part { on: t, path: path.clone(), direct, kind }).collect();
     let role = (!ops.is_empty()).then(|| Arc::new(RoleCommit { id: *id, ts: h.ts, author: h.author, key, listed: path.clone(), direct, frontier: header_frontier(h), ops }));
     let c = osis_perm::Held { id: *id, ts: h.ts, author: h.author, key, parts, role, carriers: Vec::new() };
-    core.timelines().takes(&c, &carried.iter().map(|(t, r)| (*t, r.actor())).collect())
+    core.timelines().takes(&c, &carried.iter().map(|(t, r)| (*t, r.actor())).collect()).map(|()| gives)
 }
 
 /// How far the path a content part states can be judged by what is held: each of its things in turn, until one has not

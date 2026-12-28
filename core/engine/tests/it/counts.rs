@@ -58,7 +58,8 @@ fn compare(what: &str, n: usize, ops: impl Fn(usize) -> Vec<(&'static str, Grows
             if grows == Grows::Linear && x == 0 && ["store blob bytes read", "state page load", "state page write"].contains(&k) {
                 continue;
             }
-            let slack = if k.contains("bytes") || k.contains("held") { ONE_PAGE } else { 4 };
+            // which pages of the store a write splits is chance: up to six more either way, whatever the size
+            let slack = if k.contains("bytes") || k.contains("held") { ONE_PAGE } else if k == "store units written" { 8 } else { 4 };
             let most = match grows {
                 Grows::Flat => 2 * x + slack,
                 _ => 15 * x + 8 * slack,

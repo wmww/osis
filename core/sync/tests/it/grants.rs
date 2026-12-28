@@ -561,7 +561,8 @@ fn through_teams(w: &mut World, bob: usize, deep: usize) -> (Tid, Vec<Tid>) {
     (d, teams)
 }
 
-/// Node `bob` holds `d` by a strong in its node thing. Once `d`'s roster is there, `from` is cut off from it until every
+/// Node `bob` holds `d` by a strong in its node thing. Once `d`'s grant to the first team is there, waiting for what it names of
+/// the team, `from` is cut off from it until every
 /// pass under way ended, so the teams it names are asked for in a later pass; run. Whether it writes `d`.
 fn gets_with_a_gap(w: &mut World, bob: usize, from: usize, d: Tid, teams: &[Tid]) -> bool {
     let n = w.engine(bob).tid();
@@ -571,8 +572,8 @@ fn gets_with_a_gap(w: &mut World, bob: usize, from: usize, d: Tid, teams: &[Tid]
         e.commit(m).unwrap();
     });
     let g = teams[0];
-    while !w.engine(bob).core.ix.held.named_on(g).any(|x| *x == d) {
-        assert!(w.step_or_wake(), "D's roster reaches node {bob}");
+    while !w.engine(bob).core.ix.pend_to.get(&g).is_some_and(|x| x.iter().any(|x| x.0 == d)) {
+        assert!(w.step_or_wake(), "D's grant reaches node {bob}");
     }
     w.partition(from, bob);
     w.run();
@@ -582,8 +583,8 @@ fn gets_with_a_gap(w: &mut World, bob: usize, from: usize, d: Tid, teams: &[Tid]
 }
 
 // spec/sync-set.md §2 (an actor with a role on a wanted thing is wanted): Bob's node holds D, which Alice granted team G,
-// on which Bob writes; nothing else is shared between them. D's roster comes in one pass and G's role commits in a later
-// one: Bob's node keeps the roster between, so G's show it its role on D. Through two teams (G on D, G1 on G) the same.
+// on which Bob writes; nothing else is shared between them. D's grant comes in one pass and G's role commits, which it
+// names, in a later one: Bob's node asks for them by the grant that waits, and they show it its role on D. Through two teams (G on D, G1 on G) the same.
 #[test]
 fn a_member_through_a_team_gets_its_thing() {
     for deep in [1, 2] {

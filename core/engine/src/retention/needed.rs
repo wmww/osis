@@ -480,7 +480,8 @@ pub(crate) fn needs(j: &mut Judge<'_, '_>, t: &Tid) -> Result<Vec<(Tid, Need)>> 
     // Unjudgeable)
     let acting = core.acting_for(t).flat_map(|c| core.ix.commits.get(&c).into_iter().flat_map(move |m| m.view.aspects.iter().map(move |a| (a.tid, Need::Acting(c)))));
     let names = |x: &&Tid| core.mint_admin(x) == Some(*t) || core.timelines().on(x).is_some_and(|on| on.once_named(&osis_base::Actor::Thing(*t)));
-    let named = core.ix.held.named_on(t).filter(names).map(|x| (*x, Need::Named));
+    // (one of a commit that pends for what it names too, as for reach: `State::reaches`)
+    let named = core.ix.held.named_on(t).filter(names).chain(core.ix.pend_to.get(t).into_iter().flatten().map(|x| &x.0)).map(|x| (*x, Need::Named));
     let mut out: Vec<(Tid, Need)> = named.chain(pending).chain(acting).chain(waiting).collect();
     // a strong from a thing the node closure holds (a weak only points; one kept only
     // as a certificate needs nothing by what its state names)

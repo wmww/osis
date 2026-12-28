@@ -5,6 +5,6 @@
 
 Seen by hand with some 20 contacts: a newly paired node showed 5 profiles `Stranded`, and starting one of those contacts' nodes healed its profile within 25 s.
 
-Guess: the single-use link's end or the profile's rotation after it leaves the account without a seal at the newest key, which only a writer of the profile adds, at the end of a pass (spec/keys.md §6 Re-seal). Unlike issues/stranded-after-lost-nodes.md, no writer is at hand.
+Guess: the single-use link's end or the profile's rotation after it leaves the account without a seal at the newest key, which only a writer of the profile adds (spec/keys.md §6 Re-seal), and no writer is at hand.
 
 Not reproduced in the sync harness with one contact powered off 0 to 59 deliveries after the join. Untried: many contacts, a real network's timing, a contact link as the CLI makes it.

@@ -19,6 +19,7 @@ Millions of small things under one account must cost about their content, and a 
 - **Never to a key that leads back** to an old key of the thing. Two things that read each other would otherwise seal each to the other's current key, rotate against each other without end, and give a revoked party every key made. The price: after a rotation in such a loop, the others wait for one round of rotations.
 - **Never left out for anything else.** A writer that knows of a revoke further down still seals to the actor's current key. Leaving the actor out locks honest readers out until somebody of theirs acts; today's rule lets the revoked party read on until each actor above has rotated (issues/revoked-party-reads-until-actors-rotate.md). Hence actors rotate at once and other things before their next write.
 
+- **A seal comes with what its writer knew of the actor**: the commit names it (spec/commits.md §2 Held beside). So who holds a key record seals to no older key of the actor, and a key not heard of is never waited for: no honest commit is sealed to one. What tells of a way back goes as spent, so in a loop a missing seal still waits for the pass, and the leak of issues/left-out-actor-sealed-to-an-old-key.md is left.
 - **Every key has a public half**, not only an actor's. A writer that had not heard that a thing became an actor makes its next key, and others must be able to seal to it.
 
 ## What counts

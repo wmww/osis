@@ -309,10 +309,12 @@ fn boxes_beside_a_grant_that_does_not_apply() {
     let lowered = w.aside(0, |w| w.lowers(0, "t", "#1", Read));
     let grants = w.aside(1, |w| w.grants_with(1, "t", "#2", Read, History::All)).pop().unwrap();
     let at = CommitBlob::decode(&grants.bytes).unwrap().header.aspects.iter().position(|a| a.ak.as_str() == "keys.0").unwrap();
+    let two = shown(&mut w.nodes[2]);
     let mut p = w.nodes[3].copy().unwrap();
-    p.receive(&grants).unwrap();
+    let passes = [p.engine.open_pass(), w.nodes[3].engine.open_pass()];
+    [&grants].into_iter().chain(&two).for_each(|x| _ = p.receive(x).unwrap());
     assert_eq!(p.engine.part_valid(&grants.id, at), Some(true));
-    for x in lowered.iter().chain([&grants]) {
+    for x in lowered.iter().chain([&grants]).chain(&two) {
         p.receive(x).unwrap();
         w.serves(3, x).unwrap();
     }
@@ -320,6 +322,8 @@ fn boxes_beside_a_grant_that_does_not_apply() {
         assert_eq!(e.part_valid(&grants.id, at), Some(false));
         assert_eq!(e.roster(&w.things["t"]).get(&w.actor("#1")).map(|g| g.role), Some(Read));
     }
+    p.engine.close_pass(passes[0]).unwrap();
+    w.nodes[3].engine.close_pass(passes[1]).unwrap();
 }
 
 // A ring of two and of three, rotated by a writer of X that holds X alone: X's new key is boxed to none whose current

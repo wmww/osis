@@ -311,8 +311,9 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 
     /// `apply::basis_wait`.
-    pub(crate) fn basis_wait(&self, h: &Header) -> Option<CommitId> {
-        crate::apply::basis_wait(self.st(), h)
+    pub(crate) fn basis_wait(&self, id: &CommitId, h: &Header) -> Option<CommitId> {
+        let gives = self.st().ix.pend_gives.get(id);
+        crate::apply::basis_wait(self.st(), h, gives.map_or(&[], |x| &x.1))
     }
 
     /// What part `a` of `h` waits for (`apply::part_wait`).

@@ -287,7 +287,7 @@ fn a_grant_that_fell_with_its_author_is_told() {
         let shown = w.nodes[2].engine.shown(&told).unwrap();
         assert_eq!((told.len(), told), (1, removal), "apart: {apart}");
         // nor is it shown the grant that fell, where the removal's author had not heard of it
-        let ids: Vec<_> = shown.commits.iter().map(|v| osis_commit::CommitBlob::decode(&osis_base::encode(v)).unwrap()).filter(|b| b.header.author == w.node(1)).collect();
+        let ids: Vec<_> = shown.commits.iter().map(|v| osis_commit::CommitBlob::decode(&osis_base::encode(v)).unwrap()).filter(|b| b.header.author == w.node(1) && b.header.aspects[0].tid == t).collect();
         assert!(ids.is_empty(), "apart: {apart}");
     }
 }

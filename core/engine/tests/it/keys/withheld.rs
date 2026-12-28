@@ -326,6 +326,8 @@ fn a_frozen_key_is_kept() {
     // apart from the rest the grant is as nothing (§2 Held whole)
     assert!(w.serves(3, &showing(&grants, &["keys.0", "secrets.0"])).is_err());
     let pass = w.nodes[3].engine.open_pass();
+    // whom the grant names something of
+    let four = shown(&mut w.nodes[4]);
     w.serves(3, &removes).unwrap();
     assert!(w.nodes[3].engine.pends(&removes.id));
     assert_eq!(w.nodes[3].engine.frozen(&t), [key].into());
@@ -335,6 +337,7 @@ fn a_frozen_key_is_kept() {
     };
     assert_ne!(under(&mut w, "meanwhile"), [key]);
     w.serves(3, &grants).unwrap();
+    four.iter().for_each(|x| _ = w.serves(3, x).unwrap());
     assert!(w.nodes[3].engine.holds_commit(&removes.id) && w.nodes[3].engine.frozen(&t).is_empty());
     assert!(w.nodes[3].engine.current_keys(&t).contains(&key));
     w.nodes[3].engine.close_pass(pass).unwrap();

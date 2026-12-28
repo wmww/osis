@@ -127,7 +127,7 @@ impl State {
         if self.timelines().unsettled().is_none() {
             return self.thing_keys(t);
         }
-        self.keys.may.get(t, || self.named(t, self.keys_by(t, |x| self.read_roles(true, x).heard), true))
+        self.keys.may.get(t, || self.named(t, self.keys_by(t, |x| self.read_roles(true, x).heard)))
     }
 
     /// What this node reads of `t`'s role commits.
@@ -216,26 +216,18 @@ impl State {
 
     /// `thing_keys` afresh, over everything its boxes are sealed to keys of.
     pub(crate) fn read_keys(&self, t: &Tid) -> Arc<ThingKeys> {
-        self.named(t, self.keys_by(t, |x| self.role_reading(x).heard.clone()), true)
+        self.named(t, self.keys_by(t, |x| self.role_reading(x).heard.clone()))
     }
 
     /// `keys` of `t` with what says which of its keys that fell are tips (spec/keys.md §9): those a held section names,
-    /// at a node that does not read `t` all of them, and, where `carry`, those only a key not heard of keeps out of a
-    /// history.
-    fn named(&self, t: &Tid, mut keys: Arc<ThingKeys>, carry: bool) -> Arc<ThingKeys> {
+    /// at a node that does not read `t` all of them.
+    fn named(&self, t: &Tid, mut keys: Arc<ThingKeys>) -> Arc<ThingKeys> {
         if keys.failed.is_empty() {
             return keys;
         }
         let sees = self.ix.closure.reads_now(t);
         let named: BTreeSet<KeyId> = keys.failed.keys().filter(|k| !sees || self.ix.opened_under.by().contains_key(&(*t, **k))).copied().collect();
-        let barred = || {
-            let at: Vec<BTreeSet<Ground>> = keys.current().iter().map(|k| self.rests_of(t, k)).collect();
-            let bars = |k: &&KeyId| self.rests(t, k, true).is_some_and(|r| r.unheard && at.iter().any(|at| self.lets_carry(&r.on, at)));
-            named.iter().filter(bars).copied().collect()
-        };
-        let barred = if carry { barred() } else { BTreeSet::new() };
-        let k = Arc::make_mut(&mut keys);
-        (k.named, k.barred) = (named, barred);
+        Arc::make_mut(&mut keys).named = named;
         keys
     }
 
@@ -463,7 +455,20 @@ impl State {
         self.with_roster(t, |w, r| osis_keys::due(w, r, self.writes_keys(t).then_some(&opens as &dyn Fn(&KeyId) -> bool)))
     }
 
-    /// The boxes this node may add at `t`'s keys (spec/keys.md §6 Re-seal).
+    /// Whether what this node holds of `t`'s keys is all there is to hear now: no pass is under way, or a complete one
+    /// has ended.
+    pub(crate) fn keys_heard(&self, t: &Tid) -> bool {
+        self.flights.none() || self.complete_pass(t)
+    }
+
+    /// The boxes this node adds at `t`'s keys now (spec/keys.md §6 Re-seal): in a loop, where `t` reads the actor to be
+    /// boxed itself, once all is heard, as what tells that the actor's key leads back to an old one of `t` goes as spent.
+    pub(crate) fn boxes_owed(&self, t: &Tid) -> Vec<Seal> {
+        let loops = |s: &Seal| s.actor.thing().is_some_and(|m| self.reads_standing(&Actor::Thing(*t), &m));
+        self.boxes_missing(t).into_iter().filter(|s| !loops(s) || self.keys_heard(t)).collect()
+    }
+
+    /// The boxes this node may add at `t`'s keys.
     pub(crate) fn boxes_missing(&self, t: &Tid) -> Vec<Seal> {
         self.with_roster(t, |w, r| osis_keys::missing(w, r, |k| self.read_key(t, k).is_some()))
     }
@@ -471,8 +476,7 @@ impl State {
     fn with_roster<T>(&self, t: &Tid, f: impl FnOnce(&World, &Roster) -> T) -> T {
         let readers = self.key_readers(t);
         let author_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| self.reads_standing(&Actor::Key(crate::apply::validity::signing_key(self, &m.view)), t));
-        let coming = |a: &Actor| a.thing().is_some_and(|m| !self.was_actor(&m)) && self.timelines().on(t).is_some_and(|on| on.ever_granted().contains(a)) && !self.complete_pass(t);
-        let roster = Roster { thing: t, readers: &readers, author_reads: &author_reads, passed: &|_| self.complete_pass(t), coming: &coming };
+        let roster = Roster { thing: t, readers: &readers, author_reads: &author_reads };
         f(&self.world_of(t), &roster)
     }
 
@@ -488,23 +492,21 @@ impl State {
     /// What key `k` of `t` rests on, of `t` and of every thing below it (spec/keys.md §7): the ends its commit
     /// does and the actors it marks closed, those of each key its commit's boxes seal it to, and of a derived key its base's. None
     /// where that cannot be told: one of them is frozen (spec/keys.md §1).
-    /// One whose record went is not heard of where no held header supersedes it, and which ends it rests on is not known.
-    /// Else it is spent (spec/keys.md §9), and its own ends went with its record: where `carried`, it rests on all the keys
+    /// One whose record went is spent (spec/keys.md §9), and its own ends went with its record: where `carried`, it rests on all the keys
     /// carrying it do, as their writers held its record. Without that a side of a fork would hand on what the other
     /// side made.
     /// Invariant: whoever an end or a close inside an actor left out opens no key sealed to the actor's keys
     /// since, so those count as the thing's own do.
-    fn rests(&self, t: &Tid, k: &KeyId, carried: bool) -> Option<Rests> {
-        let root = (*t, *k);
-        let (mut out, mut seen, mut go) = (Rests::default(), BTreeSet::from([(*t, *k)]), vec![(*t, *k)]);
+    fn rests(&self, t: &Tid, k: &KeyId, carried: bool) -> Option<BTreeSet<Ground>> {
+        let (mut out, mut seen, mut go) = (BTreeSet::new(), BTreeSet::from([(*t, *k)]), vec![(*t, *k)]);
         while let Some((t, k)) = go.pop() {
             let r = self.role_reading(&t);
             let mut to: Vec<(Tid, KeyId)> = Vec::new();
             if let Some(cs) = r.made.get(&k) {
                 for c in cs {
-                    out.on.extend(r.log.ends(c)?.into_iter().map(Ground::End));
+                    out.extend(r.log.ends(c)?.into_iter().map(Ground::End));
                     let Some(p) = self.ix.said.get(c) else { continue };
-                    out.on.extend(osis_keys::closed(&p.keys).map(Ground::Closed));
+                    out.extend(osis_keys::closed(&p.keys).map(Ground::Closed));
                     to.extend(p.keys.sealed_to.iter().filter(|x| x.0.key == k).filter_map(|(b, ks)| Some((b.actor.thing()?, ks))).flat_map(|(m, ks)| ks.iter().map(move |k| (m, *k))));
                 }
             } else if let Some((base, _)) = self.derived_keys(&t).get(&k) {
@@ -512,8 +514,6 @@ impl State {
             } else if carried && r.superseded.contains(&k) {
                 let said = self.ix.said.by().get(&t).into_iter().flatten().filter(|c| self.ix.commits.contains_key(c)).filter_map(|c| self.ix.said.get(c));
                 to.extend(said.flat_map(|p| &p.keys.carries).filter(|(_, x)| x.contains(&k)).map(|(by, _)| (t, *by)));
-            } else if (t, k) != root && !r.superseded.contains(&k) {
-                out.unheard = true;
             }
             go.extend(to.into_iter().filter(|x| seen.insert(*x)));
         }
@@ -522,7 +522,7 @@ impl State {
 
     /// Whether key `k` of `t` may be carried at a key resting on `at` (spec/keys.md §7).
     pub(crate) fn may_carry(&self, t: &Tid, k: &KeyId, at: &BTreeSet<Ground>) -> bool {
-        self.rests(t, k, true).is_some_and(|r| !r.unheard && self.lets_carry(&r.on, at))
+        self.rests(t, k, true).is_some_and(|on| self.lets_carry(&on, at))
     }
 
     /// Whether the ends `on` let a key be carried at one resting on `at`.
@@ -534,7 +534,7 @@ impl State {
     /// node's side defeats, or marks an actor closed that only another side closes.
     pub(crate) fn key_of_another_side(&self, t: &Tid, k: &KeyId) -> bool {
         // by their own records alone: else all from before a fork would wait wherever its keys went as spent
-        self.rests(t, k, false).is_some_and(|r| r.on.iter().any(|g| self.ground(g) == End::Elsewhere))
+        self.rests(t, k, false).is_some_and(|on| on.iter().any(|g| self.ground(g) == End::Elsewhere))
     }
 
     /// How what a key rests on stands: the one answer history, passing on and reading go by.
@@ -557,13 +557,13 @@ impl State {
         let r = self.role_reading(t);
         let own = self.role_head(t).basis.iter().filter_map(|c| r.log.ends(c)).flatten().map(Ground::End).collect::<Vec<_>>();
         let actors: Vec<Tid> = self.key_readers(t).keys().filter_map(Actor::thing).filter(|m| !m.is_public()).collect();
-        let below = actors.iter().flat_map(|m| self.thing_keys(m).current().into_iter().filter_map(|k| self.rests(m, &k, true)).flat_map(|r| r.on).collect::<Vec<_>>());
+        let below = actors.iter().flat_map(|m| self.thing_keys(m).current().into_iter().filter_map(|k| self.rests(m, &k, true)).flatten().collect::<Vec<_>>());
         own.into_iter().chain(self.closed_readers(t).into_iter().map(Ground::Closed)).chain(below).collect()
     }
 
     /// What key `k` of `t` rests on, for an entry added at it.
     pub(crate) fn rests_of(&self, t: &Tid, k: &KeyId) -> BTreeSet<Ground> {
-        self.rests(t, k, true).unwrap_or_default().on
+        self.rests(t, k, true).unwrap_or_default()
     }
 
     /// What a role commit written on `t` now names (spec/commits.md §2 Basis), its superseded keys aside.
@@ -583,6 +583,36 @@ impl State {
         let basis = r.log.newest(valid, |e| !r.fallen.contains(e));
         let beside = r.log.beside(&basis, applied);
         RoleHead { basis, beside, ..RoleHead::default() }
+    }
+
+    /// What a role commit on `t` of head `head`, sealing to the things `to`, names of others (spec/commits.md §2 Held
+    /// beside): of each thing that reads `t`, directly or through others, the role commits held that nothing named reaches.
+    /// Invariant: so whoever holds a seal holds every removal its writer knew of below it, and seals to no key made
+    /// before one. And what is named once is reached from then on, so names grow with the role commits of who reads,
+    /// not with rotations.
+    pub(crate) fn names_below(&self, t: &Tid, head: &RoleHead, to: &[Tid]) -> Vec<CommitId> {
+        let (mut below, mut go) = (BTreeSet::new(), to.to_vec());
+        while let Some(x) = go.pop() {
+            if x != *t && !x.is_public() && below.insert(x) {
+                go.extend(self.key_readers(&x).keys().filter_map(Actor::thing));
+            }
+        }
+        // a name of what `t` does not reach would hold the commit up for ever (`apply::basis_wait`)
+        let reached = self.reached_from(to.iter().copied().chain([*t]));
+        let newest: BTreeSet<CommitId> = below.iter().filter(|x| to.contains(x) || reached.contains(x)).flat_map(|x| self.role_head(x).names().copied().collect::<Vec<_>>()).collect();
+        let ts = |c: &CommitId| self.ix.commits.get(c).map(|m| m.header.ts);
+        let Some(oldest) = newest.iter().filter_map(ts).min() else { return Vec::new() };
+        let (mut seen, mut go): (BTreeSet<CommitId>, Vec<CommitId>) = (BTreeSet::new(), head.names().chain(&newest).copied().collect());
+        let mut named: BTreeSet<CommitId> = head.names().copied().collect();
+        while let Some(c) = go.pop() {
+            // a commit names none stamped after it
+            let Some(m) = self.ix.commits.get(&c).filter(|m| m.header.ts > oldest && seen.insert(c)) else { continue };
+            for n in m.header.role.iter().flat_map(|r| r.names()) {
+                named.insert(*n);
+                go.push(*n);
+            }
+        }
+        newest.difference(&named).copied().collect()
     }
 
     // ---- what is kept ----
@@ -628,14 +658,6 @@ impl State {
         let granted: BTreeSet<Actor> = ops.iter().filter(|o| gives(o)).map(|o| o.actor).collect();
         !osis_keys::needs_write(&p.keys, &p.boxes, &p.history, &granted, self.mint_admin(&p.thing)) && (0u32..).zip(ops).filter(|(_, o)| gives(o)).all(|(i, _)| tl.applies_as(&osis_perm::WriteId(*c, i), side))
     }
-}
-
-/// What a key rests on (`State::rests`).
-#[derive(Default)]
-struct Rests {
-    on: BTreeSet<Ground>,
-    /// It is sealed, at some height, to a key not heard of.
-    unheard: bool,
 }
 
 /// How what a key rests on stands at this node (`State::ground`).

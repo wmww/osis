@@ -693,13 +693,15 @@ fn a_writer_that_opens_no_current_key() {
     w.grants(0, "t", "#3", Write);
     let t = w.things["t"];
     let all = ["#1", "#3"].map(|a| w.actor(a));
-    // a pass that never ends, and none that did: what it owes of boxes waits
-    w.nodes[3].engine.forget_pass(&Unit::thing(t)).unwrap();
-    w.nodes[3].engine.open_pass();
     w.nodes[3].engine.rotate_boxing_only(&t, &all).unwrap();
     w.writes(3, "t", "by three").unwrap();
-    // nobody who could box it has acted yet
+    // the seals it adds at once are held back
+    let before = w.made.len();
     w.note();
+    let adds = |p: &Package| CommitBlob::decode(&p.bytes).unwrap().header.role.is_some_and(|r| r.supersedes.is_empty());
+    let held: Vec<Package> = w.made[before..].iter().filter(|p| adds(p)).cloned().collect();
+    assert!(!held.is_empty());
+    w.made.retain(|p| held.iter().all(|h| h.id != p.id));
     w.sync(2);
     assert_eq!(w.reads(2, "t"), None);
     w.writes(2, "t", "by two").unwrap();
@@ -707,31 +709,6 @@ fn a_writer_that_opens_no_current_key() {
     for i in 0..4 {
         assert_eq!(w.reads(i, "t").as_deref(), Some("by two"), "node {i}");
     }
-}
-
-// §4 Due: a box sealed to an actor's key whose record has not come is asked for until a pass of the thing and of
-// the actor's log ends without it. A write in the middle of the pass that brought the box makes no rotation.
-#[test]
-fn a_write_before_an_actors_new_key_comes() {
-    let mut w = World::new(3);
-    w.make(&["M", "t"]);
-    w.given(&[("t", "M", Read), ("M", "#1", Read), ("t", "#2", Write)]);
-    w.removes(0, "M", "#1");
-    // t's new key, boxed to M's new one
-    w.writes(0, "t", "one").unwrap();
-    w.note();
-    let t = w.things["t"];
-    let rotations = |w: &World| {
-        let e = &w.nodes[2].engine;
-        e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role && h.author == w.node(2) && h.aspects[0].tid == t)).count()
-    };
-    let before = rotations(&w);
-    let pass = w.nodes[2].engine.open_pass();
-    w.serve(0, 2, &Unit::thing(t));
-    assert_eq!(w.reads(2, "t").as_deref(), Some("one"));
-    w.writes(2, "t", "two").unwrap();
-    assert_eq!(rotations(&w), before);
-    w.nodes[2].engine.close_pass(pass).unwrap();
 }
 
 // spec/commits.md §2: role changes on several things are several commits, each whole without the others. In any

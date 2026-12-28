@@ -15,11 +15,6 @@ pub struct Roster<'a> {
     /// Whether the author of a role commit that made a key reads the thing: it holds the key, whomever
     /// it boxed. Asked of each commit that makes the key count.
     pub author_reads: &'a dyn Fn(&CommitId) -> bool,
-    /// Whether a pass of the thing and of that actor's permissions unit has ended since: the actor's records come
-    /// with it, so one still not held is of no current key.
-    pub passed: &'a dyn Fn(&Tid) -> bool,
-    /// Whether an actor was granted a role and its making is not held, which that pass may still bring.
-    pub coming: &'a dyn Fn(&Actor) -> bool,
 }
 
 /// How an actor is boxed at a key (spec/keys.md §6 Seal).
@@ -86,12 +81,12 @@ pub fn seal_at(world: &World, x: &Tid, k: &KeyId, actor: &Actor, floor: u64) -> 
     Some(sealing(world, x, keys.floor(k)?, actor, keys.within(floor), &|k| !current.contains(k)))
 }
 
-/// Whether a box is one the roster asks for (spec/keys.md §4 Asked), `actor` reading the thing.
+/// Whether a box is one the roster asks for (spec/keys.md §4 Asked), `actor` reading the thing. A key of the actor's
+/// with no record held is not current: who boxed honestly named the commit of it, which is held then.
 fn asked(world: &World, roster: &Roster, actor: &Actor, to: &BTreeSet<KeyId>) -> bool {
     let m = actor.thing().and_then(|m| world.get(&m));
     let current = m.map(|m| m.current()).unwrap_or_default();
-    let unheard = |k: &KeyId| actor.thing().is_some_and(|m| !(roster.passed)(&m)) && m.is_none_or(|m| !m.records.contains_key(k) && !m.superseded.contains(k));
-    (roster.readers.contains_key(actor) || (roster.coming)(actor)) && to.iter().all(|k| current.contains(k) || unheard(k))
+    roster.readers.contains_key(actor) && to.is_subset(&current)
 }
 
 /// Why a rotation of a boxed thing is due at a node (spec/keys.md §4 Due), `opens` the keys it opens

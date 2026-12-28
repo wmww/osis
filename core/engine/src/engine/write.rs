@@ -76,6 +76,8 @@ pub struct Mutation {
     pub(crate) ts: Option<Ts>,
     /// The keys of its thing a role commit's new key supersedes (spec/keys.md §1).
     pub(crate) supersedes: Vec<osis_base::KeyId>,
+    /// The things that read its thing, where a role commit seals to any (`State::names_below`).
+    pub(crate) seals_to: Vec<Tid>,
     /// What a role commit names of its thing's others, where its flow read it (as `path`); none: what
     /// is held as it is made (`State::role_head`).
     pub(crate) head: Option<osis_commit::RoleHead>,
@@ -98,7 +100,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None, retains: Vec::new() }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), seals_to: Vec::new(), head: None, retains: Vec::new() }
     }
 
     /// The thing this node acts for (header field 2); default the node itself.
@@ -1082,6 +1084,10 @@ fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
         Some(h) => h,
         None => tx.core.role_head(&t),
     };
+    let to = std::mem::take(&mut m.seals_to);
+    if !to.is_empty() {
+        head.beside.extend(tx.core.names_below(&t, &head, &to));
+    }
     head.supersedes = std::mem::take(&mut m.supersedes);
     head.retains = std::mem::take(&mut m.retains);
     head.sort();

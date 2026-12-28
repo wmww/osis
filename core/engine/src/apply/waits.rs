@@ -19,6 +19,26 @@ pub(crate) fn grace_from_now(core: &mut Core, id: &CommitId) {
     }
 }
 
+/// Role commit `id` comes to pend for what it names, giving `gives` a role: they count for reach.
+pub(crate) fn note_gives(core: &mut Core, id: &CommitId, h: &osis_commit::Header, gives: Vec<Tid>) {
+    let Some(t) = h.aspects.first().map(|a| a.tid).filter(|_| !gives.is_empty()) else { return };
+    forget_gives(core, id);
+    for m in &gives {
+        core.ix.pend_on.own(Pending(())).insert(t, (*m, *id));
+        core.ix.pend_to.own(Pending(())).insert(*m, (t, *id));
+    }
+    core.ix.pend_gives.own(Pending(())).insert(*id, std::sync::Arc::new((t, gives)));
+}
+
+fn forget_gives(core: &mut Core, id: &CommitId) {
+    let Some(x) = core.ix.pend_gives.get(id).cloned() else { return };
+    for m in &x.1 {
+        core.ix.pend_on.own(Pending(())).remove(&x.0, &(*m, *id));
+        core.ix.pend_to.own(Pending(())).remove(m, &(x.0, *id));
+    }
+    core.ix.pend_gives.own(Pending(())).remove(id);
+}
+
 /// Commit `id` pends for `r` (`None`: no more; `h`: its header, where it decoded). The one door
 /// to `Indexes::pending`: what its last examination found follows it (`pend::found`).
 pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Option<&osis_commit::Header>)>) {
@@ -53,6 +73,9 @@ pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Opt
             true => core.ix.pend_needs.own(Pending(())).remove(id),
             false => core.ix.pend_needs.own(Pending(())).insert(*id, std::sync::Arc::new(needs)),
         };
+    }
+    if !matches!(&r, Some((Reason::Basis(_), _))) {
+        forget_gives(core, id);
     }
     match r {
         Some((r, _)) => {

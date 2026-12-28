@@ -73,7 +73,7 @@ fn what_makes_a_rotation_due() {
     for (name, change, why, owed) in table {
         let (mut w, mut readers, mut author, mut open) = (plain(), Readers::from([(person(ME), 0), (thing(2), 0)]), true, ids(&[10]));
         change(&mut w, &mut readers, &mut author, &mut open);
-        let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| author, passed: &|_| true, coming: &|_| false };
+        let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| author };
         assert_eq!(due(&w, &roster, Some(&|k| open.contains(k))), *why, "{name}");
         assert_eq!(missing(&w, &roster, |k| open.contains(k)).len(), *owed, "{name}");
         // what is owed, once added, is asked for no more
@@ -93,7 +93,7 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     keyed(&mut w, 2, 20, 0, &[], &[(thing(1), &[10])]);
     keyed(&mut w, 1, 11, 0, &[10], &[(person(9), &[])]);
     let (mine, theirs) = (Readers::from([(thing(2), 0), (person(9), 0)]), Readers::from([(thing(1), 0)]));
-    let roster = |x: &'static Tid, r| Roster { thing: x, readers: r, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
+    let roster = |x: &'static Tid, r| Roster { thing: x, readers: r, author_reads: &|_| true };
     const ONE: &Tid = &Tid::from_bytes([1; 15]);
     const TWO: &Tid = &Tid::from_bytes([2; 15]);
     assert_eq!(seal_at(&w, ONE, &key(11), &thing(2), 0), Some(Sealing::LeftOut));
@@ -111,7 +111,7 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
 fn a_skipped_record_leaves_no_old_key_current() {
     let mut w = plain();
     let readers = Readers::from([(person(ME), 0), (thing(2), 0)]);
-    let judge = |w: &World| due(w, &Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false }, None);
+    let judge = |w: &World| due(w, &Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true }, None);
     take(of(&mut w, 2), commit(22), &[key(21)], &Keys::default(), None);
     assert_eq!(judge(&w), None, "its last header alone: what keeping every header prevents");
     take(of(&mut w, 2), commit(21), &[key(20)], &Keys::default(), None);
@@ -231,7 +231,7 @@ fn a_box_sealed_to_a_key_that_does_not_count_is_not_there() {
     let heard = |said: Vec<Said>, void: &[u8]| std::sync::Arc::new(shown(said, void, &[]));
     let w = world(&BTreeMap::from([(tid(1), heard(vec![made(10, &[(2, 20)]), added], &[])), (tid(2), heard(vec![made(20, &[])], &[])), (tid(3), heard(vec![made(31, &[])], &[30]))]));
     let readers = Readers::from([(thing(2), 0), (thing(3), 0)]);
-    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
+    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true };
     assert_eq!(due(&w, &roster, None), None);
     assert_eq!(missing(&w, &roster, |_| true), vec![Seal { key: key(10), actor: thing(3), to: ids(&[31]) }]);
 }
@@ -411,7 +411,7 @@ fn a_derived_key_beside_an_own_one() {
 
 /// Thing 1's key 10, made by a commit that fell and sealed to thing 2's key 20, boxed besides to key actor 7, and its
 /// current key 11, which carries `carries`.
-fn fallen(named: bool, barred: bool, carries: &[u8]) -> World {
+fn fallen(named: bool, carries: &[u8]) -> World {
     let mut w = World::new();
     keyed(&mut w, 2, 21, 0, &[], &[]);
     keyed(&mut w, 1, 11, 0, &[], &[(person(ME), &[]), (thing(2), &[21])]);
@@ -420,25 +420,20 @@ fn fallen(named: bool, barred: bool, carries: &[u8]) -> World {
     t.unsound.insert(key(10), [(thing(2), ids(&[20])), (person(7), BTreeSet::new())].into());
     t.carries.insert(key(11), ids(carries));
     t.named.extend(ids(if named { &[10] } else { &[] }));
-    t.barred.extend(ids(if barred { &[10] } else { &[] }));
     w
 }
 
-// spec/keys.md §9: a key that fell, with something written under it, that no history may carry for a key not heard of
-// alone: whoever has no box there gets one, and nobody a second. One that another reason bars, or that a tip carries,
-// is no tip, and is kept while no tip carries it.
+// spec/keys.md §9: a key that fell is no tip, so nobody is boxed at it; it is kept while something is written under it
+// and no tip carries it.
 #[test]
-fn a_fallen_key_only_an_unheard_one_bars_is_boxed() {
+fn a_fallen_key_is_kept_and_boxed_to_nobody() {
     let readers = Readers::from([(person(ME), 0), (person(7), 0), (person(8), 0), (thing(2), 0)]);
-    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
-    for (named, barred, carries, tip, kept) in [(true, true, &[][..], true, true), (true, false, &[], false, true), (true, true, &[10], false, false), (false, false, &[], false, false)] {
-        let w = fallen(named, barred, carries);
-        let what = format!("named {named}, barred {barred}, carried {carries:?}");
+    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true };
+    for (named, carries, kept) in [(true, &[][..], true), (true, &[10], false), (false, &[], false)] {
+        let w = fallen(named, carries);
+        let what = format!("named {named}, carried {carries:?}");
         assert_eq!(due(&w, &roster, None), None, "{what}: it is no current key");
-        let boxed = |of: Vec<Seal>| of.into_iter().filter(|s| s.key == key(10)).map(|s| s.actor).collect::<Vec<_>>();
-        let want = if tip { vec![person(8), person(ME)] } else { vec![] };
-        assert_eq!(boxed(missing(&w, &roster, |_| true)), want, "{what}");
-        assert_eq!(boxed(crate::granted(&w, &tid(1), &person(8), 0, |_| true)), if tip { vec![person(8)] } else { vec![] }, "{what}");
+        assert!(missing(&w, &roster, |_| true).iter().all(|s| s.key != key(10)), "{what}");
         assert_eq!(unspent(&w)[&tid(1)].contains(&key(10)), kept, "{what}");
     }
 }
@@ -446,7 +441,7 @@ fn a_fallen_key_only_an_unheard_one_bars_is_boxed() {
 // spec/keys.md §9: what a box at a key that fell is sealed to is unspent with it: gone, it would read as not heard of
 #[test]
 fn what_a_kept_fallen_key_is_sealed_to_is_kept() {
-    let mut w = fallen(true, false, &[]);
+    let mut w = fallen(true, &[]);
     of(&mut w, 2).failed.insert(key(20), Record { n: 1, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(20)].into() });
     assert_eq!(unspent(&w)[&tid(2)], ids(&[20, 21]));
     of(&mut w, 1).named.clear();

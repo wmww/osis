@@ -61,7 +61,7 @@ impl Duties {
 
 impl State {
     /// What this node owes of `t`'s keys now. An actor alone is rotated unasked: any
-    /// other thing waits for its next write. All of it waits for a pass under way that may bring
+    /// other thing waits for its next write. All but the boxes waits for a pass under way that may bring
     /// what makes it needless.
     fn keys_owed(&self, t: &Tid) -> Owed {
         // a thing of a derived key, no actor: its boxes and rotations are its mint admin's. Asked first, as who
@@ -73,15 +73,17 @@ impl State {
             return Owed::default();
         }
         let rotate = self.is_actor(t) && self.rotation_why(t).is_some();
-        let add = self.derives_from(t).is_none() && (!self.boxes_missing(t).is_empty() || !self.history_missing(t).is_empty());
+        let sealed = self.derives_from(t).is_none();
+        let boxes = sealed && !self.boxes_owed(t).is_empty();
+        let add = boxes || sealed && !self.history_missing(t).is_empty();
         let owed = |ak: &osis_base::Ak| self.ix.resnapshots_owed.contains_key(&(*t, ak.clone()));
         let state = self.states_behind(t).iter().any(|(ak, _)| !owed(ak));
         let owed = Owed { rotate, add, state };
-        // nothing on partial evidence. Read last, only where something is owed: a pass begins and ends with every
+        // nothing on partial evidence, but the boxes (`State::boxes_owed`). Read last, only where something is owed: a pass begins and ends with every
         // delivery, and would judge every thing again
-        match owed == Owed::default() || self.flights.none() || self.complete_pass(t) {
+        match owed == Owed::default() || self.keys_heard(t) {
             true => owed,
-            false => Owed::default(),
+            false => Owed { add: boxes, ..Owed::default() },
         }
     }
 
@@ -199,6 +201,9 @@ impl KeyWrite {
         let entry = |field: u64, k: osis_base::Value, v: osis_base::Value| PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Put(v) };
         let t = self.thing;
         m.supersedes = self.made.supersedes;
+        if !self.made.secrets.boxes.is_empty() {
+            m.seals_to = self.readers.keys().filter_map(Actor::thing).collect();
+        }
         for (k, r) in &self.made.keys.records {
             m.op(t, &ct::KEYS, entry(0, k.to_value(), r.to_value()))?;
         }
@@ -282,7 +287,7 @@ pub(crate) fn ready(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
 /// The boxes and history `t` lacks that this node may add, in one commit.
 fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     let st = &tx.core.st;
-    let (seals, lost) = (st.boxes_missing(&t), st.history_missing(&t));
+    let (seals, lost) = (st.boxes_owed(&t), if st.keys_heard(&t) { st.history_missing(&t) } else { BTreeSet::new() });
     // the entry goes at the newest current key held that may carry one
     let keys = st.thing_keys(&t);
     let mut at: Vec<(u64, KeyId)> = keys.current().into_iter().filter(|k| st.read_key(&t, k).is_some()).filter_map(|k| Some((keys.records.get(&k)?.n, k))).collect();
@@ -290,7 +295,7 @@ fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     let ends = at.iter().map(|(_, k)| st.rests_of(&t, k)).find(|e| lost.iter().any(|k| st.may_carry(&t, k, e))).unwrap_or_default();
     let mut w = KeyWrite::at(st, t, |_| (), &ends);
     w.with(tx, |w, out| w.boxes(out, seals))?;
-    if let Some(h) = w.with(tx, |w, _| w.add_history())? {
+    if !lost.is_empty() && let Some(h) = w.with(tx, |w, _| w.add_history())? {
         w.made = merged(std::mem::take(&mut w.made), h);
     }
     if w.made == Made::default() {

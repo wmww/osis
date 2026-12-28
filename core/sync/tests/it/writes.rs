@@ -69,10 +69,10 @@ fn once_a_step(small: (u64, u64), large: (u64, u64)) {
 }
 
 // notes/sync-driver.md, The step: joining by a link writes the disk once a step, whatever the sharer's profile
-// brings (each link made before adds its commits).
+// brings (each link made before adds its commits). With none made before, a round of messages fewer.
 #[test]
 fn a_join_writes_once_a_step() {
-    once_a_step(join(0), join(10));
+    once_a_step(join(1), join(10));
 }
 
 // notes/sync-driver.md, The step: a node paired into an account takes in what it holds in as many writes at any size.

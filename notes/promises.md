@@ -59,7 +59,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
 - [no-combining] **No combining**: holds (notes/addenda.md).
 - [removed-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
-- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: holds except revoked-party-reads-until-actors-rotate, revoke-undoes-grants-on-things-not-synced (an actor whose making was cut tells its revokes to nobody), a-grant-kept-back-and-named-counts (who was revoked brings in another).
+- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: holds except revoked-party-reads-until-actors-rotate, revoke-undoes-grants-on-things-not-synced (an actor whose making was cut tells its revokes to nobody), a-grant-kept-back-and-named-counts (who was revoked brings in another), left-out-actor-sealed-to-an-old-key (things that read each other).
 
 ## CRDT (spec/crdt.md)
 - [read-alike] **Two implementations read any delta or snapshot alike, however its writer encoded it**: holds.

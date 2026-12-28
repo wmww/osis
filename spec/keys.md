@@ -8,7 +8,7 @@
 - **Nobody is locked out**: once a writer holding a current key and an actor's grant of read has acted, that actor opens it. A hostile writer can make a key its readers cannot open: the next honest writer to act that does not open it replaces it. A false seal to a party that may not write is seen by that party alone, and stands until the next rotation.
 - **No history without history**: an actor granted without history reads the current state and no commit written before its grant, but the purge requests among them, each with its header and nothing it wrote beside (§10 A purge request). A write concurrent with the grant reaches it once a writer holding that write syncs.
 - **Lost is dropped**: a node that loses read on a thing drops its keys and content, except a read-only copy it retains.
-- **Growth**: what a thing keeps of its keys grows with the number of its rotations, their headers and about a hundred bytes each, a record too for one that does not count (§9), and with its actors, never with their product, but for a key sealed to one that others have not heard of (§7): each reader granted later gets a seal at it. A writer can make any number of those while it may write.
+- **Growth**: what a thing keeps of its keys grows with the number of its rotations, their headers and about a hundred bytes each, a record too for one that does not count (§9), and with its actors, never with their product.
 
 ## 1. Keys and records
 - The **read key** of a thing is a 32-byte secret. Its content is encrypted under it. Nothing else a role gives is secret. A rotation (§5) makes a new one; the earlier ones still open what was written under them.
@@ -60,7 +60,7 @@ Everything here is judged by each node in its own reading, from the role commits
 - **Current keys** of an X with a sealed key: the keys with a record that nothing supersedes; a recorded derived key (§2 Freezing) only while no key of X's own counts, so that a rotation made beside its recording leaves one current key. Concurrent rotations leave several. All of them stand, each is sealed to every reading actor, and nothing rotates for their being several. The **newest** has the greatest `n`, ties to the lowest ID.
 - **Asked**: at a current key k of X the grants ask for one seal for each reading actor, sealed to current keys of that actor only, but for an actor left out (§6).
 - **Due**: each current key's seals are compared with what is asked. A seal that is asked for and absent is added (§6 Re-seal). A rotation of X is due at a node where adding seals cannot mend a current key k:
-  - a seal is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. A key whose record is not held is not current, and an actor granted read whose making is not held does not read X, once a pass of X and of that actor's permissions unit has ended without it. k's author counts as having a seal at k, and must still read X, by the grants of X and of the actors on the way read as here;
+  - a seal is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. A key whose record is not held is not current: a commit names those of the keys it seals to (spec/commits.md §2 Held beside). k's author counts as having a seal at k, and must still read X, by the grants of X and of the actors on the way read as here;
   - k's floor is below that of a reading actor, so no seal may be added for it;
   - the node writes X and does not open k. Any one such key, not the last: whatever is sealed to X is sealed to every current key of X;
   - or X has a sealed key, and none is current.
@@ -82,8 +82,7 @@ One rule decides every seal, whoever writes it and whatever for.
 - **Who seals to whom**:
   - A rotation seals the new key to every reading actor, and marks each thing with a grant of read or above on X that it leaves out as closed (spec/wire.md §7). A close may stand on one side of a fork alone, and nothing else in the key says which reading made it.
   - A grant of read or above seals to its grantee each current key its author holds, and each other tip its author holds (§9). It is written only where the author holds the grantee's current keys.
-  - A **re-seal** does the same for a reading actor that lacks a seal: one granted by a node that did not hold the key, or left out until now. A writer holding the key makes it for a thing when a pass of the thing ends.
-- The records of the keys a seal is sealed to reach a node by that actor's permissions unit (spec/sync-judgement.md §2).
+  - A **re-seal** does the same for a reading actor that lacks a seal: one granted by a node that did not hold the key, or left out until now. A writer holding the key makes it at once, but where X itself reads the actor, directly or through others: then when a complete pass of the thing ends.
 
 ## 7. History
 - A key's **history entries** are entries in X's `secrets.0`, each encrypted under that key and naming in the clear the earlier keys it carries. An entry holds:
@@ -92,7 +91,6 @@ One rule decides every seal, whoever writes it and whatever for.
 - A rotation's entry carries every other key of X its writer holds that it **may** carry, and the roles secret of each whose floor alone forbids it. It may carry a key where:
   - the key's floor is at least the new key's (§8);
   - every end the key rests on is one the new key rests on, or is **void for good**: fallen on every side (spec/validity.md §5.3). Here a key rests besides on the ends of every key its own commit's seals seal it to, a derived key on its base's, and one whose record is gone (§9) on all that any key carrying it rests on, by the records held; and a key marking an actor closed (§6) is carried only by one that marks it too. So a history never hands one side's keys to a party that side revoked, from the thing or from an actor that reads it;
-  - neither it nor a key it rests on through its seals is sealed to a key the node has not heard of, one whose record is not held and that no held header supersedes: which ends that one rests on is not known;
   - the key counts, or it is not frozen (§1) and a held section names it (spec/wire.md §4): a writer that had not heard of a revoke wrote under it, or one on a side that lost.
 - A writer that holds a key of X that is no tip and that no tip carries adds it, when a pass of the thing ends, in an entry at the newest current key that may carry it.
 - A reader opens every entry at each key it holds.
@@ -105,8 +103,7 @@ A floor keeps earlier keys from an actor granted without history.
 - A key whose record is gone (§9) counts as having the greatest floor of a key that carries it.
 
 ## 9. Spent keys
-- A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors, and no key that §7 bars for one not heard of, the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
-- A key that does not count is a tip too where a held section names it, it may be carried but for a key not heard of (§7), and no other tip carries it.
+- A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors, the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
 - A tip that is not current, sealed to an actor by the key's own commit or a valid part, is sealed to it no second time, whatever that seal is sealed to: what it is sealed to may be held back with a revoke.
 - A key is **unspent** while it is a tip, or a seal at an unspent key, of X or of another thing, is sealed to it; else it is **spent**.
 - What is spent is judged on some side (spec/validity.md §5.3), as a blind store serves every side and a reader may take another: a key whose counting turns on an act that may stand is a tip, and it carries and supersedes nothing.

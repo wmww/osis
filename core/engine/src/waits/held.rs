@@ -164,7 +164,7 @@ impl Engine {
             let a = s.tid;
             let own = (s.kind != UnitKind::Permissions).then(|| [crate::waits::missing::wanted_since(st, &a), st.ix.end_from.get(&a).copied()]).into_iter().flatten().flatten();
             // and of an actor's unit, after what came of each thing whose keys wait for it (`State::complete_pass`)
-            let on = st.ix.held.named_on(a).copied().filter(|_| s.kind == UnitKind::Permissions).filter(|t| st.ix.closure.reads_now(t) && st.reaches(t).contains(&a));
+            let on = st.ix.held.named_on(a).chain(st.ix.pend_to.get(&a).into_iter().flatten().map(|x| &x.0)).copied().filter(|_| s.kind == UnitKind::Permissions).filter(|t| st.ix.closure.reads_now(t) && st.reaches(t).contains(&a));
             let since = own.chain(st.role_arrival(&a)).chain(on.filter_map(|t| st.role_arrival(&t))).fold(0, u64::max);
             st.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since)
         })
@@ -225,8 +225,7 @@ impl crate::engine::State {
     }
 
     /// Whether a complete pass of `t`, and one of the permissions unit of each actor it reaches in one step, ended since
-    /// the newest role commit on `t` came from elsewhere: what its boxes name and is not held then is nowhere, and an
-    /// actor whose making is not held then has none (spec/keys.md §4 Due).
+    /// the newest role commit on `t` came from elsewhere.
     pub(crate) fn complete_pass(&self, t: &Tid) -> bool {
         let since = self.role_arrival(t).unwrap_or(0);
         self.thing_passed_after(t, since) && self.reaches(t).into_iter().all(|m| self.ix.passes.get(&Unit::permissions(m)).is_some_and(|b| *b > since))

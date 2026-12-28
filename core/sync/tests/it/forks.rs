@@ -22,7 +22,7 @@ use osis_engine::flows::Lowering;
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
     // the seed draws the parties' IDs, and so what orders their removals
     let held = [0, 1].map(switches);
-    assert!(held.iter().all(|h| *h == [held[0][0]; 2]), "{held:?} of a's grants at b and c");
+    assert!(held.iter().all(|h| h[0] == h[1]), "{held:?} of a's grants at b and c");
 }
 
 /// How many of a's later grants b and c hold before c takes a's side.

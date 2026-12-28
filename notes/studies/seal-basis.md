@@ -1,5 +1,5 @@
 # What a role commit that seals names of other things
-> Summary: Study before the build of the rule in role-loops.md. It holds, rests and costs little, but in a loop it leaks still, as the parts of spent keys go. A second rule closes that with nothing more kept: in a loop, seal only at keys made knowing every revoke held on the loop. It needs two more words, and stands beside leading back, not in its place. A commit that waits counts for reach.
+> Summary: The rule built (a role commit that seals names what its author held of who reads the thing, spec/commits.md §2 Held beside), what a model showed of it, and why loops stay as they were: each way tried to close the leak there adds more than so rare a case is worth.
 
 **Modelled**: `seal-basis-model.py` beside this, 25 small arrangements, each node taking and writing one step at a time, or all in step; most are cut before their last state. **Seen**: in the engine. **Read**: from spec or code.
 
@@ -30,7 +30,7 @@ Seen in the engine: #1 given just that writes what the revoked one opens; given 
 **What makes it hard is Growth** (spec/keys.md, Properties): keeping every such part closes it too, at 1.3 KB a rotation in a loop and 80 bytes a reader, for good.
 
 ## In a loop: what a key was made knowing
-The grants that make a loop never go, and the names say what a key's author held. So:
+Not built: it adds three rules for a rare case. The grants that make a loop never go, and the names say what a key's author held. So:
 > - The **loop** of X and M: the things through which X has read on M, and M on X, by the grants held.
 > - In a loop, an actor is sealed to only at keys **made knowing** every revoke and every close held on a thing of the loop, and every grant that makes it. A key was made knowing a commit when its own commit reaches it by what it names, one after another.
 > - A thing left out for this is rotated: its key is due.
@@ -67,7 +67,7 @@ A thing may rotate twice for two revokes made apart. Kept for good: 32 bytes a n
 A role commit of an actor is named once by each thing that seals to it, not at each rotation: what the basis reaches is not named again. Ten revokes with 2 readers or 8 add no name after the first seal to each reader, and the seals kept stay the same (counted in the model). In a loop, one name a rotation. 32 bytes each, in the header, for good: never rotations times readers, and never more than one for each role commit of the actors, which whoever holds the thing keeps whole already. Writers rotating apart each name the same ones.
 
 ## Rest
-Every history looked at came to rest where nodes hear what is offered before they rotate, or take single steps in random order, with a node changing sides of a fork too. Where writers rotate always before they hear the rest, some loops and forks go on without end, by today's rule as well. So **rotations go on waiting for the pass**; only seals stop waiting.
+Every history looked at came to rest where nodes hear what is offered before they rotate, or take single steps in random order, with a node changing sides of a fork too. Where writers rotate always before they hear the rest, some loops and forks go on without end, by today's rule as well. So **rotations go on waiting for the pass**; only seals stop waiting, and in a loop they wait too, as what tells of a way back may be gone.
 
 ## Who waits longer
 | who | for what | sees |
@@ -76,7 +76,7 @@ Every history looked at came to rest where nodes hear what is offered before the
 | one taking up a thing shared with an actor of very many people | that actor's permissions unit, whole, before the first role commit sealed to it | the thing comes later. It syncs that unit today too, to judge writes (read) |
 | a blind store | the same | nothing: it hands the commit on once it has both |
 | a node long offline | nothing more: both units come in one pass | |
-| one told that its role ended (Ended, Show) | the units of the actors named | needs a word in the spec: the message carries what is named of T alone, or it would carry an actor's whole role history |
+| one told that its role ended (Ended, Show) | the units of the actors named | nothing: the message carries what is named of the actors too, with a large one much |
 
 **Shorter**: a reader without its seal waits for a pass over the sources connected, not an hour.
 
@@ -85,22 +85,4 @@ Every history looked at came to rest where nodes hear what is offered before the
 - **Derived keys**: one has no commit and names nothing. Recording it seals to its base, and names the mint admin's role commits as any seal.
 - What a store under its caps for M refuses, it cannot hand on with T's commit: such a store passes on nothing sealed to M (spec/sync-store.md, caps).
 
-## What goes from the spec, and what comes
-| where | goes | comes |
-|---|---|---|
-| commits.md §2 Held beside | "the role commits of its thing" alone | "It also names, of its own thing, [as now], and of each thing whose keys its author read to seal (spec/keys.md §6), the role commits held there: those that nothing it names reaches." |
-| commits.md §4 Pending | "that is no role commit of its thing" | "that is a role commit of no thing its own reaches" |
-| sync-judgement.md §3 Reach | | "A grant write of a commit that pends only for what it names counts." |
-| sync-opens.md §6 | "what it names" | "what it names of T" |
-| keys.md §6 Left out | | the three points above, after leading back, whose reason is then rest alone |
-| keys.md Growth | "but for a key sealed to one that others have not heard of (§7): …" and the sentence after | nothing |
-| keys.md §1 Frozen | "neither does one a seal of whose own commit is sealed to it" | nothing: that commit pends too |
-| keys.md §4 Due | "and an actor granted read whose making is not held … has ended without it." | nothing: "A key whose record is not held is not current" stands, with no pass waited for |
-| keys.md §6 Re-seal | "when a pass of the thing ends" | "once a pass over the sources connected has ended" |
-| keys.md §6, last point | the whole | nothing |
-| keys.md §7, "neither it nor a key it rests on … is not known" | the whole | nothing |
-| keys.md §9 | "and no key that §7 bars for one not heard of"; the point on a key that does not count being a tip | nothing |
-
-In code go: `Roster::passed` and `coming`, `ThingKeys::barred`, `Rests::unheard`, and the wait in `keys_owed` for seals.
-
-The test that shows the leak in the engine, for the build: three role commits shown to #1 out of `World::made` (the grant of T on M as #0 has it after its own rotation, and the revoke), a pass ended, a write by #1, and the ear of the revoked #2.
+The leak in the engine: show #1 the grant of T on M as #0 has it after its own rotation, and the revoke, out of `World::made`; end its pass; #1 writes, and the ear of the revoked #2 opens it.

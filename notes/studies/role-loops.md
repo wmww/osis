@@ -60,7 +60,7 @@ As built, 18 of the 19 arrangements leak. With point 2, 3 do; none without a loo
 
 **The three left are one case.** Dana gives the document read on Team, then revokes Bob from the document. Ben has heard the revoke and not the grant. He gives Team read on the document, by Team's old key, and Bob opens it, until Ben hears of the grant. Nothing on the document can tell Ben without showing its readers what it has roles on, which vision forbids. This is due to loops, and would stay an issue.
 
-**The hour goes.** The model adds missing seals at once, and only the grant above leaks. So issues/stranded-after-lost-nodes.md can go ahead with point 2 (its own example read, not modelled).
+**The hour goes.** The model adds missing seals at once, and only the grant above leaks. So a missing seal needs no wait with point 2 (read, not modelled).
 
 ## What is open
 - **A hostile writer's names.** A commit naming what one node holds and others can never get would pend at the others, with every honest commit resting on it (a fault met before: issues/structural-guards.md, 1). So a name may count only for a thing the commit's own thing reaches, and for a commit that could have applied. Model this before building.

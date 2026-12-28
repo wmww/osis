@@ -44,8 +44,6 @@ pub struct ThingKeys {
     /// Of the failed keys, those a held section names; at a node that does not read the thing, and so sees no
     /// section's key, all of them.
     pub named: BTreeSet<KeyId>,
-    /// Of `named`, those a history may not carry for a key not heard of alone (spec/keys.md §7).
-    pub barred: BTreeSet<KeyId>,
 }
 
 /// A box: its actor and, for a thing actor, the keys of it that it is sealed to.
@@ -122,26 +120,18 @@ impl ThingKeys {
     }
 
     /// The keys actors are boxed at, for what was written under them to stay in reach (spec/keys.md §9): the current
-    /// ones, each superseded one no tip above it carries, and each that fell which only a key not heard of keeps
-    /// out of a history.
+    /// ones, and each superseded one no tip above it carries.
     pub fn tips(&self) -> BTreeSet<KeyId> {
         let mut tips = self.current();
-        let fell = |k: &&KeyId| self.barred.contains(*k);
-        for of in [self.down(self.records.iter()), self.down(self.failed.iter().filter(|x| fell(&x.0)))] {
-            for k in of {
-                if !tips.iter().any(|t| self.carries(t, &k)) {
-                    tips.insert(k);
-                }
+        // by `n` descending, ties to the greater ID
+        let mut down: Vec<(u64, KeyId)> = self.records.iter().map(|(k, r)| (r.n, *k)).collect();
+        down.sort_unstable_by(|a, b| b.cmp(a));
+        for (_, k) in down {
+            if !tips.iter().any(|t| self.carries(t, &k)) {
+                tips.insert(k);
             }
         }
         tips
-    }
-
-    /// Keys by `n` descending, ties to the greater ID.
-    fn down<'a>(&self, of: impl Iterator<Item = (&'a KeyId, &'a Record)>) -> Vec<KeyId> {
-        let mut down: Vec<(u64, KeyId)> = of.map(|(k, r)| (r.n, *k)).collect();
-        down.sort_unstable_by(|a, b| b.cmp(a));
-        down.into_iter().map(|x| x.1).collect()
     }
 
     /// Whether `actor` has its box at tip `k` (spec/keys.md §9). Invariant: at one that is not current any box counts,

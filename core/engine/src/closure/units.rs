@@ -2,8 +2,8 @@
 //! holds for its stores, and the permissions unit of each actor a held or wanted thing reaches
 //! (spec/sync-judgement.md §2 Permissions units).
 //!
-//! Reach: a thing reaches its mint admin, the actor of each grant a write on it that could have applied puts, and
-//! what those reach. It is read from the role commits held, the same of a thing held and of one held by its
+//! Reach: a thing reaches its mint admin, the actor of each grant a write on it that could have applied puts, one of a
+//! commit that pends for what it names among them, and what those reach. It is read from the role commits held, the same of a thing held and of one held by its
 //! permissions unit alone.
 
 use crate::engine::{Engine, State};
@@ -94,7 +94,7 @@ impl State {
     /// The things `t` reaches in one step.
     pub(crate) fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
         let granted = self.timelines().on(t).map(|on| on.ever_granted()).unwrap_or_default();
-        granted.iter().filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| m != t && self.may_have_unit(m)).collect()
+        granted.iter().filter_map(Actor::thing).chain(self.mint_admin(t)).chain(self.ix.pend_on.get(t).into_iter().flatten().map(|x| x.0)).filter(|m| m != t && self.may_have_unit(m)).collect()
     }
 
     /// What the things of `from` reach.
@@ -122,7 +122,7 @@ impl State {
         let mut seen = BTreeSet::from([*m]);
         let mut go = vec![*m];
         while let Some(y) = go.pop() {
-            for x in self.ix.held.named_on(y).copied().filter(|x| self.reaches(x).contains(&y)).collect::<Vec<_>>() {
+            for x in self.ix.held.named_on(y).chain(self.ix.pend_to.get(&y).into_iter().flatten().map(|x| &x.0)).copied().filter(|x| self.reaches(x).contains(&y)).collect::<Vec<_>>() {
                 if seen.insert(x) {
                     if at(&x) {
                         return true;

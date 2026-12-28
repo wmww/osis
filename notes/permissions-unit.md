@@ -37,4 +37,4 @@ Each looks part of the above and has another reason.
 ## How sync does it
 - **What counts for nothing** is `Record::asides`, asked by `Opens::counts`: no source for status, so no pass waits; no place in `max_peers`; it goes from the record with the connection.
 - **A unit named only as the peer names it** is said in the answer alone. Stated besides, two sides that stop naming it at once name it to each other and take it back without end (`opens::two_naming_a_unit_for_each_others_sake_come_to_rest`).
-- **Rotations wait for the units of every actor a thing reaches**, not of its reading actors: one whose making is not held yet is no reading actor, and its seal would call for a rotation that leaves it out (`State::complete_pass`, `Roster::coming`).
+- **Rotations wait for the units of every actor a thing reaches**, not of its reading actors: one whose making is not held yet is no reading actor (`State::complete_pass`). A commit that seals to it names its making, so pends until that comes.

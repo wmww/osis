@@ -37,7 +37,7 @@ T is S's thing. All of this is a function of what a node holds now: an entry lea
 ### Permissions units
 A thing M that is or was an actor (it has a valid making, spec/permissions.md §1.5) has a **permissions unit**: all it takes to judge by M, in the open, under M's address (spec/wire.md §8). No other thing has one.
 - **It holds** M's creation record and, as copies, each role commit of M of which a part could have applied, those from before its making included. A copy's `keys.0` part goes once spent (spec/keys.md §9). It holds no seal.
-- **Reach**: a thing T **reaches** itself, each thing on its record chain, the actor of each grant that a grant write on it puts or put, where that write could have applied, and what these reach in turn.
+- **Reach**: a thing T **reaches** itself, each thing on its record chain, the actor of each grant that a grant write on it puts or put, where that write could have applied, and what these reach in turn. The grant writes of a role commit that pends only for what it names count.
 - **Who syncs it**: a node syncs the permissions unit of each actor that a thing it holds or wants reaches (spec/sync-set.md §2), for as long. Whether an actor it does not hold has one, the unit tells: the node pulls it, and logs and serves what came once that holds a valid making.
 - **Who gets it**: every peer that names it, with no proof (spec/sync-opens.md §4).
 - Its entries are taken on their own signature by one rule for every node (spec/sync-store.md §3), and judged as M's own units would be. A node holding M logs them from M's role commits.

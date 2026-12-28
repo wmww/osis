@@ -276,11 +276,13 @@ fn a_refused_role_commit_is_taken_once_its_grants_come() {
     w.note();
     w.sync(1);
     let c = w.aside(1, |w| w.grants_with(1, "t", "#4", Read, History::All)).pop().unwrap();
+    // what the grant names of whom it gives
+    let four = shown(&mut w.nodes[4]);
     for i in [2, 3] {
         for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
             let mut p = w.nodes[i].copy().unwrap();
             let pass = p.engine.open_pass();
-            let mut lacking = hops.to_vec();
+            let (mut lacking, mut shown) = (hops.to_vec(), BTreeSet::new());
             for n in order {
                 let r = p.receive(&c).unwrap();
                 let Ingested::Refused(_, l) = r else { panic!("without {lacking:?}: {r:?}") };
@@ -288,9 +290,12 @@ fn a_refused_role_commit_is_taken_once_its_grants_come() {
                 for g in given.iter().filter(|g| CommitBlob::decode(&g.bytes).unwrap().header.aspects[0].tid == hops[n].1) {
                     p.receive(g).unwrap();
                 }
-                lacking.retain(|h| *h != hops[n]);
+                // each names what it is sealed to of the actor it gives, so waits for the one before
+                shown.insert(n);
+                lacking = (0..3).skip_while(|k| shown.contains(k)).map(|k| hops[k]).collect();
             }
             p.receive(&c).unwrap();
+            four.iter().for_each(|x| _ = p.receive(x).unwrap());
             assert!(p.engine.holds_commit(&c.id), "node {i}, {order:?}");
             p.engine.close_pass(pass).unwrap();
         }
@@ -333,9 +338,10 @@ fn what_names_a_removal_made_by_one_removed_before() {
     for p in &b {
         w.serves(6, p).unwrap();
     }
+    assert!(b.iter().any(|p| w.nodes[6].engine.pends(&p.id)) && w.nodes[6].engine.syncs_permissions(&n), "a grant that waits for what it names of N counts for reach");
+    [n, w.node(5)].iter().for_each(|x| w.serve(5, 6, &Unit::permissions(*x)));
     assert!(b.iter().all(|p| w.has(6, p)) && w.role(6, "M", "N").is_none(), "held, and applied nowhere");
     assert!(w.nodes[6].engine.syncs_permissions(&n), "a grant that could have applied counts for reach");
-    [n, w.node(5)].iter().for_each(|x| w.serve(5, 6, &Unit::permissions(*x)));
     for p in nina.iter().chain(&hal) {
         w.serves(6, p).unwrap();
         assert!(w.has(6, p), "{:?}", w.nodes[6].engine.pending());
@@ -434,37 +440,6 @@ fn a_second_destruction_stands_once_the_first_falls() {
     assert!(!on_t(&w2, 0));
 }
 
-// spec/keys.md §1 Frozen, §7: a key sealed to one not heard of is carried nowhere, and is once that one comes.
-#[test]
-fn a_key_sealed_to_one_not_heard_of_is_carried_once_that_comes() {
-    let mut w = World::new(5);
-    w.make(&["N", "X"]);
-    w.given(&[("N", "#1", Read), ("N", "#2", Read), ("X", "N", Read), ("X", "#3", Write), ("X", "#4", Write)]);
-    w.gone.insert(3);
-    w.removes(0, "N", "#1");
-    w.tell();
-    let sealed = w.current("X");
-    let hidden = w.writes(0, "X", "hidden").unwrap();
-    w.tell();
-    let (n, x) = (w.things["N"], w.things["X"]);
-    let of = |w: &World, t: Tid| w.made.iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.aspects[0].tid == t).cloned().collect::<Vec<_>>();
-    for p in of(&w, x) {
-        let _ = w.serves(3, &p);
-    }
-    assert!(w.nodes[3].engine.opens(&x, &sealed));
-    // it holds that key, and rotates by what it has heard: whom the unheard removal ended gets no way to it
-    w.nodes[3].engine.rotate_now(&x).unwrap();
-    w.gone.clear();
-    assert_eq!(w.note(), 1);
-    assert!(!w.hears(1, &hidden), "handed to the one removed");
-    for p in of(&w, n) {
-        let _ = w.serves(3, &p);
-    }
-    w.tell();
-    w.grants(0, "X", "#1", Read);
-    assert!(w.hears(1, &hidden), "one granted since reads what was under it");
-}
-
 // spec/keys.md §7 (the model withheld, `gone`): M's key j, made after #1 was removed from M, is spent and its record gone at #3,
 // who is not on X, whose key is sealed to j. The other side of a fork takes that removal away; #3 takes its side, comes to
 // write X, and rotates it: whom the first side removed is handed nothing written there.
@@ -555,51 +530,6 @@ fn who_a_grant_that_never_could_have_applied_names_is_not_kept() {
     assert_eq!([two, k].map(|x| w.nodes[3].engine.knows(&x)), [true, false]);
 }
 
-// spec/keys.md §7, §9 (the model withheld, `tips`): #1 writes M and X, which M reads, makes M's key j and X's key K sealed to it,
-// and is removed from both, unheard. #2, not in M, has not heard of j: it wrote under K, carries it nowhere, and boxes it to
-// #3, granted on X since, who reads that from X's kept unit alone. M was boxed there and is boxed no second time.
-#[test]
-fn what_is_under_a_fallen_key_sealed_to_one_not_heard_of() {
-    let mut w = World::new(4);
-    w.make(&["M", "X"]);
-    w.given(&[("M", "#1", Write), ("X", "M", Read), ("X", "#1", Write), ("X", "#2", Admin)]);
-    let (m, x) = (w.things["M"], w.things["X"]);
-    w.gone.extend(0..4);
-    let made = |w: &World, t: Tid| w.made.iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.aspects[0].tid == t).cloned().collect::<Vec<_>>();
-    w.nodes[1].engine.rotate_now(&m).unwrap();
-    w.nodes[1].engine.rotate_now(&x).unwrap();
-    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
-    w.gone.remove(&1);
-    w.note();
-    w.gone.insert(1);
-    let k = w.current("X");
-    let pass = w.nodes[2].engine.open_pass();
-    for p in made(&w, x) {
-        let _ = w.serves(2, &p);
-    }
-    let c = w.writes(2, "X", "under K").unwrap();
-    assert_eq!(w.nodes[2].engine.package(&c).unwrap().unwrap().under.first().unwrap().2, k);
-    w.nodes[2].engine.close_pass(pass).unwrap();
-    let ends = w.aside(0, |w| ["M", "X"].iter().for_each(|on| w.removes(0, on, "#1")));
-    for p in &ends {
-        w.serves(2, p).unwrap();
-    }
-    assert!(!w.keys_at(2, "X").contains(&k));
-    w.grants_with(2, "X", "#3", Read, History::All);
-    // what a store has of #2 alone
-    w.gone.remove(&2);
-    w.note();
-    let pass = w.nodes[3].engine.open_pass();
-    for u in [Unit::kept(x), Unit::permissions(m), Unit::permissions(w.node(2)), Unit::kept(x)] {
-        w.serve(2, 3, &u);
-    }
-    w.nodes[3].engine.close_pass(pass).unwrap();
-    assert_eq!(w.reads(3, "X").as_deref(), Some("under K"));
-    let boxes: Vec<Actor> = w.keys_parts("X").into_iter().flat_map(|p| p.sealed_to.into_keys()).filter(|b| b.key == k).map(|b| b.actor).collect();
-    let at = |a: &str| boxes.iter().filter(|b| **b == w.actor(a)).count();
-    assert_eq!((at("M"), at("#3")), (1, 1));
-}
-
 // spec/validity.md §1.9 (the model taken, `dropping`): #2, in M, removes #0 from t, naming what #3 did there by M's grant. It has
 // heard since that who granted #3 in M had been removed before, so nothing of #3's stands with it. It still hands on that
 // grant: a node served by it alone takes the removal.
@@ -643,45 +573,6 @@ fn a_removal_resting_on_a_grant_that_fell_since() {
     w.note();
     w.sync(5);
     assert!(w.has(5, &last) && w.role(5, "t", "#1").is_none(), "{:?}", w.nodes[5].engine.pending());
-}
-
-// spec/keys.md §7, §9: the same of a key the other side of a fork made is boxed to nobody. #1, that made j, removes #0 from X
-// with K; #0 removes #1, neither having heard. #2 read under K first and takes #0's side: it boxes #3 at none of #1's keys.
-#[test]
-fn a_fallen_key_of_the_other_side_is_boxed_to_nobody() {
-    let mut w = World::new(4);
-    w.make(&["M", "X"]);
-    w.given(&[("M", "#1", Write), ("X", "M", Read), ("X", "#1", Admin), ("X", "#2", Admin)]);
-    let m = w.things["M"];
-    w.gone.extend(0..4);
-    let ends = w.aside(0, |w| w.removes(0, "X", "#1"));
-    let made = w.aside(1, |w| {
-        w.nodes[1].engine.rotate_now(&m).unwrap();
-        w.nodes.iter().for_each(|p| p.clock.advance(1_000));
-        w.removes(1, "X", "#0");
-    });
-    let made: Vec<_> = made.into_iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.aspects[0].tid != m).collect();
-    let k = *w.keys_at(1, "X").first().unwrap();
-    let pass = w.nodes[2].engine.open_pass();
-    for p in &made {
-        w.serves(2, p).unwrap();
-    }
-    let c = w.writes(2, "X", "under K").unwrap();
-    assert_eq!(w.nodes[2].engine.package(&c).unwrap().unwrap().under.first().unwrap().2, k);
-    w.nodes[2].engine.close_pass(pass).unwrap();
-    for p in &ends {
-        w.serves(2, p).unwrap();
-    }
-    w.sides(2, 0);
-    assert!(!w.keys_at(2, "X").contains(&k) && w.nodes[2].engine.opens(&w.things["X"], &k));
-    let grants = w.aside(2, |w| w.grants_with(2, "X", "#3", Read, History::All));
-    let boxed = |p: &Package| {
-        let b = CommitBlob::decode(&p.bytes).unwrap();
-        let ai = b.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0")?;
-        Some(ct::KEYS.decode(&part(&b, ai)?).unwrap().sealed_to.into_keys().map(|x| x.key).collect::<BTreeSet<_>>())
-    };
-    let boxed: BTreeSet<KeyId> = grants.iter().filter_map(boxed).flatten().collect();
-    assert!(!boxed.is_empty() && !boxed.contains(&k), "{boxed:?}");
 }
 
 // spec/history.md §11 Nobody writes on it after: #2, that has not heard of #1's destruction of M, removes one and then

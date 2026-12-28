@@ -11,10 +11,9 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 Main has the keys design and permissions units: one read key a thing, actors whose grants are open to whoever knows their tid, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
 
 1. **Vouches** in place of addenda (notes/studies/vouching.md; built on the branch `vouch-build`): what a revoked admin or writer did falls, but for what the revoke's list or another's vouch names. One party of a fork ends it for everyone by a leave dated before its own revoke. With it, a new grant brings back no write that a revoke dropped (spec/validity.md §2.5 goes): a revoked writer can date a write as it likes, so none can be told from one made while revoked. Nobody vouches by hand: what fell is granted or written again the ordinary way.
-2. **What a sealing commit rests on** (notes/studies/seal-basis.md): a role commit that seals names what its author held of the actors too. It closes the leak of a new key to a revoked party but where things read each other in a loop, which stays as it is, an open issue. The hour's wait for a missing seal goes with it.
-3. **Less of everything**: code, tests, spec and notes, area by area, by reading whole and asking what each part is for. In hand: core/crdt's weight, core/sync. Then core/engine, once 1 and 2 have landed; then spec/commits.md, keys.md, permissions.md and validity.md, as was done for the rest of spec/.
-4. **Vision's words** in the code, with nothing else in flight (issues/deprecated-terms.md).
-5. **Check the whole again** after that: two running apps and the dogfood script by hand; a stranger reads the engine and sync as an attacker would; notes/promises.md line by line.
+2. **Less of everything**: code, tests, spec and notes, area by area, by reading whole and asking what each part is for. In hand: core/crdt's weight, core/sync. Then core/engine, once 1 has landed; then spec/commits.md, keys.md, permissions.md and validity.md, as was done for the rest of spec/.
+3. **Vision's words** in the code, with nothing else in flight (issues/deprecated-terms.md).
+4. **Check the whole again** after that: two running apps and the dogfood script by hand; a stranger reads the engine and sync as an attacker would; notes/promises.md line by line.
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
 

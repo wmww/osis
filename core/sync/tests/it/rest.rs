@@ -96,3 +96,33 @@ fn a_change_ends_and_leaves_a_node_at_rest() {
         assert!(n <= 2 * idle, "after {name}, node 2 opened again: {n} deliveries, {idle} before any change");
     }
 }
+
+// Things 0 and 2 read each other; node 1 writes thing 0 alone, node 2 thing 2 alone, node 0 both. Cut off from each other,
+// each revokes and rotates what it writes. They meet two by two: all come to rest, whoever reads reads on, and no key is
+// made without end.
+#[test]
+fn writers_of_a_ring_that_meet_two_by_two_come_to_rest() {
+    let mut w = sharing();
+    let (a, b, two) = (thing(&w, 0), thing(&w, 2), account(&w, 2));
+    play(&mut w, &[Grant(0, 2, 2, Gives::Reads), Run]);
+    w.write(0, |e| e.grant(&b, two, &grant(Role::Admin))).unwrap();
+    play(&mut w, &[Give(0, 0, Holder::Node(3), Gives::Reads), Give(0, 2, Holder::Node(3), Gives::Reads), Run]);
+    let pairs = [(0, 1), (1, 2), (0, 2)];
+    let apart = |but: Option<(usize, usize)>| pairs.iter().filter(|p| Some(**p) != but).map(|p| Partition(p.0, p.1)).chain((0..3).map(|i| Partition(i, 3))).collect::<Vec<_>>();
+    play(&mut w, &apart(None));
+    let before = w.engine(0).commit_ids().len();
+    play(&mut w, &[Remove(1, 0, Holder::Node(3)), Remove(2, 2, Holder::Node(3)), Rotate(0, 0), Rotate(0, 2)]);
+    for p in pairs.into_iter().chain([pairs[0]]) {
+        play(&mut w, &[Heal]);
+        play(&mut w, &apart(Some(p)));
+        // not to quiet: whoever is cut off dials on
+        play(&mut w, &[Advance(60_000)]);
+    }
+    play(&mut w, &[Heal, Run, Write(1, 0), Write(2, 2), Run]);
+    for (t, held) in [(a, 1..3), (b, 2..3)] {
+        let keys = w.engine(0).current_keys(&t);
+        assert!(held.clone().all(|i| w.engine(i).current_keys(&t) == keys && w.engine(i).opens_key(&t)), "one reading");
+    }
+    let made = w.engine(0).commit_ids().len() - before;
+    assert!(made < 25, "{made} commits");
+}

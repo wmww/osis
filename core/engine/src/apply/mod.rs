@@ -698,7 +698,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     }
     let waits = match origin == Origin::Remote && drifts(tx.core, h.ts) {
         true => Some(Reason::Drift),
-        false => basis_wait(tx.core, &h).map(Reason::Basis),
+        false => None,
     };
     // a role commit is read before it waits so: whether it is taken, and what keys it names (spec/keys.md §1 Frozen)
     if h.role.is_none() && let Some(r) = waits {
@@ -773,12 +773,15 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             return Err(out.bad.take().unwrap_or(Error::BadInput("a role commit without its grant part")));
         }
         // one whose grant part waits too: whoever never had a grant to sign it by makes nothing pend
-        if let Err(l) = validity::taken(tx.core, &h, id, &out.whole, &carried)
-        {
-            return Ok(Exam::Refused(l));
-        }
-        if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits) {
+        let gives = match validity::taken(tx.core, &h, id, &out.whole, &carried) {
+            Ok(gives) => gives,
+            Err(l) => return Ok(Exam::Refused(l)),
+        };
+        if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits).or_else(|| basis_wait(tx.core, &h, &gives).map(Reason::Basis)) {
             validity::note_said(tx.core, &h, id, &out.whole);
+            if matches!(r, Reason::Basis(_)) {
+                waits::note_gives(tx.core, id, &h, gives);
+            }
             return Ok(Exam::Pending(r));
         }
     }
@@ -921,15 +924,24 @@ pub(crate) fn key_wait(core: &crate::engine::State, h: &Header, author: &Creatio
     matches!(commit_key(core, h, author), Ok(None)).then_some(Reason::MissingChain(h.author))
 }
 
-/// The first role commit of its thing that role commit `h` names and this node does not hold: `h` waits for it.
-/// Invariant: whoever holds a key record holds every removal its writer held (spec/commits.md §2
-/// Basis).
-/// Invariant: a name of any other commit is of none held, wherever that one is held: else who holds both things takes
-/// `h` and rests its own on it, and those reach nobody who holds this one alone, a removal among them.
-pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header) -> Option<CommitId> {
+/// The first role commit that role commit `h`, which gives the actors `gives` a role, names and this node does not
+/// hold: `h` waits for it.
+/// Invariant: whoever holds a key record holds every removal its writer held, on its thing and on those that read it
+/// (spec/commits.md §2 Basis).
+/// Invariant: a name of a commit on a thing that `h`'s own does not reach is of none held, wherever that one is held:
+/// else who holds both things takes `h` and rests its own on it, and those reach nobody who holds this one alone, a
+/// removal among them.
+pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header, gives: &[Tid]) -> Option<CommitId> {
     let t = h.aspects.first()?.tid;
-    let of_t = |c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.header.role.is_some() && m.view.aspects.first().is_some_and(|a| a.tid == t));
-    h.role.as_ref()?.names().find(|c| !of_t(c)).copied()
+    let on = |c: &CommitId| core.ix.commits.get(c).filter(|m| m.header.role.is_some()).and_then(|m| Some(m.view.aspects.first()?.tid));
+    let mut reached: Option<BTreeSet<Tid>> = None;
+    let mut taken = |c: &CommitId| {
+        on(c).is_some_and(|x| x == t || {
+            // most name their own thing's alone
+            reached.get_or_insert_with(|| core.reached_from(gives.iter().copied().chain([t])).into_iter().chain(gives.iter().copied()).collect()).contains(&x)
+        })
+    };
+    h.role.as_ref()?.names().find(|c| !taken(c)).copied()
 }
 
 /// The author's record of commit `h`, else what it waits for whole: that record, or the record
