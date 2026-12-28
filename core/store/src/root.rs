@@ -6,10 +6,10 @@ use crate::memory::{Faults, Synced};
 use osis_crypto::Secret32;
 use std::sync::{Arc, Mutex};
 
-/// The root key and the rotation epoch it belongs to.
+/// The root key and how many rotations came before it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootRecord {
-    pub epoch: u64,
+    pub rotation: u64,
     pub key: Secret32,
 }
 
@@ -128,7 +128,7 @@ mod file {
     use std::path::PathBuf;
 
     const MAGIC: &[u8; 8] = b"osisroot";
-    /// magic, seq, epoch, key, check (first 8 bytes of BLAKE3 of the rest).
+    /// magic, seq, rotation, key, check (first 8 bytes of BLAKE3 of the rest).
     const SLOT: usize = 8 + 8 + 8 + 32 + 8;
 
     fn io(e: std::io::Error) -> BackendError {
@@ -161,7 +161,7 @@ mod file {
             let mut body = osis_crypto::Zeroizing::new(Vec::with_capacity(SLOT));
             body.extend_from_slice(MAGIC);
             body.extend_from_slice(&seq.to_be_bytes());
-            body.extend_from_slice(&r.epoch.to_be_bytes());
+            body.extend_from_slice(&r.rotation.to_be_bytes());
             body.extend_from_slice(r.key.expose());
             let check = osis_base::hash::hash(&body);
             body.extend_from_slice(check.get(..8).unwrap_or_default());
@@ -175,9 +175,9 @@ mod file {
                 return None;
             }
             let seq = u64::from_be_bytes(body.get(8..16)?.try_into().ok()?);
-            let epoch = u64::from_be_bytes(body.get(16..24)?.try_into().ok()?);
+            let rotation = u64::from_be_bytes(body.get(16..24)?.try_into().ok()?);
             let key: [u8; 32] = body.get(24..56)?.try_into().ok()?;
-            Some((seq, RootRecord { epoch, key: Secret32::from_bytes(key) }))
+            Some((seq, RootRecord { rotation, key: Secret32::from_bytes(key) }))
         }
 
         /// The valid slots: (slot index, seq, record).
@@ -285,7 +285,7 @@ mod tests {
         let path = dir.join("root");
         let mut r = FileRoot::new(path.clone());
         assert_eq!(r.load().unwrap(), None);
-        let rec = |e: u64, b: u8| RootRecord { epoch: e, key: Secret32::from_bytes([b; 32]) };
+        let rec = |e: u64, b: u8| RootRecord { rotation: e, key: Secret32::from_bytes([b; 32]) };
         r.store(&rec(1, 0xa1)).unwrap();
         r.store(&rec(2, 0xb2)).unwrap();
         assert_eq!(r.load().unwrap(), Some(rec(2, 0xb2)));

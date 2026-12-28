@@ -95,7 +95,7 @@ fn role_commit() -> CommitBlob {
     built(b)
 }
 
-/// A compaction snapshot carrying the author's session's write (spec/crdt.md §8: its frontiers
+/// A snapshot carrying the author's session's write (spec/crdt.md §8: its frontiers
 /// names that session, which occurs in the fragment).
 fn snapshot() -> CommitBlob {
     let at = ts(1_700_000_002_000);

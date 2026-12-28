@@ -96,7 +96,7 @@ const ONE_THING: Error = Malformed("a role commit of other than one thing");
 const LIST: Error = Invalid("a list outside a role commit");
 const RELAY: Error = Invalid("relay-only commit not a snapshot, or with an expiry or an undo");
 const UNPLACED: Error = Invalid("purge item on a thing without its purge.0");
-const UNPURGED: Error = Invalid("purge request naming role-class deltas or purge.0");
+const UNPURGED: Error = Invalid("purge request naming role parts or purge.0");
 const NO_ITEM: Error = Invalid("purge.0 on a thing without a purge item");
 const SNAPSHOT: Error = Invalid("a snapshot of an aspect never compacted");
 const APART: Error = Invalid("a blob of deltas ending at different times");
@@ -538,7 +538,7 @@ fn written(v: &Value, hi: u64) -> Vec<u8> {
 #[test]
 fn deltas() {
     const UNCHUNKED: Error = Malformed("an unchunked value above CHUNK_THRESHOLD");
-    const REMOVAL: Error = Malformed("keyed map removal outside a role-class aspect");
+    const REMOVAL: Error = Malformed("keyed map removal outside a role aspect");
     let judge = |(h, p): &(Header, Part)| {
         let whole = verify_part(h, &h.id(), p, &sec(0xd0, &t(3)), &mut Interner::new(), None).map(drop);
         assert_eq!(stream_part(h, &h.id(), p, &sec(0xd0, &t(3)), &mut Interner::new(), None, &mut |_| Ok(())).map(drop), whole);

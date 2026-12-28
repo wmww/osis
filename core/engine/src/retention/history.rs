@@ -24,7 +24,7 @@ pub(crate) struct Kept {
     /// up to the current one: from when each, and how long after it is replaced it keeps a write
     /// (`osis_commit::retention::keeps`; `FOREVER`: for good). Empty: no history.
     run: Arc<[(Ts, u64)]>,
-    /// Fixed retention: `ROLE_KEEP` after replaced (role-class).
+    /// Fixed retention: `ROLE_KEEP` after replaced (role parts).
     role: bool,
 }
 
@@ -32,7 +32,7 @@ pub(crate) struct Kept {
 /// held valid settings, a memo of what it read. O(the thing's held settings) when computed.
 pub(crate) fn of(core: &State, tid: &Tid, ak: &Ak) -> Kept {
     let a = ak.as_str();
-    if osis_schema::core_types::is_role_class(a) {
+    if osis_schema::core_types::is_role_aspect(a) {
         return Kept { role: true, ..Kept::default() };
     }
     if osis_commit::retention::fixed_purge_by(a).is_some() {

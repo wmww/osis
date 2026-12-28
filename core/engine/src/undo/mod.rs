@@ -446,13 +446,13 @@ fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], ts: Ts, form: Form) -> Result<Vec
             };
             let empty = Fragment::default();
             let state = tx.core.states.get(&(a.tid, a.ak.clone())).and_then(Option::as_ref).unwrap_or(&empty);
-            let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_class(a.ak.as_str()));
+            let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_aspect(a.ak.as_str()));
             let core = &*tx.core;
             let expiry = |d: &Dot| copied_expiry(core, &a.tid, &a.ak, carried, d);
             let out = undo_expiring(w, &undone, state, pre.clone(), schema.as_deref(), &a.ak, ts.wall_ms().0, &expiry)?;
             #[cfg(debug_assertions)]
             if let Some(whole) = &p.whole {
-                let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_class(a.ak.as_str()));
+                let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_aspect(a.ak.as_str()));
                 let all = osis_base::costs::paused(|| undo_expiring(w, &undone, state, whole.clone(), schema.as_deref(), &a.ak, ts.wall_ms().0, &expiry))?;
                 let enc = |o: &Option<(Fragment, CounterRange, Copies)>| o.as_ref().map(|(f, r, c)| (crate::engine::state::encode(f).ok(), r.lo, r.hi, c.clone()));
                 assert_eq!(enc(&out), enc(&all), "the undo from the state before at its positions differs from the whole join's");

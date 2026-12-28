@@ -1159,7 +1159,7 @@ impl Run {
                 for (_, c) in new {
                     let h = p.engine.header(&c).unwrap();
                     // what a node writes to itself alone reaches no one
-                    if h.aspects.iter().all(|a| a.tid == self.p.people[&who] && !ct::is_role_class(a.ak.as_str())) {
+                    if h.aspects.iter().all(|a| a.tid == self.p.people[&who] && !ct::is_role_aspect(a.ak.as_str())) {
                         continue;
                     }
                     self.given[i].insert(self.p.made.len());

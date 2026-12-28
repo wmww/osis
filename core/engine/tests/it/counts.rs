@@ -251,7 +251,7 @@ fn beside_a_long_history() {
     });
 }
 
-// spec/commits.md §4 Pending storage: each commit that waits is examined again as what it waits for comes, not
+// spec/commits.md §4 Pending storage: each commit that waits is judged again as what it waits for comes, not
 // after every arrival.
 #[test]
 fn a_first_sync_and_what_waits() {

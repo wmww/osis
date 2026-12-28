@@ -958,7 +958,7 @@ fn makes(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::Engine, T
 // covered that commit's part under A's unit first, so the strong comes without the minting (every
 // third make here): the thing's own unit is new, synced from the start, and A's carries nothing
 // of it. Neither node sends more frames per make at 3 and 30 makes after 3. Fails with A's unit pulled anew at the
-// strong. (A's `holds.0` grows a strong a make: its compaction snapshot grows with it, so bytes are not compared.)
+// strong. (A's `holds.0` grows a strong a make: its snapshot grows with it, so bytes are not compared.)
 #[test]
 fn a_thing_another_node_makes_pulls_nothing_anew() {
     let mut w = World::paired();
@@ -973,7 +973,7 @@ fn a_thing_another_node_makes_pulls_nothing_anew() {
 
 // spec/sync-store.md §5 (Across units: a commit blob held as what makes it again), notes/engine-store.md, Blob seals
 // (a part leaving the record keeps its section in the seal), notes/test-scale.md Scale: a make's
-// commit writes the thing's value and A's `holds.0` part; a compaction snapshot of A's `holds.0`
+// commit writes the thing's value and A's `holds.0` part; a snapshot of A's `holds.0`
 // covers that part, which leaves the record, while the value stays live. Over 10 makes after 3,
 // A's compactions among them, neither node keeps any commit blob's bytes: each is made again from
 // its record and seal. The blob bytes kept grow by one record blob per make: the new thing unit's

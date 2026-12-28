@@ -80,7 +80,7 @@ fn crash_every_write(dev_name: &str, kind: u8) {
         let mut rng = SeededRng::from_u64(0);
         let mut s = Store::create(dev.backend(), dev.root(), crash_cfg(), &mut rng).unwrap();
         setup(&mut s, &mut rng);
-        let epoch = dev.root().load().unwrap().unwrap().epoch;
+        let rotation = dev.root().load().unwrap().unwrap().rotation;
         dev.faults().at(n, Fault::Crash);
         let result = {
             let mut t = s.transaction(&mut rng).unwrap();
@@ -93,7 +93,7 @@ fn crash_every_write(dev_name: &str, kind: u8) {
         assert_eq!(result.is_err(), crashed, "write {n}");
         drop(s);
         dev.faults().revive();
-        let rooted = dev.root().load().unwrap().unwrap().epoch > epoch;
+        let rooted = dev.root().load().unwrap().unwrap().rotation > rotation;
         // A crash during recovery too, when recovery has work.
         dev.faults().at(0, Fault::Crash);
         let s = Store::open(dev.backend(), dev.root(), crash_cfg());

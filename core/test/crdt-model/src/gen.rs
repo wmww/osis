@@ -274,7 +274,7 @@ pub fn history(r: &mut Rng, types: &[Ty], sources: Vec<Source>, rounds: usize, b
 #[allow(clippy::too_many_arguments)]
 pub fn history_led(r: &mut Rng, types: &[Ty], sources: Vec<Source>, lead: usize, rounds: usize, bulk: bool, honest: bool, twins: bool) -> Vec<Commit> {
     let n = sources.len();
-    // odd writers remove keyed (role-class aspects), even ones keyless (§5.6)
+    // odd writers remove keyed (role aspects), even ones keyless (§5.6)
     let mut ws: Vec<Writer> = sources.into_iter().enumerate().map(|(i, s)| Writer { keyed: !honest && i % 2 == 1, ..Writer::new(s, 1 << 16, 0) }).collect();
     let mut states: Vec<Option<Frag>> = vec![None; n];
     let mut seen: Vec<usize> = vec![0; n];

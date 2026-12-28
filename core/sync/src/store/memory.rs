@@ -29,7 +29,7 @@ pub(crate) struct Memory {
     pub stamps: Stamps,
     /// Every entry added, removed, or whose wrap or stamp changed, durable or in
     /// memory: a `Feed<(Unit, BlobId)>` over it is a reader's cursor of entries to judge
-    /// (the store's parked entries).
+    /// (the store's waiting entries).
     pub fed: Stamps,
     /// Every unit shredded (`Store::shred`): a `Feed<Unit>` over it tells the modules that
     /// keep S in memory per record (opens, streams) to drop it.

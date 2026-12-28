@@ -135,7 +135,7 @@ proptest! {
         let kept = &unspent(&s.world)[&X];
         prop_assert_eq!(kept, &s.world[&X].tips());
         let carried: usize = s.world[&X].carries.iter().filter(|(k, _)| kept.contains(k)).map(|(_, c)| c.len()).sum();
-        prop_assert!(carried <= made.len() * kept.len().min(2), "kept history is linear in the rotations: {} of {} keys, {} kept", carried, made.len(), kept.len());
+        prop_assert!(carried <= made.len() * kept.len().min(2), "history is linear in the rotations: {} of {} keys, {} kept", carried, made.len(), kept.len());
     }
 }
 

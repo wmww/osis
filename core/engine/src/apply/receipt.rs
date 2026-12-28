@@ -6,7 +6,7 @@
 use crate::engine::{Core, Engine};
 use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Time};
-use osis_schema::core_types::{CommitList, is_role_class};
+use osis_schema::core_types::{CommitList, is_role_aspect};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
@@ -32,10 +32,10 @@ impl Engine {
     }
 
     /// The (lowered node, thing, aspect) triples `scope` puts in question (spec/validity.md
-    /// §1.4): role-class and admin-only (`^`) aspects for a fall below admin, every aspect for a
+    /// §1.4): role and admin-only (`^`) aspects for a fall below admin, every aspect for a
     /// fall below write.
     fn scope_aspects(&self, scope: &LoweringScope) -> Vec<(Tid, Tid, Ak)> {
-        let admin_class = |ak: &Ak| is_role_class(ak.as_str()) || ak.admin_only();
+        let admin_class = |ak: &Ak| is_role_aspect(ak.as_str()) || ak.admin_only();
         let mut aspects: Vec<(Tid, Tid, Ak)> = Vec::new();
         for (node, things) in &scope.roles {
             for ((t, ak), _) in things.iter().flat_map(|t| self.core.aspects_of(t)).filter(|((_, ak), _)| admin_class(ak)) {
@@ -63,7 +63,7 @@ impl Engine {
         let mut by_aspect: BTreeMap<(Tid, Ak), BTreeSet<Tid>> = BTreeMap::new();
         for (node, t, ak) in self.scope_aspects(scope) {
             // an own cover is a content snapshot (spec/wire.md §4 field 12)
-            if crate::retention::snapshot::compacted(&ak) && !osis_schema::core_types::is_role_class(ak.as_str()) && !ak.ephemeral() {
+            if crate::retention::snapshot::compacted(&ak) && !osis_schema::core_types::is_role_aspect(ak.as_str()) && !ak.ephemeral() {
                 by_aspect.entry((t, ak)).or_default().insert(node);
             }
         }
@@ -87,7 +87,7 @@ impl Engine {
     /// first) and the requests it lists (received last first): what `fit` leaves out when it is
     /// over the list bound, in that order.
     pub(crate) fn list_and_requests(&mut self, scope: &LoweringScope, as_of: Time) -> Result<(CommitList, Vec<CommitId>, Vec<CommitId>)> {
-        let admin_class = |ak: &Ak| is_role_class(ak.as_str()) || ak.admin_only();
+        let admin_class = |ak: &Ak| is_role_aspect(ak.as_str()) || ak.admin_only();
         let aspects = self.scope_aspects(scope);
         self.run(|tx| {
             let mut f = CommitList::default();
@@ -204,7 +204,7 @@ mod tests {
 /// grants write (`scope_of`).
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct LoweringScope {
-    /// Author -> things whose role-class and admin-only aspects the list names its commits on.
+    /// Author -> things whose role and admin-only aspects the list names its commits on.
     pub roles: BTreeMap<Tid, BTreeSet<Tid>>,
     /// Author -> things on whose every aspect the list names its commits.
     pub content: BTreeMap<Tid, BTreeSet<Tid>>,

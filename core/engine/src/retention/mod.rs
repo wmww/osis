@@ -76,7 +76,7 @@ pub(crate) struct Derived {
 }
 }
 
-/// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep at least
+/// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep bound
 /// (`bounds::part_keep`), replaced when written; `None`: kept for good.
 pub(crate) fn signal_bound(core: &State, h: &Header, a: &osis_commit::AspectEntry) -> Option<u64> {
     let t = history::of(core, &a.tid, &a.ak).leaves(h.ts, Some(h.ts));
@@ -185,7 +185,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     if m.is_dropped(ai) || (m.own_gone(ai) && !leftover) {
         return Ok(false);
     }
-    // its keep-at-least bound, judged while it is held: peers delete it `MAX_DRIFT` past
+    // its keep bound, judged while it is held: peers delete it `MAX_DRIFT` past
     let keep = if why == DropFor::Cover { bounds::part_keep(tx, c, &a.tid, &a.ak)? } else { 0 };
     let peer_delete_from = bounds::peer_delete_from(keep);
     // what its drop as covered rests on: when it was replaced (spec/history.md §4 Fetched back)
@@ -254,7 +254,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     }
     tx.core.put_meta(*c, m);
     crate::apply::forget_snapshot(tx.core, &a.tid, &a.ak, c);
-    if osis_schema::core_types::is_role_class(a.ak.as_str()) {
+    if osis_schema::core_types::is_role_aspect(a.ak.as_str()) {
         crate::apply::unjudge_part(tx.core, c, ai);
         tx.core.update_timelines();
     }
@@ -1050,7 +1050,7 @@ impl Engine {
     /// (`drop_body`; spec/history.md §5 Covered, §4 Keep bounds;
     /// spec/sync-compaction.md §1 Own bodies): each covered by a held valid snapshot (of two
     /// covered-equal ones the higher commit ID goes), past its
-    /// keep-at-least bound (read on the memo clock: a bound ahead wakes the reader then), never a
+    /// keep bound (read on the memo clock: a bound ahead wakes the reader then), never a
     /// delta this node wrote with no dead write under another's snapshot.
     /// A valid part missing here drops as covered by the same rule (`snapshot::covered` judges a body not held by the snapshot's tables): a
     /// node that never received a part a strip left out reads it as one received and dropped

@@ -14,7 +14,7 @@ use osis_crdt::{AnyView, DeltaBuilder, CounterRange, Delta, Fragment, Op, PathOp
 use osis_blob::{BlobWriter, Framing};
 use osis_perm::At;
 use osis_perm::graph::Need;
-use osis_schema::core_types::{self as ct, CREATED, is_role_class};
+use osis_schema::core_types::{self as ct, CREATED, is_role_aspect};
 use osis_schema::{RawKey, PurgeBy, Schema};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -1141,8 +1141,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     for k in dead {
         m.aspects.entry(k).or_default();
     }
-    let role_commit = m.aspects.keys().any(|(_, ak)| ak.as_str() != CREATED.ak() && is_role_class(ak.as_str()));
-    let content = m.aspects.keys().any(|(_, ak)| ak.as_str() != CREATED.ak() && !is_role_class(ak.as_str()));
+    let role_commit = m.aspects.keys().any(|(_, ak)| ak.as_str() != CREATED.ak() && is_role_aspect(ak.as_str()));
+    let content = m.aspects.keys().any(|(_, ak)| ak.as_str() != CREATED.ak() && !is_role_aspect(ak.as_str()));
     if role_commit && content {
         return Err(Error::Misuse("a commit is either a content or a role commit"));
     }
@@ -1325,7 +1325,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         }
         let empty = Fragment::default();
         // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)
-        let keyed = osis_schema::core_types::is_role_class(ak.as_str());
+        let keyed = osis_schema::core_types::is_role_aspect(ak.as_str());
         // a hostile writer (tests) mints a held record again: as over no state
         let remint = tx.core.faults.skip_writer_rules && ak.as_str() == CREATED.ak();
         let w = Writer::new(ts, own_source(form, node), lo).keyed_removals(keyed);

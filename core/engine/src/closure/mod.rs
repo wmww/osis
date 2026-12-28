@@ -680,7 +680,7 @@ impl Engine {
     /// (spec/data-model.md §9).
     pub fn unit_settled(&mut self, u: &crate::sync::Unit) -> Result<bool> {
         let unit = self.scope(u)?;
-        let strong = |ak: &osis_base::Ak| !osis_schema::core_types::is_role_class(ak.as_str());
+        let strong = |ak: &osis_base::Ak| !osis_schema::core_types::is_role_aspect(ak.as_str());
         Ok(!unit.iter().any(|x| self.core.missing_on(x).any(|(ak, _)| strong(ak))))
     }
 

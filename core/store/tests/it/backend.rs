@@ -160,7 +160,7 @@ mod file {
         let open = |p: &std::path::Path| std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o644)).unwrap();
         drop(RedbBackend::open(&dir.join("db")).unwrap());
         let mut r = FileRoot::new(dir.join("root"));
-        r.store(&osis_store::RootRecord { epoch: 1, key: osis_crypto::Secret32::from_bytes([1; 32]) }).unwrap();
+        r.store(&osis_store::RootRecord { rotation: 1, key: osis_crypto::Secret32::from_bytes([1; 32]) }).unwrap();
         for p in [dir.join("db"), dir.join("root")] {
             open(&p);
         }

@@ -33,7 +33,7 @@ Judging and dropping, by weight:
 - `flows/grants.rs`: whoever may only grant on may not grant without history. `refs/kept.rs` `counted` (issues/ephemeral-history-holds-nothing.md).
 - `closure/mod.rs`: only a thing held read reaches by its strongs; only one pending on a fork tells the difference.
 - A part stamped after a thing's destruction, arriving while the creation is held, waits as on an unknown thing (spec/history.md §11).
-- (sample) `apply/walks.rs` `w.missing.contains_key(..)`, `p.nest + 1`; `apply/validity.rs` `h.kind != Kind::Role`, `at == p`; `apply/atomic.rs` `n.dropped(ai)`, `h.kind.has_own_writes()`; `engine/write.rs` `rec.expires()`; `engine/pages.rs` a key named twice, and an edit against a length no longer the text's; `retention/` `drops.rs` `why == DropFor::Cover`, `mod.rs` `purged_unlisted`, `forget.rs` `Fate::Stays`, `compact.rs` `is_role_class` and `is_gone`, `freed.rs` `m.stripped(ai)`; `undo/mod.rs` `!memory` beside the undo expiry.
+- (sample) `apply/walks.rs` `w.missing.contains_key(..)`, `p.nest + 1`; `apply/validity.rs` `h.kind != Kind::Role`, `at == p`; `apply/atomic.rs` `n.dropped(ai)`, `h.kind.has_own_writes()`; `engine/write.rs` `rec.expires()`; `engine/pages.rs` a key named twice, and an edit against a length no longer the text's; `retention/` `drops.rs` `why == DropFor::Cover`, `mod.rs` `purged_unlisted`, `forget.rs` `Fate::Stays`, `compact.rs` `is_role_aspect` and `is_gone`, `freed.rs` `m.stripped(ai)`; `undo/mod.rs` `!memory` beside the undo expiry.
 
 Keys: 20 planted at random in `keys/` and `engine/roles.rs`, 7 caught. The rest are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends, a revoke saying retain counted as a grant of read.
 

@@ -191,7 +191,7 @@ impl<S: Store> Facts<S> {
         let purge_author = usize::try_from(d.purge_author).is_ok_and(|i| i <= p.path.len() + 1);
         let class = match &d.class {
             DeltaClass::Plain => FactClass::Plain,
-            DeltaClass::RoleClass => FactClass::Role,
+            DeltaClass::RolePart => FactClass::Role,
             DeltaClass::Snapshot { own, .. } => FactClass::Snapshot { own: *own },
             DeltaClass::Vouch { list, .. } => FactClass::Vouch(list.clone()),
             DeltaClass::Purge { destroy } => FactClass::Purge(*destroy),

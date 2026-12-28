@@ -1,4 +1,4 @@
-//! Undo, redo and revert touch only kept history (spec/history.md §14,
+//! Undo, redo and revert touch only accessible history (spec/history.md §14,
 //! notes/listeners.md): whether an undo works, and what it writes, follows from the
 //! history setting and the edit's age alone, durable and ephemeral alike, never from what a node
 //! happens to hold.
@@ -57,7 +57,7 @@ fn sets(db: &Osis, t: osis::Tid, name: &str, vs: &[i64]) -> osis::CommitId {
     last.unwrap()
 }
 
-// spec/history.md §14 (kept history only), Tess's decision: on an aspect no setting keeps, no
+// spec/history.md §14 (accessible history only), Tess's decision: on an aspect no setting keeps, no
 // write is undone, a first set and an insert (which take nothing back) included: refused at once,
 // its body held, by `undo_target`, `undo` and `revert` alike, nothing written; the same by
 // `revert` from a second node holding the commits, and after a reopen; ephemeral writes alike.
@@ -102,7 +102,7 @@ fn no_history_no_undo() {
     assert_eq!(b.revert(x), Err(gone(x)), "from a second node");
 }
 
-// spec/history.md §14 (undo needs kept history): with history kept the replaced value comes back
+// spec/history.md §14 (undo needs accessible history): with history kept the replaced value comes back
 // from it: after a reopen, and by `revert` from a second node that holds the commits (undo is
 // its author's: the other node's writes are not its to undo); past the keep bound of the value it
 // replaced (the undone set itself in history while live) it is `NotUndoable` by age.
@@ -148,7 +148,7 @@ fn scope_of(t: osis::Tid) -> Scope {
 // `NotUndoable` without; each write and revert is an ephemeral commit, listed like any, and
 // nothing reaches the store.
 #[test]
-fn ephemeral_undo_from_kept_history() {
+fn ephemeral_undo_from_accessible_history() {
     let db = setup(5);
     let t = kept_thing(&db);
     let marks = || db.engine(|e| (e.commit_ids().len(), e.committed()));

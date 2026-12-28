@@ -15,7 +15,7 @@ use osis_crdt::{Fragment, Op, PathOp, PathSeg};
 use osis_crypto::Secret32;
 use osis_blob::{BlobFetch, BlobReader, BlobWriter, Framing, HashSink, LargeParams, Reuse};
 use osis_schema::{Large, Path, Schema, Step, Type, large_positions, type_at};
-use osis_schema::core_types::is_role_class;
+use osis_schema::core_types::is_role_aspect;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -551,7 +551,7 @@ impl Engine {
         let mut m = super::Mutation::new();
         m.fresh.clone_from(&held);
         for (tid, ak) in cands {
-            if is_role_class(ak.as_str()) || self.role_on(&tid) < Some(crate::engine::write::required_role(ak.as_str())) {
+            if is_role_aspect(ak.as_str()) || self.role_on(&tid) < Some(crate::engine::write::required_role(ak.as_str())) {
                 continue;
             }
             // judged with no commit pending on the aspect (spec/sync-store.md §1), and only

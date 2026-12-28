@@ -148,7 +148,7 @@ impl Engine {
     }
 
     /// Whether the thing holds content: some present aspect a content write sets (not
-    /// `created.0`, not role-class), durable or ephemeral. Stops at the first.
+    /// `created.0`, no role part), durable or ephemeral. Stops at the first.
     pub fn has_content(&self, tid: &Tid) -> Result<bool> {
         self.view()?.has_content(tid)
     }

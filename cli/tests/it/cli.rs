@@ -170,7 +170,7 @@ fn exit_codes_plan_cli_6() {
     assert_eq!((o.code, o.err.trim_end()), (3, format!("error: absent: a:b.0 of {t}").as_str()));
     let other = "osis://AAAAAAAAAAAAAAAAAAAA";
     assert_eq!(s.code(&["set", other, "a:b.0", "1"]), 3);
-    // 7: invalid (role-class aspects are written only through sharing calls)
+    // 7: invalid (role aspects are written only through sharing calls)
     assert_eq!(s.code(&["set", &t, "roles.0", "{}"]), 7);
     // 8: store missing
     let d = tmp("missing");
@@ -406,7 +406,7 @@ fn id_of(line: &str) -> &str {
 // CLI Commits and undo: a listing's filters, undo, redo, revert.
 #[test]
 fn commits_undo_redo_plan_cli_4() {
-    // an undo writes back a replaced value only from kept history (spec/history.md §14): the
+    // an undo writes back a replaced value only from accessible history (spec/history.md §14): the
     // thing's setting keeps it
     let d = tmp("undo");
     std::fs::create_dir_all(&d).unwrap();

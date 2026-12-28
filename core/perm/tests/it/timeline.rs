@@ -29,7 +29,7 @@ impl HeldSet for World {
     }
     fn commit(&self, id: &CommitId) -> Option<Held> {
         if let Some((_, r)) = self.records.iter().find(|x| making(x.0) == *id) {
-            let making = PartKind::Delta(Delta { aspect: Ak::new("actor.0").unwrap(), needs: Role::Admin, purge_author: 0, class: DeltaClass::RoleClass });
+            let making = PartKind::Delta(Delta { aspect: Ak::new("actor.0").unwrap(), needs: Role::Admin, purge_author: 0, class: DeltaClass::RolePart });
             // each made an actor at the start, as its mint admin was
             let (author, n) = r.mint_admin().map_or((r.tid(), 0), |a| (a, 1));
             let key = self.records[&author].key_actor().unwrap().id();

@@ -295,8 +295,8 @@ fn unsynced(e: &Error) -> bool {
     matches!(e, Error::Backend(BackendError::Unsynced))
 }
 
-fn pointer(epoch: u64, ver: u64) -> Vec<u8> {
-    W::new().u64(epoch).u64(ver).take()
+fn pointer(rotation: u64, ver: u64) -> Vec<u8> {
+    W::new().u64(rotation).u64(ver).take()
 }
 fn read_pointer(b: &[u8]) -> Result<(u64, u64), Error> {
     let mut r = R::new(b);
@@ -464,7 +464,7 @@ impl Dirty {
     }
 }
 
-/// Finishes or rolls back an interrupted landing and loads the landed state: (epoch, root key,
+/// Finishes or rolls back an interrupted landing and loads the landed state: (rotation, root key,
 /// top version, tops). The stored shape overrides `cfg`'s.
 fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut StoreConfig) -> Result<(u64, Secret32, u64, Tops), Error> {
     root.repair().map_err(Error::Root)?;
@@ -472,24 +472,24 @@ fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut Stor
         return Err(if backend.get(ROW_R)?.is_some() { Error::RootGone } else { Error::NoStore });
     };
     if let Some(p) = backend.get(ROW_P)? {
-        let (p_epoch, p_ver) = read_pointer(&p)?;
+        let (p_rotation, p_ver) = read_pointer(&p)?;
         // the root record stored was the commit point: finish, else roll back
-        let committed = p_epoch == rec.epoch;
+        let committed = p_rotation == rec.rotation;
         let mut batch = WriteBatch::new();
         for (k, v) in backend.scan_prefix(&W::new().u8(JOURNAL).u64(p_ver).u32(FINAL).0, usize::MAX)? {
             Journal::decode(&v)?.settle(committed, &mut batch);
             batch.delete(k);
         }
         if committed {
-            batch.put(ROW_R.to_vec(), pointer(p_epoch, p_ver));
+            batch.put(ROW_R.to_vec(), pointer(p_rotation, p_ver));
         }
         batch.delete(ROW_P.to_vec());
         backend.commit(batch)?;
     }
     // Journals left by spills that never landed (a landing deletes its own).
     rollback(backend, &[JOURNAL])?;
-    let (epoch, ver) = read_pointer(&backend.get(ROW_R)?.ok_or(Error::RowsGone)?)?;
-    if epoch != rec.epoch {
+    let (rotation, ver) = read_pointer(&backend.get(ROW_R)?.ok_or(Error::RowsGone)?)?;
+    if rotation != rec.rotation {
         return Err(Error::Apart);
     }
     let row = top_row(ver);
@@ -498,7 +498,7 @@ fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut Stor
     cfg.arity = tops.arity;
     cfg.page_max = tops.page_max as usize;
     cfg.validate()?;
-    Ok((epoch, rec.key, ver, tops))
+    Ok((rotation, rec.key, ver, tops))
 }
 
 /// A unit as it was read or written: its bytes, or the table page they are, and their length.
@@ -575,7 +575,7 @@ pub(crate) struct File {
 struct Landed {
     backend: Box<dyn Backend>,
     root: Box<dyn RootStorage>,
-    epoch: u64,
+    rotation: u64,
     root_key: Secret32,
     top_ver: u64,
     /// Next version (`Dirty::ver`): never repeats within a session, those of transactions that
@@ -605,8 +605,8 @@ impl File {
         self.staging.load(Ordering::SeqCst)
     }
 
-    pub fn epoch(&self) -> u64 {
-        self.at().epoch
+    pub fn rotation(&self) -> u64 {
+        self.at().rotation
     }
 
     /// `f` over the backend.
@@ -643,7 +643,7 @@ impl File {
             let at = self.at();
             let backend = at.backend.test_copy_boxed().ok_or_else(none)?;
             let root = at.root.test_copy_boxed().ok_or_else(none)?;
-            Landed { backend, root, epoch: at.epoch, root_key: at.root_key.clone(), top_ver: at.top_ver, next_ver: at.next_ver, parts: at.parts.clone() }
+            Landed { backend, root, rotation: at.rotation, root_key: at.root_key.clone(), top_ver: at.top_ver, next_ver: at.next_ver, parts: at.parts.clone() }
         };
         Ok(osis_base::copying::remap(self, |f| File { closed: AtomicBool::new(f.closed()), staging: AtomicBool::new(f.staging()), at: Mutex::new(copy) }))
     }
@@ -655,7 +655,7 @@ enum Rows {
     File(Arc<File>),
     /// A view's (`Committed`): what it decrypts is kept in the views' cache, and it writes
     /// nothing.
-    View { rows: Arc<dyn BackendView>, epoch: u64, cache: Arc<ViewCache> },
+    View { rows: Arc<dyn BackendView>, rotation: u64, cache: Arc<ViewCache> },
 }
 
 impl Rows {
@@ -714,7 +714,7 @@ struct Sealed {
 /// What reads at views (`Store::view`) keep of what they decrypt, shared by every view of one
 /// store and never touched by its writer: tree nodes and units by version, which a version never
 /// changes, so an entry serves every view reading that version. Emptied when first read at a newer
-/// epoch (a shredding commit rotated keys): plaintext a shred made unrecoverable outlives the
+/// rotation (a shredding commit rotated keys): plaintext a shred made unrecoverable outlives the
 /// reads open at it only until the next read. Within the writer's bounds (`node_cache`,
 /// `unit_cache_bytes`), emptied when full.
 #[derive(Default)]
@@ -722,7 +722,7 @@ pub(crate) struct ViewCache(Mutex<ViewCached>);
 
 #[derive(Clone, Default)]
 struct ViewCached {
-    epoch: u64,
+    rotation: u64,
     nodes: HashMap<(u32, u64, u64), Arc<Node>>,
     units: UnitCache<(u64, u64)>,
 }
@@ -733,14 +733,14 @@ impl ViewCache {
         ViewCache(Mutex::new(lock(&self.0).clone()))
     }
 
-    /// The cache for a view at `epoch`: emptied first for a newer one; `None` for an older one,
+    /// The cache for a view at `rotation`: emptied first for a newer one; `None` for an older one,
     /// which keeps and takes nothing.
-    fn at(&self, epoch: u64) -> Option<MutexGuard<'_, ViewCached>> {
+    fn at(&self, rotation: u64) -> Option<MutexGuard<'_, ViewCached>> {
         let mut c = lock(&self.0);
-        if c.epoch < epoch {
-            *c = ViewCached { epoch, ..ViewCached::default() };
+        if c.rotation < rotation {
+            *c = ViewCached { rotation, ..ViewCached::default() };
         }
-        (c.epoch == epoch).then_some(c)
+        (c.rotation == rotation).then_some(c)
     }
 }
 
@@ -780,7 +780,7 @@ impl Pager {
             return Err(Error::RootGone);
         }
         rollback(&mut *backend, &[JOURNAL])?;
-        let file = Landed { backend, root, epoch: 0, root_key: Secret32::random(rng), top_ver: 0, next_ver: 1, parts: vec![Default::default(); N] };
+        let file = Landed { backend, root, rotation: 0, root_key: Secret32::random(rng), top_ver: 0, next_ver: 1, parts: vec![Default::default(); N] };
         let mut parts = Pager::parts::<N>(file, cfg)?;
         for p in &mut parts {
             let mut d = p.begin()?;
@@ -813,7 +813,7 @@ impl Pager {
         let rows = match &self.rows {
             Rows::File(f) => {
                 let at = f.at();
-                Rows::View { rows: at.backend.view()?, epoch: at.epoch, cache: cache.clone() }
+                Rows::View { rows: at.backend.view()?, rotation: at.rotation, cache: cache.clone() }
             }
             v => v.clone(),
         };
@@ -823,8 +823,8 @@ impl Pager {
     /// Opens a store file of `N` parts, finishing or rolling back an interrupted landing. The
     /// stored shape wins over `cfg.arity` and `cfg.page_max`.
     pub fn open<const N: usize>(mut backend: Box<dyn Backend>, mut root: Box<dyn RootStorage>, mut cfg: StoreConfig) -> Result<[Pager; N], Error> {
-        let (epoch, root_key, top_ver, t) = recover(&mut *backend, &mut *root, &mut cfg)?;
-        Pager::parts(Landed { backend, root, epoch, root_key, top_ver, next_ver: t.next_ver, parts: t.parts }, cfg)
+        let (rotation, root_key, top_ver, t) = recover(&mut *backend, &mut *root, &mut cfg)?;
+        Pager::parts(Landed { backend, root, rotation, root_key, top_ver, next_ver: t.next_ver, parts: t.parts }, cfg)
     }
 
     /// The file; `Misuse` on a view's pager, which writes nothing.
@@ -916,10 +916,10 @@ impl Pager {
         if level >= self.top_level() { (level == self.top_level() && idx == 0).then_some(&*self.top) } else { self.nodes.get(&(level, idx)).and_then(|n| n.as_deref()) }
     }
 
-    /// The views' cache, for a view's pager at its epoch (`ViewCache::at`).
+    /// The views' cache, for a view's pager at its rotation (`ViewCache::at`).
     fn view_cache(&self) -> Option<MutexGuard<'_, ViewCached>> {
         match &self.rows {
-            Rows::View { cache, epoch, .. } => cache.at(*epoch),
+            Rows::View { cache, rotation, .. } => cache.at(*rotation),
             Rows::File(_) => None,
         }
     }
@@ -1228,7 +1228,7 @@ impl Pager {
             let s = p.seal_changes(d, &mut batch, &mut j, rng)?;
             sealed.push((p, s));
         }
-        let (mut epoch, mut top_key, tops) = {
+        let (mut rotation, mut top_key, tops) = {
             let at = file.at();
             let mut parts = at.parts.clone();
             for (p, s) in &mut sealed {
@@ -1239,10 +1239,10 @@ impl Pager {
             j.old_rows.push(top_row(at.top_ver));
             let cfg = sealed.first().map(|(p, _)| p.cfg).unwrap_or_default();
             let page_max = u32::try_from(cfg.page_max).map_err(|_| Error::Misuse("config"))?;
-            (at.epoch, at.root_key.clone(), Tops { arity: cfg.arity, page_max, next_ver: at.next_ver, parts })
+            (at.rotation, at.root_key.clone(), Tops { arity: cfg.arity, page_max, next_ver: at.next_ver, parts })
         };
         // the first landing stores the root as one that erases does (`Pager::create`)
-        let rotating = epoch == 0 || sealed.iter().any(|(_, s)| s.rotating);
+        let rotating = rotation == 0 || sealed.iter().any(|(_, s)| s.rotating);
         if rotating {
             top_key = Secret32::random(rng);
         }
@@ -1251,30 +1251,30 @@ impl Pager {
         j.new_rows.push(row);
         // what a landing leaves: the superseded rows and blobs and the spills' journals gone, the
         // pointer at its top
-        let settle = |b: &mut WriteBatch, epoch| {
+        let settle = |b: &mut WriteBatch, rotation| {
             j.settle(true, b);
-            b.put(ROW_R.to_vec(), pointer(epoch, ver));
+            b.put(ROW_R.to_vec(), pointer(rotation, ver));
         };
         {
             let mut at = file.at();
             if !rotating {
-                settle(&mut batch, epoch);
+                settle(&mut batch, rotation);
                 at.backend.commit(batch)?;
             } else {
-                epoch += 1;
+                rotation += 1;
                 batch.put(journal_row(ver, FINAL), j.encode());
-                batch.put(ROW_P.to_vec(), pointer(epoch, ver));
+                batch.put(ROW_P.to_vec(), pointer(rotation, ver));
                 at.backend.commit(batch)?;
-                at.root.store(&RootRecord { epoch, key: top_key.clone() }).map_err(Error::Root)?;
+                at.root.store(&RootRecord { rotation, key: top_key.clone() }).map_err(Error::Root)?;
                 // Landed: the old root is gone. Clean up.
                 let mut b = WriteBatch::new();
-                settle(&mut b, epoch);
+                settle(&mut b, rotation);
                 b.delete(journal_row(ver, FINAL));
                 b.delete(ROW_P.to_vec());
                 at.backend.commit(b)?;
             }
             at.root_key = top_key;
-            at.epoch = epoch;
+            at.rotation = rotation;
             at.top_ver = ver;
             at.parts = tops.parts;
         }
@@ -1540,14 +1540,14 @@ mod tests {
         }
     }
 
-    // notes/local-store.md: the pointer row and the root record name one epoch; a root record of
+    // notes/local-store.md: the pointer row and the root record name one rotation; a root record of
     // another (one restored from elsewhere beside these rows) is told as such.
     #[test]
-    fn a_root_record_of_another_epoch_is_told() {
+    fn a_root_record_of_another_rotation_is_told() {
         let (p, b, mut r, _) = fresh(small());
         let rec = r.load().unwrap().unwrap();
         drop(p);
-        r.store(&RootRecord { epoch: rec.epoch + 1, key: rec.key }).unwrap();
+        r.store(&RootRecord { rotation: rec.rotation + 1, key: rec.key }).unwrap();
         assert!(matches!(Pager::open::<1>(Box::new(b), Box::new(r), small()), Err(Error::Apart)));
     }
 
@@ -1731,9 +1731,9 @@ mod tests {
         for _ in 0..3 {
             p.alloc(&mut d).unwrap();
         }
-        let epoch = p.file().unwrap().epoch();
+        let rotation = p.file().unwrap().rotation();
         p.commit(d, &mut rng).unwrap();
-        assert_eq!(p.file().unwrap().epoch(), epoch + 1, "the root rotated");
+        assert_eq!(p.file().unwrap().rotation(), rotation + 1, "the root rotated");
         let keys = p.forensic_keys().unwrap();
         let found = crate::forensic::attack(&crate::Evidence::of(keys, &b), None);
         assert!(!found.iter().any(|f| f.plain.windows(11).any(|w| w == b"MARK-secret")));

@@ -6,7 +6,7 @@ use crate::path::{Path, Paths};
 use crate::retention::{CREATED, KEYS, ROLES, PURGE, SNAPSHOT_PURGE_BY, EPHEMERAL_PURGE_BY, fixed_purge_by};
 use crate::Error;
 use osis_schema::PurgeBy;
-use osis_schema::core_types::{is_role_class, never_compacted};
+use osis_schema::core_types::{is_role_aspect, never_compacted};
 
 impl Header {
     /// Checks the rules of spec/commits.md §2, and the layout rules decoding leaves to this or a
@@ -62,7 +62,7 @@ impl Header {
                 ord(a.lo == 0 && a.hi == 0, "counter range of a commit without own writes")?;
             }
             // kinds and aspect classes
-            if ak != CREATED && !(ak == PURGE && kind.is_role() && !self.purge.is_empty()) && is_role_class(ak) != kind.is_role() {
+            if ak != CREATED && !(ak == PURGE && kind.is_role() && !self.purge.is_empty()) && is_role_aspect(ak) != kind.is_role() {
                 return Err(Error::Invalid("aspect of the wrong class for the commit kind"));
             }
             // each delta of it is read for itself (spec/commits.md §2 Snapshot)
@@ -107,8 +107,8 @@ impl Header {
                 return Err(Error::Invalid("a destruction that is no role commit of its own, or another purge request on one"));
             }
             // a request purged would reach no node that lacks it, while it stands at those that have it
-            if self.purge.iter().any(|p| is_role_class(p.ak().as_str()) || p.ak().as_str() == PURGE) {
-                return Err(Error::Invalid("purge request naming role-class deltas or purge.0"));
+            if self.purge.iter().any(|p| is_role_aspect(p.ak().as_str()) || p.ak().as_str() == PURGE) {
+                return Err(Error::Invalid("purge request naming role parts or purge.0"));
             }
             // what carries the request to each node its thing goes to (spec/history.md §8 Purge)
             if self.purge.iter().any(|p| self.aspect_index(p.tid(), PURGE).is_none()) {

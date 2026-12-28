@@ -485,7 +485,7 @@ pub fn parse_dur(s: &str) -> anyhow::Result<Duration> {
     }
 }
 
-/// A timestamp flag: RFC 3339 or ms since the epoch.
+/// A timestamp flag: RFC 3339 or ms since the Unix epoch.
 pub(crate) fn parse_ts(s: &str) -> anyhow::Result<u64> {
     s.parse::<u64>().ok().or_else(|| text::parse_rfc3339(s).and_then(|m| u64::try_from(m).ok())).ok_or_else(|| usage(format!("bad timestamp {s:?} (RFC 3339 or ms)")))
 }

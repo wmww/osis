@@ -3,7 +3,7 @@
 use crate::header::FOREVER;
 use crate::Error;
 use osis_base::Ts;
-use osis_schema::core_types::{is_role_class, RetentionEntry};
+use osis_schema::core_types::{is_role_aspect, RetentionEntry};
 use osis_schema::{AspectDefaults, History, PurgeBy};
 
 /// The fixed purge-by of what has fixed retention: `admin`.
@@ -36,7 +36,7 @@ pub const PURGE: &str = osis_schema::core_types::PURGE.as_str();
 /// Fixed purge-by of an AK, if it has one (role aspects, `purge.0`): no
 /// setting governs it.
 pub fn fixed_purge_by(ak: &str) -> Option<PurgeBy> {
-    (is_role_class(ak) || ak == PURGE).then_some(ROLE_PURGE_BY)
+    (is_role_aspect(ak) || ak == PURGE).then_some(ROLE_PURGE_BY)
 }
 
 /// Purge-by of a write: the fixed one, else the commit's override, else the schema's default

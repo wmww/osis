@@ -79,7 +79,7 @@ fn exact_undo() {
         d.register_schema("doc.osis", DOC_SCHEMA).unwrap();
     }
     let doc = ak("x:doc.0");
-    // kept history: undo writes back what the undone write replaced, which no compaction may drop
+    // accessible history: undo writes back what the undone write replaced, which no compaction may drop
     // first (spec/history.md §14)
     let t = a
         .commit_with(|w| {
@@ -163,7 +163,7 @@ fn one_moment_many_commits_lose_none_api_commits() {
 
 // spec/history.md §13 (Listed parts), notes/api.md Commits: a purged part is listed while it would
 // be unpurged: on an aspect keeping history for good, a purged expiring write lists as purged until
-// its expiry and not after, a purged permanent one for good; undo reads kept history alone, so its
+// its expiry and not after, a purged permanent one for good; undo reads accessible history alone, so its
 // answer is the same either side of the expiry
 #[test]
 fn purged_part_lists_until_its_expiry() {

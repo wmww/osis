@@ -68,7 +68,7 @@ fn command_tree_is_consistent() {
     osis_chat_cli::Cli::command().debug_assert();
 }
 
-// notes/chat.md: a local chat through the commands: post and read, the JSON, a cursor, edit (the id stays; kept history in `earlier`), delete, editing off, bad arguments
+// notes/chat.md: a local chat through the commands: post and read, the JSON, a cursor, edit (the id stays; accessible history in `earlier`), delete, editing off, bad arguments
 #[test]
 fn a_local_chat() {
     let s = S::mem();

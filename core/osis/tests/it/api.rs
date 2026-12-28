@@ -607,8 +607,8 @@ fn a_store_in_memory_is_in_use_until_its_node_ends() {
     go.send(()).unwrap();
 }
 
-// spec/commits.md §2 (a compaction snapshot or ephemeral commit never carries it),
-// notes/api.md Reads (`created`): a later compaction snapshot does not replace the creating
+// spec/commits.md §2 (a snapshot or ephemeral commit never carries it),
+// notes/api.md Reads (`created`): a later snapshot does not replace the creating
 // commit; a node holding the snapshot without that commit reports none.
 #[test]
 fn created_not_a_snapshot() {

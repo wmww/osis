@@ -146,7 +146,7 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
 
 /// `redeeming(false)` with K's role commits refused at node 1 as they arrive (`Faults::open_fault`), a minute on:
 /// the world, the link and when the redeem began.
-fn keyset_refused() -> (World, ShareLink, osis_base::Time) {
+fn key_refused() -> (World, ShareLink, osis_base::Time) {
     let (mut w, link) = redeeming(false);
     let start = w.now();
     let e0 = w.engine(0);
@@ -162,15 +162,15 @@ fn keyset_refused() -> (World, ShareLink, osis_base::Time) {
 // the node open (a refused join would close it at every step). Once they come (started again, the node fetches them anew) the redeem
 // joins, within the follow time.
 #[test]
-fn a_redeem_whose_keyset_has_not_come_waits_and_joins_once_it_does() {
-    let (mut w, link, start) = keyset_refused();
-    assert!(!w.engine(1).redeemable(&link), "no join without K's keyset");
+fn a_redeem_whose_key_has_not_come_waits_and_joins_once_it_does() {
+    let (mut w, link, start) = key_refused();
+    assert!(!w.engine(1).redeemable(&link), "no join without K's key");
     assert!(w.node(1).node.redeeming(&link.k), "waiting");
     w.power_off(1);
     w.power_on(1);
     let a1 = w.node(1).account.unwrap();
     while !w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)) && w.step_or_wake() {}
-    assert!(w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "joined once the keyset came");
+    assert!(w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "joined once the key came");
     assert!(w.now().0 - start.0 < osis_sync::types::FOLLOW_LINK_MS, "within the follow time");
     w.run();
 }
@@ -179,8 +179,8 @@ fn a_redeem_whose_keyset_has_not_come_waits_and_joins_once_it_does() {
 // of a K whose keys never come ends at its follow time (fails with `Engine::redeemable` blind to
 // them: the redeem tries the join, is refused, and waits for good on what it read).
 #[test]
-fn a_redeem_whose_keyset_never_comes_ends_at_its_follow_time() {
-    let (mut w, link, start) = keyset_refused();
+fn a_redeem_whose_key_never_comes_ends_at_its_follow_time() {
+    let (mut w, link, start) = key_refused();
     while w.step_or_wake() {}
     assert!(!w.node(1).node.redeeming(&link.k), "given up");
     assert!(w.now().0 - start.0 >= osis_sync::types::FOLLOW_LINK_MS, "not before its follow time");

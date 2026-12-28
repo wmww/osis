@@ -49,7 +49,7 @@ fn entries_of(w: &mut World, i: usize, s: &osis_engine::sync::Unit, c: &CommitId
 }
 
 // promise: body-leaves-for-a-reason
-// spec/history.md §4 (keep at least): before a body leaves history it leaves a node only by purge
+// spec/history.md §4 (keep bounds): before a body leaves history it leaves a node only by purge
 // request, expiry or as invalid: compaction does not drop it. A replaced value kept an hour, under
 // a snapshot covering it, is still held at the writer, a reader and the node keeping S in a blind store
 // half an hour on.

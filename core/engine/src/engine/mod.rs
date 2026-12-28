@@ -136,7 +136,7 @@ pub struct Dropped {
     pub covered_by: BTreeSet<CommitId>,
     pub why: DropFor,
     /// A part dropped as covered: the wall ms from which a node that may purge it may delete its body at
-    /// peers, `MAX_DRIFT` past its keep-at-least bound when it had one (0: at once). A local drop
+    /// peers, `MAX_DRIFT` past its keep bound when it had one (0: at once). A local drop
     /// follows this node's clock alone; a delete at peers waits for every node's clock to agree
     /// (spec/history.md §4 Keep bounds).
     pub peer_delete_from: u64,

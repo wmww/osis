@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Role aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
 pub const ROLE_CLASS: [&str; 5] = ["roles.0", "secrets.0", "keys.0", "actor.0", "vouches.0"];
 
-pub fn is_role_class(ak: &str) -> bool {
+pub fn is_role_aspect(ak: &str) -> bool {
     ROLE_CLASS.contains(&ak)
 }
 
@@ -28,7 +28,7 @@ pub fn never_compacted(ak: &str) -> bool {
 /// the creation record or what carries a purge request, each decoded whole and
 /// judged by its own rule.
 pub fn engine_written(ak: &str) -> bool {
-    is_role_class(ak) || ak == "created.0" || ak == PURGE.as_str()
+    is_role_aspect(ak) || ak == "created.0" || ak == PURGE.as_str()
 }
 
 /// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: nothing

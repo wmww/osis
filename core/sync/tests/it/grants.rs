@@ -234,7 +234,7 @@ fn keys(w: &mut World, i: usize, t: &Tid) -> std::collections::BTreeSet<osis_bas
 // with the revoke, rotates T before she writes and seals to Bob's new key: Bob reads
 // what she writes, node 3 holds none of T's keys since, and Bob is never stranded.
 #[test]
-fn a_revoke_from_a_reader_reaches_the_writer_with_its_new_keyset() {
+fn a_revoke_from_a_reader_reaches_the_writer_with_its_new_key() {
     let (mut w, (t, bob, n3)) = reader_account();
     w.expect_lost(3);
     let before = keys(&mut w, 0, &t);
@@ -244,7 +244,7 @@ fn a_revoke_from_a_reader_reaches_the_writer_with_its_new_keyset() {
         w.partition(i, n3);
     }
     w.run();
-    assert!(w.engine(0).header(&revoke).is_some(), "Alice holds the revoke, Bob's new keyset");
+    assert!(w.engine(0).header(&revoke).is_some(), "Alice holds the revoke, Bob's new key");
     set(&mut w, 0, t, "after");
     w.run();
     assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("after".into())), "Bob reads what came after");
@@ -259,7 +259,7 @@ fn a_revoke_from_a_reader_reaches_the_writer_with_its_new_keyset() {
 // Node 1 rotates Bob's account, and its permissions unit brings the new key; Alice takes it and rotates T: Bob
 // reads what she writes, under a key node 3 never held, and is never stranded.
 #[test]
-fn a_self_revoke_from_a_reader_reaches_the_writer_as_its_new_keyset() {
+fn a_self_revoke_from_a_reader_reaches_the_writer_as_its_new_key() {
     let (mut w, (t, bob, n3)) = reader_account();
     w.expect_lost(3);
     let before = keys(&mut w, 0, &t);

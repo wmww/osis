@@ -59,7 +59,7 @@ osis_base::impl_error!(Error {
     Permission { tid, needs } => ("needs {needs:?} on {tid}"),
     UnknownThing(t) => ("unknown thing {t}"),
     UnknownCommit(c) => ("unknown commit {c:?}"),
-    NotKept(c) => ("undoing {c:?} needs content not in kept history"),
+    NotKept(c) => ("undoing {c:?} needs content not in accessible history"),
     BadInput(m) => ("bad input: {m}"),
     Misuse(m) => ("misuse: {m}"),
     Clash(m) => ("{m}"),

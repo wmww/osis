@@ -274,7 +274,7 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
             osis_commit::retention::ACTOR if said.actor == Some(false) => return PartKind::Close,
             ak => required_role(ak),
         };
-        PartKind::Delta(Delta { aspect: a.ak.clone(), needs, purge_author: 0, class: DeltaClass::RoleClass })
+        PartKind::Delta(Delta { aspect: a.ak.clone(), needs, purge_author: 0, class: DeltaClass::RolePart })
     };
     let (path, direct) = (p.to(&t).to_vec(), p.direct);
     let kinds = h.aspects.iter().map(kind).chain(h.destroys().map(|_| PartKind::Close));
@@ -541,8 +541,8 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
             DeltaClass::Snapshot { carries, own: h.own_cover }
         } else if let Some((of, list)) = core.ix.said.get(id).and_then(|p| p.against).zip(view.list.as_ref()).filter(|_| ak == osis_commit::retention::VOUCHES) {
             DeltaClass::Vouch { of, list: (**list).clone() }
-        } else if ct::is_role_class(ak) {
-            DeltaClass::RoleClass
+        } else if ct::is_role_aspect(ak) {
+            DeltaClass::RolePart
         } else {
             DeltaClass::Plain
         };

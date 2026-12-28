@@ -1,4 +1,4 @@
-//! A held body's keep-at-least bound and whether it holds a live write (spec/history.md §1).
+//! A held body's keep bound and whether it holds a live write (spec/history.md §1).
 
 use super::{aspect_index, bounded, held_part, known_part, writes_of};
 use crate::engine::reads::Reads;
@@ -92,7 +92,7 @@ pub(crate) fn in_history<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize,
     let st = tx.st();
     let Some(m) = st.ix.commits.get(c) else { return Ok(false) };
     // a role body is kept, not history (spec/history.md §2 Fixed retention)
-    let role = m.header.aspects.get(ai).is_none_or(|a| osis_schema::core_types::is_role_class(a.ak.as_str()));
+    let role = m.header.aspects.get(ai).is_none_or(|a| osis_schema::core_types::is_role_aspect(a.ak.as_str()));
     if role || in_history_until(st, m, ai, None) <= now {
         return Ok(false);
     }
@@ -188,7 +188,7 @@ pub(super) fn winners_of(f: &Fragment) -> Winners {
     f.winners()
 }
 
-/// When part `ai` of held commit `c` was replaced, for a relative keep at least (spec/history.md
+/// When part `ai` of held commit `c` was replaced, for a relative keep bound (spec/history.md
 /// §1 Bodies and deaths): a function of the held set, judged when asked, never stored, and never
 /// of how a part is paged (`deaths` judges it whole). Only its own writes date it, and only
 /// where some setting keeps history for its aspect (`bounded`; elsewhere no history is at stake,
@@ -881,7 +881,7 @@ pub(super) fn snapshot_live<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &Commi
 }
 
 impl Engine {
-    /// Keep-at-least bound (wall ms, 0: none) of each part of known commit `c`, by part index
+    /// Keep bound (wall ms, 0: none) of each part of known commit `c`, by part index
     /// (`part_keep`): a commit's judgment costs O(parts) death reads.
     pub fn part_keeps(&mut self, c: &CommitId) -> Result<Vec<u64>> {
         let b = Memo::get_in(self, |e| &e.core.bounds.parts, c, |e| e.read(|tx| commit_bounds(tx, c)))?;
@@ -891,7 +891,7 @@ impl Engine {
 
     /// From when any node may drop held part `(tid, ak)` of `c` under a held valid writer's
     /// cover (spec/history.md §4 Out of history, spec/sync-compaction.md
-    /// §1): its keep-at-least bound on this node's clock (`part_keep`; a local drop changes only
+    /// §1): its keep bound on this node's clock (`part_keep`; a local drop changes only
     /// this node's reads, which follow its clock; deleting it at peers waits `MAX_DRIFT` more,
     /// `Dropped::peer_delete_from`). Out of history nothing promises to keep it, so the cover's writer
     /// need not be one that may purge.
@@ -900,7 +900,7 @@ impl Engine {
         self.read(|tx| part_keep(tx, &c, &tid, &ak))
     }
 
-    /// When part `ak` of `c` was replaced, for a relative keep at least (`part_replaced_at`;
+    /// When part `ak` of `c` was replaced, for a relative keep bound (`part_replaced_at`;
     /// `None`: no relative bound on its aspect, or no write of it dead).
     pub fn replaced_at(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<Ts>> {
         let (c, tid, ak) = (*c, *tid, ak.clone());

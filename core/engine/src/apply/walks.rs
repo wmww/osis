@@ -594,7 +594,7 @@ pub(crate) fn round(tx: &mut Tx<'_>, arrived: &Arrived, trees: &BTreeSet<CommitI
     }
     for &c in trees {
         tx.core.ix.walk_trees.own(Walking(())).remove(&c);
-        // one that pends still holds nothing to walk: examined again when its wait moves (`pend`)
+        // one that pends still holds nothing to walk: judged again when its wait moves (`pend`)
         wait_trees(tx, &c)?;
     }
     out.retain(|c| tx.core.ix.pending.contains_key(c));

@@ -66,16 +66,16 @@ pub const PREFIX_FIXED_LEN: usize = 26;
 /// causes (0: no ephemeral signals; `MAX_BLOB`: 8 MiB pushed per relay per subscriber).
 pub const MAX_RELAY_BLOB: usize = 64 * KIB;
 
-/// A commit more than this ahead of the receiver's wall clock is parked (spec/wire.md §2,
+/// A commit more than this ahead of the receiver's wall clock pends (spec/wire.md §2,
 /// spec/crdt.md §2.2). fixed.
 pub const MAX_DRIFT_MS: u64 = HOUR_MS;
-/// Role-class deltas are kept at least this long after replaced (spec/wire.md §2,
+/// Role parts are kept at least this long after replaced (spec/wire.md §2,
 /// spec/history.md §2). fixed.
 pub const ROLE_KEEP_MS: u64 = 90 * DAY_MS;
 /// Most things listed in one stated path (spec/wire.md §2, §4 `Path`; spec/permissions.md §1.4 Paths).
 /// Resource bound against hostile input: each listed thing costs a reader a point query per hop
 /// and, while unjudgeable, a wait on its record. 0: no write through an actor; unbounded: a junk
-/// path parks a commit on as many records as its writer lists. fixed.
+/// path pends a commit on as many records as its writer lists. fixed.
 pub const MAX_PATH_THINGS: usize = 64;
 
 /// The hops of a stated path marked direct (spec/wire.md §4 `marks`; spec/permissions.md §1.4 Path, Direct mark):

@@ -523,8 +523,8 @@ impl Store {
     }
 
     /// Rotations so far (one per landing that shredded).
-    pub fn epoch(&self) -> u64 {
-        self.pager.file().map_or(0, |f| f.epoch())
+    pub fn rotation(&self) -> u64 {
+        self.pager.file().map_or(0, |f| f.rotation())
     }
     pub fn config(&self) -> &StoreConfig {
         self.pager.cfg()

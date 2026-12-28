@@ -137,10 +137,10 @@ pub(crate) fn check_fragment(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Er
     }
     check_entry_keys(ak, f)?;
     check_types(ak, f)?;
-    // a role-class value stays inline (spec/data-model.md §6). Role kinds write only role-class
+    // a role aspect's value stays inline (spec/data-model.md §6). Role kinds write only role-class
     // aspects and `created.0`, a record far below the threshold; content kinds write no
-    // role-class one (`Header::validate`).
-    if !osis_schema::core_types::is_role_class(ak) && f.holds_unchunked() {
+    // role aspect (`Header::validate`).
+    if !osis_schema::core_types::is_role_aspect(ak) && f.holds_unchunked() {
         return Err(Error::Malformed("an unchunked value above CHUNK_THRESHOLD"));
     }
     Ok(())
@@ -151,8 +151,8 @@ pub(crate) fn check_fragment(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Er
 /// role aspects is malformed: an app map's key must not outlive its entry
 /// (spec/crdt.md §5.6).
 fn check_entry_keys(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
-    if !osis_schema::core_types::is_role_class(ak) && f.keyed_resets() {
-        return Err(Error::Malformed("keyed map removal outside a role-class aspect"));
+    if !osis_schema::core_types::is_role_aspect(ak) && f.keyed_resets() {
+        return Err(Error::Malformed("keyed map removal outside a role aspect"));
     }
     Ok(())
 }

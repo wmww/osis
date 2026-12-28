@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Whether a part on `ak` is a certificate (spec/history.md §12 What a held thing needs): the
 /// record or a role part, `secrets.0` included.
 pub(crate) fn certificate(ak: &Ak) -> bool {
-    ak.as_str() == "created.0" || osis_schema::core_types::is_role_class(ak.as_str())
+    ak.as_str() == "created.0" || osis_schema::core_types::is_role_aspect(ak.as_str())
 }
 
 /// What `forget` forgets.
@@ -109,7 +109,7 @@ pub(crate) fn content(ak: &Ak) -> bool {
 /// Whether a part on `(t, ak)` is content of a kept copy, which takes none: everything an erased
 /// thing's forgetting would drop but `secrets.0`, where a re-grant's seals come.
 pub(crate) fn frozen(core: &State, t: &Tid, ak: &Ak) -> bool {
-    !osis_schema::core_types::is_role_class(ak.as_str()) && is_copy(core, t)
+    !osis_schema::core_types::is_role_aspect(ak.as_str()) && is_copy(core, t)
 }
 
 /// Whether `t`, its record held, is a kept copy (`Core::ix.kept`), unless a held path still

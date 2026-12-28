@@ -15,7 +15,7 @@ pub fn making(id: u64, ts: Ts, (author, key): (Tid, KeyActorId), t: Tid) -> Comm
 
 /// What a making's part writes.
 pub fn makes() -> Delta {
-    Delta { aspect: osis_base::Ak::new("actor.0").unwrap(), needs: Role::Admin, purge_author: 0, class: DeltaClass::RoleClass }
+    Delta { aspect: osis_base::Ak::new("actor.0").unwrap(), needs: Role::Admin, purge_author: 0, class: DeltaClass::RolePart }
 }
 
 /// A making of every thing of `records` whose chain ends at a key, before any other commit, each after that of its mint

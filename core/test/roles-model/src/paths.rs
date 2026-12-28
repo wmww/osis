@@ -42,7 +42,7 @@ pub enum Kind {
     /// deltas on its thing (`Names`) and drops each it may purge (`purges`). Content-class,
     /// judged as a content write along its path.
     Purge { names: Names },
-    /// A compaction snapshot of its thing (spec/history.md §5 Covered), carrying the content
+    /// A snapshot of its thing (spec/history.md §5 Covered), carrying the content
     /// commits on it that showed at its writer. Content-class, judged as a content write along its
     /// path. A list or vouch naming it names what it carries (an own cover).
     Cover { carries: Set },
@@ -120,7 +120,7 @@ pub struct Commit {
     pa: usize,
     /// Who may purge its delta (content only).
     pub purge_by: PurgeBy,
-    /// A compaction snapshot marked as its writer's own cover (`Rules::own_cover` reads it).
+    /// A snapshot marked as its writer's own cover (`Rules::own_cover` reads it).
     pub own: bool,
     /// The commit this part belongs to: the ID of its first part (its own for a commit of one
     /// part). A commit's parts are consecutive in key order (`World::commit`).

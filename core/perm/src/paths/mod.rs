@@ -81,7 +81,7 @@ pub enum PartKind {
 impl PartKind {
     /// A making of its thing (spec/permissions.md §1.5 Making and close): a role part writing its `actor.0` true.
     pub fn makes(&self) -> bool {
-        matches!(self, PartKind::Delta(Delta { class: DeltaClass::RoleClass, aspect, .. }) if aspect.as_str() == "actor.0")
+        matches!(self, PartKind::Delta(Delta { class: DeltaClass::RolePart, aspect, .. }) if aspect.as_str() == "actor.0")
     }
     /// A closing part (spec/permissions.md §1.5 Close): an un-making, or a request on `created.0`.
     pub fn closes(&self) -> bool {
@@ -117,7 +117,7 @@ pub enum DeltaClass {
     /// A content commit's delta.
     Plain,
     /// A role part judged like content (`secrets.0`, `keys.0`, `actor.0`, spec/validity.md §1.1).
-    RoleClass,
+    RolePart,
     /// A snapshot's delta, carrying copies of these commits' writes on its thing and
     /// aspect; a list naming the snapshot names them (spec/validity.md §2.4 Copies). `own`: marked
     /// as its author's own cover (spec/validity.md §2.4 Own cover).

@@ -169,7 +169,7 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
                 let ids = |r: &mut Rng| CommitList::new((0..r.below(4)).map(|_| cid(r.below(40) as u64)));
                 let class = match r.below(5) {
                     0 => DeltaClass::Plain,
-                    1 => DeltaClass::RoleClass,
+                    1 => DeltaClass::RolePart,
                     2 => DeltaClass::Snapshot { carries: ids(&mut r), own: false },
                     3 => DeltaClass::Vouch { of: cid(r.below(40) as u64), list: ids(&mut r) },
                     _ => DeltaClass::Purge { destroy: r.below(2) == 0 },

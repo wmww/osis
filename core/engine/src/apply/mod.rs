@@ -581,7 +581,7 @@ pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut 
 /// - it is a grant part of a role commit: the commit is held whole or not at all (spec/commits.md §2 Held whole), so its
 ///   fault or wait is the commit's.
 /// - it cannot be judged yet (its thing's record or chain, the author's reach): it waits alone
-///   as well, parked under what it awaits; with every held part so the commit pends whole.
+///   as well, pending under what it awaits; with every held part so the commit pends whole.
 ///
 /// A wait ends as the held set grows, and a validity falling may start one again: an applied
 /// commit whose every held part turns unjudgeable pends again (`atomic::pend_again`), so what
@@ -1842,7 +1842,7 @@ impl crate::engine::State {
     }
 
     /// The thing's last content change: of the held content commits (changes, reverts) validly writing one of its aspects other than `created.0` and the
-    /// role-class ones, the one shown latest by `min(ts, received)` (an author's clock may
+    /// role parts, the one shown latest by `min(ts, received)` (an author's clock may
     /// run ahead; `received` is this node's), else its creation. Snapshots are no change, and
     /// ephemeral writes do not count.
     pub fn changed(&self, tid: &Tid) -> Option<Creation> {

@@ -76,7 +76,7 @@ fn switches(seed: u64) -> [usize; 2] {
 // lost) under a's new key. It takes b's side: that key counts for nothing there, so x stands at c under one that
 // does, logged by c again or by another, and its entry under a's leaves. Fails with an entry's wrap not judged.
 #[test]
-fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
+fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_key() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
@@ -110,7 +110,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     let now: Vec<_> = w.store(2).entries(&s).unwrap().into_iter().filter(|e| w.engine(2).blob_commit(&e.blob) == Some(x)).collect();
     assert!(!now.is_empty(), "x is logged at c");
     for e in &now {
-        assert!(!under_a.iter().any(|o| o.blob == e.blob && o.wrap == e.wrap), "the entry of x under a's epoch stays");
+        assert!(!under_a.iter().any(|o| o.blob == e.blob && o.wrap == e.wrap), "the entry of x under a's key stays");
         assert!(w.engine(2).wrap_for(&s, &e.blob, &e.wrap), "the entry of x under a wrap of b's side");
     }
 }

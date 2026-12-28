@@ -406,7 +406,7 @@ pub trait Facet: Sync {
 pub const QUERY: Local<String> = Local::new("query", String::new);
 /// The window is dark now.
 pub const DARK: Local<bool> = Local::new("dark", || false);
-/// Minutes since the epoch: moves what shows an age.
+/// Minutes since the Unix epoch: moves what shows an age.
 pub const TICK: Local<u64> = Local::new("tick", || 0);
 /// Bumped on every keystroke in an editor: what shows pending typing depends on it.
 pub const TYPED: Local<u64> = Local::new("typed", || 0);

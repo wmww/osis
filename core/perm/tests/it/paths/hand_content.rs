@@ -311,8 +311,8 @@ fn a_reader_holding_its_evidence_reads_as_a_member() {
 
 // ---- What a small world does not reach ----
 
-fn role_class(on: u32, path: &[u32]) -> Part {
-    delta_on(on, path, "keys.0", R::Admin, DeltaClass::RoleClass)
+fn role_part(on: u32, path: &[u32]) -> Part {
+    delta_on(on, path, "keys.0", R::Admin, DeltaClass::RolePart)
 }
 
 fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, list: Option<&[u64]>) -> Part {
@@ -338,7 +338,7 @@ fn admin() -> Option<Grant> {
 // on its key hop alone; along any other path it names S twice.
 #[test]
 fn a_thing_writes_on_itself_as_its_only_member() {
-    let commits = [commit(1, ms(2), KX, vec![role_class(KX, &[])]), commit(2, ms(2), KX, vec![role_class(KX, &[KA])])];
+    let commits = [commit(1, ms(2), KX, vec![role_part(KX, &[])]), commit(2, ms(2), KX, vec![role_part(KX, &[KA])])];
     let p = made::evaluate(&recs(), BTreeSet::new(), &commits);
     assert_eq!(p.content(&WriteId(cid(1), 0)), Some(Content::Valid));
     assert_eq!(p.content(&WriteId(cid(2), 0)), Some(Content::Invalid));
@@ -390,7 +390,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
     let commits = [
         commit(1, ms(2), KX, vec![grant(KX, &[], KB, admin(), Some(&[]))]),
         commit(2, ms(3), KX, vec![key_grant(KX, k2, Some(Grant::new(R::Write)))]),
-        signed(3, 4, k2, KX, vec![role_class(KX, &[]), own_doc(KX)]),
+        signed(3, 4, k2, KX, vec![role_part(KX, &[]), own_doc(KX)]),
         signed(4, 5, k2, KX, vec![grant(KX, &[], KZ, admin(), Some(&[]))]),
         signed(5, 6, rk, KX, vec![key_grant(KX, rk, None)]),
         commit(6, ms(7), KX, vec![own_doc(KX)]),
@@ -438,7 +438,7 @@ fn a_vouch_speaks_for_admin_only_content_only_by_admin() {
         commit(2, ms(1), KH, vec![grant(KA, &[], KB, admin(), Some(&[]))]),
         commit(3, ms(1), KH, vec![grant(KA, &[], KN, Some(Grant::new(R::Write)), Some(&[]))]),
         commit(4, ms(2), KX, vec![admin_only(KT, &[KA], DeltaClass::Plain)]),
-        commit(5, ms(2), KX, vec![role_class(KT, &[KA])]),
+        commit(5, ms(2), KX, vec![role_part(KT, &[KA])]),
         commit(6, ms(2), KX, vec![plain(KT)]),
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::new(R::Write)), Some(&[]))]),
     ];
@@ -555,7 +555,7 @@ fn a_witness_vouch_falls_with_the_witness() {
 #[test]
 fn no_snapshot_carries_a_role_commit() {
     let snap = delta_on(KT, &[KA], "keys.0", R::Admin, DeltaClass::Snapshot { carries: ids(&[4]), own: false });
-    let w = [admins(&[KX, KB]), vec![commit(4, ms(2), KX, vec![role_class(KT, &[KA])]), commit(5, ms(3), KB, vec![snap]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[5]))])]].concat();
+    let w = [admins(&[KX, KB]), vec![commit(4, ms(2), KX, vec![role_part(KT, &[KA])]), commit(5, ms(3), KB, vec![snap]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[5]))])]].concat();
     let p = verdicts(&w);
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Valid));
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Invalid));
@@ -608,10 +608,10 @@ fn a_commit_arriving_after_its_snapshot_is_carried_by_it() {
 // its `ts`, so X's key rotation stamped in the millisecond of H's revoke is ordered before it and
 // cut by it, whatever the authors' tids; listed, it stands.
 #[test]
-fn a_role_class_delta_in_its_revokes_millisecond_is_ordered_before_it() {
-    let w = [admins(&[KX, KB]), vec![commit(4, ms(6), KX, vec![role_class(KT, &[KA])]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[]))])]].concat();
+fn a_role_part_in_its_revokes_millisecond_is_ordered_before_it() {
+    let w = [admins(&[KX, KB]), vec![commit(4, ms(6), KX, vec![role_part(KT, &[KA])]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[]))])]].concat();
     assert_eq!(verdicts(&w).content(&WriteId(cid(4), 0)), Some(Content::Invalid));
-    let w = [admins(&[KX, KB]), vec![commit(4, ms(6), KX, vec![role_class(KT, &[KA])]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[4]))])]].concat();
+    let w = [admins(&[KX, KB]), vec![commit(4, ms(6), KX, vec![role_part(KT, &[KA])]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[4]))])]].concat();
     assert_eq!(verdicts(&w).content(&WriteId(cid(4), 0)), Some(Content::Valid));
 }
 

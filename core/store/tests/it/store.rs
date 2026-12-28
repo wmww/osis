@@ -92,12 +92,12 @@ fn shredded_drops_rotate_once() {
     }
     t.put_local(b"b/0", &[0xee; 49], Shred::No).unwrap();
     t.commit().unwrap();
-    let e = s.epoch();
+    let e = s.rotation();
     let mut t = s.transaction(&mut rng).unwrap();
     assert!(t.remove_local(b"a/\x03", Shred::Yes).unwrap());
     assert!(t.remove_local(b"b/0", Shred::Yes).unwrap());
     t.commit().unwrap();
-    assert_eq!(s.epoch(), e + 1, "one rotation for the whole transaction");
+    assert_eq!(s.rotation(), e + 1, "one rotation for the whole transaction");
     let mut t = s.transaction(&mut rng).unwrap();
     assert_eq!(t.get_local(b"a/\x03").unwrap(), None);
     assert_eq!(t.get_local(b"a/\x04").unwrap(), Some(vec![4; 49]));

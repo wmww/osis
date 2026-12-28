@@ -889,7 +889,7 @@ fn delete_waits_for_carrier_in_known() {
 }
 
 // spec/history.md §4 (unread delete margin): a body covered and dropped is deleted at K only `MAX_DRIFT`
-// past its keep-at-least bound, on this node's clock; the own log drops it at once.
+// past its keep bound, on this node's clock; the own log drops it at once.
 #[test]
 fn covered_delete_waits_max_drift() {
     let (mut w, _) = two_shown();

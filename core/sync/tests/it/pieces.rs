@@ -268,7 +268,7 @@ fn reopened_by_a_rotation(w: &mut World, t: Tid, kib: usize) -> (u64, usize) {
 }
 
 // spec/sync.md §2 (work in proportion to change), spec/sync-judgement.md §1 (chunk and tree-node
-// blobs): a piece a reader took is its own entry, parked under nothing (`follow::awaits`), so a
+// blobs): a piece a reader took is its own entry, waiting under nothing (`follow::awaits`), so a
 // rotation moving S's read secrets opens no piece again: as many entries examined at n as at 10n
 // pieces held.
 #[test]

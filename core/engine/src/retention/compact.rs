@@ -478,7 +478,7 @@ struct Load {
 
 impl Load {
     /// What the bodies held of `(tid, ak)` a snapshot written now would drop cost (`candidates`
-    /// past their keep-at-least bound, a live one in history included, read from the
+    /// past their keep bound, a live one in history included, read from the
     /// per-commit memo: one judgment per commit), and what the snapshot would, in the class of
     /// its aspect. `None`: no state.
     fn of(e: &mut Engine, tid: &Tid, ak: &Ak, me: Tid) -> Result<Option<Load>> {
@@ -656,7 +656,7 @@ impl Engine {
                 Err(e) => {
                     osis_base::costs::count("compact: snapshots failed", 1);
                     self.core.compaction.failed(&k);
-                    let n = crate::Note::uncommitted(vec![k.0], format!("compaction snapshot of {}: {e}", k.1.as_str()));
+                    let n = crate::Note::uncommitted(vec![k.0], format!("snapshot of {}: {e}", k.1.as_str()));
                     self.core.events.notify(n, self.core.mono);
                 }
             }

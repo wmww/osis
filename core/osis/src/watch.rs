@@ -643,7 +643,7 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
                 let once = r.subs.get(&id).is_some_and(|s| matches!(s.filter, Filter::Due(_)));
                 hits.insert((id, if once { ONCE } else { i }));
             });
-            if osis_schema::core_types::is_role_class(ak.as_str()) {
+            if osis_schema::core_types::is_role_aspect(ak.as_str()) {
                 r.each(&Slot::Roles, |id| {
                     hits.insert((id, ONCE));
                 });

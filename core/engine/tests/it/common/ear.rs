@@ -247,7 +247,7 @@ impl Ears {
             }
         }
         if h.kind != Kind::Role {
-            for (ai, a) in h.aspects.iter().enumerate().filter(|(_, a)| !ct::is_role_class(a.ak.as_str()) && !matches!(a.ak.as_str(), "created.0" | "purge.0")) {
+            for (ai, a) in h.aspects.iter().enumerate().filter(|(_, a)| !ct::is_role_aspect(a.ak.as_str()) && !matches!(a.ak.as_str(), "created.0" | "purge.0")) {
                 let o = Origin { on: a.tid, ts: h.ts, by: h.author, after };
                 self.origins.entry(Item::Part(id, ai)).or_insert_with(|| {
                     self.log.wrote.push(o.clone());

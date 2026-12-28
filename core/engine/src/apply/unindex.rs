@@ -129,7 +129,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
 /// commit's reading moves with it, the caller giving it to the walk.
 pub(crate) fn unjudge_part(core: &mut crate::engine::Core, c: &CommitId, ai: usize) {
     let Some(ak) = core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai)).map(|a| a.ak.clone()) else { return };
-    if !osis_schema::core_types::is_role_class(ak.as_str()) {
+    if !osis_schema::core_types::is_role_aspect(ak.as_str()) {
         return;
     }
     crate::keys::forget_part(&mut core.st.ix, c, ak.as_str());
