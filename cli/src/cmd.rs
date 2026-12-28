@@ -363,6 +363,9 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             // until its dial entry on the account, its last act of pairing, came back: it could get
             // the account from nobody else
             let account = ctx.account()?;
+            let dials = db.at(account.thing(), osis::core::DIAL);
+            // an entry says not whose it is: the new node's is one not here before
+            let before = dials.get()?.unwrap_or_default();
             let o = account.offer_pairing(&db)?;
             ctx.one("offer", o.offer())?;
             let mut line = String::new();
@@ -372,8 +375,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 e => e.into(),
             })?;
             ctx.one("node", node.to_uri())?;
-            let dials = db.at(account.thing(), osis::core::DIAL);
-            let came = until(ctx, |mut f| dials.on_change(move |_, _| f()), || Ok(dials.get()?.is_some_and(|d| d.contains_key(&osis::Weak(node)))))?;
+            let came = until(ctx, |mut f| dials.on_change(move |_, _| f()), || Ok(dials.get()?.is_some_and(|d| d.keys().any(|n| !before.contains_key(n)))))?;
             if came { Ok(()) } else { Err(Error::Network("the node is added and has not got the account yet: it goes on as both nodes sync".into()).into()) }
         }
         Cmd::Node(NodeCmd::Ls) => {
@@ -558,7 +560,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let c: osis::Link = ctx.arg_text(&link)?.parse()?;
             let account = ctx.account()?;
             let a = confirm(ctx, account.realm().add_contact(&db, &c))?;
-            ctx.one("thing", a.to_uri())
+            ctx.one("actor", a.to_uri())
         }
         Cmd::Forks(ForkCmd::Ls) => {
             let (forks, left) = db.forks()?;
@@ -566,10 +568,13 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             for (n, f) in forks.iter().enumerate() {
                 let mut of = Vec::new();
                 for t in f {
-                    let actor = t.actor.map_or("-".into(), |a| a.to_string());
+                    let actor = match t.took {
+                        osis::Took::Role(a) => a.to_uri(),
+                        osis::Took::Keys => "keys".into(),
+                    };
                     lines.push(format!("{} {} {} {} {actor}{}", n + 1, t.commit, t.thing.to_uri(), t.author.to_uri(), if t.stands { " stands" } else { "" }));
-                    let roles = t.roles.iter().map(|(a, r)| J::obj([("actor", J::str(a.to_string())), ("role", J::str(r.name()))])).collect();
-                    of.push(J::obj([("commit", J::str(t.commit.to_string())), ("thing", J::tid(t.thing)), ("author", J::tid(t.author)), ("actor", J::str(actor)), ("stands", J::str(if t.stands { "true" } else { "false" })), ("roles", J::Arr(roles))]));
+                    let roles = t.roles.iter().map(|(a, r)| J::obj([("actor", J::tid(*a)), ("role", J::str(r.name()))])).collect();
+                    of.push(J::obj([("commit", J::str(t.commit.to_string())), ("thing", J::tid(t.thing)), ("author", J::tid(t.author)), ("took", J::str(actor)), ("stands", J::str(if t.stands { "true" } else { "false" })), ("roles", J::Arr(roles))]));
                 }
                 js.push(J::Arr(of));
             }
@@ -578,8 +583,9 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             }
             ctx.emit(&lines, J::obj([("forks", J::Arr(js)), ("left_out", J::int(left as i64))]))
         }
-        Cmd::Forks(ForkCmd::Choose { commit, actor }) => {
-            Ok(db.choose_side(commit.parse()?, actor.map(|a| a.parse()).transpose()?)?)
+        Cmd::Forks(ForkCmd::Choose { commit, took }) => {
+            let took = if took == "keys" { osis::Took::Keys } else { osis::Took::Role(ctx.tid(&took)?) };
+            Ok(db.choose_side(parse_id(&commit)?, took)?)
         }
         Cmd::Status { watch: false } => {
             let s = db.status()?;
@@ -609,15 +615,15 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
 /// commands).
 pub fn make_link(ctx: &mut Ctx<'_>, t: &str, role: &str, o: LinkOpts) -> anyhow::Result<()> {
     let t = ctx.tid(t)?;
-    let l = ctx.db.make_link(t, parse_role(role)?, ctx.me()?, o)?;
+    let l = ctx.db.make_link(t, parse_role(role)?, ctx.home()?, o)?;
     ctx.one("link", l)
 }
 
 /// `link redeem`: prints the thing joined.
 pub fn redeem(ctx: &mut Ctx<'_>, link: &str) -> anyhow::Result<()> {
     let l: osis::Link = ctx.arg_text(link)?.parse()?;
-    let joiner = ctx.me()?;
-    let t = confirm(ctx, ctx.db.redeem(&l, joiner))?;
+    let holder = ctx.home()?;
+    let t = confirm(ctx, ctx.db.redeem(&l, holder))?;
     ctx.one("tid", t.to_uri())
 }
 
@@ -628,9 +634,11 @@ fn whoami(ctx: &mut Ctx<'_>) -> anyhow::Result<()> {
         Store::Memory(_) => "(memory)".into(),
     };
     let sw = format!("osis {}", env!("CARGO_PKG_VERSION"));
-    let me = ctx.me()?;
-    let lines = [format!("me\t{}", me.to_uri()), format!("node\t{}", db.node().to_uri()), format!("store\t{store}"), format!("software\t{sw}")];
-    ctx.emit(&lines, J::obj([("me", J::tid(me)), ("node", J::tid(db.node())), ("store", J::str(store)), ("software", J::str(sw))]))
+    let (me, home) = (ctx.me()?, ctx.home().ok());
+    let mut lines = vec![format!("me\t{}", me.to_uri())];
+    lines.extend(home.map(|h| format!("home\t{}", h.to_uri())));
+    lines.extend([format!("node\t{}", db.node().to_uri()), format!("store\t{store}"),  format!("software\t{sw}")]);
+    ctx.emit(&lines, J::obj([("me", J::tid(me)), ("home", J::opt(home.map(J::tid))), ("node", J::tid(db.node())), ("store", J::str(store)), ("software", J::str(sw))]))
 }
 
 fn get(ctx: &mut Ctx<'_>, t: &str, ak: &str, path: Option<&str>, stream: bool, len: bool) -> anyhow::Result<()> {
@@ -792,8 +800,8 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
     lines.push(format!("role\t{}", role.map_or("none", Role::name)));
     let changed = db.changed(t)?;
     let stamp = |c: Option<osis::Stamp>| c.map_or("unknown".into(), |c| format!("{} by {}", ts_text(ctx.g.raw, c.written.0), c.author.to_uri()));
-    lines.push(format!("created\t{}", stamp(created)));
-    lines.push(format!("changed\t{}", stamp(changed)));
+    lines.push(format!("created\t{}", stamp(created.clone())));
+    lines.push(format!("changed\t{}", stamp(changed.clone())));
     let j = J::obj([
         ("tid", J::tid(t)),
         ("aspects", J::Obj(fields)),
@@ -1102,9 +1110,9 @@ fn undo(ctx: &mut Ctx<'_>, s: &Scope, redo: bool) -> anyhow::Result<()> {
 
 fn grants_out(r: &osis::Grants) -> (Vec<String>, J) {
     let lines = r.iter().map(|(m, e)| {
-        format!("{} {}{}{}", m, e.role.name(), if e.may_grant { " may-grant" } else { "" }, if e.from_now { " from-now" } else { "" })
+        format!("{} {}{}{}", m.to_uri(), e.role.name(), if e.may_grant { " may-grant" } else { "" }, if e.from_now { " from-now" } else { "" })
     });
-    let j = r.iter().map(|(m, e)| J::obj([("actor", J::str(m.to_string())), ("role", J::str(e.role.name())), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(e.from_now))]));
+    let j = r.iter().map(|(m, e)| J::obj([("actor", J::tid(*m)), ("role", J::str(e.role.name())), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(e.from_now))]));
     (lines.collect(), J::Arr(j.collect()))
 }
 
@@ -1275,7 +1283,7 @@ fn inspect(ctx: &mut Ctx<'_>, i: InspectCmd) -> anyhow::Result<()> {
                 lines.push(format!("aspect {} commits={} stored_size={}", ak.as_str(), changes.len(), size.map_or("-".into(), |s| s.to_string())));
                 for c in changes {
                     let h = &c.header;
-                    lines.push(format!("  commit {} kind={:?} ts={} purge_author={} author={}{}", CommitId::from(c.id), h.kind, h.ts.wall_ms().0, c.purge_author.to_uri(), h.author.to_uri(), h.undoes.map_or(String::new(), |u| format!(" undoes={}", CommitId::from(u)))));
+                    lines.push(format!("  commit {} kind={:?} ts={} author={}{}", CommitId::from(c.id), h.kind, h.ts.wall_ms().0, h.author().to_uri(), h.undoes.map_or(String::new(), |u| format!(" undoes={}", CommitId::from(u)))));
                 }
                 if let Some(f) = frag {
                     lines.push(format!("  state {f}"));
@@ -1284,7 +1292,7 @@ fn inspect(ctx: &mut Ctx<'_>, i: InspectCmd) -> anyhow::Result<()> {
             let (current, opens, due, missing) = db.engine(|e| e.keys_stand(&t));
             lines.push(format!("keys: opens {opens} of {current} current, rotation due: {due}, seals to add: {missing}"));
             for (m, e) in db.grants(t)? {
-                lines.push(format!("actor {m} {e:?}"));
+                lines.push(format!("actor {} {e:?}", m.to_uri()));
             }
         }
         InspectCmd::Commit { id } => {
@@ -1327,27 +1335,24 @@ fn serve(ctx: &mut Ctx<'_>, listen: &[String]) -> anyhow::Result<()> {
 fn clients(ctx: &mut Ctx<'_>, c: &ClientsCmd) -> anyhow::Result<()> {
     use osis_schema::osis_base::hex;
     match c {
-        ClientsCmd::Add { admin, until } => {
-            let admin = match admin {
-                Some(a) => ctx.tid(a)?,
-                None => ctx.me()?,
-            };
-            let (thing, secret) = ctx.db.add_client(admin, opt_ts(until)?)?;
+        ClientsCmd::Add { keeper, until } => {
+            let keeper = keeper.as_ref().map_or_else(|| ctx.home(), |k| ctx.tid(k))?;
+            let (actor, secret) = ctx.db.add_client(keeper, opt_ts(until)?)?;
             let s = hex::encode(secret.expose());
-            ctx.emit(&[format!("{} {s}", thing.to_uri())], J::obj([("thing", J::tid(thing)), ("secret", J::str(s.clone()))]))
+            ctx.emit(&[format!("{} {s}", actor.to_uri())], J::obj([("actor", J::tid(actor)), ("secret", J::str(s.clone()))]))
         }
         ClientsCmd::Ls => {
             let cs = ctx.db.clients()?;
-            let lines = cs.iter().map(|c| format!("{} {}", c.thing.to_uri(), until_text(ctx.g.raw, c.until))).collect::<Vec<_>>();
-            let j = J::Arr(cs.iter().map(|c| J::obj([("thing", J::tid(c.thing)), ("until", until_j(c.until))])).collect());
+            let lines = cs.iter().map(|c| format!("{} {}", c.actor.to_uri(), until_text(ctx.g.raw, c.until))).collect::<Vec<_>>();
+            let j = J::Arr(cs.iter().map(|c| J::obj([("actor", J::tid(c.actor)), ("until", until_j(c.until))])).collect());
             ctx.emit(&lines, j)
         }
-        ClientsCmd::Rm { thing } => {
-            let a = ctx.tid(thing)?;
+        ClientsCmd::Rm { actor } => {
+            let a = ctx.tid(actor)?;
             if ctx.db.remove_client(a)? { Ok(()) } else { Err(exit(3, "no such client")) }
         }
-        ClientsCmd::Rotate { thing } => {
-            let a = ctx.tid(thing)?;
+        ClientsCmd::Rotate { actor } => {
+            let a = ctx.tid(actor)?;
             let s = hex::encode(ctx.db.rotate_client_secret(a)?.expose());
             ctx.emit(std::slice::from_ref(&s), J::str(s.clone()))
         }

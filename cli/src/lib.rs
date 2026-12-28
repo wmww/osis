@@ -389,13 +389,21 @@ impl Ctx<'_> {
         wait_bound(&self.g)
     }
 
-    /// Who `me` is: the person's account this node acts for (osis-account); on a client with a
-    /// thing of its own, that thing; on a node acting for no account, its node root.
+    /// Who `me` is: the actor of the person's account (osis-account); on a client with an
+    /// actor of its own, that one; on a node acting for no account, its node root.
     pub fn me(&self) -> anyhow::Result<Tid> {
         if self.db.author() != self.db.node() {
             return Ok(self.db.author());
         }
-        Ok(osis_account::Account::of(&self.db)?.map_or(self.db.node(), |a| a.thing()))
+        Ok(osis_account::Account::of(&self.db)?.map_or(self.db.node(), |a| a.actor()))
+    }
+
+    /// What holds what `me` makes: the account's home; on a node acting for no account, its node root.
+    pub fn home(&self) -> anyhow::Result<Tid> {
+        if self.db.author() != self.db.node() {
+            return Err(usage("this client has no home: name a thing it writes"));
+        }
+        Ok(osis_account::Account::of(&self.db)?.map_or(self.db.node(), |a| a.home()))
     }
 
     /// The account this node acts for (osis-account): exit 3 on a node acting for none.
@@ -403,7 +411,7 @@ impl Ctx<'_> {
         osis_account::Account::of(&self.db)?.ok_or_else(|| exit(3, "this node acts for no account"))
     }
 
-    /// Resolves a tid argument: `osis://…`, bare, `me`, `node`, `$var`.
+    /// Resolves a tid argument: `osis://…`, bare, `me`, `home`, `node`, `$var`.
     pub fn tid(&self, s: &str) -> anyhow::Result<Tid> {
         self.alias(s).or_else(|| Tid::parse(s).ok()).ok_or_else(|| usage(format!("not a tid: {s}")))
     }
@@ -411,6 +419,7 @@ impl Ctx<'_> {
     pub fn alias(&self, s: &str) -> Option<Tid> {
         match s {
             "me" => self.me().ok(),
+            "home" => self.home().ok(),
             "node" => Some(self.db.node()),
             "public" => Some(Tid::PUBLIC),
             _ => s.strip_prefix('$').and_then(|v| self.vars.get(v).copied()),

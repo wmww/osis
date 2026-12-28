@@ -42,10 +42,10 @@ fn shown(db: &Osis, c: Tid, id: CommitId) -> (String, bool) {
 #[test]
 fn create_is_one_whole_commit() {
     let db = node(1, &clock());
-    let a = osis_account::Account::make(&db).unwrap().thing();
+    let a = osis_account::Account::make(&db).unwrap();
     let day = std::time::Duration::from_secs(86_400);
     let n = commits(&db);
-    let c = create(&db, &Options { name: "room".into(), purge_by: PurgeBy::Admin, edit: None, disappear: Some(day), retain_copies: false }, a).unwrap();
+    let c = create(&db, &Options { name: "room".into(), purge_by: PurgeBy::Admin, edit: None, disappear: Some(day), retain_copies: false }, a.actor(), a.home()).unwrap();
     assert_eq!(commits(&db), n + 1, "one commit");
     let keys = |db: &Osis, c: Tid| db.engine(|e| e.commit_ids().iter().filter_map(|x| e.header(x)).any(|h| h.aspects.iter().any(|a| a.tid == c && a.ak.as_str() == "keys.0")));
     assert!(!keys(&db, c), "its key derived until shared");
@@ -55,7 +55,7 @@ fn create_is_one_whole_commit() {
     let r = db.at(c, RETENTION).get().unwrap().unwrap();
     let e = &r.rules[&MSG.name()];
     assert_eq!((e.history, e.expires, e.refuse_replace, r.retain_copies), (Some(History::Forever), Some(day), true, false));
-    let d = create(&db, &Options::default(), db.node()).unwrap();
+    let d = create(&db, &Options::default(), db.node(), db.node()).unwrap();
     let r = db.at(d, RETENTION).get().unwrap().unwrap();
     let e = &r.rules[&MSG.name()];
     assert_eq!((e.expires, e.refuse_replace, r.retain_copies), (None, false, true), "the defaults");
@@ -73,7 +73,7 @@ fn create_is_one_whole_commit() {
 fn edit_modes() {
     let db = node(1, &clock());
     for mode in [Some(EditMode::Purge), Some(EditMode::Keep), None] {
-        let c = create(&db, &Options { edit: mode.clone(), ..Options::default() }, db.node()).unwrap();
+        let c = create(&db, &Options { edit: mode.clone(), ..Options::default() }, db.node(), db.node()).unwrap();
         let id = post(&db, c, "first");
         if mode.is_none() {
             assert!(matches!(edit(&db, c, id, "second"), Err(Error::Invalid(_))));
@@ -106,18 +106,20 @@ fn edit_is_own_and_purges_as_the_set_lets() {
     let (alice, bob) = (node(1, &c0), node(2, &c0));
     deliver(&bob, &alice);
     for (purge_by, gone) in [(PurgeBy::Admin, false), (PurgeBy::AuthorOrAdmin, true)] {
-        let c = create(&alice, &Options { purge_by, ..Options::default() }, alice.node()).unwrap();
+        let c = create(&alice, &Options { purge_by, ..Options::default() }, alice.node(), alice.node()).unwrap();
         alice.grant(c, bob.author(), Role::Write, Default::default()).unwrap();
         // alice hands bob the channel's locator, which he redeems (a grant tells nobody)
         let link = alice.engine(|e| e.locator(&c, Vec::new())).unwrap();
-        bob.engine(|e| e.follow_locator(&link)).unwrap();
+        let holder = bob.node();
+        bob.engine(|e| e.follow_locator(&link, holder)).unwrap();
         { let mut w = bob.write(); w.hold(bob.node(), c).unwrap(); w.commit().unwrap(); }
         let hers = post(&alice, c, "hers");
         deliver(&alice, &bob);
         // what came while the channel's key was still derived, which bob could not open, again now he holds
         // it (sync pulls a thing anew as it enters)
         deliver(&alice, &bob);
-        assert!(matches!(edit(&bob, c, hers, "forged"), Err(Error::Invalid(_))), "another's message");
+        let r = edit(&bob, c, hers, "forged");
+        assert!(matches!(r, Err(Error::Invalid(_))), "another's message: {r:?}");
         let his = post(&bob, c, "first");
         edit(&bob, c, his, "second").unwrap();
         assert_eq!(shown(&bob, c, his), ("second".into(), true));
@@ -135,7 +137,7 @@ fn since_goes_by_arrival() {
     let c0 = clock();
     let (alice, bob) = (node(1, &c0), node(2, &c0));
     deliver(&bob, &alice);
-    let c = create(&alice, &Options::default(), alice.node()).unwrap();
+    let c = create(&alice, &Options::default(), alice.node(), alice.node()).unwrap();
     alice.grant(c, bob.author(), Role::Write, Default::default()).unwrap();
     // bob holds the chat: he writes only what he holds (spec/sync-set.md §2 Writing)
     let mut w = bob.write();
@@ -176,7 +178,7 @@ fn since_goes_by_arrival() {
 #[test]
 fn a_reply_names_a_commit_or_nothing() {
     let db = node(1, &clock());
-    let c = create(&db, &Options::default(), db.node()).unwrap();
+    let c = create(&db, &Options::default(), db.node(), db.node()).unwrap();
     let id = post(&db, c, "first");
     let reply = |r: &str| schema::Message { text: String::new(), name: None, reply_to: Some(r.into()) }.reply();
     assert_eq!(reply(&id.to_string()), Some(id));
@@ -187,46 +189,6 @@ fn a_reply_names_a_commit_or_nothing() {
 /// The texts of chat `c`'s messages at `db`, by arrival.
 fn texts(db: &Osis, c: Tid) -> Vec<String> {
     since(db, c, None, 100).unwrap().messages.iter().map(|k| text(&k.at(c, MSG).unwrap().body)).collect()
-}
-
-// notes/dogfood.md (the shared node), spec/sync-set.md §2 The node's role, spec/links.md §2 Redeeming, spec/links.md §2
-// Redeem: a node of its own account, granted sync on the chat and its link's K by `relay` and told
-// of both by locators, keeps both in a blind store by holding them from its node root; a member
-// joins by the link and syncs both ways with the admin through that node alone, the two never meeting.
-#[test]
-fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
-    let c0 = clock();
-    let net = ManualNet::new(c0.clone());
-    let shared = on(&net, 30, &c0);
-    let shared_acc = osis_account::Account::make(&shared).unwrap();
-    let addr = shared.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
-    let contact = shared_acc.realm().contact_link(&shared, None).unwrap();
-    let alice = dialing(&net, 10, &c0, std::slice::from_ref(&addr));
-    let account = osis_account::Account::make(&alice).unwrap();
-    drive(&net, account.realm().add_contact(&alice, &contact)).unwrap();
-    let c = create(&alice, &Options { name: "room".into(), ..Options::default() }, account.thing()).unwrap();
-    assert!(alice.holds(account.thing(), c).unwrap(), "held by its mint admin, so it reaches the account's other nodes");
-    let link = alice.make_link(c, Role::Write, account.thing(), LinkOpts::default()).unwrap();
-    let k = alice.links().unwrap().into_iter().find(|l| l.target == c).unwrap().id.thing();
-    assert_eq!(relay(&alice, c, shared_acc.thing()).unwrap(), [c, k]);
-    net.run();
-    // the shared node is told of both by Alice's locators, and holds each from its node root
-    let root = shared.node();
-    for t in [c, k] {
-        drive(&net, shared.redeem(&alice.locator(t).unwrap(), root)).unwrap();
-    }
-    net.run();
-    assert!(shared.engine(|e| e.closure_holds(&c) && e.closure_holds(&k)), "the relay keeps the chat and K");
-    assert!(shared.at(c, SETTINGS).get().unwrap().is_none(), "unread");
-    let bob = dialing(&net, 20, &c0, &[addr]);
-    let bob_acc = osis_account::Account::make(&bob).unwrap();
-    assert_eq!(drive(&net, bob.redeem(&link, bob_acc.thing())).unwrap(), c);
-    post(&bob, c, "hi from bob");
-    net.run();
-    assert_eq!(texts(&alice, c), ["hi from bob"]);
-    post(&alice, c, "hi from alice");
-    net.run();
-    assert_eq!(texts(&bob, c), ["hi from bob", "hi from alice"]);
 }
 
 /// A node opened over one store again for each command, as the CLI runs one.
@@ -258,10 +220,11 @@ impl Runs<'_> {
     }
 }
 
-// notes/dogfood.md: the same, every step a run of its own as the CLI makes it, the relay holding both from its
-// account, and the admin away while the member joins.
+// notes/dogfood.md (the shared node), spec/links.md §2 Redeeming: a node of its own account, granted sync on the chat and
+// told of it by a locator, keeps it unread; a member joins by the link and syncs both ways with the admin through that node
+// alone. Every step is a run of its own as the CLI makes it, and the admin is away while the member joins.
 #[test]
-fn a_member_joins_through_a_relay_each_step_its_own_run() {
+fn a_member_joins_through_a_blind_store_each_step_its_own_run() {
     let c0 = clock();
     let net = ManualNet::new(c0.clone());
     let shared = on(&net, 30, &c0);
@@ -275,24 +238,23 @@ fn a_member_joins_through_a_relay_each_step_its_own_run() {
     osis_account::Account::make(&first).unwrap();
     assert_eq!(first.close().unwrap(), osis::Close::Closed);
     alice.run(|db| drive(&net, me(db).realm().add_contact(db, &contact)).unwrap());
-    let c = alice.run(|db| create(db, &Options { name: "room".into(), ..Options::default() }, me(db).thing()).unwrap());
-    let link = alice.run(|db| db.make_link(c, Role::Write, me(db).thing(), LinkOpts::default()).unwrap());
-    let ks = alice.run(|db| relay(db, c, shared_acc.thing()).unwrap());
-    let locators: Vec<osis::Link> = alice.run(|db| ks.iter().map(|t| db.locator(*t).unwrap()).collect());
+    let c = alice.run(|db| create(db, &Options { name: "room".into(), ..Options::default() }, me(db).actor(), me(db).home()).unwrap());
+    alice.run(|db| db.grant(c, shared_acc.actor(), Role::Sync, Default::default()).unwrap());
+    let link = alice.run(|db| db.make_link(c, Role::Write, me(db).home(), LinkOpts::default()).unwrap());
+    let locator = alice.run(|db| db.locator(c).unwrap());
     let daemon = alice.open(false);
     net.run();
-    for l in &locators {
-        drive(&net, shared.redeem(l, shared_acc.thing())).unwrap();
-    }
+    drive(&net, shared.redeem(&locator, shared_acc.home())).unwrap();
     net.run();
-    assert_eq!(shared.status().unwrap().things[&c].state, osis::SyncState::Synced, "the relay shares the chat with its admin");
+    assert_eq!(shared.status().unwrap().things[&c].state, osis::SyncState::Synced, "the shared node has the chat of its admin");
+    assert!(shared.at(c, SETTINGS).get().unwrap().is_none(), "unread");
     let mut bob = node(200);
     let first = bob.open(true);
     osis_account::Account::make(&first).unwrap();
     assert_eq!(first.close().unwrap(), osis::Close::Closed);
     // the run that joins ends as the call returns: what it wrote goes out with the next
     let db = bob.open(false);
-    assert_eq!(net.drive(db.redeem(&link, me(&db).thing())).0.unwrap(), c);
+    assert_eq!(net.drive(db.redeem(&link, me(&db).home())).0.unwrap(), c);
     assert_eq!(db.close().unwrap(), osis::Close::Closed);
     bob.run(|_| ());
     bob.run(|db| post(db, c, "hi from bob"));

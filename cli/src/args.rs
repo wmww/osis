@@ -42,7 +42,7 @@ pub struct Global {
     /// Do not announce this node on the local network or look for others there
     #[arg(long = "no-lan", global = true)]
     pub no_lan: bool,
-    /// A node to dial while this command runs, `URL#KEY` (repeatable): a dial candidate only,
+    /// A node to dial while this command runs, `URL#KEY.NAME` as `serve` prints it (repeatable): a dial candidate only,
     /// never stored; what syncs is what both nodes hold
     #[arg(long, global = true, value_name = "ADDR")]
     pub dial: Vec<String>,
@@ -138,7 +138,7 @@ pub struct SetRoleFlags {
 pub enum Cmd {
     /// Create a store: a new node and account
     Init,
-    /// This store's account and node
+    /// This store's account (`me`, whom others grant, and `home`, what holds what it makes) and node
     Whoami,
     /// Hold things on this node (a strong in its node root)
     Hold { t: Vec<String> },
@@ -150,13 +150,13 @@ pub enum Cmd {
     /// This account's nodes
     #[command(subcommand)]
     Node(NodeCmd),
-    /// Thin clients of this node, each with a thing of its own
+    /// Thin clients of this node, each an actor
     #[command(subcommand)]
     Clients(ClientsCmd),
     /// Keep the store open: sync, print notifications
     Serve {
         /// Listen at this transport URL under the node's key (repeatable): other nodes sync, and
-        /// clients connect, there. A line `URL#KEY` per address prints first
+        /// clients connect, there. A line `URL#KEY.NAME` per address prints first
         #[arg(long, value_name = "URL")]
         listen: Vec<String>,
     },
@@ -309,8 +309,8 @@ pub enum Cmd {
         #[arg(long = "leave-adminless")]
         leave_adminless: bool,
     },
-    /// Revoke this account's own grant on T, or with --actor that of a thing this node is an
-    /// admin of (no catching up)
+    /// Revoke `me`'s own grant on T, or with --actor that of another actor this node is an
+    /// admin behind (no catching up)
     Leave {
         t: String,
         #[arg(long, value_name = "ACTOR")]
@@ -330,7 +330,7 @@ pub enum Cmd {
     /// Contacts: accounts that read each other's profile by a link, so each may grant the other
     #[command(subcommand)]
     Contact(ContactCmd),
-    /// Forks: people who revoked each other, and whose revoke counts here
+    /// Forks: people who revoked each other or replaced an actor's keys apart, and what counts here
     #[command(subcommand)]
     Forks(ForkCmd),
     /// Sync connections up, then how each thing's sync stands
@@ -359,11 +359,12 @@ pub enum Cmd {
 
 #[derive(Args, Debug, Clone)]
 pub struct CreateArgs {
-    /// Mint admin, an actor (default: `me`, the account). Its readers read the new thing, and
-    /// until first shared directly it costs less than a thing of its own
+    /// Mint admin, an actor (default: `me`). Whoever acts as it reads the new thing, and
+    /// until first shared it costs less than a thing of its own
     #[arg(long, value_name = "A")]
     pub admin: Option<String>,
-    /// The thing whose holds.0 holds it by a strong (default: the --admin thing)
+    /// The thing whose holds.0 holds it by a strong (default: `home`; the node root for --admin node). It is written as
+    /// the same actor
     #[arg(long = "in", value_name = "H")]
     pub in_: Option<String>,
     /// Bind $NAME to the new tid (write scripts)
@@ -426,10 +427,10 @@ pub struct OpArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum ForkCmd {
-    /// List the revokes in each: `FORK COMMIT THING AUTHOR ACTOR|- [stands]`, then how many were left out
+    /// List what was done in each: `FORK COMMIT THING AUTHOR ACTOR|keys [stands]` (whom it revoked, or THING's keys replaced), then how many were left out
     Ls,
-    /// Make a revoke count: its commit and whom it revoked (none: it closed the thing). The one of yourself, against one this node made: you are out, at every node
-    Choose { commit: String, actor: Option<String> },
+    /// Make one count: its commit, and whom it revoked or `keys`, as listed. The one of yourself, against one this node made: you are out, at every node
+    Choose { commit: String, took: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -459,24 +460,24 @@ pub enum NodeCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum ClientsCmd {
-    /// Registers a client: prints `THING SECRET`, the secret (64 hex digits) only here. Grant
-    /// the thing what it may reach
+    /// Registers a client: prints `ACTOR SECRET`, the secret (64 hex digits) only here. Grant
+    /// the actor what it may reach
     Add {
-        /// The thing's admin (default: `me`, the account): the client acts for it, through this
-        /// node, while this node administers it
-        #[arg(long, value_name = "A")]
-        admin: Option<String>,
+        /// The thing it is kept on (default: `home`): this node acts for the client while it has
+        /// admin on that
+        #[arg(long, value_name = "T")]
+        keeper: Option<String>,
         /// When it ends
         #[arg(long, value_name = "TS")]
         until: Option<String>,
     },
-    /// List them: `THING UNTIL|-`
+    /// List them: `ACTOR UNTIL|-`
     Ls,
     /// Remove one: closes its connections, removes its grants and its
     /// entry (none: exit 3)
-    Rm { thing: String },
+    Rm { actor: String },
     /// A new secret for one (printed only here); the old one and its connections end
-    Rotate { thing: String },
+    Rotate { actor: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -511,7 +512,7 @@ pub enum ContactCmd {
         #[arg(long, value_name = "TIME")]
         until: Option<String>,
     },
-    /// Redeems a contact link: prints its account, which can then be granted roles (and which can
+    /// Redeems a contact link: prints its actor, which can then be granted roles (and which can
     /// grant this one)
     Add { link: String },
     /// Removes a contact: leaves what its link joined and lets its profile go

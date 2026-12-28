@@ -51,14 +51,12 @@ impl Default for Options {
     }
 }
 
-/// A new chat, minted with admin `by` (its mint admin: the app's home, such as the account) and held by
-/// it, its settings written before anyone is granted: every message kept for good (expiry ends a
+/// A new chat, minted with the actor `admin` (such as an account's) and held by `home`, a thing written as that actor, its settings written before anyone is granted: every message kept for good (expiry ends a
 /// disappearing one), replacements refused when editing is off, and who may delete a message.
-/// One commit makes it whole (record, `retention^.0`, settings, the strong in `by`'s `holds.0`).
-/// Until its first grant or link its key derives from `by`'s, so whoever reads `by` reads
-/// it; that first share gives it a key of its own. Changing a setting later writes `retention^.0` whole; a participant
+/// One commit makes it whole (record, `retention^.0`, settings, the strong in `home`'s `holds.0`).
+/// Until its first grant or link its key derives from `admin`'s; that first share gives it a key of its own. Changing a setting later writes `retention^.0` whole; a participant
 /// who has not seen it writes as before (its messages keep the expiry they were written with).
-pub fn create(db: &Osis, o: &Options, by: Tid) -> Result<Tid> {
+pub fn create(db: &Osis, o: &Options, admin: Tid, home: Tid) -> Result<Tid> {
     let purge = match o.purge_by {
         PurgeBy::AuthorOrAdmin => None,
         PurgeBy::Admin => Some(schema::Deletes::Admins),
@@ -67,10 +65,10 @@ pub fn create(db: &Osis, o: &Options, by: Tid) -> Result<Tid> {
     let msg = RetentionEntry { history: Some(History::Forever), expires: o.disappear, refuse_replace: o.edit.is_none(), purge_on_replace: false };
     let setting = RetentionSetting { rules: BTreeMap::from([(MSG.name(), msg)]), default: None, retain_copies: o.retain_copies, history_holds_targets: false };
     let mut w = db.write();
-    let c = w.create(by, None)?;
+    let c = w.create(admin, None)?;
     w.at(c, RETENTION).set(&setting)?;
     w.at(c, SETTINGS).set(&schema::Settings { name: o.name.clone(), edit: o.edit.clone().unwrap_or(EditMode::Purge), purge })?;
-    w.hold(by, c)?;
+    w.hold(home, c)?;
     w.commit()?;
     Ok(c)
 }

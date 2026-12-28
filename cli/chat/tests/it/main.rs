@@ -102,8 +102,8 @@ fn a_local_chat() {
     let again = s.ok(&["read", &c, "--after", &cursor2]).out;
     assert!(again.contains(&format!("{two} ")) && again.contains("two!!") && again.lines().count() == 2, "{again}");
     s.ok(&["delete", &c, &one]);
-    // the deleting node, as its commits are signed and authored
-    let me = s.who("node");
+    // whom others see: the account, not the node
+    let me = s.who("me");
     assert!(s.ok(&["read", &c]).out.contains(&format!("<deleted by {me}>")));
     assert!(s.ok(&["--json", "read", &c]).out.contains(&format!("\"deleted_by\":\"{me}\"")));
     assert_ne!(s.code(&["resend", &c, &two]), 0, "delivered: nothing to send again");
@@ -125,7 +125,7 @@ fn a_local_chat() {
 
 // notes/cli.md Design (daemon), notes/dogfood.md: beside a node serving the store's socket, chat
 // works there as on the store itself: post, read and watch (listings and a commit listener), add,
-// kick, link, relay and join; and `osis` reads a chat as any thing.
+// kick, link and join; and `osis` reads a chat as any thing.
 #[test]
 fn chat_runs_through_the_daemon() {
     let d = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("osis-chat-daemon-{}", std::process::id()));
@@ -151,27 +151,23 @@ fn chat_runs_through_the_daemon() {
     let x = s.who("node");
     ok(&["add", &c, &x]);
     assert!(s.osis(&["grants", &c]).out.contains(&format!("{x} write")));
-    // a kick of one who is no participant removes nothing; a client's thing has keys here
+    // a kick of one who is no participant removes nothing; a client's actor is known here
     let y = s.osis(&["clients", "add"]).out.split_whitespace().next().unwrap().to_string();
     ok(&["kick", &c, &y]);
     let link = ok(&["link", &c]);
-    let k = s.osis(&["link", "ls", &c]).out.split_whitespace().next().unwrap().to_string();
-    // a grant on a link's K, which any node may hold, with no peer: it runs to the timeout
-    // (notes/cli.md Delivering commands)
-    assert_eq!(s.code(&["--timeout", "1s", "relay", &c, &x]), 6);
-    assert!(s.osis(&["grants", &k]).out.contains(&format!("{x} sync")), "relay grants sync on the link's K");
+    assert!(ok(&["participants", &c]).contains("link "));
     assert_eq!(ok(&["join", &link]), c, "the chat its own link names");
     drop(held);
     std::fs::remove_dir_all(&d).unwrap();
 }
 
 // notes/cli.md Futures: a join ends at its `--timeout` with exit 6 when the sharer is unreachable;
-// a relay to an account whose keys are unknown is exit 3.
+// adding an account not met is exit 3.
 #[test]
 fn a_chat_with_strangers_says_why_not() {
     let (them, me) = (S::mem(), S::mem());
     let link = them.ok(&["link", them.ok(&["create"]).line()]).line().to_string();
     assert_eq!(me.code(&["--timeout", "1s", "join", &link]), 6);
     let c = me.ok(&["create"]).line().to_string();
-    assert_eq!(me.code(&["relay", &c, &them.who("me")]), 3, "add a contact first");
+    assert_eq!(me.code(&["add", &c, &them.who("me")]), 3, "add a contact first");
 }

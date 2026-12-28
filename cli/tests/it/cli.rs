@@ -238,7 +238,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     let acc = osis_account::Account::of(&held).unwrap().unwrap().realm();
     assert!(link.starts_with("osis://link/"), "{link}");
     assert_eq!(ok(&["contact", "profile"]).trim(), acc.profile(&held).unwrap().unwrap().to_uri());
-    assert_eq!(ok(&["contact", "add", &link, "--timeout", "60s"]).trim(), acc.thing().to_uri());
+    assert_eq!(ok(&["contact", "add", &link, "--timeout", "60s"]).trim(), acc.actor().to_uri());
     ok(&["notifications"]);
     // sharing, to an actor no other node holds, so a grant waits for nothing: this node's thing
     let x = s.node();
@@ -250,7 +250,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     // pairing: the offer printed, the new node's request read back, the node printed once it came
     pair_through(&s, &held, &d);
     assert_eq!(ok(&["node", "ls"]).lines().count(), 2, "the paired node");
-    // a revoke's role change is set-role's, above: here a thing that is no node of the account
+    // a revoke's role change is set-role's, above: here an actor that is no node of the account
     ok(&["node", "revoke", &y]);
     drop(held);
 }
@@ -622,7 +622,7 @@ fn inspect_and_diag_plan_cli_4() {
     // notes/api.md Reads: `show` names the creating commit
     let shown = s.ok(&["show", &t]).out;
     assert!(shown.contains("created\t"), "{shown}");
-    assert!(s.ok(&["inspect", "thing", "me"]).out.contains("\nkeys: opens 1 of 1 current"));
+    assert!(s.ok(&["inspect", "thing", "home"]).out.contains("\nkeys: opens "));
     let id = id_of(&s.ok(&["writes", "--thing", &s.kept_thing()]).out).to_string();
     assert!(s.ok(&["inspect", "commit", &id]).out.contains("Header"));
     s.ok(&["notifications"]);
@@ -779,15 +779,17 @@ fn writes_and_purge_commands_plan_cli() {
 #[test]
 fn expiry_admin_and_splice_commands() {
     let s = S::mem();
-    let g = s.ok(&["create", "--actor", "t:made.0", "true"]).line().to_string();
     let t = s.thing();
+    let g = s.ok(&["make-actor", &t]).line().to_string();
+    assert_eq!(s.ok(&["actors", &t]).line(), g);
     let each = s.call(&["write"], &format!("set --expires-in 1h {t} a:x.0 1\nset --expires-in 2h --purge-on-replace true {t} a:y.0 1\nset --no-expiry {t} a:z.0 1\n"));
     assert_eq!(each.code, 0, "each aspect its own: {}", each.err);
     assert_eq!(s.call(&["write"], &format!("set {t} a:x.0 1\nset {t} a:cursor+.0 1\n")).code, 7, "durable beside ephemeral");
     // spec/permissions.md §1.3 Mint admin: `--admin G` makes G, an actor, the mint admin, which `grants` lists;
-    // a thing that is no actor is refused
-    assert_ne!(s.code(&["create", "--admin", &t, "t:x.0", "1"]), 0, "no actor");
-    let made = s.ok(&["create", "--admin", &g, "t:x.0", "1"]).line().to_string();
+    // a thing that is no actor is refused, and so is one held by what is written as another actor
+    assert_eq!(s.code(&["create", "--admin", &t, "t:x.0", "1"]), 7, "no actor");
+    assert_eq!(s.code(&["create", "--admin", &g, "t:x.0", "1"]), 7, "held by the home, written as me");
+    let made = s.ok(&["create", "--admin", &g, "--in", "node", "t:x.0", "1"]).line().to_string();
     let gs = s.ok(&["grants", &made]).out;
     assert!(gs.lines().any(|l| l == format!("{g} admin")), "{gs}");
     assert_ne!(s.code(&["create", "--admin", &g[..g.len() - 1], "t:x.0", "1"]), 0, "a malformed admin");

@@ -106,7 +106,8 @@ pub fn create(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &CreateArgs, did: &
     }
     let place = match &a.in_ {
         Some(h) => ctx.tid(h)?,
-        None => admin,
+        None if admin == ctx.db.node() => admin,
+        None => ctx.home()?,
     };
     let t = w.create(admin, expiry(&a.e)?)?;
     // a thing is minted only where something holds it (spec/sync-set.md §2 Minting a thing)

@@ -49,7 +49,8 @@ pub enum Cmd {
         #[arg(long)]
         no_retain_copy: bool,
     },
-    /// Adds an account (a tid from `osis contact add`); waits as `osis grant` does
+    /// Adds an account (its actor, from `osis contact add`); waits as `osis grant` does. With `--role
+    /// sync` its nodes carry the chat and cannot read it
     Add {
         chat: String,
         account: String,
@@ -124,7 +125,7 @@ pub enum Cmd {
     /// Deletes a message for everyone
     Delete { chat: String, id: String },
     Leave { chat: String },
-    /// Who takes part in what role (a link joiner: via its link), the links that work, and the chat's settings
+    /// Who takes part in what role, and this account's links that work
     Participants { chat: String },
     /// The disappearing timer: DUR, or `off`
     Disappear { chat: String, after: String },
@@ -271,7 +272,7 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             }
             o.disappear = disappear.as_deref().map(parse_dur).transpose()?;
             o.retain_copies &= !no_retain_copy;
-            let t = osis_chat::create(&db, &o, ctx.me()?)?;
+            let t = osis_chat::create(&db, &o, ctx.me()?, ctx.home()?)?;
             ctx.one("tid", t.to_uri())
         }
         Cmd::Add { chat, account, role } => {
@@ -388,7 +389,8 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             let k = find(ctx, t, &i)?;
             let Some(part) = k.at(t, MSG) else { return Err(exit(3, format!("no message {i}"))) };
             let Body::Held(Some(body)) = part.body else { return Err(exit(1, "its text is not here")) };
-            if part.valid || k.stamp.author != db.author() {
+            let me = ctx.me()?;
+            if part.valid || !std::iter::once(&k.stamp.author).chain(&k.stamp.behind).any(|a| *a == me) {
                 return Err(exit(1, "only one's own undelivered message is sent again"));
             }
             let new = osis_chat::send(&db, t, &body)?;

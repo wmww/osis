@@ -470,7 +470,7 @@ impl<'d> Write<'d> {
                         }
                         // only its author replaces a fire, so the write is by that one; and a client only what it fired
                         let by = r.e.header(&o).map(|h| h.author());
-                        let own = by.filter(|a| acts_as.is_none_or(|x| x == *a) && acting.is_none_or(|c| crate::read::made_by(r.e, &o, *a, c)));
+                        let own = by.filter(|a| r.e.shows(a).is_some() && acts_as.is_none_or(|x| x == *a) && acting.is_none_or(|c| crate::read::made_by(r.e, &o, *a, c)));
                         let own = match own {
                             Some(a) if r.e.replaceable(&tid, &k.ak, &o, &a)? => a,
                             _ => return Err(Error::Invalid(format!("{} on {tid} is not a fire of whoever this write is by listed here, valid, that replaces none itself", CommitId(o)))),
