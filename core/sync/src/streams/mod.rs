@@ -549,6 +549,7 @@ impl Streams {
             Moved::Gone(rid, s) => self.forget_member(ctx, Source::Record(rid), s),
             // an entry shown there alone may be fetched there, or from another now
             Moved::Counts(_, _, s) => self.wants.joined(&s),
+            Moved::Showed(..) | Moved::Useless(..) => {}
         }
         if let Some(conn) = conn {
             self.track(ctx, conn);

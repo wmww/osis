@@ -31,7 +31,6 @@ use crate::types::{ConnId, Cx, FromEngine, Input, OrFail, Out, Result, Scope, So
 use dials::{Dials, NodePeers, Why};
 use crate::leave::Leave;
 use crate::life::Life;
-use osis_base::memo::Effects;
 use osis_base::{Mono, Time};
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
@@ -736,7 +735,7 @@ impl Node {
             {
                 self.leave.named(cx.store, s)?;
             }
-            osis_base::costs::scoped("status", || self.status.moved(&self.driver.sessions, &self.opens, &m));
+            osis_base::costs::scoped("status", || self.status.moved(&self.opens, &m));
             if let Some(c) = m.conn() {
                 self.driver.dials.sharing(c, self.opens.shares_any(c));
                 match &m {

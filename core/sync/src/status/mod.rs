@@ -42,7 +42,6 @@ pub use live::Live;
 
 use crate::opens::{Moved, Opens};
 use crate::read::{Read, Verdict};
-use crate::session::Sessions;
 use crate::store::Source;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, Holding, RecordId, Result, Scope, SourceClass, Unit, Waiting};
@@ -415,7 +414,7 @@ impl Status {
 
     /// A member or a record moved (the driver hands each `Moved` here as to streams): a member
     /// opening or closing moves its S; a take or release moves only the record's connection.
-    pub fn moved(&mut self, sessions: &Sessions, opens: &Opens, m: &Moved) {
+    pub fn moved(&mut self, opens: &Opens, m: &Moved) {
         match *m {
             Moved::Joined(conn, s) => {
                 let Some(member) = opens.member(conn, &s) else { return };
@@ -435,7 +434,7 @@ impl Status {
             Moved::Counts(conn, src, s) => match opens.member_at(src, &s).filter(|_| opens.counts(src, &s)) {
                 Some(m) => {
                     if let (Source::Conn(_), Some(c)) = (src, conn) {
-                        self.taken(src, up(c));
+                        self.taken(src, c);
                     }
                     self.opened(s, src, m.class);
                 }
@@ -452,6 +451,7 @@ impl Status {
                 }
             }
             Moved::Released(_, rid) => self.released(Source::Record(rid)),
+            Moved::Showed(..) | Moved::Useless(..) => {}
         }
     }
 
@@ -475,7 +475,7 @@ impl Status {
     }
 
     /// A connection holds the record at `src` now: its members are sources there.
-    pub fn taken(&mut self, src: Source, up: Up) {
+    pub fn taken(&mut self, src: Source, up: ConnId) {
         self.up.insert(src, up);
     }
 
