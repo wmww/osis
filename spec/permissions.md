@@ -87,9 +87,9 @@ A **grant write** grants, changes or revokes one actor's grant on a thing: a wri
 ### 2.3 Kinds
 What a grant write needs, and what it can do, goes by its kind.
 - **Explicit**: any grant write that is neither of the other two. It needs admin along its path, and may grant, raise, lower and revoke. One that is to take anything carries a list (spec/validity.md §1.7 Words). One giving a role below admin without a list only gives.
-- **Self-revoke**: a grant write whose path ends at the actor of the grant it writes, or a key actor's write on its own grant on the thing it signs as, listing nothing.
+- **Self-revoke**: a grant write whose path ends at the actor of the grant it writes, or a key actor's write on its own grant on the thing it signs as, its path listing no thing.
   - It needs admin on the actor along its path (a thing leaving by itself: its key hop alone; a key actor: nothing) and no role on the target.
-  - It only lowers: what it leaves is the lesser of its value and what the grant gave, in role and in may-grant flag. One that finds nothing to lower does nothing.
+  - It only lowers: what it leaves is the lesser of its value and what the grant gave, in role and in what it lets grant. One that finds nothing to lower does nothing.
   - It carries no list and no rotation (spec/keys.md §5 When).
 - **Path's may-grant**: a path lets grant role r at a point where each of its grants does, the key hop and record grants among them.
 - **May-grant grant**: a grant write whose path does not give admin and lets grant the role it gives, to an actor whose grant gives nothing (exactly: spec/validity.md §1.3). It may carry the flag. It carries no list and takes nothing.

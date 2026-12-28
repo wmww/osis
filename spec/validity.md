@@ -43,10 +43,10 @@ A giving below admin is a **may-grant grant** where it does not stand as an admi
 
 - **Given**: by a giving on the grant whose value meets the act's need. A record grant (spec/permissions.md §1.3) is given admin before every part.
 - **Strikes** the act, for a grant it rests on, since that was given:
-  - an earlier taking on the grant that leaves less than the need;
+  - an earlier taking on the grant whose own value is less than the need;
   - a later lowering on the grant that leaves less than the need, unless a word for the act against it stands (§1.7);
   - for the grant a self-revoke lowers, every later lowering, whatever it leaves, unless such a word stands.
-- **Close**: the close of a thing (spec/permissions.md §1.5) strikes every act after it that rests on a grant the thing holds, one given since included. It strikes nothing else.
+- **Close**: the close of a thing (spec/permissions.md §1.5) strikes every act whose `ts` is after it that rests on a grant the thing holds, one given since included. It strikes nothing else.
 - **Making**: a grant a thing holds gives nothing to an act with no earlier making of that thing that could have applied (§1.9). The making need not stand.
 - A part that could not have applied (§1.9) is read as not held.
 
@@ -59,16 +59,18 @@ The condition of a may-grant grant settles it alike. When nothing more settles, 
 
 An undecided act **waits on** each undecided act that may still turn it:
 - one that would give it a grant it rests on, with no standing strike since;
-- one that would strike it since such a giver or a standing one, and one that decides whether a word answers that strike;
+- one that would strike it since such a giver or a standing one, unless a word that stands answers it; and, for each word that may answer it, one that the word's own path waits on in these ways. A list's word waits also so on each word that may keep its lowering from a later one, though another does already;
 - while its condition is undecided, one that the condition waits on in the same way.
 
 A **loop** is a set of undecided acts, each waiting, directly or through others of it, on every other, and none on an undecided act outside it. Each is worked out by itself, by the first of these that settles an act of it. Then settling goes on, until every loop left is an open fork.
 1. **Own ground**: each taking falls that falls even with no other undecided act striking anything or failing a condition. Where the loop holds no taking, all of it falls.
 2. **Trust**: of the takings in it that the node trusts (§5.1):
-   - all stand, where trust is **at rest** there. That is asked with them read as standing, and settling gone on from there with nothing trusted: each taking that then stands in the loop, or strikes an act of it or an act that gives to one, directly or through others, must be trusted;
-   - else the greatest set of them that **defends itself** stands: each of it stands even where every act strikes but those that the set, with what stands already, takes down, and where nothing gives that the trusted takings alone would take down. It is found by leaving out all that do not, until none is left out.
+   - all stand, where trust is **at rest** there. That is asked with them read as standing, and settling gone on from there with nothing trusted: each taking that then stands in the loop, or strikes an act of it, or an act or word that such an act may stand by, directly or through others, must be trusted;
+   - else the greatest set of them that **defends itself** stands, found by leaving out all that do not, until none is left out. Each of it stands even where
+     - every act strikes and every condition fails, but those that the set, with what stands already, takes down or meets;
+     - and nothing gives or speaks, but what stands already, that all the takings the node trusts, in the loop or not, would by themselves take down.
 3. **No side**: each taking falls that would fall by settling both were it read as standing and were it read as fallen.
-4. Else it is an **open fork** (§5): its acts, and all that wait on them, stay undecided, and count for nothing in the node's reading.
+4. Else it is an **open fork** (§5): its acts, and all acts and words that wait on them, stay undecided, and count for nothing in the node's reading.
 
 ### 1.6 The role timeline
 - A grant **gives** role r, or **lets grant** it, at a point (a key and its `ts`) where the record grant or a standing giving on it before the point does, and no standing taking on it between the two leaves less. It gives nothing before the making of the thing that holds it, nor after that thing's close (§1.4).
@@ -115,7 +117,7 @@ What a node takes and holds of role commits, and whom a thing reaches (spec/sync
 
   Each such write and making is earlier than the part, and could itself have applied. Nothing else is read: no list, lowering, close, clock or side, nor whether a grant stands already.
 - What a part **needs** is the least that one of its acts does (§1.3), and admin for a grant write that has none. Any other part needs the role it is judged by as content (§1.1), but `created.0`, `keys.0` and `secrets.0` always write.
-- A grant part that waits for pages, or for its commit's list, needs what the least of grant writes does: that each grant of its path once gave some role. So a role commit of one who never had a grant is refused without them. One whose aspect list goes by link too waits.
+- A grant part that waits for pages, or for its commit's list, needs what the least of grant writes does: that each grant of its path once gave some role. So a role commit of one who never had a grant is refused without them. One whose aspect list goes by link waits for it.
 
 ## 2. Content
 Content is judged as an act is (§1.4), by the role it needs. Snapshots have a rule of their own besides (§2.4).
