@@ -9,6 +9,7 @@ mod covered;
 mod facade;
 mod faults;
 mod history;
+mod links;
 // (not on actors yet) mod keys;
 mod pages;
 mod refusals;

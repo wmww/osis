@@ -6,6 +6,7 @@ use crate::common::*;
 use osis_base::{Role, Strong, Tid, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::Mutation;
+use osis_engine::sync::Unit;
 
 use Role::*;
 
@@ -133,8 +134,16 @@ fn two_revokes_made_apart_settle() {
     assert!(w.nodes.iter().take(3).all(|p| p.engine.forks_held().is_empty()));
 }
 
+// §7: what each succession tells opens the next: who is behind F and was away gets the new keys from an outsider alone, though the
+// revokes that made them due pend for want of those before them
 #[test]
 fn a_node_back_after_several_successions_keeps_its_writes() {
+    for outsider_alone in [false, true] {
+        back_after_several(outsider_alone);
+    }
+}
+
+fn back_after_several(outsider_alone: bool) {
     let mut w = World::new(5);
     w.make(0, "A", "#0", &[1, 3, 4]);
     for n in ["#1", "#3", "#4"] {
@@ -151,6 +160,11 @@ fn a_node_back_after_several_successions_keeps_its_writes() {
     for n in ["#3", "#4"] {
         w.revokes(0, "A", n).unwrap();
         w.tell();
+    }
+    if outsider_alone {
+        w.away = [0, 3, 4].into();
+        w.tell();
+        assert_eq!(w.reads(2, "T"), Some("made away".into()));
     }
     w.away = [3, 4].into();
     w.tell();
@@ -417,4 +431,95 @@ fn things_with_roles_on_each_other_come_to_rest() {
     w.tell();
     assert!(w.nodes[2].engine.header(&late).is_none());
     assert_eq!(w.role(1, "T"), None);
+}
+
+// §Properties, Replaced keys give nothing: node 1, revoked and holding F's old keys, makes up something after each honest step: a write,
+// a grant to itself, a revoke of T's own admin, a succession of its own, all dated now. Nodes 0 and 2, which had the succession first,
+// read on as if it had made nothing
+#[test]
+fn one_revoked_who_goes_on_making_things_up_gets_nowhere() {
+    let mut w = World::new(5);
+    w.make(0, "A", "#0", &[1, 3, 4]);
+    for n in ["#1", "#3", "#4"] {
+        w.grants(0, "A", n, Admin);
+    }
+    w.tell();
+    w.actor(0, "F", "A");
+    w.tell();
+    w.make(2, "T", "#2", &[0, 1]);
+    w.grants(2, "T", "F", Admin);
+    w.tell();
+    w.revokes(0, "A", "#1").unwrap();
+    w.away = [1].into();
+    w.tell();
+    let steps: [fn(&mut World); 5] = [
+        |w| drop(w.writes(0, "T", "honest").unwrap()),
+        |w| w.grants(0, "T", "#3", Read),
+        |w| w.revokes(0, "A", "#3").unwrap(),
+        |w| w.revokes(2, "T", "#3").unwrap(),
+        |w| w.revokes(0, "A", "#4").unwrap(),
+    ];
+    for (n, step) in steps.into_iter().enumerate() {
+        step(&mut w);
+        let v = format!("honest {n}");
+        w.writes(0, "T", &v).unwrap();
+        w.tell();
+        let made = |w: &mut World, k: usize| match k {
+            0 => w.writes(1, "T", &format!("made up {n}")).map(drop),
+            5 => w.writes(1, "T", &format!("and more {n}")).map(drop),
+            1 => { w.grants(1, "T", "#1", Admin); Ok(()) }
+            2 => w.revokes(1, "T", "#2"),
+            3 => w.revokes(1, "A", ["#3", "#4", "#0"][n.min(2)]),
+            _ => w.nodes[1].engine.rotate_now(&w.things["T"]),
+        };
+        // (what it cannot make any more it does not)
+        _ = made(&mut w, n);
+        _ = made(&mut w, 5);
+        let units = [Unit::keys(w.is("F")), Unit::thing(w.is("A")), Unit::kept(w.is("T")), Unit::thing(w.is("T"))];
+        for to in [0, 2] {
+            for u in &units {
+                w.serve(1, to, u);
+            }
+            w.nodes[to].engine.tick().unwrap();
+        }
+        w.tell();
+        for i in [0, 2] {
+            assert_eq!(w.reads(i, "T").as_ref(), Some(&v), "node {i} after step {n}");
+            let role = |a: &str| w.nodes[i].engine.core.role_now(&w.is(a), &w.is("T"));
+            assert_eq!([role("#1"), role("#2"), role("F")], [None, Some(Admin), Some(Admin)], "node {i} after step {n}");
+            assert!(w.role(i, "T").is_some() && !w.nodes[i].engine.pending_on_a_fork(&w.is("T")), "node {i} after step {n}");
+        }
+        assert_ne!(w.reads(1, "T"), Some(v));
+    }
+}
+
+// spec/validity.md §1.8 Giving way, as an actor: node 0 revokes node 3 from T as F, and node 3 revokes F. Node 0's user takes node 3's:
+// F leaves from before its own revoke, so F is out for everybody and node 3 stays
+#[test]
+fn a_node_gives_way_as_the_actor_it_wrote_by() {
+    let mut w = World::new(4);
+    w.make(0, "A", "#0", &[1]);
+    w.grants(0, "A", "#1", Admin);
+    w.tell();
+    w.actor(0, "F", "A");
+    w.tell();
+    w.make(2, "T", "#2", &[0, 1, 3]);
+    w.grants(2, "T", "F", Admin);
+    w.grants(2, "T", "#3", Admin);
+    w.tell();
+    w.revokes(0, "T", "#3").unwrap();
+    w.revokes(3, "T", "F").unwrap();
+    w.tell();
+    let (f, frank) = (w.is("F"), w.is("#3"));
+    let fork = w.nodes[0].engine.forks_held().into_iter().next().unwrap();
+    let other = fork.iter().find(|t| t.actor == Some(f)).unwrap();
+    w.nodes[0].engine.choose(other.commit, other.actor).unwrap();
+    w.tick();
+    w.tell();
+    let t = w.is("T");
+    for i in [2, 3] {
+        let role = |a| w.nodes[i].engine.core.role_now(a, &t);
+        assert_eq!((role(&f), role(&frank)), (None, Some(Admin)), "node {i}");
+        assert!(w.nodes[i].engine.forks_held().is_empty(), "node {i}");
+    }
 }

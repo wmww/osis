@@ -20,7 +20,7 @@ Inherent while the grants' history must be judged from scratch (spec/commits.md 
 - **Grant writes** in `roles.0` are never compacted: about 3.7 KB each, a signature of 3.3 KB in it, plus the list of a lowering. A node that starts holding a thing fetches and judges all of them.
 - **Rotations**: each stays as a header for good, about 3.6 KB with its signature and as much again with its maker, and one that does not count (the losing side's of a fork, a revoked writer's) as its record and the names of its seals too. Another's records, seals and history go once a newer key carries what they did (spec/keys.md §9), so a thing holds its last keys' seals, over 1 KB per reading actor. A key stays while a held write under a key that never counted names it.
 - **Successions** of an actor's keys: for good, about 17 KB each with three keys, a signature and a maker, and what it tells: over 1 KB per actor behind it and level, and its causes whole.
-- **Seeds** on the thing behind an actor: over 1 KB per actor granted there and level at each succession, and 32 B per replaced key for read.
+- **Seeds** on the thing behind an actor: over 1 KB per actor granted there and level at each succession, and 32 B per replaced key for read. What could go of both: issues/actor-aspects-grow.md.
 - **Secrets opened**: one row per key of a thing read.
 - **Role commits that apply nothing** (written beside a lowering, or on a fork's losing side) are held whole, logged and served, where a part could have applied (spec/validity.md §1.9): a later arrival may make them count.
 

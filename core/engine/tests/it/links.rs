@@ -1,0 +1,222 @@
+//! Links (spec/links.md): a stranger takes the target up by the link's actor, joins, and stays by its own grant; what ends a
+//! link, for whom.
+
+use crate::common::world::World;
+use crate::common::*;
+use osis_base::{Role, Time};
+use osis_blob::ShareLink;
+use osis_engine::Error;
+use osis_engine::flows::LinkSpec;
+use osis_engine::sync::Unit;
+
+use Role::*;
+
+const HOUR: u64 = 3_600_000;
+
+/// Node 0 shares `t`, minted with the actor F of the account `A` it has with node 1, by a link kept at their home `H`: nodes 2 and 3
+/// know nothing of it.
+fn shared_by(spec: impl FnOnce(&mut LinkSpec)) -> (World, ShareLink) {
+    let mut w = World::new(4);
+    w.make(0, "A", "#0", &[1]);
+    w.grants(0, "A", "#1", Admin);
+    w.tell();
+    w.actor(0, "F", "A");
+    w.tell();
+    w.make(0, "H", "F", &[1]);
+    w.make(0, "t", "F", &[1]);
+    w.writes(0, "t", "one").unwrap();
+    let mut s = LinkSpec { target: w.is("t"), role: Write, until: None, peers: Vec::new(), single_use: false };
+    spec(&mut s);
+    let home = w.is("H");
+    let (link, keep, _) = w.nodes[0].engine.create_link(&home, &s).unwrap();
+    w.things.insert("L", ShareLink::actor(&link.seed).1.tid());
+    w.things.insert("the seed", keep);
+    w.after(1_000);
+    w.tell();
+    (w, link)
+}
+
+impl World {
+    fn after(&self, ms: u64) {
+        self.nodes.iter().for_each(|p| p.clock.advance(ms));
+    }
+
+    fn follows(&mut self, i: usize, link: &ShareLink) {
+        self.nodes[i].engine.follow_link(link).unwrap();
+        self.tell();
+    }
+
+    fn unfollows(&mut self, i: usize, link: &ShareLink) {
+        self.nodes[i].engine.unfollow_link(&ShareLink::actor(&link.seed).1.tid()).unwrap();
+    }
+
+    fn joins(&mut self, i: usize, link: &ShareLink) -> Result<(), Error> {
+        let me = self.nodes[i].engine.tid();
+        self.nodes[i].engine.redeem(link, me, link.single_use)?;
+        self.unfollows(i, link);
+        self.tick();
+        Ok(())
+    }
+
+    /// Node `who`'s role on the target as node `i` reads it.
+    fn joined(&self, i: usize, who: usize) -> Option<Role> {
+        self.nodes[i].engine.core.role_now(&self.nodes[who].engine.tid(), &self.is("t"))
+    }
+
+    /// Whether node `i` is to end the link once a pass of the target has ended.
+    fn due(&mut self, i: usize) -> bool {
+        let (l, t) = (self.is("L"), self.is("t"));
+        let e = &mut self.nodes[i].engine;
+        assert_ne!(e.link_end_due(&l).unwrap(), Some(true), "before a pass");
+        let p = e.begin_pass();
+        e.note_complete_pass(&Unit::thing(t), p).unwrap();
+        e.link_end_due(&l).unwrap() == Some(true)
+    }
+
+    fn told(&mut self, i: usize) -> Vec<String> {
+        self.nodes[i].engine.noted().into_iter().map(|(n, _)| format!("{:?}", n.kind)).collect()
+    }
+}
+
+// §2 Redeem, §1 Bearer use: who follows a link reads the target and writes nothing of it; joined, it holds it by its own grant,
+// writes, and needs the seed no more
+#[test]
+fn a_stranger_joins_by_a_link() {
+    let (mut w, link) = shared_by(|_| ());
+    assert!(!w.nodes[2].engine.redeemable(&link));
+    w.follows(2, &link);
+    assert_eq!(w.reads(2, "t").as_deref(), Some("one"));
+    assert!(matches!(w.writes(2, "t", "as a bearer"), Err(Error::Permission { .. })));
+    w.joins(2, &link).unwrap();
+    w.tell();
+    assert_eq!(w.joined(0, 2), Some(Write));
+    w.writes(2, "t", "joined").unwrap();
+    w.tell();
+    for i in [0, 1, 2] {
+        assert_eq!(w.reads(i, "t").as_deref(), Some("joined"), "node {i}");
+    }
+    assert_eq!(w.reads(3, "t"), None);
+    // one that stops before it joined keeps nothing
+    w.follows(3, &link);
+    assert!(w.reads(3, "t").is_some());
+    w.unfollows(3, &link);
+    w.tell();
+    assert_eq!(w.reads(3, "t"), None);
+}
+
+// §4: a link of one use: the first join ends it; of two that raced, the sharer's revoke keeps the one it had, and the other reads
+// nothing written after
+#[test]
+fn a_link_of_one_use_joined_twice() {
+    let (mut w, link) = shared_by(|s| s.single_use = true);
+    w.follows(2, &link);
+    w.follows(3, &link);
+    w.joins(2, &link).unwrap();
+    w.away = [3].into();
+    w.sync(0);
+    w.joins(3, &link).unwrap();
+    assert!(w.due(0));
+    let l = w.is("L");
+    w.nodes[0].engine.end_link(&l).unwrap();
+    w.after(1_000);
+    w.away.clear();
+    w.tell();
+    for i in [0, 1, 2] {
+        assert_eq!((w.joined(i, 2), w.joined(i, 3)), (Some(Write), None), "node {i}");
+    }
+    let seed = w.is("the seed");
+    assert!(!w.nodes[0].engine.closure_holds(&seed), "its seed goes with it");
+    assert!(w.nodes[0].engine.held_links().unwrap().is_empty());
+    w.writes(0, "t", "two").unwrap();
+    w.tell();
+    assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
+    assert_ne!(w.reads(3, "t").as_deref(), Some("two"));
+    assert!(w.joins(3, &link).is_err());
+}
+
+// §1 End date, §4: past its end date a link joins nobody who is honest, and either node of the sharer ends it: what was joined by
+// then and seen stays, with no word to the joiner, and so when the sharer's keys are replaced; a join not seen, signed back in time, is none
+#[test]
+fn a_join_outlives_its_link_and_its_granters_keys() {
+    let until = Time(T0.0 + 5 * HOUR);
+    let (mut w, link) = shared_by(|s| s.until = Some(until));
+    assert_eq!(ShareLink::from_text(&link.to_text().unwrap()).unwrap().until, Some(until));
+    w.follows(2, &link);
+    w.follows(3, &link);
+    w.joins(2, &link).unwrap();
+    w.tell();
+    let l = w.is("L");
+    assert_eq!(w.nodes[1].engine.link_end_due(&l).unwrap(), None, "not before it ended");
+    // node 3's clock stands still
+    (0..3).for_each(|i| w.nodes[i].clock.advance(6 * HOUR));
+    w.nodes.iter_mut().for_each(|p| p.tick().unwrap());
+    assert!(w.nodes[0].engine.link_ended(&link) && !w.nodes[0].engine.redeemable(&link));
+    assert!(w.due(1), "any node acting as the sharer");
+    w.joins(3, &link).unwrap();
+    w.nodes[1].engine.end_link(&l).unwrap();
+    w.tick();
+    w.tell();
+    for i in [0, 1, 2] {
+        assert_eq!((w.joined(i, 2), w.joined(i, 3)), (Some(Write), None), "node {i}");
+    }
+    w.revokes(0, "A", "#1").unwrap();
+    w.away = [1].into();
+    w.tell();
+    w.writes(0, "t", "two").unwrap();
+    w.tell();
+    assert_eq!((w.joined(0, 2), w.joined(2, 2)), (Some(Write), Some(Write)));
+    assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
+    assert_ne!(w.reads(3, "t").as_deref(), Some("two"));
+    assert_eq!(w.told(2), Vec::<String>::new());
+}
+
+// §4: a link ends with every actor its may-grant was handed on to: whom one of these let in before stays as any joiner does, and
+// nobody comes after
+#[test]
+fn a_link_handed_on_ends_whole() {
+    let (mut w, link) = shared_by(|_| ());
+    w.follows(2, &link);
+    let seed = osis_crypto::Secret32::from_bytes([8; 32]);
+    let second = ShareLink { seed: seed.clone(), ..link.clone() };
+    let record = ShareLink::actor(&seed).1;
+    let (l, l2, t) = (w.is("L"), record.tid(), w.is("t"));
+    w.things.insert("L2", l2);
+    let g = osis_schema::core_types::Grant { may_grant: true, ..grant(Write) };
+    let e = &mut w.nodes[2].engine;
+    let pass = e.open_pass();
+    e.learn_records(vec![record]).unwrap();
+    e.grant_as(l, t, l2, &g).unwrap();
+    e.close_pass(pass).unwrap();
+    w.tick();
+    w.joins(2, &link).unwrap();
+    w.tell();
+    w.follows(3, &second);
+    w.joins(3, &second).unwrap();
+    w.tell();
+    w.nodes[0].engine.end_link(&l).unwrap();
+    w.tick();
+    w.tell();
+    assert_eq!((w.joined(0, 2), w.joined(0, 3)), (Some(Write), Some(Write)));
+    for i in 0..4 {
+        assert!(!w.nodes[i].engine.redeemable(&second) && !w.nodes[i].engine.redeemable(&link), "node {i}");
+    }
+}
+
+// spec/validity.md §1.5: two nodes of the sharer end a link, one having received a join the other had not: neither revoked the
+// other, so neither is to wait on a side of a fork
+#[test]
+fn a_link_ended_by_two_is_no_fork() {
+    let (mut w, link) = shared_by(|_| ());
+    w.follows(2, &link);
+    w.joins(2, &link).unwrap();
+    w.sync(0);
+    let l = w.is("L");
+    for i in [0, 1] {
+        w.nodes[i].engine.end_link(&l).unwrap();
+        w.tick();
+    }
+    w.tell();
+    assert_eq!([0, 1].map(|i| w.role(i, "t")), [Some(Admin); 2]);
+    assert_eq!(w.joined(0, 2), w.joined(1, 2));
+    assert!(w.nodes[0].engine.forks_held().is_empty());
+}
