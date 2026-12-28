@@ -6,7 +6,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use osis_base::{Tid, Ts};
-use osis_crdt::{CounterRange, DeltaCtx, DeltaKind, Fragment, Interner, MemoryPages, Delta, SESSION_NONCE_LEN, Session, Source, decode_delta, decode_snapshot, encode_delta, encode_snapshot};
+use osis_crdt::{CounterRange, DeltaCtx, DeltaKind, Fragment, Interner, MemoryPages, SESSION_NONCE_LEN, Session, Source, decode_delta, decode_snapshot, encode_delta, encode_snapshot};
 
 fuzz_target!(|data: &[u8]| {
     let Some((&form, bytes)) = data.split_first() else { return };
@@ -17,7 +17,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let own = Source::session(Session { node: Tid::from_bytes(own), nonce: [0; SESSION_NONCE_LEN] });
     let cx = DeltaCtx { ts, own, range, kind };
-    let mut pages = MemoryPages::new();
+    // the fragment read, and the bytes this implementation writes for it
     let read = |bytes: &[u8], pages: &mut MemoryPages| {
         if kind == DeltaKind::Snapshot {
             let s = decode_snapshot(bytes, &cx, &mut Interner::new(), Some(pages)).ok()?;
@@ -29,10 +29,10 @@ fuzz_target!(|data: &[u8]| {
             Some((d.fragment, again))
         }
     };
+    let mut pages = MemoryPages::new();
     if let Some((f, again)) = read(bytes, &mut pages) {
         let again = again.expect("a decoded delta encodes");
         assert_eq!(read(&again, &mut pages).map(|x| x.0).as_ref(), Some(&f), "its own encoding reads alike");
-    if let Ok(f) = fragment {
         let shown = f.read();
         let mut st = Fragment::default();
         st.join(f.clone());
