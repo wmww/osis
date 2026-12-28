@@ -2,7 +2,7 @@
 //!
 //! `redeem` keeps the link durably (store rows `r/`, shredded: they hold the seed) and follows it in the engine
 //! for this start (`Engine::follow_link`: its key actor L acts and opens, K and the target are wanted), so the
-//! node proves L and opens what is boxed to it; the link's peers are dial hints. Once the join can be written
+//! node proves L and opens what is sealed to it; the link's peers are dial hints. Once the join can be written
 //! (`Engine::redeemable`) it is (`Engine::redeem`, which writes strongs to K and the target, so both sync by the
 //! node closure from then on, link or not), once; the link is kept, and L held at every start, until the join is
 //! held at a source of K's unit (`Status::held_under`); then it is unfollowed and the seed forgotten, its peers

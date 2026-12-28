@@ -576,8 +576,8 @@ fn deltas() {
         ("the same, ephemeral", &|x| { delta("app:title.0", long(CHUNK_THRESHOLD), 2)(x); x.0.ephemeral = Some(EphClass::Plain) }, Err(UNCHUNKED)),
     ]);
     // a role aspect chunks no value: a large one stands
-    use osis_schema::core_types::{HistoryBox, Secrets};
-    let entry = HistoryBox { nonce: [1; 16], roles: Default::default(), boxed: vec![7; CHUNK_THRESHOLD] };
+    use osis_schema::core_types::{HistoryEntry, Secrets};
+    let entry = HistoryEntry { nonce: [1; 16], roles: Default::default(), sealed: vec![7; CHUNK_THRESHOLD] };
     let secrets = Secrets { history: [(KeyId([7; 32]), entry)].into(), ..Default::default() };
     let f = create(&mut writer(), &osis_schema::core_schema().view("secrets.0").unwrap(), &osis_schema::Codec::to_value(&secrets)).unwrap();
     assert!(f.holds_unchunked());

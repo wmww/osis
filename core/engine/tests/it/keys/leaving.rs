@@ -58,7 +58,7 @@ fn one_lowered_to_sync_holds_what_its_lowering_names() {
     let t = w.things["t"];
     let was = w.nodes[0].engine.commit_ids().into_iter().collect::<BTreeSet<_>>();
     let all = ["#0", "#1", "#2"].map(|n| w.actor(n));
-    w.nodes[0].engine.rotate_boxing_only(&t, &all).unwrap();
+    w.nodes[0].engine.rotate_sealing_only(&t, &all).unwrap();
     let rotation = w.nodes[0].engine.commit_ids().into_iter().find(|c| !was.contains(c)).unwrap();
     w.tell();
     let who = w.actor("#1");

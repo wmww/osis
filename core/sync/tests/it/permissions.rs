@@ -118,7 +118,7 @@ fn what_nobody_can_read_enters_no_permissions_unit() {
     assert_eq!([1, 2].map(|i| taken(&mut w, i)), [(true, true); 2]);
 }
 
-// spec/sync-compaction.md §1 Freed links, spec/sync-store.md §6 Delete: the pages of a key's boxes leave every node once
+// spec/sync-compaction.md §1 Freed links, spec/sync-store.md §6 Delete: the pages of a key's seals leave every node once
 // the key is spent, a node with the permissions unit alone and a blind store by their own judgement: nobody asks a store
 // to delete what goes with a role commit.
 #[test]
@@ -145,8 +145,8 @@ fn the_pages_of_spent_keys_leave_every_node() {
     };
     let first = rotates(&mut w);
     let pages = links(&mut w, &first);
-    assert!(!pages.is_empty(), "the boxes go in pages");
-    // the names of its boxes page too, which alone the permissions unit has
+    assert!(!pages.is_empty(), "the seals go in pages");
+    // the names of its seals page too, which alone the permissions unit has
     let at = [0, 1, 2].map(|i| pages.iter().filter(|b| has(&w, i, m, b)).count());
     assert!(at[0] == pages.len() && at[2] == pages.len() && at[1] > 0, "{at:?} of {}", pages.len());
     rotates(&mut w);

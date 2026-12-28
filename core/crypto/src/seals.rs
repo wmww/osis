@@ -1,5 +1,5 @@
-//! Boxes and history entries of a thing's read keys (spec/keys.md §3, §7, spec/wire.md §7). What a
-//! box names and which keys an entry carries are osis-keys'; this module seals and opens the bytes.
+//! Seals and history entries of a thing's read keys (spec/keys.md §3, §7, spec/wire.md §7). What a
+//! seal names and which keys an entry carries are osis-keys'; this module seals and opens the bytes.
 
 use crate::aead::{self, ZERO_NONCE};
 use crate::kdf::{self, kdf};
@@ -11,24 +11,24 @@ use zeroize::Zeroizing;
 /// The case of a suite 1 `sealed` value (spec/wire.md §3).
 const CASE_1: u64 = 1;
 
-/// What a box is of and to: the key `key` of `thing`, to `actor`, sealed to the actor's keys
+/// What a seal is of and to: the key `key` of `thing`, to `actor`, sealed to the actor's keys
 /// `to` (ascending; none for a key actor, whose one key is its own).
 #[derive(Clone, Copy, Debug)]
-pub struct BoxSlot<'a> {
+pub struct SealSlot<'a> {
     pub thing: &'a Tid,
     pub key: &'a KeyId,
     pub actor: &'a Actor,
     pub to: &'a [KeyId],
 }
 
-impl BoxSlot<'_> {
+impl SealSlot<'_> {
     /// How many keys it takes to open, where the names are in order.
     fn layers(&self) -> Result<usize, Error> {
         let ordered = self.to.iter().zip(self.to.iter().skip(1)).all(|(a, b)| a < b);
         match self.actor {
             Actor::Key(_) if self.to.is_empty() => Ok(1),
             Actor::Thing(t) if *t != Tid::PUBLIC && !self.to.is_empty() && ordered => Ok(self.to.len()),
-            _ => Err(Error::Malformed("what a box is sealed to")),
+            _ => Err(Error::Malformed("what a seal is to")),
         }
     }
     /// AD `[thing, key, actor, [key*]]`.
@@ -43,10 +43,10 @@ impl BoxSlot<'_> {
 }
 
 /// Seals read key `secret` to every one of `to`, in the order of the slot's names: the last name's
-/// innermost, so that only all of them together open it (a joint box). A `sealed` value.
-pub fn seal_box(slot: &BoxSlot, to: &[&KemPublicKey], secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<Value, Error> {
+/// innermost, so that only all of them together open it (a joint seal). A `sealed` value.
+pub fn make_seal(slot: &SealSlot, to: &[&KemPublicKey], secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<Value, Error> {
     if slot.layers()? != to.len() {
-        return Err(Error::Malformed("box recipients"));
+        return Err(Error::Malformed("seal recipients"));
     }
     let ad = slot.ad();
     let mut payload = Zeroizing::new(secret.expose().to_vec());
@@ -56,13 +56,13 @@ pub fn seal_box(slot: &BoxSlot, to: &[&KemPublicKey], secret: &Secret32, rng: &m
         payload = Zeroizing::new(encode(&v));
         out = Some(v);
     }
-    out.ok_or(Error::Malformed("box recipients"))
+    out.ok_or(Error::Malformed("seal recipients"))
 }
 
-/// Opens a box with the KEM secret of each key its slot names, in that order.
-pub fn open_box(slot: &BoxSlot, with: &[&KemSecret], sealed: &Value) -> Result<Secret32, Error> {
+/// Opens a seal with the KEM secret of each key its slot names, in that order.
+pub fn open_seal(slot: &SealSlot, with: &[&KemSecret], sealed: &Value) -> Result<Secret32, Error> {
     if slot.layers()? != with.len() {
-        return Err(Error::Malformed("box recipients"));
+        return Err(Error::Malformed("seal recipients"));
     }
     let ad = slot.ad();
     let mut value = sealed.clone();
@@ -73,18 +73,18 @@ pub fn open_box(slot: &BoxSlot, with: &[&KemSecret], sealed: &Value) -> Result<S
         if left == 0 {
             return read_key(&payload);
         }
-        value = decode(&payload, &Limits::DEFAULT).map_err(|_| Error::Malformed("joint box"))?;
+        value = decode(&payload, &Limits::DEFAULT).map_err(|_| Error::Malformed("joint seal"))?;
     }
-    Err(Error::Malformed("box recipients"))
+    Err(Error::Malformed("seal recipients"))
 }
 
-/// The public's box: the key itself.
-pub fn public_box(secret: &Secret32) -> Value {
+/// The public's seal: the key itself.
+pub fn public_seal(secret: &Secret32) -> Value {
     Value::bytes(secret.expose())
 }
 
-pub fn open_public_box(v: &Value) -> Result<Secret32, Error> {
-    read_key(v.as_bytes().ok_or(Error::Malformed("public box"))?)
+pub fn open_public_seal(v: &Value) -> Result<Secret32, Error> {
+    read_key(v.as_bytes().ok_or(Error::Malformed("public seal"))?)
 }
 
 /// The bytes of a `sealed` value; another case parks.
@@ -97,7 +97,7 @@ pub fn sealed_bytes(v: &Value) -> Result<Vec<u8>, Error> {
 }
 
 fn read_key(b: &[u8]) -> Result<Secret32, Error> {
-    Ok(Secret32::from_bytes(b.try_into().map_err(|_| Error::Malformed("boxed key length"))?))
+    Ok(Secret32::from_bytes(b.try_into().map_err(|_| Error::Malformed("sealed key length"))?))
 }
 
 /// A history entry's random nonce. Invariant: a key has an entry per rotation, grant and add, each
@@ -128,8 +128,8 @@ pub fn seal_history(thing: &Tid, id: &KeyId, key: &Secret32, carried: &[Carried]
 }
 
 /// The `count` keys an entry holds.
-pub fn open_history(thing: &Tid, id: &KeyId, key: &Secret32, nonce: &[u8; HISTORY_NONCE_LEN], count: usize, boxed: &[u8]) -> Result<Vec<Carried>, Error> {
-    let pt = Zeroizing::new(aead::open(history_key(key, nonce).expose(), &ZERO_NONCE, &history_ad(thing, id), boxed)?);
+pub fn open_history(thing: &Tid, id: &KeyId, key: &Secret32, nonce: &[u8; HISTORY_NONCE_LEN], count: usize, sealed: &[u8]) -> Result<Vec<Carried>, Error> {
+    let pt = Zeroizing::new(aead::open(history_key(key, nonce).expose(), &ZERO_NONCE, &history_ad(thing, id), sealed)?);
     let (halves, left) = pt.as_chunks::<32>();
     let (pairs, odd) = halves.as_chunks::<2>();
     if pairs.len() != count || !left.is_empty() || !odd.is_empty() {
@@ -154,46 +154,46 @@ mod tests {
     const M: Actor = Actor::Thing(Tid::from_bytes([2; 15]));
     const KEY: KeyId = KeyId([9; 32]);
 
-    // spec/keys.md §3: a joint box opens only with every key it names, in order, and only as the box
+    // spec/keys.md §3: a joint seal opens only with every key it names, in order, and only as the seal
     // of its thing, key, actor and names
     #[test]
-    fn a_joint_box_takes_every_key() {
+    fn a_joint_seal_takes_every_key() {
         let mut rng = SeededRng::from_u64(0);
         let (a, b) = (kem(1), kem(2));
         let to = [KeyId([1; 32]), KeyId([2; 32])];
-        let slot = BoxSlot { thing: &THING, key: &KEY, actor: &M, to: &to };
-        let v = seal_box(&slot, &[a.public(), b.public()], &sec(7), &mut rng).unwrap();
-        assert_eq!(open_box(&slot, &[&a, &b], &v), Ok(sec(7)));
+        let slot = SealSlot { thing: &THING, key: &KEY, actor: &M, to: &to };
+        let v = make_seal(&slot, &[a.public(), b.public()], &sec(7), &mut rng).unwrap();
+        assert_eq!(open_seal(&slot, &[&a, &b], &v), Ok(sec(7)));
         for with in [[&b, &a], [&a, &a], [&b, &b]] {
-            assert!(open_box(&slot, &with, &v).is_err());
+            assert!(open_seal(&slot, &with, &v).is_err());
         }
-        let one = BoxSlot { to: &to[..1], ..slot };
-        assert!(open_box(&one, &[&a], &v).is_err(), "one key of two, named alone");
+        let one = SealSlot { to: &to[..1], ..slot };
+        assert!(open_seal(&one, &[&a], &v).is_err(), "one key of two, named alone");
         let (thing, key, actor) = (Tid::from_bytes([3; 15]), KeyId([8; 32]), Actor::Thing(THING));
-        for other in [BoxSlot { thing: &thing, ..slot }, BoxSlot { key: &key, ..slot }, BoxSlot { actor: &actor, ..slot }] {
-            assert_eq!(open_box(&other, &[&a, &b], &v), Err(Error::Decrypt));
+        for other in [SealSlot { thing: &thing, ..slot }, SealSlot { key: &key, ..slot }, SealSlot { actor: &actor, ..slot }] {
+            assert_eq!(open_seal(&other, &[&a, &b], &v), Err(Error::Decrypt));
         }
     }
 
-    // spec/wire.md §7: a box to a key actor names no key, one to a thing at least one, ascending, and
+    // spec/wire.md §7: a seal to a key actor names no key, one to a thing at least one, ascending, and
     // the public is sealed nothing; another `sealed` case parks
     #[test]
-    fn what_a_box_names() {
+    fn what_a_seal_names() {
         let mut rng = SeededRng::from_u64(0);
         let a = kem(1);
         let (k1, k2) = (KeyId([1; 32]), KeyId([2; 32]));
         let k = Actor::Key(KeyActorId([5; 32]));
-        let slot = BoxSlot { thing: &THING, key: &KEY, actor: &k, to: &[] };
-        let v = seal_box(&slot, &[a.public()], &sec(7), &mut rng).unwrap();
-        assert_eq!(open_box(&slot, &[&a], &v), Ok(sec(7)));
-        assert_eq!(open_box(&slot, &[&a], &Value::Enum(2, None)), Err(Error::UnknownSuite(2)));
-        let bad = Err(Error::Malformed("what a box is sealed to"));
+        let slot = SealSlot { thing: &THING, key: &KEY, actor: &k, to: &[] };
+        let v = make_seal(&slot, &[a.public()], &sec(7), &mut rng).unwrap();
+        assert_eq!(open_seal(&slot, &[&a], &v), Ok(sec(7)));
+        assert_eq!(open_seal(&slot, &[&a], &Value::Enum(2, None)), Err(Error::UnknownSuite(2)));
+        let bad = Err(Error::Malformed("what a seal is to"));
         let pk = a.public();
-        assert_eq!(seal_box(&BoxSlot { to: &[k1], ..slot }, &[pk], &sec(7), &mut rng), bad);
-        assert_eq!(seal_box(&BoxSlot { actor: &M, ..slot }, &[pk], &sec(7), &mut rng), bad);
-        assert_eq!(seal_box(&BoxSlot { actor: &M, to: &[k2, k1], ..slot }, &[pk, pk], &sec(7), &mut rng), bad);
-        assert_eq!(seal_box(&BoxSlot { actor: &Actor::PUBLIC, to: &[k1], ..slot }, &[pk], &sec(7), &mut rng), bad);
-        assert_eq!(open_public_box(&public_box(&sec(7))), Ok(sec(7)));
+        assert_eq!(make_seal(&SealSlot { to: &[k1], ..slot }, &[pk], &sec(7), &mut rng), bad);
+        assert_eq!(make_seal(&SealSlot { actor: &M, ..slot }, &[pk], &sec(7), &mut rng), bad);
+        assert_eq!(make_seal(&SealSlot { actor: &M, to: &[k2, k1], ..slot }, &[pk, pk], &sec(7), &mut rng), bad);
+        assert_eq!(make_seal(&SealSlot { actor: &Actor::PUBLIC, to: &[k1], ..slot }, &[pk], &sec(7), &mut rng), bad);
+        assert_eq!(open_public_seal(&public_seal(&sec(7))), Ok(sec(7)));
     }
 
     // spec/wire.md §7: two entries at one key are under two keys, each bound to its thing and key

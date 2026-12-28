@@ -51,7 +51,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 ## Confidentiality (spec/crypto.md, Properties)
 - [reader-learns-only-what-it-may] **A reader learns only what it may read**: holds.
 - [nothing-guessable] **Nothing guessable**: unknown; unit addresses are guessable (blind-store-learns-past-promise). Not testable: a claim over every identifier's inputs, to be checked by an audit of each (none made).
-- [sealed-secrets] **Secrets travel sealed and resist a quantum attacker**: holds. Untested over the wire: the test is of one box.
+- [sealed-secrets] **Secrets travel sealed and resist a quantum attacker**: holds. Untested over the wire: the test is of one seal.
 - [deleted-stays-deleted] **Deleted stays deleted**: holds except root-key-erasure-tier (recovery below the file system).
 
 ## Permissions (spec/permissions.md, Properties)

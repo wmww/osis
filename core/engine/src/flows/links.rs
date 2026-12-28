@@ -105,7 +105,7 @@ impl Engine {
     }
 
     /// Whether this node can write a link's join now (spec/links.md §2): both grants are held, and it
-    /// opens K's current key, which the join boxes.
+    /// opens K's current key, which the join seals to the joiner.
     pub fn redeemable(&mut self, link: &ShareLink) -> bool {
         self.link_role(link).is_some() && self.judged(|st| st.write_key(&link.k).is_some())
     }

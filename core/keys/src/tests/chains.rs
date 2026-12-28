@@ -50,9 +50,9 @@ impl Scene {
         self.add(thing, made);
         id
     }
-    fn boxes(&mut self, thing: Tid, seals: Vec<Seal>) {
+    fn seals(&mut self, thing: Tid, seals: Vec<Seal>) {
         let mut out = Made::default();
-        self.writer(thing).boxes(&mut out, seals).unwrap();
+        self.writer(thing).seals(&mut out, seals).unwrap();
         self.add(thing, out);
     }
     /// What `who` opens of the parts still kept: those writing at an unspent key.
@@ -64,14 +64,14 @@ impl Scene {
         let parts: Vec<_> = self.parts.iter().filter(|(t, k, s)| written_at(k, s).iter().any(|k| kept[t].contains(k))).collect();
         let mut found = vec![Found::default(); parts.len()];
         while parts.iter().zip(&mut found).any(|((t, k, s), f)| ring.open(t, k, s, |id| rests.get(id).filter(|_| kept[t].contains(id)).copied(), f)) {}
-        assert!(found.iter().all(|f| f.boxes.values().all(|b| *b) && f.history.values().all(BTreeSet::is_empty)), "an honest part's word holds");
+        assert!(found.iter().all(|f| f.seals.values().all(|b| *b) && f.history.values().all(BTreeSet::is_empty)), "an honest part's word holds");
         ring
     }
 }
 
 /// The keys a part writes at.
 fn written_at(k: &Keys, s: &Secrets) -> BTreeSet<KeyId> {
-    k.records.keys().chain(s.boxes.keys().map(|b| &b.key)).chain(s.history.keys()).copied().collect()
+    k.records.keys().chain(s.seals.keys().map(|b| &b.key)).chain(s.history.keys()).copied().collect()
 }
 
 // spec/keys.md §9; Growth: after any run of rotations, grants with and without history, and removals,
@@ -90,12 +90,12 @@ proptest! {
             let who = Actor::Key(person(n).id());
             let floor_of = |s: &Scene, k: &KeyId| s.world[&X].records[k].floor;
             match step {
-                // granted with history: boxed at every tip, as it would be by a re-seal
+                // granted with history: every tip sealed to it, as it would be by a re-seal
                 0 if granted_once.insert(who) => {
                     let ring = s.ring.clone();
                     let seals = granted(&s.world, &X, &who, 0, |k| ring.holds(&X, k));
                     readers.insert(who, 0);
-                    s.boxes(X, seals);
+                    s.seals(X, seals);
                 }
                 1 if granted_once.insert(who) => {
                     let n = made.iter().map(|_| 1u64).sum::<u64>() + 1;
@@ -121,7 +121,7 @@ proptest! {
             let ring = s.ring.clone();
             let owed = missing(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true }, |k| ring.holds(&X, k));
             if !owed.is_empty() {
-                s.boxes(X, owed);
+                s.seals(X, owed);
             }
         }
         for (a, floor) in &readers {
@@ -153,14 +153,14 @@ fn a_derived_key_becomes_an_ordinary_one() {
     assert_eq!(derived_id(&X, &m2, &s.ring.key(&X, &d2).unwrap().check(&X)), d2);
     let mut out = Made::default();
     assert_eq!(s.writer(X).freeze(&mut out, &M, &m2).unwrap(), d2, "the name it had");
-    // the world its author then boxes the grantee in
+    // the world in which its author then seals to the grantee
     let mut after = s.world.clone();
     std::sync::Arc::make_mut(after.entry(X).or_default()).add(&s.takes(commit(90), &out), crate::Counts::Yes, |_, _| crate::Counts::Yes);
     let ring = s.ring.clone();
     let seals = granted(&after, &X, &guest, 0, |k| ring.holds(&X, k));
     s.world = after;
-    s.writer(X).boxes(&mut out, seals).unwrap();
-    assert!(!crate::needs_write(&out.keys, &out.secrets.boxes.keys().copied().collect(), &out.secrets.history.keys().copied().collect(), &BTreeSet::from([guest]), Some(M)), "a grant is all it takes");
+    s.writer(X).seals(&mut out, seals).unwrap();
+    assert!(!crate::needs_write(&out.keys, &out.secrets.seals.keys().copied().collect(), &out.secrets.history.keys().copied().collect(), &BTreeSet::from([guest]), Some(M)), "a grant is all it takes");
     s.world.remove(&X);
     s.add(X, out);
     let reads = s.opened_by(&person(5));
@@ -175,7 +175,7 @@ fn a_derived_key_becomes_an_ordinary_one() {
     assert!(s.opened_by(&person(5)).holds(&X, &d1) && s.opened_by(&person(5)).holds(&X, &k));
 }
 
-// spec/keys.md §3, §7: nothing false enters a ring: a box or a history entry holding another secret than
+// spec/keys.md §3, §7: nothing false enters a ring: a seal or a history entry holding another secret than
 // its key's gives nothing, whoever wrote it, and the true one beside it is still taken
 #[test]
 fn a_false_secret_is_not_taken() {
@@ -185,9 +185,9 @@ fn a_false_secret_is_not_taken() {
     let (k1, k2) = (s.rotate(X, &readers, false), s.rotate(X, &readers, false));
     let (_, keys, secrets) = s.parts[1].clone();
     let rests = |id: &KeyId| s.parts.iter().find_map(|(_, k, _)| k.records.get(id)).map(|r| rest(&X, r));
-    // the second key's box, put where the first one's goes
+    // the second key's seal, put where the first one's goes
     let mut swapped = Secrets::default();
-    swapped.boxes.insert(at(k1, guest), secrets.boxes[&at(k2, guest)].clone());
+    swapped.seals.insert(at(k1, guest), secrets.seals[&at(k2, guest)].clone());
     // one is told false by whoever opens it, and no other
     let open = |keys: &Keys, secrets: &Secrets, ring: &mut Ring| {
         let mut found = Found::default();
@@ -197,8 +197,8 @@ fn a_false_secret_is_not_taken() {
     let of = |k| at(k, guest);
     let new = || { let mut r = Ring::default(); r.act_as(person(5)); r };
     let mut ring = new();
-    assert_eq!(open(&Keys::default(), &swapped, &mut ring), Found { boxes: [(of(k1), false)].into(), history: BTreeMap::new() });
-    assert_eq!(open(&keys, &secrets, &mut ring), Found { boxes: [(of(k2), true)].into(), history: [(k2, BTreeSet::new())].into() });
+    assert_eq!(open(&Keys::default(), &swapped, &mut ring), Found { seals: [(of(k1), false)].into(), history: BTreeMap::new() });
+    assert_eq!(open(&keys, &secrets, &mut ring), Found { seals: [(of(k2), true)].into(), history: [(k2, BTreeSet::new())].into() });
     assert!(ring.holds(&X, &k2) && ring.holds(&X, &k1), "by the second's history");
     let mut other = Ring::default();
     other.act_as(person(6));
@@ -215,7 +215,7 @@ fn a_false_secret_is_not_taken() {
 }
 
 // spec/keys.md §1: what is found false is not there, so it is missing and added again, and a key its entry
-// lacks is carried by nothing; a box so read makes no key fail
+// lacks is carried by nothing; a seal so read makes no key fail
 #[test]
 fn what_is_found_false_is_missing() {
     let mut s = Scene::new();
@@ -229,7 +229,7 @@ fn what_is_found_false_is_missing() {
     let owed = |w: &World| missing(w, &Roster { thing: &X, readers: &readers, author_reads: &|_| true }, |_| true);
     let w = heard(Found::default());
     assert_eq!((owed(&w), w[&X].tips()), (vec![], BTreeSet::from([k2])));
-    let w = heard(Found { boxes: [(at(k2, guest), false)].into(), history: [(k2, BTreeSet::from([k1]))].into() });
+    let w = heard(Found { seals: [(at(k2, guest), false)].into(), history: [(k2, BTreeSet::from([k1]))].into() });
     assert_eq!(owed(&w), vec![Seal { key: k2, actor: guest, to: BTreeSet::new() }]);
     assert_eq!((w[&X].current(), w[&X].tips()), (BTreeSet::from([k2]), BTreeSet::from([k1, k2])));
 }
@@ -273,9 +273,9 @@ fn an_actor_with_two_keys_takes_both() {
     let b = s.rotate(M, &Readers::from([(me, 0), (member, 0)]), false);
     let second = s.world.remove(&M).unwrap();
     let mut both = ThingKeys::clone(&first);
-    let ThingKeys { superseded: _, records, boxes, carries, .. } = ThingKeys::clone(&second);
+    let ThingKeys { superseded: _, records, seals, carries, .. } = ThingKeys::clone(&second);
     both.records.extend(records);
-    both.boxes.extend(boxes);
+    both.seals.extend(seals);
     both.carries.extend(carries);
     s.world.insert(M, std::sync::Arc::new(both));
     assert_eq!(s.world[&M].current(), BTreeSet::from([a, b]));
@@ -284,9 +284,9 @@ fn an_actor_with_two_keys_takes_both() {
     assert!(!s.opened_by(&person(6)).holds(&X, &k));
 }
 
-// the world `granted` and `missing` give one and the same box
+// the world `granted` and `missing` give one and the same seal
 #[test]
-fn a_grant_and_a_reseal_box_alike() {
+fn a_grant_and_a_reseal_seal_alike() {
     let mut s = Scene::new();
     let me = Actor::Key(person(0).id());
     let own = Readers::from([(me, 0)]);

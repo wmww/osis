@@ -855,9 +855,9 @@ fn value_type_through_aliases_and_generics_api_design() {
         "revision 1;
 type stamp = timestamp;
 type stamp2 = stamp;
-type box<T> = struct { v 0: T };
+type seal<T> = struct { v 0: T };
 type maybe = option<int>;
-type rec = struct { a 0: stamp2, b 1: box<stamp>, c 2: maybe, d 3: date, e 4: localtime, f 5: map<string, option<duration>>, g 6: list<box<box<date>>> };
+type rec = struct { a 0: stamp2, b 1: seal<stamp>, c 2: maybe, d 3: date, e 4: localtime, f 5: map<string, option<duration>>, g 6: list<seal<seal<date>>> };
 aspect t:rec.0: rec;
 aspect t:when.0: stamp;
 ",

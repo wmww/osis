@@ -1,6 +1,6 @@
-//! What this node writes of keys (spec/keys.md §5-§7): a rotation, the boxes and history its thing
+//! What this node writes of keys (spec/keys.md §5-§7): a rotation, the seals and history its thing
 //! lacks, the recording of a derived key, and what it owes of them at an input's end. osis-keys says
-//! whom to box and when; here it is given what is held, and its answer goes into a role commit.
+//! whom to seal to and when; here it is given what is held, and its answer goes into a role commit.
 
 use super::open;
 use crate::engine::maps::JSet;
@@ -20,7 +20,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Owed {
     rotate: bool,
-    /// Boxes or history to add.
+    /// Seals or history to add.
     add: bool,
     /// A snapshot of some state behind its key (spec/keys.md §11).
     state: bool,
@@ -61,10 +61,10 @@ impl Duties {
 
 impl State {
     /// What this node owes of `t`'s keys now. An actor alone is rotated unasked: any
-    /// other thing waits for its next write. All but the boxes waits for a pass under way that may bring
+    /// other thing waits for its next write. All but the seals waits for a pass under way that may bring
     /// what makes it needless.
     fn keys_owed(&self, t: &Tid) -> Owed {
-        // a thing of a derived key, no actor: its boxes and rotations are its mint admin's. Asked first, as who
+        // a thing of a derived key, no actor: its seals and rotations are its mint admin's. Asked first, as who
         // reads it is whoever reads that actor, and an account's change would judge all its things
         if !self.is_actor(t) && self.derives_from(t).is_some() && self.states_behind(t).is_empty() {
             return Owed::default();
@@ -74,16 +74,16 @@ impl State {
         }
         let rotate = self.is_actor(t) && self.rotation_why(t).is_some();
         let sealed = self.derives_from(t).is_none();
-        let boxes = sealed && !self.boxes_owed(t).is_empty();
-        let add = boxes || sealed && !self.history_missing(t).is_empty();
+        let seals = sealed && !self.seals_owed(t).is_empty();
+        let add = seals || sealed && !self.history_missing(t).is_empty();
         let owed = |ak: &osis_base::Ak| self.ix.resnapshots_owed.contains_key(&(*t, ak.clone()));
         let state = self.states_behind(t).iter().any(|(ak, _)| !owed(ak));
         let owed = Owed { rotate, add, state };
-        // nothing on partial evidence, but the boxes (`State::boxes_owed`). Read last, only where something is owed: a pass begins and ends with every
+        // nothing on partial evidence, but the seals (`State::seals_owed`). Read last, only where something is owed: a pass begins and ends with every
         // delivery, and would judge every thing again
         match owed == Owed::default() || self.keys_heard(t) {
             true => owed,
-            false => Owed { add: boxes, ..Owed::default() },
+            false => Owed { add: seals, ..Owed::default() },
         }
     }
 
@@ -98,7 +98,7 @@ impl State {
     }
 
     /// The keys of `t` known besides the current ones: those its records and headers name, those derived
-    /// before it was boxed, and those a held section names.
+    /// before it was sealed, and those a held section names.
     fn earlier_keys(&self, t: &Tid, keys: &ThingKeys) -> BTreeSet<KeyId> {
         let mut out = keys.known();
         out.extend(self.derived_keys(t).keys());
@@ -177,23 +177,23 @@ impl KeyWrite {
     }
 
     /// Records the derived key of a thing read so far through mint admin `m` alone
-    /// (spec/keys.md §2 Freezing): what `box_at` boxes at is then that key.
+    /// (spec/keys.md §2 Freezing): what `seal_at_tips` seals is then that key.
     pub(crate) fn freeze(&mut self, tx: &mut Tx<'_>, m: &Tid) -> Result<()> {
         let base = self.world.get(m).and_then(|k| k.newest()).ok_or(Error::Misuse("the mint admin's keys are not held"))?;
         self.with(tx, |w, out| w.freeze(out, m, &base))?;
-        let boxes = self.made.secrets.boxes.keys().copied().collect();
-        let said = Said::of(Counts::Yes, CommitId([0; 32]), &[], &self.made.keys, &boxes, Found::default());
+        let seals = self.made.secrets.seals.keys().copied().collect();
+        let said = Said::of(Counts::Yes, CommitId([0; 32]), &[], &self.made.keys, &seals, Found::default());
         let keys = Arc::make_mut(self.world.entry(self.thing).or_default());
         keys.add(&said, Counts::Yes, |_, _| Counts::Yes);
         Ok(())
     }
 
-    /// Boxes `actor` at every tip held that lacks it, its floor permitting.
-    pub(crate) fn box_at(&mut self, tx: &mut Tx<'_>, actor: &Actor) -> Result<()> {
+    /// Seals to `actor` every tip held that has no seal to it, its floor permitting.
+    pub(crate) fn seal_at_tips(&mut self, tx: &mut Tx<'_>, actor: &Actor) -> Result<()> {
         let floor = self.readers.get(actor).copied().unwrap_or(0);
-        let boxed = |k: &KeyId| self.world.get(&self.thing).is_some_and(|t| t.boxed(k, actor));
-        let seals: Vec<_> = osis_keys::granted(&self.world, &self.thing, actor, floor, |k| self.ring.holds(&self.thing, k)).into_iter().filter(|s| !boxed(&s.key)).collect();
-        self.with(tx, |w, out| w.boxes(out, seals))
+        let sealed = |k: &KeyId| self.world.get(&self.thing).is_some_and(|t| t.sealed(k, actor));
+        let seals: Vec<_> = osis_keys::granted(&self.world, &self.thing, actor, floor, |k| self.ring.holds(&self.thing, k)).into_iter().filter(|s| !sealed(&s.key)).collect();
+        self.with(tx, |w, out| w.seals(out, seals))
     }
 
     /// Puts what was made into `m`, whose commit then takes the key this node made.
@@ -201,7 +201,7 @@ impl KeyWrite {
         let entry = |field: u64, k: osis_base::Value, v: osis_base::Value| PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Put(v) };
         let t = self.thing;
         m.supersedes = self.made.supersedes;
-        if !self.made.secrets.boxes.is_empty() {
+        if !self.made.secrets.seals.is_empty() {
             m.seals_to = self.readers.keys().filter_map(Actor::thing).collect();
         }
         for (k, r) in &self.made.keys.records {
@@ -213,7 +213,7 @@ impl KeyWrite {
         for (k, c) in &self.made.keys.carries {
             m.op(t, &ct::KEYS, entry(2, k.to_value(), c.to_value()))?;
         }
-        for (k, b) in &self.made.secrets.boxes {
+        for (k, b) in &self.made.secrets.seals {
             m.op(t, &ct::SECRETS, entry(0, k.to_value(), b.clone()))?;
         }
         for (k, h) in &self.made.secrets.history {
@@ -223,13 +223,13 @@ impl KeyWrite {
     }
 }
 
-/// Both parts in one: they write at different keys but for a frozen key's boxes.
+/// Both parts in one: they write at different keys but for a frozen key's seals.
 fn merged(mut a: Made, b: Made) -> Made {
     a.supersedes.extend(b.supersedes);
     a.keys.records.extend(b.keys.records);
     a.keys.sealed_to.extend(b.keys.sealed_to);
     a.keys.carries.extend(b.keys.carries);
-    a.secrets.boxes.extend(b.secrets.boxes);
+    a.secrets.seals.extend(b.secrets.seals);
     a.secrets.history.extend(b.secrets.history);
     a
 }
@@ -284,17 +284,17 @@ pub(crate) fn ready(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     }
 }
 
-/// The boxes and history `t` lacks that this node may add, in one commit.
+/// The seals and history `t` lacks that this node may add, in one commit.
 fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     let st = &tx.core.st;
-    let (seals, lost) = (st.boxes_owed(&t), if st.keys_heard(&t) { st.history_missing(&t) } else { BTreeSet::new() });
+    let (seals, lost) = (st.seals_owed(&t), if st.keys_heard(&t) { st.history_missing(&t) } else { BTreeSet::new() });
     // the entry goes at the newest current key held that may carry one
     let keys = st.thing_keys(&t);
     let mut at: Vec<(u64, KeyId)> = keys.current().into_iter().filter(|k| st.read_key(&t, k).is_some()).filter_map(|k| Some((keys.records.get(&k)?.n, k))).collect();
     at.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let ends = at.iter().map(|(_, k)| st.rests_of(&t, k)).find(|e| lost.iter().any(|k| st.may_carry(&t, k, e))).unwrap_or_default();
     let mut w = KeyWrite::at(st, t, |_| (), &ends);
-    w.with(tx, |w, out| w.boxes(out, seals))?;
+    w.with(tx, |w, out| w.seals(out, seals))?;
     if !lost.is_empty() && let Some(h) = w.with(tx, |w, _| w.add_history())? {
         w.made = merged(std::mem::take(&mut w.made), h);
     }
@@ -304,7 +304,7 @@ fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     commit(tx, Mutation::new(), w, done)
 }
 
-/// Writes all this node owes of keys, then what that makes it owe, rotations before boxes
+/// Writes all this node owes of keys, then what that makes it owe, rotations before seals
 /// (spec/keys.md §5: so things that read each other come to rest). What fails is that thing's alone
 /// and tried again at the next input's end, and so is what does not come to rest: nothing anyone writes has a node
 /// rotate a thing without end, or stops what it owes of another.

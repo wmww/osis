@@ -67,7 +67,7 @@ impl std::str::FromStr for Tid {
 }
 
 /// A key actor's public keys (spec/permissions.md §1.1): what it signs with and what things' keys
-/// are boxed to it with. A value, no thing: no tid, aspects or roster.
+/// are sealed to it with. A value, no thing: no tid, aspects or roster.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ActorKeys {
     /// Its Ed25519 key.

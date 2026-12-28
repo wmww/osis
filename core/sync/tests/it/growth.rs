@@ -1061,7 +1061,7 @@ fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut 
 }
 
 // notes/test-scale.md Scale; notes/thing-cost.md, Over real sync.
-// What a derived make, a 1-byte change and a boxed make cost per make over real sync
+// What a derived make, a 1-byte change and a make with a sealed key cost per make over real sync
 // (`today_row`), so a slimming job and its base are each one run.
 #[test]
 #[ignore = "by hand: prints notes/thing-cost.md's Over real sync table (three worlds)"]

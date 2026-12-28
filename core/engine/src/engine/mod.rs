@@ -584,7 +584,7 @@ pub struct Core {
     pub(crate) work: work::Work,
     /// What the keys owed are judged by.
     pub(crate) duties: crate::keys::act::Duties,
-    /// What the role flows keep: secrets and boxes read, link keys.
+    /// What the role flows keep: secrets and seals read, link keys.
     pub(crate) flows: crate::flows::Kept,
     /// What each unit carries, as derived.
     pub(crate) units: crate::per_unit::Carried,
@@ -765,7 +765,7 @@ impl Core {
     pub(crate) fn timelines_changed(&mut self, c: osis_perm::Changed) {
         // the commits whose walk verdicts may have moved (`held::Timelines::verdicts`): a grant
         // write that is new or whose status moved, with its commit's other parts (a may-grant
-        // grant's boxes rest on how it applies, `validity::Judge::by_path`); an un-making whose
+        // grant's seals rest on how it applies, `validity::Judge::by_path`); an un-making whose
         // status moved (its body joins `actor.0` where the walk applies it); the deltas the walk's
         // change reaches (`osis_perm::paths::Changed`)
         let ops: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
@@ -1169,7 +1169,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     let mut flows = osis_base::loop_guard::LoopGuard::new("Engine::run (the flows' writes bringing things into the node closure)");
     while r.is_ok() && !tx.txn.is_memory() {
         r = then(r, || crate::closure::settle(tx));
-        // the keys the boxes held give, which paths open by and what is drawn from them is judged by
+        // the keys the seals held give, which paths open by and what is drawn from them is judged by
         r = then(r, || crate::keys::open::settle(tx).map(drop));
         // the pend table's acts: what waits to see a thing enter the node closure joins as it
         // enters (spec/commits.md §4 Outside the node closure), and whatever else moved a stored
@@ -1937,7 +1937,7 @@ impl Engine {
     }
 
     /// Rebuilds every in-memory cache and index from the store, then opens what the
-    /// boxes held give (keeps identity, clock and subscribers; tests call it for what an open reads).
+    /// seals held give (keeps identity, clock and subscribers; tests call it for what an open reads).
     #[doc(hidden)]
     pub fn reload(&mut self) -> Result<()> {
         let rebuilt = match self.load_fresh(false) {

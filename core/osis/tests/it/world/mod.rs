@@ -442,7 +442,7 @@ impl World {
             assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a removal from {t} of {unheard:?} yet reads it a holder");
             let heard = self.log.heard.get(&p);
             assert!(unseen.iter().all(|j| !heard.is_some_and(|h| h.contains(&self.log.granter[&(t, *j)].1))), "node {p} received the grants on {t} of {unseen:?} yet reads them no holders");
-            // a reader on the party's side whose keys it lacks its rotation boxes nothing, until a
+            // a reader on the party's side whose keys it lacks its rotation seals nothing to it, until a
             // re-seal (spec/keys.md §6); on its side only it holds that key, so the reader may stay stranded
             // by its rotation until the party is back
             for j in self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !unseen.contains(j)) {
@@ -528,7 +528,7 @@ impl World {
     }
 
     /// Node `i` may be told it is stranded where it was cut off, or one who made the key it lacks was: a peer
-    /// passing a removal on shows it without its boxes, and they come from who holds the key
+    /// passing a removal on shows it without its seals, and they come from who holds the key
     /// (spec/sync-status.md §4).
     fn may_strand(&self, i: usize) {
         let (me, off) = (self.party(i), self.off.clone());
@@ -811,7 +811,7 @@ impl World {
                     let _ = writeln!(out, "    {s:?}: {st:?}");
                 }
                 let (current, opens, due, missing) = e.keys_stand(&t);
-                let _ = writeln!(out, "    opens {opens} of {current} current keys, {}{missing} boxes to add", if due { "owes a rotation, " } else { "" });
+                let _ = writeln!(out, "    opens {opens} of {current} current keys, {}{missing} seals to add", if due { "owes a rotation, " } else { "" });
             }
             out
         })

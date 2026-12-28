@@ -124,26 +124,26 @@ codec_struct! {
     pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 kem: KemKey, 4 floor: u64, 5 base: Option<KeyId> }
 }
 codec_struct! {
-    /// A box, by the key it holds and its actor.
+    /// A seal, by the key it holds and its actor.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct BoxKey { 0 key: KeyId, 1 actor: Actor }
+    pub struct SealId { 0 key: KeyId, 1 actor: Actor }
 }
 codec_struct! {
     /// `keys.0`: what a part adds to a thing's keys in the clear (spec/wire.md §7).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Keys { 0 records: BTreeMap<KeyId, KeyRecord>, 1 sealed_to: BTreeMap<BoxKey, BTreeSet<KeyId>>, 2 carries: BTreeMap<KeyId, BTreeSet<KeyId>> }
+    pub struct Keys { 0 records: BTreeMap<KeyId, KeyRecord>, 1 sealed_to: BTreeMap<SealId, BTreeSet<KeyId>>, 2 carries: BTreeMap<KeyId, BTreeSet<KeyId>> }
 }
 codec_struct! {
-    /// A history entry at one key (spec/keys.md §7): `boxed` the secrets of the keys the part's
+    /// A history entry at one key (spec/keys.md §7): `sealed` the secrets of the keys the part's
     /// `carries` names there and the roles secrets of `roles`.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct HistoryBox { 0 nonce: [u8; 16], 1 roles: BTreeSet<KeyId>, 2 boxed: Vec<u8> }
+    pub struct HistoryEntry { 0 nonce: [u8; 16], 1 roles: BTreeSet<KeyId>, 2 sealed: Vec<u8> }
 }
 codec_struct! {
-    /// `secrets.0`: a part's boxes, each a `sealed` value or the public's key itself, and its
+    /// `secrets.0`: a part's seals, each a `sealed` value or the public's key itself, and its
     /// history entries (spec/wire.md §7).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Secrets { 0 boxes: BTreeMap<BoxKey, Value>, 1 history: BTreeMap<KeyId, HistoryBox> }
+    pub struct Secrets { 0 seals: BTreeMap<SealId, Value>, 1 history: BTreeMap<KeyId, HistoryEntry> }
 }
 codec_struct! {
     /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1.7 Words).

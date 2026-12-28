@@ -50,7 +50,7 @@ fn a_fire_holds_its_target_as_history_does() {
 // What counts: a strong at any depth of what a read returns, a large value's once its chunks are there.
 #[test]
 fn a_strong_anywhere_in_a_value_holds() {
-    holds(vec![vec![A.boxes("k")], held_by(C.links_inside("k", "note"))], true);
+    holds(vec![vec![A.maps("k")], held_by(C.links_inside("k", "note"))], true);
     holds(vec![held_by(C.links_in_a_large_value("k", "note"))], true);
     holds(vec![held_by(C.links_in_a_large_value("k", "note")), vec![B.unlinks("k")]], false);
     holds(vec![held_by(C.links("k", "note").expiring(HOUR)), vec![wait(2 * HOUR)]], false);
@@ -64,7 +64,7 @@ fn a_strong_anywhere_in_a_value_holds() {
 // One that a read hides counts for nothing: inside an entry taken out unseen, or written past its writer's role.
 #[test]
 fn a_strong_no_read_shows_holds_nothing() {
-    let made = [A.boxes("k"), A.mints("note"), B.sets("text").on("note")];
+    let made = [A.maps("k"), A.mints("note"), B.sets("text").on("note")];
     let hidden = [apart(C), C.links_inside("k", "note"), B.unlinks("k"), meet(), A.lets_go_of("note")];
     holds(vec![made.to_vec(), hidden.to_vec()], false);
     let past = [A.lowers(C, Role::Read), C.links("j", "note").anyway(), A.lets_go_of("note")];

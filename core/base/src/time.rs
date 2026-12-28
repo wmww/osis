@@ -66,7 +66,7 @@ pub trait Clock: Send + Sync {
 
 /// Test clock: its wall clock reads what it was set to; its monotonic clock starts at the same
 /// reading and moves with every move forward (`set` back leaves it). `ticking` makes each wall
-/// reading move it on too, as a busy box's clock moves between any two readings.
+/// reading move it on too, as a busy machine's clock moves between any two readings.
 #[derive(Debug, Default)]
 pub struct ManualClock {
     wall: AtomicU64,

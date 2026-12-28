@@ -2,7 +2,7 @@
 //! `Msg::decode` on the examples mutated (values replaced, items dropped, duplicated, wrapped,
 //! bytes flipped or cut). Property: the two accept the same bodies, and whatever is accepted
 //! re-encodes to its bytes (spec/wire.md §1, §12). Embedded structures of other subsystems
-//! (creation records, `box` values, AKs, value depth) are read by their own crates' rules.
+//! (creation records, `seal` values, AKs, value depth) are read by their own crates' rules.
 
 use osis_base::format::{MAX_BLOB, MAX_MESSAGE, MAX_VALUE_DEPTH};
 use osis_base::{CreationRecord, Limits, Value, cbor};

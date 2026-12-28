@@ -52,7 +52,7 @@ Reached by no test: a fault at a step's own end, outside any unit's work; damage
 ## Promises
 Tests that name a promise of notes/promises.md and would pass without a part of it, by weight:
 1. **nothing-discarded**: that a node hands on what it cannot read, and reads it once it can.
-2. **sealed-secrets**: that every secret on the wire is sealed. The test is of one box.
+2. **sealed-secrets**: that every secret on the wire is sealed. The test is of one seal.
 3. **history-verified**: that a version forged by a reader or a revoked writer is listed nowhere as valid.
 4. **closure-collected**: a thing synced again after its release. **offline-returns**: a node back after `ROLE_KEEP`.
 5. **app-engages-any-state**: any state but an aspect of a wrong shape.

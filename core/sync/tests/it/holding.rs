@@ -484,8 +484,8 @@ fn record_chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
 
 // spec/sync-set.md §2 (T's keys open: read counts through chains of role grants, the lowest role
 // along a chain), spec/permissions.md §1.7 Effective role: T0 admin on T1 and T1
-// admin on T2 by their record grants, each boxed (or T1 left derived): Alice, a reader of T0,
-// reads T1 and T2, and what is written on T2 after it was boxed.
+// admin on T2 by their record grants, each of a sealed key (or T1 left derived): Alice, a reader of T0,
+// reads T1 and T2, and what is written on T2 after it had a sealed key.
 #[test]
 fn a_reader_reads_down_a_chain_of_standing_record_grants() {
     for key1 in [false, true] {
@@ -502,9 +502,9 @@ fn a_reader_reads_down_a_chain_of_standing_record_grants() {
     }
 }
 
-// spec/sync-set.md §2 (T's keys open), spec/keys.md §12 (Lost): as above, T1 boxed; Bob
+// spec/sync-set.md §2 (T's keys open), spec/keys.md §12 (Lost): as above, T1 of a sealed key; Bob
 // lowers T1's record grant on T2 to sync, or removes it (Alice then holds no secret of T2 by any
-// box: she read it by derivation alone). T0 reads T2 by no chain: Alice reads T2 no more and holds
+// seal: she read it by derivation alone). T0 reads T2 by no chain: Alice reads T2 no more and holds
 // none of its content, whatever T0's and T1's units carry (node 2 files them again), while
 // she reads T1 still.
 #[test]

@@ -111,7 +111,7 @@ aspect vouches.0: set<blob>;
 
 // ---- Keys ----
 // Everything shared is encrypted under the thing's one read key. Whoever the roster lets read gets
-// it in a box. When someone stops reading, a writer makes a new key (a rotation) and boxes it to
+// it in a seal. When someone stops reading, a writer makes a new key (a rotation) and seals it to
 // those who remain (spec/keys.md).
 
 /// Data encrypted to a `kem_key` (spec/wire.md §3).
@@ -128,7 +128,7 @@ type key_record = struct {
     n 1: int,
     /// 32 bytes by which whoever opens the key knows it.
     check 2: blob,
-    /// The public half of the KEM key derived from it: other things' keys are boxed to this thing
+    /// The public half of the KEM key derived from it: other things' keys are sealed to this thing
     /// with it.
     kem 3: kem_key,
     /// It is given to nobody whose grant has a greater `floor` (spec/keys.md §8).
@@ -137,8 +137,8 @@ type key_record = struct {
     base 5: option<blob>,
 };
 
-/// A box: the ID of the key it holds, and its actor, as `roles.0` keys it (spec/keys.md §3).
-type box_key = struct {
+/// A seal: the ID of the key it holds, and its actor, as `roles.0` keys it (spec/keys.md §3).
+type seal_id = struct {
     key 0: blob,
     actor 1: any,
 };
@@ -147,26 +147,26 @@ type box_key = struct {
 aspect keys.0: struct {
     /// By key ID.
     records 0: map<blob, key_record> = {},
-    /// Per box to a thing, the keys of that thing it is sealed to: it takes all of them to open.
-    sealed_to 1: map<box_key, set<blob>> = {},
+    /// Per seal to a thing, the keys of that thing it is sealed to: it takes all of them to open.
+    sealed_to 1: map<seal_id, set<blob>> = {},
     /// Per key, the earlier keys its history entry in the same delta holds.
     carries 2: map<blob, set<blob>> = {},
 };
 
 /// A key's earlier keys, encrypted under it (spec/wire.md §7).
-type history_box = struct {
+type history_entry = struct {
     nonce 0: blob,
     /// The keys it holds only the roles secrets of.
     roles 1: set<blob>,
-    box 2: blob,
+    sealed 2: blob,
 };
 
-/// The boxes and the history entries themselves. Only ever added to, with `keys.0`.
+/// The seals and the history entries themselves. Only ever added to, with `keys.0`.
 aspect secrets.0: struct {
     /// A `sealed` value, or for the public the key itself.
-    boxes 0: map<box_key, any> = {},
+    seals 0: map<seal_id, any> = {},
     /// By key ID.
-    history 1: map<blob, history_box> = {},
+    history 1: map<blob, history_entry> = {},
 };
 
 /// Whether the thing is an actor: whether roles may be granted to it (spec/permissions.md §1.1).

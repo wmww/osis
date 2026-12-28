@@ -43,7 +43,7 @@ impl fmt::Debug for KeyActor {
     }
 }
 
-/// A thing's read key (spec/keys.md §1) held with its actor key, derived at its first use and shared
+/// A thing's read key (spec/keys.md §1) held with its sealing key, derived at its first use and shared
 /// by clones. Zeroized when the last clone goes; `Debug` redacted; equal by the key.
 #[derive(Clone)]
 pub struct ReadKey(Arc<(Secret32, OnceLock<KemSecret>)>);
@@ -55,11 +55,11 @@ impl ReadKey {
     pub fn secret(&self) -> &Secret32 {
         &self.0.0
     }
-    /// The KEM key pair other things' keys are boxed to its thing with: `kdf("actor kem", k)`'s.
+    /// The KEM key pair other things' keys are sealed to its thing with: `kdf("actor kem", k)`'s.
     pub fn kem(&self) -> &KemSecret {
         self.0.1.get_or_init(|| KemSecret::derive(&kdf(kdf::ACTOR_KEM, self.secret().expose(), b"")))
     }
-    pub fn actor_key(&self) -> &KemPublicKey {
+    pub fn sealing_key(&self) -> &KemPublicKey {
         self.kem().public()
     }
     /// What its record knows it by, as a key of `thing` (`roles_check` of its roles secret).
@@ -156,14 +156,14 @@ mod tests {
         assert_ne!(k.check(&t1), read(6).check(&t1));
         let _ = osis_base::costs::take();
         let c = k.clone();
-        assert_eq!((k.actor_key(), k.actor_key()), (c.actor_key(), c.actor_key()));
+        assert_eq!((k.sealing_key(), k.sealing_key()), (c.sealing_key(), c.sealing_key()));
         let keygens: u64 = osis_base::costs::take().into_iter().filter(|c| c.0 == "kem: keygen").map(|c| c.2).sum();
         assert_eq!(keygens, 1);
         // a key used as a seed elsewhere gives another pair: no read key is a key actor
         let seed = Secret32::from_bytes([5; 32]);
         let a = KeyActor::from_seed(&seed);
         assert_eq!(a.kem().public(), KemSecret::derive(&seed).public(), "from `kdf(\"kem\", seed)`");
-        assert_ne!(a.kem().public(), k.actor_key());
+        assert_ne!(a.kem().public(), k.sealing_key());
         assert_eq!(a.id(), a.keys().id());
         let other_kem = ActorKeys::new(a.keys().sign, [0; osis_base::KEM_KEY_LEN]);
         assert_ne!(a.id(), other_kem.id());

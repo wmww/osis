@@ -3,7 +3,7 @@
 //! implementation as it goes) and some have a checker run on what they build.
 
 pub mod blob;
-pub mod boxes;
+pub mod seals;
 pub mod cbor;
 pub mod chunker;
 pub mod commit;
@@ -48,7 +48,7 @@ pub const GENERATED: [Generated; 18] = {
         g("chunker/pages", chunker::pages),
         g("kdf/purposes", kdf::purposes),
         g("keys/seed", keys::seed),
-        g("box/boxes", boxes::boxes),
+        g("seal/seals", seals::seals),
         g("wrap/wrap", wrap::wrap),
         g("sign/signatures", sign::signatures),
         g("schema/core", schema::core),

@@ -30,7 +30,7 @@ pub struct State {
     /// it whole or up to the next time that moves its answer (`until`).
     pub time: memo::Clock,
     /// The key actors of links whose seeds this node holds for now (spec/links.md §2): they sign commits
-    /// (`Mutation::sign_as`) and open what is boxed to them. Derived: each is held exactly while
+    /// (`Mutation::sign_as`) and open what is sealed to them. Derived: each is held exactly while
     /// `Engine::hold_link` or a followed link names it. In memory only.
     pub link_actors: memo::Stamped<osis_base::KeyActorId, Arc<osis_crypto::KeyActor>>,
     /// What is derived of the forks held.

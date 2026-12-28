@@ -1,8 +1,8 @@
-//! Whom a key is boxed for (spec/keys.md §3), and what a writer's lies about it do: who holds a thing and who has its
+//! Whom a key is sealed to (spec/keys.md §3), and what a writer's lies about it do: who holds a thing and who has its
 //! permissions unit alone count the same keys.
 
 use super::*;
-use osis_schema::core_types::{BoxKey, Keys, Secrets};
+use osis_schema::core_types::{SealId, Keys, Secrets};
 
 impl World {
     /// Node `by` rotates `on` as a hostile writer: `lies` of what it made, at the new key.
@@ -96,7 +96,7 @@ fn a_key_numbered_past_its_basis() {
 /// N, with admins #1 and #2, reads M, which #0 and #5 write and t is read by; #4 writes t and holds no more. #1 and #2
 /// removed each other: #0 heard the one and #5 the other, and each rotated M. #4 has heard nothing.
 fn forked() -> World {
-    osis_base::copying::cached("boxes forked", build_forked, World::copy)
+    osis_base::copying::cached("seals forked", build_forked, World::copy)
 }
 
 fn build_forked() -> World {
@@ -139,7 +139,7 @@ fn a_fork_inside_an_actor_two_down() {
     }
 }
 
-/// N reads M, which #1 and #2 write; t is read by M, and #4 reads t alone. N is boxed at a key of its own that counts.
+/// N reads M, which #1 and #2 write; t is read by M, and #4 reads t alone. t's key is sealed to N's own key, one that counts.
 fn written() -> World {
     let mut w = World::new(5);
     w.make(&["N", "M"]);
@@ -149,31 +149,31 @@ fn written() -> World {
     w
 }
 
-// The lies of a writer of M (hostile): a box for a stranger; one said sealed to a key not heard of; one put
+// The lies of a writer of M (hostile): a seal to a stranger; one said sealed to a key not heard of; one put
 // for another member; an actor marked closed that is not. Whoever holds M and whoever has its permissions unit count the
 // same keys after each, and a rotation by each writer at most ends it.
 #[test]
 fn the_lies_of_a_writer() {
     type Lie = fn(&World, &KeyId, &mut Keys, &mut Secrets);
     let lies: [(&str, Lie); 5] = [
-        ("a stranger's box", |_, k, keys, secrets| {
-            let b = BoxKey { key: *k, actor: Actor::Thing(Tid::from_bytes([7; 15])) };
+        ("a stranger's seal", |_, k, keys, secrets| {
+            let b = SealId { key: *k, actor: Actor::Thing(Tid::from_bytes([7; 15])) };
             keys.sealed_to.insert(b, [KeyId([8; 32])].into());
-            secrets.boxes.insert(b, Value::Bytes(vec![7; 1200]));
+            secrets.seals.insert(b, Value::Bytes(vec![7; 1200]));
         }),
-        ("a false key", |w, k, keys, _| drop(keys.sealed_to.insert(BoxKey { key: *k, actor: w.actor("N") }, [KeyId([8; 32])].into()))),
-        ("another's box", |w, k, keys, secrets| {
-            let [n, one] = ["N", "#1"].map(|a| BoxKey { key: *k, actor: w.actor(a) });
-            let (to, boxed) = (keys.sealed_to.remove(&n).unwrap(), secrets.boxes.remove(&n).unwrap());
+        ("a false key", |w, k, keys, _| drop(keys.sealed_to.insert(SealId { key: *k, actor: w.actor("N") }, [KeyId([8; 32])].into()))),
+        ("another's seal", |w, k, keys, secrets| {
+            let [n, one] = ["N", "#1"].map(|a| SealId { key: *k, actor: w.actor(a) });
+            let (to, sealed) = (keys.sealed_to.remove(&n).unwrap(), secrets.seals.remove(&n).unwrap());
             keys.sealed_to.insert(one, to);
-            secrets.boxes.insert(one, boxed);
+            secrets.seals.insert(one, sealed);
         }),
         ("a false mark", |w, k, keys, secrets| {
-            let b = BoxKey { key: *k, actor: w.actor("N") };
+            let b = SealId { key: *k, actor: w.actor("N") };
             keys.sealed_to.insert(b, BTreeSet::new());
-            secrets.boxes.remove(&b);
+            secrets.seals.remove(&b);
         }),
-        ("a mark of a stranger", |_, k, keys, _| drop(keys.sealed_to.insert(BoxKey { key: *k, actor: Actor::Thing(Tid::from_bytes([7; 15])) }, BTreeSet::new()))),
+        ("a mark of a stranger", |_, k, keys, _| drop(keys.sealed_to.insert(SealId { key: *k, actor: Actor::Thing(Tid::from_bytes([7; 15])) }, BTreeSet::new()))),
     ];
     let mut w = written();
     for (what, lie) in lies {
@@ -195,10 +195,10 @@ fn the_lies_of_a_writer() {
     }
 }
 
-// One more lie: a box sealed to a key of N that a reader of N made, which counts for nothing. Who holds M sees the key
+// One more lie: a seal to a key of N that a reader of N made, which counts for nothing. Who holds M sees the key
 // fail by it, and so does who has M's permissions unit alone.
 #[test]
-fn a_box_sealed_to_a_key_that_fails() {
+fn a_seal_to_a_key_that_fails() {
     let mut w = written();
     // a writer of N once, removed since: its key could have applied, and fails
     w.grants(0, "N", "#3", Write);
@@ -210,7 +210,7 @@ fn a_box_sealed_to_a_key_that_fails() {
     w.tell();
     let copy = w.copy();
     let k = w.lies(1, "M", |k, keys, _| {
-        keys.sealed_to.insert(BoxKey { key: *k, actor: copy.actor("N") }, [j].into());
+        keys.sealed_to.insert(SealId { key: *k, actor: copy.actor("N") }, [j].into());
     });
     w.hands("M", &k, &[0, 2]);
     w.tell();
@@ -228,10 +228,10 @@ fn parts_held(p: &mut Peer, c: &CommitId) -> Vec<String> {
     b.parts.iter().map(|p| b.header.aspects[p.ai].ak.to_string()).collect()
 }
 
-// spec/keys.md §9: what goes of a key that does not count is its boxes. Once it counts again nobody writes under it, as
-// whom it is boxed to is not known any more: the next writer makes another, and all who may read on.
+// spec/keys.md §9: what goes of a key that does not count is its seals. Once it counts again nobody writes under it, as
+// whom it is sealed to is not known any more: the next writer makes another, and all who may read on.
 #[test]
-fn a_key_that_counts_again_once_its_boxes_went() {
+fn a_key_that_counts_again_once_its_seals_went() {
     let mut w = World::new(6);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read), ("t", "#4", Write), ("t", "#5", Read)]);
@@ -260,10 +260,10 @@ fn a_key_that_counts_again_once_its_boxes_went() {
     assert_eq!([0, 4, 5].map(|i| w.reads(i, "t")), [(); 3].map(|()| Some("on".into())));
 }
 
-// spec/keys.md §1 Who adds, §9: a reader that may grant boxes, beside its grant, one it grants nothing: its part needs
-// write. That is told by its boxes, so they stay with the record of the derived key that fails by it.
+// spec/keys.md §1 Who adds, §9: a reader that may grant seals, beside its grant, one it grants nothing: its part needs
+// write. That is told by its seals, so they stay with the record of the derived key that fails by it.
 #[test]
-fn a_box_for_another_beside_a_grant_is_judged_as_long_as_its_commit() {
+fn a_seal_for_another_beside_a_grant_is_judged_as_long_as_its_commit() {
     use crate::common::forge::{signed, swap};
     let mut w = World::new(3);
     w.make(&["M"]);
@@ -297,10 +297,10 @@ fn a_box_for_another_beside_a_grant_is_judged_as_long_as_its_commit() {
     }
 }
 
-// spec/keys.md §1 Who adds: a reader's boxes are there only beside a grant that applies. #1, that may not grant any more
-// and has not heard, boxes #2 at t's key: the box is none, nor is the grant.
+// spec/keys.md §1 Who adds: a reader's seals are there only beside a grant that applies. #1, that may not grant any more
+// and has not heard, seals t's key to #2: the seal is none, nor is the grant.
 #[test]
-fn boxes_beside_a_grant_that_does_not_apply() {
+fn seals_beside_a_grant_that_does_not_apply() {
     let mut w = World::new(4);
     w.make(&["t"]);
     w.may_grant("t", "#1", Read);
@@ -326,7 +326,7 @@ fn boxes_beside_a_grant_that_does_not_apply() {
     w.nodes[3].engine.close_pass(passes[1]).unwrap();
 }
 
-// A ring of two and of three, rotated by a writer of X that holds X alone: X's new key is boxed to none whose current
+// A ring of two and of three, rotated by a writer of X that holds X alone: X's new key is sealed to none whose current
 // keys one removed from X still opens, until they have moved on (§6 Left out), and all come to rest. It has
 // the grants of the ring by the permissions units.
 #[test]
@@ -376,7 +376,7 @@ fn a_ring_through_a_writer_that_holds_one_thing() {
         assert_eq!(w.reads(3, "X").as_deref(), Some("at rest"));
         for on in ring {
             let keys = w.keys_at(0, on);
-            assert!(!keys.is_empty() && w.nodes[0].engine.boxes_owed(&w.things[on]) == 0, "{ring:?}: {on}");
+            assert!(!keys.is_empty() && w.nodes[0].engine.seals_owed(&w.things[on]) == 0, "{ring:?}: {on}");
         }
     }
 }

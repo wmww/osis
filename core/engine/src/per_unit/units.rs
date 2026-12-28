@@ -167,7 +167,7 @@ impl State {
             let base: Option<(PartSet, Form)> = match (u.kind, things.get(&t)) {
                 (UnitKind::Permissions, _) => (t == u.tid).then(|| self.permissions_parts(&t, c)).flatten().map(|p| (p, Form::Role)),
                 _ if t == u.tid => Some((whole(), Form::Role)),
-                // a thing of the scope: whole, as its boxes are how the unit's readers open it
+                // a thing of the scope: whole, as its seals are how the unit's readers open it
                 (UnitKind::Kept, Some(true)) => Some((whole(), Form::Certificate)),
                 (UnitKind::Kept, Some(false)) => self.permissions_parts(&t, c).map(|p| (p, Form::Certificate)),
                 _ => None,
@@ -194,7 +194,7 @@ impl State {
             out.push(entry(None, request, Form::Header));
         }
         for (ends, parts) in by {
-            // a destroyed thing's boxes are gone: the unit's readers open none of its sections
+            // a destroyed thing's seals are gone: the unit's readers open none of its sections
             let shut = parts.iter().filter_map(|ai| m.view.aspects.get(*ai)).any(|a| a.tid != u.tid && self.destroyed(&a.tid));
             out.push(entry(ends, parts, if shut { Form::Copy } else { Form::Shared }));
         }

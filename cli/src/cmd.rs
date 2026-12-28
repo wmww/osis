@@ -1287,7 +1287,7 @@ fn inspect(ctx: &mut Ctx<'_>, i: InspectCmd) -> anyhow::Result<()> {
                 }
             }
             let (current, opens, due, missing) = db.engine(|e| e.keys_stand(&t));
-            lines.push(format!("keys: opens {opens} of {current} current, rotation due: {due}, boxes to add: {missing}"));
+            lines.push(format!("keys: opens {opens} of {current} current, rotation due: {due}, seals to add: {missing}"));
             for (m, e) in db.grants(t)? {
                 lines.push(format!("actor {m} {e:?}"));
             }

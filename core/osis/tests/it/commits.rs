@@ -231,7 +231,7 @@ fn changes_on_as_many_things() {
 // spec/sync-set.md §2 (Cost), notes/principles.md (Check scaling): one commit on k things costs
 // O(k) to write and to apply, every thing a unit of its own: each unit judges its own sections
 // and its own header pass (`per_unit::opened::HeaderPass`), and read re-judges only the bodies
-// that moved; and minting the things re-judges a box kept out only where what it read moved
+// that moved; and minting the things re-judges a seal kept out only where what it read moved
 // (`retake: judged`). Counted at 16 and 160 things, sizes whose minting takes the same path.
 #[test]
 fn one_commit_on_n_things_costs_linear_work() {

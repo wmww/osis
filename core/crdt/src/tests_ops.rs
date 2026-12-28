@@ -387,7 +387,7 @@ fn large_values_equal_by_hash() {
 }
 
 /// spec/crdt.md §5.6, §3.3: a remove and a put of one live map key in one delta (flows rewrite a
-/// history box as remove + put) encodes canonically.
+/// history entry as remove + put) encodes canonically.
 #[test]
 fn remove_then_put_same_key_round_trips() {
     use crate::codec::{decode_delta, encode_delta};

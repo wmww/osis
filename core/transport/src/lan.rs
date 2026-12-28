@@ -233,7 +233,7 @@ impl<C> Drop for Discovery<C> {
     }
 }
 
-/// A boxed future of a `LanSocket` call.
+/// The future of a `LanSocket` call.
 pub type LanFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, crate::Error>> + Send + 'a>>;
 
 /// Where the LAN loop (`P2p::discover`) sends and hears announcements: UDP sockets (`Lan`) or a

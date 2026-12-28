@@ -159,7 +159,7 @@ impl World {
 
 // spec/commits.md §2 Held whole, spec/keys.md §1 Frozen (the model withheld's stories): a server that is W's only peer keeps back
 // what it likes. W is never stopped from writing, and never hands the removed party the key made without it: no
-// box there, and no history that holds it. Once W hears the rest, all is as if it always had.
+// seal there, and no history that holds it. Once W hears the rest, all is as if it always had.
 //
 // Each story on the thing W writes, and on the actor it is read by, whose permissions unit W has.
 macro_rules! keeps_back {
@@ -287,7 +287,7 @@ fn a_key_resting_on_what_cannot_be_judged() {
     w.removes(1, "t", "#2");
     w.tell();
     let (t, all) = (w.things["t"], ["#0", "#3", "#4", "N"].map(|a| w.actor(a)));
-    w.nodes[0].engine.rotate_boxing_only(&t, &all).unwrap();
+    w.nodes[0].engine.rotate_sealing_only(&t, &all).unwrap();
     let hidden = w.writes(0, "t", "hidden").unwrap();
     w.tell();
     let header = |p: &Package| CommitBlob::decode(&p.bytes).unwrap().header;
@@ -308,10 +308,10 @@ fn a_key_resting_on_what_cannot_be_judged() {
     assert!(!w.hears(2, &last) && w.hears(4, &last));
 }
 
-// spec/keys.md §9: the boxes of the newest key, come before its record, are no spent key's: a node shown the record
+// spec/keys.md §9: the seals of the newest key, come before its record, are no spent key's: a node shown the record
 // after them opens the key.
 #[test]
-fn boxes_shown_before_their_keys_record_are_kept() {
+fn seals_shown_before_their_keys_record_are_kept() {
     let mut w = World::new(2);
     w.make(&["t"]);
     w.given(&[("t", "#1", Read)]);
@@ -361,23 +361,23 @@ fn a_frozen_key_is_kept() {
     w.nodes[3].engine.close_pass(pass).unwrap();
 }
 
-// spec/keys.md §1: what `keys.0` says a box is sealed to is its writer's word. One of `t`'s writers boxes every
-// reader but `M`'s, for which it puts junk: whoever reads `M` too finds it false and adds the box, with no rotation.
+// spec/keys.md §1: what `keys.0` says a seal is to is its writer's word. One of `t`'s writers seals to every
+// reader but `M`'s, for which it puts junk: whoever reads `M` too finds it false and adds the seal, with no rotation.
 #[test]
-fn a_false_box_is_added_again() {
+fn a_false_seal_is_added_again() {
     let mut w = World::new(4);
     w.make(&["M", "t"]);
     w.given(&[("M", "#2", Read), ("M", "#3", Read), ("t", "M", Read), ("t", "#1", Write), ("t", "#3", Write)]);
     let (t, m, of_m) = (w.things["t"], w.actor("M"), w.current("M"));
-    let boxed = ["#0", "#1", "#3"].map(|a| w.actor(a));
+    let sealed = ["#0", "#1", "#3"].map(|a| w.actor(a));
     w.nodes[1].engine.open_pass();
-    w.nodes[1].engine.rotate_boxing_only(&t, &boxed).unwrap();
+    w.nodes[1].engine.rotate_sealing_only(&t, &sealed).unwrap();
     w.note();
     let k = w.current("t");
     let mut f = Forged::default();
-    let at = ct::BoxKey { key: k, actor: m };
+    let at = ct::SealId { key: k, actor: m };
     f.keys.sealed_to.insert(at, [of_m].into());
-    f.secrets.boxes.insert(at, Value::Bytes(vec![7; 1200]));
+    f.secrets.seals.insert(at, Value::Bytes(vec![7; 1200]));
     w.forges(1, "t", f);
     w.note();
     w.leaves(1);

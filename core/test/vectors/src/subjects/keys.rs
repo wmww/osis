@@ -27,14 +27,14 @@ pub fn seed() -> VecFile {
         case("read key", "spec/crypto.md §3")
             .with("key", hex(seed.expose()))
             .with("thing", hex(tid.as_bytes()))
-            .with("actor-key-public", hex(k.actor_key().as_bytes()))
+            .with("sealing-key-public", hex(k.sealing_key().as_bytes()))
             .with("roles-secret", hex(k.roles_secret().expose()))
             .with("check", hex(&k.check(&tid)))
             .with("derived-thing", hex(derived.as_bytes()))
             .with("derived-key", hex(d.secret().expose())),
     );
     // key IDs (spec/wire.md §7): of a record, and of a derived key by its base
-    let kem = osis_schema::core_types::KemKey::X25519MlKem768(k.actor_key().as_bytes().to_vec());
+    let kem = osis_schema::core_types::KemKey::X25519MlKem768(k.sealing_key().as_bytes().to_vec());
     let record = osis_schema::core_types::KeyRecord { suite: 1, n: 2, check: k.check(&tid), kem, floor: 1, base: None };
     let id = osis_keys::key_id(&tid, &record);
     cases.push(

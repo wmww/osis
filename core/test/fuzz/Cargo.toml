@@ -103,8 +103,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "box"
-path = "fuzz_targets/box.rs"
+name = "seal"
+path = "fuzz_targets/seal.rs"
 test = false
 doc = false
 bench = false

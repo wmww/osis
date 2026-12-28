@@ -8,8 +8,6 @@ One job, with nothing else in flight, no behaviour changed. The words: notes/ter
 ## To rename
 | Old | New | Where |
 |---|---|---|
-| **box**, **boxed** | a **seal**; **sealed** | `BoxKey`, `HistoryBox`, `Secrets::boxes`, core/crypto/src/boxes.rs (`seal_box`, `open_box`, `public_box`, `open_public_box`, `BoxSlot`), core/keys, core/engine/src/keys/, core/test/vectors, what `osis inspect thing` prints. The byte layouts and the kdf labels stay |
-| **actor key** | **sealing key** | `ReadKey::actor_key`, comments |
 | **removal**, **self-removal** of a grant | **revoke**, **self-revoke** | `flows::Removal`, `self_removal`, `may_remove`, `remove_joiner`, the `osis` API and its docs, roles-model, tests. A collection's or a reference's `remove` stays |
 | **node thing** | **node root** | identifiers, comments, API docs |
 | **roster** | a thing's **grants** | identifiers, comments, API docs |

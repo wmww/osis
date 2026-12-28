@@ -45,7 +45,7 @@ generated! {
     chunker_pages => "chunker/pages",
     kdf_purposes => "kdf/purposes",
     keys_seed => "keys/seed",
-    box_boxes => "box/boxes",
+    seal_seals => "seal/seals",
     wrap_wrap => "wrap/wrap",
     sign_signatures => "sign/signatures",
     schema_core => "schema/core",

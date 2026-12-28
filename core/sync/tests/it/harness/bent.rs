@@ -355,7 +355,7 @@ impl World {
             Sign::Locks => {
                 for t in [x.team, x.thing] {
                     let me = [Actor::Thing(me), Actor::Thing(self.node(EVE).account.unwrap())];
-                    let _ = self.write(EVE, |e| e.rotate_boxing_only(&t, &me));
+                    let _ = self.write(EVE, |e| e.rotate_sealing_only(&t, &me));
                 }
             }
             Sign::Hands => {

@@ -258,10 +258,10 @@ fn a_locator_of_a_held_thing_asks_its_peers() {
 }
 
 // The world's word on a node without a key (`World::may_strand`): a reader that hears of a removal from the one
-// removed, which has no box for it, the remover then going, is told that one left it stranded, and reads on once
+// removed, which has no seal for it, the remover then going, is told that one left it stranded, and reads on once
 // it is back.
 #[test]
-fn a_reader_whose_box_went_with_its_writer_is_stranded_until_it_is_back() {
+fn a_reader_whose_seal_went_with_its_writer_is_stranded_until_it_is_back() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Read, Role::Read]);
     w.quiet();
     w.hold(0, 43, Some(t));
@@ -270,7 +270,7 @@ fn a_reader_whose_box_went_with_its_writer_is_stranded_until_it_is_back() {
         assert!(w.net.step(), "the one removed tells of its removal");
     }
     w.online(0, false);
-    // an hour each: the pass it asks for the box through, and the one after
+    // an hour each: the pass it asks for the seal through, and the one after
     (0..3).for_each(|_| w.run());
     let told = |w: &World| crate::common::notified(w.db(1)).iter().filter(|k| matches!(&k.0, N::Stranded(x) if x.by == [osis::Weak(w.party(0))].into())).count();
     assert_eq!(told(&w), 1);
@@ -493,7 +493,7 @@ fn a_holder_may_grant_up_to_its_own_role() {
 
 // promise: common-synced
 // Two admins apart: node 0 grants node 2 read while node 1 removes node 3, a rotation the grant
-// does not box node 2 at. Once they meet, an admin re-seals node 1's key to node 2, and node 2
+// does not seal to node 2. Once they meet, an admin re-seals node 1's key to node 2, and node 2
 // reads what node 1 writes under it (spec/keys.md §6; fails with re-seals off).
 #[test]
 fn a_grant_raced_by_a_rotation_reads_once_resealed() {
@@ -1083,10 +1083,10 @@ fn a_writer_lowered_while_away_loses_its_write_with_the_access() {
 }
 
 // A writer that wrote a role commit is lowered to sync while away: lost access drops that commit's
-// parts too, its boxes giving the keys it lost (spec/keys.md §12 Lost); the node's
+// parts too, its seals giving the keys it lost (spec/keys.md §12 Lost); the node's
 // end check finds its store giving them back otherwise (world seed 57, shrunk).
 #[test]
-fn a_writer_lowered_while_away_keeps_no_box_of_its_own() {
+fn a_writer_lowered_while_away_keeps_no_seal_of_its_own() {
     use crate::world::driver::{Step::*, replay};
     replay(57, 3, &[Mint(2), Share(2, 0, 1, Role::Write), Share(2, 0, 0, Role::Write), Remove(2, 0, 1), Mint(1), Offline(1), Run, Offline(0), Write(1, 1, 0), Lower(2, 0, 0)]);
 }

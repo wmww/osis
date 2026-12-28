@@ -1,4 +1,4 @@
-//! Opening what the boxes and history entries held give (spec/keys.md §3, §7, §12): of every held role
+//! Opening what the seals and history entries held give (spec/keys.md §3, §7, §12): of every held role
 //! commit, whatever its verdict, as a key that does not count still opens what was written under it.
 //! Followed per thing: one is looked at again as a commit on it arrives, an actor's key comes to be held
 //! or the node comes to read it.
@@ -13,7 +13,7 @@ use osis_schema::core_types::{Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl State {
-    /// The held role commits on `t` with a box or history entry not opened yet that the keys held here may
+    /// The held role commits on `t` with a seal or history entry not opened yet that the keys held here may
     /// open: none where its role gives it no key.
     fn may_open(&self, t: &Tid) -> Vec<CommitId> {
         if self.role_here(t) < Some(Role::Read) {
@@ -22,18 +22,18 @@ impl State {
         let opens = |c: &&CommitId| {
             let Some(p) = self.ix.said.get(c) else { return false };
             let found = self.ix.found.get(c);
-            let boxed = p.boxes.iter().filter(|b| !found.is_some_and(|f| f.boxes.contains_key(b))).any(|b| match b.actor {
+            let sealed = p.seals.iter().filter(|b| !found.is_some_and(|f| f.seals.contains_key(b))).any(|b| match b.actor {
                 a if a == Actor::PUBLIC => true,
                 Actor::Key(_) => self.acts_as(&b.actor),
                 Actor::Thing(m) => p.keys.sealed_to.get(b).is_some_and(|to| !to.is_empty() && to.iter().all(|k| self.read_key(&m, k).is_some())),
             });
-            boxed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
+            sealed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
         };
         // one that pends is as if it had not come
         self.ix.said.by().get(t).into_iter().flatten().filter(|c| self.ix.commits.contains_key(c)).filter(opens).copied().collect()
     }
 
-    /// The keys this node holds that open what is on `t`: `t`'s own, and those its boxes are sealed to.
+    /// The keys this node holds that open what is on `t`: `t`'s own, and those its seals are sealed to.
     pub(crate) fn ring_for(&self, t: &Tid) -> Ring {
         let mut ring = Ring::default();
         self.key_actors().for_each(|a| ring.act_as(a.clone()));
@@ -77,11 +77,11 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
         if due.is_empty() {
             return Ok(any);
         }
-        // each round past the first follows a box or an entry opened, each once, or a role that came by one
+        // each round past the first follows a seal or an entry opened, each once, or a role that came by one
         guard.round(due.len(), || {
             let said = tx.core.ix.said.iter();
-            let n = said.map(|(_, p)| 2 + p.boxes.len() + p.history.len()).sum::<usize>() as u64;
-            (n + 4, format!("{n} boxes and entries"))
+            let n = said.map(|(_, p)| 2 + p.seals.len() + p.history.len()).sum::<usize>() as u64;
+            (n + 4, format!("{n} seals and entries"))
         })?;
         for t in due {
             let mut fx = std::mem::replace(&mut tx.core.duties.opens, Duties::opens());

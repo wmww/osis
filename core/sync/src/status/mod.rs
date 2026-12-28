@@ -613,7 +613,7 @@ impl Status {
     }
 
     /// Per thing unit read, whether this node is stranded there: it opens no current key, and a complete pass of S
-    /// begun since it found so ended with it still so. One a box ends meanwhile tells nothing. Whether anything
+    /// begun since it found so ended with it still so. One that a seal ends meanwhile tells nothing. Whether anything
     /// acted. O(keys moved).
     fn strand(&mut self, g: &mut impl Ground, pulls: &mut Vec<ConnId>) -> Result<bool> {
         let mut acted = false;
@@ -854,7 +854,7 @@ impl Status {
                 g.set_pass_begun(&s, None)?;
                 self.done.insert(s, p.noted);
                 // the engine is told of a pass's end only while it wants one of S: what its end
-                // decides (rotations, boxes, history) runs on the engine's causes,
+                // decides (rotations, seals, history) runs on the engine's causes,
                 // not on a pass only leave or read wanted
                 if g.pass_wanted(&s).is_some() {
                     g.note_complete_pass(&s, p.noted)?;

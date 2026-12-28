@@ -312,7 +312,7 @@ fn beside_a_long_role_history() {
     });
 }
 
-// spec/keys.md §5: a rotation boxes every actor on the thing; nothing else done there costs them.
+// spec/keys.md §5: a rotation seals to every actor on the thing; nothing else done there costs them.
 #[test]
 fn many_actors_on_one_thing() {
     compare("many actors", 8, |n| {

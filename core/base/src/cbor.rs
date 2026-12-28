@@ -26,7 +26,7 @@ pub struct Limits {
     pub max_depth: usize,
     /// Most bytes one value may span.
     pub max_bytes: usize,
-    /// Most bytes `decode` may allocate for the value (its slots, boxes and string contents,
+    /// Most bytes `decode` may allocate for the value (its slots, allocations and string contents,
     /// a dropped unknown tag's content included), refused (`TooLarge`) before allocating past it.
     /// Bounded anyway by `max_bytes`, at about 56 B per byte: a whole-value read sets it to what
     /// its reader may hold.
@@ -359,7 +359,7 @@ pub fn has_link(v: &Value) -> bool {
 /// Memory: any `input` of n bytes costs at most about 56 n at the peak, valid or not. Every item
 /// is at least one byte, so a valid value has at most n items and its arrays', maps' and sets'
 /// heads promise at most n in all; `promise` refuses more before allocating. An item costs one
-/// `Value` (32 B), a string its bytes, a container or boxed variant its allocation's overhead. The
+/// `Value` (32 B), a string its bytes, a container or a variant on the heap its allocation's overhead. The
 /// worst shape is a list of unknown tags with one-byte content; nothing here refuses a valid value.
 /// Input that fails can hold up to 72 n of address space, a head claiming slots its bytes never
 /// fill (32 per byte, all of it) beside those tags (40 per byte): the empty slots stay untouched.

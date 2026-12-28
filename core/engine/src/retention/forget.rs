@@ -92,7 +92,7 @@ fn forgotten_ak(fate: Fate, ak: &Ak) -> bool {
     match fate {
         Fate::Stays => false,
         Fate::Kept => ak.as_str() == "secrets.0",
-        // what a node given only the sync role holds: role commits, their boxes aside, and its record, without
+        // what a node given only the sync role holds: role commits, their seals aside, and its record, without
         // which nothing judges them; what nothing held needs of them goes next (`retention::needed`)
         Fate::Erased => !certificate(ak) || ak.as_str() == "secrets.0",
         Fate::Local => !certificate(ak),
@@ -107,7 +107,7 @@ pub(crate) fn content(ak: &Ak) -> bool {
 }
 
 /// Whether a part on `(t, ak)` is content of a kept copy, which takes none: everything an erased
-/// thing's forgetting would drop but `secrets.0`, where a re-grant's boxes come.
+/// thing's forgetting would drop but `secrets.0`, where a re-grant's seals come.
 pub(crate) fn frozen(core: &State, t: &Tid, ak: &Ak) -> bool {
     !osis_schema::core_types::is_role_class(ak.as_str()) && is_copy(core, t)
 }

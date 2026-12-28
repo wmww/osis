@@ -14,7 +14,7 @@ const MLKEM_PK_LEN: usize = 1184;
 pub const MLKEM_CT_LEN: usize = 1088;
 /// `pk_x || pk_m` (spec/crypto.md §1).
 pub const KEM_PUBLIC_LEN: usize = 32 + MLKEM_PK_LEN;
-/// Sealed box size minus payload: `ct_x || ct_m || tag`.
+/// Size of a sealed payload minus the payload: `ct_x || ct_m || tag`.
 pub const SEALED_OVERHEAD: usize = 32 + MLKEM_CT_LEN + TAG_LEN;
 
 /// X25519 private key. Zeroized on drop; `Debug` redacted.
@@ -115,7 +115,7 @@ pub struct KemSecret {
     public: KemPublicKey,
 }
 
-/// The libcrux private key, boxed so it does not move, wiped in place on drop.
+/// The libcrux private key, in a heap cell so it does not move, wiped in place on drop.
 #[derive(Clone)]
 struct MlKemSk(Box<mlkem768::MlKem768PrivateKey>);
 
@@ -128,7 +128,7 @@ impl Drop for MlKemSk {
 }
 
 impl KemSecret {
-    /// Key pair from a key actor's seed, or the secret a read key's actor key comes from: `kdf("kem", secret, "")` as 96 XOF bytes, the first
+    /// Key pair from a key actor's seed, or the secret a read key's sealing key comes from: `kdf("kem", secret, "")` as 96 XOF bytes, the first
     /// 64 the ML-KEM-768 keygen seed `d || z`, the last 32 the X25519 private key (spec/crypto.md §3).
     pub fn derive(secret: &Secret32) -> KemSecret {
         let mut out = Zeroizing::new([0u8; 96]);
@@ -183,7 +183,7 @@ pub(crate) fn encapsulate(pk: &KemPublicKey, m: &[u8; 32]) -> ([u8; MLKEM_CT_LEN
     (*ct.as_slice(), Secret32::from_bytes(ss))
 }
 
-/// Hybrid sealed box `ct_x || ct_m || AEAD_K(nonce 0, ad, payload)` (spec/crypto.md §1).
+/// Hybrid sealed payload `ct_x || ct_m || AEAD_K(nonce 0, ad, payload)` (spec/crypto.md §1).
 pub fn seal(pk: &KemPublicKey, ad: &[u8], payload: &[u8], rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
     let eph = Secret32::from_bytes(aead::draw(rng));
     let mut m = Zeroizing::new([0u8; 32]);
@@ -192,7 +192,7 @@ pub fn seal(pk: &KemPublicKey, ad: &[u8], payload: &[u8], rng: &mut dyn CryptoRn
 }
 
 /// `seal` with explicit randomness: the ephemeral X25519 private key, then the ML-KEM
-/// encapsulation bytes, in the order `seal` draws them. Reused randomness breaks the box.
+/// encapsulation bytes, in the order `seal` draws them. Reused randomness breaks the sealing.
 fn seal_with(pk: &KemPublicKey, ad: &[u8], payload: &[u8], eph: &Secret32, m: &[u8; 32]) -> Result<Vec<u8>, Error> {
     let e = X25519Secret::from_secret(eph);
     let ct_x = e.public();
@@ -207,10 +207,10 @@ fn seal_with(pk: &KemPublicKey, ad: &[u8], payload: &[u8], eph: &Secret32, m: &[
     Ok(out)
 }
 
-/// Opens a sealed box; any malformed or tampered box is `BadInput`.
+/// Opens a sealed payload; any malformed or tampered one is `BadInput`.
 pub fn open_sealed(sk: &KemSecret, ad: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-    let (ct_x, rest) = sealed.split_first_chunk::<32>().ok_or(Error::Malformed("sealed box length"))?;
-    let (ct_m, body) = rest.split_first_chunk::<MLKEM_CT_LEN>().ok_or(Error::Malformed("sealed box length"))?;
+    let (ct_x, rest) = sealed.split_first_chunk::<32>().ok_or(Error::Malformed("sealed payload length"))?;
+    let (ct_m, body) = rest.split_first_chunk::<MLKEM_CT_LEN>().ok_or(Error::Malformed("sealed payload length"))?;
     let ss_x = sk.x.dh(ct_x)?;
     let ss_m = sk.decapsulate(ct_m);
     let k = combine(&ss_x, &ss_m, ct_x, ct_m, &sk.public);
@@ -298,7 +298,7 @@ mod tests {
     }
 
     // spec/crypto.md §1: K = derive_key("osis v1 hybrid kem", ss_x || ss_m || ct_x || ct_m ||
-    // pk_x || pk_m), recomputed here from its inputs; the box body is AEAD_K(nonce 0, ad, payload).
+    // pk_x || pk_m), recomputed here from its inputs; the sealed body is AEAD_K(nonce 0, ad, payload).
     #[test]
     fn hybrid_k_formula() {
         use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -319,11 +319,11 @@ mod tests {
     }
 
     // promise: sealed-secrets
-    // spec/crypto.md §1; Secrets travel sealed: a box's key needs both shared secrets. Knowing
+    // spec/crypto.md §1; Secrets travel sealed: a payload's key needs both shared secrets. Knowing
     // the X25519 one (an attacker who broke X25519) with any other ML-KEM one, or the other way
     // round, derives a key that opens nothing.
     #[test]
-    fn a_box_key_needs_both_shared_secrets() {
+    fn a_payload_needs_both_shared_secrets() {
         use chacha20poly1305::aead::{Aead, KeyInit, Payload};
         let k = KemSecret::derive(&Secret32::from_bytes([5; 32]));
         let (eph, m) = (Secret32::from_bytes([0x0c; 32]), [0x0d; 32]);
@@ -411,9 +411,9 @@ mod tests {
     }
 
     // promise: sealed-secrets
-    // spec/crypto.md §1: hybrid sealed box round trip, layout, and AD/tamper rejection.
+    // spec/crypto.md §1: hybrid sealed payload round trip, layout, and AD/tamper rejection.
     #[test]
-    fn hybrid_box() {
+    fn hybrid_sealing() {
         let mut rng = crate::SeededRng::from_u64(0);
         let k = KemSecret::derive(&Secret32::from_bytes([1; 32]));
         let b = seal(k.public(), b"ad", b"payload", &mut rng).unwrap();
@@ -439,7 +439,7 @@ mod tests {
     }
 
     proptest::proptest! {
-        // spec/crypto.md §1: no panic on malformed boxes.
+        // spec/crypto.md §1: no panic on malformed sealed payloads.
         #[test]
         fn open_never_panics(bytes in proptest::collection::vec(proptest::num::u8::ANY, 0..1300)) {
             let k = KemSecret::derive(&Secret32::from_bytes([1; 32]));

@@ -432,7 +432,7 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
         p.engine.role_duties().map(drop)
     });
     assert_eq!(w.nodes[2].engine.keys_stand(&m).1, 0, "nothing opens");
-    // node 3 follows the actor's log, and boxes its new key when its pass ends
+    // node 3 follows the actor's log, and seals to its new key when its pass ends
     let made = w.made.clone();
     for pk in &new {
         w.op("a log followed", 3, true, |p| {

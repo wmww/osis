@@ -13,7 +13,7 @@ use crate::sorted::{ValueMap, ValueSet};
 use std::cmp::Ordering;
 
 /// A value of any shape, as an aspect holds it.
-// The large variants are boxed: every item of a decoded value costs this enum's size (`cbor::decode`).
+// The large variants are on the heap: every item of a decoded value costs this enum's size (`cbor::decode`).
 #[derive(Clone, Debug)]
 pub enum Value {
     Int(i64),

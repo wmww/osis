@@ -1,7 +1,7 @@
 //! XChaCha20-Poly1305 (spec/crypto.md §1): 32-byte key, 24-byte nonce, 16-byte tag.
 //!
 //! Invariant: one key and nonce seal one plaintext. Outside this crate nothing chooses a nonce:
-//! `seal_drawn` draws one, and each fixed-nonce form (blob, wrap, section, path entry, box body,
+//! `seal_drawn` draws one, and each fixed-nonce form (blob, wrap, section, path entry, sealed body,
 //! history entry) is a function here naming the random value (`draw`) its pair is fresh by. Debug
 //! builds keep a ledger of every such pair and panic at a second plaintext; it says too what opens
 //! each ciphertext (`opener`), for the forensic attack.

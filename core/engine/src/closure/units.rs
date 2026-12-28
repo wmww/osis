@@ -48,7 +48,7 @@ impl State {
         !m.is_public() && (!self.ix.closure.holds(m) || self.was_actor(m))
     }
 
-    /// Whether `m`, an actor not held, is wanted for its boxes: this node reads a thing by it and by no actor it holds,
+    /// Whether `m`, an actor not held, is wanted for its seals: this node reads a thing by it and by no actor it holds,
     /// and the permissions unit has no sealed key (spec/sync-set.md §2 Wanted).
     ///
     /// Invariant: an actor held already gives the thing wants none, so a grant another makes on it brings the node to
@@ -159,7 +159,7 @@ pub(crate) struct SyncRows {
 }
 
 /// A thing's units; while the units it reaches are synced, those it reaches in one step; and whether it is wanted for
-/// its boxes.
+/// its seals.
 type Judged = (Vec<(Unit, Holding)>, Option<BTreeSet<Tid>>, bool);
 
 impl Default for SyncRows {

@@ -371,7 +371,7 @@ impl Who {
         self.linking(LINKS, vec![key(k)], Value::Strong(NOBODY), t)
     }
 
-    /// The same inside the map at `k` there (`boxes`).
+    /// The same inside the map at `k` there (`maps`).
     pub fn links_inside(self, k: &str, t: &str) -> Step {
         self.linking(LINKS, vec![key(k), key("to")], Value::Strong(NOBODY), t)
     }
@@ -392,8 +392,8 @@ impl Who {
     }
 
     /// Puts a map under `k` in the map of links.
-    pub fn boxes(self, k: &str) -> Step {
-        self.write(LINKS, None, vec![key(k)], Op::Set(Value::Map([(s("as"), s("a box"))].into())))
+    pub fn maps(self, k: &str) -> Step {
+        self.write(LINKS, None, vec![key(k)], Op::Set(Value::Map([(s("as"), s("a map"))].into())))
     }
 
     /// Takes out what `k` has in the map of links.

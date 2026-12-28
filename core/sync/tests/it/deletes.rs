@@ -588,7 +588,7 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
 
 // spec/sync-judgement.md §1 (Bodies: a section a node cannot open goes into its
 // fresh encryption only where every held blob of the commit carries it), §3 (Per blob):
-// `Engine::held_sections`. Node 0's commit writes A, B and C, each boxed;
+// `Engine::held_sections`. Node 0's commit writes A, B and C, each of a sealed key;
 // node 1 writes A and C, node 2 B and C, node 3 C alone, each cut off from the others. Node 1
 // purges A's part and node 2 B's: each rewrites the blob without its own, the other's section
 // copied as it came. Node 3, opening neither, opens both rewrites, then holds the bytes of the

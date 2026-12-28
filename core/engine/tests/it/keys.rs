@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use Role::*;
 
-mod boxes;
+mod seals;
 mod carried;
 mod leaving;
 mod links;
@@ -567,7 +567,7 @@ fn a_write_made_beside_a_grant_without_history() {
     assert_eq!(w.reads(1, "t").as_deref(), Some("beside"));
 }
 
-// §8: the same of an actor, for what is minted with it and shared with nobody else. (What is boxed gives its
+// §8: the same of an actor, for what is minted with it and shared with nobody else. (A thing of a sealed key gives its
 // whole history to whoever reads the actor: issues/history-less-grant.md.)
 #[test]
 fn a_grant_without_history_on_a_mint_admin() {
@@ -591,10 +591,10 @@ fn a_grant_without_history_on_a_mint_admin() {
     assert!(w.hears(1, &after));
 }
 
-// §4 Due, §Properties: a hostile writer makes a key that boxes nobody. The next writer to act replaces it, and
+// §4 Due, §Properties: a hostile writer makes a key sealed to nobody. The next writer to act replaces it, and
 // the admins see who made it and remove it.
 #[test]
-fn a_hostile_writers_key_that_boxes_nobody() {
+fn a_hostile_writers_key_sealed_to_nobody() {
     let mut w = World::new(4);
     w.make(&["t"]);
     w.grants(0, "t", "#1", Read);
@@ -602,7 +602,7 @@ fn a_hostile_writers_key_that_boxes_nobody() {
     w.grants(0, "t", "#3", Write);
     let t = w.things["t"];
     let itself = [w.actor("#3")];
-    w.nodes[3].engine.rotate_boxing_only(&t, &itself).unwrap();
+    w.nodes[3].engine.rotate_sealing_only(&t, &itself).unwrap();
     w.tell();
     let c = w.writes(2, "t", "two").unwrap();
     w.tell();
@@ -643,7 +643,7 @@ fn a_destruction_that_falls_leaves_the_keys() {
     assert!(before.iter().flatten().any(|a| a == "keys.0"));
     p.receive(&gone).unwrap();
     assert!(p.engine.destroyed(&t));
-    // its roster and keys are held still, its boxes not
+    // its roster and keys are held still, its seals not
     assert_eq!(held(p), before);
     removal.last().into_iter().for_each(|x| _ = p.receive(x).unwrap());
     assert!(!p.engine.destroyed(&t));
@@ -651,7 +651,7 @@ fn a_destruction_that_falls_leaves_the_keys() {
     assert!(r.is_ok(), "{r:?}");
 }
 
-// §7 Carried: a key made after a removal goes in no history at one made beside it, unheard, and boxed to the one removed.
+// §7 Carried: a key made after a removal goes in no history at one made beside it, unheard, and sealed to the one removed.
 #[test]
 fn a_rotation_made_beside_a_removal() {
     for through in [false, true] {
@@ -662,7 +662,7 @@ fn a_rotation_made_beside_a_removal() {
         let all = ["#2", "#3", "#4", "#0", "G"].map(|a| w.actor(a));
         w.removes(0, if through { "G" } else { "t" }, if through { "#1" } else { "G" });
         w.nodes[0].engine.passes_in_flight(&BTreeSet::new()).unwrap();
-        w.nodes[3].engine.rotate_boxing_only(&t, &all).unwrap();
+        w.nodes[3].engine.rotate_sealing_only(&t, &all).unwrap();
         let secret = w.writes(0, "t", "a secret").unwrap();
         // sealed before its writer hears of the other key
         w.note();
@@ -693,7 +693,7 @@ fn a_writer_that_opens_no_current_key() {
     w.grants(0, "t", "#3", Write);
     let t = w.things["t"];
     let all = ["#1", "#3"].map(|a| w.actor(a));
-    w.nodes[3].engine.rotate_boxing_only(&t, &all).unwrap();
+    w.nodes[3].engine.rotate_sealing_only(&t, &all).unwrap();
     w.writes(3, "t", "by three").unwrap();
     // the seals it adds at once are held back
     let before = w.made.len();
@@ -809,7 +809,7 @@ fn each_side_of_a_fork_has_its_own_keys() {
 }
 
 // §1 Counts: a key resting on a removal that falls on a side is nothing there. A writer on one side rotates; a
-// writer on the other writes on with no rotation, though its part is valid there and its boxes open to it.
+// writer on the other writes on with no rotation, though its part is valid there and its seals open to it.
 #[test]
 fn the_other_sides_key_is_no_current_key() {
     let mut w = forked();
@@ -1003,7 +1003,7 @@ impl World {
         for (k, c) in &f.keys.carries {
             m.op(t, &ct::KEYS, put(2, k.to_value(), c.to_value())).unwrap();
         }
-        for (k, b) in &f.secrets.boxes {
+        for (k, b) in &f.secrets.seals {
             m.op(t, &ct::SECRETS, put(0, k.to_value(), b.clone())).unwrap();
         }
         for (k, h) in &f.secrets.history {
@@ -1017,7 +1017,7 @@ impl World {
 }
 
 // §7: a history entry holds keys of its own thing alone. A hostile writer of `t` names in one the key of an
-// actor that reads `t`, which it sees in the boxes: the next rotation hands it nothing of that actor.
+// actor that reads `t`, which it sees in the seals: the next rotation hands it nothing of that actor.
 #[test]
 fn a_history_naming_another_things_key() {
     let mut w = World::new(4);
@@ -1028,7 +1028,7 @@ fn a_history_naming_another_things_key() {
     let (of_m, at) = (w.current("M"), w.current("t"));
     let mut f = Forged::default();
     f.keys.carries.insert(at, [of_m].into());
-    f.secrets.history.insert(at, ct::HistoryBox { nonce: [0; 16], roles: BTreeSet::new(), boxed: vec![0; 80] });
+    f.secrets.history.insert(at, ct::HistoryEntry { nonce: [0; 16], roles: BTreeSet::new(), sealed: vec![0; 80] });
     w.forges(2, "t", f);
     w.tell();
     w.removes(0, "t", "#3");
@@ -1075,7 +1075,7 @@ fn a_copied_key_record_unmakes_no_key() {
 
 /// A key record of `on` by one who made `key`, and its ID.
 fn record(t: &Tid, key: &osis_crypto::ReadKey, n: u64) -> (KeyId, ct::KeyRecord) {
-    let r = ct::KeyRecord { suite: 1, n, check: key.check(t), kem: ct::KemKey::X25519MlKem768(key.actor_key().as_bytes().to_vec()), floor: 0, base: None };
+    let r = ct::KeyRecord { suite: 1, n, check: key.check(t), kem: ct::KemKey::X25519MlKem768(key.sealing_key().as_bytes().to_vec()), floor: 0, base: None };
     (osis_keys::key_id(t, &r), r)
 }
 
@@ -1176,7 +1176,7 @@ fn an_actors_key_that_nothing_seals_to() {
     assert!(w.nodes[0].receive(&pack).is_err());
 }
 
-// spec/keys.md §4: the same of a key actor's, which its grant holds: it is boxed nowhere, and the rest goes on.
+// spec/keys.md §4: the same of a key actor's, which its grant holds: no key is sealed to it, and the rest goes on.
 #[test]
 fn a_key_actor_that_nothing_seals_to() {
     let mut w = World::new(4);

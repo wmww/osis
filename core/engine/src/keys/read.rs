@@ -168,7 +168,7 @@ impl State {
             // a record of a derived key is the key its holders derive, or nothing
             let false_one = |(k, r): (&KeyId, &osis_schema::core_types::KeyRecord)| {
                 let mint = self.mint_admin(t);
-                r.base.is_some_and(|b| mint.is_some_and(|m| self.read_key(&m, &b).is_some()) && !derived.get(k).is_some_and(|(_, d)| osis_schema::core_types::KemKey::X25519MlKem768(d.actor_key().as_bytes().to_vec()) == r.kem))
+                r.base.is_some_and(|b| mint.is_some_and(|m| self.read_key(&m, &b).is_some()) && !derived.get(k).is_some_and(|(_, d)| osis_schema::core_types::KemKey::X25519MlKem768(d.sealing_key().as_bytes().to_vec()) == r.kem))
             };
             // one superseding a derived key recorded beside it is the thing's second at its first role commit
             let beside = u64::from(records.clone().any(|(_, r)| r.base.is_some()));
@@ -190,7 +190,7 @@ impl State {
             }
             let gone = m.view.aspect(t, "secrets.0").and_then(|ai| m.dropped(ai)).is_some_and(|d| d.why == crate::engine::DropFor::Spent);
             heard.said.push(match part {
-                Some(p) => osis_keys::Said { gone, ..osis_keys::Said::of(own, *c, &r.supersedes, &p.keys, &p.boxes, found) },
+                Some(p) => osis_keys::Said { gone, ..osis_keys::Said::of(own, *c, &r.supersedes, &p.keys, &p.seals, found) },
                 None => osis_keys::Said { own, supersedes: r.supersedes.clone(), ..Default::default() },
             });
         }
@@ -198,7 +198,7 @@ impl State {
         for c in self.ix.said.by().get(t).into_iter().flatten().filter(|c| !self.ix.commits.contains_key(c)) {
             if let Some(p) = self.ix.said.get(c) {
                 p.keys.records.keys().for_each(|k| shown.entry(*k).or_default().extend([*c]));
-                heard.said.push(osis_keys::Said::of(Counts::Frozen, *c, &[], &p.keys, &p.boxes, Default::default()));
+                heard.said.push(osis_keys::Said::of(Counts::Frozen, *c, &[], &p.keys, &p.seals, Default::default()));
             }
         }
         // a key is as good as its best commit (`osis_keys::world`)
@@ -214,7 +214,7 @@ impl State {
         sure(Cutoff::get_in(&mut &*self, |s| &s.keys.rows, t, |s, t| Ok(s.read_keys(t))))
     }
 
-    /// `thing_keys` afresh, over everything its boxes are sealed to keys of.
+    /// `thing_keys` afresh, over everything its seals are sealed to keys of.
     pub(crate) fn read_keys(&self, t: &Tid) -> Arc<ThingKeys> {
         self.named(t, self.keys_by(t, |x| self.role_reading(x).heard.clone()))
     }
@@ -244,7 +244,7 @@ impl State {
         osis_keys::world(&heard).remove(t).unwrap_or_default()
     }
 
-    /// The keys of `things` and of everything their boxes lead to (spec/keys.md §6 Left out), each as `read`
+    /// The keys of `things` and of everything their seals lead to (spec/keys.md §6 Left out), each as `read`
     /// gives them.
     pub(crate) fn key_world(&self, things: impl IntoIterator<Item = Tid>, read: impl Fn(&Tid) -> Arc<ThingKeys>) -> World {
         let mut out = World::new();
@@ -252,7 +252,7 @@ impl State {
         while let Some(x) = go.pop() {
             out.entry(x).or_insert_with(|| {
                 let k = read(&x);
-                go.extend(k.boxes.values().chain(k.unsound.values()).flatten().filter(|b| !b.1.is_empty()).filter_map(|b| b.0.thing()));
+                go.extend(k.seals.values().chain(k.unsound.values()).flatten().filter(|b| !b.1.is_empty()).filter_map(|b| b.0.thing()));
                 k
             });
         }
@@ -273,7 +273,7 @@ impl State {
         let Some(on) = self.timelines().on(t) else {
             return self.created(t).map(|r| (r.actor(), 0)).into_iter().collect();
         };
-        // nothing can be sealed to a key actor of an invalid key: it is boxed nowhere, and no rotation fails for it
+        // nothing can be sealed to a key actor of an invalid key: it gets no seal, and no rotation fails for it
         let sealable = |a: &Actor| !matches!(a, Actor::Key(k) if self.keys_of(k).is_some_and(|k| osis_crypto::KemPublicKey::from_slice(k.kem()).is_err()));
         self.standing(t).into_iter().filter(|(a, r)| *r >= Role::Read && sealable(a)).map(|(a, _)| (a, on.floor(&a))).collect()
     }
@@ -303,19 +303,19 @@ impl State {
         false
     }
 
-    /// The mint admin whose keys `t`'s still derive from (spec/keys.md §2); none for a boxed thing, or
+    /// The mint admin whose keys `t`'s still derive from (spec/keys.md §2); none for a thing of a sealed key, or
     /// one whose record is not held.
     pub(crate) fn derives_from(&self, t: &Tid) -> Option<Tid> {
         let m = self.mint_admin(t)?;
         let me = Actor::Thing(m);
         let on = self.timelines().on(t)?;
         let given = |a: &Actor, g: &Option<osis_perm::Grant>| *a != me && g.is_some_and(|g| g.role >= Role::Read);
-        let boxed = on.applied().any(|(_, o)| o.target == *t && given(&o.actor, &o.grant))
+        let sealed = on.applied().any(|(_, o)| o.target == *t && given(&o.actor, &o.grant))
             || !on.grant_at(&me, None).is_some_and(|g| g.role >= Role::Read)
             || self.closed(&m)
             || self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c).map(|p| (c, p))).any(|(c, p)| p.actor == Some(true) && self.part_counts(c, t, "actor.0"))
             || !self.thing_keys(t).known().is_empty();
-        (!boxed).then_some(m)
+        (!sealed).then_some(m)
     }
 
     /// Whether held commit `c`'s part `ak` on `t` is valid.
@@ -452,15 +452,15 @@ impl State {
         self.flights.none() || self.complete_pass(t)
     }
 
-    /// The boxes this node adds at `t`'s keys now (spec/keys.md §6 Re-seal): in a loop, where `t` reads the actor to be
-    /// boxed itself, once all is heard, as what tells that the actor's key leads back to an old one of `t` goes as spent.
-    pub(crate) fn boxes_owed(&self, t: &Tid) -> Vec<Seal> {
+    /// The seals this node adds at `t`'s keys now (spec/keys.md §6 Re-seal): in a loop, where `t` reads the actor the seal is
+    /// to, once all is heard, as what tells that the actor's key leads back to an old one of `t` goes as spent.
+    pub(crate) fn seals_owed(&self, t: &Tid) -> Vec<Seal> {
         let loops = |s: &Seal| s.actor.thing().is_some_and(|m| self.reads_standing(&Actor::Thing(*t), &m));
-        self.boxes_missing(t).into_iter().filter(|s| !loops(s) || self.keys_heard(t)).collect()
+        self.seals_missing(t).into_iter().filter(|s| !loops(s) || self.keys_heard(t)).collect()
     }
 
-    /// The boxes this node may add at `t`'s keys.
-    pub(crate) fn boxes_missing(&self, t: &Tid) -> Vec<Seal> {
+    /// The seals this node may add at `t`'s keys.
+    pub(crate) fn seals_missing(&self, t: &Tid) -> Vec<Seal> {
         self.with_roster(t, |w, r| osis_keys::missing(w, r, |k| self.read_key(t, k).is_some()))
     }
 
@@ -481,7 +481,7 @@ impl State {
     // ---- what rests on what ----
 
     /// What key `k` of `t` rests on, of `t` and of every thing below it (spec/keys.md §7): the ends its commit
-    /// does and the actors it marks closed, those of each key its commit's boxes seal it to, and of a derived key its base's. None
+    /// does and the actors it marks closed, those of each key its commit's seals are to, and of a derived key its base's. None
     /// where that cannot be told: one of them is frozen (spec/keys.md §1).
     /// One whose record went is spent (spec/keys.md §9), and its own ends went with its record: where `carried`, it rests on all the keys
     /// carrying it do, as their writers held its record. Without that a side of a fork would hand on what the other
@@ -543,7 +543,7 @@ impl State {
     }
 
     /// What a key made now on `t` rests on: by its basis, the closed actors it marks, and the current keys of the
-    /// actors it is boxed to.
+    /// actors it is sealed to.
     pub(crate) fn rests_now(&self, t: &Tid) -> BTreeSet<Ground> {
         let r = self.role_reading(t);
         let own = self.role_head(t).basis.iter().filter_map(|c| r.log.ends(c)).flatten().map(Ground::End).collect::<Vec<_>>();
@@ -618,7 +618,7 @@ impl State {
     pub(crate) fn read_unspent(&self, t: &Tid, read: impl Fn(&Tid) -> Arc<ThingKeys>) -> Unspent {
         let mut out = Unspent::default();
         let mut seen = BTreeSet::from([*t]);
-        // the things `t` reads, and those that read by them, whose boxes may name its keys
+        // the things `t` reads, and those that read by them, whose seals may name its keys
         let mut go: Vec<Tid> = self.ix.held.named_on(t).copied().collect();
         while let Some(x) = go.pop() {
             if seen.insert(x) {
@@ -633,23 +633,23 @@ impl State {
 
     /// Whether part `ak` of held role commit `c`, one that writes keys, goes as spent (spec/keys.md §9).
     /// Invariant: what says that a key does not count never goes, or the key would count again: its record, with what
-    /// it is sealed to, and for a derived one its boxes too, as they decide the role its part needs.
+    /// it is sealed to, and for a derived one its seals too, as they decide the role its part needs.
     pub(crate) fn keys_spent(&self, c: &CommitId, ak: &str) -> bool {
         let Some(p) = self.ix.said.get(c) else { return false };
         let (at, keys, kept) = (p.at(), self.keys_may(&p.thing), self.unspent(&p.thing));
-        // Invariant: only a key heard of as a record, or as one a later key took over, goes. The boxes of a commit may join
+        // Invariant: only a key heard of as a record, or as one a later key took over, goes. The seals of a commit may join
         // before its record, and are then those of the newest key
         !at.is_empty() && at.iter().all(|k| keys.heard_of(k) && !kept.keys.contains(k)) && !kept.failing.get(c).is_some_and(|derived| *derived || ak == "keys.0")
     }
 
     /// Whether all that held role commit `c` adds to its thing's keys is for the actors its own grant writes give read or
     /// above, and those apply in `tl` read as `side` (spec/keys.md §1 Who adds).
-    pub(crate) fn boxes_its_grants(&self, tl: &osis_perm::Timeline, side: Side, c: &CommitId) -> bool {
+    pub(crate) fn seals_its_grants(&self, tl: &osis_perm::Timeline, side: Side, c: &CommitId) -> bool {
         let Some(p) = self.ix.said.get(c).filter(|p| p.keyed()) else { return false };
         let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
         let gives = |o: &osis_perm::GrantOp| o.grant.is_some_and(|g| g.role >= Role::Read);
         let granted: BTreeSet<Actor> = ops.iter().filter(|o| gives(o)).map(|o| o.actor).collect();
-        !osis_keys::needs_write(&p.keys, &p.boxes, &p.history, &granted, self.mint_admin(&p.thing)) && (0u32..).zip(ops).filter(|(_, o)| gives(o)).all(|(i, _)| tl.applies_as(&osis_perm::WriteId(*c, i), side))
+        !osis_keys::needs_write(&p.keys, &p.seals, &p.history, &granted, self.mint_admin(&p.thing)) && (0u32..).zip(ops).filter(|(_, o)| gives(o)).all(|(i, _)| tl.applies_as(&osis_perm::WriteId(*c, i), side))
     }
 }
 
@@ -683,7 +683,7 @@ impl crate::Engine {
             if st.thing_keys(&at).current().iter().any(|k| st.read_key(&at, k).is_some()) {
                 return None;
             }
-            // boxes a commit was shown without may still come: said once it was asked for through a pass
+            // seals a commit was shown without may still come: said once it was asked for through a pass
             let asked = |c: &CommitId| st.ix.asks.get(c).is_some_and(|a| !a.ended);
             if st.role_commits(&at).any(|(c, m)| m.view.aspect(&at, "secrets.0").is_some_and(|ai| m.missing(ai)) && asked(&c)) {
                 return None;
@@ -694,7 +694,7 @@ impl crate::Engine {
 }
 
 impl State {
-    /// The writer of each box at `keys` of `t` this node should open and does not, and of each key with none for
+    /// The writer of each seal at `keys` of `t` this node should open and does not, and of each key with none for
     /// it, as its signed commits say: what it sees, no verdict.
     fn stranded_by(&self, t: &Tid, keys: &BTreeSet<KeyId>) -> BTreeSet<Tid> {
         let reads = |a: &Actor| *a == Actor::PUBLIC || self.acts_as(a) || a.thing().is_some_and(|m| self.role_here(&m) >= Some(Role::Read));
@@ -707,9 +707,9 @@ impl State {
                     rotator = Some(m.header.author);
                 }
                 let none = BTreeSet::new();
-                let to = |b: &osis_schema::core_types::BoxKey| p.keys.sealed_to.get(b).unwrap_or(&none);
-                let sealed = |b: &osis_schema::core_types::BoxKey| b.actor.thing().is_none_or(|x| x.is_public() || to(b).iter().all(|k| self.read_key(&x, k).is_some()));
-                if p.boxes.iter().any(|b| b.key == *k && reads(&b.actor) && sealed(b)) {
+                let to = |b: &osis_schema::core_types::SealId| p.keys.sealed_to.get(b).unwrap_or(&none);
+                let sealed = |b: &osis_schema::core_types::SealId| b.actor.thing().is_none_or(|x| x.is_public() || to(b).iter().all(|k| self.read_key(&x, k).is_some()));
+                if p.seals.iter().any(|b| b.key == *k && reads(&b.actor) && sealed(b)) {
                     bad.insert(m.header.author);
                 }
             }

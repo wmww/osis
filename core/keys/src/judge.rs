@@ -1,5 +1,5 @@
-//! A key's boxes against what the roster asks now (spec/keys.md §4-§6). One comparison gives both
-//! duties: a box that is asked for and absent is added (`missing`), and where adding cannot mend the
+//! A key's seals against what the roster asks now (spec/keys.md §4-§6). One comparison gives both
+//! duties: a seal that is asked for and absent is added (`missing`), and where adding cannot mend the
 //! key, the thing is rotated (`due`).
 
 use crate::held::{ThingKeys, World, leads_back};
@@ -13,11 +13,11 @@ pub struct Roster<'a> {
     pub thing: &'a Tid,
     pub readers: &'a Readers,
     /// Whether the author of a role commit that made a key reads the thing: it holds the key, whomever
-    /// it boxed. Asked of each commit that makes the key count.
+/// it sealed it to. Asked of each commit that makes the key count.
     pub author_reads: &'a dyn Fn(&CommitId) -> bool,
 }
 
-/// How an actor is boxed at a key (spec/keys.md §6 Seal).
+/// How a key is sealed to an actor (spec/keys.md §6 Seal).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sealing {
     /// Sealed to these keys of it: every current one of a thing, none named for any other actor.
@@ -30,7 +30,7 @@ pub enum Sealing {
     Unknown,
 }
 
-/// A box to write: key `key` of the thing, to `actor`, sealed to `to`.
+/// A seal to write: key `key` of the thing, to `actor`, sealed to `to`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Seal {
     pub key: KeyId,
@@ -38,24 +38,24 @@ pub struct Seal {
     pub to: BTreeSet<KeyId>,
 }
 
-/// Why adding boxes cannot bring a key to what the roster asks.
+/// Why adding seals cannot bring a key to what the roster asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// A boxed thing has no current key.
+    /// It has no current key.
     NoKey,
-    /// A box there is not asked for: its actor does not read the thing, or a key it is sealed to is
+    /// A seal there is not asked for: its actor does not read the thing, or a key it is sealed to is
     /// not current.
     NotAsked(Actor),
     /// The key's author does not read the thing.
     Author,
-    /// The key's floor forbids a reading actor's box.
+    /// The key's floor forbids a reading actor's seal.
     Floor(Actor),
     /// The judging writer does not open the key.
     Locked,
 }
 
-/// How `actor`, of floor `floor`, is boxed at a key of thing `x` whose floor is `at`, `old` being the
-/// keys of `x` that are not current once it is. The one rule for every box, whoever writes it.
+/// How a key of thing `x` whose floor is `at` is sealed to `actor`, of floor `floor`, `old` being the
+/// keys of `x` that are not current once it is. The one rule for every seal, whoever writes it.
 fn sealing(world: &World, x: &Tid, at: u64, actor: &Actor, floor: u64, old: &dyn Fn(&KeyId) -> bool) -> Sealing {
     if at < floor {
         return Sealing::Floor;
@@ -74,22 +74,22 @@ fn sealing(world: &World, x: &Tid, at: u64, actor: &Actor, floor: u64, old: &dyn
     }
 }
 
-/// `sealing` at key `k` of `x`, as a grant or re-seal boxes; none where nothing held tells its floor.
+/// `sealing` at key `k` of `x`, as a grant or re-seal seals; none where nothing held tells its floor.
 pub fn seal_at(world: &World, x: &Tid, k: &KeyId, actor: &Actor, floor: u64) -> Option<Sealing> {
     let keys = world.get(x)?;
     let current = keys.current();
     Some(sealing(world, x, keys.floor(k)?, actor, keys.within(floor), &|k| !current.contains(k)))
 }
 
-/// Whether a box is one the roster asks for (spec/keys.md §4 Asked), `actor` reading the thing. A key of the actor's
-/// with no record held is not current: who boxed honestly named the commit of it, which is held then.
+/// Whether a seal is one the roster asks for (spec/keys.md §4 Asked), `actor` reading the thing. A key of the actor's
+/// with no record held is not current: who sealed honestly named the commit of it, which is held then.
 fn asked(world: &World, roster: &Roster, actor: &Actor, to: &BTreeSet<KeyId>) -> bool {
     let m = actor.thing().and_then(|m| world.get(&m));
     let current = m.map(|m| m.current()).unwrap_or_default();
     roster.readers.contains_key(actor) && to.is_subset(&current)
 }
 
-/// Why a rotation of a boxed thing is due at a node (spec/keys.md §4 Due), `opens` the keys it opens
+/// Why a rotation of a thing of a sealed key is due at a node (spec/keys.md §4 Due), `opens` the keys it opens
 /// where it writes the thing.
 /// It reads the current keys alone: what was written under the others is out already.
 pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool>) -> Option<Why> {
@@ -100,7 +100,7 @@ pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool
         return Some(Why::NoKey);
     }
     for (k, r) in keys.records.iter().filter(|(k, _)| current.contains(k)) {
-        for (actor, to) in keys.boxes.get(k).into_iter().flatten() {
+        for (actor, to) in keys.seals.get(k).into_iter().flatten() {
             if !asked(world, roster, actor, to) {
                 return Some(Why::NotAsked(*actor));
             }
@@ -120,14 +120,14 @@ pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool
     None
 }
 
-/// The boxes the roster asks for that are absent and may be added, at each tip `opens` says the node
+/// The seals the roster asks for that are absent and may be added, at each tip `opens` says the node
 /// holds (spec/keys.md §6 Re-seal).
 pub fn missing(world: &World, roster: &Roster, opens: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
     let Some(keys) = world.get(roster.thing) else { return Vec::new() };
     let mut out = Vec::new();
     for k in keys.tips().into_iter().filter(opens) {
         for (actor, floor) in roster.readers {
-            if keys.boxed(&k, actor) {
+            if keys.sealed(&k, actor) {
                 continue;
             }
             if let Some(Sealing::To(to)) = seal_at(world, roster.thing, &k, actor, *floor) {
@@ -138,14 +138,14 @@ pub fn missing(world: &World, roster: &Roster, opens: impl Fn(&KeyId) -> bool) -
     out
 }
 
-/// A rotation before any secret is drawn: what its record says and whom it boxes.
+/// A rotation before any secret is drawn: what its record says and whom it is sealed to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub n: u64,
     pub floor: u64,
     /// The current keys, which the commit's header names.
     pub supersedes: BTreeSet<KeyId>,
-    pub boxes: Vec<(Actor, BTreeSet<KeyId>)>,
+    pub seals: Vec<(Actor, BTreeSet<KeyId>)>,
 }
 
 /// A rotation of `x` to `readers` (spec/keys.md §5); `anew`: for a grant without history, whose key's
@@ -160,8 +160,8 @@ pub fn plan(world: &World, x: &Tid, readers: &Readers, anew: bool) -> Plan {
         Sealing::To(to) => Some((*a, to)),
         _ => None,
     };
-    let boxes: Vec<_> = readers.keys().filter_map(sealed).collect();
+    let seals: Vec<_> = readers.keys().filter_map(sealed).collect();
     // Invariant: of one left out too, or the key is due again for it as soon as it is made
     let floor = if anew { n } else { readers.values().copied().max().unwrap_or(0) };
-    Plan { n, floor: floor.min(n), supersedes, boxes }
+    Plan { n, floor: floor.min(n), supersedes, seals }
 }

@@ -3,7 +3,7 @@
 
 use osis_base::{Actor, Classified, ErrorClass, KeyId, Tid, Value, encode, hash::hash};
 use osis_schema::codec::Codec;
-use osis_schema::core_types::{BoxKey, KeyRecord, Keys, Secrets};
+use osis_schema::core_types::{SealId, KeyRecord, Keys, Secrets};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,12 +102,12 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
     }
     let made = keys.records.iter().find(|(_, r)| r.base.is_none()).map(|x| x.0);
     if keys.sealed_to.iter().any(|(b, to)| b.actor.thing().is_none_or(|t| t.is_public()) || to.is_empty() && made != Some(&b.key)) {
-        return bad("what a box is sealed to");
+        return bad("what a seal is to");
     }
     let Some(secrets) = secrets else { return Ok(()) };
-    let named = |b: &BoxKey| b.actor.thing().is_none_or(|t| t.is_public()) || keys.sealed_to.contains_key(b);
-    if keys.sealed_to.iter().any(|(b, to)| to.is_empty() == secrets.boxes.contains_key(b)) || !secrets.boxes.keys().all(named) {
-        return bad("boxes and what they are sealed to");
+    let named = |b: &SealId| b.actor.thing().is_none_or(|t| t.is_public()) || keys.sealed_to.contains_key(b);
+    if keys.sealed_to.iter().any(|(b, to)| to.is_empty() == secrets.seals.contains_key(b)) || !secrets.seals.keys().all(named) {
+        return bad("seals and what they are to");
     }
     if keys.carries.keys().any(|k| !secrets.history.contains_key(k)) {
         return bad("history named and not held");
@@ -121,14 +121,14 @@ pub fn closed(keys: &Keys) -> impl Iterator<Item = Tid> {
 }
 
 /// Whether a part needs write rather than read (spec/keys.md §1 Who adds): not where all it adds is
-/// for `granted`, the actors that applied grant writes of its own commit give read or above: their boxes,
-/// and the recording of a derived key for them, with its box to the mint admin and its history. `boxes` and
-/// `history`: what its `secrets.0` has boxes of and history entries at.
-pub fn needs_write(keys: &Keys, boxes: &BTreeSet<BoxKey>, history: &BTreeSet<KeyId>, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
+/// for `granted`, the actors that applied grant writes of its own commit give read or above: their seals,
+/// and the recording of a derived key for them, with its seal to the mint admin and its history. `seals` and
+/// `history`: what its `secrets.0` has seals of and history entries at.
+pub fn needs_write(keys: &Keys, seals: &BTreeSet<SealId>, history: &BTreeSet<KeyId>, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
     let frozen = |k: &KeyId| keys.records.get(k).is_some_and(|r| r.base.is_some());
-    let boxes = keys.sealed_to.keys().chain(boxes);
+    let seals = keys.sealed_to.keys().chain(seals);
     granted.is_empty()
         || keys.records.values().any(|r| r.base.is_none())
-        || boxes.into_iter().any(|b| !granted.contains(&b.actor) && !(frozen(&b.key) && mint_admin.is_some_and(|m| b.actor == Actor::Thing(m))))
+        || seals.into_iter().any(|b| !granted.contains(&b.actor) && !(frozen(&b.key) && mint_admin.is_some_and(|m| b.actor == Actor::Thing(m))))
         || keys.carries.keys().chain(history).any(|k| !frozen(k))
 }

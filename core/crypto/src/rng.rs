@@ -29,7 +29,7 @@ impl NodeRng for rand_core::OsRng {
 }
 
 impl SeededRng {
-    /// Tests only: `NodeRng::test_copy` unboxed.
+    /// Tests only: `NodeRng::test_copy` by value.
     #[doc(hidden)]
     pub fn test_copy(&self) -> SeededRng {
         SeededRng(self.0.clone())

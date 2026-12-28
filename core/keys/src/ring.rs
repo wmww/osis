@@ -1,10 +1,10 @@
 //! The keys a node opens, and opening more with them (spec/keys.md §3, §7, §12). A ring holds only
-//! secrets that match their ID, so nothing anyone wrote in a box or a history entry puts a false one in.
+//! secrets that match their ID, so nothing anyone wrote in a seal or a history entry puts a false one in.
 
 use crate::parts::{derived_rest, id_of};
 use osis_base::{Actor, KeyActorId, KeyId, Tid};
-use osis_crypto::{BoxSlot, KemSecret, KeyActor, ReadKey, Secret32, open_box, open_history, open_public_box, roles_check};
-use osis_schema::core_types::{BoxKey, Keys, Secrets};
+use osis_crypto::{SealSlot, KemSecret, KeyActor, ReadKey, Secret32, open_seal, open_history, open_public_seal, roles_check};
+use osis_schema::core_types::{SealId, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A held secret with the rest of its ID's hash, by which whoever it is handed on to checks it.
@@ -85,22 +85,22 @@ impl Ring {
     /// its commit's whole: the word of one not held is none.
     pub fn open(&mut self, thing: &Tid, keys: &Keys, secrets: &Secrets, rest_of: impl Fn(&KeyId) -> Option<[u8; 32]>, found: &mut Found) -> bool {
         let mut new = false;
-        for (b, boxed) in &secrets.boxes {
-            let Some(rest) = rest_of(&b.key).filter(|_| !found.boxes.contains_key(b)) else { continue };
+        for (b, sealed) in &secrets.seals {
+            let Some(rest) = rest_of(&b.key).filter(|_| !found.seals.contains_key(b)) else { continue };
             let actor = &b.actor;
             let opened = if *actor == Actor::PUBLIC {
-                Some(open_public_box(boxed).ok())
+                Some(open_public_seal(sealed).ok())
             } else {
                 let to: Vec<KeyId> = keys.sealed_to.get(b).into_iter().flatten().copied().collect();
                 let with: Option<Vec<&KemSecret>> = match actor {
                     Actor::Key(a) => self.actors.get(a).map(|a| vec![a.kem()]),
                     Actor::Thing(m) => to.iter().map(|k| self.key(m, k).map(ReadKey::kem)).collect(),
                 };
-                with.map(|with| open_box(&BoxSlot { thing, key: &b.key, actor, to: &to }, &with, boxed).ok())
+                with.map(|with| open_seal(&SealSlot { thing, key: &b.key, actor, to: &to }, &with, sealed).ok())
             };
             let Some(opened) = opened else { continue };
             let s = opened.map(ReadKey::new).filter(|s| id_of(&s.check(thing), &rest) == b.key);
-            found.boxes.insert(*b, s.is_some());
+            found.seals.insert(*b, s.is_some());
             if let Some(s) = s {
                 self.take(thing, &b.key, s, rest);
             }
@@ -109,7 +109,7 @@ impl Ring {
         for (k, h) in &secrets.history {
             let Some(key) = self.key(thing, k).filter(|_| !found.history.contains_key(k)) else { continue };
             let names: Vec<(KeyId, bool)> = keys.carries.get(k).into_iter().flatten().map(|k| (*k, true)).chain(h.roles.iter().map(|k| (*k, false))).collect();
-            let held = open_history(thing, k, key.secret(), &h.nonce, names.len(), &h.boxed).unwrap_or_default();
+            let held = open_history(thing, k, key.secret(), &h.nonce, names.len(), &h.sealed).unwrap_or_default();
             for ((id, whole), (rest, s)) in names.iter().zip(held) {
                 if *whole { self.take(thing, id, ReadKey::new(s), rest) } else { self.take_roles(thing, id, s, rest) };
             }
@@ -120,15 +120,15 @@ impl Ring {
     }
 }
 
-/// What a node found, opening a role commit's boxes and history entries, of what its `keys.0` says of them
+/// What a node found, opening a role commit's seals and history entries, of what its `keys.0` says of them
 /// (spec/keys.md §1).
 ///
-/// Invariant: what a box is sealed to and an entry carries is its writer's word; whoever can tell it false
+/// Invariant: what a seal is to and an entry carries is its writer's word; whoever can tell it false
 /// reads it as not there, so the next writer adds it again and nobody stays locked out by it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
-    /// Each box opened: whether it gave its key.
-    pub boxes: BTreeMap<BoxKey, bool>,
+    /// Each seal opened: whether it gave its key.
+    pub seals: BTreeMap<SealId, bool>,
     /// Each entry opened, by its key: the keys it names and does not hold.
     pub history: BTreeMap<KeyId, BTreeSet<KeyId>>,
 }

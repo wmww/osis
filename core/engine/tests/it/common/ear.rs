@@ -22,7 +22,7 @@
 use osis_base::{Actor, CommitId, CreationRecord, KeyActorId, KeyId, Role, Tid, Ts, Value};
 use osis_blob::Wrap;
 use osis_commit::{CommitBlob, Envelope, Header, Kind};
-use osis_crypto::{BoxSlot, KemSecret, KeyActor, ReadKey, Secret32};
+use osis_crypto::{SealSlot, KemSecret, KeyActor, ReadKey, Secret32};
 use osis_schema::core_types as ct;
 use osis_schema::{Codec, RawKey};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -33,7 +33,7 @@ type Opener = (Secret32, What);
 /// What a secret may be, which decides what is derived of it.
 #[allow(clippy::large_enum_variant)]
 enum What {
-    /// A read key, or one a box, an entry or a node had as one.
+    /// A read key, or one a seal, an entry or a node had as one.
     Read(ReadKey),
     /// The read key of a thing derived at its mint admin's.
     Derived(ReadKey),
@@ -60,9 +60,9 @@ enum Shut {
     Wrap(osis_base::BlobId, Vec<u8>, Arc<Vec<u8>>),
     /// A section of a commit, in a blob whose key is the secret named.
     Section(usize, Arc<Header>, osis_commit::Section),
-    /// The layers of a box still shut: its bytes, what opened the outer ones, the key it is of.
-    Box(Arc<(Tid, KeyId, Actor, BTreeSet<KeyId>)>, Value, Vec<usize>),
-    History(Tid, KeyId, ct::HistoryBox),
+    /// The layers of a seal still shut: its bytes, what opened the outer ones, the key it is of.
+    Seal(Arc<(Tid, KeyId, Actor, BTreeSet<KeyId>)>, Value, Vec<usize>),
+    History(Tid, KeyId, ct::HistoryEntry),
 }
 
 /// Who has all of `needs` has all of `gives`, and reads `items`.
@@ -281,16 +281,16 @@ impl Ears {
             }
         }
         let Some(secrets) = part("secrets.0").and_then(|v| ct::SECRETS.decode(&v).ok()) else { return };
-        // what a box is sealed to is in the part beside
+        // what a seal is to is in the part beside
         let keys = keys.or_else(|| h.aspects.iter().position(|a| a.ak.as_str() == "keys.0").and_then(|ai| read(b, ai)).and_then(|v| ct::KEYS.decode(&v).ok())).unwrap_or_default();
-        for (b, v) in secrets.boxes {
-            if let (Actor::PUBLIC, Ok(s)) = (b.actor, osis_crypto::open_public_box(&v)) {
+        for (b, v) in secrets.seals {
+            if let (Actor::PUBLIC, Ok(s)) = (b.actor, osis_crypto::open_public_seal(&v)) {
                 let s = self.secret(*s.expose(), What::Read(ReadKey::new(s.clone())));
                 self.steps.push(Step { needs: vec![], gives: vec![s], items: vec![] });
                 continue;
             }
             let to = keys.sealed_to.get(&b).cloned().unwrap_or_default();
-            self.shut.push((Shut::Box(Arc::new((on, b.key, b.actor, to)), v, vec![]), 0));
+            self.shut.push((Shut::Seal(Arc::new((on, b.key, b.actor, to)), v, vec![]), 0));
         }
         self.shut.extend(secrets.history.into_iter().map(|(k, h)| (Shut::History(on, k, h), 0)));
     }
@@ -356,10 +356,10 @@ impl Ears {
                 let items = c.parts.iter().map(|p| Item::Part(id, p.ai)).filter(|x| self.origins.contains_key(x)).collect();
                 self.steps.push(Step { needs: vec![*blob, i], gives: vec![], items });
             }
-            Shut::Box(slot, v, outer) => {
+            Shut::Seal(slot, v, outer) => {
                 let (thing, key, actor, to) = &**slot;
                 let to: Vec<KeyId> = to.iter().copied().collect();
-                let ad = BoxSlot { thing, key, actor, to: &to }.ad();
+                let ad = SealSlot { thing, key, actor, to: &to }.ad();
                 let Some(Value::Bytes(bytes)) = osis_crypto::sealed_bytes(v).ok().map(Value::Bytes) else { return true };
                 // the keys it says it is sealed to first: a try is slow, and they are right but where somebody lied
                 let said = to.iter().filter_map(|k| self.publics.get(self.kems.get(k)?)).copied();
@@ -371,12 +371,12 @@ impl Ears {
                         let s = self.secret(s, What::Read(ReadKey::new(Secret32::from_bytes(s))));
                         self.steps.push(Step { needs, gives: vec![s], items: vec![] });
                     }
-                    Err(_) => self.shut.extend(osis_base::decode(&payload, &osis_base::Limits::DEFAULT).ok().map(|v| (Shut::Box(slot.clone(), v, needs), 0))),
+                    Err(_) => self.shut.extend(osis_base::decode(&payload, &osis_base::Limits::DEFAULT).ok().map(|v| (Shut::Seal(slot.clone(), v, needs), 0))),
                 }
             }
             Shut::History(t, at, h) => {
-                let n = h.boxed.len().saturating_sub(osis_crypto::aead::TAG_LEN) / 64;
-                let Some((i, found)) = (tried..known).find_map(|i| Some((i, osis_crypto::open_history(t, at, &self.secrets[i].0, &h.nonce, n, &h.boxed).ok()?))) else { return false };
+                let n = h.sealed.len().saturating_sub(osis_crypto::aead::TAG_LEN) / 64;
+                let Some((i, found)) = (tried..known).find_map(|i| Some((i, osis_crypto::open_history(t, at, &self.secrets[i].0, &h.nonce, n, &h.sealed).ok()?))) else { return false };
                 let gives = found.into_iter().map(|(_, s)| self.secret(*s.expose(), What::Read(ReadKey::new(s.clone())))).collect();
                 self.steps.push(Step { needs: vec![i], gives, items: vec![] });
             }

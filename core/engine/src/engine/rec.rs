@@ -230,7 +230,7 @@ impl Rec for Role {
         Role::from_value(v).ok()
     }
 }
-impl Rec for osis_schema::core_types::BoxKey {
+impl Rec for osis_schema::core_types::SealId {
     fn to(&self) -> Value {
         self.to_value()
     }

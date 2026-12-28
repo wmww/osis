@@ -35,7 +35,7 @@ pub const PREFIX: &str = "osis v1 ";
 /// A key actor's signing key and KEM key pair from its seed, and any KEM key pair (spec/crypto.md §3).
 pub const SIGN: &str = "sign";
 pub const KEM: &str = "kem";
-/// The secret a read key's actor key comes from.
+/// The secret a read key's sealing key comes from.
 pub const ACTOR_KEM: &str = "actor kem";
 /// What a read key is known by in its record.
 pub const KEY_CHECK: &str = "key check";

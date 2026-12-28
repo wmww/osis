@@ -78,7 +78,7 @@ pub(crate) fn ak(s: &str) -> Result<Ak> {
 /// (`grants::reset_current`, spec/permissions.md §2.1).
 pub(crate) fn put_grant(m: &mut Mutation, target: Tid, actor: impl Into<Actor>, e: &ct::Grant) -> Result<()> {
     let actor = actor.into();
-    let path = vec![PathSeg::Key(crate::apply::validity::actor_key(&actor))];
+    let path = vec![PathSeg::Key(crate::apply::validity::entry_key(&actor))];
     m.op(target, &ct::ROLES, PathOp { path, op: Op::Put(e.to_value()) })?;
     Ok(())
 }
@@ -114,7 +114,7 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
 
 impl Engine {
     /// Holds the key actor of a link's seed until `drop_link`: the node acts by it (`Mutation::sign_as`)
-    /// and opens what is boxed to it.
+    /// and opens what is sealed to it.
     pub fn hold_link(&mut self, seed: &Secret32) -> Result<KeyActorId> {
         let a = Arc::new(KeyActor::from_seed(seed));
         let l = a.id();
@@ -174,7 +174,7 @@ impl Engine {
         })
     }
 
-    /// Holds key actor `l` exactly while `hold_link` or a followed link names it; what is boxed to it
+    /// Holds key actor `l` exactly while `hold_link` or a followed link names it; what is sealed to it
     /// opens at the transaction's end.
     fn settle_actor(&mut self, l: &KeyActorId) -> Result<()> {
         let want = self.core.flows.held.get(l).or_else(|| self.core.followed.key_actor(l)).cloned();

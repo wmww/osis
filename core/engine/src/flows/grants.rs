@@ -1,9 +1,9 @@
 //! Grant writes (spec/permissions.md §2, spec/keys.md §5-§8, spec/validity.md §1.7 Words): grants with the
-//! grantee's boxes, changes, removals and lowerings with the target's rotation, may-grant grants
+//! grantee's seals, changes, removals and lowerings with the target's rotation, may-grant grants
 //! and self-removals, and the list a lowering carries.
 
 use super::{Done, now_ts, put_grant};
-use crate::apply::validity::{actor_key, perm_grant};
+use crate::apply::validity::{entry_key, perm_grant};
 use crate::engine::{Engine, State, Tx};
 use crate::error::{Error, Result};
 use crate::keys::act::{self, KeyWrite};
@@ -57,14 +57,14 @@ pub enum History {
     None,
 }
 
-/// Whether `g` is a grant of read or above: whom keys are boxed to
+/// Whether `g` is a grant of read or above: whom keys are sealed to
 /// (spec/keys.md §4).
 fn reads(g: Option<&PermGrant>) -> bool {
     g.is_some_and(|g| g.role >= Role::Read)
 }
 
 /// A grant of `grant` to `actor` on `target`, or a raise of it, signed as `author` (none: the node
-/// thing), with its boxes at every tip this node holds (spec/keys.md §6). An admin's, or a may-grant
+/// thing), with its seals at every tip this node holds (spec/keys.md §6). An admin's, or a may-grant
 /// grant where the path gives that (spec/permissions.md §2.3). `frontier`: the list a grant that audits
 /// carries.
 pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, frontier: Option<osis_perm::Frontier>, history: History) -> Result<Done> {
@@ -122,7 +122,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
             if let Some(a) = tx.core.derives_from(&target).filter(|a| Actor::Thing(*a) != actor) {
                 w.freeze(tx, &a)?;
             }
-            // an actor with keys not held here would be boxed nowhere (spec/permissions.md §2.4)
+            // an actor with keys not held here would get no seal (spec/permissions.md §2.4)
             if let Actor::Thing(x) = actor
                 && !actor_keys_held(&tx.core.st, &x)
             {
@@ -130,7 +130,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
             }
             match history {
                 History::None => grant.floor = Some(w.rotate(tx, true)?),
-                History::All => w.box_at(tx, &actor)?,
+                History::All => w.seal_at_tips(tx, &actor)?,
             }
             Some(w)
         }
@@ -161,7 +161,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
     Ok(done)
 }
 
-/// Whether the keys `m` is boxed with are held: the public's are none.
+/// Whether the keys a seal to `m` is made with are held: the public's are none.
 pub(crate) fn actor_keys_held(st: &State, m: &Tid) -> bool {
     m.is_public() || !st.thing_keys(m).current().is_empty()
 }
@@ -179,7 +179,7 @@ fn author_floor(core: &State, who: &Actor, target: &Tid) -> u64 {
 /// one entry per actor.
 fn current_entry(tx: &mut Tx<'_>, target: &Tid, actor: &Actor) -> Result<Option<(osis_crdt::Dot, osis_base::Value)>> {
     let Some(c) = tx.core.timelines().get(target).and_then(|tl| tl.in_force(actor, target)) else { return Ok(None) };
-    Ok(crate::apply::validity::entry_made(tx, &c, actor)?.map(|d| (d, actor_key(actor))))
+    Ok(crate::apply::validity::entry_made(tx, &c, actor)?.map(|d| (d, entry_key(actor))))
 }
 
 /// Resets `actor`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2.1):
@@ -198,7 +198,7 @@ pub(crate) fn reset_current(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, acto
 pub(crate) fn removal(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<()> {
     let actor = actor.into();
     if !reset_current(tx, m, target, actor)? {
-        m.fresh_resets.entry((target, super::ak("roles.0")?)).or_default().push(actor_key(&actor));
+        m.fresh_resets.entry((target, super::ak("roles.0")?)).or_default().push(entry_key(&actor));
     }
     Ok(())
 }
@@ -238,8 +238,8 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lo
 fn rotation(tx: &mut Tx<'_>, target: Tid, gone: &BTreeSet<Actor>) -> Result<Option<KeyWrite>> {
     let readers = tx.core.key_readers(&target);
     let mint = tx.core.mint_admin(&target).map(Actor::Thing);
-    let boxed = tx.core.derives_from(&target).is_none() || mint.is_some_and(|m| gone.contains(&m));
-    if !boxed || !tx.core.writes_keys(&target) || !gone.iter().any(|a| readers.contains_key(a)) {
+    let sealed = tx.core.derives_from(&target).is_none() || mint.is_some_and(|m| gone.contains(&m));
+    if !sealed || !tx.core.writes_keys(&target) || !gone.iter().any(|a| readers.contains_key(a)) {
         return Ok(None);
     }
     let mut w = KeyWrite::new(&tx.core.st, target, |r| r.retain(|a, _| !gone.contains(a)));

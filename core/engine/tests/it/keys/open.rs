@@ -121,7 +121,7 @@ fn what_a_permissions_unit_holds() {
             let h = w.nodes[0].engine.header(&c).unwrap();
             assert!(e.parts.iter().all(|ai| h.aspects[*ai].ak.as_str() != "secrets.0"));
             let made = w.nodes[0].engine.seal_entry(&u, &e, &[], &mut w.rng).unwrap().unwrap();
-            // the blob, which anyone opens, holds no part but the entry's: no box
+            // the blob, which anyone opens, holds no part but the entry's: no seal
             let osis_blob::Wrap::Open(wrap) = made.wrap else { panic!("{:?}", made.wrap) };
             let (_, plain) = osis_blob::open(&made.bytes, &osis_crypto::read_open_wrap(&wrap).unwrap().0).unwrap();
             assert_eq!(osis_commit::Envelope::decode(&plain).unwrap().ais().into_iter().collect::<BTreeSet<_>>(), e.parts.iter().copied().collect());
@@ -500,8 +500,8 @@ fn a_derived_key_recorded_beside_a_grant() {
     let counts = |i: usize| w.nodes[i].engine.key_counts(&d, recorded.first().unwrap());
     assert!(!recorded.is_empty() && counts(0) && counts(4));
     assert_eq!(w.keys_at(4, "d"), w.keys_at(0, "d"));
-    // whom the reader granted is boxed at d's own key, and reads what was written before
-    assert_eq!(w.nodes[0].engine.boxes_owed(&d), 0);
+    // whom the reader granted has a seal of d's own key, and reads what was written before
+    assert_eq!(w.nodes[0].engine.seals_owed(&d), 0);
     w.writes(0, "d", "after").unwrap();
     w.tell();
     assert!(w.hears(5, &before) && w.reads(5, "d").as_deref() == Some("after"));

@@ -132,7 +132,7 @@ fn tree<K, V>(m: &BTreeMap<K, V>) -> usize {
     nodes(m.len(), size_of::<K>() + size_of::<V>())
 }
 
-fn boxed(f: &Option<Box<Fragment>>) -> usize {
+fn on_heap(f: &Option<Box<Fragment>>) -> usize {
     f.as_deref().map_or(0, |f| size_of::<Fragment>() + f.approx_bytes())
 }
 
@@ -151,7 +151,7 @@ fn value_bytes(v: &Value) -> usize {
 }
 
 impl Fragment {
-    /// A rough size in bytes of what the fragment owns on the heap (tree nodes, boxes, stamps'
+    /// A rough size in bytes of what the fragment owns on the heap (tree nodes, fragments, stamps'
     /// and values' contents; not its own `size_of`), for memory bounds: O(fragment), far cheaper
     /// than encoding it, and within a small factor of the allocations.
     pub fn approx_bytes(&self) -> usize {
@@ -159,12 +159,12 @@ impl Fragment {
         let reg = |r: &crate::fragment::Register| opt_stamp(&r.reset) + r.write.as_ref().map_or(0, |w| STAMP + value_bytes(&w.value));
         match self {
             Fragment::Register(r) => reg(r),
-            Fragment::Bag(Bag { meta, elems, .. }) | Fragment::Set(crate::fragment::Set { meta, elems }) => meta_bytes(meta) + tree(elems) + elems.values().map(|e| opt_stamp(&e.reset) + boxed(&e.frag)).sum::<usize>(),
+            Fragment::Bag(Bag { meta, elems, .. }) | Fragment::Set(crate::fragment::Set { meta, elems }) => meta_bytes(meta) + tree(elems) + elems.values().map(|e| opt_stamp(&e.reset) + on_heap(&e.frag)).sum::<usize>(),
             Fragment::Struct(Struct { meta, fields }) => meta_bytes(meta) + tree(fields) + fields.values().map(Fragment::approx_bytes).sum::<usize>(),
             Fragment::Enum(Enum { meta, case, payloads }) => meta_bytes(meta) + case.as_ref().map_or(0, |_| STAMP) + tree(payloads) + payloads.values().map(Fragment::approx_bytes).sum::<usize>(),
             Fragment::Map(m) => {
                 let index = tree(&m.keys) + m.keys.iter().map(|(k, ds)| value_bytes(k) + nodes(ds.len(), size_of::<Eid>()) + ds.iter().filter_map(Eid::key).map(value_bytes).sum::<usize>()).sum::<usize>();
-                meta_bytes(&m.meta) + tree(&m.entries) + index + m.entries.iter().map(|(id, e)| opt_stamp(&e.reset) + opt_stamp(&e.created) + id.key().map_or(0, value_bytes) + boxed(&e.frag)).sum::<usize>()
+                meta_bytes(&m.meta) + tree(&m.entries) + index + m.entries.iter().map(|(id, e)| opt_stamp(&e.reset) + opt_stamp(&e.created) + id.key().map_or(0, value_bytes) + on_heap(&e.frag)).sum::<usize>()
             }
             Fragment::Seq(s) => {
                 meta_bytes(&s.meta)

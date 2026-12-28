@@ -7,7 +7,7 @@
 //! Mapping: string, text, markdown → `String`; blob → `Vec<u8>`; int, timestamp, duration,
 //! date, localtime → `i64`; float → `Float` (bit pattern, so every generated type is `Ord`); strong, weak, ref → `Strong`, `Weak`, `Ref`;
 //! any → `Value`; option → `Option`; list, set, map → `Vec`, `BTreeSet`, `BTreeMap`; wrappers →
-//! their inner type; a recursive type outside a collection is boxed. Inline structs and enums
+//! their inner type; a recursive type outside a collection is a `Box`. Inline structs and enums
 //! are named after their position (`NoteTyping`, `BoxSealed`).
 
 use crate::error::Error;

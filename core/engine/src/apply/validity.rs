@@ -60,7 +60,7 @@ pub(crate) fn holder_of(k: &Value) -> Option<Actor> {
 }
 
 /// The `roles.0` entry key naming `h`.
-pub(crate) fn actor_key(h: &Actor) -> Value {
+pub(crate) fn entry_key(h: &Actor) -> Value {
     osis_schema::Codec::to_value(h)
 }
 
@@ -502,11 +502,11 @@ pub(crate) fn unmaking(core: &State, id: &CommitId, a: &osis_commit::AspectEntry
     a.ak.as_str() == osis_commit::retention::ACTOR && core.ix.said.get(id).is_some_and(|p| p.actor == Some(false))
 }
 
-/// The deltas of commit `id` as they are judged in `tl` read as `side`: what adds boxes for the grants beside it alone needs
+/// The deltas of commit `id` as they are judged in `tl` read as `side`: what adds seals for the grants beside it alone needs
 /// read where those apply (spec/keys.md §1 Who adds).
 pub(crate) fn judged_by(core: &State, tl: &osis_perm::Timeline, side: Side, id: &CommitId, h: &Header, view: &View) -> osis_perm::paths::Commit {
     let mut c = read(core, id, h, view, false).deltas();
-    if core.boxes_its_grants(tl, side, id) {
+    if core.seals_its_grants(tl, side, id) {
         for p in &mut c.parts {
             if let PartKind::Delta(d) = &mut p.kind && crate::keys::only_added(d.aspect.as_str()) {
                 d.needs = Role::Read;

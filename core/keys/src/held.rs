@@ -15,7 +15,7 @@ pub struct Record {
     pub floor: u64,
     /// Whether it is a derived key's (spec/keys.md §2 Freezing).
     pub derived: bool,
-    /// The key's public half, which other things' keys are boxed with.
+    /// The key's public half, which other things' keys are sealed to it with.
     pub kem: KemKey,
     /// The role commits holding it that make it count: a copy in one that does not takes nothing from it.
     pub commits: BTreeSet<CommitId>,
@@ -25,11 +25,11 @@ pub struct Record {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThingKeys {
     /// Every key a held commit's header supersedes: kept for good, so a key is known to be old by it
-    /// however few records are left. And each that counts again once its boxes went as spent (spec/keys.md §9).
+    /// however few records are left. And each that counts again once its seals went as spent (spec/keys.md §9).
     pub superseded: BTreeSet<KeyId>,
     pub records: BTreeMap<KeyId, Record>,
-    /// Per key, each box that is there: its actor and, for a thing actor, the keys of it that it is sealed to.
-    pub boxes: BTreeMap<KeyId, BTreeSet<Box>>,
+    /// Per key, each seal that is there: its actor and, for a thing actor, the keys of it that it is sealed to.
+    pub seals: BTreeMap<KeyId, BTreeSet<SealedTo>>,
     /// Per key, the earlier ones whose secrets its history entries that are there hold.
     pub carries: BTreeMap<KeyId, BTreeSet<KeyId>>,
     /// The keys with a held record that neither count nor fail (spec/keys.md §1 Frozen).
@@ -38,16 +38,16 @@ pub struct ThingKeys {
     pub failed: BTreeMap<KeyId, Record>,
     /// The role commits whose record of a key does not make it count, each with whether the key is a derived one's.
     pub failing: BTreeMap<CommitId, bool>,
-    /// Per key, the boxes its own commit or a valid part names that are not there: at a key that does not count, or
+    /// Per key, the seals its own commit or a valid part names that are not there: at a key that does not count, or
     /// sealed to one.
-    pub unsound: BTreeMap<KeyId, BTreeSet<Box>>,
+    pub unsound: BTreeMap<KeyId, BTreeSet<SealedTo>>,
     /// Of the failed keys, those a held section names; at a node that does not read the thing, and so sees no
     /// section's key, all of them.
     pub named: BTreeSet<KeyId>,
 }
 
-/// A box: its actor and, for a thing actor, the keys of it that it is sealed to.
-pub type Box = (Actor, BTreeSet<KeyId>);
+/// A seal: its actor and, for a thing actor, the keys of it that it is sealed to.
+pub type SealedTo = (Actor, BTreeSet<KeyId>);
 
 /// What a node holds of every thing whose keys a judgement may reach.
 pub type World = BTreeMap<Tid, Arc<ThingKeys>>;
@@ -58,7 +58,7 @@ impl ThingKeys {
     pub fn add(&mut self, said: &Said, counts: Counts, key: impl Fn(&Tid, &KeyId) -> Counts) {
         if counts == Counts::Yes {
             self.superseded.extend(&said.supersedes);
-            // Invariant: nobody writes under a key whom it is boxed to is not known of
+            // Invariant: nobody writes under a key whom it is sealed to is not known of
             if said.gone {
                 self.superseded.extend(said.records.keys());
             }
@@ -67,9 +67,9 @@ impl ThingKeys {
             }
         }
         let valid = said.own == Counts::Yes;
-        for b in said.boxes.iter().filter(|b| !b.untrue && (valid || said.records.contains_key(&b.key))) {
+        for b in said.seals.iter().filter(|b| !b.untrue && (valid || said.records.contains_key(&b.key))) {
             let there = valid && b.actor.thing().is_none_or(|m| b.to.iter().all(|k| key(&m, k) == Counts::Yes));
-            let of = if there { &mut self.boxes } else { &mut self.unsound };
+            let of = if there { &mut self.seals } else { &mut self.unsound };
             of.entry(b.key).or_default().insert((b.actor, b.to.clone()));
         }
         for (k, c) in said.carries.iter().filter(|_| valid) {
@@ -116,7 +116,7 @@ impl ThingKeys {
     }
 
     /// Whether the node holds a record of `k`, that counts or not, or a word of a later key on it: else it knows `k` by
-    /// boxes and entries alone.
+    /// seals and entries alone.
     pub fn heard_of(&self, k: &KeyId) -> bool {
         self.records.contains_key(k) || self.failed.contains_key(k) || self.frozen.contains(k) || self.superseded.contains(k) || self.carries.values().any(|c| c.contains(k))
     }
@@ -125,7 +125,7 @@ impl ThingKeys {
         self.carries.get(k).is_some_and(|c| c.contains(earlier))
     }
 
-    /// The keys actors are boxed at, for what was written under them to stay in reach (spec/keys.md §9): the current
+    /// The keys sealed to actors, for what was written under them to stay in reach (spec/keys.md §9): the current
     /// ones, and each superseded one no tip above it carries.
     pub fn tips(&self) -> BTreeSet<KeyId> {
         let mut tips = self.current();
@@ -140,12 +140,12 @@ impl ThingKeys {
         tips
     }
 
-    /// Whether `actor` has its box at tip `k` (spec/keys.md §9). Invariant: at one that is not current any box counts,
-    /// also one that is not there: what it is sealed to may be held back with a removal, and a second box would hand the
+    /// Whether `actor` has its seal at tip `k` (spec/keys.md §9). Invariant: at one that is not current any seal counts,
+    /// also one that is not there: what it is sealed to may be held back with a removal, and a second seal would hand the
     /// key to whom it removed.
-    pub fn boxed(&self, k: &KeyId, actor: &Actor) -> bool {
-        let has = |of: &BTreeMap<KeyId, BTreeSet<Box>>| of.get(k).is_some_and(|b| b.iter().any(|(a, _)| a == actor));
-        has(&self.boxes) || !self.current().contains(k) && has(&self.unsound)
+    pub fn sealed(&self, k: &KeyId, actor: &Actor) -> bool {
+        let has = |of: &BTreeMap<KeyId, BTreeSet<SealedTo>>| of.get(k).is_some_and(|b| b.iter().any(|(a, _)| a == actor));
+        has(&self.seals) || !self.current().contains(k) && has(&self.unsound)
     }
 
     /// The keys of its own that are unspent whatever others are sealed to: the tips, the frozen ones, and those that
@@ -166,7 +166,7 @@ impl ThingKeys {
 }
 
 /// Whether the current keys of thing `m` lead back to a key of `x` in `old` (spec/keys.md §6): by steps
-/// from a key to the keys its boxes are sealed to. Whoever opens such a key opens `m`'s.
+/// from a key to the keys its seals are sealed to. Whoever opens such a key opens `m`'s.
 pub fn leads_back(world: &World, m: &Tid, x: &Tid, old: impl Fn(&KeyId) -> bool) -> bool {
     let mut seen: BTreeSet<(Tid, KeyId)> = BTreeSet::new();
     let mut go: Vec<(Tid, KeyId)> = world.get(m).into_iter().flat_map(|t| t.current()).map(|k| (*m, k)).collect();
@@ -177,7 +177,7 @@ pub fn leads_back(world: &World, m: &Tid, x: &Tid, old: impl Fn(&KeyId) -> bool)
         if !seen.insert((t, k)) {
             continue;
         }
-        for (actor, to) in world.get(&t).and_then(|t| t.boxes.get(&k)).into_iter().flatten() {
+        for (actor, to) in world.get(&t).and_then(|t| t.seals.get(&k)).into_iter().flatten() {
             if let Actor::Thing(a) = actor {
                 go.extend(to.iter().map(|k| (*a, *k)));
             }
@@ -186,7 +186,7 @@ pub fn leads_back(world: &World, m: &Tid, x: &Tid, old: impl Fn(&KeyId) -> bool)
     false
 }
 
-/// What is kept of keys (spec/keys.md §9): the tips and what may yet be needed of the others, and every key a box at an
+/// What is kept of keys (spec/keys.md §9): the tips and what may yet be needed of the others, and every key a seal at an
 /// unspent key is sealed to. All else a later key carries or nothing needs, so a thing's keys grow with its rotations
 /// alone.
 pub fn unspent(world: &World) -> BTreeMap<Tid, BTreeSet<KeyId>> {
@@ -196,7 +196,7 @@ pub fn unspent(world: &World) -> BTreeMap<Tid, BTreeSet<KeyId>> {
         if !out.entry(t).or_default().insert(k) {
             continue;
         }
-        for (actor, to) in world.get(&t).into_iter().flat_map(|t| [&t.boxes, &t.unsound]).filter_map(|b| b.get(&k)).flatten() {
+        for (actor, to) in world.get(&t).into_iter().flat_map(|t| [&t.seals, &t.unsound]).filter_map(|b| b.get(&k)).flatten() {
             if let Actor::Thing(a) = actor {
                 go.extend(to.iter().filter(|k| world.get(a).is_some_and(|w| w.records.contains_key(k) || w.failed.contains_key(k))).map(|k| (*a, *k)));
             }

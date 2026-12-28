@@ -232,7 +232,7 @@ impl Engine {
     }
 
     /// Held role commits `seeds` of a thing as another is shown them: each after the role commits it names, as copies
-    /// without boxes, with what they link, and the thing's record.
+    /// without seals, with what they link, and the thing's record.
     ///
     /// Invariant: nothing stamped after the last of `seeds`: a commit names none stamped after it.
     pub fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Result<Certificates> {

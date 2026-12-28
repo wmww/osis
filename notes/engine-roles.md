@@ -22,7 +22,7 @@ Rules: spec/permissions.md, spec/keys.md; why: notes/keys.md, notes/permissions.
 
 ## Writing
 - **Before encrypting** under a thing, the node makes the rotation that is due (`keys::act::ready`). Where it may not, the write is refused: another must act first. An ephemeral write does the same, as a durable commit ahead of it.
-- **At the end of a pass** it rotates the actors it writes, adds missing history entries, until nothing more is owed. A missing seal it adds at once, but in a loop (`State::boxes_owed`).
+- **At the end of a pass** it rotates the actors it writes, adds missing history entries, until nothing more is owed. A missing seal it adds at once, but in a loop (`State::seals_owed`).
 - **What a commit that seals names** (`State::names_below`): the newest role commits held of each thing that reads its own. One that pends for a name is noted with whom it gives a role (`Indexes::pend_gives`), as reach counts it: else who holds the thing never asks for the permissions unit that brings what is named.
 - A grant writes a new entry beside the reset of the last one, never into it: nested writes of two admins would combine.
 - **Vouches** are written at each input's end (notes/vouches.md). What fell to a revoke is one table over the held commits, and what is owed on each thing is followed, so a role, a key or a revoke arriving settles it again with no trigger kept.

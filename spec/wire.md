@@ -185,17 +185,17 @@ The pages of an element array, field map or root table (spec/crdt.md §8).
 
 ## 7. Key records and seals
 - A payload sealed to a public key (spec/crypto.md §1) is `ct_x (32) || ct_m (1088) || AEAD_K(nonce 24 zero bytes, AD, payload)`, held in a `sealed` value (§3).
-- **`keys.0`** (spec/keys.md §1): `struct { records 0: map<key_id, key_record>, sealed_to 1: map<box_key, set<key_id>>, carries 2: map<key_id, set<key_id>> }`, `key_id` a 32-byte blob, `box_key = struct { key 0: key_id, actor 1: any }`, `actor` as `roles.0` keys it (spec/data-model.md §9):
+- **`keys.0`** (spec/keys.md §1): `struct { records 0: map<key_id, key_record>, sealed_to 1: map<seal_id, set<key_id>>, carries 2: map<key_id, set<key_id>> }`, `key_id` a 32-byte blob, `seal_id = struct { key 0: key_id, actor 1: any }`, `actor` as `roles.0` keys it (spec/data-model.md §9):
   - `key_record = struct { suite 0: int, n 1: int, check 2: blob, kem 3: kem_key, floor 4: int, base 5: option<key_id> }`. `n` ≥ 1, `floor` ≤ `n`, `check` 32 bytes, `kem` valid (spec/crypto.md §1), a record with a `base` has `n` 1 and floor 0, and a part has at most one record without; else bad input.
   - `sealed_to`: per key sealed to a thing actor, the keys of that actor it is sealed to; empty, in a part writing a record without a `base`, for an actor that record's key leaves out as closed (spec/keys.md §6), to which nothing is sealed there.
   - `carries`: per key, the keys whose secrets the part's history entry at it holds.
 - **Key ID**: BLAKE3(check || rest), `rest` the BLAKE3 of canonical `[tid, key_record]`; of a derived key, recorded or not, of canonical `[tid, base]`.
-- **`secrets.0`** (spec/keys.md §3, §7): `struct { boxes 0: map<box_key, any>, history 1: map<key_id, history_box> }`.
-  - An entry of `boxes` seals the 32-byte read key, under AD = canonical `[tid, key_id, actor, [key_id*]]`, the list the keys `sealed_to` names for it, ascending (none for a key actor), by its actor:
+- **`secrets.0`** (spec/keys.md §3, §7): `struct { seals 0: map<seal_id, any>, history 1: map<key_id, history_entry> }`.
+  - An entry of `seals` seals the 32-byte read key, under AD = canonical `[tid, key_id, actor, [key_id*]]`, the list the keys `sealed_to` names for it, ascending (none for a key actor), by its actor:
     - to a key actor: a `sealed` of it to the actor's `kem`;
     - to a thing actor: the key sealed to the `kem` of the greatest key named in `sealed_to`, that `sealed` value's canonical bytes to the next lower one's, and so on to the least;
     - to the public: the read key itself, a 32-byte byte string.
-  - `history_box = struct { nonce 0: blob, roles 1: set<key_id>, box 2: blob }`, `nonce` 16 random bytes. `box` is XChaCha20-Poly1305 under `kdf("history", k, nonce)`, AEAD nonce 24 zero bytes, AD canonical `[tid, key_id]`, of `rest || secret`, 64 bytes, per key the part's `carries` names there, ascending by ID, then `rest || roles secret` per key `roles` names, ascending. One whose check and rest do not hash to the key's ID is no such key.
+  - `history_entry = struct { nonce 0: blob, roles 1: set<key_id>, sealed 2: blob }`, `nonce` 16 random bytes. `sealed` is XChaCha20-Poly1305 under `kdf("history", k, nonce)`, AEAD nonce 24 zero bytes, AD canonical `[tid, key_id]`, of `rest || secret`, 64 bytes, per key the part's `carries` names there, ascending by ID, then `rest || roles secret` per key `roles` names, ascending. One whose check and rest do not hash to the key's ID is no such key.
   - A part with a key sealed to a thing actor and no `sealed_to` for it, or a `sealed_to` that is not empty and no such seal in a role commit not stripped of its `secrets.0`, is bad input.
 - `suite` fields and suite bytes are 1, the only suite.
 

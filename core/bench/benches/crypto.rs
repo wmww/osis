@@ -1,4 +1,4 @@
-//! osis-crypto benches: sealed box seal/open and KEM keygen (spec/crypto.md §1, §3), blob
+//! osis-crypto benches: sealed payload seal/open and KEM keygen (spec/crypto.md §1, §3), blob
 //! encryption (spec/crypto.md §4), Ed25519 sign/verify (spec/crypto.md §2).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -9,9 +9,9 @@ fn main() {
     let mut rng = SeededRng::from_u64(1);
     let k = KemSecret::derive(&Secret32::from_bytes([1; 32]));
     let payload = [7u8; 64];
-    bench("crypto/sealed_box_seal", None, || seal(k.public(), b"ad", &payload, &mut rng).unwrap());
+    bench("crypto/sealed_payload_seal", None, || seal(k.public(), b"ad", &payload, &mut rng).unwrap());
     let sealed = seal(k.public(), b"ad", &payload, &mut rng).unwrap();
-    bench("crypto/sealed_box_open", None, || open_sealed(&k, b"ad", &sealed).unwrap());
+    bench("crypto/sealed_payload_open", None, || open_sealed(&k, b"ad", &sealed).unwrap());
     bench("crypto/kem_keygen", None, || KemSecret::derive(&Secret32::from_bytes([2; 32])));
 
     let data = vec![5u8; 1 << 20];

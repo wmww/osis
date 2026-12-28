@@ -162,21 +162,21 @@ impl Engine {
     }
 
     /// How this node stands to `t`'s keys: how many are current, how many of those it opens, whether it owes
-    /// a rotation, and how many boxes it may add.
+    /// a rotation, and how many seals it may add.
     #[doc(hidden)]
     pub fn keys_stand(&self, t: &Tid) -> (usize, usize, bool, usize) {
         self.judged(|st| {
             let now = st.thing_keys(t).current();
-            (now.len(), now.iter().filter(|k| st.read_key(t, k).is_some()).count(), st.writes_keys(t) && st.rotation_why(t).is_some(), st.boxes_missing(t).len())
+            (now.len(), now.iter().filter(|k| st.read_key(t, k).is_some()).count(), st.writes_keys(t) && st.rotation_why(t).is_some(), st.seals_missing(t).len())
         })
     }
 
-    /// Rotates `t` as a hostile writer would: the new key boxed to those of `boxed` alone.
+    /// Rotates `t` as a hostile writer would: the new key sealed to those of `sealed` alone.
     #[doc(hidden)]
-    pub fn rotate_boxing_only(&mut self, t: &Tid, boxed: &[osis_base::Actor]) -> Result<()> {
-        let (t, boxed) = (*t, boxed.to_vec());
+    pub fn rotate_sealing_only(&mut self, t: &Tid, sealed: &[osis_base::Actor]) -> Result<()> {
+        let (t, sealed) = (*t, sealed.to_vec());
         self.run(|tx| {
-            let mut w = crate::keys::act::KeyWrite::new(&tx.core.st, t, |r| r.retain(|a, _| boxed.contains(a)));
+            let mut w = crate::keys::act::KeyWrite::new(&tx.core.st, t, |r| r.retain(|a, _| sealed.contains(a)));
             w.rotate(tx, false)?;
             crate::keys::act::commit(tx, crate::Mutation::new(), w, &mut crate::flows::Done::default())
         })
@@ -258,10 +258,10 @@ impl Engine {
         self.run(|tx| crate::keys::act::rotate(tx, *t, &mut crate::flows::Done::default()))
     }
 
-    /// How many boxes are missing at `t`'s keys that this node may add.
+    /// How many seals are missing at `t`'s keys that this node may add.
     #[doc(hidden)]
-    pub fn boxes_owed(&self, t: &Tid) -> usize {
-        self.core.boxes_missing(t).len()
+    pub fn seals_owed(&self, t: &Tid) -> usize {
+        self.core.seals_missing(t).len()
     }
 
     /// Grants as thing `author`, by a key held for it (a link's), which no flow does with a grant of its choosing.
@@ -286,7 +286,7 @@ impl Engine {
         for (a, g) in grants {
             match g {
                 Some(g) => crate::flows::put_grant(&mut m, *t, *a, g)?,
-                None => m.dead_resets.entry((*t, crate::flows::ak("roles.0")?)).or_default().push((dot.clone(), crate::apply::validity::actor_key(a))),
+                None => m.dead_resets.entry((*t, crate::flows::ak("roles.0")?)).or_default().push((dot.clone(), crate::apply::validity::entry_key(a))),
             }
         }
         m.retains = retains.to_vec();

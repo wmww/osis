@@ -55,7 +55,7 @@ fn generated_types_round_trip_through_keys() {
 
 #[test]
 fn generated_meta_reads_schema_values() {
-    // The schema of schemas, generated, reads every schema value (recursive type_expr boxed).
+    // The schema of schemas, generated, reads every schema value (recursive type_expr in a `Box`).
     let v = core_schema().to_value();
     let s = meta::Schema::try_from(&v).unwrap();
     assert_eq!(s.revision, 1);

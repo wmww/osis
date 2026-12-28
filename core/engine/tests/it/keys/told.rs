@@ -58,7 +58,7 @@ fn who_has_not_heard_of_an_actors_new_key_waits_for_it() {
 fn sealed_to(w: &mut World, t: &str, to: &[&str]) {
     let actors: Vec<Actor> = to.iter().map(|a| w.actor(a)).collect();
     let tid = w.things[t];
-    w.nodes[0].engine.rotate_boxing_only(&tid, &actors).unwrap();
+    w.nodes[0].engine.rotate_sealing_only(&tid, &actors).unwrap();
     let before = w.made.len();
     w.note();
     let new = w.made.split_off(before);
@@ -107,12 +107,12 @@ fn a_missing_seal_in_a_loop_waits_for_the_pass() {
     for p in ps {
         let _ = w.serves(1, &p);
     }
-    assert!(w.nodes[1].engine.boxes_owed(&t) > 0);
+    assert!(w.nodes[1].engine.seals_owed(&t) > 0);
     w.gone.remove(&1);
     assert_eq!(w.note(), 0, "it waits");
     w.nodes[1].engine.close_pass(pass).unwrap();
     w.nodes[1].engine.passes_in_flight(&BTreeSet::new()).unwrap();
-    assert!(w.note() > 0 && w.nodes[1].engine.boxes_owed(&t) == 0);
+    assert!(w.note() > 0 && w.nodes[1].engine.seals_owed(&t) == 0);
 }
 
 /// The role commits #0 holds on `on`, those held back among them.

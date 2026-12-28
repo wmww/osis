@@ -143,7 +143,7 @@ fn names_every_id_in(of: impl Fn(&mut World, Tid, &mut Mutation)) {
 fn in_a_key() {
     names_every_id(Write, |w| {
         let all = ["#0", "H", "#3", "M"].map(|a| w.actor(a));
-        w.nodes[2].engine.rotate_boxing_only(&w.things["t"], &all).unwrap();
+        w.nodes[2].engine.rotate_sealing_only(&w.things["t"], &all).unwrap();
     });
 }
 

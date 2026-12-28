@@ -5,8 +5,8 @@
 //!   what of that this node found true opening it, and the secrets that gave. Nothing else about keys is
 //!   kept.
 //! - **Derived** (`read`): per thing, its keys as what counts leaves them, its roster as keys read it,
-//!   whether a rotation is due, what boxes and history are missing.
-//! - **Acts**: `open` opens what the boxes held give; `act` writes rotations, boxes and history, at a
+//!   whether a rotation is due, what seals and history are missing.
+//! - **Acts**: `open` opens what the seals held give; `act` writes rotations, seals and history, at a
 //!   call's own commit or at an input's end; `lost` drops what a lost role gave, and keeps copies.
 
 pub(crate) mod act;
@@ -23,7 +23,7 @@ use osis_crdt::{Encoding, Fragment, SlotRef};
 use osis_crypto::{ReadKey, Secret32};
 use osis_keys::Found;
 use osis_schema::{Codec, RawKey};
-use osis_schema::core_types::{self as ct, BoxKey, Keys, Secrets};
+use osis_schema::core_types::{self as ct, SealId, Keys, Secrets};
 use std::collections::BTreeSet;
 
 /// The aspects that are only added to (spec/keys.md §1): no state joins them, each part is read by
@@ -41,8 +41,8 @@ pub struct Part {
     pub thing: Tid,
     /// Its `keys.0`.
     pub keys: Keys,
-    /// The boxes of its `secrets.0`.
-    pub boxes: BTreeSet<BoxKey>,
+    /// The seals of its `secrets.0`.
+    pub seals: BTreeSet<SealId>,
     /// The keys its `secrets.0` has history entries at.
     pub history: BTreeSet<KeyId>,
     /// What its `actor.0` writes.
@@ -53,7 +53,7 @@ pub struct Part {
 
 impl Part {
     fn of(thing: Tid) -> Part {
-        Part { thing, keys: Keys::default(), boxes: BTreeSet::new(), history: BTreeSet::new(), actor: None, against: None }
+        Part { thing, keys: Keys::default(), seals: BTreeSet::new(), history: BTreeSet::new(), actor: None, against: None }
     }
     /// What the parts `bodies` (by AK) of a role commit on `thing` say.
     pub(crate) fn said(thing: Tid, bodies: &[(&str, &Fragment)]) -> Part {
@@ -65,7 +65,7 @@ impl Part {
                 "keys.0" => self.keys = keys_body(f).unwrap_or_default(),
                 "secrets.0" => {
                     let s = secrets_body(f).unwrap_or_default();
-                    (self.boxes, self.history) = (s.boxes.into_keys().collect(), s.history.into_keys().collect());
+                    (self.seals, self.history) = (s.seals.into_keys().collect(), s.history.into_keys().collect());
                 }
                 "actor.0" => self.actor = f.read().and_then(|v| ct::ACTOR.decode(&v).ok()),
                 "vouches.0" => self.against = vouch_body(f),
@@ -76,22 +76,22 @@ impl Part {
     }
     /// The keys it writes at.
     pub(crate) fn at(&self) -> BTreeSet<KeyId> {
-        self.keys.records.keys().chain(self.boxes.iter().map(|b| &b.key)).chain(&self.history).chain(self.keys.sealed_to.keys().map(|b| &b.key)).copied().collect()
+        self.keys.records.keys().chain(self.seals.iter().map(|b| &b.key)).chain(&self.history).chain(self.keys.sealed_to.keys().map(|b| &b.key)).copied().collect()
     }
     /// Whether it says anything of keys.
     pub(crate) fn keyed(&self) -> bool {
-        self.keys != Keys::default() || !self.boxes.is_empty() || !self.history.is_empty()
+        self.keys != Keys::default() || !self.seals.is_empty() || !self.history.is_empty()
     }
 }
 
 impl Rec for Part {
     fn to(&self) -> Value {
-        Value::List(vec![self.thing.to(), self.keys.to_value(), self.boxes.to_value(), self.history.to_value(), self.actor.to_value(), self.against.to()])
+        Value::List(vec![self.thing.to(), self.keys.to_value(), self.seals.to_value(), self.history.to_value(), self.actor.to_value(), self.against.to()])
     }
     fn from(v: &Value) -> Option<Part> {
         let Value::List(x) = v else { return None };
-        let [thing, keys, boxes, history, actor, against] = x.as_slice() else { return None };
-        Some(Part { thing: Rec::from(thing)?, keys: Keys::from_value(keys).ok()?, boxes: Codec::from_value(boxes).ok()?, history: Codec::from_value(history).ok()?, actor: Codec::from_value(actor).ok()?, against: Rec::from(against)? })
+        let [thing, keys, seals, history, actor, against] = x.as_slice() else { return None };
+        Some(Part { thing: Rec::from(thing)?, keys: Keys::from_value(keys).ok()?, seals: Codec::from_value(seals).ok()?, history: Codec::from_value(history).ok()?, actor: Codec::from_value(actor).ok()?, against: Rec::from(against)? })
     }
 }
 
@@ -132,7 +132,7 @@ pub(crate) fn keys_body(f: &Fragment) -> Option<Keys> {
 
 /// A `secrets.0` delta as what it adds; `None`: bad input.
 pub(crate) fn secrets_body(f: &Fragment) -> Option<Secrets> {
-    ct::SECRETS.decode(&added(f)?).ok().filter(|s| !s.boxes.is_empty() || !s.history.is_empty())
+    ct::SECRETS.decode(&added(f)?).ok().filter(|s| !s.seals.is_empty() || !s.history.is_empty())
 }
 
 /// The one commit ID a `vouches.0` delta adds; `None`: bad input.
@@ -175,7 +175,7 @@ pub(crate) fn forget_part(ix: &mut Indexes, id: &CommitId, ak: &str) {
     let Some(mut p) = ix.said.get(id).cloned() else { return };
     match ak {
         "keys.0" => p.keys = Keys::default(),
-        "secrets.0" => (p.boxes, p.history) = Default::default(),
+        "secrets.0" => (p.seals, p.history) = Default::default(),
         "actor.0" => p.actor = None,
         "vouches.0" => p.against = None,
         _ => return,
@@ -193,18 +193,18 @@ pub(crate) fn forget_commit(ix: &mut Indexes, id: &CommitId) {
     ix.found.take(Founds(()), id);
 }
 
-/// What this node found of the boxes and history entries of each held role commit it opened any of
+/// What this node found of the seals and history entries of each held role commit it opened any of
 /// (`osis_keys::Found`): each is opened once.
 pub struct Founds(());
 
 impl Rec for Found {
     fn to(&self) -> Value {
-        Value::List(vec![self.boxes.to_value(), self.history.to_value()])
+        Value::List(vec![self.seals.to_value(), self.history.to_value()])
     }
     fn from(v: &Value) -> Option<Found> {
         let Value::List(x) = v else { return None };
-        let [boxes, history] = x.as_slice() else { return None };
-        Some(Found { boxes: Codec::from_value(boxes).ok()?, history: Codec::from_value(history).ok()? })
+        let [seals, history] = x.as_slice() else { return None };
+        Some(Found { seals: Codec::from_value(seals).ok()?, history: Codec::from_value(history).ok()? })
     }
 }
 

@@ -2,7 +2,7 @@
 //! Each weaker rule must break the invariant it is named for.
 
 use super::{commit, key, of, person, thing, tid};
-use crate::{BoxOf, Counts, Heard, Readers, Record, RoleLog, Roster, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
+use crate::{SealOf, Counts, Heard, Readers, Record, RoleLog, Roster, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
 use osis_base::{Actor, CommitId, KeyId};
 use osis_schema::core_types::KemKey;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -33,7 +33,7 @@ enum Rule {
     Built,
     /// Seals an actor whatever its keys lead back to.
     Naive,
-    /// Looks one box deep only.
+    /// Looks one seal deep only.
     OneDeep,
     /// Seals to one current key of an actor, where it has several.
     Single,
@@ -68,13 +68,13 @@ struct Case {
 
 const P: Actor = Actor::Key(osis_base::KeyActorId([99; 32]));
 
-/// A role commit: a key of `x` and what it supersedes, or boxes added there; the removal of P.
+/// A role commit: a key of `x` and what it supersedes, or seals added there; the removal of P.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct Commit {
     x: u8,
     by: usize,
     made: Option<(u64, BTreeSet<KeyId>)>,
-    boxes: Vec<Seal>,
+    seals: Vec<Seal>,
     removes: bool,
     /// Made by a writer that held the removal, or over an actor's key so made.
     safe: bool,
@@ -117,18 +117,18 @@ impl Case {
                 t.records.insert(key(i), record(*n, i));
                 t.superseded.extend(supersedes);
             }
-            for b in &c.boxes {
-                t.boxes.entry(b.key).or_default().insert((b.actor, b.to.clone()));
+            for b in &c.seals {
+                t.seals.entry(b.key).or_default().insert((b.actor, b.to.clone()));
             }
         }
         w
     }
-    /// What `who` opens by the boxes of the commits `knows`, and node `node` by the keys it made.
+    /// What `who` opens by the seals of the commits `knows`, and node `node` by the keys it made.
     fn opens(&self, s: &State, knows: u32, who: &Actor, node: Option<usize>) -> BTreeSet<KeyId> {
         let mut open: BTreeSet<KeyId> = s.known(knows).filter(|(_, c)| c.made.is_some() && Some(c.by) == node).map(|(i, _)| key(i)).collect();
         loop {
             let before = open.len();
-            for b in s.known(knows).flat_map(|(_, c)| &c.boxes) {
+            for b in s.known(knows).flat_map(|(_, c)| &c.seals) {
                 if b.actor == *who || !b.to.is_empty() && b.to.is_subset(&open) {
                     open.insert(b.key);
                 }
@@ -142,23 +142,23 @@ impl Case {
         s.known(knows).any(|(_, c)| c.removes)
     }
 
-    /// What rotating `x` would box, under the case's rule: each choice it leaves.
+    /// Whom rotating `x` would seal to, under the case's rule: each choice it leaves.
     fn planned(&self, w: &World, x: u8, gone: bool) -> Vec<Vec<(Actor, BTreeSet<KeyId>)>> {
         let readers = self.readers(x, gone);
-        let mut boxes = plan(w, &tid(x), &readers, false).boxes;
+        let mut seals = plan(w, &tid(x), &readers, false).seals;
         for a in readers.keys() {
-            let Some(m) = a.thing().filter(|_| !boxes.iter().any(|b| b.0 == *a)) else { continue };
+            let Some(m) = a.thing().filter(|_| !seals.iter().any(|b| b.0 == *a)) else { continue };
             let current = w[&m].current();
-            let one_back = |k: &KeyId| w[&m].boxes.get(k).is_some_and(|b| b.iter().any(|(a, _)| *a == thing(x)));
+            let one_back = |k: &KeyId| w[&m].seals.get(k).is_some_and(|b| b.iter().any(|(a, _)| *a == thing(x)));
             if self.rule == Rule::Naive || self.rule == Rule::OneDeep && !current.iter().any(one_back) {
-                boxes.push((*a, current));
+                seals.push((*a, current));
             }
         }
         if self.rule != Rule::Single {
-            return vec![boxes];
+            return vec![seals];
         }
         let mut out = vec![Vec::new()];
-        for (a, to) in boxes {
+        for (a, to) in seals {
             let choices: Vec<BTreeSet<KeyId>> = if to.is_empty() { vec![to] } else { to.into_iter().map(|k| BTreeSet::from([k])).collect() };
             out = out.into_iter().flat_map(|b| choices.iter().map(move |c| [b.clone(), vec![(a, c.clone())]].concat())).collect();
         }
@@ -171,12 +171,12 @@ impl Case {
         let made_safe = |k: &KeyId| s.commits[usize::from(k.0[0])].safe;
         let safe = x == self.on && gone || self.reads.iter().filter(|e| e.1 == x).any(|e| w[&tid(e.0)].current().iter().any(made_safe));
         let id = key(s.commits.len() as u8);
-        self.planned(&w, x, gone).into_iter().map(|boxes| {
-            let boxes = boxes.into_iter().map(|(actor, to)| Seal { key: id, actor, to }).collect();
-            s.with(Commit { x, by: node, made: Some((p.n, p.supersedes.clone())), boxes, removes, safe })
+        self.planned(&w, x, gone).into_iter().map(|seals| {
+            let seals = seals.into_iter().map(|(actor, to)| Seal { key: id, actor, to }).collect();
+            s.with(Commit { x, by: node, made: Some((p.n, p.supersedes.clone())), seals, removes, safe })
         }).collect()
     }
-    /// Whether a rotation of `x` is due at `node`, and the boxes it owes there.
+    /// Whether a rotation of `x` is due at `node`, and the seals it owes there.
     fn duty(&self, s: &State, node: usize, x: u8) -> (bool, Vec<Seal>) {
         let w = self.world(s, s.knows[node]);
         let readers = self.readers(x, x == self.on && Self::gone(s, s.knows[node]));
@@ -187,14 +187,14 @@ impl Case {
         let due = due(&w, &roster, Some(&|k| mine.contains(k))).is_some();
         (due && !idle, missing(&w, &roster, |k| mine.contains(k)))
     }
-    /// What `node` may do next of all it owes: a rotation before a box.
+    /// What `node` may do next of all it owes: a rotation before a seal.
     fn owed(&self, s: &State, node: usize) -> Vec<State> {
         let duties: Vec<_> = self.nodes[node].writes.iter().map(|x| (*x, self.duty(s, node, *x))).collect();
         let rotations: Vec<State> = duties.iter().filter(|d| d.1.0).flat_map(|d| self.rotate(s, node, d.0, false)).collect();
         if !rotations.is_empty() {
             return rotations;
         }
-        duties.into_iter().filter(|d| !d.1.1.is_empty()).map(|(x, (_, boxes))| s.with(Commit { x, by: node, made: None, boxes, removes: false, safe: false })).collect()
+        duties.into_iter().filter(|d| !d.1.1.is_empty()).map(|(x, (_, seals))| s.with(Commit { x, by: node, made: None, seals, removes: false, safe: false })).collect()
     }
     /// `s` after a node's commit, and after all it owes then (`stops`).
     fn after(&self, s: State, node: usize) -> Vec<State> {
@@ -217,8 +217,8 @@ impl Case {
     fn walk(&self) -> Result<usize, &'static str> {
         let mut first = State { commits: Vec::new(), knows: vec![(1 << self.things) - 1; self.nodes.len()], spurious: 0, stopped: 0 };
         for x in 1..=self.things {
-            let boxes = self.readers(x, false).into_keys().map(|actor| Seal { key: key(x - 1), actor, to: actor.thing().map(|t| key(t.as_bytes()[0] - 1)).into_iter().collect() }).collect();
-            first.commits.push(Commit { x, by: usize::MAX, made: Some((1, BTreeSet::new())), boxes, removes: false, safe: false });
+            let seals = self.readers(x, false).into_keys().map(|actor| Seal { key: key(x - 1), actor, to: actor.thing().map(|t| key(t.as_bytes()[0] - 1)).into_iter().collect() }).collect();
+            first.commits.push(Commit { x, by: usize::MAX, made: Some((1, BTreeSet::new())), seals, removes: false, safe: false });
         }
         walk(first, |s| self.step(s))
     }
@@ -239,7 +239,7 @@ impl Case {
                 next.extend(node.writes.iter().flat_map(|x| self.rotate(s, n, *x, false)).map(|t| State { spurious: s.spurious + 1, ..t }));
             }
             if !removed && node.writes.contains(&self.on) {
-                next.extend(if self.by_itself { vec![s.with(Commit { x: self.on, by: n, made: None, boxes: Vec::new(), removes: true, safe: false })] } else { self.rotate(s, n, self.on, true) });
+                next.extend(if self.by_itself { vec![s.with(Commit { x: self.on, by: n, made: None, seals: Vec::new(), removes: true, safe: false })] } else { self.rotate(s, n, self.on, true) });
             }
             next = next.into_iter().flat_map(|t| if t.commits.last().is_some_and(|c| c.by == n) { self.after(t, n) } else { vec![t] }).collect();
         }
@@ -250,7 +250,7 @@ impl Case {
                 if keys.current().iter().any(|k| p.contains(k)) {
                     return Err("Excluded");
                 }
-                if keys.current().iter().any(|k| !self.readers(x, true).keys().all(|a| keys.boxes[k].iter().any(|b| b.0 == *a))) {
+                if keys.current().iter().any(|k| !self.readers(x, true).keys().all(|a| keys.seals[k].iter().any(|b| b.0 == *a))) {
                     return Err("BothWays");
                 }
             }
@@ -293,7 +293,7 @@ fn ring_written_through() -> Case {
     Case { nodes: vec![node(), node()], stops: Some(1), spurious: 1, most: 12, unheard: true, ..ring() }
 }
 
-// spec/keys.md, Properties: at rest the removed party opens no current key, every reading actor is boxed
+// spec/keys.md, Properties: at rest the removed party opens no current key, every reading actor has a seal
 // at each, and no thing rotates without end
 #[test]
 fn a_removal_settles_and_shuts_the_party_out() {
@@ -342,7 +342,7 @@ const ENDS: [u8; 3] = [101, 102, 103];
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct ForkKey {
     supersedes: BTreeSet<KeyId>,
-    boxes: BTreeSet<u8>,
+    seals: BTreeSet<u8>,
     /// Its commit's basis.
     basis: Vec<CommitId>,
     /// The end it is made with, if any.
@@ -400,13 +400,13 @@ impl Fork {
                 let x = &self.keys[usize::from(*k)];
                 t.records.insert(key(*k), Record { commits: [self.commit_of(*k)].into(), ..record(1, 0) });
                 t.superseded.extend(&x.supersedes);
-                t.boxes.insert(key(*k), x.boxes.iter().map(|p| (person(*p), BTreeSet::new())).collect());
+                t.seals.insert(key(*k), x.seals.iter().map(|p| (person(*p), BTreeSet::new())).collect());
             }
         }
         t
     }
     fn opens(&self, n: usize) -> BTreeSet<u8> {
-        let mut open: BTreeSet<u8> = (0u8..).zip(&self.keys).filter(|(_, k)| k.boxes.contains(&(n as u8))).map(|x| x.0).collect();
+        let mut open: BTreeSet<u8> = (0u8..).zip(&self.keys).filter(|(_, k)| k.seals.contains(&(n as u8))).map(|x| x.0).collect();
         loop {
             let more: BTreeSet<u8> = open.iter().flat_map(|k| &self.keys[usize::from(*k)].history).copied().collect();
             if more.is_subset(&open) {
@@ -439,7 +439,7 @@ impl Fork {
         let id = self.keys.len() as u8;
         let basis = self.log(n).newest(|_| true, |c| reading.contains(&c.0[0]));
         let rests: BTreeSet<CommitId> = reading.iter().map(|e| commit(*e)).collect();
-        s.keys.push(ForkKey { supersedes: t.current(), boxes: (0..3).filter(|p| !Self::out(&reading, usize::from(*p))).collect(), basis, end, history: self.carried(n, &rests, rule) });
+        s.keys.push(ForkKey { supersedes: t.current(), seals: (0..3).filter(|p| !Self::out(&reading, usize::from(*p))).collect(), basis, end, history: self.carried(n, &rests, rule) });
         s.holds[n].0.insert(id);
         s
     }
@@ -504,7 +504,7 @@ impl Fork {
 }
 
 fn fork(rule: ForkRule) -> Result<usize, &'static str> {
-    let first = ForkKey { supersedes: BTreeSet::new(), boxes: BTreeSet::from([0, 1, 2]), basis: Vec::new(), end: None, history: BTreeSet::new() };
+    let first = ForkKey { supersedes: BTreeSet::new(), seals: BTreeSet::from([0, 1, 2]), basis: Vec::new(), end: None, history: BTreeSet::new() };
     let holds = || (BTreeSet::from([0]), BTreeSet::new());
     walk(Fork { keys: vec![first], holds: [holds(), holds(), holds()], side: 0, writes: BTreeSet::new() }, |s| s.step(rule))
 }
@@ -523,7 +523,7 @@ fn a_fork_keeps_its_sides_keys_apart() {
 
 // ---- a hostile writer of an actor ----
 
-/// A key: its thing, what it supersedes, its boxes.
+/// A key: its thing, what it supersedes, its seals.
 type Made = (u8, BTreeSet<KeyId>, Vec<(Actor, BTreeSet<KeyId>)>);
 
 /// Thing 1 (an actor W writes) is read by 2, 2 by 3; person n writes thing n. Everyone sees everything.
@@ -546,19 +546,19 @@ impl Hostile {
     }
     fn world(&self) -> World {
         let mut w = World::new();
-        for (i, (x, supersedes, boxes)) in (0u8..).zip(&self.keys) {
+        for (i, (x, supersedes, seals)) in (0u8..).zip(&self.keys) {
             let t = of(&mut w, *x);
             t.records.insert(key(i), record(1, i));
             t.superseded.extend(supersedes);
-            t.boxes.insert(key(i), boxes.iter().cloned().collect());
+            t.seals.insert(key(i), seals.iter().cloned().collect());
         }
         w
     }
     fn opens(&self, who: &Actor) -> BTreeSet<KeyId> {
         let mut open = BTreeSet::new();
         for _ in 0..3 {
-            for (i, (_, _, boxes)) in (0u8..).zip(&self.keys) {
-                if boxes.iter().any(|(a, to)| a == who || !to.is_empty() && to.is_subset(&open)) {
+            for (i, (_, _, seals)) in (0u8..).zip(&self.keys) {
+                if seals.iter().any(|(a, to)| a == who || !to.is_empty() && to.is_subset(&open)) {
                     open.insert(key(i));
                 }
             }
@@ -575,7 +575,7 @@ impl Hostile {
     fn made(&self, x: u8) -> Hostile {
         let mut s = self.clone();
         let p = plan(&self.world(), &tid(x), &self.readers(x), false);
-        s.keys.push((x, p.supersedes, p.boxes));
+        s.keys.push((x, p.supersedes, p.seals));
         s.rotated[usize::from(x - 1)] += 1;
         s
     }
@@ -586,7 +586,7 @@ impl Hostile {
             for x in 1..=3u8 {
                 let (keys, open) = (&w[&tid(x)], self.opens(&person(x)));
                 let below = if x > 1 { self.opens(&person(x - 1)) } else { BTreeSet::new() };
-                let asked = |k: &KeyId| keys.boxes[k].iter().all(|(_, to)| to.is_subset(&below));
+                let asked = |k: &KeyId| keys.seals[k].iter().all(|(_, to)| to.is_subset(&below));
                 if !keys.current().iter().all(|k| open.contains(k) && asked(k)) {
                     return Err("Live");
                 }
@@ -601,10 +601,10 @@ impl Hostile {
         let mut next: Vec<Hostile> = due.into_iter().map(|x| self.made(x)).collect();
         if !self.removed {
             next.push(Hostile { removed: true, ..self.clone() }.made(1));
-            for boxes in [vec![(W, BTreeSet::new())], vec![(W, BTreeSet::new()), (person(1), BTreeSet::new())]].into_iter().filter(|_| self.signed < most) {
+            for seals in [vec![(W, BTreeSet::new())], vec![(W, BTreeSet::new()), (person(1), BTreeSet::new())]].into_iter().filter(|_| self.signed < most) {
                 for supersedes in [BTreeSet::new(), w[&tid(1)].current()] {
                     let mut s = self.clone();
-                    s.keys.push((1, supersedes, boxes.clone()));
+                    s.keys.push((1, supersedes, seals.clone()));
                     s.signed += 1;
                     next.push(s);
                 }
@@ -616,8 +616,8 @@ impl Hostile {
 
 fn hostile(last: bool) -> Result<usize, &'static str> {
     let first = (1..=3).fold(Hostile::default(), |mut s, x| {
-        let boxes = s.readers(x).into_keys().map(|a| (a, a.thing().map(|_| key(x - 2)).into_iter().collect())).collect();
-        s.keys.push((x, BTreeSet::new(), boxes));
+        let seals = s.readers(x).into_keys().map(|a| (a, a.thing().map(|_| key(x - 2)).into_iter().collect())).collect();
+        s.keys.push((x, BTreeSet::new(), seals));
         s
     });
     walk(first, |s| s.step(2, last))
@@ -642,15 +642,15 @@ const K0: u8 = 200;
 const KA: u8 = 201;
 const KB: u8 = 202;
 
-/// A role commit on thing `x`: a key with its boxes, or one box added at a key.
+/// A role commit on thing `x`: a key with its seals, or one seal added at a key.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 struct Put {
     x: u8,
     made: Option<(KeyId, u64, usize, BTreeSet<KeyId>)>,
-    boxes: BTreeSet<(KeyId, Actor, BTreeSet<KeyId>)>,
+    seals: BTreeSet<(KeyId, Actor, BTreeSet<KeyId>)>,
 }
 
-/// What P (0) and Q (1) hold, and the boxes a hostile writer added.
+/// What P (0) and Q (1) hold, and the seals a hostile writer added.
 type Sides = ([BTreeSet<Put>; 2], usize);
 
 struct Over {
@@ -658,7 +658,7 @@ struct Over {
     reads: &'static [(u8, &'static [u8])],
     /// Q never holds KA's record.
     blind: bool,
-    /// How many boxes a writer valid on both sides adds for M, at any key, sealed to any key of M.
+    /// How many seals a writer valid on both sides adds for M, at any key, sealed to any key of M.
     junk: usize,
     /// A key counts by its own thing's commits alone.
     own: bool,
@@ -677,7 +677,7 @@ impl Over {
             let mut said: Vec<Said> = Vec::new();
             for p in held.iter().filter(|p| p.x == *x) {
                 let records = p.made.iter().map(|(k, n, _, _)| (*k, record(*n, 0))).collect();
-                said.push(Said { supersedes: p.made.iter().flat_map(|m| &m.3).copied().collect(), records, boxes: p.boxes.iter().map(|(k, a, to)| BoxOf { key: *k, actor: *a, to: to.clone(), untrue: false }).collect(), ..Said::default() });
+                said.push(Said { supersedes: p.made.iter().flat_map(|m| &m.3).copied().collect(), records, seals: p.seals.iter().map(|(k, a, to)| SealOf { key: *k, actor: *a, to: to.clone(), untrue: false }).collect(), ..Said::default() });
             }
             heard.insert(tid(*x), Arc::new(Heard { said }));
         }
@@ -698,10 +698,10 @@ impl Over {
         let put = if due(&w, &roster, None).is_some() {
             let p = plan(&w, &tid(x), &readers, false);
             let id = KeyId(osis_base::hash::hash(format!("{x} {} {n} {:?}", p.n, p.supersedes).as_bytes()));
-            Put { x, made: Some((id, p.n, n, p.supersedes)), boxes: p.boxes.into_iter().map(|(a, to)| (id, a, to)).collect() }
+            Put { x, made: Some((id, p.n, n, p.supersedes)), seals: p.seals.into_iter().map(|(a, to)| (id, a, to)).collect() }
         } else {
-            let boxes: BTreeSet<_> = missing(&w, &roster, |_| true).into_iter().map(|s| (s.key, s.actor, s.to)).collect();
-            (!boxes.is_empty()).then_some(Put { x, made: None, boxes })?
+            let seals: BTreeSet<_> = missing(&w, &roster, |_| true).into_iter().map(|s| (s.key, s.actor, s.to)).collect();
+            (!seals.is_empty()).then_some(Put { x, made: None, seals })?
         };
         Some(held.iter().cloned().chain([put]).collect())
     }
@@ -714,7 +714,7 @@ impl Over {
         for p in &both {
             let Some((_, _, by, _)) = &p.made else { continue };
             let removed = BTreeSet::from([key(K0), key(if *by == 0 { KB } else { KA })]);
-            if p.boxes.iter().any(|(_, a, to)| *by < 2 && *a == thing(M) && to.is_subset(&removed)) {
+            if p.seals.iter().any(|(_, a, to)| *by < 2 && *a == thing(M) && to.is_subset(&removed)) {
                 return Err("NoOpen");
             }
         }
@@ -731,7 +731,7 @@ impl Over {
         if *junk < self.junk {
             for (x, k) in both.iter().filter_map(|p| Some((p.x, p.made.as_ref()?.0))) {
                 for m in [K0, KA, KB] {
-                    let put = Put { x, made: None, boxes: BTreeSet::from([(k, thing(M), BTreeSet::from([key(m)]))]) };
+                    let put = Put { x, made: None, seals: BTreeSet::from([(k, thing(M), BTreeSet::from([key(m)]))]) };
                     let keyed: Vec<Put> = both.iter().filter(|p| p.made.as_ref().is_some_and(|y| y.0 == k)).cloned().collect();
                     next.push((held.clone().map(|h| h.into_iter().chain([put.clone()]).chain(keyed.clone()).collect()), junk + 1));
                 }
@@ -744,7 +744,7 @@ impl Over {
                 let w = self.world(n, held);
                 for (x, by) in self.reads {
                     let keys = &w[&tid(*x)];
-                    if keys.current().is_empty() || keys.current().iter().any(|k| by.iter().any(|m| !keys.boxes.get(k).is_some_and(|b| b.iter().any(|b| b.0 == thing(*m))))) {
+                    if keys.current().is_empty() || keys.current().iter().any(|k| by.iter().any(|m| !keys.seals.get(k).is_some_and(|b| b.iter().any(|b| b.0 == thing(*m))))) {
                         return Err("Rest");
                     }
                 }
@@ -755,7 +755,7 @@ impl Over {
     fn walk(&self) -> Result<usize, &'static str> {
         let first: BTreeSet<Put> = self.reads.iter().map(|(x, by)| {
             let to = |m: u8| BTreeSet::from([key(if m == M { K0 } else { m })]);
-            Put { x: *x, made: Some((key(*x), 1, 9, BTreeSet::new())), boxes: by.iter().map(|m| (key(*x), thing(*m), to(*m))).collect() }
+            Put { x: *x, made: Some((key(*x), 1, 9, BTreeSet::new())), seals: by.iter().map(|m| (key(*x), thing(*m), to(*m))).collect() }
         }).collect();
         walk(([first.clone(), first], 0), |s| self.next(s))
     }
@@ -763,7 +763,7 @@ impl Over {
 
 // spec/keys.md §1 Counts: things above a forked actor, at any height and in a ring, come to rest with a key
 // of their own on each side, which the party that side removed does not open; also where a node
-// never holds the other side's record, and where a writer valid on both sides adds boxes sealed to
+// never holds the other side's record, and where a writer valid on both sides adds seals to
 // either
 #[test]
 fn what_a_forked_actor_reads_has_keys_per_side() {

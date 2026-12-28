@@ -231,7 +231,7 @@ fn keys(w: &mut World, i: usize, t: &Tid) -> std::collections::BTreeSet<osis_bas
 // spec/keys.md §5 (When: a removal and its rotation are one role commit),
 // spec/sync-judgement.md §2 Permissions units: Bob's node 1 removes node 3 from Bob's account. The removal
 // makes Bob's new key, which reaches T's holders in its permissions unit; Alice, meeting only Carol's store, takes it
-// with the removal, rotates T before she writes and boxes Bob at his new key: Bob reads
+// with the removal, rotates T before she writes and seals to Bob's new key: Bob reads
 // what she writes, node 3 holds none of T's keys since, and Bob is never stranded.
 #[test]
 fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {

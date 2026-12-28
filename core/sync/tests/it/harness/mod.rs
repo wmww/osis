@@ -1408,7 +1408,7 @@ impl World {
         self.expect(move |n, k| n == i && matches!(k, N::LostAccess(_)));
     }
 
-    /// Node `i` is stranded in this test (no box it can open at a current key).
+    /// Node `i` is stranded in this test (no seal it can open at a current key).
     pub fn expect_stranded(&mut self, i: usize) {
         self.expect(move |n, k| n == i && matches!(k, osis_schema::core_types::NotificationKind::Stranded(_)));
     }

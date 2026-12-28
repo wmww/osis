@@ -130,7 +130,7 @@ pub fn read_part_whole<'a>(h: &Header, id: &CommitId, ai: usize, delta: Checked<
 
 /// The rules a delta's fragment answers to by itself (spec/commits.md §4), per record and position.
 pub(crate) fn check_fragment(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
-    // Invariant: nothing a part writes takes away what another wrote, so no writer unmakes a box
+    // Invariant: nothing a part writes takes away what another wrote, so no writer unmakes a seal
     // (spec/keys.md §1)
     if matches!(ak, "keys.0" | "secrets.0") && f.holds_uncreated() {
         return Err(Error::Malformed("a part on a thing's keys that does more than add"));
