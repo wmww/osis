@@ -665,7 +665,8 @@ impl World {
         self.write(j, |e| {
             let (n, mut m) = (e.tid(), osis_engine::Mutation::new());
             m.set(n, &osis_schema::core_types::SETTINGS, &osis_base::Weak(acc)).unwrap();
-            e.commit(m)
+            e.commit(m)?;
+            e.publish_dial_on(&[acc, account.profile])
         }).expect("name the account");
         let root = self.engine(j).tid();
         let n = self.node_mut(j);

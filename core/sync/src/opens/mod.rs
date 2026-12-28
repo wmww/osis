@@ -796,7 +796,7 @@ impl Opens {
         }
         c.peer = Some((proof.by.actor, name));
         let was = std::mem::take(&mut c.claims).into_iter().next().filter(|_| c.stands);
-        c.claims = [Claim::new(proof, c.bind.binding, !c.bind.dialer)].into_iter().chain(was).collect();
+        c.claims = [Claim::new(proof, c.bind.binding, c.bind.dialer)].into_iter().chain(was).collect();
         ctx.wire.answer(conn, id, Msg::Ok { id });
         self.look(ctx, conn, moved);
     }
