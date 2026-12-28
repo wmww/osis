@@ -976,10 +976,14 @@ name = "crdt-model"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "chacha20",
+ "crypto-common",
+ "hybrid-array",
  "libc",
  "num-traits",
  "proptest",
  "rand",
+ "zeroize",
 ]
 
 [[package]]
@@ -2795,12 +2799,17 @@ dependencies = [
  "bitflags 2.13.2",
  "blake3",
  "bytemuck",
+ "cc",
+ "chacha20",
+ "crypto-common",
  "equivalent",
+ "hybrid-array",
  "imbl",
  "libc",
  "num-traits",
  "proptest",
  "rand",
+ "subtle",
  "syn 3.0.9",
  "tracing",
  "tracing-core",

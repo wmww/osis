@@ -18,6 +18,10 @@ equivalent.workspace = true
 # enable on these, so that a `-p` build of any crate unifies like the workspace.
 zeroize.workspace = true
 rand.workspace = true
+chacha20.workspace = true
+crypto-common.workspace = true
+hybrid-array.workspace = true
+subtle.workspace = true
 libc.workspace = true
 bitflags.workspace = true
 num-traits.workspace = true
@@ -29,6 +33,8 @@ bytemuck.workspace = true
 [build-dependencies]
 # bytemuck's pin, build-time half: syn 3 at what tokio-macros enables (crates above without tokio).
 syn.workspace = true
+# blake3's cc, at what aws-lc-sys enables.
+cc.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

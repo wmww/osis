@@ -15,6 +15,10 @@ doctest = false
 proptest.workspace = true
 # Feature pins (notes/build.md, Feature unification): as the workspace enables them under proptest.
 rand.workspace = true
+zeroize.workspace = true
+chacha20.workspace = true
+crypto-common.workspace = true
+hybrid-array.workspace = true
 libc.workspace = true
 bitflags.workspace = true
 num-traits.workspace = true

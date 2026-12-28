@@ -89,7 +89,7 @@ Tests:
 - `libfuzzer-sys`, `arbitrary`: fuzzing, outside the workspace.
 
 Feature pins, so that core builds and GUI builds share compiled code (notes/build.md). Already in the tree, and unused unless said:
-- `rand`, `libc`, `bitflags`, `num-traits`, `tracing-core`, `bytemuck`, `syn`, `regex-syntax`.
+- `rand`, `chacha20`, `crypto-common`, `hybrid-array`, `cc`, `libc`, `bitflags`, `num-traits`, `tracing-core`, `bytemuck`, `syn`, `regex-syntax`.
 - `tracing` is also used for logs about connections.
 
 ## 6. Conventions
