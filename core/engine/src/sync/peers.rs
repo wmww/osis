@@ -130,7 +130,7 @@ impl State {
 
     /// Whether each current set of `by`'s actor has a key of `level` or above among `by`'s: of those on every line where
     /// `all`.
-    fn signs_every(&self, by: &SignedBy, level: Role, all: bool) -> bool {
+    pub(crate) fn signs_every(&self, by: &SignedBy, level: Role, all: bool) -> bool {
         let sets = self.perm().keys(&by.actor).actors().current(&by.actor, level, all);
         !sets.is_empty() && sets.iter().all(|s| passes(s, level, by.keys()))
     }

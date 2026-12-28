@@ -10,9 +10,8 @@ use crate::engine::records::{self, Rd};
 use crate::engine::judge::Judge;
 use crate::engine::{Core, State, Engine, Tx};
 use crate::error::{Error, Result};
-use osis_base::{Tid, Ak, CommitId, Ts};
+use osis_base::{Tid, Ak, CommitId, Role, Ts};
 use osis_commit::{AspectEntry, Header, PurgeItem};
-use crate::engine::Point;
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -64,22 +63,21 @@ fn names(p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
     names_t(p, &Target::of(ch, a, c))
 }
 
-/// Whether a snapshot `who` would write now (author and purge author `who`) may purge
-/// held body `(tid, ak)` of `c` (`may_purge` for a snapshot not written yet): `who`'s effective
-/// role on the current grants at the judging time (`State::role_now`), which a stamp above every
-/// held commit's is judged by, the write's own check keeping the last word. A purge-on-replace
+/// Whether a snapshot `who` would write now, signed at `level`, may purge
+/// held body `(tid, ak)` of `c` (`may_purge` for a snapshot not written yet): by `who`'s
+/// role on the current grants (`State::role_now`), the write's own check keeping the last word. A purge-on-replace
 /// cover asks it (`replace::judge`).
-pub(super) fn may_purge_if_written(st: &State, who: &Tid, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+pub(super) fn may_purge_if_written(st: &State, who: &Tid, level: Role, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(m) = st.ix.commits.get(c) else { return false };
     let Some(a) = m.aspect(tid, ak).and_then(|ai| m.header.aspects.get(ai)) else { return false };
-    Grade::of_role(st.role_now(who, &a.tid)).gives(&super::snapshot::header_fact(m.view.author, a), |x| x == who)
+    Grade::of_role(st.role_now(who, &a.tid).map(|r| r.min(level))).gives(&super::snapshot::header_fact(m.view.author, a), who)
 }
 
 /// Whether commit `pc` (header `p`: a purge request or a snapshot) may purge
-/// delta `a` of a commit with header `ch` (spec/history.md §2): a request by its roles as the
-/// walk judges it along the path it states for the thing (admin; write where the delta's
-/// purge-by is `writer`, or `author_or_admin` with the delta's purge author on its path), a
-/// snapshot by its own validity and its author's role at its key. A function of the walk, the
+/// delta `a` of a commit with header `ch` (spec/history.md §2): a request by its roles as
+/// perm judges it (admin; write where the delta's
+/// purge-by is `writer`, or `author_or_admin` with its author the request's), a
+/// snapshot by its own validity and its author's role just before it. A function of perm, the
 /// void set and the headers, so any node holding them judges alike, in any arrival order;
 /// `rejudge_purges` follows it when those change.
 pub(super) fn may_purge(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header) -> bool {
@@ -123,10 +121,9 @@ impl Grade {
         Grade(b & (Grade::WRITE | Grade::ADMIN))
     }
 
-    /// Whether it lets one purge a delta judged by `f`, `on_path` telling whether a purge
-    /// author is on the path it acts along.
-    fn gives(self, f: &osis_crdt::Fact, on_path: impl FnOnce(&Tid) -> bool) -> bool {
-        self.0 & Grade::ADMIN != 0 || self.0 & Grade::WRITE != 0 && (f.by.writer() || f.purge_author.is_some_and(|a| on_path(&a)))
+    /// Whether it lets `who` purge a delta judged by `f`.
+    fn gives(self, f: &osis_crdt::Fact, who: &Tid) -> bool {
+        self.0 & Grade::ADMIN != 0 || self.0 & Grade::WRITE != 0 && (f.by.writer() || f.purge_author == Some(*who))
     }
 }
 
@@ -152,25 +149,28 @@ fn view_of(core: &State, p: &Header, pc: &CommitId) -> Arc<crate::engine::View> 
 }
 
 /// The grade commit `pc` (header `p`) holds on `(tid, ak)` (spec/history.md §2): none while void;
-/// a snapshot its author's role on `tid` just before its key while its part there is
-/// valid; a request's as the walk judges its item there along the path it states for
-/// the thing (`judge_request`: a point query over what is held, the request held yet or not; a
-/// writer checks its own before it applies, its split paths opened by the roles secrets it
-/// holds), read through the walk's verdicts on `pc` alone (`held::Perms::verdicts`).
+/// a snapshot its author's role on `tid` just before it, no more than the level it is signed at, while its part there is
+/// valid; a request's as perm judges its item there (`judge_request`: a point query over what is held, the request held
+/// yet or not; a writer checks its own before it applies), read through perm's verdicts on `pc` alone
+/// (`held::Perms::verdicts`).
 pub(crate) fn grade(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak) -> Grade {
     if core.ix.void.contains(pc) {
         return Grade::default();
     }
     if p.kind.is_compaction() {
         let valid = core.ix.commits.get(pc).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai)));
-        let at = osis_perm::At::before(Point { ts: p.ts, node: p.author(), commit: *pc });
-        return if valid { Grade::of_role(core.perm().role(&p.author(), tid, at)) } else { Grade::default() };
+        let role = || {
+            let level = core.perm().keys(&p.author()).actors().level(&p.author(), p.by.keys())?;
+            Some(core.perm().on(tid).role(&p.author(), tid, Some(&osis_perm::Key::start(p.ts)), osis_perm::Side::Own)?.min(level))
+        };
+        return if valid { Grade::of_role(role()) } else { Grade::default() };
     }
-    // its items on one (thing, aspect) are one request there: one path, one grade
+    // its items on one (thing, aspect) are one request there: one grade
     let Some(j) = p.purge.iter().position(|it| it.tid() == tid && it.ak() == ak) else { return Grade::default() };
     let view = view_of(core, p, pc);
-    let reading = crate::apply::validity::reading_of(core, pc, p, &view).deltas();
-    match core.perm().verdicts(pc).paths().judge_request(&reading, crate::apply::validity::request_part(p, j)) {
+    let received = core.ix.commits.get(pc).map_or_else(|| core.time.now(), |m| m.received.0);
+    let reading = crate::apply::validity::reading_of(core, pc, p, &view, received);
+    match core.perm().verdicts(pc).judge_request(&reading, crate::apply::validity::request_part(p, j)) {
         Some(r) => Grade::of(r.admin, r.write),
         None => Grade::default(),
     }
@@ -181,12 +181,9 @@ pub(crate) fn grades(core: &State, p: &Header, pc: &CommitId) -> Vec<Grade> {
     named_aspects(p).iter().map(|(t, ak)| grade(core, p, pc, t, ak)).collect()
 }
 
-/// `may_purge` over a delta on `(tid, ak)` judged by `f`: its grade there gives it, by author
-/// where the delta's purge author is on the request's path (a snapshot's: its own author).
+/// `may_purge` over a delta on `(tid, ak)` judged by `f`: its grade there gives it.
 fn may_purge_fact(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak, f: &osis_crdt::Fact) -> bool {
-    grade(core, p, pc, tid, ak).gives(f, |purge_author| {
-        *purge_author == p.author()
-    })
+    grade(core, p, pc, tid, ak).gives(f, &p.author())
 }
 
 /// The writer's check of its own request `pc` (header `p`), built but not applied: each item that
@@ -227,14 +224,8 @@ pub(crate) fn stands(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, c
 /// `a` of a commit with header `ch`: `may_purge` with roles of any validity at any time, so held
 /// inputs only widen it.
 fn authors_could(core: &crate::engine::State, p: &Header, tid: &Tid, f: &osis_crdt::Fact) -> bool {
-    let held = &core.ix.held;
-    let in_set = |s: BTreeSet<Tid>, t: &Tid| s.contains(t);
-    let could = |who: &Tid| {
-        in_set(held.ever_admins(tid), who)
-            || (f.by.writer() && in_set(held.ever_writers(tid), who))
-            || f.purge_author == Some(*who) && in_set(held.ever_writers(tid), who)
-    };
-    could(&p.author())
+    let could = |r: Role| core.ix.held.ever(tid, r).contains(&p.author());
+    could(Role::Admin) || (f.by.writer() || f.purge_author == Some(p.author())) && could(Role::Write)
 }
 
 /// Whether a request with header `p` names delta `a` of commit `c` (header `ch`), signed by ones
@@ -348,24 +339,10 @@ pub(crate) fn purged_by(j: &mut Judge<'_, '_>, ch: &Header, c: &CommitId, ai: us
     Ok(requests.iter().filter(|(pc, p)| stands(j.st(), p, pc, a, ch, c)).min_by_key(|(pc, p)| (p.ts, *pc)).map(|x| x.0))
 }
 
-/// The held purge requests whose roles may rest on `node` standing on `things`: signed by it or a
-/// possible writer of it (a purge by its author runs author, purge author, thing), on one of `things` or on
-/// a thing one of them may write. A role elsewhere on the path may stay, so the class falling on the
-/// request's own thing does not say. Listing one more costs its bytes only.
-pub(crate) fn requests_resting_on(core: &Core, node: &Tid, things: &BTreeSet<Tid>) -> Vec<CommitId> {
-    let writers = core.ix.held.ever_writers(node);
-    let mut reach: BTreeMap<Tid, bool> = BTreeMap::new();
-    let mut out = Vec::new();
-    for (pc, m) in core.ix.commits.iter().filter(|(_, m)| m.view.purges) {
-        if !(m.view.author == *node || writers.contains(&m.view.author)) {
-            continue;
-        }
-        let on = |t: &Tid| *reach.entry(*t).or_insert_with(|| things.contains(t) || core.ix.held.ever_writers(t).iter().copied().any(|x| things.contains(&x)));
-        if m.header.purge.iter().map(|i| *i.tid()).collect::<BTreeSet<_>>().iter().any(on) {
-            out.push(*pc);
-        }
-    }
-    out
+/// The held purge requests by `actor` with an item on one of `things`: what a lowering of its grant there lists beside its content.
+pub(crate) fn requests_resting_on(core: &Core, actor: &Tid, things: &BTreeSet<Tid>) -> Vec<CommitId> {
+    let by = core.ix.commits.iter().filter(|(_, m)| m.view.purges && m.view.author == *actor);
+    by.filter(|(_, m)| m.header.purge.iter().any(|i| things.contains(i.tid()))).map(|x| *x.0).collect()
 }
 
 /// Is aspect `ai` of commit `c` (not applied yet) already purged by a held request?

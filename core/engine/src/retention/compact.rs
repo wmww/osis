@@ -322,7 +322,7 @@ fn held_bytes<'b>(tx: &mut Tx<'_>, blobs: impl Iterator<Item = &'b BlobId>) -> R
 /// the setting keeps live bodies, only bodies out of history are looked at
 /// (`droppable`): kept ones are neither read nor walked past, so a weighing costs what it may
 /// drop, not the accessible history.
-fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<Vec<Candidate>> {
+fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Vec<Candidate>> {
     let memory = ak.ephemeral();
     let now = tx.now().0;
     let pool = droppable(tx, tid, ak);
@@ -346,7 +346,7 @@ fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<Vec<Candid
         // But the tree blobs it links that no live state links go with it when the new snapshot
         // covers it (durable; ephemeral, the author's own): the bulk of a large value's replaced
         // tree, linked by the snapshot that last carried it
-        if snapshot && memory && tx.core.ix.commits.get(&c).is_none_or(|m| m.header.author() != me) {
+        if snapshot && memory && tx.core.ix.commits.get(&c).is_none_or(|m| !m.made_here()) {
             continue;
         }
         if !snapshot && !memory && covered_already(tx, &c, tid, ak)? {
@@ -443,9 +443,9 @@ fn droppable(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> BTreeSet<CommitId> {
 /// What a snapshot of `(tid, ak)` would cost as a held body: its state (without the expiring
 /// writes) encoded and paged as written, its root and pages weighed as a part (as `body_bytes`
 /// weighs a held one) plus `ENTRY_CHARGE`, the pages counted, not kept. `None`: no state.
-fn snapshot_cost(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<Option<usize>> {
+fn snapshot_cost(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<usize>> {
     let Some(st) = super::snapshot_state(tx, tid, ak, None)? else { return Ok(None) };
-    let cx = osis_commit::writer_ctx(Form::Commit, osis_commit::Kind::Snapshot, osis_base::Ts::default(), me, 0, 0);
+    let cx = osis_commit::writer_ctx(Form::Commit, osis_commit::Kind::Snapshot, osis_base::Ts::default(), tx.core.tid(), 0, 0);
     let mut pages = Counted(0);
     let encoded = st.walk(&mut tx.txn, tid, ak, |p| osis_crdt::encode_paged_snapshot(&[0; osis_crdt::NONCE_LEN], p, &osis_crdt::Frontiers::default(), &BTreeMap::new(), &Default::default(), &cx, Some(&mut pages)));
     let bytes = match encoded {
@@ -481,7 +481,7 @@ impl Load {
     /// past their keep bound, a live one in history included, read from the
     /// per-commit memo: one judgment per commit), and what the snapshot would, in the class of
     /// its aspect. `None`: no state.
-    fn of(e: &mut Engine, tid: &Tid, ak: &Ak, me: Tid) -> Result<Option<Load>> {
+    fn of(e: &mut Engine, tid: &Tid, ak: &Ak) -> Result<Option<Load>> {
         let class = |tx: &mut Tx<'_>| {
             if ak.ephemeral() {
                 tx.set_memory();
@@ -489,7 +489,7 @@ impl Load {
         };
         let cands = e.run(|tx| {
             class(tx);
-            candidates(tx, tid, ak, me)
+            candidates(tx, tid, ak)
         })?;
         let (mut held, mut bodies) = (0usize, 0usize);
         for Candidate { c, ai, cost, body } in cands {
@@ -502,7 +502,7 @@ impl Load {
         }
         let Some(snapshot) = e.run(|tx| {
             class(tx);
-            snapshot_cost(tx, tid, ak, me)
+            snapshot_cost(tx, tid, ak)
         })?
         else {
             return Ok(None);
@@ -517,7 +517,7 @@ impl Load {
 /// `replace::wake_covers`) or a role rising.
 fn owe_unwritable(tx: &mut Tx<'_>, k: &(Tid, Ak)) -> Result<bool> {
     use crate::engine::write::MayWrite;
-    let may = super::snapshot::may_snapshot(tx, &k.0, &k.1, k.1.ephemeral(), tx.core.peek_ts())?;
+    let may = super::snapshot::may_snapshot(tx.core, &k.0, &k.1, k.1.ephemeral(), tx.core.faults.skip_writer_rules);
     if may == MayWrite::Later {
         super::replace::await_cover(tx.core, &k.0, &k.1);
     }
@@ -531,7 +531,7 @@ fn owe_unwritable(tx: &mut Tx<'_>, k: &(Tid, Ak)) -> Result<bool> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Judged {
     /// This node may write a snapshot of it now, as far as its role, its thing
-    /// (`snapshot::may_snapshot_held`) and `Indexes::cover_waiting` tell.
+    /// (`snapshot::may_snapshot`) and `Indexes::cover_waiting` tell.
     may: bool,
     /// Since when it has history (a `ts`; `u64::MAX`: it has none): one that grows lets bodies go.
     since: u64,
@@ -559,7 +559,7 @@ fn judge(st: &crate::engine::State, k: &(Tid, Ak), skip: bool) -> Option<Judged>
     }
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("trigger: judged", 1);
-    let may = !st.ix.cover_waiting.contains(k) && super::snapshot::may_snapshot_held(st, tid, ak, ak.ephemeral(), skip);
+    let may = !st.ix.cover_waiting.contains(k) && super::snapshot::may_snapshot(st, tid, ak, ak.ephemeral(), skip) == crate::engine::write::MayWrite::Yes;
     let since = super::history::of(st, tid, ak).since().map_or(u64::MAX, |s| s.to_u64());
     Some(Judged { may, since })
 }
@@ -682,10 +682,9 @@ impl Engine {
         if !self.run(|tx| owe_unwritable(tx, k))? {
             return Ok(());
         }
-        let me = self.core.tid();
         // counted: tests read how often the trigger weighs and fires per write
         osis_base::costs::count("compact: aspects weighed", 1);
-        let Some(l) = Load::of(self, &tid, &ak, me)? else {
+        let Some(l) = Load::of(self, &tid, &ak)? else {
             self.core.compaction.est.remove(k);
             return Ok(());
         };

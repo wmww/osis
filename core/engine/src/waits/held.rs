@@ -42,13 +42,13 @@ impl Fact for Arrivals {
     type By = ();
 }
 
-/// Per link's thing K whose link is to be ended (spec/links.md §4), the place this node first judged it so at:
+/// Per target and actor of a link that is to be ended (spec/links.md §4), the place this node first judged it so at:
 /// it waits for a pass begun after that, so later arrivals never hold it off.
 pub struct EndFrom(());
 
 impl Fact for EndFrom {
     const PREFIX: &'static [u8] = b"jc/";
-    type Map = JMap<Tid, u64>;
+    type Map = JMap<(Tid, Tid), u64>;
     type By = ();
 }
 
@@ -92,18 +92,9 @@ fn own_self_revoke(st: &crate::engine::State, c: &CommitId) -> bool {
 
 /// Whether commit `c` holds an applied self-revoke below read of an actor and thing `of` is true of.
 pub(crate) fn self_revokes(st: &crate::engine::State, c: &CommitId, of: impl Fn(&Tid, &Tid) -> bool) -> bool {
-    let (Some(m), Some(rc)) = (st.ix.commits.get(c), st.ix.held.grant_commit(c)) else { return false };
-    let tl = st.perm().verdicts(c);
-    (0u32..).zip(&rc.ops).any(|(i, op)| {
-        // its path ends at the actor whose grant it lowers
-        let ends_at = crate::apply::validity::stated(&m.header, &m.view, &op.target).map(|(along, ..)| along.last().copied().unwrap_or(m.header.author()));
-        let of_itself = match op.actor {
-            t => ends_at == Some(t) && op.target != t,
-            Actor::Key(k) => op.target == m.header.author() && crate::apply::validity::signing_key(st, &m.view) == k,
-        };
-        let gone = op.grant.is_none_or(|g| g.role < Role::Read);
-        of_itself && gone && of(&op.actor, &op.target) && tl.is_applied(&osis_perm::WriteId(*c, i))
-    })
+    let Some(rc) = st.ix.held.grants(c) else { return false };
+    let below = |v: Option<osis_perm::Grant>| v.is_none_or(|g| g.role < Role::Read);
+    rc.ops.iter().any(|(i, op)| op.actor == rc.author && below(op.value) && of(&op.actor, &rc.on) && st.perm().verdicts(c).applies(&osis_perm::WriteId(*c, *i)) == Some(true))
 }
 
 impl Engine {
@@ -114,7 +105,7 @@ impl Engine {
 
     /// Whether a self-revoke this node waits on has a body under `s` (spec/sync-set.md §3 Stopping).
     pub fn revoke_waits_under(&self, s: &Unit) -> bool {
-        self.judged(|st| st.ix.held_wait.iter().filter_map(|c| st.ix.held.grant_commit(c)).any(|rc| rc.ops.iter().any(|op| op.target == s.tid)))
+        self.judged(|st| st.ix.held_wait.iter().filter_map(|c| st.ix.held.grants(c)).any(|rc| rc.on == s.tid))
     }
 
     /// `c` is out (spec/keys.md §12 By its own self-revoke): held elsewhere, or no peer is to be waited
@@ -162,16 +153,18 @@ impl Engine {
     pub fn pass_wanted(&self, s: &Unit) -> Option<u64> {
         self.judged(|st| {
             let a = s.tid;
-            let own = (s.kind != UnitKind::Permissions).then(|| [crate::waits::missing::wanted_since(st, &a), st.ix.end_from.get(&a).copied()]).into_iter().flatten().flatten();
+            let ends = st.ix.end_from.iter().filter(|(k, _)| k.0 == a).map(|x| *x.1).max();
+            let own = (s.kind != UnitKind::Keys).then(|| [crate::waits::missing::wanted_since(st, &a), ends]).into_iter().flatten().flatten();
             // and of an actor's unit, after what came of each thing whose keys wait for it (`State::complete_pass`)
-            let on = st.ix.held.named_on(a).copied().chain(st.pending_gives(&a).filter(|x| x.1 == a).map(|x| x.0)).filter(|_| s.kind == UnitKind::Permissions).filter(|t| st.ix.closure.reads_now(t) && st.reaches(t).contains(&a));
+            let on = (s.kind == UnitKind::Keys).then(|| st.named_by(&a)).into_iter().flatten().filter(|t| st.ix.closure.reads_now(t));
             let since = own.chain(st.role_arrival(&a)).chain(on.filter_map(|t| st.role_arrival(&t))).fold(0, u64::max);
             st.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since)
         })
     }
 
-    /// The link of link's thing `k` is to be ended or not (`owed`): the place it was first judged so at.
-    pub(crate) fn end_from(&mut self, k: Tid, owed: bool) -> Result<u64> {
+    /// The link of actor `l` to `target` is to be ended or not (`owed`): the place it was first judged so at.
+    pub(crate) fn end_from(&mut self, target: Tid, l: Tid, owed: bool) -> Result<u64> {
+        let k = (target, l);
         match (self.core.ix.end_from.get(&k).copied(), owed) {
             (Some(at), true) => Ok(at),
             (None, false) => Ok(0),
@@ -219,10 +212,10 @@ impl crate::engine::State {
         self.read_under(t).is_some_and(|u| passed(&u)) && (!self.kept_at_readers.contains(t) || passed(&Unit::kept(*t)))
     }
 
-    /// Whether a complete pass of `t`, and one of the permissions unit of each actor it reaches in one step, ended since
+    /// Whether a complete pass of `t`, and one of the key unit of each actor it names, ended since
     /// the newest role commit on `t` came from elsewhere.
     pub(crate) fn complete_pass(&self, t: &Tid) -> bool {
         let since = self.role_arrival(t).unwrap_or(0);
-        self.thing_passed_after(t, since) && self.reaches(t).into_iter().all(|m| self.ix.passes.get(&Unit::permissions(m)).is_some_and(|b| *b > since))
+        self.thing_passed_after(t, since) && self.names(t).into_iter().all(|m| self.ix.passes.get(&Unit::keys(m)).is_some_and(|b| *b > since))
     }
 }

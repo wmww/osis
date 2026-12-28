@@ -15,7 +15,7 @@ pub use signal::{EphCommit, MAX_DELIVERED};
 use crate::engine::write::{AspectMut, check_authority, commit_in};
 use crate::engine::{Engine, Mutation};
 use crate::error::{Error, Result};
-use osis_base::{Ak, CommitId, Tid, Ts};
+use osis_base::{Ak, CommitId, Role, Tid, Ts};
 
 /// The local ephemeral write path's own state (everything else is Core's).
 #[derive(Clone, Default)]
@@ -48,9 +48,8 @@ impl Engine {
     /// commit or any op fails, nothing applies. `None` when no commit is written.
     pub fn write(&mut self, mut m: Mutation) -> Result<Option<Written>> {
         let node = self.core.tid();
-        let acts_for = m.acts_for.unwrap_or(node);
-        if m.confined {
-            self.check_confined(&m, &acts_for)?;
+        if let Some(client) = m.confined {
+            self.check_confined(&m, &client)?;
         }
         let mut eph_ops: Vec<(Tid, Ak, AspectMut)> = Vec::new();
         for ((tid, ak), a) in std::mem::take(&mut m.aspects) {
@@ -78,12 +77,20 @@ impl Engine {
         self.run(|tx| crate::engine::write::ready_to_write(tx, &crate::engine::write::Creates::new(), &things))?;
         let ts = self.core.next_ts();
         let now = self.core.now();
+        // on the node root beside others: a relay-only commit of their own (spec/sync-set.md §1)
+        let author = |own: bool| -> Result<Tid> {
+            let on: Vec<&(Tid, Ak, AspectMut)> = eph_ops.iter().filter(|x| (x.0 == node) == own).collect();
+            let level = on.iter().map(|x| crate::engine::write::required_role(x.1.as_str())).max().unwrap_or(Role::Write);
+            let things: Vec<Tid> = on.iter().map(|x| x.0).collect();
+            let among = m.confined.map(|c| self.core.behind([(c, Role::Admin)]));
+            m.author.or_else(|| self.core.writer(&things, level, among.as_ref())).ok_or(Error::Permission { tid: things.first().copied().unwrap_or(node), needs: level })
+        };
         let mut signals = Vec::new();
         for (tid, ak, am) in &eph_ops {
             if !self.core.exists(tid) {
                 return Err(Error::UnknownThing(*tid));
             }
-            check_authority(&self.core, node, &|_| None, tid, ak.as_str(), ts)?;
+            check_authority(&self.core, author(*tid == node)?, &|_| None, tid, ak.as_str())?;
             if am.purge_by.is_some_and(|r| r != osis_base::PurgeBy::Writer) {
                 return Err(Error::Misuse("an ephemeral write's purge-by is `writer`"));
             }
@@ -105,27 +112,25 @@ impl Engine {
             if let Some((t, k, _)) = eph_ops.iter().find(|(_, k, _)| !k.signal()) {
                 return Err(Error::Clash(format!("an ephemeral signal is a commit of its own, and this write also writes {t} {k}. Write them as separate commits")));
             }
-            // on the node root beside others: a relay-only commit of their own (spec/sync-set.md §1),
             // both built before either fires, so a failure fires neither
             let (own, others): (Vec<_>, Vec<_>) = signals.into_iter().partition(|s| s.0 == node);
             let mut fires = Vec::new();
             for part in [own, others] {
-                if part.is_empty() {
-                    continue;
-                }
+                let Some(first) = part.first() else { continue };
+                let by = author(first.0 == node)?;
                 let ts = if fires.is_empty() { ts } else { self.core.next_ts() };
-                let built = self.relay(&part, ts, acts_for)?;
-                fires.push((part, ts, built));
+                let built = self.relay(&part, ts, by)?;
+                fires.push((part, ts, by, built));
             }
             let mut last = None;
-            for (part, ts, built) in fires {
-                last = Some(self.fire(part, ts, acts_for, built));
+            for (part, ts, by, built) in fires {
+                last = Some(self.fire(part, ts, by, built));
             }
             return Ok(last);
         }
         // one memory commit (spec/sync-compaction.md §2)
         let mut x = Mutation::new();
-        x.act_as(acts_for);
+        (x.author, x.confined) = (m.author, m.confined);
         x.ts = Some(ts);
         for (tid, ak, am) in eph_ops {
             if am.expires.flatten().is_some_and(|t| t <= now.0) {

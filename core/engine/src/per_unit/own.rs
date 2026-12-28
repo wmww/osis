@@ -93,7 +93,7 @@ impl Engine {
     /// Whether `c` is an own commit with an entry under `s` (spec/sync-status.md §2): written here, or a
     /// self-revoke sync waits on, a sibling node's among them.
     fn own_under(&mut self, s: &Unit, c: &CommitId) -> Result<bool> {
-        let own = self.core.ix.held_wait.contains(c) || self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local);
+        let own = self.core.ix.held_wait.contains(c) || self.core.ix.commits.get(c).is_some_and(|m| m.made_here());
         Ok(own && !self.unit_bodies(s, c)?.is_empty())
     }
 
@@ -125,7 +125,7 @@ impl Engine {
             let was = o.candidates.get(&s).and_then(|x| x.0.clone());
             let mut found: Vec<CommitId> = Vec::new();
             for x in now.iter().filter(|x| !was.as_ref().is_some_and(|w| w.contains(*x))) {
-                found.extend(self.core.on_thing(x).filter(|c| self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local)));
+                found.extend(self.core.on_thing(x).filter(|c| self.core.ix.commits.get(c).is_some_and(|m| m.made_here())));
             }
             if was.is_none() {
                 found.extend(self.core.ix.held_wait.iter().copied());

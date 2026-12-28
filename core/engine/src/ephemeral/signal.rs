@@ -45,7 +45,7 @@ impl Engine {
     /// The relay-only commit of `signals`, one write's ephemeral signal writes (spec/sync-compaction.md
     /// §2), built and signed now, so the write is named by it; whether it is relayed (a thing of
     /// it in the closure of a unit). Nothing fires until `fire`.
-    pub(super) fn relay(&mut self, signals: &[(Tid, Ak, Value)], ts: Ts, acts_for: Tid) -> Result<(EphCommit, bool)> {
+    pub(super) fn relay(&mut self, signals: &[(Tid, Ak, Value)], ts: Ts, by: Tid) -> Result<(EphCommit, bool)> {
         let src = Source::session(self.core.session);
         let mut deltas: Vec<Signal> = Vec::with_capacity(signals.len());
         for (tid, ak, v) in signals {
@@ -55,7 +55,7 @@ impl Engine {
                 deltas.push((*tid, ak.clone(), f));
             }
         }
-        let c = self.build_relay(acts_for, ts, deltas)?;
+        let c = self.build_relay(by, ts, deltas)?;
         // relayed when N's closure holds a thing it writes (spec/sync-set.md §2)
         let mut synced = false;
         for (t, _, _) in signals {
@@ -69,14 +69,13 @@ impl Engine {
 
     /// Fires `signals` as their relay-only commit `built` (`relay`): queued for sync when it is
     /// relayed, told to commit listeners here as it is (`CommitChange::fired`). Cannot fail.
-    pub(super) fn fire(&mut self, signals: Vec<(Tid, Ak, Value)>, ts: Ts, acts_for: Tid, built: (EphCommit, bool)) -> Written {
+    pub(super) fn fire(&mut self, signals: Vec<(Tid, Ak, Value)>, ts: Ts, by: Tid, built: (EphCommit, bool)) -> Written {
         let (c, synced) = built;
         let id = c.id;
         if synced {
             self.eph.signals.push(c);
         }
-        let (node, received) = (self.core.tid(), self.core.now());
-        let fired = fired(signals, id, node, acts_for, ts, received);
+        let fired = fired(signals, id, by, ts, self.core.now());
         self.core.commits_fired(fired);
         Written { id, ts }
     }
@@ -86,11 +85,10 @@ impl Engine {
         std::mem::take(&mut self.eph.signals)
     }
 
-    /// Builds and signs one relay-only commit of `deltas` for `acts_for` at `ts`.
-    pub(crate) fn build_relay(&mut self, acts_for: Tid, ts: Ts, deltas: Vec<Signal>) -> Result<EphCommit> {
-        let me = self.core.tid();
+    /// Builds and signs one relay-only commit of `deltas` by `by` at `ts`.
+    pub(crate) fn build_relay(&mut self, by: Tid, ts: Ts, deltas: Vec<Signal>) -> Result<EphCommit> {
         self.run(|tx| {
-            let cx = osis_commit::writer_ctx(Form::Commit, Kind::Snapshot, ts, me, 0, 0);
+            let cx = osis_commit::writer_ctx(Form::Commit, Kind::Snapshot, ts, by, 0, 0);
             let creates = Creates::new();
             let things: std::collections::BTreeSet<Tid> = deltas.iter().map(|(t, _, _)| *t).collect();
             crate::engine::write::ready_to_write(tx, &creates, &things)?;
@@ -101,12 +99,14 @@ impl Engine {
                 let bytes = osis_crdt::encode_snapshot(&Snapshot { nonce, fragment, frontiers: Frontiers::default(), absorbed: BTreeMap::new(), facts: Default::default() }, &cx, Some(&mut Unpaged))?;
                 writes.push(AspectWrite { tid, ak, lo: 0, hi: 0, delta: bytes, replaces: None, original_floor: 0, purge_on_replace: false, expires: None, purge_by: osis_commit::retention::EPHEMERAL_PURGE_BY });
             }
-            // the relayed snapshot is judged by no path (a signal valid by its key)
-            let mut b = CommitBuilder::new(Kind::Snapshot, ts, me, crate::engine::write::plain_path(me, acts_for), Form::Commit);
+            let mut b = CommitBuilder::new(Kind::Snapshot, ts, Form::Commit);
             b.aspects = writes;
             b.ephemeral = Some(EphClass::Relay);
             let core = &*tx.core;
-            let built = b.build(core.id.actor().sign(), &|t| crate::engine::write::dedup_of(core, &creates, t), &mut MemoryBlobs::default(), &mut *tx.rng)?;
+            let signer = core.signer(&by, Role::Write).ok_or(Error::Permission { tid: by, needs: Role::Write })?;
+            let steps = crate::engine::write::made_by(core, &by, Role::Write)?;
+            let behind: Vec<osis_commit::Behind> = steps.iter().map(|(key, by)| osis_commit::Behind { key, by }).collect();
+            let built = b.build(&signer, &behind, &|t| crate::engine::write::dedup_of(core, &creates, t), &mut MemoryBlobs::default(), &mut *tx.rng)?;
             Ok(EphCommit { id: built.commit.id(), blob: built.commit })
         })
     }
@@ -150,10 +150,11 @@ impl Engine {
         }
         // judged as its author's write at its `ts` (spec/validity.md §2.5), on an ephemeral signal
         // key
+        let current = core.signs_every(&h.by, Role::Write, false);
         let mut signals = Vec::new();
         for (ai, s) in &decoded {
             let Some(a) = h.aspects.get(*ai) else { continue };
-            let valid = a.ak.signal() && a.ak.ephemeral() && a.replaces.is_none() && check_role(core, h.author(), &|_| None, &a.tid, Role::Write, h.ts).is_ok();
+            let valid = a.ak.signal() && a.ak.ephemeral() && a.replaces.is_none() && current && check_role(core, h.author(), &|_| None, &a.tid, Role::Write).is_ok();
             if valid && let Some(v) = s.fragment.read() {
                 signals.push((a.tid, a.ak.clone(), v));
             }
@@ -183,7 +184,7 @@ impl Engine {
         }
         r.floor.retain(|_, f| !ended(*f));
         let received = self.core.now();
-        let fired = fired(signals, id, h.author(), h.purge_author(), h.ts, received);
+        let fired = fired(signals, id, h.author(), h.ts, received);
         self.core.commits_fired(fired);
         Ok(true)
     }
@@ -191,11 +192,11 @@ impl Engine {
 
 /// A fired ephemeral signal commit as it arrived, told at each signal it fired: a fire is
 /// content, though its relay-only commit is snapshot-encoded.
-fn fired(signals: Vec<(Tid, Ak, Value)>, id: CommitId, node: Tid, purge_author: Tid, ts: Ts, received: osis_base::Time) -> Vec<CommitChange> {
+fn fired(signals: Vec<(Tid, Ak, Value)>, id: CommitId, node: Tid, ts: Ts, received: osis_base::Time) -> Vec<CommitChange> {
     if signals.is_empty() {
         return Vec::new();
     }
     let parts: Vec<PartRow> = signals.into_iter().map(|(tid, ak, v)| PartRow { tid, ak, valid: true, version: None, body: PartBody::Held(Some(v)) }).collect();
-    let row = CommitRow { id, kind: Kind::Content, undoes: None, purge_author, node, ts, received, parts };
+    let row = CommitRow { id, kind: Kind::Content, undoes: None, node, ts, received, parts };
     row.parts.iter().map(|p| CommitChange { tid: p.tid, ak: p.ak.clone(), id, fired: Some(row.clone()) }).collect()
 }

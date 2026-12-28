@@ -4,7 +4,7 @@
 //! valid memory snapshot fell, with the bodies the snapshot must cover
 //! (`Indexes::resnapshots_owed`). Each owed aspect is a verdict
 //! (`judge`, a table of stratum 5): due once this node may write a snapshot of it as the held
-//! inputs say (`snapshot::may_snapshot_now`) and, for one owed for a body that arrived late
+//! inputs say (`snapshot::may_snapshot`) and, for one owed for a body that arrived late
 //! below a floor, once a complete pass of its thing's units began after it arrived (the pass
 //! brought whatever snapshots cover it, spec/crypto.md §4 Order). Acted on at the transaction's
 //! end (`settle`): written in a step of its own, unless a held valid snapshot covers every body
@@ -54,7 +54,7 @@ impl Fact for Resnapshots {
 /// does not write. `late`: owed for a body that arrived late below a floor, due once a complete
 /// pass begun after now ends (one owed already for something else stays due now).
 pub(crate) fn owe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet<CommitId>, late: bool) -> Result<()> {
-    if !super::snapshot::compacted(ak) || tx.core.role_now(tx.core.tid(), tid) < Some(osis_base::Role::Write) {
+    if !super::snapshot::compacted(ak) || tx.core.writer(&[*tid], osis_base::Role::Write, None).is_none() {
         return Ok(());
     }
     let k = (*tid, ak.clone());
@@ -136,8 +136,7 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> bool {
     if o.after.is_some_and(|p| !st.thing_passed_after(&k.0, p)) {
         return false;
     }
-    // a read failing judges it waiting: judged again when what it read moves
-    super::snapshot::may_snapshot_now(j, &k.0, &k.1, k.1.ephemeral(), skip).is_ok_and(|m| m != MayWrite::Later)
+    super::snapshot::may_snapshot(st, &k.0, &k.1, k.1.ephemeral(), skip) != MayWrite::Later
 }
 
 /// Writes or drops every owed re-snapshot that is due (`judge`), each write in a step of its
@@ -167,8 +166,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
     let Some(owed) = tx.core.ix.resnapshots_owed.get(&(*tid, ak.clone())).cloned() else { return Ok(None) };
     let memory = ak.ephemeral();
-    let ts = tx.core.peek_ts();
-    let may = super::snapshot::may_snapshot(tx, tid, ak, memory, ts)?;
+    let may = super::snapshot::may_snapshot(tx.core, tid, ak, memory, tx.core.faults.skip_writer_rules);
     if may == MayWrite::Later {
         return Ok(None);
     }
@@ -203,7 +201,7 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
     Ok(tx
         .step(crate::engine::Step::Resnapshot, |tx| {
             tx.in_class(memory, |tx| {
-                super::snapshot::write_snapshot(tx, tid, ak, memory, None, false)?;
+                super::snapshot::write_snapshot(tx, tid, ak, memory, None, false, None)?;
                 if floor > 0 {
                     super::snapshot::write_expiring(tx, tid, ak, &owed.held)?;
                 }

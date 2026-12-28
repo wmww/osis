@@ -138,7 +138,7 @@ pub(crate) fn own_kept_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &
     if others_own_cover(tx.core, s) {
         return Ok(true);
     }
-    let own = |x: &CommitId| tx.core.ix.commits.get(x).is_some_and(|m| m.origin == crate::events::Origin::Local);
+    let own = |x: &CommitId| tx.core.ix.commits.get(x).is_some_and(|m| m.made_here());
     if !own(c) || own(s) || tx.core.ix.commits.get(c).is_none_or(|m| m.view.kind.is_compaction()) {
         return Ok(false);
     }
@@ -156,7 +156,7 @@ pub(crate) fn own_kept_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &
 /// body under it (spec/history.md §5 Covered), whether or not the revoke is held yet: every other
 /// node keeps what it held as before.
 pub(crate) fn others_own_cover(core: &State, s: &CommitId) -> bool {
-    core.ix.commits.get(s).is_some_and(|m| m.view.own_cover && m.origin != crate::events::Origin::Local)
+    core.ix.commits.get(s).is_some_and(|m| m.view.own_cover && !m.made_here())
 }
 
 /// `drop_part`, saying why.
@@ -316,7 +316,13 @@ fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) 
     m.holds(ai) && drops_invalid(core, c, m, ai)
 }
 
-/// Whether part `ai` of `m` is judged invalid here and so is not held, nor missing: invalid,
+/// Whether part `ai` of held commit `c` is hidden (spec/actors.md §4.3): not known to be its author's. It counts for nothing,
+/// and is dropped for no such reason: a word may come.
+pub(crate) fn hidden(core: &State, c: &CommitId, ai: usize) -> bool {
+    core.perm().verdicts(c).content(&osis_perm::WriteId(*c, ai as u32)) == Some(osis_perm::Content::Hidden)
+}
+
+/// Whether part `ai` of `m` is judged invalid here and so is not held, nor missing: invalid, not hidden,
 /// judgeable (a part judged on missing evidence is never judged invalid, spec/commits.md §4
 /// Unjudgeable: `apply::unjudgeable`), and neither a role commit's nor this node's own
 /// (`goes_invalid`); so a party revoked here, on a
@@ -324,7 +330,7 @@ fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) 
 pub(crate) fn drops_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     // one of another side of a fork waits, held
     let waits = || m.view.aspects.get(ai).is_some_and(|a| core.waits_for_side(c, ai, &a.tid));
-    !m.valid_at(ai) && m.view.author != core.tid() && !m.view.kind.is_role() && !waits() && !crate::apply::unjudgeable(core, c, &m.header, &m.view, ai)
+    !m.valid_at(ai) && !hidden(core, c, ai) && !m.made_here() && !m.view.kind.is_role() && !waits() && !crate::apply::unjudgeable(core, &m.header, &m.view, ai)
 }
 
 /// Whether commit `m` holds no part and is known only for a part dropped while invalid (its
@@ -1010,7 +1016,7 @@ impl Engine {
         // a part asked for through a complete pass that no one answered is forgotten as never
         // received (`waits::missing`): another's commit holding nothing else goes with its header
         // (a thing's first commit stays: it says when and by whom it was made)
-        let unanswered = |ai: usize| m.missing(ai) && m.view.author != self.core.tid() && m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() != osis_commit::retention::CREATED) && crate::waits::missing::unanswered(&self.core, c);
+        let unanswered = |ai: usize| m.missing(ai) && !m.made_here() && m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() != osis_commit::retention::CREATED) && crate::waits::missing::unanswered(&self.core, c);
         let gone = |ai: usize| covered(ai) || m.dropped_invalid(ai) || spent(ai) || unheld(ai) || unanswered(ai);
         let n = m.view.aspects.len();
         if matches!(m.view.kind, Kind::Content | Kind::Snapshot) && (0..n).all(gone) {

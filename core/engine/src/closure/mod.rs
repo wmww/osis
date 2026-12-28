@@ -357,11 +357,9 @@ impl Closure {
 }
 
 impl crate::engine::State {
-    /// Whether `t`'s keys open `x` (spec/sync-set.md §2 Readable closure): `t`'s effective role on `x`
-    /// is read or above, the public's counting.
-    pub(crate) fn keys_open(&self, t: &Tid, x: &Tid) -> bool {
-        let reads = |a: Tid| self.role_now(&a, x) >= Some(Role::Read);
-        self.created(x).is_some() && (t == x || reads(*t) || reads(Tid::PUBLIC))
+    /// Whom whoever reads `t` may act as, `t`'s own actors and on (spec/actors.md §7).
+    fn read_as_actors(&self, t: &Tid) -> BTreeMap<Tid, Role> {
+        self.behind(self.actors_of(t).into_iter().map(|f| (f, Role::Read)))
     }
 
     /// Whether the public reads `a`, as `a`'s role commits held here show it.
@@ -637,17 +635,18 @@ pub(crate) fn check_written(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 /// The readable closure of `t` (spec/sync-set.md §2): `t`, and each thing reached from it by
-/// strongs through things `t`'s keys open, that they open, or that may, its record forgotten here while a commit
+/// strongs through things every reader of `t` reads by `t`'s own actors or the public, that they so read, or may, its record forgotten here while a commit
 /// that made it is held. The scope of `t`'s kept unit.
 fn readable(tx: &mut Tx<'_>, t: &Tid) -> Result<BTreeSet<Tid>> {
     let mut seen = BTreeSet::from([*t]);
     let mut todo = vec![*t];
+    let actors = tx.core.read_as_actors(t);
     while let Some(x) = todo.pop() {
         for y in strongs_of(tx, &x)? {
             if seen.contains(&y) {
                 continue;
             }
-            if tx.core.keys_open(t, &y) {
+            if tx.core.created(&y).is_some() && crate::keys::seeds::role_as(tx.core, &actors, &y, osis_perm::Side::Own) >= Some(Role::Read) {
                 seen.insert(y);
                 todo.push(y);
             } else if tx.core.created(&y).is_none() && tx.core.carrying_record(&y).any(|(c, ai)| tx.core.ix.commits.get(&c).is_some_and(|m| !m.is_dropped(ai))) {

@@ -445,7 +445,7 @@ pub struct Indexes {
     /// Per thing, the place (`Core::place`) the newest role commit on it (`roles.0`, `secrets.0`,
     /// `keys.0`) applied from elsewhere arrived at (`waits::held`): an event, as `passes`.
     pub role_arrivals: Facts<crate::waits::held::Arrivals>,
-    /// Per link's thing whose link is to be ended, the place it was first judged so at.
+    /// Per target and actor of a link that is to be ended, the place it was first judged so at.
     pub end_from: Facts<crate::waits::held::EndFrom>,
     /// Per held commit with a missing part, its ask (`waits::missing`): an event, as `passes`.
     pub asks: Facts<crate::waits::missing::Asks>,

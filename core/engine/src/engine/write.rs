@@ -591,6 +591,14 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
 }
 
 
+/// Who makes a commit by `author` signed at `level`, for those behind it, one step in at a time (spec/actors.md §6): what each
+/// signs with, and the key it is sealed under.
+pub(crate) fn made_by(core: &State, author: &Tid, level: Role) -> Result<Vec<(osis_crypto::ReadKey, osis_crypto::Signer)>> {
+    let way = core.way_in(author, level).ok_or(Error::Misuse("no way to act as the author"))?;
+    let steps = way.iter().map(|(a, g)| Some((core.write_key(a)?.1.clone(), core.signer(g, level)?))).collect::<Option<Vec<_>>>();
+    steps.ok_or(Error::Misuse("no key to say who made it under"))
+}
+
 /// Encodes, pages, reserves counters, builds and signs.
 fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osis_commit::Built> {
     let node = plan.by.by().actor;
@@ -644,10 +652,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         tx.rng.fill_bytes(&mut seed);
         let mut list_rng = osis_crypto::SeededRng::from_seed(seed);
         let mut sink = ListBlobs { blobs: TxBlobs::new(&mut tx.blobs, tx.txn.is_memory()), rng: &mut list_rng };
-        // who made it, for those behind its author, one step in at a time (spec/actors.md §6)
-        let way = core.way_in(&node, plan.level).ok_or(Error::Misuse("no way to act as the author"))?;
-        let steps = way.iter().map(|(a, g)| Some((core.write_key(a)?.1, core.signer(g, plan.level)?))).collect::<Option<Vec<_>>>();
-        let steps = steps.ok_or(Error::Misuse("no key to say who made it under"))?;
+        let steps = made_by(core, &node, plan.level)?;
         let behind: Vec<osis_commit::Behind> = steps.iter().map(|(key, by)| osis_commit::Behind { key, by }).collect();
         b.build(&plan.by, &behind, &|t| dedup_of(core, &plan.creates, t), &mut sink, &mut *tx.rng)
     };
@@ -779,6 +784,10 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let mut on: Vec<(Tid, Role)> = m.aspects.keys().filter_map(|(t, ak)| needs(t, required_role(ak.as_str()))).collect();
     on.extend(m.purge.iter().map(|p| (*p.tid(), if p.destroys() { Role::Admin } else { Role::Write })));
     on.extend(m.purge_named.iter().map(|x| (x.1, Role::Write)));
+    if let Some(undone) = m.undoes.and_then(|u| tx.core.ix.commits.get(&u)) {
+        let made: BTreeSet<Tid> = undone.view.aspects.iter().filter(|a| a.ak.as_str() == CREATED.ak()).map(|a| a.tid).collect();
+        on.extend(undone.view.aspects.iter().filter(|a| !made.contains(&a.tid) && a.ak.as_str() != osis_commit::retention::PURGE).map(|a| (a.tid, required_role(a.ak.as_str()))));
+    }
     // (one made with an admin made beside it has that one's)
     on.extend(m.creates.values().filter_map(|r| r.mint_admin()).filter(|a| !creates.contains_key(a)).filter(|a| tx.core.role_now(a, a).is_none()).map(|a| (a, Role::Admin)));
     let minted: BTreeSet<Tid> = m.creates.values().filter_map(|r| r.mint_admin()).collect();
@@ -848,7 +857,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         }
     }
     if let Some(u) = m.undoes {
-        return crate::undo::undo_in(tx, u, node, m.ts, m.confined).map(Some).or_else(|e| match e {
+        return crate::undo::undo_in(tx, u, (by, level), m.ts, m.confined).map(Some).or_else(|e| match e {
             Error::Misuse("nothing to undo") => Ok(None),
             e => Err(e),
         });

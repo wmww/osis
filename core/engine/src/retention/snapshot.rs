@@ -6,7 +6,7 @@ use super::aspect_index;
 use crate::engine::write::{CommitPlan, MayWrite, Resolved, build_and_apply};
 use crate::engine::{Core, Engine, Owned, State, Tx};
 use crate::error::{Error, Result};
-use osis_base::{Ak, CommitId, Tid, Ts};
+use osis_base::{Ak, CommitId, Role, Tid, Ts};
 use osis_commit::{Form, Header, Kind};
 use osis_crdt::{Fragment, Frontiers};
 use std::collections::{BTreeMap, BTreeSet};
@@ -520,7 +520,6 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
         st.join_in(tx, tid, ak, ends, over)?;
         snaps.push((*t, st));
     }
-    let node = tx.core.tid();
     let mut out = Vec::new();
     for (t, snap) in snaps {
         // stamped at or past its expiry (this node's clock ahead of its wall clock: a peer's
@@ -538,7 +537,8 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
         if !any {
             continue;
         }
-        out.push(build_snapshot(tx, *tid, ak.clone(), snap, ts, node, Frontiers::default(), Default::default(), Some(t), false)?);
+        let by = snapshot_signer(tx.core, tid, ak, false, None)?;
+        out.push(build_snapshot(tx, *tid, ak.clone(), snap, ts, by, Frontiers::default(), Default::default(), Some(t), false)?);
     }
     Ok(out)
 }
@@ -957,57 +957,40 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
     }))
 }
 
-/// Whether this node may write a snapshot of `(tid, ak)` stamped `ts`: what it waits for among
-/// the held inputs (`write::may_write_held`), then as the node that writes on the thing (`Core::me`),
-/// holding the strictest role a write the snapshot carries could need (`need_to_snapshot`; tests
-/// may write one a receiver judges invalid). `write_snapshot`'s check, so what a
-/// purge-on-replace cover, the compaction trigger and an owed re-snapshot ask.
-pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts: Ts) -> Result<MayWrite> {
-    let (me, skip) = (tx.core.tid(), tx.core.faults.skip_writer_rules);
-    may_snapshot_by(tx, tid, need_to_snapshot(ak, memory, skip), |st| crate::engine::write::role_of(st, &me, tid, ts))
+/// Whether this node may write a snapshot of `(tid, ak)` now: what it waits for among the held inputs
+/// (`write::may_write_held`), then an actor to write it as (`State::writer`) holding the strictest role a write the
+/// snapshot carries could need (`need_to_snapshot`). What a purge-on-replace cover, the compaction trigger and an owed
+/// re-snapshot ask, and `write_snapshot`'s check, whose own commit is judged at its stamp. Reads no body.
+/// `skip`: tests let local commits break the writer-side role rules (`Faults::skip_writer_rules`).
+pub(crate) fn may_snapshot(st: &State, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> MayWrite {
+    match crate::engine::write::may_write_held(st, tid) {
+        MayWrite::Later => MayWrite::Later,
+        _ if need_to_snapshot(ak, memory, skip).is_some_and(|need| st.writer(&[*tid], need, None).is_none()) => MayWrite::No,
+        held => held,
+    }
 }
 
-/// `may_snapshot` as a verdict reads it (`replace::judge`): the role on the current grants at the
-/// judging time (`State::role_now`), which a stamp above every held commit's is judged by; the
-/// write's own check at its stamp keeps the last word.
-pub(crate) fn may_snapshot_now<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> Result<MayWrite> {
-    let me = r.st().tid();
-    may_snapshot_by(r, tid, need_to_snapshot(ak, memory, skip), |st| st.role_now(me, tid))
-}
-
-/// Whether the role and the thing let this node write a
-/// snapshot of `(tid, ak)` now. Reads no body (the trigger table, `compact::judge`).
-pub(crate) fn may_snapshot_held(st: &State, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> bool {
-    let me = st.tid();
-    need_to_snapshot(ak, memory, skip).is_none_or(|need| st.role_now(me, tid) >= Some(need)) && crate::engine::write::may_write_held(st, tid) == MayWrite::Yes
-}
-
-/// The role a snapshot of `ak` needs (`None`: none). `skip`: tests let local commits break the
-/// writer-side role rules (`Faults::skip_writer_rules`).
-fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<osis_base::Role> {
+/// The role a snapshot of `ak` needs (`None`: none).
+fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<Role> {
     (!(skip && memory)).then(|| crate::engine::write::required_role(ak.as_str()))
 }
 
-/// The one rule of `may_snapshot`: what it waits for (`write::may_write_held`), then the role `need`
-/// against this node's, as `role` reads it.
-fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, need: Option<osis_base::Role>, role: impl FnOnce(&State) -> Option<osis_base::Role>) -> Result<MayWrite> {
-    let held = crate::engine::write::may_write_held(r.st(), tid);
-    if held == MayWrite::Later {
-        return Ok(MayWrite::Later);
-    }
-    if need.is_some_and(|need| role(r.st()) < Some(need)) {
-        return Ok(MayWrite::No);
-    }
-    Ok(held)
+/// What signs a snapshot of `(tid, ak)`: as `by` where given, else as the actor this node writes it as; at the least level that
+/// lets it drop what it covers, admin where `admin` says so.
+fn snapshot_signer(st: &State, tid: &Tid, ak: &Ak, admin: bool, by: Option<Tid>) -> Result<(osis_crypto::Signer, Role)> {
+    let level = if admin { Role::Admin } else { crate::engine::write::required_role(ak.as_str()) };
+    let by = by.or_else(|| st.writer(&[*tid], level, None)).unwrap_or(st.tid());
+    st.signer(&by, level).map(|s| (s, level)).ok_or(Error::Permission { tid: *tid, needs: level })
 }
 
 /// Writes and applies a snapshot of `(tid, ak)` from this node's whole state (`memory`: the aspect
 /// is ephemeral, `tx` in the memory class). One ending at `ends` (spec/history.md §4 Purge on
 /// replace: a cover lasts as long as what it covers) is of the state as it reads just before then
 /// (`snapshot_state`), its tables claiming nothing (spec/crdt.md §8); none (`None`) where the stamp
-/// it would carry is past that: what it would cover has ended. `own_cover`: this node's own cover
-/// at a revoke, marked so (spec/validity.md §1.7 Own cover, spec/wire.md §4 field 12).
-pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: Option<u64>, own_cover: bool) -> Result<Option<CommitId>> {
+/// it would carry is past that: what it would cover has ended. `admin`: it covers what only an admin may drop.
+/// `own_cover`: the lowerer whose own cover it is, written as that one and marked so (spec/validity.md §1.7 Own cover,
+/// spec/wire.md §4 field 12).
+pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: Option<u64>, admin: bool, own_cover: Option<Tid>) -> Result<Option<CommitId>> {
     let (tid, ak) = (*tid, ak.clone());
     // what no write can show any more goes first, by one ordinary commit: its bodies die and the
     // snapshot does not carry it (spec/sync-compaction.md §1)
@@ -1018,14 +1001,15 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
         crate::engine::write::commit_in(tx, m)?;
     }
     let ts = tx.core.next_ts();
-    if may_snapshot(tx, &tid, &ak, memory, ts)? != MayWrite::Yes {
+    if may_snapshot(tx.core, &tid, &ak, memory, tx.core.faults.skip_writer_rules) != MayWrite::Yes {
         return Err(Error::Permission { tid, needs: osis_base::Role::Write });
     }
     // stamped at or past its end, a snapshot is invalid (spec/history.md §9)
     if ends.is_some_and(|t| t <= ts.wall_ms().0) {
         return Ok(None);
     }
-    let node = tx.core.tid();
+    let by = snapshot_signer(tx.core, &tid, &ak, admin, own_cover)?;
+    let own_cover = own_cover.is_some();
     let Some(st) = snapshot_state(tx, &tid, &ak, ends)? else { return Ok(None) };
     let valid_on = |c: &CommitId| claims(tx.core, c, &tid, &ak);
     // frontiers cover only counters whose writes this state reflects: applied, valid, from the
@@ -1033,7 +1017,7 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
     // occurring in it and those of the commits held (spec/crdt.md §8)
     // an expiring one carries part of the state: its tables claim nothing (spec/crdt.md §8)
     if ends.is_some() {
-        return build_snapshot(tx, tid, ak, st, ts, node, Frontiers::default(), Default::default(), ends, own_cover).map(Some);
+        return build_snapshot(tx, tid, ak, st, ts, by, Frontiers::default(), Default::default(), ends, own_cover).map(Some);
     }
     let frontiers = frontiers_now(tx, &tid, &ak);
     // commit-form commits whose valid writes the state reflects, every one (none left out)
@@ -1044,19 +1028,19 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
             absorbed.insert(*c, m.header.author());
         }
     }
-    build_snapshot(tx, tid, ak, st, ts, node, frontiers, absorbed, None, own_cover).map(Some)
+    build_snapshot(tx, tid, ak, st, ts, by, frontiers, absorbed, None, own_cover).map(Some)
 }
 
-/// Writes and applies by `node` at `ts` the snapshot of `(tid, ak)` carrying `st`, its tables
+/// Writes and applies at `ts`, signed by `by` at its level, the snapshot of `(tid, ak)` carrying `st`, its tables
 /// listing the sources that occur in `st` and those of the commits this node holds with a part
 /// on the aspect (`held_sources`, spec/crdt.md §8: so a covered part stays reached by the
 /// snapshot covering its cover, while no source outlives the commits held), with the facts of
 /// the commits it carries, expiring at `expires` (an expiring snapshot, `write_expiring`), an own
 /// cover when `own_cover` (`write_snapshot`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, node: Tid, mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, Tid>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
+pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, (by, level): (osis_crypto::Signer, Role), mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, Tid>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
     let kind = Kind::Snapshot;
-    let cx = osis_commit::writer_ctx(Form::Commit, kind, ts, node, 0, 0);
+    let cx = osis_commit::writer_ctx(Form::Commit, kind, ts, by.by().actor, 0, 0);
     let mut listed = st.walk(&mut tx.txn, &tid, &ak, |p| osis_crdt::sources_of(p, &cx))?;
     let held = held_sources(tx.core, &tid, &ak);
     for src in &held {
@@ -1069,7 +1053,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
-    let plan = CommitPlan { kind, ts, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, list: None, author: node, key: None, role: None, own_cover };
+    let plan = CommitPlan { kind, ts, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, list: None, by, level, role: None, own_cover };
     let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, settled: crate::engine::write::Settled { purge_by, purge_on_replace: false, expires }, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }
@@ -1115,7 +1099,7 @@ impl Engine {
             if memory {
                 tx.set_memory();
             }
-            write_snapshot(tx, &tid, &ak, memory, None, false)
+            write_snapshot(tx, &tid, &ak, memory, None, false, None)
         })
     }
 

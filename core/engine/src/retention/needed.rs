@@ -443,7 +443,7 @@ pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
     if super::forget::is_copy(core, t) {
         return Some(Root::Copy);
     }
-    if core.followed.contains(t) {
+    if core.followed.contains(t) || core.link_actors.contains_key(t) {
         return Some(Root::Redeemed);
     }
     if core.ix.awaits.contains_key(&crate::apply::Await::Record(*t)) {
@@ -454,12 +454,11 @@ pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
 }
 
 /// The things that need `t` held (the module doc), but `t`, each with why (one thing may come
-/// more than once): those whose record names it, or a grant write on them that could have applied, those in the node closure whose state holds a strong to it
+/// more than once): those that name it as an actor (`State::names`), those in the node closure whose state holds a strong to it
 /// (`refs::to`), those a
 /// pending commit it signed or whose first awaited record it is (`Indexes::pend_by`) writes on
 /// (a record only another part awaits is due once the commit pends on it), and, in the node
-/// closure, those a held commit on it has a part missing on and those a grant write on it names an
-/// actor. The rule (`holding`) and the explainer (`Engine::why_kept`)
+/// closure, those a held commit on it has a part missing on. The rule (`holding`) and the explainer (`Engine::why_kept`)
 /// both read it.
 pub(crate) fn needs(j: &mut Judge<'_, '_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
     let core = j.st();
@@ -470,8 +469,7 @@ pub(crate) fn needs(j: &mut Judge<'_, '_>, t: &Tid) -> Result<Vec<(Tid, Need)>> 
     // closure holds those parts are on (spec/history.md §12: one the node fetches again): what
     // arrives there may reference it, and the commit stays whole for it
     let waiting = core.on_thing(t).flat_map(|c| core.ix.commits.get(&c).into_iter().flat_map(move |m| m.missing_parts().filter_map(move |ai| m.view.aspects.get(ai).map(|a| (a.tid, Need::Missing(c)))))).filter(|(x, _)| core.ix.closure.holds(x));
-    let names = |x: &&Tid| core.mint_admin(x) == Some(*t) || core.perm().on(x).is_some_and(|on| on.once_named(t));
-    let named = core.ix.held.named_on(t).filter(names).copied().map(|x| (x, Need::Named));
+    let named = core.ix.held.named_on(*t).copied().chain(core.things_of(t)).filter(|x| core.names(x).contains(t)).map(|x| (x, Need::Named));
     let mut out: Vec<(Tid, Need)> = named.chain(pending).chain(waiting).collect();
     // a strong from a thing the node closure holds (a weak only points; one kept only
     // as a certificate needs nothing by what its state names)

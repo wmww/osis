@@ -102,7 +102,7 @@ impl Engine {
         {
             let Some(m) = self.core.ix.commits.get(c) else { return Ok(f) };
             let role = m.view.kind.is_role();
-            f.own = m.origin == crate::events::Origin::Local;
+            f.own = m.made_here();
             f.repair_fresh = m.repair().cloned().unwrap_or_default();
             if !parts.is_empty() && parts.iter().all(|ai| m.dropped(*ai).is_some()) {
                 f.dropped = parts.iter().find_map(|ai| m.dropped(*ai).map(|d| d.why));
@@ -110,7 +110,7 @@ impl Engine {
             // invariant: a part that could not be judged is never counted invalid (spec/commits.md §4), nor one held that goes for
             // it, until it went (`retention::drops`): this node may vouch for it at the input's end, and an entry let go of
             // before that may not be made again (a rotation due waits for the next write)
-            let held = |ai: usize| m.holds(ai) && !m.valid_at(ai) && !crate::retention::drops_invalid(&self.core, c, m, ai) && !crate::apply::unjudgeable(&self.core, c, &h, &m.view, ai);
+            let held = |ai: usize| m.holds(ai) && !m.valid_at(ai) && !crate::retention::drops_invalid(&self.core, c, m, ai) && !crate::apply::unjudgeable(&self.core, &h, &m.view, ai);
             let bad = |ai: usize| m.dropped_invalid(ai) || held(ai);
             let covered = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Cover);
             let none = !role && parts.iter().any(|ai| bad(*ai)) && parts.iter().all(|ai| bad(*ai) || covered(*ai));

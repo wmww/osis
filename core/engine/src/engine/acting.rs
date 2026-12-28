@@ -63,7 +63,7 @@ impl Engine {
     /// read), and on every write the revert really makes (`undo_in`, `revert_inner`). An error
     /// names only what it reads.
     pub fn revert_as(&mut self, id: CommitId, thing: Tid) -> Result<Reverted> {
-        self.as_thing(id, thing, |e| e.revert_inner(id, thing, Some(thing)))
+        self.as_thing(id, thing, |e| e.revert_inner(id, None, Some(thing)))
     }
 
     /// What `revert_as` fails with before writing anything (`Permission`, then `NotKept`),

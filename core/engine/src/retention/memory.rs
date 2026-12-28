@@ -223,21 +223,20 @@ fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&
 /// body against it and it against the others): whether one body is covered by one snapshot
 /// depends on those two alone. The commits dropped from.
 ///
-/// An author keeps its own bodies until one of its own snapshots covers them (notes/ephemeral.md
+/// A node keeps the bodies it made until a snapshot it made as the same actor covers them (notes/ephemeral.md
 /// What follows from memory): a cover drops live bodies, and a snapshot its compactor's lowering
 /// does not list falls (spec/validity.md §2.4), so what it covered would be gone at every
-/// node; each author then still holds its own writes and logs them again once the fall is
+/// node; each writer then still holds its own writes and logs them again once the fall is
 /// seen.
 pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep: Option<&CommitId>, new: Option<&CommitId>) -> Result<BTreeSet<CommitId>> {
     let mut dropped = BTreeSet::new();
-    let me = tx.core.tid();
-    let held_on = |tx: &Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak| -> Option<(usize, bool, Tid)> {
+    let held_on = |tx: &Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak| -> Option<(usize, bool, (Tid, bool))> {
         let m = tx.core.ix.commits.get(c).filter(|m| m.view.memory)?;
         let ai = m.aspect(tid, ak).filter(|ai| m.holds(*ai))?;
-        Some((ai, m.view.kind.is_compaction(), m.view.author))
+        Some((ai, m.view.kind.is_compaction(), (m.view.author, m.made_here())))
     };
     for (tid, ak) in aspects {
-        let snaps: Vec<(CommitId, Tid)> = tx
+        let snaps: Vec<(CommitId, (Tid, bool))> = tx
             .core
             .held_snapshots(&(*tid, ak.clone()))
             .filter_map(|x| {
@@ -265,7 +264,7 @@ pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep:
                     if new_snap.is_some_and(|n| *n != c && *n != *s) {
                         continue;
                     }
-                    if *s == c || !holds(tx, s) || !holds(tx, &c) || (author == me && *snap_author != me) || super::others_own_cover(tx.core, s) {
+                    if *s == c || !holds(tx, s) || !holds(tx, &c) || (author.1 && *snap_author != author) || super::others_own_cover(tx.core, s) {
                         continue;
                     }
                     if !super::snapshot::drops_under(tx, s, &c, tid, ak)? {

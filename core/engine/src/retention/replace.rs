@@ -10,7 +10,7 @@
 //! One verdict per aspect (`judge`, a table of stratum 5 over the aspects with commits purged
 //! on replace, `Indexes::on_replace`): what the node owes its purge-on-replace bodies now, from what is held
 //! (bodies, snapshots, roles, settings, the time through the memo clock), so whatever arrives last of
-//! body, replacement, role and keys triggers the cover. "May write" is the snapshot's own rule judged now (`snapshot::may_snapshot_now`); a writer that may
+//! body, replacement, role and keys triggers the cover. "May write" is the snapshot's own rule judged now (`snapshot::may_snapshot`); a writer that may
 //! only later waits (`Indexes::cover_waiting`, the may-write table below). Acted on at the end of
 //! each transaction (`settle_none`); a cover that fails leaves the body and never fails the
 //! transaction.
@@ -120,6 +120,8 @@ pub(crate) struct Owed {
     /// write ending then dies in (`snapshot::write_snapshot`), the latest first, one at a time: a
     /// later one covers an earlier body no write ending between keeps alive.
     cover: Option<Option<u64>>,
+    /// Only an admin may drop one of `asks`.
+    admin: bool,
     /// The bodies `cover` is for, any end: one that is still among them after covers nothing new.
     asks: BTreeSet<Part>,
     /// Its held bodies that go as covered now.
@@ -181,15 +183,18 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
             uncovered.push((*c, *ai));
         }
     }
-    let may = if uncovered.is_empty() { MayWrite::No } else { super::snapshot::may_snapshot_now(j, tid, ak, memory, skip)? };
+    let may = if uncovered.is_empty() { MayWrite::No } else { super::snapshot::may_snapshot(j.st(), tid, ak, memory, skip) };
     out.waits = may == MayWrite::Later;
     if may == MayWrite::Yes {
-        let me = j.st().tid();
+        let as_at = |r| j.st().writer(&[*tid], r, None);
+        let (writer, admin) = (as_at(osis_base::Role::Write), as_at(osis_base::Role::Admin));
         for (c, ai) in &uncovered {
             if !under_purge(j, c, *ai)? {
                 continue;
             }
-            if !super::purge::may_purge_if_written(j.st(), &me, c, tid, ak) && coverer(j, c, tid, ak, false)?.is_some() {
+            let may = |who: &Option<Tid>, r| who.is_some_and(|w| super::purge::may_purge_if_written(j.st(), &w, r, c, tid, ak));
+            let (plain, needs) = (may(&writer, osis_base::Role::Write), may(&admin, osis_base::Role::Admin));
+            if !plain && !needs && coverer(j, c, tid, ak, false)?.is_some() {
                 continue;
             }
             let ends = j.st().ix.commits.get(c).and_then(|m| m.header.ends(*ai));
@@ -197,6 +202,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
                 continue;
             }
             out.asks.insert((*c, *ai));
+            out.admin |= !plain && needs;
             if out.cover.is_none_or(|x| x.unwrap_or(u64::MAX) < ends.unwrap_or(u64::MAX)) {
                 out.cover = Some(ends);
             }
@@ -297,7 +303,7 @@ fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: &Owed, cover: bool) -> Result<()> {
     if let Some(ends) = v.cover.filter(|_| cover) {
         let on = ground(tx.core, k);
         let wrote = tx.step(Step::Cover, |tx| {
-            if tx.in_class(memory, |tx| super::snapshot::write_snapshot(tx, tid, ak, memory, ends, false))?.is_none() {
+            if tx.in_class(memory, |tx| super::snapshot::write_snapshot(tx, tid, ak, memory, ends, v.admin, None))?.is_none() {
                 return Ok(true);
             }
             let skip = tx.core.faults.skip_writer_rules;
@@ -412,7 +418,7 @@ fn judge_wait(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
 }
 
 /// The waiting aspects whose verdict turned (`judge_wait`): each leaves the waits. The
-/// purge-on-replace verdict reads the same rule (`snapshot::may_snapshot_now`), and the trigger's
+/// purge-on-replace verdict reads the same rule (`snapshot::may_snapshot`), and the trigger's
 /// the waits (`compact::judge`), so each turns with it.
 pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
     let due = crate::engine::tables::judged(tx, |c| &mut c.tables.may_write, |tx, k| tx.core.ix.cover_waiting.contains(k), |tx, k| judge_wait(&mut Judge::of(tx), k), |_, _, may| *may == MayWrite::Later);

@@ -162,10 +162,9 @@ fn listed_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize, itself: 
 /// body and so the deaths of its writes are gone (its own `ts` is never later than its death, so
 /// a purge never lists a part retention no longer kept).
 pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<(bool, Here)>> {
-    let me = tx.core.tid();
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(None) };
     let Some(a) = m.view.aspects.get(ai) else { return Ok(None) };
-    let (tid, ak, valid, own) = (a.tid, a.ak.clone(), m.valid_at(ai), m.view.author == me && !m.view.kind.is_compaction());
+    let (tid, ak, valid, own) = (a.tid, a.ak.clone(), m.valid_at(ai), m.made_here() && !m.view.kind.is_compaction());
     let edits = a.replaces.map(|o| (o, a.original_floor));
     if !valid && !own {
         return Ok(None);

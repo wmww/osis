@@ -51,7 +51,7 @@ impl Engine {
                 tx.core.ix.closure.released(t);
             }
             // and what each was named an actor on: needed by it only while it was in the closure
-            let named: Vec<Tid> = out.iter().flat_map(|t| tx.core.ix.held.named_on(t).copied().collect::<Vec<_>>()).collect();
+            let named: Vec<Tid> = out.iter().flat_map(|t| tx.core.ix.held.named_on(*t).copied().collect::<Vec<_>>()).collect();
             for t in out.iter().copied().chain(named) {
                 tx.core.ix.needed.released(t);
             }

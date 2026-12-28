@@ -80,6 +80,10 @@ pub struct Meta {
 }
 
 impl Meta {
+    /// Whether this node made it, whoever it is by.
+    pub(crate) fn made_here(&self) -> bool {
+        self.origin == crate::events::Origin::Local
+    }
     /// A commit's meta from its decoded header: parts in `missing` missing, the rest as `head`
     /// says (`Hold::stored`).
     pub(crate) fn new(header: Arc<Header>, valid: Vec<bool>, mut head: index::RecordHead, missing: BTreeSet<usize>) -> Meta {
