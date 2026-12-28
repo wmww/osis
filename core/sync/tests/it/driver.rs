@@ -8,7 +8,7 @@ use crate::harness::{Seen, World, contacts, two_nodes};
 use osis_base::{BlobId, Mono, Role, Tid, Time};
 use osis_blob::{Address, Class, DialHint, Prefix, Unit};
 use osis_store::Fault;
-use osis_sync::driver::dials::{DISCOVERED_KEEP, Dials, Id, Peers, State, Why};
+use osis_sync::driver::dials::{DISCOVERED_KEEP, Dials, Peers, State, Why};
 use osis_sync::driver::{MAX_PEERS, REDIAL_MS};
 use osis_sync::session::DIAL_TIMEOUT_MS;
 use osis_sync::types::{ConnId, Entry, Input};
@@ -63,7 +63,7 @@ fn a_configured_address_is_dialed_and_closes_sharing_nothing() {
     assert_eq!((dials_to(&w, 0, 2), ups_to(&w, 0, 2)), (1, 1));
     assert!(!connected(&w, 0, 2) && !connected(&w, 2, 0), "closed sharing nothing");
     assert!(w.seen.iter().any(|s| matches!(s, Seen::Closed { node: 2, .. })) && !w.seen.iter().any(|s| matches!(s, Seen::Closed { node: 0, .. })), "the dialer closed it");
-    assert_eq!(w.dials(0).state(&(w.node(2).key.0, None)), Some(State::Idle));
+    assert_eq!(w.dials(0).state(&w.node(2).key.0), Some(State::Idle));
     w.advance(10 * REDIAL_MS);
     assert_eq!(dials_to(&w, 0, 2), 1, "quiet: dialed again only after a change");
 }
@@ -78,7 +78,7 @@ fn a_configured_name_is_looked_for_at_its_address() {
     w.configure(0, |c| c.dial = vec![(Some(name), a)]);
     w.run();
     assert_eq!(ups_to(&w, 0, 1), 1);
-    assert_eq!(w.dials(0).state(&(w.node(1).key.0, Some(name))), Some(State::Idle));
+    assert_eq!(w.dials(0).state(&w.node(1).key.0), Some(State::Idle));
     assert_eq!(w.node(0).node.shown_by(&name), None, "a stranger");
     let mut w = contacts();
     let f = w.node(1).account.unwrap().actor;
@@ -97,7 +97,6 @@ fn a_redemption_dials_a_quiet_peer_at_once() {
     let p = w.node(2).account.unwrap().profile;
     let link = w.make_link(2, p, Role::Read);
     w.redeem(0, &link);
-    w.flush();
     assert_eq!(dials_to(&w, 0, 2), 2);
 }
 
@@ -240,7 +239,7 @@ fn a_failed_dial_waits_one_pause() {
         let mut w = dialing(w);
         w.flush();
         assert_eq!(dials_to(&w, 0, 2), 1);
-        assert_eq!(w.dials(0).state(&(w.node(2).key.0, None)), Some(State::Idle));
+        assert_eq!(w.dials(0).state(&w.node(2).key.0), Some(State::Idle));
         w.skew(0, jump);
         w.advance(REDIAL_MS - 1);
         assert_eq!(dials_to(&w, 0, 2), 1, "jump {jump}: within the pause");
@@ -439,11 +438,6 @@ fn named(a: &Address) -> DialHint {
     DialHint { name, dialable: a.key, urls: vec![a.url.clone()] }
 }
 
-/// The candidate `named` is.
-fn id(a: &Address) -> Id {
-    (a.key, Some(named(a).name))
-}
-
 impl Peers for Table {
     fn due(&mut self) -> Vec<Unit> {
         std::mem::take(&mut self.due)
@@ -476,9 +470,9 @@ fn candidates_dial_by_priority() {
     assert_eq!(order, [addr(3).key, addr(2).key, addr(1).key]);
     t.set(SID, vec![]);
     d.settle_peers(&mut t, T0);
-    assert_eq!(d.state(&id(&addr(3))), Some(State::Dialing(ConnId(1))), "kept while its dial lasts");
+    assert_eq!(d.state(&addr(3).key), Some(State::Dialing(ConnId(1))), "kept while its dial lasts");
     d.ended(ConnId(1), false, T0);
-    assert_eq!(d.state(&id(&addr(3))), None, "no reason left: forgotten");
+    assert_eq!(d.state(&addr(3).key), None, "no reason left: forgotten");
 }
 
 // spec/sync-opens.md §1 Where to dial: one dial list giving a key at two addresses has both dialed in turn, so a
@@ -615,15 +609,15 @@ fn a_name_met_is_dialed_by_none_of_its_keys() {
     d.hint(&[a.clone(), b], T0);
     let (first, _) = d.dial(T0, 1).remove(0);
     d.up(first);
-    d.found(first, a.name, true, T0);
-    d.cover(a.name, false, T0);
+    d.found(first, a.name, Some(Tid::from_bytes([9; 24])), T0);
+    d.cover(a.name, [].into(), T0);
     for n in 1..4 {
         d.changed(later(n), false);
         d.tick(later(n));
         assert_eq!(d.dial(later(n), MAX_PEERS), []);
     }
     // another actor is to be shown there: dialed beside the connection that is up
-    d.cover(a.name, true, later(4));
+    d.cover(a.name, [Some(Tid::from_bytes([8; 24]))].into(), later(4));
     assert_eq!(d.dial(later(4), MAX_PEERS).len(), 2);
 }
 
@@ -646,11 +640,81 @@ fn an_address_with_no_name_serves_the_names_known() {
     let listed = Address { url: "peer://10.0.0.9:9".into(), ..bare.clone() };
     d.hint(&[named(&listed)], T0);
     let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
-    assert_eq!((to, d.seeks(c)), (listed, vec![named(&bare).name]));
+    assert_eq!((to, d.seeks(c)), (listed.clone(), vec![named(&bare).name]));
     d.ended(c, false, T0);
-    let next = d.dial(T0, MAX_PEERS);
-    assert_eq!(next.iter().map(|x| &x.1).collect::<Vec<_>>(), [&bare]);
+    assert_eq!(d.dial(T0, MAX_PEERS), [], "that one failed just now");
+    let next = {
+        d.tick(Mono(T0.0 + REDIAL_MS));
+        d.dial(Mono(T0.0 + REDIAL_MS), MAX_PEERS)
+    };
+    assert_eq!(next.iter().map(|x| &x.1).collect::<Vec<_>>(), [&listed]);
     assert_eq!(d.seeks(next[0].0), [named(&bare).name]);
+}
+
+// spec/sync-opens.md §1 (where to dial): an address says where a key is, whoever gives it: each name of the key is looked
+// for at each, and one found there and sharing nothing keeps the others from nothing.
+#[test]
+fn every_name_of_a_key_is_looked_for_at_each_of_its_addresses() {
+    let mut d = Dials::default();
+    let (n, f) = ([1; 32], [2; 32]);
+    let quic = Address { url: "quic://10.0.0.2:4040".into(), key: addr(1).key };
+    d.configure(&[(Some(n), quic.clone())], T0);
+    let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
+    d.up(c);
+    d.found(c, n, None, T0);
+    d.ended(c, true, T0);
+    let unreachable = Address { url: "peer://".into(), ..quic.clone() };
+    d.hint(&[DialHint { name: f, dialable: quic.key, urls: vec![unreachable.url] }], T0);
+    let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
+    assert!(to == quic && d.seeks(c).contains(&f), "at once, where the key came up: {to:?}");
+    d.up(c);
+    d.found(c, f, Some(Tid::from_bytes([9; 24])), T0);
+    d.cover(f, [].into(), T0);
+    assert!(d.dial(T0, MAX_PEERS).iter().all(|(c, _)| d.seeks(*c) == [n]), "and nobody for F again");
+}
+
+// spec/sync-opens.md §1 (Redial): each actor is shown at a name once a pause: another that comes to be shown there, as one
+// that joined does once the link's actor is done, goes at once.
+#[test]
+fn another_to_show_is_dialed_for_at_once() {
+    let mut d = Dials::default();
+    let [link, joined] = [1, 2].map(|n| Tid::from_bytes([n; 24]));
+    let at = named(&addr(1));
+    d.hint(std::slice::from_ref(&at), T0);
+    let show = |d: &mut Dials, own: Tid| {
+        let (c, _) = d.dial(T0, MAX_PEERS).pop().expect("due");
+        d.up(c);
+        d.found(c, at.name, Some(own), T0);
+        d.cover(at.name, [].into(), T0);
+        d.ended(c, true, T0);
+    };
+    show(&mut d, link);
+    d.cover(at.name, [Some(joined)].into(), T0);
+    show(&mut d, joined);
+    // the same one again: a peer that closes each is not dialed without a pause
+    d.cover(at.name, [Some(joined)].into(), T0);
+    d.changed(T0, false);
+    assert_eq!(d.dial(T0, MAX_PEERS), []);
+    let later = Mono(T0.0 + REDIAL_MS);
+    d.tick(later);
+    assert_eq!(d.dial(later, MAX_PEERS).len(), 1);
+}
+
+// spec/sync-opens.md §1 (Redial): a dial that fails says something of the address: whatever names are looked for there,
+// one dial per pause.
+#[test]
+fn a_dead_address_is_dialed_once_a_pause_for_all_its_names() {
+    let mut d = Dials::default();
+    let hints: Vec<DialHint> = (0..5).map(|n| DialHint { name: [n; 32], ..named(&addr(1)) }).collect();
+    d.hint(&hints, T0);
+    for n in 0..3 {
+        let now = Mono(T0.0 + n * REDIAL_MS);
+        d.tick(now);
+        let (c, _) = d.dial(now, MAX_PEERS).remove(0);
+        assert_eq!(d.seeks(c).len(), 5);
+        d.ended(c, false, now);
+        assert_eq!(d.dial(now, MAX_PEERS), []);
+    }
 }
 
 // spec/sync-transport.md §4 (dialing): what a node remembers of its discoveries is bounded: past
@@ -662,7 +726,7 @@ fn discoveries_kept_are_bounded() {
         d.offer(Why::Discovered, None, addr(i), T0);
     }
     assert_eq!(d.len(), DISCOVERED_KEEP);
-    assert_eq!(d.state(&(addr(0).key, None)), None);
+    assert_eq!(d.state(&addr(0).key), None);
 }
 
 /// Work of `steps` steps with nothing due, and of one unit's peers moving, at `n`

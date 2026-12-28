@@ -65,7 +65,7 @@ pub enum Moved {
     /// `conn` let kept record R go.
     Released(ConnId, RecordId),
     /// This side, the dialer, showed an actor on `conn`, whose peer goes by this name.
-    Showed(ConnId, Name),
+    Showed(ConnId, Name, Tid),
     /// `conn` closes as nobody is to be met there until something changes; the name found there.
     Useless(ConnId, Option<Name>),
 }
@@ -73,7 +73,7 @@ pub enum Moved {
 impl Moved {
     pub fn conn(&self) -> Option<ConnId> {
         match self {
-            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Taken(c, ..) | Moved::Released(c, _) | Moved::Showed(c, _) | Moved::Useless(c, _) => Some(*c),
+            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Taken(c, ..) | Moved::Released(c, _) | Moved::Showed(c, ..) | Moved::Useless(c, _) => Some(*c),
             Moved::Counts(c, ..) => *c,
             Moved::Gone(..) => None,
         }
@@ -567,14 +567,17 @@ impl Opens {
         self.conns.values().filter(|c| c.lost_to.is_none() && c.peer.is_some_and(|(p, n)| n == *name && met.is_none_or(|m| *m == p) && (c.bind.dialer || c.stands))).filter_map(|c| c.own).collect()
     }
 
-    /// Whether some actor of this node's is to be shown at `name` and is not (spec/sync-opens.md §1 Whom to dial): one of
-    /// `asks`, or one of those that meet the actor found there; anyone, where that is not known.
-    pub fn lacks(&self, name: &Name, asks: &BTreeSet<(Tid, bool)>, meets: impl FnOnce(&Tid) -> BTreeSet<Tid>) -> bool {
+    /// Which actors of this node's are to be shown at `name` and are not (spec/sync-opens.md §1 Whom to dial): those of
+    /// `asks`, and those that meet the actor found there; anyone, where that is not known.
+    pub fn lacks(&self, name: &Name, asks: &BTreeSet<(Tid, bool)>, meets: impl FnOnce(&Tid) -> BTreeSet<Tid>) -> crate::driver::dials::Lacking {
         let on = self.shown_at(name);
-        asks.iter().any(|a| !on.contains(&a.0)) || match self.met.get(name) {
-            None => on.is_empty(),
-            Some(p) => meets(p).iter().any(|a| !on.contains(a)),
+        let mut out: BTreeSet<Tid> = asks.iter().map(|a| a.0).collect();
+        match self.met.get(name) {
+            None if on.is_empty() => return out.into_iter().map(Some).chain([None]).collect(),
+            None => {}
+            Some(p) => out.extend(meets(p)),
         }
+        out.into_iter().filter(|a| !on.contains(a)).map(Some).collect()
     }
 
     /// The actor found at `name`, where this node dialed it and a proof of it stood.
@@ -880,7 +883,7 @@ impl Opens {
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.link = link;
                 }
-                moved.push(Moved::Showed(conn, name));
+                moved.push(Moved::Showed(conn, name, own));
                 self.look(ctx, conn, moved);
                 if waits && !link && stands {
                     self.offer_records(ctx, conn);

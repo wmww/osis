@@ -1,46 +1,39 @@
 //! Whom the node dials and when (spec/sync-opens.md §1 Where to dial, Whom to dial, Redial, Dial
 //! timeout, One connection per pair).
 //!
-//! A **candidate** is a transport key with a node name to look for there (spec/sync-opens.md §2 Node name), and the
-//! reasons it is one (`Why`), each with the address it gives: the dial peers of a unit this node syncs
-//! (`Engine::dial_peers`), redeem's hints (`Redemptions::dial_hints`) and configured addresses. A discovered node, and a
-//! configured address given alone, have no name: they serve the names known with their key, and where there are none are a candidate of their
-//! own, at which every name known is looked for. Reasons are priorities, never a filter on what opens: they order the
-//! dials, nothing else.
+//! A **candidate** is a transport key: an address says where a key is, whoever gives it, and who is behind the key is
+//! proved as it is dialed. It has reasons (`Why`), each with the address and the name it gives: the dial peers of a unit
+//! this node syncs (`Engine::dial_peers`), redeem's hints (`Redemptions::dial_hints`), configured addresses, and
+//! discovery, which gives no name. A dial looks for every name of its key that is due (`Target`); of a key with none, for
+//! every name known. Reasons are priorities, never a filter on what opens: they order the dials, nothing else.
 //!
-//! A candidate known at several addresses dials the one of its best reason, and after a failed
-//! dial the next of its others at once, in turn; once each has failed in a turn the retry rule
-//! applies (spec/sync-opens.md §1 Redial): at most one dial per distinct address per `REDIAL_MS`.
+//! Two waits, and a candidate is due once an address and a name of it are:
+//! - An **address** whose dial failed is left for `REDIAL_MS` after that dial, whatever name it was for. The others go at
+//!   once: first the one that last came up, then that of the best reason.
+//! - A **name** is looked for while somebody of this node's is to be shown there (`Opens::lacks`, `cover`), by whichever
+//!   key, and each is shown there again only `REDIAL_MS` after the dial that last did: so whoever comes to be shown goes
+//!   at once, as one that joined by a link does once the link's actor is done. A name looked for in vain waits as long;
+//!   one passed over for another found there does not. One whose connection closed sharing nothing (keep or close), or
+//!   that was not there, is **quiet**: due only after a change this node knows of that could make a peer share something
+//!   (`Opens::changed_end` moved, or a link or locator followed anew: `Redemptions::follows`), and no sooner.
 //!
-//! One retry rule: a candidate not connected is due again `REDIAL_MS` after its last dial; one
-//! whose connection closed sharing nothing (keep or close) is **quiet**: due only after a change
-//! this node knows of that could make a peer share something (`Opens::changed_end` moved, or a link or locator
-//! followed anew: `Redemptions::follows`), and
-//! still no sooner than `REDIAL_MS` after its last dial, so a stream of changes dials each peer at
-//! most once per `REDIAL_MS`. A link or locator followed anew dials at once every hinted and
-//! every quiet candidate (`changed`), one dialed or connected already once that ends: a redemption is
-//! its user's, and waits on whoever may answer it. A new address dials at once. Dials go out while fewer than
-//! `max_peers` connections it dialed share something or are
-//! being dialed, by priority, then the longest undialed first (no candidate starves the others of
-//! slots). Connections others made take none of them.
+//! A link or locator followed anew dials every hinted and every quiet candidate at once (`changed`), one being dialed
+//! once that ends: a redemption is its user's, and waits on whoever may answer it. Dials go out while fewer than
+//! `max_peers` keys it dialed share something or are being dialed, by priority, then the longest undialed first (no
+//! candidate starves the others of slots). Connections others made take none of them.
 //!
-//! A name is **met** while this node has nobody more to show there (`Opens::lacks`, `cover`): no candidate of it is dialed
-//! then. So a node is dialed once per actor of this node's that meets it, by whichever of its keys, and not where it
-//! dialed this one.
-//!
-//! Work follows change: the due candidates wait in priority order, the waiting ones by time, the
-//! quiet ones apart; a step with nothing due touches no candidate. A change moves the quiet
-//! candidates only.
+//! Work follows change: the due candidates wait in priority order, the waiting ones by time; a step with nothing due
+//! touches no candidate.
 
 use crate::opens::Name;
 use crate::types::{ConnId, FromEngine, OrFail, Unit};
 use osis_base::memo::Effects;
-use osis_base::Mono;
+use osis_base::{Mono, Tid};
 use osis_engine::Engine;
 use osis_blob::{Address, DialHint};
+use osis_proto::limits::MAX_SEEK_TAGS;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
-
 
 /// `REDIAL_MS` (spec/sync-opens.md §1, local policy): a candidate not connected is dialed again
 /// this long after its last dial (a quiet one only after a change, and no sooner). Minor
@@ -54,8 +47,11 @@ pub const REDIAL_MS: u64 = 30_000;
 /// fills memory.
 pub const DISCOVERED_KEEP: usize = 1024;
 
-/// A candidate: a transport key and the name looked for there; none: every name known.
-pub type Id = ([u8; 32], Option<Name>);
+/// A transport key.
+pub type Key = [u8; 32];
+
+/// Which of this node's actors are to be shown at a name and are not; `None`: anybody, whoever is found there.
+pub type Lacking = BTreeSet<Option<Tid>>;
 
 /// The places a hint gives.
 pub fn places(h: &DialHint) -> impl Iterator<Item = (Option<Name>, Address)> + '_ {
@@ -96,21 +92,38 @@ pub enum State {
     Up(ConnId),
 }
 
+/// What a dial of a candidate looks for: a name, or, as `None`, every name known.
+#[derive(Clone, Debug, Default)]
+struct Target {
+    /// How many reasons give it; none for a name found where every one known was looked for.
+    given: usize,
+    /// The last dial that looked for it, but where somebody was shown there, or it was not reached.
+    tried: Option<Mono>,
+    /// Not there, or nothing shared with it: due only after a change.
+    quiet: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct At {
+    given: usize,
+    /// The last dial there, where it failed.
+    failed: Option<Mono>,
+}
+
 #[derive(Clone, Debug)]
 struct Cand {
-    /// Each reason with each address it gives: a dial list is written by many, so one entry hides no other.
-    why: BTreeSet<(Why, Address)>,
-    /// Its distinct addresses, each with the count of reasons giving it.
-    addrs: BTreeMap<Address, usize>,
+    /// Each reason with each address and name it gives: a dial list is written by many, so one entry hides no other.
+    why: BTreeSet<(Why, Address, Option<Name>)>,
+    addrs: BTreeMap<Address, At>,
+    /// The address that last came up.
+    good: Option<Address>,
+    /// `None` counts while there is no other.
+    targets: BTreeMap<Option<Name>, Target>,
     state: State,
-    /// Of one with no name: the name last found there.
-    found: Option<Name>,
     /// Its last dial.
     last: Option<Mono>,
-    /// Its connection closed sharing nothing: due only after a change.
-    quiet: bool,
-    /// Its dials that failed: its next dial goes to its address of that turn (`address`).
-    failed: usize,
+    /// A redemption began while it was being dialed: that dial failing holds no address back.
+    again: bool,
     /// Where it waits while idle: due now (its place), or at a time.
     wait: Option<Wait>,
 }
@@ -124,42 +137,46 @@ enum Wait {
     At(Mono),
 }
 
+fn after(t: Option<Mono>) -> Mono {
+    t.map_or(Mono(0), |t| t.after(REDIAL_MS))
+}
+
 impl Cand {
-    fn rank(&self) -> u8 {
-        self.why.first().map_or(u8::MAX, |x| x.0.rank())
+    fn new() -> Cand {
+        Cand { why: BTreeSet::new(), addrs: BTreeMap::new(), good: None, targets: BTreeMap::new(), state: State::Idle, last: None, again: false, wait: None }
     }
 
     fn place(&self) -> Place {
-        (self.rank(), self.last.map_or(0, |t| t.0.saturating_add(1)))
+        (self.why.first().map_or(u8::MAX, |x| x.0.rank()), self.last.map_or(0, |t| t.0.saturating_add(1)))
     }
 
-    /// `why` gives `to`; whether it did not before.
-    fn insert(&mut self, why: Why, to: Address) -> bool {
-        let new = self.why.insert((why, to.clone()));
-        if new {
-            *self.addrs.entry(to).or_default() += 1;
-        }
-        new
+    fn bare(&self) -> bool {
+        self.targets.keys().all(|n| n.is_none())
     }
 
-    /// `why` gives `a` no more; whether it did.
-    fn remove(&mut self, why: Why, a: &Address) -> bool {
-        if !self.why.remove(&(why, a.clone())) {
-            return false;
-        }
-        if let Some(n) = self.addrs.get_mut(a) {
-            *n -= 1;
-            if *n == 0 {
-                self.addrs.remove(a);
+    /// The address to dial at `now`, and else when one is due.
+    fn address(&self, now: Mono) -> std::result::Result<&Address, Mono> {
+        let first = self.good.iter().chain(self.why.first().map(|x| &x.1)).chain(self.addrs.keys());
+        let mut at = Mono(u64::MAX);
+        for a in first {
+            let Some(due) = self.addrs.get(a).map(|x| after(x.failed)) else { continue };
+            if due <= now {
+                return Ok(a);
             }
+            at = at.min(due);
         }
-        true
+        Err(at)
     }
+}
 
-    /// The addresses `why` gives.
-    fn given(&self, why: Why) -> Vec<Address> {
-        self.why.iter().filter(|x| x.0 == why).map(|x| x.1.clone()).collect()
-    }
+/// A connection this node dialed.
+#[derive(Clone, Debug)]
+struct Dialed {
+    key: Key,
+    to: Address,
+    /// What it looks for.
+    seeks: Vec<Option<Name>>,
+    found: Option<Name>,
 }
 
 /// What the node may dial for each unit it syncs: the product's reads `Engine::dial_peers`
@@ -179,8 +196,8 @@ pub struct PeersFx {
     peers: Effects<Unit, Arc<Vec<DialHint>>>,
     /// Redeem's dial hints (`Redemptions::dial_hints`), read again only as they move.
     hints: Effects<(), Arc<Vec<DialHint>>>,
-    /// Per name known, whether somebody is still to be shown there (`Opens::lacks`).
-    pub lacks: Effects<Name, bool>,
+    /// Per name known, who is still to be shown there (`Opens::lacks`).
+    pub lacks: Effects<Name, Lacking>,
 }
 
 impl Default for PeersFx {
@@ -261,146 +278,161 @@ pub struct Work {
 /// The node's dial state.
 #[derive(Clone, Debug, Default)]
 pub struct Dials {
-    cands: BTreeMap<Id, Cand>,
-    due: BTreeSet<(Place, Id)>,
-    timer: BTreeSet<(Mono, Id)>,
-    /// Connections this node dialed, to their candidate and where they went.
-    conns: BTreeMap<ConnId, (Id, Address)>,
+    cands: BTreeMap<Key, Cand>,
+    due: BTreeSet<(Place, Key)>,
+    timer: BTreeSet<(Mono, Key)>,
+    conns: BTreeMap<ConnId, Dialed>,
     in_flight: BTreeSet<ConnId>,
-    /// The candidates of each name: those it is looked for at, and those with none it was found at.
-    of_name: BTreeMap<Name, BTreeSet<Id>>,
-    /// The names known that came or went since the last read, and those where nobody more is to be shown.
+    /// The names known, each with the keys it is given with, and those it was found at besides.
+    names: BTreeMap<Name, BTreeSet<Key>>,
+    found_at: BTreeMap<Name, BTreeSet<Key>>,
+    /// The names known that came or went since the last read.
     renamed: BTreeSet<Name>,
-    met: BTreeSet<Name>,
+    /// Who is to be shown at each, as last told (`cover`): before, anybody. And the last dial that showed each there.
+    lacking: BTreeMap<Name, Lacking>,
+    showed: BTreeMap<Name, BTreeMap<Option<Tid>, Mono>>,
     /// Connections this node dialed whose shared set has a member.
     sharing: BTreeSet<ConnId>,
-    /// Quiet candidates: due after the next change.
-    quiet: BTreeSet<Id>,
+    /// Quiet targets: due after the next change.
+    quiet: BTreeSet<(Key, Option<Name>)>,
     /// Each unit's dial peers as last applied.
     by_sync: BTreeMap<Unit, Arc<Vec<DialHint>>>,
     configured: Vec<(Option<Name>, Address)>,
     hinted: Vec<DialHint>,
-    discovered: VecDeque<[u8; 32]>,
+    discovered: VecDeque<Key>,
     next_conn: u64,
     /// This node's own dialable key: never dialed.
-    own: Option<[u8; 32]>,
+    own: Option<Key>,
     work: Work,
 }
 
 impl Dials {
     /// This node's own key: never a candidate.
-    pub fn set_node(&mut self, key: Option<[u8; 32]>) {
+    pub fn set_node(&mut self, key: Option<Key>) {
         self.own = key;
-        for id in key.into_iter().flat_map(|k| self.at_key(&k)).collect::<Vec<_>>() {
-            for (w, a) in self.cands.get(&id).map(|c| c.why.clone()).unwrap_or_default() {
-                self.withdraw(w, id.1, &a, Mono(0));
+        for (w, a, n) in key.and_then(|k| self.cands.get(&k)).map(|c| c.why.clone()).unwrap_or_default() {
+            self.withdraw(w, n, &a, Mono(0));
+        }
+    }
+
+    /// `to` is where its key is, for `why`, and `name` is looked for there.
+    pub fn offer(&mut self, why: Why, name: Option<Name>, to: Address, now: Mono) {
+        let key = to.key;
+        if Some(key) == self.own {
+            return;
+        }
+        // a node is discovered at one address, the last
+        let before: Vec<Address> = match why {
+            Why::Discovered => self.cands.get(&key).into_iter().flat_map(|c| &c.why).filter(|x| x.0 == why && x.1 != to).map(|x| x.1.clone()).collect(),
+            _ => Vec::new(),
+        };
+        let c = self.cands.entry(key).or_insert_with(Cand::new);
+        if !c.why.insert((why, to.clone(), name)) {
+            return;
+        }
+        let at = c.addrs.entry(to).or_default();
+        at.given += 1;
+        let place = at.given == 1;
+        let t = c.targets.entry(name).or_default();
+        t.given += 1;
+        let new = t.given == 1;
+        if place {
+            // whoever was not to be had at the addresses before may be at this one
+            c.targets.values_mut().for_each(|t| (t.tried, t.quiet) = (None, false));
+            for n in c.targets.keys() {
+                self.quiet.remove(&(key, *n));
             }
         }
-    }
-
-    /// The candidates of transport key `key`, the one with no name first.
-    fn at_key(&self, key: &[u8; 32]) -> Vec<Id> {
-        self.cands.range((*key, None)..=(*key, Some([0xff; 32]))).map(|x| *x.0).collect()
-    }
-
-    /// The candidate with no name whose addresses serve `id` too.
-    fn bare(&self, id: &Id) -> Option<&Cand> {
-        self.cands.get(&(id.0, None)).filter(|_| id.1.is_some())
-    }
-
-    /// The addresses in a turn of `id`: its own, then those its key has by no name.
-    fn turn(&self, id: &Id) -> usize {
-        let Some(c) = self.cands.get(id) else { return 0 };
-        c.addrs.len() + self.bare(id).map_or(0, |b| b.addrs.keys().filter(|a| !c.addrs.contains_key(*a)).count())
-    }
-
-    /// Where `id`'s next dial goes: the address of its best reason, then after each failed dial the
-    /// next of its other addresses (at once, `end`), so an address that does not answer (a stale dial
-    /// list) never hides one that does (a configured address). O(distinct addresses), of the first O(1).
-    fn address(&self, id: &Id) -> Option<Address> {
-        let (c, bare) = (self.cands.get(id)?, self.bare(id));
-        let first = &c.why.first()?.1;
-        let turn = if c.failed == 0 { 0 } else { c.failed % self.turn(id).max(1) };
-        match turn {
-            0 => Some(first.clone()),
-            _ => c.addrs.keys().filter(|a| *a != first).chain(bare.into_iter().flat_map(|b| b.addrs.keys()).filter(|a| !c.addrs.contains_key(*a))).nth(turn - 1).cloned(),
-        }
-    }
-
-    /// `to` is a candidate for `why`, looked for by `name`; a new candidate or a new address for it is a change for it.
-    pub fn offer(&mut self, why: Why, name: Option<Name>, to: Address, now: Mono) {
-        if Some(to.key) == self.own {
-            return;
-        }
-        let id = (to.key, name);
-        let at = if name.is_some() { vec![id] } else { self.at_key(&id.0).into_iter().chain([id]).collect() };
-        let before: Vec<(Id, Option<Address>)> = at.into_iter().map(|x| (x, self.address(&x))).collect();
-        let new = !self.cands.contains_key(&id);
-        let c = self.cands.entry(id).or_insert_with(|| Cand { why: BTreeSet::new(), addrs: BTreeMap::new(), state: State::Idle, found: None, last: None, quiet: false, failed: 0, wait: None });
-        // a node is found at one address, the last
-        let found = if why == Why::Discovered { c.given(why) } else { Vec::new() };
-        for a in found.iter().filter(|a| **a != to) {
-            c.remove(why, a);
-        }
-        if !c.insert(why, to) {
-            return;
-        }
         if new && let Some(n) = name {
-            self.of_name.entry(n).or_default().insert(id);
-            self.renamed.insert(n);
-            // the candidate of its key with no name gives way, and any other has a name more to look for
-            self.unwait(&(id.0, None));
-            let bare: Vec<Id> = self.quiet.iter().filter(|x| x.1.is_none()).copied().collect();
-            bare.into_iter().for_each(|x| self.woken(x, now));
+            if self.names.entry(n).or_default().is_empty() {
+                self.renamed.insert(n);
+                // a name more to look for where there is none
+                let bare: Vec<Key> = self.quiet.iter().filter(|x| x.1.is_none()).map(|x| x.0).collect();
+                bare.into_iter().for_each(|k| self.woken(k, None, now));
+            }
+            self.names.entry(n).or_default().insert(key);
         }
-        if why == Why::Discovered && found.is_empty() {
-            self.discovered.push_back(id.0);
+        if why == Why::Discovered && before.is_empty() {
+            self.discovered.push_back(key);
             if self.discovered.len() > DISCOVERED_KEEP
                 && let Some(old) = self.discovered.pop_front()
             {
-                for a in self.cands.get(&(old, None)).map(|c| c.given(why)).unwrap_or_default() {
-                    self.withdraw(why, None, &a, now);
-                }
+                self.undiscover(&old, now);
             }
         }
-        for (x, was) in before {
-            if self.address(&x) != was {
-                // an address it was not dialed at: due at once
-                if let Some(c) = self.cands.get_mut(&x) {
-                    c.last = None;
-                }
-                self.woken(x, now);
-            } else {
-                self.schedule(x, now);
-            }
+        for a in before {
+            self.withdraw(why, None, &a, now);
         }
+        self.schedule(key, now);
     }
 
-    /// `id` waits for a change no more.
-    fn woken(&mut self, id: Id, now: Mono) {
-        self.quiet.remove(&id);
-        if let Some(c) = self.cands.get_mut(&id) {
-            c.quiet = false;
+    fn undiscover(&mut self, key: &Key, now: Mono) {
+        let gone: Vec<Address> = self.cands.get(key).into_iter().flat_map(|c| &c.why).filter(|x| x.0 == Why::Discovered).map(|x| x.1.clone()).collect();
+        gone.iter().for_each(|a| self.withdraw(Why::Discovered, None, a, now));
+    }
+
+    /// `name` at `key` waits for a change no more.
+    fn woken(&mut self, key: Key, name: Option<Name>, now: Mono) {
+        self.quiet.remove(&(key, name));
+        if let Some(t) = self.cands.get_mut(&key).and_then(|c| c.targets.get_mut(&name)) {
+            t.quiet = false;
         }
-        self.schedule(id, now);
+        self.schedule(key, now);
     }
 
     /// `a` is no longer given by `why`; a candidate with no reason left is forgotten once idle.
     pub fn withdraw(&mut self, why: Why, name: Option<Name>, a: &Address, now: Mono) {
-        let id = (a.key, name);
-        if !self.cands.get_mut(&id).is_some_and(|c| c.remove(why, a)) {
+        let Some(c) = self.cands.get_mut(&a.key) else { return };
+        if !c.why.remove(&(why, a.clone(), name)) {
             return;
         }
         self.work.touched += 1;
-        let Some(c) = self.cands.get(&id) else { return };
-        if c.state == State::Idle {
-            if c.why.is_empty() {
-                return self.forget(&id, now);
+        if let Some(x) = c.addrs.get_mut(a) {
+            x.given -= 1;
+            if x.given == 0 {
+                c.addrs.remove(a);
+                c.good.take_if(|g| g == a);
             }
-            // its priority may have moved
-            self.unwait(&id);
-            self.schedule(id, now);
         }
+        if let Some(t) = c.targets.get_mut(&name) {
+            t.given -= 1;
+            if t.given == 0 {
+                self.untarget(a.key, name, now);
+            }
+        }
+        self.settled(a.key, now);
+    }
+
+    /// `name` is looked for at `key` no more; one no key is given with any more, nowhere.
+    fn untarget(&mut self, key: Key, name: Option<Name>, now: Mono) {
+        self.quiet.remove(&(key, name));
+        if let Some(c) = self.cands.get_mut(&key) {
+            c.targets.remove(&name);
+        }
+        let Some(n) = name else { return };
+        drop_from(&mut self.found_at, &n, &key);
+        if self.names.get(&n).is_some_and(|x| x.contains(&key)) && drop_from(&mut self.names, &n, &key) {
+            self.lacking.remove(&n);
+            self.showed.remove(&n);
+            self.renamed.insert(n);
+            for k in self.found_at.get(&n).cloned().unwrap_or_default() {
+                self.untarget(k, name, now);
+                self.schedule(k, now);
+            }
+        }
+    }
+
+    /// Candidate `key` lost a reason or came to rest.
+    fn settled(&mut self, key: Key, now: Mono) {
+        let Some(c) = self.cands.get(&key).filter(|c| c.state == State::Idle) else { return };
+        if !c.why.is_empty() {
+            return self.schedule(key, now);
+        }
+        for n in c.targets.keys().copied().collect::<Vec<_>>() {
+            self.untarget(key, n, now);
+        }
+        self.unwait(&key);
+        self.cands.remove(&key);
     }
 
     /// The configured addresses are now `addrs`.
@@ -432,89 +464,102 @@ impl Dials {
 
     /// The places for `why` moved from `old` to `new`.
     fn readdress(&mut self, why: Why, old: BTreeSet<(Option<Name>, Address)>, new: BTreeSet<(Option<Name>, Address)>, now: Mono) {
-        // what went goes first, so that an address in its place counts as a new one
-        for (n, a) in old.difference(&new) {
-            self.withdraw(why, *n, a, now);
-        }
+        // what comes comes first, so that what stands under both keeps how it stands
         for (n, a) in new.difference(&old) {
             self.offer(why, *n, a.clone(), now);
         }
+        for (n, a) in old.difference(&new) {
+            self.withdraw(why, *n, a, now);
+        }
     }
 
-    /// A change this node knows of that could make a peer share something: every quiet
-    /// candidate is due again, `REDIAL_MS` after its last dial at the soonest. A link or locator
-    /// followed anew (`redeemed`): every quiet and every hinted candidate is due at once, or at once
-    /// when its dial or connection of now ends.
+    /// A change this node knows of that could make a peer share something: every quiet name is looked for again,
+    /// `REDIAL_MS` after its last dial at the soonest. A link or locator followed anew (`redeemed`): every quiet and
+    /// every hinted one at once, or once its dial of now fails.
     pub fn changed(&mut self, now: Mono, redeemed: bool) {
-        let hinted: Vec<Id> = if redeemed { self.hinted.iter().map(|h| (h.dialable, Some(h.name))).collect() } else { Vec::new() };
-        for id in self.quiet.clone().into_iter().chain(hinted) {
-            if redeemed && let Some(c) = self.cands.get_mut(&id) {
-                // one dialed or connected already is due at once when that ends: it may fail or be
-                // closed for what came before the redemption
-                c.last = None;
+        let hinted: Vec<(Key, Option<Name>)> = if redeemed { self.hinted.iter().map(|h| (h.dialable, Some(h.name))).collect() } else { Vec::new() };
+        for (key, n) in self.quiet.clone().into_iter().chain(hinted) {
+            if redeemed && let Some(c) = self.cands.get_mut(&key) {
+                c.addrs.values_mut().for_each(|a| a.failed = None);
+                c.again = matches!(c.state, State::Dialing(_));
+                if let Some(t) = c.targets.get_mut(&n) {
+                    t.tried = None;
+                }
+                n.map(|n| self.showed.remove(&n));
             }
-            self.woken(id, now);
+            self.woken(key, n, now);
         }
     }
 
     /// The names known that came or went since the last call, each with whether it is known.
     pub fn renamed(&mut self) -> Vec<(Name, bool)> {
-        std::mem::take(&mut self.renamed).into_iter().map(|n| (n, self.known(&n))).collect()
+        std::mem::take(&mut self.renamed).into_iter().map(|n| (n, self.names.contains_key(&n))).collect()
     }
 
-    fn known(&self, n: &Name) -> bool {
-        self.of_name.get(n).is_some_and(|x| x.iter().any(|id| id.1.is_some()))
-    }
-
-    /// Whether anybody of this node's is still to be shown at `name` (`lacks`): its candidates are dialed while so.
-    pub fn cover(&mut self, name: Name, lacks: bool, now: Mono) {
-        let moved = if lacks { self.met.remove(&name) } else { self.met.insert(name) };
-        if !moved {
+    /// Who is still to be shown at `name`: it is looked for while there is any.
+    pub fn cover(&mut self, name: Name, lacks: Lacking, now: Mono) {
+        // one shown there before is no change: what it shared, if anything, is known
+        let new = lacks.iter().any(|a| self.showed.get(&name).is_none_or(|x| !x.contains_key(a)));
+        if self.lacking.insert(name, lacks.clone()) == Some(lacks) {
             return;
         }
-        for id in self.of_name.get(&name).cloned().unwrap_or_default() {
-            match lacks {
-                true => self.woken(id, now),
-                false => self.schedule(id, now),
+        let keys: BTreeSet<Key> = [&self.names, &self.found_at].iter().filter_map(|x| x.get(&name)).flatten().copied().collect();
+        for key in keys {
+            match new {
+                true => self.woken(key, Some(name), now),
+                false => self.schedule(key, now),
             }
         }
     }
 
-    /// What `conn`, dialed by this node, looks for: the name it was dialed by, or every name known.
+    /// The names `conn`, dialed by this node, looks for.
     pub fn seeks(&self, conn: ConnId) -> Vec<Name> {
         match self.conns.get(&conn) {
-            Some(((_, Some(n)), _)) => vec![*n],
-            Some(_) => self.of_name.keys().filter(|n| self.known(n)).copied().collect(),
+            Some(d) if d.seeks == [None] => self.names.keys().copied().collect(),
+            Some(d) => d.seeks.iter().copied().flatten().collect(),
             None => Vec::new(),
         }
     }
 
-    /// Whoever goes by `name` was found on `conn`; `shown`: one of this node's actors was shown there, so that its
-    /// candidate is free for another.
-    pub fn found(&mut self, conn: ConnId, name: Name, shown: bool, now: Mono) {
-        let Some((id, _)) = self.conns.get(&conn).cloned() else { return };
-        let Some(c) = self.cands.get_mut(&id) else { return };
-        if id.1.is_none() && c.found != Some(name) {
-            let was = c.found.replace(name);
-            self.unlist(was, &id);
-            self.of_name.entry(name).or_default().insert(id);
+    /// Whoever goes by `name` was found on `conn`; `shown`: whom of this node's was shown there, so that its
+    /// candidate is free for another. The other names it looked for were passed over.
+    pub fn found(&mut self, conn: ConnId, name: Name, shown: Option<Tid>, now: Mono) {
+        let Some(d) = self.conns.get_mut(&conn) else { return };
+        d.found = Some(name);
+        let key = d.key;
+        let Some(c) = self.cands.get_mut(&key) else { return };
+        if d.seeks == [None] {
+            let t = Target { given: 0, tried: c.last, quiet: false };
+            c.targets.entry(Some(name)).or_insert(t);
+            self.found_at.entry(name).or_default().insert(key);
+        } else {
+            for n in d.seeks.iter().filter(|n| **n != Some(name)) {
+                if let Some(t) = c.targets.get_mut(n) {
+                    t.tried = None;
+                }
+            }
         }
-        if shown && let Some(c) = self.cands.get_mut(&id).filter(|c| c.state == State::Up(conn)) {
+        d.seeks = vec![Some(name)];
+        if let Some(own) = shown && c.state == State::Up(conn) {
             c.state = State::Idle;
-            c.failed = 0;
-            self.schedule(id, now);
+            if let Some(t) = c.targets.get_mut(&Some(name)) {
+                t.tried = None;
+            }
+            let at = c.last.unwrap_or(now);
+            self.showed.entry(name).or_default().extend([(Some(own), at), (None, at)]);
+            self.settled(key, now);
         }
     }
 
     /// The time is `now`: candidates whose pause ended are due.
     pub fn tick(&mut self, now: Mono) {
-        while let Some((at, id)) = self.timer.first().copied().filter(|(at, _)| *at <= now) {
-            self.timer.remove(&(at, id));
+        while let Some((at, key)) = self.timer.first().copied().filter(|(at, _)| *at <= now) {
+            self.timer.remove(&(at, key));
             self.work.touched += 1;
-            if let Some(c) = self.cands.get_mut(&id) {
+            if let Some(c) = self.cands.get_mut(&key) {
                 let p = c.place();
                 c.wait = Some(Wait::Due(p));
-                self.due.insert((p, id));
+                self.due.insert((p, key));
             }
         }
     }
@@ -525,23 +570,29 @@ impl Dials {
     pub fn dial(&mut self, now: Mono, max_peers: usize) -> Vec<(ConnId, Address)> {
         let mut out = Vec::new();
         while self.room(max_peers) > 0 {
-            let Some((_, id)) = self.due.pop_first() else { break };
-            let to = self.address(&id);
-            let nameless = id.1.is_none() && self.of_name.keys().all(|n| !self.known(n));
-            let Some(c) = self.cands.get_mut(&id) else { continue };
+            let Some((_, key)) = self.due.pop_first() else { break };
+            let mut seeks: Vec<(Mono, Option<Name>)> = self.looked_for(&key).filter(|x| x.1 <= now).map(|(n, at)| (at, n)).collect();
+            // the listener answers to the first it knows: whom it was asked for the longest ago
+            seeks.sort();
+            seeks.truncate(MAX_SEEK_TAGS);
+            let Some(c) = self.cands.get_mut(&key) else { continue };
             c.wait = None;
-            if nameless {
+            if c.bare() && self.names.is_empty() {
                 // nothing to look for there until a name is known
-                c.quiet = true;
-                self.quiet.insert(id);
+                self.hush(key, None);
                 continue;
             }
-            let Some(to) = to else { continue };
+            let Ok(to) = c.address(now).cloned() else { continue };
             self.next_conn += 1;
             let conn = ConnId(self.next_conn);
             c.state = State::Dialing(conn);
             c.last = Some(now);
-            self.conns.insert(conn, (id, to.clone()));
+            for (_, n) in &seeks {
+                if let Some(t) = c.targets.get_mut(n) {
+                    t.tried = Some(now);
+                }
+            }
+            self.conns.insert(conn, Dialed { key, to: to.clone(), seeks: seeks.into_iter().map(|x| x.1).collect(), found: None });
             self.in_flight.insert(conn);
             self.work.touched += 1;
             self.work.dials += 1;
@@ -556,15 +607,20 @@ impl Dials {
     /// Invariant (security): nobody but this node takes a slot. A stranger shares something for the asking, as a
     /// thing this node wants is named to every peer, so one that dialed in often enough would leave it dialing nobody.
     pub fn room(&self, max_peers: usize) -> usize {
-        let keys: BTreeSet<&[u8; 32]> = self.sharing.iter().filter_map(|c| self.conns.get(c)).map(|x| &x.0.0).collect();
+        let keys: BTreeSet<&Key> = self.sharing.iter().filter_map(|c| self.conns.get(c)).map(|x| &x.key).collect();
         max_peers.saturating_sub(keys.len() + self.in_flight.len())
     }
 
     /// A connection this node dialed is up.
     pub fn up(&mut self, conn: ConnId) {
         self.in_flight.remove(&conn);
-        if let Some(c) = self.conns.get(&conn).and_then(|k| self.cands.get_mut(&k.0)) {
-            c.state = State::Up(conn);
+        let Some(d) = self.conns.get(&conn) else { return };
+        if let Some(c) = self.cands.get_mut(&d.key) {
+            (c.state, c.again) = (State::Up(conn), false);
+            if let Some(a) = c.addrs.get_mut(&d.to) {
+                a.failed = None;
+                c.good = Some(d.to.clone());
+            }
         }
     }
 
@@ -573,89 +629,84 @@ impl Dials {
     pub fn ended(&mut self, conn: ConnId, quiet: bool, now: Mono) {
         self.in_flight.remove(&conn);
         self.sharing.remove(&conn);
-        let Some((id, _)) = self.conns.remove(&conn) else { return };
-        let turn = self.turn(&id).max(1);
-        let Some(c) = self.cands.get_mut(&id) else { return };
+        let Some(d) = self.conns.remove(&conn) else { return };
+        let Some(c) = self.cands.get_mut(&d.key) else { return };
         if c.state == State::Dialing(conn) {
-            c.failed = c.failed.wrapping_add(1);
-            // the next address of this turn goes at once; the turn's end waits as any
-            if c.failed % turn != 0 {
-                c.last = None;
+            // nobody was looked for: it says something of the address alone
+            let again = std::mem::take(&mut c.again);
+            c.good.take_if(|g| *g == d.to);
+            if let Some(a) = c.addrs.get_mut(&d.to).filter(|_| !again) {
+                a.failed = c.last;
+            }
+            for n in &d.seeks {
+                if let Some(t) = c.targets.get_mut(n) {
+                    t.tried = None;
+                }
             }
         }
-        if matches!(c.state, State::Dialing(x) | State::Up(x) if x != conn) {
-            return;
+        if matches!(c.state, State::Dialing(x) | State::Up(x) if x == conn) {
+            c.state = State::Idle;
         }
-        c.quiet = quiet;
-        c.state = State::Idle;
-        if c.why.is_empty() {
-            self.forget(&id, now);
-        } else {
-            self.schedule(id, now);
-        }
-    }
-
-    /// Candidate `id`, idle with no reason left, goes.
-    fn forget(&mut self, id: &Id, now: Mono) {
-        self.unwait(id);
-        self.quiet.remove(id);
-        let Some(c) = self.cands.remove(id) else { return };
-        self.unlist(id.1.or(c.found), id);
-        if let Some(n) = id.1 {
-            self.renamed.insert(n);
-            // the last name of its key gone, its addresses with no name are a candidate again
-            self.schedule((id.0, None), now);
-        }
-    }
-
-    fn unlist(&mut self, name: Option<Name>, id: &Id) {
-        let Some(name) = name else { return };
-        if let Some(x) = self.of_name.get_mut(&name) {
-            x.remove(id);
-            if x.is_empty() {
-                self.of_name.remove(&name);
-                self.met.remove(&name);
+        if quiet {
+            for n in d.seeks {
+                // a name found where all were looked for, and not there now: all are again
+                let unfound = d.found.is_none() && self.cands.get(&d.key).and_then(|c| c.targets.get(&n)).is_some_and(|t| n.is_some() && t.given == 0);
+                if unfound { self.untarget(d.key, n, now) } else { self.hush(d.key, n) }
             }
         }
+        self.settled(d.key, now);
     }
 
-    /// An idle candidate waits for its next dial: a quiet one for a change; else at once if never
-    /// dialed, else `REDIAL_MS` after its last dial. One of a name met waits for nothing (`cover` wakes it), nor does one
-    /// with no name whose key has some.
-    fn schedule(&mut self, id: Id, now: Mono) {
-        let Some(c) = self.cands.get(&id) else { return };
-        if c.state != State::Idle || c.why.is_empty() {
-            return;
-        }
-        if c.quiet {
-            if self.quiet.insert(id) {
+    /// `name` at `key` waits for a change.
+    fn hush(&mut self, key: Key, name: Option<Name>) {
+        if let Some(t) = self.cands.get_mut(&key).and_then(|c| c.targets.get_mut(&name)) {
+            t.quiet = true;
+            if self.quiet.insert((key, name)) {
                 self.work.touched += 1;
             }
-            return self.unwait(&id);
         }
-        if id.1.or(c.found).is_some_and(|n| self.met.contains(&n)) || id.1.is_none() && self.at_key(&id.0).len() > 1 {
-            return self.unwait(&id);
-        }
-        let at = c.last.map_or(Mono(0), |t| t.after(REDIAL_MS));
-        let wait = if at <= now { Wait::Due(c.place()) } else { Wait::At(at) };
-        if c.wait == Some(wait) {
-            return;
-        }
-        self.unwait(&id);
-        self.work.touched += 1;
-        if let Some(c) = self.cands.get_mut(&id) {
-            c.wait = Some(wait);
-        }
-        match wait {
-            Wait::Due(r) => self.due.insert((r, id)),
-            Wait::At(t) => self.timer.insert((t, id)),
-        };
     }
 
-    fn unwait(&mut self, id: &Id) {
-        match self.cands.get_mut(id).and_then(|c| c.wait.take()) {
-            Some(Wait::Due(r)) => drop(self.due.remove(&(r, *id))),
-            Some(Wait::At(t)) => drop(self.timer.remove(&(t, *id))),
+    /// What is looked for at `key`, each with when it is due.
+    fn looked_for(&self, key: &Key) -> impl Iterator<Item = (Option<Name>, Mono)> {
+        let c = self.cands.get(key);
+        let bare = c.is_some_and(|c| c.bare());
+        let due = move |n: &Option<Name>| match n {
+            None => bare.then_some(Mono(0)),
+            Some(n) => {
+                let showed = |a| after(self.showed.get(n).and_then(|x| x.get(a)).copied());
+                self.lacking.get(n).map_or_else(|| Some(showed(&None)), |l| l.iter().map(showed).min())
+            }
+        };
+        c.into_iter().flat_map(|c| &c.targets).filter(|x| !x.1.quiet).filter_map(move |(n, t)| Some((*n, due(n)?.max(after(t.tried)))))
+    }
+
+    /// An idle candidate waits until a name and an address of it are due; one with nobody to look for, for nothing.
+    fn schedule(&mut self, key: Key, now: Mono) {
+        let Some(c) = self.cands.get(&key).filter(|c| c.state == State::Idle && !c.why.is_empty()) else { return };
+        let wait = self.looked_for(&key).map(|x| x.1).min().map(|n| {
+            let at = n.max(c.address(now).map_or_else(|at| at, |_| Mono(0)));
+            if at <= now { Wait::Due(c.place()) } else { Wait::At(at) }
+        });
+        if c.wait == wait {
+            return;
+        }
+        self.unwait(&key);
+        self.work.touched += 1;
+        if let Some(c) = self.cands.get_mut(&key) {
+            c.wait = wait;
+        }
+        match wait {
+            Some(Wait::Due(r)) => drop(self.due.insert((r, key))),
+            Some(Wait::At(t)) => drop(self.timer.insert((t, key))),
+            None => {}
+        }
+    }
+
+    fn unwait(&mut self, key: &Key) {
+        match self.cands.get_mut(key).and_then(|c| c.wait.take()) {
+            Some(Wait::Due(r)) => drop(self.due.remove(&(r, *key))),
+            Some(Wait::At(t)) => drop(self.timer.remove(&(t, *key))),
             None => {}
         }
     }
@@ -675,9 +726,9 @@ impl Dials {
         self.timer.first().map(|(at, _)| *at)
     }
 
-    /// Where candidate `id` stands (`None`: not a candidate).
-    pub fn state(&self, id: &Id) -> Option<State> {
-        self.cands.get(id).map(|c| c.state)
+    /// Where candidate `key` stands (`None`: not a candidate).
+    pub fn state(&self, key: &Key) -> Option<State> {
+        self.cands.get(key).map(|c| c.state)
     }
 
     /// The connections this node dialed, up or in flight.
@@ -687,13 +738,13 @@ impl Dials {
 
     /// The address a dialed connection went to (while it is up or in flight).
     pub fn dialed_to(&self, conn: ConnId) -> Option<Address> {
-        self.conns.get(&conn).map(|x| x.1.clone())
+        self.conns.get(&conn).map(|x| x.to.clone())
     }
 
     /// Tests only: why transport key `key` is dialed, whatever the name.
     #[doc(hidden)]
-    pub fn why(&self, key: &[u8; 32]) -> BTreeSet<Why> {
-        self.at_key(key).iter().filter_map(|id| self.cands.get(id)).flat_map(|c| c.why.iter().map(|x| x.0)).collect()
+    pub fn why(&self, key: &Key) -> BTreeSet<Why> {
+        self.cands.get(key).into_iter().flat_map(|c| c.why.iter().map(|x| x.0)).collect()
     }
 
     /// Tests only: candidates kept, and the work counted so far.
@@ -711,4 +762,15 @@ impl Dials {
     pub fn work(&self) -> Work {
         self.work
     }
+}
+
+/// `of` loses `key` for `name`; whether that was its last.
+fn drop_from(of: &mut BTreeMap<Name, BTreeSet<Key>>, name: &Name, key: &Key) -> bool {
+    let Some(x) = of.get_mut(name) else { return false };
+    x.remove(key);
+    if x.is_empty() {
+        of.remove(name);
+        return true;
+    }
+    false
 }

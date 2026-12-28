@@ -751,11 +751,11 @@ impl Node {
             if let Some(c) = m.conn() {
                 self.driver.dials.sharing(c, self.opens.shares_any(c));
                 match &m {
-                    Moved::Showed(_, name) => self.driver.dials.found(c, *name, true, self.mono),
+                    Moved::Showed(_, name, own) => self.driver.dials.found(c, *name, Some(*own), self.mono),
                     Moved::Useless(_, name) => {
                         self.driver.useless.insert(c);
                         if let Some(name) = name {
-                            self.driver.dials.found(c, *name, false, self.mono);
+                            self.driver.dials.found(c, *name, None, self.mono);
                         }
                     }
                     _ => {}
