@@ -983,6 +983,8 @@ dependencies = [
  "num-traits",
  "proptest",
  "rand",
+ "tracing",
+ "tracing-core",
  "zeroize",
 ]
 
