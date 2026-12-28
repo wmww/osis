@@ -193,7 +193,7 @@ pub enum Cmd {
         #[arg(long, value_name = "VALUE")]
         base: Option<String>,
     },
-    /// Run a script from stdin as one commit (lines: create, set, overwrite, rm, op)
+    /// Run a script from stdin as one commit (lines: create, set, overwrite, fire, rm, op)
     Write,
     /// Every aspect of a thing and its role
     Show {

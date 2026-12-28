@@ -705,24 +705,32 @@ impl<K: ValueKey + Clone + Send + 'static> AspectRef<'_, K> {
     ///
     /// For async code, forward to a channel of any runtime and await that: the first value and
     /// every later one arrive in order, with no gap between reading and subscribing.
-    pub fn on_change(&self, mut f: impl FnMut(&Osis, Change<K::T>) + Send + 'static) -> Result<Subscription> {
+    pub fn on_change(&self, f: impl FnMut(&Osis, Change<K::T>) + Send + 'static) -> Result<Subscription> {
         let (tid, ak, key) = (self.tid, ak_of(&self.key)?, self.key.clone());
-        if self.db.remote("watch")? {
-            return self.db.remote_watch(tid, ak, &Path::root(), move |db, ch| {
-                let value = ch.value.map(|v| v.and_then(|x| lenient(ch.tid, &ch.ak, key.decode(&x), |_| {})));
-                f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
-            });
-        }
         let ak2 = ak.clone();
         let read = ReadAt::new(move |r| r.value(tid, &ak2));
-        self.db.watch_value(tid, ak, read, move |db, ch| {
-            let value = ch.value.map(|v| v.and_then(|x| lenient(ch.tid, &ch.ak, key.decode(&x), |d| db.report(d))));
-            f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
-        })
+        self.db.on_value(tid, ak, &Path::root(), read, Some, move |v| key.decode(v), f)
     }
 }
 
 impl Osis {
+    /// `on_change` of the value `read` reads of `tid`'s `ak`, decoded by `decode`. On a thin client its
+    /// node reads what is at `at`, untyped, and `projected` makes of it what `read` would; a mismatch
+    /// is reported where the data is held.
+    #[allow(clippy::too_many_arguments)]
+    fn on_value<U>(&self, tid: Tid, ak: Ak, at: &Path, read: ReadAt, projected: impl Fn(Value) -> Option<Value> + Send + 'static, decode: impl Fn(&Value) -> std::result::Result<U, PathError> + Send + 'static, mut f: impl FnMut(&Osis, Change<U>) + Send + 'static) -> Result<Subscription> {
+        if self.remote("watch")? {
+            return self.remote_watch(tid, ak, at, move |db, ch| {
+                let value = ch.value.map(|v| v.and_then(&projected).and_then(|x| lenient(ch.tid, &ch.ak, decode(&x), |_| {})));
+                f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
+            });
+        }
+        self.watch_value(tid, ak, read, move |db, ch| {
+            let value = ch.value.map(|v| v.and_then(|x| lenient(ch.tid, &ch.ak, decode(&x), |d| db.engine(|e| e.notify(d)))));
+            f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
+        })
+    }
+
     /// A value watch of `tid`'s `ak`, read by `read`. `f` hears the value once, then each time it reads otherwise.
     fn watch_value(&self, tid: Tid, ak: Ak, read: ReadAt, mut f: impl FnMut(&Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
         Ok(self.subscribe(Filter::Aspect(tid, ak.clone(), read.clone()), true, move |r| {
@@ -738,11 +746,6 @@ impl Osis {
                 _ => {}
             })
         }))
-    }
-
-    /// Notes a notification at this node.
-    fn report(&self, n: Note) {
-        self.engine(|e| e.notify(n))
     }
 }
 
@@ -793,35 +796,26 @@ impl<K: ValueKey + Clone + Send + 'static> PathRef<'_, '_, K> {
     /// `on_change` of the value at the path as `U`, as `get` reads it: called once with it, then
     /// each time it reads otherwise after a change, whatever caused it (a write elsewhere in the
     /// aspect calls nothing). A path the schema does not have fails `Type`.
-    pub fn on_change<U: Codec>(&self, mut f: impl FnMut(&Osis, Change<U>) + Send + 'static) -> Result<Subscription> {
+    pub fn on_change<U: Codec>(&self, f: impl FnMut(&Osis, Change<U>) + Send + 'static) -> Result<Subscription> {
         let (db, tid, key) = (self.a.db, self.a.tid, self.a.key.clone());
         let ak = ak_of(&key)?;
-        if let (Some(s), Some(ty)) = (key.schema(), key.ty()) {
-            type_at(s, ty, &self.path)?;
-        }
-        if db.remote("watch")? {
-            // read there untyped, projected here as `remote_path` projects it
-            let typed = key.schema().zip(key.ty()).map(|(s, ty)| (Arc::new(s.clone()), ty.clone()));
-            let (from, field) = match &typed {
-                Some((s, ty)) => remote_path_parts(s, ty, &self.path),
-                None => (self.path.clone(), None),
-            };
-            let at_path = from.clone();
-            return db.remote_watch(tid, ak, &at_path, move |db, ch| {
-                let projected = |v: Value| match &typed {
-                    Some((s, ty)) => project(s, ty, &from, field, ch.tid, &ch.ak, &v),
-                    None => Some(v),
-                };
-                let value = ch.value.map(|v| v.and_then(projected).and_then(|x| lenient(ch.tid, &ch.ak, U::from_value(&x), |_| {})));
-                f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
-            });
-        }
+        // at a node it is read untyped, projected here as `remote_path` projects it
+        let typed = key.schema().zip(key.ty()).map(|(s, ty)| (Arc::new(s.clone()), ty.clone()));
+        let (from, field) = match &typed {
+            Some((s, ty)) => {
+                type_at(s, ty, &self.path)?;
+                remote_path_parts(s, ty, &self.path)
+            }
+            None => (self.path.clone(), None),
+        };
+        let (at, ak2) = (from.clone(), ak.clone());
+        let projected = move |v: Value| match &typed {
+            Some((s, ty)) => project(s, ty, &from, field, tid, &ak2, &v),
+            None => Some(v),
+        };
         let (path, k) = (self.path.clone(), std::sync::Mutex::new(key));
         let read = ReadAt::new(move |r| r.get_path(tid, &*crate::watch::lock(&k), &path));
-        db.watch_value(tid, ak, read, move |db, ch| {
-            let value = ch.value.map(|v| v.and_then(|x| lenient(ch.tid, &ch.ak, U::from_value(&x), |d| db.report(d))));
-            f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
-        })
+        db.on_value(tid, ak, &at, read, projected, |v| U::from_value(v), f)
     }
 }
 
