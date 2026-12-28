@@ -235,6 +235,7 @@ fn a_node_revoking_itself_drops_its_entries() {
     let (db, a, _) = &first;
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
     assert_eq!(dials(&b, a.thing()).len(), 2, "each node's entry");
+    net.advance(1_000);
     a.revoke_node(&b, b.node(), SetRoleOpts { retain_copy: Some(true), ..SetRoleOpts::default() }).unwrap();
     assert!(!b.grants(a.thing()).unwrap().contains_key(&b.node()), "its role gone");
     assert_eq!(dials(&b, a.thing()).len(), 0, "its entry gone, with the others'");

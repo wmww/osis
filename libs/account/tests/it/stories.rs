@@ -185,17 +185,21 @@ fn a_blind_store_carries_between_nodes_that_never_meet() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let frames = listened(&net);
-    let (one, a, _) = person(&net, 1, &c);
-    let two = crate::join(&net, &one, &a, opening(&net, 2, &c, Vec::new()));
-    let three = crate::join(&net, &one, &a, opening(&net, 3, &c, Vec::new()));
+    // the store is known by the address it gives out, and by nothing it writes
     let store = stranger(&net, 4, &c);
+    let addr = store.db.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    let one = osis::internals::create(opening(&net, 1, &c, addr.clone())).unwrap();
+    one.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    let a = Account::make(&one).unwrap();
+    let two = crate::join(&net, &one, &a, opening(&net, 2, &c, addr.clone()));
+    let three = crate::join(&net, &one, &a, opening(&net, 3, &c, addr));
     let sn = store.db.node();
     let t = make(&one, &a, "first");
-    // it says where it is on a thing it writes, and keeps the person's things: not the account, whose grants would show it the nodes
+    // it joins a thing of theirs, so they know whom to grant. It gets sync on the home and what it holds: not on the account,
+    // whose grants would show it the nodes
     let door = make(&one, &a, "door");
-    let link = one.make_link(door, Role::Write, a.home(), Default::default()).unwrap();
+    let link = one.make_link(door, Role::Read, a.home(), Default::default()).unwrap();
     drive(&net, store.db.redeem(&link, sn)).unwrap();
-    store.db.publish_dial_on(&[door]).unwrap();
     net.run();
     for x in [a.home(), t] {
         one.grant(x, sn, Role::Sync, GrantOpts::default()).unwrap();
@@ -206,30 +210,30 @@ fn a_blind_store_carries_between_nodes_that_never_meet() {
         (0..4).for_each(|i| net.set_online(i, on.contains(&i)));
         net.run();
     };
-    up(&[0, 3]);
+    up(&[1, 0]);
     write(&one, t, "carried");
-    up(&[0, 3]);
-    up(&[1, 3]);
+    up(&[1, 0]);
+    up(&[2, 0]);
     assert_eq!(reads(&two, t).as_deref(), Some("carried"));
     // a commit made in time by one then revoked, known to nobody but the store until it is worded
-    up(&[2, 3]);
+    up(&[3, 0]);
     write(&three, t, "by the third");
-    up(&[2, 3]);
-    up(&[0, 3]);
+    up(&[3, 0]);
+    up(&[1, 0]);
     assert_eq!(reads(&one, t).as_deref(), Some("by the third"));
     a.revoke_node(&one, three.node(), SetRoleOpts::default()).unwrap();
-    up(&[0, 3]);
-    up(&[1, 3]);
+    up(&[1, 0]);
+    up(&[2, 0]);
     assert_eq!(reads(&two, t).as_deref(), Some("by the third"), "worded by the one who had it in time");
     write(&two, t, "by the second");
-    up(&[1, 3]);
-    up(&[0, 3]);
+    up(&[2, 0]);
+    up(&[1, 0]);
     assert_eq!(reads(&one, t).as_deref(), Some("by the second"));
     assert_eq!(store.db.role_on(t).unwrap(), Some(Role::Sync));
     assert_eq!(reads(&store.db, t), None);
     let texts = ["carried", "by the third", "by the second"].map(|s| (s.to_string(), s.as_bytes().to_vec()));
     let names = [root(&one, "one"), root(&two, "two"), root(&three, "three"), vec![tid("the account", a.thing())], texts.to_vec()].concat();
-    assert_eq!(found(&names, &store, 3, &frames), Vec::<String>::new());
+    assert_eq!(found(&names, &store, 0, &frames), Vec::<String>::new());
 }
 
 // A team of two people and an outsider: the outsider sees the team alone; the team's people know who wrote; one put out

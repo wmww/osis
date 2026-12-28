@@ -152,6 +152,7 @@ fn what_a_thing_costs_as_the_app_mints_it() {
         let kem = |m: &BTreeMap<&'static str, u64>| m.keys().any(|k| k.starts_with("kem"));
         assert!(all.iter().all(|c| !kem(&c.minting_ops) && !kem(&c.reader_ops)), "minted with {label}: no KEM work");
         let (rows, download) = (sum(&all, &|c| c.minting_rows), sum(&all, &|c| c.download as i64));
-        assert!(rows < 6_000 * n as i64 && download < 6_000 * n as i64, "minted with {label}: minting node rows {rows} B, download {download} B over {n}");
+        // two signatures a commit: the account's, and the node's for who is behind it
+        assert!(rows < 12_000 * n as i64 && download < 12_000 * n as i64, "minted with {label}: minting node rows {rows} B, download {download} B over {n}");
     }
 }

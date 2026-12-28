@@ -98,20 +98,29 @@ fn a_pass_end_bringing_nothing_reads_no_dial_list() {
     assert_eq!(reads(), 0, "reads at a pass end that brought nothing");
 }
 
-// spec/sync-opens.md §1 (where to dial), §2 (Node name): a configured address is dialed once this node knows a name to look
-// for there, as by a link: neither end shows a stranger anything.
+// spec/sync-opens.md §1 (where to dial), §2 (Node name): an address as a node gives it out names it, so it is dialed and the
+// connection comes up at both ends; once it shares nothing it closes. One without the name is not dialed while no name is known
+// to look for there; as a link to that node gives one, it is.
 #[test]
 fn a_dial_address_is_dialed() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let b = on(&net, 6, &c);
     let addr = b.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
-    let mut o = cfg(7, MemStore::new(), &c);
-    o.app.internals.net = Some(net.clone());
-    o.cfg.dial = vec![addr];
-    let a = osis::internals::create(o).unwrap();
+    let dialing = |seed: u64, a: osis::Address| {
+        let mut o = cfg(seed, MemStore::new(), &c);
+        o.app.internals.net = Some(net.clone());
+        o.cfg.dial = vec![a];
+        osis::internals::create(o).unwrap()
+    };
+    let a = dialing(7, addr.clone());
     net.run();
-    assert_eq!((net.ups(0), net.ups(1)), (0, 0), "no name known");
+    assert_eq!((net.ups(0), net.ups(1)), (1, 1), "up at both ends");
+    assert_eq!((a.status().unwrap().connected, b.status().unwrap().connected), (0, 0), "closed sharing nothing");
+    let bare: osis::Address = addr.to_string().rsplit_once('.').unwrap().0.parse().unwrap();
+    let a = dialing(8, bare);
+    net.run();
+    assert_eq!(net.ups(2), 0, "no name known");
     let t = b.commit_with(|w| w.create_held()).unwrap();
     let link = b.make_link(t, Role::Write, b.node(), LinkOpts::default()).unwrap();
     assert_eq!(drive(&net, a.redeem(&link, a.node())).unwrap(), t);
