@@ -147,7 +147,7 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 | offset | size | field |
 |---|---|---|
 | 0 | 1 | framing version: 1 |
-| 1 | 16 | salt: random per encryption; a chunk, tree node, page or link page: its piece salt (spec/crypto.md §5) |
+| 1 | 16 | salt: random per encryption; a chunk, tree node, page or link page: its piece salt (spec/crypto.md §5); a record blob: §3 |
 | 17 | 8 | expiry `T`: le64 wall ms; 0 means none |
 | 25 | 1 | class: 0 durable, 1 ephemeral, 2 relay-only (spec/sync-store.md §1); any other value is bad input |
 
