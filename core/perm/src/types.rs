@@ -1,19 +1,9 @@
-//! Abstract grant-write records the node hands perm (spec/validity.md §1; core types of
-//! spec/data-model.md §9). The node adapts commit headers and deltas into these; perm parses no
-//! bytes. Every record is untrusted: perm never panics on one.
+//! What the node hands perm (`Commit`), and names of its parts. The node adapts commit headers and deltas into these;
+//! perm parses no bytes and never panics on one.
 
-use osis_base::{CommitId, Actor, Role, KeyActorId, Tid, Ts};
+use osis_base::{ActorKeyId, Ak, CommitId, Role, Tid, Ts};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-
-/// Position in the joint order (spec/validity.md §1.2): (`ts`, author node, commit
-/// ID): the write's key.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct Point {
-    pub ts: Ts,
-    pub node: Tid,
-    pub commit: CommitId,
-}
 
 /// A `roles.0` grant value (spec/data-model.md §9 `grant`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -84,51 +74,6 @@ impl CommitList {
     }
 }
 
-/// One `roles.0` grant write of a role commit: the grant of `actor` on `target`, `None`
-/// for a revoke.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct GrantOp {
-    pub target: Tid,
-    /// A thing or a key.
-    pub actor: Actor,
-    pub grant: Option<Grant>,
-    /// Whether the header says its revoke retains (spec/keys.md §13 Retain).
-    pub retain: bool,
-}
-
-/// The grant writes of a role commit (spec/commits.md §2).
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct RoleCommit {
-    pub id: CommitId,
-    pub ts: Ts,
-    /// Its author (header field 1): the thing it is signed as, and the key that signed it.
-    pub author: Tid,
-    pub key: KeyActorId,
-    /// The things its one stated path lists and the hops it marks direct (spec/wire.md §4
-    /// `Path`).
-    pub listed: Vec<Tid>,
-    pub direct: osis_base::format::PathMarks,
-    /// Its list (an explicit lowering's, spec/validity.md §1.7), resolved from its
-    /// link if large.
-    pub list: Option<Arc<CommitList>>,
-    pub ops: Vec<GrantOp>,
-}
-
-impl RoleCommit {
-    pub fn point(&self) -> Point {
-        Point { ts: self.ts, node: self.author, commit: self.id }
-    }
-
-    /// The things between its author and `t` along which it writes `t` (spec/permissions.md §1.4
-    /// Path): the listed things, less the last where that is `t`.
-    pub fn path_to(&self, t: &Tid) -> &[Tid] {
-        match self.listed.split_last() {
-            Some((last, rest)) if last == t => rest,
-            _ => &self.listed,
-        }
-    }
-}
-
 /// A part's identity: part `.1` of commit `.0`, in its actor's numbering (`paths::Commit`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct WriteId(pub CommitId, pub u32);
@@ -136,4 +81,94 @@ pub struct WriteId(pub CommitId, pub u32);
 /// Puts `k` in `s` or takes it out (`on`); whether it was in.
 pub(crate) fn mark<K: Ord + Clone>(s: &mut osis_base::flat::Set<K>, k: K, on: bool) -> bool {
     if on { s.insert(k).is_some() } else { s.remove(&k).is_some() }
+}
+
+/// A held commit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Commit {
+    pub id: CommitId,
+    pub ts: Ts,
+    /// The wall ms this node received it at (spec/actors.md §4.2).
+    pub received: u64,
+    pub author: Tid,
+    /// The keys of its author that signed it.
+    pub signed: Vec<ActorKeyId>,
+    /// What a role commit says for others, but for a list against its own lowerings (`GrantWrite::list`).
+    pub word: Option<Word>,
+    /// In the header's order: a part's index here is its `WriteId` index.
+    pub parts: Vec<Part>,
+}
+
+/// The words of a role commit on `on` (spec/actors.md §5): it speaks for each commit of `names` against each of `against`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Word {
+    pub on: Tid,
+    pub names: CommitList,
+    /// Commits of lowerings on `on`, and successions.
+    pub against: Vec<CommitId>,
+}
+
+/// One part: what it writes on `on`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub on: Tid,
+    pub kind: PartKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PartKind {
+    Grant(GrantWrite),
+    /// Any other delta, judged as content (spec/validity.md §2).
+    Delta(Delta),
+    /// A part nothing is read of, keeping its place among the commit's parts.
+    None,
+}
+
+/// A write on `actor`'s grant: a `roles.0` write.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GrantWrite {
+    pub actor: Tid,
+    /// `None`: a revoke.
+    pub value: Option<Grant>,
+    /// Its list (spec/validity.md §1.7).
+    pub list: Option<CommitList>,
+}
+
+/// A delta judged as content (spec/validity.md §2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Delta {
+    pub aspect: Ak,
+    /// The role its aspect needs: write, admin for an admin-only aspect, read where it only adds seals (spec/keys.md §1).
+    pub needs: Role,
+    pub class: DeltaClass,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeltaClass {
+    /// A content commit's delta.
+    Plain,
+    /// A role part judged like content (`secrets.0`, `keys.0`).
+    RolePart,
+    /// A snapshot's delta, carrying copies of these commits' writes on its thing and aspect (spec/validity.md §2.4).
+    /// `own`: marked as its author's own cover.
+    Snapshot { carries: CommitList, own: bool },
+    /// A purge request on this part's thing (spec/history.md §8 Purge). `destroy`: a request on `created.0`.
+    Purge { destroy: bool },
+}
+
+/// The roles a purge request holds (spec/history.md §2 Holding a role): admin, and write, each judged as a delta of it
+/// needing that role. A destruction holds admin alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RequestRoles {
+    pub admin: bool,
+    pub write: bool,
+}
+
+/// A delta's verdict (spec/validity.md §2).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Content {
+    Valid,
+    /// Not valid, but shown by a valid snapshot's copy (spec/validity.md §2.4 Copies).
+    Copied,
+    Invalid,
 }

@@ -357,7 +357,9 @@ impl Unit {
         let mut under: BTreeSet<Ix> = BTreeSet::from([start]);
         let mut todo: Vec<Ix> = if start == 0 { mine.iter().copied().collect() } else { vec![] };
         let mut seen = BTreeSet::new();
-        while let Some(s) = todo.pop().filter(|x| seen.insert(*x)).map_or_else(|| None, |x| { under.insert(x); get(&self.sets, x) }).or_else(|| (!todo.is_empty()).then_some(self.sets.first()).flatten()) {
+        while let Some(x) = todo.pop() {
+            let Some(s) = get(&self.sets, x).filter(|_| seen.insert(x)) else { continue };
+            under.insert(x);
             todo.extend(&s.of);
             if !s.lower {
                 todo.extend(s.of.iter().filter_map(|&f| get(&self.sets, f)).flat_map(|f| f.lows.iter().copied()));
@@ -430,7 +432,8 @@ impl Unit {
     }
 }
 
-/// What an update of successions moved: per actor and key, from which ms on commits signed with it alone read otherwise.
+/// What an update of successions moved: per actor and key, after which ms commits signed with it alone came that may read
+/// otherwise.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Moved {
     pub actors: BTreeSet<Tid>,
@@ -497,6 +500,8 @@ impl Actors {
             out.actors.insert(f);
             let keys: BTreeSet<ActorKeyId> = [&was, &now].into_iter().flatten().flat_map(|u| u.with.keys().copied()).collect();
             for k in keys {
+                // (one signed with several may read otherwise though none of them does alone)
+                out.keys.entry((f, k)).or_insert(u64::MAX - 1);
                 for l in [Role::Read, Role::Write, Role::Admin] {
                     let until = |u: &Option<Arc<Unit>>| u.as_ref().map(|u| u.auth(&[k], l, Rivals::Own)).unwrap_or_default();
                     let (a, b) = (until(&was), until(&now));

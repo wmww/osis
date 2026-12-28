@@ -1,16 +1,26 @@
-//! osis-perm: role validity rules as pure logic over an abstract held set
-//! (spec/permissions.md): the walk along stated paths (`paths`: the role timeline, content
-//! validity, a purge request's roles) and the timeline read per actor (`timeline`). The node implements `HeldSet`, giving held commits as the walk's input.
-//! Layer 1 (notes/architecture.md). Design and readings: notes/perm-paths.md.
+//! osis-perm: who may do what, as pure logic over what a node holds: whose each commit is (spec/actors.md), which grants and
+//! revokes stand (spec/validity.md §1), and which content counts (§2). The node gives it plain facts (`Moves`) and asks
+//! `Perm`. Layer 1 (notes/architecture.md). Design: notes/perm.md.
 #![forbid(unsafe_code)]
 
+mod actors;
+mod content;
+mod could;
 mod count;
-pub mod graph;
-pub mod paths;
-pub mod timeline;
-pub mod types;
+mod judge;
+mod look;
+mod parts;
+mod perm;
+mod types;
+mod vouch;
 
+pub use actors::{Actors, Auth, Gives, KeyFork, Keys, Maker, Moved, Rivals, Succession};
+pub use content::{Fact, FactClass, MemStore, Pair, Store};
+pub use could::Lacks;
 pub use count::{commits_walked, uncounted};
-pub use graph::{Edges, Need, Records};
-pub use timeline::{At, Changed, Held, HeldSet, Timeline};
-pub use types::{Grant, GrantOp, CommitList, RoleCommit, Point, WriteId};
+pub use judge::Verdict;
+pub use look::{Side, Values};
+pub use parts::Key;
+pub use perm::{Changed, Forks, Kept, Moves, Perm};
+pub use types::*;
+pub use vouch::Words;
