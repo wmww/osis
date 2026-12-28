@@ -789,12 +789,29 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         on.extend(undone.view.aspects.iter().filter(|a| !made.contains(&a.tid) && a.ak.as_str() != osis_commit::retention::PURGE).map(|a| (a.tid, required_role(a.ak.as_str()))));
     }
     // (one made with an admin made beside it has that one's)
-    on.extend(m.creates.values().filter_map(|r| r.mint_admin()).filter(|a| !creates.contains_key(a)).filter(|a| tx.core.role_now(a, a).is_none()).map(|a| (a, Role::Admin)));
+    on.extend(m.creates.values().filter_map(|r| r.mint_admin()).filter(|a| !creates.contains_key(a)).filter(|a| tx.core.role_now(a, a).is_none()).map(|a| (a, Role::Write)));
     let minted: BTreeSet<Tid> = m.creates.values().filter_map(|r| r.mint_admin()).collect();
-    let level = m.level.unwrap_or_else(|| on.iter().map(|x| x.1).chain((!creates.is_empty()).then_some(Role::Admin)).max().unwrap_or(Role::Write));
+    let mut level = m.level.unwrap_or_else(|| on.iter().map(|x| x.1).max().unwrap_or(Role::Write));
     on.retain(|x| !minted.contains(&x.0));
     let only = m.confined.map(|c| tx.core.behind([(c, Role::Admin)]));
-    let node = m.author.or_else(|| minted.first().copied().filter(|a| tx.core.signs(a).is_some())).or_else(|| tx.core.writer(&on, only.as_ref())).unwrap_or(tx.core.tid());
+    let mut node = m.author.or_else(|| minted.first().copied().filter(|a| tx.core.signs(a) >= Some(Role::Write))).or_else(|| tx.core.writer(&on, only.as_ref())).unwrap_or(tx.core.tid());
+    // what one who writes may not purge as its author an admin may (spec/history.md §2)
+    let purged: Vec<PurgeItem> = m.purge.iter().cloned().chain(m.purge_named.iter().filter_map(|(c, t, ak)| tx.core.purge_item(c, *t, ak.clone()))).filter(|i| !i.destroys()).collect();
+    if m.level.is_none() && !crate::retention::purge::by_writing(tx.core, &purged, &node) {
+        let as_admin: Vec<(Tid, Role)> = on.iter().copied().chain(purged.iter().map(|i| (*i.tid(), Role::Admin))).collect();
+        let theirs = || crate::retention::purge::authors(tx.core, &purged).into_iter().filter(|a| crate::retention::purge::by_writing(tx.core, &purged, a)).map(|a| (a, Role::Admin)).collect::<BTreeMap<Tid, Role>>();
+        let may = |among: &BTreeMap<Tid, Role>| among.iter().filter(|(a, _)| only.as_ref().is_none_or(|o| o.contains_key(a))).map(|(a, r)| (*a, *r)).collect::<BTreeMap<Tid, Role>>();
+        match m.author {
+            Some(a) => level = if tx.core.writer(&as_admin, Some(&[(a, Role::Admin)].into())).is_some() { Role::Admin } else { level },
+            None => {
+                if let Some(a) = tx.core.writer(&on, Some(&may(&theirs()))) {
+                    node = a;
+                } else if let Some(a) = tx.core.writer(&as_admin, only.as_ref()) {
+                    (node, level) = (a, Role::Admin);
+                }
+            }
+        }
+    }
     let by = m.by.take().or_else(|| tx.core.signer(&node, level)).ok_or(Error::Permission { tid: on.first().map_or(node, |x| x.0), needs: level })?;
     if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.list.is_none()) {
         return Err(Error::Misuse("an undo mutation carries no other ops"));

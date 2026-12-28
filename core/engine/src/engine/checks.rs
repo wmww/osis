@@ -156,7 +156,7 @@ impl Engine {
             // the walk reads every held commit as the index says now: an input moved untouched
             // leaves it behind for good
             let behind = self.core.walk_behind(self.core.ix.commits.keys());
-            assert!(behind.is_none(), "check_index: the walk reads {behind:?} behind the index");
+            assert!(behind.is_none(), "check_index: the walk reads {behind:?} behind the index: {:?}", behind.and_then(|c| self.describe_commit(&c)));
             self.checked_changed()?;
         }
         self.checked_supersedable()?;

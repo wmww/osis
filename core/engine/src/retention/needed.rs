@@ -31,11 +31,10 @@ impl Engine {
     /// Sync's passes in flight now, by the place each began (`Engine::begin_pass`): a pass gone
     /// from them ended, complete or not. What arrived in a pass that ended and what lost a need
     /// while none is in flight, and that nothing held needs, goes (spec/history.md §12 What a held
-    /// thing needs). At each pass's end this node's dial entry is written where missing
-    /// (`refresh_dial`).
+    /// thing needs).
     pub fn passes_in_flight(&mut self, now: &BTreeSet<u64>) -> Result<()> {
         if self.core.flights.set(now) {
-            self.pass_ended()?;
+            self.pass_ended();
         }
         self.moved_between()
     }
@@ -54,7 +53,7 @@ impl Engine {
     /// Closes pass `p` (`open_pass`): what it brought is judged.
     pub fn close_pass(&mut self, p: u64) -> Result<()> {
         if self.core.flights.close(p) {
-            self.pass_ended()?;
+            self.pass_ended();
         }
         self.moved_between()
     }
@@ -65,19 +64,12 @@ impl Engine {
     pub fn settle_needs(&mut self) -> Result<()> {
         let p = self.begin_pass_now();
         if self.core.flights.stand(p) {
-            self.pass_ended()?;
+            self.pass_ended();
         }
         self.moved_between()
     }
 
-    fn pass_ended(&mut self) -> Result<()> {
-        // this node's dial entry goes on the things it names that the pass brought. A write
-        // refused there (a thing whose keys have not all arrived, a rotation due) waits for a
-        // later pass's end: only a store failure fails this one
-        match self.refresh_dial() {
-            Err(e) if e.is_store() => return Err(e),
-            _ => {}
-        }
+    fn pass_ended(&mut self) {
         // what waits on a thing brought in no pass in flight now counts as never received from
         // now (`Waits::brought`)
         let core = &mut self.core;
@@ -86,7 +78,6 @@ impl Engine {
         for t in over {
             core.ix.needed.brought.remove(&t);
         }
-        Ok(())
     }
 }
 

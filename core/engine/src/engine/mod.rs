@@ -785,7 +785,10 @@ impl Core {
                     commits.push(c);
                     carriers.insert(*id, self.carriers(id));
                 }
-                None => gone.push(*id),
+                None => {
+                    gone.push(*id);
+                    carriers.insert(*id, Vec::new());
+                }
             }
             successions.extend(st.succession(id));
         }

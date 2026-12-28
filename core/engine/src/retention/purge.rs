@@ -73,6 +73,29 @@ pub(super) fn may_purge_if_written(st: &State, who: &Tid, level: Role, c: &Commi
     Grade::of_role(st.role_now(who, &a.tid).map(|r| r.min(level))).gives(&super::snapshot::header_fact(m.view.author, a), who)
 }
 
+/// What each delta that `items` name here, held or forgotten, is judged by.
+fn facts_named(core: &Core, items: &[PurgeItem]) -> Vec<osis_crdt::Fact> {
+    let mut out = Vec::new();
+    for item in items {
+        for c in named_by(core, item, Ts::MAX) {
+            let Some(m) = core.ix.commits.get(&c).filter(|m| m.header.kind.has_own_writes()) else { continue };
+            out.extend(m.aspect(item.tid(), item.ak()).and_then(|ai| m.header.aspects.get(ai)).map(|a| super::snapshot::header_fact(m.view.author, a)));
+        }
+        out.extend(core.forgotten_on(item.tid(), item.ak()).into_iter().filter(|t| t.own_writes && reaches(item, t)).map(|t| t.fact));
+    }
+    out
+}
+
+/// Whether `who`, writing where `items` are, may purge all they name: as its author or as any writer.
+pub(crate) fn by_writing(core: &Core, items: &[PurgeItem], who: &Tid) -> bool {
+    facts_named(core, items).iter().all(|f| Grade::of(false, true).gives(f, who))
+}
+
+/// The authors of what `items` name who may purge it as that.
+pub(crate) fn authors(core: &Core, items: &[PurgeItem]) -> BTreeSet<Tid> {
+    facts_named(core, items).into_iter().filter_map(|f| f.purge_author).collect()
+}
+
 /// Whether commit `pc` (header `p`: a purge request or a snapshot) may purge
 /// delta `a` of a commit with header `ch` (spec/history.md §2): a request by its roles as
 /// perm judges it (admin; write where the delta's

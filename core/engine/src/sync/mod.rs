@@ -26,7 +26,7 @@ crate::engine::declare::derived! {
 pub(crate) struct Memos {
     /// `Engine::dial_peers` per unit.
     dial_peers: Memo<Unit, Arc<Vec<DialHint>>> = "sync: dial peers",
-    /// `Engine::refresh_dial`'s owed entry: asked at every pass end.
+    /// `Engine::refresh_dial`'s owed entry: asked at every input's end.
     dial_owed: Memo<(), crate::sync::dial::DialOwed> = "sync: dial owed",
     /// `Engine::common` per pair of actors.
     common: Memo<(Tid, Tid), Arc<(Roles, Roles)>> = "sync: common",

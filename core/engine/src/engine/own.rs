@@ -59,6 +59,12 @@ impl Engine {
         if owed.ends {
             self.run(|_| Ok(()))?;
         }
+        // this node's dial entry goes on the things it names that came. A write refused there (a thing whose keys have not all
+        // arrived, a rotation due) waits for a later input's end: only a store failure fails this one
+        match self.refresh_dial() {
+            Err(e) if e.is_store() => return Err(e),
+            _ => {}
+        }
         let mut keys = crate::flows::Done::default();
         if crate::keys::act::may_be_due(&self.core) {
             // a step of its own would end with this again

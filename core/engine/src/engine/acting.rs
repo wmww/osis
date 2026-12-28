@@ -40,11 +40,14 @@ impl Engine {
     }
 
     /// Fails `Permission` unless `thing` itself may do all of a confined `m`: every aspect's write,
-    /// every creation (write on the mint admin). A purge needs write: what it drops receivers
+    /// every creation (write as the mint admin), and an author it names one it acts as. A purge needs write: what it drops receivers
     /// judge by this node's and the thing's roles together (spec/history.md §2).
     pub(crate) fn check_confined(&self, m: &Mutation, thing: &Tid) -> Result<()> {
+        if let Some(a) = m.author.filter(|a| !self.core.behind([(*thing, Role::Admin)]).contains_key(a)) {
+            return Err(Error::Permission { tid: a, needs: Role::Write });
+        }
         let role = |t: &Tid| {
-            let own = m.creates.get(t).and_then(|r| r.mint_admin()).filter(|a| m.creates.contains_key(a) || self.core.behind([(*thing, Role::Admin)]).get(a) == Some(&Role::Admin));
+            let own = m.creates.get(t).and_then(|r| r.mint_admin()).filter(|a| m.creates.contains_key(a) || self.core.behind([(*thing, Role::Admin)]).get(a) >= Some(&Role::Write));
             own.map(|_| Role::Admin).or_else(|| self.core.client_role(thing, t))
         };
         let writes = m.aspects.keys().map(|(t, ak)| (*t, super::write::required_role(ak.as_str())));
