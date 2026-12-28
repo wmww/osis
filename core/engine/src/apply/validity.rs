@@ -207,7 +207,14 @@ fn gives_of(d: &Fragment) -> Option<(ct::Succession, bool)> {
 
 /// Whether part `d` on `succession.0` of header `h` is one alone, on its author, in a commit that names nothing but, where it is
 /// whole, commits in its basis (spec/commits.md §2). What these are: `names_successions`.
-pub(crate) fn check_succession(h: &Header, d: &Fragment) -> Result<()> {
+///
+/// Invariant: none is ever held of an actor with nothing behind it (spec/actors.md §2), so whoever reads an actor's keys need not ask.
+/// Else whoever holds a link's text would take out all who joined by it. The author's record is held before any commit of it is
+/// judged, and its tid fixes it, so every node says the same.
+pub(crate) fn check_succession(core: &State, h: &Header, d: &Fragment) -> Result<()> {
+    if core.created(&h.by.actor).is_none_or(|r| r.of().is_none()) {
+        return Err(Error::BadInput("a succession of an actor with nothing behind it"));
+    }
     let alone = h.aspects.len() == 1 && h.aspects.first().is_some_and(|a| a.tid == h.by.actor);
     let given = gives_of(d).and_then(|x| x.0.gives());
     let whole = matches!(given, Some(ct::Gives::Whole(_) | ct::Gives::Nothing));

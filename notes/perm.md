@@ -20,6 +20,7 @@ The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes
 A grant write has at most two acts: what it gives and what it takes. A commit's own words are an item with no act.
 
 ## Keys
+- Perm is given no succession of an actor with nothing behind it: the engine refuses it where it comes (`check_succession`), and only it holds the records that tell.
 - `Unit::new` works out an actor's sets from nothing at each succession that comes or goes, in rounds: a succession counts once all its keys are known. So nothing depends on the order they came in.
 - A key given by two successions stands in two sets, and what it signs replaces both. Giving way (spec/actors.md §8) rests on that.
 - A lower set may come of rivals. It is over on the line of each that is replaced, and stands on the others'.
@@ -57,7 +58,7 @@ As a list's word is struck only where the list's own lowering is kept, an act ca
 
 ## Two stories
 Why a date is judged as an act and neither believed nor ignored. A node holds, each by keys current when it came: F lets in X, X revokes F, then a succession of F dated before both.
-- F is Mallory's own actor, X is Bob, whom she let in. The succession is her revenge: believed, Bob and all she ever let in lose the thing.
+- F is Mallory's account, X is Bob, whom she let in. The succession is her revenge: believed, Bob and all she ever let in lose the thing.
 - F is an account that just revoked Zed, X is Zed's friend. The succession is honest: ignored, the friend has the thing.
 
 The node sees the same in both, so it is a fork, and it stays where it was. Where nobody revoked F the date is believed; where the revoke rests on nothing the date takes, it is not. A made-up leave of F is such a fork as well.
@@ -78,4 +79,4 @@ A taking that no side can hold falls (spec/validity.md §1.5, 3), but trust is a
 
 ## Checking
 - `tests/it/live.rs`: random worlds of anybody's grants, words, successions and content at any date (`roles_model::worlds`), coming and going in batches, with choices of every kind. After every update all is as roles-model reads it, and what moved is told; at the end, opened again from what is kept.
-- `tests/it/honest.rs`: people with a node each, through up to three actors, who act by the writers' rules (`net.rs`): that they settle with no user, what is lost, and that what a revoked one makes up beside them moves nothing, new keys of its own among it. `controls` turns the writers' rules off one by one.
+- `tests/it/honest.rs`: people with a node each, through up to three actors, who act by the writers' rules (`net.rs`): that they settle with no user, what is lost, and that what a revoked one makes up beside them moves nothing, new keys of the actors it was behind among it. `controls` turns the writers' rules off one by one.

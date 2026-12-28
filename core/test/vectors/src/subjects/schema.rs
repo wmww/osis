@@ -38,7 +38,7 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
     let hidden = |n| Hidden::from([(key(1), vec![n; 60])]);
     vec![
         ("created thing", "created.0", CREATED.encode(&CreationRecord::with_admin(tid(1), [2; 32]))),
-        ("created actor", "created.0", CREATED.encode(&CreationRecord::actor(LevelKeys::one(public(3)), [7; 32], [4; 32]))),
+        ("created actor", "created.0", CREATED.encode(&CreationRecord::actor(LevelKeys::one(public(3)), Some([7; 32]), [4; 32]))),
         ("grants", "roles.0", ROLES.encode(&grants)),
         ("actors", "actor.0", ACTOR.encode(&hidden(24))),
         ("seeds", "seeds.0", SEEDS.encode(&hidden(25))),

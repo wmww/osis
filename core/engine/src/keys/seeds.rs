@@ -153,11 +153,7 @@ impl State {
     pub(crate) fn read_actors_of(&self, a: &Tid) -> BTreeSet<Tid> {
         let by = self.ix.hidden.by().get(&(*a, Says::Names)).into_iter().flatten();
         let named = by.filter(|c| self.part_counts(c, a, "actor.0")).filter_map(|c| self.ix.hidden.get(c)).filter(|p| p.thing == *a);
-        let committed = |f: &Tid| match &self.created(f)?.origin {
-            osis_base::Origin::Actor { of, .. } => Some(of),
-            osis_base::Origin::MintedWith(_) => None,
-        };
-        named.flat_map(|p| osis_keys::actors_named(a, &p.actors, committed)).collect()
+        named.flat_map(|p| osis_keys::actors_named(a, &p.actors, |f| self.created(f)?.of())).collect()
     }
 
     /// The actors of `a` that no part names under a key of the floor this node writes under (spec/actors.md §7), each with what opens

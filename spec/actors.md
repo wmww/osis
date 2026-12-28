@@ -4,28 +4,31 @@
 **Principle:** a thing has grants, an actor has keys. A grant names an actor, and whoever judges a commit sees the actor's keys and nothing behind them. What a party takes by a date it writes, it takes as in any act of its own.
 
 ## Properties
-- **Opaque**: who may act as an actor is seen by those with a role on the thing behind it, and by nobody else, but that one just revoked sees who was left. Others see that its keys changed, at which level and when, and by the size of what a succession carries roughly how many have a role behind it. Somebody who dials nodes sees how many an actor names.
+- **Opaque**: whether an actor has a thing behind it is seen by all who know it, and that one with none is a node root or a link. Who may act as an actor is seen by those with a role on the thing behind it, and by nobody else, but that one just revoked sees who was left. Others see that its keys changed, at which level and when, and by the size of what a succession carries roughly how many have a role behind it. Somebody who dials nodes sees how many an actor names.
 - **Two questions**: whose commit it is goes by the keys that signed it (§4); what its author may do goes by the grants on the thing written (spec/validity.md). A succession changes nothing in the second, a grant nothing in the first but who may speak a word (§5) and what a date takes (§4.2).
 - **Had in time stays**: replacing an actor's keys hides nothing at a node that had it in time, and nothing anywhere once somebody still in, or with the role for it on the thing written, who had it in time has spoken for it.
-- **One revoked takes nobody along**: at a node that had read a thing, whoever is revoked there, or left less than what it takes to do the like, takes from nobody what they had of it by replacing keys of its own, whatever date it writes, but where the revoke itself rests on what that date takes. Then it is a fork, and the node stays on the side it was on.
+- **One revoked takes nobody along**: at a node that had read a thing, whoever is revoked there, or left less than what it takes to do the like, takes from nobody what they had of it by replacing keys of its own, whatever date it writes, but where the revoke itself rests on what that date takes. Then it is a fork, and the node stays on the side it was on. One not revoked, with a thing behind it, may take back by a date what it gave: also where it may only add others (spec/permissions.md §2.3 May-grant grant), those it let in.
 - **Replaced keys give nothing**: at a node that goes by a succession, nothing made up by the keys it replaced is authored, now or after any later succession, but by the word of one who could have made the like, or on a side of a fork. One who holds replaced keys can leave a fork of the actor's keys (§3.4), or one of a thing at a node it reached before the succession did, no more.
+- **Nothing behind, nothing replaced**: nobody takes anything from anybody by replacing the keys of a node root or a link, whoever holds them.
 - **Honest successions settle**: where those left behind an actor hold the keys that successions made apart gave, the next one ends it at every node, with no user.
 - **Determined**: which commits are authored at a node is a function of the commits it holds, when each came, and its trust set (§3.3).
 
 ## 1. Actors and keys
 - **Actor**: a tid whose creation record holds its first **key set**, or **the public** (spec/permissions.md §1.1). It has admin on itself. Nobody else has a role on it, and a grant write on it counts for nothing.
 - **Key set**: one key for each **level**, admin, write and read. The one for write may be that for admin, and the one for read that for write. Each key signs, and is sealed to (spec/crypto.md).
-- **Of a thing**: the record of an actor holds a hash of the tid of the thing it is minted for and 32 random bytes, or, where it is for none, 32 random bytes in place of it. Nothing tells the two apart but the bytes hashed (§7).
+- **Of a thing**: the record of an actor minted for a thing holds `of`, a hash of that thing's tid and 32 random bytes, which tells nobody else of it (§7).
+- **With nothing behind it**: the record of a node root or of a link's actor has no `of`. Such an actor keeps its first keys for good. A lost node gets a new root, a spent link a new link.
 - A **key** is named by its **ID**, a hash of its public keys. Its **level in a set** is the highest it stands for there.
-- **Key unit**: the creation record and the successions of an actor, in the clear. It is no secret to who knows the tid, though a node may refuse to give it (spec/sync-opens.md §4). It names no thing and no other actor.
+- **Key unit**: the creation record of an actor and its successions, where it has any, in the clear. It is no secret to who knows the tid, though a node may refuse to give it (spec/sync-opens.md §4). It names no thing and no other actor.
 
 ## 2. Successions
-A **succession** is a role commit on an actor F, signed with keys of F, that gives new keys in place of some.
+A **succession** is a role commit on an actor F that is of a thing (§1), signed with keys of F, that gives new keys in place of some.
 - **Whole**: signed with the admin key of one or more sets. It **replaces** each of these sets, with all the write and read keys that came of it, and gives a new set.
 - **Lower**: signed with the write key of one or more sets. It replaces the write and read keys of each, and gives new ones for both. The admin keys stay.
 - **Takes in**: a whole one names the lower successions of the sets it replaces that its author goes by, whether or not who made them is in. A name of anything but a succession of F is bad input.
 - **Closing** (§9): a whole one that gives no keys.
 - A set that another it is signed for comes of is not counted among those it replaces. A lower set that came of several counts as such only once one that the other is or comes of replaced each of them: on the line of any other it still stands.
+- One of an actor with nothing behind it is bad input.
 - It counts for nothing where one of the keys it is signed with is no key of F of that level, or where it gives a key that F had before it on the way to it. While such a key is only not known yet, the succession waits.
 - It is judged by nothing else: not by its date, a word, or a grant.
 
@@ -115,7 +118,7 @@ Commits that it has the same to say of go in one vouch, others in others.
 - Its sealed bytes are fixed by the header (spec/commits.md §1). A copy of a commit whose bytes are absent or do not match is bad input. One that whoever is behind F opens and finds false is by nobody who is in.
 
 ## 7. The actor of a thing
-- An admin of a thing A gives it an actor: it mints an actor F for A (§1), and writes F's tid with the 32 bytes to A's `actor.0`. An entry whose bytes and A's tid do not hash to what F's record holds is no actor of A. A grant meant for those with a role on A names F.
+- An admin of a thing A gives it an actor: it mints an actor F for A (§1), and writes F's tid with the 32 bytes to A's `actor.0`. An entry whose bytes and A's tid do not hash to the `of` of F's record, or whose F has none, is no actor of A. A grant meant for those with a role on A names F.
 - **Named again**: where no entry naming F stands under a key of A of a floor (spec/keys.md §8) at least that of A's newest current key, an admin of A that holds one writes it again under that key, as who was let in without history opens none before it.
 - **Several**: admins may do so apart. A then has each of these actors, and all below holds for each.
 - **Seeds**: every key of F has a seed. It stands on A, sealed to each actor that is **to have it**: each with the role of its level or above on A, but the public, that has a current key of that level with a valid KEM key (spec/crypto.md §1), and is not left out (below). It is sealed to that one's current keys of the level, all together.

@@ -240,60 +240,36 @@ fn a_made_up_leave_keeps_nobody_from_reading() {
     }
 }
 
-/// Mallory let nodes 0 and 3 in on T, which it minted (`mint`) or was granted admin on, and wrote there; node 0 revoked it, its list
-/// keeping all that, and everybody has heard. Mallory then replaces the keys of its own node root, dated `back` before T or now. What
-/// nodes 0 and 3 had of T before, and have after.
-fn own_keys(mint: bool, back: bool) -> [[(Option<Role>, Option<String>); 2]; 2] {
-    let mut w = World::new(5);
-    let start = now(&w);
-    w.tick();
-    let (by, founder) = if mint { (1, "#1") } else { (2, "#2") };
-    w.make(by, "T", founder, &[0, 1, 2, 3]);
-    if !mint {
-        w.grants(2, "T", "#1", Admin);
-        w.tell();
-    }
-    w.grants(1, "T", "#0", Admin);
-    w.grants(1, "T", "#3", Write);
-    w.writes(1, "T", "by Mallory in time").unwrap();
+// spec/actors.md §4.3: F writes T and may add others there, no more. Everybody has heard of the succession that Mallory's revoke from A
+// made due. Then Mallory lets a friend in on T as F. The friend has no role, at who had heard and at who comes after
+#[test]
+fn one_revoked_lets_nobody_in_where_the_succession_is_known() {
+    let mut w = World::new(6);
+    w.make(0, "A", "#0", &[1]);
+    w.grants(0, "A", "#1", Admin);
     w.tell();
-    w.revokes(0, "T", "#1").unwrap();
+    w.actor(0, "F", "A");
     w.tell();
+    w.make(2, "T", "#2", &[0, 1, 3, 4]);
+    w.grants_with(2, "T", "F", &ct::Grant { may_grant: true, ..grant(Write) }, osis_engine::flows::grants::History::All);
+    w.grants(2, "T", "#4", Admin);
+    w.tell();
+    let (t, friend) = (w.is("T"), w.is("#3"));
+    let has = |w: &World, i: usize| w.nodes[i].engine.core.perm().grant(&friend, &t, osis_perm::Side::Own).map(|g| g.role);
     w.away = [1].into();
+    w.revokes(0, "A", "#1").unwrap();
     w.tell();
-    let state = |w: &mut World| [0, 3].map(|i| (w.role(i, "T"), w.reads(i, "T")));
-    let was = state(&mut w);
-    assert_eq!(was.each_ref().map(|x| x.0), [Some(Admin), Some(Write)]);
-    assert_eq!(was[0].1.as_deref(), Some("by Mallory in time"));
-    let mut m = Forger::of(&w, 1);
-    let me = m.first(w.is("#1"), Admin).unwrap();
-    let at = if back { start } else { now(&w) };
-    let (p, _) = m.whole(&me, at);
-    show(&mut w, &[0, 2, 3], &p);
+    let c = w.made_by(1, |w| w.grants(1, "T", "#3", Write));
+    assert_eq!((c.len(), has(&w, 1)), (1, Some(Write)), "control: by its own reading it may");
+    show(&mut w, &[0, 2, 3, 4], &c[0]);
     w.tell();
+    w.grants(4, "T", "#5", Read);
+    w.nodes[5].engine.hold(osis_base::Strong(t)).unwrap();
     w.tell();
-    [was, state(&mut w)]
-}
-
-// spec/actors.md §4.2, What a date takes: on the revoked one's own actor, whose keys nobody ever replaced, what it gave and wrote in time stays
-#[test]
-fn a_revoked_founder_replaces_its_own_keys_and_takes_nobody_along() {
-    let [was, is] = own_keys(true, true);
-    assert_eq!(is, was);
-}
-
-#[test]
-fn a_revoked_admin_replaces_its_own_keys_and_takes_nobody_along() {
-    let [was, is] = own_keys(false, true);
-    assert_eq!(is, was);
-}
-
-// (the control: dated now it changes nothing)
-#[test]
-fn keys_replaced_with_an_honest_date_take_nobody_along() {
-    for mint in [true, false] {
-        let [was, is] = own_keys(mint, false);
-        assert_eq!(is, was, "minted by it: {mint}");
+    show(&mut w, &[5], &c[0]);
+    w.tell();
+    for i in [0, 2, 4, 5] {
+        assert_eq!((has(&w, i), w.nodes[i].engine.pending_on_a_fork(&t)), (None, false), "node {i}");
     }
 }
 

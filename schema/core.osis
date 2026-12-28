@@ -33,7 +33,7 @@ type key_set = struct {
 /// How a thing was created (spec/wire.md §3). Exactly one of `admin` and `keys` is set:
 /// - `admin`: the thing's mint admin, an actor;
 /// - `keys`: the thing is an actor (a node root, a link's), and these are its first keys.
-/// `of`, always beside `keys`: commits the actor to its thing without naming it (spec/actors.md §7), or random bytes.
+/// `of`, only beside `keys`: commits the actor to its thing without naming it (spec/actors.md §7). One of none has none.
 /// `expires`, only beside `admin`: the wall ms the thing ends at, whole, whatever any later creation of it says.
 type creation = struct {
     admin 0: weak,

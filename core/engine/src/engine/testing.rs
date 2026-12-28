@@ -307,7 +307,9 @@ impl Engine {
         m.author(f);
         m.signed(by, level);
         let r = self.commit_hostile(m);
-        self.core.faults.forged.pop_last().map(|x| x.1).ok_or(()).or_else(|()| r.and(Err(Error::Misuse("nothing was signed"))))
+        // (the first: this node may have written more for that)
+        let ts = |b: &Vec<u8>| osis_commit::CommitBlob::decode(b).ok().map(|b| b.header.ts);
+        std::mem::take(&mut self.core.faults.forged).into_values().min_by_key(ts).ok_or(()).or_else(|()| r.and(Err(Error::Misuse("nothing was signed"))))
     }
 
     /// Names `f`, an actor of `a`, on `x` as if it were one of that one, as a hostile admin of `x` would.

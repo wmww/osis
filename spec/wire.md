@@ -68,9 +68,10 @@ Not format constants. A value marked recommended is advice.
 - **Key set**: `key_set = struct { admin 0: actor_key, write 1: actor_key, read 2: actor_key }`, `admin` always there. `write` or `read` left out is that of the level above; one key in it twice is bad input.
 - A **creation record** (spec/data-model.md §1) is the value `creation = struct { admin 0: weak, keys 1: key_set, nonce 2: blob, expires 3: timestamp, of 4: blob }`, its nonce 32 bytes, of one of these forms:
   - `{0: admin, 2: nonce}`: a thing minted with admin, an actor (spec/permissions.md §1.3 Mint admin), its nonce random. It may also have field 3, the thing's expiry (wall ms, at most 2^63 - 1, spec/history.md §11);
-  - `{1: its first keys, 2: nonce, 4: of}`: an actor. `of`, 32 bytes, commits it to the thing it is the actor of (spec/crypto.md §3 Actor of); of a node root's or a link's actor, which are of none, it is any bytes.
+  - `{1: its first keys, 2: nonce, 4: of}`: the actor of a thing. `of`, 32 bytes, commits it to that thing (spec/crypto.md §3 Actor of);
+  - `{1: its keys, 2: nonce}`: an actor with nothing behind it, a node root or a link's (spec/actors.md §1).
 - **tid** = first 24 bytes of BLAKE3(the record's canonical bytes).
-- `created.0` holds the record (spec/data-model.md §9). One whose read is of neither form (a closed struct: no other field is parked) or does not hash to its tid is bad input; an unknown case in `keys` parks the thing (spec/versioning.md §2).
+- `created.0` holds the record (spec/data-model.md §9). One whose read is of none of these forms (a closed struct: no other field is parked) or does not hash to its tid is bad input; an unknown case in `keys` parks the thing (spec/versioning.md §2).
 - **Record blob** (spec/sync-judgement.md §2 Records): a blob whose plaintext, in place of a `CommitBlobPlaintext`, is `RecordBlobPlaintext := ["record", creation]`, read as `created.0` reads one; durable, with no expiry. Anything else is bad input.
   - Its blob key is `kdf("record", s, r)` and its prefix salt the first 16 bytes of `kdf("record salt", s, r)`: r the record's canonical bytes, s the roles secret (spec/crypto.md §3) of the key of the unit's thing that it is wrapped under, or the dedup secret of its own thing where it goes in the clear.
   - Where that blob is deleted under the unit, here or at a source, it is encrypted under a random key and salt instead.
@@ -211,7 +212,7 @@ Link := [1, seed, target, [peer*], Opt(until), single_use]
        | [2, target, [peer*]]
 peer := [name, dialable, [url*]]
 ```
-- A **link** (format 1, spec/links.md §1): the 32-byte seed of its actor L, the target tid, the nodes to dial for first contact, the end date in wall ms, and single use, a bool. L's creation record holds one key, from the seed, for every level, the nonce `kdf("link nonce", seed)` and as `of` `kdf("link of", seed)`. A **locator** (format 2, spec/links.md §5): the target and the nodes to dial.
+- A **link** (format 1, spec/links.md §1): the 32-byte seed of its actor L, the target tid, the nodes to dial for first contact, the end date in wall ms, and single use, a bool. L's creation record holds one key, from the seed, for every level, the nonce `kdf("link nonce", seed)` and no `of`. A **locator** (format 2, spec/links.md §5): the target and the nodes to dial.
 - A `peer` is a node name (spec/sync-opens.md §2), 32 bytes, with the 32-byte `dialable` key it is found at and the transport `url`s that is dialed at (as `dial.0` gives them, spec/data-model.md §9). First comes the sharer node, its key with one `peer://` URL of its relays (spec/sync-transport.md §3) in order, those that would take the URL past 256 bytes left out; with no relay, `peer://`. Then come the sharer node's configured addresses (spec/sync-opens.md §1) of another key, in order, each its key with its URL and a name known there for the actor the sharer node writes the target as, or for one with a grant on the target; one with neither is left out, as a name shows its actor. As many as there is room for.
 - At most 4 peers, 4 URLs per peer, 256 bytes per URL.
 - Text form: `osis://link/` followed by the unpadded base64url of the canonical bytes.

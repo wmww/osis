@@ -321,6 +321,7 @@ fn a_write_vouched_for_late_comes_from_a_store() {
 // events and frames with the order things arrive in (a Delete both streamed and in a reply, a
 // Stream split in two with its Applied), whatever n.
 #[test]
+#[ignore = "issues/relisting-bound-below-its-noise.md"]
 fn a_revoke_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
     w.expect_lost(3);

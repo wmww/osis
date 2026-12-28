@@ -227,9 +227,9 @@ pub struct CreationRecord {
 /// What a creation record fixes of who may act on the thing from the start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
-    /// An actor: its first keys, and what commits it to the thing it is the actor of without naming it (`osis_crypto::actor_of`), or
-    /// random bytes where it is of none.
-    Actor { keys: LevelKeys, of: [u8; 32] },
+    /// An actor: its first keys, and what commits it to the thing it is the actor of without naming it (`osis_crypto::actor_of`);
+    /// `None`: it has nothing behind it, and keeps these keys for good (spec/actors.md §1).
+    Actor { keys: LevelKeys, of: Option<[u8; 32]> },
     /// Any other thing: its mint admin, an actor (spec/permissions.md §1.3).
     MintedWith(Tid),
 }
@@ -245,8 +245,8 @@ impl CreationRecord {
     pub fn with_admin(admin: Tid, nonce: [u8; 32]) -> CreationRecord {
         CreationRecord { origin: Origin::MintedWith(admin), nonce, expires: None }
     }
-    /// An actor with these first keys and commitment `of`.
-    pub fn actor(keys: LevelKeys, of: [u8; 32], nonce: [u8; 32]) -> CreationRecord {
+    /// An actor with these first keys and, where it is of a thing, commitment `of`.
+    pub fn actor(keys: LevelKeys, of: Option<[u8; 32]>, nonce: [u8; 32]) -> CreationRecord {
         CreationRecord { origin: Origin::Actor { keys, of }, nonce, expires: None }
     }
     /// The record's value; its canonical encoding is what the tid hashes.
@@ -255,7 +255,9 @@ impl CreationRecord {
         match &self.origin {
             Origin::MintedWith(admin) => m.insert(Value::Int(REC_ADMIN), Value::Weak(*admin)),
             Origin::Actor { keys, of } => {
-                m.insert(Value::Int(REC_OF), Value::Bytes(of.to_vec()));
+                if let Some(of) = of {
+                    m.insert(Value::Int(REC_OF), Value::Bytes(of.to_vec()));
+                }
                 m.insert(Value::Int(REC_KEYS), keys.to_value())
             }
         };
@@ -266,15 +268,18 @@ impl CreationRecord {
         Value::Map(m)
     }
     /// Reads a record: exactly one of admin and keys, a 32-byte nonce, `expires` only beside
-    /// admin, `of` only and always beside keys, no other field. `None` is bad input (an unknown key case included: callers that must park it check
+    /// admin, `of` only beside keys, no other field. `None` is bad input (an unknown key case included: callers that must park it check
     /// the enum case themselves).
     pub fn from_value(v: &Value) -> Option<CreationRecord> {
         let Value::Map(m) = v else { return None };
         let nonce: [u8; 32] = m.get(&Value::Int(REC_NONCE))?.as_array()?;
-        let of = m.get(&Value::Int(REC_OF));
+        let of: Option<[u8; 32]> = match m.get(&Value::Int(REC_OF)) {
+            None => None,
+            Some(v) => Some(v.as_array()?),
+        };
         let origin = match (m.get(&Value::Int(REC_ADMIN)), m.get(&Value::Int(REC_KEYS))) {
             (Some(Value::Weak(admin)), None) if of.is_none() => Origin::MintedWith(*admin),
-            (None, Some(k)) => Origin::Actor { keys: LevelKeys::from_value(k)?, of: of?.as_array()? },
+            (None, Some(k)) => Origin::Actor { keys: LevelKeys::from_value(k)?, of },
             _ => return None,
         };
         let expires = match m.get(&Value::Int(REC_EXPIRES)) {
@@ -308,11 +313,11 @@ impl CreationRecord {
             Origin::Actor { .. } => None,
         }
     }
-    /// What commits an actor to its thing; `None`: the thing is no actor.
+    /// What commits an actor to its thing; `None`: it has nothing behind it, or is no actor.
     pub fn of(&self) -> Option<&[u8; 32]> {
         match &self.origin {
             Origin::MintedWith(_) => None,
-            Origin::Actor { of, .. } => Some(of),
+            Origin::Actor { of, .. } => of.as_ref(),
         }
     }
     /// An actor's first keys; `None`: the thing is no actor.
@@ -722,11 +727,13 @@ mod tests {
     fn creation_record_bytes() {
         let (admin, nonce, of) = ("07".repeat(24), "01".repeat(32), "02".repeat(32));
         let thing = CreationRecord::with_admin(Tid::from_bytes([7; 24]), [1; 32]);
-        let one = CreationRecord::actor(LevelKeys::one(key(9)), [2; 32], [1; 32]);
-        let three = CreationRecord::actor(LevelKeys { admin: key(9), write: Some(key(8)), read: Some(key(7)) }, [2; 32], [1; 32]);
+        let bare = CreationRecord::actor(LevelKeys::one(key(9)), None, [1; 32]);
+        let one = CreationRecord::actor(LevelKeys::one(key(9)), Some([2; 32]), [1; 32]);
+        let three = CreationRecord::actor(LevelKeys { admin: key(9), write: Some(key(8)), read: Some(key(7)) }, Some([2; 32]), [1; 32]);
         for (rec, bytes) in [
             (thing.clone(), format!("a2 00 d90655 5818{admin} 02 5820{nonce}")),
             (CreationRecord { expires: Some(5), ..thing }, format!("a3 00 d90655 5818{admin} 02 5820{nonce} 03 05")),
+            (bare, format!("a2 01 a1 00 {} 02 5820{nonce}", key_hex(9))),
             (one, format!("a3 01 a1 00 {} 02 5820{nonce} 04 5820{of}", key_hex(9))),
             (three, format!("a3 01 a3 00 {} 01 {} 02 {} 02 5820{nonce} 04 5820{of}", key_hex(9), key_hex(8), key_hex(7))),
         ] {
@@ -757,7 +764,7 @@ mod tests {
         }
         assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), LevelKeys::one(key(9)).to_value()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 32])); m.insert(Value::Int(REC_EXPIRES), Value::Int(1)); }), "an actor that expires");
         let keys = |v: Value| with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), v.clone()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 32])); });
-        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), LevelKeys::one(key(9)).to_value()); }), "an actor of no commitment");
+        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), LevelKeys::one(key(9)).to_value()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 31])); }), "a short commitment");
         let set = |ks: &[(i64, Value)]| keys(Value::Map(ks.iter().map(|(f, k)| (Value::Int(*f), k.clone())).collect()));
         let [a, b, c] = [9, 8, 7].map(|n| key(n).to_value());
         assert!(set(&[(0, a.clone())]) && set(&[(0, a.clone()), (2, b.clone())]) && set(&[(0, a.clone()), (1, b.clone()), (2, c.clone())]));

@@ -376,7 +376,7 @@ fn one_revoked_takes_nothing_by_a_date() {
     assert!(is_admin(&p, BEN));
 }
 
-// spec/actors.md §4.2: Ann, the founder, replaced her own keys and said for her grant to Zed that it was hers. Zed leaves her read. Ann
+// spec/actors.md §4.2: Ann, the founder (an account), replaced her keys and said for her grant to Zed that it was hers. Zed leaves her read. Ann
 // replaces her keys again, dated before that word: to one who came after the first time, the word counts still, and with it Zed's revoke.
 #[test]
 fn a_date_takes_a_word_as_what_it_speaks_for() {

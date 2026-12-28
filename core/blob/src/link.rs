@@ -204,8 +204,8 @@ impl ShareLink {
     /// The link's actor L: its one key, and its creation record, all of which the seed gives: so whoever holds the text makes the same.
     pub fn actor(seed: &Secret32) -> (ActorSecret, CreationRecord) {
         let key = ActorSecret::from_seed(seed);
-        let derived = |purpose| *osis_crypto::kdf::kdf(purpose, seed.expose(), b"").expose();
-        let record = CreationRecord::actor(LevelKeys::one(key.key().clone()), derived(osis_crypto::kdf::LINK_OF), derived(osis_crypto::kdf::LINK_NONCE));
+        let nonce = *osis_crypto::kdf::kdf(osis_crypto::kdf::LINK_NONCE, seed.expose(), b"").expose();
+        let record = CreationRecord::actor(LevelKeys::one(key.key().clone()), None, nonce);
         (key, record)
     }
 

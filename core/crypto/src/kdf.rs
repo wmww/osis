@@ -73,12 +73,11 @@ pub const NODE_NAME: &str = "node name";
 /// The nonce of a link's actor, from its seed (spec/wire.md §10).
 pub const LINK_NONCE: &str = "link nonce";
 
-/// What commits an actor to the thing it is of (`actor_of`), and what stands there in a link's (spec/wire.md §3, §10).
+/// What commits an actor to the thing it is of (`actor_of`).
 pub const ACTOR_OF: &str = "actor of";
-pub const LINK_OF: &str = "link of";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 23] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, INNER_AUTHOR, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, NODE_NAME, LINK_NONCE, ACTOR_OF, LINK_OF];
+pub const PURPOSES: [&str; 22] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, INNER_AUTHOR, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, NODE_NAME, LINK_NONCE, ACTOR_OF];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).

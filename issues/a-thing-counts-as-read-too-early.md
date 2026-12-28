@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: security, perm
 
-Found by `what_is_made_up_moves_nothing_large` (osis-perm), 6 of 17,650 runs. A founder that was revoked had replaced its own keys. It shows one of its texts on T to somebody just let in, who holds nothing else there. The grants come after: all rest on what the founder granted, which is hidden to who comes later. T should be pending (spec/actors.md §5.3), but counts as read, so the node reads T as granting nobody anything. The runs now give a record with the founder's grants, so they find it no more.
+Found by random runs of osis-perm, 6 of 17,650. A founder that is the actor of an account was revoked and had replaced its keys. It shows one of its texts on T to somebody just let in, who holds nothing else there. The grants come after: all rest on what the founder granted, which is hidden to who comes later. T should be pending (spec/actors.md §5.3), but counts as read, so the node reads T as granting nobody anything. The runs now give a record with the founder's grants, so they find it no more.
 
 Not checked: whether the engine ever ends a batch with a thing's record and none of its grants, as sync gives the role commits as one unit.
 

@@ -878,7 +878,7 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
         validity::check_grants(h, id, std::slice::from_ref(part))?;
         crate::keys::check_part(h, part)?;
         if a.ak.as_str() == "succession.0" {
-            validity::check_succession(h, part.1.fragment())?;
+            validity::check_succession(tx.core, h, part.1.fragment())?;
         }
     }
     Ok(judged)

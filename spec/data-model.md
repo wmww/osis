@@ -11,7 +11,7 @@
 
 ## 1. Things and tids
 - A **thing** holds aspects and nothing else.
-- Its **creation record** names its mint admin, an actor (spec/permissions.md §1.3), or for an actor holds its first keys (spec/actors.md §1) and what commits it to the thing it is the actor of (spec/crypto.md §3 Actor of); and a nonce, and for a thing that is no actor optionally an `expires` (spec/history.md §11). Layout: spec/wire.md §3. It never changes: a thing's admins change by grants, an actor's keys by successions.
+- Its **creation record** names its mint admin, an actor (spec/permissions.md §1.3), or for an actor holds its first keys (spec/actors.md §1) and, where it is the actor of a thing, what commits it to that (spec/crypto.md §3 Actor of); and a nonce, and for a thing that is no actor optionally an `expires` (spec/history.md §11). Layout: spec/wire.md §3. It never changes: a thing's admins change by grants, the keys of a thing's actor by successions.
 - Its **tid** is the first 192 bits of BLAKE3 over the record's canonical encoding. Text form: 32 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
 - A node checks a record by hashing it. One that hashes to a tid whose different record the node holds is bad input: the held one stays.
 - A tid is never a value: a value names a thing only by a reference (§8), whose target may not exist.

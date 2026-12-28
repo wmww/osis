@@ -251,12 +251,6 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
                 made.push(b.make_up(bad, to, &mut rng));
             }
             let (one, two) = (a.act(*e), b.act(*e));
-            // (who came after is asked by a founder's own new keys, and does nothing there before it answers)
-            if let (Ok(true), Ok(false), Ev::Revoke(p, ..) | Ev::Lower(p, ..) | Ev::Grant(p, ..) | Ev::Write(p, _) | Ev::Leave(p, _)) = (&one, &two, *e) && b.open_at(p) {
-                t.runs += 1;
-                t.count("one who came after waits for its user", 1);
-                return;
-            }
             let (ok, too) = (one.is_ok(), two.is_ok());
             if !ok {
                 t.skipped += 1;
@@ -285,12 +279,6 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
         for &p in &live {
             if b.open_at(p) {
                 t.count("a fork is left open", 1);
-                continue;
-            }
-            // (one let in since: issues/a-revoked-founder-speaks-to-who-comes-after.md)
-            let new = rest.iter().any(|e| matches!(e, Ev::Grant(_, _, P(q), _) if *q == p));
-            if new && a.reading(p) != b.reading(p) {
-                t.count("one who came after reads otherwise", 1);
                 continue;
             }
             if a.reading(p) != b.reading(p) {

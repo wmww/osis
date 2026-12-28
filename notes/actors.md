@@ -16,6 +16,11 @@ Each key of a thing's actor has its seed on the thing, sealed to the actors with
 - **A succession carries the new seeds**, sealed for those behind the actor. Else a succession seen by an outsider alone, its author then lost, would leave keys that nobody opens.
 - **Two things with roles on each other**: a seed is held back from an actor whose keys lead back to the replaced ones, so that each thing's keys are replaced once and it comes to rest.
 
+## Nothing behind it
+A node root and a link's key keep their first keys, and their record says so by having no `of`.
+- **Why**: nobody honest replaces them, and whoever holds a link's text could, dated back, and so throw out everybody who joined by it. What it still can do: issues/what-a-links-text-still-takes.md.
+- **The price**: whoever sees such an actor sees that it is a bare node or a link. Random bytes in place of `of` would hide that, and then nobody could refuse the succession.
+
 ## Words
 Time of receipt is a node's own knowledge. A commit by a key since replaced counts where it came in time; elsewhere somebody who had it, or who knows who wrote it, has to say so (notes/vouches.md).
 - **Written before keys are replaced**, or the word would need one itself.
@@ -36,7 +41,7 @@ Beside its author's signature a commit carries its inner author's, sealed for th
 - **Who left a thing where it was admin** takes others along by a date before its leave: issues/who-left-revokes-dated-before-its-leave.md.
 - **A role of sync on the thing behind** an actor does not let one act as it.
 - An actor whose keys are all lost is lost.
-- **What still shows**: when an actor's keys change; how deep its writers stand and how many are behind it, roughly, by sizes; the network address.
+- **What still shows**: that an actor has nothing behind it; when another's keys change; how deep its writers stand and how many are behind it, roughly, by sizes; the network address.
 
 ## Turned down
 - **An actor as a thing whose grants outsiders judge by**, so that a commit is judged along a path of grants. Everybody who meets the actor sees who has a role on it.

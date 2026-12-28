@@ -3,7 +3,7 @@
 
 use crate::common::world::World;
 use crate::common::*;
-use osis_base::{Role, Strong, Tid, Value};
+use osis_base::{Classified as _, Role, Strong, Tid, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::Mutation;
 use osis_engine::sync::Unit;
@@ -555,6 +555,30 @@ fn a_succession_that_names_another_commit() {
             assert_eq!(r.is_ok(), taken || waits, "{r:?}");
         }
     }
+}
+
+// §2: a node root has nothing behind it and keeps its keys: a succession of it is bad input, whatever its date, and it goes on by them
+#[test]
+fn a_node_root_keeps_its_keys() {
+    let mut w = World::new(3);
+    w.make(0, "t", "#0", &[1, 2]);
+    w.grants(0, "t", "#1", Admin);
+    w.grants(0, "t", "#2", Read);
+    w.tell();
+    let me = w.is("#1");
+    for lower in [false, true] {
+        let mut by = w.nodes[1].copy().unwrap();
+        let bytes = by.engine.succeed_naming(me, &[], lower).unwrap();
+        let id = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
+        for i in [0, 2] {
+            let r = w.nodes[i].engine.ingest(&bytes, Vec::new());
+            assert!(matches!(&r, Err(e) if e.class() == osis_base::ErrorClass::BadInput), "{r:?}");
+            assert!(!w.nodes[i].engine.holds_commit(&id) && !w.nodes[i].engine.pends(&id));
+        }
+    }
+    w.writes(1, "t", "goes on").unwrap();
+    w.tell();
+    assert_eq!([0, 1, 2].map(|i| w.reads(i, "t")), [0; 3].map(|_| Some("goes on".into())));
 }
 
 // §8 Rest, issue of things with roles on each other: A's actor F is an admin of B, B's actor G one of A. A revoke on either replaces
