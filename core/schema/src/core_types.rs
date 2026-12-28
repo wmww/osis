@@ -190,9 +190,10 @@ impl std::fmt::Debug for Seeds {
     }
 }
 codec_struct! {
-    /// What a succession's `told` hides (spec/wire.md §7): the new seeds, and opened commits.
+    /// What a succession's `told` hides (spec/wire.md §7): the new seeds, its causes as opened
+    /// commits, and the IDs of the causes left out.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct SuccessionTold { 0 seeds: Seeds, 1 commits: Vec<Vec<u8>> }
+    pub struct SuccessionTold { 0 seeds: Seeds, 1 commits: Vec<Vec<u8>>, 2 lacking: BTreeSet<CommitId> }
 }
 codec_struct! {
     /// A lowering's list: the commit IDs the lowerer received (spec/validity.md §1.7 Words).

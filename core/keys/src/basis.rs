@@ -1,7 +1,7 @@
 //! Role commits of one thing by what their writers held (spec/commits.md §2 Basis), and which keys count
-//! in a reading (spec/keys.md §1; Counts): what keeps the sides of a fork apart.
+//! in a reading (spec/keys.md §12): what keeps the sides of a fork apart.
 
-use osis_base::{CommitId, Tid};
+use osis_base::CommitId;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A held role commit of a thing.
@@ -20,7 +20,7 @@ pub struct RoleLog {
     commits: BTreeMap<CommitId, Said>,
 }
 
-/// Whether a key counts in a reading (spec/keys.md §1).
+/// Whether a key counts in a reading (spec/keys.md §12).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Counts {
     No,
@@ -64,7 +64,7 @@ impl RoleLog {
             Some(_) => Counts::No,
         }
     }
-    /// Whether a record numbered `n` in commit `id` may count (spec/keys.md §1): each role commit raises
+    /// Whether a record numbered `n` in commit `id` may count (spec/keys.md §12): each role commit raises
     /// `n` by one at most.
     /// Invariant: floors are compared by `n`, so no writer puts one out of reach of later keys.
     pub fn bounds(&self, id: &CommitId, n: u64) -> bool {
@@ -104,18 +104,9 @@ impl RoleLog {
     }
 }
 
-/// What says whom a key was kept from (spec/keys.md §7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Ground {
-    /// An end it rests on.
-    End(CommitId),
-    /// An actor it marks closed: a close may stand on one side of a fork alone, and is no end of this thing.
-    Closed(Tid),
-}
-
 /// Whether a key resting on `earlier` may be carried at one resting on `at` (spec/keys.md §7), `void`
 /// the ends that stand on no side of any fork. Invariant: who opens a key was let read by every end it rests
 /// on, so a history never hands one side's keys to whom that side revoked.
-pub fn may_carry<G: Ord>(earlier: &BTreeSet<G>, at: &BTreeSet<G>, void: impl Fn(&G) -> bool) -> bool {
+pub fn may_carry(earlier: &BTreeSet<CommitId>, at: &BTreeSet<CommitId>, void: impl Fn(&CommitId) -> bool) -> bool {
     earlier.iter().all(|e| at.contains(e) || void(e))
 }

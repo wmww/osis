@@ -2,9 +2,10 @@
 //! secrets that match their ID, so nothing anyone wrote in a seal or a history entry puts a false one in.
 
 use crate::parts::{derived_rest, id_of};
-use osis_base::{Actor, KeyActorId, KeyId, Tid};
-use osis_crypto::{SealSlot, KemSecret, KeyActor, ReadKey, Secret32, open_seal, open_history, open_public_seal, roles_check};
-use osis_schema::core_types::{SealId, Keys, Secrets};
+use osis_base::{ActorKeyId, KeyId, Limits, Tid, decode};
+use osis_crypto::{ActorSecret, KemSecret, ReadKey, SealSlot, Secret32, open_hidden, open_history, open_public_seal, open_seal, roles_check};
+use osis_schema::Codec;
+use osis_schema::core_types::{Hidden, Keys, SealId, Secrets, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A held secret with the rest of its ID's hash, by which whoever it is handed on to checks it.
@@ -15,16 +16,24 @@ type Held<T> = (T, [u8; 32]);
 /// handed that key by whoever reads both.
 #[derive(Clone, Debug, Default)]
 pub struct Ring {
-    /// The node's key actors.
-    actors: BTreeMap<KeyActorId, KeyActor>,
+    /// Keys of actors, by the seeds held.
+    actors: BTreeMap<(Tid, ActorKeyId), ActorSecret>,
     keys: BTreeMap<(Tid, KeyId), Held<ReadKey>>,
     /// Roles secrets of keys it does not hold.
     roles: BTreeMap<(Tid, KeyId), Held<Secret32>>,
 }
 
 impl Ring {
-    pub fn act_as(&mut self, actor: KeyActor) {
-        self.actors.insert(actor.id(), actor);
+    /// Holds `secret` as a key of `actor`, which the caller knows it to be.
+    pub fn act_as(&mut self, actor: &Tid, secret: ActorSecret) {
+        self.actors.insert((*actor, secret.id()), secret);
+    }
+    pub fn secret(&self, actor: &Tid, key: &ActorKeyId) -> Option<&ActorSecret> {
+        self.actors.get(&(*actor, *key))
+    }
+    /// Every key of `actor` held.
+    pub fn secrets(&self, actor: &Tid) -> impl Iterator<Item = &ActorSecret> {
+        self.actors.range((*actor, ActorKeyId([0; 32]))..=(*actor, ActorKeyId([0xff; 32]))).map(|x| x.1)
     }
     pub fn key(&self, thing: &Tid, id: &KeyId) -> Option<&ReadKey> {
         self.keys.get(&(*thing, *id)).map(|x| &x.0)
@@ -71,13 +80,53 @@ impl Ring {
         new
     }
 
-    /// The key of `thing` derived at held key `base` of its mint admin `m` (spec/keys.md §2), now held.
-    pub fn derive(&mut self, thing: &Tid, m: &Tid, base: &KeyId) -> Option<KeyId> {
-        let key = self.key(m, base)?.derive(thing);
+    /// The key of `thing` derived at held key `base` for read of actor `m`, its mint admin or itself (spec/keys.md §2), now held.
+    pub fn derive(&mut self, thing: &Tid, m: &Tid, base: &ActorKeyId) -> Option<KeyId> {
+        let key = self.secret(m, base)?.derive(thing);
         let rest = derived_rest(thing, base);
         let id = id_of(&key.check(thing), &rest);
         self.take(thing, &id, key, rest);
         Some(id)
+    }
+
+    /// The values that `hidden`, a part of aspect `ak` of `thing`, holds under keys held (spec/wire.md §7), but for any
+    /// that is no value of its type.
+    pub fn open_hidden<T: Codec>(&self, thing: &Tid, ak: &str, hidden: &Hidden) -> Vec<T> {
+        let open = |(k, sealed): (&KeyId, &Vec<u8>)| {
+            let b = open_hidden(thing, ak, k, self.key(thing, k)?.secret(), sealed).ok()?;
+            T::from_value(&decode(&b, &Limits::DEFAULT).ok()?).ok()
+        };
+        hidden.iter().filter_map(open).collect()
+    }
+
+    /// Opens what it can of `seeds`, where `known` says the key named is one of its actor; whether it opened any.
+    /// Each opens to the seed of the key named or is false, and gives nothing. Asked again until none gives more.
+    pub fn open_seeds(&mut self, seeds: &Seeds, known: impl Fn(&Tid, &ActorKeyId) -> bool) -> bool {
+        let mut new = false;
+        let mut take = |ring: &mut Ring, of: &Tid, key: &ActorKeyId, seed: &Secret32| {
+            let secret = ActorSecret::from_seed(seed);
+            if secret.id() == *key {
+                ring.act_as(of, secret);
+                new = true;
+            }
+        };
+        for (id, s) in &seeds.seals {
+            let (of, to) = (&id.of.0, &id.to.0);
+            if self.secret(of, &id.key).is_some() || !known(of, &id.key) {
+                continue;
+            }
+            let names: Vec<ActorKeyId> = s.keys.iter().copied().collect();
+            let Some(with) = names.iter().map(|k| self.secret(to, k).map(ActorSecret::kem)).collect::<Option<Vec<&KemSecret>>>() else { continue };
+            if let Ok(seed) = open_seal(&SealSlot { of, key: &id.key.0, actor: to, to: &names }, &with, &s.sealed) {
+                take(self, of, &id.key, &seed);
+            }
+        }
+        for (name, seed) in &seeds.earlier {
+            if self.secret(&name.of.0, &name.key).is_none() && known(&name.of.0, &name.key) {
+                take(self, &name.of.0, &name.key, &Secret32::from_bytes(*seed));
+            }
+        }
+        new
     }
 
     /// Opens what it can of a part on `thing`, whose records `rest_of` gives the rest of the ID of, and notes in `found` whether each is what the part says; whether it opened anything not in `found`. What
@@ -87,16 +136,13 @@ impl Ring {
         let mut new = false;
         for (b, sealed) in &secrets.seals {
             let Some(rest) = rest_of(&b.key).filter(|_| !found.seals.contains_key(b)) else { continue };
-            let actor = &b.actor;
-            let opened = if *actor == Actor::PUBLIC {
+            let actor = &b.actor.0;
+            let opened = if actor.is_public() {
                 Some(open_public_seal(sealed).ok())
             } else {
-                let to: Vec<KeyId> = keys.sealed_to.get(b).into_iter().flatten().copied().collect();
-                let with: Option<Vec<&KemSecret>> = match actor {
-                    Actor::Key(a) => self.actors.get(a).map(|a| vec![a.kem()]),
-                    Actor::Thing(m) => to.iter().map(|k| self.key(m, k).map(ReadKey::kem)).collect(),
-                };
-                with.map(|with| open_seal(&SealSlot { thing, key: &b.key, actor, to: &to }, &with, sealed).ok())
+                let to: Vec<ActorKeyId> = keys.sealed_to.get(b).into_iter().flatten().copied().collect();
+                let with: Option<Vec<&KemSecret>> = to.iter().map(|k| self.secret(actor, k).map(ActorSecret::kem)).collect();
+                with.map(|with| open_seal(&SealSlot { of: thing, key: &b.key.0, actor, to: &to }, &with, sealed).ok())
             };
             let Some(opened) = opened else { continue };
             let s = opened.map(ReadKey::new).filter(|s| id_of(&s.check(thing), &rest) == b.key);

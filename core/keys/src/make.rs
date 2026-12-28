@@ -1,13 +1,16 @@
 //! What a rotation, a grant, a re-seal and a history add write (spec/keys.md §2, §5-§8): `judge` says
 //! whom to seal to and how, this module draws and seals the secrets.
 
-use crate::held::{ThingKeys, World};
-use crate::judge::{Plan, Seal, Sealing, plan, seal_at};
+use crate::actors::Actors;
+use crate::held::ThingKeys;
+use crate::judge::{Plan, Seal, plan};
 use crate::parts::{Error, key_id, rest};
+use crate::seeds::kems;
 use crate::{Readers, Ring};
-use osis_base::{Actor, ActorKeys, KeyActorId, KeyId, Tid};
-use osis_crypto::{SealSlot, CryptoRng, KemPublicKey, ReadKey, SUITE_1, Secret32, public_seal, make_seal, seal_history};
-use osis_schema::core_types::{SealId, HistoryEntry, KemKey, KeyRecord, Keys, Secrets};
+use osis_base::{ActorKeyId, KeyId, Tid, Weak, encode};
+use osis_crypto::{CryptoRng, ReadKey, SUITE_1, SealSlot, Secret32, make_seal, public_seal, seal_hidden, seal_history};
+use osis_schema::Codec;
+use osis_schema::core_types::{Hidden, HistoryEntry, KeyRecord, Keys, SealId, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a commit adds to a thing's keys.
@@ -17,18 +20,6 @@ pub struct Made {
     pub supersedes: Vec<KeyId>,
     pub keys: Keys,
     pub secrets: Secrets,
-}
-
-/// A rotation to write, or the first key of a thing.
-#[derive(Clone, Copy)]
-pub struct Rotation<'a> {
-    /// Every reading actor after the commit, with its floor.
-    pub readers: &'a Readers,
-    /// The things with a grant of read or above that are closed: the key says so, as it counts only
-    /// where they are (spec/keys.md §6).
-    pub closed: &'a BTreeSet<Tid>,
-    /// For a grant without history (spec/keys.md §8).
-    pub anew: bool,
 }
 
 /// What a history entry may hold besides what floors allow (spec/keys.md §7).
@@ -43,32 +34,27 @@ pub struct Earlier<'a> {
 /// A writer of `thing`'s keys, by what its node holds.
 pub struct KeyWriter<'a> {
     pub thing: Tid,
-    pub world: &'a World,
+    /// Its keys as held.
+    pub keys: &'a ThingKeys,
+    /// Of the actors sealed to.
+    pub actors: &'a Actors,
     pub ring: &'a mut Ring,
-    /// Public keys of the key actors the grants name.
-    pub key_actors: &'a BTreeMap<KeyActorId, ActorKeys>,
     pub earlier: Earlier<'a>,
     pub rng: &'a mut dyn CryptoRng,
 }
 
 impl KeyWriter<'_> {
-    fn held(&self) -> ThingKeys {
-        self.world.get(&self.thing).map(|k| ThingKeys::clone(k)).unwrap_or_default()
-    }
-
-    /// A rotation: the new key's record, its seals and its history. The key is in the ring after.
-    pub fn rotate(&mut self, r: Rotation) -> Result<(KeyId, Made), Error> {
-        let Plan { n, floor, supersedes, seals } = plan(self.world, &self.thing, r.readers, r.anew);
+    /// A rotation, or the first key: the new key's record, its seals to `readers`, every reading actor after the commit
+    /// with its floor, and its history; `anew` for a grant without history (spec/keys.md §8). The key is in the ring after.
+    pub fn rotate(&mut self, readers: &Readers, anew: bool) -> Result<(KeyId, Made), Error> {
+        let Plan { n, floor, supersedes, seals } = plan(self.keys, readers, self.actors, anew);
         let key = ReadKey::new(Secret32::random(self.rng));
         let mut out = Made { supersedes: supersedes.into_iter().collect(), ..Made::default() };
         let id = self.record(&mut out, &key, KeyRecord { n, floor, ..blank(&key, &self.thing) });
         for (actor, to) in seals {
             self.seal(&mut out, &key, Seal { key: id, actor, to })?;
         }
-        for m in r.closed {
-            out.keys.sealed_to.insert(SealId { key: id, actor: Actor::Thing(*m) }, BTreeSet::new());
-        }
-        let earlier: BTreeSet<KeyId> = self.held().known().union(self.earlier.written).copied().collect();
+        let earlier: BTreeSet<KeyId> = self.keys.known().union(self.earlier.written).copied().collect();
         self.history(&mut out, &id, floor, &earlier)?;
         Ok((id, out))
     }
@@ -82,16 +68,18 @@ impl KeyWriter<'_> {
         Ok(())
     }
 
-    /// Records the key of a derived thing at held key `base` of its mint admin `m`, sealed to `m` there,
+    /// Records the key of a derived thing at held key `base` for read of its mint admin `m`, sealed to `m` there,
     /// with the earlier derived keys in its history (spec/keys.md §2 Freezing): the thing has a sealed key from
     /// then. The grantee's seal is `seals`'.
-    pub fn freeze(&mut self, out: &mut Made, m: &Tid, base: &KeyId) -> Result<KeyId, Error> {
+    pub fn freeze(&mut self, out: &mut Made, m: &Tid, base: &ActorKeyId) -> Result<KeyId, Error> {
         let id = self.ring.derive(&self.thing, m, base).ok_or(Error::Unable("a base not held"))?;
         let key = self.ring.key(&self.thing, &id).cloned().ok_or(Error::Unable("a base not held"))?;
         self.record(out, &key, KeyRecord { base: Some(*base), ..blank(&key, &self.thing) });
-        self.seal(out, &key, Seal { key: id, actor: Actor::Thing(*m), to: BTreeSet::from([*base]) })?;
-        let bases = self.world.get(m).map(|m| m.known()).unwrap_or_default();
-        let earlier: BTreeSet<KeyId> = bases.iter().filter(|b| *b != base).filter_map(|b| self.ring.derive(&self.thing, m, b)).collect();
+        self.seal(out, &key, Seal { key: id, actor: *m, to: BTreeSet::from([*base]) })?;
+        // of a rival's keys that the node does not go by none, as of a thing's own keys (`ThingKeys::astray`)
+        let old = |k: &ActorKeyId| self.actors.get(m).is_some_and(|a| a.old(k) || a.current(osis_base::Role::Read).contains(k));
+        let bases: Vec<ActorKeyId> = self.ring.secrets(m).map(|s| s.id()).filter(|b| b != base && old(b)).collect();
+        let earlier: BTreeSet<KeyId> = bases.iter().filter_map(|b| self.ring.derive(&self.thing, m, b)).collect();
         self.history(out, &id, 0, &earlier)?;
         Ok(id)
     }
@@ -99,9 +87,9 @@ impl KeyWriter<'_> {
     /// The history entry owed, if any: the keys held that are no tip and no tip carries, at the newest
     /// current key held that may carry one (spec/keys.md §7).
     pub fn add_history(&mut self) -> Result<Option<Made>, Error> {
-        let keys = self.held();
+        let keys = self.keys;
         let tips = keys.tips();
-        let lost: BTreeSet<KeyId> = keys.known().union(self.earlier.written).filter(|k| self.ring.holds(&self.thing, k) && (self.earlier.allowed)(k) && !tips.contains(k) && !tips.iter().any(|t| keys.carries(t, k))).copied().collect();
+        let lost: BTreeSet<KeyId> = keys.known().union(self.earlier.written).filter(|k| self.ring.holds(&self.thing, k) && self.carried(k) && !tips.contains(k) && !tips.iter().any(|t| keys.carries(t, k))).copied().collect();
         let mut at: Vec<(u64, KeyId)> = keys.current().into_iter().filter(|k| self.ring.holds(&self.thing, k)).filter_map(|k| Some((keys.records.get(&k)?.n, k))).collect();
         at.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, k) in at {
@@ -124,26 +112,23 @@ impl KeyWriter<'_> {
     }
 
     fn seal(&mut self, out: &mut Made, key: &ReadKey, s: Seal) -> Result<(), Error> {
-        let at = SealId { key: s.key, actor: s.actor };
-        let to: Vec<KeyId> = s.to.iter().copied().collect();
-        let kems: Vec<KemPublicKey> = match &s.actor {
-            a if *a == Actor::PUBLIC => {
-                out.secrets.seals.insert(at, public_seal(key.secret()));
-                return Ok(());
-            }
-            Actor::Key(k) => vec![KemPublicKey::from_slice(self.key_actors.get(k).ok_or(Error::Unable("a key actor's keys not held"))?.kem())?],
-            Actor::Thing(m) => {
-                let records = &self.world.get(m).ok_or(Error::Unable("an actor's keys not held"))?.records;
-                to.iter().map(|k| kem_of(&records.get(k).ok_or(Error::Unable("an actor's keys not held"))?.kem)).collect::<Result<_, _>>()?
-            }
-        };
-        let slot = SealSlot { thing: &self.thing, key: &s.key, actor: &s.actor, to: &to };
+        let at = SealId { key: s.key, actor: Weak(s.actor) };
+        if s.actor.is_public() {
+            out.secrets.seals.insert(at, public_seal(key.secret()));
+            return Ok(());
+        }
+        let to: Vec<ActorKeyId> = s.to.iter().copied().collect();
+        let kems = kems(self.actors, &s.actor, &to)?;
+        let slot = SealSlot { of: &self.thing, key: &s.key.0, actor: &s.actor, to: &to };
         let v = make_seal(&slot, &kems.iter().collect::<Vec<_>>(), key.secret(), self.rng)?;
         out.secrets.seals.insert(at, v);
-        if !s.to.is_empty() {
-            out.keys.sealed_to.insert(at, s.to);
-        }
+        out.keys.sealed_to.insert(at, s.to);
         Ok(())
+    }
+
+    /// Whether a history of this writer may hold key `k`, floors aside.
+    fn carried(&self, k: &KeyId) -> bool {
+        !self.keys.astray.contains(k) && (self.earlier.allowed)(k)
     }
 
     /// An entry at key `at`, of floor `floor`: of the keys `earlier`, the secret of each held whose floor
@@ -153,11 +138,10 @@ impl KeyWriter<'_> {
     /// the ends it rests on. Whoever opens the key at which it stands opens the entry, an actor granted
     /// without history and one the other side of a fork revoked among them.
     fn history(&mut self, out: &mut Made, at: &KeyId, floor: u64, earlier: &BTreeSet<KeyId>) -> Result<(), Error> {
-        let held = self.held();
         let key = self.ring.key(&self.thing, at).cloned().ok_or(Error::Unable("history at a key not held"))?;
         let (mut whole, mut roles) = (BTreeMap::new(), BTreeMap::new());
-        for f in earlier.iter().filter(|f| *f != at && (self.earlier.allowed)(f)) {
-            let lets = held.floor(f).unwrap_or(0) >= floor;
+        for f in earlier.iter().filter(|f| *f != at && self.carried(f)) {
+            let lets = self.keys.floor(f).unwrap_or(0) >= floor;
             if let Some(x) = self.ring.carried_key(&self.thing, f).filter(|_| lets) {
                 whole.insert(*f, x);
             } else if let Some(x) = self.ring.carried_roles(&self.thing, f) {
@@ -177,24 +161,14 @@ impl KeyWriter<'_> {
     }
 }
 
-/// The seals a grant of read or above gives `actor`, of floor `floor`, at each tip of `thing` that
-/// `opens` says its author holds (spec/keys.md §6).
-pub fn granted(world: &World, thing: &Tid, actor: &Actor, floor: u64, opens: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
-    let tips = world.get(thing).map(|k| k.tips()).unwrap_or_default();
-    let seal = |k: KeyId| match seal_at(world, thing, &k, actor, floor)? {
-        Sealing::To(to) => Some(Seal { key: k, actor: *actor, to }),
-        _ => None,
-    };
-    tips.into_iter().filter(opens).filter_map(seal).collect()
-}
-
-fn kem_of(k: &KemKey) -> Result<KemPublicKey, Error> {
-    let KemKey::X25519MlKem768(b) = k;
-    Ok(KemPublicKey::from_slice(b)?)
+/// `value` as aspect `ak` of `thing` holds it, hidden under its key `key` in `ring` (spec/wire.md §7 `actor.0`, `seeds.0`).
+pub fn hide(ring: &Ring, thing: &Tid, ak: &str, key: &KeyId, value: &impl Codec, rng: &mut dyn CryptoRng) -> Result<Hidden, Error> {
+    let k = ring.key(thing, key).ok_or(Error::Unable("a key not held"))?;
+    let plaintext = osis_crypto::Zeroizing::new(encode(&value.to_value()));
+    Ok(BTreeMap::from([(*key, seal_hidden(thing, ak, key, k.secret(), &plaintext, rng)?)]))
 }
 
 /// The record of `key` as the first of `thing`.
 fn blank(key: &ReadKey, thing: &Tid) -> KeyRecord {
-    let kem = KemKey::X25519MlKem768(key.sealing_key().as_bytes().to_vec());
-    KeyRecord { suite: u64::from(SUITE_1), n: 1, check: key.check(thing), kem, floor: 0, base: None }
+    KeyRecord { suite: u64::from(SUITE_1), n: 1, check: key.check(thing), floor: 0, base: None }
 }

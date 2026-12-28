@@ -1,7 +1,7 @@
 //! What a role commit writes of keys (`keys.0`, `secrets.0`): key IDs, what is bad input, and the role
 //! it needs (spec/keys.md §1, spec/wire.md §7).
 
-use osis_base::{Actor, Classified, ErrorClass, KeyId, Tid, Value, encode, hash::hash};
+use osis_base::{ActorKeyId, Classified, ErrorClass, KeyId, Tid, Value, encode, hash::hash};
 use osis_schema::codec::Codec;
 use osis_schema::core_types::{SealId, KeyRecord, Keys, Secrets};
 use std::collections::BTreeSet;
@@ -51,7 +51,7 @@ pub fn rest(thing: &Tid, record: &KeyRecord) -> [u8; 32] {
     }
 }
 
-pub(crate) fn derived_rest(thing: &Tid, base: &KeyId) -> [u8; 32] {
+pub(crate) fn derived_rest(thing: &Tid, base: &ActorKeyId) -> [u8; 32] {
     hash(&encode(&Value::List(vec![Value::bytes(thing.as_bytes()), Value::bytes(&base.0)])))
 }
 
@@ -65,7 +65,7 @@ pub fn key_id(thing: &Tid, record: &KeyRecord) -> KeyId {
 }
 
 /// The ID of the key of `thing` derived at `base`, whose check is `check`.
-pub fn derived_id(thing: &Tid, base: &KeyId, check: &[u8; 32]) -> KeyId {
+pub fn derived_id(thing: &Tid, base: &ActorKeyId, check: &[u8; 32]) -> KeyId {
     id_of(check, &derived_rest(thing, base))
 }
 
@@ -87,12 +87,6 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
         if key_id(thing, r) != *id {
             return bad("a record under another ID");
         }
-        // Invariant: nothing can be sealed to an invalid key, so a thing above with a writer of this one that
-        // made such a record would never rotate
-        let osis_schema::core_types::KemKey::X25519MlKem768(kem) = &r.kem;
-        if osis_crypto::KemPublicKey::from_slice(kem).is_err() {
-            return bad("a record's public key");
-        }
         if r.n == 0 || r.floor > r.n {
             return bad("a record's n and floor");
         }
@@ -100,13 +94,12 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
             return bad("a derived key's record");
         }
     }
-    let made = keys.records.iter().find(|(_, r)| r.base.is_none()).map(|x| x.0);
-    if keys.sealed_to.iter().any(|(b, to)| b.actor.thing().is_none_or(|t| t.is_public()) || to.is_empty() && made != Some(&b.key)) {
+    if keys.sealed_to.iter().any(|(b, to)| b.actor.0.is_public() || to.is_empty()) {
         return bad("what a seal is to");
     }
     let Some(secrets) = secrets else { return Ok(()) };
-    let named = |b: &SealId| b.actor.thing().is_none_or(|t| t.is_public()) || keys.sealed_to.contains_key(b);
-    if keys.sealed_to.iter().any(|(b, to)| to.is_empty() == secrets.seals.contains_key(b)) || !secrets.seals.keys().all(named) {
+    let named = |b: &SealId| b.actor.0.is_public() || keys.sealed_to.contains_key(b);
+    if keys.sealed_to.keys().any(|b| !secrets.seals.contains_key(b)) || !secrets.seals.keys().all(named) {
         return bad("seals and what they are to");
     }
     if keys.carries.keys().any(|k| !secrets.history.contains_key(k)) {
@@ -115,20 +108,15 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
     Ok(())
 }
 
-/// The actors a part's new key leaves out as closed (spec/keys.md §6): it counts only where each is.
-pub fn closed(keys: &Keys) -> impl Iterator<Item = Tid> {
-    keys.sealed_to.iter().filter(|(_, to)| to.is_empty()).filter_map(|(b, _)| b.actor.thing())
-}
-
 /// Whether a part needs write rather than read (spec/keys.md §1 Who adds): not where all it adds is
 /// for `granted`, the actors that applied grant writes of its own commit give read or above: their seals,
 /// and the recording of a derived key for them, with its seal to the mint admin and its history. `seals` and
 /// `history`: what its `secrets.0` has seals of and history entries at.
-pub fn needs_write(keys: &Keys, seals: &BTreeSet<SealId>, history: &BTreeSet<KeyId>, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
+pub fn needs_write(keys: &Keys, seals: &BTreeSet<SealId>, history: &BTreeSet<KeyId>, granted: &BTreeSet<Tid>, mint_admin: Option<Tid>) -> bool {
     let frozen = |k: &KeyId| keys.records.get(k).is_some_and(|r| r.base.is_some());
     let seals = keys.sealed_to.keys().chain(seals);
     granted.is_empty()
         || keys.records.values().any(|r| r.base.is_none())
-        || seals.into_iter().any(|b| !granted.contains(&b.actor) && !(frozen(&b.key) && mint_admin.is_some_and(|m| b.actor == Actor::Thing(m))))
+        || seals.into_iter().any(|b| !granted.contains(&b.actor.0) && !(frozen(&b.key) && mint_admin == Some(b.actor.0)))
         || keys.carries.keys().chain(history).any(|k| !frozen(k))
 }

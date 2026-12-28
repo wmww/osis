@@ -152,10 +152,12 @@ type seeds = struct {
 };
 
 /// What a succession tells those behind its actor: the new seeds as sealed on their thing, and the role commits
-/// there that made it due (spec/actors.md §8).
+/// there that made it due (spec/actors.md §7).
 type succession_told = struct {
     seeds 0: seeds,
     commits 1: list<blob>,
+    /// The commit IDs of those left out: too large for the commit beside the rest, or with a header list by link.
+    lacking 2: set<blob>,
 };
 
 // ---- Keys ----
