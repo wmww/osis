@@ -90,7 +90,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
         Msg::Delete { id: 3, unit: u, items: vec![osis_blob::DeleteItem { blob, salt: None, by: osis_blob::Along { author: s, key: None, path: Default::default() }, sig: osis_crypto::Signature([7; 64]) }] },
         Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![blob])] },
         Msg::Want { id: TOP_BIT | 6, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![osis_proto::WantId { commit, ends: None }])] },
-        Msg::Pull(Box::new(Pull { id: TOP_BIT | 7, cursor: None, joins: vec![(u, None)], inline_limit: 0, max_reply: REPLY_BUDGET as u64, follow: false, ephemeral: false, anchor: None })),
+        Msg::Pull(Box::new(Pull { id: TOP_BIT | 7, cursor: None, joins: vec![(u, None)], inline_limit: 0, max_reply: REPLY_BUDGET as u64, follow: false, ephemeral: false })),
     ];
     msgs.extend(asks.iter().map(bytes));
     for b in msgs {

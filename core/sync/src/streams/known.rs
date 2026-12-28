@@ -1,5 +1,5 @@
-//! What each source holds (spec/sync-judgement.md §4 `known`: its stream showed it, or its
-//! Applied reported a message carrying it), with what else a source told on its stream: full, and the refusals it sent (spec/sync-streams.md §4 Full, Refused).
+//! What each source holds (spec/sync-judgement.md §4 `known`: its stream showed it), with what else a source told on
+//! its stream: full, and the refusals it sent (spec/sync-streams.md §4 Full, Refused).
 //!
 //! A row per entry a source shows, taken here or not: one of an entry neither held nor
 //! tombstoned here when shown keeps the announcement's wrap and stamp (`Shown`), so its want is

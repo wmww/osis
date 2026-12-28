@@ -76,7 +76,7 @@ Every judgement is made again when an event moves what it read, and only then: a
 - **Restart and forgetting**: an own entry stands for a commit held here. When the commit is forgotten, its entries under every unit go in the same step.
 
 ### What sources hold
-- **What a source holds** (`known`): the entries that its stream showed and has not shown gone, and those sent to it that it reported (spec/sync-streams.md §4 Reports). Nothing else counts, and it counts only while S is shared there or the pair's record holds it so (spec/sync-opens.md §5 Positions). An ephemeral entry counts only as listed on the connection up now.
+- **What a source holds** (`known`): the entries that its stream showed and has not shown gone. Nothing else counts, and it counts only while S is shared there or the pair's record holds it so (spec/sync-opens.md §5 Positions). An ephemeral entry counts only as listed on the connection up now.
 - **Rows**: `known` has a row per entry a source shows. For one the node lacks it keeps the wrap and stamp announced, until the node holds the entry or the row goes.
 - **Wants**: whether the node takes such an entry follows from its row and what the node holds now, and is judged again as either moves. A blob whose commit the node knows is wanted as the body is (§3); one it knows nothing of is wanted unless tombstoned or for ever closed to it; a record blob where the node needs its record; at a blind store, what spec/sync-store.md §6 takes. What is wanted is fetched (spec/sync-streams.md §4 Bodies).
 - **Between readers** the stream is all there is: a reader pulls what it lacks and no Delete is sent.

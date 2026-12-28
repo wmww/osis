@@ -575,7 +575,7 @@ fn pull_at(side: &mut Side, now: u64, p: Pull) -> osis_proto::PullReply {
 
 fn plain_pull(cursor: Option<Vec<u8>>, joins: Vec<(Unit, Option<Vec<u8>>)>, max_reply: usize) -> Pull {
     let cur = |c: Option<Vec<u8>>| c.map(|c| osis_proto::Cursor::new(c).unwrap());
-    Pull { id: 0, cursor: cur(cursor), joins: joins.into_iter().map(|(s, c)| (s.name(), cur(c))).collect(), inline_limit: 0, max_reply: max_reply as u64, follow: false, ephemeral: false, anchor: None }
+    Pull { id: 0, cursor: cur(cursor), joins: joins.into_iter().map(|(s, c)| (s.name(), cur(c))).collect(), inline_limit: 0, max_reply: max_reply as u64, follow: false, ephemeral: false }
 }
 
 fn added(r: &[(UnitName, Event)]) -> Vec<BlobId> {
@@ -962,7 +962,7 @@ fn a_join_in_pages_keeps_its_position() {
     a.log(s, 100);
     a.open.members.entry(C).or_default().insert(s, member());
     let c = pull_at(&mut a, 1, plain_pull(None, vec![], REPLY_BUDGET)).cursor.unwrap().into_bytes();
-    a.with(1, |st, cx| st.message(cx, C, Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(c.clone()).unwrap(), anchor: None })));
+    a.with(1, |st, cx| st.message(cx, C, Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(c.clone()).unwrap() })));
     a.open.members.get_mut(&C).unwrap().insert(t, member());
     let r = pull_at(&mut a, 1, plain_pull(Some(c.clone()), vec![(t, None)], SMALL_REPLY));
     let [(jt, Some(jc))] = r.joins.as_slice() else { panic!("the join is in pages: {:?}", r.joins) };
@@ -2264,6 +2264,23 @@ fn an_ephemeral_push_waits_for_its_applied() {
     assert!(p.a.streams.caught_up(C, &s), "the push applied and reported");
 }
 
+// spec/sync-streams.md §4 (Reports), spec/sync-status.md §1 (caught up): a's push of an ephemeral entry crosses b's
+// next Pull, whose reply shows nothing: once quiet, a knows b applied it. (A pass that asked again while someone moved
+// a cursor waited for the next write.)
+#[test]
+fn an_ephemeral_push_crossing_a_pull_is_reported() {
+    let s = sid(1);
+    let mut p = Pair::sharing(&[s]);
+    p.a.log(s, 100);
+    p.run();
+    let e = p.a.log_as(s, 120, Class::Ephemeral);
+    let now = p.now;
+    p.b.with(now, |st, cx| st.again(cx, C));
+    p.run();
+    assert!(held(&p.b, s).contains(&e));
+    assert!(p.a.streams.caught_up(C, &s) && p.b.streams.caught_up(C, &s));
+}
+
 // spec/sync-streams.md §4 (Reports: a server seals each message's cursor afresh, so a cursor
 // names one message, and an Applied reports the message whose cursor it names), spec/sync-status.md
 // §1 (caught up): an Applied naming a message of an earlier connection (the same connection ID, the same log
@@ -2279,7 +2296,7 @@ fn an_applied_of_an_earlier_connection_reports_nothing() {
     p.b.streams.closed(C);
     p.join(s);
     p.run();
-    let Some(Msg::Applied { cursor: old, anchor: None }) = p.sent_by_b(44).last().map(|m| (*m).clone()) else { panic!("b reported") };
+    let Some(Msg::Applied { cursor: old }) = p.sent_by_b(44).last().map(|m| (*m).clone()) else { panic!("b reported") };
     let at = p.a.store.position(old.as_bytes()).unwrap();
     assert!(p.a.streams.caught_up(C, &s));
     // a reconnect again: the last Applied is of the connection before
@@ -2291,7 +2308,7 @@ fn an_applied_of_an_earlier_connection_reports_nothing() {
     p.run_with(|ab, m| !ab && m.kind() == 44);
     assert!(held(&p.b, s).contains(&e));
     assert_eq!(p.a.store.position(old.as_bytes()).unwrap(), at, "the old cursor names the stream's position");
-    p.a.with(p.now, |st, c| st.message(c, C, Incoming::Push(Msg::Applied { cursor: old, anchor: None })));
+    p.a.with(p.now, |st, c| st.message(c, C, Incoming::Push(Msg::Applied { cursor: old })));
     assert!(!p.a.streams.caught_up(C, &s), "an Applied of an earlier connection reported this one's push");
     p.release();
     p.run();
@@ -2483,286 +2500,68 @@ fn a_join_from_the_start_replaces_presence() {
     assert!(!knows(&p.b, p.b.src(), s, y), "S's listing from the start is its live set there");
 }
 
-// spec/sync-streams.md §4 (Reports: a server counts what it sent held once an Applied reports it
-// and nothing told it not held, and is served no Added of it back): an entry b takes from a is counted held at a from b's Applied, and b's
-// stream never carries it back, at n and 10n; what b does not keep it tells, and a counts it not.
+// spec/sync-streams.md §4 (Shown back), spec/sync-judgement.md §4 (`known`): what a sends b, b shows back once it
+// holds it, without the bytes, and then both rest; a counts b holding it by that alone, not by b's Applied, and
+// never what b does not keep.
 #[test]
-fn an_entry_taken_is_counted_held_and_never_streamed_back() {
-    let back = |n: usize, keep: bool| {
-        let mut p = Pair::new();
-        p.b.table.held = keep;
+fn an_entry_taken_is_shown_back_once_without_its_bytes() {
+    for keep in [true, false] {
         let s = sid(1);
-        p.shared_read(s);
+        let mut p = Pair::sharing(&[s]);
+        p.b.table.held = keep;
         p.run();
         p.seen.clear();
-        let xs: Vec<BlobId> = (0..n).map(|i| p.a.log(s, 100 + i)).collect();
+        let xs: Vec<BlobId> = [100, 40_000].map(|n| p.a.log(s, n)).into();
+        let shows = |m: &Msg| matches!(m, Msg::Stream(st) if st.cursor.is_some());
+        p.run_with(|ab, m| !ab && shows(m));
+        assert!(!p.sent_by_b(44).is_empty() && xs.iter().all(|x| held(&p.b, s).contains(x)), "b took them and reported");
+        assert!(xs.iter().all(|x| !knows(&p.a, p.a.src(), s, *x)), "b has not shown them");
+        p.release();
         p.run();
-        for x in &xs {
-            assert_eq!(p.b.store.entry(&s, x).unwrap().is_some(), keep);
-            assert_eq!(knows(&p.a, p.a.src(), s, *x), keep, "a counts b holding it exactly when b keeps it");
-        }
-        let echoed = p.seen.iter().filter(|(ab, m)| !*ab && matches!(m, Msg::PullReply(_) | Msg::Stream(_))).flat_map(|(_, m)| match m {
-            Msg::PullReply(r) => r.events.clone(),
-            Msg::Stream(st) => st.events.clone(),
-            _ => Vec::new(),
-        });
-        echoed.filter(|(_, e)| matches!(e, Event::Added { .. })).count()
-    };
-    assert_eq!((back(3, true), back(30, true)), (0, 0), "nothing streamed back");
-    assert_eq!((back(3, false), back(30, false)), (0, 0), "nothing streamed back");
+        assert!(xs.iter().all(|x| knows(&p.a, p.a.src(), s, *x) == keep), "a counts b holding what b shows (keep {keep})");
+        let back: Vec<&Event> = p.seen.iter().filter(|x| !x.0).filter_map(|(_, m)| if let Msg::Stream(st) = m { Some(&st.events) } else { None }).flatten().map(|x| &x.1).collect();
+        assert!(back.iter().all(|e| matches!(e, Event::Added { blob: None, .. })), "{back:?}");
+        assert!(p.a.streams.caught_up(C, &s) && p.b.streams.caught_up(C, &s));
+        let sent: usize = p.sent_by_a(43).iter().map(|m| if let Msg::Stream(st) = m { st.events.len() } else { 0 }).sum();
+        assert_eq!(sent, xs.len(), "a shows nothing again");
+    }
 }
 
-// spec/sync-streams.md §4 (Reports: an Applied's anchor, a Pull naming one of no position of the
-// server's history answered from the start): b takes x
-// from a, and a counts it held there from b's Applied; b's store is restored from a backup taken
-// before, its record kept, a's cursor of b's log still naming a position there (b's stream
-// carried nothing since). a's first Pull names the anchor b gave, which the restored history
-// lacks: b answers from the start, and its listing read to its end leaves x counted held there
-// no more. a's replies to b are lost meanwhile, so b does not take x again.
+// spec/sync-streams.md §3 (Cursor), spec/sync-judgement.md §4 (`known`): b takes x from a and is restored from a
+// copy made before. a counts it holding x no more once connected, though b cannot pull x again yet.
 #[test]
-fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
+fn a_restored_store_is_not_counted_holding_what_it_took_after_the_copy() {
     let s = sid(1);
     let mut p = Pair::b_keeping(s);
     p.run();
     let backup = p.b.backup();
     let x = p.a.log(s, 100);
     p.run();
-    assert!(p.b.store.entry(&s, &x).unwrap().is_some() && knows(&p.a, p.a.src(), s, x), "b took x and a counts it");
+    assert!(knows(&p.a, p.a.src(), s, x), "b shows x");
     p.b.restore(backup);
     p.a.streams.closed(C);
+    p.take_again();
+    p.run_with(|ab, m| ab && matches!(m, Msg::PullReply(_) | Msg::Stream(_)));
     assert!(p.b.store.entry(&s, &x).unwrap().is_none(), "the restored store lacks x");
-    p.take_again();
-    p.seen.clear();
-    p.run_with(|ab, m| ab && matches!(m, Msg::PullReply(_) | Msg::Stream(_)));
-    let pulls = p.sent_by_a(41);
-    assert!(matches!(pulls.first(), Some(Msg::Pull(q)) if q.anchor.is_some()), "a's first Pull names the anchor: {pulls:?}");
-    assert!(p.sent_by_b(42).first().is_some_and(|m| matches!(m, Msg::PullReply(r) if r.whole && !r.trimmed)), "answered from the start");
-    assert!(!knows(&p.a, p.a.src(), s, x), "not counted held at the restored store");
+    assert!(!knows(&p.a, p.a.src(), s, x));
 }
 
-// spec/sync-streams.md §4 (Reports: a newer anchor waits until a reply on the connection checked
-// the one held): b takes x and y from a, a drops y, and b is restored
-// from before both. The restored b pulls first and takes x again, and z new (inline, held as its
-// message applies): its Applied's anchor, a position of the restored history, comes before any
-// reply checked the one a holds, so it waits; a's Pull names the held one, b answers from the
-// start, and y is counted held there no more.
+// spec/sync-judgement.md §4 (`known`: an ephemeral entry counts on the connection alone): one a dropped, superseded,
+// before b showed it back is not asked for again, and leaves nothing under b's record.
 #[test]
-fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
+fn an_ephemeral_entry_shown_back_after_it_went_leaves_no_row() {
     let s = sid(1);
     let mut p = Pair::b_keeping(s);
     p.run();
-    let backup = p.b.backup();
-    let x = p.a.log(s, 100);
-    let y = p.a.log(s, 101);
-    p.run();
-    assert!(knows(&p.a, p.a.src(), s, x) && knows(&p.a, p.a.src(), s, y));
-    p.a.store.drop_entry(&s, &y, Vec::new()).unwrap();
-    p.run();
-    assert!(knows(&p.a, p.a.src(), s, y), "a's drop leaves what b holds");
-    p.b.restore(backup);
-    p.a.streams.closed(C);
-    p.a.log(s, 102);
-    // b's connection first: it pulls a and takes x again before a pulls
-    let rec = p.b.open.record.unwrap();
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
-    p.seen.clear();
-    p.run();
-    assert!(p.b.store.entry(&s, &x).unwrap().is_some() && p.sent_by_b(44).iter().any(|m| matches!(m, Msg::Applied { anchor: Some(_), .. })), "b took x again and sent an anchor");
-    let rec = p.a.open.record.unwrap();
-    p.a.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
-    p.run();
-    assert!(p.sent_by_b(42).iter().any(|m| matches!(m, Msg::PullReply(r) if r.whole)), "a's Pull named the held anchor: answered from the start");
-    assert!(knows(&p.a, p.a.src(), s, x), "x held there again");
-    assert!(!knows(&p.a, p.a.src(), s, y), "y counted held at the restored store no more");
-    // the check made the waiting anchor the held one (a reconnect lists nothing again)
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
-    p.take_again();
-    p.seen.clear();
-    p.run();
-    assert!(p.sent_by_b(42).iter().all(|m| matches!(m, Msg::PullReply(r) if !r.whole)), "a reconnect is no listing from the start");
-}
-
-// spec/sync-streams.md §4 (Anchor: a newer anchor waits, with the counts its Applieds make, for a
-// reply on its connection to check the one held, and ends with that connection):
-// b takes x from a (the anchor a holds). On the next connection b takes y with a's
-// replies lost, so y's count waits with b's newer anchor; that connection drops and b is restored
-// from between the two. The next Pull names x's anchor, which the restored store has: a counts b
-// holding x and not y, which it lacks (failed: the waiting anchor was kept and promoted there).
-#[test]
-fn a_count_waiting_on_an_unchecked_anchor_ends_with_its_connection() {
-    let s = sid(1);
-    let mut p = Pair::b_keeping(s);
-    let x = p.a.log(s, 100);
-    p.run();
-    assert!(knows(&p.a, p.a.src(), s, x), "a counts b holding x");
-    let backup = p.b.backup();
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
-    let y = p.a.log(s, 101);
-    p.take_again();
-    p.run_with(|ab, m| !ab && matches!(m, Msg::PullReply(_) | Msg::Stream(_)));
-    p.held.clear();
-    assert!(p.b.store.entry(&s, &y).unwrap().is_some(), "b took y");
-    p.a.streams.closed(C);
-    p.b.restore(backup);
-    assert!(p.b.store.entry(&s, &y).unwrap().is_none(), "the restored store lacks y");
-    p.take_again();
-    p.seen.clear();
-    p.run_with(|ab, m| ab && matches!(m, Msg::PullReply(_) | Msg::Stream(_)));
-    p.held.clear();
-    assert!(p.sent_by_b(42).iter().all(|m| matches!(m, Msg::PullReply(r) if !r.whole)) && !p.sent_by_b(42).is_empty(), "a's Pull named x's anchor, which the restored store has");
-    assert!(knows(&p.a, p.a.src(), s, x), "x counted on the anchor checked");
-    assert!(!knows(&p.a, p.a.src(), s, y), "y's count ended with its connection");
-}
-
-// spec/sync-streams.md §4 (Anchor: an Applied counting any entry carries one): a and b each log x
-// under a wrap of their own; a keeps its own, so holds b's send of x not as sent, and b counts
-// it held from a's Applied, which carries a's anchor (failed: sent only for an entry held as
-// sent, so that count stood on none).
-#[test]
-fn an_applied_counting_an_entry_held_otherwise_carries_the_anchor() {
-    let mut p = Pair::new();
-    p.b.table.held = true;
-    let s = sid(1);
-    let (x, bytes) = blob(100, Class::Durable);
-    for (side, w) in [(&mut p.a, 1u8), (&mut p.b, 2u8)] {
-        side.hold(s, Holding::Read);
-        let e = Entry { blob: x, wrap: sealed(w), stamp: None, own: true, class: Class::Durable, expires: None };
-        assert_eq!(side.store.log(&s, e, Some(bytes.clone())).unwrap(), Code::OK);
-    }
-    p.join(s);
-    p.run();
-    let carries = |m: &Msg| match m {
-        Msg::PullReply(r) => r.events.iter().any(|(_, e)| matches!(e, Event::Added { blob_id, .. } if *blob_id == x)),
-        Msg::Stream(st) => st.events.iter().any(|(_, e)| matches!(e, Event::Added { blob_id, .. } if *blob_id == x)),
-        _ => false,
-    };
-    // each side sent x and the other reported it: whichever holds it not as sent (a keeps its own
-    // wrap) still anchors its Applied
-    for from_a in [true, false] {
-        let i = p.seen.iter().position(|(ab, m)| *ab == from_a && carries(m)).expect("x sent");
-        let applied = p.seen[i..].iter().find_map(|(ab, m)| match m {
-            Msg::Applied { anchor, .. } if *ab != from_a => Some(anchor.is_some()),
-            _ => None,
-        });
-        assert_eq!(applied, Some(true), "the Applied reporting x carries its anchor (sent by a: {from_a})");
-    }
-    assert_eq!(p.a.store.entry(&s, &x).unwrap().map(|e| e.wrap), Some(sealed(1)), "a holds x not as b sent it");
-    assert!(knows(&p.b, p.b.src(), s, x), "b counts a holding x");
-}
-
-// spec/sync-streams.md §4 (Sends counted: a count stands on the anchor its Applied carries): an
-// Applied reporting x with no anchor counts nothing at a, though b took x (failed: counted on
-// no position of b's log, so a restore of b went unseen).
-#[test]
-fn an_applied_with_no_anchor_counts_nothing() {
-    let s = sid(1);
-    let mut p = Pair::b_keeping(s);
-    p.run();
-    let x = p.a.log(s, 100);
-    p.run_with(|ab, m| !ab && m.kind() == 44);
-    let mut stripped = 0;
-    for (_, f) in std::mem::take(&mut p.held) {
-        let Msg::Applied { cursor, anchor } = f.msg() else { continue };
-        stripped += usize::from(anchor.is_some());
-        p.a.with(p.now, |st, c| st.message(c, C, Incoming::Push(Msg::Applied { cursor, anchor: None })));
-    }
-    p.run();
-    assert!(stripped > 0 && p.b.store.entry(&s, &x).unwrap().is_some(), "b took x and anchored its Applied");
-    assert!(!knows(&p.a, p.a.src(), s, x), "no anchor, no count");
-}
-
-// spec/sync-streams.md §4 (Reports: a Pull ends the reports of the Streams the server sent after
-// its cursor; Pushes: a Stream after one not applied is not applied): a push lost on the way puts
-// b in a gap; its next Pull reads both entries again. a counts b holding exactly what b holds,
-// and b keeps nothing for what it passed over.
-#[test]
-fn a_gap_is_counted_from_the_reply_that_reads_it_again() {
-    for keep in [true, false] {
-        let mut p = Pair::new();
-        p.b.table.held = keep;
-        let s = sid(1);
-        p.shared_read(s);
-        p.run();
-        let x = p.a.log(s, 100);
-        let mut lost = false;
-        p.run_with(|ab, m| {
-            let drop = ab && !lost && matches!(m, Msg::Stream(st) if st.cursor.is_some());
-            lost |= drop;
-            drop
-        });
-        p.held.clear();
-        let y = p.a.log(s, 101);
-        p.run();
-        assert!(lost, "a pushed x");
-        assert!(p.b.streams.caught_up(C, &s));
-        for e in [x, y] {
-            let held = p.b.store.entry(&s, &e).unwrap().is_some();
-            assert_eq!(knows(&p.a, p.a.src(), s, e), held, "a counts b holding it exactly when b holds it (keep {keep})");
-        }
-        assert_eq!([x, y].iter().all(|e| p.b.store.entry(&s, e).unwrap().is_some()), keep, "b keeps them exactly when its table holds them");
-        assert_eq!(p.b.streams.holding(C), 0, "nothing kept for the gap");
-    }
-}
-
-// spec/sync-streams.md §4 (Reports: a server keeps every message an Applied may name, and a
-// listing's pages are reported applied as they apply): b's first sync of
-// S is a listing from the start of far more pages than `REPORT_WINDOW`; a counts b holding every
-// entry b took (failed: a kept only the newest pages' cursors and counted their sends alone,
-// while b counted them all and never streamed them back).
-#[test]
-fn a_long_listing_is_counted_held_whole() {
-    let s = sid(1);
-    let mut p = Pair::new();
-    p.b.table.held = true;
-    // about 7 KB inline each: two to a page of `SMALL_REPLY`
-    let xs: Vec<BlobId> = (0..300).map(|i| p.a.log(s, 7000 + i)).collect();
-    p.b.pipe.max_reply = Some(SMALL_REPLY as u64);
-    p.shared_read(s);
-    // a follows b's stream before b pulls
-    p.run_with(|ab, m| !ab && m.kind() == 41);
-    // b's pushes of what it takes are lost and a's Pull reading them again waits: what b took
-    // reaches a by b's Applieds, and b streams back nothing they counted
-    p.release();
-    p.run_with(|ab, m| (!ab && matches!(m, Msg::Stream(st) if st.cursor.is_some())) || (ab && m.kind() == 41));
-    p.held.retain(|(ab, _)| *ab);
+    let was = p.a.streams.known().list(p.a.src(), &s).unwrap();
+    let e = p.a.log_as(s, 120, Class::Ephemeral);
+    p.run_with(|ab, m| !ab && matches!(m, Msg::Stream(st) if st.cursor.is_some()));
+    p.a.store.drop_entry(&s, &e, Vec::new()).unwrap();
     p.release();
     p.run();
-    let pages = p.sent_by_a(42).len();
-    assert!(pages > 2 * osis_proto::limits::REPORT_WINDOW, "{pages} pages");
-    assert!(xs.iter().all(|x| p.b.store.entry(&s, x).unwrap().is_some()));
-    let uncounted = xs.iter().filter(|x| !knows(&p.a, p.a.src(), s, **x)).count();
-    assert_eq!(uncounted, 0, "a counts b holding every entry it took");
-}
-
-// spec/sync-streams.md §4 (Sends counted: a requester tells 14 only where it told no refusal
-// since its last Applied, and the server leaves uncounted what it told): b keeps S in a blind store and
-// holds a's push of y in hand awaiting its body; a sends x under a bad stamp, which b refuses
-// (code 9) as it comes. y's body comes and both pushes apply before one Applied: b tells nothing
-// more of x (failed: b forgot its refusal at y's apply, and told x not held, 14, at x's).
-#[test]
-fn a_refusal_told_before_an_earlier_apply_stands_for_the_report() {
-    let (mut p, k) = Pair::kept();
-    p.join(k);
-    p.run();
-    let y = p.a.stamped(&k, 40_000, true);
-    // b's Fetch of y is held back: the push of y stays in hand
-    p.run_with(|ab, m| !ab && m.kind() == 19);
-    let x = p.a.stamped(&k, 500, false);
-    p.run_with(|ab, m| !ab && m.kind() == 19);
-    assert!(p.b.store.entry(&k, &y).unwrap().is_none(), "y's push is in hand");
-    p.release();
-    p.run();
-    assert!(p.b.store.entry(&k, &y).unwrap().is_some());
-    let told: Vec<Code> = p.sent_by_b(43).iter().flat_map(|m| match m {
-        Msg::Stream(st) if st.cursor.is_none() => st.events.iter().filter_map(|(_, e)| match e {
-            Event::Refused(b, c) if *b == x => Some(*c),
-            _ => None,
-        }).collect(),
-        _ => Vec::new(),
-    }).collect();
-    assert_eq!(told, [Code::NO_STAMP], "b refused x once, and told nothing more of it");
+    assert!(p.a.streams.knows(Source::Conn(C), None, &s, &e), "b shows it");
+    assert_eq!(p.a.streams.known().list(p.a.src(), &s).unwrap(), was);
+    assert!(p.sent_by_a(19).is_empty(), "a fetches nothing");
 }
 
 // hostile requester: one pulling on and never reporting is answered `REPORT_WINDOW` replies
@@ -2799,76 +2598,6 @@ fn a_requester_never_reporting_is_refused_past_the_window() {
     }
     assert!(answered[..window].iter().all(|x| *x), "the window answered");
     assert!(answered[window..].iter().all(|x| !*x), "refused past it");
-}
-
-// spec/sync-streams.md §4 (Flow control: a stream owing an Applied not sent yet applies no
-// message): b's pushes find no room, so the Applied for x waits; a's push of y stays in hand
-// until it goes, so what b reports at once stays what one step applied (failed: y applied
-// behind it, the next Applied covering both).
-#[test]
-fn nothing_applies_while_an_applied_waits() {
-    let s = sid(1);
-    let mut p = Pair::sharing(&[s]);
-    p.b.table.held = true;
-    p.run();
-    p.b.pipe.full = true;
-    let x = p.a.log(s, 100);
-    p.run();
-    let y = p.a.log(s, 101);
-    p.run();
-    // what a's stream shows of a is recorded as each message applies
-    assert!(knows(&p.b, p.b.src(), s, x), "x's push applied");
-    assert!(!knows(&p.b, p.b.src(), s, y), "y's push waits for x's Applied");
-    p.b.pipe.full = false;
-    p.run();
-    assert!(knows(&p.b, p.b.src(), s, y));
-    assert!(knows(&p.a, p.a.src(), s, x) && knows(&p.a, p.a.src(), s, y));
-    assert!(p.a.streams.caught_up(C, &s));
-}
-
-// hostile requester: refusals told of entries a never sent it grow nothing at a, the same at 2
-// floods as at 20 (what an Applied is judged against is only what a sent).
-#[test]
-fn refusals_of_entries_never_sent_grow_nothing() {
-    let flood = |n: u8| {
-        let s = sid(1);
-        let mut p = Pair::sharing(&[s]);
-        p.a.log(s, 100);
-        p.run();
-        for k in 0..n {
-            let events = (0..20u8).map(|i| (s.name(), Event::Refused(junk_id(k, i), Code::DECLINED))).collect();
-            let st = osis_proto::Stream { events, cursor: None, report: false, seq: 0 };
-            p.a.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
-        }
-        p.a.streams.holding(C)
-    };
-    assert_eq!(flood(2), flood(20));
-}
-
-// hostile source: Streams b passes over in a gap, each with made-up IDs, leave it holding the same
-// at 2 as at 20 (failed: each one's entries were kept for the next Applied to report).
-#[test]
-fn streams_passed_over_grow_nothing() {
-    let flood = |n: u8| {
-        let s = sid(1);
-        let mut p = Pair::sharing(&[s]);
-        p.run();
-        for k in 0..n {
-            let events = (0..20u8).map(|i| (s.name(), Event::Added { blob_id: junk_id(k, i), blob: None, wrap: sealed(1), stamp: None })).collect();
-            let st = osis_proto::Stream { events, cursor: Some(osis_proto::Cursor::new(vec![k; 8]).unwrap()), report: true, seq: 1000 + u64::from(k) };
-            p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
-        }
-        p.b.streams.holding(C)
-    };
-    assert_eq!(flood(2), flood(20));
-}
-
-/// A made-up blob ID, distinct per `(k, i)`.
-fn junk_id(k: u8, i: u8) -> BlobId {
-    let mut id = [0xcc; 32];
-    id[0] = k;
-    id[1] = i;
-    BlobId(id)
 }
 
 // spec/sync-streams.md §3 (Durability: the records and the cursors stored in them are durable):
@@ -3321,38 +3050,6 @@ fn a_reply_delivered_again_is_ignored() {
     deliver(&mut p.b, p.now, Frame::Ans(id, first.encode()));
     p.run();
     assert!(!knows(&p.b, p.b.src(), s, x), "the old reply moved nothing");
-}
-
-// spec/sync-streams.md §4 (Sends counted: the requester tells each entry the messages it reports
-// carried that it does not hold, before the Applied), spec/sync-status.md §2: b applies a push announcing x as its row while x's fetch is held back and reports it
-// applied with y, which came inline; b tells x not held (14) before that Applied, so a counts b
-// holding y and never x, the body
-// b lacks (else a could count its own commit held elsewhere and drop its only copy). Once b takes
-// x, its stream shows it and a counts it held there.
-#[test]
-fn a_row_reported_applied_is_told_not_held() {
-    let s = sid(1);
-    let mut p = Pair::sharing(&[s]);
-    p.b.table.held = true;
-    p.run();
-    // y comes inline, so the Applied carries an anchor and counts what it does not tell
-    let y = p.a.log(s, 100);
-    let x = p.a.log(s, 40_000);
-    // a's answer to b's Fetch of x is held back
-    p.run_with(|ab, m| ab && m.kind() == 20);
-    assert!(knows(&p.b, p.b.src(), s, x) && !held(&p.b, s).contains(&x), "b keeps x's row, not its body");
-    assert!(held(&p.b, s).contains(&y));
-    assert!(!p.sent_by_b(44).is_empty(), "b reported the push applied");
-    assert!(knows(&p.a, p.a.src(), s, y), "the Applied counts y");
-    assert!(!knows(&p.a, p.a.src(), s, x), "a counts b holding x, which b lacks");
-    let order: Vec<(bool, bool)> = p.seen.iter().filter(|(ab, _)| !*ab).map(|(_, m)| (matches!(m, Msg::Applied { .. }), matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| matches!(e, Event::Refused(b, c) if *b == x && *c == Code::DECLINED))))).filter(|(a, t)| *a || *t).collect();
-    let told = order.iter().position(|(_, t)| *t).expect("x told not held");
-    let applied = order.iter().rposition(|(a, _)| *a).expect("an Applied went");
-    assert!(told < applied, "told before the Applied reporting it: {order:?}");
-    p.release();
-    p.run();
-    assert!(held(&p.b, s).contains(&x));
-    assert!(knows(&p.a, p.a.src(), s, x), "counted once b holds it");
 }
 
 // spec/sync-streams.md §4 (Fill order; §5 First sync): role entries before anything else is asked, then order 0

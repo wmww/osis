@@ -123,9 +123,7 @@ pub struct WantedItem {
 /// a join still in pages at its cursor or (none) one the server does not share.
 pub type Join = (UnitName, Option<Cursor>);
 
-/// `Pull [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral, Opt(anchor)]`:
-/// `anchor` is a cursor of the server's log its Applied gave the requester, which the server
-/// checks names a position of its history (spec/sync-streams.md §4 Reports).
+/// `Pull [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pull {
     pub id: Id,
@@ -135,7 +133,6 @@ pub struct Pull {
     pub max_reply: u64,
     pub follow: bool,
     pub ephemeral: bool,
-    pub anchor: Option<Cursor>,
 }
 
 /// `PullReply [42, id, [[unit, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]`:
@@ -286,9 +283,8 @@ pub enum Msg {
     Pull(Box<Pull>),
     PullReply(Box<PullReply>),
     Stream(Box<Stream>),
-    /// `Applied [44, 0, cursor, Opt(anchor)]`: `anchor`, a cursor of the requester's own log at or
-    /// past its events of what the messages reported carried.
-    Applied { cursor: Cursor, anchor: Option<Cursor> },
+    /// `Applied [44, 0, cursor]`.
+    Applied { cursor: Cursor },
     /// What the sender names to the peer (spec/sync-opens.md §4 Statements, Finding); a unit's
     /// class none: gone (255). `n` only in a size, `round` only in a size or a list; `at`, the
     /// sender's record position, never in a size.
@@ -479,10 +475,10 @@ impl Msg {
             M::Prove { proofs, .. } | M::Proved { proofs, .. } => vec![k, id, Value::List(proofs.iter().map(Proof::to_value).collect())],
             M::Resume { nonce, tags, .. } => vec![k, id, Value::bytes(nonce), Value::List(tags.iter().map(|(t, at)| Value::List(vec![Value::bytes(t), Value::opt(at.as_ref().map(RecordAt::value))])).collect())],
             M::Resumed { nonce, tag, at, .. } => vec![k, id, Value::bytes(nonce), Value::opt(tag.as_ref().map(|t| Value::bytes(t))), Value::opt(at.as_ref().map(RecordAt::value))],
-            M::Pull(p) => vec![k, id, opt_cursor(&p.cursor), joins_value(&p.joins), Value::uint(p.inline_limit), Value::uint(p.max_reply), Value::Bool(p.follow), Value::Bool(p.ephemeral), opt_cursor(&p.anchor)],
+            M::Pull(p) => vec![k, id, opt_cursor(&p.cursor), joins_value(&p.joins), Value::uint(p.inline_limit), Value::uint(p.max_reply), Value::Bool(p.follow), Value::Bool(p.ephemeral)],
             M::PullReply(r) => vec![k, id, events_value(&r.events), opt_cursor(&r.cursor), Value::Bool(r.whole), Value::Bool(r.trimmed), Value::Bool(r.more), Value::Bool(r.report), joins_value(&r.joins)],
             M::Stream(st) => vec![k, id, events_value(&st.events), opt_cursor(&st.cursor), Value::Bool(st.report), Value::uint(st.seq)],
-            M::Applied { cursor, anchor } => vec![k, id, Value::bytes(cursor.as_bytes()), opt_cursor(anchor)],
+            M::Applied { cursor } => vec![k, id, Value::bytes(cursor.as_bytes())],
             M::Units { kind, n, round, units, more, at } => {
                 let kind = match kind {
                     UnitsKind::Size => 0,
@@ -593,7 +589,6 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
             max_reply: max_reply(f)?,
             follow: f.bool()?,
             ephemeral: f.bool()?,
-            anchor: opt_cursor_of(f)?,
         })),
         42 => {
             let events = events(f)?;
@@ -613,7 +608,7 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
             }
             Msg::Stream(Box::new(st))
         }
-        44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, anchor: opt_cursor_of(f)? },
+        44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)? },
         52 => units_msg(f)?,
         53 => {
             let (address, shown) = shown(f)?;

@@ -408,7 +408,7 @@ impl Liar {
             }
             Lie::Asks => {
                 let joins = units.iter().map(|u| (u.name(), None)).collect();
-                let mut out = vec![Msg::Pull(Box::new(Pull { id: 0, cursor: None, joins, inline_limit: 65_536, max_reply: 1 << 20, follow: true, ephemeral: true, anchor: None }))];
+                let mut out = vec![Msg::Pull(Box::new(Pull { id: 0, cursor: None, joins, inline_limit: 65_536, max_reply: 1 << 20, follow: true, ephemeral: true }))];
                 for u in &units {
                     out.extend(k.blobs.chunks(MAX_FETCH_IDS).map(|b| Msg::Fetch { id: 0, max_reply: 1 << 20, ids: vec![(u.name(), b.to_vec())] }));
                     out.extend(k.commits.chunks(MAX_FETCH_IDS).map(|b| Msg::Want { id: 0, max_reply: 1 << 20, ids: vec![(u.name(), b.iter().map(|c| WantId { commit: *c, ends: None }).collect())] }));

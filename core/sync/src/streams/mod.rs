@@ -20,7 +20,7 @@
 //! State: per connection, as server, the follow cursor and `seq`, the
 //! ephemeral listing, the messages asking a report not
 //! yet reported (by cursor), the members joined and not read for the peer since; as requester, the Pull out, the
-//! received cursors, `seq` applied, gaps, messages in hand awaiting an Applied, the fetch queue
+//! received cursors, `seq` applied, gaps, the Applied owed, the fetch queue
 //! and the fetches out; per source (a peer's record, or the connection) the stored cursor, the
 //! members at the stream and joins in pages; `known` per source
 //! (a row per entry shown, those of entries not held keeping their announcement); the wants of
@@ -325,16 +325,16 @@ pub struct Streams {
     /// members on connections up.
     first: First,
     /// The connections whose streams stand at their ends both ways (this side's last Pull there
-    /// answered to the end with nothing of it in hand, the peer's followed): the part of caught
+    /// answered to the end, the peer's followed): the part of caught
     /// up that is the connection's (`caught_up`).
     caught: StampedSet<ConnId>,
-    /// The members busy on a connection (spec/sync-status.md §1): an event of S in hand there,
-    /// or served to the peer and not reported applied, or logged and not pushed, or a join of S
+    /// The members busy on a connection (spec/sync-status.md §1): a body of S queued or asked there,
+    /// or an event of S served to the peer and not reported applied, or logged and not pushed, or a join of S
     /// left to read on. Kept per (connection, S), so S's traffic moves no other member's caught
     /// up.
     busy: PerConn,
     /// What S's first sync waits on at a connection (`first_ends`): a body of S queued or asked
-    /// there, an event of S in hand there (this side's part of `busy`), or a listing of S from the
+    /// there, or a listing of S from the
     /// start not read to its end there.
     pulling: PerConn,
     /// The members a listing of which from the start is not read to its end on a connection (`want::roles_in`).
@@ -419,14 +419,14 @@ impl Streams {
     }
 
     /// Whether the source on `conn` is caught up on S (spec/sync-status.md §1): this side's
-    /// stream of S there at the stream, its last reply the end, no gap, no reply or push of S in hand and no Pull out
+    /// stream of S there at the stream, its last reply the end, no gap, no body of S asked and no Pull out
     /// (spec/sync-streams.md §4), and the peer followed this side's stream with
     /// every event of S logged here pushed and reported applied.
     pub fn caught_up(&self, conn: ConnId, s: &Unit) -> bool {
         self.caught.contains(&conn) && !self.busy.set.contains(&(conn, *s)) && self.pull.get(&conn).is_some_and(|p| self.places.get(&p.src).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s)))
     }
 
-    /// Whether the peer's entries of S on `conn` were read to their end: nothing of them listed, in hand or asked for.
+    /// Whether the peer's entries of S on `conn` were read to their end: nothing of them still to list or asked for.
     pub fn read_out(&self, conn: ConnId, s: &Unit) -> bool {
         self.pull.get(&conn).is_some_and(pull::Pulling::caught_up) && first_ends(&self.pulling.set, &self.pull, &self.places, conn, s)
     }
@@ -473,20 +473,19 @@ impl Streams {
         self.delivery = p;
     }
 
-    /// The deliveries under way at `now`: each with a message it brought in hand, or a Fetch or
+    /// The deliveries under way at `now`: each with a Fetch or
     /// Want its step asked not answered and asked less than `ASKED_MS` ago (`Driver::delivering`).
     /// What later steps ask is theirs, so no peer extends a delivery past that, however slowly
-    /// it answers. O(messages in hand + asks out).
+    /// it answers. O(asks out).
     pub fn deliveries(&mut self, now: Mono) -> BTreeSet<u64> {
         self.pull.values_mut().flat_map(|p| p.deliveries(now)).collect()
     }
 
-    /// Tests only: what a connection holds for its peer (messages in hand, queued and failed
-    /// bodies, refusals to tell, what a listing under way keeps, what the next Applied reports
-    /// either way).
+    /// Tests only: what a connection holds for its peer (queued and failed
+    /// bodies, refusals to tell, what a listing under way keeps, blobs sent it does not show).
     #[doc(hidden)]
     pub fn holding(&self, conn: ConnId) -> usize {
-        self.pull.get(&conn).map_or(0, pull::Pulling::holding) + self.serve.get(&conn).map_or(0, serve::Serve::holding)
+        self.pull.get(&conn).map_or(0, pull::Pulling::holding) + self.serve.get(&conn).map_or(0, |x| x.inlined.len())
     }
 
     /// Tests only: the sources whose place is held in memory.
@@ -509,7 +508,7 @@ impl Streams {
             Incoming::Request(id, Msg::Pull(p)) => self.on_pull(ctx, conn, id, *p),
             Incoming::Request(id, Msg::Fetch { max_reply, ids, .. }) => self.on_fetch(ctx, conn, id, max_reply, ids),
             Incoming::Request(id, Msg::Want { max_reply, ids, .. }) => self.on_want(ctx, conn, id, max_reply, ids),
-            Incoming::Push(Msg::Applied { cursor, anchor }) => self.on_applied(ctx, conn, cursor.into_bytes(), anchor.map(osis_proto::Cursor::into_bytes)),
+            Incoming::Push(Msg::Applied { cursor }) => self.on_applied(conn, cursor.as_bytes()),
             Incoming::Push(Msg::Stream(st)) => self.on_stream(ctx, conn, *st),
             Incoming::Reply(To::Streams, id, m) => self.on_reply(ctx, conn, id, m),
             _ => {}
@@ -592,7 +591,6 @@ impl Streams {
         self.failed(scanned);
         let mut busy = BTreeSet::new();
         if let Some(p) = self.pull.get(&conn) {
-            busy.extend(p.in_hand().copied());
             // a body of S to fetch here keeps S busy: what the source shows is not held yet
             busy.extend(p.units_under_way());
         }
@@ -620,12 +618,6 @@ impl Streams {
         self.serve.remove(&conn);
         if let Some(mut p) = self.pull.remove(&conn) {
             p.forget_failed();
-            // a role entry a message in hand showed, and no row does
-            for (s, b) in p.roles_in_hand() {
-                if !self.known.present(&s, &b) {
-                    self.wants.role(s, b, false);
-                }
-            }
             // what was to be fetched here is placed again where another source shows it
             for (s, b) in p.under_way() {
                 self.wants.again(s, b);
@@ -730,7 +722,7 @@ impl Streams {
 }
 
 /// Whether member S on `conn` ends S's first sync here (spec/sync-streams.md §5), S not past it
-/// (`first_step` reads that first): S at the stream in its place there, and nothing of S to fetch, in hand or listed in
+/// (`first_step` reads that first): S at the stream in its place there, and nothing of S to fetch or listed in
 /// pages there (`pulling`: a whole listing's first page puts S at the stream in memory).
 /// Invariant: a place holds S at the stream past a listing's pages only once a listing of S from
 /// the start there was read to its end (a join from the start or a whole listing, its cursor

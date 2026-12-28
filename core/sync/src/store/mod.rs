@@ -697,6 +697,11 @@ impl Store {
         Ok(d.or(m))
     }
 
+    /// Whether entry `b` of S, or its tombstone, is in the memory part: an ephemeral one.
+    pub fn in_memory(&self, s: &Unit, b: &BlobId) -> Result<bool> {
+        self.lock().read_in(true, |t, _| Ok(entries::get(t, s, b)?.is_some() || entries::tombstone(t, s, b)?.is_some()))
+    }
+
     /// What S uses: durable and in memory.
     pub fn usage(&self, s: &Unit) -> Result<(Usage, Usage)> {
         let [d, m] = self.lock().each(|t, _| entries::usage(t, s))?;

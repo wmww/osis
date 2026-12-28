@@ -115,7 +115,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("resume", Msg::Resume { id: 34, nonce: [0x34; 32], tags: vec![([0x35; 32], Some(RecordAt { inc: [0x38; 16], count: i64::MAX as u64 })), ([0x36; 32], None)] }),
         ("resumed", Msg::Resumed { id: 34, nonce: [0x37; 32], tag: Some([0x35; 32]), at: Some(RecordAt { inc: [0x39; 16], count: 7 }) }),
         ("no record", Msg::NoRecord { id: crate::limits::NO_RECORD_ID }),
-        ("pull", Msg::Pull(Box::new(Pull { id: top(41), cursor: Some(cursor(0x2c)), joins: vec![(u, None), (other, Some(cursor(0x2d)))], inline_limit: 0, max_reply: 65_536, follow: true, ephemeral: true, anchor: Some(cursor(0x31)) }))),
+        ("pull", Msg::Pull(Box::new(Pull { id: top(41), cursor: Some(cursor(0x2c)), joins: vec![(u, None), (other, Some(cursor(0x2d)))], inline_limit: 0, max_reply: 65_536, follow: true, ephemeral: true }))),
         (
             "pull reply",
             Msg::PullReply(Box::new(PullReply { id: top(41), events: vec![(u, added.clone()), (u, Event::Deleted(id(0xb7))), (other, Event::Began)], cursor: Some(cursor(0x2e)), whole: false, trimmed: false, more: true, report: true, joins: vec![(other, Some(cursor(0x2f)))] })),
@@ -123,7 +123,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("stream", Msg::Stream(Box::new(Stream { events: vec![(u, added.clone())], cursor: Some(cursor(0x30)), report: true, seq: 3 }))),
         ("stream with no events", Msg::Stream(Box::new(Stream { events: vec![], cursor: Some(cursor(0x30)), report: true, seq: 0 }))),
         ("stream with no cursor", Msg::Stream(Box::new(Stream { events: vec![(u, Event::Full(true)), (u, Event::Refused(id(0xb1), Code::NO_STAMP)), (u, added)], cursor: None, report: false, seq: 0 }))),
-        ("applied", Msg::Applied { cursor: cursor(0x30), anchor: Some(cursor(0x32)) }),
+        ("applied", Msg::Applied { cursor: cursor(0x30) }),
         ("units size", Msg::Units { kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: false, at: None }),
         ("units list", Msg::Units { kind: UnitsKind::List, n: 0, round: 1, units: vec![Named::new(u, Some(SourceClass::Reader)), Named::new(other, Some(SourceClass::Store)), Named::new(perms, Some(SourceClass::Open))], more: false, at: None }),
         ("units name", Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: vec![Named::new(u, None), Named::new(u, Some(SourceClass::Wanted))], more: false, at: None }),

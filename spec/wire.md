@@ -40,7 +40,7 @@ Not format constants (§11). Per-message caps: §11.2.
 |---|---|
 | `MAX_MESSAGE` | 9 MiB (9 437 184 bytes), one frame's `len` (§11.1) |
 | `REPLY_BUDGET` | `MAX_MESSAGE` − 64 KiB: the greatest `max_reply` (§11.2) and the bound on a peer's untaken bytes for a push (spec/sync-streams.md §2) |
-| `REPORT_WINDOW` | 64: the messages asking a report a server sends on a connection not yet reported applied, and the messages a requester holds in hand there (spec/sync-streams.md §4 Reports, Flow control) |
+| `REPORT_WINDOW` | 64: the messages asking a report a server sends on a connection not yet reported applied (spec/sync-streams.md §4 Reports) |
 | `SMALL_REPLY` | 16 KiB (16 384 bytes): the smallest `max_reply` (§11.2) and the reply allowance of every kind without its own (spec/sync-streams.md §1) |
 | `WINDOW` | 16 MiB (16 777 216 bytes) a requester keeps in flight per connection (spec/sync-streams.md §1) |
 | `MAX_SUBS` | 4096 live subscriptions per connection (§11.2) |
@@ -247,10 +247,10 @@ Proved    [33, id, [proof*]]
 Resume    [34, id, nonce, [[tag, Opt(at)]*]]  -> Resumed | Error
 Resumed   [35, id, nonce, Opt(tag), Opt(at)]
 NoRecord  [40, id]                             -> Ok
-Pull      [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral, Opt(anchor)]
+Pull      [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral]
                                                -> PullReply [42, id, [[unit, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]
 Stream    [43, 0, [[unit, event]*], Opt(cursor), report, seq]
-Applied   [44, 0, cursor, Opt(anchor)]
+Applied   [44, 0, cursor]
 Units     [52, 0, kind, n, round, [named*], more, Opt(at)]
 Ended     [53, 0, address, [CommitBlobPlaintext+], [creation*], [[uint, bytes]*]]
 Show      [54, 0, address, [CommitBlobPlaintext+], [creation*], [[uint, bytes]*]]
@@ -281,8 +281,8 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` i
   - 0: an entry added, or its stamp replaced;
   - 1: an entry deleted;
   - 2: the sender is full for the unit (`full` true), or has room again (false); only in a Stream with no cursor;
-  - 4: the sender refused a pulled entry for anything but room, with the refusal's code (neither 0 nor 12), or does not hold it (14; spec/sync-streams.md §4 Reports); only in a Stream with no cursor;
-  - 6: the sender began holding the unit; only in a message with a cursor, never in a listing of the unit from the start.
+  - 4: the sender refused a pulled entry for anything but room, with the refusal's code (neither 0 nor 12); only in a Stream with no cursor;
+  - 6: the sender began holding the unit; only in a message with a cursor.
 - **Fetch** (spec/sync-streams.md §4 Bodies): blob IDs by unit, each at most once in a Fetch, as the reply's items name blob IDs alone. **FetchReply**: its items in request order (spec/sync-streams.md §1 Reply bound), each the entry or none (an ID not held, or of a unit not shared there).
 - **Want** (spec/sync-streams.md §4 Want): bodies (spec/sync-judgement.md §1), each its commit's ID and its expiry, by unit, each at most once per unit. **Wanted**: one item per body asked, in request order (spec/sync-streams.md §1 Reply bound), each the commit ID and its entry under the item's unit, or none; the blob ID is the blob's (§5).
 - **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing; role commits of it as certificate copies (spec/sync-judgement.md §2), each after those it names that go with it, in one message or several; the creation records they need, ascending by tid, distinct; and the blobs those commits link (spec/sync-judgement.md §2 Linked blobs), each in the message of its commit, with that commit's index in the message and after the blob that links it. A receiver takes a blob only where the commit waits for it. A commit whose blobs do not fit one message goes without them.
@@ -303,7 +303,7 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` i
   | 11 | unsupported |
   | 12 | storage cap reached |
   | 13 | unknown unit |
-  | 14 | refused for no stated reason, or not held |
+  | 14 | refused for no stated reason |
 
 #### Client port
 Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md §5 One key, §6 Local and client sessions).

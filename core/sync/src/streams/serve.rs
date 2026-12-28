@@ -9,6 +9,7 @@ use super::{Ctx, Streams};
 use crate::store::Members;
 use crate::types::{ConnId, Cursor, Entry, Holding, Position, Result, SourceClass};
 use osis_base::BlobId;
+use osis_blob::{Class, Prefix};
 use osis_proto::limits::{REPLY_BUDGET, REPORT_WINDOW};
 use osis_proto::msg::stream_event_len;
 use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stream};
@@ -37,31 +38,13 @@ pub(super) struct Serve {
     mem_mark: u64,
     /// Messages asking a report sent so far: each one's number, in send order.
     sent: u64,
-    /// The highest number an Applied named (covering every message before it).
-    reported: u64,
     /// The cursors of messages asking a report not yet covered, each sealed afresh so an Applied
-    /// names one message, with its number, the entries its `Added` events carried (counted held
-    /// by the peer once an Applied covers it, `Streams::count_applied`) and, for a Stream, the
-    /// Pulls this side had answered when it went (`pulls`). At most `REPORT_WINDOW`: no message
-    /// asking a report goes past it, so each one an Applied may name is here.
+    /// names one message, with its number. At most `REPORT_WINDOW`.
     asked: VecDeque<Asked>,
     /// Pulls answered on the connection: the Streams sent since the last one follow its reply.
     pulls: u64,
-    /// Entries of `asked` the peer told it does not hold (a refusal event) since its last
-    /// Applied: the next Applied counts none of them held.
-    told: BTreeSet<(Unit, BlobId)>,
-    /// What the peer counts this node holding: entries it sent that this node holds as sent, each
-    /// with this node's log end and memory mark when it applied them, put here as the Applied
-    /// reporting them goes (`Streams::run`). No event of one at or below its marks is served
-    /// the peer outside a listing from the start (spec/sync-streams.md §4 Reports); one at or below
-    /// the position the peer reported applied goes, never served it again on the connection.
-    pub(super) counted: BTreeMap<(Unit, BlobId), At>,
-    /// Members whose listing from the start (a whole reply's, or a join from the start) is under
-    /// way on this connection: served whole, with no entry left out for being counted.
-    listing: BTreeSet<Unit>,
     /// Per member, the number of the last message carrying an event of it that asked a report:
-    /// S's messages served are applied once `reported` reaches it (spec/sync-status.md §1 caught
-    /// up). Kept while above `reported`.
+    /// kept until that is reported applied (spec/sync-status.md §1 caught up).
     unapplied: BTreeMap<Unit, u64>,
     /// Members that joined after the first Pull and that no reply has read for the peer since
     /// (its join merged, or a reply from the start): caught up waits for that reply.
@@ -72,11 +55,9 @@ pub(super) struct Serve {
     scanned: Option<(Option<Cursor>, Position)>,
     /// The members whose join the last reply left to read on (the peer pulls again for them).
     joins_left: BTreeSet<Unit>,
-    /// Blobs whose bytes went inline in a message asking a report, with the last such message's
-    /// number, until an Applied covers it or it leaves `asked`: the peer holds them or is taking
-    /// them, so they go inline no more under any unit (`peer_holds_blob`); once applied, its
-    /// stream shows them. At most the blobs of the messages in `asked`.
-    inlined: BTreeMap<BlobId, u64>,
+    /// Durable blobs whose bytes went inline on this connection and that the peer's stream has not shown since: inline no
+    /// more here, under any unit. Bound: the blobs so sent.
+    pub(super) inlined: BTreeSet<BlobId>,
 }
 
 impl Serve {
@@ -88,21 +69,14 @@ impl Serve {
     /// A message carrying `events`, asking a report with `cursor`, went out.
     fn served(&mut self, events: &[(Unit, Event)], cursor: Cursor) {
         self.sent += 1;
-        let added = events.iter().filter_map(|(s, e)| if let Event::Added { blob_id, .. } = e { Some((*s, *blob_id)) } else { None }).collect();
-        self.asked.push_back(Asked { cursor, n: self.sent, added, stream: None });
+        self.asked.push_back(Asked { cursor, n: self.sent });
         for (s, e) in events {
             self.unapplied.insert(*s, self.sent);
-            if let Event::Added { blob_id, blob: Some(_), .. } = e {
-                self.inlined.insert(*blob_id, self.sent);
+            if let Event::Added { blob_id, blob: Some(v), .. } = e
+                && Prefix::parse(v).is_ok_and(|p| p.class() == Class::Durable)
+            {
+                self.inlined.insert(*blob_id);
             }
-        }
-    }
-
-    /// The message `served` last was a Stream, sent after the reply to the last Pull.
-    fn streamed(&mut self) {
-        let pulls = self.pulls;
-        if let Some(a) = self.asked.back_mut() {
-            a.stream = Some(pulls);
         }
     }
 
@@ -112,87 +86,20 @@ impl Serve {
         self.asked.len() >= REPORT_WINDOW
     }
 
-    /// An Applied named `cursor`: the message it was sent with, and every one before it, is
-    /// applied; the entries their `Added` events carried, less those the peer told it does not
-    /// hold. A cursor of no message asking a report here (one dropped from `asked`, or not this
-    /// connection's) covers nothing.
-    fn reported_by(&mut self, cursor: &[u8]) -> Vec<(Unit, BlobId)> {
-        let told = std::mem::take(&mut self.told);
-        let Some((i, n)) = self.asked.iter().enumerate().find_map(|(i, a)| (a.cursor.as_slice() == cursor).then_some((i, a.n))) else { return Vec::new() };
-        let sent: BTreeSet<(Unit, BlobId)> = self.asked.drain(..=i).flat_map(|a| a.added).filter(|x| !told.contains(x)).collect();
-        self.reported = self.reported.max(n);
-        let r = self.reported;
-        self.unapplied.retain(|_, x| *x > r);
-        self.inlined.retain(|_, x| *x > r);
-        sent.into_iter().collect()
-    }
-
-    /// Tests only: what the next Applied of the peer is judged against beyond `asked`.
-    pub(super) fn holding(&self) -> usize {
-        self.told.len()
-    }
-
-    /// The peer told it does not hold entry `b` of S: kept for the next Applied only where a
-    /// message it may report carried it.
-    pub(super) fn told(&mut self, s: Unit, b: BlobId) {
-        if self.asked.iter().any(|a| a.added.contains(&(s, b))) {
-            self.told.insert((s, b));
-        }
-    }
-
-    /// Refusals told of entries no message in `asked` carries any more count for nothing.
-    fn keep_told(&mut self) {
-        let asked = &self.asked;
-        self.told.retain(|x| asked.iter().any(|a| a.added.contains(x)));
-    }
-
-    /// A Pull naming `cursor` came: its reply reads again from there, so the Streams sent since
-    /// the last reply after the message `cursor` names (each, where it names none of them) report
-    /// nothing; the requester applying one does not report it (spec/sync-streams.md §4 Reports).
-    fn pulled_at(&mut self, cursor: Option<&[u8]>) {
-        let named = cursor.and_then(|c| self.asked.iter().position(|a| a.cursor.as_slice() == c));
-        let pulls = self.pulls;
-        let mut i = 0;
-        self.asked.retain(|a| {
-            let keep = a.stream != Some(pulls) || named.is_some_and(|x| i <= x);
-            i += 1;
-            keep
-        });
-        self.keep_told();
-        self.pulls += 1;
-    }
-
-    /// Whether the peer counts this node holding entry `b` of S as of its event at `pos` (its
-    /// memory event `mem`, an ephemeral entry's): none served it outside a listing from the start.
-    fn counts(&self, s: &Unit, b: &BlobId, at: At) -> bool {
-        !self.listing.contains(s)
-            && self.counted.get(&(*s, *b)).is_some_and(|m| match (at, m) {
-                (At::Log(pos), At::Log(mark)) => pos <= *mark,
-                (At::Memory(n), At::Memory(mark)) => n < *mark,
-                _ => false,
-            })
+    /// An Applied named `cursor`: the message it was sent with, and every one before it, is applied. A cursor
+    /// of no message asking a report here (one dropped from `asked`, or not this connection's) covers nothing.
+    fn reported_by(&mut self, cursor: &[u8]) {
+        let Some((i, n)) = self.asked.iter().enumerate().find_map(|(i, a)| (a.cursor.as_slice() == cursor).then_some((i, a.n))) else { return };
+        self.asked.drain(..=i);
+        self.unapplied.retain(|_, x| *x > n);
     }
 }
-
-/// An entry an `Added` event carried to the peer: its unit and blob.
-pub(super) type Sent = (Unit, BlobId);
 
 /// A message asking a report (`Serve::asked`).
 #[derive(Clone, Debug)]
 struct Asked {
     cursor: Cursor,
     n: u64,
-    added: Vec<Sent>,
-    stream: Option<u64>,
-}
-
-/// Where an event stands: a log position, or an ephemeral entry's memory counter. As a mark
-/// (`Serve::counted`): where this node's log (an ephemeral entry's: its memory part) stood when
-/// it applied the entry its peer sent: its end, or the counter its next memory event takes.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum At {
-    Log(Position),
-    Memory(u64),
 }
 
 /// A cursor sealed afresh at the position `c` names, so the message carrying it is the only one
@@ -271,10 +178,8 @@ impl Streams {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
             return;
         }
-        // the Pull ends the reports of the Streams it passed over; a requester holds at most
-        // `REPORT_WINDOW` messages in hand, so one pulling past the window is refused
         let serve = self.serve.entry(conn).or_default();
-        serve.pulled_at(p.cursor.as_ref().map(|c| c.as_bytes()));
+        serve.pulls += 1;
         if serve.window_full() {
             serve.follow = None;
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
@@ -311,15 +216,8 @@ impl Streams {
         }
         // a cursor not of this history (or past its end) names no position:
         // every member from the start. A cursor below the deletion horizon: the same, trimmed.
-        // an anchor naming no position of this history (a store restored from
-        // before it) the same, whatever the horizon: what the requester counts this node holding
-        // stands on a history it lacks (spec/sync-streams.md §4 Reports)
-        let lost = match &p.anchor {
-            Some(a) => ctx.store.position(a.as_bytes())?.is_none(),
-            None => false,
-        };
         let named = own.iter().chain(joins.iter().filter_map(|(_, _, p)| p.as_ref()));
-        let mut whole = own.is_none() || own == Some(None) || lost;
+        let mut whole = own.is_none() || own == Some(None);
         let mut trimmed = false;
         for pos in named {
             match pos {
@@ -350,22 +248,7 @@ impl Streams {
         let stream: BTreeSet<Unit> = members.iter().filter(|s| !joining.contains(*s)).copied().collect();
         let from = if whole { None } else { p.cursor.as_ref().map(|c| c.as_bytes().to_vec()) };
         let start = if whole { 0 } else { own.flatten().unwrap_or(0) };
-        // a listing from the start is served whole until its end: its members' and each join's
-        // from the start (the requester's listing replaces presence by what it lists)
-        let serve = self.serve.entry(conn).or_default();
-        if whole {
-            serve.listing = members.iter().copied().collect();
-        }
-        for (s, c, _) in &joins {
-            if c.is_none() && !whole {
-                serve.listing.insert(*s);
-            }
-        }
         let read = self.read_into(ctx, conn, &mut page, &stream, None, from, start)?;
-        if !read.more {
-            let serve = self.serve.entry(conn).or_default();
-            serve.listing.retain(|s| joining.contains(s));
-        }
         // joins: each from its own cursor; one that reaches the log's end merges
         let mut reply_joins = Vec::new();
         let mut joins_left = BTreeSet::new();
@@ -393,7 +276,6 @@ impl Streams {
                 } else {
                     let serve = self.serve.entry(conn).or_default();
                     serve.unjoined.remove(&s);
-                    serve.listing.remove(&s);
                 }
             }
         } else {
@@ -457,7 +339,7 @@ impl Streams {
             };
             self.work.served += r.events.len() as u64;
             for e in &r.events {
-                if let Some((s, ev, inlined)) = self.event(ctx, conn, page, inline, e.pos, &e.event)?
+                if let Some((s, ev, inlined)) = self.event(ctx, conn, page, inline, &e.event)?
                     && !page.take(s, ev, inlined)
                 {
                     // ends before the event that would pass the budget
@@ -474,29 +356,22 @@ impl Streams {
         }
     }
 
-    /// A log event at `pos` as sent: an add carries its entry as held now (none if it left
-    /// since, or the peer counts this node holding it as of this event, `Serve::counts`).
-    fn event(&mut self, ctx: &mut Ctx, conn: ConnId, page: &Page, inline: u64, pos: Position, e: &NodeEvent) -> Result<Option<(Unit, Event, bool)>> {
+    /// A log event as sent: an add carries its entry as held now (none if it left since).
+    fn event(&mut self, ctx: &mut Ctx, conn: ConnId, page: &Page, inline: u64, e: &NodeEvent) -> Result<Option<(Unit, Event, bool)>> {
         Ok(match *e {
             NodeEvent::Added(s, b) => {
-                if self.serve.get(&conn).is_some_and(|x| x.counts(&s, &b, At::Log(pos))) {
-                    return Ok(None);
-                }
                 let Some(entry) = ctx.store.entry(&s, &b)? else { return Ok(None) };
                 if !shown(ctx, conn, &s, &entry) {
                     return Ok(None);
                 }
                 // its bytes read (made again, where the engine keeps its seal) only to inline them
-                let fits = inline > 0 && !page.inlined.contains(&b) && ctx.store.blob_len(&b)?.is_some_and(|n| n <= inline) && !self.peer_holds_blob(ctx, conn, &b);
+                let fits = inline > 0 && !page.inlined.contains(&b) && ctx.store.blob_len(&b)?.is_some_and(|n| n <= inline) && !self.serve.get(&conn).is_some_and(|x| x.inlined.contains(&b)) && !self.peer_holds_blob(ctx, conn, &b);
                 let blob = if fits { ctx.ground.bytes(ctx.store, &b)? } else { None };
                 let inlined = blob.is_some();
                 Some((s, Event::Added { blob_id: b, blob, wrap: entry.wrap, stamp: entry.stamp }, inlined))
             }
             NodeEvent::Deleted { unit, .. } if !ctx.shared.gives(conn, &unit) => None,
             NodeEvent::Deleted { unit, blob, .. } => Some((unit, Event::Deleted(blob), false)),
-            // a listing of S from the start lists S's incarnation whole: its began event says
-            // nothing there (spec/sync-opens.md §5 Positions)
-            NodeEvent::Began(s) if self.serve.get(&conn).is_some_and(|x| x.listing.contains(&s)) => None,
             NodeEvent::Began(s) => Some((s, Event::Began, false)),
         })
     }
@@ -526,15 +401,10 @@ impl Streams {
     }
 
     /// Whether the peer on `conn` holds blob `b` under some unit: its stream showed it under one
-    /// naming the blob here (`known`), or its bytes went to it inline on this connection in a
-    /// message not reported applied yet. Its bytes go to it inline under no unit (spec/wire.md
-    /// §11.2 Pull): a blob several units carry (a key record, a commit under its thing's unit
-    /// and its admin's) crosses a connection once; the peer takes another entry of it with the
-    /// bytes it holds (spec/sync-streams.md §4 Bodies).
+    /// naming the blob here (`known`). Its bytes go to it inline under no unit: a blob several units carry
+    /// crosses a connection once; the peer takes another entry of it with the bytes it holds
+    /// (spec/sync-streams.md §4 Bodies).
     fn peer_holds_blob(&self, ctx: &mut Ctx, conn: ConnId, b: &BlobId) -> bool {
-        if self.serve.get(&conn).is_some_and(|x| x.inlined.contains_key(b)) {
-            return true;
-        }
         let src = self.source(ctx.shared, conn);
         ctx.or_fail(ctx.store.naming(b)).unwrap_or_default().iter().any(|s| self.knows(src, Some(conn), s, b))
     }
@@ -558,10 +428,6 @@ impl Streams {
                     break;
                 }
                 for (n, b, present) in evs {
-                    if present && self.serve.get(&conn).is_some_and(|x| x.counts(&s, &b, At::Memory(n))) {
-                        at = n;
-                        continue;
-                    }
                     let ev = if present {
                         let (Some(entry), Some(bytes)) = (ctx.store.entry(&s, &b)?.filter(|e| shown(ctx, conn, &s, e)), ctx.ground.bytes(ctx.store, &b)?) else {
                             at = n;
@@ -637,7 +503,6 @@ impl Streams {
                 s.follow = Some(Follow { cursor: read.cursor, pos: read.pos, seq: f.seq + 1 });
                 s.followed_to(read.pos);
                 s.served(&events, at);
-                s.streamed();
                 s.eph.extend(page.eph);
                 if !page.full && !read.more {
                     s.mem_mark = mark;
@@ -649,7 +514,7 @@ impl Streams {
     }
 
     /// What the peer owes this side's stream on `conn` (spec/sync-streams.md §1 Stall): an
-    /// Applied, or a Pull ending it, for each message asking a report not reported (by the oldest
+    /// Applied for each message asking a report not reported (by the oldest
     /// one's number); and its next Pull while a member is shared and the stream is not followed,
     /// or a member is not joined or has its join left to read on (by the Pulls answered so far).
     pub fn owed(&self, shared: &dyn super::Shared, conn: ConnId) -> (Option<u64>, Option<u64>) {
@@ -722,21 +587,11 @@ impl Streams {
         }
     }
 
-    /// An Applied: the requester applied the message `cursor` names and every one before it, and
-    /// holds what they sent it but what it told it does not (`count_applied`); `anchor` is a
-    /// position of its own log at or past its events of them.
-    pub(super) fn on_applied(&mut self, ctx: &mut Ctx, conn: ConnId, cursor: Cursor, anchor: Option<Cursor>) {
-        let Some(Some(pos)) = ctx.or_fail(ctx.store.position(&cursor)) else { return };
-        let serve = self.serve.entry(conn).or_default();
-        let sent = serve.reported_by(&cursor);
-        // what the peer counts this node holding at or below where it applied (its ephemeral
-        // listing read past) is served it no more on this connection
-        let eph = serve.eph.clone();
-        serve.counted.retain(|(s, _), m| match m {
-            At::Log(mark) => *mark > pos,
-            At::Memory(mark) => eph.get(s).is_none_or(|n| *mark > *n + 1),
-        });
-        self.count_applied(ctx, conn, sent, anchor);
+    /// An Applied: the requester applied the message `cursor` names and every one before it.
+    pub(super) fn on_applied(&mut self, conn: ConnId, cursor: &[u8]) {
+        if let Some(serve) = self.serve.get_mut(&conn) {
+            serve.reported_by(cursor);
+        }
     }
 
     /// A member joined, as server: one opened after the first Pull is not caught up until a
@@ -753,7 +608,6 @@ impl Streams {
     /// A member left, as server: a later join is another, reported afresh.
     pub(super) fn served_left(&mut self, conn: ConnId, s: &Unit) {
         let Some(serve) = self.serve.get_mut(&conn) else { return };
-        serve.listing.remove(s);
         serve.unapplied.remove(s);
         serve.unpushed.remove(s);
         serve.joins_left.remove(s);

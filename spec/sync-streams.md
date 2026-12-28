@@ -37,7 +37,7 @@ On each connection each side pulls all the units shared there, its **members**, 
 - **Reading**: a Pull names the stream's cursor and each join. The reply carries, in log order, the events after that cursor of each member at the stream, and those after a join's own cursor of the joining member. An `Added` goes only for an entry whose bytes the server holds.
   - The reply's cursor is the position it covers. It names the joins not there yet: one still in pages, with its cursor, to be named again; one the server does not share, with none.
   - A reply with `more` true is followed by a Pull from the cursors it gave.
-- **From the start**: a Pull with no cursor, or with one that names no position (its own, a join's or its anchor, Reports), is answered with every member from the start, marked `whole`, its joins ignored. So is one whose cursor names a position below a dropped `Deleted`, marked `trimmed` too. What a listing from the start does not name, the source does not hold; it deletes nothing at the requester.
+- **From the start**: a Pull with no cursor, or with one that names no position (its own or a join's), is answered with every member from the start, marked `whole`, its joins ignored. So is one whose cursor names a position below a dropped `Deleted`, marked `trimmed` too. What a listing from the start does not name, the source does not hold; it deletes nothing at the requester.
 - **Ephemeral** entries a server holds are listed whole where a Pull asks `ephemeral`, and for each member that joins.
 - **Answer order**: Pulls and Fetches are answered in the order they arrive. One still unanswered when a later one's answer comes counts as refused (a Fetch: as answered with nothing).
 - **Joining**: a unit that comes to be shared joins from the start. Units shared in one step join in one Pull.
@@ -45,28 +45,22 @@ On each connection each side pulls all the units shared there, its **members**, 
   - A member no longer shared keeps no position, and no reply to a Pull sent before gives it one.
   - Where the server answers a join as not shared and the unit still is by the requester's view, the server had not read its statement yet: the requester names the join once more on that connection.
 - **Pushes**: once a reply to a Pull with `follow` has `more` false, the server pushes each later run of events as a Stream (§2), until the next Pull. `seq` counts the Streams with a cursor since the last PullReply. The requester applies one only if it applied all before it; after a gap it applies none and Pulls again.
-- **Flow control**: a requester holds at most `REPORT_WINDOW` messages not yet applied: at that bound it Pulls no more and drops a Stream with a cursor, as a gap.
 
 ### Applying
-- **Applying**: messages apply in order, an Applied among them. Applying one writes what it shows of the source (spec/sync-judgement.md §4 Rows); bodies are fetched afterwards.
+- **Applying**: messages apply in the order they come. Applying one writes what it shows of the source (spec/sync-judgement.md §4 Rows); bodies are fetched afterwards.
   - `Added` of an entry held under the same wrap, with another stamp: the stamp is taken where the entry has none, or has one that no longer stands and the new one does (spec/sync-store.md §4).
   - `Deleted` says only that this source no longer holds the entry. It is no delete.
-  - `Began`: the listing starts anew (spec/sync-opens.md §5 Positions).
+  - `Began`: the listing starts anew (spec/sync-opens.md §5 Positions). In a listing of the unit from the start it says nothing.
   - The cursor is stored with what the message wrote. During a listing from the start no cursor is stored until its last page is applied; then the listing replaces what was known at that source of the members shared when its Pull went out; one shared since is pulled by its own join.
-- **Reports**: a requester says what it has applied, so that both sides know what the other holds.
+- **Reports**: a requester says what it has applied, so that the server knows when it is caught up (spec/sync-status.md §1). A report says nothing of what the requester holds.
   - A Pull's cursor says only where to read on: the last cursor received and kept.
   - The server seals every cursor afresh, so a cursor names one message. It asks `report` on each message with a cursor that carries events.
-  - The requester answers with Applied, naming the cursor of the last message it applied, which reports that one and all before it on the connection. It sends no Pull while it owes an Applied.
+  - The requester answers with Applied, naming the cursor of the last message it applied, which reports that one and all before it on the connection, passed over (Pushes) or not.
   - A server has at most `REPORT_WINDOW` messages asked and not reported: a push waits, and a Pull is refused (Error 14).
-  - A Pull withdraws the request for a report of each Stream sent since the last PullReply and after the Pull's cursor: they are read again. A requester does not report such a Stream, nor one it did not apply.
-- **Sends counted**: once a message is reported, the server counts the requester as holding each entry the message added (`known`, spec/sync-judgement.md §4), and the requester does not announce those entries back on that connection while they stand as they were sent. Before it sends the Applied, the requester names each it does not hold, by an event 4: with the code of a refusal (Refused), else with 14.
-- **Anchor**: such counts are tied to a position of the requester's own log, or a store restored from a copy would be counted as holding what it lost.
-  - An Applied reporting an entry the requester holds carries `anchor`, a cursor of its log's end. One with none counts nothing for a peer with a record.
-  - The server keeps the anchor it holds with the peer's record and names it in each Pull there until one is answered. If the peer's log does not know it, the Pull is answered from the start and the server holds it no more.
-  - The first anchor counts at once, as does a newer one once a reply on the connection answered a Pull naming the one held. Until then a newer one waits with its counts; they lapse with the connection, and for an entry that reply shows gone.
+- **Shown back**: only a node's own log says what it holds. So an entry taken from a peer is announced to that peer as to any other, without its bytes (Bodies). A peer that holds it already logs nothing for that, so the exchange ends.
 
 ### Bodies
-- **Bodies**: a server sends an entry's bytes inline only up to the Pull's `inline_limit`, and never those of a blob the requester holds under any unit or was sent on this connection and has not reported. A requester with another source of any member asks `inline_limit` 0. Ephemeral entries come with their bytes up to the server's own limit.
+- **Bodies**: a server sends an entry's bytes inline only up to the Pull's `inline_limit`, and never those of a blob that the requester's stream shows under any unit, nor those of a durable blob that went inline on this connection and that it has not shown since. A requester with another source of any member asks `inline_limit` 0. Ephemeral entries come with their bytes up to the server's own limit.
   - **Fetching**: a requester fetches each entry its want takes (spec/sync-judgement.md §4 Wants) whose blob it lacks under every unit, from one source at a time: from another when that one fails, or is not done within the time of the stall rule (§1).
   - An item not asked for is ignored; wrong bytes are asked for elsewhere. What a source answered with nothing is not asked there again until it announces the entry again or the member joins again.
 - **Want**: between two readers of S, a node asks for bodies of S by commit ID and expiry (spec/sync-judgement.md §4 Asked by ID). The answer gives for each, in order, an entry of it that the answerer holds or makes, or none. Entries so given are taken as fetched ones; neither side counts them as shown.
@@ -80,7 +74,7 @@ On each connection each side pulls all the units shared there, its **members**, 
 
 ### Peers that do not take an entry
 - **Refused**: a node keeping S in a blind store that refuses an entry for anything but room tells the peer that showed it, by an event 4 with the code, in a Stream with no cursor. It takes the entry later if its want turns (spec/sync-judgement.md §4 Wants).
-  - Code 6 counts as the entry deleted there, 14 as not present there. Any other stands until the entry is offered there again (an event of it served, or a listing from the start) or that node's stream shows it. While it stands nothing waits for the entry there, and status names the node as one that does not take S.
+  - Code 6 counts as the entry deleted there. Any other stands until the entry is offered there again (an event of it served, or a listing from the start) or that node's stream shows it. While it stands nothing waits for the entry there, and status names the node as one that does not take S.
   - A refusal makes nobody delete anything. It is kept with the peer's record, and goes when the entry leaves the receiver. One naming a unit not shared or an entry not held is ignored.
 - **Full**: a node keeping S in a blind store that refuses an entry for room (code 12) is **full** for S, across restarts, until it has room for an entry it so refused, all of those have expired, or a source's stream shows the deletion of an entry of S it does not hold, which may be one of them. It keeps no row of them (spec/sync-judgement.md §4 Rows). It tells each peer sharing S, once per connection, by an event 2 in a Stream with no cursor, and tells them again when it no longer is. It then pulls S from the start from every source. What it is told holds for a peer until `full` false or while S is shared on that connection.
 - **Relay-only entries** (spec/sync-compaction.md §2) go as a Stream with no cursor to every peer sharing S but the one they came from.

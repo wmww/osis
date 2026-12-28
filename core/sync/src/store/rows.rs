@@ -87,8 +87,6 @@ pub(crate) mod tag {
     pub(crate) const PRESENT: u8 = b'k';
     pub(crate) const REFUSED: u8 = b'r';
     pub(crate) const FULL: u8 = b'n';
-    // streams: the source's anchor (record-wide)
-    pub(crate) const ANCHOR: u8 = b'g';
 }
 
 pub(crate) fn entry_key(s: &Unit, b: &BlobId) -> Vec<u8> {
