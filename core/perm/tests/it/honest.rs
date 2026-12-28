@@ -153,7 +153,7 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
     t.count("with several current keys once", u64::from(net.nodes.iter().any(|n| !n.perm.forks().keys.is_empty())));
     for w in net.wrong(&live) {
         if w.starts_with("(kept)") {
-            t.count("one below admin reads the roles otherwise", 1);
+            t.count(if w.contains("rival") { "one goes by a rival that somebody out made" } else { "one below admin reads the roles otherwise" }, 1);
             continue;
         }
         t.add(w, story(plan, evs, gone, Some(&net)));
@@ -279,6 +279,13 @@ fn honest_revokes_settle() {
     assert!(t.wrong.is_empty(), "{}", t.say());
 }
 
+// spec/actors.md, Replaced keys give nothing
+#[test]
+fn what_is_made_up_moves_nothing() {
+    let t = hostile(400, 6, RULES);
+    assert!(t.wrong.is_empty(), "{}", t.say());
+}
+
 // spec/actors.md §8: Ann revokes admin Ben, and is gone before anybody hears who may replace the admin key. Cat, a writer, makes a
 // lower succession and rests; Dan, an admin who comes later, makes a whole one.
 #[test]
@@ -305,6 +312,7 @@ fn a_writer_replaces_what_it_may_and_rests() {
 fn honest_revokes_settle_large() {
     let t = random(runs(20_000), 2, false, false, RULES);
     println!("{}", t.say());
+    assert!(t.wrong.is_empty());
 }
 
 #[test]
@@ -312,6 +320,7 @@ fn honest_revokes_settle_large() {
 fn honest_revokes_settle_loops() {
     let t = random(runs(10_000), 3, true, false, RULES);
     println!("{}", t.say());
+    assert!(t.wrong.is_empty());
 }
 
 #[test]
@@ -319,13 +328,15 @@ fn honest_revokes_settle_loops() {
 fn honest_revokes_settle_gone() {
     let t = random(runs(10_000), 4, false, true, RULES);
     println!("{}", t.say());
+    assert!(t.wrong.is_empty());
 }
 
 #[test]
 #[ignore = "property"]
-fn what_is_made_up_moves_nothing() {
+fn what_is_made_up_moves_nothing_large() {
     let t = hostile(runs(20_000), 5, RULES);
     println!("{}", t.say());
+    assert!(t.wrong.is_empty());
 }
 
 // Each rule turned off is to show.

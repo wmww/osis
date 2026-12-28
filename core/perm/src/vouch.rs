@@ -105,8 +105,8 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// The words that `by`, a vouch of this node with an ID, keys and stamp and nothing to say yet, has to say on `on` of the
-    /// commits `of`, each to go in a vouch of its own. `is_in`: whether who wrote a commit is in, asked of those by an actor
-    /// this node is behind. Those against a lowering are tried first: what would open a fork or take down the vouch or the
+    /// commits `of`, each to go in a vouch of its own. `is_in`: whether this node wrote a commit, or is behind its author and who
+    /// wrote it is in. Those against a lowering are tried first: what would open a fork or take down the vouch or the
     /// lowering is for people, so then it speaks for no taking, and where the rest would, for nothing.
     pub fn owed(&self, by: &Commit, on: &Tid, of: &BTreeSet<CommitId>, is_in: &dyn Fn(&CommitId) -> bool) -> Vec<Word> {
         let mut out = Words::new();

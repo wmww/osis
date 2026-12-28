@@ -351,6 +351,15 @@ impl Parts {
         out
     }
 
+    /// All commits that what part `w` says may count otherwise with: those `spoken`, and what words name of content.
+    pub fn told_by(&self, w: Slot) -> BTreeSet<CommitId> {
+        let mut out = self.spoken(w);
+        let words = out.iter().filter_map(|c| self.commits.get(c)).flat_map(|v| v.iter().copied()).chain([w]);
+        let named: Vec<CommitId> = words.filter(|&s| self.it(s).idle()).flat_map(|s| self.it(s).list.iter().flat_map(|l| l.commits().to_vec()).collect::<Vec<_>>()).collect();
+        out.extend(named);
+        out
+    }
+
     /// The acts among them.
     fn spoken_for(&self, w: Slot) -> impl Iterator<Item = Act> + '_ {
         self.spoken(w).into_iter().flat_map(|c| self.commits.get(&c).into_iter().flat_map(|v| v.iter())).flat_map(|&s| self.it(s).acts(s))

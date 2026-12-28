@@ -96,7 +96,7 @@ A **word** is what a role commit W on T says for a commit c on T, against a lowe
 ### 5.4 Words written unasked
 After each batch, and before it replaces any keys, a node writes on T all the words it has to say there. It has one to say for a commit c of an actor F, against a succession S of F that it holds, whether or not it goes by S, where c does not pass S without it, the vouch itself does, the word would stand (§5.2) and none does, and
 - the node counts c, and received it in time (§4.2) against S; or
-- the node is behind F, and who wrote c is in (§6), whenever it came; but where S is on a line that has not come together with the one the node goes by (§3.4), only if c came before S.
+- the node wrote c itself, or is behind F and who wrote c is in (§6), whenever it came; but where S is on a line that has not come together with the one the node goes by (§3.4), only if c came before S.
 
 Commits that it has the same to say of go in one vouch, others in others.
 

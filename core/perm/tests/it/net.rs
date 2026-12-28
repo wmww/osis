@@ -345,7 +345,7 @@ impl Net {
                     let by = Commit { id: cid(self.all.len()), ts: ms(self.now + 1), received: self.now + 1, author: w.0, signed: w.1.clone(), word: None, parts: vec![] };
                     let is_in = |c: &CommitId| {
                         let r = &self.all[crate::common::uncid(c)];
-                        self.rules.by_author && self.seen(p, &r.maker).is_some_and(|m| self.nodes[p].perm.is_in(&m, r.level))
+                        self.rules.by_author && (r.who == p || self.seen(p, &r.maker).is_some_and(|m| self.nodes[p].perm.is_in(&m, r.level)))
                     };
                     let say = self.nodes[p].perm.owed(&by, &x, &of, &is_in);
                     if let Some(word) = say.into_iter().next() {
@@ -686,7 +686,9 @@ impl Net {
             self.all.push(Rec { body: Body::On(c), on: x, who: p, maker, level, seals: vec![], causes: vec![], text: None });
         }
         let i = self.all.len() - 1;
-        self.take(to, vec![i]);
+        if matches!(self.all[i].body, Body::Next(_)) || self.nodes[to].scope.contains(&self.all[i].on) {
+            self.take(to, vec![i]);
+        }
         i
     }
 
@@ -726,6 +728,17 @@ impl Net {
             let f = actor(n);
             // who judges it: whoever syncs a thing it has a role on, or is behind it
             let judges: Vec<usize> = live.iter().copied().filter(|&p| lev[p].contains_key(&x) || self.nodes[p].scope.iter().any(|y| lev[p].contains_key(y) && self.roles(p, y).contains_key(&f))).collect();
+            // one that had a rival first which somebody out made is in a fork by a revoked admin, for its user to end
+            let astray = |j: usize| {
+                let own = self.nodes[j].perm.actors().current(&f, Role::Write, false);
+                let ins = self.reaches(live, &x, Role::Write);
+                !self.nodes[j].perm.forks().keys.is_empty() && self.all.iter().any(|r| matches!(&r.body, Body::Next(s) if s.actor == f && matches!(s.gives, Gives::Keys(k) if own.iter().any(|o| o.write == k.write))) && !ins.contains(&person(r.who)))
+            };
+            let left: Vec<usize> = judges.iter().copied().filter(|&j| astray(j)).collect();
+            if !left.is_empty() {
+                out.insert("(kept) one goes by a rival that somebody out made".into());
+            }
+            let judges: Vec<usize> = judges.into_iter().filter(|j| !left.contains(j)).collect();
             for l in LEVELS {
                 let who = inn(l);
                 for &p in &who {
@@ -820,7 +833,7 @@ impl Net {
     /// Whether what a hostile party made up counts at `p`.
     pub fn made_up_counts(&self, p: usize, i: usize) -> bool {
         let Body::On(c) = &self.all[i].body else { return false };
-        (0..c.parts.len() as u32).any(|k| { let id = WriteId(c.id, k); self.nodes[p].perm.content(&id) == Some(Content::Valid) || self.nodes[p].perm.applies(&id) == Some(true) })
+        self.levels(p).contains_key(&self.all[i].on) && (0..c.parts.len() as u32).any(|k| { let id = WriteId(c.id, k); self.nodes[p].perm.content(&id) == Some(Content::Valid) || self.nodes[p].perm.applies(&id) == Some(true) })
     }
 
     pub fn successions(&self) -> usize {

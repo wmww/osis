@@ -194,7 +194,7 @@ impl<S: Store + Clone> Perm<S> {
         let mut ch = self.finish(&was.0, &was.1, moved, taken);
         // a word whose own author moved may speak otherwise for content
         let words = signed.actors.iter().flat_map(|f| self.parts.by_author.of(f).iter().copied().collect::<Vec<_>>()).filter(|&s| self.parts.it(s).speaks());
-        ch.named.extend(words.flat_map(|s| self.parts.spoken(s).into_iter().chain(self.parts.it(s).list.iter().flat_map(|l| l.commits().to_vec())).collect::<Vec<_>>()));
+        ch.named.extend(words.flat_map(|s| self.parts.told_by(s)).collect::<Vec<_>>());
         ch.signed = signed.keys;
         ch
     }
@@ -209,7 +209,7 @@ impl<S: Store + Clone> Perm<S> {
         }
         self.parts.sign_again(&moved.actors, &commits);
         let mut ch = self.turn(&was, moved, content::Taken::default());
-        ch.named.extend(commits.iter().flat_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter()).filter_map(|&s| self.parts.it(s).list.as_ref()).flat_map(|l| l.commits().iter().copied()));
+        ch.named.extend(commits.iter().flat_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter()).flat_map(|&s| self.parts.told_by(s)));
         ch.parts.extend(commits.iter().flat_map(|c| self.facts.of_commit(c)));
         ch
     }
@@ -447,7 +447,7 @@ impl<S: Store + Clone> Perm<S> {
         // a purge request reads the words of what rests on a grant that moved
         for e in ch.grants.keys().filter_map(|g| self.parts.grant(&g.0, &g.1)) {
             let on = self.parts.ed(e).resting.iter().filter(|x| self.parts.it(x.1).speaks());
-            ch.named.extend(on.flat_map(|x| self.parts.spoken(x.1)));
+            ch.named.extend(on.flat_map(|x| self.parts.told_by(x.1)));
         }
         // a list naming a snapshot names what it carries: of a list that came or went, and of a snapshot that came, went or changed while a list names it (one held,
         // or one that went with it)
