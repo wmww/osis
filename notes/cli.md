@@ -10,20 +10,17 @@ Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The valu
   - It tries once. Whoever holds the lock may be an app that serves no socket, and retrying would make every such call wait.
   - `--timeout` does not cover reaching the daemon, so a loaded machine never turns a command into "in use".
   - `inspect`, `serve`, `init` and `pair join` cannot run this way.
-- **Network**: a command that talks to other nodes opens the store with sync on. Others stay local, and what they wrote goes out with the next networked one. One with sync on is on the LAN too (`--no-lan` keeps it off): whoever it waits for may be reachable only there. `--dial ADDR` adds an address for that run.
+- **Network**: a command that talks to other nodes opens the store with sync on. Others stay local, and what they wrote goes out with the next networked one. One with sync on is on the LAN too (`--no-lan` keeps it off). `--dial ADDR` adds an address for that run.
 - **Closing**: every command ends with `Osis::close`, which waits until the store is free.
-- **Futures**: a command that waits on other nodes races `--timeout`, 30 s by default, and exits 6. `--timeout 0` means no limit. A link that could not be checked in time says trying again is safe, since nothing says it is bad.
+- **Futures**: a command that waits on other nodes races `--timeout`, 30 s by default, and exits 6. `--timeout 0` means no limit.
 - **Delivering commands**: a grant waits until what it wrote is held by a node that may hold the thing. Output comes first. On timeout the write is still durable and goes out later.
   - A link waits for nobody: it gives a role to no one yet, and waiting could never say anything true about it.
   - A revoke or a leave gives nobody anything, so it waits for nothing.
-  - A grant to an actor whose nodes do not yet hold the thing runs to the timeout.
-  - `sync` is the same wait by itself.
 - **Streaming** (`watch`, the `--follow` forms, `serve`): runs until `--count` changes, `--timeout` or a signal. The first signal closes the store cleanly and exits 0.
 - **`serve`**: prints its listening addresses, then its socket's URL once it takes clients. A script waits for that line: a command run sooner opens the store itself, and the daemon fails to start. A closed stdout does not end it.
 - **Named keys**: with a registered schema, values print and parse by name and writes are checked. `--raw` shows and takes the stored, numbered form.
 - **Paths**: without a schema `[n]` is a map key when writing, and is refused where the saved value is a list. It never silently writes a map over a list.
 - **`write` scripts**: one script is one commit. A line's token is one value. `create --as NAME` makes `$NAME` usable after it.
-- **`edit`**: the value goes to a new private temp file, removed whatever the editor does.
 - **Pairing** is two lines the user carries between nodes. Both commands stay until the new node's dial entry is on the account and at the offering node (the last act of pairing), so neither leaves the other without its one source, and an offer whose node never came adds no node.
 - **Thin client**: `--node ADDR --client-secret FILE`, with no store. It must name an admin when creating (`create --admin G`).
 - **`-v`** prints the node's notifications to stderr while a networked command runs.
@@ -73,6 +70,3 @@ Every non-zero exit prints why on stderr, absent on `get` included (`error: abse
 
 ## Tests
 `tests/it/syntax.rs` holds the round trips as properties. `tests/it/cli.rs` runs commands in process, through `osis_cli::run` with a store given.
-
-## Not built
-Running through an app that holds the store (only `serve` listens), keystroke sessions, shell completion, colour, names beyond `me` and `node`.

@@ -18,7 +18,6 @@ actually_do_y  placeholder
 x_or_y  placeholder
 
 
-HostAddr  rejected: notes/api-design.md
 
 HANDSHAKE_TIMEOUT  removed
 CLOSE_WAIT  removed
