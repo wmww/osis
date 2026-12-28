@@ -368,7 +368,7 @@ impl Reader<'_> {
     /// `ReadOnly::actors`.
     pub(crate) fn actors(&mut self, thing: Tid) -> Result<std::collections::BTreeSet<Tid>> {
         self.pending(thing)?;
-        Ok(if self.hidden(thing) { Default::default() } else { self.e.actors_of(&thing) })
+        Ok(if self.shows_grants(thing) { self.e.actors_of(&thing) } else { Default::default() })
     }
 
     /// The grants on `thing`, shown only to a reader of it (`shows_grants`).

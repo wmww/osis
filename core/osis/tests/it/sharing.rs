@@ -549,23 +549,17 @@ fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
 }
 
 #[test]
-fn zz_probe() {
-    let (a, b, _) = shared();
-    let t = a.commit_with(|w| { let t = w.create_held()?; w.at(t, osis::core::RETENTION).set(&day_default())?; Ok(t) }).unwrap();
-    let why = |d: &osis::Osis| d.engine(|e| { let c = e.commit_ids().into_iter().filter(|c| e.header(c).unwrap().aspects.iter().any(|x| x.tid == t)).collect::<Vec<_>>(); (e.why_role(&t), c.iter().map(|c| e.describe_commit(c)).collect::<Vec<_>>()) });
-    eprintln!("a {:#?}", why(&a));
-    eprintln!("{:?}", a.commit_with(|w| w.at(t, untyped("t:x.0")).set(&s("x"))));
-    deliver(&a, &b);
-    eprintln!("b {:#?}", why(&b));
-}
-#[test]
-fn zz_leave() {
+fn zz_list() {
     let a = db(1);
-    let t = a.commit_with(|w| w.create_held()).unwrap();
-    let (k, _) = a.add_client(a.node(), None).unwrap();
-    a.grant(t, k, Role::Read, Default::default()).unwrap();
-    eprintln!("{:?}", a.engine(|e| (e.why_role(&t), e.may_revoke(&t, k))));
-    eprintln!("{:?}", a.set_role(t, k, None, Default::default()));
-    a.grant(t, k, Role::Read, Default::default()).unwrap();
-    eprintln!("{:?}", a.engine(|e| e.lower(&t, &osis::internals::engine::flows::Lowering { actor: k, new: None, retain: None })));
+    let (_, f) = thing_and_actor(&a);
+    for by in [a.node(), f] {
+        for keep in [false, true] {
+            let t = a.commit_with(|w| { let t = w.create_held()?; if keep { w.at(t, osis::core::RETENTION).set(&day_default())?; } Ok(t) }).unwrap();
+            a.grant(t, by, Role::Admin, Default::default()).unwrap();
+            let mut w = a.write();
+            w.act_as(by).at(t, untyped("t:x.0")).set(&s("x")).unwrap();
+            w.commit().unwrap();
+            eprintln!("{} {keep} {}", by == f, a.writes(&osis::Scope::Thing(t), &Default::default()).unwrap().commits.len());
+        }
+    }
 }
