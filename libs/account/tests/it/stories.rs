@@ -65,6 +65,14 @@ fn write(db: &Osis, t: Tid, v: &str) {
     w.commit().unwrap();
 }
 
+/// `t` keeps every write, so what changed it last is told whatever was compacted.
+fn keep(db: &Osis, t: Tid) {
+    let entry = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
+    let mut w = db.write();
+    w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(entry), ..Default::default() }).unwrap();
+    w.commit().unwrap();
+}
+
 fn reads(db: &Osis, t: Tid) -> Option<String> {
     db.at(t, NAME).get().unwrap()
 }
@@ -91,6 +99,7 @@ fn world() -> World {
     net.run();
     let out = stranger(&net, 3, &c);
     let shared = make(&one, &account, "first");
+    keep(&one, shared);
     let link = one.make_link(shared, Role::Write, account.home(), Default::default()).unwrap();
     assert_eq!(drive(&net, out.db.redeem(&link, out.db.node())).unwrap(), shared);
     net.run();
@@ -103,6 +112,8 @@ fn world() -> World {
 fn an_outsider_sees_a_person_and_no_node() {
     let w = world();
     for (db, v) in [(&w.one, "by one"), (&w.two, "by two")] {
+        // (`changed` goes by the millisecond)
+        w.net.advance(1_000);
         write(db, w.shared, v);
         w.net.run();
         assert_eq!(reads(&w.out.db, w.shared).as_deref(), Some(v));
@@ -167,7 +178,7 @@ fn a_revoke_needs_only_the_revoker() {
 }
 
 // A blind store carries a thing between two nodes of an account that never meet: a write, then a revoke of a third node, and
-// what that one had written before. It reads nothing and sees the account's actor alone.
+// what that one had written before. It reads nothing and sees the person and no node.
 #[test]
 fn a_blind_store_carries_between_nodes_that_never_meet() {
     let c = clock();
@@ -179,13 +190,13 @@ fn a_blind_store_carries_between_nodes_that_never_meet() {
     let store = stranger(&net, 4, &c);
     let sn = store.db.node();
     let t = make(&one, &a, "first");
-    // it is met by a link to a thing of its own, then keeps the account's things
+    // it says where it is on a thing it writes, and keeps the person's things: not the account, whose grants would show it the nodes
     let door = make(&one, &a, "door");
-    let link = one.make_link(door, Role::Read, a.home(), Default::default()).unwrap();
+    let link = one.make_link(door, Role::Write, a.home(), Default::default()).unwrap();
     drive(&net, store.db.redeem(&link, sn)).unwrap();
     store.db.publish_dial_on(&[door]).unwrap();
     net.run();
-    for x in [a.thing(), a.home(), t] {
+    for x in [a.home(), t] {
         one.grant(x, sn, Role::Sync, GrantOpts::default()).unwrap();
         drive(&net, store.db.redeem(&one.locator(x).unwrap(), sn)).unwrap();
     }
@@ -208,6 +219,7 @@ fn a_blind_store_carries_between_nodes_that_never_meet() {
     a.revoke_node(&one, three.node(), SetRoleOpts::default()).unwrap();
     up(&[0, 3]);
     up(&[1, 3]);
+    for (n, d) in [("one", &one), ("two", &two), ("store", &store.db)] { osis::internals::with_engine(d, |e| for c in e.commit_ids() { let h = e.header(&c).unwrap(); if h.author() == a.actor() && h.aspects.iter().any(|x| x.tid == t || x.tid == a.actor()) { eprintln!("ZZ {n} {} {} {:?}", h.ts.wall_ms().0, e.describe_commit(&c).unwrap().chars().take(330).collect::<String>().replace(&t.to_string(), "T"), e.made_by(&c).len()); } }); }
     assert_eq!(reads(&two, t).as_deref(), Some("by the third"), "worded by the one who had it in time");
     write(&two, t, "by the second");
     up(&[1, 3]);
@@ -216,7 +228,8 @@ fn a_blind_store_carries_between_nodes_that_never_meet() {
     assert_eq!(store.db.role_on(t).unwrap(), Some(Role::Sync));
     assert_eq!(reads(&store.db, t), None);
     let texts = ["carried", "by the third", "by the second"].map(|s| (s.to_string(), s.as_bytes().to_vec()));
-    assert_eq!(found(&texts, &store, 3, &frames), Vec::<String>::new(), "it was given nothing it reads");
+    let names = [root(&one, "one"), root(&two, "two"), root(&three, "three"), vec![tid("the account", a.thing())], texts.to_vec()].concat();
+    assert_eq!(found(&names, &store, 3, &frames), Vec::<String>::new());
 }
 
 // A team of two people and an outsider: the outsider sees the team alone; the team's people know who wrote; one put out
@@ -240,11 +253,13 @@ fn an_outsider_sees_a_team_as_one() {
     w.hold(team.home(), doc).unwrap();
     w.at(doc, NAME).set(&"doc".to_string()).unwrap();
     w.commit().unwrap();
+    keep(&ann, doc);
     let out = stranger(&net, 3, &c);
     let link = ann.make_link(doc, Role::Read, team.home(), Default::default()).unwrap();
     drive(&net, out.db.redeem(&link, out.db.node())).unwrap();
     net.run();
     for (db, acc, v) in [(&ann, &aa, "by Ann"), (&ben, &ab, "by Ben")] {
+        net.advance(1_000);
         write(db, doc, v);
         net.run();
         assert_eq!(reads(&out.db, doc).as_deref(), Some(v));
@@ -319,3 +334,4 @@ fn two_accounts_on_one_node_are_met_apart() {
     let names = [root(&db, "the node"), vec![tid("the first account", first.thing()), tid("the second account", second.thing())]].concat();
     assert_eq!(found(&names, &peer, 2, &frames), Vec::<String>::new());
 }
+

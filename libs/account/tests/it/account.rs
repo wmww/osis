@@ -283,7 +283,7 @@ fn a_revoked_node_acts_for_no_account() {
     let store = o.store.clone();
     let b = crate::join(&net, db, a, o);
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
-    // a client of b's (its thing b's node root's, so it outlives the revoke) reads as b
+    // a client of b's, kept on its node root, so it outlives the revoke
     let (_, secret) = b.add_client(b.node(), None).unwrap();
     let client = |net: &ManualNet, b: &Osis| {
         let addr = b.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
@@ -294,14 +294,15 @@ fn a_revoked_node_acts_for_no_account() {
     };
     let cl = client(&net, &b);
     assert_eq!(Account::of(&b).unwrap(), Some(*a));
-    assert_eq!(Account::of(&cl).unwrap(), Some(*a), "at its client");
+    assert_eq!(cl.settings_thing().unwrap(), Some(a.thing()), "at its client");
+    assert_eq!(Account::of(&cl).unwrap(), None, "of which it reads nothing");
     let bn = b.node();
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
     a.revoke_node(db, b.node(), SetRoleOpts::default()).unwrap();
     // b learns its revoke from db (neither waits on A synced: it is b's no more)
     net.run();
     assert_eq!(Account::of(&b).unwrap(), None, "revoked");
-    assert_eq!(Account::of(&cl).unwrap(), None, "at its client");
+    assert_eq!(cl.settings_thing().unwrap(), None, "at its client");
     assert!(matches!(cl.close().unwrap(), osis::Close::Closed));
     assert!(matches!(b.close().unwrap(), osis::Close::Closed), "closed for the restart");
     // reopened on a net of its own: the closed node's place on `net` keeps its key
@@ -310,7 +311,7 @@ fn a_revoked_node_acts_for_no_account() {
     o.store = store;
     let b = osis::internals::open(o).unwrap();
     assert_eq!(Account::of(&b).unwrap(), None, "after a restart");
-    assert_eq!(Account::of(&client(&net, &b)).unwrap(), None, "at its client after a restart");
+    assert_eq!(client(&net, &b).settings_thing().unwrap(), None, "at its client after a restart");
     let mine = Account::make(&b).unwrap();
     assert_ne!(mine, *a);
     assert_eq!(Account::of(&b).unwrap(), Some(mine));
