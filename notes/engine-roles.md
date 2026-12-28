@@ -14,7 +14,7 @@ Rules: spec/permissions.md, spec/keys.md; why: notes/keys.md, notes/permissions.
 - `keys/seeds.rs`: the actors of things, their seeds, whom the node is and signs as, which keys are due, who made a commit.
 
 ## Reading
-- **What hides is opened once** (`seeds::open`): a part's bytes are read again only for a seed or name this node lacks that may open now (`State::may_give`). What is asked of actors by many (`actors_of`, `names`, `seals_of`, `maker_in`) are rows, so a grant moves only the readers whose answer it changes.
+- **What hides is opened once** (`seeds::open`): a part's bytes are read again only for a seed or name this node lacks that may open now (`State::may_give`). What is asked of actors by many (`actors_of`, `names`, `seals_of`, `inner_author_in`) are rows, so a grant moves only the readers whose answer it changes.
 - **Every function that reads keys takes a side or none**, so a blind store and a reader use the same rules (notes/forks.md, Blind stores).
 - **A seal is opened whatever its commit's verdict**, for reading alone, and once: what it gave or failed to give is kept.
 - A judgement about when a rotation is due never reads the clock.

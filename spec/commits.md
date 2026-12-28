@@ -29,9 +29,9 @@ Encoding: spec/wire.md §4.
   - for a role commit, its basis and what it holds beside it (§2), what its words are against (spec/actors.md §5), the keys it supersedes (spec/keys.md §1), and the actors whose revoke in it says retain (spec/permissions.md §2.2);
   - for a lowering by an explicit write, or a vouch, its list (spec/validity.md §1.7);
   - for a snapshot, the own-cover mark (spec/validity.md §1.7 Own cover);
-  - the hash of its **maker** (below), where it has one.
-- **Commit ID** = BLAKE3 of the canonical header. Beside the header go, in every copy and no part of the ID, one signature over the ID by each key the header names (spec/crypto.md §2), and the maker.
-- **Maker**: who wrote it, for those behind its author (spec/actors.md §6): the actor by which the writer has its role on the thing behind the author, that actor's signatures, and in turn its own maker; sealed under a read key of that thing (spec/wire.md §4 Maker). A writer whose author has a thing behind it MUST add it. Its signatures cover the header and its lists, and the header its bytes, so nobody can take it out or put another in its place.
+  - the hash of its **inner author** (below), where it has one.
+- **Commit ID** = BLAKE3 of the canonical header. Beside the header go, in every copy and no part of the ID, one signature over the ID by each key the header names (spec/crypto.md §2), and the inner author.
+- **Inner author**: who wrote it, for those behind its author (spec/actors.md §6): the actor by which the writer has its role on the thing behind the author, that actor's signatures, and in turn its own inner author; sealed under a read key of that thing (spec/wire.md §4 Inner author). A writer whose author has a thing behind it MUST add it. Its signatures cover the header and its lists, and the header its bytes, so nobody can take it out or put another in its place.
 - **Delta** bytes: spec/crdt.md §3. **Delta hash** = `kdf("delta", dedup secret of tid, delta bytes)` (spec/crypto.md §5).
 - The **header lists** (the aspect list, the purge list and a lowering's list) are each inline, or a link to a chunk tree of their canonical bytes when above `CHUNK_THRESHOLD` (spec/data-model.md §6). Those blobs go under every unit the commit's blob goes under (spec/sync-judgement.md §1). Until they have come the lists are not **resolved**.
 - **Size**: a writer refuses a commit
@@ -83,7 +83,7 @@ A commit's writes take dots in one of two forms.
 ### Judged alone
 What is **bad input** is dropped, and nothing marks it: it is judged again if it comes again.
 - **The commit** is bad input, in every copy, where its header has a fault. **A blob** of it is, alone, where:
-  - a signature does not verify, there is not one for each key the header names, or its maker's bytes are not those whose hash the header holds;
+  - a signature does not verify, there is not one for each key the header names, or its inner author's bytes are not those whose hash the header holds;
   - its clear prefix disagrees with the header: its class, or the expiry of the deltas it lists (spec/wire.md §5), once the header's lists are resolved;
   - it lacks a part a role commit is held whole with (§2 Held whole), or holds a bad one;
   - it holds parts, and none of them is a delta of the commit that is good or waits.

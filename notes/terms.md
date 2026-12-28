@@ -16,7 +16,7 @@ vision/ defines the concepts, and its words are the words. spec/overview.md, Glo
 
 ## What the project adds
 - **Key set**: an actor's keys, one for each of the levels admin, write and read. A **succession** replaces them. What an actor shows of itself is its **key unit**: its creation record and its successions (spec/actors.md).
-- **Author**: the actor a commit is by. It is **signed** with a key of that actor. Who wrote it behind the author is told to those with a role there alone.
+- **Author**: the actor a commit is by. It is **signed** with a key of that actor. Its **inner author** is who wrote it one step behind the author: the actor by which the writer has its role on the thing whose actor the author is, told to those with a role there alone (spec/actors.md §6).
 - Who did it, each by its own word: a key's **rotator**, a link's **sharer**, a fire's **sender**, an app's **developer**. Who acts against the rules is a **hostile** writer, reader or peer.
 - **Lowering**: a write lowering or revoking another actor's grant. Its **list** names the commits its writer had received (spec/validity.md §1.7).
 - A seal that is only absent is **missing**.
@@ -34,7 +34,7 @@ Of the apps and libraries, not of core or the spec:
 
 ## API words
 The `osis` API has one word per concept (notes/api-design.md):
-- A link's **keeper**: the thing it is kept on, whose readers may list it and hand it on; its **joiners** each have a grant of their own. The **holder** of what is redeemed: the thing whose `holds.0` holds it.
+- A link is **kept on** a thing, whose readers may list it and hand it on; its **joiners** each have a grant of their own. What is redeemed is **held from** a thing: the one whose `holds.0` holds it.
 - **Known**: an actor whose key unit is held here, without which it is granted nothing (spec/permissions.md §2.4).
 - A **client's actor** (`Client::actor`): whom the node acts as for the client in a **client session**. A **main session** (the node's unix socket) acts as **the node itself**.
 - `act_as`: the actor a write is by.

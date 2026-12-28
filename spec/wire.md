@@ -77,16 +77,16 @@ Not format constants. A value marked recommended is advice.
 
 ## 4. Commits
 ```
-Header    := [version, author, [key_id+], kind, ts, form, aspects, purge, undoes, list, ephemeral, maker, flags?]
+Header    := [version, author, [key_id+], kind, ts, form, aspects, purge, undoes, list, ephemeral, inner_author, flags?]
 ThingParts := [tid, Role?, Aspect+]         ; a thing written: what a role commit says of keys and earlier ones, and the thing's aspects, each its seven items in turn
 Role      := [[commit_id*], [commit_id*], [key_id*], [commit_id*], [actor*]]   ; its basis; what its words are against; the keys it supersedes; what it holds beside its basis; the actors whose revoke in it says retain
 Aspect    := ak, lo, hi, by, expires, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, ts, source]
-CommitBlobPlaintext := [Header, [sig+], Opt(bytes), [Section*]]   ; the bytes: its maker, sealed
+CommitBlobPlaintext := [Header, [sig+], Opt(bytes), [Section*]]   ; the bytes: its inner author, sealed
 Section   := [[ai+], Opt(key_id), nonce, ciphertext]
 Part      := [ai, delta]
 OpenedCommit := [Header, [sig+], Opt(bytes), [Part*]]
-Maker     := [actor, [key_id+], [sig+], Opt(bytes)]               ; the bytes: the next maker in, sealed
+InnerAuthor := [actor, [key_id+], [sig+], Opt(bytes)]             ; the bytes: the next one in, sealed
 ```
 
 ### Header fields
@@ -112,21 +112,21 @@ By position. A header breaking a rule given here is bad input, as is one with a 
 10. `ephemeral`: `Opt(uint)`, the ephemeral marker (spec/commits.md §2): 0 an ephemeral commit, 1 a relay-only one.
     - Either has `kind` 2 and `form` 0, or `kind` 0; no `purge`, no list by link, no `created.0` aspect; and every aspect's purge-by is `writer`.
     - A relay-only commit is of `kind` 2, with no `undoes` and no aspect with an `expires`; a delta of it linking a page is bad input.
-11. `maker`: `Opt(hash)`, BLAKE3 of the bytes of its maker as they stand beside the signatures (Maker, below); none where there are none.
+11. `inner_author`: `Opt(hash)`, BLAKE3 of the bytes of its inner author as they stand beside the signatures (Inner author, below); none where there are none.
 12. `flags`: uint, present only when nonzero, always last. Bit 0, own cover: its writer's own cover at a lowering (spec/validity.md §1.7 Own cover), only with `kind` 2 and no `ephemeral`. Other bits are reserved and MUST be zero.
 
 - **Inline or link**: `aspects`, `purge` and `list` are each inline iff their canonical encoding is at most `CHUNK_THRESHOLD` bytes. Otherwise the position holds a LINK value (`Opt(LINK)` for `list`) to a chunk tree (§6) of that encoding, of at most `MAX_LIST_BYTES`. Its content hashes are keyed by the header's **list key** `kdf("header list", dedup secret of the header's author, skeleton)`, the **skeleton** being the header's canonical bytes with each position that goes by link holding `[]`. A decoder rejects an inline list above the threshold and a link to one at or below it.
 - **Commit ID** = BLAKE3(canonical bytes of `Header`), and the digest of its signatures under `"osis v1 commit"`.
 
-### Maker
-Who wrote a commit, one step in at a time (spec/actors.md §6, spec/commits.md §1 Maker).
-- Its **maker digest** D is BLAKE3 of canonical `[S, [hash*]]`: S the skeleton with `maker` holding `[]` too, and per list that goes by link, in the order of the header's positions, the BLAKE3 of its canonical encoding. It is known once the lists are resolved.
-- A `Maker` names the actor by which the writer has its role on the thing behind the author, or behind the actor of the `Maker` it stands in. Its signatures are under `"osis v1 commit maker"`, digest BLAKE3(canonical `[D, actor, [key_id+]]`).
-- Its canonical bytes P are sealed as `nonce (16) || AEAD` under a read key of that thing (spec/crypto.md §4 Maker), the plaintext `P || 0x80 || 0x00*` of the least power of two in length that holds it. Any other padding is bad input. It is made from the innermost out.
-- One that does not open to a `Maker`, or whose signatures do not verify, is by nobody (spec/actors.md §6), and no fault of the commit.
+### Inner author
+Who wrote a commit, one step in at a time (spec/actors.md §6, spec/commits.md §1 Inner author).
+- Its **inner digest** D is BLAKE3 of canonical `[S, [hash*]]`: S the skeleton with `inner_author` holding `[]` too, and per list that goes by link, in the order of the header's positions, the BLAKE3 of its canonical encoding. It is known once the lists are resolved.
+- An `InnerAuthor` names the actor by which the writer has its role on the thing behind the author, or behind the actor of the `InnerAuthor` it stands in. Its signatures are under `"osis v1 commit inner author"`, digest BLAKE3(canonical `[D, actor, [key_id+]]`).
+- Its canonical bytes P are sealed as `nonce (16) || AEAD` under a read key of that thing (spec/crypto.md §4 Inner author), the plaintext `P || 0x80 || 0x00*` of the least power of two in length that holds it. Any other padding is bad input. It is made from the innermost out.
+- One that does not open to an `InnerAuthor`, or whose signatures do not verify, is by nobody (spec/actors.md §6), and no fault of the commit.
 
 ### Commit blobs
-A commit blob's plaintext is `CommitBlobPlaintext`: the header, its signatures and maker, and the commit's deltas that end at one time (spec/sync-judgement.md §1 Bodies). Its class and expiry: §5.
+A commit blob's plaintext is `CommitBlobPlaintext`: the header, its signatures and inner author, and the commit's deltas that end at one time (spec/sync-judgement.md §1 Bodies). Its class and expiry: §5.
 - A **`Section`** holds the parts of one thing (spec/crypto.md §4 Section):
   - `[ai+]`: the indices of its parts, ascending, distinct;
   - `Opt(key_id)`: the ID of the thing's read key it is sealed under, none where it is sealed under the blob key (a copy's section and a role commit's; a section without one in any other blob is bad input);
@@ -195,7 +195,7 @@ The pages of an element array, field map or root table (spec/crdt.md §8).
   - in `actor.0`, `actor_names = map<weak, blob>`: actors of the thing, each with the 32 bytes that open the `of` of its creation record to this thing. One that they do not open is as absent. The part needs admin;
   - in `seeds.0`, `seeds = struct { seals 0: map<seed_id, seed_seal>, earlier 1: map<seed_name, blob> }`, `seed_id = struct { of 0: weak, key 1: actor's key_id, to 2: weak }`, `seed_seal = struct { keys 0: set<actor's key_id>, sealed 1: sealed }`, `seed_name = struct { of 0: weak, key 1: actor's key_id }`. A seal is of the seed of key `key` of actor `of`, to the keys `keys` of actor `to`; `earlier` holds seeds themselves, 32 bytes. The part needs read, and a seal in it the role on the thing of the level its key has in the set it came with (spec/actors.md §1); one by an author without it is as absent.
 - **`succession.0`** (spec/actors.md §2): `struct { admin 0: option<actor_key>, write 1: option<actor_key>, read 2: option<actor_key>, told 3: option<blob> }`. What it gives: with `admin`, a whole set, as a `key_set`'s; with `write` and no `admin`, those for write and read, `read` left out being that for write; with neither, none. `read` alone, or one key twice, is bad input.
-  - `told` is what those behind the actor alone open (spec/crypto.md §4 Told): `nonce (16) || AEAD`, its plaintext padded as a maker's (§4 Maker) but to the least of 64 KiB, 256 KiB, 1 MiB and 4 MiB that holds it, of canonical `succession_told = struct { seeds 0: seeds, commits 1: list<blob>, lacking 2: set<commit_id> }`: the new seeds as sealed on the thing behind the actor, and its causes (spec/actors.md §7), each an `OpenedCommit` (§4). A cause that would not fit beside the rest, or with a header list that goes by link, is left out, and `lacking` names it. Seals that do not fit even so go in `seeds.0` alone.
+  - `told` is what those behind the actor alone open (spec/crypto.md §4 Told): `nonce (16) || AEAD`, its plaintext padded as an inner author's (§4 Inner author) but to the least of 64 KiB, 256 KiB, 1 MiB and 4 MiB that holds it, of canonical `succession_told = struct { seeds 0: seeds, commits 1: list<blob>, lacking 2: set<commit_id> }`: the new seeds as sealed on the thing behind the actor, and its causes (spec/actors.md §7), each an `OpenedCommit` (§4). A cause that would not fit beside the rest, or with a header list that goes by link, is left out, and `lacking` names it. Seals that do not fit even so go in `seeds.0` alone.
 - `suite` fields and suite bytes are 1, the only suite.
 
 ## 8. Units
@@ -331,7 +331,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 15 | redo target | `[scope] -> Opt(commit)` |
   | 16 | listing | `[address, query] -> [[commit*], more]`, address `[0, scope]` a scope's writes, `[1, tid, ak]` a signal's fires, `[2, tid, ak, commit id]` a fire's versions; query `[from, Opt(limit), [author*], [kind*], Opt(in_effect)]`, from `[0]` newest, `[1]` oldest, `[2, position]` before, `[3, position]` after; kind 0 content, 1 revert, 2 role, 3 snapshot; at most what fits `max_reply`, `more` set when cut |
   | 17 | listed commit | `[address, commit id] -> Opt(commit)` |
-  | 18 | make link | `[tid, role, keeper, Opt(until), single_use] -> link text`, the link kept on `keeper` (spec/links.md §1); main only |
+  | 18 | make link | `[tid, role, kept_on, Opt(until), single_use] -> link text`, the link kept on the thing `kept_on` (spec/links.md §1); main only |
   | 19 | settle | `[] -> []`, after every Notify for changes before it |
   | 20 | now | `[] -> wall ms` |
   | 21 | status | `[] -> [connected, [[tid, state, not_taking, [tid*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's thing only the things it may read, `connected` the connections with one of them open |
@@ -349,12 +349,12 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 40 | rotate peer address | `[] -> []`; main only |
   | 41 | forks | `[] -> [[fork*], left out]`, a fork its takings (spec/validity.md §5.2), each `[commit id, thing, author, took, stands, [[actor, role]*]]`, took `[0, actor]` for a lowering or a hidden grant write of that actor, `[1]` for a succession, `thing` then the actor whose keys it replaces, the last list who would hold a grant on the thing were it chosen; main only |
   | 42 | choose side | `[commit id, took] -> []`, a taking of a fork; main only |
-  | 43 | add client | `[keeper, Opt(until)] -> [actor, secret]`; main only |
+  | 43 | add client | `[kept_on, Opt(until)] -> [actor, secret]`; main only |
   | 44 | clients | `[] -> [[actor, Opt(until)]*]`; main only |
   | 45 | remove client | `[actor] -> bool`; main only |
   | 46 | rotate client secret | `[actor] -> secret`; main only |
   | 27 | wait synced | `[scope] -> []`, scope `[0]` all, `[1, tid]` a thing; waits; main only |
-  | 29 | redeem | `[link text, holder] -> tid`; waits; main only |
+  | 29 | redeem | `[link text, held_from] -> tid`; waits; main only |
   | 33 | wait known | `[tid] -> []`, once the thing can be granted a role (spec/permissions.md §2.4); waits; main only |
 
   A row that waits is a Sub with filter 5, never a Call (a Call naming one is code 11).

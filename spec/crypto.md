@@ -7,7 +7,7 @@
 - **Readers**: a reader learns only what it may read. Sharing one thing reveals no value of another; the things one commit writes show each other's readers that they were written together.
 - **Nothing guessable**: nothing on the wire derives from plaintext that could be guessed. Nothing a node retains once it has dropped purged content lets anyone, a reader included, confirm a guess of it, however low its entropy.
 - **Grants**: who holds roles on a thing, and its key records, are readable by every node that holds them: honest nodes hand them only to parties the grants name (spec/sync-opens.md §3), and the transport hides them on the way.
-- **Actors**: an actor shows its keys and what replaced them, and nothing else. Which thing it acts for, and who acts as it, only the readers of that thing learn: from its grants, from its hidden values, and from who made each commit (§4). Anyone else learns the size of these alone, that of a commit's maker to the next power of two, so about how many steps behind the author its writer stands, and that of what a succession tells in four sizes (§4 Told).
+- **Actors**: an actor shows its keys and what replaced them, and nothing else. Which thing it acts for, and who acts as it, only the readers of that thing learn: from its grants, from its hidden values, and from who made each commit (§4). Anyone else learns the size of these alone, that of a commit's inner author to the next power of two, so about how many steps behind the author its writer stands, and that of what a succession tells in four sizes (§4 Told).
 - **Secrets travel sealed**: no secret passes where a node without the keys meant to open it could read it. Secrets and signatures resist a quantum attacker.
 - **Deleted stays deleted**: where the platform offers erasable key storage, a node that deleted honestly and is compromised later yields nothing of what it deleted; elsewhere, deleted data is unrecoverable through the platform's own storage. Purged content leaves another unit's stores once a writer of that unit's thing syncs with them (spec/history.md, Prompt).
 
@@ -32,7 +32,7 @@ The message is a 32-byte digest, the BLAKE3 of the signed canonical bytes, and t
 | domain | digest |
 |---|---|
 | `"osis v1 commit"` | spec/wire.md §4 |
-| `"osis v1 commit maker"` | spec/wire.md §4 Maker |
+| `"osis v1 commit inner author"` | spec/wire.md §4 Inner author |
 | `"osis v1 stamp"` | spec/wire.md §9 (spec/sync-store.md §4) |
 | `"osis v1 delete"` | spec/wire.md §9 (spec/sync-store.md §4) |
 | `"osis v1 connection proof"` | spec/wire.md §11.2 Prove (spec/sync-opens.md §2) |
@@ -53,7 +53,7 @@ A tid as input is its 24 bytes.
 - **Wrap** (per unit, per blob): gives the blob's key to who may open it there, with the blob's suite and order. It is **sealed**, under `kdf("wrap", s)`, s a read key of the unit's thing or the roles secret of one, or **open**, in the clear. Which blob goes under which: spec/sync-store.md §2 Wraps. Bytes: spec/wire.md §5.
 - **Order**, in a wrap: 0 for a role commit, and for a commit with a purge request or a part on `created.0` or `retention^.0`, else the commit's `ts`. It is read only to order a node's first sync (spec/sync-streams.md §5), and a wrong one changes nothing else.
 - **Section** (per thing, inside a commit blob): the commit's parts on the thing, sealed under `kdf("section", k, commit ID || nonce)`, k a read key of the thing and nonce 16 fresh random bytes, the key's ID and the nonce in the clear beside it. In a copy (spec/sync-judgement.md §2) and in a role commit, k is the blob key, so the blob's wraps alone gate it. Bytes: spec/wire.md §4.
-- **Maker** (per commit, beside its signatures): who wrote it, told to those behind its author (spec/wire.md §4 Maker). `nonce || AEAD` under `kdf("maker", k, nonce)`, k a current read key of the thing behind the author, nonce 16 fresh random bytes, the AEAD nonce 0, the AD the commit's maker digest. Its length is that of its padding, a power of two, and it names no key: a reader of that thing tries those it holds.
+- **Inner author** (per commit, beside its signatures): who wrote it, told to those behind its author (spec/wire.md §4 Inner author). `nonce || AEAD` under `kdf("inner author", k, nonce)`, k a current read key of the thing behind the author, nonce 16 fresh random bytes, the AEAD nonce 0, the AD the commit's inner digest. Its length is that of its padding, a power of two, and it names no key: a reader of that thing tries those it holds.
 - **Told** (in a succession of actor F, spec/wire.md §7): the same under `kdf("told", k, nonce)`, k a read key of the thing behind F, the AD F's tid, and padded to 64 KiB, 256 KiB, 1 MiB or 4 MiB. What its size still tells: about how many are behind F and how large the causes are, by which of the four it is; the least holds some 15 actors that have all three seeds.
 - **Hidden value** (in a role part of thing X, spec/wire.md §7): what X's grants do not show to a node that keeps it in a blind store. `nonce || AEAD` under `kdf("hidden", k, nonce)`, k a read key of X, whose ID stands beside it, nonce 16 fresh random bytes, the AEAD nonce 0, the AD canonical `[tid, ak, key ID]`.
 

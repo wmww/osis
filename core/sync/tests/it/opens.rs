@@ -35,11 +35,11 @@ fn name(n: usize, actor: Tid) -> Name {
     osis_base::hash::hash(&[&[n as u8][..], actor.as_bytes()].concat())
 }
 
-/// A proof of `actor` by its keys after `epoch` successions; nothing here checks what it is over.
-fn proof(actor: Tid, epoch: u8) -> Proof {
+/// A proof of `actor` by its keys `after` so many successions; nothing here checks what it is over.
+fn proof(actor: Tid, after: u8) -> Proof {
     static MADE: std::sync::Mutex<BTreeMap<(Tid, u8), Proof>> = std::sync::Mutex::new(BTreeMap::new());
-    MADE.lock().unwrap().entry((actor, epoch)).or_insert_with(|| {
-        let mut seed = [epoch; 32];
+    MADE.lock().unwrap().entry((actor, after)).or_insert_with(|| {
+        let mut seed = [after; 32];
         seed[..24].copy_from_slice(actor.as_bytes());
         let s = ActingKeys::new(actor, [ActorSecret::from_seed(&Secret32::from_bytes(seed))]).unwrap();
         Proof::sign(&s, false, &[0; 32], &[0; 32], &mut SeededRng::from_u64(0)).unwrap()
@@ -58,7 +58,7 @@ struct Facts {
     kept: BTreeSet<Tid>,
     /// The own actor of each thing that has one, and how often the keys of each were replaced, as held here.
     own: BTreeMap<Tid, Tid>,
-    epochs: BTreeMap<Tid, u8>,
+    succeeded: BTreeMap<Tid, u8>,
     /// Whom it shows whoever it dials, where not its node root; `true`: a link's actor.
     asks: Option<(Tid, bool)>,
     seeks: BTreeMap<ConnId, Name>,
@@ -76,7 +76,7 @@ struct Was {
 
 impl Facts {
     fn new(me: usize) -> Facts {
-        Facts { me, rng: SeededRng::from_u64(me as u64), strongs: BTreeSet::new(), writes: BTreeMap::new(), kept: BTreeSet::new(), own: BTreeMap::new(), epochs: BTreeMap::new(), asks: None, seeks: BTreeMap::new(), shown: BTreeMap::new(), was: Was::default() }
+        Facts { me, rng: SeededRng::from_u64(me as u64), strongs: BTreeSet::new(), writes: BTreeMap::new(), kept: BTreeSet::new(), own: BTreeMap::new(), succeeded: BTreeMap::new(), asks: None, seeks: BTreeMap::new(), shown: BTreeMap::new(), was: Was::default() }
     }
 
     fn grants(&self, x: &Tid) -> BTreeMap<Tid, (u8, Option<Role>)> {
@@ -115,14 +115,14 @@ impl Facts {
     }
 
     fn see(&self, x: &Shown) -> Seen {
-        let epoch = |a: &Tid| self.epochs.get(a).copied().unwrap_or(0);
-        let stands = x.record || x.claims.iter().any(|c| c.proof.by == proof(c.proof.by.actor, epoch(&c.proof.by.actor)).by);
+        let after = |a: &Tid| self.succeeded.get(a).copied().unwrap_or(0);
+        let stands = x.record || x.claims.iter().any(|c| c.proof.by == proof(c.proof.by.actor, after(&c.proof.by.actor)).by);
         let sides = match (x.own, x.peer.filter(|_| stands)) {
             (Some(own), Some(peer)) => self.sides(own, peer),
             (Some(own), None) => Sides { own: [(By::Tid(own), Role::Admin)].into(), peer: [(By::Tid(Tid::PUBLIC), Role::Admin)].into() },
             _ => Sides::default(),
         };
-        Seen { sides: sides.into(), stands, forged: false, signs: x.own.filter(|_| !x.record).map(|a| proof(a, epoch(&a)).by) }
+        Seen { sides: sides.into(), stands, forged: false, signs: x.own.filter(|_| !x.record).map(|a| proof(a, after(&a)).by) }
     }
 
     fn units_now(&self, acts: &BTreeMap<Tid, Role>) -> BTreeMap<Unit, Naming> {
@@ -201,7 +201,7 @@ impl Holds for Facts {
     }
 
     fn prove(&mut self, own: &Tid, _: &Binding, _: bool) -> Option<Proof> {
-        Some(proof(*own, self.epochs.get(own).copied().unwrap_or(0)))
+        Some(proof(*own, self.succeeded.get(own).copied().unwrap_or(0)))
     }
 
     fn seen(&mut self, at: Party, x: Option<Shown>) -> Seen {
@@ -552,7 +552,7 @@ fn a_stranger_gets_what_the_public_reads() {
     let mut w = Nodes::new(2);
     w.writes(&[0], t(1), 1, (Tid::PUBLIC, Some(Read)));
     w.writes(&[0], t(2), 1, (a(1), Some(Read)));
-    w.nodes[1].facts.epochs.insert(a(1), 1);
+    w.nodes[1].facts.succeeded.insert(a(1), 1);
     w.nodes[1].facts.strongs.extend([t(1), t(2)]);
     w.connect(1, 0);
     assert_eq!(w.shares(0, 1), [(Unit::thing(t(1)), (Wanted, Reader))].into());
@@ -580,20 +580,20 @@ fn an_actor_is_served_by_its_keys_now() {
     let mut w = through_an_actor();
     let (c1, c0) = w.connect(1, 0);
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
-    w.nodes[0].facts.epochs.insert(t(F), 1);
+    w.nodes[0].facts.succeeded.insert(t(F), 1);
     w.nodes[0].settle();
     assert!(!w.shares(0, 1).contains_key(&Unit::thing(t(1))));
     w.run();
     assert_eq!((w.both(0, 1), w.keys(0, 1)), (vec![], vec![t(F), a(0)]), "the key units of the two shown");
     // it came by that unit
-    w.nodes[1].facts.epochs.insert(t(F), 1);
+    w.nodes[1].facts.succeeded.insert(t(F), 1);
     w.run();
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
     // its peer proves the next ones ahead of the succession: nothing is lost meanwhile
-    w.nodes[1].facts.epochs.insert(t(F), 2);
+    w.nodes[1].facts.succeeded.insert(t(F), 2);
     w.nodes[0].moved.clear();
     w.run();
-    w.nodes[0].facts.epochs.insert(t(F), 2);
+    w.nodes[0].facts.succeeded.insert(t(F), 2);
     w.run();
     assert!(w.nodes[0].moved.is_empty(), "{:?}", w.nodes[0].moved);
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
@@ -693,8 +693,8 @@ fn a_stranger_shares_a_key_unit_and_holds_nobody_up() {
 fn who_shows_replaced_keys_takes_nobodys_place() {
     let mut w = Nodes::new(3);
     w.reads(0, 1, 1);
-    w.nodes[0].facts.epochs.insert(a(1), 1);
-    w.nodes[1].facts.epochs.insert(a(1), 1);
+    w.nodes[0].facts.succeeded.insert(a(1), 1);
+    w.nodes[1].facts.succeeded.insert(a(1), 1);
     w.connect(1, 0);
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
     // node 2 has its keys of before, and knows its name
