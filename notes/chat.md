@@ -28,7 +28,7 @@ A timeline watches `on_fire`. `since(cursor)` goes by arrival at this node, so a
 A message written after its author was revoked is told to its author alone, who may send it again (`osis-chat resend`).
 
 ## The osis-chat crate
-It holds only what every chat client must do alike, where a mistake would show wrong messages or leave a chat open to erasure: the schema's keys, creation, edit, send with the chat's purge rule, and the arrival cursor. A server carries a chat unread by a grant of sync on it (`osis-chat add --role sync`; the recipe: notes/dogfood.md). Do not add wrappers over one call. `osis-chat` (`cli/chat`) is the command-line tool over it, with the flags, store, daemon, output and exit codes of `osis` (notes/cli.md).
+It holds only what every chat client must do alike, where a mistake would show wrong messages or leave a chat open to erasure: the schema's keys, creation, edit, send with the chat's purge rule, and the arrival cursor. A server carries a chat unread: its node root is granted sync (`osis-chat add NODE --role sync`) and it redeems the chat's locator as that (`osis link redeem --in node`). Granted by its account, it is not found by its address (the whole recipe: notes/dogfood.md). Do not add wrappers over one call. `osis-chat` (`cli/chat`) is the command-line tool over it, with the flags, store, daemon, output and exit codes of `osis` (notes/cli.md).
 
 ## Where the answer is not what people want
 Check a new arrangement against these.

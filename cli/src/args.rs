@@ -153,7 +153,8 @@ pub enum Cmd {
     /// Thin clients of this node, each an actor
     #[command(subcommand)]
     Clients(ClientsCmd),
-    /// Keep the store open: sync, print notifications
+    /// Keep the store open: sync, print notifications. As a server for others: grant its `node` (`whoami`) sync on a thing,
+    /// then there `link redeem --in node` the thing's locator
     Serve {
         /// Listen at this transport URL under the node's key (repeatable): other nodes sync, and
         /// clients connect, there. A line `URL#KEY.NAME` per address prints first
@@ -499,8 +500,8 @@ pub enum LinkCmd {
     /// Join what LINK names; prints the thing
     Redeem {
         link: String,
-        /// The thing whose holds.0 holds it, joined as whom this node writes that (default: `home`). `node` for a server
-        /// that others find by its address alone
+        /// The thing whose holds.0 holds it, joined as whom this node writes that (default: `home`). On a server that
+        /// keeps things for others: `node`, as they then find it by the address `serve` prints, and know it by no account
         #[arg(long = "in", value_name = "H")]
         in_: Option<String>,
     },

@@ -624,6 +624,9 @@ pub fn redeem(ctx: &mut Ctx<'_>, link: &str, holder: Option<&str>) -> anyhow::Re
     let l: osis::Link = ctx.arg_text(link)?.parse()?;
     let holder = holder.map_or_else(|| ctx.home(), |h| ctx.tid(h))?;
     let t = confirm(ctx, ctx.db.redeem(&l, holder))?;
+    if holder != ctx.db.node() && ctx.db.role_on(t)? == Some(Role::Sync) {
+        eprintln!("note: kept unread as this account: who knows this node by its address alone will not find it here. On a server, grant its node instead and redeem with --in node");
+    }
     ctx.one("tid", t.to_uri())
 }
 
