@@ -172,7 +172,7 @@ impl State {
             over += order.len().saturating_sub(left);
             let listed: Vec<Taking> = order.into_values().take(left).map(|(w, mut t)| {
                 if let Some(w) = w {
-                    let mut on = perm.clone();
+                    let mut on = perm.peek().clone();
                     on.choose(&[w].into());
                     t.roles = on.grants(&t.thing, Side::Own).into_iter().filter_map(|(a, v)| Some((a, v.first()?.role))).collect();
                 }

@@ -157,7 +157,7 @@ impl State {
     /// Whether a client of this node, `thing`, reads the copy of `t` held here: it is, or reads, an actor
     /// the copy hangs on.
     pub(crate) fn copy_readable_by(&self, thing: &Tid, t: &Tid) -> bool {
-        self.ix.kept.get(t).into_iter().flatten().any(|m| m == thing || self.things_of(m).iter().any(|a| self.keys_open(thing, a)))
+        self.ix.kept.get(t).into_iter().flatten().any(|m| m == thing || self.things_of(m).iter().any(|a| self.client_reads(thing, a)))
     }
 }
 

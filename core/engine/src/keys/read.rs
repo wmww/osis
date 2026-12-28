@@ -41,8 +41,6 @@ pub(crate) struct Views {
     unspent: Cutoff<Tid, Arc<Unspent>> = "keys: unspent",
     /// `State::rotation_why`.
     whys: Cutoff<Tid, Option<Why>> = "keys: due",
-    /// `State::role_there`.
-    pub(crate) roles: Cutoff<Tid, Option<Role>> = "closure: own role",
 }
 }
 
@@ -54,7 +52,6 @@ impl Views {
         self.unspent.freeze(due);
         self.whys.freeze(due);
         self.seeds_due.freeze(due);
-        self.roles.freeze(due);
     }
 
     /// Brings the rows up to date (`Engine::follow`): only to keep work small, as a read of one due
@@ -65,7 +62,6 @@ impl Views {
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.unspent, |s, t| Ok(Arc::new(s.read_unspent(&s.keys_may(t))))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.whys, |s, t| Ok(s.read_why(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.seeds_due, |s, (a, f)| Ok(s.read_seeds_due(a, f))));
-        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.roles, |s, t| Ok(s.read_role_there(t))));
     }
 }
 

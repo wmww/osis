@@ -7,8 +7,7 @@ use super::write::{Mutation, Resolved};
 use super::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::undo::Reverted;
-use crate::flows::Done;
-use osis_base::{Tid, Ak, CommitId, Role, Ts};
+use osis_base::{Tid, Ak, CommitId, Role};
 use std::collections::BTreeSet;
 
 impl crate::engine::State {
@@ -25,7 +24,7 @@ impl crate::engine::State {
     /// Whether a client of this node, `thing`, reads `t` here by its roles: its keys open `t`, or a kept
     /// copy it reads (`copy_readable_by`).
     pub(crate) fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
-        self.keys_open(thing, t) || self.copy_readable_by(thing, t)
+        self.client_reads(thing, t) || self.copy_readable_by(thing, t)
     }
 }
 

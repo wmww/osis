@@ -174,7 +174,7 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View) {
         core.ix.by_aspect.own(Filing(())).insert((a.tid, a.ak.clone()), (h.ts, *id));
         core.ix.aspect_things.own(Filing(())).insert(a.ak.clone(), a.tid);
         if h.form.counted() && h.kind.has_own_writes() && a.lo < a.hi {
-            core.ix.ranges.own(Filing(())).insert((a.tid, a.ak.clone(), h.form.own_source(h.author(), *id)), (a.lo, *id), a.hi);
+            core.ix.ranges.own(Filing(())).insert((a.tid, a.ak.clone(), h.form.own_source(h.author, *id)), (a.lo, *id), a.hi);
         }
     }
     edits::index_commit(core, id, h);

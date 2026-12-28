@@ -164,7 +164,7 @@ impl State {
 }
 
 /// The write of `v`, hidden under `a`'s write key, as `ak` of `a` in `m`.
-fn hide_in(tx: &mut Tx<'_>, m: &mut Mutation, a: &Tid, ak: &osis_schema::Aspect<ct::Hidden>, v: &impl Codec) -> Result<()> {
+fn hide_in(tx: &mut Tx<'_>, m: &mut Mutation, a: &Tid, ak: &impl osis_schema::RawKey, v: &impl Codec) -> Result<()> {
     let (id, _) = tx.core.write_key(a).ok_or(Error::NotHeld(*a))?;
     let ring = tx.core.ring_for(a);
     let hidden = osis_keys::hide(&ring, a, ak.ak(), &id, v, &mut *tx.rng)?;

@@ -594,7 +594,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             // whoever never had a grant to sign a role commit by makes nothing pend: a grant part is read as one that waits
             // for pages, and no list says whether it could have applied (spec/validity.md §1.9)
             if blob.header.role.is_some() && blob.header.links.get(osis_commit::ListField::Aspects).is_none() && !hostile
-                && let Err(l) = validity::taken(tx.core, &blob.header, id, &[], &carried_records(&blob.header, blob, id))
+                && let Err(l) = validity::taken(tx.core, &blob.header, id, &[])
             {
                 return Ok(Exam::Refused(lacking(&blob.header, l)));
             }
@@ -757,7 +757,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             return Err(out.bad.take().unwrap_or(Error::BadInput("a role commit without its grant part")));
         }
         // one whose grant part waits too: whoever never had a grant to sign it by makes nothing pend
-        match validity::taken(tx.core, &h, id, &out.whole, &carried) {
+        match validity::taken(tx.core, &h, id, &out.whole) {
             Ok(()) => {}
             Err(l) => return Ok(Exam::Refused(lacking(&h, l))),
         };

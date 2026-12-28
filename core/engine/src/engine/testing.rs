@@ -37,7 +37,8 @@ impl Engine {
             if !of.insert(x) {
                 continue;
             }
-            go.extend(self.core.created(&x).and_then(|r| r.actor().thing()));
+            go.extend(self.core.created(&x).and_then(|r| r.mint_admin()));
+            go.extend(self.core.things_of(&x));
             go.extend(roles.iter().filter(|(h, _)| h.things().contains(&x)).map(|(h, _)| h.author()));
             go.extend(self.core.ix.held.actors_of(&x).copied());
         }
@@ -167,7 +168,7 @@ impl Engine {
     pub fn keys_stand(&self, t: &Tid) -> (usize, usize, bool, usize) {
         self.judged(|st| {
             let now = st.thing_keys(t).current();
-            (now.len(), now.iter().filter(|k| st.read_key(t, k).is_some()).count(), st.writes_keys(t) && st.rotation_why(t).is_some(), st.seals_missing(t).len())
+            (now.len(), now.iter().filter(|k| st.read_key(t, k).is_some()).count(), st.writes_keys(t) && st.rotation_why(t).is_some(), st.seals_owed(t).len())
         })
     }
 
@@ -231,7 +232,7 @@ impl Engine {
     /// The keys of `t` this node's own reading alone keeps.
     #[doc(hidden)]
     pub fn unspent_here(&self, t: &Tid) -> BTreeSet<osis_base::KeyId> {
-        self.core.read_unspent(t, |x| self.core.thing_keys(x)).keys
+        self.core.read_unspent(&self.core.thing_keys(t)).keys
     }
 
     /// The keys whose histories hold `k` of `t`.
@@ -240,10 +241,16 @@ impl Engine {
         self.core.thing_keys(t).carries.iter().filter(|x| x.1.contains(k)).map(|x| *x.0).collect()
     }
 
-    /// Whether the path `by` states to `t` gives write in this node's own reading.
+    /// Whether `actor` has write on `t` in this node's own reading.
     #[doc(hidden)]
-    pub fn writes_along(&self, t: &Tid, by: &osis_blob::Along) -> bool {
-        self.core.along_hops(by, t).is_some_and(|hops| hops.iter().all(|h| self.core.writes_by(osis_perm::Side::Own, h)))
+    pub fn writes_by(&self, t: &Tid, actor: &Tid) -> bool {
+        self.core.role_now(actor, t) >= Some(osis_base::Role::Write)
+    }
+
+    /// Everything it keeps of keys that no outsider may have: the actors behind a thing, seeds and makers (tests plant and look for it).
+    #[doc(hidden)]
+    pub fn behind_kept(&self) -> String {
+        format!("{:?} {:?} {:?}", self.core.ix.hidden.iter().collect::<Vec<_>>(), self.core.ix.held_seeds.iter().map(|x| *x.0).collect::<Vec<_>>(), self.core.ix.makers.iter().collect::<Vec<_>>())
     }
 
     /// Whether key `k` of `t` counts in this node's reading, or is derived.
@@ -261,7 +268,7 @@ impl Engine {
     /// How many seals are missing at `t`'s keys that this node may add.
     #[doc(hidden)]
     pub fn seals_owed(&self, t: &Tid) -> usize {
-        self.core.seals_missing(t).len()
+        self.core.seals_owed(t).len()
     }
 
     /// Grants as thing `author`, by a key held for it (a link's), which no flow does with a grant of its choosing.
@@ -296,12 +303,12 @@ impl Engine {
         self.commit_hostile(m)
     }
 
-    /// Signs a role commit on `t` granting `actor` `grant` along `path`, whatever gives it, as a hostile writer.
+    /// Signs a role commit on `t` granting `actor` `grant` as `author`, whatever gives it, as a hostile writer.
     #[doc(hidden)]
-    pub fn grant_along(&mut self, t: &Tid, actor: osis_base::Tid, grant: &osis_schema::core_types::Grant, path: osis_commit::Path) -> Result<Option<CommitId>> {
+    pub fn grant_by(&mut self, t: &Tid, actor: osis_base::Tid, grant: &osis_schema::core_types::Grant, author: Tid) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();
         crate::flows::put_grant(&mut m, *t, actor, grant)?;
-        m.path = Some(path);
+        m.author(author);
         self.commit_hostile(m)
     }
 
@@ -468,6 +475,7 @@ impl Engine {
                 .filter(|(c, r)| {
                     let local = match r {
                         Reason::Drift | Reason::Fault | Reason::Parked | Reason::Outside(_) => true,
+                        Reason::MissingKey(_) | Reason::Unauthored(_) => false,
                         Reason::Basis { .. } | Reason::Ungranted(_) | Reason::MissingChain(_) | Reason::UnknownCreated(_) | Reason::WaitBlobs | Reason::Unexamined => false,
                     };
                     let carried = j.st().ix.carriers.contains_key(c) || crate::apply::carriers::in_memory_lane(&mut j, c);
@@ -529,7 +537,7 @@ impl Engine {
     /// Whether a grant write of commit `c` on `t` applies in the settled walk (tests).
     #[doc(hidden)]
     pub fn grant_write_applied(&self, t: &Tid, c: &CommitId) -> bool {
-        self.core.perm().get(t).is_some_and(|tl| tl.held_on(*t).any(|(w, mc, _)| mc.id == *c && tl.is_applied(&w)))
+        self.core.writes_of(c).iter().any(|(w, _)| self.core.perm().on(t).applies(w) == Some(true))
     }
 
     /// The first held commit whose flags differ from what judging it now gives (tests: after an
@@ -558,7 +566,7 @@ fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::e
 /// The role timelines' verdicts `Core::perm_digest` shows: per held thing its grants (`None`: no
 /// timeline), then every applied grant write and every held one not applied, and the keyless
 /// grants.
-type PermParts = (Vec<(Tid, Option<BTreeMap<osis_base::Tid, osis_perm::Grant>>)>, BTreeSet<osis_perm::WriteId>, BTreeSet<osis_perm::WriteId>);
+type PermParts = (Vec<(Tid, BTreeMap<Tid, osis_perm::Values>)>, BTreeSet<osis_perm::WriteId>, BTreeSet<osis_perm::WriteId>);
 
 impl super::Core {
     /// `Engine::index_digest`.
@@ -623,7 +631,7 @@ impl super::Core {
         tables.standing().into_iter().filter(|(n, _)| *n != "redeliver").for_each(|(n, of)| put(n, of.into_iter().filter(|x| acts(n, &x.1)).collect()));
         put("pend", pend.as_ref().map(|t| t.standing()).unwrap_or_default());
         put("keys owed", duties.standing());
-        put("trusted", st.perm.answers().iter().map(|w| (format!("{w:?}"), String::new())).collect());
+        put("trusted", vec![(format!("{:?}", st.perm.peek().kept()), String::new())]);
         put("schemas", st.schemas.iter().map(|(k, _)| (k.clone(), String::new())).collect());
         out
     }
@@ -633,7 +641,7 @@ impl super::Core {
         let ix = &self.ix;
         ix.held.all_things().into_iter().map(|t| {
             // sorted: the held set keeps arrival order, which nothing it answers depends on
-            let mut cs: Vec<CommitId> = ix.held.grant_commits(&t).iter().map(|x| x.id).collect();
+            let mut cs: Vec<CommitId> = ix.held.grants_on(&t).map(|x| x.id).chain(ix.held.successions(&t).map(|s| s.it.id)).collect();
             cs.sort();
             (t, (cs, ix.held.created(&t).is_some()))
         }).collect()
@@ -657,22 +665,26 @@ impl super::Core {
         let held = &self.ix.held;
         // from scratch: one update over every held commit and record, under the same trust set
         let full = from_scratch.then(|| {
-            let mut tl = self.perm().emptied();
-            let commits: BTreeSet<CommitId> = self.ix.commits.keys().copied().collect();
-            let things: BTreeSet<Tid> = held.all_things().into_iter().collect();
-            tl.update(self, &commits, &things);
-            tl
+            let mut p = osis_perm::Perm::default();
+            p.resume(self.perm().kept());
+            let things = held.all_things();
+            let records: Vec<_> = things.iter().filter_map(|t| Some((*t, Some(held.created(t)?.mint_admin().unwrap_or(*t))))).collect();
+            let actors: Vec<_> = things.iter().filter_map(|t| Some((*t, Some(osis_perm::Keys::of(held.created(t)?.keys()?))))).collect();
+            let commits: Vec<_> = self.ix.commits.keys().filter_map(|c| crate::apply::validity::reading(self, c)).collect();
+            let successions: Vec<_> = self.ix.commits.keys().filter_map(|c| self.succession(c)).collect();
+            let carriers = self.ix.commits.keys().map(|c| (*c, self.carriers(c))).collect();
+            p.sync(&osis_perm::Moves { records: &records, actors: &actors, gone: &[], commits: &commits, successions: &successions }, &carriers);
+            p
         });
-        let get = |t: &Tid| full.as_ref().or_else(|| self.perm().get(t));
+        let perm: &osis_perm::Perm = full.as_ref().unwrap_or_else(|| self.perm());
         let (mut grants, mut applied, mut dropped) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
         for t in held.all_things() {
-            let Some(tl) = get(&t) else {
-                grants.push((t, None));
-                continue;
-            };
-            grants.push((t, Some(tl.grants(&t, osis_perm::At::END))));
-            for (w, _, _) in tl.held_on(t) {
-                if tl.is_applied(&w) { &mut applied } else { &mut dropped }.insert(w);
+            grants.push((t, perm.grants(&t, osis_perm::Side::Own)));
+            for g in held.grants_on(&t) {
+                for (i, _) in &g.ops {
+                    let w = osis_perm::WriteId(g.id, *i);
+                    if perm.applies(&w) == Some(true) { &mut applied } else { &mut dropped }.insert(w);
+                }
             }
         }
         (grants, applied, dropped)
@@ -684,10 +696,7 @@ impl super::Core {
         let (grants, applied, dropped) = self.perm_parts(from_scratch);
         let mut out = String::new();
         for (t, r) in grants {
-            let _ = match r {
-                Some(r) => writeln!(out, "{t:?} {r:?}"),
-                None => writeln!(out, "{t:?} no timeline"),
-            };
+            let _ = writeln!(out, "{t:?} {r:?}");
         }
         let _ = writeln!(out, "applied {applied:?}\nnot applied {dropped:?}");
         out

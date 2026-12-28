@@ -107,7 +107,7 @@ impl Owed {
 pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
     let mut o = std::mem::take(&mut tx.core.vouches);
     let mut failed = BTreeSet::new();
-    let mut wrote: BTreeSet<(Tid, Arc<Words>)> = BTreeSet::new();
+    let mut wrote: Vec<(Tid, Arc<Vec<Word>>)> = Vec::new();
     let mut guard = osis_base::loop_guard::LoopGuard::new("flows::vouches (what a vouch gives back striking more)");
     let out = loop {
         fall(tx, &mut o);
@@ -133,7 +133,10 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
                 Ok::<_, Error>(w)
             });
             let r = r.and_then(|_| match owes {
-                Some(w) if !w.is_empty() && wrote.insert((t, w.clone())) => tx.step(Step::Vouches, |tx| write(tx, t, &w)),
+                Some(w) if !w.is_empty() && !wrote.contains(&(t, w.clone())) => {
+                    wrote.push((t, w.clone()));
+                    tx.step(Step::Vouches, |tx| write(tx, t, &w))
+                }
                 Some(w) if !w.is_empty() => Err(Error::Misuse("a vouch written here gives nothing back")),
                 _ => Ok(()),
             });

@@ -640,7 +640,7 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
         {
             held.extend(b.parts.iter().map(|p| p.ai));
         }
-        if held.is_empty() || !held.iter().all(|ai| super::unjudgeable(tx.core, id, &m.header, &m.view, *ai)) {
+        if held.is_empty() || !held.iter().all(|ai| super::unjudgeable(tx.core, &m.header, &m.view, *ai)) {
             continue;
         }
         super::carriers::forget(tx, id)?;

@@ -754,7 +754,7 @@ impl Core {
     }
 
     /// The held snapshots carrying held commit `id`.
-    fn carriers(&self, id: &CommitId) -> Vec<osis_perm::WriteId> {
+    pub(crate) fn carriers(&self, id: &CommitId) -> Vec<osis_perm::WriteId> {
         let m = self.ix.commits.get(id).filter(|_| !self.ix.void.contains(id));
         m.map(|m| crate::retention::snapshot::carriers(self, id, &m.view)).unwrap_or_default()
     }
@@ -935,7 +935,7 @@ impl Core {
 
     /// An empty `Core`, its step begun at wall time `now` and monotonic time `mono`.
     fn new(id: Identity, (now, mono): (u64, osis_base::Mono), session: osis_crdt::Session, expiring: osis_crdt::Session, store_rows: memo::Changes) -> Core {
-        let key_salt = osis_base::hash::derive_key("osis node key index", id.seed().expose());
+        let key_salt = osis_base::hash::derive_key("osis node key index", id.key().seed().expose());
         let mut core = Core {
             st: State {
                 followed: Default::default(),
@@ -1431,7 +1431,7 @@ impl Engine {
         let id = Identity::generate(&mut *rng);
         let mut e = Engine::over(store, store_rng, blobs, clock, rng, id);
         // the signing seed, then the node root's creation nonce
-        let seed_bytes = [e.core.id.seed().expose().as_slice(), e.core.id.record().nonce()].concat();
+        let seed_bytes = [e.core.id.key().seed().expose().as_slice(), e.core.id.record().nonce()].concat();
         // a new store: its (empty) persisted index is current
         e.stage();
         e.run(|tx| {
