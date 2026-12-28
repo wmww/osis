@@ -234,11 +234,9 @@ fn held(j: &mut Judge<'_, '_>, b: &BlobId) -> bool {
 /// the slots lacking each. One given and not taken on (a unit taken alone, a rollback) is given
 /// again until no walk lacks it.
 pub(crate) fn due(tx: &mut Tx<'_>) -> Arrived {
-    let Some(mut t) = tx.core.applying.walk_table.take() else { return Arrived::default() };
-    let due = t.due(tx, |tx, b| tx.core.ix.lacked.contains_key(b), |tx, b| held(&mut Judge::of(tx), b), |_, _, held| !*held);
-    tx.core.applying.walk_table = Some(t);
+    let due = crate::engine::tables::judged(tx, |c| &mut c.applying.walk_table, |tx, b| tx.core.ix.lacked.contains_key(b), |tx, b| held(&mut Judge::of(tx), b), |_, _, held| !*held);
     let mut out = Arrived::default();
-    for b in due {
+    for (b, _) in due {
         for (c, s) in tx.core.ix.lacked.get(&b).into_iter().flatten() {
             out.entry(*c).or_default().insert((*s, b));
         }
@@ -270,14 +268,8 @@ fn kept(st: &State, c: &CommitId, s: Slot) -> bool {
 
 /// The transaction's end: the walks whose commit keeps them no more (`kept`) go.
 pub(crate) fn settle(tx: &mut Tx<'_>) {
-    let Some(mut t) = tx.core.tables.walk_keeps.take() else { return };
-    if !t.may_be_due() {
-        tx.core.tables.walk_keeps = Some(t);
-        return;
-    }
-    let due = t.due(tx, |tx, k| tx.core.ix.walks.contains_key(k), |tx, k| kept(Judge::of(tx).st(), &k.0, k.1), |_, _, keep| *keep);
-    tx.core.tables.walk_keeps = Some(t);
-    for (c, s) in due {
+    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.walk_keeps, |tx, k| tx.core.ix.walks.contains_key(k), |tx, k| kept(Judge::of(tx).st(), &k.0, k.1), |_, _, keep| *keep);
+    for ((c, s), _) in due {
         unkeep(tx.core, c, s);
     }
 }

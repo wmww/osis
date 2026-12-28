@@ -106,11 +106,6 @@ impl Engine {
         Ok(own && !self.unit_bodies(s, c)?.is_empty())
     }
 
-    /// The commits on `x` by `authors`.
-    fn authored_on(&self, x: &Tid, authors: &BTreeSet<Tid>) -> Vec<CommitId> {
-        authors.iter().flat_map(|a| self.core.ix.by_thing.get(&(*x, *a)).into_iter().flatten().copied()).collect()
-    }
-
     /// Brings the own commits of each followed unit up to date: work in proportion to the
     /// commits added, the things entering a sync unit and the candidates whose reads moved.
     pub fn follow_own(&mut self) -> Result<()> {
@@ -128,8 +123,8 @@ impl Engine {
     }
 
     fn follow_own_in(&mut self, o: &mut OwnCommits) -> Result<()> {
-        // scopes: a unit followed afresh, its scope moved, or written as other authors, finds
-        // its candidates in its scope whole
+        // scopes: a unit finds its candidates on the things new in its scope, written as other
+        // authors on them all
         for s in o.scope.due() {
             let Some((_, now)) = o.scope.try_settle(&s, || self.own_scope(&s))? else { continue };
             let Some(now) = now else {
@@ -139,10 +134,8 @@ impl Engine {
             };
             let was = o.candidates.get(&s).and_then(|x| x.0.clone());
             let mut found: Vec<CommitId> = Vec::new();
-            if was.as_ref() != Some(&now) {
-                for x in &now.members {
-                    found.extend(self.authored_on(x, &now.authors));
-                }
+            for x in now.members.iter().filter(|x| !was.as_ref().is_some_and(|w| w.authors == now.authors && w.members.contains(*x))) {
+                found.extend(self.core.on_thing(x).filter(|c| self.core.ix.commits.get(c).is_some_and(|m| now.authors.contains(&m.view.author))));
             }
             if was.is_none() {
                 found.extend(self.core.ix.held_wait.iter().copied());

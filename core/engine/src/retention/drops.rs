@@ -90,7 +90,7 @@ fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
         return true;
     }
     match d.why {
-        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, d.dated)) && st.ix.drops.chained.contains(&(*c, ai)),
+        DropFor::Cover => super::bounds::cover_due(st, m, super::bounds::cover_keep(st, c, m, ai, d.dated)) && st.ix.drops.chained.contains(&(*c, ai)),
         DropFor::Invalid => !m.valid_at(ai) || past_signal_bound(st, &m.header, ai),
         // a spent key needed again is not looked for (spec/keys.md §9)
         DropFor::Spent => true,
@@ -139,12 +139,11 @@ fn agrees(st: &State, k: &Part, v: &Option<DropFor>) -> bool {
 /// (`memo::Verdicts::due`), with the verdict. A memory transaction acts on memory parts only (it
 /// writes no durable row): the rest are given again at the next.
 fn due(tx: &mut Tx<'_>) -> Vec<(Part, Option<DropFor>)> {
-    let Some(mut t) = tx.core.tables.drops.take() else { return Vec::new() };
     // a subject set aside agrees until the next open (`act_steps`)
-    let keys = t.due(tx, |tx, k| tx.core.ix.drops.parts.contains(k), |tx, k| judge(&Judge::of(tx), k), |tx, k, v| tx.core.drops_aside.contains(k) || agrees(&tx.core.st, k, v));
-    let memory_only = tx.txn.is_memory();
-    let out = keys.into_iter().filter(|k| !memory_only || tx.core.ix.commits.get(&k.0).is_some_and(|m| m.view.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.tables.drops = Some(t);
+    let mut out = crate::engine::tables::judged(tx, |c| &mut c.tables.drops, |tx, k| tx.core.ix.drops.parts.contains(k), |tx, k| judge(&Judge::of(tx), k), |tx, k, v| tx.core.drops_aside.contains(k) || agrees(&tx.core.st, k, v));
+    if tx.txn.is_memory() {
+        out.retain(|(k, _)| tx.core.ix.commits.get(&k.0).is_some_and(|m| m.view.memory));
+    }
     out
 }
 
@@ -245,14 +244,7 @@ pub(crate) fn chained_wrong(st: &State) -> Option<Part> {
 pub(crate) fn settle_chains(tx: &mut Tx<'_>) -> Result<()> {
     let mut guard = osis_base::loop_guard::LoopGuard::new("retention::drops::settle_chains");
     loop {
-        let Some(mut t) = tx.core.tables.chains.take() else { return Ok(()) };
-        if !t.may_be_due() {
-            tx.core.tables.chains = Some(t);
-            return Ok(());
-        }
-        let due = t.due(tx, |tx, k| tx.core.ix.drops.parts.contains(k), |tx, k| chained(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.drops.chained.contains(k) == *v);
-        let mut out: Vec<(Part, bool)> = due.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-        tx.core.tables.chains = Some(t);
+        let mut out = crate::engine::tables::judged(tx, |c| &mut c.tables.chains, |tx, k| tx.core.ix.drops.parts.contains(k), |tx, k| chained(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.drops.chained.contains(k) == *v);
         if out.iter().any(|(_, on)| *on) {
             out.retain(|(_, on)| *on);
         }

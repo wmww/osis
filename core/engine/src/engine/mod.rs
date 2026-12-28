@@ -375,24 +375,19 @@ pub struct Indexes {
     /// Perm inputs: applied role commits, `created.0` records.
     pub held: held::Held = apart,
     pub commits: Commits = apart,
-    /// Commits with a part invalid here, per aspect (`Core::index_validity`).
-    pub invalid: Sole<filing::Filing, JSetMap<(Tid, Ak), CommitId>>,
-    /// Held commits with a part not held (`Hold::Missing`), per aspect, AK first.
-    pub missing: Sole<filing::Filing, JSetMap<(Ak, Tid), CommitId>>,
-    /// `missing`'s keys, thing first: whether a thing holds a missing part is read per thing
-    /// (`Engine::unit_settled`).
-    pub missing_things: Sole<filing::Filing, JSetMap<Tid, Ak>>,
+    /// Held commits with a part not held (`Hold::Missing`), per aspect.
+    pub missing: Sole<filing::Filing, JSetMap<(Tid, Ak), CommitId>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
     /// Held commits per aspect their header lists: (`ts`, commit), whatever the part's validity
-    /// and whether its body is held. Invariant (also for `by_thing`): it finds
+    /// and whether its body is held. Invariant: it finds
     /// commits, never decides anything alone, since any author's header can list any aspect.
     /// What a thing has reads the state (`Tx::state`); what a commit counts for (a field's retention) reads its parts valid here
     /// (`Meta::valid_at`), body held or not.
-    pub by_aspect: Sole<filing::Filing, JSetMap<(Tid, Ak), (Ts, CommitId)>>,
+    pub by_aspect: Sole<filing::Filing, JSetMap<(Tid, Ak), (Ts, CommitId)>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
     /// Of `by_aspect`, the commits whose part there is purged on replace, or, held snapshots,
     /// carry writes so (derived, as `Core::put_meta` and `Indexes::snapshots` keep it).
     pub on_replace: Sole<filing::Filing, JSetMap<(Tid, Ak), (Ts, CommitId)>>,
     /// `by_aspect`'s keys, aspect first: the things holding a commit on each aspect, read per
-    /// aspect (the things with a `secrets.0`, the link-seed things).
+    /// aspect (the link-seed things).
     pub aspect_things: Sole<filing::Filing, JSetMap<Ak, Tid>>,
     /// The places listing walks on a durable signal: every fire but the honored versions, valid
     /// or not (`edits`, persisted).
@@ -418,16 +413,10 @@ pub struct Indexes {
     pub forgotten_names: Facts<crate::retention::names::Names>,
     /// Where a later memory part finds what it supersedes.
     pub supersedable: crate::retention::memory::Supersedable = apart,
-    /// Held commits per thing they hold a delta of (re-judging a thing's deltas).
-    pub by_thing: Sole<filing::Filing, JSetMap<(Tid, Tid), CommitId>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
-    /// Held commits carrying a purge request, per thing they have a delta on (a request has one
-    /// on each thing it names, spec/history.md §8): what finds a thing's requests
-    /// (`retention::destroy`) without reading its other commits.
-    pub purges_on: Sole<filing::Filing, JSetMap<Tid, CommitId>>,
-    /// Held commits per (purge author, author), where those differ: each such thing is needed
+    /// Held commits per purge author, where that is not the author: each such thing is needed
     /// while one is held (`retention::needed::Need::Acting`). Interim
     /// (issues/stated-path-certificates.md).
-    pub by_acting: Sole<filing::Filing, JSetMap<(Tid, Tid), CommitId>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
+    pub by_acting: Sole<filing::Filing, JSetMap<Tid, CommitId>>,
     /// Node- and session-form ranges per (tid, ak, own source): (lo, commit) -> hi. Keyed by
     /// commit too: equivocating commits of one range are all held (spec/commits.md §4).
     pub ranges: Sole<filing::Filing, JNested<(Tid, Ak, osis_crdt::Source), (u64, CommitId), u64>>,
@@ -455,10 +444,8 @@ pub struct Indexes {
     pub awaits: Sole<crate::apply::pend::Finding, JSetMap<crate::apply::pend::Await, CommitId>> = apart,
     /// Pending commits per thing they need held (`retention::needed`): its author (and
     /// purge author where it differs, from the header), as a held commit's, and the thing whose record
-    /// or chain it awaits. Derived from `pending`, never persisted.
-    pub pend_by: Sole<crate::apply::waits::Pending, JSetMap<Tid, CommitId>> = apart,
-    /// `pend_by`'s keys per pending commit.
-    pub pend_needs: Sole<crate::apply::waits::Pending, JMap<CommitId, Arc<Vec<Tid>>>> = apart,
+    /// or chain it awaits (`apply::pend::Found::needs`).
+    pub pend_by: Sole<crate::apply::pend::Finding, JSetMap<Tid, CommitId>> = apart,
     /// Per commit that pends for what it names, its thing and the actors its grant writes give a role: they count for
     /// reach (spec/sync-judgement.md §3), or whom it names would never come. Derived from `pending`, never persisted.
     pub pend_gives: Sole<crate::apply::waits::Pending, JMap<CommitId, Arc<(Tid, Vec<Tid>)>>> = apart,
@@ -697,14 +684,21 @@ impl Core {
 }
 
 impl crate::engine::State {
-    /// The held commits with a delta on `t`, by author.
+    /// The held commits with a delta on `t`.
     pub fn on_thing(&self, t: &Tid) -> impl Iterator<Item = CommitId> + '_ {
-        run_of(&self.ix.by_thing, *t).flat_map(|(_, s)| s.iter().copied())
+        let mut seen = BTreeSet::new();
+        self.aspects_of(t).flat_map(|(_, s)| s.iter().map(|x| x.1)).filter(move |c| seen.insert(*c))
+    }
+
+    /// Each part on `t` not held: its AK and commit (a range of `Indexes::missing`).
+    pub(crate) fn missing_on(&self, t: &Tid) -> impl Iterator<Item = (&Ak, &CommitId)> {
+        let t = *t;
+        self.ix.missing.run(thing_run(&t), (t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t).flat_map(|((_, ak), cs)| cs.iter().map(move |c| (ak, c)))
     }
 
     /// The held commits acting for `thing` by another author (a range of `by_acting`).
     pub fn acting_for(&self, thing: &Tid) -> impl Iterator<Item = CommitId> + '_ {
-        run_of(&self.ix.by_acting, *thing).flat_map(|(_, s)| s.iter().copied())
+        self.ix.by_acting.get(thing).into_iter().flatten().copied()
     }
 
     /// Whether `t` exists here: its record is held and it has not been destroyed. What may read a thing
@@ -754,9 +748,9 @@ impl crate::engine::State {
     }
 
     /// The held aspects of `t` and their commits (a range of `by_aspect`).
-    pub fn aspects_of(&self, t: &Tid) -> impl Iterator<Item = (&(Tid, Ak), Places<'_>)> {
+    pub fn aspects_of<'a>(&'a self, t: &Tid) -> impl Iterator<Item = (&'a (Tid, Ak), Places<'a>)> + use<'a> {
         let t = *t;
-        self.ix.by_aspect.range((t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t)
+        self.ix.by_aspect.run(thing_run(&t), (t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t)
     }
 }
 
@@ -951,35 +945,15 @@ impl Core {
         self.later_sessions = self.later_sessions.saturating_add(1);
     }
 
-    /// The nonce `author` writes under, given this open's session nonce `base`: the node's own
-    /// for itself; for another author one no reader can link to `base` or to another author's
-    /// (spec/crdt.md §2.2): its first half and an offset to the count keyed on the node's seed,
-    /// `base`'s first half and the author, so `own_plain` still tells the sessions of this open.
-    pub(crate) fn nonce_as(&self, author: &Tid, base: Nonce) -> Nonce {
-        if *author == self.id.tid() {
-            return base;
-        }
-        let mut b = self.id.seed().expose().to_vec();
-        b.extend_from_slice(&base[..8]);
-        b.extend_from_slice(author.as_bytes());
-        let h = osis_base::hash::derive_key("osis session nonce", &b);
-        let mut offset = [0u8; 8];
-        offset.copy_from_slice(&h[8..16]);
-        let mut n = base;
-        n[..8].copy_from_slice(&h[..8]);
-        n[8..].copy_from_slice(&u64::from_be_bytes(offset).wrapping_add(nonce_count(&base)).to_be_bytes());
-        n
-    }
-
     /// The nonces this node writes under now: its own sessions (what an own write falling starts
     /// anew, `fresh_session`).
     pub(crate) fn current_sessions(&self) -> BTreeSet<Nonce> {
-        std::iter::once(self.id.tid()).flat_map(|a| [self.nonce_as(&a, self.session.nonce), self.nonce_as(&a, self.expiring.nonce)]).collect()
+        BTreeSet::from([self.session.nonce, self.expiring.nonce])
     }
 
-    /// Whether `n` is the nonce of a plain session of `author` of this open (`fresh_session`).
-    pub(crate) fn own_plain(&self, author: &Tid, n: &Nonce) -> bool {
-        let now = self.nonce_as(author, self.session.nonce);
+    /// Whether `n` is the nonce of a plain session of this open (`fresh_session`).
+    pub(crate) fn own_plain(&self, n: &Nonce) -> bool {
+        let now = self.session.nonce;
         n[..8] == now[..8] && nonce_count(&now).wrapping_sub(nonce_count(n)) <= self.later_sessions
     }
 
@@ -1103,12 +1077,6 @@ impl State {
 
 /// The places held on one aspect (`Indexes::by_aspect`'s members).
 pub(crate) type Places<'a> = maps::Members<'a, (Tid, Ak), (Ts, CommitId)>;
-
-/// The entries of `index` (keyed by thing, then another) on `t`, each with that other: a read
-/// of `t`'s run alone (`thing_run`).
-fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item = (Tid, maps::Members<'_, (Tid, Tid), CommitId>)> {
-    index.run(thing_run(&t), (t, Tid::from_bytes([0; osis_base::format::TID_LEN]))..).take_while(move |((x, _), _)| *x == t).map(|((_, a), s)| (*a, s))
-}
 
 /// The run of a thing's entries in a map keyed by thing first (`JMap::by_run`).
 pub(crate) fn thing_run(a: &Tid) -> u64 {

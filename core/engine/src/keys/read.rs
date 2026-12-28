@@ -283,19 +283,16 @@ impl State {
         let Some(on) = self.timelines().on(t) else {
             return self.created(t).map(|r| (r.actor(), Role::Admin)).into_iter().collect();
         };
-        on.actors().into_iter().filter(|(a, _)| !a.thing().is_some_and(|m| self.unmade(&m))).map(|(a, g)| (a, g.role)).collect()
+        on.actors().into_iter().filter(|(a, _)| !a.thing().is_some_and(|m| self.closed(&m))).map(|(a, g)| (a, g.role)).collect()
     }
 
     /// Whether `who` reads `t` by the grants that stand, as keys read a roster: with no clock
-    /// (spec/keys.md §4 Reading actors). Yes where an actor on the way is one this node holds no roster of.
+    /// (spec/keys.md §4 Reading actors).
     /// Invariant: whether a rotation is due never turns on when a node looks.
     pub(crate) fn reads_standing(&self, who: &Actor, t: &Tid) -> bool {
         let mut seen = BTreeSet::from([*t]);
         let mut go = vec![*t];
         while let Some(x) = go.pop() {
-            if self.created(&x).is_none() {
-                return true;
-            }
             for a in self.key_readers(&x).keys() {
                 if a == who || *a == Actor::PUBLIC {
                     return true;
@@ -304,12 +301,6 @@ impl State {
             }
         }
         false
-    }
-
-    /// Whether `t` is shown here to be no actor: it is closed. One whose `actor.0` is not held is not: a
-    /// granter judged it one.
-    fn unmade(&self, t: &Tid) -> bool {
-        !t.is_public() && self.closed(t)
     }
 
     /// The mint admin whose keys `t`'s still derive from (spec/keys.md §2); none for a boxed thing, or
@@ -321,7 +312,7 @@ impl State {
         let given = |a: &Actor, g: &Option<osis_perm::Grant>| *a != me && g.is_some_and(|g| g.role >= Role::Read);
         let boxed = on.applied().any(|(_, o)| o.target == *t && given(&o.actor, &o.grant))
             || !on.grant_at(&me, None).is_some_and(|g| g.role >= Role::Read)
-            || self.unmade(&m)
+            || self.closed(&m)
             || self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c).map(|p| (c, p))).any(|(c, p)| p.actor == Some(true) && self.part_counts(c, t, "actor.0"))
             || !self.thing_keys(t).known().is_empty();
         (!boxed).then_some(m)

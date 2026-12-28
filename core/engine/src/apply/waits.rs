@@ -7,7 +7,7 @@ use crate::engine::{Core, Tx};
 use osis_base::{BlobId, CommitId, CreationRecord, Tid};
 use std::collections::BTreeSet;
 
-/// Asked for by every change of `pending`, `pend_since`, `pend_by` and `pend_needs` (`maps::Sole`).
+/// Asked for by every change of `pending`, `pend_since`, `pend_gives` and its two maps (`maps::Sole`).
 pub struct Pending(());
 
 /// What of pending commit `id` nothing carries waits from now, for the passes in flight now
@@ -39,46 +39,15 @@ fn forget_gives(core: &mut Core, id: &CommitId) {
     core.ix.pend_gives.own(Pending(())).remove(id);
 }
 
-/// Commit `id` pends for `r` (`None`: no more; `h`: its header, where it decoded). The one door
+/// Commit `id` pends for `r` (`None`: no more). The one door
 /// to `Indexes::pending`: what its last examination found follows it (`pend::found`).
-pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Option<&osis_commit::Header>)>) {
+pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<Reason>) {
     let core = &mut *tx.core;
-    // what it needs while it pends (`retention::needed`): its authors, as a held commit's, and the
-    // thing whose record or chain it awaits
-    let awaits = match &r {
-        Some((Reason::MissingChain(t) | Reason::UnknownCreated(t), _)) => Some(*t),
-        _ => None,
-    };
-    let needs: Vec<Tid> = match &r {
-        Some((_, Some(h))) => {
-            // its purge author is a member of its path
-            let mut v = vec![h.author, h.purge_author()];
-            v.extend(awaits);
-            v.sort();
-            v.dedup();
-            v
-        }
-        // pending still, its header not read this time: as it was
-        Some((_, None)) => core.ix.pend_needs.get(id).map(|v| v.to_vec()).unwrap_or_default(),
-        None => Vec::new(),
-    };
-    if core.ix.pend_needs.get(id).map(|w| w.as_slice()) != Some(needs.as_slice()) {
-        for k in core.ix.pend_needs.get(id).cloned().unwrap_or_default().iter() {
-            core.ix.pend_by.own(Pending(())).remove(k, id);
-        }
-        for k in &needs {
-            core.ix.pend_by.own(Pending(())).insert(*k, *id);
-        }
-        match needs.is_empty() {
-            true => core.ix.pend_needs.own(Pending(())).remove(id),
-            false => core.ix.pend_needs.own(Pending(())).insert(*id, std::sync::Arc::new(needs)),
-        };
-    }
-    if !matches!(&r, Some((Reason::Basis(_), _))) {
+    if !matches!(&r, Some(Reason::Basis(_))) {
         forget_gives(core, id);
     }
     match r {
-        Some((r, _)) => {
+        Some(r) => {
             if !core.ix.pending.contains_key(id) {
                 let since = core.st.flights.since_arrival(core.place);
                 core.ix.pend_since.own(Pending(())).insert(*id, since);

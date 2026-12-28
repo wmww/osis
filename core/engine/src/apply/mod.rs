@@ -1068,10 +1068,10 @@ fn set_aside(tx: &mut Tx<'_>, id: &CommitId, bytes: Option<&[u8]>, e: &Error) ->
     if !tx.core.ix.pending.contains_key(id) {
         let Some(b) = bytes.map(CommitBlob::decode).transpose()? else { return Err(Error::Misuse("set aside: no copy")) };
         things = b.header.aspects.iter().map(|a| a.tid).collect();
-        pend(tx, id, PendingKind::Pending, None, &b.encode(), Reason::Fault, Some(&b.header))?;
+        pend(tx, id, PendingKind::Pending, None, &b.encode(), Reason::Fault)?;
     }
     // what its parts awaited wakes it no more: an open does
-    set_pending(tx, id, Some((Reason::Fault, None)));
+    set_pending(tx, id, Some(Reason::Fault));
     tell_fault(tx.core, Some(*id), things, e);
     Ok(Ingested::Pending(*id, Reason::Fault))
 }
@@ -1157,13 +1157,13 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
             if blob.parts.len() != n {
                 return ingest_class(tx, blob, origin);
             }
-            pend(tx, &id, PendingKind::Pending, known, &blob.encode(), r.clone(), Some(&blob.header))?;
+            pend(tx, &id, PendingKind::Pending, known, &blob.encode(), r.clone())?;
             Ingested::Pending(id, r)
         }
         // one that pended is kept so while something carries it: whoever gave it was told it was taken
         Exam::Refused(lacks) if tx.core.ix.pending.contains_key(&id) => {
             let r = Reason::Ungranted(tx.core.timelines().could_at(lacks));
-            pend(tx, &id, PendingKind::Pending, known, &blob.encode(), r.clone(), Some(&blob.header))?;
+            pend(tx, &id, PendingKind::Pending, known, &blob.encode(), r.clone())?;
             Ingested::Pending(id, r)
         }
         Exam::Refused(lacks) => Ingested::Refused(id, lacks),
@@ -1173,8 +1173,7 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
 
 /// Keeps commit `id` pending (`bytes` as stored) for `reason`, with its signature's verdict if
 /// one was reached (`signature`): no re-examination checks those bytes again.
-/// `h`: its header, where it decoded (`waits::set_pending`).
-fn pend(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Option<osis_commit::Signed>, bytes: &[u8], reason: Reason, h: Option<&Header>) -> Result<()> {
+fn pend(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Option<osis_commit::Signed>, bytes: &[u8], reason: Reason) -> Result<()> {
     tx.core.touch();
     let received = first_received(tx, id)?;
     let copy = match kind {
@@ -1182,9 +1181,9 @@ fn pend(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Option<osis_c
         _ => osis_commit::CommitBlob::decode_stored(bytes).ok(),
     };
     crate::per_unit::bodies::unseal_pending(tx, id, copy.as_ref())?;
-    tx.txn.put_pending(id, kind, signed.map(osis_commit::Signed::to_bytes), received.0, bytes, h.is_some_and(|h| h.ephemeral.is_some()))?;
+    tx.txn.put_pending(id, kind, signed.map(osis_commit::Signed::to_bytes), received.0, bytes, copy.is_some_and(|b| b.header.ephemeral.is_some()))?;
     // unchanged at a look that keeps it waiting: what read it holds (`retention::Derived::waiting_carried`)
-    set_pending(tx, id, Some((reason, h)));
+    set_pending(tx, id, Some(reason));
     Ok(())
 }
 
@@ -1205,9 +1204,9 @@ fn first_received(tx: &mut Tx<'_>, id: &CommitId) -> Result<Time> {
 
 /// Keeps commit `id` parked (`bytes` as stored, spec/versioning.md §2), telling the app the first
 /// time it parks (`tell_parked`).
-fn park(tx: &mut Tx<'_>, id: &CommitId, bytes: &[u8], things: Vec<Tid>, peer: Option<Tid>, h: Option<&Header>) -> Result<()> {
+fn park(tx: &mut Tx<'_>, id: &CommitId, bytes: &[u8], things: Vec<Tid>, peer: Option<Tid>) -> Result<()> {
     tell_parked(tx, id, things, peer);
-    pend(tx, id, PendingKind::Parked, None, bytes, Reason::Parked, h)
+    pend(tx, id, PendingKind::Parked, None, bytes, Reason::Parked)
 }
 
 /// Tells the app commit `id` waits for a newer format, unless it already waited for one: an update
@@ -1238,10 +1237,10 @@ fn pend_aside(tx: &mut Tx<'_>, id: &CommitId, applied: &CommitBlob, w: Waiting, 
         tx.core.applying.pend_seen.insert(*id, s);
     }
     if w.reason == Reason::Parked {
-        return park(tx, id, &rest.encode(), rest.header.aspects.iter().map(|a| a.tid).collect(), Some(rest.header.author), Some(&rest.header));
+        return park(tx, id, &rest.encode(), rest.header.aspects.iter().map(|a| a.tid).collect(), Some(rest.header.author));
     }
     // the applied commit's held verdict answers for these signatures (`signature`)
-    pend(tx, id, PendingKind::Pending, None, &rest.encode(), w.reason.clone(), Some(&rest.header))
+    pend(tx, id, PendingKind::Pending, None, &rest.encode(), w.reason.clone())
 }
 
 /// Commit `id` pends no more: its stored bytes go. Whether it was pending.
@@ -1411,13 +1410,13 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
             }
             let things = blob.header.aspects.iter().map(|a| a.tid).collect();
             if w.reason == Reason::Parked && w.others.is_empty() {
-                park(tx, id, &blob.encode(), things, Some(blob.header.author), Some(&blob.header))?;
+                park(tx, id, &blob.encode(), things, Some(blob.header.author))?;
                 return Ok(Ingested::Parked(*id));
             }
             if w.reason == Reason::Parked {
                 tell_parked(tx, id, things, Some(blob.header.author));
             }
-            pend(tx, id, PendingKind::Pending, known, &blob.encode(), w.reason.clone(), Some(&blob.header))?;
+            pend(tx, id, PendingKind::Pending, known, &blob.encode(), w.reason.clone())?;
             Ingested::Pending(*id, w.reason)
         }
         Exam::Ready(mut parts) => {
@@ -1441,7 +1440,7 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
             if blob.parts.len() != n {
                 return late_parts(tx, id, blob);
             }
-            pend(tx, id, PendingKind::Pending, known, &blob.encode(), r.clone(), Some(&blob.header))?;
+            pend(tx, id, PendingKind::Pending, known, &blob.encode(), r.clone())?;
             Ingested::Pending(*id, r)
         }
         // of a commit held already: it was taken
@@ -1545,7 +1544,7 @@ impl Engine {
         if seeds.is_empty() {
             return Ok(false);
         }
-        let recs = with_chains(&self.core, seeds);
+        let recs = with_chains(&self.core, seeds.into_iter().map(|x| x.0).collect());
         // the due records were taken outside its transaction; one whose learning faults is loose
         // no more (an open loses it as well)
         let n = self.take_units(recs, true, learn_records_in, |e, r, err| {
@@ -1626,7 +1625,7 @@ impl Engine {
                     let id = raw_id(bytes)?;
                     // the same bytes parked again bring nothing
                     if !tx.core.ix.pending.contains_key(&id) || tx.txn.get_pending(&id)?.is_none_or(|p| p.bytes != bytes) {
-                        park(tx, &id, bytes, Vec::new(), None, None)?;
+                        park(tx, &id, bytes, Vec::new(), None)?;
                     }
                     if !memory {
                         carriers::taken(tx, &id, Some(carriers::Carrier::Entry));
@@ -1697,11 +1696,6 @@ impl Engine {
     /// losing its last (sync follows the entry carriers by them, `entry_carried`).
     pub fn carrier_feeds(&self) -> (osis_base::memo::Feed<CommitId>, osis_base::memo::Removals<CommitId>) {
         (self.core.ix.carriers.feed(), self.core.ix.carriers.removals())
-    }
-
-    /// The carriers of pending commit `id` (`carriers`).
-    pub fn pending_carriers(&self, id: &CommitId) -> Vec<carriers::Carrier> {
-        self.core.ix.carriers.get(id).into_iter().flatten().copied().collect()
     }
 
     /// Pending commits `settle_outside` read again so far (scale checks).
@@ -2052,7 +2046,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     let mut pend = Vec::new();
     tx.each_pending(|id, p| pend.push((id, p.kind)))?;
     for (id, k) in pend {
-        set_pending(tx, &id, Some((if k == PendingKind::Parked { Reason::Parked } else { Reason::Unexamined }, None)));
+        set_pending(tx, &id, Some(if k == PendingKind::Parked { Reason::Parked } else { Reason::Unexamined }));
     }
     // each examined once by the open's `settle_outside`
     if !fast {

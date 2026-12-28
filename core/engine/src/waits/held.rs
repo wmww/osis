@@ -194,11 +194,6 @@ impl Engine {
         self.core.place += 1;
         self.core.place
     }
-
-    /// spec/sync-status.md §3 History complete for `t`: a complete pass of its thing unit noted.
-    pub fn history_complete(&self, t: &Tid) -> bool {
-        self.core.ix.passes.contains_key(&Unit::thing(*t))
-    }
 }
 
 impl crate::engine::State {

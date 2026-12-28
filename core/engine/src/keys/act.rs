@@ -346,11 +346,10 @@ pub(crate) fn finish(tx: &mut Tx<'_>, done: &mut Done) -> Result<()> {
 
 /// The things this node owes something of, as judged now.
 fn owed(tx: &mut Tx<'_>) -> Vec<(Tid, Owed)> {
-    let mut t = tx.core.duties.owed.take().unwrap_or_else(|| Duties::table(tx.core.ix.closure.read_set()));
-    let due = t.due(tx, |tx, t| tx.core.ix.closure.reads_now(t), |tx, t| tx.core.st.keys_owed(t), |_, _, o| *o == Owed::default());
-    let out = due.into_iter().filter_map(|k| Some((k, t.verdict(&k)?))).collect();
-    tx.core.duties.owed = Some(t);
-    out
+    if tx.core.duties.owed.is_none() {
+        tx.core.duties.owed = Some(Duties::table(tx.core.ix.closure.read_set()));
+    }
+    crate::engine::tables::judged(tx, |c| &mut c.duties.owed, |tx, t| tx.core.ix.closure.reads_now(t), |tx, t| tx.core.st.keys_owed(t), |_, _, o| *o == Owed::default())
 }
 
 /// Whether anything may be owed (`finish`).

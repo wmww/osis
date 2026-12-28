@@ -86,7 +86,7 @@ fn a_commit_waits_while_an_entry_carries_it() {
         assert!(matches!(p.engine.ingest(&write.bytes, Vec::new()).unwrap(), Ingested::Pending(_, Reason::MissingChain(_) | Reason::UnknownCreated(_))));
         if let_go {
             assert!(p.engine.release_entry(&write.id).unwrap());
-            assert!(!p.engine.pends(&write.id) && p.engine.pending_carriers(&write.id).is_empty());
+            assert!(!p.engine.pends(&write.id) && !p.engine.entry_carried(&write.id));
         }
         if again {
             p.engine.ingest(&write.bytes, Vec::new()).unwrap();

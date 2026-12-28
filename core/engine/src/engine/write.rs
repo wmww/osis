@@ -1264,7 +1264,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let mut plan = base;
     let ends = aspects.iter().filter(|(_, _, s)| s.expires.is_some()).count();
     let mixed = memory && ends > 0 && ends < aspects.len();
-    plan.form = if kind != Kind::Content || m.commit_form || mixed || plan.author != tx.core.id.tid() { Form::Commit } else { Form::Session(tx.core.nonce_as(&plan.author, if memory && ends > 0 { tx.core.expiring.nonce } else { tx.core.session.nonce })) };
+    plan.form = if kind != Kind::Content || m.commit_form || mixed || plan.author != tx.core.id.tid() { Form::Commit } else { Form::Session(if memory && ends > 0 { tx.core.expiring.nonce } else { tx.core.session.nonce }) };
     let form = plan.form;
     let mut next_ctr = 1u64;
     let mut deltas: Vec<Resolved> = Vec::new();

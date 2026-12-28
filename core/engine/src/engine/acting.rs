@@ -36,7 +36,6 @@ impl Engine {
         self.judged(|st| st.readable_by(thing, t))
     }
 
-
     /// Fails `Permission` unless `thing` itself may do all of a confined `m`: every aspect's write,
     /// every creation (write on the mint admin). A purge needs write: what it drops receivers
     /// judge by this node's and the thing's rights together (spec/history.md §2).

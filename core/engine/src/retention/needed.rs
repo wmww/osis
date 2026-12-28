@@ -309,10 +309,7 @@ fn agrees(tx: &mut Tx<'_>, t: &Tid, v: &Fate) -> bool {
 /// Acts on every key whose verdict the held state disagrees with: a wait dropped or noted, and
 /// what goes, gone (`go`). The keys acted on, with their verdicts.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<Vec<(Tid, Fate)>> {
-    let Some(mut t) = tx.core.tables.needed.take() else { return Ok(Vec::new()) };
-    let keys = t.due(tx, |tx, k| holds_any(tx.core, k) || tx.core.ix.needed.judged.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), agrees);
-    let out: Vec<(Tid, Fate)> = keys.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.tables.needed = Some(t);
+    let out = crate::engine::tables::judged(tx, |c| &mut c.tables.needed, |tx, k| holds_any(tx.core, k) || tx.core.ix.needed.judged.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), agrees);
     let (mut goes, mut turns) = (BTreeSet::new(), BTreeSet::new());
     for (k, v) in &out {
         match v {

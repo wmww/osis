@@ -59,11 +59,11 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
         self
     }
 
-    /// The keys to act on, in key order: subjects added or removed since are followed or not
+    /// The keys to act on, each with its verdict, in key order: subjects added or removed since are followed or not
     /// (`present`), then every key due and every key left disagreeing is judged (`judge`, its
     /// reads recorded) and given where `agrees` says the held state differs from its verdict.
     /// Costs the writes since the last call times their readers here, plus the keys given.
-    pub fn due<C>(&mut self, cx: &mut C, present: impl Fn(&mut C, &K) -> bool, judge: impl Fn(&mut C, &K) -> V, agrees: impl Fn(&mut C, &K, &V) -> bool) -> Vec<K> {
+    pub fn due<C>(&mut self, cx: &mut C, present: impl Fn(&mut C, &K) -> bool, judge: impl Fn(&mut C, &K) -> V, agrees: impl Fn(&mut C, &K, &V) -> bool) -> Vec<(K, V)> {
         let moved: BTreeSet<K> = self.added.iter_mut().flat_map(|f| f.added()).chain(self.removed.iter_mut().flat_map(|r| r.removed())).collect();
         for k in moved {
             match present(cx, &k) {
@@ -86,7 +86,7 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
             };
             if !agrees(cx, &k, &v) {
                 self.open.insert(k.clone());
-                out.push(k);
+                out.push((k, v));
             }
         }
         out
@@ -109,11 +109,6 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
     /// The earliest time a key's verdict may turn by the time alone: it is due then.
     pub fn next(&self) -> Option<u64> {
         self.effects.next()
-    }
-
-    /// `k`'s verdict as last judged, if it is a subject.
-    pub fn verdict(&self, k: &K) -> Option<V> {
-        self.effects.value(k)
     }
 
     /// Every subject with its verdict as last judged, and whether the held state disagrees with it, as text in key
@@ -159,7 +154,7 @@ mod tests {
     }
 
     fn due(t: &mut Verdicts<u8, u8>, w: &mut World) -> Vec<u8> {
-        t.due(w, |w, k| w.subjects.contains(k), |w, k| w.facts.get(k).copied().unwrap_or(0), |w, k, v| w.held.get(k) == Some(v))
+        t.due(w, |w, k| w.subjects.contains(k), |w, k| w.facts.get(k).copied().unwrap_or(0), |w, k, v| w.held.get(k) == Some(v)).into_iter().map(|x| x.0).collect()
     }
 
     // notes/engine-verdicts.md. A subject added is judged, one removed is not; a verdict is given
@@ -225,14 +220,14 @@ mod tests {
         let judge = |w: &mut World, _: &u8| w.clock.reached(20);
         let agrees = |w: &mut World, k: &u8, v: &bool| w.held.get(k).map(|x| *x == 1) == Some(*v);
         let present = |w: &mut World, k: &u8| w.subjects.contains(k);
-        assert_eq!(t.due(&mut w, present, judge, agrees), vec![1]);
+        assert_eq!(t.due(&mut w, present, judge, agrees), vec![(1, false)]);
         w.held.insert(1, 0);
         assert!(t.due(&mut w, present, judge, agrees).is_empty());
         assert_eq!(t.next(), Some(20));
         w.clock.set(19);
         assert!(t.due(&mut w, present, judge, agrees).is_empty());
         w.clock.set(20);
-        assert_eq!(t.due(&mut w, present, judge, agrees), vec![1], "the time reached the bound");
+        assert_eq!(t.due(&mut w, present, judge, agrees), vec![(1, true)], "the time reached the bound");
     }
 
     // notes/engine-verdicts.md, The rule. A table reading a container a later table's acts write

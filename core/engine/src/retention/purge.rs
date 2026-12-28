@@ -407,10 +407,7 @@ fn judge_rights(st: &State, id: &CommitId) -> Vec<Grade> {
 /// once, and the grades noted as acted on. `act` false (an open rebuilding its index, whose
 /// purges are as the commit records keep them) notes them alone.
 pub(crate) fn settle_rights(tx: &mut Tx<'_>, act: bool, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
-    let Some(mut t) = tx.core.tables.rights.take() else { return Ok(()) };
-    let due = t.due(tx, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge_rights(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.rights() == v.as_slice()));
-    let news: Vec<(CommitId, Vec<Grade>)> = due.into_iter().filter_map(|id| Some((id, t.verdict(&id)?))).collect();
-    tx.core.tables.rights = Some(t);
+    let news = crate::engine::tables::judged(tx, |c| &mut c.tables.rights, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge_rights(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.rights() == v.as_slice()));
     let mut aspects: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     for (pc, now) in news {
         let Some(m) = tx.core.ix.commits.get(&pc) else { continue };
@@ -533,7 +530,7 @@ pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut 
         let Some(ai) = m.aspect(tid, ak) else { continue };
         let Some(a) = m.header.aspects.get(ai) else { continue };
         // past its expiry, or a signal's past its keep bound, it goes whatever the requests say
-        if a.expires.is_some_and(|t| t <= now) || super::past_signal_bound(core, &m.header, ai, now) {
+        if a.expires.is_some_and(|t| t <= now) || super::drops::past_signal_bound(core, &m.header, ai) {
             continue;
         }
         // no request names a snapshot (`names`)

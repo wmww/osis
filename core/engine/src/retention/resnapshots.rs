@@ -144,21 +144,15 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> bool {
 /// own: one that fails is reported, never failing the transaction, and stays owed, tried again at
 /// the next transaction's end. Partway through an input, none (`engine::own`).
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.tables.resnapshots.take() else { return Ok(()) };
-    if !t.may_be_due() {
-        tx.core.tables.resnapshots = Some(t);
-        return Ok(());
-    }
     super::bounds::settle_changed(tx)?;
     let skip = tx.core.faults.skip_writer_rules;
-    let keys = t.due(tx, |tx, k| tx.core.ix.resnapshots_owed.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |_, _, due| !*due);
-    tx.core.tables.resnapshots = Some(t);
+    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.resnapshots, |tx, k| tx.core.ix.resnapshots_owed.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |_, _, due| !*due);
     // partway through an input each waits for its end, left due (`engine::own`)
-    if !tx.core.writes_own(!keys.is_empty()) {
+    if !tx.core.writes_own(!due.is_empty()) {
         return Ok(());
     }
     let memory_only = tx.txn.is_memory();
-    for (tid, ak) in keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()) {
+    for ((tid, ak), _) in due.into_iter().filter(|(k, _)| !memory_only || k.1.ephemeral()) {
         if let Some(e) = write_owed(tx, &tid, &ak)? {
             tx.core.events.notify(crate::Note::uncommitted(vec![tid], format!("snapshot: {e}")), tx.core.mono);
         }

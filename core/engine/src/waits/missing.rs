@@ -66,7 +66,7 @@ fn things(core: &State, c: &CommitId) -> BTreeSet<Tid> {
 /// The valid `retention^.0` parts on `t` of headers held here whose bodies are not.
 fn unreceived(core: &crate::engine::State, t: &Tid) -> BTreeSet<CommitId> {
     let Ok(ak) = osis_base::Ak::new(osis_commit::retention::RETENTION) else { return BTreeSet::new() };
-    core.ix.missing.get(&(ak.clone(), *t)).into_iter().flatten().filter(|c| {
+    core.ix.missing.get(&(*t, ak.clone())).into_iter().flatten().filter(|c| {
         core.ix.commits.get(c).and_then(|m| Some((m, m.aspect(t, &ak)?))).is_some_and(|(m, ai)| m.valid_at(ai) && m.missing_as(ai) == Some(Missing::Plain))
     }).copied().collect()
 }
@@ -80,8 +80,7 @@ pub(crate) fn waiting(core: &crate::engine::State, t: &Tid) -> bool {
 /// The place an open ask on a missing part on `t` began at, the newest: a pass of `t`'s units
 /// begun after it is wanted (`Engine::pass_wanted`).
 pub(crate) fn wanted_since(core: &State, t: &Tid) -> Option<u64> {
-    let aks: Vec<osis_base::Ak> = core.ix.missing_things.get(t).into_iter().flatten().cloned().collect();
-    aks.into_iter().flat_map(|ak| core.ix.missing.get(&(ak, *t)).into_iter().flatten().copied().collect::<Vec<_>>()).filter_map(|c| core.ix.asks.get(&c).filter(|a| !a.ended).map(|a| a.at)).max()
+    core.missing_on(t).filter_map(|(_, c)| core.ix.asks.get(c).filter(|a| !a.ended).map(|a| a.at)).max()
 }
 
 /// What a held commit's ask is to be (`judge`).
@@ -142,14 +141,7 @@ fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Asked) -> bool {
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let mut guard = osis_base::loop_guard::LoopGuard::new("waits::missing::settle");
     loop {
-        let Some(mut t) = tx.core.tables.asks.take() else { return Ok(()) };
-        if !t.may_be_due() {
-            tx.core.tables.asks = Some(t);
-            return Ok(());
-        }
-        let due = t.due(tx, |tx, c| tx.core.ix.commits.contains_key(c) || tx.core.ix.asks.contains_key(c), |tx, c| judge(tx.core, c), agrees);
-        let out: Vec<(CommitId, Asked)> = due.into_iter().filter_map(|c| t.verdict(&c).map(|v| (c, v))).collect();
-        tx.core.tables.asks = Some(t);
+        let out = crate::engine::tables::judged(tx, |c| &mut c.tables.asks, |tx, c| tx.core.ix.commits.contains_key(c) || tx.core.ix.asks.contains_key(c), |tx, c| judge(tx.core, c), agrees);
         if out.is_empty() {
             return Ok(());
         }

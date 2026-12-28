@@ -744,10 +744,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     // per aspect, the parts that went invalid (their bodies say which pages to un-merge)
     let mut fell: BTreeMap<(Tid, Ak), Vec<(CommitId, usize)>> = BTreeMap::new();
     let judge_span = osis_base::costs::span("rejudge: judge");
-    let Some(mut t) = tx.core.tables.validity.take() else { return Ok(Vec::new()) };
-    let due = t.due(tx, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.valid() == v.as_slice()));
-    let news: Vec<(CommitId, Vec<bool>)> = due.into_iter().filter_map(|id| Some((id, t.verdict(&id)?))).collect();
-    tx.core.tables.validity = Some(t);
+    let news = crate::engine::tables::judged(tx, |c| &mut c.tables.validity, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.valid() == v.as_slice()));
     judged.extend(news.iter().map(|x| x.0));
     let me = tx.core.tid();
     let mut own_fell: Vec<(CommitId, Vec<Tid>)> = Vec::new();

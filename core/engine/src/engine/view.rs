@@ -9,6 +9,7 @@
 
 use super::blobs::ViewBlobs;
 use super::judge::Judge;
+use super::reads::Reads;
 use super::{Engine, State};
 use crate::error::Result;
 use osis_base::memo;

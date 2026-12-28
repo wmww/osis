@@ -376,12 +376,12 @@ fn an_ephemeral_commit_waits_for_its_pages_once_signed() {
     let mut forged = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
     forged.sigs = osis_commit::Sigs::signed(&pk.id, &osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32])));
     assert_eq!(e.ingest_memory(&forged.encode()).unwrap_err().class(), ErrorClass::BadInput);
-    assert!(!e.memory_pending(&pk.id));
+    assert!(!e.pends(&pk.id));
     assert_eq!(e.ingest_memory(&pk.bytes).unwrap(), osis_engine::Ingested::Pending(pk.id, Reason::WaitBlobs));
     put(&mut nodes[1], pk.blobs.clone());
     nodes[1].reexamine().unwrap();
     let e = &mut nodes[1].engine;
-    assert!(e.holds_memory(&pk.id) && !e.memory_pending(&pk.id));
+    assert!(e.holds_memory(&pk.id) && !e.pends(&pk.id));
     assert_eq!(e.get(&t, &ak("t:emap+.0")).unwrap(), Some(map(HONEST.entries)));
 }
 

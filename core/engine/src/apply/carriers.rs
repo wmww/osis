@@ -160,14 +160,7 @@ pub(crate) fn in_memory_lane(j: &mut crate::engine::judge::Judge<'_, '_>, c: &Co
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let mut guard = osis_base::loop_guard::LoopGuard::new("apply::carriers::settle");
     loop {
-        let Some(mut t) = tx.core.tables.carriers.take() else { return Ok(()) };
-        if !t.may_be_due() {
-            tx.core.tables.carriers = Some(t);
-            return Ok(());
-        }
-        let due = t.due(tx, |tx, c| tx.core.ix.pending.contains_key(c) || tx.core.ix.carriers.contains_key(c), |tx, c| judge(&mut crate::engine::judge::Judge::of(tx), c), |_, _, v| *v == Carried::Stands);
-        let out: Vec<(CommitId, Carried)> = due.into_iter().filter_map(|c| t.verdict(&c).map(|v| (c, v))).collect();
-        tx.core.tables.carriers = Some(t);
+        let out = crate::engine::tables::judged(tx, |c| &mut c.tables.carriers, |tx, c| tx.core.ix.pending.contains_key(c) || tx.core.ix.carriers.contains_key(c), |tx, c| judge(&mut crate::engine::judge::Judge::of(tx), c), |_, _, v| *v == Carried::Stands);
         if out.is_empty() {
             return Ok(());
         }

@@ -4,11 +4,27 @@
 //! from any of them. The pend and loose records tables act outside a transaction
 //! (`Engine::settle_outside`) and are not among them.
 
-use super::State;
+use super::{Core, State, Tx};
+use osis_base::memo::Verdicts;
+
+/// What the table at `slot` gives to act on now (`Verdicts::due`), each key with its verdict. The table is out
+/// while it judges, as a verdict reads the transaction.
+pub(crate) fn judged<K: Ord + std::hash::Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + std::fmt::Debug>(
+    tx: &mut Tx<'_>,
+    slot: impl Fn(&mut Core) -> &mut Option<Verdicts<K, V>>,
+    present: impl Fn(&mut Tx<'_>, &K) -> bool,
+    judge: impl Fn(&mut Tx<'_>, &K) -> V,
+    agrees: impl Fn(&mut Tx<'_>, &K, &V) -> bool,
+) -> Vec<(K, V)> {
+    let Some(mut t) = slot(tx.core).take() else { return Vec::new() };
+    let out = t.due(tx, present, judge, agrees);
+    *slot(tx.core) = Some(t);
+    out
+}
 
 macro_rules! tables {
     ($($(#[$m:meta])* $f:ident: $t:ty = $make:expr;)*) => {
-        /// Each out only while it judges (`Option::take` in its settle).
+        /// Each out only while it judges (`judged`).
         #[derive(Clone, Default)]
         pub(crate) struct Tables {
             $($(#[$m])* pub(crate) $f: Option<$t>,)*

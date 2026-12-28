@@ -224,14 +224,8 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     // the rows of things whose setting moved, so only a flip moves a commit's verdict
     let mut s = &tx.core.st;
     let Ok(_) = osis_base::memo::Cutoff::refresh_in(&mut s, |s| &s.kept_on, |s, t| Ok::<_, std::convert::Infallible>(holds_history(s, t)));
-    let Some(mut t) = tx.core.tables.kept_refs.take() else { return Ok(()) };
-    if !t.may_be_due() {
-        tx.core.tables.kept_refs = Some(t);
-        return Ok(());
-    }
-    let keys = t.due(tx, |tx, c| tx.core.ix.commits.contains_key(c) || tx.core.ix.kept_parts.contains_key(c), |tx, c| judge(&mut crate::engine::judge::Judge::of(tx), c), |tx, c, v| agrees(tx, c, v).unwrap_or(false));
-    tx.core.tables.kept_refs = Some(t);
-    for c in keys {
+    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.kept_refs, |tx, c| tx.core.ix.commits.contains_key(c) || tx.core.ix.kept_parts.contains_key(c), |tx, c| judge(&mut crate::engine::judge::Judge::of(tx), c), |tx, c, v| agrees(tx, c, v).unwrap_or(false));
+    for (c, _) in due {
         act(tx, &c)?;
     }
     Ok(())

@@ -8,6 +8,7 @@
 //! back to waiting as what opened it goes.
 
 use crate::engine::judge::Judge;
+use crate::engine::reads::Reads;
 use crate::engine::{Decided, State, Tx};
 use osis_base::{CommitId, Tid};
 use osis_commit::{Header, ThingPath};
@@ -76,16 +77,9 @@ fn judge(j: &mut Judge<'_, '_>, id: &CommitId) -> Option<Arc<Decided>> {
 /// what may open it arrives, decided again as it goes: what a node decided of paths is a function
 /// of what it holds, live as a load decides it.
 pub(crate) fn settle(tx: &mut Tx<'_>) {
-    let Some(mut t) = tx.core.tables.paths.take() else { return };
-    if !t.may_be_due() {
-        tx.core.tables.paths = Some(t);
-        return;
-    }
     let present = |tx: &mut Tx<'_>, k: &CommitId| tx.core.ix.commits.get(k).is_some_and(|m| m.header.is_split());
-    let due = t.due(tx, present, |tx, k| judge(&mut Judge::of(tx), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.view.paths == *v));
-    let out: Vec<(CommitId, Option<Arc<Decided>>)> = due.into_iter().filter_map(|c| Some((c, t.verdict(&c)?))).collect();
-    tx.core.tables.paths = Some(t);
-    for (id, paths) in out {
+    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.paths, present, |tx, k| judge(&mut Judge::of(tx), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.view.paths == *v));
+    for (id, paths) in due {
         set_paths(tx, &id, paths);
     }
 }

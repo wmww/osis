@@ -83,14 +83,6 @@ pub(crate) fn signal_bound(core: &State, h: &Header, a: &osis_commit::AspectEntr
     (t < osis_commit::FOREVER).then_some(t)
 }
 
-/// Whether part `ai` of `h` is a signal's past its keep bound at wall ms `now` (spec/history.md §7
-/// Signals): past every bound, so no read shows it and no copy of it is taken; only a setting
-/// heard later that puts it back in history (one stamped before it left) makes it missing again,
-/// fetched back (the drop table).
-pub(crate) fn past_signal_bound(core: &Core, h: &Header, ai: usize, now: u64) -> bool {
-    h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| signal_bound(core, h, a)).is_some_and(|t| t <= now)
-}
-
 /// The part index of `(tid, ak)` in known commit `c`.
 fn aspect_index(core: &crate::engine::State, c: &CommitId, tid: &Tid, ak: &Ak) -> Option<usize> {
     core.ix.commits.get(c)?.aspect(tid, ak)
@@ -467,10 +459,6 @@ pub(crate) fn gone_of(core: &State, h: &Header, id: &CommitId, ai: usize) -> Vec
     let Some(v) = h.aspects.get(ai).and_then(|a| core.ix.gone.get(&(a.tid, a.ak.clone()))) else { return Vec::new() };
     writes_of(h, id, ai).into_iter().filter(|o| v.contains(o)).collect()
 }
-
-
-
-
 
 /// Makes way for the late copies of parts `ais` of `c` (`takes_late`): a dropped part is
 /// reopened, a stripped one gives up its leftover (`unstrip`).
@@ -880,7 +868,7 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
         if a.ak.signal() {
             if history::of(tx.core, &a.tid, &a.ak).leaves(h.ts, Some(h.ts)) > tx.now().0 {
                 leaving::fire_held(tx, &a.tid, &a.ak, (h.ts, *id));
-            } else if past_signal_bound(tx.core, h, ai, tx.now().0) {
+            } else if drops::past_signal_bound(tx.core, h, ai) {
                 drop_part(tx, id, ai)?;
             }
         }
@@ -1085,7 +1073,7 @@ impl Engine {
             }
             let leftover_due = !m.own_gone(ai) || a.expires.is_some_and(|t| reached(self, t));
             let keep = keeps.get(ai).copied().unwrap_or(osis_commit::FOREVER);
-            if snapshot::compacted(&a.ak) && leftover_due && bounds::cover_due(&self.core, c, &m, ai, keep) {
+            if snapshot::compacted(&a.ak) && leftover_due && bounds::cover_due(&self.core, &m, keep) {
                 parts.push((a.tid, a.ak.clone(), missing));
             }
         }
@@ -1115,7 +1103,7 @@ impl Engine {
         self.run(|tx| {
             let ai = aspect_index(tx.core, &c, &tid, &ak).ok_or(Error::UnknownCommit(c))?;
             let keep = bounds::part_keep(tx, &c, &tid, &ak)?;
-            if !tx.core.ix.commits.get(&c).is_some_and(|m| bounds::cover_due(tx.core, &c, m, ai, keep)) {
+            if !tx.core.ix.commits.get(&c).is_some_and(|m| bounds::cover_due(tx.core, m, keep)) {
                 return Err(Error::Misuse("the body is kept: its drop would not stand"));
             }
             drop_part_for(tx, &c, ai, DropFor::Cover)?;

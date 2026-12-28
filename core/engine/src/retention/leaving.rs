@@ -13,7 +13,7 @@
 //! those that leave or come back; each once, reading no body and walking none that stays.
 //!
 //! A row is its part's replaced-at, exact (`bounds::held_date`): every reader of a dated part's
-//! date reads its row (`bounds::dated_replaced_at`), and `date_due` dates again, at a
+//! date reads its row (`bounds::part_replaced_at`), and `date_due` dates again, at a
 //! transaction's end, each part whose date the transaction may have moved.
 //!
 //! What leaving does: a value part is told to commit listeners (`listing`) and marked for sync
@@ -435,15 +435,10 @@ fn judge(st: &State, k: &(Tid, Ak)) -> Option<Cursor> {
 /// and dated again (`date_due`), O(those). A memory transaction acts on an ephemeral aspect alone
 /// (it writes no durable row): the rest are given again at the next.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.tables.leaving.take() else { return Ok(()) };
-    if !t.may_be_due() {
-        tx.core.tables.leaving = Some(t);
-        return Ok(());
+    let mut due = crate::engine::tables::judged(tx, |c| &mut c.tables.leaving, |tx, k| tx.core.ix.leave_from.contains_key(k) || tx.core.ix.by_aspect.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.leave_from.get(k) == v.as_ref());
+    if tx.txn.is_memory() {
+        due.retain(|(k, _)| k.1.ephemeral());
     }
-    let keys = t.due(tx, |tx, k| tx.core.ix.leave_from.contains_key(k) || tx.core.ix.by_aspect.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.leave_from.get(k) == v.as_ref());
-    let memory_only = tx.txn.is_memory();
-    let due: Vec<((Tid, Ak), Option<Cursor>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.tables.leaving = Some(t);
     for ((tid, ak), to) in due {
         #[cfg(debug_assertions)]
         tx.core.unchecked.rows.insert((tid, ak.clone()));

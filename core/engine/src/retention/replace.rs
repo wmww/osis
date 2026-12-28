@@ -214,7 +214,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
             continue;
         }
         let floor = super::bounds::part_keep(j, &c, tid, ak)?;
-        if j.st().ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(j.st(), &c, m, ai, floor)) {
+        if j.st().ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(j.st(), m, floor)) {
             out.drops.push((c, ai));
         }
     }
@@ -247,12 +247,11 @@ fn is_aside(core: &Core, k: &(Tid, Ak)) -> bool {
 /// memory transaction acts on ephemeral aspects only (it writes no durable commit): the rest are
 /// given again at the next.
 fn due(tx: &mut Tx<'_>) -> Vec<((Tid, Ak), Owed)> {
-    let Some(mut t) = tx.core.tables.none.take() else { return Vec::new() };
     let skip = tx.core.faults.skip_writer_rules;
-    let keys = t.due(tx, |tx, k| tx.core.ix.on_replace.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |tx, k, v| agrees(tx.core, k, v));
-    let memory_only = tx.txn.is_memory();
-    let out = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.tables.none = Some(t);
+    let mut out = crate::engine::tables::judged(tx, |c| &mut c.tables.none, |tx, k| tx.core.ix.on_replace.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |tx, k, v| agrees(tx.core, k, v));
+    if tx.txn.is_memory() {
+        out.retain(|(k, _)| k.1.ephemeral());
+    }
     out
 }
 
@@ -417,15 +416,8 @@ fn judge_wait(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
 /// purge-on-replace verdict reads the same rule (`snapshot::may_snapshot_now`), and the trigger's
 /// the waits (`compact::judge`), so each turns with it.
 pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut table) = tx.core.tables.may_write.take() else { return Ok(()) };
-    if !table.may_be_due() {
-        tx.core.tables.may_write = Some(table);
-        return Ok(());
-    }
-    let due = table.due(tx, |tx, k| tx.core.ix.cover_waiting.contains(k), |tx, k| judge_wait(&mut Judge::of(tx), k), |_, _, may| *may == MayWrite::Later);
-    let out: Vec<((Tid, Ak), MayWrite)> = due.into_iter().filter_map(|k| table.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.tables.may_write = Some(table);
-    for ((t, ak), _) in out {
+    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.may_write, |tx, k| tx.core.ix.cover_waiting.contains(k), |tx, k| judge_wait(&mut Judge::of(tx), k), |_, _, may| *may == MayWrite::Later);
+    for ((t, ak), _) in due {
         end_wait(tx.core, &t, &ak);
     }
     Ok(())

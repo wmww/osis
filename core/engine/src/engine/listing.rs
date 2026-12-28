@@ -119,7 +119,7 @@ fn part_here(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Here> {
     let dropped = m.body_gone(ai);
     let header = m.header.clone();
     Ok(if holds {
-        if past_due(tx.core, &header, ai, tx.now().0) { Here::Dropped } else { Here::Holds }
+        if past_due(tx.core, &header, ai) { Here::Dropped } else { Here::Holds }
     } else if let Some(by) = crate::retention::purged_by(&mut crate::engine::judge::Judge::of(tx), &header, c, ai)? {
         Here::Purged(by)
     } else if dropped {
@@ -266,15 +266,10 @@ fn end(st: &State, k: &(CommitId, usize)) -> Option<u64> {
 /// Tells each part whose listing bound the clock passed since it was last told (`Ends`). A
 /// memory transaction tells memory commits' parts only; the rest are given again at the next.
 pub(crate) fn settle_ends(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.tables.listing_ends.take() else { return Ok(()) };
-    if !t.may_be_due() {
-        tx.core.tables.listing_ends = Some(t);
-        return Ok(());
+    let mut due = super::tables::judged(tx, |c| &mut c.tables.listing_ends, |tx, k| tx.core.ix.drops.parts().contains(k), |tx, k| end(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.listing_told.at.get(k).copied() == *v);
+    if tx.txn.is_memory() {
+        due.retain(|(k, _)| tx.core.ix.commits.get(&k.0).is_some_and(|m| m.view.memory));
     }
-    let keys = t.due(tx, |tx, k| tx.core.ix.drops.parts().contains(k), |tx, k| end(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.listing_told.at.get(k).copied() == *v);
-    let memory_only = tx.txn.is_memory();
-    let due: Vec<((CommitId, usize), Option<u64>)> = keys.into_iter().filter(|k| !memory_only || tx.core.ix.commits.get(&k.0).is_some_and(|m| m.view.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.tables.listing_ends = Some(t);
     for ((c, ai), v) in due {
         match v {
             Some(at) => {
@@ -391,8 +386,8 @@ pub(crate) fn listened(core: &Core, tid: &Tid, ak: &Ak) -> bool {
 
 /// Whether part `ai` of `h` is past its expiry or, a signal's, its keep bound: no read shows it,
 /// held or not (this engine's next tick drops it).
-fn past_due(core: &Core, h: &Header, ai: usize, now: u64) -> bool {
-    h.ends(ai).is_some_and(|t| t <= now) || crate::retention::past_signal_bound(core, h, ai, now)
+fn past_due(core: &Core, h: &Header, ai: usize) -> bool {
+    h.ends(ai).is_some_and(|t| core.time.reached(t)) || crate::retention::drops::past_signal_bound(core, h, ai)
 }
 
 /// The read of a held part, its pieces joined up to `budget` bytes.

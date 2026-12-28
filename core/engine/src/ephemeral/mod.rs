@@ -37,7 +37,7 @@ impl Engine {
     /// The form this node's own session commits write under: for tests forging one.
     #[doc(hidden)]
     pub fn own_session_form(&self) -> osis_commit::Form {
-        osis_commit::Form::Session(self.core.nonce_as(&self.tid(), self.core.session.nonce))
+        osis_commit::Form::Session(self.core.session.nonce)
     }
 
     /// Writes `m` as one commit, durable or memory. `Clash` when the ops ask for both (a new

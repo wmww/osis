@@ -1,7 +1,7 @@
 //! Roles as the node reads them: the records it holds, who it acts as (spec/permissions.md §1.1) and
 //! the role that gives it on each thing (spec/sync-set.md §2 The node's role).
 
-use super::{Core, State};
+use super::State;
 use osis_base::{Actor, ActorKeys, CreationRecord, KeyActorId, Role, Tid};
 use osis_crypto::{KeyActor, Secret32, SigningSecret, dedup_secret};
 use std::collections::BTreeMap;
@@ -142,9 +142,6 @@ impl State {
     pub(crate) fn usable(&self, t: &Tid, role: Option<Role>) -> Option<Role> {
         role.map(|r| if r >= Role::Write && self.awaits_setting(t) { Role::Read } else { r })
     }
-}
-
-impl Core {
 }
 
 impl crate::Engine {

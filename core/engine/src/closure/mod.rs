@@ -681,7 +681,7 @@ impl Engine {
     pub fn unit_settled(&mut self, u: &crate::sync::Unit) -> Result<bool> {
         let unit = self.scope(u)?;
         let strong = |ak: &osis_base::Ak| !osis_schema::core_types::is_role_class(ak.as_str());
-        Ok(!unit.iter().any(|x| self.core.ix.missing_things.get(x).into_iter().flatten().any(strong)))
+        Ok(!unit.iter().any(|x| self.core.missing_on(x).any(|(ak, _)| strong(ak))))
     }
 
     /// The targets of `x`'s strongs the node does not hold (spec/sync-set.md §2 Not held): none

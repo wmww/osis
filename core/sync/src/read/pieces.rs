@@ -214,8 +214,7 @@ impl Pieces {
         let mut cx = (&self.linked, &self.done);
         let empty = Calls::default();
         let due = self.calls.due(&mut cx, |(l, _), k| l.contains_key(k), |(l, _), k| l.get(k).map(Linked::calls).unwrap_or_default(), |(_, d), k, v| d.get(k).unwrap_or(&empty) == v);
-        for k in due {
-            let Some(now) = self.calls.verdict(&k) else { continue };
+        for (k, now) in due {
             let done = self.done.remove(&k).unwrap_or_default();
             out.extend(now.0.difference(&done.0).filter(|a| !matches!(a, Act::Repair(_))).map(|a| (k, a.clone())));
             if !now.1.is_subset(&done.1) {

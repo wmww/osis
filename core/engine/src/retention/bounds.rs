@@ -25,8 +25,7 @@ pub(crate) struct Memos {
 /// `delta_live` read anew: an unknown commit counts live (its apply may change nothing here).
 fn delta_live_read(tx: &mut Tx<'_>, (c, tid, ak): &(CommitId, Tid, Ak)) -> Result<bool> {
     let Some(ai) = aspect_index(tx.core, c, tid, ak) else { return Ok(true) };
-    let r = live(tx, c, ai)?;
-    Ok(r)
+    live(tx, c, ai)
 }
 
 /// Before which wall ms part `ai` of commit `m`, replaced at `replaced` (`None`: live, or not held
@@ -151,7 +150,7 @@ fn cover_bounds(core: &crate::engine::State, h: &Header, c: &CommitId, m: &crate
 /// drop as covered by time and waits: every path making one (node-sync's
 /// `Engine::covered_drops` and `Engine::drop_body`, `memory::drop_covered`, `replace`'s settle)
 /// and the drop verdict (`retention::drops`) ask it, so none makes a drop another undoes.
-pub(crate) fn cover_due(core: &crate::engine::State, _c: &CommitId, m: &crate::engine::Meta, _ai: usize, keep: u64) -> bool {
+pub(crate) fn cover_due(core: &crate::engine::State, m: &crate::engine::Meta, keep: u64) -> bool {
     !m.view.kind.is_role() && keep < osis_commit::FOREVER && core.time.reached(keep)
 }
 
@@ -194,24 +193,15 @@ pub(super) fn winners_of(f: &Fragment) -> Winners {
 /// of how a part is paged (`deaths` judges it whole). Only its own writes date it, and only
 /// where some setting keeps history for its aspect (`bounded`; elsewhere no history is at stake,
 /// so a covered body drops at once whatever other aspects keep): a part on another aspect, kept
-/// or not, neither dates it nor is dated by it (Fathom: a setting governs its aspect's data). A
-/// signal's part is replaced at its own `ts`. Otherwise `dated_replaced_at`.
-fn part_replaced_at<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: usize) -> Result<Option<Ts>> {
-    let Some(a) = h.aspects.get(ai) else { return Ok(None) };
-    // a signal's body is replaced when written (spec/history.md §7 Signals)
-    if a.ak.signal() {
-        return Ok(Some(h.ts));
-    }
-    dated_replaced_at(tx, h, c, ai)
-}
-
-/// When part `ai` of `c` was replaced (spec/history.md §1 Bodies and deaths), a function of the
-/// held set: the latest death among the writes it dates in its aspect's held writes
+/// or not, neither dates it nor is dated by it. A
+/// signal's part is replaced at its own `ts` (spec/history.md §7 Signals).
+///
+/// Otherwise at the latest death among the writes it dates in its aspect's held writes
 /// (`settle_index`), kept on a dated aspect as the part's history row (`leaving::date_due` rows
 /// every part whose date moved at a transaction's end), so a read is the part's row alone.
 /// Read from the held writes where the row may lag: on an aspect a running transaction changed
 /// before its rows are dated (`leaving::dating_due`).
-pub(super) fn dated_replaced_at<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: usize) -> Result<Option<Ts>> {
+pub(super) fn part_replaced_at<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: usize) -> Result<Option<Ts>> {
     let Some(a) = h.aspects.get(ai) else { return Ok(None) };
     if a.ak.signal() {
         return Ok(Some(h.ts));
@@ -405,39 +395,17 @@ impl Rows for IndexRows<'_, '_> {
     }
 }
 
-/// When held write `w` of `(tid, ak)` died for a holder ending at `ends` (`held_write`), read
-/// from the rows alone, as the writer last settled them (`settle_changed`): a reader's
-/// (`Reads::held_write`), each page read stamped by the store.
-pub(crate) fn held_write_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<Option<Ts>>> {
+/// The held writes of `(tid, ak)`, where kept, read from the rows alone, as the writer last settled them
+/// (`settle_changed`): a reader's (`Judge`), each page read stamped by the store.
+pub(crate) fn settled<'a, 'b>(txn: &'a mut osis_store::Transaction<'b>, tid: &Tid, ak: &Ak) -> Result<Option<Held<osis_crdt::PagedRows<IndexRows<'a, 'b>, osis_crdt::PageCache>>>> {
     let Some(table) = txn.table(tid, ak, HELD_TABLE)? else { return Ok(None) };
     let rows = IndexRows { txn, tid: *tid, ak: ak.clone(), table: Some(table), shred: Shred::No };
-    Held::new(osis_crdt::PagedRows::with_cache(rows, PAGE_KEY, osis_crdt::PageCache::default())).held(w, ends)
-}
-
-/// When held part `c` of `(tid, ak)` was replaced (`held_date`), read from the rows alone, as the
-/// writer last settled them: a reader's (`Reads::replaced_at`).
-pub(crate) fn held_date_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<Option<Ts>> {
-    let Some(table) = txn.table(tid, ak, HELD_TABLE)? else { return Ok(None) };
-    let rows = IndexRows { txn, tid: *tid, ak: ak.clone(), table: Some(table), shred: Shred::No };
-    Held::new(osis_crdt::PagedRows::with_cache(rows, PAGE_KEY, osis_crdt::PageCache::default())).date(c)
-}
-
-/// The live writes of body `c` in the held writes of `(tid, ak)` (`osis_crdt::Held::alive`), read
-/// from the rows alone, as the writer last settled them: a reader's (`Reads::held_alive`).
-pub(crate) fn held_alive_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
-    let Some(table) = txn.table(tid, ak, HELD_TABLE)? else { return Ok(0) };
-    let rows = IndexRows { txn, tid: *tid, ak: ak.clone(), table: Some(table), shred: Shred::No };
-    Held::new(osis_crdt::PagedRows::with_cache(rows, PAGE_KEY, osis_crdt::PageCache::default())).alive(c)
+    Ok(Some(Held::new(osis_crdt::PagedRows::with_cache(rows, PAGE_KEY, osis_crdt::PageCache::default()))))
 }
 
 /// The live writes of body `c` in the held writes of `(tid, ak)`, as last settled (`settle_index`).
 pub(crate) fn held_alive(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
     index(tx, tid, ak, Shred::No)?.alive(c)
-}
-
-/// Whether the held writes of `(tid, ak)` are kept (`followed`), read from the rows alone.
-pub(crate) fn held_kept_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
-    Ok(txn.table(tid, ak, HELD_TABLE)?.is_some())
 }
 
 /// The held writes of `(tid, ak)` (`osis_crdt::Held`) over the transaction's store.

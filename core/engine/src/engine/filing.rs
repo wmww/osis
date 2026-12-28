@@ -11,8 +11,8 @@ use std::collections::BTreeSet;
 pub struct Filing(());
 
 /// The aspects of `m`'s parts not held (`Indexes::missing`).
-fn missing_of(m: &Meta) -> BTreeSet<(Ak, Tid)> {
-    m.view.aspects.iter().enumerate().filter(|(ai, _)| m.missing(*ai)).map(|(_, a)| (a.ak.clone(), a.tid)).collect()
+fn missing_of(m: &Meta) -> BTreeSet<(Tid, Ak)> {
+    m.view.aspects.iter().enumerate().filter(|(ai, _)| m.missing(*ai)).map(|(_, a)| (a.tid, a.ak.clone())).collect()
 }
 
 /// The coverers the dropped parts of `m` name (`Dropped::covered_by`).
@@ -61,16 +61,12 @@ impl Core {
     }
 
     /// Moves commit `id` in `Indexes::missing` from aspects `was` to `now` (`missing_of`).
-    fn index_missing(&mut self, id: &CommitId, was: &BTreeSet<(Ak, Tid)>, now: &BTreeSet<(Ak, Tid)>) {
+    fn index_missing(&mut self, id: &CommitId, was: &BTreeSet<(Tid, Ak)>, now: &BTreeSet<(Tid, Ak)>) {
         for k in was.difference(now) {
             self.ix.missing.own(Filing(())).remove(k, id);
-            if !self.ix.missing.contains_key(k) {
-                self.ix.missing_things.own(Filing(())).remove(&k.1, &k.0);
-            }
         }
         for k in now.difference(was) {
             self.ix.missing.own(Filing(())).insert(k.clone(), *id);
-            self.ix.missing_things.own(Filing(())).insert(k.1, k.0.clone());
         }
     }
 
@@ -84,14 +80,10 @@ impl Core {
         }
     }
 
-    /// Re-indexes which parts of commit `id` are invalid here (call after setting `Meta::valid`).
+    /// What reads which parts of commit `id` are valid here follows (call after setting `Meta::valid`).
     pub fn index_validity(&mut self, id: &CommitId) {
         let Some(m) = self.st.ix.commits.get(id) else { return };
         let parts = m.parts();
-        for (ai, a) in m.view.aspects.iter().enumerate() {
-            let k = (a.tid, a.ak.clone());
-            if m.valid_at(ai) { self.st.ix.invalid.own(Filing(())).remove(&k, id) } else { self.st.ix.invalid.own(Filing(())).insert(k, *id) };
-        }
         edits::index_validity(self, id);
         crate::retention::drops::follow(&mut self.st.ix, id, parts);
     }
@@ -181,7 +173,7 @@ pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId
 pub(crate) fn index_acting(core: &mut Core, id: &CommitId, h: &super::View) {
     // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
     if let Some(x) = h.other_purge_author() {
-        core.ix.by_acting.own(Filing(())).insert((x, h.author), *id);
+        core.ix.by_acting.own(Filing(())).insert(x, *id);
     }
 }
 
@@ -190,10 +182,6 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View) {
     for a in &h.aspects {
         core.ix.by_aspect.own(Filing(())).insert((a.tid, a.ak.clone()), (h.ts, *id));
         core.ix.aspect_things.own(Filing(())).insert(a.ak.clone(), a.tid);
-        core.ix.by_thing.own(Filing(())).insert((a.tid, h.author), *id);
-        if h.purges {
-            core.ix.purges_on.own(Filing(())).insert(a.tid, *id);
-        }
         if h.form.counted() && h.kind.has_own_writes() && a.lo < a.hi {
             core.ix.ranges.own(Filing(())).insert((a.tid, a.ak.clone(), h.form.own_source(h.author, *id)), (a.lo, *id), a.hi);
         }
@@ -212,9 +200,6 @@ pub(crate) fn unindex_commit(core: &mut Core, id: &CommitId, m: &Meta) {
         if !core.ix.by_aspect.contains_key(&k) {
             core.ix.aspect_things.own(Filing(())).remove(&a.ak, &a.tid);
         }
-        core.ix.invalid.own(Filing(())).remove(&k, id);
-        core.ix.by_thing.own(Filing(())).remove(&(a.tid, v.author), id);
-        core.ix.purges_on.own(Filing(())).remove(&a.tid, id);
         if v.form.counted() && v.kind.has_own_writes() && a.lo < a.hi {
             core.ix.ranges.own(Filing(())).remove(&(a.tid, a.ak.clone(), v.form.own_source(v.author, *id)), &(a.lo, *id));
         }
@@ -222,7 +207,7 @@ pub(crate) fn unindex_commit(core: &mut Core, id: &CommitId, m: &Meta) {
     }
     // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
     if let Some(x) = v.other_purge_author() {
-        core.ix.by_acting.own(Filing(())).remove(&(x, v.author), id);
+        core.ix.by_acting.own(Filing(())).remove(&x, id);
     }
 }
 

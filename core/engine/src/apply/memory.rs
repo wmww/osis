@@ -66,7 +66,7 @@ pub(crate) fn memory_gate(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId,
 
 /// Memory commit `id` waits for blobs its header names, nothing of it decoded.
 fn wait(tx: &mut Tx<'_>, blob: &CommitBlob, id: &CommitId, signed: Option<osis_commit::Signed>) -> Result<crate::Ingested> {
-    super::pend(tx, id, osis_store::PendingKind::Pending, signed, &blob.encode(), crate::Reason::WaitBlobs, Some(&blob.header))?;
+    super::pend(tx, id, osis_store::PendingKind::Pending, signed, &blob.encode(), crate::Reason::WaitBlobs)?;
     Ok(crate::Ingested::Pending(*id, crate::Reason::WaitBlobs))
 }
 
@@ -74,11 +74,6 @@ impl Engine {
     /// Whether memory commit `id` is held here (any part, or pending).
     pub fn holds_memory(&self, id: &CommitId) -> bool {
         self.core.ix.commits.get(id).is_some_and(|m| m.view.memory)
-    }
-
-    /// Whether memory commit `id` waits here (pending or parked): not fully checked yet.
-    pub fn memory_pending(&self, id: &CommitId) -> bool {
-        self.core.ix.pending.contains_key(id)
     }
 
     /// The blob of held memory commit `id` (header and the parts held), for the lane to place.

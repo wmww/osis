@@ -7,7 +7,6 @@
 
 use super::decoded::DecodedCommits;
 use super::{State, Tx};
-use super::judge::Judge;
 use crate::error::Result;
 use osis_base::{Ak, BlobId, CommitId, Tid};
 use osis_crdt::{Fragment, Won};
@@ -100,48 +99,6 @@ impl Reads for Tx<'_> {
     }
     fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
         Ok(Tx::state(self, tid, ak)?.cloned())
-    }
-}
-
-impl Reads for Judge<'_, '_> {
-    fn st(&self) -> &State {
-        self.st()
-    }
-    fn local(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        Judge::local(self, key)
-    }
-    fn commit_stamp(&self, id: &CommitId) -> u64 {
-        Judge::commit_stamp(self, id)
-    }
-    fn blob(&mut self, id: &BlobId) -> Result<Option<Vec<u8>>> {
-        self.blob(id)
-    }
-    fn decoded(&self) -> &DecodedCommits {
-        Judge::decoded(self)
-    }
-    fn get_commit(&mut self, id: &CommitId) -> Result<Option<Arc<CommitBlob>>> {
-        Judge::get_commit(self, id)
-    }
-    fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
-        Judge::state_part_at(self, tid, ak, f)
-    }
-    fn held_kept(&mut self, tid: &Tid, ak: &Ak) -> Result<bool> {
-        Judge::held_kept(self, tid, ak)
-    }
-    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<Option<osis_base::Ts>>> {
-        Judge::held_write(self, tid, ak, w, ends)
-    }
-    fn replaced_at(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<osis_base::Ts>> {
-        Judge::replaced_at(self, c, tid, ak)
-    }
-    fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
-        Judge::held_alive(self, tid, ak, c)
-    }
-    fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
-        Judge::state_at(self, tid, ak, f)
-    }
-    fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
-        Judge::state(self, tid, ak)
     }
 }
 

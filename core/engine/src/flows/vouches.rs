@@ -144,13 +144,11 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
 
 /// Takes in what fell, or came to count again, as the table judges it.
 fn fall(tx: &mut Tx<'_>, o: &mut Owed) {
-    let Some(mut t) = tx.core.tables.fallen.take() else { return };
-    let due = t.due(tx, |tx, c| tx.core.ix.commits.contains_key(c), |tx, c| fallen(crate::engine::judge::Judge::of(tx).st(), c), |_, c, v| match o.of.get(c) {
+    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.fallen, |tx, c| tx.core.ix.commits.contains_key(c), |tx, c| fallen(crate::engine::judge::Judge::of(tx).st(), c), |_, c, v| match o.of.get(c) {
         Some(was) => was == v,
         None => v.is_empty(),
     });
-    for c in due {
-        let v = t.verdict(&c).unwrap_or_default();
+    for (c, v) in due {
         o.set(tx.core, c, v);
     }
     // one no longer held
@@ -158,7 +156,6 @@ fn fall(tx: &mut Tx<'_>, o: &mut Owed) {
     for c in gone {
         o.set(tx.core, c, Arc::default());
     }
-    tx.core.tables.fallen = Some(t);
 }
 
 /// `flows::Kept::own_roles`' derivation.

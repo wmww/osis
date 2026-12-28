@@ -91,15 +91,7 @@ fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Owed) -> bool {
 /// At a transaction's end: each commit whose entries may bring what they were not named for is
 /// named (`Core::name_redeliver`); what each is named for follows (the module doc).
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.tables.redeliver.take() else { return Ok(()) };
-    if !t.may_be_due() {
-        tx.core.tables.redeliver = Some(t);
-        return Ok(());
-    }
-    let due = t.due(tx, |tx, c| tx.core.ix.blob_parts.by().contains_key(c) || tx.core.ix.redeliver_found.contains_key(c), |tx, c| judge(tx.core, c), agrees);
-    let out: Vec<(CommitId, Owed)> = due.into_iter().filter_map(|c| t.verdict(&c).map(|v| (c, v))).collect();
-    tx.core.tables.redeliver = Some(t);
-    for (c, v) in out {
+    for (c, v) in crate::engine::tables::judged(tx, |c| &mut c.tables.redeliver, |tx, c| tx.core.ix.blob_parts.by().contains_key(c) || tx.core.ix.redeliver_found.contains_key(c), |tx, c| judge(tx.core, c), agrees) {
         let found = tx.core.ix.redeliver_found.get(&c).cloned().unwrap_or_default();
         if !v.is_subset(&found) {
             tx.core.name_redeliver(c);

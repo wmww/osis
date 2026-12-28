@@ -28,6 +28,7 @@
 
 use crate::engine::facts::{Fact, Facts};
 use crate::engine::judge::Judge;
+use crate::engine::reads::Reads;
 use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::rec::rec;
 use crate::engine::{Core, Engine, Indexes, State, Tx};
@@ -250,15 +251,10 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     crate::engine::tree_refs::settle(tx)?;
     let mut guard = osis_base::loop_guard::LoopGuard::new("retention::freed::settle (the links a walk adds)");
     loop {
-        let Some(mut t) = tx.core.tables.freed.take() else { return Ok(()) };
-        if !t.may_be_due() {
-            tx.core.tables.freed = Some(t);
-            return Ok(());
+        let mut out = crate::engine::tables::judged(tx, |c| &mut c.tables.freed, |tx, k| tx.core.ix.freed.rows.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), |tx, k, v| agrees(&tx.core.st, k, v));
+        if tx.txn.is_memory() {
+            out.retain(|(k, _)| tx.core.ix.freed.rows.get(k).is_some_and(|f| f.memory));
         }
-        let keys = t.due(tx, |tx, k| tx.core.ix.freed.rows.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), |tx, k, v| agrees(&tx.core.st, k, v));
-        let memory_only = tx.txn.is_memory();
-        let out: Vec<((BlobId, Tid), Fate)> = keys.into_iter().filter(|k| !memory_only || tx.core.ix.freed.rows.get(k).is_some_and(|f| f.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-        tx.core.tables.freed = Some(t);
         if out.is_empty() {
             return Ok(());
         }

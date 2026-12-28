@@ -13,7 +13,7 @@ use osis_base::{CommitId, CreationRecord, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// Asked for by every change of `Indexes::pend_found` and `Indexes::awaits` (`maps::Sole`).
+/// Asked for by every change of `Indexes::pend_found`, `Indexes::awaits` and `Indexes::pend_by` (`maps::Sole`).
 pub struct Finding(());
 
 /// The table's place in the fixed order (`memo::Verdicts`).
@@ -66,12 +66,16 @@ pub enum Await {
 }
 
 /// What the last examination of a copy found (`Indexes::pend_found`): its verdict then, what
-/// that verdict awaits, and the things its header writes on.
+/// that verdict awaits, and what its header names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     pub stands: Stands,
     pub awaits: Vec<Await>,
+    /// The things it writes on.
     pub on: Vec<Tid>,
+    /// The things it needs held while it pends (`retention::needed`): its author and purge author, as a held
+    /// commit's, and the thing whose record or chain it awaits first.
+    pub needs: BTreeSet<Tid>,
 }
 
 /// The pend verdict of `id` (the module doc).
@@ -79,32 +83,38 @@ pub(crate) fn judge(j: &mut Judge<'_, '_>, id: &CommitId) -> Stands {
     judged(j, id).0
 }
 
-/// `judge`, with the things the copy's header writes on.
-fn judged(j: &mut Judge<'_, '_>, id: &CommitId) -> (Stands, Vec<Tid>) {
+/// The things a copy's header writes on, and its author and purge author.
+type Names = (Vec<Tid>, BTreeSet<Tid>);
+
+fn names(h: &osis_commit::Header) -> Names {
+    (h.aspects.iter().map(|a| a.tid).collect(), BTreeSet::from([h.author, h.purge_author()]))
+}
+
+/// `judge`, with what the copy's header names.
+fn judged(j: &mut Judge<'_, '_>, id: &CommitId) -> (Stands, Names) {
     match j.pending(id) {
-        None => return (Stands::Open, Vec::new()),
-        // what it writes on is needed while it pends, as any pending commit's (`retention::needed`)
-        Some(Reason::Fault) => return (Stands::Open, j.stored(id).map(|(_, b)| b.header.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default()),
-        Some(Reason::Unexamined) => return (Stands::Unexamined, Vec::new()),
+        None => return (Stands::Open, Names::default()),
+        // what it names is needed while it pends, as any pending commit's (`retention::needed`)
+        Some(Reason::Fault) => return (Stands::Open, j.stored(id).map(|(_, b)| names(&b.header)).unwrap_or_default()),
+        Some(Reason::Unexamined) => return (Stands::Unexamined, Names::default()),
         Some(_) => {}
     }
-    let Some((_, copy)) = j.stored(id) else { return (Stands::Open, Vec::new()) };
+    let Some((_, copy)) = j.stored(id) else { return (Stands::Open, Names::default()) };
     judged_copy(j, id, copy)
 }
 
 /// `judged` of `copy`, a copy of `id` (stored or being examined).
-fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::CommitBlob) -> (Stands, Vec<Tid>) {
+fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::CommitBlob) -> (Stands, Names) {
     let meta = j.commit(id).cloned();
     let mut h = meta.as_ref().map(|m| (*m.header).clone()).unwrap_or_else(|| copy.header.clone());
-    let on: Vec<Tid> = h.aspects.iter().map(|a| a.tid).collect();
     if !j.resolve(&mut h) {
         let r = match j.created(&h.author) {
             None => Reason::UnknownCreated(h.author),
             Some(_) => Reason::WaitBlobs,
         };
-        return (Stands::Waits { expired: false, head: vec![r], parts: Vec::new() }, on);
+        return (Stands::Waits { expired: false, head: vec![r], parts: Vec::new() }, names(&h));
     }
-    let on: Vec<Tid> = h.aspects.iter().map(|a| a.tid).collect();
+    let on = names(&h);
     if copy.parts.iter().any(|p| h.ends(p.ai).is_some_and(|t| j.reached(t))) {
         return (Stands::Waits { expired: true, head: Vec::new(), parts: Vec::new() }, on);
     }
@@ -216,7 +226,11 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
         None | Some(Reason::Unexamined) => None,
         Some(r) => {
             let fault = *r == Reason::Fault;
-            let (mut stands, on) = osis_base::memo::unrecorded(|| judged(&mut Judge::of(tx), id));
+            let awaited = match r {
+                Reason::MissingChain(t) | Reason::UnknownCreated(t) => Some(*t),
+                _ => None,
+            };
+            let (mut stands, (on, mut needs)) = osis_base::memo::unrecorded(|| judged(&mut Judge::of(tx), id));
             // an examination decided on its verdict as it began: what it left stored is recorded
             // as judged then, so an input its own acts moved since (a part applying, a role
             // moving) differs from it and the copy is judged again
@@ -225,7 +239,8 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
                 stands = Stands::Waits { expired, head, parts: parts.into_iter().filter(|(ai, _)| kept.contains(ai)).collect() };
             }
             let awaits = stands.awaits(|t| tx.core.created(t).is_some());
-            Some(Found { stands, awaits, on })
+            needs.extend(awaited);
+            Some(Found { stands, awaits, on, needs })
         }
     };
     let old = tx.core.ix.pend_found.get(id).cloned();
@@ -234,6 +249,14 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
     }
     let was: BTreeSet<Await> = old.iter().flat_map(|f| f.awaits.iter().copied()).collect();
     let is: BTreeSet<Await> = now.iter().flat_map(|f| f.awaits.iter().copied()).collect();
+    let needed = old.as_deref().map(|f| f.needs.clone()).unwrap_or_default();
+    let needs = now.as_ref().map(|f| f.needs.clone()).unwrap_or_default();
+    for t in needed.difference(&needs) {
+        tx.core.ix.pend_by.own(Finding(())).remove(t, id);
+    }
+    for t in needs.difference(&needed) {
+        tx.core.ix.pend_by.own(Finding(())).insert(*t, *id);
+    }
     for w in was.difference(&is) {
         tx.core.ix.awaits.own(Finding(())).remove(w, id);
     }
@@ -262,15 +285,14 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
 /// differs from what their last examination found (`memo::Verdicts::due`). A copy given and not
 /// examined (a unit taken alone, a rollback) is given again until it agrees.
 pub(crate) fn due(tx: &mut Tx<'_>) -> BTreeSet<CommitId> {
-    let Some(mut t) = tx.core.pend.take() else { return BTreeSet::new() };
-    let ids = t.due(
+    let due = crate::engine::tables::judged(
         tx,
+        |c| &mut c.pend,
         |tx, k| tx.core.ix.pending.contains_key(k),
         |tx, k| judge(&mut Judge::of(tx), k),
         |tx, k, v| tx.core.ix.pend_found.get(k).is_some_and(|f| f.stands == *v),
     );
-    tx.core.pend = Some(t);
-    ids.into_iter().collect()
+    due.into_iter().map(|x| x.0).collect()
 }
 
 /// Whether `id`'s pend verdict now is what its last examination found: a copy of it bringing

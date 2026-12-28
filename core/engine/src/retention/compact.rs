@@ -468,17 +468,12 @@ impl osis_crdt::PageSink for Counted {
     }
 }
 
-/// An aspect's load at this node: what the bodies held of it a
-/// snapshot would drop cost (`held`), what the snapshot would (`snapshot`), the costliest body and
-/// how many.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Load {
-    pub tid: Tid,
-    pub ak: Ak,
-    pub held: usize,
-    pub snapshot: usize,
-    pub largest: usize,
-    pub bodies: usize,
+/// An aspect's load at this node: what the bodies held of it a snapshot would drop cost (`held`), what
+/// the snapshot would (`snapshot`), and how many bodies.
+struct Load {
+    held: usize,
+    snapshot: usize,
+    bodies: usize,
 }
 
 impl Load {
@@ -496,17 +491,14 @@ impl Load {
             class(tx);
             candidates(tx, tid, ak, me)
         })?;
-        let (mut held, mut largest, mut bodies) = (0usize, 0usize, 0usize);
+        let (mut held, mut bodies) = (0usize, 0usize);
         for Candidate { c, ai, cost, body } in cands {
             let keep = e.part_keeps(&c)?.get(ai).copied().unwrap_or(0);
-            if !e.core.ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(&e.core, &c, m, ai, keep)) {
+            if !e.core.ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(&e.core, m, keep)) {
                 continue;
             }
             held = held.saturating_add(cost);
-            if body {
-                largest = largest.max(cost);
-                bodies += 1;
-            }
+            bodies += usize::from(body);
         }
         let Some(snapshot) = e.run(|tx| {
             class(tx);
@@ -515,7 +507,7 @@ impl Load {
         else {
             return Ok(None);
         };
-        Ok(Some(Load { tid: *tid, ak: ak.clone(), held, snapshot, largest, bodies }))
+        Ok(Some(Load { held, snapshot, bodies }))
     }
 }
 
@@ -591,11 +583,6 @@ fn uncounted(tx: &Tx<'_>, c: &CommitId, k: &(Tid, Ak), ai: usize) -> bool {
 /// counted, an estimate made due), so an act a rollback undid the inputs of leaves extra work,
 /// never lost work, and the verdict judged again afterwards is acted on from what was found.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.tables.trigger.take() else { return Ok(()) };
-    if !t.may_be_due() {
-        tx.core.tables.trigger = Some(t);
-        return Ok(());
-    }
     let skip = tx.core.faults.skip_writer_rules;
     // an aspect no longer held is no subject: what the trigger keeps of it goes
     let present = |tx: &mut Tx<'_>, k: &(Tid, Ak)| {
@@ -606,10 +593,10 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         }
         held
     };
-    let keys = t.due(tx, present, |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k, skip), |tx, k, v| tx.core.compaction.found.get(k) == v.as_ref());
-    let memory_only = tx.txn.is_memory();
-    let due: Vec<((Tid, Ak), Option<Judged>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.tables.trigger = Some(t);
+    let mut due = crate::engine::tables::judged(tx, |c| &mut c.tables.trigger, present, |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k, skip), |tx, k, v| tx.core.compaction.found.get(k) == v.as_ref());
+    if tx.txn.is_memory() {
+        due.retain(|(k, _)| k.1.ephemeral());
+    }
     due.into_iter().for_each(|(k, v)| act(tx, &k, v));
     Ok(())
 }
