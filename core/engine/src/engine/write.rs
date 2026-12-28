@@ -893,7 +893,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
 /// Encodes, pages, reserves counters, builds and signs.
 fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osis_commit::Built> {
     let node = plan.author;
-    let grants = if plan.kind == Kind::Role { crate::apply::validity::grant_writes(tx.core, deltas.iter().map(|d| (d.tid, &d.ak, &d.fragment))) } else { Vec::new() };
+    let grants = if plan.kind == Kind::Role { crate::apply::validity::grant_writes(deltas.iter().map(|d| (d.tid, &d.ak, &d.fragment))) } else { Vec::new() };
     let mut writes = Vec::with_capacity(deltas.len());
     for mut d in deltas {
         let Settled { purge_by, purge_on_replace, expires } = d.settled;

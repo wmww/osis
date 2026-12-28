@@ -111,8 +111,8 @@ impl PermParts {
         for (ai, d) in parts {
             let Some(a) = h.aspects.get(*ai) else { continue };
             if !grant_ak(a.ak.as_str()) {
-            continue;
-        }
+                continue;
+            }
             let es = entries(d.fragment())
                 .into_iter()
                 // a removal record keyed by no holder acts on no holder's entry (spec/crdt.md §5.6)
@@ -139,35 +139,14 @@ impl PermParts {
     }
 }
 
-/// Records the holder of every grant entry these `roles.0` deltas create: (target, entry dot) ->
-/// holder. Only the delta carrying the entry's dot (`own`) creates it (a nested write
-/// into another's entry is bad input, `check_holders_parts`).
-fn note_keys(core: &mut Core, id: &CommitId, target: &Tid, es: &[Entry], own: Option<&Owned>) -> bool {
-    let mut new = false;
-    for (d, k, _) in es {
-        if let Some(m) = k
-            && own.is_some_and(|o| o.owns(d.origin()))
-            && core.ix.entry_actors.get(&(*target, d.clone())).is_none()
-        {
-            core.ix.entry_actors.insert((*target, d.clone()), (*m, *id));
-            new = true;
-        }
-    }
-    new
-}
-
-/// The holders role commit `id`'s `roles.0` entries keyed (`note_keys`) go with it.
-pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
-    let Some(view) = tx.core.ix.commits.get(id).filter(|m| m.view.kind.is_role()).map(|m| m.view.clone()) else { return Ok(()) };
-    let parts = super::perm_parts(tx, id)?;
-    for (ai, es) in &parts.grants {
-        let Some(a) = view.aspects.get(*ai) else { continue };
-        let Some(own) = crate::engine::Owned::of_view(&view, id, *ai).filter(|_| grant_ak(a.ak.as_str())) else { continue };
-        for (d, _, _) in es.iter().filter(|(d, _, _)| own.owns(d.origin())) {
-            tx.core.ix.entry_actors.remove(&(a.tid, d.clone()));
-        }
-    }
-    Ok(())
+/// The entry role commit `c` made for `actor`, where it granted it something.
+pub(crate) fn entry_made(tx: &mut Tx<'_>, c: &CommitId, actor: &Actor) -> Result<Option<Dot>> {
+    let Some(view) = tx.core.ix.commits.get(c).map(|m| m.view.clone()) else { return Ok(None) };
+    let parts = super::perm_parts(tx, c)?;
+    Ok(parts.grants.into_iter().find_map(|(ai, es)| {
+        let own = Owned::of_view(&view, c, ai)?;
+        es.into_iter().find(|(d, k, g)| k.as_ref() == Some(actor) && g.is_some() && own.owns(d.origin())).map(|e| e.0)
+    }))
 }
 
 /// The grant writes of a role commit on `target`, one per actor, as the entries `es` of its `roles.0` delta say: a
@@ -220,13 +199,6 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
 /// Gives perm's held set the grant writes of role commit `id`, `parts` its `roles.0`: held whole or not at all, so once
 /// for as long as it is held. The caller gives the walk the change (`Core::update_timelines`).
 pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Paths, id: &CommitId, parts: &PermParts) {
-    for (ai, es) in &parts.grants {
-        if let Some(a) = h.aspects.get(*ai)
-            && grant_ak(a.ak.as_str())
-        {
-            note_keys(core, id, &a.tid, es, Owned::of_view(h, id, *ai).as_ref());
-        }
-    }
     let at = h.aspects.iter().enumerate().find(|(_, a)| grant_ak(a.ak.as_str()));
     let ops = at.map_or_else(Vec::new, |(ai, a)| grant_ops(&a.tid, &h.retains, parts.grants.iter().find(|x| x.0 == ai).map_or(&[], |x| x.1.as_slice()), Owned::of_view(h, id, ai).as_ref()));
     // a role commit states one path (spec/wire.md §4)
@@ -879,21 +851,16 @@ pub(crate) fn lists(core: &State, actor: &Actor, target: &Tid, new: Option<Grant
 /// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, holder, new
 /// grant)` once (`None`: removed): a change is a reset and a put of one entry, the put the
 /// holder's new grant.
-pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> Vec<(Tid, Actor, Option<Grant>)> {
+pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> Vec<(Tid, Actor, Option<Grant>)> {
     let mut changed: Vec<(Tid, Actor, Option<Grant>)> = Vec::new();
     for (t, ak, f) in parts {
         if !grant_ak(ak.as_str()) {
             continue;
         }
-        for (dot, k, frag) in entries(f) {
-            match k.as_ref().and_then(holder_of) {
-                Some(m) => changed.push((t, m, frag.and_then(|f| f.read()).as_ref().and_then(grant_of))),
-                None => {
-                    if let Some((m, _)) = core.ix.entry_actors.get(&(t, dot)) {
-                        changed.push((t, *m, None));
-                    }
-                }
-            }
+        // (a reset is written at its actor's key, spec/permissions.md §2.1)
+        for (_, k, frag) in entries(f) {
+            let Some(m) = k.as_ref().and_then(holder_of) else { continue };
+            changed.push((t, m, frag.and_then(|f| f.read()).as_ref().and_then(grant_of)));
         }
     }
     // a change is remove + put of one entry: the put is the holder's new grant
@@ -937,7 +904,7 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     if h.kind != Kind::Role {
         return Ok(());
     }
-    let changed = grant_writes(core, parts.iter().filter_map(|(ai, d)| h.aspects.get(*ai).map(|a| (a.tid, &a.ak, d.fragment()))));
+    let changed = grant_writes(parts.iter().filter_map(|(ai, d)| h.aspects.get(*ai).map(|a| (a.tid, &a.ak, d.fragment()))));
     // the key actor signing it (`apply::commit_key`)
     let me = Actor::Key(h.key.or_else(|| core.created(&h.author).and_then(|r| r.key_actor()).map(osis_base::ActorKeys::id)).unwrap_or(core.id.actor().id()));
     let selfr = |target: &Tid, m: &Actor| self_removal(core, &me, target, m, h.ts);

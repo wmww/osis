@@ -542,7 +542,7 @@ pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
 
 /// Brings the held writes of every aspect the running transaction changed up to date
 /// (`settle_index`): what the writer does before a table judges, so a verdict reads them from
-/// the rows (`held_write_in`), never settling them itself.
+/// the rows (`settled`), never settling them itself.
 pub(crate) fn settle_changed(tx: &mut Tx<'_>) -> Result<()> {
     let mut on: BTreeSet<(Tid, Ak)> = tx.core.ix.commits.changed_aspects().cloned().collect();
     on.extend(tx.core.work.dating.aspects().cloned());

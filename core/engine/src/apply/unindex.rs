@@ -62,8 +62,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     if marks {
         crate::retention::handed::note(tx, id);
     }
-    // the holders its `roles.0` entries keyed
-    super::validity::unkey_holders(tx, id)?;
     // what sync's facade kept of it: blob parts
     if marks {
         crate::per_unit::bodies::forget(tx, id)?;

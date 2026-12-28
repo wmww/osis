@@ -177,16 +177,16 @@ fn author_floor(core: &State, who: &Actor, target: &Tid) -> u64 {
 /// walk created (spec/permissions.md §2.1), whatever the `roles.0` state says of it (a void
 /// removal resets it in the state while the grant stands). At most one: a role commit creates
 /// one entry per actor.
-fn current_entry(tx: &Tx<'_>, target: &Tid, actor: &Actor) -> Option<(osis_crdt::Dot, osis_base::Value)> {
-    let c = tx.core.timelines().get(target)?.in_force(actor, target)?;
-    tx.core.ix.entry_actors.iter().find(|((t, _), (m, by))| t == target && m == actor && *by == c).map(|((_, d), (m, _))| (d.clone(), actor_key(m)))
+fn current_entry(tx: &mut Tx<'_>, target: &Tid, actor: &Actor) -> Result<Option<(osis_crdt::Dot, osis_base::Value)>> {
+    let Some(c) = tx.core.timelines().get(target).and_then(|tl| tl.in_force(actor, target)) else { return Ok(None) };
+    Ok(crate::apply::validity::entry_made(tx, &c, actor)?.map(|d| (d, actor_key(actor))))
 }
 
 /// Resets `actor`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2.1):
 /// every grant write does, so a actor's k-th write carries one reset, not k.
-pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<bool> {
+pub(crate) fn reset_current(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<bool> {
     let actor = actor.into();
-    let Some(e) = current_entry(tx, &target, &actor) else { return Ok(false) };
+    let Some(e) = current_entry(tx, &target, &actor)? else { return Ok(false) };
     m.dead_resets.entry((target, super::ak("roles.0")?)).or_default().push(e);
     Ok(true)
 }
@@ -195,7 +195,7 @@ pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, actor: i
 /// with none (a mint admin's record grant, stored nowhere, or a grant already removed) gets an
 /// entry of this delta reset in it: a removal naming the actor whose creation every reader
 /// holds (spec/permissions.md §2.1), so it applies in any arrival order.
-pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<()> {
+pub(crate) fn removal(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<()> {
     let actor = actor.into();
     if !reset_current(tx, m, target, actor)? {
         m.fresh_resets.entry((target, super::ak("roles.0")?)).or_default().push(actor_key(&actor));

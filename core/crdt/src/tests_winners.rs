@@ -608,7 +608,7 @@ fn set_element_copies_are_one_write_whatever_they_hold() {
 
 /// What a node holding `held` dates `w` (a write of `held[0]`) at: `None` while the join of
 /// `held` keeps it winning, else the earliest superseder by the held writes noted
-/// from `held` in that order (as `dated_replaced_at` reads the held bodies).
+/// from `held` in that order (as `part_replaced_at` reads the held bodies).
 fn held_date(held: &[&Fragment], w: &Won) -> Option<Option<Ts>> {
     let joined = held.iter().fold(Fragment::default(), |f, b| joined(&f, b));
     if joined.winners().iter().any(|x| x == *w) {

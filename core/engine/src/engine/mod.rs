@@ -495,9 +495,6 @@ pub struct Indexes {
     /// Things whose destruction was acted on (`State::destroyed`, `retention::destroy::settle`), until it
     /// falls or the thing is released.
     pub destroyed: Facts<crate::retention::destroy::Destroyed>,
-    /// Keyed grant entries seen: (target, entry dot) -> (holder, the held role commit creating
-    /// it).
-    pub entry_actors: JMap<(Tid, Dot), (osis_base::Actor, CommitId)>,
     /// Per value aspect whose bodies leave history in order (`retention::leaving`): each held
     /// valid part replaced there, by (replaced-at, commit), in history or not.
     pub leaving: Facts<crate::retention::leaving::Leaving>,
