@@ -55,7 +55,9 @@ fn an_outsider_sees_an_actor_and_nobody_behind_it() {
     assert_eq!(w.reads(2, "T"), Some("three".into()));
     let names = behind(&w);
     assert!(w.found(2, &names).is_empty(), "{:?}", w.found(2, &names));
-    // the sweep finds one that leaks
+    // it reads what the node holds: the actor it does see, and one that leaks
+    let seen = [("F", w.is("F").as_bytes().to_vec()), ("text", b"three".to_vec())];
+    assert_eq!(w.found(2, &seen).len(), 2);
     let leak = Value::Weak(w.is("#0"));
     let mut m = osis_engine::Mutation::new();
     m.op(w.is("T"), &ak("x:leak.0"), osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Set(leak) }).unwrap();

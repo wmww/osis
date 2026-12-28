@@ -749,7 +749,8 @@ impl Core {
     /// The first of `ids` perm reads behind the index (`held::Perms::behind`), uncounted.
     #[cfg(debug_assertions)]
     pub(crate) fn walk_behind<'a>(&self, ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
-        let read = |id: &CommitId| Some((crate::apply::validity::reading(self, id)?, self.carriers(id)));
+        // (a succession is read by itself)
+        let read = |id: &CommitId| self.ix.held.succession(id).is_none().then(|| Some((crate::apply::validity::reading(self, id)?, self.carriers(id))))?;
         osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.perm.behind(ids.filter_map(read)))))
     }
 

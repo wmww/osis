@@ -22,7 +22,9 @@ pub struct World {
 
 impl World {
     pub fn new(n: usize) -> World {
-        let nodes = (0..n as u64).map(|i| Peer::with(2_000 + i, T0, small_leaves()).unwrap()).collect();
+        let nodes: Vec<Peer> = (0..n as u64).map(|i| Peer::with(2_000 + i, T0, small_leaves()).unwrap()).collect();
+        // for `found`, from the first thing told on
+        nodes.iter().for_each(|p| p.backend.record_history());
         World { nodes, sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), away: BTreeSet::new() }
     }
 
@@ -158,6 +160,16 @@ impl World {
                 any |= !had && self.nodes[to].engine.header(&c).is_some();
             }
         }
+        any | self.pages(from, to)
+    }
+
+    /// Gives node `to` the pages and chunks it waits for that node `from` holds.
+    fn pages(&mut self, from: usize, to: usize) -> bool {
+        let wants = self.nodes[to].engine.blob_wants().unwrap();
+        let ids: Vec<_> = wants.missing.into_iter().collect();
+        let got: Vec<_> = ids.into_iter().filter_map(|b| Some((b, self.nodes[from].engine.blob(&b).unwrap()?))).collect();
+        let any = !got.is_empty();
+        self.nodes[to].engine.put_blobs(got).unwrap();
         any
     }
 
@@ -211,7 +223,6 @@ impl World {
     /// Which of `names` stand anywhere in what whoever has node `i`'s device recovers: every row, blob and blob's plaintext.
     pub fn found<'a>(&mut self, i: usize, names: &[(&'a str, Vec<u8>)]) -> BTreeSet<&'a str> {
         let all = plaintexts(&mut self.nodes[i]);
-        assert!(all.len() > 10, "the sweep reads what the node holds");
         names.iter().filter(|(_, b)| all.iter().any(|p| contains(p, b))).map(|x| x.0).collect()
     }
 }

@@ -43,7 +43,7 @@ What an input's own acts leave due is made at once by the revoker; by others aft
 **9. Purging**: `writer` and `admin` as they are; *author* is the commit's actor. The purge author goes from headers, views and facts.
 
 ## Where it stands
-The crate compiles and nodes run. Of `tests/it/actors.rs` one story passes with its checks at the end, *both behind an actor write as it*; *what was had in time stays* passes too where the revoke's succession stays pending, which proves little. Everything else is still a draft that has run little: suspect it.
+The crate compiles, and the six stories of `tests/it/actors.rs` pass over sealed units and their pages (`common/world.rs`). Little else has run: suspect it.
 
 Where things are:
 - `keys/seeds.rs`: what is known of actors (`Hidden`, `HeldSeeds`, `Makers`), whom the node is (`behind`), what it signs as, what is due (`seeds_due`, by level, some only after a pass), opening. `keys/open.rs`: `open_behind` runs it. What `t` hides is asked again by `Duties::open(t)`; `want` alone does nothing for a thing followed already.
@@ -52,12 +52,12 @@ Where things are:
 - `flows`: `State::granter`, `State::leaves` (what is a self-revoke), vouches on `Perm::owed`.
 
 Left:
-1. The other four stories stop on one thing. A succession's `told` is padded to 64 KiB, so its value is over the paging threshold and goes as a page of its own, a blob beside the commit (osis-crdt refuses it whole: *a paged array needs a page sink*). `common/world.rs` carries no such blobs, so at every node but its writer the succession pends as `Reason::WaitBlobs`: nobody else goes by it, T's new key is sealed to a key they do not know, and the revoked node still passes for F. Either the harness carries the pages (as `Package::blobs` does), or `told` is made to go whole. The second keeps a key unit to its commits alone: whoever holds one then holds the keys.
-   Not reached because of it: *a node revoked…*, whose check that no header of the late commit is held may ask too much, as a commit that pends has one.
+1. `cargo test -p osis-sync --test it -- zz_probe_succession` fails at its end in `check_index`, no more on a succession's basis: node w1.n2 holds a snapshot of `holds.0` on its own root, and perm's list of the commits it carries (`DeltaClass::Snapshot::carries`) is not what the index gives now. So a carried commit came or went, or the snapshot's row was noted, with no `Held::touch_commit` or no word of it in `Moves`' `carriers` (`Core::update_perm`). Not traced further.
 2. Rules from the spec's review, not in yet: a node opens what a cause told of seals to it while that commit pends for its basis (`open::may_open` skips what pends); beside a rival not gone by, words are owed only for what came before it held that rival (`vouches::fallen`). An actor's record names its thing (`actors_named`): being put in.
 3. Stories to add: a revoked admin names F on a thing of their own that an honest node reads, and gains nothing; rival successions; a word's three writers; hidden then worded; an actor lost, and closed; a second signature stripped or false; two things with roles on each other at rest; compacted text and grants the actor made after a revoke.
 4. The old tests: main.rs has their modules commented out. `common/ear.rs` and `keys/*` are on the old types; `common/world.rs` is the new harness and has no ears.
-5. Growth: `actor.0`, `seeds.0` and `succession.0` are only added to, and nothing drops what is spent. An issue is to be filed.
+5. `told` is padded to 64 KiB, so it goes as a page beside the succession, and who takes a key unit fetches that too before it goes by the new keys. Were it kept under the paging threshold, the commit alone would do.
+6. Growth: `actor.0`, `seeds.0` and `succession.0` are only added to, and nothing drops what is spent. An issue is to be filed.
 
 To check:
 - `Held::succession`'s maker is read as perm is given the succession: opened later it touches the commit (`seeds::open_maker`).
