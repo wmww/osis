@@ -175,7 +175,8 @@ impl State {
 
     /// The highest level at which this node can sign as `f`: it holds a seed of every key current there.
     pub(crate) fn signs(&self, f: &Tid) -> Option<Role> {
-        let level = *self.node_actors().get(f)?;
+        // (a link's holds its whole key, for its join and its leave alone: `writer` picks none)
+        let level = if self.link_actors.contains_key(f) { Role::Admin } else { *self.node_actors().get(f)? };
         [Role::Admin, Role::Write, Role::Read].into_iter().filter(|l| *l <= level).find(|l| self.signer(f, *l).is_some())
     }
 

@@ -336,9 +336,9 @@ impl State {
     }
 
     /// Whether a lowering of `actor`'s grant on `target`, by `author` where given, is a self-revoke (spec/permissions.md §2.3): this
-    /// node writes it as that actor.
+    /// node writes it as that actor, for want of another of its own that is an admin there.
     pub(crate) fn leaves(&self, author: Option<Tid>, target: &Tid, actor: &Tid) -> bool {
-        author.is_none_or(|a| a == *actor) && self.grant_now(target, actor).is_some() && self.signs(actor) == Some(Role::Admin)
+        author.or_else(|| self.writer(&[(*target, Role::Admin)], None)).is_none_or(|a| a == *actor) && self.grant_now(target, actor).is_some() && self.signs(actor) == Some(Role::Admin)
     }
 }
 
@@ -410,6 +410,12 @@ impl Engine {
     /// self-revoke.
     pub fn lower(&mut self, target: &Tid, d: &Lowering) -> Result<Done> {
         self.revoke_signed_then(None, target, d, &[], |_| Ok(()))
+    }
+
+    /// Revokes the grant of `actor`, one of this node's, on `target` as that actor itself (spec/permissions.md §2.3), whoever else of
+    /// its own is an admin there.
+    pub fn leave(&mut self, target: &Tid, actor: Tid) -> Result<Done> {
+        self.revoke_signed_then(Some(actor), target, &Lowering { actor, new: None, retain: None }, &[], |_| Ok(()))
     }
 
     /// Whether writing `new` (`None`: a revoke) on `actor`'s grant on `target` would leave `target`

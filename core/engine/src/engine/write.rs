@@ -794,7 +794,9 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // (one made with an admin made beside it has that one's)
     on.extend(m.creates.values().filter_map(|r| r.mint_admin()).filter(|a| !creates.contains_key(a)).filter(|a| tx.core.role_now(a, a).is_none()).map(|a| (a, Role::Write)));
     let minted: BTreeSet<Tid> = m.creates.values().filter_map(|r| r.mint_admin()).collect();
-    let mut level = m.level.unwrap_or_else(|| on.iter().map(|x| x.1).max().unwrap_or(Role::Write));
+    // (whoever makes a thing is its admin, by a key of the level that what it writes there takes)
+    let made = m.aspects.keys().filter(|(t, _)| creates.contains_key(t)).map(|(_, ak)| required_role(ak.as_str()));
+    let mut level = m.level.unwrap_or_else(|| on.iter().map(|x| x.1).chain(made).max().unwrap_or(Role::Write));
     on.retain(|x| !minted.contains(&x.0));
     let only = m.confined.map(|c| tx.core.behind([(c, Role::Admin)]));
     let mut node = m.author.or_else(|| minted.first().copied().filter(|a| tx.core.signs(a) >= Some(Role::Write))).or_else(|| tx.core.writer(&on, only.as_ref())).unwrap_or(tx.core.tid());
@@ -866,6 +868,10 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let kind = if role_commit || records_only || destroys { Kind::Role } else { Kind::Content };
     if kind == Kind::Content {
         let things: BTreeSet<Tid> = m.aspects.keys().map(|(t, _)| *t).collect();
+        // whoever may not write is told that ahead of what else is lacking
+        if !m.unchecked && !tx.core.faults.skip_writer_rules && let Some((t, r)) = on.iter().find(|(t, r)| tx.core.exists(t) && !tx.core.fork_pending(t) && tx.core.role_now(&node, t) < Some(*r)) {
+            return Err(Error::Permission { tid: *t, needs: *r });
+        }
         ready_to_write(tx, &m.creates, &things)?;
     }
     // stamped after the rotations it waits for

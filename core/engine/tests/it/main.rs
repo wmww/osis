@@ -6,6 +6,7 @@ mod common;
 mod compaction;
 mod counts;
 mod covered;
+mod facade;
 mod faults;
 mod history;
 // (not on actors yet) mod keys;
