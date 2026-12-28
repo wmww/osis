@@ -1,37 +1,32 @@
-//! Share links (spec/links.md, spec/wire.md §10): K, an actor minted with the sharer's thing, granted on
-//! the target; L, the key actor of the link's seed, granted on K with may-grant. Redeeming is a
-//! may-grant grant signed as K by L, its own grant revoked beside it where the link is single
-//! use; ending it and revoking a joiner are lowerings by a sharer node.
+//! Share links (spec/links.md, spec/wire.md §10): an actor whose record and key come of the link's seed, granted on the target with
+//! may-grant. Redeeming is a may-grant grant by it, its own grant revoked beside it where the link is single use; ending it and
+//! revoking a joiner are lowerings by an admin that holds the seed.
 
-use super::{Done, put_grant};
+use super::Done;
 use crate::Mutation;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::flows::grants::{History, Lowering, grant_history, lower_in};
-use crate::keys::act::{self, KeyWrite};
-use osis_base::{Tid, ActorKeyId, Role, Time, Value};
+use osis_base::{Role, Tid, Time, Value};
 use osis_blob::ShareLink;
 use osis_crdt::{Op, PathOp};
-use osis_crypto::{ActorSecret, Secret32};
+use osis_crypto::Secret32;
 use osis_schema::core_types::{self as ct, Grant};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// The untyped aspect, on a thing minted with K's mint admin S, that keeps a link's seed.
+/// The untyped aspect, on a thing minted with the sharer, that keeps a link's seed.
 pub const LINK_SEED: &str = "link:seed.0";
 
 /// A link whose seed this node holds (`Engine::held_links`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HeldLink {
-    pub k: Tid,
-    pub l: ActorKeyId,
-    /// K's mint admin S (a thing the sharing node administers). Only a seed thing minted with S as
-    /// admin counts: its readers are S's.
-    pub mint_admin: Tid,
+    /// The link's actor.
+    pub l: Tid,
     pub target: Tid,
     pub until: Option<Time>,
     pub single_use: bool,
-    /// The thing keeping the seed (`LINK_SEED`), held from S's `holds.0` while the link works.
+    /// The thing keeping the seed (`LINK_SEED`), held where the sharer's things are while the link works.
     pub keep: Tid,
     /// This node wrote the seed: it made the link, so its redeemer dials this node (the link's
     /// peers, spec/wire.md §10).
@@ -51,31 +46,34 @@ pub struct LinkSpec {
 }
 
 impl Engine {
-    /// Creates a link to `spec.target` for `sharer` (a thing this node is admin of): K with L's grant
-    /// (r, may-grant), K's grant on the target, and a thing minted with `sharer` keeping the
-    /// seed. Returns the link and the seed thing.
+    /// Creates a link to `spec.target`: its actor's grant there, with may-grant, and a thing minted with `sharer`, an actor this node
+    /// writes as, keeping the seed. Returns the link and the seed thing.
     pub fn create_link(&mut self, sharer: &Tid, spec: &LinkSpec) -> Result<(ShareLink, Tid, Done)> {
         if spec.role < Role::Read {
             return Err(Error::Misuse("a link gives read or above: grant sync to the actor instead"));
         }
-        let (seed, k, keep, done) = self.run(|tx| {
-            let seed = Secret32::random(&mut *tx.rng);
-            let (k, keep, done) = create_link_in(tx, *sharer, spec, &seed)?;
-            Ok((seed, k, keep, done))
+        let mut seed = Secret32::from_bytes([0; 32]);
+        self.run(|tx| {
+            seed = Secret32::random(&mut *tx.rng);
+            Ok(())
         })?;
-        Ok((ShareLink { seed, target: spec.target, k, peers: spec.peers.clone(), until: spec.until, single_use: spec.single_use }, keep, done))
+        let l = self.hold_link(&seed)?;
+        let made = self.run(|tx| create_link_in(tx, *sharer, spec, &seed, l));
+        self.drop_link(&l)?;
+        let (keep, done) = made?;
+        Ok((ShareLink { seed, target: spec.target, peers: spec.peers.clone(), until: spec.until, single_use: spec.single_use }, keep, done))
     }
 
-    /// Redeems a link whose K and target are held (`redeemable`): as L, a may-grant grant of `joiner` on
-    /// K with the link's role; `single_use` also revokes L's own grant, in the same transaction. Leaves
-    /// the seed held as it was: a redeemer proves L until its join is at a source (spec/links.md §2).
+    /// Redeems a link whose target is held (`redeemable`): as its actor, a may-grant grant of `joiner` with the link's role;
+    /// `single_use` also revokes the link's own grant, in the same transaction. Leaves the seed held as it was: a redeemer proves
+    /// the link's actor until its join is at a source (spec/links.md §2).
     pub fn redeem(&mut self, link: &ShareLink, joiner: Tid, single_use: bool) -> Result<Done> {
-        let l = ActorSecret::from_seed(&link.seed).id();
+        let l = link_actor(link);
         let held = self.core.link_actors.contains_key(&l);
         if !held {
             self.hold_link(&link.seed)?;
         }
-        let res = self.redeem_in(l, link, joiner.into(), single_use);
+        let res = self.redeem_in(l, link, joiner, single_use);
         if held {
             return res;
         }
@@ -83,66 +81,42 @@ impl Engine {
         res.and_then(|d| dropped.map(|()| d))
     }
 
-    /// The role L gives on K now, where K's grant on the target is held too (spec/links.md §2 step 2) and the link's
-    /// end date has not come.
+    /// The role the link gives now, while its end date has not come.
     fn link_role(&self, link: &ShareLink) -> Option<Role> {
-        let l = Actor::Key(ActorSecret::from_seed(&link.seed).id());
         self.judged(|st| {
-            st.grant_now(&link.target, &link.k).filter(|_| !link.until.is_some_and(|t| st.time.reached(t.0)))?;
-            st.grant_now(&link.k, &l).map(|g| g.role)
+            let g = st.grant_now(&link.target, &link_actor(link)).filter(|g| g.may_grant && !link.until.is_some_and(|t| st.time.reached(t.0)))?;
+            Some(g.role)
         })
     }
 
-    /// Whether this node can write a link's join now (spec/links.md §2): both grants are held, and it
-    /// opens K's current key, which the join seals to the joiner.
+    /// Whether this node can write a link's join now (spec/links.md §2): the link's grant is held, and it opens the target's current
+    /// key, which the join seals to the joiner.
     pub fn redeemable(&mut self, link: &ShareLink) -> bool {
-        self.link_role(link).is_some() && self.judged(|st| st.write_key(&link.k).is_some())
+        self.link_role(link).is_some() && self.judged(|st| st.write_key(&link.target).is_some())
     }
 
-    fn redeem_in(&mut self, l: ActorKeyId, link: &ShareLink, joiner: Tid, single_use: bool) -> Result<Done> {
-        let (k, target) = (link.k, link.target);
-        let role = self.link_role(link).ok_or(Error::Misuse("the link has ended, or its grants are not held here"))?;
-        let grant = Grant { role, may_grant: false, floor: None, keys: None };
-        // strongs to K and the target in the joiner's `holds.0`, unless the node closure holds them
-        self.grant_signed_then(Some(k), k, joiner, &grant, History::All, move |tx| {
-            // a commit of its own, as a leave states another path
+    fn redeem_in(&mut self, l: Tid, link: &ShareLink, joiner: Tid, single_use: bool) -> Result<Done> {
+        let target = link.target;
+        let role = self.link_role(link).ok_or(Error::Misuse("the link has ended, or its grant is not held here"))?;
+        let grant = Grant { role, may_grant: false, floor: None };
+        self.grant_signed_then(Some(l), target, joiner, &grant, History::All, move |tx| {
+            // a commit of its own: each write takes one grant's word
             if single_use {
-                lower_in(tx, Some(k), k, &Lowering { actor: Actor::Key(l), new: None, retain: Some(false) }, &[], None, None)?;
+                lower_in(tx, Some(l), target, &Lowering { actor: l, new: None, retain: Some(false) }, &[], None, None)?;
             }
-            let d = joiner.thing().unwrap_or(tx.core.tid());
-            let mut m = Mutation::new();
-            for t in [k, target] {
-                if !crate::closure::held_by_strong(tx, &t)? {
-                    m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) })?;
-                }
-            }
-            if !m.is_empty() {
-                Engine::commit_tx(tx, m)?;
-            }
-            Ok(())
+            hold_for(tx, &joiner, target).map(drop)
         })
     }
 
-    /// Redeems a locator (spec/links.md §5 Redeeming a locator): a strong to its target in `joiner`'s
-    /// `holds.0`, unless the node closure holds the target by a strong, and nothing else. Written once the
-    /// link reaches the target here (`reaches`): the strong then brings the target into
-    /// `joiner`'s sync unit (spec/sync-set.md §2 T's keys open). Who writes it: this node, for a
-    /// joiner it writes.
+    /// Redeems a locator (spec/links.md §5 Redeeming a locator): a strong to its target for `joiner`, unless the node closure holds the
+    /// target by a strong, and nothing else. Written once the link reaches the target here (`reaches`).
     pub fn redeem_locator(&mut self, link: &osis_blob::Locator, joiner: &Tid) -> Result<Done> {
-        let (t, d) = (link.target, *joiner);
+        let (t, j) = (link.target, *joiner);
         if !self.reaches(&t) {
             return Err(Error::Misuse("the link's target is not reached here"));
         }
         let mut done = Done::default();
-        let c = self.run(|tx| {
-            if crate::closure::held_by_strong(tx, &t)? {
-                return Ok(None);
-            }
-            let mut m = Mutation::new();
-            m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) })?;
-            Engine::commit_tx(tx, m)
-        })?;
-        done.add(c);
+        done.add(self.run(|tx| hold_for(tx, &j, t))?);
         Ok(done)
     }
 
@@ -163,55 +137,56 @@ impl Engine {
         self.public_reads(t) || self.core.exists(t) && self.core.role_here(t).is_some()
     }
 
-    /// Whether the held role history shows `actor` put on `thing` and its grant over
-    /// (spec/links.md §2 Redeem). An actor not seen yet says nothing: its grant may be
-    /// on its way.
+    /// Whether the held role history shows `actor` granted on `thing` and its grant over (spec/links.md §2 Redeem). An actor not seen
+    /// yet says nothing: its grant may be on its way.
     pub fn grant_gone(&self, thing: &Tid, actor: Tid) -> bool {
-        self.judged(|st| st.ended_on(thing).contains_key(&actor.into()))
+        self.judged(|st| st.role_now(&actor, thing).is_none() && st.perm().on(thing).last(&actor, thing, None).is_some())
     }
 
-    /// Whether a link being redeemed has ended here (spec/links.md §2 Redeem): its end date has come, or the held
-    /// role history shows L's grant on K, or K's on the target the link names, gone.
+    /// Whether a link being redeemed has ended here (spec/links.md §2 Redeem): its end date has come, or the held role history shows
+    /// its grant gone.
     pub fn link_ended(&self, link: &ShareLink) -> bool {
-        let l = ActorSecret::from_seed(&link.seed).id();
-        link.until.is_some_and(|t| self.reached(t)) || self.grant_gone(&link.k, l) || self.grant_gone(&link.target, link.k)
+        link.until.is_some_and(|t| self.reached(t)) || self.grant_gone(&link.target, link_actor(link))
     }
 
-    /// Ends a link (spec/links.md §4): a sharer node's explicit revoke from K of everyone who may add
-    /// actors to it (`link_adders`), with the sharer's list, L's grant among them where it is gone already (its entry is reset
-    /// again, spec/permissions.md §2.1). K rotates in the same commit. The link ends with it, and so does its seed, where this node has it
-    /// (`let_seeds_go`).
-    pub fn end_link(&mut self, k: &Tid) -> Result<Done> {
-        let (l, adders) = self.link_adders(k).ok_or(Error::Misuse("no link's thing, or its grants are not held here"))?;
-        self.end_with(k, Lowering { actor: l, new: None, retain: Some(false) }, adders)
+    /// Ends the link of actor `l` (spec/links.md §4): an explicit revoke from its target of it and of everyone who may add actors by it
+    /// (`link_adders`), with this node's list. Its seed goes with it, where this node has it (`let_seeds_go`).
+    pub fn end_link(&mut self, l: &Tid) -> Result<Done> {
+        let (target, adders) = self.link_adders(l)?.ok_or(Error::Misuse("no link whose seed is held here"))?;
+        self.end_with(l, target, Lowering { actor: *l, new: None, retain: Some(false) }, adders)
     }
 
-    /// The revoke `d` from K, with `adders` in the same commit.
-    fn end_with(&mut self, k: &Tid, d: Lowering, mut adders: BTreeSet<Tid>) -> Result<Done> {
-        let keeps: Vec<Tid> = self.held_links()?.iter().filter(|h| h.k == *k).map(|h| h.keep).collect();
+    /// The revoke `d` from `target`, with `adders` in the same commit.
+    fn end_with(&mut self, l: &Tid, target: Tid, d: Lowering, mut adders: BTreeSet<Tid>) -> Result<Done> {
+        let keeps: Vec<Tid> = self.held_links()?.iter().filter(|h| h.l == *l).map(|h| h.keep).collect();
         adders.remove(&d.actor);
         // a stranger may have granted this node itself
-        adders.remove(&self.core.key_actor_of(None)?);
-        let others: Vec<Tid> = adders.into_iter().collect();
-        self.revoke_signed_then(None, k, &d, &others, move |tx| let_seeds_go(tx, &keeps))
+        let own = self.core.node_actors();
+        let others: Vec<Tid> = adders.into_iter().filter(|a| !own.contains_key(a)).collect();
+        self.revoke_signed_then(None, &target, &d, &others, move |tx| let_seeds_go(tx, &keeps))
     }
 
-    /// Who may add actors to link's thing `k`, or could sign a grant as from before its own ended (no explicit
-    /// revoke since): its link works while there is one. With a link key of K, ended or not. K's mint admin is
-    /// none of them. `None`: no link key's grant on K is held.
+    /// The target of link `l` whose seed is held here, and who may add actors there by it, or could sign a grant as from before their
+    /// own ended (no explicit revoke since): the link works while there is one.
     ///
-    /// Invariant (security): whoever holds the link may hand its may-grant on to a key of its own, so ending L
+    /// Invariant (security): whoever holds the link may hand its may-grant on to an actor of its own, so ending the link's grant
     /// alone ends nothing.
-    pub fn link_adders(&self, k: &Tid) -> Option<(Tid, BTreeSet<Tid>)> {
-        let mint = self.core.created(k).map(osis_base::CreationRecord::actor);
-        let tl = self.core.perm().get(k)?;
-        let named: BTreeSet<Tid> = tl.held_on(*k).filter(|(_, _, o)| o.grant.is_some_and(|g| g.may_grant) && Some(o.actor) != mint).map(|x| x.2.actor).collect();
-        let l = named.iter().copied().find(|a| a.thing().is_none())?;
-        Some((l, named.into_iter().filter(|a| tl.unanswered(a, k) || tl.paths().values(a, k, None, osis_perm::Side::Own).iter().any(|g| g.lets_grant())).collect()))
+    pub fn link_adders(&mut self, l: &Tid) -> Result<Option<(Tid, BTreeSet<Tid>)>> {
+        let Some(t) = self.held_links()?.iter().find(|h| h.l == *l).map(|h| h.target) else { return Ok(None) };
+        let mut named = BTreeSet::from([*l]);
+        loop {
+            let by: BTreeSet<Tid> = self.core.ix.held.grants_on(&t).filter(|g| named.contains(&g.author)).flat_map(|g| g.ops.iter().filter(|(_, o)| o.value.is_some_and(|v| v.may_grant)).map(|(_, o)| o.actor).collect::<Vec<_>>()).collect();
+            if by.is_subset(&named) {
+                break;
+            }
+            named.extend(by);
+        }
+        let on = self.core.perm().on(&t);
+        named.retain(|a| on.unanswered(a, &t) || on.values(a, &t, None, osis_perm::Side::Own).iter().any(|g| g.lets_grant()));
+        Ok(Some((t, named)))
     }
 
-    /// The links whose seed this node holds (a `link:seed.0` on a thing minted with K's mint admin
-    /// as admin, spec/links.md §1 Link; `flows::Kept::links`).
+    /// The links whose seed this node holds (a `link:seed.0`, spec/links.md §1 Link; `flows::Kept::links`).
     pub fn held_links(&mut self) -> Result<Arc<Vec<HeldLink>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.flows.links, &(), Self::held_links_read)
     }
@@ -222,16 +197,14 @@ impl Engine {
         let mut out = Vec::new();
         for t in keep {
             if let Some(Value::Map(m)) = self.get(&t, &ak)?
-                && let (Some(Value::Weak(k)), Some(Value::Bytes(b))) = (m.get(&Value::Int(0)), m.get(&Value::Int(1)))
+                && let Some(Value::Bytes(b)) = m.get(&Value::Int(0))
                 && let Ok(seed) = <[u8; 32]>::try_from(b.as_slice())
-                && let (Some(Value::Weak(target)), Some(Value::Bool(single_use))) = (m.get(&Value::Int(2)), m.get(&Value::Int(3)))
-                && let Ok(until) = m.get(&Value::Int(4)).map(|v| if let Value::Int(t) = v { u64::try_from(*t).map(Time).map_err(drop) } else { Err(()) }).transpose()
-                && let Some(mint_admin) = self.mint_admin(k)
-                && self.mint_admin(&t) == Some(mint_admin)
+                && let (Some(Value::Weak(target)), Some(Value::Bool(single_use))) = (m.get(&Value::Int(1)), m.get(&Value::Int(2)))
+                && let Ok(until) = m.get(&Value::Int(3)).map(|v| if let Value::Int(t) = v { u64::try_from(*t).map(Time).map_err(drop) } else { Err(()) }).transpose()
             {
                 let ids: Vec<osis_base::CommitId> = self.core.on_thing(&t).collect();
                 let here = ids.iter().any(|c| self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local && m.view.aspect(&t, LINK_SEED).is_some()));
-                out.push(HeldLink { k: *k, l: ActorSecret::from_seed(&Secret32::from_bytes(seed)).id(), mint_admin, target: *target, until, single_use: *single_use, keep: t, here });
+                out.push(HeldLink { l: ShareLink::actor(&Secret32::from_bytes(seed)).1.tid(), target: *target, until, single_use: *single_use, keep: t, here });
             }
         }
         out.sort();
@@ -239,95 +212,86 @@ impl Engine {
         Ok(Arc::new(out))
     }
 
-    /// Whether this node is to end the link of link's thing `k` (spec/links.md §4; sync's `Life` does,
-    /// `end_link`), none where not: it holds the link's seed thing and admin on K, and the link still works
-    /// (`link_adders`), its end date come or L gone by its own leave. True once a complete pass of each unit of K
-    /// read here began after this node first judged it so (noted here, which has `pass_wanted` ask for one;
-    /// spec/sync-status.md §1), so the list covers the joins that reached K's sources while the link worked.
-    /// Idempotent across nodes: any one's revoke ends it.
-    pub fn link_end_due(&mut self, k: &Tid) -> Result<Option<bool>> {
+    /// Whether this node is to end link `l` (spec/links.md §4; sync's `Life` does, `end_link`), none where not: it holds the link's seed
+    /// and admin on the target, and the link still works (`link_adders`), its end date come or its own grant given up. True once a
+    /// complete pass of each unit of the target read here began after this node first judged it so (noted here, which has
+    /// `pass_wanted` ask for one; spec/sync-status.md §1), so the list covers the joins that reached the target's sources while the
+    /// link worked. Idempotent across nodes: any one's revoke ends it.
+    pub fn link_end_due(&mut self, l: &Tid) -> Result<Option<bool>> {
         // a writer step (it notes the cause it judged), judged at now
         if !osis_base::memo::computing() {
             self.step_to_now();
         }
+        let Some((target, adders)) = self.link_adders(l)? else { return Ok(None) };
         let links = self.held_links()?;
-        let over = |h: &HeldLink| h.until.is_some_and(|t| self.reached(t)) || self.core.perm().get(k).is_some_and(|tl| tl.unanswered(&Actor::Key(h.l), k));
-        let due = links.iter().any(|h| h.k == *k && over(h)) && self.core.own_role(k) == Some(Role::Admin) && self.link_adders(k).is_some_and(|x| !x.1.is_empty());
-        let since = self.end_from(*k, due)?;
-        Ok(due.then(|| self.core.thing_passed_after(k, since)))
+        let over = |h: &HeldLink| h.until.is_some_and(|t| self.reached(t)) || self.core.perm().on(&target).unanswered(l, &target);
+        let due = !adders.is_empty() && links.iter().any(|h| h.l == *l && over(h)) && self.core.node_role(&target) == Some(Role::Admin);
+        let since = self.end_from(target, due)?;
+        Ok(due.then(|| self.core.thing_passed_after(&target, since)))
     }
 
-    /// Revokes one joiner of a link and ends the link (spec/links.md §4): the joiner, which may still hold the
-    /// seed, goes with everyone who may add actors to K, in one commit under one rotation; the remaining joiners
-    /// need a new link. One ended already: the joiner alone.
-    pub fn revoke_joiner(&mut self, k: &Tid, joiner: Tid, retain: Option<bool>) -> Result<Done> {
-        let adders = self.link_adders(k).map(|x| x.1).unwrap_or_default();
-        self.end_with(k, Lowering { actor: joiner.into(), new: None, retain }, adders)
+    /// Revokes one joiner of a link and ends the link (spec/links.md §4): the joiner, which may still hold the seed, goes with everyone
+    /// who may add actors by it, in one commit; the others stay. Of one ended already: the joiner alone.
+    pub fn revoke_joiner(&mut self, l: &Tid, joiner: Tid, retain: Option<bool>) -> Result<Done> {
+        let (target, adders) = self.link_adders(l)?.ok_or(Error::Misuse("no link whose seed is held here"))?;
+        self.end_with(l, target, Lowering { actor: joiner, new: None, retain }, adders)
     }
 }
 
-/// A link ends with L's revoke from K: the things keeping its seed, which serve only a working
-/// link, lose their mint admin S's strong to them (spec/links.md §4), so each goes as any
-/// thing whose last reference goes (spec/sync-set.md §3).
-fn let_seeds_go(tx: &mut Tx<'_>, keeps: &[Tid]) -> Result<()> {
-    let mut m = Mutation::new();
-    for t in keeps {
-        let Some(s) = tx.core.mint_admin(t) else { continue };
-        if crate::engine::refs::strong_from(tx, &s, t)? {
-            m.op(s, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Remove(Value::Strong(*t)) })?;
-        }
+fn link_actor(link: &ShareLink) -> Tid {
+    ShareLink::actor(&link.seed).1.tid()
+}
+
+/// A strong to `t` where what `joiner` holds is held (`holder`), unless the node closure has one.
+fn hold_for(tx: &mut Tx<'_>, joiner: &Tid, t: Tid) -> Result<Option<osis_base::CommitId>> {
+    if crate::closure::held_by_strong(tx, &t)? {
+        return Ok(None);
     }
-    if !m.is_empty() {
-        Engine::commit_tx(tx, m)?;
+    let mut m = Mutation::new();
+    m.op(holder(tx, joiner), &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) })?;
+    Engine::commit_tx(tx, m)
+}
+
+/// Where what `actor`, one of this node's, holds is held: the thing behind it, else itself.
+fn holder(tx: &Tx<'_>, actor: &Tid) -> Tid {
+    tx.core.things_of(actor).first().copied().unwrap_or(*actor)
+}
+
+/// A link ends with its revoke: the things keeping its seed, which serve only a working link, lose the strong to them
+/// (spec/links.md §4), so each goes as any thing whose last reference goes (spec/sync-set.md §3).
+fn let_seeds_go(tx: &mut Tx<'_>, keeps: &[Tid]) -> Result<()> {
+    for t in keeps {
+        let Some(s) = tx.core.mint_admin(t).map(|m| holder(tx, &m)) else { continue };
+        if crate::engine::refs::strong_from(tx, &s, t)? {
+            let mut m = Mutation::new();
+            m.op(s, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Remove(Value::Strong(*t)) })?;
+            Engine::commit_tx(tx, m)?;
+        }
     }
     Ok(())
 }
 
-impl crate::engine::State {
-}
-
-fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, seed: &Secret32) -> Result<(Tid, Tid, Done)> {
-    if tx.core.usable(&sharer, tx.core.own_role(&sharer)) != Some(Role::Admin) {
+fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, seed: &Secret32, l: Tid) -> Result<(Tid, Done)> {
+    if tx.core.signs(&sharer) != Some(Role::Admin) {
         return Err(Error::Permission { tid: sharer, needs: Role::Admin });
     }
     let mut done = Done::default();
-    let rec = crate::identity::link_record(sharer, spec.target, &mut *tx.rng);
-    let (k, l) = (rec.tid(), ActorSecret::from_seed(seed));
-    let retains = crate::apply::validity::retain_default(tx.core, &spec.target);
-    // K, an actor granting L, in one commit with its first key (spec/links.md §1)
+    // the link's actor, by itself
     let mut m = Mutation::new();
-    m.create(rec.clone());
-    m.op(k, &ct::ACTOR, PathOp { path: Vec::new(), op: Op::Replace(Value::Bool(true)) })?;
-    let who = Actor::Key(l.id());
-    put_grant(&mut m, k, who, &Grant { role: spec.role, may_grant: true, floor: None, keys: Some(l.keys().clone()) })?;
-    let mut w = KeyWrite::new(&tx.core.st, k, |r| r.extend([(sharer, 0), (who, 0)]));
-    w.knows(l.keys().clone());
-    w.rotate(tx, false)?;
-    act::commit(tx, m, w, &mut done)?;
-    // a joiner's revoke from K reads K's default: the target's now
-    if retains {
-        let mut m = Mutation::new();
-        m.set(k, &ct::RETENTION, &ct::RetentionSetting { retain: true, ..Default::default() })?;
-        done.add(Engine::commit_tx(tx, m)?);
-    }
-    // K is new: the grant lowers nobody, so it carries no list
-    let on_target = Grant { role: spec.role, may_grant: false, floor: None, keys: None };
-    done.extend(grant_history(tx, None, spec.target, k, &on_target, None, History::All)?);
-    let mut m = Mutation::new();
-    m.op(k, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(spec.target)) })?;
+    m.create(ShareLink::actor(seed).1);
+    m.author(l);
     done.add(Engine::commit_tx(tx, m)?);
-    // the seed on a thing minted with S, held with K by strongs from S: every node holding S holds the
-    // seed, may end the link and serves K to redeemers
+    done.extend(grant_history(tx, None, spec.target, l, &Grant { role: spec.role, may_grant: true, floor: None }, None, History::All)?);
+    // the seed on a thing minted with the sharer: every node behind it holds the seed and may end the link
     let mut m = Mutation::new();
     let keep = m.create(crate::identity::thing_record(sharer, None, &mut *tx.rng));
-    for t in [keep, k] {
-        m.op(sharer, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(t)) })?;
-    }
-    let mut kept: osis_base::ValueMap = [(Value::Int(0), Value::Weak(k)), (Value::Int(1), Value::Bytes(seed.expose().to_vec())), (Value::Int(2), Value::Weak(spec.target)), (Value::Int(3), Value::Bool(spec.single_use))].into_iter().collect();
+    let mut kept: osis_base::ValueMap = [(Value::Int(0), Value::Bytes(seed.expose().to_vec())), (Value::Int(1), Value::Weak(spec.target)), (Value::Int(2), Value::Bool(spec.single_use))].into_iter().collect();
     if let Some(t) = spec.until {
-        kept.insert(Value::Int(4), Value::Int(i64::try_from(t.0).map_err(|_| Error::Misuse("a link's end date is out of range"))?));
+        kept.insert(Value::Int(3), Value::Int(i64::try_from(t.0).map_err(|_| Error::Misuse("a link's end date is out of range"))?));
     }
     m.op(keep, &super::ak(LINK_SEED)?, PathOp { path: Vec::new(), op: Op::Set(Value::Map(kept)) })?;
+    m.author(sharer);
     done.add(Engine::commit_tx(tx, m)?);
-    Ok((k, keep, done))
+    done.add(hold_for(tx, &sharer, keep)?);
+    Ok((keep, done))
 }

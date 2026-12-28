@@ -6,7 +6,7 @@
 //!   in whose window this node received it (`window`).
 //! - What is owed on a thing (`owed`) is followed (`Owed`): settled again where this node's role there, the grants its
 //!   path and theirs rest on, or what fell there moves. osis-perm says what of it would count, and that it opens no fork
-//!   (`Paths::vouching`).
+//!   (`Perm::owed`).
 //!
 //! Invariant: what is owed is a function of the held set, the receipts and the trust set, never of what this node wrote
 //! before, so an open derives it anew and nothing about it is durable.
@@ -15,12 +15,12 @@
 //! received before it heard of the lowering, so a revoked party makes it name nothing made up after that.
 
 use crate::Mutation;
-use crate::engine::write::{MayWrite, may_write_on, path_with};
+use crate::engine::write::{MayWrite, may_write_on};
 use crate::engine::{Core, Engine, State, Step, Tx};
 use crate::error::{Error, Result};
 use osis_base::{Tid, CommitId, Role, Ts, Value};
 use osis_crdt::{Op, PathOp};
-use osis_perm::{Delta, DeltaClass, Part, PartKind, Words};
+use osis_perm::Word;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -45,20 +45,29 @@ fn window(st: &State, c: &CommitId, r: &CommitId) -> bool {
     })
 }
 
+/// Whether who wrote `c`, an actor's this node is behind, is in (spec/actors.md §6).
+fn wrote_in(st: &State, c: &CommitId) -> bool {
+    let admin = st.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| crate::engine::write::required_role(a.ak.as_str()) == Role::Admin));
+    st.maker_in(c, if admin { Role::Admin } else { Role::Write })
+}
+
 fn fallen(st: &State, c: &CommitId) -> Arc<BTreeSet<Tid>> {
     osis_base::costs::count("vouches: judged", 1);
     // (a creation record rests on no grant, and the walk holds nothing of one alone)
     if st.ix.commits.get(c).is_none_or(|m| m.view.aspects.iter().all(|a| a.ak.as_str() == "created.0")) {
         return Arc::default();
     }
-    let fell = st.perm().verdicts(c).paths().fell_to(c);
-    Arc::new(fell.into_iter().filter(|(_, rs)| rs.iter().any(|r| window(st, c, r))).map(|x| x.0).collect())
+    let perm = st.perm().verdicts(c);
+    let fell = perm.fell_to(c).into_iter().filter(|(_, rs)| rs.iter().any(|r| window(st, c, r))).map(|x| x.0);
+    let things: BTreeSet<Tid> = st.ix.commits.get(c).into_iter().flat_map(|m| m.view.aspects.iter().map(|a| a.tid)).collect();
+    let unsaid = things.into_iter().filter(|t| !perm.unsaid(c, t, wrote_in(st, c)).is_empty());
+    Arc::new(fell.chain(unsaid).collect())
 }
 
 /// What fell on each thing, and what is owed there, followed.
 #[derive(Clone)]
 pub(crate) struct Owed {
-    fx: osis_base::memo::Effects<Tid, Arc<Words>>,
+    fx: osis_base::memo::Effects<Tid, Arc<Vec<Word>>>,
     on: BTreeMap<Tid, BTreeSet<CommitId>>,
     of: BTreeMap<CommitId, Arc<BTreeSet<Tid>>>,
 }
@@ -167,34 +176,30 @@ fn fall(tx: &mut Tx<'_>, o: &mut Owed) {
 
 /// `flows::Kept::own_roles`' derivation.
 fn own_role_now(core: &mut Core, n: &Tid) -> std::result::Result<Option<Role>, std::convert::Infallible> {
-    Ok(core.role_now(core.tid(), n))
+    Ok(core.node_role(n))
 }
 
 /// What this node vouches for on `t` now, `on` having fallen there: per lowering what it received in its window. What a
 /// lowering among that strikes once it counts again falls then, and is owed next.
-fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Words> {
+fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Vec<Word>> {
     osis_base::costs::count("vouches: owed asked", 1);
     let Ok(role) = osis_base::memo::Cutoff::get_in(tx.core, |c| &c.flows.own_roles, &t, own_role_now);
     if role < Some(Role::Write) || !tx.core.ix.closure.holds(&t) || may_write_on(tx, &t)? != MayWrite::Yes {
-        return Ok(Words::new());
+        return Ok(Vec::new());
     }
     let st = &tx.core.st;
-    let Some(by) = vouch_of(tx.core, t, role) else { return Ok(Words::new()) };
-    let own = by.parts.iter().filter_map(|p| st.perm().path_hops(by.key, by.author, &p.path, p.direct, t)).flatten().collect::<BTreeSet<_>>();
+    let Some(by) = vouch_of(tx.core, t, role) else { return Ok(Vec::new()) };
     // (who was let in again does not undo their own revoke)
-    let own = |r: &CommitId| st.ix.held.grant_commit(r).is_some_and(|c| c.ops.iter().any(|o| own.contains(&(o.actor, o.target))));
-    let (mut words, mut read) = (Words::new(), BTreeSet::from([t]));
-    for c in on {
-        let Some(m) = st.ix.commits.get(c) else { continue };
-        read.extend(crate::apply::validity::chain(&m.header, &m.view, &t).into_iter().flatten());
-        for r in st.perm().verdicts(c).paths().fell_to(c).remove(&t).unwrap_or_default().into_iter().filter(|r| window(st, c, r) && !own(r)) {
-            words.entry(r).or_default().insert(*c);
-        }
-    }
-    read.extend(by.parts.iter().flat_map(|p| p.path.iter().copied()));
-    // what would count is read of the grants these rest on
-    read.iter().filter_map(|t| st.perm().on(t)).for_each(|on| _ = on.timeline());
-    Ok(osis_base::memo::unrecorded(|| st.perm().paths().vouching(&by, words)))
+    let own = |r: &CommitId| st.ix.held.grants(r).is_some_and(|g| g.on == t && g.ops.iter().any(|(_, o)| o.actor == by.author));
+    let of: BTreeSet<CommitId> = on.iter().filter(|c| {
+        let fell = st.perm().verdicts(c).fell_to(c).remove(&t).unwrap_or_default();
+        fell.is_empty() || fell.iter().any(|r| window(st, c, r) && !own(r))
+    }).copied().collect();
+    let words = st.perm().on(&t).owed(&by, &t, &of, &|c| wrote_in(st, c));
+    Ok(words.into_iter().filter_map(|mut w| {
+        w.against.retain(|r| !own(r));
+        (!w.against.is_empty()).then_some(w)
+    }).collect())
 }
 
 /// Of the commits the list of `c` names, those held whose words are asked for as other words fall (spec/validity.md §1.7): role
@@ -202,31 +207,33 @@ fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Words> {
 pub(crate) fn asking_named<'a>(st: &'a State, c: &CommitId) -> impl Iterator<Item = CommitId> + use<'a> {
     let list = st.ix.commits.get(c).and_then(|m| m.view.list.clone());
     let ids = list.map(|l| l.commits().to_vec()).unwrap_or_default();
-    ids.into_iter().filter(|x| st.ix.commits.get(x).is_some_and(|m| m.view.purges || m.view.kind.is_role() && st.ix.said.get(x).is_none_or(|p| p.against.is_none())))
+    ids.into_iter().filter(|x| st.ix.commits.get(x).is_some_and(|m| m.view.purges || m.view.kind.is_role() && m.view.aspects.iter().all(|a| a.ak.as_str() != "vouches.0")))
 }
 
-/// A vouch of this node's on `t` stamped now, along its path of `role` there, whatever it names.
+/// A vouch of this node's on `t` stamped now, by whom of its own has `role` there, that names nothing yet.
 fn vouch_of(core: &Core, t: Tid, role: Option<Role>) -> Option<osis_perm::Commit> {
-    let (me, ts): (Tid, Ts) = (core.tid(), core.peek_ts());
-    let (path, direct, _) = path_with(core, me, &|_| None, &t, osis_perm::Need::Role(role?), ts)?;
-    let Actor::Key(key) = core.key_actor_of(None).ok()? else { return None };
-    let kind = PartKind::Delta(Delta { aspect: super::ak(osis_commit::retention::VOUCHES).ok()?, needs: Role::Write, purge_author: 0, class: DeltaClass::Vouch { of: CommitId([0; 32]), list: Default::default() } });
-    Some(osis_perm::Commit { id: CommitId([0; 32]), ts, author: me, key, parts: vec![Part { on: t, path, direct, kind }] })
+    let author = core.writer(&[(t, role?)], None)?;
+    let signed = core.signer(&author, role?)?.by().keys().to_vec();
+    Some(osis_perm::Commit { id: CommitId([0; 32]), ts: core.peek_ts(), received: core.now().0, author, signed, word: None, parts: Vec::new() })
 }
 
-/// Writes `words` on `t`: a vouch per lowering, and more where a list has no room.
-fn write(tx: &mut Tx<'_>, t: Tid, words: &Words) -> Result<()> {
-    let role = tx.core.role_now(tx.core.tid(), &t);
+/// Writes `words` on `t`, each in a vouch of its own, and more where a list has no room.
+fn write(tx: &mut Tx<'_>, t: Tid, words: &[Word]) -> Result<()> {
+    let role = tx.core.node_role(&t);
     let max = tx.core.faults.list_bound.unwrap_or(osis_commit::MAX_LIST_BYTES);
     // (a list's own bytes, and 34 an ID)
     let room = (max.saturating_sub(16) / 34).max(1);
-    for (r, list) in words {
-        for some in list.iter().copied().collect::<Vec<_>>().chunks(room) {
+    for w in words {
+        for some in w.names.commits().chunks(room) {
             let by = vouch_of(tx.core, t, role).ok_or(Error::Permission { tid: t, needs: Role::Write })?;
+            let signer = tx.core.signer(&by.author, role.unwrap_or(Role::Write)).ok_or(Error::Permission { tid: t, needs: Role::Write })?;
             let mut m = Mutation::new();
-            m.op(t, &ct::VOUCHES, PathOp { path: vec![], op: Op::Add(Value::bytes(&r.0)) })?;
+            let now = tx.core.now();
+            m.set(t, &ct::VOUCHES, &now)?;
             m.list(osis_perm::CommitList::new(some.iter().copied()));
-            m.path = by.parts.into_iter().next().map(|p| osis_commit::Path { purge: 0, things: p.path, direct: p.direct });
+            m.author(by.author);
+            m.signed(signer, role.unwrap_or(Role::Write));
+            m.against = w.against.clone();
             Engine::commit_tx(tx, m)?;
         }
     }

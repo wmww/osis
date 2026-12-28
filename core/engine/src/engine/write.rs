@@ -57,6 +57,8 @@ pub struct Mutation {
     /// What signs it, where its flow says: at a level, or with more keys than the author's own (`Mutation::signed`, `level`).
     pub(crate) by: Option<osis_crypto::Signer>,
     pub(crate) level: Option<Role>,
+    /// The commits a vouch's words are against (spec/actors.md §5).
+    pub(crate) against: Vec<CommitId>,
     /// Map entries to reset whatever their liveness here (spec/crdt.md §5.6): an explicit revoke
     /// of a grant already revoked (role flows).
     pub(crate) dead_resets: BTreeMap<(Tid, Ak), Vec<(osis_crdt::Dot, Value)>>,
@@ -92,7 +94,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), aspects: BTreeMap::new(), confined: None, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, list: None, unchecked: false, author: None, by: None, level: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, supersedes: Vec::new(), head: None, retains: Vec::new() }
+        Mutation { creates: Creates::new(), aspects: BTreeMap::new(), confined: None, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, list: None, unchecked: false, author: None, by: None, level: None, against: Vec::new(), dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, supersedes: Vec::new(), head: None, retains: Vec::new() }
     }
 
     /// Holds the mutation to what a client of this node, the actor `client`, may do itself (`Engine::write`, engine/acting.rs).
@@ -763,6 +765,7 @@ fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
     };
     head.supersedes = std::mem::take(&mut m.supersedes);
     head.retains = std::mem::take(&mut m.retains);
+    head.against.append(&mut m.against);
     head.sort();
     Ok(head)
 }
