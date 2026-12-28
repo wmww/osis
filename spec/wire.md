@@ -212,7 +212,7 @@ Link := [1, seed, target, [peer*], Opt(until), single_use]
 peer := [name, dialable, [url*]]
 ```
 - A **link** (format 1, spec/links.md §1): the 32-byte seed of its actor L, the target tid, the nodes to dial for first contact, the end date in wall ms, and single use, a bool. L's creation record holds one key, from the seed, for every level, the nonce `kdf("link nonce", seed)` and as `of` `kdf("link of", seed)`. A **locator** (format 2, spec/links.md §5): the target and the nodes to dial.
-- A `peer` is a node name (spec/sync-opens.md §2), 32 bytes, with the 32-byte `dialable` key it is found at and the transport `url`s that is dialed at (as `dial.0` gives them, spec/data-model.md §9). First comes the sharer node, its key with one `peer://` URL of its relays (spec/sync-transport.md §3) in order, those that would take the URL past 256 bytes left out; with no relay, `peer://`. Then come the sharer node's configured addresses (spec/sync-opens.md §1) of another key, in order, each its key with its URL, while there is room.
+- A `peer` is a node name (spec/sync-opens.md §2), 32 bytes, with the 32-byte `dialable` key it is found at and the transport `url`s that is dialed at (as `dial.0` gives them, spec/data-model.md §9). First comes the sharer node, its key with one `peer://` URL of its relays (spec/sync-transport.md §3) in order, those that would take the URL past 256 bytes left out; with no relay, `peer://`. Then come the sharer node's configured addresses (spec/sync-opens.md §1) of another key, in order, each its key with its URL and a name known there for the actor the sharer node writes the target as, or for one with a grant on the target; one with neither is left out, as a name shows its actor. As many as there is room for.
 - At most 4 peers, 4 URLs per peer, 256 bytes per URL.
 - Text form: `osis://link/` followed by the unpadded base64url of the canonical bytes.
 
@@ -310,11 +310,11 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   - A Reply whose message exceeds it is replaced by `[1, 5, max_reply]`.
   - A delivery whose Notify would exceed its Sub's is sent as `[2, source]`, and a Notify still exceeding it as `[1]`.
 - **Subscriptions**: at most `MAX_SUBS` live subscriptions per connection (Error 4 past it).
-- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as the thing its session runs as (spec/sync-transport.md §6 A client's roles). The forms of a read result, path, write op, origin and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, ts, received]` (author: the commit's).
+- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as the thing its session runs as (spec/sync-transport.md §6 A client's roles). The forms of a read result, path, write op, origin and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, [behind*], ts, received]`: behind the author, who wrote as it a step in at a time (spec/actors.md §6), as far as the session may see.
 
   | method | row | args -> value |
   |---|---|---|
-  | 0 | whoami | `[] -> [author, node, Opt(settings)]`: the thing the session acts as, its node root, and the thing holding its node's settings (spec/sync-set.md §1) |
+  | 0 | whoami | `[] -> [author, node, Opt(settings)]`: the actor the session acts as, its node root, and the thing holding its node's settings (spec/sync-set.md §1) |
   | 1 | get | `[tid, ak, path] -> read result` |
   | 2 | aspects | `[tid] -> [ak*]` |
   | 3 | has content | `[tid] -> bool` |
@@ -323,7 +323,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |
   | 8 | created | `[tid] -> Opt(stamp)` |
   | 9 | changed | `[tid] -> Opt(stamp)` |
-  | 10 | write | `[nonce, acts_as, [ak*], [op*]] -> Opt(commit)`, `acts_as` the actor whose commit it is, at most `MAX_WRITE_OPS` ops |
+  | 10 | write | `[nonce, Opt(acts_as), [ak*], [op*]] -> Opt(commit)`, `acts_as` the actor whose commit it is to be (none: whom the node chooses), at most `MAX_WRITE_OPS` ops |
   | 11 | undo | `[nonce, scope] -> Opt(commit)`, scope `[0, tid]` or `[1, [[tid, ak]*]]` |
   | 12 | redo | `[nonce, scope] -> Opt(commit)` |
   | 13 | revert | `[nonce, commit id] -> commit` |
@@ -331,7 +331,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 15 | redo target | `[scope] -> Opt(commit)` |
   | 16 | listing | `[address, query] -> [[commit*], more]`, address `[0, scope]` a scope's writes, `[1, tid, ak]` a signal's fires, `[2, tid, ak, commit id]` a fire's versions; query `[from, Opt(limit), [author*], [kind*], Opt(in_effect)]`, from `[0]` newest, `[1]` oldest, `[2, position]` before, `[3, position]` after; kind 0 content, 1 revert, 2 role, 3 snapshot; at most what fits `max_reply`, `more` set when cut |
   | 17 | listed commit | `[address, commit id] -> Opt(commit)` |
-  | 18 | make link | `[tid, role, admin, Opt(until), single_use] -> link text`, the link minted with admin `admin`; main only |
+  | 18 | make link | `[tid, role, keeper, Opt(until), single_use] -> link text`, the link kept on `keeper` (spec/links.md §1); main only |
   | 19 | settle | `[] -> []`, after every Notify for changes before it |
   | 20 | now | `[] -> wall ms` |
   | 21 | status | `[] -> [connected, [[tid, state, not_taking, [tid*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's thing only the things it may read, `connected` the connections with one of them open |
@@ -347,14 +347,14 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 38 | end link | `[link] -> []`; main only |
   | 39 | publish dial on | `[[tid*]] -> []`; main only |
   | 40 | rotate peer address | `[] -> []`; main only |
-  | 41 | forks | `[] -> [[fork*], left out]`, a fork its takings (spec/validity.md §5.2), each `[commit id, thing, author, Opt(actor lowered), stands, [[actor, role]*]]`, no actor for a succession, `thing` then the actor whose keys it replaces, the last list who would hold a grant on the thing were it chosen; main only |
-  | 42 | choose side | `[commit id, Opt(actor lowered)] -> []`, a taking of a fork; main only |
-  | 43 | add client | `[admin, Opt(until)] -> [thing, secret]`; main only |
-  | 44 | clients | `[] -> [[thing, Opt(until)]*]`; main only |
-  | 45 | remove client | `[thing] -> bool`; main only |
-  | 46 | rotate client secret | `[thing] -> secret`; main only |
+  | 41 | forks | `[] -> [[fork*], left out]`, a fork its takings (spec/validity.md §5.2), each `[commit id, thing, author, took, stands, [[actor, role]*]]`, took `[0, actor]` for a lowering or a hidden grant write of that actor, `[1]` for a succession, `thing` then the actor whose keys it replaces, the last list who would hold a grant on the thing were it chosen; main only |
+  | 42 | choose side | `[commit id, took] -> []`, a taking of a fork; main only |
+  | 43 | add client | `[keeper, Opt(until)] -> [actor, secret]`; main only |
+  | 44 | clients | `[] -> [[actor, Opt(until)]*]`; main only |
+  | 45 | remove client | `[actor] -> bool`; main only |
+  | 46 | rotate client secret | `[actor] -> secret`; main only |
   | 27 | wait synced | `[scope] -> []`, scope `[0]` all, `[1, tid]` a thing; waits; main only |
-  | 29 | redeem | `[link text, joiner] -> tid`; waits; main only |
+  | 29 | redeem | `[link text, holder] -> tid`; waits; main only |
   | 33 | wait known | `[tid] -> []`, once the thing can be granted a role (spec/permissions.md §2.4); waits; main only |
 
   A row that waits is a Sub with filter 5, never a Call (a Call naming one is code 11).

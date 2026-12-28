@@ -1,55 +1,54 @@
 # Accounts
-> Summary: Accounts as ordinary things: minting, contacts, pairing, revoking a node and what the revoked node can still do, what others see, the model of leaving, designs not built, costs.
+> Summary: Accounts as ordinary things: the account, its actor and the home, minting, contacts, pairing, servers, revoking a node and what the revoked node can still do, what others see, the model of leaving, designs not built, costs.
 
-**Principle: a node is an actor.** An account is an ordinary thing A. Each node acts as its own node root N, which holds a role on A. Pairing, revoking a node and a fork between nodes are an ordinary grant, revoke and fork on A. Core has no concept of an account: where the ordinary rules fall short, they are fixed for every actor.
+**Principle: a person is an actor.** An account is an ordinary thing A whose grants are the person's nodes. A's actor F is the person, to everybody. Pairing and revoking a node are an ordinary grant and revoke on A. Core has no concept of an account: where the ordinary rules fall short, they are fixed for every actor.
 
 ## The arrangement
-`osis-account` (libs/account) makes it with the `osis` API alone.
-- **Minting**: the node mints A with N as mint admin, references it from N's `holds.0`, and names it in N's `settings^.0`. In the same write it mints A's **profile**, with A as admin. A needs no key actor of its own: one would be held by nobody, or shared.
-- **Roles**: a node that may pair and revoke others holds admin on A. One that may not holds write.
-- **Home is A itself**, so what the person makes is minted with admin A and held from A's `holds.0`. A separate home would buy only sharing home without the account, which a realm gives.
-- **The node root** holds the node's strong references, and nobody holds a role on it. What the account needs to know about a node is therefore an entry on A, keyed by N: `dial.0`, `caps^.0`. Giving A write on N instead would make the two read each other (notes/keys.md, Sealing to actors).
-- **Two accounts on one node** that should not be linked need a node root and a key each.
+`osis-account` (libs/account) makes it with the `osis` API alone. An account is three things (`Account::{thing, actor, home}`):
+- **A**, whose grants are its nodes, with their caps and dial entries and the seeds of F's keys. A node that may pair and revoke others has admin on it, one that may not write. Only the nodes see it.
+- **F**, A's actor: whom others grant, and as whom every node writes what the person makes. "Me".
+- **A home H**, minted with F and held from A: what the person makes is minted with F and held from H, with their profile, contacts, links and common settings.
+- **Why a home**: a commit is by one actor. A is written as a node, what the person makes as F, so holding it from A would take two commits, and a server that keeps H would see the nodes.
+- **Minting** takes several commits: H is held from the node root until A holds it, so one cut short loses nothing, and `Account::make` called again finishes it.
+- **The node root** N holds A, and its `settings^.0` names it.
+- **A realm** is the same three things (`Realm`), its members granted on its thing by their own actors. An account is the realm of a person's nodes.
 - **Dialing**: a node dials what the `dial.0` of the things it reads lists: its account's nodes by A's, contacts by the profile's.
-- **Undo is per node**, as it acts on the author's commits. Across the account it would need the person's writes to name the account, and is not built.
 
 ## Contacts
-A contact is made by a link (a grant needs the grantee's public keys, spec/permissions.md §2.4). `Realm::contact_link` gives read on the profile, for one use by default. `Realm::add_contact` redeems it for the other account. One redemption makes each side known to the other, so each can grant the other roles, but each side reads the other's profile only after redeeming a link to it.
-- A profile names its realm in `realm:of.0`, which any writer of the profile can set. So it is believed only where that realm is a direct admin of the profile.
+A contact is made by a link to the profile (a grant needs the other's keys, spec/permissions.md §2.4), for one use by default. `Realm::add_contact` redeems it for the other home. Each side then knows the other's actor and can grant it roles, but each reads the other's profile only after redeeming a link to it.
+- A profile names its person in `realm:of.0`, which any writer of it can set. So it is believed only where that actor is an admin of the profile.
 - An unredeemed link lets whoever holds it read the profile until it is ended.
-- Dropping a contact also leaves the link's thing, so no stale role stays behind.
+- Whoever reads a profile sees its other readers, as actors.
 
 ## Pairing
 Two texts, carried by whatever means the users have (a QR code, the clipboard).
 1. The **offer** holds a single-use link to an empty thing minted for it, A's locator and a one-time secret.
 2. The **request** names the new node, tagged with the secret.
 3. The new node joins the offer's link. Only then does the offering node grant it admin on A. So a node that never comes is granted nothing, and nothing of A reaches a node before its grant.
+4. The grant seals F's keys to it. It then acts as the person everywhere at once, with no other thing written and nobody else online.
 
-Whoever holds an offer can pair a node of their own with it. It is good once, while the `Offering` is kept.
+Whoever holds an offer can pair a node of their own with it. It is good once, while the `Offering` is kept. A node coming back after its revoke is paired as a new node: granting the old one again would bring back every write its key made on A after the revoke.
 
-A node paired after a backdated fork takes the side the dates give, under which its pairer may have no role. A node coming back after its revoke is paired as a new thing with a new key: granting the old one again would bring back every write its key made after the revoke.
+## A server
+A node that keeps a person's things unread gets sync on **the home and what it holds, never on the account**: whoever keeps A sees its grants, the nodes. On the home it sees F alone. It is found by the address it gives out, which carries its name, and needs to write nothing. To grant it, it must be known: it redeems a link to some thing first.
 
 ## Revoking a node
-`Account::revoke_node` is one role commit R: the revoke with its list, and A's rotation. It says erase unless the user says otherwise, and drops the node's entries on A and the profile. It returns the account's links that still work, since the revoked node keeps their seeds. The rule is any actor's (notes/revoking.md). For an account it means:
-- **The revoker's own standing is safe**: its list leaves out every role write of the revoked node with which the revoke would not apply.
-- **On a thing the revoker does not hold**, its list names nothing. There what the revoked node did stands only by the vouches of others (notes/vouches.md).
-- **A write nobody had received** cannot be told from a backdated one. It is discarded, and the app is told. A node still in its owner's hands should be synced first; a lost one is revoked at once.
-- **Other things learn of R** by A's log, which any node holding the thing and A brings.
+`Account::revoke_node` revokes it on A and replaces F's keys, and then those of every realm and client F leads to, at once. It needs nobody else online. It says erase unless the user says otherwise. It clears the dial entries on A and the profile, as none says whose it is: each node left puts its own back. It returns the account's links that still work, since the revoked node keeps their seeds. The rule is any actor's (spec/actors.md §8). For an account it means:
+- **What the node had written as the person** stays where it came in time. A node that had it speaks for it to those who hear of the revoke first.
+- **A write nobody had received** cannot be told from one made up after. It is discarded, and the app is told. A node still in its owner's hands should be synced first; a lost one is revoked at once.
+- **On A itself** the ordinary rules of a revoke hold, with the revoker's list (notes/revoking.md).
 
 ### What the revoked node X can still do
-It has its key and every thing's key it held.
-1. **Writes honestly stamped after R** count until R arrives, and a writer that compacts meanwhile keeps them for good (issues/snapshot-keeps-late-revoked-write.md). **Backdated ones** are on no list. A lying witness can make them count, within what it could write itself.
-2. **A backdated revoke of its revoker**: nodes that held R first keep it. One that was offline may hear X first and side with X until its user switches. X reads what that node encrypts meanwhile.
-3. **A backdated grant to a made-up thing Z**, which revokes the revoker, falls with the grant. If the revoker had received that grant before R, Z has to be revoked too.
-4. **Reusing counters of its own old sessions** can void earlier writes that R listed (issues/overlap-among-valid-commits.md).
-5. **Withholding R** from others only makes them learn it later. A revoke that lists nothing takes away its own author's grant, so it is void.
+1. Read what it held, and what comes under the keys it has until each thing's next key.
+2. **Write as F** to those who have not heard, until they do. Whoever hears takes nothing more by its keys.
+3. **Leave a fork of F's keys**, by a succession of its own from the keys it had. Those behind F go by who is still in, others by what came first; the next succession of those left ends it.
+4. **On A, a backdated revoke of its revoker**: nodes that held the revoke of X first keep it. One that was offline may hear X first and side with X until its user switches.
+5. **Withhold the revoke** from others, who then learn it later.
 
 Two nodes revoking each other make a fork on A. Two leaving at once can leave A without an admin.
 
-A copied key store is different from a lost node: grant the node root a new key actor and revoke the old one, and it keeps its grants. If the copy may have read what the node reads, revoke the node from A too.
-
 ## What others see
-A reader of a thing sees which node root wrote each change, when each was granted and by whom. Where A has or had a role, it also sees A's permissions unit: every node A has or had, with which role and since when. So does whoever knows A's tid. Nothing links a node's activity across accounts.
+A reader of a thing sees F, never N, A or how many nodes there are: not in what it is sent nor in what it stores (libs/account/tests/it/stories.rs searches both). It sees that F's keys changed, and when. H's tid may show, as that of any thing a commit writes. The network address can tie two identities of one node together. The person's own nodes see which of them wrote what (`Stamp::behind`).
 
 ## The model of leaving
 (spec/keys.md §12; `git show db9ebab027:core/test/roles-model/src/leave.rs`.) A leaves a thing T by a commit any of its nodes may make. One rule: a node of the leaver that may not rotate T judges T's keys as if the leave were not applied, until the leave is out. Each weaker rule fails:
@@ -59,11 +58,9 @@ A reader of a thing sees which node root wrote each change, when each was grante
 - **Applying the leave at once**, or separate moments for keys and for dropping: a node can give the leave to nobody.
 
 ## Not built
-**Hidden mode**, for identities where nobody may see which node acted: one key, held by every node of the account, signs everything. Writes can then be told apart only by time, so every revoke puts every node's writes in question, two honest key swaps fork, and no writer sessions are possible. The unit of revoke should be exactly what can be lost alone, one key store. A rotating signing identity was built once and removed for the same reason. So nothing may assume that a thing is signed as by one node only.
-
-A person whose nodes are all lost: issues/recovery-design.md. Settings: issues/settings.md.
+A person whose nodes are all lost: issues/recovery-design.md. Settings: issues/settings.md. One node acting for several accounts as the app's own notion: a node's settings name one, though it may act for any whose thing it holds.
 
 ## Costs
-- A grant on A with its seal at pairing, over 1 KB. A seal per node at each rotation of A, so nest very large accounts.
-- Things minted with A as admin derive their keys from A's, so a revoke from A rotates none of them. One shared outside A pays a rotation of its own after each of A's.
-- A's log is held once by every node holding a thing A has a role on.
+- A grant on A with its seals at pairing, over 1 KB, and a seal per node at each replacing of F's keys: nest very large accounts.
+- A write as F carries a second signature, for who is behind it: about 3 KB more.
+- Things minted with F derive their keys from F's, so a revoke rotates none of them by itself. One shared outside pays a rotation of its own after each.

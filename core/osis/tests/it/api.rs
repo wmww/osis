@@ -348,9 +348,9 @@ fn local_rights_check() {
     w.at(t, untyped("t:x.0")).set(&Value::Int(2)).unwrap();
     assert_eq!(w.commit(), Err(Error::Permission { tid: t, needs: Role::Write }));
     assert_eq!(b.engine(|e| e.commit_ids().len()), before);
-    // minting with someone else's thing as admin
+    // minting with someone else as admin
     let mut w = b.write();
-    w.create_held().unwrap();
+    w.create_held_with_admin(a.author()).unwrap();
     assert!(matches!(w.commit(), Err(Error::Permission { .. })));
     // signals need write too
     let mut w = b.write();

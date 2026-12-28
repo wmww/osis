@@ -15,6 +15,8 @@ Filled in as the build shows them.
 4. Who joined by which link is not listed, and ending all joiners takes a revoke each.
 5. An account is three things: the account, its actor, and a home for what the person makes.
 6. Whoever reads a profile still sees its other readers, as actors.
+7. An address a node gives out is longer, as it carries the node's name. One written down before does not work alone.
+8. A server should be given the home and what it holds, not the account, or it sees the nodes.
 
 ## What still shows
 - When an actor's keys change, and that two actors' keys changed together.

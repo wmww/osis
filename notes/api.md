@@ -43,7 +43,10 @@ A `Write` gathers operations, and `commit()` makes one commit of them, of any si
 - `create(admin, expires)` has no default admin, as where a thing lives decides its readers and its cost. The same write must hold the thing somewhere.
 - **Roles are checked before signing**, so no write is made to be rejected elsewhere. `role_on` shares the rule.
 - `db.destroy(tid)` destroys a thing: later writes are ignored, and it cannot be undone. It is a role commit (spec/history.md §11), so a call of its own, as `grant` is.
-- Reads inside a write see committed state only. `act_as(X)` writes through a path naming X (notes/path-form.md).
+- Reads inside a write see committed state only.
+
+- **One write, one actor.** A write is by the actor that may make all of it: the best role, then the nearest to the node. `act_as` names another. Where nobody may make all, it is `Invalid` and says who may write which thing. What is written on the node root goes beside it.
+- **Who wrote it**: `Stamp::author` is the actor everybody sees, `Stamp::behind` who wrote as it, one step in at a time, for those with a role behind it. Undo goes over what this node made as whichever actor.
 
 ## Text editing sessions
 `edit_text()` gives a buffer for a UI. `edit(&base, &new)` says what the user did to the text it showed, never an index that may have moved. It commits after a pause, on `commit()` and on drop. It follows its field, whoever writes it (notes/listeners.md, Text sessions), and never recreates a thing deleted meanwhile.
@@ -54,7 +57,7 @@ A signal has no current value: it is fired, listed by `fired` and heard by `on_f
 ## Commits
 One `Commit` type for all that is listed, heard or made (notes/listeners.md, The commit). Listings are paged.
 - **Delete for everyone** is a purge, judged by who may purge each write (spec/history.md §2). Purging a live value shows what it had replaced.
-- **Undo/redo** go back over the handle's author's own commits in a scope. `revert(id)` is for another's. `undo_target` names what would be undone, for a button's label. Only accessible history can be undone.
+- **Undo/redo** go back over what this node made in a scope, or for a client what it made. `revert(id)` is for another's. `undo_target` names what would be undone, for a button's label. Only accessible history can be undone.
 
 ## Large values
 Reads give whole values up to the limit; `stream()` holds a chunk at a time. Links never appear in values. `set_stream` still holds the value whole (issues/api-deferred.md).
@@ -68,10 +71,11 @@ Each call is one role commit made locally.
 - `grant` never lowers: that takes `set_role`, which also changes keys. It needs the other known here (`UnknownThing`; `wait_known` waits for it) and tells them nothing: hand them `locator(t)`.
 - `may_grant` is a flag, up to the actor's own role. To let someone add readers only: notes/write-path.md, G3.
 - `GrantOpts::reads`: a new actor reads everything by default; one granted `FromNow` is shown what came before only by `Reads::All`.
-- **The public** is the actor `Actor::PUBLIC`, through the ordinary calls.
-- **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. The link's thing is minted with an admin the caller names, so every node of the account can list and end it. `redeem` returns once this node holds the role.
-- **Key actors** are granted by their `KeyActor`, shown as text. Making one, and acting by it, is not built.
-- `actors` lists who holds a role, by every way; a node's own key actor is not listed behind its node root. What this node does not know of an actor reads `ActorKind::Unknown`, never a guess. That grants are not shown it does not say (issues/grants-not-shown-read-empty.md).
+- **A thing has grants, an actor acts**, and each has its own tid. `make_actor(thing)` gives a thing one, `actors(thing)` names it, and grants go to it. A thing named in its place is `NotActor`, which names the actor. An actor's tid is the same to everybody, so it can be stored and handed on; the thing behind it is seen by those with a role there alone.
+- **The public** is the actor `Tid::PUBLIC`, through the ordinary calls.
+- **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. A link is kept on a thing the caller names (`keeper`) and redeemed for one (`holder`), each written as whom this node writes it; so a person's go on their home, and each of their nodes lists and ends them. Whoever joins has a grant of their own. `redeem` returns once this node holds the role.
+- **Addresses** carry the node's name for its node root (`url#key.name`), without which nobody answers there. A node given sync alone is so found by its address.
+- `grants` lists all there is to see of a thing: each actor and its role. That none are shown it does not say (issues/grants-not-shown-read-empty.md).
 - **Lowering and vouching**: a revoke is stamped at once, with what its writer had received, and nothing waits before it. Other nodes vouch unasked for what it left out; what reached nobody in time is lost, and a new grant brings none of it back. To keep more, `wait_synced` first, then revoke anyway. Rejected: a timeout or a sync inside the call, and backdating a revoke.
 
 ### The last admin
