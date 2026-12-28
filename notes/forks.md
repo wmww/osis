@@ -25,7 +25,7 @@ No fork query belongs elsewhere. A new corner case changes this list or the desi
 - **Trust is what stood after the last batch**, so nothing records a default side: a side is what the node read before the fork came, or its own act.
 - **One batch is one moment** (`Engine::begin_batch`, else a writer step). Own unasked writes wait for its end, else one would be written on a reading the batch never stood on.
 - **Kept on disk** are only the trusted takings undecided in the open reading (`records::SIDES`). At an open all that stands there counts as trusted. Trust moves once what was held is given (`Core::resumed`) and before anything that waited is taken in: a revoke that fell due while the node was closed is a batch of its own, else it would find no side.
-- **A choice** is one transaction that judges everything again. Nothing is fetched for it but what newly counts and is missing.
+- **A choice** is one transaction that judges everything again. In an open fork it withdraws no earlier answer, or two questions could take turns for ever. Nothing is fetched for it but what newly counts and is missing.
 - **Answering one's own revoke** needs a path to state, which the reading does not give: `Core::trusting_path` reads as without the takings the answer takes out.
 - **Told**: once per taking come into an open fork on what the node reads. Forks that trust settled are listed, not told.
 - **The list** is limited in takings. Each author's first comes before anyone's second, so a flood hides nobody else's.
