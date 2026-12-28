@@ -170,6 +170,21 @@ fn the_keys_of_a_lower_succession_not_named_stay_known() {
     }
 }
 
+// spec/actors.md §4.2: of two lower successions in a row the whole one names the second alone. What the first is not asked for leads to the
+// second no more.
+#[test]
+fn one_named_past_another_that_is_not() {
+    let mut p = with(Role::Write, Role::Write);
+    give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 2, 2) }]);
+    give(&mut p, &[], &[low(11, 31, 41, 3, 3)]);
+    give(&mut p, &[], &[low(12, 41, 42, 4, 4)]);
+    // (late for the second, in time for the whole one)
+    give(&mut p, &[text(by(13, F, 41, 3, 5))], &[]);
+    assert_eq!(reads(&p, 13), Some(Content::Hidden));
+    give(&mut p, &[], &[named(Succession { gives: pair(22, 32), ..next(14, &[21], 22, 9, 9) }, &[12])]);
+    assert_eq!(reads(&p, 13), Some(Content::Valid));
+}
+
 // spec/actors.md §2, §4.2: lower, whole, lower, whole, each naming what it takes in: what was had under each key stands.
 #[test]
 fn a_chain_of_both_kinds() {

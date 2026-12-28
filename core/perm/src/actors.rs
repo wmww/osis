@@ -415,7 +415,8 @@ impl Unit {
             let mut low = Some(x);
             while let Some(y) = low {
                 out.insert(y);
-                low = get(&self.sets, y).and_then(|s| one(&s.low));
+                // (what is not asked against leads nowhere)
+                low = get(&self.sets, y).and_then(|s| one(&s.low)).filter(|&z| self.asked(y, z, &|x| self.on.contains(x)));
             }
             whole = get(&self.sets, x).and_then(|s| one(&s.whole));
         }
