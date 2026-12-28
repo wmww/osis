@@ -26,7 +26,8 @@ impl State {
 
     /// Its name for the actor it writes `t` as: none where it may not write `t` now.
     pub(crate) fn dial_name(&self, t: &Tid) -> Option<[u8; 32]> {
-        let may = *t == self.tid() || self.exists(t) && self.usable(t, self.node_role(t)) >= Some(Role::Write);
+        // (one whose key has not come is written once it has)
+        let may = *t == self.tid() || self.write_key(t).is_some() && self.exists(t) && self.usable(t, self.node_role(t)) >= Some(Role::Write);
         may.then(|| self.writer(&[(*t, Role::Write)], None)).flatten().map(|a| self.name_as(&a))
     }
 }

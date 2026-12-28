@@ -22,6 +22,8 @@ pub(crate) struct Owed {
     pub(super) ends: bool,
     /// Lost blobs to repair, with the things to look for them among (`Engine::relink`).
     pub(crate) relinks: Vec<(BTreeSet<BlobId>, BTreeSet<Tid>)>,
+    /// This node's dial entries are being written: the end of a step doing so writes none.
+    dialing: bool,
 }
 
 impl Core {
@@ -49,6 +51,7 @@ impl Engine {
             return Ok(false);
         }
         let owed = std::mem::take(&mut self.core.own_owed);
+        self.core.own_owed.dialing = owed.dialing;
         for (lost, things) in &owed.relinks {
             match self.relink(lost, things) {
                 Err(e) if e.is_store() => return Err(e),
@@ -59,15 +62,17 @@ impl Engine {
         if owed.ends {
             self.run(|_| Ok(()))?;
         }
-        // this node's dial entry goes on the things it names that came. A write refused there (a thing whose keys have not all
-        // arrived, a rotation due) waits for a later input's end: only a store failure fails this one
-        // a step of its own would end with this again
-        self.depth += 1;
-        let r = self.refresh_dial();
-        self.depth -= 1;
-        match r {
-            Err(e) if e.is_store() => return Err(e),
-            _ => {}
+        // this node's dial entry goes on the things it names that came. One refused is told, and waits for a later
+        // input's end: only a store failure fails this one
+        if !owed.dialing {
+            self.core.own_owed.dialing = true;
+            let r = self.refresh_dial();
+            self.core.own_owed.dialing = false;
+            match r {
+                Err(e) if e.is_store() => return Err(e),
+                Err(e) => self.core.events.notify(crate::Note::uncommitted(Vec::new(), format!("dial entry: {e}")), self.core.mono),
+                Ok(()) => {}
+            }
         }
         let mut keys = crate::flows::Done::default();
         if crate::keys::act::may_be_due(&self.core) {
