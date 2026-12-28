@@ -145,7 +145,8 @@ fn what_a_thing_costs_as_the_app_mints_it() {
         all
     };
     let sum = |all: &[Cost], f: &dyn Fn(&Cost) -> i64| all.iter().map(f).sum::<i64>();
-    for (all, label) in [(per("minted with the account's actor"), "the account's actor")] {
+    {
+        let (all, label) = (per("minted with the account's actor"), "the account's actor");
         assert!(all.iter().all(|c| c.commits >= 1), "minted with {label}: a commit");
         // a thing nobody shared publishes no KEM key and is sealed to by nobody: no claim is
         // tried with its derived keys

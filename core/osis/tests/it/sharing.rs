@@ -26,7 +26,7 @@ fn grant_never_lowers_and_set_role_writes_only_changes() {
     let (alice, bob) = alice_knows_bob();
     let b = bob.author();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
-    let role = |db: &osis::Osis| db.grants(g).unwrap().get(&b.into()).map(|x| x.role);
+    let role = |db: &osis::Osis| db.grants(g).unwrap().get(&b).map(|x| x.role);
     alice.grant(g, b, Role::Write, Default::default()).unwrap();
     let n = commits(&alice);
     assert!(matches!(alice.grant(g, b, Role::Read, Default::default()), Err(Error::Invalid(_))));
@@ -56,7 +56,7 @@ fn a_sync_actor_is_revoked_whatever_retain_says() {
     for retain_copy in [None, Some(true)] {
         alice.grant(g, b, Role::Sync, Default::default()).unwrap();
         alice.set_role(g, b, None, SetRoleOpts { retain_copy, ..Default::default() }).unwrap();
-        assert!(!alice.grants(g).unwrap().contains_key(&b.into()), "revoked ({retain_copy:?})");
+        assert!(!alice.grants(g).unwrap().contains_key(&b), "revoked ({retain_copy:?})");
     }
 }
 
@@ -123,7 +123,7 @@ fn forks_listed_told_and_chosen() {
     deliver(&a, &b);
     deliver(&b, &a);
     c.settle();
-    let holds = |db: &osis::Osis, x: osis::Tid| db.grants(g).unwrap().contains_key(&x.into());
+    let holds = |db: &osis::Osis, x: osis::Tid| db.grants(g).unwrap().contains_key(&x);
     assert!(!holds(&c, a.author()) && holds(&c, b.author()), "b's revoke was here first");
     // what makes it, and who would hold a role by each
     let of = |listed: &[Vec<osis::Taking>], x: &osis::Osis| listed[0].iter().find(|f| f.author == x.author()).cloned().unwrap();
@@ -132,7 +132,7 @@ fn forks_listed_told_and_chosen() {
     let (by_a, by_b) = (of(&listed, &a), of(&listed, &b));
     assert_eq!((by_a.thing, by_a.took, by_a.stands), (g, osis::Took::Role(b.author()), false));
     assert_eq!((by_b.thing, by_b.took, by_b.stands), (g, osis::Took::Role(a.author()), true));
-    let would = |f: &osis::Taking, x: &osis::Osis| f.roles.contains(&(x.author().into(), Role::Admin));
+    let would = |f: &osis::Taking, x: &osis::Osis| f.roles.contains(&(x.author(), Role::Admin));
     assert!(would(&by_a, &a) && !would(&by_a, &b) && would(&by_b, &b) && !would(&by_b, &a));
     // it asks nothing, so it tells nothing
     assert!(!crate::common::notified(&c).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Fork(_))));
@@ -324,7 +324,7 @@ fn a_role_change_where_no_grants_are_shown_does_not_pass_as_done() {
     bob.leave(bob.author(), g, SetRoleOpts::default()).unwrap();
     assert_eq!(bob.role_on(g).unwrap(), None);
     deliver(&bob, &alice);
-    assert!(!alice.grants(g).unwrap().contains_key(&bob.author().into()), "left");
+    assert!(!alice.grants(g).unwrap().contains_key(&bob.author()), "left");
 }
 
 // `links` lists what works at the role it gives now: an admin of the target lowers or revokes the link
@@ -432,7 +432,7 @@ fn a_revokes_list_names_what_the_lists_it_names_keep() {
         clock.advance(1_000);
         to.set_role(t, out.author(), None, SetRoleOpts::default()).unwrap();
     }
-    assert!(alice.grants(t).unwrap().contains_key(&dave.author().into()));
+    assert!(alice.grants(t).unwrap().contains_key(&dave.author()));
     let vouched = alice.engine(|e| e.commit_ids().iter().any(|c| e.header(c).unwrap().aspects.iter().any(|a| a.ak.as_str() == "vouches.0")));
     assert!(!vouched);
 }
@@ -468,7 +468,7 @@ fn one_who_gives_way_ends_the_fork_for_everybody() {
     b.choose_side(of_b.commit, of_b.took).unwrap();
     deliver(&b, &c);
     c.settle();
-    let who = |db: &osis::Osis| [&a, &b, &d].map(|x| db.grants(g).unwrap().contains_key(&x.author().into()));
+    let who = |db: &osis::Osis| [&a, &b, &d].map(|x| db.grants(g).unwrap().contains_key(&x.author()));
     assert_eq!(c.forks().unwrap().0.len(), 0);
     assert_eq!(who(&c), [false, false, true], "b's revoke of d fell, so d's of a stands");
     { let mut w = d.write(); w.at(g, untyped("t:x.0")).set(&s("d's")).unwrap(); w.commit().unwrap(); }
@@ -508,11 +508,11 @@ fn one_gives_way_for_the_organization_they_act_by() {
         }
         let t = revoke_of(&bob, org);
         bob.choose_side(t.commit, t.took).unwrap();
-        assert!(!bob.grants(doc).unwrap().contains_key(&org.into()));
+        assert!(!bob.grants(doc).unwrap().contains_key(&org));
         [&carol, &dave].iter().for_each(|x| deliver(&bob, x));
         assert_eq!(carol.role_on(doc).unwrap(), (!over).then_some(Role::Admin));
         let on = dave.grants(doc).unwrap();
-        assert_eq!([org, frank.author()].map(|a| on.contains_key(&a.into())), [!over, over], "{after}");
+        assert_eq!([org, frank.author()].map(|a| on.contains_key(&a)), [!over, over], "{after}");
         assert_eq!(dave.forks().unwrap().0.is_empty(), over);
     }
 }
@@ -545,5 +545,5 @@ fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
     let t = revoke_of(&bob, org);
     bob.choose_side(t.commit, t.took).unwrap();
     deliver(&bob, &dave);
-    assert!(dave.grants(page).unwrap().contains_key(&org.into()));
+    assert!(dave.grants(page).unwrap().contains_key(&org));
 }

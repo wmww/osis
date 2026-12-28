@@ -1343,7 +1343,7 @@ fn a_blind_store_learns_neither_grants_nor_content() {
     w.quiet();
     w.check();
     let grants = |i: usize, x: Tid| w.db(i).grants(x).map(|hs| hs.iter().map(|(a, g)| (*a, g.role)).collect::<BTreeSet<_>>());
-    let want: BTreeSet<_> = [(w.party(0).into(), Role::Admin), (w.party(1).into(), Role::Sync), (w.party(2).into(), Role::Read)].into();
+    let want: BTreeSet<_> = [(w.party(0), Role::Admin), (w.party(1), Role::Sync), (w.party(2), Role::Read)].into();
     assert_eq!(grants(2, t).unwrap(), want, "a reader sees the grants");
     assert_eq!((w.read(2, t, 0), w.read(1, u, 0)), (Some(vt), Some(vu)));
     assert_eq!(w.read(1, t, 0), None, "the blind store reads nothing");
@@ -1506,15 +1506,6 @@ fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
     assert_eq!(w.read(2, t, 0), Some(v), "readable once a side is chosen");
 }
 
-/// Nodes 0 and 1 revoke each other from `t` and then hear each other's revoke, node `i` away: back, it hears both at once.
-fn hears_both_at_once(w: &mut World, t: Tid, i: usize) {
-    w.online(i, false);
-    w.fork(t, 0, 1).unwrap();
-    [0, 1].iter().for_each(|p| w.online(*p, true));
-    w.run();
-    w.quiet();
-}
-
 // promise: fork-side-or-pending
 // Admins 1 and 2 each revoke admin 0, who revokes both; node 3 hears all of it at once. Its user answers twice, for node 0
 // each time (spec/validity.md §5.2): the second answer leaves the first standing, and nothing is asked any more.
@@ -1546,7 +1537,7 @@ fn a_second_answer_withdraws_no_first() {
     let second = of(&w, 2);
     w.db(3).choose_side(second.commit, second.took).unwrap();
     assert!(!w.pending(3, t) && of(&w, 1).stands && of(&w, 2).stands);
-    let who: Vec<bool> = (0..3).map(|i| w.db(3).grants(t).unwrap().contains_key(&w.party(i).into())).collect();
+    let who: Vec<bool> = (0..3).map(|i| w.db(3).grants(t).unwrap().contains_key(&w.party(i))).collect();
     assert_eq!((who, w.read(3, t, 0)), (vec![true, false, false], Some(v)));
 }
 
@@ -1580,7 +1571,7 @@ fn a_leave_and_a_grant_again_leave_readers_reading() {
         assert!(forks.is_empty(), "node {j}: {forks:?}");
     }
     for (x, v) in [(t, v[0]), (u, v[1])] {
-        assert_eq!(w.db(0).grants(x).unwrap().get(&w.party(1).into()).map(|g| g.role), Some(Role::Read));
+        assert_eq!(w.db(0).grants(x).unwrap().get(&w.party(1)).map(|g| g.role), Some(Role::Read));
         assert!(!w.pending(2, x));
         assert_eq!(w.read(2, x, 0), Some(v));
     }

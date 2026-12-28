@@ -874,17 +874,17 @@ fn from_now_grant_is_kept_until_a_grant_shows_everything() {
     let (g, (_, n)) = (db.commit_with(|w| w.create_held()).unwrap(), thing_and_actor(&db));
     let opts = |reads| osis::GrantOpts { reads, ..Default::default() };
     db.grant(g, n, Role::Read, opts(osis::Reads::FromNow)).unwrap();
-    assert!(db.grants(g).unwrap()[&n.into()].from_now, "granted from now");
+    assert!(db.grants(g).unwrap()[&n].from_now, "granted from now");
     db.grant(g, n, Role::Write, Default::default()).unwrap();
-    assert!(db.grants(g).unwrap()[&n.into()].from_now, "a raise by default keeps it");
+    assert!(db.grants(g).unwrap()[&n].from_now, "a raise by default keeps it");
     db.grant(g, n, Role::Write, opts(osis::Reads::FromNow)).unwrap();
-    assert!(db.grants(g).unwrap()[&n.into()].from_now, "a grant saying so keeps it");
+    assert!(db.grants(g).unwrap()[&n].from_now, "a grant saying so keeps it");
     db.set_role(g, n, Some(Role::Admin), Default::default()).unwrap();
-    assert!(db.grants(g).unwrap()[&n.into()].from_now, "set_role raising keeps it");
+    assert!(db.grants(g).unwrap()[&n].from_now, "set_role raising keeps it");
     db.grant(g, n, Role::Admin, opts(osis::Reads::All)).unwrap();
-    assert!(!db.grants(g).unwrap()[&n.into()].from_now, "Reads::All shows everything");
+    assert!(!db.grants(g).unwrap()[&n].from_now, "Reads::All shows everything");
     db.grant(g, n, Role::Admin, Default::default()).unwrap();
-    assert!(!db.grants(g).unwrap()[&n.into()].from_now, "kept: everything");
+    assert!(!db.grants(g).unwrap()[&n].from_now, "kept: everything");
     assert!(matches!(db.grant(g, n, Role::Admin, opts(osis::Reads::FromNow)), Err(Error::Invalid(_))), "an actor reading what came before");
 }
 
