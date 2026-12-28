@@ -524,6 +524,8 @@ impl Perms {
             self.stamps.whole.wrote(&(), true);
         }
         keys.iter().for_each(|f| self.stamps.keys.wrote(f, true));
+        // what was refused for its author's keys is wanted again (`apply::lacking`)
+        keys.iter().for_each(|f| self.stamps.could.wrote_added(&(*f, *f), true, true));
         self.sides_moved();
     }
 

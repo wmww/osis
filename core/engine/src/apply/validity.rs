@@ -205,10 +205,13 @@ fn gives_of(d: &Fragment) -> Option<(ct::Succession, bool)> {
     s.gives().map(|_| (s, tells))
 }
 
-/// Whether part `d` on `succession.0` of header `h` is one alone, on its author (spec/actors.md §2).
+/// Whether part `d` on `succession.0` of header `h` is one alone, on its author, in a commit that names no other
+/// (spec/actors.md §2).
 pub(crate) fn check_succession(h: &Header, d: &Fragment) -> Result<()> {
     let alone = h.aspects.len() == 1 && h.aspects.first().is_some_and(|a| a.tid == h.by.actor);
-    if alone && gives_of(d).is_some() { Ok(()) } else { Err(Error::BadInput("a succession.0 that is no succession")) }
+    // Invariant: it names no commit, so whoever holds the key unit alone waits for nothing that the unit does not carry
+    let names_none = h.list.is_none() && h.role.as_ref() == Some(&osis_commit::RoleHead::default());
+    if alone && names_none && gives_of(d).is_some() { Ok(()) } else { Err(Error::BadInput("a succession.0 that is no succession")) }
 }
 
 /// The succession that role commit `id` of view `h` holds.
