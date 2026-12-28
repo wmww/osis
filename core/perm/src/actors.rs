@@ -329,7 +329,24 @@ impl Unit {
         if of.len() < 2 {
             return of;
         }
-        let above: BTreeSet<Ix> = of.iter().flat_map(|&x| self.above_of(x)).collect();
+        // (a lower set that came of rivals is over once each of these is replaced, by one: on the line of another it stands)
+        let strict = |x: Ix| {
+            let (mut out, mut todo) = (BTreeSet::new(), vec![x]);
+            while let Some(s) = todo.pop().and_then(|x| get(&self.sets, x)) {
+                todo.extend(s.of.iter().filter(|&&x| out.insert(x)));
+            }
+            out
+        };
+        let mut above: BTreeSet<Ix> = BTreeSet::new();
+        for &y in &of {
+            let mine = strict(y);
+            for w in mine.iter().copied().chain([y]).filter(|&w| get(&self.sets, w).is_some_and(|w| !w.lower)) {
+                let of = strict(w);
+                let lows = of.iter().filter_map(|&f| get(&self.sets, f)).flat_map(|f| f.lows.iter().copied());
+                above.extend(lows.filter(|&x| get(&self.sets, x).is_some_and(|x| x.family.is_subset(&of))));
+            }
+            above.extend(mine);
+        }
         of.into_iter().filter(|x| !above.contains(x)).collect()
     }
 

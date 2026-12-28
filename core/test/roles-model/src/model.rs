@@ -129,7 +129,16 @@ impl Unit {
     }
     /// Those that no other of them came of.
     fn last(&self, of: BTreeSet<usize>) -> BTreeSet<usize> {
-        of.iter().copied().filter(|&x| !of.iter().any(|&y| y != x && self.came(y, x))).collect()
+        // (a lower set that came of rivals is over once each of these is replaced, by one: on the line of another it stands)
+        let over = |y: usize, x: usize| {
+            let mut all = self.above(y);
+            if all.contains(&x) {
+                return true;
+            }
+            all.insert(y);
+            self.sets[x].lower && all.iter().any(|&w| !self.sets[w].lower && self.whole_of(x).is_subset(&self.above(w)))
+        };
+        of.iter().copied().filter(|&x| !of.iter().any(|&y| y != x && over(y, x))).collect()
     }
     /// The sets given by the whole, or lower, successions that replace `x`: a whole one takes the lower sets with it.
     fn after(&self, x: usize, lower: bool) -> Vec<usize> {

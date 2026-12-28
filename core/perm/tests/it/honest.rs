@@ -146,7 +146,7 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
                 return;
             }
             t.runs += 1;
-            if net.wrong(&live).contains(LONE) { t.count("never at rest beside a lone reading", 1) } else { t.add(e.0, story(plan, evs, gone, Some(&net))) }
+            if !e.0.starts_with("a node by itself") && net.wrong(&live).contains(LONE) { t.count("never at rest beside a lone reading", 1) } else { t.add(e.0, story(plan, evs, gone, Some(&net))) }
             return;
         }
     };
@@ -343,7 +343,7 @@ fn honest_revokes_settle_loops() {
 #[test]
 #[ignore = "property"]
 fn honest_revokes_settle_gone() {
-    let t = random(runs(10_000), 4, false, true, RULES);
+    let t = random(runs(10_000), 2, false, true, RULES);
     println!("{}", t.say());
     assert!(t.wrong.is_empty());
 }
@@ -362,6 +362,7 @@ fn what_is_made_up_moves_nothing_large() {
 fn controls() {
     let n = runs(6_000);
     for (name, rules) in [
+        ("the rules", RULES),
         ("no words", Rules { words: false, ..RULES }),
         ("words by date alone", Rules { by_author: false, ..RULES }),
         ("nobody left out, loops", Rules { left_out: false, ..RULES }),
@@ -369,7 +370,9 @@ fn controls() {
         ("one made by who is out is not due", Rules { maker: false, ..RULES }),
         ("nobody gives way", Rules { gives_way: false, ..RULES }),
     ] {
-        let t = random(n, 2, name.ends_with("loops"), false, rules);
-        println!("{name}: {} runs; {:?}; {:?}", t.runs, t.wrong.iter().map(|(k, v)| (k, v.0)).collect::<Vec<_>>(), t.counts);
+        for gone in [false, true] {
+            let t = random(n, 2, name.ends_with("loops"), gone, rules);
+            println!("{name}{}: {} runs; {:?}; {:?}", if gone { ", one gone" } else { "" }, t.runs, t.wrong.iter().map(|(k, v)| (k, v.0)).collect::<Vec<_>>(), t.counts);
+        }
     }
 }

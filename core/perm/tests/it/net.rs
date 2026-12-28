@@ -433,10 +433,13 @@ impl Net {
             let holds = |k: &Keys, l| at(k, l).is_some_and(|k| n.opened.contains(&k));
             let sets = |l| n.perm.actors().current(&f, l, true);
             let whole = mine == Role::Admin && self.signs(p, &f, Role::Admin).is_some();
-            let bad = |l: Role| sets(l).iter().any(|k| (whole || holds(k, Role::Write)) && (k.admin.is_none() || !whole || holds(k, Role::Admin)) && at(k, l).is_some_and(|k| self.due(p, x, &f, l, k, &lev)));
-            if whole && LEVELS.into_iter().any(bad) {
+            let own = |l| n.perm.actors().current(&f, l, false);
+            let bad = |l: Role, may: &dyn Fn(&Keys) -> bool| sets(l).iter().any(|k| may(k) && at(k, l).is_some_and(|k| self.due(p, x, &f, l, k, &lev)));
+            // a lower set that came of rivals, on the line of one whose admin key it lacks, it replaces by its write key
+            let by_admin = |k: &Keys| if k.admin.is_some() { holds(k, Role::Admin) } else { own(Role::Write).contains(k) };
+            if whole && LEVELS.into_iter().any(|l| bad(l, &by_admin)) {
                 due.push((*x, f, true));
-            } else if !whole && self.signs(p, &f, Role::Write).is_some() && [Role::Write, Role::Read].into_iter().any(bad) {
+            } else if self.signs(p, &f, Role::Write).is_some() && [Role::Write, Role::Read].into_iter().any(|l| bad(l, &|k| holds(k, Role::Write))) {
                 due.push((*x, f, false));
             }
         }
@@ -780,8 +783,8 @@ impl Net {
             if !seen.insert(x) {
                 continue;
             }
-            // (as one who reads it sees)
-            let Some(&p) = live.iter().find(|&&p| self.nodes[p].scope.contains(&x) && self.levels(p).contains_key(&x)) else { continue };
+            // (as one who reads it sees, one gone where nobody else does)
+            let Some(p) = live.iter().copied().chain(0..self.nodes.len()).find(|&p| self.nodes[p].scope.contains(&x) && self.levels(p).contains_key(&x)) else { continue };
             for (h, _) in self.roles(p, &x).into_iter().filter(|y| y.1 >= l) {
                 match self.behind(&h) {
                     Some(y) => todo.push(y),

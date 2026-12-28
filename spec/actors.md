@@ -23,7 +23,7 @@ A **succession** is a role commit on an actor F, signed with keys of F, that giv
 - **Whole**: signed with the admin key of one or more sets. It **replaces** each of these sets, with all the write and read keys that came of it, and gives a new set.
 - **Lower**: signed with the write key of one or more sets. It replaces the write and read keys of each, and gives new ones for both. The admin keys stay.
 - **Closing** (§9): a whole one that gives no keys.
-- A set that another it is signed for comes of is not counted among those it replaces.
+- A set that another it is signed for comes of is not counted among those it replaces. A lower set that came of several counts as such only once one that the other is or comes of replaced each of them: on the line of any other it still stands.
 - It counts for nothing where one of the keys it is signed with is no key of F of that level, or where it gives a key that F had before it on the way to it. While such a key is only not known yet, the succession waits.
 - It is judged by nothing else: not by its date, a word, or a grant.
 
@@ -131,7 +131,7 @@ Commits that it has the same to say of go in one vouch, others in others.
   - the node acts through an actor that is to have its seed (§7), and does not open it.
 
   Rivals alone make nothing due.
-- **Who**: who holds an admin key of each current set of F makes a whole succession, where a key of admin is due or it may anyway. Else a writer makes a lower one.
+- **Who**: a node that holds the admin key of a set in which a key is due, or of the one that came of, on the line it goes by, makes a whole succession. One that holds the write key alone, or that of a lower set on another line, makes a lower one.
 - **What**: it is signed with a key of each current set its writer holds, those of rivals it does not go by among them, and so replaces them all. New seeds are random, and sealed on A to the actors that have the role.
 - **When**: whoever revokes or lowers on A at once: F's keys, then those of each actor that these make due and that it may replace. Anyone else after a complete pass (spec/sync-status.md §1), where it is still due.
 - **Giving way**: whoever made a set that is current on a line, and is not in any more, replaces it, signed with its key alone, by the keys of the current set that it goes by, where that is another. It does so where it goes by one only. So those who had its line first come to the keys of those still in.
