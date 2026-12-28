@@ -746,6 +746,10 @@ pub fn opening(engine: &mut Engine, s: &Unit, e: &Entry, bytes: &[u8]) -> Result
         engine.put_blobs(vec![(e.blob, bytes.to_vec())]).local()?;
         return Ok(Opening::Taken);
     }
+    // or one held already, by another unit: `read` logs it here too
+    if engine.holds_blob(&e.blob).local()? {
+        return Ok(Opening::Taken);
+    }
     let o = crate::store::open_entry(engine, s, &e.wrap, bytes)?;
     Ok(match o {
         Opened::Commit(_, osis_engine::Ingested::Refused(_, lacks)) => Opening::Refused(lacks),

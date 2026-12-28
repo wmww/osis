@@ -397,7 +397,15 @@ fn note(engine: &mut Engine, store: &Store, shut: &mut Shut, s: Unit, b: BlobId)
 
 /// Opens again each entry of S that is shut; those that still are stay.
 fn open_shut(engine: &mut Engine, store: &mut Store, shut: &mut Shut, s: &Unit) -> Result<bool> {
-    let bs = shut.remove(s).unwrap_or_default();
+    let mut bs = shut.remove(s).unwrap_or_default();
+    // a piece that came before the commit linking it was taken as that opened: it waits for no key
+    let mut held = BTreeSet::new();
+    for b in &bs {
+        if engine.holds_blob(b).local()? {
+            held.insert(*b);
+        }
+    }
+    bs.retain(|b| !held.contains(b));
     osis_base::costs::count("store: shut entries tried", bs.len() as u64);
     let mut opened = false;
     for b in bs {
