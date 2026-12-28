@@ -457,6 +457,9 @@ impl<S: Store + Clone> Perm<S> {
                 ch.named.extend(carried);
             }
         }
+        // (a word named by one that came or went may stand otherwise, and so what it names)
+        let words = taken.listed.iter().filter_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter().copied()).filter(|&s| self.parts.it(s).idle());
+        ch.named.extend(words.flat_map(|s| self.parts.told_by(s)).collect::<Vec<_>>());
         ch.named.extend(taken.listed);
         ch.named.extend(through);
         let own = self.facts.own_listed(&self.parts, &ch.parts);

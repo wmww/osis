@@ -268,3 +268,15 @@ fn a_hidden_grant_matters_until_an_admin_has_spoken() {
     give(&mut old, &[late], &[]);
     assert_eq!((old.pending(), old.matters().len()), (BTreeSet::new(), 1));
 }
+
+// notes/perm.md, Content: a vouch by a replaced key speaks for a text, and one that comes later for that vouch. The text counts from then on, and
+// is told.
+#[test]
+fn what_a_word_upholds_through_another_is_told() {
+    let mut p = with(Role::Write, Role::Admin);
+    give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
+    give(&mut p, &[text(by(11, F, 20, 5, 11)), word(by(12, F, 20, 12, 12), &[11], &[10])], &[]);
+    assert_eq!(reads(&p, 11), Some(Content::Hidden));
+    let ch = p.sync(&Moves { commits: &[word(by(13, ZED, 30, 13, 13), &[12], &[10])], ..Moves::default() }, &BTreeMap::new());
+    assert_eq!((reads(&p, 11), p.reached(&ch).contains(&WriteId(cid(11), 0))), (Some(Content::Valid), true));
+}
