@@ -16,7 +16,7 @@ pub mod tree;
 pub mod unit;
 
 pub use addr::{Address, address_from_text, address_to_text};
-pub use auth::{Along, DeleteItem, Stamp};
+pub use auth::{DeleteItem, Stamp};
 pub use blob::{Class, Prefix, SALT_END, blob_id, prefix_salt, check_size, frame, frame_under, open, clear_prefix, Wrap, unwrap_any, wrap_order};
 pub use chunks::{LargeParams, chunk_value, read_value, string_head};
 pub use error::Error;

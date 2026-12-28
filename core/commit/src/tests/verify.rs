@@ -4,7 +4,7 @@ use crate::tests::{SESSION, sample_header};
 use crate::*;
 use osis_base::{CommitId, Tid, Ts, Value};
 use osis_crdt::{AnyView, Delta, Writer, create, encode_delta};
-use osis_crypto::{Secret32, SigningSecret, delta_hash};
+use osis_crypto::{Secret32, delta_hash};
 
 pub(crate) fn sec(tag: u8, tid: &Tid) -> Secret32 {
     let mut b = [tag; 32];
@@ -25,15 +25,15 @@ pub(crate) fn register_delta(author: Tid, at: Ts, lo: u64, v: &str) -> Vec<u8> {
     encode_delta(&d, &writer_ctx(SESSION, Kind::Content, at, author, lo, lo + 1), None).unwrap()
 }
 
-/// A valid one-aspect content commit over a register delta, its blob and signing key.
-pub(crate) fn one_commit() -> (CommitBlob, SigningSecret) {
-    let key = SigningSecret::from_seed(&Secret32::from_bytes([0x41; 32]));
-    let mut h = sample_header();
+/// A valid one-aspect content commit over a register delta, its blob.
+pub(crate) fn one_commit() -> CommitBlob {
+    let key = crate::tests::build::key();
+    let mut h = Header { by: key.by().clone(), ..sample_header() };
     let at = h.ts;
-    let delta = register_delta(h.author, at, 1, "hello");
+    let delta = register_delta(h.author(), at, 1, "hello");
     h.aspects[0].hash = delta_hash(&sec(0xd0, &h.aspects[0].tid), &delta);
-    let sigs = crate::Sigs::signed(&h.id(), &key, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-    (CommitBlob { header: h, sigs, parts: vec![Part { ai: 0, delta }], keys: Default::default() }, key)
+    let sigs = crate::Sigs::signed(&h.id(), &key, None, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+    CommitBlob { header: h, sigs, parts: vec![Part { ai: 0, delta }] }
 }
 
 // spec/wire.md §4, spec/data-model.md §5: a header, commit blob or blob plaintext decodes only
@@ -42,9 +42,9 @@ pub(crate) fn one_commit() -> (CommitBlob, SigningSecret) {
 // and trailing bytes are refused.
 #[test]
 fn commit_decoders_accept_only_canonical_bytes() {
-    let (b, _) = one_commit();
+    let b = one_commit();
     let secret = Secret32::from_bytes([7; 32]);
-    let env = seal_commit(&b, &b.header, |_| 0, |_, _| Some((secret.clone(), None)), &[], &mut crate::tests::build::rng()).unwrap();
+    let env = seal_commit(&b, |_| 0, |_, _| Some((secret.clone(), None)), &[], &mut crate::tests::build::rng()).unwrap();
     type Decode<'a> = &'a dyn Fn(&[u8]) -> Option<Vec<u8>>;
     let canonical: [(&str, Vec<u8>, Decode); 3] = [
         ("header", b.header.encode(), &|x| Header::decode(x).ok().map(|h| h.encode())),

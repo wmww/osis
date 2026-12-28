@@ -3,14 +3,13 @@
 
 use crate::Error;
 use crate::cbor::item;
-use crate::path::{Paths, Split, ThingPath};
 use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bytes, put_link, put_map, put_text, put_uint};
 use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
-use osis_base::{Actor, Ak, CommitId, Limits, Link, Reader, KeyActorId, KeyId, Tid, Ts};
+use osis_base::{ActorKey, ActorKeyId, Ak, CommitId, KeyId, Limits, Link, Reader, SignedBy, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
-use osis_crypto::{Domain, Secret32, VerifyingKey};
-use osis_schema::{Codec, PurgeBy};
+use osis_crypto::{Domain, Secret32};
+use osis_schema::PurgeBy;
 
 /// Decoder limits of commit structures (spec/wire.md §12).
 pub(crate) const LIMITS: Limits = Limits::new(MAX_OBJECT_DEPTH, MAX_BLOB);
@@ -142,13 +141,15 @@ pub struct AspectEntry {
 pub struct RoleHead {
     /// The newest role commits of its thing its writer held (spec/commits.md §2 Basis).
     pub basis: Vec<CommitId>,
+    /// The lowerings and successions its words speak against (spec/actors.md §5): those of its basis, and of its list.
+    pub against: Vec<CommitId>,
     /// The keys of its thing the new key it records supersedes (spec/keys.md §1).
     pub supersedes: Vec<KeyId>,
-    /// The role commits its writer held applied that its basis may not reach (spec/commits.md §2
-    /// Held beside), none of them in the basis.
+    /// The role commits its writer held applied that its basis leaves out (spec/commits.md §2 Held
+    /// beside), none of them in the basis.
     pub beside: Vec<CommitId>,
     /// The actors whose revoke in it says retain (spec/keys.md §13 Retain).
-    pub retains: Vec<Actor>,
+    pub retains: Vec<Tid>,
 }
 
 impl RoleHead {
@@ -160,53 +161,47 @@ impl RoleHead {
 
     /// Puts each list in order, for a writer.
     pub fn sort(&mut self) {
-        for l in [&mut self.basis, &mut self.beside] {
+        for l in [&mut self.basis, &mut self.against, &mut self.beside] {
             l.sort();
             l.dedup();
         }
         self.supersedes.sort();
         self.supersedes.dedup();
-        self.retains.sort_by_cached_key(actor_bytes);
+        self.retains.sort();
         self.retains.dedup();
     }
 
     /// Whether each list is ascending and distinct, and no commit in both.
     pub(crate) fn ordered(&self) -> bool {
         let sorted = |x: &[CommitId]| x.is_sorted_by(|a, b| a < b);
-        sorted(&self.basis) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && self.retains.is_sorted_by(|a, b| actor_bytes(a) < actor_bytes(b)) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
+        sorted(&self.basis) && sorted(&self.against) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && self.retains.is_sorted_by(|a, b| a < b) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
     }
 
     fn put(&self, out: &mut Vec<u8>) {
-        put_array(out, 4);
-        put_array(out, self.basis.len());
-        self.basis.iter().for_each(|c| put_bytes(out, &c.0));
+        put_array(out, 5);
+        for l in [&self.basis, &self.against] {
+            put_array(out, l.len());
+            l.iter().for_each(|c| put_bytes(out, &c.0));
+        }
         put_array(out, self.supersedes.len());
         self.supersedes.iter().for_each(|k| put_bytes(out, &k.0));
         put_array(out, self.beside.len());
         self.beside.iter().for_each(|c| put_bytes(out, &c.0));
         put_array(out, self.retains.len());
-        self.retains.iter().for_each(|a| out.extend(actor_bytes(a)));
+        self.retains.iter().for_each(|a| put_tid_bytes(out, a));
     }
 
     fn read(r: &mut Reader<'_>) -> Result<RoleHead, Error> {
-        if r.array()? != 4 {
+        if r.array()? != 5 {
             return Err(Error::Malformed("role head arity"));
         }
         let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
+        let against = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
         let beside = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
-        let retains = read_items(r, MIN_ACTOR, read_actor)?;
-        Ok(RoleHead { basis, supersedes, beside, retains })
+        let retains = read_items(r, MIN_TID, read_tid)?;
+        Ok(RoleHead { basis, against, supersedes, beside, retains })
     }
-}
-
-/// An actor as `roles.0` keys it (spec/data-model.md §9).
-fn actor_bytes(a: &Actor) -> Vec<u8> {
-    osis_base::encode(&a.to_value())
-}
-
-fn read_actor(r: &mut Reader<'_>) -> Result<Actor, Error> {
-    Actor::from_value(&osis_base::decode(r.item()?, &LIMITS)?).map_err(|_| Error::Malformed("an actor"))
 }
 
 /// A purge request item (spec/wire.md §4).
@@ -260,32 +255,11 @@ impl Header {
         self.aspects.iter().try_fold(0, |t, a| a.expires.map(|x| x.max(t)))
     }
 
-    /// The things it writes, distinct, in the order of its aspects (that of a split path's
-    /// entries).
+    /// The things it writes, distinct, in the order of its aspects.
     pub fn things(&self) -> Vec<Tid> {
         let mut out: Vec<Tid> = self.aspects.iter().map(|a| a.tid).collect();
         out.dedup();
         out
-    }
-
-    /// Its one purge author (spec/history.md §2), in the clear in either form: a member of
-    /// the path it states for every thing it writes.
-    pub fn purge_author(&self) -> Tid {
-        self.path.purge_author(self.author)
-    }
-
-    /// The path a split commit states for the thing at `i` among those it writes, opened under
-    /// path key `key`: `None` where it is no split commit or the key does not open that entry.
-    pub fn open_path(&self, i: usize, key: &[u8; 32]) -> Option<ThingPath> {
-        let Paths::Split(s) = &self.path else { return None };
-        let listed = Split::open(key, s.entries.get(i)?)?;
-        let t = self.things().get(i).copied()?;
-        Some(crate::path::thing_path(listed, &self.author, &self.purge_author(), &t))
-    }
-
-    /// Whether it states the split form.
-    pub fn is_split(&self) -> bool {
-        matches!(self.path, Paths::Split(_))
     }
 
     /// The thing it destroys, where it is a destruction (spec/history.md §11): a role commit of one purge item, the whole
@@ -354,14 +328,8 @@ impl Links {
 /// [`Header::resolve`](crate::Header::resolve) fills it; its link stays in `links`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
-    /// The thing the commit is signed as (spec/wire.md §4 field 1, `Author`): the commit is by it.
-    pub author: Tid,
-    /// The key actor that signs it where it is not the one `author`'s record names: the second form
-    /// `[tid, its ID]`. Its signing key is read from the grant or record naming it
-    /// (`osis_engine`'s `commit_key`).
-    pub key: Option<KeyActorId>,
-    /// The paths it states, one per thing it writes (spec/wire.md §4 field 2).
-    pub path: Paths,
+    /// Its author, and the keys that sign it.
+    pub by: SignedBy,
     pub kind: Kind,
     pub ts: Ts,
     pub form: Form,
@@ -371,8 +339,6 @@ pub struct Header {
     pub role: Option<RoleHead>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
-    /// 16 random bytes, which a split commit's path keys take (spec/crypto.md §4 Path entry).
-    pub blind: [u8; 16],
     /// The list's commit IDs, ascending and distinct (spec/data-model.md §9 `commit_list`,
     /// exactly `{0: set<32-byte ID>}` on the wire, inline or linked): read straight from its
     /// bytes, shared with what judges it (osis-perm's `CommitList`).
@@ -380,6 +346,9 @@ pub struct Header {
     pub links: Links,
     /// Set on an ephemeral commit (kept in memory by every node, never stored).
     pub ephemeral: Option<EphClass>,
+    /// The hash of who made it, sealed (`Sigs::maker`; spec/wire.md §4 Maker): none where its author has nothing
+    /// behind it.
+    pub maker: Option<[u8; 32]>,
     /// A content snapshot that is its writer's own cover at a revoke (spec/validity.md §1.7,
     /// Own cover; spec/wire.md §4 field 12): only its writer drops a body under it.
     pub own_cover: bool,
@@ -508,16 +477,31 @@ impl Header {
     }
 
     pub(crate) fn encode_into(&self, out: &mut Vec<u8>) {
-        self.encode_with(out, &|h, out, f| h.put_position(out, f));
+        self.encode_with(out, &|_| false, self.maker);
     }
 
-    /// The header's canonical bytes with each list `linked` names written empty and every other
-    /// as it sits inline: what the lists that go by link are keyed by (`list_secret`), the same
-    /// before they are written and once they are linked.
-    fn skeleton(&self, linked: &dyn Fn(ListField) -> bool) -> Vec<u8> {
+    /// The header's canonical bytes with each list `linked` names written empty, whether it is linked yet or not, and
+    /// `maker` in its place.
+    fn skeleton(&self, linked: &dyn Fn(ListField) -> bool, maker: Option<[u8; 32]>) -> Vec<u8> {
         let mut out = Vec::new();
-        self.encode_with(&mut out, &|h, out, f| if linked(f) { put_array(out, 0) } else { h.put_position(out, f) });
+        self.encode_with(&mut out, linked, maker);
         out
+    }
+
+    /// What its makers sign and are sealed for (spec/wire.md §4 Maker): BLAKE3 of the skeleton without its own field
+    /// and the hash of each linked list. `None` while a linked list is not resolved.
+    pub fn maker_digest(&self) -> Option<[u8; 32]> {
+        self.is_resolved().then(|| self.maker_digest_for(&|f| self.links.get(f).is_some()))
+    }
+
+    pub(crate) fn maker_digest_for(&self, linked: &dyn Fn(ListField) -> bool) -> [u8; 32] {
+        let hashes: Vec<[u8; 32]> = ListField::ALL.into_iter().filter(|f| linked(*f)).filter_map(|f| self.list_bytes(f)).map(|b| osis_base::hash::hash(&b)).collect();
+        let mut out = Vec::new();
+        put_array(&mut out, 2);
+        self.encode_with(&mut out, linked, None);
+        put_array(&mut out, hashes.len());
+        hashes.iter().for_each(|h| put_bytes(&mut out, h));
+        osis_base::hash::hash(&out)
     }
 
     /// The key of this header's linked lists' content hashes (spec/wire.md §4 Inline or link):
@@ -529,35 +513,34 @@ impl Header {
     }
 
     pub(crate) fn list_secret_for(&self, author_dedup: &Secret32, linked: &dyn Fn(ListField) -> bool) -> Secret32 {
-        osis_crypto::kdf::kdf("header list", author_dedup.expose(), &self.skeleton(linked))
+        osis_crypto::kdf::kdf("header list", author_dedup.expose(), &self.skeleton(linked, self.maker))
     }
 
-    fn encode_with(&self, out: &mut Vec<u8>, position: &dyn Fn(&Header, &mut Vec<u8>, ListField)) {
+    fn encode_with(&self, out: &mut Vec<u8>, empty: &dyn Fn(ListField) -> bool, maker: Option<[u8; 32]>) {
+        let position = |out: &mut Vec<u8>, f| if empty(f) { put_array(out, 0) } else { self.put_position(out, f) };
         // the flags are trailing, absent when zero
         let flags = self.flags();
         put_array(out, 12 + usize::from(flags != 0));
         put_uint(out, FORMAT_VERSION);
-        match &self.key {
-            None => put_tid_bytes(out, &self.author),
-            Some(k) => {
-                put_array(out, 2);
-                put_tid_bytes(out, &self.author);
-                put_bytes(out, &k.0);
-            }
-        }
-        self.path.put(out);
+        put_tid_bytes(out, &self.by.actor);
+        put_array(out, self.by.keys().len());
+        self.by.keys().iter().for_each(|k| put_bytes(out, &k.0));
         put_uint(out, self.kind.id());
         put_uint(out, self.ts.to_u64());
         self.form.put(out);
-        position(self, out, ListField::Aspects);
-        position(self, out, ListField::Purge);
+        position(out, ListField::Aspects);
+        position(out, ListField::Purge);
         put_opt(out, self.undoes, |out, c| put_bytes(out, &c.0));
-        put_bytes(out, &self.blind);
-        position(self, out, ListField::Commits);
+        position(out, ListField::Commits);
         put_opt(out, self.ephemeral, |out, c| put_uint(out, c as u64));
+        put_opt(out, maker, |out, m| put_bytes(out, &m));
         if flags != 0 {
             put_uint(out, flags);
         }
+    }
+
+    pub fn author(&self) -> Tid {
+        self.by.actor
     }
 
     /// The header's `flags` (spec/wire.md §4 field 12): bit 0 own cover.
@@ -584,33 +567,32 @@ impl Header {
     }
 }
 
-/// Verifies the signing key's signature of `sigs` for commit `id` (spec/crypto.md §2): what it
-/// vouches for, kept with the commit so the same bytes are never checked again.
-pub fn verify_signature(id: &CommitId, sigs: &crate::Sigs, key: &VerifyingKey) -> Result<Signed, Error> {
-    key.verify(Domain::Commit, &id.0, &sigs.signature).map_err(|_| Error::BadSignature)?;
-    Ok(Signed::of(id, sigs, key))
+/// Verifies the signatures of `sigs` for the commit `id` of header `h` (spec/crypto.md §2): `keys` are those `h` names, in
+/// its order. What it gives is kept with the commit, so the same bytes are never checked again.
+pub fn verify_signatures(h: &Header, id: &CommitId, sigs: &crate::Sigs, keys: &[ActorKey]) -> Result<Signed, Error> {
+    sigs.signatures.verify(Domain::Commit, &id.0, &h.by, keys).map_err(|_| Error::BadSignature)?;
+    Ok(Signed::of(id, sigs))
 }
 
-/// A commit signature that verified: the hash of the key, the commit ID it signs and the
-/// signature bytes. It vouches only for
-/// those exact bytes under that exact key (`vouches`): a copy of the commit with other signature
-/// bytes, or the same bytes judged under another key, is not covered. Made only by
-/// `verify_signature`, by its writer (`Built::signed`), or read back from where one was kept.
+/// That the signatures of a commit verified: a hash of its ID, which its keys are named under, and of their bytes. It says
+/// so of those exact bytes alone. Made only by `verify_signatures`, by its writer (`Built::signed`), or read back from where
+/// one was kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Signed([u8; 32]);
 
 impl Signed {
-    pub(crate) fn of(id: &CommitId, sigs: &crate::Sigs, key: &VerifyingKey) -> Signed {
-        let mut b = Vec::with_capacity(key.as_bytes().len() + 32 + sigs.signature.as_bytes().len());
-        b.extend_from_slice(key.as_bytes());
-        b.extend_from_slice(&id.0);
-        b.extend_from_slice(sigs.signature.as_bytes());
-        Signed(osis_base::hash::hash(&b))
+    pub(crate) fn of(id: &CommitId, sigs: &crate::Sigs) -> Signed {
+        let mut h = osis_base::hash::Hasher::new();
+        h.update(&id.0);
+        for s in sigs.signatures.iter() {
+            h.update(s.as_bytes());
+        }
+        Signed(h.finalize())
     }
 
-    /// Whether this is the verdict on `sigs` of commit `id` under `key`.
-    pub fn vouches(&self, id: &CommitId, sigs: &crate::Sigs, key: &VerifyingKey) -> bool {
-        *self == Signed::of(id, sigs, key)
+    /// Whether this is the verdict on `sigs` of commit `id`.
+    pub fn covers(&self, id: &CommitId, sigs: &crate::Sigs) -> bool {
+        *self == Signed::of(id, sigs)
     }
 
     pub fn to_bytes(self) -> [u8; 32] {
@@ -633,7 +615,7 @@ impl Signed {
 const MIN_THING_PARTS: usize = 68;
 const MIN_PURGE: usize = 30;
 const MIN_ID: usize = 33;
-const MIN_ACTOR: usize = 26;
+const MIN_TID: usize = 26;
 
 /// An array of items in strictly ascending bytes, a rule every list of a header keeps. So a repeated
 /// chunk of a list ends the read where it starts.
@@ -784,6 +766,12 @@ pub fn put_list_value(out: &mut Vec<u8>, ids: &[CommitId]) {
     }
 }
 
+/// As whom and by which keys something is signed: an actor and `[key_id+]`, ascending, distinct (spec/wire.md §1 Signed).
+pub(crate) fn read_by(actor: Item, keys: Item) -> Result<SignedBy, Error> {
+    let keys = item::list(keys)?.iter().map(|k| item::bytes(k).map(ActorKeyId)).collect::<Result<Vec<_>, _>>()?;
+    SignedBy::of_sorted(item::tid(actor)?, keys).ok_or(Error::Malformed("signing keys none, or not sorted and distinct"))
+}
+
 impl Header {
     /// Fills list `f` from its canonical bytes.
     pub(crate) fn read_list(&mut self, f: ListField, bytes: &[u8]) -> Result<(), Error> {
@@ -838,20 +826,11 @@ impl Header {
             [m] => item::uint(*m)?,
             _ => return Err(Error::Malformed("header arity")),
         };
-        let Some([_, author, path, kind, ts, form, aspects, purge, undoes, blind, list, ephemeral]) = all.get(..12).and_then(|x| <[Item; 12]>::try_from(x).ok()) else {
+        let Some([_, author, keys, kind, ts, form, aspects, purge, undoes, list, ephemeral, maker]) = all.get(..12).and_then(|x| <[Item; 12]>::try_from(x).ok()) else {
             return Err(Error::Malformed("header arity"));
         };
-        let (author, key) = match author.as_list() {
-            None => (item::tid(author)?, None),
-            Some(l) => match (l.len(), l.first(), l.get(1)) {
-                (2, Some(t), Some(k)) => (item::tid(t)?, Some(KeyActorId(item::bytes(k)?))),
-                _ => return Err(Error::Malformed("author")),
-            },
-        };
         let mut h = Header {
-            author,
-            key,
-            path: Paths::read(path, &author)?,
+            by: read_by(author, keys)?,
             kind: Kind::from_id(item::uint(kind)?).ok_or(Error::Malformed("kind"))?,
             ts: Ts::from_u64(item::uint(ts)?).ok_or(Error::Malformed("ts out of range"))?,
             form: Form::read(form)?,
@@ -859,10 +838,10 @@ impl Header {
             role: None,
             purge: Vec::new(),
             undoes: item::opt(undoes)?.map(|c| item::bytes(c).map(CommitId)).transpose()?,
-            blind: item::bytes(blind)?,
             list: None,
             links: Links::default(),
             ephemeral: item::opt(ephemeral)?.map(|c| EphClass::from_id(item::uint(c)?).ok_or(Error::Malformed("ephemeral marker"))).transpose()?,
+            maker: item::opt(maker)?.map(item::bytes).transpose()?,
             own_cover: flags & 1 != 0,
         };
         h.take_position(ListField::Aspects, aspects, stored)?;

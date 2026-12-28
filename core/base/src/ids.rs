@@ -191,6 +191,16 @@ impl SignedBy {
     pub fn keys(&self) -> &[ActorKeyId] {
         &self.keys
     }
+    /// `actor, [key_id+]`, two items of a structure (spec/wire.md §1 Signed).
+    pub fn to_values(&self) -> [Value; 2] {
+        [Value::bytes(self.actor.as_bytes()), Value::List(self.keys.iter().map(|k| Value::bytes(&k.0)).collect())]
+    }
+    /// `to_values` read; `None` for anything else.
+    pub fn from_values(actor: &Value, keys: &Value) -> Option<SignedBy> {
+        let Value::List(keys) = keys else { return None };
+        let keys = keys.iter().map(|k| k.as_array().map(ActorKeyId)).collect::<Option<Vec<_>>>()?;
+        SignedBy::of_sorted(Tid(actor.as_array()?), keys)
+    }
 }
 
 /// Text that is no tid.
@@ -209,7 +219,8 @@ pub struct CreationRecord {
     pub origin: Origin,
     /// 32 random bytes.
     pub nonce: [u8; 32],
-    /// The wall ms the thing ends at (spec/history.md §11 Destruction).
+    /// Beside a mint admin only: the wall ms the thing ends at (spec/history.md §11 Destruction). An actor ends by a
+    /// succession.
     pub expires: Option<u64>,
 }
 
@@ -249,8 +260,8 @@ impl CreationRecord {
         }
         Value::Map(m)
     }
-    /// Reads a record: exactly one of admin and keys, a 32-byte nonce, no other field but
-    /// `expires`. `None` is bad input (an unknown key case included: callers that must park it check
+    /// Reads a record: exactly one of admin and keys, a 32-byte nonce, `expires` only beside
+    /// admin, no other field. `None` is bad input (an unknown key case included: callers that must park it check
     /// the enum case themselves).
     pub fn from_value(v: &Value) -> Option<CreationRecord> {
         let Value::Map(m) = v else { return None };
@@ -265,7 +276,7 @@ impl CreationRecord {
         };
         let expires = match m.get(&Value::Int(REC_EXPIRES)) {
             None => None,
-            Some(Value::Int(t)) if *t >= 0 => Some(t.unsigned_abs()),
+            Some(Value::Int(t)) if *t >= 0 && matches!(origin, Origin::MintedWith(_)) => Some(t.unsigned_abs()),
             _ => return None,
         };
         (m.len() == 2 + usize::from(expires.is_some())).then_some(CreationRecord { origin, nonce, expires })
@@ -706,8 +717,7 @@ mod tests {
         for (rec, bytes) in [
             (thing.clone(), format!("a2 00 d90655 5818{admin} 02 5820{nonce}")),
             (CreationRecord { expires: Some(5), ..thing }, format!("a3 00 d90655 5818{admin} 02 5820{nonce} 03 05")),
-            (one.clone(), format!("a2 01 a1 00 {} 02 5820{nonce}", key_hex(9))),
-            (CreationRecord { expires: Some(5), ..one }, format!("a3 01 a1 00 {} 02 5820{nonce} 03 05", key_hex(9))),
+            (one, format!("a2 01 a1 00 {} 02 5820{nonce}", key_hex(9))),
             (three, format!("a2 01 a3 00 {} 01 {} 02 {} 02 5820{nonce}", key_hex(9), key_hex(8), key_hex(7))),
         ] {
             let bytes = hex(&bytes);
@@ -735,6 +745,7 @@ mod tests {
         for (f, v) in [(REC_NONCE, Value::Bytes(vec![1; 31])), (REC_EXPIRES, Value::Int(-1)), (REC_EXPIRES, Value::Bool(true)), (4, Value::Int(0)), (REC_ADMIN, Value::Int(0))] {
             assert!(!set(f, v.clone()), "{f} {v:?}");
         }
+        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), KeySet::one(key(9)).to_value()); m.insert(Value::Int(REC_EXPIRES), Value::Int(1)); }), "an actor that expires");
         let keys = |v: Value| with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), v.clone()); });
         let set = |ks: &[(i64, Value)]| keys(Value::Map(ks.iter().map(|(f, k)| (Value::Int(*f), k.clone())).collect()));
         let [a, b, c] = [9, 8, 7].map(|n| key(n).to_value());

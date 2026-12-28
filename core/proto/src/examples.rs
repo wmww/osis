@@ -6,10 +6,9 @@
 use crate::api::{Outcome, Payload};
 use crate::msg::*;
 use crate::{Proof, Prover};
-use osis_base::{BlobId, CreationRecord, Tid, Value};
-use osis_blob::{Along, Prefix};
-use osis_commit::Path;
-use osis_crypto::{KeyActor, SeededRng, Secret32};
+use osis_base::{BlobId, CreationRecord, KeySet, Tid, Value};
+use osis_blob::Prefix;
+use osis_crypto::{ActorSecret, SeededRng, Secret32, Signer};
 
 /// The listener's transport key and the Hello challenge the examples' proofs are over.
 pub const TRANSPORT_KEY: [u8; 32] = [0x5e; 32];
@@ -28,21 +27,18 @@ pub struct Fixture {
     pub tid: Tid,
     /// Its thing unit's name.
     pub unit: osis_blob::UnitName,
-    pub writer: KeyActor,
-    /// How it signs: as its node root, through an account.
-    pub by: std::sync::Arc<Along>,
+    pub writer: Signer,
 }
 
 impl Fixture {
-    /// The thing's tid all bytes `b`, its writer's seed bytes `b + 1`, signing as the thing of bytes
-    /// `b + 2` through that of `b + 3`.
+    /// The thing's tid all bytes `b`, its writer the actor of bytes `b + 2`, by the key of
+    /// seed bytes `b + 1`.
     pub fn new(b: u8) -> Fixture {
         let t = |b: u8| Tid::from_bytes([b; osis_base::format::TID_LEN]);
         Fixture {
             tid: t(b),
             unit: osis_blob::Unit::thing(t(b)).name(),
-            writer: KeyActor::from_seed(&s32(b + 1)),
-            by: Along { author: t(b + 2), key: None, path: Path { purge: 0, things: vec![t(b + 3)], direct: 0 } }.into(),
+            writer: Signer::new(t(b + 2), [ActorSecret::from_seed(&s32(b + 1))]).expect("one key"),
         }
     }
 
@@ -55,7 +51,7 @@ impl Fixture {
     /// An entry of `blob`, its wrap one byte repeated, with the writer's stamp.
     pub fn entry(&self, blob: Vec<u8>) -> (Vec<u8>, Wrap, Stamp) {
         let wrap = sealed(blob.len() as u8);
-        let stamp = Stamp::sign(self.writer.sign(), self.by.clone(), &self.unit, &osis_blob::blob_id(&blob), &wrap, &mut rng()).expect("signs");
+        let stamp = Stamp::sign(&self.writer, &self.unit, &osis_blob::blob_id(&blob), &wrap, &mut rng()).expect("signs");
         (blob, wrap, stamp)
     }
 }
@@ -76,9 +72,9 @@ fn cursor(b: u8) -> Cursor {
 
 /// A node's proof over the examples' challenge and transport key.
 pub fn proof(b: u8) -> Proof {
-    let key = KeyActor::from_seed(&s32(b));
-    let record = CreationRecord::with_key(key.keys().clone(), [b; 32]);
-    Prover { key, record: Some(record) }.sign(false, &CHALLENGE, &TRANSPORT_KEY, &mut rng()).expect("signs")
+    let key = ActorSecret::from_seed(&s32(b));
+    let record = CreationRecord::actor(KeySet::one(key.key().clone()), [b; 32]);
+    Prover { by: Signer::new(record.tid(), [key]).expect("one key"), record: Some(record) }.sign(false, &CHALLENGE, &TRANSPORT_KEY, &mut rng()).expect("signs")
 }
 
 /// `(name, message)` for every kind, in kind order, plus variants of the sum types.
@@ -86,7 +82,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
     let f = Fixture::new(0x10);
     let u = f.unit;
     let other = osis_blob::Unit::kept(Tid::from_bytes([0x0b; 24])).name();
-    let perms = osis_blob::Unit::permissions(Tid::from_bytes([0x0c; 24])).name();
+    let perms = osis_blob::Unit::keys(Tid::from_bytes([0x0c; 24])).name();
     let id = |b: u8| BlobId([b; 32]);
     let top = |n: u32| crate::limits::TOP_BIT | n;
     let entry = f.entry(Fixture::blob(1));
@@ -99,7 +95,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("ping", Msg::Ping { id: 3, wall_ms: 1_700_000_000_000 }),
         ("pong", Msg::Pong { id: 3, wall_ms: 1_700_000_000_123 }),
         ("status", Msg::Status { id: 14, codes: vec![Code::OK, Code::NO_STAMP] }),
-        ("delete", Msg::Delete { id: 14, unit: u, items: vec![DeleteItem::sign(f.writer.sign(), (*f.by).clone(), &u, &osis_crypto::proof_digest(false, &CHALLENGE, &TRANSPORT_KEY), id(0xd1), None, &mut rng()).expect("signs"), DeleteItem::sign(f.writer.sign(), (*f.by).clone(), &u, &osis_crypto::proof_digest(false, &CHALLENGE, &TRANSPORT_KEY), id(0xd2), Some([0xd3; 16]), &mut rng()).expect("signs")] }),
+        ("delete", Msg::Delete { id: 14, unit: u, items: vec![DeleteItem::sign(&f.writer, &u, &osis_crypto::proof_digest(false, &CHALLENGE, &TRANSPORT_KEY, f.writer.by()), id(0xd1), None, &mut rng()).expect("signs"), DeleteItem::sign(&f.writer, &u, &osis_crypto::proof_digest(false, &CHALLENGE, &TRANSPORT_KEY, f.writer.by()), id(0xd2), Some([0xd3; 16]), &mut rng()).expect("signs")] }),
         ("fetch", Msg::Fetch { id: top(19), max_reply: 32_768, ids: vec![(u, vec![id(0xb2), id(0xb5)])] }),
         ("fetch reply", Msg::FetchReply { id: top(19), items: vec![Fetched { blob_id: id(0xb2), entry: Some((Fixture::blob(3), role_wrap, None)) }, Fetched { blob_id: id(0xb5), entry: None }] }),
         ("want", Msg::Want { id: top(47), max_reply: 32_768, ids: vec![(u, vec![crate::msg::WantId { commit: osis_base::CommitId([0xc1; 32]), ends: None }, crate::msg::WantId { commit: osis_base::CommitId([0xc4; 32]), ends: Some(77) }])] }),

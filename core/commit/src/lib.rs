@@ -15,7 +15,7 @@ pub mod record_blob;
 pub mod retention;
 mod keys;
 mod lists;
-mod path;
+mod maker;
 pub mod tree;
 mod validate;
 mod verify;
@@ -23,8 +23,8 @@ mod verify;
 #[cfg(test)]
 mod tests;
 
-pub use blob::{CommitBlob, Contents, Envelope, Opened, Part, Section, SectionSeal, Sigs, regenerate, seal_commit, seal_commit_keyed, seal_header_only};
-pub use builder::{AspectWrite, Built, CommitBuilder, SplitWrite};
+pub use blob::{CommitBlob, Envelope, Opened, Part, Section, SectionSeal, Sigs, regenerate, seal_commit, seal_commit_keyed, seal_header_only};
+pub use builder::{AspectWrite, Built, CommitBuilder};
 pub use ends::{COMMIT_PAST_BLOB, blob_end, carries_request, relay_end, rewrite};
 #[cfg(test)]
 use ends::blob_bound;
@@ -33,7 +33,7 @@ pub use lists::{BlobSink, BlobSource, MemoryBlobs, read_list};
 use lists::write_list;
 pub use osis_base::format::MAX_LIST_BYTES;
 pub use error::Error;
-pub use header::{AspectEntry, aspect_position, aspects_on, EphClass, FOREVER, Form, Header, list_ids, put_list_value, Kind, Links, ListField, PurgeItem, Signed, RoleHead, verify_signature};
+pub use header::{AspectEntry, aspect_position, aspects_on, EphClass, FOREVER, Form, Header, list_ids, put_list_value, Kind, Links, ListField, PurgeItem, Signed, RoleHead, verify_signatures};
 pub use keys::Prefix;
-pub use path::{COMMITMENT_LEN, ENTRY_CLASSES, Marks, Path, Paths, Split, ThingPath, entry_len, key_commitment, marks_bytes, path_key};
+pub use maker::{Behind, Maker};
 pub use verify::{Decoded, delta_ctx, read_part, read_part_whole, stream_part, verify_blob, verify_part, writer_ctx};

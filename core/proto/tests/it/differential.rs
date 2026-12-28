@@ -109,19 +109,18 @@ fn wrap(v: &Value) -> R {
     ok(matches!(v, Value::Bytes(x) if x.len() == 57 || x.len() == 41), "wrap")
 }
 
-/// A stamp or delete `[author, path, sig]` (spec/wire.md §9): the author a tid or `[tid, key actor]`,
-/// the path of purge-author index 0, as osis-commit reads one.
+/// `actor, [key_id+], [sig+]`: keys ascending and distinct, a signature each.
+fn signed_by(a: &[Value]) -> R {
+    b(&a[0], 24)?;
+    list(&a[1], 1, usize::MAX, |k| b(k, 32))?;
+    let keys = arr(&a[1])?;
+    ok(keys.windows(2).all(|w| w[0].as_bytes() < w[1].as_bytes()), "keys")?;
+    list(&a[2], keys.len(), keys.len(), |s| b(s, 3309))
+}
+
+/// A stamp or delete `[actor, [key_id+], [sig+]]` (spec/wire.md §9).
 fn signed(v: &Value) -> R {
-    let a = tuple(v, 3)?;
-    let author = match &a[0] {
-        Value::List(x) if x.len() == 2 => b(&x[1], 32).map(|()| &x[0])?,
-        x => x,
-    };
-    b(author, 24)?;
-    let Value::Bytes(t) = author else { return Err("author") };
-    let author = osis_base::Tid::from_bytes(t.as_slice().try_into().map_err(|_| "author")?);
-    ok(osis_commit::Path::from_value(&a[1], &author).is_ok_and(|p| p.purge == 0), "path")?;
-    b(&a[2], 3309)
+    signed_by(tuple(v, 3)?)
 }
 
 /// `[blob_id, Opt(salt), delete]`.
@@ -253,12 +252,11 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         32 | 33 => {
             let proofs = |v: &Value| {
                 list(v, 0, 256, |p| {
-                    let p = tuple(p, 3)?;
-                    let key = osis_base::ActorKeys::from_value(&p[0]).ok_or("key actor")?;
-                    b(&p[1], 3309)?;
-                    opt_of(&p[2], |r| ok(CreationRecord::from_value(r).is_some_and(|r| r.key_actor() == Some(&key)), "record"))
+                    let p = tuple(p, 4)?;
+                    signed_by(&p[..3])?;
+                    opt_of(&p[3], |r| ok(CreationRecord::from_value(r).is_some_and(|r| r.keys().is_some() && Some(&r.tid().as_bytes()[..]) == p[0].as_bytes()), "record"))
                 })?;
-                ok(arr(v)?.iter().filter(|p| matches!(arr(p).map(|p| &p[2]), Ok(Value::List(r)) if !r.is_empty())).count() <= 1, "node roots")
+                ok(arr(v)?.iter().filter(|p| matches!(arr(p).map(|p| &p[3]), Ok(Value::List(r)) if !r.is_empty())).count() <= 1, "node roots")
             };
             n(1).and_then(|_| proofs(&a[0]))
         }

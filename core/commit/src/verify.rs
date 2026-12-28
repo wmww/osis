@@ -3,9 +3,9 @@
 use crate::blob::{CommitBlob, Part};
 use crate::header::{EphClass, Form, Header};
 use crate::Error;
-use osis_base::{CommitId, Tid};
+use osis_base::{ActorKey, CommitId, Tid};
 use osis_crdt::{Checked, CounterRange, Delta, DeltaCtx, DeltaKind, Interner, PageSource, Piece, Snapshot, decode_checked, decode_delta, decode_snapshot, stream_checked, stream_delta};
-use osis_crypto::{Secret32, VerifyingKey, delta_hash};
+use osis_crypto::{Secret32, delta_hash};
 
 /// A verified, decoded delta.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub fn delta_ctx(h: &Header, id: &CommitId, ai: usize, interner: &mut Interner) 
     let a = h.aspects.get(ai).ok_or(Error::Malformed("part index out of range"))?;
     let own = match h.form {
         Form::Commit => interner.commit(*id),
-        Form::Session(nonce) => interner.session(osis_crdt::Session { node: h.author, nonce }),
+        Form::Session(nonce) => interner.session(osis_crdt::Session { node: h.author(), nonce }),
     };
     Ok(DeltaCtx { ts: h.ts, own, range: CounterRange { lo: a.lo, hi: a.hi }, kind: h.kind.delta_kind() })
 }
@@ -132,7 +132,7 @@ pub fn read_part_whole<'a>(h: &Header, id: &CommitId, ai: usize, delta: Checked<
 pub(crate) fn check_fragment(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
     // Invariant: nothing a part writes takes away what another wrote, so no writer unmakes a seal
     // (spec/keys.md §1)
-    if matches!(ak, "keys.0" | "secrets.0") && f.holds_uncreated() {
+    if matches!(ak, "keys.0" | "secrets.0" | "actor.0" | "seeds.0") && f.holds_uncreated() {
         return Err(Error::Malformed("a part on a thing's keys that does more than add"));
     }
     check_entry_keys(ak, f)?;
@@ -168,19 +168,18 @@ fn check_types(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
     }
 }
 
-/// Verifies a received commit blob whose header lists are resolved: signature under the
-/// signing key, header rules, then every part (hash and range check). `dedup` gives each
+/// Verifies a received commit blob whose header lists are resolved: a signature of each key of
+/// `keys`, those its header names in order, header rules, then every part (hash and range check). `dedup` gives each
 /// thing's dedup secret. Returns the decoded deltas in part order.
 pub fn verify_blob(
     blob: &CommitBlob,
-    key: &VerifyingKey,
+    keys: &[ActorKey],
     dedup: &dyn Fn(&Tid) -> Option<Secret32>,
     mut pages: Option<&mut dyn PageSource>,
 ) -> Result<Vec<Decoded>, Error> {
     let id = blob.id();
-    crate::verify_signature(&id, &blob.sigs, key)?;
+    crate::verify_signatures(&blob.header, &id, &blob.sigs, keys)?;
     blob.header.validate()?;
-    blob.check_paths()?;
     let mut interner = Interner::new();
     let mut out = Vec::with_capacity(blob.parts.len());
     for p in &blob.parts {

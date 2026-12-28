@@ -42,26 +42,21 @@ pub fn blob_end(h: &Header, ais: &[usize]) -> Result<Option<u64>, crate::Error> 
 pub const COMMIT_PAST_BLOB: &str = "the commit does not fit a blob";
 
 /// An upper bound on the framed size of `c` as one blob (spec/sync-judgement.md §1: no size split):
-/// a section per thing naming its key (its list and ciphertext heads at their widest, its thing's
-/// path), an index per aspect, every delta's bytes.
+/// a section per thing naming its key (its list and ciphertext heads at their widest), an index per aspect, every delta's bytes.
 pub(crate) fn blob_bound(c: &CommitBlob) -> usize {
     let h = &c.header;
     let things = h.aspects.iter().map(|a| a.tid).collect::<std::collections::BTreeSet<_>>().len().max(1);
     let fixed = 1usize.saturating_add(h.encode().len()).saturating_add(c.sigs.encoded_len()).saturating_add(head_len(things as u64));
-    // in a split commit each section's `Contents` head and key list head, and each thing's path
-    // key in its content and its role section (`[index, bytes]` at its widest)
-    let keyed = if h.is_split() { things.saturating_mul(2 * (2 + 2 * 9 + 1 + 9 + 32)) } else { 0 };
     let section = Section { ais: Vec::new(), under: Some(osis_base::KeyId([0; 32])), nonce: [0; osis_crypto::SECTION_NONCE_LEN], ciphertext: vec![0; 16 + 9] }.encoded_len();
     let heads = h.aspects.len().saturating_add(things).saturating_mul(head_len(h.aspects.len() as u64)).saturating_add(things.saturating_mul(8));
     let parts: usize = c.parts.iter().map(part_len).fold(0, usize::saturating_add);
-    osis_crypto::blob_len(PREFIX_FIXED_LEN, fixed.saturating_add(parts).saturating_add(things.saturating_mul(section)).saturating_add(heads).saturating_add(keyed))
+    osis_crypto::blob_len(PREFIX_FIXED_LEN, fixed.saturating_add(parts).saturating_add(things.saturating_mul(section)).saturating_add(heads))
 }
 
 
-/// Purge rewrite: the same header and signature without the deltas `drop` names (header-only
-/// when none remain), with every path key it holds: a path is header data, kept with the header
-/// (an encryption carries only its own parts' things' keys: `seal_commit`, `seal_header_only`).
+/// Purge rewrite: the same header and signatures without the deltas `drop` names (header-only
+/// when none remain).
 pub fn rewrite(c: &CommitBlob, drop: impl Fn(usize) -> bool) -> CommitBlob {
     let parts: Vec<_> = c.parts.iter().filter(|p| !drop(p.ai)).cloned().collect();
-    CommitBlob { header: c.header.clone(), sigs: c.sigs.clone(), parts, keys: c.keys.clone() }
+    CommitBlob { header: c.header.clone(), sigs: c.sigs.clone(), parts }
 }

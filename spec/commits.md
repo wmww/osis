@@ -14,29 +14,25 @@
 2. **Sent**: a blob carries the header with some or all of the parts, each thing's under that thing's key (spec/sync-judgement.md §1 Bodies). So a reader of one thing may hold the header and that thing's parts alone.
 3. **Checked**: a fault of the header refuses the whole commit, one of the signature that copy, and one of a part that part (§4 Judged alone).
 4. **Waiting**: the commit, or a part of it, waits while what it takes to judge it has not come (§4 Unjudgeable, Pending).
-5. **Judged and applied**: each part is valid or not by the path the commit states for its thing (spec/validity.md §2). All that are ready apply in one step (§4 Apply).
+5. **Judged and applied**: whose commit it is goes by the keys that sign it (spec/actors.md §4), and each part is valid or not by its author's grant on the part's thing (spec/validity.md §2). All that are ready apply in one step (§4 Apply).
 6. **Judged again** whenever something it was judged by moves (§4 Judged again).
 
 ## 1. Header
 Encoding: spec/wire.md §4.
 - Fields:
   - format version (spec/versioning.md §1);
-  - the **author**: the tid of the thing the commit is signed as, and the ID of the key actor that signs it where it is not the one that thing's creation record names (spec/permissions.md §1.2);
-  - the **paths**: for each thing it writes, the path it is written along, and the commit's one purge author (spec/history.md §2). One commit may write things its author reaches by different actors, and is never refused or split for its paths;
+  - the **author**, an actor, and the IDs of the keys of it that sign: one, or one of each rival (spec/actors.md §4.1);
   - its kind, content or role, and whether it is a snapshot, ephemeral or relay-only (§2);
   - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3);
   - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), optional `expires` (spec/history.md §9), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7);
   - optional purge request (spec/history.md §8) and optional `undoes: commit ID` (spec/history.md §14);
-  - a 16-byte random blind (spec/crypto.md §4 Path entry);
-  - for a role commit, its basis and what it holds beside it (§2), the keys it supersedes (spec/keys.md §1), and the actors whose revoke in it says retain (spec/permissions.md §2.2);
-  - for a role commit lowering by an explicit write, or a vouch, its list (spec/validity.md §1.7 Words);
+  - for a role commit, its basis and what it holds beside it (§2), what its words are against (spec/actors.md §5), the keys it supersedes (spec/keys.md §1), and the actors whose revoke in it says retain (spec/permissions.md §2.2);
+  - for a lowering by an explicit write, or a vouch, its list (spec/validity.md §1.7);
   - for a snapshot, the own-cover mark (spec/validity.md §1.7 Own cover);
-  - the signature (spec/crypto.md §2).
-- **Commit ID** = BLAKE3 of the canonical header without the signature; the signature is over the commit ID.
+  - the hash of its **maker** (below), where it has one.
+- **Commit ID** = BLAKE3 of the canonical header. Beside the header go, in every copy and no part of the ID, one signature over the ID by each key the header names (spec/crypto.md §2), and the maker.
+- **Maker**: who wrote it, for those behind its author (spec/actors.md §6): the actor by which the writer has its role on the thing behind the author, that actor's signatures, and in turn its own maker; sealed under a read key of that thing (spec/wire.md §4 Maker). A writer whose author has a thing behind it MUST add it. Its signatures cover the header and its lists, and the header its bytes, so nobody can take it out or put another in its place.
 - **Delta** bytes: spec/crdt.md §3. **Delta hash** = `kdf("delta", dedup secret of tid, delta bytes)` (spec/crypto.md §5).
-- **One path**: the paths stand in the clear as one `Path` that every thing's is read off, or in the **split** form: the purge author in the clear and each thing's path sealed to the nodes that judge that thing (spec/wire.md §4 field 2).
-  - A writer MUST use the first where every thing's path reads off one `Path`, unless it would tell a reader of one thing written a fact of another's grants (spec/permissions.md, Who sees the grants).
-  - It would for a thing T one hop past the path's last listed thing, unless every reader of each other thing W written reads T's last grant already: T's key derives from W's (spec/keys.md §2), or T's last hop is by record grants and W's record chain holds T.
 - The **header lists** (the aspect list, the purge list and a lowering's list) are each inline, or a link to a chunk tree of their canonical bytes when above `CHUNK_THRESHOLD` (spec/data-model.md §6). Those blobs go under every unit the commit's blob goes under (spec/sync-judgement.md §1). Until they have come the lists are not **resolved**.
 - **Size**: a writer refuses a commit
   - with a header list above `MAX_LIST_BYTES`;
@@ -59,32 +55,35 @@ A commit is of one kind, content or role.
 
 ### Role commits
 - **Role commit**: one with deltas on role aspects only, `created.0` beside them or alone, or a **destruction** (spec/history.md §11). None of its deltas has an `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
-- It writes **one thing**. Role changes on several things, or beside content, are several commits, made in one transaction at the writer and arriving one by one; each stands without the others.
-- It carries any number of grant writes, each judged alone (spec/validity.md §1.4), and at most one list: that of every lowering it makes, or a vouch's (spec/validity.md §1.7 Words).
-- **Held whole**: a role commit is held only with the `roles.0`, `actor.0` and `vouches.0` parts its header lists. A blob of one that lacks such a part, or whose such part is bad input, is bad input: the commit counts as not received. So a node reads each grant write a held commit makes, and who withholds a part withholds the commit. While such a part waits (§4 Apply), the commit pends.
-- A role commit names in its header the role commits its writer held, in two lists:
-  - **Basis**: of its thing's role commits, those that are valid in the writer's reading and rest only on ends that stand there, less any that the basis of another of them reaches.
-    - A commit **rests on** the ends among itself and the commits its basis reaches. An **end** is a commit that holds a lowering (spec/validity.md §1.1), a self-revoke or a closing part. It **stands** in a reading in which each of these does. A self-revoke that falls only for finding nothing to lower counts as standing here: two ends of one grant both stand.
-  - **Held beside**: of its thing's other role commits, those with a grant-class part that applies in the writer's reading, one resting on an end that fell among them. One that seals a key to a thing actor (spec/keys.md §6) names here too the role commits its writer held, by the same two rules, on each thing that reads its thing, directly or through others. Any that one it names reaches, by either list, is left out. A commit rests on nothing through this list.
-- A node hands a role commit on only with what both lists name (spec/sync-judgement.md §2), and one received pends until that is held. So whoever holds a key record holds every revoke that applied at its writer, on the thing and on what reads it.
+- It writes **one thing**. On its own author, which nobody else has a role on, it is its `created.0`, a **succession** (one `succession.0` delta and nothing else, spec/actors.md §2) or a destruction, and no other commit holds a `succession.0`. Role changes on several things, or beside content, are several commits, made in one transaction at the writer and arriving one by one; each stands without the others.
+- It carries any number of grant writes, each judged alone (spec/validity.md §1.4), and at most one list: that of every lowering it makes, or a vouch's.
+- A **vouch** is one whose one delta is a `vouches.0`, which says nothing but its time. It has a list, and names what it is against (spec/actors.md §5).
+- **Held whole**: a role commit is held only with the `roles.0`, `actor.0`, `succession.0` and `vouches.0` parts its header lists. A blob of one that lacks such a part, or whose such part is bad input, is bad input: the commit counts as not received. So a node reads each grant write a held commit makes, and who withholds a part withholds the commit. While such a part waits (§4 Apply), the commit pends.
+- A role commit names in its header the role commits of its thing its writer held, in two lists:
+  - **Basis**: those that are valid in the writer's reading and rest only on ends that stand there, less any that the basis of another of them reaches.
+    - A commit **rests on** the ends among itself and the commits its basis reaches. An **end** is a commit that holds a lowering (spec/validity.md §1.1), a self-revoke or a destruction. It **stands** in a reading in which each of these does. A self-revoke that falls only for finding nothing to lower counts as standing here: two ends of one grant both stand.
+  - **Held beside**: of the others, those with a grant-class part that applies in the writer's reading, as one resting on an end that fell may. Any that one named reaches, by either list, is left out. A commit rests on nothing through this list.
+- A node hands a role commit on only with what both lists name (spec/sync-judgement.md §2), and one received pends until that is held. So whoever holds a key record holds every revoke on the thing that applied at its writer.
+- What it names in either list, and in its list, it speaks for, against what its header says it is against (spec/actors.md §5).
 - What a grant or a revoke does to the thing's key goes in the same commit (spec/keys.md §5, §6).
 
 ## 3. Dot forms
 A commit's writes take dots in one of two forms.
-- **Commit form**: dots `(commit ID, index)`, unlinkable across commits. Any content commit may use it. A commit signed by a key actor more than one party may hold (a link's) or as a thing with several key actors MUST use it, and every role commit and every snapshot MUST use it.
-- **Session form**: dots `(Session(author, nonce), counter)` (spec/crdt.md §2.1), counters per (aspect, session), contiguous from 1; the header carries the 16-byte nonce. A session is its author's whatever paths its commits state. Content commits not in commit form use it, durable and ephemeral alike; on a snapshot, a relay-only or a role commit it is bad input.
+- **Commit form**: dots `(commit ID, index)`, unlinkable across commits. Any content commit may use it, and every role commit and every snapshot MUST.
+- **Session form**: dots `(Session(author, nonce), counter)` (spec/crdt.md §2.1), counters per (aspect, session), contiguous from 1; the header carries the 16-byte nonce. Content commits not in commit form use it, durable and ephemeral alike; on a snapshot, a relay-only or a role commit it is bad input.
+  - A session is one run of one node. A node MUST use a nonce, random or derived from a secret, for one author and one set of things written alone: it shows that commits come from one node, and would else show it to parties that see no commit in common.
 
 ## 4. Verification and application
 
 ### Verification
-- A commit's signature MUST verify under the key of the key actor the `author` field names, else its author's record's, as the grant or record naming it holds it. Receivers dedup by commit ID.
-- Each **delta** is judged on its own, along the path its commit states for its thing (spec/permissions.md §1.4 Path, spec/validity.md §2). An invalid delta is un-merged alone (spec/crdt.md §4.6).
+- Every signature of a commit MUST verify, each under the key of its author that the header names for it, known from the author's record and successions (spec/actors.md §1 Key unit). Whether these keys count is spec/actors.md §4's. Receivers dedup by commit ID.
+- Each **delta** is judged on its own, by its author's grant on its thing (spec/validity.md §2). An invalid delta is un-merged alone (spec/crdt.md §4.6).
 - Two commits of one session whose counter ranges on one aspect overlap are both invalid, but for their `created.0` deltas.
 
 ### Judged alone
 What is **bad input** is dropped, and nothing marks it: it is judged again if it comes again.
 - **The commit** is bad input, in every copy, where its header has a fault. **A blob** of it is, alone, where:
-  - its signature does not verify;
+  - a signature does not verify, there is not one for each key the header names, or its maker's bytes are not those whose hash the header holds;
   - its clear prefix disagrees with the header: its class, or the expiry of the deltas it lists (spec/wire.md §5), once the header's lists are resolved;
   - it lacks a part a role commit is held whole with (§2 Held whole), or holds a bad one;
   - it holds parts, and none of them is a delta of the commit that is good or waits.
@@ -100,14 +99,17 @@ What is **bad input** is dropped, and nothing marks it: it is judged again if it
   - a purge item naming a thing on which the commit has no `purge.0` delta, or a `purge.0` delta on a thing no item names;
   - a purge item naming a role aspect or `purge.0`;
   - a purge item on `created.0` in any commit but a destruction, or any other in a role commit;
-  - a list outside a role commit, or a `vouches.0` aspect beside another or with no list.
+  - a list outside a role commit;
+  - a `vouches.0` aspect beside another, with no list or against nothing;
+  - a `succession.0` aspect beside another, or on another thing than its author;
+  - any aspect but `created.0`, `succession.0` or a destruction's `purge.0` in a role commit on its author.
 - **No part of the commit**: bytes that do not match the header's delta hash, a part index naming no aspect, and a part whose markers its commit does not take (§2 Markers and kinds) are dropped as if they never came. Any copy matching the hash is taken.
-- **Path entries**: a split commit's entry for a thing T (spec/wire.md §4 `Split`) that its committed key does not open, whose plaintext is no padded path list, whose list breaks a `Path`'s rules, lists T other than last, or whose things leave out the purge author, makes T's parts hold nothing, at every reader of T alike, as bytes not matching their hash do.
 - **A delta** that matches is bad input when:
   - it does not decode;
   - it is a `created.0` delta that is not one write of its record (§2), or that does not expire at its record's `expires` (spec/history.md §11);
   - it is a `roles.0` write inside an entry it did not create, or creates an entry that is no grant of the form spec/data-model.md §9 gives; or it does not remove, or puts again, the grant of an actor whose revoke its header says retains;
-  - it is a `keys.0` or `secrets.0` part that does anything but add, or that adds nothing (spec/keys.md §1);
+  - it is a `keys.0`, `secrets.0`, `actor.0` or `seeds.0` part that does anything but add, or that adds nothing (spec/keys.md §1);
+  - it is a `succession.0` that gives a key for read alone, or one key twice (spec/wire.md §7);
   - it holds a value unchunked that spec/data-model.md §6 chunks;
   - it links a page not framed for it: another salt than its link bears, another expiry than the delta's or another class than its commit's (spec/wire.md §5);
   - it holds a carried write stamped after its commit.
@@ -116,14 +118,12 @@ What is **bad input** is dropped, and nothing marks it: it is judged again if it
 ### Unjudgeable
 A commit or part is **unjudgeable** while its evidence (spec/validity.md §3 Evidence of a commit) has not arrived; it is never judged invalid for missing evidence.
 - A **commit** is unjudgeable while:
-  - the creation record of the thing it is signed as is not held;
-  - its key hop (spec/permissions.md §1.2) is neither that record's nor has a held grant write on it earlier than the commit (spec/validity.md §1.2);
+  - the creation record of its author is not held;
+  - a key it names is of no key set of its author that the node holds;
   - or every held part of it is unjudgeable.
 - A held **part** is unjudgeable while:
-  - its thing's path entry (a split commit's) opens under no key the node holds;
-  - the creation record of its thing, of a thing its stated path lists, or of one up the record chain (spec/permissions.md §1.3) of either is not held;
-  - or a grant of its stated path is no record grant and has no held grant write on it, or a thing holding one has no held making (spec/permissions.md §1.5), that is not itself unjudgeable and is earlier than the part.
-- **A path ends** where it gives nothing: at the first thing listed (the thing signed as among them) on which the path so far gives no role just before the commit, in the node's reading nor on any side (spec/validity.md §5.3). The records and grants of a path are waited for in its order, from its key hop, and past that thing for none: the part is judged with what there is, and is invalid. So whether a part waits tells nobody of a grant its author had no role to reach. When what it ended on moves it is judged again, and may then wait for the rest. A path gives a role on a thing where a part on it needing no more than sync would be valid (spec/validity.md §2).
+  - the creation record of its thing is not held;
+  - or its author is not the thing itself nor its mint admin, and no held grant write on its author's grant on the thing, not itself unjudgeable, is earlier than the part.
 - **Outside the node closure**: a part on a thing the node does not hold whole is unjudgeable too, but for the grants and evidence it holds of that thing (spec/history.md §12 What a held thing needs). A node holds a thing **whole** when it reads it in the node closure, or is leaving it (spec/sync-set.md §2-§3), or holds a retained copy (spec/keys.md §13 Retain); not one it keeps in a blind store.
   - The node closure is judged as the storage transaction leaves it: what comes to be held whole has its waiting parts judged in that transaction, until nothing more enters.
   - A node's own commit writing outside the node closure as the transaction leaves it refuses the transaction (spec/sync-set.md §2 Writing).
@@ -136,8 +136,9 @@ A commit is **pending**, not applied and counted as not received, while it canno
   - its `ts` is more than `MAX_DRIFT` ahead (spec/crdt.md §2.2);
   - a header list given by link is not resolved;
   - it is unjudgeable;
-  - it is a role commit that lacks one its basis names, or one it holds beside (§2). A name of a held commit that is no role commit, or one of a thing its own does not reach (spec/sync-judgement.md §2 Reach), is of one lacking;
-  - it is a role commit whose `roles.0` or `actor.0` part waits (Apply);
+  - it is a content commit signed with replaced keys that the node may not take (spec/actors.md §4.3);
+  - it is a role commit that lacks one its basis names, or one it holds beside (§2). A name of a held commit that is no role commit of its thing is of one lacking;
+  - it is a role commit whose `roles.0`, `actor.0` or `succession.0` part waits (Apply);
   - it is set aside (Apply, Set aside).
 - It is as if it had not arrived: a deletion decided meanwhile stands, and the deleted body counts as never received (spec/history.md §10) until fetched again. Each part of it past its expiry goes as a waiting part past its expiry (spec/history.md §9).
 - A node's own commit never pends once applied: a part of it that turns unjudgeable there counts as its own invalid part (spec/history.md §10).
@@ -151,7 +152,7 @@ A pending commit, or a held part that waits, is kept exactly while a **carrier**
   - the node's own write, while it holds it, and for an ephemeral commit the memory that holds it.
 - They carry each part of the commit that a unit the node syncs may require (spec/sync-judgement.md §3). A thing neither held whole nor kept in the node closure in a blind store (a fork pending among them, spec/validity.md §5.4) is in the scope of no such unit, so nothing carries a part on it. While the thing's creation record is not held, the part is carried as its commit is.
 - A pending commit that nothing carries at the end of a storage transaction counts as never received until a carrier brings it again. A waiting part that nothing carries does once every pass under way as it came to wait has ended (spec/history.md §12 Judged at the end of the pass).
-- **Records**: a creation record that a record blob carries (spec/wire.md §3) is taken only while something awaits it, or while it is on the record chain of one taken so. What awaits it is a commit or part pending for it, a strong to it from a thing of the node closure (spec/sync-set.md §2), or a locator being redeemed naming it (spec/sync-set.md §4). One nothing awaits pends, with its entry as its carrier.
+- **Records**: a creation record that a record blob carries (spec/wire.md §3) is taken only while something awaits it, or while it is of the mint admin of one taken so. What awaits it is a commit or part pending for it, a strong to it from a thing of the node closure (spec/sync-set.md §2), or a locator being redeemed naming it (spec/sync-set.md §4). One nothing awaits pends, with its entry as its carrier.
 
 ### Apply
 A node applies in one storage transaction every part it holds that does not wait, role commits before content, and fires listeners after.

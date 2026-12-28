@@ -1,7 +1,7 @@
 //! Unit tests (spec/wire.md §4, spec/commits.md): header round trips here, one module per area.
 
 mod build;
-mod paths;
+mod maker;
 mod prop;
 mod refusals;
 mod review;
@@ -9,8 +9,7 @@ mod validate;
 mod verify;
 
 use crate::*;
-use osis_base::{Ak, CommitId, KeyActorId, KeyId, Tid, Ts, Value, Time};
-use osis_crypto::{Secret32, SigningSecret};
+use osis_base::{ActorKeyId, Ak, CommitId, KeyId, SignedBy, Tid, Ts, Value, Time};
 use osis_schema::{PurgeBy};
 
 pub(crate) fn t(n: u8) -> Tid {
@@ -27,9 +26,7 @@ pub(crate) const SESSION: Form = Form::Session(NONCE);
 
 pub(crate) fn sample_header() -> Header {
     Header {
-        author: t(1),
-        key: None,
-        path: Paths::One(Path::through(t(2))),
+        by: SignedBy::new(t(1), [ActorKeyId([7; 32])]).unwrap(),
         kind: Kind::Content,
         ts: ts(1_000_000),
         form: SESSION,
@@ -48,22 +45,23 @@ pub(crate) fn sample_header() -> Header {
         role: None,
         purge: vec![],
         undoes: Some(CommitId([4; 32])),
-        blind: [5; 16],
         list: None,
         links: Links::default(),
         ephemeral: None,
+        maker: None,
         own_cover: false,
     }
 }
 
-// spec/wire.md §4 field 1: `[tid, key actor]` names the key actor that signs; it round-trips and is in the
-// commit ID
+// spec/wire.md §4: who signs by which keys, and the hash of who made it, are in the commit ID
 #[test]
-fn second_author_form_round_trips() {
-    let h = Header { key: Some(KeyActorId([7; 32])), ..sample_header() };
-    let b = h.encode();
-    assert_eq!(Header::decode(&b).unwrap(), h);
-    assert_ne!(h.id(), sample_header().id());
+fn who_signs_is_in_the_id() {
+    let mut ids = std::collections::BTreeSet::from([sample_header().id()]);
+    let by = |t, ks: &[u8]| SignedBy::new(t, ks.iter().map(|k| ActorKeyId([*k; 32]))).unwrap();
+    for h in [Header { by: by(t(2), &[7]), ..sample_header() }, Header { by: by(t(1), &[8]), ..sample_header() }, Header { by: by(t(1), &[8, 7]), ..sample_header() }, Header { maker: Some([1; 32]), ..sample_header() }] {
+        assert_eq!(Header::decode(&h.encode()).unwrap(), h);
+        assert!(ids.insert(h.id()));
+    }
 }
 
 /// A header's value tree, to edit into malformed headers.
@@ -71,26 +69,35 @@ pub(crate) fn header_value(h: &Header) -> Value {
     osis_base::decode(&h.encode(), &osis_base::Limits::DEFAULT).unwrap()
 }
 
-// spec/crypto.md §2: the signature is over the commit ID under the commit domain.
+// spec/crypto.md §2: the signatures are over the commit ID, and a verdict on them is of their bytes alone
 #[test]
 fn sign_verify() {
-    let h = sample_header();
-    let k = SigningSecret::from_seed(&Secret32::from_bytes([3; 32]));
-    let sigs = crate::Sigs::signed(&h.id(), &k, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-    verify_signature(&h.id(), &sigs, k.verifying_key()).unwrap();
-    let mut h2 = h.clone();
-    h2.ts = ts(1_000_001);
-    assert!(matches!(verify_signature(&h2.id(), &sigs, k.verifying_key()), Err(Error::BadSignature)));
+    let (h, by, keys) = (Header { by: build::key().by().clone(), ..sample_header() }, build::key(), build::keys());
+    let mut rng = osis_crypto::SeededRng::from_u64(0);
+    let sigs = crate::Sigs::signed(&h.id(), &by, None, &mut rng).unwrap();
+    let signed = verify_signatures(&h, &h.id(), &sigs, &keys).unwrap();
+    let h2 = Header { ts: ts(1_000_001), ..h.clone() };
+    assert!(matches!(verify_signatures(&h2, &h2.id(), &sigs, &keys), Err(Error::BadSignature)));
+    let again = crate::Sigs::signed(&h.id(), &by, None, &mut rng).unwrap();
+    assert!(signed.covers(&h.id(), &sigs) && !signed.covers(&h2.id(), &sigs) && !signed.covers(&h.id(), &again));
 }
 
 // spec/wire.md §4 `Role`: its lists are in the commit ID, and round-trip
 #[test]
 fn what_a_role_commit_says_is_signed() {
     let base = refusals::role("roles.0");
-    let says = [(vec![CommitId([1; 32]), CommitId([2; 32])], vec![], vec![]), (vec![], vec![KeyId([3; 32])], vec![]), (vec![], vec![], vec![CommitId([1; 32])]), (vec![CommitId([1; 32])], vec![], vec![CommitId([2; 32])])].map(|(basis, supersedes, beside)| RoleHead { basis, supersedes, beside, ..RoleHead::default() });
-    let retains = [vec![t(7).into()], vec![osis_base::KeyActorId([7; 32]).into()]].map(|retains| RoleHead { retains, ..RoleHead::default() });
+    let c = |n| CommitId([n; 32]);
+    let none = RoleHead::default;
+    let says = [
+        RoleHead { basis: vec![c(1), c(2)], ..none() },
+        RoleHead { against: vec![c(1), c(2)], ..none() },
+        RoleHead { supersedes: vec![KeyId([3; 32])], ..none() },
+        RoleHead { beside: vec![c(1)], ..none() },
+        RoleHead { basis: vec![c(1)], against: vec![c(1)], beside: vec![c(2)], ..none() },
+        RoleHead { retains: vec![Tid::PUBLIC, t(7)], ..none() },
+    ];
     let mut ids = std::collections::BTreeSet::from([base.id()]);
-    for r in says.into_iter().chain(retains) {
+    for r in says {
         let h = Header { role: Some(r), ..base.clone() };
         assert_eq!(Header::decode(&h.encode()).unwrap(), h);
         assert!(ids.insert(h.id()));

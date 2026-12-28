@@ -49,6 +49,8 @@ pub const WRAP: &str = "wrap";
 pub const SECTION: &str = "section";
 /// The key of who made a commit (spec/crypto.md §4 Maker).
 pub const MAKER: &str = "maker";
+/// The key of what a succession tells those behind its actor (spec/crypto.md §4 Told).
+pub const TOLD: &str = "told";
 /// The key of a role part's value hidden from all but the thing's readers (spec/crypto.md §4 Hidden value).
 pub const HIDDEN: &str = "hidden";
 /// Keyed content hashes (spec/crypto.md §5).
@@ -65,8 +67,11 @@ pub const PAIR_KEY: &str = "pair key";
 /// A thing's address (`address`).
 pub const ADDRESS: &str = "address";
 
+/// The nonce of a link's actor, from its seed (spec/wire.md §10).
+pub const LINK_NONCE: &str = "link nonce";
+
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 18] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, MAKER, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS];
+pub const PURPOSES: [&str; 20] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, MAKER, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, LINK_NONCE];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).

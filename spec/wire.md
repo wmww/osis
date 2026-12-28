@@ -6,9 +6,10 @@
 ## 1. Conventions
 - Every structure below is canonical CBOR in the profile of spec/data-model.md §5 unless it is given as a fixed byte layout. `[a, b]` is an array with exactly those positions; `Opt(X) := [] | [X]`; `X*` repeats X zero or more times, `X+` one or more. A decoder rejects any other length, a wrong major type, or an item outside its stated size.
 - Inside structures (not values): a tid is a 24-byte byte string, a commit ID, blob ID or hash a 32-byte byte string, a unit a 33-byte byte string (its name, §8), a time (wall ms) or `ts` an unsigned integer. A **value** (spec/data-model.md §4) embedded in a structure keeps its value encoding (tags included).
-- A role in a structure is a uint: 0 read, 1 write, 2 admin, 3 sync (ordered sync < read < write < admin). A key ID or a key actor's ID is a 32-byte byte string. An **actor** is a tid (a thing's, or the zero tid for the public) or a key actor's ID. A purge-by: 1 `admin`, 2 `author_or_admin`, 3 `writer`.
-- Signed digests: a signature's digest (spec/crypto.md §2) is BLAKE3 of the canonical bytes of the array the layout names.
-- A signature in a structure (`sig`) is raw, 3309 bytes (spec/crypto.md §1): the case of the key that made it fixes its form.
+- A role in a structure is a uint: 0 read, 1 write, 2 admin, 3 sync (ordered sync < read < write < admin). The ID of a read key or of an actor's key is a 32-byte byte string. An **actor** is a tid (the zero tid: the public). A purge-by: 1 `admin`, 2 `author_or_admin`, 3 `writer`.
+- **Signed**: what is signed says so in items `actor, [key_id+], [sig+]`: the actor, the IDs of the keys of it that sign, ascending, distinct, and one signature by each in their order (spec/crypto.md §2); any other number of signatures is bad input.
+- A signature's digest (spec/crypto.md §2) is BLAKE3 of the canonical bytes of the array the layout names.
+- A signature (`sig`) is raw, 3309 bytes (spec/crypto.md §1): the case of the key that made it fixes its form.
 
 ## 2. Constants
 ### Fixed by the format version
@@ -30,7 +31,6 @@ Format version 1, spec/versioning.md §1:
 | `MAX_DRIFT` | 1 hour |
 | `MAX_RELAY_BLOB` | 64 KiB (65 536 bytes), whole relay-only blob (spec/sync-store.md §6; spec/sync-compaction.md §2) |
 | `ROLE_KEEP` | 90 days |
-| `MAX_PATH_THINGS` | 64 things listed in one stated path (§4) |
 | `MAX_RETENTION_ENTRIES` | 64 entries in the `rules` of one `retention^.0` delta (spec/history.md §3) |
 
 ### Protocol version 1 limits
@@ -64,53 +64,42 @@ Not format constants. A value marked recommended is advice.
 
 ## 3. Creation records and agility enums
 - Agility enums (spec/crypto.md §6) are values: `signing_key = enum { ml_dsa_65 1 (blob) }` (1952 bytes), `kem_key = enum { x25519_mlkem768 1 (blob) }` (`pk_x || pk_m`, 1216 bytes), `sealed = enum { x25519_mlkem768 1 (blob) }` (`ct_x || ct_m || AEAD`). Each encodes as `1617([1, h'...'])`.
-- **Key actor** (spec/permissions.md §1.1): `actor_keys = struct { sign 0: signing_key, kem 1: kem_key }`. Its **ID** is BLAKE3 of that value's canonical bytes. Its text form is `osis://key-actor/` followed by the unpadded base64url of its raw signing key, then its raw KEM key.
-- A **creation record** (spec/data-model.md §1) is the value `creation = struct { admin 0: weak, key 1: actor_keys, nonce 2: blob, link 3: weak, expires 5: timestamp }`, its nonce 32 random bytes, of one of these forms:
-  - `{0: admin, 2: nonce}`: a thing minted with admin (spec/permissions.md §1.3 Mint admin). It may also have field 3, the target, in a link's thing K (spec/links.md §1), and field 5, the thing's expiry (wall ms, at most 2^63 - 1, spec/history.md §11);
-  - `{1: its keys, 2: nonce}`: a thing minted with a key actor.
+- **Actor's key** (spec/crypto.md §3): `actor_key = struct { sign 0: signing_key, kem 1: kem_key }`. Its **ID** is BLAKE3 of that value's canonical bytes.
+- **Key set**: `key_set = struct { admin 0: actor_key, write 1: actor_key, read 2: actor_key }`, `admin` always there. `write` or `read` left out is that of the level above; one key in it twice is bad input.
+- A **creation record** (spec/data-model.md §1) is the value `creation = struct { admin 0: weak, keys 1: key_set, nonce 2: blob, expires 3: timestamp }`, its nonce 32 bytes, of one of these forms:
+  - `{0: admin, 2: nonce}`: a thing minted with admin, an actor (spec/permissions.md §1.3 Mint admin), its nonce random. It may also have field 3, the thing's expiry (wall ms, at most 2^63 - 1, spec/history.md §11);
+  - `{1: its first keys, 2: nonce}`: an actor.
 - **tid** = first 24 bytes of BLAKE3(the record's canonical bytes).
-- `created.0` holds the record (spec/data-model.md §9). One whose read is of neither form (a closed struct: no other field is parked) or does not hash to its tid is bad input; an unknown case in `key` parks the thing (spec/versioning.md §2).
+- `created.0` holds the record (spec/data-model.md §9). One whose read is of neither form (a closed struct: no other field is parked) or does not hash to its tid is bad input; an unknown case in `keys` parks the thing (spec/versioning.md §2).
 - **Record blob** (spec/sync-judgement.md §2 Records): a blob whose plaintext, in place of a `CommitBlobPlaintext`, is `RecordBlobPlaintext := ["record", creation]`, read as `created.0` reads one; durable, with no expiry. Anything else is bad input.
   - Its blob key is `kdf("record", s, r)` and its prefix salt the first 16 bytes of `kdf("record salt", s, r)`: r the record's canonical bytes, s the roles secret (spec/crypto.md §3) of the key of the unit's thing that it is wrapped under, or the dedup secret of its own thing where it goes in the clear.
   - Where that blob is deleted under the unit, here or at a source, it is encrypted under a random key and salt instead.
 
 ## 4. Commits
 ```
-Header    := [version, author, path, kind, ts, form, aspects, purge, undoes, blind, list, ephemeral, flags?]
-Author    := tid | [tid, key_actor]       ; the thing signed as; the key actor's ID, where it is not the record's
-Paths     := Path | Split                  ; `path`: one Path for every thing written, or the split form
-Path      := [index, tid*, marks?]         ; the purge-author index, the listed things A1..Ak, the hops marked direct
-Split     := [Opt(tid), [bytes+]]          ; the purge author (absent: the author), one sealed path per thing written
+Header    := [version, author, [key_id+], kind, ts, form, aspects, purge, undoes, list, ephemeral, maker, flags?]
 ThingParts := [tid, Role?, Aspect+]         ; a thing written: what a role commit says of keys and earlier ones, and the thing's aspects, each its seven items in turn
-Role      := [[commit_id*], [key_id*], [commit_id*], [actor*]]   ; its basis; the keys it supersedes; what it holds beside its basis; the actors whose revoke in it says retain
+Role      := [[commit_id*], [commit_id*], [key_id*], [commit_id*], [actor*]]   ; its basis; what its words are against; the keys it supersedes; what it holds beside its basis; the actors whose revoke in it says retain
 Aspect    := ak, lo, hi, by, expires, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, ts, source]
-CommitBlobPlaintext := [Header, sig, [Section*]]
+CommitBlobPlaintext := [Header, [sig+], Opt(bytes), [Section*]]   ; the bytes: its maker, sealed
 Section   := [[ai+], Opt(key_id), nonce, ciphertext]
-Contents  := [Part*]                       ; where `path` is a Split: [[Part*], [PathKey*]]
 Part      := [ai, delta]
-PathKey   := [index, bytes]                ; a thing's place among the things written, its path key
+OpenedCommit := [Header, [sig+], Opt(bytes), [Part*]]
+Maker     := [actor, [key_id+], [sig+], Opt(bytes)]               ; the bytes: the next maker in, sealed
 ```
 
 ### Header fields
 By position. A header breaking a rule given here is bad input, as is one with a fault of spec/commits.md §4 Header faults.
 
 0. `version`: uint, the format version (1).
-1. `author`: the thing the commit is signed as (spec/commits.md §1) and the key that signs it: the thing's tid alone where the key actor is the one its creation record names (§3), else `[tid, its ID]` (which form is valid: spec/permissions.md §1.2 Signed as).
-2. `path`: the path the commit states for each thing it writes (spec/permissions.md §1.4 Path) and its one purge author (spec/history.md §2 Purge author). Which form a writer uses: spec/commits.md §1 One path. It is always inline.
-   - A **`Path`** is `[i, A1, …, Ak]`, then `marks` or nothing: the purge-author index i, a uint ≤ k (0 names the author, j the thing Aj), then the listed things in order, 0 ≤ k ≤ `MAX_PATH_THINGS`, no tid twice and none equal to the author. The empty path naming the author is `[0]`.
-     - A thing T is written along A1..Ak−1 where T is Ak (the path ending at T), otherwise along A1..Ak, one hop past Ak. The **things of the path** for T are [the author, the things it is written along, T]; hop j joins the j-th of them and the next, counting from 0.
-     - `marks` stands only where a hop is marked direct (spec/permissions.md §1.4 Direct mark): a byte string of 1 to 9 bytes, bit j (byte j div 8, bit j mod 8, least significant first) marking hop j, of each thing written along the `Path`; its last byte nonzero, no bit above k set (hop k is the hop past Ak).
-   - A **`Split`** is the purge author (`[]` the author, else `[tid]`, not the author), then one entry per distinct tid `aspects` names, in that order (their number is checked once `aspects` resolves). It has at least two entries, no two with one commitment, and never stands on a role commit.
-     - Thing T's entry (spec/crypto.md §4 Path entry) is the 32-byte commitment to T's **path key**, then XChaCha20-Poly1305, nonce 24 zero bytes, empty AD, under that key, of T's padded path list.
-     - The path list is the canonical `[tid*]` of the things T is written along (T itself listed last where it is the purge author), followed inside that list by its `marks` as a `Path`'s where a hop of T's path is marked (hop j of T's path).
-     - It is padded with zero bytes to the length of the canonical `[tid*, marks]` of the smallest class c of 4, 16 and `MAX_PATH_THINGS` things at or above its count of tids, `marks` there of ⌈(c + 1)/8⌉ bytes: an entry is 155, 469 or 1724 bytes, and no other length.
-     - An entry that does not open to such a list is no header fault: spec/commits.md §4 Path entries.
+1. `author`: the actor whose commit it is (spec/actors.md §4).
+2. `[key_id+]`: the keys of it that sign (§1 Signed).
 3. `kind`: 0 content, 1 role, 2 snapshot (spec/commits.md §2).
 4. `ts` (spec/crdt.md §2.2).
 5. `form`: 0 commit form, or `[1, nonce]` session form with the session's 16-byte nonce (spec/commits.md §3).
 6. `aspects`: `[ThingParts+]`, one per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's **parts** are all their aspects in turn, one part each.
-   - A role commit writes one thing, and only its list has a `Role`: its **basis** (spec/commits.md §2), empty for the thing's first commit; the keys of the thing its new key supersedes (spec/keys.md §1), empty where it writes no record without a `base`; the role commits it holds beside its basis (spec/commits.md §2 Held beside), none of them in the basis; and the actors whose revoke in it says retain (spec/permissions.md §2.2), as `roles.0` keys them. Each list is ascending (the actors by canonical bytes), distinct.
+   - A role commit writes one thing, and only its list has a `Role`: its **basis** (spec/commits.md §2), empty for the thing's first commit; the lowerings and successions its words are against (spec/actors.md §5); the keys of the thing its new key supersedes (spec/keys.md §1), empty where it writes no record without a `base`; the role commits it holds beside its basis (spec/commits.md §2 Held beside), none of them in the basis; and the actors whose revoke in it says retain (spec/permissions.md §2.2). Each list is ascending, distinct.
    - `ak`: text (spec/data-model.md §2), at most `MAX_AK_BYTES`.
    - `lo`, `hi`: the counter range, `lo = hi = 0` for kind 2, else `1 <= lo < hi`.
    - `by`: the purge-by (spec/history.md §2), plus 4 where the delta is purged on replace (spec/history.md §3).
@@ -119,27 +108,34 @@ By position. A header breaking a rule given here is bad input, as is one with a 
    - `replaces`: the fire the delta claims to replace and that fire's `floor`, left out where it is 0 (spec/history.md §7 Signals; where it may stand: spec/commits.md §2 Markers and kinds).
 7. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1): 31 bytes, a session, or 32, a commit-form commit's ID.
 8. `undoes`: `Opt(commit_id)` (spec/history.md §14).
-9. `blind`: 16 random bytes (spec/crypto.md §4 Path entry).
-10. `list`: `Opt(commit_list)`, the list of the commit's lowerings made as explicit writes, or of its vouch (spec/validity.md §1.7 Words), a value of the core schema's `commit_list` type (spec/data-model.md §9), exactly `{0: set<32-byte commit ID>}`.
-11. `ephemeral`: `Opt(uint)`, the ephemeral marker (spec/commits.md §2): 0 an ephemeral commit, 1 a relay-only one.
+9. `list`: `Opt(commit_list)`, the list of the commit's lowerings made as explicit writes, or of its vouch (spec/validity.md §1.7), a value of the core schema's `commit_list` type (spec/data-model.md §9), exactly `{0: set<32-byte commit ID>}`.
+10. `ephemeral`: `Opt(uint)`, the ephemeral marker (spec/commits.md §2): 0 an ephemeral commit, 1 a relay-only one.
     - Either has `kind` 2 and `form` 0, or `kind` 0; no `purge`, no list by link, no `created.0` aspect; and every aspect's purge-by is `writer`.
     - A relay-only commit is of `kind` 2, with no `undoes` and no aspect with an `expires`; a delta of it linking a page is bad input.
+11. `maker`: `Opt(hash)`, BLAKE3 of the bytes of its maker as they stand beside the signatures (Maker, below); none where there are none.
 12. `flags`: uint, present only when nonzero, always last. Bit 0, own cover: its writer's own cover at a lowering (spec/validity.md §1.7 Own cover), only with `kind` 2 and no `ephemeral`. Other bits are reserved and MUST be zero.
 
-- **Inline or link**: `aspects`, `purge` and `list` are each inline iff their canonical encoding is at most `CHUNK_THRESHOLD` bytes. Otherwise the position holds a LINK value (`Opt(LINK)` for `list`) to a chunk tree (§6) of that encoding, of at most `MAX_LIST_BYTES`. Its content hashes are keyed by the header's **list key** `kdf("header list", dedup secret of the header's author, skeleton)`, the skeleton being the header's canonical bytes with each position that goes by link holding `[]`. A decoder rejects an inline list above the threshold and a link to one at or below it.
-- **Commit ID** = BLAKE3(canonical bytes of `Header`). The signature `sig` is by the key actor `author` names, under `"osis v1 commit"` over the commit ID.
+- **Inline or link**: `aspects`, `purge` and `list` are each inline iff their canonical encoding is at most `CHUNK_THRESHOLD` bytes. Otherwise the position holds a LINK value (`Opt(LINK)` for `list`) to a chunk tree (§6) of that encoding, of at most `MAX_LIST_BYTES`. Its content hashes are keyed by the header's **list key** `kdf("header list", dedup secret of the header's author, skeleton)`, the **skeleton** being the header's canonical bytes with each position that goes by link holding `[]`. A decoder rejects an inline list above the threshold and a link to one at or below it.
+- **Commit ID** = BLAKE3(canonical bytes of `Header`), and the digest of its signatures under `"osis v1 commit"`.
+
+### Maker
+Who wrote a commit, one step in at a time (spec/actors.md §6, spec/commits.md §1 Maker).
+- Its **maker digest** D is BLAKE3 of canonical `[S, [hash*]]`: S the skeleton with `maker` holding `[]` too, and per list that goes by link, in the order of the header's positions, the BLAKE3 of its canonical encoding. It is known once the lists are resolved.
+- A `Maker` names the actor by which the writer has its role on the thing behind the author, or behind the actor of the `Maker` it stands in. Its signatures are under `"osis v1 commit maker"`, digest BLAKE3(canonical `[D, actor, [key_id+]]`).
+- Its canonical bytes P are sealed as `nonce (16) || AEAD` under a read key of that thing (spec/crypto.md §4 Maker), the plaintext `P || 0x80 || 0x00*` of the least power of two in length that holds it. Any other padding is bad input. It is made from the innermost out.
+- One that does not open to a `Maker`, or whose signatures do not verify, is by nobody (spec/actors.md §6), and no fault of the commit.
 
 ### Commit blobs
-A commit blob's plaintext is `CommitBlobPlaintext`: the header, its signature and the commit's deltas that end at one time (spec/sync-judgement.md §1 Bodies). Its class and expiry: §5.
+A commit blob's plaintext is `CommitBlobPlaintext`: the header, its signatures and maker, and the commit's deltas that end at one time (spec/sync-judgement.md §1 Bodies). Its class and expiry: §5.
 - A **`Section`** holds the parts of one thing (spec/crypto.md §4 Section):
   - `[ai+]`: the indices of its parts, ascending, distinct;
   - `Opt(key_id)`: the ID of the thing's read key it is sealed under, none where it is sealed under the blob key (a copy's section and a role commit's; a section without one in any other blob is bad input);
   - `nonce`: 16 random bytes;
-  - `ciphertext`: XChaCha20-Poly1305 of the canonical `Contents` under the section key, nonce 24 zero bytes, AD = the commit ID.
+  - `ciphertext`: XChaCha20-Poly1305 of the canonical `[Part*]` under the section key, nonce 24 zero bytes, AD = the commit ID.
 
   Sections are sorted by their first `ai`; a part in two sections is bad input; zero sections is allowed (every delta purged).
-- A **`Part`** holds one delta: `ai` its index among the header's parts, `delta` the embedded `Delta` or `Snapshot` array (spec/crdt.md §3.2, §8) whose canonical bytes hash to that part's `hash`. A section's parts are sorted by `ai`, distinct, and are exactly those it lists. A plaintext that is no canonical `Contents`, or whose parts are others, is bad input.
-- Where `path` is a `Split`, every encryption of parts (a section, a copy's section, each re-encryption under a later key) has the plaintext `[[Part*], [PathKey*]]`, the second list, ascending by index, distinct, holding the path key of each thing whose parts it holds and no other. A section carrying a path key its entry does not commit to, or the key of a thing none of its parts is on, holds no part of the commit; the latter is read once the aspect list is resolved.
+- A **`Part`** holds one delta: `ai` its index among the header's parts, `delta` the embedded `Delta` or `Snapshot` array (spec/crdt.md §3.2, §8) whose canonical bytes hash to that part's `hash`. A section's parts are sorted by `ai`, distinct, and are exactly those it lists. A plaintext that is no canonical `[Part*]`, or whose parts are others, is bad input.
+- An **`OpenedCommit`** is a commit with its parts in the clear, carried inside something sealed (§7 `succession.0`).
 
 ## 5. Blob framing
 A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixed byte layout:
@@ -183,37 +179,39 @@ The pages of an element array, field map or root table (spec/crdt.md §8).
   - A link page holds at most 512 links, and at least two unless it is the last of its level (reached by the last link of every list above it) and some list above it holds more than one.
   - Every leaf page lies at one depth, below every link page.
 
-## 7. Key records and seals
+## 7. Keys and seals
 - A payload sealed to a public key (spec/crypto.md §1) is `ct_x (32) || ct_m (1088) || AEAD_K(nonce 24 zero bytes, AD, payload)`, held in a `sealed` value (§3).
-- **`keys.0`** (spec/keys.md §1): `struct { records 0: map<key_id, key_record>, sealed_to 1: map<seal_id, set<key_id>>, carries 2: map<key_id, set<key_id>> }`, `key_id` a 32-byte blob, `seal_id = struct { key 0: key_id, actor 1: any }`, `actor` as `roles.0` keys it (spec/data-model.md §9):
-  - `key_record = struct { suite 0: int, n 1: int, check 2: blob, kem 3: kem_key, floor 4: int, base 5: option<key_id> }`. `n` ≥ 1, `floor` ≤ `n`, `check` 32 bytes, `kem` valid (spec/crypto.md §1), a record with a `base` has `n` 1 and floor 0, and a part has at most one record without; else bad input.
-  - `sealed_to`: per key sealed to a thing actor, the keys of that actor it is sealed to; empty, in a part writing a record without a `base`, for an actor that record's key leaves out as closed (spec/keys.md §6), to which nothing is sealed there.
+- A **seal** of a 32-byte secret, which `key_id` names of `of`, to keys k1 < … < kn of an actor: the secret sealed to the `kem` of kn, that `sealed` value's canonical bytes to that of the next lower, and so on to k1. The AD of each is canonical `[of, key_id, actor, [k1, …, kn]]`.
+- **`keys.0`** (spec/keys.md §1): `struct { records 0: map<key_id, key_record>, sealed_to 1: map<seal_id, set<actor's key_id>>, carries 2: map<key_id, set<key_id>> }`, `key_id` a 32-byte blob, `seal_id = struct { key 0: key_id, actor 1: weak }`:
+  - `key_record = struct { suite 0: int, n 1: int, check 2: blob, floor 3: int, base 4: option<actor's key_id> }`. `n` ≥ 1, `floor` ≤ `n`, `check` 32 bytes, a record with a `base` has `n` 1 and floor 0, and a part has at most one record without; else bad input.
+  - `sealed_to`: per seal but the public's, the keys of its actor it is sealed to.
   - `carries`: per key, the keys whose secrets the part's history entry at it holds.
 - **Key ID**: BLAKE3(check || rest), `rest` the BLAKE3 of canonical `[tid, key_record]`; of a derived key, recorded or not, of canonical `[tid, base]`.
 - **`secrets.0`** (spec/keys.md §3, §7): `struct { seals 0: map<seal_id, any>, history 1: map<key_id, history_entry> }`.
-  - An entry of `seals` seals the 32-byte read key, under AD = canonical `[tid, key_id, actor, [key_id*]]`, the list the keys `sealed_to` names for it, ascending (none for a key actor), by its actor:
-    - to a key actor: a `sealed` of it to the actor's `kem`;
-    - to a thing actor: the key sealed to the `kem` of the greatest key named in `sealed_to`, that `sealed` value's canonical bytes to the next lower one's, and so on to the least;
-    - to the public: the read key itself, a 32-byte byte string.
+  - An entry of `seals` is a seal of the read key, `of` the thing, to the keys `sealed_to` names for it; or, to the public, the read key itself, a 32-byte byte string.
   - `history_entry = struct { nonce 0: blob, roles 1: set<key_id>, sealed 2: blob }`, `nonce` 16 random bytes. `sealed` is XChaCha20-Poly1305 under `kdf("history", k, nonce)`, AEAD nonce 24 zero bytes, AD canonical `[tid, key_id]`, of `rest || secret`, 64 bytes, per key the part's `carries` names there, ascending by ID, then `rest || roles secret` per key `roles` names, ascending. One whose check and rest do not hash to the key's ID is no such key.
-  - A part with a key sealed to a thing actor and no `sealed_to` for it, or a `sealed_to` that is not empty and no such seal in a role commit not stripped of its `secrets.0`, is bad input.
+  - A part with a seal to an actor and no `sealed_to` for it, with an empty `sealed_to`, or with a `sealed_to` and no such seal in a role commit not stripped of its `secrets.0`, is bad input.
+- **`actor.0`**, **`seeds.0`** (spec/keys.md §8): `map<key_id, blob>`, by read key of the thing, hidden values (spec/crypto.md §4 Hidden value) of canonical bytes:
+  - in `actor.0`, `set<weak>`: actors of the thing;
+  - in `seeds.0`, `seeds = struct { seals 0: map<seed_id, seed_seal>, earlier 1: map<seed_name, blob> }`, `seed_id = struct { of 0: weak, key 1: actor's key_id, to 2: weak }`, `seed_seal = struct { keys 0: set<actor's key_id>, sealed 1: sealed }`, `seed_name = struct { of 0: weak, key 1: actor's key_id }`. A seal is of the seed of key `key` of actor `of`, to the keys `keys` of actor `to`; `earlier` holds seeds themselves, 32 bytes.
+- **`succession.0`** (spec/actors.md §2): `struct { admin 0: option<actor_key>, write 1: option<actor_key>, read 2: option<actor_key>, told 3: option<blob> }`. What it gives: with `admin`, a whole set, as a `key_set`'s; with `write` and no `admin`, those for write and read, `read` left out being that for write; with neither, none. `read` alone, or one key twice, is bad input.
+  - `told` is what those behind the actor alone open (spec/crypto.md §4 Told): `nonce (16) || AEAD`, padded as a maker (§4 Maker), of canonical `succession_told = struct { seeds 0: seeds, commits 1: list<blob> }`: the new seeds as sealed on the thing behind the actor, and the role commits there that made the succession due, each an `OpenedCommit` (§4).
 - `suite` fields and suite bytes are 1, the only suite.
 
 ## 8. Units
-- **Unit** name (spec/sync.md §1): 33 bytes, a kind byte (0 thing unit, 1 kept unit, 2 permissions unit) then the thing's **address** `kdf("address", tid)`. Every message naming a unit names it so.
+- **Unit** name (spec/sync.md §1): 33 bytes, a kind byte (0 thing unit, 1 kept unit, 2 key unit) then the thing's **address** `kdf("address", tid)`. Every message naming a unit names it so.
 
 ## 9. Stamps and deletes
-- `author` and `path` are as a header's fields 1 and 2 (§4), the path a `Path` of purge-author index 0, to the unit's thing.
-- `stamp := [author, path, sig]`, `sig` under `"osis v1 stamp"`, digest BLAKE3(canonical `[unit, blob_id, wrap, author, path]`).
-- `delete := [author, path, sig]`, `sig` under `"osis v1 delete"`, digest BLAKE3(canonical `[unit, to, blob_id, Opt(salt), author, path]`), `to` the digest of a connection proof the sender would make on the connection it goes on (§11.2 Prove).
+- `stamp := [actor, [key_id+], [sig+]]` (§1 Signed), under `"osis v1 stamp"`, digest BLAKE3(canonical `[unit, blob_id, wrap, actor, [key_id+]]`).
+- `delete := [actor, [key_id+], [sig+]]`, under `"osis v1 delete"`, digest BLAKE3(canonical `[unit, to, blob_id, Opt(salt), actor, [key_id+]]`), `to` the digest of a connection proof the sender would make as that actor on the connection it goes on (§11.2 Prove).
 
 ## 10. Links
 ```
-Link := [1, seed, target, k, [peer*], Opt(until), single_use]
+Link := [1, seed, target, [peer*], Opt(until), single_use]
        | [2, target, [peer*]]
 peer := [dialable, [url*]]
 ```
-- A **link** (format 1, spec/links.md §1): the 32-byte seed of L, the target tid, K's tid, the nodes to dial for first contact, the end date in wall ms, and single use, a bool. A **locator** (format 2, spec/links.md §5): the target and the nodes to dial.
+- A **link** (format 1, spec/links.md §1): the 32-byte seed of its actor L, the target tid, the nodes to dial for first contact, the end date in wall ms, and single use, a bool. L's creation record holds one key, from the seed, for every level, and the nonce `kdf("link nonce", seed)`. A **locator** (format 2, spec/links.md §5): the target and the nodes to dial.
 - A `peer` is a node's 32-byte `dialable` key and the transport `url`s it is dialed at (as `dial.0` gives them, spec/data-model.md §9). First comes the sharer node, its key with one `peer://` URL of its relays (spec/sync-transport.md §3) in order, those that would take the URL past 256 bytes left out; with no relay, `peer://`. Then come the sharer node's configured addresses (spec/sync-opens.md §1) of another key, in order, each its key with its URL, while there is room.
 - At most 4 peers, 4 URLs per peer, 256 bytes per URL.
 - Text form: `osis://link/` followed by the unpadded base64url of the canonical bytes.
@@ -256,7 +254,7 @@ Ended     [53, 0, address, [CommitBlobPlaintext+], [creation*], [[uint, bytes]*]
 Show      [54, 0, address, [CommitBlobPlaintext+], [creation*], [[uint, bytes]*]]
 Want      [47, id, max_reply, [[unit, [[commit_id, Opt(T)]+]]+]] -> Wanted [48, id, [[commit_id, Opt([blob, wrap, Opt(stamp)])]*]]
 
-proof  := [key, sig, Opt(creation)]
+proof  := [actor, [key_id+], [sig+], Opt(creation)]
 join   := [unit, Opt(cursor)]
 at     := [incarnation, count]
 named  := [unit, class]
@@ -267,14 +265,14 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
 Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-streams.md §1 Reply bound, and for the client port below.
 
 - **Shared-set request ids**: either side sets the top bit in the id of a NoRecord (its id is `2^31`), Pull, Fetch or Want, and leaves it clear in every other request's. So an Error, FetchReply or Wanted with such an id answers such a request.
-- **Prove**, **Proved** (spec/sync-opens.md §2): a `proof` proves key actor `key` (its `actor_keys`), which made `sig`, under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key.
-  - `creation`, in at most one proof of a message, is the creation record of the sender's node root, whose field 1 is `key` (§3), else the proof is malformed. A message breaking a cap is refused whole.
+- **Prove**, **Proved** (spec/sync-opens.md §2): a `proof` proves its actor (§1 Signed), under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key, actor, [key_id+]]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key.
+  - `creation`, in at most one proof of a message, is the creation record of its actor, else the proof is malformed. A message breaking a cap is refused whole.
   - The Proved that answers a connection's first Prove, the dialer's, carries the listener's proofs, possibly none; any other carries none. A listener's Prove before it answered the dialer's is refused.
 - **Resume**, **Resumed**, **NoRecord** (spec/sync-opens.md §5): `nonce` 32 random bytes, each side's own; `tag` 32 bytes, in Resume one per record listed, as many as fit, and in Resumed that of a listed record the listener holds, if any. `at` is the latest position of that record the sender of the message was given by the other side, none where it was given none. A position's `incarnation` is 16 bytes (Record position).
 - **Units** (spec/sync-opens.md §4):
   - `kind`: 0 size (no units; `n` the number of units the sender may name as reader or store), 1 list (a page of the sender's list), 2 name (units the sender names, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names too, each with its class; a thing it wants by its thing unit's name, whichever unit of it the page names).
   - `n` is 0 in a list, name or answer; `round`, in a size or a list the round (from 1), is 0 in every other kind; `more` is true on every page of a list but the last, and false otherwise.
-  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 open (a permissions unit only), 255 gone (in a name page only).
+  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 open (a key unit only), 255 gone (in a name page only).
   - `at`, in a list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §5 Record position), none from a side keeping no record for the connection.
 - **Pull**, **PullReply**, **Stream**, **Applied** (spec/sync-streams.md §4 Reading, Pushes, Bodies, Reports): a `cursor` (here and in `join`) is at most 256 opaque bytes the answering node sealed (spec/sync-streams.md §3 Cursor). `inline_limit` is a uint, `follow`, `ephemeral`, `whole`, `trimmed`, `more`, `report` bools. A Stream's `seq` is 0 where it has no cursor; such a one carries only a relay-only entry (spec/sync-compaction.md §2) or Full and Refused events, and its `report` is false.
 - **Events** (spec/sync-streams.md §3, §4 Full, Refused):
@@ -313,7 +311,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   - A Reply whose message exceeds it is replaced by `[1, 5, max_reply]`.
   - A delivery whose Notify would exceed its Sub's is sent as `[2, source]`, and a Notify still exceeding it as `[1]`.
 - **Subscriptions**: at most `MAX_SUBS` live subscriptions per connection (Error 4 past it).
-- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as the thing its session runs as (spec/sync-transport.md §6 A client's roles). The forms of a read result, path, write op, origin and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, ts, received]` (author: the commit's purge author, spec/history.md §2).
+- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as the thing its session runs as (spec/sync-transport.md §6 A client's roles). The forms of a read result, path, write op, origin and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, ts, received]` (author: the commit's).
 
   | method | row | args -> value |
   |---|---|---|
@@ -326,7 +324,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |
   | 8 | created | `[tid] -> Opt(stamp)` |
   | 9 | changed | `[tid] -> Opt(stamp)` |
-  | 10 | write | `[nonce, acts_as, [ak*], [op*]] -> Opt(commit)`, `acts_as` the thing its paths go through, at most `MAX_WRITE_OPS` ops |
+  | 10 | write | `[nonce, acts_as, [ak*], [op*]] -> Opt(commit)`, `acts_as` the actor whose commit it is, at most `MAX_WRITE_OPS` ops |
   | 11 | undo | `[nonce, scope] -> Opt(commit)`, scope `[0, tid]` or `[1, [[tid, ak]*]]` |
   | 12 | redo | `[nonce, scope] -> Opt(commit)` |
   | 13 | revert | `[nonce, commit id] -> commit` |
@@ -338,20 +336,19 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 19 | settle | `[] -> []`, after every Notify for changes before it |
   | 20 | now | `[] -> wall ms` |
   | 21 | status | `[] -> [connected, [[tid, state, not_taking, [tid*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's thing only the things it may read, `connected` the connections with one of them open |
-  | 22 | actors | `[tid] -> [[actor, kind, role, [through*]]*]`, kind 0 thing, 1 node root, 2 the thing of a link to the thing it holds the role on, 3 key actor, 4 the public, 5 a thing whose creation is not held; nothing behind an actor the session's thing may not read, a link's thing on its target excepted |
-  | 23 | locator | `[tid] -> link text`; main only |
+    | 23 | locator | `[tid] -> link text`; main only |
   | 25 | holds | `[thing, tid] -> bool`: `thing`'s `holds.0` holds a strong to `tid`; false for a thing the session's thing may not read |
   | 26 | retained copies | `[] -> [tid*]`: the things retained after a revoke (spec/keys.md §13 Retain); for a client's thing those it reads |
   | 28 | drop retained copy | `[tid] -> []`; main only |
-  | 30 | grant | `[target, [actor, Opt(actor_keys)], role, opts] -> []`, the keys (§3) of a key actor not known at the node, opts `[may_grant, reads]`, reads 0 as kept, 1 from now, 2 all; main only |
+  | 30 | grant | `[target, actor, role, opts] -> []`, opts `[may_grant, reads]`, reads 0 as kept, 1 from now, 2 all; main only |
   | 31 | set role | `[target, actor, Opt(role), opts] -> []`, opts `[Opt(retain_copy), leave_adminless]`; main only |
   | 32 | leave | `[actor, target, opts] -> []`, opts as row 31; a client's session only for `actor` its client's thing (else code 3) |
-  | 35 | set actor | `[tid, bool] -> []`: makes the thing an actor, or none; main only |
+  | 35 | make actor | `[tid] -> actor`: gives the thing an actor; main only |
   | 37 | links | `[] -> [[link, target, role, Opt(until), single_use]*]`, link the link's thing; main only |
   | 38 | end link | `[link] -> []`; main only |
   | 39 | publish dial on | `[[tid*]] -> []`; main only |
   | 40 | rotate peer address | `[] -> []`; main only |
-  | 41 | forks | `[] -> [[fork*], left out]`, a fork its takings (spec/validity.md §5.2), each `[commit id, thing, author, Opt(actor lowered), stands, [[actor, role]*]]`, no actor for a close, the last list who would hold a grant on the thing were it chosen; main only |
+  | 41 | forks | `[] -> [[fork*], left out]`, a fork its takings (spec/validity.md §5.2), each `[commit id, thing, author, Opt(actor lowered), stands, [[actor, role]*]]`, no actor for a succession, `thing` then the actor whose keys it replaces, the last list who would hold a grant on the thing were it chosen; main only |
   | 42 | choose side | `[commit id, Opt(actor lowered)] -> []`, a taking of a fork; main only |
   | 43 | add client | `[admin, Opt(until)] -> [thing, secret]`; main only |
   | 44 | clients | `[] -> [[thing, Opt(until)]*]`; main only |
@@ -393,7 +390,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 14 | closed: the node closed while the call was in hand | `[]` |
   | 15 | in use: the node's store is open elsewhere | `[]` |
   | 16 | leaves no admin: the write would leave a thing that had an admin grant with none, and its call's `leave_adminless` is not set (notes/api.md, The last admin) | `[tid]` |
-  | 17 | not actor: a grant, or a thing's minting as admin, names a thing that is no actor | `[tid]` |
+  | 17 | not actor: a grant, or a thing's minting as admin, names a tid that is no actor | `[tid]` |
   | 18 | pending: the node holds the thing pending on a fork (spec/validity.md §5.4) | `[tid]` |
   | 19 | no store: none is where one was to be opened | `[]` |
 

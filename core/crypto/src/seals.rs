@@ -1,11 +1,11 @@
 //! Seals of read keys and of actors' seeds (spec/keys.md §3, §9, spec/wire.md §7), and what is encrypted under a
-//! read key of a thing beside its content: history entries, hidden values, who made a commit. What a seal names and
+//! read key of a thing beside its content: history entries, hidden values, padded parts. What a seal names and
 //! which keys an entry carries are osis-keys'; this module seals and opens the bytes.
 
 use crate::aead::{self, TAG_LEN, ZERO_NONCE};
 use crate::kdf::{self, kdf};
 use crate::{Error, KemPublicKey, KemSecret, Secret32, open_sealed, seal};
-use osis_base::{ActorKeyId, CommitId, KeyId, Limits, Tid, Value, decode, encode};
+use osis_base::{ActorKeyId, KeyId, Limits, Tid, Value, decode, encode};
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
@@ -133,8 +133,8 @@ pub fn open_history(thing: &Tid, id: &KeyId, key: &Secret32, nonce: &[u8; HISTOR
     Ok(pairs.iter().map(|[rest, s]| (*rest, Secret32::from_bytes(*s))).collect())
 }
 
-/// Bytes a hidden value and who made a commit take beside their plaintext: the nonce and the tag.
-pub const MAKER_OVERHEAD: usize = HISTORY_NONCE_LEN + TAG_LEN;
+/// Bytes `nonce || AEAD` takes beside its plaintext.
+const UNDER_OVERHEAD: usize = HISTORY_NONCE_LEN + TAG_LEN;
 
 /// `nonce || AEAD` under a key of its own, `kdf(purpose, key, nonce)`.
 fn seal_under(purpose: &str, key: &Secret32, ad: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
@@ -144,9 +144,36 @@ fn seal_under(purpose: &str, key: &Secret32, ad: &[u8], plaintext: &[u8], rng: &
     Ok(out)
 }
 
-fn open_under(purpose: &str, key: &Secret32, ad: &[u8], sealed: &[u8]) -> Result<Vec<u8>, Error> {
+fn open_under(purpose: &str, key: &Secret32, ad: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
     let (nonce, ct) = sealed.split_at_checked(HISTORY_NONCE_LEN).ok_or(Error::Malformed("no nonce"))?;
-    aead::open(kdf(purpose, key.expose(), nonce).expose(), &ZERO_NONCE, ad, ct)
+    aead::open(kdf(purpose, key.expose(), nonce).expose(), &ZERO_NONCE, ad, ct).map(Zeroizing::new)
+}
+
+/// Bytes of a sealed part that shows strangers its size alone, of a plaintext of `len` bytes (spec/crypto.md §4 Maker,
+/// Told): padded to a power of two.
+pub fn padded_len(len: usize) -> usize {
+    len.saturating_add(1).checked_next_power_of_two().unwrap_or(usize::MAX).saturating_add(UNDER_OVERHEAD)
+}
+
+/// A padded part: what those with a read key of one thing learn of a commit on another. Nothing names the key, so a reader
+/// tries those it holds.
+fn seal_padded(purpose: &str, key: &Secret32, ad: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+    let mut padded = Zeroizing::new(Vec::with_capacity(plaintext.len().saturating_add(1).checked_next_power_of_two().ok_or(Error::TooLarge)?));
+    padded.extend_from_slice(plaintext);
+    padded.push(0x80);
+    let len = padded.len().next_power_of_two();
+    padded.resize(len, 0);
+    seal_under(purpose, key, ad, &padded, rng)
+}
+
+fn open_padded(purpose: &str, key: &Secret32, ad: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut b = open_under(purpose, key, ad, sealed)?;
+    let end = b.iter().rposition(|x| *x != 0).ok_or(Error::BadPadding)?;
+    if b.get(end) != Some(&0x80) || b.len() != (end + 1).next_power_of_two() {
+        return Err(Error::BadPadding);
+    }
+    b.truncate(end);
+    Ok(b)
 }
 
 /// A value of aspect `ak` of `thing` that its readers alone see, under read key `key`, named `id` (spec/crypto.md §4
@@ -156,21 +183,30 @@ pub fn seal_hidden(thing: &Tid, ak: &str, id: &KeyId, key: &Secret32, plaintext:
 }
 
 pub fn open_hidden(thing: &Tid, ak: &str, id: &KeyId, key: &Secret32, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-    open_under(kdf::HIDDEN, key, &hidden_ad(thing, ak, id), sealed).map(Zeroizing::new)
+    open_under(kdf::HIDDEN, key, &hidden_ad(thing, ak, id), sealed)
 }
 
 fn hidden_ad(thing: &Tid, ak: &str, id: &KeyId) -> Vec<u8> {
     encode(&Value::List(vec![Value::bytes(thing.as_bytes()), Value::Str(ak.into()), Value::bytes(&id.0)]))
 }
 
-/// Who made commit `commit`, under a read key of the thing behind its author, which nothing names (spec/crypto.md §4
-/// Maker): a reader tries those it holds.
-pub fn seal_maker(commit: &CommitId, key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
-    seal_under(kdf::MAKER, key, &commit.0, plaintext, rng)
+/// Who made a commit, under a read key of the thing behind its author (spec/crypto.md §4 Maker). `of`: the hash its
+/// makers sign (spec/wire.md §4).
+pub fn seal_maker(of: &[u8; 32], key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+    seal_padded(kdf::MAKER, key, of, plaintext, rng)
 }
 
-pub fn open_maker(commit: &CommitId, key: &Secret32, sealed: &[u8]) -> Result<Vec<u8>, Error> {
-    open_under(kdf::MAKER, key, &commit.0, sealed)
+pub fn open_maker(of: &[u8; 32], key: &Secret32, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    open_padded(kdf::MAKER, key, of, sealed)
+}
+
+/// What a succession of `actor` tells those behind it, under a read key of their thing (spec/crypto.md §4 Told).
+pub fn seal_told(actor: &Tid, key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+    seal_padded(kdf::TOLD, key, actor.as_bytes(), plaintext, rng)
+}
+
+pub fn open_told(actor: &Tid, key: &Secret32, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    open_padded(kdf::TOLD, key, actor.as_bytes(), sealed)
 }
 
 #[cfg(test)]
@@ -226,20 +262,30 @@ mod tests {
         assert_eq!(open_public_seal(&public_seal(&sec(7))), Ok(sec(7)));
     }
 
-    // spec/crypto.md §4: a hidden value opens in its place alone, and who made a commit for that commit
+    // spec/crypto.md §4: a hidden value opens in its place alone, a padded part for its commit or actor alone
     #[test]
-    fn hidden_values_and_makers() {
+    fn hidden_values_and_padded_parts() {
         let mut rng = SeededRng::from_u64(0);
         let v = seal_hidden(&THING, "seeds.0", &KEY, &sec(1), b"x", &mut rng).unwrap();
         assert_eq!(open_hidden(&THING, "seeds.0", &KEY, &sec(1), &v).unwrap()[..], *b"x");
         for (t, ak, k, s) in [(M, "seeds.0", KEY, 1), (THING, "actor.0", KEY, 1), (THING, "seeds.0", KeyId([8; 32]), 1), (THING, "seeds.0", KEY, 2)] {
             assert_eq!(open_hidden(&t, ak, &k, &sec(s), &v), Err(Error::Decrypt));
         }
-        let (c, d) = (CommitId([1; 32]), CommitId([2; 32]));
-        let m = seal_maker(&c, &sec(1), b"x", &mut rng).unwrap();
-        assert_eq!((m.len(), open_maker(&c, &sec(1), &m)), (1 + MAKER_OVERHEAD, Ok(b"x".to_vec())));
-        assert_eq!((open_maker(&d, &sec(1), &m), open_maker(&c, &sec(2), &m)), (Err(Error::Decrypt), Err(Error::Decrypt)));
-        assert_eq!(open_maker(&c, &sec(1), &m[..15]), Err(Error::Malformed("no nonce")));
+        // a padded part shows its size alone, to the power of two
+        for (n, len) in [(0, 1), (1, 2), (3, 4), (4, 8), (4095, 4096), (4096, 8192)] {
+            let m = seal_maker(&[1; 32], &sec(1), &vec![7; n], &mut rng).unwrap();
+            assert_eq!((m.len(), padded_len(n)), (len + UNDER_OVERHEAD, m.len()), "{n}");
+            assert_eq!(open_maker(&[1; 32], &sec(1), &m).unwrap()[..], vec![7; n]);
+            assert_eq!((open_maker(&[2; 32], &sec(1), &m), open_maker(&[1; 32], &sec(2), &m)), (Err(Error::Decrypt), Err(Error::Decrypt)));
+        }
+        assert_eq!(open_maker(&[1; 32], &sec(1), &[0; 15]), Err(Error::Malformed("no nonce")));
+        for padded in [&[0, 0][..], &[7, 0x80, 0, 0, 0, 0, 0, 0], &[7, 1]] {
+            let m = seal_under(kdf::MAKER, &sec(1), &[1; 32], padded, &mut rng).unwrap();
+            assert_eq!(open_maker(&[1; 32], &sec(1), &m), Err(Error::BadPadding));
+        }
+        let t = seal_told(&THING, &sec(1), b"x", &mut rng).unwrap();
+        assert_eq!(open_told(&THING, &sec(1), &t).unwrap()[..], *b"x");
+        assert_eq!(open_told(&M, &sec(1), &t), Err(Error::Decrypt));
     }
 
     // spec/wire.md §7: two entries at one key are under two keys, each bound to its thing and key

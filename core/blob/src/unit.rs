@@ -22,8 +22,8 @@ pub enum UnitKind {
     Thing,
     /// The thing's readable closure as one bag: held by its blind stores.
     Kept,
-    /// The thing's permissions unit, where it is or was an actor (spec/sync-judgement.md §2 Permissions units).
-    Permissions,
+    /// An actor's key unit: its record and successions, open to whoever knows its tid (spec/actors.md §1).
+    Keys,
 }
 
 /// A unit as a node knows it: its thing and kind.
@@ -42,8 +42,8 @@ impl Unit {
         Unit { tid, kind: UnitKind::Kept }
     }
 
-    pub fn permissions(tid: Tid) -> Unit {
-        Unit { tid, kind: UnitKind::Permissions }
+    pub fn keys(tid: Tid) -> Unit {
+        Unit { tid, kind: UnitKind::Keys }
     }
 
     pub fn is_kept(&self) -> bool {
@@ -54,7 +54,7 @@ impl Unit {
         match self.kind {
             UnitKind::Thing => 0,
             UnitKind::Kept => 1,
-            UnitKind::Permissions => 2,
+            UnitKind::Keys => 2,
         }
     }
 
@@ -73,12 +73,12 @@ impl Unit {
         match k {
             [0] => Some(Unit::thing(tid)),
             [1] => Some(Unit::kept(tid)),
-            [2] => Some(Unit::permissions(tid)),
+            [2] => Some(Unit::keys(tid)),
             _ => None,
         }
     }
 
-    /// Its name on the wire: kind byte (0 thing unit, 1 kept unit, 2 permissions unit), then `kdf("address", tid)`.
+    /// Its name on the wire: kind byte (0 thing unit, 1 kept unit, 2 key unit), then `kdf("address", tid)`.
     pub fn name(&self) -> UnitName {
         let mut out = [0; UNIT_NAME_LEN];
         out[0] = self.kind_byte();
@@ -94,7 +94,7 @@ mod tests {
     // a row's unit reads back from exactly its bytes
     #[test]
     fn row_bytes() {
-        for u in [Unit::thing(Tid::from_bytes([1; 24])), Unit::kept(Tid::from_bytes([1; 24])), Unit::permissions(Tid::from_bytes([1; 24]))] {
+        for u in [Unit::thing(Tid::from_bytes([1; 24])), Unit::kept(Tid::from_bytes([1; 24])), Unit::keys(Tid::from_bytes([1; 24]))] {
             assert_eq!(Unit::from_bytes(&u.to_bytes()), Some(u));
         }
         for b in [vec![1; UNIT_LEN - 1], vec![0; UNIT_LEN + 1], vec![3; UNIT_LEN]] {

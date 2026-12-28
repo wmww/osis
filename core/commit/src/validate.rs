@@ -2,8 +2,7 @@
 
 use crate::cbor::strictly_ascending;
 use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, aspect_order, purge_bytes};
-use crate::path::{Path, Paths};
-use crate::retention::{CREATED, KEYS, ROLES, PURGE, SNAPSHOT_PURGE_BY, EPHEMERAL_PURGE_BY, fixed_purge_by};
+use crate::retention::{CREATED, KEYS, PURGE, ROLES, SUCCESSION, VOUCHES, SNAPSHOT_PURGE_BY, EPHEMERAL_PURGE_BY, fixed_purge_by};
 use crate::Error;
 use osis_schema::PurgeBy;
 use osis_schema::core_types::{is_role_aspect, never_compacted};
@@ -32,16 +31,20 @@ impl Header {
                 return Err(Error::Invalid("a revoke said to retain without a grant write"));
             }
         }
-        // one path in the clear for every thing, or the split form: an entry per thing written,
-        // two or more, so never on a role commit (spec/wire.md §4 field 2)
-        match &self.path {
-            Paths::One(p) => {
-                if !self.path_allowed(p) {
-                    return Err(Error::Invalid("a path this commit may not state"));
-                }
+        if self.kind.is_role() {
+            let on_itself = self.aspects.iter().any(|a| a.tid == self.author());
+            let sole = |ak| self.aspects.iter().any(|a| a.ak.as_str() == ak).then_some(self.aspects.len() == 1);
+            // nobody has a role on an actor: its role commits are its record, its successions and its
+            // destruction (spec/actors.md §1)
+            if on_itself && self.aspects.iter().any(|a| ![CREATED, SUCCESSION, PURGE].contains(&a.ak.as_str())) {
+                return Err(Error::Invalid("a role commit of an actor on itself that is no record, succession or destruction"));
             }
-            Paths::Split(s) => {
-                ord(s.entries.len() == self.things().len(), "split path entries other than one per thing written")?;
+            if sole(SUCCESSION).is_some_and(|sole| !sole || !on_itself) {
+                return Err(Error::Invalid("a succession beside another part, or of another actor"));
+            }
+            let speaks = self.list.is_some() && self.role.as_ref().is_some_and(|r| !r.against.is_empty());
+            if sole(VOUCHES).is_some_and(|sole| !sole || !speaks) {
+                return Err(Error::Invalid("a vouch beside another part, or with no list or nothing it is against"));
             }
         }
 
@@ -144,12 +147,5 @@ impl Header {
             }
         }
         Ok(())
-    }
-
-    /// Whether it may state `p` for a thing it writes.
-    pub fn path_allowed(&self, p: &Path) -> bool {
-        // Interim (issues/stated-path-certificates.md): a role commit's index names its author, until its purge
-        // author is indexed along stated paths
-        self.kind != Kind::Role || p.purge == 0
     }
 }

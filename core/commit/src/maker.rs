@@ -1,0 +1,81 @@
+//! Who made a commit, one step at a time (spec/wire.md §4 Maker, spec/actors.md §6): beside its author's signatures, those of
+//! the actor its writer has its role by on the thing behind the author, sealed for the readers of that thing; and so on in.
+
+use crate::Error;
+use crate::cbor::item;
+use crate::header::{LIMITS, read_by};
+use osis_base::cbor::{Item, put_array, put_bytes};
+use osis_base::{ActorKey, SignedBy};
+use osis_crypto::{CryptoRng, Domain, ReadKey, Signatures, Signer};
+
+/// One step in from a commit's author, or from the step before.
+#[derive(Clone, Copy, Debug)]
+pub struct Behind<'a> {
+    /// The newest current read key of the thing behind the actor of the step before.
+    pub key: &'a ReadKey,
+    /// The actor by which the writer has its role there.
+    pub by: &'a Signer,
+}
+
+/// A step opened. Who signed is not checked yet (`verify`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Maker {
+    pub by: SignedBy,
+    signatures: Signatures,
+    /// The next step in, sealed under a read key of the thing behind `by`'s actor; none where it has none.
+    pub inner: Option<Vec<u8>>,
+}
+
+/// What a maker signs of a commit of `Header::maker_digest` `of`: BLAKE3 of `[of, actor, [key_id+]]`.
+fn signs(of: &[u8; 32], by: &SignedBy) -> [u8; 32] {
+    let mut out = Vec::new();
+    put_array(&mut out, 3);
+    put_bytes(&mut out, of);
+    put_by(&mut out, by);
+    osis_base::hash::hash(&out)
+}
+
+/// `actor, [key_id+]`.
+fn put_by(out: &mut Vec<u8>, by: &SignedBy) {
+    put_bytes(out, by.actor.as_bytes());
+    put_array(out, by.keys().len());
+    by.keys().iter().for_each(|k| put_bytes(out, &k.0));
+}
+
+/// The steps `behind` the author, the outermost first, sealed from the innermost out.
+pub(crate) fn seal(of: &[u8; 32], behind: &[Behind], rng: &mut dyn CryptoRng) -> Result<Option<Vec<u8>>, Error> {
+    let mut inner: Option<Vec<u8>> = None;
+    for b in behind.iter().rev() {
+        let signatures = b.by.sign(Domain::Maker, &signs(of, b.by.by()), rng)?;
+        let mut pt = Vec::new();
+        put_array(&mut pt, 4);
+        put_by(&mut pt, b.by.by());
+        put_array(&mut pt, signatures.iter().len());
+        signatures.iter().for_each(|s| put_bytes(&mut pt, s.as_bytes()));
+        put_array(&mut pt, usize::from(inner.is_some()));
+        inner.iter().for_each(|i| put_bytes(&mut pt, i));
+        inner = Some(osis_crypto::seal_maker(of, b.key.secret(), &pt, rng)?);
+    }
+    Ok(inner)
+}
+
+impl Maker {
+    /// Opens a step, `Sigs::maker` or the `inner` of the one before, of a commit of `Header::maker_digest` `of`. `None`:
+    /// `key` is not the one it is under. An error: no such thing, whatever opens it.
+    pub fn open(of: &[u8; 32], sealed: &[u8], key: &ReadKey) -> Result<Option<Maker>, Error> {
+        let pt = match osis_crypto::open_maker(of, key.secret(), sealed) {
+            Ok(pt) => pt,
+            Err(osis_crypto::Error::Decrypt) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let Some([actor, keys, sigs, inner]) = item::list(Item::parse(&pt, &LIMITS)?)?.tuple() else { return Err(Error::Malformed("maker arity")) };
+        let bytes = |v: Item| v.as_bytes().map(<[u8]>::to_vec).ok_or(Error::Malformed("maker"));
+        let raw = item::list(sigs)?.iter().map(bytes).collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(Maker { by: read_by(actor, keys)?, signatures: Signatures::from_raw(raw.iter().map(Vec::as_slice))?, inner: item::opt(inner)?.map(bytes).transpose()? }))
+    }
+
+    /// Whether `by` signed: `keys` are those it names, in its order.
+    pub fn verify(&self, of: &[u8; 32], keys: &[ActorKey]) -> Result<(), Error> {
+        self.signatures.verify(Domain::Maker, &signs(of, &self.by), &self.by, keys).map_err(|_| Error::BadSignature)
+    }
+}

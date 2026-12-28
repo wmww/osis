@@ -22,7 +22,7 @@ mod signer;
 #[doc(hidden)]
 pub use aead::{Opener, opener, sealed_in};
 pub use blob::{BlobKey, OPEN_WRAP_LEN, SECTION_NONCE_LEN, WRAP_LEN, blob_id, blob_len, decrypt_blob, encrypt_blob, filler_wrap, open_section, open_wrap, pad, padme, read_open_wrap, reseal_section, seal_section, section_key, unpad, unwrap, unwrap_order, wrap};
-pub use seals::{SealSlot, HISTORY_NONCE_LEN, MAKER_OVERHEAD, make_seal, open_hidden, open_history, open_maker, open_public_seal, open_seal, public_seal, seal_hidden, seal_history, seal_maker, sealed_bytes};
+pub use seals::{SealSlot, HISTORY_NONCE_LEN, padded_len, make_seal, open_hidden, open_history, open_maker, open_public_seal, open_seal, open_told, public_seal, seal_hidden, seal_history, seal_maker, seal_told, sealed_bytes};
 pub use error::Error;
 pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, open_sealed, seal};
 pub use keys::{ActorSecret, ReadKey, dedup_secret, delta_hash, link_hash, link_tree_hash, piece_salt, roles_check};

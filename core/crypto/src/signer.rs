@@ -1,7 +1,7 @@
 //! Signing as an actor (spec/crypto.md §2): by one key of it, or by one of each rival, a signature each.
 
 use crate::{ActorSecret, Domain, Error, Signature, VerifyingKey};
-use osis_base::{ActorKey, SignedBy, Tid};
+use osis_base::{ActorKey, SignedBy, Tid, Value};
 use rand_core::CryptoRng;
 
 /// An actor and the keys to sign as it with.
@@ -44,6 +44,14 @@ impl Signatures {
     }
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &Signature> {
         self.0.iter()
+    }
+    /// `[sig+]`.
+    pub fn to_value(&self) -> Value {
+        Value::List(self.0.iter().map(|s| Value::bytes(s.as_bytes())).collect())
+    }
+    pub fn from_value(v: &Value) -> Option<Signatures> {
+        let Value::List(l) = v else { return None };
+        Signatures::from_raw(l.iter().map(Value::as_bytes).collect::<Option<Vec<_>>>()?).ok()
     }
     /// Verifies one signature of every key `by` names. `keys`: those keys, in its order; others, or
     /// another number of signatures, verify nothing.

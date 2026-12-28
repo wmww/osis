@@ -7,11 +7,10 @@ use crate::keys::Prefix;
 use crate::lists::{BlobSink, write_list};
 use crate::Error;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_BLOB, MAX_LIST_BYTES};
-use osis_base::{Ak, BlobId, CommitId, KeyActorId, Tid, Ts};
-use osis_crypto::{CryptoRng, Secret32, SigningSecret, delta_hash};
+use osis_base::{Ak, BlobId, CommitId, Tid, Ts};
+use osis_crypto::{CryptoRng, Secret32, Signer, delta_hash};
 use osis_schema::PurgeBy;
-use crate::path::{Path, Paths, Split};
-use std::collections::BTreeMap;
+use crate::Behind;
 
 /// The writes of one `(tid, ak)` in a commit: one part.
 #[derive(Clone, Debug)]
@@ -48,17 +47,11 @@ impl AspectWrite {
 pub struct CommitBuilder {
     pub kind: Kind,
     pub ts: Ts,
-    /// The thing it is signed as (spec/wire.md §4 field 1).
-    pub author: Tid,
-    /// The one path it states in the clear (spec/wire.md §4 field 2), where `split` is `None`.
-    pub path: Path,
-    /// The split form it states instead, where the things' own paths are not one `Path`.
-    pub split: Option<SplitWrite>,
     pub form: Form,
     pub aspects: Vec<AspectWrite>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
-    /// The list of an explicit lowering, its commit IDs ascending and distinct (spec/validity.md §1.7 Words).
+    /// The list of an explicit lowering or a vouch, its commit IDs ascending and distinct (spec/validity.md §1.7 Words).
     pub list: Option<std::sync::Arc<[CommitId]>>,
     /// What a role commit says besides (`Header::role`), set on one alone.
     pub role: Option<RoleHead>,
@@ -66,20 +59,8 @@ pub struct CommitBuilder {
     pub ephemeral: Option<crate::header::EphClass>,
     /// The own-cover marker (spec/wire.md §4 field 12).
     pub own_cover: bool,
-    /// The key actor it is built with, where `author`'s record names another (`Header::key`).
-    pub key: Option<KeyActorId>,
     /// The blob bound the commit is checked against: `MAX_BLOB` (tests shrink it).
     pub(crate) max_blob: usize,
-}
-
-/// The split form a commit states (spec/wire.md §4 `Split`): its purge author (`None`: the
-/// author) and, per thing it writes, the things its path lists with the hops it marks direct, and
-/// the roles secret of the key its section is sealed under
-/// (spec/crypto.md §4 Path entry).
-#[derive(Clone, Debug)]
-pub struct SplitWrite {
-    pub author: Option<Tid>,
-    pub things: BTreeMap<Tid, ((Vec<Tid>, crate::Marks), Secret32)>,
 }
 
 /// A built commit: the blob holding every delta.
@@ -88,7 +69,7 @@ pub struct Built {
     pub commit: CommitBlob,
     /// Blobs written for linked header lists; they go wherever the commit's blob goes.
     pub list_blobs: Vec<BlobId>,
-    /// Its signature, by the key it was built with: verified by construction.
+    /// Its signatures, by the keys it was built with: verified by construction.
     pub signed: crate::Signed,
 }
 
@@ -100,16 +81,17 @@ fn build_err(e: Error) -> Error {
 }
 
 impl CommitBuilder {
-    pub fn new(kind: Kind, ts: Ts, author: Tid, path: Path, form: Form) -> CommitBuilder {
-        CommitBuilder { kind, ts, author, path, split: None, form, aspects: Vec::new(), purge: Vec::new(), undoes: None, list: None, role: (kind == Kind::Role).then(RoleHead::default), ephemeral: None, own_cover: false, key: None, max_blob: MAX_BLOB }
+    pub fn new(kind: Kind, ts: Ts, form: Form) -> CommitBuilder {
+        CommitBuilder { kind, ts, form, aspects: Vec::new(), purge: Vec::new(), undoes: None, list: None, role: (kind == Kind::Role).then(RoleHead::default), ephemeral: None, own_cover: false, max_blob: MAX_BLOB }
     }
 
-    /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it,
+    /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it
+    /// as `by`, seals who made it (`behind` the author, the outermost step first, none for an author with nothing behind it)
     /// and checks the result against every header rule and that the commit fits one blob.
     /// `dedup` gives each thing's dedup secret.
-    pub fn build(mut self, key: &SigningSecret, dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRng) -> Result<Built, Error> {
+    pub fn build(mut self, by: &Signer, behind: &[Behind], dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRng) -> Result<Built, Error> {
         let kind = self.kind;
-        let blind = osis_crypto::aead::draw(rng);
+        let author = by.by().actor;
 
         if let Some(r) = &mut self.role {
             r.sort();
@@ -144,36 +126,8 @@ impl CommitBuilder {
         let mut purge = std::mem::take(&mut self.purge);
         purge.sort_by_cached_key(purge_bytes);
 
-        // one path in the clear, or the split form: an entry per thing, in aspect order, sealed
-        // under the thing's path key, which the writer keeps for its encryptions
-        // (spec/wire.md §4 field 2)
-        let mut things: Vec<Tid> = entries.iter().map(|e| e.tid).collect();
-        things.dedup();
-        let mut path_keys = BTreeMap::new();
-        let path = match &self.split {
-            None => {
-                self.path.check(&self.author).map_err(build_err)?;
-                Paths::One(self.path.clone())
-            }
-            Some(sw) => {
-                if sw.things.len() != things.len() || things.iter().any(|t| !sw.things.contains_key(t)) {
-                    return Err(Error::Build("a split path other than one per thing written"));
-                }
-                let mut es = Vec::with_capacity(things.len());
-                for (i, t) in things.iter().enumerate() {
-                    let (listed, roles) = sw.things.get(t).ok_or(Error::Build("a split path other than one per thing written"))?;
-                    let key = crate::path::path_key(roles, &blind, t);
-                    es.push(Split::seal(&key, &blind, &listed.0, listed.1)?);
-                    path_keys.insert(i, key);
-                }
-                Paths::Split(Split { author: sw.author.filter(|a| *a != self.author), entries: es })
-            }
-        };
-
         let mut header = Header {
-            author: self.author,
-            key: self.key,
-            path,
+            by: by.by().clone(),
             kind,
             ts: self.ts,
             form: self.form,
@@ -181,10 +135,10 @@ impl CommitBuilder {
             role: self.role,
             purge,
             undoes: self.undoes,
-            blind,
             list: self.list,
             links: Links::default(),
             ephemeral: self.ephemeral,
+            maker: None,
             own_cover: self.own_cover,
         };
         header.validate().map_err(build_err)?;
@@ -192,17 +146,21 @@ impl CommitBuilder {
         // lists above the threshold go by link
         let mut list_blobs = Vec::new();
         let lists: Vec<(ListField, Vec<u8>)> = ListField::ALL.into_iter().filter_map(|f| header.list_bytes(f).map(|b| (f, b))).filter(|(_, b)| b.len() > CHUNK_THRESHOLD).collect();
+        let linked = |f| lists.iter().any(|(g, _)| *g == f);
+        // what the makers sign covers the lists whole, and the keys of linked ones what the makers signed
+        let maker: Option<std::sync::Arc<[u8]>> = crate::maker::seal(&header.maker_digest_for(&linked), behind, rng)?.map(Into::into);
+        header.maker = maker.as_ref().map(|m| osis_base::hash::hash(m));
         // keyed to this header alone, before any is linked (`Header::list_secret`)
         let list_key = if lists.is_empty() {
             None
         } else {
-            let dedup = dedup(&self.author).ok_or(Error::Build("dedup secret of the author not supplied"))?;
-            Some(header.list_secret_for(&dedup, &|f| lists.iter().any(|(g, _)| *g == f)))
+            let dedup = dedup(&author).ok_or(Error::Build("dedup secret of the author not supplied"))?;
+            Some(header.list_secret_for(&dedup, &linked))
         };
         for (f, bytes) in lists {
             // its author's record is what a reader needs to resolve the list by: the aspect list
             // of a commit carrying it must be inline (spec/commits.md §2)
-            if f == ListField::Aspects && header.aspects.iter().any(|a| a.tid == header.author && a.ak.as_str() == crate::retention::CREATED) {
+            if f == ListField::Aspects && header.aspects.iter().any(|a| a.tid == author && a.ak.as_str() == crate::retention::CREATED) {
                 return Err(Error::TooLarge("the aspect list of a commit carrying its author's creation"));
             }
             // no receiver would resolve it (`Header::resolve`)
@@ -223,10 +181,9 @@ impl CommitBuilder {
         }
 
         let id = header.id();
-        let sigs = Sigs::signed(&id, key, rng)?;
+        let sigs = Sigs::signed(&id, by, maker, rng)?;
         let parts = deltas.into_iter().enumerate().map(|(ai, delta)| Part { ai, delta }).collect();
-        let commit = CommitBlob { header, sigs, parts, keys: path_keys };
-        commit.check_paths().map_err(build_err)?;
+        let commit = CommitBlob { header, sigs, parts };
         // paging keeps deltas far below a blob; a commit whose paged roots still pass it is
         // refused here (spec/commits.md §1)
         if blob_bound(&commit) > self.max_blob {
@@ -235,7 +192,7 @@ impl CommitBuilder {
         // the writer checks its own signature once before anything leaves it (outside the counted
         // costs): a signing bug or a fault in signing fails here, and a faulty signature is
         // never published (it can leak the key)
-        let signed = osis_base::costs::paused(|| crate::verify_signature(&id, &commit.sigs, key.verifying_key()).ok());
+        let signed = osis_base::costs::paused(|| by.verify(osis_crypto::Domain::Commit, &id.0, &commit.sigs.signatures).ok()).map(|()| crate::Signed::of(&id, &commit.sigs));
         let Some(signed) = signed else { return Err(Error::Build("a commit signature that does not verify")) };
         Ok(Built { commit, list_blobs, signed })
     }

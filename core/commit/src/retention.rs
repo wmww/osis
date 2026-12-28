@@ -21,10 +21,16 @@ pub const KEYS: &str = osis_schema::core_types::KEYS.as_str();
 /// The AK of a thing's grants.
 pub const ROLES: &str = osis_schema::core_types::ROLES.as_str();
 
-/// The AK of whether a thing is an actor.
+/// The AK of a thing's actors.
 pub const ACTOR: &str = osis_schema::core_types::ACTOR.as_str();
 
-/// The AK of what a vouch speaks against (spec/validity.md §1.7 Words).
+/// The AK of the seeds of a thing's actors.
+pub const SEEDS: &str = osis_schema::core_types::SEEDS.as_str();
+
+/// The AK of new keys of an actor.
+pub const SUCCESSION: &str = osis_schema::core_types::SUCCESSION.as_str();
+
+/// The AK of what a vouch writes (spec/actors.md §5).
 pub const VOUCHES: &str = osis_schema::core_types::VOUCHES.as_str();
 
 /// The AK of a thing's history setting (spec/history.md §3 The setting).

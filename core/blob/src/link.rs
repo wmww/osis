@@ -6,8 +6,8 @@ use crate::cbor::{get_bytes, get_tid, get_uint, tid};
 use crate::Error;
 use osis_base::cbor::{Limits, decode, encode};
 use osis_base::format::MAX_URL_BYTES;
-use osis_base::{Tid, Time, Value};
-use osis_crypto::Secret32;
+use osis_base::{CreationRecord, KeySet, Tid, Time, Value};
+use osis_crypto::{ActorSecret, Secret32};
 
 /// A node's dialable key and URLs: a dial hint (spec/wire.md §10 `peer`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,13 +49,12 @@ const LINK_PREFIX: &str = "osis://link/";
 /// Far above the largest layout the caps allow.
 const LIMITS: Limits = Limits::new(8, 16 * 1024);
 
-/// `Link := [1, seed, target, k, [peer*], Opt(until), single_use]` (spec/wire.md §10).
+/// `Link := [1, seed, target, [peer*], Opt(until), single_use]` (spec/wire.md §10).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShareLink {
-    /// L's seed.
+    /// The seed of its actor's one key (`actor`).
     pub seed: Secret32,
     pub target: Tid,
-    pub k: Tid,
     /// The nodes to dial for first contact (spec/wire.md §10 `peer`).
     pub peers: Vec<DialHint>,
     /// Nobody joins by it from this time on (spec/links.md §1 End date).
@@ -200,6 +199,14 @@ impl Locator {
 }
 
 impl ShareLink {
+    /// The link's actor L: its one key, and its creation record, whose nonce the seed gives.
+    pub fn actor(seed: &Secret32) -> (ActorSecret, CreationRecord) {
+        let key = ActorSecret::from_seed(seed);
+        let nonce = *osis_crypto::kdf::kdf(osis_crypto::kdf::LINK_NONCE, seed.expose(), b"").expose();
+        let record = CreationRecord::actor(KeySet::one(key.key().clone()), nonce);
+        (key, record)
+    }
+
     /// The value the text form encodes (spec/wire.md §10); the conformance vectors and the link
     /// fuzz target build and judge it directly.
     pub fn to_value(&self) -> Result<Value, Error> {
@@ -208,7 +215,6 @@ impl ShareLink {
             Value::Int(FORMAT),
             Value::bytes(self.seed.expose()),
             tid(&self.target),
-            tid(&self.k),
             peers_value(&self.peers)?,
             Value::List(until.into_iter().collect()),
             Value::Bool(self.single_use),
@@ -221,11 +227,10 @@ impl ShareLink {
         if format_of(f)? != 1 {
             return Err(Error::Malformed("not a share link"));
         }
-        let [seed, target, k, Value::List(peers), Value::List(until), Value::Bool(single_use)] = rest else { return Err(Error::Malformed("link")) };
+        let [seed, target, Value::List(peers), Value::List(until), Value::Bool(single_use)] = rest else { return Err(Error::Malformed("link")) };
         Ok(ShareLink {
             seed: Secret32::from_bytes(get_bytes(seed, "link seed")?),
             target: get_tid(target, "link target")?,
-            k: get_tid(k, "link k")?,
             peers: peers_from(peers)?,
             until: match until.as_slice() {
                 [] => None,
@@ -254,7 +259,6 @@ pub(crate) mod tests {
         ShareLink {
             seed: Secret32::from_bytes([1; 32]),
             target: Tid::from_bytes([2; 24]),
-            k: Tid::from_bytes([3; 24]),
             peers: vec![DialHint { dialable: [6; 32], urls: vec!["quic://example.org:4040".into()] }],
             until: Some(Time(1_900_000_000_000)),
             single_use: true,
