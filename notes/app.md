@@ -38,7 +38,7 @@ Used exactly, in code and notes.
 - **Collection config**: source, narrowing, order, arrangement and element spec as data: `ui:collection.0` on any thing. Calendar, People, Tags and Recent are four seeded values of it and nothing else. A viewer's own arrangement beats the stored one.
   - **Source**: what a thing holds (`holds.0`), everything held, or the favorites, narrowed by aspects and ordered.
   - **Arrangement**: cards, rows, outline (nested by what each thing holds), days, stream (by time). Days and stream expand things into entries, so a week of a tag merges everything the tag holds.
-- **Everything held** (`things()`): what home reaches by strong references in `holds.0`, at any depth, without things carrying only system aspects (a link's thing). A thing another app made shows once something here holds it.
+- **Everything held** (`things()`): what home reaches by strong references in `holds.0`, at any depth, without things carrying only system aspects. A thing another app made shows once something here holds it.
 - **Create** makes an empty thing plus what the chosen facet offers. **Add** offers the same list on any thing, so a note gains a time the way an event was made.
 - Tagging never shares (notes/tags.md). Asking before placing something into a shared tag is unbuilt.
 
@@ -60,9 +60,9 @@ A new family of aspects is one facet file and a registry line. It then shows on 
 
 ## State in osis
 Any state a user could miss lives in osis, so it syncs, survives a restart and reacts as content does. There is no second path for UI state.
-- **Window**: a thing per window, minted with admin home, held by home's `ui:windows.0` and so not among everything held. **Node state** is typed aspects on it, each a map from node path to value. A path uses view types and child keys, never an index.
+- **Window**: a thing per window, minted as the person, held by home's `ui:windows.0` and so not among everything held. **Node state** is typed aspects on it, each a map from node path to value. A path uses view types and child keys, never an index.
 - **Where state goes**: on home, what a person decided (the view chosen for a thing, an arrangement, favorites, theme). On the thing, what is meant for its other readers. On the window, durable: where the window is and what is half done; ephemeral: an open menu or picker. Not in osis: what is too hot to be data (caret, focus, drag, animation, a list's loaded rows).
-- **Home** is the account's thing. What the app makes is minted with admin home and held by home's `holds.0` in the same commit.
+- **Home** is the account's home (notes/accounts.md, The arrangement), and `Reader::me` its actor: who the person is. What the app makes is minted with `me` and held by home's `holds.0` in the same commit.
 - **Delete** removes every reference to the thing in a `holds.0` this node may write. A thing with none left is released, with no undo.
 - **Seeding**: the app seeds home only where the account was made here. Two nodes may still seed before they sync, so `things()` and `favorites()` show equal seeds once.
 
