@@ -33,7 +33,7 @@ An admin H revokes writer W. W had made edit X offline, which H had not received
 - **A session's overlapping ranges void both commits** (spec/commits.md §4), so a revoked writer can erase its own earlier content by reusing counters; its node writes it again. Role commits use the commit form, so earlier grants and rotations are safe from that.
 
 ## Bodies
-- **Invalid bodies go at once** (spec/history.md §10 Invalid), but role commits, which judging reads, and the node's own, which its user may write again. A late vouch makes them missing, fetched from whoever still holds one; with none, they are gone at every node alike (notes/engine-retention.md, Invalid bodies; notes/reference-models.md, evidence 33).
+- **Invalid bodies go at once** (spec/history.md §10 Invalid), but role commits, which judging reads, and the node's own, which its user may write again. A late vouch makes them missing, fetched from whoever still holds one; with none, they are gone at every node alike (notes/engine-retention.md, Invalid bodies).
 - **What stays lost**: what nobody still in had received by the revoke's `ts`. `wait_synced` first (notes/api.md, Lowering and vouching) helps only on a thing the revoker syncs.
 
 ## How a revoke gets there
@@ -41,6 +41,7 @@ An admin H revokes writer W. W had made edit X offline, which H had not received
 - **A revoke's list is in it, whole**, so whoever holds the revoke holds what it keeps. Rejected: a part of the list per thing, as the revoke then arrives where its part does not.
 - **On the thing** it goes under the thing's own unit, to everyone with a role there.
 - **Behind an actor** it shows outside only as a succession, in the actor's key unit, once per node whatever number of things the actor has roles on. Whoever holds a thing with that actor on it syncs that unit, from any node that has it. Where none comes, a thing's readers go on counting what the revoked party writes with the replaced keys (issues/revoked-key-writes-show-far.md).
+- Every node that syncs the thing brings its role commits, whether or not it may stamp there. A grant write of any validity that could have applied is among them: taking only those that stand leaves what names the others pending for good.
 - Until it arrives, a node reads as if there were none. No rule over the held set tells partial from complete evidence, so what acts on a verdict for good, as a delete at a store, waits for a complete pass (spec/sync-status.md §1).
 - Core revokes when told and never waits.
 

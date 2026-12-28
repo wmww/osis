@@ -7,8 +7,6 @@ Independent of any osis crate and written from spec/actors.md, spec/validity.md 
 - `case.rs`: acts and words that uphold and strike each other, settled by reasons and then loop by loop (spec/validity.md §1.4, §1.5), and the sides of open forks (§5.3). It knows nothing of grants or keys.
 - `worlds.rs`: random worlds of anybody's commits at any date.
 
-Findings that still bind the design: notes/reference-models.md.
-
 ## Not modelled
 - Snapshots and copies, limits, clocks ahead, the bytes of anything.
 - Who made a succession, so which rivals are left out for that: osis-perm's `tests/it/honest.rs` runs it.

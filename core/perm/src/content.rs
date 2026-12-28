@@ -350,7 +350,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// An own cover (spec/validity.md §2.4 Own cover): its author had the role it needs just before its
-    /// position, and a lowering that stands, signed as its author and not earlier, lists it.
+    /// position, and a lowering that stands, by its author and not earlier, lists it.
     fn own_cover(&self, tl: &Look<'_>, d: &Fact) -> bool {
         matches!(d.class, FactClass::Snapshot { own: true })
             && tl.has(&d.grant(), d.needs, d.pos)

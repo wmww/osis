@@ -674,13 +674,13 @@ impl<S: Store + Clone> Perm<S> {
         out
     }
 
-    /// Adds to `out` those of `list` that hold a standing taking on `hop` that would strike the lowering, no
+    /// Adds to `out` those of `list` that hold a standing taking on `grant` that would strike the lowering, no
     /// giving after it giving admin.
-    fn against(&self, hop: &(Tid, Tid), list: &BTreeSet<CommitId>, out: &mut BTreeSet<CommitId>) {
+    fn against(&self, grant: &(Tid, Tid), list: &BTreeSet<CommitId>, out: &mut BTreeSet<CommitId>) {
         use judge::Sight;
         let own = self.on(Side::Own);
         let mut since: Vec<CommitId> = vec![];
-        for (s, it) in own.applied(hop, END) {
+        for (s, it) in own.applied(grant, END) {
             if it.gives() == parts::ADMIN && own.helps(giving(s)) {
                 since.clear();
             } else if it.takes() && own.helps(taking(s)) {

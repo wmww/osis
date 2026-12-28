@@ -40,7 +40,7 @@ pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
 }
 
 /// What a lowerer had received (spec/validity.md §1.7; spec/data-model.md §9 `list`):
-/// commit IDs of the commits resting on the lowered hop that the lowerer received,
+/// commit IDs of the commits resting on the lowered grant that the lowerer received,
 /// ascending and distinct (shared with the header that carried them: 32 B an ID).
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct CommitList(Arc<[CommitId]>);
