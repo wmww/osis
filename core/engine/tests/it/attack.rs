@@ -558,7 +558,7 @@ fn a_revoked_reader_below_two_actors_reads_nothing_new() {
         let c = w.writes(2, "T", "after").unwrap();
         w.tell();
         let k = w.nodes[1].engine.identity().key().clone();
-        assert!(!w.ear.opens(&k, &c), "once in at {role:?}");
+        assert!(!w.ear.opens(std::slice::from_ref(&k), &c), "once in at {role:?}");
         w.shut();
     }
 }
@@ -581,6 +581,6 @@ fn a_grant_without_history_gives_none_of_the_actors() {
     let new = w.writes(0, "T", "after").unwrap();
     w.tell();
     let k = w.nodes[5].engine.identity().key().clone();
-    assert!(w.ear.opens(&k, &new));
-    assert!(!w.ear.opens(&k, &old));
+    assert!(w.ear.opens(std::slice::from_ref(&k), &new));
+    assert!(!w.ear.opens(std::slice::from_ref(&k), &old));
 }
