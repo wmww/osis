@@ -191,6 +191,8 @@ pub trait Holds {
     fn ended(&mut self, t: &Tid, side: &Roles) -> BTreeSet<CommitId>;
     /// The role commits of `t` that give `side` its role there.
     fn given(&mut self, t: &Tid, side: &Roles) -> BTreeSet<CommitId>;
+    /// The successions that replaced keys of `by`.
+    fn replaced_by(&mut self, by: &SignedBy) -> BTreeSet<CommitId>;
     /// Held role commits as another is shown them, each after those it names.
     fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates;
     /// Takes role commits a peer showed: which these are.
@@ -383,6 +385,10 @@ impl Holds for NodeHolds<'_, '_> {
 
     fn given(&mut self, t: &Tid, side: &Roles) -> BTreeSet<CommitId> {
         self.cx.engine.role_given_by(t, side)
+    }
+
+    fn replaced_by(&mut self, by: &SignedBy) -> BTreeSet<CommitId> {
+        self.cx.engine.replaced_by(by)
     }
 
     fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates {

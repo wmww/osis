@@ -133,7 +133,7 @@ pub fn introduced<R>(from: &Osis, t: crate::Tid, to: &Osis, f: impl FnOnce() -> 
     let shown = from.engine(|e| e.reached_shown(&t))?;
     let p = to.engine(|e| e.open_pass());
     to.engine(|e| e.core.faults.shown.insert(t));
-    let r = to.engine(|e| shown.iter().try_for_each(|s| e.take_shown(s))).map(|()| f());
+    let r = to.engine(|e| shown.iter().try_for_each(|s| e.take_shown(s).map(drop))).map(|()| f());
     to.engine(|e| e.core.faults.shown.remove(&t));
     to.engine(|e| e.close_pass(p))?;
     r

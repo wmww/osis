@@ -224,6 +224,9 @@ struct Conn {
     /// This side dialed it before the peer knew its actor's keys, so no record is kept, and the two share something by a role
     /// of each: the peer knows them now, and is dialed again for one.
     unkept: bool,
+    /// The peer's proof stood until its keys were replaced: how many answers it owed once it was told that. Until it proves
+    /// the new ones, or gave those answers and did not, the connection does not run (`Opens::lapses`).
+    lapsed: Option<usize>,
     /// The peer answered a request of streams: what it states as it runs came before.
     stated: bool,
 }
@@ -236,7 +239,18 @@ impl Record {
 
 impl Conn {
     fn runs(&self) -> bool {
+        self.took() && self.lapsed.is_none()
+    }
+
+    /// Whether it holds a record: it runs, or waits for the peer's new keys.
+    fn took(&self) -> bool {
         self.phase == Phase::Running && self.lost_to.is_none()
+    }
+
+    /// Whether the peer, told that its keys were replaced, answered all it was sent and proved no new ones.
+    fn gave_none(&self) -> bool {
+        let answers = || self.held.iter().filter(|m| matches!(m, Incoming::Push(Msg::Units { kind: osis_proto::UnitsKind::Answer, .. }))).count();
+        self.lapsed.is_some_and(|n| answers() >= n)
     }
 
     /// Whom a record of it is of: nobody until both sides showed an actor and the peer's proof stands.
@@ -362,7 +376,7 @@ impl Opens {
             Incoming::Reply(_, _, m) => matches!(m, Msg::Found { .. } | Msg::Resumed { .. } | Msg::Error { .. } | Msg::Ok { .. }),
             Incoming::Push(_) => false,
         };
-        !proves && self.conns.get(&conn).is_some_and(|c| c.lost_to.is_none() && (c.phase != Phase::Running || !c.held.is_empty()))
+        !proves && self.conns.get(&conn).is_some_and(|c| c.lost_to.is_none() && (!c.runs() || !c.held.is_empty()))
     }
 
     /// Keeps `m` until `conn` runs (`released`), within what a peer may have in flight unanswered.
@@ -462,6 +476,10 @@ impl Opens {
     fn run(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) {
         let conns: Vec<ConnId> = self.conns.iter().filter(|(_, c)| c.lost_to.is_none()).map(|(c, _)| *c).collect();
         for conn in conns {
+            let Some(c) = self.conns.get(&conn) else { continue };
+            if c.gave_none() {
+                self.look(ctx, conn, moved);
+            }
             let Some(c) = self.conns.get(&conn) else { continue };
             if let Phase::Agreed(id) = c.phase {
                 self.take(ctx, conn, id, moved);
@@ -805,6 +823,7 @@ impl Opens {
             show: show::Shows::default(),
             lost_to: None,
             unkept: false,
+            lapsed: None,
             stated: false,
         };
         self.conns.insert(conn, c);
@@ -835,6 +854,13 @@ impl Opens {
         if forged {
             return ctx.wire.close(conn, "a proof that does not verify");
         }
+        if !stands && self.lapses(ctx, conn) {
+            return;
+        }
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        if c.lapsed.take().is_some() && let Some(src) = self.source_of(conn) {
+            self.stamps.connected.wrote(&src, true);
+        }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let (own, peer, dialer, rec) = (c.own, c.peer, c.bind.dialer, c.rec);
         let turned = std::mem::replace(&mut c.sides, sides.clone()) != sides;
@@ -864,6 +890,36 @@ impl Opens {
         } else if came && let Some(rid) = rec {
             self.one_per_pair(ctx, conn, rid, moved);
         }
+    }
+
+    /// The peer's proof on `conn` stands no more. Whether the connection waits for one by its new keys: it is told what
+    /// replaced the old, and what the two share is neither served nor taken back until it proves these, or answered and did
+    /// not.
+    ///
+    /// Invariant (security): it runs no more from here, so nothing is served on the proof that ended; and one that cannot
+    /// prove the new keys is taken for nobody as soon as it answers, or stalls.
+    fn lapses(&mut self, ctx: &mut Ctx, conn: ConnId) -> bool {
+        let Some(c) = self.conns.get(&conn).filter(|c| c.took() && c.stands) else { return false };
+        if c.lapsed.is_some() {
+            return !c.gave_none();
+        }
+        let Some(by) = c.claims.last().map(|c| c.proof.by.clone()) else { return false };
+        let replaced = ctx.holds.replaced_by(&by);
+        if replaced.is_empty() {
+            return false;
+        }
+        for shown in show::pages(ctx.holds.shown(&replaced)) {
+            ctx.wire.push(conn, Msg::Ended { address: show::address(&by.actor), shown });
+        }
+        self.send_receipt(ctx, conn, Vec::new(), Vec::new());
+        let src = self.source_of(conn);
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.lapsed = Some(c.share.out());
+        }
+        if let Some(src) = src {
+            self.stamps.connected.wrote(&src, true);
+        }
+        true
     }
 
     /// Proves `own` on `conn`. Whether it could.

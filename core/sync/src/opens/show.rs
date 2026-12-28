@@ -172,7 +172,7 @@ impl Opens {
 
     /// `conn`'s peer is told how this node's role on T ended, where the two share T or its grants name the peer.
     fn passes(&mut self, conn: ConnId, t: &Tid) {
-        let Some(c) = self.conns.get(&conn).filter(|c| c.runs()) else { return };
+        let Some(c) = self.conns.get(&conn).filter(|c| c.took()) else { return };
         let named = |n: &super::Naming| n.of_side(&c.sides.own) && c.sides.peer.keys().any(|a| !a.actor().is_public() && n.names.contains(a.actor()));
         if c.rec.is_some_and(|r| self.shares(r, t)) || [Unit::thing(*t), Unit::kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(named) {
             if let Some(c) = self.conns.get_mut(&conn) {
@@ -290,7 +290,7 @@ impl Opens {
     /// let go (spec/sync-opens.md §6 Passing it on).
     pub fn passed_on(&self, t: &Tid, writes: &BTreeSet<CommitId>) -> bool {
         self.pass.moved.read(t);
-        self.pass.ended.get(t).is_some_and(|e| e.writes == *writes) && !self.conns.values().any(|c| c.runs() && c.show.ended.contains(t))
+        self.pass.ended.get(t).is_some_and(|e| e.writes == *writes) && !self.conns.values().any(|c| c.took() && c.show.ended.contains(t))
     }
 
     /// Whether the writes that ended this node's role on T, an own self-revoke among them, reached somebody with a role

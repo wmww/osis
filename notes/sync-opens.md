@@ -12,6 +12,7 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/. It ask
   - So whoever had a role on a thing while the other did is met still (`Engine::meets_as`), though they share nothing. One granted later is not shown: the party never saw it.
   - With a record, the end is told as the thing is taken back. With none, neither can tell whether the other heard, so each tells as they find what they share (`ends_between`).
   - One's own end is told too, to whoever the thing's grants name, shared or not: two who revoked each other share nothing, and what ends their fork is one's self-revoke. `Passing` holds these, all kept records are loaded where one is owed (a record that shares nothing leaves memory else), and an answered page is the proof that it went.
+- **A proof that ends as keys are replaced** says nothing yet of who the peer is: a sibling that has not heard is as likely as one revoked. So the connection stands still for one round trip (`Conn::lapsed`): `agreed` is false, by which every module serves, asks and states nothing, and the peer is told of the succession. What decides is its answer, no clock; one that gives none stalls. Taking all back at once would name and pull again all a sibling shares.
 - **Show** is the other way round: whoever is refused by a peer that lacks its newer grant shows it. A peer that shows what gave it a role that ended is told what ended it.
 - **A key unit** goes beside a thing whose grants name its actor, one step. One named in answer alone counts for nothing: nobody waits for it (`Record::asides`).
 

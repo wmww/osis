@@ -275,6 +275,11 @@ impl Engine {
         self.judged(|st| if any { st.signs_any(by, level, by.keys()) } else { st.signs_every(by, level, false) })
     }
 
+    /// The successions that stand between the keys of `by` and the current ones (spec/sync-opens.md §2 Proof).
+    pub fn replaced_by(&self, by: &SignedBy) -> BTreeSet<CommitId> {
+        self.judged(|st| st.perm().keys(&by.actor).actors().against(&by.actor, by.keys(), Role::Read, u64::MAX).into_keys().collect())
+    }
+
     /// The actors `t` is served to, each with its role: read against a side of `common`.
     pub fn served(&self, t: &Tid) -> Roles {
         self.judged(|st| st.served_now(t))

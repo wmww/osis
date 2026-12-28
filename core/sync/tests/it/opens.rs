@@ -240,6 +240,11 @@ impl Holds for Facts {
         self.grants(x).into_iter().filter(|(a, r)| side.contains_key(&By::Tid(*a)) && r.1.is_some()).map(|(_, r)| commit(r.0)).collect()
     }
 
+    fn replaced_by(&mut self, by: &osis_base::SignedBy) -> BTreeSet<CommitId> {
+        let now = self.succeeded.get(&by.actor).copied().unwrap_or(0);
+        if *by == proof(by.actor, now).by { BTreeSet::new() } else { [commit(200 + now)].into() }
+    }
+
     fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates {
         let all = self.writes.iter().flat_map(|(x, w)| w.iter().map(move |(n, w)| (*x, *n, *w)));
         let value = |(x, n, (a, r)): (Tid, u8, Write)| Value::List(vec![Value::bytes(x.as_bytes()), Value::uint(n.into()), Value::bytes(a.as_bytes()), Value::uint(r.map_or(0, |r| r as u64 + 1))]);
@@ -582,12 +587,14 @@ fn through_an_actor() -> Nodes {
 #[test]
 fn an_actor_is_served_by_its_keys_now() {
     let mut w = through_an_actor();
-    let (c1, c0) = w.connect(1, 0);
+    let (_, c0) = w.connect(1, 0);
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
     w.nodes[0].facts.succeeded.insert(t(F), 1);
     w.nodes[0].settle();
-    assert!(!w.shares(0, 1).contains_key(&Unit::thing(t(1))));
+    assert!(!w.nodes[0].opens.agreed(c0), "nothing is served from here");
+    // told of it, it proves no new keys: what the two shared is taken back
     w.run();
+    assert!(w.nodes[0].opens.agreed(c0));
     assert_eq!((w.both(0, 1), w.keys(0, 1)), (vec![], vec![t(F), a(0)]), "the key units of the two shown");
     // it came by that unit
     w.nodes[1].facts.succeeded.insert(t(F), 1);
@@ -603,7 +610,31 @@ fn an_actor_is_served_by_its_keys_now() {
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
     // no word tells the outsider of the account
     assert!(!w.sent.iter().any(|(i, m)| *i == 1 && matches!(m, Msg::Units { units, .. } if units.iter().any(|u| [Unit::thing(t(A)), Unit::keys(a(1))].map(|x| x.name()).contains(&u.unit)))));
-    let _ = (c0, c1);
+}
+
+// §2 Proof: one that proves its actor's new keys once it is told of them keeps all the two share, and what it said meanwhile
+// is taken then
+#[test]
+fn a_peer_that_proves_its_new_keys_loses_nothing() {
+    let mut w = through_an_actor();
+    let (_, c0) = w.connect(1, 0);
+    for n in [0, 1] {
+        w.nodes[n].moved.clear();
+    }
+    w.sent.clear();
+    w.nodes[0].facts.succeeded.insert(t(F), 1);
+    // on its way as the keys change
+    w.writes(&[1], t(2), 1, (t(F), Some(Writes)));
+    w.writes(&[0, 1], t(2), 2, (a(0), Some(Read)));
+    w.nodes[1].settle();
+    w.nodes[0].settle();
+    assert!(!w.nodes[0].opens.agreed(c0));
+    w.nodes[1].facts.succeeded.insert(t(F), 1);
+    w.run();
+    assert_eq!(w.both(0, 1), [1, 2].map(|n| Unit::thing(t(n))));
+    let left = |n: usize| w.nodes[n].moved.iter().any(|m| matches!(m, Moved::Left(_, s, _) if s.tid == t(1)));
+    assert!(!left(0) && !left(1), "{:?} {:?}", w.nodes[0].moved, w.nodes[1].moved);
+    assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.unit == Unit::thing(t(1)).name()))), "named no more nor again");
 }
 
 // promise: own-proof-opens

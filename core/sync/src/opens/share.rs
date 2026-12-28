@@ -228,6 +228,11 @@ impl Sharing {
         !self.pages.is_empty() || self.round > 0 && !self.own_found
     }
 
+    /// The pages sent and not answered.
+    pub(super) fn out(&self) -> usize {
+        self.pages.len()
+    }
+
     pub(super) fn answers(&self) -> u64 {
         self.answers
     }
