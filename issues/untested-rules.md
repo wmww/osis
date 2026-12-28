@@ -10,8 +10,8 @@ What osis-commit, osis-blob, osis-proto and osis-crypto refuse of a peer's bytes
 Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-transport, osis-perm's timeline, graph and types, and osis-crdt's walk, shape, seq_wire, wire and fragment. Below, those marked (sample) were drawn at random and not read through: some will be equivalent.
 
 ## osis-crdt
-- `codec.rs` `derived_ok`'s deletion clause: a snapshot whose deletion is stamped `Derived`. (sample) One whose reset, value removal or enum case is; `Slots` differing from the register's embedding.
-- `stream.rs`: where a page is cut, and how records are grouped. `delta.rs`: the key and dot clauses of a removal's match.
+- `codec.rs` `derived_ok`'s deletion clause: a snapshot whose deletion is stamped `Derived`. (sample) One whose reset or enum case is; `Slots` differing from the register's embedding.
+- `delta.rs`: the key and dot clauses of a removal's match.
 - (sample) `seq_wire.rs`: a run longer than `MAX_RUN`; a writer's run starting at a `Derived` source; a run's positions and undeletes outside the writer's counter range. `lifecycle.rs`, `undo.rs`: sites of `remove_writes` and of what an undo copies. `held.rs` `h.wins`, `row_pages.rs` `nest`, `page_view.rs`'s graft reset, `page_join.rs` `x < c`.
 
 ## osis-transport
