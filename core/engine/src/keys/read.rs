@@ -636,8 +636,10 @@ impl State {
     /// it is sealed to, and for a derived one its boxes too, as they decide the role its part needs.
     pub(crate) fn keys_spent(&self, c: &CommitId, ak: &str) -> bool {
         let Some(p) = self.ix.said.get(c) else { return false };
-        let (at, kept) = (p.at(), self.unspent(&p.thing));
-        !at.is_empty() && kept.keys.is_disjoint(&at) && !kept.failing.get(c).is_some_and(|derived| *derived || ak == "keys.0")
+        let (at, keys, kept) = (p.at(), self.keys_may(&p.thing), self.unspent(&p.thing));
+        // Invariant: only a key heard of as a record, or as one a later key took over, goes. The boxes of a commit may join
+        // before its record, and are then those of the newest key
+        !at.is_empty() && at.iter().all(|k| keys.heard_of(k) && !kept.keys.contains(k)) && !kept.failing.get(c).is_some_and(|derived| *derived || ak == "keys.0")
     }
 
     /// Whether all that held role commit `c` adds to its thing's keys is for the actors its own grant writes give read or

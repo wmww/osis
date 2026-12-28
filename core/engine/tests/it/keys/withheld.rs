@@ -308,6 +308,24 @@ fn a_key_resting_on_what_cannot_be_judged() {
     assert!(!w.hears(2, &last) && w.hears(4, &last));
 }
 
+// spec/keys.md §9: the boxes of the newest key, come before its record, are no spent key's: a node shown the record
+// after them opens the key.
+#[test]
+fn boxes_shown_before_their_keys_record_are_kept() {
+    let mut w = World::new(2);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Read)]);
+    let t = w.things["t"];
+    w.nodes[0].engine.rotate_now(&t).unwrap();
+    w.note();
+    let (key, made) = (w.current("t"), w.made.last().unwrap().clone());
+    w.serves(1, &showing(&made, &["secrets.0"])).unwrap();
+    assert!(w.nodes[1].engine.holds_commit(&made.id));
+    w.serves(1, &made).unwrap();
+    let e = &w.nodes[1].engine;
+    assert_eq!((e.current_keys(&t), e.stranded(&t)), ([key].into(), None));
+}
+
 // spec/keys.md §1 Frozen, §9: the key of a commit that waits for one it names is frozen: nobody writes under it, and it is
 // kept, so it counts as soon as that comes.
 #[test]

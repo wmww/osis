@@ -115,6 +115,12 @@ impl ThingKeys {
         self.records.keys().chain(&self.superseded).chain(self.carries.values().flatten()).copied().collect()
     }
 
+    /// Whether the node holds a record of `k`, that counts or not, or a word of a later key on it: else it knows `k` by
+    /// boxes and entries alone.
+    pub fn heard_of(&self, k: &KeyId) -> bool {
+        self.records.contains_key(k) || self.failed.contains_key(k) || self.frozen.contains(k) || self.superseded.contains(k) || self.carries.values().any(|c| c.contains(k))
+    }
+
     pub fn carries(&self, k: &KeyId, earlier: &KeyId) -> bool {
         self.carries.get(k).is_some_and(|c| c.contains(earlier))
     }

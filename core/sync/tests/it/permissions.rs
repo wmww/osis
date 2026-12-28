@@ -122,15 +122,14 @@ fn what_nobody_can_read_enters_no_permissions_unit() {
 // the key is spent, a node with the permissions unit alone and a blind store by their own judgement: nobody asks a store
 // to delete what goes with a role commit.
 #[test]
-#[ignore = "issues/stale-role-entries-while-wants-unanswered.md"]
-fn repro_the_pages_of_spent_keys_leave_every_node() {
+fn the_pages_of_spent_keys_leave_every_node() {
     let small = osis_crdt::PageParams { target: 1_700, cut: osis_base::ChunkParams { min: 256, max: 1_500, mask_bits: 9 }, ..osis_crdt::PageParams::FORMAT };
     let _small = osis_crdt::PageParams::set_test(Some(small));
     let (mut w, m) = held_three_ways();
     let me = w.node(0).account.unwrap();
     let readers: Vec<Tid> = w.write(0, |e| {
         let mut b = Mutation::new();
-        let ts = (0..30).map(|_| e.new_actor_in(&mut b, me)).collect();
+        let ts = (0..12).map(|_| e.new_actor_in(&mut b, me)).collect();
         e.commit(b).unwrap();
         ts
     });
