@@ -14,3 +14,5 @@ Seen over sync (core/sync/tests/it/attack_more.rs). Mallory, revoked from the ac
 4. Room by the set of keys that stamped, so that one side pushes out its own alone. Closes the worst of it and leaves the rest.
 
 I advise 4 beside 1. Cousin: issues/store-serves-by-no-side.md.
+
+Test: `a_rival_of_replaced_keys_ends_at_a_store` (osis-sync, attack_more.rs).

@@ -138,7 +138,7 @@ fn story(friend: Role, act: Act, back: i64) {
     // (what it did to roles came to all by the friend)
     assert!(!matches!(act, Act::Raise | Act::Revoke) || !roles.is_empty() && roles.iter().any(|c| w.engine(2).holds_commit(c)), "{what}: control: node 2 holds none of {roles:?}");
     let role = |w: &mut World, i: usize, a: Tid| w.engine(i).core.role_now(&a, &t);
-    let mut check = |w: &mut World, step: &str, v: &str| {
+    let check = |w: &mut World, step: &str, v: &str| {
         for i in [0, 2] {
             assert_eq!(value(w, i, t).as_deref(), Some(v), "{what}, {step}: node {i} reads");
             assert_eq!([a0.actor, a2.actor, a4.actor].map(|a| role(w, i, a)), [Some(Role::Admin), Some(Role::Write), Some(friend)], "{what}, {step}: node {i}, roles");
@@ -240,7 +240,7 @@ fn a_rival_of_replaced_keys_ends_at_a_store() {
     w.heal();
     w.run();
     w.advance(120_000);
-    let mut takes = |w: &mut World, when: &str| {
+    let takes = |w: &mut World, when: &str| {
         let c = sets(w, 1, t, &format!("junk {when}"));
         w.run();
         w.advance(120_000);
