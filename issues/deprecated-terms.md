@@ -8,7 +8,6 @@ One job, with nothing else in flight, no behaviour changed. The words: notes/ter
 ## To rename
 | Old | New | Where |
 |---|---|---|
-| **host** for the shared dogfood node | the shared **node** | tools/dogfood-member.sh, with its unit and directory names |
 | `Written` (engine), `Kind` (osis-commit) | what the API has: a write returns the fields of `Stamp`; `Kind`, the header's, a name that is not the API's `CommitKind` | about 200 uses |
 | Alice, Bob, Carol as a cast | role letters (H, W, R) | tests, mostly osis-sync `holding.rs`, `grants.rs`, `reach.rs`, osis `sharing.rs`, `watch.rs` |
 | **roster**, **holders**, **removed**, **removal** in promise names | **grants**, **actors**, **revoked**; `removal-final` is about elements and stays | the `[id]` lines of notes/promises.md with every `// promise:` |

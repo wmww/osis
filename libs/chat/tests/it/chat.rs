@@ -197,10 +197,10 @@ fn texts(db: &Osis, c: Tid) -> Vec<String> {
 fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     let c0 = clock();
     let net = ManualNet::new(c0.clone());
-    let host = on(&net, 30, &c0);
-    let host_acc = osis_account::Account::make(&host).unwrap();
-    let addr = host.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
-    let contact = host_acc.realm().contact_link(&host, None).unwrap();
+    let shared = on(&net, 30, &c0);
+    let shared_acc = osis_account::Account::make(&shared).unwrap();
+    let addr = shared.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
+    let contact = shared_acc.realm().contact_link(&shared, None).unwrap();
     let alice = dialing(&net, 10, &c0, std::slice::from_ref(&addr));
     let account = osis_account::Account::make(&alice).unwrap();
     drive(&net, account.realm().add_contact(&alice, &contact)).unwrap();
@@ -208,16 +208,16 @@ fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     assert!(alice.holds(account.thing(), c).unwrap(), "held by its mint admin, so it reaches the account's other nodes");
     let link = alice.make_link(c, Role::Write, account.thing(), LinkOpts::default()).unwrap();
     let k = alice.links().unwrap().into_iter().find(|l| l.target == c).unwrap().id.thing();
-    assert_eq!(relay(&alice, c, host_acc.thing()).unwrap(), [c, k]);
+    assert_eq!(relay(&alice, c, shared_acc.thing()).unwrap(), [c, k]);
     net.run();
-    // the host is told of both by Alice's locators, and holds each from its node root
-    let root = host.node();
+    // the shared node is told of both by Alice's locators, and holds each from its node root
+    let root = shared.node();
     for t in [c, k] {
-        drive(&net, host.redeem(&alice.locator(t).unwrap(), root)).unwrap();
+        drive(&net, shared.redeem(&alice.locator(t).unwrap(), root)).unwrap();
     }
     net.run();
-    assert!(host.engine(|e| e.closure_holds(&c) && e.closure_holds(&k)), "the relay keeps the chat and K");
-    assert!(host.at(c, SETTINGS).get().unwrap().is_none(), "unread");
+    assert!(shared.engine(|e| e.closure_holds(&c) && e.closure_holds(&k)), "the relay keeps the chat and K");
+    assert!(shared.at(c, SETTINGS).get().unwrap().is_none(), "unread");
     let bob = dialing(&net, 20, &c0, &[addr]);
     let bob_acc = osis_account::Account::make(&bob).unwrap();
     assert_eq!(drive(&net, bob.redeem(&link, bob_acc.thing())).unwrap(), c);
@@ -264,10 +264,10 @@ impl Runs<'_> {
 fn a_member_joins_through_a_relay_each_step_its_own_run() {
     let c0 = clock();
     let net = ManualNet::new(c0.clone());
-    let host = on(&net, 30, &c0);
-    let host_acc = osis_account::Account::make(&host).unwrap();
-    let addr = host.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
-    let contact = host_acc.realm().contact_link(&host, None).unwrap();
+    let shared = on(&net, 30, &c0);
+    let shared_acc = osis_account::Account::make(&shared).unwrap();
+    let addr = shared.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
+    let contact = shared_acc.realm().contact_link(&shared, None).unwrap();
     let node = |seed: u64| Runs { net: &net, c: c0.clone(), store: osis::MemStore::new(), dial: vec![addr.clone()], seed };
     let mut alice = node(100);
     let me = |db: &Osis| osis_account::Account::of(db).unwrap().unwrap();
@@ -277,15 +277,15 @@ fn a_member_joins_through_a_relay_each_step_its_own_run() {
     alice.run(|db| drive(&net, me(db).realm().add_contact(db, &contact)).unwrap());
     let c = alice.run(|db| create(db, &Options { name: "room".into(), ..Options::default() }, me(db).thing()).unwrap());
     let link = alice.run(|db| db.make_link(c, Role::Write, me(db).thing(), LinkOpts::default()).unwrap());
-    let ks = alice.run(|db| relay(db, c, host_acc.thing()).unwrap());
+    let ks = alice.run(|db| relay(db, c, shared_acc.thing()).unwrap());
     let locators: Vec<osis::Link> = alice.run(|db| ks.iter().map(|t| db.locator(*t).unwrap()).collect());
     let daemon = alice.open(false);
     net.run();
     for l in &locators {
-        drive(&net, host.redeem(l, host_acc.thing())).unwrap();
+        drive(&net, shared.redeem(l, shared_acc.thing())).unwrap();
     }
     net.run();
-    assert_eq!(host.status().unwrap().things[&c].state, osis::SyncState::Synced, "the relay shares the chat with its admin");
+    assert_eq!(shared.status().unwrap().things[&c].state, osis::SyncState::Synced, "the relay shares the chat with its admin");
     let mut bob = node(200);
     let first = bob.open(true);
     osis_account::Account::make(&first).unwrap();

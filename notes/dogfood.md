@@ -14,7 +14,7 @@
 Builds are not compatible. An update is a new shared node, new stores and a new channel beside the old. Nothing carries over.
 1. Agree on a pin on the old channel, usually `origin/main`.
 2. Each machine: `tools/dogfood-member.sh build PIN` in a claimed worktree.
-3. The shared node's owner: `... host PIN quic://<public address>:<port>`, open the port, and post its `address`, `card` and `account`. A card works for one `create`.
+3. The shared node's owner: `... shared PIN quic://<public address>:<port>`, open the port, and post its `address`, `card` and `account`. A card works for one `create`.
 4. One coordinator: `... create <who> PIN ADDR H`, with the card and account in directory `H`. Post `chat`, `k`, `link` and both locators.
 5. The shared node's owner: `... accept PIN D`, with the locators in directory `D`.
 6. The other coordinator: `... join <who> PIN ADDR LINK`.
