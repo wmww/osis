@@ -54,6 +54,18 @@ async fn echo(c: &QuicConn, data: &[u8]) -> Vec<u8> {
     read_to_end(&mut r).await
 }
 
+// What a handshake costs: UDP bytes and datagrams each way until the first stream's echo of one byte.
+#[test]
+#[ignore = "by hand: real sockets; prints notes/networking.md's cost of a handshake"]
+fn quic_handshake_cost() {
+    rt().block_on(async {
+        let (addr, _) = echo_listener(1).await;
+        let c = Quic::new().dial(&addr).await.unwrap();
+        assert_eq!(echo(&c, b"x").await, b"x");
+        println!("handshake (bytes, datagrams) sent and received by the dialer: {:?}", c.sent_and_received());
+    });
+}
+
 // spec/sync-transport.md §1: pinned listener key, ephemeral dialer key per connection, ordered byte stream.
 #[test]
 #[ignore = "by hand: real sockets"]

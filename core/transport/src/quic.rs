@@ -486,6 +486,15 @@ pub struct QuicConn {
     pub(crate) peer: PublicKey,
 }
 
+impl QuicConn {
+    /// Tests only: the UDP bytes and datagrams sent and received so far.
+    #[doc(hidden)]
+    pub fn sent_and_received(&self) -> [(u64, u64); 2] {
+        let s = self.c.stats();
+        [(s.udp_tx.bytes, s.udp_tx.datagrams), (s.udp_rx.bytes, s.udp_rx.datagrams)]
+    }
+}
+
 /// A failed handshake: the peer's protocol or TLS failures are `Protocol` (BadInput, not
 /// retried), loss of contact `Unreachable`.
 fn handshake_err(e: quinn::ConnectionError) -> Error {

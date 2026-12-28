@@ -1086,6 +1086,56 @@ fn today_table() {
         })
     });
     today_row("one actor (`mint_actors`, held by A's `holds.0`)", |_| Box::new(an_actor));
+    today_row("a first grant of read to another actor", |w| {
+        let (y, mut ts) = granted(w, false);
+        Box::new(move |e, _| drop(e.grant_with(&ts.pop().unwrap(), y, &grant(Role::Read), osis_engine::flows::grants::History::All).unwrap()))
+    });
+    today_row("a revoke of it", |w| {
+        let (y, mut ts) = granted(w, true);
+        Box::new(move |e, _| drop(e.lower(&ts.pop().unwrap(), &Lowering { actor: y.into(), new: None, retain: None }).unwrap()))
+    });
+    let first = |things: u64| {
+        let mut w = World::new(0);
+        w.add_node();
+        let a = w.node(0).account.unwrap();
+        (0..things).for_each(|_| w.write(0, |e| a_thing(e, a)));
+        w.run();
+        w.pair(0);
+        w.run();
+        [(0, 1), (1, 0)].map(|d| w.net.frames.iter().filter(|((x, y, _), _)| (*x, *y) == d).map(|(_, v)| v.1).sum::<u64>())
+    };
+    let (none, hundred) = (first(0), first(100));
+    eprintln!("pairing: {none:?} B sent and sent back; with 100 things to sync first: {hundred:?} B");
+}
+
+/// An actor of node 0's and 13 things of its (`today_row`'s makes), the actor granted read on each if `on`.
+fn granted(w: &mut World, on: bool) -> (Tid, Vec<Tid>) {
+    let a = w.node(0).account.unwrap();
+    let mut y = None;
+    w.write(0, |e| e.mint_actors(&[osis_engine::MintAdmin::Thing(a)], |ts| {
+        y = Some(ts[0]);
+        let mut m = Mutation::new();
+        m.op(a, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(ts[0])) })?;
+        Ok(vec![m])
+    }))
+    .unwrap();
+    let y = y.unwrap();
+    let ts = (0..13)
+        .map(|_| {
+            w.write(0, |e| {
+                let mut m = Mutation::new();
+                let t = e.new_thing(&mut m, a);
+                m.set(t, &value_ak(), &Value::Str("new".into())).unwrap();
+                e.commit(m).unwrap();
+                if on {
+                    e.grant_with(&t, y, &grant(Role::Read), osis_engine::flows::grants::History::All).unwrap();
+                }
+                t
+            })
+        })
+        .collect();
+    w.run();
+    (y, ts)
 }
 
 /// Node `i`'s held commits and its disk's bytes (rows and blobs).
