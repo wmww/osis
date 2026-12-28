@@ -186,7 +186,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
     let may = if uncovered.is_empty() { MayWrite::No } else { super::snapshot::may_snapshot(j.st(), tid, ak, memory, skip) };
     out.waits = may == MayWrite::Later;
     if may == MayWrite::Yes {
-        let as_at = |r| j.st().writer(&[*tid], r, None);
+        let as_at = |r| j.st().writer(&[(*tid, r)], None);
         let (writer, admin) = (as_at(osis_base::Role::Write), as_at(osis_base::Role::Admin));
         for (c, ai) in &uncovered {
             if !under_purge(j, c, *ai)? {

@@ -965,7 +965,7 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
 pub(crate) fn may_snapshot(st: &State, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> MayWrite {
     match crate::engine::write::may_write_held(st, tid) {
         MayWrite::Later => MayWrite::Later,
-        _ if need_to_snapshot(ak, memory, skip).is_some_and(|need| st.writer(&[*tid], need, None).is_none()) => MayWrite::No,
+        _ if need_to_snapshot(ak, memory, skip).is_some_and(|need| st.writer(&[(*tid, need)], None).is_none()) => MayWrite::No,
         held => held,
     }
 }
@@ -979,7 +979,7 @@ fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<Role> {
 /// lets it drop what it covers, admin where `admin` says so.
 fn snapshot_signer(st: &State, tid: &Tid, ak: &Ak, admin: bool, by: Option<Tid>) -> Result<(osis_crypto::Signer, Role)> {
     let level = if admin { Role::Admin } else { crate::engine::write::required_role(ak.as_str()) };
-    let by = by.or_else(|| st.writer(&[*tid], level, None)).unwrap_or(st.tid());
+    let by = by.or_else(|| st.writer(&[(*tid, level)], None)).unwrap_or(st.tid());
     st.signer(&by, level).map(|s| (s, level)).ok_or(Error::Permission { tid: *tid, needs: level })
 }
 

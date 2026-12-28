@@ -28,6 +28,9 @@ pub struct BodyFacts {
     pub dropped: Option<DropFor>,
     /// No part of it is valid here, each invalid or dropped as covered, one at least invalid.
     pub invalid: bool,
+    /// No part of it is valid here, one at least hidden (spec/actors.md §4.3): kept where it is held, and given to nobody
+    /// until a word for it comes.
+    pub hidden: bool,
     /// A delta of it is before its keep bound, or is of a key not spent.
     pub kept: bool,
     /// Wall ms from which a writer may delete it at stores once covered and dropped: `MAX_DRIFT` past the
@@ -113,6 +116,8 @@ impl Engine {
             let held = |ai: usize| m.holds(ai) && !m.valid_at(ai) && !crate::retention::drops_invalid(&self.core, c, m, ai) && !crate::apply::unjudgeable(&self.core, &h, &m.view, ai);
             let bad = |ai: usize| m.dropped_invalid(ai) || held(ai);
             let covered = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Cover);
+            let hidden = |ai: usize| m.holds(ai) && !m.valid_at(ai) && crate::retention::hidden(&self.core, c, ai);
+            f.hidden = !role && parts.iter().any(|ai| hidden(*ai)) && parts.iter().all(|ai| hidden(*ai) || bad(*ai) || covered(*ai));
             let none = !role && parts.iter().any(|ai| bad(*ai)) && parts.iter().all(|ai| bad(*ai) || covered(*ai));
             f.invalid = none && (!m.view.purges || crate::retention::purge::drops_nothing(&self.core, c, &h));
             f.kept = parts.iter().any(|ai| keeps.get(*ai).is_some_and(|k| !self.core.time.reached(*k)));

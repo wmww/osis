@@ -374,7 +374,7 @@ impl Engine {
     pub fn signs_on(&self, t: &Tid, among: Option<&Roles>) -> Option<Signer> {
         self.judged(|st| {
             let among: Option<BTreeMap<Tid, Role>> = among.map(|m| m.iter().filter(|x| matches!(x.0, By::Tid(_))).map(|(a, r)| (*a.actor(), *r)).collect());
-            let by = (st.node_role(t) >= Some(Role::Write)).then(|| st.writer(&[*t], Role::Write, among.as_ref())).flatten()?;
+            let by = (st.node_role(t) >= Some(Role::Write)).then(|| st.writer(&[(*t, Role::Write)], among.as_ref())).flatten()?;
             st.signer(&by, Role::Write)
         })
     }

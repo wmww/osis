@@ -81,9 +81,9 @@ impl Engine {
         let author = |own: bool| -> Result<Tid> {
             let on: Vec<&(Tid, Ak, AspectMut)> = eph_ops.iter().filter(|x| (x.0 == node) == own).collect();
             let level = on.iter().map(|x| crate::engine::write::required_role(x.1.as_str())).max().unwrap_or(Role::Write);
-            let things: Vec<Tid> = on.iter().map(|x| x.0).collect();
+            let things: Vec<(Tid, Role)> = on.iter().map(|x| (x.0, level)).collect();
             let among = m.confined.map(|c| self.core.behind([(c, Role::Admin)]));
-            m.author.or_else(|| self.core.writer(&things, level, among.as_ref())).ok_or(Error::Permission { tid: things.first().copied().unwrap_or(node), needs: level })
+            m.author.or_else(|| self.core.writer(&things, among.as_ref())).ok_or(Error::Permission { tid: things.first().map_or(node, |x| x.0), needs: level })
         };
         let mut signals = Vec::new();
         for (tid, ak, am) in &eph_ops {

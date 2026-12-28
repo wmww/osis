@@ -54,7 +54,7 @@ impl Fact for Resnapshots {
 /// does not write. `late`: owed for a body that arrived late below a floor, due once a complete
 /// pass begun after now ends (one owed already for something else stays due now).
 pub(crate) fn owe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet<CommitId>, late: bool) -> Result<()> {
-    if !super::snapshot::compacted(ak) || tx.core.writer(&[*tid], osis_base::Role::Write, None).is_none() {
+    if !super::snapshot::compacted(ak) || tx.core.writer(&[(*tid, osis_base::Role::Write)], None).is_none() {
         return Ok(());
     }
     let k = (*tid, ak.clone());
