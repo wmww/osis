@@ -15,9 +15,9 @@
 - Expiry is fixed by the blob ID, so nobody relaying it can change it. Content that must outlive it is encrypted again.
 
 ## Stamps and deletes
-- **Stamps**: the commit's signature is inside the ciphertext, so a blind store's only proof of a writer is the stamp, signed by the writer with its path and judged by the grants the store holds. Any node can pass it on.
+- **Stamps**: the commit's signature is inside the ciphertext, so a blind store's only proof of a writer is the stamp, signed as an actor with write and judged by the grants the store holds. Any node can pass it on.
 - **A stamped entry never changes while it lives.** A blind store cannot read a wrap. If the last wrap won, one writer could hide any message from everyone lacking its key. A hostile writer that gets there first with a useless wrap only makes the entry count as lacking there, and the store gets a fresh encryption under a new ID.
-- **Deletes** go by a path that gives write in the grants the store holds now (spec/sync-store.md §4), on every side of a fork the entry's own stamp holds on. A delete key per blob let revoked parties keep deleting (notes/keys.md, Stores need no key).
+- **Deletes** go by an actor's write in the grants the store holds now (spec/sync-store.md §4), on every side of a fork the entry's own stamp holds on. A delete key per blob let revoked parties keep deleting (notes/keys.md, Stores need no key).
 
 ## Wire
 - Every limit is a named constant, and a message's items are counted before anything is built: one frame could otherwise build hundreds of megabytes.

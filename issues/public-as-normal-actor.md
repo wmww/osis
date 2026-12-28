@@ -6,12 +6,11 @@
 Core does not restrict sound arrangements because they are easy to misuse; apps can guard against accidental grants. After issues/deputize.md.
 
 **Spec**
-- permissions.md §1.1, §2.4: any role and flag; nobody is admin of it, so it has no grants, cannot be closed, and its grants are never self-revoked or self-lowered. §1.3: it may be a mint admin, and the record chain stops there.
-- permissions.md §1.4: a path may step through `Tid::PUBLIC`. The commit is still signed by a real key actor k as S, by the key hop (k, S). Entering the public needs no grant and caps nothing; the outgoing hop is judged like any. A grant write on (the public, T) is never a self-revoke, even where its path lists the public last.
+- permissions.md §1.1, §2.4: any role and flag; its grants are never self-revoked or self-lowered. §1.3: it may be a mint admin.
+- actors.md §4: a commit has an author that signs. For one that writes by the public's role alone, that author has no grant on the thing, so its evidence is its key unit and the grant writes on (the public, T) (validity.md §3).
 - keys.md §2: a thing minted with the public has no derived key. It starts with a sealed one, stored in the clear for the public.
-- validity.md §3: evidence for such a path needs no record of the public, but still S's record and key grant, and the grant writes on (the public, next).
-- sync-opens.md, sync-store.md: how writers acting through the public stamp and delete at blind stores, and what a store needs to check the key of an author that is not on the target's grants.
+- sync-opens.md, sync-store.md: how writers by the public's role stamp and delete at blind stores, and how a store gets the key unit of an author that the target's grants do not name.
 
-**Code**: osis-perm `path.rs` (`shape`, `leave`) and `graph.rs` (stepping into the public uncapped, never giving admin on it); engine `flows/grants.rs`, `engine/roles.rs` (`node_role`), `engine/write.rs` (`check_mint_admin`, paths, minting), `keys/read.rs` (`derives_from`), `sync/peers.rs`; the docs of `ActorKind::Public` and `Osis::grant`. The refusals in core/osis/tests/it/sync.rs give way to end-to-end tests.
+**Code**: osis-perm, where a part rests on its author's grant; engine `flows/grants.rs`, `engine/roles.rs`, `engine/write.rs`, `keys/read.rs`, `sync/peers.rs`; the docs of `Osis::grant`. The refusals in core/osis/tests/it/sync.rs give way to end-to-end tests.
 
-**Model first** (roles-model): paths through the public at write, admin and may-grant; the public -> M -> T; lowering its grant, also by its own admin grant; forks around backdated lowerings by it.
+**Model first** (roles-model): writes by the public's role at write, admin and may-grant; lowering its grant, also by its own admin grant; forks around backdated lowerings by it.

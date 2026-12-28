@@ -10,7 +10,6 @@ Numbers: `growth::today_table` (notes/thing-cost.md, Over real sync).
 3. **A check expands the public key each time**: 0.07 of its 0.13 ms. A few expanded keys kept, about 40 KB each, would halve what checking a long history costs. Only time.
 4. **A writer checks its own signature** before anything leaves (`CommitBuilder::build`): 0.13 ms a commit, against a fault in signing.
 5. **One stamp over a set of entries** logged together (the pieces of a large value, a first sync to a new store): a signed root and a path of hashes per entry, so that each still stands alone once its siblings are deleted. 3.3 KB an entry becomes some 200 B. A new layout and a rule for who keeps the root.
-6. **A key actor's keys are 3.2 KB**, 4.2 KB as text, and each thing that grants to one holds them. Its ID would do wherever the keys can be asked for.
-7. **A compact signature** (FN-DSA, FIPS 206, once it is final): about 0.7 KB, as a new case of `signing_key`. It signs with floating-point arithmetic, which is hard to do in constant time.
+6. **A compact signature** (FN-DSA, FIPS 206, once it is final): about 0.7 KB, as a new case of `signing_key`. It signs with floating-point arithmetic, which is hard to do in constant time.
 
 Aside from signatures: a LINK's 16-byte salt repeats what its key and thing give (spec/crypto.md §5) and could go, 17 B a link.

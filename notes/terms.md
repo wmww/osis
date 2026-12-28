@@ -4,7 +4,7 @@
 vision/ defines the concepts, and its words are the words. spec/overview.md, Glossary lists what the spec adds, each defined once, where its rule lives. `tools/policy.py` refuses old words and says what to write instead (tools/old-words.toml; to read an old commit, look there).
 
 ## Vision's words
-- **Thing**: whatever is synced, granted on and referred to. An **actor** is whoever may hold a role: a tid that acts by keys and shows nothing else, or **the public**. A node root is one, a link is one, and a thing may have one (**its actor**), as whom those with a role on the thing act. Those are **behind** the actor.
+- **Thing**: whatever is synced, granted on and referred to. An **actor** is whoever may hold a role: a tid that acts by keys and shows nothing else, or **the public**. A node root is one, a link has one, and a thing may have one (**its actor**), as whom those with a role on the thing act. Those are **behind** the actor.
 - An actor **has a role on** a thing: **sync**, **read**, **write** or **admin**. Say the role ("has write on it", "needs admin"). As kinds: a thing's **readers**, **writers** and **admins**.
 - A thing contains **grants**. A grant is **made**, **raised**, **lowered** or **revoked**. An actor lowering or revoking its own is a **self-lower** or **self-revoke**. Who revokes is the **revoker**; whose grant went is a **revoked** admin, writer or reader. A **revoke** is the act; **remove** is for elements, references and aspects.
 - **Mint admin**: a thing is **minted with admin X**. It is an admin like any other.
@@ -15,8 +15,12 @@ vision/ defines the concepts, and its words are the words. spec/overview.md, Glo
 - **Reference**, strong or weak; **closure**; **commit**, **delta**, **edit**, **fire**; **history**, **accessible** or not; **purge**; **expiry**.
 
 ## What the project adds
-- **Key set**: an actor's keys, one for each of the levels admin, write and read. A **succession** replaces them. What an actor shows of itself is its **key unit**: its creation record and its successions (spec/actors.md).
-- **Author**: the actor a commit is by. It is **signed** with a key of that actor. Its **inner author** is who wrote it one step behind the author: the actor by which the writer has its role on the thing whose actor the author is, told to those with a role there alone (spec/actors.md §6).
+- **Key set**: an actor's keys, one for each **level**: admin, write and read. The key of a level is a **level key**.
+- **Succession**: the commit that replaces keys of an actor. An actor's keys are **replaced**; a thing's read key is **rotated**. What an actor shows of itself is its **key unit**: its creation record and its successions.
+- **Seed**: what an actor's key is made of, kept on the thing behind the actor, sealed to those with the role of its level there.
+- **Author**: the actor a commit is by. It is **signed** with a key of that actor. Its **inner author** is who wrote it one step behind the author: the actor by which the writer has its role on the thing whose actor the author is, told to those with a role there alone (spec/actors.md §6). A commit is **authored** where a node takes it to be its author's, and **hidden** where not.
+- **Word**: what a role commit says for a commit against a lowering or a succession. A **vouch** is a role commit that holds words and nothing else.
+- **Node name**: what a node goes by as one of its actors, in dial entries, links and addresses (spec/sync-opens.md §2).
 - Who did it, each by its own word: a key's **rotator**, a link's **sharer**, a fire's **sender**, an app's **developer**. Who acts against the rules is a **hostile** writer, reader or peer.
 - **Lowering**: a write lowering or revoking another actor's grant. Its **list** names the commits its writer had received (spec/validity.md §1.7).
 - A seal that is only absent is **missing**.
@@ -30,7 +34,7 @@ vision/ defines the concepts, and its words are the words. spec/overview.md, Glo
 Of the apps and libraries, not of core or the spec:
 - **Account**: the thing a person's nodes have roles on, with its **actor**, whom others share with and see, and its **home** (notes/accounts.md). To others a person is the actor: never hand out the account.
 - **Profile**: an account's face (a name, a picture): an ordinary thing its actor administers, not public unless an app grants the public read on it. Reading it makes one a **contact** of the account.
-- **Realm**: a place where users keep and share a body of things, by convention minted with its actor as mint admin; its **members** are the actors with a role on its thing. An account is one. **Home**: the thing that holds what is made in a realm. **Tag**: a collection pointing at things by strong references, administering nothing (notes/tags.md).
+- **Realm**: a place where users keep and share a body of things, a thing with an actor and a home; its **members** are the actors with a role on its thing. An account is one. **Home**: the thing that holds what is made in a realm, minted with its actor. **Tag**: a collection pointing at things by strong references, administering nothing (notes/tags.md).
 
 ## API words
 The `osis` API has one word per concept (notes/api-design.md):

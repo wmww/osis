@@ -32,7 +32,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **One worker per node** serves every connection, so a slow call delays the others. Workers per connection would not shorten the worst stall, as a write holds the engine for its whole commit. A request never runs under the handle's lock: it would deadlock on re-entry.
 
 ## 3. Clients' actors
-`add_client(keeper, until)` mints a thing as whom the node writes `keeper`, held by it, gives it an actor, and records that with a hash of the client's secret in `clients^.0` on the node root. That entry stays there, read by no other node (issues/settings.md). The thing behind the actor never shows in the API.
+`add_client(kept_on, until)` mints a thing as whom the node writes `kept_on`, held by it, gives it an actor, and records that with a hash of the client's secret in `clients^.0` on the node root. That entry stays there, read by no other node (issues/settings.md). The thing behind the actor never shows in the API.
 - **An ordinary actor.** The node has its keys only by its role on the thing behind it, so a node revoked from the account stops acting as it by the ordinary rules, and the actor keeps its grants.
 - **One rule**: every request and every send checks the client's entry, and every row runs on `Osis::act_as(actor)`. No scope or role is cached. `act_as` is crate-private, as sharing, sync and process-wide calls do not honour it yet (issues/act-as-several.md).
 - **What it may not read is `UnknownThing`**, exactly like an unknown tid. A new `Reader` method must add its own hidden check: a gate on `Reader` alone has leaked reads.

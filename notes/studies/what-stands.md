@@ -1,7 +1,7 @@
 # How to judge which grants and revokes stand
 > Summary: The reasons behind spec/validity.md §1 and §5: judge each act by its reasons, not by its place in a walk; what cannot be settled so is a loop of revokes, and that is the fork. What was wanted, why it holds, what each kind of role write needs, what users lose, what was rejected.
 
-An **act** is one grant-class part of a commit. **Proved** = argued below. **Modelled** = run in roles-model `paths/loops.rs`. Built as notes/perm.md.
+An **act** is one grant-class part of a commit. **Proved** = argued below. **Modelled** = run in roles-model as it was at 58f538fc01. Built as notes/perm.md.
 
 ## The outcome wanted
 1. **What the revoker had received stands. What nobody had falls**, whatever its date.
@@ -43,13 +43,11 @@ This covers revoked ones because whatever they make up falls by W. It says nothi
 **Searches**, none failing: every small world of 3 or 4 admins with 1 or 2 acts made up by the revoked (4.3 million ends); 700,000 random worlds of every kind of write below; 1 million worlds of two nodes with one history, one of them given made-up acts, compared after every later batch until a user is asked. They do find what they should: the walk, trust kept in what fell, a commit's parts trusted together (2 worlds in 600,000, so a rare hole may be left).
 
 ## Every kind of role write
-Each modelled by a hand world with a control (`loops/tests/features.rs`) and in the random search. Roles below admin, lowerings, key actors, paths through several things, record grants, several parts in one commit and links need nothing of their own. These need a clause:
+Each modelled by a hand world with a control and in the random search. Roles below admin, lowerings, record grants, several parts in one commit and links need nothing of their own. These need a clause:
 - **May-grant grants** apply only where the actor has no grant. Dropping that would let who may add somebody at write also raise a reader to write, and give again to somebody an admin lowered.
 - **Leaves**: a revoke strikes a leave it does not name, even where it leaves more than the leave does. Without it Bob, lowered to write, dates a leave back and undoes a grant the lowering named.
-- **Closes**: a close strikes every later act through the closed thing, on whatever grant, also one given after it.
-- **Makings**: a thing's grants count from a making that could have applied, which need not stand. If it had to, revoking the admin who made an account an actor would take every role of that account.
 
-**Content** is judged by the same sentence, needing write. Two clauses stay its own: a path granted again, and snapshots.
+**Content** is judged by the same sentence, needing write. Two clauses stay its own: a grant given again, and snapshots.
 
 ## What users lose
 - **Two revokes of one admin keep only what both name**, without vouching. Alice had Bob's grant of Erin and Carol had not: Erin falls, with no fork, whoever was first.

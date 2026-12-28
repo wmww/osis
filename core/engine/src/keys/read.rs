@@ -260,7 +260,7 @@ impl State {
     }
 
     /// The actors of `t`'s readers, and those its keys were sealed to, as keys read them.
-    pub(crate) fn key_actors(&self, t: &Tid, readers: &Readers) -> Actors {
+    pub(crate) fn keys_of_actors(&self, t: &Tid, readers: &Readers) -> Actors {
         let sealed = self.thing_keys(t).seals.values().flatten().map(|b| b.0).collect::<Vec<_>>();
         self.actor_views(readers.keys().copied().chain(sealed).chain(self.mint_admin(t)))
     }
@@ -413,7 +413,7 @@ impl State {
 
     fn with_grants<T>(&self, t: &Tid, f: impl FnOnce(&ThingKeys, &Grants<'_>, &Actors) -> T) -> T {
         let readers = self.key_readers(t);
-        let actors = self.key_actors(t, &readers);
+        let actors = self.keys_of_actors(t, &readers);
         // Invariant: keys that signed beside one replaced since are as good as before: whoever was revoked from the author
         // held them or not, and those it held were replaced too
         let current = |f: &Tid, k: &ActorKeyId| self.actor_view(f).is_some_and(|v| [Role::Admin, Role::Write, Role::Read].iter().any(|l| v.current(*l).contains(k)));

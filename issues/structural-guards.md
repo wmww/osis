@@ -6,7 +6,7 @@
 Most faults were found the day a test first reached them, by an oracle that already existed. Three things let them stay: the oracle was asked per test; no hostile act reached it; or it was off where it matters. So these are mostly existing oracles, stated once and always on.
 
 ### 1. The ear
-Built (notes/test-harnesses.md, The ears; `keys/swapped.rs` puts every ID a hostile writer names for every other of its kind). Planted, it finds a key handed on by its name alone, a role joined from two sides of a fork, a revoke hidden by a held-back grant, a rotation left out, a unit named to anyone. It does not see nonce reuse, loops, cost, bytes on disk, or what a header says to who may not read it.
+Built (notes/test-harnesses.md, The ears). Planted, it finds a key handed on by its name alone, a role joined from two sides of a fork, a revoke hidden by a held-back grant, a rotation left out, a unit named to anyone. It does not see nonce reuse, loops, cost, bytes on disk, or what a header says to who may not read it.
 **Owed**: the osis world, where it would replace `world/never_held.rs`; a part held back for good as a way of `check`.
 
 ### 2. No progress is an error, in release too

@@ -1,7 +1,7 @@
 # osis-perm: whose a commit is, and what it may do
 > Summary: How `osis_perm::Perm` judges what a node holds: actors' key sets and which rivals a node goes by, acts and what they need, words for both, the two readings and how each is kept as commits come and go, hidden role commits, content as point queries, what it costs, and how it is checked against roles-model.
 
-The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes/opaque-actors.md, notes/studies/what-stands.md, notes/forks.md.
+The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes/actors.md, notes/studies/what-stands.md, notes/forks.md.
 
 **Principle: an act stands if it is its author's, its author's grant was given by a standing act, and no standing act since strikes it.** The first is answered by keys, or by words. A word stands by its writer's role, so both settle together. No step on the way to a reading leaves a mark on it. Whether a delta counts is asked when needed, so a revoke costs nothing per delta it cuts, and a replaced key costs only what came too late for it.
 

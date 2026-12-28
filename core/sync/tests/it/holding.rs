@@ -463,8 +463,8 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
 /// Bob's node 1 makes T0 and grants Alice read on it; Alice holds T0. Node 1 mints T1 with admin T0
 /// (with a key of its own by a grant of Bob's admin when `key1`), then T2 with admin T1. Each record grant
 /// stands: (world, T0, T1, T2). Built once per process per `key1` (`fixture_with`).
-fn record_chain_of_three(key1: bool) -> (World, Tid, Tid, Tid) {
-    let (w, (t0, t1, t2)) = fixture_with(&format!("holding record chain {key1}"), || record_chain_built(key1));
+fn chain_of_three(key1: bool) -> (World, Tid, Tid, Tid) {
+    let (w, (t0, t1, t2)) = fixture_with(&format!("holding chain {key1}"), || record_chain_built(key1));
     (w, t0, t1, t2)
 }
 
@@ -488,7 +488,7 @@ fn record_chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
 #[test]
 fn a_reader_reads_down_a_chain_of_standing_record_grants() {
     for key1 in [false, true] {
-        let (mut w, _t0, t1, t2) = record_chain_of_three(key1);
+        let (mut w, _t0, t1, t2) = chain_of_three(key1);
         w.write(1, |e| {
             let mut m = Mutation::new();
             m.set(t2, &ak(), &Value::Str("t2 later".into())).unwrap();
@@ -509,7 +509,7 @@ fn a_reader_reads_down_a_chain_of_standing_record_grants() {
 #[test]
 fn a_reader_down_a_chain_lowered_reads_the_thing_no_more() {
     for to in [Some(Role::Sync), None] {
-        let (mut w, t0, t1, t2) = record_chain_of_three(true);
+        let (mut w, t0, t1, t2) = chain_of_three(true);
         w.expect_lost(0);
         strong(&mut w, 0, None, t2, true);
         w.run();

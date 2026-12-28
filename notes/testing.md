@@ -55,10 +55,12 @@ Why tests are shaped so: notes/principles.md, Testing. When writing one:
 ## What finds bugs
 Reading finds most: reviews, audits and simplification passes found several times more product bugs than every seed run together. Next come new targeted tests for a change and dogfooding. Rerunning old seed ranges finds almost nothing. About half of past product faults were wrong rules the code followed, often where two rules met, and more than a third needed a revoke or lowering to happen at all: check a new rule against revoke, expiry, partial data and restarts before building it. So keep a job's sizes small, study an area after its second seed fix, and spend time on reading. In osis-sync, ask what a hostile peer or a revoked party controls: state it grows without bound, authority or information it states without proof, clocks and restarts.
 
+For rules of who may do what: test the honest acts that come after a made-up one, not only the moment it arrives, as a rule for trust once passed a million worlds and failed on the next honest act. And let nodes learn one step at a time: a model at rest hides endless rounds.
+
 ## Models
 Independent oracles in core/test/, written from spec/ and never from code; the implementation never depends on them and they are never patched to match it.
 - **crdt-model**: the reference CRDT (notes/crdt.md, Reference model), oracle of osis-crdt's default tests.
-- **roles-model**: the role rules along stated paths (its README; findings: notes/reference-models.md), oracle of osis-perm's `paths::` differentials.
+- **roles-model**: the rules of who acts and what stands (its README), oracle of osis-perm's `live` differential.
 - **TLA+** (core/test/tla/README.md): built to settle a design question, and gone once the design is built and tests carry its controls. Best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence.
 - **Retired models** that notes cite by name are in git: `Unjudged` and the other TLA and key models at `f8d353d9e2`, held-model at `a3678cccca`, others found with `git log --diff-filter=D -- core/test/tla`.
 

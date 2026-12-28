@@ -3,5 +3,5 @@
 > Priority: normal
 > Tags: engine, tests
 
-- **A commit turning unjudgeable** (spec/commits.md §4): held along a path through a thing, then that thing released, so its grants are forgotten. The commit should pend again, and one's own stay held.
+- **A commit turning unjudgeable** (spec/commits.md §4): held, then what judges it goes, as its author's key unit where the last thing naming that is let go. The commit should pend again, and one's own stay held.
 - **A bad part outside the closure**: `apply::examine` judges a part bad on arrival, but not while it waits for its thing (`Reason::Outside`). So such a commit applies its header or waits, where a node holding the thing refuses it. Fix: the same early judgement.

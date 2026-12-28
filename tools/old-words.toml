@@ -9,17 +9,24 @@
 # ---- refused in the texts alone: no search tells its other uses in code ----
 "frontier" = { now = "a lowering's list; a snapshot has frontiers (spec/crdt.md §8)", find = '\bfrontiers?\b', in = ["spec/", "notes/", "issues/"], ok = ["spec/crdt.md"] }
 "team" = { now = "fine in an example or a test; never a concept of core" }
-"member of a thing or path" = { now = "actor with a role on it; thing of the path" }
+"member of a thing" = { now = "actor with a role on it" }
 
 # ---- refused everywhere ----
-"actor key" = { now = "sealing key", find = '(?i)(?<!thing )(?<!key )\bactor keys?\b' }
+"addendum" = { now = "vouch", find = '(?i)\baddend(um|a)\b' }
+"direct mark, key hop, record chain" = { now = "nothing: a grant names an actor, and a commit its author", find = '(?i)\bdirect[ _]marks?\b|\bkey[ _]hops?\b|\brecord[ _]chains?\b' }
+"effective role" = { now = "role", find = '(?i)\beffective[ _]roles?\b' }
+"key actor, thing actor" = { now = "actor; of a thing: its actor", find = '(?i)\b(key|thing)[ _]actors?\b|\bKeyActor\b', ok = ["issues/vision-"] }
+"link's thing" = { now = "the link's target, or its actor L", find = "(?i)\\blink's thing\\b" }
+"permissions unit" = { now = "key unit; of a thing: its grants", find = '(?i)\bpermissions?[ _]units?\b', ok = ["issues/vision-"] }
+"purge author" = { now = "author", find = '(?i)\bpurge[ _]authors?\b' }
+"actor key" = { now = "level key; to seal to: sealing key", find = '(?i)(?<!thing )(?<!key )\bactor keys?\b' }
 "box" = { now = "seal: one key sealed to one actor; boxed: sealed to, or a thing with a sealed key", find = '(?<![.\w])([Bb]oxe[sd]|[Bb]oxing|box)(?!\w)', ok = ["app/", "libs/", "tools/", "core/schema/src/codegen.rs", "notes/app.md", "notes/theming.md", "notes/outpost.md", "notes/explainer.md", "notes/build.md", "issues/app-"] }
 "compaction snapshot" = { now = "snapshot", find = '(?i)\bcompaction snapshots?\b' }
-"epoch, keyset" = { now = "key", find = '(?i)(?<!unix[ _])(?<![a-z])epochs?(?![a-z])|(?<![a-z])keysets?(?![a-z])', ok = ["tools/"] }
+"epoch, keyset" = { now = "key; an actor's: key set", find = '(?i)(?<!unix[ _])(?<![a-z])epochs?(?![a-z])|(?<![a-z])keysets?(?![a-z])', ok = ["tools/"] }
 "examined again" = { now = "judged again", find = '(?i)\bexamined again\b' }
 "frontier of a lowering" = { now = "its list", find = "(?i)(?<![a-z])(lowering|revoke|header|commit)('s)?[ _]frontier(?![a-z])" }
 "group" = { now = "thing; of a commit: its part on a thing", find = '(?i)(?<![a-z])groups?(?![a-z(])', ok = ["tools/", "app/mockup/", "core/transport/src/quic.rs"] }
-"holder" = { now = "an actor with a role on it, or: whoever holds it", find = '(?i)(?<![a-z])holders?(?![a-z-])', ok = ["tools/", "app/android/", "libs/kit/assets/", "LICENSE"] }
+"holder" = { now = "an actor with a role on it; of what is redeemed: what it is held from", find = '(?i)(?<![a-z])holders?(?![a-z-])', ok = ["tools/", "app/android/", "libs/kit/assets/", "LICENSE"] }
 "inside an actor" = { now = "on it, or through it", find = '(?i)(?<![a-z])inside[ _]an[ _]actor(?![a-z])' }
 "keep at least" = { now = "keep bound", find = '(?i)\bkeep[ -]at[ -]least\b' }
 "kept history" = { now = "accessible history", find = '(?i)(?<![a-z])kept[ _]history(?![a-z])' }
@@ -32,11 +39,11 @@
 "accomplice" = { now = "hostile party", find = '(?i)\baccomplices?\b' }
 "account root" = { now = "account", find = '(?i)\baccount[ _-]?roots?\b' }
 "account side" = { now = "account", find = '(?i)\baccount[ _-]?sides?\b' }
-"actor chain" = { now = "path", find = '(?i)\bactor[ _-]?chains?\b' }
+"actor chain" = { now = "nothing: an actor shows nobody behind it", find = '(?i)\bactor[ _-]?chains?\b' }
 "admin edge" = { now = "admin grant", find = '(?i)\badmin[ _-]edges?\b' }
-"chain write" = { now = "a write along the writer's path", find = '(?i)\bchain[ _-]?writes?\b' }
+"chain write" = { now = "a write as an actor", find = '(?i)\bchain[ _-]?writes?\b' }
 "claim walk" = { now = "nothing", find = '(?i)\bclaim[ _-]walk\b' }
-"client actor" = { now = "the client's thing", find = '(?i)\bclient[ _-]?actors?\b' }
+"client actor" = { now = "the client's actor", find = '(?i)\bclient[ _-]?actors?\b' }
 "contact card" = { now = "nothing: a grantee learns of a grant by a locator", find = '(?i)\bcontact[ _-]?cards?\b' }
 "cut grant" = { now = "grant without history; of a copy: excerpt", find = '''\btests_cut\b|\bCut(To|Granted|Of)\b|\bCut\.tla\b|OSIS_CUT_|\bX_cut|\bcopy_cut\b|\bcut[ _-]cop(y|ies)\b|\bwalk'?s cut\b|\bcut to keys\b''' }
 "demote" = { now = "lower", find = '(?i)demot(e|ing|ion)', ok = ["core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md"] }
@@ -65,12 +72,12 @@
 "holder actor" = { now = "actor", find = '(?i)\bholder[ _-]?actors?\b' }
 "holders by copies" = { now = "nothing", find = '(?i)\bholders? by copies\b' }
 "inbox" = { now = "nothing: keys are read from the thing", find = '(?i)\binbox(es)?\b' }
-"keeper" = { now = "blind store", find = '(?i)\bkeepers?\b|_keepers?\b|\bkeepers?_', ok = ["issues/connection-lived-data.md", "issues/ephemeral-signals.md"] }
+"keeper" = { now = "blind store; of a link: what it is kept on", find = '(?i)\bkeepers?\b|_keepers?\b|\bkeepers?_', ok = ["issues/connection-lived-data.md", "issues/ephemeral-signals.md"] }
 "kept unread" = { now = "in a blind store", find = '''(?i)\b(kept|keeps?|keeping)([ _-][\w'`.]+){0,3}?[ _-]unread\b''' }
 "keys-open travel" = { now = "nothing", find = '(?i)\bkeys[ _-]open[ _-]travel\b' }
 "kiosk" = { now = "a lowering to write", find = '(?i)kiosk' }
 "main actor" = { now = "the node itself", find = '(?i)\bmain[ _-]?actors?\b' }
-"maker" = { now = "rotator, sharer, sender, author or developer", find = '(?i)maker' }
+"maker" = { now = "inner author, rotator, sharer, sender, author or developer", find = '(?i)maker' }
 "making commit" = { now = "the commit that makes the key", find = '(?i)(\b|_)making[ _-]commits?(\b|_)' }
 "malicious" = { now = "hostile", find = '(?i)\bmalicious\b' }
 "minted under" = { now = "minted with admin X", find = '(?i)\b(minted|mints) under\b' }
@@ -88,9 +95,9 @@
 "role entry data" = { now = "role parts", find = '(?i)\brole[ _-]entr(y|ies) (alone )?(gives?|giving|standing|deciding)\b|\bminted with its role entr' }
 "sealed copy" = { now = "nothing", find = '(?i)\bsealed[ _-]cop(y|ies)\b' }
 "sealed fire" = { now = "nothing: only writers fire", find = '(?i)\bsealed[ _-]fires?\b' }
-"secret actor" = { now = "key actor", find = '''(?i)\bsecret[ _-]actors?\b|\bunit'?s actor\b''' }
-"signer" = { now = "author; the key that signs: key actor", find = '\b[Ss]igners?\b' }
-"signing chain" = { now = "path", find = '(?i)\bsigning[ _-]?chains?\b' }
+"secret actor" = { now = "actor", find = '''(?i)\bsecret[ _-]actors?\b|\bunit'?s actor\b''' }
+"signer" = { now = "author; the keys it signs with: acting keys", find = '\b[Ss]igners?\b' }
+"signing chain" = { now = "inner authors", find = '(?i)\bsigning[ _-]?chains?\b' }
 "standing admin" = { now = "admin", find = '(?i)\bstanding[ _-]admins?\b' }
 "standing for keys" = { now = "has the role", find = '(?i)\bstanding[ _-]for[ _-]keys\b' }
 "standing judgement" = { now = "judged again", find = '(?i)\bstanding[ _-]judge?ments?\b' }
@@ -102,9 +109,9 @@
 "sync copy" = { now = "copy", find = '(?i)\bsync[ _-]?cop(y|ies)\b' }
 "sync ID" = { now = "the thing's address", find = '(?i:sync[ _-]?ids?)(?![a-z])' }
 "sync-key credential" = { now = "proof", find = '(?i)\bsync[ _-]key credentials?\b' }
-"thief" = { now = "revoked admin or key actor", find = '(?i)thie(f|ves)|\btheft' }
+"thief" = { now = "revoked admin", find = '(?i)thie(f|ves)|\btheft' }
 "WallMs" = { now = "`Time`", find = '\bWallMs\b' }
-"way in" = { now = "path", find = '(?i)\bways? in\b(?=\s*([.,;:()]|$|\b(from|is|are|at|to|for|it|they|of)\b))' }
+"way in" = { now = "role, or: how one acts as the actor", find = '(?i)\bways? in\b(?=\s*([.,;:()]|$|\b(from|is|are|at|to|for|it|they|of)\b))' }
 
 # ---- only for reading old commits ----
 "actor for a lost thing, or the thing whose keys are meant" = { now = "thing" }
@@ -114,7 +121,7 @@
 "cut of history" = { now = "grant without history" }
 "disputed write" = { now = "contested" }
 "host, server, storage node" = { now = "node: none is a kind" }
-"link actor" = { now = "the link's thing" }
+"link actor" = { now = "the link's L" }
 "offer, saved invitation" = { now = "locator" }
 "owner of a sync ID, label" = { now = "unit, named by its thing's tid" }
 "promotion" = { now = "nothing: a thing's keys are derived or sealed" }

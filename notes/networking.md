@@ -28,7 +28,7 @@ The rules are in spec/sync-transport.md. What is left to build, and the known fa
 - A handshake is 11 KB from the dialer and 8.6 KB to it, QUIC's padding in it (`quic_handshake_cost`): 5.4 and 2.7 with classical keys. A dial on loopback takes 1.2 ms, where it took 0.9. The dialer's first flight is two datagrams, so a listener's answer fits what QUIC lets it send an address not yet proved, and a dial takes one round trip (`quic_dial_takes_one_round_trip`).
 
 ## First contact
-A link names where to look: its sharer's key with its relays, and up to three nodes the sharer dials by a configured address. So a sharer nobody can reach still makes links that work, if it syncs through a configured node that keeps the link's thing. Otherwise the sharer has to be online. A link never holds the sharer's own addresses. Today no node relays, so a link names its sharer by a key alone (issues/p2p-own.md).
+A link names where to look: its sharer's key with its relays, and up to three nodes the sharer dials by a configured address. So a sharer nobody can reach still makes links that work, if it syncs through a configured node that keeps the link's target. Otherwise the sharer has to be online. A link never holds the sharer's own addresses. Today no node relays, so a link names its sharer by a key alone (issues/p2p-own.md).
 
 ## Why not something ready made
 - **iroh** would give relaying, hole punching and moving a live connection, for about 190 crates, its own fork of quinn, and a design around dedicated relay servers.

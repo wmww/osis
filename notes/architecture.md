@@ -9,7 +9,7 @@ One workspace. `core/base` is the crate `osis-base`, and so on. A crate depends 
 | layer | crate | contents | its note |
 |---|---|---|---|
 | 0 | `osis-base` | values, canonical CBOR, ids, time, limits, chunking, hashing, `memo` (stamps and memos), `costs` | notes/data-model.md |
-| 1 | `osis-crypto` | primitives, key derivation, key actors, sealing, wraps | notes/crypto.md |
+| 1 | `osis-crypto` | primitives, key derivation, signing as an actor, sealing, wraps | notes/crypto.md |
 | 1 | `osis-crdt` | merge encodings, deltas, join, read, diff, paging | notes/crdt.md |
 | 1 | `osis-perm` | the role rules over an abstract held set: grant-write records, never commit headers | notes/perm.md |
 | 1 | `osis-transport` | `Transport`: QUIC, P2P, LAN discovery, the unix socket, the in-process test net | notes/networking.md |
@@ -36,7 +36,7 @@ Each is a trait with an in-memory version in the same crate for tests. Nothing a
 - **`Transport`**: dials and listens, giving confidential streams with the peer's authenticated key. Nothing in proto or sync names QUIC.
 - **Sync is sans-I/O**: run by exactly two drivers, tokio's and the test harness's (notes/sync-driver.md).
 - **`View`**: what a writer's schema can type of a value, for the diff (spec/crdt.md §9). **`PageSink`, `PageSource`, `BlobFetch`**: pages and chunks of large values, written and read by link.
-- **`HeldSet`**: the questions perm asks of the engine. **`World`**: the facts osis-keys reads. Neither crate holds state.
+- **`Store`** (osis-perm): the delta facts perm asks of the engine. osis-keys takes plain facts.
 - **Engine events** go out after a transaction is durable, outside its locks. The API builds its watches on them.
 
 ## 3. Errors and pervasive rules

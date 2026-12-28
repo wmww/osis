@@ -49,7 +49,7 @@ A purge's edit (rule 1) has no such hole, as it keeps D's `ts`. That history is 
 |---|---|
 | A forgotten commit's name (§12, `retention/names.rs`) | the purger holds the header; a node without it judges nothing |
 | The re-snapshot duty's three purge calls and `may_bring_back`; `resnapshots.rs` stays for grants without history and fallen ephemeral snapshots | nothing reads again |
-| `Facts`: purge-by and purge author. The purge-on-replace bit stays, as a snapshot must know a marked write | rule 8 judges by headers only |
+| `Facts`: purge-by and author. The purge-on-replace bit stays, as a snapshot must know a marked write | rule 8 judges by headers only |
 | Gone by purge (crdt §4.7, half), judging without the header, falling, purge leftovers. Expiry keeps §4.7 | a purged delta is a replaced one |
 | Lasting headers, "listed as purged", "permanent" (§8, §13) | the purge's commit is the record |
 | A register's reset only at a root (crdt §3.3) | rule 2 |

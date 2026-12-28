@@ -1,5 +1,5 @@
 # Whether a dropped signal waits depends on arrival order
-> Summary: A signal dropped because the settings keep no history stays dropped when what arrives later shows that its part should wait (a grant of its path gone or undecided). Given that first, the node holds the same signal waiting. Reads are alike; what is pending is not.
+> Summary: A signal dropped because the settings keep no history stays dropped when what arrives later shows that its part should wait (its author's grant gone or undecided). Given that first, the node holds the same signal waiting. Reads are alike; what is pending is not.
 > Priority: normal
 > Tags: engine, tests, purge
 

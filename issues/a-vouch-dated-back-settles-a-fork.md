@@ -9,4 +9,4 @@ Carol revokes Dave, and only readers of the team hear of it in time. Bob revokes
 - **What they gain**: a role again at the readers and writers who trusted that revoke and have been away since, until these choose the other side.
 - **Why no rule tells it**: the same commits come about honestly where Alice had Carol's revoke in time and vouched, and Dave had not heard that when he revoked her. There the reading is right.
 
-Direction: show such a fork to the user, not only list it. Tests: osis-perm `repro_a_vouch_dated_back_moves_no_reading_unasked`; the search is roles-model `vouch::tests::later::what_fell_moves_no_later_reading` (3 of 300,000 worlds).
+Direction: show such a fork to the user, not only list it. The model found it in 3 of 300,000 worlds; no test has it.

@@ -13,13 +13,14 @@ vision/perf.md settles the rest: a cost growing only with one thing's role chang
 
 ## Faces
 With history: issues/long-aspect-cost.md, issues/memory-per-commit.md. With units and things: issues/start-cost-grows-with-held.md, issues/many-units-cost.md, issues/many-things-cost.md, issues/plain-class-per-thing.md. And:
-- **A thing's keys are read again whole**, with those of every actor its seals lead to, when one of its role commits moves (`State::read_roles`, `keys_by`), so a joiner taking n of them one by one does n² work (read).
-- **A stranger that connects costs the node its whole set of actors** (read): `Opens::all_open` (core/sync/src/opens/share.rs) puts every permissions unit in each connection's work, and `Opens::reaches` walks from each up through all that reaches it. spec/sync-opens.md §4 Cost promises less. Direction: go down from what the peer may be named (`Set::by_actor`) to the actors those things reach.
-- **A new actor under a chain of d actors**, each minted with the last as admin, costs a role walk linear in d, as its answer names everyone with a role up the chain (`View::roles_to`).
+- **A thing's keys are read again whole**, with those of every actor its seals lead to, when one of its role commits moves (`State::read_roles`), so a joiner taking n of them one by one does n² work (read).
+- **A stranger that connects costs the node its whole set of actors** (read): `Opens::all_open` (core/sync/src/opens/share.rs) puts every key unit in each connection's work. spec/sync-opens.md §4 Cost promises less. Direction: go from what the peer may be named (`Set::by_actor`) to the actors those things name.
+- **Whom the node acts as** (`State::behind`) is walked over every thing with an actor each time a grant on one of these moves. No count has many of them.
+- **While a fork stands or a role commit is hidden**, each role commit on whatever thing moves the one stamp of all sides (`Perms::sides_moved`), so every part and key read by sides is judged again. A stamp per thing would do.
 
 **An account's things read whole.** By sampling an account holding 100, then 1000 things it made. Each runs again at every new thing, role change and thing let go of, over every thing the account is named on:
 - `State::read_unspent` of the account (engine keys/read.rs): the keys of all it reads. A tenth to a sixth of a step's work at 1000.
-- `Engine::pass_wanted` of its permissions unit (engine waits/held.rs): the newest role arrival among them. A seventh at 1000. Note it at the actors its thing names as it comes.
+- `Engine::pass_wanted` of its thing unit (engine waits/held.rs): the newest role arrival among them. A seventh at 1000. Note it at the actors its thing names as it comes.
 - `names::judge` (engine retention/names.rs) reads each held snapshot of an aspect whole whenever a commit on it is forgotten: one thing let go of streams 4 KB of `holds.0` with 100 held, 42 KB with 1000 (counted). Goes with the purge build.
 
 **What waits, walked at each step** (read): `Leave::passes_wanted`, `Read::passes_wanted`, `Read::settle_on`, and the keys `leave` had no room for. In memory. An index by unit was built and taken out: more to keep right than it saves.

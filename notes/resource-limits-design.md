@@ -7,13 +7,13 @@ The goal is notes/principles.md, The floor for a hostile writer: the volume a pa
 **Every byte a node holds that its own user did not write is charged to the party an admin would revoke to stop it.** Past a fair share of one node-wide total, a party's further entries are not taken, as if never received. This limits storage and never touches validity.
 
 ## Who pays
-- **A commit**: the first actor on its path that is no admin of the thing. So making keys or granting under one's own grant does not escape. Admins are charged to nobody.
+- **A commit**: its author where that is no admin of the thing; where the author's grant was made by one that is none, that one, and so on up. So making actors or granting under one's own grant does not escape. Admins are charged to nobody.
 - **A thing held only through someone's reference**: whoever wrote the reference, up to a thing the user chose.
 - **An honest write made because of another's commit**: that commit's payer.
 - **A pending copy**: as the entry that brought it. Else a source could cycle entries through copies.
 - **What no signature brings** (records, made-up ids, connections), or whose payer is unknown: the peer.
 
-To check first: that the payer of every held commit can be computed from its path, with no extra state.
+To check first: that the payer of every held commit can be computed from the thing's grants, with no extra state.
 
 ## The share
 One total per resource, set by the node's operator. Past it, the **level** is where the payers' charges, each cut off at that level, add up to the total. A payer above it is **deferred**. There is no rate and no bound per time: only what is kept counts, so a writer overwriting one value stays small.

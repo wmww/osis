@@ -23,7 +23,7 @@ Each wait stops a known loop or loss.
 - **Fetching again**: a missing body is taken from the store's own entries, else from a source showing it, else asked of every reader by ID. A thing reached again is not read from the start where nothing of it can have been forgotten: its record first came since a complete pass last ended here.
 
 ## Toward other stores
-Deletes are signed along the writer's path, which a store judges by the grants it holds now, so a lowered writer deletes nothing. A covered body is deleted only `MAX_DRIFT` after its keep bound, and never because it is invalid.
+Deletes are signed as an actor that writes the thing, which a store judges by the grants it holds now, so a lowered writer deletes nothing. A covered body is deleted only `MAX_DRIFT` after its keep bound, and never because it is invalid.
 
 ## Record blobs
 A unit carries its own thing's creation record in the clear, and a kept unit that of each other thing sealed, one blob each.

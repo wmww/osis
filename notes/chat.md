@@ -3,7 +3,7 @@
 
 ## Design
 - A chat is one thing, minted with an actor (an account's, or a realm's) and held by that one's home. Participants are its grants. There is no thing per member or per message.
-- **A message is a fire of `chat:msg~0`**, a signal (schema/chat.osis). Its author and time come from the signed header: nobody can speak as another. The name in each message is the sender's own word; what is verified is the tid beside it. Where a group takes part by its actor, that is the sender to everybody, and `Stamp::behind` says who wrote it to the group alone.
+- **A message is a fire of `chat:msg~0`**, a signal (schema/chat.osis). Its author and time come from the signed header: nobody can speak as another. The name in each message is the sender's own word; what is verified is the tid beside it. Where several take part as one actor, that is the sender to everybody, and `Stamp::behind` tells who wrote it to those behind it alone.
 - **History is kept for good**, and each message may be purged by its author or an admin. So no participant who is not an admin can destroy another's. An admin always can: no setting makes a message undeletable.
 
 ## Product choices

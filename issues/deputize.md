@@ -1,15 +1,15 @@
 # Replace may-grant with three-way deputize
-> Summary: vision/abstract-model.md gives every grant a deputize level, `none`, `limited` or `viral`. Spec, code, API, CLI and links have one flag, may-grant, which is none or viral. So a link's redeemer can grant itself may-grant on the link's thing.
+> Summary: vision/abstract-model.md gives every grant a deputize level, `none`, `limited` or `viral`. Spec, code, API, CLI and links have one flag, may-grant, which is none or viral. So whom a link's redeemer lets in can let in others.
 > Priority: normal
 > Tags: perm, engine, api, spec, cli
 
 - `none`: cannot grant. `limited`: may grant up to its own role, with `none` only. `viral`: with any level.
-- **A path allows a grant of (role, level)** iff every hop, the key hop and record grants included, gives at least the role, and gives admin or: `limited` or above to grant `none`; `viral` to grant `limited` or `viral`.
-- **Two ceilings per hop** in place of "lets grant" (spec/validity.md): the highest role it lets grant with `none`, and with more. A grant as restored tracks both apart: (write, limited) with (read, viral) under it is not (write, viral). Lowering `viral` to `limited` puts in question only what needed `viral`.
+- **A grant allows giving (role, level)** iff it gives at least the role, and gives admin or: `limited` or above to grant `none`; `viral` to grant `limited` or `viral`.
+- **Two ceilings per grant** in place of "lets grant" (spec/validity.md): the highest role it lets grant with `none`, and with more. A grant as restored tracks both apart: (write, limited) with (read, viral) under it is not (write, viral). Lowering `viral` to `limited` puts in question only what needed `viral`.
 - A self-lower may lower the level. A deputized grant still only adds an actor with no current grant on T and carries no list.
-- **Links**: L gets `limited` on K, so redeemers grant joiners `none` only (spec/links.md).
+- **Links**: L gets `limited`, so redeemers grant joiners `none` only (spec/links.md).
 - **CLI**: `--deputize none|limited|viral` in place of `--may-grant`.
 
-The flag is in: `roles.0` (schema/core.osis, spec/data-model.md, spec/wire.md, the port's codec), osis-perm (`Need`, `View`, `walk.rs`, `timeline.rs`), engine `flows/grants.rs`, `flows/links.rs`, `apply/validity.rs`, `GrantOpts` and `Grant`, and the word "plain reader". May-grant is an old concept still built, so its word stays until this change: never call it by a new name. Then it goes in tools/old-words.toml. Change formats in place.
+The flag is in: `roles.0` (schema/core.osis, spec/data-model.md, spec/wire.md, the port's codec), osis-perm (`Need`, `Lvl`), engine `flows/grants.rs`, `flows/links.rs`, `apply/validity.rs`, `GrantOpts` and `Grant`, and the word "plain reader". May-grant is an old concept still built, so its word stays until this change: never call it by a new name. Then it goes in tools/old-words.toml. Change formats in place.
 
-roles-model first: mixed levels along a path, `viral` lowered to `limited`, and a restored grant of two levels.
+roles-model first: `viral` lowered to `limited`, and a restored grant of two levels.

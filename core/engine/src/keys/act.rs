@@ -362,7 +362,7 @@ impl KeyWrite {
     fn at(st: &State, t: Tid, change: impl FnOnce(&mut Readers), ends: &BTreeSet<CommitId>) -> KeyWrite {
         let mut readers = Readers::clone(&st.key_readers(&t));
         change(&mut readers);
-        let (keys, actors) = (st.thing_keys(&t), st.key_actors(&t, &readers));
+        let (keys, actors) = (st.thing_keys(&t), st.keys_of_actors(&t, &readers));
         let earlier = st.earlier_keys(&t, &st.thing_keys(&t));
         let allowed = earlier.iter().filter(|k| st.may_carry(&t, k, ends)).copied().collect();
         KeyWrite { ring: st.ring_for(&t), thing: t, readers, keys, actors, earlier, allowed, made: Made::default() }
@@ -493,7 +493,7 @@ fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
 }
 
 /// Writes all this node owes of keys, then what that makes it owe: successions of actors, seals of their seeds, rotations, then
-/// seals and history (notes/opaque-engine-plan.md, 6). What fails is that thing's alone
+/// seals and history (notes/engine-roles.md, Writing). What fails is that thing's alone
 /// and tried again at the next input's end, and so is what does not come to rest: nothing anyone writes has a node
 /// rotate a thing without end, or stops what it owes of another.
 ///

@@ -1,5 +1,5 @@
 # Priorities
-> Summary: What is next: checking the permissions units, the critical faults of revoke, the order of work after that, what an alpha still needs, the questions waiting on Tess, and what not to build.
+> Summary: What is next: what is left of actors with keys, the order of work after that, what an alpha still needs, the questions waiting on Tess, and what not to build.
 
 **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it: any scenario is far easier to pass without a sound build of the model.
 
@@ -8,9 +8,10 @@
 Reorder as things land and findings come in. Where a failure sits in code that a job here rewrites, do that job rather than patch the old code.
 
 ## Now
-Main is at rest: open grants for actors (permissions units), one read key a thing, revokes judged by what stands, vouches, vision's crypto. State and faults: notes/handover.md.
-
-What comes next is a design in which nobody outside sees who has a role on an actor. Plumb leads it, on a branch of its own; main stays as it is meanwhile. What stands below is for main, should it go on.
+Actors with keys (notes/actors.md) are built through core, libs, cli and app. What is left of it:
+- issues/a-succession-dated-back-takes-what-its-author-granted.md, critical; issues/kept-where-had-in-time-alone.md.
+- issues/a-party-that-gives-way-tells-nobody.md, issues/sync-on-actors-unfinished.md, issues/engine-on-actors-unchecked.md.
+- issues/readers-keys-cost-words.md, issues/actor-aspects-grow.md, issues/history-less-grant.md.
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
 
@@ -36,7 +37,7 @@ Not before alpha: recovery, waking phones, schema templates, slimmer things (not
 
 ## Waiting on Tess
 None blocks the work above. Most important first; each issue gives the choice and its cost.
-1. **Four simplifications**, each with what is advised: a store gives people the benefit of the doubt while a fork is open (issues/store-serves-by-no-side.md); a thing whose making as an actor falls has no role until one of its admins makes it an actor again (notes/studies/vouching.md); a revoke always erases, no copy retained (spec/keys.md §13); no fire replaces another in core, as vision has it (spec/history.md §7).
+1. **Three simplifications**, each with what is advised: a store gives people the benefit of the doubt while a fork is open (issues/store-serves-by-no-side.md); a revoke always erases, no copy retained (spec/keys.md §13); no fire replaces another in core, as vision has it (spec/history.md §7). And four items of the public API that no app uses: `WeakOsis`, the six cases of `DerivedFrom` as one, `history_holds_targets`, and the filters `in_effect` and `authors` of listing commits.
 2. **What may cost more with what is held** (issues/work-grows-past-change.md): revoking someone, changing keys. Allowed, or a goal to build to?
 3. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
 4. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
@@ -55,3 +56,6 @@ Smaller ones carry the tag `tess-call`.
 - A rank among admins, or any authority above them.
 - Forks: a store keeping one side; a peer or a rotation stating its side to a store; a node following another's choice of side; a grant waiting whole on the other side.
 - Dropping "No gain by a fork".
+
+## Parked
+Bundles in /home/ai, each restored by `git fetch FILE 'refs/heads/*:refs/heads/old/*'`: osis-old-branches, osis-old-study-branches, and osis-old-branches-2, which has `exact-sides` (sides of a fork asked one by one, with a bound).

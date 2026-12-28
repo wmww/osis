@@ -22,7 +22,7 @@ First receipt would do away with content lists, snapshots that turn invalid and 
 
 ## A valid witness, and fetching back
 The remaining kind gives up a part of 3: a revoked party's write stands while the revoke lists it or a writer not revoked took it in before hearing of the revoke; a node drops replaced data only under a valid write it took in itself, and fetches it back when that write falls. It gives in more places than hoped (modelled):
-1. **`m` stands only because Carol compacted.** Carol, revoked and not knowing, takes in `m` and compacts; Alice receives the snapshot before hearing of Carol's revoke and vouches for it. As an addendum, Carol's word would have come too late.
+1. **`m` stands only because Carol compacted.** Carol, revoked and not knowing, takes in `m` and compacts; Alice receives the snapshot before hearing of Carol's revoke and vouches for it. As a vouch, Carol's word would have come too late.
 2. **`m` falls only because Carol compacted.** Dave revokes Carol, who holds Mallory's honest `m`. As a commit he takes it in and is its witness; inside the revoked Carol's snapshot he gets nothing he may trust.
 3. **`a` is gone though a node that had it lives**: it was only at a reader, whom Mallory reached first; or only in a revoked node's snapshot.
 4. **Among admins**: Alice revokes Mallory, Carol refuses `m` and drops it, Dave revokes Alice. Her revoke falls, and `m` is valid but gone.

@@ -23,5 +23,5 @@ Each statement of a unit says how its side holds it: reader, store, open (a key 
 
 ## The sync notes
 - One per module: notes/sync-driver.md (and sessions), sync-opens.md, sync-store.md, sync-read.md, sync-leave.md, sync-streams.md, sync-status.md.
-- Why the design is so: notes/sync-reasons.md, notes/sync-convergence.md, notes/convergence-design.md, notes/permissions-unit.md, notes/networking.md. Rejected: notes/sync-unit-scope.md.
+- Why the design is so: notes/sync-reasons.md, notes/sync-convergence.md, notes/convergence-design.md, notes/networking.md. Rejected: notes/sync-unit-scope.md.
 - Tests: notes/sync-test-harness.md. Open: issues/sync-unbuilt.md, issues/sync-tests-owed.md.

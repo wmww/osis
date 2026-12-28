@@ -24,7 +24,7 @@ Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-tra
 Judging and dropping, by weight:
 - `keys/lost.rs` `read_then`: an ended grant saying retain keeps a copy only for a node that read by it just before (spec/keys.md §13).
 - `retention/snapshot.rs`: an invalid snapshot gives nothing (`live_part`, `valid_at`, five sites; spec/validity.md §2.4).
-- `retention/purge.rs` `rejudge_carried`: only a valid snapshot's facts count (spec/history.md §8); whose purge it is (`*who == purge_author`); `want == had`, what a request takes of a forgotten commit, judged again as a role moves.
+- `retention/purge.rs` `rejudge_carried`: only a valid snapshot's facts count (spec/history.md §8); whose purge it is; `want == had`, what a request takes of a forgotten commit, judged again as a role moves.
 - `retention/pending.rs` `strip_carried_waiting`: a waiting snapshot that carries a purged value loses it on disk while it waits. `stripped_joined`: a part no request drops is fetched again.
 - `retention/freed.rs` `lost`: a piece another source still links is not released.
 - `engine/roles.rs` `closed`: an actor that expired or was released is no actor.
@@ -37,7 +37,7 @@ Judging and dropping, by weight:
 
 Keys: 20 planted at random in `keys/` and `engine/roles.rs`, 7 caught. The rest are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends, a revoke saying retain counted as a grant of read.
 
-Reached by no test: a fault at a step's own end, outside any unit's work; damaged caches rebuilt at an open; a purge whose authors are misnamed; an own invalid write shown to its author, and `final`; a thing with several key actors, signing as it; absolute bytes of a thing and of a small commit; memory held by ephemeral lists; a lying store, end to end; the cost of what keys do at n and 10n. What sync asks the engine of an entry (`per_unit/facts.rs`, `per_unit/own.rs`, `waits/missing.rs`) is reached by osis-sync's tests alone.
+Reached by no test: a fault at a step's own end, outside any unit's work; damaged caches rebuilt at an open; a purge whose authors are misnamed; an own invalid write shown to its author, and `final`; a thing with several actors, acting as each; absolute bytes of a thing and of a small commit; memory held by ephemeral lists; a lying store, end to end; the cost of what keys do at n and 10n. What sync asks the engine of an entry (`per_unit/facts.rs`, `per_unit/own.rs`, `waits/missing.rs`) is reached by osis-sync's tests alone.
 
 ## osis-sync
 - `opens/share.rs` `gives`: a node wanting a thing serves its unit to whom the thing's grants give a role. `opens/show.rs`: `passed_on`, a thing kept until the end of the node's own role went to every connected peer; `shows`, nothing shown to a peer that shares the thing already.
@@ -47,7 +47,7 @@ Reached by no test: a fault at a step's own end, outside any unit's work; damage
 ## Others
 - osis `syncing.rs`: an actor's `connected` counts only connections that share a thing it reads.
 - osis-store: `btree.rs` `shred || !merged` (a page left by a merge while shredding); `root.rs`'s magic bytes, a failed sync of the root file, and of its directory when created.
-- osis-schema: `check.rs`'s `MAX_CHECK_WORK`; reserved names and identifiers checked in a schema given as a value. osis-commit `builder.rs`: a split path missing a thing written.
+- osis-schema: `check.rs`'s `MAX_CHECK_WORK`; reserved names and identifiers checked in a schema given as a value.
 
 ## Promises
 Tests that name a promise of notes/promises.md and would pass without a part of it, by weight:

@@ -19,7 +19,7 @@ By hand: `cargo test -p osis-sync --test it growth::today_table -- --ignored --n
 | a revoke of it | 11.5 KB | 640 B | 3.8 KB |
 | 100 things at a first sync, each | 5.0 KB | 0.5 KB | |
 
-- **A signature is 3.3 KB**, so most of a small commit. Among readers it carries one; a blind store also needs its stamp, 3.35 KB with the path. What could be saved: issues/signature-cost.md.
+- **A signature is 3.3 KB**, so most of a small commit. Among readers it carries one; a blind store also needs its stamp, 3.35 KB with its actor and key. What could be saved: issues/signature-cost.md.
 - A thing made with a mint admin takes its keys from it, so it costs no key work. An actor costs 2 signatures and 4 key pairs.
 - A first grant of read to another account is a signature, two seals and history entries.
 - Memory grows by about 60 KB per small commit over two nodes: issues/memory-per-commit.md.
@@ -38,14 +38,8 @@ A state that equals one held body is stored as that commit's ID, so it costs abo
 - Before a body leaves its record, a state naming it is read back and stored whole (`Tx::pin_states`). So no reference names a body not held.
 - Paged states are never references.
 
-## The record in the rotation
-An actor's record travels in the rotation that gives it keys (`Engine::mint_actors`), which saves a commit and two signatures.
-- Those who hold only its log, or less than the commit, get the record in a record blob.
-- Putting the record with the first content instead was rejected: the rotation would wait for it at every receiver.
-
 ## Open
 - Not load-bearing: the delta hash in `ou/` rows, the salt in `bp/`, and the nonce of a `created.0` part.
-- **An actor's rotation is sealed twice** where a copy is made for a unit whose readers could open the shared blob. Deciding by what they can hold saves about 4 KB an actor.
 - **Entry rows in the sync store** take about 850 B for a thing alone.
 - **Pairing** mints an empty thing, only so that its link carries nothing of the account. A link to the profile, which the new node gets anyway, would save it, if such a link is safe to hand out once.
 - **Embed small data** rather than point at it: a 28 B value is named by a 32 B hash.

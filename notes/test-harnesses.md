@@ -45,14 +45,14 @@ Whole checks run when an engine is dropped, and only where its own work covers t
 Do not sample the checks by transaction count: no small test then sees a fault that grows.
 
 ## The ears
-`core/engine/tests/it/common/ear.rs` (its module doc says how it judges), in the engine's keys `World` and, by path, osis-sync's `World`. Reading a failure: "party 2 opens Part(..)" says its secrets open it, not that it was sent it; what it was sent or served by is judged apart (`Ears::served`).
+`core/engine/tests/it/common/ear.rs` (its module doc says how it judges), in the engine's keys `World` and, by path, osis-sync's `World`. Reading a failure: "party 2 opens Part(..)" says its secrets open it, not that it was sent it; what it was sent or served by is judged apart (`served`).
 - What a node gives is judged at the millisecond it was sent, before whatever the sender made or applied after (`Engine::clock_last`): a grant and its revoke often share one.
 - Excuses are the windows of issues/revoked-party-reads-until-actors-rotate.md. A new one is written there first. After a change to the ear, plant the faults issues/structural-guards.md, 1, names and see them found.
 
 ## A hostile node
 osis-sync's `harness/bent.rs`, played by `tests/it/bent.rs` (`one_bend_plain`, `two_bends_plain`). Eve is a real node in one of ten parts, with a second node of her own. She does what her node does, bent in one or two ways: a `Lie` over what she says, or a `Sign`, commits no honest node makes. A new way to cheat is a `Lie` or a `Sign`, never a script: it is then tried in every part and with every other.
-- One whose role ended does not hear of it (`Lie::Unhearing`), as an unmodified node would stop. What she forges counts in the log from when it was made, whatever time it says (`Ears::forged`).
-- What does not show in what a node opens, holds or is served is left to ordinary tests (the engine's `keys/peers.rs`, `keys/swapped.rs`; osis-sync's `opens.rs`, `writer_deletes.rs`).
+- One whose role ended does not hear of it (`Lie::Unhearing`), as an unmodified node would stop. What she forges counts in the log from when it was made, whatever time it says.
+- What does not show in what a node opens, holds or is served is left to ordinary tests (osis-sync's `opens.rs`, `writer_deletes.rs`).
 
 ## Opened again
 `common::reopened` holds a node to `Engine::standing`, what it derives and owes, over an open. An index no open gives is declared `= session` where its module declares it, with why in its doc.

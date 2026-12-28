@@ -3,9 +3,9 @@
 > Priority: normal
 > Tags: engine, tess-call
 
-Alice revokes Bob from Org, unaware that he had let Dave write Doc. Carol's node had that grant and vouches for it, but is offline.
+Alice revokes Bob from Doc, unaware that he had let Dave write it. Carol's node had that grant and vouches for it, but is offline.
 - **Meanwhile** Dave has no role, reads nothing, and is told that he lost access and that his own writes do not count. Where he hears of it by Carol's node, he never notices.
-- **After** he is in and reads what another remaining writer had of his writes. What he had sent to nobody, or to Bob alone, is gone for good (osis `promises::whom_a_revoked_admin_let_in_waits_for_another_admin`).
+- **After** he is in and reads what another remaining writer had of his writes. What he had sent to nobody, or to Bob alone, is gone for good (no test has it).
 
 Cause: lost access forgets everything, own writes too (notes/engine-lost-access.md), whoever the revoke was aimed at.
 
