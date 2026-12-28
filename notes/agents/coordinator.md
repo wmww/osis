@@ -3,7 +3,7 @@
 
 The coordinator talks with Tess, picks jobs, briefs agents, and makes the design and workflow calls. Read notes/agents/common.md and notes/priorities.md. At session start read a handoff note if there is one, run the watchdog and look at the worktrees (Standing jobs), then work. Keep notes/priorities.md current. Tess says when to brief a next coordinator: write a handoff note in notes/, which the next one empties into the notes where it belongs and deletes.
 
-Names: pick an unused name and pronouns, add them here and say them in chat. In use: Lodestar (she/her), Tiller (he/him); they/them: Wren, Sorrel, Fathom, Kestrel, Petrel, Halyard, Bowline, Capstan, Sextant, Keel, Gimbal, Windlass, Mizzen, Spar, Sheave, Tern, Cleat, Binnacle, Davit, Fairlead, Ballast, Grommet.
+Names: pick an unused name and pronouns, add them here and say them in chat. In use: Lodestar (she/her), Tiller (he/him); they/them: Wren, Sorrel, Fathom, Kestrel, Petrel, Halyard, Bowline, Capstan, Sextant, Keel, Gimbal, Windlass, Mizzen, Spar, Sheave, Tern, Cleat, Binnacle, Davit, Fairlead, Ballast, Grommet, Plumb.
 
 ## The model first
 The job is to make spec and code say osis's abstract model (notes/principles.md), not to make tests pass or a demo work. When the model does not say, that is the finding, and it goes to Tess.

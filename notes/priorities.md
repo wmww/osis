@@ -8,9 +8,9 @@
 Reorder as things land and findings come in. Where a failure sits in code that a job here rewrites, do that job rather than patch the old code.
 
 ## Now
-Main has open grants for actors (permissions units), one read key a thing, revokes judged by what stands, and vouches. In this order, then a handover to Plumb:
-1. **What is in hand lands**: sync's knowledge of peers, core/engine and core/perm read whole, the failures left on main traced. Nothing new is begun.
-2. **What signatures cost** (issues/signature-cost.md): the first two savings are cheap and take most of what a small commit to a blind store moves.
+Main is at rest: open grants for actors (permissions units), one read key a thing, revokes judged by what stands, vouches, vision's crypto. State and faults: notes/handover.md.
+
+What comes next is a design in which nobody outside sees who has a role on an actor. Plumb leads it, on a branch of its own; main stays as it is meanwhile. What stands below is for main, should it go on.
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
 
