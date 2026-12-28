@@ -81,7 +81,7 @@ pub fn check_views(d: &Data, pick: impl Fn(&ViewType) -> bool) -> Vec<String> {
     let other = {
         let mut w = d.db.write();
         let home = d.home().unwrap();
-        let t = w.create(home, None).unwrap();
+        let t = w.create(d.me().unwrap(), None).unwrap();
         w.hold(home, t).unwrap();
         w.commit().unwrap();
         t

@@ -36,13 +36,13 @@ fn accept(d: &Data, other: &Data, t: osis::Tid) {
     sync(d, other);
 }
 
-/// A tag Alice made in the app and shared with Bob (`role`).
-fn shared_tag(a: &Data, b: &Data, role: Role) -> osis::Tid {
+/// A tag Alice made in the app and shared with Bob (`role`), and its actor, whom what is in it is shared with.
+fn shared_tag(a: &Data, b: &Data, role: Role) -> (osis::Tid, osis::Tid) {
     let tag = osis_kit::facets::create(a, "tag").unwrap();
-    // the tests grant notes to it, which the app does not do yet: only an actor is granted a role
-    a.db.set_actor(tag, true).unwrap();
+    // the tests share notes with it, which the app does not do yet
+    let actor = a.db.make_actor(tag).unwrap();
     a.db.grant(tag, crate::common::account(&b.db).unwrap(), role, GrantOpts::default()).unwrap();
-    tag
+    (tag, actor)
 }
 
 /// Tagging adds to a tag and shares nothing, even into a shared tag: the thing stays "Only you" and
@@ -50,7 +50,7 @@ fn shared_tag(a: &Data, b: &Data, role: Role) -> osis::Tid {
 #[test]
 fn tagging_shares_nothing() {
     let (a, b) = two_people();
-    let shared = shared_tag(&a, &b, Role::Read);
+    let (shared, _) = shared_tag(&a, &b, Role::Read);
     let n = osis_kit::facets::create(&a, "note").unwrap();
     a.add_tag(n, shared).unwrap();
     assert_eq!(a.tags_of(n).unwrap(), vec![shared]);
@@ -66,9 +66,9 @@ fn tagging_shares_nothing() {
 #[test]
 fn a_shared_tag_leaves_out_what_its_reader_cannot_read() {
     let (a, b) = two_people();
-    let tag = shared_tag(&a, &b, Role::Read);
+    let (tag, actor) = shared_tag(&a, &b, Role::Read);
     let (shown, private) = (osis_kit::facets::create(&a, "note").unwrap(), osis_kit::facets::create(&a, "note").unwrap());
-    a.db.grant(shown, tag, Role::Read, GrantOpts::default()).unwrap();
+    a.db.grant(shown, actor, Role::Read, GrantOpts::default()).unwrap();
     for n in [shown, private] {
         a.add_tag(n, tag).unwrap();
     }
@@ -85,12 +85,12 @@ fn a_shared_tag_leaves_out_what_its_reader_cannot_read() {
 #[test]
 fn visibility_through_someone_elses_tag() {
     let (a, b) = two_people();
-    let tag = shared_tag(&a, &b, Role::Write);
+    let (tag, actor) = shared_tag(&a, &b, Role::Write);
     sync(&a, &b);
     accept(&b, &a, tag);
     let nb = osis_kit::facets::create(&b, "note").unwrap();
     b.add_tag(nb, tag).unwrap();
-    b.db.grant(nb, tag, Role::Write, GrantOpts::default()).unwrap();
+    b.db.grant(nb, actor, Role::Write, GrantOpts::default()).unwrap();
     let r = visibility(&b, nb).unwrap();
     assert_eq!((r.people.len(), r.via.clone()), (1, vec![tag]), "{r:?}");
     assert_ne!(r.who(), "Only you");
@@ -112,7 +112,7 @@ fn visibility_is_who_may_read() {
     assert_eq!(who(), "Only you");
     a.db.make_link(t, Role::Read, a.home().unwrap(), Default::default()).unwrap();
     assert_eq!(who(), "You, anyone with the link");
-    a.db.grant(t, osis::Actor::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
+    a.db.grant(t, osis::Tid::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
     assert_eq!(who(), "You, anyone with the link, everyone");
 }
 
@@ -126,7 +126,7 @@ fn a_reader_is_offered_no_change() {
     for kind in ["note", "event", "person", "chat"] {
         let t = match kind {
             "chat" => {
-                let c = osis_chat::create(&a.db, &Default::default(), a.home().unwrap()).unwrap();
+                let c = osis_chat::create(&a.db, &Default::default(), a.me().unwrap(), a.home().unwrap()).unwrap();
                 osis_app::facets::log::send(&a.db, c, "", "a message", None).unwrap();
                 c
             }
@@ -167,12 +167,12 @@ fn a_reader_is_offered_no_change() {
 #[test]
 fn undo_is_mine_and_keeps_the_thing() {
     let (a, b) = two_people();
-    let tag = shared_tag(&a, &b, Role::Write);
+    let (tag, actor) = shared_tag(&a, &b, Role::Write);
     let n = osis_kit::facets::create(&a, "note").unwrap();
     assert!(!a.undo(n).unwrap(), "nothing to undo on a new thing");
     assert!(a.things().unwrap().contains(&n));
     a.add_tag(n, tag).unwrap();
-    a.db.grant(n, tag, Role::Write, GrantOpts::default()).unwrap();
+    a.db.grant(n, actor, Role::Write, GrantOpts::default()).unwrap();
     let mut w = a.db.write();
     w.at(n, NAME).set(&"mine".to_string()).unwrap();
     w.commit().unwrap();
@@ -205,9 +205,9 @@ fn edited_time() {
     let (a, b) = two_people();
     let n = osis_kit::facets::create(&a, "note").unwrap();
     let made = a.changed(n).unwrap().unwrap();
-    let tag = shared_tag(&a, &b, Role::Read);
+    let (tag, actor) = shared_tag(&a, &b, Role::Read);
     a.add_tag(n, tag).unwrap();
-    a.db.grant(n, tag, Role::Read, GrantOpts::default()).unwrap();
+    a.db.grant(n, actor, Role::Read, GrantOpts::default()).unwrap();
     assert_eq!(a.changed(n).unwrap(), Some(made), "a strong or a grant is not an edit");
     assert!(a.changed(n).unwrap().unwrap() <= a.db.now().unwrap().0);
 }

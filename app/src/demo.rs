@@ -14,13 +14,14 @@ use std::collections::BTreeMap;
 struct Ctx<'a, 'w> {
     w: &'a mut Write<'w>,
     home: Tid,
+    me: Tid,
     names: BTreeMap<&'static str, Tid>,
 }
 
 impl Ctx<'_, '_> {
     fn thing(&mut self, key: &'static str, name: &str, tags: &[&str]) -> Result<Tid> {
-        // minted with home as admin and held by it, as a thing made in the app: its changes can be undone
-        let t = self.w.create(self.home, None)?;
+        // held by home, as a thing made in the app: its changes can be undone
+        let t = self.w.create(self.me, None)?;
         start_setting(self.w, t)?;
         self.w.at(t, NAME).set(&name.to_string())?;
         self.w.hold(self.home, t)?;
@@ -92,7 +93,7 @@ pub fn add(data: &Data) -> Result<bool> {
     let had = data.favorites()?;
     let base = data.db.at(home, FAVORITES).get()?.unwrap_or_default();
     let mut w = db.write();
-    let mut c = Ctx { w: &mut w, home, names: BTreeMap::new() };
+    let mut c = Ctx { w: &mut w, home, me: data.me()?, names: BTreeMap::new() };
     c.tag("home", "Home", "#f59e0b", None)?;
     c.tag("work", "Work", "#3b82f6", None)?;
     c.tag("garden", "Garden", "#22c55e", Some("home"))?;

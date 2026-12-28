@@ -57,7 +57,7 @@ pub struct Reader {
     pub db: ReadOnly,
     /// The node this reader's render is; `None` outside one.
     pub(crate) scope: Option<Scope>,
-    /// What a read of the time and tracked handles come from. Private: a render has no writes.
+    /// What a read of the time or of links, and tracked handles, come from. Private: a render has no writes.
     clock: Osis,
     pub registry: Arc<Registry>,
 }
@@ -208,9 +208,24 @@ impl Reader {
         Ok(self.state(key, node)?.unwrap_or(false))
     }
 
-    /// Home: the account this node acts for, which every node of it shares.
+    /// The account's home, which every node of it shares and which holds what the person makes.
     pub fn home(&self) -> Result<Tid> {
-        Ok(self.account()?.ok_or_else(|| osis::Error::Invalid("this node acts for no account".into()))?.thing())
+        Ok(self.acting()?.home())
+    }
+
+    /// Who the person is to others, and as whom they make things: the account's actor.
+    pub fn me(&self) -> Result<Tid> {
+        Ok(self.acting()?.actor())
+    }
+
+    fn acting(&self) -> Result<osis_account::Account> {
+        self.account()?.ok_or_else(|| osis::Error::Invalid("this node acts for no account".into()))
+    }
+
+    /// The actors of this account's links to `t` that still work. Not tracked: one comes and goes with a grant on `t`, so
+    /// what shows it reads those too.
+    pub fn links_to(&self, t: Tid) -> Result<BTreeSet<Tid>> {
+        Ok(self.clock.links()?.into_iter().filter(|l| l.target == t).map(|l| l.id.actor()).collect())
     }
 
     /// Whether `t` is home.
@@ -220,7 +235,8 @@ impl Reader {
 
     /// The account this node acts for (osis-account), if any.
     pub fn account(&self) -> Result<Option<osis_account::Account>> {
-        osis_account::Account::of(&self.db)
+        // a memo: it takes several reads, and moves with almost none of them
+        Ok(*self.memo(("account", ()), |r, _| osis_account::Account::of(&r.db))?)
     }
 
     /// The account's profile thing, once it is here (`osis_account::Realm::profile`).
@@ -611,15 +627,15 @@ impl Data {
         }
         self.commit(|w| w.at(home, key).set(&v))
     }
-    /// This node's window, made on first use, minted with home as admin and held by home's `ui:windows.0` (so it
+    /// This node's window, made on first use, held by home's `ui:windows.0` (so it
     /// syncs, and is not among the things home holds).
     pub fn window(&self) -> Result<Tid> {
         if let Some(w) = self.window_opt()? {
             return Ok(w);
         }
-        let home = self.home()?;
+        let (home, me) = (self.home()?, self.me()?);
         let mut w = self.db.write();
-        let win = w.create(home, None)?;
+        let win = w.create(me, None)?;
         w.at(home, WINDOWS).path(p![Weak(self.db.node())]).set(&Strong(win))?;
         w.commit()?;
         Ok(win)
@@ -636,12 +652,12 @@ impl Data {
             None => w.at(win, OPEN).remove(),
         })
     }
-    /// A new thing minted with home as admin and held by it, with an empty `name.0` and whatever `start`
+    /// A new thing the person is the admin of, held by home, with an empty `name.0` and whatever `start`
     /// writes, opened on this node.
     pub fn create_with(&self, start: impl FnOnce(&Data, &mut osis::Write<'_>, Tid) -> Result<()>) -> Result<Tid> {
-        let home = self.home()?;
+        let (home, me) = (self.home()?, self.me()?);
         let mut w = self.db.write();
-        let t = w.create(home, None)?;
+        let t = w.create(me, None)?;
         start_setting(&mut w, t)?;
         w.at(t, NAME).set(&String::new())?;
         start(self, &mut w, t)?;
@@ -714,15 +730,9 @@ impl Data {
     /// target the joiner already has a role on that is no less than the link's opens at once (`Osis::redeem`).
     pub fn redeem(&self, link: &str) -> Result<Tid> {
         let l: osis::Link = link.trim().parse().map_err(|e| osis::Error::Invalid(format!("not a link: {e}")))?;
-        // the account joins, else this node
-        let joiner = self.account()?.map_or(self.db.node(), |a| a.thing());
-        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().map_err(|e| osis::Error::Network(e.to_string()))?;
-        let got = rt.block_on(async { tokio::time::timeout(JOIN_WAIT, self.db.redeem(&l, joiner)).await }).unwrap_or_else(|_| Err(osis::Error::Network("could not confirm this link yet; trying again is safe".into())))?;
         // home holds it, which brings it to the account's other nodes
-        if !self.things()?.contains(&got) {
-            let home = self.home()?;
-            self.commit(|w| w.hold(home, got))?;
-        }
-        Ok(got)
+        let home = self.home()?;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().map_err(|e| osis::Error::Network(e.to_string()))?;
+        rt.block_on(async { tokio::time::timeout(JOIN_WAIT, self.db.redeem(&l, home)).await }).unwrap_or_else(|_| Err(osis::Error::Network("could not confirm this link yet; trying again is safe".into())))
     }
 }

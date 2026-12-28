@@ -9,7 +9,7 @@ use osis_kit::views::page;
 /// A fresh node with an account, home taking kit's setting.
 pub(crate) fn data() -> Data {
     let db = osis::internals::create(osis::internals::Opening::memory()).unwrap();
-    let home = osis_account::Account::make(&db).unwrap().thing();
+    let home = osis_account::Account::make(&db).unwrap().home();
     // home's strongs are what undoing a delete writes back
     let mut w = db.write();
     start_setting(&mut w, home).unwrap();
@@ -45,7 +45,7 @@ fn kit_alone_opens_things() {
     assert_eq!(view_type(&d, t), "note");
     let home = d.home().unwrap();
     let mut w = d.db.write();
-    let u = w.create(home, None).unwrap();
+    let u = w.create(d.me().unwrap(), None).unwrap();
     w.hold(home, u).unwrap();
     w.at(u, osis::DynamicAspectKey::untyped(osis::Ak::new("x:y.0").unwrap())).set(&osis::Value::Int(1)).unwrap();
     w.commit().unwrap();

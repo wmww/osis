@@ -16,9 +16,18 @@ pub fn data() -> osis_kit::store::Data {
     osis_app::store::data(created(osis::internals::Opening::memory())).unwrap()
 }
 
-/// The account `db` acts for: the person, and home.
+fn acting(db: &Osis) -> osis::Result<osis_account::Account> {
+    osis_account::Account::of(db)?.ok_or_else(|| osis::Error::Invalid("this node acts for no account".into()))
+}
+
+/// The person `db` acts for, as others know them.
 pub fn account(db: &Osis) -> osis::Result<osis::Tid> {
-    Ok(osis_account::Account::of(db)?.ok_or_else(|| osis::Error::Invalid("this node acts for no account".into()))?.thing())
+    Ok(acting(db)?.actor())
+}
+
+/// What holds what they make.
+pub fn home(db: &Osis) -> osis::Result<osis::Tid> {
+    Ok(acting(db)?.home())
 }
 
 /// Saves `text` in a form row, as Enter or leaving its field does.
@@ -62,12 +71,12 @@ pub fn deliver(from: &Osis, to: &Osis) {
     let other = who != root;
     if other {
         let profile = who.realm().profile(from).unwrap().unwrap();
-        if !from.grants(profile).unwrap().contains_key(&root.thing().into()) {
-            osis::internals::introduced(to, root.thing(), from, || from.grant(profile, root.thing(), Role::Read, GrantOpts::default())).unwrap().unwrap();
+        if !from.grants(profile).unwrap().contains_key(&root.actor()) {
+            osis::internals::introduced(to, root.actor(), from, || from.grant(profile, root.actor(), Role::Read, GrantOpts::default())).unwrap().unwrap();
         }
-        if !to.holds(root.thing(), profile).unwrap() {
+        if !to.holds(root.home(), profile).unwrap() {
             let mut w = to.write();
-            w.hold(root.thing(), profile).unwrap();
+            w.hold(root.home(), profile).unwrap();
             w.commit().unwrap();
         }
     }

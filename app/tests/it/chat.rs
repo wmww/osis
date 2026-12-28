@@ -28,11 +28,12 @@ fn shared(opts: &osis_chat::Options) -> (Arc<ManualClock>, Osis, Osis, Tid) {
     let clock = clock();
     let (a, b) = (node(1, &clock), node(2, &clock));
     sync(&a, &b);
-    let c = osis_chat::create(&a, opts, crate::common::account(&a).unwrap()).unwrap();
+    let c = osis_chat::create(&a, opts, crate::common::account(&a).unwrap(), crate::common::home(&a).unwrap()).unwrap();
     a.grant(c, crate::common::account(&b).unwrap(), Role::Write, GrantOpts::default()).unwrap();
     // `a` tells `b` (its locator of the chat), which `b` follows and holds the chat by
     let link = a.engine(|e| e.locator(&c, Vec::new())).unwrap();
-    b.engine(|e| e.follow_locator(&link)).unwrap();
+    let holder = crate::common::home(&b).unwrap();
+    b.engine(|e| e.follow_locator(&link, holder)).unwrap();
     { let mut w = b.write(); w.hold(b.node(), c).unwrap(); w.commit().unwrap(); }
     (clock, a, b, c)
 }
@@ -90,7 +91,7 @@ fn edited_deleted_and_nameless() {
 
     let got = chat::recent(&b, c, 20).unwrap();
     let shown: Vec<(&str, &str, bool)> = got.iter().map(|l| (l.who.as_str(), l.text.as_str(), l.edited)).collect();
-    let short = |o: &Osis| -> String { o.author().to_string().chars().take(8).collect() };
+    let short = |o: &Osis| -> String { crate::common::account(o).unwrap().to_string().chars().take(8).collect() };
     let (alice, bob) = (short(&a), short(&b));
     // a deleted body takes its name along
     assert_eq!(shown, vec![("Alice", "fixed", true), (alice.as_str(), "<deleted>", false), (bob.as_str(), "anon", false), (bob.as_str(), "blank", false)]);
@@ -103,7 +104,7 @@ fn edited_deleted_and_nameless() {
 #[test]
 fn reading_the_name_writes_nothing() {
     let a = node(0, &clock());
-    let c = osis_chat::create(&a, &osis_chat::Options::default(), crate::common::account(&a).unwrap()).unwrap();
+    let c = osis_chat::create(&a, &osis_chat::Options::default(), crate::common::account(&a).unwrap(), crate::common::home(&a).unwrap()).unwrap();
     let before = a.engine(|e| e.commit_ids().len());
     chat::my_name(&a).unwrap();
     assert_eq!(a.engine(|e| e.commit_ids().len()), before);
@@ -118,7 +119,7 @@ fn reading_the_name_writes_nothing() {
 #[test]
 fn join_held_chat_opens_it() {
     let (clock, a, b, c) = shared(&osis_chat::Options::default());
-    let link = a.make_link(c, Role::Write, crate::common::account(&a).unwrap(), LinkOpts { until: None, single_use: false }).unwrap().to_string();
+    let link = a.make_link(c, Role::Write, crate::common::home(&a).unwrap(), LinkOpts { until: None, single_use: false }).unwrap().to_string();
     sync(&a, &b);
     for db in [a, b] {
         // the peer never answers: a held thing opens at once
@@ -144,7 +145,7 @@ fn quotes_read_flat_in_history() {
     let reads = |n: usize| -> (Vec<(&'static str, u64)>, Vec<chat::Line>) {
         let clock = clock();
         let a = node(0, &clock);
-        let c = osis_chat::create(&a, &osis_chat::Options::default(), crate::common::account(&a).unwrap()).unwrap();
+        let c = osis_chat::create(&a, &osis_chat::Options::default(), crate::common::account(&a).unwrap(), crate::common::home(&a).unwrap()).unwrap();
         let first = chat::send(&a, c, "", "typo", None).unwrap();
         for i in 0..n {
             clock.advance(1);

@@ -80,7 +80,7 @@ fn a_stale_viewed_as_falls_back() {
 #[test]
 fn a_chat_is_an_ordinary_thing() {
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.home().unwrap()).unwrap();
+    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     assert!(d.things().unwrap().contains(&c));
     let w = WindowState::default();
     let found = search(&Cx::new(&d, &w, false), "chann").unwrap();
@@ -101,7 +101,7 @@ fn a_chat_is_an_ordinary_thing() {
 #[test]
 fn a_chat_with_a_body_offers_note_too() {
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.home().unwrap()).unwrap();
+    let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.me().unwrap(), d.home().unwrap()).unwrap();
     let mut w = d.db.write();
     w.at(c, BODY).set(&"about this".to_string()).unwrap();
     w.commit().unwrap();
@@ -116,7 +116,7 @@ fn a_chat_with_a_body_offers_note_too() {
 #[test]
 fn arrangements_expand_or_show_one_each() {
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.home().unwrap()).unwrap();
+    let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.me().unwrap(), d.home().unwrap()).unwrap();
     osis_app::facets::log::send(&d.db, c, "", "hi", None).unwrap();
     let note = d.create_note().unwrap();
     let tag = create(&d, "tag").unwrap();
@@ -139,7 +139,7 @@ fn an_unknown_thing_opens_raw() {
     let d = data();
     let home = d.home().unwrap();
     let mut w = d.db.write();
-    let t = w.create(home, None).unwrap();
+    let t = w.create(d.me().unwrap(), None).unwrap();
     w.hold(home, t).unwrap();
     w.at(t, DynamicAspectKey::untyped(osis::Ak::new("mystery:thing.0").unwrap())).set(&Value::Int(3)).unwrap();
     w.commit().unwrap();
@@ -204,7 +204,7 @@ fn an_element_spec_embeds_a_view() {
     let e = create(&d, "event").unwrap();
     let home = d.home().unwrap();
     let mut wr = d.db.write();
-    let place = wr.create(home, None).unwrap();
+    let place = wr.create(d.me().unwrap(), None).unwrap();
     wr.hold(home, place).unwrap();
     wr.at(place, TAG).set(&Tag { color: None }).unwrap();
     wr.at(place, COLLECTION)
@@ -365,7 +365,7 @@ fn composer(n: &Node) -> Composer {
 fn send_clears_the_draft_in_open_editors() {
     use osis_app::schema::DRAFT;
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.home().unwrap()).unwrap();
+    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     d.window().unwrap();
     let w = WindowState::default();
     let cx = Cx::new(&d, &w, false);
@@ -390,7 +390,7 @@ fn send_clears_the_draft_in_open_editors() {
 #[test]
 fn a_message_reruns_the_chat_only() {
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.home().unwrap()).unwrap();
+    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     d.window().unwrap();
     let other = d.create_note().unwrap();
     let w = WindowState::default();
@@ -419,7 +419,7 @@ fn one_message_renders_one_node() {
         }
     }
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.home().unwrap()).unwrap();
+    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     d.window().unwrap();
     let w = WindowState::default();
     Cx::new(&d, &w, false);

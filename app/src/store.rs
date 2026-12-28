@@ -19,7 +19,7 @@ fn seeds() -> Vec<(Collection, &'static str, &'static str)> {
     ]
 }
 
-/// Seeds home (the account) where it is here and has no collection yet: its collection of the
+/// Seeds home where it is here and has no collection yet: its collection of the
 /// favorites, the seeded views among them and, by an admin node, the setting kit's things start
 /// with. A node paired a moment ago holds none of the account yet and seeds nothing: the
 /// account's seeds reach it.
@@ -28,6 +28,7 @@ fn seed(d: &Data) -> Result<()> {
     if d.you()?.is_none() || d.db.at(home, COLLECTION).get()?.is_some() {
         return Ok(());
     }
+    let me = d.me()?;
     let mut w = d.db.write();
     if d.db.role_on(home)? == Some(Role::Admin) {
         start_setting(&mut w, home)?;
@@ -35,7 +36,7 @@ fn seed(d: &Data) -> Result<()> {
     w.at(home, COLLECTION).set(&Collection { source: Source::Favorites, having: Default::default(), order: Order::Own, arrange: Arrange::Cards, element: None })?;
     let mut favs = Vec::new();
     for (v, name, color) in seeds() {
-        let t = w.create(home, None)?;
+        let t = w.create(me, None)?;
         start_setting(&mut w, t)?;
         w.at(t, COLLECTION).set(&v)?;
         w.at(t, NAME).set(&name.to_string())?;

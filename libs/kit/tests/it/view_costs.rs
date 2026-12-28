@@ -121,7 +121,7 @@ mod rows {
         let home = d.home().unwrap();
         let mut x = d.db.write();
         for i in 0..n {
-            let t = x.create(home, None).unwrap();
+            let t = x.create(d.me().unwrap(), None).unwrap();
             x.at(t, NAME).set(&format!("note {i:04}")).unwrap();
             x.hold(home, t).unwrap();
             x.hold(tag, t).unwrap();

@@ -8,7 +8,6 @@ use crate::schema::{DRAFT, REPLY_TO};
 use osis::core::NAME;
 use osis::{Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Osis, ReadOnly, Result, Tid, Time};
 use osis_chat::schema::{MSG, SETTINGS};
-use std::collections::BTreeSet;
 
 pub struct LogFacet;
 pub static FACET: LogFacet = LogFacet;
@@ -48,7 +47,7 @@ pub fn grow(d: &osis_kit::store::Data, c: Tid, n: usize) {
 /// A chat with one message, for a view's `sample`.
 #[allow(clippy::expect_used)]
 pub fn sample(d: &osis_kit::store::Data) -> Tid {
-    let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.home().expect("sample: home")).expect("sample: a chat");
+    let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.me().expect("sample: me"), d.home().expect("sample: home")).expect("sample: a chat");
     send(&d.db, c, "", "hello", None).expect("sample: a message");
     c
 }
@@ -114,15 +113,10 @@ fn quote_memo(r: &Reader, c: Tid, id: CommitId) -> Result<std::rc::Rc<Option<Str
     r.memo(("quote", c, id), |r, &(_, c, id)| quote(&r.db, c, id))
 }
 
-/// Up to `n` messages from `from`, newest first; `quote` names an answered message. One page
+/// Up to `n` messages from `from`, newest first, `me` the reader's own actor; `quote` names an answered message. One page
 /// read: its cost is the page's, however long the chat.
-fn lines(db: &ReadOnly, c: Tid, from: CommitFrom, n: usize, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
+fn lines(db: &ReadOnly, me: Tid, c: Tid, from: CommitFrom, n: usize, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
     let page = db.at(c, MSG).fired(&CommitQuery { from, limit: Some(n), kinds: vec![CommitKind::Content], ..Default::default() })?;
-    // mine: written by this node or another node of its account
-    let me: BTreeSet<Tid> = match osis_account::Account::of(db)? {
-        Some(a) => a.nodes(db)?.into_iter().map(|n| n.node).chain([db.author()]).collect(),
-        None => [db.author()].into(),
-    };
     let mut out = Vec::with_capacity(page.commits.len());
     for k in &page.commits {
         let Some(p) = k.at(c, MSG) else { continue };
@@ -134,14 +128,16 @@ fn lines(db: &ReadOnly, c: Tid, from: CommitFrom, n: usize, mut quote: impl FnMu
             Some(r) => Some((r, quote(r)?.unwrap_or_else(|| r.to_string()))),
             None => None,
         };
-        out.push(Line { id: k.stamp.id, pos: k.pos(), who: who(k, &p.body), time: k.stamp.shown().0, text: text_of(&p.body), reply_to, mine: me.contains(&k.stamp.author), edited: p.edited.is_some() });
+        out.push(Line { id: k.stamp.id, pos: k.pos(), who: who(k, &p.body), time: k.stamp.shown().0, text: text_of(&p.body), reply_to, // as the person, or by them as a group they are in
+            mine: k.stamp.author == me || k.stamp.behind.contains(&me), edited: p.edited.is_some() });
     }
     Ok(out)
 }
 
 /// The newest `n` messages, oldest first, read outside a view.
 pub fn recent(db: &osis::ReadOnly, c: Tid, n: usize) -> Result<Vec<Line>> {
-    let mut out = lines(db, c, CommitFrom::Newest, n, |r| quote(db, c, r))?;
+    let me = osis_account::Account::of(db)?.map_or(db.author(), |a| a.actor());
+    let mut out = lines(db, me, c, CommitFrom::Newest, n, |r| quote(db, c, r))?;
     out.reverse();
     Ok(out)
 }
@@ -264,7 +260,7 @@ impl Facet for LogFacet {
             },
         };
         let s = cx.summary(t)?;
-        out.extend(lines(&cx.db, t, from, n, |r| Ok((*quote_memo(cx, t, r)?).clone()))?.iter().map(|l| entry_of(t, &s, l)));
+        out.extend(lines(&cx.db, cx.me()?, t, from, n, |r| Ok((*quote_memo(cx, t, r)?).clone()))?.iter().map(|l| entry_of(t, &s, l)));
         Ok(())
     }
     fn stream_row(&self, cx: &Cx, e: &mut Entry) -> Result<()> {

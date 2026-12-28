@@ -87,10 +87,10 @@ pub fn sample_main(d: &Data) -> Tid {
 /// `n` more notes in the tag `t` (`ViewType::grow`).
 #[allow(clippy::expect_used)]
 pub fn grow_tag(d: &Data, t: Tid, n: usize) {
-    let home = d.home().expect("grow: home");
+    let (home, me) = (d.home().expect("grow: home"), d.me().expect("grow: me"));
     d.commit(|w| {
         for i in 0..n {
-            let x = w.create(home, None)?;
+            let x = w.create(me, None)?;
             w.at(x, osis::core::NAME).set(&format!("grown {i}"))?;
             w.hold(home, x)?;
             w.hold(t, x)?;

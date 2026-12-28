@@ -2,8 +2,8 @@
 
 use crate::store::Reader;
 use crate::view::{Act, Action, Block, Chip, Cx, Do, Facet, Icon, Input, Section};
-use osis::core::{NAME, TAG};
-use osis::{ActorKind, ActorRole, Result, Role, Tid};
+use osis::core::NAME;
+use osis::{Result, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -26,41 +26,47 @@ impl Visibility {
     }
 }
 
-/// Who can see `t`: everyone who may read it, by each way they hold a role, down to people (a node counts as
-/// the account it is in). The account, what is in it, and this node are "you".
+/// Who can see `t`: everyone who may read it. The person themself is "you". A tag that has a role on it shows as
+/// those in the tag, where this node reads that; another's group shows as itself, as nobody outside sees who is in it.
 pub fn visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
     Ok((*cx.memo(("visibility", t), |r, &(_, t)| compute_visibility(r, t))?).clone())
 }
 
 fn compute_visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
     let db = &cx.db;
-    let me = cx.account()?.map_or(db.node(), |a| a.thing());
-    let mine: BTreeSet<Tid> = db.grants(me)?.into_keys().filter_map(|a| a.thing()).chain([me, db.node()]).collect();
-    let ways: Vec<ActorRole> = db.actors(t)?.into_iter().filter(|w| w.role >= Role::Read && !w.actor.thing().iter().chain(&w.through).any(|x| mine.contains(x))).collect();
-    let within: BTreeSet<Tid> = ways.iter().flat_map(|w| w.through.iter().copied()).collect();
-    let links: BTreeSet<Tid> = ways.iter().filter(|w| w.kind == ActorKind::Link).filter_map(|w| w.actor.thing()).collect();
-    let mut people = BTreeSet::new();
-    let mut via = Vec::new();
-    for w in &ways {
-        let (last, thing) = (w.through.last().copied(), w.actor.thing());
-        let person = match w.kind {
-            ActorKind::Public => Some("everyone".into()),
-            ActorKind::Key if last.is_some_and(|k| links.contains(&k)) => Some("anyone with the link".into()),
-            ActorKind::Key => Some("whoever has the key".into()),
-            ActorKind::Node => last.or(thing).map(|p| account_name(cx, p)).transpose()?,
-            ActorKind::Thing | ActorKind::Unknown => thing.filter(|p| !within.contains(p)).map(|p| account_name(cx, p)).transpose()?,
-            ActorKind::Link => None,
-        };
-        people.extend(person);
-        // a shared tag: whoever holds it sees what it holds
-        if let Some(x) = thing.filter(|x| !via.contains(x))
-            && db.has_content(x)?
-            && db.at(x, TAG).get()?.is_some()
-        {
-            via.push(x);
+    let me = [cx.me()?, db.node()];
+    let (mut people, mut via) = (BTreeSet::new(), Vec::new());
+    let (mut todo, mut seen) = (vec![t], BTreeSet::new());
+    while let Some(t) = todo.pop() {
+        let links = cx.links_to(t)?;
+        for (a, g) in db.grants(t)? {
+            if g.role < Role::Read || me.contains(&a) || !seen.insert(a) {
+                continue;
+            }
+            if a.is_public() {
+                people.insert("everyone".to_string());
+            } else if links.contains(&a) {
+                people.insert("anyone with the link".into());
+            } else if let Some(tag) = acting_tags(cx)?.get(&a).copied() {
+                via.push(tag);
+                todo.push(tag);
+            } else {
+                people.insert(account_name(cx, a)?);
+            }
         }
     }
     Ok(Visibility { people: people.into_iter().collect(), via })
+}
+
+/// The tags held that have an actor, by that.
+fn acting_tags(cx: &Reader) -> Result<Rc<BTreeMap<Tid, Tid>>> {
+    cx.memo(("acting tags", ()), |r, _| {
+        let mut out = BTreeMap::new();
+        for t in r.all_tags()? {
+            out.extend(r.db.actors(t)?.into_iter().map(|a| (a, t)));
+        }
+        Ok(out)
+    })
 }
 
 /// Who each profile thing stands for, among what is held: one memo over per-item summaries.
