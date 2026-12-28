@@ -390,6 +390,8 @@ impl<S: Store> Facts<S> {
             Content::Valid
         } else if self.copied(tl, d) {
             Content::Copied
+        } else if !tl.authored(&self.asks(d, d.needs, &[d.commit()]), &d.signed, d.received) {
+            Content::Hidden
         } else {
             Content::Invalid
         }

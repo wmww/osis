@@ -240,13 +240,15 @@ pub(super) struct Parts {
     asking: Set<CommitId>,
     /// Those each part that speaks names.
     speaks: SetMap<Slot, CommitId>,
+    /// The parts that could have applied and are their author's by no word at no level alone (`Item::plain`).
+    pub doubt: Set<Slot>,
     pub due: Due,
 }
 
 impl Parts {
     pub fn new() -> Parts {
         let nil = GrantInfo { name: (Tid::PUBLIC, Tid::PUBLIC), record: false, on: Set::new(), resting: Set::new(), could: Set::new() };
-        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), commits: Map::new(), by_author: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), due: Due::default() }
+        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), commits: Map::new(), by_author: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
     }
 
     pub fn is_record(&self, (actor, target): &(Tid, Tid)) -> bool {
@@ -306,6 +308,7 @@ impl Parts {
             self.due.could.insert((k, s));
             if auth != was {
                 self.items[s].auth = auth;
+                self.follow_doubt(s);
                 self.due.moved.extend(acts);
                 self.move_spoken(s);
             }
@@ -364,6 +367,12 @@ impl Parts {
     }
     pub fn part(&self, id: &WriteId) -> Option<(Slot, &Item)> {
         self.ids.get(id).map(|&s| (s, self.it(s)))
+    }
+
+    /// Whether part `s` is among those whose author is in doubt.
+    pub fn follow_doubt(&mut self, s: Slot) {
+        let on = self.it(s).could && !self.it(s).plain();
+        mark(&mut self.doubt, s, on);
     }
 
     /// The held commits of `actor` on `target` with a grant write or words.

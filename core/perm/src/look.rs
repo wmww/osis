@@ -5,7 +5,7 @@ use crate::judge::{Asks, Read, Reading, Sight, Two, Verdict};
 use crate::parts::{giving, taking, Act, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
 use crate::types::{Grant, WriteId};
 use crate::actors::Rivals;
-use osis_base::{Role, Tid};
+use osis_base::{CommitId, Role, Tid};
 use std::cmp::Reverse;
 
 /// How a question reads the undecided acts.
@@ -212,6 +212,11 @@ impl<'a> Look<'a> {
             let cuts: Vec<Act> = cuts.filter(|&s| !self.r.said(self.p, heard, s, x)).map(taking).collect();
             !cuts.iter().any(|&a| self.strikes(a)) && self.r.given(self.p, self, e, need, pos, cuts)
         })
+    }
+
+    /// Whether a word for `x` against succession `c` stands, at level `l`.
+    pub fn spoken(&self, c: &CommitId, x: &Asks<'_>, l: Role) -> bool {
+        self.hears(|h| self.r.spoken_of(self.p, c, x).any(|w| self.r.own_word(self.p, h, w, x, l)))
     }
 
     /// Whether held part `s` is its author's at some level one of its acts, or its words, need.

@@ -537,6 +537,11 @@ impl Actors {
         self.units.get(f).map(|u| u.current(l, all)).unwrap_or_default()
     }
 
+    /// The successions of `f` this node goes by.
+    pub fn goes_by(&self, f: &Tid) -> BTreeSet<CommitId> {
+        self.units.get(f).into_iter().flat_map(|u| u.on.iter().filter_map(|&x| u.by(x))).collect()
+    }
+
     /// The successions of `f` that a commit signed with `keys`, received at `received`, does not pass by itself, on whatever
     /// line: each that a word is to be written against (spec/actors.md §5.4), and whether it came in time against that one.
     pub fn against(&self, f: &Tid, keys: &[ActorKeyId], l: Role, received: u64) -> BTreeMap<CommitId, bool> {

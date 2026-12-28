@@ -82,7 +82,7 @@ impl Changed {
 /// The held commits, judged under a trust set, reading delta facts through `S`.
 #[derive(Clone)]
 pub struct Perm<S: Store = MemStore> {
-    parts: Parts,
+    pub(super) parts: Parts,
     /// The reading with nothing trusted (spec/validity.md §5.3), and the node's own where that leaves an act
     /// undecided: else they are one.
     open: Reading,
@@ -99,19 +99,26 @@ pub struct Perm<S: Store = MemStore> {
     loose: BTreeSet<WriteId>,
     /// What a node held is given again (`resume`): what stands whatever it trusts counts as trusted.
     resuming: bool,
-    facts: content::Facts<S>,
+    pub(super) facts: content::Facts<S>,
     /// The things read once (spec/actors.md §5.3).
     read: Set<Tid>,
+    unread: BTreeSet<Tid>,
     /// The hidden role commits a user took as authored.
     taken: Set<CommitId>,
     /// This with every hidden role commit read as authored, worked out when first asked; none where nothing is hidden.
-    shown: OnceLock<Option<Arc<Perm<S>>>>,
+    shown: OnceLock<Option<Arc<Shown<S>>>>,
 }
 
 impl Default for Perm<MemStore> {
     fn default() -> Self {
         Perm::with_store(MemStore::default())
     }
+}
+
+/// A node's sight with what is hidden read as authored, and the things on which that has other acts stand.
+struct Shown<S: Store> {
+    perm: Perm<S>,
+    on: BTreeSet<Tid>,
 }
 
 /// One update of everything that moved.
@@ -131,7 +138,7 @@ pub struct Moves<'a> {
 impl<S: Store + Clone> Perm<S> {
     /// Nothing held, delta facts kept in `store`.
     pub fn with_store(store: S) -> Perm<S> {
-        Perm { parts: Parts::new(), open: Reading::default(), own: None, apart: Set::new(), parted: Default::default(), forked: Arc::default(), trust: Set::new(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(store), read: Set::new(), taken: Set::new(), shown: OnceLock::new() }
+        Perm { parts: Parts::new(), open: Reading::default(), own: None, apart: Set::new(), parted: Default::default(), forked: Arc::default(), trust: Set::new(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(store), read: Set::new(), unread: BTreeSet::new(), taken: Set::new(), shown: OnceLock::new() }
     }
 
     /// Adds held commits (a commit already held is ignored).
@@ -156,6 +163,13 @@ impl<S: Store + Clone> Perm<S> {
         self.shown = OnceLock::new();
         for (t, a) in m.records {
             self.parts.set_record(*t, *a);
+            // (a thing let go is read no more)
+            if a.is_none() {
+                self.read.remove(t);
+                self.unread.remove(t);
+            } else if !self.read.contains(t) {
+                self.unread.insert(*t);
+            }
         }
         let gone: Vec<CommitId> = m.gone.iter().chain(m.successions.iter().map(|s| &s.id)).filter(|c| self.parts.actors.holds(c)).copied().collect();
         let moved = if m.actors.is_empty() && gone.is_empty() && m.successions.is_empty() { Moved::default() } else { self.parts.actors.sync(m.actors, &gone, m.successions) };
@@ -235,7 +249,7 @@ impl<S: Store + Clone> Perm<S> {
         self.own.as_ref().unwrap_or(&self.open)
     }
 
-    fn look(&self) -> Look<'_> {
+    pub(super) fn look(&self) -> Look<'_> {
         Look { p: &self.parts, r: self.reading(), side: Side::Own, one: &[] }
     }
 
@@ -275,22 +289,27 @@ impl<S: Store + Clone> Perm<S> {
     /// The held role commits that could have applied and are hidden: a grant write or words of theirs is their author's at
     /// no level it needs.
     pub fn hidden(&self) -> BTreeSet<CommitId> {
-        let doubtful = self.parts.by_author.iter().map(|x| *x.1).filter(|&s| self.parts.it(s).could && !self.parts.it(s).plain());
         let l = self.look();
-        doubtful.filter(|&s| !l.is_mine(s)).map(|s| self.parts.it(s).id.0).collect()
+        self.parts.doubt.iter().copied().filter(|&s| !l.is_mine(s)).map(|s| self.parts.it(s).id.0).collect()
     }
 
     /// This with all that is hidden read as authored.
-    fn shown(&self) -> Option<&Perm<S>> {
+    fn shows(&self) -> Option<&Shown<S>> {
         self.shown.get_or_init(|| {
             let hidden = self.hidden();
             (!hidden.is_empty()).then(|| {
-                let mut p = self.clone();
-                p.show(&hidden);
-                p.shown = OnceLock::from(None);
-                Arc::new(p)
+                let mut perm = self.clone();
+                let ch = perm.show(&hidden);
+                perm.shown = OnceLock::from(None);
+                let was = self.undecided();
+                let on = ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(perm.undecided().into_iter().filter(|t| !was.contains(t))).collect();
+                Arc::new(Shown { perm, on })
             })
         }).as_deref()
+    }
+
+    fn shown(&self) -> Option<&Perm<S>> {
+        self.shows().map(|x| &x.perm)
     }
 
     fn show(&mut self, commits: &BTreeSet<CommitId>) -> Changed {
@@ -305,9 +324,7 @@ impl<S: Store + Clone> Perm<S> {
     /// The things on which other acts would stand were each hidden role commit read as authored, each with those of them it
     /// has.
     pub fn matters(&self) -> BTreeMap<Tid, BTreeSet<CommitId>> {
-        let Some(p) = self.shown() else { return BTreeMap::new() };
-        let (a, b) = (self.reading(), p.reading());
-        let on: BTreeSet<Tid> = self.parts.ids.values().filter(|&&s| [giving(s), taking(s)].into_iter().any(|x| a.verdict(x) != b.verdict(x) && (x == giving(s) || self.parts.it(s).takes()))).map(|&s| self.parts.it(s).on).collect();
+        let Some(Shown { on, .. }) = self.shows() else { return BTreeMap::new() };
         let mut out: BTreeMap<Tid, BTreeSet<CommitId>> = BTreeMap::new();
         for c in self.hidden() {
             for &s in self.parts.commits.get(&c).iter().flat_map(|v| v.iter()) {
@@ -336,6 +353,7 @@ impl<S: Store + Clone> Perm<S> {
     /// The user's choice to read `t` without what is hidden there.
     pub fn read_without(&mut self, t: Tid) {
         self.read.insert(t);
+        self.unread.remove(&t);
     }
 
     // ---- actors (spec/actors.md) ----
@@ -381,10 +399,9 @@ impl<S: Store + Clone> Perm<S> {
         self.trust_what_stands();
         self.parts.actors.trust_path();
         let pending = self.pending();
-        let things: Vec<Tid> = self.parts.records.keys().filter(|t| !pending.contains(*t) && !self.read.contains(*t)).copied().collect();
-        for t in things {
-            self.read.insert(t);
-        }
+        let (still, read): (BTreeSet<Tid>, BTreeSet<Tid>) = std::mem::take(&mut self.unread).into_iter().partition(|t| pending.contains(t));
+        self.unread = still;
+        self.read.extend(read);
         ch
     }
 
@@ -586,6 +603,21 @@ impl<S: Store + Clone> Perm<S> {
         self.parts.ids.values().map(|&s| (s, self.parts.it(s))).filter(|(s, it)| it.takes() && own.verdict(taking(*s)) == Verdict::Stands).map(|x| x.1.id).collect()
     }
 
+    pub(super) fn undecided_acts(&self) -> impl Iterator<Item = WriteId> + '_ {
+        self.reading().open.iter().map(|&a| self.parts.it(slot(a)).id)
+    }
+
+    /// The user's choice of the takings `picks`, all as one choice (spec/validity.md §5.2).
+    pub fn choose(&mut self, picks: &BTreeSet<WriteId>) -> Changed {
+        let trust = self.choosing(picks);
+        self.set_trust(trust)
+    }
+
+    /// Whether held commit `c` is known to be its author's on `on`, at the level its keys are of (spec/actors.md §4).
+    pub fn authored(&self, c: &CommitId, on: &Tid) -> bool {
+        self.is_authored(c, on)
+    }
+
     /// Whether an act of a grant write of `on`'s things is undecided in the node's own reading, per thing.
     pub fn undecided(&self) -> BTreeSet<Tid> {
         // (the second act of a giving that only gives is none of the rule's: `Item::acts`)
@@ -627,7 +659,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// The grant writes of held commit `c`.
-    fn acts_of(&self, c: &CommitId) -> impl Iterator<Item = (parts::Slot, &Item)> {
+    pub(super) fn acts_of(&self, c: &CommitId) -> impl Iterator<Item = (parts::Slot, &Item)> {
         self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| (s, self.parts.it(s))).filter(|(_, it)| !it.idle())
     }
 

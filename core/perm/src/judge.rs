@@ -367,12 +367,12 @@ impl Reading {
             out.given.push((vec![], None));
             return out;
         }
-        out.given = self.givings(p, &may, e, need, k);
+        out.given = self.givings(p, e, need, k);
         out
     }
 
     /// `Ways::given`, of what gives `e` before `k`.
-    fn givings(&self, p: &Parts, may: &(impl Sight + ?Sized), e: E, need: Need, k: Key) -> Vec<(Vec<Act>, Option<Act>)> {
+    fn givings(&self, p: &Parts, e: E, need: Need, k: Key) -> Vec<(Vec<Act>, Option<Act>)> {
         let mut out = vec![];
         let mut cuts: Vec<Act> = vec![];
         for x in self.on(e, FIRST, k).rev() {
@@ -584,14 +584,14 @@ impl Reading {
     }
 
     /// The words that name `x` against succession `c`.
-    fn spoken_of<'a>(&self, p: &'a Parts, c: &CommitId, x: &Asks<'a>) -> impl Iterator<Item = Slot> + use<'a> {
+    pub fn spoken_of<'a>(&self, p: &'a Parts, c: &CommitId, x: &Asks<'a>) -> impl Iterator<Item = Slot> + use<'a> {
         let on = x.on;
         let of: Vec<Slot> = x.names.first().map(|n| p.vouched.of(&(*c, *n)).iter().copied().collect()).unwrap_or_default();
         of.into_iter().inspect(|_| crate::count::walked(1)).filter(move |&w| p.it(w).on == on)
     }
 
     /// Whether word `w` against a succession stands for `x` at level `l` (spec/actors.md §5.2).
-    fn own_word(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, x: &Asks<'_>, l: Role) -> bool {
+    pub fn own_word(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, x: &Asks<'_>, l: Role) -> bool {
         if p.it(w).author == x.author {
             return self.mine(p, s, w, l);
         }
@@ -673,7 +673,7 @@ impl Reading {
             if self.has(p, &s.may(), it.e, read, k) {
                 out.insert(taking(slot(a)));
                 if !self.has(p, &s.sure(), it.e, read, k) {
-                    self.givings(p, &s.may(), it.e, read, k).into_iter().for_each(|(cuts, g)| out.extend(cuts.into_iter().chain(g)));
+                    self.givings(p, it.e, read, k).into_iter().for_each(|(cuts, g)| out.extend(cuts.into_iter().chain(g)));
                 }
             }
         }
@@ -824,7 +824,8 @@ impl Reading {
             let (k, list) = (it.key.first(), !act && !it.idle());
             // (its own lowering is an admin's word for it)
             let mut from: Vec<Node> = if it.by_flag() && n == Node::Act(giving(w)) { vec![Node::Act(taking(w))] } else { vec![] };
-            for (e, need) in self.rests(p, n) {
+            'rest: {
+                let Some((e, need)) = self.rests(p, n) else { break 'rest };
                 let mut given = list || p.ed(e).record && need.met((ADMIN, ADMIN));
                 for (_, y) in p.ed(e).on.range((FIRST, 0)..(k, 0)).filter(|_| !list) {
                     let met = need.met(p.it(*y).after());
@@ -836,7 +837,7 @@ impl Reading {
                     }
                 }
                 if !given {
-                    continue;
+                    break 'rest;
                 }
                 for r in on.later(p, &s.sure(), it, e, need, act) {
                     if list && self.speaking(p, slot(r), &it.asks()).next().is_none() {

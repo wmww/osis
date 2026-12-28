@@ -170,5 +170,7 @@ pub enum Content {
     Valid,
     /// Not valid, but shown by a valid snapshot's copy (spec/validity.md §2.4 Copies).
     Copied,
+    /// Not known to be its author's (spec/actors.md §4.3): it counts for nothing, and may yet come to.
+    Hidden,
     Invalid,
 }

@@ -67,6 +67,7 @@ impl Parts {
             }
         }
         self.items[s].could = now;
+        self.follow_doubt(s);
         if idle {
             return;
         }
