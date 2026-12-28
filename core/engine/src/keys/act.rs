@@ -80,8 +80,9 @@ impl State {
         let actors = self.actors_of(t);
         let replace = actors.iter().any(|f| self.replaces(t, f).is_some());
         let seeds = !replace && actors.iter().any(|f| !self.seeds_missing(t, f).is_empty());
-        // of a thing with no actor its next write is time enough
-        let rotate = !actors.is_empty() && self.rotation_why(t).is_some();
+        // of a thing with no actor its next write is time enough, but for what this node wrote and never sealed: that goes out
+        // under a key too (spec/keys.md §5 When)
+        let rotate = self.rotation_why(t).is_some() && (!actors.is_empty() || self.unsealed(t));
         let sealed = self.derives_from(t).is_none();
         let seals = sealed && !self.seals_owed(t).is_empty();
         let add = seals || sealed && !self.history_missing(t).is_empty();
@@ -95,6 +96,12 @@ impl State {
             true => Owed { replace: owed.replace && self.complete_pass(t), ..owed },
             false => Owed { add: seals, seeds, ..Owed::default() },
         }
+    }
+
+    /// Whether this node holds content of its own on `t` that no blob was ever made of.
+    fn unsealed(&self, t: &Tid) -> bool {
+        let own = |m: &crate::engine::Meta| m.made_here() && m.header.role.is_none() && m.header.ephemeral.is_none();
+        self.on_thing(t).any(|c| self.ix.commits.get(&c).is_some_and(own) && !self.ix.blob_parts.by().contains_key(&c))
     }
 
     /// The keys held of `t` that are no tip, no tip carries, and some current key held may carry

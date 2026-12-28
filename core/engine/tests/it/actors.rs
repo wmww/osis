@@ -7,6 +7,7 @@ use osis_base::{Role, Strong, Tid, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::Mutation;
 use osis_engine::sync::Unit;
+use std::collections::BTreeSet;
 
 use Role::*;
 
@@ -513,8 +514,14 @@ fn a_node_gives_way_as_the_actor_it_wrote_by() {
     let (f, frank) = (w.is("F"), w.is("#3"));
     let fork = w.nodes[0].engine.forks_held().into_iter().next().unwrap();
     let other = fork.iter().find(|t| t.actor == Some(f)).unwrap();
+    let held: BTreeSet<_> = w.nodes[0].engine.commit_ids().into_iter().collect();
     w.nodes[0].engine.choose(other.commit, other.actor).unwrap();
     w.tick();
+    // (who left a thing serves it no more: its leave is handed over, as sync does)
+    let left: Vec<_> = w.nodes[0].engine.commit_ids().into_iter().filter(|c| !held.contains(c)).collect();
+    assert_eq!(left.len(), 1);
+    let leave = w.nodes[0].engine.package(&left[0]).unwrap().unwrap();
+    [2, 3].iter().for_each(|i| _ = w.nodes[*i].receive(&leave).unwrap());
     w.tell();
     let t = w.is("T");
     for i in [2, 3] {
