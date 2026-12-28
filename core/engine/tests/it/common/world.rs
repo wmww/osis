@@ -167,6 +167,7 @@ impl World {
         for c in &new {
             let pack = self.nodes[i].engine.package(c).unwrap().unwrap();
             self.ear.made(i, osis_commit::CommitBlob::decode(&pack.bytes).unwrap());
+            self.ear.pages.0.extend(pack.blobs);
         }
         new
     }

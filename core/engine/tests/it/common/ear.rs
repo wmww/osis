@@ -40,6 +40,8 @@ pub struct Ear {
     /// Every commit made, with its writer, how many acts there were, and which of them that one had heard of.
     commits: BTreeMap<CommitId, (CommitBlob, usize, usize, BTreeSet<usize>)>,
     blobs: BTreeMap<BlobId, (Wrap, Vec<u8>)>,
+    /// The pages of role commits, in the clear beside them.
+    pub pages: super::Pages,
 }
 
 /// The secrets a party has: of actors, and symmetric ones.
@@ -142,7 +144,7 @@ impl Ear {
         let things: Vec<Tid> = self.acts.iter().filter_map(|a| if let Act::Thing(t, _) = a.0 { Some(t) } else { None }).collect();
         let parts: Vec<(Tid, String, Value)> = self.commits.values().flat_map(|(b, ..)| b.parts.iter().filter_map(|p| {
             let a = b.header.aspects.get(p.ai).filter(|a| ct::is_role_aspect(a.ak.as_str()))?;
-            Some((a.tid, a.ak.as_str().to_string(), super::read(b, p.ai)?))
+            Some((a.tid, a.ak.as_str().to_string(), super::read_paged(b, p.ai, &self.pages)?))
         })).collect();
         let sealed_to: BTreeMap<ct::SealId, BTreeSet<ActorKeyId>> = parts.iter().filter(|p| p.1 == "keys.0").filter_map(|p| ct::KEYS.decode(&p.2).ok()).flat_map(|k| k.sealed_to).collect();
         loop {
@@ -257,6 +259,16 @@ impl Ear {
     /// The content commits that whoever has `first` opens.
     pub fn opened(&self, first: &[ActorSecret]) -> BTreeSet<CommitId> {
         self.reach(first).opens
+    }
+
+    /// The successions whose part for those behind their actor opens to whoever has `first`.
+    pub fn opens_told(&self, first: &[ActorSecret]) -> BTreeSet<CommitId> {
+        let r = self.reach(first);
+        self.commits.iter().filter(|(_, (b, ..))| b.parts.iter().any(|p| {
+            let Some(a) = b.header.aspects.get(p.ai).filter(|a| a.ak.as_str() == "succession.0") else { return false };
+            let told = super::read_paged(b, p.ai, &self.pages).and_then(|v| ct::Succession::from_value(&v).ok()).and_then(|s| s.told);
+            told.and_then(|x| r.try_all(|k| osis_crypto::open_told(&a.tid, k, &x).ok())).is_some()
+        })).map(|x| *x.0).collect()
     }
 
     /// Whether whoever has `first` opens content commit `c`.
