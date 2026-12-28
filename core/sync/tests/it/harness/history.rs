@@ -315,8 +315,7 @@ pub fn world_of(seed: u64, accounts: usize, nodes: usize) -> World {
 
 /// Every account becomes every other's contact (notes/accounts.md Contacts): of each pair of accounts,
 /// the later one's first node (by node order) makes a read link to its profile and the earlier
-/// one's redeems it, so each holds the other's keys (the joiner reads the profile, the sharer
-/// administers the link's thing the joiner holds). Only the joiner reads the other's `dial.0`, so
+/// one's redeems it, so each holds the other's keys (both read the profile's grants). Only the joiner reads the other's `dial.0`, so
 /// an earlier node dials a later one and not back (tests of redials rely on node 0 dialing
 /// node 1). Before any history only; nothing is handed by hand.
 pub fn introduce(w: &mut World) {

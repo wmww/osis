@@ -221,7 +221,7 @@ impl Runs<'_> {
 }
 
 // notes/dogfood.md (the shared node), spec/links.md §2 Redeeming: a node of its own account, granted sync on the chat and
-// told of it by a locator, keeps it unread; a member joins by the link and syncs both ways with the admin through that node
+// told of it by a locator, keeps it in a blind store; a member joins by the link and syncs both ways with the admin through that node
 // alone. Every step is a run of its own as the CLI makes it, and the admin is away while the member joins.
 #[test]
 fn a_member_joins_through_a_blind_store_each_step_its_own_run() {

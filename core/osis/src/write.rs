@@ -112,8 +112,7 @@ impl Osis {
     }
 
     /// Destroys `tid` for everyone: every node drops the thing, whole, and ignores what is written on it later.
-    /// It cannot be undone. What depends on it lives on: roles others held through it stand as they were, and what
-    /// was signed as a destroyed thing still verifies. Only an admin of the thing may destroy it (`Permission`
+    /// It cannot be undone. What its actors wrote stands, and they act no more. Only an admin of the thing may destroy it (`Permission`
     /// otherwise); a thing destroys itself. A thing created with an expiry is destroyed the same way then.
     pub fn destroy(&self, tid: Tid) -> Result<()> {
         if !self.has_store() {

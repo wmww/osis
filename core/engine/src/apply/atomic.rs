@@ -614,8 +614,8 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
 }
 
 /// The applied commits among `judged` whose every held part is unjudgeable now pend
-/// (spec/commits.md §4 Unjudgeable): a grant write on a stated path
-/// may fall after a commit applied. Each is forgotten as never received, the parts of it that
+/// (spec/commits.md §4 Unjudgeable): its evidence
+/// may go after it applied. Each is forgotten as never received, the parts of it that
 /// waited alone with it, and its entries are owed opening again (`waits::redeliver`), so it pends as a commit arriving unjudgeable does, carried by
 /// them, and applies when what it awaits arrives; with no entry left it stays never received
 /// (Pending storage). Its parts' flags read false meanwhile, so what it gave the states went with

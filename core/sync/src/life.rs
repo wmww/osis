@@ -2,7 +2,7 @@
 //! (notes/sync-driver.md, Duties). What a node owes of keys the engine writes itself, as the
 //! passes end (`Engine::passes_in_flight`); losses are `leave`'s.
 //!
-//! - **Link's end** (spec/links.md §4 Sharer's revoke): per link whose seed this
+//! - **Link's end** (spec/links.md §4 Ending revoke): per link whose seed this
 //!   node holds (`Engine::held_links`), whether it ends the link now
 //!   (`Engine::link_end_due`: its end date come or its key gone, a complete pass of its target's units after);
 //!   then it does (`Engine::end_link`). Any node of the sharer holding the seed does it:

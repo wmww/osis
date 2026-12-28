@@ -1136,7 +1136,7 @@ fn a_node_hearing_only_its_revoke_dials_on_for_the_grant_behind_it() {
 
 // promise: common-synced
 // A link's joiner revoked keeps the link's peers as dial hints while its node closure names the
-// link's thing or target (spec/links.md §2 First contact, one lifetime for every kept peer row):
+// link's target (spec/links.md §2 First contact, one lifetime for every kept peer row):
 // granted again with no link or locator handed, at its next start it dials the granter and reads
 // what it wrote. Fails where a link's peers end with the joiner's grant (nowhere to dial).
 #[test]
@@ -1146,7 +1146,6 @@ fn a_link_joiner_revoked_and_granted_again_dials_the_links_peers() {
     w.link(0, t, 1, Role::Write).unwrap();
     w.quiet();
     w.remove(0, t, 1).unwrap();
-    // its role on t was the link's thing's, which it loses
     w.expect(1, |k| matches!(k, N::LostAccess(_)));
     w.quiet();
     w.net.advance(3_600_000);

@@ -1007,7 +1007,7 @@ fn a_thing(e: &mut osis_engine::Engine, a: Tid) {
     e.commit(m).unwrap();
 }
 
-/// An actor minted with admin `a` (`Engine::mint_actors`), then a commit of its small value and
+/// An actor minted with admin `a`, then a commit of its small value and
 /// `a`'s strong to it in `holds.0`.
 fn an_actor(e: &mut osis_engine::Engine, a: Tid) {
     use osis_schema::core_types::HOLDS;

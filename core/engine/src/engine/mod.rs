@@ -1876,7 +1876,7 @@ impl Engine {
         fresh.events = std::mem::take(&mut self.core.events);
         fresh.link_actors = std::mem::take(&mut self.core.link_actors);
         fresh.flows.carry(&mut self.core.flows);
-        // links followed are this session's, as their key actors are
+        // links followed are this session's, as their keys are
         fresh.followed = std::mem::take(&mut self.core.followed);
         // the pass place never goes back: passes under way began at places below it
         fresh.place = self.core.place;

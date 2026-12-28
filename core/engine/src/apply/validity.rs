@@ -249,7 +249,7 @@ pub(crate) fn unauthored(core: &State, h: &Header, id: &CommitId, a: &osis_commi
 }
 
 /// Whether this build reads the grant parts of `blob` (commit `id`, header `h`), pages it lacks aside: no other can be
-/// judged by `taken`, so none is taken from a permissions unit, to which anyone may bring one (spec/sync-store.md §3).
+/// judged by `taken`, so none is taken from a key unit, to which anyone may bring one (spec/sync-store.md §3).
 pub(crate) fn readable(h: &Header, id: &CommitId, blob: &osis_commit::CommitBlob) -> bool {
     let mut grants = blob.parts.iter().filter(|p| h.aspects.get(p.ai).is_some_and(|a| whole_ak(a.ak.as_str())));
     let mut interner = osis_crdt::Interner::new();

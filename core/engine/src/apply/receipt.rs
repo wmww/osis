@@ -204,7 +204,7 @@ pub struct LoweringScope {
     pub content: BTreeMap<Tid, BTreeSet<Tid>>,
 }
 
-/// What lowering the grants `grants` (actor, target) puts in question (spec/validity.md §1.7 List): every commit of each
+/// What lowering the grants `grants` (actor, target) puts in question (spec/validity.md §1.7 Words): every commit of each
 /// actor with a part on its target.
 pub(crate) fn scope_of(grants: &[(Tid, Tid)]) -> LoweringScope {
     let mut scope = LoweringScope::default();

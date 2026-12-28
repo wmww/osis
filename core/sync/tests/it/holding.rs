@@ -482,7 +482,7 @@ fn record_chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
 }
 
 // spec/sync-set.md §2 (T's keys open: read counts through chains of role grants, the lowest role
-// along a chain), spec/permissions.md §1.7 Effective role: T0 admin on T1 and T1
+// along a chain), spec/sync-set.md §2 (The node's role): T0 admin on T1 and T1
 // admin on T2 by their record grants, each of a sealed key (or T1 left derived): Alice, a reader of T0,
 // reads T1 and T2, and what is written on T2 after it had a sealed key.
 #[test]

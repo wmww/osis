@@ -454,7 +454,7 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
 /// Re-judges, inside the running transaction, every judgement letting a part in that an input moved by it
 /// reads (spec/commits.md §4 Judged again), until none moves: validity (`atomic::rejudged`), then the stored copies whose pend verdict moved
 /// (`pend::due`, as `settle_outside` takes them), each judged again as one step. A side chosen is such an input
-/// (`sides::choose_in`), so one transaction leaves the node reading the side it chose.
+/// (`Engine::choose`), so one transaction leaves the node reading the side it chose.
 pub(crate) fn take_in(tx: &mut Tx<'_>) -> Result<()> {
     rejudged(tx, true)?;
     let mut guard = osis_base::loop_guard::LoopGuard::new("apply::take_in (woken commits applying)");

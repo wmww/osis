@@ -84,7 +84,7 @@ pub struct SetRoleOpts {
 
 /// How a link made by `Osis::make_link` ends. The link names the node that made it (by its key),
 /// and the nodes it dials by `Config::dial`, so a redeemer reaches the thing at any of them that
-/// holds the link's thing: anyone holding the link can dial them, also after the link ends (this
+/// holds its target: anyone holding the link can dial them, also after the link ends (this
 /// node until `Osis::rotate_peer_address`); dialing opens nothing the link no longer grants.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LinkOpts {

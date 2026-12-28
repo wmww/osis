@@ -430,7 +430,7 @@ pub(crate) struct CommitPlan {
     pub list: Option<osis_perm::CommitList>,
     /// What signs it: the author, at the least level that will do (spec/actors.md §4.1).
     pub by: osis_crypto::ActingKeys,
-    /// The level it is signed at, for who made it (`State::way_in`).
+    /// The level it is signed at, for who made it (`State::steps_in`).
     pub level: Role,
     /// What a role commit names of its thing's others (spec/commits.md §2 Basis).
     pub role: Option<osis_commit::RoleHead>,
@@ -581,7 +581,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
 /// Who makes a commit by `author` signed at `level`, for those behind it, one step in at a time (spec/actors.md §6): what each
 /// signs with, and the key it is sealed under.
 pub(crate) fn made_by(core: &State, author: &Tid, level: Role) -> Result<Vec<(osis_crypto::ReadKey, osis_crypto::ActingKeys)>> {
-    let way = core.way_in(author, level).ok_or(Error::Misuse("no way to act as the author"))?;
+    let way = core.steps_in(author, level).ok_or(Error::Misuse("no way to act as the author"))?;
     let steps = way.iter().map(|(a, g)| Some((core.write_key(a)?.1.clone(), core.acting_keys(g, level)?))).collect::<Option<Vec<_>>>();
     steps.ok_or(Error::Misuse("no key to say who made it under"))
 }
@@ -696,8 +696,7 @@ impl Engine {
     }
 }
 
-/// Commits `m` in `tx` as one commit (`commit_mutation`), the things it mints as actors first
-/// (`acting::mint_actors_in`) and its writes on the node root after, in a commit of their own
+/// Commits `m` in `tx` as one commit (`commit_mutation`), its writes on the node root after, in a commit of their own
 /// where it writes anything else (spec/sync-set.md §1): a commit carrying a shared thing never
 /// shows its readers that the node root was written. The commit of `m`'s other writes, else
 /// the node root's; none when it changes nothing.

@@ -32,5 +32,4 @@ B1a2b3c  placeholder: a trace token
 NoteTyping  placeholder: an example generated type name
 BoxSealed  placeholder: an example generated type name
 x_v1  placeholder: an example aspect key
-HIGH  placeholder: an example generated case constant
 stream_read  planned: notes/client-port.md (streams over the port, not built)

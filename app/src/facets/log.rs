@@ -128,7 +128,7 @@ fn lines(db: &ReadOnly, me: Tid, c: Tid, from: CommitFrom, n: usize, mut quote: 
             Some(r) => Some((r, quote(r)?.unwrap_or_else(|| r.to_string()))),
             None => None,
         };
-        out.push(Line { id: k.stamp.id, pos: k.pos(), who: who(k, &p.body), time: k.stamp.shown().0, text: text_of(&p.body), reply_to, // as the person, or by them as a group they are in
+        out.push(Line { id: k.stamp.id, pos: k.pos(), who: who(k, &p.body), time: k.stamp.shown().0, text: text_of(&p.body), reply_to, // as the person, or by them as another actor they are in
             mine: k.stamp.author == me || k.stamp.behind.contains(&me), edited: p.edited.is_some() });
     }
     Ok(out)

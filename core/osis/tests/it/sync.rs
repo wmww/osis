@@ -325,9 +325,8 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time() {
     assert!(!matches!(b.role_on(t), Ok(Some(_))), "joined nothing");
 }
 
-// spec/links.md §4 (Sharer's revoke; the seed thing goes): an ended link is listed no more and
-// ending it again changes nothing; its joiner keeps its role until set_role revokes it,
-// through the link's thing.
+// spec/links.md §4 (Ending revoke; the seed thing goes): an ended link is listed no more and
+// ending it again changes nothing; its joiner keeps its role until set_role revokes it.
 #[test]
 fn an_ended_links_joiner_stays_until_revoked() {
     let c = clock();
@@ -476,7 +475,7 @@ fn a_grant_needs_an_actor_known_here() {
     a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
 }
 
-// spec/sync-judgement.md §2 Permissions units: an actor with a grant on a held thing is synced by its permissions unit, not held; status lists
+// spec/sync-judgement.md §2 Key units: an actor with a grant on a held thing is synced by its key unit alone, not held; status lists
 // only what this node holds.
 #[test]
 fn status_lists_no_actor_not_held() {

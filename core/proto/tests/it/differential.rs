@@ -279,7 +279,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         }),
         44 => n(1).and_then(|_| cursor(&a[0])),
         // Units: a size carries `n`, a round from 1 and no units; a list a round; only a name a gone
-        // class; a store's is a kept unit, a wanted one a thing unit, an open one a permissions unit; only a list `more`; a size no
+        // class; a store's is a kept unit, a wanted one a thing unit, an open one a key unit; only a list `more`; a size no
         // record position
         52 => n(6).and_then(|_| {
             let kind = uint(&a[0]).filter(|k| *k <= 3).ok_or("units kind")?;

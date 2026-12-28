@@ -1,4 +1,4 @@
-//! One world with everyone the ears are for (harness, `World::heard`): who was revoked two levels up, a blind store, one
+//! One world with everyone the ears are for (harness): who was revoked two levels up, a blind store, one
 //! who is nobody, and the two sides of a fork at a store. (Who came by a link that ended: links.rs.) The ears judge it at each
 //! quiet; here it is said what each should have opened, so that they are known to hear.
 

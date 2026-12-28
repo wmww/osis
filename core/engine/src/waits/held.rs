@@ -79,7 +79,7 @@ pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) {
 }
 
 /// Role commit `c` was applied in this transaction: it waits to be out where it is a self-revoke of an
-/// actor this node acts through, at every node of an account alike.
+/// actor this node acts as, at every node of an account alike.
 pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId) {
     if !tx.core.ix.held_wait.contains(c) && own_self_revoke(&tx.core.st, c) {
         tx.core.ix.held_wait.put(Waiting(()), *c, ());

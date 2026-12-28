@@ -80,7 +80,7 @@ impl State {
         let able = of.filter_map(|(f, l)| {
             let roles = needs.iter().map(|(t, r)| self.role_now(f, t).map(|x| x.min(*l)).filter(|x| x >= r)).collect::<Option<Vec<_>>>()?;
             self.signs(f).filter(|s| *s >= level)?;
-            Some((roles.into_iter().min()?, std::cmp::Reverse((self.way_in(f, level)?.len(), *f))))
+            Some((roles.into_iter().min()?, std::cmp::Reverse((self.steps_in(f, level)?.len(), *f))))
         });
         able.max().map(|x| x.1.0.1)
     }

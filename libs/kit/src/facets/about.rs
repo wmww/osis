@@ -27,7 +27,7 @@ impl Visibility {
 }
 
 /// Who can see `t`: everyone who may read it. The person themself is "you". A tag that has a role on it shows as
-/// those in the tag, where this node reads that; another's group shows as itself, as nobody outside sees who is in it.
+/// those in the tag, where this node reads that; an actor of others' shows as itself, as nobody outside sees who is in it.
 pub fn visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
     Ok((*cx.memo(("visibility", t), |r, &(_, t)| compute_visibility(r, t))?).clone())
 }

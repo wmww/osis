@@ -198,7 +198,7 @@ fn role_on_hears_roles_and_compares() {
     assert_eq!(fired(&b, &n), 0, "another thing's grants: the answer here is unchanged");
 }
 
-// spec/permissions.md §1.5 Close, notes/api.md Watching: an actor that expires ends the roles held through it with no
+// spec/actors.md §9, notes/api.md Watching: an actor that expires ends the roles held through it with no
 // commit; a tracked `role_on` and `actors` hear it then (the node wakes at that time), with no grants watch
 // anywhere, and nothing before it.
 #[test]

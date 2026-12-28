@@ -1,5 +1,5 @@
 //! What a device revoked from an account costs its other nodes, and those they share with
-//! (spec/sync-opens.md §2 Proof): the account's keys rotate, and its permissions unit moves at every
+//! (spec/sync-opens.md §2 Proof): the account's keys rotate, and its key unit moves at every
 //! node that syncs it. And what a peer that does not take a thing up is sent. Counted at n and 10n
 //! things, never timed.
 

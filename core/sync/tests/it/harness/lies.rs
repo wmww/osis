@@ -73,7 +73,7 @@ pub enum Of {
     Roles,
     /// Every other.
     Content,
-    /// What goes by a permissions unit.
+    /// What goes by a key unit.
     Keys,
     /// What tells of roles: Ended and Show.
     Ends,

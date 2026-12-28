@@ -76,10 +76,10 @@ fn an_ended_link_is_not_redeemed() {
     assert!(!w.node(1).node.redeeming(&actor(&link)));
 }
 
-// spec/links.md §2, §5: a link redeemed again for another holder, before it joined, is redeemed for that one: it may be written
+// spec/links.md §2, §5: a link redeemed again to hold it from another thing, before it joined, is redeemed for that one: it may be written
 // as another actor, and the first alone may have a role to come.
 #[test]
-fn the_last_holder_a_link_is_redeemed_for_is_the_one() {
+fn a_link_is_redeemed_for_the_thing_named_last() {
     let mut w = contacts();
     let (home, me) = (w.node(1).account.unwrap().home, w.node(1).account.unwrap().actor);
     // F, the actor of a thing of node 1's, has a role on T; node 1's own actor has none
@@ -389,7 +389,7 @@ fn a_link_is_redeemed_at_a_node_keeping_its_target_unread() {
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), want, "node 2 reads T through node 1");
 }
 
-// spec/links.md §4 (Sharer's revoke: once the link's end date has come, after a complete pass of the target's units), §2 (The
+// spec/links.md §4 (Ending revoke: once the link's end date has come, after a complete pass of the target's units), §2 (The
 // link has ended): with nothing else moving, node 0 ends its link at its end date (the memo clock's wake), and node 1,
 // the joiner, stays and holds the revoke. Node 2, redeeming it cut off from both, stops at that date by its own clock.
 #[test]
@@ -423,7 +423,7 @@ fn a_link_ends_at_its_end_date() {
     }
 }
 
-/// The race flipped by the sharer's revoke (spec/links.md §1 Single use, §4 Sharer's revoke;
+/// The race flipped by the sharer's revoke (spec/links.md §1 Single use, §4 Ending revoke;
 /// spec/validity.md §1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
 /// single-use link first, cut off from node 0; node 1 later, its join reaching node 0. Node 0
 /// owes the revoke but waits for a complete pass of the target's unit, which waits for node 3 (a peer
@@ -431,7 +431,7 @@ fn a_link_ends_at_its_end_date() {
 /// 2's join and loses by its view. At the wait's end node 0, holding node 1's join alone,
 /// ends the link by its duty (sync's `Life`): its list drops node 2's. Then every node but node 3
 /// is reachable again, and run to quiet. Node 1 lost its role, but its join may still stand, so
-/// it keeps dialing the sharer (`Engine::join_unsettled`). Returns the world, the link, node 1's
+/// it keeps dialing the sharer. Returns the world, the link, node 1's
 /// and node 2's accounts. Built once per process (`fixture_with`).
 fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
     let (w, (link, a1, a2)) = fixture_with("links race flipped", race_flip);
@@ -509,7 +509,7 @@ fn a_single_use_race_flipped_by_the_sharer_reads_again() {
 }
 
 // spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's loser is told the
-// revoke that drops its join (`race_flipped`), and acts through K no more.
+// revoke that drops its join (`race_flipped`), and has no role on the target any more.
 #[test]
 fn a_single_use_race_flipped_by_the_sharer_reaches_its_loser() {
     let (mut w, link, a1, a2) = race_flipped();

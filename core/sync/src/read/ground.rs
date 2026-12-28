@@ -228,7 +228,7 @@ pub trait Ground {
     /// Commit `c`'s body under S asked for by ID on `conn` (streams' Want, spec/sync-judgement.md
     /// §4 Asked by ID): a body counting missing.
     fn want(&mut self, conn: ConnId, s: &Unit, c: &BodyId) -> Result<()>;
-    /// A Delete of entry `b` of S on `conn`, signed as this node writes S's thing, naming piece salt `salt` where
+    /// A Delete of entry `b` of S on `conn`, signed as whom this node writes S's thing, naming piece salt `salt` where
     /// it is a freed link's: the request, if one went.
     fn delete(&mut self, conn: ConnId, s: &Unit, b: &BlobId, salt: Option<[u8; 16]>) -> Result<Option<RequestId>>;
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()>;

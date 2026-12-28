@@ -167,7 +167,7 @@ pub(crate) fn revoke(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: Tid)
     Ok(())
 }
 
-/// A revoke or lowering (or a self-revoke) of `d.actor` on `target`, signed as `author`. An explicit
+/// A revoke or lowering (or a self-revoke) of `d.actor` on `target`, by `author`. An explicit
 /// one carries the list and, where it takes an actor below read and the node may, the target's rotation
 /// (spec/keys.md §5); a self-revoke neither. With `others`, an explicit revoke of those grants too,
 /// under the same list and one rotation. With `trusting`, one by an admin this node's reading has
@@ -345,8 +345,7 @@ impl State {
 
 impl Engine {
     /// Grants `actor` the grant `grant` on `target`, or raises its grant (spec/permissions.md §2.4), as
-    /// an admin of the target or by a may-grant. A key actor is granted with its public keys
-    /// (spec/permissions.md §2.2), unless they are held.
+    /// an admin of the target or by a may-grant. `UnknownThing` where its key unit is not held.
     pub fn grant(&mut self, target: &Tid, actor: Tid, grant: &Grant) -> Result<Done> {
         self.grant_with(target, actor, grant, History::All)
     }
@@ -434,7 +433,7 @@ impl Engine {
         r
     }
 
-    /// `lower` signed as `author` that also revokes `others` in the same commit under one rotation
+    /// `lower` by `author` that also revokes `others` in the same commit under one rotation
     /// (spec/commits.md §2; `d.new` must then be `None`), then `then` in the same transaction.
     pub(crate) fn revoke_signed_then(&mut self, author: Option<Tid>, target: &Tid, d: &Lowering, others: &[Tid], then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
         let t = *target;

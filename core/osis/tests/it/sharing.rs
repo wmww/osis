@@ -385,7 +385,7 @@ fn note(db: &osis::Osis, t: osis::Tid) -> Option<osis::Value> {
     db.at(t, untyped("t:x.0")).get().unwrap()
 }
 
-// spec/actors.md §4.2, Had in time stays: Alice revokes Bob from Org and does not hold Doc, where he had let Dave in as Org.
+// spec/actors.md, Had in time stays: Alice revokes Bob from Org and does not hold Doc, where he had let Dave in as Org.
 // Org's keys change and its role on Doc does not, so Dave stays in with what he wrote. Whom Bob lets in from then on with the
 // keys he had, Doc's others take from nobody.
 #[test]

@@ -189,7 +189,7 @@ pub trait Holds {
 }
 
 /// Whom a `Seen` is of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Party {
     Conn(ConnId),
     Record(RecordId),
@@ -202,7 +202,7 @@ pub struct Fx {
     wanted: Option<[Feed<Tid>; 2]>,
     wants: Effects<Tid, bool>,
     units: Effects<Unit, Option<Naming>>,
-    shown: std::collections::HashMap<Party, Shown>,
+    shown: std::collections::BTreeMap<Party, Shown>,
     seen: Effects<Party, Seen>,
     lost: Effects<Tid, Option<CommitId>>,
 }

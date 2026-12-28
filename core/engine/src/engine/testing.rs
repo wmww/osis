@@ -25,7 +25,7 @@ pub(crate) fn family(k: &[u8]) -> &[u8] {
 }
 
 impl Engine {
-    /// Tests only: actor `t` as the permissions units it reaches would bring it to one that holds nothing of it, each
+    /// Tests only: actor `t` as the key units it reaches would bring it to one that holds nothing of it, each
     /// role commit after those it rests on (`take_shown`): `t`'s, those of whoever signed them or has a role there, and
     /// so on.
     #[doc(hidden)]

@@ -87,9 +87,9 @@ fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
     }
 }
 
-// spec/sync-judgement.md §2 Permissions units: node 1 keeps T in a blind store and node 2 reads it, reaching node 1 alone.
+// spec/sync-judgement.md §2 Key units: node 1 keeps T in a blind store and node 2 reads it, reaching node 1 alone.
 // Node 3, newly paired to T's admin account, gives the public sync on T: both judge the grant, by the
-// account's permissions unit.
+// account's key unit.
 #[test]
 fn a_blind_store_and_its_reader_judge_a_new_nodes_grant() {
     use crate::harness::script::*;
@@ -102,7 +102,7 @@ fn a_blind_store_and_its_reader_judge_a_new_nodes_grant() {
     }
 }
 
-// spec/sync-judgement.md §2 Permissions units: T strongs D, which grants T read; node 1 keeps T in a blind store and node 2
+// spec/sync-judgement.md §2 Key units: T strongs D, which grants T read; node 1 keeps T in a blind store and node 2
 // reads T and D, reaching node 1 alone. Node 4, newly paired to an account holding write on D, writes D: node 2
 // takes it from T's kept unit with what judges it, and reads it.
 #[test]

@@ -40,7 +40,7 @@ pub fn open(dir: &Path, dial: Vec<Address>, wake: Arc<dyn Fn() + Send + Sync>) -
 
 /// Whether aspect `ak` is the system's, not the user's: a core aspect (`Ak::core`) but the content
 /// ones (`NAME`, `BODY`, `TAG`). No view accounts for one, raw hides them, and a thing carrying
-/// nothing else (a link's thing) is no thing of the user's.
+/// nothing else (a link's seed thing) is no thing of the user's.
 pub fn system(ak: &str) -> bool {
     osis::Ak::new(ak).is_ok_and(|a| a.core() && ![NAME.name(), BODY.name(), TAG.name()].contains(&a))
 }

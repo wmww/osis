@@ -495,7 +495,7 @@ impl ReadOnly {
         self.thing_read(thing, "grants", crate::port::method::GRANTS, Filter::Grants(thing), move |r| r.grants(thing))
     }
 
-    /// This node's effective role on `tid` now (`None`: no access). A write or admin role reads as
+    /// This node's role on `tid` now (`None`: no access). A write or admin role reads as
     /// read while this node cannot write the thing yet: how the thing keeps its history can arrive
     /// after the role, and a write before then fails `Permission`.
     pub fn role_on(&self, tid: Tid) -> Result<Option<Role>> {

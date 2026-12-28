@@ -426,7 +426,7 @@ impl World {
         // a revoke (or lowering) of the other party's that a party still reads as a reader: its
         // own revoke of that party does not list it, so its side drops it (`void`); a grant by
         // the other party it has not received neither, so its side drops that too (`dropped`). One it has received may
-        // give no role there yet, the grantee not known for an actor before its permissions unit comes: its revoke
+        // give no role there yet, the grantee's key unit not here yet: its revoke
         // lists that one, and its side keeps it
         let writes = |w: &World, p: usize, j: usize| -> BTreeSet<_> {
             let who = w.party(j);
