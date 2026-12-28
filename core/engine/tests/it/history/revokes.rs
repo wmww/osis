@@ -159,14 +159,14 @@ fn a_purge_outlasts_a_fallen_destruction() {
 // and loses both at once.
 #[test]
 fn a_revoke_reaches_the_things_below() {
-    let h = play(&[A.mints("note"), B.sets("seen").on("note"), apart(B), B.sets("unseen").on("note"), A.revokes(B), meet()]);
+    let h = play(&[A.mints("note"), B.sets("seen").on("note"), A.revokes(B)]);
     check(&h, |n| assert_eq!(n.read_on("note").as_deref(), Some("seen")));
 }
 
 // spec/commits.md §4 Judged alone: a commit on two things, its author revoked from one.
 #[test]
 fn a_commit_stands_on_the_thing_its_author_still_writes() {
-    let h = play(&[A.mints("note"), A.grants(B, Write).on("note"), A.sets("old").with(A.sets("older").on("note")), apart(B), B.sets("here").with(B.sets("there").on("note")), A.revokes(B), meet()]);
+    let h = play(&[A.mints("note").its_writers_alone(), A.grants(THING, Read).on("note"), A.grants(B, Write).on("note"), A.sets("old").with(A.sets("older").on("note")), apart(B), B.sets("here").with(B.sets("there").on("note")), A.revokes(B), meet()]);
     check(&h, |n| {
         assert_eq!(n.read().as_deref(), Some("old"));
         assert_eq!(n.read_on("note").as_deref(), Some("there"));

@@ -133,7 +133,7 @@ fn a_purge_of_the_whole_aspect() {
     let h = play(&[A.keeps(DAY), B.sets("one"), A.purges_the_register(), B.sets("two")]);
     check(&h, |n| assert!(n.lists("two") && n.read().as_deref() == Some("two")));
     // each item of a request is its own thing's, also where a role change has requests judged again
-    let before = [A.keeps(DAY), A.grants(C, Role::Admin), A.mints("note"), B.sets("on the note").on("note"), B.sets("one"), B.sets("two")];
+    let before = [A.keeps(DAY), A.grants(C, Role::Admin), A.mints("note").its_writers_alone(), A.grants(THING, Role::Read).on("note"), A.grants(B, Role::Write).on("note"), A.grants(C, Role::Admin).on("note"), B.sets("on the note").on("note"), B.sets("one"), B.sets("two")];
     let after = [C.purges_with_the_register_of("one", "note"), A.lowers(C, Role::Write)];
     check(&play(&[&before[..], &after].concat()), |n| {
         assert_eq!((n.read().as_deref(), n.read_on("note")), (Some("two"), None));

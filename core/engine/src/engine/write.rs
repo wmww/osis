@@ -781,7 +781,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // as whom, and at which level: the most any part of it needs
     let creates = &m.creates;
     let needs = |t: &Tid, r: Role| if creates.contains_key(t) { None } else { Some((*t, r)) };
-    let mut on: Vec<(Tid, Role)> = m.aspects.keys().filter_map(|(t, ak)| needs(t, required_role(ak.as_str()))).collect();
+    let resets = m.dead_resets.keys().chain(m.fresh_resets.keys()).chain(&m.sweeps);
+    let mut on: Vec<(Tid, Role)> = m.aspects.keys().chain(resets).filter_map(|(t, ak)| needs(t, required_role(ak.as_str()))).collect();
     on.extend(m.purge.iter().map(|p| (*p.tid(), if p.destroys() { Role::Admin } else { Role::Write })));
     on.extend(m.purge_named.iter().map(|x| (x.1, Role::Write)));
     if let Some(undone) = m.undoes.and_then(|u| tx.core.ix.commits.get(&u)) {

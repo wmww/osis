@@ -985,7 +985,7 @@ impl Run {
             }
             What::Revoke(who) => {
                 let done = e.lower(&t, &Lowering { actor: self.p.grantee(who).into(), new: None, retain: None })?.commits;
-                self.p.revoke = done.last().copied().or(self.p.revoke);
+                self.p.revoke = done.iter().copied().find(|c| e.header(c).is_some_and(|h| h.list.is_some())).or(self.p.revoke);
                 !done.is_empty()
             }
             What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.grantee(who).into(), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
