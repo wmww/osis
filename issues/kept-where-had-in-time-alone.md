@@ -3,10 +3,14 @@
 > Priority: normal
 > Tags: perm
 
-Tests: `honest_revokes_settle_large`, `honest_revokes_settle_gone`. Smallest story: Ann and Ben are admins behind F, which has admin on T. Ben, as F, revokes Zed from T. Ann, who has not heard of it, lowers Ben to read and replaces F's keys. Ben's revoke reaches her late: it is hidden to her and to all others, rightly. Ben had it in time, so at his node Zed is out for good. Before, the lowering's list told him it fell.
+Tests: `honest_revokes_settle_large`, `honest_revokes_settle_gone`. Smallest story: Ann and Ben are admins behind F, which has admin on T. Ben, as F, revokes Zed from T. Ann, who has not heard of it, lowers Ben to read and replaces F's keys. Ben's revoke reaches her late: it is hidden to her and to all others, rightly. Ben had it in time, so at his node Zed is out for good.
 
 A second, rarer (1 or 2 of 20,000 runs), of a text and an admin: Ann revokes Zed, and Ben, who has not heard, replaces F's keys for another revoke. Zed, who has not heard either, writes as F. Ben has the text in time against his own succession, not against Ann's, which is dated earlier. He goes by his own, and once the two come together goes on counting it. Whoever had Ann's first does not, and nobody may say they had it in time against hers.
 
-35 of 19,758 random runs of honest people end so. In 3 of them nodes never rest: he seals a read key to an actor that has a role by his reading alone, that makes the key due for the others, they replace it, he seals the next.
+**Reach**: 35 of 19,758 random runs of honest people end so. It takes an act that reached a node before the succession's date, and nobody left who had it so and may speak for it. It gives nobody a role at any other node. In 3 of the runs nodes never rest: he seals a read key to an actor that has a role by his reading alone, that makes the key due for the others, they replace it, he seals the next.
 
-Direction, a design question: that a node counts what it had in time is there so that a succession hides nothing from who merely reads. It could end, for a node that may not speak for the act, once an admin of T has spoken against the succession, as a hidden act then matters no more for those who never read T (spec/actors.md §5.3). Then an admin that holds a hidden role commit it has nothing to say for has to say that once, by a vouch that names nothing. Not built.
+**A rule for successions dated back** (issues/a-succession-dated-back-takes-what-its-author-granted.md) mends none of it: here the date is honest and the act came before it. One that goes by receipt adds cases, as more is then had by a node alone.
+
+## Directions, neither modelled
+1. **Rest first, by a writer's rule**: a node adds no seal to an actor whose role hangs on an act that needs a word against a succession, has none, and for which the node may say none. The replacing without end stops, and no reading changes.
+2. **The reading itself**: what a node had in time ends to count there, where it may not speak for it, once an admin of T has spoken against the succession, as a hidden act then matters no more for those who never read T (spec/actors.md §5.3). An admin that holds a hidden role commit it has nothing to say for would say that once, by a vouch that names nothing. This gives up part of Had in time stays (spec/actors.md, Properties), and does not reach the second story, where the one who counts it is an admin.
