@@ -86,7 +86,7 @@ fn strong(w: &mut World, i: usize, from: Option<Tid>, t: Tid, on: bool) {
 /// adminless if so.
 fn lower_record_grant(w: &mut World, i: usize, t: Tid, of: Tid, to: Option<Role>) {
     let actor = actor_of(w, i, of);
-    w.write(i, |e| e.leaving_adminless(|e| e.lower(&t, &osis_engine::flows::Lowering { actor: actor.into(), new: to.map(grant), retain: None }))).unwrap();
+    w.write(i, |e| e.leaving_adminless(|e| e.lower(&t, &osis_engine::flows::Lowering { actor, new: to.map(grant), retain: None }))).unwrap();
 }
 
 fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
@@ -206,7 +206,7 @@ fn a_reader_revoked_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_i
     strong(&mut w, 0, None, t1, true);
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1 through T0");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice, new: None, retain: None })).unwrap();
     w.told(2, t1, alice, &grant(Role::Sync)).unwrap();
     w.run();
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
@@ -537,7 +537,7 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
     w.run();
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("hi".into())));
     assert!(holds_value(&mut w, 1, &t));
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob.into(), new: Some(grant(Role::Sync)), retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob, new: Some(grant(Role::Sync)), retain: None })).unwrap();
     w.run();
     assert_eq!(value(&mut w, 1, &t), None, "lowered: reads nothing");
     assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "kept in a blind store");
@@ -599,7 +599,7 @@ fn a_reader_away_judges_its_revoke_past_a_later_rotation() {
     w.partition(0, 1);
     w.partition(0, 2);
     for (i, h) in [(2, alice), (1, k)] {
-        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: h.into(), new: None, retain: None })).unwrap();
+        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: h, new: None, retain: None })).unwrap();
         w.flush();
     }
     w.heal();

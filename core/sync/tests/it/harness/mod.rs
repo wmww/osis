@@ -10,6 +10,12 @@
 //! a `Lie` (`lies`). Fixtures are worlds built once per process through the product's own flows
 //! and copied per test (`fixture`). A hand world is a list of `Step`s (`play`).
 
+#[path = "../../../../engine/tests/it/common/ear.rs"]
+#[allow(dead_code)]
+pub mod ear;
+#[path = "../../../../engine/tests/it/common/forge.rs"]
+pub mod forge;
+pub mod bent;
 pub mod history;
 pub mod lies;
 mod quiet;
@@ -649,15 +655,20 @@ impl World {
         w
     }
 
-    /// A new node paired at admin as a node of node `i`'s account (notes/accounts.md
+    /// `pair_at` admin.
+    pub fn pair(&mut self, i: usize) -> usize {
+        self.pair_at(i, osis_base::Role::Admin)
+    }
+
+    /// A new node paired at `role` as a node of node `i`'s account (notes/accounts.md
     /// Pairing, its offer's link aside): node `i` is shown its node root and grants it, and hands
     /// back A's locator, which it redeems for its node root; then it publishes where it is dialed.
-    pub fn pair(&mut self, i: usize) -> usize {
+    pub fn pair_at(&mut self, i: usize, role: osis_base::Role) -> usize {
         let j = self.add_bare_node();
         let account = self.node(i).account.expect("an account");
         let acc = account.thing;
         let node = self.engine(j).tid();
-        let admin = grant(osis_base::Role::Admin);
+        let admin = grant(role);
         match self.grants(i, acc, node, &admin) {
             Err(osis_engine::Error::Store(_)) => drop(self.grants(i, acc, node, &admin).expect("pairing again after a store failure")),
             r => drop(r.expect("pair")),
@@ -669,14 +680,16 @@ impl World {
             let (n, mut m) = (e.tid(), osis_engine::Mutation::new());
             m.set(n, &osis_schema::core_types::SETTINGS, &osis_base::Weak(acc)).unwrap();
             e.commit(m)?;
-            e.publish_dial_on(&[acc, account.profile])
+            if role >= osis_base::Role::Write { e.publish_dial_on(&[acc, account.profile]) } else { Ok(()) }
         }).expect("name the account");
         let root = self.engine(j).tid();
         let n = self.node_mut(j);
         assert!(!matches!(n.node.redeem(&link, root), osis_sync::types::Waiting::Never(_)), "A's link redeemed");
         self.deliver(j, Input::Wrote);
         self.node_mut(j).account = Some(account);
-        self.publish(j);
+        if role >= osis_base::Role::Write {
+            self.publish(j);
+        }
         self.pairing.insert(j, i);
         j
     }
@@ -1593,6 +1606,11 @@ fn make_account(e: &mut Engine) -> osis_engine::Result<Account> {
     e.commit(m)?;
     e.publish_dial_on(&[thing, profile])?;
     Ok(Account { thing, actor, home, profile })
+}
+
+/// What part `ai` of `b` reads as (the ear's).
+fn read(b: &osis_commit::CommitBlob, ai: usize) -> Option<osis_base::Value> {
+    osis_commit::read_part_whole(&b.header, &b.id(), ai, osis_crdt::Checked::verified(&b.part(ai)?.delta), &mut osis_crdt::Interner::new(), None).ok()?.fragment().read()
 }
 
 /// A plain grant of `role`: no may-grant flag or floor.

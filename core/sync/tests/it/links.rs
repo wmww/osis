@@ -277,9 +277,7 @@ fn a_joined_links_peers_stay_dial_hints_while_it_follows_k() {
     let account = w.node(1).account.unwrap().home;
     w.write(1, |e| {
         let mut m = osis_engine::Mutation::new();
-        for t in [link.target] {
-            m.op(account, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(osis_base::Value::Strong(t)) })?;
-        }
+        m.op(account, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(osis_base::Value::Strong(link.target)) })?;
         e.commit(m)
     })
     .unwrap();

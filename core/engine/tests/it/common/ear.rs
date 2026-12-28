@@ -116,9 +116,19 @@ impl Ear {
         self.commits.contains_key(c)
     }
 
+    /// Whether it has every part of `c`: what one node's copy lacks another's may have.
+    pub fn whole(&self, c: &CommitId) -> bool {
+        self.commits.get(c).is_some_and(|x| x.0.parts.len() == x.0.header.aspects.len())
+    }
+
     pub fn made(&mut self, by: usize, b: CommitBlob) {
+        if let Some(x) = self.commits.get_mut(&b.id()) {
+            let new: Vec<_> = b.parts.into_iter().filter(|p| !x.0.parts.iter().any(|q| q.ai == p.ai)).collect();
+            x.0.parts.extend(new);
+            return;
+        }
         let heard = self.acts.iter().enumerate().filter(|(_, a)| a.1.contains(&by)).map(|x| x.0).collect();
-        self.commits.entry(b.id()).or_insert((b, by, self.acts.len(), heard));
+        self.commits.insert(b.id(), (b, by, self.acts.len(), heard));
     }
 
     pub fn hears(&mut self, id: BlobId, wrap: &Wrap, bytes: &[u8]) {
@@ -242,6 +252,11 @@ impl Ear {
     /// Every key pair of an actor that whoever has `first` comes to: what it can sign with, whatever its node would.
     pub fn secrets(&self, first: &ActorSecret) -> Vec<ActorSecret> {
         self.reach(std::slice::from_ref(first)).actors.into_values().collect()
+    }
+
+    /// The content commits that whoever has `first` opens.
+    pub fn opened(&self, first: &[ActorSecret]) -> BTreeSet<CommitId> {
+        self.reach(first).opens
     }
 
     /// Whether whoever has `first` opens content commit `c`.

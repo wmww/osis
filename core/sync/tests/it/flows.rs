@@ -17,7 +17,7 @@ fn a_revoked_reader_asking_two_sources_at_two_heads_goes_quiet() {
     w.expect_lost(2);
     let a2 = w.node(2).account.unwrap().actor;
     w.write(0, |e| {
-        e.lower(&t, &Lowering { actor: a2.into(), new: None, retain: None })?;
+        e.lower(&t, &Lowering { actor: a2, new: None, retain: None })?;
         let mut m = Mutation::new();
         m.set(t, &osis_base::Ak::new("u:w.0").unwrap(), &Value::Str("after".into())).unwrap();
         e.commit(m)
@@ -45,7 +45,7 @@ fn a_revoke_is_logged_before_what_was_written_after_it() {
             e.commit(m).unwrap().unwrap()
         };
         let mut made = vec![write(e, 0)];
-        made.push(e.lower(&t, &Lowering { actor: a2.into(), new: None, retain: None }).unwrap().commits[0]);
+        made.push(e.lower(&t, &Lowering { actor: a2, new: None, retain: None }).unwrap().commits[0]);
         for i in 1..6 {
             made.push(write(e, i));
         }

@@ -5,7 +5,7 @@
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, Grantee, value_ak, world_of};
 use crate::harness::{World, grant};
-use osis_base::{Ak, Role, Tid, Value};
+use osis_base::{Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 

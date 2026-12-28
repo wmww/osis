@@ -689,7 +689,7 @@ fn a_name_that_comes_while_its_key_is_dialed_waits_for_no_pause() {
         let mut d = Dials::default();
         d.configure(&[(Some([1; 32]), quic.clone())], T0);
         let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
-        let mut redeem = |d: &mut Dials| d.hint(&[of([2; 32])], T0);
+        let redeem = |d: &mut Dials| d.hint(&[of([2; 32])], T0);
         if !late {
             redeem(&mut d);
         }

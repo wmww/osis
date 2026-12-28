@@ -7,7 +7,7 @@
 //! lies go one after the other. The network itself never alters content.
 
 use osis_base::{BlobId, CommitId, Tid};
-use osis_blob::{Certificates, Stamp, Unit, UnitName, Wrap};
+use osis_blob::{Certificates, DeleteItem, Stamp, Unit, UnitName, Wrap};
 use osis_proto::limits::{MAX_FETCH_IDS, TOP_BIT};
 use osis_proto::msg::{Named, WantId, flow};
 use osis_proto::{Code, Event, Flow, FrameDecoder, Hello, Msg, Proof, Pull, SourceClass, Stream, UnitsKind, encode_frame};
@@ -59,6 +59,11 @@ pub enum Lie {
     Stops(u8),
     /// Shows each peer all role commits it knows, as what gives its role on each thing and as what ended theirs.
     Shows,
+    /// Gives the content it made to everybody, under each unit of its thing, stamped by the keys it has: in what its node
+    /// sends of its log, as an entry that comes by itself is not taken.
+    Pushes,
+    /// Signs a delete of every blob the store had, by the keys it has on each thing.
+    Deletes,
     /// Does not hear how roles ended, nor any role commit by a unit: one that is out goes on as it was.
     Unhearing,
 }
@@ -91,6 +96,10 @@ pub struct Knows {
     pub roles: Vec<Certificates>,
     /// What it signed, and the thing each is on: every peer is shown it.
     pub signed: Vec<(Tid, Certificates)>,
+    /// What signs as whoever may write each thing, by the keys it has; the content it made; the blobs to have deleted.
+    pub acting_keys: Vec<(Tid, osis_crypto::ActingKeys)>,
+    pub entries: Vec<(UnitName, Event)>,
+    pub deletes: Vec<BlobId>,
     /// The keys of the blobs it opened.
     pub keys: BTreeMap<BlobId, osis_crypto::Secret32>,
 }
@@ -103,6 +112,11 @@ impl Knows {
 
     fn units(&self) -> Vec<Unit> {
         self.things.iter().flat_map(|t| [Unit::thing(*t), Unit::kept(*t), Unit::keys(*t)]).collect()
+    }
+
+    /// Who signs on the thing of `s`.
+    fn keys_on(&self, s: &UnitName) -> Option<&osis_crypto::ActingKeys> {
+        self.acting_keys.iter().find(|(t, _)| address(t)[..] == s.0[1..]).map(|x| &x.1)
     }
 
     /// The unit of the same kind of the thing after that of `s`.
@@ -185,6 +199,8 @@ pub struct Liar {
     told: BTreeSet<(ConnId, UnitName)>,
     /// Messages the lie sends next on each connection.
     owed: BTreeMap<ConnId, Vec<Msg>>,
+    /// What it has yet to give on each connection (`Lie::Pushes`).
+    pushes: BTreeMap<ConnId, Vec<(UnitName, Event)>>,
     /// Deletes sent on so far (`Lie::Replay`).
     pub replayed: u32,
 }
@@ -227,6 +243,7 @@ impl Liar {
             conns: BTreeMap::new(),
             told: BTreeSet::new(),
             owed: BTreeMap::new(),
+            pushes: BTreeMap::new(),
             replayed: 0,
         }
     }
@@ -370,7 +387,8 @@ impl Liar {
         for l in self.lies.clone() {
             out = out.into_iter().flat_map(|m| self.told_by(l, c, m)).collect();
         }
-        if out.iter().any(|m| matches!(m, Msg::Units { .. })) && !std::mem::replace(&mut self.conns.entry(c).or_default().said, true) {
+        // (one that took a record states nothing)
+        if out.iter().any(|m| matches!(m, Msg::Units { .. } | Msg::Pull(_) | Msg::Stream(_) | Msg::Applied { .. })) && !std::mem::replace(&mut self.conns.entry(c).or_default().said, true) {
             out.extend(self.all_once(c));
         }
         out
@@ -381,13 +399,13 @@ impl Liar {
         let Some(left) = self.tells.checked_sub(1) else { return Vec::new() };
         self.tells = left;
         let at = self.conns.get(&c).and_then(|f| f.at);
-        let mut out: Vec<Msg> = self.lies.clone().into_iter().flat_map(|l| self.once(l, at)).collect();
+        let mut out: Vec<Msg> = self.lies.clone().into_iter().flat_map(|l| self.once(c, l, at)).collect();
         out.extend(self.knows.signed.iter().map(|(t, c)| Msg::Show { address: address(t), shown: c.clone() }));
         out
     }
 
     /// What `l` says once on a connection.
-    fn once(&mut self, l: Lie, at: Option<osis_proto::msg::RecordAt>) -> Vec<Msg> {
+    fn once(&mut self, c: ConnId, l: Lie, at: Option<osis_proto::msg::RecordAt>) -> Vec<Msg> {
         let k = self.knows.clone();
         let units = k.units();
         match l {
@@ -408,6 +426,27 @@ impl Liar {
                     out.extend(k.blobs.chunks(MAX_FETCH_IDS).map(|b| Msg::Fetch { id: 0, max_reply: 1 << 20, ids: vec![(u.name(), b.to_vec())] }));
                     out.extend(k.commits.chunks(MAX_FETCH_IDS).map(|b| Msg::Want { id: 0, max_reply: 1 << 20, ids: vec![(u.name(), b.iter().map(|c| WantId { commit: *c, ends: None }).collect())] }));
                 }
+                out.into_iter().map(|m| self.own(m)).collect()
+            }
+            Lie::Pushes => {
+                let stamped = |(s, e): &(UnitName, Event)| {
+                    let mut e = e.clone();
+                    if let Event::Added { blob_id, wrap, stamp, .. } = &mut e && let Some(by) = k.keys_on(s) {
+                        *stamp = Some(Stamp::sign(by, s, blob_id, wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
+                    }
+                    (*s, e)
+                };
+                self.pushes.insert(c, k.entries.iter().map(stamped).collect());
+                Vec::new()
+            }
+            Lie::Deletes => {
+                let Some((f, own)) = self.conns.get(&c).zip(self.key.as_ref()) else { return Vec::new() };
+                // it dialed where the other listens
+                let (dialer_challenge, listener_challenge) = if f.listener.is_some() { (f.greets, f.greeted) } else { (f.greeted, f.greets) };
+                let b = osis_sync::session::Binding { dialer_challenge, listener_challenge, listener_key: f.listener.unwrap_or(own.1) };
+                let by_listener = f.listener.is_none();
+                let items = |by: &osis_crypto::ActingKeys, s: &UnitName| k.deletes.iter().take(16).map(|d| DeleteItem::sign(by, s, &b.said(by_listener, by.by()), *d, None, &mut osis_crypto::SeededRng::from_u64(0)).unwrap()).collect();
+                let out: Vec<Msg> = k.acting_keys.iter().flat_map(|(t, by)| [Unit::thing(*t), Unit::kept(*t)].map(|s| Msg::Delete { id: 0, unit: s.name(), items: items(by, &s.name()) })).collect();
                 out.into_iter().map(|m| self.own(m)).collect()
             }
             Lie::Shows => k.things.iter().flat_map(|t| k.roles.iter().flat_map(|r| [Msg::Show { address: address(t), shown: r.clone() }, Msg::Ended { address: address(t), shown: r.clone() }])).collect(),
@@ -438,6 +477,14 @@ impl Liar {
             }
             (Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches | Lie::Bares, Msg::PullReply(mut r)) => {
                 r.events = self.log(l, r.events);
+                vec![Msg::PullReply(r)]
+            }
+            (Lie::Pushes, Msg::Stream(mut s)) if s.cursor.is_some() => {
+                s.events.extend(self.pushes.remove(&c).unwrap_or_default());
+                vec![Msg::Stream(s)]
+            }
+            (Lie::Pushes, Msg::PullReply(mut r)) => {
+                r.events.extend(self.pushes.remove(&c).unwrap_or_default());
                 vec![Msg::PullReply(r)]
             }
             (Lie::Bares, Msg::FetchReply { id, mut items }) => {
@@ -500,7 +547,8 @@ impl Liar {
                     Some((s, Event::Added { blob_id, blob, wrap, stamp }))
                 }
                 (Lie::Vouches, Event::Added { blob_id, blob, wrap, .. }) if !wrap.is_open() => {
-                    let stamp = Stamp::sign(&self.key.as_ref()?.0, &s, &blob_id, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+                    let by = self.knows.keys_on(&s).or(self.key.as_ref().map(|k| &k.0))?;
+                    let stamp = Stamp::sign(by, &s, &blob_id, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
                     Some((s, Event::Added { blob_id, blob, wrap, stamp: Some(stamp) }))
                 }
                 (Lie::Bares, Event::Added { blob_id, blob, .. }) if self.knows.bare(&blob_id).is_some() => {
@@ -575,6 +623,7 @@ impl Liar {
     pub fn closed(&mut self, c: ConnId) {
         self.conns.remove(&c);
         self.owed.remove(&c);
+        self.pushes.remove(&c);
         self.told.retain(|(x, _)| *x != c);
     }
 }

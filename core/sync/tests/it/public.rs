@@ -58,7 +58,7 @@ fn reaching_public() -> (World, Tid, Tid) {
 fn revoking_the_public_ends_what_a_reader_of_the_referrer_reads() {
     let (mut w, t, p) = reaching_public();
     w.expect_lost(2);
-    w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { actor: (Tid::PUBLIC).into(), new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { actor: Tid::PUBLIC, new: None, retain: None })).unwrap();
     w.set_value(0, p, "p2");
     w.run();
     assert!(!w.engine(0).carrying(&p).unwrap().contains(&osis_engine::sync::Unit::thing(t)), "P left T's unit at its logger");
@@ -105,7 +105,7 @@ fn give(w: &mut World, t: Tid, role: Role) {
 
 /// Node 0 revokes `actor` from `t`.
 fn revoke(w: &mut World, t: Tid, actor: Tid) {
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::Lowering { actor: actor.into(), new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::Lowering { actor, new: None, retain: None })).unwrap();
 }
 
 /// Node 1 holds `t` from home.

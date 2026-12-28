@@ -136,7 +136,7 @@ fn a_revoke_after_a_restart_logs_again_once_more() {
     restart(&mut w, 0);
     w.run();
     assert_eq!(encryptions(&mut w, &c), before + 1, "a restart is no change of ground");
-    w.write(0, |e| e.lower(&t, &Lowering { actor: x.into(), new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: x, new: None, retain: None })).unwrap();
     w.run();
     assert_eq!(encryptions(&mut w, &c), before + 2, "the roles moved: logged again once more");
     assert!(!at_store(&mut w, &s, &c).is_empty(), "node 1 holds the write again");

@@ -21,7 +21,7 @@ const BENDS: &[Bend] = &[
     Bend::Says(Lie::Crosses(Of::Bytes)),
     Bend::Says(Lie::Omits(Of::Roles)),
     Bend::Says(Lie::Omits(Of::Content)),
-    Bend::Says(Lie::Omits(Of::Permissions)),
+    Bend::Says(Lie::Omits(Of::Keys)),
     Bend::Says(Lie::Omits(Of::Ends)),
     Bend::Says(Lie::Omits(Of::Names)),
     Bend::Says(Lie::Vouches),
@@ -31,13 +31,14 @@ const BENDS: &[Bend] = &[
     Bend::Says(Lie::RefuseRoles),
     Bend::Says(Lie::Stops(12)),
     Bend::Says(Lie::Shows),
-    Bend::Signs(Sign::Traps),
+    Bend::Says(Lie::Pushes),
+    Bend::Says(Lie::Deletes),
+    Bend::Signs(Sign::Writes),
+    Bend::Signs(Sign::Revokes),
+    Bend::Signs(Sign::Hands),
     Bend::Signs(Sign::Swaps),
     Bend::Signs(Sign::Grafts),
-    Bend::Signs(Sign::Lists),
     Bend::Signs(Sign::Parts),
-    Bend::Signs(Sign::Locks),
-    Bend::Signs(Sign::Hands),
     Bend::OneSided,
 ];
 
@@ -71,8 +72,27 @@ fn plays(name: &str, cases: &[(Part, [Option<Bend>; 2])], whole: u64) {
     });
 }
 
+/// All at once: after each honest act it writes, revokes, replaces keys and grants with all it has, shows it to everybody, gives
+/// its content and has the store delete the others'.
+const GOES_ON: [Bend; 6] = [Bend::Says(Lie::Shows), Bend::Says(Lie::Pushes), Bend::Says(Lie::Deletes), Bend::Signs(Sign::Writes), Bend::Signs(Sign::Revokes), Bend::Signs(Sign::Hands)];
+
+// promise: own-proof-opens, hostile-writers
+#[test]
+fn a_revoked_writer_that_goes_on_gets_nowhere() {
+    World::bent(Part::Node(osis_base::Role::Write), &GOES_ON);
+}
+
+// promise: own-proof-opens, hostile-writers
+#[test]
+#[ignore = "property"]
+fn one_that_goes_on_plain() {
+    let of = |n: &u64| PARTS[*n as usize];
+    let seeds: Vec<u64> = (0..PARTS.len() as u64).collect();
+    osis_base::testenv::run_seeds("one_that_goes_on_plain", &seeds, false, |n| format!("{:?}", of(&n)), |n| World::bent(of(&n), &GOES_ON));
+}
+
 // promise: availability-only, hostile-writers, hostile-readers, peer-word-bounded
-// Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default `GATE` cases; all 320 under OSIS_FULL=1).
+// Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default `GATE` cases; all of them under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]
 fn one_bend_plain() {
@@ -80,7 +100,7 @@ fn one_bend_plain() {
     plays("one_bend_plain", &cases, cases.len() as u64);
 }
 
-// The same, of any two at once: 4,960 cases, of which a release check plays 100.
+// The same, of any two at once: some 3,000 cases, of which a release check plays 100.
 #[test]
 #[ignore = "property"]
 fn two_bends_plain() {

@@ -7,15 +7,16 @@ A test pays only for the changes it makes to a world someone already built. Ever
 - **One world, one thread.** `World` holds nodes, a link fabric (`Net`), one manual clock with a skew per node, and a seeded rng.
 - **Determinism**: a world is a function of its seed. Sync's product code keeps no hashed collection (policy `sync_hashed`), since iterating one into an action order reorders rng draws.
 - **One node type**: engine, store and sync as the product runs them. A blind store is an ordinary node granted sync.
-- **Hostile peers are scripts** (`lies.rs`): `lie(i, Some(Lie))` passes node i's outgoing frames through a lie and the real encoder; `lies` takes several. It signs only with its own keys.
+- **Hostile peers are scripts** (`lies.rs`): `lie(i, Some(Lie))` passes node i's outgoing frames through a lie and the real encoder; `lies` takes several. It signs only with keys it came to (`harness/bent.rs`: notes/test-harnesses.md, A hostile node).
 - **Real crypto and the real store** over an in-memory device. A fake suite would hide what every hostile test is about.
 
 ## The seam
 The sync core does no I/O (`Node::handle(Input) -> Vec<Out>`); `trait Links` carries its outputs. The product's `TransportLinks` runs over osis-transport. The harness's `NodeLinks` runs over `Net`, a queue of real encoded frames between nodes that each have a public address (NAT and relays are osis-transport's to test). Only a few loopback tests run the async driver.
 
 ## What a world offers
+- Accounts: a node of `add_node` has an account, its actor, home and profile (`Account`); `make(w, i)` mints a thing with the actor, held from home, and `told(i, t, actor, grant)` grants it and hands the grantee a locator.
 - Fixtures (`fixture`): `two_nodes`, `contacts`, `siblings`, each built once per process by the product's own flows and copied. Two live copies of one fixture in a test are refused, as they would reuse nonces.
-- Nodes: `add_node`, `pair(i)`, `add_bare_node`; `write(i, f)`, `engine(i)`, `status(i)`, `store(i)`.
+- Nodes: `add_node`, `pair(i)` (`pair_at` a role), `add_bare_node`; `write(i, f)`, `engine(i)`, `status(i)`, `store(i)`.
 - Faults: `partition`, `cut`, `heal`, `power_off`, `skew`, `sever` (what was on its way is lost), `net.delay_ms`, `net.mute`, `disk_fault`. A failed durable write closes the node, which opens again at once.
 - Time: `run` delivers until nothing is due within `horizon_ms` (an hour). `flush` delivers only what is due now: use it for a rule that acts at once. `advance(ms)` is for tests about time.
 - Caps: `RULE_CAP` and `WIDE_CAP` bound one run's deliveries, `WRITE_CAP` what nodes write while the clock stands, `ROUND_CAP` the rounds per step. A hand world may raise `w.cap`.

@@ -284,3 +284,27 @@ fn two_that_revoke_each_other_apart_hear_of_it_from_each_other() {
     let [a, b] = [0, 1].map(|i| w.engine(i).commit_ids().into_iter().filter(|c| w.engine(i).header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&t))).collect::<std::collections::BTreeSet<_>>());
     assert_eq!(a, b);
 }
+
+// spec/sync-status.md §3 `wait_synced` on all: with everybody up it ends, for one that joined a thing by a link too: the key
+// units of its own actors, which nobody else need hold, hold it up for nothing
+#[test]
+fn a_wait_for_all_ends_where_one_joined_something() {
+    use osis_sync::types::{Scope, Waiting};
+    let mut w = World::new(0);
+    w.add_node();
+    w.add_node();
+    let bare = w.add_bare_node();
+    let t = mint(&mut w, 0);
+    for i in [1, bare] {
+        let l = w.make_link(0, t, Role::Write);
+        w.redeem(i, &l);
+    }
+    w.run();
+    for i in 0..3 {
+        assert_eq!(w.wait(i, Scope::All), Waiting::Done, "node {i}");
+    }
+    w.power_off(0);
+    w.set_value(1, t, "alone");
+    w.run();
+    assert_eq!(w.wait(1, Scope::All), Waiting::Pending, "control: a write that nobody else has");
+}

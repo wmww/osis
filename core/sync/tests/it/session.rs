@@ -3,7 +3,7 @@
 //! real encoder) or two `Session`s against each other, over real engines; a few run a world.
 
 use osis_base::copying::{cached, copying};
-use osis_base::{Clock, ManualClock, Mono, Tid, Time};
+use osis_base::{Clock, ManualClock, Mono, Time};
 use osis_crypto::SeededRng;
 use osis_engine::Engine;
 use osis_proto::limits::{MAX_MESSAGE, NO_RECORD_ID, REPLY_BUDGET, SMALL_REPLY, TOP_BIT};

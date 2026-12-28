@@ -9,7 +9,6 @@
 use osis_base::memo::Stamped;
 use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_blob::{Stamp, Unit, UnitKind};
-use osis_crypto::Signature;
 use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, Form, Loss, PieceLink, Strip};
 use osis_sync::Result;
 use osis_sync::read::{BlobInfo, Ground, PieceAt, Read, RecordBlob, Seen, SrcView, Verdict, Why};

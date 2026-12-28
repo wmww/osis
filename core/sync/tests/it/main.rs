@@ -3,7 +3,7 @@
 
 mod forks;
 mod flows;
-// (not on actors yet) mod growth;
+mod growth;
 mod idle;
 mod memory;
 mod first;
@@ -35,10 +35,9 @@ mod writer_deletes;
 mod again;
 mod attack;
 mod bare;
-// (not on actors yet) mod bent;
+mod bent;
 mod destruction;
 mod driver;
-// (not on actors yet) mod ears;
 mod ephemeral;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).
