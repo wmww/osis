@@ -1,4 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+// (until every test is on actors)
+#![allow(dead_code)]
 //! What the histories are played with: a test schema with one aspect per encoding, nodes that met, and
 //! commits built by hand.
 
@@ -8,8 +10,9 @@ use osis_engine::peer::{Package, Peer};
 use osis_schema::core_types as ct;
 use osis_schema::{Aspect, StaticSchema};
 
-pub mod ear;
+#[allow(dead_code)]
 pub mod forge;
+pub mod world;
 
 pub const T0: Time = Time(1_700_000_000_000);
 
@@ -78,7 +81,7 @@ pub fn plaintexts(p: &mut Peer) -> Vec<Vec<u8>> {
 }
 
 pub fn grant(role: Role) -> ct::Grant {
-    ct::Grant { role, may_grant: false, floor: None, keys: None }
+    ct::Grant { role, may_grant: false, floor: None }
 }
 
 /// A store of few units to a leaf of its key tree, and small pages: what is shredded elsewhere then seldom takes
@@ -169,7 +172,7 @@ pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, snap: &os
     let bytes = osis_crdt::encode_snapshot(snap, &writer_ctx(Form::Commit, Kind::Snapshot, ts, author, 0, 0), None).unwrap();
     let mut aw = osis_commit::AspectWrite::new(t, a.clone(), 0, 0, bytes);
     aw.purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
-    let mut cb = osis_commit::CommitBuilder::new(Kind::Snapshot, ts, author, osis_commit::Path::default(), Form::Commit);
+    let mut cb = osis_commit::CommitBuilder::new(Kind::Snapshot, ts, Form::Commit);
     cb.aspects.push(aw);
     sign(p, cb).encode()
 }
@@ -178,7 +181,7 @@ pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, snap: &os
 pub fn sign(p: &mut Peer, cb: osis_commit::CommitBuilder) -> osis_commit::CommitBlob {
     let records: std::collections::BTreeMap<Tid, osis_base::CreationRecord> = cb.aspects.iter().map(|a| a.tid).map(|t| (t, p.engine.get_typed(&t, &ct::CREATED).unwrap().unwrap())).collect();
     let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
-    cb.build(p.engine.identity().actor().sign(), &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit
+    cb.build(&p.engine.identity().signer().unwrap(), &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit
 }
 
 /// The session form of `p`'s engine: what its own commits write under.

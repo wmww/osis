@@ -3,8 +3,8 @@
 // osis-sync's harness has it too, and each uses what it needs
 #![allow(dead_code)]
 
-use osis_base::{Tid, CommitId, KeyActorId, Value};
-use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, Path, Paths, PurgeItem};
+use osis_base::{CommitId, Tid, Value};
+use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, PurgeItem};
 use osis_engine::Engine;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,17 +25,12 @@ pub fn swap(v: &Value, x: &[u8], y: &[u8]) -> Value {
     }
 }
 
-/// `b` signed again by `e`, its author, with `y` put for `x` wherever it names it; none where it names it nowhere.
+/// `b` signed again by node root `e`, its author, with `y` put for `x` wherever it names it; none where it names it nowhere.
 pub fn swapped(e: &mut Engine, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<CommitBlob> {
     let h = &b.header;
-    let Paths::One(path) = &h.path else { return None };
     let id = |i: [u8; 32]| if i[..] == *x { y.try_into().unwrap() } else { i };
     let tid = |t: Tid| if t.as_bytes()[..] == *x { Tid::from_bytes(y.try_into().unwrap()) } else { t };
-    let actor = |a: Tid| match a {
-        t => tid(t),
-        Actor::Key(k) => Actor::Key(KeyActorId(id(k.0))),
-    };
-    let mut cb = CommitBuilder::new(h.kind, h.ts, h.author, Path { things: path.things.iter().map(|t| tid(*t)).collect(), ..path.clone() }, h.form);
+    let mut cb = CommitBuilder::new(h.kind, h.ts, h.form);
     cb.list = h.list.as_ref().map(|f| f.iter().map(|c| CommitId(id(c.0))).collect::<BTreeSet<_>>().into_iter().collect());
     cb.undoes = h.undoes.map(|c| CommitId(id(c.0)));
     cb.purge = h.purge.iter().map(|i| match i {
@@ -55,9 +50,9 @@ pub fn swapped(e: &mut Engine, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<Com
         cb.aspects.push(w);
     }
     cb.role = h.role.clone().map(|mut r| {
-        r.basis.iter_mut().chain(&mut r.beside).for_each(|c| c.0 = id(c.0));
+        r.basis.iter_mut().chain(&mut r.beside).chain(&mut r.against).for_each(|c| c.0 = id(c.0));
         r.supersedes.iter_mut().for_each(|k| k.0 = id(k.0));
-        r.retains.iter_mut().for_each(|a| *a = actor(*a));
+        r.retains.iter_mut().for_each(|a| *a = tid(*a));
         r.sort();
         r
     });
@@ -73,14 +68,14 @@ pub fn signed(e: &mut Engine, cb: CommitBuilder) -> Option<CommitBlob> {
     let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
     let seed = osis_base::encode(&Value::List(cb.aspects.iter().map(|a| Value::bytes(&a.delta)).collect()));
     let seed = u64::from_le_bytes(osis_base::hash::hash(&seed)[..8].try_into().unwrap());
-    Some(cb.build(e.identity().actor().sign(), &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(seed)).ok()?.commit)
+    Some(cb.build(&e.identity().signer()?, &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(seed)).ok()?.commit)
 }
 
 /// `own`, a role commit of `e`'s, signed again with the parts of `from`, another's, in place of its own.
 pub fn grafted(e: &mut Engine, own: &CommitBlob, from: &CommitBlob) -> Option<CommitBlob> {
     let (h, f) = (&own.header, &from.header);
-    let (Paths::One(path), on) = (&h.path, h.aspects.first()?.tid) else { return None };
-    let mut cb = CommitBuilder::new(h.kind, h.ts, h.author, path.clone(), h.form);
+    let on = h.aspects.first()?.tid;
+    let mut cb = CommitBuilder::new(h.kind, h.ts, h.form);
     (cb.role, cb.list) = (h.role.clone(), h.list.clone());
     for p in &from.parts {
         let a = f.aspects.get(p.ai)?;
