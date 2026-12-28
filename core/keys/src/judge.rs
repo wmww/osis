@@ -24,7 +24,7 @@ pub enum Sealing {
     To(BTreeSet<ActorKeyId>),
     /// The key's floor is below the actor's.
     Floor,
-    /// It has no current key the node knows: closed, or its key unit not held.
+    /// It has no valid current key the node knows: closed, or its key unit not held.
     Unknown,
 }
 
@@ -62,8 +62,8 @@ fn sealing(actors: &Actors, at: u64, actor: &Tid, floor: u64) -> Sealing {
     if actor.is_public() {
         return Sealing::To(BTreeSet::new());
     }
-    match actors.get(actor).map(|a| a.current(Role::Read)) {
-        Some(current) if !current.is_empty() => Sealing::To(current.clone()),
+    match actors.get(actor).map(|a| a.sealed_to(Role::Read)) {
+        Some(to) if !to.is_empty() => Sealing::To(to),
         _ => Sealing::Unknown,
     }
 }

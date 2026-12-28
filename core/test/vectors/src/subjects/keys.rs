@@ -32,6 +32,7 @@ pub fn seed() -> VecFile {
             .with("roles-secret", hex(k.roles_secret().expose()))
             .with("check", hex(&k.check(&tid))),
     );
+    cases.push(case("actor of a thing", "spec/crypto.md §3 Actor of").with("thing", hex(tid.as_bytes())).with("opener", hex(seed.expose())).with("of", hex(&actor_of(&tid, seed.expose()))));
     // key IDs (spec/wire.md §7): of a record, and of a derived key by its base
     let record = osis_schema::core_types::KeyRecord { suite: 1, n: 2, check: k.check(&tid), floor: 1, base: None };
     let id = osis_keys::key_id(&tid, &record);

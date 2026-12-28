@@ -11,7 +11,7 @@
 
 ## 1. Things and tids
 - A **thing** holds aspects and nothing else.
-- Its **creation record** names its mint admin, an actor (spec/permissions.md §1.3), or for an actor holds its first keys (spec/actors.md §1); and a random nonce, and for a thing that is no actor optionally an `expires` (spec/history.md §11). Layout: spec/wire.md §3. It never changes: a thing's admins change by grants, an actor's keys by successions.
+- Its **creation record** names its mint admin, an actor (spec/permissions.md §1.3), or for an actor holds its first keys (spec/actors.md §1) and what commits it to the thing it is the actor of (spec/crypto.md §3 Actor of); and a nonce, and for a thing that is no actor optionally an `expires` (spec/history.md §11). Layout: spec/wire.md §3. It never changes: a thing's admins change by grants, an actor's keys by successions.
 - Its **tid** is the first 192 bits of BLAKE3 over the record's canonical encoding. Text form: 32 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
 - A node checks a record by hashing it. One that hashes to a tid whose different record the node holds is bad input: the held one stays.
 - A tid is never a value: a value names a thing only by a reference (§8), whose target may not exist.
@@ -131,7 +131,7 @@ A value too large to sit in a delta is a tree of blobs, and a link stands in its
 | `roles.0` | reads as what the role timeline gives in the end (spec/permissions.md §1, §2, spec/validity.md §1.6), not as the join of its deltas |
 | `vouches.0` | the time a vouch is written, which is all it says: its header says the rest (spec/actors.md §5) |
 | `keys.0`, `secrets.0` | spec/keys.md §1, §3, §7, layouts spec/wire.md §7; only added to, and read per delta, never as state |
-| `actor.0`, `seeds.0` | the actors of the thing and the seeds of their keys, hidden from who does not read it (spec/actors.md §7), layouts spec/wire.md §7; only added to, and read per delta, never as state |
+| `actor.0`, `seeds.0` | the actors of the thing and the seeds of their keys, hidden from who does not read it (spec/actors.md §7), layouts and the role each needs spec/wire.md §7; only added to, and read per delta, never as state |
 | `succession.0` | on an actor: new keys in place of earlier ones (spec/actors.md §2), layout spec/wire.md §7; read per delta, never as state |
 | `dial.0` | dial entries by node name, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
 | `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |

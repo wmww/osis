@@ -56,7 +56,7 @@ Each node judges this in its own reading, from the role commits it holds and the
 - **Current keys** of an X with a sealed key: those with a record held that nothing supersedes. A recorded derived key (§2 Freezing) is current only while no key of X's own counts.
   - Rotations made apart leave several. All of them stand, each is sealed to every reading actor, and nothing rotates for their being several.
   - The **newest** has the greatest `n`, ties to the lowest ID.
-- **Asked**: at each current key of X, one seal for each reading actor that has a current key for read, sealed to current ones of these only.
+- **Asked**: at each current key of X, one seal for each reading actor, sealed to current keys of it for read only. None is asked for an actor that has no such key that is valid (spec/crypto.md §1), as one that is closed; and the same holds of seeds (spec/actors.md §7), none of which is asked for the public.
 - A seal that is asked for and absent is added (§6 Re-seal).
 - **Due**: a rotation of an X with a sealed key is due where adding seals cannot mend it. That is where X has no current key, or where for any current key k of X, not the newest alone:
   - a seal is there that is not asked for: its actor does not read X, or a key it is sealed to was replaced;
@@ -75,7 +75,7 @@ Each node judges this in its own reading, from the role commits it holds and the
 
 ## 6. Sealing
 One rule decides every seal, whoever writes it and whatever for.
-- **To whom**: a key k of X is sealed to a reading actor where k's floor is at least the actor's (§8): to every current key of it for read that the writer goes by, together.
+- **To whom**: a key k of X is sealed to a reading actor where k's floor is at least the actor's (§8): to every valid current key of it for read that the writer goes by, together.
 - **Who seals to whom**:
   - A **rotation** seals the new key to every reading actor.
   - A **grant** of read or above seals to its grantee each current key of X its author holds, and each other tip (§9) it holds.

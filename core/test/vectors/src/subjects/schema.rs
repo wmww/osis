@@ -38,7 +38,7 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
     let hidden = |n| Hidden::from([(key(1), vec![n; 60])]);
     vec![
         ("created thing", "created.0", CREATED.encode(&CreationRecord::with_admin(tid(1), [2; 32]))),
-        ("created actor", "created.0", CREATED.encode(&CreationRecord::actor(KeySet::one(public(3)), [4; 32]))),
+        ("created actor", "created.0", CREATED.encode(&CreationRecord::actor(KeySet::one(public(3)), [7; 32], [4; 32]))),
         ("grants", "roles.0", ROLES.encode(&grants)),
         ("actors", "actor.0", ACTOR.encode(&hidden(24))),
         ("seeds", "seeds.0", SEEDS.encode(&hidden(25))),
@@ -107,7 +107,8 @@ fn hidden_samples() -> Vec<(&'static str, &'static str, Value)> {
     let seeds = Seeds { seals: BTreeMap::from([(SeedId { of: weak(1), key: of(2), to: weak(6) }, seal)]), earlier: BTreeMap::from([(SeedName { of: weak(1), key: of(7) }, [8; 32])]) };
     let told = SuccessionTold { seeds: seeds.clone(), commits: vec![vec![9; 20]], lacking: BTreeSet::from([osis_base::CommitId([10; 32])]) };
     assert_eq!((Seeds::from_value(&seeds.to_value()).unwrap(), SuccessionTold::from_value(&told.to_value()).unwrap()), (seeds.clone(), told.clone()));
-    vec![("hidden seeds", "seeds", seeds.to_value()), ("told by a succession", "succession_told", told.to_value())]
+    let names = ActorNames::from([(weak(1), [2; 32])]);
+    vec![("hidden actors", "actor_names", names.to_value()), ("hidden seeds", "seeds", seeds.to_value()), ("told by a succession", "succession_told", told.to_value())]
 }
 
 /// One case per core aspect sample.

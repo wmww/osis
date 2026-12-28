@@ -35,6 +35,10 @@ pub struct ActorView {
     astray: [BTreeSet<ActorKeyId>; 3],
     /// Those that are or were for read alone.
     for_read: BTreeSet<ActorKeyId>,
+    /// Those nothing can be sealed to (spec/crypto.md §1).
+    invalid: BTreeSet<ActorKeyId>,
+    /// The greatest level each stood for in the set it came with.
+    levels: BTreeMap<ActorKeyId, Role>,
     /// The keys of each set and pair.
     sets: Vec<BTreeSet<ActorKeyId>>,
 }
@@ -124,8 +128,14 @@ impl ActorView {
         while let Some(i) = go.pop() {
             go.extend(after.get(i).into_iter().flatten().filter(|a| past.insert(**a)));
         }
+        let mut levels = BTreeMap::new();
+        for s in &sets {
+            for (l, k) in LEVELS.iter().zip(s.keys).filter_map(|(l, k)| Some((l, k?))) {
+                levels.entry(k).or_insert(*l);
+            }
+        }
         let sets_of = sets.iter().map(|s| s.keys.iter().flatten().copied().collect()).collect();
-        let mut out = ActorView { public, sets: sets_of, ..ActorView::default() };
+        let mut out = ActorView { invalid: public.iter().filter(|(_, k)| osis_crypto::KemPublicKey::from_slice(k.kem()).is_err()).map(|x| *x.0).collect(), public, sets: sets_of, levels, ..ActorView::default() };
         for (l, replaced) in replaced.iter().enumerate() {
             for (i, x) in sets.iter().enumerate() {
                 let Some(k) = x.keys.get(l).copied().flatten() else { continue };
@@ -147,6 +157,15 @@ impl ActorView {
     pub fn current(&self, level: Role) -> &BTreeSet<ActorKeyId> {
         let [a, w, r] = &self.current;
         [a, w, r].into_iter().nth(at(level)).unwrap_or(r)
+    }
+    /// Those of them that something is sealed to: the valid ones.
+    /// Invariant: an actor that gives itself a key nothing can be sealed to stops no rotation of what it reads.
+    pub fn sealed_to(&self, level: Role) -> BTreeSet<ActorKeyId> {
+        self.current(level).difference(&self.invalid).copied().collect()
+    }
+    /// The greatest level a key stood for in the set it came with.
+    pub fn level(&self, key: &ActorKeyId) -> Option<Role> {
+        self.levels.get(key).copied()
     }
     /// Those of rivals it does not go by.
     pub fn astray(&self, level: Role) -> &BTreeSet<ActorKeyId> {

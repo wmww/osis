@@ -4,7 +4,7 @@ use super::{at, commit, said};
 use crate::{ActorView, Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, Succeeded, ThingKeys, derived_id, due, granted, hide, missing, rest, take_seeds, well_formed};
 use osis_base::{ActorKey, KeyId, KeySet, Role, Tid, Weak};
 use osis_crypto::{ActorSecret, Secret32, SeededRng};
-use osis_schema::core_types::{Gives, Keys, Secrets, Seeds};
+use osis_schema::core_types::{ActorNames, Gives, Keys, Secrets, Seeds};
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -295,7 +295,7 @@ impl Account {
     }
     fn held(&self) -> SeedSeals {
         let mut held = SeedSeals::new();
-        self.parts.iter().for_each(|p| take_seeds(&mut held, p));
+        self.parts.iter().for_each(|p| take_seeds(&mut held, p, &self.actors, Role::Admin));
         held
     }
     fn with<T>(&self, by: u8, f: impl FnOnce(&Behind, &Ring) -> T) -> T {
@@ -426,10 +426,10 @@ fn rivals_are_joined_by_who_holds_both() {
 fn hidden_values_open_by_the_things_keys() {
     let mut s = Scene::new();
     let k = s.rotate(&Readers::from([(tid(0), 0)]), false);
-    let names = BTreeSet::from([Weak(F)]);
+    let names = ActorNames::from([(Weak(F), [1; 32])]);
     let hidden = hide(&s.ring, &X, "actor.0", &k, &names, &mut s.rng).unwrap();
-    assert_eq!(s.opened(ring_of(0)).open_hidden::<BTreeSet<Weak>>(&X, "actor.0", &hidden), vec![names]);
-    assert!(s.ring.open_hidden::<BTreeSet<Weak>>(&X, "seeds.0", &hidden).is_empty());
+    assert_eq!(s.opened(ring_of(0)).open_hidden::<ActorNames>(&X, "actor.0", &hidden), vec![names]);
+    assert!(s.ring.open_hidden::<ActorNames>(&X, "seeds.0", &hidden).is_empty());
     assert!(s.ring.open_hidden::<Seeds>(&X, "actor.0", &hidden).is_empty(), "no value of the type");
-    assert!(ring_of(5).open_hidden::<BTreeSet<Weak>>(&X, "actor.0", &hidden).is_empty());
+    assert!(ring_of(5).open_hidden::<ActorNames>(&X, "actor.0", &hidden).is_empty());
 }

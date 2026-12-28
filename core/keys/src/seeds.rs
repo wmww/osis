@@ -6,17 +6,26 @@ use crate::held::SealedTo;
 use crate::{Error, Ring};
 use osis_base::{ActorKey, ActorKeyId, KeySet, Role, Tid, Weak};
 use osis_crypto::{ActorSecret, CryptoRng, KemPublicKey, SealSlot, Secret32, Signer, make_seal};
-use osis_schema::core_types::{Gives, SeedId, SeedName, SeedSeal, Seeds};
+use osis_schema::core_types::{ActorNames, Gives, SeedId, SeedName, SeedSeal, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The seals of seeds a node holds, by actor and key of it, from its things' `seeds.0` and from what successions tell.
 pub type SeedSeals = BTreeMap<Tid, BTreeMap<ActorKeyId, BTreeSet<SealedTo>>>;
 
-/// Adds what one hidden value says to `held`.
-pub fn take_seeds(held: &mut SeedSeals, seeds: &Seeds) {
-    for (id, s) in &seeds.seals {
+/// Adds what a part says to `held`, whose author has `role` on the thing: a seal of a seed of a greater level is as absent, as is one of a
+/// key its actor is not known to have.
+pub fn take_seeds(held: &mut SeedSeals, seeds: &Seeds, actors: &Actors, role: Role) {
+    let may = |id: &SeedId| actors.get(&id.of.0).and_then(|a| a.level(&id.key)).is_some_and(|l| l <= role);
+    for (id, s) in seeds.seals.iter().filter(|(id, _)| may(id)) {
         held.entry(id.of.0).or_default().entry(id.key).or_default().insert((id.to.0, s.keys.clone()));
     }
+}
+
+/// The actors that `names`, a value of `thing`'s `actor.0`, names truly: those whose creation record, which `of` gives the commitment
+/// of, is committed to `thing`. Invariant: so nobody makes a thing of their own that of an actor somebody else minted, and with it
+/// judges as one behind it.
+pub fn actors_named<'a>(thing: &Tid, names: &ActorNames, of: impl Fn(&Tid) -> Option<&'a [u8; 32]>) -> BTreeSet<Tid> {
+    names.iter().filter(|(f, opener)| of(&f.0) == Some(&osis_crypto::actor_of(thing, opener))).map(|(f, _)| f.0).collect()
 }
 
 /// An actor F, as those behind it judge its keys.
@@ -115,13 +124,13 @@ impl Behind<'_> {
         move |j| self.actors.get(self.actor).is_some_and(|v| v.old(j) || v.with(k, j))
     }
 
-    /// The keys a seed of `level` is sealed to for `actor`, `old` those of F it must not lead back to: every current one
+    /// The keys a seed of `level` is sealed to for `actor`, `old` those of F it must not lead back to: every valid current one
     /// of that level. None where it has none, or is **left out**: its keys lead back to one of `old`.
     ///
     /// Invariant: so of two things with roles on each other neither gives a new seed to keys that a party revoked from the
     /// other still opens, and each is replaced once.
     fn sealing(&self, level: Role, actor: &Tid, old: impl Fn(&ActorKeyId) -> bool) -> Option<BTreeSet<ActorKeyId>> {
-        let to = self.actors.get(actor)?.current(level).clone();
+        let to = self.actors.get(actor)?.sealed_to(level);
         (!to.is_empty() && !self.leads_back(actor, &to, old)).then_some(to)
     }
 

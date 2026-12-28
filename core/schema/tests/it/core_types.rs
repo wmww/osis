@@ -36,7 +36,7 @@ fn fixed_lengths_and_unknown_cases() {
     assert_eq!(e.kind, PathErrorKind::UnknownCase(9));
     assert_eq!(e.path, p![osis_schema::osis_base::Weak(tid(1)), FieldId(0)]);
     // created.0: an unknown case of an actor's key parks; both admin and keys is bad input.
-    let rec = CreationRecord::actor(osis_base::KeySet::one(osis_base::ActorKey::new([3; osis_base::SIGN_KEY_LEN], [5; osis_base::KEM_KEY_LEN])), [4; 32]).to_value();
+    let rec = CreationRecord::actor(osis_base::KeySet::one(osis_base::ActorKey::new([3; osis_base::SIGN_KEY_LEN], [5; osis_base::KEM_KEY_LEN])), [6; 32], [4; 32]).to_value();
     let Value::Map(mut f) = rec else { panic!() };
     let known = f.get(&Value::Int(1)).unwrap().clone();
     let later = Value::Map([(Value::Int(0), key(7, 40))].into_iter().collect());

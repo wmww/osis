@@ -28,7 +28,7 @@ pub fn ids(ks: &[u8]) -> BTreeSet<KeyId> {
 /// Keys by name alone, with their IDs.
 fn made_up(n: u8) -> &'static (ActorKeyId, ActorKey) {
     static ALL: OnceLock<Vec<(ActorKeyId, ActorKey)>> = OnceLock::new();
-    let one = |n: u8| ActorKey::new([n; SIGN_KEY_LEN], [n; KEM_KEY_LEN]);
+    let one = |n: u8| ActorKey::new([n; SIGN_KEY_LEN], [2; KEM_KEY_LEN]);
     &ALL.get_or_init(|| (0..=255).map(one).map(|k| (k.id(), k)).collect())[usize::from(n)]
 }
 pub fn public(n: u8) -> ActorKey {

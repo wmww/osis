@@ -227,8 +227,9 @@ pub struct CreationRecord {
 /// What a creation record fixes of who may act on the thing from the start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
-    /// An actor: its first keys.
-    Actor(KeySet),
+    /// An actor: its first keys, and what commits it to the thing it is the actor of without naming it (`osis_crypto::actor_of`), or
+    /// random bytes where it is of none.
+    Actor { keys: KeySet, of: [u8; 32] },
     /// Any other thing: its mint admin, an actor (spec/permissions.md §1.3).
     MintedWith(Tid),
 }
@@ -237,22 +238,26 @@ const REC_ADMIN: i64 = 0;
 const REC_KEYS: i64 = 1;
 const REC_NONCE: i64 = 2;
 const REC_EXPIRES: i64 = 3;
+const REC_OF: i64 = 4;
 
 impl CreationRecord {
     /// A thing minted with admin `admin`.
     pub fn with_admin(admin: Tid, nonce: [u8; 32]) -> CreationRecord {
         CreationRecord { origin: Origin::MintedWith(admin), nonce, expires: None }
     }
-    /// An actor with these first keys.
-    pub fn actor(keys: KeySet, nonce: [u8; 32]) -> CreationRecord {
-        CreationRecord { origin: Origin::Actor(keys), nonce, expires: None }
+    /// An actor with these first keys and commitment `of`.
+    pub fn actor(keys: KeySet, of: [u8; 32], nonce: [u8; 32]) -> CreationRecord {
+        CreationRecord { origin: Origin::Actor { keys, of }, nonce, expires: None }
     }
     /// The record's value; its canonical encoding is what the tid hashes.
     pub fn to_value(&self) -> Value {
         let mut m = crate::ValueMap::new();
         match &self.origin {
             Origin::MintedWith(admin) => m.insert(Value::Int(REC_ADMIN), Value::Weak(*admin)),
-            Origin::Actor(keys) => m.insert(Value::Int(REC_KEYS), keys.to_value()),
+            Origin::Actor { keys, of } => {
+                m.insert(Value::Int(REC_OF), Value::Bytes(of.to_vec()));
+                m.insert(Value::Int(REC_KEYS), keys.to_value())
+            }
         };
         m.insert(Value::Int(REC_NONCE), Value::Bytes(self.nonce.to_vec()));
         if let Some(t) = self.expires {
@@ -261,17 +266,15 @@ impl CreationRecord {
         Value::Map(m)
     }
     /// Reads a record: exactly one of admin and keys, a 32-byte nonce, `expires` only beside
-    /// admin, no other field. `None` is bad input (an unknown key case included: callers that must park it check
+    /// admin, `of` only and always beside keys, no other field. `None` is bad input (an unknown key case included: callers that must park it check
     /// the enum case themselves).
     pub fn from_value(v: &Value) -> Option<CreationRecord> {
         let Value::Map(m) = v else { return None };
-        let nonce: [u8; 32] = match m.get(&Value::Int(REC_NONCE)) {
-            Some(Value::Bytes(b)) => b.as_slice().try_into().ok()?,
-            _ => return None,
-        };
+        let nonce: [u8; 32] = m.get(&Value::Int(REC_NONCE))?.as_array()?;
+        let of = m.get(&Value::Int(REC_OF));
         let origin = match (m.get(&Value::Int(REC_ADMIN)), m.get(&Value::Int(REC_KEYS))) {
-            (Some(Value::Weak(admin)), None) => Origin::MintedWith(*admin),
-            (None, Some(k)) => Origin::Actor(KeySet::from_value(k)?),
+            (Some(Value::Weak(admin)), None) if of.is_none() => Origin::MintedWith(*admin),
+            (None, Some(k)) => Origin::Actor { keys: KeySet::from_value(k)?, of: of?.as_array()? },
             _ => return None,
         };
         let expires = match m.get(&Value::Int(REC_EXPIRES)) {
@@ -279,7 +282,7 @@ impl CreationRecord {
             Some(Value::Int(t)) if *t >= 0 && matches!(origin, Origin::MintedWith(_)) => Some(t.unsigned_abs()),
             _ => return None,
         };
-        (m.len() == 2 + usize::from(expires.is_some())).then_some(CreationRecord { origin, nonce, expires })
+        (m.len() == 2 + usize::from(expires.is_some()) + usize::from(of.is_some())).then_some(CreationRecord { origin, nonce, expires })
     }
     pub fn nonce(&self) -> &[u8; 32] {
         &self.nonce
@@ -302,14 +305,21 @@ impl CreationRecord {
     pub fn mint_admin(&self) -> Option<Tid> {
         match self.origin {
             Origin::MintedWith(a) => Some(a),
-            Origin::Actor(_) => None,
+            Origin::Actor { .. } => None,
+        }
+    }
+    /// What commits an actor to its thing; `None`: the thing is no actor.
+    pub fn of(&self) -> Option<&[u8; 32]> {
+        match &self.origin {
+            Origin::MintedWith(_) => None,
+            Origin::Actor { of, .. } => Some(of),
         }
     }
     /// An actor's first keys; `None`: the thing is no actor.
     pub fn keys(&self) -> Option<&KeySet> {
         match &self.origin {
             Origin::MintedWith(_) => None,
-            Origin::Actor(k) => Some(k),
+            Origin::Actor { keys, .. } => Some(keys),
         }
     }
 }
@@ -710,15 +720,15 @@ mod tests {
     // exactly these bytes, whatever they hold.
     #[test]
     fn creation_record_bytes() {
-        let (admin, nonce) = ("07".repeat(24), "01".repeat(32));
+        let (admin, nonce, of) = ("07".repeat(24), "01".repeat(32), "02".repeat(32));
         let thing = CreationRecord::with_admin(Tid::from_bytes([7; 24]), [1; 32]);
-        let one = CreationRecord::actor(KeySet::one(key(9)), [1; 32]);
-        let three = CreationRecord::actor(KeySet { admin: key(9), write: Some(key(8)), read: Some(key(7)) }, [1; 32]);
+        let one = CreationRecord::actor(KeySet::one(key(9)), [2; 32], [1; 32]);
+        let three = CreationRecord::actor(KeySet { admin: key(9), write: Some(key(8)), read: Some(key(7)) }, [2; 32], [1; 32]);
         for (rec, bytes) in [
             (thing.clone(), format!("a2 00 d90655 5818{admin} 02 5820{nonce}")),
             (CreationRecord { expires: Some(5), ..thing }, format!("a3 00 d90655 5818{admin} 02 5820{nonce} 03 05")),
-            (one, format!("a2 01 a1 00 {} 02 5820{nonce}", key_hex(9))),
-            (three, format!("a2 01 a3 00 {} 01 {} 02 {} 02 5820{nonce}", key_hex(9), key_hex(8), key_hex(7))),
+            (one, format!("a3 01 a1 00 {} 02 5820{nonce} 04 5820{of}", key_hex(9))),
+            (three, format!("a3 01 a3 00 {} 01 {} 02 {} 02 5820{nonce} 04 5820{of}", key_hex(9), key_hex(8), key_hex(7))),
         ] {
             let bytes = hex(&bytes);
             assert_eq!(encode(&rec.to_value()), bytes);
@@ -742,11 +752,12 @@ mod tests {
         assert!(set(REC_EXPIRES, Value::Int(0)));
         assert!(!set(REC_KEYS, KeySet::one(key(9)).to_value()), "both");
         assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); }), "neither");
-        for (f, v) in [(REC_NONCE, Value::Bytes(vec![1; 31])), (REC_EXPIRES, Value::Int(-1)), (REC_EXPIRES, Value::Bool(true)), (4, Value::Int(0)), (REC_ADMIN, Value::Int(0))] {
+        for (f, v) in [(REC_NONCE, Value::Bytes(vec![1; 31])), (REC_EXPIRES, Value::Int(-1)), (REC_EXPIRES, Value::Bool(true)), (5, Value::Int(0)), (REC_OF, Value::Bytes(vec![2; 32])), (REC_ADMIN, Value::Int(0))] {
             assert!(!set(f, v.clone()), "{f} {v:?}");
         }
-        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), KeySet::one(key(9)).to_value()); m.insert(Value::Int(REC_EXPIRES), Value::Int(1)); }), "an actor that expires");
-        let keys = |v: Value| with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), v.clone()); });
+        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), KeySet::one(key(9)).to_value()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 32])); m.insert(Value::Int(REC_EXPIRES), Value::Int(1)); }), "an actor that expires");
+        let keys = |v: Value| with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), v.clone()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 32])); });
+        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), KeySet::one(key(9)).to_value()); }), "an actor of no commitment");
         let set = |ks: &[(i64, Value)]| keys(Value::Map(ks.iter().map(|(f, k)| (Value::Int(*f), k.clone())).collect()));
         let [a, b, c] = [9, 8, 7].map(|n| key(n).to_value());
         assert!(set(&[(0, a.clone())]) && set(&[(0, a.clone()), (2, b.clone())]) && set(&[(0, a.clone()), (1, b.clone()), (2, c.clone())]));

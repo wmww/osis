@@ -327,6 +327,9 @@ codec_struct! {
 
 /// Grants by actor (spec/data-model.md §9 `roles.0`).
 pub type Grants = BTreeMap<Weak, Grant>;
+/// What `actor.0` hides: per actor, what opens its record's commitment to the thing (`osis_crypto::actor_of`). One that does not is
+/// as absent.
+pub type ActorNames = BTreeMap<Weak, [u8; 32]>;
 /// What `actor.0` and `seeds.0` hold: hidden values by read key (`osis_crypto::seal_hidden`).
 pub type Hidden = BTreeMap<KeyId, Vec<u8>>;
 
@@ -336,7 +339,7 @@ pub const ROLES: Aspect<Grants> = Aspect::new("roles.0", &CORE);
 pub const VOUCHES: Aspect<Time> = Aspect::new("vouches.0", &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);
 pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
-/// `actor.0`: the thing's actors (spec/actors.md §7), each value a hidden `BTreeSet<Weak>`.
+/// `actor.0`: the thing's actors (spec/actors.md §7), each value a hidden `ActorNames`.
 pub const ACTOR: Aspect<Hidden> = Aspect::new("actor.0", &CORE);
 /// `seeds.0`: the seeds of the thing's actors, each value a hidden `Seeds`.
 pub const SEEDS: Aspect<Hidden> = Aspect::new("seeds.0", &CORE);

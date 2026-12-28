@@ -33,12 +33,14 @@ type key_set = struct {
 /// How a thing was created (spec/wire.md §3). Exactly one of `admin` and `keys` is set:
 /// - `admin`: the thing's mint admin, an actor;
 /// - `keys`: the thing is an actor (a node root, a link's), and these are its first keys.
+/// `of`, always beside `keys`: commits the actor to its thing without naming it (spec/actors.md §7), or random bytes.
 /// `expires`, only beside `admin`: the wall ms the thing ends at, whole, whatever any later creation of it says.
 type creation = struct {
     admin 0: weak,
     keys 1: key_set,
     nonce 2: blob,
     expires 3: timestamp,
+    of 4: blob,
 };
 
 /// On every thing.
@@ -120,8 +122,11 @@ aspect succession.0: struct {
     told 3: option<blob>,
 };
 
-/// The actors of the thing, by the read key each is hidden under (spec/crypto.md §4): sets of weaks.
+/// The actors of the thing, by the read key each is hidden under (spec/crypto.md §4): an `actor_names`.
 aspect actor.0: map<blob, blob>;
+
+/// Per actor, the 32 bytes that open the `of` of its creation record.
+type actor_names = map<weak, blob>;
 
 /// What the thing keeps of its actors' seeds, by the read key it is hidden under: each a `seeds`.
 aspect seeds.0: map<blob, blob>;

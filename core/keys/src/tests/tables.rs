@@ -20,6 +20,12 @@ fn keyed(t: &mut ThingKeys, k: u8, floor: u64, supersedes: &[u8], seals: &[(u8, 
 
 const ME: u8 = 50;
 
+/// An actor whose one key signs, and is none to seal to.
+fn unsealable(n: u8) -> std::sync::Arc<ActorView> {
+    let key = osis_base::ActorKey::new([n; osis_base::SIGN_KEY_LEN], [0xff; osis_base::KEM_KEY_LEN]);
+    std::sync::Arc::new(ActorView::of(&KeySet::one(key), &[], |_| true))
+}
+
 /// A thing of key 10, read by this node's actor and by actor 2.
 fn plain() -> ThingKeys {
     let mut t = ThingKeys::default();
@@ -44,6 +50,8 @@ fn what_makes_a_rotation_due() {
         ("a reader without a seal", |s| s.readers.extend([(tid(8), 0)]), None, 1),
         ("one whose keys are not known", |s| s.readers.extend([(tid(9), 0)]), None, 0),
         ("one that is closed", |s| { s.readers.extend([(tid(9), 0)]); s.actors.insert(tid(9), view(9, &[Succeeded { gives: Gives::Nothing, ..whole(1, &[9]) }], &[])); }, None, 0),
+        ("one of a key nothing is sealed to", |s| { s.readers.extend([(tid(9), 0)]); s.actors.insert(tid(9), unsealable(9)); }, None, 0),
+        ("the public", |s| s.readers.extend([(Tid::PUBLIC, 0)]), None, 1),
         ("a seal to one who does not read", |s| { s.readers.remove(&tid(2)); }, Some(Why::NotAsked(tid(2))), 0),
         ("an actor's key replaced", |s| drop(s.actors.insert(tid(2), view(2, &[whole(3, &[2])], &[]))), Some(Why::NotAsked(tid(2))), 0),
         ("an actor closed", |s| drop(s.actors.insert(tid(2), view(2, &[Succeeded { gives: Gives::Nothing, ..whole(1, &[2]) }], &[]))), Some(Why::NotAsked(tid(2))), 0),
@@ -433,6 +441,8 @@ fn what_makes_an_actors_keys_due() {
         ("one joins as writer", |s| { s.roles.insert(tid(70), Role::Write); }, &[], 2),
         ("one joins and the node has no seed", |s| { s.roles.insert(tid(70), Role::Read); s.open = false }, &[(Role::Read, Absent(tid(70)))], 0),
         ("one joins that is closed", |s| { s.roles.insert(tid(70), Role::Read); s.open = false; s.actors.insert(tid(70), view(70, &[Succeeded { gives: Gives::Nothing, ..whole(9, &[70]) }], &[])); }, &[], 0),
+        ("one joins of a key nothing is sealed to", |s| { s.roles.insert(tid(70), Role::Read); s.open = false; s.actors.insert(tid(70), unsealable(70)); }, &[], 0),
+        ("the public reads", |s| { s.roles.insert(Tid::PUBLIC, Role::Read); s.open = false }, &[], 0),
         ("the maker of a key is out", |s| s.out = Some(aid(2)), &[(Role::Write, Maker)], 0),
         ("sealed on the other side of a fork", |s| drop(s.actors.insert(tid(61), view(60, &[whole(61, &[60]), whole(62, &[60])], &[61]))), &[], 1),
         ("sealed to a key not known", |s| drop(s.seeds.get_mut(&tid(F)).unwrap().insert(aid(3), [(tid(50), aids(&[50])), (tid(60), aids(&[60])), (tid(61), aids(&[99]))].into())), &[], 0),
@@ -473,4 +483,28 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     let set = KeySet { admin: public(1), write: Some(public(4)), read: None };
     let actors = Actors::from([(tid(1), std::sync::Arc::new(ActorView::of(&set, &[], |_| true))), (tid(2), view(2, &[], &[]))]);
     assert_eq!(judge(&seed(2, 2, &[(1, &[4])]), &actors).1.iter().map(|s| s.key).collect::<Vec<_>>(), [aid(4)]);
+}
+
+// spec/actors.md §7: a seal of a seed counts by an author of that seed's level on the thing alone
+#[test]
+fn a_seal_of_a_seed_needs_its_level() {
+    use osis_schema::core_types::{SeedId, SeedSeal, Seeds};
+    let set = KeySet { admin: public(1), write: Some(public(2)), read: Some(public(3)) };
+    let actors = Actors::from([(tid(1), std::sync::Arc::new(ActorView::of(&set, &[], |_| true)))]);
+    let seal = || SeedSeal { keys: aids(&[5]), sealed: osis_base::Value::Bytes(Vec::new()) };
+    let seeds = Seeds { seals: [1, 2, 3, 9].map(|k| (SeedId { of: tid(1).into(), key: aid(k), to: tid(5).into() }, seal())).into(), ..Seeds::default() };
+    for (role, keys) in [(Role::Admin, &[1, 2, 3][..]), (Role::Write, &[2, 3]), (Role::Read, &[3]), (Role::Sync, &[])] {
+        let mut held = SeedSeals::new();
+        crate::take_seeds(&mut held, &seeds, &actors, role);
+        assert_eq!(held.values().flat_map(|s| s.keys().copied()).collect::<BTreeSet<_>>(), aids(keys), "{role:?}");
+    }
+}
+
+// spec/actors.md §7: a thing has the actors alone whose records are committed to it
+#[test]
+fn a_thing_names_no_actor_of_another() {
+    let of = osis_crypto::actor_of(&tid(1), &[7; 32]);
+    let named = |thing, opener| crate::actors_named(&thing, &[(tid(5).into(), opener)].into(), |f| (*f == tid(5)).then_some(&of));
+    assert_eq!(named(tid(1), [7; 32]), [tid(5)].into());
+    assert!(named(tid(2), [7; 32]).is_empty() && named(tid(1), [8; 32]).is_empty());
 }

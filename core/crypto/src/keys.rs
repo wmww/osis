@@ -94,6 +94,12 @@ impl fmt::Debug for ReadKey {
     }
 }
 
+/// What the record of an actor of `thing` commits it with (spec/crypto.md §3 Actor of): nobody tells the thing by it, and who is shown the
+/// random bytes `opener` tells that it is this one.
+pub fn actor_of(thing: &Tid, opener: &[u8; 32]) -> [u8; 32] {
+    *kdf(kdf::ACTOR_OF, opener, thing.as_bytes()).expose()
+}
+
 /// Dedup secret of a thing, `derive_key("osis v1 dedup", creation nonce)`.
 pub fn dedup_secret(creation_nonce: &[u8; 32]) -> Secret32 {
     Secret32::from_bytes(blake3::derive_key(DEDUP, creation_nonce))

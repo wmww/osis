@@ -73,6 +73,7 @@ pub fn seals() -> VecFile {
     assert_eq!(maker.len(), nonce.len() + 8 + 16, "five bytes and the marker, to a power of two");
     cases.push(own("maker", "spec/crypto.md §4 Maker", maker).with("maker-digest", hex(&digest)));
     let told = seal_told(&actor, &secret, b"value", &mut FixedRng::new(&[&nonce])).unwrap();
+    assert_eq!(told.len(), nonce.len() + 65_536 + 16);
     cases.push(own("told", "spec/crypto.md §4 Told", told).with("actor", hex(actor.as_bytes())));
 
     VecFile { header: generated_header("seal", "spec/wire.md §7"), cases }

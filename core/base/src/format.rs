@@ -4,7 +4,7 @@
 /// Format version this build writes and the newest it reads (spec/wire.md §2). fixed.
 pub const FORMAT_VERSION: u64 = 1;
 
-const KIB: usize = 1024;
+pub const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
 const MINUTE_MS: u64 = 60 * 1000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
