@@ -18,7 +18,7 @@
 "epoch, keyset" = { now = "key", find = '(?i)(?<!unix[ _])(?<![a-z])epochs?(?![a-z])|(?<![a-z])keysets?(?![a-z])', ok = ["tools/"] }
 "examined again" = { now = "judged again", find = '(?i)\bexamined again\b' }
 "frontier of a lowering" = { now = "its list", find = "(?i)(?<![a-z])(lowering|revoke|header|commit)('s)?[ _]frontier(?![a-z])" }
-"group" = { now = "thing; of a commit: its part on a thing", find = '(?i)(?<![a-z])groups?(?![a-z(])', ok = ["tools/", "app/mockup/"] }
+"group" = { now = "thing; of a commit: its part on a thing", find = '(?i)(?<![a-z])groups?(?![a-z(])', ok = ["tools/", "app/mockup/", "core/transport/src/quic.rs"] }
 "holder" = { now = "an actor with a role on it, or: whoever holds it", find = '(?i)(?<![a-z])holders?(?![a-z-])', ok = ["tools/", "app/android/", "libs/kit/assets/", "LICENSE"] }
 "inside an actor" = { now = "on it, or through it", find = '(?i)(?<![a-z])inside[ _]an[ _]actor(?![a-z])' }
 "keep at least" = { now = "keep bound", find = '(?i)\bkeep[ -]at[ -]least\b' }

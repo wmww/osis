@@ -226,7 +226,7 @@ peer := [dialable, [url*]]
 - **IDs**: `id < 2^32` is chosen by the requesting side and not reused while its request is outstanding; replies carry it. It is 0 in a push (Notify, Stream, Applied, Units, Ended, Show) and nonzero in every request and reply, except an Error answering a frame whose id cannot be read, which carries 0; any other id 0, or a push with another id, is malformed.
   - A Sub's id names its subscription and is not reused (by any request) until its Unsub is answered, a Notify `[1]` for it arrived, or its Sub was answered otherwise than by Reply `[0, ..]`; a Sub reusing a live subscription's id is answered Error 2.
 - **What cannot be taken**: a malformed request is answered Error 2, one of unknown kind Error 11. A malformed reply or push, or a reply naming no outstanding request of the receiver, is dropped, never answered.
-- **Transport key** of a side: the 32-byte key the transport authenticated for it (the key of the address dialed or listened on: a peer's dialable key, or the LAN transport key it announced).
+- **Transport key** of a side: the key the transport authenticated for it, as its 32-byte hash (spec/sync-transport.md §1; the key of the address dialed or listened on: a peer's dialable key, or the LAN transport key it announced).
 
 ### 11.2 Messages
 ```

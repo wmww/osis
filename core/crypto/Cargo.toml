@@ -26,5 +26,7 @@ getrandom.workspace = true
 subtle.workspace = true
 
 [dev-dependencies]
+# A second implementation of ML-DSA and ML-KEM (osis-transport's), to compare with.
+aws-lc-rs.workspace = true
 proptest.workspace = true
 

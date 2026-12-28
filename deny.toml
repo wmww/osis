@@ -50,9 +50,9 @@ allow-wildcard-paths = true
 # A duplicate that cannot be avoided gets a `skip` entry with a reason.
 skip = [
     { crate = "rand_core@0.9.5", reason = "imbl's rand_xoshiro (seeded, its vector sort; unused by OrdMap); all else uses 0.10" },
-    { crate = "getrandom@0.2.17", reason = "ring; quinn-proto, rand 0.10 and uuid use 0.4" },
+    { crate = "getrandom@0.2.17", reason = "ring, which quinn-proto lists for WASM and nothing here builds" },
+    { crate = "windows-sys@0.52.0", reason = "as getrandom 0.2" },
     { crate = "syn@2.0.119", reason = "proc macros (zeroize, bindgen); serde_derive, tokio-macros, clap_derive and others use 3.x; compile time only" },
-    { crate = "windows-sys@0.52.0", reason = "ring 0.17 (Windows only); mio/tokio use 0.61" },
 ]
 # The GUI stack (wgpu, winit, windows-*, objc2) carries many duplicates we cannot pick: its trees
 # are left out of duplicate detection here; the gate checks core's graph alone for duplicates too

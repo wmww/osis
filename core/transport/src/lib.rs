@@ -36,7 +36,8 @@ pub mod lan;
 
 use std::future::Future;
 
-/// A transport's 32-byte static public key (spec/wire.md §11.1).
+/// A transport key as everything but the handshake names it: the 32-byte hash of the public key
+/// (spec/sync-transport.md §1).
 pub type PublicKey = [u8; 32];
 
 /// Where a relay connection comes from: an IPv4 address (as IPv4-mapped IPv6), or the /64 of an
@@ -123,9 +124,9 @@ impl StaticSecret {
         &self.0
     }
     /// The key a listener (or a P2P registration) with this secret presents, on every transport but `Unix`:
-    /// Ed25519 with the secret as seed (spec/sync-transport.md §1).
+    /// the ID of the ML-DSA-65 key with the secret as seed (spec/sync-transport.md §1).
     pub fn public_key(&self) -> PublicKey {
-        ed25519_dalek::SigningKey::from_bytes(&self.0).verifying_key().to_bytes()
+        quic::public_key(&self.0)
     }
 }
 

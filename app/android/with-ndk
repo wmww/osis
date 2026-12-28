@@ -1,6 +1,6 @@
 #!/bin/sh
 # app/android/with-ndk TARGET CMD...: runs CMD with cargo's TARGET (an Android triple) pointed at
-# the NDK's clang, min SDK 28, as linker and as CC and AR for ring's C. Without the rust target or
+# the NDK's clang, min SDK 28, as linker and as CC and AR for the C of aws-lc-sys and blake3. Without the rust target or
 # an NDK it prints what to install and exits 1. The NDK: ANDROID_NDK_ROOT, else the newest under
 # ANDROID_HOME/ndk, ~/Android/Sdk/ndk (Android Studio's) or ~/android/sdk/ndk. Its own target dir,
 # app/android/target/: its build-directory lock is not target/'s, so it builds beside cargo there

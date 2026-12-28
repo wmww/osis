@@ -54,7 +54,7 @@ async fn echo(c: &QuicConn, data: &[u8]) -> Vec<u8> {
     read_to_end(&mut r).await
 }
 
-// What a handshake costs: UDP bytes and datagrams each way until the first stream's echo of one byte.
+// What a handshake costs: UDP bytes and datagrams each way until the first stream's echo of one byte, and time.
 #[test]
 #[ignore = "by hand: real sockets; prints notes/networking.md's cost of a handshake"]
 fn quic_handshake_cost() {
@@ -63,6 +63,11 @@ fn quic_handshake_cost() {
         let c = Quic::new().dial(&addr).await.unwrap();
         assert_eq!(echo(&c, b"x").await, b"x");
         println!("handshake (bytes, datagrams) sent and received by the dialer: {:?}", c.sent_and_received());
+        let t = std::time::Instant::now();
+        for _ in 0..100 {
+            Quic::new().dial(&addr).await.unwrap();
+        }
+        println!("a dial on loopback: {:?}", t.elapsed() / 100);
     });
 }
 

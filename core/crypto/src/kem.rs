@@ -280,6 +280,25 @@ mod tests {
         assert!(n.iter().all(|n| *n > 0) && n[2] > 1 && n[3] > 1, "{n:?}");
     }
 
+    // spec/crypto.md §1: AWS-LC opens what is encapsulated here and makes what is opened here, a changed ciphertext's
+    // implicit rejection the same.
+    #[test]
+    fn a_second_implementation_agrees() {
+        use aws_lc_rs::kem::{DecapsulationKey, EncapsulationKey, ML_KEM_768};
+        for n in 0..8 {
+            let k = KemSecret::derive(&Secret32::from_bytes([n; 32]));
+            let there = DecapsulationKey::new(&ML_KEM_768, k.m.0.as_slice()).unwrap();
+            let opens = |ct: [u8; MLKEM_CT_LEN]| assert_eq!(there.decapsulate(ct[..].into()).unwrap().as_ref(), &k.decapsulate(&ct).expose()[..]);
+            let (mut ct, ss) = encapsulate(k.public(), &[n; 32]);
+            assert_eq!(k.decapsulate(&ct), ss);
+            opens(ct);
+            ct[usize::from(n) * 100] ^= 1;
+            opens(ct);
+            let (ct, ss) = EncapsulationKey::new(&ML_KEM_768, &k.public().as_bytes()[32..]).unwrap().encapsulate().unwrap();
+            assert_eq!(k.decapsulate(&ct.as_ref().try_into().unwrap()).expose()[..], *ss.as_ref());
+        }
+    }
+
     // spec/crypto.md §1: K = derive_key("osis v1 hybrid kem", ss_x || ss_m || ct_x || ct_m ||
     // pk_x || pk_m), recomputed here from its inputs; the sealed body is AEAD_K(nonce 0, ad, payload).
     #[test]

@@ -5,7 +5,8 @@
 
 ## 1. Streams and addresses
 - A node **address** is a transport URL plus the node's transport key, which whoever dials it MUST check.
-- **Node keys**: a node listens under Ed25519 keys (RFC 8032): its **dialable key**, and a fresh one per network join on the LAN (§4). A dialer uses a fresh key per connection. None of them is the node's key actor: who a side is, it proves inside the session (spec/sync-opens.md §2).
+- **Transport key**: an ML-DSA-65 key pair (FIPS 204) from a 32-byte seed. Only the handshake carries the public key. Everywhere else, and wherever this specification gives a transport key's bytes, it is named by its 32-byte hash: BLAKE3 of its DER SubjectPublicKeyInfo (RFC 9881).
+- **Node keys**: a node listens under its **dialable key**, and a fresh one per network join on the LAN (§4). A dialer uses a fresh key per connection. None of them is the node's key actor: who a side is, it proves inside the session (spec/sync-opens.md §2).
 - **Keys and reach**: a dialable key and the node's `peer://` URL (§3) are published in its `dial.0` entries alone (spec/sync-set.md §1), for dialing only, never as proof. Others learn them there, from a link, a configured address or a connection. No other address is published: nodes exchange them on a connection (§3 Hole punching) or find them on the LAN.
 - **Rank**: each connection has a rank, the same at both ends, lower better: 0 direct with session protocol `osis-lan` (§3), 1 any other direct one, 2 relayed. It is all sync learns of how a peer is reached (spec/sync-opens.md §1 One connection per pair).
 - A node MAY close a connection whose peer sends no Hello (spec/wire.md §11.1) within a time it sets.
@@ -13,7 +14,9 @@
 ## 2. QUIC
 **`quic://host[:port]`** (port 4040 when absent, an IPv6 address in brackets):
 - QUIC v1 (RFC 9000, RFC 9001) with TLS 1.3 only, ALPN `osis`. 0-RTT MUST NOT be used.
-- Both sides MUST authenticate, with RFC 7250 raw public keys: an RFC 8410 Ed25519 SubjectPublicKeyInfo, signature scheme `ed25519` only, no certificates. SNI is ignored.
+- **Key exchange**: `X25519MLKEM768` (0x11EC, RFC 10024) only.
+- **Authentication**: both sides MUST authenticate, with RFC 7250 raw public keys: an ML-DSA-65 SubjectPublicKeyInfo (RFC 9881) in its one DER encoding, signature scheme `mldsa65` (0x0905, draft-ietf-tls-mldsa) only, no certificates. A dialer refuses a key whose hash is not the one it dials. SNI is ignored.
+- **Cipher suites**: `TLS_CHACHA20_POLY1305_SHA256`, which a listener MUST choose where it is offered. `TLS_AES_128_GCM_SHA256` may be offered beside it.
 - Each sync session (spec/wire.md §11.1) runs on a bidirectional stream the dialer opens; the dialer closes the connection.
 - A listener answers a short-header packet of a connection ID it does not hold with a stateless reset (RFC 9000 §10.3), its key derived from its listening secret and socket address, so that it holds across a restart.
 
@@ -31,7 +34,7 @@ A client connects to the relay with ALPN `osis-relay`, pinning its key, and make
 - **Dial**: the client sends `0x02 ‖ key (32)`. The relay opens a stream on the key's registration connection, starting with the byte `0x02`, and answers `0x00 ‖ addr` (the dialer's). From then on it forwards each side's bytes, and its finish, unchanged. With no registration it allows it answers `0x02`; when it cannot open that stream at once, `0x03` (busy); then it finishes the stream. It never sends a side the other's address.
 - A stream starting with any other byte is dropped.
 - **Registration streams**: a registering client lets the relay open 2048 streams at once, with a connection receive window at least 2048 times its stream receive window. It holds at most 1024 forwarded streams not yet serving an accepted connection, ending the oldest past that.
-- **Relayed connection**: TLS 1.3 runs over the forwarded bytes, in records framed as RFC 8446 does: the dialer is the client and pins the target's key, ALPN `osis`, raw keys, no session tickets, no early data. The plaintext starts with an `addr` from each side, sent before reading the other's: its own as the relay told it. Then it is one session. It ends with TLS close_notify; ending without one is abnormal.
+- **Relayed connection**: TLS 1.3 as in §2 runs over the forwarded bytes, in records framed as RFC 8446 does: the dialer is the client and pins the target's key, ALPN `osis`, no session tickets, no early data. The plaintext starts with an `addr` from each side, sent before reading the other's: its own as the relay told it. Then it is one session. It ends with TLS close_notify; ending without one is abnormal.
 - **Hole punching**: on a relayed connection the target sends one UDP datagram, the byte `0x00`, from its listening socket to the dialer's address, and the dialer dials the target's address from the socket it reached the relay from. Each side does so only for a unicast address with a nonzero port that is global, or where the relay's own address it reached is not.
 - **Switching**: once a direct connection completes the dialer closes the relayed one.
 - **Relaying** is a node's choice. A relay registers only the keys it allows, and bounds per source (an IPv4 address, an IPv6 /64) the bytes per second it forwards and the connections it holds. It sees addresses, volume and the keys dialed, never the data.

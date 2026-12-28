@@ -16,11 +16,13 @@ workspace = true
 [dependencies]
 osis-base.workspace = true
 zeroize.workspace = true
-# `StaticSecret::public_key` (infallible, unlike ring's key pair).
-ed25519-dalek.workspace = true
-quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-ring = "0.17"
+# `StaticSecret::public_key` (infallible, unlike the provider's key pair).
+ml-dsa.workspace = true
+getrandom.workspace = true
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+# The provider's own crate, for the stateless reset key.
+aws-lc-rs.workspace = true
 tokio.workspace = true
 # An IPv6-only LAN socket beside the IPv4 one (already in tokio's tree).
 socket2 = "0.6"

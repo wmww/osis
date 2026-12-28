@@ -177,6 +177,26 @@ mod tests {
         assert!(n > 0 && signed > 0 && verdicts[0] >= 4 && verdicts[1] > 0, "{n} {signed} {verdicts:?}");
     }
 
+    // spec/crypto.md §1: AWS-LC makes the same key of a seed, takes signatures made here and makes ones taken here (the
+    // empty context, all it offers; other contexts are in NIST's vectors).
+    #[test]
+    fn a_second_implementation_agrees() {
+        use aws_lc_rs::signature::{KeyPair, ML_DSA_65, ML_DSA_65_SIGNING, ParsedPublicKey, PqdsaKeyPair};
+        let mut rng = SeededRng::from_u64(0);
+        for n in 0..8 {
+            let (ours, theirs) = (secret(n), PqdsaKeyPair::from_seed(&ML_DSA_65_SIGNING, &[n; 32]).unwrap());
+            let pk = ours.verifying_key();
+            assert_eq!(pk.as_bytes()[..], *theirs.public_key().as_ref());
+            let there = ParsedPublicKey::new(&ML_DSA_65, pk.as_bytes()).unwrap();
+            let sig = ours.sign_bytes(b"", &[n; 32], &mut (&mut rng as &mut dyn CryptoRng)).unwrap();
+            there.verify_sig(&[n; 32], sig.as_bytes()).unwrap();
+            assert!(there.verify_sig(&[n + 1; 32], sig.as_bytes()).is_err());
+            let mut sig = [0; SIGNATURE_LEN];
+            theirs.sign(&[n; 32], &mut sig).unwrap();
+            pk.verify_bytes(b"", &[n; 32], &Signature::from_slice(&sig).unwrap()).unwrap();
+        }
+    }
+
     // spec/crypto.md §2: a signature verifies in its own domain only, over its own digest, under
     // its own key; two of one digest differ (hedged).
     #[test]

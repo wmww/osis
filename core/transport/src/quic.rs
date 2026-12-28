@@ -1,12 +1,12 @@
 //! `Quic`: a direct transport, `quic://host:port` (spec/sync-transport.md §2).
-//! QUIC v1 (quinn) with TLS 1.3 (rustls, ring provider), ALPN `osis`, both sides authenticated by
-//! RFC 7250 raw Ed25519 public keys: the listener's is its address key (pinned by the dialer), the
+//! QUIC v1 (quinn) with TLS 1.3 (rustls, aws-lc-rs provider), ALPN `osis`, X25519MLKEM768, both sides authenticated by
+//! RFC 7250 raw ML-DSA-65 public keys: the listener's is its address key (pinned by the dialer), the
 //! dialer's a fresh key per connection. No certificates, no CA. Needs a tokio runtime.
 
 use crate::p2p::Sock;
 use crate::{Address, Connection, Error, ListenConfig, Listener, PublicKey, Transport};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{verify_tls13_signature_with_raw_key, WebPkiSupportedAlgorithms};
+use rustls::crypto::{verify_tls13_signature_with_raw_key};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, SubjectPublicKeyInfoDer, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::sign::CertifiedKey;
@@ -106,34 +106,42 @@ impl crate::RecvStream for QuicRecv {
     }
 }
 
-/// DER SubjectPublicKeyInfo prefix of an Ed25519 key (RFC 8410).
-const SPKI_PREFIX: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
-/// DER PKCS#8 v1 prefix of an Ed25519 seed (RFC 8410).
-const PKCS8_PREFIX: [u8; 16] = [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20];
+/// DER SubjectPublicKeyInfo of an ML-DSA-65 key up to its 1952 bytes (RFC 9881).
+const SPKI_PREFIX: [u8; 22] = [0x30, 0x82, 0x07, 0xb2, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12, 0x03, 0x82, 0x07, 0xa1, 0x00];
+/// DER PKCS#8 of an ML-DSA-65 key held as its seed, up to the 32 bytes (RFC 9881).
+const PKCS8_PREFIX: [u8; 22] = [0x30, 0x34, 0x02, 0x01, 0x00, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12, 0x04, 0x22, 0x80, 0x20];
 
-fn spki(pk: &PublicKey) -> Vec<u8> {
-    [&SPKI_PREFIX[..], &pk[..]].concat()
+/// The public key of an ML-DSA-65 seed.
+pub(crate) fn public_key(seed: &[u8; 32]) -> PublicKey {
+    let mut xi = ml_dsa::Seed::from(*seed);
+    let pair = ml_dsa::SigningKey::<ml_dsa::MlDsa65>::from_seed(&xi);
+    zeroize::Zeroize::zeroize(&mut xi);
+    let key = AsRef::<ml_dsa::VerifyingKey<ml_dsa::MlDsa65>>::as_ref(&pair).encode();
+    osis_base::hash::hash(&[&SPKI_PREFIX[..], &key[..]].concat())
 }
 
-/// The Ed25519 key of an SPKI, if it is exactly one.
+/// The key an SPKI names: the hash of its bytes, if it is exactly one ML-DSA-65 key, so that a key has one name.
 pub(crate) fn key_of_spki(der: &[u8]) -> Option<PublicKey> {
-    let rest = der.strip_prefix(&SPKI_PREFIX[..])?;
-    rest.try_into().ok()
+    let key = der.strip_prefix(&SPKI_PREFIX[..])?;
+    (key.len() == osis_base::SIGN_KEY_LEN).then(|| osis_base::hash::hash(der))
 }
 
-/// Public key and rustls signing key for an Ed25519 seed.
+/// Public key and rustls signing key for an ML-DSA-65 seed.
 pub(crate) fn keypair(seed: &[u8; 32]) -> Result<(PublicKey, Arc<CertifiedKey>), Error> {
-    use ring::signature::KeyPair;
-    let kp = ring::signature::Ed25519KeyPair::from_seed_unchecked(seed).map_err(|e| Error::Io(e.to_string()))?;
-    let pk: PublicKey = kp.public_key().as_ref().try_into().map_err(|_| Error::Io("ed25519 key length".into()))?;
     let der = zeroize::Zeroizing::new([&PKCS8_PREFIX[..], &seed[..]].concat());
-    let signing_key = rustls::crypto::ring::sign::any_eddsa_type(&PrivatePkcs8KeyDer::from(der.as_slice()))
-        .map_err(|e| Error::Io(e.to_string()))?;
-    Ok((pk, Arc::new(CertifiedKey::new(vec![CertificateDer::from(spki(&pk))], signing_key))))
+    let key = provider().key_provider.load_private_key(PrivatePkcs8KeyDer::from(der.to_vec()).into()).map_err(|e| Error::Io(e.to_string()))?;
+    let spki = key.public_key().ok_or_else(|| Error::Io("no public key".into()))?.to_vec();
+    let pk = key_of_spki(&spki).ok_or_else(|| Error::Io("no ML-DSA-65 key".into()))?;
+    Ok((pk, Arc::new(CertifiedKey::new(vec![CertificateDer::from(spki)], key))))
 }
 
-fn algs() -> WebPkiSupportedAlgorithms {
-    rustls::crypto::ring::default_provider().signature_verification_algorithms
+/// One key exchange and one signature scheme (`verify_sig`), so nothing classical alone can be settled on; and
+/// ChaCha20-Poly1305 wherever both sides are osis (`server_tls`). The other suite is what protects QUIC's
+/// Initial packets, under keys anyone can derive (RFC 9001 §5.2): rustls wants it listed for that.
+fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    use rustls::crypto::aws_lc_rs::{cipher_suite, default_provider, kx_group};
+    let cipher_suites = vec![cipher_suite::TLS13_CHACHA20_POLY1305_SHA256, cipher_suite::TLS13_AES_128_GCM_SHA256];
+    Arc::new(rustls::crypto::CryptoProvider { cipher_suites, kx_groups: vec![kx_group::X25519MLKEM768], ..default_provider() })
 }
 
 fn tls_err(m: &str) -> rustls::Error {
@@ -141,14 +149,14 @@ fn tls_err(m: &str) -> rustls::Error {
 }
 
 fn verify_sig(msg: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
-    if dss.scheme != SignatureScheme::ED25519 {
-        return Err(tls_err("ed25519 only"));
+    if dss.scheme != SignatureScheme::ML_DSA_65 {
+        return Err(tls_err("ML-DSA-65 only"));
     }
-    verify_tls13_signature_with_raw_key(msg, &SubjectPublicKeyInfoDer::from(cert.as_ref()), dss, &algs())
+    verify_tls13_signature_with_raw_key(msg, &SubjectPublicKeyInfoDer::from(cert.as_ref()), dss, &provider().signature_verification_algorithms)
 }
 
-/// The signature checks of every verifier here: TLS 1.3, Ed25519 raw public keys only.
-macro_rules! raw_ed25519_only {
+/// The signature checks of every verifier here: TLS 1.3, ML-DSA-65 raw public keys only.
+macro_rules! raw_ml_dsa_only {
     () => {
         fn verify_tls12_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
             Err(tls_err("tls 1.3 only"))
@@ -157,7 +165,7 @@ macro_rules! raw_ed25519_only {
             verify_sig(msg, cert, dss)
         }
         fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-            vec![SignatureScheme::ED25519]
+            vec![SignatureScheme::ML_DSA_65]
         }
         fn requires_raw_public_keys(&self) -> bool {
             true
@@ -199,10 +207,10 @@ impl ServerCertVerifier for PinnedKey {
             Err(tls_err("key does not match the address"))
         }
     }
-    raw_ed25519_only!();
+    raw_ml_dsa_only!();
 }
 
-/// Serving side: any Ed25519 client key (clients are ephemeral; authorization is above the transport).
+/// Serving side: any ML-DSA-65 client key (clients are ephemeral; authorization is above the transport).
 #[derive(Debug)]
 struct AnyClientKey;
 
@@ -219,10 +227,10 @@ impl ClientCertVerifier for AnyClientKey {
     fn verify_client_cert(&self, end_entity: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: UnixTime) -> Result<ClientCertVerified, rustls::Error> {
         match key_of_spki(end_entity.as_ref()) {
             Some(_) => Ok(ClientCertVerified::assertion()),
-            None => Err(tls_err("client key is not ed25519")),
+            None => Err(tls_err("client key is not ML-DSA-65")),
         }
     }
-    raw_ed25519_only!();
+    raw_ml_dsa_only!();
 }
 
 /// A listening endpoint's config: its stateless reset key derived from its listening secret and
@@ -238,8 +246,8 @@ fn endpoint_config(secret: &[u8; 32], at: SocketAddr) -> quinn::EndpointConfig {
 }
 
 /// The stateless reset key of a listening socket at `at` under `secret` (`endpoint_config`).
-fn reset_key(secret: &[u8; 32], at: SocketAddr) -> ring::hmac::Key {
-    use ring::hmac;
+fn reset_key(secret: &[u8; 32], at: SocketAddr) -> aws_lc_rs::hmac::Key {
+    use aws_lc_rs::hmac;
     let k = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, secret), format!("osis quic stateless reset {at}").as_bytes());
     hmac::Key::new(hmac::HMAC_SHA256, k.as_ref())
 }
@@ -252,7 +260,7 @@ impl quinn::ConnectionIdGenerator for AnyCids {
     fn generate_cid(&mut self) -> quinn::ConnectionId {
         let mut b = [0u8; 8];
         // the system's randomness failing leaves zeros: quinn draws again on a collision
-        let _ = ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut b);
+        let _ = getrandom::fill(&mut b);
         quinn::ConnectionId::new(&b)
     }
 
@@ -263,10 +271,6 @@ impl quinn::ConnectionIdGenerator for AnyCids {
     fn cid_lifetime(&self) -> Option<Duration> {
         None
     }
-}
-
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
 }
 
 /// Bounded per-connection memory: no uni streams or datagrams, and the peer may open `streams`
@@ -338,7 +342,7 @@ pub(crate) fn client_tls(me: Arc<CertifiedKey>, verifier: Arc<dyn ServerCertVeri
     Ok(tls)
 }
 
-/// TLS 1.3 serving settings: raw key `me`, any Ed25519 client key, the protocols `alpn`, no
+/// TLS 1.3 serving settings: raw key `me`, any ML-DSA-65 client key, the protocols `alpn`, no
 /// session tickets or early data.
 pub(crate) fn server_tls(me: Arc<CertifiedKey>, alpn: &[&[u8]]) -> Result<rustls::ServerConfig, Error> {
     let mut tls = rustls::ServerConfig::builder_with_provider(provider())
@@ -347,6 +351,7 @@ pub(crate) fn server_tls(me: Arc<CertifiedKey>, alpn: &[&[u8]]) -> Result<rustls
         .with_client_cert_verifier(Arc::new(AnyClientKey))
         .with_cert_resolver(Arc::new(rustls::server::AlwaysResolvesServerRawPublicKeys::new(me)));
     tls.alpn_protocols = alpn.iter().map(|a| a.to_vec()).collect();
+    tls.ignore_client_order = true;
     tls.send_tls13_tickets = 0;
     tls.max_early_data_size = 0;
     Ok(tls)
@@ -370,15 +375,15 @@ pub(crate) fn server_config(me: Arc<CertifiedKey>, alpn: &[&[u8]]) -> Result<qui
     Ok(sc)
 }
 
-/// A fresh Ed25519 seed from the OS.
+/// A fresh key's seed from the OS.
 pub(crate) fn random_seed() -> Result<zeroize::Zeroizing<[u8; 32]>, Error> {
     let mut seed = zeroize::Zeroizing::new([0u8; 32]);
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut seed[..]).map_err(|_| Error::Io("rng".into()))?;
+    getrandom::fill(&mut seed[..]).map_err(|_| Error::Io("rng".into()))?;
     Ok(seed)
 }
 
 /// A connection the serving side accepted, with its client's key; closed when the key is no
-/// Ed25519 key.
+/// ML-DSA-65 key.
 fn keyed(c: quinn::Connection) -> Option<QuicConn> {
     let peer = c.peer_identity().and_then(|id| id.downcast::<Vec<CertificateDer<'static>>>().ok()).and_then(|certs| certs.first().and_then(|d| key_of_spki(d.as_ref())));
     match peer {
@@ -669,7 +674,7 @@ impl Sock for QuicSock {
 #[cfg(test)]
 mod tests {
     //! Handshake failure modes (by hand: localhost sockets). spec/sync-transport.md §2.
-    #![allow(clippy::unwrap_used, clippy::panic)]
+    #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
     use crate::{Connection, Listener, SendStream, StaticSecret, Transport};
 
@@ -695,7 +700,7 @@ mod tests {
             }
             Ok(ServerCertVerified::assertion())
         }
-        raw_ed25519_only!();
+        raw_ml_dsa_only!();
     }
 
     // spec/sync-transport.md §2: a peer failing the protocol (wrong ALPN) is a protocol error, not retried.
@@ -767,7 +772,7 @@ mod tests {
     // addresses), so one never answers a connection ID of another with its valid token.
     #[test]
     fn the_reset_key_is_of_the_secret_and_the_socket_address() {
-        let tag = |s: u8, at: &str| ring::hmac::sign(&reset_key(&[s; 32], at.parse().unwrap()), b"cid").as_ref().to_vec();
+        let tag = |s: u8, at: &str| aws_lc_rs::hmac::sign(&reset_key(&[s; 32], at.parse().unwrap()), b"cid").as_ref().to_vec();
         assert_eq!(tag(1, "127.0.0.1:4040"), tag(1, "127.0.0.1:4040"));
         assert_ne!(tag(1, "127.0.0.1:4040"), tag(1, "127.0.0.1:4041"));
         assert_ne!(tag(1, "127.0.0.1:4040"), tag(1, "[::1]:4040"));
@@ -815,22 +820,23 @@ mod tests {
         });
     }
 
-    // spec/sync-transport.md §2 (mutual auth): Ed25519 only: a client presenting a P-256 raw key is refused.
+    /// A client key of another scheme rustls knows, as a raw key.
+    fn ed25519_key() -> Arc<CertifiedKey> {
+        const ED25519_PKCS8: [u8; 16] = [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20];
+        let der = PrivatePkcs8KeyDer::from([&ED25519_PKCS8[..], &[1; 32]].concat());
+        let key = rustls::crypto::aws_lc_rs::sign::any_eddsa_type(&der).unwrap();
+        let spki = key.public_key().unwrap().to_vec();
+        Arc::new(CertifiedKey::new(vec![CertificateDer::from(spki)], key))
+    }
+
+    // spec/sync-transport.md §2 (mutual auth): ML-DSA-65 only: a client presenting a raw Ed25519 key is refused.
     #[test]
     #[ignore = "by hand: real sockets"]
-    fn client_p256_key_refused() {
-        use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING as P256};
-        const P256_SPKI: [u8; 26] = [0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00];
-        let rng = ring::rand::SystemRandom::new();
-        let pk8 = EcdsaKeyPair::generate_pkcs8(&P256, &rng).unwrap();
-        let point = EcdsaKeyPair::from_pkcs8(&P256, pk8.as_ref(), &rng).unwrap().public_key().as_ref().to_vec();
-        let der = rustls::pki_types::PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(pk8.as_ref().to_vec()));
-        let signing_key = rustls::crypto::ring::sign::any_ecdsa_type(&der).unwrap();
-        let me = Arc::new(CertifiedKey::new(vec![CertificateDer::from([&P256_SPKI[..], &point].concat())], signing_key));
+    fn a_client_key_of_another_scheme_refused() {
         rt().block_on(async {
             let (mut l, sa) = listener(9).await;
             let ep = endpoint();
-            let connecting = ep.connect_with(lax_client(false, Some(me)), sa, SNI_NAME).unwrap();
+            let connecting = ep.connect_with(lax_client(false, Some(ed25519_key())), sa, SNI_NAME).unwrap();
             if let Ok(Ok(c)) = tokio::time::timeout(Duration::from_secs(5), connecting).await {
                 tokio::time::timeout(Duration::from_secs(5), c.closed()).await.unwrap();
             }
@@ -838,15 +844,21 @@ mod tests {
         });
     }
 
-    // spec/sync-transport.md §2 (raw public keys; the listener's key is the address key): the dialing
-    // verifier takes exactly the pinned key, the listening one any Ed25519 key; both offer only
-    // the ed25519 scheme and need raw keys.
+    // spec/sync-transport.md §1, §2: a key's name is the BLAKE3 of its SPKI, the same by either implementation of
+    // ML-DSA; the dialing verifier takes exactly the pinned key, the listening one any ML-DSA-65 key, neither one in another
+    // encoding or of another scheme; both offer only the mldsa65 scheme and need raw keys.
     #[test]
-    fn verifiers_take_ed25519_keys_only() {
-        let (k, other) = (keypair(&[1; 32]).unwrap().0, keypair(&[2; 32]).unwrap().0);
-        // an X25519 SPKI (OID 1.3.101.110): Ed25519's shape, not a signing key
-        let x25519 = CertificateDer::from([&[0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00][..], &k[..]].concat());
-        let long = CertificateDer::from([&spki(&k)[..], &[0]].concat());
+    fn verifiers_take_ml_dsa_keys_only() {
+        let ((k, ck), (_, other)) = (keypair(&[1; 32]).unwrap(), keypair(&[2; 32]).unwrap());
+        let (spki, other) = (ck.cert[0].clone(), other.cert[0].clone());
+        assert_eq!((k, k), (public_key(&[1; 32]), osis_base::hash::hash(&spki)));
+        let changed = |f: &dyn Fn(&mut Vec<u8>)| {
+            let mut b = spki.to_vec();
+            f(&mut b);
+            CertificateDer::from(b)
+        };
+        // ML-DSA-87's OID over the same bytes; a byte more; a byte less; an Ed25519 key
+        let bad = [changed(&|b| b[16] = 0x13), changed(&|b| b.push(0)), changed(&|b| _ = b.pop()), ed25519_key().cert[0].clone()];
         let name = ServerName::try_from(SNI_NAME).unwrap();
         let dialing = |c: &CertificateDer<'_>| {
             let pin = PinnedKey::new(k);
@@ -854,18 +866,70 @@ mod tests {
             assert_eq!(pin.mismatched(), !ok);
             ok
         };
-        assert!(dialing(&CertificateDer::from(spki(&k))));
-        assert!(!dialing(&CertificateDer::from(spki(&other))));
-        assert!(!dialing(&x25519));
-        assert!(!dialing(&long));
+        assert!(dialing(&spki) && !dialing(&other) && !bad.iter().any(dialing));
         let listening = |c: &CertificateDer<'_>| AnyClientKey.verify_client_cert(c, &[], UnixTime::now()).is_ok();
-        assert!(listening(&CertificateDer::from(spki(&other))));
-        assert!(!listening(&x25519));
-        assert!(!listening(&long));
+        assert!(listening(&spki) && listening(&other) && !bad.iter().any(listening));
         assert!(AnyClientKey.offer_client_auth() && AnyClientKey.client_auth_mandatory());
         let pin = PinnedKey::new(k);
-        assert_eq!((pin.supported_verify_schemes(), pin.requires_raw_public_keys()), (vec![SignatureScheme::ED25519], true));
-        assert_eq!((AnyClientKey.supported_verify_schemes(), AnyClientKey.requires_raw_public_keys()), (vec![SignatureScheme::ED25519], true));
+        assert_eq!((pin.supported_verify_schemes(), pin.requires_raw_public_keys()), (vec![SignatureScheme::ML_DSA_65], true));
+        assert_eq!((AnyClientKey.supported_verify_schemes(), AnyClientKey.requires_raw_public_keys()), (vec![SignatureScheme::ML_DSA_65], true));
+    }
+
+    /// A TLS handshake of `client` and `server` in memory: both ends of it, or the first error.
+    fn shake(client: rustls::ClientConfig, server: rustls::ServerConfig) -> Result<(rustls::ClientConnection, rustls::ServerConnection), rustls::Error> {
+        let mut c = rustls::ClientConnection::new(Arc::new(client), ServerName::try_from(SNI_NAME).unwrap()).unwrap();
+        let mut s = rustls::ServerConnection::new(Arc::new(server)).unwrap();
+        while c.is_handshaking() || s.is_handshaking() {
+            let mut out = Vec::new();
+            while c.wants_write() {
+                c.write_tls(&mut out).unwrap();
+            }
+            let mut r = &out[..];
+            while !r.is_empty() {
+                s.read_tls(&mut r).unwrap();
+                s.process_new_packets()?;
+            }
+            out.clear();
+            while s.wants_write() {
+                s.write_tls(&mut out).unwrap();
+            }
+            let mut r = &out[..];
+            while !r.is_empty() {
+                c.read_tls(&mut r).unwrap();
+                c.process_new_packets()?;
+            }
+        }
+        Ok((c, s))
+    }
+
+    /// A resolver presenting one key and signing with another's.
+    fn swapped() -> Arc<CertifiedKey> {
+        let (mine, theirs) = (keypair(&[7; 32]).unwrap().1, keypair(&[1; 32]).unwrap().1);
+        Arc::new(CertifiedKey::new(theirs.cert.clone(), mine.key.clone()))
+    }
+
+    // spec/sync-transport.md §2: what a handshake settles on is X25519MLKEM768, ChaCha20-Poly1305 and ML-DSA-65 keys;
+    // a side presenting a key it does not hold, or offering a classical exchange only, gets no connection.
+    #[test]
+    fn a_handshake_is_post_quantum_or_none() {
+        let (k, me) = keypair(&[1; 32]).unwrap();
+        let dialer = keypair(&[2; 32]).unwrap().1;
+        let client = |me: &Arc<CertifiedKey>| client_tls(me.clone(), PinnedKey::new(k), &[ALPN]).unwrap();
+        let server = |me: &Arc<CertifiedKey>| server_tls(me.clone(), &[ALPN]).unwrap();
+        let (c, s) = shake(client(&dialer), server(&me)).unwrap();
+        assert_eq!(c.negotiated_key_exchange_group().unwrap().name(), rustls::NamedGroup::X25519MLKEM768);
+        assert_eq!(c.negotiated_cipher_suite().unwrap().suite(), rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256);
+        assert_eq!(key_of_spki(&s.peer_certificates().unwrap()[0]), Some(public_key(&[2; 32])));
+        assert!(shake(client(&dialer), server(&swapped())).is_err(), "a listener without the pinned key's secret");
+        assert!(shake(client(&swapped()), server(&me)).is_err(), "a dialer without its key's secret");
+        assert!(shake(client(&dialer), server(&keypair(&[3; 32]).unwrap().1)).is_err(), "a listener of another key");
+        // another peer's software, ready for classical exchanges alone
+        let mut p = (*provider()).clone();
+        p.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519, rustls::crypto::aws_lc_rs::kx_group::SECP256R1];
+        let classical = rustls::ClientConfig::builder_with_provider(Arc::new(p)).with_protocol_versions(&[&rustls::version::TLS13]).unwrap();
+        let mut classical = classical.dangerous().with_custom_certificate_verifier(PinnedKey::new(k)).with_client_cert_resolver(Arc::new(rustls::client::AlwaysResolvesClientRawPublicKeys::new(dialer.clone())));
+        classical.alpn_protocols = vec![ALPN.to_vec()];
+        assert!(shake(classical, server(&me)).is_err(), "a classical key exchange");
     }
 
     // spec/sync-transport.md §2 (no 0-rtt): the serving side issues no session tickets, so a client asking for

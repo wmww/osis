@@ -59,7 +59,7 @@ Each external crate has a line here; `tools/policy.py` checks it. No serde, no C
 Crypto:
 - `blake3`: the only hash.
 - `ml-dsa` (RustCrypto): ML-DSA-65 signatures. No unsafe code, no audit; held to NIST's vectors (notes/crypto.md, Crates).
-- `x25519-dalek`: key agreement. `ed25519-dalek`: transport keys.
+- `x25519-dalek`: key agreement.
 - `libcrux-ml-kem`: ML-KEM-768 (why this one: notes/crypto.md, Crates).
 - `chacha20poly1305`: encryption.
 - `zeroize`, `subtle`: wiping and constant-time comparison.
@@ -71,7 +71,7 @@ Storage and state:
 - `imbl`: persistent maps, so a mark is a clone (notes/committed-views.md). `equivalent`: lookups in them without building a key.
 
 Network:
-- `quinn`: QUIC. `rustls`: TLS with raw public keys. `ring`: its provider; it compiles some C, but `aws-lc-rs` needs cmake.
+- `quinn`: QUIC. `rustls`: TLS with raw public keys. `aws-lc-rs`: its provider, C and assembly, with the post-quantum key exchange and signatures (notes/networking.md, Handshake).
 - `tokio`: the drivers' runtime, never in store or engine paths.
 - `socket2`: LAN sockets, for options std cannot set before binding.
 

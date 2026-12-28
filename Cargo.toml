@@ -39,10 +39,10 @@ osis-vectors = { path = "core/test/vectors" }
 roles-model = { path = "core/test/roles-model" }
 blake3 = { version = "1.8", default-features = false, features = ["std", "zeroize"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
-ed25519-dalek = { version = "3", default-features = false, features = ["zeroize", "fast"] }
 ml-dsa = { version = "0.1.3", default-features = false, features = ["alloc", "rand_core", "zeroize"] }
 x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize", "precomputed-tables"] }
 libcrux-ml-kem = { version = "0.0.13", default-features = false, features = ["mlkem768"] }
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 zeroize = { version = "1.8", features = ["std", "zeroize_derive"] }
 rand_core = { version = "0.10", default-features = false }

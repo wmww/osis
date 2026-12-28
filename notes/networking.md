@@ -17,8 +17,15 @@ The rules are in spec/sync-transport.md. What is left to build, and the known fa
 - **Consent to show an IP**: any positive act toward a node (sharing, a link, adding a contact, choosing a relay) is consent to show it this node's address. Settings that narrow this: issues/privacy.md.
 - **A transport key is not a signing key.** Else every blind store and relay would learn which node wrote what. A dialer uses a new key each time, and proves what it acts for inside the session.
 - **One listening key**, which can be changed at will (`Osis::rotate_peer_address`). A dropped contact keeps knowing it until then: nothing rotates it by itself. Since it is the same key everywhere, a reader may learn that another reader's node also keeps some thing in a blind store.
-- **An address pins a key**, so no certificate authority is needed and nobody in the middle can pose as the node.
+- **An address pins a key by its hash**, so no certificate authority is needed and nobody in the middle can pose as the node. An ML-DSA-65 key is 1952 bytes: too much for a URL or an announcement.
 - **LAN discovery is our own**: a key made fresh for each network joined, and a port. Ordinary discovery would announce one stable key on every network, which lets anyone track the device.
+
+## Handshake
+- **One key exchange, X25519MLKEM768, and one signature, ML-DSA-65**: no peer can be talked down to a classical one. Signatures too, though a forged one works only while somebody dials: a second kind of key would save 8 KB a connection and be a second thing to get wrong.
+- **What the standards were when this was built**: ML-KEM, ML-DSA (FIPS 203, 204), the hybrid key exchange (RFC 10024), ML-DSA public keys (RFC 9881) and raw public keys in TLS (RFC 7250) were final. ML-DSA in TLS (draft-ietf-tls-mldsa-06) was approved and waiting to be an RFC, its code point 0x0905 registered with IANA.
+- **`rustls` with `aws-lc-rs`**, though it is a large C library: it has both algorithms, the code is widely used and partly proved, and a provider of our own over RustCrypto's crates would be some hundreds of lines of cryptographic glue. It builds with a C compiler alone, for Android too.
+- **AES-128-GCM stays listed**, as rustls takes QUIC's Initial packets' cipher from the list. A listener picks ChaCha20-Poly1305 before it.
+- A handshake is 11 KB from the dialer and 8.6 KB to it, QUIC's padding in it (`quic_handshake_cost`): 5.4 and 2.7 with classical keys. A dial on loopback takes 1.2 ms, where it took 0.9. The dialer's first flight is two datagrams, so by their sizes a listener's answer fits what QUIC lets it send an address not yet proved, with no round trip added.
 
 ## First contact
 A link names where to look: its sharer's key with its relays, and up to three nodes the sharer dials by a configured address. So a sharer nobody can reach still makes links that work, if it syncs through a configured node that keeps the link's thing. Otherwise the sharer has to be online. A link never holds the sharer's own addresses. Today no node relays, so a link names its sharer by a key alone (issues/p2p-own.md).
@@ -27,7 +34,7 @@ A link names where to look: its sharer's key with its relays, and up to three no
 - **iroh** would give relaying, hole punching and moving a live connection, for about 190 crates, its own fork of quinn, and a design around dedicated relay servers.
 - **rust-libp2p** is the most decentralized, and the model for our relaying and hole punching. Most of it is not needed, since peers come from osis data.
 - **Syncthing** shows that plain volunteer relays and devices that cannot read work. Its discovery servers are the central part we avoid.
-- **Noise over TCP** in place of QUIC: no C code, but we would need our own multiplexing, flow control and keep-alive.
+- **Noise over TCP** in place of QUIC: no C code, but no standard post-quantum handshake, and we would need our own multiplexing, flow control and keep-alive.
 
 ## Implementation
 - **Closing**: the dialer finishes, reads to the end, then closes. The other side waits for that, since closing first can cut off the last bytes.
