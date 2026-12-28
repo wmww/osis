@@ -283,10 +283,12 @@ impl Engine {
     }
 
     /// The key units of the actors `t`'s role entries name, then those of its own actors, which are named to who reads `t`
-    /// alone: that they are its is no one else's to know.
+    /// alone: that they are its is no one else's to know. One whose record is not held is among these, as its thing says so and
+    /// only the record can show it. Invariant: one held that is not the thing's own is not, or whoever writes `t` could have
+    /// this node tell its readers whose keys it holds.
     pub fn keys_of(&self, t: &Tid) -> (Vec<Unit>, Vec<Unit>) {
         let units = |of: BTreeSet<Tid>| of.into_iter().map(Unit::keys).collect();
-        self.judged(|st| (units(st.names_openly(t)), units(st.actors_of(t))))
+        self.judged(|st| (units(st.names_openly(t)), units(st.actors_claimed(t).filter(|f| st.created(f).is_none()).chain(st.actors_of(t)).collect())))
     }
 
     /// Whether this node syncs the key unit of `m`.

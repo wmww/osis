@@ -215,6 +215,35 @@ fn a_node_back_after_several_successions_acts_again() {
     }
 }
 
+// one party of a fork gives way: the other hears it from it, though neither has a role by the other's side any more, and
+// lists no fork
+#[test]
+#[ignore = "issues/a-party-that-gives-way-tells-nobody.md"]
+fn a_party_that_gives_way_tells_the_other() {
+    let mut w = contacts();
+    w.expect(|_, _| true);
+    let t = mint(&mut w, 0);
+    share(&mut w, 0, t, 1, Role::Admin);
+    w.run();
+    hold(&mut w, 1, t);
+    w.run();
+    w.partition(0, 1);
+    for i in [0, 1] {
+        let other = w.node(1 - i).account.unwrap().actor;
+        revoke(&mut w, i, t, other);
+    }
+    w.flush();
+    w.heal();
+    w.run();
+    let listed = |w: &mut World, i: usize| w.engine(i).forks(usize::MAX).0;
+    assert_eq!(listed(&mut w, 0).len(), 1);
+    let a = w.node(0).account.unwrap().actor;
+    let theirs = listed(&mut w, 1)[0].iter().find(|d| d.actor != Some(a)).unwrap().clone();
+    w.write(1, |e| e.choose(theirs.commit, theirs.actor)).unwrap();
+    w.run();
+    assert!(listed(&mut w, 0).is_empty(), "{:?}", listed(&mut w, 0));
+}
+
 // two admins of a thing revoke each other while apart: once they meet each has the other's revoke, with nobody else up
 #[test]
 fn two_that_revoke_each_other_apart_hear_of_it_from_each_other() {

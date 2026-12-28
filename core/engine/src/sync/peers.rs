@@ -453,7 +453,11 @@ impl Engine {
         Ok(match self.sync_held(u)? {
             None => false,
             Some(Holding::Kept) => true,
-            Some(_) if u.kind == UnitKind::Keys => true,
+            // an actor of this node's alone: whoever has a role on a thing that names it, or on the one behind it
+            Some(_) if u.kind == UnitKind::Keys => self.judged(|st| {
+                let mut seen = BTreeSet::new();
+                !st.node_actors().contains_key(&u.tid) || st.ix.held.named_on(u.tid).chain(st.things_of(&u.tid).iter()).any(|t| st.others_may(t, Role::Sync, &mut seen))
+            }),
             Some(_) => self.others_may(&u.tid, if u.kind == UnitKind::Thing { Role::Read } else { Role::Sync }),
         })
     }

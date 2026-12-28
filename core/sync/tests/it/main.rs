@@ -1,7 +1,7 @@
 //! osis-sync's one test binary: the harness (notes/sync-test-harness.md) and every sync test on it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-// (not on actors yet) mod forks;
+mod forks;
 mod flows;
 // (not on actors yet) mod growth;
 mod idle;
@@ -12,9 +12,9 @@ mod stories;
 mod holding;
 mod hostile;
 mod keep;
-// (not on actors yet) mod leave;
+mod leave;
 mod links;
-// (not on actors yet) mod grants;
+mod grants;
 mod served;
 mod session;
 mod silent;
@@ -25,7 +25,7 @@ mod rotation;
 mod status;
 mod store;
 mod opens;
-// (not on actors yet) mod permissions;
+mod roles;
 mod pieces;
 mod public;
 mod streams;

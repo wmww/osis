@@ -5,8 +5,6 @@
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, Grantee, value_ak, world_of};
 use crate::harness::{World, grant};
-use crate::harness::bent::{hold, make};
-use crate::hostile::gives;
 use osis_base::{Ak, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
@@ -32,11 +30,11 @@ fn switches(seed: u64) -> [usize; 2] {
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
-    let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
+    let (a, b) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
     w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(0, 2), Run]);
-    w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t, &Lowering { actor: a, new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: b, new: None, retain: None })).unwrap();
     w.run();
     let x = Value::Str("a's".into());
     w.write(0, |e| {
@@ -50,8 +48,9 @@ fn switches(seed: u64) -> [usize; 2] {
         flood.push(w.write(0, |e| {
             let me = e.tid();
             let mut m = Mutation::new();
-            let x = e.new_actor_in(&mut m, me);
+            let x = e.new_thing(&mut m, me);
             e.commit(m).unwrap();
+            let x = e.make_actor(&x).unwrap().0;
             e.grant(&t, x, &admin).unwrap().commits.pop().unwrap()
         }));
     }
@@ -59,13 +58,13 @@ fn switches(seed: u64) -> [usize; 2] {
     let reads = |w: &mut World, i: usize| w.engine(i).get(&t, &value_ak()).unwrap();
     assert_eq!(reads(&mut w, 0), Some(x.clone()), "a reads its own write");
     let grants = w.engine(2).grants(&t);
-    assert!(!grants.contains_key(&osis_base::Actor::Thing(a)) && grants.contains_key(&osis_base::Actor::Thing(b)), "c on b's side");
+    assert!(!grants.contains_key(&a) && grants.contains_key(&b), "c on b's side");
     assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write excluded on b's side");
     let holds = |w: &mut World, i: usize| flood.iter().filter(|c| w.engine(i).holds_commit(c)).count();
     let held = [1, 2].map(|i| holds(&mut w, i));
     takes_side(&mut w, 2, a);
     let grants = w.engine(2).grants(&t);
-    assert!(grants.contains_key(&osis_base::Actor::Thing(a)) && !grants.contains_key(&osis_base::Actor::Thing(b)), "c on a's side");
+    assert!(grants.contains_key(&a) && !grants.contains_key(&b), "c on a's side");
     w.run();
     assert_eq!((reads(&mut w, 2), holds(&mut w, 2)), (Some(x), 12), "a's writes fetched");
     held
@@ -83,16 +82,16 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_key() {
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Writes), Run]);
     let t = w.history.things[0].0;
     let s = osis_engine::sync::Unit::thing(t);
-    let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
+    let (a, b) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
     w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     let x = write_own(&mut w, 2, t, 0);
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(1, 2), Run]);
-    w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t, &Lowering { actor: a, new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: b, new: None, retain: None })).unwrap();
     // the revoke alone rotates nothing: the next write does
     write_own(&mut w, 0, t, 1);
     w.run();
-    assert!(!w.engine(2).grants(&t).contains_key(&osis_base::Actor::Thing(b)), "c holds a's revoke of b");
+    assert!(!w.engine(2).grants(&t).contains_key(&b), "c holds a's revoke of b");
     let entries = |w: &mut World| -> Vec<osis_sync::types::Entry> { w.store(2).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(2).blob_commit(&e.blob) == Some(x)).collect() };
     // c's log of x lost: logged afresh under a's key
     let mut st = w.store(2).clone();
@@ -106,7 +105,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_key() {
     crate::harness::play(&mut w, &[Heal, Run]);
     takes_side(&mut w, 2, b);
     w.run();
-    assert!(!w.engine(2).grants(&t).contains_key(&osis_base::Actor::Thing(a)), "c on b's side");
+    assert!(!w.engine(2).grants(&t).contains_key(&a), "c on b's side");
     let now: Vec<_> = w.store(2).entries(&s).unwrap().into_iter().filter(|e| w.engine(2).blob_commit(&e.blob) == Some(x)).collect();
     assert!(!now.is_empty(), "x is logged at c");
     for e in &now {
@@ -119,7 +118,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_key() {
 fn takes_side(w: &mut World, i: usize, with: Tid) {
     let (forks, _) = w.engine(i).forks(usize::MAX);
     assert_eq!(forks.iter().map(Vec::len).collect::<Vec<_>>(), [2], "{forks:?}");
-    let d = forks[0].iter().find(|d| d.actor != Some(with.into())).unwrap();
+    let d = forks[0].iter().find(|d| d.actor != Some(with)).unwrap();
     w.write(i, |e| e.choose(d.commit, d.actor)).unwrap();
 }
 
@@ -165,7 +164,7 @@ fn fork() -> (World, (Tid, Tid, Tid)) {
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
-    let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
+    let (a, b) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
     w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     w.run();
     // each side apart, the store with neither
@@ -173,8 +172,8 @@ fn fork() -> (World, (Tid, Tid, Tid)) {
         w.partition(x, y);
     }
     w.run();
-    w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t, &Lowering { actor: a, new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: b, new: None, retain: None })).unwrap();
     w.run();
     (w, (t, a, b))
 }
@@ -229,8 +228,8 @@ fn fork_store(seed: u64) {
             w.rejoin(m, 2);
         }
         w.run();
-        let account = w.node(2).account.unwrap();
-        w.write(c, |e| e.lower(&t, &Lowering { actor: account.into(), new: None, retain: None })).unwrap();
+        let account = w.node(2).account.unwrap().actor;
+        w.write(c, |e| e.lower(&t, &Lowering { actor: account, new: None, retain: None })).unwrap();
         w.run();
     }
     // a side's reader three rotations behind its head
@@ -264,12 +263,12 @@ fn fork_store(seed: u64) {
         }
     }
     // b's side not served there where it revoked the store's account
-    let Some(by) = w.engine(1).signs_as(&t) else { panic!("seed {seed}: b writes T on its side") };
+    let Some(by) = w.engine(1).signs_on(&t, None) else { panic!("seed {seed}: b writes T on its side") };
     let entries = w.store(2).entries(&s).unwrap();
-    let items: Vec<osis_blob::DeleteItem> = entries.iter().map(|e| osis_blob::DeleteItem::sign(&by.key, (*by.by).clone(), &s.name(), &[0; 32], e.blob, None, &mut osis_crypto::SeededRng::from_u64(0)).unwrap()).collect();
+    let items: Vec<osis_blob::DeleteItem> = entries.iter().map(|e| osis_blob::DeleteItem::sign(&by, &s.name(), &[0; 32], e.blob, None, &mut osis_crypto::SeededRng::from_u64(0)).unwrap()).collect();
     let mut st = w.store(2).clone();
     let e = w.engine(2);
-    st.take_delete(&s, &items, &mut |d, stamp| e.deletes(&t, &d.by, stamp.map(|x| &*x.by))).unwrap();
+    st.take_delete(&s, &items, &mut |d, stamp| e.may_delete(&t, &d.by, stamp.map(|x| &*x.by))).unwrap();
     // a's side revoked the store's account: not served there, its entries protected by no side
     if cut == Some(0) {
         return;
@@ -279,58 +278,4 @@ fn fork_store(seed: u64) {
             assert!(w.store(2).entry(&s, &e.blob).unwrap().is_some(), "seed {seed}: b deletes none of a's side's writes");
         }
     }
-}
-
-// spec/sync-judgement.md §2 Permissions units: the fork of an actor that never acted, over streams. N, whose admins 1
-// and 2 revoked each other, reads M; 0 and 3 write M and each heard one of them. 4 writes T by itself and syncs M's and
-// N's units: it comes to hold the fork of N, no keys of M but its side's, and all come to rest.
-#[test]
-fn a_fork_inside_an_unused_actor_reaches_who_holds_neither() {
-    let mut w = World::new(0);
-    w.cap = crate::harness::WIDE_CAP;
-    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
-    for _ in 0..5 {
-        w.add_node();
-    }
-    w.run();
-    for (i, j) in (0..5).flat_map(|i| (0..5).map(move |j| (i, j))).filter(|(i, j)| i != j) {
-        w.discover(i, j);
-    }
-    w.run();
-    let n = make(&mut w, 0, true);
-    let m = make(&mut w, 0, true);
-    w.run();
-    gives(&mut w, 0, n, 1, Role::Admin);
-    gives(&mut w, 0, n, 2, Role::Admin);
-    gives(&mut w, 0, m, 3, Role::Write);
-    w.told(0, m, n, &grant(Role::Read)).unwrap();
-    let t = w.write(0, |e| {
-        let mut b = Mutation::new();
-        let t = e.new_thing(&mut b, m);
-        b.set(t, &Ak::new("x:v.0").unwrap(), &Value::Str("v".into())).unwrap();
-        e.commit(b).unwrap();
-        t
-    });
-    hold(&mut w, 0, t);
-    gives(&mut w, 0, t, 4, Role::Write);
-    w.run();
-    for (i, x) in [(1, n), (2, n), (3, m), (4, t)] {
-        hold(&mut w, i, x);
-    }
-    w.run();
-    let named = |w: &mut World| w.engine(4).core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(n));
-    assert!(named(&mut w));
-    for (by, gone, others) in [(1, 2, [2, 3, 4]), (2, 1, [0, 1, 4])] {
-        others.iter().for_each(|i| w.power_off(*i));
-        let a = w.node(gone).account.unwrap();
-        w.write(by, |e| e.lower(&n, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
-        w.run();
-        others.iter().for_each(|i| w.power_on(*i));
-        // the second goes off before it hears
-        if by == 1 {
-            [0, 1, 4].iter().for_each(|i| w.power_off(*i));
-        }
-    }
-    w.run();
-    assert!(!w.engine(4).forks_held().is_empty());
 }

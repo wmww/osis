@@ -23,7 +23,9 @@ Engine work that sync drives is in the `life` module, one effect per kind: role 
 
 ## Dials
 Candidates, reasons and retries: the doc of `driver/dials.rs`.
-- A candidate with several addresses tries the next at once and waits only after a turn where all failed. So a stale address list never hides a configured one.
+- A candidate is a transport key. An address says where the key is, whoever gave it, so every name of the key is looked for at each, and a dial that fails holds the address back for all of them. Candidates by name dialed a node that was off once per name, and never looked for a link's name at a configured address.
+- A name is paced per actor shown there. So one that joined by a link is met as itself at once when the link's actor is done, and a peer that closes each connection is dialed no more often for it.
+- Dials are decided last in a step: what a close leaves due has no other wake.
 - A dialed connection closes when nothing is shared or under way. A served one is never closed for sharing nothing.
 - Hostile address lists: issues/dial-candidates.md.
 
@@ -34,4 +36,4 @@ Candidates, reasons and retries: the doc of `driver/dials.rs`.
 ## Sessions
 State per connection, in memory. Requests are answered in order; a reply goes to the module that asked.
 - **Stall clock** (spec/sync-streams.md §1): it runs from the last move of the oldest answer the peer owes. A peer trickling bytes can hold its connection at a bounded cost (issues/stall-rule-reads-one-connection.md).
-- **Proving again**: where a node comes to act for something it did not prove on a connection, it proves there again (`Session::prove`). Closing and dialing again instead leaves the pair apart for `REDIAL_MS` where only the other side can dial.
+- **Proving again**: as its actor's keys change, a side proves the same actor again (`Opens::show_as`). It never shows a second one.

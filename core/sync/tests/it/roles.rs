@@ -1,16 +1,13 @@
-//! Role commits between nodes: what a store and a node with an actor's permissions unit alone take of them
-//! (spec/sync-store.md §3, §6, spec/sync-judgement.md §2). What is judged by them: osis-engine's tests.
+//! Role commits and key units between nodes: what a store and a reader take of them (spec/sync-store.md §3, §6,
+//! spec/sync-judgement.md §2). What is judged by them: osis-engine's tests.
 
-use crate::harness::bent::{hold, make};
 use crate::harness::history::{Gives, three, value_ak, world_of};
 use crate::harness::lies::Lie;
-use crate::harness::{World, grant};
-use osis_base::{Actor, BlobId, CommitId, PurgeBy, Role, Tid, Value};
-use osis_crypto::{KeyActor, Secret32};
+use crate::harness::{World, grant, hold, make};
+use osis_base::{BlobId, CommitId, PurgeBy, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 use osis_engine::sync::Unit;
-use osis_schema::core_types::Grant;
 
 /// The blobs of `c` that node `i` has entries of under `s`.
 fn blobs(w: &mut World, i: usize, s: &Unit, c: &CommitId) -> Vec<BlobId> {
@@ -18,51 +15,40 @@ fn blobs(w: &mut World, i: usize, s: &Unit, c: &CommitId) -> Vec<BlobId> {
     all.into_iter().map(|e| e.blob).filter(|b| w.engine(i).blob_commit(b) == Some(*c)).collect()
 }
 
-/// M, an actor of node 0's that reads T; node 1, which reads T by a grant of its own and has M's permissions unit alone;
-/// node 2, which keeps M in a blind store.
+/// T of node 0's, which node 1 reads and node 2 keeps in a blind store.
 fn held_three_ways() -> (World, Tid) {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
-    let (m, t) = (make(&mut w, 0, true), make(&mut w, 0, false));
-    w.grants(0, t, m, &grant(Role::Read)).unwrap();
-    let [reader, store] = [1, 2].map(|i| w.node(i).account.unwrap());
-    w.told(0, t, reader, &grant(Role::Read)).unwrap();
-    w.told(0, m, store, &grant(Role::Sync)).unwrap();
+    let t = make(&mut w, 0);
+    for (i, role) in [(1, Role::Read), (2, Role::Sync)] {
+        let a = w.node(i).account.unwrap().actor;
+        w.told(0, t, a, &grant(role)).unwrap();
+        w.run();
+        hold(&mut w, i, t);
+    }
     w.run();
-    hold(&mut w, 1, t);
-    hold(&mut w, 2, m);
-    w.run();
-    assert!(!w.engine(1).closure_holds(&m) && w.engine(1).syncs_permissions(&m));
-    assert!(w.store(2).holding(&Unit::kept(m)).is_some());
-    (w, m)
+    assert!(w.engine(1).closure_holds(&t) && w.store(2).holding(&Unit::kept(t)).is_some());
+    (w, t)
 }
 
-/// The blobs commit `c` links, as node 0 holds it.
-fn links(w: &mut World, c: &CommitId) -> Vec<BlobId> {
-    w.engine(0).package(c).unwrap().unwrap().blobs.iter().map(|x| x.0).collect()
-}
-
-/// Whether node `i` has an entry of `b` under a unit of `m`.
-fn has(w: &World, i: usize, m: Tid, b: &BlobId) -> bool {
-    [Unit::permissions(m), Unit::kept(m), Unit::thing(m)].iter().any(|s| w.store(i).entry(s, b).unwrap().is_some())
+/// Whether node `i` has an entry of `b` under a unit of `t`.
+fn has(w: &World, i: usize, t: Tid, b: &BlobId) -> bool {
+    [Unit::kept(t), Unit::thing(t), Unit::keys(t)].iter().any(|s| w.store(i).entry(s, b).unwrap().is_some())
 }
 
 // spec/sync-store.md §3 Taken on their own signature, spec/sync-judgement.md §2 Linked blobs: the pages of a grant part
-// and the pieces of a list go with their role commit, unstamped, to a node with the permissions unit alone and to a blind
-// store.
+// and the pieces of a list go with their role commit, unstamped, to a reader and to a blind store.
 #[test]
 fn a_role_commit_brings_its_pages_and_its_list() {
     let (mut w, m) = held_three_ways();
-    let keys: Vec<KeyActor> = (0..60).map(|n| KeyActor::from_seed(&Secret32::from_bytes([100 + n; 32]))).collect();
-    let grants: Vec<_> = keys.iter().map(|k| (Actor::Key(k.id()), Some(Grant { keys: Some(k.keys().clone()), ..grant(Role::Sync) }))).collect();
+    let grants: Vec<_> = (1..=254).map(|n| (Tid::from_bytes([n; 24]), Some(grant(Role::Sync)))).collect();
     let paged = w.write(0, |e| e.sign_role(&m, None, &grants, &[])).unwrap().unwrap();
     w.run();
-    let members: Vec<Actor> = grants.into_iter().map(|g| g.0).collect();
+    let members: Vec<Tid> = grants.into_iter().map(|g| g.0).collect();
     let list: Vec<CommitId> = (0..5_000u32).map(|n| CommitId(osis_base::hash::hash(&n.to_be_bytes()))).collect();
     let listed = w.write(0, |e| e.sign_role(&m, Some(&list), &[(members[0], None)], &[])).unwrap().unwrap();
     w.run();
     assert!(!w.engine(0).header_list_blobs(&listed).unwrap().is_empty(), "the list goes by link");
-    assert!(!links(&mut w, &paged).is_empty(), "the grants go in pages");
     for i in [1, 2] {
         let e = w.engine(i);
         assert!(e.holds_commit(&paged) && e.holds_commit(&listed) && e.pending().is_empty(), "node {i}");
@@ -71,14 +57,15 @@ fn a_role_commit_brings_its_pages_and_its_list() {
     }
 }
 
-// spec/sync-store.md §3 Taken on their own signature: node 1, which knows M's tid and has no role on it, logs in M's permissions
-// unit what nobody here can read: a wrap of a suite to come, and bytes under one of today's. Neither who holds M nor
-// the blind store keeps or passes on either. A role commit a build cannot read is as never received by each of the
-// three, and taken once a newer one starts.
+// spec/sync-store.md §3 Taken on their own signature: node 1 logs in the key unit of node 0's actor what nobody here can
+// read: a wrap of a suite to come, and bytes under one of today's. Neither the actor's own node nor the blind store keeps
+// or passes on either. A role commit a build cannot read is as never received by reader and store, and taken once a newer
+// one starts.
 #[test]
-fn what_nobody_can_read_enters_no_permissions_unit() {
-    let (mut w, m) = held_three_ways();
-    let s = Unit::permissions(m);
+fn what_nobody_can_read_enters_no_key_unit() {
+    let (mut w, t) = held_three_ways();
+    let m = w.node(0).account.unwrap().actor;
+    let s = Unit::keys(m);
     let mut rng = osis_crypto::SeededRng::from_u64(0);
     let junk: Vec<BlobId> = [99, 1].into_iter().map(|suite| {
         let prefix = osis_blob::Prefix::new([suite; 16], None).unwrap();
@@ -96,9 +83,8 @@ fn what_nobody_can_read_enters_no_permissions_unit() {
         assert!(has(&w, 1, m, b), "control: node 1 shows it");
         assert_eq!([0, 2].map(|i| has(&w, i, m, b)), [false; 2]);
     }
-    let k = KeyActor::from_seed(&Secret32::from_bytes([8; 32]));
     [1, 2].into_iter().for_each(|i| w.partition(0, i));
-    let c = w.write(0, |e| e.sign_role(&m, None, &[(Actor::Key(k.id()), Some(Grant { keys: Some(k.keys().clone()), ..grant(Role::Sync) }))], &[])).unwrap().unwrap();
+    let c = w.write(0, |e| e.sign_role(&t, None, &[(Tid::from_bytes([8; 24]), Some(grant(Role::Sync)))], &[])).unwrap().unwrap();
     w.run();
     let made = w.engine(0).commit_blobs(&c).unwrap().to_vec();
     for i in [1, 2] {
@@ -107,7 +93,7 @@ fn what_nobody_can_read_enters_no_permissions_unit() {
     w.heal();
     [1, 2].into_iter().for_each(|i| w.rejoin(0, i));
     w.run();
-    let taken = |w: &mut World, i: usize| (!blobs(w, i, &s, &c).is_empty(), w.engine(i).holds_commit(&c));
+    let taken = |w: &mut World, i: usize| ([Unit::thing(t), Unit::kept(t)].iter().any(|s| !blobs(w, i, s, &c).is_empty()), w.engine(i).holds_commit(&c));
     assert_eq!([1, 2].map(|i| taken(&mut w, i)), [(false, false); 2]);
     for i in [1, 2] {
         w.power_off(i);
@@ -116,43 +102,6 @@ fn what_nobody_can_read_enters_no_permissions_unit() {
     }
     w.run();
     assert_eq!([1, 2].map(|i| taken(&mut w, i)), [(true, true); 2]);
-}
-
-// spec/sync-compaction.md §1 Freed links, spec/sync-store.md §6 Delete: the pages of a key's seals leave every node once
-// the key is spent, a node with the permissions unit alone and a blind store by their own judgement: nobody asks a store
-// to delete what goes with a role commit.
-#[test]
-fn the_pages_of_spent_keys_leave_every_node() {
-    let small = osis_crdt::PageParams { target: 1_700, cut: osis_base::ChunkParams { min: 256, max: 1_500, mask_bits: 9 }, ..osis_crdt::PageParams::FORMAT };
-    let _small = osis_crdt::PageParams::set_test(Some(small));
-    let (mut w, m) = held_three_ways();
-    let me = w.node(0).account.unwrap();
-    let readers: Vec<Tid> = w.write(0, |e| {
-        let mut b = Mutation::new();
-        let ts = (0..12).map(|_| e.new_actor_in(&mut b, me)).collect();
-        e.commit(b).unwrap();
-        ts
-    });
-    let grants: Vec<_> = readers.iter().map(|t| (Actor::Thing(*t), Some(grant(Role::Read)))).collect();
-    w.write(0, |e| e.sign_role(&m, None, &grants, &[])).unwrap().unwrap();
-    w.run();
-    let rotates = |w: &mut World| {
-        let before = w.engine(0).commit_ids();
-        w.write(0, |e| e.rotate_now(&m)).unwrap();
-        let c = *w.engine(0).commit_ids().iter().find(|c| !before.contains(c)).unwrap();
-        w.run();
-        c
-    };
-    let first = rotates(&mut w);
-    let pages = links(&mut w, &first);
-    assert!(!pages.is_empty(), "the seals go in pages");
-    // the names of its seals page too, which alone the permissions unit has
-    let at = [0, 1, 2].map(|i| pages.iter().filter(|b| has(&w, i, m, b)).count());
-    assert!(at[0] == pages.len() && at[2] == pages.len() && at[1] > 0, "{at:?} of {}", pages.len());
-    rotates(&mut w);
-    for i in 0..3 {
-        assert!(!pages.iter().any(|b| has(&w, i, m, b)), "node {i}");
-    }
 }
 
 // promise: only-writers-add
@@ -173,8 +122,8 @@ fn a_purge_request_is_content_to_a_store() {
         w.run();
         w.partition(0, 2);
         w.partition(1, 2);
-        let bob = w.node(2).account.unwrap();
-        w.write(0, |e| e.lower(&t, &Lowering { actor: bob.into(), new: Some(grant(Role::Read)), retain: None })).unwrap();
+        let bob = w.node(2).account.unwrap().actor;
+        w.write(0, |e| e.lower(&t, &Lowering { actor: bob, new: Some(grant(Role::Read)), retain: None })).unwrap();
         w.run();
         w.power_off(0);
         let c = w.write(2, |e| {

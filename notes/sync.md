@@ -6,7 +6,7 @@ The rules: spec/sync.md and spec/sync-*.md; bytes: spec/wire.md.
 
 **Principle**: the engine owns plaintext and every judgement of what a thing carries. Sync owns ciphertext, connections and what peers showed. Sync reads the engine through `Engine` methods, most of them the facade's (notes/sync-facade.md), and the engine calls nothing of sync's. Every rule is driven by change, so an idle node does no work per unit.
 
-There is one kind of node. For each unit, a node reads it, keeps it in a blind store, holds it as an actor's permissions unit, open to anyone, wants it (its grants not held yet), or does not hold it (`osis_engine::sync::Holding`).
+There is one kind of node. For each unit, a node reads it, keeps it in a blind store, holds it as an actor's key unit, in the clear to whoever knows the actor, wants it (its grants not held yet), or does not hold it (`osis_engine::sync::Holding`).
 
 ## How a write reaches a peer
 1. The app writes; the engine commits; the handle calls `handle(Wrote)`.
@@ -19,7 +19,7 @@ There is one kind of node. For each unit, a node reads it, keeps it in a blind s
 **An item that arrives before what it needs parks under the one thing it awaits, and that thing arriving wakes only what is parked under it.** No layer grows its own wait and retry. In the engine, a pending commit's verdict records what it read (notes/pending.md). In sync, what is awaited is always a value of the facade, so a waiting item is an `Effects` key that read it; many entries awaiting one value are a set under one key (`store::follow`, `Shut`). Waits on a peer are back-offs and timers instead.
 
 ## Classes
-Each statement of a unit says how its side holds it: reader, store, open (a permissions unit), or wanting it (`osis_proto::SourceClass`). A change of class is a leave and a join, and the unit is read from the start.
+Each statement of a unit says how its side holds it: reader, store, open (a key unit), or wanting it (`osis_proto::SourceClass`). A change of class is a leave and a join, and the unit is read from the start.
 
 ## The sync notes
 - One per module: notes/sync-driver.md (and sessions), sync-opens.md, sync-store.md, sync-read.md, sync-leave.md, sync-streams.md, sync-status.md.
