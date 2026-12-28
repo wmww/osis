@@ -379,6 +379,12 @@ impl Node {
         self.status.of(s, &self.streams)
     }
 
+    /// The actor found by `name`, where this node met it since its start and a thing it holds names that actor: the proof of
+    /// any other stands nowhere here.
+    pub fn shown_by(&self, name: &crate::opens::Name) -> Option<osis_base::Tid> {
+        self.opens.found_by(name)
+    }
+
     /// Connections up now, whichever side dialed.
     pub fn connections(&self) -> usize {
         self.driver.sessions.conns().count()
@@ -624,23 +630,30 @@ impl Node {
     /// Keep or close (spec/sync-opens.md §1), for the connections this node dialed (it never
     /// closes one it serves for sharing nothing, spec/sync-transport.md §5; those it dialed are
     /// at most `max_peers` sharing ones plus those about to close, so each step reads them all):
-    /// one whose shared set has no member that counts, with nothing of opens under way, no link or locator redeemed on it, and a quiet peer (`Session::quiet`:
-    /// whatever the peer sent in answer to this side has arrived) closes; its candidate is
-    /// dialed again after a change.
+    /// one whose shared set has no member that counts, with nothing of opens under way and no link or locator redeemed on
+    /// it, closes once its peer is quiet (`Session::quiet`: whatever the peer sent in answer to this side has arrived);
+    /// its candidate is dialed again after a change. So does one on which this node showed the actor of a link it redeems
+    /// no more.
     fn keep_or_close(&mut self, out: &mut Vec<Out>) {
         let mut close = Vec::new();
         for c in self.driver.dials.dialed_conns() {
-            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c, |s| self.streams.read_out(c, s)) || self.opens.shown_on(c).is_some_and(|(own, name)| self.redeem.asks_as(&self.engine, &name).iter().any(|a| a.0 == own)) {
+            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) {
                 continue;
             }
-            if self.driver.sessions.get_mut(c).is_some_and(Session::quiet) {
-                close.push(c);
+            // this node is a link's actor no more once the link is redeemed
+            let over = self.opens.link_shown(c).is_some_and(|l| !self.redeem.redeeming(&l));
+            let useless = || self.opens.idle(c, |s| self.streams.read_out(c, s)) && !self.opens.shown_on(c).is_some_and(|(own, name)| self.redeem.asks_as(&self.engine, &name).iter().any(|a| a.0 == own));
+            if (over || useless()) && self.driver.sessions.get_mut(c).is_some_and(Session::quiet) {
+                close.push((c, over));
             }
         }
-        for c in close {
-            self.driver.useless.insert(c);
+        for (c, over) in close {
+            // (its peer may be met at once as another actor)
+            if !over {
+                self.driver.useless.insert(c);
+            }
             out.push(Out::Close(c));
-            self.closed(c, "shares nothing", out);
+            self.closed(c, if over { "its link is redeemed" } else { "shares nothing" }, out);
         }
     }
 

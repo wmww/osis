@@ -1,15 +1,20 @@
 //! A link's first contact over real connections (spec/links.md §2 First contact):
-//! the redeemer dials the sharer node by the link's hints, opens K, pulls K and joins.
+//! the redeemer dials the sharer node by the link's peers, shows the link's actor there, and joins the target.
 
-use crate::harness::{World, grant, fixture, fixture_with, two_nodes};
-use osis_base::Role;
+use crate::harness::{World, fixture, fixture_with, two_nodes};
+use osis_base::{Role, Tid};
 use osis_blob::ShareLink;
 use osis_sync::types::Waiting;
+
+/// The link's actor.
+fn actor(link: &ShareLink) -> Tid {
+    ShareLink::actor(&link.seed).1.tid()
+}
 
 /// Node 0 makes a read link to its profile; node 1 redeems it (cut off from node 0 when `apart`).
 fn redeeming(apart: bool) -> (World, ShareLink) {
     let mut w = two_nodes();
-    let p0 = w.node(0).profile.unwrap();
+    let p0 = w.node(0).account.unwrap().profile;
     let link = w.make_link(0, p0, Role::Read);
     if apart {
         w.partition(0, 1);
@@ -37,23 +42,18 @@ fn three_nodes() -> World {
     })
 }
 
-// spec/sync-set.md §2 (Sync set: a link's unit while its redeemer redeems it): the link text is untrusted. A link
-// naming a thing node 1 syncs as K changes nothing of how node 1 syncs it.
+// spec/sync-set.md §2 (Sync set: a link's target while its redeemer redeems it): the link text is untrusted. A link
+// naming a thing node 1 holds changes nothing of how node 1 syncs it.
 #[test]
 fn a_link_text_never_moves_another_things_unit() {
     let mut w = two_nodes();
-    let real = w.make_link(0, w.node(0).profile.unwrap(), Role::Read);
+    let real = w.make_link(0, w.node(0).account.unwrap().profile, Role::Read);
     let set = w.store(1).syncs();
-    let t = set.keys().next().expect("node 1 syncs something").tid;
-    // K = that thing, under the real link's unit
-    let as_k = ShareLink { k: t, ..real.clone() };
-    w.write(1, |e| e.follow_link(&as_k)).unwrap();
+    let named = ShareLink { target: w.node(1).account.unwrap().thing, ..real };
+    let l = w.write(1, |e| e.follow_link(&named)).unwrap();
     w.write(1, |_| ());
-    // but what the target, wanted, may be as an actor
-    let mut now = w.store(1).syncs();
-    now.remove(&osis_blob::Unit::permissions(real.target));
-    assert_eq!(now, set, "a held thing named as K syncs as before, and the link's is nobody's here");
-    w.write(1, |e| e.unfollow_link(&t)).unwrap();
+    assert_eq!(w.store(1).syncs(), set, "a held thing named as the target syncs as before");
+    w.write(1, |e| e.unfollow_link(&l)).unwrap();
     assert_eq!(w.store(1).syncs(), set, "the sync set is as before");
 }
 
@@ -63,16 +63,16 @@ fn a_link_text_never_moves_another_things_unit() {
 #[test]
 fn an_ended_link_is_not_redeemed() {
     let mut w = two_nodes();
-    let p0 = w.node(0).profile.unwrap();
+    let p0 = w.node(0).account.unwrap().profile;
     let link = w.make_link(0, p0, Role::Read);
-    w.write(0, |e| e.end_link(&link.k)).unwrap();
+    w.write(0, |e| e.end_link(&actor(&link))).unwrap();
     assert!(w.engine(0).link_ended(&link));
     assert!(matches!(w.redeem(0, &link), Waiting::Never(_)));
 }
 
 // spec/links.md §2 (First contact: a node may stop following a link after a time of its
 // choosing): node 1 redeems node 0's link while node 0 is unreachable; a restart halfway keeps
-// the redeem and its start; at the follow time the redeem is given up: not redeemed, K's unit
+// the redeem and its start; at the follow time the redeem is given up: not redeemed, the target's unit
 // no longer followed, nothing kept across a restart, and node 0 no longer dialed.
 #[test]
 fn a_link_whose_sharer_never_answers_is_given_up() {
@@ -85,22 +85,22 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
     w.power_off(1);
     w.power_on(1);
     w.advance(1);
-    assert!(w.node(1).node.redeeming(&link.k), "kept across the restart");
-    assert!(w.engine(1).wants(&link.k), "K wanted");
+    assert!(w.node(1).node.redeeming(&actor(&link)), "kept across the restart");
+    assert!(w.engine(1).wants(&link.target), "the target wanted");
     let before = w.dials(1).work().dials;
     w.advance(FOLLOW_LINK_MS - off - 2);
-    assert!(w.node(1).node.redeeming(&link.k), "still redeemed before the follow time from its start");
+    assert!(w.node(1).node.redeeming(&actor(&link)), "still redeemed before the follow time from its start");
     assert!(w.dials(1).work().dials > before, "node 0 dialed meanwhile");
     w.advance(2);
-    assert!(!w.node(1).node.redeeming(&link.k), "given up at the follow time from its start, woken for it");
-    assert!(!w.engine(1).wants(&link.k), "K wanted no more");
+    assert!(!w.node(1).node.redeeming(&actor(&link)), "given up at the follow time from its start, woken for it");
+    assert!(!w.engine(1).wants(&link.target), "the target wanted no more");
     let after = w.dials(1).work().dials;
     w.advance(FOLLOW_LINK_MS);
     assert_eq!(w.dials(1).work().dials, after, "node 0 no longer dialed");
     w.power_off(1);
     w.power_on(1);
     w.advance(1);
-    assert!(!w.node(1).node.redeeming(&link.k), "nothing kept");
+    assert!(!w.node(1).node.redeeming(&actor(&link)), "nothing kept");
     // redeeming it again starts again, and with node 0 back it joins
     w.heal();
     assert_eq!(w.redeem(1, &link), Waiting::Pending);
@@ -108,33 +108,33 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined once redeemed again");
 }
 
-/// `redeeming(false)` with K's role commits refused at node 1 as they arrive (`Faults::open_fault`), a minute on:
+/// `redeeming(false)` with the target's role commits refused at node 1 as they arrive (`Faults::open_fault`), a minute on:
 /// the world, the link and when the redeem began.
 fn key_refused() -> (World, ShareLink, osis_base::Time) {
     let (mut w, link) = redeeming(false);
     let start = w.now();
     let e0 = w.engine(0);
-    let cs: Vec<_> = e0.commit_ids().into_iter().filter(|c| e0.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&link.k))).collect();
+    let cs: Vec<_> = e0.commit_ids().into_iter().filter(|c| e0.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&link.target))).collect();
     w.engine(1).core.faults.open_fault = cs.iter().flat_map(|c| w.engine(0).commit_blobs(c).unwrap().to_vec()).collect();
     w.advance(60_000);
     assert_eq!(w.closes, 0, "no step failed");
-    assert!(!w.engine(1).opens_key(&link.k), "no key of K is here");
+    assert!(!w.engine(1).opens_key(&link.target), "no key of the target is here");
     (w, link, start)
 }
 
-// spec/links.md §2 (Redeem): the join is written once K's keys are here; until then the redeem waits with
+// spec/links.md §2 (Redeem): the join is written once the target's keys are here; until then the redeem waits with
 // the node open (a refused join would close it at every step). Once they come (started again, the node fetches them anew) the redeem
 // joins, within the follow time.
 #[test]
 fn a_redeem_whose_key_has_not_come_waits_and_joins_once_it_does() {
     let (mut w, link, start) = key_refused();
-    assert!(!w.engine(1).redeemable(&link), "no join without K's key");
-    assert!(w.node(1).node.redeeming(&link.k), "waiting");
+    assert!(!w.engine(1).redeemable(&link), "no join without the target's key");
+    assert!(w.node(1).node.redeeming(&actor(&link)), "waiting");
     w.power_off(1);
     w.power_on(1);
-    let a1 = w.node(1).account.unwrap();
-    while !w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)) && w.step_or_wake() {}
-    assert!(w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "joined once the key came");
+    let a1 = w.node(1).account.unwrap().actor;
+    while !w.engine(1).grants(&link.target).contains_key(&a1) && w.step_or_wake() {}
+    assert!(w.engine(1).grants(&link.target).contains_key(&a1), "joined once the key came");
     assert!(w.now().0 - start.0 < osis_sync::types::FOLLOW_LINK_MS, "within the follow time");
     w.run();
 }
@@ -146,7 +146,7 @@ fn a_redeem_whose_key_has_not_come_waits_and_joins_once_it_does() {
 fn a_redeem_whose_key_never_comes_ends_at_its_follow_time() {
     let (mut w, link, start) = key_refused();
     while w.step_or_wake() {}
-    assert!(!w.node(1).node.redeeming(&link.k), "given up");
+    assert!(!w.node(1).node.redeeming(&actor(&link)), "given up");
     assert!(w.now().0 - start.0 >= osis_sync::types::FOLLOW_LINK_MS, "not before its follow time");
 }
 
@@ -162,47 +162,18 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
     w.advance(FOLLOW_LINK_MS - 60_000);
     w.heal();
     // one input at a time, so node 0 is cut off right after node 1 writes the join
-    let a1 = w.node(1).account.unwrap();
-    while !w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)) && w.step_or_wake() {}
+    let a1 = w.node(1).account.unwrap().actor;
+    while !w.engine(1).grants(&link.target).contains_key(&a1) && w.step_or_wake() {}
     w.partition(0, 1);
-    assert!(w.engine(1).role_on(&link.k).is_some(), "joined within the follow time");
-    assert!(!w.engine(0).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "the join not at the sharer");
+    assert!(w.engine(1).role_on(&link.target).is_some(), "joined within the follow time");
+    assert!(!w.engine(0).grants(&link.target).contains_key(&a1), "the join not at the sharer");
     w.advance(2 * FOLLOW_LINK_MS);
-    assert!(w.node(1).node.redeeming(&link.k), "joined, the join not held: followed on");
-    assert!(w.store(1).holding(&osis_engine::sync::Unit::thing(link.k)).is_some(), "K's unit followed");
+    assert!(w.node(1).node.redeeming(&actor(&link)), "joined, the join not held: followed on");
+    assert!(w.store(1).holding(&osis_engine::sync::Unit::thing(link.target)).is_some(), "the target's unit followed");
     w.heal();
     w.run();
-    assert!(w.engine(0).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "the join held at the sharer");
-    assert!(!w.node(1).node.redeeming(&link.k), "forgotten once held");
-}
-
-// spec/links.md §2 (Redeem: a redeemer proves L until its grant is held elsewhere), spec/sync-opens.md §4 Naming: two that
-// join by one link while apart, each join held by nobody else, meet with no other node: each proves L, which both hold a
-// role of, and so gets the other's grant.
-#[test]
-fn two_that_joined_apart_meet_by_the_links_key() {
-    let mut w = three_nodes();
-    let (p0, a0) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap());
-    let joiners = [1, 2].map(|i| osis_base::Actor::Thing(w.node(i).account.unwrap()));
-    w.partition(1, 2);
-    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.items(0), &[]);
-    let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: false };
-    let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
-    for (i, a) in [1, 2].into_iter().zip(joiners) {
-        w.redeem(i, &link);
-        while !w.engine(i).grants(&link.k).contains_key(&a) && w.step_or_wake() {}
-        w.sever(0, i);
-        assert!(!w.engine(0).grants(&link.k).contains_key(&a), "node {i}'s join not at the sharer");
-    }
-    w.power_off(0);
-    w.rejoin(1, 2);
-    w.discover(1, 2);
-    w.advance(60_000);
-    for i in [1, 2] {
-        let r = w.engine(i).grants(&link.k);
-        assert!(joiners.iter().all(|a| r.contains_key(a)), "node {i}: {r:?}");
-        assert!(!w.node(i).node.redeeming(&link.k), "its grant is held by the other");
-    }
+    assert!(w.engine(0).grants(&link.target).contains_key(&a1), "the join held at the sharer");
+    assert!(!w.node(1).node.redeeming(&actor(&link)), "forgotten once held");
 }
 
 // spec/links.md §2 (Redeem: a redeemer keeps the seed until its grant is at a source and
@@ -210,32 +181,32 @@ fn two_that_joined_apart_meet_by_the_links_key() {
 // (Unit: every actor with a role on a thing syncs it through its unit):
 // node 1 redeems node 0's single-use link; once node 0 holds the join, node 1 forgets the link (L
 // acted for no more) and syncs K read through D's strong to it: what node 0 writes
-// on K after reaches it. Redeeming the link again, L long gone, is done and writes no second join.
+// on it after reaches it. Redeeming the link again, L long gone, is done and writes no second join.
 #[test]
 fn a_held_join_forgets_the_link_and_k_stays_synced() {
     let mut w = two_nodes();
-    let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.items(0), &[]);
+    let (p0, a0, a1) = (w.node(0).account.unwrap().profile, w.node(0).account.unwrap().home, w.node(1).account.unwrap().actor);
+    let peers = w.own_hints(0, p0).unwrap();
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
     let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
     assert_eq!(w.redeem(1, &link), Waiting::Pending);
     w.run();
-    assert!(w.engine(0).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "the join held at the sharer");
-    assert!(!w.node(1).node.redeeming(&link.k), "forgotten once held");
-    let s = osis_engine::sync::Unit::thing(link.k);
-    assert_eq!((s.tid, w.store(1).holding(&s)), (link.k, Some(osis_engine::sync::Holding::Read)), "K synced read");
-    let on_k = w.engine(1).core.on_thing(&link.k).count();
+    assert!(w.engine(0).grants(&link.target).contains_key(&a1), "the join held at the sharer");
+    assert!(!w.node(1).node.redeeming(&actor(&link)), "forgotten once held");
+    let s = osis_engine::sync::Unit::thing(link.target);
+    assert_eq!((s.tid, w.store(1).holding(&s)), (link.target, Some(osis_engine::sync::Holding::Read)), "K synced read");
+    let on_k = w.engine(1).core.on_thing(&link.target).count();
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined: done");
     w.run();
-    assert_eq!(w.engine(1).core.on_thing(&link.k).count(), on_k, "no second join");
+    assert_eq!(w.engine(1).core.on_thing(&link.target).count(), on_k, "no second join");
     let ak = osis_base::Ak::new("t:reg.0").unwrap();
     w.write(0, |e| {
         let mut m = osis_engine::Mutation::new();
-        m.set(link.k, &ak, &osis_base::Value::Int(7)).unwrap();
+        m.set(link.target, &ak, &osis_base::Value::Int(7)).unwrap();
         e.commit(m).unwrap();
     });
     w.run();
-    assert_eq!(w.engine(1).get(&link.k, &ak).unwrap(), Some(osis_base::Value::Int(7)), "K synced after the link");
+    assert_eq!(w.engine(1).get(&link.target, &ak).unwrap(), Some(osis_base::Value::Int(7)), "K synced after the link");
 }
 
 // spec/links.md §2 (Kept peers: once its join is held a redeemer keeps the link's peers, not the
@@ -248,22 +219,23 @@ fn a_joined_links_peers_stay_dial_hints_while_it_follows_k() {
     let (mut w, link) = redeemed();
     w.expect_lost(1);
     let sharer = w.node(0).key.0;
-    assert!(!w.node(1).node.redeeming(&link.k), "joined, the link forgotten");
+    assert!(!w.node(1).node.redeeming(&actor(&link)), "joined, the link forgotten");
     let hinted = |w: &World| w.dials(1).why(&sharer).contains(&Why::Hint);
     assert!(hinted(&w), "the link's peer kept as a dial hint");
     w.power_off(1);
     w.power_on(1);
     w.run();
     assert!(hinted(&w), "kept across a restart");
-    w.write(0, |e| e.lower(&link.target, &osis_engine::flows::Lowering { actor: link.k.into(), new: None, retain: None })).unwrap();
+    let joiner = w.node(1).account.unwrap().actor;
+    w.write(0, |e| e.lower(&link.target, &osis_engine::flows::Lowering { actor: joiner, new: None, retain: None })).unwrap();
     w.run();
-    assert!(!w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(w.node(1).account.unwrap())), "node 1's account left K");
+    assert!(!w.engine(1).grants(&link.target).contains_key(&w.node(1).account.unwrap().actor), "node 1's account left");
     assert!(hinted(&w), "kept while its strong names the target");
     // the redeem's strongs, in the account's `holds.0`, go
-    let account = w.node(1).account.unwrap();
+    let account = w.node(1).account.unwrap().home;
     w.write(1, |e| {
         let mut m = osis_engine::Mutation::new();
-        for t in [link.target, link.k] {
+        for t in [link.target] {
             m.op(account, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(osis_base::Value::Strong(t)) })?;
         }
         e.commit(m)
@@ -294,7 +266,7 @@ fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer() {
     assert!(hinted(&w), "the pairer kept as a dial hint across the restart");
     w.heal();
     w.run();
-    let a = w.node(0).account.unwrap();
+    let a = w.node(0).account.unwrap().thing;
     let dial = osis_base::Ak::new("dial.0").unwrap();
     assert_eq!(w.engine(1).get(&a, &dial).unwrap(), w.engine(0).get(&a, &dial).unwrap(), "the account synced with the pairer");
     w.power_off(1);
@@ -319,7 +291,7 @@ fn a_held_locators_peers_stay_dial_hints() {
     let pairer = w.node(0).key.0;
     let j = w.pair(0);
     w.run();
-    let a = w.node(0).account.unwrap();
+    let a = w.node(0).account.unwrap().thing;
     assert!(!w.node(j).node.redeeming(&a), "the account held, the locator forgotten");
     let hinted = |w: &World| w.dials(j).why(&pairer).contains(&Why::Hint);
     assert!(hinted(&w), "the locator's peer kept as a dial hint");
@@ -344,61 +316,27 @@ fn a_paired_node_off_past_the_follow_time_still_enters_its_account() {
     w.advance(2 * osis_sync::types::FOLLOW_LINK_MS);
     w.power_on(j);
     w.run();
-    let a = w.node(0).account.unwrap();
+    let a = w.node(0).account.unwrap().thing;
     let e = w.engine(j);
     assert!(e.closure_holds(&a) && e.role_on(&a) == Some(Role::Admin), "the paired node entered its account");
 }
 
-// spec/sync-streams.md §4 (Fill order: an entry opening with a section it cannot open, holding a
-// part that counts missing, opens again as that part's thing gains a key),
-// spec/links.md §2 (Redeem: wait for K's grant on the target): accounts 1 and 2 join node
-// 0's link, so node 0 holds account 1's creation commit from a certificate copy (its keys only)
-// and shares K0 with two sources (its pulls fetch every body, none inline). Node 0 then redeems
-// node 1's link: the creation commit's blob under K1 opens before the target's secrets are held,
-// its section with the target's `created.0` sealed; once the secrets arrive it opens, the record
-// lets K1's grant on the target apply, and the join is written.
+// spec/links.md §2 (Redeem: at any node the link names that holds the target): node 0 makes T, which node 1 keeps in a
+// blind store, and a link to it naming node 1 beside itself; node 2 redeems it while it reaches node 1 only, and reads T.
 #[test]
-fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
-    let mut w = three_nodes();
-    let links: Vec<ShareLink> = (0..2).map(|i| {
-        let p = w.node(i).profile.unwrap();
-        w.make_link(i, p, Role::Read)
-    }).collect();
-    for j in [1, 2] {
-        w.redeem(j, &links[0]);
-        w.run();
-    }
-    assert_eq!(w.redeem(0, &links[1]), Waiting::Pending);
-    w.run();
-    let a0 = w.node(0).account.unwrap();
-    assert!(w.engine(0).grants(&links[1].target).contains_key(&osis_base::Actor::Thing(links[1].k)), "K1's grant on the target held at node 0");
-    assert!(w.engine(1).grants(&links[1].k).contains_key(&osis_base::Actor::Thing(a0)), "node 0's join held at node 1");
-}
-
-// spec/links.md §2 (Redeem: at any node holding K's unit), spec/sync-set.md §2 (the node's
-// role: its own things' effective role, through the actors on the way): node 0 makes T and a link
-// to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
-// `chat relay` and the shared node's `osis hold`), so it keeps K in a blind store; node 2 redeems while it reaches
-// node 1 only, and reads T.
-#[test]
-fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
-    use crate::harness::history::{Gives, world_of, value_ak};
-    use osis_crdt::{Op, PathOp};
+fn a_link_is_redeemed_at_a_node_keeping_its_target_unread() {
+    use crate::harness::history::{Gives, value_ak, world_of};
     use crate::harness::script::*;
-    use osis_engine::Mutation;
-    use osis_schema::core_types as ct;
     let mut w = world_of(0, 3, 3);
     crate::harness::play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
-    let link = w.make_link(0, t, Role::Read);
-    let a1 = w.node(1).account.unwrap();
-    w.told(0, link.k, a1, &grant(Role::Sync)).unwrap();
-    let root1 = w.engine(1).tid();
-    w.write(1, |e| {
-        let mut m = Mutation::new();
-        m.op(root1, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(osis_base::Value::Strong(link.k)) }).unwrap();
-        e.commit(m).unwrap();
-    });
+    let store = w.node(1).account.unwrap().actor;
+    let name = w.engine(1).names().into_iter().find(|x| x.0 == store).unwrap().1;
+    let mut peers = w.own_hints(0, t).unwrap();
+    peers.extend(osis_blob::link_peers(name, w.node(1).key.0, &w.net.items(1), &[]));
+    let home = w.node(0).account.unwrap().home;
+    let spec = osis_engine::flows::LinkSpec { target: t, role: Role::Read, until: None, peers, single_use: false };
+    let link = w.write(0, |e| e.create_link(&home, &spec)).unwrap().0;
     w.run();
     assert!(w.engine(1).get(&t, &value_ak()).unwrap().is_none(), "node 1 keeps T in a blind store");
     w.partition(0, 2);
@@ -409,21 +347,21 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), want, "node 2 reads T through node 1");
 }
 
-// spec/links.md §4 (Sharer's revoke: once the link's end date has come, after a complete pass of K's units), §2 (The
+// spec/links.md §4 (Sharer's revoke: once the link's end date has come, after a complete pass of the target's units), §2 (The
 // link has ended): with nothing else moving, node 0 ends its link at its end date (the memo clock's wake), and node 1,
 // the joiner, stays and holds the revoke. Node 2, redeeming it cut off from both, stops at that date by its own clock.
 #[test]
 fn a_link_ends_at_its_end_date() {
     let mut w = three_nodes();
-    let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.items(0), &[]);
+    let (p0, a0, a1) = (w.node(0).account.unwrap().profile, w.node(0).account.unwrap().home, w.node(1).account.unwrap().actor);
+    let peers = w.own_hints(0, p0).unwrap();
     let until = osis_base::Time(w.now().0 + 4 * 3_600_000);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: Some(until), peers, single_use: false };
     let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
-    let l = osis_crypto::KeyActor::from_seed(&link.seed).id();
+    let l = actor(&link);
     assert_eq!(w.redeem(1, &link), Waiting::Pending);
     w.run();
-    assert!(w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "joined");
+    assert!(w.engine(1).grants(&link.target).contains_key(&a1), "joined");
     assert!(w.now() < until && w.engine(0).held_links().unwrap().len() == 1, "not ended before its date");
     // (a run goes on past the hour)
     w.advance(until.0 - w.now().0 - 60_000);
@@ -431,23 +369,22 @@ fn a_link_ends_at_its_end_date() {
     w.partition(1, 2);
     assert_eq!(w.redeem(2, &link), Waiting::Pending);
     w.advance(50_000);
-    assert!(w.node(2).node.redeeming(&link.k), "still redeemed before its date");
+    assert!(w.node(2).node.redeeming(&actor(&link)), "still redeemed before its date");
     w.advance(10_000);
-    assert!(!w.node(2).node.redeeming(&link.k) && matches!(w.redeem(2, &link), Waiting::Never(_)));
+    assert!(!w.node(2).node.redeeming(&actor(&link)) && matches!(w.redeem(2, &link), Waiting::Never(_)));
     w.heal();
     w.run();
     assert!(w.engine(0).held_links().unwrap().is_empty(), "ended: the seed thing went");
     for i in [0, 1] {
-        assert!(w.engine(i).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node {i}: the joiner stays");
-        let tl = w.engine(i).core.timelines().get(&link.k).cloned().unwrap();
-        assert!(tl.edges_at(None).get(&osis_base::Actor::Key(l), &link.k).is_none(), "node {i}: L revoked");
+        assert!(w.engine(i).grants(&link.target).contains_key(&a1), "node {i}: the joiner stays");
+        assert!(!w.engine(i).grants(&link.target).contains_key(&l), "node {i}: L revoked");
     }
 }
 
 /// The race flipped by the sharer's revoke (spec/links.md §1 Single use, §4 Sharer's revoke;
 /// spec/validity.md §1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
 /// single-use link first, cut off from node 0; node 1 later, its join reaching node 0. Node 0
-/// owes the revoke but waits for a complete pass of K's unit, which waits for node 3 (a peer
+/// owes the revoke but waits for a complete pass of the target's unit, which waits for node 3 (a peer
 /// whose record holds it) up to `PASS_WAIT_MS`. Meanwhile node 1, cut off from node 0, hears node
 /// 2's join and loses by its view. At the wait's end node 0, holding node 1's join alone,
 /// ends the link by its duty (sync's `Life`): its list drops node 2's. Then every node but node 3
@@ -461,16 +398,15 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 
 fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     let mut w = three_nodes();
-    w.ears.log.raced = true;
-    // node 2 may be told stranded on K and the target (spec/sync-status.md §4) while node 0 is cut off; node 1
+    // node 2 may be told stranded on it and the target (spec/sync-status.md §4) while node 0 is cut off; node 1
     // loses both by its own view until the revoke, and node 2 by it
     w.expect_lost(1);
     w.expect_lost(2);
     w.expect_stranded(2);
     w.pair(0);
     w.run();
-    let (p0, a0, a1, a2) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap(), w.node(2).account.unwrap());
-    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.items(0), &[]);
+    let (p0, a0, a1, a2) = (w.node(0).account.unwrap().profile, w.node(0).account.unwrap().home, w.node(1).account.unwrap().actor, w.node(2).account.unwrap().actor);
+    let peers = w.own_hints(0, p0).unwrap();
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
     w.partition(1, 2);
     w.partition(0, 1);
@@ -479,14 +415,14 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     assert_eq!(w.engine(3).held_links().unwrap().len(), 1, "node 3 holds the link");
     w.power_off(3);
     w.redeem(2, &link);
-    while !w.engine(2).grants(&link.k).contains_key(&osis_base::Actor::Thing(a2)) && w.step_or_wake() {}
+    while !w.engine(2).grants(&link.target).contains_key(&a2) && w.step_or_wake() {}
     w.sever(0, 2);
-    assert!(!w.engine(0).grants(&link.k).contains_key(&osis_base::Actor::Thing(a2)), "node 2's join not at the sharer");
+    assert!(!w.engine(0).grants(&link.target).contains_key(&a2), "node 2's join not at the sharer");
     w.advance(1000);
     w.rejoin(0, 1);
     w.redeem(1, &link);
     w.advance(60_000);
-    assert!(w.engine(0).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1's join at the sharer");
+    assert!(w.engine(0).grants(&link.target).contains_key(&a1), "node 1's join at the sharer");
     assert_eq!(w.engine(0).held_links().unwrap().len(), 1, "node 0 waits for node 3 before it ends the link");
     w.partition(0, 1);
     w.rejoin(1, 2);
@@ -494,11 +430,11 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     // by node 1's grants the link's key left, so node 2 proves nothing there and the two do not meet over K: node 1 has
     // node 2's join by another way (issues/two-lacking-each-others-grants-do-not-meet.md)
     let e2 = w.engine(2);
-    let of_k = e2.commit_ids().into_iter().filter(|c| e2.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&link.k))).collect();
+    let of_k = e2.commit_ids().into_iter().filter(|c| e2.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&link.target))).collect();
     let shown = e2.shown(&of_k).unwrap();
     w.write(1, |e| e.take_shown(&shown)).unwrap();
     w.advance(60_000);
-    assert!(!w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1 lost by its view");
+    assert!(!w.engine(1).grants(&link.target).contains_key(&a1), "node 1 lost by its view");
     w.run();
     assert!(w.engine(0).held_links().unwrap().is_empty(), "node 0 ended it at the wait's end: the seed thing went");
     w.heal();
@@ -507,25 +443,25 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
 }
 
 // spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/keys.md §12 (Lost): the
-// flipped race's winner, which dropped K's keys and units, its grant void, kept the
+// flipped race's winner, which dropped the target's keys and units, its grant void, kept the
 // link's peers, so the revoke reaches it; it holds its grant, fetches what it dropped and
-// reads K again (`race_flipped`).
+// reads it again (`race_flipped`).
 #[test]
 fn a_single_use_race_flipped_by_the_sharer_reads_again() {
     let (mut w, link, a1, a2) = race_flipped();
     for i in [0, 1] {
-        let r = w.engine(i).grants(&link.k);
-        assert!(r.contains_key(&osis_base::Actor::Thing(a1)) && !r.contains_key(&osis_base::Actor::Thing(a2)), "node {i}: {r:?}");
+        let r = w.engine(i).grants(&link.target);
+        assert!(r.contains_key(&a1) && !r.contains_key(&a2), "node {i}: {r:?}");
     }
     let ak = osis_base::Ak::new("t:reg.0").unwrap();
     w.write(0, |e| {
         let mut m = osis_engine::Mutation::new();
-        m.set(link.k, &ak, &osis_base::Value::Int(7)).unwrap();
+        m.set(link.target, &ak, &osis_base::Value::Int(7)).unwrap();
         e.commit(m).unwrap();
     });
     w.run();
-    assert_eq!(w.engine(1).get(&link.k, &ak).unwrap(), Some(osis_base::Value::Int(7)), "the winner reads K");
-    assert_eq!(w.engine(2).get(&link.k, &ak).unwrap(), None, "the loser does not");
+    assert_eq!(w.engine(1).get(&link.target, &ak).unwrap(), Some(osis_base::Value::Int(7)), "the winner reads it");
+    assert_eq!(w.engine(2).get(&link.target, &ak).unwrap(), None, "the loser does not");
 }
 
 // spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's loser is told the
@@ -534,8 +470,8 @@ fn a_single_use_race_flipped_by_the_sharer_reads_again() {
 fn a_single_use_race_flipped_by_the_sharer_reaches_its_loser() {
     let (mut w, link, a1, a2) = race_flipped();
     w.advance(3_600_000);
-    assert!(w.engine(0).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)));
-    let r = w.engine(2).grants(&link.k);
-    assert!(!r.contains_key(&osis_base::Actor::Thing(a2)) && w.engine(2).role_on(&link.k).is_none(), "node 2: {r:?}");
+    assert!(w.engine(0).grants(&link.target).contains_key(&a1));
+    let r = w.engine(2).grants(&link.target);
+    assert!(!r.contains_key(&a2) && w.engine(2).role_on(&link.target).is_none(), "node 2: {r:?}");
 }
 

@@ -12,9 +12,9 @@
 
 ## 1. Connections
 - **Where to dial**: the `dial.0` entries of the things the node reads (spec/sync-set.md §1), the peers a link or locator names (spec/links.md §2 First contact, §5), configured addresses, and the nodes discovery finds (spec/sync-transport.md §4). They order the dials and never filter what is served.
-  - An entry, and a link's peer, gives a node name (§2) with a transport key and addresses. A configured address gives an address for the names known with its key.
+  - An entry, and a link's peer, gives a node name (§2) with a transport key and addresses. A configured address may be given with a name too; without one it gives an address for the names known with its key.
 - **Whom to dial**: a node dials these within `max_peers` (local policy), which counts only the transport keys it dialed that share something with it. It never dials its own key. It dials a name whose actor it does not know, one it redeems a link or locator at, and one where an actor of its own is to be shown (§2 Whom to show) and is on no connection to that name yet.
-- **Keep or close**: the dialer closes a connection that shares nothing: no unit but by Answering alone (§4), nothing either side sent still unanswered, no other message come between a Ping it sent after that and the Pong, and no link or locator being redeemed that names the peer. A listener closes none for sharing nothing.
+- **Keep or close**: the dialer closes a connection that shares nothing: no unit but by Answering alone (§4), nothing either side sent still unanswered, no other message come between a Ping it sent after that and the Pong, and no link or locator being redeemed that names the peer. It closes one on which it showed a link's L once it redeems that link no more. A listener closes none for sharing nothing.
 - **Redial**: a node dials again no sooner than `REDIAL_MS` (local policy) after its last dial of that peer, and one that shared nothing only after a change that could make it share something. A new address, or a link starting to be redeemed, dials at once. It tries every address it knows of a peer in turn, and no peer due waits for ever behind others. **Dial timeout**: a dial not up within `DIAL_TIMEOUT_MS` (local policy) has failed.
 - **One connection per pair**: two connections are of one pair where this side shows the same actor on both and the peer the same actor under the same node name, its proof standing on both, or both found the same record (§5). So nobody closes a connection by claiming its actor. A node may so hold several connections to one node, each with other actors. One stays, the same at both ends:
   1. where one side dialed both, the one it dialed later;
@@ -47,7 +47,7 @@
 ## 4. The shared set
 A unit is **shared** on a connection while both sides name it in fitting classes. Each side computes this from the two sides' statements alone; a request naming any other unit is answered as for one not held.
 
-- **Of a side**: a thing T is of this node's side on a connection where T's grants name an actor of that side; or, where the node wants T or reads it by the public's grant alone, where that side has a role on a thing the node holds that names T by a strong, or T is the target of a link or locator redeemed as an actor of that side.
+- **Of a side**: a thing T is of this node's side on a connection where T's grants name an actor of that side; or, where the node wants T or the public reads it, where that side has a role on a thing the node holds that names T by a strong, or T is the target of a link or locator redeemed as an actor of that side.
 - **Naming**: of the things of its side, and no others, what a side names to a peer, and as which **class**:
 
   | class | units | to whom |

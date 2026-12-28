@@ -86,7 +86,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
     // T's kept unit: node 1 keeps T in a blind store, and its readers hold it to serve node 1
     let u = osis_blob::Unit::kept(s).name();
-    let k = w.engine(i).identity().signer();
+    let k = w.engine(i).identity().signer().unwrap();
     let asks = [
         Msg::Delete { id: 3, unit: u, items: vec![osis_blob::DeleteItem { blob, salt: None, by: k.by().clone(), sigs: k.sign(osis_crypto::Domain::Delete, &[7; 32], &mut osis_crypto::SeededRng::from_u64(7)).unwrap() }] },
         Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![blob])] },

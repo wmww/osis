@@ -48,7 +48,7 @@ fn configured() -> World {
 
 fn dialing(mut w: World) -> World {
     let a = w.address(2);
-    w.configure(0, |c| c.dial = vec![a]);
+    w.configure(0, |c| c.dial = vec![(None, a)]);
     w
 }
 
@@ -66,6 +66,24 @@ fn a_configured_address_is_dialed_and_closes_sharing_nothing() {
     assert_eq!(w.dials(0).state(&(w.node(2).key.0, None)), Some(State::Idle));
     w.advance(10 * REDIAL_MS);
     assert_eq!(dials_to(&w, 0, 2), 1, "quiet: dialed again only after a change");
+}
+
+// spec/sync-opens.md §1 (where to dial): a configured address given with a name is looked for by it, though nothing else
+// names the key; whom it shows is known where a thing held here names that actor, as its proof stands there alone.
+#[test]
+fn a_configured_name_is_looked_for_at_its_address() {
+    let mut w = two_nodes();
+    let (_, name) = w.engine(1).names()[0];
+    let a = w.address(1);
+    w.configure(0, |c| c.dial = vec![(Some(name), a)]);
+    w.run();
+    assert_eq!(ups_to(&w, 0, 1), 1);
+    assert_eq!(w.dials(0).state(&(w.node(1).key.0, Some(name))), Some(State::Idle));
+    assert_eq!(w.node(0).node.shown_by(&name), None, "a stranger");
+    let mut w = contacts();
+    let f = w.node(1).account.unwrap().actor;
+    let name = w.engine(1).names().into_iter().find(|x| x.0 == f).unwrap().1;
+    assert_eq!(w.node(0).node.shown_by(&name), Some(f));
 }
 
 // spec/sync-opens.md §1 (Redial: a quiet peer at once after a link or locator it starts
@@ -117,7 +135,7 @@ fn a_redemption_outlives_the_dial_it_found_under_way() {
 fn a_node_never_dials_its_own_key() {
     let mut w = two_nodes();
     let own = w.address(0);
-    w.configure(0, |c| c.dial = vec![own]);
+    w.configure(0, |c| c.dial = vec![(None, own)]);
     w.discover(0, 0);
     w.run();
     assert_eq!(dials_to(&w, 0, 0), 0);
@@ -229,7 +247,7 @@ fn a_failed_dial_waits_one_pause() {
         w.advance(1);
         assert_eq!(dials_to(&w, 0, 2), 2, "jump {jump}: dialed again on time");
         let moved = Address { url: format!("{} 192.0.2.7:9", w.address(2).url), key: w.node(2).key.0 };
-        w.configure(0, |c| c.dial = vec![moved]);
+        w.configure(0, |c| c.dial = vec![(None, moved)]);
         w.flush();
         assert_eq!(dials_to(&w, 0, 2), 3, "a new address: dialed at once");
         w.power_on(2);
@@ -451,7 +469,7 @@ fn candidates_dial_by_priority() {
     let mut d = Dials::default();
     let mut t = Table::default();
     d.offer(Why::Discovered, None, addr(1), T0);
-    d.configure(&[addr(2)], T0);
+    d.configure(&[(None, addr(2))], T0);
     t.set(SID, vec![addr(3)]);
     d.settle_peers(&mut t, T0);
     let order: Vec<[u8; 32]> = d.dial(T0, MAX_PEERS).into_iter().map(|(_, a)| a.key).collect();
@@ -615,7 +633,7 @@ fn a_name_met_is_dialed_by_none_of_its_keys() {
 fn an_address_with_no_name_serves_the_names_known() {
     let mut d = Dials::default();
     let (bare, other) = (addr(1), addr(2));
-    d.configure(std::slice::from_ref(&bare), T0);
+    d.configure(&[(None, bare.clone())], T0);
     assert_eq!(d.dial(T0, MAX_PEERS), [], "nobody to look for");
     d.hint(&[named(&other)], T0);
     let dials = d.dial(T0, MAX_PEERS);
@@ -897,7 +915,7 @@ fn a_failed_address_gives_way_to_the_next() {
     let configured = Address { url: "quic://10.0.0.2:4040".into(), key: stale.key };
     t.set(SID, vec![stale.clone()]);
     d.settle_peers(&mut t, T0);
-    d.configure(std::slice::from_ref(&configured), T0);
+    d.configure(&[(None, configured.clone())], T0);
     let urls = |v: Vec<(ConnId, Address)>| v.into_iter().map(|(c, a)| (c, a.url)).collect::<Vec<_>>();
     let first = urls(d.dial(T0, MAX_PEERS));
     assert_eq!(first.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), [stale.url.as_str()]);
@@ -928,7 +946,7 @@ fn dead_addresses_take_turns_at_the_redial_pace() {
     }
     d.settle_peers(&mut t, T0);
     d.hint(&[named(&hint)], T0);
-    d.configure(std::slice::from_ref(&configured), T0);
+    d.configure(&[(None, configured.clone())], T0);
     let mut turns = Vec::new();
     let mut now = T0;
     for _ in 0..2 {

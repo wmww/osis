@@ -301,8 +301,9 @@ pub const MAX_PEERS: usize = 32;
 pub struct SyncConfig {
     /// This node's dialable key, as its transport listens with it.
     pub key: Option<NodeKey>,
-    /// Configured dial candidates (spec/sync-opens.md §1): never a filter, never stored as data.
-    pub dial: Vec<Address>,
+    /// Configured dial candidates (spec/sync-opens.md §1), each with the name to look for there where it was given with one:
+    /// never a filter, never stored as data.
+    pub dial: Vec<(Option<crate::opens::Name>, Address)>,
     /// `max_peers` (spec/sync-opens.md §1): this node dials while fewer connections than this
     /// that it dialed share something with it or are being dialed (`MAX_PEERS` by default).
     pub max_peers: usize,

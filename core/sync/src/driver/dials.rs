@@ -3,8 +3,8 @@
 //!
 //! A **candidate** is a transport key with a node name to look for there (spec/sync-opens.md §2 Node name), and the
 //! reasons it is one (`Why`), each with the address it gives: the dial peers of a unit this node syncs
-//! (`Engine::dial_peers`) and redeem's hints (`Redemptions::dial_hints`). A configured address and a discovered node give
-//! an address and no name: they serve the names known with their key, and where there are none are a candidate of their
+//! (`Engine::dial_peers`), redeem's hints (`Redemptions::dial_hints`) and configured addresses. A discovered node, and a
+//! configured address given alone, have no name: they serve the names known with their key, and where there are none are a candidate of their
 //! own, at which every name known is looked for. Reasons are priorities, never a filter on what opens: they order the
 //! dials, nothing else.
 //!
@@ -278,7 +278,7 @@ pub struct Dials {
     quiet: BTreeSet<Id>,
     /// Each unit's dial peers as last applied.
     by_sync: BTreeMap<Unit, Arc<Vec<DialHint>>>,
-    configured: Vec<Address>,
+    configured: Vec<(Option<Name>, Address)>,
     hinted: Vec<DialHint>,
     discovered: VecDeque<[u8; 32]>,
     next_conn: u64,
@@ -404,13 +404,12 @@ impl Dials {
     }
 
     /// The configured addresses are now `addrs`.
-    pub fn configure(&mut self, addrs: &[Address], now: Mono) {
+    pub fn configure(&mut self, addrs: &[(Option<Name>, Address)], now: Mono) {
         if self.configured == addrs {
             return;
         }
         let old = std::mem::replace(&mut self.configured, addrs.to_vec());
-        let bare = |v: &[Address]| v.iter().map(|a| (None, a.clone())).collect();
-        self.readdress(Why::Configured, bare(&old), bare(addrs), now);
+        self.readdress(Why::Configured, old.into_iter().collect(), addrs.iter().cloned().collect(), now);
     }
 
     /// Redeem's dial hints are now `hints`.
@@ -691,12 +690,10 @@ impl Dials {
         self.conns.get(&conn).map(|x| x.1.clone())
     }
 
-    /// Tests only: why `id` is a candidate.
+    /// Tests only: why transport key `key` is dialed, whatever the name.
     #[doc(hidden)]
-    pub fn why(&self, id: &Id) -> Vec<Why> {
-        let mut out: Vec<Why> = self.cands.get(id).into_iter().flat_map(|c| c.why.iter().map(|x| x.0)).collect();
-        out.dedup();
-        out
+    pub fn why(&self, key: &[u8; 32]) -> BTreeSet<Why> {
+        self.at_key(key).iter().filter_map(|id| self.cands.get(id)).flat_map(|c| c.why.iter().map(|x| x.0)).collect()
     }
 
     /// Tests only: candidates kept, and the work counted so far.

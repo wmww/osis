@@ -11,7 +11,7 @@ use osis_schema::core_types as ct;
 
 /// Node `i` makes a thing of its account, holding `v`, held from home.
 fn make(w: &mut World, i: usize, v: &str) -> Tid {
-    let a = w.node(i).account.unwrap().actor;
+    let a = w.node(i).account.unwrap();
     w.write(i, |e| {
         let mut m = Mutation::new();
         let t = m.create(e.thing_record(a.actor, None));

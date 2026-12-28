@@ -1,7 +1,7 @@
 //! Holding across nodes (spec/sync-set.md §1-§3): what a strong and a role each do once sync carries them. Each on a
 //! fixture copy; the closure's own rules are engine `closure::`.
 
-use crate::harness::{World, contacts, grant, fixture_with, siblings};
+use crate::harness::{World, actor_of, contacts, grant, fixture_with, siblings};
 use osis_base::{Ak, Role, Tid, Value};
 use osis_crdt::{Op, PathOp};
 use osis_engine::Mutation;
@@ -12,32 +12,30 @@ fn ak() -> Ak {
     Ak::new("x:v.0").unwrap()
 }
 
-/// A thing node `i` mints with admin `admin` (its account when `None`), held there, value `v`.
-fn make(w: &mut World, i: usize, admin: Option<Tid>, v: &str) -> Tid {
+/// A thing node `i` mints with the actor of `of` as admin (its account's when `None`), held from home, value `v`.
+fn make(w: &mut World, i: usize, of: Option<Tid>, v: &str) -> Tid {
+    let home = w.node(i).account.unwrap().home;
+    make_from(w, i, of, home, v)
+}
+
+fn make_from(w: &mut World, i: usize, of: Option<Tid>, from: Tid, v: &str) -> Tid {
     let v = v.to_owned();
-    let d = w.node(i).account.unwrap();
+    let admin = of.map_or(w.node(i).account.unwrap().actor, |t| actor_of(w, i, t));
     w.write(i, |e| {
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(admin.unwrap_or(d), None));
+        let t = m.create(e.thing_record(admin, None));
         m.set(t, &ak(), &Value::Str(v)).unwrap();
-        m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
+        m.op(from, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
         e.commit(m).unwrap();
         t
     })
 }
 
-/// `make`, minted an actor: things may be minted with it as admin.
-fn make_actor(w: &mut World, i: usize, admin: Option<Tid>, v: &str) -> Tid {
-    let v = v.to_owned();
-    let d = w.node(i).account.unwrap();
-    w.write(i, |e| {
-        let mut m = Mutation::new();
-        let t = m.create_actor(e.thing_record(admin.unwrap_or(d), None));
-        m.set(t, &ak(), &Value::Str(v)).unwrap();
-        m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap();
-        t
-    })
+/// `make`, with an actor: things may be minted for it.
+fn make_actor(w: &mut World, i: usize, of: Option<Tid>, v: &str) -> Tid {
+    let t = make(w, i, of, v);
+    actor_of(w, i, t);
+    t
 }
 
 /// Node 0 makes T (`make`) and grants node 1's account (Bob) read on it; run. Built once per
@@ -46,7 +44,7 @@ fn granted() -> (World, (Tid, Tid)) {
     fixture_with("holding granted", || {
         let mut w = contacts();
         let t = make(&mut w, 0, None, "hi");
-        let bob = w.node(1).account.unwrap();
+        let bob = w.node(1).account.unwrap().actor;
         w.told(0, t, bob, &grant(Role::Read)).unwrap();
         w.run();
         (w, (t, bob))
@@ -58,7 +56,7 @@ fn granted() -> (World, (Tid, Tid)) {
 fn alice_reads_t0() -> (World, (Tid, Tid, Tid)) {
     fixture_with("holding alice reads t0", || {
         let mut w = siblings();
-        let (alice, bob) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
+        let (alice, bob) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
         let t0 = make_actor(&mut w, 1, None, "t0");
         w.told(1, t0, alice, &grant(Role::Read)).unwrap();
         strong(&mut w, 0, None, t0, true);
@@ -70,7 +68,7 @@ fn alice_reads_t0() -> (World, (Tid, Tid, Tid)) {
 /// Node `i` adds (`on`) or removes a strong from `from` (its account when `None`) to `t`;
 /// the write's NotHeld strongs.
 fn strong(w: &mut World, i: usize, from: Option<Tid>, t: Tid, on: bool) {
-    let from = from.unwrap_or_else(|| w.node(i).account.unwrap());
+    let from = from.unwrap_or_else(|| w.node(i).account.unwrap().home);
     w.write(i, |e| {
         let mut m = Mutation::new();
         let v = Value::Strong(t);
@@ -79,9 +77,10 @@ fn strong(w: &mut World, i: usize, from: Option<Tid>, t: Tid, on: bool) {
     });
 }
 
-/// Node `i` lowers `actor`'s record grant on `t` to `to` (revokes it at `None`), leaving `t`
+/// Node `i` lowers the record grant of `of`'s actor on `t` to `to` (revokes it at `None`), leaving `t`
 /// adminless if so.
-fn lower_record_grant(w: &mut World, i: usize, t: Tid, actor: Tid, to: Option<Role>) {
+fn lower_record_grant(w: &mut World, i: usize, t: Tid, of: Tid, to: Option<Role>) {
+    let actor = actor_of(w, i, of);
     w.write(i, |e| e.leaving_adminless(|e| e.lower(&t, &osis_engine::flows::Lowering { actor: actor.into(), new: to.map(grant), retain: None }))).unwrap();
 }
 
@@ -91,7 +90,7 @@ fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 
 /// How node `i` syncs `t`, by any unit.
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
-    let h = w.store(i).syncs().into_iter().filter(|(s, _)| s.tid == *t && s.kind != osis_engine::sync::UnitKind::Permissions).map(|x| x.1);
+    let h = w.store(i).syncs().into_iter().filter(|(s, _)| s.tid == *t && s.kind != osis_engine::sync::UnitKind::Keys).map(|x| x.1);
     h.max_by_key(|h| *h == Holding::Read)
 }
 
@@ -130,7 +129,7 @@ fn t0_holding_t1(w: &mut World, of_t0: bool) -> (Tid, Tid, Tid) {
     let t0 = if of_t0 { make_actor(w, 0, None, "v1") } else { make(w, 0, None, "v1") };
     let t1 = make(w, 0, of_t0.then_some(t0), "v2");
     strong(w, 0, Some(t0), t1, true);
-    (t0, t1, w.node(1).account.unwrap())
+    (t0, t1, w.node(1).account.unwrap().actor)
 }
 
 // spec/sync-judgement.md §6 (Lowered to sync): Alice,
@@ -172,8 +171,8 @@ fn a_self_revoke_made_cut_off_reaches_the_reader_once_back() {
     w.heal();
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
-    let grants: Vec<osis_base::Actor> = w.engine(1).grants(&t1).into_keys().collect();
-    assert_eq!(grants, vec![osis_base::Actor::from(bob)], "Bob holds the revoke");
+    let grants: Vec<Tid> = w.engine(1).grants(&t1).into_keys().collect();
+    assert_eq!(grants, vec![bob], "Bob holds the revoke");
 }
 
 /// Bob's node 2 mints T2 with admin T0 (`make_in`, "t2"), grants `alice` sync on it (T2 stays
@@ -193,7 +192,7 @@ fn unlinked_t2(w: &mut World, t0: Tid, alice: Tid) -> Tid {
 fn a_reader_revoked_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_it_no_more() {
     let mut w = siblings();
     w.expect_lost(0);
-    let alice = w.node(0).account.unwrap();
+    let alice = w.node(0).account.unwrap().actor;
     let t0 = make_actor(&mut w, 2, None, "t0");
     w.told(2, t0, alice, &grant(Role::Read)).unwrap();
     w.run();
@@ -209,37 +208,17 @@ fn a_reader_revoked_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_i
     assert_eq!(value(&mut w, 0, &t1), None, "Alice reads T1 no more");
 }
 
-/// A thing node `i` mints with admin `admin`, held from `admin` alone, value `v`.
-fn make_in(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
-    let v = v.to_owned();
-    w.write(i, |e| {
-        let mut m = Mutation::new();
-        let t = m.create(e.thing_record(admin, None));
-        m.set(t, &ak(), &Value::Str(v)).unwrap();
-        m.op(admin, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap();
-        t
-    })
-}
-
-/// `make_in`, minted an actor: things may be minted with it as admin.
-fn make_in_actor(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
-    let v = v.to_owned();
-    w.write(i, |e| {
-        let mut m = Mutation::new();
-        let t = m.create_actor(e.thing_record(admin, None));
-        m.set(t, &ak(), &Value::Str(v)).unwrap();
-        m.op(admin, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap();
-        t
-    })
+/// A thing node `i` mints for the actor of `of`, held from `of` alone, value `v`.
+fn make_in(w: &mut World, i: usize, of: Tid, v: &str) -> Tid {
+    make_from(w, i, Some(of), of, v)
 }
 
 /// A thing node 1 mints with admin `admin`, held from its account alone, value `v`, beside
 /// `also` written on `x` in the same commit: the thing and the commit.
 fn make_beside(w: &mut World, admin: Tid, v: &str, x: Tid, by: osis_base::PurgeBy) -> (Tid, osis_base::CommitId) {
     let v = v.to_owned();
-    let d = w.node(1).account.unwrap();
+    let d = w.node(1).account.unwrap().home;
+    let admin = actor_of(w, 1, admin);
     w.write(1, |e| {
         let mut m = Mutation::new();
         let y = m.create(e.thing_record(admin, None));
@@ -260,7 +239,7 @@ fn make_beside(w: &mut World, admin: Tid, v: &str, x: Tid, by: osis_base::PurgeB
 #[test]
 fn a_section_of_a_thing_not_held_stays_sealed() {
     let mut w = contacts();
-    let alice = w.node(0).account.unwrap();
+    let alice = w.node(0).account.unwrap().actor;
     let t0 = make_actor(&mut w, 1, None, "t0");
     let x = make_in(&mut w, 1, t0, "x");
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
@@ -293,7 +272,7 @@ fn a_section_of_a_thing_not_held_stays_sealed() {
 fn a_thing_made_beside_its_strong_opens_once_held() {
     for held_first in [true, false] {
         let mut w = contacts();
-        let alice = w.node(0).account.unwrap();
+        let alice = w.node(0).account.unwrap().actor;
         let t0 = make_actor(&mut w, 1, None, "t0");
         w.told(1, t0, alice, &grant(Role::Read)).unwrap();
         if held_first {
@@ -326,7 +305,7 @@ fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it() {
     let (mut w, t, s) = crate::harness::history::three(crate::harness::history::Gives::Writes, 2);
     // node 1 keeps T in a blind store: its kept unit carries T's readable closure
     let s = Unit::kept(s);
-    w.write(0, |e| e.set_actor(&t, true)).unwrap();
+    actor_of(&mut w, 0, t);
     let x = make_in(&mut w, 0, t, "x");
     let y = make_in(&mut w, 0, t, "y");
     w.run();
@@ -414,7 +393,7 @@ fn later_reader_reads_nothing(to: Option<Role>) {
     for i in 0..3 {
         w.expect_lost(i);
     }
-    let alice = w.node(0).account.unwrap();
+    let alice = w.node(0).account.unwrap().actor;
     let t0 = make_actor(&mut w, 1, None, "t0");
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
     w.run();
@@ -444,7 +423,7 @@ fn a_mint_admins_later_reader_reads_nothing_once_its_record_grant_goes() {
 fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     let mut w = contacts();
     w.expect_lost(1);
-    let alice = w.node(0).account.unwrap();
+    let alice = w.node(0).account.unwrap().actor;
     let t0 = make_actor(&mut w, 1, None, "t0");
     w.told(1, t0, alice, &grant(Role::Sync)).unwrap();
     strong(&mut w, 0, None, t0, true);
@@ -472,7 +451,7 @@ fn record_chain_of_three(key1: bool) -> (World, Tid, Tid, Tid) {
 /// `record_chain_of_three`, built.
 fn record_chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
     let (mut w, (_, bob, t0)) = alice_reads_t0();
-    let t1 = make_in_actor(&mut w, 1, t0, "t1");
+    let t1 = make_in(&mut w, 1, t0, "t1");
     if key1 {
         w.told(1, t1, bob, &grant(Role::Admin)).unwrap();
     }
@@ -560,14 +539,14 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
 #[test]
 fn an_own_write_before_a_dropped_strong_reaches_its_peer() {
     let mut w = contacts();
-    let alice = w.node(0).account.unwrap();
+    let alice = w.node(0).account.unwrap().actor;
     let t = make(&mut w, 1, None, "bob");
     w.told(1, t, alice, &grant(Role::Write)).unwrap();
     strong(&mut w, 0, None, t, true);
     w.run();
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "Alice reads T");
     // both before the node sends anything
-    let a0 = alice;
+    let a0 = w.node(0).account.unwrap().home;
     w.write(0, |e| {
         let mut m = Mutation::new();
         m.set(t, &ak(), &Value::Str("alice".into())).unwrap();
@@ -581,74 +560,6 @@ fn an_own_write_before_a_dropped_strong_reaches_its_peer() {
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("alice".into())), "Bob holds Alice's write");
 }
 
-// spec/sync-set.md §2 Wanted: Bob makes T0, an actor, with T1 in it (its keys T0's), and gives Alice's account write
-// on T0, which she holds no strong to; she makes T2 and writes T2 -> T1. She reads T1 by T0 alone, so wants T0: its
-// role commits and keys come, and none of its content; once she lets T1 go, T0 goes too, its keys with it.
-#[test]
-fn a_thing_read_through_an_actor_not_held_is_read() {
-    use crate::harness::script::*;
-    let mut w = contacts();
-    crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0)]);
-    let (t0, alice) = (w.history.things[0].0, w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t0, alice, &grant(Role::Write))).unwrap();
-    crate::harness::play(&mut w, &[New(1), Strong(1, Some(2), 1), Run]);
-    let (t1, t2) = (w.history.things[1].0, w.history.things[2].0);
-    let bobs = crate::harness::history::reads(w.engine(0), &t1).value;
-    assert!(bobs.is_some(), "Bob reads T1");
-    assert_eq!(crate::harness::history::reads(w.engine(1), &t1).value, bobs, "Alice reads T1");
-    assert!(w.engine(1).wants(&t0) && !w.engine(1).closure_holds(&t0));
-    assert!(crate::harness::history::reads(w.engine(1), &t0).value.is_none(), "nothing of T0's content");
-    // T0's key moves on: so does what she reads
-    crate::harness::play(&mut w, &[Rotate(0, 0)]);
-    w.set_value(0, t1, "later").unwrap();
-    w.run();
-    let bobs = crate::harness::history::reads(w.engine(0), &t1).value;
-    assert_eq!(crate::harness::history::reads(w.engine(1), &t1).value, bobs);
-    strong(&mut w, 1, Some(t2), t1, false);
-    w.run();
-    assert!(!w.engine(1).wants(&t0) && !w.engine(1).keyed_things().contains(&t0), "let go with T1");
-}
-
-// Bob grants Alice read on T0 and sync on T1 (T0 its mint admin) and tells her; she keeps T0 by a
-// weak: she reads T1 through T0, holding of T0 its role commits alone (spec/sync-set.md §2 Wanted). Away while Bob's node 2 revokes her from T0 and node 1 then
-// grants another actor read there (T0's records grow, so its record blob is logged anew). Back,
-// she is served T0's unit up to her revoke and judges it.
-#[test]
-fn a_stub_actor_away_judges_its_revoke_once_back() {
-    let mut w = siblings();
-    w.expect_lost(0);
-    let t0 = make_actor(&mut w, 1, None, "v1");
-    let t1 = make(&mut w, 1, Some(t0), "v2");
-    strong(&mut w, 1, Some(t0), t1, true);
-    let alice = w.node(0).account.unwrap();
-    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
-    w.told(1, t1, alice, &grant(Role::Sync)).unwrap();
-    strong(&mut w, 0, None, t1, true);
-    w.run();
-    // she keeps T0 by a weak alone
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.op(alice, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Weak(t0)) }).unwrap();
-        m.op(alice, &ct::HOLDS, PathOp { path: vec![], op: Op::Remove(Value::Strong(t0)) }).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.run();
-    assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("v2".into())), "Alice reads T1 through T0");
-    assert_eq!(holding(&mut w, 0, &t0), Some(Holding::Wanted), "of T0 what it gives her alone");
-    w.partition(0, 1);
-    w.partition(0, 2);
-    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
-    w.flush();
-    let k = make(&mut w, 1, None, "k");
-    w.told(1, t0, k, &grant(Role::Read)).unwrap();
-    w.flush();
-    w.heal();
-    w.run();
-    assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
-    assert_eq!(value(&mut w, 0, &t1), None, "Alice reads T1 no more");
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept), "she keeps T1 in a blind store");
-}
-
 // spec/sync-opens.md §6 Telling: as above, Alice away meanwhile, and node 1 revoking K after. Back, she judges her
 // revoke though another rotation followed it.
 #[test]
@@ -656,8 +567,9 @@ fn a_reader_away_judges_its_revoke_past_a_later_rotation() {
     let mut w = siblings();
     w.expect_lost(0);
     let t0 = make(&mut w, 1, None, "v1");
-    let alice = w.node(0).account.unwrap();
+    let alice = w.node(0).account.unwrap().actor;
     let k = make(&mut w, 1, None, "k");
+    let k = actor_of(&mut w, 1, k);
     for h in [alice, k] {
         w.told(1, t0, h, &grant(Role::Read)).unwrap();
     }

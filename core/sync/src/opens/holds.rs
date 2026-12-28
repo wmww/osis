@@ -247,8 +247,7 @@ fn naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
     let engine = &*cx.engine;
     let of = |class| {
         let tids = |x: Vec<Unit>| x.into_iter().map(|u| u.tid).collect::<BTreeSet<Tid>>();
-        let public = || engine.public_reads(&s.tid) && engine.node_role(&s.tid).is_none();
-        let wanted_as = if class == SourceClass::Wanted || public() { engine.wanted_for(&s.tid) } else { BTreeSet::new() };
+        let wanted_as = if class == SourceClass::Wanted || engine.public_reads(&s.tid) { engine.wanted_for(&s.tid) } else { BTreeSet::new() };
         let (names, behind) = engine.keys_of(&s.tid);
         Naming { class, to: engine.served(&s.tid), names: tids(names), behind: tids(behind), wanted_as }
     };

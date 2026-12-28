@@ -133,7 +133,7 @@ impl Facts {
             let to: Roles = self.grants(x).into_iter().filter_map(|(a, (_, r))| Some((By::Tid(a), r?))).collect();
             let names: BTreeSet<Tid> = self.grants(x).into_keys().filter(|a| !a.is_public()).collect();
             let of = |class| {
-                let public = !names.iter().any(|a| acts.contains_key(a) && to.contains_key(&By::Tid(*a)));
+                let public = class == SourceClass::Wanted || to.contains_key(&By::Tid(Tid::PUBLIC));
                 let behind = self.own.get(x).filter(|_| class == SourceClass::Reader).into_iter().copied().collect();
                 Naming { class, to: to.clone(), names: names.clone(), behind, wanted_as: if public { me.clone() } else { BTreeSet::new() } }
             };

@@ -205,6 +205,8 @@ struct Conn {
     /// whether one stands.
     own: Option<Tid>,
     signed: Option<SignedBy>,
+    /// `own` is the actor of a link redeemed at this peer.
+    link: bool,
     peer: Option<(Tid, Name)>,
     claims: Vec<Claim>,
     stands: bool,
@@ -575,10 +577,20 @@ impl Opens {
         }
     }
 
+    /// The actor found at `name`, where this node dialed it and a proof of it stood.
+    pub fn found_by(&self, name: &Name) -> Option<Tid> {
+        self.met.get(name).copied()
+    }
+
     /// Whom this node showed on `conn`, and the name its peer goes by.
     pub fn shown_on(&self, conn: ConnId) -> Option<(Tid, Name)> {
         let c = self.conns.get(&conn)?;
         Some((c.own?, c.peer?.1))
+    }
+
+    /// The link's actor this node showed on `conn`, if that is whom it showed.
+    pub fn link_shown(&self, conn: ConnId) -> Option<Tid> {
+        self.conns.get(&conn).filter(|c| c.link)?.own
     }
 
     /// Whether the source at `src`, sharing S, counts there (spec/sync-opens.md §4 Answering): nothing waits for one that
@@ -771,6 +783,7 @@ impl Opens {
             bind,
             own: None,
             signed: None,
+            link: false,
             peer,
             claims: Vec::new(),
             stands: false,
@@ -864,6 +877,9 @@ impl Opens {
         let pick = asked.or_else(|| if stands { ctx.holds.meets_as(&peer).into_iter().find(|a| !on.contains(a)).map(|a| (a, false)) } else { None });
         match pick {
             Some((own, link)) if self.show_as(ctx, conn, own) => {
+                if let Some(c) = self.conns.get_mut(&conn) {
+                    c.link = link;
+                }
                 moved.push(Moved::Showed(conn, name));
                 self.look(ctx, conn, moved);
                 if waits && !link && stands {

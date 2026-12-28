@@ -212,38 +212,3 @@ fn a_node_back_after_several_successions_acts_again() {
         assert_eq!(value(&mut w, from, t).as_deref(), Some("back"), "with node {from} up");
     }
 }
-
-#[test]
-fn zz_probe_alone() {
-    let mut w = World::new(0);
-    w.add_node();
-    w.run();
-    w.engine(0).check_index();
-    mint(&mut w, 0);
-    w.engine(0).check_index();
-}
-
-#[test]
-fn zz_probe_succession() {
-    let (mut w, _t) = outsider();
-    w.power_off(1);
-    w.power_off(2);
-    let (a, gone) = (w.node(0).account.unwrap().thing, w.engine(1).tid());
-    let before: std::collections::BTreeSet<_> = w.engine(0).commit_ids().into_iter().collect();
-    revoke(&mut w, 0, a, gone);
-    for c in w.engine(0).commit_ids().into_iter().filter(|c| !before.contains(c)).collect::<Vec<_>>() {
-        eprintln!("DBG made {c:?} {}", w.describe_commit(&c));
-    }
-    w.power_on(2);
-    for _ in 0..60 {
-        w.step();
-        for (c, r) in w.engine(2).pending() {
-            eprintln!("DBG pends {c:?} {r:?}");
-        }
-    }
-    let f = w.node(0).account.unwrap().actor;
-    for c in w.engine(2).commit_ids().into_iter().filter(|c| !before.contains(c)).collect::<Vec<_>>() {
-        eprintln!("DBG has {}", w.describe_commit(&c));
-    }
-    eprintln!("DBG held by 2: {:?}", w.store(2).entries(&osis_blob::Unit::keys(f)).unwrap().len());
-}

@@ -709,10 +709,10 @@ impl World {
     /// Node `i`'s read link to `target` as the product's `make_link` makes it (spec/wire.md §10:
     /// the node's dialable key and where it is reached, as first-contact hints).
     pub fn make_link(&mut self, i: usize, target: Tid, role: osis_base::Role) -> osis_blob::ShareLink {
-        let me = self.node(i).account.expect("an account").actor;
+        let home = self.node(i).account.expect("an account").home;
         let peers = self.own_hints(i, target).expect("node i writes the target");
         let spec = osis_engine::flows::LinkSpec { target, role, until: None, peers, single_use: false };
-        self.write(i, |e| e.create_link(&me, &spec)).expect("a link").0
+        self.write(i, |e| e.create_link(&home, &spec)).expect("a link").0
     }
 
     /// Where node `i` is found as whom it writes `t`, as a link names it.
