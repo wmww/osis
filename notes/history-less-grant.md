@@ -16,7 +16,7 @@ A floor is a number on a key: the first key an actor without history may have. A
 - **A floor leaves a tip behind**: those with history need the keys the new one may not carry, each sealed to them.
 - **An actor hands on no more than it has**: its grants carry at least its own floor. Else an actor without history adds a node of its own with history.
 - **Read against the keys there are**: a floor above every key would leave nothing due for ever, and one written by a hostile hand counts as no more than the newest key.
-- **Changing a grant keeps its floor** unless its writer shows history, or renewing a grant would hand it the past.
+- **Changing a grant keeps its floor** unless its writer shows history, or raising a role would hand it the past.
 - **Roles secrets**: the newcomer must hold the role commits others judge by, so it gets a secret that opens those of before and no content.
 
 ## Why snapshots

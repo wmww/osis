@@ -28,8 +28,8 @@ Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Start po
 - **Data**: notes/data-model.md, notes/crdt.md, notes/whole-commits.md, notes/deletion.md, notes/ephemeral.md, notes/versioning.md.
 - **Engine**: notes/engine.md lists its notes. **Sync**: notes/sync.md lists its notes. Both rest on notes/convergence-design.md.
 - **Permissions**: notes/permissions.md, which lists its notes. **Keys**: notes/keys.md. **Forks**: notes/forks.md.
-- **Studies**, done before the design they led to: notes/studies/.
-- **API**: notes/api.md, judged by notes/api-design.md. **Conventions over it**: notes/accounts.md, notes/tags.md, notes/chat.md.
+- **Studies** a design still rests on: notes/studies/.
+- **API**: notes/api.md, judged by notes/api-design.md. **Conventions over it**: notes/accounts.md, notes/tags.md, notes/chat.md. From another process: notes/client-port.md, notes/cli.md. **App**: notes/app.md, with notes/fast.md, notes/theming.md, notes/android.md, notes/std.md.
 - **Designs not built**: outpost (notes/outpost.md), lowerings on a public chain (notes/chain-lowerings-proposal.md), resource limits (notes/resource-limits-design.md).
 - **Rejected designs kept on purpose**: admin rank (notes/rank-design.md), a sync unit of a thing and its dependents (notes/sync-unit-scope.md).
 
