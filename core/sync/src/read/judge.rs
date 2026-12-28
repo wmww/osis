@@ -369,8 +369,8 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
             let (mut v, w) = classify(mine, &f, c, body, later_held);
             why = w;
             // must-hold only what this node may log under S (spec/sync-judgement.md §3 Loggable): else may-hold, kept
-            // if it arrives, never relayed or owed
-            if v == Verdict::Must && !g.may_log(s, c)? {
+            // if it arrives, never relayed or owed. What is logged already is: a new key owed to S bars new wraps, none there is
+            if v == Verdict::Must && !live.iter().any(|b| stands.contains(b)) && !g.may_log(s, c)? {
                 v = Verdict::May;
                 why = "must-hold but not loggable here";
             }

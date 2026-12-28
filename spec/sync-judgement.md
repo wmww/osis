@@ -22,7 +22,7 @@ S is a unit, and S's thing the thing whose address names it.
 - **Sealed sections**: a node opens a section only while it holds the section's thing in its node closure, whatever keys it has. The exception is the creation record of a thing minted there, which it takes where it lacks it. A section it cannot open it keeps as it came, and copies verbatim into another encryption of the commit where every held blob of that body carries it; a section of a copy it never copies so.
   - A part **sealed below the node's floor**, under a key the thing's history does not give it (spec/keys.md §8), never counts as missing there.
 - **Retag**, in kept units: when a thing joins the scope, a writer of S that holds its live blobs adds them under S. When one leaves, its parts leave S's bodies, and what is then outside S goes as any entry outside does (§3).
-- **Unjudged blobs**: an entry whose commit the node cannot judge yet (pending, or not applied) is kept until it can, at most until every pass under way when the commit came to pend has ended (spec/history.md §12 Judged at the end of the pass). Then it leaves with no tombstone.
+- **Unjudged blobs**: an entry whose commit the node cannot judge yet (pending, or not applied) is unjudged (§3) whatever a pass showed, so nothing is deleted for it anywhere. It is kept until it can be judged, at most until every pass under way when the commit came to pend has ended (spec/history.md §12 Judged at the end of the pass). Then it leaves with no tombstone.
 
 ## 2. What a unit carries besides its bodies
 T is S's thing. All of this is a function of what a node holds now: an entry leaves with the last thing that needs it, whatever was judged of it.
@@ -56,7 +56,7 @@ A body is, by the first of these that holds:
    - the header alone of a commit lasting on a thing of the scope that S's thing may read (spec/history.md §8 Lasting), where no other body of it there lasts as long. Any other header alone but a role commit's is outside the required set, or may-hold where the commit has a permanent delta.
 4. **may-hold**: the rest. The node keeps it if it came, never fetches or gives it, and never deletes it at a peer unless it is covered and dropped (§4 Own store).
 
-- **Loggable**: a body the node may seal under S, or of which it holds a blob it may pass on under a wrap for S (spec/keys.md §10).
+- **Loggable**: a body the node has logged under S (§4 Own store), may seal under S, or of which it holds a blob it may pass on under a wrap for S (spec/keys.md §10).
 - **Judged invalid**: no part of the body is valid here, one at least is invalid (spec/history.md §10) and any other was dropped as covered, and it carries no purge request that may purge a delta (spec/history.md §12 Forgetting).
 - **Outside the required set** is judged only once a complete pass of S (spec/sync-status.md §1) has ended that began after the entry came and after what decides it (role commits, the strongs that make the scope) last moved, and no body is missing here that may hold a strong of a thing of the scope and that the node knows an entry of. Until then the body is unjudged. A thing whose record is not held, while a commit that made it is, is in the scope its strong gives it.
 - **Per blob**: a must-not-hold blob holds nothing and carries nothing, whatever its body is. Each blob is judged by the sections the node opened.
