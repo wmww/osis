@@ -71,7 +71,7 @@ One commit is by one actor, N acts on A and F on what the person makes. So holdi
 - **Making one**: H's strong is written on A first, then H is minted (two `Write`s open at once); a crash between is finished by calling again.
 - **Pairing**: as today with both texts, the link to an empty thing straight on it, no K. The pairer grants N' on A and seals F's seeds to it in one go. N' can act as F everywhere at once, nobody else online, and no other thing is written.
 - **Revoking**: one role commit on A and F's succession, then the successions of the realms and clients F leads to, at once. `dial.0` of A and of the profile is cleared: each node left puts its entry back unasked, as none can tell whose an entry is.
-- **Contacts**: a link to the profile, joined by F'. Each side then has the other's key unit. A contact learns F, the profile, the addresses and number of nodes, and when F's keys change; never N, A or H.
+- **Contacts**: a link to the profile, joined by F'. Each side then has the other's key unit. A contact learns F, the profile, the addresses and number of nodes, and when F's keys change; never N or A.
 - `profile`, `contacts`, collections and look move to H. `settings^.0` names A. `me` is F, `home` H.
 
 ## 6. Links, chat, cli, kit

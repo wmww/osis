@@ -19,4 +19,6 @@ Filled in as the build shows them.
 ## What still shows
 - When an actor's keys change, and that two actors' keys changed together.
 - About how many actors deep a writer stands, by the size of a commit.
+- To a reader of one thing, the tids of the others its commits wrote, as on main: so a person's home, never their account or nodes.
+- About how many are behind an actor, coarsely, by the size of a change of its keys.
 - How many nodes come as an actor; the network address, which can tie two identities of one node together.
