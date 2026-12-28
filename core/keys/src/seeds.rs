@@ -8,16 +8,19 @@ use osis_base::{ActorKey, ActorKeyId, KeySet, Role, Tid, Weak};
 use osis_crypto::{ActorSecret, CryptoRng, KemPublicKey, SealSlot, Secret32, Signer, make_seal};
 use osis_schema::core_types::{ActorNames, Gives, SeedId, SeedName, SeedSeal, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// The seals of seeds a node holds, by actor and key of it, from its things' `seeds.0` and from what successions tell.
-pub type SeedSeals = BTreeMap<Tid, BTreeMap<ActorKeyId, BTreeSet<SealedTo>>>;
+pub type SeedSeals = BTreeMap<Tid, Arc<SealsOf>>;
+/// Those of one actor's keys.
+pub type SealsOf = BTreeMap<ActorKeyId, BTreeSet<SealedTo>>;
 
 /// Adds what a part says to `held`, whose author has `role` on the thing: a seal of a seed of a greater level is as absent, as is one of a
 /// key its actor is not known to have.
 pub fn take_seeds(held: &mut SeedSeals, seeds: &Seeds, actors: &Actors, role: Role) {
     let may = |id: &SeedId| actors.get(&id.of.0).and_then(|a| a.level(&id.key)).is_some_and(|l| l <= role);
     for (id, s) in seeds.seals.iter().filter(|(id, _)| may(id)) {
-        held.entry(id.of.0).or_default().entry(id.key).or_default().insert((id.to.0, s.keys.clone()));
+        Arc::make_mut(held.entry(id.of.0).or_default()).entry(id.key).or_default().insert((id.to.0, s.keys.clone()));
     }
 }
 
@@ -34,6 +37,7 @@ pub struct Behind<'a> {
     pub actor: &'a Tid,
     /// The role each actor has on the thing behind F, those of read and above.
     pub roles: &'a BTreeMap<Tid, Role>,
+    /// Of F, and of each actor the keys these are sealed to lead back to.
     pub seeds: &'a SeedSeals,
     /// Of F and of each actor in `roles`.
     pub actors: &'a Actors,

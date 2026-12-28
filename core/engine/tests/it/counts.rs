@@ -265,7 +265,7 @@ fn beside_a_long_history() {
 // after every arrival.
 #[test]
 fn a_first_sync_and_what_waits() {
-    compare("a first sync", 40, |n| {
+    compare("a first sync", 80, |n| {
         let mut nodes = Nodes::new(3, 5).peers;
         let who: Vec<Tid> = nodes.iter().map(|p| p.engine.tid()).collect();
         let t = minted(&mut nodes[0], who[0], false);
@@ -297,7 +297,7 @@ fn a_first_sync_and_what_waits() {
 // does a write; who hears them all does work in proportion.
 #[test]
 fn beside_a_long_role_history() {
-    compare("a long role history", 14, |n| {
+    compare("a long role history", 30, |n| {
         let (mut nodes, t) = sharing(1, true, false);
         let (who, rec) = (nodes[2].engine.tid(), shown(&mut nodes[2]));
         knowing(&mut nodes[0], &rec, |p| drop(p.engine.grant(&t, who, &grant(Role::Read)).unwrap()));

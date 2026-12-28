@@ -208,6 +208,8 @@ pub struct View {
     pub purges: bool,
     /// The header's own-cover marker (spec/wire.md §4 field 12; `retention::others_own_cover`).
     pub own_cover: bool,
+    /// It says who made it (spec/actors.md §6).
+    pub made: bool,
     /// The role commits a role commit names (spec/commits.md §2).
     pub names: Vec<CommitId>,
     /// The actors whose revoke it says retains (spec/keys.md §13 Retain).
@@ -243,6 +245,7 @@ impl View {
             list: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_list(h) } else { None },
             purges: !h.purge.is_empty(),
             own_cover: h.own_cover,
+            made: h.maker.is_some(),
             names: h.role.iter().flat_map(|r| r.names()).copied().collect(),
             retains: h.role.iter().flat_map(|r| &r.retains).copied().collect(),
         }
@@ -464,6 +467,8 @@ pub struct Indexes {
     pub hidden: Facts<crate::keys::seeds::Hidden> = apart,
     pub held_seeds: Facts<crate::keys::seeds::HeldSeeds> = apart,
     pub makers: Facts<crate::keys::seeds::Makers> = apart,
+    /// By author, the held commits that say who made them and are not among `makers`.
+    pub unmade: Sole<filing::Filing, JSetMap<Tid, CommitId>> = apart,
     /// Things whose destruction was acted on (`State::destroyed`, `retention::destroy::settle`), until it
     /// falls or the thing is released.
     pub destroyed: Facts<crate::retention::destroy::Destroyed>,

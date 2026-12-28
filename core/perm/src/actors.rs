@@ -65,7 +65,7 @@ pub struct Succession {
 
 /// Who wrote a commit, a step in: `actor` through which its writer has its role on `thing`, the keys of it that signed, and
 /// where this node is behind that one too, who wrote it there.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Maker {
     pub thing: Tid,
     pub actor: Tid,

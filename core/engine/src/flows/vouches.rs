@@ -52,12 +52,12 @@ fn wrote_in(st: &State, c: &CommitId) -> bool {
 
 fn fallen(st: &State, c: &CommitId) -> Arc<BTreeSet<Tid>> {
     osis_base::costs::count("vouches: judged", 1);
-    // (a creation record rests on no grant, and the walk holds nothing of one alone)
-    let Some(m) = st.ix.commits.get(c).filter(|m| m.view.aspects.iter().any(|a| a.ak.as_str() != "created.0")) else { return Arc::default() };
+    // (a succession is judged by its keys alone, a creation record rests on no grant, and the walk holds nothing of one alone)
+    let Some(m) = st.ix.commits.get(c).filter(|m| m.view.aspects.iter().any(|a| !matches!(a.ak.as_str(), "created.0" | "succession.0"))) else { return Arc::default() };
     let perm = st.perm().words_for(c, &m.view.by.actor);
     let fell = perm.fell_to(c).into_iter().filter(|(_, rs)| rs.iter().any(|r| window(st, c, r))).map(|x| x.0);
     let things: BTreeSet<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
-    let unsaid = things.into_iter().filter(|t| !perm.unsaid(c, t, wrote_in(st, c)).is_empty());
+    let unsaid = things.into_iter().filter(|t| !perm.unsaid(c, t, || wrote_in(st, c)).is_empty());
     Arc::new(fell.chain(unsaid).collect())
 }
 

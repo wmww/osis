@@ -25,8 +25,16 @@ pub(crate) struct Views {
     pub(crate) behind: Cutoff<(), Arc<BTreeMap<Tid, Role>>> = "keys: whom the node is",
     /// `State::secrets_of`.
     pub(crate) secrets: Memo<Tid, super::seeds::Pairs> = "keys: an actor's seeds",
-    /// `State::seed_seals`.
-    pub(crate) seeds: Memo<(), Arc<osis_keys::SeedSeals>> = "keys: seals of seeds",
+    /// `State::pair_of`.
+    pub(crate) pairs: Memo<(Tid, ActorKeyId), super::seeds::Pairs> = "keys: a seed's pairs",
+    /// `State::seals_of`.
+    pub(crate) seals: Cutoff<Tid, Arc<osis_keys::SealsOf>> = "keys: seals of an actor's seeds",
+    /// `State::actors_of`.
+    pub(crate) actors: Cutoff<Tid, BTreeSet<Tid>> = "keys: a thing's actors",
+    /// `State::names`.
+    pub(crate) names: Cutoff<Tid, BTreeSet<Tid>> = "keys: whom a thing names",
+    /// `State::maker_in`.
+    pub(crate) makers_in: Cutoff<(osis_perm::Maker, Role), bool> = "keys: who is in",
     /// `State::role_reading`.
     readings: Memo<Tid, Arc<Reading>> = "keys: role commits",
     /// `State::seeds_due`.
@@ -55,11 +63,19 @@ impl Views {
         self.unspent.freeze(due);
         self.whys.freeze(due);
         self.seeds_due.freeze(due);
+        self.seals.freeze(due);
+        self.actors.freeze(due);
+        self.names.freeze(due);
+        self.makers_in.freeze(due);
     }
 
     /// Brings the rows up to date (`Engine::follow`): only to keep work small, as a read of one due
     /// refreshes it.
     pub(crate) fn follow(st: &State) {
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.actors, |s, a| Ok(s.read_actors_of(a))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.names, |s, t| Ok(s.read_names(t))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.seals, |s, f| Ok(Arc::new(s.read_seals_of(f)))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.makers_in, |s, (m, l)| Ok(s.read_maker_in(m, *l))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.behind, |s, ()| Ok(s.read_node_actors())));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.readers, |s, t| Ok(Arc::new(s.read_readers(t)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.rows, |s, t| Ok(s.read_keys(t))));

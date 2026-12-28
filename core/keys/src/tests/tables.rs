@@ -404,7 +404,7 @@ fn a_fallen_key_is_kept_and_sealed_to_nobody() {
 
 /// Seals of the seed of key `k` of actor `of`.
 fn seed(of: u8, k: u8, to: &[(u8, &[u8])]) -> SeedSeals {
-    SeedSeals::from([(tid(of), BTreeMap::from([(aid(k), to.iter().map(|(a, ks)| (tid(*a), aids(ks))).collect())]))])
+    SeedSeals::from([(tid(of), std::sync::Arc::new(BTreeMap::from([(aid(k), to.iter().map(|(a, ks)| (tid(*a), aids(ks))).collect())])))])
 }
 
 // spec/actors.md §8 Due: a key is due where a seal of its seed is not asked for, its maker is out or one who is
@@ -424,7 +424,7 @@ fn what_makes_an_actors_keys_due() {
         let mut actors = plain_actors(&[50, 60, 61, 70]);
         actors.insert(tid(F), std::sync::Arc::new(ActorView::of(&set, &[], |_| true)));
         let at = |k: u8, to: &[u8]| (aid(k), to.iter().map(|a| (tid(*a), aids(&[*a]))).collect());
-        let seeds = SeedSeals::from([(tid(F), BTreeMap::from([at(1, &[50]), at(2, &[50, 60]), at(3, &[50, 60, 61])]))]);
+        let seeds = SeedSeals::from([(tid(F), std::sync::Arc::new(BTreeMap::from([at(1, &[50]), at(2, &[50, 60]), at(3, &[50, 60, 61])])))]);
         S { seeds, actors, roles: BTreeMap::from([(tid(50), Role::Admin), (tid(60), Role::Write), (tid(61), Role::Read)]), out: None, open: true }
     };
     type Change = fn(&mut S);
@@ -445,7 +445,7 @@ fn what_makes_an_actors_keys_due() {
         ("the public reads", |s| { s.roles.insert(Tid::PUBLIC, Role::Read); s.open = false }, &[], 0),
         ("the maker of a key is out", |s| s.out = Some(aid(2)), &[(Role::Write, Maker)], 0),
         ("sealed on the other side of a fork", |s| drop(s.actors.insert(tid(61), view(60, &[whole(61, &[60]), whole(62, &[60])], &[61]))), &[], 1),
-        ("sealed to a key not known", |s| drop(s.seeds.get_mut(&tid(F)).unwrap().insert(aid(3), [(tid(50), aids(&[50])), (tid(60), aids(&[60])), (tid(61), aids(&[99]))].into())), &[], 0),
+        ("sealed to a key not known", |s| drop(std::sync::Arc::make_mut(s.seeds.get_mut(&tid(F)).unwrap()).insert(aid(3), [(tid(50), aids(&[50])), (tid(60), aids(&[60])), (tid(61), aids(&[99]))].into())), &[], 0),
     ];
     for (name, change, why, owed) in table {
         let mut s = base();

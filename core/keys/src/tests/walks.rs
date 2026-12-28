@@ -123,7 +123,7 @@ impl Case {
         }
         for (_, c) in s.known(knows) {
             for (k, a, to) in &c.seals {
-                seeds.entry(tid(c.x)).or_default().entry(aid(*k)).or_default().insert((tid(*a), to.iter().map(|k| aid(*k)).collect()));
+                std::sync::Arc::make_mut(seeds.entry(tid(c.x)).or_default()).entry(aid(*k)).or_default().insert((tid(*a), to.iter().map(|k| aid(*k)).collect()));
             }
         }
         (actors, seeds)

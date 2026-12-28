@@ -89,14 +89,14 @@ impl<S: Store + Clone> Perm<S> {
 
     /// The successions against which a word for held commit `c` on `on` is owed by whoever may give it (spec/actors.md §5.4),
     /// none standing: `is_in`, whether who wrote it is in, where this node is behind its author.
-    pub fn unsaid(&self, c: &CommitId, on: &Tid, is_in: bool) -> BTreeSet<CommitId> {
+    pub fn unsaid(&self, c: &CommitId, on: &Tid, is_in: impl FnOnce() -> bool) -> BTreeSet<CommitId> {
         let Some((author, keys, received)) = self.signed(c) else { return BTreeSet::new() };
         let Some(l) = self.level(c, on, &author, &keys) else { return BTreeSet::new() };
         let against = self.parts.actors.against(&author, &keys, l, received);
         if against.is_empty() {
             return BTreeSet::new();
         }
-        let counts = self.counts(c, on);
+        let (counts, is_in) = (self.counts(c, on), is_in());
         let Some(x) = self.as_whole(c, on, l) else { return BTreeSet::new() };
         // (of a rival on a line of its own only what came before it: whatever is written since fails it too, a vouch as well, so
         // there would be no end to it)
@@ -123,7 +123,7 @@ impl<S: Store + Clone> Perm<S> {
         let level = self.parts.actors.level(&by.author, &by.signed).unwrap_or(Role::Sync);
         let own = self.parts.actors.against(&by.author, &by.signed, level, by.received);
         for c in of {
-            for s in self.unsaid(c, on, is_in(c)).into_iter().filter(|s| !own.contains_key(s)) {
+            for s in self.unsaid(c, on, || is_in(c)).into_iter().filter(|s| !own.contains_key(s)) {
                 out.entry(s).or_default().insert(*c);
             }
         }

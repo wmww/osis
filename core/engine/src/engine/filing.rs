@@ -177,13 +177,25 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View) {
             core.ix.ranges.own(Filing(())).insert((a.tid, a.ak.clone(), h.form.own_source(h.author, *id)), (a.lo, *id), a.hi);
         }
     }
+    if h.made && core.ix.makers.get(id).is_none() {
+        core.ix.unmade.own(Filing(())).insert(h.by.actor, *id);
+    }
     edits::index_commit(core, id, h);
+}
+
+/// Who made commit `id` is opened (`keys::seeds::Makers`).
+pub(crate) fn made(core: &mut Core, id: &CommitId) {
+    let Some(f) = core.ix.commits.get(id).map(|m| m.view.by.actor) else { return };
+    core.ix.unmade.own(Filing(())).remove(&f, id);
 }
 
 /// Takes commit `id`, as it was held, out of what `index_commit` and its snapshots put.
 pub(crate) fn unindex_commit(core: &mut Core, id: &CommitId, m: &Meta) {
     crate::keys::forget_commit(&mut core.st.ix, id);
     let v = &m.view;
+    if v.made {
+        core.ix.unmade.own(Filing(())).remove(&v.by.actor, id);
+    }
     for a in &v.aspects {
         let k = (a.tid, a.ak.clone());
         core.ix.by_aspect.own(Filing(())).remove(&k, &(v.ts, *id));

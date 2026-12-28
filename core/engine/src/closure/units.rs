@@ -7,7 +7,7 @@
 use crate::engine::{Engine, State};
 use crate::error::Result;
 use crate::sync::{Holding, Unit};
-use osis_base::memo::{Effects, Feed, Stamped, StampedSet, Unrecorded};
+use osis_base::memo::{Cutoff, Effects, Feed, Stamped, StampedSet, Unrecorded};
 use osis_base::Tid;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -36,6 +36,10 @@ impl State {
 
     /// The actors `t` names.
     pub(crate) fn names(&self, t: &Tid) -> BTreeSet<Tid> {
+        crate::keys::read::sure(Cutoff::get_in(&mut &*self, |s| &s.keys.names, t, |s, t| Ok(s.read_names(t))))
+    }
+
+    pub(crate) fn read_names(&self, t: &Tid) -> BTreeSet<Tid> {
         let mut out = self.names_openly(t);
         out.extend(self.actors_claimed(t).filter(|f| f != t && !f.is_public()));
         out
