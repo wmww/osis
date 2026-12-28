@@ -212,3 +212,25 @@ fn a_node_back_after_several_successions_acts_again() {
         assert_eq!(value(&mut w, from, t).as_deref(), Some("back"), "with node {from} up");
     }
 }
+
+// two admins of a thing revoke each other while apart: once they meet each has the other's revoke, with nobody else up
+#[test]
+fn two_that_revoke_each_other_apart_hear_of_it_from_each_other() {
+    let mut w = contacts();
+    let t = mint(&mut w, 0);
+    share(&mut w, 0, t, 1, Role::Admin);
+    w.run();
+    hold(&mut w, 1, t);
+    w.run();
+    w.partition(0, 1);
+    for i in [0, 1] {
+        w.expect(|_, _| true);
+        let other = w.node(1 - i).account.unwrap().actor;
+        revoke(&mut w, i, t, other);
+    }
+    w.flush();
+    w.heal();
+    w.run();
+    let [a, b] = [0, 1].map(|i| w.engine(i).commit_ids().into_iter().filter(|c| w.engine(i).header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&t))).collect::<std::collections::BTreeSet<_>>());
+    assert_eq!(a, b);
+}

@@ -1294,7 +1294,11 @@ impl World {
                 }
             }
         }
-        assert!(out.is_empty(), "notifications no test step provoked at quiet (node, note): {out:?}");
+        let fell: Vec<String> = out.iter().filter_map(|(i, n)| match &n.kind {
+            osis_schema::core_types::NotificationKind::OwnWriteInvalid(x) => Some((*i, x.commit)),
+            _ => None,
+        }).collect::<Vec<_>>().into_iter().map(|(i, c)| format!("node {i}: {}", self.engine(i).header(&c).map_or("not held".into(), |h| format!("{h:?}")))).collect();
+        assert!(out.is_empty(), "notifications no test step provoked at quiet (node, note): {out:?} {fell:#?}");
     }
 
     /// Whether an online node has a complete pass under way.

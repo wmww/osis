@@ -22,10 +22,15 @@ fn make_from(w: &mut World, i: usize, of: Option<Tid>, from: Tid, v: &str) -> Ti
     let v = v.to_owned();
     let admin = of.map_or(w.node(i).account.unwrap().actor, |t| actor_of(w, i, t));
     w.write(i, |e| {
+        // a commit is by one actor: the strong first, by whoever writes `from`, then the thing by its mint admin
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(admin, None));
-        m.set(t, &ak(), &Value::Str(v)).unwrap();
+        let record = e.thing_record(admin, None);
+        let t = record.tid();
         m.op(from, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
+        e.commit(m).unwrap();
+        let mut m = Mutation::new();
+        m.create(record);
+        m.set(t, &ak(), &Value::Str(v)).unwrap();
         e.commit(m).unwrap();
         t
     })
@@ -221,9 +226,13 @@ fn make_beside(w: &mut World, admin: Tid, v: &str, x: Tid, by: osis_base::PurgeB
     let admin = actor_of(w, 1, admin);
     w.write(1, |e| {
         let mut m = Mutation::new();
-        let y = m.create(e.thing_record(admin, None));
-        m.set(y, &ak(), &Value::Str(v)).unwrap().purge_by(y, &ak(), by).unwrap();
+        let record = e.thing_record(admin, None);
+        let y = record.tid();
         m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(y)) }).unwrap();
+        e.commit(m).unwrap();
+        let mut m = Mutation::new();
+        m.create(record);
+        m.set(y, &ak(), &Value::Str(v)).unwrap().purge_by(y, &ak(), by).unwrap();
         m.set(x, &ak(), &Value::Str("x2".into())).unwrap();
         (y, e.commit(m).unwrap().unwrap())
     })

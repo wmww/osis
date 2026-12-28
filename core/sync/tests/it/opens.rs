@@ -1098,6 +1098,23 @@ fn a_party_whose_role_ended_is_told_the_write() {
     assert_eq!(w.both(0, 1), []);
 }
 
+// §6 Telling: two that end each other's roles while apart name the thing to each other no more, and each is told
+#[test]
+fn two_that_end_each_others_roles_are_both_told() {
+    let mut w = Nodes::new(2);
+    w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
+    w.writes(&[0, 1], t(1), 2, (a(1), Some(Writes)));
+    w.connect(0, 1);
+    w.cut(0, 1);
+    w.writes(&[0], t(1), 3, (a(1), None));
+    w.writes(&[1], t(1), 4, (a(0), None));
+    w.nodes.iter_mut().for_each(|n| n.settle());
+    w.connect(1, 0);
+    for i in [0, 1] {
+        assert_eq!(w.nodes[i].facts.writes[&t(1)].keys().copied().collect::<Vec<_>>(), [1, 2, 3, 4], "node {i}");
+    }
+}
+
 // §6 Telling: a party that never met this node, so shared nothing with it, names a thing it read by a role that has
 // ended or fallen to sync since: it is told the write all the same
 #[test]
