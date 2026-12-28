@@ -417,7 +417,11 @@ impl Osis {
             return Ok(());
         }
         self.engine(|e| leave_allowed(e, actor, target, own))?;
-        self.lower(target, actor, None, o)
+        if o.retain_copy.is_some() {
+            return self.lower(target, actor, None, o);
+        }
+        self.engine(|e| marked(e, o.leave_adminless, |e| e.leave(&target, actor)))?;
+        Ok(())
     }
 
     /// The things this node retains a read-only copy of after being revoked from them (for a client
