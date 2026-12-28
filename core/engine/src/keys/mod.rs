@@ -30,7 +30,7 @@ use std::collections::BTreeSet;
 /// The aspects that are only added to (spec/keys.md §1): no state joins them, each part is read by
 /// itself.
 pub(crate) fn only_added(ak: &str) -> bool {
-    matches!(ak, "keys.0" | "secrets.0" | "vouches.0")
+    matches!(ak, "keys.0" | "secrets.0" | "vouches.0" | "actor.0" | "seeds.0" | "succession.0")
 }
 
 // ---- what role commits say ----

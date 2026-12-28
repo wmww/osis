@@ -22,10 +22,9 @@ impl State {
         let opens = |c: &&CommitId| {
             let Some(p) = self.ix.said.get(c) else { return false };
             let found = self.ix.found.get(c);
-            let sealed = p.seals.iter().filter(|b| !found.is_some_and(|f| f.seals.contains_key(b))).any(|b| match b.actor {
-                a if a == Tid::PUBLIC => true,
-                Actor::Key(_) => self.acts_as(&b.actor),
-                m => p.keys.sealed_to.get(b).is_some_and(|to| !to.is_empty() && to.iter().all(|k| self.read_key(&m, k).is_some())),
+            let sealed = p.seals.iter().filter(|b| !found.is_some_and(|f| f.seals.contains_key(b))).any(|b| match b.actor.0 {
+                a if a.is_public() => true,
+                a => p.keys.sealed_to.get(b).is_some_and(|to| !to.is_empty() && to.iter().all(|k| self.secrets_of(&a).iter().any(|s| s.id() == *k))),
             });
             sealed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
         };
@@ -36,21 +35,17 @@ impl State {
     /// The keys this node holds that open what is on `t`: `t`'s own, and those its seals are sealed to.
     pub(crate) fn ring_for(&self, t: &Tid) -> Ring {
         let mut ring = Ring::default();
-        self.key_actors().for_each(|a| ring.act_as(a.clone()));
-        let mut take = |x: &Tid| {
-            for (id, s) in self.opened(x) {
-                match s {
-                    Secret::Key(k, rest) => drop(ring.take(x, &id, k.clone(), *rest)),
-                    // no other thing's: what it holds of roles secrets is `t`'s
-                    Secret::Roles(s, rest) if x == t => drop(ring.take_roles(x, &id, s.clone(), *rest)),
-                    Secret::Roles(..) => {}
-                }
+        for (id, s) in self.opened(t) {
+            match s {
+                Secret::Key(k, rest) => drop(ring.take(t, &id, k.clone(), *rest)),
+                Secret::Roles(s, rest) => drop(ring.take_roles(t, &id, s.clone(), *rest)),
             }
-        };
-        let actors: BTreeSet<Tid> = self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c)).flat_map(|p| p.keys.sealed_to.keys()).filter_map(|b| b.actor.thing()).collect();
-        actors.iter().chain([t]).for_each(&mut take);
-        if let Some(m) = self.mint_admin(t) {
-            take(&m);
+        }
+        let sealed: BTreeSet<Tid> = self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c)).flat_map(|p| p.keys.sealed_to.keys()).map(|b| b.actor.0).collect();
+        for f in sealed.into_iter().chain(self.mint_admin(t)).chain(self.is_actor(t).then_some(*t)) {
+            self.secrets_of(&f).into_iter().for_each(|s| ring.act_as(&f, s));
+        }
+        if let Some(m) = self.derived_from(t) {
             for (base, _) in self.derived_keys(t).values() {
                 ring.derive(t, &m, base);
             }
@@ -91,6 +86,8 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
             tx.core.duties.opens = fx;
             if !commits.is_empty() {
                 any |= open(tx, &t, &commits)?;
+            } else {
+                any |= open_behind(tx, &t)?;
             }
         }
     }
@@ -106,6 +103,26 @@ fn parts(tx: &mut Tx<'_>, id: &CommitId, t: &Tid) -> Result<Option<(Keys, Secret
     Ok(secrets.map(|s| (keys, s)))
 }
 
+/// Opens what `t` hides of its actors, and what that lets be opened: what their successions tell and who made what they wrote; of an
+/// actor `t` the latter alone.
+fn open_behind(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
+    if tx.core.is_actor(t) {
+        return super::seeds::open_told_of(tx, t);
+    }
+    let any = super::seeds::open(tx, t)?;
+    let mut more = false;
+    for f in tx.core.actors_of(t) {
+        more |= super::seeds::open_told_of(tx, &f)?;
+        more |= super::seeds::open_makers(tx, &f)?;
+        if any {
+            // what is sealed to it may open now
+            let on: Vec<Tid> = tx.core.ix.held.named_on(f).copied().collect();
+            on.into_iter().for_each(|x| tx.core.duties.opens.want(x));
+        }
+    }
+    Ok(any || more)
+}
+
 fn open(tx: &mut Tx<'_>, t: &Tid, commits: &[CommitId]) -> Result<bool> {
     let mut held = Vec::new();
     for c in commits {
@@ -119,7 +136,8 @@ fn open(tx: &mut Tx<'_>, t: &Tid, commits: &[CommitId]) -> Result<bool> {
     for (c, _, _, f) in held {
         tx.core.ix.found.put(Founds(()), c, f);
     }
-    Ok(hold(tx, t, &ring))
+    let new = hold(tx, t, &ring);
+    Ok(new | open_behind(tx, t)?)
 }
 
 /// Keeps what `ring` holds of `t` that this node does not: whether there was any.

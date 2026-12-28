@@ -66,21 +66,22 @@ impl State {
         if self.fork_pending(a) {
             return Some(Role::Sync);
         }
-        let writes = [Role::Admin, Role::Write].into_iter().find(|r| role >= *r && self.writer(&[*a], *r, None).is_some());
+        let writes = [Role::Admin, Role::Write].into_iter().find(|r| role >= *r && self.writer(&[(*a, *r)], None).is_some());
         Some(role.min(writes.unwrap_or(Role::Read)))
     }
 
-    /// The actor this node writes as, needing `level` on each of `things`: of those that may make the whole write the one with
-    /// the best role on all of them, then the nearest to the node, then the least tid; of `among` alone where given.
-    pub(crate) fn writer(&self, things: &[Tid], level: Role, among: Option<&BTreeMap<Tid, Role>>) -> Option<Tid> {
-        let roles = |f: &Tid, l: Role| things.iter().map(|t| self.role_now(f, t).map(|r| r.min(l))).min().flatten();
+    /// The actor this node writes as where each of `needs` is a thing with the role a write there takes: of those that may make the whole
+    /// write the one with the best role on all of them, then the nearest to the node, then the least tid; of `among` alone where
+    /// given.
+    pub(crate) fn writer(&self, needs: &[(Tid, Role)], among: Option<&BTreeMap<Tid, Role>>) -> Option<Tid> {
+        let level = needs.iter().map(|x| x.1).max()?;
         let own = self.node_actors();
-        let links = |f: &Tid| self.link_actors.contains_key(f);
-        let of = own.iter().filter(|(f, _)| !links(f) && among.is_none_or(|m| m.contains_key(*f)));
+        let of = own.iter().filter(|(f, _)| !self.link_actors.contains_key(f) && among.is_none_or(|m| m.contains_key(*f)));
         let able = of.filter_map(|(f, l)| {
-            let role = roles(f, *l)?.min(self.signs(f)?);
-            Some((role, std::cmp::Reverse((self.way_in(f, level)?.len(), *f))))
-        }).filter(|x| x.0 >= level);
+            let roles = needs.iter().map(|(t, r)| self.role_now(f, t).map(|x| x.min(*l)).filter(|x| x >= r)).collect::<Option<Vec<_>>>()?;
+            self.signs(f).filter(|s| *s >= level)?;
+            Some((roles.into_iter().min()?, std::cmp::Reverse((self.way_in(f, level)?.len(), *f))))
+        });
         able.max().map(|x| x.1.0.1)
     }
 

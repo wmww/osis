@@ -8,9 +8,10 @@ use crate::engine::{Engine, Mutation, State, Tx};
 use crate::error::{Error, Result};
 use crate::flows::Done;
 use osis_base::memo::{Effects, Verdicts};
-use osis_base::{Tid, ActorKeys, CommitId, CreationRecord, ActorKeyId, KeyId, Role};
+use osis_base::{ActorKeyId, CommitId, KeyId, KeySet, Role, Tid, Weak};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_keys::{Counts, Earlier, Found, Ground, KeyWriter, Made, Readers, Ring, Rotation, Said, ThingKeys, World};
+use osis_crypto::{ActorSecret, Secret32, Signer};
+use osis_keys::{Actors, Counts, Earlier, Found, KeyWriter, Made, Readers, Ring, Said, SeedTo, SeedWhy, ThingKeys};
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,6 +20,10 @@ use std::sync::Arc;
 /// What a node owes of the keys of a thing it writes (spec/keys.md §5 When, §6 Re-seal, §7).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Owed {
+    /// Keys of its actors to replace.
+    replace: bool,
+    /// Seals of their seeds, or seeds of their earlier read keys, to add.
+    seeds: bool,
     rotate: bool,
     /// Seals or history to add.
     add: bool,
@@ -60,30 +65,29 @@ impl Duties {
 }
 
 impl State {
-    /// What this node owes of `t`'s keys now. An actor alone is rotated unasked: any
-    /// other thing waits for its next write. All but the seals waits for a pass under way that may bring
+    /// What this node owes of `t`'s keys now. A thing with an actor alone is rotated unasked: any
+    /// other waits for its next write. All but the seals waits for a pass under way that may bring
     /// what makes it needless.
     fn keys_owed(&self, t: &Tid) -> Owed {
-        // a thing of a derived key, no actor: its seals and rotations are its mint admin's. Asked first, as who
-        // reads it is whoever reads that actor, and an account's change would judge all its things
-        if !self.is_actor(t) && self.derives_from(t).is_some() && self.states_behind(t).is_empty() {
+        if !self.writes_keys(t) || self.is_actor(t) && *t != self.tid() {
             return Owed::default();
         }
-        if !self.writes_keys(t) {
-            return Owed::default();
-        }
-        let rotate = self.is_actor(t) && self.rotation_why(t).is_some();
+        let actors = self.actors_of(t);
+        let replace = actors.iter().any(|f| self.replaces(t, f).is_some());
+        let seeds = !replace && actors.iter().any(|f| !self.seeds_missing(t, f).is_empty());
+        // of a thing with no actor its next write is time enough
+        let rotate = !actors.is_empty() && self.rotation_why(t).is_some();
         let sealed = self.derives_from(t).is_none();
         let seals = sealed && !self.seals_owed(t).is_empty();
         let add = seals || sealed && !self.history_missing(t).is_empty();
         let owed = |ak: &osis_base::Ak| self.ix.resnapshots_owed.contains_key(&(*t, ak.clone()));
         let state = self.states_behind(t).iter().any(|(ak, _)| !owed(ak));
-        let owed = Owed { rotate, add, state };
+        let owed = Owed { replace, seeds, rotate, add, state };
         // nothing on partial evidence, but the seals (`State::seals_owed`). Read last, only where something is owed: a pass begins and ends with every
         // delivery, and would judge every thing again
         match owed == Owed::default() || self.keys_heard(t) {
             true => owed,
-            false => Owed { add: seals, ..Owed::default() },
+            false => Owed { add: seals, seeds, ..Owed::default() },
         }
     }
 
@@ -92,7 +96,7 @@ impl State {
     fn history_missing(&self, t: &Tid) -> BTreeSet<KeyId> {
         let keys = self.thing_keys(t);
         let tips = keys.tips();
-        let at: Vec<(u64, BTreeSet<Ground>)> = keys.current().iter().filter(|k| self.read_key(t, k).is_some()).map(|k| (self.key_floor(t, k), self.rests_of(t, k))).collect();
+        let at: Vec<(u64, BTreeSet<CommitId>)> = keys.current().iter().filter(|k| self.read_key(t, k).is_some()).map(|k| (self.key_floor(t, k), self.rests_of(t, k))).collect();
         let lost = |k: &KeyId| !tips.contains(k) && !tips.iter().any(|x| keys.carries(x, k)) && self.read_key(t, k).is_some();
         self.earlier_keys(t, &keys).into_iter().filter(lost).filter(|k| at.iter().any(|(f, e)| self.key_floor(t, k) >= *f && self.may_carry(t, k, e))).collect()
     }
@@ -111,21 +115,201 @@ impl State {
         self.ix.opened_under.by().run(crate::engine::thing_run(t), (*t, KeyId([0; 32]))..).take_while(|(k, _)| k.0 == *t).map(|(k, _)| k.1).collect()
     }
 
-    /// The public keys of the key actors among `readers`.
-    fn public_keys(&self, readers: &Readers) -> BTreeMap<ActorKeyId, ActorKeys> {
-        let ids = readers.keys().filter_map(|a| if let Actor::Key(k) = a { Some(*k) } else { None });
-        ids.filter_map(|k| Some((k, self.keys_of(&k)?.clone()))).collect()
+    /// The level at which this node is to replace keys of `f`, an actor of `a`, now (spec/actors.md §8 Who): a whole succession where one
+    /// for admin is due and it holds those, else a lower one where one below is.
+    fn replaces(&self, a: &Tid, f: &Tid) -> Option<Role> {
+        let due = self.seeds_due(a, f);
+        let may = |l: Role| self.signer(f, l).is_some();
+        if due.contains_key(&Role::Admin) && may(Role::Admin) {
+            return Some(Role::Admin);
+        }
+        ((due.contains_key(&Role::Write) || due.contains_key(&Role::Read)) && may(Role::Write)).then_some(Role::Write)
     }
+
+    /// The seals of seeds of `f`, an actor of `a`, that `a`'s grants ask for and lack and this node may add.
+    fn seeds_missing(&self, a: &Tid, f: &Tid) -> Vec<SeedTo> {
+        let held: BTreeSet<ActorKeyId> = self.secrets_of(f).iter().map(ActorSecret::id).collect();
+        // Invariant: while a cause of the succession that gave a key is not held, whom it left out is not known, so none is added
+        let waits = |k: &ActorKeyId| self.ix.held.successions(f).filter(|s| s.keys().any(|x| x.id() == *k)).any(|s| self.ix.hidden.get(&s.it.id).is_some_and(|p| p.causes.iter().any(|c| !self.ix.commits.contains_key(c))));
+        let due = self.seeds_due(a, f);
+        self.as_behind(a, f, |b| b.missing(&due, |k| held.contains(k) && !waits(k)))
+    }
+
+    /// `ring_for` the keys of `f` alone.
+    fn ring_of(&self, f: &Tid) -> Ring {
+        let mut ring = Ring::default();
+        self.secrets_of(f).into_iter().for_each(|s| ring.act_as(f, s));
+        ring
+    }
+
+    /// The role commits on `a` that made keys of `f` due by `why`: the writes that last took their grants from whom they were for.
+    fn causes(&self, a: &Tid, why: impl Iterator<Item = SeedWhy>, makers: &[CommitId]) -> BTreeSet<CommitId> {
+        let out = why.filter_map(|w| if let SeedWhy::NotAsked(x) = w { Some(x) } else { None });
+        let makers = makers.iter().filter_map(|c| self.ix.makers.get(c)).map(|m| m.actor);
+        let perm = self.perm().on(a);
+        // (one whose keys were replaced, its role here as it was, was taken nothing here)
+        let takes = |x: Tid| perm.last(&x, a, None).filter(|(w, _)| perm.end(w)).map(|(w, _)| w.0);
+        out.chain(makers).filter_map(takes).collect()
+    }
+
+    /// The newest read key of `a` this node held from before `causes`: whoever is behind its actors and lacks these opens it.
+    fn told_key(&self, a: &Tid, causes: &BTreeSet<CommitId>) -> Option<osis_crypto::ReadKey> {
+        let keys = self.thing_keys(a);
+        let n = |k: &KeyId| keys.records.get(k).map_or(0, |r| r.n);
+        let before = |k: &KeyId| self.rests_of(a, k).is_disjoint(causes) && !keys.records.get(k).is_some_and(|r| !r.commits.is_disjoint(causes));
+        let known = self.read_keys_of(a);
+        let best = known.iter().filter(|(k, _)| before(k)).max_by_key(|(k, _)| (n(k), std::cmp::Reverse(*k)));
+        best.map(|x| x.1.clone()).or_else(|| self.write_key(a).map(|x| x.1))
+    }
+}
+
+/// The write of `v`, hidden under `a`'s write key, as `ak` of `a` in `m`.
+fn hide_in(tx: &mut Tx<'_>, m: &mut Mutation, a: &Tid, ak: &osis_schema::Aspect<ct::Hidden>, v: &impl Codec) -> Result<()> {
+    let (id, _) = tx.core.write_key(a).ok_or(Error::NotHeld(*a))?;
+    let ring = tx.core.ring_for(a);
+    let hidden = osis_keys::hide(&ring, a, ak.ak(), &id, v, &mut *tx.rng)?;
+    for (k, b) in hidden {
+        m.op(*a, ak, PathOp { path: vec![PathSeg::Key(k.to_value())], op: Op::Put(b.to_value()) })?;
+    }
+    Ok(())
+}
+
+/// Makes `a` an actor (spec/actors.md §7), as an admin of it: mints the actor, names it on `a` and seals its seeds there.
+pub(crate) fn make_actor(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<Tid> {
+    if tx.core.usable(&a, tx.core.node_role(&a)) < Some(Role::Admin) {
+        return Err(Error::Permission { tid: a, needs: Role::Admin });
+    }
+    ready(tx, a, done)?;
+    let fresh: Vec<(Role, ActorSecret)> = osis_keys::LEVELS.into_iter().map(|l| (l, ActorSecret::from_seed(&Secret32::random(&mut *tx.rng)))).collect();
+    let [(_, admin), (_, write), (_, read)] = fresh.as_slice() else { return Err(Error::Misuse("levels")) };
+    let set = KeySet { admin: admin.key().clone(), write: Some(write.key().clone()), read: Some(read.key().clone()) };
+    let record = crate::identity::actor_record(set, &mut *tx.rng);
+    let f = record.tid();
+    crate::apply::atomic::learn_record(tx, record.clone())?;
+    let mut ring = Ring::default();
+    fresh.iter().for_each(|(_, s)| ring.act_as(&f, s.clone()));
+    let seeds = tx.core.st.as_behind(&a, &f, |b| {
+        let mut out = ct::Seeds::default();
+        for (l, s) in &fresh {
+            for (actor, to) in b.planned(*l) {
+                b.seal(&mut out, &ring, SeedTo { key: s.id(), actor, to }, &mut *tx.rng)?;
+            }
+        }
+        Ok::<_, osis_keys::Error>(out)
+    })?;
+    super::seeds::keep_seeds(tx, &f, fresh.iter().map(|x| &x.1));
+    let mut m = Mutation::new();
+    hide_in(tx, &mut m, &a, &ct::ACTOR, &BTreeSet::from([Weak(f)]))?;
+    hide_in(tx, &mut m, &a, &ct::SEEDS, &seeds)?;
+    done.add(Engine::commit_tx(tx, m)?);
+    super::seeds::open(tx, &a)?;
+    // its record, made by itself: nothing in it leads to `a` but for who reads that
+    let mut m = Mutation::new();
+    m.create(record);
+    m.author(f);
+    done.add(Engine::commit_tx(tx, m)?);
+    Ok(f)
+}
+
+/// Replaces the keys of `f`, an actor of `a`, that are due and that this node may (spec/actors.md §8). Whether it did.
+pub(crate) fn replace(tx: &mut Tx<'_>, a: Tid, f: Tid, done: &mut Done) -> Result<bool> {
+    let st = &tx.core.st;
+    let Some(level) = st.replaces(&a, &f) else { return Ok(false) };
+    let due = st.seeds_due(&a, &f);
+    let made: Vec<CommitId> = st.ix.held.successions(&f).map(|s| s.it.id).filter(|c| !st.maker_in(c, Role::Write)).collect();
+    let causes = st.causes(&a, due.into_values(), &made);
+    let mut ring = st.ring_of(&f);
+    let r = st.as_behind(&a, &f, |b| b.replace(level, &mut ring, &mut *tx.rng))?;
+    succeed(tx, a, f, level, r.by, r.gives, r.seeds, causes, done)?;
+    super::seeds::keep_seeds(tx, &f, r.secrets.iter());
+    add_seeds(tx, a, done)?;
+    Ok(true)
+}
+
+/// Closes `f`, an actor of `a` (spec/actors.md §9): a last succession that gives no keys.
+pub(crate) fn close_actor(tx: &mut Tx<'_>, a: Tid, f: Tid, done: &mut Done) -> Result<()> {
+    let by = tx.core.signer(&f, Role::Admin).ok_or(Error::Permission { tid: f, needs: Role::Admin })?;
+    succeed(tx, a, f, Role::Admin, by, ct::Gives::Nothing, ct::Seeds::default(), BTreeSet::new(), done)
+}
+
+/// Writes a succession of `f`, with `seeds` and what made it due told to those behind it, and has `seeds` stand on `a`.
+#[allow(clippy::too_many_arguments)]
+fn succeed(tx: &mut Tx<'_>, a: Tid, f: Tid, level: Role, by: Signer, gives: ct::Gives, seeds: ct::Seeds, causes: BTreeSet<CommitId>, done: &mut Done) -> Result<()> {
+    let key = tx.core.told_key(&a, &causes).ok_or(Error::NotHeld(a))?;
+    let mut told = ct::SuccessionTold { seeds: seeds.clone(), ..Default::default() };
+    let mut room = osis_base::format::MAX_BLOB / 2;
+    for c in causes {
+        let whole = tx.get_commit(&c)?.filter(|b| b.missing().is_empty() && osis_commit::ListField::ALL.iter().all(|l| b.header.links.get(*l).is_none())).map(|b| b.encode());
+        match whole.filter(|b| b.len() <= room) {
+            Some(b) => {
+                room -= b.len();
+                told.commits.push(b);
+            }
+            None => drop(told.lacking.insert(c)),
+        }
+    }
+    let plain = osis_crypto::Zeroizing::new(osis_base::encode(&told.to_value()));
+    let sealed = osis_crypto::seal_told(&f, key.secret(), &plain, &mut *tx.rng)?;
+    let mut m = Mutation::new();
+    m.set(f, &ct::SUCCESSION, &ct::Succession::new(gives, Some(sealed)))?;
+    m.author(f);
+    m.signed(by, level);
+    done.add(Engine::commit_tx(tx, m)?);
+    super::seeds::open_told_of(tx, &f)?;
+    if !seeds.seals.is_empty() {
+        let mut m = Mutation::new();
+        hide_in(tx, &mut m, &a, &ct::SEEDS, &seeds)?;
+        done.add(Engine::commit_tx(tx, m)?);
+        super::seeds::open(tx, &a)?;
+    }
+    Ok(())
+}
+
+/// The seals of seeds that `a`'s grants ask for and lack, and the seeds of its actors' earlier read keys that no part there has.
+fn add_seeds(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<()> {
+    let mut out = ct::Seeds::default();
+    for f in tx.core.actors_of(&a) {
+        let st = &tx.core.st;
+        let missing = st.seeds_missing(&a, &f);
+        let kept = st.seeds_kept(&a, &f);
+        let ring = st.ring_of(&f);
+        st.as_behind(&a, &f, |b| {
+            missing.into_iter().try_for_each(|s| b.seal(&mut out, &ring, s, &mut *tx.rng))?;
+            out.earlier.extend(b.earlier(&ring, &kept));
+            Ok::<_, osis_keys::Error>(())
+        })?;
+    }
+    if out == ct::Seeds::default() {
+        return Ok(());
+    }
+    let mut m = Mutation::new();
+    hide_in(tx, &mut m, &a, &ct::SEEDS, &out)?;
+    done.add(Engine::commit_tx(tx, m)?);
+    super::seeds::open(tx, &a).map(drop)
+}
+
+/// The keys due of the actors of `a`, once it took a role there: at once, those then due of the actors behind which these are after
+/// it (spec/actors.md §8 When).
+pub(crate) fn replace_behind(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<()> {
+    let (mut seen, mut go) = (BTreeSet::from([a]), vec![a]);
+    while let Some(a) = go.pop() {
+        for f in tx.core.actors_of(&a) {
+            if replace(tx, a, f, done)? {
+                let on: Vec<Tid> = tx.core.ix.held.named_on(f).copied().filter(|t| !tx.core.actors_of(t).is_empty()).collect();
+                go.extend(on.into_iter().filter(|t| seen.insert(*t)));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One role commit's writes on the keys of one thing, as they are made.
 pub(crate) struct KeyWrite {
     thing: Tid,
     readers: Readers,
-    closed: BTreeSet<Tid>,
-    world: World,
+    keys: Arc<ThingKeys>,
+    actors: Actors,
     ring: Ring,
-    key_actors: BTreeMap<ActorKeyId, ActorKeys>,
     earlier: BTreeSet<KeyId>,
     /// Which of `earlier` a key of these ends may carry.
     allowed: BTreeSet<KeyId>,
@@ -139,32 +323,26 @@ impl KeyWrite {
     }
 
     /// The same of an entry added at a key resting on `ends`.
-    fn at(st: &State, t: Tid, change: impl FnOnce(&mut Readers), ends: &BTreeSet<Ground>) -> KeyWrite {
+    fn at(st: &State, t: Tid, change: impl FnOnce(&mut Readers), ends: &BTreeSet<CommitId>) -> KeyWrite {
         let mut readers = Readers::clone(&st.key_readers(&t));
         change(&mut readers);
-        let world = st.key_world(readers.keys().copied().chain([t]).chain(st.mint_admin(&t)), |x| st.thing_keys(x));
+        let (keys, actors) = (st.thing_keys(&t), st.key_actors(&t, &readers));
         let earlier = st.earlier_keys(&t, &st.thing_keys(&t));
         let allowed = earlier.iter().filter(|k| st.may_carry(&t, k, ends)).copied().collect();
-        let closed = st.closed_readers(&t);
-        KeyWrite { key_actors: st.public_keys(&readers), closed, ring: st.ring_for(&t), thing: t, readers, world, earlier, allowed, made: Made::default() }
-    }
-
-    /// `keys` are those of a key actor granted here for the first time.
-    pub(crate) fn knows(&mut self, keys: ActorKeys) {
-        self.key_actors.insert(keys.id(), keys);
+        KeyWrite { ring: st.ring_for(&t), thing: t, readers, keys, actors, earlier, allowed, made: Made::default() }
     }
 
     fn with<T>(&mut self, tx: &mut Tx<'_>, f: impl FnOnce(&mut KeyWriter<'_>, &mut Made) -> std::result::Result<T, osis_keys::Error>) -> Result<T> {
         let allowed = &self.allowed;
         let allows = |k: &KeyId| allowed.contains(k);
-        let mut w = KeyWriter { thing: self.thing, world: &self.world, ring: &mut self.ring, key_actors: &self.key_actors, earlier: Earlier { written: &self.earlier, allowed: &allows }, rng: &mut *tx.rng };
+        let mut w = KeyWriter { thing: self.thing, keys: &self.keys, actors: &self.actors, ring: &mut self.ring, earlier: Earlier { written: &self.earlier, allowed: &allows }, rng: &mut *tx.rng };
         Ok(f(&mut w, &mut self.made)?)
     }
 
     /// A new key, superseding every current one; `anew`: for a grant without history. Its `n`.
     pub(crate) fn rotate(&mut self, tx: &mut Tx<'_>, anew: bool) -> Result<u64> {
-        let (readers, closed) = (self.readers.clone(), self.closed.clone());
-        let (id, made) = self.with(tx, |w, _| w.rotate(Rotation { readers: &readers, closed: &closed, anew }))?;
+        let readers = self.readers.clone();
+        let (id, made) = self.with(tx, |w, _| w.rotate(&readers, anew))?;
         let n = made.keys.records.get(&id).map_or(1, |r| r.n);
         self.made = merged(std::mem::take(&mut self.made), made);
         Ok(n)
@@ -173,20 +351,19 @@ impl KeyWrite {
     /// Records the derived key of a thing read so far through mint admin `m` alone
     /// (spec/keys.md §2 Freezing): what `seal_at_tips` seals is then that key.
     pub(crate) fn freeze(&mut self, tx: &mut Tx<'_>, m: &Tid) -> Result<()> {
-        let base = self.world.get(m).and_then(|k| k.newest()).ok_or(Error::Misuse("the mint admin's keys are not held"))?;
+        let view = self.actors.get(m).ok_or(Error::Misuse("the mint admin's keys are not held"))?;
+        let base = view.current(Role::Read).iter().find(|k| self.ring.secret(m, k).is_some()).copied().ok_or(Error::Misuse("the mint admin's keys are not held"))?;
         self.with(tx, |w, out| w.freeze(out, m, &base))?;
         let seals = self.made.secrets.seals.keys().copied().collect();
         let said = Said::of(Counts::Yes, CommitId([0; 32]), &[], &self.made.keys, &seals, Found::default());
-        let keys = Arc::make_mut(self.world.entry(self.thing).or_default());
-        keys.add(&said, Counts::Yes, |_, _| Counts::Yes);
+        self.keys = Arc::new(ThingKeys::of([&said], &self.actors));
         Ok(())
     }
 
     /// Seals to `actor` every tip held that has no seal to it, its floor permitting.
     pub(crate) fn seal_at_tips(&mut self, tx: &mut Tx<'_>, actor: &Tid) -> Result<()> {
         let floor = self.readers.get(actor).copied().unwrap_or(0);
-        let sealed = |k: &KeyId| self.world.get(&self.thing).is_some_and(|t| t.sealed(k, actor));
-        let seals: Vec<_> = osis_keys::granted(&self.world, &self.thing, actor, floor, |k| self.ring.holds(&self.thing, k)).into_iter().filter(|s| !sealed(&s.key)).collect();
+        let seals: Vec<_> = osis_keys::granted(&self.keys, &self.actors, actor, floor, |k| self.ring.holds(&self.thing, k)).into_iter().filter(|s| !self.keys.sealed(&s.key, actor)).collect();
         self.with(tx, |w, out| w.seals(out, seals))
     }
 
@@ -243,11 +420,14 @@ pub(crate) fn rotate(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
 }
 
 /// Before this node encrypts under `t`'s key (spec/keys.md §5): the rotation due of it, or of the mint
-/// admin its key derives from. `Err` where it may not make it.
+/// admin its key derives from its keys. `Err` where it may not make it.
 pub(crate) fn ready(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
-    let at = tx.core.derives_from(&t).unwrap_or(t);
-    if tx.core.writes_keys(&at) && tx.core.rotation_why(&at).is_some() {
-        rotate(tx, at, done)?;
+    if let Some(m) = tx.core.derives_from(&t) {
+        for a in tx.core.things_of(&m) {
+            replace(tx, a, m, done)?;
+        }
+    } else if tx.core.writes_keys(&t) && tx.core.rotation_why(&t).is_some() {
+        rotate(tx, t, done)?;
     }
     match tx.core.may_encrypt(&t) {
         true => Ok(()),
@@ -275,8 +455,8 @@ fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     commit(tx, Mutation::new(), w, done)
 }
 
-/// Writes all this node owes of keys, then what that makes it owe, rotations before seals
-/// (spec/keys.md §5: so things that read each other come to rest). What fails is that thing's alone
+/// Writes all this node owes of keys, then what that makes it owe: successions of actors, seals of their seeds, rotations, then
+/// seals and history (notes/opaque-engine-plan.md, 6). What fails is that thing's alone
 /// and tried again at the next input's end, and so is what does not come to rest: nothing anyone writes has a node
 /// rotate a thing without end, or stops what it owes of another.
 ///
@@ -289,7 +469,7 @@ pub(crate) fn finish(tx: &mut Tx<'_>, done: &mut Done) -> Result<()> {
         open::settle(tx)?;
         let owed = owed(tx);
         let mut next = owed.iter().filter(|(t, _)| !failed.contains(t));
-        let Some((t, o)) = next.clone().find(|(_, o)| o.rotate).or_else(|| next.next()).copied() else { return Ok(()) };
+        let Some((t, o)) = next.clone().find(|(_, o)| o.replace).or_else(|| next.clone().find(|(_, o)| o.seeds)).or_else(|| next.clone().find(|(_, o)| o.rotate)).or_else(|| next.next()).copied() else { return Ok(()) };
         // a thing is owed something again only as another it reads or is read by moves
         let guard = guards.entry(t).or_insert_with(|| osis_base::loop_guard::LoopGuard::new("keys::act::finish (what is owed of one thing's keys)"));
         if let Err(e) = guard.round(o, || (4 * owed.len() as u64 + 16, format!("{} things owed", owed.len()))) {
@@ -299,6 +479,8 @@ pub(crate) fn finish(tx: &mut Tx<'_>, done: &mut Done) -> Result<()> {
         }
         let mut wrote = Done::default();
         let r = tx.step(crate::engine::Step::Keys, |tx| match o {
+            Owed { replace: true, .. } => tx.core.actors_of(&t).into_iter().try_for_each(|f| replace(tx, t, f, &mut wrote).map(drop)),
+            Owed { seeds: true, .. } => add_seeds(tx, t, &mut wrote),
             Owed { rotate: true, .. } => rotate(tx, t, &mut wrote),
             Owed { add: true, .. } => add(tx, t, &mut wrote),
             _ => crate::retention::resnapshots::owe_state(tx, &t),
@@ -329,6 +511,31 @@ pub(crate) fn may_be_due(core: &crate::engine::Core) -> bool {
 }
 
 impl Engine {
+    /// Gives `a` an actor of its own (`make_actor`): whom to grant what is meant for those with a role on `a`.
+    pub fn make_actor(&mut self, a: &Tid) -> Result<(Tid, Done)> {
+        let a = *a;
+        self.run(|tx| {
+            let mut done = Done::default();
+            Ok((make_actor(tx, a, &mut done)?, done))
+        })
+    }
+
+    /// Closes actor `f` for good (spec/actors.md §9).
+    pub fn close_actor(&mut self, f: &Tid) -> Result<Done> {
+        let f = *f;
+        self.run(|tx| {
+            let a = tx.core.things_of(&f).first().copied().ok_or(Error::NotActor(f))?;
+            let mut done = Done::default();
+            close_actor(tx, a, f, &mut done)?;
+            Ok(done)
+        })
+    }
+
+    /// The actors of `a`, where this node reads it.
+    pub fn actors_of(&self, a: &Tid) -> BTreeSet<Tid> {
+        self.judged(|st| st.actors_of(a))
+    }
+
     /// Whether this node opens a key of `t` that it may write or read under now.
     pub fn opens_key(&self, t: &Tid) -> bool {
         self.judged(|st| st.holds_key(t))

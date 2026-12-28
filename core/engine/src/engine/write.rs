@@ -54,6 +54,9 @@ pub struct Mutation {
     pub(crate) unchecked: bool,
     /// The actor it is written as, where its caller names one.
     pub(crate) author: Option<Tid>,
+    /// What signs it, where its flow says: at a level, or with more keys than the author's own (`Mutation::signed`, `level`).
+    pub(crate) by: Option<osis_crypto::Signer>,
+    pub(crate) level: Option<Role>,
     /// Map entries to reset whatever their liveness here (spec/crdt.md §5.6): an explicit revoke
     /// of a grant already revoked (role flows).
     pub(crate) dead_resets: BTreeMap<(Tid, Ak), Vec<(osis_crdt::Dot, Value)>>,
@@ -89,7 +92,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), aspects: BTreeMap::new(), confined: None, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, list: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, supersedes: Vec::new(), head: None, retains: Vec::new() }
+        Mutation { creates: Creates::new(), aspects: BTreeMap::new(), confined: None, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, list: None, unchecked: false, author: None, by: None, level: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, supersedes: Vec::new(), head: None, retains: Vec::new() }
     }
 
     /// Holds the mutation to what a client of this node, the actor `client`, may do itself (`Engine::write`, engine/acting.rs).
@@ -101,6 +104,12 @@ impl Mutation {
     /// Writes as `actor`; else as the one of this node's with the best role on all it writes (`State::writer`).
     pub fn author(&mut self, actor: Tid) -> &mut Self {
         self.author = Some(actor);
+        self
+    }
+
+    /// Signed `by`, at `level` (a succession).
+    pub(crate) fn signed(&mut self, by: osis_crypto::Signer, level: Role) -> &mut Self {
+        (self.by, self.level) = (Some(by), Some(level));
         self
     }
 
@@ -251,7 +260,7 @@ pub(crate) fn required_role(ak: &str) -> Role {
 }
 
 pub fn role_of(core: &crate::engine::State, node: &Tid, tid: &Tid, ts: Ts) -> Option<Role> {
-    core.perm().role(node, tid, At::now(ts))
+    core.perm().on(tid).role(node, tid, Some(&osis_perm::Key { ts, author: *node, commit: CommitId([0; 32]), part: 0 }), osis_perm::Side::Own)
 }
 
 /// What a fire its thing's setting keeps no history for fails with (spec/history.md §7 Signals:
@@ -316,9 +325,12 @@ pub(crate) fn may_write_held(st: &super::State, tid: &Tid) -> MayWrite {
 /// mints, derived from that of the first thing up its chain it does not.
 pub(crate) fn write_under(core: &State, creates: &Creates, t: &Tid) -> Option<(osis_base::KeyId, osis_crypto::ReadKey)> {
     let Some(rec) = creates.get(t) else { return core.write_key(t) };
-    let (base, k) = write_under(core, creates, &rec.mint_admin()?)?;
-    let d = k.derive(t);
-    Some((osis_keys::derived_id(t, &base, &d.check(t)), d))
+    let m = rec.mint_admin()?;
+    let first = creates.get(&m).and_then(CreationRecord::keys).map(|k| BTreeSet::from([k.at(Role::Read).id()]));
+    let current = first.or_else(|| Some(core.actor_view(&m)?.current(Role::Read).clone()))?;
+    let base = core.secrets_of(&m).into_iter().find(|s| current.contains(&s.id()))?;
+    let d = base.derive(t);
+    Some((osis_keys::derived_id(t, &base.id(), &d.check(t)), d))
 }
 
 /// Readies each of `things`, written by a content commit minting `creates`, to be encrypted
@@ -338,9 +350,10 @@ pub(crate) fn ready_to_write(tx: &mut Tx<'_>, creates: &Creates, things: &BTreeS
             return Err(Error::Pending(*t));
         }
         // the first thing up its chain this commit does not mint: whose key it is written under
-        let Some(top) = record_chain(*t, |y| creates.get(y).or_else(|| tx.core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()).find(|x| !creates.contains_key(x)) else { continue };
-        let keyed = tx.core.derives_from(&top).unwrap_or(top);
-        if !tx.core.may_encrypt(&top) && tx.core.writes_keys(&keyed) && !tx.txn.is_memory() {
+        let Some(rec) = creates.get(t).or_else(|| tx.core.created(t)) else { continue };
+        let top = if creates.contains_key(t) { rec.mint_admin().filter(|m| !creates.contains_key(m)) } else { Some(*t) };
+        let Some(top) = top else { continue };
+        if !tx.core.may_encrypt(&top) && !tx.txn.is_memory() {
             crate::keys::act::ready(tx, top, &mut crate::flows::Done::default())?;
         }
         if !tx.core.may_encrypt(&top) {
@@ -766,11 +779,11 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // (one made with an admin made beside it has that one's)
     on.extend(m.creates.values().filter_map(|r| r.mint_admin()).filter(|a| !creates.contains_key(a)).filter(|a| tx.core.role_now(a, a).is_none()).map(|a| (a, Role::Admin)));
     let minted: BTreeSet<Tid> = m.creates.values().filter_map(|r| r.mint_admin()).collect();
-    let level = on.iter().map(|x| x.1).chain((!creates.is_empty()).then_some(Role::Admin)).max().unwrap_or(Role::Write);
-    let things: Vec<Tid> = on.iter().map(|x| x.0).filter(|t| !minted.contains(t)).collect();
+    let level = m.level.unwrap_or_else(|| on.iter().map(|x| x.1).chain((!creates.is_empty()).then_some(Role::Admin)).max().unwrap_or(Role::Write));
+    on.retain(|x| !minted.contains(&x.0));
     let only = m.confined.map(|c| tx.core.behind([(c, Role::Admin)]));
-    let node = m.author.or_else(|| minted.first().copied().filter(|a| tx.core.signs(a).is_some())).or_else(|| tx.core.writer(&things, level, only.as_ref())).unwrap_or(tx.core.tid());
-    let by = tx.core.signer(&node, level).ok_or(Error::Permission { tid: things.first().copied().unwrap_or(node), needs: level })?;
+    let node = m.author.or_else(|| minted.first().copied().filter(|a| tx.core.signs(a).is_some())).or_else(|| tx.core.writer(&on, only.as_ref())).unwrap_or(tx.core.tid());
+    let by = m.by.take().or_else(|| tx.core.signer(&node, level)).ok_or(Error::Permission { tid: on.first().map_or(node, |x| x.0), needs: level })?;
     if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.list.is_none()) {
         return Err(Error::Misuse("an undo mutation carries no other ops"));
     }
@@ -794,7 +807,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // a node writes only what it holds (spec/sync-set.md §2 Writing, Minting a thing): every thing
     // the commit makes, and every thing it writes not held as it writes, must be held at the
     // transaction's end
-    let unheld: Vec<Tid> = m.creates.keys().copied().chain(m.aspects.keys().map(|k| k.0).filter(|t| !tx.core.ix.closure.holds(t))).collect();
+    let unheld: Vec<Tid> = m.creates.iter().filter(|(_, r)| r.keys().is_none()).map(|x| *x.0).chain(m.aspects.keys().map(|k| k.0).filter(|t| !tx.core.ix.closure.holds(t))).collect();
     tx.core.work.wrote_on.extend(unheld);
     for (&t, rec) in &m.creates {
         let e = m.aspects.entry((t, Ak::new(CREATED.ak()).map_err(|_| Error::Misuse("ak"))?)).or_default();
@@ -859,7 +872,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         // a `keys.0` or `secrets.0` delta is checked by the role it needs, once built (below)
         if !m.unchecked && !matches!(ak.as_str(), "keys.0" | "secrets.0") {
             let need = if destroys { Role::Admin } else { required_role(ak.as_str()) };
-            check_role(tx.core, node, &|t| base.creates.get(t), &tid, need, ts)?;
+            check_role(tx.core, node, &|t| base.creates.get(t), &tid, need)?;
         }
         // a content write is written under the setting: one known and not held yet is waited
         // for, never read as none (`State::usable`, spec/history.md §3 The setting)

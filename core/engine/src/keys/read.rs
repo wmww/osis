@@ -277,6 +277,10 @@ impl State {
     /// The keys of `t` derived from the seeds held of its mint admin's keys for read, its own where it is an actor, each
     /// with its base (spec/keys.md §2): none of a thing whose first commit made it a key of its own, as it never was
     /// derived.
+    pub(crate) fn derived_from(&self, t: &Tid) -> Option<Tid> {
+        if self.is_actor(t) { Some(*t) } else { self.mint_admin(t) }
+    }
+
     pub(crate) fn derived_keys(&self, t: &Tid) -> Arc<BTreeMap<KeyId, (ActorKeyId, ReadKey)>> {
         self.keys.derived.get(t, || {
             // Invariant (security): anyone may sign a thing's record again beside a key of theirs, so only a valid

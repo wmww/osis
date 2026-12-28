@@ -421,6 +421,14 @@ pub(crate) fn unreceive_on(tx: &mut Tx<'_>, id: &CommitId, on: impl Fn(&Tid) -> 
     Ok(())
 }
 
+/// Receives role commit `b`, which a succession told of, as one step: bad input leaves nothing.
+pub(crate) fn take_told(tx: &mut Tx<'_>, b: CommitBlob) -> Result<()> {
+    match tx.step(Step::Commit, |tx| ingest_blob(tx, b, Origin::Remote)) {
+        Err(e) if e.is_store() => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Learns `records` in transaction `tx` (`Engine::learn_records`): how many were new. What
 /// awaits a record pends on it and is examined when it comes (`pend::due`).
 fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usize> {

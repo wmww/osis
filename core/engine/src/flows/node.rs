@@ -22,11 +22,14 @@ impl Engine {
     }
 }
 
-/// The node's first start (spec/sync-set.md §1), in `tx`: its node root, an actor from its minting with
-/// its first key.
+/// The node's first start (spec/sync-set.md §1), in `tx`: its node root, an actor with nothing behind it.
 pub(crate) fn first_start(tx: &mut Tx<'_>) -> Result<()> {
     let rec = tx.core.id.record().clone();
-    crate::keys::act::make_actor(tx, rec.tid(), Some(rec), &mut crate::flows::Done::default())
+    let me = rec.tid();
+    let mut m = Mutation::new();
+    m.create(rec);
+    m.author(me);
+    crate::engine::write::commit_in(tx, m).map(drop)
 }
 
 /// Writes a strong from the node root's `holds.0` to `t`, in `tx`.
