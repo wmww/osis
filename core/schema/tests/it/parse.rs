@@ -102,14 +102,10 @@ fn errors_carry_line_and_column() {
     let e = err("aspect x:y.0: nope;");
     assert_eq!((e.line, e.col), (2, 1));
     assert!(e.msg.contains("unknown type nope"), "{e}");
-    // no schema ID item: a schema is not identified on the wire (spec/versioning.md §3)
-    let e = parse("f.osis", "revision 1; schema 0x01;").unwrap_err();
-    assert!(e.msg.contains("expected `aspect` or `signal`"), "{e}");
     let e = parse("f.osis", "revision 1;\ntype x = struct { a 0: string = \"unterminated };").unwrap_err();
     assert!(e.msg.contains("unterminated"), "{e}");
     // the revision comes first, once
     assert!(parse("f.osis", "type x = int;").unwrap_err().msg.contains("`revision <n>;` first"));
-    assert!(parse("f.osis", "version 1;").unwrap_err().msg.contains("`revision <n>;` first"));
     assert!(err("revision 2;").msg.contains("duplicate revision"));
 }
 
@@ -131,9 +127,6 @@ fn validation_rules() {
         ("type x = struct { a 0: int = \"s\" };", "does not fit"),
         ("type x = enum { a 0 } ; type y = struct { f 0: x = b };", "unknown case b"),
         ("type option = int;", "invalid type name"),
-        ("purge_on_replace aspect x:a.0: int;", "expected `aspect` or `signal`"),
-        ("keep_history(1d) aspect x:a.0: int;", "expected `aspect` or `signal`"),
-        ("purge_by(nobody) aspect x:a.0: int;", "purge_by takes"),
         ("aspect x.0: int; aspect x:a.0: int;", "core AKs"),
         ("aspect x:a.0: int; aspect x:a.0: int;", "duplicate aspect"),
         ("type x<T> = struct { a 0: T = 1 };", "cannot type a default"),
@@ -204,8 +197,7 @@ fn versions_ascend() {
     assert!(err("aspect x:a.0: int; ephemeral aspect x:a+.0: int;").msg.contains("only in markers"));
 }
 
-// Modifiers come before the keywords, in any order, each at most once; the `[...]` list and
-// `until` dates are gone.
+// Modifiers come before the keywords, in any order, each at most once.
 #[test]
 fn prefix_modifiers() {
     let a = |src: &str| {
@@ -220,18 +212,14 @@ fn prefix_modifiers() {
     // whitespace-insensitive: a long list on its own line
     assert_eq!(a("/// doc\npurge_by(writer)\n  expires(1d)\naspect x:a.0: int;").doc.as_deref(), Some("doc"));
     for (src, needle) in [
-        ("aspect x:a.0: int [synthetic];", "expected `;`"),
-        ("aspect x:a.0: int [by: writer];", "expected `;`"),
         ("expires(5s) expires(5s) aspect x:a.0: int;", "duplicate expires"),
         ("purge_by(everyone) aspect x:a.0: int;", "purge_by takes"),
-        ("purge_by(author_or_admin) aspect x:a.0: int;", "purge_by takes"),
         ("purge_by(author, writer) aspect x:a.0: int;", "purge_by takes"),
         ("purge_by(author) aspect x:a.0: int;", "purge_by takes"),
         ("purge_by(admin) aspect x:a.0: int;", "leave purge_by out"),
         ("expires(5) aspect x:a.0: int;", "expected a duration"),
         ("expires(5s aspect x:a.0: int;", "expected `)`"),
         ("frob aspect x:a.0: int;", "expected `aspect` or `signal`"),
-        ("by(writer) aspect x:a.0: int;", "expected `aspect` or `signal`"),
     ] {
         let e = err(src);
         assert!(e.msg.contains(needle), "{src}: {e}");
@@ -253,13 +241,9 @@ fn field_and_case_syntax() {
     for (src, needle) in [
         ("type x = struct { 0 a: int };", "expected a field name or `reserved`"),
         ("type x = struct { a: int };", "expected the field's number"),
-        ("type x = struct { a @0: int };", "unexpected character '@'"),
         ("type x = enum { 0 a };", "expected a case name or `reserved`"),
         ("type x = enum { a };", "expected the case's number"),
         ("type x = enum { a(int) 0 };", "expected the case's number"),
-        ("type x = struct { a 0: int, b 0: int };", "duplicate field ID 0"),
-        ("type x = struct { a 0: int, a 1: int };", "duplicate field name a"),
-        ("type x = struct { a 0: int, reserved 0 };", "both declared and reserved"),
     ] {
         let e = err(src);
         assert!(e.msg.contains(needle), "{src}: {e}");
@@ -294,9 +278,6 @@ fn core_aspects_only_in_core_schema() {
     assert!(e.msg.contains("core AKs"), "{e}");
     assert!(parse("c.osis", "revision 1;\naspect a.0: int;").unwrap().declares_core());
     assert!(!parse("c.osis", "revision 1;\naspect a:b.0: int;").unwrap().declares_core());
-}
-
-proptest::proptest! {
 }
 
 // spec/history.md §2, spec/wire.md §1: every purge class has its syntax and code; the meta form

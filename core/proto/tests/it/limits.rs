@@ -4,7 +4,7 @@
 //! forbids the unsafe code a counting allocator needs.
 
 use osis_base::{Value, cbor};
-use osis_proto::limits::{MAX_MESSAGE, TOP_BIT};
+use osis_proto::limits::MAX_MESSAGE;
 use osis_proto::{Error, FrameDecoder, Msg};
 
 // spec/wire.md §11.1, §12 (frame `MAX_MESSAGE`): a length prefix claiming a whole frame buffers
@@ -41,16 +41,4 @@ fn nesting_bounds() {
     assert!(Msg::decode(&call(nest(64))).is_ok());
     assert_eq!(Msg::decode(&call(nest(65))).unwrap_err().error, Error::Malformed("value too deep"));
     assert!(matches!(Msg::decode(&call(nest(600))).unwrap_err().error, Error::Cbor(_)));
-}
-
-// spec/wire.md §11.2 (Per-message caps: Fetch 1024 IDs in all its groups): a Fetch's IDs count
-// across its units' groups, so groups of the cap each are refused as one past it
-#[test]
-fn a_fetchs_ids_are_capped_across_its_groups() {
-    let cap = osis_proto::limits::MAX_FETCH_IDS;
-    // distinct blob IDs: group `g`'s `n` of them
-    let group = |g: u8, n: usize| Value::List(vec![Value::Bytes([[0].as_slice(), &[g; 32]].concat()), Value::List((0..n).map(|i| Value::Bytes([[g; 2].as_slice(), &(i as u32).to_be_bytes(), &[0; 26]].concat())).collect())]);
-    let fetch = |groups: Vec<Value>| cbor::encode(&Value::List(vec![Value::uint(19), Value::uint(u64::from(TOP_BIT) | 1), Value::uint(16_384), Value::List(groups)]));
-    assert!(Msg::decode(&fetch(vec![group(1, cap / 2), group(2, cap / 2)])).is_ok(), "the cap in all");
-    assert!(matches!(Msg::decode(&fetch(vec![group(1, cap / 2), group(2, cap / 2 + 1)])).unwrap_err().error, Error::Cap(_)), "one past it");
 }

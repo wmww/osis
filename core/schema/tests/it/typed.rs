@@ -232,9 +232,6 @@ fn arb(schema: &Schema, ty: &Type, depth: u32) -> BoxedStrategy<Value> {
     }
 }
 
-proptest! {
-}
-
 /// spec/versioning.md §5: a value a writer writes reads back as itself through its type,
 /// also after the canonical encoding round trip.
 #[test]

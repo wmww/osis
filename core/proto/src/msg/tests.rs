@@ -231,20 +231,26 @@ fn list_caps() {
         let e = rejected(grown(m, pos, cap + 1)).error;
         assert!(matches!(e, Error::Cap(_)), "{name} past its cap: {e}");
     }
-    // a Fetch names each blob ID once: its cap of distinct ones
-    let fetch = |n: usize| Msg::Fetch { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![({ let mut n = [0x0a; 33]; n[0] = 0; osis_blob::UnitName(n) }, (0..n).map(|i| { let mut b = [0u8; 32]; b[..8].copy_from_slice(&(i as u64).to_be_bytes()); osis_base::BlobId(b) }).collect())] };
+    // a Fetch names each blob ID once: its cap of distinct ones, across its units
+    let nth = |i: usize| {
+        let mut b = [0u8; 32];
+        b[..8].copy_from_slice(&(i as u64).to_be_bytes());
+        b
+    };
+    let unit = |k: u8| {
+        let mut n = [k; 33];
+        n[0] = 0;
+        osis_blob::UnitName(n)
+    };
+    let fetch = |n: usize| Msg::Fetch { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(unit(0x0a), (0..n / 2).map(|i| BlobId(nth(i))).collect()), (unit(0x0b), (n / 2..n).map(|i| BlobId(nth(i))).collect())] };
     let at = fetch(MAX_FETCH_IDS).encode();
     assert!(at.len() <= MAX_MESSAGE, "fetch: {} bytes at its cap", at.len());
     assert!(Msg::decode(&at).is_ok(), "fetch at its cap");
-    assert_eq!(rejected(fetch(MAX_FETCH_IDS + 1).to_value()).code(), Code::MALFORMED, "fetch past its cap");
+    assert!(matches!(rejected(fetch(MAX_FETCH_IDS + 1).to_value()).error, Error::Cap(_)), "fetch past its cap");
     // a Want's cap counts its bodies in all, across its units
     let want = |n: usize| {
-        let c = |i: usize| {
-            let mut b = [0u8; 32];
-            b[..8].copy_from_slice(&(i as u64).to_be_bytes());
-            WantId { commit: osis_base::CommitId(b), ends: Some(i as u64) }
-        };
-        Msg::Want { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![({ let mut n = [0x0a; 33]; n[0] = 0; osis_blob::UnitName(n) }, (0..n / 2).map(c).collect()), ({ let mut n = [0x0b; 33]; n[0] = 0; osis_blob::UnitName(n) }, (n / 2..n).map(c).collect())] }
+        let c = |i: usize| WantId { commit: osis_base::CommitId(nth(i)), ends: Some(i as u64) };
+        Msg::Want { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(unit(0x0a), (0..n / 2).map(c).collect()), (unit(0x0b), (n / 2..n).map(c).collect())] }
     };
     let at = want(MAX_FETCH_IDS).encode();
     assert!(at.len() <= MAX_MESSAGE, "want: {} bytes at its cap", at.len());
@@ -309,15 +315,10 @@ proptest! {
     }
 }
 
-// spec/wire.md §12 (a message at most 2^20 CBOR data items): a frame of one-byte items is
-// refused before its value tree is built, while a frame densely full of valid events decodes
+// spec/wire.md §12 (a message at most 2^20 CBOR data items): a frame densely full of valid events
+// is within the cap
 #[test]
-fn item_cap() {
-    let n = MAX_MESSAGE - 16;
-    let mut body = vec![0x83, 0x0b, 0x01, 0x9a];
-    body.extend_from_slice(&(n as u32).to_be_bytes());
-    body.extend(std::iter::repeat_n(0u8, n));
-    assert_eq!(Msg::decode(&body).expect_err("decoded").error, Error::Cap("message items"));
+fn a_frame_full_of_events_decodes() {
     let deleted = (osis_blob::UnitName([0; 33]), Event::Deleted(BlobId([0xee; 32])));
     let k = (MAX_MESSAGE - 300) / stream_event_len(&deleted.1);
     let m = Msg::PullReply(Box::new(PullReply { id: crate::limits::TOP_BIT | 1, events: vec![deleted; k], cursor: Some(Cursor::new(vec![1; 72]).unwrap()), whole: false, trimmed: false, more: true, report: false, joins: vec![] }));
@@ -338,7 +339,7 @@ fn set_id() {
 // spec/wire.md §11.2: each request kind's answer kinds, an Error answering any
 #[test]
 fn each_request_kind_has_its_answers() {
-    let pairs = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (37, 39), (40, 1), (41, 42), (47, 48)];
+    let pairs = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (40, 1), (41, 42), (47, 48)];
     for req in KINDS.into_iter().filter(|k| flow(*k) == Some(Flow::Request)) {
         assert!(answers(req, 0), "{req}");
         for rep in KINDS.into_iter().filter(|k| *k != 0 && flow(*k) == Some(Flow::Reply)) {

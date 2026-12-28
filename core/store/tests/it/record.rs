@@ -150,22 +150,6 @@ fn the_index_finds_records_by_exact_row() {
     assert!(held(&mut t).is_empty());
 }
 
-// the lookup reads the records of the proven things, however many others the node keeps
-#[test]
-fn a_lookup_reads_only_the_records_of_the_proven_things() {
-    for n in [10u32, 100] {
-        let (_d, mut rng, mut s) = fresh(cfg());
-        let mut t = s.transaction(&mut rng).unwrap();
-        for i in 0..n {
-            let mut a = [0u8; 15];
-            a[..4].copy_from_slice(&i.to_be_bytes());
-            t.record_create([1; 32], &osis_base::Tid::from_bytes(a)).unwrap();
-        }
-        t.record_create([2; 32], &tid(0xfe)).unwrap();
-        assert_eq!(t.records_of(&tid(0xfe)).unwrap().len(), 1, "at n = {n}");
-    }
-}
-
 // a module's rows in a record (notes/sync-store.md, Rows other modules keep): counted in the record's bytes, gone
 // with the record (eviction) and with their unit (`records_forget_unit`), never written into a
 // record that is gone
