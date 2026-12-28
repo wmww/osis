@@ -15,17 +15,13 @@ What made views slow, and must stay impossible:
 
 ## Core
 `db.tracking(&set)` gives a read-only handle on which every read also subscribes, in a `ReadSet`, under the same lock, so no change falls between the two. `set.sweep()` drops what was not read since the last sweep.
-- Every read has one listener at the same address (notes/listeners.md). Those with no public listener have an internal one.
 - `role_on` and `actors` have no single address, since a role may come through any actor. They listen on every grants change and compare.
 - Dispatch is indexed by thing and aspect, so it costs the listeners matched.
 
 ## Kit
 A graph of one kind of node (`view/graph.rs`), with views as nodes (`view/tree.rs`).
 - A change marks the nodes that read it. A node depending on another is only checked, and runs if that one's value really differs.
-- A node that handled another's error still depends on it, so the read that recovers runs it again. One failing view does not stop its siblings.
-- State outside osis (search text, the minute) is a node set from outside. `Reader::now` is the only clock a render has, so what shows a time moves with it.
 - **The only list is windowed** (`cx.list`, `view/paged.rs`). A page gives the keys around an anchor, and rows are made for those alone. The list keeps its place by key, so a row inserted above does not move the view. One following its end stays there until scrolled.
-- A sorted source pages an index over a memo per item, so one item changing reads that item.
 - Masonry's `VirtualScroll` is not used: its ids cannot shift when a row comes in above, and it cannot pin the last row to the bottom.
 
 So one chat message wakes one listener, runs one node and builds one row.
@@ -36,5 +32,3 @@ So one chat message wakes one listener, runs one node and builds one row.
 - **Nothing stale**: after each write the screen equals a fresh render. This catches a read no listener covers.
 - **No duplicates**: no node reads an address twice.
 - **Scale**: with ten times as much listed, a window of rows is built, and one more item costs the same.
-
-It does not notice a sample that shows too little of a view, nor two nodes reading one address.

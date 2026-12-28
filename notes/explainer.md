@@ -1,11 +1,9 @@
 # Explainer site
 > Summary: docs/explainer, the slide-deck site explaining osis: how it is built and kept true. Updated only on request.
 
-- Plain HTML/CSS/JS modules, no build. Serve the directory over HTTP (modules do not load from file://), e.g. `python3 -m http.server -d docs/explainer`.
-- `app.js`: hash router (`#/` grid, `#/<deck>/<n>`), theme toggle, view-mode toggle (remembered):
-  - slides: one slide, pager (back/next cross deck boundaries), keys (arrows, Esc, R replays); `fit()` caps the diagram height (`--fit` on `.stage`) so the slide fits above the pager.
-  - page: whole deck on one scrolling page; slides stay `.idle` (animations paused, SMIL paused) until scrolled into view; the hash follows the slide being read via `replaceState`.
-- `mount()` crops static diagrams' viewBox to content (vertical only, so text scale stays uniform) and replaces marker arrowheads on drawn-in paths with separate heads that fade in as the line arrives (`arrowheads`). Demos that re-render (`.demo`) call these helpers themselves.
-- `lib/svg.js`: diagram helpers returning SVG strings (box, arrow, path, packet, device, blob, key, person, pill, check/cross, code, tiles). Colors are role classes (c1/c2 two parties, c3 ok, c4 crypto, bad, blind) mapped to theme tokens in `style.css`; `d` = entrance delay.
+- Plain HTML/CSS/JS modules, no build. Modules do not load from file://: `python3 -m http.server -d docs/explainer`.
+- `app.js`: hash router (`#/` grid, `#/<deck>/<n>`), theme toggle, and two view modes: slides, and the whole deck on one scrolling page.
+- `mount()` crops static diagrams to their content and replaces marker arrowheads on drawn-in paths. Demos that render again (`.demo`) call these helpers themselves.
+- `lib/svg.js`: diagram helpers returning SVG strings. Colors are role classes (c1/c2 two parties, c3 ok, c4 crypto, bad, blind); `d` is the entrance delay.
 - `decks/index.js` sets reading order. A deck is `{id, title, blurb, icon, slides: [{title, stage, text, more?, enter?}]}`.
 - Content describes the design, not shipped code, and lags the spec: check every claim against spec/ when updating it.

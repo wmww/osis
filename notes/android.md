@@ -27,11 +27,9 @@ What to mind:
 - `app/android/with-ndk <target> CMD...` runs a command with the NDK's linker. The gate lints through it.
 - `adb install -r <apk>`, then `adb shell am start -n net.osis.app/.OsisActivity`. Logs: `adb logcat --pid=$(adb shell pidof net.osis.app)`.
 - Always a release build: a debug one turns on wgpu's labels, which crash the emulator's software Vulkan.
-- cargo-apk mishandles workspaces.
 
 ## Status
 - Works on the emulator with the host's GPU: drawing, typing, gestures, the selection menu, going to the background and back.
 - The emulator's software GPUs lose the device on the first frame. Vello needs compute shaders, and a fallback without a GPU is unbuilt.
-- `adb shell input` cannot fling or double-tap: kit's tests cover those.
 - Never tried: a real phone, sync over QUIC, joining, rotation, switching dark mode.
 - Missing: other apps' actions in the selection menu (issues/text-input-gaps.md); `requestCursorUpdates`, which floating candidate windows and handwriting use.

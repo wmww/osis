@@ -30,7 +30,7 @@ Stamps come from one sequence, so a view records the point it was published at, 
 - This holds only while every value a reader reads comes from the view. One live read breaks it.
 
 ### Concurrency
-Tables lock per access, never across a computation. Two threads may compute one key. Cutoffs must form no cycle.
+Tables lock per access, never across a computation. Two threads may compute one key. Cutoffs must form no cycle. `Effects::due` checks a pruned key's stamp and saves it in two steps, so a write to a followed table from another thread in between would be missed: today nothing writes one so.
 
 ## The store view
 `StoreView` reads at the last commit (a read transaction in redb), through the same code as the writer. Blob reads take no lock the writer holds. Views share a cache of decrypted pages that the writer never touches. After a shredding commit, erased bytes stay readable in memory until the reads open at the older commit end.

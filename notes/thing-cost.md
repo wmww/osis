@@ -49,6 +49,7 @@ An actor's record travels in the rotation that gives it keys (`Engine::mint_acto
 ## Open
 - **An actor's rotation is sealed twice** where a copy is made for a unit whose readers could open the shared blob. Deciding by what they can hold saves about 4 KB an actor.
 - **Entry rows in the sync store** take about 850 B for a thing alone.
+- **Pairing** mints an empty thing, only so that its link carries nothing of the account. A link to the profile, which the new node gets anyway, would save it, if such a link is safe to hand out once.
 - **Embed small data** rather than point at it: a 28 B value is named by a 32 B hash.
 
 ## Rejected

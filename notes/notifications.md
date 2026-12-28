@@ -1,17 +1,13 @@
 # Notifications
-> Summary: Core's one channel for errors, warnings and events a user may want to know: signals the node fires on its own node root. The kinds, how floods are bounded, when they are written, what a failed store leaves, who reads them.
+> Summary: Core's one channel for errors, warnings and events a user may want to know: signals the node fires on its own node root. The kinds, how floods are bounded, when they are written, who reads them.
 
-**Principle**: a notification is a fire of `notification~0` on the node root, by the node. Nothing holds a role there, so it never leaves the node. An app listens and reads history as for any signal, and the thing's setting says how long they are kept (30 days at first start). Nothing correct depends on anyone reading one.
+**Principle**: a notification is a fire of `notification~0` on the node root, by the node. Nothing holds a role there, so it never leaves the node. An app listens and reads history as for any signal, kept 30 days by default. Nothing correct depends on anyone reading one.
 
-## The aspect
-schema/core.osis; Rust types in osis-schema `core_types`. A notification has a kind, a message for a person, details for a developer, and a count with first and last times.
-- It names things and commits by weaks and IDs, never by strongs, which would make the node hold them.
-- It never copies content: no value or name of another thing.
-- A kind this build does not know still shows its message.
+It has a kind, a message for a person, details for a developer, and a count with first and last times (schema/core.osis). It names things and commits by weaks and IDs, never by strongs, and never copies content.
 
 ## Kinds
 A new kind is a new case in core's schema, noted with `Engine::notify`.
-- `fork`: found on a thing the node reads, with the side taken, or none. `forks()` and `choose_side` stay: a listing of state, and an act.
+- `fork`: found on a thing the node reads, with the side taken, or none.
 - `stranded`: the node can read nothing new of a thing until a node that has the keys seals them to it.
 - `lost_access`: read access ended by another's act. None for the node's own leave.
 - `refused`: data from another node refused. `own_write_invalid`: parts of an own commit judged invalid.
@@ -21,15 +17,10 @@ A new kind is a new case in core's schema, noted with `Engine::notify`.
 What nobody acts on (a connection up or down, a commit waiting) goes to `tracing`. Not built: telling that an address never answers, or that sync has stopped.
 
 ## Coalescing and the bound
-A hostile peer can provoke reports without end, and each is a commit (`events::notices`).
-- One report is open per kind and subject (the thing or author it is about). Later occurrences raise its count, written at intervals that double up to an hour. An hour of quiet closes it.
-- At most 8 subjects per kind are open. The rest go to one overflow report.
-- So commits per kind are bounded by a rate, whatever a flood's volume or number of sources.
+A hostile peer can provoke reports without end, and each is a commit (`events::notices`). One report is open per kind and subject. Later occurrences raise its count, written at intervals that double up to an hour. An hour of quiet closes it. At most 8 subjects per kind are open; the rest go to one overflow report. So commits per kind are bounded by a rate, whatever a flood's volume.
 
 ## Writing
-- Noting writes nothing. The handle writes what is due after each call's own work, never in the transaction that failed.
-- What a failed transaction noted goes with it.
-- A failure to write one drops it and is not reported, so a failing store cannot loop.
+Noting writes nothing. The handle writes what is due after each call's own work, never in the transaction that failed. A failure to write one drops it, so a failing store cannot loop.
 
 ### Failed store
 The call answers `Storage` or `OutcomeUnknown` and the node closes; nothing more is written. A record written at open and removed by a clean close tells the next open that the last session ended badly.
