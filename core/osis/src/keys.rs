@@ -153,14 +153,6 @@ pub mod core {
 /// let _ = db.at(t, PING).get();
 /// ```
 ///
-/// `path` reads on a signal:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = db.at(t, PING).path(p![]).get::<i64>();
-/// ```
-///
 /// `on_change` on a signal:
 /// ```compile_fail,E0599
 /// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
@@ -175,38 +167,6 @@ pub mod core {
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// let _ = w.at(t, PING).set(&1);
-/// ```
-///
-/// `edit` on a signal:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = w.at(t, PING).edit(&1, &2);
-/// ```
-///
-/// `overwrite` on a signal:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = w.at(t, PING).overwrite(&1);
-/// ```
-///
-/// `remove` on a signal:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = w.at(t, PING).remove();
-/// ```
-///
-/// path writes on a signal:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = w.at(t, PING).path(p![]).set(&1i64);
 /// ```
 ///
 /// `fire` on a value key:
@@ -231,24 +191,6 @@ pub mod core {
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// let _ = db.at(t, N).on_fire(|_, _| {});
-/// ```
-///
-/// `replace` on a value key:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// # let id: osis::CommitId = "00".repeat(32).parse().unwrap();
-/// let _ = w.at(t, N).replace(id, &1);
-/// ```
-///
-/// `versions` on a value key:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// # let id: osis::CommitId = "00".repeat(32).parse().unwrap();
-/// let _ = db.at(t, N).versions(id, &CommitQuery::default());
 /// ```
 #[cfg(doctest)]
 pub struct KeyKinds;

@@ -16,7 +16,7 @@ use crate::commits::Address;
 use super::{MAX_CLIENTS, WRITE_NONCES, filter, method};
 use crate::error::{Error, Result};
 use crate::handle::{Locked, ReadOnly};
-use crate::read::{ReadAs, Reader};
+use crate::read::ReadAs;
 use crate::watch::{Delivery, Digest, Filter, ReadAt, Subscription, digest};
 use osis_base::{Ak, Tid, Value};
 use osis_proto::api::{Outcome, Payload};
@@ -331,11 +331,6 @@ fn main_only() -> Error {
     Error::Unsupported("not for a client's thing: the node's own state".into())
 }
 
-/// Runs `f` on the thing `args` names, read as the session's thing.
-fn thing<R: Form>(h: &crate::Osis, args: Value, f: impl FnOnce(&mut Reader<'_>, Tid) -> Result<R>) -> Result<Value> {
-    on(args, |(t,)| h.read_local(|r| f(r, t)))
-}
-
 /// Runs `f` on `args` decoded as its arguments; its result encoded.
 fn on<A: Form, R: Form>(args: Value, f: impl FnOnce(A) -> Result<R>) -> Result<Value> {
     f(A::from_wire(args)?).map(|r| r.to_wire())
@@ -348,15 +343,16 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
     match method {
         method::WHOAMI => on(args, |()| Ok((h.author(), h.node(), h.settings_thing()?))),
         method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| Ok(h.read_local(|r| r.get_path(t, &crate::DynamicAspectKey::untyped(k), &p)))),
-        method::ASPECTS => thing(h, args, |r, t| r.aspects(t)),
-        method::HAS_CONTENT => thing(h, args, |r, t| r.knows(t)),
-        method::GRANTS => thing(h, args, |r, t| r.grants(t)),
-        method::ROLE_ON => thing(h, args, |r, t| r.role_on(t)),
-        method::ACTORS => thing(h, args, |r, t| crate::share::actors_in(r, t)),
-        method::CREATED => thing(h, args, |r, t| r.created(t)),
-        method::CHANGED => thing(h, args, |r, t| r.changed(t)),
-        method::UNDO_TARGET | method::REDO_TARGET => on(args, |(scope,): (crate::Scope,)| if method == method::UNDO_TARGET { h.undo_target(&scope) } else { h.redo_target(&scope) }),
-        method::STATUS => on(args, |()| h.locked(|l| crate::syncing::status_in(l, h.acting))),
+        method::ASPECTS => on(args, |(t,)| h.aspects(t)),
+        method::HAS_CONTENT => on(args, |(t,)| h.has_content(t)),
+        method::GRANTS => on(args, |(t,)| h.grants(t)),
+        method::ROLE_ON => on(args, |(t,)| h.role_on(t)),
+        method::ACTORS => on(args, |(t,)| h.actors(t)),
+        method::CREATED => on(args, |(t,)| h.created(t)),
+        method::CHANGED => on(args, |(t,)| h.changed(t)),
+        method::UNDO_TARGET => on(args, |(scope,)| h.undo_target(&scope)),
+        method::REDO_TARGET => on(args, |(scope,)| h.redo_target(&scope)),
+        method::STATUS => on(args, |()| h.status()),
         method::NOW => on(args, |()| h.now()),
         // every Notify for what changed before this goes before its Reply
         method::SETTLE => on(args, |()| {
@@ -364,28 +360,28 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
             Ok(())
         }),
         method::LISTING => on(args, |(a, q): (Address, crate::CommitQuery)| Ok(fitted(h.listing_here(&a, &q, limit)?, limit))),
-        method::LISTED_COMMIT => on(args, |(a, id): (Address, crate::CommitId)| h.listed_here(&a, id)),
-        method::MAKE_LINK => on(args, |(t, role, admin, until, single_use): (Tid, crate::Role, Tid, Option<crate::Time>, bool)| h.make_link(t, role, admin, crate::LinkOpts { until, single_use })),
-        method::LOCATOR => on(args, |(t,): (Tid,)| h.locator(t)),
-        method::BACKLINKS => on(args, |(t, q): (Tid, crate::BacklinkQuery)| h.backlinks(t, &q)),
-        method::HOLDS => on(args, |(holder, t): (Tid, Tid)| h.holds(holder, t)),
+        method::LISTED_COMMIT => on(args, |(a, id)| h.listed_here(&a, id)),
+        method::MAKE_LINK => on(args, |(t, role, admin, until, single_use)| h.make_link(t, role, admin, crate::LinkOpts { until, single_use })),
+        method::LOCATOR => on(args, |(t,)| h.locator(t)),
+        method::BACKLINKS => on(args, |(t, q)| h.backlinks(t, &q)),
+        method::HOLDS => on(args, |(holder, t)| h.holds(holder, t)),
         method::RETAINED_COPIES => on(args, |()| h.retained_copies()),
-        method::DROP_RETAINED_COPY => on(args, |(t,): (Tid,)| h.drop_retained_copy(t)),
-        method::GRANT => on(args, |(t, who, role, o): (Tid, crate::Grantee, crate::Role, crate::GrantOpts)| h.grant(t, who, role, o)),
-        method::SET_ROLE => on(args, |(t, actor, role, o): (Tid, crate::Actor, Option<crate::Role>, crate::SetRoleOpts)| h.set_role(t, actor, role, o)),
-        method::LEAVE => on(args, |(actor, t, o): (Tid, Tid, crate::SetRoleOpts)| h.leave(actor, t, o)),
-        method::SET_ACTOR => on(args, |(t, actor): (Tid, bool)| h.set_actor(t, actor)),
-        method::DESTROY => on(args, |(t,): (Tid,)| h.destroy(t)),
+        method::DROP_RETAINED_COPY => on(args, |(t,)| h.drop_retained_copy(t)),
+        method::GRANT => on(args, |(t, who, role, o): (Tid, crate::Grantee, _, _)| h.grant(t, who, role, o)),
+        method::SET_ROLE => on(args, |(t, actor, role, o): (Tid, crate::Actor, _, _)| h.set_role(t, actor, role, o)),
+        method::LEAVE => on(args, |(actor, t, o)| h.leave(actor, t, o)),
+        method::SET_ACTOR => on(args, |(t, actor)| h.set_actor(t, actor)),
+        method::DESTROY => on(args, |(t,)| h.destroy(t)),
         method::LINKS => on(args, |()| h.links()),
-        method::END_LINK => on(args, |(id,): (crate::LinkId,)| h.end_link(id)),
+        method::END_LINK => on(args, |(id,)| h.end_link(id)),
         method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
         method::FORKS => on(args, |()| h.forks()),
-        method::CHOOSE_SIDE => on(args, |(commit, actor): (crate::CommitId, Option<crate::Actor>)| h.choose_side(commit, actor)),
-        method::ADD_CLIENT => on(args, |(admin, until): (Tid, Option<crate::Time>)| h.add_client(admin, until)),
+        method::CHOOSE_SIDE => on(args, |(commit, actor)| h.choose_side(commit, actor)),
+        method::ADD_CLIENT => on(args, |(admin, until)| h.add_client(admin, until)),
         method::CLIENTS => on(args, |()| h.clients()),
-        method::REMOVE_CLIENT => on(args, |(t,): (Tid,)| h.remove_client(t)),
-        method::ROTATE_CLIENT_SECRET => on(args, |(t,): (Tid,)| h.rotate_client_secret(t)),
+        method::REMOVE_CLIENT => on(args, |(t,)| h.remove_client(t)),
+        method::ROTATE_CLIENT_SECRET => on(args, |(t,)| h.rotate_client_secret(t)),
         m => Err(Error::Unsupported(format!("unknown method {m}"))),
     }
 }
@@ -655,7 +651,6 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
             (Value::List(Vec::new()), Filter::Commits(a), tell)
         }
         Watched::Backlinks(t, q) => {
-            r.e.watch_references();
             let first = r.backlinks(t, &q)?.to_wire();
             let filter = crate::backlinks::filter(t, q.aspect.as_ref(), ra.acting.is_some());
             let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.read_as().read(db, |r| r.backlinks(t, &q)).map(|p| p.to_wire()));
@@ -700,8 +695,9 @@ fn run_write(h: &crate::Osis, method: u64, args: Vec<Value>) -> Result<Value> {
             let w = crate::write::Write::from_wire(h, args)?;
             Ok(w.commit()?.to_wire())
         }
-        method::UNDO | method::REDO => on(Value::List(args), |(scope,): (crate::Scope,)| if method == method::UNDO { h.undo(&scope) } else { h.redo(&scope) }),
-        _ => on(Value::List(args), |(c,): (crate::CommitId,)| h.revert(c)),
+        method::UNDO => on(Value::List(args), |(scope,)| h.undo(&scope)),
+        method::REDO => on(Value::List(args), |(scope,)| h.redo(&scope)),
+        _ => on(Value::List(args), |(c,)| h.revert(c)),
     }
 }
 

@@ -194,11 +194,6 @@ impl ReadAs {
     }
 }
 
-/// `Reader::knows` on an engine already locked (a check inside a commit).
-pub(crate) fn knows_in(e: &mut Engine, tid: Tid) -> Result<bool> {
-    ReadAs::NODE.on(e).knows(tid)
-}
-
 impl Reader<'_> {
     /// Whether the acting thing may not read `t` (never without one).
     pub(crate) fn hidden(&self, t: Tid) -> bool {
@@ -396,9 +391,7 @@ impl Reader<'_> {
         reads(&thing) || self.e.core.created(&thing).and_then(|r| r.link_target()).is_some_and(|t| reads(&t))
     }
 
-    /// This node's effective role on `tid` now (`None`: no access); the acting thing's when
-    /// there is one. A write or admin role reads as read while a write would be refused
-    /// (`Engine::usable_role`).
+    /// `ReadOnly::role_on`: the acting thing's when there is one.
     pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
         self.pending(tid)?;
         let role = match self.acting {
@@ -408,9 +401,7 @@ impl Reader<'_> {
         Ok(self.e.usable_role(&tid, role))
     }
 
-    /// Whether the thing is here with content: its creation is held and some aspect a `Write`
-    /// sets is present. `false` for an unknown thing and for one with no content, never written
-    /// or cleared (a thing just created, a thing carrying only role data).
+    /// `ReadOnly::has_content`.
     pub fn knows(&mut self, tid: Tid) -> Result<bool> {
         self.pending(tid)?;
         if self.hidden(tid) {
@@ -424,8 +415,7 @@ impl Reader<'_> {
         !self.hidden(tid) && self.e.knows(&tid)
     }
 
-    /// When the thing was created: the oldest valid commit carrying its `created.0` that is no
-    /// snapshot; `None` while it is unknown or destroyed, or only a snapshot carrying its `created.0` is here.
+    /// `ReadOnly::created`; `None` too where only a snapshot carrying its `created.0` is here.
     pub fn created(&self, tid: Tid) -> Result<Option<Stamp>> {
         self.pending(tid)?;
         if self.hidden(tid) || self.e.destroyed(&tid) {
@@ -434,9 +424,8 @@ impl Reader<'_> {
         Ok(self.e.creation(&tid).map(stamp))
     }
 
-    /// When the thing's content last changed: of the held commits and reverts writing its aspects (not `created.0` or role-class ones: sharing is no
-    /// content write; not ephemeral writes), the one with the latest `shown()`, else its creation. A commit known here only from a
-    /// snapshot is not seen.
+    /// `ReadOnly::changed`: of the held commits writing its aspects (not `created.0`, role or ephemeral
+    /// ones) the one with the latest `shown()`, else its creation.
     pub fn changed(&self, tid: Tid) -> Result<Option<Stamp>> {
         self.pending(tid)?;
         if self.hidden(tid) || self.e.destroyed(&tid) {
@@ -843,6 +832,7 @@ impl crate::handle::ReadOnly {
         match &filter {
             Filter::Commits(_) => l.engine().listen_commits(d.commit_listened()),
             Filter::Due(Watch::CommitsOf(_)) => l.engine().watch_commits(),
+            Filter::Due(Watch::Backlinks(..)) => l.engine().watch_references(),
             _ => {}
         }
         let sub = d.register(l.seq + 1, filter, self.acting, cb);

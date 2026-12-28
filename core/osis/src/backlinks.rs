@@ -79,13 +79,8 @@ impl Reader<'_> {
     }
 }
 
-/// What may change `tid`'s backlinks on `on` as the handle reads them: a row naming it there,
-/// and with an acting thing what it may read.
-fn watch(db: &ReadOnly, tid: Tid, on: Option<&Ak>) -> Filter {
-    filter(tid, on, db.acting.is_some())
-}
-
-/// `watch` for a handle acting as a thing (`acting`) or not.
+/// What may change `tid`'s backlinks on `on` as a handle reads them: a row naming it there, and with
+/// an acting thing (`acting`) what that may read.
 pub(crate) fn filter(tid: Tid, on: Option<&Ak>, acting: bool) -> Filter {
     Filter::Due(Watch::Backlinks(tid, on.cloned(), acting))
 }
@@ -98,15 +93,10 @@ impl ReadOnly {
         if self.remote("backlinks")? {
             return self.forward(crate::port::method::BACKLINKS, (tid, q.clone()));
         }
-        if self.tracking.is_some() {
-            self.engine(|e| e.watch_references());
-        }
         let q2 = q.clone();
-        self.read_answer(|| format!("{} {q:?}", thing_key("backlinks", tid)), watch(self, tid, q.aspect.as_ref()), move |r| r.backlinks(tid, &q2))
+        self.read_answer(|| format!("{} {q:?}", thing_key("backlinks", tid)), filter(tid, q.aspect.as_ref(), self.acting.is_some()), move |r| r.backlinks(tid, &q2))
     }
-}
 
-impl ReadOnly {
     /// Whether `holder` holds `t`: a strong to `t` in `holder`'s `holds.0` (`Write::hold`). One
     /// reference looked up, never the whole set; a tracked read hears only a reference to `t` in a
     /// `holds.0` appearing or going. `false` when the handle may not read `holder`.
@@ -114,11 +104,8 @@ impl ReadOnly {
         if self.remote("holds")? {
             return self.forward(crate::port::method::HOLDS, (holder, t));
         }
-        if self.tracking.is_some() {
-            self.engine(|e| e.watch_references());
-        }
         let on = HOLDS.name();
-        let at = watch(self, t, Some(&on));
+        let at = filter(t, Some(&on), self.acting.is_some());
         self.read_answer(|| format!("holds {holder} {t}"), at, move |r| r.holds_strong(holder, t, &on))
     }
 }
@@ -144,7 +131,6 @@ impl Osis {
             return self.remote_watch_whole((crate::port::filter::BACKLINKS, tid, q.clone()).to_wire(), f);
         }
         let q = q.clone();
-        self.engine(|e| e.watch_references());
-        self.watch_whole(watch(self, tid, q.aspect.as_ref()), move |r| r.backlinks(tid, &q), f)
+        self.watch_whole(filter(tid, q.aspect.as_ref(), self.acting.is_some()), move |r| r.backlinks(tid, &q), f)
     }
 }

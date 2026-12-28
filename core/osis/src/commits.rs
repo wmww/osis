@@ -210,7 +210,7 @@ impl Commit {
         })
     }
 
-    /// A commit a thin client reads (`port::codec`).
+    /// A commit of these fields, reporting nowhere (`reporting`).
     pub(crate) fn of(stamp: Stamp, kind: CommitKind, reverts: Option<CommitId>, reverted_by: Vec<CommitId>, in_effect: bool, parts: Vec<(Tid, Ak, Part<Value>)>) -> Commit {
         Commit { stamp, kind, reverts, reverted_by, in_effect, parts, report: Reporter::default() }
     }
@@ -309,15 +309,8 @@ fn commit_of(r: &mut Reader<'_>, rel: &mut Relations, row: CommitRow, limit: usi
     }
     let reverted_by = rel.reverters(r.e, id);
     let in_effect = rel.in_effect(r.e, id);
-    Ok(Commit {
-        stamp: Stamp::new(id, row.purge_author, row.ts, row.received),
-        kind: kind_of(row.kind, row.undoes.is_some()),
-        reverts: row.undoes.map(CommitId),
-        reverted_by,
-        in_effect,
-        parts,
-        report: Reporter::default(),
-    })
+    let stamp = Stamp::new(id, row.purge_author, row.ts, row.received);
+    Ok(Commit::of(stamp, kind_of(row.kind, row.undoes.is_some()), row.undoes.map(CommitId), reverted_by, in_effect, parts))
 }
 
 /// Whether `c` passes `q`'s filters.
@@ -539,7 +532,7 @@ pub(crate) fn written_in(r: &mut Reader<'_>, w: osis_engine::Written, author: Ti
         Ok(None) | Err(Error::Closed) => {}
         Err(e) => return Err(e),
     }
-    Ok(Commit { stamp: Stamp::new(id, author, w.ts, w.ts.wall_ms()), kind: CommitKind::Content, reverts: None, reverted_by: Vec::new(), in_effect: true, parts: Vec::new(), report: Reporter::default() })
+    Ok(Commit::of(Stamp::new(id, author, w.ts, w.ts.wall_ms()), CommitKind::Content, None, Vec::new(), true, Vec::new()))
 }
 
 /// Why a commit cannot be reverted.
@@ -690,8 +683,7 @@ impl crate::handle::ReadOnly {
                 }
             }
             more |= cut && commits.len() == limit;
-            let report = Reporter(Some(std::sync::Arc::downgrade(&self.inner)));
-            let commits = commits.into_iter().map(|c| Commit { report: report.clone(), ..c }).collect();
+            let commits = commits.into_iter().map(|c| c.reporting(self)).collect();
             Ok(CommitPage { commits, more })
         })
     }

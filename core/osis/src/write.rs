@@ -374,7 +374,7 @@ impl<'d> Write<'d> {
         db.locked(|l| {
             let e = l.engine();
             if let Some(t) = self.alive
-                && !crate::read::knows_in(e, t)?
+                && !crate::read::ReadAs::NODE.on(e).knows(t)?
             {
                 return Err(Error::UnknownThing { tid: t });
             }

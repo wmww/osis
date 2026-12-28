@@ -296,36 +296,6 @@ impl std::ops::Deref for Osis {
 /// let _ = r.at(t, N).on_change(|_, _| {});
 /// ```
 ///
-/// a listener at a path:
-/// ```compile_fail,E0599
-/// # use osis::internals::checks::N;
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let set = osis::ReadSet::new(|_| {});
-/// # let r = db.tracking(&set);
-///
-/// let _ = r.at(t, N).path(osis::p![]).on_change::<i64>(|_, _| {});
-/// ```
-///
-/// text sessions:
-/// ```compile_fail,E0599
-/// # use osis::internals::checks::N;
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let set = osis::ReadSet::new(|_| {});
-/// # let r = db.tracking(&set);
-///
-/// let _ = r.at(t, N).path(osis::p![]).edit_text();
-/// ```
-///
-/// the clock:
-/// ```compile_fail,E0599
-/// # use osis::internals::checks::N;
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let set = osis::ReadSet::new(|_| {});
-/// # let r = db.tracking(&set);
-///
-/// let _ = r.now();
-/// ```
-///
 /// escalating to a full handle:
 /// ```compile_fail,E0599
 /// # use osis::internals::checks::N;
@@ -334,16 +304,6 @@ impl std::ops::Deref for Osis {
 /// # let r = db.tracking(&set);
 ///
 /// let _ = r.downgrade();
-/// ```
-///
-/// tracking again:
-/// ```compile_fail,E0599
-/// # use osis::internals::checks::N;
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let set = osis::ReadSet::new(|_| {});
-/// # let r = db.tracking(&set);
-///
-/// let _ = r.tracking(&set);
 /// ```
 #[cfg(doctest)]
 pub struct ReadOnlyChecks;

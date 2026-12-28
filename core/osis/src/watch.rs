@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 use crate::handle::{Inner, Osis};
 use crate::read::Stamp;
 use osis_base::memo::Effects;
-use osis_base::{Ak, Tid, Ts, Value, Time};
+use osis_base::{Ak, Tid, Value};
 use crate::commit_id::CommitId;
 use osis_engine::{Cause, Event, Origin as EventOrigin};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -588,35 +588,15 @@ impl Dispatch {
     }
 }
 
-fn origin_of(id: CommitId, from: EventOrigin, author: Tid, ts: Ts, received: Time) -> Origin {
-    let i = Stamp::new(id, author, ts, received);
-    if from == EventOrigin::Local { Origin::Local(i) } else { Origin::Remote(i) }
-}
-
-/// Where an event's changes come from: a commit (its one purge author) or a cause.
-enum Src<'a> {
-    Commit { id: CommitId, from: EventOrigin, purge_author: &'a Tid, ts: Ts, received: Time },
-    Derived(Origin),
-}
-
-impl Src<'_> {
-    /// The origin of its changes.
-    fn origin(&self) -> Origin {
-        match self {
-            Src::Commit { id, from, purge_author, ts, received } => origin_of(*id, *from, **purge_author, *ts, *received),
-            Src::Derived(o) => *o,
-        }
-    }
-}
-
-/// The aspects an event changed, with where they come from.
-fn aspect_event(m: &Msg) -> Option<(&[(Tid, Ak)], Src<'_>)> {
+/// The aspects an event changed, with the origin of its changes.
+fn aspect_event(m: &Msg) -> Option<(&[(Tid, Ak)], Origin)> {
     match m {
         // a commit changing a read here opened a section of it: the path it states there is known
         Msg::Event(Event::Applied { id, origin, purge_author, ts, received, changed, .. }) | Msg::Event(Event::Ephemeral { id, origin, purge_author, ts, received, changed, .. }) => {
-            Some((changed, Src::Commit { id: CommitId(*id), from: *origin, purge_author, ts: *ts, received: *received }))
+            let s = Stamp::new(CommitId(*id), *purge_author, *ts, *received);
+            Some((changed, if *origin == EventOrigin::Local { Origin::Local(s) } else { Origin::Remote(s) }))
         }
-        Msg::Event(Event::Changed { cause, changed }) => Some((changed, Src::Derived(Origin::Derived((*cause).into())))),
+        Msg::Event(Event::Changed { cause, changed }) => Some((changed, Origin::Derived((*cause).into()))),
         _ => None,
     }
 }
@@ -680,7 +660,7 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
             .filter_map(|(id, i)| {
                 let s = r.sub(id, seq)?;
                 let pre = match changed.get(i) {
-                    Some((t, ak)) => Pre::Aspect { tid: *t, ak: ak.clone(), origin: origin.origin() },
+                    Some((t, ak)) => Pre::Aspect { tid: *t, ak: ak.clone(), origin },
                     None => Pre::Ready(Delivery::Due),
                 };
                 Some((s, pre))
@@ -789,10 +769,10 @@ impl Pump {
                     };
                     let mut last = seq;
                     for (s2, m2) in &self.buf {
-                        if let Some((changed, src)) = aspect_event(m2)
+                        if let Some((changed, from)) = aspect_event(m2)
                             && changed.iter().any(|(t, a)| *t == tid && *a == ak)
                         {
-                            origin = src.origin();
+                            origin = from;
                             last = *s2;
                         }
                     }

@@ -137,24 +137,16 @@ impl Osis {
         if !self.has_store() {
             return self.remote_status_watch(f);
         }
-        let mut last = self.status()?;
-        let first = last.clone();
-        let mut told = false;
+        let mut last = None;
         Ok(self.subscribe(Filter::Status, true, move |_| {
-            Box::new(move |db, d| match d {
-                Delivery::Initial if !told => {
-                    told = true;
-                    f(db, first.clone());
+            Box::new(move |db, d| {
+                if let Delivery::Initial | Delivery::Due = d
+                    && let Ok(s) = db.status()
+                    && last.as_ref() != Some(&s)
+                {
+                    last = Some(s.clone());
+                    f(db, s);
                 }
-                Delivery::Due => {
-                    if let Ok(s) = db.status()
-                        && s != last
-                    {
-                        last = s.clone();
-                        f(db, s);
-                    }
-                }
-                _ => {}
             })
         }))
     }

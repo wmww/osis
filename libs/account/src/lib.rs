@@ -281,21 +281,22 @@ impl Account {
 const OFFER: &str = "osis://pair/";
 const REQUEST: &str = "osis://pair-request/";
 
-/// A secret-bearing text form: checked by `$parse` when parsed (`parse` reads it), redacted in `Debug`.
+/// A secret-bearing text form under a prefix: checked when parsed, redacted in `Debug`.
 macro_rules! secret_text {
-    ($(#[$m:meta])* $n:ident, $inner:ty, $parse:expr) => {
+    ($(#[$m:meta])* $n:ident, $prefix:ident) => {
         $(#[$m])*
         #[derive(Clone, PartialEq, Eq)]
-        pub struct $n($inner);
+        pub struct $n(String);
         impl std::str::FromStr for $n {
             type Err = Error;
             fn from_str(s: &str) -> Result<$n> {
-                ($parse)(s.trim()).map($n)
+                let s = s.trim();
+                unpack(s, $prefix).map(|_| $n(s.to_string()))
             }
         }
         impl std::fmt::Display for $n {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                self.0.fmt(f)
+                f.write_str(&self.0)
             }
         }
         impl std::fmt::Debug for $n {
@@ -309,11 +310,11 @@ macro_rules! secret_text {
 secret_text!(
     /// A short-lived offer to pair a new node, made on an existing one (holds a one-time
     /// secret: show it only to the new node).
-    PairOffer, String, |s: &str| unpack(s, OFFER).map(|_| s.to_string())
+    PairOffer, OFFER
 );
 secret_text!(
     /// The new node's answer to an offer, for `Offering::accept` on the offering node.
-    PairRequest, String, |s: &str| unpack(s, REQUEST).map(|_| s.to_string())
+    PairRequest, REQUEST
 );
 
 fn pack(prefix: &str, v: &Value) -> String {

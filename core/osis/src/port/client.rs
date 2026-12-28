@@ -467,20 +467,15 @@ impl ReadOnly {
         crate::net::blocking(|| rx.recv()).unwrap_or_else(|_| Err(Error::Network("connection closed".into())))
     }
 
-    /// Calls `method` at the node.
-    pub(crate) fn remote_call(&self, method: u64, args: Vec<Value>, max_reply: u64) -> Result<Value> {
-        let (tx, rx) = channel();
-        on_node(self, |cx, r| {
-            cx.usable(r)?;
-            cx.request(r, Msg::Call { id: 0, max_reply, method, args }, Asked::Call(tx)).map(drop)
-        })?;
-        self.wait_for(rx)
-    }
-
     /// API call `method` at the node: `args` and its result in their `Form`s.
     pub(crate) fn forward<A: Form, R: Form>(&self, method: u64, args: A) -> Result<R> {
         let args = list(args.to_wire(), "arguments")?;
-        R::from_wire(self.remote_call(method, args, super::VALUE_REPLY)?)
+        let (tx, rx) = channel();
+        on_node(self, |cx, r| {
+            cx.usable(r)?;
+            cx.request(r, Msg::Call { id: 0, max_reply: super::VALUE_REPLY, method, args }, Asked::Call(tx)).map(drop)
+        })?;
+        R::from_wire(self.wait_for(rx)?)
     }
 
     /// Write row `method` at the node under the next nonce (`args` after it), as

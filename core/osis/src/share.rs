@@ -411,7 +411,9 @@ impl Osis {
         if !self.has_store() {
             return self.forward(crate::port::method::SET_ROLE, (target, actor, role, o));
         }
-        retain_only_on_removal(role, o)?;
+        if role.is_some() && o.retain_copy.is_some() {
+            return Err(Error::Invalid("retain_copy is for removing a role: there is no copy to retain while a role remains".into()));
+        }
         // with no roster shown, "no role to take away" would be a guess
         if !self.has_record(target) {
             return Err(Error::UnknownThing { tid: target });
@@ -447,7 +449,9 @@ impl Osis {
                     if role.is_some() {
                         return Err(Error::Invalid(format!("{actor} joined {target} by a link: it can only be removed")));
                     }
-                    self.remove_joiner(*k, actor, o)?;
+                    // the link ends in the same commit, under one rotation (spec/links.md §4): a joiner may
+                    // keep the seed; the others stay actors of K
+                    self.engine(|e| marked(e, o.leave_adminless, |e| e.remove_joiner(k, actor, o.retain_copy)))?;
                 }
                 [k, ..] => return Err(Error::Invalid(format!("{actor} reaches {target} through {k}: set its role there"))),
             }
@@ -458,20 +462,19 @@ impl Osis {
         Err(Error::Invalid(format!("{actor} still reaches {target}")))
     }
 
-    /// The grant `m` holds on `t` after lowering it to `role` (`None`: removed): `may_grant` as it is.
-    fn lowered_grant(&self, t: Tid, m: Actor, role: Option<Role>) -> Result<Option<ct::Grant>> {
-        let Some(role) = role else { return Ok(None) };
-        let cur = self.grants(t)?.get(&m).copied().ok_or(Error::Invalid(format!("{m} holds no role on {t}")))?;
-        let held = self.engine(|e| e.roster(&t).remove(&m));
-        Ok(Some(ct::Grant { role, may_grant: cur.may_grant, floor: held.and_then(|x| x.floor), keys: None }))
-    }
-
     /// Lowers or removes the grant of `m` on `t`: the lowering with this node's frontier and the
     /// target's rotation, in one commit (spec/permissions.md §2, spec/keys.md §5 When, spec/validity.md §1.7 Words).
     fn lower(&self, t: Tid, m: Actor, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
-        let new = self.lowered_grant(t, m, role)?;
-        let fd = flows::Lowering { actor: m, new, retain: o.retain_copy };
-        self.engine(|e| marked(e, o.leave_adminless, |e| e.lower(&t, &fd)))?;
+        self.engine(|e| {
+            let new = match role {
+                Some(role) => {
+                    let cur = e.roster(&t).remove(&m).ok_or(Error::Invalid(format!("{m} holds no role on {t}")))?;
+                    Some(ct::Grant { role, may_grant: cur.may_grant, floor: cur.floor, keys: None })
+                }
+                None => None,
+            };
+            Ok::<_, Error>(marked(e, o.leave_adminless, |e| e.lower(&t, &flows::Lowering { actor: m, new, retain: o.retain_copy }))?)
+        })?;
         Ok(())
     }
 
@@ -714,22 +717,6 @@ impl Osis {
             None => Err(Error::Invalid(format!("no link {} here", id.0))),
         }
     }
-
-    /// Removes `joiner` from the link's thing `k` and ends the link in the same commit, under one rotation
-    /// (spec/links.md §4: a joiner may keep the seed); the other joiners stay actors of K and
-    /// need a new link to add anyone.
-    fn remove_joiner(&self, k: Tid, joiner: Actor, o: SetRoleOpts) -> Result<()> {
-        self.engine(|e| marked(e, o.leave_adminless, |e| e.remove_joiner(&k, joiner, o.retain_copy)))?;
-        Ok(())
-    }
-}
-
-/// `SetRoleOpts::retain_copy` is a removal's word.
-fn retain_only_on_removal(role: Option<Role>, o: SetRoleOpts) -> Result<()> {
-    if role.is_some() && o.retain_copy.is_some() {
-        return Err(Error::Invalid("retain_copy is for removing a role: there is no copy to retain while a role remains".into()));
-    }
-    Ok(())
 }
 
 /// Starts redeeming `link` for `joiner` on a redeem's first check: an error when the node can never
