@@ -398,9 +398,14 @@ pub(crate) fn take_seeds(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, s: &Seeds) -> b
 /// Opens what each held succession of `f` tells and was not opened yet. Whether anything came of it. Its causes are received as
 /// if they came on the thing (spec/actors.md §7).
 pub(crate) fn open_told_of(tx: &mut Tx<'_>, f: &Tid) -> Result<bool> {
-    let new: Vec<(CommitId, Vec<u8>)> = tx.core.ix.held.successions(f).filter(|s| tx.core.ix.hidden.get(&s.it.id).is_none()).filter_map(|s| Some((s.it.id, s.told.clone()?))).collect();
+    if tx.core.things_of(f).is_empty() {
+        return Ok(false);
+    }
+    let new: Vec<CommitId> = tx.core.ix.held.successions(f).filter(|s| s.tells && tx.core.ix.hidden.get(&s.it.id).is_none()).map(|s| s.it.id).collect();
     let mut any = false;
-    for (c, sealed) in new {
+    for c in new {
+        let body = crate::apply::held_part(tx, &c, 0)?.and_then(|d| ct::Succession::from_value(&d.fragment().read()?).ok());
+        let Some(sealed) = body.and_then(|s| s.told) else { continue };
         let Some((a, t)) = told(&tx.core.st, f, &sealed) else { continue };
         let commits: Vec<osis_commit::CommitBlob> = t.commits.iter().filter_map(|b| osis_commit::CommitBlob::decode(b).ok()).collect();
         let causes: BTreeSet<CommitId> = commits.iter().map(osis_commit::CommitBlob::id).chain(t.lacking.iter().copied()).collect();

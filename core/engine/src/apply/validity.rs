@@ -81,12 +81,14 @@ fn entries(f: &Fragment) -> Vec<(Dot, Option<Value>, Option<Fragment>)> {
 /// reset; a fragment reading no grant is bad input, `check_grants`).
 pub(crate) type Entry = (Dot, Option<Tid>, Option<Grant>);
 
-/// What perm's adaptation reads of a role commit's held `roles.0` parts, by part index: a
+/// What the held set takes of a role commit's held `roles.0` parts, by part index, and of its `succession.0`: a
 /// function of the commit record, persisted per commit in the index (`engine::index`,
 /// `PERM_PARTS`) so an open decodes no role body.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct PermParts {
     pub grants: Vec<(usize, Vec<Entry>)>,
+    /// The keys a succession gives, and whether it tells those behind its actor anything: that stays in its body.
+    pub succession: Option<(ct::Succession, bool)>,
 }
 
 impl PermParts {
@@ -94,6 +96,9 @@ impl PermParts {
         let mut out = PermParts::default();
         for (ai, d) in parts {
             let Some(a) = h.aspects.get(*ai) else { continue };
+            if a.ak.as_str() == "succession.0" {
+                out.succession = gives_of(d.fragment());
+            }
             if !grant_ak(a.ak.as_str()) {
                 continue;
             }
@@ -177,10 +182,13 @@ pub(crate) fn check_grants(h: &Header, id: &CommitId, parts: &[(usize, Decoded)]
     Ok(())
 }
 
-/// Gives the held set the grant writes of role commit `id`, `parts` its `roles.0`: held whole or not at all, so once
+/// Gives the held set the grant writes or the succession of role commit `id`, `parts` what its record holds of them: held whole or not at all, so once
 /// for as long as it is held. The caller gives perm the change (`Core::update_perm`).
 /// A commit's grant writes are parts of perm's after those of its aspects and requests (`read`).
-pub(crate) fn hold_role_commit(core: &mut Core, h: &View, requests: usize, id: &CommitId, parts: &PermParts) {
+pub(crate) fn hold_role_commit(core: &mut Core, h: &View, requests: usize, id: &CommitId, received: osis_base::Time, parts: &PermParts) {
+    if let Some(s) = parts.succession.as_ref().and_then(|(s, tells)| succession_of(h, id, received.0, s, *tells)) {
+        core.st.ix.held.add_succession(s);
+    }
     let Some((ai, a)) = h.aspects.iter().enumerate().find(|(_, a)| grant_ak(a.ak.as_str())) else { return };
     let es = parts.grants.iter().find(|x| x.0 == ai).map_or(&[][..], |x| x.1.as_slice());
     let ops = grant_ops(h.list.as_deref(), es, Owned::of_view(h, id, ai).as_ref());
@@ -190,13 +198,22 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, requests: usize, id: &
     }
 }
 
-/// The succession that role commit `id` of header `h` holds, `d` its `succession.0` (spec/actors.md §2); an error: bad input.
-pub(crate) fn succession_of(h: &Header, id: &CommitId, received: u64, d: &Fragment) -> Result<Successor> {
-    let bad = Error::BadInput("a succession.0 that is no succession");
-    let t = h.aspects.first().map(|a| a.tid).filter(|t| *t == h.by.actor && h.aspects.len() == 1);
-    let s = d.read().and_then(|v| ct::Succession::from_value(&v).ok());
-    let (Some(actor), Some(s)) = (t, s) else { return Err(bad) };
-    let Some(given) = s.gives() else { return Err(bad) };
+/// What `succession.0` body `d` says (`PermParts::succession`): none where it reads as no succession.
+fn gives_of(d: &Fragment) -> Option<(ct::Succession, bool)> {
+    let mut s = d.read().and_then(|v| ct::Succession::from_value(&v).ok())?;
+    let tells = s.told.take().is_some();
+    s.gives().map(|_| (s, tells))
+}
+
+/// Whether part `d` on `succession.0` of header `h` is one alone, on its author (spec/actors.md §2).
+pub(crate) fn check_succession(h: &Header, d: &Fragment) -> Result<()> {
+    let alone = h.aspects.len() == 1 && h.aspects.first().is_some_and(|a| a.tid == h.by.actor);
+    if alone && gives_of(d).is_some() { Ok(()) } else { Err(Error::BadInput("a succession.0 that is no succession")) }
+}
+
+/// The succession that role commit `id` of view `h` holds.
+fn succession_of(h: &View, id: &CommitId, received: u64, s: &ct::Succession, tells: bool) -> Option<Successor> {
+    let given = s.gives()?;
     let k = |k: &Option<osis_base::ActorKey>| k.as_ref().map(osis_base::ActorKey::id);
     let gives = match (&given, k(&s.admin), k(&s.write)) {
         (ct::Gives::Nothing, ..) => osis_perm::Gives::Nothing,
@@ -205,16 +222,7 @@ pub(crate) fn succession_of(h: &Header, id: &CommitId, received: u64, d: &Fragme
             osis_perm::Gives::Keys(osis_perm::Keys { admin, write, read: k(&s.read).unwrap_or(write) })
         }
     };
-    Ok(Successor { it: osis_perm::Succession { id: *id, actor, ts: h.ts, received, signed: h.by.keys().to_vec(), gives, maker: None }, gives: given, told: s.told })
-}
-
-/// Holds the succession role commit `id` holds, if it is one, `parts` its parts whole. The caller gives perm the change.
-pub(crate) fn hold_succession(core: &mut Core, h: &Header, id: &CommitId, received: osis_base::Time, parts: &[(usize, Decoded)]) -> Result<()> {
-    let is = |ai: &usize| h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "succession.0");
-    if let Some((_, d)) = parts.iter().find(|(ai, _)| is(ai)) {
-        core.st.ix.held.add_succession(succession_of(h, id, received.0, d.fragment())?);
-    }
-    Ok(())
+    Some(Successor { it: osis_perm::Succession { id: *id, actor: h.by.actor, ts: h.ts, received, signed: h.by.keys().to_vec(), gives, maker: None }, gives: given, tells })
 }
 
 /// Whether content part `a` of commit `h`, `received` then, is by a replaced key, with no word for it here

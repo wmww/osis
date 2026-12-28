@@ -381,11 +381,18 @@ impl Rec for crate::apply::validity::PermParts {
                 Value::List(vec![Value::uint(*ai as u64), Value::List(es)])
             })
             .collect();
-        Value::List(grants)
+        let succession = self.succession.iter().map(|(s, tells)| Value::List(vec![osis_schema::Codec::to_value(s), Value::Bool(*tells)])).collect();
+        Value::List(vec![Value::List(grants), Value::List(succession)])
     }
     fn from(v: &Value) -> Option<Self> {
-        let Value::List(grants) = v else { return None };
+        let Value::List(x) = v else { return None };
+        let [Value::List(grants), Value::List(succession)] = x.as_slice() else { return None };
         let mut out = crate::apply::validity::PermParts::default();
+        if let Some(s) = succession.first() {
+            let Value::List(s) = s else { return None };
+            let [s, Value::Bool(tells)] = s.as_slice() else { return None };
+            out.succession = Some((osis_schema::Codec::from_value(s).ok()?, *tells));
+        }
         for p in grants {
             let Value::List(p) = p else { return None };
             let [ai, Value::List(items)] = p.as_slice() else { return None };

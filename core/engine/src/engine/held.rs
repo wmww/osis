@@ -38,8 +38,8 @@ pub struct Grants {
 pub struct Successor {
     pub it: osis_perm::Succession,
     pub gives: Gives,
-    /// What those behind its actor alone open.
-    pub told: Option<Vec<u8>>,
+    /// Its body holds what those behind its actor alone open.
+    pub tells: bool,
 }
 
 impl Successor {

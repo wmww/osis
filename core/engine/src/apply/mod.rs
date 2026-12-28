@@ -863,7 +863,7 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
         validity::check_grants(h, id, std::slice::from_ref(part))?;
         crate::keys::check_part(h, part)?;
         if a.ak.as_str() == "succession.0" {
-            validity::succession_of(h, id, 0, part.1.fragment())?;
+            validity::check_succession(h, part.1.fragment())?;
         }
     }
     Ok(judged)
@@ -1867,14 +1867,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             // every row is what its record reads now (rewritten with it: late parts, drops;
             // `Engine::check_index` compares them)
             let parts = grants.remove(&id).ok_or(Error::Corrupt("grants row missing"))?;
-            validity::hold_role_commit(tx.core, &v, tx.core.ix.commits.get(&id).map_or(0, |m| m.header.purge.len()), &id, &parts);
-            // a succession, whose record alone has its public keys
-            if v.aspects.iter().any(|a| a.ak.as_str() == "succession.0") {
-                let (h, received) = tx.core.ix.commits.get(&id).map(|m| (m.header.clone(), m.received)).ok_or(Error::Corrupt("commit meta"))?;
-                if let Some(d) = held_part(tx, &id, 0)? {
-                    validity::hold_succession(tx.core, &h, &id, received, &[(0, d)])?;
-                }
-            }
+            let (requests, received) = tx.core.ix.commits.get(&id).map_or((0, Time(0)), |m| (m.header.purge.len(), m.received));
+            validity::hold_role_commit(tx.core, &v, requests, &id, received, &parts);
         }
         drop(_s);
     } else {
@@ -1948,9 +1942,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                 continue;
             }
             let v = tx.core.ix.commits.get(&id).map(|m| m.view.clone()).ok_or(Error::Corrupt("commit meta"))?;
-            validity::hold_role_commit(tx.core, &v, b.header.purge.len(), &id, read.perm());
             let received = tx.core.ix.commits.get(&id).map_or(Time(0), |m| m.received);
-            validity::hold_succession(tx.core, &b.header, &id, received, &parts)?;
+            validity::hold_role_commit(tx.core, &v, b.header.purge.len(), &id, received, read.perm());
             #[cfg(debug_assertions)]
             tx.core.unchecked.perm.insert(id, read.perm().clone());
         }
@@ -2041,7 +2034,7 @@ fn examine_stored<'p, R: Reads + ?Sized>(tx: &mut R, h: &Header, parts: impl Int
     Ok(out)
 }
 
-/// What perm's adaptation reads of a held role commit: its held `roles.0` parts.
+/// What the held set takes of a held role commit (`PermParts`).
 pub(crate) fn perm_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<validity::PermParts> {
     // the header decoded only for a held record
     let Some(h) = tx.core.ix.commits.get(id).map(|m| m.header.clone()) else { return Ok(validity::PermParts::default()) };
@@ -2051,7 +2044,7 @@ pub(crate) fn perm_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<validity::Per
 
 /// `perm_parts` of a commit record's blob (`h`: its resolved header).
 pub(crate) fn perm_parts_of(tx: &mut Tx<'_>, id: &CommitId, h: &Header, blob: &CommitBlob) -> Result<validity::PermParts> {
-    let perm = blob.parts.iter().filter(|p| h.aspects.get(p.ai).is_some_and(|a| validity::grant_ak(a.ak.as_str())));
+    let perm = blob.parts.iter().filter(|p| h.aspects.get(p.ai).is_some_and(|a| validity::grant_ak(a.ak.as_str()) || a.ak.as_str() == "succession.0"));
     Ok(validity::PermParts::of(h, &examine_stored(tx, h, perm, id)?))
 }
 
