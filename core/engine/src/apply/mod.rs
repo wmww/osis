@@ -938,7 +938,7 @@ fn thing_wait(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEn
 /// here (spec/commits.md §4 Unjudgeable): what `examine` waits for, read from the held records
 /// (`header_wait`, `thing_wait`). Its validity flag reads false meanwhile, but it is not judged invalid
 /// (`retention::drops_invalid`).
-pub(crate) fn unjudgeable(core: &crate::engine::State, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
+pub(crate) fn unjudgeable(core: &crate::engine::State, h: &Header, _view: &crate::engine::View, ai: usize) -> bool {
     let Some(a) = h.aspects.get(ai) else { return false };
     let held = |t: &Tid| core.created(t).cloned();
     header_wait(h, &held).is_err() || thing_wait(core, h, a, &held).is_some()

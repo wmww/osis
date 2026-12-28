@@ -8,7 +8,7 @@ use crate::engine::{Engine, State};
 use crate::error::Result;
 use crate::sync::{Holding, Unit};
 use osis_base::memo::{Effects, Feed, Stamped, StampedSet, Unrecorded};
-use osis_base::{Tid, CommitId};
+use osis_base::Tid;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 

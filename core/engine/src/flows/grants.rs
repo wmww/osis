@@ -2,7 +2,7 @@
 //! grantee's seals, changes, revokes and lowerings with the target's rotation, may-grant grants
 //! and self-revokes, and the list a lowering carries.
 
-use super::{Done, now_ts, put_grant};
+use super::{Done, put_grant};
 use crate::apply::validity::{entry_key, perm_grant};
 use crate::engine::{Engine, State, Tx};
 use crate::error::{Error, Result};
@@ -10,7 +10,7 @@ use crate::keys::act::{self, KeyWrite};
 use crate::Mutation;
 use osis_base::{Tid, CommitId, Role};
 use osis_keys::Readers;
-use osis_perm::{Grant as PermGrant, Side, WriteId};
+use osis_perm::{Grant as PermGrant, WriteId};
 use osis_schema::core_types::{self as ct, Grant};
 use std::collections::BTreeSet;
 

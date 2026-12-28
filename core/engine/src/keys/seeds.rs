@@ -187,7 +187,7 @@ impl State {
     /// The way in from `f` to an actor of the node's with nothing behind it, by which it has `level` as `f`: per step the thing
     /// and the actor (spec/actors.md §6). Nothing where `f` has nothing behind it; `None`: it cannot act as `f`.
     pub(crate) fn way_in(&self, f: &Tid, level: Role) -> Option<Vec<(Tid, Tid)>> {
-        let (mut seen, mut go) = (BTreeSet::from([*f]), std::iter::once((*f, Vec::new())).collect::<std::collections::VecDeque<_>>());
+        let (mut seen, mut go) = (std::iter::once(*f).collect::<BTreeSet<Tid>>(), std::iter::once((*f, Vec::new())).collect::<std::collections::VecDeque<_>>());
         while let Some((x, way)) = go.pop_front() {
             let things = self.things_of(&x);
             if things.is_empty() {

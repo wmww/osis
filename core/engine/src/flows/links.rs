@@ -226,7 +226,7 @@ impl Engine {
         let links = self.held_links()?;
         let over = |h: &HeldLink| h.until.is_some_and(|t| self.reached(t)) || self.core.perm().on(&target).unanswered(l, &target);
         let due = !adders.is_empty() && links.iter().any(|h| h.l == *l && over(h)) && self.core.node_role(&target) == Some(Role::Admin);
-        let since = self.end_from(target, due)?;
+        let since = self.end_from(target, *l, due)?;
         Ok(due.then(|| self.core.thing_passed_after(&target, since)))
     }
 

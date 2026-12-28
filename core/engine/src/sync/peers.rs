@@ -117,7 +117,7 @@ impl State {
         let now = self.grant_held(t, a).map(|g| g.role);
         let mut out = BTreeSet::new();
         for c in self.ix.held.grants_on(t) {
-            for (i, o) in c.ops.iter().filter(|(_, o)| o.actor == *a && o.value.map(|g| g.role) < now) {
+            for (i, _o) in c.ops.iter().filter(|(_, o)| o.actor == *a && o.value.map(|g| g.role) < now) {
                 let w = osis_perm::WriteId(c.id, *i);
                 if perm.applies(&w) == Some(false) {
                     out.extend(perm.cut_by(&w));
