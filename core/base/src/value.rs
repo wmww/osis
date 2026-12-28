@@ -126,11 +126,6 @@ impl Value {
     pub fn uint(n: u64) -> Value {
         Value::Int(i64::try_from(n).unwrap_or(i64::MAX))
     }
-    #[doc(hidden)]
-    /// A uint; `None` above `i64::MAX`.
-    pub fn try_uint(n: u64) -> Option<Value> {
-        i64::try_from(n).ok().map(Value::Int)
-    }
     pub fn bytes(b: &[u8]) -> Value {
         Value::Bytes(b.to_vec())
     }
@@ -152,10 +147,6 @@ impl Value {
             Value::Weak(t) => Some(Ref::Weak(Weak(*t))),
             _ => None,
         }
-    }
-    /// Whether this is a reference: a strong or a weak (spec/data-model.md §8).
-    pub fn is_reference(&self) -> bool {
-        matches!(self, Value::Strong(_) | Value::Weak(_))
     }
     /// Calls `f` on every reference at any depth of this value (spec/data-model.md §8 What
     /// counts): map keys, set elements, enum payloads, unknown tags' content; not inside a string. A link (a chunked value, §6) is given to `f`

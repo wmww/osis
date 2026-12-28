@@ -2,7 +2,6 @@
 
 use crate::backend::{Backend, BackendError, BackendView, KeyValue, Op, WriteBatch, blob_slice, lock};
 use osis_base::BlobId;
-use std::collections::HashMap;
 use std::ops::Bound;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -177,9 +176,6 @@ struct Data {
     history: Option<Vec<KeyValue>>,
     /// Every blob put (`Some`) and free (`None`), if recording.
     blob_history: Vec<(BlobId, Option<Vec<u8>>)>,
-    /// If recording, the key each row value was sealed under, by its AEAD tag (its last 16
-    /// bytes): not evidence, only which key a row opens under (`forensic::Evidence::sealed`).
-    sealed: HashMap<[u8; 16], [u8; 32]>,
     /// Commits so far (what a file backend fsyncs).
     syncs: u64,
     /// Shared with its views, whose reads count too.
@@ -292,12 +288,6 @@ impl MemoryBackend {
     /// Every blob put (`Some(bytes)`) and freed (`None`) while recording, in order.
     pub fn blob_history(&self) -> Vec<(BlobId, Option<Vec<u8>>)> {
         self.lock().blob_history.clone()
-    }
-    /// The key each row value written while recording was sealed under, by its tag (debug
-    /// builds, `Backend::note_sealed`).
-    #[doc(hidden)]
-    pub fn sealed(&self) -> HashMap<[u8; 16], [u8; 32]> {
-        self.lock().sealed.clone()
     }
     /// The bytes held: row keys and values, and blobs (measures).
     pub fn held_bytes(&self) -> u64 {
@@ -488,15 +478,6 @@ impl Backend for MemoryBackend {
             return Err(BackendError::Unsynced);
         }
         Ok(())
-    }
-
-    fn note_sealed(&self, value: &[u8], key: &[u8; 32]) {
-        let mut d = self.lock();
-        if d.history.is_some()
-            && let Some(tag) = value.last_chunk::<16>()
-        {
-            d.sealed.insert(*tag, *key);
-        }
     }
 
     fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {

@@ -144,7 +144,10 @@ pub fn read_open_wrap(wrap: &[u8]) -> Result<(Secret32, u64), Error> {
 /// `order` is the fetch order (spec/crypto.md §4).
 pub fn wrap(read_secret: &Secret32, blob: &BlobId, blob_key: &Secret32, order: u64) -> Result<[u8; WRAP_LEN], Error> {
     let pt = wrap_plain(blob_key, order);
-    aead::seal(wrap_key(read_secret).expose(), &wrap_nonce(blob), b"", &pt[..], blob_key.expose())?.try_into().map_err(|_| Error::Malformed("wrap length"))
+    let key = wrap_key(read_secret);
+    let w = aead::seal(key.expose(), &wrap_nonce(blob), b"", &pt[..], blob_key.expose())?;
+    aead::opens_by(&w, key.expose(), read_secret.expose(), Some(*blob));
+    w.try_into().map_err(|_| Error::Malformed("wrap length"))
 }
 
 /// Opens a wrap; a reader tries its read secrets newest first.
@@ -154,65 +157,13 @@ pub fn unwrap(read_secret: &Secret32, blob: &BlobId, wrap: &[u8]) -> Result<Secr
 
 /// `unwrap`, with the wrap's fetch order; an unknown suite parks.
 pub fn unwrap_order(read_secret: &Secret32, blob: &BlobId, wrap: &[u8]) -> Result<(Secret32, u64), Error> {
-    unwrap_under(&wrap_key(read_secret), blob, wrap)
+    let pt = Zeroizing::new(aead::open(wrap_key(read_secret).expose(), &wrap_nonce(blob), b"", wrap)?);
+    read_open_wrap(&pt)
 }
 
 /// The key a read secret seals its wraps under.
 fn wrap_key(read_secret: &Secret32) -> Secret32 {
     kdf(kdf::WRAP, read_secret.expose(), b"")
-}
-
-/// `unwrap_order` under the read secret's `wrap_key`.
-fn unwrap_under(wrap_key: &Secret32, blob: &BlobId, wrap: &[u8]) -> Result<(Secret32, u64), Error> {
-    let pt = Zeroizing::new(aead::open(wrap_key.expose(), &wrap_nonce(blob), b"", wrap)?);
-    read_open_wrap(&pt)
-}
-
-/// A candidate key prepared once for many trials, NOT authenticated until the AEAD pass:
-/// forensic tests only (`osis_store::attack` tries tens of thousands of candidates on every
-/// blob). As a key sealing under nonce zero (a blob's, `encrypt_blob`; a section's,
-/// `seal_section`: its keystream's HChaCha20 step done) and as a read secret (`wrap`: the key
-/// it wraps under derived; a section's, `section_key`).
-#[doc(hidden)]
-pub struct Trial {
-    key: Secret32,
-    zero: aead::Keystream,
-    wrap: Secret32,
-}
-
-impl Trial {
-    pub fn new(key: &[u8; 32]) -> Trial {
-        let key = Secret32::from_bytes(*key);
-        Trial { zero: aead::Keystream::zero(key.expose()), wrap: wrap_key(&key), key }
-    }
-
-    pub fn key(&self) -> &Secret32 {
-        &self.key
-    }
-
-    /// The key's keystream under nonce zero.
-    pub fn zero(&self) -> &aead::Keystream {
-        &self.zero
-    }
-
-    /// Whether a blob's ciphertext (`encrypt_blob`'s, its prefix stripped) may open under this
-    /// key: its last plaintext byte is padding's (0x80 or 0x00). Never false for the blob's key.
-    pub fn may_open_blob(&self, ciphertext: &[u8]) -> bool {
-        matches!(self.zero().last_plain_byte(ciphertext), Some(0 | 0x80))
-    }
-
-    /// The blob keys `wraps` of blob `id` give with this key as their read secret. A wrap's
-    /// first plaintext byte is its suite: one keystream byte, shared by every wrap of a blob,
-    /// rules this key out for all of them.
-    pub fn unwraps(&self, id: &BlobId, wraps: &[Vec<u8>]) -> Vec<Secret32> {
-        let k0 = aead::Keystream::new(self.wrap.expose(), &wrap_nonce(id)).byte(0);
-        wraps.iter().filter(|w| w.len() == WRAP_LEN && w.first().map(|c| c ^ k0) == Some(SUITE_1)).filter_map(|w| unwrap_under(&self.wrap, id, w).ok().map(|x| x.0)).collect()
-    }
-
-    /// The section key it gives as a section's secret (`section_key`).
-    pub fn section_key(&self, commit: &CommitId, nonce: &[u8; SECTION_NONCE_LEN]) -> Secret32 {
-        section_key(&self.key, commit, nonce)
-    }
 }
 
 /// A section's nonce: random per sealing, so one commit's section sealed again (a strip, a
@@ -235,6 +186,7 @@ pub fn seal_section(secret: &Secret32, commit: &CommitId, plaintext: &[u8], rng:
     let nonce = aead::draw(rng);
     let key = section_key(secret, commit, &nonce);
     let ct = aead::seal(key.expose(), &ZERO_NONCE, &commit.0, plaintext, &nonce)?;
+    aead::opens_by(&ct, key.expose(), secret.expose(), None);
     Ok((nonce, key, ct))
 }
 
@@ -379,23 +331,22 @@ mod tests {
         assert!(read_open_wrap(&w).is_err() && unwrap(&s, &id, &o).is_err());
     }
 
-    // A prepared candidate never rules out a blob's own
-    // key or a wrap's read secret, finds the key of every wrap it opens among filler, and
-    // gives nothing for a wrong secret or blob
+    // What the forensic attack finds a ciphertext's keys by: its own, and the secret that comes from,
+    // where it lies in other bytes too
     #[test]
-    fn trial_keeps_every_real_key() {
+    fn a_ciphertext_is_known_by_what_opens_it() {
         let mut rng = SeededRng::from_u64(0);
-        for n in [0usize, 1, 62, 63, 64, 200] {
-            let pt: Vec<u8> = (0..n).map(|i| i as u8).collect();
-            let (k, b) = encrypt_blob(&[1; 9], &pt, &mut rng).unwrap();
-            assert!(Trial::new(k.expose()).may_open_blob(&b[9..]), "length {n}");
-        }
-        let (s, k, id) = (Secret32::from_bytes([1; 32]), Secret32::from_bytes([2; 32]), BlobId([3; 32]));
-        let other = Secret32::from_bytes([6; 32]);
-        let wraps = vec![filler_wrap(&mut rng).to_vec(), wrap(&other, &id, &k, 1).unwrap().to_vec(), wrap(&s, &id, &k, 7).unwrap().to_vec()];
-        assert_eq!(Trial::new(s.expose()).unwraps(&id, &wraps), vec![k.clone()]);
-        assert_eq!(Trial::new(other.expose()).unwraps(&id, &wraps), vec![k]);
-        assert!(Trial::new(&[5; 32]).unwraps(&id, &wraps).is_empty());
-        assert!(Trial::new(s.expose()).unwraps(&BlobId([4; 32]), &wraps).is_empty());
+        let (k, b) = encrypt_blob(&[1; 9], b"known", &mut rng).unwrap();
+        let by = aead::opener(&b).unwrap();
+        assert_eq!((by.key, by.secret, by.wraps), (*k.expose(), None, None));
+        let (s, id) = (Secret32::from_bytes([0x71; 32]), BlobId([0x72; 32]));
+        let w = wrap(&s, &id, &k, 1).unwrap();
+        let inside = aead::sealed_in(&[&[0; 5], &w[..], &[0; 5]].concat());
+        let [(end, by)] = inside[..] else { panic!("{} found", inside.len()) };
+        assert_eq!((end, by.secret, by.wraps), (5 + WRAP_LEN, Some([0x71; 32]), Some(id)));
+        let (nonce, key, ct) = seal_section(&s, &CommitId([0x73; 32]), b"part", &mut rng).unwrap();
+        reseal_section(&CommitId([0x73; 32]), &key, &nonce, b"part").unwrap();
+        assert_eq!(aead::opener(&ct).and_then(|by| by.secret), Some([0x71; 32]));
+        assert!(aead::opener(&filler_wrap(&mut rng)).is_none());
     }
 }

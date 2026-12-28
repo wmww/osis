@@ -16,7 +16,9 @@ mod rng;
 mod secret;
 mod sign;
 
-pub use blob::{BlobKey, OPEN_WRAP_LEN, SECTION_NONCE_LEN, Trial, WRAP_LEN, blob_id, blob_len, decrypt_blob, encrypt_blob, filler_wrap, open_path_entry, open_section, open_wrap, pad, padme, read_open_wrap, reseal_section, seal_path_entry, seal_section, section_key, unpad, unwrap, unwrap_order, wrap};
+#[doc(hidden)]
+pub use aead::{Opener, opener, sealed_in};
+pub use blob::{BlobKey, OPEN_WRAP_LEN, SECTION_NONCE_LEN, WRAP_LEN, blob_id, blob_len, decrypt_blob, encrypt_blob, filler_wrap, open_path_entry, open_section, open_wrap, pad, padme, read_open_wrap, reseal_section, seal_path_entry, seal_section, section_key, unpad, unwrap, unwrap_order, wrap};
 pub use boxes::{BoxSlot, HISTORY_NONCE_LEN, open_box, open_history, open_public_box, public_box, seal_box, seal_history, sealed_bytes};
 pub use error::Error;
 pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, open_sealed, seal};

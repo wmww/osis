@@ -106,11 +106,6 @@ pub trait Backend: Send {
         None
     }
 
-    /// Debug builds (the forensic attack, `MemoryBackend::sealed`): the row value `value`, about
-    /// to be written, was sealed under `key`.
-    #[doc(hidden)]
-    fn note_sealed(&self, _value: &[u8], _key: &[u8; 32]) {}
-
     fn get_blob(&self, id: &BlobId) -> Result<Option<Vec<u8>>, BackendError> {
         self.read_blob(id, 0, usize::MAX)
     }

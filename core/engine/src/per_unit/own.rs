@@ -119,7 +119,7 @@ impl Engine {
             return Ok(());
         }
         let _u = Unrecorded::start();
-        let from = Quiet::begin();
+        let from = osis_base::memo::writes();
         let mut o = std::mem::take(&mut self.core.units.own_commits);
         let r = self.follow_own_in(&mut o);
         o.quiet.ended(from, r.is_ok());

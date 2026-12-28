@@ -61,9 +61,6 @@ mod fresh {
     pub fn timed(w: &World, t: u64, k: u8) -> u32 {
         u32::from(t < 120 + 30 * u64::from(w.v(k)))
     }
-    pub fn double(w: &World, k: u8) -> u32 {
-        w.v(k) * 2
-    }
 }
 
 /// The live containers and every derived value over them.
@@ -78,7 +75,6 @@ struct Live {
     sum: Memo<(), u32>,
     scan: Memo<u8, u32>,
     timed: Memo<u8, u32>,
-    double: Memo<u8, u32>,
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
@@ -89,7 +85,6 @@ enum Q {
     Sum,
     Scan(u8),
     Timed(u8),
-    Double(u8),
 }
 
 impl Live {
@@ -105,7 +100,6 @@ impl Live {
             sum: Memo::new("sim sum"),
             scan: Memo::new("sim scan"),
             timed: Memo::new("sim timed"),
-            double: Memo::new("sim double"),
         }
     }
 
@@ -156,10 +150,6 @@ impl Live {
         })
     }
 
-    fn double(&self, k: u8) -> u32 {
-        self.double.get(&k, || self.get(k) * 2)
-    }
-
     fn ask(&self, q: Q) -> u32 {
         match q {
             Q::Row(k) => self.row(k),
@@ -168,7 +158,6 @@ impl Live {
             Q::Sum => self.sum(),
             Q::Scan(i) => self.scan(i),
             Q::Timed(k) => self.timed(k),
-            Q::Double(k) => self.double(k),
         }
     }
 
@@ -185,7 +174,6 @@ fn fresh(w: &World, t: u64, q: Q) -> u32 {
         Q::Sum => fresh::sum(w, t),
         Q::Scan(i) => fresh::scan(w, PREFIXES[usize::from(i)]),
         Q::Timed(k) => fresh::timed(w, t, k),
-        Q::Double(k) => fresh::double(w, k),
     }
 }
 
@@ -207,14 +195,13 @@ fn run(seed: u64, steps: usize) {
     let mut kept: BTreeMap<Q, u32> = BTreeMap::new();
     for step in 0..steps {
         let k = next(u64::from(N)) as u8;
-        let q = match next(7) {
+        let q = match next(6) {
             0 => Q::Row(k),
             1 => Q::Pair(k),
             2 => Q::Rows(k),
             3 => Q::Sum,
             4 => Q::Scan(next(PREFIXES.len() as u64) as u8),
-            5 => Q::Timed(k),
-            _ => Q::Double(k),
+            _ => Q::Timed(k),
         };
         let at = format!("seed {seed} step {step}");
         match next(6) {
@@ -241,7 +228,7 @@ fn run(seed: u64, steps: usize) {
             }
             _ => {}
         }
-        match next(16) {
+        match next(15) {
             0..=2 => {
                 live.m.insert(k, next(3) as u8);
             }
@@ -284,20 +271,6 @@ fn run(seed: u64, steps: usize) {
             7 | 8 => {
                 assert_eq!(live.ask(q), fresh(&live.world(), now, q), "{at}: writer {q:?} at {now}");
             }
-            9 => {
-                // a writer that patches what it held: `double` amended across a write of its key
-                if let Some((_, g)) = live.double.held(&k) {
-                    let v = next(3) as u8;
-                    live.m.insert(k, v);
-                    if next(2) == 0
-                        && let Some((view, w)) = views.last()
-                    {
-                        let got = read_at(&live, view, w, now, Q::Double(k));
-                        assert_eq!(got, fresh::double(w, k), "{at}: view double between held and amend");
-                    }
-                    live.double.amend(&k, g, u32::from(v) * 2);
-                }
-            }
             _ => {
                 let Some(i) = (!views.is_empty()).then(|| next(views.len() as u64) as usize) else { continue };
                 let (view, w) = &views[i];
@@ -318,7 +291,7 @@ fn read_at(live: &Live, view: &Arc<Horizon>, w: &World, t: u64, q: Q) -> u32 {
 }
 
 // notes/committed-views.md, Derived values at a view. Reads at
-// views interleaved at random with the writer's writes, clock moves, refreshes, amends and
+// views interleaved at random with the writer's writes, clock moves, refreshes and
 // publishes each give what a fresh computation over the view's state at the read's time gives.
 #[test]
 fn reads_at_views_give_their_views_answers() {

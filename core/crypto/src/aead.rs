@@ -3,10 +3,10 @@
 //! Invariant: one key and nonce seal one plaintext. Outside this crate nothing chooses a nonce:
 //! `seal_drawn` draws one, and each fixed-nonce form (blob, wrap, section, path entry, box body,
 //! history entry) is a function here naming the random value (`draw`) its pair is fresh by. Debug
-//! builds keep a ledger of every such pair and panic at a second plaintext.
+//! builds keep a ledger of every such pair and panic at a second plaintext; it says too what opens
+//! each ciphertext (`opener`), for the forensic attack.
 
 use crate::Error;
-use zeroize::Zeroizing;
 use chacha20poly1305::aead::{Aead, AeadInPlace, KeyInit, Payload};
 use chacha20poly1305::XChaCha20Poly1305;
 use rand_core::CryptoRngCore;
@@ -32,9 +32,9 @@ pub fn drawn_again(value: &[u8]) {
 /// Ciphertext || tag. `fresh` is the drawn value (`draw`) the pair of key and nonce is fresh by.
 pub(crate) fn seal(key: &[u8; 32], nonce: &[u8; NONCE_LEN], ad: &[u8], plaintext: &[u8], fresh: &[u8]) -> Result<Vec<u8>, Error> {
     ledger::sealed(key, nonce, ad, plaintext, fresh);
-    XChaCha20Poly1305::new(key.into())
-        .encrypt(nonce.into(), Payload { msg: plaintext, aad: ad })
-        .map_err(|_| Error::TooLarge)
+    let ct = XChaCha20Poly1305::new(key.into()).encrypt(nonce.into(), Payload { msg: plaintext, aad: ad }).map_err(|_| Error::TooLarge)?;
+    ledger::opens(&ct, Opener { key: *key, secret: None, wraps: None });
+    Ok(ct)
 }
 
 /// Seals `buf` after its first `NONCE_LEN` bytes, which become a random nonce, and adds the tag:
@@ -45,11 +45,49 @@ pub fn seal_drawn(key: &[u8; 32], ad: &[u8], buf: &mut Vec<u8>, rng: &mut dyn Cr
     rng.fill_bytes(nonce);
     let tag = XChaCha20Poly1305::new(key.into()).encrypt_in_place_detached((&*nonce).into(), ad, text).map_err(|_| Error::TooLarge)?;
     buf.extend_from_slice(&tag);
+    ledger::opens(buf, Opener { key: *key, secret: None, wraps: None });
     Ok(())
 }
 
-/// What each key and nonce sealed, in debug builds.
+/// What opens a ciphertext this process sealed (`opener`).
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct Opener {
+    pub key: [u8; 32],
+    /// The secret `key` comes from, of a wrap or section.
+    pub secret: Option<[u8; 32]>,
+    /// The blob whose key it is a wrap of.
+    pub wraps: Option<osis_base::BlobId>,
+}
+
+impl Opener {
+    /// Each opens it.
+    pub fn keys(&self) -> impl Iterator<Item = [u8; 32]> {
+        [Some(self.key), self.secret].into_iter().flatten()
+    }
+}
+
+/// The forensic attack (`osis_store::attack`), debug builds: what opens `sealed`, a ciphertext with its
+/// tag at the end; `None`: nothing sealed here.
+#[doc(hidden)]
+pub fn opener(sealed: &[u8]) -> Option<Opener> {
+    sealed_in(sealed.last_chunk::<TAG_LEN>()?).pop().map(|x| x.1)
+}
+
+/// `opener` of every ciphertext lying in `bytes`, each with where it ends.
+#[doc(hidden)]
+pub fn sealed_in(bytes: &[u8]) -> Vec<(usize, Opener)> {
+    ledger::sealed_in(bytes)
+}
+
+/// The key `ct` was sealed under came from `secret`; `wraps`: the blob it is a wrap of.
+pub(crate) fn opens_by(ct: &[u8], key: &[u8; 32], secret: &[u8; 32], wraps: Option<osis_base::BlobId>) {
+    ledger::opens(ct, Opener { key: *key, secret: Some(*secret), wraps });
+}
+
+/// What each key and nonce sealed, and what opens each ciphertext, in debug builds.
 mod ledger {
+    use super::{Opener, TAG_LEN};
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -62,6 +100,8 @@ mod ledger {
         /// seal as many plaintexts as its value was drawn times, and one where it never was.
         drawn: HashMap<Digest, u32>,
         sealed: HashMap<Digest, Vec<Digest>>,
+        /// By tag.
+        openers: HashMap<[u8; TAG_LEN], Opener>,
     }
 
     static LEDGER: LazyLock<Mutex<Ledger>> = LazyLock::new(Mutex::default);
@@ -80,6 +120,24 @@ mod ledger {
         if cfg!(debug_assertions) {
             *LEDGER.lock().unwrap_or_else(PoisonError::into_inner).drawn.entry(digest(&[value])).or_default() += 1;
         }
+    }
+
+    pub fn opens(ct: &[u8], by: Opener) {
+        if cfg!(debug_assertions)
+            && let Some(tag) = ct.last_chunk()
+        {
+            let mut l = LEDGER.lock().unwrap_or_else(PoisonError::into_inner);
+            // sealed again (a copy, a section made anew), it opens as before
+            if by.secret.is_some() || !l.openers.contains_key(tag) {
+                l.openers.insert(*tag, by);
+            }
+        }
+    }
+
+    pub fn sealed_in(bytes: &[u8]) -> Vec<(usize, Opener)> {
+        let l = LEDGER.lock().unwrap_or_else(PoisonError::into_inner);
+        let tags = bytes.windows(TAG_LEN).zip(TAG_LEN..);
+        tags.filter_map(|(w, end)| Some((end, *l.openers.get(w.first_chunk::<TAG_LEN>()?)?))).collect()
     }
 
     pub fn sealed(key: &[u8], nonce: &[u8], ad: &[u8], plaintext: &[u8], fresh: &[u8]) {
@@ -103,113 +161,6 @@ pub fn open(key: &[u8; 32], nonce: &[u8; NONCE_LEN], ad: &[u8], ciphertext: &[u8
     XChaCha20Poly1305::new(key.into())
         .decrypt(nonce.into(), Payload { msg: ciphertext, aad: ad })
         .map_err(|_| Error::Decrypt)
-}
-
-/// XChaCha20's keystream under one key and nonce, its HChaCha20 step done once: plaintext bytes
-/// of ciphertexts sealed under them, NOT authenticated, and `open`'s tag check alone. Forensic
-/// tests only (`osis_store::attack` tries hundreds of thousands of candidate keys): a byte every
-/// plaintext of its kind has (a padded one ends in 0x80 or 0x00) rules a key out without
-/// `open`'s pass over the whole ciphertext. Scalar ChaCha20 and Poly1305 (RFC 8439), a block at a
-/// time: the crates' wide backends set up for long messages cost several times one block.
-#[doc(hidden)]
-pub struct Keystream {
-    subkey: Zeroizing<[u32; 8]>,
-    /// ChaCha20's nonce words: zero, then the last 8 bytes of XChaCha's.
-    nonce: [u32; 3],
-    /// The message's first keystream block (block 1), once asked.
-    first: std::sync::OnceLock<[u32; 16]>,
-}
-
-/// ChaCha20's 20 rounds over `s` (RFC 8439 §2.3), no feed-forward.
-fn rounds(s: &mut [u32; 16]) {
-    #[inline(always)]
-    fn q(a: u32, b: u32, c: u32, d: u32) -> (u32, u32, u32, u32) {
-        let a = a.wrapping_add(b);
-        let d = (d ^ a).rotate_left(16);
-        let c = c.wrapping_add(d);
-        let b = (b ^ c).rotate_left(12);
-        let a = a.wrapping_add(b);
-        let d = (d ^ a).rotate_left(8);
-        let c = c.wrapping_add(d);
-        (a, (b ^ c).rotate_left(7), c, d)
-    }
-    let [mut x0, mut x1, mut x2, mut x3, mut x4, mut x5, mut x6, mut x7, mut x8, mut x9, mut x10, mut x11, mut x12, mut x13, mut x14, mut x15] = *s;
-    for _ in 0..10 {
-        (x0, x4, x8, x12) = q(x0, x4, x8, x12);
-        (x1, x5, x9, x13) = q(x1, x5, x9, x13);
-        (x2, x6, x10, x14) = q(x2, x6, x10, x14);
-        (x3, x7, x11, x15) = q(x3, x7, x11, x15);
-        (x0, x5, x10, x15) = q(x0, x5, x10, x15);
-        (x1, x6, x11, x12) = q(x1, x6, x11, x12);
-        (x2, x7, x8, x13) = q(x2, x7, x8, x13);
-        (x3, x4, x9, x14) = q(x3, x4, x9, x14);
-    }
-    *s = [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15];
-}
-
-/// The ChaCha20 state of `key` and `words` (counter and nonce, or HChaCha20's 16-byte input).
-fn state(key: &[u32; 8], words: [u32; 4]) -> [u32; 16] {
-    let mut s = [0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    s[4..12].copy_from_slice(key);
-    s[12..].copy_from_slice(&words);
-    s
-}
-
-fn le_words<const N: usize>(b: &[u8]) -> [u32; N] {
-    std::array::from_fn(|i| b.get(i * 4..i * 4 + 4).and_then(|w| w.try_into().ok()).map_or(0, u32::from_le_bytes))
-}
-
-impl Keystream {
-    pub fn new(key: &[u8; 32], nonce: &[u8; NONCE_LEN]) -> Keystream {
-        // HChaCha20 (draft-irtf-cfrg-xchacha-03 §2.2): the rounds' words 0-3 and 12-15
-        let mut s = state(&le_words(key), le_words(nonce));
-        rounds(&mut s);
-        let subkey = Zeroizing::new([s[0], s[1], s[2], s[3], s[12], s[13], s[14], s[15]]);
-        zeroize::Zeroize::zeroize(&mut s);
-        let [_, n1, n2] = le_words::<3>(nonce.get(12..).unwrap_or_default());
-        Keystream { subkey, nonce: [0, n1, n2], first: std::sync::OnceLock::new() }
-    }
-
-    /// The keystream of a key sealing under nonce zero.
-    pub fn zero(key: &[u8; 32]) -> Keystream {
-        Keystream::new(key, &ZERO_NONCE)
-    }
-
-    /// Keystream block `counter`'s words (block 0 is the Poly1305 key; the message starts at
-    /// block 1).
-    fn block(&self, counter: u32) -> [u32; 16] {
-        let [_, n1, n2] = self.nonce;
-        let init = state(&self.subkey, [counter, 0, n1, n2]);
-        let mut s = init;
-        rounds(&mut s);
-        for (x, i) in s.iter_mut().zip(init) {
-            *x = x.wrapping_add(i);
-        }
-        s
-    }
-
-    /// Keystream byte `i` of the message.
-    pub fn byte(&self, i: usize) -> u8 {
-        let at = |b: &[u32; 16]| b.get(i % 64 / 4).map_or(0, |w| (w >> (8 * (i % 4))) as u8);
-        if i < 64 {
-            return at(self.first.get_or_init(|| self.block(1)));
-        }
-        // a message past 2^38 bytes has no such byte under one nonce
-        u32::try_from(i / 64 + 1).map_or(0, |c| at(&self.block(c)))
-    }
-
-    /// Plaintext byte `i` of `ciphertext` (with its tag); `None`: the plaintext has no byte `i`.
-    pub fn plain_byte(&self, ciphertext: &[u8], i: usize) -> Option<u8> {
-        if i >= ciphertext.len().checked_sub(TAG_LEN)? {
-            return None;
-        }
-        Some(ciphertext.get(i)? ^ self.byte(i))
-    }
-
-    /// The last plaintext byte.
-    pub fn last_plain_byte(&self, ciphertext: &[u8]) -> Option<u8> {
-        self.plain_byte(ciphertext, ciphertext.len().checked_sub(TAG_LEN + 1)?)
-    }
 }
 
 #[cfg(test)]
@@ -259,24 +210,5 @@ mod tests {
         assert_eq!(a, b);
         assert!(!refused(a, b"", b"one") && !refused(b, b"", b"two"), "two worlds");
         assert!(refused(a, b"", b"three"));
-    }
-
-    // The unauthenticated first and last bytes are the
-    // plaintext's, at every length across block boundaries
-    #[test]
-    fn keystream_bytes_are_the_plaintexts() {
-        // bytes all distinct: a key or nonce byte out of place shows
-        let key: [u8; 32] = std::array::from_fn(|i| i as u8 * 7 + 1);
-        let nonce: [u8; NONCE_LEN] = std::array::from_fn(|i| i as u8 * 5 + 100);
-        for n in 0..200usize {
-            let pt: Vec<u8> = (0..n).map(|i| (i * 7 + n) as u8).collect();
-            let nonce = [&nonce[..23], &[n as u8]].concat().try_into().unwrap();
-            let ct = seal(&key, &nonce, b"ad", &pt, b"").unwrap();
-            let ks = Keystream::new(&key, &nonce);
-            assert_eq!(ks.last_plain_byte(&ct), pt.last().copied(), "length {n}");
-            assert_eq!(ks.plain_byte(&ct, 0), pt.first().copied(), "length {n}");
-            assert_eq!(ks.plain_byte(&ct, n), None);
-        }
-        assert_eq!(Keystream::new(&key, &nonce).last_plain_byte(&[0; TAG_LEN]), None);
     }
 }

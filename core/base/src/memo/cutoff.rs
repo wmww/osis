@@ -198,7 +198,7 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
             return Ok(false);
         }
         let _u = Unrecorded::start();
-        let from = Quiet::begin();
+        let from = writes();
         let due = me(ctx).fx().due();
         let (mut moved, mut failed) = (false, None);
         for k in due {
@@ -261,11 +261,6 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
     /// Its rows' held reads per key, by container (`Effects::held_reads`).
     pub fn held_reads(&self) -> Vec<super::HeldReads> {
         self.fx().held_reads()
-    }
-
-    /// How many rows it holds (unstamped: for counts of what it keeps).
-    pub fn rows_held(&self) -> usize {
-        lock(&self.rows).map.len()
     }
 
     /// Whether `k` is followed (has a row or will at the next refresh).

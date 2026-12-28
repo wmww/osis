@@ -776,39 +776,13 @@ impl IndexDigest {
 
 /// How blobs, wraps and sections open, as osis-blob and osis-commit open them (`Engine::forensic`).
 const FORENSIC_CIPHERS: osis_store::Ciphers = osis_store::Ciphers {
-    prefix: |blob| osis_blob::blob::Prefix::parse(blob).ok().map(|p| p.len()),
     open: |blob, key| osis_blob::open(blob, &osis_crypto::Secret32::from_bytes(*key)).ok().map(|(_, p)| p),
     sections: |plain| {
         let Ok(env) = osis_commit::Envelope::decode(plain) else { return Vec::new() };
         let id = env.id();
-        env.sections.into_iter().map(|s| Box::new(ForensicSection { bytes: [&id.0[..], &s.nonce, &s.ciphertext].concat(), id, s }) as Box<dyn osis_store::Section>).collect()
+        env.sections.into_iter().map(|s| (id, s.ciphertext)).collect()
     },
 };
-
-/// A section of a commit blob as the forensic attack tries it (`osis_store::Section`): its
-/// bytes are the commit ID, the nonce and the ciphertext, all `open` reads (the ID and the nonce
-/// of fixed length, `Envelope::decode` checks, so no two sections join to the same bytes).
-struct ForensicSection {
-    id: CommitId,
-    s: osis_commit::Section,
-    bytes: Vec<u8>,
-}
-
-impl osis_store::Section for ForensicSection {
-    fn bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    // as its read secret or as the key itself, each key only if its first plaintext bytes can
-    // begin a section (either `Contents` form: a commit stating one path, or the split form)
-    fn open(&self, t: &osis_crypto::Trial) -> Option<Vec<u8>> {
-        let may = |z: &osis_crypto::aead::Keystream| self.s.may_open_with(z, false) || self.s.may_open_with(z, true);
-        let open = |k: &osis_crypto::Secret32| osis_crypto::open_section(&self.id, k, &self.s.ciphertext).ok();
-        let derived = t.section_key(&self.id, &self.s.nonce);
-        let dz = osis_crypto::aead::Keystream::zero(derived.expose());
-        may(&dz).then(|| open(&derived)).flatten().or_else(|| may(t.zero()).then(|| open(t.key())).flatten())
-    }
-}
 
 /// A table's entries by key text: the values of every key whose `Debug` reads alike (one,
 /// unless two keys print alike), so a difference is found whatever the keys print.

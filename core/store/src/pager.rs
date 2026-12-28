@@ -574,13 +574,6 @@ impl File {
         })
     }
 
-    fn seal(&self, key: &Secret32, row: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
-        let v = seal(key, row, plaintext, rng)?;
-        #[cfg(debug_assertions)]
-        self.at().backend.note_sealed(&v, key.expose());
-        Ok(v)
-    }
-
     /// Commits `batch`; a failure closes the file.
     fn write(&self, batch: WriteBatch) -> Result<(), Error> {
         self.at().backend.commit(batch).map_err(Error::from).inspect_err(|_| self.close())
@@ -1133,12 +1126,6 @@ impl Pager {
         }
     }
 
-    /// `seal`, the key noted to the backend in debug builds (the forensic attack,
-    /// `Backend::note_sealed`).
-    fn seal(&self, key: &Secret32, row: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
-        self.file()?.seal(key, row, plaintext, rng)
-    }
-
     /// Writes plain units and blobs early, under a journal record.
     fn spill(&mut self, d: &mut Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
         let file = self.file()?.clone();
@@ -1152,7 +1139,7 @@ impl Pager {
             let Some(data) = u.plain() else { continue };
             let key = Secret32::random(rng);
             let row = unit_row(self.part, *slot, ver);
-            batch.put(row.clone(), self.seal(&key, &row, &data, rng)?);
+            batch.put(row.clone(), seal(&key, &row, &data, rng)?);
             j.new_rows.push(row);
             spilled.push((*slot, DirtyUnit::Spilled { key, shred: u.shred() }));
         }
@@ -1269,7 +1256,7 @@ impl Pager {
             top_key = Secret32::random(rng);
         }
         let row = top_row(ver);
-        batch.put(row.clone(), file.seal(&top_key, &row, &tops.encode(), rng)?);
+        batch.put(row.clone(), seal(&top_key, &row, &tops.encode(), rng)?);
         j.new_rows.push(row);
         // what a landing leaves: the superseded rows and blobs and the spills' journals gone, the
         // pointer at its top
@@ -1367,7 +1354,7 @@ impl Pager {
             };
             if let Some((data, page)) = plain {
                 let key = Secret32::random(rng);
-                batch.put(row.clone(), self.seal(&key, &row, &data, rng)?);
+                batch.put(row.clone(), seal(&key, &row, &data, rng)?);
                 j.new_rows.push(row);
                 cached.push((slot, Some((data, page))));
                 changes.entry(slot / arity).or_default().insert((slot % arity) as u32, Some(Entry { key, ver }));
@@ -1421,7 +1408,7 @@ impl Pager {
                     node.encode(&mut w);
                     debug_assert_eq!(w.0.len(), node.len());
                     let plain = Zeroizing::new(w.0);
-                    batch.put(row.clone(), self.seal(&key, &row, &plain, rng)?);
+                    batch.put(row.clone(), seal(&key, &row, &plain, rng)?);
                     j.new_rows.push(row);
                     new_nodes.push(((level, idx), Some(node)));
                     Some(Entry { key, ver })
@@ -1482,40 +1469,15 @@ impl Pager {
     }
 }
 
-/// Opens a stored row with a candidate key: the plaintext, or `None`. Shredding tests only.
+/// Opens a stored row under `key`. Shredding tests only.
 pub(crate) fn forensic_open(row: &[u8], value: &[u8], key: &[u8; 32]) -> Option<Vec<u8>> {
-    // a padded row ends in 0x80 or 0x00 (`open`): another last byte rules the key out without
-    // the whole AEAD pass (an attack tries every key on every row)
-    let (nonce, ct) = value.split_first_chunk::<NONCE_LEN>()?;
-    if !matches!(aead::Keystream::new(key, nonce).last_plain_byte(ct), Some(0 | 0x80)) {
-        return None;
-    }
     open(&Secret32::from_bytes(*key), row, value).ok()
-}
-
-/// The part and slot of a unit row (`u part slot ver`). Shredding tests only.
-pub(crate) fn forensic_unit(row: &[u8]) -> Option<(u8, u64)> {
-    let mut r = R::new(row);
-    (r.u8().ok()? == b'u').then(|| Some((r.u8().ok()?, r.u64().ok()?))).flatten()
 }
 
 /// Whether a row is stored in the clear: the pointers `r`, `p` and journals `j`. Shredding
 /// tests only.
 pub(crate) fn forensic_clear_row(row: &[u8]) -> bool {
     row == ROW_R || row == ROW_P || row.first() == Some(&JOURNAL)
-}
-
-/// The keys a decrypted tree-node row lists (the top row: every part's). Shredding tests only.
-pub(crate) fn forensic_node_keys(row: &[u8], plaintext: &[u8]) -> Vec<[u8; 32]> {
-    let nodes = match row.first() {
-        Some(b't') => Tops::decode(plaintext).map(|t| t.parts.into_iter().map(|p| p.1).collect()).unwrap_or_default(),
-        Some(b'n') => {
-            let mut r = R::new(plaintext);
-            Node::decode(&mut r, 65536).ok().filter(|_| r.is_empty()).map(Arc::new).into_iter().collect()
-        }
-        _ => Vec::new(),
-    };
-    nodes.iter().flat_map(|n| n.entries.values().map(|e| *e.key.expose())).collect()
 }
 
 #[cfg(test)]

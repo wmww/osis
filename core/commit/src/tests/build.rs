@@ -386,25 +386,3 @@ fn many_writes_per_thing_fit_one_blob() {
     let prefix = osis_base::format::PREFIX_FIXED_LEN;
     assert!(osis_crypto::blob_len(prefix, env.encode().len()) <= blob_bound(&c), "the bound bounds");
 }
-
-// `Section::may_open_with` never rules out a section's own
-// key, at part counts past one byte's CBOR head too, and rules out most other keys
-#[test]
-fn section_key_filter_keeps_the_key() {
-    let (commit, secret) = (CommitId([4; 32]), Secret32::from_bytes([1; 32]));
-    let mut rng = SeededRng::from_u64(0);
-    let mut wrong = 0;
-    let keys = std::collections::BTreeMap::from([(0, [5; 32])]);
-    for split in [false, true] {
-        for n in [0usize, 1, 3, 23, 24, 30] {
-            let parts: Vec<Part> = (0..n).map(|ai| Part { ai: ai * 30, delta: osis_base::encode(&Value::Int(ai as i64)) }).collect();
-            let s = Section::seal(&commit, &parts, split.then_some(&keys), Some(KeyId([1; 32])), &secret, &mut rng).unwrap();
-            let key = osis_crypto::section_key(&secret, &commit, &s.nonce);
-            let zero = |k: &[u8; 32]| osis_crypto::aead::Keystream::zero(k);
-            assert!(s.may_open_with(&zero(key.expose()), split), "{n} parts");
-            wrong += (0..64u8).filter(|i| s.may_open_with(&zero(&[*i; 32]), split)).count();
-        }
-    }
-    assert!(wrong < 64, "{wrong} of {} wrong keys pass", 12 * 64);
-}
-

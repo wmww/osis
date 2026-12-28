@@ -183,10 +183,6 @@ impl Table {
     /// Logs change `e` at `ver`, while some reader holds a mark; counts it in `writes`.
     fn log(&mut self, e: Logged) {
         WRITES.fetch_add(1, Ordering::Relaxed);
-        // a debug check's writes owe the measured code no follow
-        if !crate::costs::pausing() {
-            WRITES_HERE.set(WRITES_HERE.get() + 1);
-        }
         if !self.marks.is_empty() {
             self.log.push_back((self.seq, e));
         }
@@ -1057,11 +1053,6 @@ impl Frame {
 /// Every change of any container's stamps in the process (`writes`).
 static WRITES: AtomicU64 = AtomicU64::new(0);
 
-thread_local! {
-    /// The changes of `WRITES` made on this thread, outside debug checks (`costs::pausing`).
-    static WRITES_HERE: Cell<u64> = const { Cell::new(0) };
-}
-
 /// Counts the changes of every container's stamps in the process (a write, a move, a drop a
 /// reader holds): equal at two times, no stamped container changed between, so a follower at its
 /// fixed point at the first has nothing to do at the second (`Quiet`). Writes on other threads
@@ -1071,14 +1062,13 @@ pub fn writes() -> u64 {
 }
 
 /// Whether a skip on `writes` (`Quiet::holds`, `Cutoff`'s due keys) may be taken now. Debug
-/// builds: false at random while skips miss (`OSIS_QUIET_MISS=1`, or `missing_skips` on this
-/// thread), so a test shows any state that depends on whether a skip was taken, which other
+/// builds: false at random while skips miss (`OSIS_QUIET_MISS=1`), so a test shows any state that depends on whether a skip was taken, which other
 /// threads' writes decide (notes/test-harnesses.md, Skips that miss).
 pub fn skip_allowed() -> bool {
     #[cfg(debug_assertions)]
     {
         static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if MISSING.get() || *ENV.get_or_init(|| crate::testenv::u64_var("OSIS_QUIET_MISS") == Some(1)) {
+        if *ENV.get_or_init(|| crate::testenv::u64_var("OSIS_QUIET_MISS") == Some(1)) {
             return MISS_RNG.with(|r| {
                 // xorshift64, seeded per thread from the process's random hasher
                 let mut x = r.get();
@@ -1098,70 +1088,27 @@ pub fn skip_allowed() -> bool {
 
 #[cfg(debug_assertions)]
 thread_local! {
-    /// `missing_skips` holds on this thread.
-    static MISSING: Cell<bool> = const { Cell::new(false) };
     static MISS_RNG: Cell<u64> = const { Cell::new(0) };
-}
-
-/// While held, skips on `writes` miss at random on this thread (`skip_allowed`; debug builds).
-pub struct MissingSkips(#[cfg(debug_assertions)] bool);
-
-/// Makes skips on `writes` miss at random on this thread until the guard drops (debug builds).
-pub fn missing_skips() -> MissingSkips {
-    MissingSkips(
-        #[cfg(debug_assertions)]
-        MISSING.replace(true),
-    )
-}
-
-#[cfg(debug_assertions)]
-impl Drop for MissingSkips {
-    fn drop(&mut self) {
-        MISSING.set(self.0);
-    }
 }
 
 /// A follower's fixed point (`Engine::follow`'s parts, `Cutoff`): `writes` when one of its
 /// follows ended having written nothing. While that stands and the follower has nothing pending
 /// (`Effects::idle`), a follow would find nothing due and write nothing: it may return at once.
 /// Another thread's writes (another engine's) break it, so whether a follow runs depends on the
-/// process; whether this thread's own writes owed it (`holds_here`) is a function of the
-/// follower's history, as a count of follows must be.
+/// process.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Quiet {
-    all: Option<u64>,
-    here: Option<u64>,
-}
-
-/// Where a follow began (`Quiet::begin`): `writes`, and this thread's share of them.
-#[derive(Clone, Copy, Debug)]
-pub struct Begun {
-    all: u64,
-    here: u64,
-}
+pub struct Quiet(Option<u64>);
 
 impl Quiet {
     /// Whether a follow of an `idle` follower has nothing to do.
     pub fn holds(&self, idle: bool) -> bool {
-        idle && self.all == Some(writes()) && skip_allowed()
+        idle && self.0 == Some(writes()) && skip_allowed()
     }
 
-    /// `holds` counting this thread's writes alone: what decides whether a follow is counted. A
-    /// follow it skips is one only another thread's writes ran (it finds nothing due).
-    pub fn holds_here(&self, idle: bool) -> bool {
-        idle && self.here == Some(WRITES_HERE.get())
-    }
-
-    /// A follow begins: the mark `ended` compares with.
-    pub fn begin() -> Begun {
-        Begun { all: writes(), here: WRITES_HERE.get() }
-    }
-
-    /// The follow begun at `from` ended, `ok` if it succeeded: a fixed point when nothing was
-    /// written since `from`.
-    pub fn ended(&mut self, from: Begun, ok: bool) {
-        self.all = (ok && writes() == from.all).then_some(from.all);
-        self.here = (ok && WRITES_HERE.get() == from.here).then_some(from.here);
+    /// The follow begun when `writes` was `from` ended, `ok` if it succeeded: a fixed point when
+    /// nothing was written since.
+    pub fn ended(&mut self, from: u64, ok: bool) {
+        self.0 = (ok && writes() == from).then_some(from);
     }
 }
 
@@ -1328,14 +1275,9 @@ struct Entry<V> {
     spans: Box<[Span]>,
     /// The newest stamp it saw: a read at a view older than it does not take it (`Horizon`).
     newest: u64,
-    /// Names this entry among every memo's (`Memo::held`, `Memo::amend`).
-    generation: u64,
     #[cfg(debug_assertions)]
     checks: Checks,
 }
-
-/// Entries made so far, in every memo: each entry's `generation`.
-static GENERATIONS: AtomicU64 = AtomicU64::new(0);
 
 /// The reads `deps[start..end]` of an answer, all of one container, and that container's whole
 /// stamp when they last all held (`None`: not looked at yet). While it stands every stamp of the
@@ -1367,7 +1309,6 @@ impl<V> Entry<V> {
             checks: Checks::new(&deps, &groups, was),
             groups,
             newest: deps.iter().map(|d| d.seen).max().unwrap_or(0),
-            generation: GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1,
             deps,
             spans,
         }
@@ -1548,10 +1489,6 @@ struct Hit<V> {
 /// at infinity an answer nobody asks for again is never dropped.
 const SWEEP: usize = 2;
 
-/// An entry a writer held (`Memo::held`): `Memo::amend` patches that entry alone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Generation(u64);
-
 impl<K, V> std::ops::Deref for Memo<K, V> {
     type Target = MemoTables<K, V>;
     fn deref(&self) -> &MemoTables<K, V> {
@@ -1619,35 +1556,6 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
             memo(ctx).keep(k, &value, deps, spans);
         }
         Ok(value)
-    }
-
-    /// The answer kept for `k` while it holds (inside a debug check, one kept for checks too),
-    /// and which entry it is: read by a writer about to change what it was read from (`amend`)
-    /// or to order its own computations. Nothing computing depends on it.
-    pub fn held(&self, k: &K) -> Option<(V, Generation)> {
-        let kept = |m: &Mutex<Entries<K, V>>| lock(m).map.get(k).filter(|e| e.hits(None)).map(|e| (e.value.clone(), Generation(e.generation)));
-        kept(&self.entries).or_else(|| kept(&self.checking).filter(|_| crate::costs::pausing()))
-    }
-
-    /// Keeps `value` as `k`'s answer at the stamps of now, if `k`'s entry is still the one the
-    /// writer held (`held`, which gave `g`). For a writer that held `k`'s answer, changed what
-    /// it was read from and knows what a fresh run gives after that (a state decoded once and
-    /// patched by each join costs the join, not the state). An entry kept since (a read
-    /// computed one once the held one stopped holding) is left alone: what it read is not what
-    /// the writer patched. An entry holding over a time interval goes instead: the interval a
-    /// fresh run would hold over is not known. Debug builds compare it with a fresh run like
-    /// any hit.
-    pub fn amend(&self, k: &K, g: Generation, value: V) {
-        let mut entries = lock(&self.entries);
-        let Some(e) = entries.map.get_mut(k).filter(|e| e.generation == g.0) else { return };
-        if !e.spans.is_empty() {
-            entries.map.remove(k);
-            return;
-        }
-        e.value = value;
-        e.deps = e.deps.iter().map(|d| Dep { seen: lock(&d.table).stamp(d.key()), ..d.clone() }).collect();
-        e.groups = groups(&e.deps);
-        e.newest = e.deps.iter().map(|d| d.seen).max().unwrap_or(0);
     }
 
     /// The answer kept for `k` if it hits here (`Entry::hits`; at a view, else the view's own
@@ -2175,12 +2083,10 @@ mod tests {
         });
         gate.wait();
         s.read_prefix(b"ab");
-        let before = WRITES_HERE.get();
         s.wrote_bytes(b"abc", true);
-        let logged = WRITES_HERE.get() - before;
         gate.wait();
         other.join().unwrap();
-        assert_eq!(logged, 1, "the key's write alone");
+        assert_eq!(lock(&s.0).keys.len(), 1, "the key's write alone");
     }
 
     // notes/test-harnesses.md, Debug checks. An answer computed inside a
@@ -2563,52 +2469,5 @@ mod tests {
         assert_eq!(ask(&m, 2, None), 21);
         assert_eq!(v.read(|| ask(&m, 2, Some(20))), 20, "the writer's answer over a write after the view is not the view's");
         assert_eq!(runs("test view"), 2);
-    }
-
-    // notes/committed-views.md, Derived values at a view. A writer's
-    // `amend` patches only the entry it held: one kept since (a read's, once the held one
-    // stopped holding at the writer's write) is left alone.
-    #[test]
-    fn amend_leaves_an_entry_kept_after_held() {
-        let mut m: Stamped<u8, u8> = Stamped::default();
-        m.insert(1, 1);
-        let memo: Memo<u8, u8> = Memo::new("test amend");
-        let ask = |m: &Stamped<u8, u8>| memo.get(&1, || m.get(&1).copied().unwrap_or(0));
-        ask(&m);
-        let (_, g) = memo.held(&1).unwrap();
-        m.insert(1, 2);
-        let v = view();
-        assert_eq!(v.read(|| ask(&m)), 2);
-        memo.amend(&1, g, 99);
-        assert_eq!(ask(&m), 2, "the read's entry stands");
-        let (_, g) = memo.held(&1).unwrap();
-        m.insert(1, 3);
-        memo.amend(&1, g, 3);
-        crate::costs::take();
-        assert_eq!(ask(&m), 3);
-        assert_eq!(runs("test amend"), 0, "the entry held is patched");
-    }
-
-    // `amend`: an entry holding over a time interval goes instead of taking the patched value,
-    // the interval a fresh run would hold over not known.
-    #[test]
-    fn amend_drops_an_entry_holding_over_an_interval() {
-        let mut m: Stamped<u8, u8> = Stamped::default();
-        let mut c = Clock::default();
-        c.set(50);
-        m.insert(1, 5);
-        let memo: Memo<u8, bool> = Memo::new("test amend timed");
-        let ask = |m: &Stamped<u8, u8>, c: &Clock| {
-            memo.get(&1, || {
-                let end = 100 + 10 * u64::from(m.get(&1).copied().unwrap_or(0));
-                !c.reached(end)
-            })
-        };
-        assert!(ask(&m, &c));
-        let (_, g) = memo.held(&1).unwrap();
-        m.insert(1, 0);
-        memo.amend(&1, g, true);
-        c.set(120);
-        assert!(!ask(&m, &c), "past the end the patched state holds to");
     }
 }

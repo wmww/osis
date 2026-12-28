@@ -89,32 +89,6 @@ fn shredded_content_is_unrecoverable() {
     assert!(dev.backend.history().iter().all(|(k, v)| !contains(k, marker) && !contains(v, marker)));
 }
 
-// The record of which key sealed each row
-// (`Evidence::sealed`) changes only the keys the attack tries, never what it recovers: with it,
-// without it and with every note wrong (a key the attacker holds, or one it does not) the
-// attack recovers the same, while the content is live and once shredded
-#[test]
-fn sealed_keys_change_no_recovery() {
-    let (dev, mut rng, mut s) = recorded();
-    let both = |s: &mut Store| {
-        let ev = Evidence::of(s.forensic_keys().unwrap(), &dev.backend);
-        assert!(!ev.sealed.is_empty());
-        let got = |ev: &Evidence| osis_store::attack(ev, None).into_iter().map(|r| (r.from, r.plain)).collect::<Vec<_>>();
-        let with = got(&ev);
-        let held = ev.store_keys.clone();
-        let wrong = |pick: &dyn Fn(&[u8; 32]) -> [u8; 32]| Evidence { sealed: ev.sealed.iter().map(|(t, k)| (*t, pick(k))).collect(), store_keys: held.clone(), rows: ev.rows.clone(), blobs: ev.blobs.clone(), secrets: ev.secrets.clone() };
-        let other_held = |k: &[u8; 32]| *held.iter().find(|h| *h != k).unwrap();
-        assert_eq!(with, got(&wrong(&other_held)));
-        assert_eq!(with, got(&wrong(&|_| [0xee; 32])));
-        assert_eq!(with, got(&Evidence { sealed: Default::default(), ..ev }));
-        with
-    };
-    plant(&mut s, &mut rng, b"MARKER-sealed");
-    assert!(both(&mut s).iter().any(|(_, p)| contains(p, b"MARKER-sealed")));
-    shred_all(&mut s, &mut rng);
-    assert!(!both(&mut s).iter().any(|(_, p)| contains(p, b"MARKER-sealed")));
-}
-
 // spec/history.md §8: a record written before page splits moved it to other slots is still
 // unrecoverable after its shredded removal (pages losing entries are rewritten shredded).
 #[test]
@@ -235,7 +209,6 @@ fn file_backend_holds_no_plaintext() {
 
 /// Blobs as osis-blob frames them, without a prefix: enough for the attack's blob paths.
 const CIPHERS: osis_store::Ciphers = osis_store::Ciphers {
-    prefix: |_| Some(0),
     open: |blob, key| osis_crypto::decrypt_blob(blob, 0, &osis_crypto::Secret32::from_bytes(*key)).ok(),
     sections: |_| Vec::new(),
 };

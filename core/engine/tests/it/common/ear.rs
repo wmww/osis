@@ -22,13 +22,13 @@
 use osis_base::{Actor, CommitId, CreationRecord, KeyActorId, KeyId, Role, Tid, Ts, Value};
 use osis_blob::Wrap;
 use osis_commit::{CommitBlob, Envelope, Header, Kind};
-use osis_crypto::{BoxSlot, KemSecret, KeyActor, ReadKey, Secret32, Trial};
+use osis_crypto::{BoxSlot, KemSecret, KeyActor, ReadKey, Secret32};
 use osis_schema::core_types as ct;
 use osis_schema::{Codec, RawKey};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-type Opener = (Trial, What);
+type Opener = (Secret32, What);
 
 /// What a secret may be, which decides what is derived of it.
 #[allow(clippy::large_enum_variant)]
@@ -187,14 +187,14 @@ impl Ears {
             let (i, old) = (*i, &self.secrets[*i].1);
             // a key known first as bytes, or derived, may be one more things are derived of
             if matches!((old, &what), (What::Other, What::Read(_) | What::Derived(_))) {
-                self.secrets[i] = Arc::new((Trial::new(&s), what));
+                self.secrets[i] = Arc::new((Secret32::from_bytes(s), what));
                 self.read_key(i);
             }
             return i;
         }
         let i = self.secrets.len();
         self.known.insert(s, i);
-        self.secrets.push(Arc::new((Trial::new(&s), what)));
+        self.secrets.push(Arc::new((Secret32::from_bytes(s), what)));
         self.taken_to.push((0, 0));
         self.read_key(i);
         i
@@ -343,13 +343,14 @@ impl Ears {
     fn opens(&mut self, s: &Shut, tried: usize, known: usize) -> bool {
         match s {
             Shut::Wrap(id, w, bytes) => {
-                let w = std::slice::from_ref(w);
-                let Some((i, k)) = (tried..known).find_map(|i| Some((i, self.secrets[i].0.unwraps(id, w).pop()?))) else { return false };
+                // the secret it was made with: every other would fail
+                let by = osis_crypto::opener(w).and_then(|o| self.known.get(&o.secret?)).filter(|i| (tried..known).contains(i));
+                let Some((i, k)) = by.and_then(|i| Some((*i, osis_crypto::unwrap(&self.secrets[*i].0, id, w).ok()?))) else { return false };
                 self.blob(Some(i), &k, bytes);
             }
             Shut::Section(blob, h, s) => {
                 let id = h.id();
-                let opens = |i: &usize| s.open(&id, h.is_split(), self.secrets[*i].0.key()).ok().flatten();
+                let opens = |i: &usize| s.open(&id, h.is_split(), &self.secrets[*i].0).ok().flatten();
                 let hint = (tried == 0).then_some(*blob);
                 let Some((i, c)) = hint.into_iter().chain(tried..known).find_map(|i| Some((i, opens(&i)?.0))) else { return false };
                 let items = c.parts.iter().map(|p| Item::Part(id, p.ai)).filter(|x| self.origins.contains_key(x)).collect();
@@ -375,7 +376,7 @@ impl Ears {
             }
             Shut::History(t, at, h) => {
                 let n = h.boxed.len().saturating_sub(osis_crypto::aead::TAG_LEN) / 64;
-                let Some((i, found)) = (tried..known).find_map(|i| Some((i, osis_crypto::open_history(t, at, self.secrets[i].0.key(), &h.nonce, n, &h.boxed).ok()?))) else { return false };
+                let Some((i, found)) = (tried..known).find_map(|i| Some((i, osis_crypto::open_history(t, at, &self.secrets[i].0, &h.nonce, n, &h.boxed).ok()?))) else { return false };
                 let gives = found.into_iter().map(|(_, s)| self.secret(*s.expose(), What::Read(ReadKey::new(s.clone())))).collect();
                 self.steps.push(Step { needs: vec![i], gives, items: vec![] });
             }

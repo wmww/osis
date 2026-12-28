@@ -357,21 +357,6 @@ impl Section {
         Ok(Section { ais, under, nonce, ciphertext })
     }
 
-    /// Whether the key of keystream `zero` (under nonce zero) may be this section's key, judged
-    /// by its first plaintext bytes alone (`Contents`: `[Part*]` of as many parts as it lists, or
-    /// in a split commit a 2-array of that and the path keys; `encode_contents`), NOT
-    /// authenticated: forensic tests only, to rule a candidate out before `open`'s pass over the
-    /// whole ciphertext. Never false for the section's own key.
-    #[doc(hidden)]
-    pub fn may_open_with(&self, zero: &osis_crypto::aead::Keystream, split: bool) -> bool {
-        let mut want = Vec::new();
-        if split {
-            put_array(&mut want, 2);
-        }
-        put_array(&mut want, self.ais.len());
-        want.iter().enumerate().all(|(i, b)| zero.plain_byte(&self.ciphertext, i) == Some(*b))
-    }
-
     /// Opens this section with `secret`, the key it is under: its `Contents` (path keys only where
     /// `split`), the parts exactly on the aspects listed, with the section key (what a seal keeps,
     /// `SectionSeal`). `None`: that key does not open it. A section that opens to parts disagreeing
