@@ -24,7 +24,7 @@ mod read;
 // (not on actors yet) mod rotation;
 mod status;
 mod store;
-// (not on actors yet) mod opens;
+mod opens;
 // (not on actors yet) mod permissions;
 // (not on actors yet) mod pieces;
 // (not on actors yet) mod public;

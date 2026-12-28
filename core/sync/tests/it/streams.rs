@@ -2701,8 +2701,7 @@ fn a_reconnect_after_a_restart_costs_the_same_at_10n() {
         // a fresh cursor each reply (never the one given: equal bytes would tell the requester
         // the server's log did not move), so each side stores its cursor once
         assert!(commits <= 2, "at n = {n}: {commits} store commits");
-        // (opens' part comes back with tests/it/opens.rs)
-        streams
+        crate::opens::restart_reconnect_bytes(n) + streams
     };
     let (small, large) = (at(10), at(100));
     assert!(large <= small + 32, "{small} bytes at n, {large} at 10n");

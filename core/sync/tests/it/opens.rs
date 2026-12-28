@@ -1,24 +1,22 @@
 //! `osis_sync::opens` alone (spec/sync-opens.md §2-§6): nodes whose grants are plain facts (`Facts`), joined by
 //! links that carry messages in order. A test states what each node holds and reads what the two share.
 
-use osis_base::{Actor, CommitId, KeyActorId, Role, Tid, Value};
-use osis_blob::{Certificates, Unit};
-use osis_crypto::{NodeRng, SeededRng};
-use osis_engine::sync::{By, Proved, Roles};
+use osis_base::{CommitId, Role, Tid, Value};
+use osis_blob::{Certificates, Unit, UnitKind};
+use osis_crypto::{ActorSecret, NodeRng, Secret32, SeededRng, Signer};
+use osis_engine::sync::{By, Roles};
 use osis_proto::msg::Flow;
-use osis_proto::{Id, Msg, SourceClass, UnitsKind};
+use osis_proto::{Id, Msg, Proof, SourceClass, UnitsKind};
 use osis_store::{MemoryBackend, MemoryRoot};
 use osis_sync::Store;
-use osis_sync::opens::{Bind, Ctx, Due, Holds, Moved, Naming, Opens, Wire};
-use osis_sync::session::{Incoming, To};
+use osis_sync::opens::holds::{Seen, Shown};
+use osis_sync::opens::{Bind, Ctx, Due, Holds, Moved, Name, Naming, Opens, Party, Sides, Wire};
+use osis_sync::session::{Binding, Incoming, To};
 use osis_sync::types::ConnId;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// What a thing's write says: whose role, and what it is from then on.
-type Write = (Actor, Option<Role>);
-
-/// Whom each set of key actors counts as.
-type Counted = BTreeMap<BTreeSet<KeyActorId>, BTreeMap<Actor, Role>>;
+type Write = (Tid, Option<Role>);
 
 /// The writes held of each thing, by number.
 type Held = BTreeMap<Tid, BTreeMap<u8, Write>>;
@@ -27,17 +25,25 @@ fn t(n: u8) -> Tid {
     Tid::from_bytes([n; 24])
 }
 
-/// Node `n`'s node root, and its key actor.
-fn node(n: usize) -> Tid {
+/// Node `n`'s node root.
+fn a(n: usize) -> Tid {
     t(200 + n as u8)
 }
 
-fn key(n: usize) -> KeyActorId {
-    KeyActorId([100 + n as u8; 32])
+/// Node `n`'s name for `actor`.
+fn name(n: usize, actor: Tid) -> Name {
+    osis_base::hash::hash(&[&[n as u8][..], actor.as_bytes()].concat())
 }
 
-fn a(n: usize) -> Actor {
-    Actor::Key(key(n))
+/// A proof of `actor` by its keys after `epoch` successions; nothing here checks what it is over.
+fn proof(actor: Tid, epoch: u8) -> Proof {
+    static MADE: std::sync::Mutex<BTreeMap<(Tid, u8), Proof>> = std::sync::Mutex::new(BTreeMap::new());
+    MADE.lock().unwrap().entry((actor, epoch)).or_insert_with(|| {
+        let mut seed = [epoch; 32];
+        seed[..24].copy_from_slice(actor.as_bytes());
+        let s = Signer::new(actor, [ActorSecret::from_seed(&Secret32::from_bytes(seed))]).unwrap();
+        Proof::sign(&s, false, &[0; 32], &[0; 32], &mut SeededRng::from_u64(0)).unwrap()
+    }).clone()
 }
 
 /// What a node holds, as the engine would say it. Its grants are the writes held: the latest of each actor
@@ -50,79 +56,101 @@ struct Facts {
     writes: Held,
     /// A peer's word founded the kept unit of a thing it reads.
     kept: BTreeSet<Tid>,
-    /// The actors whose permissions units it syncs, each with the things that reach it in one step.
-    actors: BTreeMap<Tid, BTreeSet<Tid>>,
-    proven: BTreeMap<ConnId, Proved>,
+    /// The own actor of each thing that has one, and how often the keys of each were replaced, as held here.
+    own: BTreeMap<Tid, Tid>,
+    epochs: BTreeMap<Tid, u8>,
+    /// Whom it shows whoever it dials, where not its node root; `true`: a link's actor.
+    asks: Option<(Tid, bool)>,
+    seeks: BTreeMap<ConnId, Name>,
+    shown: BTreeMap<(Option<ConnId>, Option<osis_sync::types::RecordId>), Shown>,
     was: Was,
-    /// What `counts` said by the writes held then.
-    counted: std::cell::RefCell<(Held, Counted)>,
 }
 
 /// What `due` compares with.
 #[derive(Clone, Default)]
 struct Was {
     units: BTreeMap<Unit, Naming>,
-    peers: BTreeMap<ConnId, Roles>,
+    seen: BTreeMap<(Option<ConnId>, Option<osis_sync::types::RecordId>), Seen>,
     lost: BTreeMap<Tid, u8>,
 }
 
 impl Facts {
     fn new(me: usize) -> Facts {
-        Facts { me, rng: SeededRng::from_u64(me as u64), strongs: BTreeSet::new(), writes: BTreeMap::new(), kept: BTreeSet::new(), actors: BTreeMap::new(), proven: BTreeMap::new(), was: Was::default(), counted: Default::default() }
+        Facts { me, rng: SeededRng::from_u64(me as u64), strongs: BTreeSet::new(), writes: BTreeMap::new(), kept: BTreeSet::new(), own: BTreeMap::new(), epochs: BTreeMap::new(), asks: None, seeks: BTreeMap::new(), shown: BTreeMap::new(), was: Was::default() }
     }
 
-    fn grants(&self, x: &Tid) -> BTreeMap<Actor, (u8, Option<Role>)> {
+    fn grants(&self, x: &Tid) -> BTreeMap<Tid, (u8, Option<Role>)> {
         self.writes.get(x).into_iter().flatten().map(|(n, (a, r))| (*a, (*n, *r))).collect()
     }
 
-    /// The actors one with these key actors acts as, each with the most it gets by one: the walk up the grants held.
-    fn counts(&self, keys: &BTreeSet<KeyActorId>) -> BTreeMap<Actor, Role> {
-        let mut at = self.counted.borrow_mut();
-        if at.0 != self.writes {
-            *at = (self.writes.clone(), BTreeMap::new());
-        }
-        at.1.entry(keys.clone()).or_insert_with(|| self.count(keys)).clone()
+    /// `x`'s best role of `side`'s.
+    fn role(&self, x: &Tid, side: &BTreeMap<Tid, Role>) -> Option<Role> {
+        self.grants(x).iter().filter_map(|(a, r)| Some(r.1?.min(*side.get(a)?))).max()
     }
 
-    fn count(&self, keys: &BTreeSet<KeyActorId>) -> BTreeMap<Actor, Role> {
-        let mut out: BTreeMap<Actor, Role> = keys.iter().map(|k| (Actor::Key(*k), Role::Admin)).chain([(Actor::PUBLIC, Role::Admin)]).collect();
-        loop {
-            let before = out.clone();
-            for x in self.writes.keys() {
-                let role = self.grants(x).iter().filter_map(|(a, r)| Some(r.1?.min(*before.get(a)?))).max();
-                if let Some(r) = role {
-                    out.insert(Actor::Thing(*x), r);
+    /// Whom this node is, the public too.
+    fn acts(&self) -> BTreeMap<Tid, Role> {
+        let mut out: BTreeMap<Tid, Role> = [a(self.me), Tid::PUBLIC].into_iter().chain(self.asks.map(|x| x.0)).map(|x| (x, Role::Admin)).collect();
+        for _ in 0..self.own.len() {
+            for (x, f) in &self.own {
+                out.extend(self.role(x, &out).filter(|r| *r >= Read).map(|r| (*f, r)));
+            }
+        }
+        out
+    }
+
+    /// The two sides where `own` and `peer` were shown.
+    fn sides(&self, own: Tid, peer: Tid) -> Sides {
+        let mut out = [own, peer].map(|a| BTreeMap::from([(a, Role::Admin)]));
+        for _ in 0..self.own.len() {
+            for (x, f) in &self.own {
+                if let [Some(l), Some(r)] = out.each_ref().map(|s| self.role(x, s).filter(|r| *r >= Read)) {
+                    out[0].insert(*f, l);
+                    out[1].insert(*f, r);
                 }
             }
-            if out == before {
-                return out;
-            }
         }
+        let [own, peer] = out.map(|s| s.into_iter().chain([(Tid::PUBLIC, Role::Admin)]).map(|(a, r)| (By::Tid(a), r)).collect());
+        Sides { own, peer }
     }
 
-    fn acts(&self) -> BTreeMap<Actor, Role> {
-        self.counts(&[key(self.me)].into())
+    fn see(&self, x: &Shown) -> Seen {
+        let epoch = |a: &Tid| self.epochs.get(a).copied().unwrap_or(0);
+        let stands = x.record || x.claims.iter().any(|c| c.proof.by == proof(c.proof.by.actor, epoch(&c.proof.by.actor)).by);
+        let sides = match (x.own, x.peer.filter(|_| stands)) {
+            (Some(own), Some(peer)) => self.sides(own, peer),
+            (Some(own), None) => Sides { own: [(By::Tid(own), Role::Admin)].into(), peer: Roles::new() },
+            _ => Sides::default(),
+        };
+        Seen { sides: sides.into(), stands, forged: false, signs: x.own.filter(|_| !x.record).map(|a| proof(a, epoch(&a)).by) }
     }
 
-    fn units_now(&self, acts: &BTreeMap<Actor, Role>) -> BTreeMap<Unit, Naming> {
+    fn units_now(&self, acts: &BTreeMap<Tid, Role>) -> BTreeMap<Unit, Naming> {
         let mut out = BTreeMap::new();
-        let of = |class, to| Naming { class, to, on: BTreeSet::new(), acts: false };
+        let me: BTreeSet<Tid> = [a(self.me)].into_iter().chain(self.asks.map(|x| x.0)).collect();
+        let keys = Naming { class: SourceClass::Open, to: Roles::new(), names: BTreeSet::new(), behind: BTreeSet::new(), wanted_as: BTreeSet::new() };
         for x in &self.strongs {
-            let to: Roles = self.grants(x).into_iter().filter_map(|(a, (_, r))| Some((By::Actor(a), r?))).collect();
-            match acts.get(&Actor::Thing(*x)) {
-                Some(Role::Sync) => drop(out.insert(Unit::kept(*x), of(SourceClass::Store, to))),
-                Some(_) => {
-                    if self.kept.contains(x) {
-                        out.insert(Unit::kept(*x), of(SourceClass::Reader, to.clone()));
+            let to: Roles = self.grants(x).into_iter().filter_map(|(a, (_, r))| Some((By::Tid(a), r?))).collect();
+            let names: BTreeSet<Tid> = self.grants(x).into_keys().filter(|a| !a.is_public()).collect();
+            let of = |class| {
+                let public = !names.iter().any(|a| acts.contains_key(a) && to.contains_key(&By::Tid(*a)));
+                let behind = self.own.get(x).filter(|_| class == SourceClass::Reader).into_iter().copied().collect();
+                Naming { class, to: to.clone(), names: names.clone(), behind, wanted_as: if public { me.clone() } else { BTreeSet::new() } }
+            };
+            match self.role(x, acts) {
+                Some(Role::Sync) => drop(out.insert(Unit::kept(*x), of(SourceClass::Store))),
+                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::thing(*x), of(SourceClass::Wanted))),
+                // one whose role ended: held as it was until let go
+                role => {
+                    if role.is_some() && self.kept.contains(x) {
+                        out.insert(Unit::kept(*x), of(SourceClass::Reader));
                     }
-                    out.insert(Unit::thing(*x), of(SourceClass::Reader, to));
+                    out.insert(Unit::thing(*x), of(SourceClass::Reader));
                 }
-                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::thing(*x), of(SourceClass::Wanted, Roles::new()))),
-                // its role ended: held as it was until let go
-                None => drop(out.insert(Unit::thing(*x), of(SourceClass::Reader, to))),
             }
         }
-        out.extend(self.actors.iter().map(|(m, on)| (Unit::permissions(*m), Naming { on: on.clone(), acts: acts.contains_key(&Actor::Thing(*m)), ..of(SourceClass::Open, Roles::new()) })));
+        let beside: BTreeSet<Tid> = out.values().flat_map(|n: &Naming| n.names.union(&n.behind)).copied().chain(me).collect();
+        out.extend(beside.into_iter().map(|m| (Unit::keys(m), keys.clone())));
         out
     }
 }
@@ -134,10 +162,10 @@ impl Holds for Facts {
 
     fn due(&mut self) -> Due {
         let acts = self.acts();
-        let gone = |x: &Tid| if acts.contains_key(&Actor::Thing(*x)) { None } else { self.grants(x).iter().filter(|(a, r)| acts.contains_key(a) && r.1.is_none()).map(|(_, r)| r.0).max() };
+        let gone = |x: &Tid| if self.role(x, &acts).is_some() { None } else { self.grants(x).iter().filter(|(a, r)| acts.contains_key(a) && r.1.is_none()).map(|(_, r)| r.0).max() };
         let now = Was {
             units: self.units_now(&acts),
-            peers: self.proven.iter().map(|(c, p)| (*c, self.served_as(p))).collect(),
+            seen: self.shown.iter().map(|(c, x)| (*c, self.see(x))).collect(),
             lost: self.strongs.iter().filter_map(|x| Some((*x, gone(x)?))).collect(),
         };
         let was = std::mem::replace(&mut self.was, now.clone());
@@ -146,7 +174,8 @@ impl Holds for Facts {
         }
         Due {
             units: moved(&was.units, &now.units),
-            peers: moved(&was.peers, &now.peers),
+            conns: moved(&was.seen, &now.seen).into_iter().filter_map(|x| x.0).collect(),
+            records: moved(&was.seen, &now.seen).into_iter().filter_map(|x| x.1).collect(),
             lost: moved(&was.lost, &now.lost).into_iter().map(|x| (x, now.lost.get(&x).map(|n| commit(*n)))).collect(),
         }
     }
@@ -155,30 +184,49 @@ impl Holds for Facts {
         self.was.units.get(s).cloned()
     }
 
-    fn actors(&mut self, p: &Proved) -> Roles {
-        self.served_as(p)
+    fn seeks(&mut self, conn: ConnId) -> Vec<Name> {
+        self.seeks.get(&conn).copied().into_iter().collect()
     }
 
-    fn follow(&mut self, conn: ConnId, p: Option<Proved>) {
-        match p {
-            Some(p) => {
-                self.was.peers.insert(conn, self.served_as(&p));
-                self.proven.insert(conn, p);
-            }
-            None => {
-                self.proven.remove(&conn);
-                self.was.peers.remove(&conn);
-            }
-        }
+    fn names(&mut self) -> Vec<(Tid, Name)> {
+        self.acts().into_keys().chain(self.asks.map(|x| x.0)).filter(|a| !a.is_public()).map(|x| (x, name(self.me, x))).collect()
     }
 
-    fn ended(&mut self, x: &Tid, p: &Proved) -> BTreeSet<CommitId> {
-        let (mut grants, as_) = (self.grants(x), self.served_as(p));
-        grants.retain(|a, _| as_.contains_key(&By::Actor(*a)));
+    fn asks_as(&mut self, _: &Name) -> BTreeSet<(Tid, bool)> {
+        [self.asks.unwrap_or((a(self.me), false))].into()
+    }
+
+    fn meets_as(&mut self, _: &Tid) -> BTreeSet<Tid> {
+        BTreeSet::new()
+    }
+
+    fn prove(&mut self, own: &Tid, _: &Binding, _: bool) -> Option<Proof> {
+        Some(proof(*own, self.epochs.get(own).copied().unwrap_or(0)))
+    }
+
+    fn seen(&mut self, at: Party, x: Option<Shown>) -> Seen {
+        let at = match at {
+            Party::Conn(c) => (Some(c), None),
+            Party::Record(r) => (None, Some(r)),
+        };
+        let Some(x) = x else {
+            self.shown.remove(&at);
+            self.was.seen.remove(&at);
+            return Seen::default();
+        };
+        let seen = self.see(&x);
+        self.shown.insert(at, x);
+        self.was.seen.insert(at, seen.clone());
+        seen
+    }
+
+    fn ended(&mut self, x: &Tid, side: &Roles) -> BTreeSet<CommitId> {
+        let mut grants = self.grants(x);
+        grants.retain(|a, _| side.contains_key(&By::Tid(*a)));
         let role = grants.values().filter_map(|r| r.1).max();
         // where a role is left, what fell to it from read; else what went
-        let fell = |a: &Actor, n: u8| self.writes[x].range(..n).any(|(_, w)| w.0 == *a && w.1 > Some(Sync));
-        let ended = |a: &Actor, r: &(u8, Option<Role>)| match role {
+        let fell = |a: &Tid, n: u8| self.writes[x].range(..n).any(|(_, w)| w.0 == *a && w.1 > Some(Sync));
+        let ended = |a: &Tid, r: &(u8, Option<Role>)| match role {
             None => r.1.is_none(),
             Some(Sync) => r.1 == Some(Sync) && fell(a, r.0),
             Some(_) => false,
@@ -186,20 +234,13 @@ impl Holds for Facts {
         grants.iter().filter(|(a, r)| ended(a, r)).map(|(_, r)| commit(r.0)).collect()
     }
 
-    fn given(&mut self, x: &Tid) -> BTreeSet<CommitId> {
-        let acts = self.acts();
-        self.grants(x).into_iter().filter(|(a, r)| acts.contains_key(a) && r.1.is_some()).map(|(_, r)| commit(r.0)).collect()
+    fn given(&mut self, x: &Tid, side: &Roles) -> BTreeSet<CommitId> {
+        self.grants(x).into_iter().filter(|(a, r)| side.contains_key(&By::Tid(*a)) && r.1.is_some()).map(|(_, r)| commit(r.0)).collect()
     }
 
     fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates {
         let all = self.writes.iter().flat_map(|(x, w)| w.iter().map(move |(n, w)| (*x, *n, *w)));
-        let value = |(x, n, (a, r)): (Tid, u8, Write)| {
-            let actor = match a {
-                Actor::Thing(t) => Value::bytes(t.as_bytes()),
-                Actor::Key(k) => Value::bytes(&k.0),
-            };
-            Value::List(vec![Value::bytes(x.as_bytes()), Value::uint(n.into()), actor, Value::uint(r.map_or(0, |r| r as u64 + 1))])
-        };
+        let value = |(x, n, (a, r)): (Tid, u8, Write)| Value::List(vec![Value::bytes(x.as_bytes()), Value::uint(n.into()), Value::bytes(a.as_bytes()), Value::uint(r.map_or(0, |r| r as u64 + 1))]);
         Certificates { commits: all.filter(|w| seeds.contains(&commit(w.1))).map(value).collect(), ..Certificates::default() }
     }
 
@@ -207,10 +248,7 @@ impl Holds for Facts {
         for v in &shown.commits {
             let Value::List(v) = v else { panic!("no write") };
             let bytes = |i: usize| v[i].as_bytes().unwrap().to_vec();
-            let actor = match bytes(2) {
-                b if b.len() == 24 => Actor::Thing(Tid::from_bytes(b.try_into().unwrap())),
-                b => Actor::Key(KeyActorId(b.try_into().unwrap())),
-            };
+            let actor = Tid::from_bytes(bytes(2).try_into().unwrap());
             let role = [None, Some(Role::Sync), Some(Role::Read), Some(Role::Write), Some(Role::Admin)][v[3].as_uint().unwrap() as usize];
             self.writes.entry(Tid::from_bytes(bytes(0).try_into().unwrap())).or_default().insert(v[1].as_uint().unwrap() as u8, (actor, role));
         }
@@ -222,18 +260,10 @@ fn commit(n: u8) -> CommitId {
     CommitId([n; 32])
 }
 
-impl Facts {
-    /// What the key actors a peer proved give it.
-    fn served_as(&self, p: &Proved) -> Roles {
-        self.counts(p).into_iter().map(|(a, r)| (By::Actor(a), r)).collect()
-    }
-}
-
 /// One end of a connection.
 #[derive(Clone)]
 struct End {
     bind: Bind,
-    peer: osis_sync::session::Proven,
     out: VecDeque<Msg>,
     /// Requests this end made and the peer did not answer.
     asked: BTreeSet<Id>,
@@ -247,8 +277,8 @@ struct Ends {
 }
 
 impl Wire for Ends {
-    fn bind(&self, c: ConnId) -> Option<(Bind, osis_sync::session::Proven)> {
-        self.conns.get(&c).map(|e| (e.bind, e.peer.clone()))
+    fn bind(&self, c: ConnId) -> Option<Bind> {
+        self.conns.get(&c).map(|e| e.bind)
     }
     fn request(&mut self, c: ConnId, mut m: Msg) -> Id {
         self.next += 1;
@@ -320,9 +350,10 @@ struct Nodes {
     conns: u64,
     sent: Vec<(usize, Msg)>,
     got: Vec<(usize, Msg)>,
-    /// The rank of the next links' routes, and the nodes that prove nothing on them.
+    /// The rank of the next links' routes.
     rank: u8,
-    silent: BTreeSet<usize>,
+    /// As whom each node is dialed, where not its node root.
+    found: BTreeMap<usize, Tid>,
 }
 
 impl Nodes {
@@ -331,7 +362,7 @@ impl Nodes {
             let store = Store::open(crate::harness::alone(&MemoryBackend::new(), &MemoryRoot::default()), Box::new(SeededRng::from_u64(50 + i as u64))).unwrap();
             Node { facts: Facts::new(i), opens: Opens::default(), store, ends: Ends::default(), moved: Vec::new() }
         };
-        Nodes { nodes: (0..n).map(node).collect(), links: Vec::new(), conns: 0, sent: Vec::new(), got: Vec::new(), rank: 0, silent: BTreeSet::new() }
+        Nodes { nodes: (0..n).map(node).collect(), links: Vec::new(), conns: 0, sent: Vec::new(), got: Vec::new(), rank: 0, found: BTreeMap::new() }
     }
 
     /// Each of `on` holds write `n` of `x`.
@@ -342,33 +373,31 @@ impl Nodes {
         }
     }
 
-    /// Each of `on` syncs actor `m`'s permissions unit, for `by`, and holds write `n` of it, but not the actor.
-    fn inside(&mut self, on: &[usize], m: Tid, by: Tid, n: u8, w: Write) {
-        for i in on {
-            self.nodes[*i].facts.actors.entry(m).or_default().insert(by);
-            self.nodes[*i].facts.writes.entry(m).or_default().insert(n, w);
+    /// `i` dials `j`: both ends up, each shown to the other, the records not agreed.
+    fn link(&mut self, i: usize, j: usize) -> (ConnId, ConnId) {
+        let c = self.open(i, j);
+        // Seek, Found, Prove, its Ok
+        for _ in 0..2 {
+            self.deliver(i, j, c.0, c.1);
+            self.deliver(j, i, c.1, c.0);
         }
+        c
     }
 
-    /// `i` dials `j`: both ends up and proven.
-    fn link(&mut self, i: usize, j: usize) -> (ConnId, ConnId) {
+    /// `i` dials `j`: both ends up, nothing said.
+    fn open(&mut self, i: usize, j: usize) -> (ConnId, ConnId) {
         self.conns += 1;
         let (ci, cj) = (ConnId(self.conns), ConnId(self.conns | ConnId::ACCEPTED));
         let challenge = |n: u64| *blake(&[n as u8, self.conns as u8]);
-        let (d, l) = (challenge(1), challenge(2));
-        for (n, c, dialer, own, peer, of) in [(i, ci, true, d, l, j), (j, cj, false, l, d, i)] {
-            let bind = Bind { dialer, own_challenge: own, peer_challenge: peer, listener_key: [9; 32], rank: self.rank };
-            let peer = match self.silent.contains(&of) {
-                true => osis_sync::session::Proven::default(),
-                false => osis_sync::session::Proven { node: Some(node(of)), keys: [key(of)].into() },
-            };
-            self.nodes[n].ends.conns.insert(c, End { bind, peer, out: VecDeque::new(), asked: BTreeSet::new(), closed: false });
+        let binding = Binding { dialer_challenge: challenge(1), listener_challenge: challenge(2), listener_key: [9; 32] };
+        for (n, c, dialer) in [(i, ci, true), (j, cj, false)] {
+            self.nodes[n].ends.conns.insert(c, End { bind: Bind { dialer, binding, rank: self.rank }, out: VecDeque::new(), asked: BTreeSet::new(), closed: false });
         }
         self.links.push((i, j, ci, cj));
-        for (n, c) in [(i, ci), (j, cj)] {
-            self.nodes[n].settle();
-            self.nodes[n].took(c, Incoming::Proved);
-        }
+        self.nodes[i].facts.seeks.insert(ci, name(j, self.found.get(&j).copied().unwrap_or(a(j))));
+        self.nodes[j].settle();
+        self.nodes[i].settle();
+        self.nodes[i].took(ci, Incoming::Greeted);
         (ci, cj)
     }
 
@@ -429,7 +458,6 @@ impl Nodes {
                 let node = &mut self.nodes[n];
                 node.ends.conns.remove(&c);
                 node.opens.closed(c, &mut node.moved);
-                node.facts.follow(c, None);
                 node.settle();
             }
         }
@@ -440,25 +468,35 @@ impl Nodes {
         let peers: BTreeSet<usize> = self.links.iter().filter(|(a, b, ..)| *a == i || *b == i).map(|(a, b, ..)| a + b - i).collect();
         peers.into_iter().for_each(|j| self.cut(i, j));
         let n = &mut self.nodes[i];
-        (n.opens, n.ends, n.facts.was) = (Opens::default(), Ends::default(), Was::default());
+        (n.opens, n.ends, n.facts.was, n.facts.shown) = (Opens::default(), Ends::default(), Was::default(), BTreeMap::new());
         n.settle();
     }
 
-    /// What node `i` shares with `j`, as `i` sees it: each unit with the peer's class and its own.
+    /// What node `i` shares with `j` of things, as `i` sees it: each unit with the peer's class and its own.
     fn shares(&self, i: usize, j: usize) -> BTreeMap<Unit, (SourceClass, SourceClass)> {
+        self.shares_all(i, j).into_iter().filter(|(u, _)| u.kind != UnitKind::Keys).collect()
+    }
+
+    /// `shares`, key units too.
+    fn shares_all(&self, i: usize, j: usize) -> BTreeMap<Unit, (SourceClass, SourceClass)> {
         let on = self.links.iter().rev().find_map(|(a, b, ca, cb)| if (*a, *b) == (i, j) { Some(*ca) } else if (*b, *a) == (i, j) { Some(*cb) } else { None }).expect("linked");
         self.nodes[i].opens.members(on).iter().map(|(s, m)| (*s, (m.class, m.own))).collect()
     }
 
-    /// What both see shared, each the other's mirror.
+    /// The key units both see shared.
+    fn keys(&self, i: usize, j: usize) -> Vec<Tid> {
+        self.shares_all(i, j).into_keys().filter(|u| u.kind == UnitKind::Keys).map(|u| u.tid).collect()
+    }
+
+    /// What both see shared of things, each the other's mirror, key units too.
     fn both(&self, i: usize, j: usize) -> Vec<Unit> {
-        let (x, y) = (self.shares(i, j), self.shares(j, i));
+        let (x, y) = (self.shares_all(i, j), self.shares_all(j, i));
         assert_eq!(x.iter().map(|(s, (a, b))| (*s, (*b, *a))).collect::<BTreeMap<_, _>>(), y, "both sides share one set, each naming the other's class");
-        x.into_keys().collect()
+        x.into_keys().filter(|u| u.kind != UnitKind::Keys).collect()
     }
 
     fn named(&self, i: usize) -> usize {
-        self.sent.iter().filter(|(n, m)| *n == i && matches!(m, Msg::Units { kind: UnitsKind::Name | UnitsKind::List, .. })).map(|(_, m)| if let Msg::Units { units, .. } = m { units.len() } else { 0 }).sum()
+        self.sent.iter().filter(|(n, m)| *n == i && matches!(m, Msg::Units { kind: UnitsKind::Name | UnitsKind::List, .. })).map(|(_, m)| if let Msg::Units { units, .. } = m { units.iter().filter(|u| u.unit.0[0] != 2).count() } else { 0 }).sum()
     }
 }
 
@@ -498,38 +536,57 @@ fn what_two_share_is_what_the_grants_each_holds_give_the_other() {
 #[test]
 fn the_public_needs_no_proof() {
     let mut w = Nodes::new(2);
-    w.writes(&[0, 1], t(1), 1, (Actor::PUBLIC, Some(Read)));
+    w.writes(&[0, 1], t(1), 1, (Tid::PUBLIC, Some(Read)));
     w.connect(0, 1);
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
     // one that takes no such thing up is shown nothing for it, as a server of many would show every stranger
-    w.writes(&[0], t(2), 1, (Actor::PUBLIC, Some(Read)));
+    w.writes(&[0], t(2), 1, (Tid::PUBLIC, Some(Read)));
     w.run();
     assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Show { .. })));
 }
 
-/// Thing 1, which actor 9 reads: held by nodes 0 and 1, node 1 by the actor alone, whose grant `0` holds or not.
-fn through_an_actor(held: bool) -> Nodes {
+const A: u8 = 8;
+const F: u8 = 9;
+
+/// Thing 1, which node 0 writes and actor F reads; node 1 is behind F, by a role on A, and shows it.
+fn through_an_actor() -> Nodes {
     let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
-    w.writes(&[0, 1], t(1), 2, (Actor::Thing(t(9)), Some(Read)));
-    w.inside(if held { &[0, 1] } else { &[1] }, t(9), t(1), 3, (a(1), Some(Read)));
-    w.nodes[0].facts.actors.entry(t(9)).or_default().insert(t(1));
+    w.writes(&[0, 1], t(1), 2, (t(F), Some(Read)));
+    w.writes(&[1], t(A), 1, (a(1), Some(Role::Admin)));
+    w.nodes[1].facts.own.insert(t(A), t(F));
+    w.nodes[1].facts.asks = Some((t(F), false));
     w
 }
 
 // promise: own-proof-opens
-// §3: a member of an actor is served what the actor reads by the grant the server holds, and no more once it holds
-// its revoke, at whatever moment, with no key made
+// §3: whoever shows an actor is served what it reads by the keys the server goes by: nothing but the key unit once they
+// were replaced, at whatever moment, and all of it again once it shows the new ones
 #[test]
-fn a_member_is_served_until_its_revoke_is_held() {
-    let mut w = through_an_actor(true);
-    w.connect(1, 0);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1)), Unit::permissions(t(9))]);
-    w.inside(&[0], t(9), t(1), 4, (a(1), None));
+fn an_actor_is_served_by_its_keys_now() {
+    let mut w = through_an_actor();
+    let (c1, c0) = w.connect(1, 0);
+    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    w.nodes[0].facts.epochs.insert(t(F), 1);
     w.nodes[0].settle();
     assert!(!w.shares(0, 1).contains_key(&Unit::thing(t(1))));
     w.run();
-    assert_eq!(w.both(0, 1), [Unit::permissions(t(9))], "which is anyone's");
+    assert_eq!((w.both(0, 1), w.keys(0, 1)), (vec![], vec![t(F), a(0)]), "the key units of the two shown");
+    // it came by that unit
+    w.nodes[1].facts.epochs.insert(t(F), 1);
+    w.run();
+    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    // its peer proves the next ones ahead of the succession: nothing is lost meanwhile
+    w.nodes[1].facts.epochs.insert(t(F), 2);
+    w.nodes[0].moved.clear();
+    w.run();
+    w.nodes[0].facts.epochs.insert(t(F), 2);
+    w.run();
+    assert!(w.nodes[0].moved.is_empty(), "{:?}", w.nodes[0].moved);
+    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    // no word tells the outsider of the account
+    assert!(!w.sent.iter().any(|(i, m)| *i == 1 && matches!(m, Msg::Units { units, .. } if units.iter().any(|u| [Unit::thing(t(A)), Unit::keys(a(1))].map(|x| x.name()).contains(&u.unit)))));
+    let _ = (c0, c1);
 }
 
 // promise: own-proof-opens
@@ -537,16 +594,16 @@ fn a_member_is_served_until_its_revoke_is_held() {
 // has a role on is shared at no moment of the next connection, and what it has is taken back at none
 #[test]
 fn a_reconnect_serves_by_its_own_proofs() {
-    let mut w = through_an_actor(true);
+    let mut w = through_an_actor();
     w.connect(1, 0);
     w.cut(0, 1);
     w.nodes[0].moved.clear();
     w.connect(1, 0);
     assert!(w.shares(0, 1).contains_key(&Unit::thing(t(1))));
     assert!(matches!(w.nodes[0].moved[..], [Moved::Taken(..)]), "taken as it stood: {:?}", w.nodes[0].moved);
-    // it was revoked from the actor while away
+    // F was revoked while it was away
     w.cut(0, 1);
-    w.inside(&[0], t(9), t(1), 4, (a(1), None));
+    w.writes(&[0], t(1), 3, (t(F), None));
     w.nodes[0].moved.clear();
     w.connect(1, 0);
     let moved = &w.nodes[0].moved;
@@ -555,80 +612,110 @@ fn a_reconnect_serves_by_its_own_proofs() {
     assert!(gone.is_some() && gone < taken, "gone before the connection has it: {moved:?}");
 }
 
-// ---- §4 Naming, Answering: permissions units ----
-
-// §4 Naming: node 0 lacks node 1's grant on the actor, so the two share nothing yet. Node 1 names it the actor's
-// unit, whichever lists, and once the grant came by it node 1 is served
+// Properties (What a peer learns): node 0 is behind F and behind G. On a connection where it showed F it names nothing
+// that is G's alone, asked for or not, and shows no role it has as G
 #[test]
-fn a_member_whose_grant_a_node_lacks_hands_it_over() {
-    for wants in [false, true] {
-        for more in [0, 1] {
-            let mut w = through_an_actor(false);
-            if wants {
-                w.nodes[1].facts.writes.remove(&t(1));
-                w.nodes[1].facts.actors.insert(t(9), BTreeSet::new());
-            }
-            // which side lists turns on who names more
-            for n in 10..12 {
-                w.writes(&[more], t(n), 1, (a(1 - more), Some(Read)));
-                w.writes(&[more], t(n), 2, (a(more), Some(Writes)));
-            }
-            w.connect(1, 0);
-            let shared = w.shares(0, 1);
-            assert_eq!(shared.get(&Unit::permissions(t(9))), Some(&(Open, Open)), "wants {wants}, {more} names more");
-            assert!(!shared.contains_key(&Unit::thing(t(1))));
-            // the grant came with that unit
-            w.inside(&[0], t(9), t(1), 3, (a(1), Some(Read)));
-            w.run();
-            assert!(w.shares(0, 1).contains_key(&Unit::thing(t(1))), "wants {wants}, {more} names more");
+fn nothing_said_rests_on_another_of_a_nodes_actors() {
+    let (o, g) = (t(18), t(19));
+    let mut w = Nodes::new(2);
+    for (x, f) in [(t(A), t(F)), (o, g)] {
+        w.writes(&[0], x, 1, (a(0), Some(Role::Admin)));
+        w.nodes[0].facts.own.insert(x, f);
+    }
+    for (x, f) in [(1, t(F)), (2, g)] {
+        w.writes(&[0, 1], t(x), 1, (f, Some(Writes)));
+        w.writes(&[0, 1], t(x), 2, (a(1), Some(Read)));
+    }
+    for (f, x, not) in [(t(F), 1, g), (g, 2, t(F))] {
+        w.sent.clear();
+        w.found.insert(0, f);
+        w.connect(1, 0);
+        assert_eq!(w.both(0, 1), [Unit::thing(t(x))]);
+        let secret = [Unit::thing(t(3 - x)), Unit::keys(not), Unit::thing(t(A)), Unit::thing(o), Unit::keys(a(0))].map(|u| u.name());
+        for (i, m) in w.sent.iter().filter(|(i, _)| *i == 0) {
+            assert!(!matches!(m, Msg::Units { units, .. } if units.iter().any(|u| secret.contains(&u.unit) && u.class.is_some())), "{i} {m:?}");
+            assert!(!matches!(m, Msg::Show { .. } | Msg::Ended { .. }), "{m:?}");
         }
+        w.cut(0, 1);
     }
 }
 
-// promise: peer-word-bounded
-// §4 Answering: whoever names an actor's unit shares it and nothing else, and counts for nothing: no pass waits for it,
-// no place or connection is kept for it, and no record of it stays
+// §4 Naming: a key unit goes beside a thing whose grants name its actor; that of the thing's own actor to its readers alone,
+// so that a store learns nobody's
 #[test]
-fn a_stranger_naming_an_actors_unit_holds_nobody_up() {
-    let m = t(9);
+fn a_things_own_actor_is_named_to_its_readers_alone() {
+    let mut w = Nodes::new(3);
+    for (n, i, r) in [(1, 0, Writes), (2, 1, Read), (3, 2, Sync)] {
+        w.writes(&[0, 1, 2], t(A), n, (a(i), Some(r)));
+    }
+    w.nodes[0].facts.own.insert(t(A), t(F));
+    w.nodes[1].facts.own.insert(t(A), t(F));
+    w.connect(0, 1);
+    w.connect(0, 2);
+    assert_eq!(w.keys(0, 1), [t(F), a(0), a(1), a(2)]);
+    assert_eq!(w.keys(0, 2), [a(0), a(1), a(2)]);
+    assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.unit == Unit::keys(t(F)).name())) && w.got.iter().any(|(j, x)| *j == 2 && x == m)));
+}
+
+// promise: peer-word-bounded
+// §4 Answering: who is on nothing of this side shares the key unit of the actor found and counts for nothing: no pass waits
+// for it, and no connection is kept for it once it was read
+#[test]
+fn a_stranger_shares_a_key_unit_and_holds_nobody_up() {
     let mut w = Nodes::new(2);
-    w.writes(&[0], t(1), 1, (a(0), Some(Read)));
-    w.writes(&[0], t(1), 2, (Actor::Thing(m), Some(Read)));
-    w.nodes[0].facts.actors.insert(m, [t(1)].into());
-    // which it knows by some thing of its own
-    w.nodes[1].facts.actors.insert(m, [t(2)].into());
+    w.writes(&[0], t(1), 1, (a(0), Some(Writes)));
     w.writes(&[1], t(2), 1, (a(1), Some(Writes)));
     w.writes(&[1], t(2), 2, (a(0), Some(Read)));
     let (_, c0) = w.connect(1, 0);
-    let s = Unit::permissions(m);
-    assert_eq!(w.both(0, 1), [s]);
-    let waited = |w: &Nodes| w.nodes[0].opens.waited(&s);
+    assert_eq!((w.both(0, 1), w.keys(0, 1)), (vec![], vec![a(0)]), "of itself it learns nothing here");
     w.nodes[0].opens.answered_a_pull(c0);
-    let o = &w.nodes[0].opens;
-    assert!(!waited(&w) && !o.shares_any(c0) && o.records_holding(&s).is_empty());
+    let (o, s) = (&w.nodes[0].opens, Unit::keys(a(0)));
+    assert!(!o.waited(&s) && !o.shares_any(c0) && o.records_holding(&s).is_empty());
     assert!(!o.idle(c0, |_| false) && o.idle(c0, |_| true), "kept until its entries are read");
-    // the one that names it for a thing this peer has a role on counts it
-    assert_eq!(w.nodes[1].opens.records_holding(&s).len(), 1);
-    w.cut(0, 1);
-    assert_eq!(w.nodes[0].opens.records_in_memory(), 0);
-    // and it is found again, by both alike
-    let (c0, _) = w.connect(0, 1);
-    w.nodes[0].opens.answered_a_pull(c0);
-    assert_eq!(w.both(0, 1), [s]);
-    // given a role on what reaches the actor it counts, until that ends
-    w.writes(&[0], t(1), 3, (a(1), Some(Read)));
-    w.run();
-    assert!(waited(&w) && w.nodes[0].opens.shares_any(c0));
-    w.writes(&[0], t(1), 4, (a(1), None));
-    w.run();
-    assert!(!waited(&w) && !w.nodes[0].opens.shares_any(c0));
+}
+
+// §1 One connection per pair: who claims an actor by keys it no longer has closes no connection of that actor's, and
+// takes no record's place
+#[test]
+fn who_shows_replaced_keys_takes_nobodys_place() {
+    let mut w = Nodes::new(3);
+    w.reads(0, 1, 1);
+    w.nodes[0].facts.epochs.insert(a(1), 1);
+    w.nodes[1].facts.epochs.insert(a(1), 1);
+    w.connect(1, 0);
+    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    // node 2 has its keys of before, and knows its name
+    w.nodes[2].facts.asks = Some((a(1), false));
+    w.connect(2, 0);
+    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 2), []);
+    assert_eq!(w.nodes[0].opens.records_holding(&Unit::thing(t(1))).len(), 1);
+}
+
+// §5: where a link's actor is shown neither side keeps anything of it
+#[test]
+fn one_shown_for_a_link_leaves_no_record() {
+    let mut w = Nodes::new(2);
+    let l = t(30);
+    w.writes(&[0], t(1), 1, (a(0), Some(Writes)));
+    w.writes(&[0], t(1), 2, (l, Some(Read)));
+    w.nodes[1].facts.strongs.insert(t(1));
+    w.nodes[1].facts.asks = Some((l, true));
+    for _ in 0..2 {
+        w.connect(1, 0);
+        assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+        w.cut(0, 1);
+        for n in &w.nodes {
+            assert_eq!((n.opens.records_in_memory(), n.opens.records_indexed_gone()), (0, 0));
+        }
+    }
 }
 
 // everything a peer sends waits until its proofs are in and the record is agreed: a statement before that is answered
 // by them
 #[test]
 fn what_comes_before_the_record_waits() {
-    let mut w = through_an_actor(true);
+    let mut w = through_an_actor();
     let (_, c0) = w.link(1, 0);
     let size = Msg::Units { kind: UnitsKind::Size, n: 0, round: 1, units: Vec::new(), more: false, at: None };
     assert!(w.nodes[0].opens.holds_back(c0, &Incoming::Push(size)));
@@ -951,131 +1038,23 @@ fn a_store_shares_what_a_newcomer_took_up_from_it_whenever_cut() {
     }
 }
 
-// §4 Naming, spec/sync-judgement.md §2 Reach: an actor's unit is named to a peer a thing reaching it may be named to, at
-// any number of steps, and goes with the last such
-#[test]
-fn a_permissions_unit_is_named_where_a_thing_shared_reaches_it() {
-    let (x, m, n) = (t(1), t(8), t(9));
-    let mut w = Nodes::new(3);
-    for i in 0..3 {
-        w.writes(&[0, 1, 2], x, i, (a(i.into()), Some(Read)));
-        w.nodes[usize::from(i)].facts.actors.extend([(m, [x].into()), (n, [m].into())]);
-    }
-    for (i, j) in [(0, 1), (1, 2)] {
-        w.connect(i, j);
-        assert_eq!(w.both(i, j), [Unit::permissions(m), Unit::permissions(n), Unit::thing(x)].into_iter().collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>());
-    }
-    w.nodes[0].facts.strongs.remove(&x);
-    w.nodes[0].facts.actors.clear();
-    w.run();
-    assert_eq!(w.both(0, 1), []);
-}
-
-// §4 Statements: two that name an actor's unit for the other's sake alone, one of which lets it go and takes it up again,
-// come to rest whatever words cross
-#[test]
-fn two_naming_a_unit_for_each_others_sake_come_to_rest() {
-    let (x, m) = (t(1), t(9));
-    for steps in 0..4u32.pow(4) {
-        let mut w = Nodes::new(2);
-        w.reads(0, 1, 1);
-        // each syncs it for a thing of its own as well
-        let of = |i: usize| [x, t(2 + i as u8)].into();
-        for i in [0, 1] {
-            w.nodes[i].facts.actors.insert(m, of(i));
-        }
-        let c = w.connect(0, 1);
-        for i in [0, 1] {
-            w.nodes[i].facts.strongs.remove(&x);
-        }
-        w.nodes.iter_mut().for_each(Node::settle);
-        for n in 0..4 {
-            match steps / 4u32.pow(n) % 4 {
-                0 => drop(w.deliver(0, 1, c.0, c.1)),
-                1 => drop(w.deliver(1, 0, c.1, c.0)),
-                i => {
-                    let f = &mut w.nodes[i as usize - 2].facts;
-                    if f.actors.remove(&m).is_none() {
-                        f.actors.insert(m, of(i as usize - 2));
-                    }
-                }
-            }
-            w.nodes.iter_mut().for_each(Node::settle);
-        }
-        // `run` says where they do not
-        w.run();
-        w.both(0, 1);
-        assert!([c.0, c.1].iter().zip(&w.nodes).all(|(c, n)| !n.opens.shares_any(*c)));
-    }
-}
-
-// §4 Statements: node 1 names an actor's unit only as node 0 does. Node 0 lets it go and names it anew, as node 1's word
-// that it names it no more is on its way: the answer to that word takes nothing from what node 0 named since.
-#[test]
-fn a_unit_named_anew_as_the_peer_lets_it_go_is_shared_at_both() {
-    let (x, m) = (t(1), t(9));
-    let mut w = Nodes::new(2);
-    w.reads(0, 1, 1);
-    w.nodes[1].facts.strongs.remove(&x);
-    w.nodes[0].facts.actors.insert(m, [x].into());
-    w.nodes[1].facts.actors.insert(m, [t(2)].into());
-    let c = w.connect(0, 1);
-    assert_eq!(w.both(0, 1), [Unit::permissions(m)]);
-    w.nodes[0].facts.actors.remove(&m);
-    w.nodes[0].settle();
-    while w.deliver(0, 1, c.0, c.1) {}
-    w.nodes[1].settle();
-    w.nodes[0].facts.actors.insert(m, [x].into());
-    w.nodes[0].settle();
-    while w.deliver(0, 1, c.0, c.1) {}
-    w.run();
-    assert_eq!(w.both(0, 1), [Unit::permissions(m)]);
-}
-
 // §4 Wanted: what this node wants is pulled from whoever repeats the name it was told and says it holds it, and served to
-// none but whom the grants give a role; an actor's unit is served to anyone
+// none but whom the grants give a role
 #[test]
 fn a_wanted_thing_is_served_by_the_grants_alone() {
-    let (x, m) = (t(1), t(9));
+    let x = t(1);
     let mut w = Nodes::new(2);
     w.nodes[0].facts.strongs.insert(x);
-    w.nodes[0].facts.actors.insert(m, [x].into());
     let (c0, _) = w.connect(0, 1);
     let says = |unit: Unit, class| Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: vec![osis_proto::Named::new(unit.name(), Some(class))], more: false, at: None });
-    let say = |w: &mut Nodes| {
-        w.nodes[0].took(c0, says(Unit::thing(x), Reader));
-        w.nodes[0].took(c0, says(Unit::permissions(m), Open));
-    };
-    let given = |w: &Nodes| [Unit::thing(x), Unit::permissions(m)].map(|s| w.shares(0, 1).contains_key(&s).then(|| w.nodes[0].opens.gives(c0, &s)));
-    say(&mut w);
-    assert_eq!(given(&w), [Some(false), Some(true)]);
+    let given = |w: &Nodes| w.shares(0, 1).contains_key(&Unit::thing(x)).then(|| w.nodes[0].opens.gives(c0, &Unit::thing(x)));
+    w.nodes[0].took(c0, says(Unit::thing(x), Reader));
+    assert_eq!(given(&w), Some(false));
     w.writes(&[0], x, 1, (a(0), Some(Read)));
     w.writes(&[0], x, 2, (a(1), Some(Read)));
     w.nodes[0].settle();
-    say(&mut w);
-    assert_eq!(given(&w), [Some(true); 2]);
-}
-
-// Properties (A node wanting a thing tells nothing of its grants): beside it a node names the actors it acts through, at
-// any depth, and no other the peer did not name first, whatever it learned of the grants elsewhere
-#[test]
-fn a_wanted_thing_names_a_peer_only_the_actors_acted_through() {
-    let (x, m, n, o) = (t(1), t(7), t(8), t(9));
-    let mut w = Nodes::new(2);
-    w.nodes[0].facts.strongs.insert(x);
-    // node 0 is in m, m in n; that o is on x it learned elsewhere
-    w.inside(&[0], m, n, 1, (a(0), Some(Read)));
-    w.inside(&[0], n, x, 2, (Actor::Thing(m), Some(Read)));
-    w.nodes[0].facts.actors.insert(o, [x].into());
-    w.connect(0, 1);
-    let named = |w: &Nodes, s: Unit| w.sent.iter().any(|(i, msg)| *i == 0 && matches!(msg, Msg::Units { units, .. } if units.iter().any(|u| u.unit == s.name() && u.class.is_some())));
-    assert_eq!([m, n, o].map(|x| named(&w, Unit::permissions(x))), [true, true, false]);
-    // but one the peer names
-    w.nodes[1].facts.actors.insert(o, [t(2)].into());
-    w.writes(&[1], t(2), 1, (a(0), Some(Read)));
-    w.writes(&[1], t(2), 2, (a(1), Some(Read)));
-    w.run();
-    assert_eq!(w.shares(0, 1).get(&Unit::permissions(o)), Some(&(Open, Open)));
+    w.nodes[0].took(c0, says(Unit::thing(x), Reader));
+    assert_eq!(given(&w), Some(true));
 }
 
 // ---- §6 ----
@@ -1241,25 +1220,27 @@ impl Nodes {
     }
 }
 
-// §1: of two one side dialed, the later stays, as it gave the first up, whatever their rank; of two that cross,
-// the one of better rank, in whatever order they came up
+// §2 Whom to show: of two one side dialed, the later closes, as the actor was shown there already; §1: of two that cross,
+// the one of better rank stays, in whatever order they came up
 #[test]
-fn the_later_of_one_dialer_stays_and_else_the_better_rank() {
-    for (second, ranks, stays) in [((0, 1), [0, 1], 2), ((0, 1), [1, 0], 2), ((1, 0), [0, 1], 1), ((1, 0), [1, 0], 2)] {
+fn one_connection_a_pair_stays_the_better_of_two_that_cross() {
+    for (second, ranks, stays) in [((0, 1), [0, 1], 1), ((0, 1), [1, 0], 1), ((1, 0), [0, 1], 1), ((1, 0), [1, 0], 2)] {
         for run_first in [false, true] {
+            // the first up long since, nobody is left to show on the second
+            let stays = if run_first { 1 } else { stays };
             let mut w = Nodes::new(2);
             w.reads(0, 1, 1);
             w.rank = ranks[0];
-            let one = w.link(0, 1);
+            let one = w.open(0, 1);
             if run_first {
                 w.exchange(&[(0, 1, one)]);
             }
             w.rank = ranks[1];
-            let two = w.link(second.0, second.1);
+            let two = w.open(second.0, second.1);
             w.exchange(&[(0, 1, one), (second.0, second.1, two)]);
             assert_eq!(w.closed(), BTreeSet::from([3 - stays]), "{second:?} {ranks:?} first run {run_first}");
             let on = if stays == 1 { one.0 } else if second.0 == 0 { two.0 } else { two.1 };
-            assert_eq!(w.nodes[0].opens.members(on).len(), 1, "the one that stays has the shared set");
+            assert!(w.nodes[0].opens.members(on).contains_key(&Unit::thing(t(1))), "the one that stays has the shared set");
             // one record of the pair at each, and the two know the same one after they lost their memory
             assert_eq!([0, 1].map(|i| w.nodes[i].opens.records_in_memory()), [1, 1]);
             w.cut(0, 1);
@@ -1270,27 +1251,6 @@ fn the_later_of_one_dialer_stays_and_else_the_better_rank() {
             w.sent.clear();
             w.connect(0, 1);
             assert_eq!((w.both(0, 1).len(), w.named(0) + w.named(1)), (1, 0), "resumed, nothing named again");
-        }
-    }
-}
-
-// §5: where either side proved no node root the two share by what is proven, and neither keeps anything of it
-#[test]
-fn one_that_proves_no_node_leaves_no_record() {
-    for silent in [0, 1] {
-        for dialer in [0, 1] {
-            let mut w = Nodes::new(2);
-            w.silent.insert(silent);
-            w.writes(&[0, 1], t(1), 1, (Actor::PUBLIC, Some(Read)));
-            w.connect(dialer, 1 - dialer);
-            assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
-            w.cut(0, 1);
-            for n in &w.nodes {
-                assert_eq!((n.opens.records_in_memory(), n.opens.records_indexed_gone()), (0, 0));
-                assert!(!n.opens.waited(&Unit::thing(t(1))), "nobody to wait for");
-            }
-            w.connect(dialer, 1 - dialer);
-            assert_eq!(w.both(0, 1), [Unit::thing(t(1))], "again from the start");
         }
     }
 }

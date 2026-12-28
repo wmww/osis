@@ -199,8 +199,9 @@ pub(super) struct Sharing {
     listed: u64,
     /// The round ended, or none was needed.
     own_found: bool,
-    /// The units the peer's list named so far.
+    /// The units the peer's list named so far, and the things it said it wants.
     seen: BTreeSet<Unit>,
+    wanted: BTreeSet<UnitName>,
     /// What is to be judged and stated: units, names owed whose unit may be gone, key units.
     units: BTreeSet<Unit>,
     names: BTreeSet<UnitName>,
@@ -733,6 +734,9 @@ impl Opens {
     /// it goes in `answer`.
     fn peer_names(&mut self, conn: ConnId, rid: RecordId, n: &Named, answer: &mut Vec<Named>, moved: &mut Vec<Moved>) {
         let (kind, address) = split(&n.unit);
+        if n.class == Some(SourceClass::Wanted) && let Some(c) = self.conns.get_mut(&conn) {
+            c.share.wanted.insert(n.unit);
+        }
         self.asks(rid, n.unit, n.class);
         // a thing not held, nor wanted: as it is answered wherever nothing is known of it
         let Some(t) = self.set.thing_at(&address) else { return };
@@ -910,6 +914,7 @@ impl Opens {
         c.share.answers += 1;
         let (upto, as_of, seen) = (c.share.upto, c.share.stated_as.clone(), std::mem::take(&mut c.share.seen));
         c.share.again = true;
+        let wanted = std::mem::take(&mut c.share.wanted);
         let own = std::mem::take(&mut c.share.own);
         if listed {
             for s in own.iter().filter(|s| !seen.contains(s)) {
@@ -921,6 +926,9 @@ impl Opens {
             }
         }
         c.share.units.extend(self.set.log.range(upto + 1..).map(|x| *x.1));
+        // it said all it wants ahead of its size: a want it had before and did not say is over
+        let over: Vec<UnitName> = self.records.get(&rid).into_iter().flat_map(|r| &r.asks).filter(|n| split(n).0 == 0 && !wanted.contains(n)).copied().collect();
+        over.into_iter().for_each(|n| self.asks(rid, n, None));
         if let Some(r) = self.records.get_mut(&rid) {
             r.found = true;
             self.dirty(rid).core = true;
