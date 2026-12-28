@@ -30,6 +30,8 @@ pub struct Part {
     pub thing: Tid,
     /// The actors it names, each with what is to open its record's commitment to the thing.
     pub actors: ct::ActorNames,
+    /// The keys of the thing it names them under.
+    pub under: BTreeSet<KeyId>,
     /// Each seal of a seed, with the keys it is sealed to.
     pub seals: BTreeMap<SeedId, BTreeSet<ActorKeyId>>,
     /// The keys whose seeds it hands on as they are.
@@ -44,7 +46,7 @@ pub struct Part {
 
 impl Part {
     fn of(thing: Tid) -> Part {
-        Part { thing, actors: BTreeMap::new(), seals: BTreeMap::new(), earlier: BTreeSet::new(), causes: BTreeSet::new(), left: BTreeMap::new(), bad: BTreeSet::new() }
+        Part { thing, actors: BTreeMap::new(), under: BTreeSet::new(), seals: BTreeMap::new(), earlier: BTreeSet::new(), causes: BTreeSet::new(), left: BTreeMap::new(), bad: BTreeSet::new() }
     }
 }
 
@@ -59,12 +61,12 @@ pub enum Says {
 
 impl Rec for Part {
     fn to(&self) -> Value {
-        Value::List(vec![self.thing.to(), self.actors.to_value(), self.seals.to_value(), self.earlier.to(), self.causes.to(), self.left.to_value(), self.bad.to_value()])
+        Value::List(vec![self.thing.to(), self.actors.to_value(), self.under.to(), self.seals.to_value(), self.earlier.to(), self.causes.to(), self.left.to_value(), self.bad.to_value()])
     }
     fn from(v: &Value) -> Option<Part> {
         let Value::List(x) = v else { return None };
-        let [thing, actors, seals, earlier, causes, left, bad] = x.as_slice() else { return None };
-        Some(Part { thing: Rec::from(thing)?, actors: Codec::from_value(actors).ok()?, seals: Codec::from_value(seals).ok()?, earlier: Rec::from(earlier)?, causes: Rec::from(causes)?, left: Codec::from_value(left).ok()?, bad: Codec::from_value(bad).ok()? })
+        let [thing, actors, under, seals, earlier, causes, left, bad] = x.as_slice() else { return None };
+        Some(Part { thing: Rec::from(thing)?, actors: Codec::from_value(actors).ok()?, under: Rec::from(under)?, seals: Codec::from_value(seals).ok()?, earlier: Rec::from(earlier)?, causes: Rec::from(causes)?, left: Codec::from_value(left).ok()?, bad: Codec::from_value(bad).ok()? })
     }
 }
 
@@ -156,6 +158,18 @@ impl State {
             osis_base::Origin::MintedWith(_) => None,
         };
         named.flat_map(|p| osis_keys::actors_named(a, &p.actors, committed)).collect()
+    }
+
+    /// The actors of `a` that no part names under a key of the floor this node writes under (spec/actors.md §7), each with what opens
+    /// its record: whoever was let in without history does not know them.
+    pub(crate) fn names_behind(&self, a: &Tid) -> ct::ActorNames {
+        let floor = self.write_floor(a);
+        if floor == 0 {
+            return ct::ActorNames::new();
+        }
+        let parts: Vec<&Part> = self.ix.hidden.by().get(&(*a, Says::Names)).into_iter().flatten().filter(|c| self.part_counts(c, a, "actor.0")).filter_map(|c| self.ix.hidden.get(c)).filter(|p| p.thing == *a).collect();
+        let named = |f: &Tid| parts.iter().any(|p| p.actors.contains_key(&Weak(*f)) && p.under.iter().any(|k| self.key_floor(a, k) >= floor));
+        self.actors_of(a).into_iter().filter(|f| !named(f)).filter_map(|f| Some((Weak(f), *parts.iter().find_map(|p| p.actors.get(&Weak(f)))?))).collect()
     }
 
     /// The actors that `a`'s hidden parts name, whether or not their records open to it: whose key units it waits for.
@@ -446,7 +460,10 @@ pub(crate) fn open(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
                         any |= take_seeds(tx, &c, a, &s);
                     }
                 } else if let Ok(actors) = ct::ActorNames::from_value(&v) {
-                    any |= file(tx, &c, a, |p| p.actors.extend(actors));
+                    any |= file(tx, &c, a, |p| {
+                        p.actors.extend(actors);
+                        p.under.insert(id);
+                    });
                 }
             }
             file(tx, &c, a, |p| _ = p.left.insert(ak.as_str().to_string(), left));

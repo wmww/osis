@@ -205,6 +205,12 @@ impl Engine {
         self.core.thing_keys(t).current()
     }
 
+    /// Whether held commit `c` made a key.
+    #[doc(hidden)]
+    pub fn makes_key(&self, c: &CommitId) -> bool {
+        self.core.ix.said.get(c).is_some_and(|s| !s.keys.records.is_empty())
+    }
+
     /// Whether an act is undecided with nothing trusted (spec/validity.md §5.3).
     #[doc(hidden)]
     pub fn unsettled(&self) -> bool {

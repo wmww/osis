@@ -111,6 +111,7 @@ Commits that it has the same to say of go in one vouch, others in others.
 
 ## 7. The actor of a thing
 - An admin of a thing A gives it an actor: it mints an actor F for A (§1), and writes F's tid with the 32 bytes to A's `actor.0`. An entry whose bytes and A's tid do not hash to what F's record holds is no actor of A. A grant meant for those with a role on A names F.
+- **Named again**: where no entry naming F stands under a key of A of a floor (spec/keys.md §8) at least that of A's newest current key, an admin of A that holds one writes it again under that key, as who was let in without history opens none before it.
 - **Several**: admins may do so apart. A then has each of these actors, and all below holds for each.
 - **Seeds**: every key of F has a seed. It stands on A, sealed to each actor that is **to have it**: each with the role of its level or above on A, but the public, that has a current key of that level with a valid KEM key (spec/crypto.md §1), and is not left out (below). It is sealed to that one's current keys of the level, all together.
 - A seal of a seed counts only from an actor with the role of that seed's level on A.

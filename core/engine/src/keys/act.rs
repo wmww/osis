@@ -22,7 +22,7 @@ use std::sync::Arc;
 pub(crate) struct Owed {
     /// Keys of its actors to replace.
     replace: bool,
-    /// Seals of their seeds, or seeds of their earlier read keys, to add.
+    /// Seals of their seeds, seeds of their earlier read keys, or their names, to add.
     seeds: bool,
     rotate: bool,
     /// Seals or history to add.
@@ -79,7 +79,7 @@ impl State {
         }
         let actors = self.actors_of(t);
         let replace = actors.iter().any(|f| self.replaces(t, f).is_some());
-        let seeds = !replace && actors.iter().any(|f| !self.seeds_missing(t, f).is_empty());
+        let seeds = !replace && (actors.iter().any(|f| !self.seeds_missing(t, f).is_empty()) || self.names_owed(t));
         // of a thing with no actor its next write is time enough, but for what this node wrote and never sealed: that goes out
         // under a key too (spec/keys.md §5 When)
         let rotate = self.rotation_why(t).is_some() && (!actors.is_empty() || self.unsealed(t));
@@ -96,6 +96,11 @@ impl State {
             true => Owed { replace: owed.replace && self.complete_pass(t), ..owed },
             false => Owed { add: seals, seeds, ..Owed::default() },
         }
+    }
+
+    /// Whether this node is to name `t`'s actors again: an admin's to write.
+    fn names_owed(&self, t: &Tid) -> bool {
+        !self.names_behind(t).is_empty() && self.usable(t, self.node_role(t)) == Some(Role::Admin)
     }
 
     /// Whether this node holds content of its own on `t` that no blob was ever made of.
@@ -285,7 +290,8 @@ fn succeed(tx: &mut Tx<'_>, a: Tid, f: Tid, level: Role, by: Signer, gives: ct::
     Ok(())
 }
 
-/// The seals of seeds that `a`'s grants ask for and lack, and the seeds of its actors' earlier read keys that no part there has.
+/// The seals of seeds that `a`'s grants ask for and lack, the seeds of its actors' earlier read keys that no part there has, and the
+/// names of those that whoever was let in without history does not know.
 fn add_seeds(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<()> {
     let mut out = ct::Seeds::default();
     for f in tx.core.actors_of(&a) {
@@ -299,11 +305,17 @@ fn add_seeds(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<()> {
             Ok::<_, osis_keys::Error>(())
         })?;
     }
-    if out == ct::Seeds::default() {
+    let names = if tx.core.names_owed(&a) { tx.core.names_behind(&a) } else { ct::ActorNames::new() };
+    if out == ct::Seeds::default() && names.is_empty() {
         return Ok(());
     }
     let mut m = Mutation::new();
-    hide_in(tx, &mut m, &a, &ct::SEEDS, &out)?;
+    if !names.is_empty() {
+        hide_in(tx, &mut m, &a, &ct::ACTOR, &names)?;
+    }
+    if out != ct::Seeds::default() {
+        hide_in(tx, &mut m, &a, &ct::SEEDS, &out)?;
+    }
     done.add(Engine::commit_tx(tx, m)?);
     super::seeds::open(tx, &a).map(drop)
 }

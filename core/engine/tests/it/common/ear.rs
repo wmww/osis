@@ -33,12 +33,12 @@ pub enum Act {
 
 #[derive(Clone, Default)]
 pub struct Ear {
-    /// Each with the nodes that have heard of it.
-    acts: Vec<(Act, BTreeSet<usize>)>,
+    /// Each with the nodes that have heard of it, and the commits that say it.
+    acts: Vec<(Act, BTreeSet<usize>, BTreeSet<CommitId>)>,
     /// The acts a node does not go by, being on another side of a fork.
     pub falls: BTreeMap<usize, BTreeSet<usize>>,
-    /// Every commit made, with its writer and how many acts there were.
-    commits: BTreeMap<CommitId, (CommitBlob, usize, usize)>,
+    /// Every commit made, with its writer, how many acts there were, and which of them that one had heard of.
+    commits: BTreeMap<CommitId, (CommitBlob, usize, usize, BTreeSet<usize>)>,
     blobs: BTreeMap<BlobId, (Wrap, Vec<u8>)>,
 }
 
@@ -79,8 +79,12 @@ impl Reach {
 impl Ear {
     /// Which act it is.
     pub fn did(&mut self, by: usize, a: Act) -> usize {
-        self.acts.push((a, [by].into()));
+        self.acts.push((a, [by].into(), BTreeSet::new()));
         self.acts.len() - 1
+    }
+
+    pub fn acts(&self) -> usize {
+        self.acts.len()
     }
 
     /// Whether node `i` has heard of a grant on `t` to `a`.
@@ -93,12 +97,23 @@ impl Ear {
         self.acts.iter_mut().filter(|a| !a.1.is_disjoint(from)).for_each(|a| _ = a.1.insert(i));
     }
 
+    /// Node `i` hears what commits `all` say.
+    pub fn told(&mut self, i: usize, all: &BTreeSet<CommitId>) {
+        self.acts.iter_mut().filter(|a| !a.2.is_disjoint(all)).for_each(|a| _ = a.1.insert(i));
+    }
+
+    /// The last act was said by commit `c`.
+    pub fn said(&mut self, c: CommitId) {
+        self.acts.iter_mut().last().into_iter().for_each(|a| _ = a.2.insert(c));
+    }
+
     pub fn has(&self, c: &CommitId) -> bool {
         self.commits.contains_key(c)
     }
 
     pub fn made(&mut self, by: usize, b: CommitBlob) {
-        self.commits.entry(b.id()).or_insert((b, by, self.acts.len()));
+        let heard = self.acts.iter().enumerate().filter(|(_, a)| a.1.contains(&by)).map(|x| x.0).collect();
+        self.commits.entry(b.id()).or_insert((b, by, self.acts.len(), heard));
     }
 
     pub fn hears(&mut self, id: BlobId, wrap: &Wrap, bytes: &[u8]) {
@@ -169,13 +184,13 @@ impl Ear {
     }
 
     /// Whether `who` reads what is written on `t` after the first `at` acts, itself or as an actor of what it reads, by those of the
-    /// first `upto` acts that node `by` goes by, all of them or those it has heard alone.
-    fn reads(&self, who: &BTreeSet<Tid>, t: &Tid, at: usize, upto: usize, by: usize, heard: bool) -> bool {
+    /// first `upto` acts that node `by` goes by, all of them or those of `heard` alone.
+    fn reads(&self, who: &BTreeSet<Tid>, t: &Tid, at: usize, upto: usize, by: usize, heard: Option<&BTreeSet<usize>>) -> bool {
         // each grant with the act from which on it reads
         let mut roles: BTreeMap<Tid, BTreeMap<Tid, (Role, usize)>> = BTreeMap::new();
         let mut of: BTreeMap<Tid, BTreeSet<Tid>> = BTreeMap::new();
         let falls = |n: &usize| self.falls.get(&by).is_some_and(|f| f.contains(n));
-        for (n, (a, _)) in self.acts.iter().enumerate().take(upto).filter(|(n, a)| !falls(n) && (!heard || a.1.contains(&by))) {
+        for (n, (a, ..)) in self.acts.iter().enumerate().take(upto).filter(|(n, _)| !falls(n) && heard.is_none_or(|h| h.contains(n))) {
             match a {
                 Act::Thing(t, admin) => drop(roles.entry(*t).or_default().insert(*admin, (Role::Admin, 0))),
                 Act::Actor(f, a) => drop(of.entry(*a).or_default().insert(*f)),
@@ -207,9 +222,9 @@ impl Ear {
     pub fn wrong(&self, who: &BTreeSet<Tid>, first: &[ActorSecret]) -> Vec<(CommitId, usize, Tid)> {
         let opens = self.reach(first).opens;
         opens.iter().filter_map(|c| {
-            let (b, by, at) = self.commits.get(c)?;
+            let (b, by, at, heard) = self.commits.get(c)?;
             let on: BTreeSet<Tid> = b.header.aspects.iter().filter(|a| !ct::is_role_aspect(a.ak.as_str()) && a.ak.as_str() != "created.0").map(|a| a.tid).collect();
-            let may = |t: &Tid| self.reads(who, t, *at, *at, *by, true) || (*at..=self.acts.len()).any(|n| self.reads(who, t, *at, n, *by, false));
+            let may = |t: &Tid| self.reads(who, t, *at, *at, *by, Some(heard)) || (*at..=self.acts.len()).any(|n| self.reads(who, t, *at, n, *by, None));
             on.into_iter().find(|t| !may(t) && self.acts.iter().any(|a| matches!(a.0, Act::Thing(x, _) if x == *t))).map(|t| (*c, *by, t))
         }).collect()
     }

@@ -108,7 +108,9 @@ impl World {
     /// Node `by` did `act`: the ear takes that, and what it wrote.
     pub fn did(&mut self, by: usize, act: Act) -> usize {
         let n = self.ear.did(by, act);
-        self.note(by);
+        for c in self.note(by) {
+            self.ear.said(c);
+        }
         n
     }
 
@@ -142,15 +144,19 @@ impl World {
 
     /// Node `i` is handed `all`, one by one.
     pub fn hears(&mut self, i: usize, all: &[Package]) {
+        self.ear.told(i, &all.iter().map(|p| p.id).collect());
         all.iter().for_each(|x| _ = self.nodes[i].receive(x).unwrap());
+        self.note(i);
     }
 
     /// The ear takes the commits node `i` has that nobody had before: those it made.
-    fn note(&mut self, i: usize) {
-        for c in self.nodes[i].engine.commit_ids().into_iter().filter(|c| !self.ear.has(c)).collect::<Vec<_>>() {
-            let pack = self.nodes[i].engine.package(&c).unwrap().unwrap();
+    fn note(&mut self, i: usize) -> Vec<CommitId> {
+        let new: Vec<_> = self.nodes[i].engine.commit_ids().into_iter().filter(|c| !self.ear.has(c)).collect();
+        for c in &new {
+            let pack = self.nodes[i].engine.package(c).unwrap().unwrap();
             self.ear.made(i, osis_commit::CommitBlob::decode(&pack.bytes).unwrap());
         }
+        new
     }
 
     /// Holds each node to what it may open of all that was ever made (`Ear::wrong`).
@@ -211,6 +217,12 @@ impl World {
             self.ear.falls.entry(other).or_default().insert(n);
         }
         self.tick();
+    }
+
+    /// The last act falls, for whoever wrote it was revoked before.
+    pub fn falls_for_all(&mut self) {
+        let last = self.ear.acts() - 1;
+        (0..self.nodes.len()).for_each(|i| _ = self.ear.falls.entry(i).or_default().insert(last));
     }
 
     /// Node `i` takes the side of node `with` in every fork it holds.
