@@ -132,7 +132,7 @@ A value too large to sit in a delta is a tree of blobs, and a link stands in its
 | `vouches.0` | a set that a vouch adds one element to, the commit ID of the lowering its commit's list speaks against (spec/validity.md §1.7 Words); read per delta, never as state |
 | `keys.0`, `secrets.0` | spec/keys.md §1, §3, §7, layouts spec/wire.md §7; only added to, and read per delta, never as state |
 | `actor.0` | whether the thing is an actor, spec/permissions.md §1.1 |
-| `dial.0` | each node's dial entry by node root, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
+| `dial.0` | nodes' dial entries, each by its node name (spec/sync-opens.md §2) (spec/sync-set.md §1, spec/sync-opens.md §1) |
 | `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |
 | `clients^.0` | on the node root: the clients it serves, by client thing, each an actor (spec/permissions.md §1.1) acting by its roles (spec/sync-transport.md §6) |
 | `caps^.0` | on the thing `settings^.0` names: local policy limiting what peers make a node store unread (spec/sync-store.md §5) |

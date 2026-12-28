@@ -183,6 +183,10 @@ impl Closure {
     pub(crate) fn wanted(&self) -> Vec<Tid> {
         self.reached.iter().filter(|t| !self.holds(t)).copied().collect()
     }
+    /// The things held read that name `t` by a strong.
+    pub(crate) fn named_by(&self, t: &Tid) -> impl Iterator<Item = &Tid> {
+        self.inn.get(t).into_iter().flatten()
+    }
     /// A cursor over the things reached from now on.
     pub(crate) fn reached_feed(&self) -> osis_base::memo::Feed<Tid> {
         self.reached.feed()

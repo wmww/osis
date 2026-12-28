@@ -4,10 +4,11 @@
 
 use crate::sync::Unit;
 use super::Holding;
-use crate::engine::Engine;
+use crate::engine::{Engine, State};
 use crate::error::Result;
 use crate::Mutation;
-use osis_base::{Address, Tid, Value, Weak, memo, peer_url};
+use osis_base::{Role, Tid, Value, Weak, memo, peer_url};
+use osis_blob::DialHint;
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
@@ -17,25 +18,33 @@ use std::sync::Arc;
 /// lacking it (none before its first listen or with nothing named).
 pub(crate) type DialOwed = Option<Arc<(ct::Dial, Vec<Tid>)>>;
 
-/// The address a dial record gives: its key at its first URL (none: not dialable).
-fn address(key: &[u8], urls: &[String]) -> Option<Address> {
-    Some(Address { url: urls.first()?.clone(), key: key.try_into().ok()? })
+impl State {
+    /// This node's name for `actor`, one of its own (spec/sync-opens.md §2 Node name).
+    pub(crate) fn name_as(&self, actor: &Tid) -> [u8; 32] {
+        osis_crypto::kdf::node_name(self.id.key().seed(), actor)
+    }
+
+    /// Its name for the actor it writes `t` as: none where it may not write `t` now.
+    pub(crate) fn dial_name(&self, t: &Tid) -> Option<[u8; 32]> {
+        let may = *t == self.tid() || self.exists(t) && self.usable(t, self.node_role(t)) >= Some(Role::Write);
+        may.then(|| self.writer(&[*t], Role::Write, None)).flatten().map(|a| self.name_as(&a))
+    }
 }
 
 impl Engine {
     /// See `Engine::dial_peers`.
-    pub(crate) fn dial_peers_now(&mut self, s: &Unit) -> Result<Arc<Vec<(Tid, Address)>>> {
+    pub(crate) fn dial_peers_now(&mut self, s: &Unit) -> Result<Arc<Vec<DialHint>>> {
         let Some(holding) = self.sync_held(s)? else { return Ok(Arc::default()) };
         if holding != Holding::Read {
             return Ok(Arc::default());
         }
         // every entry, though two name one key: whoever writes the list may name another node's
         let list = self.get_typed(&s.tid, &ct::DIAL)?.unwrap_or_default();
-        Ok(Arc::new(list.into_iter().filter_map(|(n, d)| Some((n.0, address(&d.key, &d.urls)?))).collect()))
+        Ok(Arc::new(list.into_iter().filter(|x| !x.1.urls.is_empty()).filter_map(|(n, d)| Some(DialHint { dialable: d.key.as_slice().try_into().ok()?, name: n, urls: d.urls })).collect()))
     }
 
     /// Publishes where this node is dialed (spec/sync-transport.md §3, §5 Key change;
-    /// spec/sync-set.md §1): its own entry, keyed by its node root, dialable key `dialable` to
+    /// spec/sync-set.md §1): its own entry, keyed by its name for the actor it writes there as, dialable key `dialable` to
     /// the `peer://` URL of the items it listens at, in the `dial.0` of each of `on` it may write
     /// (its account and the account's profile); other nodes' entries stay. Its node root's
     /// `dial.0` (read by nobody else) keeps its own entry, the record of what it published last. Only where it changed.
@@ -92,7 +101,7 @@ impl Engine {
     /// What this node published last: its node root's own entry.
     fn own_dial(&mut self) -> Result<Option<ct::Dial>> {
         let n = self.core.tid();
-        Ok(self.get_typed(&n, &ct::DIAL)?.unwrap_or_default().remove(&Weak(n)))
+        Ok(self.get_typed(&n, &ct::DIAL)?.unwrap_or_default().remove(&self.core.name_as(&n)))
     }
 
     /// `publish_dial`'s writes: this node's entry `d`.
@@ -106,13 +115,10 @@ impl Engine {
     /// into) gets the entry at a later pass's end or listen.
     fn dial_lacking(&mut self, d: &ct::Dial, on: &[Tid]) -> Result<Vec<Tid>> {
         let n = self.core.tid();
-        let me = Weak(n);
         let mut out = Vec::new();
         for t in std::iter::once(n).chain(on.iter().copied()) {
-            if t != n && (self.role_on(&t) < Some(osis_base::Role::Write) || !self.core.exists(&t)) {
-                continue;
-            }
-            if self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().get(&me) != Some(d) {
+            let Some(name) = self.judged(|st| st.dial_name(&t)) else { continue };
+            if self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().get(&name) != Some(d) {
                 out.push(t);
             }
         }
@@ -121,12 +127,11 @@ impl Engine {
 
     /// Writes this node's entry `d` into the `dial.0` of each of `on`.
     fn write_entry(&mut self, d: &ct::Dial, on: &[Tid]) -> Result<()> {
-        let me = Weak(self.core.tid());
-        let mut m = Mutation::new();
+        // each its own commit: they may be written as different actors
         for t in on {
-            m.op(*t, &ct::DIAL, PathOp { path: vec![PathSeg::Key(Value::Weak(me.0))], op: Op::Set(osis_schema::Codec::to_value(d)) })?;
-        }
-        if !m.is_empty() {
+            let Some(name) = self.judged(|st| st.dial_name(t)) else { continue };
+            let mut m = Mutation::new();
+            m.op(*t, &ct::DIAL, PathOp { path: vec![PathSeg::Key(Value::bytes(&name))], op: Op::Set(osis_schema::Codec::to_value(d)) })?;
             self.commit(m)?;
         }
         Ok(())

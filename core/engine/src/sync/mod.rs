@@ -4,7 +4,6 @@
 
 pub(crate) mod dial;
 pub(crate) mod peers;
-mod presented;
 
 pub use crate::per_unit::pieces::PieceLink;
 pub use crate::per_unit::facts::BodyFacts;
@@ -12,14 +11,12 @@ pub use crate::per_unit::own::OwnFeed;
 pub use crate::per_unit::units::{Bodies, BodyId, Entry, Form, Made, Opened, Sent};
 pub use osis_blob::{DialHint, Unit, UnitKind, UnitName, Wrap};
 pub use crate::keys::lost::Loss as Lost;
-pub use peers::{By, Prover, Roles, SignsAs};
-pub use presented::Proved;
+pub use peers::{By, Roles, role_in};
 
 use crate::Engine;
 use crate::error::Result;
 use osis_base::memo::Memo;
 use osis_base::{BlobId, CommitId, KeyId, Tid, Time};
-use osis_blob::Address;
 use osis_crypto::Secret32;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -28,9 +25,11 @@ crate::engine::declare::derived! {
 /// What sync asks most.
 pub(crate) struct Memos {
     /// `Engine::dial_peers` per unit.
-    dial_peers: Memo<Unit, Arc<Vec<(Tid, osis_base::Address)>>> = "sync: dial peers",
+    dial_peers: Memo<Unit, Arc<Vec<DialHint>>> = "sync: dial peers",
     /// `Engine::refresh_dial`'s owed entry: asked at every pass end.
     dial_owed: Memo<(), crate::sync::dial::DialOwed> = "sync: dial owed",
+    /// `Engine::common` per pair of actors.
+    common: Memo<(Tid, Tid), Arc<(Roles, Roles)>> = "sync: common",
 }
 }
 
@@ -41,7 +40,7 @@ pub enum Holding {
     Read,
     /// In a blind store.
     Kept,
-    /// An actor's permissions unit.
+    /// An actor's key unit.
     Open,
     /// Its thing wanted, its grants not held (spec/sync-opens.md §4 Wanted): for its role entries alone. Never in
     /// the engine's sync set: sync holds one while a peer names it.
@@ -210,7 +209,7 @@ impl Engine {
 
     /// A cursor over the grants a write of which comes or goes as one that could have applied from now on.
     pub fn could_feed(&self) -> osis_base::memo::Feed<(osis_base::Tid, osis_base::Tid)> {
-        self.core.perm().could_feed()
+        self.core.perm.could_feed()
     }
 
     /// A cursor over the commits this node stops holding from now on (`memo::Removals`):
@@ -268,7 +267,7 @@ impl Engine {
     /// that.
     pub fn settings_thing(&mut self) -> Result<Option<Tid>> {
         let Some(t) = self.settings_named()? else { return Ok(None) };
-        Ok(self.judged(|st| st.role_now(st.tid(), &t)).filter(|r| *r >= osis_base::Role::Write).map(|_| t))
+        Ok(self.judged(|st| st.node_role(&t)).filter(|r| *r >= osis_base::Role::Write).map(|_| t))
     }
 
     /// The thing its node root's `settings^.0` names, whatever this node holds of it.
@@ -306,10 +305,10 @@ impl Engine {
         Ok(self.get_typed(&n, &osis_schema::core_types::DIAL)?.is_some_and(|d| !d.is_empty()))
     }
 
-    /// The nodes this node may dial for S (spec/sync-opens.md §1 Whom to dial), each at the
-    /// address it is known by here, with the node root its entry is keyed by: of S read, those the `dial.0` lists of S's things name (the driver never dials its own
-    /// key). A memo per unit; for dialing only, never proof.
-    pub fn dial_peers(&mut self, s: &Unit) -> Result<Arc<Vec<(Tid, Address)>>> {
+    /// The nodes this node may dial for S (spec/sync-opens.md §1 Whom to dial), each by the
+    /// name and address it is known by here: of S read, those the `dial.0` of S's thing gives (the driver never dials its
+    /// own key). A memo per unit; for dialing only, never proof.
+    pub fn dial_peers(&mut self, s: &Unit) -> Result<Arc<Vec<DialHint>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.facade.dial_peers, s, |e| e.dial_peers_now(s))
     }
 

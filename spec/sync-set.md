@@ -10,7 +10,7 @@
   - `settings^.0`: the thing that holds the node's settings.
 - A commit writing N writes no other thing.
 - **Settings**: a node's settings (`caps^.0`) are the entries keyed by N on the thing N's `settings^.0` names, while N holds write or admin there. With no such thing or entry, the defaults hold.
-- **Dial list** `dial.0`, on any thing: an entry per node, keyed by its node root, with its dialable key and URLs (spec/sync-transport.md §3). A node keeps its own entry, on each thing N's `dial_on^.0` names, as soon as it may write there. The thing's readers dial them (spec/sync-opens.md §1).
+- **Dial list** `dial.0`, on any thing: entries of nodes, each keyed by its node name for the actor it writes that thing as (spec/sync-opens.md §2), with its dialable key and URLs (spec/sync-transport.md §3). A node keeps its own entry, on each thing N's `dial_on^.0` names, as soon as it may write there. The thing's readers dial them (spec/sync-opens.md §1).
 - **Notifications**: what a node reports to its user (data refused, faults, forks, being stranded) are fires of `notification~0` on N, by the node alone, kept as N's `retention^.0` says, which the node writes at its first start (spec/history.md §7 Signals). A notification names things, actors and commits by weaks and IDs and MUST NOT copy another thing's values. Which reports a node makes is local policy.
 
 ## 2. The node closure and units

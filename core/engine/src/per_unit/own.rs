@@ -144,7 +144,7 @@ impl Engine {
                 for x in things {
                     let units = self.carrying(&x)?;
                     osis_base::costs::count("own: units asked", units.len() as u64);
-                    for s in units {
+                    for s in units.into_iter().chain([Unit::keys(x)]) {
                         if o.candidates.get(&s).is_some_and(|(sc, _)| sc.is_some()) {
                             o.want(s, c);
                         }
