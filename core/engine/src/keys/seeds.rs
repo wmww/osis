@@ -14,6 +14,8 @@ use osis_base::{ActorKeyId, CommitId, Role, Tid, Value, Weak};
 use osis_crypto::{ActorSecret, SealSlot, Secret32, Signer, open_hidden, open_seal, open_told};
 use osis_keys::{ActorView, Actors, Behind, SeedSeals, SeedWhy, Succeeded};
 use osis_perm::{Maker, Side};
+use super::read::sure;
+use osis_base::memo::Cutoff;
 use osis_schema::Codec;
 use osis_schema::core_types::{self as ct, SeedId, Seeds, SuccessionTold};
 use std::collections::{BTreeMap, BTreeSet};
@@ -233,14 +235,72 @@ impl State {
         self.ix.makers.get(c).is_some_and(|m| self.perm().is_in(m, level))
     }
 
-    /// The level from which down the keys of `actor`, one of `a`'s, are due (spec/actors.md §8).
-    pub(crate) fn seeds_due(&self, a: &Tid, actor: &Tid) -> Option<(Role, SeedWhy)> {
+    /// Why keys of `actor`, one of `a`'s, are due, by level (spec/actors.md §8).
+    pub(crate) fn seeds_due(&self, a: &Tid, actor: &Tid) -> BTreeMap<Role, SeedWhy> {
+        let due = sure(Cutoff::get_in(&mut &*self, |s| &s.keys.seeds_due, &(*a, *actor), |s, (a, f)| Ok(s.read_seeds_due(a, f))));
+        let sure_of = |w: &SeedDue| !w.after_pass;
+        if due.values().all(sure_of) || self.keys_heard(a) {
+            return due.into_iter().map(|(l, w)| (l, w.why)).collect();
+        }
+        due.into_iter().filter(|x| sure_of(&x.1)).map(|(l, w)| (l, w.why)).collect()
+    }
+
+    pub(crate) fn read_seeds_due(&self, a: &Tid, actor: &Tid) -> BTreeMap<Role, SeedDue> {
         let held: BTreeSet<ActorKeyId> = self.secrets_of(actor).iter().map(ActorSecret::id).collect();
-        let made: Vec<(CommitId, BTreeSet<ActorKeyId>)> = self.ix.held.successions(actor).map(|s| (s.it.id, s.keys().map(|k| k.id()).collect())).collect();
-        let level = |c: &CommitId| if self.ix.held.succession(c).is_some_and(|s| matches!(s.gives, ct::Gives::Lower { .. })) { Role::Write } else { Role::Admin };
         // (a key of the first set was made with the actor)
-        let out = |k: &ActorKeyId| made.iter().filter(|(_, ks)| ks.contains(k)).any(|(c, _)| !self.maker_in(c, level(c)));
-        self.as_behind(a, actor, |b| b.due(out, |k| held.contains(k)))
+        let made: Vec<(CommitId, Role, BTreeSet<ActorKeyId>)> = self.ix.held.successions(actor).map(|s| {
+            let level = if matches!(s.gives, ct::Gives::Lower { .. }) { Role::Write } else { Role::Admin };
+            (s.it.id, level, s.keys().map(|k| k.id()).collect())
+        }).collect();
+        let by = |k: &ActorKeyId| made.iter().find(|x| x.2.contains(k));
+        let known = |c: &CommitId| self.ix.makers.get(c).is_some() || self.ix.commits.get(c).is_some_and(|m| m.header.maker.is_none());
+        let out = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| !self.maker_in(c, *l));
+        let out_known = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| known(c) && !self.maker_in(c, *l));
+        self.as_behind(a, actor, |b| {
+            let now = b.dues(out_known, |k| held.contains(k));
+            let all = b.dues(out, |k| held.contains(k));
+            all.into_iter().map(|(l, why)| {
+                let at_once = now.get(&l).filter(|w| !matches!(w, SeedWhy::Absent(_)));
+                (l, SeedDue { why: at_once.copied().unwrap_or(why), after_pass: at_once.is_none() })
+            }).collect()
+        })
+    }
+
+    /// Whether keys of `f` are due, by any thing behind it this node reads.
+    pub(crate) fn due_behind(&self, f: &Tid) -> bool {
+        self.things_of(f).iter().any(|a| !self.seeds_due(a, f).is_empty())
+    }
+
+    /// Every key for read that `f` was ever given.
+    pub(crate) fn keys_for_read(&self, f: &Tid) -> BTreeSet<ActorKeyId> {
+        let first = self.created(f).and_then(|r| r.keys()).map(|k| k.at(Role::Read).id());
+        let later = self.ix.held.successions(f).filter_map(|s| match &s.gives {
+            ct::Gives::Whole(k) => Some(k.at(Role::Read).id()),
+            ct::Gives::Lower { write, read } => Some(read.as_ref().unwrap_or(write).id()),
+            ct::Gives::Nothing => None,
+        });
+        first.into_iter().chain(later).collect()
+    }
+
+    /// Whether a client of this node, the actor `who`, reads `t` by whom it may act as.
+    pub(crate) fn keys_open(&self, who: &Tid, t: &Tid) -> bool {
+        role_as(self, &self.behind([(*who, Role::Admin)]), t, Side::Own) >= Some(Role::Read)
+    }
+}
+
+/// A level of an actor's keys that is due.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SeedDue {
+    why: SeedWhy,
+    /// Only once all is heard: what is on its way may mend it.
+    after_pass: bool,
+}
+
+/// Every seed held of `f`'s keys goes.
+pub(crate) fn drop_seeds(tx: &mut Tx<'_>, f: &Tid) {
+    let keys: Vec<(Tid, ActorKeyId)> = tx.core.ix.held_seeds.run(thing_run(f), (*f, ActorKeyId([0; 32]))..).take_while(|(k, _)| k.0 == *f).map(|(k, _)| *k).collect();
+    for k in keys {
+        tx.core.ix.held_seeds.take(HeldSeeds(()), &k);
     }
 }
 

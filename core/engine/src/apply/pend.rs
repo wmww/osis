@@ -122,7 +122,6 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     let carried = super::carried_records(&h, &copy, id);
     let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author()]).filter_map(|t| j.created(&t).map(|r| (t, r))).collect();
     let record = |t: &Tid| held.get(t).cloned().or_else(|| carried.get(t).cloned());
-    let carried_rec = |t: &Tid| carried.get(t).cloned();
     let mut head = Vec::new();
     match super::header_wait(&h, &record) {
         Err(r) => head.push(r),
@@ -135,6 +134,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     if let Some(Reason::Ungranted(lacks)) = j.pending(id).filter(|_| meta.is_none()) {
         head.push(Reason::Ungranted(j.st().perm().could_at(lacks.iter().map(|x| x.0).collect())));
     }
+    let received = j.received(id);
     let mut parts = Vec::new();
     for p in &copy.parts {
         let Some(a) = h.aspects.get(p.ai) else { continue };
@@ -145,7 +145,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
         let state = if skip || j.frozen(a) {
             Part::Skip
         } else {
-            let wait = j.part_wait(&h, id, a, &record, &carried_rec);
+            let wait = j.part_wait(&h, id, a, &record, received);
             match (j.purged(&h, id, p.ai) || j.carries_gone(id, p, &h), wait) {
                 (true, w) => Part::Gone(w),
                 (false, Some(r)) => Part::Waits(r),

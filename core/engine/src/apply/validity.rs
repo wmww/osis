@@ -194,7 +194,7 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, requests: usize, id: &
 pub(crate) fn succession_of(h: &Header, id: &CommitId, received: u64, d: &Fragment) -> Result<Successor> {
     let bad = Error::BadInput("a succession.0 that is no succession");
     let t = h.aspects.first().map(|a| a.tid).filter(|t| *t == h.by.actor && h.aspects.len() == 1);
-    let s = d.read().and_then(|v| ct::SUCCESSION.decode(&v).ok());
+    let s = d.read().and_then(|v| ct::Succession::from_value(&v).ok());
     let (Some(actor), Some(s)) = (t, s) else { return Err(bad) };
     let Some(given) = s.gives() else { return Err(bad) };
     let k = |k: &Option<osis_base::ActorKey>| k.as_ref().map(osis_base::ActorKey::id);
@@ -206,6 +206,24 @@ pub(crate) fn succession_of(h: &Header, id: &CommitId, received: u64, d: &Fragme
         }
     };
     Ok(Successor { it: osis_perm::Succession { id: *id, actor, ts: h.ts, received, signed: h.by.keys().to_vec(), gives, maker: None }, gives: given, told: s.told })
+}
+
+/// Holds the succession role commit `id` holds, if it is one, `parts` its parts whole. The caller gives perm the change.
+pub(crate) fn hold_succession(core: &mut Core, h: &Header, id: &CommitId, received: osis_base::Time, parts: &[(usize, Decoded)]) -> Result<()> {
+    let is = |ai: &usize| h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "succession.0");
+    if let Some((_, d)) = parts.iter().find(|(ai, _)| is(ai)) {
+        core.st.ix.held.add_succession(succession_of(h, id, received.0, d.fragment())?);
+    }
+    Ok(())
+}
+
+/// Whether content part `a` of commit `h`, `received` then, is by a replaced key, with no word for it here
+/// (spec/actors.md §4.3).
+pub(crate) fn unauthored(core: &State, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, received: osis_base::Time) -> bool {
+    let needs = required_role(a.ak.as_str());
+    let part = Part { on: a.tid, kind: PartKind::Delta(Delta { aspect: a.ak.clone(), needs, class: DeltaClass::Plain }) };
+    let c = Commit { id: *id, ts: h.ts, received: received.0, author: h.by.actor, signed: h.by.keys().to_vec(), word: None, parts: vec![part] };
+    core.perm().verdicts(id).judge_as(&c, 0, Side::Own) == Some(Content::Hidden)
 }
 
 /// Whether this build reads the grant parts of `blob` (commit `id`, header `h`), pages it lacks aside: no other can be
@@ -224,14 +242,16 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
     let Some(t) = h.aspects.first().map(|a| a.tid) else { return Err(Vec::new()) };
     let list = header_list(h);
     let ops = PermParts::of(h, parts).grants.iter().flat_map(|(ai, es)| grant_ops(list.as_deref(), es, Owned::of(h, id, *ai).as_ref())).collect();
-    let mut c = read(core, id, h, &View::of(h), core.now().0, ops, false);
+    let mut c = read(core, id, h, &View::of(h), core.time.now(), ops, false);
     for (a, p) in h.aspects.iter().zip(&mut c.parts) {
         if grant_ak(a.ak.as_str()) && !parts.iter().any(|(ai, _)| h.aspects.get(*ai) == Some(a)) {
             p.kind = PartKind::Delta(Delta { aspect: a.ak.clone(), needs: Role::Sync, class: DeltaClass::RolePart });
         }
     }
     core.perm().on(&t);
-    core.perm().keys(&h.by.actor).takes(&c)
+    let judged = core.perm().keys(&h.by.actor).takes(&c);
+    // a succession is judged by its keys alone
+    if h.aspects.iter().any(|a| a.ak.as_str() == "succession.0") { Ok(()) } else { judged }
 }
 
 /// Notes what the parts of role commit `id` read whole say of keys and of being an actor (`keys::note`), the commit held or
@@ -341,7 +361,7 @@ pub(crate) fn reading_of(core: &State, id: &CommitId, h: &Header, view: &View, r
 /// The deltas of commit `id` as they are judged in `perm` read as `side`: what adds seals for the grants beside it alone
 /// needs read where those apply (spec/keys.md §1 Who adds).
 pub(crate) fn judged_by(core: &State, perm: &Perm, side: Side, id: &CommitId, h: &Header, view: &View) -> Commit {
-    let received = core.ix.commits.get(id).map_or_else(|| core.now().0, |m| m.received.0);
+    let received = core.ix.commits.get(id).map_or_else(|| core.time.now(), |m| m.received.0);
     let mut c = read(core, id, h, view, received, Vec::new(), false);
     if core.seals_its_grants(perm, side, id) {
         for p in &mut c.parts {

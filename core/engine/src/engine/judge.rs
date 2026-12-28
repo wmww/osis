@@ -299,9 +299,14 @@ impl<'j, 'a> Judge<'j, 'a> {
 
     /// What part `a` of `h` waits for (`apply::part_wait`).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn part_wait(&self, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, record: &dyn Fn(&Tid) -> Option<CreationRecord>, carried: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<Reason> {
-        let chain_rec = |t: &Tid, st: &State| st.created(t).cloned().or_else(|| carried(t));
-        crate::apply::part_wait(self.st, h, id, a, record, &chain_rec, true)
+    pub(crate) fn part_wait(&self, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, record: &dyn Fn(&Tid) -> Option<CreationRecord>, received: osis_base::Time) -> Option<Reason> {
+        crate::apply::part_wait(self.st, h, id, a, record, Some(received))
+    }
+
+    /// When `id`, held or pending, first came; else now.
+    pub(crate) fn received(&mut self, id: &CommitId) -> osis_base::Time {
+        let held = self.st.ix.commits.get(id).map(|m| m.received);
+        held.or_else(|| Some(osis_base::Time(self.rows.get_pending(id).ok()??.received))).unwrap_or_else(|| osis_base::Time(self.st.time.now()))
     }
 
     /// Whether a late copy of dropped or stripped part `ai` of held `id` joins (`retention::takes_late`).

@@ -508,7 +508,8 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let view = Arc::new(crate::engine::View::of(&h));
     let read = super::PartsRead::of(&h, &parts.whole);
     if h.kind.is_role() {
-        validity::hold_role_commit(tx.core, &view, &id, read.perm());
+        validity::hold_role_commit(tx.core, &view, h.purge.len(), &id, read.perm());
+        validity::hold_succession(tx.core, &h, &id, received, &parts.whole)?;
         tx.core.update_perm();
         held_changed = true;
     }

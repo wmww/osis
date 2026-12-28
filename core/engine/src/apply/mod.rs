@@ -35,9 +35,9 @@ use crate::events::notices::Note;
 use osis_schema::core_types::Refusal;
 use osis_commit::{CommitBlob, Decoded, Header, Kind, delta_ctx, verify_part};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{Tid, BlobId, ChainStep, Classified, CommitId, CreationRecord, ErrorClass, Value, Time};
+use osis_base::{ActorKey, Tid, BlobId, Classified, CommitId, CreationRecord, ErrorClass, Value, Time};
 use osis_crdt::Interner;
-use osis_crypto::{VerifyingKey, dedup_secret};
+use osis_crypto::dedup_secret;
 use osis_blob::BlobReader;
 use osis_store::{PendingKind, Shred};
 use std::cell::OnceCell;
@@ -75,9 +75,12 @@ impl Kept {
 /// Why a commit is pending (spec/commits.md §4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reason {
-    /// Unjudgeable: the record of the author or of a thing on a record chain is missing, or nothing
-    /// leads from the author to the thing.
+    /// Unjudgeable: the record of the author is missing, or no grant of the thing names it.
     MissingChain(Tid),
+    /// Unjudgeable: a key it is signed with is none its author is known to have had, so a succession of it is missing.
+    MissingKey(Tid),
+    /// Content that is not known to be its author's here (spec/actors.md §4.3), until a word for it comes.
+    Unauthored(Tid),
     /// Unjudgeable: the record of a thing whose part it holds is unknown.
     UnknownCreated(Tid),
     /// Unjudgeable: a content part on a thing the node does not hold whole (outside the node
@@ -86,7 +89,7 @@ pub enum Reason {
     /// A role commit on `on` naming this one, not held (spec/commits.md §2 Basis).
     Basis { names: CommitId, on: Tid },
     /// A role commit no part of which could have applied, that pended for something else before that was known: these
-    /// grants lacked a write (`Ingested::Refused`), each with its place among what `Timelines::could_at` counts.
+    /// grants lacked a write (`Ingested::Refused`), each with its place among what `Perms::could_at` counts.
     Ungranted(Vec<((Tid, Tid), u64)>),
     /// `ts` more than `MAX_DRIFT` ahead of the wall clock.
     Drift,
@@ -111,7 +114,7 @@ pub enum Ingested {
     /// Kept pending: the commit, or parts of an applied one (`Engine::pends`).
     Pending(CommitId, Reason),
     /// A role commit no part of which could have applied, as never received (spec/sync-store.md §3): the grants that
-    /// lacked a write for one to.
+    /// lacked a write for one to, its author's on itself where its keys are none known of it.
     Refused(CommitId, BTreeSet<(Tid, Tid)>),
     /// Kept as bytes: this build cannot interpret part of it (spec/versioning.md §2).
     Parked(CommitId),
@@ -127,7 +130,8 @@ pub(crate) enum Exam {
     /// The commit, or every held part of it, cannot be judged yet: it pends whole, its verdict
     /// naming what each part awaits (`pend`).
     Awaits(Reason),
-    /// A role commit this node does not take: the grants that lacked a write (`validity::taken`).
+    /// A role commit this node does not take: the grants that lacked a write (`validity::taken`), an actor's on itself for its
+    /// keys.
     Refused(BTreeSet<(Tid, Tid)>),
 }
 
@@ -157,8 +161,6 @@ impl Aside {
 /// Parts `examine` set aside: stored pending under the commit's ID while the rest apply.
 pub(crate) struct Waiting {
     pub parts: Vec<osis_commit::Part>,
-    /// The entry keys of the things only these parts are on (`CommitBlob::keys`).
-    pub keys: BTreeMap<usize, [u8; 32]>,
     pub reason: Reason,
     /// Any other reason.
     pub others: Vec<Reason>,
@@ -298,54 +300,38 @@ pub(crate) fn carried_records(h: &Header, blob: &CommitBlob, id: &CommitId) -> B
     out
 }
 
-/// The key a commit with header `h` is signed by, its author's record `author` (spec/wire.md §4
-/// field 1): the key the header names (its second form), else the record's. Bad input, the
-/// commit invalid whole at every reader alike: a second form naming the record's own key, or a
-/// first form on a thing whose record holds none.
+/// The keys commit `h` names, in its order: of all its author was ever given, by its record (`record` where that is not held
+/// yet) and the successions held. `None`: one of them is not among those.
 ///
-/// Invariant: the one source of a commit's key. Its signature is checked under this key and
-/// the walk rests the commit on this key's hop (`validity::signing_key`), so the key a part's
-/// role is judged by is exactly the key its signature verified with. Who writes each input: the
-/// header is the commit's sender's (a forged second form names a key it holds no signature
-/// of, and fails the check); the record is fixed by the author's tid.
-/// `None`: a key actor the header names whose keys no held record or grant gives.
-pub(crate) fn commit_key(st: &crate::engine::State, h: &Header, author: &CreationRecord) -> Result<Option<VerifyingKey>> {
-    let keys = match (h.key, author.key_actor()) {
-        (Some(k), Some(r)) if k == r.id() => return Err(Error::BadInput("an author field's second form naming its record's key")),
-        (Some(k), _) => st.keys_of(&k).cloned(),
-        (None, Some(r)) => Some(r.clone()),
-        (None, None) => return Err(Error::BadInput("an author field's first form on a thing whose record holds no key")),
-    };
-    keys.map(|k| Ok(VerifyingKey::from_slice(k.sign())?)).transpose()
+/// Invariant: the one source of a commit's keys, so those a part is judged by are exactly those its signatures verified
+/// with. The record is fixed by the author's tid, a succession by keys that came of it.
+pub(crate) fn commit_keys(st: &crate::engine::State, h: &Header, record: Option<&CreationRecord>) -> Option<Vec<ActorKey>> {
+    let mut known = st.ix.held.keys_of(&h.by.actor);
+    known.extend(record.and_then(CreationRecord::keys).into_iter().flat_map(|s| s.keys()).map(|(_, k)| (k.id(), k.clone())));
+    h.by.keys().iter().map(|k| known.get(k).cloned()).collect()
 }
 
-/// Whether `sigs` are commit `id`'s signatures under `key` (spec/crypto.md §2): their verdict, or
+/// Whether `sigs` are commit `id`'s signatures under the keys its header names (spec/crypto.md §2), `keys`: their verdict, or
 /// `None`. The one door to a commit's signature check, so a node checks each commit's once.
 ///
-/// Invariant: a commit is treated as verified only if these exact signature bytes verified under
-/// this exact key. A verdict (`osis_commit::Signed`) is a hash of the key, the signed digest and
-/// the signature, made only by a check, by its writer, or kept with the commit: the held commit's
-/// (`Meta::signed`, the verdict on the signatures its record holds) and `known` (one this
-/// ingest already reached, or the author's own) answer only when they are the verdict on exactly
-/// these bytes and key; a copy with other signature bytes, or a key resolved otherwise since
-/// (another record for its author), is checked anew.
-pub(crate) fn signature(core: &crate::engine::Core, id: &CommitId, sigs: &osis_commit::Sigs, key: &VerifyingKey, known: Option<osis_commit::Signed>) -> Option<osis_commit::Signed> {
+/// Invariant: a commit is treated as verified only if these exact signature bytes verified under the keys whose IDs its
+/// header names. A verdict (`osis_commit::Signed`) is made only by a check, by its writer, or kept with the commit: the
+/// held commit's and `known` (one this ingest already reached, or the author's own) answer only for exactly these bytes.
+pub(crate) fn signature(core: &crate::engine::Core, h: &Header, id: &CommitId, sigs: &osis_commit::Sigs, keys: &[ActorKey], known: Option<osis_commit::Signed>) -> Option<osis_commit::Signed> {
     // the held verdict only spares the check, its answer is the check's: read unrecorded, so no
     // memo asking moves with the commit's meta
     let held = osis_base::memo::unrecorded(|| core.ix.commits.get(id).map(|m| m.signed()));
-    if let Some(s) = known.into_iter().chain(held).find(|s| s.vouches(id, sigs, key)) {
+    if let Some(s) = known.into_iter().chain(held).find(|s| s.covers(id, sigs)) {
         return Some(s);
     }
-    osis_commit::verify_signature(id, sigs, key).ok()
+    osis_commit::verify_signatures(h, id, sigs, keys).ok()
 }
 
-/// Whether `blob`'s signature is by its key (`commit_key`), the author's record from `record`,
-/// `known` a verdict kept for it (`signature`): `None` when that cannot be told yet (no record, or no keys).
+/// Whether `blob`'s signatures are by its keys (`commit_keys`), `known` a verdict kept for them (`signature`): `None` when that
+/// cannot be told yet.
 pub(crate) fn signed_by_author(core: &crate::engine::Core, blob: &CommitBlob, id: &CommitId, record: Option<&CreationRecord>, known: Option<osis_commit::Signed>) -> Option<bool> {
-    match commit_key(core, &blob.header, record?) {
-        Ok(vk) => Some(signature(core, id, &blob.sigs, &vk?, known).is_some()),
-        Err(_) => Some(false),
-    }
+    let keys = commit_keys(core, &blob.header, record)?;
+    Some(signature(core, &blob.header, id, &blob.sigs, &keys, known).is_some())
 }
 
 /// The verdict a stored pending copy keeps on its signatures (`pend`): this node's own.
@@ -354,9 +340,9 @@ pub(crate) fn kept_verdict(p: &osis_store::Pending) -> Option<osis_commit::Signe
 }
 
 /// `signature` of `blob`, bad input when it fails.
-fn check_signature(tx: &mut Tx<'_>, blob: &CommitBlob, id: &CommitId, vk: &VerifyingKey, known: Option<osis_commit::Signed>) -> Result<osis_commit::Signed> {
+fn check_signature(tx: &mut Tx<'_>, blob: &CommitBlob, id: &CommitId, keys: &[ActorKey], known: Option<osis_commit::Signed>) -> Result<osis_commit::Signed> {
     let _s = osis_base::costs::span("examine: signature");
-    let Some(s) = signature(tx.core, id, &blob.sigs, vk, known) else {
+    let Some(s) = signature(tx.core, &blob.header, id, &blob.sigs, keys, known) else {
         return Err(osis_commit::Error::BadSignature.into());
     };
     Ok(s)
@@ -585,16 +571,15 @@ pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut 
 /// commit whose every held part turns unjudgeable pends again (`atomic::pend_again`), so what
 /// applies is one result for every order.
 pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, skip: &BTreeSet<usize>, origin: Origin, known: &mut Option<osis_commit::Signed>) -> Result<Exam> {
+    let received = first_received(tx, id)?;
     // its blob waits taken on from what is held (this transaction's holds among them)
     walks::take_on(tx, id)?;
     let hostile = origin == Origin::Local && tx.core.faults.skip_writer_rules;
     if !blob.header.is_resolved() {
         // a held author's signature first: a false one costs no list. An author's record carried
         // by this commit waits for the lists: only the aspects say which part holds it
-        if let Some(rec) = tx.core.created(&blob.header.author()).cloned()
-            && let Ok(Some(vk)) = commit_key(tx.core, &blob.header, &rec)
-        {
-            *known = Some(check_signature(tx, blob, id, &vk, *known)?);
+        if let Some(keys) = commit_keys(tx.core, &blob.header, None) {
+            *known = Some(check_signature(tx, blob, id, &keys, *known)?);
         }
         let Some(dedup) = tx.core.dedup(&blob.header.author()) else { return Ok(Exam::Awaits(Reason::UnknownCreated(blob.header.author()))) };
         if !resolve_lists(tx, blob, id, &dedup)? {
@@ -603,25 +588,20 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             if blob.header.role.is_some() && blob.header.links.get(osis_commit::ListField::Aspects).is_none() && !hostile
                 && let Err(l) = validity::taken(tx.core, &blob.header, id, &[], &carried_records(&blob.header, blob, id))
             {
-                return Ok(Exam::Refused(l));
+                return Ok(Exam::Refused(lacking(&blob.header, l)));
             }
             return Ok(Exam::Pending(Reason::WaitBlobs));
         }
     }
-    // a split commit's parts whose thing's path key no opened encryption carried, or whose entry
-    // opens to a bad path, hold nothing (spec/wire.md §4 `Split`): every held part's path is known
     let h = blob.header.clone();
     let carried = carried_records(&h, blob, id);
-    // the record of its purge author, a member of every thing's path
-    let acting = h.purge_author();
-    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author(), acting]).filter_map(|t| tx.core.created(&t).map(|r| (t, r.clone()))).collect();
-    let chain_rec = |t: &Tid, core: &crate::engine::State| -> Option<CreationRecord> { core.created(t).cloned().or_else(|| carried.get(t).cloned()) };
+    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author()]).filter_map(|t| tx.core.created(&t).map(|r| (t, r.clone()))).collect();
     let record = |t: &Tid| -> Option<CreationRecord> { held.get(t).cloned().or_else(|| carried.get(t).cloned()) };
     let author = match header_wait(&h, &record) {
         Ok(a) => a,
         Err(r) => return Ok(Exam::Awaits(r)),
     };
-    // a part it cannot judge (its thing's record, record chain or the author's reach) waits; with
+    // a part it cannot judge (its thing's record, or a grant of its author) waits; with
     // every held part such the commit is unjudgeable (spec/commits.md §4), found before a `ts` ahead
     // names another wait
     let mut unjudged: BTreeMap<usize, Reason> = BTreeMap::new();
@@ -629,7 +609,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         if skip.contains(&ai) || blob.part(ai).is_none() {
             continue;
         }
-        if let Some(wait) = part_wait(tx.core, &h, id, a, &record, &chain_rec, origin == Origin::Remote) {
+        if let Some(wait) = part_wait(tx.core, &h, id, a, &record, (origin == Origin::Remote).then_some(received)) {
             unjudged.insert(ai, wait);
         }
     }
@@ -676,16 +656,19 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     // the walks of parts no longer in it (junk, expired, stripped) go
     walks::keep_parts(tx.core, id, &blob.parts.iter().map(|p| p.ai).filter(|ai| !skip.contains(ai)).collect());
     let unjudgeable = unjudged.values().next().cloned().filter(|_| blob.parts.iter().all(|p| skip.contains(&p.ai) || unjudged.contains_key(&p.ai)));
-    let Some(vk) = commit_key(tx.core, &blob.header, &author)? else {
-        // no grant names the key it is signed by: its key hop never gave anything
-        return Ok(match h.key.filter(|_| h.role.is_some()) {
-            Some(k) => Exam::Refused(BTreeSet::from([(Actor::Key(k), h.author())])),
-            None => Exam::Awaits(Reason::MissingChain(h.author())),
+    let Some(keys) = commit_keys(tx.core, &h, Some(&author)) else {
+        return Ok(match h.role.is_some() {
+            true => Exam::Refused(BTreeSet::from([(h.author(), h.author())])),
+            false => Exam::Awaits(Reason::MissingKey(h.author())),
         });
     };
-    let signed = check_signature(tx, blob, id, &vk, *known)?;
+    let signed = check_signature(tx, blob, id, &keys, *known)?;
     *known = Some(signed);
     h.validate()?;
+    // Invariant: the ID covers what says who made it, so nobody hands the commit on without it, or with another's
+    if h.maker != blob.sigs.maker.as_ref().map(|m| osis_base::hash::hash(m)) {
+        return Err(Error::BadInput("not the maker its header names"));
+    }
     if let Some(r) = unjudgeable {
         return Ok(Exam::Awaits(r));
     }
@@ -768,7 +751,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         // one whose grant part waits too: whoever never had a grant to sign it by makes nothing pend
         match validity::taken(tx.core, &h, id, &out.whole, &carried) {
             Ok(()) => {}
-            Err(l) => return Ok(Exam::Refused(l)),
+            Err(l) => return Ok(Exam::Refused(lacking(&h, l))),
         };
         if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits).or_else(|| basis_wait(tx.core, &h)) {
             validity::note_said(tx.core, &h, id, &out.whole);
@@ -804,14 +787,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     if let Some(reason) = aside.reason {
         let (parts, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut blob.parts).into_iter().partition(|p| aside.keys.contains(&p.ai));
         blob.parts = rest;
-        // a thing whose every held part waits keeps its entry's key with the waiting copy alone:
-        // the applied record decides paths by what joins, whichever copy came first
-        let on = |p: &osis_commit::Part| h.aspects.get(p.ai).map(|a| a.tid);
-        let aside_only = |t: &Tid| parts.iter().any(|p| on(p) == Some(*t)) && !blob.parts.iter().any(|p| on(p) == Some(*t));
-        let things = h.things();
-        let keys: BTreeMap<usize, [u8; 32]> = blob.keys.iter().filter(|(i, _)| things.get(**i).is_some_and(aside_only)).map(|(i, k)| (*i, *k)).collect();
-        blob.keys.retain(|i, _| !keys.contains_key(i));
-        out.waiting = Some(Waiting { parts, keys, reason, others: aside.others });
+        out.waiting = Some(Waiting { parts, reason, others: aside.others });
     }
     // what joins of an emptied slot is the part's leftover: no stored copy holds it
     blob.parts.retain(|p| p.delta != emptied || !h.aspects.get(p.ai).is_some_and(|_| out.stripped.contains(&p.ai)));
@@ -878,14 +854,16 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
     if rules && let Judged::Whole(part) = &judged {
         validity::check_grants(h, id, std::slice::from_ref(part))?;
         crate::keys::check_part(h, part)?;
+        if a.ak.as_str() == "succession.0" {
+            validity::succession_of(h, id, 0, part.1.fragment())?;
+        }
     }
     Ok(judged)
 }
 
 /// What part `a` of commit `h` (ID `id`) waits for, judged from held data alone: what it cannot be
-/// judged without (`thing_wait`), its thing entering the node closure (`remote`: a received
-/// commit; nothing but certificates applies on a thing outside it, and a node's own commits write
-/// only what it holds, `check_written`).
+/// judged without (`thing_wait`), and of a commit `received` from elsewhere its thing entering the node closure and a word for a
+/// replaced key (a node's own commits write only what it holds, by keys it goes by, `check_written`).
 /// Read alike by `examine` and the pend verdict (`pend::judge`), so a part waits exactly while
 /// its verdict says so.
 #[allow(clippy::too_many_arguments)]
@@ -895,22 +873,28 @@ pub(crate) fn part_wait(
     id: &CommitId,
     a: &osis_commit::AspectEntry,
     record: &dyn Fn(&Tid) -> Option<CreationRecord>,
-    chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>,
-    remote: bool,
+    received: Option<Time>,
 ) -> Option<Reason> {
-    if let Some(wait) = thing_wait(core, h, id, a, record, chain_rec) {
+    if let Some(wait) = thing_wait(core, h, a, record) {
         return Some(wait);
     }
+    let received = received?;
     // a role commit is no content, a destruction among them
-    if remote && h.role.is_none() && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
+    if h.role.is_none() && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
         return Some(Reason::Outside(a.tid));
     }
-    None
+    (h.role.is_none() && a.ak.as_str() != osis_commit::retention::CREATED && validity::unauthored(core, h, id, a, received)).then_some(Reason::Unauthored(h.author()))
 }
 
-/// The keys of the key actor commit `h` is signed by, as a wait: no held record or grant gives them.
+/// What role commit `h` lacks to be taken, as the grants a write of which would mend it, its author's on itself for its keys.
+fn lacking(h: &Header, l: Vec<osis_perm::Lacks>) -> BTreeSet<(Tid, Tid)> {
+    let f = h.author();
+    l.into_iter().map(|l| if let osis_perm::Lacks::Grant(t) = l { (f, t) } else { (f, f) }).collect()
+}
+
+/// The wait of commit `h` for a key it is signed with, `author` its author's record.
 pub(crate) fn key_wait(core: &crate::engine::State, h: &Header, author: &CreationRecord) -> Option<Reason> {
-    matches!(commit_key(core, h, author), Ok(None)).then_some(Reason::MissingChain(h.author()))
+    commit_keys(core, h, Some(author)).is_none().then_some(Reason::MissingKey(h.author()))
 }
 
 /// The wait of role commit `h` for the first role commit it names that this node does not hold on its thing.
@@ -922,53 +906,34 @@ pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header) -> Option<Reas
     Some(Reason::Basis { names, on: t })
 }
 
-/// The author's record of commit `h`, else what it waits for whole: that record, or the record
-/// of its purge author, a member of every thing's path.
-// the other listed things' records, and those up their chains, are each part's wait
-// (`thing_wait`)
+/// The author's record of commit `h`, else what it waits for whole.
+// the other listed things' records are each part's wait (`thing_wait`)
 fn header_wait(h: &Header, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> std::result::Result<CreationRecord, Reason> {
-    let author = record(&h.author()).ok_or(Reason::MissingChain(h.author()))?;
-    Ok(author)
+    record(&h.author()).ok_or(Reason::MissingChain(h.author()))
 }
 
-/// What thing `a.tid` waits for: its `created.0` record, the record chain up to its top, an
-/// grant write on each grant of the path stated for it (spec/commits.md §4 Unjudgeable). A function of the thing, not of the part.
-fn thing_wait(
-    core: &crate::engine::State,
-    h: &Header,
-    id: &CommitId,
-    a: &osis_commit::AspectEntry,
-    record: &dyn Fn(&Tid) -> Option<CreationRecord>,
-    chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>,
-) -> Option<Reason> {
+/// What thing `a.tid` waits for: its record, or a grant of the author there (spec/commits.md §4 Unjudgeable). A function
+/// of the thing, not of the part.
+fn thing_wait(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEntry, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<Reason> {
     // a destroyed thing is unknown but to its role commits (`retention::destroy`)
     if record(&a.tid).is_none() || h.role.is_none() && core.destroyed(&a.tid) {
         return Some(Reason::UnknownCreated(a.tid));
     }
-    // every record up its chain, as far as the walk goes (`osis_base::record_chain`)
-    for step in osis_base::record_chain(a.tid, |t| chain_rec(t, core).map(|r| r.record_link())) {
-        match step {
-            ChainStep::Unknown(t) => return Some(Reason::MissingChain(t)),
-            ChainStep::Cycle => return None,
-            ChainStep::Up { .. } | ChainStep::Key(_) => {}
-        }
-    }
     // the author's grant on the thing: the record's, or one a held write ordered before the part makes. A role commit is
     // taken by what could have applied (`validity::taken`)
     let who = h.author();
-    let granted = h.author() == a.tid || record(&a.tid).is_some_and(|r| r.actor() == who) || core.ix.held.writes_on(who, &a.tid, None).next().is_some_and(|w| w.ts < h.ts);
-    (h.role.is_none() && !granted).then_some(Reason::MissingChain(h.author()))
+    let granted = || who == a.tid || record(&a.tid).is_some_and(|r| r.mint_admin() == Some(who)) || core.ix.held.grants_on(&a.tid).any(|g| g.ts < h.ts && g.ops.iter().any(|(_, o)| o.actor == who));
+    (h.role.is_none() && !granted()).then_some(Reason::MissingChain(who))
 }
 
 /// Whether part `ai` of an applied commit (`h`, its view `view`), held or not, cannot be judged
 /// here (spec/commits.md §4 Unjudgeable): what `examine` waits for, read from the held records
 /// (`header_wait`, `thing_wait`). Its validity flag reads false meanwhile, but it is not judged invalid
 /// (`retention::drops_invalid`).
-pub(crate) fn unjudgeable(core: &crate::engine::State, id: &CommitId, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
+pub(crate) fn unjudgeable(core: &crate::engine::State, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
     let Some(a) = h.aspects.get(ai) else { return false };
     let held = |t: &Tid| core.created(t).cloned();
-    header_wait(h, &held).is_err()
-        || thing_wait(core, h, id, a, &held, &|t, core| core.created(t).cloned()).is_some()
+    header_wait(h, &held).is_err() || thing_wait(core, h, a, &held).is_some()
 }
 
 /// Applies or stores one decoded commit blob.
@@ -1182,7 +1147,6 @@ fn tell_parked(tx: &mut Tx<'_>, id: &CommitId, things: Vec<Tid>, peer: Option<Ti
 fn pend_aside(tx: &mut Tx<'_>, id: &CommitId, applied: &CommitBlob, w: Waiting, began: Option<pend::Stands>) -> Result<()> {
     let mut rest = applied.clone();
     rest.parts = w.parts;
-    rest.keys.extend(w.keys);
     // a part past its expiry counts as never received, a purged one is gone (`retention::pending_drops`)
     let h = rest.header.clone();
     crate::retention::pending_drops(tx, id, &mut rest, &h)?;
@@ -1300,10 +1264,8 @@ fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<
         // so checked as such
         if sigs != merged.sigs {
             let carried = carried_records(&merged.header, &merged, id);
-            let author = tx.core.created(&merged.header.author()).cloned().or_else(|| carried.get(&merged.header.author()).cloned());
-            if let Some(author) = author
-                && let Ok(Some(vk)) = commit_key(tx.core, &merged.header, &author)
-                && let Some(s) = signature(tx.core, id, &sigs, &vk, None)
+            if let Some(keys) = commit_keys(tx.core, &merged.header, carried.get(&merged.header.author()))
+                && let Some(s) = signature(tx.core, &merged.header, id, &sigs, &keys, None)
             {
                 merged.sigs = sigs;
                 verdict = Some(s);
@@ -1323,14 +1285,8 @@ fn proves(core: &crate::engine::Core, of: &CommitBlob, carried: &BTreeMap<Tid, C
     record.is_some_and(|r| osis_crypto::delta_hash(&dedup_secret(r.nonce()), &p.delta) == a.hash)
 }
 
-/// `a` with the parts of `b` on slots it lacks, and the path keys of `b`'s things. Each key either
-/// holds is the one its header entry commits to (`CommitBlob::check_paths`, `Envelope::open`), so
-/// a key both hold is one key, and the merge is the same in either order.
+/// `a` with the parts of `b` on slots it lacks.
 fn merge_parts(mut a: CommitBlob, b: CommitBlob) -> CommitBlob {
-    for (i, k) in b.keys {
-        let held = a.keys.entry(i).or_insert(k);
-        debug_assert_eq!(*held, k, "two keys accepted for one entry");
-    }
     for p in b.parts {
         if let Err(i) = a.parts.binary_search_by_key(&p.ai, |x| x.ai) {
             a.parts.insert(i, p);
@@ -1425,7 +1381,6 @@ fn held_and_skip(tx: &mut Tx<'_>, id: &CommitId) -> Result<(CommitBlob, BTreeSet
 pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commit::Signed, received: Time) -> Result<()> {
     let id = blob.id();
     let mut b = blob.clone();
-    // a path stating a grant nobody granted its author gives it nothing (`thing_wait`)
     let h = blob.header.clone();
     let ungranted = |ai: usize| Error::Permission { tid: h.aspects.get(ai).map_or(h.author(), |a| a.tid), needs: osis_base::Role::Write };
     match examine(tx, &mut b, &id, &BTreeSet::new(), Origin::Local, &mut Some(signed))? {
@@ -1452,7 +1407,8 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
             Ok(())
         }
         Exam::Awaits(r) | Exam::Pending(r) => Err(Error::Misuse(match r {
-            Reason::MissingChain(_) => "own commit not applicable: a record on its chain is missing",
+            Reason::MissingChain(_) => "own commit not applicable: its author has no grant there",
+            Reason::MissingKey(_) | Reason::Unauthored(_) => "own commit not applicable: signed with a replaced key",
             Reason::UnknownCreated(_) => "own commit not applicable: a thing's record is unknown",
             Reason::Outside(_) => "own commit not applicable: a thing outside the node closure",
             Reason::Drift => "own commit not applicable: ts drift",
@@ -1491,8 +1447,7 @@ impl Engine {
         self.run(|tx| learn_records_in(tx, records))
     }
 
-    /// Learns the loose records something here came to await, with the loose records on their
-    /// record chains (spec/commits.md §4 Pending storage). Whether one was learned.
+    /// Learns the loose records something here came to await, each with its mint admin's (spec/commits.md §4 Pending storage). Whether one was learned.
     fn promote_loose(&mut self) -> Result<bool> {
         let Some(mut t) = self.core.applying.loose_records.take() else { return Ok(false) };
         let seeds = t.due(&mut self.core.st, |st, k| st.loose.get(k).is_some(), |st, k| waits::awaits_record(st, k), |_, _, awaited| !*awaited);
@@ -1500,7 +1455,7 @@ impl Engine {
         if seeds.is_empty() {
             return Ok(false);
         }
-        let recs = with_chains(&self.core, seeds.into_iter().map(|x| x.0).collect());
+        let recs = with_mints(&self.core, seeds.into_iter().map(|x| x.0).collect());
         // the due records were taken outside its transaction; one whose learning faults is loose
         // no more (an open loses it as well)
         let n = self.take_units(recs, true, learn_records_in, |e, r, err| {
@@ -1904,7 +1859,14 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             // every row is what its record reads now (rewritten with it: late parts, drops;
             // `Engine::check_index` compares them)
             let parts = grants.remove(&id).ok_or(Error::Corrupt("grants row missing"))?;
-            validity::hold_role_commit(tx.core, &v, &id, &parts);
+            validity::hold_role_commit(tx.core, &v, tx.core.ix.commits.get(&id).map_or(0, |m| m.header.purge.len()), &id, &parts);
+            // a succession, whose record alone has its public keys
+            if v.aspects.iter().any(|a| a.ak.as_str() == "succession.0") {
+                let (h, received) = tx.core.ix.commits.get(&id).map(|m| (m.header.clone(), m.received)).ok_or(Error::Corrupt("commit meta"))?;
+                if let Some(d) = held_part(tx, &id, 0)? {
+                    validity::hold_succession(tx.core, &h, &id, received, &[(0, d)])?;
+                }
+            }
         }
         drop(_s);
     } else {
@@ -1978,7 +1940,9 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                 continue;
             }
             let v = tx.core.ix.commits.get(&id).map(|m| m.view.clone()).ok_or(Error::Corrupt("commit meta"))?;
-            validity::hold_role_commit(tx.core, &v, &id, read.perm());
+            validity::hold_role_commit(tx.core, &v, b.header.purge.len(), &id, read.perm());
+            let received = tx.core.ix.commits.get(&id).map_or(Time(0), |m| m.received);
+            validity::hold_succession(tx.core, &b.header, &id, received, &parts)?;
             #[cfg(debug_assertions)]
             tx.core.unchecked.perm.insert(id, read.perm().clone());
         }
@@ -2024,14 +1988,13 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     Ok(Some(stale.into_iter().collect()))
 }
 
-/// The loose records `seeds` with those up their record chains, each after what it is minted with.
-fn with_chains(st: &crate::engine::State, seeds: Vec<Tid>) -> Vec<CreationRecord> {
+/// The loose records `seeds`, each after its mint admin's.
+fn with_mints(st: &crate::engine::State, seeds: Vec<Tid>) -> Vec<CreationRecord> {
     let mut out: Vec<CreationRecord> = Vec::new();
     for t in seeds {
-        let up = osis_base::record_chain(t, |x| st.created(x).or_else(|| st.loose.get(x)).map(CreationRecord::record_link));
-        let chain: Vec<Tid> = up.filter_map(|s| s.thing()).collect();
-        for r in chain.iter().rev().filter_map(|x| st.loose.get(x)) {
-            if st.created(&r.tid()).is_none() && !out.iter().any(|o| o.tid() == r.tid()) {
+        let m = st.loose.get(&t).and_then(CreationRecord::mint_admin);
+        for r in m.iter().chain([&t]).filter_map(|x| st.loose.get(x)) {
+            if st.created(&r.tid()).is_none() && !out.contains(r) {
                 out.push(r.clone());
             }
         }

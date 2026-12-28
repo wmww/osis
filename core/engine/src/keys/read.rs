@@ -10,7 +10,7 @@ use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid};
 use osis_commit::RoleHead;
 use osis_crypto::{ReadKey, Secret32};
 use osis_perm::{Side, WriteId};
-use osis_keys::{Actors, Counts, Grants, Readers, RoleLog, Said, Seal, SeedWhy, ThingKeys, Why};
+use osis_keys::{Actors, Counts, Grants, Readers, RoleLog, Said, Seal, ThingKeys, Why};
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -28,7 +28,7 @@ pub(crate) struct Views {
     /// `State::role_reading`.
     readings: Memo<Tid, Arc<Reading>> = "keys: role commits",
     /// `State::seeds_due`.
-    pub(crate) seeds_due: Cutoff<(Tid, Tid), Option<(Role, SeedWhy)>> = "keys: an actor's due",
+    pub(crate) seeds_due: Cutoff<(Tid, Tid), BTreeMap<Role, super::seeds::SeedDue>> = "keys: an actor's due",
     /// `State::thing_keys`.
     rows: Cutoff<Tid, Arc<ThingKeys>> = "keys: row",
     /// `State::keys_may`.
@@ -406,7 +406,7 @@ impl State {
     /// Whether the node may encrypt under `t`'s write key (spec/keys.md §10): it holds it, and neither a rotation of `t` nor
     /// the keys of the actor it derives from are due.
     pub(crate) fn may_encrypt(&self, t: &Tid) -> bool {
-        self.write_key(t).is_some() && self.rotation_why(t).is_none() && self.derives_from(t).is_none_or(|m| self.due_behind(&m).is_none())
+        self.write_key(t).is_some() && self.rotation_why(t).is_none() && self.derives_from(t).is_none_or(|m| !self.due_behind(&m))
     }
 
     // ---- what rests on what ----
