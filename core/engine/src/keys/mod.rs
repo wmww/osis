@@ -13,6 +13,7 @@ pub(crate) mod act;
 pub(crate) mod lost;
 pub(crate) mod open;
 pub(crate) mod read;
+pub(crate) mod seeds;
 
 use crate::engine::facts::{Fact, KeyOf, ValOf};
 use crate::engine::maps::{JMap, JSetMap};
@@ -176,6 +177,7 @@ pub(crate) fn forget_part(ix: &mut Indexes, id: &CommitId, ak: &str) {
 pub(crate) fn forget_commit(ix: &mut Indexes, id: &CommitId) {
     ix.said.take(Said(()), id);
     ix.found.take(Founds(()), id);
+    seeds::forget_commit(ix, id);
 }
 
 /// What this node found of the seals and history entries of each held role commit it opened any of

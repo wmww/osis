@@ -2,10 +2,11 @@
 //! the role that gives it on each thing (spec/sync-set.md §2 The node's role).
 
 use super::State;
-use osis_base::{Tid, ActorKeys, CreationRecord, KeyActorId, Role};
-use osis_crypto::{KeyActor, Secret32, SigningSecret, dedup_secret};
+use crate::keys::seeds::role_as;
+use osis_base::{CreationRecord, Role, Tid};
+use osis_crypto::{Secret32, dedup_secret};
+use osis_perm::Side;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 impl State {
     pub fn created(&self, tid: &Tid) -> Option<&CreationRecord> {
@@ -16,94 +17,68 @@ impl State {
         self.created(tid).map(|r| dedup_secret(r.nonce()))
     }
 
-    /// The mint admin of `tid` where it is a thing (spec/permissions.md §1.3). None for a thing minted
-    /// with a key actor or an unknown one.
+    /// The mint admin of `tid`: none of an actor, or a thing not known.
     pub(crate) fn mint_admin(&self, tid: &Tid) -> Option<Tid> {
         self.created(tid)?.mint_admin()
     }
 
-    // ---- whom the node acts as ----
-
-    /// The key actors the node holds the seeds of: its own, then each link's (spec/links.md §2).
-    pub(crate) fn key_actors(&self) -> impl Iterator<Item = &KeyActor> {
-        std::iter::once(self.id.actor()).chain(self.link_actors.values().map(|a| &**a))
-    }
-
-    /// Whether the node acts as `a` itself: by its key actor, or as its node root.
-    pub(crate) fn acts_as(&self, a: &Tid) -> bool {
-        match a {
-            t => *t == self.tid(),
-            Actor::Key(k) => *k == self.id.actor().id() || self.link_actors.contains_key(k),
-        }
-    }
-
-    /// Key actor `k`'s public keys: one the node holds, else as a held record or grant names them.
-    pub(crate) fn keys_of(&self, k: &KeyActorId) -> Option<&ActorKeys> {
-        self.ix.held.actor_keys(k).or_else(|| self.key_actors().find(|a| a.id() == *k).map(KeyActor::keys))
-    }
-
-    /// The key the node signs as `thing` by (spec/permissions.md §1.2 Signed as), with the key actor the
-    /// header names (`None`: the one `thing`'s record names): the record's where the node holds it,
-    /// else the first held one with a grant on `thing`. The walk judges what the grant gives.
-    pub(crate) fn key_for(&self, thing: &Tid) -> Option<(&SigningSecret, Option<KeyActorId>)> {
-        // the node root signs before any commit carries its record
-        if *thing == self.tid() {
-            return Some((self.id.actor().sign(), None));
-        }
-        let record = self.created(thing).and_then(|r| r.key_actor()).map(ActorKeys::id);
-        if let Some(a) = self.key_actors().find(|a| Some(a.id()) == record) {
-            return Some((a.sign(), None));
-        }
-        self.key_actors().find(|a| self.grant_now(thing, &Actor::Key(a.id())).is_some()).map(|a| (a.sign(), Some(a.id())))
-    }
-
     // ---- roles ----
 
-    /// Every actor's effective role on `a` now (spec/permissions.md §1.7), read on the memo clock over the
-    /// times no record closes an actor they depend on.
-    pub(crate) fn roles_in(&self, a: &Tid) -> Arc<BTreeMap<Tid, Role>> {
-        self.time.at(|now| self.perm().roles_now(a, crate::flows::ts_at(now)))
+    /// The succession held under `id` as perm takes it, with who made it where that was opened here.
+    pub(crate) fn succession(&self, id: &osis_base::CommitId) -> Option<osis_perm::Succession> {
+        let s = self.ix.held.succession(id)?;
+        Some(osis_perm::Succession { maker: self.ix.makers.get(id).cloned(), ..s.it.clone() })
     }
 
-    /// Effective role of `who` on `tid` now.
-    pub fn role_now(&self, who: Tid, tid: &Tid) -> Option<Role> {
-        self.roles_in(tid).get(&who.into()).copied()
+    /// Every actor's role on `a` now.
+    pub(crate) fn roles_in(&self, a: &Tid) -> BTreeMap<Tid, Role> {
+        self.grants_now(a).into_iter().map(|(x, g)| (x, g.role)).collect()
     }
 
-    /// The node's own role on `a` by the grants held: the best of its key actors'.
-    pub(crate) fn own_role(&self, a: &Tid) -> Option<Role> {
-        let roles = self.roles_in(a);
-        self.key_actors().filter_map(|k| roles.get(&Actor::Key(k.id())).copied()).max()
+    /// The role of `who` on `tid` now by its grant there.
+    pub fn role_now(&self, who: &Tid, tid: &Tid) -> Option<Role> {
+        self.grant_now(tid, who).map(|g| g.role)
     }
 
-    /// The node's role on `a` (spec/sync-set.md §2 The node's role) where `roles` are had there: the best its key
-    /// actors and the public hold, where `a`'s grants count.
-    pub(crate) fn role_here_by(&self, roles: &BTreeMap<Tid, Role>, a: &Tid) -> Option<Role> {
-        let own = self.key_actors().filter_map(|k| roles.get(&Actor::Key(k.id())).copied()).max().filter(|_| self.grants_count(a));
-        own.max(roles.get(&Tid::PUBLIC).copied())
+    /// The node's role on `a` read as `side`: the best of those it may act as, of its grant and the level it acts at.
+    pub(crate) fn role_by(&self, side: Side, a: &Tid) -> Option<Role> {
+        if !self.grants_count(a) {
+            return self.role_now(&Tid::PUBLIC, a);
+        }
+        role_as(self, &self.node_actors(), a, side)
     }
 
-    /// The node's role on `a`: by its own reading, and where that gives none, sync where it may have one, so a node
-    /// that reads no side keeps serving every one. Of a thing pending on a fork, the best it may have
+    /// The node's role on `a` (spec/sync-set.md §2 The node's role): by its own reading, and where that gives none, sync where
+    /// it may have one, so a node that reads no side keeps serving every one. Of a thing pending, the best it may have
     /// (spec/validity.md §5.4).
     pub(crate) fn role_here(&self, a: &Tid) -> Option<Role> {
-        let may = || self.perm().unsettled().and_then(|_| self.role_here_by(&self.roles_may(a), a));
+        let may = || self.perm().unsettled().and_then(|_| self.role_by(Side::May, a));
         if self.fork_pending(a) {
             return may();
         }
-        self.role_here_by(&self.roles_in(a), a).or_else(|| may().map(|r| r.min(Role::Sync)))
+        self.role_by(Side::Own, a).or_else(|| may().map(|r| r.min(Role::Sync)))
     }
 
-    /// The node's role on `a` as it may use it now: `role_here`'s, at most sync while `a` is pending on a
-    /// fork, and at most read where only a link's key actor or the public gives it: the node writes
-    /// nothing as either but a join (spec/links.md §2).
+    /// The node's role on `a` as it may use it now: `role_here`'s, at most sync while `a` is pending, and to write only as an
+    /// actor it signs as now.
     pub(crate) fn node_role(&self, a: &Tid) -> Option<Role> {
         let role = self.role_here(a)?;
         if self.fork_pending(a) {
             return Some(Role::Sync);
         }
-        let own = self.role_now(Actor::Key(self.id.actor().id()), a).filter(|_| self.grants_count(a));
-        Some(role.min(own.unwrap_or(Role::Read).max(Role::Read)))
+        let writes = [Role::Admin, Role::Write].into_iter().find(|r| role >= *r && self.writer(&[*a], *r, None).is_some());
+        Some(role.min(writes.unwrap_or(Role::Read)))
+    }
+
+    /// The actor this node writes as, needing `level` on each of `things`: the one that signs with the best role on all of them, ties to
+    /// the least tid; of `among` alone where given.
+    pub(crate) fn writer(&self, things: &[Tid], level: Role, among: Option<&BTreeMap<Tid, Role>>) -> Option<Tid> {
+        let roles = |f: &Tid, l: Role| things.iter().map(|t| self.role_now(f, t).map(|r| r.min(l))).min().flatten();
+        let own = self.node_actors();
+        let links = |f: &Tid| self.link_actors.contains_key(f);
+        let of = own.iter().filter(|(f, _)| !links(f) && among.is_none_or(|m| m.contains_key(*f)));
+        let able = of.filter_map(|(f, l)| Some((roles(f, *l)?.min(self.signs(f)?), std::cmp::Reverse(*f)))).filter(|x| x.0 >= level);
+        able.max().map(|x| x.1.0)
     }
 
     /// Whether the grants the node holds of `a` count for its role: a strong of the node closure names
@@ -114,16 +89,9 @@ impl State {
         *a == self.tid() || cl.reaches(a) || cl.left_at(a).is_some() || self.followed.contains(a)
     }
 
-    /// Whether `tid` is an actor here (spec/permissions.md §1.1): its `actor.0` is true and it is not
-    /// closed.
+    /// Whether `tid` is an actor (spec/actors.md §1) whose record is held.
     pub(crate) fn is_actor(&self, tid: &Tid) -> bool {
-        !self.closed(tid) && self.was_actor(tid)
-    }
-
-    /// Whether a closing part the walk applies closes `tid` (spec/permissions.md §1.5), or it was
-    /// destroyed.
-    pub(crate) fn closed(&self, tid: &Tid) -> bool {
-        self.perm().closed(tid) || self.destroyed(tid)
+        self.created(tid).is_some_and(|r| r.keys().is_some())
     }
 
     // ---- the role a writer may use ----
@@ -150,18 +118,9 @@ impl crate::Engine {
         self.judged(|st| st.node_role(t))
     }
 
-    /// Whether `t`, a thing this node reads, is no actor.
-    pub fn no_actor(&self, t: &Tid) -> bool {
-        self.judged(|st| st.role_here(t) >= Some(Role::Read) && !st.is_actor(t))
-    }
-
-    /// Whether a thing is an actor this node knows enough of to grant it a role
-    /// (spec/permissions.md §2.4): one it holds, or one that holds a role on a
-    /// thing it holds or whose permissions unit it syncs, so that its own comes here as it moves.
+    /// Whether `t` is an actor this node may grant to: the public, or one whose keys are held.
     pub fn grantable(&self, t: &Tid) -> bool {
-        let shown = self.core.faults.shown.contains(t);
-        let comes = |st: &State| st.ix.closure.holds(t) || st.ix.held.named_on(*t).any(|x| (st.ix.closure.holds(x) || st.syncs_permissions(x)) && st.grant_now(x, t).is_some());
-        self.judged(|st| (shown || comes(st)) && st.is_actor(t) && crate::flows::grants::actor_keys_held(st, t))
+        self.judged(|st| t.is_public() || st.is_actor(t))
     }
 
     /// `role` on `t` as this node can use it now (`State::usable`).

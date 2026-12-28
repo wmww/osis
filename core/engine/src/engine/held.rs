@@ -9,6 +9,7 @@ use super::maps::Indexed;
 use imbl::{OrdMap, OrdSet};
 use osis_base::memo::Stamps;
 use osis_base::{ActorKey, ActorKeyId, CommitId, CreationRecord, Role, Tid, Ts};
+use osis_schema::core_types::Gives;
 use osis_perm::{Changed, Grant, GrantWrite, Moves, Perm, Side, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -32,11 +33,25 @@ pub struct Grants {
     pub ops: Vec<(u32, GrantWrite)>,
 }
 
-/// A held succession, with the public halves of the keys it gives.
+/// A held succession, with what it gives.
 #[derive(Clone, Debug)]
 pub struct Successor {
     pub it: osis_perm::Succession,
-    pub keys: Vec<ActorKey>,
+    pub gives: Gives,
+    /// What those behind its actor alone open.
+    pub told: Option<Vec<u8>>,
+}
+
+impl Successor {
+    /// The public halves of the keys it gives.
+    pub fn keys(&self) -> impl Iterator<Item = &ActorKey> {
+        let (set, pair) = match &self.gives {
+            Gives::Whole(k) => (Some(k), None),
+            Gives::Lower { write, read } => (None, Some([Some(write), read.as_ref()])),
+            Gives::Nothing => (None, None),
+        };
+        set.into_iter().flat_map(|s| s.keys().map(|x| x.1)).chain(pair.into_iter().flatten().flatten())
+    }
 }
 
 #[derive(Clone, Default)]
@@ -310,7 +325,7 @@ impl Held {
     pub fn keys_of(&self, actor: &Tid) -> BTreeMap<ActorKeyId, ActorKey> {
         self.rest.read(&Row::Unit(actor));
         let first = self.created(actor).and_then(CreationRecord::keys).into_iter().flat_map(|s| s.keys().map(|x| x.1.clone()).collect::<Vec<_>>());
-        first.chain(self.successions(actor).flat_map(|s| s.keys.clone())).map(|k| (k.id(), k)).collect()
+        first.chain(self.successions(actor).flat_map(|s| s.keys().cloned())).map(|k| (k.id(), k)).collect()
     }
 
     // ---- what perm takes ----

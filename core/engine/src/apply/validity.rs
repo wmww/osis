@@ -196,17 +196,16 @@ pub(crate) fn succession_of(h: &Header, id: &CommitId, received: u64, d: &Fragme
     let t = h.aspects.first().map(|a| a.tid).filter(|t| *t == h.by.actor && h.aspects.len() == 1);
     let s = d.read().and_then(|v| ct::SUCCESSION.decode(&v).ok());
     let (Some(actor), Some(s)) = (t, s) else { return Err(bad) };
-    let Some(gives) = s.gives() else { return Err(bad) };
+    let Some(given) = s.gives() else { return Err(bad) };
     let k = |k: &Option<osis_base::ActorKey>| k.as_ref().map(osis_base::ActorKey::id);
-    let gives = match (gives, k(&s.admin), k(&s.write)) {
+    let gives = match (&given, k(&s.admin), k(&s.write)) {
         (ct::Gives::Nothing, ..) => osis_perm::Gives::Nothing,
         (_, admin, write) => {
             let write = write.or(admin).unwrap_or(ActorKeyId([0; 32]));
             osis_perm::Gives::Keys(osis_perm::Keys { admin, write, read: k(&s.read).unwrap_or(write) })
         }
     };
-    let keys = [s.admin, s.write, s.read].into_iter().flatten().collect();
-    Ok(Successor { it: osis_perm::Succession { id: *id, actor, ts: h.ts, received, signed: h.by.keys().to_vec(), gives, maker: None }, keys })
+    Ok(Successor { it: osis_perm::Succession { id: *id, actor, ts: h.ts, received, signed: h.by.keys().to_vec(), gives, maker: None }, gives: given, told: s.told })
 }
 
 /// Whether this build reads the grant parts of `blob` (commit `id`, header `h`), pages it lacks aside: no other can be

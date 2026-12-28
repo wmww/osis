@@ -458,6 +458,10 @@ pub struct Indexes {
     pub found: Facts<crate::keys::Founds> = apart,
     /// The secrets this node opened, by thing and key (`keys`).
     pub opened: Facts<crate::keys::Opened> = apart,
+    /// What held commits hide of things' actors, opened; the seeds that gave; who made each (`keys::seeds`).
+    pub hidden: Facts<crate::keys::seeds::Hidden> = apart,
+    pub held_seeds: Facts<crate::keys::seeds::HeldSeeds> = apart,
+    pub makers: Facts<crate::keys::seeds::Makers> = apart,
     /// Things whose destruction was acted on (`State::destroyed`, `retention::destroy::settle`), until it
     /// falls or the thing is released.
     pub destroyed: Facts<crate::retention::destroy::Destroyed>,
