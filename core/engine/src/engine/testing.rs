@@ -38,7 +38,7 @@ impl Engine {
                 continue;
             }
             go.extend(self.core.created(&x).and_then(|r| r.actor().thing()));
-            go.extend(roles.iter().filter(|(h, _)| h.things().contains(&x)).map(|(h, _)| h.author));
+            go.extend(roles.iter().filter(|(h, _)| h.things().contains(&x)).map(|(h, _)| h.author()));
             go.extend(self.core.ix.held.actors_of(&x).copied());
         }
         let on = roles.into_iter().filter(|(h, _)| h.things().iter().any(|t| of.contains(t)));

@@ -96,10 +96,10 @@ pub(crate) fn self_revokes(st: &crate::engine::State, c: &CommitId, of: impl Fn(
     let tl = st.perm().verdicts(c);
     (0u32..).zip(&rc.ops).any(|(i, op)| {
         // its path ends at the actor whose grant it lowers
-        let ends_at = crate::apply::validity::stated(&m.header, &m.view, &op.target).map(|(along, ..)| along.last().copied().unwrap_or(m.header.author));
+        let ends_at = crate::apply::validity::stated(&m.header, &m.view, &op.target).map(|(along, ..)| along.last().copied().unwrap_or(m.header.author()));
         let of_itself = match op.actor {
             t => ends_at == Some(t) && op.target != t,
-            Actor::Key(k) => op.target == m.header.author && crate::apply::validity::signing_key(st, &m.view) == k,
+            Actor::Key(k) => op.target == m.header.author() && crate::apply::validity::signing_key(st, &m.view) == k,
         };
         let gone = op.grant.is_none_or(|g| g.role < Role::Read);
         of_itself && gone && of(&op.actor, &op.target) && tl.is_applied(&osis_perm::WriteId(*c, i))

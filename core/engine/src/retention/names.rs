@@ -62,7 +62,7 @@ pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) {
     if !h.kind.has_own_writes() {
         return;
     }
-    let src = h.form.own_source(h.author, *id);
+    let src = h.form.own_source(h.author(), *id);
     for a in &h.aspects {
         let k = (a.tid, a.ak.clone());
         // past its expiry a write has no value for a purge to act on

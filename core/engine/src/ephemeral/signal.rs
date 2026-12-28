@@ -127,11 +127,11 @@ impl Engine {
         let at = h.ts.wall_ms().0;
         let ended = |t: u64| osis_commit::relay_end(t) <= now;
         let r = &self.eph.relays;
-        if r.parts.get(&id).is_some_and(|d| blob.parts.iter().all(|p| d.contains(&p.ai))) || r.floor.get(&h.author).is_some_and(|f| at <= *f) || ended(at) || crate::apply::ahead(crate::events::Origin::Remote, h.ts, osis_base::Time(now)) {
+        if r.parts.get(&id).is_some_and(|d| blob.parts.iter().all(|p| d.contains(&p.ai))) || r.floor.get(&h.author()).is_some_and(|f| at <= *f) || ended(at) || crate::apply::ahead(crate::events::Origin::Remote, h.ts, osis_base::Time(now)) {
             return Ok(false);
         }
         // its author's record must be held here (a relay never waits)
-        match crate::apply::signed_by_author(&self.core, &blob, &id, self.core.created(&h.author), None) {
+        match crate::apply::signed_by_author(&self.core, &blob, &id, self.core.created(&h.author()), None) {
             Some(true) => {}
             Some(false) => return Err(crate::Error::BadInput("signature")),
             None => return Ok(false),
@@ -153,7 +153,7 @@ impl Engine {
         let mut signals = Vec::new();
         for (ai, s) in &decoded {
             let Some(a) = h.aspects.get(*ai) else { continue };
-            let valid = a.ak.signal() && a.ak.ephemeral() && a.replaces.is_none() && check_role(core, h.author, &|_| None, &a.tid, Role::Write, h.ts).is_ok();
+            let valid = a.ak.signal() && a.ak.ephemeral() && a.replaces.is_none() && check_role(core, h.author(), &|_| None, &a.tid, Role::Write, h.ts).is_ok();
             if valid && let Some(v) = s.fragment.read() {
                 signals.push((a.tid, a.ak.clone(), v));
             }
@@ -163,7 +163,7 @@ impl Engine {
         let seen = match r.parts.get_mut(&id) {
             Some(d) => std::mem::take(d),
             None => {
-                r.order.push_back((id, at, h.author));
+                r.order.push_back((id, at, h.author()));
                 BTreeSet::new()
             }
         };
@@ -183,7 +183,7 @@ impl Engine {
         }
         r.floor.retain(|_, f| !ended(*f));
         let received = self.core.now();
-        let fired = fired(signals, id, h.author, h.purge_author(), h.ts, received);
+        let fired = fired(signals, id, h.author(), h.purge_author(), h.ts, received);
         self.core.commits_fired(fired);
         Ok(true)
     }

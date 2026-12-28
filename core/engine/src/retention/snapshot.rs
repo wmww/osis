@@ -553,7 +553,7 @@ pub(super) fn unseen_by(fr: &osis_crdt::Frontiers, h: &Header, c: &CommitId, hi:
     if !h.form.counted() {
         return false;
     }
-    let src = h.form.own_source(h.author, *c);
+    let src = h.form.own_source(h.author(), *c);
     fr.lists(&src) && fr.of(&src).saturating_add(1) < hi
 }
 
@@ -569,7 +569,7 @@ pub(crate) fn reaches((fr, abs): (&Frontiers, &[(CommitId, Tid)]), h: &Header, c
     if by_id(h.kind, h.form) {
         return abs.iter().any(|x| x.0 == *c);
     }
-    h.form.counted() && fr.lists(&h.form.own_source(h.author, *c)) && !unseen_by(fr, h, c, a.hi)
+    h.form.counted() && fr.lists(&h.form.own_source(h.author(), *c)) && !unseen_by(fr, h, c, a.hi)
 }
 
 /// The frontiers a snapshot of `(tid, ak)` built now carries (spec/crdt.md §8: up to the largest
@@ -631,7 +631,7 @@ pub(crate) fn held_by_stamp(core: &Core, tid: &Tid, ak: &Ak, ts: Ts, src: &osis_
     on.filter_map(|(_, c)| {
         let m = core.ix.commits.get(c)?;
         let ai = m.aspect(tid, ak)?;
-        (m.header.kind.has_own_writes() && m.header.form.own_source(m.header.author, *c) == *src).then_some((*c, ai))
+        (m.header.kind.has_own_writes() && m.header.form.own_source(m.header.author(), *c) == *src).then_some((*c, ai))
     })
     .collect()
 }
@@ -782,7 +782,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
     // the snapshot states no less than the body does of each commit both carry (spec/history.md §5
     // Covered): `facts_of` joins every held statement, so a writer's own snapshot always does
     if held {
-        let own = h.aspects.get(cai).filter(|_| !is_snapshot).map(|a| ((h.ts, h.form.own_source(h.author, *c)), header_fact(m.view.author, a)));
+        let own = h.aspects.get(cai).filter(|_| !is_snapshot).map(|a| ((h.ts, h.form.own_source(h.author(), *c)), header_fact(m.view.author, a)));
         if body.facts.iter().flatten().map(|(k, f)| (k, *f)).chain(own.iter().map(|(k, f)| (k, *f))).any(|(k, f)| facts.get(k).is_some_and(|g| g.join(f) != *g)) {
             return Ok(Some(false));
         }
@@ -796,7 +796,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
     // writes are dead where the body is held and joins unchanged (below); a body not held
     // here establishes nothing, as the writer may never have applied it.
     let untraced = match (h.form.counted(), by_id(h.kind, h.form)) {
-        (true, _) => !fr.lists(&h.form.own_source(h.author, *c)),
+        (true, _) => !fr.lists(&h.form.own_source(h.author(), *c)),
         (_, true) => !abs.iter().any(|x| x.0 == *c),
         _ => false,
     };
@@ -1041,7 +1041,7 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
     for (_, c) in tx.core.ix.by_aspect.get(&(tid, ak.clone())).into_iter().flatten() {
         let Some(m) = tx.core.ix.commits.get(c) else { continue };
         if by_id(m.header.kind, m.header.form) && valid_on(c) {
-            absorbed.insert(*c, m.header.author);
+            absorbed.insert(*c, m.header.author());
         }
     }
     build_snapshot(tx, tid, ak, st, ts, node, frontiers, absorbed, None, own_cover).map(Some)
@@ -1085,7 +1085,7 @@ fn held_sources(core: &Core, tid: &Tid, ak: &Ak) -> BTreeSet<osis_crdt::Source> 
     on.filter_map(|(_, c)| {
         let m = core.ix.commits.get(c).filter(|m| (0..m.view.aspects.len()).any(|ai| m.holds(ai)))?;
         let h = &m.header;
-        (h.form.counted() || by_id(h.kind, h.form)).then(|| h.form.own_source(h.author, *c))
+        (h.form.counted() || by_id(h.kind, h.form)).then(|| h.form.own_source(h.author(), *c))
     })
     .collect()
 }

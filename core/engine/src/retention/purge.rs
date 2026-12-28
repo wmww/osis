@@ -38,7 +38,7 @@ pub(crate) struct Target {
 impl Target {
     /// Delta `a` of commit `c` (header `h`).
     pub(crate) fn of(h: &Header, a: &AspectEntry, c: &CommitId) -> Target {
-        Target { tid: a.tid, ak: a.ak.clone(), ts: h.ts, src: h.form.own_source(h.author, *c), fact: super::snapshot::header_fact(h.author, a), own_writes: h.kind.has_own_writes() }
+        Target { tid: a.tid, ak: a.ak.clone(), ts: h.ts, src: h.form.own_source(h.author(), *c), fact: super::snapshot::header_fact(h.author(), a), own_writes: h.kind.has_own_writes() }
     }
 }
 
@@ -83,7 +83,7 @@ pub(super) fn may_purge_if_written(st: &State, who: &Tid, c: &CommitId, tid: &Ti
 /// void set and the headers, so any node holding them judges alike, in any arrival order;
 /// `rejudge_purges` follows it when those change.
 pub(super) fn may_purge(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header) -> bool {
-    may_purge_fact(core, p, pc, &a.tid, &a.ak, &super::snapshot::header_fact(ch.author, a))
+    may_purge_fact(core, p, pc, &a.tid, &a.ak, &super::snapshot::header_fact(ch.author(), a))
 }
 
 /// `may_purge` over delta `t`.
@@ -163,8 +163,8 @@ pub(crate) fn grade(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak)
     }
     if p.kind.is_compaction() {
         let valid = core.ix.commits.get(pc).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai)));
-        let at = osis_perm::At::before(Point { ts: p.ts, node: p.author, commit: *pc });
-        return if valid { Grade::of_role(core.perm().role(&p.author, tid, at)) } else { Grade::default() };
+        let at = osis_perm::At::before(Point { ts: p.ts, node: p.author(), commit: *pc });
+        return if valid { Grade::of_role(core.perm().role(&p.author(), tid, at)) } else { Grade::default() };
     }
     // its items on one (thing, aspect) are one request there: one path, one grade
     let Some(j) = p.purge.iter().position(|it| it.tid() == tid && it.ak() == ak) else { return Grade::default() };
@@ -185,7 +185,7 @@ pub(crate) fn grades(core: &State, p: &Header, pc: &CommitId) -> Vec<Grade> {
 /// where the delta's purge author is on the request's path (a snapshot's: its own author).
 fn may_purge_fact(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak, f: &osis_crdt::Fact) -> bool {
     grade(core, p, pc, tid, ak).gives(f, |purge_author| {
-        *purge_author == p.author
+        *purge_author == p.author()
     })
 }
 
@@ -234,13 +234,13 @@ fn authors_could(core: &crate::engine::State, p: &Header, tid: &Tid, f: &osis_cr
             || (f.by.writer() && in_set(held.ever_writers(tid), who))
             || f.purge_author == Some(*who) && in_set(held.ever_writers(tid), who)
     };
-    could(&p.author)
+    could(&p.author())
 }
 
 /// Whether a request with header `p` names delta `a` of commit `c` (header `ch`), signed by ones
 /// that could ever purge it.
 fn could_stand(core: &crate::engine::State, p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
-    names(p, a, ch, c) && authors_could(core, p, &a.tid, &super::snapshot::header_fact(ch.author, a))
+    names(p, a, ch, c) && authors_could(core, p, &a.tid, &super::snapshot::header_fact(ch.author(), a))
 }
 
 /// Whether snapshot `s` may stand for body `(tid, ak)` of `c`: its purge author may purge it
@@ -267,7 +267,7 @@ pub(crate) fn lasting(core: &State, m: &crate::engine::Meta, on: &dyn Fn(&Tid) -
 /// (`Engine::forgettable`); a re-grant giving it the role back brings it again as any forgotten
 /// commit.
 pub(crate) fn drops_nothing(core: &Core, pc: &CommitId, p: &Header) -> bool {
-    let widest = osis_crdt::Fact::new(osis_base::PurgeBy::Writer, p.author, false);
+    let widest = osis_crdt::Fact::new(osis_base::PurgeBy::Writer, p.author(), false);
     p.purge.iter().all(|item| !may_purge_fact(core, p, pc, item.tid(), item.ak(), &widest))
 }
 
@@ -297,7 +297,7 @@ fn note_request(tx: &mut Tx<'_>, key: &[u8], pc: &CommitId) -> Result<()> {
 /// nothing.
 fn requests_on<R: crate::engine::reads::Reads + ?Sized>(j: &mut R, a: &AspectEntry, ch: &Header, c: &CommitId) -> Result<Vec<Request>> {
     let mut ids = Vec::new();
-    for key in [records::aspect_key(records::PURGES, &a.tid, &a.ak), records::purges_named_key(&a.tid, &a.ak, ch.ts, &ch.form.own_source(ch.author, *c))] {
+    for key in [records::aspect_key(records::PURGES, &a.tid, &a.ak), records::purges_named_key(&a.tid, &a.ak, ch.ts, &ch.form.own_source(ch.author(), *c))] {
         if let Some(b) = j.local(&key)? {
             ids.extend(request_ids(&b)?);
         }
@@ -805,7 +805,7 @@ impl Core {
     pub(crate) fn purge_item(&self, c: &CommitId, tid: Tid, ak: Ak) -> Option<PurgeItem> {
         if let Some(m) = self.ix.commits.get(c) {
             let h = &m.header;
-            return Some(PurgeItem::Commit { tid, ak, ts: h.ts, src: h.form.own_source(h.author, *c) });
+            return Some(PurgeItem::Commit { tid, ak, ts: h.ts, src: h.form.own_source(h.author(), *c) });
         }
         let n = self.forgotten_name(c, &tid, &ak)?;
         Some(PurgeItem::Commit { ts: n.ts, src: n.src.clone(), tid, ak })

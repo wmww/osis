@@ -132,7 +132,7 @@ impl State {
         let key = crate::apply::validity::signing_key(self, &m.view);
         let gone = self.ended_on(t);
         let below = on.actors_below_read();
-        let hops = self.perm().path_hops(key, m.header.author, &along, marks, *t).into_iter().flatten();
+        let hops = self.perm().path_hops(key, m.header.author(), &along, marks, *t).into_iter().flatten();
         hops.filter(|h| h.1 == *t).filter_map(|(a, _)| gone.get(&a).and_then(|g| g.1).or(below.get(&a).copied()).map(|p| p.commit)).collect()
     }
 

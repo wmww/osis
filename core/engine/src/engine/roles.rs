@@ -9,6 +9,11 @@ use osis_perm::Side;
 use std::collections::BTreeMap;
 
 impl State {
+    /// Perm over the held set, its reads stamped at the grain each sees.
+    pub(crate) fn perm(&self) -> &super::held::Perms {
+        &self.perm
+    }
+
     pub fn created(&self, tid: &Tid) -> Option<&CreationRecord> {
         self.ix.held.created(tid)
     }
