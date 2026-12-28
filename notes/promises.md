@@ -4,7 +4,7 @@
 A bare name is an issue (issues/<name>.md); the case is described there. "Rule" marks a spec rule that itself limits the promise: an exception until Tess accepts it, and then the promise should say the weaker thing (notes/principles.md, No "limits"). The `[id]` is what a test names (`// promise: <id>`, notes/test-design.md). `python3 tools/promises.py` lists which promises a test shows. Read a promise where the line points.
 
 ## Broken by design, not by a bug
-- [convergence] **Convergence** (spec/overview.md): holds except diverged-while-held (judgements kept after their inputs moved), sync-unbuilt, differential-classes, false-wrap-before-its-key (a reader reads nothing of an entry it took under a false wrap). Design: notes/convergence-design.md. Nodes on different sides of a fork differ (spec-contradictions, 1).
+- [convergence] **Convergence** (spec/overview.md): holds except diverged-while-held (judgements kept after their inputs moved), sync-unbuilt (a reader reads nothing of an entry it took under a false wrap, among others), differential-classes. Design: notes/convergence-design.md. Nodes on different sides of a fork differ (spec-contradictions, 1).
 - [roster] **Who sees the grants** (spec/permissions.md): holds.
 - [blind-store-learns] **What a node keeping data in a blind store learns** (spec/sync.md §2, spec/sync-store.md §2): holds except blind-store-learns-past-promise.
 - [work-proportional] **Work in proportion to change; an idle node does no work per unit** (spec/sync.md §2; notes/principles.md): holds except work-grows-past-change, which lists about thirty places.
@@ -33,8 +33,8 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
-- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, junk-freeze-costs-a-rotation, dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry.
-- [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, junk-freeze-costs-a-rotation.
+- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry.
+- [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, keys-after-the-build (with may-grant they force rotations).
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds.
 - [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except addenda-gaps (a purge by a node later revoked is undone), strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-revoked-write, revoked-key-writes-show-far.
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
@@ -77,11 +77,11 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [transport-blind] **Nothing above the transport depends on how a peer is reached**: holds.
 - [body-leaves-for-a-reason] **A body leaves a reader's store only for a reason every node holding it sees after one exchange** (spec/sync-judgement.md): holds except covered-drop-final.
 - [only-writers-add] **Only a writer adds content at a store; who holds less brings role commits alone, taken on their own signature** (spec/sync-store.md §3, §4): holds except store-serves-by-no-side (in an open fork, one who was revoked).
-- [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, side-judgement-work, local-engine-calls-without-set-aside, stall-rule-reads-one-connection, false-wrap-before-its-key. No total bound is promised (resource-limits).
+- [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, side-judgement-work, local-engine-calls-without-set-aside, stall-rule-reads-one-connection, sync-unbuilt (a false wrap). No total bound is promised (resource-limits).
 - [store-verifies] **A store takes only what verifies, by the grants it holds now** (spec/sync-store.md §4): holds.
 - [lost-message-rereads] **A lost or replayed message costs a re-read, never a wrong view** (spec/sync-streams.md): holds.
 - [own-proof-opens] **A peer is served a thing only by what it proved on this connection** (spec/sync-opens.md): holds.
-- [status-true-now] **Status says only what is true now** (spec/sync-status.md): holds except sync-unbuilt (Status and API), waits-skip-kept-units-carrying, closing-node-not-told.
+- [status-true-now] **Status says only what is true now** (spec/sync-status.md): holds except sync-unbuilt (Status and API), closing-node-not-told.
 
 ## Versioning (spec/versioning.md)
 - [old-data-readable] **Old data stays readable; no migrations**: unknown until a release. Not testable: nothing is old yet (schema-compat-check, conformance vectors).

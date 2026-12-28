@@ -13,7 +13,7 @@
 "epoch, keyset" = { now = "key", find = '(?i)(?<!unix )\bepochs?\b|\bkeysets?\b', in = ["spec/", "spec/", "notes/", "issues/"] }
 "examined again" = { now = "judged again", find = '(?i)\bexamined again\b', in = ["spec/", "spec/", "notes/", "issues/"] }
 "frontier of a lowering" = { now = "its list", find = '\bfrontiers?\b', in = ["spec/", "spec/", "notes/", "issues/"] }
-"group" = { now = "thing; of a commit: its part on a thing", find = '\b[Gg]roups?\b', in = ["spec/", "spec/", "notes/", "issues/"], ok = ["spec/wire.md", "spec/sync-transport.md", "issues/crypto-crates-safety.md"] }
+"group" = { now = "thing; of a commit: its part on a thing", find = '\b[Gg]roups?\b', in = ["spec/", "spec/", "notes/", "issues/"], ok = ["spec/wire.md", "spec/sync-transport.md"] }
 "holder" = { now = "an actor with a role on it, or: whoever holds it", find = '(?i)\bholders?\b(?!-)', in = ["spec/", "notes/", "issues/"], ok = ["notes/promises.md"] }
 "keep at least" = { now = "keep bound", find = '(?i)\bkeep[ -]at[ -]least\b', in = ["spec/", "spec/", "notes/", "issues/"] }
 "kept history" = { now = "accessible history", find = '(?i)\bkept history\b', in = ["spec/", "spec/", "notes/", "issues/"] }

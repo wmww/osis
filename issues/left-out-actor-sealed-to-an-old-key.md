@@ -43,7 +43,7 @@ In the engine's key world, each failing with the part of the rule in brackets un
   - The word of an honest author falls with its role on T.
   - A former writer of M can sign a next key of M itself, for a node that has not heard its revoke, as today. Read, not modelled.
 - **An honest reader** through M waits until this node hears M's new key, or a writer of M is back and a pass has ended.
-- **A hostile writer** of T shuts M's readers out of T by a false name until a writer of M has ended a pass, or an admin of T revokes the liar: that heals it alone, with nobody of M. So it is within the floor (notes/principles.md). It could always leave M without a seal, but any writer of T mends that. New too: each false name can cost M a rotation, and what M reads after it, at most one a pass (compare issues/junk-freeze-costs-a-rotation.md).
+- **A hostile writer** of T shuts M's readers out of T by a false name until a writer of M has ended a pass, or an admin of T revokes the liar: that heals it alone, with nobody of M. So it is within the floor (notes/principles.md). It could always leave M without a seal, but any writer of T mends that. New too: each false name can cost M a rotation, and what M reads after it, at most one a pass (compare issues/keys-after-the-build.md).
 
 ## Rejected
 - **Names told on by each rotation**, instead of parts kept: a false name then stands under honest authors, and revoking the liar heals nothing (`told`, `kept-retold`).

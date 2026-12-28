@@ -3,18 +3,10 @@
 > Priority: low
 > Tags: tess-call, perm
 
-## Question for Tess, when taken up
-Should a key written down be able to take a thing back from its admins? (1) No, as today: it serves after every node is lost, and loses to any admin that revokes it. (2) Yes, with a waiting period, whose length trades protection against a quick takeover for how fast the owner gets the thing back.
+**For Tess, when taken up**: should a key written down be able to take a thing back from its admins? No, as today: it serves after every node is lost, and loses to any admin that revokes it. Or yes, with a waiting period, whose length trades protection against a quick takeover for how fast the owner gets the thing back.
 
-## Why commits alone cannot decide
-The owner's story: node N adds a key, N turns hostile, the owner takes the thing back with the key. The hostile story: N turns hostile, adds a key, takes the thing over with it. The commits are the same, and dates are the writer's word. So whatever rule keeps the owner's key keeps the hostile one.
+**Commits alone cannot decide.** Node N adds a key, N turns hostile, the owner takes the thing back with the key. Or N turns hostile, adds a key, and takes the thing over with it. The commits are the same, and dates are the writer's word. The same holds for a key whose adding a later revoke does not list.
 
-The same holds for a key whose adding a later revoke does not list. Keeping it lets a revoked node backdate one of its own; dropping it undoes an honest owner's.
+**The waiting period.** What differs is that in the owner's story the other admins' nodes saw the key and nobody objected. Adding such a key tells every admin's user; for a time counted from each node's own receipt any admin may cancel; after it the key has full effect there, and only such keys revoke it. At length zero, whoever holds an admin node for a moment wins. At infinity only a key the thing was minted with counts. Nodes differ until all have passed it, which is a fork like any.
 
-## The waiting period
-What differs is that in the owner's story the other admins' nodes saw the key and nobody objected.
-- Adding such a key tells every admin's user. For a time counted from each node's own receipt, any admin may cancel. After that the key has full effect there, and only such keys revoke it.
-- At length zero, whoever holds an admin node for a moment wins. At infinity only a key the thing was minted with counts.
-- It protects against an admin turning hostile after the period, not inside it. Nodes differ until all have passed it, which is a fork like any.
-
-Open: admins are equal, so who may hold a role no admin can revoke; whether a thing minted with a key gives it that standing; what a node that first syncs later counts from; whether a cancel can be contested. Nothing is sealed to a key, so one that takes a thing back reads again only what a reader seals to it.
+Open: who may hold a role no admin can revoke, as admins are equal; what a node that first syncs later counts from; whether a cancel can be contested. Nothing is sealed to a key written down, so it reads again only what a reader seals to it.

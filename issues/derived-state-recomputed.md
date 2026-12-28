@@ -1,33 +1,18 @@
 # Derived values rerun on reads wider than their answer
-> Summary: Values that record what they read (notes/engine.md, Derived values) but read more than decides them, so they rerun on changes that cannot move them: in the engine, sync's read, status, the grants watches, failed addenda and the stub covering.
+> Summary: Values that record what they read (notes/engine.md, Derived values) but read more than decides them, so they rerun on changes that cannot move them: in the engine, sync's read, status, the grants watches, failed addenda.
 > Priority: low
 > Tags: engine, sync, osis, performance, tests
 
-A face of issues/work-grows-past-change.md. The fix is always to narrow the read to what decides the answer, never to settle less often, which only hides the cost. To find a cause: `costs` counts each key that settled to the value it had, by the container that moved (`"{name} unchanged <- {container}"`).
+A face of issues/work-grows-past-change.md. The fix is always to narrow the read to what decides the answer, never to settle less often. To find a cause: `costs` counts each key that settled to the value it had, by the container that moved (`"{name} unchanged <- {container}"`).
 
-## Engine
 - **Aspect state rows are stamped per aspect**, so a join moves every part's replaced-at date there. Better: stamp a date by the positions it read.
 - `body_facts` tries every snapshot ever held of an aspect against each body.
 - **Not memos at all**, derived at each ask: `State::keys_open`, `roster_of`, `readable_by`, `part_body`.
-- **Debug comparisons** cost a few percent of test time (`apply::check_rebuilt` after every changing transaction).
-
-## Sync read judges again with the answer it had
-About a seventh of its judgements when granting. The one cause that grows: `Live::held_blobs` scans every unit naming a blob, so a copy logged under one unit moves the judgement under each. What would hold: a store read of "some unit carrying this body holds an entry of the blob", stamped so that a second such entry moves nothing. Rejected: keeping the answer as a row per commit (it costs more elsewhere).
-
-A commit on many things is one stamp (`index: commits`, `index: blob parts`, its blob's row), so letting go of one of its parts judges it again under every other unit it is on. A revoke of n things made by one commit takes about n/50 steps, each judging n: 200 things let go of at a bound of 20 are 1568 judgements made one a commit, 5388 made by one. What would hold: the parts stamped each alone.
-
-Guards: `read::a_new_unit_judges_nothing_again_under_the_others`, `growth::flat_work`.
-
-## Status counts a source's lack whole
-What a blind store lacks of a unit is counted again over the whole unit whenever an entry moves, whether or not anyone reads status. So a first sync of a large unit costs entries times settles. Only the display uses it. Fix: keep the count from the differences, at the cost of a key per entry, or count when asked.
-
-## Grants watches wake on every role change
-A watch on a thing's grants shows them only to a reader, and a role change elsewhere may give or take that. So it listens to every role change in the process (`watch.rs`, `slots`). Fix: wake on a change of the thing's roles, or of the subscriber's role on it, as `role_on` does.
-
-## A failed addendum is decided again every transaction
-A decision that waits is stamped by its reads. One that failed has none, so `addenda::decide_due` tries it again each time. Fix: let it wait for a change of what it read.
-
-## Pruning removal stamps
-The routine prune of a store table's removal stamps makes judgements run again though nothing they read changed, and checks every reader of an absent row. Fix: bound the stamps by the readers too.
+- **Sync read**: about a seventh of its judgements when granting give the answer it had. `Live::held_blobs` scans every unit naming a blob, so a copy logged under one unit moves the judgement under each. Better: a store read of "some unit carrying this body holds an entry of the blob", stamped so that a second such entry moves nothing.
+- **A commit on many things is one stamp**, so letting go of one of its parts judges it again under every other unit it is on: a revoke of n things made by one commit takes about n/50 steps, each judging n. Better: the parts stamped each alone. Guards: `read::a_new_unit_judges_nothing_again_under_the_others`, `growth::flat_work`.
+- **Status counts a blind store's lack over the whole unit** whenever an entry moves, so a first sync of a large unit costs entries times settles. Only the display uses it: count when asked, or from the differences.
+- **A watch on a thing's grants** listens to every role change in the process (`watch.rs`, `slots`). Better: the thing's roles, or the subscriber's role on it, as `role_on` does.
+- **A failed addendum** has no reads, so `addenda::decide_due` tries it again each transaction.
+- **The routine prune of removal stamps** makes judgements run again, and checks every reader of an absent row. Better: bound the stamps by the readers too.
 
 Not checked since a13a8d32c7.

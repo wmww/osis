@@ -130,7 +130,7 @@ Every shell starts through `render::Start` and hosts the `Started` it returns: t
 The side rail shows exactly when it and a page both fit in the window (`render::rail_needs`). No size or device class exists.
 
 ## Patches
-`libs/kit/patches/` holds patched masonry, masonry_core and masonry_winit, with a `.diff` per topic. Each diff is against the crates.io source with the earlier ones applied, in git log order. Upgrading Masonry means vendoring again and reapplying them. Accessibility on desktop is behind the `accessibility` feature, off by default (issues/app-accessibility-off.md).
+`libs/kit/patches/` holds patched masonry, masonry_core and masonry_winit, with a `.diff` per topic. Each diff is against the crates.io source with the earlier ones applied, in git log order. Upgrading Masonry means vendoring again and reapplying them. Accessibility on desktop is behind the `accessibility` feature, off by default (issues/app-small-faults.md).
 
 ## Running it
 `cargo run -p osis-app -- DIR --demo --theme glass`. DIR is the store, made on first run. `--demo` adds demo data once; `--dial ADDR` dials a node while the app runs and is not stored.

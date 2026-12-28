@@ -3,11 +3,4 @@
 > Priority: low
 > Tags: tess-call, osis
 
-**Today**: `forks()` lists open forks and `choose_side` takes one. A notification says when a fork is found, but it expires and merges with others, so it cannot replace the list.
-
-**Proposed**: the node writes a map from fork to its facts and side on its node root. An app reads it and hears changes as with any value. `forks()`, its types and maybe `choose_side` go.
-
-**For Tess**
-- Every side taken becomes a commit on the node root. Forks are rare, but a revoked admin can sign any number, so the map needs a limit as `forks()` has.
-- If a side is chosen by writing, the role walk reads an aspect as input, which is new. Nobody else holds a role on the node root, so the choice stays this node's.
-- Sync status has the same shape and changes too often to be commits, so the two would be read differently.
+**For Tess**: worth it? `forks()`, its types and maybe `choose_side` go. Against it: every side taken becomes a commit; a revoked admin can sign any number of forks, so the map needs a limit as `forks()` has; and if a side is chosen by writing, the role walk reads an aspect as input, which is new. Sync status has the same shape and changes too often to be commits.

@@ -1,4 +1,4 @@
 # Held ephemeral history holds no targets
-> Summary: References in held history follow one rule, fires included, so a strong in any held body counts under `history_holds_targets`; spec/data-model.md §8 Held history and the engine (`refs::kept::counted`) count durable aspects only, though an ephemeral aspect's current value counts while held. Either count held ephemeral bodies (memory rows, as their bodies are; their settle runs in memory transactions that skip `units::settle`) or give the model's reason.
+> Summary: With `history_holds_targets` a strong in a held old body keeps its target, but only of durable aspects (`refs::kept::counted`, spec/data-model.md §8), though an ephemeral aspect's current value counts while held. Count ephemeral bodies too, or give the model's reason.
 > Priority: low
 > Tags: engine, data-model

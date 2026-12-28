@@ -3,8 +3,5 @@
 > Priority: normal
 > Tags: engine, tests
 
-osis-engine `order::`.
-- **A commit turning unjudgeable** (spec/commits.md §4): a commit held along a path through a thing, then that thing released, so its grants are forgotten. The commit should pend again, and one's own stay held.
+- **A commit turning unjudgeable** (spec/commits.md §4): held along a path through a thing, then that thing released, so its grants are forgotten. The commit should pend again, and one's own stay held.
 - **A bad part outside the closure**: `apply::examine` judges a part bad on arrival, but not while it waits for its thing (`Reason::Outside`). So such a commit applies its header or waits, where a node holding the thing refuses it. Fix: the same early judgement.
-
-Not checked since 54af1e5ed7.

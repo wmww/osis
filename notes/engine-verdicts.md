@@ -38,5 +38,5 @@ Use a stamped map's keys as subjects. Write `judge` over `Judge`, give `agrees` 
 
 ## Still by hand
 - Engine: the drops made by writer paths, which the drop verdict then judges.
-- Sync: a repair the engine refused (issues/verdict-remnants.md), the dial entry (issues/fault-classes.md). Nearly every other sync verdict is an `Effects`.
+- Sync: a repair the engine refused (issues/verdict-remnants.md), the dial entry (issues/core-structure.md, Judgements kept by hand). Nearly every other sync verdict is an `Effects`.
 - Plain things' class should be pulled on demand (issues/plain-class-per-thing.md).

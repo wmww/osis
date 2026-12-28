@@ -3,20 +3,19 @@
 > Priority: normal
 > Tags: engine, crdt, perm, spec, tests, tess-call
 
-The goal (notes/test-scale.md, Scale): without history, repeated writes and making and releasing things grow nothing without bound. Role changes may grow a thing modestly. Replacing writes are flat and tested (osis-sync `growth::*_grow_nothing`).
+The goal (notes/growth.md): without history, repeated writes and making and releasing things grow nothing without bound. Replacing writes are flat and tested (osis-sync `growth::*_grow_nothing`).
 
-## Set and map removals
-Each leaves a tombstone, so making and releasing things grows the account's `holds.0` for good. It is there for an older add arriving late from a node that never saw the removal. With today's merge rules only two of three hold: a removal is final, a node may return after any time, no growth. No cover can drop it, and nobody can know that every reader has seen it.
+**Set and map removals** each leave a tombstone, so making and releasing things grows the account's `holds.0` for good. It is there for an older add arriving late. With today's merge rules only two of three hold: a removal is final, a node may return after any time, no growth.
 
-**For Tess**:
-- **A causal context instead of tombstones**: the state keeps, per source, the counters it has applied, and an element a side lacks is gone if that side's context reaches it. All three hold, and growth is with the sources that ever wrote. But a source today is one run of a node. Either growth per run is fine, or each node gets a durable source whose counters survive a crash, which links its writes across runs. It changes the principle of spec/crdt.md for sets and maps, so the crdt-model comes first.
+**For Tess**: accept it, or one of:
+- **A causal context instead of tombstones**: the state keeps, per source, the counters it has applied, and an element a side lacks is gone if that side's context reaches it. All three hold, and growth is with the sources that ever wrote. A source today is one run of a node: either growth per run is fine, or each node gets a durable source, which links its writes across runs. It changes the principle of spec/crdt.md for sets and maps, so the crdt-model comes first.
 - **A weaker finality**: where history is not kept, tombstones live in a buffer bounded by time or count, and an element removed long ago may come back from a stale node.
 
-## Sequences
-A deleted element leaves a record of a few bytes, since later elements take their place from it (spec/crdt.md §4.2). Tess left this open, low: ending it needs positions that lean on nothing, at a cost in bytes and interleaving, and a goal that allows a few bytes per deleted element would settle it.
+## Sequence dead records
+A deleted element leaves a few bytes, since later elements take their place from it (spec/crdt.md §4.2). Tess left this open, low. Ending it needs positions that lean on nothing, at a cost in bytes and interleaving.
 
 ## Also
-- A purge request stays for good, though one naming deltas by commit reaches nothing once each of them is past its `expires`. Proposed: forget it then, where the node held their headers as it applied (a node without them cannot tell). Not modelled.
+- A purge request stays for good, though one naming deltas by commit reaches nothing once each is past its `expires`. Proposed: forget it then, where the node held their headers as it applied. Not modelled.
 - A lowering's list outlives the commits it names (issues/revoke-list-cost.md).
 - Rows kept per thing ever seen: learned schemas (`d/`), held snapshots (`cv/`). What bounds them is not checked.
 - A commit with one part nothing covers stays whole, and is judged again at every later replace of its other aspects.

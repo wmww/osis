@@ -3,8 +3,4 @@
 > Priority: low
 > Tags: engine
 
-Found by the listener of `check` at a node given a commit's parts apart (engine `history::node`, `listens`, which lets both by, naming this issue; take `bare` out to see them):
-- The pair "commit of two parts + shorter history": a part not yet come read `NotFetched`, and once a shorter setting came it is listed no more.
-- The pair "purge + destroyed": a purged value on a note read `Purged`, and once the note is destroyed it is listed no more.
-
-Cause guessed, not traced: what leaves history is told from the history rows (`retention::leaving`), and a part not held may have none.
+Seen by the listener of `check` where a node gets a commit's parts apart (engine `history::node`, `listens` lets both by, naming this issue; take `bare` out to see them): a part not yet come, then a shorter history; a purged value on a note, then the note destroyed. Guess: what leaves history is told from the history rows (`retention::leaving`), and a part not held may have none.

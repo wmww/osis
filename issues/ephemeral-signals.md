@@ -5,10 +5,8 @@
 
 Asked of Tess in issues/connection-lived-data.md.
 
-**The change**: an ephemeral signal takes the ordinary path for ephemeral data. It follows the thing's retention setting, is listed and replaceable while in memory, and reaches late joiners while a node still holds it. The whole relay-only class goes: `RelayGate`, `MAX_RELAY_BLOB`, the tables of what was delivered and seen, the relay push, and a kind of clash between commits.
+**The change**: an ephemeral signal is held and listed in memory by the thing's setting, and reaches late joiners while a node still holds it. The whole relay-only class goes: `RelayGate`, `MAX_RELAY_BLOB`, the tables of what was delivered and seen, the relay push, a kind of clash between commits.
 
-**What it costs**:
-- Nothing is fire and forget any more. Under the default of no history a fire is refused, as nothing would keep it. A ring or a ping then needs a short time to live, set by an admin, or an ephemeral value, which merges rapid writes into one.
-- It is slower: logged and fetched instead of pushed. Held fires count against a blind store's limit.
+**The cost**: nothing is fire and forget. Under the default of no history a fire is refused, so a ring or a ping needs a short time to live set by an admin, or an ephemeral value. It is logged and fetched instead of pushed, so slower, and counts against a blind store's limit.
 
-Middle way: let a signal with no history reach whoever listens now without being stored.
+Middle way: a signal with no history reaches whoever listens now without being stored.

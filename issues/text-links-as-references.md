@@ -3,8 +3,4 @@
 > Priority: low
 > Tags: engine, data-model
 
-By plain matching, no Markdown: `osis://` and 20 base64url characters, in the current state. It keeps and syncs nothing. A false match costs one backlink. `osis://link/...` must not match. Index rules: notes/engine-refs.md.
-
-- In a text, an edit updates matches from the edited span and 26 characters before it, never the whole text.
-- A match may cross a chunk of a large string.
-- Whether backlinks say that a reference came from text.
+By plain matching, no Markdown: `osis://` and a tid, in the current state; `osis://link/...` must not match. It keeps and syncs nothing, and a false match costs one backlink. Index rules: notes/engine-refs.md. In a text, an edit updates matches near the edited span, never the whole text; a match may cross a chunk of a large string. Open: whether backlinks say that a reference came from text.

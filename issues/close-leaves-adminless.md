@@ -1,8 +1,8 @@
 # A close can leave another thing adminless unasked
-> Summary: Un-making or destroying a thing G that is the last admin of T leaves T adminless with no `leave_adminless`, against notes/permissions.md's principle that a thing goes adminless only by a call that says so.
+> Summary: Un-making or destroying a thing G that is the last admin of T leaves T adminless with no `leave_adminless`, against notes/permissions.md, The last admin.
 > Priority: normal
 > Tags: osis, engine
 
-The last-admin check (notes/api.md, The last admin; `apply::validity::leaves_no_admin`) reads grant writes only. A close of G (spec/permissions.md §1.5 Close: `actor.0` false, or a destruction request) writes no grant on T, yet from it on every grant G holds gives nothing, so T, whose only admin was G, has none. Nobody is asked.
+`apply::validity::leaves_no_admin` reads grant writes only. A close of G (spec/permissions.md §1.5 Close) writes none on T, yet every grant G holds then gives nothing.
 
-Direction: either the check also covers a closing part (the things G is the last admin of, from G's held grants), refused unless the call says it is meant; or the principle is restated to say a close takes its thing's roles with it. The first needs the grants a thing holds, by the thing that has them.
+Direction: the check also covers a closing part, which needs the things G has roles on, from its held grants; or the principle says that a close takes its thing's roles with it.

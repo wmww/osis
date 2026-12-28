@@ -3,13 +3,10 @@
 > Priority: normal
 > Tags: engine, sync, performance, tests
 
-Cause checked by profile. A single make is flat (`minting::*`), and a snapshot of `holds.0` comes every few makes:
-- **Freed links and tree refs** (`freed::settle`, `tree_refs::settle`) walk every page of the old snapshot and of the new.
-- **Judging the new one to cover the old** (`covered_join`) goes in small steps, each decoding again the new snapshot's pages it needs. Direction: cut the steps at pages, or keep the last page decoded.
-- **Weighing and writing** encode the whole state.
+Cause checked by profile. A single make is flat (`minting::*`); a snapshot of `holds.0` comes every few makes. It walks every page of the old and the new for freed links and tree refs, judges the new to cover the old in small steps that each decode its pages again (`covered_join`; cut the steps at pages, or keep the last page decoded), and encodes the whole state.
 
-The lever for all three: a snapshot that links the unchanged pages of the last one. That is a spec change (spec/crdt.md §8 reuses pages for deltas only), and a page can be reused only while the source tables it names stay the same.
+The lever for all: a snapshot that links the unchanged pages of the last one. A spec change (spec/crdt.md §8 reuses pages for deltas only), and a page can be reused only while the source tables it names stay the same.
 
-Tests off or by hand: osis-kit `layout::a_scroll_costs_the_same_at_any_length` (mints 1,100 things, past the gate's limit under load); osis `commits::changes_on_as_many_things`.
+Tests off or by hand: osis-kit `layout::a_scroll_costs_the_same_at_any_length` (mints 1,100 things); osis `commits::changes_on_as_many_things`.
 
 Not checked since 41232d753f.

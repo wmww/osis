@@ -30,7 +30,7 @@ Main has the keys design and permissions units: one read key a thing, actors who
 
 ## Then, in this order
 1. **Cleanup** of what the keys design rewrote (notes/agents/standing-jobs.md), and its rules read once more to cut them: spec/keys.md, spec/commits.md §2, spec/sync-judgement.md §2 (issues/keys-rules-audit.md).
-2. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md, issues/crypto-crates-safety.md): early, as it changes every format and size. Crates, then signatures and tids, then the transport.
+2. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md): early, as it changes every format and size. Crates, then signatures and tids, then the transport.
 3. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then a list naming a snapshot not held (issues/list-naming-a-snapshot-not-held.md).
 4. **Purge and history to vision** (issues/purge-history-expiry.md).
 5. **Snapshots that say too much**: one that keeps a revoked writer's late write (issues/snapshot-keeps-late-revoked-write.md), one that alters another's words (issues/false-copies-loop-covers.md).
@@ -45,7 +45,7 @@ There may still be design work to do with Tess before an alpha, and what comes o
 - **Work in proportion to change**: a node start first (issues/start-cost-grows-with-held.md), then issues/many-things-cost.md and issues/memory-per-commit.md.
 - **Two nodes that cannot dial each other** (issues/p2p-own.md).
 - **Reads never wait on sync** (issues/ui-thread-waits-on-node.md).
-- **Open faults that stand by themselves**: issues/field-rows-too-large.md, issues/waits-skip-kept-units-carrying.md, issues/close-leaves-adminless.md, issues/daemon-pair-join-unanswered.md, issues/diverged-while-held.md, issues/sync-unbuilt.md.
+- **Open faults that stand by themselves**: issues/field-rows-too-large.md, issues/close-leaves-adminless.md, issues/daemon-pair-join-unanswered.md, issues/diverged-while-held.md, issues/sync-unbuilt.md.
 
 Not before alpha: recovery, waking phones, schema templates, slimmer things (notes/thing-cost.md, Open).
 

@@ -1,10 +1,9 @@
 # Many grants on a thing cost every reader
-> Summary: Every reader of a thing takes every seal of each of its rotations, so revoking one of m actors costs the network m squared, and a node joining judges all role commits before it reads the newest page.
+> Summary: Every reader of a thing takes every seal of each rotation, so revoking one of m actors costs the network m squared, and a node joining judges all role commits before it reads the newest page.
 > Priority: low
 > Tags: sync, engine, keys
 
 A face of issues/work-grows-past-change.md. Figures: notes/thing-cost.md.
-
-- **Seals to everyone.** A rotation writes one seal of over 1 KB per reading actor, and a part applies only once all its pages are here. Nesting actors cuts this at each level but the top. Direction, to model first: a node that may not rotate takes only the pages holding its own seals. What writers read of the others' seals (spec/keys.md §4 Due, §6 Left out) decides how far that goes.
-- **Joining.** A joiner fetches and judges the whole role timeline, and the log of every actor on the grants. Count again at n and 10n actors, then cut.
-- **Untested**: that a rotation for thousands of actors stays within `MAX_BLOB`, its part paging as any.
+- **Seals to everyone.** A rotation writes over 1 KB per reading actor. Nesting actors cuts this at each level but the top. Direction, to model first: a node that may not rotate takes only the pages holding its own seals. What writers read of the others' seals (spec/keys.md §4 Due, §6 Left out) decides how far that goes.
+- **Joining** fetches and judges the whole role timeline, and that of every actor on the grants. Count at n and 10n, then cut.
+- **Untested**: that a rotation for thousands of actors stays within `MAX_BLOB`.

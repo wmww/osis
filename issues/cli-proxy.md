@@ -3,15 +3,11 @@
 > Priority: low
 > Tags: api, cli, proto, transport, security
 
-**Not built**
-- **A build without a store** (Tess's decision: a default `store` feature on `osis`). Without it remain the crates up to transport and the port client. `Inner` holds an engine, so the socket client's scratch store goes first, and each method's local arm moves behind the feature.
-- **A client cache**: no need shown. If built, only for values with a live subscription.
-
-**Gaps**
-- **Sharing calls** (`grant`, `leave`, `make_link`, `wait_synced`) are the node's only. They act with the node's authority, so a client's row would use power that is not its own (issues/act-as-several.md).
+- **A build without a store** (Tess: a default `store` feature on `osis`): the crates up to transport and the port client. `Inner` holds an engine, so the socket client's scratch store goes first, and each method's local arm moves behind the feature.
+- **Sharing calls** (`grant`, `leave`, `make_link`, `wait_synced`) are the node's only: they act with its authority (issues/act-as-several.md).
 - **Schemas**: only the node registers them, so a client's write reaches it untyped. Needs schemas per session.
 - **A revoked client's thing stays**, with its secrets.
 - **Stalls**: one worker serves every connection, and a big write holds the engine lock throughout.
-- **No deadline on a call**: the stall timer counts any bytes, so a node that trickles them holds the caller. A deadline must not fail an honest large reply on a slow link.
+- **No deadline on a call**: a node that trickles bytes holds the caller. A deadline must not fail an honest large reply on a slow link.
 
 Not checked since c77e6dc4ed.

@@ -3,7 +3,6 @@
 # (an example or a math name), planned (a design or issue names it before it is built), rejected (a
 # design names what it chose not to build), removed (notes/arbitrary-values.md, Caps that must not come back).
 
-accesskit_android  third-party: accesskit's Android adapter
 ACTION_PROCESS_TEXT  third-party: Android
 OnBackInvokedCallback  third-party: Android
 GLIBC_TUNABLES  third-party: glibc

@@ -3,8 +3,6 @@
 > Priority: normal
 > Tags: osis, transport
 
-Seen by hand: Alice's `serve` (LAN on) stopped with SIGINT; a `status --watch` on her paired node showed `connected 2` and her things `Synced` for 25 s and more, until the end of the watch. With a 20 ms pause before `rt.shutdown_background()` in core/osis/src/net.rs `OwnRuntime::drop`, the peer showed `NotConnected` at once. Before that, a pairing ended with each side waiting out its time.
+Seen by hand with the LAN on: a stopped `serve` went on as connected at its paired node; with a 20 ms pause before `rt.shutdown_background()` (core/osis/src/net.rs, `OwnRuntime::drop`) it was gone at once. Not seen in cli `lifecycle` tests over `quic://127.0.0.1`, so the pause was not kept.
 
-Cause guessed: `shutdown_background` drops quinn's endpoint tasks right after the driver ends, before they send what `close` queued. Not reproduced with the LAN off: cli `lifecycle` tests over `quic://127.0.0.1` passed with and without the pause, so the pause was not kept (no failing test).
-
-Direction: close the transports in the driver before it returns and wait for each endpoint to have sent its close (quinn's endpoint idle wait, bounded), rather than a picked pause. Test over the LAN or with a P2P listener, where it shows.
+Guess: `shutdown_background` drops quinn's endpoint tasks before they send what `close` queued. Direction: the driver closes the transports before it returns and waits, bounded, for each endpoint to have sent its close (quinn's idle wait), rather than a picked pause. Test over the LAN or a P2P listener, where it shows.
