@@ -150,3 +150,19 @@ fn a_grant_without_history_behind_an_actor() {
         w.shut();
     }
 }
+
+// The same where the actor is made after: whoever has write on A from now on mints with F, and writes it
+#[test]
+fn one_without_history_mints_with_an_actor_made_since() {
+    let mut w = World::new(3);
+    w.make(0, "A", "#0", &[1, 2]);
+    w.writes(0, "A", "of A").unwrap();
+    w.grants_anew(0, "A", "#1", Write);
+    w.tell();
+    w.actor(0, "F", "A");
+    w.tell();
+    w.make(1, "d", "F", &[0]);
+    w.writes(1, "d", "one").unwrap();
+    w.tell();
+    w.all_read("d", &[0, 1], "one");
+}

@@ -101,7 +101,11 @@ impl World {
 
     /// Node 0 grants each (on what, to whom, which), and then tells.
     pub fn given(&mut self, all: &[(&str, &str, Role)]) {
-        all.iter().for_each(|(on, to, role)| self.grants(0, on, to, *role));
+        self.given_by(0, all);
+    }
+
+    pub fn given_by(&mut self, by: usize, all: &[(&str, &str, Role)]) {
+        all.iter().for_each(|(on, to, role)| self.grants(by, on, to, *role));
         self.tell();
     }
 
@@ -300,6 +304,11 @@ impl World {
             }
         }
         out
+    }
+
+    /// A store has entry `e` of `u` as `m`: whoever comes to serve it hands that on.
+    pub fn stores(&mut self, u: &Unit, e: Entry, m: osis_engine::sync::Made) {
+        self.sealed.insert((*u, e), m);
     }
 
     /// Node `from` gives node `to` all it holds of `u`, oldest first. Whether any of it was new.

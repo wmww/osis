@@ -28,7 +28,7 @@ fn shared(n: usize, given: &[(&str, Role)]) -> World {
 }
 
 impl World {
-    fn all_read(&mut self, on: &str, nodes: &[usize], v: &str) {
+    pub(crate) fn all_read(&mut self, on: &str, nodes: &[usize], v: &str) {
         for i in nodes {
             assert_eq!(self.reads(*i, on).as_deref(), Some(v), "{on} at node {i}");
         }
@@ -256,7 +256,7 @@ fn role_commits_arriving_in_any_order() {
     for (n, order) in orders.iter().enumerate() {
         let mut w = was.copy();
         w.away = [0, 4].into();
-        let len = if made.len() % 5 == 0 { made.len() - 1 } else { made.len() };
+        let len = if made.len().is_multiple_of(5) { made.len() - 1 } else { made.len() };
         for i in 0..len {
             for node in 1..4 {
                 _ = w.nodes[node].receive(&made[order(i, len)]);

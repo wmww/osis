@@ -373,6 +373,30 @@ fn a_closed_actor_writes_no_more() {
     assert!(w.nodes.iter().all(|p| p.engine.forks_held().is_empty()));
 }
 
+// §8 When: whoever lowers on A replaces at once the keys of the levels that takes, though nobody is up to hear and no pass has ended:
+// node 1, an admin of A lowered to write, grants as F no more, and writes on
+#[test]
+fn a_lowering_behind_an_actor_replaces_its_keys_at_once() {
+    let mut w = account_of(4, Admin);
+    w.away.insert(1);
+    // (what came last came by no pass)
+    let more = w.made_by(1, |w| w.grants(1, "A", "#3", Read));
+    w.hears(0, &more);
+    w.lowers(0, "A", "#1", Write).unwrap();
+    assert_eq!(successions(&w, 0, "F"), 1);
+    w.tell();
+    let late = w.made_by(1, |w| w.grants(1, "T", "#3", Admin));
+    w.away.clear();
+    [0, 2].into_iter().for_each(|i| _ = w.hears_some(i, &late));
+    w.tell();
+    for i in [0, 2] {
+        assert_eq!(w.nodes[i].engine.core.role_now(&w.is("#3"), &w.is("T")), None, "node {i}");
+    }
+    w.writes(1, "T", "as a writer").unwrap();
+    w.tell();
+    w.all_read("T", &[0, 1, 2], "as a writer");
+}
+
 /// The successions of actor `f` that node `i` holds.
 fn successions(w: &World, i: usize, f: &str) -> usize {
     let f = w.is(f);
@@ -438,11 +462,12 @@ fn a_succession_that_names_another_commit() {
     let grants = on(&mut w.nodes[1], &t)[0].id;
     // a lower one that its maker alone has
     let mut has_lower = w.nodes[1].copy().unwrap();
-    let lower_one = has_lower.engine.succeed_naming(f, &[], true).unwrap().unwrap();
+    let id = |b: &[u8]| osis_commit::CommitBlob::decode(b).unwrap().id();
+    let lower_one = id(&has_lower.engine.succeed_naming(f, &[], true).unwrap());
     for (names, lower, taken, waits) in [(vec![], false, true, false), (vec![], true, true, false), (vec![c], false, false, false), (vec![grants], false, false, false), (vec![lower_one], false, false, true), (vec![c], true, false, false)] {
-        let mut by = if names == [lower_one] { has_lower.copy().unwrap() } else { w.nodes[1].copy().unwrap() };
-        let Ok(Some(id)) = by.engine.succeed_naming(f, &names, lower) else { panic!("{names:?}") };
-        let bytes = by.engine.take_forged(&id).unwrap();
+        let mut by = w.nodes[1].copy().unwrap();
+        let bytes = by.engine.succeed_naming(f, &names, lower).unwrap();
+        let id = id(&bytes);
         for i in [0, 2] {
             let mut p = w.nodes[i].copy().unwrap();
             let r = p.engine.ingest(&bytes, Vec::new());

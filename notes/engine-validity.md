@@ -3,6 +3,7 @@
 
 **Principle** (spec/validity.md §1): validity is a function of the held set. An invalid delta changes no value, and a node that held one reads as one that never did. Why revoke works as it does: notes/revoking.md.
 
+- **Hidden** is a third verdict of a part, beside valid and invalid (spec/actors.md §4.3): in no state and no cover, but never dropped for it, as a word may still come. So what a node had stays, whatever becomes of its author's keys.
 - **Re-judging**: a verdict table keyed by held commit (`apply::validity::Table`). The role walk reports the commits whose verdict moved, so a lowering costs nothing per delta it does not reach. Validity never depends on a thing's history setting.
 - **One rebuild**: every flip of validity, drop other than as covered, strip and re-arrival rebuilds the aspect from its held valid bodies (`apply::rebuild`). Nothing is un-merged in place: a register's earlier value comes back only from a body. It reads newest first and stops at the write everything older loses to. Cost: the aspect's history, per flip (issues/long-aspect-cost.md).
 - **Snapshots** are judged like any delta. One is signed with a write key, with an admin key only where it covers what an admin alone may drop, and drops no more than its key's level allows (`retention::purge::grade`). An invalid one gives, dates and covers nothing.

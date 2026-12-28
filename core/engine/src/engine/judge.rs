@@ -299,8 +299,8 @@ impl<'j, 'a> Judge<'j, 'a> {
 
     /// What part `a` of `h` waits for (`apply::part_wait`).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn part_wait(&self, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, record: &dyn Fn(&Tid) -> Option<CreationRecord>, received: osis_base::Time) -> Option<Reason> {
-        crate::apply::part_wait(self.st, h, id, a, record, Some(received))
+    pub(crate) fn part_wait(&self, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, record: &dyn Fn(&Tid) -> Option<CreationRecord>, received: osis_base::Time, sigs: &osis_commit::Sigs) -> Option<Reason> {
+        crate::apply::part_wait(self.st, h, id, a, record, Some(received), sigs)
     }
 
     /// When `id`, held or pending, first came; else now.

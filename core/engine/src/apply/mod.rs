@@ -629,7 +629,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         if skip.contains(&ai) || blob.part(ai).is_none() {
             continue;
         }
-        if let Some(wait) = part_wait(tx.core, &h, id, a, &record, (origin == Origin::Remote).then_some(received)) {
+        if let Some(wait) = part_wait(tx.core, &h, id, a, &record, (origin == Origin::Remote).then_some(received), &blob.sigs) {
             unjudged.insert(ai, wait);
         }
     }
@@ -886,7 +886,7 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
 
 /// What part `a` of commit `h` (ID `id`) waits for, judged from held data alone: what it cannot be
 /// judged without (`thing_wait`), and of a commit `received` from elsewhere its thing entering the node closure and a word for a
-/// replaced key (a node's own commits write only what it holds, by keys it goes by, `check_written`).
+/// replaced key, where it would not speak for it itself (a node's own commits write only what it holds, by keys it goes by, `check_written`).
 /// Read alike by `examine` and the pend verdict (`pend::judge`), so a part waits exactly while
 /// its verdict says so.
 #[allow(clippy::too_many_arguments)]
@@ -897,6 +897,7 @@ pub(crate) fn part_wait(
     a: &osis_commit::AspectEntry,
     record: &dyn Fn(&Tid) -> Option<CreationRecord>,
     received: Option<Time>,
+    sigs: &osis_commit::Sigs,
 ) -> Option<Reason> {
     if let Some(wait) = thing_wait(core, h, a, record) {
         return Some(wait);
@@ -906,7 +907,8 @@ pub(crate) fn part_wait(
     if h.role.is_none() && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
         return Some(Reason::Outside(a.tid));
     }
-    (h.role.is_none() && a.ak.as_str() != osis_commit::retention::CREATED && validity::unauthored(core, h, id, a, received)).then_some(Reason::Unauthored(h.author()))
+    let hidden = h.role.is_none() && a.ak.as_str() != osis_commit::retention::CREATED && validity::unauthored(core, h, id, a, received);
+    (hidden && !crate::flows::vouches::speaks_for(core, h, sigs)).then_some(Reason::Unauthored(h.author()))
 }
 
 /// What role commit `h` lacks to be taken, as the grants a write of which would mend it, its author's on itself for its keys.

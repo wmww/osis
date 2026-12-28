@@ -71,7 +71,7 @@ A lower succession is not asked about where l is admin; where the commit is sign
 
 ### 4.3 What an unauthored one is
 - It is **hidden**: it counts for nothing, as if not held. It is not dropped for that. It counts from when it becomes authored.
-- A node that goes by a succession takes no content commit signed with replaced keys alone, unless with a word that stands for it. A role commit it takes as spec/validity.md §1.9 says, whatever became of the keys.
+- A node that goes by a succession takes no content commit signed with replaced keys alone, unless with a word that stands for it, or where, behind the author, it would speak for it: it acts as the author, and who wrote it is in (§5.4). It counts from its word on. A role commit it takes as spec/validity.md §1.9 says, whatever became of the keys.
 
 ## 5. Words
 ### 5.1 Form

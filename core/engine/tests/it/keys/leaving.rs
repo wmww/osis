@@ -41,7 +41,7 @@ fn a_leave_takes_effect_once_it_is_out() {
         }
         w.tick();
         let pack = w.nodes[1].engine.package(&c).unwrap().unwrap();
-        [0, 2].into_iter().for_each(|i| w.hears(i, &[pack.clone()]));
+        [0, 2].into_iter().for_each(|i| w.hears(i, std::slice::from_ref(&pack)));
         assert!(w.nodes[1].engine.keys_stand(&t).1 > 0);
         w.nodes[1].engine.revoke_done(&c).unwrap();
         w.nodes[1].engine.role_duties().unwrap();

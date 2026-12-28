@@ -145,7 +145,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
         let state = if skip || j.frozen(a) {
             Part::Skip
         } else {
-            let wait = j.part_wait(&h, id, a, &record, received);
+            let wait = j.part_wait(&h, id, a, &record, received, &copy.sigs);
             match (j.purged(&h, id, p.ai) || j.carries_gone(id, p, &h), wait) {
                 (true, w) => Part::Gone(w),
                 (false, Some(r)) => Part::Waits(r),

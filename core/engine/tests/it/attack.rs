@@ -135,7 +135,6 @@ fn commits(w: &World, i: usize) -> usize {
 // a mere writer, was revoked and everybody has heard of the whole succession. With the first write key Mallory makes a lower one,
 // dated back before node 3's text
 #[test]
-#[ignore = "fault: a lower succession by a replaced key, dated back, hides a leaver's text from everybody (spec/actors.md §3.2, §4.2)"]
 fn a_revoked_writer_hides_what_everybody_had() {
     let mut w = account(Write, Write);
     let start = now(&w);
@@ -165,10 +164,19 @@ fn a_revoked_writer_hides_what_everybody_had() {
 // spec/actors.md Properties, Replaced keys give nothing: once everybody has heard of its revoke Mallory shows one succession after
 // another, each made with keys long replaced. Those left write nothing for it, or no more than once
 #[test]
-#[ignore = "fault: each succession by a revoked party makes a vouch on every thing the actor wrote (spec/actors.md §5.4)"]
-fn successions_by_replaced_keys_make_nobody_write() {
+fn lower_successions_by_replaced_keys_make_nobody_write() {
+    make_nobody_write(Write, false);
+}
+
+#[test]
+#[ignore = "fault: each whole succession by a revoked admin makes a vouch on every thing the actor wrote (spec/actors.md §5.4)"]
+fn whole_successions_by_replaced_keys_make_nobody_write() {
+    make_nobody_write(Admin, true);
+}
+
+fn make_nobody_write(level: Role, whole: bool) {
     let mut out = vec![];
-    for (level, whole) in [(Write, false), (Admin, true)] {
+    {
         let mut w = account(level, Write);
         for v in ["one", "two", "three"] {
             w.writes(0, "T", v).unwrap();

@@ -318,9 +318,10 @@ impl Engine {
         self.commit_hostile(m)
     }
 
-    /// Signs a succession of `f` naming `names`, as a hostile writer: a lower one, or a whole one.
+    /// Signs a succession of `f` naming `names`, as a hostile writer: a lower one, or a whole one. The commit, whatever this node makes
+    /// of it.
     #[doc(hidden)]
-    pub fn succeed_naming(&mut self, f: Tid, names: &[CommitId], lower: bool) -> Result<Option<CommitId>> {
+    pub fn succeed_naming(&mut self, f: Tid, names: &[CommitId], lower: bool) -> Result<Vec<u8>> {
         use osis_schema::core_types::{Gives, SUCCESSION, Succession};
         let level = if lower { osis_base::Role::Write } else { osis_base::Role::Admin };
         let by = self.core.signer(&f, level).ok_or(Error::NotActor(f))?;
@@ -331,7 +332,8 @@ impl Engine {
         m.head = Some(osis_commit::RoleHead { basis: names.to_vec(), ..Default::default() });
         m.author(f);
         m.signed(by, level);
-        self.commit_hostile(m)
+        let r = self.commit_hostile(m);
+        self.core.faults.forged.pop_last().map(|x| x.1).ok_or(()).or_else(|()| r.and(Err(Error::Misuse("nothing was signed"))))
     }
 
     /// Names `f`, an actor of `a`, on `x` as if it were one of that one, as a hostile admin of `x` would.
@@ -356,6 +358,7 @@ impl Engine {
         m.set(*t, &osis_schema::core_types::VOUCHES, &self.wall())?;
         m.list(osis_perm::CommitList::new(names.iter().copied()));
         m.against = against.to_vec();
+        m.level = self.core.node_role(t).filter(|r| *r >= osis_base::Role::Write);
         self.commit_hostile(m)
     }
 

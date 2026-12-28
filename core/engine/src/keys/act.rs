@@ -133,12 +133,13 @@ impl State {
         self.ix.opened_under.by().run(crate::engine::thing_run(t), (*t, KeyId([0; 32]))..).take_while(|(k, _)| k.0 == *t).map(|(k, _)| k.1).collect()
     }
 
-    /// The level at which this node is to replace keys of `f`, an actor of `a`, now (spec/actors.md §8 Who): a whole succession where one
-    /// for admin is due and it holds those, else a lower one where one below is.
+    /// The level at which this node is to replace keys of `f`, an actor of `a`, now (spec/actors.md §8 Who): a whole succession where any
+    /// is due and it holds those for admin, else a lower one where one below is.
+    /// Invariant: whoever can makes a whole one, as under it nothing is asked against a lower one that a revoked writer makes after.
     fn replaces(&self, a: &Tid, f: &Tid) -> Option<Role> {
         let due = self.seeds_due(a, f);
         let may = |l: Role| self.signer(f, l).is_some();
-        if due.contains_key(&Role::Admin) && may(Role::Admin) {
+        if !due.is_empty() && may(Role::Admin) {
             return Some(Role::Admin);
         }
         ((due.contains_key(&Role::Write) || due.contains_key(&Role::Read)) && may(Role::Write)).then_some(Role::Write)

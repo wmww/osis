@@ -4,7 +4,9 @@
 **Principle**: what applies is a function of the parts held and everything else held, never of arrival order or which parts came together. Each part is judged alone. What cannot be judged yet waits in one place: the commit's pending copy (notes/pending.md).
 
 - **No part waits for a key**: what a node opened it judges, and whether the key counts decides nothing about the write. But a part opened only by keys of a side this node is not on waits (spec/keys.md §10).
-- **A part waits for the grants of the one path it states.** A grant ordered after the part is no evidence its writer relied on; counting it judged an honest part invalid before its own earlier grant had come.
+- **A part waits for a grant of its author on its thing** ordered before it (`apply::thing_wait`). One ordered after is no evidence its writer relied on; counting it judged an honest part invalid before its own earlier grant had come.
+- **Content waits for its author's keys**: signed with one that the key unit held does not show, for that unit (`Reason::MissingKey`); with replaced ones alone, for a word (`Reason::Unauthored`), but where this node would speak for it itself. A role commit by a key not shown is refused, and wanted again as the keys come; by a replaced one it is taken and hidden.
+- **A succession** waits for the lower ones it names, which its actor's key unit carries. One that names anything else is bad input (`validity::names_successions`).
 - **Junk**: before hashes can be checked, the first copy of each part is kept unchecked, and a copy that proves itself replaces it. So junk sent first never holds a commit back. A part that matches but is bad in itself is dropped alone: only those bytes can ever match there.
 - **An applied commit all of whose held parts become unjudgeable** is forgotten as never received, and pends as if it arrived then.
 - **Writing role commits**: a local commit that breaks a role rule fails before it leaves. A received one breaking only the writer's rules is applied.

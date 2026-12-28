@@ -43,7 +43,7 @@ What an input's own acts leave due is made at once by the revoker; by others aft
 **9. Purging**: `writer` and `admin` as they are; *author* is the commit's actor. The purge author goes from headers, views and facts.
 
 ## Where it stands
-The crate's tests pass but for `counts` (Left, 3). The stories of actors and links (`tests/it/actors.rs`, `links.rs`) run over sealed units and their pages (`common/world.rs`), `waits.rs` over plain commits.
+The stories of actors, links, words and keys (`tests/it/actors.rs`, `links.rs`, `words.rs`, `keys/`) run over sealed units and their pages (`common/world.rs`), `waits.rs` over plain commits. `World::shut` holds every node to the ear (`common/ear.rs`): what opens from its root's key and its links' seeds alone, of every ciphertext made, judged by the test's own script, grants without history, ends of links and sides of a fork among it.
 
 Where things are:
 - `keys/seeds.rs`: what is known of actors (`Hidden`, `HeldSeeds`, `Makers`), whom the node is (`behind`), what it signs as, what is due (`seeds_due`, by level, some only after a pass), opening. `keys/open.rs`: `open_behind` runs it. What `t` hides is asked again by `Duties::open(t)`; `want` alone does nothing for a thing followed already.
@@ -54,13 +54,16 @@ Where things are:
 Rules found while building, which the code states where they stand:
 - An own commit that a succession hides is told to its user only once no word is to come (`flows::vouches::own_now`): a complete pass of the things behind its author, begun after the succession came.
 - A succession, `seeds.0` and `actor.0` are arrivals that a complete pass must follow (`waits::held::keys_arrival`), and others than the revoker replace keys only after one (`Owed::replace`). Else two nodes replace the same keys.
+- A node takes content by replaced keys, with no word yet, where it would speak for it (`vouches::speaks_for`), and says that who wrote it is in only as that commit's author (`vouches::owed`): as another of its actors it would show that the two have somebody in common.
+- That another lacks a seal of a seed is no reason to replace the key (`Behind::dues`, `mine`): who was let in without history does not see those from before.
+- Whoever holds the admin key makes a whole succession, whatever level is due (`State::replaces`).
 - Key parts gone as spent read on as they did (`State::seals_its_grants`): a join's need read alone while they seal its grant.
 - A due rotation is owed unasked where this node holds content of its own never sealed (`State::unsealed`).
 - A side is chosen by making a commit, not by perm being given it again (`Core::update_perm`).
 
 Left:
-1. The old tests of keys: `tests/it/keys.rs` and `keys/*` are on the old types and off in main.rs. `common/ear.rs` is new and small: what each node opens from its root's key alone, of every ciphertext made, judged by the test's script; `World::shut` holds every node to it. It knows no floors (a grant without history), no links and no sides of a fork: a test of these needs it to learn them first. To bring over, by weight: `sides`, a grant without history and a spent key's floor (keys.rs), `retained`, `leaving`, `peers`, `swapped`, `withheld`. Their subject went: *stated*, permissions units, paths.
-2. Stories not written: a word's three writers one by one, hidden then worded at a node that had it after, a second signature stripped or false.
+1. Mutations of what was mended (see the engine's commits since *the stories pass*): that each mend's test fails without it.
+2. What opaque-rules does with a succession dated back by a revoked party on its own node root (`attack.rs`, two ignored).
 3. `told` is padded to 64 KiB, so it goes as a page beside the succession, and who takes a key unit fetches that too before it goes by the new keys. Were it kept under the paging threshold, the commit alone would do.
 
 To check:
@@ -72,14 +75,3 @@ To check:
 
 ## Where the design is silent, or will not do
 1. **Granting to an actor known by its tid** needs its key unit from somebody who holds it: sync asks for it as for a wanted thing.
-
-## Tests (core/engine/tests/it)
-Go, as their subject goes:
-- `keys/stated.rs`, `history/paths.rs` but *a grant gives nothing from before it*, *one who may grant*, *a thing no path reads any more goes*.
-- `keys/open.rs`: what a permissions unit holds, tells or judges, and grants along a thing never made an actor. `keys/withheld.rs` *parts of a permissions unit*, `keys/peers.rs` *a permissions unit tells…*, `waits.rs` *a role commit of a later build…*.
-- `keys/carried.rs`: keys sealed to one that knew an end, keys marking an actor closed. `keys/told.rs`: names of what is below (*who has not heard of an actor's new key* comes back as a seal waiting for the key unit). `keys/seals.rs`: a fork two down, a seal to a key that fails.
-- `keys/links.rs`: a link naming another target, a joiner that goes with K, a link redeemed in a fork of K (comes back as a fork of the target).
-
-Stay, on the new types: `history` else, `values`, `pages`, `faults`, `compaction`, `counts`, `covered`, `refusals`; `keys.rs` with a revoke three actors deep and things that read each other as its core; `sides`, `retained`, `leaving`, `peers`, `swapped`.
-
-New, from `opaque-proto` (bc13c222b9): its `World` changes (nodes that prove their root to their account alone, what is told by whom), *an outsider sees an actor and nobody behind it*, *a node revoked from an account acts as it no more*, its cost table; without its revokes of keys. Beside them: rival successions, a word's three writers, hidden then worded, an actor lost and closed, a second signature stripped or false, two things with roles on each other at rest, the ears given each revoked node's seeds.

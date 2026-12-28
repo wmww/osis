@@ -194,9 +194,7 @@ fn a_join_outlives_its_link_and_its_granters_keys() {
 fn a_link_handed_on_ends_whole() {
     let (mut w, link) = shared_by(|_| ());
     w.follows(2, &link);
-    let seed = osis_crypto::Secret32::from_bytes([8; 32]);
-    let second = ShareLink { seed: seed.clone(), ..link.clone() };
-    let record = ShareLink::actor(&seed).1;
+    let (second, record) = handed_on(&link);
     let (l, l2, t) = (w.is("L"), record.tid(), w.is("t"));
     w.things.insert("L2", l2);
     let g = osis_schema::core_types::Grant { may_grant: true, ..grant(Write) };
@@ -237,4 +235,85 @@ fn a_link_ended_by_two_is_no_fork() {
     assert_eq!([0, 1].map(|i| w.role(i, "t")), [Some(Admin); 2]);
     assert_eq!(w.joined(0, 2), w.joined(1, 2));
     assert!(w.nodes[0].engine.forks_held().is_empty());
+}
+
+// §4 Ending revoke: a link handed on, ended by two nodes of the sharer, each having received another join: neither the link nor what it
+// was handed on to works after, and each joiner stays that one of the two had
+#[test]
+fn a_link_handed_on_and_ended_by_two() {
+    let (mut w, link) = shared_by(|_| ());
+    w.follows(2, &link);
+    w.follows(3, &link);
+    let (second, record) = handed_on(&link);
+    let (l, l2, t) = (w.is("L"), record.tid(), w.is("t"));
+    w.things.insert("L2", l2);
+    let handed = w.made_by(2, |w| {
+        let e = &mut w.nodes[2].engine;
+        let pass = e.open_pass();
+        e.learn_records(vec![record]).unwrap();
+        e.grant_as(l, t, l2, &osis_schema::core_types::Grant { may_grant: true, ..grant(Write) }).unwrap();
+        e.close_pass(pass).unwrap();
+        w.did(2, Act::Role(t, l2, Some(Write)));
+        w.has_link(2, &second);
+    });
+    w.tick();
+    // node 0 hears of the first join and of what it was handed on to, node 1 of the second join alone
+    let unit = on(&mut w.nodes[2], &l2);
+    w.joins(2, &link).unwrap();
+    w.joins(3, &link).unwrap();
+    w.away = [1, 3].into();
+    w.sync(0);
+    w.away = [0, 2].into();
+    w.sync(1);
+    assert!(!handed.is_empty() && !unit.is_empty() || w.nodes[0].engine.grantable(&l2));
+    w.away.clear();
+    w.ends(0, &["L2"]);
+    w.ends(1, &[]);
+    w.tell();
+    for i in [0, 1] {
+        assert_eq!(w.role(i, "t"), Some(Admin), "node {i}");
+        assert!(w.nodes[i].engine.forks_held().is_empty(), "node {i}");
+        assert_eq!([l, l2].map(|a| w.nodes[i].engine.core.role_now(&a, &t)), [None, None], "node {i}");
+        assert_eq!((w.joined(i, 2), w.joined(i, 3)), (w.joined(0, 2), w.joined(0, 3)), "node {i}");
+    }
+    assert_eq!((w.joined(0, 2), w.joined(0, 3)), (Some(Write), Some(Write)), "each had by one of them");
+    for i in [2, 3] {
+        assert!(!w.nodes[i].engine.redeemable(&second) && !w.nodes[i].engine.redeemable(&link), "node {i}");
+    }
+}
+
+// §4: an admin of the target that has no seed revokes the link's actor as any: nobody joins by it after, who had joined and was heard of
+// stays, and the sharer has nothing left to end
+#[test]
+fn a_link_ended_by_one_without_its_seed() {
+    let (mut w, link) = shared_by(|_| ());
+    w.follows(2, &link);
+    w.joins(2, &link).unwrap();
+    w.tell();
+    w.grants(0, "t", "#2", Admin);
+    w.follows(3, &link);
+    assert!(w.nodes[2].engine.held_links().unwrap().is_empty());
+    let late = w.made_by(3, |w| w.joins(3, &link).unwrap());
+    let (l, t) = (w.is("L"), w.is("t"));
+    w.nodes[2].engine.lower(&t, &osis_engine::flows::Lowering { actor: l, new: None, retain: None }).unwrap();
+    let gone = [l, w.is("#3")].into();
+    w.did(2, Act::End(t, gone));
+    w.tick();
+    [0, 2].into_iter().for_each(|i| w.hears(i, &late));
+    w.tell();
+    for i in [0, 1, 2] {
+        assert_eq!((w.joined(i, 2), w.joined(i, 3)), (Some(Admin), None), "node {i}");
+    }
+    assert!((0..4).all(|i| !w.nodes[i].engine.redeemable(&link)));
+    assert_eq!(w.nodes[0].engine.link_end_due(&l).unwrap(), None);
+    w.writes(2, "t", "after").unwrap();
+    w.tell();
+    assert_ne!(w.reads(3, "t").as_deref(), Some("after"));
+    w.shut();
+}
+
+/// Another link of the same target, of a seed whoever held `link` made up, and its actor's record.
+fn handed_on(link: &ShareLink) -> (ShareLink, osis_base::CreationRecord) {
+    let seed = osis_crypto::Secret32::from_bytes([8; 32]);
+    (ShareLink { seed: seed.clone(), ..link.clone() }, ShareLink::actor(&seed).1)
 }
