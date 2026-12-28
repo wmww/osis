@@ -131,7 +131,7 @@ pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTree
 }
 
 /// A part's aspect, author and least place (`Supersedable`).
-type Place = (Tid, Ak, Tid, Vec<osis_crdt::At>);
+type Place = (Tid, Ak, Tid, Vec<osis_crdt::Place>);
 
 crate::engine::group::indexes! {
 /// The held parts of plain memory commits that expire, where a later part finds those it
@@ -165,7 +165,7 @@ impl Supersedable {
 /// Files held part `ai` of plain memory commit `c`, of fragment `f`, under its least place in
 /// `Supersedable` (moved there if filed elsewhere), when it expires: a part that does
 /// not is never superseded. `f`'s places.
-fn index_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &Fragment) -> BTreeSet<Vec<osis_crdt::At>> {
+fn index_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &Fragment) -> BTreeSet<Vec<osis_crdt::Place>> {
     let places = f.places();
     let Some(m) = tx.core.ix.commits.get(c) else { return places };
     let (Some(a), true) = (m.header.aspects.get(ai), m.header.ends(ai).is_some()) else { return places };

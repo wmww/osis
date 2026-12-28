@@ -2,19 +2,21 @@
 //! write of `a` is dead in `a ⊔ b` iff it wins in `a` and not in `a ⊔ b`; retention dates bodies
 //! from that set (spec/history.md §1).
 
-use crate::fragment::Fragment;
+use crate::fragment::{Fragment, Key};
 use crate::seq::SeqContent;
 use crate::stamp::{Dot, Stamp};
 use crate::walk::{Sink, walk};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A step from a position into one inside it. A `Slots` position adds none: its slots are one
-/// position.
+/// One step of a write's position, from the position above it. A `Slots` position adds none: its
+/// slots are one position. (A `paging::Step` enters a fragment, so it names one record.)
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Place {
     Field(u64),
     /// An enum payload, by case.
     Case(u64),
+    /// A map key: below it, each entry carrying it (`touch` alone).
+    Key(Key),
     /// A map entry, by dot alone: its records are one entry (§5.6).
     Entry(Dot),
     /// A set or bag element.

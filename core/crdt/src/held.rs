@@ -420,7 +420,8 @@ fn put_step(out: &mut Vec<u8>, s: &StepOf) {
             out.push(6);
             put_dot(out, d);
         }
-        StepOf::At(Place::In) => out.push(7),
+        // no write's position holds a key (`Winners`)
+        StepOf::At(Place::In | Place::Key(_)) => out.push(7),
     }
 }
 

@@ -11,7 +11,6 @@
 use crate::engine::{Core, Tx};
 use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Ts};
-use osis_crdt::{Pos, Seg};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Approximate bytes the undo indexes hold (`approx`; a map key's value is shared with held
@@ -20,6 +19,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// every held part of its aspect, as with no index; infinity: every aspect checked since the
 /// open stays indexed.
 const TOUCHES_MAX: usize = 16 << 20;
+
+/// A position a part writes (`osis_crdt::touches`).
+type Pos = Vec<osis_crdt::Place>;
 
 /// A part's place in its aspect: `ts`, commit.
 pub(crate) type Place = (Ts, CommitId);
@@ -48,11 +50,11 @@ struct Aspect {
 
 /// What one position entry costs, roughly.
 fn approx(p: &Pos) -> usize {
-    2 * p.len() * std::mem::size_of::<Seg>() + 128
+    2 * p.len() * std::mem::size_of::<osis_crdt::Place>() + 128
 }
 
 /// The entries of `by` at `p` and below it.
-fn below<'a>(by: &'a BTreeMap<Pos, BTreeSet<Place>>, p: &'a [Seg]) -> impl Iterator<Item = (&'a Pos, &'a BTreeSet<Place>)> + 'a {
+fn below<'a>(by: &'a BTreeMap<Pos, BTreeSet<Place>>, p: &'a [osis_crdt::Place]) -> impl Iterator<Item = (&'a Pos, &'a BTreeSet<Place>)> + 'a {
     by.range(p.to_vec()..).take_while(move |(k, _)| k.starts_with(p))
 }
 
@@ -169,12 +171,12 @@ pub(crate) fn candidates(core: &Core, tid: &Tid, ak: &Ak, need: &[Pos]) -> BTree
             out.extend(a.by_pos.get(up).into_iter().flatten().copied());
         }
         // a keyed record: every record of the key, each with its dot's
-        let keyed = p.split_last().and_then(|(_, key)| key.split_last().filter(|(k, _)| matches!(k, Seg::Key(_))).map(|(_, at)| (key, at)));
+        let keyed = p.split_last().and_then(|(_, key)| key.split_last().filter(|(k, _)| matches!(k, osis_crdt::Place::Key(_))).map(|(_, at)| (key, at)));
         match keyed {
             Some((key, at)) => {
                 for (q, s) in below(&a.by_pos, key) {
                     out.extend(s.iter().copied());
-                    if let Some(d @ Seg::Dot(_)) = q.last() {
+                    if let Some(d @ osis_crdt::Place::Entry(_)) = q.last() {
                         let mut r = at.to_vec();
                         r.push(d.clone());
                         out.extend(a.by_pos.get(&r).into_iter().flatten().copied());
@@ -188,7 +190,7 @@ pub(crate) fn candidates(core: &Core, tid: &Tid, ak: &Ak, need: &[Pos]) -> BTree
 }
 
 /// The indexed parts of `(tid, ak)` writing at or below `p`.
-pub(crate) fn inside(core: &Core, tid: &Tid, ak: &Ak, p: &[Seg]) -> BTreeSet<Place> {
+pub(crate) fn inside(core: &Core, tid: &Tid, ak: &Ak, p: &[osis_crdt::Place]) -> BTreeSet<Place> {
     let Some(a) = core.touches.aspects.get(&(*tid, ak.clone())) else { return BTreeSet::new() };
     below(&a.by_pos, p).flat_map(|(_, s)| s.iter().copied()).chain(a.snaps.iter().copied()).collect()
 }

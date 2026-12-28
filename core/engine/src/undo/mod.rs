@@ -117,8 +117,8 @@ fn kept_before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &
     }
     strip(tx.core, &mut b.f);
     // the composites above: struct fields and enum cases down from the root
-    let composite = |s: &osis_crdt::Seg| matches!(s, osis_crdt::Seg::Field(_) | osis_crdt::Seg::Case(_));
-    let above: BTreeSet<&[osis_crdt::Seg]> = need.iter().flat_map(|p| (0..p.len()).filter_map(|i| p.get(..i)).filter(|a| a.iter().all(composite))).collect();
+    let composite = |s: &osis_crdt::Place| matches!(s, osis_crdt::Place::Field(_) | osis_crdt::Place::Case(_));
+    let above: BTreeSet<&[osis_crdt::Place]> = need.iter().flat_map(|p| (0..p.len()).filter_map(|i| p.get(..i)).filter(|a| a.iter().all(composite))).collect();
     for a in above {
         match osis_crdt::present_at(&b.f, a) {
             Some(true) => continue,

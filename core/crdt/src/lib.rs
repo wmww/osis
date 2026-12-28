@@ -79,7 +79,6 @@ mod tests_walk;
 mod tests_winners;
 
 pub use changes::Changes;
-pub use supersede::At;
 pub use winners::{Kind, Place, Winners, Won};
 pub use held::{BUCKET, Body, BodyWrites, Corrupt, Held, MemRows, Row, Rows};
 pub use row_pages::{PageCache, PagedRows};
@@ -88,7 +87,7 @@ pub use codec::{LinkTree, PageAt, TreePlace, decode_delta, decode_snapshot, enco
 pub use error::Error;
 pub use fragment::{BagKind, Bag, CaseWrite, Eid, Elem, Encoding, Entry, Key, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Slots, Struct};
 pub use delta::{DeltaBuilder, out_of_profile};
-pub use touch::{Pos, Seg, present_at, touches};
+pub use touch::{present_at, touches};
 pub use access::value_at;
 pub use ops::{Op, PathOp, PathSeg, Writer, create, diff, diff_values, remove, replace, reset_entries};
 pub use undo::{Undone, restores, tells_before, undo};

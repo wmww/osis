@@ -21,6 +21,15 @@ pub(crate) enum Rec<'a> {
 }
 
 impl Rec<'_> {
+    /// The step from its collection to it, a map record's by its dot alone.
+    pub(crate) fn step(self) -> Place {
+        match self {
+            Rec::Elem(d, _) => Place::Elem(d.clone()),
+            Rec::Entry(id, _) => Place::Entry(id.dot.clone()),
+            Rec::Seq(d, ..) => Place::Item(d.clone()),
+        }
+    }
+
     /// Whether the record holds its creation, so its identity is a write of its creator
     /// (spec/history.md §1, live writes). A tombstone holds only the remover's reset; a record
     /// holding others' writes into it, or a sequence record whose creation a reset pruned, only
@@ -41,6 +50,8 @@ pub(crate) enum Next {
     On,
     /// The record's own writes, but not its content.
     NoContent,
+    /// The next record: neither.
+    Past,
     Stop,
 }
 
@@ -66,7 +77,11 @@ pub(crate) trait Sink {
     fn part(&mut self, _path: &[Place], _read: &dyn Fn() -> bool) -> bool {
         true
     }
-    /// After a record's writes and content, unless the walk stopped.
+    /// A `Slots` position at `path`: `false` skips it.
+    fn slots(&mut self, _path: &[Place]) -> bool {
+        true
+    }
+    /// After a record's writes and content, unless the walk stopped or passed it.
     fn left(&mut self, _r: Rec<'_>) {}
 }
 
@@ -124,6 +139,7 @@ impl<S: Sink> Walk<'_, S> {
     fn frag(&mut self, f: &Fragment) -> bool {
         match f {
             Fragment::Register(r) => self.reg(r),
+            Fragment::Slots(_) if !self.out.slots(&self.path) => false,
             Fragment::Slots(Slots { reg, slots }) => {
                 let chosen = || f.chosen_slot();
                 let reg_read = |r: &Register| matches!(chosen(), crate::state::SlotRef::Reg(x) if std::ptr::eq(x, r));
@@ -145,6 +161,9 @@ impl<S: Sink> Walk<'_, S> {
     fn elems(&mut self, es: &BTreeMap<Dot, Elem>) -> bool {
         for (d, e) in es {
             let next = self.rec(Rec::Elem(d, e));
+            if next == Next::Past {
+                continue;
+            }
             let stop = next == Next::Stop
                 || self.under(Place::Elem(d.clone()), |w| {
                     w.put(Kind::Reset, e.reset.as_ref()) || (next == Next::On && e.frag.as_deref().is_some_and(|f| w.inside(f)))
@@ -161,6 +180,9 @@ impl<S: Sink> Walk<'_, S> {
     fn entries(&mut self, m: &Map) -> bool {
         for (id, e) in &m.entries {
             let next = self.rec(Rec::Entry(id, e));
+            if next == Next::Past {
+                continue;
+            }
             let stop = next == Next::Stop
                 || self.under(Place::Entry(id.dot.clone()), |w| {
                     w.put(Kind::Reset, e.reset.as_ref()) || w.put(Kind::Created, e.created.as_ref()) || (next == Next::On && e.frag.as_deref().is_some_and(|f| w.inside(f)))
@@ -221,6 +243,9 @@ impl<S: Sink> Walk<'_, S> {
 
     fn item(&mut self, text: bool, d: &Dot, e: &SeqElem) -> bool {
         let next = self.rec(Rec::Seq(d, e, text));
+        if next == Next::Past {
+            return false;
+        }
         let stop = next == Next::Stop
             || self.under(Place::Item(d.clone()), |w| {
                 let created = e.created.as_ref().map(|c| &c.0).filter(|c| !S::WINNING || !(text && e.deletes()) || c.dot.src.is_derived());
