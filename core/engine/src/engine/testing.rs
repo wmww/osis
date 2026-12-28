@@ -106,26 +106,6 @@ impl Engine {
         self.core.faults.forged.remove(id)
     }
 
-    /// Every read key and every other roles secret this node opened, of any thing (tests).
-    #[doc(hidden)]
-    pub fn all_secrets_held(&self) -> (Vec<osis_crypto::ReadKey>, Vec<osis_crypto::Secret32>) {
-        let (mut keys, mut roles) = (Vec::new(), Vec::new());
-        for (_, s) in self.core.ix.opened.iter() {
-            match s {
-                crate::keys::Secret::Key(k, _) => keys.push(k.clone()),
-                crate::keys::Secret::Roles(s, _) => roles.push(s.clone()),
-            }
-        }
-        (keys, roles)
-    }
-
-    /// The roles secret of the key this node writes `t` under, by which it seals the path it states
-    /// (tests).
-    #[doc(hidden)]
-    pub fn path_secret(&self, t: &Tid) -> Option<osis_crypto::Secret32> {
-        self.core.write_key(t).map(|k| k.1.roles_secret())
-    }
-
     /// Whether key `k` of `t` is held.
     #[doc(hidden)]
     pub fn opens(&self, t: &Tid, k: &osis_base::KeyId) -> bool {
@@ -247,12 +227,6 @@ impl Engine {
         self.core.thing_keys(t).carries.iter().filter(|x| x.1.contains(k)).map(|x| *x.0).collect()
     }
 
-    /// Whether `actor` has write on `t` in this node's own reading.
-    #[doc(hidden)]
-    pub fn writes_by(&self, t: &Tid, actor: &Tid) -> bool {
-        self.core.role_now(actor, t) >= Some(osis_base::Role::Write)
-    }
-
     /// Everything it keeps of keys that no outsider may have: the actors behind a thing, seeds and inner authors (tests plant and look for it).
     #[doc(hidden)]
     pub fn behind_kept(&self) -> String {
@@ -366,13 +340,6 @@ impl Engine {
     #[doc(hidden)]
     pub fn frozen(&self, t: &Tid) -> BTreeSet<osis_base::KeyId> {
         self.core.thing_keys(t).frozen.iter().copied().collect()
-    }
-
-    /// The latest `ts` this node made or applied: no commit it made or took since is at or before it (tests
-    /// telling what a node had heard when it sent something).
-    #[doc(hidden)]
-    pub fn clock_last(&self) -> osis_base::Ts {
-        self.core.hlc.last()
     }
 
     /// Commits this node made itself among those it holds (tests capping a node's own writes:
@@ -582,12 +549,6 @@ impl Engine {
     #[doc(hidden)]
     pub fn perm_digest(&self, from_scratch: bool) -> String {
         self.core.perm_digest(from_scratch)
-    }
-
-    /// Whether a grant write of commit `c` on `t` applies in the settled walk (tests).
-    #[doc(hidden)]
-    pub fn grant_write_applied(&self, t: &Tid, c: &CommitId) -> bool {
-        self.core.writes_of(c).iter().any(|(w, _)| self.core.perm().on(t).applies(w) == Some(true))
     }
 
     /// The first held commit whose flags differ from what judging it now gives (tests: after an

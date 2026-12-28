@@ -375,6 +375,84 @@ fn a_closed_actor_writes_no_more() {
     assert!(w.nodes.iter().all(|p| p.engine.forks_held().is_empty()));
 }
 
+// §8 When: one that hears of a revoke on A alone replaces nothing before a complete pass, as the revoker's succession is on its way: else
+// there would be two of the same keys
+#[test]
+fn another_replaces_keys_only_after_a_pass() {
+    let mut w = World::new(4);
+    w.make(0, "A", "#0", &[1, 3]);
+    ["#1", "#3"].into_iter().for_each(|n| w.grants(0, "A", n, Admin));
+    w.actor(0, "F", "A");
+    w.make(2, "T", "#2", &[0, 1, 3]);
+    w.tell();
+    w.grants(2, "T", "F", Write);
+    w.tell();
+    let (a, made) = (w.is("A"), w.made_by(0, |w| w.revokes(0, "A", "#3").unwrap()));
+    let revoke: Vec<_> = made.into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().list.is_some() && w.nodes[0].engine.header(&p.id).unwrap().things().contains(&a)).collect();
+    assert_eq!(revoke.len(), 1);
+    w.hears(1, &revoke);
+    assert_eq!((successions(&w, 0, "F"), successions(&w, 1, "F")), (1, 0));
+    w.away.insert(3);
+    w.tell();
+    assert_eq!([0, 1, 2].map(|i| successions(&w, i, "F")), [1; 3]);
+    // the revoker gone before it told of it: then it is for who is left
+    let mut w = w.copy();
+    w.away.insert(0);
+    w.writes(1, "T", "on").unwrap();
+    w.tell();
+    w.all_read("T", &[1, 2], "on");
+}
+
+// §7: a succession carries what made it due. Node 1 takes one from an outsider while its cause, the revoke of node 3, still waits for a
+// commit it names: node 1 adds no seal of the new keys for node 3, whom it still reads as an admin of A
+#[test]
+fn nobody_seals_to_who_a_cause_not_held_yet_took_out() {
+    let mut w = World::new(5);
+    w.make(0, "A", "#0", &[1, 3, 4]);
+    ["#1", "#3"].into_iter().for_each(|n| w.grants(0, "A", n, Admin));
+    w.actor(0, "F", "A");
+    w.make(2, "T", "#2", &[0, 1, 3]);
+    w.tell();
+    w.grants(2, "T", "F", Write);
+    w.tell();
+    let (a, f) = (w.is("A"), w.is("F"));
+    w.grants(0, "A", "#4", Read);
+    let revoke = w.made_by(0, |w| w.revokes(0, "A", "#3").unwrap()).into_iter().find(|p| w.nodes[0].engine.header(&p.id).unwrap().things().contains(&a)).unwrap().id;
+    let s: Vec<_> = on(&mut w.nodes[0], &f).into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().aspects[0].ak.as_str() == "succession.0").collect();
+    assert_eq!(s.len(), 1);
+    let pass = w.nodes[1].engine.open_pass();
+    let said = w.made_by(1, |w| w.hears(1, &s));
+    let e = &w.nodes[1].engine;
+    assert!(e.behind_kept().contains(&format!("({:?}, Part", s[0].id)), "it opened what the succession tells");
+    assert!(!e.holds_commit(&revoke), "its cause waits");
+    assert_eq!(w.nodes[1].engine.core.role_now(&w.is("#3"), &a), Some(Admin));
+    assert!(said.iter().all(|p| s.iter().any(|x| x.id == p.id)), "node 1 wrote {} commits", said.len() - 1);
+    w.nodes[1].engine.close_pass(pass).unwrap();
+    w.away.insert(3);
+    w.tell();
+    let c = w.writes(1, "T", "after").unwrap();
+    w.tell();
+    assert!(!w.opens(3, &c));
+    w.shut();
+}
+
+// spec/validity.md §1.9: a role commit by a key that its author's unit does not show yet is refused, and named among what could be taken
+// once the succession that gives the key comes: whoever asks peers for commits asks for it again
+#[test]
+fn what_was_refused_for_its_authors_keys_is_wanted_again() {
+    let mut w = account_of(4, Admin);
+    w.away = [1, 2].into();
+    w.revokes(0, "A", "#1").unwrap();
+    let f = w.is("F");
+    let s: Vec<_> = on(&mut w.nodes[0], &f).into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().aspects[0].ak.as_str() == "succession.0").collect();
+    let grants = w.made_by(0, |w| w.grants(0, "T", "#3", Read));
+    let p = &mut w.nodes[2];
+    let mut feed = p.engine.could_feed();
+    assert!(matches!(p.engine.ingest(&grants.last().unwrap().bytes, Vec::new()).unwrap(), osis_engine::Ingested::Refused(_, l) if l.contains(&(f, f))));
+    p.receive(&s[0]).unwrap();
+    assert!(feed.added().contains(&(f, f)));
+}
+
 // §8 When: whoever lowers on A replaces at once the keys of the levels that takes, though nobody is up to hear and no pass has ended:
 // node 1, an admin of A lowered to write, grants as F no more, and writes on
 #[test]

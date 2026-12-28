@@ -312,6 +312,38 @@ fn a_link_ended_by_one_without_its_seed() {
     w.shut();
 }
 
+// spec/keys.md §9 What goes: a join by a link of read is its author's to make as it seals its own grant alone. What its seals were goes as
+// spent, and the join stands, opened again too, and for who comes later
+#[test]
+fn a_join_stands_once_its_seals_went() {
+    let (mut w, link) = shared_by(|s| s.role = Read);
+    w.follows(2, &link);
+    let join = w.made_by(2, |w| w.joins(2, &link).unwrap());
+    w.tell();
+    let t = w.is("t");
+    let join = join.iter().find(|p| w.nodes[2].engine.header(&p.id).unwrap().things().contains(&t)).unwrap().id;
+    for v in ["two", "three", "four"] {
+        w.grants(0, "t", "#3", Read);
+        w.tell();
+        w.revokes(0, "t", "#3").unwrap();
+        w.writes(0, "t", v).unwrap();
+        w.tell();
+    }
+    assert!(w.nodes[0].engine.role_commits_dropped() > 0);
+    for i in [0, 1, 2] {
+        w.nodes[i].restart(1).unwrap();
+        assert_eq!(w.joined(i, 2), Some(Read), "node {i}");
+        let e = &w.nodes[i].engine;
+        assert!((0..e.header(&join).unwrap().aspects.len()).all(|ai| e.part_valid(&join, ai) == Some(true)), "node {i}");
+    }
+    w.nodes[3].engine.hold(osis_base::Strong(t)).unwrap();
+    w.grants(0, "t", "#3", Read);
+    w.tell();
+    assert_eq!(w.joined(3, 2), Some(Read));
+    w.all_read("t", &[2, 3], "four");
+    w.shut();
+}
+
 /// Another link of the same target, of a seed whoever held `link` made up, and its actor's record.
 fn handed_on(link: &ShareLink) -> (ShareLink, osis_base::CreationRecord) {
     let seed = osis_crypto::Secret32::from_bytes([8; 32]);
