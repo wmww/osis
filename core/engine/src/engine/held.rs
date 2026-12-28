@@ -395,9 +395,9 @@ pub struct Perms {
     of: Perm,
     /// Its count of changes: equal at a mark and now, nothing changed between.
     changes: u64,
-    /// The things pending (`Perm::pending`), and whether a held role commit is hidden, as last worked out.
+    /// The things pending (`Perm::pending`), and whether a side may read otherwise than the node's own, as last worked out.
     pending: Arc<BTreeSet<Tid>>,
-    hides: bool,
+    sided: bool,
     stamps: PermStamps,
 }
 
@@ -405,7 +405,7 @@ pub struct Perms {
 pub(crate) struct PermMark {
     of: Perm,
     pending: Arc<BTreeSet<Tid>>,
-    hides: bool,
+    sided: bool,
     changes: u64,
 }
 
@@ -476,7 +476,7 @@ impl Perms {
     /// Perm to ask what may be on some side (`osis_perm::Side`); none while its own reading says all.
     pub fn unsettled(&self) -> Option<&Perm> {
         self.stamps.sides.read(&());
-        (self.of.unsettled() || self.hides).then_some(&self.of)
+        self.sided.then_some(&self.of)
     }
     /// The things pending on a fork or a hidden role commit (`Perm::pending`).
     pub fn pending(&self) -> &BTreeSet<Tid> {
@@ -541,14 +541,14 @@ impl Perms {
         }
     }
 
-    /// Works out what is pending again, and whether a role commit is hidden; `moved`: what may be on some side may read otherwise
+    /// Works out what is pending again, and whether there are sides, as the trust moves too; `moved`: what may be on some side may read otherwise
     /// besides.
     fn sides_moved(&mut self, moved: bool) {
-        let (pending, hides) = (Arc::new(self.of.pending()), !self.of.hidden().is_empty());
-        if *pending != *self.pending || hides != self.hides || moved && (self.of.unsettled() || hides) {
+        let (pending, sided) = (Arc::new(self.of.pending()), self.of.unsettled() || !self.of.hidden().is_empty());
+        if *pending != *self.pending || sided != self.sided || moved && sided {
             self.stamps.sides.wrote(&(), true);
         }
-        (self.pending, self.hides) = (pending, hides);
+        (self.pending, self.sided) = (pending, sided);
     }
 
     /// Takes in what moved (`Perm::sync`), `actors` those whose record or successions did.
@@ -576,13 +576,13 @@ impl Perms {
 
     /// A point to put it back to (`restore`): a clone of what it holds.
     pub(crate) fn mark(&self) -> PermMark {
-        PermMark { of: self.of.clone(), pending: self.pending.clone(), hides: self.hides, changes: self.changes }
+        PermMark { of: self.of.clone(), pending: self.pending.clone(), sided: self.sided, changes: self.changes }
     }
     /// Puts back mark `m` (the held set put back beside it, `Held::restore`), inside the `Undoable` stretch the caller ends
     /// undone, which puts back the stamps of the reads it moved since (`PermStamps`).
     pub(crate) fn restore(&mut self, m: PermMark) {
         if m.changes != self.changes {
-            (self.of, self.pending, self.hides, self.changes) = (m.of, m.pending, m.hides, m.changes);
+            (self.of, self.pending, self.sided, self.changes) = (m.of, m.pending, m.sided, m.changes);
         }
     }
 
