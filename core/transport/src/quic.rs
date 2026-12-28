@@ -6,7 +6,7 @@
 use crate::p2p::Sock;
 use crate::{Address, Connection, Error, ListenConfig, Listener, PublicKey, Transport};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{verify_tls13_signature_with_raw_key};
+use rustls::crypto::verify_tls13_signature_with_raw_key;
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, SubjectPublicKeyInfoDer, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::sign::CertifiedKey;
@@ -909,7 +909,8 @@ mod tests {
     }
 
     // spec/sync-transport.md §2: what a handshake settles on is X25519MLKEM768, ChaCha20-Poly1305 and ML-DSA-65 keys;
-    // a side presenting a key it does not hold, or offering a classical exchange only, gets no connection.
+    // whichever suite a dialer puts first; a side presenting a key it does not hold, or knowing classical exchanges
+    // only, dialing or listening, gets no connection.
     #[test]
     fn a_handshake_is_post_quantum_or_none() {
         let (k, me) = keypair(&[1; 32]).unwrap();
@@ -923,13 +924,23 @@ mod tests {
         assert!(shake(client(&dialer), server(&swapped())).is_err(), "a listener without the pinned key's secret");
         assert!(shake(client(&swapped()), server(&me)).is_err(), "a dialer without its key's secret");
         assert!(shake(client(&dialer), server(&keypair(&[3; 32]).unwrap().1)).is_err(), "a listener of another key");
-        // another peer's software, ready for classical exchanges alone
-        let mut p = (*provider()).clone();
-        p.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519, rustls::crypto::aws_lc_rs::kx_group::SECP256R1];
-        let classical = rustls::ClientConfig::builder_with_provider(Arc::new(p)).with_protocol_versions(&[&rustls::version::TLS13]).unwrap();
-        let mut classical = classical.dangerous().with_custom_certificate_verifier(PinnedKey::new(k)).with_client_cert_resolver(Arc::new(rustls::client::AlwaysResolvesClientRawPublicKeys::new(dialer.clone())));
-        classical.alpn_protocols = vec![ALPN.to_vec()];
-        assert!(shake(classical, server(&me)).is_err(), "a classical key exchange");
+        // another peer's software, dialing and listening: the suite settled on, if any
+        let other = |change: fn(&mut rustls::crypto::CryptoProvider)| {
+            let mut p = (*provider()).clone();
+            change(&mut p);
+            let p = Arc::new(p);
+            let c = rustls::ClientConfig::builder_with_provider(p.clone()).with_protocol_versions(&[&rustls::version::TLS13]).unwrap();
+            let mut c = c.dangerous().with_custom_certificate_verifier(PinnedKey::new(k)).with_client_cert_resolver(Arc::new(rustls::client::AlwaysResolvesClientRawPublicKeys::new(dialer.clone())));
+            let s = rustls::ServerConfig::builder_with_provider(p).with_protocol_versions(&[&rustls::version::TLS13]).unwrap();
+            let mut s = s.with_client_cert_verifier(Arc::new(AnyClientKey)).with_cert_resolver(Arc::new(rustls::server::AlwaysResolvesServerRawPublicKeys::new(me.clone())));
+            (c.alpn_protocols, s.alpn_protocols) = (vec![ALPN.to_vec()], vec![ALPN.to_vec()]);
+            [shake(c, server(&me)), shake(client(&dialer), s)].map(|r| r.ok().map(|(c, _)| c.negotiated_cipher_suite().unwrap().suite()))
+        };
+        let chacha = Some(rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256);
+        assert_eq!(other(|p| p.cipher_suites.reverse())[0], chacha, "a dialer that puts AES first");
+        use rustls::crypto::aws_lc_rs::kx_group;
+        assert_eq!(other(|p| p.kx_groups.push(kx_group::X25519)), [chacha; 2], "a classical exchange offered beside");
+        assert_eq!(other(|p| p.kx_groups = vec![kx_group::X25519, kx_group::SECP256R1]), [None; 2], "classical exchanges alone");
     }
 
     // spec/sync-transport.md §2 (no 0-rtt): the serving side issues no session tickets, so a client asking for
