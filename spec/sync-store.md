@@ -46,7 +46,7 @@ A node keeping T in a blind store holds T's role entries and the key units of th
 - A **stamp** vouches for one entry (a blob and its wrap) under one unit. A **delete** names one entry the same way. Each names an actor and is signed by keys of it (spec/wire.md §9): one of level write of each current set its writer holds, as a commit is (spec/actors.md §4.1).
 - **Judged**: a store takes neither unless the unit's thing T, by the grants the store holds now, gives the actor write on some side of any fork. Neither states a time. And
   - a **stamp** is by keys of level write or above, one of them current;
-  - a **delete** is by such a key of each current set, or by one of the keys the entry's stamp is by; and the grant gives write on every side, or is that of the stamp's actor too.
+  - a **delete** is by such a key of each current set, or by one of the keys the entry's stamp is by that is still current; and the grant gives write on every side, or is that of the stamp's actor too.
 
   One whose evidence (spec/validity.md §3) or keys the store lacks is not taken.
 - A stamp is good at every store, and stays good once taken: its entry leaves only by a delete, expiry or caps. A reader keeps the stamp an entry came with, so any node holding a stamped entry may pass it on.

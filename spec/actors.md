@@ -15,7 +15,7 @@
 - **Actor**: a tid whose creation record holds its first **key set**, or **the public** (spec/permissions.md §1.1). It has admin on itself. Nobody else has a role on it, and a grant write on it counts for nothing.
 - **Key set**: one key for each **level**, admin, write and read. The one for write may be that for admin, and the one for read that for write. Each key signs, and is sealed to (spec/crypto.md).
 - A **key** is named by its **ID**, a hash of its public keys. Its **level in a set** is the highest it stands for there.
-- **Key unit**: the creation record and the successions of an actor, in the clear. Whoever knows the tid may sync it. It names no thing and no other actor.
+- **Key unit**: the creation record and the successions of an actor, in the clear. It is no secret to who knows the tid, though a node may refuse to give it (spec/sync-opens.md §4). It names no thing and no other actor.
 
 ## 2. Successions
 A **succession** is a role commit on an actor F, signed with keys of F, that gives new keys in place of some.

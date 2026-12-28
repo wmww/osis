@@ -5,7 +5,7 @@
 
 ## 1. How it goes
 1. **What a node holds** follows from its node root: every thing its strongs reach, as far as the node has a role there (spec/sync-set.md).
-2. **Meeting**: two nodes connect, each proves the key actors it holds, and each reads from the grants it holds what role that gives the other (spec/sync-opens.md).
+2. **Meeting**: two nodes connect, each proves one actor it acts as, and each reads from the grants it holds what that gives the other (spec/sync-opens.md).
 3. **Sharing**: each names what it may give the other and what it wants. What both name they sync, over that one connection (spec/sync-opens.md §4).
 4. **Pulling**: each reads the other's log of what it holds, from where it last stopped, and fetches what it lacks (spec/sync-streams.md).
 5. **Judging**: a node that reads a thing opens what came, checks it and decides itself what to keep (spec/sync-judgement.md). A node that cannot read it checks only that a writer of the thing vouches for it (spec/sync-store.md).
@@ -13,11 +13,11 @@
 7. **Status** says what the nodes connected now have of it (spec/sync-status.md).
 
 ### Words
-- **Address** of a thing X: `kdf("address", tid)` (spec/wire.md §8), the same for X's life. Things are named by it on the wire.
+- **Address** of a thing X: `kdf("address", tid)` (spec/wire.md §8). Things are named by it on the wire.
 - **Unit**: what nodes sync under one name, a thing's address and a kind:
   - a **thing unit**: one thing's data, for the nodes that read it;
   - a **kept unit**: the data of a thing T and of what T's readers reach from it, as one bag, for the nodes that keep T in a blind store (spec/sync-set.md §2 Units);
-  - a **permissions unit**: an actor's grants and public keys, in the open, for anyone (spec/sync-judgement.md §2).
+  - a **key unit**: an actor's creation record and successions, in the open (spec/actors.md §1).
 - **Entry**: a blob held under a unit in a node's store, with the wrap that gives its key and, where it has one, a stamp. To **log** an entry is to write it in the node's own store. A peer **pulls** what it lacks; an entry is **held at** a peer when this node knows it there (spec/sync-judgement.md §4 `known`).
 - **Role entry**: an entry that every node holding its unit can open: the thing's role commits and creation record (spec/sync-store.md §2).
 - **Peer**: a node this node has a connection to. A **source** of unit S: a peer sharing S on a connection up now.
@@ -37,6 +37,6 @@
 ## 3. Holdings
 A node holds thing T by its role on T, read from T's grants (spec/sync-set.md §2):
 - **Read**, at read or above, whether or not it can open T's keys yet. It holds T's thing unit and judges every entry of it by the full rules (spec/sync-judgement.md §3-§5). While it serves a blind store of T it holds T's kept unit too.
-- **Kept in a blind store**, at sync. It holds T's kept unit and judges only T's grants and signatures (spec/sync-judgement.md §6).
+- **Kept in a blind store**, at sync. It holds T's kept unit and judges only T's grants, its actors' keys and signatures (spec/sync-judgement.md §6).
 
 A change between the two never empties the store.

@@ -37,7 +37,7 @@
 - **One actor**: a side never shows a second one on a connection. When its actor's keys change it sends Prove again, which replaces its earlier proof.
 
 ## 3. What a peer is served as
-- **Sides**: X's side and the peer's start as the actors I and J they show, while the proofs stand. Where an actor of each side has a grant of read or above on one thing, that thing's own actors (spec/actors.md §7) join both sides. Nothing else does. Both ends come to the same sides where they hold the same grants.
+- **Sides**: X's side and the peer's start as the actors I and J they show, while the proofs stand. Where an actor of each side has a grant of read or above on one thing, those of that thing's own actors join both sides whose creation record opens to that thing (spec/actors.md §7). Nothing else does: an admin of a thing may name any actor there, and one that is not the thing's would else be lent to whoever shares it. Both ends come to the same sides where they hold the same grants.
 - A side's **role** on thing T is the best that T's grants give an actor of it or the public, by the grants the node holds now, at its own clock. More than read counts as read. A node keeping T in a blind store takes the best over its readings (spec/sync-store.md §3).
 - Sync or above gives T's grants whole and its kept unit; read or above, its thing unit too.
 - A request naming a thing the peer's side has no role on is answered as for a thing not held (but see §6).
@@ -64,7 +64,7 @@ A unit is **shared** on a connection while both sides name it in fitting classes
 - **Source**: a peer sharing a unit, a **reader** source or a **store** source by its class there.
 - **Wanted**: of the unit of a wanted thing the asker pulls and is served the role entries alone. Once they give it a role it names the thing as it then holds it. If they give it none, it wants the thing from that peer again only when its grants change.
 - **Answering**: a key unit shared for no thing that both name as reader or store is served and pulled as any, but nothing waits for that peer: no pass (spec/sync-status.md §1), judgement or fetch another source could answer. It keeps no connection open once read to its end, and no record.
-- **Asked for in vain**: a key unit a peer names, and that is not to be named to it, is answered as one not held. So nobody learns by asking which actors a node deals with.
+- **Asked for in vain**: a key unit a peer names, and that is not to be named to it, is answered as one not held. An actor's keys are no secret to who knows its tid (spec/actors.md §1), but whom a node deals with is.
 - **Statements**: a side states each change of what it names in the step that makes it, before it acts on anything more. The peer answers each page with the units of it that it names too, each with its class; one it leaves out it does not name. A unit whose last statement was not answered is stated as named no more before it is named again, so that a unit is shared anew at both ends or at neither (Positions, §5).
 - **Finding** what two nodes with no record share:
   1. Each side names its wanted things, and the key units of the two actors shown.
