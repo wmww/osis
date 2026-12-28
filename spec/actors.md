@@ -38,7 +38,7 @@ Successions of one kind, whole or lower, that replace the same set are **rivals*
 
 ### 3.3 Which it picks
 Of the rivals that replace a set, a node picks:
-1. **behind F** (§6), only those with a line whose last succession was made by one who is in, where there are any. A **line** goes from a rival through successions, each replacing what the one before gave, to one that nothing replaces;
+1. **behind F** (§6), only those with a line whose last succession was made by one who is in, where there are any. A **line** goes from a rival through successions, each replacing what the one before gave, to one that nothing replaces, and keys that several gave count as made by each of them;
 2. of these, the ones in its trust set, where there are any;
 3. else all.
 
@@ -120,7 +120,7 @@ Commits that it has the same to say of go in one vouch, others in others.
 
   The part is sealed under the newest read key of A that its author held from before the causes. Where there is no cause it is sealed under A's newest read key. Whoever is behind F and takes the succession takes both from it as if they had come on A.
 - A node opens what is sealed to it, in a cause too, whether or not the commit it came in pends: opening decides nothing.
-- **Left out**: a seed of a key k is sealed to no actor G one of whose current keys leads back to a key that k replaced, or that one before it replaced, or to another that comes with k. A key **leads back** to each key that its own seed is sealed to, and to all that these lead back to, by what a node behind them holds. The seal is added once it does not.
+- **Left out**: a seed of a key k is sealed to no actor G one of whose current keys, of whatever level, leads back to a key that k replaced, or that one before it replaced, or to another that comes with k. A key **leads back** to each key that its own seed is sealed to, and to all that these lead back to, by what a node behind them holds. The seal is added once it does not.
 - Whoever holds a seed adds the seals to those that are to have it and lack one, but none of a key that is due (§8), and, while a cause of the succession that gave the key is not held, none to an actor it left out.
 - The seeds of F's earlier read keys stand under A's read key and go with its history (spec/keys.md §7).
 

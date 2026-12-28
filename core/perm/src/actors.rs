@@ -671,7 +671,10 @@ impl Actors {
         for u in self.units.values().filter(|u| u.sets.len() > 2) {
             for l in u.sets.iter().flat_map(|s| [&s.whole, &s.low]).filter(|l| l.len() > 1) {
                 let last = |x: Ix| -> Option<Vec<(Role, Maker)>> {
-                    u.ends(x).into_iter().map(|e| {
+                    // (keys given twice are whoever's of those that gave them)
+                    let same = |e: Ix| (0..u.sets.len()).filter(move |&y| get(&u.sets, y).and_then(|s| s.keys) == get(&u.sets, e).and_then(|s| s.keys));
+                    let all: BTreeSet<Ix> = u.ends(x).into_iter().flat_map(same).collect();
+                    all.into_iter().map(|e| {
                         let s = get(&u.sets, e)?;
                         Some((if s.lower { Role::Write } else { Role::Admin }, self.held.get(&s.by?)?.maker.clone()?))
                     }).collect()

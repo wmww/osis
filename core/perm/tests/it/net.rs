@@ -54,6 +54,7 @@ struct Rec {
     level: Role,
     seals: Vec<Seal>,
     causes: Vec<usize>,
+    gives_way: bool,
     /// Its number among the texts people wrote.
     text: Option<usize>,
 }
@@ -162,7 +163,7 @@ impl Net {
             let seals = grants.iter().flat_map(|&(w, r)| LEVELS.into_iter().filter(move |&l| *has && r >= l).map(move |l| (w, l))).map(|(w, l)| Seal { key: at(&first(n), l).unwrap(), to: who(w), level: l, by: [of(w, l)].into() }).collect();
             let id = cid(net.all.len());
             let c = Commit { id, ts: ms(1), received: 1, author: mint, signed: vec![by], word: None, parts };
-            net.all.push(Rec { body: Body::On(c), on: thing(n), who: usize::MAX, maker: None, level: Role::Admin, seals, causes: vec![], text: None });
+            net.all.push(Rec { gives_way: false, body: Body::On(c), on: thing(n), who: usize::MAX, maker: None, level: Role::Admin, seals, causes: vec![], text: None });
         }
         for p in 0..plan.people {
             let mine = (0..net.all.len()).filter(|&i| net.nodes[p].scope.contains(&net.all[i].on)).collect();
@@ -326,7 +327,7 @@ impl Net {
     fn write_by(&mut self, p: usize, x: Tid, l: Role, (author, signed, maker): (Tid, Vec<ActorKeyId>, Option<Maker>), of: impl FnOnce(Commit) -> Commit) -> usize {
         self.now += 1;
         let c = of(Commit { id: cid(self.all.len()), ts: ms(self.now), received: self.now, author, signed, word: None, parts: vec![] });
-        self.push(p, Rec { body: Body::On(c), on: x, who: p, maker, level: l, seals: vec![], causes: vec![], text: None })
+        self.push(p, Rec { gives_way: false, body: Body::On(c), on: x, who: p, maker, level: l, seals: vec![], causes: vec![], text: None })
     }
 
     // ---- what a node does by itself ----
@@ -364,8 +365,9 @@ impl Net {
     }
 
     /// Whether a current key of `f` leads back, by the seals `p` holds, to a key `old` holds.
-    fn leads(&self, p: usize, f: &Tid, l: Role, old: &BTreeSet<ActorKeyId>) -> bool {
-        let (mut seen, mut todo) = (BTreeSet::new(), self.current(p, f, l).into_iter().collect::<Vec<_>>());
+    fn leads(&self, p: usize, f: &Tid, old: &BTreeSet<ActorKeyId>) -> bool {
+        // (of any level: a whole succession replaces them all)
+        let (mut seen, mut todo) = (BTreeSet::new(), LEVELS.iter().flat_map(|&l| self.current(p, f, l)).collect::<Vec<_>>());
         while let Some(k) = todo.pop() {
             if old.contains(&k) {
                 return true;
@@ -413,7 +415,7 @@ impl Net {
     fn left(&self, p: usize, x: &Tid, f: &Tid, l: Role) -> bool {
         let lev = self.levels(p);
         let old = self.old(p, f);
-        self.roles(p, x).iter().filter(|(h, r)| **r >= l && lev.get(h) >= Some(&l)).all(|(h, _)| self.rules.left_out && self.leads(p, h, l, &old))
+        self.roles(p, x).iter().filter(|(h, r)| **r >= l && lev.get(h) >= Some(&l)).all(|(h, _)| self.rules.left_out && self.leads(p, h, &old))
     }
 
     /// `p` replaces the keys of one actor that are due. Whether it did.
@@ -455,7 +457,7 @@ impl Net {
         let causes = self.nodes[p].held.keys().copied().filter(|&i| self.all[i].on == x && matches!(self.all[i].body, Body::On(_))).collect();
         let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed, gives: Gives::Keys(keys), maker: None };
         let maker = Some(Maker { thing: x, actor: way.0, signed: way.1, inner: way.2.map(Box::new) });
-        self.push(p, Rec { body: Body::Next(s), on: x, who: p, maker, level: l, seals, causes, text: None });
+        self.push(p, Rec { gives_way: false, body: Body::Next(s), on: x, who: p, maker, level: l, seals, causes, text: None });
         let n = &mut self.nodes[p];
         n.opened.extend(keys.admin.into_iter().chain([keys.write, keys.read]));
         true
@@ -468,7 +470,7 @@ impl Net {
             for l in LEVELS.into_iter().filter(|&l| r >= l) {
                 let Some(k) = at(keys, l) else { continue };
                 let by: BTreeSet<ActorKeyId> = self.nodes[p].perm.actors().current(&h, l, false).iter().filter_map(|k| at(k, l)).collect();
-                if !by.is_empty() && !(self.rules.left_out && self.leads(p, &h, l, old)) {
+                if !by.is_empty() && !(self.rules.left_out && self.leads(p, &h, old)) {
                     out.push(Seal { key: k, to: h, level: l, by });
                 }
             }
@@ -497,7 +499,7 @@ impl Net {
             }
             if !add.is_empty() {
                 self.now += 1;
-                self.push(p, Rec { body: Body::Seals, on: x, who: p, maker: None, level: Role::Read, seals: add, causes: vec![], text: None });
+                self.push(p, Rec { gives_way: false, body: Body::Seals, on: x, who: p, maker: None, level: Role::Read, seals: add, causes: vec![], text: None });
                 return true;
             }
         }
@@ -515,7 +517,7 @@ impl Net {
             let Body::Next(s) = &r.body else { continue };
             let Gives::Keys(k) = s.gives else { continue };
             let l = if k.admin.is_some() { Role::Admin } else { Role::Write };
-            if r.who != p || r.maker.is_none() || lev.get(&r.on) >= Some(&l) || !n.perm.actors().current(&s.actor, l, true).contains(&k) {
+            if r.who != p || r.gives_way || lev.get(&r.on) >= Some(&l) || !n.perm.actors().current(&s.actor, l, true).contains(&k) {
                 continue;
             }
             let by: Vec<Keys> = n.perm.actors().current(&s.actor, l, false);
@@ -527,7 +529,8 @@ impl Net {
             let gives = Gives::Keys(if l == Role::Admin { *to } else { Keys { admin: None, ..*to } });
             self.now += 1;
             let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed: vec![own], gives, maker: None };
-            self.push(p, Rec { body: Body::Next(s), on: x, who: p, maker: None, level: l, seals: vec![], causes: vec![], text: None });
+            let maker = Some(Maker { thing: x, actor: person(p), signed: vec![key(1000 * (1 + p as u32))], inner: None });
+            self.push(p, Rec { gives_way: true, body: Body::Next(s), on: x, who: p, maker, level: l, seals: vec![], causes: vec![], text: None });
             return true;
         }
         false
@@ -667,7 +670,7 @@ impl Net {
             let keys = Keys { admin: top.map(|_| new()), write: new(), read: new() };
             self.nodes[p].opened.extend(keys.admin.into_iter().chain([keys.write, keys.read]));
             let s = Succession { id, actor: f, ts, received: self.now, signed: vec![top.unwrap_or(k.write)], gives: Gives::Keys(keys), maker: None };
-            self.all.push(Rec { body: Body::Next(s), on: thing(n), who: p, maker, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![], text: None });
+            self.all.push(Rec { gives_way: false, body: Body::Next(s), on: thing(n), who: p, maker, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![], text: None });
         } else {
             let n = rng.below(self.plan.things.len());
             let x = thing(n);
@@ -683,7 +686,7 @@ impl Net {
             // now and then with words for its friends' made-up acts, against whatever took them
             let word = (rng.below(3) == 0).then(|| osis_perm::Word { on: x, names: some(rng), against: (0..self.all.len()).filter(|&i| matches!(self.all[i].body, Body::Next(_)) || self.all[i].on == x).map(cid).collect() });
             let c = Commit { id, ts, received: self.now, author: f, signed: vec![top.unwrap_or(k.write)], word, parts: vec![Part { on: x, kind }] };
-            self.all.push(Rec { body: Body::On(c), on: x, who: p, maker, level, seals: vec![], causes: vec![], text: None });
+            self.all.push(Rec { gives_way: false, body: Body::On(c), on: x, who: p, maker, level, seals: vec![], causes: vec![], text: None });
         }
         let i = self.all.len() - 1;
         if matches!(self.all[i].body, Body::Next(_)) || self.nodes[to].scope.contains(&self.all[i].on) {

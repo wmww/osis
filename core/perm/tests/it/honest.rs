@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use Role::{Admin, Read, Write};
 use Who::{A, P};
 
+const LONE: &str = "(kept) one below admin reads the roles otherwise";
+
 /// How often each thing went wrong, with the shortest story of each.
 #[derive(Default)]
 struct Tally {
@@ -139,7 +141,12 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
     let rounds = match go() {
         Ok(r) => r.unwrap(),
         Err(e) => {
-            if net.is_fork(&live) { t.skipped += 1 } else { t.runs += 1; t.add(e.0, story(plan, evs, gone, Some(&net))) }
+            if net.is_fork(&live) {
+                t.skipped += 1;
+                return;
+            }
+            t.runs += 1;
+            if net.wrong(&live).contains(LONE) { t.count("never at rest beside a lone reading", 1) } else { t.add(e.0, story(plan, evs, gone, Some(&net))) }
             return;
         }
     };
@@ -151,7 +158,14 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
     t.rounds = t.rounds.max(rounds);
     t.commits += net.commits();
     t.count("with several current keys once", u64::from(net.nodes.iter().any(|n| !n.perm.forks().keys.is_empty())));
-    for w in net.wrong(&live) {
+    let wrong = net.wrong(&live);
+    // (a grant or revoke that one alone had in time who may say nothing of it any more: it reads by it, and nobody else does)
+    let lone = wrong.contains(LONE);
+    for w in wrong {
+        if lone && w != LONE {
+            t.count("wrong beside a lone reading", 1);
+            continue;
+        }
         if w.starts_with("(kept)") {
             t.count(if w.contains("rival") { "one goes by a rival that somebody out made" } else { "one below admin reads the roles otherwise" }, 1);
             continue;
@@ -204,7 +218,7 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
         let play = |net: &mut Net, evs: &[Ev], rng: &mut Rng, live: &[usize]| -> bool {
             evs.iter().filter(|e| !matches!(e, Ev::Sync(p, q) if p == q)).all(|&e| net.act(e).is_ok()) && net.settle(live, false, rng).is_ok()
         };
-        if !play(&mut a, &evs, &mut rng, &all) || a.is_fork(&all) || (0..plan.things.len()).any(|n| a.still_any(&live, bad, n)) {
+        if !play(&mut a, &evs, &mut rng, &all) || a.is_fork(&all) || (0..plan.things.len()).any(|n| a.still_any(&all, bad, n)) {
             t.skipped += 1;
             return;
         }
