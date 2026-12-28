@@ -801,6 +801,7 @@ fn redeem_round(w: &mut World) {
     w.run();
     assert_eq!(w.redeem(1, &link), osis_sync::types::Waiting::Done, "redeemed");
     play(w, &[Write(0, 0), Run]);
+    w.expect_lost(1);
     w.write(0, |e| {
         e.end_link(&link.k)?;
         e.lower(&t, &Lowering { actor: link.k.into(), new: None, retain: None })
@@ -849,7 +850,6 @@ fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
 // rounds alone (`grant_rounds(true, false)`), read's work per round does not grow with the rounds
 // played (`flat_work`).
 #[test]
-#[ignore = "issues/many-units-cost.md"]
 fn granting_costs_read_what_the_grant_changed() {
     let (_, work) = grant_rounds(true, false);
     flat_work(&work, "held", &[0, 1, 2]);
@@ -879,7 +879,6 @@ fn a_declined_grant_returns_storage_to_a_fresh_worlds() {
 // keep and tombstones have passed, at 1 round (the redeem alone) and 10 (the
 // redeem and nine grants).
 #[test]
-#[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn granted_and_redeemed_things_return_storage_to_a_fresh_worlds() {
     grants_as_fresh(true, true, 4);
 }
@@ -902,7 +901,6 @@ fn two_as_fresh(mut w: World, removals: usize, what: &str) {
 // writes thing 0, replaces the write and purges it; node 1's account reads it and holds it; then
 // both let it go: each node as a fresh world's, the purge request gone with its thing.
 #[test]
-#[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
@@ -924,7 +922,6 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
 // accounts each admin of thing 0, each remove the other's account while apart, then meet and
 // both let it go: each node as a fresh world's, whichever side it is on.
 #[test]
-#[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
@@ -943,12 +940,12 @@ fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
 // retain, so node 1 keeps a copy; both let it go and node 1 erases its copy: each node as a
 // fresh world's.
 #[test]
-#[ignore = "issues/told-grantee-storage.md: the erased copy's thing stays held"]
 fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
     play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let a1 = w.node(1).account.unwrap();
+    w.expect_lost(1);
     w.write(0, |e| e.lower(&t, &Lowering { actor: a1.into(), new: None, retain: Some(true) })).unwrap();
     w.run();
     assert_eq!(w.engine(1).kept_copies(), vec![t], "node 1 keeps a copy");
@@ -964,7 +961,6 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
 // which node 1's account reads and holds; thing 0 lets U go: at node 1 no row names U while
 // thing 0's unit stays; then both let thing 0 go, each node as a fresh world's.
 #[test]
-#[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn a_thing_leaving_goes_while_its_mint_admins_unit_stays() {
     let mut w = world_of(0, 2, 2);
     play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run]);

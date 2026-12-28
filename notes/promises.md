@@ -15,7 +15,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [strong-ref] **A strong reference syncs its target and keeps it from collection**: holds except sync-only-reference, ephemeral-history-holds-nothing, refs-large-value-depth-room.
 - [weak-ref] **A weak reference pulls nothing and holds nothing**: holds.
 - [closure-synced] **The node root's closure is what a node stores and syncs** (spec/sync-set.md): holds.
-- [closure-collected] **A thing out of the closure is collected**: holds except told-grantee-storage (rows left), zero-growth (a tombstone each). Syncing a thing again after its release is untested (sync-tests-owed).
+- [closure-collected] **A thing out of the closure is collected**: holds except zero-growth (a tombstone each). Syncing a thing again after its release is untested (sync-tests-owed).
 - [unknown-schemas] **Unknown schemas and wrong types are not refused at sync**: holds.
 - [any-holders] **A thing may have any number of actors: things, keys, the public**: holds; a rotation for many thousands is unchecked (actor-key-churn).
 - [roles-nest] **Roles nest; sync receives without decrypting**: holds.
@@ -92,7 +92,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-revoked-write, changed-turns-on-compaction), reach-page-linked-twice, list-naming-a-snapshot-not-held.
 - [no-designated-node] **No designated node**: holds; a seal one reader lacks waits for a writer (keys-after-the-build).
 - [history-verified] **History is verified or absent**: holds except history-less-grant. Untested: that a forged version is listed nowhere as valid.
-- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, told-grantee-storage, keep-alive-never-sheds, superseded-entries-at-blind-stores.
+- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, keep-alive-never-sheds, superseded-entries-at-blind-stores.
 - [forks-permanent] **No rule waits for nodes to agree on a fork**: holds.
 - [options-keep-property] **Options keep their property**: holds except covered-drop-final (a late purge beside purge on replace; rule: spec/history.md §5), strip-behind-a-gap, history-of-a-half-replaced-delta.
 - [app-engages-any-state] **An app never crashes on or refuses a state osis allows**: holds except app-revoked-node, field-rows-too-large. Untested but for aspects of a wrong shape.
