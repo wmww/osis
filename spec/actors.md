@@ -82,7 +82,7 @@ A **word** is what a role commit W on T says for a commit c on T, against a lowe
 - **Against a lowering**: spec/validity.md §1.7.
 - **Against a succession of F**, for a commit c of F, at level l, where W is itself authored at l, and
   - W is by F too; or
-  - W's author had the role l on T just before W, by a grant that stands, and no lowering since struck that, but one against which a word for c stands. For a grant write or a vouch the role is admin, whatever l is. For a self-revoke, and for a purge that W's author could not make, this is not enough.
+  - W's author had the role l on T just before W, by a grant that stands, and no lowering since struck that, but one against which a word for c stands. For a grant write, a vouch or a purge the role is admin, whatever l is. For a self-revoke this is not enough.
 - **No word holds itself up**: what stands by words is the least set for which these rules hold.
 
 ### 5.3 Hidden role commits
@@ -109,13 +109,18 @@ After each batch, and before it replaces any keys, a node writes one vouch on T 
 - **Several**: admins may do so apart. A then has each of these actors, and all below holds for each.
 - **Seeds**: every key of F has a seed. It stands on A, sealed to each actor with the role of its level or above on A, to that one's current keys of the same level, all together.
 - Whoever opens a seed checks it against F's key unit. One that does not give a key of F is read as absent.
-- Whoever holds a seed adds the seals that A's grants ask for and lack, but none of a key that is due (§8).
+- **With the succession**: a succession of F carries one more part, sealed and padded, that only those behind F open. It holds
+  - the new seeds, each sealed to every actor that is to have it, as they stand on A; and
+  - its **causes**: the role commits on A that made it due, whole.
+
+  The part is sealed under the newest read key of A that its author held from before the causes. Whoever is behind F and takes the succession takes both from it as if they had come on A.
+- Whoever holds a seed adds the seals that A's grants ask for and lack, but none of a key that is due (§8), and, while a cause of the succession that gave the key is not held, none to an actor it left out.
 - The seeds of F's earlier read keys stand under A's read key and go with its history (spec/keys.md §7).
 
 ## 8. Replacing keys
 - **Due**: a current key of F is due, at a node behind F, where
   - its seed is sealed, on A, to a key that is not current, or to an actor without the role of its level there;
-  - who made it is not in (§6);
+  - who made it is not in (§6), unless it is of the first set;
   - an actor with the role of its level on A cannot have its seed from A;
   - or one of a higher level is due.
 
