@@ -131,12 +131,12 @@ fn silent_peers_close_at_the_tick() {
 // pings and go quiet: no deadline left, a handful of deliveries.
 #[test]
 fn a_connection_goes_quiet() {
-    let mut w = bare_pair();
-    let to = w.address(1);
-    w.apply_as(0, vec![Out::Dial(ConnId(1), to)]);
+    let mut w = crate::harness::contacts();
     let before = w.deliveries;
     w.trace = true;
+    w.cut(0, 1);
     w.run();
-    assert!(!w.seen.iter().any(|s| matches!(s, Seen::Closed { .. })), "a deadline closed it: {:?}", w.seen);
+    assert_eq!(w.links_up().len(), 1);
+    assert_eq!(w.seen.iter().filter(|s| matches!(s, Seen::Closed { .. })).count(), 2, "but for the cut, a deadline closed it: {:?}", w.seen);
     assert!(w.deliveries - before < 40, "{} deliveries", w.deliveries - before);
 }

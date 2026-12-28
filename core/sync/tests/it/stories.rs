@@ -182,6 +182,8 @@ fn a_blind_store_carries_a_revoke_and_what_is_vouched_for_after() {
 fn a_node_back_after_several_successions_acts_again() {
     for from in [0, 3] {
         let mut w = World::new(0);
+        // three nodes stay off for hours, dialed on
+        w.cap = crate::harness::WIDE_CAP;
         account(&mut w);
         let (x, o) = (w.pair(0), w.add_node());
         let y = w.pair(0);

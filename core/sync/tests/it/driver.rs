@@ -84,6 +84,11 @@ fn a_configured_name_is_looked_for_at_its_address() {
     let f = w.node(1).account.unwrap().actor;
     let name = w.engine(1).names().into_iter().find(|x| x.0 == f).unwrap().1;
     assert_eq!(w.node(0).node.shown_by(&name), Some(f));
+    // and after a restart, that one away
+    w.power_off(1);
+    w.power_off(0);
+    w.power_on(0);
+    assert_eq!(w.node(0).node.shown_by(&name), Some(f), "by the record");
 }
 
 // spec/sync-opens.md §1 (Redial: a quiet peer at once after a link or locator it starts

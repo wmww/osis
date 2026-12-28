@@ -584,9 +584,9 @@ impl Opens {
         out.into_iter().filter(|a| !on.contains(a)).map(Some).collect()
     }
 
-    /// The actor found at `name`, where this node dialed it and a proof of it stood.
+    /// The actor that goes by `name`: found there, or, before this start, by the record kept of it.
     pub fn found_by(&self, name: &Name) -> Option<Tid> {
-        self.met.get(name).copied()
+        self.met.get(name).copied().or_else(|| self.records.values().filter_map(|r| r.of).find(|of| of.2 == *name).map(|of| of.1))
     }
 
     /// Whom this node showed on `conn`, and the name its peer goes by.

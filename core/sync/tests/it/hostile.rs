@@ -31,10 +31,9 @@ fn a_store_refuses_the_stamp_of_one_revoked() {
         hold(&mut w, i, x);
     }
     w.run();
-    // each meets every other once it holds what they share
-    for (i, j) in (0..4).flat_map(|i| (0..4).map(move |j| (i, j))).filter(|(i, j)| i != j) {
-        w.discover(i, j);
-    }
+    // Carol finds Dan by his profile: neither writes T, so its dial list names neither
+    let l = w.make_link(3, w.node(3).account.unwrap().profile, Role::Read);
+    w.redeem(2, &l);
     w.run();
     for (i, j) in [(0, 2), (0, 3), (1, 3), (2, 3)] {
         w.partition(i, j);
