@@ -68,11 +68,11 @@ fn outsider() -> (World, Tid) {
     (w, t)
 }
 
-/// What nobody outside the account of nodes 0 and 1 is to find: their node roots, by tid and by key, and the things only
-/// they have a role on.
+/// What nobody outside the account of nodes 0 and 1 is to find: their node roots, by tid and by key, and the account's
+/// thing. (Its home is named by the header of each commit that mints a thing it holds.)
 fn inside(w: &mut World) -> Vec<(&'static str, Vec<u8>)> {
     let a = w.node(0).account.unwrap();
-    let mut out = vec![("the account", a.thing.as_bytes().to_vec()), ("its home", a.home.as_bytes().to_vec())];
+    let mut out = vec![("the account", a.thing.as_bytes().to_vec())];
     for (i, [t, k]) in [(0, ["root 0", "key 0"]), (1, ["root 1", "key 1"])] {
         let e = w.engine(i);
         out.extend([(t, e.tid().as_bytes().to_vec()), (k, e.identity().key().id().0.to_vec())]);
@@ -221,4 +221,29 @@ fn zz_probe_alone() {
     w.engine(0).check_index();
     mint(&mut w, 0);
     w.engine(0).check_index();
+}
+
+#[test]
+fn zz_probe_succession() {
+    let (mut w, _t) = outsider();
+    w.power_off(1);
+    w.power_off(2);
+    let (a, gone) = (w.node(0).account.unwrap().thing, w.engine(1).tid());
+    let before: std::collections::BTreeSet<_> = w.engine(0).commit_ids().into_iter().collect();
+    revoke(&mut w, 0, a, gone);
+    for c in w.engine(0).commit_ids().into_iter().filter(|c| !before.contains(c)).collect::<Vec<_>>() {
+        eprintln!("DBG made {c:?} {}", w.describe_commit(&c));
+    }
+    w.power_on(2);
+    for _ in 0..60 {
+        w.step();
+        for (c, r) in w.engine(2).pending() {
+            eprintln!("DBG pends {c:?} {r:?}");
+        }
+    }
+    let f = w.node(0).account.unwrap().actor;
+    for c in w.engine(2).commit_ids().into_iter().filter(|c| !before.contains(c)).collect::<Vec<_>>() {
+        eprintln!("DBG has {}", w.describe_commit(&c));
+    }
+    eprintln!("DBG held by 2: {:?}", w.store(2).entries(&osis_blob::Unit::keys(f)).unwrap().len());
 }
