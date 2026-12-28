@@ -8,7 +8,7 @@ use std::convert::Infallible;
 use osis_commit::*;
 use osis_base::{Ak, CommitId, Tid, Ts, Value, Time};
 use osis_crdt::{AnyView, Delta, Frontiers, Snapshot, Source, Writer, create, encode_delta, encode_snapshot};
-use osis_crypto::{Secret32, SigningSecret};
+use osis_crypto::{ActorSecret, ReadKey, Secret32, Signer};
 use osis_schema::{PurgeBy};
 
 const SPEC: &str = "spec/wire.md §4";
@@ -18,10 +18,7 @@ fn dedup(_: &Tid) -> Option<Secret32> {
 }
 
 const AUTHOR: Tid = Tid::from_bytes([0x21; 24]);
-/// The thing the content commits' paths list (spec/wire.md §4 field 2).
-const LISTED: Tid = Tid::from_bytes([0x22; 24]);
 const THING: Tid = Tid::from_bytes([0x23; 24]);
-const BLIND: [u8; 16] = [0x34; 16];
 /// The signature's randomness (spec/crypto.md §1).
 const RND: [u8; 32] = [0x33; 32];
 /// The author's session nonce (spec/crdt.md §2.1).
@@ -58,22 +55,25 @@ fn grant(m: u8, role: u64) -> Value {
     Value::Map([(Value::Weak(Tid::from_bytes([m; 24])), grant)].into_iter().collect())
 }
 
-/// What `built` draws.
-fn built_with() -> Vec<u8> {
-    [&BLIND[..], &RND].concat()
+/// The author, by its one key.
+fn signer() -> Signer {
+    Signer::new(AUTHOR, [ActorSecret::from_seed(&s32(0x35))]).unwrap()
+}
+
+fn verified(c: &CommitBlob) {
+    verify_blob(c, &[ActorSecret::from_seed(&s32(0x35)).key().clone()], &dedup, None).unwrap();
 }
 
 fn built(b: CommitBuilder) -> CommitBlob {
-    let key = SigningSecret::from_seed(&s32(0x35));
-    let c = b.build(&key, &dedup, &mut MemoryBlobs::default(), &mut FixedRng::new(&[&built_with()])).unwrap().commit;
-    verify_blob(&c, key.verifying_key(), &dedup, None).unwrap();
+    let c = b.build(&signer(), &[], &dedup, &mut MemoryBlobs::default(), &mut FixedRng::new(&[&RND])).unwrap().commit;
+    verified(&c);
     c
 }
 
-/// `randomness`: every byte its build drew, the blind first and the signature's last.
+/// `randomness`: every byte its build drew, the signature's last.
 fn record(name: &str, spec: &str, c: &CommitBlob, randomness: &[u8]) -> Record {
     let mut r = case(name, spec)
-        .with("signing-seed", hex(s32(0x35).expose()))
+        .with("seed", hex(s32(0x35).expose()))
         .with("dedup", hex(s32(0x30).expose()))
         .with("randomness", hex(randomness));
     for p in &c.parts {
@@ -81,13 +81,17 @@ fn record(name: &str, spec: &str, c: &CommitBlob, randomness: &[u8]) -> Record {
     }
     r.with("header", hex(&c.header.encode()))
         .with("commit-id", hex(&c.id().0))
-        .with("signature", hex(c.sigs.signature.as_bytes()))
+        .with("signature", signatures(c))
         .with("blob", hex(&c.encode()))
+}
+
+fn signatures(c: &CommitBlob) -> String {
+    c.sigs.signatures.iter().map(|s| hex(s.as_bytes())).collect::<Vec<_>>().join(",")
 }
 
 fn content() -> CommitBlob {
     let at = ts(1_700_000_000_000);
-    let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
+    let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
     let mut a = AspectWrite::new(THING, Ak::new("app:title.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str("hello".into()), 1));
     // a purge-by other than the default, so `by` is a case
     a.purge_by = PurgeBy::AuthorOrAdmin;
@@ -97,7 +101,7 @@ fn content() -> CommitBlob {
 
 fn role_commit() -> CommitBlob {
     let at = ts(1_700_000_001_000);
-    let mut b = CommitBuilder::new(Kind::Role, at, AUTHOR, osis_commit::Path::default(), Form::Commit);
+    let mut b = CommitBuilder::new(Kind::Role, at, Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("roles.0").unwrap(), 1, 2, core_delta("roles.0", Form::Commit, Kind::Role, at, 1, grant(0x41, 1), 2));
     a.purge_by = retention::ROLE_PURGE_BY;
     b.aspects.push(a);
@@ -113,7 +117,7 @@ fn snapshot() -> CommitBlob {
     let frontiers = Frontiers { sessions: [(osis_crdt::Session { node: AUTHOR, nonce: NONCE }, 1)].into_iter().collect() };
     let s = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [4; 16], fragment, frontiers };
     let bytes = encode_snapshot(&s, &writer_ctx(Form::Commit, Kind::Snapshot, at, AUTHOR, 0, 0), None).unwrap();
-    let mut b = CommitBuilder::new(Kind::Snapshot, at, AUTHOR, osis_commit::Path::through(LISTED), Form::Commit);
+    let mut b = CommitBuilder::new(Kind::Snapshot, at, Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("app:title.0").unwrap(), 0, 0, bytes);
     a.purge_by = retention::SNAPSHOT_PURGE_BY;
     b.aspects.push(a);
@@ -130,7 +134,7 @@ fn ephemeral(class: osis_commit::EphClass) -> CommitBlob {
     let frontiers = Frontiers { sessions: [(session, 1)].into_iter().collect() };
     let s = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [6; 16], fragment, frontiers };
     let bytes = encode_snapshot(&s, &writer_ctx(Form::Commit, Kind::Snapshot, at, AUTHOR, 0, 0), None).unwrap();
-    let mut b = CommitBuilder::new(Kind::Snapshot, at, AUTHOR, osis_commit::Path::through(LISTED), Form::Commit);
+    let mut b = CommitBuilder::new(Kind::Snapshot, at, Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("app:state.0").unwrap(), 0, 0, bytes);
     a.purge_by = PurgeBy::Writer;
     b.aspects.push(a);
@@ -143,7 +147,7 @@ fn ephemeral(class: osis_commit::EphClass) -> CommitBlob {
 fn session_commit() -> CommitBlob {
     let at = ts(1_700_000_004_500);
     let bytes = delta(SESSION, Kind::Content, at, 1, Value::Str("typing".into()), 11);
-    let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
+    let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
     let mut a = AspectWrite::new(THING, Ak::new("app:state.0").unwrap(), 1, 2, bytes);
     a.purge_by = PurgeBy::Writer;
     b.aspects.push(a);
@@ -154,28 +158,28 @@ fn session_commit() -> CommitBlob {
 pub fn headers() -> VecFile {
     let mut cases = Vec::new();
     let c = content();
-    cases.push(record("minimal content commit", "spec/wire.md §4; spec/commits.md §1", &c, &built_with()));
-    cases.push(record("role commit", "spec/wire.md §4; spec/commits.md §2", &role_commit(), &built_with()));
-    cases.push(record("content snapshot", "spec/wire.md §4; spec/commits.md §2, spec/history.md §5", &snapshot(), &built_with()));
+    cases.push(record("minimal content commit", "spec/wire.md §4; spec/commits.md §1", &c, &RND));
+    cases.push(record("role commit", "spec/wire.md §4; spec/commits.md §2", &role_commit(), &RND));
+    cases.push(record("content snapshot", "spec/wire.md §4; spec/commits.md §2, spec/history.md §5", &snapshot(), &RND));
     let e = ephemeral(osis_commit::EphClass::Plain);
-    cases.push(record("ephemeral commit", "spec/wire.md §4; spec/commits.md §2", &e, &built_with()));
-    cases.push(record("relay-only commit", "spec/wire.md §4; spec/commits.md §2", &ephemeral(osis_commit::EphClass::Relay), &built_with()));
-    cases.push(record("session-form ephemeral content commit", "spec/wire.md §4; spec/commits.md §2, §3", &session_commit(), &built_with()));
+    cases.push(record("ephemeral commit", "spec/wire.md §4; spec/commits.md §2", &e, &RND));
+    cases.push(record("relay-only commit", "spec/wire.md §4; spec/commits.md §2", &ephemeral(osis_commit::EphClass::Relay), &RND));
+    cases.push(record("session-form ephemeral content commit", "spec/wire.md §4; spec/commits.md §2, §3", &session_commit(), &RND));
     let mut purged = c.clone();
     purged.parts.clear();
     cases.push(case("header-only purge rewrite", "spec/wire.md §4; spec/history.md §8").with("blob", hex(&purged.encode())).with("commit-id", hex(&c.id().0)));
 
     cases.extend(more_accepted());
-    cases.extend(several_things());
+    cases.push(made_behind());
     VecFile { header: generated_header("commit", SPEC), cases }
 }
 
 /// `b` built under the rng seeded `seed`, with every byte it drew, so the vector can list them:
 /// built again from just those bytes, it is the same commit.
-fn build_recorded(b: CommitBuilder, key: &SigningSecret, seed: u8, sink: &mut MemoryBlobs) -> (Built, Vec<u8>) {
+fn build_recorded(b: CommitBuilder, by: &Signer, behind: &[Behind], seed: u8, sink: &mut MemoryBlobs) -> (Built, Vec<u8>) {
     let mut rec = Recording(osis_crypto::SeededRng::from_seed([seed; 32]), Vec::new());
-    let first = b.clone().build(key, &dedup, &mut MemoryBlobs::default(), &mut rec).unwrap();
-    let again = b.build(key, &dedup, sink, &mut FixedRng::new(&[&rec.1])).unwrap();
+    let first = b.clone().build(by, behind, &dedup, &mut MemoryBlobs::default(), &mut rec).unwrap();
+    let again = b.build(by, behind, &dedup, sink, &mut FixedRng::new(&[&rec.1])).unwrap();
     assert_eq!(first.commit, again.commit);
     (again, rec.1)
 }
@@ -210,7 +214,7 @@ fn more_accepted() -> Vec<Record> {
     let mut out = Vec::new();
     // commit form, expiring, undoes
     let at = ts(1_700_000_004_000);
-    let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), Form::Commit);
+    let mut b = CommitBuilder::new(Kind::Content, at, Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("app:title.0").unwrap(), 1, 2, delta(Form::Commit, Kind::Content, at, 1, Value::Str("typed".into()), 6));
     a.expires = Some(at.wall_ms().0 + 86_400_000);
     a.purge_by = PurgeBy::Writer;
@@ -219,11 +223,11 @@ fn more_accepted() -> Vec<Record> {
     b.aspects.push(AspectWrite::new(THING, Ak::new("app:body.0").unwrap(), 2, 3, delta(Form::Commit, Kind::Content, at, 2, Value::Str("kept".into()), 6)));
     b.undoes = Some(CommitId([0x2c; 32]));
     let c = built(b);
-    out.push(record("commit form, one delta of two expiring, undoes", "spec/wire.md §4; spec/commits.md §3, spec/history.md §9, §14", &c, &built_with()));
+    out.push(record("commit form, one delta of two expiring, undoes", "spec/wire.md §4; spec/commits.md §3, spec/history.md §9, §14", &c, &RND));
     // purge request, with a creation
     let at = ts(1_700_000_005_000);
-    let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
-    let cr = AspectWrite::new(THING, Ak::new("created.0").unwrap(), 1, 2, core_delta("created.0", SESSION, Kind::Content, at, 1, osis_base::CreationRecord::with_admin(LISTED, [0x2e; 32]).to_value(), 7));
+    let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
+    let cr = AspectWrite::new(THING, Ak::new("created.0").unwrap(), 1, 2, core_delta("created.0", SESSION, Kind::Content, at, 1, osis_base::CreationRecord::with_admin(AUTHOR, [0x2e; 32]).to_value(), 7));
     b.aspects.push(cr);
     b.aspects.push(AspectWrite::new(THING, Ak::new("app:body.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str("".into()), 8)));
     b.aspects.push(purge_delta(at));
@@ -231,10 +235,10 @@ fn more_accepted() -> Vec<Record> {
         PurgeItem::Aspect { tid: THING, ak: Ak::new("app:body.0").unwrap() },
         PurgeItem::Commit { tid: THING, ak: Ak::new("app:title.0").unwrap(), ts: osis_base::Ts::from_u64(0x1234_0000).unwrap(), src: osis_crdt::Source::commit(CommitId([0x2d; 32])) },
     ];
-    out.push(record("purge request beside a creation", "spec/wire.md §4; spec/history.md §8", &built(b), &built_with()));
+    out.push(record("purge request beside a creation", "spec/wire.md §4; spec/history.md §8", &built(b), &RND));
     // a fire replacing an earlier one, expiring, with a purge request naming it
     let at = ts(1_700_000_005_500);
-    let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
+    let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
     let mut a = AspectWrite::new(THING, Ak::new("app:msg~0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str("edited".into()), 9));
     a.purge_by = PurgeBy::AuthorOrAdmin;
     a.replaces = Some(CommitId([0x2f; 32]));
@@ -242,35 +246,34 @@ fn more_accepted() -> Vec<Record> {
     b.aspects.push(a);
     b.aspects.push(purge_delta(at));
     b.purge = vec![PurgeItem::Commit { tid: THING, ak: Ak::new("app:msg~0").unwrap(), ts: osis_base::Ts::from_u64(0x1234_0000).unwrap(), src: osis_crdt::Source::commit(CommitId([0x2f; 32])) }];
-    out.push(record("signal fire replacing another, expiring, purging it", "spec/wire.md §4; spec/history.md §7, §8", &built(b), &built_with()));
+    out.push(record("signal fire replacing another, expiring, purging it", "spec/wire.md §4; spec/history.md §7, §8", &built(b), &RND));
     // a role commit with a basis and a list
     let at = ts(1_700_000_006_000);
-    let mut b = CommitBuilder::new(Kind::Role, at, AUTHOR, osis_commit::Path::default(), Form::Commit);
+    let mut b = CommitBuilder::new(Kind::Role, at, Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("roles.0").unwrap(), 1, 2, core_delta("roles.0", Form::Commit, Kind::Role, at, 1, grant(0x41, 0), 9));
     a.purge_by = retention::ROLE_PURGE_BY;
     b.aspects.push(a);
-    b.role = Some(RoleHead { basis: vec![CommitId([0x53; 32]), CommitId([0x54; 32])], supersedes: vec![], beside: vec![CommitId([0x55; 32])], retains: vec![] });
+    b.role = Some(RoleHead { basis: vec![CommitId([0x53; 32]), CommitId([0x54; 32])], against: vec![CommitId([0x56; 32])], beside: vec![CommitId([0x55; 32])], ..RoleHead::default() });
     b.list = Some(std::sync::Arc::from([CommitId([0x51; 32]), CommitId([0x52; 32])]));
-    out.push(record("role lowering with its basis and list", "spec/wire.md §4; spec/commits.md §2; spec/validity.md §1.7", &built(b), &built_with()));
+    out.push(record("role lowering with its basis and list", "spec/wire.md §4; spec/commits.md §2; spec/validity.md §1.7", &built(b), &RND));
     // a linked aspect list (above CHUNK_THRESHOLD)
     let at = ts(1_700_000_007_000);
-    let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
+    let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
     let long = "x".repeat(990);
     for i in 0..140u32 {
         let mut a = AspectWrite::new(THING, Ak::new(format!("app:{long}{i:03}.0")).unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Int(i64::from(i)), 10));
         a.purge_by = PurgeBy::AuthorOrAdmin;
         b.aspects.push(a);
     }
-    let key = SigningSecret::from_seed(&s32(0x35));
     let mut sink = MemoryBlobs::default();
-    let (bl, randomness) = build_recorded(b, &key, 0x36, &mut sink);
+    let (bl, randomness) = build_recorded(b, &signer(), &[], 0x36, &mut sink);
     let c = bl.commit;
     assert!(c.header.links.aspects.is_some());
     let mut back = CommitBlob::decode(&c.encode()).unwrap();
     back.header.resolve(&mut sink, &s32(0x30)).unwrap();
     assert_eq!(back, c);
     let mut r = case("linked aspect list", "spec/wire.md §4, §5, §6")
-        .with("signing-seed", hex(s32(0x35).expose()))
+        .with("seed", hex(s32(0x35).expose()))
         .with("dedup", hex(s32(0x30).expose()))
         .with("randomness", hex(&randomness))
         .with("aspect-list-blake3", hex(&osis_base::hash::hash(&c.header.list_bytes(ListField::Aspects).unwrap())));
@@ -278,51 +281,35 @@ fn more_accepted() -> Vec<Record> {
         let (p, plain) = &sink.blobs[id];
         r = r.with(&format!("list-blob-{i}"), format!("{} {} {}", hex(&id.0), hex(&p.salt), hex(plain)));
     }
-    out.push(r.with("header", hex(&c.header.encode())).with("commit-id", hex(&c.id().0)).with("signature", hex(c.sigs.signature.as_bytes())).with("blob", hex(&c.encode())));
+    out.push(r.with("header", hex(&c.header.encode())).with("commit-id", hex(&c.id().0)).with("signature", signatures(&c)).with("blob", hex(&c.encode())));
     out
 }
 
-/// A content commit writing two things along one listed thing: one `path` for both, in the clear
-/// (spec/wire.md §4 field 2); and with the second thing's path differing (`[A, LISTED]`, purge
-/// author LISTED): the split form, each entry sealed under its thing's path key from the roles
-/// secret given (`roles-i`), the second marking its hop into the thing direct (`marks`), the opened
-/// form carrying each key; and one path in the clear marking the hop past LISTED direct. The
-/// randomness is the header blind.
-fn several_things() -> Vec<Record> {
+/// A commit by an actor of two rival keys, writing two things, made by an actor on the thing behind it, and by another on the thing behind
+/// that one (spec/wire.md §4 Maker).
+fn made_behind() -> Record {
     let at = ts(1_700_000_005_000);
-    let other = Tid::from_bytes([0x24; 24]);
-    let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
-    for (i, t) in [THING, other].into_iter().enumerate() {
+    let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
+    for (i, t) in [THING, Tid::from_bytes([0x24; 24])].into_iter().enumerate() {
         b.aspects.push(AspectWrite::new(t, Ak::new("app:title.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str(format!("t{i}")), 12 + i as u8)));
     }
-    let key = SigningSecret::from_seed(&s32(0x35));
-    let roles = [(THING, s32(0x3a), vec![LISTED], 0), (other, s32(0x3b), vec![Tid::from_bytes([0x26; 24]), LISTED], 0b100)];
-    let mut out = Vec::new();
-    for split in [false, true] {
-        let mut b = b.clone();
-        if split {
-            b.split = Some(osis_commit::SplitWrite { author: Some(LISTED), things: roles.iter().map(|(t, s, p, m)| (*t, ((p.clone(), *m), s.clone()))).collect() });
-        }
-        let (bl, randomness) = build_recorded(b, &key, 0x38, &mut MemoryBlobs::default());
-        let c = bl.commit;
-        verify_blob(&c, key.verifying_key(), &dedup, None).unwrap();
-        if !split {
-            assert_eq!(c.header.path, osis_commit::Paths::One(osis_commit::Path::through(LISTED)));
-            out.push(record("several things: one path", "spec/wire.md §4 field 2", &c, &randomness));
-            continue;
-        }
-        assert!(c.header.is_split());
-        let mut r = record("several things: split paths", "spec/wire.md §4 field 2, spec/crypto.md §4 Path entry", &c, &randomness);
-        for (i, (t, s, ..)) in roles.iter().enumerate() {
-            assert_eq!(c.keys.get(&i), Some(&osis_commit::path_key(s, &c.header.blind, t)));
-            r = r.with(&format!("roles-{i}"), hex(s.expose())).with(&format!("path-key-{i}"), hex(&c.keys[&i]));
-        }
-        out.push(r);
+    let secret = |n: u8| ActorSecret::from_seed(&s32(n));
+    let by = Signer::new(AUTHOR, [secret(0x35), secret(0x37)]).unwrap();
+    let makers = [(ReadKey::new(s32(0x3a)), Tid::from_bytes([0x25; 24]), 0x3b), (ReadKey::new(s32(0x3c)), Tid::from_bytes([0x26; 24]), 0x3d)];
+    let signers = makers.clone().map(|(_, t, seed)| Signer::new(t, [secret(seed)]).unwrap());
+    let behind: Vec<Behind> = makers.iter().zip(&signers).map(|((key, ..), by)| Behind { key, by }).collect();
+    let (bl, randomness) = build_recorded(b, &by, &behind, 0x38, &mut MemoryBlobs::default());
+    let c = bl.commit;
+    let digest = c.header.maker_digest().unwrap();
+    let mut r = record("made behind its author, whose keys are rivals", "spec/wire.md §1, §4 Maker", &c, &randomness).with("rival-seed", hex(s32(0x37).expose())).with("maker-digest", hex(&digest));
+    let mut sealed = c.sigs.maker.clone().map(|m| m.to_vec());
+    for (i, (key, actor, seed)) in makers.iter().enumerate() {
+        let m = Maker::open(&digest, &sealed.unwrap(), key).unwrap().unwrap();
+        m.verify(&digest, &[secret(*seed).key().clone()]).unwrap();
+        assert_eq!(m.by.actor, *actor);
+        r = r.with(&format!("maker-{i}-read-key"), hex(key.secret().expose())).with(&format!("maker-{i}-actor"), hex(actor.as_bytes())).with(&format!("maker-{i}-seed"), hex(s32(*seed).expose()));
+        sealed = m.inner;
     }
-    let mut b = b;
-    b.path = osis_commit::Path { purge: 1, things: vec![LISTED], direct: 0b10 };
-    let (bl, randomness) = build_recorded(b, &key, 0x39, &mut MemoryBlobs::default());
-    verify_blob(&bl.commit, key.verifying_key(), &dedup, None).unwrap();
-    out.push(record("several things: one path marking a hop direct", "spec/wire.md §4 field 2, marks", &bl.commit, &randomness));
-    out
+    assert_eq!(sealed, None);
+    r
 }

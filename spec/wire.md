@@ -209,10 +209,10 @@ The pages of an element array, field map or root table (spec/crdt.md §8).
 ```
 Link := [1, seed, target, [peer*], Opt(until), single_use]
        | [2, target, [peer*]]
-peer := [dialable, [url*]]
+peer := [name, dialable, [url*]]
 ```
 - A **link** (format 1, spec/links.md §1): the 32-byte seed of its actor L, the target tid, the nodes to dial for first contact, the end date in wall ms, and single use, a bool. L's creation record holds one key, from the seed, for every level, and the nonce `kdf("link nonce", seed)`. A **locator** (format 2, spec/links.md §5): the target and the nodes to dial.
-- A `peer` is a node's 32-byte `dialable` key and the transport `url`s it is dialed at (as `dial.0` gives them, spec/data-model.md §9). First comes the sharer node, its key with one `peer://` URL of its relays (spec/sync-transport.md §3) in order, those that would take the URL past 256 bytes left out; with no relay, `peer://`. Then come the sharer node's configured addresses (spec/sync-opens.md §1) of another key, in order, each its key with its URL, while there is room.
+- A `peer` is a node name (spec/sync-opens.md §2), 32 bytes, with the 32-byte `dialable` key it is found at and the transport `url`s that is dialed at (as `dial.0` gives them, spec/data-model.md §9). First comes the sharer node, its key with one `peer://` URL of its relays (spec/sync-transport.md §3) in order, those that would take the URL past 256 bytes left out; with no relay, `peer://`. Then come the sharer node's configured addresses (spec/sync-opens.md §1) of another key, in order, each its key with its URL, while there is room.
 - At most 4 peers, 4 URLs per peer, 256 bytes per URL.
 - Text form: `osis://link/` followed by the unpadded base64url of the canonical bytes.
 

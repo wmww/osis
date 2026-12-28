@@ -57,6 +57,8 @@ struct Set {
     keys: [Option<ActorKeyId>; 3],
     /// The sets its succession replaces.
     after: BTreeSet<usize>,
+    /// The first level it replaces them at.
+    from: usize,
     went: bool,
 }
 
@@ -69,9 +71,7 @@ impl ActorView {
             public.extend(s.keys().map(|(_, k)| (k.id(), k.clone())));
             LEVELS.map(|l| Some(s.at(l).id()))
         };
-        let mut sets = vec![Set { keys: whole(first), after: BTreeSet::new(), went: true }];
-        // the levels each succession gone by replaces, by set
-        let mut replaced: [BTreeSet<usize>; 3] = Default::default();
+        let mut sets = vec![Set { keys: whole(first), after: BTreeSet::new(), from: 0, went: true }];
         let mut left: Vec<&Succeeded> = successions.iter().collect();
         loop {
             let before = left.len();
@@ -82,16 +82,6 @@ impl ActorView {
                 if of.iter().any(BTreeSet::is_empty) {
                     return true;
                 }
-                let mut after: BTreeSet<usize> = of.into_iter().flatten().collect();
-                // a whole one replaces also each pair that came of what it replaces
-                if level == 0 {
-                    for (i, x) in sets.iter().enumerate() {
-                        if x.keys.first() == Some(&None) && x.after.iter().any(|a| after.contains(a)) {
-                            after.insert(i);
-                        }
-                    }
-                }
-                let went = goes_by(&s.id);
                 let keys = match &s.gives {
                     Gives::Whole(k) => Some(whole(k)),
                     Gives::Lower { write, read } => {
@@ -101,22 +91,36 @@ impl ActorView {
                     }
                     Gives::Nothing => None,
                 };
-                if went {
-                    replaced.iter_mut().skip(level).for_each(|r| r.extend(&after));
-                }
-                sets.push(Set { keys: keys.unwrap_or_default(), after, went });
+                sets.push(Set { keys: keys.unwrap_or_default(), after: of.into_iter().flatten().collect(), from: level, went: goes_by(&s.id) });
                 false
             });
             if left.len() == before {
                 break;
             }
         }
-        // what a set the node has come to, or one replaced by what it goes by, came of is behind it
-        let mut past: BTreeSet<usize> = replaced.iter().flatten().copied().collect();
-        for (i, x) in sets.iter().enumerate().rev() {
-            if x.went || past.contains(&i) {
-                past.extend(&x.after);
+        // a whole one replaces also each pair that came of what it replaces, whichever was heard of first
+        let mut after: Vec<BTreeSet<usize>> = sets.iter().map(|s| s.after.clone()).collect();
+        loop {
+            let of: Vec<(usize, BTreeSet<usize>)> = (0..).zip(sets.iter().zip(&after)).filter(|(_, (s, _))| s.from == 1).map(|(p, (_, a))| (p, a.clone())).collect();
+            let mut more = false;
+            for (_, a) in sets.iter().zip(&mut after).filter(|(s, _)| s.from == 0) {
+                let came: Vec<usize> = of.iter().filter(|(p, q)| !a.contains(p) && !q.is_disjoint(a)).map(|x| x.0).collect();
+                more |= !came.is_empty();
+                a.extend(came);
             }
+            if !more {
+                break;
+            }
+        }
+        let mut replaced: [BTreeSet<usize>; 3] = Default::default();
+        for (s, a) in sets.iter().zip(&after).filter(|(s, _)| s.went) {
+            replaced.iter_mut().skip(s.from).for_each(|r| r.extend(a));
+        }
+        // what a set the node has come to, or one replaced by what it goes by, came of is behind it
+        let mut past: BTreeSet<usize> = BTreeSet::new();
+        let mut go: Vec<usize> = (0..).zip(&sets).filter(|(_, s)| s.went).map(|x| x.0).collect();
+        while let Some(i) = go.pop() {
+            go.extend(after.get(i).into_iter().flatten().filter(|a| past.insert(**a)));
         }
         let mut out = ActorView { public, ..ActorView::default() };
         for (l, replaced) in replaced.iter().enumerate() {

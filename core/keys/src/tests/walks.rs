@@ -1,13 +1,11 @@
 //! Small worlds walked whole over the rules themselves: every order in which a few nodes act and sync.
 //! Each weaker rule must break the invariant it is named for.
 
-use super::{commit, key, of, person, thing, tid};
-use crate::{SealOf, Counts, Heard, Readers, Record, RoleLog, Grants, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
-use osis_base::{Actor, CommitId, KeyId};
-use osis_schema::core_types::KemKey;
+use super::{aid, aids, commit, key, plain_actors, tid, view, whole};
+use crate::{Actors, Behind, Counts, Grants, Readers, Record, RoleLog, Said, SealOf, SeedSeals, SeedTo, Succeeded, ThingKeys, due, may_carry, missing, plan};
+use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::Hash;
-use std::sync::Arc;
 
 /// Every state reached from `first`, or the first invariant one breaks.
 fn walk<S: Clone + Eq + Hash>(first: S, step: impl Fn(&S) -> Result<Vec<S>, &'static str>) -> Result<usize, &'static str> {
@@ -23,7 +21,7 @@ fn walk<S: Clone + Eq + Hash>(first: S, step: impl Fn(&S) -> Result<Vec<S>, &'st
 }
 
 fn record(n: u64, by: u8) -> Record {
-    Record { n, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(by)].into() }
+    Record { n, floor: 0, derived: false, commits: [commit(by)].into() }
 }
 
 // ---- a revoke through actors and rings ----
@@ -37,44 +35,45 @@ enum Rule {
     OneDeep,
     /// Seals to one current key of an actor, where it has several.
     Single,
-    /// Rotates no actor until it is written, which here is never.
+    /// Replaces no actor's keys that is behind another, which here is never.
     Lazy,
 }
 
 struct Node {
-    writes: Vec<u8>,
-    /// The things it is granted read on itself.
+    /// The things whose actors' keys it replaces: those it is granted admin on.
     on: Vec<u8>,
 }
 
-/// `reads`: (actor, thing), over things 1..; `on`: the thing P reads until it is revoked.
+/// Things 1.., each with an actor of its number, one key for every level. `reads`: (actor, thing), an actor's grant on a thing;
+/// `on`: the thing P is on until it is revoked. So an actor's seed is sealed to who is granted on its thing, by their own keys.
 struct Case {
     things: u8,
     reads: Vec<(u8, u8)>,
     nodes: Vec<Node>,
     on: u8,
+    /// Whether P leaves by itself, with no succession.
     by_itself: bool,
-    /// Rotations made for no reason.
+    /// Successions made for no reason.
     spurious: u8,
     /// A node does all it owes in one go, but that this many times one stops after any commit. None: it
     /// may stop after every one.
     stops: Option<u8>,
     most: usize,
-    /// Whether a writer of a ring may rotate it unheard: it seals to a key of the other thing that is old
-    /// already, so P opens the new key until the next rotation (KRC_cycle_race).
-    unheard: bool,
     rule: Rule,
 }
 
-const P: Actor = Actor::Key(osis_base::KeyActorId([99; 32]));
+/// Node n is the actor of this number, by the one key of it.
+const PERSON: u8 = 100;
+const P: u8 = 99;
 
-/// A role commit: a key of `x` and what it supersedes, or seals added there; the revoke of P.
+/// New keys of the actor of `x`, or seals of its seeds added; the revoke of P.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct Commit {
     x: u8,
     by: usize,
-    made: Option<(u64, BTreeSet<KeyId>)>,
-    seals: Vec<Seal>,
+    /// The keys it replaces.
+    made: Option<BTreeSet<u8>>,
+    seals: Vec<(u8, u8, BTreeSet<u8>)>,
     revokes: bool,
     /// Made by a writer that held the revoke, or over an actor's key so made.
     safe: bool,
@@ -100,37 +99,43 @@ impl State {
     }
 }
 
+fn number(k: &ActorKeyId) -> u8 {
+    (0..=255).find(|n| aid(*n) == *k).unwrap()
+}
+fn who(t: &Tid) -> u8 {
+    t.as_bytes()[0]
+}
+
 impl Case {
-    fn readers(&self, x: u8, gone: bool) -> Readers {
-        let mut r: Readers = self.reads.iter().filter(|e| e.1 == x).map(|e| (thing(e.0), 0)).collect();
-        r.extend((0u8..).zip(&self.nodes).filter(|n| n.1.on.contains(&x)).map(|n| (person(n.0), 0)));
-        if x == self.on && !gone {
-            r.insert(P, 0);
-        }
+    fn roles(&self, x: u8, gone: bool) -> BTreeMap<Tid, Role> {
+        let mut r: BTreeMap<Tid, Role> = self.reads.iter().filter(|e| e.1 == x).map(|e| (tid(e.0), Role::Admin)).collect();
+        r.extend((PERSON..).zip(&self.nodes).filter(|n| n.1.on.contains(&x)).map(|n| (tid(n.0), Role::Admin)));
+        r.extend((x == self.on && !gone).then_some((tid(P), Role::Admin)));
         r
     }
-    fn world(&self, s: &State, knows: u32) -> World {
-        let mut w = World::new();
-        for (i, c) in s.known(knows) {
-            let t = of(&mut w, c.x);
-            if let Some((n, supersedes)) = &c.made {
-                t.records.insert(key(i), record(*n, i));
-                t.superseded.extend(supersedes);
-            }
-            for b in &c.seals {
-                t.seals.entry(b.key).or_default().insert((b.actor, b.to.clone()));
+    fn held(&self, s: &State, knows: u32) -> (Actors, SeedSeals) {
+        let mut actors = plain_actors(&[P]);
+        actors.extend(plain_actors(&(PERSON..).zip(&self.nodes).map(|n| n.0).collect::<Vec<_>>()));
+        let mut seeds = SeedSeals::new();
+        for x in 1..=self.things {
+            let next: Vec<Succeeded> = s.known(knows).filter(|(_, c)| c.x == x).filter_map(|(i, c)| Some(whole(i, &c.made.as_ref().filter(|m| !m.is_empty())?.iter().copied().collect::<Vec<_>>()))).collect();
+            actors.insert(tid(x), view(x - 1, &next, &[]));
+        }
+        for (_, c) in s.known(knows) {
+            for (k, a, to) in &c.seals {
+                seeds.entry(tid(c.x)).or_default().entry(aid(*k)).or_default().insert((tid(*a), to.iter().map(|k| aid(*k)).collect()));
             }
         }
-        w
+        (actors, seeds)
     }
-    /// What `who` opens by the seals of the commits `knows`, and node `node` by the keys it made.
-    fn opens(&self, s: &State, knows: u32, who: &Actor, node: Option<usize>) -> BTreeSet<KeyId> {
-        let mut open: BTreeSet<KeyId> = s.known(knows).filter(|(_, c)| c.made.is_some() && Some(c.by) == node).map(|(i, _)| key(i)).collect();
+    /// The keys `who` opens by the seals of the commits `knows`, and node `node` those it made.
+    fn opens(&self, s: &State, knows: u32, who: u8, node: Option<usize>) -> BTreeSet<u8> {
+        let mut open: BTreeSet<u8> = s.known(knows).filter(|(_, c)| c.made.is_some() && Some(c.by) == node).map(|x| x.0).chain([who]).collect();
         loop {
             let before = open.len();
-            for b in s.known(knows).flat_map(|(_, c)| &c.seals) {
-                if b.actor == *who || !b.to.is_empty() && b.to.is_subset(&open) {
-                    open.insert(b.key);
+            for (k, _, to) in s.known(knows).flat_map(|(_, c)| &c.seals) {
+                if to.is_subset(&open) {
+                    open.insert(*k);
                 }
             }
             if open.len() == before {
@@ -142,59 +147,64 @@ impl Case {
         s.known(knows).any(|(_, c)| c.revokes)
     }
 
-    /// Whom rotating `x` would seal to, under the case's rule: each choice it leaves.
-    fn planned(&self, w: &World, x: u8, gone: bool) -> Vec<Vec<(Actor, BTreeSet<KeyId>)>> {
-        let readers = self.readers(x, gone);
-        let mut seals = plan(w, &tid(x), &readers, false).seals;
-        for a in readers.keys() {
-            let Some(m) = a.thing().filter(|_| !seals.iter().any(|b| b.0 == *a)) else { continue };
-            let current = w[&m].current();
-            let one_back = |k: &KeyId| w[&m].seals.get(k).is_some_and(|b| b.iter().any(|(a, _)| *a == thing(x)));
+    /// Whom new keys of `x` would be sealed to, under the case's rule: each choice it leaves.
+    fn planned(&self, b: &Behind) -> Vec<Vec<(u8, BTreeSet<u8>)>> {
+        let mut seals = b.planned(Role::Admin);
+        for a in b.roles.keys().filter(|a| !seals.iter().any(|s| s.0 == **a)).copied().collect::<Vec<_>>() {
+            let current = b.actors[&a].current(Role::Admin);
+            let one_back = |k: &ActorKeyId| b.seeds[&a].get(k).is_some_and(|s| s.iter().any(|(a, _)| a == b.actor));
             if self.rule == Rule::Naive || self.rule == Rule::OneDeep && !current.iter().any(one_back) {
-                seals.push((*a, current));
+                seals.push((a, current.clone()));
             }
         }
+        let seals: Vec<(u8, BTreeSet<u8>)> = seals.iter().map(|(a, to)| (who(a), to.iter().map(number).collect())).collect();
         if self.rule != Rule::Single {
             return vec![seals];
         }
         let mut out = vec![Vec::new()];
         for (a, to) in seals {
-            let choices: Vec<BTreeSet<KeyId>> = if to.is_empty() { vec![to] } else { to.into_iter().map(|k| BTreeSet::from([k])).collect() };
-            out = out.into_iter().flat_map(|b| choices.iter().map(move |c| [b.clone(), vec![(a, c.clone())]].concat())).collect();
+            out = out.into_iter().flat_map(|b| to.iter().map(move |k| [b.clone(), vec![(a, BTreeSet::from([*k]))]].concat())).collect();
         }
         out
     }
-    fn rotate(&self, s: &State, node: usize, x: u8, revokes: bool) -> Vec<State> {
-        let w = self.world(s, s.knows[node]);
+    /// The successions of the actor of `x` that `node` may write: none where it lacks a current key.
+    fn replace(&self, s: &State, node: usize, x: u8, revokes: bool) -> Vec<State> {
+        let (actors, seeds) = self.held(s, s.knows[node]);
         let gone = revokes || Self::gone(s, s.knows[node]);
-        let p = plan(&w, &tid(x), &self.readers(x, gone), false);
-        let made_safe = |k: &KeyId| s.commits[usize::from(k.0[0])].safe;
-        let safe = x == self.on && gone || self.reads.iter().filter(|e| e.1 == x).any(|e| w[&tid(e.0)].current().iter().any(made_safe));
-        let id = key(s.commits.len() as u8);
-        self.planned(&w, x, gone).into_iter().map(|seals| {
-            let seals = seals.into_iter().map(|(actor, to)| Seal { key: id, actor, to }).collect();
-            s.with(Commit { x, by: node, made: Some((p.n, p.supersedes.clone())), seals, revokes, safe })
+        let current: BTreeSet<u8> = actors[&tid(x)].current(Role::Admin).iter().map(number).collect();
+        if !current.is_subset(&self.opens(s, s.knows[node], PERSON + node as u8, Some(node))) {
+            return Vec::new();
+        }
+        let made_safe = |k: &ActorKeyId| s.commits[usize::from(number(k))].safe;
+        let safe = x == self.on && gone || self.reads.iter().filter(|e| e.1 == x).any(|e| actors[&tid(e.0)].current(Role::Admin).iter().any(made_safe));
+        let id = s.commits.len() as u8;
+        let roles = self.roles(x, gone);
+        self.planned(&Behind { actor: &tid(x), roles: &roles, seeds: &seeds, actors: &actors }).into_iter().map(|seals| {
+            let seals = seals.into_iter().map(|(a, to)| (id, a, to)).collect();
+            s.with(Commit { x, by: node, made: Some(current.clone()), seals, revokes, safe })
         }).collect()
     }
-    /// Whether a rotation of `x` is due at `node`, and the seals it owes there.
-    fn duty(&self, s: &State, node: usize, x: u8) -> (bool, Vec<Seal>) {
-        let w = self.world(s, s.knows[node]);
-        let readers = self.readers(x, x == self.on && Self::gone(s, s.knows[node]));
-        let grants = Grants { thing: &tid(x), readers: &readers, author_reads: &|_| true };
-        let me = person(node as u8);
-        let mine = self.opens(s, s.knows[node], &me, Some(node));
-        let idle = self.rule == Rule::Lazy && self.reads.iter().any(|e| e.0 == x);
-        let due = due(&w, &grants, Some(&|k| mine.contains(k))).is_some();
-        (due && !idle, missing(&w, &grants, |k| mine.contains(k)))
-    }
-    /// What `node` may do next of all it owes: a rotation before a seal.
-    fn owed(&self, s: &State, node: usize) -> Vec<State> {
-        let duties: Vec<_> = self.nodes[node].writes.iter().map(|x| (*x, self.duty(s, node, *x))).collect();
-        let rotations: Vec<State> = duties.iter().filter(|d| d.1.0).flat_map(|d| self.rotate(s, node, d.0, false)).collect();
-        if !rotations.is_empty() {
-            return rotations;
+    /// Whether the keys of `x`'s actor are due at `node`, and the seals it owes there.
+    fn duty(&self, s: &State, node: usize, x: u8) -> (bool, Vec<SeedTo>) {
+        let (actors, seeds) = self.held(s, s.knows[node]);
+        let roles = self.roles(x, x == self.on && Self::gone(s, s.knows[node]));
+        let mine = self.opens(s, s.knows[node], PERSON + node as u8, Some(node));
+        let mine = |k: &ActorKeyId| mine.contains(&number(k));
+        let b = Behind { actor: &tid(x), roles: &roles, seeds: &seeds, actors: &actors };
+        if !b.dues(|_| false, mine).is_empty() {
+            return (!(self.rule == Rule::Lazy && self.reads.iter().any(|e| e.0 == x)), Vec::new());
         }
-        duties.into_iter().filter(|d| !d.1.1.is_empty()).map(|(x, (_, seals))| s.with(Commit { x, by: node, made: None, seals, revokes: false, safe: false })).collect()
+        (false, b.missing(&BTreeMap::new(), mine))
+    }
+    /// What `node` may do next of all it owes: new keys before a seal.
+    fn owed(&self, s: &State, node: usize) -> Vec<State> {
+        let duties: Vec<_> = self.nodes[node].on.iter().map(|x| (*x, self.duty(s, node, *x))).collect();
+        let replaced: Vec<State> = duties.iter().filter(|d| d.1.0).flat_map(|d| self.replace(s, node, d.0, false)).collect();
+        if !replaced.is_empty() {
+            return replaced;
+        }
+        let seals = |m: Vec<SeedTo>| m.into_iter().map(|t| (number(&t.key), who(&t.actor), t.to.iter().map(number).collect())).collect();
+        duties.into_iter().filter(|d| !d.1.1.is_empty()).map(|(x, (_, m))| s.with(Commit { x, by: node, made: None, seals: seals(m), revokes: false, safe: false })).collect()
     }
     /// `s` after a node's commit, and after all it owes then (`stops`).
     fn after(&self, s: State, node: usize) -> Vec<State> {
@@ -217,15 +227,16 @@ impl Case {
     fn walk(&self) -> Result<usize, &'static str> {
         let mut first = State { commits: Vec::new(), knows: vec![(1 << self.things) - 1; self.nodes.len()], spurious: 0, stopped: 0 };
         for x in 1..=self.things {
-            let seals = self.readers(x, false).into_keys().map(|actor| Seal { key: key(x - 1), actor, to: actor.thing().map(|t| key(t.as_bytes()[0] - 1)).into_iter().collect() }).collect();
-            first.commits.push(Commit { x, by: usize::MAX, made: Some((1, BTreeSet::new())), seals, revokes: false, safe: false });
+            let own = |a: u8| BTreeSet::from([if a <= self.things { a - 1 } else { a }]);
+            let seals = self.roles(x, false).keys().map(who).map(|a| (x - 1, a, own(a))).collect();
+            first.commits.push(Commit { x, by: usize::MAX, made: Some(BTreeSet::new()), seals, revokes: false, safe: false });
         }
         walk(first, |s| self.step(s))
     }
     fn step(&self, s: &State) -> Result<Vec<State>, &'static str> {
         let all = (1u32 << s.commits.len()) - 1;
-        let p = self.opens(s, all, &P, None);
-        if !self.unheard && s.known(all).any(|(i, c)| c.made.is_some() && c.safe && p.contains(&key(i))) {
+        let p = self.opens(s, all, P, None);
+        if s.known(all).any(|(i, c)| c.made.is_some() && c.safe && p.contains(&i)) {
             return Err("NoRegress");
         }
         if (1..=self.things).any(|x| s.commits.iter().filter(|c| c.x == x && c.made.is_some()).count() >= self.most) {
@@ -236,21 +247,21 @@ impl Case {
         for (n, node) in self.nodes.iter().enumerate() {
             next.extend(self.owed(s, n));
             if s.spurious < self.spurious {
-                next.extend(node.writes.iter().flat_map(|x| self.rotate(s, n, *x, false)).map(|t| State { spurious: s.spurious + 1, ..t }));
+                next.extend(node.on.iter().flat_map(|x| self.replace(s, n, *x, false)).map(|t| State { spurious: s.spurious + 1, ..t }));
             }
-            if !revoked && node.writes.contains(&self.on) {
-                next.extend(if self.by_itself { vec![s.with(Commit { x: self.on, by: n, made: None, seals: Vec::new(), revokes: true, safe: false })] } else { self.rotate(s, n, self.on, true) });
+            if !revoked && node.on.contains(&self.on) {
+                next.extend(if self.by_itself { vec![s.with(Commit { x: self.on, by: n, made: None, seals: Vec::new(), revokes: true, safe: false })] } else { self.replace(s, n, self.on, true) });
             }
             next = next.into_iter().flat_map(|t| if t.commits.last().is_some_and(|c| c.by == n) { self.after(t, n) } else { vec![t] }).collect();
         }
         if revoked && s.knows.iter().all(|k| *k == all) && (0..self.nodes.len()).all(|n| self.owed(s, n).is_empty()) {
-            let w = self.world(s, all);
+            let (actors, seeds) = self.held(s, all);
             for x in 1..=self.things {
-                let keys = &w[&tid(x)];
-                if keys.current().iter().any(|k| p.contains(k)) {
+                let current = actors[&tid(x)].current(Role::Admin);
+                if current.iter().any(|k| p.contains(&number(k))) {
                     return Err("Excluded");
                 }
-                if keys.current().iter().any(|k| !self.readers(x, true).keys().all(|a| keys.seals[k].iter().any(|b| b.0 == *a))) {
+                if current.iter().any(|k| !self.roles(x, true).keys().all(|a| seeds[&tid(x)][k].iter().any(|b| b.0 == *a))) {
                     return Err("BothWays");
                 }
             }
@@ -267,34 +278,29 @@ impl Case {
     }
 }
 
-/// A node per thing given, writing it by a grant of its own.
+/// A node per thing given, an admin of it by a grant of its own.
 fn each(things: &[u8]) -> Vec<Node> {
-    things.iter().map(|x| Node { writes: vec![*x], on: vec![*x] }).collect()
+    things.iter().map(|x| Node { on: vec![*x] }).collect()
 }
-/// P reads 1, 1 reads 2, 2 reads 3.
+/// P is on 1, 1 on 2, 2 on 3.
 fn chain() -> Case {
-    Case { things: 3, reads: vec![(1, 2), (2, 3)], nodes: each(&[1, 2, 3]), on: 1, by_itself: false, spurious: 0, stops: None, most: 5, unheard: false, rule: Rule::Built }
+    Case { things: 3, reads: vec![(1, 2), (2, 3)], nodes: each(&[1, 2, 3]), on: 1, by_itself: false, spurious: 0, stops: None, most: 5, rule: Rule::Built }
 }
-/// P reads 1, which two nodes write; 1 reads 2.
+/// P is on 1, as two nodes are; 1 on 2.
 fn two_writers() -> Case {
     Case { things: 2, reads: vec![(1, 2)], nodes: each(&[1, 1, 2]), spurious: 1, most: 7, ..chain() }
 }
-/// 1 and 2 read each other; P reads 2.
+/// 1 and 2 are on each other; P on 2.
 fn ring() -> Case {
     Case { things: 2, reads: vec![(1, 2), (2, 1)], nodes: each(&[1, 2]), on: 2, ..chain() }
 }
-/// 1 reads 2, 2 reads 3, 3 reads 1; P reads 2.
+/// 1 is on 2, 2 on 3, 3 on 1; P on 2.
 fn ring_of_three() -> Case {
     Case { things: 3, reads: vec![(1, 2), (2, 3), (3, 1)], on: 2, ..chain() }
 }
-/// 1 and 2 read each other, and two nodes write 1 only through 2; P reads 2.
-fn ring_written_through() -> Case {
-    let node = || Node { writes: vec![1, 2], on: vec![2] };
-    Case { nodes: vec![node(), node()], stops: Some(1), spurious: 1, most: 12, unheard: true, ..ring() }
-}
 
-// spec/keys.md, Properties: at rest the revoked party opens no current key, every reading actor has a seal
-// at each, and no thing rotates without end
+// spec/actors.md, Properties: at rest the revoked party opens no current key of any actor, everyone granted has a seal
+// of each, and no actor's keys are replaced without end
 #[test]
 fn a_revoke_settles_and_shuts_the_party_out() {
     for (name, case) in [
@@ -304,23 +310,19 @@ fn a_revoke_settles_and_shuts_the_party_out() {
         ("ring", ring()),
         ("ring, by itself", Case { by_itself: true, ..ring() }),
         ("ring of three", ring_of_three()),
-        ("a ring written through one of its own", ring_written_through()),
     ] {
         let walked = case.walk();
         assert!(walked.is_ok_and(|n| n > 5), "{name}: {walked:?}");
     }
 }
 
-// KRC_chain_lazy, KRC_conc_single, KRC_cycle_naive, KRC_cycle3_one, KRC_ringw_plain
 #[test]
-fn a_weaker_rotation_fails() {
+fn a_weaker_rule_fails() {
     let with = |rule, case: Case| Case { rule, ..case }.walk();
     assert_eq!(with(Rule::Lazy, chain()), Err("Excluded"));
     assert_eq!(with(Rule::Single, two_writers()), Err("NoRegress"));
     assert!(matches!(with(Rule::Naive, ring()), Err("NoRegress" | "Bounded")));
     assert!(matches!(with(Rule::OneDeep, ring_of_three()), Err("NoRegress" | "Bounded")));
-    // the rule built, by writers that never finish what a rotation leaves them owing (spec/keys.md §5)
-    assert_eq!(Case { stops: None, ..ring_written_through() }.walk(), Err("Bounded"));
 }
 
 // ---- one read key through a fork ----
@@ -400,7 +402,7 @@ impl Fork {
                 let x = &self.keys[usize::from(*k)];
                 t.records.insert(key(*k), Record { commits: [self.commit_of(*k)].into(), ..record(1, 0) });
                 t.superseded.extend(&x.supersedes);
-                t.seals.insert(key(*k), x.seals.iter().map(|p| (person(*p), BTreeSet::new())).collect());
+                t.seals.insert(key(*k), x.seals.iter().map(|p| (tid(*p), aids(&[*p]))).collect());
             }
         }
         t
@@ -417,13 +419,12 @@ impl Fork {
     }
     fn due(&self, n: usize, rule: ForkRule) -> bool {
         let reading = self.reading(n);
-        let readers: Readers = (0..3).filter(|p| !Self::out(&reading, *p)).map(|p| (person(p as u8), 0)).collect();
-        let world = World::from([(tid(1), std::sync::Arc::new(self.counting(n, rule)))]);
+        let readers: Readers = (0..3).filter(|p| !Self::out(&reading, *p)).map(|p| (tid(p as u8), 0)).collect();
+        let t = self.counting(n, rule);
         let open = self.opens(n);
-        let grants = Grants { thing: &tid(1), readers: &readers, author_reads: &|_| true };
-        due(&world, &grants, Some(&|k| open.contains(&k.0[0]))).is_some()
+        due(&t, &Grants { readers: &readers, maker_reads: &|_| true }, &plain_actors(&[0, 1, 2]), Some(&|k| open.contains(&k.0[0]))).is_some()
             // the model's: a revoke applied here that a current key was not made knowing
-            || rule == ForkRule::AllCount && world[&tid(1)].records.iter().filter(|(k, _)| world[&tid(1)].current().contains(k)).any(|(_, r)| reading.iter().any(|e| !r.commits.iter().flat_map(|c| self.log(n).ends(c).unwrap()).collect::<BTreeSet<_>>().contains(&commit(*e))))
+            || rule == ForkRule::AllCount && t.records.iter().filter(|(k, _)| t.current().contains(k)).any(|(_, r)| reading.iter().any(|e| !r.commits.iter().flat_map(|c| self.log(n).ends(c).unwrap()).collect::<BTreeSet<_>>().contains(&commit(*e))))
     }
     /// What an entry made by `n` at a key resting on `at` may hold of its earlier keys.
     fn carried(&self, n: usize, at: &BTreeSet<CommitId>, rule: ForkRule) -> BTreeSet<u8> {
@@ -509,7 +510,7 @@ fn fork(rule: ForkRule) -> Result<usize, &'static str> {
     walk(Fork { keys: vec![first], holds: [holds(), holds(), holds()], side: 0, writes: BTreeSet::new() }, |s| s.step(rule))
 }
 
-// spec/keys.md §1; Counts, §7 (FK_rule, FKC_any, FKC_carryall, FKC_carrycounts): through a fork and its
+// spec/keys.md §12, §7 (FK_rule, FKC_any, FKC_carryall, FKC_carrycounts): through a fork and its
 // end nobody opens a write made where it is revoked, the sides do not rotate against each other, and
 // what the third party wrote on the losing side is read after
 #[test]
@@ -521,90 +522,66 @@ fn a_fork_keeps_its_sides_keys_apart() {
     assert_eq!(fork(ForkRule::CarryCounting), Err("EndKeeps"));
 }
 
-// ---- a hostile writer of an actor ----
+// ---- a hostile writer ----
 
-/// A key: its thing, what it supersedes, its seals.
-type Made = (u8, BTreeSet<KeyId>, Vec<(Actor, BTreeSet<KeyId>)>);
-
-/// Thing 1 (an actor W writes) is read by 2, 2 by 3; person n writes thing n. Everyone sees everything.
+/// A thing that W writes until it is revoked, and honest node 1. Everyone sees everything.
 #[derive(Clone, PartialEq, Eq, Hash, Default)]
 struct Hostile {
-    keys: Vec<Made>,
+    /// Per key: what it supersedes, whom it is sealed to.
+    keys: Vec<(BTreeSet<KeyId>, BTreeSet<u8>)>,
     revoked: bool,
     signed: usize,
-    rotated: [usize; 3],
+    rotated: usize,
 }
 
-const W: Actor = P;
+const HONEST: u8 = 1;
+const W: u8 = 9;
 
 impl Hostile {
-    fn readers(&self, x: u8) -> Readers {
-        let mut r = Readers::from([(person(x), 0)]);
-        r.extend((x > 1).then(|| (thing(x - 1), 0)));
-        r.extend((x == 1 && !self.revoked).then_some((W, 0)));
-        r
+    fn readers(&self) -> Readers {
+        [HONEST, W].into_iter().filter(|a| *a != W || !self.revoked).map(|a| (tid(a), 0)).collect()
     }
-    fn world(&self) -> World {
-        let mut w = World::new();
-        for (i, (x, supersedes, seals)) in (0u8..).zip(&self.keys) {
-            let t = of(&mut w, *x);
+    fn thing(&self) -> ThingKeys {
+        let mut t = ThingKeys::default();
+        for (i, (supersedes, seals)) in (0u8..).zip(&self.keys) {
             t.records.insert(key(i), record(1, i));
             t.superseded.extend(supersedes);
-            t.seals.insert(key(i), seals.iter().cloned().collect());
+            t.seals.insert(key(i), seals.iter().map(|a| (tid(*a), aids(&[*a]))).collect());
         }
-        w
+        t
     }
-    fn opens(&self, who: &Actor) -> BTreeSet<KeyId> {
-        let mut open = BTreeSet::new();
-        for _ in 0..3 {
-            for (i, (_, _, seals)) in (0u8..).zip(&self.keys) {
-                if seals.iter().any(|(a, to)| a == who || !to.is_empty() && to.is_subset(&open)) {
-                    open.insert(key(i));
-                }
-            }
-        }
-        open
+    fn opens(&self, who: u8, k: &KeyId) -> bool {
+        self.keys[usize::from(k.0[0])].1.contains(&who)
     }
-    /// `last`: a writer rotates only once it opens no current key.
-    fn due(&self, x: u8, last: bool) -> bool {
-        let (w, open) = (self.world(), self.opens(&person(x)));
-        let blind = !w[&tid(x)].current().iter().any(|k| open.contains(k));
-        let grants = Grants { thing: &tid(x), readers: &self.readers(x), author_reads: &|_| true };
-        due(&w, &grants, Some(&|k| open.contains(k) || last && !blind)).is_some()
-    }
-    fn made(&self, x: u8) -> Hostile {
+    fn made(&self) -> Hostile {
+        let p = plan(&self.thing(), &self.readers(), &plain_actors(&[HONEST, W]), false);
         let mut s = self.clone();
-        let p = plan(&self.world(), &tid(x), &self.readers(x), false);
-        s.keys.push((x, p.supersedes, p.seals));
-        s.rotated[usize::from(x - 1)] += 1;
+        s.keys.push((p.supersedes, p.seals.iter().map(|(a, _)| who(a)).collect()));
+        s.rotated += 1;
         s
     }
+    /// `last`: the honest one rotates only once it opens no current key.
     fn step(&self, most: usize, last: bool) -> Result<Vec<Hostile>, &'static str> {
-        let due: Vec<u8> = (1..=3).filter(|x| self.due(*x, last)).collect();
-        let w = self.world();
-        if due.is_empty() {
-            for x in 1..=3u8 {
-                let (keys, open) = (&w[&tid(x)], self.opens(&person(x)));
-                let below = if x > 1 { self.opens(&person(x - 1)) } else { BTreeSet::new() };
-                let asked = |k: &KeyId| keys.seals[k].iter().all(|(_, to)| to.is_subset(&below));
-                if !keys.current().iter().all(|k| open.contains(k) && asked(k)) {
-                    return Err("Live");
-                }
-                if self.revoked && keys.current().iter().any(|k| self.opens(&W).contains(k)) {
-                    return Err("Heal");
-                }
-            }
+        let t = self.thing();
+        let current = t.current();
+        let some = current.iter().any(|k| self.opens(HONEST, k));
+        let due = due(&t, &Grants { readers: &self.readers(), maker_reads: &|_| true }, &plain_actors(&[HONEST, W]), Some(&|k| self.opens(HONEST, k) || last && some)).is_some();
+        if !due && !current.iter().all(|k| self.opens(HONEST, k)) {
+            return Err("Live");
         }
-        if self.rotated[0] > self.signed + 1 || self.rotated[1] > 2 * self.signed + 1 || self.rotated[2] > self.rotated[1] {
+        if !due && self.revoked && current.iter().any(|k| self.opens(W, k)) {
+            return Err("Heal");
+        }
+        if self.rotated > self.signed + 1 {
             return Err("Work");
         }
-        let mut next: Vec<Hostile> = due.into_iter().map(|x| self.made(x)).collect();
+        let mut next: Vec<Hostile> = due.then(|| self.made()).into_iter().collect();
         if !self.revoked {
-            next.push(Hostile { revoked: true, ..self.clone() }.made(1));
-            for seals in [vec![(W, BTreeSet::new())], vec![(W, BTreeSet::new()), (person(1), BTreeSet::new())]].into_iter().filter(|_| self.signed < most) {
-                for supersedes in [BTreeSet::new(), w[&tid(1)].current()] {
+            next.push(Hostile { revoked: true, ..self.clone() }.made());
+            for seals in [aid_set(&[W]), aid_set(&[W, HONEST])].into_iter().filter(|_| self.signed < most) {
+                for supersedes in [BTreeSet::new(), current.clone()] {
                     let mut s = self.clone();
-                    s.keys.push((1, supersedes, seals.clone()));
+                    s.keys.push((supersedes, seals.clone()));
                     s.signed += 1;
                     next.push(s);
                 }
@@ -614,166 +591,138 @@ impl Hostile {
     }
 }
 
-fn hostile(last: bool) -> Result<usize, &'static str> {
-    let first = (1..=3).fold(Hostile::default(), |mut s, x| {
-        let seals = s.readers(x).into_keys().map(|a| (a, a.thing().map(|_| key(x - 2)).into_iter().collect())).collect();
-        s.keys.push((x, BTreeSet::new(), seals));
-        s
-    });
-    walk(first, |s| s.step(2, last))
+fn aid_set(a: &[u8]) -> BTreeSet<u8> {
+    a.iter().copied().collect()
 }
 
-// spec/keys.md §4 Due (HR_rule, HRC_all): a hostile writer's records lock nobody out for longer than the
-// next honest rotation, cost one each, and its revoke heals; not so where a writer rotates only once it
-// opens no current key at all
+// spec/keys.md §4 Due: a hostile writer's records lock nobody out for longer than the next honest rotation, cost one each,
+// and its revoke heals; not so where a writer rotates only once it opens no current key at all
 #[test]
 fn a_hostile_writers_keys_heal() {
+    let hostile = |last| walk(Hostile { keys: vec![(BTreeSet::new(), aid_set(&[HONEST, W]))], ..Hostile::default() }, |s| s.step(3, last));
     let walked = hostile(false);
-    assert!(walked.is_ok_and(|n| n > 100), "{walked:?}");
+    assert!(walked.is_ok_and(|n| n > 50), "{walked:?}");
     assert_eq!(hostile(true), Err("Live"));
 }
 
-// ---- a thing above a forked actor ----
+// ---- what an actor of forked keys reads ----
 
-/// The forked actor M, which P reads on A's side and Q on B's; its keys K0 (before), KA (which A, P and Q
-/// open) and KB (B, P and Q), each side's counting on its side alone.
+/// The forked actor, which one writer of the thing goes by on the side of KA and another on that of KB; K0 came before.
 const M: u8 = 100;
 const K0: u8 = 200;
 const KA: u8 = 201;
 const KB: u8 = 202;
 
-/// A role commit on thing `x`: a key with its seals, or one seal added at a key.
+/// A role commit on the thing: a key with its seals, or one seal added at a key.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 struct Put {
-    x: u8,
+    /// The key, its `n`, its writer and what it supersedes.
     made: Option<(KeyId, u64, usize, BTreeSet<KeyId>)>,
-    seals: BTreeSet<(KeyId, Actor, BTreeSet<KeyId>)>,
+    seals: BTreeSet<(KeyId, u8)>,
 }
 
-/// What P (0) and Q (1) hold, and the seals a hostile writer added.
+/// What each holds, and the seals a hostile writer added.
 type Sides = ([BTreeSet<Put>; 2], usize);
 
 struct Over {
-    /// Per thing, the things that read it.
-    reads: &'static [(u8, &'static [u8])],
-    /// Q never holds KA's record.
-    blind: bool,
+    /// Whether the second never holds the first's succession.
+    unheard: bool,
     /// How many seals a writer valid on both sides adds for M, at any key, sealed to any key of M.
     junk: usize,
-    /// A key counts by its own thing's commits alone.
-    own: bool,
+    /// A key sealed to a rival's keys that the node does not go by counts as any that was replaced.
+    all_count: bool,
 }
 
 impl Over {
-    fn world(&self, n: usize, held: &BTreeSet<Put>) -> World {
-        let m = |k: u8, old: &[u8]| Said { supersedes: old.iter().map(|k| key(*k)).collect(), records: [(key(k), record(u64::from(k), k))].into(), ..Said::default() };
+    fn actors(&self, n: usize) -> Actors {
         let (mine, theirs) = if n == 0 { (KA, KB) } else { (KB, KA) };
-        let mut actor = Heard { said: vec![m(K0, &[]), m(mine, &[K0])] };
-        if !(self.blind && n == 1) {
-            actor.said.push(Said { own: Counts::No, ..m(theirs, &[K0]) });
-        }
-        let mut heard = BTreeMap::from([(tid(M), Arc::new(actor))]);
-        for (x, _) in self.reads {
-            let mut said: Vec<Said> = Vec::new();
-            for p in held.iter().filter(|p| p.x == *x) {
-                let records = p.made.iter().map(|(k, n, _, _)| (*k, record(*n, 0))).collect();
-                said.push(Said { supersedes: p.made.iter().flat_map(|m| &m.3).copied().collect(), records, seals: p.seals.iter().map(|(k, a, to)| SealOf { key: *k, actor: *a, to: to.clone(), untrue: false }).collect(), ..Said::default() });
-            }
-            heard.insert(tid(*x), Arc::new(Heard { said }));
-        }
-        let mut w = world(&heard);
-        if self.own {
-            for (x, _) in self.reads {
-                let mut t = ThingKeys::default();
-                heard[&tid(*x)].said.iter().for_each(|s| t.add(s, Counts::Yes, |_, _| Counts::Yes));
-                w.insert(tid(*x), Arc::new(t));
-            }
-        }
-        w
+        let rivals = [whole(KA, &[K0]), whole(KB, &[K0])];
+        let view = match n {
+            _ if self.all_count => view(K0, &[whole(theirs, &[K0]), whole(mine, &[theirs])], &[]),
+            1 if self.unheard => view(K0, &rivals[1..], &[]),
+            _ => view(K0, &rivals, &[theirs]),
+        };
+        Actors::from([(tid(M), view)])
     }
-    fn step(&self, n: usize, held: &BTreeSet<Put>, x: u8, by: &[u8]) -> Option<BTreeSet<Put>> {
-        let w = self.world(n, held);
-        let readers: Readers = by.iter().map(|m| (thing(*m), 0)).collect();
-        let grants = Grants { thing: &tid(x), readers: &readers, author_reads: &|_| true };
-        let put = if due(&w, &grants, None).is_some() {
-            let p = plan(&w, &tid(x), &readers, false);
-            let id = KeyId(osis_base::hash::hash(format!("{x} {} {n} {:?}", p.n, p.supersedes).as_bytes()));
-            Put { x, made: Some((id, p.n, n, p.supersedes)), seals: p.seals.into_iter().map(|(a, to)| (id, a, to)).collect() }
+    fn thing(&self, n: usize, held: &BTreeSet<Put>) -> ThingKeys {
+        let said = |p: &Put| Said {
+            supersedes: p.made.iter().flat_map(|m| &m.3).copied().collect(),
+            records: p.made.iter().map(|(k, n, _, _)| (*k, record(*n, 0))).collect(),
+            seals: p.seals.iter().map(|(k, to)| SealOf { key: *k, to: (tid(M), aids(&[*to])), untrue: false }).collect(),
+            ..Said::default()
+        };
+        ThingKeys::of(&held.iter().map(said).collect::<Vec<_>>(), &self.actors(n))
+    }
+    fn step(&self, n: usize, held: &BTreeSet<Put>) -> Option<BTreeSet<Put>> {
+        let (t, actors, readers) = (self.thing(n, held), self.actors(n), Readers::from([(tid(M), 0)]));
+        let why = due(&t, &Grants { readers: &readers, maker_reads: &|_| true }, &actors, None);
+        // what is sealed to a key it never hears of is due after the pass
+        let put = if why.is_some() {
+            let p = plan(&t, &readers, &actors, false);
+            let id = KeyId(osis_base::hash::hash(format!("{} {n} {:?}", p.n, p.supersedes).as_bytes()));
+            Put { made: Some((id, p.n, n, p.supersedes)), seals: p.seals.into_iter().flat_map(|(_, to)| to).map(|k| (id, number(&k))).collect() }
         } else {
-            let seals: BTreeSet<_> = missing(&w, &grants, |_| true).into_iter().map(|s| (s.key, s.actor, s.to)).collect();
-            (!seals.is_empty()).then_some(Put { x, made: None, seals })?
+            let seals: BTreeSet<_> = missing(&t, &readers, &actors, |_| true).into_iter().flat_map(|s| s.to.into_iter().map(move |k| (s.key, number(&k)))).collect();
+            (!seals.is_empty()).then_some(Put { made: None, seals })?
         };
         Some(held.iter().cloned().chain([put]).collect())
     }
     fn next(&self, (held, junk): &Sides) -> Result<Vec<Sides>, &'static str> {
         let both: BTreeSet<Put> = held[0].union(&held[1]).cloned().collect();
-        let made = |x: u8| both.iter().filter(|p| p.x == x && p.made.is_some()).count();
-        if self.reads.iter().any(|(x, _)| made(*x) >= 7 + 3 * junk) {
+        if both.iter().filter(|p| p.made.is_some()).count() >= 7 + 3 * junk {
             return Err("Bounded");
         }
-        for p in &both {
-            let Some((_, _, by, _)) = &p.made else { continue };
-            let revoked = BTreeSet::from([key(K0), key(if *by == 0 { KB } else { KA })]);
-            if p.seals.iter().any(|(_, a, to)| *by < 2 && *a == thing(M) && to.is_subset(&revoked)) {
-                return Err("NoOpen");
-            }
+        // no key made on a side is sealed to what that side replaced
+        let revoked = |by: usize| [K0, if by == 0 { KB } else { KA }];
+        if both.iter().any(|p| p.made.as_ref().is_some_and(|m| m.2 < 2 && p.seals.iter().any(|(_, to)| revoked(m.2).contains(to)))) {
+            return Err("NoOpen");
         }
         let mut next: Vec<Sides> = Vec::new();
-        for (x, by) in self.reads {
-            for n in 0..2 {
-                if let Some(h) = self.step(n, &held[n], *x, by) {
-                    let mut t = held.clone();
-                    t[n] = h;
-                    next.push((t, *junk));
-                }
+        for n in 0..2 {
+            if let Some(h) = self.step(n, &held[n]) {
+                let mut t = held.clone();
+                t[n] = h;
+                next.push((t, *junk));
             }
         }
+        let rests = next.is_empty();
         if *junk < self.junk {
-            for (x, k) in both.iter().filter_map(|p| Some((p.x, p.made.as_ref()?.0))) {
+            for p in both.iter().filter(|p| p.made.is_some()) {
                 for m in [K0, KA, KB] {
-                    let put = Put { x, made: None, seals: BTreeSet::from([(k, thing(M), BTreeSet::from([key(m)]))]) };
-                    let keyed: Vec<Put> = both.iter().filter(|p| p.made.as_ref().is_some_and(|y| y.0 == k)).cloned().collect();
-                    next.push((held.clone().map(|h| h.into_iter().chain([put.clone()]).chain(keyed.clone()).collect()), junk + 1));
+                    let put = Put { made: None, seals: BTreeSet::from([(p.made.as_ref().unwrap().0, m)]) };
+                    next.push((held.clone().map(|h| h.into_iter().chain([put.clone(), p.clone()]).collect()), junk + 1));
                 }
             }
         }
         if held[0] != held[1] {
             next.push(([both.clone(), both], *junk));
-        } else if next.is_empty() || *junk < self.junk && self.reads.iter().all(|(x, by)| (0..2).all(|n| self.step(n, &held[n], *x, by).is_none())) {
+        } else if rests {
             for (n, held) in held.iter().enumerate() {
-                let w = self.world(n, held);
-                for (x, by) in self.reads {
-                    let keys = &w[&tid(*x)];
-                    if keys.current().is_empty() || keys.current().iter().any(|k| by.iter().any(|m| !keys.seals.get(k).is_some_and(|b| b.iter().any(|b| b.0 == thing(*m))))) {
-                        return Err("Rest");
-                    }
+                let t = self.thing(n, held);
+                if t.current().is_empty() || !t.current().iter().all(|k| t.sealed(k, &tid(M))) {
+                    return Err("Rest");
                 }
             }
         }
         Ok(next)
     }
     fn walk(&self) -> Result<usize, &'static str> {
-        let first: BTreeSet<Put> = self.reads.iter().map(|(x, by)| {
-            let to = |m: u8| BTreeSet::from([key(if m == M { K0 } else { m })]);
-            Put { x: *x, made: Some((key(*x), 1, 9, BTreeSet::new())), seals: by.iter().map(|m| (key(*x), thing(*m), to(*m))).collect() }
-        }).collect();
+        let first = BTreeSet::from([Put { made: Some((key(1), 1, 9, BTreeSet::new())), seals: BTreeSet::from([(key(1), K0)]) }]);
         walk(([first.clone(), first], 0), |s| self.next(s))
     }
 }
 
-// spec/keys.md §1 Counts: things above a forked actor, at any height and in a ring, come to rest with a key
-// of their own on each side, which the party that side revoked does not open; also where a node
-// never holds the other side's record, and where a writer valid on both sides adds seals to
-// either
+// spec/keys.md §12: what an actor of forked keys reads comes to rest with a key of its own on each side, sealed to nothing
+// that side replaced; also where a writer valid on both adds seals to either. Where every such key counts, the sides rotate
+// against each other without end
 #[test]
-fn what_a_forked_actor_reads_has_keys_per_side() {
-    const ONE: &[(u8, &[u8])] = &[(1, &[M])];
-    #[allow(clippy::type_complexity)]
-    let worlds: [(&str, &[(u8, &[u8])], bool, usize); 5] = [("one", ONE, false, 0), ("two", &[(1, &[M]), (2, &[1])], false, 0), ("ring", &[(1, &[M, 2]), (2, &[M, 1])], false, 0), ("no record", ONE, true, 0), ("hostile", ONE, false, 2)];
-    for (name, reads, blind, junk) in worlds {
-        let over = |own| Over { reads, blind, junk, own }.walk();
+fn what_an_actor_of_forked_keys_reads_has_keys_per_side() {
+    for junk in [0, 2] {
+        let over = |all_count| Over { unheard: false, junk, all_count }.walk();
         let built = over(false);
-        assert!(built.is_ok_and(|n| n > 2), "{name}: {built:?}");
-        assert_eq!(over(true), Err("Bounded"), "{name}");
+        assert!(built.is_ok_and(|n| n > 2), "{junk}: {built:?}");
+        assert_eq!(over(true), Err("Bounded"), "{junk}");
     }
+    // one never hears of the other's succession: what is sealed to its keys is due after every pass, and rests too
+    assert!(Over { unheard: true, junk: 0, all_count: false }.walk().is_ok());
 }

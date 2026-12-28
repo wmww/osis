@@ -347,8 +347,8 @@ codec_struct! {
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Dial { 0 key: Vec<u8>, 1 urls: Vec<String> }
 }
-/// `dial.0` on any thing: each node's dial entry, by its node root (spec/sync-set.md §1).
-pub type DialList = BTreeMap<Weak, Dial>;
+/// `dial.0` on any thing: dial entries by node name (spec/sync-set.md §1).
+pub type DialList = BTreeMap<[u8; 32], Dial>;
 pub const DIAL: Aspect<DialList> = Aspect::new("dial.0", &CORE);
 /// `settings^.0` on a node root: the thing holding the node's settings (spec/sync-set.md §1).
 pub const SETTINGS: Aspect<Weak> = Aspect::new("settings^.0", &CORE);

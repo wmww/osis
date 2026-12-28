@@ -1,25 +1,19 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! The rules against the models' cases (`walks`), each judgement and refusal alone (`tables`), and real
+//! The rules against small worlds walked whole (`walks`), each judgement and refusal alone (`tables`), and real
 //! keys handed from writer to reader (`chains`).
 
 mod chains;
 mod tables;
 mod walks;
 
-use crate::{Counts, Found, Said, ThingKeys, World};
-use osis_base::{Actor, CommitId, KeyActorId, KeyId, Tid};
-use osis_schema::core_types::{SealId, Keys, Secrets};
-use std::sync::Arc;
+use crate::{ActorView, Actors, Counts, Found, Said, Succeeded};
+use osis_base::{ActorKey, ActorKeyId, CommitId, KEM_KEY_LEN, KeyId, KeySet, SIGN_KEY_LEN, Tid, Weak};
+use osis_schema::core_types::{Gives, Keys, SealId, Secrets};
+use std::collections::BTreeSet;
+use std::sync::{Arc, OnceLock};
 
 pub fn tid(n: u8) -> Tid {
     Tid::from_bytes([n; 24])
-}
-pub fn thing(n: u8) -> Actor {
-    Actor::Thing(tid(n))
-}
-/// A key actor by name alone.
-pub fn person(n: u8) -> Actor {
-    Actor::Key(KeyActorId([n; 32]))
 }
 pub fn key(n: u8) -> KeyId {
     KeyId([n; 32])
@@ -27,20 +21,42 @@ pub fn key(n: u8) -> KeyId {
 pub fn commit(n: u8) -> CommitId {
     CommitId([n; 32])
 }
+pub fn ids(ks: &[u8]) -> BTreeSet<KeyId> {
+    ks.iter().map(|k| key(*k)).collect()
+}
 
-/// `x`'s keys in `w`, to change.
-pub fn of(w: &mut World, x: u8) -> &mut ThingKeys {
-    Arc::make_mut(w.entry(tid(x)).or_default())
+/// Keys by name alone, with their IDs.
+fn made_up(n: u8) -> &'static (ActorKeyId, ActorKey) {
+    static ALL: OnceLock<Vec<(ActorKeyId, ActorKey)>> = OnceLock::new();
+    let one = |n: u8| ActorKey::new([n; SIGN_KEY_LEN], [n; KEM_KEY_LEN]);
+    &ALL.get_or_init(|| (0..=255).map(one).map(|k| (k.id(), k)).collect())[usize::from(n)]
+}
+pub fn public(n: u8) -> ActorKey {
+    made_up(n).1.clone()
+}
+pub fn aid(n: u8) -> ActorKeyId {
+    made_up(n).0
+}
+pub fn aids(ks: &[u8]) -> BTreeSet<ActorKeyId> {
+    ks.iter().map(|k| aid(*k)).collect()
+}
+/// A whole succession `n` replacing the sets of admin keys `by` with one key for every level, `n`.
+pub fn whole(n: u8, by: &[u8]) -> Succeeded {
+    Succeeded { id: commit(n), by: by.iter().map(|k| aid(*k)).collect(), gives: Gives::Whole(KeySet::one(public(n))) }
+}
+/// An actor of first key `first`, of these successions, all but `not` gone by.
+pub fn view(first: u8, successions: &[Succeeded], not: &[u8]) -> Arc<ActorView> {
+    Arc::new(ActorView::of(&KeySet::one(public(first)), successions, |c| !not.contains(&c.0[0])))
+}
+/// Actors `ns`, each by the one key of its number.
+pub fn plain_actors(ns: &[u8]) -> Actors {
+    ns.iter().map(|n| (tid(*n), view(*n, &[], &[]))).collect()
 }
 /// The seal of key `k` to `a`.
-pub fn at(key: KeyId, actor: Actor) -> SealId {
-    SealId { key, actor }
+pub fn at(key: KeyId, actor: Tid) -> SealId {
+    SealId { key, actor: Weak(actor) }
 }
 /// What commit `c` says by its parts.
 pub fn said(c: CommitId, supersedes: &[KeyId], keys: &Keys, secrets: Option<&Secrets>, untrue: Found) -> Said {
     Said::of(Counts::Yes, c, supersedes, keys, &secrets.into_iter().flat_map(|s| s.seals.keys()).copied().collect(), untrue)
-}
-/// Takes a commit's parts into `t`, all that they name counting.
-pub fn take(t: &mut ThingKeys, c: CommitId, supersedes: &[KeyId], keys: &Keys, secrets: Option<&Secrets>) {
-    t.add(&said(c, supersedes, keys, secrets, Found::default()), Counts::Yes, |_, _| Counts::Yes);
 }

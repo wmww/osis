@@ -13,8 +13,7 @@ pub fn links() -> VecFile {
     let link = ShareLink {
         seed: s32(0x03),
         target: Tid::from_bytes([0x01; 24]),
-        k: Tid::from_bytes([0x02; 24]),
-        peers: vec![DialHint { dialable: [0x07; 32], urls: vec!["quic://relay.example:4040".into()] }],
+        peers: vec![DialHint { name: [0x06; 32], dialable: [0x07; 32], urls: vec!["quic://relay.example:4040".into()] }],
         until: None,
         single_use: false,
     };

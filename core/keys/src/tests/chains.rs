@@ -1,69 +1,83 @@
 //! Real keys, from the writer that makes them to a reader that holds only what is kept.
 
-use super::{at, commit, said, tid};
-use crate::{Earlier, Found, Heard, Made, Said, KeyWriter, Readers, Ring, Rotation, Seal, ThingKeys, World, due, granted, missing, unspent};
-use crate::{Grants, derived_id, rest, well_formed};
-use osis_base::{Actor, ActorKeys, KeyActorId, KeyId, Tid};
-use osis_crypto::{KeyActor, SeededRng, Secret32};
-use osis_schema::core_types::{Keys, Secrets};
+use super::{at, commit, said};
+use crate::{ActorView, Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, Succeeded, ThingKeys, derived_id, due, granted, hide, missing, rest, take_seeds, well_formed};
+use osis_base::{ActorKey, KeyId, KeySet, Role, Tid, Weak};
+use osis_crypto::{ActorSecret, Secret32, SeededRng};
+use osis_schema::core_types::{Gives, Keys, Secrets, Seeds};
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
 
-const X: Tid = Tid::from_bytes([1; 24]);
-const M: Tid = Tid::from_bytes([2; 24]);
+const X: Tid = Tid::from_bytes([100; 24]);
+/// An actor with things and people behind it.
+const F: Tid = Tid::from_bytes([101; 24]);
 
-fn person(n: u8) -> KeyActor {
-    KeyActor::from_seed(&Secret32::from_bytes([n; 32]))
+/// Never the zero tid.
+fn tid(n: u8) -> Tid {
+    super::tid(n + 1)
+}
+/// The one key of actor `tid(n)`.
+fn secret(n: u8) -> ActorSecret {
+    static ALL: OnceLock<Vec<ActorSecret>> = OnceLock::new();
+    ALL.get_or_init(|| (0..20).map(|n| ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))).collect())[usize::from(n)].clone()
+}
+fn ring_of(n: u8) -> Ring {
+    let mut r = Ring::default();
+    r.act_as(&tid(n), secret(n));
+    r
+}
+fn one(key: &ActorKey) -> KeySet {
+    KeySet::one(key.clone())
 }
 
-/// Things' parts as every node holds them, with one writer's ring.
+/// X's parts as every node holds them, with one writer's ring.
 struct Scene {
-    parts: Vec<(Tid, Keys, Secrets)>,
-    world: World,
+    parts: Vec<(Vec<KeyId>, Keys, Secrets)>,
+    keys: ThingKeys,
+    actors: Actors,
     /// Keys that do not count and that a held section names.
     written: BTreeSet<KeyId>,
     ring: Ring,
-    key_actors: BTreeMap<KeyActorId, ActorKeys>,
     rng: SeededRng,
 }
 
 impl Scene {
     fn new() -> Scene {
-        let mut ring = Ring::default();
-        ring.act_as(person(0));
-        Scene { parts: Vec::new(), world: World::new(), written: BTreeSet::new(), ring, key_actors: (0..12).map(|n| (person(n).id(), person(n).keys().clone())).collect(), rng: SeededRng::from_u64(1) }
+        let actors = (0..12).map(|n| (tid(n), Arc::new(ActorView::of(&one(secret(n).key()), &[], |_| true)))).collect();
+        Scene { parts: Vec::new(), keys: ThingKeys::default(), actors, written: BTreeSet::new(), ring: ring_of(0), rng: SeededRng::from_u64(1) }
     }
-    fn writer(&mut self, thing: Tid) -> KeyWriter<'_> {
-        KeyWriter { thing, world: &self.world, ring: &mut self.ring, key_actors: &self.key_actors, earlier: Earlier { written: &self.written, allowed: &|_| true }, rng: &mut self.rng }
+    fn writer(&mut self) -> KeyWriter<'_> {
+        KeyWriter { thing: X, keys: &self.keys, actors: &self.actors, ring: &mut self.ring, earlier: Earlier { written: &self.written, allowed: &|_| true }, rng: &mut self.rng }
     }
-    fn add(&mut self, thing: Tid, m: Made) {
-        assert_eq!(well_formed(&thing, &m.supersedes, &m.keys, Some(&m.secrets)), Ok(()));
-        let of = self.takes(commit(self.parts.len() as u8), &m);
-        std::sync::Arc::make_mut(self.world.entry(thing).or_default()).add(&of, crate::Counts::Yes, |_, _| crate::Counts::Yes);
-        self.parts.push((thing, m.keys, m.secrets));
+    fn said(&self) -> Vec<Said> {
+        (0u8..).zip(&self.parts).map(|(i, (old, k, s))| said(commit(i), old, k, Some(s), Found::default())).collect()
     }
-    fn takes(&self, c: osis_base::CommitId, m: &Made) -> Said {
-        said(c, &m.supersedes, &m.keys, Some(&m.secrets), Found::default())
+    fn add(&mut self, m: Made) {
+        assert_eq!(well_formed(&X, &m.supersedes, &m.keys, Some(&m.secrets)), Ok(()));
+        self.parts.push((m.supersedes, m.keys, m.secrets));
+        self.keys = ThingKeys::of(&self.said(), &self.actors);
     }
-    fn rotate(&mut self, thing: Tid, readers: &Readers, anew: bool) -> KeyId {
-        let (id, made) = self.writer(thing).rotate(Rotation { readers, closed: &BTreeSet::new(), anew }).unwrap();
-        self.add(thing, made);
+    fn rotate(&mut self, readers: &Readers, anew: bool) -> KeyId {
+        let (id, made) = self.writer().rotate(readers, anew).unwrap();
+        self.add(made);
         id
     }
-    fn seals(&mut self, thing: Tid, seals: Vec<Seal>) {
+    fn seals(&mut self, seals: Vec<Seal>) {
         let mut out = Made::default();
-        self.writer(thing).seals(&mut out, seals).unwrap();
-        self.add(thing, out);
+        self.writer().seals(&mut out, seals).unwrap();
+        self.add(out);
     }
-    /// What `who` opens of the parts still kept: those writing at an unspent key.
-    fn opened_by(&self, who: &KeyActor) -> Ring {
-        let kept = unspent(&self.world);
-        let mut ring = Ring::default();
-        ring.act_as(who.clone());
-        let rests: BTreeMap<KeyId, [u8; 32]> = self.parts.iter().flat_map(|(t, k, _)| k.records.iter().map(|(id, r)| (*id, rest(t, r)))).collect();
-        let parts: Vec<_> = self.parts.iter().filter(|(t, k, s)| written_at(k, s).iter().any(|k| kept[t].contains(k))).collect();
+    fn is_due(&self, readers: &Readers) -> bool {
+        due(&self.keys, &Grants { readers, maker_reads: &|_| true }, &self.actors, None).is_some()
+    }
+    /// What `ring` opens of the parts still kept: those writing at an unspent key.
+    fn opened(&self, mut ring: Ring) -> Ring {
+        let kept = self.keys.unspent();
+        let rests: BTreeMap<KeyId, [u8; 32]> = self.parts.iter().flat_map(|(_, k, _)| k.records.iter().map(|(id, r)| (*id, rest(&X, r)))).collect();
+        let parts: Vec<_> = self.parts.iter().filter(|(_, k, s)| written_at(k, s).iter().any(|k| kept.contains(k))).collect();
         let mut found = vec![Found::default(); parts.len()];
-        while parts.iter().zip(&mut found).any(|((t, k, s), f)| ring.open(t, k, s, |id| rests.get(id).filter(|_| kept[t].contains(id)).copied(), f)) {}
+        while parts.iter().zip(&mut found).any(|((_, k, s), f)| ring.open(&X, k, s, |id| rests.get(id).filter(|_| kept.contains(id)).copied(), f)) {}
         assert!(found.iter().all(|f| f.seals.values().all(|b| *b) && f.history.values().all(BTreeSet::is_empty)), "an honest part's word holds");
         ring
     }
@@ -74,105 +88,101 @@ fn written_at(k: &Keys, s: &Secrets) -> BTreeSet<KeyId> {
     k.records.keys().chain(s.seals.keys().map(|b| &b.key)).chain(s.history.keys()).copied().collect()
 }
 
-// spec/keys.md §9; Growth: after any run of rotations, grants with and without history, and revokes,
+// spec/keys.md §10; Growth: after any run of rotations, grants with and without history, and revokes,
 // every reader opens, from the kept keys alone, exactly the keys made under a floor of its own or above,
 // and nothing kept but the tips carries anything
 proptest! {
     #[test]
     fn the_kept_keys_give_all_a_reader_may_read(steps in proptest::collection::vec((0u8..4, 1u8..8), 1..14)) {
         let mut s = Scene::new();
-        let mut readers = Readers::from([(Actor::Key(person(0).id()), 0)]);
+        let mut readers = Readers::from([(tid(0), 0)]);
         // granted once each: one revoked and granted again opens what it did before
         let mut granted_once = readers.keys().copied().collect::<BTreeSet<_>>();
         // per key made: its floor
-        let mut made = vec![(s.rotate(X, &readers, false), 0)];
+        let mut made = vec![(s.rotate(&readers, false), 0)];
         for (step, n) in steps {
-            let who = Actor::Key(person(n).id());
-            let floor_of = |s: &Scene, k: &KeyId| s.world[&X].records[k].floor;
+            let who = tid(n);
+            let floor_of = |s: &Scene, k: &KeyId| s.keys.records[k].floor;
             match step {
                 // granted with history: every tip sealed to it, as it would be by a re-seal
                 0 if granted_once.insert(who) => {
-                    let ring = s.ring.clone();
-                    let seals = granted(&s.world, &X, &who, 0, |k| ring.holds(&X, k));
+                    let seals = granted(&s.keys, &s.actors, &who, 0, |k| s.ring.holds(&X, k));
                     readers.insert(who, 0);
-                    s.seals(X, seals);
+                    prop_assert_eq!(&seals, &missing(&s.keys, &readers, &s.actors, |k| s.ring.holds(&X, k)), "a grant and a re-seal seal alike");
+                    s.seals(seals);
                 }
                 1 if granted_once.insert(who) => {
-                    let n = made.iter().map(|_| 1u64).sum::<u64>() + 1;
+                    let n = made.len() as u64 + 1;
                     readers.insert(who, n);
-                    let k = s.rotate(X, &readers, true);
-                    prop_assert_eq!(s.world[&X].records[&k].n, n);
+                    let k = s.rotate(&readers, true);
+                    prop_assert_eq!(s.keys.records[&k].n, n);
                     made.push((k, n));
                 }
                 2 => {
                     readers.remove(&who);
-                    let k = s.rotate(X, &readers, false);
+                    let k = s.rotate(&readers, false);
                     let f = floor_of(&s, &k);
                     prop_assert_eq!(f, *readers.values().max().unwrap());
                     made.push((k, f));
                 }
                 _ => {
-                    let k = s.rotate(X, &readers, false);
+                    let k = s.rotate(&readers, false);
                     let f = floor_of(&s, &k);
                     made.push((k, f));
                 }
             }
             // a floor leaves readers of a lesser one without a way past it until the tips are re-sealed
-            let ring = s.ring.clone();
-            let owed = missing(&s.world, &Grants { thing: &X, readers: &readers, author_reads: &|_| true }, |k| ring.holds(&X, k));
+            let owed = missing(&s.keys, &readers, &s.actors, |k| s.ring.holds(&X, k));
             if !owed.is_empty() {
-                s.seals(X, owed);
+                s.seals(owed);
             }
         }
         for (a, floor) in &readers {
-            let who = (0..12).map(person).find(|p| Actor::Key(p.id()) == *a).unwrap();
-            let ring = s.opened_by(&who);
+            let ring = s.opened(ring_of(a.as_bytes()[0] - 1));
             for (k, f) in &made {
                 prop_assert_eq!(ring.holds(&X, k), f >= floor, "floor {} at a key of floor {}", floor, f);
                 prop_assert!(ring.roles(&X, k).is_some() || !ring.holds(&X, k));
             }
         }
-        let kept = &unspent(&s.world)[&X];
-        prop_assert_eq!(kept, &s.world[&X].tips());
-        let carried: usize = s.world[&X].carries.iter().filter(|(k, _)| kept.contains(k)).map(|(_, c)| c.len()).sum();
+        let kept = s.keys.unspent();
+        let carried: usize = s.keys.carries.iter().filter(|(k, _)| kept.contains(k)).map(|(_, c)| c.len()).sum();
         prop_assert!(carried <= made.len() * kept.len().min(2), "history is linear in the rotations: {} of {} keys, {} kept", carried, made.len(), kept.len());
     }
 }
 
-// spec/keys.md §2 Freezing: a thing read through its mint admin alone has a key per key of it; a grant
-// records the newest with what the grant's author holds, the grantee reads what was written before, and a
-// rotation of the mint admin makes one due
+// spec/keys.md §2: a thing read through its mint admin alone has a key per key of it for read; a grant
+// records the newest with what the grant's author holds, the grantee reads what was written before, and a succession of
+// the mint admin makes a rotation due
 #[test]
 fn a_derived_key_becomes_an_ordinary_one() {
     let mut s = Scene::new();
-    let (me, guest) = (Actor::Key(person(0).id()), Actor::Key(person(5).id()));
-    let own = Readers::from([(me, 0)]);
-    let (m1, m2) = (s.rotate(M, &own, false), s.rotate(M, &own, false));
-    let (d1, d2) = (s.ring.derive(&X, &M, &m1).unwrap(), s.ring.derive(&X, &M, &m2).unwrap());
+    let (guest, f1, f2) = (tid(5), secret(12), secret(13));
+    let next = |n: u8, by: &ActorSecret, k: &ActorSecret| Succeeded { id: commit(n), by: vec![by.id()], gives: Gives::Whole(one(k.key())) };
+    let first = next(1, &f1, &f2);
+    s.actors.insert(F, Arc::new(ActorView::of(&one(f1.key()), std::slice::from_ref(&first), |_| true)));
+    [&f1, &f2].into_iter().for_each(|k| s.ring.act_as(&F, k.clone()));
+    let (d1, d2) = (s.ring.derive(&X, &F, &f1.id()).unwrap(), s.ring.derive(&X, &F, &f2.id()).unwrap());
     assert_ne!(d1, d2);
-    assert_eq!(derived_id(&X, &m2, &s.ring.key(&X, &d2).unwrap().check(&X)), d2);
+    assert_eq!(derived_id(&X, &f2.id(), &s.ring.key(&X, &d2).unwrap().check(&X)), d2);
     let mut out = Made::default();
-    assert_eq!(s.writer(X).freeze(&mut out, &M, &m2).unwrap(), d2, "the name it had");
-    // the world in which its author then seals to the grantee
-    let mut after = s.world.clone();
-    std::sync::Arc::make_mut(after.entry(X).or_default()).add(&s.takes(commit(90), &out), crate::Counts::Yes, |_, _| crate::Counts::Yes);
-    let ring = s.ring.clone();
-    let seals = granted(&after, &X, &guest, 0, |k| ring.holds(&X, k));
-    s.world = after;
-    s.writer(X).seals(&mut out, seals).unwrap();
-    assert!(!crate::needs_write(&out.keys, &out.secrets.seals.keys().copied().collect(), &out.secrets.history.keys().copied().collect(), &BTreeSet::from([guest]), Some(M)), "a grant is all it takes");
-    s.world.remove(&X);
-    s.add(X, out);
-    let reads = s.opened_by(&person(5));
-    assert!(reads.holds(&X, &d1) && reads.holds(&X, &d2) && !reads.holds(&M, &m2), "the thing's history, and nothing of its mint admin");
-    let readers = Readers::from([(Actor::Thing(M), 0), (guest, 0)]);
-    let judge = |s: &Scene| due(&s.world, &Grants { thing: &X, readers: &readers, author_reads: &|_| true }, None);
-    assert_eq!(judge(&s), None);
-    s.rotate(M, &own, false);
-    assert!(judge(&s).is_some());
-    let k = s.rotate(X, &readers, false);
-    assert_eq!(judge(&s), None);
-    assert!(s.opened_by(&person(5)).holds(&X, &d1) && s.opened_by(&person(5)).holds(&X, &k));
+    assert_eq!(s.writer().freeze(&mut out, &F, &f2.id()).unwrap(), d2, "the name it had");
+    // the keys by which its author then seals to the grantee
+    let after = ThingKeys::of(&[said(commit(90), &[], &out.keys, Some(&out.secrets), Found::default())], &s.actors);
+    let seals = granted(&after, &s.actors, &guest, 0, |k| s.ring.holds(&X, k));
+    s.writer().seals(&mut out, seals).unwrap();
+    assert!(!crate::needs_write(&out.keys, &out.secrets.seals.keys().copied().collect(), &out.secrets.history.keys().copied().collect(), &BTreeSet::from([guest]), Some(F)), "a grant is all it takes");
+    s.add(out);
+    let reads = s.opened(ring_of(5));
+    assert!(reads.holds(&X, &d1) && reads.holds(&X, &d2));
+    let readers = Readers::from([(F, 0), (guest, 0)]);
+    assert!(!s.is_due(&readers));
+    let f3 = secret(14);
+    s.actors.insert(F, Arc::new(ActorView::of(&one(f1.key()), &[first, next(2, &f2, &f3)], |_| true)));
+    assert!(s.is_due(&readers));
+    let k = s.rotate(&readers, false);
+    assert!(!s.is_due(&readers));
+    let reads = s.opened(ring_of(5));
+    assert!(reads.holds(&X, &d1) && reads.holds(&X, &k));
 }
 
 // spec/keys.md §3, §7: nothing false enters a ring: a seal or a history entry holding another secret than
@@ -180,121 +190,246 @@ fn a_derived_key_becomes_an_ordinary_one() {
 #[test]
 fn a_false_secret_is_not_taken() {
     let mut s = Scene::new();
-    let guest = Actor::Key(person(5).id());
-    let readers = Readers::from([(Actor::Key(person(0).id()), 0), (guest, 0)]);
-    let (k1, k2) = (s.rotate(X, &readers, false), s.rotate(X, &readers, false));
+    let guest = tid(5);
+    let readers = Readers::from([(tid(0), 0), (guest, 0)]);
+    let (k1, k2) = (s.rotate(&readers, false), s.rotate(&readers, false));
     let (_, keys, secrets) = s.parts[1].clone();
     let rests = |id: &KeyId| s.parts.iter().find_map(|(_, k, _)| k.records.get(id)).map(|r| rest(&X, r));
     // the second key's seal, put where the first one's goes
-    let mut swapped = Secrets::default();
-    swapped.seals.insert(at(k1, guest), secrets.seals[&at(k2, guest)].clone());
+    let of = |k| at(k, guest);
+    let swapped = Secrets { seals: [(of(k1), secrets.seals[&of(k2)].clone())].into(), ..Secrets::default() };
+    let named = Keys { sealed_to: [(of(k1), [secret(5).id()].into())].into(), ..Keys::default() };
     // one is told false by whoever opens it, and no other
     let open = |keys: &Keys, secrets: &Secrets, ring: &mut Ring| {
         let mut found = Found::default();
         while ring.open(&X, keys, secrets, rests, &mut found) {}
         found
     };
-    let of = |k| at(k, guest);
-    let new = || { let mut r = Ring::default(); r.act_as(person(5)); r };
-    let mut ring = new();
-    assert_eq!(open(&Keys::default(), &swapped, &mut ring), Found { seals: [(of(k1), false)].into(), history: BTreeMap::new() });
+    let mut ring = ring_of(5);
+    assert_eq!(open(&named, &swapped, &mut ring), Found { seals: [(of(k1), false)].into(), history: BTreeMap::new() });
     assert_eq!(open(&keys, &secrets, &mut ring), Found { seals: [(of(k2), true)].into(), history: [(k2, BTreeSet::new())].into() });
     assert!(ring.holds(&X, &k2) && ring.holds(&X, &k1), "by the second's history");
-    let mut other = Ring::default();
-    other.act_as(person(6));
-    assert_eq!(open(&keys, &secrets, &mut other), Found::default());
+    assert_eq!(open(&keys, &secrets, &mut ring_of(6)), Found::default());
     // an entry naming another key than it holds, or naming one besides
     for (named, opens) in [(vec![super::key(77)], false), (vec![k1, super::key(77)], false), (vec![k1], true)] {
         let mut lying = keys.clone();
         lying.carries.insert(k2, named.iter().copied().collect());
-        let mut ring = new();
+        let mut ring = ring_of(5);
         let found = open(&lying, &secrets, &mut ring);
         assert!(ring.holds(&X, &k2) && !ring.holds(&X, &super::key(77)) && ring.holds(&X, &k1) == opens);
         assert_eq!(found.history[&k2], if opens { BTreeSet::new() } else { named.into_iter().collect() });
     }
 }
 
-// spec/keys.md §1: what is found false is not there, so it is missing and added again, and a key its entry
+// spec/keys.md §12 There: what is found false is not there, so it is missing and added again, and a key its entry
 // lacks is carried by nothing; a seal so read makes no key fail
 #[test]
 fn what_is_found_false_is_missing() {
     let mut s = Scene::new();
-    let guest = Actor::Key(person(5).id());
-    let readers = Readers::from([(Actor::Key(person(0).id()), 0), (guest, 0)]);
-    let (k1, k2) = (s.rotate(X, &readers, false), s.rotate(X, &readers, false));
-    let heard = |untrue: Found| {
-        let said = |i: usize, found: Found, old: &[KeyId]| said(commit(i as u8), old, &s.parts[i].1, Some(&s.parts[i].2), found);
-        crate::world(&BTreeMap::from([(X, std::sync::Arc::new(Heard { said: vec![said(0, Found::default(), &[]), said(1, untrue, &[k1])] }))]))
-    };
-    let owed = |w: &World| missing(w, &Grants { thing: &X, readers: &readers, author_reads: &|_| true }, |_| true);
-    let w = heard(Found::default());
-    assert_eq!((owed(&w), w[&X].tips()), (vec![], BTreeSet::from([k2])));
-    let w = heard(Found { seals: [(at(k2, guest), false)].into(), history: [(k2, BTreeSet::from([k1]))].into() });
-    assert_eq!(owed(&w), vec![Seal { key: k2, actor: guest, to: BTreeSet::new() }]);
-    assert_eq!((w[&X].current(), w[&X].tips()), (BTreeSet::from([k2]), BTreeSet::from([k1, k2])));
+    let guest = tid(5);
+    let readers = Readers::from([(tid(0), 0), (guest, 0)]);
+    let (k1, k2) = (s.rotate(&readers, false), s.rotate(&readers, false));
+    let owed = |t: &ThingKeys| missing(t, &readers, &s.actors, |_| true);
+    assert_eq!((owed(&s.keys), s.keys.tips()), (vec![], BTreeSet::from([k2])));
+    let mut heard = s.said();
+    let (old, keys, secrets) = &s.parts[1];
+    heard[1] = said(commit(1), old, keys, Some(secrets), Found { seals: [(at(k2, guest), false)].into(), history: [(k2, BTreeSet::from([k1]))].into() });
+    let t = ThingKeys::of(&heard, &s.actors);
+    assert_eq!(owed(&t), vec![Seal { key: k2, actor: guest, to: [secret(5).id()].into() }]);
+    assert_eq!((t.current(), t.tips()), (BTreeSet::from([k2]), BTreeSet::from([k1, k2])));
 }
 
 // spec/keys.md §7: a key made beside another, or under a commit that is valid no more, is handed on by
-// whoever holds it, once
+// whoever holds it, once; one on the other side of a fork of an actor's keys is not
 #[test]
 fn a_key_nothing_carries_is_added_to_the_history() {
     let mut s = Scene::new();
-    let readers = Readers::from([(Actor::Key(person(0).id()), 0), (Actor::Key(person(5).id()), 0)]);
-    let k1 = s.rotate(X, &readers, false);
+    let readers = Readers::from([(tid(0), 0), (tid(5), 0)]);
+    let k1 = s.rotate(&readers, false);
     // a rotation by one who did not hold the first key's secret: it carries nothing
-    let mine = std::mem::take(&mut s.ring);
-    let k2 = s.rotate(X, &readers, false);
+    let mine = std::mem::replace(&mut s.ring, ring_of(0));
+    let k2 = s.rotate(&readers, false);
     let theirs = std::mem::replace(&mut s.ring, mine);
-    assert!(theirs.holds(&X, &k2) && !s.world[&X].carries(&k2, &k1));
-    assert_eq!(s.writer(X).add_history().unwrap(), None, "the current key not held, and the first a tip of its own");
-    s.ring = { let mut r = s.opened_by(&person(0)); r.act_as(person(0)); r };
+    assert!(theirs.holds(&X, &k2) && !s.keys.carries(&k2, &k1));
+    assert_eq!(s.writer().add_history().unwrap(), None, "the current key not held, and the first a tip of its own");
+    s.ring = s.opened(ring_of(0));
     assert!(s.ring.holds(&X, &k1) && s.ring.holds(&X, &k2));
     // a key with no valid record, under which a held section is sealed
-    let gone = std::sync::Arc::make_mut(s.world.get_mut(&X).unwrap()).records.remove(&k1).unwrap();
+    let gone = s.keys.records.remove(&k1).unwrap();
     s.written.insert(k1);
-    let owed = s.writer(X).add_history().unwrap().unwrap();
+    s.keys.astray.insert(k1);
+    assert_eq!(s.writer().add_history().unwrap(), None);
+    s.keys.astray.clear();
+    let owed = s.writer().add_history().unwrap().unwrap();
     assert_eq!(owed.keys.carries[&k2], BTreeSet::from([k1]));
-    std::sync::Arc::make_mut(s.world.get_mut(&X).unwrap()).records.insert(k1, gone);
-    s.add(X, owed);
-    assert_eq!(s.writer(X).add_history().unwrap(), None);
-    assert_eq!(unspent(&s.world)[&X], BTreeSet::from([k2]));
-    assert!(s.opened_by(&person(5)).holds(&X, &k1));
+    s.keys.records.insert(k1, gone);
+    s.add(owed);
+    assert_eq!(s.writer().add_history().unwrap(), None);
+    assert_eq!(s.keys.unspent(), BTreeSet::from([k2]));
+    assert!(s.opened(ring_of(5)).holds(&X, &k1));
 }
 
-// spec/keys.md §3 joint: a thing actor with two current keys opens what is sealed to it only once it
-// holds both
-#[test]
-fn an_actor_with_two_keys_takes_both() {
-    let mut s = Scene::new();
-    let (me, member, half) = (Actor::Key(person(0).id()), Actor::Key(person(5).id()), Actor::Key(person(6).id()));
-    let a = s.rotate(M, &Readers::from([(me, 0), (member, 0), (half, 0)]), false);
-    // made beside it by a writer that knew neither the first nor that `half` was gone from its side
-    let first = s.world.remove(&M).unwrap();
-    let b = s.rotate(M, &Readers::from([(me, 0), (member, 0)]), false);
-    let second = s.world.remove(&M).unwrap();
-    let mut both = ThingKeys::clone(&first);
-    let ThingKeys { superseded: _, records, seals, carries, .. } = ThingKeys::clone(&second);
-    both.records.extend(records);
-    both.seals.extend(seals);
-    both.carries.extend(carries);
-    s.world.insert(M, std::sync::Arc::new(both));
-    assert_eq!(s.world[&M].current(), BTreeSet::from([a, b]));
-    let k = s.rotate(X, &Readers::from([(Actor::Thing(M), 0)]), false);
-    assert!(s.opened_by(&person(5)).holds(&X, &k));
-    assert!(!s.opened_by(&person(6)).holds(&X, &k));
+/// F with its first set, the seeds of it sealed on the thing behind it to admin 0, writer 5 and reader 6.
+struct Account {
+    first: KeySet,
+    successions: Vec<Succeeded>,
+    roles: BTreeMap<Tid, Role>,
+    actors: Actors,
+    parts: Vec<Seeds>,
+    /// Of each of 0, 5, 6, 7.
+    rings: BTreeMap<u8, Ring>,
 }
 
-// the world `granted` and `missing` give one and the same seal
+impl Account {
+    fn new(rng: &mut SeededRng) -> Account {
+        let [a, w, r] = [15, 16, 17].map(secret);
+        let first = KeySet { admin: a.key().clone(), write: Some(w.key().clone()), read: Some(r.key().clone()) };
+        let mut out = Account { first, successions: Vec::new(), roles: [(tid(0), Role::Admin), (tid(5), Role::Write), (tid(6), Role::Read)].into(), actors: Scene::new().actors, parts: Vec::new(), rings: [0, 5, 6, 7].map(|n| (n, ring_of(n))).into() };
+        out.view();
+        [a, w, r].into_iter().for_each(|k| out.rings.get_mut(&0).unwrap().act_as(&F, k));
+        out.reseal(0, rng);
+        out
+    }
+    fn view(&mut self) {
+        self.actors.insert(F, Arc::new(ActorView::of(&self.first, &self.successions, |_| true)));
+    }
+    fn held(&self) -> SeedSeals {
+        let mut held = SeedSeals::new();
+        self.parts.iter().for_each(|p| take_seeds(&mut held, p));
+        held
+    }
+    fn with<T>(&self, by: u8, f: impl FnOnce(&Behind, &Ring) -> T) -> T {
+        f(&Behind { actor: &F, roles: &self.roles, seeds: &self.held(), actors: &self.actors }, &self.rings[&by])
+    }
+    fn is_due(&self, by: u8) -> Vec<Role> {
+        self.with(by, |b, r| b.dues(|_| false, |k| r.secret(&F, k).is_some())).into_keys().collect()
+    }
+    /// `by` adds the seals it can; everybody opens what they can.
+    fn reseal(&mut self, by: u8, rng: &mut SeededRng) -> Vec<SeedTo> {
+        let (part, added) = self.with(by, |b, r| {
+            let mut out = Seeds::default();
+            let more = b.missing(&BTreeMap::new(), |k| r.secret(&F, k).is_some());
+            more.iter().for_each(|s| b.seal(&mut out, r, s.clone(), rng).unwrap());
+            (out, more)
+        });
+        self.take(part);
+        added
+    }
+    fn take(&mut self, part: Seeds) {
+        self.parts.push(part);
+        for r in self.rings.values_mut() {
+            while self.parts.iter().any(|p| r.open_seeds(p, |a, k| self.actors[a].key(k).is_some())) {}
+        }
+    }
+    fn replace(&mut self, by: u8, level: Role, rng: &mut SeededRng) {
+        let mut ring = self.rings[&by].clone();
+        let made = self.with(by, |b, _| b.replace(level, &mut ring, rng)).unwrap();
+        self.rings.insert(by, ring);
+        self.successions.push(Succeeded { id: commit(self.successions.len() as u8), by: made.by.by().keys().to_vec(), gives: made.gives });
+        self.view();
+        self.take(made.seeds);
+    }
+    /// The levels at which `n` holds every current key.
+    fn acts(&self, n: u8) -> Vec<Role> {
+        crate::LEVELS.into_iter().filter(|l| !self.actors[&F].current(*l).is_empty() && self.actors[&F].current(*l).iter().all(|k| self.rings[&n].secret(&F, k).is_some())).collect()
+    }
+}
+
+// spec/actors.md §7, §8: those behind an actor act by it at the level of their role; whoever is revoked, or lowered, does no
+// more once the keys that made due are replaced, by a writer from write down; who joins has the past read keys too
 #[test]
-fn a_grant_and_a_reseal_seal_alike() {
+fn an_actors_seeds_reach_whom_the_grants_name() {
+    let rng = &mut SeededRng::from_u64(3);
+    let mut a = Account::new(rng);
+    let all = |a: &Account| [0, 5, 6, 7].map(|n| a.acts(n).len());
+    assert_eq!((all(&a), a.is_due(0)), ([3, 2, 1, 0], vec![]));
+    // the reader is revoked, and a writer replaces what is due
+    a.roles.remove(&tid(6));
+    assert_eq!((a.is_due(0), a.is_due(5)), (vec![Role::Read], vec![Role::Read]));
+    assert!(a.with(6, |b, r| b.signer(Role::Read, r)).is_none(), "a reader replaces nothing");
+    a.replace(5, Role::Read, rng);
+    assert_eq!((all(&a), a.is_due(0)), ([3, 2, 0, 0], vec![]));
+    // the writer is, which takes an admin only for the admin key
+    a.roles.remove(&tid(5));
+    assert_eq!(a.is_due(0), [Role::Read, Role::Write]);
+    a.replace(0, Role::Write, rng);
+    assert_eq!(all(&a), [3, 0, 0, 0]);
+    // one joins: with the seals it lacks, and the earlier read keys, it has what the actor could read
+    a.roles.insert(tid(7), Role::Read);
+    assert_eq!(a.reseal(0, rng).len(), 1);
+    assert_eq!(all(&a), [3, 0, 0, 1]);
+    let earlier = a.with(0, |b, r| b.earlier(r, &BTreeSet::new()));
+    assert_eq!(earlier.len(), 2, "those for read alone");
+    assert!(a.with(0, |b, r| b.earlier(r, &earlier.keys().map(|n| n.key).collect())).is_empty(), "each once");
+    a.take(Seeds { earlier: earlier.clone(), ..Seeds::default() });
+    assert!(earlier.keys().all(|n| a.rings[&7].secret(&F, &n.key).is_some()));
+    // no false seed is taken, and none of a key the actor never had
+    let mut ring = ring_of(7);
+    let (name, _) = earlier.first_key_value().unwrap();
+    let lie = Seeds { earlier: [(*name, [9; 32])].into(), ..Seeds::default() };
+    assert!(!ring.open_seeds(&lie, |_, _| true) && !ring.open_seeds(&Seeds { earlier, ..Seeds::default() }, |_, _| false));
+}
+
+// spec/actors.md §8: an admin is revoked by one who goes away. A writer replaces what it may, once, and the admin key stays
+// due until an admin comes
+#[test]
+fn a_writer_leaves_the_admin_key_to_an_admin() {
+    let rng = &mut SeededRng::from_u64(5);
+    let mut a = Account::new(rng);
+    a.roles.insert(tid(7), Role::Admin);
+    a.reseal(0, rng);
+    a.roles.remove(&tid(0));
+    assert_eq!(a.is_due(5), [Role::Read, Role::Write, Role::Admin]);
+    assert!(a.with(5, |b, r| b.signer(Role::Admin, r)).is_none());
+    a.replace(5, Role::Write, rng);
+    assert_eq!((a.is_due(5), a.acts(0)), (vec![Role::Admin], vec![Role::Admin]));
+    a.replace(7, Role::Admin, rng);
+    assert_eq!((a.is_due(7), [0, 5, 6, 7].map(|n| a.acts(n).len())), (vec![], [0, 2, 1, 3]));
+}
+
+// spec/actors.md §8: successions made apart each shut one out; the next is signed with a key of both, and shuts out both. A
+// thing's key sealed to both at once opens to who has both alone
+#[test]
+fn rivals_are_joined_by_who_holds_both() {
+    let rng = &mut SeededRng::from_u64(4);
+    let mut a = Account::new(rng);
+    a.roles = [0, 5, 6, 7].map(|n| (tid(n), Role::Admin)).into();
+    a.reseal(0, rng);
+    let before = a.rings.clone();
+    // 0 revokes 6 while 5 revokes 7
+    let (mut left, mut right) = (a.successions.clone(), Vec::new());
+    for (by, out, to) in [(0, 6, &mut left), (5, 7, &mut right)] {
+        let mut side = Account { first: a.first.clone(), successions: Vec::new(), roles: a.roles.clone(), actors: a.actors.clone(), parts: a.parts.clone(), rings: before.clone() };
+        side.roles.remove(&tid(out));
+        side.replace(by, Role::Admin, rng);
+        *to = side.successions;
+        to[0].id = commit(by);
+        a.parts.push(side.parts.pop().unwrap());
+        a.rings.insert(by, side.rings[&by].clone());
+    }
+    a.successions = [left, right].concat();
+    a.view();
+    a.roles = [0, 5].map(|n| (tid(n), Role::Admin)).into();
+    a.take(Seeds::default());
+    assert_eq!([0, 5, 6, 7].map(|n| a.acts(n).len()), [3, 3, 0, 0], "6 and 7 have one side's each");
+    let mut s = Scene { actors: a.actors.clone(), ..Scene::new() };
+    let k = s.rotate(&Readers::from([(F, 0)]), false);
+    assert_eq!([0, 5, 6, 7].map(|n| s.opened(a.rings[&n].clone()).holds(&X, &k)), [true, true, false, false]);
+    assert_eq!(a.is_due(0), [Role::Read, Role::Write, Role::Admin]);
+    a.replace(0, Role::Admin, rng);
+    assert_eq!((a.successions[2].by.len(), a.actors[&F].current(Role::Admin).len(), a.is_due(5)), (2, 1, vec![]));
+    assert_eq!([0, 5, 6, 7].map(|n| a.acts(n).len()), [3, 3, 0, 0]);
+}
+
+// spec/wire.md §7 `actor.0`, `seeds.0`: what is hidden opens under the key named, as a value of its aspect alone
+#[test]
+fn hidden_values_open_by_the_things_keys() {
     let mut s = Scene::new();
-    let me = Actor::Key(person(0).id());
-    let own = Readers::from([(me, 0)]);
-    s.rotate(M, &own, false);
-    s.rotate(X, &own, false);
-    let m = Actor::Thing(M);
-    let readers = Readers::from([(me, 0), (m, 0)]);
-    let grants = Grants { thing: &X, readers: &readers, author_reads: &|_| true };
-    assert_eq!(granted(&s.world, &X, &m, 0, |_| true), missing(&s.world, &grants, |_| true));
-    assert!(granted(&s.world, &X, &Actor::Thing(tid(9)), 0, |_| true).is_empty(), "an actor whose keys are not held");
+    let k = s.rotate(&Readers::from([(tid(0), 0)]), false);
+    let names = BTreeSet::from([Weak(F)]);
+    let hidden = hide(&s.ring, &X, "actor.0", &k, &names, &mut s.rng).unwrap();
+    assert_eq!(s.opened(ring_of(0)).open_hidden::<BTreeSet<Weak>>(&X, "actor.0", &hidden), vec![names]);
+    assert!(s.ring.open_hidden::<BTreeSet<Weak>>(&X, "seeds.0", &hidden).is_empty());
+    assert!(s.ring.open_hidden::<Seeds>(&X, "actor.0", &hidden).is_empty(), "no value of the type");
+    assert!(ring_of(5).open_hidden::<BTreeSet<Weak>>(&X, "actor.0", &hidden).is_empty());
 }

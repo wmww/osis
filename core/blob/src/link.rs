@@ -9,23 +9,25 @@ use osis_base::format::MAX_URL_BYTES;
 use osis_base::{CreationRecord, KeySet, Tid, Time, Value};
 use osis_crypto::{ActorSecret, Secret32};
 
-/// A node's dialable key and URLs: a dial hint (spec/wire.md §10 `peer`).
+/// A node name with the key and URLs it is found at: a dial hint (spec/wire.md §10 `peer`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DialHint {
+    /// The node's name for the actor to be met there (spec/sync-opens.md §2).
+    pub name: [u8; 32],
     pub dialable: [u8; 32],
     pub urls: Vec<String>,
 }
 
 impl DialHint {
-    /// `[dialable, [url*]]` (spec/wire.md §10 `peer`).
+    /// `[name, dialable, [url*]]` (spec/wire.md §10 `peer`).
     pub fn to_value(&self) -> Value {
-        Value::List(vec![Value::bytes(&self.dialable), Value::List(self.urls.iter().map(|u| Value::Str(u.clone())).collect())])
+        Value::List(vec![Value::bytes(&self.name), Value::bytes(&self.dialable), Value::List(self.urls.iter().map(|u| Value::Str(u.clone())).collect())])
     }
 
-    /// From `[dialable, [url*]]`: at most `max_urls` URLs, each at most `MAX_URL_BYTES`.
+    /// From `[name, dialable, [url*]]`: at most `max_urls` URLs, each at most `MAX_URL_BYTES`.
     pub fn from_value(v: &Value, max_urls: usize, what: &'static str) -> Result<DialHint, Error> {
         let Value::List(d) = v else { return Err(Error::Malformed(what)) };
-        let [k, Value::List(urls)] = d.as_slice() else { return Err(Error::Malformed(what)) };
+        let [name, k, Value::List(urls)] = d.as_slice() else { return Err(Error::Malformed(what)) };
         if urls.len() > max_urls {
             return Err(Error::Malformed(what));
         }
@@ -36,7 +38,7 @@ impl DialHint {
                 _ => Err(Error::Malformed(what)),
             })
             .collect::<Result<_, _>>()?;
-        Ok(DialHint { dialable: get_bytes(k, "dialable key")?, urls })
+        Ok(DialHint { name: get_bytes(name, "node name")?, dialable: get_bytes(k, "dialable key")?, urls })
     }
 }
 
@@ -63,11 +65,11 @@ pub struct ShareLink {
     pub single_use: bool,
 }
 
-/// A link's peers as a sharer node makes them (spec/wire.md §10): itself, `own` with one
-/// `peer://` URL of its `relays` (relay items, in order, those that would take the URL past
-/// 256 bytes left out), then each of its configured addresses `dial` of another key, in order,
-/// while there is room.
-pub fn link_peers(own: [u8; 32], relays: &[String], dial: &[crate::Address]) -> Vec<DialHint> {
+/// A link's peers as a sharer node makes them (spec/wire.md §10): itself, its name
+/// `name` at its key `own` with one `peer://` URL of its `relays` (relay items, in order, those that would take the URL past
+/// 256 bytes left out), then each of its configured addresses `dial` of another key, with the name known there,
+/// in order, while there is room.
+pub fn link_peers(name: [u8; 32], own: [u8; 32], relays: &[String], dial: &[([u8; 32], crate::Address)]) -> Vec<DialHint> {
     let mut items: Vec<String> = Vec::new();
     for r in relays {
         items.push(r.clone());
@@ -75,13 +77,13 @@ pub fn link_peers(own: [u8; 32], relays: &[String], dial: &[crate::Address]) -> 
             items.pop();
         }
     }
-    let mut out = vec![DialHint { dialable: own, urls: vec![osis_base::peer_url(&items)] }];
-    for a in dial {
+    let mut out = vec![DialHint { name, dialable: own, urls: vec![osis_base::peer_url(&items)] }];
+    for (name, a) in dial {
         if out.len() == MAX_PEERS {
             break;
         }
         if a.url.len() <= MAX_URL_BYTES && !out.iter().any(|p| p.dialable == a.key) {
-            out.push(DialHint { dialable: a.key, urls: vec![a.url.clone()] });
+            out.push(DialHint { name: *name, dialable: a.key, urls: vec![a.url.clone()] });
         }
     }
     out
@@ -259,7 +261,7 @@ pub(crate) mod tests {
         ShareLink {
             seed: Secret32::from_bytes([1; 32]),
             target: Tid::from_bytes([2; 24]),
-            peers: vec![DialHint { dialable: [6; 32], urls: vec!["quic://example.org:4040".into()] }],
+            peers: vec![DialHint { name: [5; 32], dialable: [6; 32], urls: vec!["quic://example.org:4040".into()] }],
             until: Some(Time(1_900_000_000_000)),
             single_use: true,
         }
@@ -286,12 +288,13 @@ pub(crate) mod tests {
     #[test]
     fn peers_are_the_sharer_then_its_configured_addresses() {
         let relay = |b: u8| format!("{}@[2001:db8::{b}]:4040", "ab".repeat(32));
-        let at = |k: u8| crate::Address { url: format!("quic://n{k}.example:4040"), key: [k; 32] };
-        let p = link_peers([1; 32], &[relay(1), relay(2), relay(3)], &[at(1), at(2), at(2), at(3), at(4), at(5)]);
+        let at = |k: u8| ([k + 10; 32], crate::Address { url: format!("quic://n{k}.example:4040"), key: [k; 32] });
+        let p = link_peers([9; 32], [1; 32], &[relay(1), relay(2), relay(3)], &[at(1), at(2), at(2), at(3), at(4), at(5)]);
         assert_eq!(p[0].urls, vec![format!("peer://{} {}", relay(1), relay(2))], "a third relay would pass 256 bytes");
         assert_eq!(p.iter().map(|x| x.dialable[0]).collect::<Vec<_>>(), [1, 2, 3, 4], "own key once, then in order, distinct");
-        assert_eq!(p[1].urls, vec![at(2).url]);
-        assert_eq!(link_peers([1; 32], &[], &[])[0].urls, vec!["peer://".to_string()], "no relay: LAN only");
+        assert_eq!(p.iter().map(|x| x.name[0]).collect::<Vec<_>>(), [9, 12, 13, 14]);
+        assert_eq!(p[1].urls, vec![at(2).1.url]);
+        assert_eq!(link_peers([9; 32], [1; 32], &[], &[])[0].urls, vec!["peer://".to_string()], "no relay: LAN only");
     }
 
     // spec/wire.md §10: caps (4 peers, 4 URLs per peer, 256-byte URLs); an unknown format
@@ -314,7 +317,7 @@ pub(crate) mod tests {
         assert_eq!(Link::from_value(&v), Err(Error::UnknownVersion(3)));
         assert!(ShareLink::from_text("osis://link/!!").is_err());
         // as read: peers, and a peer's URLs
-        let hint = |n: usize| Value::List(vec![Value::bytes(&[1; 32]), Value::List(vec![Value::Str("r".into()); n])]);
+        let hint = |n: usize| Value::List(vec![Value::bytes(&[2; 32]), Value::bytes(&[1; 32]), Value::List(vec![Value::Str("r".into()); n])]);
         assert_eq!(peers_from(&vec![hint(0); 4]).map(|p| p.len()), Ok(4));
         assert_eq!(peers_from(&vec![hint(0); 5]), Err(Error::Malformed("more than 4 peers")));
         assert!(DialHint::from_value(&hint(4), 4, "peer").is_ok());
@@ -332,14 +335,14 @@ pub(crate) mod tests {
         assert_eq!(ShareLink::from_value(&v).unwrap(), l, "written and read");
         l.peers[0].urls = vec![over.clone()];
         assert!(l.to_value().is_err(), "written");
-        let hint = |u: &str| DialHint { dialable: [6; 32], urls: vec![u.into()] }.to_value();
+        let hint = |u: &str| DialHint { name: [5; 32], dialable: [6; 32], urls: vec![u.into()] }.to_value();
         assert!(DialHint::from_value(&hint(&over), MAX_URLS, "t").is_err(), "read");
-        let at = |u: &str| crate::Address { url: u.into(), key: [2; 32] };
-        assert_eq!(link_peers([1; 32], &[], &[at(&max)]).len(), 2, "a dial hint");
-        assert_eq!(link_peers([1; 32], &[], &[at(&over)]).len(), 1, "a dial hint");
+        let at = |u: &str| ([3; 32], crate::Address { url: u.into(), key: [2; 32] });
+        assert_eq!(link_peers([9; 32], [1; 32], &[], &[at(&max)]).len(), 2, "a dial hint");
+        assert_eq!(link_peers([9; 32], [1; 32], &[], &[at(&over)]).len(), 1, "a dial hint");
         let room = MAX_URL_BYTES - osis_base::peer_url(&[]).len();
-        assert_eq!(link_peers([1; 32], &["r".repeat(room)], &[])[0].urls[0].len(), MAX_URL_BYTES, "a relay");
-        assert_eq!(link_peers([1; 32], &["r".repeat(room + 1)], &[])[0].urls[0], osis_base::peer_url(&[]), "a relay");
+        assert_eq!(link_peers([9; 32], [1; 32], &["r".repeat(room)], &[])[0].urls[0].len(), MAX_URL_BYTES, "a relay");
+        assert_eq!(link_peers([9; 32], [1; 32], &["r".repeat(room + 1)], &[])[0].urls[0], osis_base::peer_url(&[]), "a relay");
     }
 
     // spec/wire.md §10 (locator): format 2, target and peers, no seed; read as a locator only, its

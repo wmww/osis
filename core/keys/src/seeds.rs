@@ -77,12 +77,13 @@ impl Behind<'_> {
         self.seals(key).any(|(a, to)| a == actor && stand(self.actors, a, level, to) != Stands::Astray)
     }
 
-    /// The greatest level at which a current key of F is due, with why; those below are due with it. `maker_out`:
-    /// whether who made a key is out; `opens`: whether the node holds a seed.
+    /// Each level at which a current key of F is itself due (spec/actors.md §8), with why: whoever replaces one replaces those
+    /// below with it, and one who may not leaves it to who may. `maker_out`: whether who made a key is out; `opens`: whether the
+    /// node holds a seed.
     ///
     /// Invariant: a seal to a rival's keys that the node does not go by makes nothing due, or the two sides of a fork of
     /// one actor's keys would replace the keys of another without end.
-    pub fn due(&self, maker_out: impl Fn(&ActorKeyId) -> bool, opens: impl Fn(&ActorKeyId) -> bool) -> Option<(Role, SeedWhy)> {
+    pub fn dues(&self, maker_out: impl Fn(&ActorKeyId) -> bool, opens: impl Fn(&ActorKeyId) -> bool) -> BTreeMap<Role, SeedWhy> {
         let why = |k: &ActorKeyId, level: Role| {
             let bad = |(a, to): &&SealedTo| self.roles.get(a).is_none_or(|r| *r < level) || stand(self.actors, a, level, to) == Stands::Replaced;
             if let Some((a, _)) = self.seals(k).find(bad) {
@@ -95,15 +96,15 @@ impl Behind<'_> {
             let absent = self.asked(level).find(|a| !opens(k) && open(a) && !self.sealed(k, level, a));
             absent.map(|a| SeedWhy::Absent(*a))
         };
-        self.keys().iter().filter_map(|(k, l)| Some((*l, why(k, *l)?))).max_by_key(|x| x.0)
+        self.keys().iter().filter_map(|(k, l)| Some((*l, why(k, *l)?))).collect()
     }
 
-    /// The seals that the grants ask for and that are absent, of each seed `opens` says the node holds. Asked only while
-    /// no key of F is due.
-    pub fn missing(&self, opens: impl Fn(&ActorKeyId) -> bool) -> Vec<SeedTo> {
+    /// The seals that the grants ask for and that are absent, of each seed `opens` says the node holds, but for
+    /// those of the levels `due`.
+    pub fn missing(&self, due: &BTreeMap<Role, SeedWhy>, opens: impl Fn(&ActorKeyId) -> bool) -> Vec<SeedTo> {
         let old = |k: &ActorKeyId| self.actors.get(self.actor).is_some_and(|v| v.old(k));
         let mut out = Vec::new();
-        for (k, level) in self.keys().iter().filter(|(k, _)| opens(k)) {
+        for (k, level) in self.keys().iter().filter(|(k, l)| !due.contains_key(l) && opens(k)) {
             let lacks = self.asked(*level).filter(|a| !self.sealed(k, *level, a));
             out.extend(lacks.filter_map(|a| Some(SeedTo { key: *k, actor: *a, to: self.sealing(*level, a, old)? })));
         }

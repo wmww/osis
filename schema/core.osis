@@ -225,9 +225,9 @@ type dial = struct {
     urls 1: list<string>,
 };
 
-/// The thing's dial list: each node's dial entry, by its node root (spec/sync-set.md §1), each
-/// node keeping its own. Its readers dial them, for dialing only.
-aspect dial.0: map<weak, dial>;
+/// The thing's dial list, by node name (spec/sync-opens.md §2), 32 bytes: each node's own entry, under its name for the
+/// actor it writes the thing as. Nothing says whose one is. Its readers dial them, for dialing only.
+aspect dial.0: map<blob, dial>;
 
 // ---- Nodes ----
 // A node's settings (spec/sync-set.md §1): its entries, keyed by its node root, on the thing its

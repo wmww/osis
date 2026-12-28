@@ -1,27 +1,20 @@
-//! `seal/`: hybrid sealed payloads, the seals of a read key in each form, history entries (spec/crypto.md
-//! §1, spec/keys.md §3, §7, spec/wire.md §7). Generated. Randomness a seal draws is listed in draw
+//! `seal/`: hybrid sealed payloads, the seals of a read key in each form, history entries, hidden values and what
+//! is padded (spec/crypto.md §1, §4, spec/keys.md §3, §7, spec/wire.md §7). Generated. Randomness a seal draws is listed in draw
 //! order: per layer `ephemeral` (X25519 private key), then `mlkem-m`.
 
 use super::{FixedRng, case, generated_header, s32};
 use crate::file::{Record, VecFile};
 use crate::hex;
-use osis_base::{Actor, KeyActorId, KeyId, Tid, Value, encode};
+use osis_base::{ActorKeyId, KeyId, Tid, Value, encode};
 use osis_crypto::*;
 
 const EPH: [u8; 32] = [0x0c; 32];
 const M: [u8; 32] = [0x0d; 32];
 
-fn actor_bytes(a: &Actor) -> Vec<u8> {
-    match a {
-        Actor::Thing(t) => t.as_bytes().to_vec(),
-        Actor::Key(k) => k.0.to_vec(),
-    }
-}
-
-/// `[thing, key, actor, [key*]]`, encoded here independently of osis-crypto.
+/// `[of, key, actor, [key+]]`, encoded here independently of osis-crypto.
 fn ad(s: &SealSlot) -> Vec<u8> {
     let to = s.to.iter().map(|k| Value::bytes(&k.0)).collect();
-    encode(&Value::List(vec![Value::bytes(s.thing.as_bytes()), Value::bytes(&s.key.0), Value::Bytes(actor_bytes(s.actor)), Value::List(to)]))
+    encode(&Value::List(vec![Value::bytes(s.of.as_bytes()), Value::bytes(s.key), Value::bytes(s.actor.as_bytes()), Value::List(to)]))
 }
 
 pub fn seals() -> VecFile {
@@ -39,23 +32,23 @@ pub fn seals() -> VecFile {
     assert_eq!(open_sealed(&one, b"ae", &sealed), Err(Error::Decrypt));
     cases.push(hybrid("hybrid sealed payload wrong ad").with("ad", hex(b"ae")).with("sealed", hex(&sealed)).with("reject", "decrypt"));
 
-    // a seal to each kind of actor, and a joint one, opened by all its keys together alone
+    // a seal to an actor's one key, and a joint one, opened by all its keys together alone
     let (thing, key, secret) = (Tid::from_bytes([1; 24]), KeyId([2; 32]), s32(9));
-    let (m, k) = (Actor::Thing(Tid::from_bytes([3; 24])), Actor::Key(KeyActorId([4; 32])));
-    let (a, b) = (KeyId([5; 32]), KeyId([6; 32]));
-    for (name, actor, to, with) in [("seal to a key actor", k, vec![], vec![&one]), ("seal to a thing actor", m, vec![a], vec![&one]), ("joint seal", m, vec![a, b], vec![&one, &two])] {
-        let slot = SealSlot { thing: &thing, key: &key, actor: &actor, to: &to };
+    let actor = Tid::from_bytes([3; 24]);
+    let (a, b) = (ActorKeyId([5; 32]), ActorKeyId([6; 32]));
+    for (name, to, with) in [("seal to an actor", vec![a], vec![&one]), ("joint seal", vec![a, b], vec![&one, &two])] {
+        let slot = SealSlot { of: &thing, key: &key.0, actor: &actor, to: &to };
         let draws: Vec<&[u8]> = with.iter().flat_map(|_| [&EPH[..], &M[..]]).collect();
         let v = make_seal(&slot, &with.iter().map(|s| s.public()).collect::<Vec<_>>(), &secret, &mut FixedRng::new(&draws)).unwrap();
         assert_eq!(open_seal(&slot, &with, &v).unwrap(), secret);
-        let mut r: Record = case(name, "spec/wire.md §7").with("thing", hex(thing.as_bytes())).with("key", hex(&key.0)).with("actor", hex(&actor_bytes(&actor)));
+        let mut r: Record = case(name, "spec/wire.md §7").with("of", hex(thing.as_bytes())).with("key", hex(&key.0)).with("actor", hex(actor.as_bytes()));
         for (i, s) in seeds.iter().take(with.len()).enumerate() {
             r = r.with(&format!("kem-seed-{i}"), hex(s.expose())).with(&format!("ephemeral-{i}"), hex(&EPH)).with(&format!("mlkem-m-{i}"), hex(&M));
         }
         for (i, x) in to.iter().enumerate() {
             r = r.with(&format!("sealed-to-{i}"), hex(&x.0));
         }
-        cases.push(r.with("ad", hex(&ad(&slot))).with("read-key", hex(secret.expose())).with("seal", hex(&encode(&v))));
+        cases.push(r.with("ad", hex(&ad(&slot))).with("secret", hex(secret.expose())).with("seal", hex(&encode(&v))));
     }
     cases.push(case("seal to the public", "spec/wire.md §7").with("read-key", hex(secret.expose())).with("seal", hex(&encode(&public_seal(&secret)))));
 
@@ -68,8 +61,19 @@ pub fn seals() -> VecFile {
     let entry = |name: &str, at: &KeyId| case(name, "spec/wire.md §7").with("thing", hex(thing.as_bytes())).with("key", hex(&at.0)).with("read-key", hex(secret.expose())).with("nonce", hex(&nonce));
     let pt: Vec<u8> = carried.iter().flat_map(|(rest, s)| [*rest, *s.expose()].concat()).collect();
     cases.push(entry("history entry", &key).with("plaintext", hex(&pt)).with("sealed", hex(&h)));
-    assert!(open_history(&thing, &a, &secret, &nonce, 2, &h).is_err());
-    cases.push(entry("history entry at another key", &a).with("sealed", hex(&h)).with("reject", "decrypt"));
+    assert!(open_history(&thing, &KeyId(a.0), &secret, &nonce, 2, &h).is_err());
+    cases.push(entry("history entry at another key", &KeyId(a.0)).with("sealed", hex(&h)).with("reject", "decrypt"));
+
+    // what is under a read key beside content: a hidden value, and the two that are padded and name no key
+    let own = |name: &str, spec: &str, sealed: Vec<u8>| case(name, spec).with("read-key", hex(secret.expose())).with("nonce", hex(&nonce)).with("plaintext", hex(b"value")).with("sealed", hex(&sealed));
+    let hidden = seal_hidden(&thing, "seeds.0", &key, &secret, b"value", &mut FixedRng::new(&[&nonce])).unwrap();
+    cases.push(own("hidden value", "spec/crypto.md §4 Hidden value", hidden).with("thing", hex(thing.as_bytes())).with("ak", "seeds.0").with("key", hex(&key.0)));
+    let digest = [0x25; 32];
+    let maker = seal_maker(&digest, &secret, b"value", &mut FixedRng::new(&[&nonce])).unwrap();
+    assert_eq!(maker.len(), nonce.len() + 8 + 16, "five bytes and the marker, to a power of two");
+    cases.push(own("maker", "spec/crypto.md §4 Maker", maker).with("maker-digest", hex(&digest)));
+    let told = seal_told(&actor, &secret, b"value", &mut FixedRng::new(&[&nonce])).unwrap();
+    cases.push(own("told", "spec/crypto.md §4 Told", told).with("actor", hex(actor.as_bytes())));
 
     VecFile { header: generated_header("seal", "spec/wire.md §7"), cases }
 }

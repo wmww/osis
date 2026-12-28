@@ -1,4 +1,4 @@
-//! `keys/`: key actors, read keys, key IDs and content hashes (spec/crypto.md §3, §5, spec/wire.md §6,
+//! `keys/`: actors' keys, read keys, key IDs and content hashes (spec/crypto.md §3, §5, spec/wire.md §6,
 //! §7). Generated. ML-DSA-65 keys are FIPS 204 ones from the 32-byte seed derived
 //! as stated.
 
@@ -11,31 +11,29 @@ use osis_crypto::*;
 pub fn seed() -> VecFile {
     let seed = s32(0x05);
     let mut cases = Vec::new();
-    let a = KeyActor::from_seed(&seed);
-    cases.push(
-        case("key actor from a seed", "spec/crypto.md §3, spec/wire.md §3")
-            .with("seed", hex(seed.expose()))
-            .with("ml-dsa-65-public", hex(a.keys().sign()))
-            .with("kem-public", hex(a.keys().kem()))
-            .with("actor-keys", hex(&encode(&a.keys().to_value())))
-            .with("id", hex(&a.id().0)),
-    );
+    let a = ActorSecret::from_seed(&seed);
     let (tid, derived) = (Tid::from_bytes([0x01; 24]), Tid::from_bytes([0x02; 24]));
+    let d = a.derive(&derived);
+    cases.push(
+        case("actor's key from a seed", "spec/crypto.md §3, spec/wire.md §3")
+            .with("seed", hex(seed.expose()))
+            .with("ml-dsa-65-public", hex(a.key().sign()))
+            .with("kem-public", hex(a.key().kem()))
+            .with("actor-key", hex(&encode(&a.key().to_value())))
+            .with("id", hex(&a.id().0))
+            .with("derived-thing", hex(derived.as_bytes()))
+            .with("derived-key", hex(d.secret().expose())),
+    );
     let k = ReadKey::new(seed.clone());
-    let d = k.derive(&derived);
     cases.push(
         case("read key", "spec/crypto.md §3")
             .with("key", hex(seed.expose()))
             .with("thing", hex(tid.as_bytes()))
-            .with("sealing-key-public", hex(k.sealing_key().as_bytes()))
             .with("roles-secret", hex(k.roles_secret().expose()))
-            .with("check", hex(&k.check(&tid)))
-            .with("derived-thing", hex(derived.as_bytes()))
-            .with("derived-key", hex(d.secret().expose())),
+            .with("check", hex(&k.check(&tid))),
     );
     // key IDs (spec/wire.md §7): of a record, and of a derived key by its base
-    let kem = osis_schema::core_types::KemKey::X25519MlKem768(k.sealing_key().as_bytes().to_vec());
-    let record = osis_schema::core_types::KeyRecord { suite: 1, n: 2, check: k.check(&tid), kem, floor: 1, base: None };
+    let record = osis_schema::core_types::KeyRecord { suite: 1, n: 2, check: k.check(&tid), floor: 1, base: None };
     let id = osis_keys::key_id(&tid, &record);
     cases.push(
         case("key ids", "spec/wire.md §7")
@@ -43,8 +41,9 @@ pub fn seed() -> VecFile {
             .with("record", hex(&encode(&osis_schema::Codec::to_value(&record))))
             .with("id", hex(&id.0))
             .with("derived-thing", hex(derived.as_bytes()))
+            .with("base", hex(&a.id().0))
             .with("derived-check", hex(&d.check(&derived)))
-            .with("derived-id", hex(&osis_keys::derived_id(&derived, &id, &d.check(&derived)).0)),
+            .with("derived-id", hex(&osis_keys::derived_id(&derived, &a.id(), &d.check(&derived)).0)),
     );
 
     let d = s32(0x07);

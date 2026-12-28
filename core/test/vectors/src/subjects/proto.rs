@@ -28,7 +28,8 @@ pub fn messages() -> VecFile {
             .with("about", "the unit of the messages below: osis-proto examples::Fixture::new(0x10) (tid 10.., its writer's seed 11.., signing as 12.. through 13..); proofs are over the challenge and transport key below")
             .with("tid", hex(f.tid.as_bytes()))
             .with("unit", hex(&f.unit.0))
-            .with("writer", hex(&f.writer.id().0))
+            .with("writer", hex(f.writer.by().actor.as_bytes()))
+            .with("writer-key", f.writer.by().keys().iter().map(|k| hex(&k.0)).collect::<Vec<_>>().join(","))
             .with("challenge", hex(&CHALLENGE))
             .with("transport-key", hex(&TRANSPORT_KEY)),
     );

@@ -4,6 +4,7 @@
 use super::{FixedRng, case, generated_header, s32};
 use crate::file::VecFile;
 use crate::hex;
+use osis_base::{ActorKeyId, SignedBy, Tid};
 use osis_crypto::*;
 
 const SPEC: &str = "spec/crypto.md §2";
@@ -28,14 +29,18 @@ pub fn signatures() -> VecFile {
         );
     }
     let (c, s) = ([0x18u8; 32], [0x19u8; 32]);
+    let (actor, key) = (Tid::from_bytes([0x1b; 24]), ActorKeyId([0x1c; 32]));
+    let by = SignedBy::new(actor, [key]).unwrap();
     for (name, by_listener) in [("proof by a dialer", false), ("proof by a listener", true)] {
-        let digest = proof_digest(by_listener, &c, &s);
+        let digest = proof_digest(by_listener, &c, &s, &by);
         cases.push(
             case(name, "spec/wire.md §11.2")
                 .with("seed", hex(s32(0x08).expose()))
                 .with("side", if by_listener { "1" } else { "0" })
                 .with("challenge", hex(&c))
                 .with("transport-key", hex(&s))
+                .with("actor", hex(actor.as_bytes()))
+                .with("keys", hex(&key.0))
                 .with("digest", hex(&digest))
                 .with("rnd", hex(&RND))
                 .with("signature", hex(sk.sign(Domain::ConnectionProof, &digest, &mut FixedRng::new(&[&RND])).unwrap().as_bytes())),
