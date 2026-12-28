@@ -192,9 +192,17 @@ fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, St
     let v = w.history.value();
     let (t, c) = w.write(i, |e| -> osis_engine::Result<_> {
         let mut m = Mutation::new();
-        let t = e.new_thing(&mut m, admin);
+        let record = e.thing_record(admin, None);
+        // what is written as another than the thing's actor is a commit of its own
+        if mint_admin.is_some() {
+            strong_in(&mut m, from, record.tid(), true)?;
+            e.commit(std::mem::take(&mut m))?;
+        }
+        let t = m.create(record);
         m.set(t, &value_ak(), &Value::Str(v.clone()))?;
-        strong_in(&mut m, from, t, true)?;
+        if mint_admin.is_none() {
+            strong_in(&mut m, from, t, true)?;
+        }
         Ok((t, e.commit(m)?))
     }).map_err(|e| e.to_string())?;
     let h = &mut w.history;
@@ -222,7 +230,7 @@ fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Gives>) -> Res
         matches!(k, N::LostAccess(x) if on(&x.thing)) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(on))
     });
     let new = g.map(|g| grant(g.role()));
-    w.write(i, |e| e.lower(&t, &Lowering { actor: actor, new, retain: None })).map(|_| String::new()).map_err(|e| e.to_string())
+    w.write(i, |e| e.lower(&t, &Lowering { actor, new, retain: None })).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
 /// Node `i` adds or removes a strong from its account (`None`) or from thing `from` to

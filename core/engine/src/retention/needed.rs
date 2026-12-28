@@ -541,6 +541,8 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
         return Ok(());
     }
     osis_base::costs::count("needed: things dropped", gone.len() as u64);
+    // an actor's seeds stand on the things it is of: what this node opened of them goes with the last
+    let actors: BTreeSet<Tid> = gone.iter().flat_map(|t| tx.core.actors_of(t)).filter(|f| tx.core.things_of(f).is_subset(&gone)).collect();
     // what waits on a thing going whole goes with it, as never received
     for t in &gone {
         crate::apply::unreceive_outside(tx, t)?;
@@ -558,6 +560,7 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
             tx.core.reach.forget(t);
         }
     }
+    actors.iter().for_each(|f| crate::keys::seeds::drop_seeds(tx, f));
     tx.core.update_perm();
     crate::apply::rejudged(tx, true)?;
     Ok(())

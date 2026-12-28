@@ -4,7 +4,7 @@
 
 use crate::harness::Step::*;
 use crate::harness::history::{self, Gives, value_ak, world_of};
-use crate::harness::{World, grant, fixture_with, play};
+use crate::harness::{Account, World, fixture_with, grant, mint, play};
 use osis_base::format::TOMBSTONE_LIFETIME_MS;
 use osis_base::{Ak, CommitId, Role, Tid, Value};
 use osis_engine::Mutation;
@@ -177,8 +177,8 @@ fn lowered() -> (World, (Tid, CommitId)) {
         w.run();
         w.partition(0, 1);
         w.partition(0, 2);
-        let a1 = w.node(1).account.unwrap();
-        w.write(0, |e| e.lower(&t, &Lowering { actor: a1.into(), new: Some(grant(Role::Read)), retain: None })).unwrap();
+        let a1 = w.node(1).account.unwrap().actor;
+        w.write(0, |e| e.lower(&t, &Lowering { actor: a1, new: Some(grant(Role::Read)), retain: None })).unwrap();
         w.run();
         (w, (t, mine))
     })
@@ -255,7 +255,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing() {
         assert_eq!(w.engine(i).get(&t, &note).unwrap(), Some(Value::Str("mine".into())), "node {i}: the invalid request purged nothing");
         assert_ne!(w.engine(i).get(&t, &value_ak()).unwrap(), Some(Value::Str("w0019".into())));
     }
-    let a1 = w.node(1).account.unwrap();
+    let a1 = w.node(1).account.unwrap().actor;
     w.write(0, |e| e.grant(&t, a1, &grant(Role::Write))).unwrap();
     w.run();
     for i in [0, 2] {
@@ -287,7 +287,7 @@ fn a_write_vouched_for_late_comes_from_a_store() {
         w.run();
     };
     only(&mut w, &[&[0, 2], &[1, 3, 4]]);
-    let a1 = w.node(1).account.unwrap();
+    let a1 = w.node(1).account.unwrap().actor;
     let key = Ak::new("u:k.0").unwrap();
     let x = w.write(1, |e| {
         let mut m = Mutation::new();
@@ -299,7 +299,7 @@ fn a_write_vouched_for_late_comes_from_a_store() {
     let s = Unit::kept(t);
     let blobs = w.engine(1).commit_blobs(&x).unwrap();
     let at_store = |w: &mut World| w.store(3).entries(&s).unwrap().iter().any(|e| blobs.contains(&e.blob));
-    w.write(0, |e| e.lower(&t, &Lowering { actor: a1.into(), new: Some(grant(Role::Read)), retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: a1, new: Some(grant(Role::Read)), retain: None })).unwrap();
     only(&mut w, &[&[0, 2, 3]]);
     let reads = |w: &mut World| w.engine(2).get(&t, &key).unwrap() == Some(Value::Str("x".into()));
     assert!(!reads(&mut w), "node 2 judges the write invalid");
@@ -374,7 +374,8 @@ fn one_and_ten<T>(mut w: World, mut round: impl FnMut(&mut World, usize), end: i
 /// releases them).
 fn own_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
-    let (root, d) = (w.engine(0).tid(), w.node(0).account.unwrap());
+    let (root, a) = (w.engine(0).tid(), w.node(0).account.unwrap());
+    let (d, f) = (a.home, a.actor);
     let p = w.engine(0).tid();
     let strong = |m: &mut Mutation, from: Tid, to: Tid, on: bool| {
         let v = Value::Strong(to);
@@ -384,7 +385,7 @@ fn own_round(w: &mut World) {
     let ts = w.write(0, |e| {
         let mut ts = Vec::new();
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(d, None));
+        let t = m.create(e.thing_record(f, None));
         strong(&mut m, d, t, true);
         e.commit(m).unwrap();
         ts.push((t, d));
@@ -427,7 +428,7 @@ fn aged(w: &mut World) -> Held {
 /// Node `i` snapshots its node root's and account's `holds.0`.
 fn snapshot_roots(w: &mut World, i: usize) {
     use osis_schema::core_types::HOLDS;
-    let (root, d) = (w.engine(i).tid(), w.node(i).account.unwrap());
+    let (root, d) = (w.engine(i).tid(), w.node(i).account.unwrap().home);
     w.write(i, |e| {
         for (t, ak) in [(d, HOLDS.name()), (root, HOLDS.name())] {
             e.snapshot(&t, &ak).unwrap();
@@ -435,10 +436,10 @@ fn snapshot_roots(w: &mut World, i: usize) {
     });
 }
 
-/// What a set removal's tombstone may add to the roots' snapshots, in their records (`c/`) and
-/// in their blobs: notes/test-scale.md Scale, a few bytes per removal (issues/zero-growth.md,
-/// Set removals: no cover can drop one).
-const TOMBSTONE_BYTES: usize = 42;
+/// What a thing made and let go may add to the roots' snapshots, in their records (`c/`) and in their blobs, for good: the
+/// tombstone of its strong, and where a commit makes the strong in commit form, that commit's ID beside the one that takes
+/// it back (issues/zero-growth.md).
+const TOMBSTONE_BYTES: usize = 170;
 
 /// `h` holds what a fresh node of the same account holds (`fresh`), after `removals` set
 /// removals in the roots: every family's rows, but the schemas it learned (`d/`, the node's
@@ -505,11 +506,12 @@ fn releasing_own_things_returns_storage_to_a_fresh_nodes() {
 /// from D and written in the same commit (a disappearing message), and lets it expire.
 fn expiry_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
-    let d = w.node(0).account.unwrap();
+    let a = w.node(0).account.unwrap();
+    let (d, f) = (a.home, a.actor);
     let t = w.write(0, |e| {
         let at = osis_base::Time(e.wall().0 + 1_000);
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(d, Some(at)));
+        let t = m.create(e.thing_record(f, Some(at)));
         m.op(d, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
         m.set(t, &value_ak(), &Value::Str("brief".into())).unwrap();
         m.expires_all(at);
@@ -542,7 +544,8 @@ fn expired_things_return_storage_to_a_fresh_nodes() {
 /// is removed (B held by A's history), then the node root's to A.
 fn history_round(w: &mut World) {
     use osis_schema::core_types::{self as ct, HOLDS};
-    let d = w.node(0).account.unwrap();
+    let a = w.node(0).account.unwrap();
+    let (d, f) = (a.home, a.actor);
     let strong = |m: &mut Mutation, from: Tid, to: Tid, on: bool| {
         let v = Value::Strong(to);
         let op = if on { osis_crdt::Op::Add(v) } else { osis_crdt::Op::Remove(v) };
@@ -552,14 +555,14 @@ fn history_round(w: &mut World) {
     let setting = ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(keep), ..Default::default() }), history_holds_targets: true, ..Default::default() };
     let (a, b) = w.write(0, |e| {
         let mut m = Mutation::new();
-        let a = m.create(e.thing_record(d, None));
+        let a = m.create(e.thing_record(f, None));
         strong(&mut m, d, a, true);
         e.commit(m).unwrap();
         let mut m = Mutation::new();
         m.set(a, &ct::RETENTION, &setting).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
-        let b = m.create(e.thing_record(d, None));
+        let b = m.create(e.thing_record(f, None));
         strong(&mut m, a, b, true);
         e.commit(m).unwrap();
         let mut m = Mutation::new();
@@ -689,13 +692,12 @@ fn flat_work(work: &[Work], who: &str, measures: &[usize]) {
 
 /// `grant_rounds`' first holding round, by a link: node 0 makes thing 0, writes it and makes a
 /// read link to it, which node 1 redeems; node 0 writes again, ends the link (its seed thing goes
-/// with it) and takes K off the thing (node 1's account leaves K), and both let everything go:
-/// node 0 the thing and K, node 1 the strongs its redeem wrote to both (spec/links.md §2 Redeeming:
-/// a redeem writes them).
+/// with it) and revokes node 1's account, and both let the thing go: node 1 the strong its redeem wrote (spec/links.md §2
+/// Redeeming).
 fn redeem_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
     let strongs = |w: &mut World, i: usize| -> std::collections::BTreeSet<Tid> {
-        let d = w.node(i).account.unwrap();
+        let d = w.node(i).account.unwrap().home;
         w.engine(i).get_typed(&d, &HOLDS).unwrap().unwrap_or_default().into_iter().filter_map(|r| match r {
             osis_base::Ref::Strong(s) => Some(s.0),
             _ => None,
@@ -705,8 +707,10 @@ fn redeem_round(w: &mut World) {
     let t = w.history.things[0].0;
     let before = strongs(w, 0);
     let link = w.make_link(0, t, Role::Read);
-    // the thing keeping the link's seed, held from D beside K
-    let seed: Vec<Tid> = strongs(w, 0).difference(&before).copied().filter(|x| *x != link.k).collect();
+    let l = osis_blob::ShareLink::actor(&link.seed).1.tid();
+    let to = w.node(1).account.unwrap().actor;
+    // the thing keeping the link's seed, held from home
+    let seed: Vec<Tid> = strongs(w, 0).difference(&before).copied().collect();
     assert_eq!(seed.len(), 1, "one seed thing");
     w.redeem(1, &link);
     w.run();
@@ -714,16 +718,16 @@ fn redeem_round(w: &mut World) {
     play(w, &[Write(0, 0), Run]);
     w.expect_lost(1);
     w.write(0, |e| {
-        e.end_link(&link.k)?;
-        e.lower(&t, &Lowering { actor: link.k.into(), new: None, retain: None })
+        e.end_link(&l)?;
+        e.lower(&t, &Lowering { actor: to, new: None, retain: None })
     })
     .unwrap();
     w.run();
     assert!(strongs(w, 0).is_disjoint(&seed.iter().copied().collect()), "the seed thing goes with the link's end");
     for i in [0, 1] {
         let held = strongs(w, i);
-        let go: Vec<Tid> = [t, link.k].into_iter().filter(|x| held.contains(x)).collect();
-        let d = w.node(i).account.unwrap();
+        let go: Vec<Tid> = [t].into_iter().filter(|x| held.contains(x)).collect();
+        let d = w.node(i).account.unwrap().home;
         w.write(i, |e| {
             let mut m = Mutation::new();
             for x in &go {
@@ -832,11 +836,11 @@ fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
     let t = w.history.things[0].0;
-    let (a0, a1) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
+    let [a0, a1] = [0, 1].map(|i| w.node(i).account.unwrap().actor);
     w.write(0, |e| e.grant(&t, a1, &grant(Role::Admin))).unwrap();
     play(&mut w, &[Run, Partition(0, 1)]);
-    w.write(0, |e| e.lower(&t, &Lowering { actor: a1.into(), new: None, retain: None })).unwrap();
-    w.write(1, |e| e.lower(&t, &Lowering { actor: a0.into(), new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: a1, new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t, &Lowering { actor: a0, new: None, retain: None })).unwrap();
     play(&mut w, &[Run, Heal, Run, Unstrong(1, None, 0), Unstrong(0, None, 0), Run]);
     two_as_fresh(w, 2, "forked");
 }
@@ -850,9 +854,9 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
     play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Reads), Run]);
     let t = w.history.things[0].0;
-    let a1 = w.node(1).account.unwrap();
+    let a1 = w.node(1).account.unwrap().actor;
     w.expect_lost(1);
-    w.write(0, |e| e.lower(&t, &Lowering { actor: a1.into(), new: None, retain: Some(true) })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: a1, new: None, retain: Some(true) })).unwrap();
     w.run();
     assert_eq!(w.engine(1).kept_copies(), vec![t], "node 1 keeps a copy");
     play(&mut w, &[Unstrong(1, None, 0), Unstrong(0, None, 0), Run]);
@@ -887,11 +891,12 @@ fn a_thing_leaving_goes_while_its_mint_admins_unit_stays() {
 fn a_released_things_forgotten_commits_leave_no_own_entry() {
     use osis_schema::core_types::HOLDS;
     let mut w = world_of(0, 1, 1);
-    let d = w.node(0).account.unwrap();
+    let acc = w.node(0).account.unwrap();
+    let d = acc.home;
     let t = w.write(0, |e| {
-        let t = e.create_with_admin(&d).unwrap().0;
+        let t = minted(e, &acc);
         let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("new".into())).unwrap();
+        m.set(t, &Ak::new("u:x.0").unwrap(), &Value::Str("one".into())).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
         m.set(t, &Ak::new("u:w.0").unwrap(), &Value::Str("other".into())).unwrap();
@@ -932,13 +937,13 @@ type Frames = BTreeMap<(usize, &'static str), (u64, u64)>;
 /// Node 0 makes `n` things of its account A by `make` (each held by A's `holds.0`, a small value),
 /// run to quiet after each: the frames between it and A's second node, node 1, and the units
 /// node 1 pulled anew.
-fn makes(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::Engine, Tid)) -> (Frames, u64) {
+fn makes(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::Engine, &Account)) -> (Frames, u64) {
     let a = w.node(0).account.unwrap();
     let frames = |w: &World| -> Frames { w.net.frames.iter().filter(|((x, y, _), _)| (*x, *y) == (0, 1) || (*x, *y) == (1, 0)).map(|((x, _, k), v)| ((*x, *k), *v)).collect() };
     osis_base::costs::take();
     let before = frames(w);
     for _ in 0..n {
-        w.write(0, |e| make(e, a));
+        w.write(0, |e| make(e, &a));
         w.run();
         w.advance(1_000);
     }
@@ -988,7 +993,8 @@ fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered() {
     for (i, b) in before.iter().enumerate() {
         let store = w.store(i).clone();
         for (s, _) in store.syncs().into_iter().filter(|(_, h)| *h == osis_engine::sync::Holding::Read) {
-            for e in store.entries(&s).unwrap() {
+            // (a role commit's are kept as they came)
+            for e in store.entries(&s).unwrap().into_iter().filter(|e| !e.role()) {
                 if w.store_holds_bytes(i, &e.blob) {
                     assert!(w.engine(i).record_blob(&e.blob).is_some(), "node {i} keeps the bytes of {:?} under {s:?}, no record blob", e.blob);
                 }
@@ -999,25 +1005,23 @@ fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered() {
     }
 }
 
-/// A thing minted with `a` and held by `a`'s `holds.0` (`Engine::new_thing`), with a small value.
-fn a_thing(e: &mut osis_engine::Engine, a: Tid) {
-    let mut m = Mutation::new();
-    let t = e.new_thing(&mut m, a);
-    m.set(t, &value_ak(), &Value::Str("new".into())).unwrap();
-    e.commit(m).unwrap();
+/// A thing minted with `a`'s actor and held from its home, with a small value.
+fn a_thing(e: &mut osis_engine::Engine, a: &Account) {
+    minted(e, a);
 }
 
-/// An actor minted with admin `a`, then a commit of its small value and
-/// `a`'s strong to it in `holds.0`.
-fn an_actor(e: &mut osis_engine::Engine, a: Tid) {
-    use osis_schema::core_types::HOLDS;
-    e.mint_actors(&[osis_engine::MintAdmin::Thing(a)], |ts| {
-        let mut m = Mutation::new();
-        m.op(a, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(ts[0])) })?;
-        m.set(ts[0], &value_ak(), &Value::Str("new".into()))?;
-        Ok(vec![m])
-    })
-    .unwrap();
+fn minted(e: &mut osis_engine::Engine, a: &Account) -> Tid {
+    let mut m = Mutation::new();
+    let t = mint(e, &mut m, a);
+    m.set(t, &value_ak(), &Value::Str("new".into())).unwrap();
+    e.commit(m).unwrap();
+    t
+}
+
+/// `a_thing` given an actor of its own.
+fn an_actor(e: &mut osis_engine::Engine, a: &Account) {
+    let t = minted(e, a);
+    e.make_actor(&t).unwrap();
 }
 
 /// One unit of notes/thing-cost.md's Over real sync table in a world of its own (`World::new(0)`,
@@ -1026,12 +1030,12 @@ fn an_actor(e: &mut osis_engine::Engine, a: Tid) {
 /// minting node (node 0) and the second node (node 1), engine local rows (`local_census`: no index
 /// rows or states) plus sync store rows (`scan_local`), with the families moving most, and blob
 /// bytes on each node's disk.
-fn today_row(name: &str, make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut osis_engine::Engine, Tid)>) {
+fn today_row(name: &str, make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut osis_engine::Engine, &Account)>) {
     row_in(World::paired(), name, make);
 }
 
 /// `today_row` in the world `w`.
-fn row_in(mut w: World, name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut osis_engine::Engine, Tid)>) {
+fn row_in(mut w: World, name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut osis_engine::Engine, &Account)>) {
     let mut m = make(&mut w);
     makes(&mut w, 3, &mut m);
     let before = [held(&mut w, 0), held(&mut w, 1)];
@@ -1073,13 +1077,7 @@ fn today_table() {
     today_row("one thing, one small value, alone", |_| Box::new(a_thing));
     today_row("a 1-byte change on one thing", |w| {
         let a = w.node(0).account.unwrap();
-        let t = w.write(0, |e| {
-            let mut m = Mutation::new();
-            let t = e.new_thing(&mut m, a);
-            m.set(t, &value_ak(), &Value::Str("a".into())).unwrap();
-            e.commit(m).unwrap();
-            t
-        });
+        let t = w.write(0, |e| minted(e, &a));
         w.run();
         let mut i = 0u8;
         Box::new(move |e, _| {
@@ -1099,20 +1097,20 @@ fn today_table() {
             e.commit(m).unwrap();
         })
     });
-    today_row("one actor (`mint_actors`, held by A's `holds.0`)", |_| Box::new(an_actor));
+    today_row("one thing with an actor of its own", |_| Box::new(an_actor));
     today_row("a first grant of read to another actor", |w| {
         let (y, mut ts) = granted(w, false);
         Box::new(move |e, _| drop(e.grant_with(&ts.pop().unwrap(), y, &grant(Role::Read), osis_engine::flows::grants::History::All).unwrap()))
     });
     today_row("a revoke of it", |w| {
         let (y, mut ts) = granted(w, true);
-        Box::new(move |e, _| drop(e.lower(&ts.pop().unwrap(), &Lowering { actor: y.into(), new: None, retain: None }).unwrap()))
+        Box::new(move |e, _| drop(e.lower(&ts.pop().unwrap(), &Lowering { actor: y, new: None, retain: None }).unwrap()))
     });
     let first = |things: u64| {
         let mut w = World::new(0);
         w.add_node();
         let a = w.node(0).account.unwrap();
-        (0..things).for_each(|_| w.write(0, |e| a_thing(e, a)));
+        (0..things).for_each(|_| w.write(0, |e| a_thing(e, &a)));
         w.run();
         w.pair(0);
         w.run();
@@ -1125,29 +1123,19 @@ fn today_table() {
 /// An actor of node 0's and 13 things of its (`today_row`'s makes), the actor granted read on each if `on`.
 fn granted(w: &mut World, on: bool) -> (Tid, Vec<Tid>) {
     let a = w.node(0).account.unwrap();
-    let mut y = None;
-    w.write(0, |e| e.mint_actors(&[osis_engine::MintAdmin::Thing(a)], |ts| {
-        y = Some(ts[0]);
-        let mut m = Mutation::new();
-        m.op(a, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(ts[0])) })?;
-        Ok(vec![m])
-    }))
-    .unwrap();
-    let y = y.unwrap();
-    let ts = (0..13)
-        .map(|_| {
-            w.write(0, |e| {
-                let mut m = Mutation::new();
-                let t = e.new_thing(&mut m, a);
-                m.set(t, &value_ak(), &Value::Str("new".into())).unwrap();
-                e.commit(m).unwrap();
-                if on {
-                    e.grant_with(&t, y, &grant(Role::Read), osis_engine::flows::grants::History::All).unwrap();
-                }
-                t
-            })
+    let y = w.write(0, |e| {
+        let t = minted(e, &a);
+        e.make_actor(&t).unwrap().0
+    });
+    let ts = (0..13).map(|_| {
+        w.write(0, |e| {
+            let t = minted(e, &a);
+            if on {
+                e.grant_with(&t, y, &grant(Role::Read), osis_engine::flows::grants::History::All).unwrap();
+            }
+            t
         })
-        .collect();
+    }).collect();
     w.run();
     (y, ts)
 }
@@ -1170,8 +1158,7 @@ fn a_hold_and_a_release_cost() {
     let (n, a) = (w.engine(1).tid(), w.node(1).account.unwrap());
     let ts: Vec<Tid> = w.write(1, |e| (0..K).map(|_| {
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(a, None));
-        m.op(a, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        let t = mint(e, &mut m, &a);
         e.commit(m).unwrap();
         t
     }).collect());
@@ -1210,8 +1197,10 @@ fn a_kept_unit_holds_one_record_entry_per_thing() {
     steps.push(Run);
     play(&mut w, &steps);
     let s = Unit::kept(w.history.things[0].0);
+    // (its actor's record too, that came with the commit naming it)
+    let own = w.engine(0).actors_of(&s.tid);
     let things = |w: &World, ks: &[usize]| -> Vec<Tid> {
-        let mut out: Vec<Tid> = ks.iter().map(|k| w.history.things[*k].0).collect();
+        let mut out: Vec<Tid> = ks.iter().map(|k| w.history.things[*k].0).chain(own.iter().copied()).collect();
         out.sort();
         out
     };

@@ -5,7 +5,7 @@
 
 The goal (notes/growth.md): without history, repeated writes and making and releasing things grow nothing without bound. Replacing writes are flat and tested (osis-sync `growth::*_grow_nothing`).
 
-**Set and map removals** each leave a tombstone, so making and releasing things grows the account's `holds.0` for good. It is there for an older add arriving late. With today's merge rules only two of three hold: a removal is final, a node may return after any time, no growth.
+**Set and map removals** each leave a tombstone, so making and releasing things grows the account's `holds.0` for good. It is there for an older add arriving late. In an account's home it is some 170 bytes for each thing made and let go, as the commits that make and drop the strong are named whole there (osis-sync `growth::TOMBSTONE_BYTES`), where one session's cost 42. With today's merge rules only two of three hold: a removal is final, a node may return after any time, no growth.
 
 **For Tess**: accept it, or one of:
 - **A causal context instead of tombstones**: the state keeps, per source, the counters it has applied, and an element a side lacks is gone if that side's context reaches it. All three hold, and growth is with the sources that ever wrote. A source today is one run of a node: either growth per run is fine, or each node gets a durable source, which links its writes across runs. It changes the principle of spec/crdt.md for sets and maps, so the crdt-model comes first.
