@@ -9,7 +9,6 @@ Rules: spec/keys.md §8, §11.
 - **Revoked and added again**: it keeps what it read before, and never gets what was written between.
 - Content written beside the grant by a writer that had not heard of it reaches the newcomer once a writer holding that content syncs. Two such grants at once each read what was written around the other.
 - A hostile actor granted without history gets nothing from before its grant by making keys of its own, or through anyone it grants.
-- A snapshot carries merge metadata no read shows (authors and stamps of live writes, anchors). Rejected: a snapshot form without them, which would change the merge rules to hide metadata alone.
 
 ## Why floors
 A floor is a number on a key: the first key an actor without history may have. A key is carried by no key of a higher floor and sealed to no actor with a higher one.
@@ -22,6 +21,4 @@ A floor is a number on a key: the first key an actor without history may have. A
 
 ## Why snapshots
 - Commits from before stay out but for purge requests, which must reach whoever was given what they purge (spec/keys.md §10), and snapshots bring the state: one mechanism for "a node that never held these bodies reads as this one", shared with purge. Rejected: no snapshot of anything from before the grant (such an aspect would never compact again); one snapshot for many aspects.
-- **Writes that expire** get a snapshot each, ending when they do, so the newcomer reads at every time what a reader with history reads. Rejected: rounding expiries together, as values would end early or late.
-- **An edit of a message from before shows nowhere.** Rejected: "an edit whose original is not held", as a chat's edit purges the original by default.
-- **The setting is written again** under the new key, as the newcomer opens no earlier one.
+- **Writes that expire** get a snapshot each, ending when they do, so the newcomer reads at every time what a reader with history reads.

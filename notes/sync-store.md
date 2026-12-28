@@ -20,16 +20,9 @@ When the engine forgets a commit, the node's own entries of its blobs go too, un
 ## Parked entries
 The store's form of notes/sync.md, Arriving early: the doc of `follow.rs`. An entry that did not open waits for its unit's keys. What an opened one left sealed is the engine's to ask for again (`Engine::redeliver_feed`).
 
-A pending commit's copy stays in the engine only while an entry or a showing source carries it (notes/pending.md).
-
 ## Caps
 Only units kept in a blind store have caps (`caps^.0`). Role entries count toward none. Past the total, the unit using most gives way, oldest first. No cap covers the whole node (issues/resource-limits.md).
 
 ## What peers can make it keep
 - A delete of something not held writes nothing, so deletion markers never outnumber what was held.
-- The store judges no stamp: its caller says whether one is taken, by the grants held as the entry enters.
 - A peer's stamp that does not verify replaces none held.
-- Entries a reader pulls are kept with no bound per peer.
-
-## A reader's store
-It keeps a writer's blob as it came, and passes that on. It encrypts afresh only where spec/keys.md §10 requires.

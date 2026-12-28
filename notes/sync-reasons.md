@@ -1,7 +1,7 @@
 # Sync: design reasons
-> Summary: Why spec/sync*.md and spec/wire.md are shaped as they are at their core: one kind of node, one blob for every unit, units per thing, stamps, deletes by a store's current writers, wire choices, finding what is shared; rejected designs; what is open.
+> Summary: Why spec/sync*.md and spec/wire.md are shaped as they are at their core: one kind of node, one blob for every unit, units per thing, stamps, deletes by a store's current writers, finding what is shared; rejected designs; what is open.
 
-**Principle**: there is one kind of node, and reading is a property of a node and a unit. Everything a blind store can check (stamps, deletes, the head) is fixed by bytes it holds, never by trust in a peer. Deletion and convergence: notes/sync-convergence.md.
+**Principle**: there is one kind of node, and reading is a property of a node and a unit. Everything a blind store can check (stamps, deletes, the head) is fixed by bytes it holds, never by trust in a peer. Deletion: notes/sync-convergence.md.
 
 ## Nodes
 - Keeping data for others is part of every node, not a separate program. What it keeps is osis data too: its policy sits on its account.
@@ -10,27 +10,20 @@
 ## Blobs and units
 - **One commit ID and one blob for every unit** (one per time its deltas end), with a random key per blob. Sharing history adds wraps and never encrypts again.
 - **No commit size limit.** Values page, and long header lists go by link, so a write is atomic whatever its size. A limit would add a second, non-atomic kind of edit every app must reason about.
-- **Every thing syncs under its own address.** Units overlap freely. A unit made of a thing and everything minted with it was rejected: notes/sync-unit-scope.md.
+- **Every thing syncs under its own address.** Units overlap freely. Rejected: notes/sync-unit-scope.md.
 - **Entitlement, not a reference, decides what goes under a unit** (spec/sync-judgement.md §1). A reference to a thing the readers hold no role on shares nothing, and the API warns (`NotHeld`).
-- **An actor's role commits go under its own permissions unit** (notes/permissions-unit.md), one per actor, and not beside each thing it has a role on: a change to an account's grants costs one entry, whatever number of things it reads.
-- Expiry is fixed by the blob ID, so nobody relaying it can change it, and it cannot be extended. Content that must outlive it is encrypted again.
+- Expiry is fixed by the blob ID, so nobody relaying it can change it. Content that must outlive it is encrypted again.
 
-## Stamps
-- **Stamps**: the commit's signature is inside the ciphertext, so a blind store's only proof of a writer is the stamp: signed by the writer with its path, judged by the grants the store holds. It covers the wrap, and any node can pass it on.
-- **A stamped entry never changes while it lives.** A blind store cannot read a wrap. If the last wrap won, one writer could hide any message from everyone lacking its key. Letting the first stand costs nothing, since no honest node wraps an entry again.
-  - What is left: a hostile writer that gets there first can put a useless wrap. The entry then counts as lacking at that store, which gets a fresh encryption under a new ID, so the race cannot repeat.
-
-## Deletes at stores
-By a path that gives write in the grants the store holds now (spec/sync-store.md §4), on every side of a fork the entry's own stamp holds on: an authority that ends when the role does. A delete key per blob let revoked parties keep deleting (notes/keys.md, Stores need no key).
+## Stamps and deletes
+- **Stamps**: the commit's signature is inside the ciphertext, so a blind store's only proof of a writer is the stamp, signed by the writer with its path and judged by the grants the store holds. Any node can pass it on.
+- **A stamped entry never changes while it lives.** A blind store cannot read a wrap. If the last wrap won, one writer could hide any message from everyone lacking its key. A hostile writer that gets there first with a useless wrap only makes the entry count as lacking there, and the store gets a fresh encryption under a new ID.
+- **Deletes** go by a path that gives write in the grants the store holds now (spec/sync-store.md §4), on every side of a fork the entry's own stamp holds on. A delete key per blob let revoked parties keep deleting (notes/keys.md, Stores need no key).
 
 ## Wire
-- The wire and blob crates are bytes only. Every limit is a named constant, and everything is bounded before it is built. A message's items are counted first, as one frame could otherwise build hundreds of megabytes.
-- The blob prefix is a fixed layout, so a blind store needs no decoder. The encryption binds it, so a reader cannot give a blob a new expiry.
-- Both sides send Hello at once, so negotiation costs no round trip. A batch may partly succeed.
+- Every limit is a named constant, and a message's items are counted before anything is built: one frame could otherwise build hundreds of megabytes.
+- The blob prefix is a fixed layout, so a blind store needs no decoder. The encryption binds it.
 - Proofs bind the other side's challenge and its key. Stamps and deletes do not, so they can be relayed.
-
-## Carriage
-- **Finding what is shared**: a log of changes to the held set costs about 0.7 KB at a reconnect whatever is held. Each side listing everything costs megabytes at 10^6 things. Reconciling by ranges saves nothing against a partial peer, only between near-identical sets.
+- **Finding what is shared**: a log of changes to the held set costs about 0.7 KB at a reconnect whatever is held. Each side listing everything costs megabytes at 10^6 things. Reconciling by ranges saves only between near-identical sets.
 
 ## Rejected
 - Merkle trees over aspects or the reference graph: they show its shape, and must follow a graph with cycles.
@@ -38,5 +31,4 @@ By a path that gives write in the grants the store holds now (spec/sync-store.md
 - Several wraps per entry, or a second logging of the same blob: any bound fills with a hostile writer's garbage.
 
 ## Open
-- **Abuse limits**: any writer can fill a unit's cap with junk a blind store cannot tell from data. Limits per actor need keys that can be linked to one. Deferred until it is a real problem (Tess).
-- **Near-identical sets at first contact**: the spec states the need; no mechanism is designed.
+**Abuse limits**: any writer can fill a unit's cap with junk a blind store cannot tell from data. Limits per actor need keys that can be linked to one. Deferred until it is a real problem (Tess).

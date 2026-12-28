@@ -63,7 +63,7 @@ Designed, not built. A node revoked under its default side erases like any revok
 ## Why no top authority
 A revoked admin can sign two conflicting writes and controls all that is in them: dates, hashes, lists. A rule reading only signed data has three outcomes: the revoked admin picks the winner, nobody wins, or someone else's signature decides. Age cannot limit it without breaking "state follows from what is held".
 
-An irremovable top admin fixed in the record would settle it, and was the first design. Its other jobs (naming the tid, inheritance, derived keys) need only a record and an ordinary mint admin (notes/mint-admins.md).
+An irremovable top admin fixed in the record would settle it, and was the first design. Its other jobs (naming the tid, inheritance, derived keys) need only a record and an ordinary mint admin (notes/permissions.md, Mint admins).
 
 Weighed:
 - **A. The earliest date wins**: a revoked admin can take the thing back.

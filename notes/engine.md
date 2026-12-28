@@ -19,29 +19,26 @@ The engine calls nothing of sync's: no hook or callback. Sync reads it through `
 - `Core` is in memory and rebuilt at open. Its commit indexes only find commits: any author's header can list any aspect, so what a commit counts for reads its parts valid here (`Meta::valid_at`).
 - Its collections are persistent maps. A clone costs a pointer copy, so a mark is a clone and a rollback puts it back.
 - **Atomic steps**: `Tx::step` is the one way to do something that may fail inside a transaction. A caller catching its error goes on from exactly the state before, unless a store read failed: that fails the transaction (notes/local-store.md, Failed reads).
-- **The transaction's work** (`engine/work.rs`): what a transaction notes for its own end to settle is one value (`Work`), dropped when it commits and put back whole by a rollback. A new work list is a field of it. A rollback also puts back the indexes, timelines, schemas, queued events and what is kept of the trust set (`Core::trusted`): `CoreMark` holds them all.
-- **Nothing else in `Core` is undone**, and nothing checks that a new field may be so: memos and tables follow the stamps of what is put back, a hint or an estimate is checked by its reader, and what is set between transactions (listeners, link keys, what sync states) is written by `Engine` methods alone.
+- **The transaction's work** (`engine/work.rs`): what a transaction notes for its own end to settle is one value (`Work`); a new work list is a field of it. A rollback puts it back with the indexes, timelines, schemas, queued events and `Core::trusted` (`CoreMark`). Nothing else in `Core` is undone, and nothing checks that a new field may be so.
 
 **The transaction's end** settles what the change made due: closure, validity, invalid bodies, what nothing needs, covers, dates. It repeats while a verdict table's input has moved, so no step's place in the order leaves work for a later transaction. It ends because no bytes arrive during it: each round follows a loss of held data, a pending copy taken in, or an owed own commit. Debug builds check that bound.
 
 **The writer step's end** (`Engine::step_end`) runs the acts that need a transaction of their own, while any is due, whatever entry point began the step. No entry point settles by hand.
 
 ## Own writes
-A commit the node writes unasked (an addendum, a cover, a rotation it owes) is written only at the end of an input: a batch of deliveries, or a whole writer step. Partway through, the verdicts are judged but acts that write wait. Otherwise what a node writes would depend on how its input was cut up. A failure of such a write never fails the transaction: it is reported and stays due. `Engine::own_written_partway` counts breaches.
+A commit the node writes unasked (an addendum, a cover, a rotation it owes) is written only at the end of an input: a batch of deliveries, or a whole writer step. Partway through, the verdicts are judged but acts that write wait. Otherwise what a node writes would depend on how its input was cut up. A failure of such a write is reported and stays due, and never fails the transaction.
 
 ## Where state lives
 A fact or derived value is a private field of the module that owns it, and other modules go through its functions.
 - **Indexes**: a module declares its own with `group::indexes!` and holds them as one field of `Indexes`. The macro gives the commit, the rollback, the stored rows and the index check, so none can leave an index out. One read all over the engine is a field of `Indexes` itself, changed through a token only its owner's module can make (`Sole`, as `Facts`). What a held commit's record gives is filed in one place, `engine/filing.rs`.
 - **Memos and cutoffs**: `group::derived!`, one field of `Core`, or of `State` where a verdict or a committed view reads them.
-- **What tests plant** is `Core::faults`; what the end checks have yet to read is `Engine::checks` and `Core::unchecked`.
 
 ## Derived values
 A value derived from mutable facts depends on exactly what it read (`osis_base::memo`; its docs state each part's contract). Hand-kept derived state has been the main source of bugs, so use this before any cache or flag of your own. What still sits behind hand-kept keys: issues/derived-state-recomputed.md.
 
 ### Stamps
 Every container of mutable facts stamps its changes and records its reads (`memo::Stamps`), from one process-wide sequence. The containers are the store, `Core`'s indexes, the timelines, and sync's module state.
-- A key never written shares a stamp with others of its hash bucket. A removed key keeps its own stamp for a while. Either way a reader may run again needlessly, but never keeps a stale answer.
-- A rolled-back transaction moves nothing that read the node's state. The sync store is the exception.
+A key never written shares a stamp with others of its hash bucket, so a reader may run again needlessly, but never keeps a stale answer. A rolled-back transaction moves nothing that read the node's state, the sync store's aside.
 
 ### Memos
 `Memo::get(k, f)` keeps `f`'s answer while every stamp it read stands. There is nothing to invalidate and nothing to do at a rollback. A memo that reads another copies its reads: a memo over n inputs read by n readers costs n² reads per change. Put a cutoff at such a fan-in.
@@ -50,14 +47,12 @@ Every container of mutable facts stamps its changes and records its reads (`memo
 `Effects` is for an owner that acts on values: `due` gives the keys whose inputs moved, at the cost of the writes since the last call. `Verdicts` is an `Effects` whose keys follow a container's keys, given until the owner's state agrees with them (notes/engine-verdicts.md).
 
 ### Why a key went due
-While `costs` records, `Effects::due` counts each key under `"<effects> <- <cause>"`. It is the first tool when a judgement runs too often.
+While `costs` records, `Effects::due` counts each key under `"<effects> <- <cause>"`: the first tool when a judgement runs too often.
 
 ### Per-key rows
 `Cutoff` keeps each key's answer as a stamped row, so its readers move only when the answer does. Use one at a fan-in, or where a value that many followers read moves to equal answers.
-- To add one: a field on `Core`, a refresh in `Engine::follow`, and a test that a follower moves after `follow` alone.
 - No reader holds over a row that is due: reading it refreshes it. So a refresh is never needed for a right answer, only to keep work small.
 - A derivation must not read its own cutoff's rows.
-- Rejected: early cutoff for every memo. Most have many keys used once, and what it would still save is small.
 
 ### The time inside a judgement
 - **A step judges at one time.** Each step sets `Core::time` from the wall clock first, and every rule reads `Core::now`: expiry, keep bounds, dates, the stamps of local commits. Only the `Engine` holds the raw clock, so nothing inside a step can read another time, and no step refuses its own act.
@@ -74,4 +69,4 @@ While `costs` records, `Effects::due` counts each key under `"<effects> <- <caus
 - Debug builds compare hits with fresh runs (`memo::Checks`).
 
 ## Signature verdicts
-A signature check depends only on immutable bytes, so it runs once, where the bytes enter (`apply::signature`), and its verdict (`osis_commit::Signed`) is kept beside them. It is read back only from a held commit's record or a pending copy's row. Whether that key may sign is validity's question. The signing node verifies its own signature before anything leaves, since a faulty Ed25519 signature can leak the key.
+A signature check depends only on immutable bytes, so it runs once, where the bytes enter (`apply::signature`), and its verdict (`osis_commit::Signed`) is kept beside them. The signing node verifies its own signature before anything leaves, since a faulty Ed25519 signature can leak the key.

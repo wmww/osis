@@ -1,14 +1,13 @@
 # Sync test harness
 > Summary: The harness osis-sync's tests run on (`tests/it/harness`): product nodes on one thread and one clock, fixtures, faults and lies, scripts, the checks at quiet, tracing.
 
-The marginal test is cheap: it pays only for the changes it makes to a world someone already built. Everything it runs is the product's sync code.
+A test pays only for the changes it makes to a world someone already built. Everything it runs is the product's sync code.
 
 ## Architecture
 - **One world, one thread.** `World` holds nodes, a link fabric (`Net`), one manual clock with a skew per node, and a seeded rng.
 - **Determinism**: a world is a function of its seed. Sync's product code keeps no hashed collection (policy `sync_hashed`), since iterating one into an action order reorders rng draws.
 - **One node type**: engine, store and sync as the product runs them. A blind store is an ordinary node granted sync.
 - **Hostile peers are scripts** (`lies.rs`): `lie(i, Some(Lie))` passes node i's outgoing frames through a lie and the real encoder; `lies` takes several. It signs only with its own keys.
-- **Outputs are applied in one place**, `World::deliver`, through `osis_sync::apply` (notes/sync-driver.md).
 - **Real crypto and the real store** over an in-memory device. A fake suite would hide what every hostile test is about.
 
 ## The seam
