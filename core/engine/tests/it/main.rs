@@ -4,6 +4,7 @@
 mod actors;
 mod attack;
 mod attack_more;
+mod attack_third;
 mod common;
 mod compaction;
 mod counts;

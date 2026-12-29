@@ -297,6 +297,26 @@ impl Ear {
         self.reach(std::slice::from_ref(first)).actors.into_values().collect()
     }
 
+    /// The read keys of `t` that whoever has `first` opens and that hide names or seeds there, oldest first.
+    pub fn hiding(&self, first: &ActorSecret, t: &Tid) -> Vec<(osis_base::KeyId, Secret32)> {
+        let r = self.reach(std::slice::from_ref(first));
+        let mut out: BTreeMap<osis_base::KeyId, (osis_base::Ts, Secret32)> = BTreeMap::new();
+        for (b, ..) in self.commits.values() {
+            for p in &b.parts {
+                let Some(a) = b.header.aspects.get(p.ai).filter(|a| a.tid == *t && matches!(a.ak.as_str(), "actor.0" | "seeds.0")) else { continue };
+                for (id, x) in read_paged(b, p.ai, &self.pages).and_then(|v| ct::Hidden::from_value(&v).ok()).into_iter().flatten() {
+                    if let Some(k) = r.keys.iter().find(|k| osis_crypto::open_hidden(t, a.ak.as_str(), &id, &Secret32::from_bytes(**k), &x).is_ok()) {
+                        let e = out.entry(id).or_insert((b.header.ts, Secret32::from_bytes(*k)));
+                        e.0 = e.0.min(b.header.ts);
+                    }
+                }
+            }
+        }
+        let mut out: Vec<_> = out.into_iter().map(|(id, (ts, k))| (ts, id, k)).collect();
+        out.sort_by_key(|x| (x.0, x.1));
+        out.into_iter().map(|x| (x.1, x.2)).collect()
+    }
+
     /// The content commits that whoever has `first` opens.
     pub fn opened(&self, first: &[ActorSecret]) -> BTreeSet<CommitId> {
         self.reach(first).opens
