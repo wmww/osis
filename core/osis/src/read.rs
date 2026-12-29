@@ -73,8 +73,8 @@ fn stamp(e: &Engine, c: osis_engine::Creation, acting: Option<ActorId>) -> Stamp
 /// `acting`, as that one may see: a step is seen by who reads the thing it is a role on.
 pub(crate) fn behind(e: &Engine, c: &osis_base::CommitId, acting: Option<ActorId>) -> Vec<ActorId> {
     let first = e.core.ix.inner_authors.get(c);
-    // (the public stands for one whose signature is false)
-    let steps = std::iter::successors(first, |m| m.inner.as_deref()).take_while(|m| !m.actor.is_public());
+    // (nobody stands for one whose signature is false)
+    let steps = std::iter::successors(first, |m| m.inner.as_deref()).take_while(|m| m.actor != ActorId::NONE);
     steps.take_while(|m| acting.is_none_or(|a| e.readable_by(&a, &m.thing))).map(|m| m.actor).collect()
 }
 

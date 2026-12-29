@@ -381,7 +381,7 @@ fn a_redeem_returns_once_joined() {
 
 // spec/permissions.md §1.2, §2 (the public), spec/wire.md §10 (locator): a grant to the public lets every party read: a client's actor of the node
 // granted nothing, and a stranger node by a locator, which a private thing has none of. The
-// public holds read at most, and revoking its grant makes the thing private again.
+// public may hold any role: with write the stranger writes as it. Revoking its grant makes the thing private again.
 #[test]
 fn the_publics_grant_round_trip() {
     use osis::{ActorId, GrantOpts};
@@ -397,8 +397,6 @@ fn the_publics_grant_round_trip() {
     let (client, _) = a.add_client(a.node_root(), None).unwrap();
     let client = osis::internals::Internals::acting_as(&a, client);
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "a client granted nothing");
-    assert!(matches!(a.grant(t, ActorId::PUBLIC, Role::Write, GrantOpts::default()), Err(Error::Invalid(_))), "read at most");
-    assert!(matches!(a.grant(t, ActorId::PUBLIC, Role::Read, GrantOpts { may_grant: true, ..GrantOpts::default() }), Err(Error::Invalid(_))));
     a.grant(t, ActorId::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
     assert!(a.grants(t).unwrap()[&ActorId::PUBLIC].role == Role::Read);
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "every party reads it");
@@ -407,6 +405,13 @@ fn the_publics_grant_round_trip() {
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), t);
     net.run();
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "a stranger reads it by the link");
+    a.grant(t, ActorId::PUBLIC, Role::Write, GrantOpts::default()).unwrap();
+    net.run();
+    let mut w = b.write();
+    w.at(t, osis::core::NAME).set(&"anybody's".to_string()).unwrap();
+    w.commit().unwrap();
+    net.run();
+    assert_eq!(a.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("anybody's"), "a stranger writes it");
     a.set_role(t, ActorId::PUBLIC, None, osis::SetRoleOpts::default()).unwrap();
     assert!(!a.grants(t).unwrap().contains_key(&ActorId::PUBLIC));
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "private again");

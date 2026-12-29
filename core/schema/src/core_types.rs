@@ -105,7 +105,7 @@ codec_struct! {
     pub struct HistoryEntry { 0 nonce: [u8; 16], 1 roles: BTreeSet<KeyId>, 2 sealed: Vec<u8> }
 }
 codec_struct! {
-    /// `secrets.0`: a part's seals, each a `sealed` value or the public's key itself, and its
+    /// `secrets.0`: a part's seals, each a `sealed` value, and its
     /// history entries (spec/wire.md §7).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Secrets { 0 seals: BTreeMap<SealId, Value>, 1 history: BTreeMap<KeyId, HistoryEntry> }

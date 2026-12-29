@@ -213,7 +213,7 @@ impl<S: Store + Clone> Perm<S> {
     /// lowering of its actor's grant that it came in time against (`owed`).
     pub fn struck_dates(&self, s: &SuccessionId) -> BTreeSet<Tid> {
         let Some(f) = self.parts.actors.succession(s).map(|s| s.actor) else { return BTreeSet::new() };
-        self.dated_by(s, &f).iter().filter(|d| !self.unnamed(d, &f, &ActorId::PUBLIC).is_empty()).map(|d| d.on).collect()
+        self.dated_by(s, &f).iter().filter(|d| !self.unnamed(d, &f, &ActorId::NONE).is_empty()).map(|d| d.on).collect()
     }
 
     /// The lowerings that strike `d`, what a succession of `f` took by its date, no word for that standing: those it came in time

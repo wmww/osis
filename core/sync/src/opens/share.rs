@@ -94,7 +94,7 @@ impl Set {
             }
         }
         reindex(&mut self.by_actor, s, &was, &now, |n| n.to.keys().copied().collect());
-        reindex(&mut self.by_side, s, &was, &now, |n| n.names.union(&n.wanted_as).copied().collect());
+        reindex(&mut self.by_side, s, &was, &now, |n| n.names.iter().chain(n.wanted_as.iter().flatten()).copied().collect());
         reindex(&mut self.beside, s, &was, &now, |n| n.names.union(&n.behind).copied().collect());
         match s {
             Unit::Keys(_) => drop(if now.is_some() { self.open.insert(s) } else { self.open.remove(&s) }),
@@ -141,7 +141,7 @@ pub(super) fn split(n: &UnitName) -> (u8, [u8; 32]) {
 /// role the grants give the peer's is what S needs, read for a thing unit, sync for a kept one. A wanted thing is named to
 /// anyone; a key unit as `open_class` says.
 fn named_to(n: Option<&Naming>, s: &Unit, x: &Sides) -> Option<SourceClass> {
-    let n = n.filter(|n| s.actor().is_none() && n.of_side(&x.own))?;
+    let n = n.filter(|n| s.actor().is_none() && n.of_side(x))?;
     let need = if s.is_kept() { Role::Sync } else { Role::Read };
     match n.class {
         SourceClass::Wanted => Some(n.class),
@@ -277,7 +277,7 @@ impl Opens {
             return true;
         }
         let asked = || self.records.get(&rid).is_some_and(|r| r.asks.contains(&s.name()));
-        let of_side = |n: &Naming| n.of_side(&c.sides.own) && n.names.contains(a) && (n.class == SourceClass::Wanted || peer.is_some_and(|p| n.names.contains(&p)));
+        let of_side = |n: &Naming| n.of_side(&c.sides) && n.names.contains(a) && (n.class == SourceClass::Wanted || peer.is_some_and(|p| n.names.contains(&p)));
         (theirs || asked()) && self.set.beside.get(a).into_iter().flatten().filter_map(|u| self.set.naming.get(u)).any(of_side)
     }
 
@@ -475,7 +475,7 @@ impl Opens {
     fn ends_between(&self, ctx: &mut Ctx, conn: ConnId) -> Vec<UnitName> {
         let Some(x) = self.conns.get(&conn).map(|c| c.sides.clone()) else { return Vec::new() };
         let of = x.peer.keys().map(By::actor).filter(|a| !a.is_public()).filter_map(|a| self.set.by_side.get(a));
-        let all: BTreeSet<&Unit> = of.flatten().filter(|s| self.set.naming.get(s).is_some_and(|n| n.of_side(&x.own) && n.class != SourceClass::Wanted)).collect();
+        let all: BTreeSet<&Unit> = of.flatten().filter(|s| self.set.naming.get(s).is_some_and(|n| n.of_side(&x) && n.class != SourceClass::Wanted)).collect();
         all.into_iter().filter(|s| s.tid().is_some_and(|t| self.pass.ended(&t) || named_to(self.set.naming.get(s), s, &x).is_none() && !ctx.holds.ended(&t, &x.peer).is_empty())).map(|s| s.name()).collect()
     }
 
@@ -610,8 +610,9 @@ impl Opens {
         if std::mem::take(&mut c.share.again) {
             let (was, now) = (&c.share.stated_as, &c.sides);
             let turned = |a: &osis_engine::sync::Roles, b: &osis_engine::sync::Roles| a.iter().filter(|(k, r)| b.get(k) != Some(r)).chain(b.iter().filter(|(k, r)| a.get(k) != Some(r))).map(|x| *x.0).collect::<BTreeSet<By>>();
-            let peer = turned(&was.peer, &now.peer).into_iter().filter_map(|a| self.set.by_actor.get(&a));
-            let own = turned(&was.own, &now.own).into_iter().filter_map(|a| self.set.by_side.get(a.actor()));
+            let moved = turned(&was.peer, &now.peer);
+            let peer = moved.iter().filter_map(|a| self.set.by_actor.get(a));
+            let own = turned(&was.own, &now.own).into_iter().chain(moved.iter().copied()).filter_map(|a| self.set.by_side.get(a.actor()));
             for s in peer.chain(own).flatten() {
                 let n = self.set.naming.get(s);
                 if named_to(n, s, was) != named_to(n, s, now) {
@@ -1037,7 +1038,7 @@ impl Opens {
         let (s, u) = (Unit::Kept(*t), Unit::Thing(*t));
         let (kept, thing) = (s.name(), u.name());
         self.set.reads(t) && self.askers.get(&split(&kept).1).into_iter().flatten().any(|rid| {
-            let Some((r, role)) = self.records.get(rid).zip(self.sides_of(*rid).and_then(|x| self.set.naming.get(&u).filter(|n| n.of_side(&x.own))?.role(&x.peer))) else { return false };
+            let Some((r, role)) = self.records.get(rid).zip(self.sides_of(*rid).and_then(|x| self.set.naming.get(&u).filter(|n| n.of_side(x))?.role(&x.peer))) else { return false };
             r.asks.contains(&kept) || r.asks.contains(&thing) && role < Role::Read
         })
     }

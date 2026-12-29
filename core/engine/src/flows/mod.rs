@@ -134,7 +134,7 @@ impl Engine {
 
     /// Follows a locator being redeemed for `held_from`, as whom this node writes that (spec/links.md §5): wants its target until `unfollow_locator`.
     pub fn follow_locator(&mut self, link: &osis_blob::Locator, held_from: Tid) -> Result<()> {
-        self.core.followed.locate(link.target, held_from);
+        self.core.followed.locate(link.target, if link.public { followed::For::Public } else { followed::For::Locator(held_from) });
         self.refollow([link.target].into_iter())
     }
 

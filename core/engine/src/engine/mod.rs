@@ -1467,6 +1467,8 @@ impl Engine {
         e.stage();
         e.run(|tx| {
             tx.txn.put_local(records::SEED, &seed_bytes, Shred::No)?;
+            crate::actors::loaded(tx.core);
+            tx.core.update_perm();
             index::write_all(tx)
         })?;
         e.bootstrap()?;

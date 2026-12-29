@@ -9,7 +9,7 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 
 ## Now
 This branch has opaque actors (notes/actors.md); what holds and what does not: notes/opaque-for-tess.md. Tess is changing the design in vision/ beside this work. In hand, from her issues:
-1. Actors are no things (issues/actors-not-things.md), then the public as a fixed actor (issues/public-as-normal-actor.md).
+1. Actors are no things (issues/actors-not-things.md).
 2. Simpler successions, studied before they are built, and what blocks the branch (issues/simplify-successions.md).
 
 Then a fresh attack on the whole. The switch to deputize waits until this is on main.

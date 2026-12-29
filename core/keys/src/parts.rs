@@ -94,12 +94,11 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
             return bad("a derived key's record");
         }
     }
-    if keys.sealed_to.iter().any(|(b, to)| b.actor.is_public() || to.is_empty()) {
+    if keys.sealed_to.values().any(BTreeSet::is_empty) {
         return bad("what a seal is to");
     }
     let Some(secrets) = secrets else { return Ok(()) };
-    let named = |b: &SealId| b.actor.is_public() || keys.sealed_to.contains_key(b);
-    if keys.sealed_to.keys().any(|b| !secrets.seals.contains_key(b)) || !secrets.seals.keys().all(named) {
+    if !keys.sealed_to.keys().eq(secrets.seals.keys()) {
         return bad("seals and what they are to");
     }
     if keys.carries.keys().any(|k| !secrets.history.contains_key(k)) {

@@ -176,7 +176,7 @@ pub(super) const WORDS: u32 = u32::MAX;
 
 impl Item {
     fn nil() -> Item {
-        let none = ActorId::PUBLIC;
+        let none = ActorId::NONE;
         Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, signed: Arc::new([]), received: 0, on: Tid::from_bytes([0; 24]), e: E::MAX, value: None, list: None, against: None, by: E::MAX, well: false, leave: false, auth: Default::default(), could: false, dated: None, under: vec![] }
     }
     /// Whether it is no grant write.
@@ -298,7 +298,7 @@ pub(super) struct Parts {
 
 impl Parts {
     pub fn new() -> Parts {
-        let nil = GrantInfo { name: (ActorId::PUBLIC, Tid::from_bytes([0; 24])), record: false, on: Set::new(), resting: Set::new(), could: Set::new() };
+        let nil = GrantInfo { name: (ActorId::NONE, Tid::from_bytes([0; 24])), record: false, on: Set::new(), resting: Set::new(), could: Set::new() };
         Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), dated: Map::new(), dated_by: SetMap::default(), taking_of: SetMap::default(), commits: Map::new(), by_key: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
     }
 

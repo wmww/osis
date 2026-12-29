@@ -47,7 +47,6 @@ A thing that its mint admin alone reads needs no seals: its key follows the acto
 ## 3. Seals
 A **seal** is one key of X sealed to one actor of X (bytes: spec/wire.md §7). `keys.0` or `secrets.0` names both in the clear, and `secrets.0` holds the sealed bytes.
 - To an actor, the key is sealed to the sealing keys (spec/crypto.md §3) of keys of it for read, which `keys.0` names: those it is **sealed to**. Where there are several, one is inside the other, so that only all of them together open it: a **joint** seal.
-- To the public, it is the key itself.
 
 ## 4. Current keys and what the grants ask
 Each node judges this in its own reading, from the role commits it holds and the keys of actors it goes by (spec/actors.md §3).
@@ -55,7 +54,7 @@ Each node judges this in its own reading, from the role commits it holds and the
 - **Current keys** of an X with a sealed key: those with a record held that nothing supersedes. A recorded derived key (§2 Freezing) is current only while no key of X's own counts.
   - Rotations made apart leave several. All of them stand, each is sealed to every reading actor, and nothing rotates for their being several.
   - The **newest** has the greatest `n`, ties to the lowest ID.
-- **Asked**: at each current key of X, one seal for each reading actor, sealed to current keys of it for read only. None is asked for an actor that has no such key that is valid (spec/crypto.md §1), as one that is closed; and the same holds of seeds (spec/actors.md §7), none of which is asked for the public.
+- **Asked**: at each current key of X, one seal for each reading actor, sealed to current keys of it for read only. None is asked for an actor that has no such key that is valid (spec/crypto.md §1), as one that is closed; and the same holds of seeds (spec/actors.md §7).
 - A seal that is asked for and absent is added (§6 Re-seal).
 - **Due**: a rotation of an X with a sealed key is due where adding seals cannot mend it. That is where X has no current key, or where for any current key k of X, not the newest alone:
   - a seal is there that is not asked for: its actor does not read X, or a key it is sealed to was replaced;

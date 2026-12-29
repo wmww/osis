@@ -100,8 +100,8 @@ impl Fact for HeldSeeds {
     }
 }
 
-/// Who made a commit, as this node opened it and checked the signature (spec/actors.md §6): asked once. The public as its
-/// actor: a signature that does not verify, by nobody who is in.
+/// Who made a commit, as this node opened it and checked the signature (spec/actors.md §6): asked once. Nobody as its
+/// actor (`ActorId::NONE`): a signature that does not verify.
 pub struct InnerAuthors(());
 
 impl Rec for InnerAuthor {
@@ -219,16 +219,17 @@ impl State {
         let link = self.link_actors.get(f).map(|k| (**k).clone());
         let held = self.ix.held_seeds.run(actor_run(f), (*f, ActorKeyId([0; 32]))..).take_while(|(k, _)| k.0 == *f).map(|((_, k), _)| *k).collect::<Vec<_>>();
         let held = held.into_iter().filter_map(|k| self.pair_of(f, &k));
-        own.into_iter().chain(link).chain(held).collect()
+        let public = f.is_public().then(|| osis_crypto::public_key().clone());
+        own.into_iter().chain(public).chain(link).chain(held).collect()
     }
 
-    /// Whom actors `from`, each at its level, may act as (spec/actors.md §7): themselves, and every actor of a thing on which
+    /// Whom actors `from`, each at its level, may act as (spec/actors.md §7): themselves, the public, as everybody, and every actor of a thing on which
     /// one of these has read or above, at the lesser of the two roles; the least such set, by the grants alone. The node's
     /// own, a peer's from what it proved, and those behind a thing's actors all come of this one walk.
     pub(crate) fn behind(&self, from: impl IntoIterator<Item = (ActorId, Role)>) -> BTreeMap<ActorId, Role> {
         let mut out: BTreeMap<ActorId, Role> = BTreeMap::new();
         let more = |out: &mut BTreeMap<ActorId, Role>, f: ActorId, r: Role| out.insert(f, out.get(&f).map_or(r, |had| r.max(*had))) < Some(r);
-        from.into_iter().for_each(|(f, r)| _ = more(&mut out, f, r));
+        from.into_iter().chain([(ActorId::PUBLIC, Role::Admin)]).for_each(|(f, r)| _ = more(&mut out, f, r));
         // over the things that have an actor, few beside those an actor has a role on
         let named = self.ix.hidden.by().get(&Says::Any).into_iter().flatten().filter_map(|c| self.ix.hidden.get(c)).map(|p| p.thing);
         let things: BTreeMap<Tid, BTreeSet<ActorId>> = named.collect::<BTreeSet<Tid>>().into_iter().map(|a| (a, self.actors_of(&a))).collect();
@@ -286,7 +287,7 @@ impl State {
         while let Some((x, way)) = go.pop_front() {
             let things = self.things_of(&x);
             if things.is_empty() {
-                if x == self.me() || self.link_actors.contains_key(&x) {
+                if x == self.me() || x.is_public() || self.link_actors.contains_key(&x) {
                     return Some(way);
                 }
                 continue;
@@ -326,7 +327,7 @@ impl State {
 
     /// `f` of actor `actor` of thing `a`, as those behind it judge its keys.
     pub(crate) fn as_behind<T>(&self, a: &Tid, actor: &ActorId, f: impl FnOnce(&Behind<'_>) -> T) -> T {
-        let roles: BTreeMap<ActorId, Role> = self.grants_now(a).into_iter().map(|(x, g)| (x, g.role)).filter(|x| x.1 >= Role::Read && !x.0.is_public()).collect();
+        let roles: BTreeMap<ActorId, Role> = self.grants_now(a).into_iter().map(|(x, g)| (x, g.role)).filter(|x| x.1 >= Role::Read).collect();
         // those whose keys these lead back to by the seals held
         let mut seeds = SeedSeals::new();
         let mut go: Vec<ActorId> = roles.keys().copied().chain([*actor]).collect();
@@ -497,7 +498,7 @@ impl State {
 
 /// Seed `k` of `f` handed on as it is, among what a part gives (`Part::bad`).
 fn handed(f: &ActorId, k: &ActorKeyId) -> SeedId {
-    SeedId { of: *f, key: *k, to: ActorId::PUBLIC }
+    SeedId { of: *f, key: *k, to: ActorId::NONE }
 }
 
 fn file(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, f: impl FnOnce(&mut Part)) -> bool {
@@ -625,12 +626,12 @@ fn made_by(st: &State, of: &[u8; 32], (a, m): (Tid, osis_commit::InnerAuthor)) -
     let keys: Option<Vec<_>> = m.by.keys().iter().map(|k| st.key_of(&m.by.actor, k).cloned()).collect();
     let held = keys.is_some_and(|k| m.verify(of, &k).is_ok());
     let inner = m.inner.as_ref().and_then(|i| step_in(st, of, &m.by.actor, i)).map(|x| Box::new(made_by(st, of, x)));
-    InnerAuthor { thing: a, actor: if held { m.by.actor } else { ActorId::PUBLIC }, signed: m.by.keys().to_vec(), inner }
+    InnerAuthor { thing: a, actor: if held { m.by.actor } else { ActorId::NONE }, signed: m.by.keys().to_vec(), inner }
 }
 
 /// The role `side` may read `who` to have on `t`, whom it may act as included.
 pub(crate) fn role_as(st: &State, who: &BTreeMap<ActorId, Role>, t: &Tid, side: Side) -> Option<Role> {
     let grants = st.perm().grants(t, side);
     let of = who.iter().filter_map(|(a, l)| Some(grants.get(a)?.role.min(*l)));
-    of.chain(grants.get(&ActorId::PUBLIC).map(|g| g.role)).max()
+    of.max()
 }

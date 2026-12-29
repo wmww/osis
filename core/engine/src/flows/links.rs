@@ -129,19 +129,13 @@ impl Engine {
 
     /// A locator of `t` naming `peers` (spec/wire.md §10). `None` while `t`'s record is not held.
     pub fn locator(&mut self, t: &Tid, peers: Vec<osis_blob::DialHint>) -> Option<osis_blob::Locator> {
-        self.core.exists(t).then_some(osis_blob::Locator { target: *t, peers })
-    }
-
-    /// Whether the public reads `t` by its own grant there, as held here (spec/permissions.md
-    /// §1.2, `Core::public_reads`).
-    pub fn public_reads(&self, t: &Tid) -> bool {
-        self.core.public_reads(t)
+        self.core.exists(t).then_some(osis_blob::Locator { target: *t, peers, public: self.core.public_reads(t) })
     }
 
     /// Whether a locator of `t` reaches it here (spec/links.md §5 Redeeming a locator): the public's grant on
     /// `t` is held, or this node holds a role on it, the public's counting, by its grants as held.
     pub fn reaches(&self, t: &Tid) -> bool {
-        self.public_reads(t) || self.core.exists(t) && self.core.role_here(t).is_some()
+        self.core.exists(t) && self.core.role_here(t).is_some()
     }
 
     /// Whether the held role history shows `actor` granted on `thing` and its grant over (spec/links.md §2 Redeem). An actor not seen
@@ -169,7 +163,7 @@ impl Engine {
         adders.remove(&d.actor);
         // a stranger may have granted this node itself
         let own = self.core.node_actors();
-        let others: Vec<ActorId> = adders.into_iter().filter(|a| !own.contains_key(a)).collect();
+        let others: Vec<ActorId> = adders.into_iter().filter(|a| a.is_public() || !own.contains_key(a)).collect();
         self.revoke_signed_then(None, &target, &d, &others, move |tx| let_seeds_go(tx, &keeps))
     }
 

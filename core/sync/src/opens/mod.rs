@@ -666,7 +666,7 @@ impl Opens {
         let unfound = |c: &Conn| c.lost_to.is_none() && !(c.stated && c.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.found));
         // a store that named the thing's kept unit and shares it once this node answered: what it holds stands as
         // the log, and may bring what the thing unit lacks. One without a role there is given none, whatever it names
-        let named = |t: &Tid, kept: &Unit, id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(kept)) && self.sides_of(*id).is_some_and(|x| [*kept, Unit::Thing(*t)].iter().filter_map(|u| self.set.naming(u)).any(|n| n.of_side(&x.own) && n.role(&x.peer).is_some()));
+        let named = |t: &Tid, kept: &Unit, id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(kept)) && self.sides_of(*id).is_some_and(|x| [*kept, Unit::Thing(*t)].iter().filter_map(|u| self.set.naming(u)).any(|n| n.of_side(x) && n.role(&x.peer).is_some()));
         let asked = || s.tid().is_some_and(|t| {
             let kept = Unit::Kept(t);
             self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(|id| named(&t, &kept, id))
@@ -931,9 +931,10 @@ impl Opens {
 
     /// Proves `own` on `conn`. Whether it could.
     fn show_as(&mut self, ctx: &mut Ctx, conn: ConnId, own: ActorId) -> bool {
-        let Some(b) = self.conns.get(&conn).map(|c| c.bind) else { return false };
+        let Some((b, to)) = self.conns.get(&conn).map(|c| (c.bind, c.peer)) else { return false };
         let Some(proof) = ctx.holds.prove(&own, &b.binding, !b.dialer) else { return false };
-        let Some(name) = ctx.holds.names().into_iter().find(|x| x.0 == own).map(|x| x.1) else { return false };
+        // (a listener proves its new keys while the dialer has shown nobody yet; only a dialer shows the public)
+        let name = ctx.holds.name_to(&own, &to.map(|p| p.1).unwrap_or_default());
         if let Some(c) = self.conns.get_mut(&conn) {
             (c.own, c.signed) = (Some(own), Some(proof.by.clone()));
         }

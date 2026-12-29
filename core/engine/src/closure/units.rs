@@ -39,7 +39,9 @@ impl State {
 
     pub(crate) fn read_names(&self, t: &Tid) -> BTreeSet<ActorId> {
         let mut out = self.names_openly(t);
-        out.extend(self.actors_claimed(t).filter(|f| !f.is_public()));
+        out.extend(self.actors_claimed(t));
+        // (known everywhere: it has no key unit)
+        out.remove(&ActorId::PUBLIC);
         out
     }
 
@@ -48,7 +50,7 @@ impl State {
         let granted = self.perm().on(t).ever_granted(t);
         let pending = self.ix.pend_on.get(t).into_iter().flatten().filter_map(|c| self.ix.pend_found.get(c));
         let pending = pending.flat_map(|f| f.needs.iter()).filter_map(|r| if let RecordId::Actor(f) = r { Some(*f) } else { None });
-        granted.into_iter().chain(self.mint_admin(t)).chain(pending).filter(|m| !m.is_public()).collect()
+        granted.into_iter().chain(self.mint_admin(t)).chain(pending).collect()
     }
 
     /// Whether the sync set has the key unit of `m`: this node acts as it, or holds or wants a thing that names it.

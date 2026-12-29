@@ -24,11 +24,11 @@ impl State {
         osis_crypto::kdf::node_name(self.id.key().seed(), actor)
     }
 
-    /// Its name for the actor it writes `t` as: none where it may not write `t` now.
+    /// Its name for the actor it writes `t` as: none where it may not write `t` now, or as the public alone, whom nobody is found as.
     pub(crate) fn dial_name(&self, t: &Tid) -> Option<[u8; 32]> {
         // (one whose key has not come, or that nothing holds yet, is written once it is)
         let may = *t == self.root() || self.ix.closure.holds(t) && self.write_key(t).is_some() && self.exists(t) && self.usable(t, self.node_role(t)) >= Some(Role::Write);
-        may.then(|| self.writer(&[(*t, Role::Write)], None)).flatten().map(|a| self.name_as(&a))
+        may.then(|| self.writer(&[(*t, Role::Write)], None)).flatten().filter(|a| !a.is_public()).map(|a| self.name_as(&a))
     }
 }
 

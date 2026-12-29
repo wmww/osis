@@ -30,7 +30,18 @@ What one stranger does to a thing by its role there, and what an admin undoes (r
 - **Sync, read**: nothing. A revoke ends it.
 - **Write**: writes, and stamps and deletes at blind stores. A revoke keeps of that what somebody honest had received by then.
 - **May-grant**: lets in whom it likes up to that role, each to be revoked by itself. By a date it lowers whom others who may only add let in (issues/what-a-links-text-still-takes.md).
-- **Admin**, or minted with it: everything. By an actor it makes admin it revokes the public too. A node that had an admin's revoke of the public keeps to it, but anybody can for ever leave a fork at one that had not, by a revoke of every admin dated just after the grant. No later write ends that. The way out is a new thing.
+- **Admin**, or minted with it: everything. By an actor it makes admin it revokes the public too. A node that had an admin's revoke of the public keeps to it, but anybody can for ever leave a fork at one that had not, by a revoke of every admin dated just after the grant. No later write ends that. The way out is a new thing. No rule keeps an admin from revoking the public, one a stranger made included: an admin may revoke any grant.
+
+Where the code asks whether an actor is the public, and why:
+- **Who it is**: its record and key come from osis-crypto (`public_record`, `public_key`), as no row holds them; a step in ends at it, as at a node's own; it has no key unit to sync.
+- **The one rule**: osis-perm (`Parts::compile`, `takes`), and the writer's own refusal (`flows::grants`).
+- **As the public last** (`State::writer`, `meets_as_now`): whoever may as itself writes and shows as itself.
+- **Others are it too** (`others_may`): what the public has, some other node may hold, though this one acts as it.
+- **Nobody is found as it** (`names`, `dial_name`), and it goes by another name at each peer (`name_to`): anybody proves it, so a name known to two would be a way to pass for another.
+- **What a proof of it is worth**: a peer has the public's roles with no proof, and what is told or shown to somebody for a role of its own (osis-sync's `show.rs`, `asks_record`, `ends_between`) is not for having the public's.
+- **In words for people** (libs/kit `about.rs`): "everyone".
+
+A thing that the public reads is of a node's side on a connection only where the thing names whom the node shows, or both ends are on a thing that names it. So a node that reads it as the public alone passes it on to nobody else, and who serves a public thing has a grant of its own on it.
 
 ## Words
 Time of receipt is a node's own knowledge. A commit by a key since replaced counts where it came in time; elsewhere somebody who had it, or who knows who wrote it, has to say so (notes/vouches.md).

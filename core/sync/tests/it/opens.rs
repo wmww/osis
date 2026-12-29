@@ -111,7 +111,8 @@ impl Facts {
                 }
             }
         }
-        let [own, peer] = out.map(|s| s.into_iter().chain([(osis_base::ActorId::PUBLIC, Role::Admin)]).map(|(a, r)| (By::Now(a), r)).collect());
+        out[1].insert(osis_base::ActorId::PUBLIC, Role::Admin);
+        let [own, peer] = out.map(|s| s.into_iter().map(|(a, r)| (By::Now(a), r)).collect());
         Sides { own, peer }
     }
 
@@ -132,11 +133,11 @@ impl Facts {
         let keys = Naming { class: SourceClass::Open, to: Roles::new(), names: BTreeSet::new(), behind: BTreeSet::new(), wanted_as: BTreeSet::new() };
         for x in &self.strongs {
             let to: Roles = self.grants(x).into_iter().filter_map(|(a, (_, r))| Some((By::Now(a), r?))).collect();
-            let names: BTreeSet<ActorId> = self.grants(x).into_keys().filter(|a| !a.is_public()).collect();
+            let names: BTreeSet<ActorId> = self.grants(x).into_keys().collect();
             let of = |class| {
                 let public = class == SourceClass::Wanted || to.contains_key(&By::Now(osis_base::ActorId::PUBLIC));
                 let behind = self.own.get(x).filter(|_| class == SourceClass::Reader).into_iter().copied().collect();
-                Naming { class, to: to.clone(), names: names.clone(), behind, wanted_as: if public { me.clone() } else { BTreeSet::new() } }
+                Naming { class, to: to.clone(), names: names.clone(), behind, wanted_as: if public { [me.clone()].into() } else { BTreeSet::new() } }
             };
             match self.role(x, acts) {
                 Some(Role::Sync) => drop(out.insert(Unit::Kept(*x), of(SourceClass::Store))),
@@ -191,6 +192,10 @@ impl Holds for Facts {
 
     fn names(&mut self) -> Vec<(ActorId, Name)> {
         self.acts().into_keys().chain(self.asks.map(|x| x.0)).filter(|a| !a.is_public()).map(|x| (x, name(self.me, x))).collect()
+    }
+
+    fn name_to(&mut self, own: &ActorId, _: &Name) -> Name {
+        name(self.me, *own)
     }
 
     fn asks_as(&mut self, _: &Name) -> BTreeSet<(ActorId, bool)> {
@@ -540,11 +545,13 @@ fn what_two_share_is_what_the_grants_each_holds_give_the_other() {
     assert!(w.nodes[0].facts.kept.contains(&t(1)), "its record founds it while it is away");
 }
 
-// §3: the public's role serves everyone, and no proof is asked for it
+// §4 Of a side: what the public reads goes to who shows the public, where the other end is on it
 #[test]
-fn the_public_needs_no_proof() {
+fn the_public_is_shown() {
     let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (osis_base::ActorId::PUBLIC, Some(Read)));
+    w.writes(&[0, 1], t(1), 2, (a(1), Some(Writes)));
+    w.nodes[0].facts.asks = Some((osis_base::ActorId::PUBLIC, false));
     w.connect(0, 1);
     assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     // one that takes no such thing up is shown nothing for it, as a server of many would show every stranger
@@ -559,6 +566,7 @@ fn the_public_needs_no_proof() {
 fn a_stranger_gets_what_the_public_reads() {
     let mut w = Nodes::new(2);
     w.writes(&[0], t(1), 1, (osis_base::ActorId::PUBLIC, Some(Read)));
+    w.writes(&[0], t(1), 2, (a(0), Some(Writes)));
     w.writes(&[0], t(2), 1, (a(1), Some(Read)));
     w.nodes[1].facts.succeeded.insert(a(1), 1);
     w.nodes[1].facts.strongs.extend([t(1), t(2)]);

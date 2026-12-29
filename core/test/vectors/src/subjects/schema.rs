@@ -30,7 +30,7 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
         carries: BTreeMap::from([(key(1), BTreeSet::from([key(6)]))]),
     };
     let secrets = Secrets {
-        seals: BTreeMap::from([(seal_to(act(13)), sealed()), (seal_to(ActorId::PUBLIC), Value::Bytes(vec![16; 32]))]),
+        seals: BTreeMap::from([(seal_to(act(13)), sealed())]),
         history: BTreeMap::from([(key(1), HistoryEntry { nonce: [7; 16], roles: BTreeSet::from([key(7)]), sealed: vec![17; 64] })]),
     };
     let hidden = |n| Hidden::from([(key(1), vec![n; 60])]);

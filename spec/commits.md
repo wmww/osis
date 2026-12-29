@@ -70,6 +70,7 @@ A commit is of one kind, content or role.
 A commit's writes take dots in one of two forms.
 - **Commit form**: dots `(commit ID, index)`, unlinkable across commits. Any content commit may use it, and every role commit and every snapshot MUST.
 - **Session form**: dots `(Session(author, nonce), counter)` (spec/crdt.md §2.1), counters per (aspect, session), contiguous from 1; the header carries the 16-byte nonce. Content commits not in commit form use it, durable and ephemeral alike; on a snapshot, a relay-only or a role commit it is bad input.
+  - A node uses it as its own actor alone. Whoever else signs as an actor, as everybody does as the public, could write on the counters of its session and so void what stands there (§4 Verification).
   - A session is one run of one node. A node MUST use a nonce, random or derived from a secret, for one author and one set of things written alone: it shows that commits come from one node, and would else show it to parties that see no commit in common.
 
 ## 4. Verification and application

@@ -119,7 +119,7 @@ impl Opens {
         for t in std::mem::take(&mut c.show.ended) {
             self.pass.moved.wrote(&t, true);
             // nothing of a thing that is not of this side is told of
-            if ![Unit::Thing(t), Unit::Kept(t)].iter().any(|s| self.set.naming(s).is_some_and(|n| n.of_side(&c.sides.own))) {
+            if ![Unit::Thing(t), Unit::Kept(t)].iter().any(|s| self.set.naming(s).is_some_and(|n| n.of_side(&c.sides))) {
                 continue;
             }
             let ended = ctx.holds.ended(&t, &c.sides.peer);
@@ -159,7 +159,7 @@ impl Opens {
     /// Whether T's grants give `rid`'s peer a role by more than the public.
     fn has_role(&self, rid: RecordId, t: &Tid) -> bool {
         let Some(x) = self.sides_of(rid) else { return false };
-        [Unit::Thing(*t), Unit::Kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(|n| n.of_side(&x.own) && x.peer.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a)))
+        [Unit::Thing(*t), Unit::Kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(|n| n.of_side(x) && x.peer.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a)))
     }
 
     /// Whether record `rid`, sharing nothing, stays in memory: an own self-revoke is to go to its peer.
@@ -176,7 +176,7 @@ impl Opens {
     /// `conn`'s peer is told how this node's role on T ended, where the two share T or its grants name the peer.
     fn passes(&mut self, conn: ConnId, t: &Tid) {
         let Some(c) = self.conns.get(&conn).filter(|c| c.took()) else { return };
-        let named = |n: &super::Naming| n.of_side(&c.sides.own) && c.sides.peer.keys().any(|a| !a.actor().is_public() && n.names.contains(a.actor()));
+        let named = |n: &super::Naming| n.of_side(&c.sides) && c.sides.peer.keys().any(|a| !a.actor().is_public() && n.names.contains(a.actor()));
         let to = c.rec.is_some_and(|r| self.shares(r, t)) || [Unit::Thing(*t), Unit::Kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(named);
         if to && let Some(c) = self.conns.get_mut(&conn) {
             c.show.ended(*t);

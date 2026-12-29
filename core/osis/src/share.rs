@@ -236,7 +236,7 @@ impl Address {
 
 /// Whether a grant to `actor` can be written here: its keys are here (spec/permissions.md §2.4).
 fn known_actor(e: &osis_engine::Engine, actor: ActorId) -> Result<()> {
-    if actor.is_public() || e.grantable(&actor) { Ok(()) } else { Err(Error::UnknownActor { actor }) }
+    if e.grantable(&actor) { Ok(()) } else { Err(Error::UnknownActor { actor }) }
 }
 
 impl ReadOnly {
@@ -259,9 +259,16 @@ impl Osis {
     /// Nothing tells the actor of its grant: hand it a `locator`, or reference `target` from a
     /// thing it syncs already.
     ///
-    /// `ActorId::PUBLIC` makes `target` public: everyone may read it, at any node holding it, with
-    /// what it holds by a strong. Read at most, no `may_grant` (`Invalid`). `set_role(target,
-    /// ActorId::PUBLIC, None, ..)` makes it private again, for what is written from then on.
+    /// `ActorId::PUBLIC` is the public: what it is granted everybody has, and what they do by that is done as it, so nobody can
+    /// tell who. What a stranger can do then:
+    /// - read, or sync: nothing to `target`. Everybody reads it.
+    /// - write: change anything in it, and purge what others wrote as the public.
+    /// - `may_grant`: let in whom it likes, up to that role. Each stays until its own grant is revoked.
+    /// - admin: everything, taking every role from everybody else included. This is for good: after a revoke anybody may still
+    ///   fork `target` for whoever comes to it new. The remedy is a new thing.
+    ///
+    /// `set_role(target, ActorId::PUBLIC, None, ..)` ends what is below admin, for what is written from then on. On a thing with an
+    /// actor, everybody acts as that actor too, up to the role.
     ///
     /// Needs admin on `target`, or for an actor with no grant yet `may_grant` with a role of at
     /// least `role`, and write behind the actor that has it; else `Permission`. `actor` has to be known here, else
@@ -469,8 +476,11 @@ impl Osis {
             let served = e.served(&target);
             let of = |a: &ActorId| names.iter().find(|n| n.0 == *a).map(|n| n.1);
             let best = served.iter().filter_map(|(a, r)| Some((*r, of(a.actor())?))).max().map(|x| x.1);
-            // where the public alone has a role there: as whom this node has it
-            let name = e.name_on(&target).or(best).or_else(|| e.wanted_for(&target).iter().find_map(of)).ok_or(Error::Permission { tid: target, needs: Role::Read })?;
+            let Some(name) = e.name_on(&target).or(best) else {
+                // one that has it as the public alone tells nobody so: the nodes the thing itself names
+                e.role_on(&target).ok_or(Error::Permission { tid: target, needs: Role::Read })?;
+                return Ok(e.dial_peers(&osis_engine::sync::Unit::Thing(target))?.to_vec());
+            };
             let mut known = Vec::new();
             if !dial.is_empty() {
                 let listing: Vec<Tid> = e.core.ix.aspect_things.get(&crate::read::ak_of(&ct::DIAL)?).into_iter().flatten().copied().collect();

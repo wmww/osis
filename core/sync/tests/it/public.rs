@@ -142,3 +142,43 @@ fn the_publics_revoke_ends_what_it_alone_gave() {
     assert_eq!(reads(&mut w, 1, &q), Some(Value::Str("q".into())), "Q read by the account's grant");
 }
 
+
+// links: a locator followed with nothing in the way
+#[test]
+fn a_public_thing_is_read_by_its_locator() {
+    let mut w = two_nodes();
+    let p = make(&mut w, 0, "p1");
+    w.write(0, |e| e.grant(&p, osis_base::ActorId::PUBLIC, &grant(Role::Read))).unwrap();
+    w.run();
+    let link = w.locator(0, p).expect("P is public");
+    w.redeem_any(1, &link);
+    w.run();
+    assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p1".into())));
+}
+
+// spec/sync-opens.md Properties (a reader of the public's): node 1 reads what node 0 made public by a locator, goes on reading over a
+// restart, and is told of the revoke. In no frame it sends does an actor of its own stand, nor a name it is found by
+#[test]
+fn a_reader_of_a_public_thing_shows_no_actor_of_its_own() {
+    let mut w = two_nodes();
+    w.net.said = Some(Default::default());
+    let p = make(&mut w, 0, "p1");
+    w.write(0, |e| e.grant(&p, osis_base::ActorId::PUBLIC, &grant(Role::Read))).unwrap();
+    w.run();
+    let link = w.locator(0, p).expect("P is held");
+    w.redeem_any(1, &link);
+    w.run();
+    w.power_off(1);
+    w.power_on(1);
+    w.set_value(0, p, "p2");
+    w.run();
+    assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p2".into())));
+    w.expect_lost(1);
+    revoke(&mut w, p, osis_base::ActorId::PUBLIC);
+    w.run();
+    let own: Vec<[u8; 32]> = w.engine(1).names().into_iter().flat_map(|(a, n)| [*a.as_bytes(), n]).collect();
+    let said: Vec<Vec<u8>> = w.net.said_on.iter().filter(|(k, _)| k.2 == 1).map(|(_, v)| v.clone()).collect();
+    let has = |id: &[u8]| said.iter().any(|p| p.windows(32).any(|x| x == id));
+    assert!(own.len() >= 4 && has(osis_base::ActorId::PUBLIC.as_bytes()), "control: {} names, {} connections", own.len(), said.len());
+    assert!(!own.iter().any(|x| has(x)), "it shows who it is");
+}

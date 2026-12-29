@@ -4,7 +4,7 @@
 use crate::actors::{Actors, Stands, stand};
 use crate::{Counts, Found};
 use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role};
-use osis_schema::core_types::{KeyRecord, Keys, SealId};
+use osis_schema::core_types::{KeyRecord, Keys};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A held key record.
@@ -18,7 +18,7 @@ pub struct Record {
     pub commits: BTreeSet<CommitId>,
 }
 
-/// A seal: its actor and the keys of it that it is sealed to, none for the public.
+/// A seal: its actor and the keys of it that it is sealed to.
 pub type SealedTo = (ActorId, BTreeSet<ActorKeyId>);
 
 /// A seal as its part names it.
@@ -49,18 +49,15 @@ pub struct Said {
 }
 
 impl Said {
-    /// Role commit `commit`'s, by its header and its parts as held: `keys`, and the seals of `secrets.0`, which alone show
-    /// those to the public.
-    pub fn of(own: Counts, commit: CommitId, supersedes: &[KeyId], keys: &Keys, seals: &BTreeSet<SealId>, untrue: Found) -> Said {
+    /// Role commit `commit`'s, by its header and its parts as held: `keys`.
+    pub fn of(own: Counts, commit: CommitId, supersedes: &[KeyId], keys: &Keys, untrue: Found) -> Said {
         let record = |r: &KeyRecord| Record { n: r.n, floor: r.floor, derived: r.base.is_some(), commits: [commit].into() };
-        let named = keys.sealed_to.iter().map(|(b, to)| (b, to.clone()));
-        let others = seals.iter().filter(|b| !keys.sealed_to.contains_key(b)).map(|b| (b, BTreeSet::new()));
         Said {
             own,
             supersedes: supersedes.to_vec(),
             gone: false,
             records: keys.records.iter().map(|(id, r)| (*id, record(r))).collect(),
-            seals: named.chain(others).map(|(b, to)| SealOf { key: b.key, to: (b.actor, to), untrue: untrue.seals.get(b) == Some(&false) }).collect(),
+            seals: keys.sealed_to.iter().map(|(b, to)| SealOf { key: b.key, to: (b.actor, to.clone()), untrue: untrue.seals.get(b) == Some(&false) }).collect(),
             carries: keys.carries.clone(),
             untrue,
         }

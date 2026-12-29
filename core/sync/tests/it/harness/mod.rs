@@ -818,7 +818,7 @@ impl World {
 
     /// Whether node `i` redeems a locator of `t` still.
     pub fn locating(&self, i: usize, t: &Tid) -> bool {
-        self.node(i).node.redeeming(&osis_blob::Link::Locator(osis_blob::Locator { target: *t, peers: Vec::new() }))
+        self.node(i).node.redeeming(&osis_blob::Link::Locator(osis_blob::Locator { target: *t, peers: Vec::new(), public: false }))
     }
 
     /// A new node with no account, placed and listening as `add_node`'s.

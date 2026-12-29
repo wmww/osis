@@ -18,8 +18,11 @@ const TEXT_LEN: usize = 43;
 pub struct ActorId([u8; ACTOR_ID_LEN]);
 
 impl ActorId {
-    /// The public (spec/permissions.md §1.1), standing for every party. No record hashes to it, so nothing signs as it.
-    pub const PUBLIC: ActorId = ActorId([0; ACTOR_ID_LEN]);
+    /// The public (spec/permissions.md §1.1), as whom everybody may act: a fixed actor whose keys everybody holds. The hash of
+    /// `osis_crypto::public_record`.
+    pub const PUBLIC: ActorId = ActorId([97, 176, 155, 196, 21, 85, 226, 91, 152, 97, 200, 86, 199, 112, 157, 216, 248, 167, 55, 93, 85, 199, 123, 203, 47, 98, 24, 67, 176, 45, 179, 68]);
+    /// Nobody: no record hashes to it, so nothing signs as it.
+    pub const NONE: ActorId = ActorId([0; ACTOR_ID_LEN]);
 
     pub fn is_public(&self) -> bool {
         *self == ActorId::PUBLIC

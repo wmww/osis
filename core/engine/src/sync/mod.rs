@@ -337,7 +337,7 @@ impl Engine {
         self.judged(|st| {
             let mut out: Vec<ActorId> = st.ix.commits.get(c).map(|m| m.view.author).into_iter().collect();
             let mut at = st.ix.inner_authors.get(c);
-            while let Some(m) = at.filter(|m| !m.actor.is_public()) {
+            while let Some(m) = at.filter(|m| m.actor != ActorId::NONE) {
                 out.push(m.actor);
                 at = m.inner.as_deref();
             }

@@ -65,7 +65,7 @@ impl State {
     }
 
     /// The actor this node writes as where each of `needs` is a thing with the role a write there takes: of those that may make the whole
-    /// write the one with the best role on all of them, then the nearest to the node, then the least tid; of `among` alone where
+    /// write the one with the best role on all of them, then the nearest to the node, then the least ID, the public last; of `among` alone where
     /// given.
     pub(crate) fn writer(&self, needs: &[(Tid, Role)], among: Option<&BTreeMap<ActorId, Role>>) -> Option<ActorId> {
         let level = needs.iter().map(|x| x.1).max()?;
@@ -74,9 +74,10 @@ impl State {
         let able = of.filter_map(|(f, l)| {
             let roles = needs.iter().map(|(t, r)| self.role_now(f, t).map(|x| x.min(*l)).filter(|x| x >= r)).collect::<Option<Vec<_>>>()?;
             self.signs(f).filter(|s| *s >= level)?;
-            Some((roles.into_iter().min()?, std::cmp::Reverse((self.steps_in(f, level)?.len(), *f))))
+            // (as the public only where as nobody else: whoever may is to say who it is)
+            Some((!f.is_public(), roles.into_iter().min()?, std::cmp::Reverse((self.steps_in(f, level)?.len(), *f))))
         });
-        able.max().map(|x| x.1.0.1)
+        able.max().map(|x| x.2.0.1)
     }
 
     /// Whether the grants the node holds of `a` count for its role: a strong of the node closure names
@@ -111,7 +112,7 @@ impl crate::Engine {
         self.judged(|st| st.node_role(t))
     }
 
-    /// Whether this node may grant to `t`: the public, or an actor with current keys, held here.
+    /// Whether this node may grant to `t`: an actor with current keys, held here.
     pub fn grantable(&self, t: &ActorId) -> bool {
         self.judged(|st| crate::flows::grants::actor_keys_held(st, t))
     }

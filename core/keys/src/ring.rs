@@ -3,7 +3,7 @@
 
 use crate::parts::{derived_rest, id_of};
 use osis_base::{ActorId, ActorKeyId, KeyId, Limits, Tid, decode};
-use osis_crypto::{ActorSecret, KemSecret, ReadKey, SealSlot, Secret32, open_hidden, open_history, open_public_seal, open_seal, roles_check};
+use osis_crypto::{ActorSecret, KemSecret, ReadKey, SealSlot, Secret32, open_hidden, open_history, open_seal, roles_check};
 use osis_schema::Codec;
 use osis_schema::core_types::{Hidden, Keys, SealId, Secrets, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
@@ -137,15 +137,10 @@ impl Ring {
         for (b, sealed) in &secrets.seals {
             let Some(rest) = rest_of(&b.key).filter(|_| !found.seals.contains_key(b)) else { continue };
             let actor = &b.actor;
-            let opened = if actor.is_public() {
-                Some(open_public_seal(sealed).ok())
-            } else {
-                let to: Vec<ActorKeyId> = keys.sealed_to.get(b).into_iter().flatten().copied().collect();
-                let with: Option<Vec<&KemSecret>> = to.iter().map(|k| self.secret(actor, k).map(ActorSecret::kem)).collect();
-                with.map(|with| open_seal(&SealSlot { of: thing.as_bytes(), key: &b.key.0, actor, to: &to }, &with, sealed).ok())
-            };
-            let Some(opened) = opened else { continue };
-            let s = opened.map(ReadKey::new).filter(|s| id_of(&s.check(thing), &rest) == b.key);
+            let to: Vec<ActorKeyId> = keys.sealed_to.get(b).into_iter().flatten().copied().collect();
+            let with: Option<Vec<&KemSecret>> = to.iter().map(|k| self.secret(actor, k).map(ActorSecret::kem)).collect();
+            let Some(with) = with else { continue };
+            let s = open_seal(&SealSlot { of: thing.as_bytes(), key: &b.key.0, actor, to: &to }, &with, sealed).ok().map(ReadKey::new).filter(|s| id_of(&s.check(thing), &rest) == b.key);
             found.seals.insert(*b, s.is_some());
             if let Some(s) = s {
                 self.take(thing, &b.key, s, rest);

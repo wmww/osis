@@ -22,9 +22,8 @@ impl State {
         let opens = |c: &&CommitId| {
             let Some(p) = self.ix.said.get(c) else { return false };
             let found = self.ix.found.get(c);
-            let sealed = p.seals.iter().filter(|b| !found.is_some_and(|f| f.seals.contains_key(b))).any(|b| match b.actor {
-                a if a.is_public() => true,
-                a => p.keys.sealed_to.get(b).is_some_and(|to| !to.is_empty() && to.iter().all(|k| self.secrets_of(&a).iter().any(|s| s.id() == *k))),
+            let sealed = p.seals.iter().filter(|b| !found.is_some_and(|f| f.seals.contains_key(b))).any(|b| {
+                p.keys.sealed_to.get(b).is_some_and(|to| !to.is_empty() && to.iter().all(|k| self.secrets_of(&b.actor).iter().any(|s| s.id() == *k)))
             });
             sealed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
         };

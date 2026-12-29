@@ -14,8 +14,8 @@
 - **Notifications**: what a node reports to its user (data refused, faults, forks, being stranded) are fires of `notification~0` on N, by the node alone, kept as N's `retention^.0` says, which the node writes at its first start (spec/history.md §7 Signals). A notification names things, actors and commits by weaks and IDs and MUST NOT copy another thing's values. Which reports a node makes is local policy.
 
 ## 2. The node closure and units
-- **Whom the node acts as**: the node's actor with every role, and each actor of a thing on which one of these has read or above, with the lesser of the two roles; and, at read, the actor of each link it redeems (spec/links.md §2). The least set these rules give, by the grants alone: a node that has not got an actor's new keys yet has lost nothing by that.
-- **The node's role** on a thing is the best that its grants give one of these, no more than that one's own role, or the public. The grants of a thing it holds or redeems count, those it has only inside a kept unit do not.
+- **Whom the node acts as**: the node's actor and the public with every role, and each actor of a thing on which one of these has read or above, with the lesser of the two roles; and, at read, the actor of each link it redeems (spec/links.md §2). The least set these rules give, by the grants alone: a node that has not got an actor's new keys yet has lost nothing by that.
+- **The node's role** on a thing is the best that its grants give one of these, no more than that one's own role. The grants of a thing it holds or redeems count, those it has only inside a kept unit do not.
 - **Node closure**: N, while the node has a role there, and what the walk from it by strongs reaches. Whoever takes the node's role on N leaves it empty. At a strong to X, whose grants the node holds:
   - role read or above: X is **read**, and the walk goes on from X's strongs;
   - role sync, or X pending on a fork (spec/validity.md §5.4): X is **kept in a blind store**, and the walk stops there;

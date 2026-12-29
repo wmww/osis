@@ -42,6 +42,7 @@ The message is a 32-byte digest, the BLAKE3 of the signed canonical bytes, and t
 A tid as input is its 24 bytes.
 - **Key** of an actor, from one random 32-byte seed: its ML-DSA-65 key pair comes from ξ = `kdf("sign", seed)`, its KEM key pair (its **sealing key**) from `kdf("kem", seed)`. Its **ID** is the hash of both public keys (spec/wire.md §3).
 - **Key set** of an actor: a key for admin, one for write and one for read, each from a seed of its own. A level may have none, and then has the key of the level above it. Which key counts, and what it gives: spec/actors.md.
+- **The public** (spec/permissions.md §1.1): one key for every level, of the seed `derive_key("osis v1 the public", "")`. Its record has 32 zero bytes for its nonce and no `of`. Its ID in text is `YbCbxBVV4luYYchWx3Cd2PinN11Vx3vLL2IYQ7Ats0Q`.
 - **Derived key** (spec/keys.md §2) of thing D at base b, the seed of a read-level key of its mint admin: `kdf("thing read", b, D's tid)`.
 - **Actor of**: an actor F of thing A is committed to A in its record by `kdf("actor of", o, A's tid)`, o 32 random bytes, which A keeps hidden (spec/wire.md §7 `actor.0`). It tells nobody else of A.
 - **Roles secret** of a read key k: `kdf("roles", k)`.

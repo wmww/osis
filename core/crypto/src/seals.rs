@@ -26,7 +26,7 @@ pub struct SealSlot<'a> {
 impl SealSlot<'_> {
     /// How many keys it takes to open, where the names are in order.
     fn layers(&self) -> Result<usize, Error> {
-        if self.actor.is_public() || self.to.is_empty() || !self.to.is_sorted_by(|a, b| a < b) {
+        if self.to.is_empty() || !self.to.is_sorted_by(|a, b| a < b) {
             return Err(Error::Malformed("what a seal is to"));
         }
         Ok(self.to.len())
@@ -72,15 +72,6 @@ pub fn open_seal(slot: &SealSlot, with: &[&KemSecret], sealed: &Value) -> Result
         value = decode(&payload, &Limits::DEFAULT).map_err(|_| Error::Malformed("joint seal"))?;
     }
     Err(Error::Malformed("seal recipients"))
-}
-
-/// The public's seal: the key itself.
-pub fn public_seal(secret: &Secret32) -> Value {
-    Value::bytes(secret.expose())
-}
-
-pub fn open_public_seal(v: &Value) -> Result<Secret32, Error> {
-    read_key(v.as_bytes().ok_or(Error::Malformed("public seal"))?)
 }
 
 /// The bytes of a `sealed` value; another case parks.
@@ -272,8 +263,6 @@ mod tests {
         let pk = a.public();
         assert_eq!(make_seal(&SealSlot { to: &[], ..slot }, &[], &sec(7), &mut rng), bad);
         assert_eq!(make_seal(&SealSlot { to: &[k2, k1], ..slot }, &[pk, pk], &sec(7), &mut rng), bad);
-        assert_eq!(make_seal(&SealSlot { actor: &ActorId::PUBLIC, ..slot }, &[pk], &sec(7), &mut rng), bad);
-        assert_eq!(open_public_seal(&public_seal(&sec(7))), Ok(sec(7)));
     }
 
     // spec/crypto.md §4: a hidden value opens in its place alone, a padded part for its commit or actor alone

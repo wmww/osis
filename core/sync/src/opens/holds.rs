@@ -19,7 +19,7 @@ use std::sync::{Arc, OnceLock};
 pub type Name = [u8; 32];
 
 /// The two sides of a connection or a record (spec/sync-opens.md §3 Sides), each the actors of it with the most each
-/// gives. The peer's is the public alone while no proof of its stands.
+/// gives. The peer's has the public always, and that alone while no proof of its stands; this one's where it shows the public.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sides {
     pub own: Roles,
@@ -35,8 +35,8 @@ pub struct Naming {
     /// The actors its thing's grants name, whether or not they give a role; and its thing's own actors.
     pub names: BTreeSet<ActorId>,
     pub behind: BTreeSet<ActorId>,
-    /// Whose side it is of beside those its grants name (spec/sync-opens.md §4 Of a side).
-    pub wanted_as: BTreeSet<ActorId>,
+    /// Whose side it is of beside those its grants name (spec/sync-opens.md §4 Of a side): the actors on each thing that names it.
+    pub wanted_as: BTreeSet<BTreeSet<ActorId>>,
 }
 
 impl Naming {
@@ -48,16 +48,20 @@ impl Naming {
             b.extend(a.actor().as_bytes());
             b.push(*r as u8);
         }
-        for x in [&self.names, &self.wanted_as] {
+        for x in std::iter::once(&self.names).chain(&self.wanted_as) {
             b.extend((x.len() as u64).to_be_bytes());
             x.iter().for_each(|a| b.extend(a.as_bytes()));
         }
         osis_base::hash::hash(&b)
     }
 
-    /// Whether its thing is of the side of `own` (spec/sync-opens.md §4 Of a side).
-    pub fn of_side(&self, own: &Roles) -> bool {
-        own.keys().map(By::actor).any(|a| !a.is_public() && (self.names.contains(a) || self.wanted_as.contains(a)))
+    /// Whether its thing is of this side of `x` (spec/sync-opens.md §4 Of a side).
+    ///
+    /// Invariant: a peer that is on no thing which names one the public reads is told nothing of who reads that.
+    pub fn of_side(&self, x: &Sides) -> bool {
+        let on = |side: &Roles, l: &BTreeSet<ActorId>| side.keys().any(|a| l.contains(a.actor()));
+        let wanted = self.class == SourceClass::Wanted;
+        on(&x.own, &self.names) || self.wanted_as.iter().any(|l| on(&x.own, l) && (wanted || on(&x.peer, l)))
     }
 
     /// The role its thing's grants give the side `side`.
@@ -178,6 +182,8 @@ pub trait Holds {
     fn seeks(&mut self, conn: ConnId) -> Vec<Name>;
     /// This node's actors, each with its name.
     fn names(&mut self) -> Vec<(ActorId, Name)>;
+    /// What this node calls itself as `own` to the peer of name `peer`.
+    fn name_to(&mut self, own: &ActorId, peer: &Name) -> Name;
     /// Whom this node shows whoever is found at `name`, for a link or locator it redeems there; `true`: a link's actor.
     fn asks_as(&mut self, name: &Name) -> BTreeSet<(ActorId, bool)>;
     /// Whom this node shows one that showed `peer`.
@@ -265,7 +271,7 @@ fn naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
         None if !s.is_kept() && engine.wants(&t) => SourceClass::Wanted,
         None => return None,
     };
-    let wanted_as = if class == SourceClass::Wanted || engine.public_reads(&t) { engine.wanted_for(&t) } else { BTreeSet::new() };
+    let wanted_as = if class == SourceClass::Wanted || engine.served(&t).contains_key(&By::Now(ActorId::PUBLIC)) { engine.wanted_for(&t) } else { BTreeSet::new() };
     let (names, behind) = engine.keys_of(&t);
     Some(Naming { class, to: engine.served(&t), names, behind, wanted_as })
 }
@@ -348,6 +354,9 @@ impl Holds for NodeHolds<'_, '_> {
 
     fn names(&mut self) -> Vec<(ActorId, Name)> {
         self.cx.engine.names()
+    }
+    fn name_to(&mut self, own: &ActorId, peer: &Name) -> Name {
+        self.cx.engine.name_to(own, peer)
     }
 
     fn asks_as(&mut self, name: &Name) -> BTreeSet<(ActorId, bool)> {

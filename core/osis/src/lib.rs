@@ -309,7 +309,7 @@
 //! A role says who may; sync says where the data goes. `grant` gives an actor a role on a thing and
 //! needs that actor known here, as one that took up a role on something this node reads is. `set_role`
 //! changes or revokes a role. A link needs nobody known: those who redeem one and its sharer know
-//! each other from then on. A grant to `ActorId::PUBLIC` lets everyone read the thing.
+//! each other from then on. A grant to `ActorId::PUBLIC` gives everyone the role (`Osis::grant` says what that lets a stranger do).
 //! `locator` hands out where to find a thing: nothing tells a grantee of its grant.
 //! ```
 //! # use osis::{Config, GrantOpts, MemStore, Osis, Role, Store};

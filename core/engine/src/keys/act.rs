@@ -389,8 +389,7 @@ impl KeyWrite {
         let view = self.actors.get(m).ok_or(Error::Misuse("the mint admin's keys are not held"))?;
         let base = view.current(Role::Read).iter().find(|k| self.ring.secret(m, k).is_some()).copied().ok_or(Error::Misuse("the mint admin's keys are not held"))?;
         self.with(tx, |w, out| w.freeze(out, m, &base))?;
-        let seals = self.made.secrets.seals.keys().copied().collect();
-        let said = Said::of(Counts::Yes, CommitId([0; 32]), &[], &self.made.keys, &seals, Found::default());
+        let said = Said::of(Counts::Yes, CommitId([0; 32]), &[], &self.made.keys, Found::default());
         self.keys = Arc::new(ThingKeys::of([&said], &self.actors));
         Ok(())
     }

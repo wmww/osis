@@ -203,7 +203,7 @@ impl State {
             }
             let gone = m.view.aspect(t, "secrets.0").and_then(|ai| m.dropped(ai)).is_some_and(|d| d.why == crate::engine::DropFor::Spent);
             out.said.push(match part {
-                Some(p) => Said { gone, ..Said::of(own, *c, &r.supersedes, &p.keys, &p.seals, found) },
+                Some(p) => Said { gone, ..Said::of(own, *c, &r.supersedes, &p.keys, found) },
                 None => Said { own, supersedes: r.supersedes.clone(), ..Default::default() },
             });
         }
@@ -211,7 +211,7 @@ impl State {
         for c in self.ix.said.by().get(t).into_iter().flatten().filter(|c| !self.ix.commits.contains_key(c)) {
             if let Some(p) = self.ix.said.get(c) {
                 p.keys.records.keys().for_each(|k| shown.entry(*k).or_default().extend([*c]));
-                out.said.push(Said::of(Counts::Frozen, *c, &[], &p.keys, &p.seals, Default::default()));
+                out.said.push(Said::of(Counts::Frozen, *c, &[], &p.keys, Default::default()));
             }
         }
         // a key is as good as its best commit (`ThingKeys::of`)
@@ -371,7 +371,7 @@ impl State {
     /// The floor the node reads `t` from: the least of those of its ways there.
     pub(crate) fn own_floor(&self, t: &Tid) -> u64 {
         let own = self.node_actors();
-        self.key_readers(t).iter().filter(|(a, _)| a.is_public() || own.contains_key(*a)).map(|x| *x.1).min().unwrap_or(0)
+        self.key_readers(t).iter().filter(|(a, _)| own.contains_key(*a)).map(|x| *x.1).min().unwrap_or(0)
     }
 
     // ---- what is due ----
@@ -416,7 +416,7 @@ impl State {
         let current = |f: &ActorId, k: &ActorKeyId| self.actor_view(f).is_some_and(|v| [Role::Admin, Role::Write, Role::Read].iter().any(|l| v.current(*l).contains(k)));
         let rotator_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| {
             let by = &m.header.by;
-            (readers.contains_key(&by.actor) || readers.contains_key(&ActorId::PUBLIC)) && by.keys().iter().any(|k| current(&by.actor, k))
+            readers.contains_key(&by.actor) && by.keys().iter().any(|k| current(&by.actor, k))
         });
         f(&self.thing_keys(t), &Grants { readers: &readers, rotator_reads: &rotator_reads }, &actors)
     }
@@ -588,7 +588,7 @@ impl State {
     /// it, as its signed commits say: what it sees, no verdict.
     fn stranded_by(&self, t: &Tid, keys: &BTreeSet<KeyId>) -> BTreeSet<ActorId> {
         let own = self.node_actors();
-        let reads = |a: &ActorId| a.is_public() || own.contains_key(a);
+        let reads = |a: &ActorId| own.contains_key(a);
         let holds = |a: &ActorId, k: &ActorKeyId| self.secrets_of(a).iter().any(|s| s.id() == *k);
         let mut out = BTreeSet::new();
         for k in keys {
@@ -600,7 +600,7 @@ impl State {
                 }
                 let none = BTreeSet::new();
                 let to = |b: &osis_schema::core_types::SealId| p.keys.sealed_to.get(b).unwrap_or(&none);
-                let sealed = |b: &osis_schema::core_types::SealId| b.actor.is_public() || to(b).iter().all(|k| holds(&b.actor, k));
+                let sealed = |b: &osis_schema::core_types::SealId| to(b).iter().all(|k| holds(&b.actor, k));
                 if p.seals.iter().any(|b| b.key == *k && reads(&b.actor) && sealed(b)) {
                     bad.insert(m.header.author());
                 }

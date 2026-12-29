@@ -6,7 +6,7 @@
 ## 1. Conventions
 - Every structure below is canonical CBOR in the profile of spec/data-model.md §5 unless it is given as a fixed byte layout. `[a, b]` is an array with exactly those positions; `Opt(X) := [] | [X]`; `X*` repeats X zero or more times, `X+` one or more. A decoder rejects any other length, a wrong major type, or an item outside its stated size.
 - Inside structures (not values): a tid is a 24-byte byte string, a commit ID, blob ID or hash a 32-byte byte string, a unit a 33-byte byte string (its name, §8), a time (wall ms) or `ts` an unsigned integer. A **value** (spec/data-model.md §4) embedded in a structure keeps its value encoding (tags included).
-- A role in a structure is a uint: 0 read, 1 write, 2 admin, 3 sync (ordered sync < read < write < admin). The ID of a read key or of an actor's key is a 32-byte byte string. An **actor** is its ID, a 32-byte byte string (all zero: the public). A purge-by: 1 `admin`, 2 `author_or_admin`, 3 `writer`.
+- A role in a structure is a uint: 0 read, 1 write, 2 admin, 3 sync (ordered sync < read < write < admin). The ID of a read key or of an actor's key is a 32-byte byte string. An **actor** is its ID, a 32-byte byte string. A purge-by: 1 `admin`, 2 `author_or_admin`, 3 `writer`.
 - **Signed**: what is signed says so in items `actor, [key_id+], [sig+]`: the actor, the IDs of the keys of it that sign, ascending, distinct, and one signature by each in their order (spec/crypto.md §2); any other number of signatures is bad input.
 - A signature's digest (spec/crypto.md §2) is BLAKE3 of the canonical bytes of the array the layout names.
 - A signature (`sig`) is raw, 3309 bytes (spec/crypto.md §1): the case of the key that made it fixes its form.
@@ -200,11 +200,11 @@ The pages of an element array, field map or root table (spec/crdt.md §8).
 - A **seal** of a 32-byte secret, which `key_id` names of `of`, to keys k1 < … < kn of an actor: the secret sealed to the `kem` of kn, that `sealed` value's canonical bytes to that of the next lower, and so on to k1. The AD of each is canonical `[of, key_id, actor, [k1, …, kn]]`.
 - **`keys.0`** (spec/keys.md §1): `struct { records 0: map<key_id, key_record>, sealed_to 1: map<seal_id, set<actor's key_id>>, carries 2: map<key_id, set<key_id>> }`, `key_id` a 32-byte blob, `seal_id = struct { key 0: key_id, actor 1: actor }`:
   - `key_record = struct { suite 0: int, n 1: int, check 2: blob, floor 3: int, base 4: option<actor's key_id> }`. `n` ≥ 1, `floor` ≤ `n`, `check` 32 bytes, a record with a `base` has `n` 1 and floor 0, and a part has at most one record without; else bad input.
-  - `sealed_to`: per seal but the public's, the keys of its actor it is sealed to.
+  - `sealed_to`: per seal, the keys of its actor it is sealed to.
   - `carries`: per key, the keys whose secrets the part's history entry at it holds.
 - **Key ID**: BLAKE3(check || rest), `rest` the BLAKE3 of canonical `[tid, key_record]`; of a derived key, recorded or not, of canonical `[tid, base]`.
 - **`secrets.0`** (spec/keys.md §3, §7): `struct { seals 0: map<seal_id, any>, history 1: map<key_id, history_entry> }`.
-  - An entry of `seals` is a seal of the read key, `of` the thing, to the keys `sealed_to` names for it; or, to the public, the read key itself, a 32-byte byte string.
+  - An entry of `seals` is a seal of the read key, `of` the thing, to the keys `sealed_to` names for it.
   - `history_entry = struct { nonce 0: blob, roles 1: set<key_id>, sealed 2: blob }`, `nonce` 16 random bytes. `sealed` is XChaCha20-Poly1305 under `kdf("history", k, nonce)`, AEAD nonce 24 zero bytes, AD canonical `[tid, key_id]`, of `rest || secret`, 64 bytes, per key the part's `carries` names there, ascending by ID, then `rest || roles secret` per key `roles` names, ascending. One whose check and rest do not hash to the key's ID is no such key.
   - A part with a seal to an actor and no `sealed_to` for it, with an empty `sealed_to`, or with a `sealed_to` and no such seal in a role commit not stripped of its `secrets.0`, is bad input.
 - **`actor.0`**, **`seeds.0`** (spec/actors.md §7): `map<key_id, blob>`, by read key of the thing, hidden values (spec/crypto.md §4 Hidden value) of canonical bytes:
@@ -225,7 +225,7 @@ Link := [1, seed, target, [peer*], Opt(until), single_use]
        | [2, target, [peer*]]
 peer := [name, dialable, [url*]]
 ```
-- A **link** (format 1, spec/links.md §1): the 32-byte seed of its actor L, the target tid, the nodes to dial for first contact, the end date in wall ms, and single use, a bool. L's record holds one key, from the seed, for every level, the nonce `kdf("link nonce", seed)` and no `of`. A **locator** (format 2, spec/links.md §5): the target and the nodes to dial.
+- A **link** (format 1, spec/links.md §1): the 32-byte seed of its actor L, the target tid, the nodes to dial for first contact, the end date in wall ms, and single use, a bool. L's record holds one key, from the seed, for every level, the nonce `kdf("link nonce", seed)` and no `of`. A **locator** (format 2, spec/links.md §5): the target, the nodes to dial, and whether the public reads the target, a bool.
 - A `peer` is a node name (spec/sync-opens.md §2), 32 bytes, with the 32-byte `dialable` key it is found at and the transport `url`s that is dialed at (as `dial.0` gives them, spec/data-model.md §9). First comes the sharer node, its key with one `peer://` URL of its relays (spec/sync-transport.md §3) in order, those that would take the URL past 256 bytes left out; with no relay, `peer://`. Then come the sharer node's configured addresses (spec/sync-opens.md §1) of another key, in order, each its key with its URL and a name known there for the actor the sharer node writes the target as, or for one with a grant on the target; one with neither is left out, as a name shows its actor. As many as there is room for.
 - At most 4 peers, 4 URLs per peer, 256 bytes per URL.
 - Text form: `osis://link/` followed by the unpadded base64url of the canonical bytes.

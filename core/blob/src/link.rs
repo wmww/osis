@@ -173,26 +173,28 @@ impl Link {
     }
 }
 
-/// `Link := [2, target, [peer*]]` (spec/wire.md §10): a thing and the nodes to dial; no secret
+/// `Link := [2, target, [peer*], public]` (spec/wire.md §10): a thing and the nodes to dial; no secret
 /// (spec/links.md §5 Locators).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Locator {
     pub target: Tid,
     pub peers: Vec<DialHint>,
+    /// The public reads the target: whoever follows this shows its peers nobody else.
+    pub public: bool,
 }
 
 impl Locator {
     pub fn to_value(&self) -> Result<Value, Error> {
-        Ok(Value::List(vec![Value::Int(PUBLIC_FORMAT), tid(&self.target), peers_value(&self.peers)?]))
+        Ok(Value::List(vec![Value::Int(PUBLIC_FORMAT), tid(&self.target), peers_value(&self.peers)?, Value::Bool(self.public)]))
     }
 
     pub fn from_value(v: &Value) -> Result<Locator, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("link")) };
-        let [f, target, Value::List(peers)] = items.as_slice() else { return Err(Error::Malformed("link")) };
+        let [f, target, Value::List(peers), Value::Bool(public)] = items.as_slice() else { return Err(Error::Malformed("link")) };
         if format_of(f)? != 2 {
             return Err(Error::Malformed("not a locator"));
         }
-        Ok(Locator { target: get_tid(target, "link target")?, peers: peers_from(peers)? })
+        Ok(Locator { target: get_tid(target, "link target")?, peers: peers_from(peers)?, public: *public })
     }
 
     pub fn to_text(&self) -> Result<String, Error> {
@@ -350,7 +352,7 @@ pub(crate) mod tests {
     #[test]
     fn locators() {
         let l = link();
-        let p = Locator { target: l.target, peers: l.peers.clone() };
+        let p = Locator { target: l.target, peers: l.peers.clone(), public: true };
         let t = p.to_text().unwrap();
         assert_eq!(Link::from_text(&t).unwrap(), Link::Locator(p.clone()));
         assert_eq!(Link::from_text(&l.to_text().unwrap()).unwrap(), Link::Share(l));

@@ -89,11 +89,10 @@ impl State {
         out
     }
 
-    /// A side's actors, and the public, as they are read against `served_now`.
+    /// A side's actors, as they are read against `served_now`.
     fn as_roles(&self, side: &BTreeMap<ActorId, Role>) -> Roles {
         let may = self.perm().unsettled().is_some();
-        let all = side.iter().map(|(a, r)| (*a, *r)).chain([(ActorId::PUBLIC, Role::Admin)]);
-        all.flat_map(|(a, r)| [Some((By::Now(a), r)), may.then_some((By::May(a), r))]).flatten().collect()
+        side.iter().map(|(a, r)| (*a, *r)).flat_map(|(a, r)| [Some((By::Now(a), r)), may.then_some((By::May(a), r))]).flatten().collect()
     }
 
     /// Each actor `t`'s grants give a role, with it; of what is read as what may be on some side, each that has one there.
@@ -154,14 +153,15 @@ impl State {
     }
 
     /// `Engine::wanted_for`.
-    fn wanted_for(&self, t: &Tid) -> BTreeSet<ActorId> {
+    fn wanted_for(&self, t: &Tid) -> BTreeSet<BTreeSet<ActorId>> {
         // (whom it writes a thing as may turn while a locator is redeemed)
         let by = |x| match x {
             For::Link(l) => Some(l),
             For::Locator(t) => self.writer(&[(t, Role::Write)], None),
+            For::Public => Some(ActorId::PUBLIC),
         };
-        let redeemed = self.followed.redeemed_for(t).into_iter().filter_map(by);
-        self.ix.closure.named_by(t).flat_map(|x| self.grants_now(x).into_keys()).chain(redeemed).collect()
+        let redeemed = self.followed.redeemed_for(t).into_iter().filter_map(by).map(|a| BTreeSet::from([a]));
+        self.ix.closure.named_by(t).map(|x| self.grants_now(x).into_keys().collect()).chain(redeemed).collect()
     }
 
     /// Whom this node shows `peer`.
@@ -171,17 +171,17 @@ impl State {
             return BTreeSet::new();
         }
         let on = self.ix.held.named_on(*peer).filter_map(|t| Some((t, self.span(t, peer)?)));
-        // as one on it, or, where the public's grant alone gives it to this node, as whom it wants it
+        // as one on it, and as the public only where as nobody else: who reads a thing as the public shows nobody who it is
         let of = |(t, theirs): (&Tid, (Ts, Ts))| {
-            let named: Vec<ActorId> = own.keys().filter(|a| match self.span(t, a) {
+            let of = |a: &ActorId| match self.span(t, a) {
                 Some(x) => x.0 < theirs.1 && theirs.0 < x.1,
                 // a grant to it counts for nothing here, as a join that another came before: one who has a role may know better
                 None => theirs.1 == Ts::MAX && self.gave(t, a).next().is_some(),
-            }).copied().collect();
-            let public = theirs.1 == Ts::MAX && named.is_empty() && self.read_role(t, &ActorId::PUBLIC).is_some();
-            named.into_iter().chain(public.then(|| self.wanted_for(t)).into_iter().flatten().filter(|a| own.contains_key(a)))
+            };
+            let (public, named): (Vec<ActorId>, Vec<ActorId>) = own.keys().filter(|a| of(a)).partition(|a| a.is_public());
+            if named.is_empty() { public } else { named }
         };
-        let may: BTreeSet<ActorId> = on.flat_map(|x| of(x).collect::<Vec<_>>()).collect();
+        let may: BTreeSet<ActorId> = on.flat_map(of).collect();
         let joins: BTreeMap<ActorId, BTreeSet<ActorId>> = may.iter().filter(|a| self.shows_now(a).is_some()).map(|a| (*a, self.sides(a, peer).into_iter().next().into_iter().flat_map(|s| s.into_keys()).collect())).collect();
         // of several that join each other's side, the least
         let within = |a: &ActorId| joins.iter().any(|(b, s)| b != a && s.contains(a) && !(a < b && joins.get(a).is_some_and(|s| s.contains(b))));
@@ -215,7 +215,8 @@ impl State {
         }
         let own = self.node_actors();
         self.grants_now(t).into_iter().filter(|(_, g)| g.role >= least).any(|(a, _)| {
-            a != self.me() && (!own.contains_key(&a) || self.link_actors.contains_key(&a) || self.things_of(&a).iter().any(|x| self.others_may(x, Role::Read, seen)))
+            // (as the public everybody acts, and not this node alone)
+            a != self.me() && (!own.contains_key(&a) || a.is_public() || self.link_actors.contains_key(&a) || self.things_of(&a).iter().any(|x| self.others_may(x, Role::Read, seen)))
         })
     }
 }
@@ -224,9 +225,18 @@ impl Engine {
     // ---- as whom this node is found and shown ----
 
     /// The names this node is found by (spec/sync-opens.md §2 Node name), each with its actor: its node root, each actor it
-    /// can show, and that of each link it redeems.
+    /// can show but the public, and that of each link it redeems.
     pub fn names(&self) -> Vec<(ActorId, [u8; 32])> {
-        self.judged(|st| st.node_actors().keys().filter(|a| st.shows_now(a).is_some()).map(|a| (*a, st.name_as(a))).collect())
+        self.judged(|st| st.node_actors().keys().filter(|a| !a.is_public() && st.shows_now(a).is_some()).map(|a| (*a, st.name_as(a))).collect())
+    }
+
+    /// The name it gives itself as `own` to the peer named `peer`. As the public one for each peer: as anybody proves the public, who
+    /// knew it could pass for this node, and two peers would know a reader for the same.
+    pub fn name_to(&self, own: &ActorId, peer: &[u8; 32]) -> [u8; 32] {
+        match own.is_public() {
+            true => osis_crypto::kdf::node_name(self.core.id.key().seed(), &ActorId::from_bytes(*peer)),
+            false => self.core.name_as(own),
+        }
     }
 
     /// Its name for the actor it writes `t` as (a link's peer): none where it does not write `t`.
@@ -250,17 +260,18 @@ impl Engine {
     }
 
     /// The sides of a connection on which this node showed `own` and the peer `peer` (spec/sync-opens.md §3 Sides), this
-    /// node's first: read against `served`.
+    /// node's first: read against `served`. The public is of the peer's always, and of this node's only where it shows it.
     pub fn common(&self, own: &ActorId, peer: &ActorId) -> Arc<(Roles, Roles)> {
         self.judged(|st| self.core.facade.common.get(&(*own, *peer), || {
-            let [a, b] = st.sides(own, peer);
+            let [a, mut b] = st.sides(own, peer);
+            b.insert(ActorId::PUBLIC, Role::Admin);
             Arc::new((st.as_roles(&a), st.as_roles(&b)))
         }))
     }
 
-    /// Whom this node wants `t` as (spec/sync-opens.md §4 Of a side): the actors with a role on a thing it reads that names
-    /// `t` by a strong, and whom it redeems `t` as.
-    pub fn wanted_for(&self, t: &Tid) -> BTreeSet<ActorId> {
+    /// Whom this node wants `t` as (spec/sync-opens.md §4 Of a side): for each thing it reads that names `t` by a strong the
+    /// actors with a role there, and whom it redeems `t` as.
+    pub fn wanted_for(&self, t: &Tid) -> BTreeSet<BTreeSet<ActorId>> {
         self.judged(|st| st.wanted_for(t))
     }
 
@@ -303,7 +314,7 @@ impl Engine {
     pub fn own_role_ended(&self, t: &Tid) -> BTreeSet<CommitId> {
         self.judged(|st| match st.role_here(t) >= Some(Role::Read) {
             true => BTreeSet::new(),
-            false => st.node_actors().keys().chain([&ActorId::PUBLIC]).flat_map(|a| st.ends_of(t, a)).collect(),
+            false => st.node_actors().keys().flat_map(|a| st.ends_of(t, a)).collect(),
         })
     }
 

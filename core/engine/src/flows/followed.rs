@@ -13,6 +13,8 @@ use std::sync::Arc;
 pub(crate) enum For {
     Link(ActorId),
     Locator(Tid),
+    /// A locator of a thing the public reads: as the public.
+    Public,
 }
 
 #[derive(Clone, Default)]
@@ -22,7 +24,7 @@ pub(crate) struct Followed {
     /// Per link, by its actor: its key and its target.
     links: BTreeMap<ActorId, (Arc<ActorSecret>, Tid)>,
     /// (Target, the thing it is to be held from).
-    locators: BTreeSet<(Tid, Tid)>,
+    locators: BTreeSet<(Tid, For)>,
 }
 
 impl Followed {
@@ -76,8 +78,8 @@ impl Followed {
         self.settle(target);
         Some(target)
     }
-    pub(crate) fn locate(&mut self, target: Tid, held_from: Tid) {
-        self.locators.insert((target, held_from));
+    pub(crate) fn locate(&mut self, target: Tid, by: For) {
+        self.locators.insert((target, by));
         self.settle(target);
     }
     /// Lets each locator of `target` go.
@@ -88,7 +90,7 @@ impl Followed {
 
     fn settle(&mut self, t: Tid) {
         let links = self.links.iter().filter(|(_, x)| x.1 == t).map(|x| For::Link(*x.0));
-        let by: BTreeSet<For> = links.chain(self.locators.iter().filter(|x| x.0 == t).map(|x| For::Locator(x.1))).collect();
+        let by: BTreeSet<For> = links.chain(self.locators.iter().filter(|x| x.0 == t).map(|x| x.1)).collect();
         if by.is_empty() {
             self.by.remove(&t);
         } else if self.by.get(&t) != Some(&by) {

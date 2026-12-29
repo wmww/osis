@@ -104,6 +104,6 @@ pub fn at(key: KeyId, actor: ActorId) -> SealId {
     SealId { key, actor }
 }
 /// What commit `c` says by its parts.
-pub fn said(c: CommitId, supersedes: &[KeyId], keys: &Keys, secrets: Option<&Secrets>, untrue: Found) -> Said {
-    Said::of(Counts::Yes, c, supersedes, keys, &secrets.into_iter().flat_map(|s| s.seals.keys()).copied().collect(), untrue)
+pub fn said(c: CommitId, supersedes: &[KeyId], keys: &Keys, _: Option<&Secrets>, untrue: Found) -> Said {
+    Said::of(Counts::Yes, c, supersedes, keys, untrue)
 }

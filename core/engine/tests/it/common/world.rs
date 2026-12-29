@@ -58,6 +58,7 @@ impl World {
     pub fn who(&self, name: &str) -> ActorId {
         match name.strip_prefix('#') {
             Some(i) => self.nodes[i.parse::<usize>().unwrap()].engine.node_actor(),
+            None if name == "public" => ActorId::PUBLIC,
             None => self.actors[name],
         }
     }

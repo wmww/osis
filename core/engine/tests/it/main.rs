@@ -14,6 +14,7 @@ mod history;
 mod links;
 mod keys;
 mod pages;
+mod public;
 mod refusals;
 mod values;
 mod waits;

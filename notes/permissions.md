@@ -49,6 +49,13 @@ A grant's value is a role and a may-grant flag. Without the flag, link joiners a
 - **Participation needs write**: a blind store takes content only with a writer's stamp, so a shared space's participants are writers of the space's thing; a writer removing a strong releases what only it held (spec/sync-set.md §3).
 
 ## Public content
+The public is an actor as any (notes/actors.md, The public). What granting it a role means, for whoever makes an app:
+- **Sync or read**: everybody reads, and nobody can do anything to the thing. A revoke ends it for what is written from then on.
+- **Write**: everybody writes, unnamed, and whoever comes by may change or purge what was written so, and delete at blind stores. A revoke keeps what an honest node had by then.
+- **May-grant**: everybody lets in whom they like. Each of these stays until revoked by itself.
+- **Admin, or minted with it**: for good. Everybody can do everything, and once an admin revokes it, anybody may still fork the thing for whoever comes new. The remedy is a new thing.
+- **On a thing with an actor**, everybody acts as that actor, up to the role.
+
 A pattern; needs no core mechanism. A public site off live osis data needs something holding the key to render: a rendering gateway, a node reading the thing as the public and serving HTML (the default); or a link plus a static JS reader, invisible to search engines. Which actor wrote it is public and stays so: a dedicated publisher identity that writes snapshots hides it. Deletion is best effort.
 
 ## Anonymous writing

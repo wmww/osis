@@ -98,7 +98,7 @@ fn what_a_role_commit_says_is_signed() {
         RoleHead { supersedes: vec![KeyId([3; 32])], ..none() },
         RoleHead { beside: vec![c(1)], ..none() },
         RoleHead { basis: vec![c(1)], against: vec![c(1)], beside: vec![c(2)], ..none() },
-        RoleHead { retains: vec![ActorId::PUBLIC, act(7)], ..none() },
+        RoleHead { retains: vec![act(7), ActorId::PUBLIC], ..none() },
     ];
     let mut ids = std::collections::BTreeSet::from([base.id()]);
     for r in says {

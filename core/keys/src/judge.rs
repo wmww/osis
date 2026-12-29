@@ -20,7 +20,7 @@ pub struct Grants<'a> {
 /// How a key is sealed to an actor (spec/keys.md §6).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sealing {
-    /// Sealed to these keys of it, every current one for read; none for the public.
+    /// Sealed to these keys of it, every current one for read.
     To(BTreeSet<ActorKeyId>),
     /// The key's floor is below the actor's.
     Floor,
@@ -58,9 +58,6 @@ pub enum Why {
 fn sealing(actors: &Actors, at: u64, actor: &ActorId, floor: u64) -> Sealing {
     if at < floor {
         return Sealing::Floor;
-    }
-    if actor.is_public() {
-        return Sealing::To(BTreeSet::new());
     }
     match actors.get(actor).map(|a| a.sealed_to(Role::Read)) {
         Some(to) if !to.is_empty() => Sealing::To(to),

@@ -51,7 +51,6 @@ fn what_makes_a_rotation_due() {
         ("one whose keys are not known", |s| s.readers.extend([(act(9), 0)]), None, 0),
         ("one that is closed", |s| { s.readers.extend([(act(9), 0)]); s.actors.insert(act(9), view(9, &[Succeeded { gives: Gives::Nothing, ..whole(1, &[9]) }], &[])); }, None, 0),
         ("one of a key nothing is sealed to", |s| { s.readers.extend([(act(9), 0)]); s.actors.insert(act(9), unsealable(9)); }, None, 0),
-        ("the public", |s| s.readers.extend([(ActorId::PUBLIC, 0)]), None, 1),
         ("a seal to one who does not read", |s| { s.readers.remove(&act(2)); }, Some(Why::NotAsked(act(2))), 0),
         ("an actor's key replaced", |s| drop(s.actors.insert(act(2), view(2, &[whole(3, &[2])], &[]))), Some(Why::NotAsked(act(2))), 0),
         ("an actor closed", |s| drop(s.actors.insert(act(2), view(2, &[Succeeded { gives: Gives::Nothing, ..whole(1, &[2]) }], &[]))), Some(Why::NotAsked(act(2))), 0),
@@ -239,7 +238,6 @@ fn a_reader_of_a_floor_above_every_key_gets_a_seal() {
     let actors = plain_actors(&[8]);
     assert_eq!(seal_at(&t, &actors, &key(11), &act(8), 1 << 40), Some(Sealing::To(aids(&[8]))));
     assert_eq!(seal_at(&t, &actors, &key(10), &act(8), 1), Some(Sealing::Floor));
-    assert_eq!(seal_at(&t, &actors, &key(11), &ActorId::PUBLIC, 0), Some(Sealing::To(BTreeSet::new())));
 }
 
 // spec/keys.md §14: a record's `n` is at most one above the number of role commits its basis reaches, each
@@ -270,14 +268,14 @@ fn spent_keys() {
     assert_eq!((t.unspent(), t.newest()), (ids(&[13]), Some(key(13))));
 }
 
-/// A part recording one key of thing 1, sealed to actor 2 and the public, carrying an older key.
+/// A part recording one key of thing 1, sealed to actor 2, carrying an older key.
 fn part() -> (Keys, Secrets, KeyId) {
     let r = KeyRecord { suite: 1, n: 2, check: [3; 32], floor: 0, base: None };
     let id = key_id(&tid(1), &r);
     let to_two = at(id, act(2));
     let keys = Keys { records: BTreeMap::from([(id, r)]), sealed_to: BTreeMap::from([(to_two, aids(&[20]))]), carries: BTreeMap::from([(id, ids(&[5]))]) };
     let sealed = osis_base::Value::Bytes(Vec::new());
-    let seals = BTreeMap::from([(to_two, sealed.clone()), (at(id, ActorId::PUBLIC), sealed)]);
+    let seals = BTreeMap::from([(to_two, sealed)]);
     let history = BTreeMap::from([(id, HistoryEntry { nonce: [0; 16], roles: BTreeSet::new(), sealed: Vec::new() })]);
     (keys, Secrets { seals, history }, id)
 }
@@ -301,7 +299,6 @@ fn refused_parts() {
         ("a derived key's record", |k, _| refiled(k, |r| r.base = Some(aid(1)))),
         ("a derived key's record", |k, _| refiled(k, |r| (r.base, r.n, r.floor) = (Some(aid(1)), 1, 1))),
         ("what a seal is to", |k, _| k.sealed_to.values_mut().for_each(BTreeSet::clear)),
-        ("what a seal is to", |k, _| drop(k.sealed_to.insert(at(key(1), ActorId::PUBLIC), aids(&[20])))),
         ("seals and what they are to", |k, _| drop(k.sealed_to.insert(at(key(1), act(3)), aids(&[20])))),
         ("seals and what they are to", |_, s| s.seals.clear()),
         ("seals and what they are to", |_, s| drop(s.seals.insert(at(key(1), act(3)), osis_base::Value::Bytes(Vec::new())))),
@@ -369,7 +366,7 @@ fn parts_only_add() {
     let (a, b) = (said(commit(1), &[], &k, Some(&s), Found::default()), said(commit(2), &[key(5)], &to, Some(&reseal), Found::default()));
     let of = |x: [&Said; 2]| ThingKeys::of(x, &Actors::new());
     assert_eq!(of([&a, &b]), of([&b, &a]));
-    assert_eq!(of([&a, &b]).seals[&id], BTreeSet::from([(act(2), aids(&[20])), (act(3), aids(&[3])), (ActorId::PUBLIC, BTreeSet::new())]));
+    assert_eq!(of([&a, &b]).seals[&id], BTreeSet::from([(act(2), aids(&[20])), (act(3), aids(&[3]))]));
 }
 
 // spec/keys.md §4 Current keys: a derived key is current while its thing has no key of its own
@@ -443,7 +440,6 @@ fn what_makes_an_actors_keys_due() {
         ("another joins and the node has no seed", |s| { s.roles.insert(act(71), Role::Read); s.actors.insert(act(71), plain_actors(&[71])[&act(71)].clone()); s.open = false }, &[], 0),
         ("one joins that is closed", |s| { s.roles.insert(act(70), Role::Read); s.open = false; s.actors.insert(act(70), view(70, &[Succeeded { gives: Gives::Nothing, ..whole(9, &[70]) }], &[])); }, &[], 0),
         ("one joins of a key nothing is sealed to", |s| { s.roles.insert(act(70), Role::Read); s.open = false; s.actors.insert(act(70), unsealable(70)); }, &[], 0),
-        ("the public reads", |s| { s.roles.insert(ActorId::PUBLIC, Role::Read); s.open = false }, &[], 0),
         ("the inner author of a key is out", |s| s.out = Some(aid(2)), &[(Role::Write, InnerAuthor)], 0),
         ("sealed on the other side of a fork", |s| drop(s.actors.insert(act(61), view(60, &[whole(61, &[60]), whole(62, &[60])], &[61]))), &[], 1),
         ("sealed to a key not known", |s| drop(std::sync::Arc::make_mut(s.seeds.get_mut(&act(F)).unwrap()).insert(aid(3), [(act(50), aids(&[50])), (act(60), aids(&[60])), (act(61), aids(&[99]))].into())), &[], 0),

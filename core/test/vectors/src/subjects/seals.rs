@@ -50,7 +50,6 @@ pub fn seals() -> VecFile {
         }
         cases.push(r.with("ad", hex(&ad(&slot))).with("secret", hex(secret.expose())).with("seal", hex(&encode(&v))));
     }
-    cases.push(case("seal to the public", "spec/wire.md §7").with("read-key", hex(secret.expose())).with("seal", hex(&encode(&public_seal(&secret)))));
 
     // a history entry: one key's secret, then another's roles secret
     let nonce = [0x0b; HISTORY_NONCE_LEN];

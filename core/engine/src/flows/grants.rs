@@ -12,7 +12,7 @@ use osis_base::{ActorId, Tid, CommitId, Role};
 use osis_keys::Readers;
 use osis_perm::{Grant as PermGrant, WriteId};
 use osis_schema::core_types::{self as ct, Grant};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A role-lowering grant write: `actor`'s new grant on the target (`None` revokes it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,10 +57,6 @@ fn reads(g: Option<&PermGrant>) -> bool {
 /// every tip this node holds (spec/keys.md §6). An admin's, or a may-grant grant where the author's own grant lets it
 /// (spec/permissions.md §2.3). `list`: the list a grant that audits carries.
 pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<ActorId>, target: Tid, actor: ActorId, grant: &Grant, list: Option<osis_perm::CommitList>, history: History) -> Result<Done> {
-    // the writer's check on a grant to the public (spec/permissions.md §2.4)
-    if actor == ActorId::PUBLIC && (grant.role > Role::Read || grant.may_grant) {
-        return Err(Error::Misuse("the public is granted at most read, without may-grant"));
-    }
     let (who, admin) = tx.core.granter(author, &target, grant.role)?;
     let held = tx.core.grant_now(&target, &actor);
     let author_floor = tx.core.grant_now(&target, &who).and_then(|g| g.floor).unwrap_or(0);
@@ -76,7 +72,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<ActorId>, target: Ti
         return Err(Error::Misuse("a grant without history gives read to an actor that holds no role on the target"));
     }
     let mut grant = grant.clone();
-    if !actor.is_public() && tx.core.actor(&actor).is_none() {
+    if tx.core.actor(&actor).is_none() {
         return Err(Error::UnknownActor(actor));
     }
     // by the actor's own grant it would take nothing, and so apply nowhere (spec/validity.md §1.3)
@@ -134,9 +130,14 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<ActorId>, target: Ti
     Ok(done)
 }
 
-/// Whether the keys a seal to `m` is made with are held: the public's are none.
+/// This node's actors, the public after those that say who it is.
+fn public_last(own: &BTreeMap<ActorId, Role>) -> impl Iterator<Item = ActorId> {
+    own.keys().copied().filter(|a| !a.is_public()).chain([ActorId::PUBLIC])
+}
+
+/// Whether the keys a seal to `m` is made with are held.
 pub(crate) fn actor_keys_held(st: &State, m: &ActorId) -> bool {
-    m.is_public() || st.actor_view(m).is_some_and(|v| !v.current(Role::Read).is_empty())
+    st.actor_view(m).is_some_and(|v| !v.current(Role::Read).is_empty())
 }
 
 /// `actor`'s current entry on `target`: the one the grant write in force there in this node's
@@ -242,6 +243,10 @@ fn lowering(tx: &mut Tx<'_>, author: Option<ActorId>, target: Tid, d: &Lowering,
     let grant_of = |a: &ActorId| tx.core.grant_now(&target, a);
     let selfr = tx.core.leaves(author, &target, &d.actor) && others.is_empty();
     let who = if selfr { d.actor } else { author.or_else(|| tx.core.writer(&[(target, Role::Admin)], None)).ok_or(Error::Permission { tid: target, needs: Role::Admin })? };
+    // Invariant: the public lowers nothing of its own: every node reads it as nothing (spec/permissions.md §1.1)
+    if who.is_public() && d.actor.is_public() {
+        return Err(Error::Permission { tid: target, needs: Role::Admin });
+    }
     let old = grant_of(&d.actor);
     let (new, retain) = written(tx.core, &target, old.as_ref(), d)?;
     let new_p = new.as_ref().map(perm_grant);
@@ -294,7 +299,7 @@ impl Engine {
         // one that was an admin there once
         let once = |f: &ActorId| self.core.perm().on(&target).last_giving(f, &target, None).is_some_and(|g| g.1.role == Role::Admin) || self.core.mint_admin(&target) == Some(*f);
         let own = self.core.node_actors();
-        let who = author.or_else(|| own.keys().copied().find(|f| once(f) && self.core.signs(f) == Some(Role::Admin))).ok_or_else(refused)?;
+        let who = author.or_else(|| public_last(&own).find(|f| once(f) && self.core.signs(f) == Some(Role::Admin))).ok_or_else(refused)?;
         let admin = |st: &State| st.usable(&target, st.role_now(&who, &target)) == Some(Role::Admin);
         let (d, list, others) = (d.clone(), list.clone(), others.to_vec());
         self.undone(|tx| {
@@ -336,7 +341,7 @@ impl State {
         };
         let who = match author {
             Some(f) => Some(f),
-            None => self.writer(&[(*target, Role::Admin)], None).or_else(|| own.keys().copied().find(|f| !self.link_actors.contains_key(f) && lets(f))),
+            None => self.writer(&[(*target, Role::Admin)], None).or_else(|| public_last(&own).find(|f| !self.link_actors.contains_key(f) && lets(f))),
         }
         .ok_or_else(refused)?;
         let admin = admin(&who);
@@ -348,9 +353,10 @@ impl State {
     }
 
     /// Whether a lowering of `actor`'s grant on `target`, by `author` where given, is a self-revoke (spec/permissions.md §2.3): this
-    /// node writes it as that actor, for want of another of its own that is an admin there.
+    /// node writes it as that actor, for want of another of its own that is an admin there. Never one of the public's, which has
+    /// none.
     pub(crate) fn leaves(&self, author: Option<ActorId>, target: &Tid, actor: &ActorId) -> bool {
-        author.or_else(|| self.writer(&[(*target, Role::Admin)], None)).is_none_or(|a| a == *actor) && self.grant_now(target, actor).is_some() && self.signs(actor) == Some(Role::Admin)
+        !actor.is_public() && author.or_else(|| self.writer(&[(*target, Role::Admin)], None)).is_none_or(|a| a == *actor) && self.grant_now(target, actor).is_some() && self.signs(actor) == Some(Role::Admin)
     }
 }
 
@@ -471,7 +477,8 @@ impl Engine {
         if self.core.leaves(None, target, &actor) {
             return Ok(Some(Revoke::SelfRevoke));
         }
-        Ok((self.core.usable(target, self.core.node_role(target)) == Some(Role::Admin)).then_some(Revoke::Explicit))
+        let by = self.core.writer(&[(*target, Role::Admin)], None).filter(|w| !(w.is_public() && actor.is_public()));
+        Ok((by.is_some() && self.core.usable(target, self.core.node_role(target)) == Some(Role::Admin)).then_some(Revoke::Explicit))
     }
 }
 

@@ -42,7 +42,7 @@ A link ends when nobody but the target's admins may add actors by it; the explic
 - An implementation MUST tell whoever revokes a node of an account which of its links still work, as that node may have kept their seeds, and let any node with admin on the target end them.
 
 ## 5. Locators
-- A **locator** (spec/wire.md §10) names a thing and where to find it; it holds no secret. **Redeeming** it, for a thing to hold the target from, dials its peers and, unless the node closure holds the target already, wants it (spec/sync-opens.md §4 Wanted).
+- A **locator** (spec/wire.md §10) names a thing and where to find it; it holds no secret. It says whether the public read the target where it was made: whoever redeems one that says so shows the public to its peers (spec/sync-opens.md §2 Whom to show), and is known to none of them. One made by a node that has the target as the public alone names the nodes in the thing's own dial list, not itself. **Redeeming** it, for a thing to hold the target from, dials its peers and, unless the node closure holds the target already, wants it (spec/sync-opens.md §4 Wanted).
 - It **reaches** the target once the node has a role on it, the public's counting. The node then writes a strong to it in that thing's `holds.0`, unless the node closure holds it, and nothing else.
 - Once the node closure holds the target, the node keeps the locator's peers as a link's (§2 Kept peers).
 - A locator that does not reach its target stops as a redeemer does (§2 A redeemer not joined), except one to the thing its node root's `settings^.0` names (spec/sync-set.md §1 Settings): that one is followed until the node closure holds it.

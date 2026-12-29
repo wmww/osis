@@ -38,6 +38,8 @@ pub const SIGN: &str = "sign";
 pub const KEM: &str = "kem";
 /// What a read key is known by in its record.
 pub const KEY_CHECK: &str = "key check";
+/// The context of the seed of the public's key, whole (spec/crypto.md §3 The public).
+pub const PUBLIC: &str = "osis v1 the public";
 /// A derived read key from its base, the seed of an actor's key.
 pub const THING_READ: &str = "thing read";
 /// A read key's roles secret.

@@ -179,10 +179,10 @@ impl Ear {
         })
     }
 
-    /// What whoever has `first` alone opens.
+    /// What whoever has `first` alone opens, the public's key beside it as everybody.
     fn reach(&self, first: &[ActorSecret]) -> Reach {
         let mut r = Reach::default();
-        first.iter().for_each(|s| _ = r.actor(s.clone()));
+        first.iter().chain([osis_crypto::public_key()]).for_each(|s| _ = r.actor(s.clone()));
         let things: Vec<Tid> = self.acts.iter().filter_map(|a| if let Act::Thing(t, _) = a.0 { Some(t) } else { None }).collect();
         let parts: Vec<(Tid, String, Value)> = self.commits.values().flat_map(|(b, ..)| b.parts.iter().filter_map(|p| {
             let a = b.header.aspects.get(p.ai).filter(|a| ct::is_role_aspect(a.ak.as_str()))?;
@@ -200,7 +200,7 @@ impl Ear {
                     "secrets.0" => {
                         let Ok(s) = ct::SECRETS.decode(v) else { continue };
                         for (id, x) in &s.seals {
-                            let k = if id.actor.is_public() { osis_crypto::open_public_seal(x).ok() } else { sealed_to.get(id).and_then(|to| r.seal(t.as_bytes(), &id.key.0, &id.actor, to, x)) };
+                            let k = sealed_to.get(id).and_then(|to| r.seal(t.as_bytes(), &id.key.0, &id.actor, to, x));
                             k.into_iter().for_each(|k| any |= r.read_key(&ReadKey::new(k)));
                         }
                         for (at, h) in &s.history {

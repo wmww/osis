@@ -250,6 +250,7 @@ impl Redemptions {
     pub fn asks_as(&self, engine: &Engine, name: &Name) -> BTreeSet<(ActorId, bool)> {
         self.pending.iter().filter(|(_, p)| peers(&p.link).iter().any(|h| h.name == *name)).filter_map(|(k, p)| match k {
             Key::Link(l) => Some((*l, true)),
+            Key::Locator(_) if matches!(&p.link, Link::Locator(l) if l.public) => Some((ActorId::PUBLIC, false)),
             Key::Locator(_) => Some((engine.writes_as(&p.held_from)?, false)),
         }).collect()
     }

@@ -92,7 +92,7 @@ impl State {
 
     /// Whether this node is `m`, by the grants.
     pub(crate) fn has(&self, m: &ActorId) -> bool {
-        m.is_public() || self.node_actors().contains_key(m)
+        self.node_actors().contains_key(m)
     }
 
     /// The ways to `a` that its grants show.

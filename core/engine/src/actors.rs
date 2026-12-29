@@ -88,9 +88,9 @@ fn told_row(s: &SuccessionId) -> Vec<u8> {
 }
 
 impl State {
-    /// The record of `f`.
+    /// The record of `f`: the public's by itself, held by no row and in no unit.
     pub fn actor(&self, f: &ActorId) -> Option<&ActorRecord> {
-        self.ix.actors.get(f)
+        self.ix.actors.get(f).or_else(|| f.is_public().then(osis_crypto::public_record))
     }
 
     /// The held successions of `f`, whatever comes of them.
@@ -151,14 +151,14 @@ impl State {
     /// The records of `f`'s key unit (spec/sync-judgement.md §2 Key units).
     pub fn key_unit(&self, f: &ActorId) -> Vec<RecordId> {
         let of = self.successions(f).flat_map(|(s, _)| [RecordId::Succession(s)].into_iter().chain(self.ix.tolds.contains(&s).then_some(RecordId::Told(s))));
-        self.actor(f).map(|_| RecordId::Actor(*f)).into_iter().chain(of).collect()
+        self.ix.actors.get(f).map(|_| RecordId::Actor(*f)).into_iter().chain(of).collect()
     }
 }
 
-/// The rows are read: perm is to take them up.
+/// The rows are read: perm is to take them up, and the public, whom no row holds.
 pub(crate) fn loaded(core: &mut Core) {
     let ix = &mut core.st.ix;
-    ix.actors.keys().copied().for_each(|f| ix.held.touch_actor(f));
+    ix.actors.keys().copied().chain([ActorId::PUBLIC]).for_each(|f| ix.held.touch_actor(f));
     ix.successions.keys().copied().for_each(|s| ix.held.touch_succession(s));
 }
 
