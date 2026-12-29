@@ -51,6 +51,7 @@ impl<S: Store + Clone> Perm<S> {
                 Some(r) => r.admin || r.write,
                 None => self.content(id) == Some(Content::Valid),
             })
+            || self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).any(|&s| self.parts.it(s).against.is_some() && self.parts.it(s).on == *on && self.look().is_mine(s))
             || self.parts.actors.named(c).is_some_and(|s| self.dated_by(&s.id, &s.actor).iter().any(|d| d.on == *on && self.takes_by_date(d, &s.actor)))
     }
 

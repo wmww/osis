@@ -228,8 +228,6 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
                 _ => event_or_leave(&mut rng, &plan),
             });
         }
-        // (one that left revokes others by a date before that: issues/who-left-revokes-dated-before-its-leave.md)
-        evs.retain(|e| !matches!(e, Ev::Leave(p, _) if *p == bad));
         // every way of the bad one's into anything goes
         let by = plan.things.iter().enumerate().flat_map(|(n, x)| x.1.iter().filter(|w| w.0 == P(bad)).map(move |_| n)).collect::<Vec<_>>();
         for n in by {
@@ -389,7 +387,9 @@ fn controls() {
         ("nobody left out, loops", Rules { left_out: false, ..RULES }),
         ("causes stay behind", Rules { causes: false, ..RULES }),
         ("one made by who is out is not due", Rules { inner_author: false, ..RULES }),
-        ("nobody gives way", Rules { gives_way: false, ..RULES }),
+        ("nobody hands over", Rules { hands: false, ..RULES }),
+        ("nothing is put out", Rules { puts: false, ..RULES }),
+        ("leaves name nothing", Rules { lists: false, ..RULES }),
     ] {
         for gone in [false, true] {
             let t = random(n, 2, name.ends_with("loops"), gone, rules);

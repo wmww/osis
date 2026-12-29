@@ -4,7 +4,6 @@
 mod common;
 mod counts;
 // mod hand;
-// mod honest;
+mod honest;
 mod live;
-// mod names;
-// mod net;
+mod net;
