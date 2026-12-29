@@ -30,10 +30,13 @@ struct How {
     bases: bool,
     /// An end that a node does not come to, and that is due by what is not so on every side, is the other side's to replace.
     sides: bool,
+    /// In place of `sides`: a succession is another side's where who made it is out, not surely, or in and a cause of it does not stand, not surely;
+    /// but one the node went by before is not; no end of such a line is tended; and (`Some(true)`) it is passed over in going by the keys too.
+    left: Option<bool>,
     /// Of some ends a node does not know who made them, and puts them out.
     unknown: bool,
 }
-const HOW: How = How { off: Off { public: false, round: false, base: false, first: false, answers: false, anyone: false, camps: false }, joins: true, empty: true, words: true, puts: true, hands: true, bases: true, sides: true, unknown: false };
+const HOW: How = How { off: Off { public: false, round: false, base: false, first: false, answers: false, anyone: false, camps: false }, joins: true, empty: true, words: true, puts: true, hands: true, bases: true, sides: true, left: None, unknown: false };
 
 /// Who wrote it, one step behind its author: the actor, and the keys it signed with, and so on in.
 #[derive(Clone, Debug)]
@@ -44,7 +47,7 @@ struct Inner { on: Tid, by: Tid, keys: BTreeSet<KeyId>, inner: Option<Box<Inner>
 struct Seal { key: KeyId, to: Tid, by: KeyId, level: Role }
 
 #[derive(Clone, Debug)]
-struct Rec { who: Tid, inner: Option<Inner>, seals: Vec<Seal>, level: Role }
+struct Rec { who: Tid, inner: Option<Inner>, seals: Vec<Seal>, level: Role, causes: Set }
 
 #[derive(Clone)]
 struct Node {
@@ -63,6 +66,8 @@ struct Net {
     n: BTreeMap<Tid, Node>,
     now: u64,
     fresh: KeyId,
+    /// Past so many commits a run is left off.
+    most: usize,
     log: Vec<String>,
 }
 
@@ -74,7 +79,7 @@ impl Net {
         actors.extend(F.map(|f| (f, Keys(Some(f * 100), f * 100 + 1, f * 100 + 1))));
         let w = World { actors, things: [(A[0], 1), (A[1], F[0]), (T, F[1])].into(), off: how.off, ..World::default() };
         let node = |p: Tid| (p, Node { v: View::default(), scope: BTreeSet::new(), opened: [p].into(), had: Set::new() });
-        Net { how, w, rec: vec![], n: (1..=people).map(node).collect(), now: 10, fresh: 10_000, log: vec![] }
+        Net { how, w, rec: vec![], n: (1..=people).map(node).collect(), now: 10, fresh: 10_000, most: usize::MAX, log: vec![] }
     }
     fn behind(f: Tid) -> Option<Tid> { F.iter().position(|&x| x == f).map(|i| A[i]) }
     fn actor_of(x: Tid) -> Option<Tid> { A.iter().position(|&a| a == x).map(|i| F[i]) }
@@ -116,11 +121,17 @@ impl Net {
         self.log.push(format!("  at {now} P{p} takes {new:?}"));
         self.open(p);
         // (who is out may turn on what it goes by: settled within the batch, one left out staying so)
-        self.n.get_mut(&p).unwrap().v.out.clear();
+        let v = &mut self.n.get_mut(&p).unwrap().v;
+        v.out.clear();
+        v.aside.clear();
         for _ in 0..4 {
             let out = self.out(p);
-            if out.is_subset(&self.n[&p].v.out) { break }
-            self.n.get_mut(&p).unwrap().v.out.extend(out);
+            let aside = if self.how.left == Some(true) { self.aside(p) } else { Set::new() };
+            let v = &self.n[&p].v;
+            if out.is_subset(&v.out) && aside.is_subset(&v.aside) { break }
+            let v = &mut self.n.get_mut(&p).unwrap().v;
+            v.out.extend(out);
+            v.aside.extend(aside);
         }
         let m = self.model(p);
         let (t, k) = (m.stood(), m.goes_by());
@@ -146,6 +157,38 @@ impl Net {
         let m = self.model(p);
         let l = self.levels(p, &m);
         self.n[&p].v.held.keys().copied().filter(|&i| self.w.on(i).is_none() && (self.known_in(p, i, &m, &l) == Some(false) || self.rec[i].inner.is_none() && !self.w.to.contains_key(&i) && Net::behind(self.w.commits[i].author).is_some_and(|a| self.n[&p].scope.contains(&a)))).collect()
+    }
+
+    /// The successions of another side, by what P reads (`How::left`).
+    fn aside(&self, p: Tid) -> Set {
+        let m = self.model(p);
+        let l = self.levels(p, &m);
+        let v = &self.n[&p].v;
+        let (stood, unsure) = (m.stood(), m.unsure());
+        // (one made by keys alone, of an actor one step in, that come of another side's)
+        let come: BTreeSet<KeyId> = v.held.keys().copied().filter(|&i| self.w.on(i).is_none() && !self.w.to.contains_key(&i) && !v.keys.contains(&i) && m.line_of(self.w.commits[i].author, i).is_some_and(|l| !l.is_disjoint(&v.aside)))
+            .filter_map(|i| if let Kind::Next(Some(k), _) = self.w.commits[i].kind { Some([k.0, Some(k.1)]) } else { None }).flatten().flatten().collect();
+        let strange = |i: Id| std::iter::successors(self.rec[i].inner.as_ref(), |n| n.inner.as_deref()).any(|n| n.by >= 20 && n.keys.iter().all(|k| come.contains(k)));
+        v.held.keys().copied().filter(|&i| self.w.on(i).is_none() && !v.keys.contains(&i) && Net::behind(self.w.commits[i].author).is_some_and(|a| self.n[&p].scope.contains(&a)))
+            .filter(|&i| strange(i) || if self.known_in(p, i, &m, &l) == Some(false) { self.may_be_in(p, i, &m, &l) } else { self.rec[i].causes.iter().any(|c| unsure.contains(c) && !stood.iter().any(|t| t.0 == *c)) }).collect()
+    }
+    /// The takings on `x` that last took from each of `from`, or `f`'s ends' inner authors, what they had.
+    fn causes(&self, p: Tid, x: Tid, from: &BTreeSet<Tid>) -> Set {
+        let m = self.model(p);
+        let stood = m.stood();
+        let last = |g: &Tid| self.n[&p].v.held.keys().copied().filter(|&c| self.w.on(c) == Some(x) && stood.iter().any(|t| t.0 == c) && self.w.parts(c).iter().any(|a| matches!(a, Piece::Grant { actor, list: Some(_), .. } if actor == g))).max_by_key(|&c| self.w.commits[c].ts);
+        from.iter().filter_map(last).collect()
+    }
+    /// Notes the causes of succession `s` of P's, which replaced `ends` of `f`, with the roles before.
+    fn note_causes(&mut self, p: Tid, s: Id, a: Tid, ends: &[(Id, Keys)], roles: &BTreeMap<Tid, Role>) {
+        let mut from = BTreeSet::new();
+        for t in ends {
+            for l in [Admin, Write] {
+                if let Some(k) = level_key(t.1, l) { from.extend(self.sealed(p, k).iter().filter(|s| roles.get(&s.to) < Some(&s.level)).map(|s| s.to)) }
+            }
+            if t.0 != FIRST && self.n[&p].v.out.contains(&t.0) { from.extend(self.rec[t.0].inner.as_ref().map(|i| i.by)) }
+        }
+        self.rec[s].causes = self.causes(p, a, &from);
     }
 
     /// Whether who wrote c is in; none: P is not behind its author.
@@ -223,7 +266,7 @@ impl Net {
 
     fn push(&mut self, p: Tid, c: Commit, inner: Option<Inner>, seals: Vec<Seal>, level: Role) -> Id {
         self.w.commits.push(c);
-        self.rec.push(Rec { who: p, inner, seals, level });
+        self.rec.push(Rec { who: p, inner, seals, level, causes: Set::new() });
         let i = self.w.commits.len() - 1;
         self.log.push(self.describe(i));
         self.hear(p, &[i]);
@@ -420,7 +463,12 @@ impl Net {
             let out = |i: Id| i != FIRST && self.n[&p].v.out.contains(&i) && self.may_be_in(p, i, &m, &lev);
             [Admin, Write].iter().filter_map(|&l| level_key(t.1, l)).flat_map(|k| self.sealed(p, k)).any(|s| lacks(&s)) || out(t.0) || out(m.base_of(f, t.0))
         };
-        if self.how.sides { all.retain(|t| own.contains(t) || !beside(t)); }
+        match self.how.left {
+            None if self.how.sides => all.retain(|t| own.contains(t) || !beside(t)),
+            None => {}
+            Some(true) => { let near = m.near(f); all.retain(|t| own.contains(t) || near.contains(&t.0)) }
+            Some(false) => { let v = View { aside: self.aside(p), ..self.n[&p].v.clone() }; let near = Model::new(&self.w, &v).near(f); all.retain(|t| own.contains(t) || near.contains(&t.0)) }
+        }
         // (who made an end and is out hands it over to the one of those still in)
         let mine = |t: &&(Id, Keys)| t.0 != FIRST && t.1 .0.is_some_and(|k| self.n[&p].opened.contains(&k)) && self.rec[t.0].who == p && self.n[&p].v.out.contains(&t.0) && (!self.how.sides || !self.may_be_in(p, t.0, &m, &lev));
         let rest: Vec<&(Id, Keys)> = all.iter().filter(|t| !self.n[&p].v.out.contains(&t.0) && t.0 != FIRST).collect();
@@ -461,6 +509,8 @@ impl Net {
                 self.fresh += 1;
                 self.now = now;
                 self.push(p, Commit { author: f, keys: [t.1 .1].into(), ts: now, kind: Kind::Next(Some(Keys(None, k, k)), [t.0].into()) }, Some(Inner { on: a, by: way.0, keys: way.1, inner: way.2.map(Box::new) }), seals, Write);
+                let s = self.w.commits.len() - 1;
+                self.note_causes(p, s, a, &[t], &roles);
                 self.n.get_mut(&p).unwrap().opened.insert(k);
                 return true;
             }
@@ -496,6 +546,8 @@ impl Net {
             self.now = now;
             if !puts.is_empty() { self.w.puts.insert(self.w.commits.len(), puts); }
             self.push(p, Commit { author: f, keys, ts: now, kind: Kind::Next(Some(new), names) }, Some(Inner { on: a, by: way.0, keys: way.1, inner: way.2.map(Box::new) }), seals, l);
+            let s = self.w.commits.len() - 1;
+            self.note_causes(p, s, a, &of, &roles);
             self.n.get_mut(&p).unwrap().opened.extend(new.0.into_iter().chain([new.1]));
             return true;
         }
@@ -521,6 +573,7 @@ impl Net {
     /// All it has to do by itself; whether it comes to an end, and whether it did anything.
     fn alone(&mut self, p: Tid) -> Result<bool, String> {
         for k in 0..40 {
+            if self.w.commits.len() > self.most { return Err("(left off, too many commits)".into()) }
             if !(self.words(p) || self.replace(p, 0) || self.replace(p, 1)) { return Ok(k > 0) }
         }
         Err("one node goes on without end".into())
@@ -594,7 +647,7 @@ fn start(people: Tid, how: How, on: Vec<(Tid, Vec<(Tid, Role)>)>) -> Net {
         let seals = Net::actor_of(x).map(|f| l.iter().copied().chain([(mint, Admin)]).flat_map(|(g, r)| [Admin, Write].into_iter().filter(move |&l| l <= r).map(move |l| (g, l))).map(|(g, l)| Seal { key: first(f, l), to: g, by: first(g, l), level: l }).collect()).unwrap_or_default();
         let c = Commit { author: mint, keys: [first(mint, Admin)].into(), ts: 1, kind: Kind::On { on: x, parts: l.iter().map(|&(actor, role)| Piece::Grant { actor, role, flag: false, list: None }).collect(), names: Set::new(), against: Set::new() } };
         s.w.commits.push(c);
-        s.rec.push(Rec { who: 0, inner: None, seals, level: Admin });
+        s.rec.push(Rec { who: 0, inner: None, seals, level: Admin, causes: Set::new() });
         let i = s.w.commits.len() - 1;
         s.log.push(s.describe(i));
     }
@@ -657,8 +710,9 @@ fn none_is_handed_over_within_one_whole_set() {
 /// Two admins revoke each other, and of two more each heard another first, so it is on that one's side. One of them replaces the keys for a
 /// reason of its own: each then finds the last ones sealed to somebody who is out for it.
 #[test]
-fn two_sides_of_a_fork_come_to_rest() {
-    let mut s = behind(&[(2, Admin), (3, Admin), (4, Admin), (5, Write)], HOW);
+fn two_sides_of_a_fork_come_to_rest() { for how in [HOW, LEFT] { two_sides(how) } }
+fn two_sides(how: How) {
+    let mut s = behind(&[(2, Admin), (3, Admin), (4, Admin), (5, Write)], how);
     for (p, q) in [(1, 2), (2, 1)] { assert!(s.grant(p, A[0], q, Role::None)); s.alone(p).unwrap(); }
     s.sync(3, 1);
     s.sync(4, 2);
@@ -667,7 +721,7 @@ fn two_sides_of_a_fork_come_to_rest() {
     s.alone(3).unwrap();
     // (without the rule one more succession each time either hears the other)
     let made = |s: &Net| s.w.commits.iter().filter(|c| c.author == F[0] && matches!(c.kind, Kind::Next(..))).count();
-    let mut w = Net { how: How { sides: false, ..HOW }, ..s.clone() };
+    let mut w = Net { how: How { sides: false, left: None, ..HOW }, ..s.clone() };
     let was = made(&w);
     for (p, q) in [(4, 3), (3, 4)] { w.sync(p, q); w.alone(p).unwrap(); }
     assert_eq!(made(&w), was + 2, "control");
@@ -681,6 +735,74 @@ fn two_sides_of_a_fork_come_to_rest() {
     assert_eq!((ends(&s, 3), ends(&s, 4)), (1, 1), "{}", s.log.join("\n"));
 }
 
+const LEFT: How = How { left: Some(true), ..HOW };
+
+/// Whether the end that one outside goes by, who takes `first` and then all, is one of which P2 opens the keys.
+fn open_to_2(s: &mut Net, first: &[Id]) -> bool {
+    s.n.insert(18, Node { v: View::default(), scope: BTreeSet::new(), opened: BTreeSet::new(), had: Set::new() });
+    s.hear(18, first);
+    let all: Vec<Id> = (0..s.w.commits.len()).collect();
+    s.hear(18, &all);
+    let l = s.model(18).tips(F[0])[0].clone();
+    s.n.remove(&18);
+    s.open(2);
+    l.iter().all(|t| s.n[&2].opened.contains(&t.1 .1))
+}
+
+/// P3 revokes P4, not having heard that P1 revokes P2; P2 made a revoke of P1 before, and shows it to P1 after that. P1 hears of P3's end. Then P3
+/// comes back, on the side of P1 (`Some(1)`), of P2, or not at all, and goes on: it revokes P5. Then who is on the side of P1 (or of P2, `ends`)
+/// revokes the other again. Whether P2 has the keys of who had P3's end first, before P3 is back and after each; what F's ends are at P1 and P3 at
+/// last, and how many successions were made.
+fn left_open(how: How, back: Option<Tid>, ends_by: Tid) -> Result<(Vec<bool>, usize, usize, usize, String), String> {
+    let mut s = behind(&[(2, Admin), (3, Admin), (4, Write), (5, Write)], how);
+    assert!(s.grant(3, A[0], 4, Role::None));
+    s.alone(3)?;
+    let first: Vec<Id> = s.n[&3].v.held.keys().copied().collect();
+    s.sync(2, 3);
+    let made = s.w.commits.len();
+    assert!(s.grant(2, A[0], 1, Role::None));
+    assert!(s.grant(1, A[0], 2, Role::None));
+    let r1 = s.w.commits.len() - 1;
+    s.alone(1)?;
+    s.hear(1, &[made]);
+    s.sync(1, 3);
+    s.alone(1)?;
+    let mut open = vec![open_to_2(&mut s, &first)];
+    if let Some(side) = back {
+        s.hear(3, &[if side == 1 { r1 } else { made }]);
+        s.sync(3, 1);
+        s.settle(&[1, 3], &mut Rng::thread(1, 1)).map_err(|e| format!("{e}, P3 back\n{}", s.log.join("\n")))?;
+        open.push(open_to_2(&mut s, &first));
+        assert!(s.grant(3, A[0], 5, Role::None), "P3 is an admin still");
+        s.alone(3)?;
+        s.settle(&[1, 3], &mut Rng::thread(1, 1)).map_err(|e| format!("{e}, P3 having revoked P5\n{}", s.log.join("\n")))?;
+        open.push(open_to_2(&mut s, &first));
+        let (p, out) = if ends_by == 1 { (1, 2) } else { (3, 1) };
+        if ends_by == 1 || side == 2 {
+            let (way, list) = (s.way(p, A[0], Admin).unwrap(), s.list(p, out, A[0]));
+            s.write(p, A[0], way, Admin, vec![Piece::Grant { actor: out, role: Role::None, flag: false, list: Some(list) }], Set::new(), Set::new(), vec![]);
+            s.settle(&[1, 3], &mut Rng::thread(1, 1)).map_err(|e| format!("{e}, the fork over\n{}", s.log.join("\n")))?;
+            open.push(open_to_2(&mut s, &first));
+        }
+    }
+    Ok((open, ends(&s, 1), ends(&s, 3), s.w.commits.iter().filter(|c| matches!(c.kind, Kind::Next(..))).count(), s.log.join("\n")))
+}
+
+#[test]
+#[ignore = "by hand: prints"]
+fn stories_of_an_end_left_open() {
+    for (name, how) in [("today", HOW), ("no pass", How { left: Some(false), ..HOW }), ("the rule", LEFT)] {
+        for back in [None, Some(1), Some(2)] {
+            for ends_by in [1, 2] {
+                match left_open(how, back, ends_by) {
+                    Ok(x) => println!("{name}, back {back:?}, ended by {ends_by}: open {:?}, ends {} {}, successions {}", x.0, x.1, x.2, x.3),
+                    Err(e) => println!("{name}, back {back:?}, ended by {ends_by}: ERR {}", e.lines().next().unwrap()),
+                }
+            }
+        }
+    }
+}
+
 /// With no fork behind it, people who are in and replaced keys apart join them.
 #[test]
 fn honest_rivals_are_joined() {
@@ -688,6 +810,96 @@ fn honest_rivals_are_joined() {
     for (p, q) in [(1, 3), (2, 4)] { assert!(s.grant(p, A[0], q, Role::None)); s.alone(p).unwrap(); }
     s.settle(&[1, 2], &mut Rng::thread(1, 1)).unwrap();
     assert_eq!((ends(&s, 1), ends(&s, 2)), (1, 1), "{}", s.log.join("\n"));
+}
+
+/// People on the thing behind F, one of them P2, hostile: it made a revoke of one of them before that one's of it, and shows it after. They act apart,
+/// in any order of hearing, and one may be gone for good. Then those left hear all: they come to rest, and where they have P2 out neither they nor one
+/// outside, that heard of keys alone and bit by bit, go by an end open to it.
+fn forked(seed: u64, how: How, t: &mut Tally) {
+    let mut r = Rng::thread(seed, 13);
+    let l: Vec<(Tid, Role)> = [(2, Admin), (3, Admin), (4, Admin), (5, Write)].into_iter().take(2 + pick(&mut r, 3)).collect();
+    let mut s = behind(&l, how);
+    s.most = 60;
+    let live: Vec<Tid> = (1..=1 + l.len() as Tid).filter(|&p| p != 2).collect();
+    let mut add = |what: &str, s: &Net, more: String| {
+        let story = format!("{}\n{more}", s.log.join("\n"));
+        let e = t.wrong.entry(what.into()).or_insert((0, story.clone()));
+        e.0 += 1;
+        if story.len() < e.1.len() { e.1 = story }
+    };
+    t.runs += 1;
+    // one outside, that hears of keys alone, bit by bit
+    s.n.insert(18, Node { v: View::default(), scope: BTreeSet::new(), opened: BTreeSet::new(), had: Set::new() });
+    let mut made: Vec<Id> = vec![];
+    let own = BTreeSet::<KeyId>::new();
+    macro_rules! alone { ($p:expr) => { if let Err(e) = s.alone($p) { add(&e, &s, String::new()); return } } }
+    // each of some acts apart; P2 has made a revoke of one of them before that one's of it, and shows it to whom it likes
+    let x = live[pick(&mut r, live.len())];
+    let others: Vec<Tid> = live.iter().copied().filter(|&p| p != x).collect();
+    let act = |s: &mut Net, r: &mut Rng, p: Tid| {
+        let q = live[pick(r, live.len())];
+        if pick(r, 3) > 0 { s.grant(p, A[0], q, Role::None) } else { s.grant(p, A[0], q, [Write, Admin][pick(r, 2)]) }
+    };
+    for &p in &others {
+        if pick(&mut r, 3) > 0 && act(&mut s, &mut r, p) { alone!(p); s.sync(2, p); if pick(&mut r, 2) == 0 { s.sync(18, p); } }
+    }
+    let c = Commit { author: 2, keys: [2].into(), ts: s.now + 1, kind: Kind::On { on: A[0], parts: vec![Piece::Grant { actor: x, role: Role::None, flag: false, list: Some(s.n[&2].v.held.keys().copied().filter(|_| pick(&mut r, 2) == 0).collect()) }], names: Set::new(), against: Set::new() } };
+    s.now += 1;
+    made.push(add_made(&mut s, c));
+    if s.grant(x, A[0], 2, Role::None) { alone!(x); }
+    if pick(&mut r, 3) == 0 { s.sync(18, x); }
+    for _ in 0..pick(&mut r, 6) {
+        let (p, q) = (live[pick(&mut r, live.len())], live[pick(&mut r, live.len())]);
+        match pick(&mut r, 4) {
+            0 => { s.hear(p, &made); }
+            1 | 2 => { s.sync(p, q); }
+            _ => { act(&mut s, &mut r, p); }
+        }
+        alone!(p);
+    }
+    s.sync(18, live[pick(&mut r, live.len())]);
+    // now and then one is gone for good, whose keys went out before
+    let mut live = live.clone();
+    if live.len() > 2 && pick(&mut r, 3) > 0 {
+        let g = others[pick(&mut r, others.len())];
+        s.sync(18, g);
+        live.retain(|&p| p != g);
+    }
+    for &p in &live { s.hear(p, &made); s.sync(p, 18); }
+    let end = s.settle(&live, &mut r);
+    if let Err(e) = end { add(&e, &s, String::new()); return }
+    if live.iter().any(|&p| !s.model(p).undecided().is_empty()) { t.asked += 1; return }
+    s.sync(2, 1);
+    for &p in &live { s.sync(18, p); s.sync(2, p); }
+    let all_out = live.iter().all(|&p| { let m = s.model(p); s.levels(p, &m).get(&A[0]).is_none() || !s.roles_in(&m, A[0]).contains_key(&2) });
+    let any_in = live.iter().any(|&p| { let m = s.model(p); s.levels(p, &m).contains_key(&A[0]) });
+    if !all_out || !any_in { return }
+    t.forks += 1;
+    let open = |s: &Net, k: &Keys| s.n[&2].opened.contains(&k.1) || own.contains(&k.1);
+    let bad = |s: &Net, i: Id| i != FIRST && s.rec[i].who == 2;
+    let first = s.model(18).tips(F[0])[0].clone();
+    if first.iter().all(|x| open(&s, &x.1) && !s.line_has(18, x.0, &bad)) { add("one outside goes by an honest end open to it", &s, format!("{first:?}")); return }
+    for &p in &live {
+        let m = s.model(p);
+        if !s.levels(p, &m).contains_key(&A[0]) { continue }
+        if m.tips(F[0])[0].iter().all(|x| open(&s, &x.1)) { add("one behind F goes by an end open to it", &s, format!("P{p}")); return }
+    }
+}
+fn add_made(s: &mut Net, c: Commit) -> Id { add(s, 2, c) }
+impl Net {
+    /// Whether some succession on the line of end `i` at P is such.
+    fn line_has(&self, p: Tid, i: Id, is: &impl Fn(&Net, Id) -> bool) -> bool {
+        i != FIRST && self.model(p).line(F[0], i)[0].iter().any(|&x| is(self, x))
+    }
+}
+#[test]
+#[ignore = "by hand: a search"]
+fn a_made_up_fork_leaves_no_honest_end_open() {
+    let n = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(500);
+    for (name, how) in [("the rule", LEFT), ("today", HOW), ("no pass", How { left: Some(false), ..HOW }), ("no sides", How { sides: false, ..HOW })] {
+        if std::env::var("ONLY").is_ok_and(|o| o != name) { continue }
+        many(&format!("forked: {name}"), n, |i, t| forked(i, how, t));
+    }
 }
 
 #[derive(Default, Debug)]
@@ -771,6 +983,7 @@ fn honest_people_come_to_one_reading() {
     let only = std::env::var("ONLY").ok();
     for (name, how) in [
         ("the rules", HOW),
+        ("another side's are passed over", LEFT),
         ("no words", How { words: false, ..HOW }),
         ("nothing is answered", How { off: Off { answers: true, ..HOW.off }, empty: false, ..HOW }),
         ("nobody says nothing", How { empty: false, ..HOW }),
@@ -828,7 +1041,7 @@ fn made_up(s: &mut Net, bad: Tid, own: &mut BTreeSet<KeyId>, r: &mut Rng) -> Id 
 fn add(s: &mut Net, bad: Tid, c: Commit) -> Id {
     s.w.commits.push(c);
     // (it says it is who made it, as itself)
-    s.rec.push(Rec { who: bad, inner: None, seals: vec![], level: Admin });
+    s.rec.push(Rec { who: bad, inner: None, seals: vec![], level: Admin, causes: Set::new() });
     let i = s.w.commits.len() - 1;
     let more = s.describe(i);
     s.log.push(format!("made up {more}"));
@@ -910,7 +1123,7 @@ fn hostile(seed: u64, how: How, t: &mut Tally) {
 fn made_up_things_move_nobody() {
     let n = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(500);
     let only = std::env::var("ONLY").ok();
-    for (name, how) in [("the rules", HOW), ("nothing is put out", How { puts: false, ..HOW })] {
+    for (name, how) in [("the rules", HOW), ("another side's are passed over", LEFT), ("nothing is put out", How { puts: false, ..HOW })] {
         if only.as_ref().is_some_and(|o| o != name) { continue }
         many(&format!("made up: {name}"), n, |i, t| hostile(i, how, t));
     }

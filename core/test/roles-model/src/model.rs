@@ -94,6 +94,8 @@ pub struct View {
     pub keys: Set,
     /// Rivals left out, as who made the last of their lines is out.
     pub out: Set,
+    /// Successions of another side of a fork behind their actor: passed over.
+    pub aside: Set,
     /// Commits read as authored.
     pub taken: Set,
 }
@@ -136,6 +138,9 @@ struct Unit {
     sets: Vec<KeyedSet>,
     /// The ends it comes to, each with all it came of, itself too.
     ends: Vec<(usize, BTreeSet<usize>)>,
+    /// The ends there are with those of another side passed over.
+    near: BTreeSet<usize>,
+    aside: BTreeSet<usize>,
     off: Off,
 }
 
@@ -159,18 +164,19 @@ impl Unit {
         if low.is_empty() { of(false, &|o| self.sets[o].base == self.sets[x].base) } else { low }
     }
     /// What replaces the keys of `x`: the whole ones that name a set of its base, else the lower ones that name it.
-    fn then(&self, x: usize, hand: bool) -> Vec<usize> {
-        let of = |lower: bool, ok: &dyn Fn(usize) -> bool| -> Vec<usize> { (1..self.sets.len()).filter(|&y| (hand || self.sets[y].to.is_none()) && self.sets[y].lower == lower && self.sets[y].of.iter().any(|&o| ok(o))).collect() };
+    /// `near`: those of another side are as absent.
+    fn then(&self, x: usize, hand: bool, near: bool) -> Vec<usize> {
+        let of = |lower: bool, ok: &dyn Fn(usize) -> bool| -> Vec<usize> { (1..self.sets.len()).filter(|&y| !(near && self.aside.contains(&y)) && (hand || self.sets[y].to.is_none()) && self.sets[y].lower == lower && self.sets[y].of.iter().any(|&o| ok(o))).collect() };
         let whole = of(false, &|o| self.sets[o].base == self.sets[x].base);
         if whole.is_empty() { of(true, &|o| o == x) } else { whole }
     }
-    fn walk(&self, x: usize, hand: bool, pick: Pick) -> BTreeSet<usize> {
+    fn walk(&self, x: usize, hand: bool, near: bool, pick: Pick) -> BTreeSet<usize> {
         let (mut seen, mut out, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![x]);
         while let Some(x) = todo.pop() {
             if !seen.insert(x) {
                 continue;
             }
-            let mut next = self.then(x, hand);
+            let mut next = self.then(x, hand, near);
             if self.off.round {
                 next.retain(|&y| self.sets[y].to.is_none_or(|t| !self.reaches(t, x)));
             }
@@ -185,19 +191,19 @@ impl Unit {
         let (mut seen, mut todo) = (BTreeSet::new(), vec![t]);
         while let Some(t) = todo.pop() {
             if seen.insert(t) {
-                todo.extend(self.then(t, true).into_iter().map(|y| self.sets[y].to.unwrap_or(y)));
+                todo.extend(self.then(t, true, false).into_iter().map(|y| self.sets[y].to.unwrap_or(y)));
             }
         }
         seen.contains(&x)
     }
     /// All ends there are, and those it comes to: one it is left at as its picks lead round is an end to it.
     fn all(&self) -> BTreeSet<usize> {
-        self.tips(&|l| l).into_iter().chain(self.ends.iter().map(|e| e.0)).collect()
+        self.tips(false, &|l| l).into_iter().chain(self.ends.iter().map(|e| e.0)).collect()
     }
     /// The ends that the picks lead to from the first set: where they lead round alone, as if none handed over.
-    fn tips(&self, pick: Pick) -> BTreeSet<usize> {
-        let out = self.walk(0, true, pick);
-        if out.is_empty() { self.walk(0, false, pick) } else { out }
+    fn tips(&self, near: bool, pick: Pick) -> BTreeSet<usize> {
+        let out = self.walk(0, true, near, pick);
+        if out.is_empty() { self.walk(0, false, near, pick) } else { out }
     }
 }
 
@@ -346,7 +352,7 @@ impl<'a> Model<'a> {
 
     /// The sets, each signed by the key of every set it names, and the ends the node comes to.
     fn unit(&self, f: Tid, first: Keys) -> Unit {
-        let mut u = Unit { sets: vec![KeyedSet { by: None, keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], ends: vec![], off: self.w.off };
+        let mut u = Unit { sets: vec![KeyedSet { by: None, keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], ends: vec![], near: BTreeSet::new(), aside: BTreeSet::new(), off: self.w.off };
         // (a name is of an earlier one)
         for &c in self.v.held.keys().filter(|&&c| self.w.commits[c].author == f) {
             let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
@@ -369,9 +375,12 @@ impl<'a> Model<'a> {
             if k.is_empty() { l } else { k }
         };
         let by_in = |x: usize| u.sets[x].by.is_none_or(|s| !self.v.out.contains(&s));
-        let is_in = |y: usize| u.walk(u.sets[y].to.unwrap_or(y), true, &|l| l).into_iter().any(|e| by_in(e) && (self.w.off.base || by_in(u.sets[e].base)));
-        let tips = u.tips(&|l| some(some(l, &is_in), &|y| !self.w.off.first && self.v.keys.contains(&u.sets[y].by.unwrap())));
+        u.aside = (1..u.sets.len()).filter(|&y| u.sets[y].by.is_some_and(|s| self.v.aside.contains(&s))).collect();
+        let is_in = |y: usize| u.walk(u.sets[y].to.unwrap_or(y), true, true, &|l| l).into_iter().any(|e| by_in(e) && (self.w.off.base || by_in(u.sets[e].base)));
+        let ends = u.tips(true, &|l| l);
+        let tips = u.tips(true, &|l| some(some(l, &is_in), &|y| !self.w.off.first && self.v.keys.contains(&u.sets[y].by.unwrap())));
         u.ends = tips.into_iter().map(|t| (t, u.back(t, false))).collect();
+        u.near = ends;
         u
     }
 
@@ -380,6 +389,18 @@ impl<'a> Model<'a> {
         let u = &self.units[&f];
         let of = |x: usize| u.sets[x].keys.map(|k| (u.sets[x].by.unwrap_or(FIRST), Keys(u.sets[u.sets[x].base].keys.and_then(|k| k.0), k.1, k.2)));
         [u.ends.iter().filter_map(|e| of(e.0)).collect(), u.all().into_iter().filter_map(of).collect()]
+    }
+
+    /// The ends of an actor's keys there are beside those of another side, by name.
+    pub fn near(&self, f: Tid) -> Set {
+        let u = &self.units[&f];
+        u.near.iter().map(|&x| u.sets[x].by.unwrap_or(FIRST)).collect()
+    }
+
+    /// The commits with a taking that is undecided where nothing is trusted.
+    pub fn unsure(&self) -> Set {
+        let r = self.settled(false, &BTreeSet::new());
+        r.nodes.iter().filter(|x| r.s.open[*x.1]).filter_map(|(n, _)| if let Node::Takes(c, _) = n { Some(*c) } else { None }).collect()
     }
 
     /// The whole set that a set is of, by name.
@@ -422,6 +443,11 @@ impl<'a> Model<'a> {
         let of = |l: BTreeSet<usize>| l.into_iter().filter_map(|x| u.sets[x].by).collect();
         let x = (0..u.sets.len()).find(|&x| u.sets[x].by == Some(s)).unwrap();
         [of(u.back(x, false)), of((0..u.sets.len()).collect())]
+    }
+
+    /// The line of the set that `s` gives, none where it does not count.
+    pub fn line_of(&self, f: Tid, s: Id) -> Option<Set> {
+        self.units[&f].sets.iter().any(|x| x.by == Some(s)).then(|| self.line(f, s)[0].clone())
     }
 
     /// The successions gone by.

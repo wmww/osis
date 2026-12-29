@@ -494,3 +494,14 @@ fn who_is_gone_brings_in_no_own_cover() {
     }
     assert!(out.iter().all(|x| x.2 != Some(Content::Valid)), "left by itself, its role, the snapshot: {out:?}");
 }
+
+// spec/actors.md §5.5; Properties, Had in time stays: F's text 9, by somebody since gone, was had in time by Ann, an admin of T who is in. F's keys are
+// replaced, and Zed, an admin too, says a word against that which names nothing. Where both come in one batch Ann has a word to say for the text too
+#[test]
+#[ignore = "a fault: an answer in the batch of its succession keeps who had a text in time from saying so (spec/actors.md §5.5)"]
+fn a_word_for_nothing_silences_nobody_who_had_it() {
+    let mut p = with(Role::Write, Role::Admin);
+    give(&mut p, &[text(by(9, F, 20, 5, 5))], &[]);
+    give(&mut p, &[word(by(11, ZED, 30, 11, 11), &[], &[10])], &[next(10, &[20], 21, 10, 11)]);
+    assert_eq!(owed(&p, ANN, 10, 30, &[9], false), BTreeMap::from([(cid(10), BTreeSet::from([cid(9)]))]));
+}

@@ -295,3 +295,43 @@ fn an_end_open_to_one_revoked_is_replaced_beside_a_fork() {
     let all = [(false, true), (true, true), (true, false)].map(|(forks, gone)| honest_end(forks, gone));
     assert!(all.iter().all(|x| !x.0 && !x.1), "Mallory (lets a friend in as F at node 2, opens what node 2 writes): no fork; a fork; a fork, node 3 comes back: {all:?}");
 }
+
+/// Nobody hostile. Node 3, behind F, wrote text on T that reached node 2, T's admin, alone, and is then revoked from A. Node 0 had a text of its own on
+/// another aspect there; node 5, an admin of T too, had that alone, hears of the new keys and says a word for it. Node 2 then hears from node 5 of the
+/// new keys first, or of T first. What nodes 2 and 5 have of the text.
+fn heard_by_one(keys_first: bool) -> [Option<String>; 2] {
+    use osis_engine::sync::Unit;
+    let mut w = account(Admin, Write);
+    w.grants(2, "T", "#5", Admin);
+    w.tell();
+    let (t, f) = (w.is("T"), w.who("F"));
+    let mut m = osis_engine::Mutation::new();
+    m.op(t, &crate::common::TAGS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(crate::common::s("by 0")) }).unwrap();
+    w.nodes[0].engine.commit(m).unwrap();
+    w.tick();
+    w.serve(0, 5, &Unit::Thing(t));
+    w.writes(3, "T", "by who is revoked later").unwrap();
+    w.serve(3, 2, &Unit::Thing(t));
+    assert_eq!(w.reads(2, "T").as_deref(), Some("by who is revoked later"), "control");
+    w.tick();
+    w.revokes(0, "A", "#3").unwrap();
+    w.nodes[0].engine.tick().unwrap();
+    w.away = [1, 3].into();
+    w.serve(0, 5, &Unit::Keys(f));
+    w.nodes[5].engine.tick().unwrap();
+    for u in if keys_first { [Unit::Keys(f), Unit::Thing(t)] } else { [Unit::Thing(t), Unit::Keys(f)] } {
+        w.serve(5, 2, &u);
+        w.nodes[2].engine.tick().unwrap();
+    }
+    w.tell();
+    w.tell();
+    [w.reads(2, "T"), w.reads(5, "T")]
+}
+
+// spec/actors.md Properties, Had in time stays; §5.5: what an admin of T had in time stays, whichever unit it hears first
+#[test]
+#[ignore = "a fault: an answer that comes before its succession keeps who had a text in time from saying so (spec/actors.md §5.5)"]
+fn what_one_alone_had_in_time_stays_whichever_unit_comes_first() {
+    let all = [true, false].map(heard_by_one);
+    assert!(all.iter().flatten().all(|x| x.as_deref() == Some("by who is revoked later")), "nodes 2 and 5, the keys first, the thing first: {all:?}");
+}
