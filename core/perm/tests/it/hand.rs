@@ -551,3 +551,23 @@ fn an_admins_word_makes_nobody_elses_grant_an_actors() {
     };
     assert_eq!(let_in(30), (false, false), "dated after the keys were replaced; dated before, for the record: {:?}", let_in(5));
 }
+
+// spec/validity.md §1.4: Zed may add others up to write, and leaves T. Later it lets Ben in, dated before its leave. (By the words "or gives, whatever
+// the dates" that stands: what ends it is a revoke of Zed, who has no role any more, by an admin)
+#[test]
+#[ignore = "a fault or a choice: who left goes on letting others in, dated before its leave, until an admin revokes it though it has no role (spec/validity.md §1.4)"]
+fn who_left_lets_nobody_in() {
+    let mut p = with(Role::Write, Role::Write);
+    let may = Grant { may_grant: true, ..Grant::new(Role::Write) };
+    let mut g = grant(by(3, ANN, 10, 3, 3), T, ZED, Some(Role::Write), None);
+    g.parts = vec![Part { on: tid(T), kind: PartKind::Grant(GrantWrite { actor: act(ZED), value: Some(may), list: None }) }];
+    give(&mut p, &[g], &[]);
+    give(&mut p, &[grant(by(4, ZED, 30, 10, 10), T, ZED, None, Some(&[]))], &[]);
+    let has = |p: &Perm| p.gives(&act(BEN), &tid(T), Role::Write, None, osis_perm::Side::Own);
+    give(&mut p, &[grant(by(5, ZED, 30, 11, 20), T, BEN, Some(Role::Write), None)], &[]);
+    let after = has(&p);
+    give(&mut p, &[grant(by(6, ZED, 30, 9, 21), T, BEN, Some(Role::Write), None)], &[]);
+    let before = has(&p);
+    give(&mut p, &[grant(by(7, ANN, 10, 30, 30), T, ZED, None, Some(&[4]))], &[]);
+    assert_eq!((after, before, has(&p)), (false, false, false), "let in after its leave: dated after that, dated before, and once an admin revoked who left");
+}
