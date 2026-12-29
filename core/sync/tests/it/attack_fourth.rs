@@ -105,6 +105,7 @@ fn honest(seed: u64, off: bool) -> Vec<String> {
                     continue;
                 }
                 // (what one who stays and may write had by now stays)
+                #[allow(clippy::needless_range_loop)]
                 for k in 0..texts.len() {
                     let (v, by_who, _) = texts[k].clone();
                     if by_who == who && [0, 4].into_iter().any(|i| w.online(i) && has(&mut w, i, t, &v)) {
