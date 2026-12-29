@@ -337,7 +337,7 @@ fn a_rival_set_with_the_honest_admin_key_gives_nothing() {
 
 // spec/actors.md §2: a set is named by the succession that gives it, so the public keys of honest ones, given again, take nothing from
 // these. Mallory, revoked, and #3 after it: Mallory gives the honest keys again for read, on ways of its own and below what #3's end
-// replaced. It is not back at a node that went by the honest ones; one that hears all at once shows a fork
+// replaced. It is back nowhere, and those behind the actor end what forks it makes of keys they hold
 #[test]
 fn honest_keys_given_again_let_nobody_back_in() {
     let mut w = account(Admin, Admin);
@@ -381,13 +381,16 @@ fn honest_keys_given_again_let_nobody_back_in() {
         let g = lets_in(&w, &mut m, by, "#1");
         _ = w.nodes[2].receive(&g);
     }
-    assert_eq!((w.reads(2, "T").as_deref(), roles(&w, 2, "T", &["#1"]), [Admin, Write].map(|l| keys(&w, 2, l))), (Some("after"), vec![None], was));
-    assert_eq!(forks(&w, 2), 1, "it is shown");
+    // (the set of it whose keys those behind F hold is replaced with their own)
+    let own = [Admin, Write].map(|l| keys(&w, 0, l));
+    assert_ne!(own, was);
+    assert_eq!((w.reads(2, "T").as_deref(), roles(&w, 2, "T", &["#1"]), [Admin, Write].map(|l| keys(&w, 2, l))), (Some("after"), vec![None], own));
+    assert_eq!(forks(&w, 2), 0, "the made up ends went with that");
     w.grants(2, "T", "#5", Read);
     let t = w.is("T");
     w.nodes[5].engine.hold(osis_base::Strong(t)).unwrap();
     w.tell();
-    assert!(forks(&w, 5) > 0);
+    assert_eq!((forks(&w, 5), keys(&w, 5, Admin)), (0, keys(&w, 0, Admin)), "nor one that hears all at once");
 }
 
 /// The whole sets of actor `f` that node `i` holds successions for, oldest first.

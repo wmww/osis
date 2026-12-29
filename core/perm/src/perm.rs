@@ -56,9 +56,9 @@ pub struct Changed {
     pub actors: BTreeSet<ActorId>,
     /// Per actor and key, the ms after which commits signed with it came that may be its actor's no more, or now.
     pub signed: BTreeMap<(ActorId, ActorKeyId), u64>,
-    /// What may be taken by a succession's date, or no more: per actor and key, the ms after which and by which it came. And the
-    /// successions.
-    pub dated: BTreeSet<(ActorId, ActorKeyId, u64, u64)>,
+    /// What may be taken by a succession's date, or no more: per actor and key, the ms after which and by which it came, and on which thing
+    /// (none: any). And the successions.
+    pub dated: BTreeSet<(ActorId, ActorKeyId, u64, u64, Option<Tid>)>,
     pub dates: BTreeSet<SuccessionId>,
     /// The grants a write of which came or went as one that could have applied (`Perm::could`).
     pub could: BTreeSet<(ActorId, Tid)>,
@@ -220,13 +220,15 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// What counts by having come in time goes by who answers `answers`, and by words told of, or whose author's grant moved.
-    fn tell_answers(&self, ch: &mut Changed, mut answers: BTreeSet<SuccessionId>) {
+    fn tell_answers(&self, ch: &mut Changed, mut answers: BTreeSet<(SuccessionId, Tid)>) {
         let grants = ch.grants.keys().filter_map(|g| self.parts.grant(&g.0, &g.1)).flat_map(|e| self.parts.ed(e).resting.iter()).map(|x| x.1);
         let named = ch.named.iter().filter_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter().copied());
-        answers.extend(grants.chain(named).flat_map(|s| self.parts.it(s).against.iter().flat_map(|a| a.iter())).map(|c| SuccessionId(c.0)));
-        for s in answers.into_iter().filter(|s| self.parts.actors.is_gone_by(s)) {
+        answers.extend(grants.chain(named).flat_map(|s| self.parts.answers(s)));
+        for (s, on) in answers.into_iter().filter(|s| self.parts.actors.is_gone_by(&s.0)) {
             let f = self.parts.actors.succession(&s).map(|s| s.actor);
-            ch.dated.extend(self.parts.actors.late_by(&s, true).into_iter().filter_map(|(k, after, by)| Some((f?, k, after, by))));
+            // (what it hides may lack an answer no more, or again)
+            ch.named.extend(self.parts.doubt.iter().map(|&x| self.parts.it(x)).filter(|it| Some(it.author) == f && it.on == on).map(|it| it.id.0));
+            ch.dated.extend(self.parts.actors.late_by(&s, true).into_iter().filter_map(|(k, after, by)| Some((f?, k, after, by, Some(on)))));
         }
     }
 
@@ -476,7 +478,7 @@ impl<S: Store + Clone> Perm<S> {
                     ch.named.extend([parts, &self.parts].into_iter().flat_map(|p| p.words_under(&id)));
                 }
                 if d.need == parts::Need::Words && o.as_ref().map(|x| x.1) != n.as_ref().map(|x| x.1) && let Some(f) = self.parts.actors.succession(&d.by).map(|s| s.actor) {
-                    ch.dated.extend(self.parts.actors.late_by(&d.by, true).into_iter().map(|(k, after, by)| (f, k, after, by)));
+                    ch.dated.extend(self.parts.actors.late_by(&d.by, true).into_iter().map(|(k, after, by)| (f, k, after, by, Some(d.on))));
                 }
                 continue;
             }
@@ -535,12 +537,12 @@ impl<S: Store + Clone> Perm<S> {
         for s in ch.named.iter().filter_map(|c| self.parts.actors.named(c)).filter(|s| self.parts.actors.is_gone_by(&s.id)) {
             let late = self.parts.actors.late_by(&s.id, false);
             ch.dates.extend((!late.is_empty()).then_some(s.id));
-            ch.dated.extend(late.into_iter().map(|(k, after, by)| (s.actor, k, after, by)));
+            ch.dated.extend(late.into_iter().map(|(k, after, by)| (s.actor, k, after, by, None)));
         }
         for f in ch.grants.keys().map(|g| g.0).collect::<BTreeSet<ActorId>>() {
             let late = self.parts.actors.late(&f);
             if !late.is_empty() {
-                ch.dated.extend(late.into_iter().map(|(k, after, by)| (f, k, after, by)));
+                ch.dated.extend(late.into_iter().map(|(k, after, by)| (f, k, after, by, None)));
                 ch.dates.extend(self.parts.actors.goes_by(&f));
             }
         }

@@ -12,7 +12,7 @@ use crate::engine::{State, Tx, actor_run};
 use crate::error::Result;
 use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role, SuccessionId, Tid, Value};
 use osis_crypto::{ActorSecret, SealSlot, Secret32, ActingKeys, open_hidden, open_seal};
-use osis_keys::{ActorView, Actors, Behind, End, Maker, SetStands, SealsOf, SeedSeals, SeedWhy, Stands};
+use osis_keys::{ActorView, Actors, Behind, End, SetAuthor, SetStands, SealsOf, SeedSeals, SeedWhy, Stands};
 use osis_perm::{InnerAuthor, Side, Stand};
 use super::read::sure;
 use osis_base::memo::Cutoff;
@@ -390,22 +390,22 @@ impl State {
         actors.ends(f, true).into_iter().map(|(set, k)| {
             let whole = actors.whole(f, &set).unwrap_or(set);
             let made = |s| self.ix.successions.get(s).map_or(osis_base::Ts::ZERO, |h| h.signed.body.ts);
-            End { set, whole, keys: [k.admin.unwrap_or(k.write), k.write, k.read], own: own.contains(&set), maker: self.maker(f, &set), whole_maker: self.maker(f, &whole), made: made(&set), whole_made: made(&whole) }
+            End { set, whole, keys: [k.admin.unwrap_or(k.write), k.write, k.read], own: own.contains(&set), author: self.set_author(f, &set), whole_author: self.set_author(f, &whole), made: made(&set), whole_made: made(&whole) }
         }).collect()
     }
 
     /// Who gave set `s` of `f`.
     /// Invariant: one that says who made it, unknown here as what it tells has not come or went, is not taken to be by one who is out
     /// (spec/actors.md §7 Told): two nodes would replace it, neither hearing of the other.
-    fn maker(&self, f: &ActorId, s: &SuccessionId) -> Maker {
+    fn set_author(&self, f: &ActorId, s: &SuccessionId) -> SetAuthor {
         if *s == SuccessionId::first(f) {
-            return Maker::First;
+            return SetAuthor::First;
         }
-        let Some(h) = self.ix.successions.get(s) else { return Maker::Unknown };
-        let Some(m) = &h.inner_author else { return if h.signed.body.told.is_some() { Maker::Unknown } else { Maker::Out { mine: false } } };
+        let Some(h) = self.ix.successions.get(s) else { return SetAuthor::Unknown };
+        let Some(m) = &h.inner_author else { return if h.signed.body.told.is_some() { SetAuthor::Unknown } else { SetAuthor::Out { mine: false } } };
         let mine = std::iter::successors(Some(m), |m| m.inner.as_deref()).last().is_some_and(|m| m.actor == self.me());
         let level = if matches!(h.signed.body.gives, osis_base::Gives::Lower { .. }) { Role::Write } else { Role::Admin };
-        if self.is_in(m, level) { Maker::In { mine } } else { Maker::Out { mine } }
+        if self.is_in(m, level) { SetAuthor::In { mine } } else { SetAuthor::Out { mine } }
     }
 
     /// The earlier read keys of `f` whose seeds stand on `a`.

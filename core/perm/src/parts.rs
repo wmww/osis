@@ -727,9 +727,14 @@ impl Parts {
         }
     }
 
-    /// The successions that words of `commits` speak against.
-    pub fn answers_of(&self, commits: &[CommitId]) -> BTreeSet<SuccessionId> {
-        commits.iter().filter_map(|c| self.commits.get(c)).flat_map(|v| v.iter()).flat_map(|&s| self.it(s).against.iter().flat_map(|a| a.iter())).map(|c| SuccessionId(c.0)).collect()
+    /// The successions that words of `commits` speak against, and where.
+    pub fn answers_of(&self, commits: &[CommitId]) -> BTreeSet<(SuccessionId, Tid)> {
+        commits.iter().filter_map(|c| self.commits.get(c)).flat_map(|v| v.iter()).flat_map(|&s| self.answers(s)).collect()
+    }
+    /// Those of words `s`.
+    pub fn answers(&self, s: Slot) -> impl Iterator<Item = (SuccessionId, Tid)> + '_ {
+        let it = self.it(s);
+        it.against.iter().flat_map(|a| a.iter()).map(|c| (SuccessionId(c.0), it.on))
     }
 
     /// Words `s` came or went: what came in time against those they speak against may be in doubt now, or no more.

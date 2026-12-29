@@ -5,8 +5,8 @@
 //! Invariant: what is held of an actor is a function of what was shown of it, and of when each succession came, never of who
 //! showed it: a succession is held once its signatures are its actor's by keys held here, whatever becomes of it (osis-perm).
 //!
-//! Held while a thing here names the actor (`State::syncs_keys`), and what a succession tells while the set it gave is an
-//! end (spec/actors.md §7 Told): `settle` lets go of the rest.
+//! Held while a thing here names the actor (`State::syncs_keys`), and what a succession tells while an end has a
+//! key it gave (spec/actors.md §7 Told): `settle` lets go of the rest.
 
 use crate::engine::facts::{Fact, KeyOf, ValOf};
 use crate::engine::maps::{JMap, JSetMap};
@@ -188,10 +188,12 @@ impl State {
         Some(osis_perm::Succession { id: *id, actor: b.by.actor, ts: b.ts, received: h.received, signed: b.by.keys().to_vec(), gives: (&b.gives).into(), names: b.names.clone(), puts_out: b.puts_out.clone(), inner_author: h.inner_author.clone() })
     }
 
-    /// Whether the set that `s` gave is an end (spec/actors.md §3.1).
-    fn is_end(&self, s: &SuccessionId) -> bool {
-        let Some(f) = self.ix.successions.get(s).map(|h| h.signed.actor()) else { return false };
-        self.perm().keys(&f).actors().ends(&f, true).iter().any(|e| e.0 == *s)
+    /// Whether an end of its actor's keys has a key that `s` gave (spec/actors.md §7 Told).
+    fn is_in_use(&self, s: &SuccessionId) -> bool {
+        let Some(h) = self.ix.successions.get(s) else { return false };
+        let f = h.signed.actor();
+        let gave: BTreeSet<ActorKeyId> = h.signed.body.gives.keys().into_iter().map(ActorKey::id).collect();
+        self.perm().keys(&f).actors().ends(&f, true).iter().any(|(_, k)| k.admin.iter().chain([&k.write, &k.read]).any(|k| gave.contains(k)))
     }
 
     /// Whether a record is held.
@@ -212,7 +214,7 @@ impl State {
                 let f = s.actor();
                 self.actor(&f).is_some() && names(s).all(|n| *n == SuccessionId::first(&f) || self.ix.successions.contains_key(n)) && !crate::apply::drifts(self, s.body.ts)
             }
-            Record::Told(s, _) => self.is_end(s),
+            Record::Told(s, _) => self.is_in_use(s),
         }
     }
 

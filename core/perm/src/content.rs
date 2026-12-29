@@ -486,8 +486,14 @@ impl<S: Store> Facts<S> {
         for ((f, k), after) in &ch.signed {
             out.extend(self.store.signed(f, k, *after, u64::MAX));
         }
-        for (f, k, after, by) in &ch.dated {
-            out.extend(self.store.signed(f, k, *after, *by));
+        for (f, k, after, by, on) in &ch.dated {
+            match on {
+                None => out.extend(self.store.signed(f, k, *after, *by)),
+                Some(t) => {
+                    let of = |x: Fact| x.signed.contains(k) && (x.signed.len() > 1 || x.received > *after && x.received <= *by);
+                    out.extend(self.store.through(&(*f, *t), Bound::Unbounded, Bound::Unbounded).into_iter().filter(|id| self.store.get(id).is_some_and(of)));
+                }
+            }
         }
         out
     }
@@ -506,5 +512,5 @@ pub(super) struct Taken {
     /// with the commits concerned.
     pub snapshots: Vec<(CommitId, Vec<CommitId>)>,
     /// The successions that words taken or forgotten speak against.
-    pub answers: BTreeSet<osis_base::SuccessionId>,
+    pub answers: BTreeSet<(osis_base::SuccessionId, osis_base::Tid)>,
 }

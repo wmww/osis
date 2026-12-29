@@ -211,7 +211,6 @@ fn lower_successions_by_replaced_keys_make_nobody_write() {
 }
 
 #[test]
-#[ignore = "fault: each whole succession by a revoked admin makes a vouch on every thing the actor wrote (spec/actors.md §5.4)"]
 fn whole_successions_by_replaced_keys_make_nobody_write() {
     make_nobody_write(Admin, true);
 }

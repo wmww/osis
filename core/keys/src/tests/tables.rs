@@ -459,12 +459,12 @@ fn what_makes_an_actors_keys_due() {
 // where there are several, else of the lower ones of one
 #[test]
 fn which_successions_are_to_be_made() {
-    use crate::{End, Maker, Succeed, hands_over, successions};
-    const IN: Maker = Maker::In { mine: false };
-    const MINE: Maker = Maker::In { mine: true };
-    const OUT: Maker = Maker::Out { mine: false };
+    use crate::{End, SetAuthor, Succeed, hands_over, successions};
+    const IN: SetAuthor = SetAuthor::In { mine: false };
+    const MINE: SetAuthor = SetAuthor::In { mine: true };
+    const OUT: SetAuthor = SetAuthor::Out { mine: false };
     // set n of whole set w, keys 10n+1 (of w), 10n+2, 10n+3; later by number
-    let end = |n: u8, w: u8, maker, whole_maker| End { set: succ(n), whole: succ(w), keys: [aid(10 * w + 1), aid(10 * n + 2), aid(10 * n + 3)], own: n == 1, maker, whole_maker, made: Ts::from_u64(u64::from(n)).unwrap(), whole_made: Ts::from_u64(u64::from(w)).unwrap() };
+    let end = |n: u8, w: u8, author, whole_author| End { set: succ(n), whole: succ(w), keys: [aid(10 * w + 1), aid(10 * n + 2), aid(10 * n + 3)], own: n == 1, author, whole_author, made: Ts::from_u64(u64::from(n)).unwrap(), whole_made: Ts::from_u64(u64::from(w)).unwrap() };
     let whole = |n: u8, m| end(n, n, m, m);
     let sets = |l: &[u8]| l.iter().map(|n| succ(*n)).collect::<BTreeSet<_>>();
     let one = |level, names: &[u8], puts: &[u8], by: &[u8], again: Option<u8>| Succeed { level, names: sets(names), puts_out: sets(puts), by: aids(by), again: again.map(aid) };
@@ -492,7 +492,7 @@ fn which_successions_are_to_be_made() {
         let (due, held) = (aids(due), held.map(aids));
         assert_eq!(successions(&ends, role, |k| due.contains(k), |k| held.as_ref().is_none_or(|h| h.contains(k))), want, "{name}");
     }
-    let left = Maker::Out { mine: true };
+    let left = SetAuthor::Out { mine: true };
     let to = |ends: &[End]| hands_over(ends, |_| true).map(|h| (h.0, h.2));
     assert_eq!(to(&[whole(1, left), whole(2, IN)]), Some((succ(1), succ(2))));
     assert_eq!(to(&[whole(1, left), whole(2, IN), whole(3, IN)]), None, "which is not known");

@@ -143,7 +143,7 @@ impl Net {
     fn out(&self, p: Tid) -> Set {
         let m = self.model(p);
         let l = self.levels(p, &m);
-        self.n[&p].v.held.keys().copied().filter(|&i| self.w.on(i).is_none() && (self.known_in(p, i, &m, &l) == Some(false) || self.rec[i].inner.is_none() && !self.w.to.contains_key(&i) && Net::behind(self.w.commits[i].author).is_some_and(|a| l.contains_key(&a)))).collect()
+        self.n[&p].v.held.keys().copied().filter(|&i| self.w.on(i).is_none() && (self.known_in(p, i, &m, &l) == Some(false) || self.rec[i].inner.is_none() && !self.w.to.contains_key(&i) && Net::behind(self.w.commits[i].author).is_some_and(|a| self.n[&p].scope.contains(&a)))).collect()
     }
 
     /// Whether who wrote c is in; none: P is not behind its author.
@@ -385,6 +385,11 @@ impl Net {
         out
     }
 
+    /// Whether actor `g` is left out: one of its keys, of whatever level, leads back to one of `old`.
+    fn leads_to(&self, p: Tid, m: &Model, g: Tid, old: &BTreeSet<KeyId>) -> bool {
+        g >= 20 && [Admin, Write].iter().flat_map(|&l| self.current(m, g, l)).any(|b| !self.leads(p, b).is_disjoint(old))
+    }
+
     /// Replaces keys of `f` where they are due, or `at_once`; whether it did.
     fn replace(&mut self, p: Tid, i: usize) -> bool {
         let (f, a) = (F[i], A[i]);
@@ -460,9 +465,8 @@ impl Net {
             for (l, key) in [(Admin, new.0), (Write, Some(new.1))] {
                 let Some(key) = key else { continue };
                 for (&g, _) in roles.iter().filter(|x| *x.1 >= l) {
-                    // (left out: one whose keys lead back to what goes)
                     let by = self.current(&m, g, l);
-                    if by.iter().any(|&b| g >= 20 && !self.leads(p, b).is_disjoint(&gone)) { continue }
+                    if self.leads_to(p, &m, g, &gone) { continue }
                     seals.extend(by.iter().take(1).map(|&by| Seal { key, to: g, by, level: l }));
                 }
             }
@@ -483,7 +487,7 @@ impl Net {
                 let there = self.sealed(p, key);
                 for (&g, _) in roles.iter().filter(|x| *x.1 >= l) {
                     let by = self.current(&m, g, l);
-                    if there.iter().any(|s| s.to == g && by.contains(&s.by)) || by.iter().any(|&b| g >= 20 && self.leads(p, b).contains(&key)) { continue }
+                    if there.iter().any(|s| s.to == g && by.contains(&s.by)) || self.leads_to(p, &m, g, &t.1 .0.into_iter().chain([t.1 .1]).collect()) { continue }
                     seals.extend(by.iter().take(1).map(|&by| Seal { key, to: g, by, level: l }));
                 }
             }
@@ -628,6 +632,21 @@ fn none_is_handed_over_within_one_whole_set() {
     };
     assert!(run(HOW).is_ok());
     assert!(run(How { bases: false, ..HOW }).is_err());
+}
+
+/// Two admins revoke each other, and of two more each heard another first, so it is on that one's side. One of them replaces the keys for a
+/// reason of its own: each then finds the last ones sealed to somebody who is out for it.
+#[test]
+#[ignore = "fault: they replace each other's keys without end (issues/simplify-successions.md)"]
+fn two_sides_of_a_fork_come_to_rest() {
+    let mut s = behind(&[(2, Admin), (3, Admin), (4, Admin), (5, Write)], HOW);
+    for (p, q) in [(1, 2), (2, 1)] { assert!(s.grant(p, A[0], q, Role::None)); s.alone(p).unwrap(); }
+    s.sync(3, 1);
+    s.sync(4, 2);
+    s.sync(3, 2);
+    assert!(s.grant(3, A[0], 5, Role::None));
+    let r = s.settle(&[3, 4], &mut Rng::thread(1, 1));
+    assert!(r.is_ok(), "{r:?}\n{}", s.log.join("\n"));
 }
 
 #[derive(Default, Debug)]

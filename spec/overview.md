@@ -115,7 +115,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Grant write**: a write granting, changing or revoking a grant (spec/permissions.md §2.1), of three kinds: **explicit**, **self-revoke**, **may-grant grant** (spec/permissions.md §2.3).
 - **Act**: what a grant write gives, or what it takes (spec/validity.md §1.1).
 - **List** of a lowering: the commits its writer had received that rest on the grants it lowers (spec/validity.md §1.7).
-- **Lowering**: a grant write with a list, no self-revoke, that leaves less than admin (spec/validity.md §1.1).
+- **Lowering**: a grant write with a list that leaves less than admin with may-grant, or is a self-revoke (spec/validity.md §1.1).
 - **May-grant**: a grant's flag letting whoever has write behind its actor, or the actor itself, add actors up to its role (spec/permissions.md §2.2).
 - **Mint admin**: the admin a thing's creation record names. Its grant is the **record grant** (spec/permissions.md §1.3).
 - **Own cover**: a snapshot a lowering's writer makes so its list can name commits it forgot (spec/validity.md §1.7).

@@ -109,7 +109,11 @@ impl Engine {
         self.grant_signed_then(Some(l), target, joiner, &grant, History::All, move |tx| {
             // a commit of its own: each write takes one grant's word
             if single_use {
-                lower_in(tx, Some(l), target, &Lowering { actor: l, new: None, retain: Some(false) }, &[], None, None)?;
+                let perm = tx.core.perm().on(&target);
+                let mut list = perm.resting(&l, &target);
+                let out = perm.unlisted(&list, &(l, target));
+                list.retain(|c| !out.contains(c));
+                lower_in(tx, Some(l), target, &Lowering { actor: l, new: None, retain: Some(false) }, &[], Some(osis_perm::CommitList::new(list)), None)?;
             }
             hold_from(tx, held_from, target).map(drop)
         })

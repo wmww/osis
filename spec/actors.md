@@ -124,7 +124,7 @@ Commits that it has the same to say of go in one vouch. It speaks as an actor wh
   - its **causes**: the role commits on A that made it due, whole.
 
   It is sealed under the newest read key of A that its author held from before the causes, and where there is no cause under A's newest read key. Whoever is behind F takes both from it as if they had come on A.
-  - Whoever syncs F's key unit holds it with the succession while the set this one gives is an end (§3.1), and asks for it where it got the succession alone. After that nobody holds it: those behind F have it by A's own commits, and keep who made the succession. So one who syncs F alone sees how large what each current set was told with is, to a power of four.
+  - Whoever syncs F's key unit holds it with the succession while an end (§3.1) has a key this one gave, and asks for it where it got the succession alone. After that nobody holds it: those behind F have it by A's own commits, and keep who made the succession. So one who syncs F alone sees how large what each current set was told with is, to a power of four.
   - A node behind F that lacks it does not take who made the succession to be out for that.
   - So a revoker whose succession reached an outsider alone, and who is then lost, leaves the new seeds to those behind. Where two in a row are lost so, one behind F who lacks the read key that the second told under opens no new seed. It holds no key of an end, so it replaces nothing, and waits until somebody behind F, or a store of A, is up. What it writes meanwhile counts by the word it then speaks (§5.5).
 - A node opens what is sealed to it, in a cause too, whether or not the commit it came in pends: opening decides nothing.

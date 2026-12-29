@@ -68,7 +68,7 @@ pub struct SeedTo {
 
 /// Who made a set of F's keys, as a node behind F has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Maker {
+pub enum SetAuthor {
     /// It is the first.
     First,
     In { mine: bool },
@@ -87,8 +87,8 @@ pub struct End {
     pub keys: [ActorKeyId; 3],
     /// Whether the node comes to it.
     pub own: bool,
-    pub maker: Maker,
-    pub whole_maker: Maker,
+    pub author: SetAuthor,
+    pub whole_author: SetAuthor,
     /// When it and its whole one were made.
     pub made: Ts,
     pub whole_made: Ts,
@@ -105,12 +105,12 @@ impl End {
     }
     /// Whether people known to be in made it and the whole one it is of.
     pub fn is_in(&self) -> bool {
-        let is = |m| matches!(m, Maker::First | Maker::In { .. });
-        is(self.maker) && is(self.whole_maker)
+        let is = |m| matches!(m, SetAuthor::First | SetAuthor::In { .. });
+        is(self.author) && is(self.whole_author)
     }
     /// Whether somebody known to be out made one of them.
     pub fn is_out(&self) -> bool {
-        [self.maker, self.whole_maker].iter().any(|m| matches!(m, Maker::Out { .. }))
+        [self.author, self.whole_author].iter().any(|m| matches!(m, SetAuthor::Out { .. }))
     }
 }
 
@@ -152,7 +152,7 @@ pub fn successions(ends: &[End], role: Role, due: impl Fn(&ActorKeyId) -> bool, 
     }
     let mut out = vec![];
     for w in wholes {
-        let of_it: Vec<&End> = held(Role::Write).into_iter().filter(|e| e.whole == w && matches!(e.whole_maker, Maker::First | Maker::In { .. })).collect();
+        let of_it: Vec<&End> = held(Role::Write).into_iter().filter(|e| e.whole == w && matches!(e.whole_author, SetAuthor::First | SetAuthor::In { .. })).collect();
         let is = |l: Role| of_it.iter().any(|e| due(&e.key(l)));
         let last = made_last(&of_it, false);
         if last || is(Role::Write) || is(Role::Read) {
@@ -165,9 +165,9 @@ pub fn successions(ends: &[End], role: Role, due: impl Fn(&ActorKeyId) -> bool, 
 
 /// Whether this node made the latest of several sets by people who are in: of the whole ones that `ends` are of, or of these.
 fn made_last(ends: &[&End], whole: bool) -> bool {
-    let made: BTreeMap<SuccessionId, (Ts, bool)> = ends.iter().filter(|e| if whole { matches!(e.whole_maker, Maker::In { .. }) } else { e.is_in() }).filter_map(|e| {
-        let (m, set, ts) = if whole { (e.whole_maker, e.whole, e.whole_made) } else { (e.maker, e.set, e.made) };
-        if let Maker::In { mine } = m { Some((set, (ts, mine))) } else { None }
+    let made: BTreeMap<SuccessionId, (Ts, bool)> = ends.iter().filter(|e| if whole { matches!(e.whole_author, SetAuthor::In { .. }) } else { e.is_in() }).filter_map(|e| {
+        let (m, set, ts) = if whole { (e.whole_author, e.whole, e.whole_made) } else { (e.author, e.set, e.made) };
+        if let SetAuthor::In { mine } = m { Some((set, (ts, mine))) } else { None }
     }).collect();
     made.len() > 1 && made.iter().max_by_key(|(s, m)| (m.0, **s)).is_some_and(|m| m.1.1)
 }
@@ -175,9 +175,9 @@ fn made_last(ends: &[&End], whole: bool) -> bool {
 /// The set this node made and is to hand over, being out, with its admin key, and to which: the one end of those still in, of another
 /// whole set, as within one that would replace both (spec/actors.md §8).
 pub fn hands_over(ends: &[End], holds: impl Fn(&ActorKeyId) -> bool) -> Option<(SuccessionId, ActorKeyId, SuccessionId)> {
-    let mut rest = ends.iter().filter(|e| e.is_in() && e.maker != Maker::First);
+    let mut rest = ends.iter().filter(|e| e.is_in() && e.author != SetAuthor::First);
     let to = rest.next().filter(|_| rest.next().is_none())?;
-    let from = ends.iter().find(|e| e.maker == Maker::Out { mine: true } && e.whole != to.whole && holds(&e.key(Role::Admin)))?;
+    let from = ends.iter().find(|e| e.author == SetAuthor::Out { mine: true } && e.whole != to.whole && holds(&e.key(Role::Admin)))?;
     Some((from.set, from.key(Role::Admin), to.set))
 }
 
