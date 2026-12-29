@@ -200,7 +200,7 @@ fn what_a_replaced_key_tells_of_seals_replaces_no_keys() {
     assert_eq!(bad, good, "how many honest successions, without a lie and with one");
 }
 
-// spec/actors.md §7, Whoever holds a seed adds the seals: node 1, once an admin of A and revoked, makes a rival of F's keys that gives the honest
+// spec/actors.md §7; whoever holds a seed adds the seals: node 1, once an admin of A and revoked, makes a rival of F's keys that gives the honest
 // ones again, and tells of a cause that nobody ever wrote. Who is let into A after that acts as F all the same
 #[test]
 #[ignore = "a fault: a made up cause told by a replaced key holds back every seal (spec/actors.md §7)"]
