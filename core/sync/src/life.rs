@@ -3,7 +3,7 @@
 //! passes end (`Engine::passes_in_flight`); losses are `leave`'s.
 //!
 //! - **Endings** (spec/links.md §4 Ending revoke, spec/permissions.md §2.5): per link whose seed this node holds (`Engine::held_links`), and per
-//!   grant with may-grant whose holder left where this node is an admin (`Engine::left_open`), whether it ends that now
+//!   grant with may-grant of one who left where this node is an admin (`Engine::left_open`), whether it ends that now
 //!   (`Engine::end_due`: a complete pass of the thing's units after it came to be so); then it does (`Engine::end`). Any such node
 //!   does it: a second one finds the first's lowering and owes nothing.
 //!

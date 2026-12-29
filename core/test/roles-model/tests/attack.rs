@@ -425,5 +425,5 @@ fn named_ahead(speaks: bool) -> bool {
     s.up(&v, j)
 }
 #[test]
-#[ignore = "issues/a-word-said-ahead.md"]
+#[ignore = "issues/simplify-successions.md"]
 fn what_is_named_ahead_falls_with_who_named_it() { assert_eq!([named_ahead(false), named_ahead(true)], [false, false]); }

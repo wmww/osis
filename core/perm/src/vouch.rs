@@ -8,7 +8,7 @@ use crate::look::Look;
 use crate::parts::{Dated, Key, Need, E};
 use crate::perm::Perm;
 use crate::types::{signed_at, Commit, CommitList, Content, Word, WriteId};
-use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid, Ts};
+use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Per commit of a lowering or a succession, what to name against it: commits and successions.
@@ -78,7 +78,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// Whether `d`, of `f`, takes what it does here.
     fn takes_by_date(&self, d: &Dated, f: &ActorId) -> bool {
-        self.look().takes_by_date(&d.by, &Asks { names: &[], on: d.on, role: Role::Admin, class: Class::Asked, author: *f, ts: Ts::ZERO, other: Role::Admin }, d.need)
+        self.look().takes_by_date(&d.by, &Asks { names: &[], on: d.on, role: Role::Admin, class: Class::Asked, author: *f, other: Role::Admin }, d.need)
     }
 
     /// Whether what held commit `c` does on `on` may be taken by the date of its author's succession `s`, by one who trusts

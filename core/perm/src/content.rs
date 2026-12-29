@@ -372,7 +372,7 @@ impl<S: Store> Facts<S> {
         };
         // (whoever speaks for a purge could make any)
         let other = if class == Class::Asked { Role::Admin } else { r };
-        Asks { names, on: d.on, role: r, class, author: d.author, ts: d.ts, other }
+        Asks { names, on: d.on, role: r, class, author: d.author, other }
     }
 
     /// Whether `d` has role `r` where it stands, whoever made it (spec/validity.md §2.1).

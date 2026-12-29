@@ -8,8 +8,8 @@ Whose a commit is comes first, and is spec/actors.md's. This file says what its 
 ## Properties
 - **Determined**: which parts count at a node is a function of the commits it holds, when each came (spec/actors.md §4.2), and its trust set (§5.1). The order they came in is nothing beside that.
 - **One thing alone**: what counts on a thing is judged by the grants on it, among named actors, and by no other thing's. Judging needs no key.
-- **What had been received stands, what nobody had falls**: a lowering of a grant, by its own actor too, takes what was done by the grant and needs more than is left, whatever its date, but for what a valid snapshot carries (§2.4) and what somebody had received by then and says so (§1.7): the lowering's writer, a remaining admin or, for content, a remaining writer. What one who was no admin gave others stays when it leaves.
-- **No date decides between admins**: where revokes take away each other's ground, in a loop of any length, that is a fork (§5), and it is shown. Where none does, there is no fork.
+- **What had been received stands, what nobody had falls**: a lowering of a grant, by its own actor too, takes what was done by the grant and needs more than is left, whatever its date, but for what a valid snapshot carries (§2.4) and what somebody had received by then and says so (§1.7): the lowering's writer, a remaining admin or, for content, a remaining writer. What one who was no admin gave others stays when it leaves. By another leave, dated back, it can still take away texts of its own dated after that.
+- **No date decides between admins**: where revokes take away each other's ground, in a loop of any length, that is a fork (§5), and it is shown. Where none does, there is no fork. One who left as an admin can leave such a fork by a second leave, for who hears both at once, until an admin revokes that actor anew.
 - **A revoked party gains nothing**: at a node where its revoke stands, whatever it makes up by the grant it lost changes no reading, however many revoked parties work together. That holds after any later batch (§5.1) too, while a standing revoke still takes it down. All it can do is leave a fork open. Beside a user's choice that cannot defend itself (§1.5) this holds of the reading at that point alone.
 - **A side is local**: a node's side in a fork changes nothing at another node, and nothing on another thing but through the keys of actors behind which the forked thing is.
 
@@ -48,7 +48,7 @@ A giving below admin has two **ways** to stand, as an admin's and as a **may-gra
 - **Strikes** the act, since that was given:
   - an earlier taking on the grant whose own value is less than the need;
   - a later lowering on the grant that leaves less than the need, or for a self-revoke any, unless a word for the act against it stands (§1.7).
-- **A self-revoke** strikes what its author did as far as the grant it lowers still gave the role for that: admin for any act, word or purge request, else what the content needs. So one who was no admin leaves all standing that it gave others, or gives, whatever the dates. Two self-revokes of one grant with equal lists do not strike each other.
+- **A self-revoke** strikes what its author did as far as the grant it lowers still gave the role for that: admin for any act, word or purge request, else what the content needs. So one who was no admin leaves all standing that it gave others, or gives, whatever the dates (spec/permissions.md §2.5 closes that). Another self-revoke of its grant is an act as any: one strikes the other only as far as the grant gave admin, and with equal lists not at all. So two of one who was no admin both stand, and content counts where each names it.
 - A part that could not have applied (§1.9) is read as not held. So is each of a commit that writes one grant twice.
 
 ### 1.5 Loops
@@ -94,7 +94,7 @@ What a lowering's list holds:
 - **Received**: A decrypted the commit's header and verified its signatures, whether or not it holds or applies its deltas. Relaying is not receiving. A commit forgotten at A (spec/history.md §12) is not received, nor is an ephemeral one that A forgot or has restarted since (spec/sync-compaction.md §2).
   - It names also each succession of that actor that A had received by then and goes by, so that this goes on taking what it does by its date (spec/actors.md §4.2).
 - The list MUST NOT hold a commit A had not received by then.
-- **A commit with a list** makes lowerings alone, or is a vouch. A grant or raise goes in a commit of its own, and no other commit carries a list. This is the writer's rule: a receiver refuses only the lists that spec/commits.md §4 Header faults does.
+- **A commit with a list** makes lowerings alone, or is a vouch. A grant or raise goes in a commit of its own, and carries a list only where it closes (spec/permissions.md §2.5). No other commit does. This is the writer's rule: a receiver refuses only the lists that spec/commits.md §4 Header faults does.
 - **Own cover**: a commit A no longer holds cannot be listed. So before a lowering of another's grant, A writes a snapshot of each aspect in whose state a live write of a commit it would list stands only through a cover, as A forgot the commit or never received it. The snapshot is of A's whole state, marked as its **own cover** (spec/wire.md §4 field 12, bit 0), stamped before the lowering and named by its list. An aspect A may not snapshot gets none.
 - **Bound**: where the list would pass `MAX_LIST_BYTES`, A leaves out as few as fit: first the content commits it received last, then the purge requests it received last. Its own vouches name these instead (§1.8), one for as many as fit. A list over the bound without them is refused.
 

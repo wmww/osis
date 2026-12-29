@@ -8,7 +8,7 @@
 - **Two questions**: whose commit it is goes by the keys that signed it (§4); what its author may do goes by the grants on the thing written (spec/validity.md). A succession changes nothing in the second, a grant nothing in the first but who may speak a word (§5) and what a date takes (§4.2).
 - **Had in time stays**: replacing an actor's keys hides nothing for which somebody has spoken who is still in, or has the role for it on the thing written; nor, until an answer is given there (§5.3), at a node that had it in time.
 - **One out takes nobody along**: at a node that had read a thing, whoever is revoked there, has left, or was left less than what it takes to do the like, takes from nobody what they had of it by replacing keys of its own or by leaving, whatever date it writes, but where the revoke itself rests on what that takes. Then it is a fork, and the node stays on the side it was on.
-- **Replaced keys give nothing**: at a node that goes by a succession, nothing made up by the keys it replaced is authored, but by a word: who has the role for it on the thing written can lend the actor's name to what is dated before the succession, and an admin of that thing to anything; on a side of a fork, or, where write keys alone went, once a whole succession comes whose author had not heard. All else they can do is leave a fork of the actor's keys (§3.3), or one of a thing at a node they reached first.
+- **Replaced keys give nothing**: at a node that goes by a succession, nothing made up by the keys it replaced is authored, but by a word of one with the role for it on the thing written, on a side of a fork, or, where write keys alone went, once a whole succession comes whose author had not heard. So who holds one and somebody who may write a thing can have a text stand there as the actor's, whatever its date, and with an admin of it a grant. That gives nobody more than the helper has, falls when the helper is revoked by a list that does not name it, and those behind the actor see that who wrote it is out. All else they can do is leave a fork of the actor's keys (§3.3), or one of a thing at a node they reached first.
 - **Nothing behind, nothing replaced**: nobody takes anything from anybody by replacing the keys of a node's own actor or a link's, whoever holds them.
 - **Honest successions settle**: where those left behind an actor hold the keys that successions made apart gave, the next one ends the fork at every node, with no user.
 - **Determined**: which commits are authored at a node is a function of the commits it holds, when each came, and its trust set (§3.2).
@@ -85,7 +85,7 @@ A **word** is what a role commit W on T says for a commit c on T, against a lowe
 - **Against a lowering**: spec/validity.md §1.7.
 - **Against a succession of F**, for a commit c of F, at level l, where W is itself authored at l, and
   - W is by F too; or
-  - W's author had the role l on T just before W, by a grant that stands, and no lowering since struck that, but one against which a word for c stands. For a grant write, a vouch, a purge, and whatever is not dated before S the role is admin, whatever l is.
+  - W's author had the role l on T just before W, by a grant that stands, and no lowering since struck that, but one against which a word for c stands. For a grant write, a vouch or a purge the role is admin, whatever l is.
 - **No word holds itself up**: what stands by words is the least set for which these rules hold.
 
 ### 5.3 Answers

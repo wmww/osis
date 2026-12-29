@@ -8,6 +8,7 @@
 - **Same thing, other cost**: sharing a thing, changing its admins, or whether its key is derived or sealed never changes its identity, how it behaves or what is allowed on it, only what it costs.
 - **No combining**: roles held by different actors never combine into a role neither holds alone. A commit is one actor's.
 - **No taking back**: a party that held a key keeps everything it opens and may hand it on; a revoke re-encrypts no content.
+- **Who left lets nobody in once an admin heard**: who had a grant with may-grant, as whoever has the text of a used link, can let others in, up to its role, by grants dated before its leave, until an admin's node has heard of that and closed it (§2.5).
 - **Who sees the grants**: the grants of a thing, and the lists and words on it, are seen by those with a role on it, sync included, and by nobody else. They name actors, and show nothing of who acts as these (spec/actors.md, Opaque). No grants say what an actor has roles on.
 
 ## 1. Roles
@@ -63,3 +64,9 @@ What a grant write needs, and what it can do, goes by its kind.
 ### 2.4 Granting (the writer's checks)
 - **To an actor**: only where the node holds its key unit (spec/actors.md §1), and goes by a current key of it.
 - The grantee learns of a grant only from what it syncs, or by being told the target's locator (spec/links.md §5).
+
+### 2.5 Closing (the writer's rule)
+Where an actor that had a grant with may-grant left, by a self-revoke with no lowering by an admin since, and may let nobody in now, a node that acts as an admin of the thing **closes** that grant: by an explicit write, with its list, that leaves the actor what it has now, nothing or the role it was given again. So whom that actor let in, and the list does not name, falls (spec/validity.md §1.4), dated back or not.
+- **When**: unasked, after a complete pass of the thing's units (spec/sync-status.md §1) begun once it came to be so. An admin that lets the actor in again closes it by that write.
+- What another admin had in time it vouches for as at any lowering (spec/validity.md §1.8). Two who close apart are no fork.
+- A link whose seed the node holds ends as spec/links.md §4 says.

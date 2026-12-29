@@ -234,9 +234,9 @@ impl Item {
     /// What a word for its acts is asked for.
     pub fn asks(&self) -> Asks<'_> {
         if self.dated.is_some() {
-            return Asks { names: std::slice::from_ref(&self.key.commit), on: self.on, role: Role::Admin, class: Class::Asked, author: self.author, ts: self.key.ts, other: Role::Admin };
+            return Asks { names: std::slice::from_ref(&self.key.commit), on: self.on, role: Role::Admin, class: Class::Asked, author: self.author, other: Role::Admin };
         }
-        Asks { names: std::slice::from_ref(&self.id.0), on: self.on, role: Role::Admin, class: if self.idle() { Class::Listed } else { Class::Asked }, author: self.author, ts: self.key.ts, other: Role::Admin }
+        Asks { names: std::slice::from_ref(&self.id.0), on: self.on, role: Role::Admin, class: if self.idle() { Class::Listed } else { Class::Asked }, author: self.author, other: Role::Admin }
     }
     /// Who asks what a grant gives, for a self-revoke of it.
     pub fn who(&self) -> Who<'_> {

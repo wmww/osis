@@ -58,7 +58,6 @@ fn ahead_of_time(role: Role, date: u64) -> (bool, Option<Content>) {
 }
 
 #[test]
-#[ignore = "a fault: a writer that had text of an honest clock that is ahead may say no word for it (spec/actors.md §5.2)"]
 fn a_clock_that_is_ahead_loses_nothing() {
     let all = [(Role::Write, 7), (Role::Admin, 12), (Role::Write, 12)].map(|(r, d)| (r, d, ahead_of_time(r, d)));
     assert!(all.iter().all(|x| x.2 == (true, Some(Content::Valid))), "Zed's role, the date, whether it says so and what it reads: {all:?}");

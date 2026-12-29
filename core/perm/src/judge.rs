@@ -13,7 +13,7 @@
 use crate::parts::{giving, slot, taking, Act, Dated, Ground, Item, Key, Need, Parts, Slot, Who, E, END, FIRST, RECORD};
 use osis_base::flat::{Map, Set, SetMap};
 use crate::auth::{Auth, Says};
-use osis_base::{ActorId, CommitId, Role, SuccessionId, Tid, Ts};
+use osis_base::{ActorId, CommitId, Role, SuccessionId, Tid};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -185,9 +185,8 @@ pub(super) struct Asks<'a> {
     pub on: Tid,
     pub role: Role,
     pub class: Class,
-    /// Whose it is and its date, for a word against a succession.
+    /// Whose it is, for a word against a succession.
     pub author: ActorId,
-    pub ts: Ts,
     /// With what role on its thing another actor may speak for it against one.
     pub other: Role,
 }
@@ -420,8 +419,8 @@ impl Reading {
             return vec![];
         }
         let x = it.asks();
-        let words = it.auth(l).asks().into_iter().flat_map(|c| self.spoken_of(p, &c, &x).map(|v| (c, v)).collect::<Vec<_>>());
-        words.filter(|(c, v)| self.own_word(p, &s.may(), *v, c, &x, l, need)).flat_map(|(_, v)| if p.it(v).author == x.author { vec![Node::Own(v, l, need)] } else { vec![Node::Word(v, w)] }).collect()
+        let words = it.auth(l).asks().into_iter().flat_map(|c| self.spoken_of(p, &c, &x).collect::<Vec<_>>());
+        words.filter(|&v| self.own_word(p, &s.may(), v, &x, l, need)).flat_map(|v| if p.it(v).author == x.author { vec![Node::Own(v, l, need)] } else { vec![Node::Word(v, w)] }).collect()
     }
 
     /// The words by which answer `a` may stand.
@@ -660,18 +659,13 @@ impl Reading {
         of.into_iter().inspect(|_| crate::count::walked(1)).filter(move |&w| p.it(w).on == on)
     }
 
-    /// Whether word `w` against succession `c` stands for `x` at level `l` (spec/actors.md §5.2).
-    ///
-    /// Invariant (security): whoever writes a thing, the public maybe, lends an actor's name to nothing made up by replaced keys after they
-    /// were: that takes an admin, who may let in anybody as it is.
+    /// Whether word `w` against a succession stands for `x` at level `l` (spec/actors.md §5.2).
     /// `need`: by what a succession's date takes that, and so its author's own word for it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn own_word(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, c: &SuccessionId, x: &Asks<'_>, l: Role, need: Need) -> bool {
+    pub fn own_word(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, x: &Asks<'_>, l: Role, need: Need) -> bool {
         if p.it(w).author == x.author {
             return self.mine(p, s, w, l, need);
         }
-        let before = p.actors.succession(c).is_some_and(|s| x.ts < s.ts);
-        self.keeps(p, s, w, &Asks { role: if before { x.other.max(l) } else { Role::Admin }, class: if x.class == Class::Listed { Class::Asked } else { x.class }, ..*x })
+        self.keeps(p, s, w, &Asks { role: x.other.max(l), class: if x.class == Class::Listed { Class::Asked } else { x.class }, ..*x })
     }
 
     /// Whether held part `w` is its author's at level `l` (spec/actors.md §4.2), a succession's date taking it by `need`.
@@ -1331,7 +1325,7 @@ struct Asking<'a, 'b, S: Hears + ?Sized> {
 
 impl<S: Hears + ?Sized> Says for Asking<'_, '_, S> {
     fn word(&mut self, c: &SuccessionId) -> bool {
-        self.r.spoken_of(self.p, c, self.x).any(|w| self.r.own_word(self.p, self.s, w, c, self.x, self.l, self.need))
+        self.r.spoken_of(self.p, c, self.x).any(|w| self.r.own_word(self.p, self.s, w, self.x, self.l, self.need))
     }
     fn takes(&mut self, c: &SuccessionId) -> bool {
         self.r.takes_by_date(self.p, self.s, &self.x.author, Dated { by: *c, on: self.x.on, need: self.need })

@@ -1,24 +1,30 @@
-# Simplify actor successions and clear opaque-actors blockers
-> Summary: Cut avoidable complexity from succession rules (lower vs read-only rotation, rival vouches, arrival-time persistence, outsider fetches of `told`) and clear the remaining bugs on this branch.
-> Priority: normal
-> Tags: perm, keys, engine, sync, security, spec
+# What is open of successions, words and leaves
+> Summary: What of the rules of spec/actors.md and spec/validity.md is built, and what is open, each with its test: things named before anybody saw them, an honest end of an actor's keys left open beside a made-up fork, and two rules thought out for these that are not built.
+> Priority: critical
+> Tags: perm, keys, engine, security, spec, tess-call
 
-The succession and authorship rules in `spec/actors.md` are where almost every subtle bug on `plumb-opaque-actors` lives. Simplifying those rules before building further is cheaper and safer than patching around them.
+An actor's keys are replaced by **successions**; a commit by a replaced key counts where a node had it in time or a **word** speaks for it; who leaves a thing signs a lowering of its own grant, with a list. Rules: spec/actors.md §2 to §5 and §8, spec/validity.md §1. Why they are so: notes/studies/succession-rules.md. The model: core/test/roles-model.
 
-The rules are in spec/actors.md §2 to §5 and §8, spec/validity.md and spec/permissions.md §2.3; why they are so: notes/studies/succession-rules.md; the model: core/test/roles-model.
+## Built
+All of spec/actors.md, spec/validity.md and spec/permissions.md, the closing of what one who left may let in by (spec/permissions.md §2.5) among it.
 
-## What is left
-1. **An unsettled fork of n ends** that came in one batch costs n², made by whoever holds a replaced key: 10.8 s in a debug build for 1,000, 0.04 s for 100. It is `Actors::renew`: `Unit::moved_since` asks each of n keys at each of n ends (`Form::asked`), and `Auth` holds n answers for each key. Direction: share the list of what replaced the set the keys came of, less each key's own ends, and compare that once. Then `counts` at 1,000 of each shape, that one among them.
-2. **Two controls that show nothing**: core/perm's `honest::controls` reads the same with `sides` or `least` of `Rules` off, as its crowds seldom go on beside an open fork of grants, and count no words. What fails without them is `settle::two_sides_of_a_fork_come_to_rest` (roles-model) and `attack::a_readers_new_keys_cost_the_others_little` (engine). `live` at full size was not run since.
-3. **What goes of `told`** is not looked at again.
-4. **Lost with who left**: an admin revokes all others, replaces the keys of the thing's actor and leaves, by a list that does not name that revoke (another node of the same actor may do so). The others are back, and nobody in holds the key of an end: 3 of 20,000 honest runs. And where who made the latest rival is gone for good, the others wait for it until a key is due otherwise.
-5. The spec's three files are to be cut further where a sentence repeats a rule. Many references in code and notes are to sections of spec/actors.md since renumbered: which it picks is §3.2, forks of keys §3.3, hidden role commits §5.4, words written unasked §5.5.
-6. notes/actors.md, vouches.md, perm.md, forks.md and engine-roles.md describe the rules before. Then the issues below go, those solved.
+## Open
+1. **Named ahead** (critical). Mallory, still in, signs something and shows nobody, and has a word or a list say its name. Once Mallory is out it shows the thing, and that stands everywhere, with no fork: a grant of admin to itself among others. The word is asked whether it is its author's and whether a lowering struck it, but what it names is not asked about what took its author since.
+   - engine `attack_fourth::a_word_said_ahead_lets_nobody_back_in`
+   - osis-perm `attack_fourth`: `a_grant_named_ahead_falls_with_the_keys_of_who_named_it`, `what_nobody_had_falls_though_it_was_named_ahead` (content, on main too), `new_keys_named_ahead_take_nobody_along`
+   - the smallest story: roles-model `attack.rs`, `what_is_named_ahead_falls_with_who_named_it`
+2. **An honest end left open.** Beside a fork behind an actor that a revoked admin made up, "due but not surely" (spec/actors.md §8, Tended) leaves an honest end of the actor's keys, sealed to that one, unreplaced for good. engine `attack_third::an_end_open_to_one_revoked_is_replaced_beside_a_fork`.
+3. **Lost with who left**: an admin revokes all others, replaces the keys of the thing's actor and leaves by a list that does not name that revoke. The others are back, and nobody in holds the key of an end: 3 of 20,000 honest runs. Where who made the latest rival is gone for good, the others wait for it until a key is due otherwise.
+4. **Two controls that show nothing**: osis-perm's `honest::controls` reads the same with `sides` or `least` of `Rules` off. `live` at full size was not run on these rules.
+5. **Cost**: a commit by each of n keys, where the keys' line and an open fork of them are both long, still costs n² small steps to judge (`counts::many_successions_cost_what_they_weigh` says which). Opening them costs n log n.
+6. Notes that describe rules before these: notes/actors.md, vouches.md, perm.md, forks.md, engine-roles.md, opaque-for-tess.md. Some references to spec/actors.md name sections since renumbered.
 
-## Beside it
-- **Bound what outsiders hold of `told`.** They cannot open it, but where a revoker reaches an outsider alone and is then lost, that copy is all by which those behind the actor get the new keys. So whoever follows the actor keeps it for the sets that are current, and drops it once they are replaced, in place of one for every succession ever (issues/actor-aspects-grow.md). Built with issues/actors-not-things.md.
+## Thought out, not built
+**For 1, one rule for words and lists** (not built, not modelled): *what stands by a word or a list is asked all that who said it is asked since*: every succession that replaced the keys it is signed with, and every lowering of its grant, whoever said it. It has to have been had in time, or be spoken for, against each.
+- In its plain form every text once spoken for needs a word again at each later replacement: with n such texts on a thing, 34 n bytes each time. So a word for a word W has to speak for all that W names, but for what it lists as not held; not held means never received, not compacted away.
+- A node behind the actor sees who wrote W, and while that one is in need except nothing: else the text of a phone that is away is lost.
+- Unanswered: whether content can go by the same rule (less is asked for it now, spec/validity.md §1.7), and the cost over many replacements.
 
-## Existing blockers to clear alongside this
-- Critical date holes (also on `main`): issues/who-left-revokes-dated-before-its-leave.md.
-- Newcomer safety: issues/a-revoked-founder-speaks-to-who-comes-after.md, issues/a-thing-counts-as-read-too-early.md.
-- Blind-store room during a key fork: issues/a-rival-of-keys-lives-on-at-a-store.md (quota per key set, choice 4 beside 1).
+**For 2, another side's succession** (in the model as `View::aside`, `How::left`; not built elsewhere): behind F, a succession is another side's where who made it is out, but not surely; or is in, and a held cause of it does not stand, but has not surely fallen; or was made through an actor whose keys come of such a one. It is read as absent, and one gone by before is none.
+- **It never rests** in 1 of 240 honest runs with two things behind each other's actors; today's rule does in all of them. To see it: in core/test/roles-model, `STORY=1 ONLY="another side's are passed over" RUNS=240`, ignored test `honest_people_come_to_one_reading`. Two admins of A revoke each other apart, and each replaces the keys of A's actor F and of B's actor G. Ben, who writes B, hears both at once. To him both sides are another's, so F's first keys, long replaced, are its end again; he seals G's new key to them, which makes it due, and it is replaced without end.
+- **The correction, untested**: a succession is another side's only to a node that has a side of its own in that fork, trusting one of the takings that make it. One with none goes by F's keys as an outsider does, and makes no succession of F until it has a side. To be tried first: Ben alone online for long; Ben hearing one side and then the other; two such forks at once with a side in one; and who then closes the end of 2.

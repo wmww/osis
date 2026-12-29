@@ -518,36 +518,32 @@ fn a_word_for_nothing_silences_nobody_who_had_it() {
     assert_eq!(owed(&p, ANN, 10, 30, &[9], false), BTreeMap::from([(cid(10), BTreeSet::from([cid(9)]))]));
 }
 
-// spec/actors.md §5.2: F's keys are replaced and all have heard. Somebody signs a text as F by the old key, dated today, and one who only writes T by a
-// grant of its own (Zed, or the public, as whom anybody signs) says a word for it. It is not F's. An admin of T can lend that name, as it may let in anybody
+// spec/actors.md Properties, Replaced keys give nothing: F's keys are replaced and all have heard. Somebody signs as F by the old key, and one with a role on T
+// of its own (Zed, or the public, as whom anybody signs) says a word for it: it stands as F's, whatever its date, as an honest text does whose
+// writer's clock is ahead. It gives nobody more than the helper has, and falls when that one is revoked by a list that does not name the word
 #[test]
-fn a_writers_word_makes_nobody_elses_text_an_actors() {
-    let mut out = vec![];
+fn who_has_the_role_can_lend_an_actors_name() {
     for public in [false, true] {
-        let mut p = with(Role::Write, Role::Write);
-        let who = if public { roles_model::model::PUBLIC } else { ZED };
+        let mut p = with(Role::Admin, Role::Write);
+        let (who, k) = if public { (roles_model::model::PUBLIC, 99) } else { (ZED, 30) };
         if public {
-            let k = Keys::one(key(99));
-            p.sync(&Moves { actors: &[(ActorId::PUBLIC, Some(k))], ..Moves::default() }, &BTreeMap::new());
+            p.sync(&Moves { actors: &[(ActorId::PUBLIC, Some(Keys::one(key(99))))], ..Moves::default() }, &BTreeMap::new());
             give(&mut p, &[grant(by(3, ANN, 10, 3, 3), T, who, Some(Role::Write), None)], &[]);
         }
         give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
-        give(&mut p, &[text(by(12, F, 20, 30, 30))], &[]);
-        assert_eq!(reads(&p, 12), Some(Content::Hidden), "control");
-        let mut w = word(by(13, who, 30, 31, 31), &[12], &[10]);
-        if public {
-            w.signed = vec![key(99)];
-        }
-        give(&mut p, &[w], &[]);
-        out.push((public, reads(&p, 12)));
+        give(&mut p, &[text(by(12, F, 20, 30, 30)), grant(by(14, F, 20, 30, 30), T, BEN, Some(Role::Read), None)], &[]);
+        assert_eq!((reads(&p, 12), p.applies(&WriteId(cid(14), 0))), (Some(Content::Hidden), Some(false)), "control");
+        give(&mut p, &[word(by(13, who, k, 31, 31), &[12, 14], &[10])], &[]);
+        assert_eq!((reads(&p, 12), p.applies(&WriteId(cid(14), 0))), (Some(Content::Valid), Some(false)), "a writer's word, the public's: {public}");
+        give(&mut p, &[grant(by(15, ANN, 10, 40, 40), T, who, None, Some(&[]))], &[]);
+        assert_eq!(reads(&p, 12), Some(Content::Hidden), "once the helper is out");
     }
-    assert!(out.iter().all(|x| x.1 == Some(Content::Hidden)), "the word by the public, the text by the old key: {out:?}");
-    for (who, ts, reading) in [(Role::Write, 9, Content::Valid), (Role::Write, 10, Content::Hidden), (Role::Admin, 30, Content::Valid)] {
-        let mut p = with(Role::Write, who);
-        give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
-        give(&mut p, &[text(by(12, F, 20, ts, 30)), word(by(13, ZED, 30, 31, 31), &[12], &[10])], &[]);
-        assert_eq!(reads(&p, 12), Some(reading), "a word by one with {who:?} for what is dated {ts}");
-    }
+    let mut p = with(Role::Admin, Role::Admin);
+    give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
+    give(&mut p, &[grant(by(12, F, 20, 30, 30), T, BEN, Some(Role::Admin), None), word(by(13, ZED, 30, 31, 31), &[12], &[10])], &[]);
+    assert!(is_admin(&p, BEN), "an admin's word");
+    give(&mut p, &[grant(by(14, ANN, 10, 40, 40), T, ZED, None, Some(&[]))], &[]);
+    assert!(!is_admin(&p, BEN), "once that admin is out");
 }
 
 // spec/validity.md §1.4: Zed, who may let others write T, lets Ben in and leaves. A second leave of its own, dated before that and naming a new text,
@@ -568,41 +564,38 @@ fn a_second_leave_dated_back_revives_nobody() {
     }
 }
 
-// The same of a grant, by the word of an admin of T: F, an admin there, whose keys were replaced, is said to have let Ben in, today. Beside it one that
-// is dated before that, which nobody can tell from an honest one
-#[test]
-#[ignore = "a fault: an admin's word makes a grant by replaced keys the actor's, whatever its date (spec/actors.md §5.2)"]
-fn an_admins_word_makes_nobody_elses_grant_an_actors() {
-    let let_in = |date: u64| {
-        let mut p = with(Role::Admin, Role::Admin);
-        give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
-        give(&mut p, &[grant(by(12, F, 20, date, 30), T, BEN, Some(Role::Admin), None)], &[]);
-        assert!(!is_admin(&p, BEN), "control");
-        give(&mut p, &[word(by(13, ZED, 30, 31, 31), &[12], &[10])], &[]);
-        // (and it outlasts who said so, where that one is revoked by an admin that lists the word)
-        let was = is_admin(&p, BEN);
-        give(&mut p, &[grant(by(14, ANN, 10, 40, 40), T, ZED, None, Some(&[13]))], &[]);
-        (was, is_admin(&p, BEN))
-    };
-    assert_eq!(let_in(30), (false, false), "dated after the keys were replaced; dated before, for the record: {:?}", let_in(5));
+/// Zed may let others write T, let Ben in at 5 and left at 10. Olga (actor 5), an admin, had all that. Ann, who had not heard of Ben, closes what Zed may let
+/// in by, at 20, as its node does unasked.
+fn closed(ann_knew: bool) -> Perm {
+    let mut p = node();
+    p.sync(&Moves { actors: &[(act(5), Some(Keys::one(key(50))))], ..Moves::default() }, &BTreeMap::new());
+    let may = |c: Commit, to: u32| Commit { parts: vec![Part { on: tid(T), kind: PartKind::Grant(GrantWrite { actor: act(to), value: Some(Grant { role: Role::Write, may_grant: true, floor: None }), list: None }) }], ..c };
+    give(&mut p, &[grant(by(2, ANN, 10, 2, 2), T, 5, Some(Role::Admin), None), may(by(3, ANN, 10, 3, 3), ZED), grant(by(4, ZED, 30, 5, 5), T, BEN, Some(Role::Write), None)], &[]);
+    assert!(!p.left_open(&act(ZED), &tid(T)), "not while it is in");
+    give(&mut p, &[grant(by(6, ZED, 30, 10, 10), T, ZED, None, Some(&[4]))], &[]);
+    assert!(p.left_open(&act(ZED), &tid(T)));
+    give(&mut p, &[grant(by(7, ANN, 10, 20, 20), T, ZED, None, Some(if ann_knew { &[4, 6] } else { &[6] }))], &[]);
+    p
 }
 
-// spec/validity.md §1.4: Zed may add others up to write, and leaves T. Later it lets Ben in, dated before its leave. (By the words "or gives, whatever
-// the dates" that stands: what ends it is a revoke of Zed, who has no role any more, by an admin)
+// spec/permissions.md §2.5: until it is closed, who left lets others in by what it dates back; from then on by nothing, a second leave that names it
+// included. Whom it let in before that and the closing admin had not heard of stays by the word of an admin who had. Two who close it apart are
+// no fork
 #[test]
-#[ignore = "a fault or a choice: who left goes on letting others in, dated before its leave, until an admin revokes it though it has no role (spec/validity.md §1.4)"]
-fn who_left_lets_nobody_in() {
-    let mut p = with(Role::Write, Role::Write);
-    let may = Grant { may_grant: true, ..Grant::new(Role::Write) };
-    let mut g = grant(by(3, ANN, 10, 3, 3), T, ZED, Some(Role::Write), None);
-    g.parts = vec![Part { on: tid(T), kind: PartKind::Grant(GrantWrite { actor: act(ZED), value: Some(may), list: None }) }];
-    give(&mut p, &[g], &[]);
-    give(&mut p, &[grant(by(4, ZED, 30, 10, 10), T, ZED, None, Some(&[]))], &[]);
-    let has = |p: &Perm| p.gives(&act(BEN), &tid(T), Role::Write, None, osis_perm::Side::Own);
-    give(&mut p, &[grant(by(5, ZED, 30, 11, 20), T, BEN, Some(Role::Write), None)], &[]);
-    let after = has(&p);
-    give(&mut p, &[grant(by(6, ZED, 30, 9, 21), T, BEN, Some(Role::Write), None)], &[]);
-    let before = has(&p);
-    give(&mut p, &[grant(by(7, ANN, 10, 30, 30), T, ZED, None, Some(&[4]))], &[]);
-    assert_eq!((after, before, has(&p)), (false, false, false), "let in after its leave: dated after that, dated before, and once an admin revoked who left");
+fn who_left_lets_nobody_in_once_that_is_closed() {
+    let has = |p: &Perm, a: u32| p.gives(&act(a), &tid(T), Role::Write, None, osis_perm::Side::Own);
+    let late = [grant(by(8, ZED, 30, 6, 30), T, 6, Some(Role::Write), None), grant(by(9, ZED, 30, 7, 30), T, ZED, None, Some(&[8]))];
+    let mut p = closed(true);
+    give(&mut p, &late, &[]);
+    assert_eq!((has(&p, BEN), has(&p, 6), p.left_open(&act(ZED), &tid(T)), p.forks().open.len()), (true, false, false, 0));
+    let mut p = closed(false);
+    assert!(!has(&p, BEN));
+    let words = owed(&p, 5, 50, 21, &[4], false);
+    assert_eq!(words, BTreeMap::from([(cid(7), BTreeSet::from([cid(4)]))]));
+    give(&mut p, &[word(by(10, 5, 50, 21, 21), &[4], &[7])], &[]);
+    assert!(has(&p, BEN));
+    // Olga closes it too, not having heard of Ann's
+    give(&mut p, &[grant(by(11, 5, 50, 19, 22), T, ZED, None, Some(&[4, 6]))], &[]);
+    give(&mut p, &late, &[]);
+    assert_eq!((has(&p, BEN), has(&p, 6), p.left_open(&act(ZED), &tid(T)), p.forks().open.len()), (true, false, false, 0));
 }

@@ -26,10 +26,12 @@ fn kept(w: &mut World, does: impl FnOnce(&mut osis_engine::Engine)) -> Vec<Packa
     new.iter().map(|c| by.engine.package(c).unwrap().unwrap()).collect()
 }
 
+type Has = (Option<Role>, Option<String>, usize);
+
 /// Mallory, of A at `role`, makes a grant and a text on T as F and keeps them to itself. Node 0 then revokes node 4 from A. With `speaks` Mallory, still
 /// in, says a word as F for the two, which nobody else has. Then it is revoked too, all hear, and it shows them. Its role on T and the text, at nodes 0, 2,
 /// and 3, before it shows them and after, and the forks these hold.
-fn sleeper(role: Role, speaks: bool) -> [Vec<(Option<Role>, Option<String>, usize)>; 2] {
+fn sleeper(role: Role, speaks: bool) -> [Vec<Has>; 2] {
     let mut w = account(role, Admin);
     let (t, me, f) = (w.is("T"), w.who("#1"), w.who("F"));
     let made = kept(&mut w, |e| {

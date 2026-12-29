@@ -284,7 +284,7 @@ fn a_link_handed_on_and_ended_by_two() {
 }
 
 // §4: an admin of the target that has no seed revokes the link's actor as any: nobody joins by it after, who had joined and was heard of
-// stays, and the sharer has nothing left to end
+// stays, and the sharer has but the seed to let go
 #[test]
 fn a_link_ended_by_one_without_its_seed() {
     let (mut w, link) = shared_by(|_| ());
@@ -306,7 +306,10 @@ fn a_link_ended_by_one_without_its_seed() {
         assert_eq!((w.joined(i, 2), w.joined(i, 3)), (Some(Admin), None), "node {i}");
     }
     assert!((0..4).all(|i| !w.nodes[i].engine.redeemable(&link)));
-    assert_eq!(w.nodes[0].engine.end_due(&Ending::Link(l)).unwrap(), None);
+    assert_eq!(w.nodes[0].engine.end_due(&Ending::Link(l)).unwrap(), Some(false), "once it heard all");
+    assert!(w.nodes[0].engine.end(&Ending::Link(l)).unwrap().commits.is_empty(), "nobody is lowered again");
+    w.tell();
+    assert!(w.nodes[0].engine.held_links().unwrap().is_empty());
     w.writes(2, "t", "after").unwrap();
     w.tell();
     assert_ne!(w.reads(3, "t").as_deref(), Some("after"));
@@ -349,4 +352,52 @@ fn a_join_stands_once_its_seals_went() {
 fn handed_on(link: &ShareLink) -> (ShareLink, osis_base::ActorRecord) {
     let seed = osis_crypto::Secret32::from_bytes([8; 32]);
     (ShareLink { seed: seed.clone(), ..link.clone() }, ShareLink::actor(&seed).1)
+}
+
+// spec/permissions.md §2.5: node 1 may let others write T, lets node 2 in and leaves; on a copy of it, it had let node 3 in too, which nobody hears of.
+// Node 0, T's admin, closes that once it heard all there is, or by letting node 1 in `again`; then the copy's grant comes. Node 1 keeps the new role
+#[test]
+fn who_left_is_closed_once() {
+    for again in [false, true] {
+        let mut w = World::new(4);
+        w.make(0, "T", "#0", &[1, 2, 3]);
+        w.grants_with(0, "T", "#1", &osis_schema::core_types::Grant { may_grant: true, ..grant(Write) }, osis_engine::flows::grants::History::All);
+        w.tell();
+        let (t, one) = (w.is("T"), w.who("#1"));
+        w.grants(1, "T", "#2", Write);
+        let (three, pass) = (w.who("#3"), w.nodes[1].engine.open_pass());
+        w.show(1, three);
+        let mut copy = w.nodes[1].copy().unwrap();
+        w.nodes[1].engine.close_pass(pass).unwrap();
+        let had: std::collections::BTreeSet<_> = copy.engine.commit_ids().into_iter().collect();
+        copy.engine.grant(&t, three, &grant(Write)).unwrap();
+        let late: Vec<_> = copy.engine.commit_ids().into_iter().filter(|c| !had.contains(c)).map(|c| copy.engine.package(&c).unwrap().unwrap()).collect();
+        w.tell();
+        w.tick();
+        // (nobody asks one who left for anything)
+        let leave = w.made_by(1, |w| w.revokes(1, "T", "#1").unwrap());
+        [0, 2].into_iter().for_each(|i| w.hears(i, &leave));
+        w.tell();
+        assert_eq!(w.nodes[0].engine.left_open().unwrap(), [(t, one)]);
+        let left = Ending::Left(t, one);
+        let e = &mut w.nodes[0].engine;
+        if again {
+            e.grant(&t, one, &grant(Write)).unwrap();
+        } else {
+            assert_eq!(e.end_due(&left).unwrap(), Some(false), "before a pass");
+            let p = e.begin_pass();
+            e.note_complete_pass(&Unit::Thing(t), p).unwrap();
+            assert_eq!(e.end_due(&left).unwrap(), Some(true));
+            e.end(&left).unwrap();
+        }
+        assert!(e.left_open().unwrap().is_empty());
+        w.tick();
+        w.tell();
+        late.iter().for_each(|p| crate::attack::show(&mut w, &[0, 2], p));
+        w.tell();
+        for i in [0, 2] {
+            let of = [1, 2, 3].map(|n| w.nodes[i].engine.core.role_now(&w.who(&format!("#{n}")), &t));
+            assert_eq!(of, [again.then_some(Write), Some(Write), None], "node {i}, let in again: {again}");
+        }
+    }
 }

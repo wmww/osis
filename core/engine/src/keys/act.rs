@@ -609,7 +609,7 @@ pub(crate) fn may_be_due(core: &crate::engine::Core) -> bool {
 }
 
 impl Engine {
-    /// The grants whose holder left and that this node, an admin there, is to close once it heard all there is (spec/permissions.md §2.5).
+    /// The grants with may-grant of those who left, which this node, an admin there, is to close once it heard all there is (spec/permissions.md §2.5).
     pub fn left_open(&mut self) -> Result<Vec<(Tid, ActorId)>> {
         if self.core.duties.closing.as_ref().is_none_or(Verdicts::may_be_due) {
             self.run(|tx| {

@@ -242,7 +242,9 @@ impl Engine {
                 let over = |h: &HeldLink| h.until.is_some_and(|t| self.reached(t)) || self.grant_gone(&target, *l);
                 (target, *l, links.iter().any(|h| h.l == *l && over(h)))
             }
-            Ending::Left(t, a) => (*t, *a, self.core.perm().on(t).left_open(a, t) && !self.held_links()?.iter().any(|h| h.l == *a && h.target == *t)),
+            // (a link whose seed is held here ends as one)
+            Ending::Left(t, a) if self.held_links()?.iter().any(|h| h.l == *a && h.target == *t) => return Ok(None),
+            Ending::Left(t, a) => (*t, *a, self.core.perm().on(t).left_open(a, t)),
         };
         let due = due && self.core.node_role(&target) == Some(Role::Admin);
         let since = self.end_from(target, actor, due)?;

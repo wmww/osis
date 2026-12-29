@@ -38,7 +38,7 @@
 A link ends when nobody but the target's admins may add actors by it; the explicit revoke that ends it decides which joins stand.
 - **The link's adders**: L, and every actor granted with the may-grant flag by L or by another adder, whose grant has had no explicit revoke since: whoever holds the link may hand L's flag on (spec/permissions.md §2.3 May-grant grant).
 - **Ending revoke**: one explicit revoke (spec/permissions.md §2.3) of L and all its adders, in one commit. Of the grants the adders made, those its list names stand, and the others fall (spec/validity.md §1.4). It removes the strong to the seed thing from what the link is kept on in the same transaction, so that goes too (spec/sync-set.md §3).
-- **Who and when**: an admin of the target that holds the seed may write it at any time. It MUST write it unasked once the link's end date has come by its clock, or L has revoked itself, while any of the adders has had no explicit revoke since; but only after a complete pass of the target's units (spec/sync-status.md §1) begun once it was due, however long that takes.
+- **Who and when**: an admin of the target that holds the seed may write it at any time. It MUST write it unasked once the link's end date has come by its clock, or L has revoked itself, while any of the adders has had no explicit revoke since, and where all had, by an admin without the seed (spec/permissions.md §2.5), let the seed thing go alone; but only after a complete pass of the target's units (spec/sync-status.md §1) begun once it was due, however long that takes.
 - An implementation MUST tell whoever revokes a node of an account which of its links still work, as that node may have kept their seeds, and let any node with admin on the target end them.
 
 ## 5. Locators
