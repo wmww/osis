@@ -320,7 +320,7 @@ impl Fork {
     fn writes(&mut self, i: usize, n: usize) {
         for _ in 0..n {
             self.n += 1;
-            let (t, ak, v) = (self.t, osis_base::Ak::new(&format!("x:n{}.0", self.n)).unwrap(), format!("{:0w$}", self.n, w = FAT));
+            let (t, ak, v) = (self.t, osis_base::Ak::new(format!("x:n{}.0", self.n)).unwrap(), format!("{:0w$}", self.n, w = FAT));
             let c = self.w.write(i, |e| {
                 let mut m = osis_engine::Mutation::new();
                 m.set(t, &ak, &osis_base::Value::Str(v)).unwrap();

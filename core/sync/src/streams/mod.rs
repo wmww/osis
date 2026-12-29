@@ -753,6 +753,7 @@ pub fn opening(engine: &mut Engine, s: &Unit, e: &Entry, bytes: &[u8]) -> Result
     let o = crate::store::open_entry(engine, s, &e.wrap, bytes)?;
     Ok(match o {
         Opened::Commit(_, osis_engine::Ingested::Refused(_, lacks)) => Opening::Refused(lacks),
+        Opened::Refused(l) => Opening::Refused([l].into()),
         o if crate::store::pends(engine, &e.blob, &o) => Opening::Pends,
         // a commit held, a duplicate included: kept as it came, read's judgement decides which
         // blob of it stays (spec/sync-judgement.md §3 Per blob)
@@ -772,10 +773,10 @@ struct EngineGround<'a> {
 }
 
 impl crate::store::Sides for EngineGround<'_> {
-    fn signer(&self, by: &osis_base::SignedBy) -> Option<osis_engine::sync::Signer> {
-        self.engine.stamp_signer(by)
+    fn stamp_key(&self, by: &osis_base::SignedBy) -> Option<osis_engine::sync::StampKey> {
+        self.engine.stamp_key(by)
     }
-    fn sides(&self, t: &osis_base::Tid, of: &[osis_engine::sync::Signer]) -> Vec<Option<osis_engine::sync::KeySide>> {
+    fn sides(&self, t: &osis_base::Tid, of: &[osis_engine::sync::StampKey]) -> Vec<Option<osis_engine::sync::KeySide>> {
         self.engine.sides_of(t, of)
     }
 }

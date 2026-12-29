@@ -493,12 +493,17 @@ impl Perms {
         keys.iter().for_each(|f| self.stamps.keys.wrote(f, true));
         // what was refused for these is wanted again (`apply::lacking`); stamps take a key of any type, and a reader of this one asks by `Lack`
         let could = c.could.iter().map(|e| Lack::Grant(e.0, e.1)).chain(keys.iter().map(|f| Lack::Key(*f)));
-        could.for_each(|l: Lack| self.stamps.could.wrote_added(&l, true, true));
+        could.for_each(|l| self.wanted_again(l));
         // Invariant: content alone moves no side of a fork, or each delivery would judge everything again for as long as one stands
         let roles = acts || !on.is_empty() || !keys.is_empty() || !c.could.is_empty() || !c.named.is_empty();
         if roles {
             self.sides_moved(true);
         }
+    }
+
+    /// What was refused lacking `l` may be taken now (`could_feed`).
+    pub(crate) fn wanted_again(&self, l: Lack) {
+        self.stamps.could.wrote_added(&l, true, true);
     }
 
     /// Works out what is pending again, and whether there are sides, as the trust moves too; `moved`: what may be on some side may read otherwise
@@ -519,6 +524,7 @@ impl Perms {
         // (a succession that goes is known to perm alone: its actor is among `Changed::actors`)
         let actors = m.actors.iter().map(|a| a.0).chain(m.successions.iter().map(|s| s.actor)).collect();
         self.moved(&c, &records, &actors);
+        m.successions.iter().for_each(|s| self.wanted_again(Lack::Set(s.id)));
         c
     }
 

@@ -553,7 +553,7 @@ pub(crate) fn open_told_of(tx: &mut Tx<'_>, f: &ActorId) -> Result<bool> {
     if tx.core.things_of(f).is_empty() {
         return Ok(false);
     }
-    let new: Vec<SuccessionId> = tx.core.successions(f).map(|s| s.0).filter(|s| tx.core.ix.tolds.contains(s) && tx.core.ix.hidden.get(&(*s).into()).is_none() && !tx.core.duties.told_aside.contains(s)).collect();
+    let new: Vec<SuccessionId> = tx.core.successions(f).map(|s| s.0).filter(|s| tx.core.ix.tolds.contains_key(s) && tx.core.ix.hidden.get(&(*s).into()).is_none() && !tx.core.duties.told_aside.contains(s)).collect();
     let mut any = false;
     for s in new {
         let Some(sealed) = crate::actors::told(tx, &s)? else { continue };

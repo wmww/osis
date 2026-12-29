@@ -34,7 +34,7 @@ pub enum By {
 }
 
 /// A key of an actor.
-pub type Signer = (ActorId, ActorKeyId);
+pub type StampKey = (ActorId, ActorKeyId);
 
 impl By {
     pub fn actor(&self) -> &ActorId {
@@ -154,7 +154,7 @@ impl State {
     /// which its actor was given its role, whichever came later. `keys`: `key_sides` of the actors asked for so far.
     ///
     /// Invariant: what a side gives a role is on no side ahead of it, however many actors on.
-    fn side_of(&self, t: &Tid, by: &Signer, keys: &mut BTreeMap<ActorId, BTreeMap<ActorKeyId, KeySide>>) -> Option<KeySide> {
+    fn side_of(&self, t: &Tid, by: &StampKey, keys: &mut BTreeMap<ActorId, BTreeMap<ActorKeyId, KeySide>>) -> Option<KeySide> {
         let mut side = |f: ActorId, by: &[ActorKeyId]| {
             let sides = keys.entry(f).or_insert_with(|| self.key_sides(&f));
             by.iter().filter_map(|k| sides.get(k).copied()).max()
@@ -477,12 +477,12 @@ impl Engine {
     }
 
     /// The key that what a stamp by `by` vouches for counts to at a store that takes it now: the first by which it does.
-    pub fn stamp_signer(&self, by: &SignedBy) -> Option<Signer> {
+    pub fn stamp_key(&self, by: &SignedBy) -> Option<StampKey> {
         self.judged(|st| by.keys().iter().find(|k| st.signs_any(by, Role::Write, &[**k])).map(|k| (by.actor, *k)))
     }
 
     /// The side of a fork each of `of` stamps `t` on at a store (spec/sync-store.md §5 Sides).
-    pub fn sides_of(&self, t: &Tid, of: &[Signer]) -> Vec<Option<KeySide>> {
+    pub fn sides_of(&self, t: &Tid, of: &[StampKey]) -> Vec<Option<KeySide>> {
         self.judged(|st| {
             let mut keys = BTreeMap::new();
             of.iter().map(|by| st.side_of(t, by, &mut keys)).collect()

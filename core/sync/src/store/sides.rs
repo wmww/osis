@@ -10,40 +10,43 @@ use super::Env;
 use crate::types::{Result, Unit};
 use osis_base::{SignedBy, Tid};
 use osis_engine::Engine;
-use osis_engine::sync::{KeySide, Signer};
+use osis_engine::sync::{KeySide, StampKey};
 use osis_store::Transaction;
 use std::collections::BTreeMap;
 
 /// What the store asks of the engine of who stamped.
 pub trait Sides {
     /// The key of a stamp taken now that what it vouches for counts to.
-    fn signer(&self, _by: &SignedBy) -> Option<Signer> {
+    fn stamp_key(&self, _by: &SignedBy) -> Option<StampKey> {
         None
     }
     /// The side of a fork each of `of` stamps thing `t` on, if any.
-    fn sides(&self, _t: &Tid, of: &[Signer]) -> Vec<Option<KeySide>> {
+    fn sides(&self, _t: &Tid, of: &[StampKey]) -> Vec<Option<KeySide>> {
         vec![None; of.len()]
     }
 }
 
 impl Sides for Engine {
-    fn signer(&self, by: &SignedBy) -> Option<Signer> {
-        self.stamp_signer(by)
+    fn stamp_key(&self, by: &SignedBy) -> Option<StampKey> {
+        self.stamp_key(by)
     }
-    fn sides(&self, t: &Tid, of: &[Signer]) -> Vec<Option<KeySide>> {
+    fn sides(&self, t: &Tid, of: &[StampKey]) -> Vec<Option<KeySide>> {
         self.sides_of(t, of)
     }
 }
 
 /// The side `by` stamps S on.
-pub(super) fn of(s: &Unit, by: &Signer, says: &dyn Sides) -> Option<KeySide> {
+pub(super) fn of(s: &Unit, by: &StampKey, says: &dyn Sides) -> Option<KeySide> {
     says.sides(&s.tid()?, &[*by]).into_iter().next().flatten()
 }
+
+/// One of the two a cap is on.
+type Of = fn(&Usage) -> u64;
 
 #[derive(Default)]
 struct Share {
     used: Usage,
-    by: Vec<Signer>,
+    by: Vec<StampKey>,
 }
 
 /// What each side uses of S, in the order the sides came. O(the keys that stamped S here).
@@ -52,7 +55,7 @@ fn shares(t: &mut Transaction<'_>, s: &Unit, says: &dyn Sides) -> Result<BTreeMa
     let Some(tid) = s.tid() else { return Ok(out) };
     let (mut by, mut used) = (Vec::new(), Vec::new());
     for (k, v) in t.scan_local(&[rows::CHARGED, &s.to_bytes()].concat(), b"", usize::MAX)? {
-        by.push(rows::tail_signer(&k)?);
+        by.push(rows::tail_stamp_key(&k)?);
         used.push(Usage::decode(&v)?);
     }
     for ((side, by), u) in says.sides(&tid, &by).into_iter().zip(by).zip(used) {
@@ -91,7 +94,7 @@ fn past(used: &[u64], room: u64) -> Option<usize> {
 }
 
 /// Room within `caps` for an entry of S of `add` bytes stamped by `by`: sides past their share give way, never its own. Whether there is.
-pub(super) fn push(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, caps: (u64, u64), add: u64, by: Option<&Signer>, says: &dyn Sides) -> Result<bool> {
+pub(super) fn push(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, caps: (u64, u64), add: u64, by: Option<&StampKey>, says: &dyn Sides) -> Result<bool> {
     let mut all = shares(t, s, says)?;
     let mut rest = entries::usage(t, s)?;
     all.values().for_each(|x| rest.take(&x.used));
@@ -104,9 +107,8 @@ pub(super) fn push(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, caps: (
     if rest.entries > caps.0 || rest.bytes > caps.1 {
         return Ok(false);
     }
-    let (count, bytes): (fn(&Usage) -> u64, fn(&Usage) -> u64) = (|u| u.entries, |u| u.bytes);
-    let kinds = [(count, caps.0 - rest.entries), (bytes, caps.1 - rest.bytes)];
-    let used = |all: &BTreeMap<KeySide, Share>, of: fn(&Usage) -> u64| all.values().map(|x| of(&x.used)).collect::<Vec<_>>();
+    let kinds: [(Of, u64); 2] = [(|u| u.entries, caps.0 - rest.entries), (|u| u.bytes, caps.1 - rest.bytes)];
+    let used = |all: &BTreeMap<KeySide, Share>, of: Of| all.values().map(|x| of(&x.used)).collect::<Vec<_>>();
     let i = own.and_then(|k| all.keys().position(|x| *x == k));
     for (of, room) in kinds {
         let used = used(&all, of);

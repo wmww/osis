@@ -56,7 +56,7 @@ use memory::Memory;
 use osis_base::format::{MAX_BLOB, TOMBSTONE_LIFETIME_MS};
 use osis_base::memo::{Clock, Effects};
 use osis_base::{BlobId, Time};
-use osis_engine::sync::{Caps, Holding, Signer};
+use osis_engine::sync::{Caps, Holding, StampKey};
 use osis_blob::{Class, DeleteItem, Prefix, Stamp};
 use osis_proto::Code;
 use osis_store::{Ciphertext, LogRead, NodeEvent, Shred, Suspended, Transaction};
@@ -834,7 +834,7 @@ impl Store {
             Err(c) => return Ok(c),
         };
         let size = bytes.len() as u64;
-        let charge = e.stamp.as_ref().filter(|_| !e.role()).and_then(|st| says.signer(&st.by)).map(|by| Charge { by, at: g.now });
+        let charge = e.stamp.as_ref().filter(|_| !e.role()).and_then(|st| says.stamp_key(&st.by)).map(|by| Charge { by, at: g.now });
         let row = EntryRow { wrap: e.wrap, stamp: e.stamp.clone(), own: false, elsewhere: false, charge, class, expires, size: 0 };
         let memory = class == Class::Ephemeral;
         let need = size + ENTRY_OVERHEAD;
@@ -1036,7 +1036,7 @@ impl Store {
 
     /// The units full no longer: there is room again for the least entry refused, every entry refused expired, or S is no longer kept in a blind store (`room_fits`); each is fetched anew
     /// (`end_full`). O(the full keys whose reads moved since the last call: S's usage, the totals the caps count,
-    /// the caps, S's holding, the sides of its signers, the clock past a latest expiry).
+    /// the caps, S's holding, the sides of the keys that stamped it, the clock past a latest expiry).
     pub fn room_grew(&mut self, says: &dyn Sides) -> Result<Vec<Unit>> {
         let mut g = self.lock();
         let mut fx = std::mem::replace(&mut g.room_fx, Effects::new(ROOM_JUDGED));
@@ -1257,7 +1257,7 @@ fn drop_entries(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<
 /// oldest entries, no tombstone) until it fits. A unit read takes nothing from the room. The caps
 /// differ by part: S's entries and bytes (per thing) and the total of bytes durably, S's bytes and
 /// the memory total in memory.
-fn make_room(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, add: u64, by: Option<&Signer>, says: &dyn Sides) -> Result<bool> {
+fn make_room(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, add: u64, by: Option<&StampKey>, says: &dyn Sides) -> Result<bool> {
     if env.holding(s) != Some(Holding::Kept) {
         return Ok(true);
     }

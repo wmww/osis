@@ -9,6 +9,7 @@
 - **What a store learns**: the thing's grants and the key units of the actors they name; as which actor each entry was stamped or deleted, and nothing of who is behind that actor; the number, size, timing and expiry of entries. No content, and nothing of the other things in the kept unit: no tid, grants or structure.
 - **Writers at stores**: a current writer can stamp and delete any entry of its units at a store until the store holds its revoke or that succession. Readers lose nothing by it: they log each entry again (spec/sync-judgement.md §5).
 - **Stores serve every side** of a fork, for as long as it stands. No side deletes there what a writer of the other stamped, so one side's purge may wait there until the fork ends.
+- **No side of a fork of keys fills a store** (§5 Sides): whatever is stamped by its keys, by however many successions or actors of their making, nothing leaves for it that every side stamped or that is by a writer of no side, and of the room beside, a side that was at the store before keeps half, one that came second a quarter, and so on. One who made many successions ahead of the honest one has so much less left to that.
 
 ## 1. Blobs
 - A **blob** is an encrypted commit, an encrypted chunk, tree node or page (spec/data-model.md §6, spec/crdt.md §8, a header list's too, spec/commits.md §1), or a record blob (spec/wire.md §3). It is named by the hash of its bytes; bytes that do not hash to the ID asked for or announced are ignored. A blind store cannot tell the sealed kinds apart.
@@ -39,7 +40,7 @@ A node keeping T in a blind store holds T's role entries and the key units of th
 - **Readings**: it takes no side of a fork. A role counts at a store where it may be held on some side (spec/validity.md §5.3), and a key of an actor's where it is current by one of the actor's rivals (spec/actors.md §3).
 - **Taken on their own signature**: a role commit or record blob needs no stamp, whoever brings it, and counts toward no cap. So a self-revoke, a may-grant grant or a join by a link reaches every store without a writer.
   - A role commit is taken where a part of it could have applied (spec/validity.md §1.9), a record where something held needs it, and what a role commit links where a role commit held or waiting links it. Any other is as never received, and asked for again once that turns.
-  - Every node takes the entries of a key unit on what spec/actors.md §2 asks of a succession, and by nothing else. One it cannot read (spec/versioning.md §2) is as never received, and asked for again on a later connection.
+  - Every node takes the entries of a key unit on what spec/actors.md §2 asks of a succession, and by nothing else. A record of another there is bad input. One it cannot read (spec/versioning.md §2) is as never received, and asked for again on a later connection.
 - **Roles first**: on every connection, the role entries of a unit that the receiver lacks, and the key units of the actors its thing's grants name, go before any other entry, stamp or delete of it. A stamp is judged only once the source showing it has listed those units to their end and every role entry it shows of them is here, but for those it does not give.
 
 ## 4. Stamps and deletes
@@ -62,6 +63,14 @@ A node keeps one store of ciphertext for all its units. Per unit it holds:
 **Across units**, a blob's bytes are held once, and go when no unit names them. A blob fetched under one unit is taken under every other whose entries name it. Ephemeral entries and their tombstones are in memory only and lost at a restart.
 
 **Caps** bound what a node keeps in a blind store, by its `caps^.0` (spec/sync-set.md §1, spec/data-model.md §9): the storage of each unit and in total, and the memory of ephemeral entries per unit and in total. An entry counts with its overhead, and a tombstone counts too. Role entries count toward none, nor does anything the node reads. At the total, the unit using most gives way, its oldest entries first, with no tombstone. A node may also limit the rate of deletes and relay-only entries per unit (code 4); an entry it pulls it refuses for room alone (spec/sync-streams.md §4 Full).
+
+**Sides**: while an actor's keys are forked, the entries they stamped share a unit's room by the side they are on.
+- An entry, and the tombstone it leaves, counts to the first of its stamp's keys that is current as the store takes it, for as long as it is held.
+- A key is on **no side** where each current set of its actor, on whatever line, came of a set that has it. So without a fork none is on one, and once one succession replaced what all lines gave none is again. A line that ends by itself takes nothing off its side.
+- Else its side is that of the set that has it: where that set's succession was the first here to replace a set, the side of the set it replaced, else one of its own, which comes in order as that succession came here. The first set's side comes first. Of several the first counts.
+- An entry by an actor whom one of a side gave its write is on the later of that side and its own.
+- Where an entry finds no room within its unit's caps, the entries of sides give way, those of no side never. What no side has takes all that sides have. Each side, in order, is let half of the room that is left it, and what those after it do not use. The first past that gives way, its oldest first, with no tombstone, tombstones with them. An entry that would take its own side past that is refused.
+- At the total, the sides of the unit that gives way go so before its other entries.
 
 ## 6. Operations at a store
 - **Taking an entry** it pulls (spec/sync-streams.md §4), a node keeping S in a blind store refuses:

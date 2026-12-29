@@ -40,7 +40,7 @@
 
 use crate::types::{Error, Result};
 use crate::types::Unit;
-use osis_engine::sync::{Holding, Signer};
+use osis_engine::sync::{Holding, StampKey};
 use osis_blob::UNIT_LEN;
 use osis_base::{ActorId, ActorKeyId, BlobId, Time};
 use osis_blob::{Class, Stamp, Wrap};
@@ -158,8 +158,8 @@ pub(crate) fn usage_key(s: &Unit) -> Vec<u8> {
 pub(crate) fn by_use_key(bytes: u64, s: &Unit) -> Vec<u8> {
     [BY_USE, &(u64::MAX - bytes).to_be_bytes(), &s.to_bytes()].concat()
 }
-/// S's row of what signer `by` uses.
-pub(crate) fn charged_key(s: &Unit, by: &Signer) -> Vec<u8> {
+/// S's row of what stamps by key `by` use.
+pub(crate) fn charged_key(s: &Unit, by: &StampKey) -> Vec<u8> {
     [CHARGED, &s.to_bytes(), by.0.as_bytes(), &by.1.0].concat()
 }
 pub(crate) fn by_charge_key(s: &Unit, c: &Charge, b: &BlobId) -> Vec<u8> {
@@ -202,8 +202,8 @@ pub enum Source {
     Conn(crate::types::ConnId),
 }
 
-/// The signer of a `V/` row.
-pub(crate) fn tail_signer(k: &[u8]) -> Result<Signer> {
+/// The key of a `V/` row.
+pub(crate) fn tail_stamp_key(k: &[u8]) -> Result<StampKey> {
     let mut r = R::new(k.get(CHARGED.len() + UNIT_LEN..).ok_or_else(corrupt)?);
     Ok((ActorId::from_bytes(r.array()?), ActorKeyId(r.array()?)))
 }
@@ -212,7 +212,7 @@ pub(crate) fn tail_signer(k: &[u8]) -> Result<Signer> {
 /// stays as it was taken, whoever stamps the entry anew, and goes over to the entry's tombstone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Charge {
-    pub by: Signer,
+    pub by: StampKey,
     pub at: Time,
 }
 

@@ -10,13 +10,13 @@
 //! - `Engine::open_entry`: an entry's blob opened and taken.
 
 use super::bodies::note_blob;
-use crate::Ingested;
+use crate::{Ingested, Lack};
 use crate::engine::facts::Fact;
 use crate::engine::maps::JMap;
 use crate::engine::{Engine, Hold, State};
 use crate::error::{Error, Result};
 use crate::sync::{BlobOf, BlobSeal, Holding, PartSet, Unit, Wrap};
-use osis_base::{BlobId, Classified, CommitId, ErrorClass, KeyId, Tid, Time};
+use osis_base::{BlobId, Classified, CommitId, ErrorClass, KeyId, SuccessionId, Tid, Time};
 use osis_commit::{Record, RecordId, CommitBlob, Envelope, Section};
 use osis_crypto::{BlobKey, NodeRng, Secret32};
 use std::collections::{BTreeMap, BTreeSet};
@@ -82,9 +82,11 @@ pub type Sent = Vec<(Unit, Made)>;
 #[derive(Debug)]
 pub enum Opened {
     Commit(CommitId, Ingested),
-    /// A record: whether it was new and something here awaits it. One nothing awaits, or that cannot be judged yet, is kept loose
-    /// until it can or the blob goes (`Engine::record_blob_gone`).
+    /// A record: whether it was new and something here awaits it. One nothing awaits is kept loose until something does or the blob
+    /// goes (`Engine::record_blob_gone`).
     Record(bool),
+    /// A succession, or what one tells, that cannot be judged before this comes: as never received.
+    Refused(Lack),
     /// A relay-only commit: whether it was new here, so passed on.
     Relayed(bool),
     /// No key held opens it.
@@ -281,6 +283,9 @@ impl Engine {
         let form = if open { Form::Role } else { Form::Certificate };
         let Some(wrap) = self.wrap(u, form, &id, &key, 0)? else { return Ok(None) };
         self.note_record(&id, *r)?;
+        if let RecordId::Told(s) = r {
+            self.note_told(s, &id)?;
+        }
         Ok(Some(Made { id, bytes, wrap }))
     }
 
@@ -380,18 +385,40 @@ impl Engine {
         if Record::is(&plain) {
             let r = Record::decode(&plain)?;
             let t = r.id();
+            // Invariant: whoever may ask for an actor's keys may give them, so a key unit holds nothing of another's
+            let of = match &r {
+                Record::Thing(_) => None,
+                Record::Actor(a) => Some(a.id()),
+                Record::Succession(s) => Some(s.actor()),
+                Record::Told(s, _) => self.core.ix.successions.get(s).map(|h| h.signed.actor()),
+            };
+            if u.actor().is_some_and(|f| of.is_some_and(|of| of != f) || matches!(r, Record::Thing(_))) {
+                return Err(Error::BadInput("a record in the key unit of another actor"));
+            }
+            if !self.core.st.has_record(&t)
+                && let Some(l) = self.judged(|st| st.lacks(&r))
+            {
+                if let (Lack::Key(f), Record::Succession(s)) = (l, &r)
+                    && self.core.actor(&f).is_some()
+                {
+                    self.core.applying.ahead.refused(f, s.body.ts);
+                }
+                return Ok(Opened::Refused(l));
+            }
             self.note_record(&id, t)?;
-            if self.core.st.has_record(&t) {
-                return Ok(Opened::Record(false));
+            let mut new = false;
+            if !self.core.st.has_record(&t) {
+                match r {
+                    r if crate::apply::awaits_record(&self.core.st, &r) => new = self.learn_records(vec![r])? > 0,
+                    // (what is told by a succession held for nothing stays nowhere)
+                    Record::Told(..) => {}
+                    r => self.core.st.loose.keep(id, r),
+                }
             }
-            if crate::apply::awaits_record(&self.core.st, &r) {
-                return Ok(Opened::Record(self.learn_records(vec![r])? > 0));
+            if let RecordId::Told(s) = t {
+                self.note_told(&s, &id)?;
             }
-            // (what is told by a succession held for nothing stays nowhere)
-            if !matches!(&r, Record::Told(s, _) if self.core.ix.successions.contains_key(s)) {
-                self.core.st.loose.keep(id, r);
-            }
-            return Ok(Opened::Record(false));
+            return Ok(Opened::Record(new));
         }
         // a key unit holds records alone
         let Some(of_unit) = u.tid() else { return Err(Error::BadInput("a commit in a key unit")) };
@@ -470,6 +497,37 @@ impl Engine {
         })
     }
 
+    /// The blob that every node makes in the clear of what succession `s` tells, made of what is held of it.
+    fn told_blob(&mut self, s: &SuccessionId) -> Result<Option<(BlobId, Vec<u8>)>> {
+        let Some(plain) = self.read(|tx| crate::actors::record(tx, &RecordId::Told(*s)))?.map(|r| r.encode()) else { return Ok(None) };
+        let (key, salt) = BlobKey::of_record(&Secret32::from_bytes([0; 32]), &plain);
+        let bytes = osis_blob::frame_under(key, &osis_blob::Prefix::new(salt, None)?, &plain)?.1;
+        Ok(Some((osis_blob::blob_id(&bytes), bytes)))
+    }
+
+    /// `b` holds what succession `s` tells. Where it is the one every node makes it is made again whenever asked (`made_told`), so what
+    /// is told is kept once.
+    fn note_told(&mut self, s: &SuccessionId, b: &BlobId) -> Result<()> {
+        if self.core.ix.tolds.get(s) != Some(&None) {
+            return Ok(());
+        }
+        let Some((_, bytes)) = self.told_blob(s)?.filter(|x| x.0 == *b) else { return Ok(()) };
+        self.run(|tx| {
+            tx.blobs.made(b, bytes.len() as u64, false);
+            crate::actors::set_told_blob(tx, s, Some((*b, bytes.len() as u64)));
+            Ok(())
+        })
+    }
+
+    /// Record blob `b` made again, where the engine makes it (`note_told`).
+    pub(super) fn made_told(&mut self, b: &BlobId) -> Result<Option<Vec<u8>>> {
+        let Some(RecordId::Told(s)) = self.record_blob(b) else { return Ok(None) };
+        if self.core.ix.tolds.get(&s).copied().flatten().is_none_or(|x| x.0 != *b) {
+            return Ok(None);
+        }
+        Ok(self.told_blob(&s)?.map(|x| x.1))
+    }
+
     /// The record that blob `b` holds, where it is a record blob opened or sealed here.
     pub fn record_blob(&self, b: &BlobId) -> Option<RecordId> {
         self.core.ix.record_blobs.get(b).copied()
@@ -500,7 +558,12 @@ impl Engine {
             return Ok(());
         }
         self.run(|tx| {
-            tx.core.ix.record_blobs.take(RecordBlobs(()), b);
+            if let Some(RecordId::Told(s)) = tx.core.ix.record_blobs.take(RecordBlobs(()), b)
+                && let Some((_, len)) = tx.core.ix.tolds.get(&s).copied().flatten().filter(|x| x.0 == *b)
+            {
+                tx.blobs.unmade(b, None, len, false);
+                crate::actors::set_told_blob(tx, &s, None);
+            }
             Ok(())
         })
     }

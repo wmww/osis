@@ -214,8 +214,12 @@ pub fn try_take(p: &mut Peer, r: &osis_commit::Record) -> osis_engine::Result<os
     let of = match r {
         osis_commit::Record::Actor(r) => r.id(),
         osis_commit::Record::Succession(s) => s.actor(),
-        // (whichever it is sealed for says the succession)
-        _ => osis_base::ActorId::PUBLIC,
+        // (where its succession is not held here, any)
+        osis_commit::Record::Told(s, _) => match p.engine.record(&osis_commit::RecordId::Succession(*s))? {
+            Some(osis_commit::Record::Succession(s)) => s.actor(),
+            _ => osis_base::ActorId::PUBLIC,
+        },
+        osis_commit::Record::Thing(_) => osis_base::ActorId::PUBLIC,
     };
     p.engine.open_entry(&osis_engine::sync::Unit::Keys(of), &osis_blob::Wrap::Open(osis_crypto::open_wrap(&key, 0)), &bytes)
 }

@@ -12,7 +12,7 @@ A durable store, and one in memory for ephemeral entries. The blob's class says 
 A module keeps rows on a peer's record under its own tag. They go with the record, and with their unit. A row about one blob is found by the blob alone too, so what sources show of a blob costs what they show, however many units are synced.
 
 ## Blobs the engine makes again
-A commit blob the engine can make from what it holds keeps no bytes here, only its length (notes/engine-store.md, Blob seals). Every reader of bytes goes through `store::blob_bytes`. Before the engine changes what made a blob it gives the bytes back (`CipherStore::unmade`).
+A commit blob the engine can make from what it holds keeps no bytes here, only its length (notes/engine-store.md, Blob seals). Every reader of bytes goes through `store::blob_bytes`. Before the engine changes what made a blob it gives the bytes back (`CipherStore::unmade`). So with the open blob of what a succession tells, made from the engine's row of it (`actors::Tolds`).
 
 ## Own entries
 When the engine forgets a commit, the node's own entries of its blobs go too, under every unit, with no marker. Lost access is the exception: the entries stay as ciphertext for the access to return.
@@ -22,6 +22,11 @@ The store's form of notes/sync.md, Arriving early: the doc of `follow.rs`. An en
 
 ## Caps
 Only units kept in a blind store have caps (`caps^.0`). Role entries count toward none. Past the total, the unit using most gives way, oldest first. No cap covers the whole node (issues/resource-limits.md).
+
+**In a fork of a writer's keys** the unit's room goes by side (`sides.rs`, spec/sync-store.md §5 Sides). Whom an entry counts to is a row beside it (`Charge`); which side that is on is asked of the engine as room is short (`Engine::sides_of`), so nothing is moved as a fork comes, grows or ends.
+- **Why by order**: a store sees keys alone, and k sets made up look like k honest ones. Equal shares, or "who uses most gives way", leave the honest side one in k + 1. When each came to the store is all that whoever makes sets later cannot change.
+- **Why not first come, all**: where the hostile set came first the honest side would have nothing.
+- **What stays**: whoever made k successions before the honest one came leaves that a share of 2^-k beside what is free. Honest nodes go on having what the store refuses, and an admin of the thing who is on no side may grant a new actor.
 
 ## What peers can make it keep
 - A delete of something not held writes nothing, so deletion markers never outnumber what was held.

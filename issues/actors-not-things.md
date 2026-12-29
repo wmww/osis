@@ -37,7 +37,6 @@ Where things are:
 Left:
 - The GUI has not been run by hand.
 - Of core/sync's `--ignored` tests the properties were run: all pass but `one_that_goes_on_plain` at one seed, by issues/a-rival-of-keys-lives-on-at-a-store.md. Those by hand were not.
-- What a succession tells stands twice in a store, and records that wait are held in memory without a bound: issues/what-a-succession-tells-is-kept-twice.md.
 
 **What came apart with the split**: a succession, what it tells and the commit with its seals came as one, and now each by itself. A rule that reads one has to say what it takes where another has not come. Two such faults were found in the engine (who made a succession, where its key leads); stamps, whose keys are of any type, hid a third, as a key of the old type compiles and is never read.
 

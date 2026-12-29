@@ -970,10 +970,10 @@ fn a_blob_held_before_it_is_wanted_is_handed_over() {
 struct Forked;
 
 impl osis_sync::store::Sides for Forked {
-    fn signer(&self, by: &osis_base::SignedBy) -> Option<osis_engine::sync::Signer> {
+    fn stamp_key(&self, by: &osis_base::SignedBy) -> Option<osis_engine::sync::StampKey> {
         Some((by.actor, by.keys()[0]))
     }
-    fn sides(&self, _t: &Tid, of: &[osis_engine::sync::Signer]) -> Vec<Option<osis_engine::sync::KeySide>> {
+    fn sides(&self, _t: &Tid, of: &[osis_engine::sync::StampKey]) -> Vec<Option<osis_engine::sync::KeySide>> {
         of.iter().map(|x| x.0.as_bytes()[0]).map(|n| (n > 1).then(|| osis_engine::sync::KeySide { received: n.into(), by: osis_base::SuccessionId([n; 32]) })).collect()
     }
 }
@@ -985,12 +985,15 @@ impl osis_sync::store::Sides for Forked {
 fn the_sides_of_a_fork_give_way() {
     for class in [Class::Durable, Class::Ephemeral] {
         let (dev, s, mut st) = one_kept();
-        let exp = Some(10 * MAX_DRIFT_MS);
-        let mut n = 1000;
+        let exp = (class == Class::Ephemeral).then_some(10 * MAX_DRIFT_MS);
+        let (mut n, at) = (1000, std::cell::Cell::new(0));
         let mut take = |st: &mut Store, by: u8, says: &dyn osis_sync::store::Sides| {
             n += 1;
-            st.settle_at(Time(n as u64)).unwrap();
-            let (b, x) = blob(n, class, exp);
+            at.set(at.get() + 1);
+            st.settle_at(Time(at.get())).unwrap();
+            let prefix = Prefix::new([1; 16], exp.map(Time)).unwrap().with_class(class);
+            let x = osis_blob::frame(&prefix, &[0; 1000], &mut SeededRng::from_u64(n)).unwrap().1;
+            let b = osis_blob::blob_id(&x);
             let e = Entry { stamp: Some(Stamp::sign(&writer(by), &s.name(), &b, &wrap(1), &mut SeededRng::from_u64(0)).unwrap()), class, expires: exp.map(Time), ..entry(&s, b, false) };
             (b, st.take(&s, &e, x, says).unwrap())
         };
@@ -1002,6 +1005,17 @@ fn the_sides_of_a_fork_give_way() {
         let one = part(&st).bytes / 4;
         let room = |k: u64| caps(&[(if class == Class::Durable { "bytes" } else { "memory_bytes" }, k * one + 1200)]);
         st.set_caps(&room(12));
+        // its tombstones are a side's own: they leave the others the room they had
+        for _ in 0..330 {
+            for b in takes(&mut st, 3, 1) {
+                assert_eq!(delete(&mut st, &s, &[del(&s, b, None)]), [Code::OK]);
+            }
+        }
+        assert_eq!((takes(&mut st, 1, 4).iter().map(|b| delete(&mut st, &s, &[del(&s, *b, None)])).count(), held(&st, &shared)), (4, 4));
+        // (they end)
+        at.set(if class == Class::Durable { TOMBSTONE_LIFETIME_MS } else { MAX_DRIFT_MS } + 10_000);
+        st.settle_at(Time(at.get())).unwrap();
+        while st.settle_at(Time(at.get())).unwrap() {}
         let second = takes(&mut st, 3, 20);
         assert_eq!((second.len(), held(&st, &shared)), (8, 4), "a side fills what is free, and pushes out nobody");
         let first = takes(&mut st, 2, 3);
@@ -1013,14 +1027,9 @@ fn the_sides_of_a_fork_give_way() {
         assert!(held(&st, &second) >= 2, "nor from the second what is its share");
         let more = takes(&mut st, 1, 6);
         assert_eq!((more.len(), held(&st, &shared)), (6, 4), "all go for what is on none");
-        // its tombstones are its own: deleting makes no room
         assert_eq!(held(&st, &first), 1, "its share of what is left");
-        for _ in 0..80 {
-            for b in takes(&mut st, 40, 1) {
-                assert_eq!(delete(&mut st, &s, &[del(&s, b, None)]), [Code::OK]);
-            }
-        }
-        assert_eq!((held(&st, &first), held(&st, &more)), (1, 6));
+        assert_eq!(takes(&mut st, 1, 6).len(), 2, "within the caps");
+        assert_eq!((held(&st, &first), held(&st, &more)), (0, 6));
         if class == Class::Durable {
             drop(st);
             let mut st = dev.open();
@@ -1029,7 +1038,7 @@ fn the_sides_of_a_fork_give_way() {
             // the total
             st.set_caps(&caps(&[("total_bytes", 9 * one + 1200)]));
             assert!(st.settle_total(&Forked).unwrap());
-            assert_eq!((held(&st, &first), held(&st, &shared), held(&st, &more)), (0, 3, 6), "whose they are is kept: the sides first, then the oldest");
+            assert_eq!((held(&st, &first), held(&st, &shared), held(&st, &more)), (0, 1, 6), "whose they are is kept: the sides first, then the oldest");
         }
     }
     // full while nobody knew of the fork
@@ -1039,8 +1048,8 @@ fn the_sides_of_a_fork_give_way() {
     let of = |b: BlobId, by: u8| Entry { stamp: Some(Stamp::sign(&writer(by), &s.name(), &b, &wrap(1), &mut SeededRng::from_u64(0)).unwrap()), ..entry(&s, b, false) };
     struct Unknown;
     impl osis_sync::store::Sides for Unknown {
-        fn signer(&self, by: &osis_base::SignedBy) -> Option<osis_engine::sync::Signer> {
-            Forked.signer(by)
+        fn stamp_key(&self, by: &osis_base::SignedBy) -> Option<osis_engine::sync::StampKey> {
+            Forked.stamp_key(by)
         }
     }
     assert_eq!(st.take(&s, &of(b, 2), x, &Unknown).unwrap(), Code::OK);

@@ -328,10 +328,10 @@ impl Engine {
     }
 
     /// Held blob `b` made again, byte for byte, from its seal (`BlobOf::seal`) and the commit as
-    /// held here (`regenerate_in`). `None`: no seal (not a commit blob, or none kept), or the commit
+    /// held here (`regenerate_in`). A record blob of what a succession tells likewise (`Tolds`). `None`: no seal (neither, or none kept), or the commit
     /// as held no longer gives it: its bytes are the store's (`osis_sync::store::blob_bytes`).
     pub fn regenerate(&mut self, b: &BlobId) -> Result<Option<Vec<u8>>> {
-        let Some(row) = self.core.ix.blob_parts.get(b).filter(|r| r.seal.is_some()).cloned() else { return Ok(None) };
+        let Some(row) = self.core.ix.blob_parts.get(b).filter(|r| r.seal.is_some()).cloned() else { return self.made_told(b) };
         self.read(|tx| regenerate_in(tx, b, &row))
     }
 

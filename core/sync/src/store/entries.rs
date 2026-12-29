@@ -97,8 +97,8 @@ fn add_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, charge: Optio
     Ok(t.put_local(&k, &of.encode(), Shred::No)?)
 }
 
-/// What signer `by` uses of S (`rows::CHARGED`).
-pub(crate) fn charged(t: &mut Transaction<'_>, s: &Unit, by: &osis_engine::sync::Signer) -> Result<Usage> {
+/// What stamps by key `by` use of S (`rows::CHARGED`).
+pub(crate) fn charged(t: &mut Transaction<'_>, s: &Unit, by: &osis_engine::sync::StampKey) -> Result<Usage> {
     t.get_local(&rows::charged_key(s, by))?.map_or(Ok(Usage::default()), |v| Usage::decode(&v))
 }
 

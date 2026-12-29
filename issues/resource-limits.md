@@ -7,7 +7,7 @@ Single inputs are bounded (notes/decode-bounds.md), totals are not. Tess's quest
 
 ## What a peer can make a node hold
 - **Stranger records evict honest ones.** Past `RECORD_BUDGET` the least recently used record with no connection goes, whoever it belongs to. A few dozen strangers with the largest filters fill the default, and honest peers become first contacts. Fix: charge a record to who pays for it, so that one sharing nothing competes only with other strangers.
-- Entries that never open, or that carry commits pending for good; a row for every ID a source lists or a peer asks for, made up or not; records nobody needs, in memory (`waits::Loose`).
+- Entries that never open, or that carry commits pending for good; a row for every ID a source lists or a peer asks for, made up or not; creation and actor records nobody needs, in memory (`waits::Loose`), by who has a role on a shared thing.
 - A share of a relay's rate per connection: opening more takes more of it.
 
 ## What a stranger can make a node sign

@@ -746,3 +746,33 @@ fn sides_of_a_fork_stand_in_the_order_they_came() {
         check(&w, "a line ended");
     }
 }
+
+// spec/commits.md §4 Records: a succession dated further ahead than clocks may differ is as never received, and asked for again as the
+// clock comes to it, whatever else came meanwhile.
+#[test]
+fn a_succession_dated_ahead_is_asked_for_again() {
+    use osis_engine::{Lack, sync::Opened};
+    let mut w = account(Admin, Admin);
+    let f = w.who("F");
+    let mut m = Forger::of(&w, 1);
+    let old = m.first(f, Admin).unwrap();
+    let ahead = osis_base::format::MAX_DRIFT_MS;
+    let [near, far] = [2, 3].map(|n| Record::Succession(m.whole(&old, now(&w) + n * ahead).0));
+    let mut p = w.nodes[2].copy().unwrap();
+    let mut wanted = p.engine.could_feed();
+    for r in [&far, &near] {
+        assert!(matches!(take(&mut p, r), Opened::Refused(l) if l == Lack::Key(f)));
+    }
+    p.clock.advance(ahead / 2);
+    p.engine.tick().unwrap();
+    assert!(!wanted.added().contains(&Lack::Key(f)), "not yet");
+    p.clock.advance(ahead);
+    p.engine.tick().unwrap();
+    assert!(wanted.added().contains(&Lack::Key(f)), "the clock came to the first");
+    assert!(matches!(take(&mut p, &near), Opened::Record(true)));
+    assert!(matches!(take(&mut p, &far), Opened::Refused(_)));
+    wanted.added();
+    p.clock.advance(ahead);
+    p.engine.tick().unwrap();
+    assert!(wanted.added().contains(&Lack::Key(f)) && matches!(take(&mut p, &far), Opened::Record(true)));
+}

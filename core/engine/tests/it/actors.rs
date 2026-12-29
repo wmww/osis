@@ -514,7 +514,7 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     w.away = [3].into();
     w.tell();
     assert_eq!(successions(&mut w, 2, "F"), 2, "the admin's");
-    // §2 Takes in: it names the first set and the writer's, and whoever is handed it alone waits for that
+    // §2 Takes in: it names the first set and the writer's, and whoever is handed it alone takes it once that came
     let f = w.who("F");
     let all = w.successions(0, "F");
     let first = osis_base::SuccessionId::first(&f);
@@ -524,7 +524,7 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     take(&mut p, &Record::Succession(all[1].clone()));
     assert!(!holds(&p));
     take(&mut p, &Record::Succession(all[0].clone()));
-    p.reexamine().unwrap();
+    take(&mut p, &Record::Succession(all[1].clone()));
     assert!(holds(&p));
     for i in [0, 1] {
         w.writes(i, "T", &format!("by {i}")).unwrap();
@@ -535,7 +535,7 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
 }
 
 // §2: a succession names nothing but sets of its own actor whose keys sign it: another's is bad input, one that names what is not held
-// waits
+// is as never received, and asked for again once that came
 #[test]
 fn a_succession_that_names_another() {
     let mut w = account();
@@ -556,10 +556,15 @@ fn a_succession_that_names_another() {
             let mut p = w.nodes[i].copy().unwrap();
             take(&mut p, &of_g);
             let held = |p: &osis_engine::peer::Peer| p.engine.actor_records().contains(&r.id());
-            assert_eq!(matches!(take(&mut p, &r), Opened::Bad), bad, "node {i}, {names:?}");
+            let mut wanted = p.engine.could_feed();
+            let got = take(&mut p, &r);
+            assert_eq!(matches!(got, Opened::Bad), bad, "node {i}, {names:?}");
+            assert_eq!(matches!(got, Opened::Refused(l) if l == Lack::Set(id(&lower))), !bad && !taken, "node {i}, {names:?}: {got:?}");
             assert_eq!(held(&p), taken, "node {i}, {names:?}");
+            wanted.added();
             take(&mut p, &lower);
-            p.reexamine().unwrap();
+            assert!(wanted.added().contains(&Lack::Set(id(&lower))));
+            take(&mut p, &r);
             assert_eq!(held(&p), !bad, "node {i}, {names:?}, once all is there");
         }
     }
@@ -854,7 +859,7 @@ fn an_admins_may_grant_goes_and_who_it_let_in_stays() {
     assert!(matches!(w.nodes[1].engine.grant(&t, two, &grant(Read)), Err(osis_engine::Error::Permission { needs: Admin, .. })));
 }
 
-// §2: one stamped further ahead than clocks may drift waits, and is taken once its time comes though nothing else happens
+// §2: a node wakes to ask again for one stamped further ahead than clocks may drift, as its time comes though nothing else happens
 #[test]
 fn a_succession_stamped_far_ahead_waits_for_its_time() {
     let mut w = account();
@@ -867,8 +872,11 @@ fn a_succession_stamped_far_ahead_waits_for_its_time() {
     p.tick().unwrap();
     assert!(!p.engine.actor_records().contains(&r.id()));
     let at = p.engine.clock_next().expect("the node wakes for it");
+    let mut wanted = p.engine.could_feed();
     p.clock.set(at);
     p.tick().unwrap();
+    assert!(wanted.added().contains(&Lack::Key(f)));
+    take(p, &r);
     assert!(p.engine.actor_records().contains(&r.id()), "at {at:?}");
 }
 

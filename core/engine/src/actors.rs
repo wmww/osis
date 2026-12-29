@@ -1,6 +1,6 @@
 //! The actors known here (spec/actors.md §1, §2): their records, their successions, and what each current one tells. They
-//! prove themselves, so no commit brings them: `learn` is the one door, what cannot be judged yet staying loose
-//! (`apply::waits::Loose`).
+//! prove themselves, so no commit brings them: `learn` is the one door. A succession, or what one tells, that cannot be judged yet is
+//! as never received (`lacks`): sync asks for it again once what it is judged by came.
 //!
 //! Invariant: what is held of an actor is a function of what was shown of it, and of when each succession came, never of who
 //! showed it: a succession is held once its signatures are its actor's by keys held here, whatever becomes of it (osis-perm).
@@ -9,12 +9,13 @@
 //! on some line (spec/actors.md §7 Told): `settle` lets go of the rest.
 
 use crate::engine::facts::{Fact, KeyOf, ValOf};
-use crate::engine::maps::{JMap, JSet, JSetMap};
+use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::rec::Rec;
 use crate::engine::{Core, State, Tx, records};
 use crate::error::{Error, Result};
 use osis_base::memo::Verdicts;
-use osis_base::{ActorId, ActorKey, ActorKeyId, ActorRecord, Role, SuccessionId, Value};
+use crate::apply::Lack;
+use osis_base::{ActorId, ActorKey, ActorKeyId, ActorRecord, BlobId, Role, SuccessionId, Value};
 use osis_commit::{Record, RecordId, SignedSuccession};
 use osis_perm::InnerAuthor;
 use osis_store::Shred;
@@ -74,12 +75,13 @@ impl Fact for Successions {
     }
 }
 
-/// The successions of which what they tell is held: the bytes stand in the store alone (`records::TOLD`).
+/// The successions of which what they tell is held, the bytes in the store alone (`records::TOLD`): each with the open record blob the
+/// engine makes again from them, whose bytes nobody keeps beside, and its length.
 pub struct Tolds(());
 
 impl Fact for Tolds {
     const PREFIX: &'static [u8] = b"at/";
-    type Map = JSet<SuccessionId>;
+    type Map = JMap<SuccessionId, Option<(BlobId, u64)>>;
     type By = ();
 }
 
@@ -198,7 +200,7 @@ impl State {
             RecordId::Thing(t) => self.created(t).is_some(),
             RecordId::Actor(f) => self.actor(f).is_some(),
             RecordId::Succession(s) => self.ix.successions.contains_key(s),
-            RecordId::Told(s) => self.ix.tolds.contains(s),
+            RecordId::Told(s) => self.ix.tolds.contains_key(s),
         }
     }
 
@@ -214,9 +216,29 @@ impl State {
         }
     }
 
+    /// What a succession, or what one tells, waits for (`judges`), of which it is as never received until it comes; none: nothing, or
+    /// it is another record.
+    ///
+    /// Invariant: whoever may show a record that nothing here can judge has no node keep it.
+    pub(crate) fn lacks(&self, r: &Record) -> Option<Lack> {
+        match r {
+            Record::Succession(s) => {
+                let f = s.actor();
+                let unheld = s.body.names.iter().find(|n| **n != SuccessionId::first(&f) && !self.ix.successions.contains_key(n));
+                match unheld {
+                    _ if self.actor(&f).is_none() => Some(Lack::Key(f)),
+                    Some(n) => Some(Lack::Set(*n)),
+                    None => crate::apply::drifts(self, s.body.ts).then_some(Lack::Key(f)),
+                }
+            }
+            Record::Told(s, _) => (!self.ix.successions.contains_key(s)).then_some(Lack::Set(*s)),
+            Record::Thing(_) | Record::Actor(_) => None,
+        }
+    }
+
     /// The records of `f`'s key unit (spec/sync-judgement.md §2 Key units).
     pub fn key_unit(&self, f: &ActorId) -> Vec<RecordId> {
-        let of = self.successions(f).flat_map(|(s, _)| [RecordId::Succession(s)].into_iter().chain(self.ix.tolds.contains(&s).then_some(RecordId::Told(s))));
+        let of = self.successions(f).flat_map(|(s, _)| [RecordId::Succession(s)].into_iter().chain(self.ix.tolds.contains_key(&s).then_some(RecordId::Told(s))));
         self.ix.actors.get(f).map(|_| RecordId::Actor(*f)).into_iter().chain(of).collect()
     }
 }
@@ -255,7 +277,7 @@ pub(crate) fn learn(tx: &mut Tx<'_>, r: Record) -> Result<bool> {
                 return Err(Error::BadInput("told other than the succession says"));
             }
             tx.txn.put_local(&told_row(&s), &sealed, Shred::No)?;
-            tx.core.ix.tolds.put(Tolds(()), s, ());
+            tx.core.ix.tolds.put(Tolds(()), s, None);
             h.signed.actor()
         }
     };
@@ -283,9 +305,14 @@ fn check(st: &State, s: &SignedSuccession) -> Result<()> {
     Ok(s.verify(&keys.ok_or(Error::BadInput("a succession by no key of its actor"))?)?)
 }
 
+/// The open record blob made again of what held succession `s` tells (`Tolds`).
+pub(crate) fn set_told_blob(tx: &mut Tx<'_>, s: &SuccessionId, b: Option<(BlobId, u64)>) {
+    tx.core.ix.tolds.put(Tolds(()), *s, b);
+}
+
 /// What held succession `s` tells, sealed.
 pub(crate) fn told(tx: &mut Tx<'_>, s: &SuccessionId) -> Result<Option<Arc<[u8]>>> {
-    if !tx.core.ix.tolds.contains(s) {
+    if !tx.core.ix.tolds.contains_key(s) {
         return Ok(None);
     }
     Ok(tx.txn.get_local(&told_row(s))?.map(Into::into))
@@ -322,14 +349,17 @@ pub(crate) fn table(st: &State) -> Table {
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let judge = |tx: &mut Tx<'_>, f: &ActorId| {
         let st = &tx.core.st;
-        let spent = st.successions(f).map(|s| s.0).filter(|s| st.ix.tolds.contains(s) && !st.is_current(s)).collect();
+        let spent = st.successions(f).map(|s| s.0).filter(|s| st.ix.tolds.contains_key(s) && !st.is_current(s)).collect();
         (!st.syncs_keys(f) && st.ix.held.named_on(*f).next().is_none() && st.flights.none(), spent)
     };
     let due = crate::engine::tables::judged(tx, |c| &mut c.tables.actors, |tx, f| tx.core.actor(f).is_some(), judge, |_, _, v| !v.0 && v.1.is_empty());
     for (f, (gone, spent)) in due {
         let all: Vec<SuccessionId> = tx.core.successions(&f).map(|s| s.0).collect();
         for s in all.into_iter().filter(|s| gone || spent.contains(s)) {
-            if tx.core.ix.tolds.take(Tolds(()), &s).is_some() {
+            if let Some(made) = tx.core.ix.tolds.take(Tolds(()), &s) {
+                if let Some((b, len)) = made {
+                    tx.blobs.unmade(&b, None, len, false);
+                }
                 tx.txn.remove_local(&told_row(&s), Shred::No)?;
             }
             if gone {

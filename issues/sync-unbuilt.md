@@ -16,7 +16,7 @@ Built but untested: issues/sync-tests-owed.md. The modules: notes/sync.md.
 - **Acts resting on a verdict** wait for a complete pass of the unit alone. spec/sync-judgement.md §4 says so, spec/commits.md §4 wants also the unit of the role commit or purge. Settle which.
 
 ## Cost
-- Records nobody claimed yet are all in memory (`waits::Loose`). Better: the engine names the records it awaits, and the store finds their carriers.
+- Creation and actor records nobody claimed yet are all in memory (`waits::Loose`), small, and only by who has a role on the thing whose unit brings them. Better: the engine names the records it awaits, and the store finds their carriers.
 - Bodies that cannot be judged keep their bytes, or would have to be fetched again.
 
 ## Status and API

@@ -56,6 +56,7 @@ pub(crate) struct Kept {
     /// The loose records table (`apply::waits::LooseTable`), judged by `Engine::promote_loose`;
     /// out only while it judges.
     loose_records: Option<LooseTable>,
+    pub(crate) ahead: waits::Ahead,
     /// Pending commits read again so far (scale checks).
     examined: u64,
 }
@@ -66,9 +67,10 @@ impl Kept {
     pub(crate) fn over(st: &crate::engine::State) -> Kept {
         Kept { walk_table: Some(walks::table(&st.ix.lacked)), loose_records: Some(loose_table(&st.loose)), ..Kept::default() }
     }
-    /// What a reload keeps: the loose records' table, which goes with the records.
+    /// What a reload keeps: what goes with what sync holds or was refused.
     pub(crate) fn carry(&mut self, was: &mut Kept) {
         self.loose_records = was.loose_records.take();
+        self.ahead = std::mem::take(&mut was.ahead);
     }
 }
 
@@ -112,6 +114,8 @@ pub enum Lack {
     Grant(ActorId, Tid),
     /// The key of the actor it is signed with, among those known here.
     Key(ActorId),
+    /// Of a record: the set of keys it names.
+    Set(osis_base::SuccessionId),
 }
 
 /// What `ingest` did with a commit.
@@ -1459,8 +1463,12 @@ impl Engine {
         self.run(|tx| learn_records_in(tx, records))
     }
 
-    /// Learns the loose records something here came to await (spec/commits.md §4 Pending storage). Whether one was learned.
+    /// Learns the loose records something here came to await (spec/commits.md §4 Pending storage). A
+    /// succession dated ahead that the clock came to is wanted again. Whether one was learned.
     fn promote_loose(&mut self) -> Result<bool> {
+        for f in self.core.applying.ahead.due(&self.core.st) {
+            self.core.st.perm.wanted_again(Lack::Key(f));
+        }
         let Some(mut t) = self.core.applying.loose_records.take() else { return Ok(false) };
         let seeds = t.due(&mut self.core.st, |st, k| st.loose.get(k).is_some(), |st, k| st.loose.get(k).is_some_and(|r| waits::awaits_record(st, r)), |_, _, awaited| !*awaited);
         self.core.applying.loose_records = Some(t);

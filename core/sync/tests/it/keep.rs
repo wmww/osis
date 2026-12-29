@@ -235,3 +235,61 @@ fn a_pending_copy_kept_by_a_showing_goes_with_it_across_a_restart() {
     assert!(!w.engine(1).pends(&c), "node 1 let the copy go with node 2's showing");
 }
 
+
+// notes/sync-store.md, Blobs the engine makes again; spec/actors.md §7 Told: a node holds what a succession tells once, its blob made
+// again of that, whoever it is and across a restart; whoever comes later gets it all the same, and it goes with the set it is of.
+#[test]
+fn what_a_succession_tells_is_kept_once() {
+    use crate::harness::{grant, hold, make};
+    use osis_commit::RecordId;
+    let mut w = World::new(0);
+    w.cap = crate::harness::WIDE_CAP;
+    w.expect(|_, _| true);
+    w.add_node();
+    w.run();
+    let out: Vec<usize> = (0..2).map(|_| w.pair(0)).collect();
+    let (near, late) = (w.add_node(), w.add_node());
+    w.run();
+    for (i, j) in (0..5).flat_map(|i| (0..5).map(move |j| (i, j))).filter(|(i, j)| i != j) {
+        w.discover(i, j);
+    }
+    let (a, t) = (w.node(0).account.unwrap(), make(&mut w, 0));
+    let shares = |w: &mut World, i: usize| {
+        let to = w.node(i).account.unwrap().actor;
+        w.told(0, t, to, &grant(osis_base::Role::Read)).unwrap();
+        hold(w, i, t);
+        w.run();
+    };
+    shares(&mut w, near);
+    let revokes = |w: &mut World, i: usize| {
+        let root = w.engine(i).node_actor();
+        w.write(0, |e| e.lower(&a.thing, &osis_engine::flows::Lowering { actor: root, new: None, retain: None })).unwrap();
+        w.run();
+        w.advance(60_000);
+    };
+    // the blobs node `i` has of what F's successions tell, each whether its bytes are kept beside
+    let told = |w: &mut World, i: usize| -> Vec<bool> {
+        let s = osis_blob::Unit::Keys(a.actor);
+        let (mut out, store) = (vec![], w.store(i).clone());
+        for e in store.entries(&s).unwrap() {
+            if matches!(w.engine(i).record_blob(&e.blob), Some(RecordId::Told(_))) {
+                let made = osis_sync::store::blob_bytes(w.engine(i), &store, &e.blob).unwrap().expect("its bytes");
+                assert_eq!((osis_blob::blob_id(&made), store.blob_len(&e.blob).unwrap()), (e.blob, Some(made.len() as u64)));
+                out.push(store.kept_bytes(&e.blob).unwrap().is_some());
+            }
+        }
+        out
+    };
+    revokes(&mut w, out[0]);
+    assert_eq!([0, near].map(|i| told(&mut w, i)), [vec![false], vec![false]], "made here, and taken");
+    w.power_off(near);
+    w.power_on(near);
+    w.partition(0, late);
+    w.run();
+    assert_eq!(told(&mut w, near), [false], "after a restart");
+    w.rejoin(0, late);
+    shares(&mut w, late);
+    assert_eq!(told(&mut w, late), [false], "given on");
+    revokes(&mut w, out[1]);
+    assert_eq!([0, near, late].map(|i| told(&mut w, i)), [vec![false], vec![false], vec![false]], "the one of the last set alone");
+}
