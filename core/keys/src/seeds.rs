@@ -72,7 +72,8 @@ pub enum SetAuthor {
     /// It is the first.
     First,
     In { mine: bool },
-    Out { mine: bool },
+    /// `may`: on some side it is in (spec/validity.md §5.3).
+    Out { mine: bool, may: bool },
     /// What tells it has not come.
     Unknown,
 }
@@ -128,7 +129,7 @@ pub struct Succeed {
 }
 
 /// The successions to make for `ends`, `due` telling which keys are and `holds` which the node holds, that has `role` on the thing
-/// behind F: a whole one of all it may, or a lower one in each whole set.
+/// behind F: the read key alone where that alone is due; else a whole one of all it may, or a lower one in each whole set.
 pub fn successions(ends: &[End], role: Role, due: impl Fn(&ActorKeyId) -> bool, holds: impl Fn(&ActorKeyId) -> bool) -> Vec<Succeed> {
     let of = |level: Role, ends: Vec<&End>, again: bool| {
         // (its own current one, or the only one it could go on from, stays)
@@ -145,6 +146,11 @@ pub fn successions(ends: &[End], role: Role, due: impl Fn(&ActorKeyId) -> bool, 
     if role == Role::Admin && !all.is_empty() {
         let several = all.iter().any(|e| Some(e.whole) != all.first().map(|e| e.whole));
         let any = all.iter().any(|e| e.keys.iter().any(&due));
+        // Invariant: beside a lower set the write keys of which a revoked writer had, that one's own rival of it would stay an end for whoever
+        // comes new, so where more is due it is a whole one
+        if let [e] = all.as_slice() && any && !due(&e.key(Role::Admin)) && !due(&e.key(Role::Write)) && holds(&e.key(Role::Write)) {
+            return vec![of(Role::Write, all, true)];
+        }
         return if any || made_last(&all, several) { vec![of(Role::Admin, all, false)] } else { vec![] };
     }
     if role < Role::Write {
@@ -177,7 +183,7 @@ fn made_last(ends: &[&End], whole: bool) -> bool {
 pub fn hands_over(ends: &[End], holds: impl Fn(&ActorKeyId) -> bool) -> Option<(SuccessionId, ActorKeyId, SuccessionId)> {
     let mut rest = ends.iter().filter(|e| e.is_in() && e.author != SetAuthor::First);
     let to = rest.next().filter(|_| rest.next().is_none())?;
-    let from = ends.iter().find(|e| e.author == SetAuthor::Out { mine: true } && e.whole != to.whole && holds(&e.key(Role::Admin)))?;
+    let from = ends.iter().find(|e| e.author == SetAuthor::Out { mine: true, may: false } && e.whole != to.whole && holds(&e.key(Role::Admin)))?;
     Some((from.set, from.key(Role::Admin), to.set))
 }
 
@@ -226,6 +232,18 @@ impl Behind<'_> {
             absent.map(|a| SeedWhy::Absent(*a))
         };
         self.keys().iter().filter_map(|(k, l)| Some((*k, why(k, *l)?))).collect()
+    }
+
+    /// Whether end `e` is the other side's of a fork behind F (spec/actors.md §8): the node does not come to it, and it is due by what is so here
+    /// but not on every side. `may`: whether an actor may have a role on the thing on some side.
+    ///
+    /// Invariant: so the two sides of a fork each keep their own keys, and none replaces what the other made, in turn without end.
+    pub fn elsewhere(&self, e: &End, may: impl Fn(&ActorId, Role) -> bool) -> bool {
+        let out = |m| matches!(m, SetAuthor::Out { may: true, .. });
+        let lacks = |l: Role| self.seals(&e.key(l)).any(|(a, _)| self.roles.get(a).is_none_or(|r| *r < l) && may(a, l));
+        // (one key of several levels is of the highest)
+        let mut levels = LEVELS.into_iter().filter(|l| LEVELS.into_iter().find(|m| e.key(*m) == e.key(*l)) == Some(*l));
+        !e.own && (out(e.author) || out(e.whole_author) || levels.any(lacks))
     }
 
     /// The seals that the grants ask for and that are absent, of each seed `opens` says the node holds, but for
@@ -314,11 +332,13 @@ impl Behind<'_> {
         Ok(())
     }
 
-    /// The seeds `ring` holds of F's replaced keys for read alone, but for those `kept` on the thing already
-    /// (spec/actors.md §7): what whoever joins the thing reads the past of F by.
-    pub fn earlier(&self, ring: &Ring, kept: &BTreeSet<ActorKeyId>) -> BTreeMap<SeedName, [u8; 32]> {
+    /// The seeds `ring` holds of F's replaced keys for read alone, of those `on` the lines of its current ones, but for those `kept` on the
+    /// thing already (spec/actors.md §7): what whoever joins the thing reads the past of F by.
+    ///
+    /// Invariant: the key of a set put out was made by who is out, or for the other side of a fork: whom that one shut out gets none of it.
+    pub fn earlier(&self, ring: &Ring, on: &BTreeSet<ActorKeyId>, kept: &BTreeSet<ActorKeyId>) -> BTreeMap<SeedName, [u8; 32]> {
         let Some(view) = self.actors.get(self.actor) else { return BTreeMap::new() };
-        let old = ring.secrets(self.actor).filter(|s| !kept.contains(&s.id()) && view.old(&s.id()) && view.for_read(&s.id()));
+        let old = ring.secrets(self.actor).filter(|s| on.contains(&s.id()) && !kept.contains(&s.id()) && view.old(&s.id()) && view.for_read(&s.id()));
         old.map(|s| (SeedName { of: *self.actor, key: s.id() }, *s.seed().expose())).collect()
     }
 }

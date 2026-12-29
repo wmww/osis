@@ -376,10 +376,30 @@ impl State {
 
     pub(crate) fn read_seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<ActorKeyId, SeedWhy> {
         let held: BTreeSet<ActorKeyId> = self.secrets_of(actor).iter().map(ActorSecret::id).collect();
-        let ends = self.ends_of_keys(actor);
+        let ends = self.tended(a, actor);
         // (where nobody who may be in made one of those that have it)
         let out = |k: &ActorKeyId| ends.iter().filter(|e| e.keys.contains(k)).all(End::is_out);
-        self.as_behind(a, actor, |b| b.dues(out, |k| held.contains(k), |x, to| self.opens_to(x, to)))
+        let mut due = self.as_behind(a, actor, |b| b.dues(out, |k| held.contains(k), |x, to| self.opens_to(x, to)));
+        due.retain(|k, _| ends.iter().any(|e| e.keys.contains(k)));
+        due
+    }
+
+    /// The ends of the keys of `f`, an actor of `a`, but for those of the other side of a fork (`Behind::elsewhere`).
+    pub(crate) fn tended(&self, a: &Tid, f: &ActorId) -> Vec<End> {
+        let mut ends = self.ends_of_keys(f);
+        if self.perm().unsettled().is_some() && ends.iter().any(|e| !e.own) {
+            let may = self.roles_may(a);
+            self.as_behind(a, f, |b| ends.retain(|e| !b.elsewhere(e, |x, l| may.get(x) >= Some(&l))));
+        }
+        ends
+    }
+
+    /// The read keys of the sets on the lines of `f`'s current ones.
+    pub(crate) fn read_keys_on_line(&self, f: &ActorId) -> BTreeSet<ActorKeyId> {
+        let on = self.perm().keys(f).actors().goes_by(f);
+        let first = self.actor(f).map(|r| r.keys.at(Role::Read).id());
+        let later = on.iter().filter_map(|s| self.ix.successions.get(s)).filter_map(|h| if let osis_perm::Gives::Keys(k) = (&h.signed.body.gives).into() { Some(k.read) } else { None });
+        first.into_iter().chain(later).collect()
     }
 
     /// The ends of `f`'s keys, with who made them as a node behind `f` has it.
@@ -402,10 +422,11 @@ impl State {
             return SetAuthor::First;
         }
         let Some(h) = self.ix.successions.get(s) else { return SetAuthor::Unknown };
-        let Some(m) = &h.inner_author else { return if h.signed.body.told.is_some() { SetAuthor::Unknown } else { SetAuthor::Out { mine: false } } };
+        let Some(m) = &h.inner_author else { return if h.signed.body.told.is_some() { SetAuthor::Unknown } else { SetAuthor::Out { mine: false, may: false } } };
         let mine = std::iter::successors(Some(m), |m| m.inner.as_deref()).last().is_some_and(|m| m.actor == self.me());
         let level = if matches!(h.signed.body.gives, osis_base::Gives::Lower { .. }) { Role::Write } else { Role::Admin };
-        if self.is_in(m, level) { SetAuthor::In { mine } } else { SetAuthor::Out { mine } }
+        let may = || self.perm().unsettled().is_some_and(|p| p.may_be_in(m, level));
+        if self.is_in(m, level) { SetAuthor::In { mine } } else { SetAuthor::Out { mine, may: may() } }
     }
 
     /// The earlier read keys of `f` whose seeds stand on `a`.

@@ -427,6 +427,8 @@ fn controls() {
         ("one made by who is out is not due", Rules { inner_author: false, ..RULES }),
         ("nobody hands over", Rules { hands: false, ..RULES }),
         ("nothing is put out", Rules { puts: false, ..RULES }),
+        ("the other side's keys are replaced too", Rules { sides: false, ..RULES }),
+        ("an admin replaces all for a reader", Rules { least: false, ..RULES }),
         ("leaves name nothing", Rules { lists: false, ..RULES }),
     ] {
         for gone in [false, true] {

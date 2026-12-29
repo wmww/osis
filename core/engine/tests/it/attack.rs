@@ -532,7 +532,6 @@ fn churn(n: usize) -> Vec<(BTreeMap<String, usize>, usize, usize)> {
 
 // Who only reads A makes everybody else write no more for it the more things A's actor writes
 #[test]
-#[ignore = "issues/readers-keys-cost-words.md"]
 fn a_readers_new_keys_cost_the_others_little() {
     let [few, many] = [2, 8].map(churn);
     let count = |x: &[(BTreeMap<String, usize>, usize, usize)]| x.last().unwrap().0.values().sum::<usize>();

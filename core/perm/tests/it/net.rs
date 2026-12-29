@@ -29,11 +29,15 @@ pub struct Rules {
     pub puts: bool,
     /// A leave carries a list.
     pub lists: bool,
+    /// The other side of a fork replaces its own keys.
+    pub sides: bool,
+    /// Where the read key alone is due, an admin replaces that alone.
+    pub least: bool,
     /// Whether keys are replaced at all.
     pub at_once: bool,
 }
 
-pub const RULES: Rules = Rules { words: true, by_author: true, left_out: true, causes: true, inner_author: true, hands: true, puts: true, lists: true, at_once: true };
+pub const RULES: Rules = Rules { words: true, by_author: true, left_out: true, causes: true, inner_author: true, hands: true, puts: true, lists: true, sides: true, least: true, at_once: true };
 
 #[derive(Clone, Debug)]
 struct Seal {
@@ -440,6 +444,22 @@ impl Net {
         is_in(s) && self.nodes[p].perm.actors().whole(f, s).is_some_and(|w| is_in(&w))
     }
 
+    /// The ends of `f`'s keys, but for those of the other side of a fork: those `p` does not come to that are due by what is so here, but not
+    /// on every side.
+    fn tended(&self, p: usize, x: &Tid, f: &ActorId) -> Vec<(SuccessionId, Keys)> {
+        let (n, roles) = (&self.nodes[p], self.roles(p, x));
+        let actors = n.perm.actors();
+        let own: BTreeSet<SuccessionId> = actors.ends(f, false).iter().map(|e| e.0).collect();
+        let may = |g: &ActorId, l: Role| n.perm.grants(x, Side::May).get(g).and_then(|v| v.first()).map(|g| g.role) >= Some(l);
+        let lacks = |k: ActorKeyId, l: Role| n.seals.values().any(|s| s.key == k && s.level == l && roles.get(&s.to) < Some(&l) && may(&s.to, l));
+        let out = |s: &SuccessionId| *s != SuccessionId::first(f) && {
+            let r = &self.all[crate::common::uncid(&(*s).into())];
+            self.seen(p, &r.inner_author).is_some_and(|m| !n.perm.is_in(&m, r.level) && n.perm.may_be_in(&m, r.level))
+        };
+        let beside = |e: &(SuccessionId, Keys)| out(&e.0) || actors.whole(f, &e.0).is_some_and(|w| out(&w)) || LEVELS.into_iter().any(|l| at(&e.1, l).is_some_and(|k| lacks(k, l)));
+        actors.ends(f, true).into_iter().filter(|e| !self.rules.sides || own.contains(&e.0) || !beside(e)).collect()
+    }
+
     /// Whether everyone through whom `p` has the role on `x` is left out of `f`'s keys now.
     fn left(&self, p: usize, x: &Tid, f: &ActorId, l: Role) -> bool {
         let lev = self.levels(p);
@@ -458,7 +478,7 @@ impl Net {
         for x in &self.nodes[p].scope {
             let Some(f) = self.actor_of(x) else { continue };
             let Some(&mine) = lev.on.get(x).filter(|&&l| l >= Role::Write) else { continue };
-            let (n, all) = (&self.nodes[p], self.nodes[p].perm.actors().ends(&f, true));
+            let (n, all) = (&self.nodes[p], self.tended(p, x, &f));
             let holds = |k: &Keys, l| at(k, l).is_some_and(|k| n.opened.contains(&k));
             let bad = |of: &[(SuccessionId, Keys)], l: Role| of.iter().any(|e| at(&e.1, l).is_some_and(|k| self.due(p, x, &f, l, k, &lev)));
             let whole: Vec<_> = all.iter().filter(|e| holds(&e.1, Role::Admin)).cloned().collect();
@@ -470,8 +490,10 @@ impl Net {
             };
             if mine == Role::Admin && !whole.is_empty() {
                 let bases: BTreeSet<SuccessionId> = whole.iter().map(|e| base(&e.0)).collect();
-                if last(if bases.len() > 1 { bases } else { whole.iter().map(|e| e.0).collect() }) || LEVELS.into_iter().any(|l| bad(&whole, l)) {
-                    due.push((*x, f, Role::Admin, whole, false));
+                let more = last(if bases.len() > 1 { bases } else { whole.iter().map(|e| e.0).collect() });
+                let read = self.rules.least && whole.len() == 1 && !more && !bad(&whole, Role::Admin) && !bad(&whole, Role::Write) && holds(&whole[0].1, Role::Write);
+                if more || LEVELS.into_iter().any(|l| bad(&whole, l)) {
+                    due.push((*x, f, if read { Role::Write } else { Role::Admin }, whole, read));
                 }
                 continue;
             }
@@ -541,7 +563,7 @@ impl Net {
             let old = self.old(p, &f);
             let mut add = vec![];
             for l in LEVELS {
-                for (_, k) in self.nodes[p].perm.actors().ends(&f, true) {
+                for (_, k) in self.nodes[p].perm.actors().ends(&f, !self.rules.sides) {
                     let Some(id) = at(&k, l).filter(|k| self.nodes[p].opened.contains(k)) else { continue };
                     if self.due(p, &x, &f, l, id, &lev) {
                         continue;

@@ -196,11 +196,12 @@ impl State {
         Some(osis_perm::Succession { id: *id, actor: b.by.actor, ts: b.ts, received: h.received, signed: b.by.keys().to_vec(), gives: (&b.gives).into(), names: b.names.clone(), puts_out: b.puts_out.clone(), inner_author: h.inner_author.clone() })
     }
 
-    /// Whether an end of its actor's keys has a key that `s` gave (spec/actors.md §7 Told).
+    /// Whether an end of its actor's keys has a key that `s` gave anew (spec/actors.md §7 Told).
+    /// Invariant: a write key given again does not count, or what every read key was told with would be held for as long as that stands.
     fn is_in_use(&self, s: &SuccessionId) -> bool {
         let Some(h) = self.ix.successions.get(s) else { return false };
         let f = h.signed.actor();
-        let gave: BTreeSet<ActorKeyId> = h.signed.body.gives.keys().into_iter().map(ActorKey::id).collect();
+        let gave: BTreeSet<ActorKeyId> = h.signed.body.gives.keys().into_iter().map(ActorKey::id).filter(|k| !h.signed.body.by.keys().contains(k)).collect();
         self.perm().keys(&f).actors().ends(&f, true).iter().any(|(_, k)| k.admin.iter().chain([&k.write, &k.read]).any(|k| gave.contains(k)))
     }
 

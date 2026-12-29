@@ -124,25 +124,26 @@ Commits that it has the same to say of go in one vouch. It speaks as an actor wh
   - its **causes**: the role commits on A that made it due, whole.
 
   It is sealed under the newest read key of A that its author held from before the causes, and where there is no cause under A's newest read key. Whoever is behind F takes both from it as if they had come on A.
-  - Whoever syncs F's key unit holds it with the succession while an end (§3.1) has a key this one gave, and asks for it where it got the succession alone. After that nobody holds it: those behind F have it by A's own commits, and keep who made the succession. So one who syncs F alone sees how large what each current set was told with is, to a power of four.
+  - Whoever syncs F's key unit holds it with the succession while an end (§3.1) has a key this one gave anew, and asks for it where it got the succession alone. After that nobody holds it: those behind F have it by A's own commits, and keep who made the succession. So one who syncs F alone sees how large what each current set was told with is, to a power of four.
   - A node behind F that lacks it does not take who made the succession to be out for that.
   - So a revoker whose succession reached an outsider alone, and who is then lost, leaves the new seeds to those behind. Where two in a row are lost so, one behind F who lacks the read key that the second told under opens no new seed. It holds no key of an end, so it replaces nothing, and waits until somebody behind F, or a store of A, is up. What it writes meanwhile counts by the word it then speaks (§5.5).
 - A node opens what is sealed to it, in a cause too, whether or not the commit it came in pends: opening decides nothing.
-- **Left out**: a seed of a key k is sealed to no actor G one of whose current keys, of whatever level, leads back to a key that k replaced, or that one before it replaced, or to another that comes with k. A key **leads back** to each key that its own seed is sealed to, and to all that these lead back to, by what a node behind them holds. One behind G that holds no seal of a current key of G takes that key to lead back. The seal is added once it does not.
-- Whoever holds a seed adds the seals to those that are to have it and lack one, but none of a key that is due (§8), and, while a cause of the succession that gave the key is not held, none to an actor it left out.
-- The seeds of F's earlier read keys stand under A's read key and go with its history (spec/keys.md §7).
+- **Left out**: a seed of a key k is sealed to no actor G one of whose current keys, of whatever level, leads back to a key that k replaced, or that one before it replaced, or to another first given with k. A key **leads back** to each key that its own seed is sealed to, and to all that these lead back to, by what a node behind them holds. One behind G that holds no seal of a current key of G takes that key to lead back. The seal is added once it does not.
+- Whoever holds a seed of a key current there adds the seals to those that are to have it and lack one, but none of a key that is due (§8), and, while a cause of the succession that gave the key is not held, none to an actor it left out.
+- The seeds of the read keys of the sets on the lines of F's current ones (§3.1) stand under A's read key and go with its history (spec/keys.md §7). Those of a set put out do not.
 
 ## 8. Replacing keys
-- **Due**: a key of an end of F's is due, at a node behind F that may replace it, where
+- **Tended**: a node behind F tends the ends of F's, but not one that it does not come to and that is due by what is so in its reading but not surely (spec/validity.md §5.3): that a seal is to an actor without the role, or that who made it is out. That one is the other side's of a fork behind F.
+- **Due**: a key of an end that a node tends is due, where the node may replace it, if
   - its seed is sealed, on A, by a seal that counts, to a key of no end, or to an actor without the role of its level there;
-  - of the ends that have it, none is the first set or was made by one who is in (§6); or
+  - each end that has it was made by one who is out (§6), or the whole set it is of was; or
   - the node acts through an actor that is to have its seed (§7), and does not open it.
 
-  Of the whole sets that several ends are of, made by people who are in, who made the latest, by (`ts`, ID), replaces these ends; of several of one whole set, who made the latest lower one. Rivals make nothing due otherwise.
-- **Who**: a node that holds the admin key of the end makes a whole succession. One that holds the write key alone makes a lower one, in each whole set that was made by one who is in, and gives the write key again where the read key alone is due.
-- **What**: it names each end that its writer holds the key of, and no other set. It puts out those that it does not know to be made by one who is in, and of a whole set that was, but its own current one. New seeds are random, and sealed on A to the actors that have the role.
+  Rivals by people who are in are ended by who made the latest, by (`ts`, ID): of the whole sets that they are of, or where that is one, of the lower ones. They make nothing due otherwise.
+- **Who**: where the read key alone is due, of one end, a node that holds its write key gives that one again. Else one that holds the admin key makes a whole succession, and one that holds the write key alone a lower one, in each whole set by one who is in.
+- **What**: it names each end that its writer tends and holds the key of, and no other set. It puts out those that it does not know to be made by one who is in, and of a whole set that was, but its own current one. New seeds are random, and sealed on A to the actors that have the role.
 - **When**: whoever revokes or lowers on A at once: F's keys, then those of each actor that these make due and that it may replace. Anyone else after a complete pass (spec/sync-status.md §1), where it is still due.
-- **Handing over**: whoever made an end and is not in any more hands it over to the end of those still in, where that is one, of another whole set. So those who had its line first come to the keys of those still in, also where none of these holds a key of it.
+- **Handing over**: whoever made an end and surely is out hands it over to the end of those still in, where that is one, of another whole set. So those who had its line first come to the keys of those still in, also where none of these holds a key of it.
 - Words come first (§5.5), then keys.
 - **Rest**: a node by itself comes to a point where it has nothing due that it may replace and no seal to add, whatever roles things have on each other.
 

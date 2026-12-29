@@ -948,7 +948,8 @@ fn what_a_lost_revoker_told_an_outsider_reaches_those_left() {
     w.shut();
 }
 
-// §7 Told: an outsider holds it while its set is current on some line, so of a fork each side's, and no more with every succession
+// §7 Told: an outsider holds it while an end has a key it gave, so of a fork each side's, and no more with every succession: of the last
+// whole set, and of the last read key
 #[test]
 fn what_a_succession_tells_goes_once_its_set_is_replaced() {
     let mut w = forked();
@@ -956,6 +957,7 @@ fn what_a_succession_tells_goes_once_its_set_is_replaced() {
     assert_eq!((lines.len(), w.told_of(2, "F")), (2, lines.clone()), "a fork: each line's");
     w.away = [3, 4].into();
     w.tell();
+    let whole = w.successions(2, "F").last().unwrap().id();
     for n in 0..4 {
         w.grants(0, "A", "#3", Read);
         w.tell();
@@ -963,10 +965,10 @@ fn what_a_succession_tells_goes_once_its_set_is_replaced() {
         w.tell();
         let last = w.successions(2, "F").last().unwrap().id();
         for i in 0..3 {
-            assert_eq!(w.told_of(i, "F"), [last].into(), "node {i}, after {n} more");
+            assert_eq!(w.told_of(i, "F"), [whole, last].into(), "node {i}, after {n} more");
         }
         let rows = w.nodes[2].engine.local_census().unwrap();
-        assert_eq!(rows["tb/"].0, 1, "{rows:?}");
+        assert_eq!(rows["tb/"].0, 2, "{rows:?}");
     }
     assert!(successions(&mut w, 2, "F") > lines.len() + 3);
 }
@@ -1033,4 +1035,81 @@ fn a_key_whose_seals_are_not_known_yet_gets_no_seed() {
     let of = |w: &mut World, i| (successions(w, i, "F"), successions(w, i, "G"));
     assert_eq!(of(&mut w, 0), of(&mut w, 1));
     assert!(w.nodes[0].engine.forks_held().is_empty());
+}
+
+// spec/actors.md §8 Handing over: nodes 0 and 1 revoke each other from A, and each replaces F's keys. Node 2, outside, had node 0's first.
+// Node 0's user takes the other side, so node 0 is out for everybody, and signs its set over to node 1's: node 2 goes by that, with no user
+#[test]
+fn who_gives_way_hands_its_keys_over() {
+    let mut w = World::new(4);
+    w.make(0, "A", "#0", &[1]);
+    w.grants(0, "A", "#1", Admin);
+    w.tell();
+    w.actor(0, "F", "A");
+    w.make(2, "T", "#2", &[0, 1]);
+    w.tell();
+    w.grants(2, "T", "F", Write);
+    w.tell();
+    w.crosses("A", [(0, "#1"), (1, "#0")]);
+    w.away = [1].into();
+    w.sync(2);
+    let sides = |w: &World| { let f = w.who("F"); w.nodes[2].engine.core.perm().keys(&f).actors().ends(&f, false).iter().map(|e| e.0).collect::<Vec<_>>() };
+    let had = sides(&w);
+    w.away.clear();
+    [0, 1].into_iter().for_each(|i| w.sync(i));
+    let me = w.who("#0");
+    let theirs = w.nodes[0].engine.forks_held().into_iter().flatten().find(|t| t.actor == Some(me)).unwrap();
+    w.nodes[0].engine.choose(theirs.commit, theirs.actor).unwrap();
+    w.tick();
+    let over = |s: &osis_commit::SignedSuccession| matches!(s.body.gives, osis_base::Gives::To(_));
+    assert_eq!(w.successions(0, "F").iter().filter(|s| over(s)).count(), 1);
+    w.tell();
+    assert_ne!(sides(&w), had);
+    w.writes(1, "T", "by who stayed").unwrap();
+    w.away = [0].into();
+    w.tell();
+    assert_eq!((w.reads(2, "T").as_deref(), w.nodes[2].engine.forks_held().len()), (Some("by who stayed"), 0));
+}
+
+// spec/actors.md §7 Seeds, spec/keys.md §10: node 1, an admin, replaced F's keys, and node 3 wrote by them for a while. Then node 1 is out, and
+// its set put out: its read key is handed to nobody, but what node 3 wrote is spoken for, and one let in later reads it
+#[test]
+fn what_was_written_beside_a_set_put_out_is_read_later() {
+    let mut w = World::new(7);
+    w.make(0, "A", "#0", &[1, 3, 6]);
+    [("#1", Admin), ("#3", Write), ("#4", Write), ("#5", Write)].into_iter().for_each(|(n, r)| w.grants(0, "A", n, r));
+    w.tell();
+    w.actor(0, "F", "A");
+    w.make(2, "T", "#2", &[0, 1, 3, 6]);
+    w.tell();
+    w.grants(2, "T", "F", Write);
+    w.tell();
+    w.revokes(0, "A", "#5").unwrap();
+    w.revokes(1, "A", "#4").unwrap();
+    w.away = [0, 6].into();
+    w.tell();
+    let week = w.writes(3, "T", "a week").unwrap();
+    w.tell();
+    w.away = [1, 6].into();
+    w.sync(0);
+    w.revokes(0, "A", "#1").unwrap();
+    w.tell();
+    let last = w.successions(0, "F").pop().unwrap();
+    assert_eq!((last.body.names.len(), last.body.puts_out.len()), (2, 1), "it puts out node 1's");
+    w.grants(0, "A", "#6", Read);
+    w.away = [1].into();
+    w.tell();
+    for x in ["A", "T"].map(|x| w.is(x)) {
+        w.nodes[6].engine.hold(osis_base::Strong(x)).unwrap();
+    }
+    w.tell();
+    // (T has no actor: its next write makes the key that hands the past on)
+    w.writes(0, "T", "after").unwrap();
+    w.tell();
+    for i in [0, 2, 3, 6] {
+        assert_eq!((w.reads(i, "T").as_deref(), w.opens(i, &week)), (Some("after"), true), "node {i}");
+    }
+    let put = last.body.puts_out[0];
+    let read = w.successions(0, "F").iter().find(|s| s.id() == put).and_then(|s| if let osis_base::Gives::Whole(k) = &s.body.gives { Some(k.at(Read).id()) } else { None }).unwrap();
+    assert!(!w.ear.secrets(w.nodes[6].engine.identity().key()).iter().any(|s| s.id() == read), "its read key is no part of what is handed on");
 }

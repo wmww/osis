@@ -31,6 +31,9 @@ pub(crate) struct Owed {
     state: bool,
 }
 
+/// A set handed over, by its admin key, and to which.
+type Handing = (SuccessionId, ActorKeyId, SuccessionId);
+
 /// The order the table of what is owed runs in among the others (notes/engine-verdicts.md).
 pub(crate) const STRATUM: u8 = 6;
 
@@ -43,13 +46,15 @@ pub(crate) struct Duties {
     pub(super) keyed: Option<osis_base::memo::Feed<Tid>>,
     /// Per thing held read, what is owed; none before the first reading.
     owed: Option<Verdicts<Tid, Owed>>,
+    /// Per actor held, the set this node is to hand over and to which (`State::hands_over`); none before the first reading.
+    handing: Option<Verdicts<ActorId, Option<Handing>>>,
     /// The successions of which opening what they tell faulted: tried again at an open.
     pub(super) told_aside: BTreeSet<SuccessionId>,
 }
 
 impl Default for Duties {
     fn default() -> Duties {
-        Duties { opens: Duties::opens(), keyed: None, owed: None, told_aside: BTreeSet::new() }
+        Duties { opens: Duties::opens(), keyed: None, owed: None, handing: None, told_aside: BTreeSet::new() }
     }
 }
 
@@ -140,7 +145,14 @@ impl State {
         let Some(role) = self.usable(a, self.node_role(a)) else { return Vec::new() };
         let held: BTreeSet<ActorKeyId> = self.secrets_of(f).iter().map(ActorSecret::id).collect();
         let due = self.seeds_due(a, f);
-        osis_keys::successions(&self.ends_of_keys(f), role, |k| due.contains_key(k), |k| held.contains(k))
+        osis_keys::successions(&self.tended(a, f), role, |k| due.contains_key(k), |k| held.contains(k))
+    }
+
+    /// The set of `f`'s that this node made and is to hand over, being out (spec/actors.md §8 Handing over).
+    fn hands_over(&self, f: &ActorId) -> Option<Handing> {
+        let ends = Some(self.ends_of_keys(f)).filter(|e| e.len() > 1)?;
+        let held: BTreeSet<ActorKeyId> = self.secrets_of(f).iter().map(ActorSecret::id).collect();
+        osis_keys::hands_over(&ends, |k| held.contains(k))
     }
 
     /// The seals of seeds of `f`, an actor of `a`, that `a`'s grants ask for and lack and this node may add.
@@ -149,7 +161,9 @@ impl State {
         // Invariant: while a cause of the succession that gave a key is not held, whom it left out is not known, so none is added
         let waits = |k: &ActorKeyId| self.successions(f).filter(|s| s.1.signed.body.gives.keys().iter().any(|x| x.id() == *k)).any(|s| self.ix.hidden.get(&s.0.into()).is_some_and(|p| p.causes.iter().any(|c| !self.ix.commits.contains_key(c))));
         let due = self.seeds_due(a, f);
-        self.as_behind(a, f, |b| b.missing(&due, |k| held.contains(k) && !waits(k)))
+        // Invariant: of the ends it comes to alone, or a side of a fork would give the other's keys to whom that one shut out
+        let ends: Vec<_> = self.ends_of_keys(f).into_iter().filter(|e| e.own).collect();
+        self.as_behind(a, f, |b| b.missing(&due, |k| held.contains(k) && !waits(k) && ends.iter().any(|e| e.keys.contains(k))))
     }
 
     /// `ring_for` the keys of `f` alone.
@@ -246,6 +260,25 @@ pub(crate) fn replace(tx: &mut Tx<'_>, a: Tid, f: ActorId, done: &mut Done) -> R
     Ok(true)
 }
 
+/// Hands over what this node is to: so whoever went by a set of its making comes to that of those still in, though this node reads what
+/// is behind the actor no more. Whether there was any.
+fn hand_over(tx: &mut Tx<'_>) -> Result<bool> {
+    if tx.core.duties.handing.is_none() {
+        let ix = &tx.core.st.ix;
+        tx.core.duties.handing = Some(Verdicts::new("keys: handed over", STRATUM, ix.actors.feed(), ix.actors.removals()).with(ix.actors.keys().copied()));
+    }
+    let due = crate::engine::tables::judged(tx, |c| &mut c.duties.handing, |tx, f| tx.core.actor(f).is_some(), |tx, f| tx.core.st.hands_over(f), |_, _, h| h.is_none());
+    let mut any = false;
+    for (f, (set, key, to)) in due.into_iter().filter_map(|(f, h)| Some((f, h?))) {
+        let Some(secret) = tx.core.secrets_of(&f).into_iter().find(|s| s.id() == key) else { continue };
+        let by = ActingKeys::new(f, [secret]).ok_or(Error::NotActing(f))?;
+        let ts = tx.core.next_ts();
+        let (s, _) = osis_commit::SignedSuccession::make(&by, [set], [], Gives::To(to), ts, None, &mut *tx.rng)?;
+        any |= crate::actors::learn(tx, osis_commit::Record::Succession(Arc::new(s)))?;
+    }
+    Ok(any)
+}
+
 /// Closes `f`, an actor of `a` (spec/actors.md §9): a last succession that gives no keys.
 pub(crate) fn close_actor(tx: &mut Tx<'_>, a: Tid, f: ActorId, done: &mut Done) -> Result<()> {
     let st = &tx.core.st;
@@ -301,11 +334,11 @@ fn add_seeds(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<()> {
     for f in tx.core.actors_of(&a) {
         let st = &tx.core.st;
         let missing = st.seeds_missing(&a, &f);
-        let kept = st.seeds_kept(&a, &f);
+        let (on, kept) = (st.read_keys_on_line(&f), st.seeds_kept(&a, &f));
         let ring = st.ring_of(&f);
         st.as_behind(&a, &f, |b| {
             missing.into_iter().try_for_each(|s| b.seal(&mut out, &ring, s, &mut *tx.rng))?;
-            out.earlier.extend(b.earlier(&ring, &kept));
+            out.earlier.extend(b.earlier(&ring, &on, &kept));
             Ok::<_, osis_keys::Error>(())
         })?;
     }
@@ -506,6 +539,9 @@ pub(crate) fn finish(tx: &mut Tx<'_>, done: &mut Done) -> Result<()> {
     let mut guards: BTreeMap<Tid, osis_base::loop_guard::LoopGuard<Owed>> = BTreeMap::new();
     loop {
         open::settle(tx)?;
+        if hand_over(tx)? {
+            continue;
+        }
         let owed = owed(tx);
         let mut next = owed.iter().filter(|(t, _)| !failed.contains(t));
         let Some((t, o)) = next.clone().find(|(_, o)| o.replace).or_else(|| next.clone().find(|(_, o)| o.seeds)).or_else(|| next.clone().find(|(_, o)| o.rotate)).or_else(|| next.next()).copied() else { return Ok(()) };
@@ -546,7 +582,7 @@ fn owed(tx: &mut Tx<'_>) -> Vec<(Tid, Owed)> {
 
 /// Whether anything may be owed (`finish`).
 pub(crate) fn may_be_due(core: &crate::engine::Core) -> bool {
-    core.duties.owed.as_ref().is_none_or(Verdicts::may_be_due) || core.duties.opens.may_be_due()
+    core.duties.owed.as_ref().is_none_or(Verdicts::may_be_due) || core.duties.handing.as_ref().is_none_or(Verdicts::may_be_due) || core.duties.opens.may_be_due()
 }
 
 impl Engine {

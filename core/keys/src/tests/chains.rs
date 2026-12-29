@@ -361,9 +361,11 @@ fn an_actors_seeds_reach_whom_the_grants_name() {
     a.roles.insert(act(7), Role::Read);
     assert_eq!(a.reseal(0, rng).len(), 1);
     assert_eq!(all(&a), [3, 0, 0, 1]);
-    let earlier = a.with(0, |b, r| b.earlier(r, &BTreeSet::new()));
+    let on: BTreeSet<_> = a.rings[&0].secrets(&F).map(ActorSecret::id).collect();
+    let earlier = a.with(0, |b, r| b.earlier(r, &on, &BTreeSet::new()));
     assert_eq!(earlier.len(), 2, "those for read alone");
-    assert!(a.with(0, |b, r| b.earlier(r, &earlier.keys().map(|n| n.key).collect())).is_empty(), "each once");
+    assert!(a.with(0, |b, r| b.earlier(r, &on, &earlier.keys().map(|n| n.key).collect())).is_empty(), "each once");
+    assert!(a.with(0, |b, r| b.earlier(r, &BTreeSet::new(), &BTreeSet::new())).is_empty(), "of none off the lines");
     a.take(Seeds { earlier: earlier.clone(), ..Seeds::default() });
     assert!(earlier.keys().all(|n| a.rings[&7].secret(&F, &n.key).is_some()));
     // no false seed is taken, and none of a key the actor never had

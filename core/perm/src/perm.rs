@@ -413,6 +413,12 @@ impl<S: Store + Clone> Perm<S> {
             && (self.parts.actors.auth(&m.actor, &m.signed, l, crate::Rivals::Own).is_plain() || m.inner.as_ref().is_some_and(|i| self.is_in(i, l)))
     }
 
+    /// Whether that one may be in on some side (spec/validity.md §5.3).
+    pub fn may_be_in(&self, m: &InnerAuthor, l: Role) -> bool {
+        self.holds_as(Side::May, |x| x.last_role(&(m.actor, m.thing)).0 >= Some(l))
+            && (self.parts.actors.auth(&m.actor, &m.signed, l, crate::Rivals::Own).is_plain() || m.inner.as_ref().is_some_and(|i| self.may_be_in(i, l)))
+    }
+
     /// Goes by the line of end `s` of an actor's keys alone: the user's choice.
     pub fn choose_keys(&mut self, s: &SuccessionId) -> Changed {
         self.sign(|p| (p.move_actors(|a, worded| a.choose(s, worded)), BTreeSet::new()))

@@ -462,7 +462,7 @@ fn which_successions_are_to_be_made() {
     use crate::{End, SetAuthor, Succeed, hands_over, successions};
     const IN: SetAuthor = SetAuthor::In { mine: false };
     const MINE: SetAuthor = SetAuthor::In { mine: true };
-    const OUT: SetAuthor = SetAuthor::Out { mine: false };
+    const OUT: SetAuthor = SetAuthor::Out { mine: false, may: false };
     // set n of whole set w, keys 10n+1 (of w), 10n+2, 10n+3; later by number
     let end = |n: u8, w: u8, author, whole_author| End { set: succ(n), whole: succ(w), keys: [aid(10 * w + 1), aid(10 * n + 2), aid(10 * n + 3)], own: n == 1, author, whole_author, made: Ts::from_u64(u64::from(n)).unwrap(), whole_made: Ts::from_u64(u64::from(w)).unwrap() };
     let whole = |n: u8, m| end(n, n, m, m);
@@ -473,7 +473,8 @@ fn which_successions_are_to_be_made() {
     type Row<'a> = (&'a str, Vec<End>, Role, &'a [u8], Option<&'a [u8]>, Vec<Succeed>);
     let table: Vec<Row> = vec![
         ("nothing due", vec![whole(1, IN)], Admin, &[], None, vec![]),
-        ("an admin, the read key", vec![whole(1, IN)], Admin, &[13], None, vec![one(Admin, &[1], &[], &[11], None)]),
+        ("an admin, the read key", vec![whole(1, IN)], Admin, &[13], None, vec![one(Write, &[1], &[], &[12], Some(12))]),
+        ("an admin, the write key", vec![whole(1, IN)], Admin, &[12, 13], None, vec![one(Admin, &[1], &[], &[11], None)]),
         ("a writer, the read key", vec![whole(1, IN)], Write, &[13], None, vec![one(Write, &[1], &[], &[12], Some(12))]),
         ("a writer, the write key", vec![whole(1, IN)], Write, &[12, 13], None, vec![one(Write, &[1], &[], &[12], None)]),
         ("a writer, the admin key", vec![whole(1, IN)], Write, &[11], None, vec![]),
@@ -492,7 +493,7 @@ fn which_successions_are_to_be_made() {
         let (due, held) = (aids(due), held.map(aids));
         assert_eq!(successions(&ends, role, |k| due.contains(k), |k| held.as_ref().is_none_or(|h| h.contains(k))), want, "{name}");
     }
-    let left = SetAuthor::Out { mine: true };
+    let left = SetAuthor::Out { mine: true, may: false };
     let to = |ends: &[End]| hands_over(ends, |_| true).map(|h| (h.0, h.2));
     assert_eq!(to(&[whole(1, left), whole(2, IN)]), Some((succ(1), succ(2))));
     assert_eq!(to(&[whole(1, left), whole(2, IN), whole(3, IN)]), None, "which is not known");
