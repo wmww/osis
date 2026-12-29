@@ -251,12 +251,13 @@ pub(crate) fn table(st: &State) -> Table {
     Verdicts::new("actors: held", 6, st.ix.actors.feed(), st.ix.actors.removals()).with(st.ix.actors.keys().copied())
 }
 
-/// Lets go of what nothing here holds an actor for, once no pass is in flight: one may bring what names it.
+/// Lets go of what nothing here holds an actor for, once no pass is in flight: one may bring what names it. A thing that left
+/// names it while its grants are held: they are judged by its keys, this node's own by a link among them.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let judge = |tx: &mut Tx<'_>, f: &ActorId| {
         let st = &tx.core.st;
         let spent = st.successions(f).map(|s| s.0).filter(|s| st.ix.tolds.contains(s) && !st.is_current(s)).collect();
-        (!st.syncs_keys(f) && st.flights.none(), spent)
+        (!st.syncs_keys(f) && st.ix.held.named_on(*f).next().is_none() && st.flights.none(), spent)
     };
     let due = crate::engine::tables::judged(tx, |c| &mut c.tables.actors, |tx, f| tx.core.actor(f).is_some(), judge, |_, _, v| !v.0 && v.1.is_empty());
     for (f, (gone, spent)) in due {
