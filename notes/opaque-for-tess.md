@@ -37,7 +37,7 @@ All of them come down to one question: when somebody is removed, what becomes of
 1. **Named ahead** (critical): somebody still in signs a grant and shows nobody, vouches for it, is revoked, then shows it. It is admin again, with no fork. issues/simplify-successions.md, 1.
 2. **An honest set of keys left open** (critical) to somebody revoked, beside a fork that one made up. The rule thought out for it does not always come to rest. The same issue, 2.
 3. **The code and the model of the rules disagree** in at least 31 of 200,000 random worlds, 8 of them on what role a grant gives. Not traced; the merge gate fails by this one test. issues/perm-and-the-model-differ-on-a-hidden-vouch.md.
-4. An actor lost with the only one who could manage it, 3 of 20,000 honest runs. The same issue, 3.
+4. An actor lost with the only one who could manage it, 3 of 20,000 honest runs. issues/simplify-successions.md, 3.
 5. **One node alone counting** what nobody else does: issues/kept-where-had-in-time-alone.md.
 6. **What a revoked admin still has at a blind store**: issues/a-rival-of-keys-lives-on-at-a-store.md.
 7. Each thing made and let go leaves some bytes for good: issues/zero-growth.md.

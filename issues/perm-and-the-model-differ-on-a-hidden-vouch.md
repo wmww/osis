@@ -3,7 +3,7 @@
 > Priority: critical
 > Tags: security, perm, tests
 
-`cargo test -p osis-perm --test it -- --ignored kept_as_the_model_reads_it_large` fails (gate at 5272935784, its one failure). By hand: `WORLD=N`, with `kept_in_world`. It agreed in all but two worlds before what a word and a leave do was last changed (commits after c46dd2adf3), so look there first.
+`cargo test -p osis-perm --test it -- --ignored kept_as_the_model_reads_it_large` fails (gate at 5272935784, its one failure). By hand: `WORLD=N`, with `kept_in_world`. At 757dca7e0a, before the simpler rules came in, it failed in two worlds; so look at the commits after c46dd2adf3 first.
 
 - **What a grant gives**: 1126708 (the smallest: two commits come at once, nothing trusted), 1032038, 1050721, 1091730, 1163861, 1168451, 1181101, 1190516. In all but 1050721 osis-perm lets the grant give its role on every side and the model on none.
 - **What is open in a fork, and on which side**: the others, as 1000854, 1005351, 1013370.
