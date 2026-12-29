@@ -83,7 +83,7 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
     assert_eq!(commits(&alice), n, "refused before anything is written");
     alice.make_link(t, Role::Read, alice.node_root(), Default::default()).unwrap();
     assert_eq!(alice.role_on(t).unwrap(), Some(Role::Admin));
-    let l = alice.links_of(t).unwrap()[0].id.actor();
+    let l = alice.links_of(t).unwrap()[0].actor;
     alice.leave(alice.author(), t, SetRoleOpts::default()).unwrap();
     assert_eq!(alice.role_on(t).unwrap(), None, "no role is left");
     deliver(&alice, &bob);
@@ -123,15 +123,15 @@ fn forks_listed_told_and_chosen() {
     deliver(&a, &b);
     deliver(&b, &a);
     c.settle();
-    let holds = |db: &osis::Osis, x: osis::Tid| db.grants(g).unwrap().contains_key(&x);
+    let holds = |db: &osis::Osis, x: osis::ActorId| db.grants(g).unwrap().contains_key(&x);
     assert!(!holds(&c, a.author()) && holds(&c, b.author()), "b's revoke was here first");
     // what makes it, and who would hold a role by each
     let of = |listed: &[Vec<osis::Taking>], x: &osis::Osis| listed[0].iter().find(|f| f.author == x.author()).cloned().unwrap();
     let (listed, left) = c.forks().unwrap();
     assert_eq!((listed.len(), listed[0].len(), left), (1, 2, 0), "{listed:?}");
     let (by_a, by_b) = (of(&listed, &a), of(&listed, &b));
-    assert_eq!((by_a.thing, by_a.took, by_a.stands), (g, osis::Took::Role(b.author()), false));
-    assert_eq!((by_b.thing, by_b.took, by_b.stands), (g, osis::Took::Role(a.author()), true));
+    assert_eq!((by_a.thing, by_a.took, by_a.stands), (Some(g), osis::Took::Role(b.author()), false));
+    assert_eq!((by_b.thing, by_b.took, by_b.stands), (Some(g), osis::Took::Role(a.author()), true));
     let would = |f: &osis::Taking, x: &osis::Osis| f.roles.contains(&(x.author(), Role::Admin));
     assert!(would(&by_a, &a) && !would(&by_a, &b) && would(&by_b, &b) && !would(&by_b, &a));
     // it asks nothing, so it tells nothing
@@ -334,7 +334,7 @@ fn links_say_the_role_they_give_now() {
     let (alice, _, _) = shared();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
     alice.make_link(g, Role::Write, crate::common::home(&alice), Default::default()).unwrap();
-    let k = alice.links().unwrap()[0].id.actor();
+    let k = alice.links().unwrap()[0].actor;
     assert_eq!(alice.links().unwrap()[0].role, Role::Write);
     alice.set_role(g, k, Some(Role::Read), SetRoleOpts::default()).unwrap();
     assert_eq!(alice.links().unwrap()[0].role, Role::Read);
@@ -350,7 +350,7 @@ struct Office {
     dave: osis::Osis,
     org: osis::Tid,
     /// Org's actor.
-    as_org: osis::Tid,
+    as_org: osis::ActorId,
     doc: osis::Tid,
     clock: std::sync::Arc<osis::internals::ManualClock>,
 }
@@ -406,7 +406,7 @@ fn whom_a_revoked_admin_let_in_in_time_stays() {
     deliver(&bob, &carol);
     deliver(&bob, &dave);
     for x in [&carol, &dave] {
-        let role = |a: osis::Tid| x.grants(doc).unwrap().get(&a).map(|g| g.role);
+        let role = |a: osis::ActorId| x.grants(doc).unwrap().get(&a).map(|g| g.role);
         assert_eq!((role(dave.author()), role(erin.author())), (Some(Role::Write), None));
         assert_eq!(note(x, doc), Some(s("dave's")));
     }
@@ -491,7 +491,7 @@ fn office_with_frank(after: u64) -> (Office, osis::Osis) {
 }
 
 /// The revoke of `actor` in a fork `db` lists.
-fn revoke_of(db: &osis::Osis, actor: osis::Tid) -> osis::Taking {
+fn revoke_of(db: &osis::Osis, actor: osis::ActorId) -> osis::Taking {
     db.forks().unwrap().0.into_iter().flatten().find(|t| t.took == osis::Took::Role(actor)).unwrap()
 }
 

@@ -244,8 +244,8 @@ fn a_locator_of_a_held_thing_asks_its_peers() {
     let t = w.mint(1).unwrap();
     w.share(1, t, 0, Role::Read).unwrap();
     let link = w.db(0).locator(t).unwrap();
-    let me = w.party(1);
-    let redeem = |w: &World| assert_eq!(w.net.drive(w.db(1).clone().redeem(&link, me)).0.unwrap(), t);
+    let root = w.root(1);
+    let redeem = |w: &World| assert_eq!(w.net.drive(w.db(1).clone().redeem(&link, root)).0.unwrap(), t);
     redeem(&w);
     w.remove(1, t, 0).unwrap();
     w.run();
@@ -272,7 +272,7 @@ fn a_reader_whose_seal_went_with_its_writer_is_stranded_until_it_is_back() {
     w.online(0, false);
     // an hour each: the pass it asks for the seal through, and the one after
     (0..3).for_each(|_| w.run());
-    let told = |w: &World| crate::common::notified(w.db(1)).iter().filter(|k| matches!(&k.0, N::Stranded(x) if x.by == [osis::Weak(w.party(0))].into())).count();
+    let told = |w: &World| crate::common::notified(w.db(1)).iter().filter(|k| matches!(&k.0, N::Stranded(x) if x.by == [w.party(0)].into())).count();
     assert_eq!(told(&w), 1);
     w.quiet();
     let v = w.write(0, t, 0).unwrap();
@@ -354,7 +354,7 @@ fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
     w.grant(0, u, 1, Role::Read, GrantOpts::default()).unwrap();
     let link = w.db(0).locator(u).unwrap();
     let db = w.db(1).clone();
-    let (r, ms) = w.net.drive(db.redeem(&link, w.party(1)));
+    let (r, ms) = w.net.drive(db.redeem(&link, w.root(1)));
     assert!(r.is_ok() && ms == 0, "{r:?} in {ms} ms");
 }
 
@@ -618,12 +618,12 @@ fn refer(w: &World, i: usize, t: Tid, to: Option<Value>) {
 #[test]
 fn a_strong_holds_its_target_and_a_weak_nothing() {
     let mut w = World::new(28, 2);
-    let me = w.party(0);
+    let (me, root) = (w.party(0), w.root(0));
     // minted as `mint` does, logged by hand
     let (t, u) = crate::common::TestWrites::commit_with(w.db(0), |x| {
         let (t, u) = (x.create(me, None)?, x.create(me, None)?);
-        x.hold(me, t)?;
-        x.hold(me, u)?;
+        x.hold(root, t)?;
+        x.hold(root, u)?;
         Ok((t, u))
     })
     .unwrap();
@@ -795,7 +795,7 @@ fn things_minted_apart_at_once_are_distinct() {
         }
     }
     w.quiet();
-    let mut all: Vec<Tid> = minted.iter().map(|m| m.0).chain(w.homes.clone()).chain((0..3).map(|i| w.party(i))).collect();
+    let mut all: Vec<Tid> = minted.iter().map(|m| m.0).chain(w.homes.clone()).chain((0..3).map(|i| w.root(i))).collect();
     all.sort();
     all.dedup();
     assert_eq!(all.len(), minted.len() + 6);
@@ -1267,10 +1267,10 @@ fn a_writer_and_the_admin_read_alike_across_a_readers_lowering() {
 /// Node `i` mints a thing it holds and administers, outside the log (the log has no model of
 /// roles through actors or the public).
 fn mint_unlogged(w: &World, i: usize) -> Tid {
-    let me = w.party(i);
+    let (me, root) = (w.party(i), w.root(i));
     crate::common::TestWrites::commit_with(w.db(i), |x| {
         let t = x.create(me, None)?;
-        x.hold(me, t)?;
+        x.hold(root, t)?;
         Ok(t)
     })
     .unwrap()
@@ -1314,7 +1314,7 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     w.quiet();
     assert_ne!(read(&w, 1), Some(Value::Int(4)), "no chain left");
     w.check();
-    w.db(0).grant(t, ActorId::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).grant(t, osis::ActorId::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
     w.hand(0, t, 2).unwrap();
     set(&w, 0, 5).unwrap();
     w.quiet();
@@ -1377,9 +1377,9 @@ fn a_strong_decides_what_syncs_and_a_role_only_how() {
     w.quiet();
     w.check();
     assert!(!w.db(1).has_content(t).unwrap(), "out of the closure, though granted");
-    let them = w.party(2);
+    let theirs = w.root(2);
     w.expect(2, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
-    crate::common::TestWrites::commit_with(w.db(2), |x| x.hold(them, t)).unwrap();
+    crate::common::TestWrites::commit_with(w.db(2), |x| x.hold(theirs, t)).unwrap();
     w.quiet();
     assert_eq!(w.read(2, t, 0), None, "a strong without a role reads nothing");
 }
@@ -1463,7 +1463,7 @@ fn history_is_listed_only_where_retention_keeps_it() {
     let listed = |k: usize| {
         let scope = osis::Scope::Aspects(vec![(t, crate::world::key(k).name())]);
         let page = w.db(2).writes(&scope, &osis::CommitQuery::default()).unwrap();
-        let mut l: Vec<(Tid, i64)> = page.commits.iter().map(|c| match c.at(t, crate::world::key(k)).map(|p| (p.valid, p.body)) {
+        let mut l: Vec<(osis::ActorId, i64)> = page.commits.iter().map(|c| match c.at(t, crate::world::key(k)).map(|p| (p.valid, p.body)) {
             Some((true, osis::Body::Held(Some(Value::Int(v))))) => (c.stamp.author, v),
             other => panic!("{other:?}"),
         }).collect();
@@ -1493,7 +1493,7 @@ fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
     w.share(0, t, 2, Role::Write).unwrap();
     w.quiet();
     let (forks, _) = w.db(2).forks().unwrap();
-    assert!(forks.len() == 1 && forks[0].iter().all(|f| f.thing == t && !f.stands), "node 2 lists the fork with no side: {forks:?}");
+    assert!(forks.len() == 1 && forks[0].iter().all(|f| f.thing == Some(t) && !f.stands), "node 2 lists the fork with no side: {forks:?}");
     let pending = |r: osis::Result<_>| matches!(r, Err(osis::Error::Pending { tid }) if tid == t);
     assert!(pending(w.db(2).at(t, crate::world::key(0)).get().map(drop)), "a pending thing's read fails");
     assert!(pending(w.write(2, t, 1).map(drop)), "and its write");
@@ -1712,18 +1712,19 @@ fn an_actor_of_a_thing_revoked_holds_what_one_never_granted_does() {
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
     let (p, q) = (mint_unlogged(&w, 0), mint_unlogged(&w, 0));
+    let [as_p, as_q] = [p, q].map(|x| w.db(0).make_actor(x).unwrap());
     w.log.things.extend([(p, 0), (q, 0)]);
     w.log.held.extend([(p, 0), (q, 0)]);
     w.log.roles.entry(p).or_default().insert(0, Role::Admin);
     w.log.roles.entry(q).or_default().insert(0, Role::Admin);
     w.share(0, p, 1, Role::Write).unwrap();
-    w.db(0).grant(x, p, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).grant(x, as_p, Role::Read, GrantOpts::default()).unwrap();
     w.hand(0, x, 1).unwrap();
     w.write(0, x, 0).unwrap();
     w.quiet();
     assert!(w.read(1, x, 0).is_some(), "node 1 reads x through p");
     w.revoked_from(1, x);
-    w.db(0).set_role(x, p, None, osis::SetRoleOpts::default()).unwrap();
+    w.db(0).set_role(x, as_p, None, osis::SetRoleOpts::default()).unwrap();
     w.write(0, x, 0).unwrap();
     w.share(0, x, 2, Role::Read).unwrap();
     w.quiet();
@@ -1733,11 +1734,11 @@ fn an_actor_of_a_thing_revoked_holds_what_one_never_granted_does() {
         w.contact(t, i).unwrap();
     }
     w.share(0, q, t, Role::Write).unwrap();
-    let me = w.party(t);
+    let root = w.root(t);
     w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
-    crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(me, x)).unwrap();
+    crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(root, x)).unwrap();
     w.quiet();
-    w.holds_alike(1, t, x, &[(q, p)], &format!("node 1, a writer of p, revoked from {x},"));
+    w.holds_alike(1, t, x, &[(as_q, as_p)], &format!("node 1, a writer of p, revoked from {x},"));
     w.check();
 }
 
@@ -1750,11 +1751,12 @@ fn a_reader_of_an_actor_revoked_holds_of_its_thing_what_one_never_granted_does()
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
     let p = mint_unlogged(&w, 0);
+    let as_p = w.db(0).make_actor(p).unwrap();
     w.log.things.push((p, 0));
     w.log.held.insert((p, 0));
     w.log.roles.entry(p).or_default().insert(0, Role::Admin);
     w.share(0, p, 1, Role::Read).unwrap();
-    w.db(0).grant(x, p, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).grant(x, as_p, Role::Read, GrantOpts::default()).unwrap();
     w.hand(0, x, 1).unwrap();
     w.write(0, x, 0).unwrap();
     w.quiet();
@@ -1768,9 +1770,9 @@ fn a_reader_of_an_actor_revoked_holds_of_its_thing_what_one_never_granted_does()
         w.contact(i, t).unwrap();
         w.contact(t, i).unwrap();
     }
-    let me = w.party(t);
+    let root = w.root(t);
     w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
-    crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(me, x)).unwrap();
+    crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(root, x)).unwrap();
     w.quiet();
     w.holds_alike(1, t, x, &[], &format!("node 1, a reader of p, revoked from p and so from {x},"));
 }
@@ -1996,7 +1998,7 @@ fn a_things_unit_outlives_its_rotations() {
     let after = held(&w, 2);
     assert!(blobs.is_subset(&after), "the write before the rotation is held under the unit still");
     assert!(after.difference(&before).count() > 0, "beside the write after");
-    assert!(osis::internals::unit_status(w.db(2)).keys().filter(|u| u.tid == t).all(|u| [Unit::Thing(t), Unit::Kept(t)].contains(u)));
+    assert!(osis::internals::unit_status(w.db(2)).keys().filter(|u| u.tid() == Some(t)).all(|u| [Unit::Thing(t), Unit::Kept(t)].contains(u)));
 }
 
 // promise: transport-blind
@@ -2054,10 +2056,10 @@ fn a_thing_whose_mint_admin_is_gone_works_as_any() {
     let mut w = World::new(28, 2);
     let g = w.mint(0).unwrap();
     let as_g = w.db(0).make_actor(g).unwrap();
-    let me = w.party(0);
+    let (me, root) = (w.party(0), w.root(0));
     let u = crate::common::TestWrites::commit_with(w.db(0), |x| {
         let u = x.create(as_g, None)?;
-        x.hold(me, u)?;
+        x.hold(root, u)?;
         Ok(u)
     })
     .unwrap();

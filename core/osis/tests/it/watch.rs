@@ -147,7 +147,7 @@ fn a_malformed_commit_is_a_refused_notification() {
     let osis::CommitEvent::Commit { commit: Some(c), .. } = recv(&rx) else { panic!("a fire") };
     let osis::Body::Held(Some(n)) = c.at(node, osis::core::NOTIFICATION).unwrap().body else { panic!("held") };
     assert!(matches!(&n.kind, Some(osis::core::NotificationKind::Refused(x)) if x.reason == osis::core::Refusal::Malformed), "{n:?}");
-    assert_eq!((n.count, c.stamp.author), (1, node), "fired by the node");
+    assert_eq!((n.count, c.stamp.author), (1, db.node_actor()), "fired by the node");
 }
 
 // notes/api.md Watching, Fixed directions: watches fire on remote writes: a commit made on
@@ -314,7 +314,7 @@ fn pump_dispatcher_runs_callbacks_in_settle() {
     c.app.dispatch = osis::Dispatcher::Pump(Arc::new(move || {
         w2.fetch_add(1, Ordering::SeqCst);
         if let Some(db) = weak2.get().and_then(|w| w.upgrade()) {
-            let _ = db.has_content(db.author());
+            let _ = db.has_content(db.node_root());
         }
     }));
     let db = osis::internals::create(c).unwrap();
@@ -653,9 +653,8 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     let bob = osis::internals::create(o).unwrap();
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
     let (client, _) = bob.add_client(bob.node_root(), None).unwrap();
-    crate::common::know(&alice, client);
+    crate::common::know(&alice, &bob, client);
     deliver(&bob, &alice);
-    crate::common::told(&bob, &alice, client);
     let (grp, t) = (thing(&alice), thing(&alice));
     let (brief, as_brief) = crate::common::expiring_actor(&alice, 60_000);
     // bob reads both itself: the node's view stays

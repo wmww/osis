@@ -6,7 +6,7 @@ use crate::common::Held as _;
 use crate::common::TestWrites as _;
 use crate::common::{Dir, ak, cfg, clock, untyped};
 use osis::internals::{ManualClock, ManualNet};
-use osis::{AppConfig, ClientSecret, DynamicAspectKey, Error, MemStore, NodeLogin, Origin, Osis, Role, Tid, Value};
+use osis::{ActorId, AppConfig, ClientSecret, DynamicAspectKey, Error, MemStore, NodeLogin, Origin, Osis, Role, Tid, Value};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::Arc;
 
@@ -52,10 +52,10 @@ struct World {
     a: Osis,
     addr: osis::Address,
     t: Tid,
-    client: Tid,
+    client: ActorId,
     secret: ClientSecret,
     /// T's actor, and a thing minted with it, which holds what else is.
-    actor: Tid,
+    actor: ActorId,
     home: Tid,
 }
 
@@ -132,15 +132,15 @@ fn a_thin_client_creates_under_a_thing_it_writes_notes_client_port() {
     assert_eq!(cl.at(n, v()).get().unwrap(), Some(Value::Int(1)));
 }
 
-// spec/wire.md §11.2 row 32 (A client's roles): a client leaves its own thing's role, and
-// only that: another thing's is `Permission`.
+// spec/wire.md §11.2 row 32 (A client's roles): a client leaves its own actor's role, and
+// only that: another actor's is `NotActing`.
 #[test]
 fn a_thin_client_leaves_its_own_role() {
     let w = world(Some(Role::Read));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     assert_eq!(cl.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
-    let node = w.a.node_root();
-    assert!(matches!(cl.leave(node, w.t, Default::default()), Err(Error::Permission { tid, .. }) if tid == node));
+    let node = w.a.node_actor();
+    assert!(matches!(cl.leave(node, w.t, Default::default()), Err(Error::NotActing { actor }) if actor == node));
     cl.leave(cl.author(), w.t, Default::default()).unwrap();
     assert!(!w.a.grants(w.t).unwrap().contains_key(&w.client), "the grant ended");
     assert_eq!(cl.at(w.t, v()).get().unwrap(), None, "hidden from the client now");
@@ -234,7 +234,7 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     u(cl.grant(t, w.client, Role::Read, osis::GrantOpts::default()));
     // the node root is the node's alone (notes/notifications.md, Who reads them)
     assert!(cl.at(cl.node_root(), osis::core::NOTIFICATION).fired(&Default::default()).unwrap().commits.is_empty());
-    u(cl.make_link(t, Role::Read, cl.author(), Default::default()).map(drop));
+    u(cl.make_link(t, Role::Read, cl.node_root(), Default::default()).map(drop));
     u(cl.publish_dial_on(&[t]));
     u(cl.links().map(drop));
     u(cl.listen(&[]).map(drop));
@@ -251,9 +251,9 @@ fn auth_as(secret: Option<&ClientSecret>, session: u8) -> Msg {
 }
 
 /// A WRITE of nonce `nonce` overwriting `t`'s `x:v.0` with `n` (an overwrite always writes).
-fn write_call(nonce: u64, thing: Tid, t: Tid, n: i64) -> Msg {
+fn write_call(nonce: u64, by: ActorId, t: Tid, n: i64) -> Msg {
     let op = Value::List(vec![Value::uint(2), Value::bytes(t.as_bytes()), Value::uint(0), Value::List(vec![Value::List(vec![]), Value::List(vec![Value::uint(1), Value::Int(n)])])]);
-    let args = vec![Value::uint(nonce), Value::List(vec![Value::bytes(thing.as_bytes())]), Value::List(vec![Value::Str("x:v.0".into())]), Value::List(vec![op])];
+    let args = vec![Value::uint(nonce), Value::List(vec![Value::bytes(by.as_bytes())]), Value::List(vec![Value::Str("x:v.0".into())]), Value::List(vec![op])];
     Msg::Call { id: 3, max_reply: 1 << 20, method: osis::internals::port_method::WRITE, args }
 }
 
@@ -347,16 +347,16 @@ fn write_nonces() {
 fn ended_sessions_hold_nothing() {
     let w = world(Some(Role::Write));
     let until = osis::Time(w.a.now().unwrap().0 + 60_000);
-    let mut clients: Vec<(Tid, ClientSecret)> = (0..7).map(|_| w.a.add_client(w.a.node_root(), None).unwrap()).collect();
+    let mut clients: Vec<(ActorId, ClientSecret)> = (0..7).map(|_| w.a.add_client(w.a.node_root(), None).unwrap()).collect();
     clients.push(w.a.add_client(w.a.node_root(), Some(until)).unwrap());
-    for (thing, _) in &clients {
-        w.a.grant(w.t, *thing, Role::Write, osis::GrantOpts::default()).unwrap();
+    for (actor, _) in &clients {
+        w.a.grant(w.t, *actor, Role::Write, osis::GrantOpts::default()).unwrap();
     }
     let mut conn = 100;
-    for (i, (thing, s)) in clients.iter().enumerate() {
+    for (i, (actor, s)) in clients.iter().enumerate() {
         for k in 0..8u8 {
             conn += 1;
-            let r = osis::internals::port_answers(&w.a, conn, false, vec![auth_as(Some(s), k), write_call(1, *thing, w.t, (i * 8) as i64 + k as i64)]);
+            let r = osis::internals::port_answers(&w.a, conn, false, vec![auth_as(Some(s), k), write_call(1, *actor, w.t, (i * 8) as i64 + k as i64)]);
             assert!(matches!(outcome(&r[1]), Outcome::Ok { .. }), "{r:?}");
         }
     }
@@ -923,7 +923,7 @@ fn a_main_session_makes_the_nodes_calls() {
     assert_eq!(cl.backlinks(t, &q).unwrap(), page);
     assert_eq!(pages.try_recv().unwrap(), page, "and on a change");
     assert!(cl.holds(u, t).unwrap());
-    // an actor known here: a client's thing
+    // an actor known here: a client's
     let (x, secret) = cl.add_client(cl.node_root(), None).unwrap();
     assert_eq!(cl.clients().unwrap(), a.clients().unwrap());
     assert_ne!(cl.rotate_client_secret(x).unwrap(), secret);
@@ -931,10 +931,10 @@ fn a_main_session_makes_the_nodes_calls() {
     assert_eq!(a.grants(t).unwrap()[&x].role, Role::Read);
     cl.set_role(t, x, None, osis::SetRoleOpts::default()).unwrap();
     assert!(!a.grants(t).unwrap().contains_key(&x));
-    cl.make_link(t, Role::Read, a.author(), Default::default()).unwrap();
+    cl.make_link(t, Role::Read, a.node_root(), Default::default()).unwrap();
     let links = cl.links().unwrap();
     assert_eq!((links.len(), &links), (1, &a.links().unwrap()));
-    cl.end_link(links[0].id).unwrap();
+    cl.end_link(links[0].actor).unwrap();
     assert!(a.links().unwrap().is_empty());
     assert_eq!(cl.retained_copies().unwrap(), a.retained_copies().unwrap());
     assert_eq!(cl.forks().unwrap(), a.forks().unwrap());

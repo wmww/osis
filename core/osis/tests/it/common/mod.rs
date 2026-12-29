@@ -3,7 +3,7 @@
 use osis::internals::Internals as _;
 use osis::internals::WriteDb as _;
 use osis::internals::schema::core_types as ct;
-use osis::{Ak, LinkInfo, SignalKey, ValueKey, MemStore, Osis, Result, Store, Subscription, Tid, Time, Write};
+use osis::{ActorId, Ak, LinkInfo, SignalKey, ValueKey, MemStore, Osis, Result, Store, Subscription, Tid, Time, Write};
 use osis::internals::{ManualClock};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
@@ -257,19 +257,19 @@ pub fn home(db: &Osis) -> Tid {
     db.settings_thing().unwrap().map_or(db.node_root(), of)
 }
 
-/// The actor `db`'s tests mint with and hold roles as: that of the account `shared` made, else its node root.
-pub fn me(db: &Osis) -> Tid {
-    db.settings_thing().unwrap().map_or(db.node_root(), |a| *db.actors(a).unwrap().first().unwrap())
+/// The actor `db`'s tests mint with and hold roles as: that of the account `shared` made, else its node's.
+pub fn me(db: &Osis) -> ActorId {
+    db.settings_thing().unwrap().map_or(db.node_actor(), |a| *db.actors(a).unwrap().first().unwrap())
 }
 
 /// A thing of `db`'s, held, and its actor.
-pub fn thing_and_actor(db: &Osis) -> (Tid, Tid) {
+pub fn thing_and_actor(db: &Osis) -> (Tid, ActorId) {
     let t = db.commit_with(|w| w.create_held()).unwrap();
     (t, db.make_actor(t).unwrap())
 }
 
 /// A thing of `db`'s that expires `ms` after the clocks' start, and its actor, which acts no more then.
-pub fn expiring_actor(db: &Osis, ms: u64) -> (Tid, Tid) {
+pub fn expiring_actor(db: &Osis, ms: u64) -> (Tid, ActorId) {
     let mut w = db.write();
     let t = w.create(me(db), Some(osis::Expiry::At(osis::Time(T0 + ms)))).unwrap();
     w.hold(home(db), t).unwrap();
@@ -284,23 +284,30 @@ pub fn told(from: &Osis, to: &Osis, t: Tid) {
     to.engine(|e| e.follow_locator(&link, to.node_root())).unwrap();
 }
 
-/// `db` keeps thing `who` (a peer it grants): a strong in its home's `holds.0`, so `who`'s chain
-/// stays once received (spec/history.md §12 What a held thing needs). Nothing when it keeps it
-/// already.
-pub fn know(db: &Osis, who: Tid) {
-    let root = home(db);
-    // granted as one its user showed (spec/permissions.md §2.4)
-    db.engine(|e| e.core.faults.shown.insert(who));
-    if who == db.author() || who == root || db.holds(root, who).unwrap() {
+/// `db` met actor `who`, whom `from` shows: `who` has a role on a thing of `db`'s, as one who joined by a link of `db`'s has,
+/// so `db` keeps its keys and may grant to it (spec/permissions.md §2.4). Nothing where `db` keeps them already.
+pub fn know(db: &Osis, from: &Osis, who: ActorId) {
+    let key = untyped("t:met.0");
+    if db.engine(|e| e.syncs_keys(&who)) {
         return;
     }
-    db.commit_with(|w| w.hold(root, who)).unwrap();
+    let met = match db.at(db.node_root(), key.clone()).get().unwrap() {
+        Some(osis::Value::Weak(t)) => t,
+        _ => db
+            .commit_with(|w| {
+                let t = w.create(db.node_actor(), None)?;
+                w.hold(db.node_root(), t)?;
+                w.at(db.node_root(), key).set(&osis::Value::Weak(t))?;
+                Ok(t)
+            })
+            .unwrap(),
+    };
+    osis::internals::introduced(from, who, db, || db.grant(met, who, osis::Role::Sync, Default::default())).unwrap().unwrap();
 }
 
-/// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to`
-/// keeping `from`'s account (`know`).
+/// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to` having met `from` (`know`).
 pub fn deliver(from: &Osis, to: &Osis) {
-    know(to, from.author());
+    know(to, from, from.author());
     for r in osis::internals::deliver(from, to).unwrap() {
         r.unwrap();
     }
@@ -389,7 +396,7 @@ pub trait Held {
     /// A thing minted as whom the tests act (`me`), held by a strong in the home's `holds.0` (`home`).
     fn create_held(&mut self) -> Result<Tid>;
     /// A thing minted with admin `admin`, held as `create_held`'s.
-    fn create_held_with_admin(&mut self, admin: Tid) -> Result<Tid>;
+    fn create_held_with_admin(&mut self, admin: ActorId) -> Result<Tid>;
 }
 
 impl Held for Write<'_> {
@@ -398,7 +405,7 @@ impl Held for Write<'_> {
         self.create_held_with_admin(me)
     }
 
-    fn create_held_with_admin(&mut self, admin: Tid) -> Result<Tid> {
+    fn create_held_with_admin(&mut self, admin: ActorId) -> Result<Tid> {
         let home = home(self.db());
         let t = self.create(admin, None)?;
         self.hold(home, t)?;

@@ -4,7 +4,7 @@
 use super::World;
 use osis::internals::base::{BlobId, KeyId};
 use osis::internals::engine::sync::Unit;
-use osis::{Role, Tid};
+use osis::{ActorId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a node holds of a thing, as the check compares it: every part a node that never had a
@@ -22,13 +22,13 @@ pub struct Held {
     /// The commits its engine holds with a part on the thing.
     pub commits: BTreeSet<osis::internals::RawCommitId>,
     /// Who has a role on it, as the node lists them (`Osis::grants`).
-    pub actors: Vec<(Tid, Role)>,
+    pub actors: Vec<(ActorId, Role)>,
 }
 
 impl World {
-    /// What node `i` holds of `t` (`Held`): a probe of state, each thing `rename` names listed as
+    /// What node `i` holds of `t` (`Held`): a probe of state, each actor `rename` names listed as
     /// the one it maps to (a twin's as the node's it is compared with).
-    pub fn held_of(&self, i: usize, t: Tid, rename: &[(Tid, Tid)]) -> Held {
+    pub fn held_of(&self, i: usize, t: Tid, rename: &[(ActorId, ActorId)]) -> Held {
         let db = self.db(i);
         let entries = [Unit::Thing(t), Unit::Kept(t)].map(|u| osis::internals::held_entries(db, &u).unwrap().into_iter().map(|(b, _)| b).collect());
         let secrets = osis::internals::with_engine(db, |e| e.secrets_held(&t));
@@ -36,8 +36,8 @@ impl World {
         // a role entry's wrap is open, so anyone holding the entry reads it
         let opened = wraps.iter().filter(|(b, w)| osis::internals::blob::unwrap_any(&secrets.opens, b, w).is_some()).map(|(b, _)| *b).collect();
         let commits = osis::internals::with_engine(db, |e| e.core.st.on_thing(&t).collect());
-        let name = |x: Tid| rename.iter().find(|(from, _)| *from == x).map_or(x, |(_, to)| *to);
-        let mut actors: Vec<(Tid, Role)> = db.grants(t).unwrap_or_default().into_iter().map(|(a, g)| (name(a), g.role)).collect();
+        let name = |x: ActorId| rename.iter().find(|(from, _)| *from == x).map_or(x, |(_, to)| *to);
+        let mut actors: Vec<(ActorId, Role)> = db.grants(t).unwrap_or_default().into_iter().map(|(a, g)| (name(a), g.role)).collect();
         actors.sort();
         Held { entries, opened, secrets: (secrets.keys, secrets.roles), commits, actors }
     }
@@ -96,10 +96,10 @@ impl World {
                 // one it cannot dial (or holding no role, which no actor answers) it holds by its
                 // strong alone, as one written into its node root
                 if !by.filter(|_| given.is_some()).is_some_and(|i| self.hand(i, u, x).is_ok()) {
-                    let me = self.party(x);
+                    let root = self.root(x);
                     // a strong to a thing it holds no role on names a thing it does not hold
                     self.expect(x, move |k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(n) if n.target.0 == u));
-                    crate::common::TestWrites::commit_with(self.db(x), |w| w.hold(me, u)).unwrap();
+                    crate::common::TestWrites::commit_with(self.db(x), |w| w.hold(root, u)).unwrap();
                     self.log.held.insert((u, x));
                 }
             }
@@ -117,9 +117,9 @@ impl World {
 
     /// Node `j`, which lost a role on `t` (`what` says how), holds of `t` exactly what node `x`,
     /// never given it, does (`Held`), `x`'s things in `twins` read as the node's.
-    pub fn holds_alike(&self, j: usize, x: usize, t: Tid, twins: &[(Tid, Tid)], what: &str) {
+    pub fn holds_alike(&self, j: usize, x: usize, t: Tid, twins: &[(ActorId, ActorId)], what: &str) {
         // the twin and the node swap names: where the node still holds a role both are actors
-        let twins: Vec<(Tid, Tid)> = twins.iter().copied().chain([(self.party(x), self.party(j)), (self.party(j), self.party(x))]).collect();
+        let twins: Vec<(ActorId, ActorId)> = twins.iter().copied().chain([(self.party(x), self.party(j)), (self.party(j), self.party(x))]).collect();
         let (mine, twin) = (self.held_of(j, t, &[]), self.held_of(x, t, &twins));
         if mine != twin {
             panic!("revoked-never-held: {what} holds unlike its twin (node {x}), never given more:\n{}", self.unlike(j, x, &mine, &twin));
@@ -155,7 +155,7 @@ impl World {
         let describe = |n: usize, c: &osis::internals::RawCommitId| {
             osis::internals::with_engine(self.db(n), |e| {
                 let m = e.core.st.ix.commits.get(c);
-                let author = |t: Tid| (0..self.nodes.len()).find(|k| self.party(*k) == t).map_or(format!("{t}"), |k| format!("node {k}"));
+                let author = |t: ActorId| (0..self.nodes.len()).find(|k| self.party(*k) == t).map_or(format!("{t}"), |k| format!("node {k}"));
                 m.map_or("(no meta)".into(), |m| {
                     let parts: Vec<String> = m.view.aspects.iter().enumerate().map(|(ai, p)| format!("{}{}", p.ak.as_str(), if m.holds(ai) { "" } else { " (header)" })).collect();
                     format!("{c:?} by {} {:?} [{}]", author(m.view.author), m.view.kind, parts.join(", "))

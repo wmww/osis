@@ -338,7 +338,7 @@ fn local_rights_check() {
     assert_eq!(w.commit(), Err(Error::UnknownThing { tid: t }));
     // b keeps t (spec/history.md §12 What a held thing needs) and knows it by its certificates; with
     // no role it holds none of its content (spec/commits.md §4 Outside the node closure)
-    know(&b, t);
+    b.commit_with(|w| w.hold(b.node_root(), t)).unwrap();
     deliver(&a, &b);
     assert!(b.created(t).unwrap().is_some());
     assert_eq!(b.at(t, untyped("t:x.0")).get().unwrap(), None);
@@ -390,13 +390,13 @@ fn expired_unseen_before_tick() {
 #[test]
 fn a_write_is_by_one_actor() {
     let db = db(0);
-    let (org, f) = thing_and_actor(&db);
-    let node = db.node_root();
+    let (_, f) = thing_and_actor(&db);
+    let node = db.node_actor();
     let (own, theirs, both) = db.commit_with(|w| Ok((w.create_held()?, w.create_held()?, w.create_held()?))).unwrap();
     db.grant(theirs, f, Role::Admin, Default::default()).unwrap();
     db.set_role(theirs, node, None, Default::default()).unwrap();
     db.grant(both, f, Role::Admin, Default::default()).unwrap();
-    let set = |ts: &[osis::Tid], by: Option<osis::Tid>| {
+    let set = |ts: &[osis::Tid], by: Option<osis::ActorId>| {
         let mut w = db.write();
         by.map(|a| w.act_as(a));
         ts.iter().for_each(|t| w.at(*t, untyped("t:x.0")).overwrite(&Value::Int(1)).unwrap());
@@ -408,12 +408,8 @@ fn a_write_is_by_one_actor() {
     assert_eq!(set(&[both], Some(f)).unwrap(), Some((f, vec![node])));
     assert_eq!(set(&[theirs, both], None).unwrap(), Some((f, vec![node])));
     let Err(Error::Invalid(why)) = set(&[own, theirs], None) else { panic!("one commit of two actors") };
-    assert!([own, theirs, node, f].iter().all(|t| why.contains(&t.to_string())), "{why}");
+    assert!([own.to_string(), theirs.to_string(), node.to_string(), f.to_string()].iter().all(|t| why.contains(t)), "{why}");
     assert!(matches!(set(&[own], Some(f)), Err(Error::Permission { tid, needs: Role::Write }) if tid == own));
-    // a thing is no actor, and is told its own
-    let r = db.commit_with(|w| w.create(org, None));
-    assert_eq!(r, Err(Error::NotActor { tid: org, actor: Some(f) }));
-    assert_eq!(db.grant(own, org, Role::Read, Default::default()), Err(Error::NotActor { tid: org, actor: Some(f) }));
     // an empty write commits nothing
     assert_eq!(db.write().commit().unwrap(), None);
 }
@@ -427,7 +423,7 @@ fn created_reads_through_run_time_key() {
     let t = w.create_held().unwrap();
     w.commit().unwrap();
     let v = db.at(t, db.aspect_key("created.0").unwrap()).get().unwrap().unwrap();
-    assert!(matches!(&v, Value::Map(m) if m.get(&Value::Int(0)) == Some(&Value::Weak(crate::common::me(&db)))));
+    assert!(matches!(&v, Value::Map(m) if m.get(&Value::Int(0)) == Some(&Value::bytes(crate::common::me(&db).as_bytes()))));
 }
 
 // notes/api.md Large values, spec/data-model.md §6: a blob above the bound is read by stream
@@ -713,11 +709,11 @@ fn edit_text_by_position() {
 #[test]
 fn waiting_calls_are_send() {
     fn send<T: Send>(_: T) {}
-    fn all(db: Osis, login: osis::NodeLogin, link: osis::Link, id: osis::LinkId, t: osis::Tid, o: osis::SetRoleOpts) {
+    fn all(db: Osis, login: osis::NodeLogin, link: osis::Link, a: osis::ActorId, t: osis::Tid, o: osis::SetRoleOpts) {
         send(db.wait_synced(osis::SyncScope::All));
         send(db.redeem(&link, t));
-        send(db.set_role(t, t, None, o));
-        send(db.end_link(id));
+        send(db.set_role(t, a, None, o));
+        send(db.end_link(a));
         send(Osis::connect(&login, osis::AppConfig::default()));
     }
     let _ = all;
@@ -1025,7 +1021,7 @@ fn a_failed_add_client_minted_nothing() {
         assert_eq!(db.close().unwrap(), osis::Close::Closed);
         osis::internals::power_cut(&store);
         let db = osis::internals::open(cfg(1, store, &c)).unwrap();
-        let clients: Vec<osis::Tid> = db.clients().unwrap().into_iter().map(|c| c.actor).collect();
+        let clients: Vec<osis::ActorId> = db.clients().unwrap().into_iter().map(|c| c.actor).collect();
         let held = things(&db);
         match r {
             Ok(t) => assert_eq!((clients, held), (vec![t], before + 2), "write {n}: Ok, landed"),

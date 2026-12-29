@@ -73,10 +73,10 @@ fn write_and_watch_without_commit() {
     assert_eq!(db.aspects(win).unwrap(), vec![osis::Ak::new("created.0").unwrap(), osis::Ak::new("win:state+.0").unwrap()]);
     // an ephemeral aspect of a durable thing
     let cur = ak("app:selection+.0");
-    db.commit_set(db.author(), osis::DynamicAspectKey::untyped(cur.clone()), &Value::Int(7)).unwrap();
-    assert_eq!(db.at(db.author(), osis::DynamicAspectKey::untyped(cur)).get().unwrap(), Some(Value::Int(7)));
+    db.commit_set(db.node_root(), osis::DynamicAspectKey::untyped(cur.clone()), &Value::Int(7)).unwrap();
+    assert_eq!(db.at(db.node_root(), osis::DynamicAspectKey::untyped(cur)).get().unwrap(), Some(Value::Int(7)));
     assert_eq!(durable_marks(&db), before);
-    assert!(db.aspects(db.author()).unwrap().contains(&ak("app:selection+.0")));
+    assert!(db.aspects(db.node_root()).unwrap().contains(&ak("app:selection+.0")));
 }
 
 // notes/ephemeral.md Restarts and lost access: on a `Dir` store, reopening forgets every
@@ -131,12 +131,12 @@ fn rights_through_mint_admin() {
     w.at(t, untyped("app:kept.0")).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
     // b keeps t, so its record stays (spec/history.md §12 What a held thing needs)
-    know(&b, t);
+    b.commit_with(|w| w.hold(b.node_root(), t)).unwrap();
     deliver(&a, &b);
     assert_eq!(b.role_on(t).unwrap(), None);
     let before = durable_marks(&b);
     // a thing minted with another's actor as admin
-    assert!(matches!(b.write().create(actor, None), Err(Error::UnknownThing { tid }) if tid == actor), "nothing b reads names it");
+    assert!(matches!(b.write().create(actor, None), Err(Error::UnknownActor { actor: x }) if x == actor), "nothing b reads names it");
     // ephemeral data on another's durable thing
     let mut w = b.write();
     w.at(t, untyped("app:cursor+.0")).set(&Value::Int(1)).unwrap();

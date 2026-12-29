@@ -9,7 +9,7 @@ pub mod never_held;
 
 use osis::internals::core_types::{NotificationKind as N, StoreReport};
 use osis::internals::{Clock, Fault, Faults, ManualClock, ManualNet};
-use osis::{GrantOpts, MemStore, Osis, Role, SetRoleOpts, Tid, Value};
+use osis::{ActorId, GrantOpts, MemStore, Osis, Role, SetRoleOpts, Tid, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -56,7 +56,9 @@ pub struct Node {
     /// Its place on the network now (a restart joins again).
     fab: usize,
     /// Its node root, which holds its roles.
-    pub party: Tid,
+    /// Its actor and its node root.
+    pub party: ActorId,
+    pub root: Tid,
     pub online: bool,
 }
 
@@ -156,7 +158,7 @@ pub struct World {
     /// catch-up may wait a redial more.
     lossy: bool,
     /// The parties offline, or closed by a failed write, at some time since the last quiet, as `may_strand` reads them.
-    off: Arc<Mutex<BTreeSet<Tid>>>,
+    off: Arc<Mutex<BTreeSet<ActorId>>>,
     /// Holds armed (`hold`) until `release`.
     holds: Vec<osis::internals::Hold>,
 }
@@ -215,7 +217,7 @@ impl World {
                     let c: Arc<dyn Clock> = Arc::new(Skewed { base: clock.clone(), skew: skew.clone() });
                     let store = osis::internals::test_copy_store(&n.store);
                     let db = n.db.as_ref().map(|db| osis::internals::test_copy_node(db, &net, c).expect("node copy"));
-                    Node { db, store, faults: n.faults.test_copy(), skew, seed: n.seed, fab: n.fab, party: n.party, online: n.online }
+                    Node { db, store, faults: n.faults.test_copy(), skew, seed: n.seed, fab: n.fab, party: n.party, root: n.root, online: n.online }
                 })
                 .collect();
             let w = World { clock, net, nodes, log: self.log.clone(), homes: self.homes.clone(), joined: self.joined, back: self.back.clone(), lossy: self.lossy, off: Arc::new(Mutex::new(self.off.lock().unwrap().clone())), holds: self.holds.clone() };
@@ -243,13 +245,13 @@ impl World {
         let store = osis::internals::faulty_store(faults.clone());
         let skew = Arc::new(AtomicI64::new(0));
         let db = self.start(self.nodes.len(), s, &store, &skew, true);
-        let party = db.node_root();
-        self.nodes.push(Node { db: Some(db), store, faults, skew, seed: s, fab: self.joined - 1, party, online: true });
+        let (party, root) = (db.node_actor(), db.node_root());
+        self.nodes.push(Node { db: Some(db), store, faults, skew, seed: s, fab: self.joined - 1, party, root, online: true });
         let i = self.nodes.len() - 1;
         self.may_strand(i);
         let home = crate::common::TestWrites::commit_with(self.db(i), |x| {
             let t = x.create(self.party(i), None)?;
-            x.hold(self.party(i), t)?;
+            x.hold(self.root(i), t)?;
             Ok(t)
         })
         .unwrap();
@@ -337,14 +339,19 @@ impl World {
         self.nodes[i].db.as_ref().expect("node is up")
     }
 
-    pub fn party(&self, i: usize) -> Tid {
+    /// Node `i`'s actor.
+    pub fn party(&self, i: usize) -> ActorId {
         self.nodes[i].party
+    }
+
+    pub fn root(&self, i: usize) -> Tid {
+        self.nodes[i].root
     }
 
     /// From now on node `i` may notify of a kind `f` takes (`ManualNet::expect`): what the world
     /// did provokes it. Every other notification fails the run.
     pub fn expect(&self, i: usize, f: impl Fn(&N) -> bool + Send + Sync + 'static) {
-        let p = self.party(i);
+        let p = self.root(i);
         self.net.expect(move |n, k| n == p && f(k));
     }
 
@@ -434,7 +441,7 @@ impl World {
         };
         let mut drops = Vec::new();
         for (p, q) in [(a, b), (b, a)] {
-            let actors: BTreeSet<Tid> = self.db(p).grants(t)?.into_iter().filter(|(_, g)| g.role >= Role::Read).map(|(a, _)| a).collect();
+            let actors: BTreeSet<ActorId> = self.db(p).grants(t)?.into_iter().filter(|(_, g)| g.role >= Role::Read).map(|(a, _)| a).collect();
             let unheard: BTreeSet<usize> = self.log.revoked.get(&t).into_iter().flatten().copied().filter(|j| actors.contains(&self.party(*j))).collect();
             let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !actors.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q) && !writes(self, q, *j).is_subset(&writes(self, p, *j))).collect();
             // read off the party's own grants: one the log has it receiving cannot be void or unseen
@@ -447,7 +454,7 @@ impl World {
             // by its rotation until the party is back
             for j in self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !unseen.contains(j)) {
                 if !osis::internals::with_engine(self.db(p), |e| e.grantable(&self.party(j))) {
-                    let by = osis::Weak(self.party(p));
+                    let by = self.party(p);
                     self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t && !x.by.is_empty() && x.by.iter().all(|b| *b == by)));
                 }
             }
@@ -495,7 +502,7 @@ impl World {
     fn side_of(&self, j: usize, t: Tid, a: usize, b: usize) -> Option<usize> {
         let (pa, pb) = (self.party(a), self.party(b));
         let (forks, _) = self.db(j).forks().ok()?;
-        let of = |x: Tid, y: Tid| forks.iter().flatten().any(|f| f.thing == t && f.author == x && f.took == osis::Took::Role(y) && f.stands);
+        let of = |x: ActorId, y: ActorId| forks.iter().flatten().any(|f| f.thing == Some(t) && f.author == x && f.took == osis::Took::Role(y) && f.stands);
         [(a, of(pa, pb)), (b, of(pb, pa))].into_iter().find(|x| x.1).map(|x| x.0)
     }
 
@@ -504,7 +511,7 @@ impl World {
         let (a, b) = self.log.forks[&t];
         let (forks, _) = self.db(j).forks().unwrap();
         let other = self.party(if side == a { b } else { a });
-        let f = forks.into_iter().flatten().find(|f| f.thing == t && f.author == self.party(side) && f.took == osis::Took::Role(other)).expect("a revoke of the fork");
+        let f = forks.into_iter().flatten().find(|f| f.thing == Some(t) && f.author == self.party(side) && f.took == osis::Took::Role(other)).expect("a revoke of the fork");
         self.db(j).choose_side(f.commit, f.took).unwrap();
         assert_eq!(self.side_of(j, t, a, b), Some(side));
         self.log.sides.get_mut(&t).unwrap().insert(j, side);
@@ -534,7 +541,7 @@ impl World {
         let (me, off) = (self.party(i), self.off.clone());
         self.expect(i, move |k| {
             let off = off.lock().unwrap();
-            matches!(k, N::Stranded(x) if off.contains(&me) || x.by.iter().any(|b| off.contains(&b.0)))
+            matches!(k, N::Stranded(x) if off.contains(&me) || x.by.iter().any(|b| off.contains(b)))
         });
     }
 
@@ -653,10 +660,10 @@ impl World {
 
     /// Node `i` mints a thing it holds and administers.
     pub fn mint(&mut self, i: usize) -> osis::Result<Tid> {
-        let me = self.party(i);
+        let (me, root) = (self.party(i), self.root(i));
         let t = crate::common::TestWrites::commit_with(self.db(i), |w| {
             let t = w.create(me, None)?;
-            w.hold(me, t)?;
+            w.hold(root, t)?;
             Ok(t)
         })?;
         self.log.things.push((t, i));
@@ -706,9 +713,9 @@ impl World {
     }
 
     /// Admin node `i` grants node `j` `role` on `t` by a share link `j` redeems (spec/links.md §2):
-    /// `j`'s node root is granted `role` on `t` by it.
+    /// `j`'s actor is granted `role` on `t` by it.
     pub fn link(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
-        let link = self.db(i).make_link(t, role, self.party(i), osis::LinkOpts::default())?;
+        let link = self.db(i).make_link(t, role, self.root(i), osis::LinkOpts::default())?;
         self.redeem(&link, t, i, j)?;
         // spec/links.md §2 Redeem: returned once joined
         assert!(osis::internals::with_engine(self.db(j), |e| e.grants(&t).contains_key(&self.party(j))), "node {j} redeemed node {i}'s link to {t} unjoined");
@@ -727,9 +734,9 @@ impl World {
     /// (`JOIN_MS`) is judged on links that deliver.
     fn redeem(&mut self, link: &osis::Link, t: Tid, i: usize, j: usize) -> osis::Result<()> {
         self.release_at_idle();
-        let joiner = self.party(j);
+        let root = self.root(j);
         let db = self.db(j).clone();
-        let (r, ms) = self.net.drive(db.redeem(link, joiner));
+        let (r, ms) = self.net.drive(db.redeem(link, root));
         let bound = JOIN_MS + if self.lossy { osis::internals::REDIAL_MS } else { 0 };
         assert!(ms <= bound, "node {j} joined {t} by node {i}'s locator in {ms} ms, past {bound}");
         match r {
@@ -741,8 +748,8 @@ impl World {
 
     /// Node `i` drops its node root's strong to `t`: it holds `t` no more, whatever its role.
     pub fn unhold(&mut self, i: usize, t: Tid) -> osis::Result<()> {
-        let me = self.party(i);
-        crate::common::TestWrites::commit_with(self.db(i), |x| x.unhold(me, t))?;
+        let root = self.root(i);
+        crate::common::TestWrites::commit_with(self.db(i), |x| x.unhold(root, t))?;
         self.log.held.remove(&(t, i));
         Ok(())
     }
@@ -760,7 +767,7 @@ impl World {
         self.expect(j, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
     }
 
-    /// Node `j` leaves `t`: its node root's grant there ends (`Osis::leave`).
+    /// Node `j` leaves `t`: its actor's grant there ends (`Osis::leave`).
     pub fn leave(&mut self, j: usize, t: Tid) -> osis::Result<()> {
         self.db(j).leave(self.party(j), t, SetRoleOpts::default())?;
         self.log.roles.entry(t).or_default().remove(&j);
@@ -804,7 +811,7 @@ impl World {
             }
             for (t, fork) in pending {
                 let _ = writeln!(out, "  thing {t}{}", if fork { ", pending on a fork" } else { "" });
-                for (s, st) in status.iter().filter(|(s, _)| s.tid == t) {
+                for (s, st) in status.iter().filter(|(s, _)| s.tid() == Some(t)) {
                     let _ = writeln!(out, "    {s:?}: {st:?}");
                 }
                 let (current, opens, due, missing) = e.keys_stand(&t);
