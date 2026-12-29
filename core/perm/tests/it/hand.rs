@@ -38,7 +38,7 @@ fn word(c: Commit, names: &[usize], against: &[usize]) -> Commit {
     Commit { word: Some(Word { on: tid(T), names: list(names), against: against.iter().map(|&s| cid(s)).collect() }), ..c }
 }
 fn next(id: usize, signed: &[u32], gives: u32, ts: u64, at: u64) -> Succession {
-    Succession { id: sid(id), actor: act(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), names: vec![], inner_author: None }
+    Succession { id: sid(id), actor: act(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), names: vec![], puts_out: vec![], inner_author: None }
 }
 /// One batch. A succession that names no set replaces each that has a key it is signed with.
 fn give(p: &mut Perm, commits: &[Commit], successions: &[Succession]) {
@@ -66,32 +66,87 @@ fn with(f: Role, zed: Role) -> Perm {
     p
 }
 
-// spec/actors.md §4.2, In time: a node goes by 10, and then a rival with a key of its own comes, and two texts by that key, one
-// of them shown before anything else was. An honest succession takes both keys. The texts were had before that one, and count no more
-// for it.
+// spec/actors.md §3.1, §4.2: a node goes by 10, and then a rival comes, and a text by its key. An honest succession replaces both. Where that
+// puts the rival out the text needs a word; else it had come in time.
 #[test]
-fn a_rivals_text_does_not_turn_good_once_its_key_is_taken_along() {
-    let mut p = with(Role::Write, Role::Write);
-    give(&mut p, &[text(by(9, F, 22, 5, 5))], &[]);
-    give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
-    give(&mut p, &[], &[next(11, &[20], 22, 9, 20)]);
-    give(&mut p, &[text(by(12, F, 22, 8, 21)), text(by(13, F, 21, 22, 22))], &[]);
-    assert_eq!([9, 12, 13].map(|c| reads(&p, c)), [Some(Content::Hidden), Some(Content::Hidden), Some(Content::Valid)]);
-    give(&mut p, &[], &[next(14, &[21, 22], 23, 30, 30)]);
-    assert_eq!([9, 12, 13].map(|c| reads(&p, c)), [Some(Content::Hidden), Some(Content::Hidden), Some(Content::Valid)]);
+fn a_rivals_text_goes_with_a_rival_put_out() {
+    for (out, reading) in [(vec![sid(11)], Content::Hidden), (vec![], Content::Valid)] {
+        let mut p = with(Role::Write, Role::Write);
+        give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
+        give(&mut p, &[], &[next(11, &[20], 22, 9, 20)]);
+        give(&mut p, &[text(by(12, F, 22, 21, 21)), text(by(13, F, 21, 22, 22))], &[]);
+        assert_eq!([12, 13].map(|c| reads(&p, c)), [Some(Content::Hidden), Some(Content::Valid)]);
+        give(&mut p, &[], &[Succession { puts_out: out, ..next(14, &[21, 22], 23, 30, 30) }]);
+        assert_eq!([12, 13].map(|c| reads(&p, c)), [Some(reading), Some(Content::Valid)]);
+    }
 }
 
-// spec/actors.md §5.2: a leave of F's made with replaced keys and dated back would strike F's own revokes. Zed, an admin of T,
-// speaks for it: only F could.
+// spec/actors.md §5.5: a node speaks against what it goes by alone, and once the two have come together against that one.
 #[test]
-fn nobody_else_speaks_for_a_leave() {
-    let mut p = with(Role::Admin, Role::Admin);
+fn what_is_said_beside_a_rival_and_after() {
+    let mut p = with(Role::Write, Role::Write);
+    give(&mut p, &[text(by(9, F, 20, 5, 5))], &[]);
     give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
-    let leave = WriteId(cid(11), 0);
-    give(&mut p, &[grant(by(11, F, 20, 5, 11), T, F, None, None), word(by(12, ZED, 30, 12, 12), &[11], &[10])], &[]);
-    assert_eq!(p.applies(&leave), Some(false));
-    give(&mut p, &[word(by(13, F, 21, 13, 13), &[11], &[10])], &[]);
-    assert_eq!(p.applies(&leave), Some(true));
+    give(&mut p, &[text(by(12, F, 21, 18, 18))], &[]);
+    give(&mut p, &[], &[next(11, &[20], 22, 15, 20)]);
+    let on = |s: usize, c: usize| BTreeMap::from([(cid(s), BTreeSet::from([cid(c)]))]);
+    assert_eq!(owed(&p, ZED, 30, 30, &[9, 12], true), on(10, 9));
+    give(&mut p, &[], &[next(14, &[21, 22], 23, 30, 30)]);
+    assert_eq!(owed(&p, ZED, 30, 31, &[12], true), on(14, 12));
+}
+
+// spec/actors.md §5.3, §5.5: F granted Ben with replaced keys, late. Zed, an admin, has nothing to say for that and says so. The text that had come
+// in time counts no more by that alone. A writer says no such thing, nor does an admin where nothing is hidden.
+#[test]
+fn an_admin_with_nothing_to_say_says_that() {
+    let empty = |p: &Perm, a, k, of: &[usize]| owed(p, a, k, 31, of, false).get(&cid(10)) == Some(&BTreeSet::new());
+    let start = || {
+        let mut p = with(Role::Admin, Role::Admin);
+        give(&mut p, &[text(by(9, F, 20, 5, 5))], &[]);
+        give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
+        p
+    };
+    let mut p = start();
+    assert!(!empty(&p, ZED, 30, &[]));
+    give(&mut p, &[grant(by(11, F, 20, 6, 20), T, BEN, Some(Role::Read), None)], &[]);
+    assert!(empty(&p, ZED, 30, &[11]) && reads(&p, 9) == Some(Content::Valid));
+    give(&mut p, &[word(by(12, ZED, 30, 31, 31), &[], &[10])], &[]);
+    assert!(!empty(&p, ZED, 30, &[11]) && reads(&p, 9) == Some(Content::Hidden));
+    let mut p = with(Role::Admin, Role::Write);
+    give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
+    give(&mut p, &[grant(by(11, F, 20, 6, 20), T, BEN, Some(Role::Read), None)], &[]);
+    assert!(!empty(&p, ZED, 30, &[11]));
+}
+
+// spec/actors.md §2, §4.2: a lower succession that gives again the write key it is signed with asks nothing of what that signs, before or after.
+#[test]
+fn the_read_key_alone() {
+    let mut p = with(Role::Write, Role::Write);
+    give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 2, 2) }]);
+    let read = Succession { gives: Gives::Keys(Keys { admin: None, write: key(31), read: key(41) }), ..next(11, &[31], 0, 4, 4) };
+    give(&mut p, &[], &[named(read, &[10])]);
+    give(&mut p, &[text(by(12, F, 31, 3, 9)), text(by(13, F, 31, 8, 9))], &[]);
+    assert_eq!([12, 13].map(|c| reads(&p, c)), [Some(Content::Valid); 2]);
+    assert_eq!(p.actors().ends(&act(F), true), [(sid(11), Keys { admin: Some(key(21)), write: key(31), read: key(41) })]);
+}
+
+// spec/validity.md §1.9: everybody holds the public's keys, so none of its writes on its own grant could have applied: with a list, as a
+// self-revoke is a lowering, or without one.
+#[test]
+fn the_public_takes_nothing_from_itself() {
+    let public = |c: Commit| Commit { author: ActorId::PUBLIC, ..c };
+    let to = |c: Commit, role, l: Option<&[usize]>| Commit { parts: vec![Part { on: tid(T), kind: PartKind::Grant(GrantWrite { actor: ActorId::PUBLIC, value: role, list: l.map(list) }) }], ..c };
+    let mut p = node();
+    p.sync(&Moves { actors: &[(ActorId::PUBLIC, Some(Keys::one(key(99))))], ..Moves::default() }, &BTreeMap::new());
+    give(&mut p, &[to(by(1, ANN, 10, 1, 1), Some(Grant::new(Role::Admin)), None)], &[]);
+    // (what it does to others could)
+    assert!(p.takes(&public(grant(by(2, ANN, 99, 5, 5), T, BEN, Some(Role::Read), None))).is_ok());
+    for (id, role, l) in [(3, None, Some(&[][..])), (4, Some(Grant::new(Role::Read)), Some(&[1][..])), (5, None, None)] {
+        let c = public(to(by(id, ANN, 99, 5, 5), role, l));
+        assert!(p.takes(&c).is_err());
+        give(&mut p, &[c], &[]);
+        assert!(!p.could(&WriteId(cid(id), 0)) && p.gives(&ActorId::PUBLIC, &tid(T), Role::Admin, None, osis_perm::Side::Own));
+    }
 }
 
 // spec/actors.md §5.2: a writer could not make a purge that F may make as an author, so it says nothing for one. An admin does.
@@ -160,41 +215,6 @@ fn a_revoked_writer_hides_nothing_under_a_whole_succession() {
     }
 }
 
-// spec/actors.md §2: Eve's honest lower succession, a year old when the whole one comes. What was written with its key was had in time, whether or
-// not the whole one names it. What a revoked writer dates between the two counts only where it is not named.
-#[test]
-fn the_keys_of_a_lower_succession_not_named_stay_known() {
-    for (l, late) in [(&[11][..], Content::Hidden), (&[][..], Content::Valid)] {
-        let mut p = with(Role::Write, Role::Write);
-        give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 4, 4) }]);
-        give(&mut p, &[], &[low(11, 31, 40, 6, 6)]);
-        give(&mut p, &[text(by(12, F, 40, 8, 8))], &[]);
-        assert!(p.actors().names(&act(F), Role::Admin, &[key(21)]).contains(&sid(11)));
-        // (by the key the lower one took, before the whole one came)
-        give(&mut p, &[text(by(13, F, 31, 7, 9))], &[]);
-        give(&mut p, &[], &[named(Succession { gives: pair(22, 32), ..next(14, &[21], 22, 20, 20) }, l)]);
-        assert_eq!((reads(&p, 12), reads(&p, 13)), (Some(Content::Valid), Some(late)));
-        // and after it came, not at all
-        give(&mut p, &[text(by(15, F, 40, 8, 21)), text(by(16, F, 31, 7, 21))], &[]);
-        assert_eq!((reads(&p, 15), reads(&p, 16)), (Some(Content::Hidden), Some(Content::Hidden)));
-    }
-}
-
-// spec/actors.md §4.2: of two lower successions in a row the whole one names the second alone. What the first is not asked for leads to the
-// second no more.
-#[test]
-fn one_named_past_another_that_is_not() {
-    let mut p = with(Role::Write, Role::Write);
-    give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 2, 2) }]);
-    give(&mut p, &[], &[low(11, 31, 41, 3, 3)]);
-    give(&mut p, &[], &[low(12, 41, 42, 4, 4)]);
-    // (late for the second, in time for the whole one)
-    give(&mut p, &[text(by(13, F, 41, 3, 5))], &[]);
-    assert_eq!(reads(&p, 13), Some(Content::Hidden));
-    give(&mut p, &[], &[named(Succession { gives: pair(22, 32), ..next(14, &[21], 22, 9, 9) }, &[12])]);
-    assert_eq!(reads(&p, 13), Some(Content::Valid));
-}
-
 // spec/actors.md §2, §4.2: lower, whole, lower, whole, each naming what it takes in: what was had under each key stands.
 #[test]
 fn a_chain_of_both_kinds() {
@@ -221,33 +241,6 @@ fn owed(p: &Perm, a: u32, k: u32, at: u64, of: &[usize], is_in: bool) -> BTreeMa
         }
     }
     out
-}
-
-// spec/actors.md §5.4: the node goes by 10, and a rival, 11, stands apart. F's text was had in time against both. A vouch by F's key
-// that 10 gave says so against 10 alone: 11 takes that key too, so the vouch would need one of its own. Zed says it against both.
-#[test]
-fn a_vouch_says_nothing_against_what_takes_its_own_keys() {
-    let mut p = with(Role::Write, Role::Write);
-    give(&mut p, &[text(by(9, F, 20, 5, 5))], &[]);
-    give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
-    give(&mut p, &[], &[next(11, &[20], 22, 15, 20)]);
-    let on = |l: &[usize]| l.iter().map(|&s| (cid(s), BTreeSet::from([cid(9)]))).collect::<BTreeMap<_, _>>();
-    assert_eq!(owed(&p, F, 21, 30, &[9], false), on(&[10]));
-    assert_eq!(owed(&p, ZED, 30, 30, &[9], false), on(&[10, 11]));
-}
-
-// spec/actors.md §5.4: beside a rival that stands apart Zed, behind F, speaks for what came before it, not for all that F writes on.
-#[test]
-fn what_came_after_a_rival_is_not_spoken_for_beside_it() {
-    let mut p = with(Role::Write, Role::Write);
-    give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
-    give(&mut p, &[text(by(12, F, 21, 18, 18))], &[]);
-    give(&mut p, &[], &[next(11, &[20], 22, 9, 20)]);
-    give(&mut p, &[text(by(13, F, 21, 25, 25))], &[]);
-    assert_eq!(owed(&p, ZED, 30, 30, &[12, 13], true), BTreeMap::from([(cid(11), BTreeSet::from([cid(12)]))]));
-    // once they have come together it is
-    give(&mut p, &[], &[next(14, &[21, 22], 23, 30, 30)]);
-    assert_eq!(owed(&p, ZED, 30, 31, &[13], true).get(&cid(11)), Some(&BTreeSet::from([cid(13)])));
 }
 
 // spec/actors.md §5.4: a text that came before the rival, and after its date, was not had in time against it.
@@ -336,7 +329,7 @@ fn who_lets_others_in_goes_by_the_key_and_the_grant() {
                 let mut p = start(role, may_grant);
                 give(&mut p, &[grant(by(4, ANN, 10, 4, 4), T, BEN, Some(Role::Sync), None)], &[]);
                 give(&mut p, &[let_in(5, 5, gives)], &[]);
-                assert_eq!(applies(&p, 5), as_admin, "a role already: {role:?} {may_grant} {signed:?} {gives:?}");
+                assert_eq!(applies(&p, 5), as_admin || adds, "a role already: {role:?} {may_grant} {signed:?} {gives:?}");
             }
         }
     }
@@ -395,7 +388,7 @@ fn a_date_goes_on_taking_once_its_actor_is_out() {
     let mut p = made_up(&[]);
     assert!(!is_admin(&p, BEN) && p.forks() == Default::default());
     let mut left = p.clone();
-    give(&mut left, &[grant(by(11, F, 21, 30, 30), T, F, None, None)], &[]);
+    give(&mut left, &[grant(by(11, F, 21, 30, 30), T, F, None, Some(&[10]))], &[]);
     assert!(!is_admin(&left, BEN) && !is_admin(&left, F));
     let list: Vec<usize> = p.resting(&act(F), &tid(T)).iter().map(crate::common::uncid).filter(|c| *c != 9).collect();
     assert_eq!(list, [10]);
@@ -473,7 +466,7 @@ fn keys_given_again_void_no_succession() {
     ] {
         let mut p = node();
         honest.iter().for_each(|s| give(&mut p, &[], std::slice::from_ref(s)));
-        let current = |p: &Perm| p.actors().current(&act(F), Role::Admin, false);
+        let current = |p: &Perm| p.actors().ends(&act(F), false).into_iter().map(|e| e.1).collect::<Vec<_>>();
         assert_eq!(current(&p), [Keys::one(key(23))], "{what}: control");
         give(&mut p, &[], &made_up);
         void.extend((current(&p) != [Keys::one(key(23))]).then_some(what));
@@ -481,15 +474,3 @@ fn keys_given_again_void_no_succession() {
     assert!(void.is_empty(), "taken down by {void:?}");
 }
 
-// spec/actors.md, Honest successions settle: 10 and 11 come at once, then 12 in place of 11, and 13 by one who has not heard of 12, which joins
-// 10 and 11. The next one joins 12 and 13, and all F writes from then on is by its key.
-#[test]
-#[ignore = "issues/a-join-not-gone-by-leaves-a-set-behind.md"]
-fn repro_the_next_succession_ends_a_fork_beside_a_join() {
-    let mut p = with(Role::Write, Role::Write);
-    let all = [next(10, &[20], 21, 10, 10), next(11, &[20], 22, 10, 10), next(12, &[22], 23, 12, 12), next(13, &[21, 22], 24, 13, 13), next(14, &[23, 24], 25, 14, 14)];
-    give(&mut p, &[], &all[..2]);
-    all[2..].iter().for_each(|s| give(&mut p, &[], std::slice::from_ref(s)));
-    give(&mut p, &[text(by(15, F, 25, 20, 20))], &[]);
-    assert_eq!((p.actors().current(&act(F), Role::Admin, false), reads(&p, 15)), (vec![Keys::one(key(25))], Some(Content::Valid)));
-}

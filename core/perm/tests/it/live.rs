@@ -1,10 +1,10 @@
 //! What a node reads kept as commits come and go, batch by batch, with choices, against the model after every move
 //! (spec/validity.md, Determined; §5.1; spec/actors.md §3 to §5).
 
-use crate::common::{compare, give, part, place, start, trust, uncid};
-use osis_perm::{Changed, Content, Perm, RequestRoles, WriteId};
-use roles_model::model::{Id, Model, View, World};
-use roles_model::{worlds, Rng};
+use crate::common::{self, compare, give, part, place, start, trust, uncid};
+use osis_perm::{Changed, Content, Perm, RequestRoles, Side, Verdict, WriteId};
+use roles_model::model::{self as m, Id, Kind, Model, Piece, View, World};
+use roles_model::{worlds, Rng, Role};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default, Debug)]
@@ -168,6 +168,44 @@ fn run(from: u64, n: u64) -> Ran {
         }
     }
     out
+}
+
+// spec/permissions.md §2.3: a grant write without a list only gives. By anybody, at any date, to one who made no role commit there: all that
+// counted counts still.
+#[test]
+fn what_gives_takes_nothing() {
+    let (mut gave, mut stood) = (0, 0);
+    for i in 0..1500 {
+        let mut rng = Rng::thread(0x91fe, i);
+        let mix = &worlds::MIXES[i % worlds::MIXES.len()];
+        let n = 2 + rng.below(9);
+        let mut w = worlds::world(&mut rng, mix, n);
+        let all: Vec<(Id, u64)> = (0..w.commits.len()).map(|c| (c, 1 + rng.below(40) as u64)).collect();
+        let mut p = start(&w);
+        give(&mut p, &w, &all, &[]);
+        p.end_batch();
+        let on = *w.things.keys().nth(rng.below(w.things.len())).unwrap();
+        let free = |a: &u32| !w.commits.iter().any(|c| c.author == *a && matches!(&c.kind, Kind::On { on: t, parts, against, .. } if *t == on && (!against.is_empty() || parts.iter().any(|p| matches!(p, Piece::Grant { .. })))));
+        let Some(to) = w.actors.keys().copied().find(free) else { continue };
+        let by = *w.actors.keys().filter(|a| **a != to).nth(rng.below(w.actors.len() - 1)).unwrap();
+        let k = w.actors[&by];
+        let role = [Role::Sync, Role::Read, Role::Write, Role::Admin][rng.below(4)];
+        w.commits.push(m::Commit { author: by, keys: [k.0.unwrap(), k.1].into(), ts: 1 + rng.below(40) as u64, kind: Kind::On { on, parts: vec![Piece::Grant { actor: to, role, flag: rng.below(2) == 0, list: None }], names: Default::default(), against: Default::default() } });
+        let new = w.commits.len() - 1;
+        let counts = |p: &Perm| {
+            let texts = p.contents().into_iter().filter(|x| x.1 == Content::Valid).map(|x| x.0);
+            let acts = p.verdicts(false).into_iter().filter(|x| x.1.contains(&Some(Verdict::Stands))).map(|x| x.0);
+            let roles = w.actors.keys().map(|a| (*a, p.role(&common::act(*a), &common::tid(on), None, Side::Own))).collect::<BTreeMap<_, _>>();
+            (texts.chain(acts).collect::<BTreeSet<WriteId>>(), roles)
+        };
+        let was = counts(&p);
+        give(&mut p, &w, &[(new, 50)], &[]);
+        let now = counts(&p);
+        gave += usize::from(p.applies(&WriteId(common::cid(new), 0)) == Some(true));
+        stood += was.0.len();
+        assert!(was.0.is_subset(&now.0) && was.1.iter().all(|(a, r)| now.1[a] >= *r), "world {i}: {:?}\n{}", was.0.difference(&now.0).map(part).collect::<Vec<_>>(), say(&w));
+    }
+    assert!(gave > 100 && stood > 1000, "{gave} {stood}");
 }
 
 // spec/validity.md §1, §5; spec/actors.md §3 to §5

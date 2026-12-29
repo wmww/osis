@@ -3,7 +3,7 @@
 
 mod common;
 mod counts;
-// mod hand;
+mod hand;
 mod honest;
 mod live;
 mod net;
