@@ -116,7 +116,7 @@ fn a_dial_address_is_dialed() {
     let a = dialing(7, addr.clone());
     net.run();
     assert_eq!((net.ups(0), net.ups(1)), (1, 1), "up at both ends");
-    assert_eq!((a.status().unwrap().connected, b.status().unwrap().connected), (0, 0), "closed sharing nothing");
+    assert_eq!((a.status().unwrap().connected, b.status().unwrap().connected), (false, false), "closed sharing nothing");
     let bare: osis::Address = addr.to_string().rsplit_once('.').unwrap().0.parse().unwrap();
     let a = dialing(8, bare);
     net.run();
@@ -125,7 +125,7 @@ fn a_dial_address_is_dialed() {
     let link = b.make_link(t, Role::Write, b.node_root(), LinkOpts::default()).unwrap();
     assert_eq!(drive(&net, a.redeem(&link, a.node_root())).unwrap(), t);
     net.run();
-    assert_eq!((a.status().unwrap().connected, b.status().unwrap().connected), (1, 1));
+    assert_eq!((a.status().unwrap().connected, b.status().unwrap().connected), (true, true));
 }
 
 // spec/sync-set.md §2 (Not held): a write of a strong to a thing nothing here carries is no

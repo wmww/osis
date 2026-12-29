@@ -282,8 +282,14 @@ pub enum Cmd {
     },
     /// The actors of T: whoever has a role on T acts as them where they are granted
     Actors { t: String },
-    /// Give T an actor, which can be granted roles on other things: prints it
-    MakeActor { t: String },
+    /// Give T an actor, which can be granted roles on other things: prints it. One is enough: where T has one already it is named instead
+    /// (exit 7)
+    MakeActor {
+        t: String,
+        /// Even where T has one: each acts for whoever has a role on T
+        #[arg(long)]
+        another: bool,
+    },
     /// Grant ACTOR ROLE (sync, read, write, admin) on T, or change the grant's --may-grant (no
     /// ROLE: as it is). Never lowers. Waits until T's other nodes hold the grant (exit 6 past --timeout: done here, it goes on as this node syncs)
     Grant {

@@ -498,8 +498,8 @@ fn sharing_commands_local_plan_cli_4() {
     assert_eq!(s.code(&["grant", &g, "me", "admin", "--reads", "all"]), 0);
     assert!(!s.ok(&["grants", &g]).out.contains("from-now"));
     let st = s.ok(&["--json", "status"]).line().to_string();
-    assert!(st.starts_with("{\"things\":[") && st.ends_with("\"connected\":0}"), "{st}");
-    assert_eq!(s.ok(&["status"]).out.lines().next(), Some("connected 0"));
+    assert!(st.starts_with("{\"things\":[") && st.ends_with("\"connected\":false}"), "{st}");
+    assert_eq!(s.ok(&["status"]).out.lines().next(), Some("not connected"));
     // notes/api.md (The last admin), notes/cli.md Exit codes: `leave` leaves as me,
     // the account, g's only admin
     let o = s.call(&["leave", &g], "");
@@ -785,6 +785,9 @@ fn expiry_admin_and_splice_commands() {
     let s = S::mem();
     let t = s.thing();
     let g = s.ok(&["make-actor", &t]).line().to_string();
+    // another only where asked for
+    let again = s.call(&["make-actor", &t], "");
+    assert!(again.code == 7 && again.err.contains(&g), "{}", again.err);
     assert_eq!(s.ok(&["actors", &t]).line(), g);
     let each = s.call(&["write"], &format!("set --expires-in 1h {t} a:x.0 1\nset --expires-in 2h --purge-on-replace true {t} a:y.0 1\nset --no-expiry {t} a:z.0 1\n"));
     assert_eq!(each.code, 0, "each aspect its own: {}", each.err);

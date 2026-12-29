@@ -41,11 +41,12 @@ pub struct ThingSync {
     pub stranded_by: BTreeSet<ActorId>,
 }
 
-/// How sync stands: connections and each thing this node holds, read or kept in a blind store.
+/// How sync stands: whether anybody is there, and each thing this node holds, read or kept in a blind store.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
-    /// Sync connections up now, whichever side dialed.
-    pub connected: usize,
+    /// Whether any other node is connected now. How many cannot be said: a node meets others under a name for each of its actors, and
+    /// tells nobody which of them are one.
+    pub connected: bool,
     /// How each thing this node holds stands (one kept in a blind store: with everything kept
     /// with it).
     pub things: BTreeMap<Tid, ThingSync>,
@@ -76,21 +77,21 @@ fn state_of(s: &SyncStatus) -> SyncState {
 }
 
 /// How sync stands, as `acting` may see it (notes/client-port.md §3 Status): the things it may
-/// read, and the connections with one of them open; everything without one.
+/// read, and whether anybody is connected with one of them open; everything without one.
 /// A thing is listed where this node holds it, read or kept in a blind store, by the worst state over the units carrying it,
 /// as a wait on it judges (spec/sync-status.md §3).
 pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>) -> Result<Status> {
     use osis_engine::sync::{Holding, Unit};
     let per_id = l.node.status();
-    let mut connected = l.node.connections();
+    let mut connected = l.node.connections() > 0;
     let mut things: BTreeMap<Tid, ThingSync> = BTreeMap::new();
     if per_id.is_empty() {
-        return Ok(Status { connected: if acting.is_some() { 0 } else { connected }, things });
+        return Ok(Status { connected: connected && acting.is_none(), things });
     }
     // what this node syncs: the sync set, and each unit that left it while it waits to stop
     let syncs = l.node.store().syncs();
     let e = l.engine();
-    let mut seen = BTreeSet::new();
+    let mut open = false;
     // held: read (its thing unit read) or kept in a blind store (its kept unit)
     let held: BTreeSet<Tid> = per_id.keys().filter_map(|s| match (s, syncs.get(s)?) {
         (Unit::Thing(t), Holding::Read) | (Unit::Kept(t), Holding::Kept) => Some(*t),
@@ -102,7 +103,7 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>) -> Result<Statu
         }
         for s in e.carrying(&t)? {
             let Some(st) = per_id.get(&s).filter(|_| syncs.contains_key(&s)) else { continue };
-            seen.extend(st.sources.keys().copied());
+            open |= !st.sources.is_empty();
             let g = ThingSync { state: state_of(st), not_taking: st.sources.values().filter(|x| !x.waited()).count(), stranded_by: st.stranded.clone().unwrap_or_default() };
             // carried by several units: the worst state
             things
@@ -116,7 +117,7 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>) -> Result<Statu
         }
     }
     if acting.is_some() {
-        connected = seen.len();
+        connected = open;
     }
     Ok(Status { connected, things })
 }

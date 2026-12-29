@@ -88,7 +88,7 @@ Settled per node, never as a data write. `forks()` lists the open ones, `choose_
 ## Sync configuration and status
 - An `Address` is a URL and a node's key. A node has one key wherever it listens, and `rotate_peer_address` changes it.
 - At a `unix://` path the kernel admits only this user's processes, each acting as the node.
-- `status()` tells, per thing this node holds, whether it is synced, syncing, not connected or stranded, and whose writes stranded it.
+- `status()` tells whether any node is connected (not how many: connections are one per pair of actors, and which of them are one node nobody tells), and, per thing this node holds, whether it is synced, syncing, not connected or stranded, and whose writes stranded it.
 - **Futures** resolve on any runtime and take no timeout: the caller wraps and drops them.
 
 ## Errors

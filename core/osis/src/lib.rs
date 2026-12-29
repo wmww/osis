@@ -286,7 +286,7 @@
 //! ```
 //! # use osis::{Config, MemStore, Osis, Store};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! assert_eq!(db.status()?.connected, 0);
+//! assert!(!db.status()?.connected);
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!

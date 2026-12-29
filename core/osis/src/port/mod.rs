@@ -48,7 +48,7 @@ pub mod method {
     /// `[] -> wall ms`
     pub const NOW: u64 = 20;
     /// `[] -> [connected, [[tid, state, not_taking, [stranded_by actor*]]*]]`: for a client's actor, the things
-    /// it may read and the connections with one of them open.
+    /// it may read and whether a node is connected with one of them open.
     pub const STATUS: u64 = 21;
     /// `[tid] -> [actor*]` (`actors`)
     pub const ACTORS: u64 = 22;

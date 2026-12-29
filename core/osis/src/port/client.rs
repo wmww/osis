@@ -536,7 +536,7 @@ type Told = (Ak, Read, Origin);
 /// A status as nothing reaches its node now: no connection, each thing not connected.
 fn unreachable(s: &Status) -> Status {
     let things = s.things.keys().map(|t| (*t, crate::ThingSync { state: crate::SyncState::NotConnected, not_taking: 0, stranded_by: Default::default() })).collect();
-    Status { connected: 0, things }
+    Status { connected: false, things }
 }
 
 impl crate::Osis {

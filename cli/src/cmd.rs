@@ -487,8 +487,13 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let of: Vec<String> = db.actors(ctx.tid(&t)?)?.iter().map(ToString::to_string).collect();
             ctx.list(&of)
         }
-        Cmd::MakeActor { t } => {
-            let a = db.make_actor(ctx.tid(&t)?)?;
+        Cmd::MakeActor { t, another } => {
+            let t = ctx.tid(&t)?;
+            let has: Vec<String> = db.actors(t)?.iter().map(ToString::to_string).collect();
+            if !another && !has.is_empty() {
+                return Err(exit(7, format!("{} has an actor already: {} (--another makes one more)", t.to_uri(), has.join(", "))));
+            }
+            let a = db.make_actor(t)?;
             ctx.one("actor", a)
         }
         Cmd::Grant { t, actor, role, may_grant, reads } => {
@@ -1132,7 +1137,7 @@ fn status_out(s: &osis::Status) -> (Vec<String>, J) {
     let by = |x: &osis::ThingSync| x.stranded_by.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
     let units = s.things.iter().map(|(g, x)| format!("{} {:?}{}{}", g.to_uri(), x.state, if x.not_taking > 0 { format!(" not taking: {}", x.not_taking) } else { String::new() }, if x.stranded_by.is_empty() { String::new() } else { format!(" by: {}", by(x)) }));
     let j = s.things.iter().map(|(g, x)| J::obj([("thing", J::tid(*g)), ("state", J::str(format!("{:?}", x.state))), ("not_taking", J::int(x.not_taking as u64)), ("stranded_by", J::strs(&x.stranded_by))]));
-    (std::iter::once(format!("connected {}", s.connected)).chain(units).collect(), J::obj([("things", J::Arr(j.collect())), ("connected", J::int(s.connected as u64))]))
+    (std::iter::once(if s.connected { "connected" } else { "not connected" }.to_string()).chain(units).collect(), J::obj([("things", J::Arr(j.collect())), ("connected", J::Bool(s.connected))]))
 }
 
 /// A notification kind's name, as `notifications` prints it.
