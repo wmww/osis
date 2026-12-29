@@ -546,7 +546,7 @@ fn a_succession_that_names_another() {
     let (f, g) = (w.who("F"), w.who("G"));
     let first = osis_base::SuccessionId::first(&f);
     let mut by = w.nodes[1].copy().unwrap();
-    // one of another actor that all hold, and one of F that its maker alone has
+    // one of another actor that all hold, and one of F that its author alone has
     let of_g = by.engine.succeed_naming(g, &[osis_base::SuccessionId::first(&g)], false).unwrap();
     let lower = by.engine.succeed_naming(f, &[first], true).unwrap();
     let id = |r: &Record| if let Record::Succession(s) = r { s.id() } else { unreachable!() };
