@@ -32,7 +32,7 @@ It is your outline (keys give the ability to act as an actor, those with a role 
 4. **One node alone counting** what nobody else does, with no fork shown, in about 2 of 1,000 random honest runs: issues/kept-where-had-in-time-alone.md.
 5. **Actors with roles on each other in a ring** may take long to come to rest, or in rare runs do not.
 6. **A reader's new keys** make everybody vouch again; the cure is known: issues/readers-keys-cost-words.md.
-7. **Keys replaced apart** by honest people do not always come together again where one join missed another change, and a node may then replace keys without end: issues/a-join-not-gone-by-leaves-a-set-behind.md.
+7. **Keys replaced apart** come together again by the rules of issues/simplify-successions.md, once these are built through all layers.
 8. Each thing made and let go leaves about 170 bytes for good in a home, 42 before: issues/zero-growth.md.
 9. One test of sync ran a quarter of an hour once in the night and never again. The cause is not known.
 

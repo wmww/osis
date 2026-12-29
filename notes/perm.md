@@ -23,7 +23,7 @@ A grant write has at most two acts: what it gives and what it takes. An act stan
 
 ## Keys
 - Perm is given no succession of a fixed actor: the engine refuses it where it comes (`actors::learn`), and only it holds the records that tell.
-- An actor's sets grow by each succession that comes, each after those it names (`Form::grown`), and are worked out anew where one goes. A set is named by the succession that gave it, and never known by its keys: they are public, and whoever held one that was replaced can give an honest one's again. So nothing depends on the order they came in or on what else came, the graph has no circle, and it is as big as what the successions weigh. `tests/it/names.rs` holds that, with a build that goes by keys as its control.
+- An actor's sets grow by each succession that comes, each after those it names (`Form::grown`), and are worked out anew where one goes. A set is named by the succession that gave it, and never known by its keys: they are public, and whoever held one that was replaced can give an honest one's again. So nothing depends on the order they came in or on what else came, the graph has no circle, and it is as big as what the successions weigh. roles-model's `tests/names.rs` holds that.
 - Several sets may have one key, as after giving way (spec/actors.md §8): a commit signed with it is of each, and the next succession names each.
 - What a commit is asked is what replaced the last sets with its keys on the line of each end the node comes to (`Form::asked`). So `Unit::moved_since` compares that per key.
 - osis-keys takes how each set stands from here (`Actors::stands`): only one place says which successions count.
@@ -83,4 +83,6 @@ A taking that no side can hold falls (spec/validity.md §1.5, 3), but trust is a
 
 ## Checking
 - `tests/it/live.rs`: random worlds of anybody's grants, words, successions and content at any date (`roles_model::worlds`), coming and going in batches, with choices of every kind. After every update all is as roles-model reads it, and what moved is told; at the end, opened again from what is kept.
-- `tests/it/honest.rs`: people with a node each, through up to three actors, who act by the writers' rules (`net.rs`): that they settle with no user, what is lost, and that what a revoked one makes up beside them moves nothing, new keys of the actors it was behind among it. `controls` turns the writers' rules off one by one.
+- `live::what_gives_takes_nothing`: a grant write without a list, to one who made no role commit there, takes away nothing that counted.
+- `tests/it/hand.rs`: a rule each, that random worlds meet too seldom.
+- `tests/it/honest.rs`: people with a node each, through up to three actors or many behind one, who act by the writers' rules (`net.rs`): that they settle with no user, what is lost, and that what a revoked one makes up beside them after each step moves nothing, new keys of the actors it was behind among it, also with a friend still in who writes. `controls` turns the writers' rules off one by one. That a set by who is out is due shows in none of its counts; handing over, putting out and the lists of leaves show in how many forks stay open and what is lost, not as a failure.
