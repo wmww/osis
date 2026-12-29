@@ -182,3 +182,30 @@ fn a_reader_of_a_public_thing_shows_no_actor_of_its_own() {
     assert!(own.len() >= 4 && has(osis_base::ActorId::PUBLIC.as_bytes()), "control: {} names, {} connections", own.len(), said.len());
     assert!(!own.iter().any(|x| has(x)), "it shows who it is");
 }
+
+// The same of one who writes: node 1 writes as the public what node 0 opened to everybody's writing, twice, over a restart. In no frame it sends does an
+// actor of its own stand, nor a name it is found by, nor the actor of its account
+#[test]
+fn a_writer_as_the_public_shows_no_actor_of_its_own() {
+    let mut w = two_nodes();
+    w.net.said = Some(Default::default());
+    let p = make(&mut w, 0, "p1");
+    w.write(0, |e| e.grant(&p, osis_base::ActorId::PUBLIC, &grant(Role::Write))).unwrap();
+    w.run();
+    let link = w.locator(0, p).expect("P is held");
+    w.redeem_any(1, &link);
+    w.run();
+    w.set_value(1, p, "by a stranger");
+    w.run();
+    w.power_off(1);
+    w.power_on(1);
+    w.set_value(1, p, "and again");
+    w.run();
+    w.advance(60_000);
+    assert_eq!(reads(&mut w, 0, &p), Some(Value::Str("and again".into())), "control");
+    let own: Vec<[u8; 32]> = w.engine(1).names().into_iter().flat_map(|(a, n)| [*a.as_bytes(), n]).collect();
+    let said: Vec<Vec<u8>> = w.net.said_on.iter().filter(|(k, _)| k.2 == 1).map(|(_, v)| v.clone()).collect();
+    let has = |id: &[u8]| said.iter().any(|p| p.windows(32).any(|x| x == id));
+    assert!(own.len() >= 4 && has(osis_base::ActorId::PUBLIC.as_bytes()), "control: {} names, {} connections", own.len(), said.len());
+    assert!(!own.iter().any(|x| has(x)), "it shows who it is");
+}

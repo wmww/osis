@@ -335,3 +335,95 @@ fn what_one_alone_had_in_time_stays_whichever_unit_comes_first() {
     let all = [true, false].map(heard_by_one);
     assert!(all.iter().flatten().all(|x| x.as_deref() == Some("by who is revoked later")), "nodes 2 and 5, the keys first, the thing first: {all:?}");
 }
+
+/// T, of node 0, gives the public `role`, with may-grant where `adds`; node 2 reads T. The public is revoked, node 2 having heard. Node 1, a stranger, had not:
+/// it wrote; and as the public it signs, dated before the revoke and after, a friend's grant, and a word for all of that against the revoke. What nodes 0, 2,
+/// and 3, let in after that, have of T: the friend's role, the public's, the text, whether they hold a fork; before the stranger shows it and after.
+fn after_the_public(role: Role, adds: bool) -> [Vec<(Option<Role>, Option<Role>, Option<String>, usize)>; 2] {
+    let mut w = World::new(5);
+    w.make(0, "T", "#0", &[1, 2]);
+    let t = w.is("T");
+    w.grants(0, "T", "#2", Read);
+    let g = ct::Grant { may_grant: adds, ..crate::common::grant(role) };
+    w.nodes[0].engine.grant(&t, osis_base::ActorId::PUBLIC, &g).unwrap();
+    w.writes(0, "T", "honest").unwrap();
+    w.tell();
+    let mut m = Forger::of(&w, 1);
+    let by = osis_crypto::ActingKeys::new(osis_base::ActorId::PUBLIC, [osis_crypto::public_key().clone()]).unwrap();
+    let before = now(&w);
+    w.tick();
+    w.away = [1].into();
+    let had: std::collections::BTreeSet<_> = w.nodes[1].engine.commit_ids().into_iter().collect();
+    w.nodes[0].engine.lower(&t, &osis_engine::flows::Lowering { actor: osis_base::ActorId::PUBLIC, new: None, retain: None }).unwrap();
+    let revoke = w.nodes[0].engine.commit_ids().into_iter().filter(|c| !had.contains(c)).filter(|c| w.nodes[0].engine.header(c).unwrap().list.is_some() || w.nodes[0].engine.header(c).unwrap().role.is_some()).collect::<Vec<_>>();
+    w.tick();
+    w.tell();
+    let friend = w.who("#4");
+    let mut made: Vec<osis_engine::peer::Package> = vec![];
+    if role >= Write {
+        let c = w.writes(1, "T", "by a stranger, late").unwrap();
+        made.push(w.nodes[1].engine.package(&c).unwrap().unwrap());
+    }
+    for at in [before, now(&w)] {
+        let p = m.role(&by, at, &[(t, "roles.0", ct::Grants::from([(friend, crate::common::grant(Read))]).to_value())], |_| ());
+        made.push(p);
+    }
+    let mut names: Vec<_> = made.iter().map(|p| p.id).collect();
+    names.sort();
+    for at in [before + 1, now(&w)] {
+        let word = m.role(&by, at, &[(t, "vouches.0", osis_base::Time(at).to_value())], |cb| {
+            cb.list = Some(names.clone().into());
+            cb.role.as_mut().unwrap().against = revoke.clone();
+        });
+        made.push(word);
+    }
+    let state = |w: &mut World, of: &[usize]| of.iter().map(|&i| (w.nodes[i].engine.core.role_now(&friend, &t), w.nodes[i].engine.core.role_now(&osis_base::ActorId::PUBLIC, &t), w.reads(i, "T"), w.nodes[i].engine.forks_held().len())).collect::<Vec<_>>();
+    let was = state(&mut w, &[0, 2, 0]);
+    // (at the stranger's own node, which has not heard, the grant counts where the public may add)
+    show(&mut w, &[1], &made[usize::from(role >= Write)]);
+    assert_eq!(w.nodes[1].engine.core.role_now(&friend, &t), adds.then_some(Read), "control");
+    for p in &made {
+        show(&mut w, &[0, 2], p);
+    }
+    w.tell();
+    w.nodes[3].engine.hold(osis_base::Strong(t)).unwrap();
+    w.grants(0, "T", "#3", Read);
+    w.tell();
+    w.tell();
+    [was, state(&mut w, &[0, 2, 3])]
+}
+
+// spec/permissions.md §1.1: what an admin revokes of the public stays revoked where that was held first; below admin nobody new is led by it either
+#[test]
+fn nothing_by_the_public_counts_once_it_is_revoked() {
+    for (role, adds) in [(Read, false), (Read, true), (Write, false), (Write, true), (Admin, true)] {
+        let [was, is] = after_the_public(role, adds);
+        let hold = if role == Admin { 2 } else { 3 };
+        assert_eq!(is[..hold], was[..hold], "{role:?}, may-grant {adds}, nodes 0, 2 and one let in later");
+    }
+}
+
+// notes/actors.md, The public: whoever acts by its role signs as it, and nobody can tell who. Node 1 writes two things as the public in one run, and node
+// 3 one of them. Whether what stands in the clear for readers says which texts are by one hand
+#[test]
+fn what_one_writes_as_the_public_is_not_known_for_one_hands() {
+    let mut w = World::new(4);
+    for t in ["T", "U"] {
+        w.make(0, t, "#0", &[1, 2, 3]);
+        let x = w.is(t);
+        w.nodes[0].engine.grant(&x, osis_base::ActorId::PUBLIC, &crate::common::grant(Write)).unwrap();
+        w.writes(0, t, "open").unwrap();
+    }
+    w.tell();
+    let mut adds = |i: usize, t: &str, v: &str| {
+        let mut m = osis_engine::Mutation::new();
+        m.op(w.is(t), &crate::common::TAGS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(crate::common::s(v)) }).unwrap();
+        w.nodes[i].engine.commit(m).unwrap().unwrap()
+    };
+    let made = [adds(1, "T", "a"), adds(1, "T", "b"), adds(1, "U", "c"), adds(3, "T", "d")];
+    w.tell();
+    let head = |k: usize| w.nodes[2].engine.header(&made[k]).unwrap();
+    assert!((0..4).all(|k| head(k).author() == osis_base::ActorId::PUBLIC), "control");
+    // (in session form a nonce would stand on each, the same on all that one run of a node writes)
+    assert!((0..4).all(|k| head(k).form == osis_commit::Form::Commit && head(k).inner_author.is_none()));
+}

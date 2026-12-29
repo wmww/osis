@@ -410,3 +410,44 @@ fn a_rival_of_replaced_keys_pushes_nobody_out() {
 fn control_nothing_is_done() {
     all(Act::Nothing);
 }
+
+// spec/actors.md Properties, Had in time stays, over sync, nobody hostile: node 1 wrote on T as F what reached node 2 alone, and is then revoked from A by
+// node 0, that never had it. Node 4, an admin of T, hears of that and says a word for what it had of node 1. Node 2 then meets node `first` alone
+fn had_by_one(first: usize) -> [Option<String>; 3] {
+    let (mut w, t) = fixture_with("attack_more Admin", || before(Role::Admin));
+    let a0 = w.node(0).account.unwrap();
+    for i in [0, 3, 4, 5] {
+        w.partition(1, i);
+        w.partition(2, i);
+    }
+    w.run();
+    sets(&mut w, 1, t, "had by node 2 alone");
+    w.run();
+    w.advance(5_000);
+    assert_eq!([2, 4].map(|i| value(&mut w, i, t)), [Some("had by node 2 alone".into()), Some("by Mallory in time".into())], "control");
+    w.partition(1, 2);
+    w.run();
+    let root = w.engine(1).node_actor();
+    let words = |w: &mut World| w.engine(4).commit_ids().into_iter().filter(|c| w.engine(4).header(c).is_some_and(|h| h.role.as_ref().is_some_and(|r| !r.against.is_empty()))).count();
+    let had = words(&mut w);
+    lowers(&mut w, 0, a0.thing, root);
+    w.run();
+    w.advance(60_000);
+    assert!(words(&mut w) > had, "control: node 4 holds a word on it");
+    w.rejoin(2, first);
+    w.run();
+    w.advance(60_000);
+    for i in [0, 3, 4, 5] {
+        w.rejoin(2, i);
+    }
+    w.run();
+    w.advance(120_000);
+    [0, 2, 4].map(|i| value(&mut w, i, t))
+}
+
+#[test]
+#[ignore = "a fault: an answer that comes before its succession keeps who had a text in time from saying so (spec/actors.md §5.5)"]
+fn what_one_had_in_time_stays_whomever_it_meets_first() {
+    let all = [0, 4].map(had_by_one);
+    assert!(all.iter().flatten().all(|x| x.as_deref() == Some("had by node 2 alone")), "nodes 0, 2, 4, node 2 meeting 0 first, 4 first: {all:?}");
+}
