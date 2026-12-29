@@ -306,7 +306,7 @@ pub(super) struct Parts {
     asking: Set<CommitId>,
     /// Those each part that speaks names.
     speaks: SetMap<Slot, CommitId>,
-    /// The parts that could have applied and are their author's by no word at no level alone (`Item::plain`).
+    /// The parts that could have applied and are their author's by no word at no level alone (`Parts::had_in_time`).
     pub doubt: Set<Slot>,
     pub due: Due,
 }

@@ -24,7 +24,7 @@ It is a lower succession that gives again the write key it is signed with. A com
 - **Who was once admin and has a friend** can make up a lowering of whoever answered, by that friend, so whoever comes new is asked.
 - **Who left as admin with an empty list** takes along whom it let in: it could have revoked them. A second leave of another list, dated back, is a fork for who comes new.
 - **Two honest leaves of one admin made apart, with lists that differ**, are such a fork too, until an admin of T revokes that actor anew. A node vouches for one leave against the other only for what it had by the limit of spec/validity.md §1.8 (In time): else who left has an admin who was away vouch for a leave dated back.
-- **Replaced write keys**, where a whole succession comes whose maker had not heard of the lower one: what they signed after that lower one, and somebody had before the whole one, counts. Asking about every lower one held would let whoever has an old write key hide honest text by one dated back.
+- **Replaced write keys**, where a whole succession comes whose author had not heard of the lower one: what they signed after that lower one, and somebody had before the whole one, counts. Asking about every lower one held would let whoever has an old write key hide honest text by one dated back.
 
 ## Modelled
 core/test/roles-model. Each rule has a story that fails without it (`Off` in `model.rs`; `tests/attack.rs`).

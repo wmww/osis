@@ -14,7 +14,7 @@ The rules are in spec/actors.md §2 to §5 and §8, spec/validity.md and spec/pe
 4. **Forms**: a succession's put out sets and the set it hands over to (spec/wire.md §4 Successions still has the old form); a self-revoke's list (spec/commits.md §2, spec/links.md §1, spec/overview.md, spec/sync-opens.md §6 still speak of one without).
 5. **core/keys and the engine**: due keys, the read key alone, handing over, leaves with lists, giving way by a leave dated now, words said at once.
 6. An unsettled fork of n ends asks n successions of a commit by each key: n² to open for who gets them all in one batch, made by whoever holds a replaced key.
-7. The spec's three files are to be cut further where a sentence repeats a rule. References to spec/actors.md §3.3, §3.4, §5.3 and §5.4 in code and notes moved: §3.2, §3.3, §5.4, §5.5.
+7. The spec's three files are to be cut further where a sentence repeats a rule. Many references in code and notes are to sections of spec/actors.md since renumbered: which it picks is §3.2, forks of keys §3.3, hidden role commits §5.4, words written unasked §5.5.
 8. notes/actors.md, vouches.md, perm.md and forks.md describe the rules before. Then the issues below go, those solved.
 
 ## Beside it

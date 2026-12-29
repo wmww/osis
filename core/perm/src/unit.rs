@@ -16,7 +16,7 @@ pub(super) type Ix = usize;
 
 /// A set of keys, or one that hands over.
 #[derive(Clone, Debug)]
-pub(super) struct KeySet {
+pub(super) struct KeyedSet {
     /// None: the first.
     pub by: Option<SuccessionId>,
     /// With the admin key of the whole set it is of. None: a closing one, or one that hands over.
@@ -32,7 +32,7 @@ pub(super) struct KeySet {
     late: u64,
 }
 
-impl KeySet {
+impl KeyedSet {
     /// The highest level `k` is of among the keys that came with it: of a lower one, never admin.
     fn level(&self, k: &ActorKeyId) -> Option<Role> {
         let keys = self.keys?;
@@ -54,7 +54,7 @@ pub(super) struct Given {
 /// The sets of an actor by all its successions held.
 #[derive(Clone, Debug)]
 pub(super) struct Form {
-    pub sets: Vec<KeySet>,
+    pub sets: Vec<KeyedSet>,
     at: HashMap<SuccessionId, Ix>,
     pub with: HashMap<ActorKeyId, Given>,
     /// Per whole set, the whole ones and those handing over that name a set of it; per set, the lower ones that name it.
@@ -67,7 +67,7 @@ pub(super) struct Form {
 impl Form {
     pub fn new(f: &ActorId, first: Keys, held: Vec<Arc<Succession>>) -> Form {
         let mut form = Form { sets: vec![], at: HashMap::new(), with: HashMap::new(), whole: HashMap::new(), lower: HashMap::new(), waits: vec![] };
-        form.put(SuccessionId::first(f), KeySet { by: None, keys: Some(first), lower: false, of: vec![], puts: vec![], base: 0, to: None, until: 0, late: 0 }, first.all());
+        form.put(SuccessionId::first(f), KeyedSet { by: None, keys: Some(first), lower: false, of: vec![], puts: vec![], base: 0, to: None, until: 0, late: 0 }, first.all());
         form.take(held);
         form
     }
@@ -103,7 +103,7 @@ impl Form {
         let puts: Vec<Ix> = s.puts_out.iter().filter_map(|n| self.at(n)).filter(|x| of.contains(x)).collect();
         let Some(first) = of.iter().find(|x| !puts.contains(x)).and_then(|&x| self.sets.get(x)).map(|x| x.base) else { return };
         let lower = matches!(s.gives, Gives::Keys(k) if k.admin.is_none());
-        let signed = |x: &KeySet| x.keys.and_then(|k| if lower { Some(k.write) } else { k.admin }).is_some_and(|k| s.signed.contains(&k));
+        let signed = |x: &KeyedSet| x.keys.and_then(|k| if lower { Some(k.write) } else { k.admin }).is_some_and(|k| s.signed.contains(&k));
         if !of.iter().filter_map(|&x| self.sets.get(x)).all(|x| signed(x) && (!lower || x.base == first)) || s.to().is_some_and(|t| self.at(t).and_then(|t| self.sets.get(t)).is_none_or(|t| t.to.is_some())) {
             return;
         }
@@ -111,11 +111,11 @@ impl Form {
         let admin = |k: Keys| if lower { Keys { admin: self.sets.get(first).and_then(|b| b.keys?.admin), ..k } } else { k };
         let late = s.received.saturating_sub(1);
         let base = if lower { first } else { self.sets.len() };
-        let set = KeySet { by: Some(s.id), keys: gives.map(admin), lower, of: of.into_iter().collect(), puts, base, to: s.to().and_then(|t| self.at(t)), until: late.min(s.ts.wall_ms().0), late };
+        let set = KeyedSet { by: Some(s.id), keys: gives.map(admin), lower, of: of.into_iter().collect(), puts, base, to: s.to().and_then(|t| self.at(t)), until: late.min(s.ts.wall_ms().0), late };
         self.put(s.id, set, gives.iter().flat_map(Keys::all));
     }
 
-    fn put(&mut self, id: SuccessionId, set: KeySet, gives: impl Iterator<Item = ActorKeyId>) {
+    fn put(&mut self, id: SuccessionId, set: KeyedSet, gives: impl Iterator<Item = ActorKeyId>) {
         let y = self.sets.len();
         for k in gives.collect::<BTreeSet<_>>() {
             let Some(level) = set.level(&k) else { continue };
@@ -206,7 +206,7 @@ impl Form {
         while let Some(x) = todo.pop() {
             if let Some(o) = out.get_mut(x) && !std::mem::replace(o, true) {
                 walked(1);
-                todo.extend(self.sets.get(x).into_iter().flat_map(KeySet::from));
+                todo.extend(self.sets.get(x).into_iter().flat_map(KeyedSet::from));
             }
         }
         out
@@ -227,7 +227,7 @@ impl Form {
             if is && !past {
                 out.push(x);
             }
-            for o in self.sets.get(x).filter(|_| is || past).into_iter().flat_map(KeySet::from) {
+            for o in self.sets.get(x).filter(|_| is || past).into_iter().flat_map(KeyedSet::from) {
                 if let Some(b) = before.get_mut(o) {
                     *b = true;
                 }
@@ -385,8 +385,8 @@ impl Unit {
                 todo.extend(form.sets.get(x).into_iter().flat_map(|s| s.of.iter().copied()));
             }
         }
-        let gone = |x: Ix, s: &KeySet| has(&past, x) || form.whole.get(&s.base).into_iter().chain(form.lower.get(&x)).flatten().any(|&y| has(&past, form.goes_to(y)));
-        let one = |(x, s): (Ix, &KeySet)| {
+        let gone = |x: Ix, s: &KeyedSet| has(&past, x) || form.whole.get(&s.base).into_iter().chain(form.lower.get(&x)).flatten().any(|&y| has(&past, form.goes_to(y)));
+        let one = |(x, s): (Ix, &KeyedSet)| {
             let at = |current: bool| if current { Stand::Current } else if gone(x, s) { Stand::Replaced } else { Stand::Astray };
             let low = at(ends.contains(&x));
             Some((s.by.unwrap_or_else(|| SuccessionId::first(f)), s.keys?, [at(bases.contains(&s.base)), low, low]))

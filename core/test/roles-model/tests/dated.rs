@@ -343,7 +343,7 @@ fn many(name: &str, n: u64, f: impl Fn(u64, &mut u64) -> Result<bool, String> + 
 
 fn runs() -> u64 { std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(1500) }
 
-// spec/actors.md, One revoked takes nobody along
+// spec/actors.md, One out takes nobody along
 #[test]
 fn one_revoked_takes_nobody_along() {
     for (to, name) in [(3, "revoked"), (4, "left read")] {

@@ -25,9 +25,9 @@ A grant write has at most two acts: what it gives and what it takes. An act stan
 - Perm is given no succession of a fixed actor: the engine refuses it where it comes (`actors::learn`), and only it holds the records that tell.
 - An actor's sets grow by each succession that comes, each after those it names (`Form::grown`), and are worked out anew where one goes. A set is named by the succession that gave it, and never known by its keys: they are public, and whoever held one that was replaced can give an honest one's again. So nothing depends on the order they came in or on what else came, the graph has no circle, and it is as big as what the successions weigh. `tests/it/names.rs` holds that, with a build that goes by keys as its control.
 - Several sets may have one key, as after giving way (spec/actors.md §8): a commit signed with it is of each, and the next succession names each.
-- What a commit is asked starts at the last set of the line with no choice that its keys came of (`Way::top`). So `Unit::moved_since` finds the keys that may read otherwise without asking for each.
+- What a commit is asked is what replaced the last sets with its keys on the line of each end the node comes to (`Form::asked`). So `Unit::moved_since` compares that per key.
 - osis-keys takes how each set stands from here (`Actors::stands`): only one place says which successions count.
-- A lower set may come of rivals. It stands while one of the sets it replaced does (`Form::open`).
+- A lower set is of one whole set, and goes with it.
 - **`Auth`** is a list of tests over words, the same for all signed alike. It knows no time of receipt: it holds the last ms at which each succession was still ahead, by its date and by when it came. So `Changed::signed` says per key after which ms commits read otherwise, and content had in time is not looked at again.
 - **In time is only for keys on the line the node goes by.** Else a rival made by one long revoked turns good once an honest succession takes it along.
 - Where the line has no choice before a set, a commit by it is asked from that set on, not from the first.

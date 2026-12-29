@@ -73,7 +73,7 @@ pub struct Off {
     pub public: bool,
     /// One that hands over is passed over where some way on from the set it names leads back.
     pub round: bool,
-    /// Of a lower set that ends a line only its own maker is asked to be in.
+    /// Of a lower set that ends a line only who made that is asked to be in.
     pub base: bool,
     /// Of rivals those a node went by first are as any.
     pub first: bool,
@@ -103,7 +103,7 @@ type Key = (u64, Tid, usize);
 
 /// A set of an actor's keys, or one that hands over.
 #[derive(Clone, Debug)]
-struct KeySet {
+struct KeyedSet {
     by: Option<Id>,
     keys: Option<Keys>,
     lower: bool,
@@ -133,7 +133,7 @@ enum Class {
 type Of = (Id, Class, Role);
 
 struct Unit {
-    sets: Vec<KeySet>,
+    sets: Vec<KeyedSet>,
     /// The ends it comes to, each with all it came of, itself too.
     ends: Vec<(usize, BTreeSet<usize>)>,
     off: Off,
@@ -346,7 +346,7 @@ impl<'a> Model<'a> {
 
     /// The sets, each signed by the key of every set it names, and the ends the node comes to.
     fn unit(&self, f: Tid, first: Keys) -> Unit {
-        let mut u = Unit { sets: vec![KeySet { by: None, keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], ends: vec![], off: self.w.off };
+        let mut u = Unit { sets: vec![KeyedSet { by: None, keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], ends: vec![], off: self.w.off };
         // (a name is of an earlier one)
         for &c in self.v.held.keys().filter(|&&c| self.w.commits[c].author == f) {
             let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
@@ -361,7 +361,7 @@ impl<'a> Model<'a> {
             if of.iter().all(signed) && one && to != Some(None) {
                 let base = if lower { u.sets[first].base } else { u.sets.len() };
                 let keys = keys.filter(|_| to.is_none());
-                u.sets.push(KeySet { by: Some(c), keys, lower, of, puts, base, to: to.flatten() });
+                u.sets.push(KeyedSet { by: Some(c), keys, lower, of, puts, base, to: to.flatten() });
             }
         }
         let some = |l: Vec<usize>, ok: &dyn Fn(usize) -> bool| {

@@ -336,7 +336,7 @@ codec_struct! {
     pub struct ForkFound { 0 thing: Weak, 1 author: ActorId, 2 actor: Option<ActorId>, 3 commit: CommitId }
 }
 codec_struct! {
-    /// A fork of the keys of `actor` open here (spec/actors.md §3.4), one per succession in it.
+    /// A fork of the keys of `actor` open here (spec/actors.md §3.3), one per succession in it.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct KeyFork { 0 actor: ActorId, 1 succession: CommitId }
 }

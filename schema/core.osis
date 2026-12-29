@@ -370,7 +370,7 @@ type notification_kind = enum {
     clock_skew 11,
     /// An app callback panicked.
     callback 12,
-    /// A fork of the keys of `actor` open here (spec/actors.md §3.4), one for each succession in it.
+    /// A fork of the keys of `actor` open here (spec/actors.md §3.3), one for each succession in it.
     key_fork 13 (struct {
         actor 0: actor,
         succession 1: blob,

@@ -1,5 +1,5 @@
 //! Forks, which every node settles for itself: people cut each other off, or an actor's keys were replaced apart, none
-//! having seen the other's (spec/validity.md §5, spec/actors.md §3.4).
+//! having seen the other's (spec/validity.md §5, spec/actors.md §3.3).
 
 use crate::commit_id::CommitId;
 use crate::error::{Error, Result};

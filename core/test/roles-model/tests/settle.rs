@@ -655,7 +655,7 @@ fn honest_people_come_to_one_reading() {
         ("nobody says nothing", How { empty: false, ..HOW }),
         ("nothing is put out", How { puts: false, ..HOW }),
         ("nobody hands over", How { hands: false, ..HOW }),
-        ("some makers are not known", How { unknown: true, ..HOW }),
+        ("who made some is not known", How { unknown: true, ..HOW }),
         ("rivals stay", How { joins: false, ..HOW }),
     ] {
         if only.as_ref().is_some_and(|o| o != name) { continue }
