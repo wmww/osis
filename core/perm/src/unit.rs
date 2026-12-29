@@ -291,10 +291,10 @@ fn has(l: &[bool], x: Ix) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stand {
     Current,
-    /// On the line of what is current here.
-    Replaced,
-    /// On none.
+    /// Of an end this node does not come to.
     Astray,
+    /// Of no end.
+    Replaced,
 }
 
 /// An actor's sets, and the ends this node comes to.
@@ -375,21 +375,13 @@ impl Unit {
     /// How each set with keys stands for the keys of each level, admin first.
     pub fn stands(&self, f: &ActorId) -> Vec<(SuccessionId, Keys, [Stand; 3])> {
         let form = &self.form;
-        let ends: BTreeSet<Ix> = self.ends.iter().map(|e| e.0).collect();
-        let bases: BTreeSet<Ix> = ends.iter().filter_map(|&e| form.sets.get(e)).map(|s| s.base).collect();
-        // (all that what is current came of, put out or not, and what else went with that or was handed over)
-        let mut past = vec![false; form.sets.len()];
-        let mut todo: Vec<Ix> = ends.iter().copied().collect();
-        while let Some(x) = todo.pop() {
-            if let Some(p) = past.get_mut(x) && !std::mem::replace(p, true) {
-                todo.extend(form.sets.get(x).into_iter().flat_map(|s| s.of.iter().copied()));
-            }
-        }
-        let gone = |x: Ix, s: &KeyedSet| has(&past, x) || form.whole.get(&s.base).into_iter().chain(form.lower.get(&x)).flatten().any(|&y| has(&past, form.goes_to(y)));
+        let own: BTreeSet<Ix> = self.ends.iter().map(|e| e.0).collect();
+        let bases = |l: &BTreeSet<Ix>| l.iter().filter_map(|&e| form.sets.get(e)).map(|s| s.base).collect::<BTreeSet<Ix>>();
+        let (own_whole, all_whole) = (bases(&own), bases(&self.all));
+        let at = |x: Ix, own: &BTreeSet<Ix>, all: &BTreeSet<Ix>| if own.contains(&x) { Stand::Current } else if all.contains(&x) { Stand::Astray } else { Stand::Replaced };
         let one = |(x, s): (Ix, &KeyedSet)| {
-            let at = |current: bool| if current { Stand::Current } else if gone(x, s) { Stand::Replaced } else { Stand::Astray };
-            let low = at(ends.contains(&x));
-            Some((s.by.unwrap_or_else(|| SuccessionId::first(f)), s.keys?, [at(bases.contains(&s.base)), low, low]))
+            let low = at(x, &own, &self.all);
+            Some((s.by.unwrap_or_else(|| SuccessionId::first(f)), s.keys?, [at(s.base, &own_whole, &all_whole), low, low]))
         };
         form.sets.iter().enumerate().filter_map(one).collect()
     }

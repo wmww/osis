@@ -26,10 +26,12 @@ struct How {
     puts: bool,
     /// Who made an end and is out hands it over.
     hands: bool,
+    /// Who made the latest is asked of whole sets, then within one; and an end is handed over to one of another whole set alone.
+    bases: bool,
     /// Of some ends a node does not know who made them, and puts them out.
     unknown: bool,
 }
-const HOW: How = How { off: Off { public: false, round: false, base: false, first: false, answers: false, anyone: false, camps: false }, joins: true, empty: true, words: true, puts: true, hands: true, unknown: false };
+const HOW: How = How { off: Off { public: false, round: false, base: false, first: false, answers: false, anyone: false, camps: false }, joins: true, empty: true, words: true, puts: true, hands: true, bases: true, unknown: false };
 
 /// Who wrote it, one step behind its author: the actor, and the keys it signed with, and so on in.
 #[derive(Clone, Debug)]
@@ -150,7 +152,7 @@ impl Net {
         self.inner_in(p, r.inner.as_ref()?, r.level, m, lev)
     }
     fn inner_in(&self, p: Tid, n: &Inner, l: Role, m: &Model, lev: &BTreeMap<Tid, Role>) -> Option<bool> {
-        if !self.n[&p].scope.contains(&n.on) || !lev.contains_key(&n.on) { return None }
+        if !self.n[&p].scope.contains(&n.on) { return None }
         if self.roles_in(m, n.on).get(&n.by) < Some(&l) { return Some(false) }
         if n.by < 20 { return Some(true) }
         if let Some(b) = n.inner.as_ref().and_then(|x| self.inner_in(p, x, l, m, lev)) { return Some(b) }
@@ -251,7 +253,13 @@ impl Net {
         true
     }
     fn leave(&mut self, p: Tid, x: Tid) -> bool {
-        let Some(way) = self.way(p, x, Admin) else { return false };
+        // (whatever its role, by the admin key)
+        let way = {
+            let m = self.model(p);
+            let lev = self.levels(p, &m);
+            self.ways(p, x, Read, &m, &lev, &mut BTreeSet::new()).into_iter().filter(|w| lev.get(&w.0) == Some(&Admin)).find_map(|w| Some((w.0, self.signs(p, w.0, Admin, &m)?, w.2)))
+        };
+        let Some(way) = way else { return false };
         let list = Some(self.list(p, way.0, x));
         let a = way.0;
         self.write(p, x, way, Admin, vec![Piece::Grant { actor: a, role: Role::None, flag: false, list }], Set::new(), Set::new(), vec![]);
@@ -391,7 +399,9 @@ impl Net {
         // (who made an end and is out hands it over to the one of those still in)
         let mine = |t: &&(Id, Keys)| t.0 != FIRST && t.1 .0.is_some_and(|k| self.n[&p].opened.contains(&k)) && self.rec[t.0].who == p && self.n[&p].v.out.contains(&t.0);
         let rest: Vec<&(Id, Keys)> = all.iter().filter(|t| !self.n[&p].v.out.contains(&t.0) && t.0 != FIRST).collect();
-        if let (true, Some(t), [y]) = (self.how.hands, all.iter().find(mine).cloned(), &rest[..]) {
+        // (within one whole set that leads round)
+        let apart = |t: &(Id, Keys), y: &(Id, Keys)| !self.how.bases || m.base_of(f, t.0) != m.base_of(f, y.0);
+        if let (true, Some(t), [y]) = (self.how.hands, all.iter().find(|t| mine(t) && rest.iter().all(|y| apart(t, y))).cloned(), &rest[..]) {
             let (names, keys, y) = (Set::from([t.0]), y.1, y.0);
             self.now += 1;
             self.w.to.insert(self.w.commits.len(), y);
@@ -409,9 +419,11 @@ impl Net {
             self.sealed(p, k).iter().any(|s| s.level == l && (roles.get(&s.to) < Some(&l) || s.to >= 20 && !m.tips(s.to)[1].iter().any(|t| level_key(t.1, l) == Some(s.by)))) || t.0 != FIRST && out.contains(&t.0)
         };
         let live: Vec<&(Id, Keys)> = all.iter().filter(|t| own.contains(t)).collect();
-        // (the later of two rivals is replaced with the earlier by who made it)
-        let later = self.how.joins && all.len() > 1 && {
-            let made: Vec<Id> = all.iter().map(|t| t.0).filter(|&t| t != FIRST && !out.contains(&t)).collect();
+        // (rivals are replaced by who made the latest: of whole sets where the ends are of several, else of the lower ones)
+        let later = |l: Role, base: Id| self.how.joins && {
+            let bases: Set = all.iter().map(|t| m.base_of(f, t.0)).collect();
+            let of: Set = if l == Admin && self.how.bases && bases.len() > 1 { bases } else { all.iter().map(|t| t.0).filter(|&t| l == Admin || m.base_of(f, t) == base).collect() };
+            let made: Vec<Id> = of.into_iter().filter(|&t| t != FIRST && !out.contains(&t)).collect();
             made.len() > 1 && made.iter().max_by_key(|&&s| (self.w.commits[s].ts, s)).is_some_and(|&s| self.rec[s].who == p)
         };
         // (one who writes only: in each admin's set by itself, on lines it does not go by too, but those of who is out)
@@ -428,9 +440,11 @@ impl Net {
                 return true;
             }
         }
-        for l in [Admin, Write] {
-            if level < l || !(live.iter().any(|t| bad(t, l)) || later) { continue }
-            let whole = l == Admin;
+        // (who holds the admin key makes a whole one)
+        let whole = level == Admin && own.iter().any(|t| t.1 .0.is_some_and(|k| opened.contains(&k)));
+        let bad = |t: &(Id, Keys), l: Role| bad(t, l) || l == Admin && bad(t, Write);
+        for l in [if whole { Admin } else { Write }] {
+            if level < l || !(live.iter().any(|t| bad(t, l)) || later(l, m.base_of(f, own.first().map_or(FIRST, |t| t.0)))) { continue }
             // each set that ends a line, whose key it holds; the one it follows its own
             let mut of: Vec<(Id, Keys)> = all.iter().filter(|t| level_key(t.1, l).is_some_and(|k| opened.contains(&k))).cloned().collect();
             let Some(first) = own.iter().find(|t| of.contains(t)).cloned() else { continue };
@@ -541,10 +555,14 @@ fn level_key(k: Keys, l: Role) -> Option<KeyId> {
 /// The things and who has what on them in the beginning, all heard.
 fn begin(r: &mut Rng, how: How, loops: bool) -> Net {
     let people = 3 + pick(r, 2) as Tid;
-    let mut s = Net::new(people, how);
     let some = |r: &mut Rng| [Write, Admin, Admin][pick(r, 3)];
     let mut on: Vec<(Tid, Vec<(Tid, Role)>)> = vec![(A[0], (2..=people).filter_map(|p| (pick(r, 3) > 0).then(|| (p, some(r)))).collect()), (A[1], (1..=people).filter_map(|p| (pick(r, 3) == 0).then(|| (p, some(r)))).collect()), (T, (1..=people).filter_map(|p| (pick(r, 4) == 0).then(|| (p, some(r)))).collect())];
     if loops { on[0].1.push((F[1], some(r))); }
+    start(people, how, on)
+}
+
+fn start(people: Tid, how: How, on: Vec<(Tid, Vec<(Tid, Role)>)>) -> Net {
+    let mut s = Net::new(people, how);
     for n in s.n.values_mut() { n.scope = [A[0], A[1], T].into(); }
     for (x, l) in on {
         let mint = s.w.things[&x];
@@ -567,6 +585,49 @@ fn begin(r: &mut Rng, how: How, loops: bool) -> Net {
         n.scope = scope;
     }
     s
+}
+
+/// People on the thing behind F, P1 its mint admin.
+fn behind(l: &[(Tid, Role)], how: How) -> Net {
+    start(1 + l.len() as Tid, how, vec![(A[0], l.to_vec()), (A[1], vec![]), (T, vec![])])
+}
+fn ends(s: &Net, p: Tid) -> usize { s.model(p).tips(F[0])[1].len() }
+
+/// Two admins each replaced the keys apart, and a writer then the write keys of each: both ends are its own, and it may make no whole
+/// set. Who made the latest whole one ends it.
+#[test]
+fn who_made_the_latest_whole_set_ends_a_fork() {
+    let run = |how: How| {
+        let mut s = behind(&[(2, Admin), (3, Write), (4, Write), (5, Write)], how);
+        for p in [1, 2] { assert!(s.grant(p, A[0], 4, Role::None)); s.alone(p).unwrap(); }
+        assert!(s.leave(5, A[0]));
+        for p in [1, 2, 5] { s.sync(3, p); }
+        s.alone(3).unwrap();
+        assert_eq!((ends(&s, 3), s.rec.iter().filter(|r| r.who == 3).count() >= 2), (2, true), "{}", s.log.join("\n"));
+        s.settle(&[1, 2, 3], &mut Rng::thread(1, 1)).unwrap();
+        ends(&s, 1)
+    };
+    assert_eq!((run(HOW), run(How { bases: false, ..HOW })), (1, 2));
+}
+
+/// A writer made a lower set, was made admin, and left; another writer made one of the same whole set apart. Handed over to that, both are
+/// replaced: it leads round, and it would hand over again without end.
+#[test]
+fn none_is_handed_over_within_one_whole_set() {
+    let run = |how: How| {
+        let mut s = behind(&[(2, Write), (3, Write), (4, Write)], how);
+        assert!(s.leave(4, A[0]));
+        for p in [2, 3] { s.sync(p, 4); s.alone(p).unwrap(); }
+        assert!(s.grant(1, A[0], 2, Admin));
+        s.alone(1).unwrap();
+        s.sync(2, 1);
+        assert!(s.leave(2, A[0]));
+        s.sync(2, 3);
+        assert_eq!(ends(&s, 2), 2, "{}", s.log.join("\n"));
+        s.alone(2)
+    };
+    assert!(run(HOW).is_ok());
+    assert!(run(How { bases: false, ..HOW }).is_err());
 }
 
 #[derive(Default, Debug)]
@@ -655,6 +716,7 @@ fn honest_people_come_to_one_reading() {
         ("nobody says nothing", How { empty: false, ..HOW }),
         ("nothing is put out", How { puts: false, ..HOW }),
         ("nobody hands over", How { hands: false, ..HOW }),
+        ("the latest of any end", How { bases: false, ..HOW }),
         ("who made some is not known", How { unknown: true, ..HOW }),
         ("rivals stay", How { joins: false, ..HOW }),
     ] {

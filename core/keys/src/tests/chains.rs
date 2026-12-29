@@ -1,7 +1,7 @@
 //! Real keys, from the writer that makes them to a reader that holds only what is kept.
 
 use super::{Succeeded, succ, actor_view, at, commit, said};
-use crate::{Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, ThingKeys, derived_id, due, granted, hide, missing, rest, take_seeds, well_formed};
+use crate::{Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, Succeed, ThingKeys, derived_id, due, granted, hide, missing, rest, take_seeds, well_formed};
 use osis_base::{ActorId, ActorKey, Gives, KeyId, LevelKeys, Role, Tid};
 use osis_crypto::{ActorSecret, Secret32, SeededRng};
 use osis_schema::core_types::{ActorNames, Keys, Secrets, Seeds};
@@ -302,7 +302,7 @@ impl Account {
         f(&Behind { actor: &F, roles: &self.roles, seeds: &self.held(), actors: &self.actors, unread: &BTreeSet::new() }, &self.rings[&by])
     }
     fn is_due(&self, by: u8) -> Vec<Role> {
-        self.with(by, |b, r| b.dues(|_| false, |k| r.secret(&F, k).is_some(), |a, to| to.iter().all(|k| r.secret(a, k).is_some()))).into_keys().collect()
+        self.with(by, |b, r| b.dues(|_| false, |k| r.secret(&F, k).is_some(), |a, to| to.iter().all(|k| r.secret(a, k).is_some()))).into_keys().map(|k| self.actors[&F].level(&k).unwrap()).collect::<BTreeSet<_>>().into_iter().collect()
     }
     /// `by` adds the seals it can; everybody opens what they can.
     fn reseal(&mut self, by: u8, rng: &mut SeededRng) -> Vec<SeedTo> {
@@ -321,9 +321,12 @@ impl Account {
             while self.parts.iter().any(|p| r.open_seeds(p, |a, k| self.actors[a].key(k).is_some())) {}
         }
     }
-    fn replace(&mut self, by: u8, level: Role, rng: &mut SeededRng) {
+    /// Of all it holds of the current sets; `again`: the read key alone.
+    fn replace(&mut self, by: u8, level: Role, again: bool, rng: &mut SeededRng) {
         let mut ring = self.rings[&by].clone();
-        let made = self.with(by, |b, _| b.replace(level, &mut ring, rng)).unwrap();
+        let keys = self.actors[&F].current(level).clone();
+        let s = Succeed { level, names: BTreeSet::new(), puts_out: BTreeSet::new(), again: keys.first().copied().filter(|_| again), by: keys };
+        let made = self.with(by, |b, _| b.replace(&s, &mut ring, rng)).unwrap();
         self.rings.insert(by, ring);
         self.successions.push(Succeeded { id: succ(self.successions.len() as u8), by: made.by.by().keys().to_vec(), gives: made.gives });
         self.view();
@@ -346,13 +349,13 @@ fn an_actors_seeds_reach_whom_the_grants_name() {
     // the reader is revoked, and a writer replaces what is due
     a.roles.remove(&act(6));
     assert_eq!((a.is_due(0), a.is_due(5)), (vec![Role::Read], vec![Role::Read]));
-    assert!(a.with(6, |b, r| b.acting_keys(Role::Read, r)).is_none(), "a reader replaces nothing");
-    a.replace(5, Role::Read, rng);
-    assert_eq!((all(&a), a.is_due(0)), ([3, 2, 0, 0], vec![]));
+    let write = a.actors[&F].current(Role::Write).clone();
+    a.replace(5, Role::Write, true, rng);
+    assert_eq!((all(&a), a.is_due(0), &write), ([3, 2, 0, 0], vec![], a.actors[&F].current(Role::Write)), "the read key alone");
     // the writer is, which takes an admin only for the admin key
     a.roles.remove(&act(5));
     assert_eq!(a.is_due(0), [Role::Read, Role::Write]);
-    a.replace(0, Role::Write, rng);
+    a.replace(0, Role::Write, false, rng);
     assert_eq!(all(&a), [3, 0, 0, 0]);
     // one joins: with the seals it lacks, and the earlier read keys, it has what the actor could read
     a.roles.insert(act(7), Role::Read);
@@ -380,10 +383,9 @@ fn a_writer_leaves_the_admin_key_to_an_admin() {
     a.reseal(0, rng);
     a.roles.remove(&act(0));
     assert_eq!(a.is_due(5), [Role::Read, Role::Write, Role::Admin]);
-    assert!(a.with(5, |b, r| b.acting_keys(Role::Admin, r)).is_none());
-    a.replace(5, Role::Write, rng);
+    a.replace(5, Role::Write, false, rng);
     assert_eq!((a.is_due(5), a.acts(0)), (vec![Role::Admin], vec![Role::Admin]));
-    a.replace(7, Role::Admin, rng);
+    a.replace(7, Role::Admin, false, rng);
     assert_eq!((a.is_due(7), [0, 5, 6, 7].map(|n| a.acts(n).len())), (vec![], [0, 2, 1, 3]));
 }
 
@@ -401,7 +403,7 @@ fn rivals_are_joined_by_who_holds_both() {
     for (by, out, to) in [(0, 6, &mut left), (5, 7, &mut right)] {
         let mut side = Account { first: a.first.clone(), successions: Vec::new(), roles: a.roles.clone(), actors: a.actors.clone(), parts: a.parts.clone(), rings: before.clone() };
         side.roles.remove(&act(out));
-        side.replace(by, Role::Admin, rng);
+        side.replace(by, Role::Admin, false, rng);
         *to = side.successions;
         to[0].id = succ(by);
         a.parts.push(side.parts.pop().unwrap());
@@ -416,7 +418,7 @@ fn rivals_are_joined_by_who_holds_both() {
     let k = s.rotate(&Readers::from([(F, 0)]), false);
     assert_eq!([0, 5, 6, 7].map(|n| s.opened(a.rings[&n].clone()).holds(&X, &k)), [true, true, false, false]);
     assert_eq!(a.is_due(0), [Role::Read, Role::Write, Role::Admin]);
-    a.replace(0, Role::Admin, rng);
+    a.replace(0, Role::Admin, false, rng);
     assert_eq!((a.successions[2].by.len(), a.actors[&F].current(Role::Admin).len(), a.is_due(5)), (2, 1, vec![]));
     assert_eq!([0, 5, 6, 7].map(|n| a.acts(n).len()), [3, 3, 0, 0]);
 }

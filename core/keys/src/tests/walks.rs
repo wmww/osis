@@ -149,7 +149,7 @@ impl Case {
 
     /// Whom new keys of `x` would be sealed to, under the case's rule: each choice it leaves.
     fn planned(&self, b: &Behind) -> Vec<Vec<(u8, BTreeSet<u8>)>> {
-        let mut seals = b.planned(Role::Admin);
+        let mut seals = b.planned(Role::Admin, None);
         for a in b.roles.keys().filter(|a| !seals.iter().any(|s| s.0 == **a)).copied().collect::<Vec<_>>() {
             let current = b.actors[&a].current(Role::Admin);
             let one_back = |k: &ActorKeyId| b.seeds[&a].get(k).is_some_and(|s| s.iter().any(|(a, _)| a == b.actor));

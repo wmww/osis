@@ -60,6 +60,7 @@ impl From<&osis_base::Gives> for Gives {
             G::Whole(k) => Gives::Keys(Keys::of(k)),
             G::Lower { write, read } => Gives::Keys(Keys { admin: None, write: write.id(), read: read.as_ref().unwrap_or(write).id() }),
             G::Nothing => Gives::Nothing,
+            G::To(s) => Gives::To(*s),
         }
     }
 }

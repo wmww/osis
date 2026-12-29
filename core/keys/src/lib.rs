@@ -25,7 +25,7 @@ pub use judge::{Grants, Plan, Seal, Sealing, Why, due, granted, missing, plan, s
 pub use make::{Earlier, KeyWriter, Made, hide};
 pub use parts::{Error, derived_id, key_id, needs_write, rest, well_formed};
 pub use ring::{Found, Ring};
-pub use seeds::{Behind, Replacing, SealsOf, SeedSeals, SeedTo, SeedWhy, actors_named, take_seeds};
+pub use seeds::{Behind, End, Maker, Replacing, Succeed, hands_over, successions, SealsOf, SeedSeals, SeedTo, SeedWhy, actors_named, take_seeds};
 
 /// The grants a history entry's floor is judged by, by actor: every reading actor of a thing with its
 /// floor (spec/keys.md §4, §8).

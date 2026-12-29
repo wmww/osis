@@ -22,13 +22,13 @@ fn read(s: &SignedSuccession) -> Result<SignedSuccession, Error> {
 }
 fn make(gives: Gives, tell: Option<Tell>) -> (SignedSuccession, Option<Arc<[u8]>>) {
     let by = ActingKeys::new(act(1), [secret(1)]).unwrap();
-    SignedSuccession::make(&by, [SuccessionId([2; 32]), SuccessionId::first(&act(1))], gives, ts(9), tell, &mut rng()).unwrap()
+    SignedSuccession::make(&by, [SuccessionId([2; 32]), SuccessionId::first(&act(1))], [SuccessionId([2; 32])], gives, ts(9), tell, &mut rng()).unwrap()
 }
 
 // it is its actor's by the keys it names, whatever it gives, and says nothing else than was signed
 #[test]
 fn a_succession_goes_as_it_was_signed() {
-    for gives in [whole(), Gives::Lower { write: key(6), read: None }, Gives::Lower { write: key(6), read: Some(key(7)) }, Gives::Nothing] {
+    for gives in [whole(), Gives::Lower { write: key(6), read: None }, Gives::Lower { write: key(6), read: Some(key(7)) }, Gives::Nothing, Gives::To(SuccessionId([3; 32]))] {
         let s = make(gives.clone(), None).0;
         let back = read(&s).unwrap();
         assert_eq!((&back, &back.body.gives), (&s, &gives));
@@ -39,7 +39,7 @@ fn a_succession_goes_as_it_was_signed() {
     }
 }
 
-// what it gives is read off which keys it holds, none of them twice; it names sets in order, and one at least
+// what it gives is read off which keys it holds, none of them twice; it names sets in order, and one at least that it does not put out
 #[test]
 fn what_is_no_succession() {
     let s = make(whole(), None).0;
@@ -47,17 +47,23 @@ fn what_is_no_succession() {
     assert_eq!(read(s.clone()), None);
     let names = Some(Error::Malformed("the names of a succession"));
     for n in [vec![], vec![SuccessionId([2; 32]); 2], vec![SuccessionId([2; 32]), SuccessionId([1; 32])]] {
-        assert_eq!(read(SignedSuccession { body: Succession { names: n, ..s.body.clone() }, ..s.clone() }), names);
+        assert_eq!(read(SignedSuccession { body: Succession { names: n, puts_out: vec![], ..s.body.clone() }, ..s.clone() }), names);
+    }
+    for puts_out in [s.body.names.clone(), vec![SuccessionId([4; 32])]] {
+        assert_eq!(read(SignedSuccession { body: Succession { puts_out, ..s.body.clone() }, ..s.clone() }), names);
     }
     let twice = [Gives::Whole(LevelKeys { admin: key(5), write: Some(key(5)), read: None }), Gives::Lower { write: key(5), read: Some(key(5)) }];
-    let alone = {
+    let given = |fields: &[(Value, Value)]| {
         let Value::List(mut l) = osis_base::decode(&Record::Succession(s.clone().into()).encode(), &osis_base::Limits::DEFAULT).unwrap() else { unreachable!() };
         let Value::List(body) = &mut l[1] else { unreachable!() };
-        body[4] = Value::Map([(Value::Int(2), key(5).to_value())].into_iter().collect());
+        body[5] = Value::Map(fields.iter().cloned().collect());
         Record::decode(&encode(&Value::List(l))).err()
     };
     let bad = Some(Error::Malformed("the keys of a succession"));
-    assert_eq!(alone, bad, "a key for read alone");
+    let to = (Value::Int(3), Value::Bytes(vec![3; 32]));
+    assert_eq!(given(std::slice::from_ref(&to)), None);
+    assert_eq!(given(&[(Value::Int(2), key(5).to_value())]), bad, "a key for read alone");
+    assert_eq!(given(&[(Value::Int(0), key(5).to_value()), to]), bad, "keys beside a set handed over to");
     for gives in twice {
         assert_eq!(read(SignedSuccession { body: Succession { gives, ..s.body.clone() }, ..s.clone() }), bad);
     }

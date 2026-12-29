@@ -128,12 +128,12 @@ Who wrote a commit, one step in at a time (spec/actors.md §6, spec/commits.md �
 
 ### Successions
 ```
-Succession          := [version, actor, [key_id+], [set+], gives, ts, Opt(hash)]
+Succession          := [version, actor, [key_id+], [set+], [set*], gives, ts, Opt(hash)]
 Told                := [InnerAuthor, succession_told]
 ```
 - `version`: the format version. `actor`, `[key_id+]`: whose keys it replaces, and those that sign (§1 Signed).
-- `[set+]`: the names of the sets it replaces and of the lower successions it takes in (spec/actors.md §2), ascending, distinct.
-- `gives`: `struct { admin 0: actor_key, write 1: actor_key, read 2: actor_key }`, by the levels it gives: with `admin` a whole set, as a `key_set`; with `write` and no `admin` those for write and read, `read` left out being that for write; with none, none. `read` alone, one key twice or another field is bad input.
+- `[set+]`: the sets it names, then `[set*]`: those of them it puts out (spec/actors.md §2), each ascending, distinct. One put out that is not named, or all put out, is bad input.
+- `gives`: `struct { admin 0: actor_key, write 1: actor_key, read 2: actor_key, to 3: set }`, by the levels it gives: with `admin` a whole set, as a `key_set`; with `write` and no `admin` those for write and read, `read` left out being that for write; with none, none; `to` alone is the set it hands over to. `read` alone, one key twice, `to` beside a key or another field is bad input.
 - `hash`: BLAKE3 of `told`, none where its writer tells nothing.
 - **Succession ID** = BLAKE3(canonical bytes of `Succession`), and the digest of its signatures under `"osis v1 succession"`.
 - **`told`** is sealed (spec/crypto.md §4 Told): `nonce (16) || AEAD` of canonical `Told`, padded as an inner author's but to the least of 64 KiB, 256 KiB, 1 MiB and 4 MiB that holds it.

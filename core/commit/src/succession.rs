@@ -19,8 +19,10 @@ use std::sync::Arc;
 pub struct Succession {
     /// The actor, and the keys of it that sign.
     pub by: SignedBy,
-    /// The sets it replaces, and of a whole one the lower successions it takes in; ascending, distinct, not empty.
+    /// The sets it replaces; ascending, distinct, not empty.
     pub names: Vec<SuccessionId>,
+    /// Those of them it does not go on from; as ascending, and not all.
+    pub puts_out: Vec<SuccessionId>,
     pub gives: Gives,
     pub ts: Ts,
     /// The hash of what it tells, sealed; none where its writer tells nothing.
@@ -28,14 +30,16 @@ pub struct Succession {
 }
 
 impl Succession {
-    /// `[version, actor, [key_id+], [name+], gives, ts, Opt(told)]`.
+    /// `[version, actor, [key_id+], [name+], [name*], gives, ts, Opt(told)]`.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        put_array(&mut out, 7);
+        put_array(&mut out, 8);
         put_uint(&mut out, FORMAT_VERSION);
         self.by.to_values().iter().for_each(|v| out.extend(encode(v)));
-        put_array(&mut out, self.names.len());
-        self.names.iter().for_each(|n| put_bytes(&mut out, &n.0));
+        for l in [&self.names, &self.puts_out] {
+            put_array(&mut out, l.len());
+            l.iter().for_each(|n| put_bytes(&mut out, &n.0));
+        }
         out.extend(encode(&self.gives.to_value()));
         put_uint(&mut out, self.ts.to_u64());
         put_array(&mut out, usize::from(self.told.is_some()));
@@ -49,17 +53,20 @@ impl Succession {
 
     fn read(it: Item) -> Result<Succession, Error> {
         let bad = Error::Malformed("succession");
-        let Some([version, actor, keys, names, gives, ts, told]) = item::list(it)?.tuple() else { return Err(bad) };
+        let Some([version, actor, keys, names, puts_out, gives, ts, told]) = item::list(it)?.tuple() else { return Err(bad) };
         if item::uint(version)? != FORMAT_VERSION {
             return Err(Error::Malformed("succession version"));
         }
-        let names = item::list(names)?.iter().map(|n| item::bytes(n).map(SuccessionId)).collect::<Result<Vec<_>, _>>()?;
-        if names.is_empty() || !names.is_sorted_by(|a, b| a < b) {
+        let list = |it| item::list(it)?.iter().map(|n| item::bytes(n).map(SuccessionId)).collect::<Result<Vec<_>, Error>>();
+        let (names, puts_out) = (list(names)?, list(puts_out)?);
+        let sorted = |l: &[SuccessionId]| l.is_sorted_by(|a, b| a < b);
+        if !sorted(&names) || !sorted(&puts_out) || puts_out.len() >= names.len() || puts_out.iter().any(|n| names.binary_search(n).is_err()) {
             return Err(Error::Malformed("the names of a succession"));
         }
         Ok(Succession {
             by: read_by(actor, keys)?,
             names,
+            puts_out,
             gives: Gives::from_value(&gives.to_value()?).ok_or(Error::Malformed("the keys of a succession"))?,
             ts: Ts::from_u64(item::uint(ts)?).ok_or(Error::Malformed("ts"))?,
             told: item::opt(told)?.map(item::bytes).transpose()?,
@@ -107,10 +114,10 @@ fn digest(body: &Succession, told: &[u8]) -> [u8; 32] {
 }
 
 impl SignedSuccession {
-    /// Signs a succession of `by`'s actor, with what it tells, sealed. `TooLarge` where it tells more than fits (`osis_crypto::told_len`).
-    pub fn make(by: &ActingKeys, names: impl IntoIterator<Item = SuccessionId>, gives: Gives, ts: Ts, tell: Option<Tell>, rng: &mut dyn CryptoRng) -> Result<(SignedSuccession, Option<SealedTold>), Error> {
-        let names: Vec<SuccessionId> = names.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
-        let mut body = Succession { by: by.by().clone(), names, gives, ts, told: None };
+    /// Signs a succession of `by`'s actor, of `names` but for going on from `puts_out`, with what it tells, sealed. `TooLarge` where it tells more than fits (`osis_crypto::told_len`).
+    pub fn make(by: &ActingKeys, names: impl IntoIterator<Item = SuccessionId>, puts_out: impl IntoIterator<Item = SuccessionId>, gives: Gives, ts: Ts, tell: Option<Tell>, rng: &mut dyn CryptoRng) -> Result<(SignedSuccession, Option<SealedTold>), Error> {
+        let (names, puts_out) = (names.into_iter().collect::<BTreeSet<_>>(), puts_out.into_iter().collect::<BTreeSet<_>>());
+        let mut body = Succession { by: by.by().clone(), names: names.into_iter().collect(), puts_out: puts_out.into_iter().collect(), gives, ts, told: None };
         let mut told: Option<SealedTold> = None;
         if let Some(t) = tell {
             let bytes = encode(&t.told.to_value());

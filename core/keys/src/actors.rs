@@ -9,9 +9,9 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stands {
     Current,
-    /// What the node goes by came after it.
+    /// Of no end.
     Replaced,
-    /// Of a rival the node does not go by, on the other side of a fork of the actor's keys.
+    /// Of an end the node does not come to, on the other side of a fork of the actor's keys.
     Astray,
     /// Of no succession held.
     Unknown,
@@ -29,7 +29,7 @@ pub struct ActorView {
     invalid: BTreeSet<ActorKeyId>,
     /// The greatest level each stood for in the set it came with.
     levels: BTreeMap<ActorKeyId, Role>,
-    /// The keys that came with each in a set or pair.
+    /// The keys first given with each.
     beside: BTreeMap<ActorKeyId, BTreeSet<ActorKeyId>>,
 }
 
@@ -60,7 +60,8 @@ impl ActorView {
     pub fn of(public: BTreeMap<ActorKeyId, ActorKey>, sets: &[SetStands]) -> ActorView {
         let mut out = ActorView { public, ..ActorView::default() };
         for s in sets {
-            let all: BTreeSet<ActorKeyId> = s.keys.iter().flatten().copied().collect();
+            // (but one given again)
+            let all: BTreeSet<ActorKeyId> = s.keys.iter().flatten().filter(|k| !out.levels.contains_key(k)).copied().collect();
             for (l, k) in LEVELS.iter().zip(s.keys).filter_map(|(l, k)| Some((l, k?))) {
                 out.levels.entry(k).or_insert(*l);
             }
@@ -98,7 +99,7 @@ impl ActorView {
     pub fn level(&self, key: &ActorKeyId) -> Option<Role> {
         self.levels.get(key).copied()
     }
-    /// Those of rivals it does not go by.
+    /// Those of ends it does not come to.
     pub fn astray(&self, level: Role) -> &BTreeSet<ActorKeyId> {
         let [a, w, r] = &self.astray;
         [a, w, r].into_iter().nth(at(level)).unwrap_or(r)
@@ -118,7 +119,7 @@ impl ActorView {
     pub fn old(&self, key: &ActorKeyId) -> bool {
         self.public.contains_key(key) && !self.current.iter().chain(&self.astray).any(|s| s.contains(key))
     }
-    /// Whether `other`, another key, came with `key` in one set or pair.
+    /// Whether `other`, another key, was first given with `key`.
     pub fn with(&self, key: &ActorKeyId, other: &ActorKeyId) -> bool {
         self.beside.get(key).is_some_and(|s| s.contains(other))
     }

@@ -67,19 +67,20 @@ pub fn actor_view(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn
             Gives::Whole(k) => (osis_perm::Gives::Keys(osis_perm::Keys::of(k)), k.keys().map(|x| x.1.clone()).collect()),
             Gives::Lower { write, read } => (osis_perm::Gives::Keys(osis_perm::Keys { admin: None, write: write.id(), read: read.as_ref().unwrap_or(write).id() }), std::iter::once(write.clone()).chain(read.clone()).collect()),
             Gives::Nothing => (osis_perm::Gives::Nothing, vec![]),
+            Gives::To(s) => (osis_perm::Gives::To(*s), vec![]),
         };
         public.extend(keys.into_iter().map(|k| (k.id(), k)));
-        all.push(osis_perm::Succession { id: s.id, actor: f, ts: Ts::ZERO, received: n as u64, signed: s.by.clone(), gives, names: vec![], inner_author: None });
+        all.push(osis_perm::Succession { id: s.id, actor: f, ts: Ts::ZERO, received: n as u64, signed: s.by.clone(), gives, names: vec![], puts_out: vec![], inner_author: None });
     }
     // (each replaces the sets that have a key it is signed with)
     let sets: Vec<(SuccessionId, osis_perm::Keys)> = std::iter::once((SuccessionId::first(&f), osis_perm::Keys::of(first))).chain(all.iter().filter_map(|s| if let osis_perm::Gives::Keys(k) = s.gives { Some((s.id, k)) } else { None })).collect();
     for s in &mut all {
         let lower = matches!(s.gives, osis_perm::Gives::Keys(k) if k.admin.is_none());
-        s.names = sets.iter().filter(|(_, k)| if lower { Some(k.write) } else { k.admin }.is_some_and(|k| s.signed.contains(&k))).map(|x| x.0).collect();
+        s.names = sets.iter().filter(|(id, k)| *id != s.id && if lower { Some(k.write) } else { k.admin }.is_some_and(|k| s.signed.contains(&k))).map(|x| x.0).collect();
     }
     let mut actors = osis_perm::Actors::default();
-    actors.set_out(successions.iter().map(|s| s.id).filter(|c| !goes_by(c)).collect());
-    actors.sync(&[(f, Some(osis_perm::Keys::of(first)))], &[], &all);
+    actors.set_out(successions.iter().map(|s| s.id).filter(|c| !goes_by(c)).collect(), &|_| false);
+    actors.sync(&[(f, Some(osis_perm::Keys::of(first)))], &[], &all, &|_| false);
     let stand = |s| match s {
         osis_perm::Stand::Current => Stands::Current,
         osis_perm::Stand::Replaced => Stands::Replaced,

@@ -219,6 +219,8 @@ pub struct LevelKeys {
 const SET_ADMIN: i64 = 0;
 const SET_WRITE: i64 = 1;
 const SET_READ: i64 = 2;
+/// Of what a succession gives alone.
+const SET_TO: i64 = 3;
 
 impl LevelKeys {
     /// One key for every level.
@@ -265,6 +267,8 @@ pub enum Gives {
     Lower { write: ActorKey, read: Option<ActorKey> },
     /// None: the actor is closed, signed for with admin keys.
     Nothing,
+    /// None of its own: it hands over to another set, signed for with admin keys.
+    To(SuccessionId),
 }
 
 impl Gives {
@@ -277,18 +281,22 @@ impl Gives {
         match self {
             Gives::Whole(LevelKeys { admin, write, read }) => (Some(admin), write.as_ref(), read.as_ref()),
             Gives::Lower { write, read } => (None, Some(write), read.as_ref()),
-            Gives::Nothing => (None, None, None),
+            Gives::Nothing | Gives::To(_) => (None, None, None),
         }
     }
-    /// By level, those there are.
+    /// By level, those there are, or the set it hands over to.
     pub fn to_value(&self) -> Value {
         let (admin, write, read) = self.levels();
         let own = [(SET_ADMIN, admin), (SET_WRITE, write), (SET_READ, read)];
-        Value::Map(own.into_iter().filter_map(|(f, k)| Some((Value::Int(f), k?.to_value()))).collect())
+        let to = if let Gives::To(s) = self { Some((Value::Int(SET_TO), Value::bytes(&s.0))) } else { None };
+        Value::Map(own.into_iter().filter_map(|(f, k)| Some((Value::Int(f), k?.to_value()))).chain(to).collect())
     }
-    /// `None`, bad input: a key for read alone, one key twice, another field.
+    /// `None`, bad input: a key for read alone, one key twice, keys beside a set handed over to, another field.
     pub fn from_value(v: &Value) -> Option<Gives> {
         let Value::Map(m) = v else { return None };
+        if let Some(s) = m.get(&Value::Int(SET_TO)) {
+            return (m.len() == 1).then_some(Gives::To(SuccessionId(s.as_array()?)));
+        }
         let key = |f: i64| m.get(&Value::Int(f)).map(|k| ActorKey::from_value(k).ok_or(())).transpose().ok();
         let given = match (key(SET_ADMIN)?, key(SET_WRITE)?, key(SET_READ)?) {
             (Some(admin), write, read) => Gives::Whole(LevelKeys { admin, write, read }),

@@ -2,7 +2,7 @@
 
 use super::{Succeeded, succ, tid, actor_view, aid, aids, at, commit, ids, key, plain_actors, public, said, act, view, whole};
 use crate::{ActorView, Actors, Behind, Counts, Error, Found, Grants, LEVELS, Readers, Record, RoleLog, Said, Seal, SealOf, Sealing, SeedSeals, SeedTo, SeedWhy, Stands, ThingKeys, Why, due, key_id, may_carry, missing, needs_write, plan, seal_at, well_formed};
-use osis_base::{ActorId, ActorKeyId, CommitId, Gives, KeyId, LevelKeys, Role};
+use osis_base::{ActorId, ActorKeyId, CommitId, Gives, KeyId, LevelKeys, Role, Ts};
 use osis_schema::core_types::{HistoryEntry, KeyRecord, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -100,7 +100,7 @@ fn how_an_actors_keys_stand() {
         ("closed", vec![&closed], &[], [&[], &[], &[]], &[]),
         ("rivals, both gone by", vec![&w1, &rival], &[], [&[11, 41], &[12, 42], &[13, 43]], &[]),
         ("rivals, one gone by", vec![&w1, &rival], &[106], [&[11], &[12], &[13]], &[43]),
-        ("and what came of the other", vec![&w1, &rival, &rivals_next], &[106, 107], [&[11], &[12], &[13]], &[43, 73]),
+        ("and what came of the other", vec![&w1, &rival, &rivals_next], &[106, 107], [&[11], &[12], &[13]], &[73]),
         ("joined again", vec![&w1, &rival, &joins], &[106], [&[51], &[52], &[53]], &[]),
         ("signed with a key not known", vec![&w3], &[], [&[1], &[2], &[3]], &[]),
     ];
@@ -110,7 +110,7 @@ fn how_an_actors_keys_stand() {
         assert_eq!(LEVELS.map(|l| v.current(l).clone()), current.map(aids), "{name}");
         assert_eq!(*v.astray(Role::Read), aids(astray), "{name}");
         for k in [3, 13, 23, 33, 43, 53, 73] {
-            let given = k == 3 || all.iter().any(|s| match &s.gives { Gives::Whole(s) => *s.at(Role::Read) == public(k), Gives::Lower { read, .. } => *read == Some(public(k)), Gives::Nothing => false });
+            let given = k == 3 || all.iter().any(|s| match &s.gives { Gives::Whole(s) => *s.at(Role::Read) == public(k), Gives::Lower { read, .. } => *read == Some(public(k)), Gives::Nothing | Gives::To(_) => false });
             let want = if current[2].contains(&k) { Stands::Current } else if astray.contains(&k) { Stands::Astray } else if given && name != "signed with a key not known" { Stands::Replaced } else if k == 3 { Stands::Current } else { Stands::Unknown };
             assert_eq!(v.stands(Role::Read, &aid(k)), want, "{name}: {k}");
             assert_eq!(v.old(&aid(k)), want == Stands::Replaced, "{name}: {k}");
@@ -449,9 +449,55 @@ fn what_makes_an_actors_keys_due() {
         change(&mut s);
         let of = Behind { actor: &act(F), roles: &s.roles, seeds: &s.seeds, actors: &s.actors, unread: &BTreeSet::new() };
         let is_due = of.dues(|k| s.out == Some(*k), |_| s.open, |a, _| *a == act(70));
-        assert_eq!(is_due, why.iter().copied().collect(), "{name}");
+        assert_eq!(is_due, why.iter().map(|(l, w)| (aid(match l { Role::Admin => 1, Role::Write => 2, _ => 3 }), *w)).collect(), "{name}");
         assert_eq!(of.missing(&is_due, |_| s.open).len(), *owed, "{name}");
     }
+}
+
+// spec/actors.md §8 Who, What: an admin makes one whole set of all ends whose keys it holds; a writer a lower one in each whole set by
+// people who are in, and the read key alone where nothing else is due. Of rivals whoever made the latest makes the next: of whole sets
+// where there are several, else of the lower ones of one
+#[test]
+fn which_successions_are_to_be_made() {
+    use crate::{End, Maker, Succeed, hands_over, successions};
+    const IN: Maker = Maker::In { mine: false };
+    const MINE: Maker = Maker::In { mine: true };
+    const OUT: Maker = Maker::Out { mine: false };
+    // set n of whole set w, keys 10n+1 (of w), 10n+2, 10n+3; later by number
+    let end = |n: u8, w: u8, maker, whole_maker| End { set: succ(n), whole: succ(w), keys: [aid(10 * w + 1), aid(10 * n + 2), aid(10 * n + 3)], own: n == 1, maker, whole_maker, made: Ts::from_u64(u64::from(n)).unwrap(), whole_made: Ts::from_u64(u64::from(w)).unwrap() };
+    let whole = |n: u8, m| end(n, n, m, m);
+    let sets = |l: &[u8]| l.iter().map(|n| succ(*n)).collect::<BTreeSet<_>>();
+    let one = |level, names: &[u8], puts: &[u8], by: &[u8], again: Option<u8>| Succeed { level, names: sets(names), puts_out: sets(puts), by: aids(by), again: again.map(aid) };
+    use Role::{Admin, Write};
+    // ends, the role, the keys due, those held (none: all), what is made
+    type Row<'a> = (&'a str, Vec<End>, Role, &'a [u8], Option<&'a [u8]>, Vec<Succeed>);
+    let table: Vec<Row> = vec![
+        ("nothing due", vec![whole(1, IN)], Admin, &[], None, vec![]),
+        ("an admin, the read key", vec![whole(1, IN)], Admin, &[13], None, vec![one(Admin, &[1], &[], &[11], None)]),
+        ("a writer, the read key", vec![whole(1, IN)], Write, &[13], None, vec![one(Write, &[1], &[], &[12], Some(12))]),
+        ("a writer, the write key", vec![whole(1, IN)], Write, &[12, 13], None, vec![one(Write, &[1], &[], &[12], None)]),
+        ("a writer, the admin key", vec![whole(1, IN)], Write, &[11], None, vec![]),
+        ("a reader", vec![whole(1, IN)], Role::Read, &[13], None, vec![]),
+        ("one of those out is put out", vec![whole(1, IN), whole(2, OUT)], Admin, &[21, 22, 23], None, vec![one(Admin, &[1, 2], &[2], &[11, 21], None)]),
+        ("one it holds no key of is not named", vec![whole(1, IN), whole(2, OUT)], Admin, &[21, 11], Some(&[11, 12]), vec![one(Admin, &[1], &[], &[11], None)]),
+        ("all by who is out: its own stays", vec![whole(2, OUT), whole(1, OUT)], Admin, &[11], None, vec![one(Admin, &[1, 2], &[2], &[11, 21], None)]),
+        ("a writer beside one whole set by who is out", vec![whole(1, IN), whole(2, OUT)], Write, &[12, 22], None, vec![one(Write, &[1], &[], &[12], None)]),
+        ("whole sets, another's the latest", vec![whole(1, MINE), whole(2, IN)], Admin, &[], None, vec![]),
+        ("whole sets, its own the latest", vec![whole(1, IN), whole(2, MINE)], Admin, &[], None, vec![one(Admin, &[1, 2], &[], &[11, 21], None)]),
+        ("lower ones of two whole sets", vec![end(3, 1, IN, IN), end(4, 2, IN, MINE)], Admin, &[], None, vec![one(Admin, &[3, 4], &[], &[11, 21], None)]),
+        ("the same at who made the lower ones", vec![end(3, 1, MINE, IN), end(4, 2, MINE, IN)], Write, &[], None, vec![]),
+        ("lower ones of one", vec![end(3, 1, IN, IN), end(4, 1, MINE, IN)], Write, &[], None, vec![one(Write, &[3, 4], &[], &[32, 42], None)]),
+    ];
+    for (name, ends, role, due, held, want) in table {
+        let (due, held) = (aids(due), held.map(aids));
+        assert_eq!(successions(&ends, role, |k| due.contains(k), |k| held.as_ref().is_none_or(|h| h.contains(k))), want, "{name}");
+    }
+    let left = Maker::Out { mine: true };
+    let to = |ends: &[End]| hands_over(ends, |_| true).map(|h| (h.0, h.2));
+    assert_eq!(to(&[whole(1, left), whole(2, IN)]), Some((succ(1), succ(2))));
+    assert_eq!(to(&[whole(1, left), whole(2, IN), whole(3, IN)]), None, "which is not known");
+    assert_eq!(to(&[end(3, 1, left, IN), end(4, 1, IN, IN)]), None, "within one whole set it would lead round");
+    assert_eq!(to(&[whole(1, OUT), whole(2, IN)]), None, "another's");
 }
 
 // spec/actors.md §7 Left out: an actor whose keys open by a replaced key of F gets no seed of F's, at any depth; once its keys
@@ -466,7 +512,7 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     seeds.extend(seed(3, 3, &[(1, &[1])]));
     let judge = |seeds: &SeedSeals, actors: &Actors| {
         let of = Behind { actor: &act(1), roles: &roles, seeds, actors, unread: &BTreeSet::new() };
-        (of.dues(|_| false, |_| true, |_, _| true).is_empty(), of.missing(&BTreeMap::new(), |_| true), of.planned(Role::Admin))
+        (of.dues(|_| false, |_| true, |_, _| true).is_empty(), of.missing(&BTreeMap::new(), |_| true), of.planned(Role::Admin, None))
     };
     assert_eq!(judge(&seeds, &actors), (true, vec![], vec![]));
     // of a new key of 3's, sealed to 1's new one

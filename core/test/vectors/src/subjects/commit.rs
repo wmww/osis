@@ -314,7 +314,7 @@ fn made_behind() -> Record {
     r
 }
 
-/// Successions of one actor (spec/wire.md §4 Successions): a whole one that tells those behind the actor, a lower one, a closing one.
+/// Successions of one actor (spec/wire.md §4 Successions): a whole one that tells those behind the actor and puts out one of two sets, a lower one, a closing one, one that hands over.
 pub fn successions() -> VecFile {
     use osis_base::{Gives, LevelKeys, SuccessionId};
     const SPEC: &str = "spec/wire.md §4 Successions";
@@ -326,9 +326,10 @@ pub fn successions() -> VecFile {
     let tell = Tell { key: &read, by: &inner, behind: &[], told: &told };
     let whole = Gives::Whole(LevelKeys { admin: key(0x40), write: Some(key(0x41)), read: Some(key(0x42)) });
     let mut cases = Vec::new();
-    for (name, gives, tell) in [("whole", whole, Some(tell)), ("lower", Gives::Lower { write: key(0x41), read: None }, None), ("closing", Gives::Nothing, None)] {
+        let other = SuccessionId([0x44; 32]);
+    for (name, puts_out, gives, tell) in [("whole", Some(other), whole, Some(tell)), ("lower", None, Gives::Lower { write: key(0x41), read: None }, None), ("closing", None, Gives::Nothing, None), ("handing-over", None, Gives::To(other), None)] {
         let mut rng = osis_crypto::SeededRng::from_seed([0x43; 32]);
-        let (s, sealed) = SignedSuccession::make(&by, [SuccessionId::first(&AUTHOR)], gives, ts(1_700_000_006_000), tell, &mut rng).unwrap();
+        let (s, sealed) = SignedSuccession::make(&by, std::iter::once(SuccessionId::first(&AUTHOR)).chain(puts_out), puts_out, gives, ts(1_700_000_006_000), tell, &mut rng).unwrap();
         let record = osis_commit::Record::Succession(std::sync::Arc::new(s.clone()));
         let blob = record.encode();
         assert_eq!(osis_commit::Record::decode(&blob), Ok(record));
