@@ -320,7 +320,7 @@ impl Ui {
         let (theme, mode) = data.look().unwrap_or((None, Mode::Auto));
         let theme = Theme::named(theme.as_deref());
         let m = tx.clone();
-        let node = data.db.node();
+        let node = data.db.node_root();
         let diag_sub = data.db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
             if let osis::CommitEvent::Commit { commit: Some(c), .. } = e
                 && let Some(osis::Body::Held(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body)
@@ -519,7 +519,7 @@ impl Ui {
 
     /// The node line, and the last notification if any.
     fn show_status(&mut self, rr: &mut RenderRoot) {
-        let s = format!("node {}{}", short(self.data.db.node()), self.diag.as_deref().map(|d| format!(" · {d}")).unwrap_or_default());
+        let s = format!("node {}{}", short(self.data.db.node_root()), self.diag.as_deref().map(|d| format!(" · {d}")).unwrap_or_default());
         self.status(rr, s);
     }
 

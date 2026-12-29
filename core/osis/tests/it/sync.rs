@@ -122,8 +122,8 @@ fn a_dial_address_is_dialed() {
     net.run();
     assert_eq!(net.ups(2), 0, "no name known");
     let t = b.commit_with(|w| w.create_held()).unwrap();
-    let link = b.make_link(t, Role::Write, b.node(), LinkOpts::default()).unwrap();
-    assert_eq!(drive(&net, a.redeem(&link, a.node())).unwrap(), t);
+    let link = b.make_link(t, Role::Write, b.node_root(), LinkOpts::default()).unwrap();
+    assert_eq!(drive(&net, a.redeem(&link, a.node_root())).unwrap(), t);
     net.run();
     assert_eq!((a.status().unwrap().connected, b.status().unwrap().connected), (1, 1));
 }
@@ -195,13 +195,13 @@ fn a_link_names_its_target_and_this_node() {
     let mut w = a.write();
     let t = w.create_held().unwrap();
     w.commit().unwrap();
-    let l = a.make_link(t, Role::Read, a.node(), LinkOpts::default()).unwrap();
+    let l = a.make_link(t, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
     assert_eq!(l.target().unwrap(), t);
     let text = l.to_string();
     let parsed = osis::internals::blob::ShareLink::from_text(&text).unwrap();
     assert_eq!(parsed.peers.first().map(|p| p.dialable), Some(addr.key()));
     assert!(a.links().unwrap().iter().any(|x| x.target == t && x.role == Role::Read));
-    assert!(matches!(a.make_link(t, Role::Sync, a.node(), LinkOpts::default()), Err(Error::Invalid(_))));
+    assert!(matches!(a.make_link(t, Role::Sync, a.node_root(), LinkOpts::default()), Err(Error::Invalid(_))));
 }
 
 // ---- the client port (spec/wire.md §11.2 kinds 24-29, spec/sync-transport.md §6) ----
@@ -229,7 +229,7 @@ fn port_node() -> (Osis, osis::Tid, osis::Tid, [u8; 32]) {
     let t = w.create_held().unwrap();
     w.at(t, osis::DynamicAspectKey::untyped(crate::common::ak("x:v.0"))).set(&Value::Int(5)).unwrap();
     w.commit().unwrap();
-    let (client, secret) = db.add_client(db.node(), None).unwrap();
+    let (client, secret) = db.add_client(db.node_root(), None).unwrap();
     (db, t, client, *secret.expose())
 }
 
@@ -313,9 +313,9 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time() {
     let mut w = a.write();
     let t = w.create_held().unwrap();
     w.commit().unwrap();
-    let link = a.make_link(t, Role::Read, a.node(), LinkOpts::default()).unwrap();
+    let link = a.make_link(t, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
     net.set_online(0, false);
-    let mut f = std::pin::pin!(b.redeem(&link, b.node()));
+    let mut f = std::pin::pin!(b.redeem(&link, b.node_root()));
     let mut poll = || f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
     assert!(poll().is_pending());
     net.advance(FOLLOW_LINK_MS - 60_000);
@@ -337,14 +337,14 @@ fn an_ended_links_joiner_stays_until_revoked() {
     let mut w = a.write();
     let t = w.create_held().unwrap();
     w.commit().unwrap();
-    let link = a.make_link(t, Role::Read, a.node(), LinkOpts::default()).unwrap();
-    assert_eq!(drive(&net, b.redeem(&link, b.node())).unwrap(), t);
+    let link = a.make_link(t, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
+    assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), t);
     let id = a.links().unwrap().into_iter().find(|l| l.target == t).unwrap().id;
     a.end_link(id).unwrap();
     assert!(a.links().unwrap().is_empty(), "ended");
     a.end_link(id).unwrap();
     // the joiner: b's node root, as it named (spec/links.md §2 Redeem)
-    let joiner = b.node();
+    let joiner = b.node_root();
     let joined = |a: &Osis| a.grants(t).unwrap().contains_key(&joiner);
     assert!(joined(&a), "the joiner keeps its role");
     a.set_role(t, joiner, None, osis::SetRoleOpts::default()).unwrap();
@@ -365,12 +365,12 @@ fn a_redeem_returns_once_joined() {
     let mut w = a.write();
     let t = w.create_held().unwrap();
     w.commit().unwrap();
-    let link = a.make_link(t, Role::Write, a.node(), LinkOpts::default()).unwrap();
-    let mut f = std::pin::pin!(b.redeem(&link, b.node()));
+    let link = a.make_link(t, Role::Write, a.node_root(), LinkOpts::default()).unwrap();
+    let mut f = std::pin::pin!(b.redeem(&link, b.node_root()));
     let mut poll = || f.as_mut().poll(&mut Context::from_waker(Waker::noop()));
     assert!(poll().is_pending());
     let mut steps = 0;
-    while b.engine(|e| !e.grants(&t).contains_key(&b.node())) {
+    while b.engine(|e| !e.grants(&t).contains_key(&b.author())) {
         assert!(poll().is_pending(), "not joined");
         assert!(net.step(), "never joined");
         steps += 1;
@@ -395,27 +395,27 @@ fn the_publics_grant_round_trip() {
     let t = w.create_held().unwrap();
     w.at(t, osis::core::NAME).set(&"open".to_string()).unwrap();
     w.commit().unwrap();
-    let (client, _) = a.add_client(a.node(), None).unwrap();
+    let (client, _) = a.add_client(a.node_root(), None).unwrap();
     let client = osis::internals::Internals::acting_as(&a, client);
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "a client granted nothing");
-    assert!(matches!(a.grant(t, Tid::PUBLIC, Role::Write, GrantOpts::default()), Err(Error::Invalid(_))), "read at most");
-    assert!(matches!(a.grant(t, Tid::PUBLIC, Role::Read, GrantOpts { may_grant: true, ..GrantOpts::default() }), Err(Error::Invalid(_))));
-    a.grant(t, Tid::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
-    assert!(a.grants(t).unwrap()[&Tid::PUBLIC].role == Role::Read);
+    assert!(matches!(a.grant(t, ActorId::PUBLIC, Role::Write, GrantOpts::default()), Err(Error::Invalid(_))), "read at most");
+    assert!(matches!(a.grant(t, ActorId::PUBLIC, Role::Read, GrantOpts { may_grant: true, ..GrantOpts::default() }), Err(Error::Invalid(_))));
+    a.grant(t, ActorId::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
+    assert!(a.grants(t).unwrap()[&ActorId::PUBLIC].role == Role::Read);
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "every party reads it");
     let link = a.locator(t).unwrap();
     assert_eq!(link.target().unwrap(), t);
-    assert_eq!(drive(&net, b.redeem(&link, b.node())).unwrap(), t);
+    assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), t);
     net.run();
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "a stranger reads it by the link");
-    a.set_role(t, Tid::PUBLIC, None, osis::SetRoleOpts::default()).unwrap();
-    assert!(!a.grants(t).unwrap().contains_key(&Tid::PUBLIC));
+    a.set_role(t, ActorId::PUBLIC, None, osis::SetRoleOpts::default()).unwrap();
+    assert!(!a.grants(t).unwrap().contains_key(&ActorId::PUBLIC));
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "private again");
 }
 
 /// `db` grants the node `to`, a stranger, `role` on `t` (`internals::introduced`).
 fn grant_stranger(db: &Osis, t: osis::Tid, to: &Osis, role: Role) {
-    osis::internals::introduced(to, to.node(), db, || db.grant(t, to.node(), role, Default::default())).unwrap().unwrap();
+    osis::internals::introduced(to, to.author(), db, || db.grant(t, to.author(), role, Default::default())).unwrap().unwrap();
 }
 
 // spec/links.md §5 Redeeming a locator: a reader revoked and granted again reaches the thing by a
@@ -431,21 +431,21 @@ fn a_reader_revoked_and_granted_again_redeems_a_locator() {
     let b = on(&net, 55, &c);
     b.listen(&["peer://203.0.113.2:4040".parse().unwrap()]).unwrap();
     let mut w = a.write();
-    let t = w.create(a.node(), None).unwrap();
-    w.hold(a.node(), t).unwrap();
+    let t = w.create(a.node_root(), None).unwrap();
+    w.hold(a.node_root(), t).unwrap();
     w.at(t, osis::core::NAME).set(&"v".to_string()).unwrap();
     w.commit().unwrap();
     a.publish_dial_on(&[t]).unwrap();
     grant_stranger(&a, t, &b, Role::Read);
-    assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
+    assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node_root())).unwrap(), t);
     net.run();
-    let bn = b.node();
+    let bn = b.node_root();
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(x) if x.thing.0 == t));
-    a.set_role(t, b.node(), None, SetRoleOpts::default()).unwrap();
+    a.set_role(t, b.author(), None, SetRoleOpts::default()).unwrap();
     net.run();
     assert_eq!(b.role_on(t).unwrap(), None, "revoked");
     grant_stranger(&a, t, &b, Role::Read);
-    assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
+    assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node_root())).unwrap(), t);
     net.run();
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap(), Some("v".to_string()));
 }
@@ -462,13 +462,13 @@ fn a_grant_needs_an_actor_known_here() {
     a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
     let b = on(&net, 51, &c);
     let (p, t) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
-    let bn = b.node();
+    let bn = b.node_root();
     assert!(matches!(a.grant(t, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownThing { .. })), "a stranger");
     let known = std::cell::Cell::new(false);
     let mut wait = std::pin::pin!(async { known.set(a.wait_known(bn).await.is_ok()) });
     let poll = |w: std::pin::Pin<&mut _>| std::future::Future::poll(w, &mut std::task::Context::from_waker(std::task::Waker::noop())).is_ready();
     assert!(!poll(wait.as_mut()), "unknown yet");
-    let link = a.make_link(p, Role::Read, a.node(), LinkOpts::default()).unwrap();
+    let link = a.make_link(p, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, bn)).unwrap(), p);
     net.run();
     assert!(poll(wait.as_mut()) && known.get());
@@ -483,11 +483,11 @@ fn status_lists_no_actor_not_held() {
     let n = osis::internals::create(cfg(9, MemStore::new(), &c)).unwrap();
     crate::common::deliver(&n, &a);
     let g = crate::common::home(&a);
-    a.grant(g, n.node(), Role::Write, Default::default()).unwrap();
+    a.grant(g, n.author(), Role::Write, Default::default()).unwrap();
     a.commit_with(|w| w.unhold(g, n.author())).unwrap();
     let listed: Vec<_> = a.status().unwrap().things.into_keys().collect();
     assert!(listed.contains(&g));
-    assert!(!listed.contains(&n.node()) && !listed.contains(&b.node()), "{listed:?}");
+    assert!(!listed.contains(&n.node_root()) && !listed.contains(&b.node_root()), "{listed:?}");
 }
 
 // spec/links.md §2 Redeem: a link is joined unless its joiner has what it gives already. B reads T as everyone does:
@@ -500,18 +500,18 @@ fn a_link_giving_more_than_the_joiner_has_is_joined() {
     a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
     let b = on(&net, 61, &c);
     let t = a.commit_with(|w| w.create_held()).unwrap();
-    a.grant(t, osis::Tid::PUBLIC, Role::Read, Default::default()).unwrap();
-    assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
+    a.grant(t, osis::ActorId::PUBLIC, Role::Read, Default::default()).unwrap();
+    assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node_root())).unwrap(), t);
     net.run();
     assert_eq!(b.role_on(t).unwrap(), Some(Role::Read));
-    let link = |r| a.make_link(t, r, a.node(), LinkOpts::default()).unwrap();
+    let link = |r| a.make_link(t, r, a.node_root(), LinkOpts::default()).unwrap();
     let (write, read) = (link(Role::Write), link(Role::Read));
-    assert_eq!(drive(&net, b.redeem(&write, b.node())).unwrap(), t);
+    assert_eq!(drive(&net, b.redeem(&write, b.node_root())).unwrap(), t);
     assert_eq!(b.role_on(t).unwrap(), Some(Role::Write));
     net.run();
     net.set_online(0, false);
     for l in [&write, &read] {
-        let mut f = std::pin::pin!(b.redeem(l, b.node()));
+        let mut f = std::pin::pin!(b.redeem(l, b.node_root()));
         assert!(matches!(f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())), std::task::Poll::Ready(Ok(x)) if x == t), "nothing to join");
     }
 }
@@ -527,8 +527,8 @@ fn a_single_use_joiner_is_known_to_the_sharer() {
     a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
     let b = on(&net, 51, &c);
     let (p, t) = (a.commit_with(|w| w.create_held()).unwrap(), a.commit_with(|w| w.create_held()).unwrap());
-    let bn = b.node();
-    let link = a.make_link(p, Role::Read, a.node(), LinkOpts { until: None, single_use: true }).unwrap();
+    let bn = b.node_root();
+    let link = a.make_link(p, Role::Read, a.node_root(), LinkOpts { until: None, single_use: true }).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, bn)).unwrap(), p);
     drive(&net, a.wait_known(bn)).unwrap();
     a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();

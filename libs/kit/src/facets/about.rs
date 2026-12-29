@@ -34,7 +34,7 @@ pub fn visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
 
 fn compute_visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
     let db = &cx.db;
-    let me = [cx.me()?, db.node()];
+    let me = [cx.me()?, db.node_root()];
     let (mut people, mut via) = (BTreeSet::new(), Vec::new());
     let (mut todo, mut seen) = (vec![t], BTreeSet::new());
     while let Some(t) = todo.pop() {

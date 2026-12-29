@@ -8,7 +8,7 @@
 
 use clap::{Parser, Subcommand};
 use osis::core::RETENTION;
-use osis::{Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, GrantOpts, LinkOpts, ReadOnly, Role, SetRoleOpts, Store, Tid};
+use osis::{ActorId, Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, GrantOpts, LinkOpts, ReadOnly, Role, SetRoleOpts, Store, Tid};
 use osis_chat::schema::{self, EditMode, MSG, SETTINGS};
 use osis_chat::{Cursor, Options};
 use osis_cli::args::{Global, PAGE};
@@ -156,21 +156,21 @@ fn state(b: &Body<schema::Message>) -> (&'static str, &str) {
     }
 }
 
-fn who(sender: Tid, name: Option<&String>) -> String {
-    name.map_or_else(|| sender.to_uri(), |n| format!("{n} ({})", sender.to_uri()))
+fn who(sender: ActorId, name: Option<&String>) -> String {
+    name.map_or_else(|| sender.to_string(), |n| format!("{n} ({sender})"))
 }
 
 fn shown(b: &Body<schema::Message>) -> String {
     match b {
         Body::Held(Some(m)) => m.text.clone(),
-        Body::Purged { author: Some(w), .. } => format!("<deleted by {}>", w.to_uri()),
+        Body::Purged { author: Some(w), .. } => format!("<deleted by {w}>"),
         b => format!("<{}>", state(b).0),
     }
 }
 
 fn deleted_by(b: &Body<schema::Message>) -> J {
     J::opt(match b {
-        Body::Purged { author, .. } => author.map(J::tid),
+        Body::Purged { author, .. } => author.map(J::id),
         _ => None,
     })
 }
@@ -210,8 +210,8 @@ fn message_line(db: &ReadOnly, c: Tid, json: bool, k: &Commit) -> anyhow::Result
         return Ok(Some(
             J::obj([
                 ("id", J::str(k.stamp.id.to_string())),
-                ("sender", J::tid(sender)),
-                ("behind", J::tids(&k.stamp.behind)),
+                ("sender", J::id(sender)),
+                ("behind", J::strs(&k.stamp.behind)),
                 ("name", opt_str(name)),
                 ("time", J::int(time)),
                 ("state", J::str(s)),
@@ -278,14 +278,14 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             ctx.one("tid", t.to_uri())
         }
         Cmd::Add { chat, account, role } => {
-            let (t, a) = (ctx.tid(&chat)?, ctx.tid(&account)?);
+            let (t, a) = (ctx.tid(&chat)?, ctx.actor(&account)?);
             db.grant(t, a, parse_role(&role)?, GrantOpts::default())?;
             delivered(ctx, &[t])
         }
         Cmd::Link { chat, role, single_use } => make_link(ctx, &chat, &role, LinkOpts { until: None, single_use }),
         Cmd::Join { link } => redeem(ctx, &link, None),
         Cmd::Kick { chat, account, erase, retain_copy, purge } => {
-            let (t, p) = (ctx.tid(&chat)?, ctx.tid(&account)?);
+            let (t, p) = (ctx.tid(&chat)?, ctx.actor(&account)?);
             // clap keeps --erase and --retain-copy apart: at most one is given
             let retain_copy = (erase || retain_copy).then_some(retain_copy);
             db.set_role(t, p, None, SetRoleOpts { retain_copy, ..SetRoleOpts::default() })?;
@@ -414,15 +414,15 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
         Cmd::Participants { chat } => {
             let t = ctx.tid(&chat)?;
             // a link of this account's shows as one; another's is an actor like any
-            let links: BTreeMap<Tid, Role> = db.links()?.into_iter().filter(|l| l.target == t).map(|l| (l.id.actor(), l.role)).collect();
-            let m: BTreeMap<Tid, Role> = db.grants(t)?.into_iter().filter(|(a, _)| !links.contains_key(a)).map(|(a, g)| (a, g.role)).collect();
+            let links: BTreeMap<ActorId, Role> = db.links()?.into_iter().filter(|l| l.target == t).map(|l| (l.actor, l.role)).collect();
+            let m: BTreeMap<ActorId, Role> = db.grants(t)?.into_iter().filter(|(a, _)| !links.contains_key(a)).map(|(a, g)| (a, g.role)).collect();
             let name = db.at(t, SETTINGS).get()?.map(|s| s.name).unwrap_or_default();
-            let mut text: Vec<String> = m.iter().map(|(p, r)| format!("{} {r:?}", p.to_uri())).collect();
-            text.extend(links.iter().map(|(k, r)| format!("link {} {r:?}", k.to_uri())));
+            let mut text: Vec<String> = m.iter().map(|(p, r)| format!("{p} {r:?}")).collect();
+            text.extend(links.iter().map(|(k, r)| format!("link {k} {r:?}")));
             let j = J::obj([
                 ("name", J::str(name)),
-                ("participants", J::Arr(m.iter().map(|(p, r)| J::obj([("account", J::tid(*p)), ("role", J::str(format!("{r:?}")))])).collect())),
-                ("links", J::Arr(links.iter().map(|(k, r)| J::obj([("link", J::tid(*k)), ("role", J::str(format!("{r:?}")))])).collect())),
+                ("participants", J::Arr(m.iter().map(|(p, r)| J::obj([("account", J::id(p)), ("role", J::str(format!("{r:?}")))])).collect())),
+                ("links", J::Arr(links.iter().map(|(k, r)| J::obj([("link", J::id(k)), ("role", J::str(format!("{r:?}")))])).collect())),
             ]);
             ctx.emit(&text, j)
         }

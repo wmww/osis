@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::handle::Osis;
 use crate::keys::DynamicAspectKey;
 use crate::read::{Reader, ak_of};
-use osis_base::{Ak, CreationRecord, Ref, Strong, Tid, Value, Time, Weak};
+use osis_base::{ActorId, Ak, CreationRecord, Ref, Strong, Tid, Value, Time, Weak};
 use osis_commit::PurgeItem;
 use osis_crdt::{AnyView, Op, PathOp, PathSeg, diff_values};
 use crate::commit_id::CommitId;
@@ -95,7 +95,7 @@ pub struct Write<'d> {
     keys: Vec<DynamicAspectKey>,
     /// `keys` by AK and the address of the writer's schema (0: untyped).
     key_ix: BTreeMap<(Ak, usize), u32>,
-    acts_as: Option<Tid>,
+    acts_as: Option<ActorId>,
     created: Vec<Tid>,
     /// A thing that must still be known (`Reader::knows`) when the write commits, checked under
     /// the commit's lock: a text session never recreates a thing deleted since it knew it.
@@ -140,22 +140,19 @@ fn not_writable(ak: &str) -> Option<String> {
     osis_schema::core_types::engine_written(ak).then(|| format!("{ak} is written only by the engine or the sharing calls"))
 }
 
-/// `err` of a write of `things`, as `named` where given, as its caller is told: which actor to name in place of a thing that
-/// is none, and where the node may write each thing but no one actor may write all, as whom it writes which.
-fn told(e: &osis_engine::Engine, err: osis_engine::Error, named: Option<Tid>, things: &[Tid], admins: &[Tid]) -> Error {
-    if let Some(t) = admins.iter().find(|a| !e.is_actor(a) && e.knows(a)) {
-        return crate::share::no_actor(e, osis_engine::Error::NotActor(*t));
-    }
+/// `err` of a write of `things`, as `named` where given, as its caller is told: where the node may write each thing but no one
+/// actor may write all, as whom it writes which. `created`: the new things, each with its mint admin.
+fn told(e: &osis_engine::Engine, err: osis_engine::Error, named: Option<ActorId>, things: &[Tid], created: &[(Tid, ActorId)]) -> Error {
     if !matches!(err, osis_engine::Error::Permission { .. }) || named.is_some() {
-        return crate::share::no_actor(e, err);
+        return err.into();
     }
-    let node = e.tid();
-    let mut by: BTreeMap<Tid, Vec<String>> = BTreeMap::new();
-    for t in things.iter().filter(|t| **t != node) {
-        // (a mint admin the write names)
-        let of = if e.is_actor(t) { Some(*t) } else { e.writes_as(t) };
-        let Some(a) = of else { return err.into() };
+    let mut by: BTreeMap<ActorId, Vec<String>> = BTreeMap::new();
+    for t in things.iter().filter(|t| **t != e.root()) {
+        let Some(a) = e.writes_as(t) else { return err.into() };
         by.entry(a).or_default().push(t.to_string());
+    }
+    for (t, a) in created {
+        by.entry(*a).or_default().push(t.to_string());
     }
     if by.len() < 2 {
         return err.into();
@@ -197,7 +194,7 @@ impl<'d> Write<'d> {
     /// Writes as `actor`, whom others then see as the author; this node has to be it, or have write on the thing it is
     /// the actor of. Without it, the write is by whichever actor may make all of it: with the best role, then with the
     /// fewest others between it and this node.
-    pub fn act_as(&mut self, actor: Tid) -> &mut Self {
+    pub fn act_as(&mut self, actor: ActorId) -> &mut Self {
         self.acts_as = Some(actor);
         self
     }
@@ -213,7 +210,7 @@ impl<'d> Write<'d> {
             .ops
             .iter()
             .flat_map(|o| match o {
-                WriteOp::Create(r) => std::iter::once(r.tid()).chain(r.mint_admin()).collect(),
+                WriteOp::Create(r) => vec![r.tid()],
                 WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Expires { tid, .. } | WriteOp::PurgeOnReplace { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => vec![*tid],
             })
             .filter(|t| !self.created.contains(t))
@@ -261,7 +258,7 @@ impl<'d> Write<'d> {
     /// them; refused past `MAX_WRITE_OPS` ops.
     pub(crate) fn from_wire(db: &'d Osis, args: Vec<Value>) -> Result<Write<'d>> {
         use crate::port::codec::Form;
-        let (acts_as, aks, ops): (Option<Tid>, Vec<Ak>, Vec<WriteOp>) = Form::from_wire(Value::List(args))?;
+        let (acts_as, aks, ops): (Option<ActorId>, Vec<Ak>, Vec<WriteOp>) = Form::from_wire(Value::List(args))?;
         if ops.len() > crate::port::MAX_WRITE_OPS {
             return Err(Error::Invalid(format!("a write through a connection has at most {} ops", crate::port::MAX_WRITE_OPS)));
         }
@@ -297,9 +294,8 @@ impl<'d> Write<'d> {
         i
     }
 
-    /// A new thing with admin `admin` (its mint admin), stored with this commit: an actor
-    /// (`NotActor` at commit otherwise: only an actor holds a role) this node writes as
-    /// (`Permission` at commit otherwise): its node root, or the actor of a thing it has write on (`actors`). The write is by that
+    /// A new thing with admin `admin` (its mint admin), stored with this commit: an actor this node writes as
+    /// (`NotActing` at commit otherwise), `author()` or that of a thing it has write on (`actors`). The write is by that
     /// actor. The mint admin is an ordinary admin, removable like any
     /// other.
     ///
@@ -309,13 +305,12 @@ impl<'d> Write<'d> {
     ///
     /// Whoever reads the thing `admin` is the actor of reads it, and until it is first
     /// shared directly it may be up to ten times lighter to make and sync than one shared directly.
-    /// A thin client's thing goes with the client, so it is refused as admin (`Invalid` at commit).
+    /// A thin client's own actor goes with the client, so it is refused as admin (`Invalid` at commit).
     ///
     /// The same write must hold it: a strong to it from a thing this node holds, its node root
     /// among them (`hold`), else the commit is `Invalid`. It syncs with
     /// what holds it.
-    pub fn create(&mut self, admin: Tid, expires: Option<Expiry>) -> Result<Tid> {
-        let admin = self.known(admin)?;
+    pub fn create(&mut self, admin: ActorId, expires: Option<Expiry>) -> Result<Tid> {
         let at = match expires {
             Some(e) => Some(expiry_at(self.db.now()?, e)?),
             None => None,
@@ -330,7 +325,7 @@ impl<'d> Write<'d> {
     /// `by` holds `t`: a strong to `t` in `by`'s `holds.0`, so `t` syncs with `by`
     /// wherever `by` is held and stays while some held thing holds it.
     /// Holding a thing minted in this write is what keeps it (`create`); holding one granted here
-    /// syncs it. Held by `Osis::node`, this node alone holds it.
+    /// syncs it. Held by `Osis::node_root`, this node alone holds it.
     pub fn hold(&mut self, by: Tid, t: Tid) -> Result<()> {
         self.at(by, crate::core::HOLDS).path(osis_schema::p![]).add(&Ref::Strong(Strong(t)))
     }
@@ -389,7 +384,7 @@ impl<'d> Write<'d> {
             {
                 return Err(Error::UnknownThing { tid: t });
             }
-            // what the acting thing may not read is a thing this node does not know, writes
+            // what the acting actor may not read is a thing this node does not know, writes
             // included (spec/wire.md §11.2): no Permission tells it apart
             if ra.acting.is_some() {
                 let r = ra.on(e);
@@ -398,15 +393,15 @@ impl<'d> Write<'d> {
                 }
             }
             let (named, things) = (self.acts_as, self.things());
-            let admins: Vec<Tid> = self.ops.iter().filter_map(|o| if let WriteOp::Create(r) = o { r.mint_admin() } else { None }).collect();
+            let created: Vec<(Tid, ActorId)> = self.ops.iter().filter_map(|o| if let WriteOp::Create(r) = o { Some((r.tid(), r.admin)) } else { None }).collect();
             let strongs = self.strongs_written();
             let mut m = self.build(&mut ra.on(e))?;
-            // whatever thing the write names, an acting handle's write is the acting thing's alone
+            // whatever thing the write names, an acting handle's write is the acting actor's alone
             if let Some(a) = ra.acting {
                 m.confine(a);
             }
             let who = named.unwrap_or(db.author());
-            let written = e.write(m).map_err(|err| told(e, err, named, &things, &admins))?;
+            let written = e.write(m).map_err(|err| told(e, err, named, &things, &created))?;
             let r = match written {
                 Some(w) => Some(crate::commits::written_in(&mut ra.on(e), w, who)?.reporting(db)),
                 None => None,
@@ -435,9 +430,9 @@ impl<'d> Write<'d> {
         let key = |i: u32| keys.get(i as usize).ok_or_else(|| Error::Invalid("op names no key of its write".into()));
         for op in ops {
             match op {
-                WriteOp::Create(rec) if acting.is_some() && rec.mint_admin() == acting => {
-                    // the client's thing goes away with the client (notes/client-port.md §3)
-                    return Err(Error::Invalid("a thin client's thing goes with it, so it creates nothing under it: name a thing that stays".into()));
+                WriteOp::Create(rec) if acting == Some(rec.admin) => {
+                    // the client's actor goes away with the client (notes/client-port.md §3)
+                    return Err(Error::Invalid("a thin client's actor goes with it, so it creates nothing with it as admin: name one that stays".into()));
                 }
                 WriteOp::Create(rec) => {
                     m.create(rec);

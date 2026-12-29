@@ -256,9 +256,9 @@ impl crate::Osis {
         Ok(self.named(a))
     }
 
-    /// `at`, addresses of this node, as it gives them out: with its name for its node root.
+    /// `at`, addresses of this node, as it gives them out: with its name for its own actor.
     pub(crate) fn named(&self, at: Vec<osis_blob::Address>) -> Vec<crate::Address> {
-        let node = self.inner.node;
+        let node = self.inner.root;
         let name = self.engine(|e| e.name_on(&node));
         at.into_iter().map(|at| crate::Address { at, name }).collect()
     }
@@ -297,7 +297,7 @@ impl crate::Osis {
     /// Keeps this node's dial entry (its dialable key and where it listens) on `things`, in place
     /// of the things named before, so their readers can dial it: written now on each this node may
     /// write, and again wherever it listens anew. An entry already on a thing no longer named
-    /// stays. `Unsupported` on a client with a thing of its own.
+    /// stays. `Unsupported` on a client with an actor of its own.
     pub fn publish_dial_on(&self, things: &[Tid]) -> Result<()> {
         if !self.has_store() {
             return self.forward(crate::port::method::PUBLISH_DIAL_ON, (things.to_vec(),));
@@ -312,7 +312,7 @@ impl crate::Osis {
     /// published again at the next listen.
     pub(crate) fn publish_dial(&self, key: [u8; 32], addrs: &[osis_blob::Address], routes: &[std::net::IpAddr]) {
         let items: Vec<String> = addrs.iter().flat_map(|a| osis_transport::p2p::peer_url_items(&a.url, routes)).collect();
-        let root = self.inner.node;
+        let root = self.inner.root;
         let _ = self.engine(|e| {
             let on: Vec<Tid> = e.get_typed(&root, &osis_schema::core_types::DIAL_ON)?.unwrap_or_default().into_iter().map(|w| w.0).collect();
             e.publish_dial(key, items, &on)

@@ -141,7 +141,7 @@ fn watch_thing_all_aspects() {
 fn a_malformed_commit_is_a_refused_notification() {
     let db = db(0);
     let (tx, rx) = channel();
-    let node = db.node();
+    let node = db.node_root();
     let _s = db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| tx.send(e).unwrap()).unwrap();
     let _ = db.engine(|e| e.ingest(&[0xff, 0x00, 0x01], Vec::new()));
     let osis::CommitEvent::Commit { commit: Some(c), .. } = recv(&rx) else { panic!("a fire") };
@@ -162,7 +162,7 @@ fn two_nodes_remote_watch() {
     // b reads t
     deliver(&b, &a);
     a.grant(t, b.author(), Role::Read, Default::default()).unwrap();
-    { let mut w = b.write(); w.hold(b.node(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = b.write(); w.hold(b.node_root(), t).unwrap(); w.commit().unwrap(); }
     crate::common::told(&a, &b, t);
     deliver(&a, &b);
     let (tx, rx) = channel();
@@ -558,8 +558,8 @@ fn a_watch_reads_as_its_acting_subscriber() {
     let db = db(0);
     let k = untyped("t:x.0");
     let (seen, hid) = (thing(&db), thing(&db));
-    let (client, _) = db.add_client(db.node(), None).unwrap();
-    let (other, _) = db.add_client(db.node(), None).unwrap();
+    let (client, _) = db.add_client(db.node_root(), None).unwrap();
+    let (other, _) = db.add_client(db.node_root(), None).unwrap();
     db.grant(seen, client, Role::Read, osis::GrantOpts::default()).unwrap();
     let a = db.acting_as(client);
     type Told = Arc<Mutex<Vec<String>>>;
@@ -652,7 +652,7 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     o.app.internals.net = Some(net.clone());
     let bob = osis::internals::create(o).unwrap();
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
-    let (client, _) = bob.add_client(bob.node(), None).unwrap();
+    let (client, _) = bob.add_client(bob.node_root(), None).unwrap();
     crate::common::know(&alice, client);
     deliver(&bob, &alice);
     crate::common::told(&bob, &alice, client);
@@ -668,7 +668,7 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     alice.grant(t, as_grp, Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &bob);
     for x in [brief, grp, t] {
-        { let mut w = bob.write(); w.hold(bob.node(), x).unwrap(); w.commit().unwrap(); }
+        { let mut w = bob.write(); w.hold(bob.node_root(), x).unwrap(); w.commit().unwrap(); }
         crate::common::told(&alice, &bob, x);
     }
     deliver(&alice, &bob);
@@ -694,7 +694,7 @@ fn a_thing_watch_tells_an_aspect_it_heard_going_absent() {
     let db = db(0);
     let (k, k2) = (untyped("t:x.0"), untyped("t:y.0"));
     let (t, u) = (thing(&db), thing(&db));
-    let (client, _) = db.add_client(db.node(), None).unwrap();
+    let (client, _) = db.add_client(db.node_root(), None).unwrap();
     for x in [t, u] {
         db.grant(x, client, Role::Read, osis::GrantOpts::default()).unwrap();
         db.commit_set(x, k.clone(), &Value::Int(1)).unwrap();

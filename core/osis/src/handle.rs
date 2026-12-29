@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 use crate::net::Runtime;
 use crate::share::Address;
 use crate::watch::{Dispatch, Dispatcher, Msg, lock};
-use osis_base::{Clock, SystemClock, Tid};
+use osis_base::{ActorId, Clock, SystemClock, Tid};
 use osis_crypto::{OsRng, SeededRng};
 use osis_engine::{Engine, Event};
 use osis_schema::{Schema, core_types as ct};
@@ -152,7 +152,9 @@ impl Locked {
 pub(crate) struct Inner {
     pub eng: Mutex<Locked>,
     pub dispatch: Dispatch,
-    pub node: Tid,
+    /// The node root, and the node's actor.
+    pub root: Tid,
+    pub actor: ActorId,
     pub limit: usize,
     /// Inactivity before a text session commits.
     pub idle_commit: Duration,
@@ -320,9 +322,9 @@ pub struct ReadOnly {
     pub(crate) inner: Arc<Inner>,
     /// Counted in `Life` (an app's handle; internal short-lived ones are not).
     user: bool,
-    /// The thing this handle acts as (`act_as`): `author()`, and every read and write held to that
-    /// thing's roles. `None`: this node's own.
-    pub(crate) acting: Option<Tid>,
+    /// The actor this handle acts as (`act_as`): `author()`, and every read and write held to its
+    /// roles. `None`: this node's own.
+    pub(crate) acting: Option<ActorId>,
     /// The set this handle's reads are tracked in (`tracking`).
     pub(crate) tracking: Option<Arc<crate::track::SetInner>>,
 }
@@ -347,13 +349,13 @@ impl Drop for ReadOnly {
 
 impl std::fmt::Debug for ReadOnly {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "ReadOnly({})", self.inner.node)
+        write!(f, "ReadOnly({})", self.inner.root)
     }
 }
 
 impl std::fmt::Debug for Osis {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Osis({})", self.inner.node)
+        write!(f, "Osis({})", self.inner.root)
     }
 }
 
@@ -376,7 +378,7 @@ impl WeakOsis {
 
 impl std::fmt::Debug for Inner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Inner({})", self.node)
+        write!(f, "Inner({})", self.root)
     }
 }
 
@@ -518,7 +520,7 @@ impl Osis {
         // the node root keeps its notifications (spec/sync-set.md §1): an app may change it
         let keep = osis_schema::History::AfterReplaced(NOTIFICATION_KEEP_MS);
         let mut m = osis_engine::Mutation::new();
-        m.set(engine.tid(), &ct::RETENTION, &ct::RetentionSetting::of(ct::NOTIFICATION.name(), keep))?;
+        m.set(engine.root(), &ct::RETENTION, &ct::RetentionSetting::of(ct::NOTIFICATION.name(), keep))?;
         engine.write(m)?;
         Osis::start(engine, sync, clock, store, &cfg, 0)
     }
@@ -551,7 +553,7 @@ impl Osis {
             engine.notify(osis_engine::Note::store(ct::StoreReport::Unclosed, ""));
         }
         engine.set_app_record(SESSION, &[])?;
-        let node = engine.tid();
+        let (root, actor) = (engine.root(), engine.node_actor());
         let events = engine.subscribe();
         let secret = node_secret(&mut engine, cfg, salt)?;
         let config = osis_sync::SyncConfig { key: Some(osis_sync::NodeKey(secret.public_key())), dial: cfg.dial.iter().map(|a| (a.name, a.at.clone())).collect(), ..Default::default() };
@@ -574,7 +576,8 @@ impl Osis {
         let inner = Arc::new(Inner {
             eng: Mutex::new(locked),
             dispatch,
-            node,
+            root,
+            actor,
             limit: cfg.app.read_limit,
             idle_commit: cfg.app.internals.idle_commit.unwrap_or(IDLE_COMMIT),
             text_save: cfg.app.internals.text_save.clone(),
@@ -602,17 +605,17 @@ impl Osis {
 
     /// A handle for osis's own short-lived use (the dispatcher running a callback, as its
     /// subscriber's `acting`), not counted.
-    pub(crate) fn internal(inner: Arc<Inner>, acting: Option<Tid>) -> Osis {
+    pub(crate) fn internal(inner: Arc<Inner>, acting: Option<ActorId>) -> Osis {
         Osis(ReadOnly { inner, user: false, acting, tracking: None })
     }
 
-    /// A handle acting as `thing`, an actor whose keys this node holds (notes/client-port.md §3): `author()`
+    /// A handle acting as `actor`, whose keys this node holds (notes/client-port.md §3): `author()`
     /// is that one, a read shows what it may read and nothing else (what it may not reads as a
     /// thing this node does not know), a write or revert needs its roles, not this node's. Calls
     /// on the tid-addressed read and write paths only: the sharing, sync and process-wide calls do
     /// not honour it yet (issues/act-as-several.md), so it stays inside the crate.
-    pub(crate) fn act_as(&self, thing: Tid) -> Osis {
-        Osis::internal(self.inner.clone(), Some(thing))
+    pub(crate) fn act_as(&self, actor: ActorId) -> Osis {
+        Osis::internal(self.inner.clone(), Some(actor))
     }
 
     /// A handle that does not keep the node open (for the rare callback that must capture
@@ -652,30 +655,34 @@ impl ReadOnly {
         ReadOnly { inner, user: true, acting: None, tracking: None }
     }
 
-    /// This node's own thing, the node root, which is an actor too: whom to grant what this node alone is to have, and what
-    /// holds what this node keeps (`Write::hold(node(), t)`: this node alone syncs and keeps `t` so) and
+    /// The node root, this node's own thing: it holds what this node alone keeps and syncs (`Write::hold(node_root(), t)`), and
     /// names the thing it keeps its settings on (`core::SETTINGS`, read by `settings_thing`). No
     /// other node reads it unless granted a role on it, as on any thing. Its writes beside others in a
     /// `Write` are a commit of their own in the same transaction, so a thing it holds can be made
     /// in one write with its strong. A thin client: its node's.
-    pub fn node(&self) -> Tid {
-        self.inner.thin.get().map_or(self.inner.node, |t| t.node)
+    pub fn node_root(&self) -> Tid {
+        self.inner.thin.get().map_or(self.inner.root, |t| t.root)
     }
 
-    /// Who this handle is: on a node, its node root (`node()`); on a client with an actor of its own, that actor. What it
+    /// The node's actor: whom to grant what this node alone is to have. A thin client: its node's.
+    pub fn node_actor(&self) -> ActorId {
+        self.inner.thin.get().map_or(self.inner.actor, |t| t.actor)
+    }
+
+    /// Who this handle is: `node_actor()`, or on a client with an actor of its own, that one. What it
     /// writes is written as this one, or as an actor this one may write as (`Write::act_as`).
-    pub fn author(&self) -> Tid {
-        self.acting.unwrap_or_else(|| self.inner.thin.get().map_or(self.inner.node, |t| t.author))
+    pub fn author(&self) -> ActorId {
+        self.acting.unwrap_or_else(|| self.inner.thin.get().map_or(self.inner.actor, |t| t.author))
     }
 
     /// The thing this node keeps its settings on (its entry in that thing's `core::CAPS`, keyed
-    /// by `node()`), if it names one: `core::SETTINGS` on `node()`, written where the node
+    /// by `node_actor()`), if it names one: `core::SETTINGS` on `node_root()`, written where the node
     /// comes to act for such a thing, as an account library does when it makes or pairs into an
-    /// account; none while `node()` holds no grant of write or admin on it (revoked from an account, say). On a
+    /// account; none while the node may not write it (revoked from an account, say). On a
     /// thin client, its node's: `Network` when it cannot be reached.
     pub fn settings_thing(&self) -> Result<Option<Tid>> {
         if !self.has_store() {
-            let (_, _, settings): (Tid, Tid, Option<Tid>) = self.forward(crate::port::method::WHOAMI, ())?;
+            let (_, _, _, settings): (ActorId, ActorId, Tid, Option<Tid>) = self.forward(crate::port::method::WHOAMI, ())?;
             return Ok(settings);
         }
         Ok(self.engine(|e| e.settings_thing())?)

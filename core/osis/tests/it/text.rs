@@ -344,7 +344,7 @@ fn text_edit_random_against_reference() {
 /// The things of `db`'s `uncommitted` notifications, as they are fired.
 fn uncommitted(db: &Osis) -> (osis::Subscription, Receiver<Tid>) {
     let (tx, rx) = channel();
-    let node = db.node();
+    let node = db.node_root();
     let sub = db
         .at(node, osis::core::NOTIFICATION)
         .on_fire(move |_, e| {
@@ -379,7 +379,7 @@ fn text_session_refused_commit_keeps_edits() {
         deliver(&alice, &bob);
         bob.settle();
     };
-    { let mut w = bob.write(); w.hold(bob.node(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.hold(bob.node_root(), t).unwrap(); w.commit().unwrap(); }
     role(osis::Role::Read);
     crate::common::told(&alice, &bob, t);
     let s = open(&bob, t, &k);

@@ -1,15 +1,15 @@
 //! Clients of this node by a secret (notes/client-port.md §3): `clients^.0` on the node root
-//! (spec/data-model.md §9, spec/sync-set.md §1) lists an actor per client, by a weak, with
+//! (spec/data-model.md §9, spec/sync-set.md §1) lists an actor per client, with
 //! the hash of its bearer secret and its end. The node mints a thing for it, as whom it writes the thing that keeps it, and
 //! that thing's actor is the client: the node acts as it for the client's session (the client port, spec/wire.md §11.2). What
 //! the client may read and write is that actor's grants, nothing else. `clients^.0` is admin-only on the node root, which the
 //! node alone holds admin on unless it grants it: an entry makes the node act as whom it names, so it is no setting a sibling
-//! writes (unlike `caps^.0`, spec/sync-set.md §1: a sibling naming the node root, or another account of the node, would sign as
+//! writes (unlike `caps^.0`, spec/sync-set.md §1: a sibling naming the node's actor, or another account of the node, would sign as
 //! the node).
 
 use crate::error::{Error, Result};
 use crate::handle::Osis;
-use osis_base::{Role, Tid, Value, Time};
+use osis_base::{ActorId, Role, Tid, Value, Time};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_crypto::Secret32;
 use osis_engine::flows::Lowering;
@@ -41,7 +41,7 @@ impl ClientSecret {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Client {
     /// Whom the node acts as for it: grant that one what the client may reach.
-    pub actor: Tid,
+    pub actor: ActorId,
     /// When its sessions end (none: they do not).
     pub until: Option<Time>,
 }
@@ -55,7 +55,7 @@ impl Osis {
     /// it has that role. Name a thing of the account this node acts for, and revoking the node from the account ends what
     /// its clients do. An `until` not in the future is `Invalid`.
     /// `Unsupported` on a client with an actor of its own.
-    pub fn add_client(&self, kept_on: Tid, until: Option<Time>) -> Result<(Tid, ClientSecret)> {
+    pub fn add_client(&self, kept_on: Tid, until: Option<Time>) -> Result<(ActorId, ClientSecret)> {
         if !self.has_store() {
             return self.forward(crate::port::method::ADD_CLIENT, (kept_on, until));
         }
@@ -71,7 +71,7 @@ impl Osis {
         // writes `kept_on`, never by a grant of its own: so a node revoked from the account can act as none of its clients
         // (notes/accounts.md Revoking). `kept_on` holds the thing by a strong: its readers may hold it, and what only this node
         // held of it would have no source, so no wait on everything would end.
-        let actor = self.locked(|l| -> Result<Tid> {
+        let actor = self.locked(|l| -> Result<ActorId> {
             let e = l.engine();
             // all land at once: a crash leaves no client half made
             e.stage();
@@ -85,7 +85,7 @@ impl Osis {
                 let (actor, _) = e.make_actor(&thing)?;
                 let mut m = osis_engine::Mutation::new();
                 let entry = ct::Client { secret_hash: osis_base::hash::hash(secret.expose()), until, thing: osis_base::Weak(thing) };
-                m.op(e.tid(), &ct::CLIENTS, PathOp { path: vec![PathSeg::Key(Value::Weak(actor))], op: Op::Set(entry.to_value()) })?;
+                m.op(e.root(), &ct::CLIENTS, PathOp { path: vec![PathSeg::Key(actor.to_value())], op: Op::Set(entry.to_value()) })?;
                 e.write(m)?;
                 Ok(actor)
             })();
@@ -101,7 +101,7 @@ impl Osis {
         if !self.has_store() {
             return self.forward(crate::port::method::CLIENTS, ());
         }
-        Ok(self.at(self.inner.node, ct::CLIENTS).get()?.unwrap_or_default().into_iter().map(|(actor, c)| Client { actor: actor.into(), until: c.until }).collect())
+        Ok(self.at(self.inner.root, ct::CLIENTS).get()?.unwrap_or_default().into_iter().map(|(actor, c)| Client { actor, until: c.until }).collect())
     }
 
     /// Removes a client: its sessions end at once, its actor loses every role it holds, then
@@ -111,18 +111,18 @@ impl Osis {
     /// Nothing the client wrote is undone: all of it went through this node. It keeps no copy, as no
     /// node is its own. Fails where this node may not revoke one of its roles.
     /// `Unsupported` on a client with an actor of its own.
-    pub fn remove_client(&self, actor: Tid) -> Result<bool> {
+    pub fn remove_client(&self, actor: ActorId) -> Result<bool> {
         if !self.has_store() {
             return self.forward(crate::port::method::REMOVE_CLIENT, (actor,));
         }
-        let node = self.inner.node;
-        let Some(e) = self.at(node, ct::CLIENTS).get()?.unwrap_or_default().remove(&osis_base::Weak(actor)) else { return Ok(false) };
+        let node = self.inner.root;
+        let Some(e) = self.at(node, ct::CLIENTS).get()?.unwrap_or_default().remove(&actor) else { return Ok(false) };
         let thing = e.thing.0;
         // ended under any clock: one moved back revives no half-removed client
         let ended = Some(Time(0));
         if e.until != ended {
             let mut w = self.write();
-            w.at(node, ct::CLIENTS).path(p![osis_base::Weak(actor)]).set(&ct::Client { until: ended, ..e })?;
+            w.at(node, ct::CLIENTS).path(p![actor]).set(&ct::Client { until: ended, ..e })?;
             w.commit()?;
         }
         for t in self.engine(|x| x.grants_of(actor)) {
@@ -138,7 +138,7 @@ impl Osis {
             }
         }
         let mut w = self.write();
-        w.at(node, ct::CLIENTS).path(p![osis_base::Weak(actor)]).remove()?;
+        w.at(node, ct::CLIENTS).path(p![actor]).remove()?;
         w.commit()?;
         Ok(true)
     }
@@ -146,15 +146,15 @@ impl Osis {
     /// A new bearer secret for a client: the old one stops working, and its live connections end; the
     /// actor and its grants stay. `Invalid` when there is no entry.
     /// `Unsupported` on a client with an actor of its own.
-    pub fn rotate_client_secret(&self, actor: Tid) -> Result<ClientSecret> {
+    pub fn rotate_client_secret(&self, actor: ActorId) -> Result<ClientSecret> {
         if !self.has_store() {
             return self.forward(crate::port::method::ROTATE_CLIENT_SECRET, (actor,));
         }
-        let node = self.inner.node;
-        let e = self.at(node, ct::CLIENTS).get()?.unwrap_or_default().remove(&osis_base::Weak(actor)).ok_or_else(|| Error::Invalid(format!("no client {actor}")))?;
+        let node = self.inner.root;
+        let e = self.at(node, ct::CLIENTS).get()?.unwrap_or_default().remove(&actor).ok_or_else(|| Error::Invalid(format!("no client {actor}")))?;
         let secret = ClientSecret::generate();
         let mut w = self.write();
-        w.at(node, ct::CLIENTS).path(p![osis_base::Weak(actor)]).set(&ct::Client { secret_hash: osis_base::hash::hash(secret.expose()), ..e })?;
+        w.at(node, ct::CLIENTS).path(p![actor]).set(&ct::Client { secret_hash: osis_base::hash::hash(secret.expose()), ..e })?;
         w.commit()?;
         Ok(secret)
     }

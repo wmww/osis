@@ -98,7 +98,7 @@ fn range(s: &str) -> anyhow::Result<Range<usize>> {
 
 pub fn create(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &CreateArgs, did: &mut Did) -> anyhow::Result<()> {
     let admin = match &a.admin {
-        Some(o) => ctx.tid(o)?,
+        Some(o) => ctx.actor(o)?,
         None => ctx.me()?,
     };
     if !a.pairs.len().is_multiple_of(2) {
@@ -106,7 +106,7 @@ pub fn create(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &CreateArgs, did: &
     }
     let place = match &a.in_ {
         Some(h) => ctx.tid(h)?,
-        None if admin == ctx.db.node() => admin,
+        None if admin == ctx.db.node_actor() => ctx.db.node_root(),
         None => ctx.home()?,
     };
     let t = w.create(admin, expiry(&a.e)?)?;

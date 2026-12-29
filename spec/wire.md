@@ -403,9 +403,10 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 14 | closed: the node closed while the call was in hand | `[]` |
   | 15 | in use: the node's store is open elsewhere | `[]` |
   | 16 | leaves no admin: the write would leave a thing that had an admin grant with none, and its call's `leave_adminless` is not set (notes/api.md, The last admin) | `[tid]` |
-  | 17 | not actor: a grant, or a thing's minting as admin, names a tid that is no actor | `[tid]` |
+  | 17 | unknown actor: a grant names an actor whose keys are not held | `[actor]` |
   | 18 | pending: the node holds the thing pending on a fork (spec/validity.md §5.4) | `[tid]` |
   | 19 | no store: none is where one was to be opened | `[]` |
+  | 20 | not acting: the session may not act as the actor, or not so far as the call takes | `[actor]` |
 
 ## 12. Decoder limits
 What a node holds of an input, and of a read: spec/sync.md §2 Bounded input. Beside the caps the layouts above give:

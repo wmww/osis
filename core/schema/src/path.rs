@@ -1,7 +1,7 @@
 //! Paths into values (notes/api.md Reads) and typed-read errors that carry them
 //! (spec/versioning.md §5).
 
-use osis_base::{Classified, ErrorClass, Strong, Value, Weak};
+use osis_base::{ActorId, Classified, ErrorClass, Strong, Value, Weak};
 use std::fmt;
 
 /// One step into a value.
@@ -50,6 +50,11 @@ impl From<&str> for Step {
 impl From<Strong> for Step {
     fn from(k: Strong) -> Step {
         Step::Key(k.into())
+    }
+}
+impl From<ActorId> for Step {
+    fn from(a: ActorId) -> Step {
+        Step::Key(Value::bytes(a.as_bytes()))
     }
 }
 impl From<Weak> for Step {

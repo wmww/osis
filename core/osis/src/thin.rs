@@ -10,7 +10,7 @@ use std::path::Path;
 /// How to log in to a node (`Osis::connect`), and as what.
 #[derive(Clone, Debug)]
 pub enum NodeLogin {
-    /// At `addr`, as the client `secret` proves (`Osis::add_client`): the node says which thing
+    /// At `addr`, as the client `secret` proves (`Osis::add_client`): the node says which actor
     /// that makes it (`Osis::author`).
     Client {
         /// Where the node is.
@@ -72,7 +72,7 @@ fn scratch(mut cfg: AppConfig) -> Result<Osis> {
 }
 
 impl Osis {
-    /// Makes a thin client of the node `login` names: every call goes to it, as the thing the login
+    /// Makes a thin client of the node `login` names: every call goes to it, as the actor the login
     /// makes this program act as (`author()`). The login's address pins the node's key.
     pub async fn connect(login: &NodeLogin, cfg: AppConfig) -> Result<Osis> {
         let (addr, secret) = login.parts()?;

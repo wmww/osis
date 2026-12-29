@@ -218,10 +218,10 @@ fn an_actor_expiring_tells_tracked_role_reads() {
     let (brief, actor) = crate::common::expiring_actor(&alice, 60_000);
     alice.grant(brief, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
     alice.grant(g, actor, osis::Role::Read, osis::GrantOpts::default()).unwrap();
-    { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.hold(bob.node_root(), g).unwrap(); w.commit().unwrap(); }
     deliver(&alice, &bob);
     crate::common::told(&alice, &bob, g);
-    { let mut w = bob.write(); w.hold(bob.node(), brief).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.hold(bob.node_root(), brief).unwrap(); w.commit().unwrap(); }
     crate::common::told(&alice, &bob, brief);
     deliver(&alice, &bob);
     let ((_s1, roles, h1), (_s2, actors, h2)) = (tracked(&bob), tracked(&bob));

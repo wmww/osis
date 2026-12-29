@@ -27,7 +27,7 @@ use crate::handle::{Locked, ReadOnly};
 use crate::share::Address;
 use crate::syncing::Status;
 use crate::watch::{Change, Delivery, Filter, Msg as Queued, Origin, Subscription, digest};
-use osis_base::{Ak, Tid, Value};
+use osis_base::{ActorId, Ak, Tid, Value};
 use osis_proto::api::Payload;
 use osis_proto::{Code, Msg};
 use osis_schema::Path;
@@ -39,8 +39,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 /// Who a thin client is (`Osis::connect`): its node's answer.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Thin {
-    pub author: Tid,
-    pub node: Tid,
+    pub author: ActorId,
+    pub actor: ActorId,
+    pub root: Tid,
 }
 
 /// The wait before dialing again a node whose connection could not be made while a watch is
@@ -374,8 +375,8 @@ pub(crate) fn reply(db: &ReadOnly, conn: ConnId, id: RequestId, m: Msg) {
 }
 
 fn who(v: Value) -> Result<Thin> {
-    let (author, node, _settings): (Tid, Tid, Option<Tid>) = Form::from_wire(v)?;
-    Ok(Thin { author, node })
+    let (author, actor, root, _settings): (ActorId, ActorId, Tid, Option<Tid>) = Form::from_wire(v)?;
+    Ok(Thin { author, actor, root })
 }
 
 /// A connection ended (or its dial failed): one that was up is dialed again at once; one that
@@ -421,7 +422,7 @@ fn redial_later(db: &ReadOnly) {
 /// A Notify on client connection `conn`.
 pub(crate) fn notify(db: &ReadOnly, conn: ConnId, m: Msg) {
     let Msg::Notify { sub_id, payload } = m else { return };
-    // tests count what a node tells (no Notify where nothing the acting thing reads changed)
+    // tests count what a node tells (no Notify where nothing the acting actor reads changed)
     osis_base::costs::count("port: notify", 1);
     on_conn(db, conn, |cx, r| {
         if let Some(local) = r.waits.iter().find(|(_, w)| w.sub == sub_id).map(|(k, _)| *k) {
@@ -502,7 +503,7 @@ impl ReadOnly {
         self.forward(method::GET, (tid, ak.clone(), path.clone()))?
     }
 
-    /// Connects to the node at `addr` (`secret`: as a client's thing; none: a main session), and
+    /// Connects to the node at `addr` (`secret`: as a client's actor; none: a main session), and
     /// waits until it is up or refused.
     pub(crate) async fn log_in(&self, addr: Address, secret: Option<crate::ClientSecret>) -> Result<Thin> {
         let (tx, mut rx) = tokio::sync::oneshot::channel();

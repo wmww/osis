@@ -243,7 +243,7 @@ impl World {
         let store = osis::internals::faulty_store(faults.clone());
         let skew = Arc::new(AtomicI64::new(0));
         let db = self.start(self.nodes.len(), s, &store, &skew, true);
-        let party = db.node();
+        let party = db.node_root();
         self.nodes.push(Node { db: Some(db), store, faults, skew, seed: s, fab: self.joined - 1, party, online: true });
         let i = self.nodes.len() - 1;
         self.may_strand(i);
@@ -325,7 +325,7 @@ impl World {
         let db = if create { osis::internals::create(c) } else { osis::internals::open(c) }.unwrap();
         #[cfg(debug_assertions)]
         if traced.is_some() {
-            eprintln!("n{i} is node root {} (seed {seed})", db.node());
+            eprintln!("n{i} is node root {} (seed {seed})", db.node_root());
         }
         self.joined += 1;
         // a global address: only those go in a dial entry (spec/sync-transport.md §3)

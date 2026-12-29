@@ -11,7 +11,7 @@ use osis::{CommitFrom, CommitQuery, Osis, Tid, Value};
 /// Every notification fire on `db`'s node root with its edits: (fires, edits).
 fn commits(db: &Osis) -> (usize, usize) {
     db.engine(|_| ());
-    let node = db.node();
+    let node = db.node_root();
     let q = CommitQuery { from: CommitFrom::Oldest, ..Default::default() };
     let fires = db.at(node, NOTIFICATION).fired(&q).unwrap().commits;
     // a fire's versions list it too
@@ -111,7 +111,7 @@ fn a_session_ended_without_closing_is_told_at_the_next_open() {
 #[test]
 fn the_node_roots_setting_keeps_notifications_or_turns_them_off() {
     let db = db(0);
-    let node = db.node();
+    let node = db.node_root();
     let set = db.at(node, osis::core::RETENTION).get().unwrap().unwrap();
     assert!(set.rules.get(&NOTIFICATION.name()).and_then(|e| e.history).is_some(), "kept from the first start");
     let t = db.commit_with(|w| {
@@ -150,6 +150,6 @@ fn an_unknown_kind_still_reads_as_text() {
     let n = NOTIFICATION.decode(&raw).unwrap();
     assert_eq!((n.kind, n.message.as_str(), n.details.as_str(), n.count), (None, "something new happened", "the details", 2));
     let db = db(0);
-    let node = db.node();
+    let node = db.node_root();
     assert!(db.commit_with(|w| w.at(node, untyped("notification~0")).fire(&raw)).is_err(), "not stored");
 }

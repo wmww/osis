@@ -1,6 +1,6 @@
 //! The client port (spec/wire.md §11.2 kinds 24-29, spec/sync-transport.md §6,
 //! notes/client-port.md): the `osis` API over a sync connection. `serve`: a node answers the
-//! requests its connections carry, as itself for a main session or as a client's thing;
+//! requests its connections carry, as itself for a main session or as a client's actor;
 //! `client`: a thin client uses its node (`Osis::connect`); `codec`: the values both sides exchange.
 
 pub(crate) mod client;
@@ -10,11 +10,11 @@ mod serve;
 pub(crate) use serve::{Port, answer_all, serve};
 
 /// The method table (notes/client-port.md §2): each row's arguments and result. A method not
-/// listed is answered `Unsupported`. Every row runs as the session's thing (spec/sync-transport.md §6
+/// listed is answered `Unsupported`. Every row runs as the session's actor (spec/sync-transport.md §6
 /// A client's roles), and is one API call, its arguments and result in `codec::Form`
 /// forms (`serve::row`, `ReadOnly::forward`), but the write rows, which carry a nonce.
 pub mod method {
-    /// `[] -> [author, node, Opt(settings thing)]`: who this session acts as, at which node.
+    /// `[] -> [author, actor, node root, Opt(settings thing)]`: who this session acts as, the node's actor and its node root.
     pub const WHOAMI: u64 = 0;
     /// `[tid, ak, path] -> read result`: the value at `path` of an aspect, untyped (`[]`: the
     /// whole value).
@@ -47,7 +47,7 @@ pub mod method {
     pub const SETTLE: u64 = 19;
     /// `[] -> wall ms`
     pub const NOW: u64 = 20;
-    /// `[] -> [connected, [[tid, state, not_taking, [stranded_by tid*]]*]]`: for a client's thing, the things
+    /// `[] -> [connected, [[tid, state, not_taking, [stranded_by tid*]]*]]`: for a client's actor, the things
     /// it may read and the connections with one of them open.
     pub const STATUS: u64 = 21;
     /// `[tid] -> [tid*]` (`actors`)
@@ -110,8 +110,8 @@ pub mod method {
     /// `[tid] -> []` (`wait_known`)
     pub const WAIT_KNOWN: u64 = 33;
 
-    /// Whether a client session may call `m`: a row on things the acting thing may read, or on its own
-    /// roles (`leave`, of the acting thing's own grants alone). The others carry the node's own state
+    /// Whether a client session may call `m`: a row on things the acting actor may read, or on its own
+    /// roles (`leave`, of the acting actor's own grants alone). The others carry the node's own state
     /// (spec/wire.md §11.2), so a new row is main only unless listed here. A main session is the
     /// node: it calls every row.
     pub fn for_client(m: u64) -> bool {

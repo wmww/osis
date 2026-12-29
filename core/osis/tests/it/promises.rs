@@ -1314,7 +1314,7 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     w.quiet();
     assert_ne!(read(&w, 1), Some(Value::Int(4)), "no chain left");
     w.check();
-    w.db(0).grant(t, Tid::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).grant(t, ActorId::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
     w.hand(0, t, 2).unwrap();
     set(&w, 0, 5).unwrap();
     w.quiet();
@@ -2008,13 +2008,13 @@ fn a_node_at_a_new_address_syncs_as_before() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     w.write(0, t, 0).unwrap();
     w.quiet();
-    let party = w.db(0).node();
+    let party = w.db(0).node_root();
     w.online(0, false);
     w.db(0).rotate_peer_address().unwrap();
     let (a, b) = (w.write(0, t, 0).unwrap(), w.write(1, t, 1).unwrap());
     w.quiet();
     w.check();
-    assert_eq!((w.db(0).node(), w.db(0).role_on(t).unwrap()), (party, Some(Role::Admin)));
+    assert_eq!((w.db(0).node_root(), w.db(0).role_on(t).unwrap()), (party, Some(Role::Admin)));
     for i in 0..3 {
         assert_eq!((w.read(i, t, 0), w.read(i, t, 1)), (Some(a), Some(b)), "node {i}");
     }

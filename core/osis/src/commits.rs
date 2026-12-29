@@ -14,7 +14,7 @@ use crate::port::method;
 use std::borrow::Borrow;
 use crate::read::{AspectRef, Reader, Stamp, ak_of, lenient};
 use crate::watch::{Delivery, Filter, Subscription, lock};
-use osis_base::{Ak, Tid, Ts, Value};
+use osis_base::{ActorId, Ak, Tid, Ts, Value};
 use osis_commit::Kind;
 use osis_engine::engine::listing::{CommitRow, PartBody};
 use osis_engine::undo::Reverted;
@@ -62,7 +62,7 @@ pub struct CommitQuery {
     /// At most this many (`None`: as many as a page holds).
     pub limit: Option<usize>,
     /// By any of these authors (`Stamp::author`).
-    pub authors: Vec<Tid>,
+    pub authors: Vec<ActorId>,
     /// Of any of these kinds.
     pub kinds: Vec<CommitKind>,
     /// Whether no revert in effect reverts it.
@@ -114,7 +114,7 @@ pub enum Body<T> {
         /// The purge.
         by: CommitId,
         /// Whom it is by (`Stamp::author`; `None`: not known here).
-        author: Option<Tid>,
+        author: Option<ActorId>,
     },
     /// Not on this node yet: known of, and still to arrive. Not an absence.
     NotFetched,
@@ -309,7 +309,7 @@ fn commit_of(r: &mut Reader<'_>, rel: &mut Relations, row: CommitRow, limit: usi
     }
     let reverted_by = rel.reverters(r.e, id);
     let in_effect = rel.in_effect(r.e, id);
-    let stamp = Stamp::new(id, row.node, crate::read::behind(r.e, &id.0, r.acting), row.ts, row.received);
+    let stamp = Stamp::new(id, row.author, crate::read::behind(r.e, &id.0, r.acting), row.ts, row.received);
     Ok(Commit::of(stamp, kind_of(row.kind, row.undoes.is_some()), row.undoes.map(CommitId), reverted_by, in_effect, parts))
 }
 
@@ -492,7 +492,7 @@ impl Osis {
         let c = self.locked(|l| {
             let e = l.engine();
             let c = target.0;
-            // a commit the acting thing reads none of is unknown, before anything else is said of it
+            // a commit the acting actor reads none of is unknown, before anything else is said of it
             let h = e.header(&c).filter(|h| self.acting.is_none_or(|a| h.aspects.iter().any(|x| e.readable_by(&a, &x.tid)))).ok_or_else(|| Error::Invalid("unknown commit".into()))?;
             if h.kind != Kind::Content {
                 return Err(Error::Invalid("only changes and reverts are reverted".into()));
@@ -524,7 +524,7 @@ fn commit_in(r: &mut Reader<'_>, id: CommitId) -> Result<Option<Commit>> {
 
 /// The commit a write just made, as a listing then shows it; one nobody holds (an ephemeral
 /// signal's) with no parts: no listing shows it.
-pub(crate) fn written_in(r: &mut Reader<'_>, w: osis_engine::Written, author: Tid) -> Result<Commit> {
+pub(crate) fn written_in(r: &mut Reader<'_>, w: osis_engine::Written, author: ActorId) -> Result<Commit> {
     let id = CommitId(w.id);
     let author = r.e.header(&w.id).map_or(author, |h| h.author());
     match commit_in(r, id) {
@@ -773,7 +773,7 @@ impl crate::handle::ReadOnly {
 
     /// The value aspects of `s` the caller may read.
     fn scope_aspects(&self, s: &Scope) -> Result<Vec<(Tid, Ak)>> {
-        // acting as a thing: of what it may read only
+        // acting as an actor: of what it may read only
         let acting = self.acting;
         let shown = |e: &osis_engine::Engine, t: &Tid| acting.is_none_or(|a| e.readable_by(&a, t));
         Ok(self.engine(|e| match s {

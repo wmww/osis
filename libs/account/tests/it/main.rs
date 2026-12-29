@@ -70,7 +70,7 @@ pub fn join(net: &ManualNet, db: &Osis, a: &Account, o: Opening) -> Osis {
         if node.is_some() && got.is_some() { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
     }));
     let (b, acc) = got.unwrap();
-    assert_eq!((acc, node), (*a, Some(b.node())));
+    assert_eq!((acc, node), (*a, Some(b.node_root())));
     b
 }
 

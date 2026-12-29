@@ -510,7 +510,7 @@ impl Reader {
 
     /// This node's window, if it has one.
     pub fn window_opt(&self) -> Result<Option<Tid>> {
-        Ok(*self.memo(("window_opt", ()), |r, _| Ok(r.on_home(WINDOWS, r.db.node())?.map(|w| w.0)))?)
+        Ok(*self.memo(("window_opt", ()), |r, _| Ok(r.on_home(WINDOWS, r.db.node_root())?.map(|w| w.0)))?)
     }
 
     /// The thing this window has open; `None`: home (also when it is held no more).
@@ -636,7 +636,7 @@ impl Data {
         let (home, me) = (self.home()?, self.me()?);
         let mut w = self.db.write();
         let win = w.create(me, None)?;
-        w.at(home, WINDOWS).path(p![Weak(self.db.node())]).set(&Strong(win))?;
+        w.at(home, WINDOWS).path(p![Weak(self.db.node_root())]).set(&Strong(win))?;
         w.commit()?;
         Ok(win)
     }

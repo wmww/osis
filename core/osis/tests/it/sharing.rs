@@ -75,13 +75,13 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
     deliver(&alice, &bob);
     let t = bob.commit_with(|w| w.create_held()).unwrap();
     bob.grant(t, alice.author(), Role::Admin, Default::default()).unwrap();
-    { let mut w = alice.write(); w.hold(alice.node(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = alice.write(); w.hold(alice.node_root(), t).unwrap(); w.commit().unwrap(); }
     crate::common::told(&bob, &alice, t);
     deliver(&bob, &alice);
     let n = commits(&alice);
     assert!(matches!(alice.leave(bob.author(), t, SetRoleOpts::default()), Err(Error::Invalid(_) | Error::Permission { .. })));
     assert_eq!(commits(&alice), n, "refused before anything is written");
-    alice.make_link(t, Role::Read, alice.node(), Default::default()).unwrap();
+    alice.make_link(t, Role::Read, alice.node_root(), Default::default()).unwrap();
     assert_eq!(alice.role_on(t).unwrap(), Some(Role::Admin));
     let l = alice.links_of(t).unwrap()[0].id.actor();
     alice.leave(alice.author(), t, SetRoleOpts::default()).unwrap();
@@ -108,8 +108,8 @@ fn forks_listed_told_and_chosen() {
     a.grant(g, b.author(), Role::Admin, Default::default()).unwrap();
     a.grant(g, c.author(), Role::Read, Default::default()).unwrap();
     // each writes only what it holds
-    { let mut w = b.write(); w.hold(b.node(), g).unwrap(); w.commit().unwrap(); }
-    { let mut w = c.write(); w.hold(c.node(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = b.write(); w.hold(b.node_root(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = c.write(); w.hold(c.node_root(), g).unwrap(); w.commit().unwrap(); }
     deliver(&a, &b);
     deliver(&a, &c);
     crate::common::told(&a, &b, g);
@@ -159,7 +159,7 @@ fn a_thing_pending_on_a_fork_is_not_read() {
     for (x, role) in [(b, Role::Admin), (d, Role::Admin), (c, Role::Read)] {
         a.grant(g, x.author(), role, Default::default()).unwrap();
         let mut w = x.write();
-        w.hold(x.node(), g).unwrap();
+        w.hold(x.node_root(), g).unwrap();
         w.commit().unwrap();
         deliver(a, x);
         crate::common::told(a, x, g);
@@ -303,7 +303,7 @@ fn the_last_admin_is_refused_unless_meant() {
 /// `from` grants `to` `role` on `t`, and `to` holds `t`.
 fn given(from: &osis::Osis, to: &osis::Osis, t: osis::Tid, role: Role) {
     from.grant(t, to.author(), role, Default::default()).unwrap();
-    { let mut w = to.write(); w.hold(to.node(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = to.write(); w.hold(to.node_root(), t).unwrap(); w.commit().unwrap(); }
     crate::common::told(from, to, t);
     deliver(from, to);
 }
@@ -357,7 +357,7 @@ struct Office {
 
 fn takes_up(from: &osis::Osis, to: &osis::Osis, t: osis::Tid) {
     let mut w = to.write();
-    w.hold(to.node(), t).unwrap();
+    w.hold(to.node_root(), t).unwrap();
     w.commit().unwrap();
     crate::common::told(from, to, t);
 }
@@ -372,7 +372,7 @@ fn office() -> Office {
         takes_up(&alice, x, org);
         deliver(&alice, x);
     }
-    let doc = bob.commit_with(|w| { let d = w.create(as_org, None)?; w.hold(bob.node(), d)?; Ok(d) }).unwrap();
+    let doc = bob.commit_with(|w| { let d = w.create(as_org, None)?; w.hold(bob.node_root(), d)?; Ok(d) }).unwrap();
     bob.grant(doc, dave.author(), Role::Write, Default::default()).unwrap();
     takes_up(&bob, &carol, doc);
     takes_up(&bob, &dave, doc);

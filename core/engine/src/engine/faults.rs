@@ -2,7 +2,7 @@
 //! fail, switches and counts. Nothing sets any of it in a product.
 
 use crate::sync::Unit;
-use osis_base::{CommitId, Tid};
+use osis_base::CommitId;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The module doc.
@@ -23,9 +23,6 @@ pub struct Faults {
     /// it ran in full (`true`); `steps` has those run.
     pub step_fault: Option<(usize, bool)>,
     pub steps: Vec<super::Step>,
-    /// Actors whose role commits a harness showed this node, as their user would
-    /// (spec/permissions.md §2.4 Granting to a thing).
-    pub shown: BTreeSet<Tid>,
     /// The list bound, instead of `MAX_LIST_BYTES`: what `receipt::fit` fits a
     /// list to and each listing is cut to; a thing list, written inline only, fits the smaller
     /// of it and `CHUNK_THRESHOLD`.

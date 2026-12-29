@@ -71,7 +71,7 @@ fn world(role: Option<Role>) -> World {
     let mut w = a.write();
     w.at(t, v()).set(&Value::Int(5)).unwrap();
     w.commit().unwrap();
-    let (client, secret) = a.add_client(a.node(), None).unwrap();
+    let (client, secret) = a.add_client(a.node_root(), None).unwrap();
     if let Some(r) = role {
         a.grant(t, client, r, osis::GrantOpts::default()).unwrap();
     }
@@ -139,7 +139,7 @@ fn a_thin_client_leaves_its_own_role() {
     let w = world(Some(Role::Read));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     assert_eq!(cl.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
-    let node = w.a.node();
+    let node = w.a.node_root();
     assert!(matches!(cl.leave(node, w.t, Default::default()), Err(Error::Permission { tid, .. }) if tid == node));
     cl.leave(cl.author(), w.t, Default::default()).unwrap();
     assert!(!w.a.grants(w.t).unwrap().contains_key(&w.client), "the grant ended");
@@ -229,11 +229,11 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let u = |r: Result<(), Error>| assert!(matches!(r, Err(Error::Unsupported(_))), "{r:?}");
     let t = w.t;
-    u(cl.add_client(cl.node(), None).map(drop));
+    u(cl.add_client(cl.node_root(), None).map(drop));
     u(cl.clients().map(drop));
     u(cl.grant(t, w.client, Role::Read, osis::GrantOpts::default()));
     // the node root is the node's alone (notes/notifications.md, Who reads them)
-    assert!(cl.at(cl.node(), osis::core::NOTIFICATION).fired(&Default::default()).unwrap().commits.is_empty());
+    assert!(cl.at(cl.node_root(), osis::core::NOTIFICATION).fired(&Default::default()).unwrap().commits.is_empty());
     u(cl.make_link(t, Role::Read, cl.author(), Default::default()).map(drop));
     u(cl.publish_dial_on(&[t]));
     u(cl.links().map(drop));
@@ -347,8 +347,8 @@ fn write_nonces() {
 fn ended_sessions_hold_nothing() {
     let w = world(Some(Role::Write));
     let until = osis::Time(w.a.now().unwrap().0 + 60_000);
-    let mut clients: Vec<(Tid, ClientSecret)> = (0..7).map(|_| w.a.add_client(w.a.node(), None).unwrap()).collect();
-    clients.push(w.a.add_client(w.a.node(), Some(until)).unwrap());
+    let mut clients: Vec<(Tid, ClientSecret)> = (0..7).map(|_| w.a.add_client(w.a.node_root(), None).unwrap()).collect();
+    clients.push(w.a.add_client(w.a.node_root(), Some(until)).unwrap());
     for (thing, _) in &clients {
         w.a.grant(w.t, *thing, Role::Write, osis::GrantOpts::default()).unwrap();
     }
@@ -361,7 +361,7 @@ fn ended_sessions_hold_nothing() {
         }
     }
     assert_eq!(osis::internals::port_held(&w.a), (64, 64));
-    let late = w.a.add_client(w.a.node(), None).unwrap().1;
+    let late = w.a.add_client(w.a.node_root(), None).unwrap().1;
     let r = osis::internals::port_answers(&w.a, conn + 1, false, vec![auth_as(Some(&late), 1)]);
     assert_eq!(error_code(&r[0]), Some(4), "full");
     assert!(w.a.remove_client(clients[0].0).unwrap());
@@ -376,7 +376,7 @@ fn ended_sessions_hold_nothing() {
 #[test]
 fn clients_together_are_bounded() {
     let w = world(None);
-    let secrets: Vec<ClientSecret> = (0..9).map(|_| w.a.add_client(w.a.node(), None).unwrap().1).collect();
+    let secrets: Vec<ClientSecret> = (0..9).map(|_| w.a.add_client(w.a.node_root(), None).unwrap().1).collect();
     let mut conn = 100;
     for s in &secrets[..8] {
         for _ in 0..8 {
@@ -705,7 +705,7 @@ fn a_grants_watch_through_a_thin_client() {
     let (_c, unknown) = grants(Tid::from_bytes([9; 24]));
     cl.settle();
     assert_eq!(seen.try_recv().unwrap().unwrap(), w.a.grants(w.t).unwrap());
-    let other = w.a.add_client(w.a.node(), None).unwrap().0;
+    let other = w.a.add_client(w.a.node_root(), None).unwrap().0;
     osis::internals::costs::take();
     w.a.grant(hidden, other, Role::Read, osis::GrantOpts::default()).unwrap();
     cl.settle();
@@ -866,7 +866,7 @@ fn notifications_through_a_socket_notes_client_port() {
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-diag");
     let (tx, rx) = channel();
-    let node = cl.node();
+    let node = cl.node_root();
     let _d = cl.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| tx.send(e).unwrap()).unwrap();
     let t = a.commit_with(|w| w.create_held()).unwrap();
     let _p = a.at(t, v()).on_change(|_, ch| assert!(ch.value != Ok(Some(Value::Int(9))), "a callback that panics")).unwrap();
@@ -890,8 +890,8 @@ fn a_main_session_holds_by_its_node_root() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-root");
-    let root = cl.node();
-    assert_eq!(root, a.node(), "the node's thing");
+    let root = cl.node_root();
+    assert_eq!(root, a.node_root(), "the node's thing");
     let t = a.commit_with(|w| w.create_held()).unwrap();
     for hold in [true, false] {
         let mut w = cl.write();
@@ -924,7 +924,7 @@ fn a_main_session_makes_the_nodes_calls() {
     assert_eq!(pages.try_recv().unwrap(), page, "and on a change");
     assert!(cl.holds(u, t).unwrap());
     // an actor known here: a client's thing
-    let (x, secret) = cl.add_client(cl.node(), None).unwrap();
+    let (x, secret) = cl.add_client(cl.node_root(), None).unwrap();
     assert_eq!(cl.clients().unwrap(), a.clients().unwrap());
     assert_ne!(cl.rotate_client_secret(x).unwrap(), secret);
     cl.grant(t, x, Role::Read, osis::GrantOpts::default()).unwrap();

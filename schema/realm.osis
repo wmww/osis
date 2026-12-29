@@ -1,5 +1,5 @@
-//! Realms, as the account library (osis-account) makes them. A realm is three things: a thing whose
-//! grants are its members, each at a role; that thing's actor, as whom its members act and whom
+//! Realms, as the account library (osis-account) makes them. A realm is two things and an actor: a thing whose
+//! grants are its members, each at a role; its actor, as whom its members act and whom
 //! others see; and a home, a thing minted with that actor, which holds what is made in the realm.
 //! Of the members read sees what is in it, write takes part (chats, documents) and
 //! adds to it, admin also manages its members and details. In it is what its actor is mint admin of
@@ -26,9 +26,12 @@ admin aspect realm:home^.0: weak;
 /// read on it. Every account has one.
 aspect realm:profile.0: weak;
 
+/// Whoever may hold a role (`core.osis`, `actor`).
+type actor = blob;
+
 /// On a profile: the actor of the realm it is the profile of.
-aspect realm:of.0: weak;
+aspect realm:of.0: actor;
 
 /// On a home: the profiles of its realm's contacts (each held by the home, entered by redeeming a
 /// contact link), by the contact's actor, its profile's mint admin.
-aspect realm:contacts.0: map<weak, weak>;
+aspect realm:contacts.0: map<actor, weak>;

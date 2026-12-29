@@ -123,10 +123,12 @@ impl ApiCode {
     pub const IN_USE: u64 = 15;
     /// `[tid]`: the write would leave the thing with no admin and does not say it is meant.
     pub const LEAVES_NO_ADMIN: u64 = 16;
-    /// `[tid]`: a grant names a thing that is no actor.
-    pub const NOT_ACTOR: u64 = 17;
+    /// `[actor]`: a grant names an actor whose keys are not held.
+    pub const UNKNOWN_ACTOR: u64 = 17;
     /// `[tid]`: the thing is pending on a fork here until a side is chosen.
     pub const PENDING: u64 = 18;
     /// No detail: no store where one was to be opened.
     pub const NO_STORE: u64 = 19;
+    /// `[actor]`: the session may not act as the actor, or not so far as the call takes.
+    pub const NOT_ACTING: u64 = 20;
 }

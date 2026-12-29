@@ -84,7 +84,8 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
     let copy = Arc::new(Inner {
         eng: Mutex::new(locked),
         dispatch: inner.dispatch.fresh(),
-        node: inner.node,
+        root: inner.root,
+        actor: inner.actor,
         limit: inner.limit,
         idle_commit: inner.idle_commit,
         text_save: inner.text_save.clone(),
@@ -129,12 +130,10 @@ pub fn deliver(from: &Osis, to: &Osis) -> osis_engine::Result<Vec<osis_engine::R
 /// `f` while `to` knows actor `t` as `from` holds it: what a node knows of whom it grants
 /// comes by a thing both hold, for which a harness granting strangers stands in. What nothing at
 /// `to` needs of it after `f` goes.
-pub fn introduced<R>(from: &Osis, t: crate::Tid, to: &Osis, f: impl FnOnce() -> R) -> osis_engine::Result<R> {
-    let shown = from.engine(|e| e.reached_shown(&t))?;
+pub fn introduced<R>(from: &Osis, t: crate::ActorId, to: &Osis, f: impl FnOnce() -> R) -> osis_engine::Result<R> {
+    let shown = from.engine(|e| e.key_unit_shown(&t))?;
     let p = to.engine(|e| e.open_pass());
-    to.engine(|e| e.core.faults.shown.insert(t));
-    let r = to.engine(|e| shown.iter().try_for_each(|s| e.take_shown(s).map(drop))).map(|()| f());
-    to.engine(|e| e.core.faults.shown.remove(&t));
+    let r = to.engine(|e| e.take_shown(&shown)).map(|_| f());
     to.engine(|e| e.close_pass(p))?;
     r
 }
@@ -265,8 +264,8 @@ pub trait Internals {
     fn engine<R>(&self, f: impl FnOnce(&mut Engine) -> R) -> R;
     /// Live dispatcher registrations: this process's watches.
     fn watches(&self) -> usize;
-    /// A handle acting as `thing`, as the client port serves a thin client's session.
-    fn acting_as(&self, thing: osis_base::Tid) -> Osis;
+    /// A handle acting as `actor`, as the client port serves a thin client's session.
+    fn acting_as(&self, actor: osis_base::ActorId) -> Osis;
     /// Every address the driver listens at now, direct sync's dialable listener included
     /// (empty without a runtime).
     fn listening(&self) -> Vec<crate::Address>;
@@ -279,8 +278,8 @@ impl Internals for Osis {
     fn watches(&self) -> usize {
         self.inner.dispatch.registrations()
     }
-    fn acting_as(&self, thing: osis_base::Tid) -> Osis {
-        self.act_as(thing)
+    fn acting_as(&self, actor: osis_base::ActorId) -> Osis {
+        self.act_as(actor)
     }
     fn listening(&self) -> Vec<crate::Address> {
         self.named(self.inner.net.listening())
@@ -364,8 +363,8 @@ pub mod checks {
     pub fn node() -> crate::Result<(crate::Osis, crate::Tid)> {
         let db = crate::Osis::create(crate::Store::Memory(crate::MemStore::new()), crate::Config::default())?;
         let mut w = db.write();
-        let t = w.create(db.node(), None)?;
-        w.hold(db.node(), t)?;
+        let t = w.create(db.author(), None)?;
+        w.hold(db.node_root(), t)?;
         w.commit()?;
         Ok((db, t))
     }

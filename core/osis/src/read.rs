@@ -6,7 +6,7 @@ use crate::handle::{Osis, ReadOnly};
 use std::borrow::Borrow;
 use crate::watch::{Callback, Change, Delivery, Filter, Msg, Origin, ReadAt, Subscription, Watch, digest};
 use crate::commit_id::{CommitId, CommitPos};
-use osis_base::{Ak, Role, Tid, Ts, Value, Time};
+use osis_base::{ActorId, Ak, Role, Tid, Ts, Value, Time};
 use osis_engine::{Engine, Note};
 use osis_schema::{AspectKey, ValueKey};
 use crate::port::codec::Form;
@@ -37,10 +37,10 @@ pub struct Stamp {
     /// The actor it was written as, as everybody sees it. Checked only where a part of the commit is valid
     /// (`Part::valid`). It says who made this commit, not who first wrote a value
     /// the commit carries (a `CommitKind::Snapshot` is by the snapshot's writer).
-    pub author: Tid,
+    pub author: ActorId,
     /// Who wrote it as `author`, as far as this node may see: the actor whose role on `author`'s thing was used, then
     /// who wrote as that one, and so on. Empty for whoever has no role on that thing, and where `author` is a node.
-    pub behind: Vec<Tid>,
+    pub behind: Vec<ActorId>,
     /// When it was written, by the author's clock: the same on every node.
     pub written: Time,
     /// When this node received it (per node).
@@ -50,7 +50,7 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    pub(crate) fn new(id: CommitId, author: Tid, behind: Vec<Tid>, ts: Ts, received: Time) -> Stamp {
+    pub(crate) fn new(id: CommitId, author: ActorId, behind: Vec<ActorId>, ts: Ts, received: Time) -> Stamp {
         Stamp { id, author, behind, written: ts.wall_ms(), received, ts }
     }
 
@@ -65,13 +65,13 @@ impl Stamp {
     }
 }
 
-fn stamp(e: &Engine, c: osis_engine::Creation, acting: Option<Tid>) -> Stamp {
-    Stamp::new(CommitId(c.commit), c.node, behind(e, &c.commit, acting), c.ts, c.received)
+fn stamp(e: &Engine, c: osis_engine::Creation, acting: Option<ActorId>) -> Stamp {
+    Stamp::new(CommitId(c.commit), c.author, behind(e, &c.commit, acting), c.ts, c.received)
 }
 
 /// Who wrote commit `c` as its author, a step in at a time, as far as this node opened it (`Stamp::behind`), and where
 /// `acting`, as that one may see: a step is seen by who reads the thing it is a role on.
-pub(crate) fn behind(e: &Engine, c: &osis_base::CommitId, acting: Option<Tid>) -> Vec<Tid> {
+pub(crate) fn behind(e: &Engine, c: &osis_base::CommitId, acting: Option<ActorId>) -> Vec<ActorId> {
     let first = e.core.ix.inner_authors.get(c);
     // (the public stands for one whose signature is false)
     let steps = std::iter::successors(first, |m| m.inner.as_deref()).take_while(|m| !m.actor.is_public());
@@ -80,15 +80,15 @@ pub(crate) fn behind(e: &Engine, c: &osis_base::CommitId, acting: Option<Tid>) -
 
 /// Whether `who`, this node or a client of it, made commit `c` of `author`, as whichever actor. What a client made is not
 /// the node's.
-pub(crate) fn made_by(e: &Engine, c: &osis_base::CommitId, author: Tid, who: Tid) -> bool {
+pub(crate) fn made_by(e: &Engine, c: &osis_base::CommitId, author: ActorId, who: ActorId) -> bool {
     let mut all = behind(e, c, None);
     all.insert(0, author);
-    let clients = || e.get_typed(&e.tid(), &osis_schema::core_types::CLIENTS).ok().flatten().unwrap_or_default();
-    all.contains(&who) && (who != e.tid() || all.len() < 2 || !clients().keys().any(|k| all.contains(&k.0)))
+    let clients = || e.get_typed(&e.root(), &osis_schema::core_types::CLIENTS).ok().flatten().unwrap_or_default();
+    all.contains(&who) && (who != e.node_actor() || all.len() < 2 || !clients().keys().any(|k| all.contains(k)))
 }
 
 /// The grants on a thing, by actor.
-pub type Grants = BTreeMap<Tid, Grant>;
+pub type Grants = BTreeMap<ActorId, Grant>;
 
 pub(crate) fn ak_of<K: AspectKey>(key: &K) -> Result<Ak> {
     Ak::new(key.ak()).map_err(|_| Error::Invalid(format!("bad AK {:?}", key.ak())))
@@ -182,23 +182,23 @@ pub(crate) fn lenient<T>(tid: Tid, ak: &Ak, r: std::result::Result<T, PathError>
 pub(crate) struct Reader<'a> {
     pub(crate) e: &'a mut Engine,
     pub(crate) limit: usize,
-    /// Reads as the acting thing (`Osis::act_as`): a thing it may not read answers exactly as a thing
+    /// Reads as the acting actor (`Osis::act_as`): a thing it may not read answers exactly as a thing
     /// this node does not know, through every method below.
-    pub(crate) acting: Option<Tid>,
+    pub(crate) acting: Option<ActorId>,
 }
 
-/// How a handle reads (its bound and acting thing), carried into callbacks that outlive it.
+/// How a handle reads (its bound and acting actor), carried into callbacks that outlive it.
 #[derive(Clone, Copy)]
 pub(crate) struct ReadAs {
     pub(crate) limit: usize,
-    pub(crate) acting: Option<Tid>,
+    pub(crate) acting: Option<ActorId>,
 }
 
 impl ReadAs {
     /// The node's own read that materializes nothing (a check, a digest of grants).
     pub(crate) const NODE: ReadAs = ReadAs { limit: 0, acting: None };
 
-    /// Whether it is shown what `t` holds: none of a thing pending on a fork, nor what the acting thing may not read.
+    /// Whether it is shown what `t` holds: none of a thing pending on a fork, nor what the acting actor may not read.
     pub(crate) fn shows(self, e: &Engine, t: &Tid) -> bool {
         !e.core.fork_pending(t) && self.acting.is_none_or(|a| e.readable_by(&a, t))
     }
@@ -215,7 +215,7 @@ impl ReadAs {
 }
 
 impl Reader<'_> {
-    /// Whether the acting thing may not read `t` (never without one).
+    /// Whether the acting actor may not read `t` (never without one).
     pub(crate) fn hidden(&self, t: Tid) -> bool {
         self.acting.is_some_and(|a| !self.e.readable_by(&a, &t))
     }
@@ -225,7 +225,7 @@ impl Reader<'_> {
         if self.e.core.fork_pending(&tid) { Err(Error::Pending { tid }) } else { Ok(()) }
     }
 
-    /// Whether `tid`'s `ak` reads as absent here: a thing hidden from the acting thing, or a
+    /// Whether `tid`'s `ak` reads as absent here: a thing hidden from the acting actor, or a
     /// grants (`roles.0`) not shown here (`shows_grants`, as `grants`).
     fn unshown(&self, tid: Tid, ak: &Ak) -> bool {
         self.hidden(tid) || ak.as_str() == "roles.0" && !self.shows_grants(tid)
@@ -366,7 +366,7 @@ impl Reader<'_> {
     }
 
     /// `ReadOnly::actors`.
-    pub(crate) fn actors(&mut self, thing: Tid) -> Result<std::collections::BTreeSet<Tid>> {
+    pub(crate) fn actors(&mut self, thing: Tid) -> Result<std::collections::BTreeSet<ActorId>> {
         self.pending(thing)?;
         Ok(if self.shows_grants(thing) { self.e.actors_of(&thing) } else { Default::default() })
     }
@@ -393,7 +393,7 @@ impl Reader<'_> {
         }
     }
 
-    /// `ReadOnly::role_on`: the acting thing's when there is one.
+    /// `ReadOnly::role_on`: the acting actor's when there is one.
     pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
         self.pending(tid)?;
         let role = match self.acting {

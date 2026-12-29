@@ -23,6 +23,9 @@ impl J {
     pub fn str(s: impl Into<String>) -> J {
         J::Str(s.into())
     }
+    pub fn id(x: impl ToString) -> J {
+        J::Str(x.to_string())
+    }
     pub fn tid(t: Tid) -> J {
         J::Str(t.to_uri())
     }
@@ -31,9 +34,6 @@ impl J {
     }
     pub fn opt(o: Option<J>) -> J {
         o.unwrap_or(J::Null)
-    }
-    pub fn tids<'t>(ts: impl IntoIterator<Item = &'t Tid>) -> J {
-        J::Arr(ts.into_iter().map(|t| J::tid(*t)).collect())
     }
     pub fn strs<S: ToString>(xs: impl IntoIterator<Item = S>) -> J {
         J::Arr(xs.into_iter().map(|x| J::Str(x.to_string())).collect())

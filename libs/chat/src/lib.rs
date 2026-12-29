@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use osis::core::{RETENTION, RetentionEntry, RetentionSetting};
-use osis::{Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Error, History, Osis, Purge, PurgeBy, ReadOnly, Result, Tid, Time};
+use osis::{ActorId, Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Error, History, Osis, Purge, PurgeBy, ReadOnly, Result, Tid, Time};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -56,7 +56,7 @@ impl Default for Options {
 /// One commit makes it whole (record, `retention^.0`, settings, the strong in `home`'s `holds.0`).
 /// Until its first grant or link its key derives from `admin`'s; that first share gives it a key of its own. Changing a setting later writes `retention^.0` whole; a participant
 /// who has not seen it writes as before (its messages keep the expiry they were written with).
-pub fn create(db: &Osis, o: &Options, admin: Tid, home: Tid) -> Result<Tid> {
+pub fn create(db: &Osis, o: &Options, admin: ActorId, home: Tid) -> Result<Tid> {
     let purge = match o.purge_by {
         PurgeBy::AuthorOrAdmin => None,
         PurgeBy::Admin => Some(schema::Deletes::Admins),
@@ -183,7 +183,7 @@ struct Arrivals {
 }
 
 /// Purges every message `account` sent that is here, its edits too.
-pub fn purge_sent(db: &Osis, c: Tid, account: Tid) -> Result<()> {
+pub fn purge_sent(db: &Osis, c: Tid, account: ActorId) -> Result<()> {
     let mut w = db.write();
     for k in all(|f| db.at(c, MSG).fired(&content(f)))? {
         if k.stamp.author == account {

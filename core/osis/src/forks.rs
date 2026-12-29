@@ -4,33 +4,33 @@
 use crate::commit_id::CommitId;
 use crate::error::{Error, Result};
 use crate::handle::Osis;
-use osis_base::{Role, Tid};
+use osis_base::{ActorId, Role, Tid};
 
 /// What one party of a fork did (`Taking::took`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Took {
     /// It revoked or lowered this actor on `Taking::thing`.
-    Role(Tid),
-    /// It gave the actor `Taking::thing` new keys: somebody behind that actor shut somebody out, and another did so apart.
+    Role(ActorId),
+    /// It gave `Taking::author`, an actor, new keys: somebody behind that actor shut somebody out, and another did so apart.
     Keys,
 }
 
-/// One party of a fork: in `commit`, `author` took something on `thing`. A fork is several, each taking away the ground
+/// One party of a fork: in `commit`, `author` took something. A fork is several, each taking away the ground
 /// another stands on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Taking {
     /// The commit that made it. With `took`, it names the taking (`Osis::choose_side`).
     pub commit: CommitId,
-    /// The thing it is on.
-    pub thing: Tid,
+    /// The thing it is on; none for an actor's keys.
+    pub thing: Option<Tid>,
     /// Who made it.
-    pub author: Tid,
+    pub author: ActorId,
     /// What it did.
     pub took: Took,
-    /// Whether it counts at this node. Where none of a fork's does, the thing is pending here.
+    /// Whether it counts at this node. Where none of a fork's over roles does, the thing is pending here.
     pub stands: bool,
     /// Who would have a grant on `thing` were it chosen, and its role.
-    pub roles: Vec<(Tid, Role)>,
+    pub roles: Vec<(ActorId, Role)>,
 }
 
 /// Takings `forks` lists at most (a revoked admin can sign any number); the rest are counted. A resource bound: at 0
@@ -40,7 +40,7 @@ const LIST_MAX: usize = 64;
 impl Osis {
     /// The forks on what this node reads, each the revokes that make it, and how many revokes were left out: a
     /// hostile flood of them could make the list as long as the flood.
-    /// `Unsupported` on a client with a thing of its own.
+    /// `Unsupported` on a client with an actor of its own.
     pub fn forks(&self) -> Result<(Vec<Vec<Taking>>, usize)> {
         if !self.has_store() {
             return self.forward(crate::port::method::FORKS, ());
@@ -60,7 +60,7 @@ impl Osis {
     /// own falls at every node, whichever side they stood on, and between two nobody is asked any more. You are out: what you
     /// did by that role since falls too, and only a new grant lets you in again. Where that would not make it fall, as where each
     /// of three revoked both others, the choice is this node's alone, as any, and `forks` lists the fork still. `Invalid` when no fork held has that party; `Unsupported` on a
-    /// client with a thing of its own.
+    /// client with an actor of its own.
     pub fn choose_side(&self, commit: CommitId, took: Took) -> Result<()> {
         if !self.has_store() {
             return self.forward(crate::port::method::CHOOSE_SIDE, (commit, took));

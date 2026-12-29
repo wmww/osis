@@ -19,8 +19,8 @@
 //! use osis::{Config, MemStore, Osis, Store, Value};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let mut w = db.write();
-//! let note = w.create(db.node(), None)?;
-//! w.hold(db.node(), note)?;
+//! let note = w.create(db.author(), None)?;
+//! w.hold(db.node_root(), note)?;
 //! w.at(note, db.aspect_key("note:title.0")?).set(&Value::Str("Groceries".into()))?;
 //! w.commit()?;
 //! # Ok::<(), osis::Error>(())
@@ -35,8 +35,8 @@
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let title = db.aspect_key("note:title.0")?;
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.at(t, title.clone()).set(&Value::Str("Groceries".into()))?;
 //! w.commit()?;
 //! assert_eq!(db.at(t, title.clone()).get()?, Some(Value::Str("Groceries".into())));
@@ -62,8 +62,8 @@
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let tags = db.aspect_key("note:tags.0")?;
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.at(t, tags.clone()).path(p!["color"]).set(&"red".to_string())?;
 //! w.commit()?;
 //! let c: Option<String> = db.at(t, tags).path(p!["color"]).get()?;
@@ -84,8 +84,8 @@
 //! let form = db.aspect_key("app:form.0")?;
 //! let shown = Value::Map(ValueMap::from([(Value::Int(0), Value::Str("a".into())), (Value::Int(1), Value::Int(1))]));
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.at(t, form.clone()).set(&shown)?;
 //! w.commit()?;
 //! let mut edited = shown.clone();
@@ -106,8 +106,8 @@
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let (title, typing) = (db.aspect_key("app:title.0")?, db.aspect_key("app:typing+.0")?);
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.at(t, title.clone()).set(&Value::Str("note".into()))?;
 //! w.commit()?;
 //! // memory and disk are two commits: a peer could see one without the other
@@ -123,8 +123,8 @@
 //! w.commit()?;
 //! // a thing that expires goes whole at every node, with everything on it
 //! let mut w = db.write();
-//! let brief = w.create(db.node(), soon)?;
-//! # w.hold(db.node(), brief)?;
+//! let brief = w.create(db.author(), soon)?;
+//! # w.hold(db.node_root(), brief)?;
 //! w.at(brief, title).set(&Value::Str("gone soon".into()))?;
 //! w.commit()?;
 //! # Ok::<(), osis::Error>(())
@@ -139,8 +139,8 @@
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let k = db.aspect_key("app:count.0")?;
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.commit()?;
 //! let (tx, rx) = std::sync::mpsc::channel();
 //! let sub = db.at(t, k.clone()).on_change(move |_db, c| { let _ = tx.send(c); })?;
@@ -162,8 +162,8 @@
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let k = db.aspect_key("app:scores.0")?;
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.commit()?;
 //! let (tx, rx) = std::sync::mpsc::channel();
 //! let _sub = db.at(t, k.clone()).path(p!["ann"]).on_change::<i64>(move |_db, c| { let _ = tx.send(c.value); })?;
@@ -182,8 +182,8 @@
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let k = db.aspect_key("app:count.0")?;
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.commit()?;
 //! let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 //! let _sub = db.at(t, k.clone()).on_change(move |_db, c| { let _ = tx.send(c.value); })?;
@@ -204,8 +204,8 @@
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let k = db.aspect_key("app:count.0")?;
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.commit()?;
 //! let (tx, rx) = std::sync::mpsc::channel();
 //! let set = ReadSet::new(move |_db| { let _ = tx.send(()); });
@@ -231,15 +231,15 @@
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let link = db.aspect_key("note:link.0")?;
 //! let mut w = db.write();
-//! let (a, b) = (w.create(db.node(), None)?, w.create(db.node(), None)?);
-//! # w.hold(db.node(), a)?;
-//! # w.hold(db.node(), b)?;
+//! let (a, b) = (w.create(db.author(), None)?, w.create(db.author(), None)?);
+//! # w.hold(db.node_root(), a)?;
+//! # w.hold(db.node_root(), b)?;
 //! w.at(a, link.clone()).set(&Weak(b).into())?;
 //! w.commit()?;
 //! let page = db.backlinks(b, &BacklinkQuery::default())?;
 //! let found: Vec<_> = page.backlinks.iter().map(|l| (l.tid, l.ak.as_str(), l.kind)).collect();
 //! assert!(found.contains(&(a, "note:link.0", RefKind::Weak)));
-//! assert!(found.contains(&(db.node(), "holds.0", RefKind::Strong)), "what holds b");
+//! assert!(found.contains(&(db.node_root(), "holds.0", RefKind::Strong)), "what holds b");
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -257,8 +257,8 @@
 //! db.register_schema("app.osis", "revision 1; aspect app:x.0: int;")?;
 //! let k = db.aspect_key("app:x.0")?;
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! // what is replaced stays a day, so an undo can write it back
 //! let day = History::AfterReplaced(Duration::from_secs(86_400));
 //! let entry = RetentionEntry { history: Some(day), ..Default::default() };
@@ -303,18 +303,18 @@
 //! ```
 //!
 //! # Sharing
-//! A role says who may; sync says where the data goes. `grant` gives a thing a role on another and
-//! needs the other known here, as one that took up a role on something this node reads is. `set_role`
+//! A role says who may; sync says where the data goes. `grant` gives an actor a role on a thing and
+//! needs that actor known here, as one that took up a role on something this node reads is. `set_role`
 //! changes or revokes a role. A link needs nobody known: those who redeem one and its sharer know
-//! each other from then on. A grant to `Tid::PUBLIC` lets everyone read the thing.
+//! each other from then on. A grant to `ActorId::PUBLIC` lets everyone read the thing.
 //! `locator` hands out where to find a thing: nothing tells a grantee of its grant.
 //! ```
 //! # use osis::{Config, GrantOpts, MemStore, Osis, Role, Store};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let mut w = db.write();
-//! let (g, team) = (w.create(db.node(), None)?, w.create(db.node(), None)?);
-//! # w.hold(db.node(), g)?;
-//! # w.hold(db.node(), team)?;
+//! let (g, team) = (w.create(db.author(), None)?, w.create(db.author(), None)?);
+//! # w.hold(db.node_root(), g)?;
+//! # w.hold(db.node_root(), team)?;
 //! w.at(g, osis::core::NAME).set(&"Trip".to_string())?;
 //! w.commit()?;
 //! // only an actor is granted a role: those with a role on the team act as this one
@@ -336,9 +336,9 @@
 //! received of the actor's work by then: their nodes vouch for it by themselves. What reached none is undone, and a new grant
 //! brings none of it back. To keep more, sync first, for at most so long:
 //! ```no_run
-//! # use osis::{Osis, Role, SetRoleOpts, SyncScope, Tid};
+//! # use osis::{ActorId, Osis, Role, SetRoleOpts, SyncScope, Tid};
 //! # use std::time::Duration;
-//! # async fn demo(db: Osis, g: Tid, bob: Tid) -> osis::Result<()> {
+//! # async fn demo(db: Osis, g: Tid, bob: ActorId) -> osis::Result<()> {
 //! let _ = tokio::time::timeout(Duration::from_secs(30), db.wait_synced(SyncScope::Thing(g))).await;
 //! db.set_role(g, bob, Some(Role::Read), SetRoleOpts::default())?;
 //! # Ok(()) }
@@ -350,10 +350,10 @@
 //! ```no_run
 //! # use osis::{AppConfig, NodeLogin, Osis};
 //! # async fn demo(node: &Osis, addr: osis::Address) -> osis::Result<()> {
-//! let (thing, secret) = node.add_client(node.node(), None)?;
+//! let (actor, secret) = node.add_client(node.node_root(), None)?;
 //! // on the other program, given `addr` and `secret`:
 //! let client = Osis::connect(&NodeLogin::Client { addr, secret }, AppConfig::default()).await?;
-//! assert_eq!(client.author(), thing);
+//! assert_eq!(client.author(), actor);
 //! assert!(!client.has_store());
 //! # Ok(()) }
 //! ```
@@ -374,8 +374,8 @@
 //! # use osis::{Body, CommitEvent, Config, MemStore, Osis, Store, Value};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.commit()?;
 //! let ring = db.aspect_key("app:ring+~0")?;
 //! let (tx, rx) = std::sync::mpsc::channel();
@@ -401,8 +401,8 @@
 //! // the thing keeps its fires for good
 //! let keep = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(keep), ..Default::default() })?;
 //! w.commit()?;
 //! let say = db.aspect_key("app:say~0")?;
@@ -430,8 +430,8 @@
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let k = db.aspect_key("app:body.0")?;
 //! let mut w = db.write();
-//! let t = w.create(db.node(), None)?;
-//! # w.hold(db.node(), t)?;
+//! let t = w.create(db.author(), None)?;
+//! # w.hold(db.node_root(), t)?;
 //! w.at(t, k.clone()).path(p![]).set_stream(&b"some bytes"[..])?;
 //! w.commit()?;
 //! let mut s = String::new();
@@ -455,7 +455,7 @@
 //! let a = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let b = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let mut w = a.write();
-//! w.at(b.node(), a.aspect_key("app:x.0")?).set(&osis::Value::Int(1))?;
+//! w.at(b.node_root(), a.aspect_key("app:x.0")?).set(&osis::Value::Int(1))?;
 //! assert!(matches!(w.commit(), Err(Error::UnknownThing { .. })));
 //! # Ok::<(), osis::Error>(())
 //! ```
@@ -498,7 +498,7 @@ pub use keys::{DynamicAspectKey, core};
 pub use large::ValueStream;
 pub use read::{AspectRef, Grant, Grants, PathRef, Stamp};
 pub use retention::History;
-pub use share::{Address, GrantOpts, LinkId, LinkInfo, Link, LinkOpts, Reads, SetRoleOpts, Url};
+pub use share::{Address, GrantOpts, LinkInfo, Link, LinkOpts, Reads, SetRoleOpts, Url};
 pub use syncing::{Status, SyncScope, SyncState, ThingSync};
 pub use thin::{NodeLogin, socket_url};
 pub use text::{Splice, TextSession};
@@ -508,8 +508,8 @@ pub use track::ReadSet;
 pub use watch::{Change, DerivedFrom, Dispatcher, Origin, Subscription};
 pub use write::{AspectWrite, Expiry, PathWrite, Purge, SpliceItems, Write};
 
-pub use osis_base::{Ak, Float, Ref, RefKind, Role, Strong, Tid, Value, ValueMap, ValueSet, Weak};
-pub use osis_base::{AkError, Time, TidParseError};
+pub use osis_base::{ActorId, Ak, Float, Ref, RefKind, Role, Strong, Tid, Value, ValueMap, ValueSet, Weak};
+pub use osis_base::{AkError, Time, ActorIdParseError, TidParseError};
 pub use osis_schema::{Aspect, AspectKey, CaseId, Codec, FieldId, Path, PathError, PathErrorKind, PurgeBy, Signal, SignalKey, Step, ValueKey, p};
 
 /// What code generated from a schema (`osis schema gen`) refers to: `use osis::generated as
@@ -520,6 +520,6 @@ pub mod generated {
 
     /// The value types generated code names.
     pub mod osis_base {
-        pub use osis_base::{Float, Ref, Strong, Tid, Value, Weak};
+        pub use osis_base::{ActorId, Float, Ref, Strong, Tid, Value, Weak};
     }
 }

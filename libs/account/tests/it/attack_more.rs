@@ -28,7 +28,7 @@ fn a_member_learns_no_node_of_the_others() {
     net.run();
     let cat = stranger(&net, 4, &c);
     let link = ann.make_link(team.thing(), Role::Write, aa.home(), Default::default()).unwrap();
-    drive(&net, cat.db.redeem(&link, cat.db.node())).unwrap();
+    drive(&net, cat.db.redeem(&link, cat.db.node_root())).unwrap();
     net.run();
     let mut w = ann.write();
     let doc = w.create(team.actor(), None).unwrap();
@@ -43,7 +43,7 @@ fn a_member_learns_no_node_of_the_others() {
         assert_eq!(reads(&cat.db, doc), Some(format!("text {i}")));
     }
     // what Ann does with its own nodes shows as new keys alone
-    aa.revoke_node(&ann, two.node(), SetRoleOpts::default()).unwrap();
+    aa.revoke_node(&ann, two.author(), SetRoleOpts::default()).unwrap();
     net.run();
     net.advance(1_000);
     write(&ann, doc, "after a node of Ann's went");
@@ -51,7 +51,7 @@ fn a_member_learns_no_node_of_the_others() {
     assert_eq!(reads(&cat.db, doc).as_deref(), Some("after a node of Ann's went"));
     ann.set_role(team.thing(), ben_is, None, SetRoleOpts::default()).unwrap();
     net.run();
-    ann.set_role(team.thing(), cat.db.node(), None, SetRoleOpts::default()).unwrap();
+    ann.set_role(team.thing(), cat.db.node_root(), None, SetRoleOpts::default()).unwrap();
     net.run();
     net.advance(60_000);
     net.run();
@@ -73,7 +73,7 @@ fn a_contact_learns_nothing_more_as_time_goes_by() {
     let cat = stranger(&net, 2, &c);
     let shared = crate::account::make(&ann, &aa, "shared");
     let link = ann.make_link(shared, Role::Write, aa.home(), Default::default()).unwrap();
-    drive(&net, cat.db.redeem(&link, cat.db.node())).unwrap();
+    drive(&net, cat.db.redeem(&link, cat.db.node_root())).unwrap();
     net.run();
     let (ben, ab, _) = person(&net, 3, &c);
     let ben_is = drive(&net, aa.realm().add_contact(&ann, &ab.realm().contact_link(&ben, None).unwrap())).unwrap();
@@ -88,7 +88,7 @@ fn a_contact_learns_nothing_more_as_time_goes_by() {
         net.run();
         names.extend(root(&db, "a later node"));
         names.extend([tid("a team", team.thing()), tid("a team's actor", team.actor()), tid("a thing of its own", own)]);
-        aa.revoke_node(&ann, db.node(), SetRoleOpts::default()).unwrap();
+        aa.revoke_node(&ann, db.author(), SetRoleOpts::default()).unwrap();
         net.run();
         net.advance(3_600_000);
         write(&ann, shared, &format!("after {n}"));

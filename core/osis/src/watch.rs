@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 use crate::handle::{Inner, Osis};
 use crate::read::Stamp;
 use osis_base::memo::Effects;
-use osis_base::{Ak, Tid, Value};
+use osis_base::{ActorId, Ak, Tid, Value};
 use crate::commit_id::CommitId;
 use osis_engine::{Cause, Event, Origin as EventOrigin};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -117,7 +117,7 @@ pub(crate) enum Watch {
     /// role change elsewhere reads nothing again.
     RoleGraph,
     /// The thing's backlinks (a reference index row naming it), on one aspect where given; with
-    /// an acting thing (`true`), what it may read is followed too, as `RoleGraph`.
+    /// an acting actor (`true`), what it may read is followed too, as `RoleGraph`.
     Backlinks(Tid, Option<Ak>, bool),
 }
 
@@ -253,7 +253,7 @@ pub(crate) enum Delivery {
 pub(crate) enum Msg {
     Event(Event),
     /// A commit applied, durable or ephemeral, and who wrote it as its author (`Stamp::behind`).
-    Written(Event, Vec<Tid>),
+    Written(Event, Vec<ActorId>),
     /// Sync stepped: status may read otherwise.
     Status,
     Initial(u64),
@@ -271,8 +271,8 @@ pub(crate) struct Sub {
     /// The first sequence number it hears: a tracked read moves it past what it read.
     since: AtomicU64,
     filter: Filter,
-    /// The subscribing handle's acting thing: its callback gets a handle reading as it.
-    acting: Option<Tid>,
+    /// The subscribing handle's acting actor: its callback gets a handle reading as it.
+    acting: Option<ActorId>,
     removed: AtomicBool,
     cb: Mutex<Callback>,
 }
@@ -367,8 +367,8 @@ struct Follows {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Followed {
-    /// A thing's grants, as its acting thing reads them (`None`: the node).
-    Grants(Tid, Option<Tid>),
+    /// A thing's grants, as its acting actor reads them (`None`: the node).
+    Grants(Tid, Option<ActorId>),
     Answer(u64),
 }
 
@@ -487,8 +487,8 @@ impl Dispatch {
     }
 
     /// Registers a callback for messages from sequence `since` on.
-    /// `acting` is the subscribing handle's acting thing: the callback reads as it (`call`).
-    pub fn register(&self, since: u64, filter: Filter, acting: Option<Tid>, cb: Callback) -> Subscription {
+    /// `acting` is the subscribing handle's acting actor: the callback reads as it (`call`).
+    pub fn register(&self, since: u64, filter: Filter, acting: Option<ActorId>, cb: Callback) -> Subscription {
         let mut follows = lock(&self.shared.follows);
         let mut r = lock(&self.shared.registry);
         r.next += 1;

@@ -1,7 +1,7 @@
 //! The one `Error` of the API (notes/api.md Errors).
 
 use crate::commits::NotUndoableReason;
-use osis_base::{Role, Tid};
+use osis_base::{ActorId, Role, Tid};
 use crate::commit_id::CommitId;
 use osis_schema::{Path, PathError};
 
@@ -11,9 +11,12 @@ use osis_schema::{Path, PathError};
 // each variant's doc says what its fields are
 #[allow(missing_docs)]
 pub enum Error {
-    /// A write or call names a thing not known here, or not well enough yet to grant it a role
-    /// (`Osis::wait_known`).
+    /// A write or call names a thing not known here.
     UnknownThing { tid: Tid },
+    /// A role was to go to an actor whose keys are not here yet (`Osis::wait_known`).
+    UnknownActor { actor: ActorId },
+    /// This handle may not act as `actor`, or not so far as the call takes: that needs a role on the thing whose actor it is.
+    NotActing { actor: ActorId },
     /// The thing acting lacks `needs` on `tid`, or this node cannot write `tid` yet (`role_on`
     /// reads `Read` meanwhile). Checked locally before signing.
     Permission { tid: Tid, needs: Role },
@@ -32,9 +35,6 @@ pub enum Error {
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;
     /// the call's `leave_adminless` option says it is meant.
     LeavesNoAdmin { tid: Tid },
-    /// A role was to go to `tid`, which is no actor: only an actor holds a role. `actor` is the thing's own, to name
-    /// in its place; `None` where it has none or this node may not read it (`Osis::make_actor`, `ReadOnly::actors`).
-    NotActor { tid: Tid, actor: Option<Tid> },
     /// This node has no side in a fork that `tid` depends on (its admins revoked each other, and
     /// nothing here says which revoke counts), so it reads and writes nothing of `tid` until a
     /// side is chosen (`Osis::forks`, `Osis::choose_side`). Not the caller's error: offer the
@@ -59,7 +59,7 @@ pub enum Error {
     /// it is a new write: read first, repeat only if it is not there.
     OutcomeUnknown,
     /// This kind of handle does not carry this call: a handle with no store asked for what needs
-    /// its process to be the node, or a client with a thing of its own for what only the node
+    /// its process to be the node, or a client with an actor of its own for what only the node
     /// may do. Trying again will not help.
     Unsupported(String),
     /// The node at the other end will not take this session: it refused the client secret or the
@@ -71,14 +71,14 @@ pub enum Error {
 
 osis_base::impl_error!(Error {
     UnknownThing { tid } => ("unknown thing {tid}"),
+    UnknownActor { actor } => ("unknown actor {actor}"),
+    NotActing { actor } => ("this node may not act so as {actor}"),
     Permission { tid, needs } => ("needs {needs:?} on {tid} (or what writing it needs has not synced here yet)"),
     Type { path, reason } => ("type error at {path}: {reason}"),
     TooLarge { limit } => ("value larger than the read limit ({limit} bytes)"),
     NotUndoable { commit, reason } => ("cannot revert {commit:?}: {reason:?}"),
     Stranded { things } => ("{} thing(s) stranded: they cannot sync", things.len()),
     LeavesNoAdmin { tid } => ("this would leave {tid} with no admin"),
-    NotActor { tid, actor: Some(a) } => ("{tid} is no actor: name {a}, its actor"),
-    NotActor { tid, actor: None } => ("{tid} is no actor: only an actor holds a role, and one of its admins can make it one"),
     Pending { tid } => ("{tid} is pending on a fork: choose a side"),
     Invalid(m) => ("invalid: {m}"),
     Storage(m) => ("storage: {m}"),
@@ -108,7 +108,8 @@ impl From<osis_engine::Error> for Error {
             N::Permission { tid, needs } => Error::Permission { tid, needs },
             N::UnknownThing(tid) => Error::UnknownThing { tid },
             N::LeavesNoAdmin(tid) => Error::LeavesNoAdmin { tid },
-            N::NotActor(tid) => Error::NotActor { tid, actor: None },
+            N::UnknownActor(actor) => Error::UnknownActor { actor },
+            N::NotActing(actor) => Error::NotActing { actor },
             N::Pending(tid) => Error::Pending { tid },
             N::Path(p) => p.into(),
             N::PastBound { bound } => Error::TooLarge { limit: bound },

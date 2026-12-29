@@ -280,7 +280,7 @@ impl ManualNet {
         };
         for n in nodes {
             let Some(db) = n.hold() else { continue };
-            let node = db.node();
+            let node = db.node_root();
             loop {
                 let from = lock(&self.0).notified.get(&node).map_or(crate::CommitFrom::Oldest, |p| crate::CommitFrom::After(*p));
                 let q = crate::CommitQuery { from, ..Default::default() };

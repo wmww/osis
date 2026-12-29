@@ -112,7 +112,7 @@ fn visibility_is_who_may_read() {
     assert_eq!(who(), "Only you");
     a.db.make_link(t, Role::Read, a.home().unwrap(), Default::default()).unwrap();
     assert_eq!(who(), "You, anyone with the link");
-    a.db.grant(t, osis::Tid::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
+    a.db.grant(t, osis::ActorId::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
     assert_eq!(who(), "You, anyone with the link, everyone");
 }
 

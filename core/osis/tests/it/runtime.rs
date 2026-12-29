@@ -35,7 +35,7 @@ fn a_store_missing_a_file_is_told_and_never_replaced() {
     assert_eq!(open().map(drop), Err(Error::NoStore));
     assert!(!d.0.exists() || d.0.read_dir().unwrap().next().is_none(), "opening makes nothing");
     let db = create().unwrap();
-    let me = db.node();
+    let me = db.node_root();
     assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let (rows, key) = (std::fs::read(&db_file).unwrap(), std::fs::read(&root).unwrap());
     // what is wrong names the file it is wrong with
@@ -65,7 +65,7 @@ fn a_store_missing_a_file_is_told_and_never_replaced() {
     }
     std::fs::write(&db_file, &rows).unwrap();
     told(create(), "holds a store already");
-    assert_eq!(open().unwrap().node(), me, "whole again");
+    assert_eq!(open().unwrap().node_root(), me, "whole again");
     // a file cut short is damage, not a panic
     std::fs::write(&db_file, &rows[..rows.len() / 2]).unwrap();
     std::fs::write(&root, &key).unwrap();

@@ -391,7 +391,7 @@ fn expired_unseen_before_tick() {
 fn a_write_is_by_one_actor() {
     let db = db(0);
     let (org, f) = thing_and_actor(&db);
-    let node = db.node();
+    let node = db.node_root();
     let (own, theirs, both) = db.commit_with(|w| Ok((w.create_held()?, w.create_held()?, w.create_held()?))).unwrap();
     db.grant(theirs, f, Role::Admin, Default::default()).unwrap();
     db.set_role(theirs, node, None, Default::default()).unwrap();
@@ -1015,7 +1015,7 @@ fn a_failed_add_client_minted_nothing() {
         let things = |db: &Osis| with_engine(db, |e| e.commit_ids().iter().filter_map(|c| e.header(c)).flat_map(|h| h.aspects.iter().filter(|a| a.ak.as_str() == "created.0").map(|a| a.tid).collect::<Vec<_>>()).collect::<std::collections::BTreeSet<_>>().len());
         let before = things(&db);
         faults.at(n, Fault::Fail);
-        let r = db.add_client(db.node(), None).map(|(t, _)| t);
+        let r = db.add_client(db.node_root(), None).map(|(t, _)| t);
         if faults.writes() <= n {
             assert!(r.is_ok(), "no fault: {r:?}");
             break;

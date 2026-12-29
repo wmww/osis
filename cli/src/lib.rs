@@ -23,7 +23,7 @@ use anyhow::anyhow;
 use args::{Cli, Global};
 use clap::Parser;
 use json::J;
-use osis::{AppConfig, Config, DynamicAspectKey, Error, Osis, Store, Tid};
+use osis::{ActorId, AppConfig, Config, DynamicAspectKey, Error, Osis, Store, Tid};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -63,7 +63,8 @@ pub fn category(e: &Error) -> (i32, &'static str) {
         Error::OutcomeUnknown => (6, "OutcomeUnknown"),
         Error::Invalid(_) => (7, "Invalid"),
         Error::LeavesNoAdmin { .. } => (7, "LeavesNoAdmin"),
-        Error::NotActor { .. } => (7, "NotActor"),
+        Error::UnknownActor { .. } => (3, "UnknownActor"),
+        Error::NotActing { .. } => (4, "NotActing"),
         Error::Pending { .. } => (4, "Pending"),
         Error::NotUndoable { .. } => (1, "NotUndoable"),
         Error::Storage(_) => (1, "Storage"),
@@ -390,20 +391,20 @@ impl Ctx<'_> {
     }
 
     /// Who `me` is: the actor of the person's account (osis-account); on a client with an
-    /// actor of its own, that one; on a node acting for no account, its node root.
-    pub fn me(&self) -> anyhow::Result<Tid> {
-        if self.db.author() != self.db.node() {
+    /// actor of its own, that one; on a node acting for no account, the node's.
+    pub fn me(&self) -> anyhow::Result<ActorId> {
+        if self.db.author() != self.db.node_actor() {
             return Ok(self.db.author());
         }
-        Ok(osis_account::Account::of(&self.db)?.map_or(self.db.node(), |a| a.actor()))
+        Ok(osis_account::Account::of(&self.db)?.map_or(self.db.node_actor(), |a| a.actor()))
     }
 
     /// What holds what `me` makes: the account's home; on a node acting for no account, its node root.
     pub fn home(&self) -> anyhow::Result<Tid> {
-        if self.db.author() != self.db.node() {
+        if self.db.author() != self.db.node_actor() {
             return Err(usage("this client has no home: name a thing it writes"));
         }
-        Ok(osis_account::Account::of(&self.db)?.map_or(self.db.node(), |a| a.home()))
+        Ok(osis_account::Account::of(&self.db)?.map_or(self.db.node_root(), |a| a.home()))
     }
 
     /// The account this node acts for (osis-account): exit 3 on a node acting for none.
@@ -411,17 +412,25 @@ impl Ctx<'_> {
         osis_account::Account::of(&self.db)?.ok_or_else(|| exit(3, "this node acts for no account"))
     }
 
-    /// Resolves a tid argument: `osis://…`, bare, `me`, `home`, `node`, `$var`.
+    /// Resolves a thing: `osis://…`, bare, `home`, `node` (the node root), `$var`.
     pub fn tid(&self, s: &str) -> anyhow::Result<Tid> {
         self.alias(s).or_else(|| Tid::parse(s).ok()).ok_or_else(|| usage(format!("not a tid: {s}")))
     }
 
+    /// Resolves an actor: its ID, `me`, `node` (the node's), `public`.
+    pub fn actor(&self, s: &str) -> anyhow::Result<ActorId> {
+        match s {
+            "me" => self.me(),
+            "node" => Ok(self.db.node_actor()),
+            "public" => Ok(ActorId::PUBLIC),
+            _ => s.parse().map_err(|_| usage(format!("not an actor: {s}"))),
+        }
+    }
+
     pub fn alias(&self, s: &str) -> Option<Tid> {
         match s {
-            "me" => self.me().ok(),
             "home" => self.home().ok(),
-            "node" => Some(self.db.node()),
-            "public" => Some(Tid::PUBLIC),
+            "node" => Some(self.db.node_root()),
             _ => s.strip_prefix('$').and_then(|v| self.vars.get(v).copied()),
         }
     }

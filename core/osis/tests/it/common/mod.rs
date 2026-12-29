@@ -254,12 +254,12 @@ pub fn home(db: &Osis) -> Tid {
         Some(osis::Value::Weak(h)) => h,
         x => panic!("no home on {a}: {x:?}"),
     };
-    db.settings_thing().unwrap().map_or(db.node(), of)
+    db.settings_thing().unwrap().map_or(db.node_root(), of)
 }
 
 /// The actor `db`'s tests mint with and hold roles as: that of the account `shared` made, else its node root.
 pub fn me(db: &Osis) -> Tid {
-    db.settings_thing().unwrap().map_or(db.node(), |a| *db.actors(a).unwrap().first().unwrap())
+    db.settings_thing().unwrap().map_or(db.node_root(), |a| *db.actors(a).unwrap().first().unwrap())
 }
 
 /// A thing of `db`'s, held, and its actor.
@@ -281,7 +281,7 @@ pub fn expiring_actor(db: &Osis, ms: u64) -> (Tid, Tid) {
 /// grant tells nobody, and its commits handed over are no entry.
 pub fn told(from: &Osis, to: &Osis, t: Tid) {
     let link = from.engine(|e| e.locator(&t, Vec::new())).expect("a unit");
-    to.engine(|e| e.follow_locator(&link, to.node())).unwrap();
+    to.engine(|e| e.follow_locator(&link, to.node_root())).unwrap();
 }
 
 /// `db` keeps thing `who` (a peer it grants): a strong in its home's `holds.0`, so `who`'s chain
@@ -323,18 +323,18 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     let mut w = a.write();
     let h = w.create(f, None).unwrap();
     // held from the node root until the account holds it
-    w.hold(a.node(), h).unwrap();
+    w.hold(a.node_root(), h).unwrap();
     w.commit().unwrap();
     a.commit_with(|w| {
         w.hold(g, h)?;
         w.at(g, untyped("t:home.0")).set(&osis::Value::Weak(h))
     })
     .unwrap();
-    a.commit_with(|w| w.unhold(a.node(), h)).unwrap();
-    a.grant(g, b.node(), osis::Role::Admin, Default::default()).unwrap();
-    let settle_on = |d: &Osis| d.commit_with(|w| w.at(d.node(), osis::core::SETTINGS).set(&osis::Weak(g))).unwrap();
+    a.commit_with(|w| w.unhold(a.node_root(), h)).unwrap();
+    a.grant(g, b.author(), osis::Role::Admin, Default::default()).unwrap();
+    let settle_on = |d: &Osis| d.commit_with(|w| w.at(d.node_root(), osis::core::SETTINGS).set(&osis::Weak(g))).unwrap();
     settle_on(&a);
-    b.commit_with(|w| w.hold(b.node(), g)).unwrap();
+    b.commit_with(|w| w.hold(b.node_root(), g)).unwrap();
     // A hands B G's locator (a grant handed over tells nobody)
     told(&a, &b, g);
     deliver(&a, &b);
@@ -410,7 +410,7 @@ impl Held for Write<'_> {
 /// edit reads, oldest first; what is due is written first.
 pub fn notifications(db: &Osis) -> Vec<osis::core::Notification> {
     db.engine(|_| ());
-    let node = db.node();
+    let node = db.node_root();
     let q = osis::CommitQuery { from: osis::CommitFrom::Oldest, ..Default::default() };
     let page = db.at(node, osis::core::NOTIFICATION).fired(&q).unwrap();
     page.commits.iter().filter_map(|c| match c.at(node, osis::core::NOTIFICATION)?.body {

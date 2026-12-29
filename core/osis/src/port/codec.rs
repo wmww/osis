@@ -7,14 +7,14 @@ use crate::commit_id::{CommitFrom, CommitId, CommitPos};
 use crate::commits::{Address, Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 use crate::error::{Error, Result};
 use crate::read::{Grant, Grants, Stamp};
-use crate::share::{GrantOpts, Link, LinkId, LinkInfo, Reads, SetRoleOpts};
+use crate::share::{GrantOpts, Link, LinkInfo, Reads, SetRoleOpts};
 use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 use crate::clients::{Client, ClientSecret};
 use crate::forks::{Taking, Took};
 use crate::syncing::{Status, SyncScope, SyncState, ThingSync};
 use crate::watch::{DerivedFrom, Origin};
 use crate::write::{Expiry, WriteOp};
-use osis_base::{Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
+use osis_base::{ActorId, Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_proto::api::{ApiCode, Outcome};
 use osis_schema::{Path, PurgeBy, Step};
@@ -157,6 +157,16 @@ impl Form for Tid {
     }
 }
 
+/// An actor's ID: a 32-byte byte string.
+impl Form for ActorId {
+    fn to_wire(&self) -> Value {
+        Value::bytes(self.as_bytes())
+    }
+    fn from_wire(v: Value) -> Result<ActorId> {
+        v.as_array().map(ActorId::from_bytes).ok_or_else(|| bad("actor"))
+    }
+}
+
 impl Form for Role {
     fn to_wire(&self) -> Value {
         Value::uint(u64::from(self.id()))
@@ -255,12 +265,12 @@ impl<T: Form> Form for Vec<T> {
     }
 }
 
-impl Form for std::collections::BTreeSet<Tid> {
+impl<T: Form + Ord> Form for std::collections::BTreeSet<T> {
     fn to_wire(&self) -> Value {
         Value::List(self.iter().map(Form::to_wire).collect())
     }
     fn from_wire(v: Value) -> Result<Self> {
-        list(v, "tids")?.into_iter().map(Form::from_wire).collect()
+        list(v, "set")?.into_iter().map(Form::from_wire).collect()
     }
 }
 
@@ -361,21 +371,12 @@ macro_rules! form_text {
 }
 form_text!(Link);
 
-/// A link's id: its actor.
-impl Form for LinkId {
-    fn to_wire(&self) -> Value {
-        self.0.to_wire()
-    }
-    fn from_wire(v: Value) -> Result<LinkId> {
-        Tid::from_wire(v).map(LinkId)
-    }
-}
 form_place!(RefKind, "reference kind", [RefKind::Strong, RefKind::Weak]);
 form_place!(Reads, "reads", [Reads::Kept, Reads::FromNow, Reads::All]);
 
 form_struct!(GrantOpts, "grant options", [may_grant, reads]);
 form_struct!(SetRoleOpts, "role options", [retain_copy, leave_adminless]);
-form_struct!(LinkInfo, "link info", [id, target, role, until, single_use]);
+form_struct!(LinkInfo, "link info", [actor, target, role, until, single_use]);
 form_struct!(Taking, "taking", [commit, thing, author, took, stands, roles]);
 form_struct!(Client, "client", [actor, until]);
 form_struct!(Backlink, "backlink", [ak, tid, kind]);
@@ -605,7 +606,8 @@ error_codes! {
     CLOSED => Closed,
     IN_USE => InUse,
     LEAVES_NO_ADMIN => LeavesNoAdmin { tid },
-    NOT_ACTOR => NotActor { tid, actor },
+    UNKNOWN_ACTOR => UnknownActor { actor },
+    NOT_ACTING => NotActing { actor },
     PENDING => Pending { tid },
     NO_STORE => NoStore,
 }

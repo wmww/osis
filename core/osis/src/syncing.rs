@@ -6,7 +6,7 @@
 use crate::error::{Error, Result};
 use crate::handle::{Locked, Osis, ReadOnly, WeakOsis};
 use crate::watch::{Delivery, Filter, Subscription, lock};
-use osis_base::Tid;
+use osis_base::{ActorId, Tid};
 use osis_sync::status::SyncStatus;
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -38,7 +38,7 @@ pub struct ThingSync {
     pub not_taking: usize,
     /// While `Stranded`: whose writes left it so. A writer stranding others shows here, as does
     /// one that left this node out unknowingly; revoking it is an admin's call.
-    pub stranded_by: BTreeSet<Tid>,
+    pub stranded_by: BTreeSet<ActorId>,
 }
 
 /// How sync stands: connections and each thing this node holds, read or kept in a blind store.
@@ -77,11 +77,10 @@ fn state_of(s: &SyncStatus) -> SyncState {
 
 /// How sync stands, as `acting` may see it (notes/client-port.md §3 Status): the things it may
 /// read, and the connections with one of them open; everything without one.
-/// A thing is listed where this node holds it, read or kept in a blind store (never an
-/// actor it only follows, which it does not hold), by the worst state over the units carrying it,
+/// A thing is listed where this node holds it, read or kept in a blind store, by the worst state over the units carrying it,
 /// as a wait on it judges (spec/sync-status.md §3).
-pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
-    use osis_engine::sync::{Holding, UnitKind};
+pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>) -> Result<Status> {
+    use osis_engine::sync::{Holding, Unit};
     let per_id = l.node.status();
     let mut connected = l.node.connections();
     let mut things: BTreeMap<Tid, ThingSync> = BTreeMap::new();
@@ -93,8 +92,10 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
     let e = l.engine();
     let mut seen = BTreeSet::new();
     // held: read (its thing unit read) or kept in a blind store (its kept unit)
-    let held = per_id.keys().filter(|s| matches!((s.kind, syncs.get(s)), (UnitKind::Thing, Some(Holding::Read)) | (UnitKind::Kept, Some(Holding::Kept))));
-    let held: BTreeSet<Tid> = held.map(|s| s.tid).collect();
+    let held: BTreeSet<Tid> = per_id.keys().filter_map(|s| match (s, syncs.get(s)?) {
+        (Unit::Thing(t), Holding::Read) | (Unit::Kept(t), Holding::Kept) => Some(*t),
+        _ => None,
+    }).collect();
     for t in held {
         if acting.is_some_and(|a| !e.readable_by(&a, &t)) {
             continue;
@@ -121,7 +122,7 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
 }
 
 impl ReadOnly {
-    /// How sync stands now. On a thin client, at its node: the things its acting thing may read
+    /// How sync stands now. On a thin client, at its node: the things its acting actor may read
     /// there, and the connections with one of them open.
     pub fn status(&self) -> Result<Status> {
         if !self.has_store() {
@@ -177,7 +178,7 @@ impl Osis {
             // a stranded unit fails the wait (notes/api-design.md), naming the things whose
             // units are stranded
             osis_sync::types::Waiting::Stranded(ids) => {
-                let things: BTreeSet<Tid> = ids.iter().map(|s| s.tid).collect();
+                let things: BTreeSet<Tid> = ids.iter().filter_map(|s| s.tid()).collect();
                 Some(Err(Error::Stranded { things: things.into_iter().collect() }))
             }
             // spec/sync-status.md §3 has no wait sure never to end: sync answers none here

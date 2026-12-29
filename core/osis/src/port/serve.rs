@@ -1,7 +1,7 @@
 //! The client port, node side (spec/wire.md §11.2 kinds 24-29, spec/sync-transport.md §6): sync
 //! carries Auth, Call, Sub and Unsub on its sessions (`osis_sync::PortEvent`) and the handle
 //! answers them here, off the node lock, as ordinary calls on itself or, for a client
-//! session, on a handle acting as the client's thing (notes/client-port.md §3). One request at a
+//! session, on a handle acting as the client's actor (notes/client-port.md §3). One request at a
 //! time, in order: the one loop feeding the node's inputs serves them (`ReadOnly::step`).
 //!
 //! State, in `Locked` (memory only: a restart forgets it, and a client resending a write then
@@ -18,7 +18,7 @@ use crate::error::{Error, Result};
 use crate::handle::{Locked, ReadOnly};
 use crate::read::ReadAs;
 use crate::watch::{Delivery, Digest, Filter, ReadAt, Subscription, digest};
-use osis_base::{Ak, Tid, Value};
+use osis_base::{ActorId, Ak, Tid, Value};
 use osis_proto::api::{Outcome, Payload};
 use osis_proto::limits::{MAX_CONNS_PER_CLIENT, MAX_SUBS};
 use osis_proto::{Code, Msg};
@@ -34,16 +34,16 @@ pub(crate) const RESENT: u64 = 1 << 62;
 enum Who {
     /// The node itself (a main session, on the unix socket).
     Main,
-    /// A client's thing, by the hash of the secret its Auth sent.
-    Client { thing: Tid, hash: [u8; 32] },
+    /// A client's actor, by the hash of the secret its Auth sent.
+    Client { actor: ActorId, hash: [u8; 32] },
 }
 
 impl Who {
-    /// Whose write nonces these are: a client's sessions share its thing's.
-    fn ident(self) -> Option<Tid> {
+    /// Whose write nonces these are: a client's sessions share its actor's.
+    fn ident(self) -> Option<ActorId> {
         match self {
             Who::Main => None,
-            Who::Client { thing, .. } => Some(thing),
+            Who::Client { actor, .. } => Some(actor),
         }
     }
 }
@@ -94,7 +94,7 @@ pub(crate) struct Port {
     /// Connections over the unix transport (`Osis::step`).
     main: BTreeSet<ConnId>,
     sessions: BTreeMap<ConnId, Session>,
-    nonces: BTreeMap<(Option<Tid>, [u8; 16]), Nonces>,
+    nonces: BTreeMap<(Option<ActorId>, [u8; 16]), Nonces>,
     uses: u64,
 }
 
@@ -126,10 +126,10 @@ impl Port {
     /// Drops the sessions that ended (`current`: the clients that authenticate now, by thing)
     /// and the write outcomes of every client not among them; returns the sessions, to drop off
     /// the lock (their subscriptions).
-    fn prune(&mut self, current: &BTreeMap<Tid, [u8; 32]>) -> Vec<Session> {
+    fn prune(&mut self, current: &BTreeMap<ActorId, [u8; 32]>) -> Vec<Session> {
         let live = |w: Who| match w {
             Who::Main => true,
-            Who::Client { thing, hash } => current.get(&thing) == Some(&hash),
+            Who::Client { actor, hash } => current.get(&actor) == Some(&hash),
         };
         let ended: Vec<ConnId> = self.sessions.iter().filter(|(_, s)| !live(s.who)).map(|(c, _)| *c).collect();
         self.nonces.retain(|(ident, _), _| ident.is_none_or(|a| current.contains_key(&a)));
@@ -248,15 +248,15 @@ fn auth(db: &ReadOnly, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> 
         (None, true) => Who::Main,
         (Some(s), false) if !matches!(had, Some(Who::Client { .. })) => {
             let hash = osis_base::hash::hash(&s);
-            let Some(thing) = client_of(&current, &hash) else { return error(Code::REFUSED) };
+            let Some(actor) = client_of(&current, &hash) else { return error(Code::REFUSED) };
             let (mine, all) = db.locked(|l| {
                 let clients = || l.port.sessions.iter().filter(|(c, _)| **c != conn).filter_map(|(_, s)| s.who.ident());
-                (clients().filter(|a| *a == thing).count(), clients().count())
+                (clients().filter(|a| *a == actor).count(), clients().count())
             });
             if mine >= MAX_CONNS_PER_CLIENT || all >= MAX_CLIENTS {
                 return error(Code::RATE_LIMITED);
             }
-            Who::Client { thing, hash }
+            Who::Client { actor, hash }
         }
         _ => return error(Code::REFUSED),
     };
@@ -266,14 +266,14 @@ fn auth(db: &ReadOnly, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> 
 
 /// The `clients^.0` entries that authenticate now (`until` not passed): thing to secret hash.
 /// The node's own read, whatever `db` acts as (a session's callback checks it).
-fn clients(db: &ReadOnly) -> Result<BTreeMap<Tid, [u8; 32]>> {
+fn clients(db: &ReadOnly) -> Result<BTreeMap<ActorId, [u8; 32]>> {
     let now = db.inner.clock.now_wall_ms();
-    let entries = ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| r.get(db.inner.node, &osis_schema::core_types::CLIENTS))?.unwrap_or_default();
-    Ok(entries.into_iter().filter(|(_, c)| c.until.is_none_or(|u| u.0 > now.0)).map(|(a, c)| (a.0, c.secret_hash)).collect())
+    let entries = ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| r.get(db.inner.root, &osis_schema::core_types::CLIENTS))?.unwrap_or_default();
+    Ok(entries.into_iter().filter(|(_, c)| c.until.is_none_or(|u| u.0 > now.0)).map(|(a, c)| (a, c.secret_hash)).collect())
 }
 
-/// The client's thing of `current` whose secret hash is `hash` (compared in constant time).
-fn client_of(current: &BTreeMap<Tid, [u8; 32]>, hash: &[u8; 32]) -> Option<Tid> {
+/// The client's actor of `current` whose secret hash is `hash` (compared in constant time).
+fn client_of(current: &BTreeMap<ActorId, [u8; 32]>, hash: &[u8; 32]) -> Option<ActorId> {
     current.iter().find(|(_, h)| same(&h[..], hash)).map(|(a, _)| *a)
 }
 
@@ -281,8 +281,8 @@ fn client_of(current: &BTreeMap<Tid, [u8; 32]>, hash: &[u8; 32]) -> Option<Tid> 
 /// secret hash changes or its `until` passes (spec/sync-transport.md §6 End of a client session).
 fn session(db: &ReadOnly, conn: ConnId) -> Result<Option<(Who, [u8; 16])>> {
     let Some((who, id)) = db.locked(|l| l.port.sessions.get(&conn).map(|s| (s.who, s.id))) else { return Ok(None) };
-    if let Who::Client { thing, hash } = who
-        && client_of(&clients(db)?, &hash) != Some(thing)
+    if let Who::Client { actor, hash } = who
+        && client_of(&clients(db)?, &hash) != Some(actor)
     {
         let gone = db.locked(|l| l.port.sessions.remove(&conn));
         drop(gone);
@@ -300,11 +300,11 @@ fn session_of(db: &ReadOnly, conn: ConnId) -> std::result::Result<(Who, [u8; 16]
 fn handle(db: &ReadOnly, who: Who) -> crate::Osis {
     match who {
         Who::Main => crate::Osis::internal(db.inner.clone(), None),
-        Who::Client { thing, .. } => crate::Osis::internal(db.inner.clone(), Some(thing)),
+        Who::Client { actor, .. } => crate::Osis::internal(db.inner.clone(), Some(actor)),
     }
 }
 
-/// A Call: run as the session's thing, its reply within `max_reply`.
+/// A Call: run as the session's actor, its reply within `max_reply`.
 fn call(db: &ReadOnly, conn: ConnId, max_reply: u64, method: u64, args: Vec<Value>) -> Msg {
     let (who, id) = match session_of(db, conn) {
         Ok(s) => s,
@@ -328,7 +328,7 @@ fn call(db: &ReadOnly, conn: ConnId, max_reply: u64, method: u64, args: Vec<Valu
 /// What a client session asking for a row of the node's own state hears (spec/wire.md
 /// §11.2: code 11).
 fn main_only() -> Error {
-    Error::Unsupported("not for a client's thing: the node's own state".into())
+    Error::Unsupported("not for a client's actor: the node's own state".into())
 }
 
 /// Runs `f` on `args` decoded as its arguments; its result encoded.
@@ -341,7 +341,7 @@ fn on<A: Form, R: Form>(args: Value, f: impl FnOnce(A) -> Result<R>) -> Result<V
 /// reply at most `limit` bytes.
 fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value> {
     match method {
-        method::WHOAMI => on(args, |()| Ok((h.author(), h.node(), h.settings_thing()?))),
+        method::WHOAMI => on(args, |()| Ok((h.author(), h.node_actor(), h.node_root(), h.settings_thing()?))),
         method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| Ok(h.read_local(|r| r.get_path(t, &crate::DynamicAspectKey::untyped(k), &p)))),
         method::ASPECTS => on(args, |(t,)| h.aspects(t)),
         method::HAS_CONTENT => on(args, |(t,)| h.has_content(t)),
@@ -367,8 +367,8 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::HOLDS => on(args, |(by, t)| h.holds(by, t)),
         method::RETAINED_COPIES => on(args, |()| h.retained_copies()),
         method::DROP_RETAINED_COPY => on(args, |(t,)| h.drop_retained_copy(t)),
-        method::GRANT => on(args, |(t, actor, role, o): (Tid, Tid, _, _)| h.grant(t, actor, role, o)),
-        method::SET_ROLE => on(args, |(t, actor, role, o): (Tid, Tid, _, _)| h.set_role(t, actor, role, o)),
+        method::GRANT => on(args, |(t, actor, role, o): (Tid, ActorId, _, _)| h.grant(t, actor, role, o)),
+        method::SET_ROLE => on(args, |(t, actor, role, o): (Tid, ActorId, _, _)| h.set_role(t, actor, role, o)),
         method::LEAVE => on(args, |(actor, t, o)| h.leave(actor, t, o)),
         method::MAKE_ACTOR => on(args, |(t,)| h.make_actor(t)),
         method::DESTROY => on(args, |(t,)| h.destroy(t)),
@@ -702,7 +702,7 @@ fn run_write(h: &crate::Osis, method: u64, args: Vec<Value>) -> Result<Value> {
 }
 
 /// A Sub: the filter's value now in its Reply and a Notify each time it reads otherwise, read
-/// as the session's thing at each send (notes/client-port.md §2 Subscriptions as pushes).
+/// as the session's actor at each send (notes/client-port.md §2 Subscriptions as pushes).
 fn sub(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, max_reply: u64, f: Value, answer: &mut dyn FnMut(&mut Locked, Msg)) {
     let mut refuse = |m: Msg| db.locked(|l| answer(l, m));
     let who = match session_of(db, conn) {
