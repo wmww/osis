@@ -6,9 +6,8 @@
 use super::{Ctx, Due, Member, Moved, Naming, Opens, Sides};
 use crate::types::{ConnId, RecordId, SourceClass, Unit, UnitName};
 use osis_base::memo::Stamped;
-use osis_base::{Role, Tid};
+use osis_base::{ActorId, Role, Tid};
 use osis_engine::sync::By;
-use osis_blob::UnitKind;
 use osis_proto::limits::{MAX_UNITS, REPLY_BUDGET};
 use osis_proto::{Msg, Named, RecordAt, UnitsKind};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -18,11 +17,11 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub(super) struct Set {
     naming: Stamped<Unit, Naming>,
-    /// The things of `naming`, by address.
-    things: BTreeMap<[u8; 32], Tid>,
+    /// The things and actors of `naming`, by address: each as its thing unit or key unit.
+    named: BTreeMap<[u8; 32], Unit>,
     /// The units each actor has a role on, and those of the side of each.
     by_actor: BTreeMap<By, BTreeSet<Unit>>,
-    by_side: BTreeMap<Tid, BTreeSet<Unit>>,
+    by_side: BTreeMap<ActorId, BTreeSet<Unit>>,
     /// The things wanted.
     wants: BTreeSet<Tid>,
     /// The key units.
@@ -32,13 +31,13 @@ pub(super) struct Set {
     log: BTreeMap<u64, Unit>,
     end: u64,
     /// Per actor, the units of things that name it or whose own it is.
-    beside: BTreeMap<Tid, BTreeSet<Unit>>,
+    beside: BTreeMap<ActorId, BTreeSet<Unit>>,
     loaded: bool,
 }
 
 impl Default for Set {
     fn default() -> Set {
-        Set { naming: Stamped::new("opens: naming"), things: BTreeMap::new(), by_actor: BTreeMap::new(), by_side: BTreeMap::new(), wants: BTreeSet::new(), open: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, beside: BTreeMap::new(), loaded: false }
+        Set { naming: Stamped::new("opens: naming"), named: BTreeMap::new(), by_actor: BTreeMap::new(), by_side: BTreeMap::new(), wants: BTreeSet::new(), open: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, beside: BTreeMap::new(), loaded: false }
     }
 }
 
@@ -56,18 +55,29 @@ impl Set {
         self.naming.get(s)
     }
 
-    pub(super) fn thing_at(&self, address: &[u8; 32]) -> Option<Tid> {
-        self.things.get(address).copied()
+    /// The thing unit or key unit of what is at `address`.
+    pub(super) fn at(&self, address: &[u8; 32]) -> Option<Unit> {
+        self.named.get(address).copied()
+    }
+
+    /// The unit `name` names, where its thing or actor is known here.
+    fn unit(&self, name: &UnitName) -> Option<Unit> {
+        let (kind, address) = split(name);
+        match (kind, self.at(&address)?) {
+            (0, u @ Unit::Thing(_)) | (2, u @ Unit::Keys(_)) => Some(u),
+            (1, Unit::Thing(t)) => Some(Unit::Kept(t)),
+            _ => None,
+        }
     }
 
     /// Whether T is wanted here: named to every peer, by its thing unit.
     pub(super) fn wanted(&self, t: &Tid) -> bool {
-        self.naming.get(&Unit::thing(*t)).is_some_and(|n| n.class == SourceClass::Wanted)
+        self.naming.get(&Unit::Thing(*t)).is_some_and(|n| n.class == SourceClass::Wanted)
     }
 
     /// Whether this node reads T.
     pub(super) fn reads(&self, t: &Tid) -> bool {
-        self.naming.get(&Unit::thing(*t)).is_some_and(|n| n.class == SourceClass::Reader)
+        self.naming.get(&Unit::Thing(*t)).is_some_and(|n| n.class == SourceClass::Reader)
     }
 
     /// Puts S's naming, with its indexes; what it was.
@@ -86,21 +96,16 @@ impl Set {
         reindex(&mut self.by_actor, s, &was, &now, |n| n.to.keys().copied().collect());
         reindex(&mut self.by_side, s, &was, &now, |n| n.names.union(&n.wanted_as).copied().collect());
         reindex(&mut self.beside, s, &was, &now, |n| n.names.union(&n.behind).copied().collect());
-        match now.is_some() && s.kind == UnitKind::Keys {
-            true => drop(self.open.insert(s)),
-            false => drop(self.open.remove(&s)),
+        match s {
+            Unit::Keys(_) => drop(if now.is_some() { self.open.insert(s) } else { self.open.remove(&s) }),
+            Unit::Thing(t) => drop(if now.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) { self.wants.insert(t) } else { self.wants.remove(&t) }),
+            Unit::Kept(_) => {}
         }
-        if s.kind == UnitKind::Thing {
-            match now.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) {
-                true => drop(self.wants.insert(s.tid)),
-                false => drop(self.wants.remove(&s.tid)),
-            }
-        }
-        let address = split(&s.name()).1;
+        let (address, of) = (split(&s.name()).1, s.tid().map_or(s, Unit::Thing));
         if now.is_some() {
-            self.things.insert(address, s.tid);
-        } else if [Unit::thing(s.tid), Unit::kept(s.tid), Unit::keys(s.tid)].iter().all(|u| self.naming.get(u).is_none()) {
-            self.things.remove(&address);
+            self.named.insert(address, of);
+        } else if [Some(of), s.tid().map(Unit::Kept)].iter().flatten().all(|u| self.naming.get(u).is_none()) {
+            self.named.remove(&address);
         }
         was
     }
@@ -113,7 +118,7 @@ impl Set {
 
 /// The key units that go beside a unit named as `n`.
 fn beside(n: Option<&Naming>) -> impl Iterator<Item = Unit> + '_ {
-    n.into_iter().flat_map(|n| n.names.union(&n.behind)).map(|t| Unit::keys(*t))
+    n.into_iter().flat_map(|n| n.names.union(&n.behind)).map(|a| Unit::Keys(*a))
 }
 
 pub(super) fn drop_from<K: Ord, V: Ord>(ix: &mut BTreeMap<K, BTreeSet<V>>, k: &K, v: &V) {
@@ -132,20 +137,12 @@ pub(super) fn split(n: &UnitName) -> (u8, [u8; 32]) {
     (n.0[0], a)
 }
 
-fn unit_of(kind: u8, t: Tid) -> Unit {
-    match kind {
-        0 => Unit::thing(t),
-        1 => Unit::kept(t),
-        _ => Unit::keys(t),
-    }
-}
-
 /// This side's class for S where the two sides are `x`, where it names it (§4 Naming): of a thing of its side alone, the
 /// role the grants give the peer's is what S needs, read for a thing unit, sync for a kept one. A wanted thing is named to
 /// anyone; a key unit as `open_class` says.
 fn named_to(n: Option<&Naming>, s: &Unit, x: &Sides) -> Option<SourceClass> {
-    let n = n.filter(|n| s.kind != UnitKind::Keys && n.of_side(&x.own))?;
-    let need = if s.kind == UnitKind::Thing { Role::Read } else { Role::Sync };
+    let n = n.filter(|n| s.actor().is_none() && n.of_side(&x.own))?;
+    let need = if s.is_kept() { Role::Sync } else { Role::Read };
     match n.class {
         SourceClass::Wanted => Some(n.class),
         _ => (n.role(&x.peer) >= Some(need)).then_some(n.class),
@@ -155,10 +152,10 @@ fn named_to(n: Option<&Naming>, s: &Unit, x: &Sides) -> Option<SourceClass> {
 /// Whether a unit of S's kind is shared by two sides of these classes (§4 Fitting).
 fn fits(s: &Unit, a: SourceClass, b: SourceClass) -> bool {
     use SourceClass::*;
-    match s.kind {
-        UnitKind::Thing => matches!((a, b), (Reader, Reader) | (Wanted, Reader) | (Reader, Wanted)),
-        UnitKind::Kept => matches!((a, b), (Reader | Store, Reader | Store | Wanted) | (Wanted, Reader | Store)),
-        UnitKind::Keys => matches!((a, b), (Open, Open)),
+    match s {
+        Unit::Thing(_) => matches!((a, b), (Reader, Reader) | (Wanted, Reader) | (Reader, Wanted)),
+        Unit::Kept(_) => matches!((a, b), (Reader | Store, Reader | Store | Wanted) | (Wanted, Reader | Store)),
+        Unit::Keys(_) => matches!((a, b), (Open, Open)),
     }
 }
 
@@ -254,49 +251,50 @@ impl Opens {
 
     /// This side's class for S toward record `rid`'s peer.
     pub(super) fn own(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
-        match s.kind {
-            UnitKind::Keys => self.open_class(rid, s).then_some(SourceClass::Open),
+        match s {
+            Unit::Keys(a) => self.open_class(rid, a).then_some(SourceClass::Open),
             _ => named_to(self.set.naming.get(s), s, self.sides_of(rid)?),
         }
     }
 
-    /// Whether this side names key unit S to `rid`'s peer (spec/sync-opens.md §4 Naming): beside what it names the peer;
+    /// Whether this side names the key unit of `a` to `rid`'s peer (spec/sync-opens.md §4 Naming): beside what it names the peer;
     /// of the two actors shown; and in answer, beside a thing it wants, or one naming the peer's actor whose role it cannot
     /// judge yet.
     ///
     /// Invariant: of an actor no thing of this side names, nobody is told.
-    fn open_class(&self, rid: RecordId, s: &Unit) -> bool {
-        if self.set.naming.get(s).is_none() {
+    fn open_class(&self, rid: RecordId, a: &ActorId) -> bool {
+        let s = Unit::Keys(*a);
+        if self.set.naming.get(&s).is_none() {
             return false;
         }
-        if self.reaches(rid, s) {
+        if self.reaches(rid, a) {
             return true;
         }
         let Some(c) = self.on.get(&rid).and_then(|c| self.conns.get(c)) else { return false };
         let peer = c.peer.map(|p| p.0);
-        let theirs = peer == Some(s.tid);
-        if c.own == Some(s.tid) || theirs && c.bind.dialer {
+        let theirs = peer == Some(*a);
+        if c.own == Some(*a) || theirs && c.bind.dialer {
             return true;
         }
         let asked = || self.records.get(&rid).is_some_and(|r| r.asks.contains(&s.name()));
-        let of_side = |n: &Naming| n.of_side(&c.sides.own) && n.names.contains(&s.tid) && (n.class == SourceClass::Wanted || peer.is_some_and(|p| n.names.contains(&p)));
-        (theirs || asked()) && self.set.beside.get(&s.tid).into_iter().flatten().filter_map(|u| self.set.naming.get(u)).any(of_side)
+        let of_side = |n: &Naming| n.of_side(&c.sides.own) && n.names.contains(a) && (n.class == SourceClass::Wanted || peer.is_some_and(|p| n.names.contains(&p)));
+        (theirs || asked()) && self.set.beside.get(a).into_iter().flatten().filter_map(|u| self.set.naming.get(u)).any(of_side)
     }
 
-    /// Whether this side may name `rid`'s peer, as reader or store, a thing beside which key unit S goes: a thing's own
+    /// Whether this side may name `rid`'s peer, as reader or store, a thing beside which the key unit of `a` goes: a thing's own
     /// actors beside its thing unit alone.
-    pub(super) fn reaches(&self, rid: RecordId, s: &Unit) -> bool {
+    pub(super) fn reaches(&self, rid: RecordId, a: &ActorId) -> bool {
         let Some(x) = self.sides_of(rid) else { return false };
-        self.set.beside.get(&s.tid).into_iter().flatten().any(|u| {
+        self.set.beside.get(a).into_iter().flatten().any(|u| {
             let n = self.set.naming.get(u);
-            named_to(n, u, x).is_some_and(|c| c != SourceClass::Wanted) && n.is_some_and(|n| n.names.contains(&s.tid) || u.kind == UnitKind::Thing)
+            named_to(n, u, x).is_some_and(|c| c != SourceClass::Wanted) && n.is_some_and(|n| n.names.contains(a) || !u.is_kept())
         })
     }
 
     /// Whether S, shared with `rid`'s peer, counts there is read again (`Record::asides`): a key unit only where
     /// this side names the peer a thing beside it.
     fn weigh(&mut self, rid: RecordId, s: Unit, moved: &mut Vec<Moved>) {
-        let aside = s.kind == UnitKind::Keys && self.records.get(&rid).is_some_and(|r| r.members.contains_key(&s)) && !self.reaches(rid, &s);
+        let aside = s.actor().is_some_and(|a| self.records.get(&rid).is_some_and(|r| r.members.contains_key(&s)) && !self.reaches(rid, &a));
         let Some(r) = self.records.get_mut(&rid) else { return };
         if !(if aside { r.asides.insert(s) } else { r.asides.remove(&s) }) {
             return;
@@ -311,7 +309,7 @@ impl Opens {
     }
 
     pub(super) fn weigh_all(&mut self, rid: RecordId, moved: &mut Vec<Moved>) {
-        let of: Vec<Unit> = self.records.get(&rid).into_iter().flat_map(|r| r.members.keys()).filter(|s| s.kind == UnitKind::Keys).copied().collect();
+        let of: Vec<Unit> = self.records.get(&rid).into_iter().flat_map(|r| r.members.keys()).filter(|s| s.actor().is_some()).copied().collect();
         of.into_iter().for_each(|s| self.weigh(rid, s, moved));
     }
 
@@ -322,10 +320,10 @@ impl Opens {
     /// share it says nothing of the peer.
     pub fn gives(&self, conn: ConnId, s: &Unit) -> bool {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return false };
-        let role = || self.set.naming.get(&Unit::thing(s.tid)).zip(self.sides_of(rid)).is_some_and(|(n, x)| n.role(&x.peer).is_some());
-        match s.kind {
-            UnitKind::Keys => self.own(rid, s).is_some(),
-            _ => self.shares(rid, &s.tid) && (!self.set.wanted(&s.tid) || role()),
+        let role = |t| self.set.naming.get(&Unit::Thing(t)).zip(self.sides_of(rid)).is_some_and(|(n, x)| n.role(&x.peer).is_some());
+        match s {
+            Unit::Keys(a) => self.open_class(rid, a),
+            Unit::Thing(t) | Unit::Kept(t) => self.shares(rid, t) && (!self.set.wanted(t) || role(*t)),
         }
     }
 
@@ -336,22 +334,22 @@ impl Opens {
 
     /// `serves`, were the two sides `x`.
     pub(super) fn serves_as(&self, rid: RecordId, x: &Sides, s: &Unit) -> bool {
-        match s.kind {
-            UnitKind::Keys => self.set.naming.get(s).is_some() && self.records.get(&rid).is_some_and(|r| r.members.contains_key(s)),
+        match s {
+            Unit::Keys(_) => self.set.naming.get(s).is_some() && self.records.get(&rid).is_some_and(|r| r.members.contains_key(s)),
             // (what is shared of a wanted thing may be its kept unit)
-            _ => named_to(self.set.naming.get(s), s, x).is_some() || named_to(self.set.naming.get(&Unit::thing(s.tid)), &Unit::thing(s.tid), x) == Some(SourceClass::Wanted),
+            Unit::Thing(t) | Unit::Kept(t) => named_to(self.set.naming.get(s), s, x).is_some() || named_to(self.set.naming.get(&Unit::Thing(*t)), &Unit::Thing(*t), x) == Some(SourceClass::Wanted),
         }
     }
 
     pub(super) fn shares(&self, rid: RecordId, t: &Tid) -> bool {
-        self.records.get(&rid).is_some_and(|r| r.members.contains_key(&Unit::thing(*t)) || r.members.contains_key(&Unit::kept(*t)))
+        self.records.get(&rid).is_some_and(|r| r.members.contains_key(&Unit::Thing(*t)) || r.members.contains_key(&Unit::Kept(*t)))
     }
 
     // ---- what this side may name moved ----
 
     pub(super) fn set_due(&mut self, ctx: &mut Ctx, due: &Due, moved: &mut Vec<Moved>) {
         let units: Vec<(Unit, Option<Naming>)> = due.units.iter().map(|s| (*s, ctx.holds.naming(s))).collect();
-        let noted = units.iter().filter(|(s, _)| s.kind != UnitKind::Keys);
+        let noted = units.iter().filter(|(s, _)| s.actor().is_none());
         let first = !std::mem::replace(&mut self.set.loaded, true);
         if first || noted.clone().next().is_some() {
             let keep: BTreeSet<Vec<u8>> = units.iter().filter(|x| x.1.is_some()).map(|x| x.0.to_bytes().to_vec()).collect();
@@ -395,8 +393,8 @@ impl Opens {
         }
         let open: BTreeSet<Unit> = beside(was.as_ref()).chain(beside(now.as_ref())).filter(|u| self.set.open.contains(u)).collect();
         for c in self.conns.values_mut() {
-            c.share.open.extend(open.iter().chain(Some(&s).filter(|s| s.kind == UnitKind::Keys)));
-            if s.kind != UnitKind::Keys && named_to(was.as_ref(), &s, &c.share.stated_as) != named_to(now.as_ref(), &s, &c.sides) {
+            c.share.open.extend(open.iter().chain(Some(&s).filter(|s| s.actor().is_some())));
+            if s.actor().is_none() && named_to(was.as_ref(), &s, &c.share.stated_as) != named_to(now.as_ref(), &s, &c.sides) {
                 c.share.units.insert(s);
             }
         }
@@ -405,16 +403,16 @@ impl Opens {
                 self.weigh(rid, *u, moved);
             }
         }
-        if s.kind == UnitKind::Keys && now.is_some() {
+        if s.actor().is_some() && now.is_some() {
             return;
         }
         // what rests on a naming that went or changed its class: a wanted thing's on either of its units
-        let wanted = s.kind != UnitKind::Keys && was.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) && now.as_ref().is_none_or(|n| n.class != SourceClass::Wanted);
-        let on: Vec<Unit> = if wanted { vec![Unit::thing(s.tid), Unit::kept(s.tid)] } else { vec![s] };
+        let wanted = s.tid().filter(|_| was.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) && now.as_ref().is_none_or(|n| n.class != SourceClass::Wanted));
+        let on: Vec<Unit> = wanted.map_or(vec![s], |t| vec![Unit::Thing(t), Unit::Kept(t)]);
         for u in on {
             for rid in self.stamps.held.get(&u).cloned().unwrap_or_default() {
                 let Some(m) = self.records.get(&rid).and_then(|r| r.members.get(&u)).copied() else { continue };
-                if wanted && m.own != SourceClass::Wanted {
+                if wanted.is_some() && m.own != SourceClass::Wanted {
                     continue;
                 }
                 let own = now.as_ref().filter(|_| u == s).map(|n| n.class).filter(|c| fits(&u, *c, m.class));
@@ -424,8 +422,8 @@ impl Opens {
                 self.set_member(rid, u, own.map(|own| Member { own, ..m }), moved);
             }
         }
-        if s.kind == UnitKind::Thing {
-            self.founds_due.insert(s.tid);
+        if let Unit::Thing(t) = s {
+            self.founds_due.insert(t);
         }
     }
 
@@ -455,7 +453,7 @@ impl Opens {
         let Some(r) = self.record_on(conn) else { return };
         if !r.found {
             // what this side names no more is in no list: the end of a want above all
-            let gone = |n: &&UnitName| self.set.thing_at(&split(n).1).is_none_or(|t| self.own(rid, &unit_of(split(n).0, t)).is_none());
+            let gone = |n: &&UnitName| self.set.unit(n).is_none_or(|s| self.own(rid, &s).is_none());
             let gone: Vec<UnitName> = r.owing.iter().filter(gone).copied().collect();
             for n in self.ends_between(ctx, conn) {
                 self.owe(rid, n);
@@ -478,7 +476,7 @@ impl Opens {
         let Some(x) = self.conns.get(&conn).map(|c| c.sides.clone()) else { return Vec::new() };
         let of = x.peer.keys().map(By::actor).filter(|a| !a.is_public()).filter_map(|a| self.set.by_side.get(a));
         let all: BTreeSet<&Unit> = of.flatten().filter(|s| self.set.naming.get(s).is_some_and(|n| n.of_side(&x.own) && n.class != SourceClass::Wanted)).collect();
-        all.into_iter().filter(|s| named_to(self.set.naming.get(s), s, &x).is_none() || self.pass.ended(&s.tid)).filter(|s| self.pass.ended(&s.tid) || !ctx.holds.ended(&s.tid, &x.peer).is_empty()).map(|s| s.name()).collect()
+        all.into_iter().filter(|s| s.tid().is_some_and(|t| self.pass.ended(&t) || named_to(self.set.naming.get(s), s, &x).is_none() && !ctx.holds.ended(&t, &x.peer).is_empty())).map(|s| s.name()).collect()
     }
 
     /// Every key unit that may go on `conn` is judged.
@@ -519,10 +517,10 @@ impl Opens {
         // wanted things and the actors shown are in no list; stated first, the peer takes none for refused
         let mut wants = Vec::new();
         if let Some(rid) = rec {
-            let things = self.set.wants.iter().map(|t| Unit::thing(*t));
-            let keys = shown.into_iter().flatten().map(Unit::keys);
+            let things = self.set.wants.iter().map(|t| Unit::Thing(*t));
+            let keys = shown.into_iter().flatten().map(Unit::Keys);
             wants = things.chain(keys).filter_map(|s| Some((s, self.own(rid, &s)?))).map(|(s, c)| Named::new(s.name(), Some(c))).collect();
-            for s in shown.into_iter().flatten().map(Unit::keys).filter(|s| self.own(rid, s).is_some()).collect::<Vec<_>>() {
+            for s in shown.into_iter().flatten().map(Unit::Keys).filter(|s| self.own(rid, s).is_some()).collect::<Vec<_>>() {
                 if self.records.get_mut(&rid).is_some_and(|r| r.open.insert(s, SourceClass::Open).is_none()) {
                     self.dirty(rid).open.insert(s);
                 }
@@ -621,7 +619,7 @@ impl Opens {
                     open.extend(self.set.open_from(s));
                 }
             }
-            open.extend([c.own, c.peer.map(|p| p.0)].into_iter().flatten().map(Unit::keys));
+            open.extend([c.own, c.peer.map(|p| p.0)].into_iter().flatten().map(Unit::Keys));
         }
         let stated = c.sides.clone();
         c.share.stated_as = stated.clone();
@@ -629,17 +627,15 @@ impl Opens {
         // a name owed whose unit this side still names is judged with the rest
         let mut lost = BTreeSet::new();
         owed.retain(|name| {
-            let (kind, address) = split(name);
-            let Some(t) = self.set.thing_at(&address) else { return true };
-            let s = unit_of(kind, t);
+            let Some(s) = self.set.unit(name) else { return true };
             if self.set.naming.get(&s).is_none() {
                 // the unit is held no more, its thing is: what ended the peer's role there is told as for any other
-                if let Some(c) = self.conns.get_mut(&conn).filter(|_| kind < 2) {
+                if let (Some(c), Some(t)) = (self.conns.get_mut(&conn), s.tid()) {
                     c.show.ended(t);
                 }
                 return true;
             }
-            if kind < 2 {
+            if s.actor().is_none() {
                 units.insert(s);
             } else {
                 open.insert(s);
@@ -662,8 +658,8 @@ impl Opens {
             let shared = self.unshare(rid, s, moved);
             if shared || self.records.get(&rid).is_some_and(|r| r.owing.contains(&s.name())) {
                 gone.push(Named::new(s.name(), None));
-                if let Some(c) = self.conns.get_mut(&conn) {
-                    c.show.ended(s.tid);
+                if let (Some(c), Some(t)) = (self.conns.get_mut(&conn), s.tid()) {
+                    c.show.ended(t);
                 }
             }
         }
@@ -683,7 +679,7 @@ impl Opens {
                 gone.push(Named::new(s.name(), None));
             // Invariant: one this side names only as the peer does, its answer says; stated besides while a statement is
             // out, two sides that stop naming it at once would go on naming it to each other and taking it back
-            } else if own.is_some() && (was != own || owing && (lost.contains(&s) || self.reaches(rid, &s))) {
+            } else if own.is_some() && (was != own || owing && (lost.contains(&s) || s.actor().is_some_and(|a| self.reaches(rid, &a)))) {
                 // as for any other: one the peer may share still ends there first
                 if owing && member.is_none() {
                     gone.push(Named::new(s.name(), None));
@@ -767,17 +763,15 @@ impl Opens {
     /// One unit the peer names, or names no more: what it shares is computed again, and what this side names of
     /// it goes in `answer`.
     fn peer_names(&mut self, conn: ConnId, rid: RecordId, n: &Named, answer: &mut Vec<Named>, moved: &mut Vec<Moved>) {
-        let (kind, address) = split(&n.unit);
         if n.class == Some(SourceClass::Wanted) && let Some(c) = self.conns.get_mut(&conn) {
             c.share.wanted.insert(n.unit);
         }
         self.asks(rid, n.unit, n.class);
         // a thing not held, nor wanted: as it is answered wherever nothing is known of it
-        let Some(t) = self.set.thing_at(&address) else { return };
-        let s = unit_of(kind, t);
+        let Some(s) = self.set.unit(&n.unit) else { return };
         // what it shared as wanted ends with any other statement of the thing
-        if kind == 0 && n.class != Some(SourceClass::Wanted) {
-            for u in [Unit::thing(t), Unit::kept(t)] {
+        if let Unit::Thing(t) = s && n.class != Some(SourceClass::Wanted) {
+            for u in [Unit::Thing(t), Unit::Kept(t)] {
                 if self.records.get(&rid).and_then(|r| r.members.get(&u)).is_some_and(|m| m.class == SourceClass::Wanted) {
                     self.set_member(rid, u, None, moved);
                 }
@@ -785,12 +779,12 @@ impl Opens {
         }
         let Some(class) = n.class else {
             // it may have come to hold T, and lack what gives this node its role there
-            if kind < 2 && let Some(c) = self.conns.get_mut(&conn) {
+            if let (Some(c), Some(t)) = (self.conns.get_mut(&conn), s.tid()) {
                 c.show.refused(t);
             }
             return self.set_member(rid, s, None, moved);
         };
-        if kind == 2 {
+        if s.actor().is_some() {
             let own = self.own(rid, &s);
             if let (Some(c), Some(r)) = (own, self.records.get_mut(&rid))
                 && r.open.insert(s, c) != own
@@ -804,15 +798,13 @@ impl Opens {
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.share.seen.insert(u);
                 }
-                answer.push(match own {
-                    SourceClass::Wanted if kind < 2 => Named::new(Unit::thing(t).name(), Some(own)),
-                    _ => Named::new(u.name(), Some(own)),
-                });
+                let as_wanted = s.tid().filter(|_| own == SourceClass::Wanted).map(Unit::Thing);
+                answer.push(Named::new(as_wanted.unwrap_or(u).name(), Some(own)));
             }
             None => {
                 self.set_member(rid, s, None, moved);
-                let role = self.sides_of(rid).and_then(|x| self.set.naming.get(&Unit::thing(t))?.role(&x.peer));
-                if kind < 2 && role < Some(osis_base::Role::Read)
+                let role = |t| self.sides_of(rid).and_then(|x| self.set.naming.get(&Unit::Thing(t))?.role(&x.peer));
+                if let Some(t) = s.tid().filter(|t| role(*t) < Some(Role::Read))
                     && let Some(c) = self.conns.get_mut(&conn)
                 {
                     c.show.ended(t);
@@ -840,32 +832,35 @@ impl Opens {
             true => drop(self.askers.entry(address).or_default().insert(rid)),
             false => drop_from(&mut self.askers, &address, &rid),
         }
-        let Some(t) = self.set.thing_at(&address) else { return };
-        if open {
+        match self.set.at(&address) {
             // what this side names of it may turn on it
-            if let Some(c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
-                c.share.open.insert(Unit::keys(t));
+            Some(s @ Unit::Keys(_)) => {
+                if let Some(c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
+                    c.share.open.insert(s);
+                }
             }
-            return;
+            Some(Unit::Thing(t) | Unit::Kept(t)) => {
+                self.founds_due.insert(t);
+                [Unit::Thing(t), Unit::Kept(t)].iter().for_each(|s| self.stamps.peers.wrote(s, true));
+            }
+            None => {}
         }
-        self.founds_due.insert(t);
-        [Unit::thing(t), Unit::kept(t)].iter().for_each(|s| self.stamps.peers.wrote(s, true));
     }
 
     /// What `rid`'s peer asks for is looked at again: its record is in memory again, or its role may have moved.
     pub(super) fn asked_again(&mut self, rid: RecordId) {
         let asks = self.records.get(&rid).into_iter().flat_map(|r| &r.asks);
-        self.founds_due.extend(asks.filter_map(|n| self.set.thing_at(&split(n).1)).collect::<Vec<_>>());
+        self.founds_due.extend(asks.filter_map(|n| self.set.unit(n)?.tid()).collect::<Vec<_>>());
     }
 
     /// The unit this side shares with a peer naming `s` as `class`, and its own class there.
     fn fitting(&self, rid: RecordId, s: Unit, class: SourceClass) -> Option<(Unit, SourceClass)> {
-        if s.kind != UnitKind::Keys && self.set.wanted(&s.tid) {
-            self.own(rid, &Unit::thing(s.tid))?;
+        if let Some(t) = s.tid().filter(|t| self.set.wanted(t)) {
+            self.own(rid, &Unit::Thing(t))?;
             return fits(&s, SourceClass::Wanted, class).then_some((s, SourceClass::Wanted));
         }
-        let units = if class == SourceClass::Wanted && s.kind != UnitKind::Keys { vec![s, Unit::kept(s.tid)] } else { vec![s] };
-        units.into_iter().find_map(|u| self.own(rid, &u).filter(|own| fits(&u, *own, class)).map(|own| (u, own)))
+        let kept = s.tid().filter(|_| class == SourceClass::Wanted).map(Unit::Kept);
+        [Some(s), kept].into_iter().flatten().find_map(|u| self.own(rid, &u).filter(|own| fits(&u, *own, class)).map(|own| (u, own)))
     }
 
     /// The answer to the oldest page out.
@@ -899,20 +894,19 @@ impl Opens {
                     self.asks(rid, kept, of(1));
                 }
             }
-            let Some(t) = self.set.thing_at(&address) else { continue };
-            if kind < 2 && n.class == Some(SourceClass::Wanted) {
+            let Some(s) = self.set.unit(&n.unit) else { continue };
+            if let Some(t) = s.tid().filter(|_| n.class == Some(SourceClass::Wanted)) {
                 // the want ended while the answer was on its way: the peer still counts on it
                 if !self.set.wanted(&t) && !later.contains(&n.unit) {
                     self.owe(rid, n.unit);
                 }
-                for u in [Unit::thing(t), Unit::kept(t)] {
+                for u in [Unit::Thing(t), Unit::Kept(t)] {
                     let class = theirs.iter().find(|x| x.unit == u.name()).and_then(|x| x.class);
                     let fit = class.filter(|c| self.set.wanted(&t) && fits(&u, SourceClass::Wanted, *c));
                     self.set_member(rid, u, fit.map(|class| Member { class, own: SourceClass::Wanted }), moved);
                 }
                 continue;
             }
-            let s = unit_of(kind, t);
             self.stamps.peers.wrote(&s, true);
             // Invariant: what this side named no more was shared no more as it said so. If it is shared again, the peer
             // named it since, which the answer to the earlier word does not speak of
@@ -922,12 +916,12 @@ impl Opens {
             let class = theirs.iter().find(|x| x.unit == n.unit || kind < 2 && x.class == Some(SourceClass::Wanted)).and_then(|x| x.class);
             let own = self.own(rid, &s);
             let now = own.zip(class).filter(|(o, c)| fits(&s, *o, *c)).map(|(own, class)| Member { class, own });
-            if kind < 2 && own.is_some() && now.is_none() && class.is_none()
-                && let Some(c) = self.conns.get_mut(&conn)
+            if own.is_some() && now.is_none() && class.is_none()
+                && let (Some(c), Some(t)) = (self.conns.get_mut(&conn), s.tid())
             {
                 c.show.refused(t);
             }
-            if kind == 2 || !self.set.wanted(&t) {
+            if s.tid().is_none_or(|t| !self.set.wanted(&t)) {
                 self.set_member(rid, s, now, moved);
             }
         }
@@ -954,9 +948,9 @@ impl Opens {
         if listed {
             for s in own.iter().filter(|s| !seen.contains(s)) {
                 // one kept in a blind store its reader may hold only once named to it
-                match self.set.naming.get(s).is_some_and(|n| n.class == SourceClass::Store) {
-                    true => drop(c.share.units.insert(*s)),
-                    false => c.show.refused(s.tid),
+                match s.tid().filter(|_| self.set.naming.get(s).is_none_or(|n| n.class != SourceClass::Store)) {
+                    None => drop(c.share.units.insert(*s)),
+                    Some(t) => c.show.refused(t),
                 }
             }
         }
@@ -968,7 +962,7 @@ impl Opens {
             r.found = true;
             self.dirty(rid).core = true;
             let stale: Vec<Unit> = match listed {
-                true => self.records.get(&rid).into_iter().flat_map(|r| r.members.iter()).filter(|(s, m)| s.kind != UnitKind::Keys && m.own != SourceClass::Wanted && m.class != SourceClass::Wanted && !seen.contains(s)).map(|x| *x.0).collect(),
+                true => self.records.get(&rid).into_iter().flat_map(|r| r.members.iter()).filter(|(s, m)| s.actor().is_none() && m.own != SourceClass::Wanted && m.class != SourceClass::Wanted && !seen.contains(s)).map(|x| *x.0).collect(),
                 false => Vec::new(),
             };
             for s in stale {
@@ -1013,8 +1007,8 @@ impl Opens {
             // its holding rests on this side's class there (`leave`), whether a connection holds the record or none
             self.stamps.sources.wrote_added(&(s, src), true, true);
         }
-        if s.is_kept() {
-            self.founds_due.insert(s.tid);
+        if let Unit::Kept(t) = s {
+            self.founds_due.insert(t);
         }
         let Some(conn) = conn else {
             if was.is_some() {
@@ -1040,7 +1034,7 @@ impl Opens {
     /// Whether this node holds T's kept unit while reading T (spec/sync-set.md §2): for a peer with a role on T
     /// that keeps it in a blind store, or wants T with no role to read it.
     fn founds(&self, t: &Tid) -> bool {
-        let (s, u) = (Unit::kept(*t), Unit::thing(*t));
+        let (s, u) = (Unit::Kept(*t), Unit::Thing(*t));
         let (kept, thing) = (s.name(), u.name());
         self.set.reads(t) && self.askers.get(&split(&kept).1).into_iter().flatten().any(|rid| {
             let Some((r, role)) = self.records.get(rid).zip(self.sides_of(*rid).and_then(|x| self.set.naming.get(&u).filter(|n| n.of_side(&x.own))?.role(&x.peer))) else { return false };
@@ -1060,6 +1054,6 @@ impl Opens {
     /// What founded a kept unit may have gone with a connection or record.
     pub(super) fn found_again(&mut self) {
         self.founds_due.extend(self.founded.iter().copied());
-        self.founds_due.extend(self.stamps.held.keys().filter(|s| s.is_kept()).map(|s| s.tid));
+        self.founds_due.extend(self.stamps.held.keys().filter_map(|s| if let Unit::Kept(t) = s { Some(*t) } else { None }));
     }
 }

@@ -314,7 +314,7 @@ fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it() {
     let (mut w, t, s) = crate::harness::history::three(crate::harness::history::Gives::Writes, 2);
     w.cap = crate::harness::WIDE_CAP;
     // node 1 keeps T in a blind store: its kept unit carries T's readable closure
-    let s = Unit::kept(s);
+    let s = Unit::Kept(s);
     let actor = actor_of(&mut w, 0, t);
     // in one commit with its strong, so that what is left of the commit is judged on
     let me = w.node(0).account.unwrap().actor;
@@ -391,7 +391,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
         (0..3).for_each(|i| w.expect_lost(i));
         let t2 = unlinked_t2(&mut w, t0, alice);
         w.run();
-        let s0 = Unit::thing(t0);
+        let s0 = Unit::Thing(t0);
         for refiled in [false, true] {
             for i in [0, 1, 2] {
                 assert_eq!(value(&mut w, i, &t0), Some(Value::Str("t0".into())), "back {back}, refiled {refiled}: node {i} reads T0");
@@ -456,7 +456,7 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     assert_eq!(holding(&mut w, 0, &t), None, "Alice holds no T yet");
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
     w.run();
-    assert!(w.store(0).syncs().contains_key(&Unit::kept(t)), "T's kept unit founded at Alice");
+    assert!(w.store(0).syncs().contains_key(&Unit::Kept(t)), "T's kept unit founded at Alice");
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("t".into())), "Alice reads T");
 }
 
@@ -517,7 +517,7 @@ fn a_reader_down_a_chain_lowered_reads_the_thing_no_more() {
         lower_record_grant(&mut w, 1, t2, t1, to);
         w.run();
         for t in [t0, t1] {
-            let s = Unit::thing(t);
+            let s = Unit::Thing(t);
             refile(&mut w, 1, 0, &s, false);
         }
         assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "to {to:?}: Alice reads T1");
@@ -542,7 +542,7 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
     assert_eq!(value(&mut w, 1, &t), None, "lowered: reads nothing");
     assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "kept in a blind store");
     assert!(!holds_value(&mut w, 1, &t), "lowered: holds T's value");
-    let s = Unit::thing(t);
+    let s = Unit::Thing(t);
     refile(&mut w, 0, 1, &s, false);
     w.power_off(1);
     w.power_on(1);

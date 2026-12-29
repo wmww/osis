@@ -199,7 +199,7 @@ fn cut_off() -> (World, osis_base::Tid) {
 fn named_then_cut(w: &mut World, t: osis_base::Tid) -> osis_engine::sync::Unit {
     play(w, &[Partition(0, 1), Grant(2, 0, 1, Gives::Syncs), Run]);
     w.rejoin(0, 1);
-    let s = osis_engine::sync::Unit::kept(t);
+    let s = osis_engine::sync::Unit::Kept(t);
     let mut steps = 0;
     while !w.node(0).node.status_of(&s).is_some_and(|x| !x.sources.is_empty()) {
         assert!(w.step_or_wake(), "node 0 comes to hold S");

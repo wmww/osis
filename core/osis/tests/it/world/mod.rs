@@ -611,7 +611,7 @@ impl World {
     pub fn hold(&mut self, i: usize, kind: u64, t: Option<Tid>) {
         use osis::internals::engine::sync::Unit;
         let from = self.nodes[i].fab;
-        let names = t.map(|t| [Unit::thing(t).name(), Unit::kept(t).name()]);
+        let names = t.map(|t| [Unit::Thing(t).name(), Unit::Kept(t).name()]);
         let h = self.net.hold(move |s| s.from == from && s.msg.kind() == kind && names.is_none_or(|n| units_of(s.msg).is_none_or(|us| us.iter().any(|u| n.contains(u)))));
         self.holds.push(h);
     }
@@ -825,7 +825,7 @@ impl World {
     /// hostile reader's acts).
     pub fn opened_by(&self, i: usize, t: Tid, secrets: &[osis::internals::Secret32]) -> (BTreeSet<osis::internals::base::BlobId>, BTreeSet<osis::internals::base::BlobId>) {
         use osis::internals::engine::sync::Unit;
-        let held: Vec<_> = [Unit::thing(t), Unit::kept(t)].iter().flat_map(|s| osis::internals::held_entries(self.db(i), s).unwrap()).collect();
+        let held: Vec<_> = [Unit::Thing(t), Unit::Kept(t)].iter().flat_map(|s| osis::internals::held_entries(self.db(i), s).unwrap()).collect();
         // a role entry goes in the clear to every node holding the unit: no key opens it
         let opened = held.iter().filter(|(b, w)| !w.is_open() && osis::internals::blob::unwrap_any(secrets, b, w).is_some()).map(|(b, _)| *b).collect();
         (held.into_iter().map(|(b, _)| b).collect(), opened)

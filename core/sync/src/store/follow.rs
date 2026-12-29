@@ -328,7 +328,7 @@ impl Follow {
             }
         }
         for s in self.keys.due() {
-            let Some((was, now)) = self.keys.settle(&s, || engine.unit_keys(&s.tid)) else { continue };
+            let Some((was, now)) = self.keys.settle(&s, || s.tid().map(|t| engine.unit_keys(&t)).unwrap_or_default()) else { continue };
             if !now.is_subset(&was.unwrap_or_default()) {
                 acted |= open_shut(engine, store, &mut self.shut, &s)?;
             }

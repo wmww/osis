@@ -9,7 +9,7 @@ use crate::types::{Entry, Result, Unit};
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::{Clock, Stamped};
 use osis_base::{BlobId, CommitId, Tid};
-use osis_engine::sync::{BodyFacts, BodyId, Dup, Entry as Body, Loss, PieceLink};
+use osis_engine::sync::{BodyFacts, BodyId, Dup, Entry as Body, Loss, PieceLink, RecordId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -46,8 +46,8 @@ pub(crate) enum Act {
     /// Logged again once past a delete at the source (spec/sync-judgement.md §5), a fresh encryption: `old` leaves the
     /// own log; the stand records `ground`.
     Again { at: Source, ground: u64, old: Vec<BlobId> },
-    /// Thing `tid`'s creation record into the own store; `again`: as `Again`, past a delete at that source.
-    LogRecord { tid: Tid, open: bool, again: Option<(Source, u64)> },
+    /// Record `id` into the own store; `again`: as `Again`, past a delete at that source.
+    LogRecord { id: RecordId, open: bool, again: Option<(Source, u64)> },
     /// A held piece of a must-hold body into the own store (spec/sync-judgement.md §1: the same blob).
     LogPiece(PieceLink),
     /// A missing piece whose bytes the store holds (a peer's entry): taken by the engine.
@@ -571,7 +571,7 @@ pub(crate) fn piece(g: &mut impl Ground, s: &Unit, p: &PieceLink) -> Result<Piec
     Ok(j)
 }
 
-/// What the creation records of one kind under S call for, and the pass place a complete pass of S must
+/// What the records of one kind under S call for, and the pass place a complete pass of S must
 /// begin after where an act waits for one.
 pub(crate) type RecordsJudged = (BTreeSet<Act>, Option<u64>);
 
@@ -587,9 +587,9 @@ pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> 
         return Ok((acts, None));
     }
     let needs = g.record_needs(s, open)?;
-    let mut by: BTreeMap<Tid, Vec<(BlobId, RecordBlob)>> = needs.iter().map(|t| (*t, Vec::new())).collect();
+    let mut by: BTreeMap<RecordId, Vec<(BlobId, RecordBlob)>> = needs.iter().map(|t| (*t, Vec::new())).collect();
     for (b, x) in g.record_blobs(s, open)? {
-        by.entry(x.tid).or_default().push((b, x));
+        by.entry(x.id).or_default().push((b, x));
     }
     let logs = g.may_log_records(s, open) && g.pullable(s)?;
     let passed = g.passed(s, since);
@@ -621,7 +621,7 @@ pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> 
         let coming = blobs.iter().any(|(_, x)| !x.shown.is_empty() && !x.tombstoned);
         if need && own.is_none() && !coming && logs {
             match passed || g.first_synced(s)? {
-                true => drop(acts.insert(Act::LogRecord { tid: t, open, again: None })),
+                true => drop(acts.insert(Act::LogRecord { id: t, open, again: None })),
                 false => wait = true,
             }
         }
@@ -642,10 +642,10 @@ pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> 
             let Some(e) = &x.own else { continue };
             if x.deleted.contains(at) {
                 // what S carries is what may have changed since the last time
-                let ids: Vec<u8> = needs.iter().flat_map(|t| *t.as_bytes()).collect();
+                let ids: Vec<u8> = needs.iter().flat_map(RecordId::to_bytes).collect();
                 let ground = osis_base::hash::hash(&ids).first_chunk::<8>().map_or(0, |b| u64::from_be_bytes(*b));
                 if g.stand(at, s, &record_stand(&t))?.is_none_or(|st| st.ground != ground) {
-                    acts.insert(Act::LogRecord { tid: t, open, again: Some((*at, ground)) });
+                    acts.insert(Act::LogRecord { id: t, open, again: Some((*at, ground)) });
                 }
             } else if stamped(g, s, e) {
                 acts.insert(Act::Stamp(e.blob));
@@ -655,9 +655,9 @@ pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> 
     Ok((acts, wait.then_some(since)))
 }
 
-/// What a source's stand of `t`'s record is kept by: no commit's ID.
-pub(crate) fn record_stand(t: &Tid) -> BodyId {
-    BodyId { commit: CommitId(osis_base::hash::hash(t.as_bytes())), ends: None, header: true }
+/// What a source's stand of record `r` is kept by: no commit's ID.
+pub(crate) fn record_stand(r: &RecordId) -> BodyId {
+    BodyId { commit: CommitId(osis_base::hash::hash(&r.to_bytes())), ends: None, header: true }
 }
 
 /// A freed link's acts per unit, and whether an entry of it is still known here.

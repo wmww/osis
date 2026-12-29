@@ -13,7 +13,7 @@
 //! keeping S in a blind store a second judgement (`judge::toward`) gives what that source calls for:
 //! a stamp on what it lacks, deletes (carriers in its `known`, role entries first), or logging again
 //! once past a delete, its stand durable in the source's record. Between readers nothing but
-//! streams. The creation records S carries are judged together, per kind (`judge::records`).
+//! streams. The records S carries are judged together, per kind (`judge::records`).
 //!
 //! Work follows change: each judgement is an `Effects` key over the ground's per-key memo
 //! values, stamped rows and read's clock (`Ground`), and read acts only on what a new value adds,
@@ -41,7 +41,7 @@ use crate::types::{Ask, ConnId, Cx, Result};
 use judge::{Act, Judged, Mine, RecordsJudged, Toward};
 use osis_base::memo::{Clock, Effects, Stamped};
 use osis_base::{BlobId, CommitId, Tid, Time};
-use osis_engine::sync::{Bodies, BodyId, Entry as Body};
+use osis_engine::sync::{Bodies, BodyId, Entry as Body, RecordId};
 use osis_proto::Msg;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -92,8 +92,8 @@ pub struct Read {
     toward: Effects<(Unit, BodyId, Source), Toward>,
     /// Per S and kind (in the clear or not), what its record blobs call for (`judge::records`).
     records: Effects<(Unit, bool), RecordsJudged>,
-    /// Per S and kind, the things whose records S carries.
-    record_needs: Effects<(Unit, bool), BTreeSet<Tid>>,
+    /// Per S and kind, the records S carries.
+    record_needs: Effects<(Unit, bool), BTreeSet<RecordId>>,
     /// Per S, the pass place the records S carries last moved: a record blob of this
     /// node's own waits for a pass begun after it, unless S's first sync here ended.
     records_moved: Stamped<Unit, u64>,
@@ -634,9 +634,9 @@ impl Read {
                 };
                 sent(id, &mut self.owed)
             }
-            (Act::LogRecord { tid, open, again: Some((_, ground)) }, _) => {
-                g.set_stand(&at, s, &judge::record_stand(tid), &Stand { at: g.now(), logged: BlobId([0; 32]), ground: *ground })?;
-                g.log_record(s, tid, *open)?;
+            (Act::LogRecord { id, open, again: Some((_, ground)) }, _) => {
+                g.set_stand(&at, s, &judge::record_stand(id), &Stand { at: g.now(), logged: BlobId([0; 32]), ground: *ground })?;
+                g.log_record(s, id, *open)?;
                 owed::State::Done
             }
             (Act::Again { ground, old, .. }, Some(c)) => {
@@ -730,7 +730,7 @@ impl Read {
             (Act::TakePiece(b), _) => g.take_piece(s, &b)?,
             (Act::Repair(_), _) => {}
             (Act::DropBlob(b), _) => g.drop_blob(s, &b)?,
-            (Act::LogRecord { tid, open, .. }, _) => g.log_record(s, &tid, open)?,
+            (Act::LogRecord { id, open, .. }, _) => g.log_record(s, &id, open)?,
             (Act::Fetch { .. } | Act::Want { .. } | Act::Delete { .. } | Act::Again { .. } | Act::DeleteFreed { .. }, _) | (_, None) => {}
         }
         Ok(())

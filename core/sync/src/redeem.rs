@@ -27,7 +27,7 @@
 use crate::status::Status;
 use crate::types::{Cx, FOLLOW_LINK_MS, FromEngine, OrFail, Result, Unit, Waiting};
 use osis_base::memo::{Effects, Stamped};
-use osis_base::{CommitId, Role, Tid, Time};
+use osis_base::{ActorId, CommitId, Role, Tid, Time};
 use osis_engine::Engine;
 use osis_blob::{DialHint, Link, ShareLink};
 use osis_engine::sync::By;
@@ -53,22 +53,39 @@ struct Pending {
     joined: Option<CommitId>,
 }
 
-/// What a link is redeemed by: its actor, or a locator's target.
-fn key_of(link: &Link) -> Tid {
-    match link {
-        Link::Share(l) => link_actor(l),
-        Link::Locator(l) => l.target,
+/// What a redeem is known by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Key {
+    /// A share link, by its actor L.
+    Link(ActorId),
+    /// A locator, by its target.
+    Locator(Tid),
+}
+
+impl Key {
+    fn of(link: &Link) -> Key {
+        match link {
+            Link::Share(l) => Key::Link(link_actor(l)),
+            Link::Locator(l) => Key::Locator(l.target),
+        }
+    }
+
+    fn row(&self) -> Vec<u8> {
+        match self {
+            Key::Link(l) => [ROWS, l.as_bytes()].concat(),
+            Key::Locator(t) => [ROWS, t.as_bytes()].concat(),
+        }
     }
 }
 
-fn link_actor(l: &ShareLink) -> Tid {
-    ShareLink::actor(&l.seed).1.tid()
+fn link_actor(l: &ShareLink) -> ActorId {
+    ShareLink::actor(&l.seed).1.id()
 }
 
-fn unfollow(cx: &mut Cx, link: &Link, k: &Tid) -> Result<()> {
-    match link {
-        Link::Share(_) => cx.engine.unfollow_link(k),
-        Link::Locator(_) => cx.engine.unfollow_locator(k),
+fn unfollow(cx: &mut Cx, k: &Key) -> Result<()> {
+    match k {
+        Key::Link(l) => cx.engine.unfollow_link(l),
+        Key::Locator(t) => cx.engine.unfollow_locator(t),
     }
     .local()
 }
@@ -78,7 +95,7 @@ fn unfollow(cx: &mut Cx, link: &Link, k: &Tid) -> Result<()> {
 fn joined(engine: &Engine, l: &ShareLink, held_from: &Tid) -> bool {
     let Some(joiner) = engine.writes_as(held_from) else { return false };
     let on = engine.served(&l.target);
-    let role = |a: &Tid| on.get(&By::Tid(*a)).copied();
+    let role = |a: &ActorId| on.get(&By::Now(*a)).copied();
     role(&joiner) >= Some(Role::Read) && role(&joiner) >= role(&link_actor(l))
 }
 
@@ -108,8 +125,8 @@ impl Pending {
     }
 }
 
-fn key(rows: &[u8], k: &Tid) -> Vec<u8> {
-    [rows, k.as_bytes()].concat()
+fn peers_row(target: &Tid) -> Vec<u8> {
+    [PEERS, target.as_bytes()].concat()
 }
 
 /// Whether a link's or locator's peers stay dial hints once it is no longer redeemed (spec/links.md
@@ -145,9 +162,9 @@ enum Stage {
 pub struct Redemptions {
     started: bool,
     /// Stamped, as `kept_peers`: the driver follows the dial hints as they move.
-    pending: Stamped<Tid, Pending>,
-    ready: Effects<Tid, Stage>,
-    held: Effects<Tid, bool>,
+    pending: Stamped<Key, Pending>,
+    ready: Effects<Key, Stage>,
+    held: Effects<Key, bool>,
     /// The peers of links and locators no longer redeemed that stay dial hints (rows `p/`, by the
     /// thing they serve) while `peers_kept` holds.
     kept_peers: Stamped<Tid, Vec<DialHint>>,
@@ -171,14 +188,14 @@ impl Redemptions {
         if self.started {
             return Ok(false);
         }
-        let thing = |rows: &[u8], k: &[u8]| k.get(rows.len()..).and_then(|x| <[u8; 24]>::try_from(x).ok()).map(Tid::from_bytes);
-        for (k, v) in cx.store.with_read(|t| t.scan_local(ROWS, b"", usize::MAX))? {
-            if let (Some(k), Some(p)) = (thing(ROWS, &k), Pending::decode(&v)) {
-                self.follow(cx, k, p)?;
+        for (_, v) in cx.store.with_read(|t| t.scan_local(ROWS, b"", usize::MAX))? {
+            if let Some(p) = Pending::decode(&v) {
+                self.follow(cx, Key::of(&p.link), p)?;
             }
         }
         for (k, v) in cx.store.with_read(|t| t.scan_local(PEERS, b"", usize::MAX))? {
-            if let (Some(k), Some(hints)) = (thing(PEERS, &k), decode_peers(&v)) {
+            let target = k.get(PEERS.len()..).and_then(|x| x.try_into().ok()).map(Tid::from_bytes);
+            if let (Some(k), Some(hints)) = (target, decode_peers(&v)) {
                 self.kept_peers.insert(k, hints);
                 self.kept.want(k);
             }
@@ -198,14 +215,14 @@ impl Redemptions {
 
     fn begin(&mut self, cx: &mut Cx, link: &Link, held_from: Tid) -> Result<Waiting> {
         self.start(cx)?;
-        let k = key_of(link);
+        let k = Key::of(link);
         match link {
             _ if self.pending.get(&k).is_some_and(|p| p.joined.is_some()) => return Ok(Waiting::Done),
             // a locator of a target held already adds its peers to the kept ones (spec/links.md §5): it
             // may name a node no other address reaches
-            Link::Locator(l) if cx.engine.holds_by_strong(&k).local()? => {
-                if !l.peers.is_empty() && peers_kept(cx.engine, &k)? {
-                    self.keep_peers(cx, k, &l.peers)?;
+            Link::Locator(l) if cx.engine.holds_by_strong(&l.target).local()? => {
+                if !l.peers.is_empty() && peers_kept(cx.engine, &l.target)? {
+                    self.keep_peers(cx, l.target, &l.peers)?;
                     // they are asked now, as any locator's: a new grant there may be what it was handed for
                     self.follows += 1;
                 }
@@ -219,21 +236,21 @@ impl Redemptions {
         }
         // held from another thing now, so perhaps joined as another actor: the last call's word
         if self.pending.contains_key(&k) {
-            unfollow(cx, link, &k)?;
+            unfollow(cx, &k)?;
         }
         let p = Pending { link: link.clone(), since: cx.now, held_from, joined: None };
         let row = p.encode()?;
-        cx.store.with_tx(|t| t.put_local(&key(ROWS, &k), &row, Shred::Yes))?;
+        cx.store.with_tx(|t| t.put_local(&k.row(), &row, Shred::Yes))?;
         self.follow(cx, k, p)?;
         Ok(Waiting::Pending)
     }
 
     /// Whom this node shows whoever goes by `name`: per link or locator redeemed here that names that peer, its actor L, or
     /// whom the locator is redeemed as; `true`: an L.
-    pub fn asks_as(&self, engine: &Engine, name: &Name) -> BTreeSet<(Tid, bool)> {
-        self.pending.iter().filter(|(_, p)| peers(&p.link).iter().any(|h| h.name == *name)).filter_map(|(k, p)| match p.link {
-            Link::Share(_) => Some((*k, true)),
-            Link::Locator(_) => Some((engine.writes_as(&p.held_from)?, false)),
+    pub fn asks_as(&self, engine: &Engine, name: &Name) -> BTreeSet<(ActorId, bool)> {
+        self.pending.iter().filter(|(_, p)| peers(&p.link).iter().any(|h| h.name == *name)).filter_map(|(k, p)| match k {
+            Key::Link(l) => Some((*l, true)),
+            Key::Locator(_) => Some((engine.writes_as(&p.held_from)?, false)),
         }).collect()
     }
 
@@ -244,7 +261,7 @@ impl Redemptions {
         self.pending.values().flat_map(|p| peers(&p.link)).chain(self.kept_peers.values().flatten()).cloned().collect()
     }
 
-    fn follow(&mut self, cx: &mut Cx, k: Tid, p: Pending) -> Result<()> {
+    fn follow(&mut self, cx: &mut Cx, k: Key, p: Pending) -> Result<()> {
         match &p.link {
             Link::Share(l) => cx.engine.follow_link(l).map(drop),
             Link::Locator(l) => cx.engine.follow_locator(l, p.held_from),
@@ -281,7 +298,7 @@ impl Redemptions {
                     self.ready.unwant(&k);
                     let p = Pending { joined: Some(c), ..p };
                     let row = p.encode()?;
-                    cx.store.with_tx(|t| t.put_local(&key(ROWS, &k), &row, Shred::Yes))?;
+                    cx.store.with_tx(|t| t.put_local(&k.row(), &row, Shred::Yes))?;
                     self.pending.insert(k, p);
                     self.held.want(k);
                     acted = true;
@@ -297,7 +314,7 @@ impl Redemptions {
             };
             // at a source of the target's unit (spec/links.md §2 Redeem)
             let Some(target) = self.pending.get(&k).map(|p| p.link.target()) else { continue };
-            let Some((_, true)) = self.held.settle(&k, || status.held_under(&Unit::thing(target), &c)) else { continue };
+            let Some((_, true)) = self.held.settle(&k, || status.held_under(&Unit::Thing(target), &c)) else { continue };
             self.held.unwant(&k);
             self.forget(cx, &k)?;
             acted = true;
@@ -306,7 +323,7 @@ impl Redemptions {
             let Some((_, false)) = self.kept.try_settle(&k, || peers_kept(cx.engine, &k))? else { continue };
             self.kept.unwant(&k);
             self.kept_peers.remove(&k);
-            cx.store.with_tx(|t| t.remove_local(&key(PEERS, &k), Shred::No))?;
+            cx.store.with_tx(|t| t.remove_local(&peers_row(&k), Shred::No))?;
             acted = true;
         }
         Ok(acted)
@@ -318,7 +335,7 @@ impl Redemptions {
         let old = all.len();
         all.extend(peers.iter().filter(|p| !all.contains(p)).cloned().collect::<Vec<_>>());
         if all.len() != old {
-            cx.store.with_tx(|x| x.put_local(&key(PEERS, &t), &encode_peers(&all), Shred::No))?;
+            cx.store.with_tx(|x| x.put_local(&peers_row(&t), &encode_peers(&all), Shred::No))?;
             self.kept_peers.insert(t, all);
         }
         if !self.kept.wants(&t) {
@@ -330,12 +347,12 @@ impl Redemptions {
     /// Stops redeeming the link or locator of `k`: unfollowed, a link's L and the row forgotten (spec/links.md §2
     /// Redeem). Its peers stay dial hints while `peers_kept` holds, else go: the node may hold a target before the
     /// `dial.0` entries naming where to reach it (a paired node, its account before the account's nodes' entries).
-    fn forget(&mut self, cx: &mut Cx, k: &Tid) -> Result<()> {
+    fn forget(&mut self, cx: &mut Cx, k: &Key) -> Result<()> {
         let Some(p) = self.pending.remove(k) else { return Ok(()) };
-        unfollow(cx, &p.link, k)?;
+        unfollow(cx, k)?;
         let target = p.link.target();
         let keep = !peers(&p.link).is_empty() && peers_kept(cx.engine, &target)?;
-        cx.store.with_tx(|t| t.remove_local(&key(ROWS, k), Shred::Yes))?;
+        cx.store.with_tx(|t| t.remove_local(&k.row(), Shred::Yes))?;
         if keep {
             self.keep_peers(cx, target, peers(&p.link))?;
         }
@@ -347,9 +364,14 @@ impl Redemptions {
         self.follows
     }
 
-    /// Whether the link of actor `k`, or a locator of target `k`, is being redeemed here.
-    pub fn redeeming(&self, k: &Tid) -> bool {
-        self.pending.contains_key(k)
+    /// Whether `link` is being redeemed here.
+    pub fn redeeming(&self, link: &Link) -> bool {
+        self.pending.contains_key(&Key::of(link))
+    }
+
+    /// Whether `a` is the actor of a link being redeemed here.
+    pub fn is_link(&self, a: &ActorId) -> bool {
+        self.pending.contains_key(&Key::Link(*a))
     }
 }
 

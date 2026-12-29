@@ -11,7 +11,7 @@ use crate::session::RequestId;
 use crate::store::{Source, Stand};
 use crate::types::{ConnId, Entry, Result, Unit};
 use osis_base::{BlobId, CommitId, Tid, Time, Ts};
-use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, Loss, PartSet, PieceLink, SealedSet, Strip};
+use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, Loss, PartSet, PieceLink, RecordId, SealedSet, Strip};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -233,9 +233,9 @@ pub trait Ground {
     fn delete(&mut self, conn: ConnId, s: &Unit, b: &BlobId, salt: Option<[u8; 16]>) -> Result<Option<RequestId>>;
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()>;
 
-    /// The things whose creation records S carries, those in the clear (`open`) or the sealed ones
+    /// The records S carries, those in the clear (`open`) or the sealed ones
     /// (`Engine::unit_records`).
-    fn record_needs(&mut self, s: &Unit, open: bool) -> Result<BTreeSet<Tid>> {
+    fn record_needs(&mut self, s: &Unit, open: bool) -> Result<BTreeSet<RecordId>> {
         let _ = (s, open);
         Ok(BTreeSet::new())
     }
@@ -249,10 +249,10 @@ pub trait Ground {
         let _ = (s, open);
         true
     }
-    /// Logs `t`'s record of that kind under S in the own store, a fresh encryption where its blob
+    /// Logs record `r`, of that kind, under S in the own store, a fresh encryption where its blob
     /// is deleted here or at a source of S.
-    fn log_record(&mut self, s: &Unit, t: &Tid, open: bool) -> Result<()> {
-        let _ = (s, t, open);
+    fn log_record(&mut self, s: &Unit, r: &RecordId, open: bool) -> Result<()> {
+        let _ = (s, r, open);
         Ok(())
     }
     /// The links of `c`'s body of `parts`, where its pieces start (`Engine::piece_roots`;
@@ -380,10 +380,10 @@ pub enum PieceAt {
     Tombstoned,
 }
 
-/// One record blob of a thing under S.
+/// One record blob under S.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordBlob {
-    pub tid: Tid,
+    pub id: RecordId,
     /// The own store's entry of it.
     pub own: Option<Entry>,
     /// The own store holds its tombstone.

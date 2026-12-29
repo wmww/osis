@@ -15,7 +15,7 @@ fn a_reader_moves_a_revoked_store_it_never_showed_its_step() {
     w.partition(1, 2);
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
-    let s = osis_blob::Unit::kept(t);
+    let s = osis_blob::Unit::Kept(t);
     assert_eq!(w.store(1).holding(&s), Some(Holding::Kept));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
@@ -35,7 +35,7 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     w.expect_lost(1);
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
     let t = w.history.things[0].0;
-    let s = osis_blob::Unit::kept(t);
+    let s = osis_blob::Unit::Kept(t);
     crate::harness::play(&mut w, &[Lower(0, 0, Grantee::Node(1), Gives::Syncs), Revoke(0, 0, Grantee::Node(1)), Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
@@ -68,8 +68,8 @@ fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
         steps.push(Run);
         crate::harness::play(&mut w, &steps);
         let (t, x) = (w.history.things[0].0, w.history.things[1].0);
-        let kept = osis_blob::Unit::kept(t);
-        let x_blobs: Vec<_> = w.store(0).entries(&osis_blob::Unit::thing(x)).unwrap().into_iter().map(|e| e.blob).collect();
+        let kept = osis_blob::Unit::Kept(t);
+        let x_blobs: Vec<_> = w.store(0).entries(&osis_blob::Unit::Thing(x)).unwrap().into_iter().map(|e| e.blob).collect();
         let x_commits = commits_of(&mut w, 0, x_blobs);
         let (before1, before2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
         crate::harness::play(&mut w, &[Strong(0, Some(0), 1), Run]);
@@ -130,7 +130,7 @@ fn a_blind_store_serves_a_revoked_actor_its_revoke_alone() {
     w.cap = crate::harness::WIDE_CAP;
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
-    let s = osis_blob::Unit::kept(t);
+    let s = osis_blob::Unit::Kept(t);
     for i in [1, 2] {
         assert_eq!(w.store(i).holding(&s), Some(Holding::Kept));
     }
@@ -169,7 +169,7 @@ fn readers_pending_an_entry_let_it_go_and_take_it_back_once_it_applies() {
     let mut w = world_of(0, 3, 3);
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
-    let s = osis_blob::Unit::thing(t);
+    let s = osis_blob::Unit::Thing(t);
     w.partition(0, 1);
     w.partition(0, 2);
     w.skew(0, DAY as i64);

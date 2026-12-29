@@ -23,7 +23,7 @@ fn covered_in_history() -> (World, Tid, osis_engine::sync::Unit, CommitId) {
         w.horizon_ms = 60_000;
         play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
         let t = w.history.things[0].0;
-        let s = osis_engine::sync::Unit::kept(t);
+        let s = osis_engine::sync::Unit::Kept(t);
         let keep: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::AfterReplaced(HOUR_MS)), ..Default::default() })].into_iter().collect();
         let set = |w: &mut World, v: &str| w.set_value(0, t, v).unwrap();
         w.write(0, |e| {
@@ -162,7 +162,7 @@ fn a_blind_store_deletes_each_delta_at_its_own_time() {
     w.horizon_ms = 60_000;
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
-    let s = osis_engine::sync::Unit::kept(t);
+    let s = osis_engine::sync::Unit::Kept(t);
     let lasting = osis_base::Ak::new("u:lasting.0").unwrap();
     let text = |v: &str| osis_base::Value::Str(v.into());
     let before = w.engine(2).get(&t, &value_ak()).unwrap();

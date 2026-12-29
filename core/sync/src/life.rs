@@ -12,16 +12,16 @@
 //! State: one value per thing followed; a restart settles every key afresh.
 
 use crate::types::{FromEngine, Result};
-use osis_base::Tid;
+use osis_base::ActorId;
 use osis_base::memo::Effects;
 use osis_engine::Engine;
 
 #[derive(Clone)]
 pub struct Life {
     /// The links, each its actor L, whose seed this node holds (`held_links`), as last settled.
-    links: Effects<(), Vec<Tid>>,
+    links: Effects<(), Vec<ActorId>>,
     /// Per L followed: whether its link is to be ended, and now (`link_end_due`).
-    ends: Effects<Tid, Option<bool>>,
+    ends: Effects<ActorId, Option<bool>>,
 }
 
 impl Default for Life {

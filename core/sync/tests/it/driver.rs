@@ -795,7 +795,7 @@ fn work_at(n: u32) -> (u64, u64) {
     let sid = |k: u32| {
         let mut b = [0u8; 24];
         b[..4].copy_from_slice(&k.to_be_bytes());
-        Unit::thing(Tid::from_bytes(b))
+        Unit::Thing(Tid::from_bytes(b))
     };
     // two candidates per unit
     for k in 0..n / 2 {
@@ -1064,7 +1064,7 @@ fn dead_addresses_take_turns_at_the_redial_pace() {
     let hint = Address { url: "quic://10.0.0.3:4040".into(), key: synced.key };
     let configured = Address { url: "quic://10.0.0.2:4040".into(), key: synced.key };
     for i in 0..50u8 {
-        t.set(Unit::thing(Tid::from_bytes([i; 24])), vec![synced.clone()]);
+        t.set(Unit::Thing(Tid::from_bytes([i; 24])), vec![synced.clone()]);
     }
     d.settle_peers(&mut t, T0);
     d.hint(&[named(&hint)], T0);

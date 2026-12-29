@@ -18,11 +18,11 @@ fn tid(i: u8) -> Tid {
 }
 
 fn read(i: u8) -> Unit {
-    Unit::thing(tid(i))
+    Unit::Thing(tid(i))
 }
 
 fn kept(i: u8) -> Unit {
-    Unit::kept(tid(i))
+    Unit::Kept(tid(i))
 }
 
 #[derive(Default)]
@@ -112,7 +112,7 @@ impl Ground for Fake {
         for t in ts {
             self.released.push(*t);
             self.left.remove(t);
-            for s in [Unit::thing(*t), Unit::kept(*t)] {
+            for s in [Unit::Thing(*t), Unit::Kept(*t)] {
                 self.held.remove(&s);
             }
         }
@@ -333,7 +333,7 @@ fn a_step_lets_go_of_so_much_and_says_there_is_more() {
             l.begin(most);
             settle(&mut l, &mut g);
             steps += 1;
-            assert_eq!(g.released.iter().map(|t| Unit::thing(*t)).collect::<Vec<_>>(), g.shredded, "most {most}: a thing without its unit");
+            assert_eq!(g.released.iter().map(|t| Unit::Thing(*t)).collect::<Vec<_>>(), g.shredded, "most {most}: a thing without its unit");
             assert!(g.released.len() - was <= a_step, "most {most}: {:?}", g.released);
             assert!([1, 2].iter().all(|i| l.passes_wanted().contains_key(&read(*i))), "both wait from the first step");
             if !l.more() {

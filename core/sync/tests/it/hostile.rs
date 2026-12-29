@@ -63,7 +63,7 @@ fn a_store_refuses_the_stamp_of_one_revoked() {
     w.rejoin(2, 3);
     w.advance(60_000);
     assert_eq!(w.engine(2).get(&t, &ak).unwrap(), Some(Value::Str("before".into())), "made while he wrote");
-    let s = osis_engine::sync::Unit::kept(t);
+    let s = osis_engine::sync::Unit::Kept(t);
     let blobs = w.engine(2).commit_blobs(&body).unwrap();
     assert!(blobs.iter().any(|b| w.store(2).entry(&s, b).unwrap().and_then(|e| e.stamp).is_some_and(|st| *st.by == by)), "Carol shows it with Bob's stamp alone");
     assert!(!blobs.iter().any(|b| w.store(3).entry(&s, b).unwrap().is_some()), "Dan takes no stamp of Bob's");

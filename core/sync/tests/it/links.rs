@@ -71,7 +71,7 @@ fn a_link_text_never_moves_another_things_unit() {
     let l = w.write(1, |e| e.follow_link(&named)).unwrap();
     w.write(1, |_| ());
     let mut now = w.store(1).syncs();
-    assert!(now.remove(&Unit::keys(l)).is_some(), "the link's own key unit beside");
+    assert!(now.remove(&Unit::Keys(l)).is_some(), "the link's own key unit beside");
     assert_eq!(now, set, "a held thing named as the target syncs as before");
     w.write(1, |e| e.unfollow_link(&l)).unwrap();
     assert_eq!(w.store(1).syncs(), set, "the sync set is as before");
@@ -227,7 +227,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
     assert!(!w.engine(0).grants(&link.target).contains_key(&a1), "the join not at the sharer");
     w.advance(2 * FOLLOW_LINK_MS);
     assert!(w.node(1).node.redeeming(&actor(&link)), "joined, the join not held: followed on");
-    assert!(w.store(1).holding(&osis_engine::sync::Unit::thing(link.target)).is_some(), "the target's unit followed");
+    assert!(w.store(1).holding(&osis_engine::sync::Unit::Thing(link.target)).is_some(), "the target's unit followed");
     w.heal();
     w.run();
     assert!(w.engine(0).grants(&link.target).contains_key(&a1), "the join held at the sharer");
@@ -251,7 +251,7 @@ fn a_held_join_forgets_the_link_and_k_stays_synced() {
     w.run();
     assert!(w.engine(0).grants(&link.target).contains_key(&a1), "the join held at the sharer");
     assert!(!w.node(1).node.redeeming(&actor(&link)), "forgotten once held");
-    let s = osis_engine::sync::Unit::thing(link.target);
+    let s = osis_engine::sync::Unit::Thing(link.target);
     assert_eq!((s.tid, w.store(1).holding(&s)), (link.target, Some(osis_engine::sync::Holding::Read)), "K synced read");
     let on_k = w.engine(1).core.on_thing(&link.target).count();
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined: done");
@@ -328,7 +328,7 @@ fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer() {
     w.power_off(1);
     w.power_on(1);
     w.run();
-    let s = osis_engine::sync::Unit::thing(a);
+    let s = osis_engine::sync::Unit::Thing(a);
     assert!(w.dials(1).why(&pairer).contains(&Why::Sync(s)), "the pairer dialed as the account's");
 }
 

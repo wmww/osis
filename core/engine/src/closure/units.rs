@@ -304,13 +304,12 @@ impl Engine {
         Ok(self.core.closure.sync_rows.on.get(m).cloned().unwrap_or_default())
     }
 
-    /// The key units of the actors `t`'s role entries name, then those of its own actors, which are named to who reads `t`
+    /// The actors `t`'s role entries name, then its own, whose key units are named to who reads `t`
     /// alone: that they are its is no one else's to know. One whose record is not held is among these, as its thing says so and
     /// only the record can show it. Invariant: one held that is not the thing's own is not, or whoever writes `t` could have
     /// this node tell its readers whose keys it holds.
-    pub fn keys_of(&self, t: &Tid) -> (Vec<Unit>, Vec<Unit>) {
-        let units = |of: BTreeSet<ActorId>| of.into_iter().map(Unit::Keys).collect();
-        self.judged(|st| (units(st.names_openly(t)), units(st.actors_claimed(t).filter(|f| st.actor(f).is_none()).chain(st.actors_of(t)).collect())))
+    pub fn keys_of(&self, t: &Tid) -> (BTreeSet<ActorId>, BTreeSet<ActorId>) {
+        self.judged(|st| (st.names_openly(t), st.actors_claimed(t).filter(|f| st.actor(f).is_none()).chain(st.actors_of(t)).collect()))
     }
 
     /// Whether this node syncs the key unit of `m`.

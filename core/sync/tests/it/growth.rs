@@ -296,7 +296,7 @@ fn a_write_vouched_for_late_comes_from_a_store() {
     });
     w.run();
     w.advance(1_000);
-    let s = Unit::kept(t);
+    let s = Unit::Kept(t);
     let blobs = w.engine(1).commit_blobs(&x).unwrap();
     let at_store = |w: &mut World| w.store(3).entries(&s).unwrap().iter().any(|e| blobs.contains(&e.blob));
     w.write(0, |e| e.lower(&t, &Lowering { actor: a1, new: Some(grant(Role::Read)), retain: None })).unwrap();
@@ -327,7 +327,7 @@ fn a_revoke_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     w.expect_lost(3);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run]);
     let t = w.history.things[0].0;
-    let s = Unit::kept(t);
+    let s = Unit::Kept(t);
     let revoke = |w: &mut World, n: usize| {
         for i in 0..n {
             w.write(0, |e| {
@@ -1197,7 +1197,7 @@ fn a_kept_unit_holds_one_record_entry_per_thing() {
     steps.extend((1..=3).flat_map(|k| [New(0), Give(0, k, Grantee::Thing(0), Gives::Reads), Strong(0, Some(0), k)]));
     steps.push(Run);
     play(&mut w, &steps);
-    let s = Unit::kept(w.history.things[0].0);
+    let s = Unit::Kept(w.history.things[0].0);
     // (its actor's record too, that came with the commit naming it)
     let own = w.engine(0).actors_of(&s.tid);
     let things = |w: &World, ks: &[usize]| -> Vec<Tid> {

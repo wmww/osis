@@ -46,8 +46,7 @@ use crate::store::Source;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, Holding, RecordId, Result, Scope, SourceClass, Unit, Waiting};
 use osis_base::memo::{Clock, Effects, Feed, Stamped, StampedSet};
-use osis_base::{BlobId, CommitId, Mono, Tid, Time};
-use osis_blob::UnitKind;
+use osis_base::{ActorId, BlobId, CommitId, Mono, Time};
 use osis_engine::sync::BodyId;
 use osis_proto::limits::PASS_WAIT_MS;
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,7 +97,7 @@ pub struct SyncStatus {
     pub settling: bool,
     /// Stranded here (spec/sync-status.md §4): whose writes left it so, as it sees, whom an admin may revoke
     /// where one was hostile.
-    pub stranded: Option<BTreeSet<Tid>>,
+    pub stranded: Option<BTreeSet<ActorId>>,
     /// While a complete pass of S waits: the recorded peers it waits for.
     pub pass_waits: Option<BTreeSet<RecordId>>,
     /// This node's own commits under S not held elsewhere yet (none: not known yet).
@@ -228,7 +227,7 @@ pub trait Ground: Net {
     }
     /// Whose writes left this node with no current key it opens of the thing of read S; none where it opens
     /// one (`Engine::stranded`).
-    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<Tid>>;
+    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<ActorId>>;
     /// The pass place now (`Engine::pass_place`).
     fn place(&mut self) -> u64;
     /// The complete passes read wants, each after its judgements outside S's required set
@@ -242,7 +241,7 @@ pub trait Ground: Net {
         Arc::default()
     }
     /// This node became stranded on read S (a `stranded` notification), by `by`.
-    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<Tid>);
+    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<ActorId>);
 }
 
 /// A complete pass of S under way (§1).
@@ -333,10 +332,10 @@ pub struct Status {
     passes: Stamped<Unit, Pass>,
     pass_fx: Effects<Unit, PassNow>,
     /// Per thing unit read: whose writes left it with no current key opened.
-    stranding_fx: Effects<Unit, Option<BTreeSet<Tid>>>,
+    stranding_fx: Effects<Unit, Option<BTreeSet<ActorId>>>,
     /// Those so, each with the pass place it was found so at: stranded, and told, once a complete pass begun
     /// after it ended with it still so (spec/sync-status.md §4).
-    strandings: Stamped<Unit, (BTreeSet<Tid>, u64)>,
+    strandings: Stamped<Unit, (BTreeSet<ActorId>, u64)>,
     told: BTreeSet<Unit>,
     /// Per S held, the place (`Engine::pass_place`) of its last complete pass here: what read
     /// waits on. Goes with S.
@@ -590,7 +589,7 @@ impl Status {
                 true => self.wanted_fx.want(s),
                 false => self.wanted_fx.unwant(&s),
             }
-            match h == Holding::Read && s.kind == UnitKind::Thing {
+            match h == Holding::Read && !s.is_kept() {
                 true => self.stranding_fx.want(s),
                 false => self.unstrand(&s),
             }
@@ -633,7 +632,7 @@ impl Status {
                 }
             }
         }
-        let new: Vec<(Unit, BTreeSet<Tid>)> = self.strandings.iter().filter(|(s, _)| !self.told.contains(*s)).filter_map(|(s, _)| Some((*s, self.stranded(s)?.clone()))).collect();
+        let new: Vec<(Unit, BTreeSet<ActorId>)> = self.strandings.iter().filter(|(s, _)| !self.told.contains(*s)).filter_map(|(s, _)| Some((*s, self.stranded(s)?.clone()))).collect();
         for (s, by) in new {
             g.stranded_now(&s, &by);
             self.told.insert(s);
@@ -643,15 +642,15 @@ impl Status {
     }
 
     /// Whose writes stranded this node on S, where it is (`strand`).
-    pub fn stranded(&self, s: &Unit) -> Option<&BTreeSet<Tid>> {
+    pub fn stranded(&self, s: &Unit) -> Option<&BTreeSet<ActorId>> {
         self.strandings.get(s).filter(|(_, since)| self.both(s).iter().all(|u| self.passed_since(u, *since))).map(|x| &x.0)
     }
 
     /// Thing unit S, and its thing's kept unit where this node holds that as a reader: a blind store may be the
     /// one source of either.
     fn both(&self, s: &Unit) -> Vec<Unit> {
-        let kept = Unit::kept(s.tid);
-        std::iter::once(*s).chain((self.holding.get(&kept) == Some(&Holding::Read)).then_some(kept)).collect()
+        let kept = s.tid().map(Unit::Kept).filter(|k| self.holding.get(k) == Some(&Holding::Read));
+        std::iter::once(*s).chain(kept).collect()
     }
 
     fn forget_own(&mut self, s: &Unit) {
@@ -832,7 +831,7 @@ impl Status {
             };
             let (members, up, passes, clock, work, strandings) = (&self.members, &self.up, &self.passes, &self.clock, &mut self.work, &self.strandings);
             // with no current key opened, a pass that heard nobody says nothing: whoever has the key may be dialed yet
-            let keyless = || strandings.contains_key(&Unit::thing(s.tid)) && [Unit::thing(s.tid), Unit::kept(s.tid)].iter().all(|u| sources_of(members, up, u).is_empty());
+            let keyless = || s.tid().is_some_and(|t| strandings.contains_key(&Unit::Thing(t)) && [Unit::Thing(t), Unit::Kept(t)].iter().all(|u| sources_of(members, up, u).is_empty()));
             let Some((_, now)) = self.pass_fx.try_settle(&s, || match passes.get(&s) {
                 Some(p) => pass_now(&mut *g, clock, work, &s, p, &sources_of(members, up, &s), keyless),
                 None => Ok(PassNow::default()),

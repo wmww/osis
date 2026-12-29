@@ -24,7 +24,7 @@ pub mod sync;
 pub mod undo;
 pub(crate) mod waits;
 
-pub use apply::{Creation, Ingested, Reason};
+pub use apply::{Creation, Ingested, Lack, Reason};
 pub use apply::carriers::Carrier;
 pub use apply::walks::Wants;
 pub use apply::receipt::LoweringScope;

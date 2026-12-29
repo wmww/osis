@@ -47,11 +47,11 @@ fn syncs(st: &mut Store, units: &[(Unit, Holding)]) {
 
 /// A kept unit, and a thing unit.
 fn unit(n: u8) -> Unit {
-    Unit::kept(Tid::from_bytes([n; 24]))
+    Unit::Kept(Tid::from_bytes([n; 24]))
 }
 
 fn thing(n: u8) -> Unit {
-    Unit::thing(Tid::from_bytes([n; 24]))
+    Unit::Thing(Tid::from_bytes([n; 24]))
 }
 
 /// A fresh device keeping `unit(10)` in a blind store.
@@ -661,7 +661,7 @@ fn shred_drops_everything_of_s() {
     let held = st.memory_held();
     st.saw_deleted(conn, &s, &b2).unwrap();
     // opens' rejoin rows in the record: S's go, another unit's stay
-    let other = Unit::kept(Tid::from_bytes([7; 24]));
+    let other = Unit::Kept(Tid::from_bytes([7; 24]));
     st.with_tx(|t| {
         t.record_put_row(&rec, b'O', &s, b"k", vec![1])?;
         t.record_put_row(&rec, b'O', &other, b"k", vec![1])

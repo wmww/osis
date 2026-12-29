@@ -188,7 +188,7 @@ impl Env<'_> {
         if !self.holdings.contains_key(s) {
             return policy;
         }
-        self.caps.things.get(&s.tid).map_or(policy, |c| (c.entries, c.bytes))
+        s.tid().and_then(|t| self.caps.things.get(&t)).map_or(policy, |c| (c.entries, c.bytes))
     }
 
     fn total(&mut self, t: &mut Transaction<'_>) -> Result<u64> {

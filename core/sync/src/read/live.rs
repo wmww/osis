@@ -12,7 +12,7 @@ use crate::types::{Ask, ConnId, Cx, Entry, FromEngine, OrFail, Result, SourceCla
 use osis_base::memo::{Cutoff, Feed, Stamped};
 use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_blob::{Class, DeleteItem, Stamp};
-use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, HeldBlob, Holding, Loss, Made, PieceLink, Strip};
+use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, HeldBlob, Holding, Loss, Made, PieceLink, RecordId, Strip};
 use osis_proto::{Code, Msg};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -150,11 +150,16 @@ impl Live<'_, '_> {
     /// The stamp an entry of S this node logs goes with: a kept unit is for a store, which takes no other. An
     /// entry of a thing unit is stamped once a store source lacks it.
     fn stamp_logged(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Result<Option<Stamp>> {
-        if !s.is_kept() || wrap.is_open() || !self.cx.engine.writes(&s.tid) {
+        if !s.is_kept() || wrap.is_open() || !self.writes(s) {
             return Ok(None);
         }
-        let Some(w) = self.cx.engine.signs_on(&s.tid, None) else { return Ok(None) };
+        let Some(w) = self.signs(s, None) else { return Ok(None) };
         Stamp::sign(&w, &s.name(), b, wrap, self.cx.rng).map(Some).map_err(|_| crate::types::Error::Fault(crate::types::UNSIGNED))
+    }
+
+    /// As whom this node signs what it says of S's thing.
+    fn signs(&self, s: &Unit, among: Option<&osis_engine::sync::Roles>) -> Option<osis_crypto::ActingKeys> {
+        self.cx.engine.signs_on(&s.tid()?, among)
     }
 
     /// Logs `m` as this node's own entry of S.
@@ -324,7 +329,7 @@ impl Ground for Live<'_, '_> {
         self.streams.shows_wanted(*at, s)
     }
     fn writes(&mut self, s: &Unit) -> bool {
-        self.cx.engine.writes(&s.tid)
+        s.tid().is_some_and(|t| self.cx.engine.writes(&t))
     }
     fn reads(&mut self, s: &Unit) -> bool {
         self.cx.store.holding(s).is_some_and(|h| h != Holding::Wanted)
@@ -333,7 +338,7 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.role_entry(s, c)
     }
     fn keys(&mut self, s: &Unit) -> Vec<Unit> {
-        self.cx.engine.keys_of(&s.tid).0
+        crate::types::named_keys(self.cx.engine, s)
     }
     fn holdings_moved(&mut self) -> Vec<Unit> {
         match self.first(SYNCS) {
@@ -356,7 +361,7 @@ impl Ground for Live<'_, '_> {
             return Ok(true);
         }
         // S's thing minted here: nothing to sync first
-        Ok(self.cx.store.holding(s).is_some() && self.cx.engine.minted_here(&s.tid))
+        Ok(self.cx.store.holding(s).is_some() && s.tid().is_some_and(|t| self.cx.engine.minted_here(&t)))
     }
     fn may_log(&mut self, s: &Unit, c: &BodyId) -> Result<bool> {
         // S's own entries first, read by key: what may be logged only grows with the blobs
@@ -405,7 +410,7 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.wrap_for(s, &e.blob, &e.wrap)
     }
     fn stamp(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
-        let (Some(e), Some(w)) = (self.cx.store.entry(s, b)?, self.cx.engine.signs_on(&s.tid, None)) else { return Ok(()) };
+        let (Some(e), Some(w)) = (self.cx.store.entry(s, b)?, self.signs(s, None)) else { return Ok(()) };
         let stamp = Stamp::sign(&w, &s.name(), b, &e.wrap, self.cx.rng).map_err(|_| crate::types::Error::Fault(crate::types::UNSIGNED))?;
         self.cx.store.set_stamp(s, b, stamp)
     }
@@ -550,7 +555,7 @@ impl Ground for Live<'_, '_> {
     }
     fn delete(&mut self, conn: ConnId, s: &Unit, b: &BlobId, salt: Option<[u8; 16]>) -> Result<Option<RequestId>> {
         // as an actor of this side there alone
-        let Some(w) = self.opens.own_side(conn).and_then(|side| self.cx.engine.signs_on(&s.tid, Some(side))) else { return Ok(None) };
+        let Some(w) = self.opens.own_side(conn).and_then(|side| self.signs(s, Some(side))) else { return Ok(None) };
         let Some((x, to)) = self.sessions.get_mut(conn).and_then(|x| x.binding().map(|b| b.said(!x.dialer, w.by())).map(|to| (x, to))) else { return Ok(None) };
         let item = DeleteItem::sign(&w, &s.name(), &to, *b, salt, self.cx.rng).map_err(|_| crate::types::Error::Fault(crate::types::UNSIGNED))?;
         Ok(Some(x.request(To::Read, Msg::Delete { id: 0, unit: s.name(), items: vec![item] })))
@@ -558,22 +563,22 @@ impl Ground for Live<'_, '_> {
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()> {
         self.cx.store.set_stand(*at, s, &stand_key(c), Some(stand))
     }
-    fn record_needs(&mut self, s: &Unit, open: bool) -> Result<BTreeSet<Tid>> {
+    fn record_needs(&mut self, s: &Unit, open: bool) -> Result<BTreeSet<RecordId>> {
         // what its other records judge a node keeping S in a blind store does not know
         if !open && self.cx.store.holding(s) != Some(Holding::Read) {
             return Ok(BTreeSet::new());
         }
         let (clear, sealed) = self.cx.engine.unit_records(s).local()?;
-        Ok(if open { clear } else { sealed }.iter().map(|r| r.tid()).collect())
+        Ok(if open { clear } else { sealed }.into_iter().collect())
     }
     fn record_blobs(&mut self, s: &Unit, open: bool) -> Result<BTreeMap<BlobId, RecordBlob>> {
         let mut out = BTreeMap::new();
         let known = self.streams.known();
         for b in self.feeds.records.get(s).cloned().unwrap_or_default() {
-            let Some(tid) = self.cx.engine.record_blob(&b) else { continue };
+            let Some(id) = self.cx.engine.record_blob(&b) else { continue };
             let own = self.cx.store.entry(s, &b)?;
-            // one not held here is of the kind what it holds says: S's own record goes in the clear
-            let clear = own.as_ref().map_or(tid == s.tid, Entry::role);
+            // one not held here is of the kind what it holds says: S's own go in the clear
+            let clear = own.as_ref().map_or(s.tid().is_none_or(|t| id == RecordId::Thing(t)), Entry::role);
             if clear != open {
                 continue;
             }
@@ -583,19 +588,18 @@ impl Ground for Live<'_, '_> {
                     deleted.insert(at);
                 }
             }
-            let awaited = self.cx.engine.record_awaited(&tid);
-            out.insert(b, RecordBlob { tid, own, tombstoned: self.cx.store.tombstone(s, &b)?.is_some(), shown: known.shown_at(s, &b), deleted, awaited });
+            let awaited = self.cx.engine.record_awaited(&id);
+            out.insert(b, RecordBlob { id, own, tombstoned: self.cx.store.tombstone(s, &b)?.is_some(), shown: known.shown_at(s, &b), deleted, awaited });
         }
         Ok(out)
     }
     fn may_log_records(&mut self, s: &Unit, open: bool) -> bool {
-        open || self.cx.engine.may_encrypt(&s.tid)
+        open || s.tid().is_some_and(|t| self.cx.engine.may_encrypt(&t))
     }
-    fn log_record(&mut self, s: &Unit, t: &Tid, open: bool) -> Result<()> {
-        let Some(r) = self.cx.engine.core.created(t).cloned() else { return Ok(()) };
+    fn log_record(&mut self, s: &Unit, r: &RecordId, open: bool) -> Result<()> {
         for fresh in [false, true] {
             // a record as its writer made it: a refusal logs none now
-            let Some(m) = self.cx.engine.seal_record(s, &r, open, fresh, self.cx.rng).isolate()?.flatten() else { return Ok(()) };
+            let Some(m) = self.cx.engine.seal_record(s, r, open, fresh, self.cx.rng).isolate()?.flatten() else { return Ok(()) };
             let mut gone = self.cx.store.tombstone(s, &m.id)?.is_some();
             for at in self.opens.sources_of(s) {
                 gone |= self.cx.store.seen_deleted(at, s, &m.id)?;
@@ -668,9 +672,7 @@ impl Ground for Live<'_, '_> {
         Ok(self.cx.engine.freed_link(b, t).local()?.map(|f| f.link.salt))
     }
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
-        let mut out = self.cx.engine.carrying(t).local()?;
-        out.extend(Some(Unit::keys(*t)).filter(|u| self.cx.store.holding(u).is_some()));
-        Ok(out)
+        self.cx.engine.carrying(t).local()
     }
     fn drop_blob(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         self.cx.store.drop_entry(s, b, Vec::new())?;
@@ -721,7 +723,7 @@ pub(super) fn take_delete(cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, c
         Some(s) => {
             let engine = &*cx.engine;
             let signed = |d: &DeleteItem| at.zip(engine.keys_named(&d.by)).is_some_and(|((b, listener), keys)| d.verify(&keys, &s.name(), &b.said(listener, &d.by)).is_ok());
-            cx.store.take_delete(&s, items, &mut |d, stamp| engine.may_delete(&s.tid, &d.by, stamp.map(|x| &*x.by)) && signed(d))?
+            cx.store.take_delete(&s, items, &mut |d, stamp| s.tid().is_some_and(|t| engine.may_delete(&t, &d.by, stamp.map(|x| &*x.by))) && signed(d))?
         }
     };
     if let Some(x) = sessions.get_mut(conn) {

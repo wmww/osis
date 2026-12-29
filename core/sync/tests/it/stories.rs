@@ -152,7 +152,7 @@ fn a_blind_store_carries_a_revoke_and_what_is_vouched_for_after() {
     share(&mut w, a, t, b, Role::Write);
     share(&mut w, a, t, s, Role::Sync);
     w.run();
-    assert_eq!(w.store(s).holding(&osis_blob::Unit::kept(t)), Some(osis_engine::sync::Holding::Kept));
+    assert_eq!(w.store(s).holding(&osis_blob::Unit::Kept(t)), Some(osis_engine::sync::Holding::Kept));
     // b alone hears the last write of `gone`
     w.power_off(a);
     w.power_off(s);
@@ -259,7 +259,7 @@ fn a_party_that_gives_way_tells_the_other() {
         let of = (away, restarts);
         assert!(listed(&mut w, 0).is_empty(), "{of:?}: {:?}", listed(&mut w, 0));
         assert!(w.engine(1).waiting_revokes().is_empty(), "{of:?}: out");
-        assert_eq!(w.store(1).holding(&osis_blob::Unit::thing(t)), None, "{of:?}: let go");
+        assert_eq!(w.store(1).holding(&osis_blob::Unit::Thing(t)), None, "{of:?}: let go");
     }
 }
 

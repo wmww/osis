@@ -131,14 +131,14 @@ struct Given {
     wrap: Wrap,
     stamp: Option<Stamp>,
     bytes: Vec<u8>,
-    lacks: BTreeSet<(osis_base::Tid, osis_base::Tid)>,
+    lacks: BTreeSet<osis_engine::Lack>,
 }
 
 /// Those of one message, and the grants written since the first.
 #[derive(Default)]
 struct Refused {
     items: Vec<Given>,
-    since: Option<osis_base::memo::Feed<(osis_base::Tid, osis_base::Tid)>>,
+    since: Option<osis_base::memo::Feed<osis_engine::Lack>>,
 }
 
 impl Refused {
@@ -1626,7 +1626,7 @@ mod tests {
     // a body is queued once, found and dropped by its entry, and each unit with one is named
     #[test]
     fn the_queue_by_entry_is_the_queue_by_order() {
-        let t = |n: u8| crate::types::Unit::thing(osis_base::Tid::from_bytes([n; 24]));
+        let t = |n: u8| crate::types::Unit::Thing(osis_base::Tid::from_bytes([n; 24]));
         let id = |n: u8| osis_base::BlobId([n; 32]);
         let (a, b, c) = (t(1), t(2), t(3));
         let mut q = super::Queue::default();

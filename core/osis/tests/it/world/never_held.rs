@@ -30,9 +30,9 @@ impl World {
     /// the one it maps to (a twin's as the node's it is compared with).
     pub fn held_of(&self, i: usize, t: Tid, rename: &[(Tid, Tid)]) -> Held {
         let db = self.db(i);
-        let entries = [Unit::thing(t), Unit::kept(t)].map(|u| osis::internals::held_entries(db, &u).unwrap().into_iter().map(|(b, _)| b).collect());
+        let entries = [Unit::Thing(t), Unit::Kept(t)].map(|u| osis::internals::held_entries(db, &u).unwrap().into_iter().map(|(b, _)| b).collect());
         let secrets = osis::internals::with_engine(db, |e| e.secrets_held(&t));
-        let wraps: Vec<_> = [Unit::thing(t), Unit::kept(t)].iter().flat_map(|u| osis::internals::held_entries(db, u).unwrap()).collect();
+        let wraps: Vec<_> = [Unit::Thing(t), Unit::Kept(t)].iter().flat_map(|u| osis::internals::held_entries(db, u).unwrap()).collect();
         // a role entry's wrap is open, so anyone holding the entry reads it
         let opened = wraps.iter().filter(|(b, w)| osis::internals::blob::unwrap_any(&secrets.opens, b, w).is_some()).map(|(b, _)| *b).collect();
         let commits = osis::internals::with_engine(db, |e| e.core.st.on_thing(&t).collect());

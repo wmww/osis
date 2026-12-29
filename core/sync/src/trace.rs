@@ -155,26 +155,19 @@ pub fn hex(b: &[u8]) -> String {
     b.iter().take(3).map(|x| format!("{x:02x}")).collect()
 }
 
-/// A Debug string made compact: a unit of `Tid(AbC-12..)` as `TAbC-12/Kind` and a tid alone as `TAbC-12` (its first
-/// six characters),
+/// A Debug string made compact: a tid as `TAbC-12` (its first six characters), an actor as `A`..,
 /// `BlobId(1a2b3c..)` as `B1a2b3c`, `CommitId` as `C..`; a list of more than 8 numbers (bytes) as `[N b]`. Never cut: what makes a line long
 /// (a growing list) is what a trace is read for.
 pub fn brief(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(c) = rest.chars().next() {
-        if let Some((tid, kind)) = rest.strip_prefix("Unit { tid: Tid(").and_then(|r| r.split_once("), kind: ")) {
-            let (kind, after) = kind.split_once(" }").unwrap_or((kind, ""));
-            out.push_str(&format!("T{}/{kind}", tid.chars().take(6).collect::<String>()));
-            rest = after;
-            continue;
-        }
-        let id = [("Tid(", 'T'), ("BlobId(", 'B'), ("CommitId(", 'C')].into_iter().find(|(p, _)| rest.starts_with(p));
+        let id = [("Tid(", 'T'), ("ActorId(", 'A'), ("BlobId(", 'B'), ("CommitId(", 'C')].into_iter().find(|(p, _)| rest.starts_with(p));
         if let Some((p, letter)) = id {
             let body = &rest[p.len()..];
             let end = body.find(')').unwrap_or(body.len());
             out.push(letter);
-            out.extend(body[..end].chars().filter(|c| letter == 'T' || c.is_ascii_hexdigit()).take(6));
+            out.extend(body[..end].chars().filter(|c| matches!(letter, 'T' | 'A') || c.is_ascii_hexdigit()).take(6));
             rest = body.get(end + 1..).unwrap_or("");
             continue;
         }

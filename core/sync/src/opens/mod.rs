@@ -29,8 +29,7 @@ use crate::store::{Source, Store};
 use crate::types::{ConnId, Cx, RecordId, Result, SourceClass, Unit, UnitName};
 use holds::{Claim, Seen, Shown};
 use osis_base::memo::{Stamped, Stamps};
-use osis_base::{SignedBy, Tid};
-use osis_blob::UnitKind;
+use osis_base::{ActorId, SignedBy, Tid};
 use osis_crypto::NodeRng;
 use osis_crypto::kdf::{connection_order, pair_key, resume_tag, resumed_tag, seek_tag};
 use osis_proto::limits::{MAX_MESSAGE, MAX_RESUME_TAGS, MAX_SEEK_TAGS, NO_RECORD_ID, WINDOW};
@@ -67,7 +66,7 @@ pub enum Moved {
     /// Whoever goes by this name was found on `conn`, which this side dialed.
     Found(ConnId, Name),
     /// This side, the dialer, showed an actor on `conn`, whose peer goes by this name.
-    Showed(ConnId, Name, Tid),
+    Showed(ConnId, Name, ActorId),
     /// `conn` closes as nobody is to be met there until something changes.
     Useless(ConnId),
 }
@@ -150,7 +149,7 @@ impl RecPos {
 }
 
 /// Whom a record is of: this node's actor and the peer's as shown, and the peer's name.
-type Of = (Tid, Tid, Name);
+type Of = (ActorId, ActorId, Name);
 
 fn digest(of: &Of) -> [u8; 32] {
     osis_base::hash::hash(&[&of.0.as_bytes()[..], of.1.as_bytes(), &of.2].concat())
@@ -205,11 +204,11 @@ struct Conn {
     bind: Bind,
     /// Whom this side showed itself to be, the keys its last proof was by, the peer's actor and name, its proofs, and
     /// whether one stands.
-    own: Option<Tid>,
+    own: Option<ActorId>,
     signed: Option<SignedBy>,
     /// `own` is the actor of a link redeemed at this peer.
     link: bool,
-    peer: Option<(Tid, Name)>,
+    peer: Option<(ActorId, Name)>,
     claims: Vec<Claim>,
     stands: bool,
     phase: Phase,
@@ -273,7 +272,7 @@ pub struct Opens {
     budget: u64,
     conns: BTreeMap<ConnId, Conn>,
     /// The actor found at each name this node dialed, as a proof of it stood there.
-    met: Stamped<Name, Tid>,
+    met: Stamped<Name, ActorId>,
     /// The connection holding each record.
     on: BTreeMap<RecordId, ConnId>,
     set: share::Set,
@@ -590,7 +589,7 @@ impl Opens {
     }
 
     /// Whom this node showed on the connections up to whoever goes by `name`, where it is the one found there before.
-    fn shown_at(&self, name: &Name) -> BTreeSet<Tid> {
+    fn shown_at(&self, name: &Name) -> BTreeSet<ActorId> {
         self.stamps.connected.read(&("at", *name));
         let met = self.met.get(name);
         self.conns.values().filter(|c| c.lost_to.is_none() && c.peer.is_some_and(|(p, n)| n == *name && met.is_none_or(|m| *m == p) && (c.bind.dialer || c.stands))).filter_map(|c| c.own).collect()
@@ -598,9 +597,9 @@ impl Opens {
 
     /// Which actors of this node's are to be shown at `name` and are not (spec/sync-opens.md §1 Whom to dial): those of
     /// `asks`, and those that meet the actor found there; anyone, where that is not known.
-    pub fn lacks(&self, name: &Name, asks: &BTreeSet<(Tid, bool)>, meets: impl FnOnce(&Tid) -> BTreeSet<Tid>) -> crate::driver::dials::Lacking {
+    pub fn lacks(&self, name: &Name, asks: &BTreeSet<(ActorId, bool)>, meets: impl FnOnce(&ActorId) -> BTreeSet<ActorId>) -> crate::driver::dials::Lacking {
         let on = self.shown_at(name);
-        let mut out: BTreeSet<Tid> = asks.iter().map(|a| a.0).collect();
+        let mut out: BTreeSet<ActorId> = asks.iter().map(|a| a.0).collect();
         match self.met.get(name) {
             None if on.is_empty() => return out.into_iter().map(Some).chain([None]).collect(),
             None => {}
@@ -610,18 +609,18 @@ impl Opens {
     }
 
     /// The actor that goes by `name`: found there, or, before this start, by the record kept of it.
-    pub fn found_by(&self, name: &Name) -> Option<Tid> {
+    pub fn found_by(&self, name: &Name) -> Option<ActorId> {
         self.met.get(name).copied().or_else(|| self.records.values().filter_map(|r| r.of).find(|of| of.2 == *name).map(|of| of.1))
     }
 
     /// Whom this node showed on `conn`, and the name its peer goes by.
-    pub fn shown_on(&self, conn: ConnId) -> Option<(Tid, Name)> {
+    pub fn shown_on(&self, conn: ConnId) -> Option<(ActorId, Name)> {
         let c = self.conns.get(&conn)?;
         Some((c.own?, c.peer?.1))
     }
 
     /// The link's actor this node showed on `conn`, if that is whom it showed.
-    pub fn link_shown(&self, conn: ConnId) -> Option<Tid> {
+    pub fn link_shown(&self, conn: ConnId) -> Option<ActorId> {
         self.conns.get(&conn).filter(|c| c.link)?.own
     }
 
@@ -667,9 +666,11 @@ impl Opens {
         let unfound = |c: &Conn| c.lost_to.is_none() && !(c.stated && c.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.found));
         // a store that named the thing's kept unit and shares it once this node answered: what it holds stands as
         // the log, and may bring what the thing unit lacks. One without a role there is given none, whatever it names
-        let kept = Unit::kept(s.tid);
-        let named = |id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(&kept)) && self.sides_of(*id).is_some_and(|x| [kept, Unit::thing(s.tid)].iter().filter_map(|u| self.set.naming(u)).any(|n| n.of_side(&x.own) && n.role(&x.peer).is_some()));
-        let asked = || s.kind != UnitKind::Keys && self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(named);
+        let named = |t: &Tid, kept: &Unit, id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(kept)) && self.sides_of(*id).is_some_and(|x| [*kept, Unit::Thing(*t)].iter().filter_map(|u| self.set.naming(u)).any(|n| n.of_side(&x.own) && n.role(&x.peer).is_some()));
+        let asked = || s.tid().is_some_and(|t| {
+            let kept = Unit::Kept(t);
+            self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(|id| named(&t, &kept, id))
+        });
         self.stamps.held.get(s).into_iter().flatten().any(shares) || asked() || self.conns.values().any(unfound) || self.naming(s)
     }
 
@@ -678,14 +679,14 @@ impl Opens {
         self.stamps.peers.read(s);
         self.stamps.peers.read("conns");
         self.set.read(s);
-        let names = |c: &Conn| c.lost_to.is_none() && c.rec.is_some_and(|r| (c.share.states(s) || self.records.get(&r).is_some_and(|x| x.owing.contains(&s.name()))) && self.own(r, s).is_some() && (s.kind != UnitKind::Keys || self.reaches(r, s)));
+        let names = |c: &Conn| c.lost_to.is_none() && c.rec.is_some_and(|r| (c.share.states(s) || self.records.get(&r).is_some_and(|x| x.owing.contains(&s.name()))) && self.own(r, s).is_some() && s.actor().is_none_or(|a| self.reaches(r, &a)));
         self.conns.values().any(names)
     }
 
     /// Whether a connected peer shares S without a role there by the grants held here, so only by what is about
     /// to end: one leaving by a self-revoke is waited for until it holds it (spec/keys.md §12).
     pub fn leavers(&self, s: &Unit) -> Vec<ConnId> {
-        if s.kind == UnitKind::Keys {
+        if s.actor().is_some() {
             return Vec::new();
         }
         self.stamps.peers.read(s);
@@ -781,7 +782,7 @@ impl Opens {
             return ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED });
         };
         let (d, l) = b.challenges();
-        let own: BTreeMap<[u8; 32], Tid> = ctx.holds.names().into_iter().map(|(a, n)| (seek_tag(&n, &b.binding.listener_key, d, l), a)).collect();
+        let own: BTreeMap<[u8; 32], ActorId> = ctx.holds.names().into_iter().map(|(a, n)| (seek_tag(&n, &b.binding.listener_key, d, l), a)).collect();
         let found = tags.iter().find_map(|t| Some((*t, *own.get(t)?))).and_then(|(t, a)| Some((t, a, ctx.holds.prove(&a, &b.binding, true)?)));
         let Some((tag, own, proof)) = found else { return ctx.wire.answer(conn, id, Msg::Found { id, found: None }) };
         self.join(conn, b, None);
@@ -811,7 +812,7 @@ impl Opens {
         self.look(ctx, conn, moved);
     }
 
-    fn join(&mut self, conn: ConnId, bind: Bind, peer: Option<(Tid, Name)>) {
+    fn join(&mut self, conn: ConnId, bind: Bind, peer: Option<(ActorId, Name)>) {
         let c = Conn {
             bind,
             own: None,
@@ -915,7 +916,7 @@ impl Opens {
             return false;
         }
         for shown in show::pages(ctx.holds.shown(&replaced)) {
-            ctx.wire.push(conn, Msg::Ended { address: show::address(&by.actor), shown });
+            ctx.wire.push(conn, Msg::Ended { address: show::address(Unit::Keys(by.actor)), shown });
         }
         self.send_receipt(ctx, conn, Vec::new(), Vec::new());
         let src = self.source_of(conn);
@@ -929,7 +930,7 @@ impl Opens {
     }
 
     /// Proves `own` on `conn`. Whether it could.
-    fn show_as(&mut self, ctx: &mut Ctx, conn: ConnId, own: Tid) -> bool {
+    fn show_as(&mut self, ctx: &mut Ctx, conn: ConnId, own: ActorId) -> bool {
         let Some(b) = self.conns.get(&conn).map(|c| c.bind) else { return false };
         let Some(proof) = ctx.holds.prove(&own, &b.binding, !b.dialer) else { return false };
         let Some(name) = ctx.holds.names().into_iter().find(|x| x.0 == own).map(|x| x.1) else { return false };

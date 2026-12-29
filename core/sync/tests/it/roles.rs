@@ -27,13 +27,13 @@ fn held_three_ways() -> (World, Tid) {
         hold(&mut w, i, t);
     }
     w.run();
-    assert!(w.engine(1).closure_holds(&t) && w.store(2).holding(&Unit::kept(t)).is_some());
+    assert!(w.engine(1).closure_holds(&t) && w.store(2).holding(&Unit::Kept(t)).is_some());
     (w, t)
 }
 
 /// Whether node `i` has an entry of `b` under a unit of `t`.
 fn has(w: &World, i: usize, t: Tid, b: &BlobId) -> bool {
-    [Unit::kept(t), Unit::thing(t), Unit::keys(t)].iter().any(|s| w.store(i).entry(s, b).unwrap().is_some())
+    [Unit::Kept(t), Unit::Thing(t), Unit::Keys(t)].iter().any(|s| w.store(i).entry(s, b).unwrap().is_some())
 }
 
 // spec/sync-store.md §3 Taken on their own signature, spec/sync-judgement.md §2 Linked blobs: the pages of a grant part
@@ -65,7 +65,7 @@ fn a_role_commit_brings_its_pages_and_its_list() {
 fn what_nobody_can_read_enters_no_key_unit() {
     let (mut w, t) = held_three_ways();
     let m = w.node(0).account.unwrap().actor;
-    let s = Unit::keys(m);
+    let s = Unit::Keys(m);
     let mut rng = osis_crypto::SeededRng::from_u64(0);
     let junk: Vec<BlobId> = [99, 1].into_iter().map(|suite| {
         let prefix = osis_blob::Prefix::new([suite; 16], None).unwrap();
@@ -93,7 +93,7 @@ fn what_nobody_can_read_enters_no_key_unit() {
     w.heal();
     [1, 2].into_iter().for_each(|i| w.rejoin(0, i));
     w.run();
-    let taken = |w: &mut World, i: usize| ([Unit::thing(t), Unit::kept(t)].iter().any(|s| !blobs(w, i, s, &c).is_empty()), w.engine(i).holds_commit(&c));
+    let taken = |w: &mut World, i: usize| ([Unit::Thing(t), Unit::Kept(t)].iter().any(|s| !blobs(w, i, s, &c).is_empty()), w.engine(i).holds_commit(&c));
     assert_eq!([1, 2].map(|i| taken(&mut w, i)), [(false, false); 2]);
     for i in [1, 2] {
         w.power_off(i);
@@ -113,7 +113,7 @@ fn a_purge_request_is_content_to_a_store() {
     // alone, or beside so much that its header's list goes by link
     for (open, many) in [(false, 0u32), (true, 0), (true, 3_000)] {
         let (mut w, t, _) = three(Gives::Writes, 2);
-        let s = Unit::kept(t);
+        let s = Unit::Kept(t);
         let old = w.write(2, |e| {
             let mut m = Mutation::new();
             m.set(t, &value_ak(), &Value::Str("old".into())).unwrap().purge_by(t, &value_ak(), PurgeBy::AuthorOrAdmin).unwrap();
@@ -155,7 +155,7 @@ fn a_purge_request_is_content_to_a_store() {
 #[test]
 fn a_store_keeps_one_blob_of_a_role_commit_whose_keys_are_spent() {
     let (mut w, t, _) = three(Gives::Reads, 2);
-    let s = Unit::kept(t);
+    let s = Unit::Kept(t);
     let before = w.engine(0).commit_ids();
     w.write(0, |e| e.rotate_now(&t)).unwrap();
     let first = *w.engine(0).commit_ids().iter().find(|c| !before.contains(c)).unwrap();

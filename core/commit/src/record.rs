@@ -28,6 +28,19 @@ pub enum Record {
     Told(SuccessionId, Arc<[u8]>),
 }
 
+impl RecordId {
+    /// A tag byte, then the ID it holds: the same for no two.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let (tag, id) = match self {
+            RecordId::Thing(t) => (0, &t.as_bytes()[..]),
+            RecordId::Actor(a) => (1, &a.as_bytes()[..]),
+            RecordId::Succession(s) => (2, &s.0[..]),
+            RecordId::Told(s) => (3, &s.0[..]),
+        };
+        [&[tag], id].concat()
+    }
+}
+
 const BAD: Error = Error::Malformed("record");
 
 impl Record {

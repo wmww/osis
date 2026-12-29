@@ -19,7 +19,7 @@ use osis_schema::core_types as ct;
 fn three() -> (World, Tid, Unit) {
     let (mut w, t, s) = three_of(Gives::Writes, 2);
     w.cap = crate::harness::WIDE_CAP;
-    (w, t, Unit::kept(s))
+    (w, t, Unit::Kept(s))
 }
 
 /// `three` with node 3 a second writer, built once per process (`fixture_with`).
@@ -32,7 +32,7 @@ pub(crate) fn four() -> (World, Tid, Unit) {
         let s = t;
         (w, (t, s))
     });
-    (w, t, Unit::kept(s))
+    (w, t, Unit::Kept(s))
 }
 
 /// Node `i` writes `ak` of thing `t`, purgeable by `by`.
@@ -429,7 +429,7 @@ fn a_new_reader_of_a_cover_stripped_commit_misses_nothing() {
     let (mut w, t, c, _) = replaced_beside_a_kept_part();
     // t's key derives from that of the account's actor: its unit is home's
     let a = w.node(0).account.unwrap();
-    let s = Unit::thing(a.home);
+    let s = Unit::Thing(a.home);
     let n = w.pair(0);
     w.run();
     assert!(w.engine(n).holds_commit(&c), "the new node holds the commit");
@@ -477,7 +477,7 @@ fn covers_cover(purge_on_replace: bool) {
         e.commit(m).unwrap()
     });
     w.run();
-    let s = Unit::thing(t);
+    let s = Unit::Thing(t);
     assert!(w.engine(0).holds_commit(&c), "the reader holds the minting commit");
     assert!(!w.engine(0).body_facts(&s, &osis_engine::sync::BodyId::first(c)).unwrap().missing, "no part of it counts missing");
     assert!(w.engine(0).get(&t, &value_ak()).unwrap().is_some(), "the reader reads the value");
@@ -549,7 +549,7 @@ fn every_held_blob_is_made_again_from_its_seal() {
 fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
     let (mut w, t, s) = three_of(Gives::Writes, 1);
     w.expect_lost(2);
-    let s = Unit::kept(s);
+    let s = Unit::Kept(s);
     for (i, v) in [(0, "v"), (2, "w")] {
         w.write(i, |e| {
             let mut m = Mutation::new();
@@ -622,7 +622,7 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither() {
         e.commit(m).unwrap().unwrap()
     });
     w.run();
-    let s = Unit::thing(c);
+    let s = Unit::Thing(c);
     for i in 0..4 {
         for j in i + 1..4 {
             w.partition(i, j);
@@ -679,7 +679,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
     w.set_value(1, t, "v1");
     w.run();
     // t's key derives from that of the account's actor: its unit is home's
-    let s = Unit::thing(d.home);
+    let s = Unit::Thing(d.home);
     assert!(!w.engine(2).holds_commit(&c), "node 2 is cut off");
     w.heal();
     w.run();
@@ -699,7 +699,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
 fn a_crash_at_any_write_leaves_each_blob_kept_or_made_again() {
     use crate::harness::DiskFault;
     let (mut w, t, s) = three_of(Gives::Writes, 1);
-    let s = Unit::kept(s);
+    let s = Unit::Kept(s);
     let write = |w: &mut World, v: &str| {
         w.write(2, |e| {
             let mut m = Mutation::new();

@@ -354,7 +354,7 @@ pub fn check(w: &mut World) {
     for i in (0..w.len()).filter(|i| w.online(*i)).collect::<Vec<_>>() {
         let (syncs, copies) = (w.store(i).syncs(), w.engine(i).kept_copies());
         for (k, (t, _)) in w.history.things.clone().iter().enumerate() {
-            let [thing, kept] = [Unit::thing(*t), Unit::kept(*t)];
+            let [thing, kept] = [Unit::Thing(*t), Unit::Kept(*t)];
             for u in [thing, kept] {
                 let n = w.store(i).entries(&u).expect("entries").len();
                 assert!(syncs.contains_key(&u) || n == 0, "node {i} keeps {n} store entries of {u:?} (thing {k}), which it does not sync");

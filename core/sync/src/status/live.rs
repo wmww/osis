@@ -7,7 +7,7 @@ use crate::read::{Read, Verdict};
 use crate::store::Source;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, FromEngine, RecordId, Result, Unit};
-use osis_base::{BlobId, CommitId, Tid, Time};
+use osis_base::{BlobId, ActorId, CommitId, Time};
 use osis_store::Shred;
 use osis_base::Role;
 use osis_engine::sync::BodyId;
@@ -154,7 +154,7 @@ impl Ground for Live<'_, '_> {
     }
     fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool {
         let least = if self.cx.engine.role_commit(c) { Role::Sync } else { Role::Read };
-        s.is_kept() || self.cx.engine.others_may(&s.tid, least)
+        s.is_kept() || s.tid().is_some_and(|t| self.cx.engine.others_may(&t, least))
     }
     fn shown(&mut self, c: &CommitId) -> Option<bool> {
         let on = self.cx.engine.self_revoke_on(c)?;
@@ -173,11 +173,13 @@ impl Ground for Live<'_, '_> {
     fn leave_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         Arc::new(self.leave.passes_wanted())
     }
-    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<Tid>> {
-        self.cx.engine.stranded(&s.tid)
+    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<ActorId>> {
+        self.cx.engine.stranded(&s.tid()?)
     }
-    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<Tid>) {
-        self.cx.engine.notify(osis_engine::Note::stranded(s.tid, by));
+    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<ActorId>) {
+        if let Some(t) = s.tid() {
+            self.cx.engine.notify(osis_engine::Note::stranded(t, by));
+        }
     }
     fn begin_pass(&mut self) -> u64 {
         self.cx.engine.begin_pass()

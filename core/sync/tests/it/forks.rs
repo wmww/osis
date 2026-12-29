@@ -81,7 +81,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_key() {
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Writes), Run]);
     let t = w.history.things[0].0;
-    let s = osis_engine::sync::Unit::thing(t);
+    let s = osis_engine::sync::Unit::Thing(t);
     let (a, b) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
     w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     let x = write_own(&mut w, 2, t, 0);
@@ -188,7 +188,7 @@ fn fork_store(seed: u64) {
         rng % n
     };
     let (mut w, (t, a, b)) = crate::harness::fixture_with("forks::fork", fork);
-    let s = osis_blob::Unit::kept(t);
+    let s = osis_blob::Unit::Kept(t);
     let first = draw(3);
     // the store's own side: the revoke it holds first (both at once: the walk's, taken as a's)
     let own = if first == 2 { 0 } else { first as usize };

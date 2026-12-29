@@ -73,7 +73,7 @@ fn a_store_of_an_account_does_not_learn_its_actor() {
     w.run();
     w.advance(60_000);
     w.run();
-    assert_eq!(w.store(2).holding(&osis_blob::Unit::kept(a.thing)), Some(osis_engine::sync::Holding::Kept), "control");
+    assert_eq!(w.store(2).holding(&osis_blob::Unit::Kept(a.thing)), Some(osis_engine::sync::Holding::Kept), "control");
     let has = |p: &[u8], t: &Tid| p.windows(24).any(|x| x == t.as_bytes());
     // (its own index keeps many facts a row: what was brought is in the blobs)
     let rows = w.forensic(2);
@@ -119,7 +119,7 @@ fn two_connections_of_one_node_have_nothing_in_common() {
     assert!(!each.iter().any(|x| x.2 && x.3), "one connection names both: {each:?}");
     // every ID, key, nonce and seal is a run of 16 bytes that vary; framing and stamps are none
     // (node 2's own actor is named on both, its peer on each: where it stands beside framing is no news)
-    let name = osis_blob::Unit::keys(o).name().0;
+    let name = osis_blob::Unit::Keys(o).name().0;
     let of = |p: &[u8]| {
         let mut p = p.to_vec();
         while let Some(at) = p.windows(name.len()).position(|x| x == name) {

@@ -382,7 +382,7 @@ impl Node {
 
     /// The actor found by `name`, where this node met it since its start and a thing it holds names that actor: the proof of
     /// any other stands nowhere here.
-    pub fn shown_by(&self, name: &crate::opens::Name) -> Option<osis_base::Tid> {
+    pub fn shown_by(&self, name: &crate::opens::Name) -> Option<osis_base::ActorId> {
         self.opens.found_by(name)
     }
 
@@ -494,11 +494,11 @@ impl Node {
         w
     }
 
-    /// Whether the link of actor `k` (a locator: its target) is being redeemed here (`redeem`): not joined
+    /// Whether `link` is being redeemed here (`redeem`): not joined
     /// yet or the join not yet held at a source, and not ended or given up
     /// (`FOLLOW_LINK_MS`).
-    pub fn redeeming(&self, k: &osis_base::Tid) -> bool {
-        self.redeem.redeeming(k)
+    pub fn redeeming(&self, link: &osis_blob::Link) -> bool {
+        self.redeem.redeeming(link)
     }
 
     /// Where a wait on `scope` stands (spec/sync-status.md §3): status's for its units.
@@ -585,7 +585,7 @@ impl Node {
         let (engine, opens) = (&self.engine, &self.opens);
         for n in d.fx.lacks.due() {
             // a link's actor is shown where its link says alone
-            let meets = |p: &osis_base::Tid| engine.meets_as(p).into_iter().filter(|a| !redeem.redeeming(a)).collect();
+            let meets = |p: &osis_base::ActorId| engine.meets_as(p).into_iter().filter(|a| !redeem.is_link(a)).collect();
             if let Some((_, lacks)) = d.fx.lacks.settle(&n, || opens.lacks(&n, &redeem.asks_as(engine, &n), meets)) {
                 d.dials.cover(n, lacks, now);
             }
@@ -642,7 +642,7 @@ impl Node {
                 continue;
             }
             // this node is a link's actor no more once the link is redeemed
-            let over = self.opens.link_shown(c).is_some_and(|l| !self.redeem.redeeming(&l));
+            let over = self.opens.link_shown(c).is_some_and(|l| !self.redeem.is_link(&l));
             let useless = || self.opens.idle(c, |s| self.streams.read_out(c, s)) && !self.opens.shown_on(c).is_some_and(|(own, name)| self.redeem.asks_as(&self.engine, &name).iter().any(|a| a.0 == own));
             if (over || useless()) && self.driver.sessions.get_mut(c).is_some_and(Session::quiet) {
                 close.push((c, over));
@@ -743,7 +743,6 @@ impl Node {
         let mut cx = cx!(self, out);
         for m in moved.drain(..) {
             if let Moved::Joined(conn, s) = &m
-                && s.kind != osis_blob::UnitKind::Keys
                 && self.opens.member(*conn, s).is_some_and(|x| x.own == SourceClass::Wanted)
             {
                 self.leave.named(cx.store, s)?;

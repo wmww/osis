@@ -50,7 +50,7 @@ use crate::store::{Source, Store};
 use crate::types::{ConnId, Cx, Entry, Error, FromEngine, OrFail, RecordId, Result, Wrap};
 use osis_base::memo::{Effects, Stamped, StampedSet};
 use osis_base::{BlobId, Mono, Time};
-use osis_engine::Engine;
+use osis_engine::{Engine, Lack};
 use osis_blob::Stamp;
 use osis_engine::sync::{BodyId, HeldBlob, Opened};
 use osis_proto::{Id, Msg};
@@ -83,7 +83,7 @@ pub enum Opening {
     Pends,
     /// It opened to a role commit no part of which could have applied by what is held here (spec/sync-store.md §3): as
     /// one never received, and wanted again once a write comes on one of these grants.
-    Refused(BTreeSet<(osis_base::Tid, osis_base::Tid)>),
+    Refused(BTreeSet<Lack>),
     /// It opened and is bad, or its bytes are not its ID's: asked again elsewhere.
     Bad,
 }
@@ -122,7 +122,7 @@ pub trait Ground {
         false
     }
     /// The grants a write of which came or went since the last call: a role commit refused for one is wanted again.
-    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<(osis_base::Tid, osis_base::Tid)>>) -> Vec<(osis_base::Tid, osis_base::Tid)> {
+    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<Lack>>) -> Vec<Lack> {
         Vec::new()
     }
     /// The blobs a commit here has come to wait for since the last call.
@@ -792,14 +792,14 @@ impl Ground for EngineGround<'_> {
     }
 
     fn keys(&mut self, s: &Unit) -> Vec<Unit> {
-        self.engine.keys_of(&s.tid).0
+        crate::types::named_keys(self.engine, s)
     }
 
     fn counted(&mut self, _s: &Unit, b: &BlobId) -> bool {
         self.engine.record_blob(b).is_some()
     }
 
-    fn grants_written(&mut self, f: &mut Option<osis_base::memo::Feed<(osis_base::Tid, osis_base::Tid)>>) -> Vec<(osis_base::Tid, osis_base::Tid)> {
+    fn grants_written(&mut self, f: &mut Option<osis_base::memo::Feed<Lack>>) -> Vec<Lack> {
         match f {
             Some(f) => f.added(),
             None => {
@@ -821,7 +821,7 @@ impl Ground for EngineGround<'_> {
         let mut out = Vec::new();
         for (_, made) in self.engine.take_relays(&mut *self.rng).local()? {
             for (s, m) in made {
-                let stamp = self.engine.signs_on(&s.tid, None).map(|w| Stamp::sign(&w, &s.name(), &m.id, &m.wrap, &mut *self.rng)).transpose().map_err(|_| Error::Fault(crate::types::UNSIGNED))?;
+                let stamp = s.tid().and_then(|t| self.engine.signs_on(&t, None)).map(|w| Stamp::sign(&w, &s.name(), &m.id, &m.wrap, &mut *self.rng)).transpose().map_err(|_| Error::Fault(crate::types::UNSIGNED))?;
                 out.push((s, Relay { blob: m.id, bytes: m.bytes, wrap: m.wrap, stamp }));
             }
         }

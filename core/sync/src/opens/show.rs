@@ -70,42 +70,45 @@ impl Passing {
     }
 }
 
-/// `shown` in messages, each commit after those it names and with what it links: a receiver takes each as it comes.
-/// One that links more than a message holds goes without, and is not taken (issues/role-commit-past-a-message.md).
+/// `shown` in messages, the records first, each commit after those it names and with what it links: a receiver takes each as it
+/// comes. One that links more than a message holds goes without, and is not taken (issues/role-commit-past-a-message.md).
 pub(crate) fn pages(shown: Certificates) -> Vec<Certificates> {
-    let mut out = vec![Certificates { records: shown.records, ..Certificates::default() }];
+    let mut out: Vec<Certificates> = Vec::new();
     let mut pieces: BTreeMap<usize, Vec<Vec<u8>>> = BTreeMap::new();
     for (n, b) in shown.pieces {
         pieces.entry(n).or_default().push(b);
     }
-    let len = |v: &osis_base::Value| osis_base::cbor::encode(v).len();
-    // the records of what is shown go first, and no more than a thing named has: small beside a page
-    let mut size = out.iter().flat_map(|c| &c.records).map(|r| len(&r.to_value())).sum::<usize>();
+    let mut size = 0;
+    // the page that `n` more bytes go in
+    let mut page = |out: &mut Vec<Certificates>, n: usize| {
+        if out.is_empty() || size + n > REPLY_BUDGET {
+            size = 0;
+            out.push(Certificates::default());
+        }
+        size += n;
+    };
+    for r in shown.records {
+        page(&mut out, r.encode().len());
+        out.last_mut().into_iter().for_each(|p| p.records.push(r.clone()));
+    }
     for (i, c) in shown.commits.into_iter().enumerate() {
-        let own = len(&c);
+        let own = osis_base::cbor::encode(&c).len();
         let mut with = pieces.remove(&i).unwrap_or_default();
         // each beside its place and length
         let linked = with.iter().map(|b| b.len() + 24).sum::<usize>();
         let n = if own + linked <= REPLY_BUDGET { own + linked } else { with.clear(); own };
-        match out.last_mut() {
-            Some(p) if p.commits.is_empty() || size + n <= REPLY_BUDGET => p.commits.push(c),
-            _ => {
-                size = 0;
-                out.push(Certificates { commits: vec![c], ..Certificates::default() });
-            }
-        }
+        page(&mut out, n);
         if let Some(p) = out.last_mut() {
-            let at = p.commits.len().saturating_sub(1);
+            p.commits.push(c);
+            let at = p.commits.len() - 1;
             p.pieces.extend(with.into_iter().map(|b| (at, b)));
         }
-        size += n;
     }
-    out.retain(|p| !p.commits.is_empty());
     out
 }
 
-pub(crate) fn address(t: &Tid) -> [u8; 32] {
-    super::share::split(&Unit::thing(*t).name()).1
+pub(crate) fn address(s: Unit) -> [u8; 32] {
+    super::share::split(&s.name()).1
 }
 
 impl Opens {
@@ -116,7 +119,7 @@ impl Opens {
         for t in std::mem::take(&mut c.show.ended) {
             self.pass.moved.wrote(&t, true);
             // nothing of a thing that is not of this side is told of
-            if ![Unit::thing(t), Unit::kept(t)].iter().any(|s| self.set.naming(s).is_some_and(|n| n.of_side(&c.sides.own))) {
+            if ![Unit::Thing(t), Unit::Kept(t)].iter().any(|s| self.set.naming(s).is_some_and(|n| n.of_side(&c.sides.own))) {
                 continue;
             }
             let ended = ctx.holds.ended(&t, &c.sides.peer);
@@ -124,14 +127,14 @@ impl Opens {
             let new: BTreeSet<CommitId> = ended.into_iter().filter(|w| c.show.told.insert(*w)).collect();
             if !new.is_empty() {
                 for shown in pages(ctx.holds.shown(&new)) {
-                    ctx.wire.push(conn, Msg::Ended { address: address(&t), shown });
+                    ctx.wire.push(conn, Msg::Ended { address: address(Unit::Thing(t)), shown });
                 }
             }
             if !own.is_empty() {
                 let new: BTreeSet<CommitId> = own.into_iter().filter(|w| c.show.told.insert(*w)).collect();
                 if !new.is_empty() {
                     for shown in pages(ctx.holds.shown(&new)) {
-                        ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
+                        ctx.wire.push(conn, Msg::Show { address: address(Unit::Thing(t)), shown });
                     }
                 }
                 passed.push(t);
@@ -156,7 +159,7 @@ impl Opens {
     /// Whether T's grants give `rid`'s peer a role by more than the public.
     fn has_role(&self, rid: RecordId, t: &Tid) -> bool {
         let Some(x) = self.sides_of(rid) else { return false };
-        [Unit::thing(*t), Unit::kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(|n| n.of_side(&x.own) && x.peer.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a)))
+        [Unit::Thing(*t), Unit::Kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(|n| n.of_side(&x.own) && x.peer.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a)))
     }
 
     /// Whether record `rid`, sharing nothing, stays in memory: an own self-revoke is to go to its peer.
@@ -174,7 +177,7 @@ impl Opens {
     fn passes(&mut self, conn: ConnId, t: &Tid) {
         let Some(c) = self.conns.get(&conn).filter(|c| c.took()) else { return };
         let named = |n: &super::Naming| n.of_side(&c.sides.own) && c.sides.peer.keys().any(|a| !a.actor().is_public() && n.names.contains(a.actor()));
-        let to = c.rec.is_some_and(|r| self.shares(r, t)) || [Unit::thing(*t), Unit::kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(named);
+        let to = c.rec.is_some_and(|r| self.shares(r, t)) || [Unit::Thing(*t), Unit::Kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(named);
         if to && let Some(c) = self.conns.get_mut(&conn) {
             c.show.ended(*t);
         }
@@ -212,7 +215,7 @@ impl Opens {
             r.shown.insert(t, UNHEARD);
             self.dirty(rid).shown.insert(t);
             for shown in pages(ctx.holds.shown(&given)) {
-                ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
+                ctx.wire.push(conn, Msg::Show { address: address(Unit::Thing(t)), shown });
             }
             went.push((t, mark));
         }
@@ -237,32 +240,34 @@ impl Opens {
     /// a role on it by more than the public, and the two share nothing of it.
     fn shows(&self, conn: ConnId, t: &Tid) -> bool {
         let Some(c) = self.conns.get(&conn) else { return false };
-        [Unit::thing(*t), Unit::kept(*t)].iter().any(|s| {
+        [Unit::Thing(*t), Unit::Kept(*t)].iter().any(|s| {
             self.set.naming(s).is_some_and(|n| matches!(n.class, SourceClass::Reader | SourceClass::Store) && [&c.sides.own, &c.sides.peer].iter().all(|side| side.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a))))
         }) && !c.rec.is_some_and(|r| self.shares(r, t))
     }
 
-    /// The peer says this node's role on a thing ended: taken as any role commit, and answered with what gives
-    /// the role where one stands.
+    /// The peer says this node's role on a thing ended, or its actor's keys were replaced: taken as any role commit, and
+    /// answered with what gives the role where one stands.
     pub(super) fn told_ended(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
-        let Some(t) = self.set.thing_at(address) else { return };
-        let r = ctx.holds.take(shown);
-        let took = self.ok(r).unwrap_or_default();
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some((c, t)) = self.takes(ctx, conn, address, shown) {
             c.show.refused(t);
-            c.show.told.extend(took);
         }
     }
 
     /// The peer shows what gives it a role; answered with what ended that, where it did.
     pub(super) fn told_shown(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
-        let Some(t) = self.set.thing_at(address) else { return };
+        if let Some((c, t)) = self.takes(ctx, conn, address, shown) {
+            c.show.ended(t);
+        }
+    }
+
+    /// Takes what the peer shows of what is at `address`, where that is known here; the thing it is.
+    fn takes(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) -> Option<(&mut Conn, Tid)> {
+        let of = self.set.at(address)?;
         let r = ctx.holds.take(shown);
         let took = self.ok(r).unwrap_or_default();
-        if let Some(c) = self.conns.get_mut(&conn) {
-            c.show.ended(t);
-            c.show.told.extend(took);
-        }
+        let c = self.conns.get_mut(&conn)?;
+        c.show.told.extend(took);
+        Some((c, of.tid()?))
     }
 
     /// This node's own role ended, or came back.
@@ -302,8 +307,8 @@ impl Opens {
             return Some(true);
         }
         self.stamps.peers.read("conns");
-        self.set.read(&Unit::thing(*t));
-        self.set.read(&Unit::kept(*t));
+        self.set.read(&Unit::Thing(*t));
+        self.set.read(&Unit::Kept(*t));
         self.records.keys().any(|r| self.has_role(*r, t)).then_some(false)
     }
 }

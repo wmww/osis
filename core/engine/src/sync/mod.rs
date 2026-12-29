@@ -16,7 +16,7 @@ pub use peers::{By, Roles, role_in};
 use crate::Engine;
 use crate::error::Result;
 use osis_base::memo::Memo;
-use osis_commit::RecordId;
+pub use osis_commit::RecordId;
 use osis_base::{ActorId, BlobId, CommitId, KeyId, Tid, Time};
 use osis_crypto::Secret32;
 use std::collections::{BTreeMap, BTreeSet};

@@ -6,8 +6,8 @@ use crate::redeem::Redemptions;
 use crate::session::Binding;
 use crate::types::{ConnId, Cx, FromEngine, Holding, RecordId, Result, SourceClass, Unit, class_of};
 use osis_base::memo::{Effects, Feed};
-use osis_base::{CommitId, Role, SignedBy, Tid};
-use osis_blob::{Certificates, UnitKind};
+use osis_base::{ActorId, CommitId, Role, SignedBy, Tid};
+use osis_blob::Certificates;
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
 use osis_engine::sync::{By, Roles, role_in};
@@ -33,10 +33,10 @@ pub struct Naming {
     /// The actors its thing's grants give a role, with it: of a wanted thing, as far as it is held.
     pub to: Roles,
     /// The actors its thing's grants name, whether or not they give a role; and its thing's own actors.
-    pub names: BTreeSet<Tid>,
-    pub behind: BTreeSet<Tid>,
+    pub names: BTreeSet<ActorId>,
+    pub behind: BTreeSet<ActorId>,
     /// Whose side it is of beside those its grants name (spec/sync-opens.md §4 Of a side).
-    pub wanted_as: BTreeSet<Tid>,
+    pub wanted_as: BTreeSet<ActorId>,
 }
 
 impl Naming {
@@ -99,9 +99,9 @@ impl Claim {
 /// Who the two sides of a connection showed themselves to be, or are by a record.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
-    pub own: Option<Tid>,
+    pub own: Option<ActorId>,
     /// The peer's actor: of a record, one whose proof stood.
-    pub peer: Option<Tid>,
+    pub peer: Option<ActorId>,
     /// Its latest proof, and the one before while that one's keys are not known here: a peer proving new keys ahead of
     /// the succession that gives them loses nothing meanwhile.
     pub claims: Vec<Claim>,
@@ -126,9 +126,9 @@ fn seen(engine: &Engine, x: &Shown) -> Seen {
     let stands = x.record || by(false);
     let mut sides = Sides::default();
     if let Some(own) = &x.own {
-        let alone = |a: Tid| [By::Tid(a), By::May(a)].into_iter().map(|a| (a, Role::Admin)).collect::<Roles>();
+        let alone = |a: ActorId| [By::Now(a), By::May(a)].into_iter().map(|a| (a, Role::Admin)).collect::<Roles>();
         // what the public has takes no proof
-        sides = Sides { own: alone(*own), peer: alone(Tid::PUBLIC) };
+        sides = Sides { own: alone(*own), peer: alone(ActorId::PUBLIC) };
         if let Some(peer) = x.peer.as_ref().filter(|_| stands || by(true)) {
             let both = engine.common(own, peer);
             sides = Sides { own: both.0.clone(), peer: both.1.clone() };
@@ -177,13 +177,13 @@ pub trait Holds {
     /// The names a dial looks for (spec/sync-opens.md §2 Exchange, 1).
     fn seeks(&mut self, conn: ConnId) -> Vec<Name>;
     /// This node's actors, each with its name.
-    fn names(&mut self) -> Vec<(Tid, Name)>;
+    fn names(&mut self) -> Vec<(ActorId, Name)>;
     /// Whom this node shows whoever is found at `name`, for a link or locator it redeems there; `true`: a link's actor.
-    fn asks_as(&mut self, name: &Name) -> BTreeSet<(Tid, bool)>;
+    fn asks_as(&mut self, name: &Name) -> BTreeSet<(ActorId, bool)>;
     /// Whom this node shows one that showed `peer`.
-    fn meets_as(&mut self, peer: &Tid) -> BTreeSet<Tid>;
+    fn meets_as(&mut self, peer: &ActorId) -> BTreeSet<ActorId>;
     /// A proof of this node's actor `own` over `b`.
-    fn prove(&mut self, own: &Tid, b: &Binding, by_listener: bool) -> Option<Proof>;
+    fn prove(&mut self, own: &ActorId, b: &Binding, by_listener: bool) -> Option<Proof>;
 
     /// What `x` comes to, followed from here on by `due`; none: followed no more.
     fn seen(&mut self, at: Party, x: Option<Shown>) -> Seen;
@@ -256,18 +256,18 @@ pub struct NodeHolds<'a, 'c> {
 
 fn naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
     let engine = &*cx.engine;
-    let of = |class| {
-        let tids = |x: Vec<Unit>| x.into_iter().map(|u| u.tid).collect::<BTreeSet<Tid>>();
-        let wanted_as = if class == SourceClass::Wanted || engine.public_reads(&s.tid) { engine.wanted_for(&s.tid) } else { BTreeSet::new() };
-        let (names, behind) = engine.keys_of(&s.tid);
-        Naming { class, to: engine.served(&s.tid), names: tids(names), behind: tids(behind), wanted_as }
+    let held = cx.store.holding(s).filter(|h| *h != Holding::Wanted);
+    let Some(t) = s.tid() else {
+        return held.map(|_| Naming { class: SourceClass::Open, to: BTreeMap::new(), names: BTreeSet::new(), behind: BTreeSet::new(), wanted_as: BTreeSet::new() });
     };
-    match cx.store.holding(s).filter(|h| *h != Holding::Wanted) {
-        Some(_) if s.kind == UnitKind::Keys => Some(Naming { class: SourceClass::Open, to: BTreeMap::new(), names: BTreeSet::new(), behind: BTreeSet::new(), wanted_as: BTreeSet::new() }),
-        Some(h) => Some(of(class_of(h))),
-        None if s.kind == UnitKind::Thing && engine.wants(&s.tid) => Some(of(SourceClass::Wanted)),
-        None => None,
-    }
+    let class = match held {
+        Some(h) => class_of(h),
+        None if !s.is_kept() && engine.wants(&t) => SourceClass::Wanted,
+        None => return None,
+    };
+    let wanted_as = if class == SourceClass::Wanted || engine.public_reads(&t) { engine.wanted_for(&t) } else { BTreeSet::new() };
+    let (names, behind) = engine.keys_of(&t);
+    Some(Naming { class, to: engine.served(&t), names, behind, wanted_as })
 }
 
 impl Holds for NodeHolds<'_, '_> {
@@ -282,10 +282,10 @@ impl Holds for NodeHolds<'_, '_> {
         let moved = fx.set.settle(cx.store);
         for (s, ..) in moved {
             fx.units.want(s);
-            if s.kind != UnitKind::Keys {
-                fx.lost.want(s.tid);
+            if let Some(t) = s.tid() {
+                fx.lost.want(t);
                 // a thing let go whose strong stands is wanted from here
-                fx.wants.want(s.tid);
+                fx.wants.want(t);
             }
         }
         let wanted: Vec<Tid> = match &mut fx.wanted {
@@ -298,7 +298,7 @@ impl Holds for NodeHolds<'_, '_> {
         wanted.into_iter().for_each(|t| fx.wants.want(t));
         for t in fx.wants.due() {
             if let Some((_, on)) = fx.wants.settle(&t, || cx.engine.wants(&t)) {
-                fx.units.want(Unit::thing(t));
+                fx.units.want(Unit::Thing(t));
                 if !on {
                     fx.wants.unwant(&t);
                 }
@@ -324,8 +324,8 @@ impl Holds for NodeHolds<'_, '_> {
             }
         }
         for t in fx.lost.due() {
-            let held = || [Unit::thing(t), Unit::kept(t)].iter().any(|s| cx.store.holding(s).is_some_and(|h| h != Holding::Wanted));
-            let end = || OwnEnd { writes: cx.engine.own_role_ended(&t), owed: cx.engine.revoke_waits_under(&Unit::thing(t)) };
+            let held = || [Unit::Thing(t), Unit::Kept(t)].iter().any(|s| cx.store.holding(s).is_some_and(|h| h != Holding::Wanted));
+            let end = || OwnEnd { writes: cx.engine.own_role_ended(&t), owed: cx.engine.revoke_waits_under(&Unit::Thing(t)) };
             if let Some((was, now)) = fx.lost.settle(&t, || if held() { end() } else { OwnEnd::default() }) {
                 if was.is_some_and(|w| !w.writes.is_empty()) || !now.writes.is_empty() {
                     out.lost.push((t, now));
@@ -346,20 +346,20 @@ impl Holds for NodeHolds<'_, '_> {
         self.dials.seeks(conn)
     }
 
-    fn names(&mut self) -> Vec<(Tid, Name)> {
+    fn names(&mut self) -> Vec<(ActorId, Name)> {
         self.cx.engine.names()
     }
 
-    fn asks_as(&mut self, name: &Name) -> BTreeSet<(Tid, bool)> {
+    fn asks_as(&mut self, name: &Name) -> BTreeSet<(ActorId, bool)> {
         self.redeem.asks_as(self.cx.engine, name)
     }
 
-    fn meets_as(&mut self, peer: &Tid) -> BTreeSet<Tid> {
+    fn meets_as(&mut self, peer: &ActorId) -> BTreeSet<ActorId> {
         // a link's actor is shown where its link says alone
-        self.cx.engine.meets_as(peer).into_iter().filter(|a| !self.redeem.redeeming(a)).collect()
+        self.cx.engine.meets_as(peer).into_iter().filter(|a| !self.redeem.is_link(a)).collect()
     }
 
-    fn prove(&mut self, own: &Tid, b: &Binding, by_listener: bool) -> Option<Proof> {
+    fn prove(&mut self, own: &ActorId, b: &Binding, by_listener: bool) -> Option<Proof> {
         let acting_keys = self.cx.engine.shows(own)?;
         let challenge = if by_listener { &b.dialer_challenge } else { &b.listener_challenge };
         Proof::sign(&acting_keys, by_listener, challenge, &b.listener_key, self.cx.rng).ok()

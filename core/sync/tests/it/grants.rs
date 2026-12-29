@@ -88,7 +88,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
     w.run();
     root_strong(&mut w, 1, t, true);
     root_strong(&mut w, 2, t, true);
-    let s = Unit::kept(t);
+    let s = Unit::Kept(t);
     assert_eq!(w.store(1).holding(&s), Some(Holding::Kept), "Carol's node keeps T in a blind store");
     // the grant reaches Carol's store; Alice's node goes off as soon as Bob's holds the locator
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
@@ -113,7 +113,7 @@ fn a_refused_role_entry_at_a_blind_store_leaves_the_node_open() {
     w.told(0, t, carol, &grant(Role::Sync)).unwrap();
     w.run();
     root_strong(&mut w, 1, t, true);
-    let s = Unit::kept(t);
+    let s = Unit::Kept(t);
     assert_eq!(w.store(1).holding(&s), Some(Holding::Kept), "Carol's node keeps T in a blind store");
     let c = *w.write(0, |e| e.grant(&t, Tid::PUBLIC, &grant(Role::Sync))).unwrap().commits.first().expect("a role commit");
     w.engine(1).core.faults.open_fault = w.engine(0).commit_blobs(&c).unwrap().iter().copied().collect();
@@ -151,7 +151,7 @@ fn tell_bob(w: &mut World, t: Tid) {
 
 /// What node 1 holds of `t`'s unit.
 fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
-    [Unit::kept(t), Unit::thing(t)].iter().find_map(|u| w.store(1).holding(u))
+    [Unit::Kept(t), Unit::Thing(t)].iter().find_map(|u| w.store(1).holding(u))
 }
 
 // spec/permissions.md §2.1: Bob, granted sync on T, revoked, granted read, revoked and granted sync again,

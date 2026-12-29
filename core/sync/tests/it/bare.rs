@@ -43,7 +43,7 @@ fn held() -> (World, Tid) {
     });
     w.run();
     let s = t;
-    assert_eq!(w.store(1).holding(&osis_blob::Unit::kept(s)), Some(Holding::Kept), "node 1 keeps T in a blind store");
+    assert_eq!(w.store(1).holding(&osis_blob::Unit::Kept(s)), Some(Holding::Kept), "node 1 keeps T in a blind store");
     (w, s)
 }
 
@@ -85,7 +85,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Seek { id: 1, tags: vec![[0x33; 32]] }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
     // T's kept unit: node 1 keeps T in a blind store, and its readers hold it to serve node 1
-    let u = osis_blob::Unit::kept(s).name();
+    let u = osis_blob::Unit::Kept(s).name();
     let k = w.engine(i).identity().acting_keys().unwrap();
     let asks = [
         Msg::Delete { id: 3, unit: u, items: vec![osis_blob::DeleteItem { blob, salt: None, by: k.by().clone(), sigs: k.sign(osis_crypto::Domain::Delete, &[7; 32], &mut osis_crypto::SeededRng::from_u64(7)).unwrap() }] },
@@ -122,7 +122,7 @@ fn a_bare_name_learns_what_a_random_tid_learns() {
     let (mut w, s) = held();
     let random = Tid::from_bytes([0x9d; 24]);
     // a unit is named on the wire by its kind and its thing's address
-    let names = |t: Tid| [osis_blob::Unit::thing(t), osis_blob::Unit::kept(t)].map(|u| format!("{:?}", u.name()));
+    let names = |t: Tid| [osis_blob::Unit::Thing(t), osis_blob::Unit::Kept(t)].map(|u| format!("{:?}", u.name()));
     let mask = |v: &[Msg]| {
         let mut out = format!("{v:?}").replace(&format!("{:?}", s), "S").replace(&format!("{:?}", random), "S");
         for n in names(s).into_iter().chain(names(random)) {

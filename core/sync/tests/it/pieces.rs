@@ -26,7 +26,7 @@ fn big(seed: u64) -> Vec<u8> {
 fn three(gives: Gives) -> (World, Tid, Unit) {
     let (mut w, t, s) = history::three(gives, 1);
     w.cap = crate::harness::WIDE_CAP;
-    (w, t, Unit::kept(s))
+    (w, t, Unit::Kept(s))
 }
 
 fn write_big(w: &mut World, i: usize, t: Tid, v: Vec<u8>) -> CommitId {
@@ -220,7 +220,7 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     let mut w = world_of(0, 2, 2);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
     let t = w.history.things[0].0;
-    let s = Unit::thing(t);
+    let s = Unit::Thing(t);
     // the framed blob logged newest at node 0, so the reader fetches it first (spec/sync-streams.md
     // §4 Fill order), before it knows the lists
     w.partition(0, 1);

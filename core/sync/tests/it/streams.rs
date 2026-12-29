@@ -384,7 +384,7 @@ impl Pair {
     /// A pair keeping a unit in a blind store at both sides, writer 1 writing its thing.
     fn kept() -> (Pair, Unit) {
         let mut p = Pair::new();
-        let k = Unit::kept(Tid::from_bytes([10; 24]));
+        let k = Unit::Kept(Tid::from_bytes([10; 24]));
         for side in [&mut p.a, &mut p.b] {
             side.hold(k, Holding::Kept);
             side.table.writers.insert(1);
@@ -525,7 +525,7 @@ impl Pair {
 }
 
 fn sid(b: u8) -> Unit {
-    Unit::thing(Tid::from_bytes([b; 24]))
+    Unit::Thing(Tid::from_bytes([b; 24]))
 }
 
 /// A blob of `class` with `n` bytes of payload.
@@ -1657,7 +1657,7 @@ fn the_next_source_takes_over_when_one_fails() {
 fn shown_falsely(h: Holding, liar: ConnId, lie: (Wrap, Option<Stamp>), at: Lies) -> (Pair, Unit, BlobId) {
     const D: ConnId = ConnId(2);
     let mut p = Pair::new();
-    let k = Unit::kept(Tid::from_bytes([10; 24]));
+    let k = Unit::Kept(Tid::from_bytes([10; 24]));
     p.a.hold(k, Holding::Kept);
     p.b.hold(k, h);
     p.b.table.held = true;
@@ -1728,7 +1728,7 @@ enum Lies {
 // gives it to.
 #[test]
 fn a_false_stamp_of_one_source_hides_no_entry_another_gives() {
-    let k = Unit::kept(Tid::from_bytes([10; 24]));
+    let k = Unit::Kept(Tid::from_bytes([10; 24]));
     let (b, _) = blob(40_000, Class::Durable);
     let junk = entry(&k, b, Some(2));
     for liar in [C, ConnId(2)] {
@@ -2744,7 +2744,7 @@ fn relayed(side: &Side, c: ConnId, b: BlobId) -> usize {
 // came from, and drops a repeat; one past its expiry it drops.
 #[test]
 fn a_relay_only_entry_is_passed_on_once_to_the_other_peers() {
-    let x = Unit::kept(Tid::from_bytes([0x60; 24]));
+    let x = Unit::Kept(Tid::from_bytes([0x60; 24]));
     let (mut a, d) = relay_side(&x, Holding::Kept);
     let (b, st) = relay_stream(&x, 40, 61_000, Some(1));
     for _ in 0..2 {
@@ -2762,7 +2762,7 @@ fn a_relay_only_entry_is_passed_on_once_to_the_other_peers() {
 // unstamped or stamped by another goes no further; a writer's does.
 #[test]
 fn a_node_keeping_s_in_a_blind_store_passes_on_only_a_writers_relay() {
-    let x = Unit::kept(Tid::from_bytes([0x60; 24]));
+    let x = Unit::Kept(Tid::from_bytes([0x60; 24]));
     for (n, stamp, passed) in [(40, None, 0), (41, Some(2), 0), (42, Some(1), 1)] {
         let (mut a, d) = relay_side(&x, Holding::Kept);
         let (b, st) = relay_stream(&x, n, 61_000, stamp);
@@ -3208,7 +3208,7 @@ fn a_body_asked_by_id_keeps_s_busy_until_answered() {
 fn a_refused_role_commit_is_wanted_again_by_its_grants_alone() {
     let of = |n: u8| (Tid::from_bytes([n; 24]), Tid::from_bytes([9; 24]));
     for h in [Holding::Kept, Holding::Open, Holding::Read] {
-        let (mut p, k) = (Pair::new(), Unit::kept(Tid::from_bytes([10; 24])));
+        let (mut p, k) = (Pair::new(), Unit::Kept(Tid::from_bytes([10; 24])));
         p.a.hold(k, Holding::Kept);
         p.b.hold(k, h);
         let x = p.a.takes(&k, 40_000, None);
@@ -3234,7 +3234,7 @@ fn a_refused_role_commit_is_wanted_again_by_its_grants_alone() {
 #[test]
 fn a_piece_that_came_before_its_role_commit_is_asked_for_again() {
     for (h, shut) in [(Holding::Kept, false), (Holding::Kept, true), (Holding::Open, false)] {
-        let (mut p, k) = (Pair::new(), Unit::kept(Tid::from_bytes([10; 24])));
+        let (mut p, k) = (Pair::new(), Unit::Kept(Tid::from_bytes([10; 24])));
         p.a.hold(k, Holding::Kept);
         p.b.hold(k, h);
         (p.b.table.opens_by, p.b.table.shut) = (Some(3), shut);

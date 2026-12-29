@@ -1979,7 +1979,7 @@ fn a_things_unit_outlives_its_rotations() {
         w.write(0, t, 0).unwrap();
     });
     w.quiet();
-    let held = |w: &World, i: usize| osis::internals::held_entries(w.db(i), &Unit::thing(t)).unwrap().into_iter().map(|e| e.0).collect::<BTreeSet<_>>();
+    let held = |w: &World, i: usize| osis::internals::held_entries(w.db(i), &Unit::Thing(t)).unwrap().into_iter().map(|e| e.0).collect::<BTreeSet<_>>();
     let blobs: BTreeSet<_> = osis::internals::with_engine(w.db(2), |e| e.commit_blobs(&first).unwrap().iter().copied().collect());
     let before = held(&w, 2);
     assert!(!blobs.is_empty() && blobs.is_subset(&before));
@@ -1996,7 +1996,7 @@ fn a_things_unit_outlives_its_rotations() {
     let after = held(&w, 2);
     assert!(blobs.is_subset(&after), "the write before the rotation is held under the unit still");
     assert!(after.difference(&before).count() > 0, "beside the write after");
-    assert!(osis::internals::unit_status(w.db(2)).keys().filter(|u| u.tid == t).all(|u| [Unit::thing(t), Unit::kept(t)].contains(u)));
+    assert!(osis::internals::unit_status(w.db(2)).keys().filter(|u| u.tid == t).all(|u| [Unit::Thing(t), Unit::Kept(t)].contains(u)));
 }
 
 // promise: transport-blind

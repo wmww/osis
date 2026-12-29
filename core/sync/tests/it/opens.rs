@@ -140,19 +140,19 @@ impl Facts {
                 Naming { class, to: to.clone(), names: names.clone(), behind, wanted_as: if public { me.clone() } else { BTreeSet::new() } }
             };
             match self.role(x, acts) {
-                Some(Role::Sync) => drop(out.insert(Unit::kept(*x), of(SourceClass::Store))),
-                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::thing(*x), of(SourceClass::Wanted))),
+                Some(Role::Sync) => drop(out.insert(Unit::Kept(*x), of(SourceClass::Store))),
+                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::Thing(*x), of(SourceClass::Wanted))),
                 // one whose role ended: held as it was until let go
                 role => {
                     if role.is_some() && self.kept.contains(x) {
-                        out.insert(Unit::kept(*x), of(SourceClass::Reader));
+                        out.insert(Unit::Kept(*x), of(SourceClass::Reader));
                     }
-                    out.insert(Unit::thing(*x), of(SourceClass::Reader));
+                    out.insert(Unit::Thing(*x), of(SourceClass::Reader));
                 }
             }
         }
         let beside: BTreeSet<Tid> = out.values().flat_map(|n: &Naming| n.names.union(&n.behind)).copied().chain(me).collect();
-        out.extend(beside.into_iter().map(|m| (Unit::keys(m), keys.clone())));
+        out.extend(beside.into_iter().map(|m| (Unit::Keys(m), keys.clone())));
         out
     }
 }
@@ -530,9 +530,9 @@ fn what_two_share_is_what_the_grants_each_holds_give_the_other() {
     w.connect(0, 1);
     w.connect(2, 0);
     w.connect(3, 0);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))], "node 1 serves no store, so holds no kept unit");
-    assert_eq!(w.shares(0, 2), BTreeMap::from([(Unit::kept(t(1)), (Blind, Reader))]));
-    assert_eq!(w.both(0, 2), [Unit::kept(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))], "node 1 serves no store, so holds no kept unit");
+    assert_eq!(w.shares(0, 2), BTreeMap::from([(Unit::Kept(t(1)), (Blind, Reader))]));
+    assert_eq!(w.both(0, 2), [Unit::Kept(t(1))]);
     assert_eq!(w.both(0, 3), [], "wanted, and refused: no word that the thing is held");
     assert!(!w.sent.iter().any(|(i, m)| *i == 0 && matches!(m, Msg::Ended { .. })), "a stranger is told of no end");
     // the store gone for good, its record with it: nothing founds the unit
@@ -547,7 +547,7 @@ fn the_public_needs_no_proof() {
     let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (Tid::PUBLIC, Some(Read)));
     w.connect(0, 1);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     // one that takes no such thing up is shown nothing for it, as a server of many would show every stranger
     w.writes(&[0], t(2), 1, (Tid::PUBLIC, Some(Read)));
     w.run();
@@ -564,7 +564,7 @@ fn a_stranger_gets_what_the_public_reads() {
     w.nodes[1].facts.succeeded.insert(a(1), 1);
     w.nodes[1].facts.strongs.extend([t(1), t(2)]);
     w.connect(1, 0);
-    assert_eq!(w.shares(0, 1), [(Unit::thing(t(1)), (Wanted, Reader))].into());
+    assert_eq!(w.shares(0, 1), [(Unit::Thing(t(1)), (Wanted, Reader))].into());
 }
 
 const A: u8 = 8;
@@ -588,7 +588,7 @@ fn through_an_actor() -> Nodes {
 fn an_actor_is_served_by_its_keys_now() {
     let mut w = through_an_actor();
     let (_, c0) = w.connect(1, 0);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     w.nodes[0].facts.succeeded.insert(t(F), 1);
     w.nodes[0].settle();
     assert!(!w.nodes[0].opens.agreed(c0), "nothing is served from here");
@@ -599,7 +599,7 @@ fn an_actor_is_served_by_its_keys_now() {
     // it came by that unit
     w.nodes[1].facts.succeeded.insert(t(F), 1);
     w.run();
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     // its peer proves the next ones ahead of the succession: nothing is lost meanwhile
     w.nodes[1].facts.succeeded.insert(t(F), 2);
     w.nodes[0].moved.clear();
@@ -607,9 +607,9 @@ fn an_actor_is_served_by_its_keys_now() {
     w.nodes[0].facts.succeeded.insert(t(F), 2);
     w.run();
     assert!(w.nodes[0].moved.is_empty(), "{:?}", w.nodes[0].moved);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     // no word tells the outsider of the account
-    assert!(!w.sent.iter().any(|(i, m)| *i == 1 && matches!(m, Msg::Units { units, .. } if units.iter().any(|u| [Unit::thing(t(A)), Unit::keys(a(1))].map(|x| x.name()).contains(&u.unit)))));
+    assert!(!w.sent.iter().any(|(i, m)| *i == 1 && matches!(m, Msg::Units { units, .. } if units.iter().any(|u| [Unit::Thing(t(A)), Unit::Keys(a(1))].map(|x| x.name()).contains(&u.unit)))));
 }
 
 // §5: a dialer whose keys the listener lacks begins without a record, and asks for one on that connection once the two share a
@@ -626,14 +626,14 @@ fn a_connection_that_began_without_a_record_comes_to_one() {
     w.run();
     let (at0, at1) = records(&w);
     assert!(at0.is_some() && at1.is_some() && !w.nodes[0].ends.conns[&c0].closed);
-    assert_eq!((w.both(0, 1), resumes(&w)), (vec![Unit::thing(t(1))], 2));
+    assert_eq!((w.both(0, 1), resumes(&w)), (vec![Unit::Thing(t(1))], 2));
     // what comes next is stated under it, and a reconnect finds it
     w.writes(&[0, 1], t(2), 1, (a(0), Some(Writes)));
     w.writes(&[0, 1], t(2), 2, (t(F), Some(Read)));
     w.run();
     w.cut(0, 1);
     let (_, c0) = w.connect(1, 0);
-    assert_eq!(w.both(0, 1), [1, 2].map(|n| Unit::thing(t(n))));
+    assert_eq!(w.both(0, 1), [1, 2].map(|n| Unit::Thing(t(n))));
     assert_eq!(w.nodes[0].opens.record(c0), at0);
 }
 
@@ -679,10 +679,10 @@ fn a_peer_that_proves_its_new_keys_loses_nothing() {
     assert!(!w.nodes[0].opens.agreed(c0));
     w.nodes[1].facts.succeeded.insert(t(F), 1);
     w.run();
-    assert_eq!(w.both(0, 1), [1, 2].map(|n| Unit::thing(t(n))));
+    assert_eq!(w.both(0, 1), [1, 2].map(|n| Unit::Thing(t(n))));
     let left = |n: usize| w.nodes[n].moved.iter().any(|m| matches!(m, Moved::Left(_, s, _) if s.tid == t(1)));
     assert!(!left(0) && !left(1), "{:?} {:?}", w.nodes[0].moved, w.nodes[1].moved);
-    assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.unit == Unit::thing(t(1)).name()))), "named no more nor again");
+    assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.unit == Unit::Thing(t(1)).name()))), "named no more nor again");
 }
 
 // promise: own-proof-opens
@@ -695,7 +695,7 @@ fn a_reconnect_serves_by_its_own_proofs() {
     w.cut(0, 1);
     w.nodes[0].moved.clear();
     w.connect(1, 0);
-    assert!(w.shares(0, 1).contains_key(&Unit::thing(t(1))));
+    assert!(w.shares(0, 1).contains_key(&Unit::Thing(t(1))));
     assert!(matches!(w.nodes[0].moved[..], [Moved::Taken(..)]), "taken as it stood: {:?}", w.nodes[0].moved);
     // F was revoked while it was away
     w.cut(0, 1);
@@ -703,7 +703,7 @@ fn a_reconnect_serves_by_its_own_proofs() {
     w.nodes[0].moved.clear();
     w.connect(1, 0);
     let moved = &w.nodes[0].moved;
-    let gone = moved.iter().position(|m| matches!(m, Moved::Gone(_, s) if *s == Unit::thing(t(1))));
+    let gone = moved.iter().position(|m| matches!(m, Moved::Gone(_, s) if *s == Unit::Thing(t(1))));
     let taken = moved.iter().position(|m| matches!(m, Moved::Taken(..)));
     assert!(gone.is_some() && gone < taken, "gone before the connection has it: {moved:?}");
 }
@@ -726,8 +726,8 @@ fn nothing_said_rests_on_another_of_a_nodes_actors() {
         w.sent.clear();
         w.found.insert(0, f);
         w.connect(1, 0);
-        assert_eq!(w.both(0, 1), [Unit::thing(t(x))]);
-        let secret = [Unit::thing(t(3 - x)), Unit::keys(not), Unit::thing(t(A)), Unit::thing(o), Unit::keys(a(0))].map(|u| u.name());
+        assert_eq!(w.both(0, 1), [Unit::Thing(t(x))]);
+        let secret = [Unit::Thing(t(3 - x)), Unit::Keys(not), Unit::Thing(t(A)), Unit::Thing(o), Unit::Keys(a(0))].map(|u| u.name());
         for (i, m) in w.sent.iter().filter(|(i, _)| *i == 0) {
             assert!(!matches!(m, Msg::Units { units, .. } if units.iter().any(|u| secret.contains(&u.unit) && u.class.is_some())), "{i} {m:?}");
             assert!(!matches!(m, Msg::Show { .. } | Msg::Ended { .. }), "{m:?}");
@@ -750,7 +750,7 @@ fn a_things_own_actor_is_named_to_its_readers_alone() {
     w.connect(0, 2);
     assert_eq!(w.keys(0, 1), [t(F), a(0), a(1), a(2)]);
     assert_eq!(w.keys(0, 2), [a(0), a(1), a(2)]);
-    assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.unit == Unit::keys(t(F)).name())) && w.got.iter().any(|(j, x)| *j == 2 && x == m)));
+    assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.unit == Unit::Keys(t(F)).name())) && w.got.iter().any(|(j, x)| *j == 2 && x == m)));
 }
 
 // promise: peer-word-bounded
@@ -765,7 +765,7 @@ fn a_stranger_shares_a_key_unit_and_holds_nobody_up() {
     let (_, c0) = w.connect(1, 0);
     assert_eq!((w.both(0, 1), w.keys(0, 1)), (vec![], vec![a(0)]), "of itself it learns nothing here");
     w.nodes[0].opens.answered_a_pull(c0);
-    let (o, s) = (&w.nodes[0].opens, Unit::keys(a(0)));
+    let (o, s) = (&w.nodes[0].opens, Unit::Keys(a(0)));
     assert!(!o.waited(&s) && !o.shares_any(c0) && o.records_holding(&s).is_empty());
     assert!(!o.idle(c0, |_| false) && o.idle(c0, |_| true), "kept until its entries are read");
 }
@@ -779,13 +779,13 @@ fn who_shows_replaced_keys_takes_nobodys_place() {
     w.nodes[0].facts.succeeded.insert(a(1), 1);
     w.nodes[1].facts.succeeded.insert(a(1), 1);
     w.connect(1, 0);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     // node 2 has its keys of before, and knows its name
     w.nodes[2].facts.asks = Some((a(1), false));
     w.connect(2, 0);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     assert_eq!(w.both(0, 2), []);
-    assert_eq!(w.nodes[0].opens.records_holding(&Unit::thing(t(1))).len(), 1);
+    assert_eq!(w.nodes[0].opens.records_holding(&Unit::Thing(t(1))).len(), 1);
 }
 
 // §5: where a link's actor is shown neither side keeps anything of it
@@ -799,7 +799,7 @@ fn one_shown_for_a_link_leaves_no_record() {
     w.nodes[1].facts.asks = Some((l, true));
     for _ in 0..2 {
         w.connect(1, 0);
-        assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+        assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
         w.cut(0, 1);
         for n in &w.nodes {
             assert_eq!((n.opens.records_in_memory(), n.opens.records_indexed_gone()), (0, 0));
@@ -816,7 +816,7 @@ fn what_comes_before_the_record_waits() {
     let size = Msg::Units { kind: UnitsKind::Size, n: 0, round: 1, units: Vec::new(), more: false, at: None };
     assert!(w.nodes[0].opens.holds_back(c0, &Incoming::Push(size)));
     w.run();
-    assert!(w.both(0, 1).contains(&Unit::thing(t(1))));
+    assert!(w.both(0, 1).contains(&Unit::Thing(t(1))));
 }
 
 // ---- §4 Statements, finding, records ----
@@ -835,7 +835,7 @@ fn finding_costs_the_smaller_side_and_a_reconnect_what_changed() {
         w.writes(&[1], t(n), 2, (a(0), Some(Writes)));
     }
     w.connect(0, 1);
-    assert_eq!(w.both(0, 1), [1, 2, 3].map(|n| Unit::thing(t(n))));
+    assert_eq!(w.both(0, 1), [1, 2, 3].map(|n| Unit::Thing(t(n))));
     assert_eq!((w.named(0), w.named(1)), (0, 3), "node 1 lists");
     for restart in [false, true] {
         w.cut(0, 1);
@@ -854,7 +854,7 @@ fn finding_costs_the_smaller_side_and_a_reconnect_what_changed() {
     w.writes(&[1], t(4), 2, (a(0), Some(Writes)));
     w.sent.clear();
     w.connect(0, 1);
-    assert_eq!(w.both(0, 1), [1, 3, 4].map(|n| Unit::thing(t(n))));
+    assert_eq!(w.both(0, 1), [1, 3, 4].map(|n| Unit::Thing(t(n))));
     assert!(w.named(0) + w.named(1) <= 4, "{} + {}", w.named(0), w.named(1));
 }
 
@@ -902,10 +902,10 @@ fn a_statement_lost_with_its_connection_is_made_again() {
         w.writes(&[0, 1], t(3), 2, (a(1), Some(Read)));
         w.restart(1);
         w.connect(1, 0);
-        assert_eq!(w.both(0, 1), [2, 3].map(|n| Unit::thing(t(n))), "cut after {lost}");
+        assert_eq!(w.both(0, 1), [2, 3].map(|n| Unit::Thing(t(n))), "cut after {lost}");
         w.nodes[1].facts.strongs.remove(&t(2));
         w.run();
-        assert_eq!(w.both(0, 1), [Unit::thing(t(3))], "a change is stated, cut after {lost}");
+        assert_eq!(w.both(0, 1), [Unit::Thing(t(3))], "a change is stated, cut after {lost}");
     }
 }
 
@@ -932,7 +932,7 @@ fn a_name_the_peer_may_hold_is_taken_back() {
         w.nodes[0].settle();
         w.restart(0);
         w.connect(0, 1);
-        assert_eq!(w.both(0, 1), [Unit::thing(t(1))], "cut after {lost}");
+        assert_eq!(w.both(0, 1), [Unit::Thing(t(1))], "cut after {lost}");
     }
 }
 
@@ -992,7 +992,7 @@ fn two_connections_of_a_pair_leave_one() {
 // a reader, the kept unit, held for it, for a store; and named as what it is once the grants are here
 #[test]
 fn a_wanted_thing_is_found_by_the_role_the_peer_gives() {
-    for (role, unit, class) in [(Read, Unit::thing(t(1)), Reader), (Sync, Unit::kept(t(1)), Blind)] {
+    for (role, unit, class) in [(Read, Unit::Thing(t(1)), Reader), (Sync, Unit::Kept(t(1)), Blind)] {
         let mut w = Nodes::new(2);
         w.writes(&[0], t(1), 1, (a(0), Some(Writes)));
         w.writes(&[0], t(1), 2, (a(1), Some(role)));
@@ -1017,7 +1017,7 @@ fn a_thing_wanted_again_while_its_peer_is_away_is_followed() {
     let mut w = Nodes::new(2);
     w.reads(0, 1, 1);
     w.connect(1, 0);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     w.cut(0, 1);
     let f = &mut w.nodes[1].facts;
     f.strongs.remove(&t(1));
@@ -1026,7 +1026,7 @@ fn a_thing_wanted_again_while_its_peer_is_away_is_followed() {
     let mut fed = w.nodes[1].opens.sources_feed();
     w.nodes[1].facts.strongs.insert(t(1));
     w.nodes[1].settle();
-    assert_eq!(fed.added().into_iter().map(|x| x.0).collect::<Vec<_>>(), [Unit::thing(t(1))]);
+    assert_eq!(fed.added().into_iter().map(|x| x.0).collect::<Vec<_>>(), [Unit::Thing(t(1))]);
 }
 
 // §5 Positions: a unit this side comes to hold as another class while its peer is away keeps nothing of where it stood
@@ -1034,7 +1034,7 @@ fn a_thing_wanted_again_while_its_peer_is_away_is_followed() {
 #[test]
 fn a_unit_whose_class_moves_while_its_peer_is_away_is_shared_anew() {
     let mut w = Nodes::new(3);
-    let kept = Unit::kept(t(1));
+    let kept = Unit::Kept(t(1));
     for (n, i, role) in [(1, 0, Writes), (2, 1, Sync), (3, 2, Sync)] {
         w.writes(&[1, 2], t(1), n, (a(i), Some(role)));
     }
@@ -1056,14 +1056,14 @@ fn a_thing_named_again_after_a_lost_end_is_shared_anew_at_both() {
     w.connect(1, 0);
     w.writes(&[0], t(1), 3, (a(1), None));
     w.nodes[0].settle();
-    assert!(!w.shares(0, 1).contains_key(&Unit::thing(t(1))), "ended here, its word on the way");
+    assert!(!w.shares(0, 1).contains_key(&Unit::Thing(t(1))), "ended here, its word on the way");
     w.cut(0, 1);
     w.writes(&[0], t(1), 4, (a(1), Some(Read)));
     w.nodes.iter_mut().for_each(|n| n.moved.clear());
     w.connect(1, 0);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     for n in &w.nodes {
-        assert!(n.moved.iter().any(|m| matches!(m, Moved::Joined(_, s) if *s == Unit::thing(t(1)))));
+        assert!(n.moved.iter().any(|m| matches!(m, Moved::Joined(_, s) if *s == Unit::Thing(t(1)))));
     }
 }
 
@@ -1094,7 +1094,7 @@ fn a_want_lost_with_its_connection_is_stated_as_it_stands() {
                 w.connect(0, 1);
                 let why = format!("cut after {lost}, restarts {restarts:?}, still wanted {still}");
                 let of_1: Vec<Unit> = w.both(0, 1).into_iter().filter(|u| u.tid == t(1)).collect();
-                assert_eq!(of_1, if still { vec![Unit::kept(t(1))] } else { Vec::new() }, "{why}");
+                assert_eq!(of_1, if still { vec![Unit::Kept(t(1))] } else { Vec::new() }, "{why}");
                 assert_eq!(w.nodes[0].facts.kept.contains(&t(1)), still, "{why}: the kept unit at the reader");
             }
         }
@@ -1128,7 +1128,7 @@ fn a_store_shares_what_a_newcomer_took_up_from_it_whenever_cut() {
                 restarts.into_iter().for_each(|i| w.restart(i));
                 w.connect(1, 0);
                 w.run();
-                assert_eq!(w.both(0, 1), [Unit::kept(t(1))], "held after {came}, cut after {cut}, restarts {restarts:?}");
+                assert_eq!(w.both(0, 1), [Unit::Kept(t(1))], "held after {came}, cut after {cut}, restarts {restarts:?}");
             }
         }
     }
@@ -1143,13 +1143,13 @@ fn a_wanted_thing_is_served_by_the_grants_alone() {
     w.nodes[0].facts.strongs.insert(x);
     let (c0, _) = w.connect(0, 1);
     let says = |unit: Unit, class| Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: vec![osis_proto::Named::new(unit.name(), Some(class))], more: false, at: None });
-    let given = |w: &Nodes| w.shares(0, 1).contains_key(&Unit::thing(x)).then(|| w.nodes[0].opens.gives(c0, &Unit::thing(x)));
-    w.nodes[0].took(c0, says(Unit::thing(x), Reader));
+    let given = |w: &Nodes| w.shares(0, 1).contains_key(&Unit::Thing(x)).then(|| w.nodes[0].opens.gives(c0, &Unit::Thing(x)));
+    w.nodes[0].took(c0, says(Unit::Thing(x), Reader));
     assert_eq!(given(&w), Some(false));
     w.writes(&[0], x, 1, (a(0), Some(Read)));
     w.writes(&[0], x, 2, (a(1), Some(Read)));
     w.nodes[0].settle();
-    w.nodes[0].took(c0, says(Unit::thing(x), Reader));
+    w.nodes[0].took(c0, says(Unit::Thing(x), Reader));
     assert_eq!(given(&w), Some(true));
 }
 
@@ -1161,7 +1161,7 @@ fn ended() -> Nodes {
     w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
     w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
     w.connect(0, 1);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     w.writes(&[0], t(1), 3, (a(1), None));
     w
 }
@@ -1202,7 +1202,7 @@ fn two_that_end_each_others_roles_are_both_told() {
 // ended or fallen to sync since: it is told the write all the same
 #[test]
 fn a_party_is_told_how_its_role_ended_at_a_first_meeting() {
-    for (left, shared) in [(None, vec![]), (Some(Sync), vec![Unit::kept(t(1))])] {
+    for (left, shared) in [(None, vec![]), (Some(Sync), vec![Unit::Kept(t(1))])] {
         let mut w = Nodes::new(2);
         w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
         w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
@@ -1226,7 +1226,7 @@ fn a_store_whose_role_ended_is_told_once_the_kept_unit_went() {
     w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
     w.writes(&[0, 1], t(1), 2, (a(1), Some(Sync)));
     w.connect(0, 1);
-    assert_eq!(w.both(0, 1), [Unit::kept(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Kept(t(1))]);
     w.writes(&[0], t(1), 3, (a(1), None));
     w.nodes[0].facts.kept.remove(&t(1));
     w.nodes[0].settle();
@@ -1252,7 +1252,7 @@ fn a_newer_grant_is_shown_to_who_refuses() {
             w.writes(&[1 - lister], t(n), 2, (a(1 - lister), Some(Writes)));
         }
         w.connect(0, 1);
-        assert_eq!(w.both(0, 1), [Unit::thing(t(1))], "node {lister} lists");
+        assert_eq!(w.both(0, 1), [Unit::Thing(t(1))], "node {lister} lists");
         assert_eq!(w.nodes[0].facts.grants(&t(1))[&a(1)], (4, Some(Read)));
     }
     let mut w = ended();
@@ -1293,7 +1293,7 @@ fn a_peer_is_waited_for_while_the_grants_give_it_a_role() {
     w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
     w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
     w.connect(0, 1);
-    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::thing(t(1)));
+    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::Thing(t(1)));
     assert!(waited(&w));
     w.cut(0, 1);
     assert!(waited(&w), "away");
@@ -1353,7 +1353,7 @@ fn one_connection_a_pair_stays_the_better_of_two_that_cross() {
             w.exchange(&[(0, 1, one), (second.0, second.1, two)]);
             assert_eq!(w.closed(), BTreeSet::from([3 - stays]), "{second:?} {ranks:?} first run {run_first}");
             let on = if stays == 1 { one.0 } else if second.0 == 0 { two.0 } else { two.1 };
-            assert!(w.nodes[0].opens.members(on).contains_key(&Unit::thing(t(1))), "the one that stays has the shared set");
+            assert!(w.nodes[0].opens.members(on).contains_key(&Unit::Thing(t(1))), "the one that stays has the shared set");
             // one record of the pair at each, and the two know the same one after they lost their memory
             assert_eq!([0, 1].map(|i| w.nodes[i].opens.records_in_memory()), [1, 1]);
             w.cut(0, 1);
@@ -1394,7 +1394,7 @@ fn past_the_budget_the_record_longest_unused_goes() {
     }
     w.cut(0, 1);
     w.cut(0, 2);
-    let waited = |w: &Nodes| (1..4).map(|n| w.nodes[0].opens.waited(&Unit::thing(t(n)))).collect::<Vec<_>>();
+    let waited = |w: &Nodes| (1..4).map(|n| w.nodes[0].opens.waited(&Unit::Thing(t(n)))).collect::<Vec<_>>();
     assert_eq!(waited(&w), [true; 3]);
     // room for nothing: what is in use stays
     w.nodes[0].opens.set_record_budget(0);
@@ -1402,10 +1402,10 @@ fn past_the_budget_the_record_longest_unused_goes() {
     w.run();
     assert_eq!(waited(&w), [false, false, true]);
     assert_eq!((w.nodes[0].opens.records_in_memory(), w.nodes[0].opens.records_indexed_gone()), (1, 0));
-    assert_eq!(w.both(0, 3), [Unit::thing(t(3))]);
+    assert_eq!(w.both(0, 3), [Unit::Thing(t(3))]);
     w.sent.clear();
     w.connect(0, 1);
-    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     assert!(w.named(0) + w.named(1) > 0, "found again");
 }
 
@@ -1426,7 +1426,7 @@ fn a_reader_holds_the_kept_unit_as_long_as_a_store_names_it() {
             w.nodes[0].facts.strongs.insert(t(1));
             w.run();
         }
-        assert_eq!(w.both(0, 1), [Unit::kept(t(1))], "reads first {reads_first}");
+        assert_eq!(w.both(0, 1), [Unit::Kept(t(1))], "reads first {reads_first}");
         let held = |w: &Nodes| w.nodes[0].facts.kept.contains(&t(1));
         w.cut(0, 1);
         assert!(held(&w), "by its record");
@@ -1460,7 +1460,7 @@ fn a_peer_named_a_unit_is_waited_for_until_it_answers() {
     // node 1 may hold thing 2, and may not thing 3
     w.writes(&[0], t(2), 2, (a(1), Some(Read)));
     w.nodes[0].settle();
-    let waited = |w: &Nodes, n: u8| w.nodes[0].opens.waited(&Unit::thing(t(n)));
+    let waited = |w: &Nodes, n: u8| w.nodes[0].opens.waited(&Unit::Thing(t(n)));
     assert!(waited(&w, 2), "named, no answer read");
     assert!(!waited(&w, 3), "one the grants do not name is waited for by nobody");
     while w.deliver(0, 1, c0, c1) | w.deliver(1, 0, c1, c0) {}
@@ -1545,7 +1545,7 @@ fn a_peer_owing_its_list_gains_no_time_by_other_pages() {
     }
     let owed = w.nodes[0].opens.owed(c0);
     assert!(owed.is_some());
-    let named = osis_proto::Named::new(Unit::thing(t(77)).name(), Some(Reader));
+    let named = osis_proto::Named::new(Unit::Thing(t(77)).name(), Some(Reader));
     for (kind, round, units) in [(UnitsKind::Name, 0, vec![named.clone()]), (UnitsKind::List, 1, Vec::new()), (UnitsKind::List, 1, vec![named; 9])] {
         w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind, n: 0, round, units, more: true, at: None }));
         assert_eq!(w.nodes[0].opens.owed(c0), owed, "{kind:?}");
@@ -1665,7 +1665,7 @@ fn whatever_was_lost_two_share_what_stands() {
             }
         }
         let role = |n: u8| w.nodes[0].facts.grants(&t(n)).get(&a(1)).and_then(|r| r.1);
-        let want: Vec<Unit> = (1..3).filter(|n| w.nodes.iter().all(|x| x.facts.strongs.contains(&t(*n)))).filter_map(|n| Some(if role(n)? == Sync { Unit::kept(t(n)) } else { Unit::thing(t(n)) })).collect();
+        let want: Vec<Unit> = (1..3).filter(|n| w.nodes.iter().all(|x| x.facts.strongs.contains(&t(*n)))).filter_map(|n| Some(if role(n)? == Sync { Unit::Kept(t(n)) } else { Unit::Thing(t(n)) })).collect();
         let mut got = w.both(0, 1);
         got.sort_by_key(|u| u.tid);
         assert_eq!(got, want, "seed {seed}: {did:?}");
@@ -1681,10 +1681,10 @@ fn a_stranger_naming_a_thing_is_not_waited_for() {
     w.writes(&[0], t(1), 1, (a(0), Some(Read)));
     let (_, c0) = w.connect(1, 0);
     w.nodes[0].opens.answered_a_pull(c0);
-    let units = vec![osis_proto::Named::new(Unit::kept(t(1)).name(), Some(Blind))];
+    let units = vec![osis_proto::Named::new(Unit::Kept(t(1)).name(), Some(Blind))];
     w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at: None }));
     w.run();
-    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::thing(t(1)));
+    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::Thing(t(1)));
     assert!(!waited(&w));
     w.nodes[0].facts.writes.entry(t(1)).or_default().insert(2, (a(1), Some(Sync)));
     w.nodes[0].settle();

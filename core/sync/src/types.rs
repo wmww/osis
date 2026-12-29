@@ -65,6 +65,11 @@ pub enum Ask {
     Body(osis_engine::sync::BodyId),
 }
 
+/// The key units of the actors that S's thing names (`Engine::keys_of`).
+pub fn named_keys(engine: &Engine, s: &Unit) -> Vec<Unit> {
+    s.tid().into_iter().flat_map(|t| engine.keys_of(&t).0).map(Unit::Keys).collect()
+}
+
 /// Whether a unit held as `h` is opened and judged here (a blind store's opens role entries alone, as a wanted
 /// thing's does).
 pub fn opens(h: Holding) -> bool {

@@ -42,7 +42,7 @@ fn lowers(w: &mut World, i: usize, t: Tid, actor: Tid) {
 
 fn stored(w: &mut World, by: usize, at: usize, t: Tid, c: &CommitId) -> bool {
     let blobs = w.engine(by).commit_blobs(c).unwrap_or_default();
-    blobs.iter().any(|b| w.store(at).entry(&Unit::kept(t), b).unwrap().is_some())
+    blobs.iter().any(|b| w.store(at).entry(&Unit::Kept(t), b).unwrap().is_some())
 }
 
 /// The same, or a snapshot no older.

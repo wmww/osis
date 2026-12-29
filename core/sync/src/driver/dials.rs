@@ -28,7 +28,7 @@
 use crate::opens::Name;
 use crate::types::{ConnId, FromEngine, OrFail, Unit};
 use osis_base::memo::Effects;
-use osis_base::{Mono, Tid};
+use osis_base::{ActorId, Mono};
 use osis_engine::Engine;
 use osis_blob::{Address, DialHint};
 use osis_proto::limits::MAX_SEEK_TAGS;
@@ -51,7 +51,7 @@ pub const DISCOVERED_KEEP: usize = 1024;
 pub type Key = [u8; 32];
 
 /// Which of this node's actors are to be shown at a name and are not; `None`: anybody, whoever is found there.
-pub type Lacking = BTreeSet<Option<Tid>>;
+pub type Lacking = BTreeSet<Option<ActorId>>;
 
 /// The places a hint gives.
 pub fn places(h: &DialHint) -> impl Iterator<Item = (Option<Name>, Address)> + '_ {
@@ -293,7 +293,7 @@ pub struct Dials {
     renamed: BTreeSet<Name>,
     /// Who is to be shown at each, as last told (`cover`): before, anybody. And the last dial that showed each there.
     lacking: BTreeMap<Name, Lacking>,
-    showed: BTreeMap<Name, BTreeMap<Option<Tid>, Mono>>,
+    showed: BTreeMap<Name, BTreeMap<Option<ActorId>, Mono>>,
     /// Connections this node dialed whose shared set has a member.
     sharing: BTreeSet<ConnId>,
     /// Quiet targets: due after the next change.
@@ -517,7 +517,7 @@ impl Dials {
 
     /// Whoever goes by `name` was found on `conn`; `shown`: whom of this node's was shown there, once one was. The other
     /// names it looked for were passed over: its candidate is free for them from here, whoever is shown on `conn` and when.
-    pub fn found(&mut self, conn: ConnId, name: Name, shown: Option<Tid>, now: Mono) {
+    pub fn found(&mut self, conn: ConnId, name: Name, shown: Option<ActorId>, now: Mono) {
         let Some(d) = self.conns.get_mut(&conn) else { return };
         d.found = Some(name);
         let (key, at) = (d.key, d.at);

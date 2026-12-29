@@ -61,11 +61,11 @@ fn revoking_the_public_ends_what_a_reader_of_the_referrer_reads() {
     w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { actor: Tid::PUBLIC, new: None, retain: None })).unwrap();
     w.set_value(0, p, "p2");
     w.run();
-    assert!(!w.engine(0).carrying(&p).unwrap().contains(&osis_engine::sync::Unit::thing(t)), "P left T's unit at its logger");
+    assert!(!w.engine(0).carrying(&p).unwrap().contains(&osis_engine::sync::Unit::Thing(t)), "P left T's unit at its logger");
     assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the revoke");
     w.heal();
     w.run();
-    assert!(!w.engine(2).carrying(&p).unwrap().contains(&osis_engine::sync::Unit::thing(t)), "and at the reader, once the revoke reaches it");
+    assert!(!w.engine(2).carrying(&p).unwrap().contains(&osis_engine::sync::Unit::Thing(t)), "and at the reader, once the revoke reaches it");
     assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the revoke");
 }
 

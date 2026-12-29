@@ -152,7 +152,7 @@ impl Leave {
     /// `t` goes, its units with it.
     fn goes(&mut self, g: &mut impl Ground, t: &Tid) -> Result<()> {
         self.gone += 1;
-        for s in [Unit::thing(*t), Unit::kept(*t)] {
+        for s in [Unit::Thing(*t), Unit::Kept(*t)] {
             if g.synced(&s).is_some() {
                 self.gone = self.gone.saturating_add(g.entries(&s)?);
             }
@@ -188,8 +188,8 @@ impl Leave {
             // to be held again before it stopped: kept as it was
             self.out.unwant(&s);
             self.leaving.remove(&s);
-            if s.kind != osis_blob::UnitKind::Keys {
-                self.lost.want(s.tid);
+            if let Some(t) = s.tid() {
+                self.lost.want(t);
             }
             if g.synced(&s) != Some(h) {
                 g.set_synced(&s, Some(h))?;
@@ -223,7 +223,7 @@ impl Leave {
                     self.goes(g, &t)?;
                     due.push(t);
                 }
-                Some((_, false)) if !self.losing.contains_key(&t) && ![Unit::thing(t), Unit::kept(t)].iter().any(|s| self.set.wants(s)) => self.lost.unwant(&t),
+                Some((_, false)) if !self.losing.contains_key(&t) && ![Unit::Thing(t), Unit::Kept(t)].iter().any(|s| self.set.wants(s)) => self.lost.unwant(&t),
                 _ => {}
             }
         }
@@ -236,7 +236,7 @@ impl Leave {
             self.losing.remove(t);
             // judged on what is held now
             self.lost.unwant(t);
-            if [Unit::thing(*t), Unit::kept(*t)].iter().any(|s| self.set.wants(s)) {
+            if [Unit::Thing(*t), Unit::Kept(*t)].iter().any(|s| self.set.wants(s)) {
                 self.lost.want(*t);
             }
         }
@@ -260,7 +260,7 @@ impl Leave {
                     go.insert(t);
                     // its units had their pass: they stop as they leave
                     let units = self.releasing.get(&t).map(|x| x.1.clone()).unwrap_or_default();
-                    for s in units.into_iter().filter(|s| s.tid == t) {
+                    for s in units.into_iter().filter(|s| s.tid() == Some(t)) {
                         self.leaving.insert(s, 0);
                         self.released.insert(s);
                     }
@@ -359,7 +359,7 @@ fn loss_due(g: &mut impl Ground, t: &Tid, losing: &mut Stamped<Tid, Going>) -> b
     let (since, units) = match losing.get(t) {
         Some(x) => x.clone(),
         None => {
-            let units = [Unit::thing(*t), Unit::kept(*t)].into_iter().filter(|s| g.synced(s).is_some()).collect();
+            let units = [Unit::Thing(*t), Unit::Kept(*t)].into_iter().filter(|s| g.synced(s).is_some()).collect();
             let x: Going = (g.place(), units);
             losing.insert(*t, x.clone());
             x
@@ -489,8 +489,10 @@ impl Ground for Live<'_, '_> {
     fn shred(&mut self, s: &Unit) -> Result<()> {
         // Invariant: one lowered to sync keeps in its blind store what it held, which may be held nowhere else
         // (spec/sync-judgement.md §6 Lowered to sync)
-        let kept = Unit::kept(s.tid);
-        if s.kind == osis_blob::UnitKind::Thing && self.cx.store.holding(&kept) == Some(Holding::Kept) {
+        if let Unit::Thing(t) = s
+            && let kept = Unit::Kept(*t)
+            && self.cx.store.holding(&kept) == Some(Holding::Kept)
+        {
             for e in self.cx.store.entries(s)?.into_iter().filter(|e| !e.role()) {
                 self.cx.store.log(&kept, crate::types::Entry { stamp: None, own: false, ..e }, None)?;
             }

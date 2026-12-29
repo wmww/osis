@@ -5,7 +5,7 @@
 use super::{Member, RecPos, Record, Sides};
 use crate::store::rows::tag::{ASKED, OPEN, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
 use crate::types::{RecordId, SourceClass, Unit, UnitName};
-use osis_base::{Role, Tid};
+use osis_base::{ActorId, Role, Tid};
 use osis_engine::sync::{By, Roles};
 use osis_proto::RecordAt;
 use osis_store::{Error, R, Transaction, W};
@@ -58,12 +58,12 @@ fn encode_core(r: &Record) -> Vec<u8> {
 
 fn decode_core(v: &[u8], r: &mut Record) -> Res<()> {
     let mut d = R::new(v);
-    r.of = Some((Tid::from_bytes(d.array()?), Tid::from_bytes(d.array()?), d.array()?));
+    r.of = Some((ActorId::from_bytes(d.array()?), ActorId::from_bytes(d.array()?), d.array()?));
     (r.found, r.told) = (d.u8()? == 1, d.u64()?);
     let (mut own, mut peer) = (Roles::new(), Roles::new());
     while !d.is_empty() {
-        let (kind, a) = (d.u8()?, Tid::from_bytes(d.array()?));
-        let a = if kind & 1 == 0 { By::Tid(a) } else { By::May(a) };
+        let (kind, a) = (d.u8()?, ActorId::from_bytes(d.array()?));
+        let a = if kind & 1 == 0 { By::Now(a) } else { By::May(a) };
         let side = match kind >> 1 {
             0 => &mut own,
             1 => &mut peer,
@@ -128,7 +128,7 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId) -> Res<Option<Record>
         r.asks.insert(name_of(&k)?);
     }
     for (s, _, v) in t.record_tag_rows(id, SHOWN)? {
-        r.shown.insert(s.tid, v.as_slice().try_into().map_err(|_| corrupt())?);
+        r.shown.insert(s.tid().ok_or_else(corrupt)?, v.as_slice().try_into().map_err(|_| corrupt())?);
     }
     Ok(Some(r))
 }
@@ -155,7 +155,7 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
         unit(t, OPEN, &s, r.open.get(&s).map(|own| vec![byte_of(&CLASSES, own)]))?;
     }
     for x in d.shown {
-        unit(t, SHOWN, &Unit::thing(x), r.shown.get(&x).map(|m| m.to_vec()))?;
+        unit(t, SHOWN, &Unit::Thing(x), r.shown.get(&x).map(|m| m.to_vec()))?;
     }
     let wide = |t: &mut Transaction<'_>, tag, n: &UnitName, v: Option<Vec<u8>>| match v {
         Some(v) => t.record_put_wide_row(id, tag, &n.0, v),

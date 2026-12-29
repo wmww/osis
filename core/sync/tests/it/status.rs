@@ -31,12 +31,12 @@ fn cid(i: u8) -> CommitId {
 }
 
 fn sid(i: u32) -> Unit {
-    Unit::thing(sid_tid(i))
+    Unit::Thing(sid_tid(i))
 }
 
 /// The kept unit of `sid(i)`'s thing.
 fn kid(i: u32) -> Unit {
-    Unit::kept(sid_tid(i))
+    Unit::Kept(sid_tid(i))
 }
 
 fn sid_tid(i: u32) -> Tid {
@@ -1041,7 +1041,7 @@ fn a_pass_waits_for_a_peers_answer() {
 #[test]
 fn nobody_heard_strands_nobody_yet() {
     for heard in [true, false] {
-        let mut t = T::new(&[(S, Holding::Read), (Unit::kept(S.tid), Holding::Read)]);
+        let mut t = T::new(&[(S, Holding::Read), (Unit::Kept(S.tid), Holding::Read)]);
         t.at(1);
         t.g.strandings.insert(S, stranding());
         t.settle();

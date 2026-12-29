@@ -55,7 +55,7 @@ fn held(w: &World, s: &Unit, b: &BlobId) -> bool {
 #[test]
 fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
     let (mut w, t, s) = three(Gives::Writes, 2);
-    let s = Unit::kept(s);
+    let s = Unit::Kept(s);
     let c = write(&mut w, 2, t, "u:a.0", PurgeBy::AuthorOrAdmin);
     w.run();
     let b = entry(&mut w, 2, &s, &c);
@@ -77,7 +77,7 @@ fn a_delete_is_taken_by_whom_it_is_said_to_alone() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
-    let s = Unit::kept(t);
+    let s = Unit::Kept(t);
     let c = write(&mut w, 0, t, "u:a.0", PurgeBy::AuthorOrAdmin);
     w.run();
     let b = entry(&mut w, 0, &s, &c);

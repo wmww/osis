@@ -111,7 +111,7 @@ impl Knows {
     }
 
     fn units(&self) -> Vec<Unit> {
-        self.things.iter().flat_map(|t| [Unit::thing(*t), Unit::kept(*t), Unit::keys(*t)]).collect()
+        self.things.iter().flat_map(|t| [Unit::Thing(*t), Unit::Kept(*t), Unit::Keys(*t)]).collect()
     }
 
     /// Who signs on the thing of `s`.
@@ -145,7 +145,7 @@ fn unheard(m: Msg) -> Option<Msg> {
 }
 
 fn address(t: &Tid) -> [u8; 32] {
-    Unit::thing(*t).name().0[1..].try_into().unwrap()
+    Unit::Thing(*t).name().0[1..].try_into().unwrap()
 }
 
 /// Two to each peer.
@@ -446,7 +446,7 @@ impl Liar {
                 let b = osis_sync::session::Binding { dialer_challenge, listener_challenge, listener_key: f.listener.unwrap_or(own.1) };
                 let by_listener = f.listener.is_none();
                 let items = |by: &osis_crypto::ActingKeys, s: &UnitName| k.deletes.iter().take(16).map(|d| DeleteItem::sign(by, s, &b.said(by_listener, by.by()), *d, None, &mut osis_crypto::SeededRng::from_u64(0)).unwrap()).collect();
-                let out: Vec<Msg> = k.acting_keys.iter().flat_map(|(t, by)| [Unit::thing(*t), Unit::kept(*t)].map(|s| Msg::Delete { id: 0, unit: s.name(), items: items(by, &s.name()) })).collect();
+                let out: Vec<Msg> = k.acting_keys.iter().flat_map(|(t, by)| [Unit::Thing(*t), Unit::Kept(*t)].map(|s| Msg::Delete { id: 0, unit: s.name(), items: items(by, &s.name()) })).collect();
                 out.into_iter().map(|m| self.own(m)).collect()
             }
             Lie::Shows => k.things.iter().flat_map(|t| k.roles.iter().flat_map(|r| [Msg::Show { address: address(t), shown: r.clone() }, Msg::Ended { address: address(t), shown: r.clone() }])).collect(),

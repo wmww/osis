@@ -35,7 +35,7 @@ fn revoke(n: usize) -> (Frames, usize) {
     let t = w.history.things[0].0;
     for i in [0, 1, 2] {
         assert!(w.engine(i).opens_key(&t), "node {i} reads on");
-        assert!(w.store(i).holding(&Unit::thing(t)).is_some());
+        assert!(w.store(i).holding(&Unit::Thing(t)).is_some());
     }
     let mut frames = w.net.frames.clone();
     for (k, v) in &before {
@@ -87,5 +87,5 @@ fn one_untold_of_a_grant_is_shown_it_once() {
         play(&mut w, &[Cut(0, 1), Run]);
     }
     assert_eq!(shows(&w), told, "reconnects show nothing again");
-    assert!(w.history.things.iter().all(|(t, _)| !w.store(1).syncs().contains_key(&Unit::thing(*t))), "held only once a strong or a locator names it");
+    assert!(w.history.things.iter().all(|(t, _)| !w.store(1).syncs().contains_key(&Unit::Thing(*t))), "held only once a strong or a locator names it");
 }

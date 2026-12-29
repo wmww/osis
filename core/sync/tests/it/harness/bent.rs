@@ -326,8 +326,8 @@ impl World {
         for (u, e) in mine {
             if let Some(b) = self.bytes(EVE, &e.blob) {
                 x.given.insert(e.blob);
-                k.entries.push((Unit::kept(u.tid).name(), Event::Added { blob_id: e.blob, blob: Some(b.clone()), wrap: e.wrap, stamp: e.stamp.clone() }));
-                k.entries.push((Unit::thing(u.tid).name(), Event::Added { blob_id: e.blob, blob: Some(b), wrap: e.wrap, stamp: e.stamp }));
+                k.entries.push((Unit::Kept(u.tid).name(), Event::Added { blob_id: e.blob, blob: Some(b.clone()), wrap: e.wrap, stamp: e.stamp.clone() }));
+                k.entries.push((Unit::Thing(u.tid).name(), Event::Added { blob_id: e.blob, blob: Some(b), wrap: e.wrap, stamp: e.stamp }));
             }
         }
         k.deletes = x.stored.iter().copied().collect();

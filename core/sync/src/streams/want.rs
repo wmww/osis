@@ -14,7 +14,7 @@
 
 use super::{Ctx, Rank, Streams, known::Row, pull::class};
 use crate::types::{Unit, opens};
-use osis_base::{BlobId, Tid};
+use osis_base::BlobId;
 use osis_blob::{Stamp, Wrap};
 use osis_base::memo::{Effects, Feed, Stamped, Stamps, StampedSet};
 use osis_engine::sync::Holding;
@@ -75,12 +75,12 @@ pub(super) struct Wants {
     ///
     /// Invariant: a write wakes those waiting on its grant alone, so no stranger sets what a write costs.
     refused: Stamped<(Unit, BlobId), Lacks>,
-    by_grant: BTreeMap<(Tid, Tid), BTreeSet<(Unit, BlobId)>>,
-    grants: Option<Feed<(Tid, Tid)>>,
+    by_grant: BTreeMap<osis_engine::Lack, BTreeSet<(Unit, BlobId)>>,
+    grants: Option<Feed<osis_engine::Lack>>,
     pieces: Option<Feed<BlobId>>,
 }
 
-type Lacks = BTreeSet<(Tid, Tid)>;
+type Lacks = BTreeSet<osis_engine::Lack>;
 
 impl std::fmt::Debug for Wants {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

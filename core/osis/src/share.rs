@@ -514,7 +514,7 @@ impl Osis {
             if !dial.is_empty() {
                 let listing: Vec<Tid> = e.core.ix.aspect_things.get(&crate::read::ak_of(&ct::DIAL)?).into_iter().flatten().copied().collect();
                 for t in listing.into_iter().filter(|t| e.name_on(t) == Some(name)).collect::<Vec<_>>() {
-                    known.extend(e.dial_peers(&osis_engine::sync::Unit::thing(t))?.iter().map(|h| (h.dialable, h.name)));
+                    known.extend(e.dial_peers(&osis_engine::sync::Unit::Thing(t))?.iter().map(|h| (h.dialable, h.name)));
                 }
             }
             let dial: Vec<([u8; 32], osis_blob::Address)> = dial.into_iter().filter_map(|(n, shown, a)| {

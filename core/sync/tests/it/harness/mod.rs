@@ -1132,7 +1132,7 @@ impl World {
         for k in t.things() {
             let Some((tid, _)) = self.history.things.get(k).copied() else { continue };
             things.push(tid.to_string());
-            things.push(trace::short(&Unit::thing(tid)));
+            things.push(trace::short(&Unit::Thing(tid)));
         }
         t.flush(self.id, self.deliveries, self.now().0.saturating_sub(START.0), &things);
         self.tracer = Some(t);

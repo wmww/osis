@@ -36,7 +36,7 @@ fn a_revoke_is_logged_before_what_was_written_after_it() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, s) = three(Gives::Reads, 1);
     w.expect_lost(2);
-    let s = Unit::kept(s);
+    let s = Unit::Kept(s);
     let a2 = w.node(2).account.unwrap().actor;
     let made: Vec<osis_base::CommitId> = w.write(0, |e| {
         let write = |e: &mut osis_engine::Engine, i: usize| {
