@@ -138,7 +138,7 @@ Told                := [InnerAuthor, succession_told]
 - **Succession ID** = BLAKE3(canonical bytes of `Succession`), and the digest of its signatures under `"osis v1 succession"`.
 - **`told`** is sealed (spec/crypto.md §4 Told): `nonce (16) || AEAD` of canonical `Told`, padded as an inner author's but to the least of 64 KiB, 256 KiB, 1 MiB and 4 MiB that holds it.
   - Its `InnerAuthor` signs, and is sealed further in, with D = BLAKE3(canonical `[Succession with [] for its hash, succession_told]`).
-  - `succession_told = struct { seeds 0: seeds, commits 1: list<blob>, lacking 2: set<commit_id> }`: the new seeds as sealed on the thing behind the actor (§7), and its causes (spec/actors.md §7), each an `OpenedCommit`. A cause that would not fit beside the rest, or with a header list that goes by link, is left out, and `lacking` names it. Seals that do not fit even so go in `seeds.0` alone.
+  - `succession_told = struct { seeds 0: seeds, commits 1: list<blob>, lacking 2: set<commit_id>, left_out 3: set<actor> }`: the new seeds as sealed on the thing behind the actor (§7), and its causes (spec/actors.md §7), each an `OpenedCommit`. A cause that would not fit beside the rest, or with a header list that goes by link, is left out, and `lacking` names it. `left_out` names the actors whose roles the causes took. Seals that do not fit even so go in `seeds.0` alone.
 - Both go in blobs of their own (§3 Record blob), and a succession stands without its `told`. One that lacks a signature is bad input, and so is a `told` of another hash than its succession holds.
 
 ### Commit blobs

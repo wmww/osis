@@ -63,7 +63,6 @@ fn says_on_b(w: &mut World, m: &mut Forger, seeds: &ct::Seeds, to: &[usize]) {
 // spec/actors.md §7: a seal of a seed counts only from an actor with the role of that seed's level on A. Mallory, never let into A, says on
 // its own thing that F's keys are sealed to it. Nobody behind F replaces them for that
 #[test]
-#[ignore = "a fault: what any part or succession says of seals is taken for every actor (spec/actors.md §7)"]
 fn a_strangers_word_of_seals_replaces_no_keys() {
     let mut w = stranger();
     let was = keys(&w, 0);
@@ -78,6 +77,29 @@ fn a_strangers_word_of_seals_replaces_no_keys() {
         n.push(w.successions(2, "F").len());
     }
     assert_eq!((n, keys(&w, 0)), (vec![0; 3], was), "how often F's keys were replaced");
+}
+
+// spec/actors.md §7: node 1, a writer behind F, says on A that F's keys are sealed to a stranger. That is believed of the keys it may give away, those
+// for write and read, and not of the one for admin
+#[test]
+fn a_writer_says_nothing_of_the_admin_keys_seals() {
+    let mut w = account(Write, Write);
+    let (f, a) = (w.who("F"), w.is("A"));
+    let [admin, write, read] = keys(&w, 0);
+    let to = w.who("#2");
+    let at = w.nodes[2].engine.identity().key().id();
+    let mut m = Forger::of(&w, 1);
+    let me = w.who("#1");
+    let by = m.first(me, Admin).unwrap();
+    let (id, k) = w.ear.hiding(w.nodes[1].engine.identity().key(), &a).pop().unwrap();
+    let said = claims(&w, &[admin, write, read], to, at);
+    let sealed = osis_crypto::seal_hidden(&a, "seeds.0", &id, &k, &said.to_value().to_bytes(), &mut osis_crypto::SeededRng::from_u64(5)).unwrap();
+    let p = m.role(&by, now(&w), &[(a, "seeds.0", ct::Hidden::from([(id, sealed)]).to_value())], |_| ());
+    // (node 4 may replace nothing for it)
+    show(&mut w, &[4], &p);
+    let seals = w.nodes[4].engine.seed_seals(&f);
+    let has = |k: ActorKeyId| seals.get(&k).is_some_and(|s| s.iter().any(|x| x.0 == to));
+    assert_eq!([admin, write, read].map(has), [false, true, true]);
 }
 
 /// Node 1, Mallory, was a reader of A and is revoked; F reads its thing B. With `lies` it says there that the own keys of nodes 0, 3 and 4 are
@@ -145,7 +167,6 @@ fn left_out(lies: bool, revokes: bool, gone: bool) -> [[bool; 2]; 3] {
 // spec/actors.md §7, Left out: whether an actor's key leads back to one of F's is said by the thing behind that actor, and by nobody else.
 // Mallory, once a reader, keeps nobody of A from the new keys of A's actor
 #[test]
-#[ignore = "a fault: what any part or succession says of seals is taken for every actor (spec/actors.md §7)"]
 fn one_revoked_has_nobody_left_out_of_new_keys() {
     for revokes in [true, false] {
         assert_eq!([false, true].map(|lies| left_out(lies, revokes, false)), [[[true; 2]; 3]; 2], "nodes 0, 3, 4 write as F and read what is written, first with no lie; an honest revoke: {revokes}");
@@ -187,14 +208,12 @@ fn told_lies(lies: bool) -> Vec<usize> {
 
 // The same, node 0's device being lost afterwards: F's keys are not lost with it
 #[test]
-#[ignore = "a fault: what any part or succession says of seals is taken for every actor (spec/actors.md §7)"]
 fn one_revoked_loses_nobody_the_actors_keys() {
     assert_eq!([false, true].map(|lies| left_out(lies, false, true)[1..].to_vec()), [vec![[true; 2]; 2], vec![[true; 2]; 2]], "nodes 3, 4 write as F and read, first with no lie");
 }
 
 // spec/actors.md §7: the same of what a succession tells, by a key long replaced
 #[test]
-#[ignore = "a fault: what any part or succession says of seals is taken for every actor (spec/actors.md §7)"]
 fn what_a_replaced_key_tells_of_seals_replaces_no_keys() {
     let [good, bad] = [false, true].map(told_lies);
     assert_eq!(bad, good, "how many honest successions, without a lie and with one");
@@ -203,7 +222,6 @@ fn what_a_replaced_key_tells_of_seals_replaces_no_keys() {
 // spec/actors.md §7; whoever holds a seed adds the seals: node 1, once an admin of A and revoked, makes a rival of F's keys that gives the honest
 // ones again, and tells of a cause that nobody ever wrote. Who is let into A after that acts as F all the same
 #[test]
-#[ignore = "a fault: a made up cause told by a replaced key holds back every seal (spec/actors.md §7)"]
 fn a_cause_that_is_none_keeps_nobody_out() {
     let mut out = vec![];
     for lies in [false, true] {
@@ -211,7 +229,7 @@ fn a_cause_that_is_none_keeps_nobody_out() {
         w.revokes(0, "A", "#1").unwrap();
         w.away = [1].into();
         w.tell();
-        let mut m = Forger::of(&w, 1);
+        let m = Forger::of(&w, 1);
         let (f, a) = (w.who("F"), w.is("A"));
         let by = m.first(f, Admin).unwrap();
         let me = m.first(w.who("#1"), Admin).unwrap();
@@ -219,6 +237,7 @@ fn a_cause_that_is_none_keeps_nobody_out() {
         let mut told = ct::SuccessionTold::default();
         if lies {
             told.lacking.insert(osis_base::CommitId([7; 32]));
+            told.left_out.insert(w.who("#5"));
         }
         let given = w.successions(2, "F").pop().unwrap().body.gives.clone();
         assert!(matches!(given, Gives::Whole(_)), "control");
@@ -330,7 +349,6 @@ fn heard_by_one(keys_first: bool) -> [Option<String>; 2] {
 
 // spec/actors.md Properties, Had in time stays; §5.5: what an admin of T had in time stays, whichever unit it hears first
 #[test]
-#[ignore = "a fault: an answer that comes before its succession keeps who had a text in time from saying so (spec/actors.md §5.5)"]
 fn what_one_alone_had_in_time_stays_whichever_unit_comes_first() {
     let all = [true, false].map(heard_by_one);
     assert!(all.iter().flatten().all(|x| x.as_deref() == Some("by who is revoked later")), "nodes 2 and 5, the keys first, the thing first: {all:?}");

@@ -15,15 +15,6 @@ pub type SeedSeals = BTreeMap<ActorId, Arc<SealsOf>>;
 /// Those of one actor's keys.
 pub type SealsOf = BTreeMap<ActorKeyId, BTreeSet<SealedTo>>;
 
-/// Adds what a part says to `held`, whose author has `role` on the thing: a seal of a seed of a greater level is as absent, as is one of a
-/// key its actor is not known to have.
-pub fn take_seeds(held: &mut SeedSeals, seeds: &Seeds, actors: &Actors, role: Role) {
-    let may = |id: &SeedId| actors.get(&id.of).and_then(|a| a.level(&id.key)).is_some_and(|l| l <= role);
-    for (id, s) in seeds.seals.iter().filter(|(id, _)| may(id)) {
-        Arc::make_mut(held.entry(id.of).or_default()).entry(id.key).or_default().insert((id.to, s.keys.clone()));
-    }
-}
-
 /// The actors that `names`, a value of `thing`'s `actor.0`, names truly: those whose creation record, which `of` gives the commitment
 /// of, is committed to `thing`. Invariant: so nobody makes a thing of their own that of an actor somebody else minted, and with it
 /// judges as one behind it.
@@ -232,6 +223,11 @@ impl Behind<'_> {
             absent.map(|a| SeedWhy::Absent(*a))
         };
         self.keys().iter().filter_map(|(k, l)| Some((*k, why(k, *l)?))).collect()
+    }
+
+    /// The actors that a key of an end is sealed to and that have not the role of its level.
+    pub fn lost(&self) -> BTreeSet<ActorId> {
+        self.keys().iter().flat_map(|(k, l)| self.seals(k).filter(|(a, _)| self.roles.get(a).is_none_or(|r| r < l))).map(|x| x.0).collect()
     }
 
     /// Whether end `e` is the other side's of a fork behind F (spec/actors.md §8): the node does not come to it, and it is due by what is so here

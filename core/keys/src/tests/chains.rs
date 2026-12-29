@@ -1,7 +1,7 @@
 //! Real keys, from the writer that makes them to a reader that holds only what is kept.
 
 use super::{Succeeded, succ, actor_view, at, commit, said};
-use crate::{Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, Succeed, ThingKeys, derived_id, due, granted, hide, missing, rest, take_seeds, well_formed};
+use crate::{Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, Succeed, ThingKeys, derived_id, due, granted, hide, missing, rest, well_formed};
 use osis_base::{ActorId, ActorKey, Gives, KeyId, LevelKeys, Role, Tid};
 use osis_crypto::{ActorSecret, Secret32, SeededRng};
 use osis_schema::core_types::{ActorNames, Keys, Secrets, Seeds};
@@ -295,7 +295,9 @@ impl Account {
     }
     fn held(&self) -> SeedSeals {
         let mut held = SeedSeals::new();
-        self.parts.iter().for_each(|p| take_seeds(&mut held, p, &self.actors, Role::Admin));
+        for (id, s) in self.parts.iter().flat_map(|p| &p.seals) {
+            Arc::make_mut(held.entry(id.of).or_default()).entry(id.key).or_default().insert((id.to, s.keys.clone()));
+        }
         held
     }
     fn with<T>(&self, by: u8, f: impl FnOnce(&Behind, &Ring) -> T) -> T {

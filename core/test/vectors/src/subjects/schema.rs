@@ -98,7 +98,7 @@ fn hidden_samples() -> Vec<(&'static str, &'static str, Value)> {
     let (of, act) = (|n| ActorKeyId([n; 32]), |n| ActorId::from_bytes([n; 32]));
     let seal = SeedSeal { keys: BTreeSet::from([of(3), of(4)]), sealed: Value::Enum(1, Some(Box::new(Value::Bytes(vec![5; 40])))) };
     let seeds = Seeds { seals: BTreeMap::from([(SeedId { of: act(1), key: of(2), to: act(6) }, seal)]), earlier: BTreeMap::from([(SeedName { of: act(1), key: of(7) }, [8; 32])]) };
-    let told = SuccessionTold { seeds: seeds.clone(), commits: vec![vec![9; 20]], lacking: BTreeSet::from([osis_base::CommitId([10; 32])]) };
+    let told = SuccessionTold { seeds: seeds.clone(), commits: vec![vec![9; 20]], lacking: BTreeSet::from([osis_base::CommitId([10; 32])]), left_out: BTreeSet::from([osis_base::ActorId::from_bytes([11; 32])]) };
     assert_eq!((Seeds::from_value(&seeds.to_value()).unwrap(), SuccessionTold::from_value(&told.to_value()).unwrap()), (seeds.clone(), told.clone()));
     let names = ActorNames::from([(act(1), [2; 32])]);
     vec![("hidden actors", "actor_names", names.to_value()), ("hidden seeds", "seeds", seeds.to_value()), ("told by a succession", "succession_told", told.to_value())]

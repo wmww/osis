@@ -413,12 +413,14 @@ impl Engine {
         let scope = crate::apply::receipt::scope_of(&grants);
         let mut keep: BTreeSet<CommitId> = BTreeSet::new();
         let mut f = self.list_fitted(&scope, as_of, &keep)?;
-        let named = self.own_cover(&scope, author)?;
+        // (whoever leaves has none: what stands by a cover of somebody else's does so by itself)
+        let leaves = actors.iter().all(|a| *a == author);
+        let named = if leaves { BTreeSet::new() } else { self.own_cover(&scope, author)? };
         if !named.is_empty() {
             keep.extend(named.iter().copied());
             f = self.list_fitted(&scope, as_of, &keep)?;
         }
-        let list = self.writers_list(author, target, f.commits);
+        let list = self.writers_list(author, target, leaves, f.commits);
         Ok((Some(osis_perm::CommitList::new(list)), named.into_iter().collect()))
     }
 

@@ -529,21 +529,6 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     assert_eq!(judge(&seed(2, 2, &[(1, &[4])]), &actors).1.iter().map(|s| s.key).collect::<Vec<_>>(), [aid(4)]);
 }
 
-// spec/actors.md §7: a seal of a seed counts by an author of that seed's level on the thing alone
-#[test]
-fn a_seal_of_a_seed_needs_its_level() {
-    use osis_schema::core_types::{SeedId, SeedSeal, Seeds};
-    let set = LevelKeys { admin: public(1), write: Some(public(2)), read: Some(public(3)) };
-    let actors = Actors::from([(act(1), std::sync::Arc::new(actor_view(&set, &[], |_| true)))]);
-    let seal = || SeedSeal { keys: aids(&[5]), sealed: osis_base::Value::Bytes(Vec::new()) };
-    let seeds = Seeds { seals: [1, 2, 3, 9].map(|k| (SeedId { of: act(1), key: aid(k), to: act(5) }, seal())).into(), ..Seeds::default() };
-    for (role, keys) in [(Role::Admin, &[1, 2, 3][..]), (Role::Write, &[2, 3]), (Role::Read, &[3]), (Role::Sync, &[])] {
-        let mut held = SeedSeals::new();
-        crate::take_seeds(&mut held, &seeds, &actors, role);
-        assert_eq!(held.values().flat_map(|s| s.keys().copied()).collect::<BTreeSet<_>>(), aids(keys), "{role:?}");
-    }
-}
-
 // spec/actors.md §7: a thing has the actors alone whose records are committed to it
 #[test]
 fn a_thing_names_no_actor_of_another() {

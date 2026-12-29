@@ -65,26 +65,25 @@ fn one_more_costs_what_it_reads() {
     assert!(b > 5 * a, "{a} beside 100, {b} beside 1000");
 }
 
-/// Successions of actor 1, each a ms after the last: a line, rivals, or every other one giving the same key and the rest signed
-/// with it.
+/// Successions of actor 1, each a ms after the last, and whether they come in one batch, so that no trust picks among them.
+const SHAPES: [(&str, bool); 6] = [("a line", false), ("rivals", false), ("one key given again and again", false), ("a fork", true), ("a line, then a fork", true), ("a rival at every step", true)];
+
 fn successions(shape: &str, n: u32) -> Vec<Succession> {
     let own = |i: u32| 1_000_000 + i;
     (0..n).map(|i| {
-        let (by, gives) = match shape {
-            "a line" => (if i == 0 { 1 } else { own(i - 1) }, own(i)),
-            "rivals" => (1, own(i)),
-            _ if i % 2 == 0 => (1, 999_999),
-            _ => (999_999, own(i)),
+        // (which it replaces: none, the first)
+        let of = match shape {
+            "a line" => i.checked_sub(1),
+            "a line, then a fork" => i.min(n / 2).checked_sub(1),
+            "one key given again and again" if i % 2 == 1 => Some(i - 1),
+            // (each even one goes on from the even one before, beside an odd one)
+            "a rival at every step" => (i / 2).checked_sub(1).map(|x| 2 * x),
+            _ => None,
         };
-        // (each with the key it signs with that there was)
-        let first = SuccessionId::first(&act(101));
-        let names: Vec<SuccessionId> = match shape {
-            "a line" if i > 0 => vec![sid(i as usize - 1)],
-            _ if by == 999_999 => vec![sid(i as usize - 1)],
-            _ => vec![first],
-        };
+        let gives = |i: u32| if shape == "one key given again and again" && i.is_multiple_of(2) { 999_999 } else { own(i) };
+        let (by, name) = of.map_or((1, SuccessionId::first(&act(101))), |x| (gives(x), sid(x as usize)));
         let at = 10 + u64::from(i);
-        Succession { id: sid(i as usize), actor: act(101), ts: ms(at), received: at, signed: vec![key(by)], gives: Gives::Keys(Keys::one(key(gives))), names, puts_out: vec![], inner_author: None }
+        Succession { id: sid(i as usize), actor: act(101), ts: ms(at), received: at, signed: vec![key(by)], gives: Gives::Keys(Keys::one(key(gives(i)))), names: vec![name], puts_out: vec![], inner_author: None }
     }).collect()
 }
 
@@ -106,27 +105,41 @@ fn many_successions_cost_what_they_weigh() {
         f();
         osis_perm::commits_walked() - was
     };
-    for shape in ["a line", "rivals", "one key given again and again"] {
-        let [a, b] = [40, 400].map(|n| {
+    for (shape, fork) in SHAPES {
+        let [a, b] = [100, 1000].map(|n| {
             let all = successions(shape, n);
+            let (last, had) = all.split_last().unwrap();
             let mut p = start();
-            all[..all.len() - 1].iter().for_each(|s| give(&mut p, std::slice::from_ref(s)));
-            let one = work(&mut || give(&mut p, &all[all.len() - 1..]));
+            had.chunks(if fork { had.len() } else { 1 }).for_each(|s| give(&mut p, s));
+            let one = work(&mut || give(&mut p, std::slice::from_ref(last)));
             let mut q = start();
             q.resume(p.kept());
             let open = work(&mut || give(&mut q, &all));
-            let texts: Vec<Commit> = all.iter().zip(0..).map(|(s, i)| {
-                let Gives::Keys(k) = s.gives else { panic!() };
-                Commit { signed: vec![k.write], ..by(500_000 + i, 1, 9_000_000, PartKind::Delta(delta(Role::Write, DeltaClass::Plain))) }
-            }).collect();
+            assert_eq!(q.forks().keys.iter().map(|f| f.by.len()).sum::<usize>() > 1, fork, "{shape}");
+            let by_each = |from: u32, kind: &dyn Fn(u32) -> PartKind| -> Vec<Commit> {
+                all.iter().zip(0..).map(|(s, i)| {
+                    let Gives::Keys(k) = s.gives else { panic!() };
+                    Commit { signed: vec![k.write], ..by(from + i, 1, 9_000_000 + u64::from(from + i), kind(i)) }
+                }).collect()
+            };
+            let texts = by_each(500_000, &|_| PartKind::Delta(delta(Role::Write, DeltaClass::Plain)));
             let read = work(&mut || {
                 q.sync(&Moves { commits: &texts, ..Moves::default() }, &BTreeMap::new());
                 assert_eq!(q.contents().len(), texts.len());
             });
-            [("one more", one), ("opening", open), ("a text by each", read)]
+            let grants = by_each(600_000, &|i| PartKind::Grant(GrantWrite { actor: act(5000 + i), value: Some(Grant::new(Role::Write)), list: None }));
+            let grant = work(&mut || give_commits(&mut q, &grants));
+            [("one more", one), ("opening", open), ("a text by each", read), ("a grant by each", grant)]
         });
         for ((what, a), (_, b)) in a.into_iter().zip(b) {
-            assert!(a > 0 && b <= 15 * a + 15, "{shape}, {what}: {a} beside 40, {b} beside 400");
+            // (a commit by each key is asked at an end that its key did not come to: how far back they part, a step for each set)
+            let most = if fork && shape != "a fork" && what == "a text by each" { 100 } else { 15 };
+            assert!(a > 0 && b <= most * a + 15, "{shape}, {what}: {a} beside 100, {b} beside 1000");
         }
     }
+}
+
+fn give_commits(p: &mut Perm, commits: &[Commit]) {
+    p.sync(&Moves { commits, ..Moves::default() }, &BTreeMap::new());
+    p.end_batch();
 }

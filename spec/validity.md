@@ -95,14 +95,14 @@ What a lowering's list holds:
   - It names also each succession of that actor that A had received by then and goes by, so that this goes on taking what it does by its date (spec/actors.md §4.2).
 - The list MUST NOT hold a commit A had not received by then.
 - **A commit with a list** makes lowerings alone, or is a vouch. A grant or raise goes in a commit of its own, and no other commit carries a list. This is the writer's rule: a receiver refuses only the lists that spec/commits.md §4 Header faults does.
-- **Own cover**: a commit A no longer holds cannot be listed. So before the lowering, A writes a snapshot of each aspect in whose state a live write of a commit it would list stands only through a cover, as A forgot the commit or never received it. The snapshot is of A's whole state, marked as its **own cover** (spec/wire.md §4 field 12, bit 0), stamped before the lowering and named by its list. An aspect A may not snapshot gets none.
+- **Own cover**: a commit A no longer holds cannot be listed. So before a lowering of another's grant, A writes a snapshot of each aspect in whose state a live write of a commit it would list stands only through a cover, as A forgot the commit or never received it. The snapshot is of A's whole state, marked as its **own cover** (spec/wire.md §4 field 12, bit 0), stamped before the lowering and named by its list. An aspect A may not snapshot gets none.
 - **Bound**: where the list would pass `MAX_LIST_BYTES`, A leaves out as few as fit: first the content commits it received last, then the purge requests it received last. Its own vouches name these instead (§1.8), one for as many as fit. A list over the bound without them is refused.
 
 ### 1.8 What a writer names
 Every node reads a word as written. What it names is its writer's choice, which no reader checks.
 - **What fell stays out**: a lowering's list names no commit that holds acts, all of them fallen in its writer's reading. So what fell there falls everywhere, and an admin on one side of a fork who revokes a party of the other ends the fork at every node.
 - **What is hidden stays out** too (spec/actors.md §4.3).
-- **What strikes it stays out**: of the grant the lowering rests on, the list names no standing taking later than the last standing giving of admin. Kept by the list, this would strike the lowering itself.
+- **What strikes it stays out**: of the grant that a lowering of another's rests on, the list names no standing taking later than the last standing giving of admin. Kept by the list, this would strike the lowering itself.
 - It names every other act its writer had received, a lowering of its own ground that a later grant stands over among them.
 - **Against more than itself**: a commit is against a lowering or a succession only where its writer could say so of each commit it names. The rest goes in vouches.
 - A lowering is stamped at once, with what its writer had received. A client that wants to keep more MAY first sync the thing, for as long as it chooses.
@@ -136,7 +136,7 @@ A grant given again counts from then on. It brings back nothing that fell before
 
 ### 2.4 Snapshots
 - A snapshot's delta of an aspect is judged as any delta of that aspect by the snapshot's author (§2.1).
-- **Own cover**: a snapshot S marked as its writer's own cover (§1.7) is also valid where it is its author's, whose grant gave what S needs just before S, and a standing lowering R not earlier than S, by the same author, has a list naming S. It then counts while R stands, whatever cuts S later.
+- **Own cover**: a snapshot S marked as its writer's own cover (§1.7) is also valid where it is its author's, whose grant gave what S needs just before S, and a standing lowering R of another's grant on its thing, not earlier than S and by the same author, has a list naming S. It then counts while R stands, whatever cuts S later.
 - A valid snapshot speaks for every write it carries: none is judged by its own commit. An invalid one gives nothing: it joins nothing and covers nothing (spec/history.md §5). A word names it as any delta.
 - **Copies**: a list naming a snapshot that the node holds names also, on the snapshot's thing and aspect, the commits of which it holds a live write (spec/history.md §1). One not held names nothing but itself.
   - A write's **own commit** is the one of its session whose range holds its dot or, for a write in commit form, the one its source names.

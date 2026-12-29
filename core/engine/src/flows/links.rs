@@ -111,7 +111,7 @@ impl Engine {
             if single_use {
                 let perm = tx.core.perm().on(&target);
                 let mut list = perm.resting(&l, &target);
-                let out = perm.unlisted(&list, &(l, target));
+                let out = perm.unlisted(&list, &(l, target), true);
                 list.retain(|c| !out.contains(c));
                 lower_in(tx, Some(l), target, &Lowering { actor: l, new: None, retain: Some(false) }, &[], Some(osis_perm::CommitList::new(list)), None)?;
             }

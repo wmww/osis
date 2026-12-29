@@ -37,6 +37,8 @@ pub struct Part {
     pub earlier: BTreeSet<(ActorId, ActorKeyId)>,
     /// The role commits on `thing` a succession says made it due.
     pub causes: BTreeSet<CommitId>,
+    /// Whose roles it says these took.
+    pub left_out: BTreeSet<ActorId>,
     /// Per aspect of it read here, the keys not held that hide the rest of it.
     pub left: BTreeMap<String, BTreeSet<KeyId>>,
     /// The seeds it gives that this node opened and found to be none.
@@ -45,7 +47,7 @@ pub struct Part {
 
 impl Part {
     fn of(thing: Tid) -> Part {
-        Part { thing, actors: BTreeMap::new(), under: BTreeSet::new(), seals: BTreeMap::new(), earlier: BTreeSet::new(), causes: BTreeSet::new(), left: BTreeMap::new(), bad: BTreeSet::new() }
+        Part { thing, actors: BTreeMap::new(), under: BTreeSet::new(), seals: BTreeMap::new(), earlier: BTreeSet::new(), causes: BTreeSet::new(), left_out: BTreeSet::new(), left: BTreeMap::new(), bad: BTreeSet::new() }
     }
 }
 
@@ -58,18 +60,18 @@ pub enum Says {
     Actor(ActorId),
     /// That a thing has any.
     Any,
-    /// The seeds of an actor's keys.
-    Seeds(ActorId),
+    /// The seeds of an actor's keys, on the thing that says so.
+    Seeds(Tid, ActorId),
 }
 
 impl Rec for Part {
     fn to(&self) -> Value {
-        Value::List(vec![self.thing.to(), self.actors.to_value(), self.under.to(), self.seals.to_value(), self.earlier.to(), self.causes.to(), self.left.to_value(), self.bad.to_value()])
+        Value::List(vec![self.thing.to(), self.actors.to_value(), self.under.to(), self.seals.to_value(), self.earlier.to(), self.causes.to(), self.left_out.to(), self.left.to_value(), self.bad.to_value()])
     }
     fn from(v: &Value) -> Option<Part> {
         let Value::List(x) = v else { return None };
-        let [thing, actors, under, seals, earlier, causes, left, bad] = x.as_slice() else { return None };
-        Some(Part { thing: Rec::from(thing)?, actors: Codec::from_value(actors).ok()?, under: Rec::from(under)?, seals: Codec::from_value(seals).ok()?, earlier: Rec::from(earlier)?, causes: Rec::from(causes)?, left: Codec::from_value(left).ok()?, bad: Codec::from_value(bad).ok()? })
+        let [thing, actors, under, seals, earlier, causes, left_out, left, bad] = x.as_slice() else { return None };
+        Some(Part { thing: Rec::from(thing)?, actors: Codec::from_value(actors).ok()?, under: Rec::from(under)?, seals: Codec::from_value(seals).ok()?, earlier: Rec::from(earlier)?, causes: Rec::from(causes)?, left_out: Rec::from(left_out)?, left: Codec::from_value(left).ok()?, bad: Codec::from_value(bad).ok()? })
     }
 }
 
@@ -83,7 +85,7 @@ impl Fact for Hidden {
     fn by(c: &KeyOf<Self>, p: &ValOf<Self>) -> Vec<(Says, CommitId)> {
         let names = if p.actors.is_empty() { vec![] } else { vec![Says::Names(p.thing), Says::Any] };
         let seeds: BTreeSet<ActorId> = p.seals.keys().map(|s| s.of).chain(p.earlier.iter().map(|x| x.0)).collect();
-        names.into_iter().chain(p.actors.keys().map(|f| Says::Actor(*f))).chain(seeds.into_iter().map(Says::Seeds)).map(|k| (k, *c)).collect()
+        names.into_iter().chain(p.actors.keys().map(|f| Says::Actor(*f))).chain(seeds.into_iter().map(|f| Says::Seeds(p.thing, f))).map(|k| (k, *c)).collect()
     }
 }
 
@@ -305,24 +307,59 @@ impl State {
 
     // ---- keys that are due ----
 
-    /// Every seal that counts of the seeds of `f`'s keys.
+    /// Every seal that counts of the seeds of `f`'s keys (spec/actors.md §7): said on a thing whose actor `f` is, by who has there the role
+    /// of the level of the key; what a succession tells, by its inner author.
+    ///
+    /// Invariant: of an actor whose thing this node does not read it knows no seal, whoever says what elsewhere: else a stranger has
+    /// others replace keys, or leave each other out of new ones.
     pub(crate) fn seals_of(&self, f: &ActorId) -> Arc<SealsOf> {
         sure(Cutoff::get_in(&mut &*self, |s| &s.keys.seals, f, |s, f| Ok(Arc::new(s.read_seals_of(f)))))
     }
 
     pub(crate) fn read_seals_of(&self, f: &ActorId) -> SealsOf {
         let mut out = SealsOf::new();
-        for c in self.ix.hidden.by().get(&Says::Seeds(*f)).into_iter().flatten() {
-            let Some(p) = self.ix.hidden.get(c) else { continue };
-            // (what a succession tells counts by the succession)
-            if !self.ix.successions.contains_key(&SuccessionId(c.0)) && !self.part_counts(c, &p.thing, "seeds.0") {
-                continue;
-            }
-            for (id, to) in p.seals.iter().filter(|x| x.0.of == *f) {
-                out.entry(id.key).or_default().insert((id.to, to.clone()));
+        let Some(view) = self.actor_view(f) else { return out };
+        for a in self.things_of(f) {
+            for (c, p) in self.parts_on_seeds(&a, f) {
+                let may: BTreeSet<Role> = osis_keys::LEVELS.into_iter().filter(|l| self.speaks_of_seeds(c, &a, *l)).collect();
+                for (id, to) in p.seals.iter().filter(|(id, _)| id.of == *f && view.level(&id.key).is_some_and(|l| may.contains(&l))) {
+                    out.entry(id.key).or_default().insert((id.to, to.clone()));
+                }
             }
         }
         out
+    }
+
+    /// What is said on `a` of the seeds of `f`'s keys, by whoever.
+    fn parts_on_seeds(&self, a: &Tid, f: &ActorId) -> impl Iterator<Item = (&CommitId, &Part)> {
+        self.ix.hidden.by().get(&Says::Seeds(*a, *f)).into_iter().flatten().filter_map(|c| Some((c, self.ix.hidden.get(c)?)))
+    }
+
+    /// Whether what held succession `s` tells counts, beside the seeds it opens (spec/actors.md §7 Told): who made it is in.
+    ///
+    /// Invariant: whoever holds replaced keys makes successions and tells in them what they like, so it is asked again at each use: what
+    /// says who is in may come after. Not asked is whether this node goes by it: of two honest rivals it has to see what is wrong with
+    /// the other's.
+    fn heeds_told(&self, s: &SuccessionId) -> bool {
+        self.ix.successions.get(s).is_some_and(|h| self.succession_in(s, h.level()))
+    }
+
+    /// Whether succession `s` that gave `key` of an actor left `to` out of its seed for a cause not held here (spec/actors.md §7 Left out).
+    pub(crate) fn left_out_unheld(&self, f: &ActorId, key: &ActorKeyId, to: &ActorId) -> bool {
+        let gave = self.ix.successions.by().get(&(*f, Some(*key))).into_iter().flatten();
+        let told = gave.filter(|s| self.heeds_told(s)).filter_map(|s| self.ix.hidden.get(&(*s).into()));
+        told.filter(|p| p.left_out.contains(to)).any(|p| p.causes.iter().any(|c| !self.ix.commits.contains_key(c)))
+    }
+
+    /// Whether what `c`, a commit on `a` or a succession of an actor of it, says of seeds there is by who has `level` on it.
+    fn speaks_of_seeds(&self, c: &CommitId, a: &Tid, level: Role) -> bool {
+        let s = SuccessionId(c.0);
+        if let Some(h) = self.ix.successions.get(&s) {
+            return self.heeds_told(&s) && h.inner_author.as_ref().is_some_and(|m| m.thing == *a && self.is_in(m, level));
+        }
+        let ai = || self.ix.commits.get(c)?.view.aspect(a, "seeds.0").and_then(|ai| u32::try_from(ai).ok());
+        // (that it counts at all is by what its thing's grants ask of it: spec/keys.md §1)
+        self.part_counts(c, a, "seeds.0") && (level == Role::Read || ai().is_some_and(|ai| { self.perm().on(a); self.perm().verdicts(c).valid_at(&osis_perm::WriteId(*c, ai), level) }))
     }
 
     /// `f` of actor `actor` of thing `a`, as those behind it judge its keys.
@@ -424,15 +461,14 @@ impl State {
         let Some(h) = self.ix.successions.get(s) else { return SetAuthor::Unknown };
         let Some(m) = &h.inner_author else { return if h.signed.body.told.is_some() { SetAuthor::Unknown } else { SetAuthor::Out { mine: false, may: false } } };
         let mine = std::iter::successors(Some(m), |m| m.inner.as_deref()).last().is_some_and(|m| m.actor == self.me());
-        let level = if matches!(h.signed.body.gives, osis_base::Gives::Lower { .. }) { Role::Write } else { Role::Admin };
+        let level = h.level();
         let may = || self.perm().unsettled().is_some_and(|p| p.may_be_in(m, level));
         if self.is_in(m, level) { SetAuthor::In { mine } } else { SetAuthor::Out { mine, may: may() } }
     }
 
     /// The earlier read keys of `f` whose seeds stand on `a`.
     pub(crate) fn seeds_kept(&self, a: &Tid, f: &ActorId) -> BTreeSet<ActorKeyId> {
-        let by = self.ix.hidden.by().get(&Says::Seeds(*f)).into_iter().flatten();
-        by.filter(|c| self.part_counts(c, a, "seeds.0")).filter_map(|c| self.ix.hidden.get(c)).flat_map(|p| &p.earlier).filter(|x| x.0 == *f).map(|x| x.1).collect()
+        self.parts_on_seeds(a, f).filter(|(c, _)| self.part_counts(c, a, "seeds.0")).flat_map(|(_, p)| &p.earlier).filter(|x| x.0 == *f).map(|x| x.1).collect()
     }
 
     /// Whether current keys of `f` are due, by any thing behind it this node reads. (An end it does not come to, made by who is out, stays due
@@ -606,7 +642,7 @@ pub(crate) fn open_told_of(tx: &mut Tx<'_>, f: &ActorId) -> Result<bool> {
         // whole or not at all
         let r = tx.step(crate::engine::Step::Told, |tx| {
             crate::actors::set_inner_author(tx, &s, made);
-            file(tx, &c, &a, |p| p.causes = causes);
+            file(tx, &c, &a, |p| (p.causes, p.left_out) = (causes, t.told.left_out.clone()));
             take_seeds(tx, &c, &a, &t.told.seeds);
             commits.into_iter().filter(|b| b.header.role.is_some() && b.header.aspects.iter().all(|x| x.tid == a)).try_for_each(|b| crate::apply::take_told(tx, b))
         });

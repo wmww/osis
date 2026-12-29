@@ -232,10 +232,10 @@ impl Engine {
         format!("{:?} {:?} {:?}", self.core.ix.hidden.iter().collect::<Vec<_>>(), self.core.ix.held_seeds.iter().map(|x| *x.0).collect::<Vec<_>>(), self.core.ix.inner_authors.iter().collect::<Vec<_>>())
     }
 
-    /// To whom the seeds of `f`'s keys are sealed, and to which keys, by every seal that counts.
+    /// Per key of `f`, to whom its seed is sealed and to which keys, by every seal that counts.
     #[doc(hidden)]
-    pub fn seed_seals(&self, f: &ActorId) -> Vec<(ActorId, BTreeSet<osis_base::ActorKeyId>)> {
-        self.core.seals_of(f).values().flatten().cloned().collect()
+    pub fn seed_seals(&self, f: &ActorId) -> osis_keys::SealsOf {
+        osis_keys::SealsOf::clone(&self.core.seals_of(f))
     }
 
     /// How many seeds of actors' keys it opened and holds.

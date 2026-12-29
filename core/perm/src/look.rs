@@ -239,7 +239,7 @@ impl<'a> Look<'a> {
 
     /// Whether a word for `x` against succession `c` stands, at level `l`.
     pub fn spoken(&self, c: &SuccessionId, x: &Asks<'_>, l: Role, need: Need) -> bool {
-        self.hears(|h| self.r.spoken_of(self.p, c, x).any(|w| self.r.own_word(self.p, h, w, x, l, need)))
+        self.hears(|h| self.r.spoken_of(self.p, c, x).any(|w| self.r.own_word(self.p, h, w, c, x, l, need)))
     }
 
     /// Whether hidden part `s` lacks, at each level it is asked at, a word against a succession that `over` holds.

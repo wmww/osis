@@ -52,6 +52,8 @@ pub struct Mutation {
     pub(crate) list: Option<osis_perm::CommitList>,
     /// Role flows judge their own authority (may-grant grants, self-revokes).
     pub(crate) unchecked: bool,
+    /// The role on a thing that what it says takes, where that is more than its aspects do.
+    pub(crate) needs: Option<(Tid, Role)>,
     /// The actor it is written as, where its caller names one.
     pub(crate) author: Option<ActorId>,
     /// What signs it, where its flow says: at a level, or with more keys than the author's own (`Mutation::signed`, `level`).
@@ -94,7 +96,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), aspects: BTreeMap::new(), confined: None, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, list: None, unchecked: false, author: None, by: None, level: None, against: Vec::new(), dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, supersedes: Vec::new(), head: None, retains: Vec::new() }
+        Mutation { creates: Creates::new(), aspects: BTreeMap::new(), confined: None, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, list: None, unchecked: false, needs: None, author: None, by: None, level: None, against: Vec::new(), dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, supersedes: Vec::new(), head: None, retains: Vec::new() }
     }
 
     /// Holds the mutation to what a client of this node, the actor `client`, may do itself (`Engine::write`, engine/acting.rs).
@@ -760,6 +762,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let needs = |t: &Tid, r: Role| if creates.contains_key(t) { None } else { Some((*t, r)) };
     let resets = m.dead_resets.keys().chain(m.fresh_resets.keys()).chain(&m.sweeps);
     let mut on: Vec<(Tid, Role)> = m.aspects.keys().chain(resets).filter_map(|(t, ak)| needs(t, required_role(ak.as_str()))).collect();
+    on.extend(m.needs);
     on.extend(m.purge.iter().map(|p| (*p.tid(), if p.destroys() { Role::Admin } else { Role::Write })));
     on.extend(m.purge_named.iter().map(|x| (x.1, Role::Write)));
     if let Some(undone) = m.undoes.and_then(|u| tx.core.ix.commits.get(&u)) {

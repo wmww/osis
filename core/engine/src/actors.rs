@@ -50,6 +50,13 @@ pub struct Held {
     pub inner_author: Option<InnerAuthor>,
 }
 
+impl Held {
+    /// The level it takes to make it: write for a lower one.
+    pub(crate) fn level(&self) -> osis_base::Role {
+        if matches!(self.signed.body.gives, osis_base::Gives::Lower { .. }) { osis_base::Role::Write } else { osis_base::Role::Admin }
+    }
+}
+
 impl Rec for Held {
     fn to(&self) -> Value {
         Value::List(vec![Value::Bytes(Record::Succession(self.signed.clone()).encode()), self.received.to(), self.inner_author.to()])

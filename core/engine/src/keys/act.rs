@@ -11,7 +11,7 @@ use osis_base::memo::{Effects, Verdicts};
 use osis_base::{Gives, SuccessionId, ActorId, ActorKeyId, CommitId, KeyId, LevelKeys, Role, Tid};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_crypto::{ActorSecret, Secret32, ActingKeys};
-use osis_keys::{Actors, Counts, Earlier, Found, KeyWriter, Made, Readers, Ring, Said, SeedTo, SeedWhy, Succeed, ThingKeys};
+use osis_keys::{Actors, Counts, Earlier, Found, KeyWriter, Made, Readers, Ring, Said, SeedTo, Succeed, ThingKeys};
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -158,12 +158,17 @@ impl State {
     /// The seals of seeds of `f`, an actor of `a`, that `a`'s grants ask for and lack and this node may add.
     fn seeds_missing(&self, a: &Tid, f: &ActorId) -> Vec<SeedTo> {
         let held: BTreeSet<ActorKeyId> = self.secrets_of(f).iter().map(ActorSecret::id).collect();
-        // Invariant: while a cause of the succession that gave a key is not held, whom it left out is not known, so none is added
-        let waits = |k: &ActorKeyId| self.successions(f).filter(|s| s.1.signed.body.gives.keys().iter().any(|x| x.id() == *k)).any(|s| self.ix.hidden.get(&s.0.into()).is_some_and(|p| p.causes.iter().any(|c| !self.ix.commits.contains_key(c))));
         let due = self.seeds_due(a, f);
         // Invariant: of the ends it comes to alone, or a side of a fork would give the other's keys to whom that one shut out
         let ends: Vec<_> = self.ends_of_keys(f).into_iter().filter(|e| e.own).collect();
-        self.as_behind(a, f, |b| b.missing(&due, |k| held.contains(k) && !waits(k) && ends.iter().any(|e| e.keys.contains(k))))
+        let mut out = self.as_behind(a, f, |b| b.missing(&due, |k| held.contains(k) && ends.iter().any(|e| e.keys.contains(k))));
+        // Invariant: while a cause of the succession that gave a key is not held, whom it left out may have been revoked
+        out.retain(|s| !self.left_out_unheld(f, &s.key, &s.actor));
+        // (whoever holds a seed of a level it has not the role of says nothing of it)
+        let view = self.actor_view(f);
+        let may = osis_keys::LEVELS.map(|l| (l, self.writer(&[(*a, l.max(Role::Write))], None).is_some()));
+        out.retain(|s| view.as_ref().and_then(|v| v.level(&s.key)).is_some_and(|l| may.contains(&(l, true))));
+        out
     }
 
     /// `ring_for` the keys of `f` alone.
@@ -173,14 +178,14 @@ impl State {
         ring
     }
 
-    /// The role commits on `a` that made keys of `f` due by `why`: the writes that last took their grants from whom they were for.
-    fn causes(&self, a: &Tid, why: impl Iterator<Item = SeedWhy>, by: &[SuccessionId]) -> BTreeSet<CommitId> {
-        let out = why.filter_map(|w| if let SeedWhy::NotAsked(x) = w { Some(x) } else { None });
+    /// The role commits on `a` that made keys of an actor of it due: by actor, the writes that last took their grants from those of `lost`,
+    /// and from who made the successions `by`.
+    fn causes(&self, a: &Tid, lost: BTreeSet<ActorId>, by: &[SuccessionId]) -> BTreeMap<ActorId, CommitId> {
         let inner = by.iter().filter_map(|s| self.ix.successions.get(s)?.inner_author.as_ref()).map(|m| m.actor);
         let perm = self.perm().on(a);
         // (one whose keys were replaced, its role here as it was, was taken nothing here)
-        let takes = |x: ActorId| perm.last(&x, a, None).filter(|(w, _)| perm.end(w)).map(|(w, _)| w.0);
-        out.chain(inner).filter_map(takes).collect()
+        let takes = |x: ActorId| perm.last(&x, a, None).filter(|(w, _)| perm.end(w)).map(|(w, _)| (x, w.0));
+        lost.into_iter().chain(inner).filter_map(takes).collect()
     }
 
     /// The newest read key of `a` this node held from before `causes`: whoever is behind its actors and lacks these opens it.
@@ -203,6 +208,14 @@ fn hide_in(tx: &mut Tx<'_>, m: &mut Mutation, a: &Tid, ak: &impl osis_schema::Ra
         m.op(*a, ak, PathOp { path: vec![PathSeg::Key(k.to_value())], op: Op::Put(b.to_value()) })?;
     }
     Ok(())
+}
+
+/// The write of `seeds` on `a` in `m`, by whoever has the role there of the greatest level of the keys sealed: by another none of it would count
+/// (spec/actors.md §7).
+fn seeds_in(tx: &mut Tx<'_>, m: &mut Mutation, a: &Tid, seeds: &ct::Seeds) -> Result<()> {
+    let level = seeds.seals.keys().filter_map(|id| tx.core.actor_view(&id.of)?.level(&id.key)).max();
+    m.needs = level.filter(|l| *l >= Role::Write).map(|l| (*a, l));
+    hide_in(tx, m, a, &ct::SEEDS, seeds)
 }
 
 /// Names `f` on `a` as an actor of it, `opener` opening what `f`'s record commits to.
@@ -238,7 +251,7 @@ pub(crate) fn make_actor(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<Act
     super::seeds::keep_seeds(tx, &f, fresh.iter().map(|x| &x.1));
     let mut m = Mutation::new();
     hide_in(tx, &mut m, &a, &ct::ACTOR, &ct::ActorNames::from([(f, opener)]))?;
-    hide_in(tx, &mut m, &a, &ct::SEEDS, &seeds)?;
+    seeds_in(tx, &mut m, &a, &seeds)?;
     done.add(Engine::commit_tx(tx, m)?);
     super::seeds::open(tx, &a)?;
     Ok(f)
@@ -249,12 +262,12 @@ pub(crate) fn replace(tx: &mut Tx<'_>, a: Tid, f: ActorId, done: &mut Done) -> R
     let st = &tx.core.st;
     // (another of them is due still once one was made)
     let Some(to) = st.to_succeed(&a, &f).into_iter().next() else { return Ok(false) };
-    let due = st.seeds_due(&a, &f);
     let made: Vec<SuccessionId> = st.successions(&f).map(|s| s.0).filter(|s| !st.succession_in(s, Role::Write)).collect();
-    let causes = st.causes(&a, due.into_values(), &made);
+    let causes = st.causes(&a, st.as_behind(&a, &f, |b| b.lost()), &made);
     let mut ring = st.ring_of(&f);
     let r = st.as_behind(&a, &f, |b| b.replace(&to, &mut ring, &mut *tx.rng))?;
-    succeed(tx, a, f, &to, r.by, r.gives, r.seeds, causes, done)?;
+    let told = ct::SuccessionTold { seeds: r.seeds, left_out: causes.keys().copied().collect(), ..Default::default() };
+    succeed(tx, a, f, &to, r.by, r.gives, told, causes.into_values().collect(), done)?;
     super::seeds::keep_seeds(tx, &f, r.secrets.iter());
     add_seeds(tx, a, done)?;
     Ok(true)
@@ -287,14 +300,13 @@ pub(crate) fn close_actor(tx: &mut Tx<'_>, a: Tid, f: ActorId, done: &mut Done) 
     let ends: Vec<_> = all.iter().filter_map(|e| Some((e.set, held.iter().find(|s| Some(s.id()) == e.keys.first().copied())?.clone()))).collect();
     let by = ActingKeys::new(f, ends.iter().map(|e| e.1.clone())).ok_or(Error::NotActing(f))?;
     let to = Succeed { level: Role::Admin, names: ends.iter().map(|e| e.0).collect(), puts_out: BTreeSet::new(), by: by.by().keys().iter().copied().collect(), again: None };
-    succeed(tx, a, f, &to, by, Gives::Nothing, ct::Seeds::default(), BTreeSet::new(), done)
+    succeed(tx, a, f, &to, by, Gives::Nothing, ct::SuccessionTold::default(), BTreeSet::new(), done)
 }
 
-/// Writes a succession of `f`, with `seeds` and what made it due told to those behind it, and has `seeds` stand on `a`.
+/// Writes a succession of `f`, with `told` and what made it due told to those behind it, and has its seeds stand on `a`.
 #[allow(clippy::too_many_arguments)]
-fn succeed(tx: &mut Tx<'_>, a: Tid, f: ActorId, to: &Succeed, by: ActingKeys, gives: Gives, seeds: ct::Seeds, causes: BTreeSet<CommitId>, done: &mut Done) -> Result<()> {
+fn succeed(tx: &mut Tx<'_>, a: Tid, f: ActorId, to: &Succeed, by: ActingKeys, gives: Gives, mut told: ct::SuccessionTold, causes: BTreeSet<CommitId>, done: &mut Done) -> Result<()> {
     let key = tx.core.told_key(&a, &causes).ok_or(Error::NotHeld(a))?;
-    let mut told = ct::SuccessionTold { seeds: seeds.clone(), ..Default::default() };
     let mut room = osis_base::format::MAX_BLOB / 2;
     for c in causes {
         let whole = tx.get_commit(&c)?.filter(|b| b.missing().is_empty() && osis_commit::ListField::ALL.iter().all(|l| b.header.links.get(*l).is_none())).map(|b| b.encode());
@@ -318,9 +330,9 @@ fn succeed(tx: &mut Tx<'_>, a: Tid, f: ActorId, to: &Succeed, by: ActingKeys, gi
         crate::actors::learn(tx, osis_commit::Record::Told(id, b))?;
     }
     super::seeds::open_told_of(tx, &f)?;
-    if !seeds.seals.is_empty() {
+    if !told.seeds.seals.is_empty() {
         let mut m = Mutation::new();
-        hide_in(tx, &mut m, &a, &ct::SEEDS, &seeds)?;
+        seeds_in(tx, &mut m, &a, &told.seeds)?;
         done.add(Engine::commit_tx(tx, m)?);
         super::seeds::open(tx, &a)?;
     }
@@ -351,7 +363,7 @@ fn add_seeds(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<()> {
         hide_in(tx, &mut m, &a, &ct::ACTOR, &names)?;
     }
     if out != ct::Seeds::default() {
-        hide_in(tx, &mut m, &a, &ct::SEEDS, &out)?;
+        seeds_in(tx, &mut m, &a, &out)?;
     }
     done.add(Engine::commit_tx(tx, m)?);
     super::seeds::open(tx, &a).map(drop)

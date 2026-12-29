@@ -4,7 +4,7 @@
 //! Invariant: successions are judged by their keys alone, so what an actor's sets are is a function of its record and the
 //! successions held. Which of rivals a node goes by reads its trust and whom it sees to be out (`Unit::new`).
 
-use crate::auth::{Ask, Auth};
+use crate::auth::Auth;
 use crate::unit::{Form, Stand, Unit};
 use osis_base::flat::{Map, Set, SetMap};
 use osis_base::{ActorId, ActorKeyId, CommitId, LevelKeys, Role, SuccessionId, Tid, Ts};
@@ -101,7 +101,7 @@ pub struct InnerAuthor {
 
 /// Where this node comes to several ends of an actor's keys: a commit is to pass at each, or at one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Rivals {
+pub(super) enum Rivals {
     Own,
     Any,
 }
@@ -197,6 +197,7 @@ impl Actors {
         let mut out = Moved::default();
         for f in of {
             let was = self.units.get(&f).cloned();
+            let grown = came.as_ref().is_none_or(|c| c.contains_key(&f));
             let form = self.first.get(&f).map(|k| match (&was, &came) {
                 (Some(u), None) => u.form.clone(),
                 (Some(u), Some(came)) if let Some(came) = came.get(&f) => Arc::new(u.form.grown(came.clone())),
@@ -208,23 +209,11 @@ impl Actors {
             }
             self.moved.insert(f);
             out.actors.insert(f);
-            let keys: BTreeSet<ActorKeyId> = match (&was, &now) {
-                (Some(a), Some(b)) => b.moved_since(a),
-                (a, b) => a.iter().chain(b).flat_map(|u| u.form.with.keys().copied()).collect(),
+            let keys: BTreeMap<ActorKeyId, u64> = match (&was, &now) {
+                (Some(a), Some(b)) if grown => b.moved_since(a, worded),
+                (a, b) => a.iter().chain(b).flat_map(|u| u.form.with.keys()).map(|k| (*k, 0)).collect(),
             };
-            for k in keys {
-                // (one signed with several may read otherwise though none of them does alone)
-                let mut from = u64::MAX - 1;
-                let of = |u: &Option<Arc<Unit>>, l| u.as_ref().filter(|u| u.form.with.contains_key(&k)).map(|u| u.auth(&[k], l, Rivals::Own)).unwrap_or_default();
-                for l in [Role::Read, Role::Write, Role::Admin] {
-                    let (a, b) = (of(&was, l), of(&now, l));
-                    if a != b {
-                        // (one asked for other words may read otherwise wherever it needs one)
-                        from = from.min(a.until(worded)).min(b.until(worded));
-                    }
-                }
-                out.keys.insert((f, k), from);
-            }
+            out.keys.extend(keys.into_iter().map(|(k, from)| ((f, k), from)));
             match now {
                 Some(u) => self.units.insert(f, u),
                 None => self.units.remove(&f),
@@ -233,8 +222,13 @@ impl Actors {
         out
     }
 
+    /// Whether what `keys` sign at level `l` is `f`'s by these alone, whenever it came.
+    pub fn is_by_keys(&self, f: &ActorId, keys: &[ActorKeyId], l: Role) -> bool {
+        self.auth(f, keys, l, Rivals::Own).is_plain()
+    }
+
     /// Whose a commit of `f` signed with `keys` is at level `l`. An actor not held has no key known.
-    pub fn auth(&self, f: &ActorId, keys: &[ActorKeyId], l: Role, rivals: Rivals) -> Auth {
+    pub(super) fn auth(&self, f: &ActorId, keys: &[ActorKeyId], l: Role, rivals: Rivals) -> Auth {
         self.units.get(f).map(|u| u.auth(keys, l, rivals)).unwrap_or_default()
     }
 
@@ -264,19 +258,13 @@ impl Actors {
 
     /// Per key of `f`, the ms after which and by which came what it signed that a succession may take by its date.
     pub fn late(&self, f: &ActorId) -> Vec<(ActorKeyId, u64, u64)> {
-        self.taken(f, |a| Some((a.until, a.late)))
+        self.units.get(f).map(|u| u.late(0..u.form.sets.len(), false)).unwrap_or_default()
     }
 
     /// What of its actor's held succession `s` may turn: of what came by its date too where it may be answered (`all`), else as `late`.
     pub fn late_by(&self, s: &SuccessionId, all: bool) -> Vec<(ActorKeyId, u64, u64)> {
-        let Some(f) = self.held.get(s).map(|s| s.actor) else { return vec![] };
-        self.taken(&f, |a| (a.by == *s).then_some((if all { 0 } else { a.until }, a.late)))
-    }
-
-    fn taken(&self, f: &ActorId, of: impl Fn(&Ask) -> Option<(u64, u64)>) -> Vec<(ActorKeyId, u64, u64)> {
-        let join = |a: (u64, u64), b: (u64, u64)| (a.0.min(b.0), a.1.max(b.1));
-        let all = self.units.get(f).map(|u| u.taken()).unwrap_or_default();
-        all.into_iter().filter_map(|(k, l)| l.iter().filter_map(&of).filter(|t| t.0 < t.1).reduce(join).map(|t| (k, t.0, t.1))).collect()
+        let u = self.held.get(s).and_then(|x| self.units.get(&x.actor));
+        u.map(|u| u.late(u.form.at(s), all)).unwrap_or_default()
     }
 
     /// The successions of `f` this node goes by.
@@ -298,7 +286,7 @@ impl Actors {
     /// The successions this node goes by that a commit signed with `keys`, received at `received`, does not pass by itself, as another node is to
     /// hear: whether it came in time against each.
     pub fn against(&self, f: &ActorId, keys: &[ActorKeyId], l: Role, received: u64) -> BTreeMap<SuccessionId, bool> {
-        self.auth(f, keys, l, Rivals::Own).asked().map(|a| (a.by, self.held.get(&a.by).is_some_and(|s| received <= s.ts.wall_ms().0 && received < s.received))).collect()
+        self.auth(f, keys, l, Rivals::Own).asks().into_iter().map(|s| (s, self.held.get(&s).is_some_and(|s| received <= s.ts.wall_ms().0 && received < s.received))).collect()
     }
 
     /// The forks of keys held.

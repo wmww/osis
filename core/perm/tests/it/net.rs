@@ -6,7 +6,7 @@
 
 use crate::common::{delta, key, ms, act, sid, tid};
 use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid};
-use osis_perm::{Commit, CommitList, Content, DeltaClass, Gives, Grant, GrantWrite, Keys, InnerAuthor, Moves, Part, PartKind, Perm, Rivals, Side, Succession, WriteId};
+use osis_perm::{Commit, CommitList, Content, DeltaClass, Gives, Grant, GrantWrite, Keys, InnerAuthor, Moves, Part, PartKind, Perm, Side, Succession, WriteId};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -695,7 +695,7 @@ impl Net {
         let mut all = perm.resting(h, x);
         let named: Vec<CommitId> = all.iter().filter_map(|c| if let Body::On(c) = &self.all[crate::common::uncid(c)].body { Some(c) } else { None }).flat_map(|c| c.parts.iter().filter_map(|p| if let PartKind::Grant(g) = &p.kind { g.list.as_ref() } else { None }).flat_map(|l| l.commits().to_vec()).collect::<Vec<_>>()).filter(|c| perm.holds(c)).collect();
         all.extend(named);
-        let out = perm.unlisted(&all, by);
+        let out = perm.unlisted(&all, by, by.0 == *h);
         CommitList::new(all.into_iter().filter(|c| !out.contains(c)))
     }
 
@@ -843,7 +843,7 @@ impl Net {
                         continue;
                     };
                     for &j in &judges {
-                        if !self.nodes[j].perm.actors().auth(&f, &keys, l, Rivals::Own).is_plain() {
+                        if !self.nodes[j].perm.actors().is_by_keys(&f, &keys, l) {
                             out.insert("a judge does not take one still in".into());
                         }
                     }
@@ -856,7 +856,7 @@ impl Net {
                 for q in (0..self.nodes.len()).filter(|&q| !ins.contains(&person(q))) {
                     let keys: Vec<ActorKeyId> = self.nodes[q].opened.iter().copied().collect();
                     for &j in &judges {
-                        if self.nodes[j].perm.actors().auth(&f, &keys, l, Rivals::Own).is_plain() {
+                        if self.nodes[j].perm.actors().is_by_keys(&f, &keys, l) {
                             out.insert("a judge still takes one revoked".into());
                         }
                     }

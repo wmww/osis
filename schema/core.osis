@@ -128,6 +128,8 @@ type succession_told = struct {
     commits 1: list<blob>,
     /// The commit IDs of those left out: too large for the commit beside the rest, or with a header list by link.
     lacking 2: set<blob>,
+    /// The actors whose roles these commits took.
+    left_out 3: set<actor>,
 };
 
 // ---- Keys ----

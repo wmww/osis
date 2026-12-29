@@ -234,9 +234,9 @@ impl Item {
     /// What a word for its acts is asked for.
     pub fn asks(&self) -> Asks<'_> {
         if self.dated.is_some() {
-            return Asks { names: std::slice::from_ref(&self.key.commit), on: self.on, role: Role::Admin, class: Class::Asked, author: self.author, other: Role::Admin };
+            return Asks { names: std::slice::from_ref(&self.key.commit), on: self.on, role: Role::Admin, class: Class::Asked, author: self.author, ts: self.key.ts, other: Role::Admin };
         }
-        Asks { names: std::slice::from_ref(&self.id.0), on: self.on, role: Role::Admin, class: if self.idle() { Class::Listed } else { Class::Asked }, author: self.author, other: Role::Admin }
+        Asks { names: std::slice::from_ref(&self.id.0), on: self.on, role: Role::Admin, class: if self.idle() { Class::Listed } else { Class::Asked }, author: self.author, ts: self.key.ts, other: Role::Admin }
     }
     /// Who asks what a grant gives, for a self-revoke of it.
     pub fn who(&self) -> Who<'_> {
@@ -292,6 +292,8 @@ pub(super) struct Parts {
     pub ids: Map<WriteId, Slot>,
     /// What successions take by their dates of the parts held, by succession, and the parts each may take.
     pub dated: Map<Dated, Slot>,
+    /// Nothing is answered, whoever speaks (`unanswer`).
+    pub deaf: bool,
     pub dated_by: SetMap<SuccessionId, Slot>,
     taking_of: SetMap<Slot, Slot>,
     pub commits: Map<CommitId, Arc<Vec<Slot>>>,
@@ -314,7 +316,7 @@ pub(super) struct Parts {
 impl Parts {
     pub fn new() -> Parts {
         let nil = GrantInfo { name: (ActorId::NONE, Tid::from_bytes([0; 24])), record: false, on: Set::new(), resting: Set::new(), could: Set::new() };
-        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), dated: Map::new(), dated_by: SetMap::default(), taking_of: SetMap::default(), commits: Map::new(), by_key: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), against: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
+        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), dated: Map::new(), deaf: false, dated_by: SetMap::default(), taking_of: SetMap::default(), commits: Map::new(), by_key: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), against: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
     }
 
     pub fn is_record(&self, (actor, target): &(ActorId, Tid)) -> bool {

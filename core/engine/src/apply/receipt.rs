@@ -143,8 +143,8 @@ impl Engine {
 impl Engine {
     /// What of `list`, the commits this node received resting on the grants `grants` (actor, target) that `author` lowers, the
     /// list names (spec/validity.md §1.8).
-    pub(crate) fn writers_list(&self, author: ActorId, target: Tid, mut list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
-        let out = self.core.perm().on(&target).unlisted(&list, &(author, target));
+    pub(crate) fn writers_list(&self, author: ActorId, target: Tid, leaves: bool, mut list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
+        let out = self.core.perm().on(&target).unlisted(&list, &(author, target), leaves);
         list.retain(|c| !out.contains(c));
         list
     }

@@ -671,7 +671,8 @@ impl Build<'_> {
             out.push(Way { by: None, cuts });
         }
         for v in m.speakers(s, c) {
-            let other = (w.commits[v].author != w.commits[c].author).then_some(role);
+            // (another than its author speaks for what is dated after the succession as an admin alone)
+            let other = (w.commits[v].author != w.commits[c].author).then_some(if w.commits[c].ts < w.commits[s].ts { role } else { Role::Admin });
             out.push(Way { by: Some(self.n(Node::Own(v, c, l, need, other))), cuts: vec![] });
         }
         out

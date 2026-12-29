@@ -116,6 +116,8 @@ pub struct Perm<S: Store = MemStore> {
     taken: Set<CommitId>,
     /// The things on which hidden role commits matter, and those that may, worked out when first asked.
     shown: OnceLock<(BTreeSet<Tid>, BTreeSet<CommitId>)>,
+    /// This with nothing answered, worked out when first asked (`heeding_no_answer`).
+    unheard: OnceLock<Arc<Perm<S>>>,
 }
 
 impl Default for Perm<MemStore> {
@@ -142,7 +144,7 @@ pub struct Moves<'a> {
 impl<S: Store + Clone> Perm<S> {
     /// Nothing held, delta facts kept in `store`.
     pub fn with_store(store: S) -> Perm<S> {
-        Perm { parts: Parts::new(), open: Reading::default(), own: None, apart: Set::new(), parted: Default::default(), forked: Arc::default(), trust: Set::new(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(store), read: Set::new(), unread: BTreeSet::new(), taken: Set::new(), shown: OnceLock::new() }
+        Perm { parts: Parts::new(), open: Reading::default(), own: None, apart: Set::new(), parted: Default::default(), forked: Arc::default(), trust: Set::new(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(store), read: Set::new(), unread: BTreeSet::new(), taken: Set::new(), shown: OnceLock::new(), unheard: OnceLock::new() }
     }
 
     /// Adds held commits (a commit already held is ignored).
@@ -164,7 +166,7 @@ impl<S: Store + Clone> Perm<S> {
         let given: Vec<&Commit> = m.commits.iter().filter(|c| seen.insert(c.id)).collect();
         let was = (self.parts.clone(), self.reading().clone());
         self.parts.begin();
-        self.shown = OnceLock::new();
+        (self.shown, self.unheard) = Default::default();
         for (t, a) in m.records {
             self.parts.set_record(*t, *a);
             // (a thing let go is read no more)
@@ -206,7 +208,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// Judges what moved, from what it was.
     fn turn(&mut self, was: &(Parts, Reading), signed: Moved, mut taken: content::Taken) -> Changed {
-        self.shown = OnceLock::new();
+        (self.shown, self.unheard) = Default::default();
         self.parts.settle_could();
         let moved = self.judge();
         let answers = std::mem::take(&mut taken.answers);
@@ -315,6 +317,18 @@ impl<S: Store + Clone> Perm<S> {
         self.parts.doubt.iter().copied().filter(|&s| !l.is_mine(s)).map(|s| self.parts.it(s).id.0).collect()
     }
 
+    /// This read with no succession answered (spec/actors.md §5.5): by it is told what there is to say. An answer ends what counts without a
+    /// word, never the saying of one.
+    pub(super) fn heeding_no_answer(&self) -> &Perm<S> {
+        self.unheard.get_or_init(|| {
+            let mut p = self.clone();
+            p.parts.begin();
+            p.parts.unanswer();
+            p.judge();
+            Arc::new(p)
+        })
+    }
+
     /// The things on which hidden role commits matter, and those of these that may (spec/actors.md §5.4).
     fn matter_on(&self) -> &(BTreeSet<Tid>, BTreeSet<CommitId>) {
         self.shown.get_or_init(|| {
@@ -410,13 +424,13 @@ impl<S: Store + Clone> Perm<S> {
     /// Whether who wrote something at level `l` is in (spec/actors.md §6).
     pub fn is_in(&self, m: &InnerAuthor, l: Role) -> bool {
         self.last_role(&m.actor, &m.thing).0 >= Some(l)
-            && (self.parts.actors.auth(&m.actor, &m.signed, l, crate::Rivals::Own).is_plain() || m.inner.as_ref().is_some_and(|i| self.is_in(i, l)))
+            && (self.parts.actors.is_by_keys(&m.actor, &m.signed, l) || m.inner.as_ref().is_some_and(|i| self.is_in(i, l)))
     }
 
     /// Whether that one may be in on some side (spec/validity.md §5.3).
     pub fn may_be_in(&self, m: &InnerAuthor, l: Role) -> bool {
         self.holds_as(Side::May, |x| x.last_role(&(m.actor, m.thing)).0 >= Some(l))
-            && (self.parts.actors.auth(&m.actor, &m.signed, l, crate::Rivals::Own).is_plain() || m.inner.as_ref().is_some_and(|i| self.may_be_in(i, l)))
+            && (self.parts.actors.is_by_keys(&m.actor, &m.signed, l) || m.inner.as_ref().is_some_and(|i| self.may_be_in(i, l)))
     }
 
     /// Goes by the line of end `s` of an actor's keys alone: the user's choice.
@@ -602,7 +616,7 @@ impl<S: Store + Clone> Perm<S> {
         if loose.is_empty() {
             return;
         }
-        self.shown = OnceLock::new();
+        (self.shown, self.unheard) = Default::default();
         for w in loose {
             if word(&self.parts, self.reading(), &w) == Verdict::Stands {
                 self.trust.insert(w);
@@ -618,7 +632,7 @@ impl<S: Store + Clone> Perm<S> {
     pub fn set_trust(&mut self, trust: BTreeSet<WriteId>) -> Changed {
         let turned: Vec<WriteId> = trust.iter().filter(|w| !self.trust.contains(*w)).chain(self.trust.iter().filter(|w| !trust.contains(*w))).copied().collect();
         self.trust = trust.into_iter().collect();
-        self.shown = OnceLock::new();
+        (self.shown, self.unheard) = Default::default();
         self.forked = Arc::default();
         self.parts.begin();
         let was = self.reading().clone();
@@ -762,14 +776,17 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Which of the commits `list` a lowering by whoever has `grant` leaves out (spec/validity.md §1.8): those
-    /// whose acts all fell, those that are hidden, and those that would strike it.
+    /// whose acts all fell, those that are hidden, and those that would strike it. `leaves`: it is a self-revoke, which what its author left
+    /// itself before does not strike.
     /// Invariant: no end that stands in the node's reading is left out where its author has admin there, or the
     /// lowering would fell what its own basis rests on, and the key it makes would not count (spec/commits.md §2).
-    pub fn unlisted(&self, list: &BTreeSet<CommitId>, grant: &(ActorId, Tid)) -> BTreeSet<CommitId> {
+    pub fn unlisted(&self, list: &BTreeSet<CommitId>, grant: &(ActorId, Tid), leaves: bool) -> BTreeSet<CommitId> {
         let fell = |s, it: &Item| it.acts(s).all(|a| self.reading().verdict(a) == Verdict::Falls) && !(it.leave && self.end_stands(&it.id, Side::Own));
         let mut out: BTreeSet<CommitId> = list.iter().filter(|c| self.acts_of(c).next().is_some() && self.acts_of(c).all(|(s, it)| fell(s, it))).copied().collect();
         out.extend(self.hidden().into_iter().filter(|c| list.contains(c)));
-        self.against(grant, list, &mut out);
+        if !leaves {
+            self.against(grant, list, &mut out);
+        }
         out
     }
 
@@ -900,6 +917,11 @@ impl<S: Store + Clone> Perm<S> {
     /// The roles a held purge request holds (spec/history.md §2 Holding a role).
     pub fn request_roles(&self, id: &WriteId) -> Option<RequestRoles> {
         self.facts.request_roles(&self.look(), id)
+    }
+
+    /// Whether a held delta would be valid if it needed role `r`: for a part of which more is asked than of the whole.
+    pub fn valid_at(&self, id: &WriteId, r: Role) -> bool {
+        self.facts.valid_at(&self.look(), id, r)
     }
 
     /// The part's key (spec/validity.md §1.2).

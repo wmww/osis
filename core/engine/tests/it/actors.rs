@@ -418,7 +418,8 @@ fn nobody_seals_to_who_a_cause_not_held_yet_took_out() {
     w.grants(2, "T", "F", Write);
     w.tell();
     let a = w.is("A");
-    w.grants(0, "A", "#4", Read);
+    // (no seal goes to node 4, or that key would be due, and none added at all)
+    w.grants(0, "A", "#4", Sync);
     let revoke = w.made_by(0, |w| w.revokes(0, "A", "#3").unwrap()).into_iter().find(|p| w.nodes[0].engine.header(&p.id).unwrap().things().contains(&a)).unwrap().id;
     let s = w.records(0, "F");
     let id = w.successions(0, "F")[0].id();
@@ -430,7 +431,16 @@ fn nobody_seals_to_who_a_cause_not_held_yet_took_out() {
     assert!(!e.holds_commit(&revoke), "its cause waits");
     assert_eq!(w.nodes[1].engine.core.role_now(&w.who("#3"), &a), Some(Admin));
     assert!(said.is_empty(), "node 1 wrote {} commits", said.len());
+    // Nor once a pass from somebody who had not heard either is done; whoever is let in after has one
     w.nodes[1].engine.close_pass(pass).unwrap();
+    w.nodes[1].engine.tick().unwrap();
+    w.nodes[1].engine.hold(osis_base::Strong(a)).unwrap();
+    w.grants(1, "A", "#2", Read);
+    w.nodes[1].engine.tick().unwrap();
+    let key = w.nodes[1].engine.core.perm().keys(&w.who("F")).actors().ends(&w.who("F"), false)[0].1.read;
+    let to: std::collections::BTreeSet<_> = w.nodes[1].engine.seed_seals(&w.who("F"))[&key].iter().map(|x| x.0).collect();
+    assert!(!w.nodes[1].engine.holds_commit(&revoke), "its cause waits still");
+    assert_eq!([2, 3].map(|n| to.contains(&w.who(&format!("#{n}")))), [true, false], "whether who was let in, and who was revoked, has the new key");
     w.away.insert(3);
     w.tell();
     let c = w.writes(1, "T", "after").unwrap();
@@ -1023,7 +1033,7 @@ fn a_key_whose_seals_are_not_known_yet_gets_no_seed() {
     take(&mut w.nodes[1], &Record::Succession(new));
     w.revokes(1, "B", "#3").unwrap();
     let (f, g) = (w.who("F"), w.who("G"));
-    let sealed = |w: &World, to: &osis_base::ActorKeyId| w.nodes[1].engine.seed_seals(&g).into_iter().any(|(a, keys)| a == f && keys.contains(to));
+    let sealed = |w: &World, to: &osis_base::ActorKeyId| w.nodes[1].engine.seed_seals(&g).into_values().flatten().any(|(a, keys)| a == f && keys.contains(to));
     assert!(successions(&mut w, 1, "G") == 1 && !sealed(&w, &key));
     w.away = [3].into();
     w.tell();

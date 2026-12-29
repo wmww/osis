@@ -16,8 +16,7 @@ mod types;
 mod unit;
 mod vouch;
 
-pub use actors::{Actors, Gives, KeyFork, Keys, InnerAuthor, Moved, Rivals, Succession};
-pub use auth::Auth;
+pub use actors::{Actors, Gives, KeyFork, Keys, InnerAuthor, Moved, Succession};
 pub use content::{Fact, FactClass, MemStore, Pair, Store};
 pub use could::Lacks;
 pub use count::{commits_walked, uncounted};

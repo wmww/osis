@@ -354,12 +354,14 @@ impl<S: Store> Facts<S> {
     }
 
     /// An own cover (spec/validity.md §2.4 Own cover): its author had the role it needs just before its
-    /// position, and a lowering that stands, by its author and not earlier, lists it.
+    /// position, and a lowering of another's grant that stands on its thing, by its author and not earlier, lists it.
+    ///
+    /// Invariant: whoever is out has no such lowering. One on a thing of its own it can make at any date, and so a second leave here.
     fn own_cover(&self, tl: &Look<'_>, d: &Fact) -> bool {
         matches!(d.class, FactClass::Snapshot { own: true })
             && tl.has(&d.grant(), d.needs, d.pos)
             && tl.authored(&self.asks(d, d.needs, &[d.commit()]), &d.signed, d.received)
-            && tl.p.named.of(&d.commit()).iter().map(|&s| tl.p.it(s)).any(|it| it.author == d.author && it.key >= d.pos && tl.lowers(it))
+            && tl.p.named.of(&d.commit()).iter().map(|&s| tl.p.it(s)).any(|it| it.on == d.on && !it.leave && it.author == d.author && it.key >= d.pos && tl.lowers(it))
     }
 
     /// What a word for `d` is asked for, where it needs `r` and is named as `names` (spec/validity.md §1.7).
@@ -370,7 +372,7 @@ impl<S: Store> Facts<S> {
         };
         // (whoever speaks for a purge could make any)
         let other = if class == Class::Asked { Role::Admin } else { r };
-        Asks { names, on: d.on, role: r, class, author: d.author, other }
+        Asks { names, on: d.on, role: r, class, author: d.author, ts: d.ts, other }
     }
 
     /// Whether `d` has role `r` where it stands, whoever made it (spec/validity.md §2.1).
@@ -459,6 +461,11 @@ impl<S: Store> Facts<S> {
     pub(super) fn request_roles(&self, tl: &Look<'_>, id: &WriteId) -> Option<RequestRoles> {
         let q = self.store.get(id).filter(|q| matches!(q.class, FactClass::Purge(_)))?;
         Some(self.roles_of_request(tl, &q))
+    }
+
+    /// Whether held delta `id` would be valid if it needed `r`.
+    pub(super) fn valid_at(&self, tl: &Look<'_>, id: &WriteId, r: Role) -> bool {
+        self.store.get(id).is_some_and(|d| self.by_role(tl, &d, r))
     }
 
     /// The own covers that a lowering among `parts` (whose status changed) lists, by its author:

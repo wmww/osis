@@ -12,6 +12,8 @@ const ZED: u32 = 3;
 const BEN: u32 = 4;
 const T: u32 = 50;
 const A: u32 = 51;
+/// Zed's own.
+const B: u32 = 52;
 
 fn node() -> Perm {
     let actors: Vec<(ActorId, Option<Keys>)> = [ANN, F, ZED, BEN].iter().map(|&a| (act(a), Some(Keys::one(key(10 * a))))).collect();
@@ -474,11 +476,23 @@ fn keys_given_again_void_no_succession() {
     assert!(void.is_empty(), "taken down by {void:?}");
 }
 
+// spec/validity.md §2.4 Own cover: Zed, a writer of T that is revoked, makes a snapshot of T dated before that, and names it by a lowering on a thing
+// of its own. No lowering on another thing holds up anything on T
+#[test]
+fn a_lowering_elsewhere_keeps_no_cover() {
+    let mut p = with(Role::Write, Role::Write);
+    give(&mut p, &[grant(by(3, ANN, 10, 10, 10), T, ZED, None, Some(&[]))], &[]);
+    let own = DeltaClass::Snapshot { carries: list(&[]), own: true };
+    let snapshot = Commit { parts: vec![Part { on: tid(T), kind: PartKind::Delta(delta(Role::Write, own)) }], ..by(4, ZED, 30, 5, 20) };
+    p.sync(&Moves { records: &[(tid(B), Some(act(ZED)))], ..Moves::default() }, &BTreeMap::new());
+    give(&mut p, &[snapshot, grant(by(5, ZED, 30, 6, 20), B, BEN, None, Some(&[4]))], &[]);
+    assert_eq!(reads(&p, 4), Some(Content::Invalid));
+}
 
 // spec/validity.md §2.4 Own cover, §1.4: Zed, a writer of T that has left it, naming all it did (or was revoked), signs a second leave dated before that,
 // and a snapshot of T dated before this one, its own cover. What it so carries counts at nobody who had the first leave
 #[test]
-#[ignore = "a fault: a second leave dated back holds up a snapshot as its own cover (spec/validity.md §2.4)"]
+#[ignore = "waits for a rule: a leave dated back undoes who left as a writer (spec/validity.md §1.4)"]
 fn who_is_gone_brings_in_no_own_cover() {
     let mut out = vec![];
     for left in [false, true] {
@@ -498,7 +512,6 @@ fn who_is_gone_brings_in_no_own_cover() {
 // spec/actors.md §5.5; Properties, Had in time stays: F's text 9, by somebody since gone, was had in time by Ann, an admin of T who is in. F's keys are
 // replaced, and Zed, an admin too, says a word against that which names nothing. Where both come in one batch Ann has a word to say for the text too
 #[test]
-#[ignore = "a fault: an answer in the batch of its succession keeps who had a text in time from saying so (spec/actors.md §5.5)"]
 fn a_word_for_nothing_silences_nobody_who_had_it() {
     let mut p = with(Role::Write, Role::Admin);
     give(&mut p, &[text(by(9, F, 20, 5, 5))], &[]);
@@ -507,9 +520,8 @@ fn a_word_for_nothing_silences_nobody_who_had_it() {
 }
 
 // spec/actors.md §5.2: F's keys are replaced and all have heard. Somebody signs a text as F by the old key, dated today, and one who only writes T by a
-// grant of its own (Zed, or the public, as whom anybody signs) says a word for it. It is not F's
+// grant of its own (Zed, or the public, as whom anybody signs) says a word for it. It is not F's. An admin of T can lend that name, as it may let in anybody
 #[test]
-#[ignore = "a fault or a choice: whoever writes a thing has a text by replaced keys count as the actor's (spec/actors.md §5.2)"]
 fn a_writers_word_makes_nobody_elses_text_an_actors() {
     let mut out = vec![];
     for public in [false, true] {
@@ -531,6 +543,31 @@ fn a_writers_word_makes_nobody_elses_text_an_actors() {
         out.push((public, reads(&p, 12)));
     }
     assert!(out.iter().all(|x| x.1 == Some(Content::Hidden)), "the word by the public, the text by the old key: {out:?}");
+    for (who, ts, reading) in [(Role::Write, 9, Content::Valid), (Role::Write, 10, Content::Hidden), (Role::Admin, 30, Content::Valid)] {
+        let mut p = with(Role::Write, who);
+        give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
+        give(&mut p, &[text(by(12, F, 20, ts, 30)), word(by(13, ZED, 30, 31, 31), &[12], &[10])], &[]);
+        assert_eq!(reads(&p, 12), Some(reading), "a word by one with {who:?} for what is dated {ts}");
+    }
+}
+
+// spec/validity.md §1.4: Zed, who may let others write T, lets Ben in and leaves. A second leave of its own, dated before that and naming a new text,
+// brings that in nowhere: both stand, and a text counts where each names it. Nobody is asked, and Ben stays
+#[test]
+#[ignore = "waits for a rule: a leave dated back undoes who left as a writer (spec/validity.md §1.4)"]
+fn a_second_leave_dated_back_revives_nobody() {
+    let may = |c: Commit, to: u32| Commit { parts: vec![Part { on: tid(T), kind: PartKind::Grant(GrantWrite { actor: act(to), value: Some(Grant { role: Role::Write, may_grant: true, floor: None }), list: None }) }], ..c };
+    let first = [may(by(3, ANN, 10, 3, 3), ZED), grant(by(4, ZED, 30, 4, 4), T, BEN, Some(Role::Write), None), text(by(5, ZED, 30, 5, 5)), grant(by(6, ZED, 30, 10, 10), T, ZED, None, Some(&[4, 5]))];
+    let then = [text(by(7, ZED, 30, 5, 20)), grant(by(8, ZED, 30, 6, 20), T, ZED, None, Some(&[7]))];
+    let role = |p: &Perm, a: u32| p.role(&act(a), &tid(T), None, osis_perm::Side::Own);
+    let mut had = node();
+    give(&mut had, &first, &[]);
+    give(&mut had, &then, &[]);
+    let mut new = node();
+    give(&mut new, &[&first[..], &then[..]].concat(), &[]);
+    for p in [&had, &new] {
+        assert_eq!((reads(p, 7), role(p, BEN), role(p, ZED), p.forks().open.len()), (Some(Content::Invalid), Some(Role::Write), None, 0));
+    }
 }
 
 // The same of a grant, by the word of an admin of T: F, an admin there, whose keys were replaced, is said to have let Ben in, today. Beside it one that

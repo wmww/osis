@@ -38,13 +38,21 @@ impl Parts {
         let it = self.it(s);
         if let Some(d) = it.dated {
             // (nothing is answered where nobody speaks)
-            return !it.answer() || !self.against.of(&(d.by, d.on)).is_empty();
+            return !it.answer() || !self.deaf && !self.against.of(&(d.by, d.on)).is_empty();
         }
         if !it.well {
             return false;
         }
         let needs = if it.leave { vec![(Need::left(it.value.as_ref()), Role::Admin)] } else if it.idle() { vec![(Need::Role(Role::Write), Role::Write)] } else { needs(it.gives()) };
         needs.into_iter().any(|(need, l)| self.once(self.ed(it.by).name, &it.key.first(), need) && (self.forced.contains(&it.id.0) || self.had(&it.author, &it.signed, l)))
+    }
+
+    /// No succession is answered from now on.
+    pub(super) fn unanswer(&mut self) {
+        self.deaf = true;
+        let of: Vec<Slot> = self.dated.values().copied().filter(|&s| self.it(s).answer()).collect();
+        of.into_iter().for_each(|s| self.set_could(s, false));
+        self.settle_could();
     }
 
     /// Reads again what could have applied where it may have moved since `begin`: parts in key order, as a part rests on
