@@ -34,7 +34,7 @@ One context thing per box, whose readers are everyone who may see the box; outpo
 - Runs, output and requests each need a default time to be kept. A run outlives its request's expiry, so a late duplicate is either still named by its run or already expired.
 
 ## Open
-- How outpost reaches osis: a client of the local daemon with its own client's thing (notes/client-port.md), or its own store.
+- How outpost reaches osis: a client of the local daemon with an actor of its own (notes/client-port.md), or its own store.
 - Who may fire what: write on the console is the only grant. Rules per sender on top, or more boxes?
 - Removing a queued request: a purge by its sender, or an edit to a withdrawn form.
 - Output: chunk size and flush interval; whether live output should also go ephemeral for low-latency tailing. Defaults for how long things are kept.

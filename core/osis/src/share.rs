@@ -264,9 +264,9 @@ impl Osis {
     /// ActorId::PUBLIC, None, ..)` makes it private again, for what is written from then on.
     ///
     /// Needs admin on `target`, or for an actor with no grant yet `may_grant` with a role of at
-    /// least `role`, and write behind the actor that has it; else `Permission`. `actors` names the actor of a thing. It has to be known here, else `UnknownActor`: one with a role on something
-    /// this node reads, as one is that joined by a link. `wait_known` waits for one on its way. To share with many, grant one
-    /// actor and give them roles on its thing.
+    /// least `role`, and write behind the actor that has it; else `Permission`. `actor` has to be known here, else
+    /// `UnknownActor`: one with a role on something this node reads, as one is that joined by a link. `wait_known` waits for
+    /// one on its way. To share with those with a role on a thing, grant that thing's actor (`actors`, `make_actor`).
     /// `Unsupported` on a client with an actor of its own.
     pub fn grant(&self, target: Tid, actor: ActorId, role: Role, opts: GrantOpts) -> Result<()> {
         if !self.has_store() {

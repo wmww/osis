@@ -5,16 +5,19 @@
 //! The data is made of **things**. A thing has an identity (a `Tid`) and any number of **aspects**,
 //! each one typed value under a name like `note:title.0`, so many apps can share one thing and each
 //! read the parts it understands. A thing references others in its values.
-//! A running osis with its own store is a **node**, and `Osis` is a handle to one. A node writes as
-//! its own thing, its **node root** (`node()`), holds roles as it, and holds what its node root
-//! reaches by strong references. A person, an organization or
-//! a shared space is a thing like any other, holding roles on others; an account (a person's
-//! identity held by a set of nodes) is an arrangement of things a library makes (osis-account).
+//! A running osis with its own store is a **node**, and `Osis` is a handle to one. A node holds what its **node root**
+//! (`node_root()`), a thing of its own, reaches by strong references.
+//!
+//! Who may do what on a thing is said by its **grants**, each a role given to an **actor** (an `ActorId`). An actor is
+//! no thing: nothing is written on it. It is whoever acts, seen by the same ID everywhere. A node is one
+//! (`node_actor()`), and so is a link. A thing can be given one (`make_actor`): whoever has a role on the thing then acts
+//! as that actor wherever it is granted something. So a team is a thing whose grants are its members, and its actor
+//! is what others see and share with. A person with several nodes is the same: an account, which a library makes
+//! (osis-account).
 //!
 //! # A first write
-//! A thing is minted with an admin, its mint admin, usually the thing it lives in: whoever reads that reads
-//! it. A thing is minted only where something holds it: a strong reference from a thing this node
-//! holds, written in the same write. Here the node root is both.
+//! A thing is minted with an admin, an actor this node acts as: here its own. A thing is minted only where something holds
+//! it, by a strong reference from a thing this node holds, written in the same write: here the node root.
 //! ```
 //! use osis::{Config, MemStore, Osis, Store, Value};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;

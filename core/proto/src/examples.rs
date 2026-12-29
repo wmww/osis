@@ -101,7 +101,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("want", Msg::Want { id: top(47), max_reply: 32_768, ids: vec![(u, vec![crate::msg::WantId { commit: osis_base::CommitId([0xc1; 32]), ends: None }, crate::msg::WantId { commit: osis_base::CommitId([0xc4; 32]), ends: Some(77) }])] }),
         ("wanted", Msg::Wanted { id: top(47), items: vec![crate::WantedItem { commit: osis_base::CommitId([0xc1; 32]), entry: Some((Fixture::blob(3), role_wrap, None)) }, crate::WantedItem { commit: osis_base::CommitId([0xc4; 32]), entry: None }] }),
         ("auth of a main session", Msg::Auth { id: 24, secret: None, session_id: [0x24; 16] }),
-        ("auth of a client's thing", Msg::Auth { id: 24, secret: Some(s32(0x25)), session_id: [0x24; 16] }),
+        ("auth of a client's actor", Msg::Auth { id: 24, secret: Some(s32(0x25)), session_id: [0x24; 16] }),
         ("call", Msg::Call { id: 25, max_reply: 16_384, method: 3, args: vec![Value::bytes(&[0x25; 24]), Value::Str("t:reg.0".into())] }),
         ("reply", Msg::Reply { id: 25, outcome: Outcome::Ok { value: Value::uint(7) } }),
         ("reply with an error", Msg::Reply { id: 25, outcome: Outcome::Err { code: crate::ApiCode::PERMISSION, detail: vec![Value::bytes(&[0x26; 24]), Value::uint(1)] } }),

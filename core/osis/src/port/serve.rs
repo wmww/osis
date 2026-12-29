@@ -585,7 +585,7 @@ fn told_on_change(first: &Value, source: Value, when: fn(&Delivery) -> bool, mut
 }
 
 /// `t`'s `ak` read as `db` reads, as a Notify of a thing filter when it reads otherwise than
-/// `last` (absent when never told: a thing the session's thing may not read tells nothing).
+/// `last` (absent when never told: a thing the session's actor may not read tells nothing).
 fn aspect_told(db: &ReadOnly, last: &mut BTreeMap<Ak, Option<Digest>>, t: Tid, ak: Ak, origin: &crate::Origin, limit: Value) -> Option<(Value, Value)> {
     let value = db.read_as().read(db, |r| r.value(t, &ak));
     let now = digest(&value);

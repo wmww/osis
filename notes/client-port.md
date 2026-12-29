@@ -25,7 +25,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **Reply allowance**: the client says how large a reply it takes, and a larger value is `TooLarge`.
 - **Subscriptions as pushes**: where a push does not fit, the watch is told `TooLarge`, or the subscription lapses and the client subscribes again. A value subscription keeps a digest of the last value, never the value.
 - **Writes** carry a nonce, numbered under the handle's lock as each is sent, so threads sharing a handle never send out of order.
-- **Commits**: a page is cut to what one reply carries. A client's thing gets only the parts it may read.
+- **Commits**: a page is cut to what one reply carries. A client's actor gets only the parts it may read.
 - **Backlinks**: a page that reads as last sent sends nothing, since what woke it may be hidden from the client.
 - **Rows that wait** (`wait_synced`, `redeem`, `wait_known`) are subscriptions, never calls: the port serves everyone and must not block.
 - **Decoder limits**: `MAX_WRITE_OPS`.

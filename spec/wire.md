@@ -44,7 +44,7 @@ Not format constants (§11). Per-message caps: §11.2.
 | `SMALL_REPLY` | 16 KiB (16 384 bytes): the smallest `max_reply` (§11.2) and the reply allowance of every kind without its own (spec/sync-streams.md §1) |
 | `WINDOW` | 16 MiB (16 777 216 bytes) a requester keeps in flight per connection (spec/sync-streams.md §1) |
 | `MAX_SUBS` | 4096 live subscriptions per connection (§11.2) |
-| `MAX_CONNS_PER_CLIENT` | 8 authenticated sessions of one client's thing (§11.2) |
+| `MAX_CONNS_PER_CLIENT` | 8 authenticated sessions of one client's actor (§11.2) |
 | `MAX_WRITE_OPS` | 1024 ops in one `write` (§11.2) |
 | `MAX_SEEK_TAGS` | ⌊(`MAX_MESSAGE` − 64) / 34⌋ tags in one Seek (§11.2; an item's encoding is 34 bytes) |
 | `MAX_FETCH_IDS` | 1024 IDs in one Fetch (blob IDs) or bodies in one Want (§11.2) |
@@ -324,7 +324,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   - A Reply whose message exceeds it is replaced by `[1, 5, max_reply]`.
   - A delivery whose Notify would exceed its Sub's is sent as `[2, source]`, and a Notify still exceeding it as `[1]`.
 - **Subscriptions**: at most `MAX_SUBS` live subscriptions per connection (Error 4 past it).
-- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as the thing its session runs as (spec/sync-transport.md §6 A client's roles). The forms of a read result, path, write op, origin and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, [behind*], ts, received]`: behind the author, who wrote as it a step in at a time (spec/actors.md §6), as far as the session may see.
+- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as the actor its session runs as (spec/sync-transport.md §6 A client's roles). The forms of a read result, path, write op, origin and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, [behind*], ts, received]`: behind the author, who wrote as it a step in at a time (spec/actors.md §6), as far as the session may see.
 
   | method | row | args -> value |
   |---|---|---|
@@ -332,9 +332,9 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 1 | get | `[tid, ak, path] -> read result` |
   | 2 | aspects | `[tid] -> [ak*]` |
   | 3 | has content | `[tid] -> bool` |
-  | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md §8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the session's thing may read |
+  | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md §8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the session's actor may read |
   | 6 | grants | `[tid] -> [[actor, role, may_grant, from_now]*]` |
-  | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |
+  | 7 | role on | `[tid] -> Opt(role)`, the session's actor's |
   | 8 | created | `[tid] -> Opt(stamp)` |
   | 9 | changed | `[tid] -> Opt(stamp)` |
   | 10 | write | `[nonce, Opt(acts_as), [ak*], [op*]] -> Opt(commit)`, `acts_as` the actor whose commit it is to be (none: whom the node chooses), at most `MAX_WRITE_OPS` ops |
@@ -348,14 +348,14 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 18 | make link | `[tid, role, kept_on, Opt(until), single_use] -> link text`, the link kept on the thing `kept_on` (spec/links.md §1); main only |
   | 19 | settle | `[] -> []`, after every Notify for changes before it |
   | 20 | now | `[] -> wall ms` |
-  | 21 | status | `[] -> [connected, [[tid, state, not_taking, [actor*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's thing only the things it may read, `connected` the connections with one of them open |
+  | 21 | status | `[] -> [connected, [[tid, state, not_taking, [actor*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's actor only the things it may read, `connected` the connections with one of them open |
     | 23 | locator | `[tid] -> link text`; main only |
-  | 25 | holds | `[thing, tid] -> bool`: `thing`'s `holds.0` holds a strong to `tid`; false for a thing the session's thing may not read |
-  | 26 | retained copies | `[] -> [tid*]`: the things retained after a revoke (spec/keys.md §13 Retain); for a client's thing those it reads |
+  | 25 | holds | `[thing, tid] -> bool`: `thing`'s `holds.0` holds a strong to `tid`; false for a thing the session's actor may not read |
+  | 26 | retained copies | `[] -> [tid*]`: the things retained after a revoke (spec/keys.md §13 Retain); for a client's actor those it reads |
   | 28 | drop retained copy | `[tid] -> []`; main only |
   | 30 | grant | `[target, actor, role, opts] -> []`, opts `[may_grant, reads]`, reads 0 as kept, 1 from now, 2 all; main only |
   | 31 | set role | `[target, actor, Opt(role), opts] -> []`, opts `[Opt(retain_copy), leave_adminless]`; main only |
-  | 32 | leave | `[actor, target, opts] -> []`, opts as row 31; a client's session only for `actor` its client's thing (else code 3) |
+  | 32 | leave | `[actor, target, opts] -> []`, opts as row 31; a client's session only for `actor` its own (else code 20) |
   | 35 | make actor | `[tid] -> actor`: gives the thing an actor; main only |
   | 37 | links | `[] -> [[link, target, role, Opt(until), single_use]*]`, link its actor L; main only |
   | 38 | end link | `[link] -> []`; main only |
@@ -369,7 +369,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 46 | rotate client secret | `[actor] -> secret`; main only |
   | 27 | wait synced | `[scope] -> []`, scope `[0]` all, `[1, tid]` a thing; waits; main only |
   | 29 | redeem | `[link text, held_from] -> tid`; waits; main only |
-  | 33 | wait known | `[tid] -> []`, once the thing can be granted a role (spec/permissions.md §2.4); waits; main only |
+  | 33 | wait known | `[actor] -> []`, once the actor can be granted a role (spec/permissions.md §2.4); waits; main only |
 
   A row that waits is a Sub with filter 5, never a Call (a Call naming one is code 11).
 

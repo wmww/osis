@@ -507,7 +507,7 @@ pub(crate) fn new_node_secret(e: &mut Engine, rng: &mut dyn osis_crypto::Rng) ->
 }
 
 impl Osis {
-    /// Creates a node: a new store, with the node's own thing (`node()`), which it writes as. Fails
+    /// Creates a node: a new store, with its actor (`node_actor()`) and its node root (`node_root()`). Fails
     /// `Storage` where the directory holds a store or a part of one, which it leaves as it is. One
     /// cut short by a crash left nothing, and is run again.
     pub fn create(store: Store, cfg: Config) -> Result<Osis> {

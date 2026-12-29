@@ -84,7 +84,7 @@ fn changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Change<Valu
     (s, rx)
 }
 
-// spec/sync-transport.md §6 (A client's roles): a thing the client's thing may not read answers every
+// spec/sync-transport.md §6 (A client's roles): a thing the client's actor may not read answers every
 // method as a thing the node does not know, writes included.
 #[test]
 fn a_hidden_thing_reads_as_unknown_through_a_thin_client() {
@@ -102,7 +102,7 @@ fn a_hidden_thing_reads_as_unknown_through_a_thin_client() {
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
 
-// spec/sync-transport.md §6 (A client's roles): a write the client's thing may not make is code 3.
+// spec/sync-transport.md §6 (A client's roles): a write the client's actor may not make is code 3.
 #[test]
 fn a_reader_writes_nothing() {
     let w = world(Some(Role::Read));
@@ -637,7 +637,7 @@ fn thing_changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Chang
 
 // notes/client-port.md §1 (Watches), spec/sync-transport.md §6 (A client's roles): a watch
 // through a thin client, of a value (`on_change`) or of a thing (`on_thing_change`), hears the
-// first value, then each change; one on a thing the client's thing may not read hears what one on a
+// first value, then each change; one on a thing the client's actor may not read hears what one on a
 // never-known thing hears: nothing when the thing changes.
 #[test]
 fn a_hidden_thing_notifies_nothing() {
@@ -687,7 +687,7 @@ fn a_hidden_thing_notifies_nothing() {
 
 // notes/client-port.md §1 (Watches), spec/sync-transport.md §6 (A client's roles):
 // `on_grants_change` through a thin client hears the grants, then each change; one on a thing
-// the client's thing may not read hears what one on a never-known thing hears: the empty grants, once.
+// the client's actor may not read hears what one on a never-known thing hears: the empty grants, once.
 #[test]
 fn a_grants_watch_through_a_thin_client() {
     let w = world(Some(Role::Read));
@@ -948,7 +948,7 @@ fn a_main_session_makes_the_nodes_calls() {
     assert_eq!(cl.locator(t).unwrap(), a.locator(t).unwrap());
 }
 
-// spec/sync-transport.md §6 (A client's roles), notes/client-port.md §3: a client's thing's backlinks
+// spec/sync-transport.md §6 (A client's roles), notes/client-port.md §3: a client's actor's backlinks
 // list only sources it may read, whoever may read the target.
 #[test]
 fn a_clients_backlinks_list_what_it_reads() {

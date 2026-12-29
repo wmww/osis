@@ -257,7 +257,7 @@ fn other_auths_and_calls_before_auth_are_refused() {
     assert!(ok_reply(&r[0]) && refused(&r[1]), "{r:?}");
 }
 
-// spec/sync-transport.md §6 (A client's roles): a thing the client's thing may not read answers as a
+// spec/sync-transport.md §6 (A client's roles): a thing the client's actor may not read answers as a
 // thing the node does not know (a GET of an unknown tid reads absent); an unknown method is
 // `[1, 11, text]`.
 #[test]
@@ -379,7 +379,7 @@ fn a_redeem_returns_once_joined() {
     assert_eq!(b.role_on(t).unwrap(), Some(Role::Write));
 }
 
-// spec/permissions.md §1.2, §2 (the public), spec/wire.md §10 (locator): a grant to the public lets every party read: a client's thing of the node
+// spec/permissions.md §1.2, §2 (the public), spec/wire.md §10 (locator): a grant to the public lets every party read: a client's actor of the node
 // granted nothing, and a stranger node by a locator, which a private thing has none of. The
 // public holds read at most, and revoking its grant makes the thing private again.
 #[test]

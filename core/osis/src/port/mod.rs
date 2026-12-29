@@ -47,10 +47,10 @@ pub mod method {
     pub const SETTLE: u64 = 19;
     /// `[] -> wall ms`
     pub const NOW: u64 = 20;
-    /// `[] -> [connected, [[tid, state, not_taking, [stranded_by tid*]]*]]`: for a client's actor, the things
+    /// `[] -> [connected, [[tid, state, not_taking, [stranded_by actor*]]*]]`: for a client's actor, the things
     /// it may read and the connections with one of them open.
     pub const STATUS: u64 = 21;
-    /// `[tid] -> [tid*]` (`actors`)
+    /// `[tid] -> [actor*]` (`actors`)
     pub const ACTORS: u64 = 22;
 
     /// `[address, query] -> page` (`writes`, `fired`, `versions`): at most what fits the Call's
@@ -76,13 +76,13 @@ pub mod method {
     pub const SET_ROLE: u64 = 31;
     /// `[actor, target, opts] -> []` (`leave`)
     pub const LEAVE: u64 = 32;
-    /// `[tid] -> tid` (`make_actor`)
+    /// `[tid] -> actor` (`make_actor`)
     pub const MAKE_ACTOR: u64 = 35;
     /// `[tid] -> []` (`destroy`)
     pub const DESTROY: u64 = 36;
     /// `[] -> [link info*]` (`links`)
     pub const LINKS: u64 = 37;
-    /// `[link id] -> []` (`end_link`)
+    /// `[actor] -> []` (`end_link`)
     pub const END_LINK: u64 = 38;
     /// `[[tid*]] -> []` (`publish_dial_on`)
     pub const PUBLISH_DIAL_ON: u64 = 39;

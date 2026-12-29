@@ -85,7 +85,7 @@ fn rejections() {
         ("fetch", &[3], list(&[of(1, 7), of(2, 7)]), Error::Malformed("fetch: a blob ID twice")),
         ("want", &[3], list(&[asks(1), asks(1)]), Error::Malformed("want: a body twice under one unit")),
         ("fetch reply", &[2, 0, 1], list(&[list(&[bytes(10), bytes(56), none.clone()])]), BLOB("wrap length")),
-        ("auth of a client's thing", &[2], list(&[bytes(31)]), Error::Malformed("client secret")),
+        ("auth of a client's actor", &[2], list(&[bytes(31)]), Error::Malformed("client secret")),
         ("call", &[4], list(std::slice::from_ref(&deep)), Error::Malformed("value too deep")),
         ("sub", &[3], deep.clone(), Error::Malformed("value too deep")),
         ("reply", &[2, 0], int(2), Error::Malformed("reply outcome")),

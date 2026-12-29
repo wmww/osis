@@ -149,7 +149,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Entry**: a blob held under a unit in a node's store; to **log** one is to write it there (spec/sync.md §1).
 - **Known**: the entries a node knows a source holds, each a **row** (spec/sync-judgement.md §4).
 - **Joiner**, **redeem**: who takes up a link, and how (spec/links.md §2, §3). **Locator**: a link holding no secret (spec/links.md §5).
-- **Main session**, **client session**: a session acting as the node, and one acting as the actor of a client's thing by a bearer secret (spec/sync-transport.md §6).
+- **Main session**, **client session**: a session acting as the node, and one acting as a client's actor by a bearer secret (spec/sync-transport.md §6).
 - **Must-hold**, **may-hold**, **must-not-hold**: a node's judgement of each body at a unit (spec/sync-judgement.md §3).
 - **Node closure**: what a node holds, reached from its **node root** by strongs (spec/sync-set.md §1, §2). **Release**: dropping a thing that left it (spec/sync-set.md §3).
 - **Node log**, **cursor**, **incarnation**: a store's one sequence of entry events, a sealed position in it, and its run since a store start (spec/sync-streams.md §3).
