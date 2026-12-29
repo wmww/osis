@@ -1310,13 +1310,13 @@ pub(super) fn takes_acts(p: &Parts, x: Slot) -> Act {
     if p.it(x).leave { giving(x) } else { taking(x) }
 }
 
-/// The act by which earlier part `it` (`x`) ends what its grant gave, for what needs `need` (spec/validity.md §1.4): what needs may-grant a
-/// self-revoke ends only where the grant gave admin, and what its list names, or has the same list, it does not.
+/// The act by which earlier part `it` (`x`) ends what its grant gave, for what needs `need` (spec/validity.md §1.4): what needs may-grant, and
+/// another self-revoke, a self-revoke ends only where the grant gave admin, and what its list names, or has the same list, it does not.
 fn ends(it: &Item, x: Slot, need: Need, who: Who<'_>) -> Option<Act> {
     if !it.takes() || it.leave && (who.commit.is_some_and(|c| it.names(c)) || who.leaves.is_some_and(|l| it.list.as_ref() == Some(l))) {
         return None;
     }
-    Some(if it.leave && matches!(need, Need::Flag(_)) { giving(x) } else { taking(x) })
+    Some(if it.leave && (who.leaves.is_some() || matches!(need, Need::Flag(_))) { giving(x) } else { taking(x) })
 }
 
 /// What is said of what `x` asks for, as `Auth::holds` asks it.

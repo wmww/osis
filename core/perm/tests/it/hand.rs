@@ -492,7 +492,6 @@ fn a_lowering_elsewhere_keeps_no_cover() {
 // spec/validity.md §2.4 Own cover, §1.4: Zed, a writer of T that has left it, naming all it did (or was revoked), signs a second leave dated before that,
 // and a snapshot of T dated before this one, its own cover. What it so carries counts at nobody who had the first leave
 #[test]
-#[ignore = "waits for a rule: a leave dated back undoes who left as a writer (spec/validity.md §1.4)"]
 fn who_is_gone_brings_in_no_own_cover() {
     let mut out = vec![];
     for left in [false, true] {
@@ -554,7 +553,6 @@ fn a_writers_word_makes_nobody_elses_text_an_actors() {
 // spec/validity.md §1.4: Zed, who may let others write T, lets Ben in and leaves. A second leave of its own, dated before that and naming a new text,
 // brings that in nowhere: both stand, and a text counts where each names it. Nobody is asked, and Ben stays
 #[test]
-#[ignore = "waits for a rule: a leave dated back undoes who left as a writer (spec/validity.md §1.4)"]
 fn a_second_leave_dated_back_revives_nobody() {
     let may = |c: Commit, to: u32| Commit { parts: vec![Part { on: tid(T), kind: PartKind::Grant(GrantWrite { actor: act(to), value: Some(Grant { role: Role::Write, may_grant: true, floor: None }), list: None }) }], ..c };
     let first = [may(by(3, ANN, 10, 3, 3), ZED), grant(by(4, ZED, 30, 4, 4), T, BEN, Some(Role::Write), None), text(by(5, ZED, 30, 5, 5)), grant(by(6, ZED, 30, 10, 10), T, ZED, None, Some(&[4, 5]))];

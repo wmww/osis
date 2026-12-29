@@ -11,7 +11,7 @@ pub(crate) mod node;
 pub(crate) mod vouches;
 
 pub use grants::{Lowering, Revoke};
-pub use links::{HeldLink, LINK_SEED, LinkSpec};
+pub use links::{Ending, HeldLink, LINK_SEED, LinkSpec};
 
 use crate::Mutation;
 use crate::engine::{Engine, Tx};

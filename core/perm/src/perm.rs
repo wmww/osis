@@ -864,6 +864,18 @@ impl<S: Store + Clone> Perm<S> {
         self.look().unanswered(&(*actor, *target))
     }
 
+    /// Whether who had (actor, target) by a grant with may-grant left, may let nobody in now, and no lowering by an admin came after: what
+    /// it signs as from before its leave stands until one does (spec/permissions.md §2.5).
+    pub fn left_open(&self, actor: &ActorId, target: &Tid) -> bool {
+        self.unanswered(actor, target) && !self.values(actor, target, None, Side::Own).iter().any(Grant::lets_grant) && self.history(actor, target).iter().any(|(_, v)| v.iter().any(|g| g.may_grant))
+    }
+
+    /// Whom `left_open` says that of on `t`.
+    pub fn all_left_open(&self, t: &Tid) -> Vec<ActorId> {
+        let of = self.parts.on_thing.of(t).iter().map(|&e| self.parts.ed(e).name.0);
+        of.filter(|a| self.left_open(a, t)).collect()
+    }
+
     /// The held deltas whose verdict `ch` may have moved (`Changed`).
     pub fn reached(&self, ch: &Changed) -> BTreeSet<WriteId> {
         self.facts.reached(ch)

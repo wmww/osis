@@ -7,6 +7,7 @@ use crate::common::*;
 use osis_base::{Role, Time};
 use osis_blob::ShareLink;
 use osis_engine::Error;
+use osis_engine::flows::Ending;
 use osis_engine::flows::LinkSpec;
 use osis_engine::sync::Unit;
 
@@ -86,10 +87,10 @@ impl World {
     fn due(&mut self, i: usize) -> bool {
         let (l, t) = (self.who("L"), self.is("t"));
         let e = &mut self.nodes[i].engine;
-        assert_ne!(e.link_end_due(&l).unwrap(), Some(true), "before a pass");
+        assert_ne!(e.end_due(&Ending::Link(l)).unwrap(), Some(true), "before a pass");
         let p = e.begin_pass();
         e.note_complete_pass(&Unit::Thing(t), p).unwrap();
-        e.link_end_due(&l).unwrap() == Some(true)
+        e.end_due(&Ending::Link(l)).unwrap() == Some(true)
     }
 
     fn told(&mut self, i: usize) -> Vec<String> {
@@ -165,7 +166,7 @@ fn a_join_outlives_its_link_and_its_granters_keys() {
     w.joins(2, &link).unwrap();
     w.tell();
     let l = w.who("L");
-    assert_eq!(w.nodes[1].engine.link_end_due(&l).unwrap(), None, "not before it ended");
+    assert_eq!(w.nodes[1].engine.end_due(&Ending::Link(l)).unwrap(), None, "not before it ended");
     // node 3's clock stands still
     (0..3).for_each(|i| w.nodes[i].clock.advance(6 * HOUR));
     w.nodes.iter_mut().for_each(|p| p.tick().unwrap());
@@ -305,7 +306,7 @@ fn a_link_ended_by_one_without_its_seed() {
         assert_eq!((w.joined(i, 2), w.joined(i, 3)), (Some(Admin), None), "node {i}");
     }
     assert!((0..4).all(|i| !w.nodes[i].engine.redeemable(&link)));
-    assert_eq!(w.nodes[0].engine.link_end_due(&l).unwrap(), None);
+    assert_eq!(w.nodes[0].engine.end_due(&Ending::Link(l)).unwrap(), None);
     w.writes(2, "t", "after").unwrap();
     w.tell();
     assert_ne!(w.reads(3, "t").as_deref(), Some("after"));

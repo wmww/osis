@@ -76,7 +76,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<ActorId>, target: Ti
         return Err(Error::UnknownActor(actor));
     }
     // by the actor's own grant it would take nothing, and so apply nowhere (spec/validity.md §1.3)
-    if held == Some(perm_grant(&grant)) {
+    if held == Some(perm_grant(&grant)) && list.is_none() {
         return Ok(Done::default());
     }
     let mut m = Mutation::new();

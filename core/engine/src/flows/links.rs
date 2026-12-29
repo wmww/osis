@@ -158,12 +158,21 @@ impl Engine {
     /// (`link_adders`), with this node's list. Its seed goes with it, where this node has it (`let_seeds_go`).
     pub fn end_link(&mut self, l: &ActorId) -> Result<Done> {
         let (target, adders) = self.link_adders(l)?.ok_or(Error::Misuse("no link whose seed is held here"))?;
+        if adders.is_empty() {
+            let keeps = self.keeps(l)?;
+            return self.run(|tx| let_seeds_go(tx, &keeps)).map(|()| Done::default());
+        }
         self.end_with(l, target, Lowering { actor: *l, new: None, retain: Some(false) }, adders)
+    }
+
+    /// The things that keep the seed of link `l` here.
+    fn keeps(&mut self, l: &ActorId) -> Result<Vec<Tid>> {
+        Ok(self.held_links()?.iter().filter(|h| h.l == *l).map(|h| h.keep).collect())
     }
 
     /// The revoke `d` from `target`, with `adders` in the same commit.
     fn end_with(&mut self, l: &ActorId, target: Tid, d: Lowering, mut adders: BTreeSet<ActorId>) -> Result<Done> {
-        let keeps: Vec<Tid> = self.held_links()?.iter().filter(|h| h.l == *l).map(|h| h.keep).collect();
+        let keeps = self.keeps(l)?;
         adders.remove(&d.actor);
         // a stranger may have granted this node itself
         let own = self.core.node_actors();
@@ -217,22 +226,38 @@ impl Engine {
         Ok(Arc::new(out))
     }
 
-    /// Whether this node is to end link `l` (spec/links.md §4; sync's `Life` does, `end_link`), none where not: it holds the link's seed
-    /// and admin on the target, and the link still works (`link_adders`), its end date come or its own grant given up. True once a
-    /// complete pass of each unit of the target read here began after this node first judged it so (noted here, which has
-    /// `pass_wanted` ask for one; spec/sync-status.md §1), so the list covers the joins that reached the target's sources while the
-    /// link worked. Idempotent across nodes: any one's revoke ends it.
-    pub fn link_end_due(&mut self, l: &ActorId) -> Result<Option<bool>> {
+    /// Whether this node is to make `e` now, none where not. True once a complete pass of each unit of the thing read here began after this
+    /// node first judged it so (noted here, which has `pass_wanted` ask for one; spec/sync-status.md §1), so the list covers the grants that
+    /// reached the thing's sources before. Idempotent across nodes: any one's lowering ends it.
+    pub fn end_due(&mut self, e: &Ending) -> Result<Option<bool>> {
         // a writer step (it notes the cause it judged), judged at now
         if !osis_base::memo::computing() {
             self.step_to_now();
         }
-        let Some((target, adders)) = self.link_adders(l)? else { return Ok(None) };
-        let links = self.held_links()?;
-        let over = |h: &HeldLink| h.until.is_some_and(|t| self.reached(t)) || self.core.perm().on(&target).unanswered(l, &target);
-        let due = !adders.is_empty() && links.iter().any(|h| h.l == *l && over(h)) && self.core.node_role(&target) == Some(Role::Admin);
-        let since = self.end_from(target, *l, due)?;
+        let (target, actor, due) = match e {
+            Ending::Link(l) => {
+                let Some(target) = self.held_links()?.iter().find(|h| h.l == *l).map(|h| h.target) else { return Ok(None) };
+                let links = self.held_links()?;
+                // (its own grant given up, or closed since by an admin that has not its seed)
+                let over = |h: &HeldLink| h.until.is_some_and(|t| self.reached(t)) || self.grant_gone(&target, *l);
+                (target, *l, links.iter().any(|h| h.l == *l && over(h)))
+            }
+            Ending::Left(t, a) => (*t, *a, self.core.perm().on(t).left_open(a, t) && !self.held_links()?.iter().any(|h| h.l == *a && h.target == *t)),
+        };
+        let due = due && self.core.node_role(&target) == Some(Role::Admin);
+        let since = self.end_from(target, actor, due)?;
         Ok(due.then(|| self.core.thing_passed_after(&target, since)))
+    }
+
+    /// Makes it: a link's end, or for one who left a lowering by this node, with its list, that leaves what the grant gives now.
+    pub fn end(&mut self, e: &Ending) -> Result<Done> {
+        match e {
+            Ending::Link(l) => self.end_link(l),
+            Ending::Left(t, a) => match self.core.grant_now(t, a) {
+                None => self.lower(t, &Lowering { actor: *a, new: None, retain: Some(false) }),
+                Some(g) => self.grant(t, *a, &Grant { role: g.role, may_grant: false, floor: g.floor }),
+            },
+        }
     }
 
     /// Revokes one joiner of a link and ends the link (spec/links.md §4): the joiner, which may still hold the seed, goes with everyone
@@ -241,6 +266,15 @@ impl Engine {
         let (target, adders) = self.link_adders(l)?.ok_or(Error::Misuse("no link whose seed is held here"))?;
         self.end_with(l, target, Lowering { actor: joiner, new: None, retain }, adders)
     }
+}
+
+/// What a node that is an admin of a thing ends there unasked (`Engine::end_due`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Ending {
+    /// The link of this actor, whose seed is held here (spec/links.md §4).
+    Link(ActorId),
+    /// What an actor that left a thing may still let others in by (spec/permissions.md §2.5).
+    Left(Tid, ActorId),
 }
 
 fn link_actor(link: &ShareLink) -> ActorId {

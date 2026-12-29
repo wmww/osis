@@ -48,13 +48,16 @@ pub(crate) struct Duties {
     owed: Option<Verdicts<Tid, Owed>>,
     /// Per actor held, the set this node is to hand over and to which (`State::hands_over`); none before the first reading.
     handing: Option<Verdicts<ActorId, Option<Handing>>>,
+    /// Per thing held read, whose may-grant this node is to close there (`State::to_close`), and all of them; none before the first reading.
+    closing: Option<Verdicts<Tid, Vec<ActorId>>>,
+    closes: BTreeMap<Tid, Vec<ActorId>>,
     /// The successions of which opening what they tell faulted: tried again at an open.
     pub(super) told_aside: BTreeSet<SuccessionId>,
 }
 
 impl Default for Duties {
     fn default() -> Duties {
-        Duties { opens: Duties::opens(), keyed: None, owed: None, handing: None, told_aside: BTreeSet::new() }
+        Duties { opens: Duties::opens(), keyed: None, owed: None, handing: None, closing: None, closes: BTreeMap::new(), told_aside: BTreeSet::new() }
     }
 }
 
@@ -103,6 +106,14 @@ impl State {
             true => Owed { replace: owed.replace && self.complete_pass(t), ..owed },
             false => Owed { add: seals, seeds, ..Owed::default() },
         }
+    }
+
+    /// Whose may-grant this node, an admin of `t`, is to close there, but its own.
+    fn to_close(&self, t: &Tid) -> Vec<ActorId> {
+        if self.usable(t, self.node_role(t)) != Some(Role::Admin) {
+            return vec![];
+        }
+        self.perm().on(t).all_left_open(t)
     }
 
     /// Whether this node is to name `t`'s actors again: an admin's to write.
@@ -598,6 +609,26 @@ pub(crate) fn may_be_due(core: &crate::engine::Core) -> bool {
 }
 
 impl Engine {
+    /// The grants whose holder left and that this node, an admin there, is to close once it heard all there is (spec/permissions.md §2.5).
+    pub fn left_open(&mut self) -> Result<Vec<(Tid, ActorId)>> {
+        if self.core.duties.closing.as_ref().is_none_or(Verdicts::may_be_due) {
+            self.run(|tx| {
+                if tx.core.duties.closing.is_none() {
+                    let read = tx.core.ix.closure.read_set();
+                    tx.core.duties.closing = Some(Verdicts::new("grants: to close", STRATUM, read.feed(), read.removals()).with(read.iter().copied()));
+                }
+                let due = crate::engine::tables::judged(tx, |c| &mut c.duties.closing, |tx, t| tx.core.ix.closure.reads_now(t), |tx, t| tx.core.st.to_close(t), |tx, t, v| tx.core.duties.closes.get(t).map_or(v.is_empty(), |had| had == v));
+                for (t, v) in due {
+                    if v.is_empty() { tx.core.duties.closes.remove(&t) } else { tx.core.duties.closes.insert(t, v) };
+                }
+                let gone: Vec<Tid> = tx.core.duties.closes.keys().filter(|t| !tx.core.ix.closure.reads_now(t)).copied().collect();
+                gone.iter().for_each(|t| drop(tx.core.duties.closes.remove(t)));
+                Ok(())
+            })?;
+        }
+        Ok(self.core.duties.closes.iter().flat_map(|(t, v)| v.iter().map(|a| (*t, *a))).collect())
+    }
+
     /// Gives `a` an actor of its own (`make_actor`): whom to grant what is meant for those with a role on `a`.
     pub fn make_actor(&mut self, a: &Tid) -> Result<(ActorId, Done)> {
         let a = *a;
