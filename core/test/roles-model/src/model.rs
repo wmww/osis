@@ -571,7 +571,7 @@ impl Build<'_> {
                     }
                 }
                 // (one that was no admin leaves nobody without what it gave)
-                let gave = of.is_none() && x.1.is_some_and(|p| w.gives((x.0, p)));
+                let gave = matches!(need, Need::Flag(_));
                 let by = |a: bool| if a { Node::Ends(r.0, r.1, class_role(&of)) } else { Node::Takes(r.0, r.1) };
                 if w.key(r.0) < key {
                     if !list && !need.met(val(r)) {

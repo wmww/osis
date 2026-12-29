@@ -102,7 +102,7 @@ After each batch, and before it replaces any keys, a node writes on T, at once, 
 - the node counts c, and received it before S, and by the `ts` of S or where, read with nothing trusted (spec/validity.md §5.3), S surely takes none of it by its date. So it says nothing for what it counts by its side of a fork alone; or
 - it wrote c itself, or is behind F and who wrote c is in (§6), whenever that came; but not where c is signed only with keys of an end that the node does not come to.
 
-Commits that it has the same to say of go in one vouch. It speaks as an actor whose word answers, where it has one. An admin of T that has a word for none of the hidden role commits S asks about there answers S by a vouch that names nothing, where nobody has for admin.
+Commits that it has the same to say of go in one vouch. It speaks as an actor whose word answers, where it has one. An admin of T that has a word for none of the hidden role commits S asks about there answers S by a vouch that names nothing, where nobody has for admin and this would.
 
 ## 6. Who wrote it
 - **Behind an actor F** are those with a role on the thing whose actor F is (§7).

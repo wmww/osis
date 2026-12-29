@@ -8,7 +8,7 @@ Independent of any osis crate and written from spec/actors.md, spec/validity.md 
 - `worlds.rs`: random worlds of anybody's commits at any date.
 - `tests/dated.rs`: what a succession takes by its date (spec/actors.md §4.2): one revoked who replaces its own keys, and an honest succession beside what the old keys made up, of an actor that may only add others too; and what whoever has a link's text does to others as the link. Taking out the act of the date fails the first in a third of the worlds.
 - `tests/public.rs`: what strangers do to a thing by each role of the public, and what a revoke leaves of it (notes/actors.md, The public).
-- **Under study** (notes/studies/succession-rules.md), all off in the oracle: `Rules` in `model.rs`, `World::puts` and `World::to`. `tests/names.rs`: which sets of keys a node goes by. `tests/dated.rs`, `study`: leaves, links. `tests/settle.rs`: people behind actors, honest, and beside somebody who makes things up.
+- `tests/names.rs`: which sets of keys a node goes by. `tests/attack.rs`: small stories by hand, each rule beside its absence (`Off`). `tests/settle.rs`, by hand: people behind actors, honest, and beside somebody who makes things up. Why the rules are so: notes/studies/succession-rules.md.
 
 ## Not modelled
 - Snapshots and copies, limits, clocks ahead, the bytes of anything.

@@ -337,6 +337,8 @@ impl Net {
                         let after = Model::new(&w, &v);
                         let next: Vec<Id> = against.iter().copied().filter(|&s| self.w.on(s).is_none()).collect();
                         let alone = !next.iter().all(|&s| after.answered(s, x, l));
+                        // (one that names nothing is said only to answer)
+                        if names.is_empty() && alone { continue }
                         tried.push((alone, way.clone(), names));
                     }
                     tried.sort_by_key(|t| t.0);
@@ -640,7 +642,7 @@ fn many(name: &str, n: u64, f: impl Fn(u64, &mut Tally) + Sync) -> Tally {
 }
 
 #[test]
-#[ignore = "study"]
+#[ignore = "by hand: a search"]
 fn honest_people_come_to_one_reading() {
     let n = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(500);
     let only = std::env::var("ONLY").ok();
@@ -778,7 +780,7 @@ fn hostile(seed: u64, how: How, t: &mut Tally) {
 }
 
 #[test]
-#[ignore = "study"]
+#[ignore = "by hand: a search"]
 fn made_up_things_move_nobody() {
     let n = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(500);
     let only = std::env::var("ONLY").ok();
