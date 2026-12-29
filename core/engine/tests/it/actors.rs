@@ -885,3 +885,60 @@ fn an_actor_that_nothing_names_leaves_no_seeds() {
     w.sync(0);
     assert_eq!(kept(&w), (1, 0));
 }
+
+// §7 Told: the revoker reaches one outsider alone and is lost. Whoever is left behind F gets the new seeds and why they were made from
+// that outsider, and goes on as F by the one succession; whoever was revoked gets nothing by them
+#[test]
+fn what_a_lost_revoker_told_an_outsider_reaches_those_left() {
+    let mut w = World::new(5);
+    w.make(0, "A", "#0", &[1, 3]);
+    ["#1", "#3"].into_iter().for_each(|n| w.grants(0, "A", n, Admin));
+    w.actor(0, "F", "A");
+    w.make(2, "T", "#2", &[0, 1, 3]);
+    w.tell();
+    w.grants(2, "T", "F", Write);
+    w.tell();
+    w.away = [1, 3, 4].into();
+    w.revokes(0, "A", "#1").unwrap();
+    w.sync(2);
+    let told = w.told_of(2, "F");
+    assert_eq!(told.len(), 1);
+    // node 0 is gone for good
+    w.away = [0, 1, 4].into();
+    w.tell();
+    let (a, one) = (w.is("A"), w.who("#1"));
+    assert_eq!(w.nodes[3].engine.core.role_now(&one, &a), None, "it was told the revoke");
+    let c = w.writes(3, "T", "by who is left").unwrap();
+    w.tell();
+    w.all_read("T", &[2, 3], "by who is left");
+    for i in [2, 3] {
+        assert_eq!((successions(&mut w, i, "F"), w.nodes[i].engine.forks_held().len()), (1, 0), "node {i}");
+    }
+    w.away = [0, 4].into();
+    w.tell();
+    assert!(!w.opens(1, &c));
+    w.shut();
+}
+
+// §7 Told: an outsider holds it while its set is current on some line, so of a fork each side's, and no more with every succession
+#[test]
+fn what_a_succession_tells_goes_once_its_set_is_replaced() {
+    let mut w = forked();
+    let lines: BTreeSet<_> = w.successions(2, "F").iter().map(|s| s.id()).collect();
+    assert_eq!((lines.len(), w.told_of(2, "F")), (2, lines.clone()), "a fork: each line's");
+    w.away = [3, 4].into();
+    w.tell();
+    for n in 0..4 {
+        w.grants(0, "A", "#3", Read);
+        w.tell();
+        w.revokes(0, "A", "#3").unwrap();
+        w.tell();
+        let last = w.successions(2, "F").last().unwrap().id();
+        for i in 0..3 {
+            assert_eq!(w.told_of(i, "F"), [last].into(), "node {i}, after {n} more");
+        }
+        let rows = w.nodes[2].engine.local_census().unwrap();
+        assert_eq!(rows["tb/"].0, 1, "{rows:?}");
+    }
+    assert!(successions(&mut w, 2, "F") > lines.len() + 3);
+}
