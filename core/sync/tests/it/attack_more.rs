@@ -382,7 +382,7 @@ fn a_rival_of_replaced_keys_pushes_nobody_out() {
         for _ in 0..6 {
             let k = osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::random(&mut rng));
             let gives = osis_base::Gives::Whole(osis_base::LevelKeys::one(k.key().clone()));
-            let s = osis_commit::SignedSuccession::make(&x.old, [of], gives, ts, None, &mut rng).unwrap().0;
+            let s = osis_commit::SignedSuccession::make(&x.old, [of], [], gives, ts, None, &mut rng).unwrap().0;
             x.w.write(1, |e| e.learn_records(vec![osis_commit::Record::Succession(std::sync::Arc::new(s))])).unwrap();
             x.w.run();
             x.junk(&osis_crypto::ActingKeys::new(x.f, [k]).unwrap(), 3);

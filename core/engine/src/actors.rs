@@ -110,11 +110,11 @@ impl State {
         let sets = actors.stands(f);
         let came = |s: &SuccessionId| self.ix.successions.get(s).map_or(0, |h| h.received);
         let names = |s: &SuccessionId| self.ix.successions.get(s).map_or(&[][..], |h| &h.signed.body.names);
-        let lower: BTreeSet<SuccessionId> = sets.iter().filter(|x| x.1.admin.is_none()).map(|x| x.0).collect();
+        let lower: BTreeSet<SuccessionId> = sets.iter().filter(|x| actors.is_lower(&x.0)).map(|x| x.0).collect();
         // the whole set each is of, and the lower ones of each
         let (mut whole, mut lows) = (BTreeMap::new(), BTreeMap::<SuccessionId, Vec<SuccessionId>>::new());
         for (s, ..) in &sets {
-            let of = names(s).first().filter(|_| lower.contains(s)).and_then(|n| whole.get(n)).copied().unwrap_or(*s);
+            let of = actors.whole(f, s).unwrap_or(*s);
             whole.insert(*s, of);
             lows.entry(of).or_default().push(*s);
         }
@@ -133,12 +133,20 @@ impl State {
             let side = of.filter_map(|of| sides.get(&of).copied()).min().unwrap_or(KeySide { received: came(s), by: *s });
             sides.insert(*s, side);
         }
-        // what every current set came of
+        // what was handed over to each
+        let mut handed = BTreeMap::<SuccessionId, Vec<SuccessionId>>::new();
+        for (s, h) in self.successions(f).filter(|x| actors.counts(&x.0)) {
+            if let osis_base::Gives::To(to) = &h.signed.body.gives {
+                handed.entry(*to).or_default().extend(names(&s).iter().filter_map(|n| whole.get(n)).flat_map(|w| lows.get(w).into_iter().flatten()));
+            }
+        }
+        // what every end came of, or was handed
         let mut all: Option<BTreeSet<SuccessionId>> = None;
-        for (end, _) in actors.ends(f, Role::Write) {
+        for (end, _) in actors.ends(f, true) {
             let (mut past, mut todo) = (BTreeSet::new(), vec![end]);
             while let Some(s) = todo.pop() {
                 if past.insert(s) {
+                    todo.extend(handed.get(&s).into_iter().flatten());
                     todo.extend(replaces(&s).into_iter().flat_map(|of| if lower.contains(&s) { vec![of] } else { lows.get(&of).cloned().unwrap_or_default() }));
                 }
             }
@@ -226,7 +234,7 @@ impl State {
         match r {
             Record::Succession(s) => {
                 let f = s.actor();
-                let unheld = s.body.names.iter().find(|n| **n != SuccessionId::first(&f) && !self.ix.successions.contains_key(n));
+                let unheld = names(s).find(|n| **n != SuccessionId::first(&f) && !self.ix.successions.contains_key(n));
                 match unheld {
                     _ if self.actor(&f).is_none() => Some(Lack::Key(f)),
                     Some(n) => Some(Lack::Set(*n)),
@@ -357,7 +365,7 @@ pub(crate) fn table(st: &State) -> Table {
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let judge = |tx: &mut Tx<'_>, f: &ActorId| {
         let st = &tx.core.st;
-        let spent = st.successions(f).map(|s| s.0).filter(|s| st.ix.tolds.contains_key(s) && !st.is_end(s)).collect();
+        let spent = st.successions(f).map(|s| s.0).filter(|s| st.ix.tolds.contains_key(s) && !st.is_in_use(s)).collect();
         (!st.syncs_keys(f) && st.ix.held.named_on(*f).next().is_none() && st.flights.none(), spent)
     };
     let due = crate::engine::tables::judged(tx, |c| &mut c.tables.actors, |tx, f| tx.core.actor(f).is_some(), judge, |_, _, v| !v.0 && v.1.is_empty());

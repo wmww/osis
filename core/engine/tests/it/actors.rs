@@ -514,11 +514,7 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     w.away = [3].into();
     w.tell();
     assert_eq!(successions(&mut w, 2, "F"), 2, "the admin's");
-<<<<<<< HEAD
-    // §2 Takes in: it names the first set and the writer's, and whoever is handed it alone takes it once that came
-=======
-    // §8 What: it names the end alone, the writer's, and whoever is handed it alone waits for that
->>>>>>> 724d6c43df (The engine on the simpler rules, but for a fork's two sides and handing over; model: an admin makes whole sets, who is left out by any key)
+    // §8 What: it names the end alone, the writer's, and whoever is handed it alone takes it once that came
     let f = w.who("F");
     let all = w.successions(0, "F");
     let first = osis_base::SuccessionId::first(&f);

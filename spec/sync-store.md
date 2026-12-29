@@ -66,7 +66,7 @@ A node keeps one store of ciphertext for all its units. Per unit it holds:
 
 **Sides**: while an actor's keys are forked, the entries they stamped share a unit's room by the side they are on.
 - An entry, and the tombstone it leaves, counts to the first of its stamp's keys that is current as the store takes it, for as long as it is held.
-- A key is on **no side** where each current set of its actor, on whatever line, came of a set that has it. So without a fork none is on one, and once one succession replaced what all lines gave none is again. A line that ends by itself takes nothing off its side.
+- A key is on **no side** where each end of its actor's keys (spec/actors.md §3.1) came of a set that has it, put out or not, or had such a one handed over to it or to what it came of. So without a fork none is on one, and once one succession replaced what all lines gave none is again. A line that ends by itself takes nothing off its side.
 - Else its side is that of the set that has it: where that set's succession was the first here to replace a set, the side of the set it replaced, else one of its own, which comes in order as that succession came here. The first set's side comes first. Of several the first counts.
 - An entry by an actor whom one of a side gave its write is on the later of that side and its own.
 - Where an entry finds no room within its unit's caps, the entries of sides give way, those of no side never. What no side has takes all that sides have. Each side, in order, is let half of the room that is left it, and what those after it do not use. The first past that gives way, its oldest first, with no tombstone, tombstones with them. An entry that would take its own side past that is refused.
