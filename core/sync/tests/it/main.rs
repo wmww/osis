@@ -34,6 +34,7 @@ mod deletes;
 mod writer_deletes;
 mod again;
 mod attack;
+mod attack_fourth;
 mod attack_more;
 mod bare;
 mod bent;

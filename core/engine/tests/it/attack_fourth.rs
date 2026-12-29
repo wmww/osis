@@ -78,3 +78,38 @@ fn a_word_said_ahead_lets_nobody_back_in() {
         }
     }
 }
+
+/// Node 1, Mallory, has `role` on A and is still in. It says on A that each current key of F's of level `level` is sealed to a stranger, three times,
+/// each time of the keys then current. How many successions of F node 2 holds after each.
+fn churns(role: Role, level: Role) -> Vec<usize> {
+    use osis_schema::core_types as ct;
+    let mut w = account(role, Write);
+    let (a, f) = (w.is("A"), w.who("F"));
+    let mut m = Forger::of(&w, 1);
+    let by = m.first(w.who("#1"), Admin).unwrap();
+    (0u64..3).map(|n| {
+        let k = w.nodes[0].engine.core.perm().keys(&f).actors().ends(&f, false)[0].1;
+        let key = match level {
+            Admin => k.admin.unwrap(),
+            Write => k.write,
+            _ => k.read,
+        };
+        let to = w.who("#2");
+        let at = w.nodes[2].engine.identity().key().id();
+        let said = ct::Seeds { seals: [(ct::SeedId { of: f, key, to }, ct::SeedSeal { keys: [at].into(), sealed: osis_base::Value::bytes(&[0; 32]) })].into(), earlier: Default::default() };
+        let (id, k) = w.ear.hiding(w.nodes[1].engine.identity().key(), &a).pop().unwrap();
+        let sealed = osis_crypto::seal_hidden(&a, "seeds.0", &id, &k, &osis_schema::Codec::to_value(&said).to_bytes(), &mut osis_crypto::SeededRng::from_u64(n)).unwrap();
+        let p = m.role(&by, now(&w), &[(a, "seeds.0", osis_schema::Codec::to_value(&ct::Hidden::from([(id, sealed)])))], |_| ());
+        show(&mut w, &[0, 3, 4], &p);
+        w.tell();
+        w.successions(2, "F").len()
+    }).collect()
+}
+
+// spec/permissions.md §1.2: a reader writes nothing. What one says of seals replaces no keys
+#[test]
+fn a_reader_replaces_nobodys_keys() {
+    assert!(churns(Write, Write)[0] > 0, "control: a writer's word does");
+    let all = [Admin, Write, Read].map(|l| churns(Read, l));
+    assert_eq!(all, [vec![0; 3], vec![0; 3], vec![0; 3]], "by its word of the keys for admin, for write, for read");
+}
