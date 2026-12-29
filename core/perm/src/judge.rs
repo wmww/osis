@@ -10,9 +10,9 @@
 //! Invariant: what stays settled has its reasons among what stays settled, in rank order, so it is as settling
 //! everything afresh would have it (`tests/it/live.rs`).
 
-use crate::parts::{giving, slot, taking, Act, Dated, Ground, Item, Key, Need, Parts, Slot, E, END, FIRST, RECORD};
+use crate::parts::{giving, slot, taking, Act, Dated, Ground, Item, Key, Need, Parts, Slot, Who, E, END, FIRST, RECORD};
 use osis_base::flat::{Map, Set, SetMap};
-use crate::auth::Auth;
+use crate::auth::{Auth, Says};
 use osis_base::{ActorId, CommitId, Role, SuccessionId, Tid};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -187,8 +187,8 @@ pub(super) struct Asks<'a> {
     pub class: Class,
     /// Whose it is, for a word against a succession.
     pub author: ActorId,
-    /// Whether another actor may speak for it against one, and with what role on its thing.
-    pub other: Option<Role>,
+    /// With what role on its thing another actor may speak for it against one.
+    pub other: Role,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -253,11 +253,10 @@ pub(super) struct Part {
 type Known = RefCell<BTreeMap<Act, bool>>;
 
 /// How acts are read to say which stand (`Reading::standing`): `fixed` ones so, the takings `strikes` holds striking.
-/// `gives`: whether a grant may give a role, for a condition (none: no condition fails). `heeds`, `other`: as `Sight`'s.
+/// `heeds`, `other`: as `Sight`'s.
 struct Where<'a> {
     fixed: &'a dyn Fn(Act) -> Option<bool>,
     strikes: Acts<'a>,
-    gives: Option<Acts<'a>>,
     heeds: Option<Heeds<'a>>,
     other: Option<&'a dyn Hears>,
 }
@@ -302,25 +301,25 @@ impl Reading {
         all.into_iter().flatten().chain(live.into_iter().flatten())
     }
 
-    /// Whether what `e` gives just before `k` meets `need` (spec/validity.md §1.4 Given, Strikes).
-    pub fn has(&self, p: &Parts, s: &(impl Sight + ?Sized), e: E, need: Need, k: Key) -> bool {
-        self.given(p, s, e, need, k, vec![])
+    /// Whether what `e` gives just before `k` meets `need` (spec/validity.md §1.4 Given, Strikes), for `who`.
+    pub fn has(&self, p: &Parts, s: &(impl Sight + ?Sized), e: E, need: Need, k: Key, who: Who<'_>) -> bool {
+        self.given(p, s, e, need, k, who, vec![])
     }
 
     #[allow(clippy::too_many_arguments)]
     /// `has`; `cuts`: undecided takings that would take from what asks besides.
-    pub fn given(&self, p: &Parts, s: &(impl Sight + ?Sized), e: E, need: Need, k: Key, mut cuts: Vec<Act>) -> bool {
+    pub fn given(&self, p: &Parts, s: &(impl Sight + ?Sized), e: E, need: Need, k: Key, who: Who<'_>, mut cuts: Vec<Act>) -> bool {
         for x in self.seen(p, s, e, FIRST, k).rev() {
             let it = p.it(x);
-            let met = need.met(it.after());
-            if met && it.gives().is_some() && s.helps(giving(x)) {
-                return !s.sure_of(&cuts);
-            }
-            if !met && it.takes() {
-                if s.strikes(taking(x)) {
+            if need.met(it.after()) {
+                if it.gives().is_some() && s.helps(giving(x)) {
+                    return !s.sure_of(&cuts);
+                }
+            } else if let Some(a) = ends(it, x, need, who) {
+                if s.strikes(a) {
                     return false;
                 }
-                cuts.push(taking(x));
+                cuts.push(a);
             }
         }
         p.ed(e).record && need.met(RECORD) && !s.sure_of(&cuts)
@@ -337,6 +336,7 @@ impl Reading {
     /// The grant `n` rests on, with what it needs there.
     fn rests(&self, p: &Parts, n: Node) -> Option<(E, Need)> {
         match n {
+            Node::Act(a, _) if p.it(slot(a)).answer() => None,
             Node::Act(a, adds) => Some((p.it(slot(a)).by, ground(p, a, adds)?.need)),
             Node::Word(w, _) => Some((p.it(w).by, Need::Role(Role::Admin))),
             Node::Own(..) => None,
@@ -367,12 +367,12 @@ impl Reading {
             out.given.push((vec![], None));
             return out;
         }
-        out.given = self.givings(p, e, need, k);
+        out.given = self.givings(p, e, need, k, it.who());
         out
     }
 
     /// `Ways::given`, of what gives `e` before `k`.
-    fn givings(&self, p: &Parts, e: E, need: Need, k: Key) -> Vec<(Vec<Act>, Option<Act>)> {
+    fn givings(&self, p: &Parts, e: E, need: Need, k: Key, who: Who<'_>) -> Vec<(Vec<Act>, Option<Act>)> {
         let mut out = vec![];
         let mut cuts: Vec<Act> = vec![];
         for x in self.on(e, FIRST, k).rev() {
@@ -381,10 +381,10 @@ impl Reading {
             if met && it.gives().is_some() && self.verdict(giving(x)) != Verdict::Falls {
                 out.push((std::mem::take(&mut cuts), Some(giving(x))));
             }
-            if !met && it.takes() {
-                match self.verdict(taking(x)) {
+            if let Some(a) = ends(it, x, need, who).filter(|_| !met) {
+                match self.verdict(a) {
                     Verdict::Stands => return out,
-                    Verdict::Open => cuts.push(taking(x)),
+                    Verdict::Open => cuts.push(a),
                     Verdict::Falls => {}
                 }
             }
@@ -403,6 +403,10 @@ impl Reading {
 
     /// What `n`'s being its author's may hang on: the words for it, each with what it hangs on in turn.
     fn signing(&self, p: &Parts, s: &Two<'_>, n: Node) -> Vec<Node> {
+        if let Node::Act(a, _) = n && p.it(slot(a)).answer() {
+            let may = s.may();
+            return self.answers(p, slot(a)).filter(|&w| self.keeps(p, &may, w, &p.it(w).asks())).map(|w| Node::Word(w, w)).collect();
+        }
         let (w, l) = match n {
             Node::Act(a, adds) => (slot(a), level(p, a, adds)),
             Node::Word(w, _) if p.it(w).idle() => (w, Role::Admin),
@@ -415,8 +419,15 @@ impl Reading {
             return vec![];
         }
         let x = it.asks();
-        let words = it.auth(l).asks(it.received).into_iter().flat_map(|c| self.spoken_of(p, &c, &x).collect::<Vec<_>>());
+        let words = it.auth(l).asks().into_iter().flat_map(|c| self.spoken_of(p, &c, &x).collect::<Vec<_>>());
         words.filter(|&v| self.own_word(p, &s.may(), v, &x, l, need)).flat_map(|v| if p.it(v).author == x.author { vec![Node::Own(v, l, need)] } else { vec![Node::Word(v, w)] }).collect()
+    }
+
+    /// The words by which answer `a` may stand.
+    fn answers<'a>(&self, p: &'a Parts, a: Slot) -> impl Iterator<Item = Slot> + use<'a> {
+        let it = p.it(a);
+        let of: Vec<Slot> = it.dated.map(|d| p.against.of(&(d.by, d.on)).iter().copied().collect()).unwrap_or_default();
+        of.into_iter().inspect(|_| crate::count::walked(1))
     }
 
     /// What the date of a succession needs to take what makes `n` its author's.
@@ -428,7 +439,7 @@ impl Reading {
         }
     }
 
-    /// The takings by a succession's date that may make `n` its author's no more.
+    /// The takings by a succession's date, and the answers, that may make `n` its author's no more.
     fn dates(&self, p: &Parts, n: Node) -> Vec<Act> {
         let (w, l) = match n {
             Node::Act(a, adds) => (slot(a), level(p, a, adds)),
@@ -437,7 +448,8 @@ impl Reading {
             Node::Own(w, l, _) => (w, l),
         };
         let (it, need) = (p.it(w), self.dated_need(p, n));
-        it.auth(l).dated(it.received).into_iter().filter_map(|by| p.dated.get(&Dated { by, on: it.on, need })).map(|&x| taking(x)).collect()
+        let all = it.auth(l).dated(it.received).into_iter().map(|by| (by, need)).chain(it.auth(l).before(it.received).into_iter().map(|by| (by, Need::Words)));
+        all.filter_map(|(by, need)| p.dated.get(&Dated { by, on: it.on, need })).filter(|&&x| p.it(x).could).map(|&x| taking(x)).collect()
     }
 
     /// Those of `dates` that `n`'s being its author's still hangs on: none where it surely is, by other keys or a word.
@@ -456,9 +468,9 @@ impl Reading {
     fn contested(&self, p: &Parts) -> BTreeMap<E, Vec<Act>> {
         let mut out: BTreeMap<E, Vec<Act>> = BTreeMap::new();
         let takings = || self.open.iter().copied().filter(|&a| strikes(p, a));
-        let used: BTreeSet<E> = takings().filter(|&a| !p.it(slot(a)).leave).map(|a| p.it(slot(a)).by).collect();
+        let used: BTreeSet<E> = takings().filter(|&a| !p.it(slot(a)).leave && !p.it(slot(a)).answer()).map(|a| p.it(slot(a)).by).collect();
         let sure = |e: E| p.ed(e).record || self.on(e, FIRST, END).any(|x| p.it(x).gives().is_some() && self.verdict(giving(x)) == Verdict::Stands);
-        for a in takings().filter(|&a| used.contains(&p.it(slot(a)).e)) {
+        for a in takings().filter(|&a| a == taking(slot(a)) && used.contains(&p.it(slot(a)).e)) {
             out.entry(p.it(slot(a)).e).or_default().push(a);
         }
         out.retain(|&e, _| sure(e));
@@ -578,13 +590,13 @@ impl Reading {
 
     /// The lowerings on `e` later than `it` that would strike what needs `need` there, but for a word. `own`: `it` itself asks.
     fn later<'a>(&'a self, p: &'a Parts, s: &(impl Sight + ?Sized), it: &'a Item, e: E, need: Need, own: bool) -> impl Iterator<Item = Act> + 'a {
-        // (a leave no word answers for undoes nothing its revoker named, whatever the lowering leaves)
+        // (what a self-revoke asks for is taken by any, whatever that leaves, but by one with its list)
         let any = own && it.leave && it.e == e;
-        self.seen(p, s, e, it.key.last(), END).filter(move |&x| p.it(x).lowering() && (any || !need.met(p.it(x).after()))).map(taking)
+        self.seen(p, s, e, it.key.last(), END).filter(move |&x| p.it(x).lowering() && p.it(x).id.0 != it.id.0 && (any && !(p.it(x).leave && p.it(x).list == it.list) || !any && !need.met(p.it(x).after()))).map(|x| takes_acts(p, x))
     }
 
     /// Whether a later lowering on `e` strikes what `x` asks for, which `it` holds and needs `need` there.
-    fn struck(&self, p: &Parts, s: &impl Hears, it: &Item, e: E, need: Need) -> bool {
+    pub fn struck(&self, p: &Parts, s: &(impl Hears + ?Sized), it: &Item, e: E, need: Need) -> bool {
         self.later(p, s, it, e, need, true).any(|r| s.strikes(r) && !self.said(p, s, slot(r), &it.asks()))
     }
 
@@ -635,7 +647,7 @@ impl Reading {
         };
         // (names go by hash, so none speaks for itself; else what is asked again on the way does not hold)
         s.told().borrow_mut().insert(at, false);
-        let v = (list || self.mine(p, s, w, x.role, Need::Role(x.role)) && self.has(p, s, it.by, need, it.key.first())) && !self.later(p, s, it, it.by, need, false).any(|r| s.strikes(r) && with(r) && !self.said(p, s, slot(r), x));
+        let v = (list || self.mine(p, s, w, x.role, Need::Role(x.role)) && self.has(p, s, it.by, need, it.key.first(), it.who())) && !self.later(p, s, it, it.by, need, false).any(|r| s.strikes(r) && with(r) && !self.said(p, s, slot(r), x));
         s.told().borrow_mut().insert(at, v);
         v
     }
@@ -653,7 +665,7 @@ impl Reading {
         if p.it(w).author == x.author {
             return self.mine(p, s, w, l, need);
         }
-        x.other.is_some_and(|r| self.keeps(p, s, w, &Asks { role: r.max(l), class: if x.class == Class::Listed { Class::Asked } else { x.class }, ..*x }))
+        self.keeps(p, s, w, &Asks { role: x.other.max(l), class: if x.class == Class::Listed { Class::Asked } else { x.class }, ..*x })
     }
 
     /// Whether held part `w` is its author's at level `l` (spec/actors.md §4.2), a succession's date taking it by `need`.
@@ -669,10 +681,35 @@ impl Reading {
         v
     }
 
+    /// Those it does not get past.
+    pub fn lacks(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, l: Role, need: Need) -> BTreeSet<SuccessionId> {
+        let it = p.it(w);
+        it.auth(l).lacks(it.received, &mut Asking { r: self, p, s, x: &it.asks(), l, need })
+    }
+
     /// Whether what `x` asks for is its author's at level `l`, by `auth`, the words for it and what may take it by its date.
     #[allow(clippy::too_many_arguments)]
     pub fn authored(&self, p: &Parts, s: &(impl Hears + ?Sized), auth: &Auth, received: u64, x: &Asks<'_>, l: Role, need: Need) -> bool {
-        auth.holds_by(received, |c| self.spoken_of(p, c, x).any(|w| self.own_word(p, s, w, x, l, need)), |c| self.takes_by_date(p, s, &x.author, Dated { by: *c, on: x.on, need }))
+        auth.holds(received, &mut Asking { r: self, p, s, x, l, need })
+    }
+
+    /// Whether succession `c` is answered on `on` for what needs `role` of a word (spec/actors.md §5.3), read as what strikes.
+    pub fn is_answered(&self, p: &Parts, s: &(impl Hears + ?Sized), c: &SuccessionId, on: Tid, role: Role) -> bool {
+        if let Some(&x) = p.dated.get(&Dated { by: *c, on, need: Need::Words }) && p.it(x).could && s.strikes(taking(x)) {
+            return true;
+        }
+        let at = (*c, on);
+        let of = p.against.of(&at);
+        if of.is_empty() || role == Role::Admin && p.dated.contains_key(&Dated { by: *c, on, need: Need::Words }) {
+            return false;
+        }
+        // (for content alone, which nothing rests on)
+        let f = p.actors.succession(c).map(|c| c.actor);
+        let by = |s: &dyn Hears| of.iter().any(|&w| {
+            let as_role = |role: Role| self.keeps(p, s, w, &Asks { role, ..p.it(w).asks() });
+            as_role(Role::Admin) || role < Role::Admin && Some(p.it(w).author) == f && as_role(role)
+        });
+        s.other().is_none_or(|o| by(&*o))
     }
 
     /// Whether succession `d.by` of `f` takes `d` by its date (spec/actors.md §4.2), read as what strikes.
@@ -682,25 +719,33 @@ impl Reading {
         }
         // (asked for content alone, which nothing rests on, it is no act that is kept)
         let Some((e, it)) = p.grant(f, &d.on).and_then(|e| Some((e, p.as_dated(d, *f, e)?))) else { return false };
-        let holds = |s: &dyn Hears| self.has(p, s, e, d.need, it.key.first()) && !self.struck(p, &s, &it, e, d.need);
+        let holds = |s: &dyn Hears| self.has(p, s, e, d.need, it.key.first(), it.who()) && !self.struck(p, &s, &it, e, d.need);
         s.other().is_none_or(|o| holds(&*o))
     }
 
-    /// Whether `a` stands as `s` reads the acts, surely or as may be; a condition is read the other way.
+    /// Whether `a` stands as `s` reads the acts, surely or as may be.
     fn holds(&self, p: &Parts, a: Act, s: &Two<'_>, may: bool) -> bool {
         p.grounds(a).any(|g| self.holds_by(p, a, &g, s, may))
     }
 
     /// The same, in the way `g`.
     fn holds_by(&self, p: &Parts, a: Act, g: &Ground, s: &Two<'_>, may: bool) -> bool {
-        let it = p.it(slot(a));
-        self.rests_on(p, &Read(s, may), slot(a), g) && (!g.adds || !self.has(p, &Read(s, !may), it.e, Need::Role(Role::Sync), it.key.first()))
+        self.rests_on(p, &Read(s, may), slot(a), g)
     }
 
-    /// Whether part `x` is its author's, whose grant gives what `g` needs and gives it still, its condition aside.
+    /// Whether self-revoke `r` strikes what its author did that needed `role`, but for a word.
+    pub fn holds_for(&self, p: &Parts, s: &(impl Hears + ?Sized), r: Slot, role: Role) -> bool {
+        let (it, need) = (p.it(r), Need::Role(role));
+        self.mine(p, s, r, Role::Admin, Need::Role(Role::Sync)) && self.has(p, s, it.by, need, it.key.first(), it.who()) && !self.struck(p, s, it, it.by, need)
+    }
+
+    /// Whether part `x` is its author's, whose grant gives what `g` needs and gives it still; or an answer that a word upholds.
     fn rests_on(&self, p: &Parts, s: &impl Hears, x: Slot, g: &Ground) -> bool {
         let it = p.it(x);
-        self.mine(p, s, x, g.level, g.dated) && self.has(p, s, it.by, g.need, it.key.first()) && !self.struck(p, s, it, it.by, g.need)
+        if it.answer() {
+            return self.answers(p, x).any(|w| self.keeps(p, s, w, &p.it(w).asks()));
+        }
+        self.mine(p, s, x, g.level, g.dated) && self.has(p, s, it.by, g.need, it.key.first(), it.who()) && !self.struck(p, s, it, it.by, g.need)
     }
 
     /// `a`'s verdict by its reasons, each act of rank `below` or more read as open.
@@ -723,7 +768,6 @@ impl Reading {
         let (up, may) = (self.up(), self.may());
         let s = &Two::new(&up, &may, false, &[]);
         let nodes: Vec<Node> = p.grounds(a).filter(|g| self.holds_by(p, a, g, s, true)).map(|g| Node::Act(a, g.adds)).collect();
-        let adds = nodes.contains(&Node::Act(a, true));
         let (mut out, mut seen, mut todo) = (BTreeSet::new(), BTreeSet::new(), nodes);
         while let Some(n) = todo.pop() {
             if !seen.insert(n) {
@@ -746,21 +790,16 @@ impl Reading {
                 w.given.into_iter().for_each(|(cuts, g)| out.extend(cuts.into_iter().chain(g)));
             }
         }
-        // a may-grant grant's condition: that the grant gives nothing
-        let (it, any) = (p.it(slot(a)), Need::Role(Role::Sync));
-        if adds && self.has(p, &s.may(), it.e, any, it.key.first()) {
-            self.givings(p, it.e, any, it.key.first()).into_iter().for_each(|(cuts, g)| out.extend(cuts.into_iter().chain(g)));
-        }
         out.retain(|x| self.open.contains(x));
         out
     }
 
-    /// Whether undecided taking `r` falls even with no other undecided act striking or failing a condition (spec/validity.md
+    /// Whether undecided taking `r` falls even with no other undecided act striking (spec/validity.md
     /// §1.5, 1).
     fn takes_own(&self, p: &Parts, r: Act) -> bool {
         let (up, may) = (self.up(), self.may());
         let s = Two::new(&up, &may, false, &[]);
-        !self.standing(p, r, &Known::default(), &Where { fixed: &|a| self.settled(a), strikes: &|x| x == r || up(x), gives: Some(&|a| self.gives_before(p, &s.sure(), a)), heeds: None, other: Some(&s.sure()) })
+        !self.standing(p, r, &Known::default(), &Where { fixed: &|a| self.settled(a), strikes: &|x| x == r || up(x), heeds: None, other: Some(&s.sure()) })
     }
 
     /// Whether undecided taking `r` of loop `l` falls by settling both read as standing and read as fallen (spec/validity.md
@@ -772,12 +811,6 @@ impl Reading {
             on.work(p, l.near(r).collect(), &|a| l.near(a).collect(), &|on| on.judge(p, r, u64::MAX) == Verdict::Stands);
             on.judge(p, r, u64::MAX) == Verdict::Falls
         })
-    }
-
-    /// Whether the grant that `a` is on gives something just before it.
-    fn gives_before(&self, p: &Parts, s: &impl Sight, a: Act) -> bool {
-        let it = p.it(slot(a));
-        self.has(p, s, it.e, Need::Role(Role::Sync), it.key.first())
     }
 
     /// `a`'s settled verdict.
@@ -815,7 +848,7 @@ impl Reading {
                     })
                 };
                 let s = By { helps: &helps, strikes: w.strikes, heeds: w.heeds, other: w.other, told: Told::default() };
-                p.grounds(x).any(|g| self.rests_on(p, &s, slot(x), &g) && (!g.adds || w.gives.is_none_or(|gives| !gives(x))))
+                p.grounds(x).any(|g| self.rests_on(p, &s, slot(x), &g))
             };
             if holds {
                 up.insert(x);
@@ -849,23 +882,21 @@ impl Reading {
         // what the trusted takings take down gives them nothing, by an act or a vouch
         let none = |_: Act| None;
         let (words, up) = (Known::default(), Known::default());
-        let first = |x: Act| self.standing(p, x, &words, &Where { fixed: &none, strikes: &trusts, gives: None, heeds: None, other: None });
+        let first = |x: Act| self.standing(p, x, &words, &Where { fixed: &none, strikes: &trusts, heeds: None, other: None });
         let first = By { helps: &first, strikes: &trusts, heeds: None, other: None, told: Told::default() };
-        let left_up = |x: Act| self.standing(p, x, &up, &Where { fixed: &none, strikes: &trusts, gives: None, heeds: None, other: Some(&first) });
+        let left_up = |x: Act| self.standing(p, x, &up, &Where { fixed: &none, strikes: &trusts, heeds: None, other: Some(&first) });
         let alone = By { helps: &left_up, strikes: &trusts, heeds: None, other: Some(&first), told: Told::default() };
-        let ground = |x: Act| self.verdict(x) == Verdict::Stands || x == taking(slot(x)) || left_up(x);
+        let ground = |x: Act| self.verdict(x) == Verdict::Stands || strikes(p, x) || left_up(x);
         let heeds = |v: Slot, x: &Asks<'_>| self.keeps(p, &sure, v, x) || self.keeps(p, &alone, v, x);
         loop {
             // what is left standing by the set alone, and what stands where all that strikes
             let (left, held) = (Known::default(), Known::default());
             let mine = |x: Act| set.contains(&x) || self.verdict(x) == Verdict::Stands;
             let settled = |x: Act| self.settled(x);
-            let surely = |a: Act| self.gives_before(p, &sure, a);
-            let leaves = |x: Act| self.settled(x).unwrap_or_else(|| self.standing(p, x, &left, &Where { fixed: &settled, strikes: &mine, gives: Some(&surely), heeds: None, other: Some(&sure) }));
+            let leaves = |x: Act| self.settled(x).unwrap_or_else(|| self.standing(p, x, &left, &Where { fixed: &settled, strikes: &mine, heeds: None, other: Some(&sure) }));
             let beside = By { helps: &leaves, strikes: &mine, heeds: None, other: Some(&sure), told: Told::default() };
-            let gives = |a: Act| self.gives_before(p, &beside, a);
             let fixed = |x: Act| self.settled(x).or_else(|| (!ground(x)).then_some(false));
-            let keep: Vec<Act> = set.iter().copied().filter(|&a| self.standing(p, a, &held, &Where { fixed: &fixed, strikes: &leaves, gives: Some(&gives), heeds: Some(&heeds), other: Some(&beside) })).collect();
+            let keep: Vec<Act> = set.iter().copied().filter(|&a| self.standing(p, a, &held, &Where { fixed: &fixed, strikes: &leaves, heeds: Some(&heeds), other: Some(&beside) })).collect();
             if keep.len() == set.len() {
                 return keep;
             }
@@ -893,9 +924,12 @@ impl Reading {
         let (up, may) = (on.up(), on.may());
         let s = Two::new(&up, &may, true, &[]);
         while let Some(n) = todo.pop() {
-            todo.extend(on.signing(p, &Two::new(&none, &may, true, &[]), n).into_iter().filter(|&y| seen.insert(y)));
             if self.dates(p, n).into_iter().any(new) {
                 return false;
+            }
+            // (what came in time, and nothing takes that, stands by no word)
+            if !on.in_time(p, n) {
+                todo.extend(on.signing(p, &Two::new(&none, &may, true, &[]), n).into_iter().filter(|&y| seen.insert(y)));
             }
             let (w, x, act) = match n {
                 Node::Act(a, _) => (slot(a), slot(a), true),
@@ -903,7 +937,7 @@ impl Reading {
                 Node::Own(..) => continue,
             };
             let (it, asks) = (p.it(w), p.it(x).asks());
-            let (k, list) = (it.key.first(), !act && !it.idle());
+            let (k, list, who) = (it.key.first(), !act && !it.idle(), it.who());
             let mut from: Vec<Node> = vec![];
             'rest: {
                 let Some((e, need)) = self.rests(p, n) else { break 'rest };
@@ -913,7 +947,7 @@ impl Reading {
                     if met && p.it(*y).gives().is_some() {
                         given = true;
                         from.extend(nodes(giving(*y)));
-                    } else if !met && given && new(taking(*y)) {
+                    } else if !met && given && ends(p.it(*y), *y, need, who).is_some_and(new) {
                         return false;
                     }
                 }
@@ -933,6 +967,18 @@ impl Reading {
             todo.extend(from.into_iter().filter(|&y| seen.insert(y)));
         }
         true
+    }
+
+    /// Whether `n` is its author's by when it came, no act that stands taking that.
+    fn in_time(&self, p: &Parts, n: Node) -> bool {
+        let (w, l) = match n {
+            Node::Act(a, _) if p.it(slot(a)).answer() => return false,
+            Node::Act(a, adds) => (slot(a), level(p, a, adds)),
+            Node::Word(w, _) => (w, Role::Admin),
+            Node::Own(w, l, _) => (w, l),
+        };
+        let it = p.it(w);
+        it.auth(l).asks().is_subset(&it.auth(l).before(it.received)) && !self.dates(p, n).into_iter().any(|a| self.verdict(a) == Verdict::Stands)
     }
 
     // ---- keeping it ----
@@ -1090,10 +1136,9 @@ impl Reading {
         let (up, may) = (self.up(), self.may());
         let s = Two::new(&up, &may, false, &[]);
         let sure = s.sure();
-        let gives = |a: Act| self.gives_before(p, &sure, a);
         let known = Known::default();
         for &a in of.iter().filter(|a| self.open.contains(*a)) {
-            self.standing(p, a, &known, &Where { fixed: &|a| self.settled(a), strikes: &up, gives: Some(&gives), heeds: None, other: Some(&sure) });
+            self.standing(p, a, &known, &Where { fixed: &|a| self.settled(a), strikes: &up, heeds: None, other: Some(&sure) });
         }
         known.into_inner().into_iter().filter(|x| !x.1).map(|x| x.0).collect()
     }
@@ -1249,6 +1294,43 @@ fn level(p: &Parts, a: Act, adds: bool) -> Role {
 }
 
 /// Whether `a` is a taking.
-fn strikes(p: &Parts, a: Act) -> bool {
-    a == taking(slot(a)) && p.it(slot(a)).takes()
+pub(super) fn strikes(p: &Parts, a: Act) -> bool {
+    let it = p.it(slot(a));
+    it.takes() && (a == taking(slot(a)) || it.leave)
+}
+
+/// What lowering `x` strikes acts and words by.
+pub(super) fn takes_acts(p: &Parts, x: Slot) -> Act {
+    if p.it(x).leave { giving(x) } else { taking(x) }
+}
+
+/// The act by which earlier part `it` (`x`) ends what its grant gave, for what needs `need` (spec/validity.md §1.4): what needs may-grant a
+/// self-revoke ends only where the grant gave admin, and what its list names, or has the same list, it does not.
+fn ends(it: &Item, x: Slot, need: Need, who: Who<'_>) -> Option<Act> {
+    if !it.takes() || it.leave && (who.commit.is_some_and(|c| it.names(c)) || who.leaves.is_some_and(|l| it.list.as_ref() == Some(l))) {
+        return None;
+    }
+    Some(if it.leave && matches!(need, Need::Flag(_)) { giving(x) } else { taking(x) })
+}
+
+/// What is said of what `x` asks for, as `Auth::holds` asks it.
+struct Asking<'a, 'b, S: Hears + ?Sized> {
+    r: &'a Reading,
+    p: &'a Parts,
+    s: &'a S,
+    x: &'a Asks<'b>,
+    l: Role,
+    need: Need,
+}
+
+impl<S: Hears + ?Sized> Says for Asking<'_, '_, S> {
+    fn word(&mut self, c: &SuccessionId) -> bool {
+        self.r.spoken_of(self.p, c, self.x).any(|w| self.r.own_word(self.p, self.s, w, self.x, self.l, self.need))
+    }
+    fn takes(&mut self, c: &SuccessionId) -> bool {
+        self.r.takes_by_date(self.p, self.s, &self.x.author, Dated { by: *c, on: self.x.on, need: self.need })
+    }
+    fn answered(&mut self, c: &SuccessionId) -> bool {
+        self.r.is_answered(self.p, self.s, c, self.x.on, self.x.other.max(self.l))
+    }
 }

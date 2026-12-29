@@ -49,7 +49,7 @@ fn cost(f: impl Fn(&mut Perm)) -> [u64; 2] {
 fn one_more_costs_what_it_reads() {
     let (id, at) = (90_000, 90_000);
     let give = |cs: Vec<Commit>| move |p: &mut Perm| drop(p.sync(&Moves { commits: &cs, ..Moves::default() }, &BTreeMap::new()));
-    let new = |a: u32| Succession { id: sid(id as usize), actor: act(100 + a), ts: ms(at), received: at, signed: vec![key(a)], gives: Gives::Keys(Keys::one(key(5_000_000))), names: vec![SuccessionId::first(&act(100 + a))], inner_author: None };
+    let new = |a: u32| Succession { id: sid(id as usize), actor: act(100 + a), ts: ms(at), received: at, signed: vec![key(a)], gives: Gives::Keys(Keys::one(key(5_000_000))), names: vec![SuccessionId::first(&act(100 + a))], puts_out: vec![], inner_author: None };
     let next = |a: u32| move |p: &mut Perm| drop(p.sync(&Moves { successions: &[new(a)], ..Moves::default() }, &BTreeMap::new()));
     for (what, [a, b]) in [
         ("a grant", cost(give(vec![put(id, 1, at, 9, Some(Role::Write), None)]))),
@@ -84,7 +84,7 @@ fn successions(shape: &str, n: u32) -> Vec<Succession> {
             _ => vec![first],
         };
         let at = 10 + u64::from(i);
-        Succession { id: sid(i as usize), actor: act(101), ts: ms(at), received: at, signed: vec![key(by)], gives: Gives::Keys(Keys::one(key(gives))), names, inner_author: None }
+        Succession { id: sid(i as usize), actor: act(101), ts: ms(at), received: at, signed: vec![key(by)], gives: Gives::Keys(Keys::one(key(gives))), names, puts_out: vec![], inner_author: None }
     }).collect()
 }
 

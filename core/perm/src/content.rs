@@ -366,12 +366,11 @@ impl<S: Store> Facts<S> {
     pub(super) fn asks<'a>(&self, d: &Fact, r: Role, names: &'a [CommitId]) -> Asks<'a> {
         let class = match d.class {
             FactClass::Purge(_) => Class::Asked,
-            FactClass::Plain | FactClass::Role => Class::Kept,
-            FactClass::Snapshot { .. } => Class::Listed,
+            FactClass::Plain | FactClass::Role | FactClass::Snapshot { .. } => Class::Kept,
         };
         // (whoever speaks for a purge could make any)
         let other = if class == Class::Asked { Role::Admin } else { r };
-        Asks { names, on: d.on, role: r, class, author: d.author, other: Some(other) }
+        Asks { names, on: d.on, role: r, class, author: d.author, other }
     }
 
     /// Whether `d` has role `r` where it stands, whoever made it (spec/validity.md §2.1).
@@ -506,4 +505,6 @@ pub(super) struct Taken {
     /// The snapshots taken or forgotten, and those that came to carry a commit or stopped, each
     /// with the commits concerned.
     pub snapshots: Vec<(CommitId, Vec<CommitId>)>,
+    /// The successions that words taken or forgotten speak against.
+    pub answers: BTreeSet<osis_base::SuccessionId>,
 }

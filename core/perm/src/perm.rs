@@ -20,7 +20,7 @@ use std::sync::{Arc, OnceLock};
 pub struct Forks {
     pub open: Vec<BTreeSet<WriteId>>,
     pub settled: Vec<BTreeSet<WriteId>>,
-    /// Those of actors' keys (spec/actors.md §3.4).
+    /// Those of actors' keys (spec/actors.md §3.3).
     pub keys: Vec<KeyFork>,
 }
 
@@ -30,9 +30,9 @@ pub struct Kept {
     /// Of the trust set, what may be read otherwise by who trusts nothing: takings, and successions with rivals.
     pub takings: BTreeSet<WriteId>,
     pub successions: BTreeSet<SuccessionId>,
-    /// The rivals left out, as who made the last of their lines is out.
+    /// The successions made by who is out, of actors whose keys are forked.
     pub out: BTreeSet<SuccessionId>,
-    /// The things read once, and the hidden role commits a user took as authored (spec/actors.md §5.3).
+    /// The things read once, and the hidden role commits a user took as authored (spec/actors.md §5.4).
     pub read: BTreeSet<Tid>,
     pub taken: BTreeSet<CommitId>,
 }
@@ -109,13 +109,13 @@ pub struct Perm<S: Store = MemStore> {
     /// What a node held is given again (`resume`): what stands whatever it trusts counts as trusted.
     resuming: bool,
     pub(super) facts: content::Facts<S>,
-    /// The things read once (spec/actors.md §5.3).
+    /// The things read once (spec/actors.md §5.4).
     read: Set<Tid>,
     unread: BTreeSet<Tid>,
     /// The hidden role commits a user took as authored.
     taken: Set<CommitId>,
-    /// The things on which hidden role commits matter, worked out when first asked.
-    shown: OnceLock<BTreeSet<Tid>>,
+    /// The things on which hidden role commits matter, and those that may, worked out when first asked.
+    shown: OnceLock<(BTreeSet<Tid>, BTreeSet<CommitId>)>,
 }
 
 impl Default for Perm<MemStore> {
@@ -180,11 +180,12 @@ impl<S: Store + Clone> Perm<S> {
         let same: BTreeSet<SuccessionId> = same.iter().map(|s| s.id).collect();
         let successions: Vec<Succession> = successions.into_iter().cloned().collect();
         let gone: Vec<SuccessionId> = m.gone_successions.iter().chain(successions.iter().map(|s| &s.id)).filter(|c| self.parts.actors.holds(c) && !same.contains(c)).copied().collect();
-        let moved = if m.actors.is_empty() && gone.is_empty() && successions.is_empty() { Moved::default() } else { self.parts.actors.sync(m.actors, &gone, &successions) };
+        let moved = if m.actors.is_empty() && gone.is_empty() && successions.is_empty() { Moved::default() } else { self.parts.move_actors(|a, worded| a.sync(m.actors, &gone, &successions, worded)) };
         self.parts.sign_again(&moved.keys, &BTreeSet::new());
         let held: BTreeSet<CommitId> = given.iter().map(|c| c.id).chain(m.gone.iter().copied()).filter(|c| self.holds(c)).collect();
         let held: Vec<CommitId> = held.into_iter().collect();
         let lists: BTreeSet<CommitId> = held.iter().flat_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter()).filter_map(|&s| self.parts.it(s).list.as_ref()).flat_map(|l| l.commits().iter().copied()).collect();
+        let mut answers = self.parts.answers_of(&held);
         self.parts.forget(&held);
         let mut taken = self.facts.forget(&held, lists);
         self.parts.take(&given);
@@ -196,21 +197,36 @@ impl<S: Store + Clone> Perm<S> {
             let moved = self.facts.set_carriers(c, by);
             taken.snapshots.extend(moved.into_iter().map(|s| (s, vec![*c])));
         }
+        answers.extend(self.parts.answers_of(&given.iter().map(|c| c.id).collect::<Vec<_>>()));
+        taken.answers = answers;
         // (words against a succession say something from when it comes)
         self.turn(&was, moved, taken)
     }
 
     /// Judges what moved, from what it was.
-    fn turn(&mut self, was: &(Parts, Reading), signed: Moved, taken: content::Taken) -> Changed {
+    fn turn(&mut self, was: &(Parts, Reading), signed: Moved, mut taken: content::Taken) -> Changed {
         self.shown = OnceLock::new();
         self.parts.settle_could();
         let moved = self.judge();
+        let answers = std::mem::take(&mut taken.answers);
         let mut ch = self.finish(&was.0, &was.1, moved, taken);
         // a word whose own author moved may speak otherwise for content
         let words = self.parts.signed(&signed.keys).into_iter().filter(|&s| self.parts.it(s).speaks());
         ch.named.extend(words.flat_map(|s| self.parts.told_by(s)).collect::<Vec<_>>());
         ch.and(Changed { signed: signed.keys, actors: signed.actors, ..Changed::default() });
+        self.tell_answers(&mut ch, answers);
         ch
+    }
+
+    /// What counts by having come in time goes by who answers `answers`, and by words told of, or whose author's grant moved.
+    fn tell_answers(&self, ch: &mut Changed, mut answers: BTreeSet<SuccessionId>) {
+        let grants = ch.grants.keys().filter_map(|g| self.parts.grant(&g.0, &g.1)).flat_map(|e| self.parts.ed(e).resting.iter()).map(|x| x.1);
+        let named = ch.named.iter().filter_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter().copied());
+        answers.extend(grants.chain(named).flat_map(|s| self.parts.it(s).against.iter().flat_map(|a| a.iter())).map(|c| SuccessionId(c.0)));
+        for s in answers.into_iter().filter(|s| self.parts.actors.is_gone_by(s)) {
+            let f = self.parts.actors.succession(&s).map(|s| s.actor);
+            ch.dated.extend(self.parts.actors.late_by(&s, true).into_iter().filter_map(|(k, after, by)| Some((f?, k, after, by))));
+        }
     }
 
     /// Another way to read whose commits are: `f` moves it.
@@ -225,6 +241,7 @@ impl<S: Store + Clone> Perm<S> {
         let mut ch = self.turn(&was, moved, content::Taken::default());
         ch.named.extend(commits.iter().flat_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter()).flat_map(|&s| self.parts.told_by(s)));
         ch.parts.extend(commits.iter().flat_map(|c| self.facts.of_commit(c)));
+        self.tell_answers(&mut ch, self.parts.answers_of(&commits.iter().copied().collect::<Vec<_>>()));
         ch
     }
 
@@ -286,7 +303,7 @@ impl<S: Store + Clone> Perm<S> {
         self.parts(side).iter().all(|v| v.iter().any(|&s| ask(&self.on(s))))
     }
 
-    // ---- hidden role commits (spec/actors.md §5.3) ----
+    // ---- hidden role commits (spec/actors.md §5.4) ----
 
     /// The held role commits that could have applied and are hidden: a grant write or words of theirs is their author's at
     /// no level it needs.
@@ -295,25 +312,39 @@ impl<S: Store + Clone> Perm<S> {
         self.parts.doubt.iter().copied().filter(|&s| !l.is_mine(s)).map(|s| self.parts.it(s).id.0).collect()
     }
 
-    /// Those of them that may matter: none that lacks a word against a succession where an admin of its thing has spoken
-    /// against that one.
-    fn unspoken(&self) -> BTreeSet<CommitId> {
-        let l = self.look();
-        self.parts.doubt.iter().copied().filter(|&s| !l.is_mine(s) && !l.passed_over(s)).map(|s| self.parts.it(s).id.0).collect()
-    }
-
-    /// This with all that is hidden and may matter read as authored.
-    fn matter_on(&self) -> &BTreeSet<Tid> {
+    /// The things on which hidden role commits matter, and those of these that may (spec/actors.md §5.4).
+    fn matter_on(&self) -> &(BTreeSet<Tid>, BTreeSet<CommitId>) {
         self.shown.get_or_init(|| {
-            let hidden = self.unspoken();
+            let hidden = self.hidden();
             if hidden.is_empty() {
-                return BTreeSet::new();
+                return Default::default();
+            }
+            let mut all = self.clone();
+            all.show(&hidden);
+            let l = self.look();
+            let of = |s: &parts::Slot| !l.is_mine(*s) && !l.passed_over(*s, &|c| self.over(&all, c, self.parts.it(*s).on));
+            let may: BTreeSet<CommitId> = self.parts.doubt.iter().filter(|s| of(s)).map(|&s| self.parts.it(s).id.0).collect();
+            if may.is_empty() {
+                return Default::default();
             }
             let mut perm = self.clone();
-            let ch = perm.show(&hidden);
+            let ch = perm.show(&may);
             // (the same parts, so the same acts by number)
             let [was, now] = [self.reading(), perm.reading()].map(|r| r.open.iter().copied().filter(|&a| self.parts.it(slot(a)).dated.is_none()).collect::<BTreeSet<Act>>());
-            ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(was.symmetric_difference(&now).map(|&a| self.parts.it(slot(a)).on)).collect()
+            (ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(was.symmetric_difference(&now).map(|&a| self.parts.it(slot(a)).on)).collect(), may)
+        })
+    }
+
+    /// Whether the question of what succession `c` hides on `on` is at an end: it is answered for acts by one whom nobody but its actor takes
+    /// down there where all that is hidden is read as authored (`all`).
+    fn over(&self, all: &Perm<S>, c: &SuccessionId, on: Tid) -> bool {
+        let f = self.parts.actors.succession(c).map(|s| s.actor);
+        self.parts.against.of(&(*c, on)).iter().any(|&w| {
+            let taken = || all.parts.grant(&self.parts.it(w).author, &on).into_iter().flat_map(|e| all.reading().on(e, FIRST, END)).any(|x| {
+                let it = all.parts.it(x);
+                it.takes() && Some(it.author) != f && all.reading().verdict(taking(x)) == Verdict::Stands
+            });
+            self.look().speaks(w) && (all.look().speaks(w) || !taken())
         })
     }
 
@@ -329,9 +360,9 @@ impl<S: Store + Clone> Perm<S> {
     /// The things on which other acts would stand were each hidden role commit read as authored, each with those of them it
     /// has.
     pub fn matters(&self) -> BTreeMap<Tid, BTreeSet<CommitId>> {
-        let on = self.matter_on();
+        let (on, may) = self.matter_on();
         let mut out: BTreeMap<Tid, BTreeSet<CommitId>> = BTreeMap::new();
-        for c in self.unspoken() {
+        for &c in may {
             for &s in self.parts.commits.get(&c).iter().flat_map(|v| v.iter()) {
                 if on.contains(&self.parts.it(s).on) {
                     out.entry(self.parts.it(s).on).or_default().insert(c);
@@ -345,6 +376,10 @@ impl<S: Store + Clone> Perm<S> {
     /// that matters.
     pub fn pending(&self) -> BTreeSet<Tid> {
         let mut out = self.undecided();
+        // (on what it has read none does: that is most often all there are)
+        if self.parts.doubt.iter().all(|&s| self.read.contains(&self.parts.it(s).on)) {
+            return out;
+        }
         out.extend(self.matters().into_keys().filter(|t| !self.read.contains(t)));
         out
     }
@@ -370,25 +405,24 @@ impl<S: Store + Clone> Perm<S> {
     /// Whether who wrote something at level `l` is in (spec/actors.md §6).
     pub fn is_in(&self, m: &InnerAuthor, l: Role) -> bool {
         self.last_role(&m.actor, &m.thing).0 >= Some(l)
-            && (self.parts.actors.auth(&m.actor, &m.signed, l, crate::Rivals::Own).holds(u64::MAX, |_| false) || m.inner.as_ref().is_some_and(|i| self.is_in(i, l)))
+            && (self.parts.actors.auth(&m.actor, &m.signed, l, crate::Rivals::Own).is_plain() || m.inner.as_ref().is_some_and(|i| self.is_in(i, l)))
     }
 
-    /// Goes by succession `s` in place of its rivals: the user's choice.
+    /// Goes by the line of end `s` of an actor's keys alone: the user's choice.
     pub fn choose_keys(&mut self, s: &SuccessionId) -> Changed {
-        self.sign(|p| (p.actors.choose(s), BTreeSet::new()))
+        self.sign(|p| (p.move_actors(|a, worded| a.choose(s, worded)), BTreeSet::new()))
     }
 
-    /// Leaves out the rivals whose every line ends with one made by somebody out, until that moves nothing. One left out a
-    /// second time stays out.
+    /// Says who made ends of keys and is out (spec/actors.md §3.2), until that moves nothing. One out a second time stays so.
     fn leave_out(&mut self) -> Changed {
         // (those left out so far in this batch, and those left out a second time)
         let (mut ch, mut once, mut twice) = (Changed::default(), BTreeSet::new(), BTreeSet::new());
-        let inner_authors = self.parts.actors.inner_authors();
+        let inner_authors: Vec<(SuccessionId, (Role, InnerAuthor))> = self.parts.actors.inner_authors().into_iter().map(|(s, l, m)| (s, (l, m))).collect();
         loop {
             let was: BTreeSet<SuccessionId> = self.parts.actors.out().iter().copied().collect();
             let mut are_in: BTreeMap<&(Role, InnerAuthor), bool> = BTreeMap::new();
             let mut is_in = |m| *are_in.entry(m).or_insert_with(|| self.is_in(&m.1, m.0));
-            let mut out: BTreeSet<SuccessionId> = inner_authors.iter().filter(|(_, m)| !m.iter().any(&mut is_in)).map(|x| x.0).collect();
+            let mut out: BTreeSet<SuccessionId> = inner_authors.iter().filter(|(_, m)| !is_in(m)).map(|x| x.0).collect();
             out.extend(twice.iter().copied());
             if out == was {
                 return ch;
@@ -398,7 +432,7 @@ impl<S: Store + Clone> Perm<S> {
                     twice.insert(*s);
                 }
             }
-            let next = self.sign(|p| (p.actors.set_out(out.iter().copied().collect()), BTreeSet::new()));
+            let next = self.sign(|p| (p.move_actors(|a, worded| a.set_out(out.iter().copied().collect(), worded)), BTreeSet::new()));
             ch.and(next);
         }
     }
@@ -429,11 +463,9 @@ impl<S: Store + Clone> Perm<S> {
         for id in ids {
             let part = |l: &Look<'_>| l.p.part(&id).map(|(s, it)| (it.clone(), [giving(s), taking(s)].map(|a| l.r.verdict(a) == Verdict::Stands)));
             let (o, n) = (part(&old), part(&new));
-            if let Some((it, [_, on])) = n.as_ref().filter(|x| x.0.takes()) {
-                loose.push((id, *on != self.trust.contains(&it.id)));
-            } else {
-                loose.push((id, self.trust.contains(&id)));
-            }
+            let left = WriteId(id.0, id.1 | LEFT);
+            let [back, on] = n.as_ref().filter(|x| x.0.takes()).map_or([false; 2], |x| [x.0.leave && x.1[0], x.1[1]]);
+            loose.extend([(id, on != self.trust.contains(&id)), (left, back != self.trust.contains(&left))]);
             // (what a succession takes by its date is told of by what that takes)
             if o.as_ref().or(n.as_ref()).is_some_and(|x| x.0.dated.is_some()) {
                 continue;
@@ -491,7 +523,7 @@ impl<S: Store + Clone> Perm<S> {
         ch.parts.extend(taken.deltas);
         // what a succession takes by its date goes by its actor's grant, and by who names it
         for s in ch.named.iter().filter_map(|c| self.parts.actors.named(c)).filter(|s| self.parts.actors.is_gone_by(&s.id)) {
-            let late = self.parts.actors.late_by(&s.id);
+            let late = self.parts.actors.late_by(&s.id, false);
             ch.dates.extend((!late.is_empty()).then_some(s.id));
             ch.dated.extend(late.into_iter().map(|(k, after, by)| (s.actor, k, after, by)));
         }
@@ -515,7 +547,7 @@ impl<S: Store + Clone> Perm<S> {
     /// What a node keeps of its sides.
     pub fn kept(&self) -> Kept {
         Kept {
-            takings: self.apart.iter().filter(|&&a| a == taking(slot(a))).map(|&a| self.parts.it(slot(a)).id).filter(|w| self.trust.contains(w)).collect(),
+            takings: self.apart.iter().filter(|&&a| judge::strikes(&self.parts, a)).map(|&a| taking_id(&self.parts, a)).filter(|w| self.trust.contains(w)).collect(),
             successions: self.parts.actors.answers(),
             out: self.parts.actors.out().iter().copied().collect(),
             read: self.read.iter().copied().collect(),
@@ -530,8 +562,8 @@ impl<S: Store + Clone> Perm<S> {
         self.read = k.read.into_iter().collect();
         self.taken = k.taken.into_iter().collect();
         self.parts.forced = self.taken.clone();
-        self.parts.actors.set_out(k.out.into_iter().collect());
-        self.parts.actors.set_trust(k.successions);
+        self.parts.move_actors(|a, worded| a.set_out(k.out.into_iter().collect(), worded));
+        self.parts.move_actors(|a, worded| a.set_trust(k.successions, worded));
         self.resuming = true;
     }
 
@@ -577,7 +609,7 @@ impl<S: Store + Clone> Perm<S> {
         self.apart = start.open.clone();
         self.own = (!self.apart.is_empty()).then(|| self.settle(start).0);
         moved.extend(self.apart.iter());
-        moved.extend(turned.iter().filter_map(|w| self.parts.ids.get(w)).map(|&s| taking(s)));
+        moved.extend(turned.iter().filter_map(|w| self.parts.ids.get(&whole(w))).map(|&s| taking(s)));
         let parts = self.parts.clone();
         self.finish(&parts, &was, moved, content::Taken::default())
     }
@@ -595,8 +627,8 @@ impl<S: Store + Clone> Perm<S> {
 
     /// `f` of trust in what `trusts` holds, choosing what `picks` does.
     fn trusting<T>(&self, trusts: &dyn Fn(&WriteId) -> bool, picks: &dyn Fn(&WriteId) -> bool, f: impl FnOnce(&judge::Trust<'_>) -> T) -> T {
-        let id = |a: Act| self.parts.it(slot(a)).id;
-        f(&judge::Trust { trusts: &|a| trusts(&id(a)), picks: &|a| picks(&id(a)) })
+        let id = |a: Act| taking_id(&self.parts, a);
+        f(&judge::Trust { trusts: &|a| trusts(&id(a)), picks: &|a| picks(&whole(&id(a))) })
     }
 
     /// The forks held. Cost: what is undecided in the open reading.
@@ -618,7 +650,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     fn takings_in(&self, l: Vec<Act>) -> BTreeSet<WriteId> {
-        l.into_iter().filter(|&a| a == taking(slot(a))).map(|a| self.parts.it(slot(a))).filter(|it| it.takes()).map(|it| it.id).collect()
+        l.into_iter().filter(|&a| judge::strikes(&self.parts, a)).map(|a| self.parts.it(slot(a)).id).collect()
     }
 
     /// The trust set choosing the takings `picks`, all as one choice, leaves: the takings that stand with them
@@ -628,11 +660,11 @@ impl<S: Store + Clone> Perm<S> {
         let mut trust: BTreeSet<WriteId> = self.trust.iter().copied().collect();
         for w in picks.iter().filter(|w| !forks.open.iter().any(|f| f.contains(w))) {
             for f in forks.settled.iter().filter(|f| f.contains(w)) {
-                trust.retain(|t| !f.contains(t));
+                trust.retain(|t| !f.contains(&whole(t)));
             }
         }
         let own = self.trusting(&|w| trust.contains(w), &|w| picks.contains(w), |t| self.open.doubted(&self.parts, t).under(&self.parts, t)).0;
-        self.parts.ids.values().map(|&s| (s, self.parts.it(s))).filter(|(s, it)| it.takes() && own.verdict(taking(*s)) == Verdict::Stands).map(|x| x.1.id).collect()
+        self.parts.ids.values().flat_map(|&s| [giving(s), taking(s)]).filter(|&a| judge::strikes(&self.parts, a) && own.verdict(a) == Verdict::Stands).map(|a| taking_id(&self.parts, a)).collect()
     }
 
     pub(super) fn undecided_acts(&self) -> impl Iterator<Item = WriteId> + '_ {
@@ -749,7 +781,7 @@ impl<S: Store + Clone> Perm<S> {
         let r = if open { &self.open } else { self.reading() };
         let of = |&s: &parts::Slot| {
             let it = self.parts.it(s);
-            let on = |a: Act| it.acts(s).any(|x| x == a).then(|| r.verdict(a));
+            let on = |a: Act| it.acts(s).any(|x| x == a && (a == taking(s) || !it.leave)).then(|| r.verdict(a));
             (it.id, [on(giving(s)), on(taking(s))])
         };
         self.parts.ids.values().filter(|&&s| !self.parts.it(s).idle()).map(of).filter(|x| self.could(&x.0)).collect()
@@ -761,7 +793,7 @@ impl<S: Store + Clone> Perm<S> {
         let l = self.on(side);
         let Some((_, it)) = self.parts.part(id) else { return false };
         // (no lowering of its grant that does not name it)
-        let idle = || it.leave && it.well && it.could && l.is_mine_at(it) && !l.struck(it.e, it);
+        let idle = || it.leave && it.well && it.could && l.is_mine_at(it) && !l.struck(it);
         l.applies(id) || idle()
     }
 
@@ -899,7 +931,21 @@ impl<S: Store + Clone> Perm<S> {
     }
 }
 
+/// Marks the place of a self-revoke, for what that takes of its author's acts (`Act`).
+const LEFT: u32 = 1 << 30;
+
+/// A taking, as trust names it.
+fn taking_id(p: &Parts, a: Act) -> WriteId {
+    let id = p.it(slot(a)).id;
+    if a == taking(slot(a)) { id } else { WriteId(id.0, id.1 | LEFT) }
+}
+/// The part a taking is of.
+fn whole(w: &WriteId) -> WriteId {
+    WriteId(w.0, if w.1 >= LEFT * 2 { w.1 } else { w.1 & !LEFT })
+}
+
 /// The verdict of taking `w` in `r`; `Falls` for one not held.
 fn word(p: &Parts, r: &Reading, w: &WriteId) -> Verdict {
-    p.part(w).filter(|x| x.1.takes()).map_or(Verdict::Falls, |x| r.verdict(taking(x.0)))
+    let act = if *w == whole(w) { taking } else { giving };
+    p.part(&whole(w)).map(|x| act(x.0)).filter(|&a| judge::strikes(p, a)).map_or(Verdict::Falls, |a| r.verdict(a))
 }

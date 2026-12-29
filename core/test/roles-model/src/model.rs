@@ -412,6 +412,14 @@ impl<'a> Model<'a> {
         (!next.is_empty()).then_some((next, has))
     }
 
+    /// The successions of the line of end `s` of `f`'s keys, and all of that actor's.
+    pub fn line(&self, f: Tid, s: Id) -> [Set; 2] {
+        let u = &self.units[&f];
+        let of = |l: BTreeSet<usize>| l.into_iter().filter_map(|x| u.sets[x].by).collect();
+        let x = (0..u.sets.len()).find(|&x| u.sets[x].by == Some(s)).unwrap();
+        [of(u.back(x, false)), of((0..u.sets.len()).collect())]
+    }
+
     /// The successions gone by.
     pub fn goes_by(&self) -> Set {
         self.units.values().flat_map(|u| u.ends.iter().flat_map(|e| &e.1).filter_map(|&x| u.sets[x].by)).collect()
@@ -822,15 +830,17 @@ impl Model<'_> {
     /// The trust a choice of taking `x` leaves (spec/validity.md §5.2).
     pub fn choose(&self, x: (Id, usize)) -> BTreeSet<(Id, usize)> {
         let r = self.read();
-        let i = *r.nodes.iter().find(|n| taking(*n.0) == Some(x)).unwrap().1;
+        // (all that a self-revoke takes)
+        let all: BTreeSet<(Id, usize)> = [x].into_iter().chain((2..5).filter(|_| x.1 < 40).map(|r| (x.0, 40 + 10 * r + x.1))).collect();
+        let of: Vec<usize> = r.nodes.iter().filter(|n| taking(*n.0).is_some_and(|x| all.contains(&x))).map(|n| *n.1).collect();
         let mut v = self.v.clone();
-        if !r.s.loops.iter().any(|l| l.contains(&i)) {
-            for l in r.s.decided.iter().filter(|l| l.contains(&i)) {
+        if !r.s.loops.iter().any(|l| of.iter().any(|i| l.contains(i))) {
+            for l in r.s.decided.iter().filter(|l| of.iter().any(|i| l.contains(i))) {
                 self.takings(&r, |i| l.contains(&i)).iter().for_each(|t| { v.trust.remove(t); });
             }
         }
         let m = Model::new(self.w, &v);
-        let r = m.settled(true, &BTreeSet::from([x]));
+        let r = m.settled(true, &all);
         m.takings(&r, |i| r.s.stands[i])
     }
 
@@ -943,10 +953,8 @@ impl Model<'_> {
             }
         }
         for (n, _) in r.nodes.iter().filter(|x| s.open[*x.1]) {
-            match *n {
-                Node::Hides(c, t, _) => { used.insert((self.w.commits[c].author, t)); }
-                Node::Answers(s, t, _) => used.extend(self.answers(s, t).map(|v| (self.w.commits[v].author, t))),
-                _ => {}
+            if let Node::Hides(c, t, _) = *n {
+                used.insert((self.w.commits[c].author, t));
             }
         }
         let sure = |g: &Grant| self.w.record(g.0, g.1) || acts.iter().any(|&x| self.w.on(x.0) == Some(g.1) && self.w.grant(x).unwrap().0 == g.0 && self.w.gives(x) && s.stands[r.nodes[&Node::Gives(x.0, x.1)]]);

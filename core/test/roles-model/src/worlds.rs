@@ -63,6 +63,16 @@ pub fn world(rng: &mut Rng, m: &Mix, n: usize) -> World {
     let mut fresh: KeyId = 100_000;
     for _ in 0..n {
         let c = commit(rng, m, &w, &mut fresh);
+        if let Kind::Next(k, names) = &c.kind {
+            // now and then it puts some out, or hands over
+            if names.len() > 1 && pick(rng, 2) == 0 {
+                w.puts.insert(w.commits.len(), names.iter().copied().filter(|_| pick(rng, 2) == 0).collect());
+            }
+            let sets: Vec<Id> = std::iter::once(FIRST).chain((0..w.commits.len()).filter(|&i| w.commits[i].author == c.author && matches!(w.commits[i].kind, Kind::Next(..)))).collect();
+            if k.is_none_or(|k| k.0.is_some()) && pick(rng, 5) == 0 {
+                w.to.insert(w.commits.len(), sets[pick(rng, sets.len())]);
+            }
+        }
         w.commits.push(c);
     }
     // now and then the last actor is the public, whose keys nothing replaces
@@ -119,6 +129,7 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
     let role_of = |kind| Commit { author, keys: BTreeSet::new(), ts, kind };
     if k < m.successions {
         let lower = pick(rng, 3) == 0;
+        let alone = pick(rng, 3) == 0;
         let mut new = || { *fresh += 1; *fresh };
         let (a, b, c) = (new(), new(), new());
         let give = match (lower, pick(rng, 8)) {
@@ -128,11 +139,6 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
             (false, 1 | 2) => Some(Keys(Some(a), a, a)),
             (false, 3) => Some(Keys(Some(a), b, c)),
             // (now and then a key had before)
-            // (or gives way to a set given before)
-            (false, 5) if pick(rng, 2) == 0 => {
-                let l: Vec<Keys> = w.commits.iter().filter(|c| c.author == author).filter_map(|c| if let Kind::Next(Some(k), _) = &c.kind { Some(*k) } else { None }).filter(|k| k.0.is_some()).collect();
-                l.get(pick(rng, l.len())).copied().or(Some(Keys(Some(a), b, b)))
-            }
             (false, 4) if pick(rng, 3) == 0 => Some(Keys(Some(a), all[pick(rng, all.len())].0, b)),
             (false, _) => Some(Keys(Some(a), b, b)),
         };
@@ -157,6 +163,11 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
         // some, all or none of its author's lower ones so far
         let few = pick(rng, 5);
         names.extend(sets.iter().copied().filter(|&c| !lower && given(c).is_some_and(|k| k.0.is_none())).filter(|_| pick(rng, 4) < few));
+        // (or it gives a write key again it is signed with)
+        let give = match (give, signed.first()) {
+            (Some(Keys(None, _, r)), Some(&k)) if alone => Some(Keys(None, k, r)),
+            _ => give,
+        };
         return Commit { keys: signed, ..role_of(Kind::Next(give, names)) };
     }
     k -= m.successions;

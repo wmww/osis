@@ -36,8 +36,9 @@ impl Parts {
     /// Whether held part `s` could have applied.
     fn could_now(&self, s: Slot) -> bool {
         let it = self.it(s);
-        if it.dated.is_some() {
-            return true;
+        if let Some(d) = it.dated {
+            // (nothing is answered where nobody speaks)
+            return !it.answer() || !self.against.of(&(d.by, d.on)).is_empty();
         }
         if !it.well {
             return false;

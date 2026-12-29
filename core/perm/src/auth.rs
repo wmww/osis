@@ -1,135 +1,101 @@
-//! What a commit's keys take to be its actor's (spec/actors.md §4.2): nothing, or words.
+//! What a commit's keys take to be its actor's (spec/actors.md §4.2): nothing, or that it gets past some successions.
 
-use osis_base::{SuccessionId};
+use osis_base::SuccessionId;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// How a commit's keys answer whose it is (spec/actors.md §4.2), by when it came and the words for it: the first test is
-/// what is asked. The same for every commit signed alike.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct Auth(pub(super) Arc<Vec<Test>>);
+/// A succession a commit is asked about: the last ms by which what came was in time for it, and by which it came before it, unless its
+/// date takes that (0: no matter when).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Ask {
+    pub by: SuccessionId,
+    pub until: u64,
+    pub late: u64,
+}
 
-/// What is asked at one set: where nothing replaces it, that the commit is of that set; else for each kind of what does, whole
-/// and lower, that it gets past each of them (`Asked::any`: past one).
+/// Whose a commit is, by its keys, at each end of its author's that is asked: past all of these, or never (none). The same for every
+/// commit signed alike.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Test {
-    pub here: bool,
-    pub asked: Vec<Asked>,
+pub struct Auth {
+    ends: Arc<Vec<Option<Vec<Ask>>>>,
+    /// Where one end is enough.
+    any: bool,
 }
 
-/// Several successions a commit is to get past, listed once for all that is asked about them. Past one: it came in time (`timed`:
-/// that may be), or a word stands, or a later test holds, by the one's place in the list; to that one a word says nothing.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Asked {
-    pub of: Arc<Gave>,
-    pub any: bool,
-    pub timed: bool,
-    /// The places of those for which it is not, though it is for the others.
-    pub untimed: Vec<usize>,
-    pub next: Vec<(usize, usize)>,
+impl Default for Auth {
+    /// By no key of its author's.
+    fn default() -> Auth {
+        Auth { ends: Arc::default(), any: true }
+    }
 }
 
-/// Successions of one kind, each with the last ms by which what came was in time, and by which it came before it, unless its
-/// date takes that.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub(super) struct Gave {
-    pub all: Vec<(SuccessionId, u64, u64)>,
-    /// What came by then is in time for each.
-    pub first: u64,
+/// What is asked beside the keys and when it came: whether a word against a succession stands, whether one takes by its date what came
+/// after that, and whether one is answered.
+pub(super) trait Says {
+    fn word(&mut self, s: &SuccessionId) -> bool;
+    fn takes(&mut self, s: &SuccessionId) -> bool;
+    fn answered(&mut self, s: &SuccessionId) -> bool;
 }
 
-impl Asked {
-    /// Each of them: until when and how late it lets a commit by, and the later test that does.
-    fn each(&self) -> impl Iterator<Item = (SuccessionId, u64, u64, Option<usize>)> + '_ {
-        let mut next = self.next.iter().peekable();
-        self.of.all.iter().enumerate().map(move |(i, &(by, until, late))| {
-            let (until, late) = if self.timed && self.untimed.binary_search(&i).is_err() { (until, late) } else { (0, 0) };
-            (by, until, late, next.next_if(|n| n.0 == i).map(|n| n.1))
-        })
+/// Nothing is said, and whatever may be taken is.
+struct Silent;
+impl Says for Silent {
+    fn word(&mut self, _: &SuccessionId) -> bool {
+        false
+    }
+    fn takes(&mut self, _: &SuccessionId) -> bool {
+        true
+    }
+    fn answered(&mut self, _: &SuccessionId) -> bool {
+        false
     }
 }
 
 impl Auth {
     pub fn yes() -> Auth {
-        Auth(Arc::new(vec![Test { here: true, asked: vec![] }]))
+        Auth { ends: Arc::default(), any: false }
     }
-    pub(super) fn each(&self) -> impl Iterator<Item = (SuccessionId, u64, u64, Option<usize>)> + '_ {
-        self.0.iter().flat_map(|t| &t.asked).flat_map(Asked::each)
+    pub(super) fn at(ends: Vec<Option<Vec<Ask>>>, any: bool) -> Auth {
+        Auth { ends: Arc::new(ends), any }
     }
-    /// The successions a word against which may be asked for, of what came at `received`.
-    pub fn asks(&self, received: u64) -> BTreeSet<SuccessionId> {
-        self.each().filter(|t| t.1 < received && t.3.is_none()).map(|t| t.0).collect()
+    pub(super) fn asked(&self) -> impl Iterator<Item = Ask> + '_ {
+        self.ends.iter().flatten().flatten().copied()
     }
-    /// The successions whose date takes what came at `received`, where they may: it came after that, and before them.
+    /// The successions a word against which may be asked for.
+    pub fn asks(&self) -> BTreeSet<SuccessionId> {
+        self.asked().map(|a| a.by).collect()
+    }
+    /// Those before which what came at `received` came.
+    pub fn before(&self, received: u64) -> BTreeSet<SuccessionId> {
+        self.asked().filter(|a| received <= a.late).map(|a| a.by).collect()
+    }
+    /// Those of them whose date takes that, where they may.
     pub fn dated(&self, received: u64) -> BTreeSet<SuccessionId> {
-        let timed = self.0.iter().flat_map(|t| &t.asked).filter(|a| a.timed && a.of.first < received);
-        timed.flat_map(Asked::each).filter(|t| t.1 < received && received <= t.2).map(|t| t.0).collect()
+        self.asked().filter(|a| a.until < received && received <= a.late).map(|a| a.by).collect()
     }
-    /// Whether it holds for what came at `received`, `word` saying whether one against a succession stands, whatever a
-    /// succession's date may take being taken.
-    pub fn holds(&self, received: u64, word: impl FnMut(&SuccessionId) -> bool) -> bool {
-        self.holds_by(received, word, |_| true)
-    }
-    /// `holds`, `takes` saying whether the date of a succession takes what came after it.
-    pub fn holds_by(&self, received: u64, mut word: impl FnMut(&SuccessionId) -> bool, mut takes: impl FnMut(&SuccessionId) -> bool) -> bool {
-        // (a test names only later ones)
-        let mut out = vec![false; self.0.len()];
-        for (n, t) in self.0.iter().enumerate().rev() {
-            let mut past = |a: &Asked| {
-                if a.timed && a.untimed.is_empty() && received <= a.of.first {
-                    return true;
-                }
-                let mut one = |(by, until, late, next): (SuccessionId, u64, u64, Option<usize>)| {
-                    crate::count::walked(1);
-                    received <= until || next.is_some_and(|n| out.get(n) == Some(&true)) || received <= late && !takes(&by) || next.is_none() && word(&by)
-                };
-                if a.any { a.each().any(&mut one) } else { a.each().all(&mut one) }
-            };
-            let ok = if t.asked.is_empty() { t.here } else { t.asked.iter().all(&mut past) };
-            if let Some(x) = out.get_mut(n) {
-                *x = ok;
-            }
+    fn past(a: &Ask, received: u64, s: &mut impl Says) -> bool {
+        if received <= a.until && !s.answered(&a.by) {
+            return true;
         }
-        out.first().copied().unwrap_or(false)
+        crate::count::walked(1);
+        a.until < received && received <= a.late && !s.takes(&a.by) && !s.answered(&a.by) || s.word(&a.by)
     }
-    /// The successions against which a word is missing, of what came at `received`, where it does not hold.
-    pub fn lacks(&self, received: u64, mut word: impl FnMut(&SuccessionId) -> bool, mut takes: impl FnMut(&SuccessionId) -> bool) -> BTreeSet<SuccessionId> {
-        let mut out = BTreeSet::new();
-        let (mut seen, mut todo) = (BTreeSet::new(), vec![0]);
-        while let Some(n) = todo.pop() {
-            let Some(t) = self.0.get(n).filter(|_| seen.insert(n)) else { continue };
-            for a in &t.asked {
-                let mut had = |t: &(SuccessionId, u64, u64, Option<usize>)| received <= t.1 || received <= t.2 && !takes(&t.0);
-                if a.any && a.each().any(|t| had(&t)) {
-                    continue;
-                }
-                for t in a.each().filter(|t| a.any || !had(t)) {
-                    match t.3 {
-                        Some(n) => todo.push(n),
-                        None if !word(&t.0) => _ = out.insert(t.0),
-                        None => {}
-                    }
-                }
-            }
-        }
-        out
+    /// Whether it holds for what came at `received`.
+    pub(super) fn holds(&self, received: u64, s: &mut impl Says) -> bool {
+        let mut end = |e: &Option<Vec<Ask>>| e.as_ref().is_some_and(|l| l.iter().all(|a| Auth::past(a, received, s)));
+        if self.any { self.ends.iter().any(&mut end) } else { self.ends.iter().all(&mut end) }
     }
-    /// The last ms at which what came then needs no word (0: never).
-    pub fn until(&self) -> u64 {
-        let mut out = vec![0; self.0.len()];
-        for (n, t) in self.0.iter().enumerate().rev() {
-            let past = |a: &Asked| {
-                if !a.any && !a.timed && a.next.len() < a.of.all.len() {
-                    return 0;
-                }
-                let each = a.each().map(|(_, until, _, next)| until.max(next.and_then(|n| out.get(n).copied()).unwrap_or(0)));
-                if a.any { each.max().unwrap_or(0) } else { each.min().unwrap_or(u64::MAX) }
-            };
-            let v = if t.asked.is_empty() { if t.here { u64::MAX } else { 0 } } else { t.asked.iter().map(past).min().unwrap_or(0) };
-            if let Some(x) = out.get_mut(n) {
-                *x = v;
-            }
-        }
-        out.first().copied().unwrap_or(0)
+    /// Whether it does by the keys alone.
+    pub fn is_plain(&self) -> bool {
+        self.holds(u64::MAX, &mut Silent)
+    }
+    /// Those it does not get past.
+    pub(super) fn lacks(&self, received: u64, s: &mut impl Says) -> BTreeSet<SuccessionId> {
+        self.asked().filter(|a| !Auth::past(a, received, s)).map(|a| a.by).collect()
+    }
+    /// The last ms at which what came then needs no word (0: never). `worded`: whether somebody speaks against a succession anywhere.
+    pub(super) fn until(&self, worded: &dyn Fn(&SuccessionId) -> bool) -> u64 {
+        let end = |e: &Option<Vec<Ask>>| e.as_ref().map_or(0, |l| l.iter().map(|a| if worded(&a.by) { 0 } else { a.until }).min().unwrap_or(u64::MAX));
+        if self.any { self.ends.iter().map(end).max().unwrap_or(0) } else { self.ends.iter().map(end).min().unwrap_or(u64::MAX) }
     }
 }

@@ -16,7 +16,8 @@ pub(super) type E = u32;
 pub(super) type Slot = u32;
 /// A role; `None` is no role.
 pub(super) type Lvl = Option<Role>;
-/// An act: what part `act / 2` gives or, where odd, what it takes.
+/// An act: what part `act / 2` gives or, where odd, what it takes. A self-revoke gives nothing: its even one is what it takes of its
+/// author's acts (spec/validity.md §1.4), the odd one that its grant ends.
 pub(super) type Act = u32;
 
 pub(super) const ADMIN: Lvl = Some(Role::Admin);
@@ -69,6 +70,8 @@ pub(super) enum Need {
     Flag(Role),
     /// That it give more than this, or more with may-grant (a self-revoke's, of the grant it lowers).
     Above(Lvl, Lvl),
+    /// Of no grant: an answer stands by words (spec/actors.md §5.3).
+    Words,
 }
 
 impl Need {
@@ -82,6 +85,7 @@ impl Need {
             Need::Role(r) => role >= Some(r),
             Need::Flag(r) => flag >= Some(r),
             Need::Above(r, g) => role > r || flag > g,
+            Need::Words => false,
         }
     }
 }
@@ -101,7 +105,7 @@ pub(super) struct Ground {
     pub level: Role,
     /// What the date of a succession needs to take it: `need`, but any role for a self-revoke.
     pub dated: Need,
-    /// As a may-grant grant: only where the grant it is on gives nothing just before it.
+    /// As a may-grant grant.
     pub adds: bool,
 }
 
@@ -116,7 +120,8 @@ impl Ground {
 }
 
 /// What succession `by` takes on a thing by its date: what its actor did there that came after that and before the
-/// succession, and needed `need` of the actor's grant (spec/actors.md §4.2). An act as any, resting on that grant.
+/// succession, and needed `need` of the actor's grant (spec/actors.md §4.2), an act resting on that grant. Or, by `Need::Words`, that it is
+/// answered there for acts: that nothing counts any more by having come in time. (For content, which nothing rests on, both are asked anew.)
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Dated {
     pub by: SuccessionId,
@@ -134,12 +139,13 @@ impl Dated {
             Need::Role(r) => r as u32,
             Need::Flag(r) => 8 + r as u32,
             Need::Above(..) => 16,
+            Need::Words => 32,
         };
         WriteId(CommitId(osis_base::hash::hash(&b)), n)
     }
 }
 
-/// A grant write, a commit's words, or what a succession takes by its date.
+/// A grant write, a commit's words, or what a succession takes (`Dated`).
 #[derive(Clone)]
 pub(super) struct Item {
     pub key: Key,
@@ -171,6 +177,13 @@ pub(super) struct Item {
     pub under: Vec<Slot>,
 }
 
+/// Who asks what a grant gives: by its commit a list may name it, and self-revokes with one list are as one (spec/validity.md §1.4).
+#[derive(Clone, Copy, Default)]
+pub(super) struct Who<'a> {
+    pub commit: Option<&'a CommitId>,
+    pub leaves: Option<&'a CommitList>,
+}
+
 /// A commit's words, by their `WriteId` index.
 pub(super) const WORDS: u32 = u32::MAX;
 
@@ -183,6 +196,10 @@ impl Item {
     pub fn idle(&self) -> bool {
         self.against.is_some() || self.dated.is_some()
     }
+    /// Whether it is an answer.
+    pub fn answer(&self) -> bool {
+        self.dated.is_some_and(|d| d.need == Need::Words)
+    }
     /// What its value gives, and what it gives with may-grant.
     pub fn after(&self) -> (Lvl, Lvl) {
         levels(self.value.as_ref())
@@ -191,22 +208,18 @@ impl Item {
     pub fn gives(&self) -> Lvl {
         if self.idle() || self.leave { None } else { self.after().0 }
     }
-    /// A lowering (spec/validity.md §1.1).
+    /// A lowering (spec/validity.md §1.1), a self-revoke among them.
     pub fn lowering(&self) -> bool {
-        !(self.idle() || self.leave) && self.list.is_some() && self.after() < (ADMIN, ADMIN)
+        !self.idle() && self.list.is_some() && (self.leave || self.after() < (ADMIN, ADMIN))
     }
     /// Whether it holds a taking.
     pub fn takes(&self) -> bool {
-        self.leave || self.lowering() || self.dated.is_some()
-    }
-    /// Whether its giving may stand as a may-grant grant.
-    pub fn adds(&self) -> bool {
-        self.gives().is_some_and(|r| r < Role::Admin)
+        self.lowering() || self.dated.is_some()
     }
     /// Its acts.
     pub fn acts(&self, s: Slot) -> impl Iterator<Item = Act> + use<> {
         let on = self.well && self.could && self.against.is_none();
-        let g = on && self.gives().is_some();
+        let g = on && (self.gives().is_some() || self.leave && self.lowering());
         let t = on && self.takes();
         g.then_some(giving(s)).into_iter().chain(t.then_some(taking(s)))
     }
@@ -215,19 +228,19 @@ impl Item {
         let [write, admin] = &self.auth;
         if l == Role::Admin { admin } else { write }
     }
-    /// Whether no word is asked for it.
-    pub fn plain(&self) -> bool {
-        self.auth(Role::Admin).holds(self.received, |_| false)
-    }
     pub fn names(&self, c: &CommitId) -> bool {
         self.list.as_ref().is_some_and(|l| l.covers(c))
     }
     /// What a word for its acts is asked for.
     pub fn asks(&self) -> Asks<'_> {
         if self.dated.is_some() {
-            return Asks { names: std::slice::from_ref(&self.key.commit), on: self.on, role: Role::Admin, class: Class::Asked, author: self.author, other: None };
+            return Asks { names: std::slice::from_ref(&self.key.commit), on: self.on, role: Role::Admin, class: Class::Asked, author: self.author, other: Role::Admin };
         }
-        Asks { names: std::slice::from_ref(&self.id.0), on: self.on, role: Role::Admin, class: if self.idle() { Class::Listed } else { Class::Asked }, author: self.author, other: (!self.leave).then_some(Role::Admin) }
+        Asks { names: std::slice::from_ref(&self.id.0), on: self.on, role: Role::Admin, class: if self.idle() { Class::Listed } else { Class::Asked }, author: self.author, other: Role::Admin }
+    }
+    /// Who asks what a grant gives, for a self-revoke of it.
+    pub fn who(&self) -> Who<'_> {
+        Who { commit: Some(if self.dated.is_some() { &self.key.commit } else { &self.id.0 }), leaves: self.list.as_ref().filter(|_| self.leave) }
     }
     /// Whether it gives words (spec/actors.md §5): a lowering with a list, or a commit's own.
     pub fn speaks(&self) -> bool {
@@ -287,6 +300,8 @@ pub(super) struct Parts {
     /// Per commit, the held parts whose list names it; and per commit of a lowering or succession and commit named, the words.
     pub named: SetMap<CommitId, Slot>,
     pub vouched: SetMap<(CommitId, CommitId), Slot>,
+    /// Per succession and thing, the words against it there.
+    pub against: SetMap<(SuccessionId, Tid), Slot>,
     /// The held commits whose words are asked for as other words fall: with a grant write, words or a purge request.
     asking: Set<CommitId>,
     /// Those each part that speaks names.
@@ -299,7 +314,7 @@ pub(super) struct Parts {
 impl Parts {
     pub fn new() -> Parts {
         let nil = GrantInfo { name: (ActorId::NONE, Tid::from_bytes([0; 24])), record: false, on: Set::new(), resting: Set::new(), could: Set::new() };
-        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), dated: Map::new(), dated_by: SetMap::default(), taking_of: SetMap::default(), commits: Map::new(), by_key: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
+        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), dated: Map::new(), dated_by: SetMap::default(), taking_of: SetMap::default(), commits: Map::new(), by_key: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), against: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
     }
 
     pub fn is_record(&self, (actor, target): &(ActorId, Tid)) -> bool {
@@ -358,13 +373,22 @@ impl Parts {
             let auth = self.auths(&it.id.0, &it.author, &it.signed);
             self.due.could.insert((k, s));
             if auth != was {
+                let was = self.had_in_time(s);
                 self.items[s].auth = auth;
-                self.follow_doubt(s);
-                self.due.moved.extend(acts);
-                self.move_spoken(s);
                 self.follow_dated(s, true);
+                // (one that came in time, and still did, against what nobody speaks against reads as it did)
+                if !(was && self.had_in_time(s)) {
+                    self.due.moved.extend(acts);
+                    self.move_spoken(s);
+                }
             }
         }
+    }
+
+    /// Moves the actors, `f` told of a succession whether somebody speaks against it on some thing.
+    pub fn move_actors<T>(&mut self, f: impl FnOnce(&mut Actors, &dyn Fn(&SuccessionId) -> bool) -> T) -> T {
+        let Parts { actors, against, .. } = self;
+        f(actors, &|s| against.range((*s, Tid::from_bytes([0; 24]))..).next().is_some_and(|x| x.0.0 == *s))
     }
 
     /// What of its author's grant is needed by what a succession's date may take of `it`, at each level it is asked at.
@@ -385,7 +409,8 @@ impl Parts {
         let it = self.it(s);
         let (author, e, on, was) = (it.author, it.by, it.on, it.under.clone());
         let of = |(l, need): (Role, Need)| it.auth(l).dated(it.received).into_iter().map(move |by| Dated { by, on, need });
-        let want: BTreeSet<Dated> = if held { Self::dated_needs(it).into_iter().flat_map(of).collect() } else { BTreeSet::new() };
+        let answers = [Role::Write, Role::Admin].into_iter().flat_map(|l| it.auth(l).before(it.received)).map(|by| Dated { by, on, need: Need::Words });
+        let want: BTreeSet<Dated> = if held { Self::dated_needs(it).into_iter().flat_map(of).chain(answers).collect() } else { BTreeSet::new() };
         let now: Vec<Slot> = want.into_iter().filter_map(|d| self.dated.get(&d).copied().or_else(|| self.make_dated(d, author, e))).collect();
         for x in was.iter().filter(|x| !now.contains(x)) {
             self.taking_of.remove(x, &s);
@@ -396,6 +421,7 @@ impl Parts {
         for x in &now {
             self.taking_of.insert(*x, s);
         }
+        self.follow_doubt(s);
         if now != was {
             self.items[s].under = now;
         }
@@ -481,13 +507,11 @@ impl Parts {
         self.due.moved.extend(acts);
     }
 
-    /// The acts reading what grant `e` gives after `k`: those resting on it, those words resting on it speak for, and the
-    /// conditions of the may-grant grants on it.
+    /// The acts reading what grant `e` gives after `k`: those resting on it, and those words resting on it speak for or answer.
     pub fn reading_grant(&self, e: E, k: Key) -> impl Iterator<Item = Act> + '_ {
         let ed = self.ed(e);
-        let on = ed.on.range((k, 0)..).filter(|x| self.it(x.1).adds()).map(|x| giving(x.1));
         let vouched = ed.resting.range((k, 0)..).filter(|x| self.it(x.1).idle()).flat_map(|x| self.spoken_for(x.1));
-        ed.resting.range((k, 0)..).flat_map(|x| self.it(x.1).acts(x.1)).chain(on).chain(vouched)
+        ed.resting.range((k, 0)..).flat_map(|x| self.it(x.1).acts(x.1)).chain(vouched)
     }
 
     /// The commits whose words from part `w`, or from what rests on such words, are asked for as others fall.
@@ -513,9 +537,18 @@ impl Parts {
         out
     }
 
-    /// The acts among them.
+    /// The acts among them, and the answers by such words.
     fn spoken_for(&self, w: Slot) -> impl Iterator<Item = Act> + '_ {
-        self.spoken(w).into_iter().flat_map(|c| self.of_name(&c).collect::<Vec<_>>()).flat_map(|s| self.it(s).acts(s))
+        let all = self.spoken(w);
+        let words = all.iter().filter_map(|c| self.commits.get(c)).flat_map(|v| v.iter().copied()).chain([w]);
+        let answers: Vec<Act> = words.flat_map(|w| self.answered_by(w).collect::<Vec<_>>()).collect();
+        all.into_iter().flat_map(|c| self.of_name(&c).collect::<Vec<_>>()).flat_map(|s| self.it(s).acts(s)).chain(answers)
+    }
+
+    /// The answers that words `w` may uphold.
+    fn answered_by(&self, w: Slot) -> impl Iterator<Item = Act> + '_ {
+        let it = self.it(w);
+        it.against.iter().flat_map(|a| a.iter()).filter_map(|c| self.dated.get(&Dated { by: SuccessionId(c.0), on: it.on, need: Need::Words })).filter(|&&s| self.it(s).could).map(|&s| taking(s))
     }
 
     pub fn grant(&self, actor: &ActorId, target: &Tid) -> Option<E> {
@@ -531,9 +564,29 @@ impl Parts {
         self.ids.get(id).map(|&s| (s, self.it(s)))
     }
 
+    /// Whether part `s` is its author's by its keys, and as it came in time against all these leave to ask about, nobody speaking against
+    /// those on its thing.
+    fn had_in_time(&self, s: Slot) -> bool {
+        struct InTime<'a>(&'a Parts, Tid);
+        impl crate::auth::Says for InTime<'_> {
+            fn word(&mut self, _: &SuccessionId) -> bool {
+                false
+            }
+            fn takes(&mut self, _: &SuccessionId) -> bool {
+                true
+            }
+            fn answered(&mut self, c: &SuccessionId) -> bool {
+                !self.0.against.of(&(*c, self.1)).is_empty()
+            }
+        }
+        let it = self.it(s);
+        [Role::Write, Role::Admin].into_iter().all(|l| it.auth(l).holds(it.received, &mut InTime(self, it.on)))
+    }
+
     /// Whether part `s` is among those whose author is in doubt.
     pub fn follow_doubt(&mut self, s: Slot) {
-        let on = self.it(s).could && !self.it(s).plain();
+        let it = self.it(s);
+        let on = it.could && it.dated.is_none() && !self.had_in_time(s);
         mark(&mut self.doubt, s, on);
     }
 
@@ -598,6 +651,7 @@ impl Parts {
                 self.index(&it, s, true);
                 self.items[s] = it;
                 self.move_spoken(s);
+                self.doubt_again(s);
                 self.follow_dated(s, true);
                 slots.push(s);
             }
@@ -621,6 +675,9 @@ impl Parts {
         if !it.idle() {
             mark(&mut self.grants[it.e].on, k, on);
         }
+        for c in it.against.iter().flat_map(|a| a.iter()) {
+            self.against.mark((SuccessionId(c.0), it.on), s, on);
+        }
         for c in it.list.iter().flat_map(|l| l.commits()) {
             self.named.mark(*c, s, on);
             for r in it.against.iter().flat_map(|a| a.iter()) {
@@ -641,9 +698,29 @@ impl Parts {
                 self.follow_dated(s, false);
                 let it = std::mem::replace(&mut self.items[s], Item::nil());
                 self.index(&it, s, false);
+                self.items[s] = it;
+                self.doubt_again(s);
+                self.items[s] = Item::nil();
                 self.freed.push(s);
             }
             self.ask_no_more(c);
+        }
+    }
+
+    /// The successions that words of `commits` speak against.
+    pub fn answers_of(&self, commits: &[CommitId]) -> BTreeSet<SuccessionId> {
+        commits.iter().filter_map(|c| self.commits.get(c)).flat_map(|v| v.iter()).flat_map(|&s| self.it(s).against.iter().flat_map(|a| a.iter())).map(|c| SuccessionId(c.0)).collect()
+    }
+
+    /// Words `s` came or went: what came in time against those they speak against may be in doubt now, or no more.
+    fn doubt_again(&mut self, s: Slot) {
+        let it = self.it(s);
+        let of: Vec<Slot> = it.against.iter().flat_map(|a| a.iter()).filter_map(|c| self.dated.get(&Dated { by: SuccessionId(c.0), on: it.on, need: Need::Words }).copied()).collect();
+        for x in of {
+            self.due.could.insert((self.it(x).key, x));
+            for s in self.taking_of.of(&x).iter().copied().collect::<Vec<_>>() {
+                self.follow_doubt(s);
+            }
         }
     }
 
@@ -661,6 +738,7 @@ impl Parts {
         let one = |g| [Some(g), None];
         let all = match it.gives() {
             _ if let Some(d) = it.dated => one(Ground::of(d.need, Role::Admin)),
+            _ if it.leave && a == giving(slot(a)) => one(Ground { dated: Need::Role(Role::Sync), ..Ground::of(Need::Role(Role::Admin), Role::Admin) }),
             _ if it.leave => one(Ground { dated: Need::Role(Role::Sync), ..Ground::of(Need::left(it.value.as_ref()), Role::Admin) }),
             Some(r) if a == giving(slot(a)) => Ground::giving(r),
             _ => one(Ground::of(Need::Role(Role::Admin), Role::Admin)),
@@ -673,7 +751,7 @@ impl Parts {
         let s = slot(a);
         let it = self.it(s);
         let mut out = BTreeSet::new();
-        if a == taking(s) {
+        if a == taking(s) || it.leave {
             if it.dated.is_some() {
                 for &x in self.taking_of.of(&s) {
                     out.extend(self.it(x).acts(x));

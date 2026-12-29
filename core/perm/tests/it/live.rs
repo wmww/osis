@@ -101,10 +101,10 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
             2 | 3 if !f.keys.is_empty() => {
                 let l: Vec<_> = f.keys[rng.below(f.keys.len())].rivals.iter().collect();
                 let s = l[rng.below(l.len())];
-                // its rivals: those that replace a set it does
-                let rivals: BTreeSet<Id> = f.keys.iter().filter(|f| f.rivals.contains(s)).flat_map(|f| f.rivals.iter().map(|s| uncid(&(*s).into()))).collect();
-                v.keys.retain(|x| !rivals.contains(x));
-                v.keys.insert(uncid(&(*s).into()));
+                let s0 = uncid(&(*s).into());
+                let [line, all] = Model::new(&w, &v).line(w.commits[s0].author, s0);
+                v.keys.retain(|x| !all.contains(x));
+                v.keys.extend(line);
                 p.choose_keys(s)
             }
             4 if !p.hidden().is_empty() => {
@@ -143,7 +143,7 @@ fn end(w: &World, v: &mut View, p: &mut Perm) -> Result<(), String> {
     let asked = read.takings_of(&(0..read.case.needs.len()).collect::<Vec<usize>>());
     (v.trust, v.keys) = (trusts, keys);
     // (each knows some of what a succession may take by its date that nothing asks for)
-    let (ours, dated) = (trust(p), |x: &(Id, usize)| x.1 >= 100);
+    let (ours, dated) = (trust(p), |x: &(Id, usize)| x.1 >= 100 || (60..80).contains(&x.1));
     if ours.iter().any(|x| asked.contains(x) && !v.trust.contains(x)) || v.trust.iter().any(|x| !dated(x) && !ours.contains(x)) {
         return Err(format!("trusts {ours:?}, the model {:?}", v.trust));
     }

@@ -24,6 +24,11 @@ pub fn sid(c: Id) -> SuccessionId {
     SuccessionId(cid(c).0)
 }
 
+/// A set of `f`'s keys, by name.
+pub fn set(f: m::Tid, s: Id) -> SuccessionId {
+    if s == m::FIRST { SuccessionId::first(&act(f)) } else { sid(s) }
+}
+
 pub fn cid(c: Id) -> CommitId {
     let mut b = [0; 32];
     b[..8].copy_from_slice(&(c as u64 + 1).to_be_bytes());
@@ -67,7 +72,7 @@ pub fn commit(w: &World, c: Id, at: u64) -> Result<Commit, Succession> {
     let x = &w.commits[c];
     let signed: Vec<ActorKeyId> = x.keys.iter().map(|&k| key(k)).collect();
     match &x.kind {
-        Kind::Next(k, names) => Err(Succession { id: sid(c), actor: act(x.author), ts: ms(x.ts), received: at, signed, gives: k.as_ref().map_or(Gives::Nothing, |k| Gives::Keys(keys(k))), names: names.iter().map(|&s| if s == m::FIRST { SuccessionId::first(&act(x.author)) } else { sid(s) }).collect(), inner_author: None }),
+        Kind::Next(k, names) => Err(Succession { id: sid(c), actor: act(x.author), ts: ms(x.ts), received: at, signed, gives: w.to.get(&c).map(|&t| Gives::To(set(x.author, t))).or(k.as_ref().map(|k| Gives::Keys(keys(k)))).unwrap_or(Gives::Nothing), names: names.iter().map(|&s| set(x.author, s)).collect(), puts_out: w.puts.get(&c).into_iter().flatten().map(|&s| set(x.author, s)).collect(), inner_author: None }),
         Kind::On { on, parts, names, against } => {
             let of = |p: &Piece| {
                 let kind = match p {
@@ -123,9 +128,13 @@ pub fn place(p: &Perm, x: &WriteId) -> (Id, usize) {
     let roles = [roles_model::Role::Sync, roles_model::Role::Read, roles_model::Role::Write, roles_model::Role::Admin];
     match p.dated(x) {
         Some((s, t)) => {
-            let r = roles[x.1 as usize % 8];
-            (uncid(&s.into()), m::hiding(u32::from_be_bytes(t.as_bytes()[..4].try_into().unwrap()), if x.1 < 8 { m::Need::Role(r) } else { m::Need::Flag(r) }))
+            if x.1 == 32 {
+                return (uncid(&s.into()), 94 + 100 * (1 + u32::from_be_bytes(t.as_bytes()[..4].try_into().unwrap()) as usize));
+            }
+            (uncid(&s.into()), m::hiding(u32::from_be_bytes(t.as_bytes()[..4].try_into().unwrap()), if x.1 < 8 { m::Need::Role(roles[x.1 as usize % 8]) } else { m::Need::Flag(roles[x.1 as usize % 8]) }))
         }
+        // (what a self-revoke takes of its author's own)
+        None if x.1 >> 30 == 1 => (uncid(&x.0), 80 + (x.1 & 0xff) as usize),
         None => part(x),
     }
 }
@@ -163,7 +172,9 @@ pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
         return Some(format!("undecided: the model {undecided:?}, perm {:?}", p.undecided()));
     }
     let forks: BTreeSet<BTreeSet<(Id, usize)>> = p.open_forks().iter().map(|f| f.iter().map(|x| place(p, x)).collect()).collect();
-    if forks != model.forks() {
+    // (what a self-revoke takes of its author's own is told as the self-revoke)
+    let theirs: BTreeSet<BTreeSet<(Id, usize)>> = model.forks().into_iter().map(|f| f.into_iter().map(|x| if (40..90).contains(&x.1) { (x.0, x.1 % 10) } else { x }).collect()).collect();
+    if forks != theirs {
         return Some(format!("forks: the model {:?}, perm {forks:?}", model.forks()));
     }
     let keys: BTreeSet<m::Set> = p.forks().keys.iter().map(|f| f.rivals.iter().map(|s| uncid(&(*s).into())).collect()).collect();
