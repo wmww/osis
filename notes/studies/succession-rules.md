@@ -33,8 +33,7 @@ Several ends, come to or not, are a **fork** of F's keys. A node reports it and 
 A commit c of F is **authored at level l** where it passes at each end the node comes to. At an end only the sets it came of count, by what the node goes by, itself among them. Of these take the last ones that c has a key of for l: signed with a key of l or above.
 - It passes where one of them is the end, or is replaced by nothing c is asked about.
 - Else for each succession S that replaces one of them c was **in time** or a **word** for it against S stands (§5).
-- Where c has a key of none of them, but of a set that came of one, only words count, against what replaces that one.
-- A lower set that a whole succession took without naming it counts as one of them, replaced by that.
+- Where c has a key of none of them, but of a set that came of one, only words count, against what replaces that one. So it is with a lower set that a whole succession took without naming it.
 - c is not asked about lower ones where l is admin or it is signed with an admin key.
 - **In time**: the node received c at an earlier millisecond than S, and by the `ts` of S, or S does not take c by its date. What a date takes: as today, one taking for each such S, thing and need.
 
@@ -55,7 +54,8 @@ A commit c of F is **authored at level l** where it passes at each end the node 
 
 ## C. Leaves: the text
 In spec/validity.md §1.1, §1.3, §1.4, §1.8.
-- A self-revoke carries a list, as any lowering. It strikes what its author did on T, whatever date that has, unless its list or a word speaks for it, and only what the grant it lowers still gave the role for.
+- A self-revoke carries a list, as any lowering. It strikes what its author did on T, whatever date that has, unless its list or a word speaks for it, and only what the grant it lowers still gave the role for. Its list speaks for what is dated after the leave as well.
+- Two leaves of one grant with equal lists do not strike each other.
 - So one below admin strikes no act, and what it gave others stands, whatever the dates.
 - A may-grant grant has no condition: it raises. A grant gives the most of what stands on it since the last taking.
 - **Giving way**: a leave dated now, whose list lacks the party's own takings in the fork.
@@ -90,8 +90,31 @@ Ann and Ben replace F's keys apart, A then B. Cat writes with B's keys for a wee
 - **Who left as admin with an empty list** takes along whom it let in: it could have revoked them.
 - **Who was once admin** and has a friend can make two camps, so whoever comes new is asked.
 
+- **Who left as admin and signs a second leave**, dated back, with another list: a fork for who comes new. Who had the first stays.
+
+## What it does not promise
+- **Replaced keys give nothing**, where whoever made a whole succession had not heard of a lower one: what the old write key signed after that lower one, and somebody had before the whole one, counts from the whole one on, and a word of who had it so carries it to all. Today's rules do the same. Asking about every lower one held would let whoever has an old write key hide honest text by one dated back.
+- **A text under a lower set that the next whole one did not name** is hidden until somebody who had it, with the role for it, or somebody behind F speaks.
+- **Two honest leaves of one admin made apart, with lists that differ**, are a fork for who comes new, until an admin of T revokes that actor anew. A node vouches for one leave against the other only by the limit of spec/validity.md §1.8 (In time): without that, who left has an admin who was away vouch for a leave dated back, and takes along all it let in, with no fork.
+
+- **Had in time stays**, for what somebody since out did on a line that is then put out: it falls also at who had it, and nobody may say so unasked (spec/actors.md §5.4). A word by hand of an admin of T stands.
+- **An admin's lowering holds**: one lowered to read is raised again by whoever may add others up to write, by a link's text too. Today it has to leave first.
+- **A snapshot of one who leaves**, where the leave's list lacks it, goes with all that it alone carries, as no vouch speaks for a snapshot (spec/validity.md §1.7). An honest leave made apart from the actor's other node does so. Today only a leave dated before the snapshot does.
+
+## Open
+Mends not in the text above. The first three are modelled (`World::mends`, `tests/attack.rs`).
+1. **Handing over is undone by an old key.** Ann hands A over to B, B goes on to B2. Whoever has B's old admin key hands B over to A: "unless that leads back" then drops Ann's, and A is an end again. Mend: one is passed over only where every way on from the set it names leads back.
+2. **Whoever writes T answers for all text of F's.** Mend: a word answers where its author is F with the role, or an admin of T.
+3. **A revoked founder still ends the question** where no admin has yet said a word for the hidden grant. Mend: S is not answered either for who has not read T where, were what is hidden authored, a lowering by another than F would take down who answered.
+4. **A friend who only writes behind F** holds up a rival whole set there, by a lower one on it. Mend, in pick 1: the end and the whole set it is of were both made by who is in.
+5. **Read alone** has no place among rivals. It is to be picked as a lower one: put behind those, an old write key moves nodes off it.
+6. **Two camps** reads as if one word that stands by one reading alone undid all others. One that stands by both answers, whatever others say, as in the model.
+7. **Put out** is said of all that came by who is out, so also of a set on the line its author goes by. Only sets off that line are meant.
+8. **A raise and `floor`**: a grant's `floor` is that of the last giving on it (spec/validity.md §1.6), so with no condition a link's text can take earlier history from who is in already. Mend: a raise changes no `floor`.
+9. **Snapshots of who leaves**: a writer that had one in time writes a snapshot of its own before it takes the leave in.
+
 ## Modelled
-core/test/roles-model, `tests/names.rs`, `dated.rs` (`study`), `settle.rs`.
+core/test/roles-model, `tests/names.rs`, `dated.rs` (`study`), `settle.rs`, `attack.rs` (stories by hand).
 
 **Which sets a node goes by** (`names.rs`): three people replace and join apart, one joins all, then somebody with replaced keys makes things up. Wrong, of 60,000 runs without lower successions and 60,000 with: today 373 and 109; "a set is current only where nothing gone by replaces it or came of it" 35 and 26; "with one a node goes by all that it came of" 2 and 0 (1 and 0 of 100,000 where writers name ends alone); A none, of 100,000 each, before "puts out" was added, and none of 20,000 each with it.
 

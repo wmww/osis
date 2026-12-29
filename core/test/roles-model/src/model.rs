@@ -66,6 +66,8 @@ pub struct World {
     pub to: BTreeMap<Id, Id>,
     /// A control: the public lowers its own grants as any actor does.
     pub public_leaves: bool,
+    /// Study: with the mends its Open section proposes.
+    pub mends: bool,
 }
 
 /// Rules under study (notes/studies/succession-rules.md); all off: the spec's.
@@ -142,6 +144,8 @@ struct Unit {
     on: BTreeSet<usize>,
     /// Study: the ends it comes to, each with all it came of, itself too.
     ends: Vec<(usize, BTreeSet<usize>)>,
+    /// Study: a succession that hands over is passed over only where every way on from what it names leads back.
+    sound: bool,
 }
 
 impl Unit {
@@ -169,6 +173,16 @@ impl Unit {
     }
     /// Whether some way on from `t` comes to `x`.
     fn leads(&self, t: usize, x: usize) -> bool {
+        if self.sound {
+            let (mut seen, mut todo) = (BTreeSet::new(), vec![t]);
+            while let Some(t) = todo.pop() {
+                if t == x || !seen.insert(t) { continue }
+                let next = self.then(t);
+                if next.is_empty() { return false }
+                todo.extend(next.into_iter().map(|y| self.sets[y].to.unwrap_or(y)));
+            }
+            return true;
+        }
         let (mut seen, mut todo) = (BTreeSet::new(), vec![t]);
         while let Some(t) = todo.pop() {
             if t == x || self.sets[t].base == self.sets[x].base { return true }
@@ -425,6 +439,7 @@ impl<'a> Model<'a> {
             for l in [Role::Write, Role::Admin] {
                 if r.s.stands[r.nodes[&Node::Word(v, false, (v, Class::Listed, l))]] {
                     for &s in against {
+                        if self.w.mends && l < Role::Admin && self.w.commits[v].author != self.w.commits[s].author { continue }
                         let e = out.entry((self.w.on(v).unwrap(), s)).or_insert(l);
                         *e = l.max(*e);
                     }
@@ -447,7 +462,7 @@ impl<'a> Model<'a> {
     // ---- spec/actors.md §2, §3 ----
 
     fn unit(&self, f: Tid, first: Keys) -> Unit {
-        let mut u = Unit { sets: vec![KeyedSet { by: None, names: Set::new(), keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], on: BTreeSet::new(), ends: vec![] };
+        let mut u = Unit { sets: vec![KeyedSet { by: None, names: Set::new(), keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], on: BTreeSet::new(), ends: vec![], sound: self.w.mends };
         // (a name is of an earlier one)
         for &c in self.v.held.keys().filter(|&&c| self.w.commits[c].author == f) {
             let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
@@ -483,7 +498,7 @@ impl<'a> Model<'a> {
 
     /// Study: the sets, each signed by the key of every set it names, and the lines the node goes by.
     fn unit_line(&self, f: Tid, first: Keys) -> Unit {
-        let mut u = Unit { sets: vec![KeyedSet { by: None, names: Set::new(), keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], on: BTreeSet::new(), ends: vec![] };
+        let mut u = Unit { sets: vec![KeyedSet { by: None, names: Set::new(), keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], on: BTreeSet::new(), ends: vec![], sound: self.w.mends };
         for &c in self.v.held.keys().filter(|&&c| self.w.commits[c].author == f) {
             let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
             let lower = keys.is_some_and(|k| k.0.is_none());
@@ -571,9 +586,7 @@ impl<'a> Model<'a> {
         };
         let mut out: Vec<(usize, Vec<Asked>)> = vec![];
         for (end, on) in &u.ends {
-            // (one with a key of a lower set that no whole one names has one of its base's)
-            let whole_later = |z: usize| !u.next_on(z, true, on).is_empty();
-            let own: Vec<usize> = mine.iter().copied().filter(|&z| on.contains(&z) || on.contains(&u.sets[z].base) && whole_later(z)).collect();
+            let own: Vec<usize> = mine.iter().copied().filter(|&z| on.contains(&z)).collect();
             let last: Vec<usize> = own.iter().copied().filter(|&z| !own.iter().any(|&y| y != z && u.back(y, false).contains(&z))).collect();
             let from = if own.is_empty() {
                 // where what it has a key of left this
@@ -845,6 +858,13 @@ impl Build<'_> {
                     continue;
                 }
                 let left = self.m.v.rules.leaves && w.leave(r);
+                if left {
+                    // (leaves of one grant with one list are one; and a list speaks for what is dated after its leave too)
+                    let l = w.grant(r).unwrap().3;
+                    if leaves && l.is_some() && w.grant((x.0, x.1.unwrap())).unwrap().3 == l || !list && w.key(r.0) < key && l.is_some_and(|l| l.contains(&x.0)) {
+                        continue;
+                    }
+                }
                 // (one that was no admin leaves nobody without what it gave)
                 let gave = of.is_none() && x.1.is_some_and(|p| w.gives((x.0, p)));
                 let by = |a: bool| if a { Node::Ends(r.0, r.1, if class_acts(&of) { Role::Admin } else { Role::Write }) } else { Node::Takes(r.0, r.1) };
@@ -1149,6 +1169,19 @@ impl Model<'_> {
             let Some((names, against)) = self.w.words(c) else { continue };
             if !names.is_disjoint(&hidden) && r.s.stands[r.nodes[&Node::Word(c, false, (c, Class::Listed, Role::Admin))]] {
                 out.extend(against.iter().map(|&s| (self.w.on(c).unwrap(), s)));
+            }
+        }
+        if self.w.mends {
+            // who answered is out there, by a lowering of somebody else's than the actor's
+            let mine = self.read();
+            for &c in self.v.held.keys() {
+                let Some((_, against)) = self.w.words(c) else { continue };
+                let n = Node::Word(c, false, (c, Class::Listed, Role::Admin));
+                if !mine.s.stands[mine.nodes[&n]] || r.s.stands[r.nodes[&n]] { continue }
+                for &s in against {
+                    let by = |x: &(Id, usize)| self.w.lowers(*x) && self.w.on(x.0) == self.w.on(c) && self.w.commits[x.0].author != self.w.commits[s].author && self.w.grant(*x).unwrap().0 == self.w.commits[c].author;
+                    if other.acts().iter().any(|x| by(x) && r.nodes.get(&Node::Takes(x.0, x.1)).is_some_and(|&i| r.s.stands[i])) { out.insert((self.w.on(c).unwrap(), s)); }
+                }
             }
         }
         out
