@@ -4,7 +4,7 @@
 
 use osis_bench::bench;
 use osis_base::chunker::chunk_lengths;
-use osis_base::{ChunkParams, CreationRecord, Limits, Tid, Value, decode, encode};
+use osis_base::{ActorId, ChunkParams, CreationRecord, Limits, Value, decode, encode};
 use std::collections::BTreeMap;
 
 /// A struct-like map of 64 fields with text, ints, bytes and a nested list.
@@ -32,6 +32,6 @@ fn main() {
     osis_base::hash::Hasher::new().update(b"osis bench chunker").finalize_xof(&mut data);
     bench("core/chunk_4MiB", Some(data.len()), || chunk_lengths(&data, ChunkParams::FORMAT));
 
-    let rec = CreationRecord::with_admin(Tid::from_bytes([1; 24]), [2; 32]);
+    let rec = CreationRecord::new(ActorId::from_bytes([1; 32]), [2; 32]);
     bench("core/tid_of_record", None, || rec.tid());
 }
