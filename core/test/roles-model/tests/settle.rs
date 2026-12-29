@@ -26,8 +26,10 @@ struct How {
     puts: bool,
     /// Who made an end and is out hands it over.
     hands: bool,
+    /// Of some ends a node does not know who made them, and puts them out.
+    unknown: bool,
 }
-const HOW: How = How { off: Off { public: false, round: false, base: false, first: false, answers: false, anyone: false, camps: false }, joins: true, empty: true, words: true, puts: true, hands: true };
+const HOW: How = How { off: Off { public: false, round: false, base: false, first: false, answers: false, anyone: false, camps: false }, joins: true, empty: true, words: true, puts: true, hands: true, unknown: false };
 
 /// Who wrote it, one step behind its author: the actor, and the keys it signed with, and so on in.
 #[derive(Clone, Debug)]
@@ -451,7 +453,7 @@ impl Net {
                 }
             }
             // (those that who is out made)
-            let puts: Set = if self.how.puts { of.iter().filter(|t| t.0 != first.0 && !made_in(t)).map(|t| t.0).collect() } else { Set::new() };
+            let puts: Set = if self.how.puts { of.iter().filter(|t| t.0 != first.0 && (!made_in(t) || self.how.unknown && self.rec[t.0 % self.rec.len()].who != p && (t.0 + p as usize) % 3 == 0)).map(|t| t.0).collect() } else { Set::new() };
             self.fresh += 2;
             self.now = now;
             if !puts.is_empty() { self.w.puts.insert(self.w.commits.len(), puts); }
@@ -653,6 +655,7 @@ fn honest_people_come_to_one_reading() {
         ("nobody says nothing", How { empty: false, ..HOW }),
         ("nothing is put out", How { puts: false, ..HOW }),
         ("nobody hands over", How { hands: false, ..HOW }),
+        ("some makers are not known", How { unknown: true, ..HOW }),
         ("rivals stay", How { joins: false, ..HOW }),
     ] {
         if only.as_ref().is_some_and(|o| o != name) { continue }

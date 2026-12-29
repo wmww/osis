@@ -379,3 +379,31 @@ fn a_vouch_for_a_leave_dated_back() {
     // (so nobody may say it who had that leave after the honest one's date: spec/validity.md §1.8, In time)
     assert_eq!(vouched_leave(true), [(0, false); 2]);
 }
+/// F's grant to Dan and, by `own`, that to Hugo came in time against S; the founder (2) made Hugo an admin where F did not. Hugo answers S by
+/// a word that names nothing; the founder revokes Hugo, naming that word or not. Whether Dan counts at who had all before S: heard word first,
+/// revoke first, and both at once.
+fn answerer(own: bool, revoke: Option<bool>) -> [bool; 3] {
+    let mut s = S::new(2);
+    let g = s.on(2, 20, 5, if own { grant(F, Admin, false) } else { [grant(F, Admin, false), grant(6, Admin, false)].concat() });
+    let dan = s.on(F, 10, 7, grant(7, Read, false));
+    let hugo = own.then(|| s.on(F, 10, 8, grant(6, Admin, false)));
+    let n = s.next(20, &[10], &[FIRST], Keys(Some(100), 101, 101));
+    let w = s.word(6, 60, 21, &[], &[n]);
+    let r = revoke.map(|named| s.on(2, 20, 30, takes(6, Role::None, if named { &[4] } else { &[] })));
+    let first: Vec<Id> = [g, dan].into_iter().chain(hugo).collect();
+    if let (Some(_), true) = (r, revoke == Some(true)) { assert_eq!(w, if own { 4 } else { 3 }); }
+    [[vec![w], r.into_iter().collect()], [r.into_iter().collect(), vec![w]], [[w].into_iter().chain(r).collect(), vec![]]].map(|l| {
+        let mut v = view();
+        s.hear(&mut v, 9, &first); s.hear(&mut v, 20, &[n]);
+        for (i, l) in l.iter().enumerate() { s.hear(&mut v, 40 + i as u64, l); }
+        assert_eq!(s.forks(&v), 0);
+        s.up(&v, dan)
+    })
+}
+#[test]
+fn an_answer_falls_with_who_gave_it() {
+    assert_eq!(answerer(false, None), [false; 3]);
+    assert_eq!(answerer(false, Some(false)), [true; 3]);
+    // (whose own role it would take)
+    for revoke in [None, Some(true), Some(false)] { assert_eq!(answerer(true, revoke), [true; 3]); }
+}

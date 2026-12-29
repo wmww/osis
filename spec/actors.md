@@ -140,7 +140,7 @@ Commits that it has the same to say of go in one vouch. It speaks as an actor wh
 
   Of several ends made by people who are in, who made the latest, by (`ts`, ID), replaces them. Rivals make nothing due otherwise.
 - **Who**: a node that holds the admin key of the end makes a whole succession. One that holds the write key alone makes a lower one, in each whole set that was made by one who is in, and gives the write key again where the read key alone is due.
-- **What**: it names each end that its writer holds the key of, and no other set. It puts out those made by one who is out, or of a whole set that was, but its own current one. One of which it does not know who made it, it leaves out. New seeds are random, and sealed on A to the actors that have the role.
+- **What**: it names each end that its writer holds the key of, and no other set. It puts out those that it does not know to be made by one who is in, and of a whole set that was, but its own current one. New seeds are random, and sealed on A to the actors that have the role.
 - **When**: whoever revokes or lowers on A at once: F's keys, then those of each actor that these make due and that it may replace. Anyone else after a complete pass (spec/sync-status.md §1), where it is still due.
 - **Handing over**: whoever made an end and is not in any more hands it over to the end of those still in, where that is one. So those who had its line first come to the keys of those still in, also where none of these holds a key of it.
 - Words come first (§5.5), then keys.

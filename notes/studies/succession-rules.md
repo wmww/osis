@@ -15,7 +15,7 @@ Ann and Ben replace F's keys apart, A then B. Cat writes with B's keys for a wee
 - **Before D**, who meets A and B at once asks a key of both. A writer beside both signs with two keys.
 
 ## The read key alone
-It is a lower succession that gives again the write key it is signed with. A commit by that key is of the new set too, so nothing is asked of it and no word is due when readers change. Beside it, who has an old write key makes a lower rival as beside any lower one: who had the honest one stays, who comes new sees two ends, and nothing signed by the old key counts, once a succession that replaced it is on the line. An honest one that joins both holds the write key such a rival gave again, so it has to put that out: else the old key's texts count from then on.
+It is a lower succession that gives again the write key it is signed with. A commit by that key is of the new set too, so nothing is asked of it and no word is due when readers change. Beside it, who has an old write key makes a lower rival as beside any lower one: who had the honest one stays, who comes new sees two ends, and nothing signed by the old key counts, once a succession that replaced it is on the line. An honest one that joins both holds the write key such a rival gave again, so it has to put that out: else the old key's texts count from then on. So it is with any end of which it does not know who made it: what is honest there comes back by a word, and no end is left over.
 
 ## The hostile side
 - **Who holds replaced keys** makes rivals alone, wherever it puts out, joins or hands over what.
