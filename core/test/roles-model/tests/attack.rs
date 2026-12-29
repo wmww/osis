@@ -407,3 +407,23 @@ fn an_answer_falls_with_who_gave_it() {
     // (whose own role it would take)
     for revoke in [None, Some(true), Some(false)] { assert_eq!(answerer(true, revoke), [true; 3]); }
 }
+
+/// Mallory, behind F, signs by F's first key a grant to itself and shows nobody. S1 replaces F's keys; Mallory, still in, says by S1's key a word against S1
+/// that names the grant (`speaks`); S2 replaces the keys again, as Mallory is out. Then the grant is shown. Whether it stands at who had all else.
+fn named_ahead(speaks: bool) -> bool {
+    let mut s = S::new(2);
+    let g = s.on(2, 20, 5, grant(F, Admin, false));
+    let j = s.on(F, 10, 6, grant(3, Admin, false));
+    let s1 = s.next(20, &[10], &[FIRST], Keys(Some(100), 101, 101));
+    let w = s.word(F, 100, 21, &[j], &[s1]);
+    let s2 = s.next(30, &[100], &[s1], Keys(Some(110), 111, 111));
+    let mut v = view();
+    s.hear(&mut v, 6, &[g]); s.hear(&mut v, 20, &[s1]);
+    if speaks { s.hear(&mut v, 21, &[w]); }
+    s.hear(&mut v, 30, &[s2]);
+    s.hear(&mut v, 40, &[j]);
+    s.up(&v, j)
+}
+#[test]
+#[ignore = "issues/a-word-said-ahead.md"]
+fn what_is_named_ahead_falls_with_who_named_it() { assert_eq!([named_ahead(false), named_ahead(true)], [false, false]); }
