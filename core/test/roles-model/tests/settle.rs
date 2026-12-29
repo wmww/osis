@@ -1,4 +1,4 @@
-//! Study (notes/studies/succession-rules.md): people behind actors, who revoke each other apart, replace keys, say words and hear of
+//! People behind actors, who revoke each other apart, replace keys, say words and hear of
 //! it all in the end: whether all read alike then, one who comes new among them, and nothing honest is lost. `RUNS`: how many.
 use roles_model::model::*;
 use roles_model::{Rng, Role::{self, Admin, Read, Write}};
@@ -13,12 +13,10 @@ fn pick(r: &mut Rng, n: usize) -> usize {
     ((r.next().wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) % n.max(1) as u64) as usize
 }
 
-/// What the study varies beside the model's rules.
+/// The writers' rules, each to be left out, and the model's.
 #[derive(Clone, Copy, Debug)]
 struct How {
-    rules: Rules,
-    /// Words also against successions a node does not go by.
-    rivals_too: bool,
+    off: Off,
     /// Whoever made the later of two rivals, both of people who are in, replaces both.
     joins: bool,
     /// An admin that has nothing to say for what is hidden says that.
@@ -29,9 +27,7 @@ struct How {
     /// Who made an end and is out hands it over.
     hands: bool,
 }
-const ON: Rules = Rules { line: true, answered: true, leaves: true, raises: true, comes: false, brings: false };
-const STUDY: How = How { rules: ON, rivals_too: false, joins: true, empty: true, words: true, puts: true, hands: true };
-const NOW: How = How { rules: Rules { line: false, answered: false, leaves: false, raises: false, comes: false, brings: false }, rivals_too: true, joins: false, empty: false, words: true, puts: false, hands: false };
+const HOW: How = How { off: Off { public: false, round: false, base: false, first: false, answers: false, anyone: false, camps: false }, joins: true, empty: true, words: true, puts: true, hands: true };
 
 /// Who wrote it, one step behind its author: the actor, and the keys it signed with, and so on in.
 #[derive(Clone, Debug)]
@@ -70,8 +66,8 @@ impl Net {
     fn new(people: Tid, how: How) -> Net {
         let mut actors: BTreeMap<Tid, Keys> = (1..=people).map(|p| (p, Keys(Some(p), p, p))).collect();
         actors.extend(F.map(|f| (f, Keys(Some(f * 100), f * 100 + 1, f * 100 + 1))));
-        let w = World { actors, things: [(A[0], 1), (A[1], F[0]), (T, F[1])].into(), ..World::default() };
-        let node = |p: Tid| (p, Node { v: View { rules: how.rules, ..View::default() }, scope: BTreeSet::new(), opened: [p].into(), had: Set::new() });
+        let w = World { actors, things: [(A[0], 1), (A[1], F[0]), (T, F[1])].into(), off: how.off, ..World::default() };
+        let node = |p: Tid| (p, Node { v: View::default(), scope: BTreeSet::new(), opened: [p].into(), had: Set::new() });
         Net { how, w, rec: vec![], n: (1..=people).map(node).collect(), now: 10, fresh: 10_000, log: vec![] }
     }
     fn behind(f: Tid) -> Option<Tid> { F.iter().position(|&x| x == f).map(|i| A[i]) }
@@ -254,7 +250,7 @@ impl Net {
     }
     fn leave(&mut self, p: Tid, x: Tid) -> bool {
         let Some(way) = self.way(p, x, Admin) else { return false };
-        let list = self.how.rules.leaves.then(|| self.list(p, way.0, x));
+        let list = Some(self.list(p, way.0, x));
         let a = way.0;
         self.write(p, x, way, Admin, vec![Piece::Grant { actor: a, role: Role::None, flag: false, list }], Set::new(), Set::new(), vec![]);
         true
@@ -288,7 +284,7 @@ impl Net {
                 let may = |a: Tid, f: Tid| a == f || roles.get(&a) >= Some(&l);
                 let counts = self.counts(p);
                 let takings: Vec<Id> = held.keys().copied().filter(|&s| match self.w.on(s) {
-                    None => goes.contains(&s) || self.how.rivals_too,
+                    None => goes.contains(&s),
                     Some(y) => y == x && m.stood().iter().any(|t| t.0 == s) && self.w.parts(s).iter().any(|a| matches!(a, Piece::Grant { list: Some(_), .. })),
                 }).collect();
                 let mut say: BTreeMap<Set, Set> = BTreeMap::new();
@@ -316,9 +312,8 @@ impl Net {
                     for &s in &goes {
                         if say.contains_key(&Set::from([s])) { continue }
                         let f = self.w.commits[s].author;
-                        let old = on.iter().any(|&c| self.w.commits[c].author == f && !counts.contains(&c) && self.asks(&m, c, s));
-                        let said = held.keys().any(|&v| counts.contains(&v) && matches!(&self.w.commits[v].kind, Kind::On { on, against, .. } if *on == x && against.contains(&s)) && self.rec[v].level == Admin);
-                        if old && !said { say.insert([s].into(), Set::new()); }
+                        let old = !m.answered(s, x, Admin) && on.iter().any(|&c| self.w.commits[c].author == f && !counts.contains(&c) && self.asks(&m, c, s));
+                        if old { say.insert([s].into(), Set::new()); }
                     }
                 }
                 for (against, names) in say {
@@ -339,7 +334,9 @@ impl Net {
                         let mut v = self.n[&p].v.clone();
                         v.held.insert(self.w.commits.len(), self.now + 1);
                         if Model::new(&w, &v).hidden().contains(&self.w.commits.len()) { continue }
-                        let alone = self.how.rules.answered && !Model::without_time(&w, &v).speaks(self.w.commits.len(), l);
+                        let after = Model::new(&w, &v);
+                        let next: Vec<Id> = against.iter().copied().filter(|&s| self.w.on(s).is_none()).collect();
+                        let alone = !next.iter().all(|&s| after.answered(s, x, l));
                         tried.push((alone, way.clone(), names));
                     }
                     tried.sort_by_key(|t| t.0);
@@ -391,7 +388,7 @@ impl Net {
         let mine = |t: &&(Id, Keys)| t.0 != FIRST && t.1 .0.is_some_and(|k| self.n[&p].opened.contains(&k)) && self.rec[t.0].who == p && self.n[&p].v.out.contains(&t.0);
         let rest: Vec<&(Id, Keys)> = all.iter().filter(|t| !self.n[&p].v.out.contains(&t.0) && t.0 != FIRST).collect();
         if let (true, Some(t), [y]) = (self.how.hands, all.iter().find(mine).cloned(), &rest[..]) {
-            let (names, keys, y) = (m.names_back(f, t.0), y.1, y.0);
+            let (names, keys, y) = (Set::from([t.0]), y.1, y.0);
             self.now += 1;
             self.w.to.insert(self.w.commits.len(), y);
             let c = Commit { author: f, keys: [t.1 .0.unwrap()].into(), ts: self.now, kind: Kind::Next(Some(keys), names) };
@@ -401,7 +398,7 @@ impl Net {
         let Some(&level) = lev.get(&a) else { return false };
         let opened = &self.n[&p].opened;
         let out = &self.n[&p].v.out;
-        if own.len() != 1 && self.how.rules.line && !own.iter().all(|t| level_key(t.1, Write).is_some_and(|k| opened.contains(&k))) { return false }
+        if own.len() != 1 && !own.iter().all(|t| level_key(t.1, Write).is_some_and(|k| opened.contains(&k))) { return false }
         // (sealed to who is out, or to a key that is current on no line; or made by who is out)
         let bad = |t: &(Id, Keys), l: Role| {
             let k = level_key(t.1, l).unwrap();
@@ -414,8 +411,8 @@ impl Net {
             made.len() > 1 && made.iter().max_by_key(|&&s| (self.w.commits[s].ts, s)).is_some_and(|&s| self.rec[s].who == p)
         };
         // (one who writes only: in each admin's set by itself, on lines it does not go by too, but those of who is out)
-        let made_in = |t: &(Id, Keys)| m.names_back(f, t.0).iter().all(|n| !out.contains(n));
-        let beside = |t: &&(Id, Keys)| self.how.rules.line && made_in(t) && level == Write && !own.contains(t) && level_key(t.1, Write).is_some_and(|k| opened.contains(&k)) && bad(t, Write);
+        let made_in = |t: &(Id, Keys)| !out.contains(&t.0) && !out.contains(&m.base_of(f, t.0));
+        let beside = |t: &&(Id, Keys)| made_in(t) && level == Write && !own.contains(t) && level_key(t.1, Write).is_some_and(|k| opened.contains(&k)) && bad(t, Write);
         if let Some(t) = all.iter().find(beside).cloned() {
             if let Some(way) = self.ways(p, a, Write, &m, &lev, &mut BTreeSet::new()).into_iter().next() {
                 let (k, now) = (self.fresh, self.now + 1);
@@ -433,9 +430,9 @@ impl Net {
             // each set that ends a line, whose key it holds; the one it follows its own
             let mut of: Vec<(Id, Keys)> = all.iter().filter(|t| level_key(t.1, l).is_some_and(|k| opened.contains(&k))).cloned().collect();
             let Some(first) = own.iter().find(|t| of.contains(t)).cloned() else { continue };
-            if !whole { of.retain(|t| t.1 .0 == first.1 .0 || !self.how.rules.line); }
+            if !whole { of.retain(|t| t.1 .0 == first.1 .0); }
             if of.len() < 2 && !live.iter().any(|t| bad(t, l)) { continue }
-            let names: Set = of.iter().flat_map(|t| if whole { m.names_back(f, t.0) } else { [t.0].into() }).collect();
+            let names: Set = of.iter().map(|t| t.0).collect();
             let keys: BTreeSet<KeyId> = of.iter().filter_map(|t| level_key(t.1, l)).collect();
             let Some(way) = self.ways(p, a, l, &m, &lev, &mut BTreeSet::new()).into_iter().next() else { continue };
             let gone: BTreeSet<KeyId> = of.iter().flat_map(|t| [level_key(t.1, Write), level_key(t.1, Admin).filter(|_| whole)]).flatten().collect();
@@ -452,7 +449,7 @@ impl Net {
                 }
             }
             // (those that who is out made)
-            let puts: Set = if self.how.puts { of.iter().filter(|t| t.0 != first.0 && self.n[&p].v.out.contains(&t.0)).flat_map(|t| m.names_back(f, t.0)).filter(|n| !m.names_back(f, first.0).contains(n)).collect() } else { Set::new() };
+            let puts: Set = if self.how.puts { of.iter().filter(|t| t.0 != first.0 && !made_in(t)).map(|t| t.0).collect() } else { Set::new() };
             self.fresh += 2;
             self.now = now;
             if !puts.is_empty() { self.w.puts.insert(self.w.commits.len(), puts); }
@@ -517,12 +514,12 @@ impl Net {
     /// Whether P is shown a fork, or asked.
     fn shown(&self, p: Tid) -> bool {
         let m = self.model(p);
-        !m.undecided().is_empty() || !m.read().s.decided.is_empty() || self.how.rules.answered && !m.split().is_empty() || F.iter().any(|&f| { let [_, all] = m.tips(f); all.iter().map(|t| t.1).collect::<BTreeSet<_>>().len() > 1 && !m.key_forks().is_empty() || self.how.rules.line && all.len() > 1 })
+        !m.forks().is_empty() || !m.read().s.decided.is_empty() || !m.key_forks().is_empty()
     }
     /// One who comes new to T, and takes all at once.
     fn new_one(&mut self, live: &[Tid]) -> (BTreeMap<Tid, Role>, Set, bool) {
         let p = 19;
-        let n = Node { v: View { rules: self.how.rules, ..View::default() }, scope: [T].into(), opened: BTreeSet::new(), had: Set::new() };
+        let n = Node { v: View::default(), scope: [T].into(), opened: BTreeSet::new(), had: Set::new() };
         self.n.insert(p, n);
         let ids: Vec<Id> = (0..self.w.commits.len()).filter(|i| live.iter().any(|q| self.n[q].v.held.contains_key(i))).collect();
         self.hear(p, &ids);
@@ -648,14 +645,13 @@ fn honest_people_come_to_one_reading() {
     let n = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(500);
     let only = std::env::var("ONLY").ok();
     for (name, how) in [
-        ("study", STUDY),
-        ("now", NOW),
-        ("no words", How { words: false, ..STUDY }),
-        ("line alone", How { rules: Rules { answered: false, ..ON }, empty: false, ..STUDY }),
-        ("nobody says nothing", How { empty: false, ..STUDY }),
-        ("nothing is put out", How { puts: false, ..STUDY }),
-        ("nobody hands over", How { hands: false, ..STUDY }),
-        ("rivals stay", How { joins: false, ..STUDY }),
+        ("the rules", HOW),
+        ("no words", How { words: false, ..HOW }),
+        ("nothing is answered", How { off: Off { answers: true, ..HOW.off }, empty: false, ..HOW }),
+        ("nobody says nothing", How { empty: false, ..HOW }),
+        ("nothing is put out", How { puts: false, ..HOW }),
+        ("nobody hands over", How { hands: false, ..HOW }),
+        ("rivals stay", How { joins: false, ..HOW }),
     ] {
         if only.as_ref().is_some_and(|o| o != name) { continue }
         for (loops, gone) in [(false, false), (false, true), (true, false)] {
@@ -786,7 +782,7 @@ fn hostile(seed: u64, how: How, t: &mut Tally) {
 fn made_up_things_move_nobody() {
     let n = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(500);
     let only = std::env::var("ONLY").ok();
-    for (name, how) in [("study", STUDY), ("now", NOW), ("nothing is put out", How { puts: false, ..STUDY })] {
+    for (name, how) in [("the rules", HOW), ("nothing is put out", How { puts: false, ..HOW })] {
         if only.as_ref().is_some_and(|o| o != name) { continue }
         many(&format!("made up: {name}"), n, |i, t| hostile(i, how, t));
     }

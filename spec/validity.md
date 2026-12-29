@@ -8,16 +8,10 @@ Whose a commit is comes first, and is spec/actors.md's. This file says what its 
 ## Properties
 - **Determined**: which parts count at a node is a function of the commits it holds, when each came (spec/actors.md §4.2), and its trust set (§5.1). The order they came in is nothing beside that.
 - **One thing alone**: what counts on a thing is judged by the grants on it, among named actors, and by no other thing's. Judging needs no key.
-- **What had been received stands, what nobody had falls**: a lowering of a grant takes what was done by the grant and needs more than is left, whatever its date, but for what a valid snapshot carries (§2.4) and what somebody had received by then and says so (§1.7): the lowering's writer, a remaining admin or, for content, a remaining writer. Each of several lowerings of one grant asks for itself.
+- **What had been received stands, what nobody had falls**: a lowering of a grant, by its own actor too, takes what was done by the grant and needs more than is left, whatever its date, but for what a valid snapshot carries (§2.4) and what somebody had received by then and says so (§1.7): the lowering's writer, a remaining admin or, for content, a remaining writer. What one who was no admin gave others stays when it leaves.
 - **No date decides between admins**: where revokes take away each other's ground, in a loop of any length, that is a fork (§5), and it is shown. Where none does, there is no fork.
 - **A revoked party gains nothing**: at a node where its revoke stands, whatever it makes up by the grant it lost changes no reading, however many revoked parties work together. That holds after any later batch (§5.1) too, while a standing revoke still takes it down. All it can do is leave a fork open. Beside a user's choice that cannot defend itself (§1.5) this holds of the reading at that point alone.
 - **A side is local**: a node's side in a fork changes nothing at another node, and nothing on another thing but through the keys of actors behind which the forked thing is.
-
-## How it goes
-1. Every grant, revoke and write rests on its author's grant on the thing. It stands where that was given by something that stands, and nothing standing has struck it since (§1.4).
-2. A date is only a claim, so a revoke strikes also what is dated before it. What its writer had received its **list** names, and that stays. What others still in had received they **vouch** for (§1.7, §1.8).
-3. Revokes may take away each other's ground, in a loop, and then nothing signed says which stands. That is a **fork** (§1.5). A node that was on a side when the others came stays there. One that was on none holds the thing **pending** until its user chooses (§5). An admin of one side can end the fork for everybody by revoking a party of the other, and a party can by leaving (§1.8).
-4. Content is judged by the same rule (§2).
 
 ## 1. Grants and revokes
 
@@ -25,9 +19,9 @@ Whose a commit is comes first, and is spec/actors.md's. This file says what its 
 - A **grant write** (spec/permissions.md §2) is **on** the grant (actor, thing) it writes. Any other part is judged as content (§2), by the role it needs; for `keys.0` and `secrets.0` spec/keys.md §1 says which.
 - **Act**: what a grant write gives, or what it takes. One that does both is two acts. Each act is judged alone, whatever becomes of the others of its commit.
   - A **giving**: a grant write, no self-revoke (spec/permissions.md §2.3), whose value gives a role.
-  - A **taking**: a lowering, a self-revoke, or what a succession takes by its date (spec/actors.md §4.2).
-- **Lowering**: a grant write, no self-revoke, that leaves less than admin with may-grant, in a commit with a list (§1.7). Without a list it takes nothing.
-- **Rests on**: a part rests on the grant of its author on its thing. A self-revoke rests on the grant it lowers, which is that one.
+  - A **lowering**: a grant write that leaves less than admin with may-grant, or is a self-revoke, in a commit with a list (§1.7). Without a list it takes nothing.
+  - A **taking**: a lowering, what a succession takes by its date (spec/actors.md §4.2), or an answer (spec/actors.md §5.3).
+- **Rests on**: a part rests on the grant of its author on its thing, which a self-revoke lowers.
 
 ### 1.2 Order
 Grant writes are ordered by their **key**, (`ts`, author, commit ID): **earlier** and **later** mean this order. The parts of one commit are neither to each other: none gives to, or strikes, another.
@@ -41,9 +35,10 @@ What an act needs of the grant it rests on, and the level (spec/actors.md §4.2)
 | a giving of a role r below admin, as a may-grant grant | that it give r or more with may-grant (spec/permissions.md §2.2) | write |
 | a lowering | that it give admin | admin |
 | a self-revoke | that it give more than the write leaves: a higher role, or a higher one with may-grant | admin |
-| what a succession takes by its date | what that needed of it (spec/actors.md §4.2) | none |
+| what a self-revoke strikes of its author's (§1.4), or a succession takes by its date | the role that needed: one taking for each | admin; none |
+| an answer | none: it stands by its words | |
 
-A giving below admin has two **ways** to stand, as an admin's and as a **may-grant grant**. What §1.4 and §1.5 say of an act holds of each way by itself, and the act stands where one does. As a may-grant grant it stands only where the grant it is on also gives nothing (§1.6) just before it. That is its **condition**.
+A giving below admin has two **ways** to stand, as an admin's and as a **may-grant grant**. What §1.4 and §1.5 say of an act holds of each way by itself, and the act stands where one does.
 
 ### 1.4 What stands
 > **An act stands if it is its author's, the grant it rests on was given by a standing act earlier than it, and no standing act since then strikes it. What this leaves open goes round in a loop, and that loop is a fork.**
@@ -52,8 +47,8 @@ A giving below admin has two **ways** to stand, as an admin's and as a **may-gra
 - **Given**: by a giving on the grant whose value meets the act's need. A record grant (spec/permissions.md §1.3) is given admin before every part.
 - **Strikes** the act, since that was given:
   - an earlier taking on the grant whose own value is less than the need;
-  - a later lowering on the grant that leaves less than the need, unless a word for the act against it stands (§1.7);
-  - for a self-revoke, every later lowering on the grant, whatever it leaves, unless such a word stands.
+  - a later lowering on the grant that leaves less than the need, or for a self-revoke any, unless a word for the act against it stands (§1.7).
+- **A self-revoke** strikes what its author did as far as the grant it lowers still gave the role for that: admin for any act, word or purge request, else what the content needs. So one who was no admin leaves all standing that it gave others, or gives, whatever the dates. Two self-revokes of one grant with equal lists do not strike each other.
 - A part that could not have applied (§1.9) is read as not held. So is each of a commit that writes one grant twice.
 
 ### 1.5 Loops
@@ -61,20 +56,20 @@ Acts are **settled** by their reasons, in any order:
 - as standing, once the act is its author's for certain, its grant has a standing giver, and all that would strike the act since then has fallen or is answered by a word that stands;
 - as fallen, once it is not its author's and no word may make it so, or every giver of its grant has fallen, or has a standing strike since that no word may answer; and where acts are held up by each other alone, all of them.
 
-The condition of a may-grant grant settles that way alike. When nothing more settles, the other acts are **undecided**.
+When nothing more settles, the other acts are **undecided**.
 
 An undecided act **waits on** each undecided act that may still turn it:
 - one that would give it the grant it rests on, with no standing strike since;
 - one that would strike it since such a giver or a standing one, unless a word that stands answers it; and, for each word that may answer it, one that the word waits on in these ways, by its writer's grant and by whose it is. A list's word waits also so on each word that may keep its lowering from a later one, though another does already;
-- for each word by which it may be its author's, one that this word waits on in these ways; and each taking by a succession's date that may take it, or such a word;
-- while its condition is undecided, one that the condition waits on in the same way.
+- for each word by which it may be its author's, one that this word waits on in these ways; and each taking by a succession's date that may take it, or such a word, and each answer that may end that it counts by having come in time;
+- for an answer, one that a word it may stand by waits on.
 
 A **loop** is a set of undecided acts, each waiting, directly or through others of it, on every other, and none on an undecided act outside it. Each is worked out by itself, by the first of these that settles an act of it. Then settling goes on, until every loop left is an open fork.
-1. **Own ground**: each taking falls that falls even with no other undecided act striking anything or failing a condition. Where the loop holds no taking, all of it falls.
+1. **Own ground**: each taking falls that falls even with no other undecided act striking anything. Where the loop holds no taking, all of it falls.
 2. **Trust**: of the takings in it that the node trusts (§5.1):
    - all stand, where trust is **at rest** there. That is asked with them read as standing, and settling gone on from there with nothing trusted: each taking that then stands in the loop, or strikes an act of it, or an act or word that such an act may stand by, directly or through others, must be trusted;
    - else the greatest set of them that **defends itself** stands, found by leaving out all that do not, until none is left out. Each of it stands even where
-     - every act strikes and every condition fails, but those that the set, with what stands already, takes down or meets;
+     - every act strikes, but those that the set, with what stands already, takes down;
      - and nothing gives or speaks, but what stands already, that all the takings the node trusts, in the loop or not, would by themselves take down.
 3. **No side**: each taking falls that would fall by settling both were it read as standing and were it read as fallen.
 4. Else it is an **open fork** (§5): its acts, and all acts and words that wait on them, stay undecided, and count for nothing in the node's reading.
@@ -82,13 +77,13 @@ A **loop** is a set of undecided acts, each waiting, directly or through others 
 ### 1.6 The role timeline
 - A grant **gives** role r, or gives it with may-grant, at a point (a key and its `ts`) where the record grant or a standing giving on it before the point does, and no standing taking on it between the two leaves less.
 - The **role timeline** is what every grant gives at every point. What a thing's **grants** give, unless a point is named, is read at its end.
-- A grant write **applies** where an act of it stands. The grant write **in force** at a point is the last before it on its grant that applies. A grant's `floor` is that of the last standing giving on it.
+- A grant write **applies** where an act of it stands. The grant write **in force** at a point is the last before it on its grant that applies. A grant's `floor` is that of the last standing giving on it as an admin's, since the last standing taking that left nothing: a may-grant grant changes none.
 
 ### 1.7 Words
 A word (spec/actors.md §5) against a lowering says that this one does not strike one act, or one piece of content.
 - **Who gives them**:
-  - **A lowering's list**, against each lowering of its commit, for each part of each commit it names.
-  - **The words of a role commit** W, against each lowering, of an earlier `ts` than W's, that a commit it is against holds, for each part of each commit it names, but for words and for a snapshot.
+  - **A lowering's list**, against each lowering of its commit, for each part of each commit it names; a self-revoke's also for what is dated after it.
+  - **The words of a role commit** W, against each lowering, of an earlier `ts` than W's, that a commit it is against holds, for each part of each commit it names, but for words.
 - **The word of W stands** where W is its author's at the level of the role asked for here (§2.1), and that author had that role: admin, for an act, or what the content needs; and no lowering since struck that, but one against which a word for the same act stands. It is judged at the start of W's `ts` (§2.1).
 - **A list's word stands** where its lowering does, unless a later lowering would strike that one but for a word for it, and no word for the act stands against the later one.
 - **For content but purge requests** less is asked. A list's word stands wherever its lowering does. W's stands where its author had what the content needs and each lowering since that struck that has a list naming W.
@@ -105,18 +100,18 @@ What a lowering's list holds:
 
 ### 1.8 What a writer names
 Every node reads a word as written. What it names is its writer's choice, which no reader checks.
-- **What fell stays out**: a lowering's list names no commit that holds acts, all of them fallen in its writer's reading, but for a self-revoke that stands as an end (spec/commits.md §2 Basis). So what fell there falls everywhere, and an admin on one side of a fork who revokes a party of the other ends the fork at every node.
+- **What fell stays out**: a lowering's list names no commit that holds acts, all of them fallen in its writer's reading. So what fell there falls everywhere, and an admin on one side of a fork who revokes a party of the other ends the fork at every node.
 - **What is hidden stays out** too (spec/actors.md §4.3).
 - **What strikes it stays out**: of the grant the lowering rests on, the list names no standing taking later than the last standing giving of admin. Kept by the list, this would strike the lowering itself.
 - It names every other act its writer had received, a lowering of its own ground that a later grant stands over among them.
 - **Against more than itself**: a commit is against a lowering or a succession only where its writer could say so of each commit it names. The rest goes in vouches.
 - A lowering is stamped at once, with what its writer had received. A client that wants to keep more MAY first sync the thing, for as long as it chooses.
-- **Unasked**, on each thing N of its node closure (spec/sync-set.md §2 Writing), a node vouches against a lowering R for all on N that it had received in time, and that a list would name by the rules above and R's does not. R's own writer does so too, for what the bound left out. (Against successions: spec/actors.md §5.4.) It vouches so for a succession that a list would name, where that would then take something on N by its date, and speaks for nothing of what it takes.
+- **Unasked**, on each thing N of its node closure (spec/sync-set.md §2 Writing), a node vouches against a lowering R for all on N that it had received in time, and that a list would name by the rules above and R's does not. R's own writer does so too, for what the bound left out. (Against successions: spec/actors.md §5.5.) It vouches so for a succession that a list would name, where that would then take something on N by its date, and speaks for nothing of what it takes.
   - **In time**: by R's `ts`, and at an earlier millisecond than the node received R, both by its wall clock.
   - **When**: whenever some of it would stand by the vouch and no word for that stands, whatever brought this up: R applying, a role held again, a switched side, a word that fell.
   - **Not** against a lowering of the grant that the vouch rests on: who is let in again brings back nothing of their own.
   - **Not** what would open a fork, or take down the vouch or R: where all of it would, it vouches for no taking, and where the rest still would, for nothing.
-- **Giving way**: a party of a fork may stamp a self-revoke before its own takings there, on the grant that they rest on and another took. No side can then hold them, so they fall at every node (§1.5, 3). It writes one only where they then fall with nothing trusted: else its side is left undecided, and the fork stays.
+- **Giving way**: a party of a fork may stamp a self-revoke whose list lacks its own takings there. No side can then hold them, so they fall at every node (§1.5, 3). It writes one only where they then fall with nothing trusted: else its side is left undecided, and the fork stays.
 
 ### 1.9 What could have applied
 What a node takes and holds of role commits, and whom a thing reaches (spec/sync-judgement.md §2), goes by what its author could once do, whatever became of that. So it is the same on every side, and holding more only adds to it.
@@ -142,7 +137,7 @@ A grant given again counts from then on. It brings back nothing that fell before
 ### 2.4 Snapshots
 - A snapshot's delta of an aspect is judged as any delta of that aspect by the snapshot's author (§2.1).
 - **Own cover**: a snapshot S marked as its writer's own cover (§1.7) is also valid where it is its author's, whose grant gave what S needs just before S, and a standing lowering R not earlier than S, by the same author, has a list naming S. It then counts while R stands, whatever cuts S later.
-- A valid snapshot speaks for every write it carries: none is judged by its own commit. An invalid one gives nothing: it joins nothing and covers nothing (spec/history.md §5).
+- A valid snapshot speaks for every write it carries: none is judged by its own commit. An invalid one gives nothing: it joins nothing and covers nothing (spec/history.md §5). A word names it as any delta.
 - **Copies**: a list naming a snapshot that the node holds names also, on the snapshot's thing and aspect, the commits of which it holds a live write (spec/history.md §1). One not held names nothing but itself.
   - A write's **own commit** is the one of its session whose range holds its dot or, for a write in commit form, the one its source names.
   - Its writes join as any do (spec/crdt.md §4.1), also beside a write's own delta: a copy that differs from it is never compared with it.
@@ -171,7 +166,7 @@ An invalid delta influences nothing: every read is a function of the valid write
 - **Role commits**: a node holds whole every role commit it took (spec/sync-store.md §3), whether or not a part of it stands, but for parts that are spent (spec/keys.md §9).
 
 ## 5. Forks
-A **fork** is a loop that trust alone can settle (§1.5): people who cut each other off, none having seen the others. Nothing signed says who is right, so each node reads it by its own **trust set**. Sides are never merged, and none is picked for everyone. A fork of an actor's keys (spec/actors.md §3.4) is read, reported and chosen alike.
+A **fork** is a loop that trust alone can settle (§1.5): people who cut each other off, none having seen the others. Nothing signed says who is right, so each node reads it by its own **trust set**. Sides are never merged, and none is picked for everyone. A fork of an actor's keys (spec/actors.md §3.3) is read, reported and chosen alike.
 
 ### 5.1 Trust set
 - The **trust set** is the takings and successions a node trusts: what a grant write takes, never what it gives, and what a succession takes by its date beside the succession itself. It is the node's own. It is kept across restarts, and past the release of a taking's thing while the node holds its commit. Nothing on the wire carries it, and no other node shares it, one behind the same actor included.
@@ -182,14 +177,14 @@ A **fork** is a loop that trust alone can settle (§1.5): people who cut each ot
 ### 5.2 Choosing
 - A node reports each open fork, once per taking or succession in it. It lists those it holds, and those its trust settled. For each it says who would hold a role, or which keys would count, were it chosen.
 - A **choice** of its user names a taking of a fork, open or settled by trust. The node reads again: where that taking is in what would be an open fork, it stands, whatever strikes it, and settling goes on. The trust set then becomes the takings that stand (§5.1). Where no open fork held the taking, the node first stops trusting every taking of the forks its trust settled that hold it.
-- One that names a succession puts it in the trust set in place of its rivals. One that names what a succession takes on a thing by its date is a choice of that taking.
-- What a user may choose of hidden role commits: spec/actors.md §5.3.
+- One that names an end of an actor's keys puts the successions of its line in the trust set in place of all others of that actor. One that names what a succession takes on a thing by its date is a choice of that taking.
+- What a user may choose of hidden role commits: spec/actors.md §5.4.
 - **Its own**: the takings in a commit the node makes are chosen by making it, all as one choice. Its own are the commits it made, not those its keys signed: one reaching it from outside is another party's.
 
 ### 5.3 On some side
 What a node owes every side it reads from the rule worked out with no taking trusted, the **open reading**. Whose a commit is it reads there as it does elsewhere.
 - An act that stands there stands on every side, and one that falls there on none, but on one a user chose that cannot defend itself (§1.5); an undecided one **may** stand.
-- A grant **may** give r, and a content part **may** be valid, where it does with each undecided act read as helps it, at each place a rule reads the act: a giving as standing; a taking as fallen where it takes or strikes, but a lowering as standing where it answers an earlier act (§2.1) or upholds an own cover (§2.4). It **surely** does where it does with each read the other way. Words are read so too. Where the node goes by several rivals of its author's keys, content **may** be its author's where a key of one would do.
+- A grant **may** give r, and a content part **may** be valid, where it does with each undecided act read as helps it, at each place a rule reads the act: a giving as standing; a taking as fallen where it takes or strikes, but a lowering as standing where it answers an earlier act (§2.1) or upholds an own cover (§2.4). It **surely** does where it does with each read the other way. Words are read so too. Where the node comes to several ends of its author's keys, content **may** be its author's where it passes at one.
 - **Two and two**: acts that never stand together give nobody a role. A grant is **contested** where a record or a standing giving gives it, an undecided taking is on it, and an undecided taking rests on it. On each side either one of the undecided takings on it stands, or none does. So what is asked **may** be only where, for each contested grant, it may in one of these two cases.
 - Such a case is the open reading, settled on (§1.5) from what the case says, but:
   - a taking does not fall for being struck, as trust alone may hold it up (§1.5, 2). Only of two that strike each other, each whatever gives to the other, does one fall where the other stands;
@@ -200,7 +195,7 @@ What a node owes every side it reads from the rule worked out with no taking tru
 - A node judges by this a thing it keeps in a blind store (spec/sync-store.md §3 Readings), and which keys are spent (spec/keys.md §9).
 
 ### 5.4 Pending
-- A node holds **pending** each thing it reads, by its reading or by what may be (§5.3), on which an act is undecided in its reading, or a hidden role commit matters (spec/actors.md §5.3); and each on which it has its role only through the actor of a pending thing.
+- A node holds **pending** each thing it reads, by its reading or by what may be (§5.3), on which an act is undecided in its reading, or a hidden role commit matters (spec/actors.md §5.4); and each on which it has its role only through the actor of a pending thing.
 - It keeps a pending thing as one kept in a blind store (spec/sync-set.md §2), its role there the best it may have, and keeps its keys. It writes, rotates and re-seals nothing there, and every API read or write of it fails as pending, until nothing that made it so is left.
 
 ### 5.5 Keys on a side

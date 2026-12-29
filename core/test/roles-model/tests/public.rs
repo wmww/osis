@@ -25,7 +25,7 @@ struct Sim {
 impl Sim {
     fn new(minted: Tid, leaves: bool) -> Sim {
         let actors = (PUBLIC..=STRANGER + 1).map(|a| (a, Keys(Some(a * 10 + 1), a * 10 + 1, a * 10 + 1))).collect();
-        let w = World { actors, things: [(T, minted)].into(), public_leaves: leaves, ..World::default() };
+        let w = World { actors, things: [(T, minted)].into(), off: Off { public: leaves, ..Off::default() }, ..World::default() };
         Sim { w, v: PEOPLE.chain([FRESH]).map(|a| (a, View::default())).collect(), now: 10, log: vec![format!("minted with {minted}")] }
     }
     fn hear(&mut self, a: Tid, ids: &[Id]) {

@@ -1,10 +1,9 @@
-//! Study: which sets of an actor's keys a node goes by, under the spec's rule and those of notes/studies/succession-rules.md. `RUNS`.
+//! Which sets of an actor's keys a node goes by (spec/actors.md §3), whoever replaces them. `RUNS`: how many.
 use roles_model::model::*;
 use roles_model::{Rng, Role::{self, Admin, Write}};
 use std::collections::{BTreeMap, BTreeSet};
 const F: Tid = 1;
 const T: Tid = 50;
-const NOW: Rules = Rules { line: false, answered: false, leaves: false, raises: false, comes: false, brings: false };
 
 fn pick(r: &mut Rng, n: usize) -> usize {
     ((r.next().wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) % n.max(1) as u64) as usize
@@ -27,6 +26,10 @@ impl Net {
         self.w.commits.push(Commit { author: F, keys, ts, kind: Kind::Next(Some(Keys((!lower).then_some(k), k + 1, k + 1)), names) });
         i
     }
+    /// Makes lower one `i` give write key `k` again: it replaces the read key alone.
+    fn reads(&mut self, i: Id, k: KeyId) {
+        if let Kind::Next(Some(g), _) = &mut self.w.commits[i].kind { g.1 = k; }
+    }
     /// Whether a text of F's signed with `keys`, come last, counts at a node.
     fn counts(&mut self, v: &View, keys: BTreeSet<KeyId>, l: Role) -> bool {
         let i = self.w.commits.len();
@@ -39,19 +42,19 @@ impl Net {
     }
 }
 
-fn one(seed: u64, rules: Rules, lows: bool) -> Option<&'static str> {
+fn one(seed: u64, off: Off, lows: bool) -> Option<&'static str> {
     let mut log = vec![];
-    let out = told(seed, rules, lows, &mut log);
-    if out.is_some() && std::env::var_os("STORY").is_some() { println!("-- {out:?} {rules:?}\n{}", log.join("\n")) }
+    let out = told(seed, off, lows, &mut log);
+    if out.is_some() && std::env::var_os("STORY").is_some() { println!("-- {out:?} {off:?}\n{}", log.join("\n")) }
     out
 }
 
-fn told(seed: u64, rules: Rules, lows: bool, log: &mut Vec<String>) -> Option<&'static str> {
+fn told(seed: u64, off: Off, lows: bool, log: &mut Vec<String>) -> Option<&'static str> {
     let mut r = Rng::thread(seed, 5);
-    let w = World { actors: [(F, Keys(Some(10), 11, 11))].into(), things: [(T, F)].into(), ..World::default() };
+    let w = World { actors: [(F, Keys(Some(10), 11, 11))].into(), things: [(T, F)].into(), off, ..World::default() };
     let mut s = Net { w, fresh: 100, now: 10 };
     // three who act as F, who each hold every key given by honest ones, and two outside
-    let mut v: Vec<View> = (0..5).map(|_| View { rules, ..View::default() }).collect();
+    let mut v: Vec<View> = (0..5).map(|_| View::default()).collect();
     for _ in 0..2 + pick(&mut r, 5) {
         let p = pick(&mut r, 3);
         let m = Model::new(&s.w, &v[p]);
@@ -62,10 +65,12 @@ fn told(seed: u64, rules: Rules, lows: bool, log: &mut Vec<String>) -> Option<&'
         // (it joins what it holds, or replaces its own alone)
         let mut of = vec![first];
         of.extend(all.into_iter().filter(|t| t.0 != first.0 && (!lower || t.1 .0 == first.1 .0)));
-        let names: Set = of.iter().flat_map(|t| if lower { Set::from([t.0]) } else { m.names_back(F, t.0) }).collect();
+        let names: Set = of.iter().map(|t| t.0).collect();
         s.now += 1;
         let now = s.now;
+        let alone = lower && of.iter().all(|t| t.1 .1 == first.1 .1) && pick(&mut r, 2) == 0;
         let i = s.next(&of, names, lower, now);
+        if alone { s.reads(i, first.1 .1); }
         s.hear(&mut v[p], &[i]);
         log.push(format!("{i} by {p}: {:?}", s.w.commits[i]));
         for _ in 0..pick(&mut r, 5) {
@@ -83,14 +88,14 @@ fn told(seed: u64, rules: Rules, lows: bool, log: &mut Vec<String>) -> Option<&'
     // (what ends a line, its own first)
     let mut of = all;
     of.sort_by_key(|t| !own.contains(t));
-    let names: Set = of.iter().flat_map(|t| m.names_back(F, t.0)).collect();
+    let names: Set = of.iter().map(|t| t.0).collect();
     s.now += 1;
     let now = s.now;
     let d = s.next(&of, names, false, now);
     let Kind::Next(Some(k), _) = s.w.commits[d].kind.clone() else { unreachable!() };
     for x in &mut v { s.hear(x, &[d]); }
     log.push(format!("all hear all, then {d}: {:?}", s.w.commits[d]));
-    v.push(View { rules, ..View::default() });
+    v.push(View::default());
     let all: Vec<Id> = (0..=d).collect();
     s.hear(&mut v[5], &all);
     for x in &v {
@@ -111,7 +116,9 @@ fn told(seed: u64, rules: Rules, lows: bool, log: &mut Vec<String>) -> Option<&'
         if !lower { names.extend((0..s.w.commits.len()).filter(|&i| matches!(s.w.commits[i].kind, Kind::Next(Some(Keys(None, ..)), _))).filter(|_| pick(&mut r, 2) == 0)); }
         let i = s.next(&of, names.clone(), lower, ts);
         if pick(&mut r, 2) == 0 { s.w.puts.insert(i, names.into_iter().filter(|_| pick(&mut r, 2) == 0).collect()); }
-        if let Kind::Next(Some(k), _) = s.w.commits[i].kind.clone() { had.push((i, k)); }
+        if lower && of.iter().all(|x| x.1 .1 == of[0].1 .1) && pick(&mut r, 3) == 0 { s.reads(i, of[0].1 .1); }
+        if !lower && pick(&mut r, 4) == 0 { let to = pick(&mut r, i + 1); s.w.to.insert(i, if to == i { FIRST } else { to }); }
+        else if let Kind::Next(Some(k), _) = s.w.commits[i].kind.clone() { had.push((i, k)); }
         let x = pick(&mut r, 5);
         let ids: Vec<Id> = if pick(&mut r, 2) == 0 { vec![i] } else { (d..=i).collect() };
         s.hear(&mut v[x], &ids);
@@ -126,21 +133,17 @@ fn told(seed: u64, rules: Rules, lows: bool, log: &mut Vec<String>) -> Option<&'
 }
 
 #[test]
-#[ignore = "study"]
 fn the_last_honest_succession_ends_a_fork() {
     let n: u64 = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(3000);
-    for lows in [false, true] {
-        let only = std::env::var("ONLY").ok();
-        for (name, rules) in [("now", NOW), ("comes of", Rules { comes: true, ..NOW }), ("brings", Rules { brings: true, ..NOW }), ("line", Rules { line: true, ..NOW })] {
-            if only.as_ref().is_some_and(|o| o != name) { continue }
-            let l: Vec<&str> = std::thread::scope(|t| {
-                let h: Vec<_> = (0..12u64).map(|k| t.spawn(move || (k..n).step_by(12).filter_map(|i| one(i, rules, lows)).collect::<Vec<_>>())).collect();
-                h.into_iter().flat_map(|h| h.join().unwrap()).collect()
-            });
-            let mut c: BTreeMap<&str, u32> = BTreeMap::new();
-            l.into_iter().for_each(|x| *c.entry(x).or_default() += 1);
-            println!("== {name}{}: {n} runs, {c:?}", if lows { ", lower ones too" } else { "" });
-        }
+    for (off, lows) in [(Off::default(), false), (Off::default(), true), (Off { first: true, ..Off::default() }, true)] {
+        let l: Vec<&str> = std::thread::scope(|t| {
+            let h: Vec<_> = (0..8u64).map(|k| t.spawn(move || (k..n).step_by(8).filter_map(|i| one(i, off, lows)).collect::<Vec<_>>())).collect();
+            h.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        });
+        let mut c: BTreeMap<&str, u32> = BTreeMap::new();
+        l.into_iter().for_each(|x| *c.entry(x).or_default() += 1);
+        println!("== lower ones too: {lows}: {off:?}: {n} runs, {c:?}");
+        assert_eq!(c.is_empty(), !off.first);
     }
 }
 
@@ -153,7 +156,7 @@ fn a_week(puts: bool) -> Vec<[bool; 3]> {
     let x = (FIRST, Keys(Some(10), 11, 11));
     let text = |s: &mut Net, k: KeyId, ts: u64| { s.w.commits.push(Commit { author: F, keys: [k].into(), ts, kind: Kind::On { on: T, parts: vec![Piece::Content { needs: Write }], names: Set::new(), against: Set::new() } }); s.w.commits.len() - 1 };
     let gave = |s: &Net, i: Id| if let Kind::Next(Some(k), _) = s.w.commits[i].kind { (i, k) } else { unreachable!() };
-    let mut v: Vec<View> = (0..3).map(|_| View { rules: Rules { line: true, ..NOW }, ..View::default() }).collect();
+    let mut v: Vec<View> = (0..3).map(|_| View::default()).collect();
     let old = text(&mut s, 11, 10);
     for x in &mut v[..2] { s.hear(x, &[old]); }
     let a = s.next(&[x], [FIRST].into(), false, 20);

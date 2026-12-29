@@ -56,9 +56,9 @@ A **grant write** grants, changes or revokes one actor's grant on a thing: a wri
 
 ### 2.3 Kinds
 What a grant write needs, and what it can do, goes by its kind.
-- **Self-revoke**: an actor's write on its own grant. It needs the actor's admin key, and no role on the target. It only lowers: what it leaves is the lesser of its value and what the grant gave, in role and in the one with may-grant. One that finds nothing to lower does nothing. It carries no list and no rotation (spec/keys.md §5 When).
-- **May-grant grant**: a grant write of a role below admin, not signed as an admin's, by an actor whose grant gives that role or more with may-grant, to an actor whose grant gives nothing (exactly: spec/validity.md §1.3). It needs the actor's key for write: who has only read behind an actor grants nothing. It may carry the flag. It carries no list and takes nothing.
-- **Explicit**: any other. It needs admin, by the actor's key for admin, and may grant, raise, lower and revoke. One that is to take anything carries a list (spec/validity.md §1.7). One giving a role below admin without a list only gives.
+- **Self-revoke**: an actor's write on its own grant, with a list as any lowering (spec/validity.md §1.7). It needs the actor's admin key, and no role on the target. It only lowers: what it leaves is the lesser of its value and what the grant gave, in role and in the one with may-grant. One that finds nothing to lower does nothing. It makes no rotation (spec/keys.md §5 When).
+- **May-grant grant**: a giving of a role below admin by an actor whose grant gives that role or more with may-grant. It needs the actor's key for write: who has only read behind an actor grants nothing. It may carry the flag, and only gives: where the grant it is on gives more, or has a `floor`, that stays.
+- **Explicit**: any other. It needs admin, by the actor's key for admin, and may grant, raise, lower and revoke. One that is to take anything carries a list. One giving a role below admin without a list only gives.
 
 ### 2.4 Granting (the writer's checks)
 - **To an actor**: only where the node holds its key unit (spec/actors.md §1), and goes by a current key of it.

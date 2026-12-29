@@ -136,7 +136,9 @@ impl Case {
         let mut k = 0;
         while let Some(&a) = up.get(k) {
             k += 1;
-            for w in self.needs[a].iter().flatten() {
+            // (what is met by nobody's act, and struck by none that stands, stands by no word)
+            let free = |w: &&Way| w.by.is_none() && w.cuts.iter().all(|c| !on[c.by] && c.but.is_empty());
+            for w in self.needs[a].iter().flat_map(|n| n.iter().find(free).map_or(&n[..], std::slice::from_ref)) {
                 near.extend(w.cuts.iter().filter(|c| !c.but.iter().any(|&x| on[x])).map(|c| c.by));
                 for g in w.by.into_iter().chain(w.cuts.iter().flat_map(|c| c.but.iter().copied())) {
                     if !up.contains(&g) {
