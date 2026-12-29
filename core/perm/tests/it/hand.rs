@@ -505,3 +505,30 @@ fn a_word_for_nothing_silences_nobody_who_had_it() {
     give(&mut p, &[word(by(11, ZED, 30, 11, 11), &[], &[10])], &[next(10, &[20], 21, 10, 11)]);
     assert_eq!(owed(&p, ANN, 10, 30, &[9], false), BTreeMap::from([(cid(10), BTreeSet::from([cid(9)]))]));
 }
+
+// spec/actors.md §5.2: F's keys are replaced and all have heard. Somebody signs a text as F by the old key, dated today, and one who only writes T by a
+// grant of its own (Zed, or the public, as whom anybody signs) says a word for it. It is not F's
+#[test]
+#[ignore = "a fault or a choice: whoever writes a thing has a text by replaced keys count as the actor's (spec/actors.md §5.2)"]
+fn a_writers_word_makes_nobody_elses_text_an_actors() {
+    let mut out = vec![];
+    for public in [false, true] {
+        let mut p = with(Role::Write, Role::Write);
+        let who = if public { roles_model::model::PUBLIC } else { ZED };
+        if public {
+            let k = Keys::one(key(99));
+            p.sync(&Moves { actors: &[(ActorId::PUBLIC, Some(k))], ..Moves::default() }, &BTreeMap::new());
+            give(&mut p, &[grant(by(3, ANN, 10, 3, 3), T, who, Some(Role::Write), None)], &[]);
+        }
+        give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
+        give(&mut p, &[text(by(12, F, 20, 30, 30))], &[]);
+        assert_eq!(reads(&p, 12), Some(Content::Hidden), "control");
+        let mut w = word(by(13, who, 30, 31, 31), &[12], &[10]);
+        if public {
+            w.signed = vec![key(99)];
+        }
+        give(&mut p, &[w], &[]);
+        out.push((public, reads(&p, 12)));
+    }
+    assert!(out.iter().all(|x| x.1 == Some(Content::Hidden)), "the word by the public, the text by the old key: {out:?}");
+}
