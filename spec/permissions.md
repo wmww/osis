@@ -4,7 +4,7 @@
 **Principle:** a thing says who may do what with it, by grants to actors, and nothing else does.
 
 ## Properties
-- **Who holds roles**: actors and the public, and nothing else. An actor acts by its keys (spec/actors.md), and who may do so is no matter of the thing it has a role on.
+- **Who holds roles**: actors, the public among them, and nothing else. An actor acts by its keys (spec/actors.md), and who may do so is no matter of the thing it has a role on.
 - **Same thing, other cost**: sharing a thing, changing its admins, or whether its key is derived or sealed never changes its identity, how it behaves or what is allowed on it, only what it costs.
 - **No combining**: roles held by different actors never combine into a role neither holds alone. A commit is one actor's.
 - **No taking back**: a party that held a key keeps everything it opens and may hand it on; a revoke re-encrypts no content.
@@ -15,9 +15,10 @@ Which grants count, and since when, is spec/validity.md's. This section says wha
 
 ### 1.1 Who is granted a role
 - An **actor** (spec/actors.md §1).
-- **The public**: every party, named by an ID of 32 zero bytes, which no record hashes to. Nothing signs as it.
+- **The public**: a fixed actor whose key everybody holds (spec/crypto.md §3), so everybody acts as it. Every node has its record, and it has no key unit. In all else it is an actor as any, but for one rule: a write by it on its own grant could never have applied (spec/validity.md §1.9). Else anybody could take from all what a thing gives it.
+  - What an admin revokes of it stays revoked where that was held first. While it is an admin, or once it was, anybody may write what an admin may, dated from then on: at a node that hears of it and of its revoke at once this leaves a fork, whenever it hears.
 - No other thing is granted one: a grant meant for those with a role on a thing names the thing's actor (spec/actors.md §7).
-- A **node** acts as its own actor, of which it holds the keys (spec/sync-set.md §1), as that of each link it is redeeming (spec/links.md §2), and as each actor of a thing on which one it acts as has a role, at the lesser of that role and the level of the keys it opens.
+- A **node** acts as its own actor, of which it holds the keys (spec/sync-set.md §1), as the public, as that of each link it is redeeming (spec/links.md §2), and as each actor of a thing on which one it acts as has a role, at the lesser of that role and the level of the keys it opens.
 
 ### 1.2 Roles
 - sync < read < write < admin. Each gives what the ones below it give.
@@ -32,6 +33,7 @@ Which grants count, and since when, is spec/validity.md's. This section says wha
 - **Mint admin**: the actor that a thing's creation record names, fixed by the tid (spec/wire.md §3). The thing is **minted with** it.
 - **Record grant**: the mint admin has admin on the thing from before every grant write, by the record alone. No commit writes this grant. In all else it is a grant like any other.
 - **Minting** (the writer's check): a node mints with an actor it acts as at write or above, and with no other.
+- **Writing** (the writer's check): a node writes as the public only what it may write as nobody else.
 
 ### 1.4 Admins
 - Admins are equal and may revoke each other, the mint admin included.
@@ -60,5 +62,4 @@ What a grant write needs, and what it can do, goes by its kind.
 
 ### 2.4 Granting (the writer's checks)
 - **To an actor**: only where the node holds its key unit (spec/actors.md §1), and goes by a current key of it.
-- **To the public**: at most read, without the may-grant flag.
 - The grantee learns of a grant only from what it syncs, or by being told the target's locator (spec/links.md §5).

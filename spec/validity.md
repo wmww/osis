@@ -120,7 +120,7 @@ Every node reads a word as written. What it names is its writer's choice, which 
 
 ### 1.9 What could have applied
 What a node takes and holds of role commits, and whom a thing reaches (spec/sync-judgement.md §2), goes by what its author could once do, whatever became of that. So it is the same on every side, and holding more only adds to it.
-- A part of a role commit **could have applied** where its author's grant is a record grant, or has a held grant write whose value alone meets what the part needs of it, earlier than the part, and which could itself have applied; and where it is signed with a key that its author ever had, of the level it needs or above, by any succession held. Nothing else is read: no list, lowering, clock or side, nor whether a grant or key stands already.
+- A part of a role commit **could have applied** where its author's grant is a record grant, or has a held grant write whose value alone meets what the part needs of it, earlier than the part, and which could itself have applied; and where it is signed with a key that its author ever had, of the level it needs or above, by any succession held. Nothing else is read: no list, lowering, clock or side, nor whether a grant or key stands already. A write by the public on its own grant never could (spec/permissions.md §1.1).
 - What a part **needs**, of the grant and as a level, is what one of its acts does in one way (§1.3), and admin for a grant write that has none. Any other part needs the role it is judged by as content, and words need write, both at the level for that (§2.1).
 - A commit whose aspect list goes by link, or whose grant part waits for pages, waits for that. Before, it is refused where its author never had a grant on the thing, or none of its keys.
 
