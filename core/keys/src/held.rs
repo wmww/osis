@@ -3,7 +3,7 @@
 
 use crate::actors::{Actors, Stands, stand};
 use crate::{Counts, Found};
-use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid};
+use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role};
 use osis_schema::core_types::{KeyRecord, Keys, SealId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,7 +19,7 @@ pub struct Record {
 }
 
 /// A seal: its actor and the keys of it that it is sealed to, none for the public.
-pub type SealedTo = (Tid, BTreeSet<ActorKeyId>);
+pub type SealedTo = (ActorId, BTreeSet<ActorKeyId>);
 
 /// A seal as its part names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,7 +192,7 @@ impl ThingKeys {
 
     /// Whether `actor` has its seal at tip `k` (spec/keys.md §9). At one that is not current that is a seal to any keys of
     /// it: whoever has its later ones has the seeds of its earlier.
-    pub fn sealed(&self, k: &KeyId, actor: &Tid) -> bool {
+    pub fn sealed(&self, k: &KeyId, actor: &ActorId) -> bool {
         self.seals.get(k).is_some_and(|b| b.iter().any(|(a, _)| a == actor))
     }
 

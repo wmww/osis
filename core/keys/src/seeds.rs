@@ -4,14 +4,14 @@
 use crate::actors::{Actors, LEVELS, Stands, stand};
 use crate::held::SealedTo;
 use crate::{Error, Ring};
-use osis_base::{ActorKey, ActorKeyId, LevelKeys, Role, Tid, Weak};
+use osis_base::{ActorId, ActorKey, ActorKeyId, LevelKeys, Role, Tid, Weak};
 use osis_crypto::{ActorSecret, CryptoRng, KemPublicKey, SealSlot, Secret32, ActingKeys, make_seal};
 use osis_schema::core_types::{ActorNames, Gives, SeedId, SeedName, SeedSeal, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The seals of seeds a node holds, by actor and key of it, from its things' `seeds.0` and from what successions tell.
-pub type SeedSeals = BTreeMap<Tid, Arc<SealsOf>>;
+pub type SeedSeals = BTreeMap<ActorId, Arc<SealsOf>>;
 /// Those of one actor's keys.
 pub type SealsOf = BTreeMap<ActorKeyId, BTreeSet<SealedTo>>;
 
@@ -27,16 +27,16 @@ pub fn take_seeds(held: &mut SeedSeals, seeds: &Seeds, actors: &Actors, role: Ro
 /// The actors that `names`, a value of `thing`'s `actor.0`, names truly: those whose creation record, which `of` gives the commitment
 /// of, is committed to `thing`. Invariant: so nobody makes a thing of their own that of an actor somebody else minted, and with it
 /// judges as one behind it.
-pub fn actors_named<'a>(thing: &Tid, names: &ActorNames, of: impl Fn(&Tid) -> Option<&'a [u8; 32]>) -> BTreeSet<Tid> {
+pub fn actors_named<'a>(thing: &Tid, names: &ActorNames, of: impl Fn(&ActorId) -> Option<&'a [u8; 32]>) -> BTreeSet<ActorId> {
     names.iter().filter(|(f, opener)| of(&f.0) == Some(&osis_crypto::actor_of(thing, opener))).map(|(f, _)| f.0).collect()
 }
 
 /// An actor F, as those behind it judge its keys.
 #[derive(Clone, Copy)]
 pub struct Behind<'a> {
-    pub actor: &'a Tid,
+    pub actor: &'a ActorId,
     /// The role each actor has on the thing behind F, those of read and above.
-    pub roles: &'a BTreeMap<Tid, Role>,
+    pub roles: &'a BTreeMap<ActorId, Role>,
     /// Of F, and of each actor the keys these are sealed to lead back to.
     pub seeds: &'a SeedSeals,
     /// Of F and of each actor in `roles`.
@@ -47,19 +47,19 @@ pub struct Behind<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeedWhy {
     /// The seed is sealed to an actor without the role, or to a key of it that was replaced.
-    NotAsked(Tid),
+    NotAsked(ActorId),
     /// Who made it is out.
     InnerAuthor,
     /// An actor that is to have the seed, whose keys the judging node holds, and which gives it none: this holds only after a complete
     /// pass.
-    Absent(Tid),
+    Absent(ActorId),
 }
 
 /// A seal of a seed to write: of key `key` of F, to `actor`, sealed to `to`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SeedTo {
     pub key: ActorKeyId,
-    pub actor: Tid,
+    pub actor: ActorId,
     pub to: BTreeSet<ActorKeyId>,
 }
 
@@ -79,14 +79,14 @@ impl Behind<'_> {
         let view = self.actors.get(self.actor);
         LEVELS.into_iter().rev().flat_map(|l| view.into_iter().flat_map(move |v| v.current(l)).map(move |k| (*k, l))).collect()
     }
-    fn asked(&self, level: Role) -> impl Iterator<Item = &Tid> {
+    fn asked(&self, level: Role) -> impl Iterator<Item = &ActorId> {
         self.roles.iter().filter(move |(_, r)| **r >= level).map(|x| x.0)
     }
     fn seals(&self, key: &ActorKeyId) -> impl Iterator<Item = &SealedTo> {
         self.seeds.get(self.actor).and_then(|s| s.get(key)).into_iter().flatten()
     }
     /// Whether `actor` has a seal of `key`, one to a rival's keys that the node does not go by being none.
-    fn sealed(&self, key: &ActorKeyId, level: Role, actor: &Tid) -> bool {
+    fn sealed(&self, key: &ActorKeyId, level: Role, actor: &ActorId) -> bool {
         self.seals(key).any(|(a, to)| a == actor && stand(self.actors, a, level, to) != Stands::Astray)
     }
 
@@ -97,7 +97,7 @@ impl Behind<'_> {
     /// Invariant: that another lacks a seal is no reason, as one let in without history does not see those from before.
     /// Invariant: a seal to a rival's keys that the node does not go by makes nothing due, or the two sides of a fork of
     /// one actor's keys would replace the keys of another without end.
-    pub fn dues(&self, inner_author_out: impl Fn(&ActorKeyId) -> bool, opens: impl Fn(&ActorKeyId) -> bool, mine: impl Fn(&Tid, &BTreeSet<ActorKeyId>) -> bool) -> BTreeMap<Role, SeedWhy> {
+    pub fn dues(&self, inner_author_out: impl Fn(&ActorKeyId) -> bool, opens: impl Fn(&ActorKeyId) -> bool, mine: impl Fn(&ActorId, &BTreeSet<ActorKeyId>) -> bool) -> BTreeMap<Role, SeedWhy> {
         let why = |k: &ActorKeyId, level: Role| {
             let bad = |(a, to): &&SealedTo| self.roles.get(a).is_none_or(|r| *r < level) || stand(self.actors, a, level, to) == Stands::Replaced;
             if let Some((a, _)) = self.seals(k).find(bad) {
@@ -134,15 +134,15 @@ impl Behind<'_> {
     ///
     /// Invariant: so of two things with roles on each other neither gives a new seed to keys that a party revoked from the
     /// other still opens, and each is replaced once.
-    fn sealing(&self, level: Role, actor: &Tid, old: impl Fn(&ActorKeyId) -> bool) -> Option<BTreeSet<ActorKeyId>> {
+    fn sealing(&self, level: Role, actor: &ActorId, old: impl Fn(&ActorKeyId) -> bool) -> Option<BTreeSet<ActorKeyId>> {
         let to = self.actors.get(actor)?.sealed_to(level);
         (!to.is_empty() && !self.leads_back(actor, &to, old)).then_some(to)
     }
 
     /// Whether whoever opens one of F's keys that are `old` opens `keys` of `actor` by the seals held.
-    fn leads_back(&self, actor: &Tid, keys: &BTreeSet<ActorKeyId>, old: impl Fn(&ActorKeyId) -> bool) -> bool {
-        let mut seen: BTreeSet<(Tid, ActorKeyId)> = BTreeSet::new();
-        let mut go: Vec<(Tid, ActorKeyId)> = keys.iter().map(|k| (*actor, *k)).collect();
+    fn leads_back(&self, actor: &ActorId, keys: &BTreeSet<ActorKeyId>, old: impl Fn(&ActorKeyId) -> bool) -> bool {
+        let mut seen: BTreeSet<(ActorId, ActorKeyId)> = BTreeSet::new();
+        let mut go: Vec<(ActorId, ActorKeyId)> = keys.iter().map(|k| (*actor, *k)).collect();
         while let Some((a, k)) = go.pop() {
             if a == *self.actor && old(&k) {
                 return true;
@@ -216,7 +216,7 @@ impl Behind<'_> {
 }
 
 /// The sealing keys of `actor` that `to` names.
-pub(crate) fn kems(actors: &Actors, actor: &Tid, to: &[ActorKeyId]) -> Result<Vec<KemPublicKey>, Error> {
+pub(crate) fn kems(actors: &Actors, actor: &ActorId, to: &[ActorKeyId]) -> Result<Vec<KemPublicKey>, Error> {
     let of = |k| actors.get(actor).and_then(|a| a.key(k)).map(ActorKey::kem).ok_or(Error::Unable("an actor's key not known"));
     to.iter().map(|k| Ok(KemPublicKey::from_slice(of(k)?)?)).collect()
 }

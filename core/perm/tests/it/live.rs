@@ -102,9 +102,9 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
                 let l: Vec<_> = f.keys[rng.below(f.keys.len())].rivals.iter().collect();
                 let s = l[rng.below(l.len())];
                 // its rivals: those that replace a set it does
-                let rivals: BTreeSet<Id> = f.keys.iter().filter(|f| f.rivals.contains(s)).flat_map(|f| f.rivals.iter().map(uncid)).collect();
+                let rivals: BTreeSet<Id> = f.keys.iter().filter(|f| f.rivals.contains(s)).flat_map(|f| f.rivals.iter().map(|s| uncid(&(*s).into()))).collect();
                 v.keys.retain(|x| !rivals.contains(x));
-                v.keys.insert(uncid(s));
+                v.keys.insert(uncid(&(*s).into()));
                 p.choose_keys(s)
             }
             4 if !p.hidden().is_empty() => {
@@ -147,7 +147,7 @@ fn end(w: &World, v: &mut View, p: &mut Perm) -> Result<(), String> {
     if ours.iter().any(|x| asked.contains(x) && !v.trust.contains(x)) || v.trust.iter().any(|x| !dated(x) && !ours.contains(x)) {
         return Err(format!("trusts {ours:?}, the model {:?}", v.trust));
     }
-    let keys: BTreeSet<Id> = p.actors().trust().map(|s| uncid(&s)).collect();
+    let keys: BTreeSet<Id> = p.actors().trust().map(|s| uncid(&s.into())).collect();
     if keys != v.keys {
         return Err(format!("goes by {keys:?}, the model {:?}", v.keys));
     }

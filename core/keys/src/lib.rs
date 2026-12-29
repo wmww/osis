@@ -29,4 +29,4 @@ pub use seeds::{Behind, Replacing, SealsOf, SeedSeals, SeedTo, SeedWhy, actors_n
 
 /// The grants a history entry's floor is judged by, by actor: every reading actor of a thing with its
 /// floor (spec/keys.md §4, §8).
-pub type Readers = std::collections::BTreeMap<osis_base::Tid, u64>;
+pub type Readers = std::collections::BTreeMap<osis_base::ActorId, u64>;

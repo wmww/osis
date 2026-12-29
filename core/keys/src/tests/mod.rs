@@ -7,7 +7,7 @@ mod tables;
 mod walks;
 
 use crate::{ActorView, Actors, Counts, Found, SetStands, Said, Stands};
-use osis_base::{ActorKey, ActorKeyId, CommitId, KEM_KEY_LEN, KeyId, LevelKeys, SIGN_KEY_LEN, Tid, Ts, Weak};
+use osis_base::{ActorId, ActorKey, ActorKeyId, CommitId, KEM_KEY_LEN, KeyId, LevelKeys, SIGN_KEY_LEN, Tid, Ts, Weak};
 use osis_schema::core_types::{Gives, Keys, SealId, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -94,7 +94,7 @@ pub fn plain_actors(ns: &[u8]) -> Actors {
     ns.iter().map(|n| (tid(*n), view(*n, &[], &[]))).collect()
 }
 /// The seal of key `k` to `a`.
-pub fn at(key: KeyId, actor: Tid) -> SealId {
+pub fn at(key: KeyId, actor: ActorId) -> SealId {
     SealId { key, actor: Weak(actor) }
 }
 /// What commit `c` says by its parts.

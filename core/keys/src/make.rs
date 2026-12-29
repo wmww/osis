@@ -7,7 +7,7 @@ use crate::judge::{Plan, Seal, plan};
 use crate::parts::{Error, key_id, rest};
 use crate::seeds::kems;
 use crate::{Readers, Ring};
-use osis_base::{ActorKeyId, KeyId, Tid, Weak, encode};
+use osis_base::{ActorId, ActorKeyId, KeyId, Tid, Weak, encode};
 use osis_crypto::{CryptoRng, ReadKey, SUITE_1, SealSlot, Secret32, make_seal, public_seal, seal_hidden, seal_history};
 use osis_schema::Codec;
 use osis_schema::core_types::{Hidden, HistoryEntry, KeyRecord, Keys, SealId, Secrets};
@@ -71,7 +71,7 @@ impl KeyWriter<'_> {
     /// Records the key of a derived thing at held key `base` for read of its mint admin `m`, sealed to `m` there,
     /// with the earlier derived keys in its history (spec/keys.md §2 Freezing): the thing has a sealed key from
     /// then. The grantee's seal is `seals`'.
-    pub fn freeze(&mut self, out: &mut Made, m: &Tid, base: &ActorKeyId) -> Result<KeyId, Error> {
+    pub fn freeze(&mut self, out: &mut Made, m: &ActorId, base: &ActorKeyId) -> Result<KeyId, Error> {
         let id = self.ring.derive(&self.thing, m, base).ok_or(Error::Unable("a base not held"))?;
         let key = self.ring.key(&self.thing, &id).cloned().ok_or(Error::Unable("a base not held"))?;
         self.record(out, &key, KeyRecord { base: Some(*base), ..blank(&key, &self.thing) });

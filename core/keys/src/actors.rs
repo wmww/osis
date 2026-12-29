@@ -1,7 +1,7 @@
 //! An actor's keys as a node goes by them (spec/actors.md §2, §3): which are current at each level, and how any
 //! other stands. Which successions count and which it goes by is osis-perm's.
 
-use osis_base::{ActorKey, ActorKeyId, Role, Tid};
+use osis_base::{ActorId, ActorKey, ActorKeyId, Role};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -34,7 +34,7 @@ pub struct ActorView {
 }
 
 /// What a node knows of the actors a judgement names.
-pub type Actors = BTreeMap<Tid, Arc<ActorView>>;
+pub type Actors = BTreeMap<ActorId, Arc<ActorView>>;
 
 /// The levels, greatest first, as `ActorView`'s arrays have them.
 pub const LEVELS: [Role; 3] = [Role::Admin, Role::Write, Role::Read];
@@ -133,7 +133,7 @@ impl ActorView {
 }
 
 /// How the keys `to` of `actor` stand at `level`, the worst of them: `Unknown` last. An actor nothing is held of is unknown.
-pub(crate) fn stand(actors: &Actors, actor: &Tid, level: Role, to: &BTreeSet<ActorKeyId>) -> Stands {
+pub(crate) fn stand(actors: &Actors, actor: &ActorId, level: Role, to: &BTreeSet<ActorKeyId>) -> Stands {
     let one = |k| actors.get(actor).map_or(Stands::Unknown, |a| a.stands(level, k));
     let all: BTreeSet<Stands> = to.iter().map(one).collect();
     [Stands::Astray, Stands::Replaced, Stands::Unknown].into_iter().find(|s| all.contains(s)).unwrap_or(Stands::Current)

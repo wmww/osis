@@ -1,6 +1,6 @@
 //! A model's world as osis-perm takes it, and what the two say of it.
 
-use osis_base::{ActorKeyId, CommitId, Role, Tid, Ts};
+use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid, Ts};
 use osis_perm::{Commit, CommitList, Content, Delta, DeltaClass, Gives, Grant, GrantWrite, Keys, Moves, Part, PartKind, Perm, Side, Succession, Verdict, Word, WriteId};
 use roles_model::model::{self as m, Id, Kind, Model, Piece, View, World};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,6 +9,16 @@ pub fn tid(a: m::Tid) -> Tid {
     let mut b = [0; 24];
     b[..4].copy_from_slice(&a.to_be_bytes());
     Tid::from_bytes(b)
+}
+
+pub fn act(a: m::Tid) -> ActorId {
+    let mut b = [0; 32];
+    b[..4].copy_from_slice(&a.to_be_bytes());
+    ActorId::from_bytes(b)
+}
+
+pub fn sid(c: Id) -> SuccessionId {
+    SuccessionId(cid(c).0)
 }
 
 pub fn cid(c: Id) -> CommitId {
@@ -54,18 +64,18 @@ pub fn commit(w: &World, c: Id, at: u64) -> Result<Commit, Succession> {
     let x = &w.commits[c];
     let signed: Vec<ActorKeyId> = x.keys.iter().map(|&k| key(k)).collect();
     match &x.kind {
-        Kind::Next(k, names) => Err(Succession { id: cid(c), actor: tid(x.author), ts: ms(x.ts), received: at, signed, gives: k.as_ref().map_or(Gives::Nothing, |k| Gives::Keys(keys(k))), names: names.iter().map(|&s| if s == m::FIRST { CommitId::first_set(&tid(x.author)) } else { cid(s) }).collect(), inner_author: None }),
+        Kind::Next(k, names) => Err(Succession { id: sid(c), actor: act(x.author), ts: ms(x.ts), received: at, signed, gives: k.as_ref().map_or(Gives::Nothing, |k| Gives::Keys(keys(k))), names: names.iter().map(|&s| if s == m::FIRST { SuccessionId::first(&act(x.author)) } else { sid(s) }).collect(), inner_author: None }),
         Kind::On { on, parts, names, against } => {
             let of = |p: &Piece| {
                 let kind = match p {
-                    Piece::Grant { actor, role: r, flag, list: l } => PartKind::Grant(GrantWrite { actor: tid(*actor), value: role(*r).map(|role| Grant { role, may_grant: *flag, floor: None }), list: l.as_ref().map(list) }),
+                    Piece::Grant { actor, role: r, flag, list: l } => PartKind::Grant(GrantWrite { actor: act(*actor), value: role(*r).map(|role| Grant { role, may_grant: *flag, floor: None }), list: l.as_ref().map(list) }),
                     Piece::Content { needs } => PartKind::Delta(delta(role(*needs).unwrap(), DeltaClass::Plain)),
                     Piece::Purge => PartKind::Delta(delta(Role::Write, DeltaClass::Purge { destroy: false })),
                 };
                 Part { on: tid(*on), kind }
             };
             let word = (!against.is_empty()).then(|| Word { on: tid(*on), names: list(names), against: against.iter().map(|&a| cid(a)).collect() });
-            Ok(Commit { id: cid(c), ts: ms(x.ts), received: at, author: tid(x.author), signed, word, parts: parts.iter().map(of).collect() })
+            Ok(Commit { id: cid(c), ts: ms(x.ts), received: at, author: act(x.author), signed, word, parts: parts.iter().map(of).collect() })
         }
     }
 }
@@ -77,8 +87,8 @@ pub fn delta(needs: Role, class: DeltaClass) -> Delta {
 /// A node that holds the records of `w`.
 pub fn start(w: &World) -> Perm {
     let mut p = Perm::default();
-    let actors: Vec<(Tid, Option<Keys>)> = w.actors.iter().map(|(a, k)| (tid(*a), Some(keys(k)))).collect();
-    let records: Vec<(Tid, Option<Tid>)> = w.things.iter().map(|(t, a)| (tid(*t), Some(tid(*a)))).chain(w.actors.keys().map(|a| (tid(*a), Some(tid(*a))))).collect();
+    let actors: Vec<(ActorId, Option<Keys>)> = w.actors.iter().map(|(a, k)| (act(*a), Some(keys(k)))).collect();
+    let records: Vec<(Tid, Option<ActorId>)> = w.things.iter().map(|(t, a)| (tid(*t), Some(act(*a)))).collect();
     p.sync(&Moves { records: &records, actors: &actors, ..Moves::default() }, &BTreeMap::new());
     p
 }
@@ -92,8 +102,8 @@ pub fn give(p: &mut Perm, w: &World, came: &[(Id, u64)], gone: &[Id]) -> osis_pe
             Err(s) => successions.push(s),
         }
     }
-    let gone: Vec<CommitId> = gone.iter().map(|&c| cid(c)).collect();
-    p.sync(&Moves { gone: &gone, commits: &commits, successions: &successions, ..Moves::default() }, &BTreeMap::new())
+    let (gone, gone_successions): (Vec<CommitId>, Vec<SuccessionId>) = gone.iter().map(|&c| (cid(c), sid(c))).unzip();
+    p.sync(&Moves { gone: &gone, gone_successions: &gone_successions, commits: &commits, successions: &successions, ..Moves::default() }, &BTreeMap::new())
 }
 
 pub fn part(x: &WriteId) -> (Id, usize) {
@@ -111,7 +121,7 @@ pub fn place(p: &Perm, x: &WriteId) -> (Id, usize) {
     match p.dated(x) {
         Some((s, t)) => {
             let r = roles[x.1 as usize % 8];
-            (uncid(&s), m::hiding(u32::from_be_bytes(t.as_bytes()[..4].try_into().unwrap()), if x.1 < 8 { m::Need::Role(r) } else { m::Need::Lets(r) }))
+            (uncid(&s.into()), m::hiding(u32::from_be_bytes(t.as_bytes()[..4].try_into().unwrap()), if x.1 < 8 { m::Need::Role(r) } else { m::Need::Lets(r) }))
         }
         None => part(x),
     }
@@ -155,7 +165,7 @@ pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
     if forks != model.forks() {
         return Some(format!("forks: the model {:?}, perm {forks:?}", model.forks()));
     }
-    let keys: BTreeSet<m::Set> = p.forks().keys.iter().map(|f| f.rivals.iter().map(uncid).collect()).collect();
+    let keys: BTreeSet<m::Set> = p.forks().keys.iter().map(|f| f.rivals.iter().map(|s| uncid(&(*s).into())).collect()).collect();
     if keys != model.key_forks() {
         return Some(format!("forks of keys: the model {:?}, perm {keys:?}", model.key_forks()));
     }
@@ -171,7 +181,7 @@ pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
     let gs: Vec<m::Grant> = w.things.keys().flat_map(|&t| w.actors.keys().map(move |&a| (a, t))).collect();
     let sides = model.sides(&gs);
     for ((g, r), x) in sides {
-        let of = |side| p.gives(&tid(g.0), &tid(g.1), role(r).unwrap(), None, side);
+        let of = |side| p.gives(&act(g.0), &tid(g.1), role(r).unwrap(), None, side);
         let y = (of(Side::Surely), of(Side::May));
         if x != y {
             return Some(format!("{g:?} gives {r:?} on every side, on some: the model {x:?}, perm {y:?}"));

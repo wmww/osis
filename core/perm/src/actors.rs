@@ -7,7 +7,7 @@
 use crate::auth::Auth;
 use crate::unit::{Form, Ix, Stand, Unit};
 use osis_base::flat::{Map, Set, SetMap};
-use osis_base::{ActorId, ActorKeyId, LevelKeys, Role, SuccessionId, Tid, Ts};
+use osis_base::{ActorId, ActorKeyId, CommitId, LevelKeys, Role, SuccessionId, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -136,6 +136,10 @@ impl Actors {
     }
     pub fn succession(&self, s: &SuccessionId) -> Option<&Succession> {
         self.held.get(s).map(|s| &**s)
+    }
+    /// The held one that words name so.
+    pub(super) fn named(&self, c: &CommitId) -> Option<&Succession> {
+        self.succession(&SuccessionId(c.0))
     }
     pub fn trust(&self) -> impl Iterator<Item = SuccessionId> + '_ {
         self.trust.iter().copied()

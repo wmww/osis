@@ -1,6 +1,6 @@
 //! What a commit's keys take to be its actor's (spec/actors.md §4.2): nothing, or words.
 
-use osis_base::CommitId;
+use osis_base::{SuccessionId};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -33,14 +33,14 @@ pub(super) struct Asked {
 /// date takes that.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub(super) struct Gave {
-    pub all: Vec<(CommitId, u64, u64)>,
+    pub all: Vec<(SuccessionId, u64, u64)>,
     /// What came by then is in time for each.
     pub first: u64,
 }
 
 impl Asked {
     /// Each of them: until when and how late it lets a commit by, and the later test that does.
-    fn each(&self) -> impl Iterator<Item = (CommitId, u64, u64, Option<usize>)> + '_ {
+    fn each(&self) -> impl Iterator<Item = (SuccessionId, u64, u64, Option<usize>)> + '_ {
         let mut next = self.next.iter().peekable();
         self.of.all.iter().enumerate().map(move |(i, &(by, until, late))| {
             let (until, late) = if self.timed && self.untimed.binary_search(&i).is_err() { (until, late) } else { (0, 0) };
@@ -53,25 +53,25 @@ impl Auth {
     pub fn yes() -> Auth {
         Auth(Arc::new(vec![Test { here: true, asked: vec![] }]))
     }
-    pub(super) fn each(&self) -> impl Iterator<Item = (CommitId, u64, u64, Option<usize>)> + '_ {
+    pub(super) fn each(&self) -> impl Iterator<Item = (SuccessionId, u64, u64, Option<usize>)> + '_ {
         self.0.iter().flat_map(|t| &t.asked).flat_map(Asked::each)
     }
     /// The successions a word against which may be asked for, of what came at `received`.
-    pub fn asks(&self, received: u64) -> BTreeSet<CommitId> {
+    pub fn asks(&self, received: u64) -> BTreeSet<SuccessionId> {
         self.each().filter(|t| t.1 < received && t.3.is_none()).map(|t| t.0).collect()
     }
     /// The successions whose date takes what came at `received`, where they may: it came after that, and before them.
-    pub fn dated(&self, received: u64) -> BTreeSet<CommitId> {
+    pub fn dated(&self, received: u64) -> BTreeSet<SuccessionId> {
         let timed = self.0.iter().flat_map(|t| &t.asked).filter(|a| a.timed && a.of.first < received);
         timed.flat_map(Asked::each).filter(|t| t.1 < received && received <= t.2).map(|t| t.0).collect()
     }
     /// Whether it holds for what came at `received`, `word` saying whether one against a succession stands, whatever a
     /// succession's date may take being taken.
-    pub fn holds(&self, received: u64, word: impl FnMut(&CommitId) -> bool) -> bool {
+    pub fn holds(&self, received: u64, word: impl FnMut(&SuccessionId) -> bool) -> bool {
         self.holds_by(received, word, |_| true)
     }
     /// `holds`, `takes` saying whether the date of a succession takes what came after it.
-    pub fn holds_by(&self, received: u64, mut word: impl FnMut(&CommitId) -> bool, mut takes: impl FnMut(&CommitId) -> bool) -> bool {
+    pub fn holds_by(&self, received: u64, mut word: impl FnMut(&SuccessionId) -> bool, mut takes: impl FnMut(&SuccessionId) -> bool) -> bool {
         // (a test names only later ones)
         let mut out = vec![false; self.0.len()];
         for (n, t) in self.0.iter().enumerate().rev() {
@@ -79,7 +79,7 @@ impl Auth {
                 if a.timed && a.untimed.is_empty() && received <= a.of.first {
                     return true;
                 }
-                let mut one = |(by, until, late, next): (CommitId, u64, u64, Option<usize>)| {
+                let mut one = |(by, until, late, next): (SuccessionId, u64, u64, Option<usize>)| {
                     crate::count::walked(1);
                     received <= until || next.is_some_and(|n| out.get(n) == Some(&true)) || received <= late && !takes(&by) || next.is_none() && word(&by)
                 };
@@ -93,13 +93,13 @@ impl Auth {
         out.first().copied().unwrap_or(false)
     }
     /// The successions against which a word is missing, of what came at `received`, where it does not hold.
-    pub fn lacks(&self, received: u64, mut word: impl FnMut(&CommitId) -> bool, mut takes: impl FnMut(&CommitId) -> bool) -> BTreeSet<CommitId> {
+    pub fn lacks(&self, received: u64, mut word: impl FnMut(&SuccessionId) -> bool, mut takes: impl FnMut(&SuccessionId) -> bool) -> BTreeSet<SuccessionId> {
         let mut out = BTreeSet::new();
         let (mut seen, mut todo) = (BTreeSet::new(), vec![0]);
         while let Some(n) = todo.pop() {
             let Some(t) = self.0.get(n).filter(|_| seen.insert(n)) else { continue };
             for a in &t.asked {
-                let mut had = |t: &(CommitId, u64, u64, Option<usize>)| received <= t.1 || received <= t.2 && !takes(&t.0);
+                let mut had = |t: &(SuccessionId, u64, u64, Option<usize>)| received <= t.1 || received <= t.2 && !takes(&t.0);
                 if a.any && a.each().any(|t| had(&t)) {
                     continue;
                 }

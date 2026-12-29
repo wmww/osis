@@ -39,7 +39,7 @@ impl Parts {
         if it.dated.is_some() {
             return true;
         }
-        if !it.well || !it.idle() && self.is_record(&(it.on, it.on)) {
+        if !it.well {
             return false;
         }
         let (need, l) = if it.leave { (Need::left(it.value.as_ref()), Role::Admin) } else if it.idle() { (Need::Role(Role::Write), Role::Write) } else { need(it.gives()) };
@@ -106,7 +106,6 @@ impl Parts {
         let at = Key { ts: c.ts, author: c.author, commit: c.id, part: 0 };
         let words = c.word.iter().map(|w| (w.on, Need::Role(Role::Write), Role::Write));
         let parts = c.parts.iter().filter_map(|p| match &p.kind {
-            PartKind::Grant(w) if w.actor == p.on || self.is_record(&(p.on, p.on)) => None,
             PartKind::Grant(w) if w.actor == c.author => Some((p.on, Need::left(w.value.as_ref()), Role::Admin)),
             PartKind::Grant(w) => Some(need(w.value.map(|v| v.role))).map(|(n, l)| (p.on, n, l)),
             PartKind::Delta(d) => Some((p.on, Need::Role(d.needs), d.needs)),

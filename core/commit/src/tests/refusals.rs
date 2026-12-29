@@ -10,7 +10,7 @@ use crate::tests::{SESSION, act, header_value, sample_header, t, ts};
 use crate::*;
 use osis_base::DecodeError::Shape;
 use osis_base::format::CHUNK_THRESHOLD;
-use osis_base::{ActorId, Ak, CommitId, KeyId, Link, SuccessionId, Value, encode};
+use osis_base::{ActorId, Ak, CommitId, KeyId, Link, Tid, Value, encode};
 use osis_crdt::{AnyView, Delta, Interner, Writer, create, encode_delta};
 use osis_crypto::{Secret32, delta_hash};
 use osis_schema::PurgeBy;
@@ -178,7 +178,6 @@ fn other_kinds_of_header() {
     table(&vouch, &received, &[
         ("without a list", &|h| h.list = None, Err(VOUCH)),
         ("against nothing", &|h| says(h).against.clear(), Err(VOUCH)),
-        ("against a succession", &|h| (says(h).against, says(h).against_keys) = (vec![], vec![SuccessionId([1; 32])]), Ok(())),
         ("a grant beside", &|h| h.aspects.insert(0, role("roles.0").aspects[0].clone()), Err(VOUCH)),
     ]);
     table(&role("keys.0"), &received, &[

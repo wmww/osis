@@ -2,7 +2,7 @@
 //! thing: it holds keys, and nothing is granted on it or written to it.
 
 use crate::cbor::encode;
-use crate::ids::ActorKeyId;
+use crate::ids::{ActorKeyId, CommitId};
 use crate::value::Value;
 use crate::{ErrorClass, Role, hash};
 use std::fmt;
@@ -76,6 +76,13 @@ impl SuccessionId {
     /// What names the first set of `f`, which no succession gave: no succession has it.
     pub fn first(f: &ActorId) -> SuccessionId {
         SuccessionId(f.0)
+    }
+}
+
+/// How words and lists name it (spec/actors.md §5): among commits, by its hash as these by theirs.
+impl From<SuccessionId> for CommitId {
+    fn from(s: SuccessionId) -> CommitId {
+        CommitId(s.0)
     }
 }
 

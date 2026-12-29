@@ -33,7 +33,7 @@ impl Header {
         }
         if self.kind.is_role() {
             let sole = |ak| self.aspects.iter().any(|a| a.ak.as_str() == ak).then_some(self.aspects.len() == 1);
-            let speaks = self.list.is_some() && self.role.as_ref().is_some_and(|r| !r.against.is_empty() || !r.against_keys.is_empty());
+            let speaks = self.list.is_some() && self.role.as_ref().is_some_and(|r| !r.against.is_empty());
             if sole(VOUCHES).is_some_and(|sole| !sole || !speaks) {
                 return Err(Error::Invalid("a vouch beside another part, or with no list or nothing it is against"));
             }

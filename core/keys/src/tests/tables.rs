@@ -2,7 +2,7 @@
 
 use super::{Succeeded, actor_view, aid, aids, at, commit, ids, key, plain_actors, public, said, tid, view, whole};
 use crate::{ActorView, Actors, Behind, Counts, Error, Found, Grants, LEVELS, Readers, Record, RoleLog, Said, Seal, SealOf, Sealing, SeedSeals, SeedTo, SeedWhy, Stands, ThingKeys, Why, due, key_id, may_carry, missing, needs_write, plan, seal_at, well_formed};
-use osis_base::{ActorKeyId, CommitId, KeyId, LevelKeys, Role, Tid};
+use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, LevelKeys, Role, Tid};
 use osis_schema::core_types::{Gives, HistoryEntry, KeyRecord, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -324,7 +324,7 @@ fn refused_parts() {
     assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Err(Error::Suite(2)));
 }
 
-fn writes(k: &Keys, s: &Secrets, granted: &BTreeSet<Tid>, admin: Tid) -> bool {
+fn writes(k: &Keys, s: &Secrets, granted: &BTreeSet<Tid>, admin: ActorId) -> bool {
     let seals = s.seals.keys().copied().collect();
     needs_write(k, &seals, &s.history.keys().copied().collect(), granted, Some(admin))
 }
@@ -334,7 +334,7 @@ fn writes(k: &Keys, s: &Secrets, granted: &BTreeSet<Tid>, admin: Tid) -> bool {
 fn what_needs_write() {
     const ADMIN: Tid = Tid::from_bytes([2; 24]);
     let granted = BTreeSet::from([tid(7)]);
-    let one = |k: KeyId, a: Tid| {
+    let one = |k: KeyId, a: ActorId| {
         let at = at(k, a);
         (Keys { sealed_to: BTreeMap::from([(at, aids(&[20]))]), ..Keys::default() }, Secrets { seals: BTreeMap::from([(at, osis_base::Value::Bytes(Vec::new()))]), ..Secrets::default() })
     };
@@ -415,7 +415,7 @@ fn what_makes_an_actors_keys_due() {
     struct S {
         seeds: SeedSeals,
         actors: Actors,
-        roles: BTreeMap<Tid, Role>,
+        roles: BTreeMap<ActorId, Role>,
         out: Option<ActorKeyId>,
         open: bool,
     }

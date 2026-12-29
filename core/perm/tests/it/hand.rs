@@ -1,8 +1,8 @@
 //! A rule each, that random worlds meet too seldom. F (actor 2) has a role on the thing T, minted with Ann (actor 1), and its
 //! keys are kept on the thing A, minted with Ann too. A key is a number; F's first is 20.
 
-use crate::common::{cid, delta, key, list, ms, tid};
-use osis_base::{CommitId, Role, Tid};
+use crate::common::{cid, delta, key, list, ms, act, sid, tid};
+use osis_base::{ActorId, CommitId, Role, SuccessionId};
 use osis_perm::{Commit, Content, DeltaClass, Gives, Grant, GrantWrite, Keys, InnerAuthor, Moves, Part, PartKind, Perm, Succession, Word, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,9 +14,8 @@ const T: u32 = 50;
 const A: u32 = 51;
 
 fn node() -> Perm {
-    let actors: Vec<(Tid, Option<Keys>)> = [ANN, F, ZED, BEN].iter().map(|&a| (tid(a), Some(Keys::one(key(10 * a))))).collect();
-    let mut records: Vec<(Tid, Option<Tid>)> = actors.iter().map(|a| (a.0, Some(a.0))).collect();
-    records.extend([(tid(T), Some(tid(ANN))), (tid(A), Some(tid(ANN)))]);
+    let actors: Vec<(ActorId, Option<Keys>)> = [ANN, F, ZED, BEN].iter().map(|&a| (act(a), Some(Keys::one(key(10 * a))))).collect();
+    let records = [(tid(T), Some(act(ANN))), (tid(A), Some(act(ANN)))];
     let mut p = Perm::default();
     p.sync(&Moves { records: &records, actors: &actors, ..Moves::default() }, &BTreeMap::new());
     p
@@ -24,10 +23,10 @@ fn node() -> Perm {
 
 /// Commit `id` by `a` signed with `k`, dated `ts` and received at `at`.
 fn by(id: usize, a: u32, k: u32, ts: u64, at: u64) -> Commit {
-    Commit { id: cid(id), ts: ms(ts), received: at, author: tid(a), signed: vec![key(k)], word: None, parts: vec![] }
+    Commit { id: cid(id), ts: ms(ts), received: at, author: act(a), signed: vec![key(k)], word: None, parts: vec![] }
 }
 fn grant(c: Commit, on: u32, to: u32, role: Option<Role>, l: Option<&[usize]>) -> Commit {
-    Commit { parts: vec![Part { on: tid(on), kind: PartKind::Grant(GrantWrite { actor: tid(to), value: role.map(Grant::new), list: l.map(list) }) }], ..c }
+    Commit { parts: vec![Part { on: tid(on), kind: PartKind::Grant(GrantWrite { actor: act(to), value: role.map(Grant::new), list: l.map(list) }) }], ..c }
 }
 fn text(c: Commit) -> Commit {
     Commit { parts: vec![Part { on: tid(T), kind: PartKind::Delta(delta(Role::Write, DeltaClass::Plain)) }], ..c }
@@ -39,11 +38,11 @@ fn word(c: Commit, names: &[usize], against: &[usize]) -> Commit {
     Commit { word: Some(Word { on: tid(T), names: list(names), against: against.iter().map(|&s| cid(s)).collect() }), ..c }
 }
 fn next(id: usize, signed: &[u32], gives: u32, ts: u64, at: u64) -> Succession {
-    Succession { id: cid(id), actor: tid(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), names: vec![], inner_author: None }
+    Succession { id: sid(id), actor: act(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), names: vec![], inner_author: None }
 }
 /// One batch. A succession that names no set replaces each that has a key it is signed with.
 fn give(p: &mut Perm, commits: &[Commit], successions: &[Succession]) {
-    let held: Vec<Succession> = (0..100).filter_map(|i| p.actors().succession(&cid(i))).chain(successions).cloned().collect();
+    let held: Vec<Succession> = (0..100).filter_map(|i| p.actors().succession(&sid(i))).chain(successions).cloned().collect();
     let successions: Vec<Succession> = successions.iter().map(|s| replacing(s, &held)).collect();
     let successions = &successions[..];
     p.sync(&Moves { commits, successions, ..Moves::default() }, &BTreeMap::new());
@@ -52,9 +51,9 @@ fn give(p: &mut Perm, commits: &[Commit], successions: &[Succession]) {
 fn replacing(s: &Succession, held: &[Succession]) -> Succession {
     let lower = |s: &Succession| matches!(s.gives, Gives::Keys(k) if k.admin.is_none());
     let has = |k: &Keys| if lower(s) { Some(k.write) } else { k.admin }.is_some_and(|k| s.signed.contains(&k));
-    let sets = held.iter().filter_map(|x| if let Gives::Keys(k) = x.gives { Some((x.id, k)) } else { None }).chain([ANN, F, ZED, BEN].iter().filter(|a| tid(**a) == s.actor).map(|a| (CommitId::first_set(&s.actor), Keys::one(key(10 * a)))));
-    let of: Vec<CommitId> = sets.filter(|x| has(&x.1)).map(|x| x.0).collect();
-    let named = s.names.iter().any(|n| *n == CommitId::first_set(&s.actor) || held.iter().any(|x| x.id == *n && (lower(s) || !lower(x))));
+    let sets = held.iter().filter_map(|x| if let Gives::Keys(k) = x.gives { Some((x.id, k)) } else { None }).chain([ANN, F, ZED, BEN].iter().filter(|a| act(**a) == s.actor).map(|a| (SuccessionId::first(&s.actor), Keys::one(key(10 * a)))));
+    let of: Vec<SuccessionId> = sets.filter(|x| has(&x.1)).map(|x| x.0).collect();
+    let named = s.names.iter().any(|n| *n == SuccessionId::first(&s.actor) || held.iter().any(|x| x.id == *n && (lower(s) || !lower(x))));
     Succession { names: if named { s.names.clone() } else { s.names.iter().copied().chain(of).collect() }, ..s.clone() }
 }
 fn reads(p: &Perm, id: usize) -> Option<Content> {
@@ -131,7 +130,7 @@ fn low(id: usize, signed: u32, gives: u32, ts: u64, at: u64) -> Succession {
     Succession { gives: Gives::Keys(Keys { admin: None, write: key(gives), read: key(gives) }), ..next(id, &[signed], 0, ts, at) }
 }
 fn named(s: Succession, l: &[usize]) -> Succession {
-    Succession { names: l.iter().map(|&s| cid(s)).collect(), ..s }
+    Succession { names: l.iter().map(|&s| sid(s)).collect(), ..s }
 }
 
 // spec/actors.md §2: a writer behind F, revoked since, makes a lower succession of F's first set, dated before everything. Whoever goes by a
@@ -157,7 +156,7 @@ fn a_revoked_writer_hides_nothing_under_a_whole_succession() {
         }
         give(&mut p, &[], &[low(11, 31, 40, 3, 20)]);
         assert_eq!(reads(&p, 9), Some(reading));
-        assert!(!p.actors().goes_by(&tid(F)).is_empty());
+        assert!(!p.actors().goes_by(&act(F)).is_empty());
     }
 }
 
@@ -170,7 +169,7 @@ fn the_keys_of_a_lower_succession_not_named_stay_known() {
         give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 4, 4) }]);
         give(&mut p, &[], &[low(11, 31, 40, 6, 6)]);
         give(&mut p, &[text(by(12, F, 40, 8, 8))], &[]);
-        assert!(p.actors().names(&tid(F), Role::Admin, &[key(21)]).contains(&cid(11)));
+        assert!(p.actors().names(&act(F), Role::Admin, &[key(21)]).contains(&sid(11)));
         // (by the key the lower one took, before the whole one came)
         give(&mut p, &[text(by(13, F, 31, 7, 9))], &[]);
         give(&mut p, &[], &[named(Succession { gives: pair(22, 32), ..next(14, &[21], 22, 20, 20) }, l)]);
@@ -264,29 +263,29 @@ fn what_came_after_the_date_is_not_said_to_be_had_in_time() {
 // revoked from A it goes by Ann's.
 #[test]
 fn behind_an_actor_a_rival_goes_with_who_made_it() {
-    let inner_author = |a: u32| Some(InnerAuthor { thing: tid(A), actor: tid(a), signed: vec![key(10 * a)], inner: None });
+    let inner_author = |a: u32| Some(InnerAuthor { thing: tid(A), actor: act(a), signed: vec![key(10 * a)], inner: None });
     let mut p = with(Role::Write, Role::Write);
     give(&mut p, &[grant(by(5, ANN, 10, 3, 3), A, BEN, Some(Role::Admin), None)], &[]);
     give(&mut p, &[], &[Succession { inner_author: inner_author(BEN), ..next(10, &[20], 21, 10, 10) }]);
     give(&mut p, &[], &[Succession { inner_author: inner_author(ANN), ..next(11, &[20], 22, 11, 11) }]);
-    assert_eq!(p.actors().goes_by(&tid(F)), BTreeSet::from([cid(10)]));
+    assert_eq!(p.actors().goes_by(&act(F)), BTreeSet::from([sid(10)]));
     give(&mut p, &[grant(by(12, ANN, 10, 9, 12), A, BEN, None, Some(&[]))], &[]);
-    assert_eq!(p.actors().goes_by(&tid(F)), BTreeSet::from([cid(11)]));
+    assert_eq!(p.actors().goes_by(&act(F)), BTreeSet::from([sid(11)]));
 }
 
 // spec/actors.md §3.3, 1: Zed replaced F's keys, was revoked from A, and let in there again. One left out in an earlier batch is not left
 // out for good: beside a rival by Ben, who is out, the node goes by Zed's.
 #[test]
 fn one_let_in_again_is_left_out_no_more() {
-    let inner_author = |a: u32| Some(InnerAuthor { thing: tid(A), actor: tid(a), signed: vec![key(10 * a)], inner: None });
+    let inner_author = |a: u32| Some(InnerAuthor { thing: tid(A), actor: act(a), signed: vec![key(10 * a)], inner: None });
     let mut p = with(Role::Write, Role::Write);
     give(&mut p, &[grant(by(5, ANN, 10, 3, 3), A, ZED, Some(Role::Admin), None)], &[]);
     give(&mut p, &[], &[Succession { inner_author: inner_author(ZED), ..next(10, &[20], 21, 10, 10) }, Succession { inner_author: inner_author(BEN), ..next(11, &[20], 22, 11, 10) }]);
-    assert_eq!(p.actors().goes_by(&tid(F)), BTreeSet::from([cid(10)]));
+    assert_eq!(p.actors().goes_by(&act(F)), BTreeSet::from([sid(10)]));
     give(&mut p, &[grant(by(12, ANN, 10, 12, 12), A, ZED, None, Some(&[]))], &[]);
     give(&mut p, &[grant(by(13, ANN, 10, 13, 13), A, ZED, Some(Role::Admin), None)], &[]);
-    assert_eq!(p.kept().out, BTreeSet::from([cid(11)]));
-    assert_eq!(p.actors().goes_by(&tid(F)), BTreeSet::from([cid(10)]));
+    assert_eq!(p.kept().out, BTreeSet::from([sid(11)]));
+    assert_eq!(p.actors().goes_by(&act(F)), BTreeSet::from([sid(10)]));
 }
 
 // spec/actors.md §5.3: F granted Ben with keys since replaced. One who never read T holds it pending for that; once an admin has spoken
@@ -298,7 +297,7 @@ fn a_hidden_grant_matters_until_an_admin_has_spoken() {
     let mut new = node();
     // (all of it in the batch that brings T's record would do; here T is read for the first time with the hidden grant there)
     new.sync(&Moves { records: &[(tid(T), None)], ..Moves::default() }, &BTreeMap::new());
-    new.sync(&Moves { records: &[(tid(T), Some(tid(ANN)))], commits: &[&start[..], std::slice::from_ref(&late)].concat(), successions: &[replacing(&next(10, &[20], 21, 10, 10), &[])], ..Moves::default() }, &BTreeMap::new());
+    new.sync(&Moves { records: &[(tid(T), Some(act(ANN)))], commits: &[&start[..], std::slice::from_ref(&late)].concat(), successions: &[replacing(&next(10, &[20], 21, 10, 10), &[])], ..Moves::default() }, &BTreeMap::new());
     new.end_batch();
     assert_eq!(new.pending(), BTreeSet::from([tid(T)]));
     give(&mut new, &[word(by(12, ANN, 10, 12, 12), &[8], &[10])], &[]);
@@ -340,12 +339,12 @@ fn made_up(more: &[Commit]) -> Perm {
     let mut p = with(Role::Admin, Role::Read);
     give(&mut p, &[grant(by(9, F, 20, 12, 12), T, BEN, Some(Role::Admin), None)], &[]);
     give(&mut p, more, &[]);
-    assert!(p.gives(&tid(BEN), &tid(T), Role::Admin, None, osis_perm::Side::Own));
+    assert!(p.gives(&act(BEN), &tid(T), Role::Admin, None, osis_perm::Side::Own));
     give(&mut p, &[], &[next(10, &[20], 21, 10, 20)]);
     p
 }
 fn is_admin(p: &Perm, a: u32) -> bool {
-    p.gives(&tid(a), &tid(T), Role::Admin, None, osis_perm::Side::Own)
+    p.gives(&act(a), &tid(T), Role::Admin, None, osis_perm::Side::Own)
 }
 
 // spec/actors.md §4.2: what came after the date falls while F is in on T, and still when F leaves by its new keys, or is revoked by one who
@@ -357,7 +356,7 @@ fn a_date_goes_on_taking_once_its_actor_is_out() {
     let mut left = p.clone();
     give(&mut left, &[grant(by(11, F, 21, 30, 30), T, F, None, None)], &[]);
     assert!(!is_admin(&left, BEN) && !is_admin(&left, F));
-    let list: Vec<usize> = p.resting(&tid(F), &tid(T)).iter().map(crate::common::uncid).filter(|c| *c != 9).collect();
+    let list: Vec<usize> = p.resting(&act(F), &tid(T)).iter().map(crate::common::uncid).filter(|c| *c != 9).collect();
     assert_eq!(list, [10]);
     give(&mut p, &[grant(by(11, ANN, 10, 30, 30), T, F, None, Some(&list))], &[]);
     assert!(!is_admin(&p, BEN) && !is_admin(&p, F));
@@ -386,7 +385,7 @@ fn a_revoke_that_rests_on_what_a_date_takes_is_a_fork() {
     let f = p.forks();
     assert_eq!((f.open.len(), f.settled.len()), (0, 1));
     assert_eq!(owed(&p, ANN, 10, 30, &[8, 9], false), BTreeMap::new());
-    let s = f.settled[0].iter().find(|w| p.dated(w) == Some((cid(10), tid(T)))).copied().unwrap();
+    let s = f.settled[0].iter().find(|w| p.dated(w) == Some((sid(10), tid(T)))).copied().unwrap();
     p.choose(&BTreeSet::from([s]));
     assert!(!is_admin(&p, BEN) && is_admin(&p, F));
 }
@@ -405,7 +404,7 @@ fn one_revoked_takes_nothing_by_a_date() {
 #[test]
 fn a_date_takes_a_word_as_what_it_speaks_for() {
     let mut p = node();
-    let next = |id: usize, k: u32, gives: u32, ts: u64, at: u64| Succession { actor: tid(ANN), ..next(id, &[k], gives, ts, at) };
+    let next = |id: usize, k: u32, gives: u32, ts: u64, at: u64| Succession { actor: act(ANN), ..next(id, &[k], gives, ts, at) };
     give(&mut p, &[], &[next(5, 10, 11, 5, 9)]);
     give(&mut p, &[grant(by(1, ANN, 10, 2, 10), T, ZED, Some(Role::Admin), None), word(by(6, ANN, 11, 7, 10), &[1], &[5])], &[]);
     give(&mut p, &[grant(by(7, ZED, 30, 12, 12), T, ANN, Some(Role::Read), Some(&[1, 5, 6]))], &[]);
@@ -433,7 +432,7 @@ fn keys_given_again_void_no_succession() {
     ] {
         let mut p = node();
         honest.iter().for_each(|s| give(&mut p, &[], std::slice::from_ref(s)));
-        let current = |p: &Perm| p.actors().current(&tid(F), Role::Admin, false);
+        let current = |p: &Perm| p.actors().current(&act(F), Role::Admin, false);
         assert_eq!(current(&p), [Keys::one(key(23))], "{what}: control");
         give(&mut p, &[], &made_up);
         void.extend((current(&p) != [Keys::one(key(23))]).then_some(what));

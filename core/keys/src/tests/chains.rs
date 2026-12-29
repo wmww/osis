@@ -2,7 +2,7 @@
 
 use super::{Succeeded, actor_view, at, commit, said};
 use crate::{Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, ThingKeys, derived_id, due, granted, hide, missing, rest, take_seeds, well_formed};
-use osis_base::{ActorKey, KeyId, LevelKeys, Role, Tid, Weak};
+use osis_base::{ActorId, ActorKey, KeyId, LevelKeys, Role, Tid, Weak};
 use osis_crypto::{ActorSecret, Secret32, SeededRng};
 use osis_schema::core_types::{ActorNames, Gives, Keys, Secrets, Seeds};
 use proptest::prelude::*;
@@ -273,7 +273,7 @@ fn a_key_nothing_carries_is_added_to_the_history() {
 struct Account {
     first: LevelKeys,
     successions: Vec<Succeeded>,
-    roles: BTreeMap<Tid, Role>,
+    roles: BTreeMap<ActorId, Role>,
     actors: Actors,
     parts: Vec<Seeds>,
     /// Of each of 0, 5, 6, 7.

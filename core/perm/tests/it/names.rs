@@ -1,29 +1,29 @@
 //! What somebody gives adds sets and takes none away (spec/actors.md §2): random successions made up beside honest ones, by who
 //! holds some of an actor's keys and copies any public ones.
 
-use crate::common::{cid, key, ms, tid};
-use osis_base::{ActorKeyId, CommitId, Role, Tid};
+use crate::common::{key, ms, act, sid};
+use osis_base::{ActorId, ActorKeyId, Role, SuccessionId};
 use osis_perm::{Gives, Keys, Moves, Perm, Succession};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
 const LEVELS: [Role; 3] = [Role::Admin, Role::Write, Role::Read];
-fn f() -> Tid {
-    tid(1)
+fn f() -> ActorId {
+    act(1)
 }
-fn first() -> (CommitId, Keys) {
-    (CommitId::first_set(&f()), Keys { admin: Some(key(1)), write: key(2), read: key(2) })
+fn first() -> (SuccessionId, Keys) {
+    (SuccessionId::first(&f()), Keys { admin: Some(key(1)), write: key(2), read: key(2) })
 }
 fn start() -> Perm {
     let mut p = Perm::default();
-    p.sync(&Moves { records: &[(f(), Some(f()))], actors: &[(f(), Some(first().1))], ..Moves::default() }, &BTreeMap::new());
+    p.sync(&Moves { records: &[], actors: &[(f(), Some(first().1))], ..Moves::default() }, &BTreeMap::new());
     p.end_batch();
     p
 }
 fn at(k: &Keys, lower: bool) -> Option<ActorKeyId> {
     if lower { Some(k.write) } else { k.admin }
 }
-fn sets(of: &[Succession]) -> Vec<(CommitId, Keys)> {
+fn sets(of: &[Succession]) -> Vec<(SuccessionId, Keys)> {
     std::iter::once(first()).chain(of.iter().filter_map(|s| if let Gives::Keys(k) = s.gives { Some((s.id, k)) } else { None })).collect()
 }
 
@@ -49,14 +49,14 @@ impl World<'_> {
         key(100 + self.keys)
     }
     /// A succession that replaces one of `may` or two; `copies`: the keys it may give again.
-    fn next(&mut self, id: usize, may: &[(CommitId, Keys)], lower: bool, copies: &[ActorKeyId]) -> Option<Succession> {
+    fn next(&mut self, id: usize, may: &[(SuccessionId, Keys)], lower: bool, copies: &[ActorKeyId]) -> Option<Succession> {
         let may: Vec<_> = may.iter().filter_map(|x| Some((x.0, at(&x.1, lower)?))).collect();
-        let of: Vec<(CommitId, ActorKeyId)> = (0..1 + self.rng.below(3) / 2).filter_map(|_| may.get(self.rng.below(may.len().max(1))).copied()).collect();
+        let of: Vec<(SuccessionId, ActorKeyId)> = (0..1 + self.rng.below(3) / 2).filter_map(|_| may.get(self.rng.below(may.len().max(1))).copied()).collect();
         let mut give = || if !copies.is_empty() && self.rng.below(3) > 0 { copies[self.rng.below(copies.len())] } else { self.fresh() };
         let (admin, write, read) = (give(), give(), give());
-        let (names, signed): (BTreeSet<CommitId>, BTreeSet<ActorKeyId>) = of.into_iter().unzip();
+        let (names, signed): (BTreeSet<SuccessionId>, BTreeSet<ActorKeyId>) = of.into_iter().unzip();
         let gives = Gives::Keys(Keys { admin: (!lower).then_some(admin), write, read });
-        (!names.is_empty()).then(|| Succession { id: cid(id), actor: f(), ts: ms(10 + self.rng.below(40) as u64), received: 100 + id as u64, signed: signed.into_iter().collect(), gives, names: names.into_iter().collect(), inner_author: None })
+        (!names.is_empty()).then(|| Succession { id: sid(id), actor: f(), ts: ms(10 + self.rng.below(40) as u64), received: 100 + id as u64, signed: signed.into_iter().collect(), gives, names: names.into_iter().collect(), inner_author: None })
     }
     /// All given a node, the last of them new.
     fn give(&self, p: &mut Perm) {
@@ -69,7 +69,7 @@ impl World<'_> {
 fn current(p: &Perm) -> Vec<BTreeSet<Keys>> {
     LEVELS.iter().map(|&l| p.actors().current(&f(), l, false).into_iter().collect()).collect()
 }
-fn ends(p: &Perm) -> Vec<BTreeSet<CommitId>> {
+fn ends(p: &Perm) -> Vec<BTreeSet<SuccessionId>> {
     LEVELS.iter().map(|&l| p.actors().ends(&f(), l).into_iter().map(|x| x.0).collect()).collect()
 }
 
@@ -88,7 +88,7 @@ fn one(i: u64, build: &dyn Fn(&[Succession]) -> Vec<Succession>) -> (Option<&'st
         w.give(&mut p);
     }
     let (was, had, stood) = (current(&p), ends(&p), w.all.iter().map(|s| s.id).filter(|s| p.actors().counts(s)).collect::<Vec<_>>());
-    let ours: BTreeSet<CommitId> = sets(&w.all).into_iter().map(|x| x.0).collect();
+    let ours: BTreeSet<SuccessionId> = sets(&w.all).into_iter().map(|x| x.0).collect();
     // (what a line ends with, gone by here or not)
     let now: BTreeSet<ActorKeyId> = LEVELS.iter().flat_map(|&l| p.actors().ends(&f(), l)).map(|x| x.1).chain(was.iter().flatten().copied()).flat_map(|k| [k.admin.unwrap_or(k.write), k.write, k.read]).collect();
     let public: Vec<ActorKeyId> = sets(&w.all).iter().flat_map(|x| [x.1.admin.unwrap_or(x.1.write), x.1.write, x.1.read]).collect();
@@ -99,7 +99,7 @@ fn one(i: u64, build: &dyn Fn(&[Succession]) -> Vec<Succession>) -> (Option<&'st
     let n = w.all.len();
     for id in 0..1 + w.rng.below(6) {
         let l = w.rng.below(3) == 0;
-        let may: Vec<(CommitId, Keys)> = sets(&w.all).into_iter().filter(|x| at(&x.1, l).is_some_and(|k| held.contains(&k) || own.contains(&k))).collect();
+        let may: Vec<(SuccessionId, Keys)> = sets(&w.all).into_iter().filter(|x| at(&x.1, l).is_some_and(|k| held.contains(&k) || own.contains(&k))).collect();
         let before = w.keys;
         // (IDs on either side of the honest ones)
         let id = if w.rng.below(2) == 0 { id } else { 40 + id };

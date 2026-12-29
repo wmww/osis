@@ -5,7 +5,7 @@ use crate::Error;
 use crate::cbor::item;
 use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bytes, put_link, put_map, put_text, put_uint};
 use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
-use osis_base::{ActorId, ActorKey, ActorKeyId, SuccessionId, Ak, CommitId, KeyId, Limits, Link, Reader, SignedBy, Tid, Ts};
+use osis_base::{ActorId, ActorKey, ActorKeyId, Ak, CommitId, KeyId, Limits, Link, Reader, SignedBy, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
 use osis_crypto::{Domain, Secret32};
@@ -141,10 +141,8 @@ pub struct AspectEntry {
 pub struct RoleHead {
     /// The newest role commits of its thing its writer held (spec/commits.md §2 Basis).
     pub basis: Vec<CommitId>,
-    /// The lowerings its words speak against (spec/actors.md §5): those of its basis, and of its list.
+    /// The lowerings and successions its words speak against (spec/actors.md §5): those of its basis, and of its list.
     pub against: Vec<CommitId>,
-    /// The successions they speak against.
-    pub against_keys: Vec<SuccessionId>,
     /// The keys of its thing the new key it records supersedes (spec/keys.md §1).
     pub supersedes: Vec<KeyId>,
     /// The role commits its writer held applied that its basis leaves out (spec/commits.md §2 Held
@@ -167,8 +165,6 @@ impl RoleHead {
             l.sort();
             l.dedup();
         }
-        self.against_keys.sort();
-        self.against_keys.dedup();
         self.supersedes.sort();
         self.supersedes.dedup();
         self.retains.sort();
@@ -178,17 +174,15 @@ impl RoleHead {
     /// Whether each list is ascending and distinct, and no commit in both.
     pub(crate) fn ordered(&self) -> bool {
         let sorted = |x: &[CommitId]| x.is_sorted_by(|a, b| a < b);
-        sorted(&self.basis) && sorted(&self.against) && sorted(&self.beside) && self.against_keys.is_sorted_by(|a, b| a < b) && self.supersedes.is_sorted_by(|a, b| a < b) && self.retains.is_sorted_by(|a, b| a < b) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
+        sorted(&self.basis) && sorted(&self.against) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && self.retains.is_sorted_by(|a, b| a < b) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
     }
 
     fn put(&self, out: &mut Vec<u8>) {
-        put_array(out, 6);
+        put_array(out, 5);
         for l in [&self.basis, &self.against] {
             put_array(out, l.len());
             l.iter().for_each(|c| put_bytes(out, &c.0));
         }
-        put_array(out, self.against_keys.len());
-        self.against_keys.iter().for_each(|s| put_bytes(out, &s.0));
         put_array(out, self.supersedes.len());
         self.supersedes.iter().for_each(|k| put_bytes(out, &k.0));
         put_array(out, self.beside.len());
@@ -198,16 +192,15 @@ impl RoleHead {
     }
 
     fn read(r: &mut Reader<'_>) -> Result<RoleHead, Error> {
-        if r.array()? != 6 {
+        if r.array()? != 5 {
             return Err(Error::Malformed("role head arity"));
         }
         let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let against = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
-        let against_keys = read_items(r, MIN_ID, |r| Ok(SuccessionId(r.fixed::<32>()?)))?;
         let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
         let beside = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let retains = read_items(r, MIN_ID, |r| Ok(ActorId::from_bytes(r.fixed::<32>()?)))?;
-        Ok(RoleHead { basis, against, against_keys, supersedes, beside, retains })
+        Ok(RoleHead { basis, against, supersedes, beside, retains })
     }
 }
 

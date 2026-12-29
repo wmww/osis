@@ -2,7 +2,7 @@
 //! secrets that match their ID, so nothing anyone wrote in a seal or a history entry puts a false one in.
 
 use crate::parts::{derived_rest, id_of};
-use osis_base::{ActorKeyId, KeyId, Limits, Tid, decode};
+use osis_base::{ActorId, ActorKeyId, KeyId, Limits, Tid, decode};
 use osis_crypto::{ActorSecret, KemSecret, ReadKey, SealSlot, Secret32, open_hidden, open_history, open_public_seal, open_seal, roles_check};
 use osis_schema::Codec;
 use osis_schema::core_types::{Hidden, Keys, SealId, Secrets, Seeds};
@@ -17,7 +17,7 @@ type Held<T> = (T, [u8; 32]);
 #[derive(Clone, Debug, Default)]
 pub struct Ring {
     /// Keys of actors, by the seeds held.
-    actors: BTreeMap<(Tid, ActorKeyId), ActorSecret>,
+    actors: BTreeMap<(ActorId, ActorKeyId), ActorSecret>,
     keys: BTreeMap<(Tid, KeyId), Held<ReadKey>>,
     /// Roles secrets of keys it does not hold.
     roles: BTreeMap<(Tid, KeyId), Held<Secret32>>,
@@ -25,14 +25,14 @@ pub struct Ring {
 
 impl Ring {
     /// Holds `secret` as a key of `actor`, which the caller knows it to be.
-    pub fn act_as(&mut self, actor: &Tid, secret: ActorSecret) {
+    pub fn act_as(&mut self, actor: &ActorId, secret: ActorSecret) {
         self.actors.insert((*actor, secret.id()), secret);
     }
-    pub fn secret(&self, actor: &Tid, key: &ActorKeyId) -> Option<&ActorSecret> {
+    pub fn secret(&self, actor: &ActorId, key: &ActorKeyId) -> Option<&ActorSecret> {
         self.actors.get(&(*actor, *key))
     }
     /// Every key of `actor` held.
-    pub fn secrets(&self, actor: &Tid) -> impl Iterator<Item = &ActorSecret> {
+    pub fn secrets(&self, actor: &ActorId) -> impl Iterator<Item = &ActorSecret> {
         self.actors.range((*actor, ActorKeyId([0; 32]))..=(*actor, ActorKeyId([0xff; 32]))).map(|x| x.1)
     }
     pub fn key(&self, thing: &Tid, id: &KeyId) -> Option<&ReadKey> {
@@ -81,7 +81,7 @@ impl Ring {
     }
 
     /// The key of `thing` derived at held key `base` for read of actor `m`, its mint admin or itself (spec/keys.md §2), now held.
-    pub fn derive(&mut self, thing: &Tid, m: &Tid, base: &ActorKeyId) -> Option<KeyId> {
+    pub fn derive(&mut self, thing: &Tid, m: &ActorId, base: &ActorKeyId) -> Option<KeyId> {
         let key = self.secret(m, base)?.derive(thing);
         let rest = derived_rest(thing, base);
         let id = id_of(&key.check(thing), &rest);
@@ -101,9 +101,9 @@ impl Ring {
 
     /// Opens what it can of `seeds`, where `known` says the key named is one of its actor; whether it opened any.
     /// Each opens to the seed of the key named or is false, and gives nothing. Asked again until none gives more.
-    pub fn open_seeds(&mut self, seeds: &Seeds, known: impl Fn(&Tid, &ActorKeyId) -> bool) -> bool {
+    pub fn open_seeds(&mut self, seeds: &Seeds, known: impl Fn(&ActorId, &ActorKeyId) -> bool) -> bool {
         let mut new = false;
-        let mut take = |ring: &mut Ring, of: &Tid, key: &ActorKeyId, seed: &Secret32| {
+        let mut take = |ring: &mut Ring, of: &ActorId, key: &ActorKeyId, seed: &Secret32| {
             let secret = ActorSecret::from_seed(seed);
             if secret.id() == *key {
                 ring.act_as(of, secret);

@@ -6,7 +6,7 @@ use crate::auth::Auth;
 use crate::judge::{Asks, Class};
 use crate::types::{mark, Commit, CommitList, Delta, DeltaClass, Grant, PartKind, WriteId};
 use osis_base::flat::{Map, Set, SetMap};
-use osis_base::{ActorId, ActorKeyId, CommitId, Role, Tid, Ts};
+use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -43,7 +43,7 @@ pub struct Key {
 impl Key {
     /// The start of `ts` (spec/validity.md §2.1 Position): before every part at that `ts`.
     pub fn start(ts: Ts) -> Key {
-        Key { ts, author: ActorId::from_bytes([0; 24]), commit: CommitId([0; 32]), part: 0 }
+        Key { ts, author: ActorId::from_bytes([0; 32]), commit: CommitId([0; 32]), part: 0 }
     }
     /// Before every part of its commit.
     pub(super) fn first(self) -> Key {
@@ -56,9 +56,9 @@ impl Key {
 }
 
 /// Before every part.
-pub(super) const FIRST: Key = Key { ts: Ts::ZERO, author: ActorId::from_bytes([0; 24]), commit: CommitId([0; 32]), part: 0 };
+pub(super) const FIRST: Key = Key { ts: Ts::ZERO, author: ActorId::from_bytes([0; 32]), commit: CommitId([0; 32]), part: 0 };
 /// After every part.
-pub(super) const END: Key = Key { ts: Ts::MAX, author: ActorId::from_bytes([0xff; 24]), commit: CommitId([0xff; 32]), part: u32::MAX };
+pub(super) const END: Key = Key { ts: Ts::MAX, author: ActorId::from_bytes([0xff; 32]), commit: CommitId([0xff; 32]), part: u32::MAX };
 
 /// What an act needs of one grant it rests on (spec/validity.md §1.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -95,7 +95,7 @@ pub(super) fn levels(v: Option<&Grant>) -> (Lvl, Lvl) {
 /// succession, and needed `need` of the actor's grant (spec/actors.md §4.2). An act as any, resting on that grant.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Dated {
-    pub by: CommitId,
+    pub by: SuccessionId,
     pub on: Tid,
     pub need: Need,
 }
@@ -133,7 +133,7 @@ pub(super) struct Item {
     pub against: Option<Arc<[CommitId]>>,
     /// Its author's grant.
     pub by: E,
-    /// Its commit sets no grant twice, and none of its target's own.
+    /// Its commit sets no grant twice.
     pub well: bool,
     /// An actor's write on its own grant: a self-revoke.
     pub leave: bool,
@@ -153,7 +153,7 @@ pub(super) const WORDS: u32 = u32::MAX;
 impl Item {
     fn nil() -> Item {
         let none = ActorId::PUBLIC;
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, signed: Arc::new([]), received: 0, on: none, e: E::MAX, value: None, list: None, against: None, by: E::MAX, well: false, leave: false, auth: Default::default(), could: false, dated: None, under: vec![] }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, signed: Arc::new([]), received: 0, on: Tid::from_bytes([0; 24]), e: E::MAX, value: None, list: None, against: None, by: E::MAX, well: false, leave: false, auth: Default::default(), could: false, dated: None, under: vec![] }
     }
     /// Whether it is no grant write.
     pub fn idle(&self) -> bool {
@@ -209,8 +209,8 @@ impl Item {
     }
     /// What a word for its acts is asked for.
     pub fn asks(&self) -> Asks<'_> {
-        if let Some(d) = &self.dated {
-            return Asks { names: std::slice::from_ref(&d.by), on: self.on, role: Role::Admin, class: Class::Asked, author: self.author, other: None };
+        if self.dated.is_some() {
+            return Asks { names: std::slice::from_ref(&self.key.commit), on: self.on, role: Role::Admin, class: Class::Asked, author: self.author, other: None };
         }
         Asks { names: std::slice::from_ref(&self.id.0), on: self.on, role: Role::Admin, class: if self.idle() { Class::Listed } else { Class::Asked }, author: self.author, other: (!self.leave).then_some(Role::Admin) }
     }
@@ -249,7 +249,7 @@ pub(super) struct Due {
 /// The parts held. Persistent: a clone is a pointer copy.
 #[derive(Clone)]
 pub(super) struct Parts {
-    /// Each thing's mint admin, an actor's itself: it has admin from the start.
+    /// Each thing's mint admin: it has admin from the start.
     pub records: Map<Tid, ActorId>,
     pub actors: Actors,
     /// Commits read as their authors' whatever signed them.
@@ -264,7 +264,7 @@ pub(super) struct Parts {
     pub ids: Map<WriteId, Slot>,
     /// What successions take by their dates of the parts held, by succession, and the parts each may take.
     pub dated: Map<Dated, Slot>,
-    pub dated_by: SetMap<CommitId, Slot>,
+    pub dated_by: SetMap<SuccessionId, Slot>,
     taking_of: SetMap<Slot, Slot>,
     pub commits: Map<CommitId, Arc<Vec<Slot>>>,
     /// The held parts of each actor, by the keys that signed them.
@@ -309,8 +309,8 @@ impl Parts {
         self.free.extend(self.freed.drain(..));
     }
 
-    /// Thing `t`'s mint admin, itself for an actor (`None`: its record went).
-    pub fn set_record(&mut self, t: Tid, admin: Option<Tid>) {
+    /// Thing `t`'s mint admin (`None`: its record went).
+    pub fn set_record(&mut self, t: Tid, admin: Option<ActorId>) {
         let was = self.records.get(&t).copied();
         if was == admin {
             return;
@@ -325,11 +325,6 @@ impl Parts {
             self.due.records.insert(e);
             self.due_on(e);
             self.move_resting(e, FIRST);
-        }
-        // no grant write on an actor counts
-        if was.into_iter().chain(admin).any(|a| a == t) {
-            let on = self.on_thing.of(&t).iter().flat_map(|&e| self.ed(e).on.iter().copied().collect::<Vec<_>>());
-            self.due.could.extend(on.collect::<Vec<_>>());
         }
     }
 
@@ -390,10 +385,10 @@ impl Parts {
         }
     }
 
-    /// `d` as an item, of `author` whose grant there is `e`.
+    /// `d` as an item, ordered by the succession's ID as by a commit's, of `author` whose grant there is `e`.
     pub fn as_dated(&self, d: Dated, author: ActorId, e: E) -> Option<Item> {
         let ts = self.actors.succession(&d.by)?.ts;
-        Some(Item { key: Key { ts, author, commit: d.by, part: d.id().1 }, id: d.id(), author, on: d.on, by: e, well: true, auth: [Auth::yes(), Auth::yes(), Auth::yes()], dated: Some(d), ..Item::nil() })
+        Some(Item { key: Key { ts, author, commit: d.by.into(), part: d.id().1 }, id: d.id(), author, on: d.on, by: e, well: true, auth: [Auth::yes(), Auth::yes(), Auth::yes()], dated: Some(d), ..Item::nil() })
     }
 
     fn make_dated(&mut self, d: Dated, author: ActorId, e: E) -> Option<Slot> {
@@ -405,7 +400,7 @@ impl Parts {
         self.dated_by.insert(d.by, s);
         mark(&mut self.grants[e].resting, (k, s), true);
         self.due.could.insert((k, s));
-        self.ask_for(d.by);
+        self.ask_for(d.by.into());
         Some(s)
     }
 
@@ -419,7 +414,7 @@ impl Parts {
         mark(&mut self.grants[it.by].resting, (it.key, s), false);
         self.due.could.remove(&(it.key, s));
         if self.dated_by.of(&d.by).is_empty() {
-            self.ask_no_more(&d.by);
+            self.ask_no_more(&d.by.into());
         }
         self.freed.push(s);
     }
@@ -454,7 +449,7 @@ impl Parts {
 
     /// The parts of commit `c`, or what succession `c` takes by its date.
     fn of_name(&self, c: &CommitId) -> impl Iterator<Item = Slot> + '_ {
-        self.commits.get(c).into_iter().flat_map(|v| v.iter().copied()).chain(self.dated_by.of(c).iter().copied().collect::<Vec<_>>())
+        self.commits.get(c).into_iter().flat_map(|v| v.iter().copied()).chain(self.dated_by.of(&SuccessionId(c.0)).iter().copied().collect::<Vec<_>>())
     }
 
     fn auths(&self, c: &CommitId, author: &ActorId, signed: &[ActorKeyId]) -> [Auth; 3] {
@@ -553,7 +548,7 @@ impl Parts {
                 list: w.list.clone(),
                 against: None,
                 by,
-                well: !twice && w.actor != p.on,
+                well: !twice,
                 leave: by == e,
                 auth: auth.clone(),
                 could: false,

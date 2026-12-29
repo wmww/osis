@@ -3,7 +3,7 @@
 
 use super::{Succeeded, aid, aids, commit, key, plain_actors, tid, view, whole};
 use crate::{Actors, Behind, Counts, Grants, Readers, Record, RoleLog, Said, SealOf, SeedSeals, SeedTo, ThingKeys, due, may_carry, missing, plan};
-use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid};
+use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::Hash;
 
@@ -107,8 +107,8 @@ fn who(t: &Tid) -> u8 {
 }
 
 impl Case {
-    fn roles(&self, x: u8, gone: bool) -> BTreeMap<Tid, Role> {
-        let mut r: BTreeMap<Tid, Role> = self.reads.iter().filter(|e| e.1 == x).map(|e| (tid(e.0), Role::Admin)).collect();
+    fn roles(&self, x: u8, gone: bool) -> BTreeMap<ActorId, Role> {
+        let mut r: BTreeMap<ActorId, Role> = self.reads.iter().filter(|e| e.1 == x).map(|e| (tid(e.0), Role::Admin)).collect();
         r.extend((PERSON..).zip(&self.nodes).filter(|n| n.1.on.contains(&x)).map(|n| (tid(n.0), Role::Admin)));
         r.extend((x == self.on && !gone).then_some((tid(P), Role::Admin)));
         r

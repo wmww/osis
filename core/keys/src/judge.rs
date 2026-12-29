@@ -5,7 +5,7 @@
 use crate::Readers;
 use crate::actors::{Actors, Stands, stand};
 use crate::held::{SealedTo, ThingKeys};
-use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid};
+use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role};
 use std::collections::BTreeSet;
 
 /// A thing's grants, as keys read them.
@@ -32,7 +32,7 @@ pub enum Sealing {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Seal {
     pub key: KeyId,
-    pub actor: Tid,
+    pub actor: ActorId,
     pub to: BTreeSet<ActorKeyId>,
 }
 
@@ -42,20 +42,20 @@ pub enum Why {
     /// It has no current key.
     NoKey,
     /// A seal there is not asked for: its actor does not read the thing, or a key it is sealed to was replaced.
-    NotAsked(Tid),
+    NotAsked(ActorId),
     /// Who made the key does not read the thing.
     Rotator,
     /// The key's floor forbids a reading actor's seal.
-    Floor(Tid),
+    Floor(ActorId),
     /// The judging writer does not open the key.
     Locked,
     /// Nothing else, but a key that a seal to this actor is sealed to is none the node knows: its succession may be on the
     /// way, so this makes a rotation due only after a complete pass of the actor's key unit.
-    Unknown(Tid),
+    Unknown(ActorId),
 }
 
 /// How a key whose floor is `at` is sealed to `actor`, of floor `floor`. The one rule for every seal, whoever writes it.
-fn sealing(actors: &Actors, at: u64, actor: &Tid, floor: u64) -> Sealing {
+fn sealing(actors: &Actors, at: u64, actor: &ActorId, floor: u64) -> Sealing {
     if at < floor {
         return Sealing::Floor;
     }
@@ -69,7 +69,7 @@ fn sealing(actors: &Actors, at: u64, actor: &Tid, floor: u64) -> Sealing {
 }
 
 /// `sealing` at key `k`, as a grant or re-seal seals; none where nothing held tells its floor.
-pub fn seal_at(keys: &ThingKeys, actors: &Actors, k: &KeyId, actor: &Tid, floor: u64) -> Option<Sealing> {
+pub fn seal_at(keys: &ThingKeys, actors: &Actors, k: &KeyId, actor: &ActorId, floor: u64) -> Option<Sealing> {
     Some(sealing(actors, keys.floor(k)?, actor, keys.within(floor)))
 }
 
@@ -108,17 +108,17 @@ pub fn due(keys: &ThingKeys, grants: &Grants, actors: &Actors, opens: Option<&dy
 /// The seals the grants ask for that are absent and may be added, at each tip `opens` says the node
 /// holds (spec/keys.md §6 Re-seal).
 pub fn missing(keys: &ThingKeys, readers: &Readers, actors: &Actors, opens: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
-    let absent = |k: &KeyId, a: &Tid| !keys.sealed(k, a);
+    let absent = |k: &KeyId, a: &ActorId| !keys.sealed(k, a);
     readers.iter().flat_map(|(a, floor)| at_tips(keys, actors, a, *floor, |k| opens(k) && absent(k, a))).collect()
 }
 
 /// The seals a grant of read or above gives `actor`, of floor `floor`, at each tip that `opens` says its author holds
 /// (spec/keys.md §6).
-pub fn granted(keys: &ThingKeys, actors: &Actors, actor: &Tid, floor: u64, opens: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
+pub fn granted(keys: &ThingKeys, actors: &Actors, actor: &ActorId, floor: u64, opens: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
     at_tips(keys, actors, actor, floor, opens)
 }
 
-fn at_tips(keys: &ThingKeys, actors: &Actors, actor: &Tid, floor: u64, which: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
+fn at_tips(keys: &ThingKeys, actors: &Actors, actor: &ActorId, floor: u64, which: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
     let seal = |k: KeyId| match seal_at(keys, actors, &k, actor, floor)? {
         Sealing::To(to) => Some(Seal { key: k, actor: *actor, to }),
         _ => None,
@@ -141,7 +141,7 @@ pub struct Plan {
 pub fn plan(keys: &ThingKeys, readers: &Readers, actors: &Actors, anew: bool) -> Plan {
     let supersedes = keys.current();
     let n = keys.records.iter().filter(|(k, _)| supersedes.contains(k)).map(|(_, r)| r.n).max().unwrap_or(0).saturating_add(1);
-    let sealed = |a: &Tid| match sealing(actors, u64::MAX, a, 0) {
+    let sealed = |a: &ActorId| match sealing(actors, u64::MAX, a, 0) {
         Sealing::To(to) => Some((*a, to)),
         _ => None,
     };

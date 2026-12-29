@@ -13,7 +13,7 @@
 use crate::parts::{giving, slot, taking, Act, Dated, Item, Key, Need, Parts, Slot, ADMIN, E, END, FIRST};
 use osis_base::flat::{Map, Set, SetMap};
 use crate::auth::Auth;
-use osis_base::{ActorId, CommitId, Role, Tid};
+use osis_base::{ActorId, CommitId, Role, SuccessionId, Tid};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -621,9 +621,9 @@ impl Reading {
     }
 
     /// The words that name `x` against succession `c`.
-    pub fn spoken_of<'a>(&self, p: &'a Parts, c: &CommitId, x: &Asks<'a>) -> impl Iterator<Item = Slot> + use<'a> {
+    pub fn spoken_of<'a>(&self, p: &'a Parts, c: &SuccessionId, x: &Asks<'a>) -> impl Iterator<Item = Slot> + use<'a> {
         let on = x.on;
-        let of: Vec<Slot> = x.names.first().map(|n| p.vouched.of(&(*c, *n)).iter().copied().collect()).unwrap_or_default();
+        let of: Vec<Slot> = x.names.first().map(|n| p.vouched.of(&((*c).into(), *n)).iter().copied().collect()).unwrap_or_default();
         of.into_iter().inspect(|_| crate::count::walked(1)).filter(move |&w| p.it(w).on == on)
     }
 

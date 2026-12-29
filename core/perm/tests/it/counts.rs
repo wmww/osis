@@ -1,7 +1,7 @@
 //! What one more commit costs beside n held: parts read, at n and 10n (notes/perm.md, What it costs).
 
-use crate::common::{cid, delta, key, list, ms, tid};
-use osis_base::{CommitId, Role, Tid};
+use crate::common::{cid, delta, key, list, ms, act, sid, tid};
+use osis_base::{ActorId, Role, SuccessionId};
 use osis_perm::{Commit, DeltaClass, Gives, Grant, GrantWrite, Keys, Moves, Part, PartKind, Perm, Succession};
 use std::collections::BTreeMap;
 
@@ -9,9 +9,8 @@ const T: u32 = 5;
 
 /// Actor 1's thing with n people let in, each of whom wrote something, one in ten revoked again; beside them actor 2, an admin.
 fn team(n: u32) -> Perm {
-    let actors: Vec<(Tid, Option<Keys>)> = (1..n + 10).map(|a| (tid(100 + a), Some(Keys::one(key(a))))).collect();
-    let mut records: Vec<(Tid, Option<Tid>)> = actors.iter().map(|a| (a.0, Some(a.0))).collect();
-    records.push((tid(T), Some(tid(101))));
+    let actors: Vec<(ActorId, Option<Keys>)> = (1..n + 10).map(|a| (act(100 + a), Some(Keys::one(key(a))))).collect();
+    let records = [(tid(T), Some(act(101)))];
     let mut p = Perm::default();
     p.sync(&Moves { records: &records, actors: &actors, ..Moves::default() }, &BTreeMap::new());
     let mut cs = vec![put(1, 1, 1, 2, Some(Role::Admin), None)];
@@ -29,10 +28,10 @@ fn team(n: u32) -> Perm {
 }
 
 fn by(id: u32, a: u32, at: u64, kind: PartKind) -> Commit {
-    Commit { id: cid(id as usize), ts: ms(at), received: at, author: tid(100 + a), signed: vec![key(a)], word: None, parts: vec![Part { on: tid(T), kind }] }
+    Commit { id: cid(id as usize), ts: ms(at), received: at, author: act(100 + a), signed: vec![key(a)], word: None, parts: vec![Part { on: tid(T), kind }] }
 }
 fn put(id: u32, a: u32, at: u64, to: u32, role: Option<Role>, l: Option<&[usize]>) -> Commit {
-    by(id, a, at, PartKind::Grant(GrantWrite { actor: tid(100 + to), value: role.map(Grant::new), list: l.map(list) }))
+    by(id, a, at, PartKind::Grant(GrantWrite { actor: act(100 + to), value: role.map(Grant::new), list: l.map(list) }))
 }
 
 /// The parts read as `f` moves a node beside 100 and 1000.
@@ -50,7 +49,7 @@ fn cost(f: impl Fn(&mut Perm)) -> [u64; 2] {
 fn one_more_costs_what_it_reads() {
     let (id, at) = (90_000, 90_000);
     let give = |cs: Vec<Commit>| move |p: &mut Perm| drop(p.sync(&Moves { commits: &cs, ..Moves::default() }, &BTreeMap::new()));
-    let new = |a: u32| Succession { id: cid(id as usize), actor: tid(100 + a), ts: ms(at), received: at, signed: vec![key(a)], gives: Gives::Keys(Keys::one(key(5_000_000))), names: vec![CommitId::first_set(&tid(100 + a))], inner_author: None };
+    let new = |a: u32| Succession { id: sid(id as usize), actor: act(100 + a), ts: ms(at), received: at, signed: vec![key(a)], gives: Gives::Keys(Keys::one(key(5_000_000))), names: vec![SuccessionId::first(&act(100 + a))], inner_author: None };
     let next = |a: u32| move |p: &mut Perm| drop(p.sync(&Moves { successions: &[new(a)], ..Moves::default() }, &BTreeMap::new()));
     for (what, [a, b]) in [
         ("a grant", cost(give(vec![put(id, 1, at, 9, Some(Role::Write), None)]))),
@@ -78,14 +77,14 @@ fn successions(shape: &str, n: u32) -> Vec<Succession> {
             _ => (999_999, own(i)),
         };
         // (each with the key it signs with that there was)
-        let first = CommitId::first_set(&tid(101));
-        let names: Vec<CommitId> = match shape {
-            "a line" if i > 0 => vec![cid(i as usize - 1)],
-            _ if by == 999_999 => vec![cid(i as usize - 1)],
+        let first = SuccessionId::first(&act(101));
+        let names: Vec<SuccessionId> = match shape {
+            "a line" if i > 0 => vec![sid(i as usize - 1)],
+            _ if by == 999_999 => vec![sid(i as usize - 1)],
             _ => vec![first],
         };
         let at = 10 + u64::from(i);
-        Succession { id: cid(i as usize), actor: tid(101), ts: ms(at), received: at, signed: vec![key(by)], gives: Gives::Keys(Keys::one(key(gives))), names, inner_author: None }
+        Succession { id: sid(i as usize), actor: act(101), ts: ms(at), received: at, signed: vec![key(by)], gives: Gives::Keys(Keys::one(key(gives))), names, inner_author: None }
     }).collect()
 }
 
@@ -98,7 +97,7 @@ fn many_successions_cost_what_they_weigh() {
     };
     let start = || {
         let mut p = Perm::default();
-        p.sync(&Moves { records: &[(tid(101), Some(tid(101))), (tid(T), Some(tid(101)))], actors: &[(tid(101), Some(Keys::one(key(1))))], ..Moves::default() }, &BTreeMap::new());
+        p.sync(&Moves { records: &[(tid(T), Some(act(101)))], actors: &[(act(101), Some(Keys::one(key(1))))], ..Moves::default() }, &BTreeMap::new());
         p.end_batch();
         p
     };

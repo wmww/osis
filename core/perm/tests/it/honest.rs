@@ -184,7 +184,7 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
         }
         t.count("texts", 1);
         // (where nobody who counts it may say so, it stays with those who had it)
-        if !no.is_empty() && yes.iter().any(|&p| net.levels(p).get(&x) >= Some(&Write)) {
+        if !no.is_empty() && yes.iter().any(|&p| net.levels(p).on.get(&x) >= Some(&Write)) {
             t.add("a text counts at some and not at others".into(), format!("text {i}: counts at {yes:?}, not at {no:?}\n{}", story(plan, evs, gone, Some(&net))));
         }
         if yes.is_empty() && !no.is_empty() {

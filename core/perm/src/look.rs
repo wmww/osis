@@ -5,7 +5,7 @@ use crate::judge::{Asks, Read, Reading, Sight, Two, Verdict};
 use crate::parts::{giving, taking, Act, Dated, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
 use crate::types::{Grant, WriteId};
 use crate::actors::Rivals;
-use osis_base::{ActorId, CommitId, Role, Tid};
+use osis_base::{ActorId, CommitId, Role, SuccessionId, Tid};
 use std::cmp::Reverse;
 
 /// How a question reads the undecided acts.
@@ -215,7 +215,7 @@ impl<'a> Look<'a> {
     }
 
     /// Whether a word for `x` against succession `c` stands, at level `l`.
-    pub fn spoken(&self, c: &CommitId, x: &Asks<'_>, l: Role, need: Need) -> bool {
+    pub fn spoken(&self, c: &SuccessionId, x: &Asks<'_>, l: Role, need: Need) -> bool {
         self.hears(|h| self.r.spoken_of(self.p, c, x).any(|w| self.r.own_word(self.p, h, w, x, l, need)))
     }
 
@@ -226,7 +226,7 @@ impl<'a> Look<'a> {
         let x = it.asks();
         let lacks = it.auth(level).lacks(it.received, |c| self.spoken(c, &x, level, self.need_dated(s)), |c| self.takes_by_date(c, &x, self.need_dated(s)));
         self.hears(|h| lacks.iter().any(|c| {
-            let of: Vec<Slot> = self.p.vouched.range((*c, CommitId([0; 32]))..).take_while(|x| x.0.0 == *c).flat_map(|x| x.1.into_iter().copied().collect::<Vec<_>>()).collect();
+            let of: Vec<Slot> = self.p.vouched.range((CommitId::from(*c), CommitId([0; 32]))..).take_while(|x| x.0.0 == (*c).into()).flat_map(|x| x.1.into_iter().copied().collect::<Vec<_>>()).collect();
             of.into_iter().any(|w| self.p.it(w).on == it.on && self.r.keeps(self.p, h, w, &self.p.it(w).asks()))
         }))
     }
@@ -245,7 +245,7 @@ impl<'a> Look<'a> {
     }
 
     /// Whether succession `c` takes what `x` asks for by its date, where that needed `need`.
-    pub fn takes_by_date(&self, c: &CommitId, x: &Asks<'_>, need: Need) -> bool {
+    pub fn takes_by_date(&self, c: &SuccessionId, x: &Asks<'_>, need: Need) -> bool {
         self.hears(|h| self.r.takes_by_date(self.p, h, &x.author, Dated { by: *c, on: x.on, need }))
     }
 

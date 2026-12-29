@@ -11,7 +11,7 @@ use crate::look::{self, Look, Side, Values};
 use crate::parts::{self, giving, slot, taking, Act, Item, Key, Parts, E, END, FIRST};
 use crate::types::{Commit, Content, Grant, PartKind, RequestRoles, WriteId};
 use osis_base::flat::Set;
-use osis_base::{ActorId, ActorKeyId, CommitId, Role, Tid};
+use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
@@ -29,9 +29,9 @@ pub struct Forks {
 pub struct Kept {
     /// Of the trust set, what may be read otherwise by who trusts nothing: takings, and successions with rivals.
     pub takings: BTreeSet<WriteId>,
-    pub successions: BTreeSet<CommitId>,
+    pub successions: BTreeSet<SuccessionId>,
     /// The rivals left out, as who made the last of their lines is out.
-    pub out: BTreeSet<CommitId>,
+    pub out: BTreeSet<SuccessionId>,
     /// The things read once, and the hidden role commits a user took as authored (spec/actors.md §5.3).
     pub read: BTreeSet<Tid>,
     pub taken: BTreeSet<CommitId>,
@@ -53,13 +53,13 @@ pub struct Changed {
     /// carries; an own cover a lowering of its author lists that came to stand or no more.
     pub named: BTreeSet<CommitId>,
     /// The actors whose sets of keys, or which of them the node goes by, are others.
-    pub actors: BTreeSet<Tid>,
+    pub actors: BTreeSet<ActorId>,
     /// Per actor and key, the ms after which commits signed with it came that may be its actor's no more, or now.
     pub signed: BTreeMap<(ActorId, ActorKeyId), u64>,
     /// What may be taken by a succession's date, or no more: per actor and key, the ms after which and by which it came. And the
     /// successions.
     pub dated: BTreeSet<(ActorId, ActorKeyId, u64, u64)>,
-    pub dates: BTreeSet<CommitId>,
+    pub dates: BTreeSet<SuccessionId>,
     /// The grants a write of which came or went as one that could have applied (`Perm::could`).
     pub could: BTreeSet<(ActorId, Tid)>,
 }
@@ -127,14 +127,15 @@ impl Default for Perm<MemStore> {
 /// One update of everything that moved.
 #[derive(Clone, Copy, Default)]
 pub struct Moves<'a> {
-    /// The things whose record came, with the mint admin, or went; for an actor, itself.
+    /// The things whose record came, with the mint admin, or went.
     pub records: &'a [(Tid, Option<ActorId>)],
     /// The actors whose record came, with their first keys, or went.
     pub actors: &'a [(ActorId, Option<Keys>)],
-    /// The commits and successions no longer held, and those held now: each added or, where held already, replaced by the
-    /// version given.
+    /// The commits no longer held, and those held now: each added or, where held already, replaced by the version given.
     pub gone: &'a [CommitId],
     pub commits: &'a [Commit],
+    /// The successions, alike.
+    pub gone_successions: &'a [SuccessionId],
     pub successions: &'a [Succession],
 }
 
@@ -176,9 +177,9 @@ impl<S: Store + Clone> Perm<S> {
         }
         // (one given again as it is held is no news)
         let (same, successions): (Vec<&Succession>, Vec<&Succession>) = m.successions.iter().partition(|s| self.parts.actors.succession(&s.id) == Some(*s));
-        let same: BTreeSet<CommitId> = same.iter().map(|s| s.id).collect();
+        let same: BTreeSet<SuccessionId> = same.iter().map(|s| s.id).collect();
         let successions: Vec<Succession> = successions.into_iter().cloned().collect();
-        let gone: Vec<CommitId> = m.gone.iter().chain(successions.iter().map(|s| &s.id)).filter(|c| self.parts.actors.holds(c) && !same.contains(c)).copied().collect();
+        let gone: Vec<SuccessionId> = m.gone_successions.iter().chain(successions.iter().map(|s| &s.id)).filter(|c| self.parts.actors.holds(c) && !same.contains(c)).copied().collect();
         let moved = if m.actors.is_empty() && gone.is_empty() && successions.is_empty() { Moved::default() } else { self.parts.actors.sync(m.actors, &gone, &successions) };
         self.parts.sign_again(&moved.keys, &BTreeSet::new());
         let held: BTreeSet<CommitId> = given.iter().map(|c| c.id).chain(m.gone.iter().copied()).filter(|c| self.holds(c)).collect();
@@ -373,7 +374,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Goes by succession `s` in place of its rivals: the user's choice.
-    pub fn choose_keys(&mut self, s: &CommitId) -> Changed {
+    pub fn choose_keys(&mut self, s: &SuccessionId) -> Changed {
         self.sign(|p| (p.actors.choose(s), BTreeSet::new()))
     }
 
@@ -384,10 +385,10 @@ impl<S: Store + Clone> Perm<S> {
         let (mut ch, mut once, mut twice) = (Changed::default(), BTreeSet::new(), BTreeSet::new());
         let inner_authors = self.parts.actors.inner_authors();
         loop {
-            let was: BTreeSet<CommitId> = self.parts.actors.out().iter().copied().collect();
+            let was: BTreeSet<SuccessionId> = self.parts.actors.out().iter().copied().collect();
             let mut are_in: BTreeMap<&(Role, InnerAuthor), bool> = BTreeMap::new();
             let mut is_in = |m| *are_in.entry(m).or_insert_with(|| self.is_in(&m.1, m.0));
-            let mut out: BTreeSet<CommitId> = inner_authors.iter().filter(|(_, m)| !m.iter().any(&mut is_in)).map(|x| x.0).collect();
+            let mut out: BTreeSet<SuccessionId> = inner_authors.iter().filter(|(_, m)| !m.iter().any(&mut is_in)).map(|x| x.0).collect();
             out.extend(twice.iter().copied());
             if out == was {
                 return ch;
@@ -490,14 +491,12 @@ impl<S: Store + Clone> Perm<S> {
         ch.named.extend(own);
         ch.parts.extend(taken.deltas);
         // what a succession takes by its date goes by its actor's grant, and by who names it
-        for s in ch.named.iter().filter(|s| self.parts.actors.is_gone_by(s)) {
-            if let Some(f) = self.parts.actors.succession(s).map(|s| s.actor) {
-                let late = self.parts.actors.late_by(s);
-                ch.dates.extend((!late.is_empty()).then_some(*s));
-                ch.dated.extend(late.into_iter().map(|(k, after, by)| (f, k, after, by)));
-            }
+        for s in ch.named.iter().filter_map(|c| self.parts.actors.named(c)).filter(|s| self.parts.actors.is_gone_by(&s.id)) {
+            let late = self.parts.actors.late_by(&s.id);
+            ch.dates.extend((!late.is_empty()).then_some(s.id));
+            ch.dated.extend(late.into_iter().map(|(k, after, by)| (s.actor, k, after, by)));
         }
-        for f in ch.grants.keys().map(|g| g.0).collect::<BTreeSet<Tid>>() {
+        for f in ch.grants.keys().map(|g| g.0).collect::<BTreeSet<ActorId>>() {
             let late = self.parts.actors.late(&f);
             if !late.is_empty() {
                 ch.dated.extend(late.into_iter().map(|(k, after, by)| (f, k, after, by)));
@@ -667,8 +666,8 @@ impl<S: Store + Clone> Perm<S> {
         self.parts.commits.get(&c.id).is_some_and(|v| v.is_empty()) && c.word.is_none() && !c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_))) && self.facts.reads(c) && self.facts.carriers_moved(&c.id, carriers).is_empty()
     }
 
-    /// The mint admin of `t`, an actor's itself, where its record is held.
-    pub fn record(&self, t: &Tid) -> Option<Tid> {
+    /// The mint admin of `t`, where its record is held.
+    pub fn record(&self, t: &Tid) -> Option<ActorId> {
         self.parts.records.get(t).copied()
     }
 
@@ -688,7 +687,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// The succession and the thing, where `id` is what that takes there by its date (spec/actors.md §4.2).
-    pub fn dated(&self, id: &WriteId) -> Option<(CommitId, Tid)> {
+    pub fn dated(&self, id: &WriteId) -> Option<(SuccessionId, Tid)> {
         self.parts.part(id)?.1.dated.map(|d| (d.by, d.on))
     }
 
@@ -809,7 +808,7 @@ impl<S: Store + Clone> Perm<S> {
         let mut out = self.parts.resting(actor, target);
         out.extend(self.facts.along(&(*actor, *target)));
         // (by which its successions go on taking what they do by their dates: spec/validity.md §1.7)
-        out.extend(self.parts.actors.goes_by(actor));
+        out.extend(self.parts.actors.goes_by(actor).into_iter().map(CommitId::from));
         out
     }
 
@@ -887,12 +886,12 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// The actors a held grant write on `t` that could have applied gave a role, and its mint admin.
-    pub fn ever_granted(&self, t: &Tid) -> BTreeSet<Tid> {
+    pub fn ever_granted(&self, t: &Tid) -> BTreeSet<ActorId> {
         self.parts.on_thing.of(t).iter().map(|&e| self.parts.ed(e)).filter(|g| g.record || !g.could.is_empty()).map(|g| g.name.0).collect()
     }
 
     /// What each grant on `t` gives in the end, those that give nothing left out, read as `side`.
-    pub fn grants(&self, t: &Tid, side: Side) -> BTreeMap<Tid, Values> {
+    pub fn grants(&self, t: &Tid, side: Side) -> BTreeMap<ActorId, Values> {
         self.ever_granted(t).into_iter().map(|a| (a, self.values(&a, t, None, side))).filter(|x| !x.1.is_empty()).collect()
     }
 

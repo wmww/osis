@@ -1,7 +1,7 @@
 //! What a role commit writes of keys (`keys.0`, `secrets.0`): key IDs, what is bad input, and the role
 //! it needs (spec/keys.md §1, spec/wire.md §7).
 
-use osis_base::{ActorKeyId, Classified, ErrorClass, KeyId, Tid, Value, encode, hash::hash};
+use osis_base::{ActorId, ActorKeyId, Classified, ErrorClass, KeyId, Tid, Value, encode, hash::hash};
 use osis_schema::codec::Codec;
 use osis_schema::core_types::{SealId, KeyRecord, Keys, Secrets};
 use std::collections::BTreeSet;
@@ -112,7 +112,7 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
 /// for `granted`, the actors that applied grant writes of its own commit give read or above: their seals,
 /// and the recording of a derived key for them, with its seal to the mint admin and its history. `seals` and
 /// `history`: what its `secrets.0` has seals of and history entries at.
-pub fn needs_write(keys: &Keys, seals: &BTreeSet<SealId>, history: &BTreeSet<KeyId>, granted: &BTreeSet<Tid>, mint_admin: Option<Tid>) -> bool {
+pub fn needs_write(keys: &Keys, seals: &BTreeSet<SealId>, history: &BTreeSet<KeyId>, granted: &BTreeSet<ActorId>, mint_admin: Option<ActorId>) -> bool {
     let frozen = |k: &KeyId| keys.records.get(k).is_some_and(|r| r.base.is_some());
     let seals = keys.sealed_to.keys().chain(seals);
     granted.is_empty()

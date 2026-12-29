@@ -89,7 +89,7 @@ pub struct MemStore {
     carrying: SetMap<CommitId, WriteId>,
     /// `carrying` by snapshot: one entry each way per (snapshot, commit it carries).
     carried: SetMap<WriteId, CommitId>,
-    own: SetMap<Tid, WriteId>,
+    own: SetMap<ActorId, WriteId>,
     through: SetMap<Pair, (Key, WriteId)>,
     /// When each came, `u64::MAX` for one signed with several keys.
     signed: SetMap<(ActorId, ActorKeyId), (u64, WriteId)>,
