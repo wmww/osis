@@ -450,5 +450,5 @@ fn repro_the_next_succession_ends_a_fork_beside_a_join() {
     give(&mut p, &[], &all[..2]);
     all[2..].iter().for_each(|s| give(&mut p, &[], std::slice::from_ref(s)));
     give(&mut p, &[text(by(15, F, 25, 20, 20))], &[]);
-    assert_eq!((p.actors().current(&tid(F), Role::Admin, false), reads(&p, 15)), (vec![Keys::one(key(25))], Some(Content::Valid)));
+    assert_eq!((p.actors().current(&act(F), Role::Admin, false), reads(&p, 15)), (vec![Keys::one(key(25))], Some(Content::Valid)));
 }
