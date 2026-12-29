@@ -435,9 +435,12 @@ impl State {
         by.filter(|c| self.part_counts(c, a, "seeds.0")).filter_map(|c| self.ix.hidden.get(c)).flat_map(|p| &p.earlier).filter(|x| x.0 == *f).map(|x| x.1).collect()
     }
 
-    /// Whether keys of `f` are due, by any thing behind it this node reads.
+    /// Whether current keys of `f` are due, by any thing behind it this node reads. (An end it does not come to, made by who is out, stays due
+    /// where this node holds no key of it: that stops nothing it writes.)
     pub(crate) fn due_behind(&self, f: &ActorId) -> bool {
-        self.things_of(f).iter().any(|a| !self.seeds_due(a, f).is_empty())
+        let view = self.actor_view(f);
+        let current = |k: &ActorKeyId| view.iter().any(|v| osis_keys::LEVELS.iter().any(|l| v.current(*l).contains(k)));
+        self.things_of(f).iter().any(|a| self.seeds_due(a, f).keys().any(current))
     }
 
     /// Every key for read that `f` was ever given.

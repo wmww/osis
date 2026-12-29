@@ -437,29 +437,26 @@ fn a_link_ends_at_its_end_date() {
     }
 }
 
-/// The race flipped by the sharer's revoke (spec/links.md §1 Single use, §4 Ending revoke;
+/// A race settled by the sharer's revoke (spec/links.md §1 Single use, §4 Ending revoke;
 /// spec/validity.md §1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
 /// single-use link first, cut off from node 0; node 1 later, its join reaching node 0. Node 0
 /// owes the revoke but waits for a complete pass of the target's unit, which waits for node 3 (a peer
 /// whose record holds it) up to `PASS_WAIT_MS`. Meanwhile node 1, cut off from node 0, hears node
-/// 2's join and loses by its view. At the wait's end node 0, holding node 1's join alone,
-/// ends the link by its duty (sync's `Life`): its list drops node 2's. Then every node but node 3
-/// is reachable again, and run to quiet. Node 1 lost its role, but its join may still stand, so
-/// it keeps dialing the sharer. Returns the world, the link, node 1's
+/// 2's join: both stand, as a leave by the link takes nobody along that it let in. At the wait's end node 0, holding node 1's join
+/// alone, ends the link by its duty (sync's `Life`): its list lacks node 2's, which falls. Then every node but node 3
+/// is reachable again, and run to quiet. Returns the world, the link, node 1's
 /// and node 2's accounts. Built once per process (`fixture_with`).
-fn race_flipped() -> (World, ShareLink, osis_base::ActorId, osis_base::ActorId) {
-    let (w, (link, a1, a2)) = fixture_with("links race flipped", race_flip);
+fn raced() -> (World, ShareLink, osis_base::ActorId, osis_base::ActorId) {
+    let (w, (link, a1, a2)) = fixture_with("links race", race);
     (w, link, a1, a2)
 }
 
-fn race_flip() -> (World, (ShareLink, osis_base::ActorId, osis_base::ActorId)) {
+fn race() -> (World, (ShareLink, osis_base::ActorId, osis_base::ActorId)) {
     let mut w = three_nodes();
-    // node 2 may be told stranded on it and the target (spec/sync-status.md §4) while node 0 is cut off; node 1
-    // loses both by its own view until the revoke, and node 2 by it
-    w.expect_lost(1);
+    // node 2 may be told stranded on it and the target (spec/sync-status.md §4) while node 0 is cut off, and loses both by the revoke
     w.expect_lost(2);
     w.expect_stranded(2);
-    // the join of each counts for nothing by its own view, one meanwhile and one at the end
+    // (of node 1's join the grant stands; its keys, by a link that had left by then, are written again)
     w.expect(|i, k| [1, 2].contains(&i) && matches!(k, osis_schema::core_types::NotificationKind::OwnWriteInvalid(_)));
     w.pair(0);
     w.run();
@@ -492,7 +489,8 @@ fn race_flip() -> (World, (ShareLink, osis_base::ActorId, osis_base::ActorId)) {
     let shown = e2.shown(&of_k).unwrap();
     w.write(1, |e| e.take_shown(&shown)).unwrap();
     w.advance(60_000);
-    assert!(!w.engine(1).grants(&link.target).contains_key(&a1), "node 1 lost by its view");
+    let on = w.engine(1).grants(&link.target);
+    assert!([a1, a2].iter().all(|a| on.contains_key(a)), "both stand");
     w.run();
     assert!(w.engine(0).held_links().unwrap().is_empty(), "node 0 ended it at the wait's end: the seed thing went");
     w.heal();
@@ -500,13 +498,11 @@ fn race_flip() -> (World, (ShareLink, osis_base::ActorId, osis_base::ActorId)) {
     (w, (link, a1, a2))
 }
 
-// spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/keys.md §12 (Lost): the
-// flipped race's winner, which dropped the target's keys and units, its grant void, kept the
-// link's peers, so the revoke reaches it; it holds its grant, fetches what it dropped and
-// reads it again (`race_flipped`).
+// spec/links.md §1 (Single use), spec/validity.md §1: of two that raced, the one whose join the sharer had goes on reading, and the
+// other does not (`raced`).
 #[test]
-fn a_single_use_race_flipped_by_the_sharer_reads_again() {
-    let (mut w, link, a1, a2) = race_flipped();
+fn of_a_single_use_race_the_one_the_sharer_had_reads_on() {
+    let (mut w, link, a1, a2) = raced();
     for i in [0, 1] {
         let r = w.engine(i).grants(&link.target);
         assert!(r.contains_key(&a1) && !r.contains_key(&a2), "node {i}: {r:?}");
@@ -522,11 +518,11 @@ fn a_single_use_race_flipped_by_the_sharer_reads_again() {
     assert_eq!(w.engine(2).get(&link.target, &ak).unwrap(), None, "the loser does not");
 }
 
-// spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's loser is told the
-// revoke that drops its join (`race_flipped`), and has no role on the target any more.
+// spec/links.md §1 (Single use), spec/sync-opens.md §6: the race's loser is told the
+// revoke that drops its join (`raced`), and has no role on the target any more.
 #[test]
-fn a_single_use_race_flipped_by_the_sharer_reaches_its_loser() {
-    let (mut w, link, a1, a2) = race_flipped();
+fn of_a_single_use_race_the_loser_is_told() {
+    let (mut w, link, a1, a2) = raced();
     w.advance(3_600_000);
     assert!(w.engine(0).grants(&link.target).contains_key(&a1));
     let r = w.engine(2).grants(&link.target);

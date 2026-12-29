@@ -496,11 +496,10 @@ fn revoke_of(db: &osis::Osis, actor: osis::ActorId) -> osis::Taking {
 }
 
 // spec/validity.md §1.8 Giving way, by a role through Org: Bob revokes Frank by it, and Frank Org. Bob gives way, and Org is out for
-// all. Where he revoked Frank in the instant he had let him in, no leave fits between: his choice is his node's alone, and
-// Dave's node, on his side, is not asked.
+// all, also where he revoked Frank in the instant he had let him in.
 #[test]
 fn one_gives_way_for_the_organization_they_act_by() {
-    for (after, over) in [(1_000, true), (0, false)] {
+    for after in [1_000, 0] {
         let (Office { bob, carol, dave, as_org: org, doc, .. }, frank) = office_with_frank(after);
         frank.set_role(doc, org, None, SetRoleOpts::default()).unwrap();
         for (from, to) in [(&bob, &carol), (&bob, &dave), (&frank, &carol), (&frank, &dave), (&frank, &bob)] {
@@ -510,10 +509,10 @@ fn one_gives_way_for_the_organization_they_act_by() {
         bob.choose_side(t.commit, t.took).unwrap();
         assert!(!bob.grants(doc).unwrap().contains_key(&org));
         [&carol, &dave].iter().for_each(|x| deliver(&bob, x));
-        assert_eq!(carol.role_on(doc).unwrap(), (!over).then_some(Role::Admin));
+        assert_eq!(carol.role_on(doc).unwrap(), None);
         let on = dave.grants(doc).unwrap();
-        assert_eq!([org, frank.author()].map(|a| on.contains_key(&a)), [!over, over], "{after}");
-        assert_eq!(dave.forks().unwrap().0.is_empty(), over);
+        assert_eq!([org, frank.author()].map(|a| on.contains_key(&a)), [false, true], "{after}");
+        assert!(dave.forks().unwrap().0.is_empty());
     }
 }
 
