@@ -51,8 +51,7 @@ impl State {
         granted.into_iter().chain(self.mint_admin(t)).chain(pending).filter(|m| !m.is_public()).collect()
     }
 
-    /// Whether the sync set has the key unit of `m`: this node acts as it, holds or wants a thing that names it, or means to
-    /// grant to it.
+    /// Whether the sync set has the key unit of `m`: this node acts as it, or holds or wants a thing that names it.
     pub(crate) fn syncs_keys(&self, m: &ActorId) -> bool {
         *m == self.me() || self.link_actors.contains_key(m) || self.named_by(m).next().is_some()
     }

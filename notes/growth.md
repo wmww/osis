@@ -34,6 +34,7 @@ Inherent while the grants' history must be judged from scratch (spec/commits.md 
 ## Grows with what is held, and leaves with it
 - **A commit's header and record** (about 690 B) stay after its bodies drop, until the commit is forgotten (spec/history.md §12): content goes once a snapshot covers it; role, creation and purge commits stay. The first commit of a thing and its record (about 450 B) stay while the thing is held.
 - **Key units**: the record and every succession of each actor that has or had a role on a held thing, one step and no further, kept while the thing is held (spec/sync-judgement.md §2 Key units). It grows with how often the actor's keys were replaced. Bounded only as those who hold its keys are: issues/resource-limits.md.
+- **What a succession tells** (64 KiB, or to a power of four above, up to 4 MiB): held by all who sync the key unit while the set it gave is current on some line, so one of each actor beside those of a fork. It stands twice: issues/what-a-succession-tells-is-kept-twice.md.
 - **What a node opened of actors**, behind them: a row per role commit that hides seeds or names, one per seed (about 80 B), and one per commit that says who made it (about 130 B).
 - **Per unit**: a head row, the log's head, how it is held, a moved-at row: about 300 B in all.
 - **Per peer**: one record, within `RECORD_BUDGET` (256 MiB, the least recently used evicted; a forgotten record is a first contact).

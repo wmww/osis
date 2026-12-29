@@ -17,7 +17,7 @@
 - **Unit**: what nodes sync under one name, a thing's address and a kind:
   - a **thing unit**: one thing's data, for the nodes that read it;
   - a **kept unit**: the data of a thing T and of what T's readers reach from it, as one bag, for the nodes that keep T in a blind store (spec/sync-set.md §2 Units);
-  - a **key unit**: an actor's creation record and successions, in the open (spec/actors.md §1).
+  - a **key unit**: an actor's record and successions, in the open (spec/actors.md §1).
 - **Entry**: a blob held under a unit in a node's store, with the wrap that gives its key and, where it has one, a stamp. To **log** an entry is to write it in the node's own store. A peer **pulls** what it lacks; an entry is **held at** a peer when this node knows it there (spec/sync-judgement.md §4 `known`).
 - **Role entry**: an entry that every node holding its unit can open: the thing's role commits and creation record (spec/sync-store.md §2).
 - **Peer**: a node this node has a connection to. A **source** of unit S: a peer sharing S on a connection up now.
