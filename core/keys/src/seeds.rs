@@ -41,6 +41,9 @@ pub struct Behind<'a> {
     pub seeds: &'a SeedSeals,
     /// Of F and of each actor in `roles`.
     pub actors: &'a Actors,
+    /// The current keys of other actors that the judging node is behind too, of which it holds no seal: what tells these has not come,
+    /// so where such a key leads is not known.
+    pub unread: &'a BTreeSet<(ActorId, ActorKeyId)>,
 }
 
 /// Why keys of an actor are due.
@@ -139,12 +142,12 @@ impl Behind<'_> {
         (!to.is_empty() && !self.leads_back(actor, &to, old)).then_some(to)
     }
 
-    /// Whether whoever opens one of F's keys that are `old` opens `keys` of `actor` by the seals held.
+    /// Whether whoever opens one of F's keys that are `old` opens `keys` of `actor` by the seals held, or may, some being `unread`.
     fn leads_back(&self, actor: &ActorId, keys: &BTreeSet<ActorKeyId>, old: impl Fn(&ActorKeyId) -> bool) -> bool {
         let mut seen: BTreeSet<(ActorId, ActorKeyId)> = BTreeSet::new();
         let mut go: Vec<(ActorId, ActorKeyId)> = keys.iter().map(|k| (*actor, *k)).collect();
         while let Some((a, k)) = go.pop() {
-            if a == *self.actor && old(&k) {
+            if a == *self.actor && old(&k) || self.unread.contains(&(a, k)) {
                 return true;
             }
             if seen.insert((a, k)) {

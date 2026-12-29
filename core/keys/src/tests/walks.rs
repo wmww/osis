@@ -179,7 +179,7 @@ impl Case {
         let safe = x == self.on && gone || self.reads.iter().filter(|e| e.1 == x).any(|e| actors[&act(e.0)].current(Role::Admin).iter().any(made_safe));
         let id = s.commits.len() as u8;
         let roles = self.roles(x, gone);
-        self.planned(&Behind { actor: &act(x), roles: &roles, seeds: &seeds, actors: &actors }).into_iter().map(|seals| {
+        self.planned(&Behind { actor: &act(x), roles: &roles, seeds: &seeds, actors: &actors, unread: &BTreeSet::new() }).into_iter().map(|seals| {
             let seals = seals.into_iter().map(|(a, to)| (id, a, to)).collect();
             s.with(Commit { x, by: node, made: Some(current.clone()), seals, revokes, safe })
         }).collect()
@@ -190,7 +190,7 @@ impl Case {
         let roles = self.roles(x, x == self.on && Self::gone(s, s.knows[node]));
         let mine = self.opens(s, s.knows[node], PERSON + node as u8, Some(node));
         let mine = |k: &ActorKeyId| mine.contains(&number(k));
-        let b = Behind { actor: &act(x), roles: &roles, seeds: &seeds, actors: &actors };
+        let b = Behind { actor: &act(x), roles: &roles, seeds: &seeds, actors: &actors, unread: &BTreeSet::new() };
         if !b.dues(|_| false, mine, |_, to| to.iter().all(mine)).is_empty() {
             return (!(self.rule == Rule::Lazy && self.reads.iter().any(|e| e.0 == x)), Vec::new());
         }

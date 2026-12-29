@@ -451,7 +451,7 @@ fn what_makes_an_actors_keys_due() {
     for (name, change, why, owed) in table {
         let mut s = base();
         change(&mut s);
-        let of = Behind { actor: &act(F), roles: &s.roles, seeds: &s.seeds, actors: &s.actors };
+        let of = Behind { actor: &act(F), roles: &s.roles, seeds: &s.seeds, actors: &s.actors, unread: &BTreeSet::new() };
         let is_due = of.dues(|k| s.out == Some(*k), |_| s.open, |a, _| *a == act(70));
         assert_eq!(is_due, why.iter().copied().collect(), "{name}");
         assert_eq!(of.missing(&is_due, |_| s.open).len(), *owed, "{name}");
@@ -469,7 +469,7 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     let mut seeds = seed(2, 2, &[(3, &[3])]);
     seeds.extend(seed(3, 3, &[(1, &[1])]));
     let judge = |seeds: &SeedSeals, actors: &Actors| {
-        let of = Behind { actor: &act(1), roles: &roles, seeds, actors };
+        let of = Behind { actor: &act(1), roles: &roles, seeds, actors, unread: &BTreeSet::new() };
         (of.dues(|_| false, |_| true, |_, _| true).is_empty(), of.missing(&BTreeMap::new(), |_| true), of.planned(Role::Admin))
     };
     assert_eq!(judge(&seeds, &actors), (true, vec![], vec![]));

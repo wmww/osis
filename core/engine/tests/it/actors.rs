@@ -970,3 +970,39 @@ fn who_lacks_what_a_succession_tells_replaces_nothing() {
     w.tell();
     w.all_read("T", &[0, 1, 2], "by the new keys");
 }
+
+// §7 Left out: A's actor F reads B, and B's actor G reads A. Node 1, behind both, hears that F's keys were replaced and not yet to whom
+// the new ones are sealed, and then replaces G's: F gets no seal of them before that is known, as its new key may lead back to what
+// G's replaced
+#[test]
+fn a_key_whose_seals_are_not_known_yet_gets_no_seed() {
+    let mut w = World::new(5);
+    for (a, f) in [("A", "F"), ("B", "G")] {
+        w.make(0, a, "#0", &[1, 2, 3]);
+        ["#1", "#3"].into_iter().for_each(|n| w.grants(0, a, n, Admin));
+        w.actor(0, f, a);
+    }
+    w.tell();
+    w.grants(0, "B", "F", Read);
+    w.grants(0, "A", "G", Read);
+    w.tell();
+    w.away = [1, 3].into();
+    w.revokes(0, "A", "#3").unwrap();
+    let new = w.successions(0, "F").remove(0);
+    let key = new.body.gives.keys().into_iter().next_back().unwrap().id();
+    take(&mut w.nodes[1], &Record::Succession(new));
+    w.revokes(1, "B", "#3").unwrap();
+    let (f, g) = (w.who("F"), w.who("G"));
+    let sealed = |w: &World, to: &osis_base::ActorKeyId| w.nodes[1].engine.seed_seals(&g).into_iter().any(|(a, keys)| a == f && keys.contains(to));
+    assert!(successions(&mut w, 1, "G") == 1 && !sealed(&w, &key));
+    w.away = [3].into();
+    w.tell();
+    for (i, n) in [(0, "one"), (1, "two")] {
+        w.writes(i, "A", n).unwrap();
+        w.tell();
+        w.all_read("A", &[0, 1], n);
+    }
+    let of = |w: &mut World, i| (successions(w, i, "F"), successions(w, i, "G"));
+    assert_eq!(of(&mut w, 0), of(&mut w, 1));
+    assert!(w.nodes[0].engine.forks_held().is_empty());
+}

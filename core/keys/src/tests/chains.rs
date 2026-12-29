@@ -299,7 +299,7 @@ impl Account {
         held
     }
     fn with<T>(&self, by: u8, f: impl FnOnce(&Behind, &Ring) -> T) -> T {
-        f(&Behind { actor: &F, roles: &self.roles, seeds: &self.held(), actors: &self.actors }, &self.rings[&by])
+        f(&Behind { actor: &F, roles: &self.roles, seeds: &self.held(), actors: &self.actors, unread: &BTreeSet::new() }, &self.rings[&by])
     }
     fn is_due(&self, by: u8) -> Vec<Role> {
         self.with(by, |b, r| b.dues(|_| false, |k| r.secret(&F, k).is_some(), |a, to| to.iter().all(|k| r.secret(a, k).is_some()))).into_keys().collect()

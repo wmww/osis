@@ -338,7 +338,11 @@ impl State {
             });
         }
         let actors = self.actor_views(seeds.keys().copied());
-        f(&Behind { actor, roles: &roles, seeds: &seeds, actors: &actors })
+        // Invariant: a succession comes apart from the seals of what it gives, and one taken for a key that leads nowhere is given a seed
+        // that it takes back: two things with roles on each other would replace their keys in turn
+        let lacks = |x: &ActorId, of: &SealsOf| actors.get(x).into_iter().flat_map(|v| osis_keys::LEVELS.map(|l| v.current(l).clone())).flatten().filter(|k| !of.contains_key(k)).map(|k| (*x, k)).collect::<Vec<_>>();
+        let unread = seeds.iter().filter(|(x, _)| *x != actor && !self.things_of(x).is_empty()).flat_map(|(x, of)| lacks(x, of)).collect();
+        f(&Behind { actor, roles: &roles, seeds: &seeds, actors: &actors, unread: &unread })
     }
 
     /// Whether who made commit `c` is in at `level` (spec/actors.md §6); not where that is not known.

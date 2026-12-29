@@ -232,6 +232,12 @@ impl Engine {
         format!("{:?} {:?} {:?}", self.core.ix.hidden.iter().collect::<Vec<_>>(), self.core.ix.held_seeds.iter().map(|x| *x.0).collect::<Vec<_>>(), self.core.ix.inner_authors.iter().collect::<Vec<_>>())
     }
 
+    /// To whom the seeds of `f`'s keys are sealed, and to which keys, by every seal that counts.
+    #[doc(hidden)]
+    pub fn seed_seals(&self, f: &ActorId) -> Vec<(ActorId, BTreeSet<osis_base::ActorKeyId>)> {
+        self.core.seals_of(f).values().flatten().cloned().collect()
+    }
+
     /// How many seeds of actors' keys it opened and holds.
     #[doc(hidden)]
     pub fn seeds_held(&self) -> usize {
