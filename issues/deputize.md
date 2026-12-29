@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: perm, engine, api, spec, cli
 
+Waits until opaque actors are on main (Tess). Until then spec, code and texts keep may-grant.
+
 - `none`: cannot grant. `limited`: may grant up to its own role, with `none` only. `viral`: with any level.
 - **A grant allows giving (role, level)** iff it gives at least the role, and gives admin or: `limited` or above to grant `none`; `viral` to grant `limited` or `viral`.
 - **Two ceilings per grant** in place of "lets grant" (spec/validity.md): the highest role it lets grant with `none`, and with more. A grant as restored tracks both apart: (write, limited) with (read, viral) under it is not (write, viral). Lowering `viral` to `limited` puts in question only what needed `viral`.
