@@ -81,7 +81,6 @@ fn a_read_links_text_takes_no_joiner_out() {
 }
 
 #[test]
-#[ignore = "issues/what-a-links-text-still-takes.md"]
 fn a_links_leave_dated_back_takes_no_joiner_out() {
     let [was, is] = kept_text(Write, true);
     assert_eq!(is, was);

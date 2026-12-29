@@ -20,7 +20,7 @@ Each key of a thing's actor has its seed on the thing, sealed to the actors with
 
 ## Fixed actors
 A node's own actor and a link's keep their first keys, and their record says so by having no `of`.
-- **Why**: nobody honest replaces them, and whoever holds a link's text could, dated back, and so throw out everybody who joined by it. What it still can do: issues/what-a-links-text-still-takes.md.
+- **Why**: nobody honest replaces them, and whoever holds a link's text could, dated back, and so throw out everybody who joined by it.
 - **The price**: whoever sees such an actor sees that it is a bare node or a link. Random bytes in place of `of` would hide that, and then nobody could refuse the succession.
 
 ## The public
@@ -29,7 +29,7 @@ A fixed actor whose one seed everybody can work out, so whoever acts by its role
 What one stranger does to a thing by its role there, and what an admin undoes (roles-model, `tests/public.rs`):
 - **Sync, read**: nothing. A revoke ends it.
 - **Write**: writes, and stamps and deletes at blind stores. A revoke keeps of that what somebody honest had received by then.
-- **May-grant**: lets in whom it likes up to that role, each to be revoked by itself. By a date it lowers whom others who may only add let in (issues/what-a-links-text-still-takes.md).
+- **May-grant**: lets in whom it likes up to that role, each to be revoked by itself.
 - **Admin**, or minted with it: everything. By an actor it makes admin it revokes the public too. A node that had an admin's revoke of the public keeps to it, but anybody can for ever leave a fork at one that had not, by a revoke of every admin dated just after the grant. No later write ends that. The way out is a new thing. No rule keeps an admin from revoking the public, one a stranger made included: an admin may revoke any grant.
 
 Where the code asks whether an actor is the public, and why:

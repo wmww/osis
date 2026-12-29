@@ -202,9 +202,8 @@ fn what_strangers_do_by_each_role_of_the_public() {
         (Sync, false, false, &[], &[]),
         (Read, false, false, &[], &[]),
         (Write, false, false, &[Writes], &[]),
-        // (who may only add takes from who others that may only add let in: issues/what-a-links-text-still-takes.md)
-        (Read, true, false, &[Adds, LowersAdded, Unwrites], &[]),
-        (Write, true, false, &[Writes, Adds, LowersAdded, Unwrites], &[]),
+        (Read, true, false, &[Adds], &[]),
+        (Write, true, false, &[Writes, Adds], &[]),
         (Admin, false, false, &[Writes, Adds, Less, Lowers, LowersAdded, Unwrites], &[ForkFresh]),
         (Admin, false, true, &[Writes, Adds, Less, Lowers, LowersAdded, Unwrites], &[ForkFresh]),
     ];

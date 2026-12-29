@@ -26,15 +26,14 @@ It is your outline (keys give the ability to act as an actor, those with a role 
 4. **A blind store telling the sides of such a fork apart**: it serves both, for as long as it stands.
 
 ## Open, worst first
-1. **Dates of leaves** (critical; main's rules say the same, but the attack was run here alone). Who left a thing as admin, or holds a link's text, can sign a leave or revoke with an old date and so throw out those they had let in: issues/who-left-revokes-dated-before-its-leave.md, issues/what-a-links-text-still-takes.md.
+1. **Dates of leaves** (critical; main's rules say the same, but the attack was run here alone). Who left a thing as admin can sign a revoke with an old date and so throw out those they had let in: issues/who-left-revokes-dated-before-its-leave.md.
 2. **A store's room** during a fork of keys can be filled by the hostile side: issues/a-rival-of-keys-lives-on-at-a-store.md, with four choices.
 3. **Who joins after a founder was revoked** can be led by that founder's word: issues/a-revoked-founder-speaks-to-who-comes-after.md.
 4. **One node alone counting** what nobody else does, with no fork shown, in about 2 of 1,000 random honest runs: issues/kept-where-had-in-time-alone.md.
 5. **Actors with roles on each other in a ring** may take long to come to rest, or in rare runs do not.
-6. **A reader's new keys** make everybody vouch again; the cure is known: issues/readers-keys-cost-words.md.
-7. **Keys replaced apart** come together again by the rules of issues/simplify-successions.md, once these are built through all layers.
-8. Each thing made and let go leaves about 170 bytes for good in a home, 42 before: issues/zero-growth.md.
-9. One test of sync ran a quarter of an hour once in the night and never again. The cause is not known.
+6. **Keys replaced apart** come together again by the rules of issues/simplify-successions.md, once these are built through all layers.
+7. Each thing made and let go leaves about 170 bytes for good in a home, 42 before: issues/zero-growth.md.
+8. One test of sync ran a quarter of an hour once in the night and never again. The cause is not known.
 
 ## What users would notice
 1. A write across things of two identities is refused: one commit has one author. Main has one write as one commit, by your rule.
