@@ -75,7 +75,7 @@ fn one_that_lost_its_role_is_met_by_those_of_then() {
     // each still meets who is in
     assert_eq!((meets(&w, 3, "#2"), meets(&w, 2, "#3")), (set(&w, &["#3"]), set(&w, &["#2"])));
     let there = &w.nodes[1].engine;
-    assert!(there.meets_as(&w.who("#0")) == set(&w, &["#1"]) && there.common(&w.who("#1"), &w.who("#0")).0.len() == 1, "in common, nothing");
+    assert!(there.meets_as(&w.who("#0")) == set(&w, &["#1"]) && side(&there.common(&w.who("#1"), &w.who("#0")).0) == set(&w, &["#1"]), "in common, nothing");
     let sides = w.nodes[0].engine.common(&w.who("#0"), &w.who("#1"));
     assert_eq!(role_in(&sides.1, &w.nodes[0].engine.served(&w.is("t"))), None, "and it is served nothing");
 }

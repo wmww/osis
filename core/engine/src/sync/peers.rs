@@ -10,6 +10,7 @@ use crate::Engine;
 use crate::closure::Class;
 use crate::engine::State;
 use crate::error::Result;
+use crate::actors::KeySide;
 use crate::sync::{Holding, Unit};
 use crate::flows::followed::For;
 use osis_commit::RecordId;
@@ -31,6 +32,9 @@ pub enum By {
     /// On some side of the forks held (spec/validity.md §5.3): by what a thing kept in a blind store is served.
     May(ActorId),
 }
+
+/// A key of an actor.
+pub type Signer = (ActorId, ActorKeyId);
 
 impl By {
     pub fn actor(&self) -> &ActorId {
@@ -57,10 +61,10 @@ fn passes(s: &Keys, level: Role, keys: &[ActorKeyId]) -> bool {
 
 impl State {
     /// How a role on `t` is read for others here (spec/sync-store.md §3): by this node's own reading where it reads `t`,
-    /// else by what may be on some side.
+    /// else by what may be on some side, whether or not its grants differ from side to side: a peer that has the keys of one side
+    /// of a fork of its actor's is served by that alone (`By::May`).
     fn read_as(&self, t: &Tid) -> Side {
-        let own = self.ix.closure.class(t) == Some(Class::Read) || self.perm().unsettled().is_none();
-        if own { Side::Own } else { Side::May }
+        if self.ix.closure.class(t) == Some(Class::Read) { Side::Own } else { Side::May }
     }
 
     /// The two sides of a connection on which `own` and `peer` were shown (spec/sync-opens.md §3 Sides): each starts as its
@@ -91,8 +95,7 @@ impl State {
 
     /// A side's actors, as they are read against `served_now`.
     fn as_roles(&self, side: &BTreeMap<ActorId, Role>) -> Roles {
-        let may = self.perm().unsettled().is_some();
-        side.iter().map(|(a, r)| (*a, *r)).flat_map(|(a, r)| [Some((By::Now(a), r)), may.then_some((By::May(a), r))]).flatten().collect()
+        side.iter().flat_map(|(a, r)| [(By::Now(*a), *r), (By::May(*a), *r)]).collect()
     }
 
     /// Each actor `t`'s grants give a role, with it; of what is read as what may be on some side, each that has one there.
@@ -145,6 +148,31 @@ impl State {
     /// Whether some current set of `by`'s actor, on whatever line, has a key of `level` or above among `keys`.
     fn signs_any(&self, by: &SignedBy, level: Role, keys: &[ActorKeyId]) -> bool {
         self.perm().keys(&by.actor).actors().current(&by.actor, level, true).iter().any(|s| passes(s, level, keys))
+    }
+
+    /// The side of a fork that `by`, a key of an actor, stamps `t` on (spec/sync-store.md §5 Sides): that of the key, or that by
+    /// which its actor was given its role, whichever came later. `keys`: `key_sides` of the actors asked for so far.
+    ///
+    /// Invariant: what a side gives a role is on no side ahead of it, however many actors on.
+    fn side_of(&self, t: &Tid, by: &Signer, keys: &mut BTreeMap<ActorId, BTreeMap<ActorKeyId, KeySide>>) -> Option<KeySide> {
+        let mut side = |f: ActorId, by: &[ActorKeyId]| {
+            let sides = keys.entry(f).or_insert_with(|| self.key_sides(&f));
+            by.iter().filter_map(|k| sides.get(k).copied()).max()
+        };
+        let (mut f, mut out, mut seen) = (by.0, side(by.0, &[by.1]), BTreeSet::new());
+        while seen.insert(f) {
+            // what gives it the role here, else any that may on some side
+            let now = self.perm().grant(&f, t, Side::Own).is_some_and(|g| g.role >= Role::Write);
+            let gave = match self.perm().on(t).last_giving(&f, t, None).filter(|_| now) {
+                Some((w, _)) => vec![w.0],
+                None if now => vec![],
+                None => self.gave(t, &f).map(|w| w.0).collect(),
+            };
+            let signed = gave.iter().filter_map(|c| self.ix.commits.get(c)).map(|c| &c.header.by);
+            let Some((by, giver)) = signed.map(|by| (side(by.actor, by.keys()), by.actor)).max() else { break };
+            (f, out) = (giver, out.max(by));
+        }
+        out
     }
 
     /// What signs as `own` for another node to serve it: its read keys, every current set held.
@@ -446,6 +474,19 @@ impl Engine {
     /// now, and one of its keys is a current one of that level.
     pub fn may_stamp(&self, t: &Tid, by: &SignedBy) -> bool {
         self.judged(|st| st.read_role(t, &by.actor) >= Some(Role::Write) && st.signs_any(by, Role::Write, by.keys()))
+    }
+
+    /// The key that what a stamp by `by` vouches for counts to at a store that takes it now: the first by which it does.
+    pub fn stamp_signer(&self, by: &SignedBy) -> Option<Signer> {
+        self.judged(|st| by.keys().iter().find(|k| st.signs_any(by, Role::Write, &[**k])).map(|k| (by.actor, *k)))
+    }
+
+    /// The side of a fork each of `of` stamps `t` on at a store (spec/sync-store.md §5 Sides).
+    pub fn sides_of(&self, t: &Tid, of: &[Signer]) -> Vec<Option<KeySide>> {
+        self.judged(|st| {
+            let mut keys = BTreeMap::new();
+            of.iter().map(|by| st.side_of(t, by, &mut keys)).collect()
+        })
     }
 
     /// Whether a store of `t` takes a delete signed by `by` of an entry stamped by `stamp` (spec/sync-store.md §4 Judged): its

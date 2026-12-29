@@ -357,6 +357,7 @@ impl Follow {
         acted |= self.carriers.settle(engine, store)?;
         acted |= self.carriers.unnamed(engine, store)?;
         acted |= store.settle_at(now)?;
+        acted |= store.settle_total(engine)?;
         Ok(acted)
     }
 }

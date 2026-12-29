@@ -18,6 +18,7 @@ use osis_sync::session::{Incoming, To};
 use osis_sync::store::Source;
 use osis_sync::streams::{Ctx, Ground, INLINE_LIMIT, Opening, Rank, Shared, Streams, Wire};
 use osis_sync::types::{Ask, ConnId, Entry, Result, SourceClass};
+use crate::harness::Alone;
 use osis_sync::Store;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -72,6 +73,8 @@ struct Table {
     /// Role entries by which a writer's role ends as they open (`Ground::open`).
     ends: BTreeMap<BlobId, u8>,
 }
+
+impl osis_sync::store::Sides for Table {}
 
 impl Ground for Table {
     fn open(&mut self, s: &Unit, e: &Entry, _bytes: &[u8]) -> Result<Opening> {
@@ -609,7 +612,7 @@ impl Side {
 
     fn takes(&mut self, s: &Unit, n: usize, w: Option<u8>) -> BlobId {
         let (b, bytes) = blob(n, Class::Durable);
-        assert_eq!(self.store.take(s, &entry(s, b, w), bytes).unwrap(), Code::OK);
+        assert_eq!(self.store.take(s, &entry(s, b, w), bytes, &Alone).unwrap(), Code::OK);
         b
     }
 }
@@ -1536,7 +1539,7 @@ fn a_refusal_ends_when_its_entry_leaves_unannounced() {
             let (_, bytes) = osis_blob::frame(&pre, &[9; 300], &mut SeededRng::from_u64(9)).unwrap();
             let b = osis_blob::blob_id(&bytes);
             let e = Entry { class, expires: Some(Time(exp)), ..entry(&k, b, Some(1)) };
-            assert_eq!(p.a.store.take(&k, &e, bytes).unwrap(), Code::OK);
+            assert_eq!(p.a.store.take(&k, &e, bytes, &Alone).unwrap(), Code::OK);
             p.b.store.settle_at(Time(exp)).unwrap();
             p.join(k);
             p.run();

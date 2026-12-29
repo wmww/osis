@@ -18,7 +18,7 @@ use osis_base::{ActorId, ActorKey, ActorKeyId, ActorRecord, Role, SuccessionId, 
 use osis_commit::{Record, RecordId, SignedSuccession};
 use osis_perm::InnerAuthor;
 use osis_store::Shred;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The records held.
@@ -87,7 +87,73 @@ fn told_row(s: &SuccessionId) -> Vec<u8> {
     [records::TOLD, &s.0].concat()
 }
 
+/// A side of a fork of an actor's keys (`State::key_sides`), by when it came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct KeySide {
+    /// The wall ms it came at, and the succession that began it; 0 and the actor's first set for the one the first to come went on.
+    pub received: u64,
+    pub by: SuccessionId,
+}
+
 impl State {
+    /// The side of each key of `f` that is on one (spec/sync-store.md §5 Sides). A set is on none where every current set came of
+    /// it. Else its side is that of a set it replaced where it was the first here to replace that one so, and else its own.
+    ///
+    /// Invariant: whoever holds keys of one side alone makes sides that come after all there are, and takes no set off its side: not
+    /// by ending its line, nor by naming what it holds.
+    pub(crate) fn key_sides(&self, f: &ActorId) -> BTreeMap<ActorKeyId, KeySide> {
+        let actors = self.perm().keys(f).actors();
+        let first = SuccessionId::first(f);
+        // each set after those it names
+        let sets = actors.stands(f);
+        let came = |s: &SuccessionId| self.ix.successions.get(s).map_or(0, |h| h.received);
+        let names = |s: &SuccessionId| self.ix.successions.get(s).map_or(&[][..], |h| &h.signed.body.names);
+        let lower: BTreeSet<SuccessionId> = sets.iter().filter(|x| x.1.admin.is_none()).map(|x| x.0).collect();
+        // the whole set each is of, and the lower ones of each
+        let (mut whole, mut lows) = (BTreeMap::new(), BTreeMap::<SuccessionId, Vec<SuccessionId>>::new());
+        for (s, ..) in &sets {
+            let of = names(s).first().filter(|_| lower.contains(s)).and_then(|n| whole.get(n)).copied().unwrap_or(*s);
+            whole.insert(*s, of);
+            lows.entry(of).or_default().push(*s);
+        }
+        // the sets each replaces
+        let replaces = |s: &SuccessionId| -> BTreeSet<SuccessionId> { names(s).iter().filter_map(|n| if lower.contains(s) { Some(*n) } else { whole.get(n).copied() }).collect() };
+        let mut heirs = BTreeMap::<(SuccessionId, bool), KeySide>::new();
+        for (s, ..) in &sets {
+            for of in replaces(s) {
+                let me = KeySide { received: came(s), by: *s };
+                heirs.entry((of, lower.contains(s))).and_modify(|x| *x = me.min(*x)).or_insert(me);
+            }
+        }
+        let mut sides: BTreeMap<SuccessionId, KeySide> = [(first, KeySide { received: 0, by: first })].into();
+        for (s, ..) in sets.iter().filter(|x| x.0 != first) {
+            let of = replaces(s).into_iter().filter(|of| heirs.get(&(*of, lower.contains(s))).is_some_and(|x| x.by == *s));
+            let side = of.filter_map(|of| sides.get(&of).copied()).min().unwrap_or(KeySide { received: came(s), by: *s });
+            sides.insert(*s, side);
+        }
+        // what every current set came of
+        let mut all: Option<BTreeSet<SuccessionId>> = None;
+        for (end, _) in actors.ends(f, Role::Write) {
+            let (mut past, mut todo) = (BTreeSet::new(), vec![end]);
+            while let Some(s) = todo.pop() {
+                if past.insert(s) {
+                    todo.extend(replaces(&s).into_iter().flat_map(|of| if lower.contains(&s) { vec![of] } else { lows.get(&of).cloned().unwrap_or_default() }));
+                }
+            }
+            all = Some(all.map_or(past.clone(), |a| &a & &past));
+        }
+        let shared = all.unwrap_or_else(|| sides.keys().copied().collect());
+        let mut out = BTreeMap::<ActorKeyId, Option<KeySide>>::new();
+        for (s, k, _) in &sets {
+            let side = sides.get(s).copied().filter(|_| !shared.contains(s));
+            for k in k.admin.into_iter().chain([k.write]) {
+                // (one of several sets is on the best of their sides)
+                out.entry(k).and_modify(|x| *x = side.min(*x)).or_insert(side);
+            }
+        }
+        out.into_iter().filter_map(|(k, s)| Some((k, s?))).collect()
+    }
+
     /// The record of `f`: the public's by itself, held by no row and in no unit.
     pub fn actor(&self, f: &ActorId) -> Option<&ActorRecord> {
         self.ix.actors.get(f).or_else(|| f.is_public().then(osis_crypto::public_record))

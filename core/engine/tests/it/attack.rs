@@ -686,3 +686,63 @@ fn a_grant_without_history_gives_none_of_the_actors() {
     assert!(w.ear.opens(std::slice::from_ref(&k), &new));
     assert!(!w.ear.opens(std::slice::from_ref(&k), &old));
 }
+
+// spec/sync-store.md §5 Sides, at node 2, which only knows F: what all came of is on none, honest successions go on in the place the
+// first of them had, and whatever Mallory makes comes after that, but for the one line that was there before; ending a line takes
+// nothing off its side. Without a rival nothing is on one.
+#[test]
+fn sides_of_a_fork_stand_in_the_order_they_came() {
+    for first in [true, false] {
+        let mut w = account(Admin, Admin);
+        let (f, t) = (w.who("F"), w.is("T"));
+        let mut m = Forger::of(&w, 1);
+        let old = m.first(f, Admin).unwrap();
+        let trunk = (f, m.actors[&f].keys.at(Write).id());
+        let sides = |w: &World, of: &[(ActorId, ActorKeyId)]| w.nodes[2].engine.sides_of(&t, of);
+        let honest = |w: &World| (f, w.nodes[0].engine.signs_on(&t, None).unwrap().by().keys()[0]);
+        let of = |k: &ActingKeys| (f, k.by().keys()[0]);
+        w.away = [1].into();
+        let at = now(&w);
+        let (s1, m1) = m.whole(&old, at);
+        if !first {
+            show(&mut w, &[2], &s1);
+        }
+        w.tick();
+        w.revokes(0, "A", "#1").unwrap();
+        w.tell();
+        let h1 = honest(&w);
+        w.tick();
+        if first {
+            assert_eq!(sides(&w, &[trunk, h1]), [None, None], "no fork, no side");
+            show(&mut w, &[2], &s1);
+        }
+        w.tick();
+        w.revokes(0, "A", "#3").unwrap();
+        w.tell();
+        let h2 = honest(&w);
+        assert_ne!(h1, h2, "control: new keys");
+        // more of the old keys, and rivals within its own line
+        let mut after = vec![];
+        for by in [&old, &old, &m1, &m1, &m1] {
+            w.tick();
+            let (s, k) = m.whole(by, at);
+            show(&mut w, &[2], &s);
+            after.push(k);
+        }
+        let check = |w: &World, when: &str| {
+            let got = sides(w, &[trunk, h1, h2, of(&m1), of(&after[2])]);
+            assert_eq!(got[0], None, "{when}: the trunk");
+            assert!(got[1].is_some() && got[1] == got[2], "{when}: honest keys go on in one place: {got:?}");
+            assert!(got[3].is_some() && got[3] == got[4], "{when}: so do Mallory's: {got:?}");
+            assert_eq!(got[1] < got[3], first, "{when}: who came first is first");
+            let rest = sides(w, &[0, 1, 3, 4].map(|i| of(&after[i])));
+            assert!(rest.iter().all(|x| *x > got[1] && *x > got[3]), "{when}: what came later comes after: {rest:?} after {got:?}");
+            assert_eq!(rest.iter().collect::<BTreeSet<_>>().len(), 4, "{when}: each its own");
+        };
+        check(&w, "forked");
+        w.tick();
+        let end = m.succession(&after[2], at, Gives::Nothing);
+        show(&mut w, &[2], &end);
+        check(&w, "a line ended");
+    }
+}

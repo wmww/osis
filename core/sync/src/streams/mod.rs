@@ -101,7 +101,7 @@ pub enum Rank {
 }
 
 /// The engine's part of a pull.
-pub trait Ground {
+pub trait Ground: crate::store::Sides {
     /// The step failed where its caller could not return the failure (`Ctx::or_fail`): the
     /// node closes (`Engine::close`).
     fn fail(&mut self) {}
@@ -679,7 +679,7 @@ impl Streams {
         }
         self.wants_step(ctx);
         let mut acted = self.send_relays(ctx)?;
-        let roomy = ctx.store.room_grew()?;
+        let roomy = ctx.store.room_grew(&*ctx.ground)?;
         acted |= !roomy.is_empty();
         self.untell_full(&roomy);
         acted |= self.fetch_anew(ctx);
@@ -769,6 +769,15 @@ struct EngineGround<'a> {
     engine: &'a mut Engine,
     store: Store,
     rng: &'a mut dyn osis_crypto::NodeRng,
+}
+
+impl crate::store::Sides for EngineGround<'_> {
+    fn signer(&self, by: &osis_base::SignedBy) -> Option<osis_engine::sync::Signer> {
+        self.engine.stamp_signer(by)
+    }
+    fn sides(&self, t: &osis_base::Tid, of: &[osis_engine::sync::Signer]) -> Vec<Option<osis_engine::sync::KeySide>> {
+        self.engine.sides_of(t, of)
+    }
 }
 
 impl Ground for EngineGround<'_> {

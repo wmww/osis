@@ -8,7 +8,7 @@
 //! log, or the memory log's counter, spec/sync-streams.md §3), a tombstone's lifetime (`TOMBSTONE_LIFETIME`, or `MAX_DRIFT`, spec/sync-store.md §5), and the total
 //! of every unit kept in a blind store (the durable caps' alone).
 
-use super::rows::{self, BlobRow, EntryRow, Tombstone, Usage};
+use super::rows::{self, BlobRow, Charge, EntryRow, Tombstone, Usage};
 use crate::types::Unit;
 use super::{Env, ENTRY_OVERHEAD, TOMB_OVERHEAD};
 use crate::types::{Entry, Result};
@@ -81,12 +81,25 @@ pub(crate) fn put_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, ol
     Ok(())
 }
 
-/// Changes S's usage by `f`.
-pub(crate) fn add_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, f: impl FnOnce(&mut Usage)) -> Result<()> {
+/// Changes S's usage by `f`, and that of whom `charge` counts to.
+fn add_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, charge: Option<&Charge>, f: impl Fn(&mut Usage)) -> Result<()> {
     let old = usage(t, s)?;
     let mut new = old;
     f(&mut new);
-    put_usage(t, env, s, old, new)
+    put_usage(t, env, s, old, new)?;
+    let Some(c) = charge else { return Ok(()) };
+    let mut of = charged(t, s, &c.by)?;
+    f(&mut of);
+    let k = rows::charged_key(s, &c.by);
+    if of == Usage::default() {
+        return Ok(t.remove_local(&k, Shred::No).map(drop)?);
+    }
+    Ok(t.put_local(&k, &of.encode(), Shred::No)?)
+}
+
+/// What signer `by` uses of S (`rows::CHARGED`).
+pub(crate) fn charged(t: &mut Transaction<'_>, s: &Unit, by: &osis_engine::sync::Signer) -> Result<Usage> {
+    t.get_local(&rows::charged_key(s, by))?.map_or(Ok(Usage::default()), |v| Usage::decode(&v))
 }
 
 /// What entry row `r` adds to its unit's usage, in memory as durably: role entries count toward
@@ -108,7 +121,7 @@ pub(crate) fn count(r: &EntryRow, sign: bool) -> impl Fn(&mut Usage) + use<> {
 /// Entry `b` of S goes from row `old` to `new`: S's usage moves.
 fn recount(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, old: &EntryRow, new: &EntryRow) -> Result<()> {
     let (out, into) = (count(old, false), count(new, true));
-    add_usage(t, env, s, |u| {
+    add_usage(t, env, s, new.charge.as_ref(), |u| {
         out(u);
         into(u);
     })
@@ -211,8 +224,11 @@ pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
     if let Some(at) = row.expires {
         t.put_local(&rows::expiry_key(at, s, b), &[], Shred::No)?;
     }
+    if let Some(c) = &row.charge {
+        t.put_local(&rows::by_charge_key(s, c, b), &[], Shred::No)?;
+    }
     env.mem.fed.wrote_added(&(*s, *b), true, true);
-    add_usage(t, env, s, count(&row, true))?;
+    add_usage(t, env, s, row.charge.as_ref(), count(&row, true))?;
     if row.size > 0 {
         log(t, env, s, b, Ev::Added)?;
     }
@@ -252,8 +268,11 @@ pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
         for rec in t.records_with_row(s, rows::tag::REFUSED, &b.0, usize::MAX)? {
             t.record_remove_row(&rec, rows::tag::REFUSED, s, &b.0)?;
         }
+        if let Some(c) = &row.charge {
+            t.remove_local(&rows::by_charge_key(s, c, b), Shred::No)?;
+        }
         env.mem.fed.wrote_added(&(*s, *b), true, true);
-        add_usage(t, env, s, count(row, false))?;
+        add_usage(t, env, s, row.charge.as_ref(), count(row, false))?;
         let ev = match how {
             Removal::Tomb(_) | Removal::Untombed if row.size > 0 => Ev::Deleted,
             _ => Ev::Gone,
@@ -262,7 +281,7 @@ pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
         unref(t, env, b)?;
     }
     if let Removal::Tomb(tomb) = how {
-        put_tomb(t, env, s, b, tomb)?;
+        put_tomb(t, env, s, b, Tombstone { charge: held.as_ref().and_then(|r| r.charge), ..tomb })?;
     }
     Ok(held.is_some())
 }
@@ -272,8 +291,10 @@ pub(crate) fn put_tomb(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: 
     t.put_local(&rows::tomb_at_key(tomb_ends(t, tomb.at), s, b), &[], Shred::No)?;
     t.put_local(&rows::tomb_key(s, b), &tomb.encode(), Shred::No)?;
     t.put_local(&[rows::TOMB_BY_BLOB, &b.0, &s.to_bytes()].concat(), &[], Shred::No)?;
-    let n = TOMB_OVERHEAD;
-    add_usage(t, env, s, |u| u.bytes = u.bytes.saturating_add(n))
+    if let Some(c) = &tomb.charge {
+        t.put_local(&rows::by_charge_key(s, c, b), &[], Shred::No)?;
+    }
+    add_usage(t, env, s, tomb.charge.as_ref(), |u| u.bytes = u.bytes.saturating_add(TOMB_OVERHEAD))
 }
 
 /// Removes S's tombstone of `b`, if any; whether there was one.
@@ -282,8 +303,10 @@ pub(crate) fn lift(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &Blo
     t.remove_local(&rows::tomb_key(s, b), Shred::No)?;
     t.remove_local(&rows::tomb_at_key(tomb_ends(t, old.at), s, b), Shred::No)?;
     t.remove_local(&[rows::TOMB_BY_BLOB, &b.0, &s.to_bytes()].concat(), Shred::No)?;
-    let n = TOMB_OVERHEAD;
-    add_usage(t, env, s, |u| u.bytes = u.bytes.saturating_sub(n))?;
+    if let Some(c) = &old.charge {
+        t.remove_local(&rows::by_charge_key(s, c, b), Shred::No)?;
+    }
+    add_usage(t, env, s, old.charge.as_ref(), |u| u.bytes = u.bytes.saturating_sub(TOMB_OVERHEAD))?;
     Ok(true)
 }
 

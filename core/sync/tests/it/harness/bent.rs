@@ -415,7 +415,7 @@ impl World {
     }
 
     /// The honest nodes have each other's last words and no other, and the roles there were; the hostile ones open nothing
-    /// their part gives them no role to; the store has what it had and nothing of theirs.
+    /// their part gives them no role to; the store has what it had and nothing of theirs, but where they had the keys to a fork of F's.
     fn stands(&mut self, part: Part, x: &Story, roles: &[Vec<(ActorId, Role)>; 3]) {
         let [a, t, own] = x.things();
         let mut wrong = Vec::new();
@@ -475,7 +475,10 @@ impl World {
             let (has, kept) = (of(self, &mut has.iter()), of(self, &mut held.iter()));
             wrong.extend(has.difference(&kept).map(|c| format!("the store lacks {c:?} of the thing")));
             wrong.extend(x.alone.iter().map(|b| format!("the store let go of {b:?}, alone with them")));
-            wrong.extend(x.given.intersection(&held).map(|b| format!("the store took {b:?}")));
+            // (in a fork of F's keys it takes what each side stamps: spec/sync-store.md, Properties)
+            if part != Part::Node(Role::Admin) {
+                wrong.extend(x.given.intersection(&held).map(|b| format!("the store took {b:?}")));
+            }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }

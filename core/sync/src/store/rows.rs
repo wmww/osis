@@ -1,7 +1,7 @@
 //! The store's rows: their keys and their bytes. Every row is a local record of the node's
 //! ciphertext store (`osis_store::Transaction::put_local`), keyed by a two-byte tag so each kind is
 //! its own stamp family; a memo reading one row moves only when that row (or a scan's prefix)
-//! is written. The memory part (`Inner::ram`) keeps the entry rows (`E X G M T t Y x U u`)
+//! is written. The memory part (`Inner::ram`) keeps the entry rows (`E X G M T t Y x U u V P`)
 //! of ephemeral entries alike, and every source's memory rows (`store::source`: `C/`, `K/`, `L/`) with
 //! their aging rows (`w`); the rest are the durable store's alone.
 //!
@@ -18,6 +18,8 @@
 //!   `Y/ b s` the units holding a tombstone of blob `b` (whether a delete of it is recent here).
 //! - `x/ T s b` entries by prefix expiry, for the sweep.
 //! - `U/ s` S's usage (`Usage`); `u/ !bytes s` units by bytes used, most first, for "the one using most".
+//! - `V/ s key` what the entries and tombstones of S taken by a stamp of that key use (`Usage`, `Charge`): what a
+//!   side of a fork of an actor's keys uses is their sum. `P/ s key at b` each of them, oldest first.
 //! - `w/ at s tag key src` rows a source holds of S that age out (stands, deletes seen), in the
 //!   part of the row (`store::source`).
 //! - `C/ src s tag key` a source's row in the memory part, `L/ s tag src` and
@@ -27,8 +29,9 @@
 //!   (`Store::room_grew`), or a strong in its sync unit reaches a thing whose record the engine lacks
 //!   (`CipherStore::refetch`).
 //! - `R/ s part` S kept in a blind store is full (spec/sync-streams.md §4 Full): a pulled entry was refused
-//!   for room in that part (0 durable, 1 memory); value the bytes the least entry refused needs
-//!   and the latest expiry of one (`u64::MAX`: one has none), 8 bytes each (`Store::room_grew`).
+//!   for room in that part (0 durable, 1 memory); value the bytes the least entry refused needs,
+//!   those the least on no side of a fork does (`u64::MAX`: none was) and the latest expiry of one (`u64::MAX`: one
+//!   has none), 8 bytes each (`Store::room_grew`).
 //! - `h/ s` how this node syncs S (`Store::set_holdings`; one byte, `holding_byte`): what a
 //!   restart finds it syncing, so a unit that left the sync set and has not stopped is judged
 //!   again (`leave`).
@@ -37,9 +40,9 @@
 
 use crate::types::{Error, Result};
 use crate::types::Unit;
-use osis_engine::sync::Holding;
+use osis_engine::sync::{Holding, Signer};
 use osis_blob::UNIT_LEN;
-use osis_base::{BlobId, Time};
+use osis_base::{ActorId, ActorKeyId, BlobId, Time};
 use osis_blob::{Class, Stamp, Wrap};
 use osis_store::{R, RecordId, W};
 
@@ -53,6 +56,8 @@ pub(crate) const TOMB_BY_BLOB: &[u8] = b"Y/";
 pub(crate) const EXPIRY: &[u8] = b"x/";
 pub(crate) const USAGE: &[u8] = b"U/";
 pub(crate) const BY_USE: &[u8] = b"u/";
+pub(crate) const CHARGED: &[u8] = b"V/";
+pub(crate) const BY_CHARGE: &[u8] = b"P/";
 pub(crate) const AGING: &[u8] = b"w/";
 pub(crate) const ANEW: &[u8] = b"N/";
 pub(crate) const ROOM: &[u8] = b"R/";
@@ -153,6 +158,13 @@ pub(crate) fn usage_key(s: &Unit) -> Vec<u8> {
 pub(crate) fn by_use_key(bytes: u64, s: &Unit) -> Vec<u8> {
     [BY_USE, &(u64::MAX - bytes).to_be_bytes(), &s.to_bytes()].concat()
 }
+/// S's row of what signer `by` uses.
+pub(crate) fn charged_key(s: &Unit, by: &Signer) -> Vec<u8> {
+    [CHARGED, &s.to_bytes(), by.0.as_bytes(), &by.1.0].concat()
+}
+pub(crate) fn by_charge_key(s: &Unit, c: &Charge, b: &BlobId) -> Vec<u8> {
+    [BY_CHARGE, &s.to_bytes(), c.by.0.as_bytes(), &c.by.1.0, &c.at.0.to_be_bytes(), &b.0].concat()
+}
 pub(crate) fn aging_key(at: Time, s: &Unit, tag: u8, key: &[u8], src: Source) -> Vec<u8> {
     [AGING, &at.0.to_be_bytes(), &s.to_bytes(), &[tag], &(key.len() as u32).to_be_bytes(), key, &source_bytes(src)].concat()
 }
@@ -190,6 +202,29 @@ pub enum Source {
     Conn(crate::types::ConnId),
 }
 
+/// The signer of a `V/` row.
+pub(crate) fn tail_signer(k: &[u8]) -> Result<Signer> {
+    let mut r = R::new(k.get(CHARGED.len() + UNIT_LEN..).ok_or_else(corrupt)?);
+    Ok((ActorId::from_bytes(r.array()?), ActorKeyId(r.array()?)))
+}
+
+/// By whose stamp a blind store took an entry, and when: whom the room it takes counts to (spec/sync-store.md §5 Sides). It
+/// stays as it was taken, whoever stamps the entry anew, and goes over to the entry's tombstone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Charge {
+    pub by: Signer,
+    pub at: Time,
+}
+
+impl Charge {
+    fn write(&self, w: &mut W) {
+        w.raw(self.by.0.as_bytes()).raw(&self.by.1.0).u64(self.at.0);
+    }
+    fn read(r: &mut R<'_>) -> Result<Charge> {
+        Ok(Charge { by: (ActorId::from_bytes(r.array()?), ActorKeyId(r.array()?)), at: Time(r.u64()?) })
+    }
+}
+
 /// An entry as stored. Its class is its part's (the memory part holds the ephemeral ones) and
 /// its size its blob's (`entries::stored_len`): neither is in the row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -200,6 +235,7 @@ pub(crate) struct EntryRow {
     pub own: bool,
     /// A source was recorded holding it (spec/sync-status.md §2 Held elsewhere), kept while it is.
     pub elsewhere: bool,
+    pub charge: Option<Charge>,
     /// Its blob's prefix expiry, as it was logged.
     pub expires: Option<Time>,
     /// Its part's class; not stored.
@@ -212,6 +248,7 @@ const STAMPED: u8 = 1;
 const OWN: u8 = 2;
 const ELSEWHERE_FLAG: u8 = 4;
 const EXPIRES: u8 = 8;
+const CHARGES: u8 = 16;
 
 impl EntryRow {
     /// A role entry (spec/sync-store.md §2 Wraps): its blob's key in the clear.
@@ -222,11 +259,14 @@ impl EntryRow {
     /// Flags, then each optional part present, the wrap and the stamp.
     pub(crate) fn encode(&self) -> Vec<u8> {
         let bit = |on: bool, f: u8| if on { f } else { 0 };
-        let flags = bit(self.stamp.is_some(), STAMPED) | bit(self.own, OWN) | bit(self.elsewhere, ELSEWHERE_FLAG) | bit(self.expires.is_some(), EXPIRES);
+        let flags = bit(self.stamp.is_some(), STAMPED) | bit(self.own, OWN) | bit(self.elsewhere, ELSEWHERE_FLAG) | bit(self.expires.is_some(), EXPIRES) | bit(self.charge.is_some(), CHARGES);
         let mut w = W::new();
         w.u8(flags);
         if let Some(t) = self.expires {
             w.u64(t.0);
+        }
+        if let Some(c) = &self.charge {
+            c.write(&mut w);
         }
         w.bytes(self.wrap.as_bytes());
         if let Some(st) = &self.stamp {
@@ -241,9 +281,10 @@ impl EntryRow {
         let mut r = R::new(v);
         let flags = r.u8()?;
         let expires = if flags & EXPIRES != 0 { Some(Time(r.u64()?)) } else { None };
+        let charge = if flags & CHARGES != 0 { Some(Charge::read(&mut r)?) } else { None };
         let wrap = Wrap::from_slice(r.bytes()?).map_err(|_| corrupt())?;
         let stamp = if flags & STAMPED != 0 { Some(Stamp::from_value(&value(r.rest())?).map_err(|_| corrupt())?) } else { None };
-        Ok(EntryRow { wrap, stamp, own: flags & OWN != 0, elsewhere: flags & ELSEWHERE_FLAG != 0, expires, class, size: 0 })
+        Ok(EntryRow { wrap, stamp, own: flags & OWN != 0, elsewhere: flags & ELSEWHERE_FLAG != 0, charge, expires, class, size: 0 })
     }
 }
 
@@ -283,16 +324,25 @@ impl BlobRow {
 pub struct Tombstone {
     pub at: Time,
     pub deleted: bool,
+    /// That of the entry it is of.
+    pub charge: Option<Charge>,
     pub note: Vec<u8>,
 }
 
 impl Tombstone {
     pub(crate) fn encode(&self) -> Vec<u8> {
-        W::new().u64(self.at.0).u8(u8::from(self.deleted)).raw(&self.note).take()
+        let mut w = W::new();
+        w.u64(self.at.0).u8(u8::from(self.deleted)).u8(u8::from(self.charge.is_some()));
+        if let Some(c) = &self.charge {
+            c.write(&mut w);
+        }
+        w.raw(&self.note).take()
     }
     pub(crate) fn decode(v: &[u8]) -> Result<Tombstone> {
         let mut r = R::new(v);
-        Ok(Tombstone { at: Time(r.u64()?), deleted: r.u8()? != 0, note: r.rest().to_vec() })
+        let (at, deleted) = (Time(r.u64()?), r.u8()? != 0);
+        let charge = if r.u8()? != 0 { Some(Charge::read(&mut r)?) } else { None };
+        Ok(Tombstone { at, deleted, charge, note: r.rest().to_vec() })
     }
 }
 
@@ -307,6 +357,19 @@ pub struct Usage {
 }
 
 impl Usage {
+    /// Whether one more entry of `add` bytes is within `caps`, entries and bytes.
+    pub(crate) fn fits(&self, (entries, bytes): (u64, u64), add: u64) -> bool {
+        self.entries < entries && self.bytes.saturating_add(add) <= bytes
+    }
+    fn each(&mut self, o: &Usage, f: fn(u64, u64) -> u64) {
+        (self.entries, self.bytes, self.entry_bytes) = (f(self.entries, o.entries), f(self.bytes, o.bytes), f(self.entry_bytes, o.entry_bytes));
+    }
+    pub(crate) fn add(&mut self, o: &Usage) {
+        self.each(o, u64::saturating_add);
+    }
+    pub(crate) fn take(&mut self, o: &Usage) {
+        self.each(o, u64::saturating_sub);
+    }
     /// The bytes no give-way frees: tombstones'.
     pub(crate) fn fixed(&self) -> u64 {
         self.bytes.saturating_sub(self.entry_bytes)

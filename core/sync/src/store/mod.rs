@@ -22,6 +22,7 @@
 mod cipher;
 mod entries;
 mod memory;
+mod sides;
 pub(crate) mod rows;
 pub(crate) mod source;
 mod follow;
@@ -31,6 +32,7 @@ pub use follow::blob_bytes;
 #[allow(unused_imports)]
 pub(crate) use follow::{open_entry, pends};
 pub use rows::{Source, Tombstone, Usage};
+pub use sides::Sides;
 
 /// The members a log read serves.
 pub trait Members {
@@ -54,11 +56,11 @@ use memory::Memory;
 use osis_base::format::{MAX_BLOB, TOMBSTONE_LIFETIME_MS};
 use osis_base::memo::{Clock, Effects};
 use osis_base::{BlobId, Time};
-use osis_engine::sync::{Caps, Holding};
+use osis_engine::sync::{Caps, Holding, Signer};
 use osis_blob::{Class, DeleteItem, Prefix, Stamp};
 use osis_proto::Code;
 use osis_store::{Ciphertext, LogRead, NodeEvent, Shred, Suspended, Transaction};
-use rows::EntryRow;
+use rows::{Charge, EntryRow};
 use osis_store::{R, W};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -246,25 +248,28 @@ pub(crate) struct Inner {
 }
 
 /// What was refused for room of a unit kept in a blind store (spec/sync-streams.md §4 Full, row `R/`): the
-/// bytes the least entry needs, and the latest expiry of one (`u64::MAX`: one has none).
+/// bytes the least entry needs, those the least on no side of a fork does (`u64::MAX`: none was; the sides give way to it), and the
+/// latest expiry of one (`u64::MAX`: one has none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Refused {
     need: u64,
+    shared: u64,
     expires: u64,
 }
 
 impl Inner {
-    /// S kept in a blind store refused an entry needing `need` bytes in `memory`'s part for room, expiring at
-    /// `expires`: S is full, durably, keeping the least need and the latest expiry refused
+    /// S kept in a blind store refused an entry needing `need` bytes in `memory`'s part for room, on no side of a fork
+    /// where `shared`, expiring at `expires`: S is full, durably, keeping the least needs and the latest expiry refused
     /// (`Store::room_grew`).
-    fn wait_room(&mut self, s: &Unit, memory: bool, need: u64, expires: Option<Time>) -> Result<()> {
+    fn wait_room(&mut self, s: &Unit, memory: bool, need: u64, shared: bool, expires: Option<Time>) -> Result<()> {
         let expires = expires.map_or(u64::MAX, |t| t.0);
         let was = self.room.get(&(*s, memory)).copied();
-        let r = was.map_or(Refused { need, expires }, |r| Refused { need: r.need.min(need), expires: r.expires.max(expires) });
+        let shared = if shared { need } else { u64::MAX };
+        let r = was.map_or(Refused { need, shared, expires }, |r| Refused { need: r.need.min(need), shared: r.shared.min(shared), expires: r.expires.max(expires) });
         if was == Some(r) {
             return Ok(());
         }
-        self.write(|t, _| Ok(t.put_local(&room_key(s, memory), &[r.need.to_be_bytes(), r.expires.to_be_bytes()].concat(), Shred::No)?))?;
+        self.write(|t, _| Ok(t.put_local(&room_key(s, memory), &[r.need, r.shared, r.expires].map(u64::to_be_bytes).concat(), Shred::No)?))?;
         self.room.insert((*s, memory), r);
         self.mem.stamps.wrote(&RoomNeed(s, memory), true);
         self.room_fx.want((*s, memory));
@@ -734,9 +739,9 @@ impl Store {
             Ok(x) => x,
             Err(c) => return Ok(c),
         };
-        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, own: e.own, elsewhere: false, class, expires, size: 0 };
+        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, own: e.own, elsewhere: false, charge: None, class, expires, size: 0 };
         // a held one keeps its size and record of being held elsewhere, and gains what this copy brings
-        let merged = |old: &EntryRow| EntryRow { size: old.size, elsewhere: old.elsewhere, stamp: row.stamp.clone().or_else(|| old.stamp.clone().filter(|_| old.wrap == row.wrap)), own: old.own || row.own, ..row.clone() };
+        let merged = |old: &EntryRow| EntryRow { size: old.size, elsewhere: old.elsewhere, charge: old.charge, stamp: row.stamp.clone().or_else(|| old.stamp.clone().filter(|_| old.wrap == row.wrap)), own: old.own || row.own, ..row.clone() };
         let memory = class == Class::Ephemeral;
         g.write_in(memory, |t, env| {
             if entries::tombstone(t, s, &b)?.is_some() {
@@ -777,7 +782,7 @@ impl Store {
     /// leaving a tombstone with `note` (what the entry was). Whether it was held.
     pub fn drop_entry(&mut self, s: &Unit, b: &BlobId, note: Vec<u8>) -> Result<bool> {
         let mut g = self.lock();
-        let tomb = Tombstone { at: g.now, deleted: false, note };
+        let tomb = Tombstone { at: g.now, deleted: false, charge: None, note };
         let memory = g.find(s, b)?.is_some_and(|(m, _)| m);
         g.write_in(memory, |t, env| entries::remove(t, env, s, b, Removal::Tomb(tomb)))
     }
@@ -815,8 +820,9 @@ impl Store {
     /// An entry pulled by a node keeping S in a blind store (spec/sync-store.md §6 Taking an entry), or of a
     /// key unit, with its bytes: a role entry, or one whose stamp its caller judged. Refused: S read, or not kept in a blind store and no role entry (14); an
     /// oversized (3) or malformed (2) blob; a relay-only one (14: relay-only rules); its prefix expiry passed
-    /// (7); its blob ID tombstoned (6); past S's caps (12) unless a role entry: S full (`wait_room`).
-    pub fn take(&mut self, s: &Unit, e: &Entry, bytes: Vec<u8>) -> Result<Code> {
+    /// (7); its blob ID tombstoned (6); past S's caps (12) unless a role entry: S full (`wait_room`). `says`: which side its
+    /// stamp is on.
+    pub fn take(&mut self, s: &Unit, e: &Entry, bytes: Vec<u8>, says: &dyn Sides) -> Result<Code> {
         let mut g = self.lock();
         // a key unit, and a wanted thing's: role entries alone, which any node holding the unit is served
         if !matches!(g.holding(s), Some(Holding::Kept)) && !(matches!(g.holding(s), Some(Holding::Wanted | Holding::Open)) && e.role()) {
@@ -828,7 +834,8 @@ impl Store {
             Err(c) => return Ok(c),
         };
         let size = bytes.len() as u64;
-        let row = EntryRow { wrap: e.wrap, stamp: e.stamp.clone(), own: false, elsewhere: false, class, expires, size: 0 };
+        let charge = e.stamp.as_ref().filter(|_| !e.role()).and_then(|st| says.signer(&st.by)).map(|by| Charge { by, at: g.now });
+        let row = EntryRow { wrap: e.wrap, stamp: e.stamp.clone(), own: false, elsewhere: false, charge, class, expires, size: 0 };
         let memory = class == Class::Ephemeral;
         let need = size + ENTRY_OVERHEAD;
         let code = g.write_in(memory, |t, env| {
@@ -838,14 +845,15 @@ impl Store {
             if entries::get(t, s, &b)?.is_some() {
                 return Ok(Code::OK);
             }
-            if !row.role() && !make_room(t, env, s, need)? {
+            if !row.role() && !make_room(t, env, s, need, charge.as_ref().map(|c| &c.by), says)? {
                 return Ok(Code::STORAGE_CAP);
             }
             entries::insert(t, env, s, &b, row, Some(bytes))?;
             Ok(Code::OK)
         })?;
         if code == Code::STORAGE_CAP {
-            g.wait_room(s, memory, need, expires)?;
+            let shared = charge.is_none_or(|c| sides::of(s, &c.by, says).is_none());
+            g.wait_room(s, memory, need, shared, expires)?;
         }
         Ok(code)
     }
@@ -861,7 +869,7 @@ impl Store {
             Some(Holding::Read | Holding::Open | Holding::Wanted) => return Ok(vec![Code::DECLINED; items.len()]),
             Some(Holding::Kept) => {}
         }
-        let tomb = Removal::Tomb(Tombstone { at: g.now, deleted: true, note: Vec::new() });
+        let tomb = Removal::Tomb(Tombstone { at: g.now, deleted: true, charge: None, note: Vec::new() });
         let mut out = Vec::with_capacity(items.len());
         for d in items {
             let held = g.find(s, &d.blob)?;
@@ -1028,11 +1036,11 @@ impl Store {
 
     /// The units full no longer: there is room again for the least entry refused, every entry refused expired, or S is no longer kept in a blind store (`room_fits`); each is fetched anew
     /// (`end_full`). O(the full keys whose reads moved since the last call: S's usage, the totals the caps count,
-    /// the caps, S's holding, the clock past a latest expiry).
-    pub fn room_grew(&mut self) -> Result<Vec<Unit>> {
+    /// the caps, S's holding, the sides of its signers, the clock past a latest expiry).
+    pub fn room_grew(&mut self, says: &dyn Sides) -> Result<Vec<Unit>> {
         let mut g = self.lock();
         let mut fx = std::mem::replace(&mut g.room_fx, Effects::new(ROOM_JUDGED));
-        let judged = judge_rooms(&mut g, &mut fx);
+        let judged = judge_rooms(&mut g, &mut fx, says);
         g.room_fx = fx;
         let ended = judged?;
         for s in &ended {
@@ -1143,8 +1151,7 @@ impl Store {
     // Time
 
     /// Time is `now`: entries past their expiry go (no tombstone, no event), tombstones and the
-    /// rows of deletes seen and stands end after `TOMBSTONE_LIFETIME`, deletion events leave the log, and the caps give way if the total
-    /// is past them. At most `PAGE` of each a call; whether anything acted.
+    /// rows of deletes seen and stands end after `TOMBSTONE_LIFETIME`, and deletion events leave the log. At most `PAGE` of each a call; whether anything acted.
     pub fn settle_at(&mut self, now: Time) -> Result<bool> {
         let mut g = self.lock();
         g.now = Time(g.now.0.max(now.0));
@@ -1186,13 +1193,17 @@ impl Store {
         acted |= g.write(|t, env| {
             let mut acted = entry_sweep(t, env)?;
             acted |= t.log_sweep(now.0)?;
-            let total = env.total(t)?;
-            if total > env.policy.total_bytes {
-                acted |= give_way(t, env, total - env.policy.total_bytes)?;
-            }
             Ok(acted)
         })?;
         Ok(acted)
+    }
+
+    /// The caps give way where the total is past them. Whether anything went.
+    pub fn settle_total(&mut self, says: &dyn Sides) -> Result<bool> {
+        self.lock().write(|t, env| {
+            let past = env.total(t)?.saturating_sub(env.policy.total_bytes);
+            if past > 0 { give_way(t, env, past, says) } else { Ok(false) }
+        })
     }
 
     /// When `settle_at` next has something to do.
@@ -1242,25 +1253,24 @@ fn drop_entries(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<
 }
 
 /// Room for `add` bytes of a new entry of S kept in a blind store in `t`'s part (spec/sync-store.md §5 Caps), whether there is:
-/// within S's own caps, else none; past the total, the unit using most gives way (its oldest
-/// entries, no tombstone) until it fits. A unit read takes nothing from the room. The caps
+/// within S's own caps, where the sides of a fork give way (`sides`), else none; past the total, the unit using most gives way (its
+/// oldest entries, no tombstone) until it fits. A unit read takes nothing from the room. The caps
 /// differ by part: S's entries and bytes (per thing) and the total of bytes durably, S's bytes and
 /// the memory total in memory.
-fn make_room(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, add: u64) -> Result<bool> {
+fn make_room(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, add: u64, by: Option<&Signer>, says: &dyn Sides) -> Result<bool> {
     if env.holding(s) != Some(Holding::Kept) {
         return Ok(true);
     }
-    let ((ce, cb), total_cap) = match t.is_memory() {
+    let (caps, total_cap) = match t.is_memory() {
         false => (env.caps_of(s), env.policy.total_bytes),
         true => ((u64::MAX, env.policy.memory_bytes), env.policy.memory_total),
     };
-    let u = entries::usage(t, s)?;
-    if u.entries.saturating_add(1) > ce || u.bytes.saturating_add(add) > cb {
+    if !entries::usage(t, s)?.fits(caps, add) && !sides::push(t, env, s, caps, add, by, says)? {
         return Ok(false);
     }
     let total = part_total(t, env)?.saturating_add(add);
     if total > total_cap {
-        give_way(t, env, total - total_cap)?;
+        give_way(t, env, total - total_cap, says)?;
         if part_total(t, env)?.saturating_add(add) > total_cap {
             return Ok(false);
         }
@@ -1282,9 +1292,9 @@ fn part_total(t: &mut Transaction<'_>, env: &mut Env<'_>) -> Result<u64> {
     Ok(n)
 }
 
-/// The units kept in a blind store using most in `t`'s part give way, oldest entries first (by the node
-/// log, or the memory log), until `need` bytes are freed or nothing gives. Whether anything went.
-fn give_way(t: &mut Transaction<'_>, env: &mut Env<'_>, need: u64) -> Result<bool> {
+/// The units kept in a blind store using most in `t`'s part give way, what is on the sides of a fork first (`sides::shrink`), then
+/// the oldest entries (by the node log, or the memory log), until `need` bytes are freed or nothing gives. Whether anything went.
+fn give_way(t: &mut Transaction<'_>, env: &mut Env<'_>, need: u64, says: &dyn Sides) -> Result<bool> {
     let goal = part_total(t, env)?.saturating_sub(need);
     let mut acted = false;
     let mut from: Vec<u8> = Vec::new();
@@ -1294,6 +1304,11 @@ fn give_way(t: &mut Transaction<'_>, env: &mut Env<'_>, need: u64) -> Result<boo
         };
         let s = rows::tail_sync(&k)?;
         from = [k.get(rows::BY_USE.len()..).unwrap_or_default(), &[0]].concat();
+        let past = part_total(t, env)?.saturating_sub(goal);
+        acted |= sides::shrink(t, env, &s, past, says)?;
+        if part_total(t, env)? <= goal {
+            break;
+        }
         let mut cursor: Option<Vec<u8>> = None;
         loop {
             let (page, more) = match t.is_memory() {
@@ -1352,7 +1367,7 @@ fn end_full(g: &mut Inner, s: &Unit) -> Result<()> {
 }
 
 /// Settles each due full key (`room_fits`); the units one of whose keys fits now.
-fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, bool), bool>) -> Result<BTreeSet<Unit>> {
+fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, bool), bool>, says: &dyn Sides) -> Result<BTreeSet<Unit>> {
     let mut ended = BTreeSet::new();
     for k in fx.due() {
         let Some(r) = g.room.get(&k).copied() else {
@@ -1364,7 +1379,7 @@ fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, bool), bool>) -> Result<BT
             if r.expires != u64::MAX && g.clock.reached(r.expires) {
                 return Ok(true);
             }
-            g.read_in(k.1, |t, env| room_fits(t, env, &k.0, r.need))
+            g.read_in(k.1, |t, env| room_fits(t, env, &k.0, r, says))
         };
         if let Some((_, true)) = fx.try_settle(&k, fits)? {
             ended.insert(k.0);
@@ -1377,8 +1392,8 @@ fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, bool), bool>) -> Result<BT
 /// while it is kept in a blind store: spec/sync-store.md §5 Caps), or have room for one more entry of `need` bytes,
 /// the least refused, as the take judges it (`make_room`). A total's room counts what give-way frees: the durable
 /// total less the bytes no give-way frees (read by its stamp, the count kept, not read by key); the memory total
-/// whole (every byte in memory gives way). Stamped reads only.
-fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, need: u64) -> Result<bool> {
+/// whole (every byte in memory gives way). The sides of a fork give way to an entry on none. Stamped reads only.
+fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, r: Refused, says: &dyn Sides) -> Result<bool> {
     env.mem.syncs.read(s);
     env.mem.stamps.read(&RoomNeed(s, t.is_memory()));
     env.mem.stamps.read(&CAPS);
@@ -1386,14 +1401,14 @@ fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, need: u64) ->
         return Ok(true);
     }
     let u = entries::usage(t, s)?;
-    let ((ce, cb), total) = match t.is_memory() {
+    let (caps, total) = match t.is_memory() {
         true => ((u64::MAX, env.policy.memory_bytes), env.policy.memory_total),
         false => {
             env.mem.stamps.read(&KEPT_FIXED);
             (env.caps_of(s), env.policy.total_bytes.saturating_sub(env.totals(t)?.fixed))
         }
     };
-    Ok(u.entries < ce && cb.saturating_sub(u.bytes) >= need && total >= need)
+    Ok(u.fits(caps, r.need) && total >= r.need || total >= r.shared && sides::shared(t, s, u, says)?.fits(caps, r.shared))
 }
 
 fn room_key(s: &Unit, memory: bool) -> Vec<u8> {
@@ -1417,9 +1432,9 @@ fn room_rows(t: &mut Transaction<'_>) -> Result<BTreeMap<(Unit, bool), Refused>>
         let (id, part) = k.split_first_chunk::<{ osis_blob::UNIT_LEN }>().ok_or_else(bad)?;
         let memory = part.first().ok_or_else(bad)? == &1;
         let mut r = R::new(&v);
-        let (need, expires) = (r.u64()?, r.u64()?);
+        let (need, shared, expires) = (r.u64()?, r.u64()?, r.u64()?);
         r.end()?;
-        out.insert((Unit::from_bytes(id).ok_or_else(bad)?, memory), Refused { need, expires });
+        out.insert((Unit::from_bytes(id).ok_or_else(bad)?, memory), Refused { need, shared, expires });
     }
     Ok(out)
 }

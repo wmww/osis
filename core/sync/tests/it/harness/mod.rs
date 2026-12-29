@@ -1763,3 +1763,8 @@ pub fn play(w: &mut World, steps: &[Step]) {
         }
     }
 }
+
+/// No fork: what is stamped is on no side.
+pub struct Alone;
+
+impl osis_sync::store::Sides for Alone {}

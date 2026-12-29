@@ -1070,7 +1070,7 @@ impl Streams {
                 Ok(Opening::Refused(lacks)) => left.add(ctx, Given { of: (s, b), wrap: e.wrap, stamp: e.stamp, bytes: bytes.to_vec(), lacks }),
                 Ok(o) => {
                     let kept = match o {
-                        Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec()).map(|c| c == Code::OK),
+                        Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec(), &*ctx.ground).map(|c| c == Code::OK),
                         _ => Ok(false),
                     };
                     // one the store does not keep is known here all the same: nothing waits for it
@@ -1090,7 +1090,7 @@ impl Streams {
             // until then its row stays, wanting it
             Some(Holding::Kept) if !self.roles_in(ctx, &s, &b) => {}
             Some(Holding::Kept) if !stamp.as_ref().is_some_and(|st| ctx.ground.stamp_taken(&s, &b, &e.wrap, st)) => self.refused(conn, s, b, Code::NO_STAMP),
-            Some(Holding::Kept) => match ctx.store.take(&s, &e, bytes.to_vec()) {
+            Some(Holding::Kept) => match ctx.store.take(&s, &e, bytes.to_vec(), &*ctx.ground) {
                 Ok(Code::STORAGE_CAP) => {
                     self.tell_full(conn, s, true);
                     self.unrow(ctx, s, b);
