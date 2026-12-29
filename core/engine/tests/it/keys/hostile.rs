@@ -292,11 +292,10 @@ fn seals_beside_a_grant_that_does_not_apply() {
     let lowered = w.made_by(0, |w| _ = w.nodes[0].engine.lower(&t, &Lowering { actor: one, new: Some(grant(Read)), retain: None }).unwrap());
     let grants = w.made_by(1, |w| w.grants(1, "t", "#2", Read));
     let at = CommitBlob::decode(&grants[0].bytes).unwrap().header.aspects.iter().position(|a| a.ak.as_str() == "keys.0").unwrap();
-    let two = shown(&mut w.nodes[2]);
     for before in [true, false] {
         let mut p = w.nodes[3].copy().unwrap();
         let pass = p.engine.open_pass();
-        let order: Vec<&Package> = if before { two.iter().chain(&grants).chain(&lowered).collect() } else { lowered.iter().chain(&two).chain(&grants).collect() };
+        let order: Vec<&Package> = if before { grants.iter().chain(&lowered).collect() } else { lowered.iter().chain(&grants).collect() };
         for (n, x) in order.iter().enumerate() {
             p.receive(x).unwrap();
             if before && n + lowered.len() + 1 == order.len() {
@@ -315,8 +314,6 @@ fn a_frozen_key_is_kept() {
     let mut w = shared(5, &[("#1", Admin), ("#2", Read), ("#3", Write)]);
     let t = w.is("t");
     let grants = w.made_by(0, |w| w.grants(0, "t", "#4", Read));
-    let four = shown(&mut w.nodes[4]);
-    w.hears(1, &four);
     w.hears(1, &grants);
     let revokes = w.made_by(1, |w| w.revokes(1, "t", "#2").unwrap());
     let key = *w.keys_at(1, "t").first().unwrap();
@@ -329,7 +326,6 @@ fn a_frozen_key_is_kept() {
     let c = w.writes(3, "t", "meanwhile").unwrap();
     assert!(!w.nodes[3].engine.package(&c).unwrap().unwrap().under.iter().any(|x| x.2 == key));
     w.hears(3, &grants);
-    w.hears(3, &four);
     assert!(w.nodes[3].engine.holds_commit(&revokes[0].id) && w.nodes[3].engine.frozen(&t).is_empty());
     assert!(w.keys_at(3, "t").contains(&key));
     w.nodes[3].engine.close_pass(pass).unwrap();

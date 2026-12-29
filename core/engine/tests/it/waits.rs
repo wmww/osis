@@ -14,16 +14,18 @@ const HOUR: u64 = 3_600_000;
 /// Node 0 made `x`, which node 1 reads and holds, and gave it an actor, which `minted` mints with.
 fn two() -> (Vec<Peer>, Tid) {
     let mut nodes = Nodes::new(2, 12).peers;
-    let who = [0, 1].map(|i| nodes[i].engine.tid());
+    let who = [0, 1].map(|i| nodes[i].engine.node_actor());
     let mut m = Mutation::new();
     let x = nodes[0].engine.new_thing(&mut m, who[0]);
     nodes[0].commit(m).unwrap();
     nodes[0].engine.grant(&x, who[1], &grant(osis_base::Role::Read)).unwrap();
     let f = nodes[0].engine.make_actor(&x).unwrap().0;
     nodes[1].engine.hold(Strong(x)).unwrap();
-    for p in on(&mut nodes[0], &x).into_iter().chain(on(&mut nodes[0], &f)) {
+    for p in on(&mut nodes[0], &x) {
         nodes[1].receive(&p).unwrap();
     }
+    let record = nodes[0].engine.core.actor(&f).unwrap().clone();
+    take(&mut nodes[1], &osis_commit::Record::Actor(record));
     nodes[1].engine.passes_in_flight(&BTreeSet::new()).unwrap();
     tick(&mut nodes, 1_000);
     (nodes, x)
@@ -85,7 +87,7 @@ fn a_commit_waits_while_an_entry_carries_it() {
     let write = made(&mut nodes[0], |m| _ = m.set(w, &REG, &s("text")).unwrap());
     for (let_go, again, opened) in [(false, false, false), (false, false, true), (true, false, false), (true, true, true)] {
         let p = &mut nodes[1].copy().unwrap();
-        assert!(matches!(p.engine.ingest(&write.bytes, Vec::new()).unwrap(), Ingested::Pending(_, Reason::MissingChain(_) | Reason::UnknownCreated(_))));
+        assert!(matches!(p.engine.ingest(&write.bytes, Vec::new()).unwrap(), Ingested::Pending(_, Reason::MissingGrant(_) | Reason::UnknownCreated(_))));
         if let_go {
             assert!(p.engine.release_entry(&write.id).unwrap());
             assert!(!p.engine.pends(&write.id) && !p.engine.entry_carried(&write.id));
@@ -269,7 +271,7 @@ fn what_the_clock_wakes_a_node_for() {
 #[test]
 fn an_undo_waits_for_what_it_may_restore() {
     let (mut nodes, x) = two();
-    let who = nodes[1].engine.tid();
+    let who = nodes[1].engine.node_actor();
     let keep = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
     let mut made_all = vec![made(&mut nodes[0], |m| _ = m.set(x, &ct::RETENTION, &ct::RetentionSetting { default: Some(keep), ..Default::default() }).unwrap())];
     nodes[0].engine.grant(&x, who, &grant(osis_base::Role::Write)).unwrap();

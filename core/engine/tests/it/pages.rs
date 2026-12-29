@@ -17,7 +17,7 @@ const SMALL: PageParams = PageParams { target: 1_000, cut: ChunkParams { min: 32
 /// A writer and a reader of its thing, and the thing, under small pages: bound first, they go last.
 fn two() -> (osis_crdt::TestPages, Vec<Peer>, Tid) {
     let mut nodes = Nodes::new(2, 11).peers;
-    let who = [0, 1].map(|i| nodes[i].engine.tid());
+    let who = [0, 1].map(|i| nodes[i].engine.node_actor());
     let mut m = osis_engine::Mutation::new();
     let t = nodes[0].engine.new_thing(&mut m, who[0]);
     nodes[0].commit(m).unwrap();
@@ -71,7 +71,7 @@ impl PageSink for Sink<'_> {
 
 /// A source that sorts by `x` among the others.
 fn source(x: u8) -> Source {
-    Source::session(Session { node: Tid::from_bytes([x; 24]), nonce: [x; osis_crdt::SESSION_NONCE_LEN] })
+    Source::session(Session { author: osis_base::ActorId::from_bytes([x; 32]), nonce: [x; osis_crdt::SESSION_NONCE_LEN] })
 }
 
 fn writer(ts: Ts, x: u8) -> Writer {
@@ -114,8 +114,8 @@ fn list(l: &[Link]) -> Vec<u8> {
 impl Forged {
     fn by(&self, p: &mut Peer, t: Tid) -> Package {
         use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, writer_ctx};
-        let (ts, author) = (Ts::make(p.engine.wall(), 0).unwrap(), p.engine.tid());
-        let nonce = *p.engine.get_typed(&t, &ct::CREATED).unwrap().unwrap().nonce();
+        let (ts, author) = (Ts::make(p.engine.wall(), 0).unwrap(), p.engine.node_actor());
+        let nonce = p.engine.get_typed(&t, &ct::CREATED).unwrap().unwrap().nonce;
         let memory = ak(self.aspect).ephemeral();
         let mut framing = Framing { dedup: osis_crypto::dedup_secret(&nonce), expiry: None, class: if memory { Class::Ephemeral } else { Class::Durable } };
         (self.framing)(&mut framing);

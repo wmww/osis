@@ -66,7 +66,7 @@ pub type Fell = osis_base::memo::Feed<Tid>;
 #[derive(Default)]
 struct Relayed {
     commits: Vec<Package>,
-    records: Vec<osis_base::CreationRecord>,
+    records: Vec<osis_commit::Record>,
 }
 
 /// What a node shows: the reads and errors by aspect, the listed history, the grants, and what
@@ -204,20 +204,19 @@ impl Played {
         b.iter().flat_map(|b| b.header.aspects.iter().map(|a| a.tid)).collect()
     }
 
-    fn actor(&self, a: &osis_base::Tid) -> String {
-        self.actors.iter().find(|x| x.1 == a).map_or_else(|| self.name(a), |x| x.0.clone())
+    fn actor(&self, a: &osis_base::ActorId) -> String {
+        let people = self.people.iter().map(|(w, t)| (format!("{w:?}"), t));
+        self.actors.iter().map(|(n, t)| (n.clone(), t)).chain(people).find(|x| x.1 == a).map_or_else(|| format!("{a:?}"), |x| x.0)
     }
 
     pub fn name(&self, t: &Tid) -> String {
-        let things = self.things.iter().map(|(n, t)| (n.clone(), t));
-        let people = self.people.iter().map(|(w, t)| (format!("{w:?}"), t));
-        things.chain(people).find(|x| x.1 == t).map_or_else(|| format!("{t:?}"), |x| x.0)
+        self.things.iter().find(|x| x.1 == t).map_or_else(|| format!("{t:?}"), |x| x.0.clone())
     }
 }
 
 /// Chooses the same taking of each fork at every node holding the same, one of `with`'s where there is one: a node's own side is of what it
 /// received first, so orders differ until the sides agree. A choice may show another fork, which is then the same at all.
-fn one_side(p: &mut Peer, with: Tid) {
+fn one_side(p: &mut Peer, with: osis_base::ActorId) {
     let mut was = None;
     loop {
         let forks = p.engine.forks_held();
@@ -347,7 +346,7 @@ impl<'a> Node<'a> {
                 n.fell = n.peer.engine.fell_feed();
                 n.peer.engine.grants(&h.things[THING]).get(&h.people[&A])?;
                 // what it reads by itself alone is no reader's to compare
-                let reads = |t: &Tid, who: Tid| n.peer.engine.grants(t).get(&who).is_some_and(|g| g.role >= Role::Read);
+                let reads = |t: &Tid, who: osis_base::ActorId| n.peer.engine.grants(t).get(&who).is_some_and(|g| g.role >= Role::Read);
                 if h.things.values().any(|t| *t != h.things[THING] && reads(t, h.people[&A]) && !reads(t, h.actors[THING])) {
                     return None;
                 }
@@ -432,7 +431,7 @@ impl<'a> Node<'a> {
                 n.source = live.commits.clone();
                 n.peer.clock.set(h.now);
                 n.give(&(0..n.source.len()).collect::<Vec<_>>());
-                n.peer.engine.learn_records(live.records.clone()).unwrap();
+                live.records.iter().for_each(|r| _ = crate::common::take(&mut n.peer, r));
                 order.clear();
             }
         }
@@ -512,7 +511,9 @@ impl<'a> Node<'a> {
         let waits: BTreeSet<CommitId> = e.pending().into_iter().map(|x| x.0).collect();
         let came = |c: &CommitId| waits.contains(c).then(|| self.of.made.iter().find(|x| x.pack.id == *c).unwrap().pack.clone());
         let commits = held.into_iter().filter_map(|(_, c)| came(&c).or_else(|| package(&mut self.peer, &c))).collect();
-        let records = self.of.things.values().filter_map(|t| self.peer.engine.core.ix.held.created(t).cloned()).collect();
+        let e = &mut self.peer.engine;
+        let all: Vec<_> = self.of.things.values().map(|t| osis_commit::RecordId::Thing(*t)).chain(e.actor_records()).collect();
+        let records = all.iter().filter_map(|r| e.record(r).unwrap()).collect();
         Relayed { commits, records }
     }
 
@@ -555,6 +556,9 @@ impl<'a> Node<'a> {
             Err(e) if self.of.garbled.contains(&pk.id) && e.class() == osis_base::ErrorClass::BadInput => {}
             r => r.unwrap_or_else(|e| panic!("commit {i} of the history is refused: {e}")),
         }
+        let id = pk.id;
+        // (one that waited comes in with the next step)
+        self.of.records_beside(&id).iter().for_each(|r| _ = crate::common::take(&mut self.peer, r));
     }
 
     /// Does what is due, takes the same side in a fork as every other node here, and drops what a
@@ -651,12 +655,14 @@ impl<'a> Node<'a> {
         // worked out anew
         e.sync_held_added(&mut None).unwrap();
         for t in self.of.things.values() {
-            for u in [osis_engine::sync::Unit::Thing(*t), osis_engine::sync::Unit::Kept(*t), osis_engine::sync::Unit::Keys(*t)] {
+            for u in [osis_engine::sync::Unit::Thing(*t), osis_engine::sync::Unit::Kept(*t)] {
                 e.sync_held(&u).unwrap();
                 e.scope(&u).unwrap();
             }
             e.sync_unit(t).unwrap();
-            e.syncs_keys(t);
+        }
+        for f in self.of.actors.values() {
+            assert_eq!(e.sync_held(&osis_engine::sync::Unit::Keys(*f)).unwrap().is_some(), e.syncs_keys(f));
         }
         e.wanted();
         e.check_closure();

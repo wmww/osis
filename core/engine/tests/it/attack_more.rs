@@ -2,11 +2,10 @@
 //! lowered roles, several nodes and actors, two friends. Each test says what should hold.
 
 use crate::attack::*;
-use crate::common::ear::{Pages, read_paged};
 use crate::common::world::World;
 use crate::common::*;
 use crate::links::shared_by;
-use osis_base::{Clock as _, CommitId, Role};
+use osis_base::{Clock as _, CommitId, Gives, Role};
 use osis_blob::ShareLink;
 use osis_crypto::ActingKeys;
 use osis_schema::Codec as _;
@@ -16,7 +15,7 @@ use Role::*;
 
 fn roles(w: &World, i: usize, on: &str, who: &[&str]) -> Vec<Option<Role>> {
     let t = w.is(on);
-    who.iter().map(|a| w.nodes[i].engine.core.role_now(&w.is(a), &t)).collect()
+    who.iter().map(|a| w.nodes[i].engine.core.role_now(&w.who(a), &t)).collect()
 }
 
 /// The roles a node reads, and the text.
@@ -38,16 +37,16 @@ fn kept_text(role: Role, leaves: bool) -> [Vec<Seen>; 2] {
     let (mut w, link) = shared_by(|s| s.role = role);
     w.follows(2, &link);
     let (t, l) = (w.is("t"), ShareLink::actor(&link.seed));
-    let p = if leaves {
+    let p: Box<dyn Shown> = if leaves {
         let mut by = w.nodes[2].copy().unwrap();
-        let c = by.engine.leave(&t, l.1.tid(), None).unwrap().commits[0];
-        by.engine.package(&c).unwrap().unwrap()
+        let c = by.engine.leave(&t, l.1.id(), None).unwrap().commits[0];
+        Box::new(by.engine.package(&c).unwrap().unwrap())
     } else {
         let mut m = Forger::of(&w, 2);
         m.secrets = vec![l.0];
-        m.records.insert(l.1.tid(), l.1.clone());
-        let by = m.first(l.1.tid(), Admin).unwrap();
-        m.whole(&by, now(&w)).0
+        m.actors.insert(l.1.id(), l.1.clone());
+        let by = m.first(l.1.id(), Admin).unwrap();
+        Box::new(m.whole(&by, now(&w)).0)
     };
     w.tick();
     w.joins(2, &link).unwrap();
@@ -62,7 +61,7 @@ fn kept_text(role: Role, leaves: bool) -> [Vec<Seen>; 2] {
     let state = |w: &mut World| (0..4).map(|i| (roles(w, i, "t", &["#2", "#3"]), w.reads(i, "t"))).collect::<Vec<_>>();
     let was = state(&mut w);
     assert_eq!(was[0].0, [Some(role); 2]);
-    show(&mut w, &[0, 1, 2, 3], &p);
+    show(&mut w, &[0, 1, 2, 3], &*p);
     w.tell();
     w.tell();
     [was, state(&mut w)]
@@ -101,7 +100,7 @@ fn lowered(to: Option<Role>) -> [Vec<(Seen, usize)>; 2] {
     w.writes(3, "T", "text").unwrap();
     w.tell();
     let mut m = Forger::of(&w, 1);
-    let first = m.first(w.is("Mallory"), Admin).unwrap();
+    let first = m.first(w.who("Mallory"), Admin).unwrap();
     let at = now(&w);
     let (p, second) = m.whole(&first, at);
     show(&mut w, &[0, 1, 3], &p);
@@ -109,7 +108,7 @@ fn lowered(to: Option<Role>) -> [Vec<(Seen, usize)>; 2] {
     w.tell();
     // (its node has not the new secret: the word is said by hand, by the new keys)
     let t = w.is("T");
-    let me = w.is("Mallory");
+    let me = w.who("Mallory");
     let gave: Vec<CommitId> = {
         let e = &w.nodes[0].engine;
         e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.author() == me && h.things().contains(&t))).collect()
@@ -119,7 +118,7 @@ fn lowered(to: Option<Role>) -> [Vec<(Seen, usize)>; 2] {
         let mut l = gave.clone();
         l.sort();
         cb.list = Some(l.into());
-        cb.role.as_mut().unwrap().against = vec![p.id];
+        cb.role.as_mut().unwrap().against = vec![p.id().into()];
     });
     show(&mut w, &[0, 1, 3], &word);
     assert!(w.nodes[0].engine.header(&word.id).is_some(), "control: the word is taken");
@@ -175,7 +174,7 @@ fn back_after_all(succeeds: bool, olga: bool) -> (Vec<Option<Role>>, Option<Stri
     w.writes(0, "T", "after the revoke").unwrap();
     w.tell();
     let mut m = Forger::of(&w, 1);
-    let me = m.first(w.is("Mallory"), Admin).unwrap();
+    let me = m.first(w.who("Mallory"), Admin).unwrap();
     let (p, _) = m.whole(&me, now(&w));
     if succeeds {
         show(&mut w, &[2, 0], &p);
@@ -278,10 +277,10 @@ fn a_reader_that_takes_the_actors_own_keys_moves_nobody() {
     w.grants(2, "T", "F", Write);
     w.tell();
     let mut m = Forger::of(&w, 3);
-    let f = m.records[&w.who("F")].keys().unwrap().clone();
+    let f = m.actors[&w.who("F")].keys.clone();
     let by = m.first(w.who("G"), Admin).unwrap();
     let at = now(&w);
-    let p = m.succession(&by, at, ct::Gives::Whole(f));
+    let p = m.succession(&by, at, Gives::Whole(f));
     show(&mut w, &[0, 2, 3, 4], &p);
     w.tell();
     for i in [0, 2, 4] {
@@ -310,12 +309,12 @@ fn a_rival_set_with_the_honest_admin_key_gives_nothing() {
     w.away = [1].into();
     w.tell();
     let f = w.who("F");
-    let honest = honest_sets(&mut w, 2, f).remove(0);
+    let honest = honest_sets(&mut w, 2, "F").remove(0);
     let mut m = Forger::of(&w, 1);
     let by = m.first(f, Admin).unwrap();
     let own = m.fresh();
     let at = now(&w);
-    let p = m.succession(&by, at, ct::Gives::Whole(osis_base::LevelKeys { admin: honest.admin.clone(), write: Some(own.key().clone()), read: None }));
+    let p = m.succession(&by, at, Gives::Whole(osis_base::LevelKeys { admin: honest.admin.clone(), write: Some(own.key().clone()), read: None }));
     show(&mut w, &[0, 2, 4], &p);
     w.tell();
     w.grants(2, "T", "#5", Read);
@@ -347,7 +346,7 @@ fn honest_keys_given_again_let_nobody_back_in() {
     let mut m = Forger::of(&w, 1);
     let f = w.who("F");
     let first = m.first(f, Admin).unwrap();
-    let lets_in = |w: &World, m: &mut Forger, by: &ActingKeys, who: &str| m.role(by, now(w), &[(w.is("T"), "roles.0", ct::Grants::from([(osis_base::Weak(w.is(who)), grant(Read))]).to_value())], |_| ());
+    let lets_in = |w: &World, m: &mut Forger, by: &ActingKeys, who: &str| m.role(by, now(w), &[(w.is("T"), "roles.0", ct::Grants::from([(w.who(who), grant(Read))]).to_value())], |_| ());
     let g = lets_in(&w, &mut m, &first, "#3");
     w.nodes[2].receive(&g).unwrap();
     assert_eq!(roles(&w, 2, "T", &["#3"]), [Some(Read)], "control");
@@ -359,20 +358,20 @@ fn honest_keys_given_again_let_nobody_back_in() {
     w.tell();
     let keys = |w: &World, i: usize, l: Role| -> std::collections::BTreeSet<osis_base::ActorKeyId> { w.nodes[i].engine.core.perm().keys(&f).actors().current(&f, l, false).iter().filter_map(|k| if l == Admin { k.admin } else { Some(k.write) }).collect() };
     let was = [Admin, Write].map(|l| keys(&w, 2, l));
-    let line = honest_sets(&mut w, 2, f);
+    let line = honest_sets(&mut w, 2, "F");
     assert_eq!(line.len(), 2, "control");
     let at = now(&w);
     let own = m.fresh().key().clone();
     let mine = ActingKeys::new(f, m.secrets.iter().filter(|s| s.id() == own.id()).cloned()).unwrap();
-    let set = |admin: &osis_base::ActorKey, write: &osis_base::ActorKey| ct::Gives::Whole(osis_base::LevelKeys { admin: admin.clone(), write: Some(write.clone()), read: None });
+    let set = |admin: &osis_base::ActorKey, write: &osis_base::ActorKey| Gives::Whole(osis_base::LevelKeys { admin: admin.clone(), write: Some(write.clone()), read: None });
     let made = [
-        m.succession(&first, at, ct::Gives::Lower { write: own.clone(), read: Some(line[0].admin.clone()) }),
-        m.succession(&first, at, ct::Gives::Whole(osis_base::LevelKeys { admin: own.clone(), write: None, read: Some(line[1].admin.clone()) })),
+        m.succession(&first, at, Gives::Lower { write: own.clone(), read: Some(line[0].admin.clone()) }),
+        m.succession(&first, at, Gives::Whole(osis_base::LevelKeys { admin: own.clone(), write: None, read: Some(line[1].admin.clone()) })),
         m.succession(&mine, at, set(&line[0].admin, line[0].at(Write))),
         m.succession(&mine, at, set(&line[1].admin, line[1].at(Write))),
     ];
     for p in &made {
-        w.nodes[2].receive(p).unwrap();
+        show(&mut w, &[2], p);
         assert_eq!([Admin, Write].map(|l| keys(&w, 2, l)), was);
     }
     w.tell();
@@ -391,17 +390,9 @@ fn honest_keys_given_again_let_nobody_back_in() {
     assert!(forks(&w, 5) > 0);
 }
 
-/// The whole sets of actor `f` that node `i` holds successions for, each after those it names.
-fn honest_sets(w: &mut World, i: usize, f: osis_base::Tid) -> Vec<osis_base::LevelKeys> {
-    let e = &mut w.nodes[i].engine;
-    let mut ids: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).unwrap().aspects.iter().any(|a| a.tid == f && a.ak.as_str() == "succession.0")).collect();
-    ids.sort_by_key(|c| e.header(c).unwrap().ts);
-    let one = |c: &CommitId| {
-        let p = e.package(c).unwrap().unwrap();
-        let b = osis_commit::CommitBlob::decode(&p.bytes).unwrap();
-        match ct::Succession::from_value(&read_paged(&b, 0, &Pages(p.blobs.into_iter().collect())).unwrap()).unwrap().gives() { Some(ct::Gives::Whole(k)) => k, _ => panic!() }
-    };
-    ids.iter().map(one).collect()
+/// The whole sets of actor `f` that node `i` holds successions for, oldest first.
+fn honest_sets(w: &mut World, i: usize, f: &str) -> Vec<osis_base::LevelKeys> {
+    w.successions(i, f).iter().map(|s| if let Gives::Whole(k) = &s.body.gives { k.clone() } else { panic!() }).collect()
 }
 
 /// What node 0 does for `n` successions of F by one with its first key: rivals; a line; rivals that all give one key, and as many
@@ -431,7 +422,7 @@ fn swamp(n: usize, how: usize) -> (std::time::Duration, std::time::Duration) {
                 by = next;
                 all.push(p);
             }
-            _ if i.is_multiple_of(2) => all.push(m.succession(&first, at - i, ct::Gives::Whole(osis_base::LevelKeys { admin: one.key().clone(), write: None, read: None }))),
+            _ if i.is_multiple_of(2) => all.push(m.succession(&first, at - i, Gives::Whole(osis_base::LevelKeys { admin: one.key().clone(), write: None, read: None }))),
             _ => {
                 let k = ActingKeys::new(f, [one.clone()]).unwrap();
                 all.push(m.whole(&k, at - i).0);
@@ -441,7 +432,7 @@ fn swamp(n: usize, how: usize) -> (std::time::Duration, std::time::Duration) {
     let mut spent = [0, 2].map(|i| {
         let t = std::time::Instant::now();
         for p in &all {
-            _ = w.nodes[i].receive(p);
+            p.to(&mut w.nodes[i]);
         }
         t.elapsed()
     });
@@ -507,7 +498,7 @@ fn swamp_by_a_reader(n: usize) -> (usize, [std::time::Duration; 3]) {
     let by = ActingKeys::new(g, [one.clone()]).unwrap();
     let at = now(&w);
     let all: Vec<_> = (0..n as u64).map(|i| match i % 2 {
-        0 => m.succession(&first, at + i, ct::Gives::Whole(osis_base::LevelKeys { admin: one.key().clone(), write: None, read: None })),
+        0 => m.succession(&first, at + i, Gives::Whole(osis_base::LevelKeys { admin: one.key().clone(), write: None, read: None })),
         _ => m.whole(&by, at + i).0,
     }).collect();
     let mut timed = |f: &mut dyn FnMut(&mut World)| {
@@ -515,10 +506,10 @@ fn swamp_by_a_reader(n: usize) -> (usize, [std::time::Duration; 3]) {
         f(&mut w);
         t.elapsed()
     };
-    let took = timed(&mut |w| all.iter().for_each(|p| _ = w.nodes[2].receive(p).unwrap()));
+    let took = timed(&mut |w| all.iter().for_each(|p| p.to(&mut w.nodes[2])));
     let text = timed(&mut |w| _ = w.writes(2, "T", "x").unwrap());
     let open = timed(&mut |w| w.nodes[2].restart(5).unwrap());
-    (all.iter().map(|p| p.bytes.len()).sum(), [took, text, open])
+    (all.iter().map(|p| osis_commit::Record::Succession(p.clone()).encode().len()).sum(), [took, text, open])
 }
 
 // Work without end by little: whoever only reads one thing of a node's holds it up for hours with a megabyte or two
@@ -555,9 +546,9 @@ fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_da
     w.writes(1, "T", "by Mallory in time").unwrap();
     w.tell();
     let mut m = Forger::of(&w, 1);
-    let first = m.first(w.is("Mallory"), Admin).unwrap();
+    let first = m.first(w.who("Mallory"), Admin).unwrap();
     let at = now(&w);
-    let (t, me) = (w.is("T"), w.is("Mallory"));
+    let (t, me) = (w.is("T"), w.who("Mallory"));
     let did: Vec<CommitId> = {
         let e = &w.nodes[0].engine;
         let mut l: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.author() == me && h.things().contains(&t))).collect();
@@ -572,7 +563,7 @@ fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_da
     let says = if other { g.clone().unwrap() } else { second.clone() };
     let word = m.role(&says, v, &[(t, "vouches.0", osis_base::Time(v).to_value())], |cb| {
         cb.list = Some(did.into());
-        cb.role.as_mut().unwrap().against = vec![p.id];
+        cb.role.as_mut().unwrap().against = vec![p.id().into()];
     });
     show(&mut w, &[0, 1, 3, 5], &word);
     w.tick();

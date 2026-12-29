@@ -2,8 +2,8 @@
 //! common, whose stamps and deletes a store takes, who wrote behind an actor.
 
 use crate::common::world::World;
-use osis_base::{Role, Tid};
-use osis_engine::sync::{By, role_in};
+use osis_base::{ActorId, Role};
+use osis_engine::sync::role_in;
 use std::collections::BTreeSet;
 
 /// An account `A` of nodes 0 and 1 with actor `F`, its thing `t` granted to node 2, and `d`, a diary it keeps to itself.
@@ -19,26 +19,26 @@ fn world() -> World {
     w
 }
 
-fn set(w: &World, who: &[&str]) -> BTreeSet<Tid> {
-    who.iter().map(|n| w.is(n)).collect()
+fn set(w: &World, who: &[&str]) -> BTreeSet<ActorId> {
+    who.iter().map(|n| w.who(n)).collect()
 }
 
-fn side(r: &osis_engine::sync::Roles) -> BTreeSet<Tid> {
-    r.keys().filter_map(|b| if let By::Tid(a) = b { Some(*a) } else { None }).filter(|a| !a.is_public()).collect()
+fn side(r: &osis_engine::sync::Roles) -> BTreeSet<ActorId> {
+    r.keys().map(|b| *b.actor()).filter(|a| !a.is_public()).collect()
 }
 
-// spec/sync-opens.md §2 Whom to show, §3 Sides: nodes of one account meet as their node roots and have all it leads to in common;
+// spec/sync-opens.md §2 Whom to show, §3 Sides: nodes of one account meet as their own actors and have all it leads to in common;
 // an outsider meets its actor alone, and has in common what grants both.
 #[test]
 fn whom_a_node_shows_and_what_two_have_in_common() {
     let w = world();
-    let meets = |i: usize, peer: &str| w.nodes[i].engine.meets_as(&w.is(peer));
+    let meets = |i: usize, peer: &str| w.nodes[i].engine.meets_as(&w.who(peer));
     assert_eq!(meets(0, "#1"), set(&w, &["#0"]));
     assert_eq!(meets(1, "#0"), set(&w, &["#1"]));
     assert_eq!(meets(0, "#2"), set(&w, &["F"]));
     assert_eq!(meets(1, "#2"), set(&w, &["F"]));
     assert_eq!(meets(2, "F"), set(&w, &["#2"]));
-    let common = |i: usize, own: &str, peer: &str| w.nodes[i].engine.common(&w.is(own), &w.is(peer));
+    let common = |i: usize, own: &str, peer: &str| w.nodes[i].engine.common(&w.who(own), &w.who(peer));
     let within = common(0, "#0", "#1");
     assert_eq!((side(&within.0), side(&within.1)), (set(&w, &["#0", "F"]), set(&w, &["#1", "F"])));
     let served = |i: usize, t: &str, to: &osis_engine::sync::Roles| role_in(to, &w.nodes[i].engine.served(&w.is(t)));
@@ -65,7 +65,7 @@ fn one_that_lost_its_role_is_met_by_those_of_then() {
     w.grants(0, "t", "#1", Role::Read);
     w.grants(0, "t", "#2", Role::Read);
     w.tell();
-    let meets = |w: &World, i: usize, peer: &str| w.nodes[i].engine.meets_as(&w.is(peer));
+    let meets = |w: &World, i: usize, peer: &str| w.nodes[i].engine.meets_as(&w.who(peer));
     assert_eq!(meets(&w, 2, "#1"), set(&w, &["#2"]));
     w.revokes(0, "t", "#1").unwrap();
     w.tell();
@@ -85,8 +85,8 @@ fn one_that_lost_its_role_is_met_by_those_of_then() {
 fn a_public_thing_is_served_to_a_stranger() {
     let mut w = world();
     let (d, f) = (w.is("d"), w.who("F"));
-    w.nodes[0].engine.grant(&d, Tid::PUBLIC, &crate::common::grant(Role::Read)).unwrap();
-    let stranger = Tid::from_bytes([7; 24]);
+    w.nodes[0].engine.grant(&d, ActorId::PUBLIC, &crate::common::grant(Role::Read)).unwrap();
+    let stranger = ActorId::from_bytes([7; 32]);
     let sides = w.nodes[0].engine.common(&f, &stranger);
     assert_eq!(side(&sides.0), set(&w, &["F"]));
     assert_eq!(role_in(&sides.1, &w.nodes[0].engine.served(&d)), Some(Role::Read));

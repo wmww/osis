@@ -3,7 +3,7 @@
 //! Every phase the engine counts is compared, the store's among them: a new one is held to it unasked.
 
 use crate::common::*;
-use osis_base::{Tid, CommitId, Role, Strong, Time, Value};
+use osis_base::{ActorId, Tid, CommitId, Role, Strong, Time, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
@@ -83,11 +83,11 @@ fn compare(what: &str, n: usize, ops: impl Fn(usize) -> Vec<(&'static str, Grows
 
 use Grows::*;
 
-/// A node that made a thing (an actor if `actor`), `writers` who write it, and last one who holds no role on
+/// A node that made a thing (with an actor if `actor`), `writers` who write it, and last one who holds no role on
 /// it; as `keep` says, its history is kept.
 fn sharing(writers: usize, actor: bool, keep: bool) -> (Vec<Peer>, Tid) {
     let mut nodes = Nodes::new(writers + 2, 5).peers;
-    let who: Vec<Tid> = nodes.iter().map(|p| p.engine.tid()).collect();
+    let who: Vec<ActorId> = nodes.iter().map(|p| p.engine.node_actor()).collect();
     let t = minted(&mut nodes[0], who[0], actor);
     if keep {
         let mut m = Mutation::new();
@@ -104,12 +104,12 @@ fn sharing(writers: usize, actor: bool, keep: bool) -> (Vec<Peer>, Tid) {
 }
 
 /// The actor of `a`.
-fn actor_of(p: &Peer, a: Tid) -> Tid {
+fn actor_of(p: &Peer, a: Tid) -> ActorId {
     *p.engine.actors_of(&a).first().unwrap()
 }
 
 /// A thing minted with `admin`, given an actor where `actor`.
-fn minted(p: &mut Peer, admin: Tid, actor: bool) -> Tid {
+fn minted(p: &mut Peer, admin: ActorId, actor: bool) -> Tid {
     let mut m = Mutation::new();
     let t = p.engine.new_thing(&mut m, admin);
     p.commit(m).unwrap();
@@ -141,15 +141,6 @@ fn tell(nodes: &mut [Peer]) {
         nodes.iter_mut().for_each(|p| p.engine.passes_in_flight(&BTreeSet::new()).unwrap());
     }
     nodes.iter().for_each(|p| p.clock.advance(1_000));
-}
-
-/// Node `p` is shown who `who` is, and does `f` with it before the pass that showed it ends.
-fn knowing<T>(p: &mut Peer, who: &[Package], f: impl FnOnce(&mut Peer) -> T) -> T {
-    let pass = p.engine.open_pass();
-    who.iter().for_each(|x| _ = p.receive(x).unwrap());
-    let r = f(p);
-    p.engine.close_pass(pass).unwrap();
-    r
 }
 
 fn op(p: &mut Peer, t: Tid, a: &Aspect<Value>, path: Vec<PathSeg>, op: Op) -> CommitId {
@@ -238,7 +229,7 @@ fn beside_a_long_history() {
             made.push(p.commit(m).unwrap().unwrap());
         }
         tell(&mut nodes[..2]);
-        let who = [1, 2].map(|i| nodes[i].engine.tid());
+        let who = [1, 2].map(|i| nodes[i].engine.node_actor());
         let (c, write) = measured(&mut nodes[1], |p| add(p, t, "new"));
         let pk = nodes[1].engine.package(&c).unwrap().unwrap();
         let p = &mut nodes[0];
@@ -270,7 +261,7 @@ fn beside_a_long_history() {
 fn a_first_sync_and_what_waits() {
     compare("a first sync", 40, |n| {
         let mut nodes = Nodes::new(3, 5).peers;
-        let who: Vec<Tid> = nodes.iter().map(|p| p.engine.tid()).collect();
+        let who: Vec<ActorId> = nodes.iter().map(|p| p.engine.node_actor()).collect();
         let t = minted(&mut nodes[0], who[0], false);
         let other = minted(&mut nodes[0], who[0], false);
         for on in [t, other] {
@@ -302,7 +293,7 @@ fn a_first_sync_and_what_waits() {
 fn beside_a_long_role_history() {
     compare("a long role history", 14, |n| {
         let (mut nodes, t) = sharing(1, true, false);
-        let (who, rec) = (nodes[2].engine.tid(), shown(&mut nodes[2]));
+        let (who, rec) = (nodes[2].engine.node_actor(), nodes[2].engine.identity().record().clone());
         knowing(&mut nodes[0], &rec, |p| drop(p.engine.grant(&t, who, &grant(Role::Read)).unwrap()));
         for i in 1..=n {
             nodes[0].clock.advance(1_000);
@@ -330,7 +321,7 @@ fn beside_a_long_role_history() {
 fn many_actors_on_one_thing() {
     compare("many actors", 8, |n| {
         let (mut nodes, t) = sharing(1, false, false);
-        let [me, who] = [0, 1].map(|i| nodes[i].engine.tid());
+        let [me, who] = [0, 1].map(|i| nodes[i].engine.node_actor());
         let p = &mut nodes[0];
         for _ in 0..n {
             let a = minted(p, me, true);
@@ -356,7 +347,7 @@ fn many_actors_on_one_thing() {
 fn an_account_of_many_things() {
     compare("an account", 10, |n| {
         let (mut nodes, a) = sharing(1, true, false);
-        let (who, rec) = (nodes[2].engine.tid(), shown(&mut nodes[2]));
+        let (who, rec) = (nodes[2].engine.node_actor(), nodes[2].engine.identity().record().clone());
         let p = &mut nodes[0];
         let f = actor_of(p, a);
         for i in 0..n {

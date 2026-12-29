@@ -12,7 +12,7 @@ use osis_schema::core_types as ct;
 /// A node and a thing of its own, its history kept.
 fn one() -> (Peer, Tid) {
     let mut p = Nodes::new(1, 6).peers.remove(0);
-    let me = p.engine.tid();
+    let me = p.engine.node_actor();
     let mut m = Mutation::new();
     let t = p.engine.new_thing(&mut m, me);
     let entry = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
@@ -140,7 +140,7 @@ fn a_map_edited_by_key_is_as_a_plain_one() {
 /// Two nodes that write a thing.
 fn two() -> (Vec<Peer>, Tid) {
     let mut nodes = Nodes::new(2, 6).peers;
-    let who = [0, 1].map(|i| nodes[i].engine.tid());
+    let who = [0, 1].map(|i| nodes[i].engine.node_actor());
     let mut m = Mutation::new();
     let t = nodes[0].engine.new_thing(&mut m, who[0]);
     nodes[0].commit(m).unwrap();
@@ -279,7 +279,7 @@ fn what_counts_as_a_reference() {
     let (mut p, t) = one();
     let x = {
         let mut m = Mutation::new();
-        let me = p.engine.tid();
+        let me = p.engine.node_actor();
         let x = p.engine.new_thing(&mut m, me);
         p.commit(m).unwrap();
         x
@@ -393,7 +393,7 @@ fn when_a_thing_last_changed() {
 #[test]
 fn strongs_to_what_is_not_held_are_named() {
     let mut nodes = Nodes::new(2, 9).peers;
-    let who = [0, 1].map(|i| nodes[i].engine.tid());
+    let who = [0, 1].map(|i| nodes[i].engine.node_actor());
     let mut m = Mutation::new();
     let [x, y, z] = [0; 3].map(|_| nodes[0].engine.new_thing(&mut m, who[0]));
     for of in [y, z] {
@@ -428,7 +428,7 @@ fn strongs_to_what_is_not_held_are_named() {
 #[test]
 fn a_chunk_lost_at_a_peer_is_written_again() {
     let mut nodes = Nodes::new(2, 10).peers;
-    let who = [0, 1].map(|i| nodes[i].engine.tid());
+    let who = [0, 1].map(|i| nodes[i].engine.node_actor());
     let blob = osis_schema::Aspect::<Value>::new("t:blob.0", &TEST);
     let bytes = |seed: u64| { let mut b = vec![0u8; 1 << 20]; SeededRng::from_u64(seed).fill_bytes(&mut b); b };
     for (role, ends) in [(osis_base::Role::Write, None), (osis_base::Role::Write, Some(3_600_000)), (osis_base::Role::Read, None)] {

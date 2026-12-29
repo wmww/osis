@@ -28,11 +28,11 @@ pub fn shared_by(spec: impl FnOnce(&mut LinkSpec)) -> (World, ShareLink) {
     w.writes(0, "t", "one").unwrap();
     let mut s = LinkSpec { target: w.is("t"), role: Write, until: None, peers: Vec::new(), single_use: false };
     spec(&mut s);
-    let home = w.who("H");
+    let home = w.is("H");
     let (link, keep, _) = w.nodes[0].engine.create_link(&home, &s).unwrap();
-    w.things.insert("L", ShareLink::actor(&link.seed).1.tid());
+    w.actors.insert("L", ShareLink::actor(&link.seed).1.id());
     [0, 1].into_iter().for_each(|i| w.has_link(i, &link));
-    w.did(0, Act::Role(w.is("t"), w.is("L"), Some(s.role)));
+    w.did(0, Act::Role(w.is("t"), w.who("L"), Some(s.role)));
     w.things.insert("the seed", keep);
     w.after(1_000);
     w.tell();
@@ -51,16 +51,17 @@ impl World {
     }
 
     fn unfollows(&mut self, i: usize, link: &ShareLink) {
-        self.nodes[i].engine.unfollow_link(&ShareLink::actor(&link.seed).1.tid()).unwrap();
+        self.nodes[i].engine.unfollow_link(&ShareLink::actor(&link.seed).1.id()).unwrap();
     }
 
     pub fn joins(&mut self, i: usize, link: &ShareLink) -> Result<(), Error> {
-        let me = self.nodes[i].engine.tid();
-        self.nodes[i].engine.redeem(link, me, link.single_use)?;
+        let e = &mut self.nodes[i].engine;
+        let (me, root) = (e.node_actor(), e.root());
+        e.redeem(link, root, link.single_use)?;
         self.unfollows(i, link);
         self.did(i, Act::Role(link.target, me, Some(Write)));
         if link.single_use {
-            self.did(i, Act::Role(link.target, ShareLink::actor(&link.seed).1.tid(), None));
+            self.did(i, Act::Role(link.target, ShareLink::actor(&link.seed).1.id(), None));
         }
         self.tick();
         Ok(())
@@ -68,22 +69,22 @@ impl World {
 
     /// Node `i` ends the link: `others`, by whom it was handed on, and each of nodes 2 and 3 whose join it has not heard go with it.
     fn ends(&mut self, i: usize, others: &[&str]) {
-        let (l, t) = (self.is("L"), self.is("t"));
+        let (l, t) = (self.who("L"), self.is("t"));
         self.nodes[i].engine.end_link(&l).unwrap();
-        let late = ["#2", "#3"].into_iter().map(|n| self.is(n)).filter(|a| !self.ear.knows(i, &t, a));
-        let gone = late.chain(others.iter().map(|n| self.is(n))).chain([l]).collect();
+        let late = ["#2", "#3"].into_iter().map(|n| self.who(n)).filter(|a| !self.ear.knows(i, &t, a));
+        let gone = late.chain(others.iter().map(|n| self.who(n))).chain([l]).collect();
         self.did(i, Act::End(t, gone));
         self.tick();
     }
 
     /// Node `who`'s role on the target as node `i` reads it.
     pub fn joined(&self, i: usize, who: usize) -> Option<Role> {
-        self.nodes[i].engine.core.role_now(&self.nodes[who].engine.tid(), &self.is("t"))
+        self.nodes[i].engine.core.role_now(&self.nodes[who].engine.node_actor(), &self.is("t"))
     }
 
     /// Whether node `i` is to end the link once a pass of the target has ended.
     fn due(&mut self, i: usize) -> bool {
-        let (l, t) = (self.is("L"), self.is("t"));
+        let (l, t) = (self.who("L"), self.is("t"));
         let e = &mut self.nodes[i].engine;
         assert_ne!(e.link_end_due(&l).unwrap(), Some(true), "before a pass");
         let p = e.begin_pass();
@@ -163,7 +164,7 @@ fn a_join_outlives_its_link_and_its_granters_keys() {
     w.follows(3, &link);
     w.joins(2, &link).unwrap();
     w.tell();
-    let l = w.is("L");
+    let l = w.who("L");
     assert_eq!(w.nodes[1].engine.link_end_due(&l).unwrap(), None, "not before it ended");
     // node 3's clock stands still
     (0..3).for_each(|i| w.nodes[i].clock.advance(6 * HOUR));
@@ -195,12 +196,12 @@ fn a_link_handed_on_ends_whole() {
     let (mut w, link) = shared_by(|_| ());
     w.follows(2, &link);
     let (second, record) = handed_on(&link);
-    let (l, l2, t) = (w.is("L"), record.tid(), w.is("t"));
-    w.things.insert("L2", l2);
+    let (l, l2, t) = (w.who("L"), record.id(), w.is("t"));
+    w.actors.insert("L2", l2);
     let g = osis_schema::core_types::Grant { may_grant: true, ..grant(Write) };
     let e = &mut w.nodes[2].engine;
     let pass = e.open_pass();
-    e.learn_records(vec![record]).unwrap();
+    e.learn_records(vec![osis_commit::Record::Actor(record)]).unwrap();
     e.grant_as(l, t, l2, &g).unwrap();
     e.close_pass(pass).unwrap();
     w.did(2, Act::Role(t, l2, Some(Write)));
@@ -245,12 +246,12 @@ fn a_link_handed_on_and_ended_by_two() {
     w.follows(2, &link);
     w.follows(3, &link);
     let (second, record) = handed_on(&link);
-    let (l, l2, t) = (w.is("L"), record.tid(), w.is("t"));
-    w.things.insert("L2", l2);
+    let (l, l2, t) = (w.who("L"), record.id(), w.is("t"));
+    w.actors.insert("L2", l2);
     let handed = w.made_by(2, |w| {
         let e = &mut w.nodes[2].engine;
         let pass = e.open_pass();
-        e.learn_records(vec![record]).unwrap();
+        e.learn_records(vec![osis_commit::Record::Actor(record)]).unwrap();
         e.grant_as(l, t, l2, &osis_schema::core_types::Grant { may_grant: true, ..grant(Write) }).unwrap();
         e.close_pass(pass).unwrap();
         w.did(2, Act::Role(t, l2, Some(Write)));
@@ -258,14 +259,13 @@ fn a_link_handed_on_and_ended_by_two() {
     });
     w.tick();
     // node 0 hears of the first join and of what it was handed on to, node 1 of the second join alone
-    let unit = on(&mut w.nodes[2], &l2);
     w.joins(2, &link).unwrap();
     w.joins(3, &link).unwrap();
     w.away = [1, 3].into();
     w.sync(0);
     w.away = [0, 2].into();
     w.sync(1);
-    assert!(!handed.is_empty() && !unit.is_empty() || w.nodes[0].engine.grantable(&l2));
+    assert!(!handed.is_empty() && w.nodes[0].engine.grantable(&l2));
     w.away.clear();
     w.ends(0, &["L2"]);
     w.ends(1, &[]);
@@ -294,7 +294,7 @@ fn a_link_ended_by_one_without_its_seed() {
     w.follows(3, &link);
     assert!(w.nodes[2].engine.held_links().unwrap().is_empty());
     let late = w.made_by(3, |w| w.joins(3, &link).unwrap());
-    let (l, t) = (w.is("L"), w.is("t"));
+    let (l, t) = (w.who("L"), w.is("t"));
     w.nodes[2].engine.lower(&t, &osis_engine::flows::Lowering { actor: l, new: None, retain: None }).unwrap();
     let gone = [l, w.who("#3")].into();
     w.did(2, Act::End(t, gone));
@@ -345,7 +345,7 @@ fn a_join_stands_once_its_seals_went() {
 }
 
 /// Another link of the same target, of a seed whoever held `link` made up, and its actor's record.
-fn handed_on(link: &ShareLink) -> (ShareLink, osis_base::CreationRecord) {
+fn handed_on(link: &ShareLink) -> (ShareLink, osis_base::ActorRecord) {
     let seed = osis_crypto::Secret32::from_bytes([8; 32]);
     (ShareLink { seed: seed.clone(), ..link.clone() }, ShareLink::actor(&seed).1)
 }

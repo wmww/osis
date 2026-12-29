@@ -30,7 +30,7 @@ mod signals;
 mod vouches;
 
 use crate::common::*;
-use osis_base::{Ak, CommitId, PurgeBy, Role, Strong, Tid, Time, Value};
+use osis_base::{ActorId, Ak, CommitId, PurgeBy, Role, Strong, Tid, Time, Value};
 use osis_commit::PurgeItem;
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::flows::Lowering;
@@ -124,8 +124,6 @@ enum What {
     Write(Vec<Part>),
     /// The thing named holds a new one, so named, by a strong.
     Mint(Mint),
-    /// The thing's actor is closed.
-    Unmake,
     /// Writes a strong to the thing so named, or removes it; when that write ends, ms after it.
     Strong(String, bool, Option<u64>),
     /// A role, ending so many ms after, with or without may-grant.
@@ -428,11 +426,6 @@ impl Who {
         vec![self.mints(t).its_writers_alone(), on(self.grants(THING, Role::Read)), on(self.grants(B, Role::Write)), on(self.grants(C, Role::Write))]
     }
 
-    /// Closes the actor of thing `t`.
-    pub fn unmakes(self, t: &str) -> Step {
-        self.step(What::Unmake).on(t)
-    }
-
     /// Holds `t` by a strong from `THING` (`on`: from another).
     pub fn holds(self, t: &str) -> Step {
         self.step(What::Strong(t.into(), true, None))
@@ -698,6 +691,8 @@ impl Step {
 #[derive(Clone)]
 struct Made {
     pack: Package,
+    /// What came to be held of actors beside it.
+    records: Vec<osis_commit::Record>,
     by: Who,
     at: Time,
 }
@@ -727,8 +722,8 @@ pub struct Played {
     made: Vec<Made>,
     things: BTreeMap<String, Tid>,
     /// The actor of each thing that has one.
-    actors: BTreeMap<String, Tid>,
-    people: BTreeMap<Who, Tid>,
+    actors: BTreeMap<String, ActorId>,
+    people: BTreeMap<Who, ActorId>,
     values: BTreeMap<String, Named>,
     /// The commits undoing another: what one writes back is a write of its own.
     undos: BTreeSet<CommitId>,
@@ -746,11 +741,16 @@ pub struct Played {
 }
 
 impl Played {
-    fn grantee(&self, h: &Grantee) -> Tid {
+    fn grantee(&self, h: &Grantee) -> ActorId {
         match h {
             Grantee::Writer(w) => self.people[w],
             Grantee::Thing(t) => self.actors[t],
         }
+    }
+
+    /// What its writer came to hold of actors beside commit `c`.
+    fn records_beside(&self, c: &CommitId) -> &[osis_commit::Record] {
+        self.made.iter().find(|x| x.pack.id == *c).map_or(&[], |x| &x.records)
     }
 
     /// How many of its commits write aspect `a`, and who made each.
@@ -768,11 +768,11 @@ impl Played {
 struct Stage {
     lp: Nodes,
     /// The thing and its actor.
-    thing: [Tid; 2],
+    thing: (Tid, ActorId),
 }
 
 /// The writers' nodes with the thing, and its actor, once made.
-type Staged = Option<(Nodes, [Tid; 2])>;
+type Staged = Option<(Nodes, (Tid, ActorId))>;
 
 thread_local! {
     static STAGE: std::cell::RefCell<std::mem::ManuallyDrop<Staged>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
@@ -788,9 +788,9 @@ fn stage() -> (Stage, Peer) {
     (Stage { lp, thing }, reader)
 }
 
-fn staged() -> (Nodes, [Tid; 2]) {
+fn staged() -> (Nodes, (Tid, ActorId)) {
     let mut lp = Nodes::with(4, 1, small_leaves());
-    let people: Vec<Tid> = lp.peers.iter().map(|p| p.engine.tid()).collect();
+    let people: Vec<ActorId> = lp.peers.iter().map(|p| p.engine.node_actor()).collect();
     let a = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
     let t = a.new_thing(&mut m, people[0]);
@@ -800,14 +800,16 @@ fn staged() -> (Nodes, [Tid; 2]) {
     }
     let (f, _) = a.make_actor(&t).unwrap();
     let link = a.locator(&t, Vec::new()).unwrap();
-    let before: Vec<Package> = [f, t].iter().flat_map(|t| on(&mut lp.peers[0], t)).collect();
+    let record = osis_commit::Record::Actor(a.core.actor(&f).unwrap().clone());
+    let before = on(&mut lp.peers[0], &t);
     for p in &mut lp.peers[1..] {
         p.engine.hold(Strong(t)).unwrap();
-        let n = p.engine.tid();
+        let n = p.engine.root();
         p.engine.follow_locator(&link, n).unwrap();
         for pack in &before {
             p.receive(pack).unwrap();
         }
+        take(p, &record);
         assert!(p.engine.closure_holds(&t), "everyone holds the thing");
     }
     for p in &mut lp.peers {
@@ -815,7 +817,7 @@ fn staged() -> (Nodes, [Tid; 2]) {
         p.engine.passes_in_flight(&BTreeSet::new()).unwrap();
     }
     lp.advance(1_000);
-    (lp, [t, f])
+    (lp, (t, f))
 }
 
 /// Plays a history; a step refused or writing nothing fails the test.
@@ -830,16 +832,18 @@ pub fn play_allowing(steps: &[Step]) -> Played {
     let (Stage { lp, thing }, reader) = stage();
     // what `check` looks through at `A`'s node
     node::record(&lp.peers[0]);
-    let people = [A, B, C].into_iter().zip(&lp.peers).map(|(w, p)| (w, p.engine.tid())).collect();
+    let people = [A, B, C].into_iter().zip(&lp.peers).map(|(w, p)| (w, p.engine.node_actor())).collect();
     let seen = lp.peers.iter().flat_map(|p| p.engine.commit_ids()).collect();
     let mut run = Run {
         seen,
+        seen_records: lp.peers.iter().flat_map(|p| p.engine.actor_records()).collect(),
+        records: vec![Vec::new(); lp.peers.len()],
         given: vec![BTreeSet::new(); lp.peers.len()],
         fell: lp.peers.iter().map(|p| p.engine.fell_feed()).collect(),
         apart: BTreeSet::new(),
         forged: BTreeMap::new(),
         lp,
-        p: Played { made: Vec::new(), things: [(THING.to_string(), thing[0])].into(), actors: [(THING.to_string(), thing[1])].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), revoke: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
+        p: Played { made: Vec::new(), things: [(THING.to_string(), thing.0)].into(), actors: [(THING.to_string(), thing.1)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), revoke: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
     };
     for (i, x) in steps.iter().enumerate() {
         // a step on a write that was refused is refused with it
@@ -870,6 +874,9 @@ struct Run {
     p: Played,
     /// Every commit noted, or held before the history.
     seen: BTreeSet<CommitId>,
+    /// The same of actors' records, and those no commit was made beside yet.
+    seen_records: BTreeSet<osis_commit::RecordId>,
+    records: Vec<Vec<osis_commit::Record>>,
     /// The commits of `Played::made` each writer was given, by index.
     given: Vec<BTreeSet<usize>>,
     /// What each writer follows of what fell (`node::missing`).
@@ -889,7 +896,7 @@ impl Run {
         let now = e.wall();
         Ok(match &x.what {
             What::Mint(Mint { name, admin, actor }) => {
-                let rec = e.thing_record(admin.as_ref().map_or(e.tid(), |a| self.p.actors[a]), None);
+                let rec = e.thing_record(admin.as_ref().map_or(e.node_actor(), |a| self.p.actors[a]), None);
                 let made = rec.tid();
                 // held first: whoever may write there need not be whom it is made as
                 let mut m = Mutation::new();
@@ -998,7 +1005,6 @@ impl Run {
                 !done.is_empty()
             }
             What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.grantee(who), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
-            What::Unmake => !e.close_actor(&self.p.actors[&x.on])?.commits.is_empty(),
             What::Keep(entry) => {
                 let mut m = Mutation::new();
                 m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), history_holds_targets: x.holds_targets, ..Default::default() })?;
@@ -1175,10 +1181,13 @@ impl Run {
                 let p = &mut self.lp.peers[i];
                 let mut new: Vec<_> = node::held(p).into_iter().filter(|c| self.seen.insert(*c)).map(|c| (p.engine.header(&c).unwrap().ts, c)).collect();
                 new.sort();
+                for r in p.engine.actor_records().into_iter().filter(|r| self.seen_records.insert(*r)) {
+                    self.records[i].extend(p.engine.record(&r).unwrap());
+                }
                 for (_, c) in new {
                     let h = p.engine.header(&c).unwrap();
                     // what a node writes to itself alone reaches no one
-                    if h.aspects.iter().all(|a| a.tid == self.p.people[&who] && !ct::is_role_aspect(a.ak.as_str())) {
+                    if h.aspects.iter().all(|a| a.tid == p.engine.root() && !ct::is_role_aspect(a.ak.as_str())) {
                         continue;
                     }
                     self.given[i].insert(self.p.made.len());
@@ -1186,7 +1195,7 @@ impl Run {
                     if let Some(sent) = self.forged.get(&c) {
                         pack.bytes.clone_from(sent);
                     }
-                    self.p.made.push(Made { pack, by: who, at: p.engine.wall() });
+                    self.p.made.push(Made { pack, records: std::mem::take(&mut self.records[i]), by: who, at: p.engine.wall() });
                 }
             }
             let mut moved = false;
@@ -1194,6 +1203,7 @@ impl Run {
                 for (n, x) in self.p.made.iter().enumerate().filter(|(_, x)| !self.apart.contains(&x.by)) {
                     if self.given[i].insert(n) {
                         node::take(&mut self.lp.peers[i], &x.pack).unwrap();
+                        x.records.iter().for_each(|r| _ = take(&mut self.lp.peers[i], r));
                         moved = true;
                     }
                 }

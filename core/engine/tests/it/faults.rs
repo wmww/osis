@@ -5,6 +5,7 @@
 
 use crate::common::*;
 use osis_base::{Tid, CommitId, Role, Strong, Value};
+use osis_commit::Record;
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::engine::Step;
 use osis_engine::flows::Lowering;
@@ -39,12 +40,34 @@ struct Sweep {
     m: Tid,
     y: Tid,
     /// The actors of `m` and `y`.
-    actors: [Tid; 2],
-    /// What each commit of 0, 1 and 2 was when made, oldest first.
-    made: Vec<Package>,
+    actors: [osis_base::ActorId; 2],
+    /// What each commit of 0, 1 and 2 was when made, and the records of actors, oldest first.
+    made: Vec<Sent>,
     how: How,
     /// The kinds of step met.
     kinds: BTreeSet<Step>,
+}
+
+/// What one node gives another.
+#[derive(Clone)]
+enum Sent {
+    Commit(Package),
+    Record(Record),
+}
+
+impl Sent {
+    fn held(&self, p: &Peer) -> bool {
+        match self {
+            Sent::Commit(x) => p.engine.holds_commit(&x.id) || p.engine.pends(&x.id),
+            Sent::Record(r) => p.engine.actor_records().contains(&r.id()),
+        }
+    }
+    fn is(&self, p: &mut Peer) -> Result<()> {
+        match self {
+            Sent::Commit(x) => p.receive(x).map(drop),
+            Sent::Record(r) => try_take(p, r).map(drop).and_then(|()| p.reexamine()),
+        }
+    }
 }
 
 /// What fails.
@@ -77,7 +100,7 @@ fn seen(p: &mut Peer, things: &[Tid]) -> Vec<String> {
 
 /// Does what is due: what the clock turned, a pass ended, what a lost role gave dropped, and what is
 /// missing fetched from those who have `made`.
-fn rest(p: &mut Peer, made: &[Package]) {
+fn rest(p: &mut Peer, made: &[Sent]) {
     p.tick().unwrap();
     fetch(p, made).unwrap();
     p.engine.passes_in_flight(&BTreeSet::new()).unwrap();
@@ -91,9 +114,10 @@ fn rest(p: &mut Peer, made: &[Package]) {
 
 /// The parts missing of commits held, from those who have `made`: whole, so grant parts nothing here rests on come
 /// too, and leave once their pass ends.
-fn fetch(p: &mut Peer, made: &[Package]) -> Result<()> {
+fn fetch(p: &mut Peer, made: &[Sent]) -> Result<()> {
     let missing = p.engine.commit_parts_missing();
-    for pk in made.iter().filter(|x| missing.get(&x.id).is_some_and(|m| !m.is_empty())) {
+    let commits = made.iter().filter_map(|x| if let Sent::Commit(x) = x { Some(x) } else { None });
+    for pk in commits.filter(|x| missing.get(&x.id).is_some_and(|m| !m.is_empty())) {
         p.receive(pk)?;
     }
     Ok(())
@@ -102,7 +126,7 @@ fn fetch(p: &mut Peer, made: &[Package]) -> Result<()> {
 impl Sweep {
     fn new() -> Sweep {
         let mut nodes = Nodes::new(4, 3).peers;
-        let who: Vec<Tid> = nodes.iter().map(|p| p.engine.tid()).collect();
+        let who: Vec<osis_base::ActorId> = nodes.iter().map(|p| p.engine.node_actor()).collect();
         let e = &mut nodes[0].engine;
         let [m, t, x, y] = [true, false, false, true].map(|actor| {
             let mut b = Mutation::new();
@@ -146,15 +170,18 @@ impl Sweep {
     }
 
     /// Notes what the nodes wrote on the things.
-    fn note(&mut self) -> Vec<Package> {
-        let [f, g] = self.actors;
-        let things = [self.t, self.x, self.m, self.y, f, g];
+    fn note(&mut self) -> Vec<Sent> {
+        let things = [self.t, self.x, self.m, self.y];
         let mut new = Vec::new();
         for p in &mut self.nodes {
-            let ids: Vec<CommitId> = p.engine.commit_ids().into_iter().filter(|c| !self.made.iter().chain(&new).any(|x: &Package| x.id == *c)).collect();
+            let known: BTreeSet<_> = self.made.iter().chain(&new).filter_map(|x| if let Sent::Record(r) = x { Some(r.id()) } else { None }).collect();
+            for r in p.engine.actor_records().into_iter().filter(|r| !known.contains(r)) {
+                new.push(Sent::Record(p.engine.record(&r).unwrap().unwrap()));
+            }
+            let ids: Vec<CommitId> = p.engine.commit_ids().into_iter().filter(|c| !self.made.iter().chain(&new).any(|x: &Sent| matches!(x, Sent::Commit(x) if x.id == *c))).collect();
             let mut ids: Vec<_> = ids.into_iter().map(|c| (p.engine.header(&c).unwrap(), c)).filter(|(h, _)| h.aspects.iter().any(|a| things.contains(&a.tid))).collect();
             ids.sort_by_key(|(h, c)| (h.ts, *c));
-            new.extend(ids.iter().map(|(_, c)| p.engine.package(c).unwrap().unwrap()));
+            new.extend(ids.iter().map(|(_, c)| Sent::Commit(p.engine.package(c).unwrap().unwrap())));
         }
         self.made.extend(new.iter().cloned());
         new
@@ -166,8 +193,8 @@ impl Sweep {
             self.note();
             for p in &mut self.nodes {
                 let pass = p.engine.open_pass();
-                for pk in self.made.iter().filter(|x| !p.engine.commit_ids().contains(&x.id)).collect::<Vec<_>>() {
-                    p.receive(pk).unwrap();
+                for x in self.made.iter().filter(|x| !x.held(p)).collect::<Vec<_>>() {
+                    x.is(p).unwrap();
                 }
                 p.engine.close_pass(pass).unwrap();
                 rest(p, &self.made);
@@ -288,8 +315,8 @@ impl Sweep {
         op(here).unwrap();
     }
 
-    fn take(&mut self, name: &str, at: usize, pk: &Package) {
-        self.op(name, at, true, |p| p.receive(pk).map(drop));
+    fn take(&mut self, name: &str, at: usize, x: &Sent) {
+        self.op(name, at, true, |p| x.is(p));
     }
 }
 
@@ -331,13 +358,13 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     let mut w = Sweep::new();
     let of = |p: Part| if p == part { how } else { How::Nothing };
     let (t, x, m) = (w.t, w.x, w.m);
-    let who: Vec<Tid> = w.nodes.iter().map(|p| p.engine.tid()).collect();
+    let who: Vec<osis_base::ActorId> = w.nodes.iter().map(|p| p.engine.node_actor()).collect();
     let secret = set(&mut w.nodes[0], t, &KEPT, "secret").unwrap().unwrap();
     for v in ["old", "mistake"] {
         set(&mut w.nodes[0], t, &GONE2, v).unwrap();
         w.advance(1_000);
     }
-    let mistake = w.note().pop().unwrap().id;
+    let Some(Sent::Commit(Package { id: mistake, .. })) = w.note().pop() else { unreachable!() };
     w.tell();
     w.nodes[1].engine.snapshot(&t, &KEPT.name()).unwrap().unwrap();
     w.tell();
@@ -415,7 +442,7 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     for pk in &w.note() {
         w.take("a write", 1, pk);
     }
-    let lower = |on: Tid, a: Tid| move |p: &mut Peer| p.engine.lower(&on, &Lowering { actor: a, new: None, retain: None }).map(drop);
+    let lower = |on: Tid, a: osis_base::ActorId| move |p: &mut Peer| p.engine.lower(&on, &Lowering { actor: a, new: None, retain: None }).map(drop);
     w.op("a revoke from a thing", 0, false, lower(t, who[2]));
     for pk in &w.note() {
         w.take("the revoke at a witness", 1, pk);
@@ -442,9 +469,9 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     assert_eq!(w.nodes[2].engine.keys_stand(&m).1, 0, "nothing opens");
     // node 3 follows the actor's log, and seals to its new key when its pass ends
     let made = w.made.clone();
-    for pk in &new {
+    for x in &new {
         w.op("a log followed", 3, true, |p| {
-            p.receive(pk)?;
+            x.is(p)?;
             fetch(p, &made)?;
             p.engine.passes_in_flight(&BTreeSet::new())
         });
@@ -524,7 +551,7 @@ sweeps! {
 #[test]
 fn staged_commits_land_whole_and_are_told_only_then() {
     let mut p = Nodes::new(1, 4).peers.remove(0);
-    let me = p.engine.tid();
+    let me = p.engine.root();
     set(&mut p, me, &REG, "before").unwrap();
     let writes = |p: &Peer| p.backend.faults().writes();
     for (fails, closed) in [(false, false), (true, false), (true, true)] {
@@ -556,7 +583,7 @@ fn staged_commits_land_whole_and_are_told_only_then() {
 fn a_flipped_bit_never_reads_as_something_else() {
     use osis_store::{Backend, MemoryBackend, RootStorage, WriteBatch};
     let mut w = Nodes::new(1, 4).peers.remove(0);
-    let me = w.engine.tid();
+    let me = w.engine.root();
     set(&mut w, me, &REG, "value").unwrap();
     let (rows, root) = (w.backend.dump(), w.root.load().unwrap().unwrap());
     let reads = |rows: &[(Vec<u8>, Vec<u8>)], root: &osis_store::RootRecord| {
@@ -599,7 +626,7 @@ fn a_flipped_bit_never_reads_as_something_else() {
 #[test]
 fn two_live_copies_of_one_store_converge() {
     let mut a = Nodes::new(1, 4).peers.remove(0);
-    let me = a.engine.tid();
+    let me = a.engine.root();
     set(&mut a, me, &REG, "before").unwrap();
     let mut b = a.fork(1).unwrap();
     let mut made = [Vec::new(), Vec::new()];

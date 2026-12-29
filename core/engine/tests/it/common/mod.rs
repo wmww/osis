@@ -90,7 +90,7 @@ pub fn small_leaves() -> osis_store::StoreConfig {
     osis_store::StoreConfig { arity: 4, page_max: 512, ..Default::default() }
 }
 
-/// `n` nodes at `T0`, each holding what it is granted by of the others: their node roots' role commits.
+/// `n` nodes at `T0` that know each other's actors.
 pub struct Nodes {
     pub peers: Vec<Peer>,
 }
@@ -106,12 +106,16 @@ impl Nodes {
         out
     }
 
-    /// Gives every node the role commits on the others' own things.
+    /// Every node knows the others' actors: each holds a thing of its own that they read.
     pub fn meet(&mut self) {
-        let shown: Vec<Vec<Package>> = self.peers.iter_mut().map(shown).collect();
-        for (i, p) in self.peers.iter_mut().enumerate() {
-            for pack in shown.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, x)| x) {
-                p.receive(pack).unwrap();
+        let all: Vec<_> = self.peers.iter().map(|p| p.engine.identity().record().clone()).collect();
+        for p in &mut self.peers {
+            let me = p.engine.node_actor();
+            let mut m = osis_engine::Mutation::new();
+            let met = p.engine.new_thing(&mut m, me);
+            p.commit(m).unwrap();
+            for r in all.iter().filter(|r| r.id() != me) {
+                knowing(p, r, |p| p.engine.grant(&met, r.id(), &grant(Role::Read)).unwrap());
             }
         }
     }
@@ -142,10 +146,13 @@ pub fn reopened(p: &mut Peer, seed: u64) {
     p.fetch_discarded().unwrap();
 }
 
-/// The role commits on node `p`'s own thing: what another grants it by.
-pub fn shown(p: &mut Peer) -> Vec<Package> {
-    let n = p.engine.root();
-    on(p, &n)
+/// Node `p` is shown actor `who`, and does `f` before the pass that showed it ends.
+pub fn knowing<T>(p: &mut Peer, who: &osis_base::ActorRecord, f: impl FnOnce(&mut Peer) -> T) -> T {
+    let pass = p.engine.open_pass();
+    p.engine.learn_records(vec![osis_commit::Record::Actor(who.clone())]).unwrap();
+    let r = f(p);
+    p.engine.close_pass(pass).unwrap();
+    r
 }
 
 /// The role commits `p` holds on `t`, oldest first.
@@ -196,6 +203,11 @@ pub fn session_of(p: &Peer) -> osis_commit::Form {
 
 /// Gives `p` record `r` of an actor, as its key unit brings it.
 pub fn take(p: &mut Peer, r: &osis_commit::Record) -> osis_engine::sync::Opened {
+    try_take(p, r).unwrap()
+}
+
+/// The same, where the store may fail.
+pub fn try_take(p: &mut Peer, r: &osis_commit::Record) -> osis_engine::Result<osis_engine::sync::Opened> {
     let plain = r.encode();
     let (key, salt) = osis_crypto::BlobKey::of_record(&osis_crypto::Secret32::from_bytes([0; 32]), &plain);
     let (key, bytes) = osis_blob::frame_under(key, &osis_blob::Prefix::new(salt, None).unwrap(), &plain).unwrap();
@@ -205,5 +217,5 @@ pub fn take(p: &mut Peer, r: &osis_commit::Record) -> osis_engine::sync::Opened 
         // (whichever it is sealed for says the succession)
         _ => osis_base::ActorId::PUBLIC,
     };
-    p.engine.open_entry(&osis_engine::sync::Unit::Keys(of), &osis_blob::Wrap::Open(osis_crypto::open_wrap(&key, 0)), &bytes).unwrap()
+    p.engine.open_entry(&osis_engine::sync::Unit::Keys(of), &osis_blob::Wrap::Open(osis_crypto::open_wrap(&key, 0)), &bytes)
 }

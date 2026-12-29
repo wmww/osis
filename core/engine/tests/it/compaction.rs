@@ -16,7 +16,7 @@ const FILE: Aspect<Value> = Aspect::new("t:blob.0", &TEST);
 /// Node 0 made `t`; node 1 has `role` on it.
 fn two(role: Role) -> (Vec<Peer>, Tid) {
     let mut nodes = Nodes::new(2, 13).peers;
-    let who = [0, 1].map(|i| nodes[i].engine.tid());
+    let who = [0, 1].map(|i| nodes[i].engine.node_actor());
     let t = thing(&mut nodes[0], who[0]);
     nodes[0].engine.grant(&t, who[1], &grant(role)).unwrap();
     nodes[1].engine.hold(Strong(t)).unwrap();
@@ -24,7 +24,7 @@ fn two(role: Role) -> (Vec<Peer>, Tid) {
     (nodes, t)
 }
 
-fn thing(p: &mut Peer, me: Tid) -> Tid {
+fn thing(p: &mut Peer, me: osis_base::ActorId) -> Tid {
     let mut m = Mutation::new();
     let t = p.engine.new_thing(&mut m, me);
     p.commit(m).unwrap();
@@ -91,7 +91,7 @@ fn a_writer_compacts_what_piles_up() {
     nodes[0].restart(1).unwrap();
     assert_eq!(nodes[0].engine.get(&t, &BIG.name()).unwrap(), want);
     // a reader, of writes no snapshot covers
-    let [me, who] = [0, 1].map(|i| nodes[i].engine.tid());
+    let [me, who] = [0, 1].map(|i| nodes[i].engine.node_actor());
     let u = thing(&mut nodes[0], me);
     nodes[0].engine.grant(&u, who, &grant(Role::Read)).unwrap();
     nodes[1].engine.hold(Strong(u)).unwrap();
@@ -175,14 +175,14 @@ fn the_pieces_an_edit_replaced_go() {
 fn a_link_to_another_things_piece_frees_nothing() {
     for forged in [false, true] {
         let (mut nodes, t) = two(Role::Read);
-        let me = nodes[0].engine.tid();
+        let me = nodes[0].engine.node_actor();
         let p = &mut nodes[0];
         let u = thing(p, me);
         set(p, t, &FILE, &Value::Bytes(bytes(1)));
         let mine = trees(p, t);
         let Some(Value::Link(mut l)) = p.engine.get(&t, &FILE.name()).unwrap() else { panic!("a link") };
         if forged {
-            let dedup = osis_crypto::dedup_secret(p.engine.get_typed(&u, &ct::CREATED).unwrap().unwrap().nonce());
+            let dedup = osis_crypto::dedup_secret(&p.engine.get_typed(&u, &ct::CREATED).unwrap().unwrap().nonce);
             let (_, plain) = osis_blob::open(&p.engine.blob(&l.blob).unwrap().unwrap(), &osis_crypto::Secret32::from_bytes(l.key)).unwrap();
             let (level, kids) = osis_blob::tree::parse_node(&plain).unwrap();
             (l.hash, l.salt) = (osis_blob::tree::node_hash(&dedup, level, &kids), osis_crypto::piece_salt(&dedup, &l.key));

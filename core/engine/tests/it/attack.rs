@@ -4,16 +4,17 @@
 
 use crate::common::world::World;
 use crate::common::*;
-use osis_base::{ActorKeyId, CommitId, CreationRecord, LevelKeys, Role, Tid, Ts, Value};
-use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, Form, Kind, writer_ctx};
+use osis_base::{ActorId, ActorKeyId, ActorRecord, CommitId, CreationRecord, Gives, LevelKeys, Role, SuccessionId, Tid, Ts, Value};
+use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, Form, Kind, Record, RecordId, SignedSuccession, writer_ctx};
 use osis_crdt::{Delta, Op, PathOp, Writer, encode_delta};
 use osis_engine::Mutation;
 use osis_crypto::{ActorSecret, SeededRng, Secret32, ActingKeys};
-use osis_engine::peer::Package;
+use osis_engine::peer::{Package, Peer};
 use osis_engine::sync::Unit;
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use Role::*;
 
@@ -22,16 +23,20 @@ pub struct Forger {
     pub secrets: Vec<ActorSecret>,
     rng: SeededRng,
     n: u8,
-    pub records: BTreeMap<Tid, CreationRecord>,
+    records: BTreeMap<Tid, CreationRecord>,
+    pub actors: BTreeMap<ActorId, ActorRecord>,
     /// The sets of keys it knows of actors, by name: a succession it makes replaces each that has a key it signs with.
-    pub sets: BTreeMap<Tid, Vec<(CommitId, osis_perm::Keys)>>,
+    pub sets: BTreeMap<ActorId, Vec<(SuccessionId, osis_perm::Keys)>>,
 }
 
 impl Forger {
-    /// All that node `i` comes to by its root alone.
+    /// All that node `i` comes to by its own key alone.
     pub fn of(w: &World, i: usize) -> Forger {
-        let mut f = Forger { secrets: w.ear.secrets(w.nodes[i].engine.identity().key()), rng: SeededRng::from_u64(77), n: 0, records: BTreeMap::new(), sets: BTreeMap::new() };
-        for t in w.things.values().copied().chain(w.nodes.iter().map(|p| p.engine.tid())) {
+        let mut f = Forger { secrets: w.ear.secrets(w.nodes[i].engine.identity().key()), rng: SeededRng::from_u64(77), n: 0, records: BTreeMap::new(), actors: BTreeMap::new(), sets: BTreeMap::new() };
+        for a in w.everybody() {
+            f.actors.extend(w.nodes.iter().find_map(|p| p.engine.core.actor(&a)).map(|r| (a, r.clone())));
+        }
+        for t in w.things.values().copied().chain(w.nodes.iter().map(|p| p.engine.root())) {
             if let Some(r) = w.nodes.iter().find_map(|p| p.engine.core.created(&t).cloned()) {
                 f.records.insert(t, r);
             }
@@ -42,7 +47,7 @@ impl Forger {
 
     /// Learns the sets that node `i` holds.
     pub fn hear(&mut self, w: &World, i: usize) {
-        for t in self.records.keys() {
+        for t in self.actors.keys() {
             let known = self.sets.entry(*t).or_default();
             let of = w.nodes[i].engine.core.perm().keys(t).actors().stands(t).into_iter().map(|x| (x.0, x.1));
             of.for_each(|x| if !known.contains(&x) { known.push(x) });
@@ -56,13 +61,13 @@ impl Forger {
     }
 
     /// It as `f`, by the key `k`; none where it has it not.
-    pub fn by_key(&self, f: Tid, k: ActorKeyId) -> Option<ActingKeys> {
+    pub fn by_key(&self, f: ActorId, k: ActorKeyId) -> Option<ActingKeys> {
         ActingKeys::new(f, self.secrets.iter().filter(|s| s.id() == k).cloned())
     }
 
     /// It as `f`, by `f`'s first key of level `l`.
-    pub fn first(&self, f: Tid, l: Role) -> Option<ActingKeys> {
-        self.by_key(f, self.records[&f].keys()?.at(l).id())
+    pub fn first(&self, f: ActorId, l: Role) -> Option<ActingKeys> {
+        self.by_key(f, self.actors[&f].keys.at(l).id())
     }
 
     /// Role commit of parts `parts` dated `at` (wall ms), with `more` set on it.
@@ -85,37 +90,36 @@ impl Forger {
 
     pub fn build(&mut self, cb: CommitBuilder, by: &ActingKeys) -> CommitBlob {
         let records = &self.records;
-        let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
+        let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(&r.nonce));
         cb.build(by, &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut self.rng).unwrap().commit
     }
 
-    pub fn succession(&mut self, by: &ActingKeys, at: u64, gives: ct::Gives) -> Package {
+    pub fn succession(&mut self, by: &ActingKeys, at: u64, gives: Gives) -> Arc<SignedSuccession> {
         let f = by.by().actor;
         let id = |k: &Option<osis_base::ActorKey>| k.as_ref().map(osis_base::ActorKey::id);
         let keys = match &gives {
-            ct::Gives::Whole(k) => Some(osis_perm::Keys::of(k)),
-            ct::Gives::Lower { write, read } => Some(osis_perm::Keys { admin: None, write: write.id(), read: id(read).unwrap_or(write.id()) }),
-            ct::Gives::Nothing => None,
+            Gives::Whole(k) => Some(osis_perm::Keys::of(k)),
+            Gives::Lower { write, read } => Some(osis_perm::Keys { admin: None, write: write.id(), read: id(read).unwrap_or(write.id()) }),
+            Gives::Nothing => None,
         };
         let lower = keys.is_some_and(|k| k.admin.is_none());
         let has = |k: &osis_perm::Keys| if lower { Some(k.write) } else { k.admin }.is_some_and(|k| by.by().keys().contains(&k));
-        let mut basis: Vec<CommitId> = self.sets.get(&f).into_iter().flatten().filter(|x| has(&x.1)).map(|x| x.0).collect();
-        basis.sort_unstable();
-        let v = ct::Succession::new(gives, None).to_value();
-        let p = self.role(by, at, &[(f, "succession.0", v)], |cb| cb.role = Some(osis_commit::RoleHead { basis, ..Default::default() }));
-        self.sets.entry(f).or_default().extend(keys.map(|k| (p.id, k)));
-        p
+        let names: Vec<SuccessionId> = self.sets.get(&f).into_iter().flatten().filter(|x| has(&x.1)).map(|x| x.0).collect();
+        let ts = Ts::make(osis_base::Time(at), 0).unwrap();
+        let s = Arc::new(SignedSuccession::make(by, names, gives, ts, None, &mut self.rng).unwrap().0);
+        self.sets.entry(f).or_default().extend(keys.map(|k| (s.id(), k)));
+        s
     }
 
     /// A lower one of `by`'s actor, to keys of its own.
-    pub fn lower(&mut self, by: &ActingKeys, at: u64) -> (Package, ActingKeys) {
+    pub fn lower(&mut self, by: &ActingKeys, at: u64) -> (Arc<SignedSuccession>, ActingKeys) {
         let k = self.fresh();
-        (self.succession(by, at, ct::Gives::Lower { write: k.key().clone(), read: None }), ActingKeys::new(by.by().actor, [k]).unwrap())
+        (self.succession(by, at, Gives::Lower { write: k.key().clone(), read: None }), ActingKeys::new(by.by().actor, [k]).unwrap())
     }
 
-    pub fn whole(&mut self, by: &ActingKeys, at: u64) -> (Package, ActingKeys) {
+    pub fn whole(&mut self, by: &ActingKeys, at: u64) -> (Arc<SignedSuccession>, ActingKeys) {
         let k = self.fresh();
-        (self.succession(by, at, ct::Gives::Whole(LevelKeys { admin: k.key().clone(), write: None, read: None })), ActingKeys::new(by.by().actor, [k]).unwrap())
+        (self.succession(by, at, Gives::Whole(LevelKeys { admin: k.key().clone(), write: None, read: None })), ActingKeys::new(by.by().actor, [k]).unwrap())
     }
 }
 
@@ -139,10 +143,27 @@ pub fn account(mallory: Role, role: Role) -> World {
     w
 }
 
+/// What one signs by hand and shows a node.
+pub trait Shown {
+    fn to(&self, p: &mut Peer);
+}
+
+impl Shown for Package {
+    fn to(&self, p: &mut Peer) {
+        _ = p.receive(self);
+    }
+}
+
+impl Shown for Arc<SignedSuccession> {
+    fn to(&self, p: &mut Peer) {
+        take(p, &Record::Succession(self.clone()));
+    }
+}
+
 /// Shows `p` to nodes `to`.
-pub fn show(w: &mut World, to: &[usize], p: &Package) {
+pub fn show(w: &mut World, to: &[usize], p: &(impl Shown + ?Sized)) {
     for i in to {
-        _ = w.nodes[*i].receive(p);
+        p.to(&mut w.nodes[*i]);
         w.nodes[*i].engine.tick().unwrap();
     }
 }
@@ -152,8 +173,10 @@ pub fn now(w: &World) -> u64 {
     w.nodes[0].clock.now_wall_ms().0
 }
 
+/// How many commits and successions node `i` holds.
 pub fn commits(w: &World, i: usize) -> usize {
-    w.nodes[i].engine.commit_ids().len()
+    let e = &w.nodes[i].engine;
+    e.commit_ids().len() + e.actor_records().iter().filter(|r| matches!(r, RecordId::Succession(_))).count()
 }
 
 // spec/actors.md Properties, Replaced keys give nothing, Had in time stays: node 3 wrote as F and has left the account in peace; Mallory,
@@ -465,7 +488,7 @@ fn one_actor_does_not_speak_for_anothers_late_text() {
     assert_eq!(w.reads(2, "T").as_deref(), Some("late"), "control: somebody spoke for it");
     let (t, g) = (w.is("T"), w.who("G"));
     let e = &w.nodes[2].engine;
-    let by: Vec<Tid> = e.commit_ids().into_iter().filter_map(|c| e.header(&c)).filter(|h| h.things().contains(&t) && h.list.as_ref().is_some_and(|l| l.contains(&late))).map(|h| h.author()).collect();
+    let by: Vec<ActorId> = e.commit_ids().into_iter().filter_map(|c| e.header(&c)).filter(|h| h.things().contains(&t) && h.list.as_ref().is_some_and(|l| l.contains(&late))).map(|h| h.author()).collect();
     assert!(by.iter().all(|a| *a == g), "who spoke, F being {:?} and G {g:?}: {by:?}", w.who("F"));
 }
 
@@ -504,12 +527,12 @@ fn churn(n: usize) -> Vec<(BTreeMap<String, usize>, usize, usize)> {
         w.tell();
         let e = &mut w.nodes[0].engine;
         let (mut kinds, mut bytes) = (BTreeMap::new(), 0);
-        for c in e.commit_ids().into_iter().filter(|c| !before.contains(c) && *c != p.id) {
+        for c in e.commit_ids().into_iter().filter(|c| !before.contains(c)) {
             let h = e.header(&c).unwrap();
             *kinds.entry(h.aspects.iter().map(|a| a.ak.to_string()).collect::<Vec<_>>().join("+")).or_default() += 1;
             bytes += e.package(&c).unwrap().unwrap().bytes.len();
         }
-        out.push((kinds, bytes, p.bytes.len()));
+        out.push((kinds, bytes, Record::Succession(p).encode().len()));
     }
     out
 }
