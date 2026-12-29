@@ -2,7 +2,7 @@
 
 use crate::harness::{RULE_CAP, World, grant, hold, make};
 use crate::hostile::gives;
-use osis_base::{Role, Tid};
+use osis_base::{ActorId, Role};
 use osis_schema::core_types::Grant;
 
 fn nodes(n: usize) -> World {
@@ -20,8 +20,8 @@ fn nodes(n: usize) -> World {
 }
 
 /// Actors so many that a role commit granting them all has its part in pages.
-fn many() -> Vec<(Tid, Option<Grant>)> {
-    (1..=254).map(|n| (Tid::from_bytes([n; 24]), Some(grant(Role::Sync)))).collect()
+fn many() -> Vec<(ActorId, Option<Grant>)> {
+    (1..=254).map(|n| (ActorId::from_bytes([n; 32]), Some(grant(Role::Sync)))).collect()
 }
 
 // spec/sync-store.md §3 Taken on their own signature, spec/sync-opens.md §4 Wanted: the pages of a role commit come with it

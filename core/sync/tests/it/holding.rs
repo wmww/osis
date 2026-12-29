@@ -2,7 +2,7 @@
 //! fixture copy; the closure's own rules are engine `closure::`.
 
 use crate::harness::{World, actor_of, contacts, grant, fixture_with, siblings};
-use osis_base::{Ak, Role, Tid, Value};
+use osis_base::{ActorId, Ak, Role, Tid, Value};
 use osis_crdt::{Op, PathOp};
 use osis_engine::Mutation;
 use osis_engine::sync::{Holding, Unit};
@@ -45,7 +45,7 @@ fn make_actor(w: &mut World, i: usize, of: Option<Tid>, v: &str) -> Tid {
 
 /// Node 0 makes T (`make`) and grants node 1's account (Bob) read on it; run. Built once per
 /// process (`fixture_with`): the world, T and Bob.
-fn granted() -> (World, (Tid, Tid)) {
+fn granted() -> (World, (Tid, ActorId)) {
     fixture_with("holding granted", || {
         let mut w = contacts();
         let t = make(&mut w, 0, None, "hi");
@@ -58,7 +58,7 @@ fn granted() -> (World, (Tid, Tid)) {
 
 /// On `siblings`, Bob's node 1 makes T0 and grants Alice (node 0's account) read on it; Alice
 /// holds T0; run. Built once per process (`fixture_with`): the world, Alice, Bob and T0.
-fn alice_reads_t0() -> (World, (Tid, Tid, Tid)) {
+fn alice_reads_t0() -> (World, (ActorId, ActorId, Tid)) {
     fixture_with("holding alice reads t0", || {
         let mut w = siblings();
         let (alice, bob) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
@@ -95,7 +95,7 @@ fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 
 /// How node `i` syncs `t`, by any unit.
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
-    let h = w.store(i).syncs().into_iter().filter(|(s, _)| s.tid == *t && s.kind != osis_engine::sync::UnitKind::Keys).map(|x| x.1);
+    let h = w.store(i).syncs().into_iter().filter(|(s, _)| s.tid() == Some(*t)).map(|x| x.1);
     h.max_by_key(|h| *h == Holding::Read)
 }
 
@@ -109,10 +109,10 @@ fn a_node_roots_strongs_reach_no_other_node() {
     let mut w = siblings();
     let y = make(&mut w, 2, None, "y");
     w.run();
-    let n = w.engine(1).tid();
+    let n = w.engine(1).root();
     let (x, held) = w.write(1, |e| {
         let mut m = Mutation::new();
-        let x = m.create(e.thing_record(n, None));
+        let x = e.new_thing(&mut m, e.node_actor());
         m.set(x, &ak(), &Value::Str("mine".into())).unwrap();
         m.op(n, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
         e.commit(m).unwrap();
@@ -130,7 +130,7 @@ fn a_node_roots_strongs_reach_no_other_node() {
 
 /// Alice (node 0) makes T0 and T1 (`make`: "v1" and "v2"; T1 minted with admin T0 when `of_t0`,
 /// else with her account), T0 -> T1. T0, T1 and Bob (node 1's account).
-fn t0_holding_t1(w: &mut World, of_t0: bool) -> (Tid, Tid, Tid) {
+fn t0_holding_t1(w: &mut World, of_t0: bool) -> (Tid, Tid, ActorId) {
     let t0 = if of_t0 { make_actor(w, 0, None, "v1") } else { make(w, 0, None, "v1") };
     let t1 = make(w, 0, of_t0.then_some(t0), "v2");
     strong(w, 0, Some(t0), t1, true);
@@ -176,13 +176,13 @@ fn a_self_revoke_made_cut_off_reaches_the_reader_once_back() {
     w.heal();
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
-    let grants: Vec<Tid> = w.engine(1).grants(&t1).into_keys().collect();
+    let grants: Vec<ActorId> = w.engine(1).grants(&t1).into_keys().collect();
     assert_eq!(grants, vec![bob], "Bob holds the revoke");
 }
 
 /// Bob's node 2 mints T2 with admin T0 (`make_in`, "t2"), grants `alice` sync on it (T2 stays
 /// derived) and revokes T0's record grant on it.
-fn unlinked_t2(w: &mut World, t0: Tid, alice: Tid) -> Tid {
+fn unlinked_t2(w: &mut World, t0: Tid, alice: ActorId) -> Tid {
     let t2 = make_in(w, 2, t0, "t2");
     w.told(2, t2, alice, &grant(Role::Sync)).unwrap();
     lower_record_grant(w, 2, t2, t0, None);

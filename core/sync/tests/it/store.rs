@@ -76,7 +76,7 @@ fn wrap(n: u8) -> Wrap {
 
 /// What signs as writer `n`.
 fn writer(n: u8) -> ActingKeys {
-    ActingKeys::new(Tid::from_bytes([n; 24]), [ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
+    ActingKeys::new(osis_base::ActorId::from_bytes([n; 32]), [ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
 }
 
 /// An entry of `b` under `s`, stamped by writer 1; `role`: a role entry, which no one stamps.
@@ -941,7 +941,7 @@ fn a_blobs_tombstones_are_known_by_the_blob_until_they_end() {
 #[test]
 fn a_blob_held_before_it_is_wanted_is_handed_over() {
     let mut p = osis_engine::peer::Peer::new(1, Time(1_700_000_000_000)).unwrap();
-    let t = p.engine.tid();
+    let t = p.engine.root();
     // the same node before its write: what its other copy brings it
     let mut q = p.copy().unwrap();
     let ak = osis_base::Ak::new("x:v.0").unwrap();

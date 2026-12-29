@@ -375,9 +375,9 @@ fn one_and_ten<T>(mut w: World, mut round: impl FnMut(&mut World, usize), end: i
 /// releases them).
 fn own_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
-    let (root, a) = (w.engine(0).tid(), w.node(0).account.unwrap());
+    let (root, a) = (w.engine(0).root(), w.node(0).account.unwrap());
     let (d, f) = (a.home, a.actor);
-    let p = w.engine(0).tid();
+    let p = w.engine(0).node_actor();
     let strong = |m: &mut Mutation, from: Tid, to: Tid, on: bool| {
         let v = Value::Strong(to);
         let op = if on { osis_crdt::Op::Add(v) } else { osis_crdt::Op::Remove(v) };
@@ -429,7 +429,7 @@ fn aged(w: &mut World) -> Held {
 /// Node `i` snapshots its node root's and account's `holds.0`.
 fn snapshot_roots(w: &mut World, i: usize) {
     use osis_schema::core_types::HOLDS;
-    let (root, d) = (w.engine(i).tid(), w.node(i).account.unwrap().home);
+    let (root, d) = (w.engine(i).root(), w.node(i).account.unwrap().home);
     w.write(i, |e| {
         for (t, ak) in [(d, HOLDS.name()), (root, HOLDS.name())] {
             e.snapshot(&t, &ak).unwrap();
@@ -708,7 +708,7 @@ fn redeem_round(w: &mut World) {
     let t = w.history.things[0].0;
     let before = strongs(w, 0);
     let link = w.make_link(0, t, Role::Read);
-    let l = osis_blob::ShareLink::actor(&link.seed).1.tid();
+    let l = osis_blob::ShareLink::actor(&link.seed).1.id();
     let to = w.node(1).account.unwrap().actor;
     // the thing keeping the link's seed, held from home
     let seed: Vec<Tid> = strongs(w, 0).difference(&before).copied().collect();
@@ -1122,7 +1122,7 @@ fn today_table() {
 }
 
 /// An actor of node 0's and 13 things of its (`today_row`'s makes), the actor granted read on each if `on`.
-fn granted(w: &mut World, on: bool) -> (Tid, Vec<Tid>) {
+fn granted(w: &mut World, on: bool) -> (osis_base::ActorId, Vec<Tid>) {
     let a = w.node(0).account.unwrap();
     let y = w.write(0, |e| {
         let t = minted(e, &a);
@@ -1156,7 +1156,7 @@ fn commits_and_bytes(w: &mut World, i: usize) -> (u64, u64) {
 fn a_hold_and_a_release_cost() {
     const K: u64 = 20;
     let mut w = crate::harness::siblings();
-    let (n, a) = (w.engine(1).tid(), w.node(1).account.unwrap());
+    let (n, a) = (w.engine(1).root(), w.node(1).account.unwrap());
     let ts: Vec<Tid> = w.write(1, |e| (0..K).map(|_| {
         let mut m = Mutation::new();
         let t = mint(e, &mut m, &a);
@@ -1191,6 +1191,7 @@ fn a_hold_and_a_release_cost() {
 #[test]
 fn a_kept_unit_holds_one_record_entry_per_thing() {
     use history::Grantee;
+    use osis_engine::sync::RecordId;
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     let mut steps = vec![New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Writes), Run];
@@ -1199,15 +1200,15 @@ fn a_kept_unit_holds_one_record_entry_per_thing() {
     play(&mut w, &steps);
     let s = Unit::Kept(w.history.things[0].0);
     // (its actor's record too, that came with the commit naming it)
-    let own = w.engine(0).actors_of(&s.tid);
-    let things = |w: &World, ks: &[usize]| -> Vec<Tid> {
-        let mut out: Vec<Tid> = ks.iter().map(|k| w.history.things[*k].0).chain(own.iter().copied()).collect();
+    let own = w.engine(0).actors_of(&s.tid().unwrap());
+    let things = |w: &World, ks: &[usize]| -> Vec<RecordId> {
+        let mut out: Vec<RecordId> = ks.iter().map(|k| RecordId::Thing(w.history.things[*k].0)).chain(own.iter().map(|f| RecordId::Actor(*f))).collect();
         out.sort();
         out
     };
     let records = |w: &mut World, i: usize| {
         let sealed: Vec<_> = w.store(i).entries(&s).unwrap().into_iter().filter(|e| !e.wrap.is_open()).collect();
-        let mut out: Vec<Tid> = sealed.iter().filter_map(|e| w.engine(0).record_blob(&e.blob)).collect();
+        let mut out: Vec<RecordId> = sealed.iter().filter_map(|e| w.engine(0).record_blob(&e.blob)).collect();
         out.sort();
         out
     };

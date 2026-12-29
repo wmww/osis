@@ -31,9 +31,9 @@ fn held_three_ways() -> (World, Tid) {
     (w, t)
 }
 
-/// Whether node `i` has an entry of `b` under a unit of `t`.
-fn has(w: &World, i: usize, t: Tid, b: &BlobId) -> bool {
-    [Unit::Kept(t), Unit::Thing(t), Unit::Keys(t)].iter().any(|s| w.store(i).entry(s, b).unwrap().is_some())
+/// Whether node `i` has an entry of `b` under S.
+fn has(w: &World, i: usize, s: &Unit, b: &BlobId) -> bool {
+    w.store(i).entry(s, b).unwrap().is_some()
 }
 
 // spec/sync-store.md §3 Taken on their own signature, spec/sync-judgement.md §2 Linked blobs: the pages of a grant part
@@ -41,10 +41,10 @@ fn has(w: &World, i: usize, t: Tid, b: &BlobId) -> bool {
 #[test]
 fn a_role_commit_brings_its_pages_and_its_list() {
     let (mut w, m) = held_three_ways();
-    let grants: Vec<_> = (1..=254).map(|n| (Tid::from_bytes([n; 24]), Some(grant(Role::Sync)))).collect();
+    let grants: Vec<_> = (1..=254).map(|n| (osis_base::ActorId::from_bytes([n; 32]), Some(grant(Role::Sync)))).collect();
     let paged = w.write(0, |e| e.sign_role(&m, None, &grants, &[])).unwrap().unwrap();
     w.run();
-    let members: Vec<Tid> = grants.into_iter().map(|g| g.0).collect();
+    let members: Vec<osis_base::ActorId> = grants.into_iter().map(|g| g.0).collect();
     let list: Vec<CommitId> = (0..5_000u32).map(|n| CommitId(osis_base::hash::hash(&n.to_be_bytes()))).collect();
     let listed = w.write(0, |e| e.sign_role(&m, Some(&list), &[(members[0], None)], &[])).unwrap().unwrap();
     w.run();
@@ -80,11 +80,11 @@ fn what_nobody_can_read_enters_no_key_unit() {
     w.write(1, |_| ());
     w.run();
     for b in &junk {
-        assert!(has(&w, 1, m, b), "control: node 1 shows it");
-        assert_eq!([0, 2].map(|i| has(&w, i, m, b)), [false; 2]);
+        assert!(has(&w, 1, &s, b), "control: node 1 shows it");
+        assert_eq!([0, 2].map(|i| has(&w, i, &s, b)), [false; 2]);
     }
     [1, 2].into_iter().for_each(|i| w.partition(0, i));
-    let c = w.write(0, |e| e.sign_role(&t, None, &[(Tid::from_bytes([8; 24]), Some(grant(Role::Sync)))], &[])).unwrap().unwrap();
+    let c = w.write(0, |e| e.sign_role(&t, None, &[(osis_base::ActorId::from_bytes([8; 32]), Some(grant(Role::Sync)))], &[])).unwrap().unwrap();
     w.run();
     let made = w.engine(0).commit_blobs(&c).unwrap().to_vec();
     for i in [1, 2] {

@@ -9,8 +9,8 @@ use osis_blob::{ShareLink, Unit};
 use osis_sync::types::Waiting;
 
 /// The link's actor.
-fn actor(link: &ShareLink) -> Tid {
-    ShareLink::actor(&link.seed).1.tid()
+fn actor(link: &ShareLink) -> osis_base::ActorId {
+    ShareLink::actor(&link.seed).1.id()
 }
 
 /// Node 0 makes a read link to its profile; node 1 redeems it (cut off from node 0 when `apart`).
@@ -57,7 +57,7 @@ fn a_link_is_redeemed_at_a_sharer_configured_by_another_name() {
     w.configure(0, |c| c.dial = vec![(Some(first), a)]);
     assert_eq!(w.redeem(0, &link), Waiting::Pending);
     w.run();
-    assert!(!w.node(0).node.redeeming(&actor(&link)) && w.engine(0).closure_holds(&p), "joined");
+    assert!(!w.redeeming(0, &link) && w.engine(0).closure_holds(&p), "joined");
 }
 
 // spec/sync-set.md §2 (Sync set: a link's target while its redeemer redeems it): the link text is untrusted. A link
@@ -89,7 +89,7 @@ fn an_ended_link_is_not_redeemed() {
     w.run();
     assert!(w.engine(1).link_ended(&link));
     assert!(matches!(w.redeem(1, &link), Waiting::Never(_)));
-    assert!(!w.node(1).node.redeeming(&actor(&link)));
+    assert!(!w.redeeming(1, &link));
 }
 
 // spec/links.md §2, §5: a link redeemed again to hold it from another thing, before it joined, is redeemed for that one: it may be written
@@ -143,14 +143,14 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
     w.power_off(1);
     w.power_on(1);
     w.advance(1);
-    assert!(w.node(1).node.redeeming(&actor(&link)), "kept across the restart");
+    assert!(w.redeeming(1, &link), "kept across the restart");
     assert!(w.engine(1).wants(&link.target), "the target wanted");
     let before = w.dials(1).work().dials;
     w.advance(FOLLOW_LINK_MS - off - 2);
-    assert!(w.node(1).node.redeeming(&actor(&link)), "still redeemed before the follow time from its start");
+    assert!(w.redeeming(1, &link), "still redeemed before the follow time from its start");
     assert!(w.dials(1).work().dials > before, "node 0 dialed meanwhile");
     w.advance(2);
-    assert!(!w.node(1).node.redeeming(&actor(&link)), "given up at the follow time from its start, woken for it");
+    assert!(!w.redeeming(1, &link), "given up at the follow time from its start, woken for it");
     assert!(!w.engine(1).wants(&link.target), "the target wanted no more");
     let after = w.dials(1).work().dials;
     w.advance(FOLLOW_LINK_MS);
@@ -158,7 +158,7 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
     w.power_off(1);
     w.power_on(1);
     w.advance(1);
-    assert!(!w.node(1).node.redeeming(&actor(&link)), "nothing kept");
+    assert!(!w.redeeming(1, &link), "nothing kept");
     // redeeming it again starts again, and with node 0 back it joins
     w.heal();
     assert_eq!(w.redeem(1, &link), Waiting::Pending);
@@ -187,7 +187,7 @@ fn key_refused() -> (World, ShareLink, osis_base::Time) {
 fn a_redeem_whose_key_has_not_come_waits_and_joins_once_it_does() {
     let (mut w, link, start) = key_refused();
     assert!(!w.engine(1).redeemable(&link), "no join without the target's key");
-    assert!(w.node(1).node.redeeming(&actor(&link)), "waiting");
+    assert!(w.redeeming(1, &link), "waiting");
     w.power_off(1);
     w.power_on(1);
     let a1 = w.node(1).account.unwrap().actor;
@@ -204,7 +204,7 @@ fn a_redeem_whose_key_has_not_come_waits_and_joins_once_it_does() {
 fn a_redeem_whose_key_never_comes_ends_at_its_follow_time() {
     let (mut w, link, start) = key_refused();
     while w.step_or_wake() {}
-    assert!(!w.node(1).node.redeeming(&actor(&link)), "given up");
+    assert!(!w.redeeming(1, &link), "given up");
     assert!(w.now().0 - start.0 >= osis_sync::types::FOLLOW_LINK_MS, "not before its follow time");
 }
 
@@ -226,12 +226,12 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
     assert!(w.engine(1).role_on(&link.target).is_some(), "joined within the follow time");
     assert!(!w.engine(0).grants(&link.target).contains_key(&a1), "the join not at the sharer");
     w.advance(2 * FOLLOW_LINK_MS);
-    assert!(w.node(1).node.redeeming(&actor(&link)), "joined, the join not held: followed on");
+    assert!(w.redeeming(1, &link), "joined, the join not held: followed on");
     assert!(w.store(1).holding(&osis_engine::sync::Unit::Thing(link.target)).is_some(), "the target's unit followed");
     w.heal();
     w.run();
     assert!(w.engine(0).grants(&link.target).contains_key(&a1), "the join held at the sharer");
-    assert!(!w.node(1).node.redeeming(&actor(&link)), "forgotten once held");
+    assert!(!w.redeeming(1, &link), "forgotten once held");
 }
 
 // spec/links.md §2 (Redeem: a redeemer keeps the seed until its grant is at a source and
@@ -250,9 +250,9 @@ fn a_held_join_forgets_the_link_and_k_stays_synced() {
     assert_eq!(w.redeem(1, &link), Waiting::Pending);
     w.run();
     assert!(w.engine(0).grants(&link.target).contains_key(&a1), "the join held at the sharer");
-    assert!(!w.node(1).node.redeeming(&actor(&link)), "forgotten once held");
+    assert!(!w.redeeming(1, &link), "forgotten once held");
     let s = osis_engine::sync::Unit::Thing(link.target);
-    assert_eq!((s.tid, w.store(1).holding(&s)), (link.target, Some(osis_engine::sync::Holding::Read)), "K synced read");
+    assert_eq!((s.tid(), w.store(1).holding(&s)), (Some(link.target), Some(osis_engine::sync::Holding::Read)), "K synced read");
     let on_k = w.engine(1).core.on_thing(&link.target).count();
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined: done");
     w.run();
@@ -277,7 +277,7 @@ fn a_joined_links_peers_stay_dial_hints_while_it_follows_k() {
     let (mut w, link) = redeemed();
     w.expect_lost(1);
     let sharer = w.node(0).key.0;
-    assert!(!w.node(1).node.redeeming(&actor(&link)), "joined, the link forgotten");
+    assert!(!w.redeeming(1, &link), "joined, the link forgotten");
     let hinted = |w: &World| w.dials(1).why(&sharer).contains(&Why::Hint);
     assert!(hinted(&w), "the link's peer kept as a dial hint");
     w.power_off(1);
@@ -348,7 +348,7 @@ fn a_held_locators_peers_stay_dial_hints() {
     let j = w.pair(0);
     w.run();
     let a = w.node(0).account.unwrap().thing;
-    assert!(!w.node(j).node.redeeming(&a), "the account held, the locator forgotten");
+    assert!(!w.locating(j, &a), "the account held, the locator forgotten");
     let hinted = |w: &World| w.dials(j).why(&pairer).contains(&Why::Hint);
     assert!(hinted(&w), "the locator's peer kept as a dial hint");
     w.power_off(j);
@@ -425,9 +425,9 @@ fn a_link_ends_at_its_end_date() {
     w.partition(1, 2);
     assert_eq!(w.redeem(2, &link), Waiting::Pending);
     w.advance(50_000);
-    assert!(w.node(2).node.redeeming(&actor(&link)), "still redeemed before its date");
+    assert!(w.redeeming(2, &link), "still redeemed before its date");
     w.advance(10_000);
-    assert!(!w.node(2).node.redeeming(&actor(&link)) && matches!(w.redeem(2, &link), Waiting::Never(_)));
+    assert!(!w.redeeming(2, &link) && matches!(w.redeem(2, &link), Waiting::Never(_)));
     w.heal();
     w.run();
     assert!(w.engine(0).held_links().unwrap().is_empty(), "ended: the seed thing went");
@@ -447,12 +447,12 @@ fn a_link_ends_at_its_end_date() {
 /// is reachable again, and run to quiet. Node 1 lost its role, but its join may still stand, so
 /// it keeps dialing the sharer. Returns the world, the link, node 1's
 /// and node 2's accounts. Built once per process (`fixture_with`).
-fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
+fn race_flipped() -> (World, ShareLink, osis_base::ActorId, osis_base::ActorId) {
     let (w, (link, a1, a2)) = fixture_with("links race flipped", race_flip);
     (w, link, a1, a2)
 }
 
-fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
+fn race_flip() -> (World, (ShareLink, osis_base::ActorId, osis_base::ActorId)) {
     let mut w = three_nodes();
     // node 2 may be told stranded on it and the target (spec/sync-status.md §4) while node 0 is cut off; node 1
     // loses both by its own view until the revoke, and node 2 by it

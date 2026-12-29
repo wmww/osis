@@ -35,7 +35,7 @@ fn thing(w: &World, k: usize) -> Tid {
     w.history.things[k].0
 }
 
-fn account(w: &World, i: usize) -> Tid {
+fn account(w: &World, i: usize) -> osis_base::ActorId {
     w.node(i).account.unwrap().actor
 }
 

@@ -8,8 +8,8 @@
 
 use osis_base::memo::Stamped;
 use osis_base::{BlobId, CommitId, Tid, Time};
-use osis_blob::{Stamp, Unit, UnitKind};
-use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, Form, Loss, PieceLink, Strip};
+use osis_blob::{Stamp, Unit};
+use osis_engine::sync::{RecordId, Bodies, BodyFacts, BodyId, Entry as Body, Form, Loss, PieceLink, Strip};
 use osis_sync::Result;
 use osis_sync::read::{BlobInfo, Ground, PieceAt, Read, RecordBlob, Seen, SrcView, Verdict, Why};
 use osis_sync::store::{Source, Stand};
@@ -17,8 +17,8 @@ use osis_sync::types::{ConnId, Entry, Wrap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const S: Unit = Unit { tid: Tid::from_bytes([1; 24]), kind: UnitKind::Thing };
-const S2: Unit = Unit { tid: Tid::from_bytes([2; 24]), kind: UnitKind::Thing };
+const S: Unit = Unit::Thing(Tid::from_bytes([1; 24]));
+const S2: Unit = Unit::Thing(Tid::from_bytes([2; 24]));
 const KC: ConnId = ConnId(1);
 const K: Source = Source::Conn(KC);
 const RC: ConnId = ConnId(2);
@@ -36,7 +36,7 @@ fn cidn(i: u8, tag: u8) -> CommitId {
 
 /// A stamp every store of the fake takes.
 fn stamp() -> Stamp {
-    let by = osis_crypto::ActingKeys::new(S.tid, [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([1; 32]))]).unwrap();
+    let by = osis_crypto::ActingKeys::new(osis_base::ActorId::from_bytes([1; 32]), [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([1; 32]))]).unwrap();
     Stamp::sign(&by, &S.name(), &BlobId([0; 32]), &Wrap::Sealed([0; osis_crypto::WRAP_LEN]), &mut osis_crypto::SeededRng::from_u64(0)).unwrap()
 }
 
@@ -194,9 +194,9 @@ struct Fake {
     /// Entries stamped in place.
     stamped: Vec<(Unit, CommitId, BlobId)>,
     /// Per S and kind, the things whose records it carries, and the record blobs known.
-    needs: Stamped<(Unit, bool), BTreeSet<Tid>>,
+    needs: Stamped<(Unit, bool), BTreeSet<RecordId>>,
     records: Stamped<(Unit, bool), BTreeMap<BlobId, RecordBlob>>,
-    record_logs: Vec<(Unit, bool, Tid)>,
+    record_logs: Vec<(Unit, bool, RecordId)>,
     k: Kstore,
     /// Roots per body, what lies below each held piece, what the own store has of each, what
     /// each source shows of each.
@@ -382,17 +382,17 @@ impl Ground for Fake {
         let c = &c.commit;
         Ok(!self.unloggable.contains_key(&(*s, *c)))
     }
-    fn record_needs(&mut self, s: &Unit, open: bool) -> Result<BTreeSet<Tid>> {
+    fn record_needs(&mut self, s: &Unit, open: bool) -> Result<BTreeSet<RecordId>> {
         Ok(self.needs.get(&(*s, open)).cloned().unwrap_or_default())
     }
     fn record_blobs(&mut self, s: &Unit, open: bool) -> Result<BTreeMap<BlobId, RecordBlob>> {
         Ok(self.records.get(&(*s, open)).cloned().unwrap_or_default())
     }
-    fn log_record(&mut self, s: &Unit, t: &Tid, open: bool) -> Result<()> {
+    fn log_record(&mut self, s: &Unit, r: &RecordId, open: bool) -> Result<()> {
         self.next += 1;
         let e = entry(200 + self.next as u8, true, false);
-        self.record_logs.push((*s, open, *t));
-        self.put_record(*s, open, e.blob, |x| (x.tid, x.own) = (*t, Some(e)));
+        self.record_logs.push((*s, open, *r));
+        self.put_record(*s, open, e.blob, |x| (x.id, x.own) = (*r, Some(e)));
         Ok(())
     }
     fn now(&self) -> Time {
@@ -545,7 +545,7 @@ impl Fake {
     /// Record blob `b` under S as `f` leaves it.
     fn put_record(&mut self, s: Unit, open: bool, b: BlobId, f: impl FnOnce(&mut RecordBlob)) {
         let mut all = self.records.get(&(s, open)).cloned().unwrap_or_default();
-        let empty = RecordBlob { tid: Tid::from_bytes([0; 24]), own: None, tombstoned: false, shown: BTreeSet::new(), deleted: BTreeSet::new(), awaited: false };
+        let empty = RecordBlob { id: RecordId::Thing(Tid::from_bytes([0; 24])), own: None, tombstoned: false, shown: BTreeSet::new(), deleted: BTreeSet::new(), awaited: false };
         f(all.entry(b).or_insert(empty));
         self.records.insert((s, open), all);
     }
@@ -1769,7 +1769,7 @@ fn a_body_this_node_may_not_log_is_may_hold_until_it_may() {
 #[test]
 fn what_s_carries_is_logged_once_s_comes_to_be_read() {
     let mut w = W::new();
-    let r1 = osis_base::Tid::from_bytes([1; 24]);
+    let r1 = RecordId::Thing(osis_base::Tid::from_bytes([1; 24]));
     w.g.set_reads(S, false);
     w.g.needs.insert((S, true), [r1].into());
     w.hold(cid(1), &[S], uncovered());
@@ -2344,11 +2344,11 @@ fn a_store_keeps_one_blob_of_each_record_needed() {
     w.g.done.insert(S, 0);
     w.g.place = 5;
     w.g.heard.insert(S, true);
-    let (needed, not) = (osis_base::Tid::from_bytes([1; 24]), osis_base::Tid::from_bytes([2; 24]));
+    let (needed, not) = (RecordId::Thing(osis_base::Tid::from_bytes([1; 24])), RecordId::Thing(osis_base::Tid::from_bytes([2; 24])));
     let own = entry(1, true, false);
     for (b, t, own) in [(1, needed, Some(own)), (2, needed, None), (3, not, None)] {
         w.g.put_record(S, false, BlobId([b; 32]), |x| {
-            (x.tid, x.own) = (t, own);
+            (x.id, x.own) = (t, own);
             x.shown.insert(K);
         });
     }

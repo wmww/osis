@@ -35,7 +35,7 @@ fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 fn reaching_public() -> (World, Tid, Tid) {
     let (mut w, t, _) = history::three(Gives::Reads, 1);
     let p = make(&mut w, 0, "p1");
-    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&p, osis_base::ActorId::PUBLIC, &grant(Role::Read))).unwrap();
     w.write(0, |e| {
         let mut m = Mutation::new();
         strong(&mut m, t, p);
@@ -58,7 +58,7 @@ fn reaching_public() -> (World, Tid, Tid) {
 fn revoking_the_public_ends_what_a_reader_of_the_referrer_reads() {
     let (mut w, t, p) = reaching_public();
     w.expect_lost(2);
-    w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { actor: Tid::PUBLIC, new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { actor: osis_base::ActorId::PUBLIC, new: None, retain: None })).unwrap();
     w.set_value(0, p, "p2");
     w.run();
     assert!(!w.engine(0).carrying(&p).unwrap().contains(&osis_engine::sync::Unit::Thing(t)), "P left T's unit at its logger");
@@ -76,7 +76,7 @@ fn revoking_the_public_ends_what_a_reader_of_the_referrer_reads() {
 fn a_public_redeem_goes_on_across_a_restart() {
     let mut w = two_nodes();
     let p = make(&mut w, 0, "p1");
-    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&p, osis_base::ActorId::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     let link = w.locator(0, p).expect("P is public");
     w.partition(0, 1);
@@ -85,15 +85,15 @@ fn a_public_redeem_goes_on_across_a_restart() {
     w.power_off(1);
     w.power_on(1);
     w.advance(1);
-    assert!(w.node(1).node.redeeming(&p), "kept across the restart");
+    assert!(w.locating(1, &p), "kept across the restart");
     w.heal();
     w.run();
     assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p1".into())), "read by the locator");
-    assert!(!w.node(1).node.redeeming(&p), "redeemed");
+    assert!(!w.locating(1, &p), "redeemed");
     w.power_off(1);
     w.power_on(1);
     w.run();
-    assert!(!w.node(1).node.redeeming(&p), "nothing kept once redeemed");
+    assert!(!w.locating(1, &p), "nothing kept once redeemed");
 }
 
 
@@ -104,7 +104,7 @@ fn give(w: &mut World, t: Tid, role: Role) {
 }
 
 /// Node 0 revokes `actor` from `t`.
-fn revoke(w: &mut World, t: Tid, actor: Tid) {
+fn revoke(w: &mut World, t: Tid, actor: osis_base::ActorId) {
     w.write(0, |e| e.lower(&t, &osis_engine::flows::Lowering { actor, new: None, retain: None })).unwrap();
 }
 
@@ -127,7 +127,7 @@ fn the_publics_revoke_ends_what_it_alone_gave() {
     let mut w = crate::harness::contacts();
     let [p, q] = ["p", "q"].map(|v| make(&mut w, 0, v));
     for t in [p, q] {
-        w.write(0, |e| e.grant(&t, Tid::PUBLIC, &grant(Role::Read))).unwrap();
+        w.write(0, |e| e.grant(&t, osis_base::ActorId::PUBLIC, &grant(Role::Read))).unwrap();
     }
     give(&mut w, q, Role::Read);
     hold(&mut w, q);
@@ -135,7 +135,7 @@ fn the_publics_revoke_ends_what_it_alone_gave() {
     let link = w.locator(0, p).expect("P is public");
     w.redeem_any(1, &link);
     for t in [p, q] {
-        revoke(&mut w, t, Tid::PUBLIC);
+        revoke(&mut w, t, osis_base::ActorId::PUBLIC);
     }
     w.run();
     assert_eq!(reads(&mut w, 1, &p), None, "P read after the public's revoke");

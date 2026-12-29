@@ -5,7 +5,7 @@
 //! run on `Dials` with a table of dial peers.
 
 use crate::harness::{Seen, World, contacts, two_nodes};
-use osis_base::{BlobId, Mono, Role, Tid, Time};
+use osis_base::{ActorId, BlobId, Mono, Role, Tid, Time};
 use osis_blob::{Address, Class, DialHint, Prefix, Unit};
 use osis_store::Fault;
 use osis_sync::driver::dials::{DISCOVERED_KEEP, Dials, Peers, State, Why};
@@ -273,7 +273,7 @@ fn own(b: BlobId, class: Class, expiry: u64) -> Entry {
     Entry { blob: b, wrap: osis_sync::types::Wrap::Sealed([1; osis_crypto::WRAP_LEN]), stamp: None, own: true, class, expires: Some(Time(expiry)) }
 }
 
-const SID: Unit = Unit { tid: Tid::from_bytes([7; 24]), kind: osis_blob::UnitKind::Thing };
+const SID: Unit = Unit::Thing(Tid::from_bytes([7; 24]));
 
 // notes/sync-driver.md, Failures: a step whose durable write fails closes the node: every
 // connection closes and nothing the step queued goes, no wake is asked, and an input after takes
@@ -614,7 +614,7 @@ fn a_name_met_is_dialed_by_none_of_its_keys() {
     d.hint(&[a.clone(), b], T0);
     let (first, _) = d.dial(T0, 1).remove(0);
     d.up(first, T0);
-    d.found(first, a.name, Some(Tid::from_bytes([9; 24])), T0);
+    d.found(first, a.name, Some(ActorId::from_bytes([9; 32])), T0);
     d.cover(a.name, [].into(), T0);
     for n in 1..4 {
         d.changed(later(n), false);
@@ -622,7 +622,7 @@ fn a_name_met_is_dialed_by_none_of_its_keys() {
         assert_eq!(d.dial(later(n), MAX_PEERS), []);
     }
     // another actor is to be shown there: dialed beside the connection that is up
-    d.cover(a.name, [Some(Tid::from_bytes([8; 24]))].into(), later(4));
+    d.cover(a.name, [Some(ActorId::from_bytes([8; 32]))].into(), later(4));
     assert_eq!(d.dial(later(4), MAX_PEERS).len(), 2);
 }
 
@@ -674,7 +674,7 @@ fn every_name_of_a_key_is_looked_for_at_each_of_its_addresses() {
     let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
     d.up(c, T0);
     assert!(to == quic && d.seeks(c).contains(&f), "at once, where the key came up: {to:?}");
-    d.found(c, f, Some(Tid::from_bytes([9; 24])), T0);
+    d.found(c, f, Some(ActorId::from_bytes([9; 32])), T0);
     d.cover(f, [].into(), T0);
     assert_eq!(d.dial(T0, MAX_PEERS), [], "nobody is looked for again");
 }
@@ -723,7 +723,7 @@ fn one_found_and_shown_nobody_keeps_no_other_name_waiting() {
     let (other, _) = d.dial(T0, MAX_PEERS).remove(0);
     d.up(other, T0);
     assert_eq!(d.seeks(other), [link]);
-    d.found(other, link, Some(Tid::from_bytes([9; 24])), T0);
+    d.found(other, link, Some(ActorId::from_bytes([9; 32])), T0);
     d.cover(link, [].into(), T0);
     let later = Mono(T0.0 + REDIAL_MS);
     d.tick(later);
@@ -737,10 +737,10 @@ fn one_found_and_shown_nobody_keeps_no_other_name_waiting() {
 #[test]
 fn another_to_show_is_dialed_for_at_once() {
     let mut d = Dials::default();
-    let [link, joined] = [1, 2].map(|n| Tid::from_bytes([n; 24]));
+    let [link, joined] = [1, 2].map(|n| ActorId::from_bytes([n; 32]));
     let at = named(&addr(1));
     d.hint(std::slice::from_ref(&at), T0);
-    let show = |d: &mut Dials, own: Tid| {
+    let show = |d: &mut Dials, own: ActorId| {
         let (c, _) = d.dial(T0, MAX_PEERS).pop().expect("due");
         d.up(c, T0);
         d.found(c, at.name, Some(own), T0);
@@ -889,10 +889,10 @@ async fn dial_up<T: osis_transport::Transport>(ta: T, tb: T, url: &str) {
     let addr_b = lb.listen(osis_sync::Listening::Urls, &[url.to_string()], &sb).await.unwrap().remove(0);
     let mut a = real_node(1, sa.public_key());
     let mut la = TransportLinks::new(Arc::new(ta), clock.clone());
-    let root = b.engine().tid();
+    let root = b.engine().root();
     let peers = vec![DialHint { name: b.engine().name_on(&root).expect("it writes its node root"), dialable: addr_b.key, urls: vec![addr_b.url.clone()] }];
     let link = osis_blob::Link::Locator(b.engine().locator(&root, peers).expect("a locator"));
-    let me = a.engine().tid();
+    let me = a.engine().root();
     assert_eq!(a.redeem(&link, me), osis_sync::types::Waiting::Pending);
     // B steps on its links as the osis handle's driver does (core/osis/src/net.rs `drive`)
     let served = tokio::spawn(async move {

@@ -98,7 +98,7 @@ fn a_blind_store_and_its_reader_judge_a_new_nodes_grant() {
     w.partition(0, 2);
     crate::harness::play(&mut w, &[Pair(0), Partition(3, 2), Run, Give(3, 0, Grantee::Public, Syncs), Run]);
     for i in [0, 1, 2] {
-        assert!(w.engine(i).grants(&t).contains_key(&osis_base::Tid::PUBLIC), "node {i} judges node 3's grant");
+        assert!(w.engine(i).grants(&t).contains_key(&osis_base::ActorId::PUBLIC), "node {i} judges node 3's grant");
     }
 }
 

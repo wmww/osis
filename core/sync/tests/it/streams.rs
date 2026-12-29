@@ -65,8 +65,8 @@ struct Table {
     pieces: BTreeSet<BlobId>,
     newly: Vec<BlobId>,
     /// Role commits refused until a write comes on one of these grants, and the grants written since the last look.
-    lacks: BTreeMap<BlobId, BTreeSet<(Tid, Tid)>>,
-    grants: Vec<(Tid, Tid)>,
+    lacks: BTreeMap<BlobId, BTreeSet<osis_engine::Lack>>,
+    grants: Vec<osis_engine::Lack>,
     /// A role entry that is no commit reads as one of a later build.
     shut: bool,
     /// Role entries by which a writer's role ends as they open (`Ground::open`).
@@ -108,7 +108,7 @@ impl Ground for Table {
             }
         })
     }
-    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<(Tid, Tid)>>) -> Vec<(Tid, Tid)> {
+    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<osis_engine::Lack>>) -> Vec<osis_engine::Lack> {
         std::mem::take(&mut self.grants)
     }
     fn pieces_wanted(&mut self, _f: &mut Option<osis_base::memo::Feed<BlobId>>) -> Vec<BlobId> {
@@ -586,7 +586,7 @@ fn added(r: &[(UnitName, Event)]) -> Vec<BlobId> {
 
 /// Writer `n`: whom it signs as, and its key.
 fn writer(n: u8) -> ActingKeys {
-    ActingKeys::new(Tid::from_bytes([n; 24]), [ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
+    ActingKeys::new(osis_base::ActorId::from_bytes([n; 32]), [ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
 }
 
 fn sealed(n: u8) -> Wrap {
@@ -3206,7 +3206,7 @@ fn a_body_asked_by_id_keeps_s_busy_until_answered() {
 // and holds nothing up meanwhile.
 #[test]
 fn a_refused_role_commit_is_wanted_again_by_its_grants_alone() {
-    let of = |n: u8| (Tid::from_bytes([n; 24]), Tid::from_bytes([9; 24]));
+    let of = |n: u8| osis_engine::Lack::Grant(osis_base::ActorId::from_bytes([n; 32]), Tid::from_bytes([9; 24]));
     for h in [Holding::Kept, Holding::Open, Holding::Read] {
         let (mut p, k) = (Pair::new(), Unit::Kept(Tid::from_bytes([10; 24])));
         p.a.hold(k, Holding::Kept);

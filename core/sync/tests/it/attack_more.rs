@@ -36,7 +36,7 @@ fn sets(w: &mut World, i: usize, t: Tid, v: &str) -> CommitId {
     })
 }
 
-fn lowers(w: &mut World, i: usize, t: Tid, actor: Tid) {
+fn lowers(w: &mut World, i: usize, t: Tid, actor: osis_base::ActorId) {
     w.write(i, |e| e.lower(&t, &Lowering { actor, new: None, retain: None })).unwrap();
 }
 
@@ -102,7 +102,7 @@ fn story(friend: Role, act: Act, back: i64) {
         w.partition(4, i);
     }
     w.run();
-    let root = w.engine(1).tid();
+    let root = w.engine(1).node_actor();
     lowers(&mut w, 0, a0.thing, root);
     w.run();
     sets(&mut w, 0, t, "after the revoke");
@@ -117,7 +117,7 @@ fn story(friend: Role, act: Act, back: i64) {
         Act::Raise => drop(w.grants(1, t, a4.actor, &grant(Role::Admin)).unwrap()),
         Act::Revoke => lowers(&mut w, 1, t, a2.actor),
         Act::Keys => {
-            let zero = w.engine(0).tid();
+            let zero = w.engine(0).node_actor();
             lowers(&mut w, 1, a0.thing, zero);
         }
     }
@@ -137,7 +137,7 @@ fn story(friend: Role, act: Act, back: i64) {
     w.advance(120_000);
     // (what it did to roles came to all by the friend)
     assert!(!matches!(act, Act::Raise | Act::Revoke) || !roles.is_empty() && roles.iter().any(|c| w.engine(2).holds_commit(c)), "{what}: control: node 2 holds none of {roles:?}");
-    let role = |w: &mut World, i: usize, a: Tid| w.engine(i).core.role_now(&a, &t);
+    let role = |w: &mut World, i: usize, a: osis_base::ActorId| w.engine(i).core.role_now(&a, &t);
     let check = |w: &mut World, step: &str, v: &str| {
         for i in [0, 2] {
             assert_eq!(value(w, i, t).as_deref(), Some(v), "{what}, {step}: node {i} reads");
@@ -233,7 +233,7 @@ fn a_rival_of_replaced_keys_ends_at_a_store() {
         w.partition(4, i);
     }
     w.run();
-    let (zero, one) = (w.engine(0).tid(), w.engine(1).tid());
+    let (zero, one) = (w.engine(0).node_actor(), w.engine(1).node_actor());
     lowers(&mut w, 0, a0.thing, one);
     lowers(&mut w, 1, a0.thing, zero);
     w.run();
@@ -256,7 +256,7 @@ fn a_rival_of_replaced_keys_ends_at_a_store() {
     for n in 0..2 {
         let j = w.pair(0);
         w.run();
-        let root = w.engine(j).tid();
+        let root = w.engine(j).node_actor();
         lowers(&mut w, 0, a0.thing, root);
         w.run();
         w.advance(120_000);

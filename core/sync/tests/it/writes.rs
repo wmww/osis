@@ -176,7 +176,7 @@ fn held(w: &mut World, i: usize) -> (BTreeSet<Tid>, BTreeSet<Tid>) {
     let things = w.engine(i).all_aspects().unwrap().into_iter().filter(|x| x.1 == crate::harness::history::value_ak()).map(|x| x.0).collect();
     let mut units = w.store(i).held_ids().unwrap();
     units.extend(w.store(i).syncs().into_keys());
-    (things, units.into_iter().filter(|s| s.kind == osis_blob::UnitKind::Thing).map(|s| s.tid).collect())
+    (things, units.into_iter().filter(|s| !s.is_kept()).filter_map(|s| s.tid()).collect())
 }
 
 /// A revoke reaching `n` things, `most` a step, the node killed after each step that lands any of it: it ends, each
@@ -288,7 +288,7 @@ fn one_change_costs_the_same_whatever_is_held() {
                         let t = crate::harness::mint(e, &mut m, &me);
                         m.set(t, &v, &Value::Int(1)).unwrap();
                     }
-                    "grant" => return drop(e.grant(&t, Tid::PUBLIC, &crate::harness::grant(Role::Read)).unwrap()),
+                    "grant" => return drop(e.grant(&t, osis_base::ActorId::PUBLIC, &crate::harness::grant(Role::Read)).unwrap()),
                     _ => let_go(&mut m, me.home, t),
                 }
                 e.commit(m).unwrap();

@@ -25,7 +25,7 @@ fn share(w: &mut World, i: usize, t: Tid, j: usize, role: Role) {
     w.told(i, t, actor, &grant(role)).unwrap();
 }
 
-fn revoke(w: &mut World, i: usize, t: Tid, actor: Tid) {
+fn revoke(w: &mut World, i: usize, t: Tid, actor: osis_base::ActorId) {
     w.write(i, |e| e.lower(&t, &Lowering { actor, new: None, retain: None })).unwrap();
 }
 
@@ -68,14 +68,14 @@ fn outsider() -> (World, Tid) {
     (w, t)
 }
 
-/// What nobody outside the account of nodes 0 and 1 is to find: their node roots, by tid and by key, and the account's
+/// What nobody outside the account of nodes 0 and 1 is to find: their nodes' actors, by ID and by key, and the account's
 /// thing. (Its home is named by the header of each commit that mints a thing it holds.)
 fn inside(w: &mut World) -> Vec<(&'static str, Vec<u8>)> {
     let a = w.node(0).account.unwrap();
     let mut out = vec![("the account", a.thing.as_bytes().to_vec())];
-    for (i, [t, k]) in [(0, ["root 0", "key 0"]), (1, ["root 1", "key 1"])] {
+    for (i, [t, k]) in [(0, ["node 0", "key 0"]), (1, ["node 1", "key 1"])] {
         let e = w.engine(i);
-        out.extend([(t, e.tid().as_bytes().to_vec()), (k, e.identity().key().id().0.to_vec())]);
+        out.extend([(t, e.node_actor().as_bytes().to_vec()), (k, e.identity().key().id().0.to_vec())]);
     }
     out
 }
@@ -112,7 +112,7 @@ fn a_revoked_node_gets_nothing_more_with_the_revoker_alone_up() {
     w.run();
     w.power_off(1);
     w.power_off(2);
-    let (a, gone) = (w.node(0).account.unwrap().thing, w.engine(1).tid());
+    let (a, gone) = (w.node(0).account.unwrap().thing, w.engine(1).node_actor());
     revoke(&mut w, 0, a, gone);
     w.run();
     w.set_value(0, t, "after");
@@ -159,7 +159,7 @@ fn a_blind_store_carries_a_revoke_and_what_is_vouched_for_after() {
     w.set_value(gone, t, "in time");
     w.run();
     w.power_off(gone);
-    let (acc, root) = (w.node(b).account.unwrap().thing, w.engine(gone).tid());
+    let (acc, root) = (w.node(b).account.unwrap().thing, w.engine(gone).node_actor());
     revoke(&mut w, b, acc, root);
     w.run();
     w.power_on(s);
@@ -197,7 +197,7 @@ fn a_node_back_after_several_successions_acts_again() {
         let a = w.node(0).account.unwrap().thing;
         for n in [x, y] {
             w.expect_lost(n);
-            let root = w.engine(n).tid();
+            let root = w.engine(n).node_actor();
             revoke(&mut w, 0, a, root);
             w.run();
         }

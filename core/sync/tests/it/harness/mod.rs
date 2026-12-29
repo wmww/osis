@@ -811,6 +811,16 @@ impl World {
         w
     }
 
+    /// Whether node `i` redeems share link `link` still.
+    pub fn redeeming(&self, i: usize, link: &osis_blob::ShareLink) -> bool {
+        self.node(i).node.redeeming(&osis_blob::Link::Share(link.clone()))
+    }
+
+    /// Whether node `i` redeems a locator of `t` still.
+    pub fn locating(&self, i: usize, t: &Tid) -> bool {
+        self.node(i).node.redeeming(&osis_blob::Link::Locator(osis_blob::Locator { target: *t, peers: Vec::new() }))
+    }
+
     /// A new node with no account, placed and listening as `add_node`'s.
     pub fn add_bare_node(&mut self) -> usize {
         let i = self.nodes.len();

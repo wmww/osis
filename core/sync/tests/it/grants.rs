@@ -39,7 +39,7 @@ fn a_crash_while_redeeming_still_enters_the_thing() {
         w.run();
         let bob = w.node(1).account.unwrap().actor;
         w.tell(0, t, bob);
-        assert!(w.node(1).node.redeeming(&t) && !w.engine(1).closure_holds(&t), "redeeming");
+        assert!(w.locating(1, &t) && !w.engine(1).closure_holds(&t), "redeeming");
         (w, t)
     };
     for n in 0..8 {
@@ -92,7 +92,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
     assert_eq!(w.store(1).holding(&s), Some(Holding::Kept), "Carol's node keeps T in a blind store");
     // the grant reaches Carol's store; Alice's node goes off as soon as Bob's holds the locator
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
-    while !w.node(2).node.redeeming(&t) || !w.engine(1).grants(&t).contains_key(&bob) {
+    while !w.locating(2, &t) || !w.engine(1).grants(&t).contains_key(&bob) {
         assert!(w.step_or_wake(), "the locator reaches Bob");
     }
     w.power_off(0);
@@ -115,7 +115,7 @@ fn a_refused_role_entry_at_a_blind_store_leaves_the_node_open() {
     root_strong(&mut w, 1, t, true);
     let s = Unit::Kept(t);
     assert_eq!(w.store(1).holding(&s), Some(Holding::Kept), "Carol's node keeps T in a blind store");
-    let c = *w.write(0, |e| e.grant(&t, Tid::PUBLIC, &grant(Role::Sync))).unwrap().commits.first().expect("a role commit");
+    let c = *w.write(0, |e| e.grant(&t, osis_base::ActorId::PUBLIC, &grant(Role::Sync))).unwrap().commits.first().expect("a role commit");
     w.engine(1).core.faults.open_fault = w.engine(0).commit_blobs(&c).unwrap().iter().copied().collect();
     assert!(!w.engine(1).core.faults.open_fault.is_empty(), "its blobs");
     while w.step_or_wake() {}
@@ -177,7 +177,7 @@ fn one_granted_and_revoked_in_turn_ends_as_the_last_grant_says() {
 /// Bob's account (nodes 1 and 3) reads Alice's T; Carol (node 2) keeps T in a blind store and is the
 /// only node Alice (node 0) meets. Alice took Bob's and Carol's keys shown by hand, so nothing
 /// she reads carries Bob's keys but T. Built once per process: the world, T, Bob, node 3.
-fn reader_account() -> (World, (Tid, Tid, usize)) {
+fn reader_account() -> (World, (Tid, osis_base::ActorId, usize)) {
     fixture_with("grants reader account", || {
         let mut w = World::new(0);
         for _ in 0..3 {
@@ -229,7 +229,7 @@ fn a_revoke_from_a_reader_reaches_the_writer_with_its_new_key() {
     let (mut w, (t, _, n3)) = reader_account();
     w.expect_lost(3);
     let before = keys(&mut w, 0, &t);
-    let (node3, account) = (w.engine(n3).tid(), w.node(1).account.unwrap().thing);
+    let (node3, account) = (w.engine(n3).node_actor(), w.node(1).account.unwrap().thing);
     w.write(1, |e| e.lower(&account, &osis_engine::flows::Lowering { actor: node3, new: None, retain: None })).unwrap();
     for i in [0, 1, 2] {
         w.partition(i, n3);
@@ -254,7 +254,7 @@ fn a_self_revoke_from_a_reader_reaches_the_writer_as_its_new_key() {
     w.expect_lost(3);
     let before = keys(&mut w, 0, &t);
     w.partition(2, n3);
-    let (node3, account) = (w.engine(n3).tid(), w.node(1).account.unwrap().thing);
+    let (node3, account) = (w.engine(n3).node_actor(), w.node(1).account.unwrap().thing);
     w.write(n3, |e| e.lower(&account, &osis_engine::flows::Lowering { actor: node3, new: None, retain: None })).unwrap();
     w.run();
     w.partition(1, n3);
@@ -282,6 +282,6 @@ fn a_pairing_hit_by_a_store_failure_pairs_when_tried_again() {
         w.run();
         assert!(w.store_faults(0).writes() > 0, "{f:?}: the planned write came");
         assert_eq!(w.engine(n).settings_named().unwrap(), account.map(|a| a.thing), "{f:?}");
-        assert!(w.engine(0).grants(&account.unwrap().thing).contains_key(&w.engine(n).tid()), "{f:?}: granted");
+        assert!(w.engine(0).grants(&account.unwrap().thing).contains_key(&w.engine(n).node_actor()), "{f:?}: granted");
     }
 }

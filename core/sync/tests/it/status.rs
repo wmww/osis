@@ -5,7 +5,7 @@
 
 use osis_base::memo::{Feed, Stamped, StampedSet};
 use osis_base::{BlobId, CommitId, Tid, Time};
-use osis_blob::{Unit, UnitKind};
+use osis_blob::Unit;
 use osis_engine::sync::{BodyId, Holding};
 use osis_proto::limits::PASS_WAIT_MS;
 use osis_sync::Result;
@@ -16,7 +16,7 @@ use osis_sync::types::{ConnId, RecordId, Scope, SourceClass, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const S: Unit = Unit { tid: Tid::from_bytes([1; 24]), kind: UnitKind::Thing };
+const S: Unit = Unit::Thing(Tid::from_bytes([1; 24]));
 const A: ConnId = ConnId(1);
 const B: ConnId = ConnId(2);
 const RA: RecordId = [0xa; 16];
@@ -100,7 +100,7 @@ struct Fake {
     /// The pass starts kept durably (`set_pass_begun`): what a restart keeps.
     begun: BTreeMap<Unit, Time>,
     /// The engine's `stranded` per read S.
-    strandings: Stamped<Unit, BTreeSet<Tid>>,
+    strandings: Stamped<Unit, BTreeSet<osis_base::ActorId>>,
     /// Each S this node became stranded on (`stranded_now`: a notification).
     stranded_told: Vec<Unit>,
 }
@@ -218,14 +218,14 @@ impl Ground for Fake {
     fn leave_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         self.leave.get(&()).cloned().unwrap_or_default()
     }
-    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<Tid>> {
+    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<osis_base::ActorId>> {
         self.strandings.get(s).cloned()
     }
     /// The fake's places are its ms: a pass begun in this one counts for what happened in it.
     fn place(&mut self) -> u64 {
         self.now - 1
     }
-    fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<Tid>) {
+    fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<osis_base::ActorId>) {
         self.stranded_told.push(*s);
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
@@ -981,7 +981,7 @@ fn self_revoke_judged_only_on_change() {
     assert_eq!(t.st.work().revokes, n + 1);
 }
 
-fn stranding() -> BTreeSet<Tid> {
+fn stranding() -> BTreeSet<osis_base::ActorId> {
     BTreeSet::new()
 }
 
@@ -1041,7 +1041,7 @@ fn a_pass_waits_for_a_peers_answer() {
 #[test]
 fn nobody_heard_strands_nobody_yet() {
     for heard in [true, false] {
-        let mut t = T::new(&[(S, Holding::Read), (Unit::Kept(S.tid), Holding::Read)]);
+        let mut t = T::new(&[(S, Holding::Read), (Unit::Kept(S.tid().unwrap()), Holding::Read)]);
         t.at(1);
         t.g.strandings.insert(S, stranding());
         t.settle();

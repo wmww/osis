@@ -49,9 +49,9 @@ fn encryptions(w: &mut World, c: &CommitId) -> usize {
 }
 
 /// Node 0 grants an actor nobody acts as read on `t`, a link's (a role commit, no rotation).
-fn grant_reader(w: &mut World, t: Tid) -> Tid {
+fn grant_reader(w: &mut World, t: Tid) -> osis_base::ActorId {
     let link = w.make_link(0, t, Role::Read);
-    osis_blob::ShareLink::actor(&link.seed).1.tid()
+    osis_blob::ShareLink::actor(&link.seed).1.id()
 }
 
 fn restart(w: &mut World, i: usize) {

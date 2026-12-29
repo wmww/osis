@@ -46,7 +46,7 @@ fn switches(seed: u64) -> [usize; 2] {
     let mut flood = Vec::new();
     for _ in 0..12 {
         flood.push(w.write(0, |e| {
-            let me = e.tid();
+            let me = e.node_actor();
             let mut m = Mutation::new();
             let x = e.new_thing(&mut m, me);
             e.commit(m).unwrap();
@@ -115,7 +115,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_key() {
 }
 
 /// Node `i`, holding one fork of two, chooses what keeps account `with`.
-fn takes_side(w: &mut World, i: usize, with: Tid) {
+fn takes_side(w: &mut World, i: usize, with: osis_base::ActorId) {
     let (forks, _) = w.engine(i).forks(usize::MAX);
     assert_eq!(forks.iter().map(Vec::len).collect::<Vec<_>>(), [2], "{forks:?}");
     let d = forks[0].iter().find(|d| d.actor != Some(with)).unwrap();
@@ -158,7 +158,7 @@ fn rotate_once(w: &mut World, i: usize) {
 /// per process: admins a (node 0) and b (node 1) of T (thing 0), store node 2 holding T to sync,
 /// nodes 3 and 4 a second node of a's account and of b's; every pair apart, a and b revoke each
 /// other. T, a and b.
-fn fork() -> (World, (Tid, Tid, Tid)) {
+fn fork() -> (World, (Tid, osis_base::ActorId, osis_base::ActorId)) {
     let mut w = world_of(0, 3, 5);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
