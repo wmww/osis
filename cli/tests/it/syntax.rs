@@ -174,7 +174,7 @@ fn printed_forms_plan_cli_3() {
     ]);
     assert_eq!(
         print(&v, None),
-        r#"["a\"\n\u0001é", h'00ff', true, -3, 1.0, 0.0025, -0.0, NaN, -Infinity, 1e300, strong(osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA), weak(osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA), {1: 2}, #{1}, #3, #3(5), tag(259, 7)]"#
+        r#"["a\"\n\u0001é", b64'AP8', true, -3, 1.0, 0.0025, -0.0, NaN, -Infinity, 1e300, strong(osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA), weak(osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA), {1: 2}, #{1}, #3, #3(5), tag(259, 7)]"#
     );
 }
 
@@ -195,9 +195,9 @@ fn input_forms_plan_cli_3() {
     assert!(p("99999999999999999999").is_err());
     assert!(p("tag(258, [])").is_err(), "a known tag has its own form");
     let t = Tid::from_bytes([1; 24]);
-    let al = move |w: &str| (w == "me").then_some(t);
-    assert_eq!(parse("[weak(me)]", None, &al), Ok(Value::List(vec![Value::Weak(t)])));
-    assert!(parse("[me]", None, &al).is_err(), "an untyped reference names its kind");
+    let al = move |w: &str| (w == "home").then_some(t);
+    assert_eq!(parse("[weak(home)]", None, &al), Ok(Value::List(vec![Value::Weak(t)])));
+    assert!(parse("[home]", None, &al).is_err(), "an untyped reference names its kind");
     // with a schema, JSON objects read as the struct
     let sc = schema();
     let ty = osis::internals::of_schema(sc.clone().into(), sc.aspects["t:rec.0"].ty.clone());

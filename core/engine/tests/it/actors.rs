@@ -886,6 +886,26 @@ fn an_actor_that_nothing_names_leaves_no_seeds() {
     assert_eq!(kept(&w), (1, 0));
 }
 
+// §4: what a thing that left was written by reads as its author's until it goes: the actors its grants name stay as long, and
+// then go too
+#[test]
+fn a_thing_that_left_keeps_its_authors_until_it_goes() {
+    let mut w = World::new(2);
+    w.make(0, "T", "#0", &[1]);
+    w.grants(0, "T", "#1", Write);
+    w.tell();
+    let c = w.writes(1, "T", "by the other").unwrap();
+    w.tell();
+    let (t, other) = (w.is("T"), osis_commit::RecordId::Actor(w.who("#1")));
+    let e = &mut w.nodes[0].engine;
+    e.unhold(Strong(t)).unwrap();
+    assert!(e.core.st.ix.commits.contains_key(&c) && e.actor_records().contains(&other));
+    assert!(e.core.st.ix.commits.get(&c).unwrap().valid().iter().all(|v| *v));
+    w.sync(0);
+    let e = &w.nodes[0].engine;
+    assert!(!e.core.st.ix.commits.contains_key(&c) && !e.actor_records().contains(&other));
+}
+
 // §7 Told: the revoker reaches one outsider alone and is lost. Whoever is left behind F gets the new seeds and why they were made from
 // that outsider, and goes on as F by the one succession; whoever was revoked gets nothing by them
 #[test]

@@ -13,7 +13,8 @@ use osis_schema::{Path, PathError};
 pub enum Error {
     /// A write or call names a thing not known here.
     UnknownThing { tid: Tid },
-    /// A role was to go to an actor whose keys are not here yet (`Osis::wait_known`).
+    /// A role was to go to an actor whose keys are not here: it is known once it joined a link of this node's or has a role on
+    /// something this node reads (`Osis::wait_known`).
     UnknownActor { actor: ActorId },
     /// This handle may not act as `actor`, or not so far as the call takes: that needs a role on the thing whose actor it is.
     NotActing { actor: ActorId },
@@ -71,8 +72,8 @@ pub enum Error {
 
 osis_base::impl_error!(Error {
     UnknownThing { tid } => ("unknown thing {tid}"),
-    UnknownActor { actor } => ("unknown actor {actor}"),
-    NotActing { actor } => ("this node may not act so as {actor}"),
+    UnknownActor { actor } => ("actor {actor} is not known here: it has to join a link of yours first, or to have a role on something this node reads"),
+    NotActing { actor } => ("this node may not act as {actor}, or not so far: that takes a role on the thing whose actor it is"),
     Permission { tid, needs } => ("needs {needs:?} on {tid} (or what writing it needs has not synced here yet)"),
     Type { path, reason } => ("type error at {path}: {reason}"),
     TooLarge { limit } => ("value larger than the read limit ({limit} bytes)"),

@@ -412,9 +412,16 @@ impl Ctx<'_> {
         osis_account::Account::of(&self.db)?.ok_or_else(|| exit(3, "this node acts for no account"))
     }
 
-    /// Resolves a thing: `osis://…`, bare, `home`, `node` (the node root), `$var`.
+    /// Resolves a thing: `osis://…`, bare, `home`, `root` (the node root), `$var`.
     pub fn tid(&self, s: &str) -> anyhow::Result<Tid> {
-        self.alias(s).or_else(|| Tid::parse(s).ok()).ok_or_else(|| usage(format!("not a tid: {s}")))
+        self.alias(s).or_else(|| Tid::parse(s).ok()).ok_or_else(|| {
+            usage(match s {
+                "me" => "me is an actor, not a thing: `home` holds what it makes".into(),
+                "node" => "node is an actor, not a thing: its node root is `root`".into(),
+                _ if self.actor(s).is_ok() => format!("{s} is an actor, not a thing (a tid is osis://...)"),
+                _ => format!("not a tid: {s}"),
+            })
+        })
     }
 
     /// Resolves an actor: its ID, `me`, `node` (the node's), `public`.
@@ -423,14 +430,19 @@ impl Ctx<'_> {
             "me" => self.me(),
             "node" => Ok(self.db.node_actor()),
             "public" => Ok(ActorId::PUBLIC),
-            _ => s.parse().map_err(|_| usage(format!("not an actor: {s}"))),
+            _ => s.parse().map_err(|_| {
+                usage(match self.alias(s).or_else(|| Tid::parse(s).ok()) {
+                    Some(_) => format!("{s} is a thing, not an actor: `osis actors {s}` lists its own, `osis make-actor {s}` gives it one"),
+                    None => format!("not an actor: {s}"),
+                })
+            }),
         }
     }
 
     pub fn alias(&self, s: &str) -> Option<Tid> {
         match s {
             "home" => self.home().ok(),
-            "node" => Some(self.db.node_root()),
+            "root" => Some(self.db.node_root()),
             _ => s.strip_prefix('$').and_then(|v| self.vars.get(v).copied()),
         }
     }

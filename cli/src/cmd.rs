@@ -540,19 +540,19 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let l = a.contact_link(&db, opt_ts(&until)?)?;
             ctx.one("link", l)
         }
-        Cmd::Contact(ContactCmd::Rm { account }) => {
+        Cmd::Contact(ContactCmd::Rm { actor }) => {
             let a = ctx.account()?.realm();
-            Ok(a.remove_contact(&db, ctx.actor(&account)?)?)
+            Ok(a.remove_contact(&db, ctx.actor(&actor)?)?)
         }
-        Cmd::Contact(ContactCmd::Profile { account }) => {
+        Cmd::Contact(ContactCmd::Profile { actor }) => {
             let a = ctx.account()?.realm();
-            let p = match account {
+            let p = match actor {
                 Some(x) => a.profile_of(&db, ctx.actor(&x)?)?,
                 None => a.profile(&db)?,
             };
             match p {
                 Some(p) => ctx.one("profile", p.to_uri()),
-                None => Err(exit(3, "no profile known for that account")),
+                None => Err(exit(3, "no profile known for that actor")),
             }
         }
         Cmd::Contact(ContactCmd::Add { link }) => {
@@ -624,7 +624,7 @@ pub fn redeem(ctx: &mut Ctx<'_>, link: &str, held_from: Option<&str>) -> anyhow:
     let held_from = held_from.map_or_else(|| ctx.home(), |h| ctx.tid(h))?;
     let t = confirm(ctx, ctx.db.redeem(&l, held_from))?;
     if held_from != ctx.db.node_root() && ctx.db.role_on(t)? == Some(Role::Sync) {
-        eprintln!("note: kept in a blind store as this account: who knows this node by its address alone will not find it here. On a server, grant its node instead and redeem with --in node");
+        eprintln!("note: kept in a blind store as this account: who knows this node by its address alone will not find it here. On a server, grant its node instead and redeem with --in root");
     }
     ctx.one("tid", t.to_uri())
 }

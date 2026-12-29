@@ -21,7 +21,7 @@ fn acting(db: &Osis) -> osis::Result<osis_account::Account> {
 }
 
 /// The person `db` acts for, as others know them.
-pub fn account(db: &Osis) -> osis::Result<osis::Tid> {
+pub fn account(db: &Osis) -> osis::Result<osis::ActorId> {
     Ok(acting(db)?.actor())
 }
 

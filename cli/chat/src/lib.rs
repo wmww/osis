@@ -51,7 +51,7 @@ pub enum Cmd {
     },
     /// Adds an account (its actor, from `osis contact add`); waits as `osis grant` does. For a server
     /// that carries the chat unread: its `node` (`osis whoami` there) and `--role sync`; it then redeems the chat's locator
-    /// with `osis link redeem --in node`
+    /// with `osis link redeem --in root`
     Add {
         chat: String,
         account: String,

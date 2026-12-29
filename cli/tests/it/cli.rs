@@ -56,9 +56,13 @@ impl S {
         self.call(args, "").code
     }
 
-    /// This store's account.
+    /// The actor of this store's account.
     fn me(&self) -> String {
         self.ok(&["whoami"]).out.lines().find_map(|l| l.strip_prefix("me\t")).unwrap().to_string()
+    }
+
+    fn home(&self) -> String {
+        self.ok(&["whoami"]).out.lines().find_map(|l| l.strip_prefix("home\t")).unwrap().to_string()
     }
 
     fn node(&self) -> String {
@@ -121,9 +125,9 @@ fn things_and_aspects_plan_cli_4() {
     assert!(t.starts_with("osis://"));
     assert_eq!(s.ok(&["get", &t, "note:title.0"]).line(), "\"hi\"");
     s.ok(&["set", &t, "note:m.0", "{\"a\": [1, 2.5], 1: #{h'00'}}"]);
-    assert_eq!(s.ok(&["get", &t, "note:m.0"]).line(), "{1: #{h'00'}, \"a\": [1, 2.5]}");
+    assert_eq!(s.ok(&["get", &t, "note:m.0"]).line(), "{1: #{b64'AA'}, \"a\": [1, 2.5]}");
     assert_eq!(s.ok(&["get", &t, "note:m.0", "[\"a\"]"]).line(), "[1, 2.5]");
-    assert_eq!(s.ok(&["get", &t, "note:m.0", "[1]"]).line(), "#{h'00'}");
+    assert_eq!(s.ok(&["get", &t, "note:m.0", "[1]"]).line(), "#{b64'AA'}");
     s.ok(&["set", &t, "note:m.0", "[\"b\"]", "true"]);
     assert_eq!(s.ok(&["get", &t, "note:m.0", "[\"b\"]"]).line(), "true");
     s.ok(&["rm", &t, "note:m.0", "[\"b\"]"]);
@@ -135,7 +139,7 @@ fn things_and_aspects_plan_cli_4() {
     assert_eq!(s.code(&["set", "--purge-by", "nobody", &t, "note:n.0", "6"]), 2);
     assert_eq!(s.ok(&["get", &t, "note:n.0"]).line(), "5");
     let show = s.ok(&["show", &t]).out;
-    assert!(show.contains("note:title.0\t\"hi\"") && show.contains("role\tadmin") && show.contains("created.0\t{admin: weak(osis://"), "{show}");
+    assert!(show.contains("note:title.0\t\"hi\"") && show.contains("role\tadmin") && show.contains(&format!("created.0\t{{admin: b64'{}'", s.me())), "{show}");
     s.ok(&["rm", &t, "note:title.0"]);
     assert_eq!(s.code(&["get", &t, "note:title.0"]), 3);
     // notes/api.md Large values: a value written from stdin streams back raw; its length reads
@@ -187,7 +191,7 @@ fn exit_codes_plan_cli_6() {
 fn store_dir_init_lock_plan_cli_2() {
     let d = tmp("lock");
     let s = S::dir(&d);
-    assert!(s.ok(&["init"]).out.starts_with("me\tosis://"));
+    assert!(s.ok(&["init"]).out.starts_with("me\t"));
     // spec/crypto.md, Deleted stays deleted (local keys): the store directory, its node and its
     // root key are the owner's only
     #[cfg(unix)]
@@ -326,7 +330,7 @@ fn json_output_plan_cli_5() {
     let t = o.out.split("\"tid\":\"").nth(1).unwrap().split('"').next().unwrap().to_string();
     assert_eq!(s.ok(&["--json", "get", &t, "a:b.0"]).line(), "1.5");
     let w = s.ok(&["--json", "whoami"]).out;
-    assert!(w.contains("\"me\":\"osis://") && w.contains("\"node\":\"osis://"), "{w}");
+    assert!(w.contains(&format!("\"me\":\"{}\"", s.me())) && w.contains(&format!("\"node\":\"{}\"", s.node())) && w.contains("\"root\":\"osis://"), "{w}");
     let e = s.call(&["--json", "get", &t, "a:b.0", ".x"], "");
     assert_eq!(e.code, 2);
     assert!(e.err.contains("\"kind\":\"Usage\""), "{}", e.err);
@@ -336,7 +340,7 @@ fn json_output_plan_cli_5() {
 #[test]
 fn write_script_atomic_plan_cli_4() {
     let s = S::mem();
-    let script = "# a note with a tag\ncreate --as n note:title.0 \"a b\"\nset $n note:tags.0 #{\"x\"}\nset $n note:m.0 [\"k\"] [weak($n), weak(me)]\n";
+    let script = "# a note with a tag\ncreate --as n note:title.0 \"a b\"\nset $n note:tags.0 #{\"x\"}\nset $n note:m.0 [\"k\"] [weak($n), weak(home)]\n";
     let o = s.call(&["write"], script);
     assert_eq!(o.code, 0, "{}", o.err);
     let mut lines = o.out.lines();
@@ -344,7 +348,7 @@ fn write_script_atomic_plan_cli_4() {
     assert_eq!(commit.len(), 64);
     let n = lines.next().unwrap().strip_prefix("n\t").unwrap().to_string();
     assert_eq!(s.ok(&["get", &n, "note:title.0"]).line(), "\"a b\"");
-    assert_eq!(s.ok(&["get", &n, "note:m.0", "[\"k\"]"]).line(), format!("[weak({n}), weak({})]", s.me()));
+    assert_eq!(s.ok(&["get", &n, "note:m.0", "[\"k\"]"]).line(), format!("[weak({n}), weak({})]", s.home()));
     // the third line fails: nothing of the script is committed
     let bad = format!("create --as x a:b.0 1\nset {n} a:c.0 2\nset osis://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA a:b.0 1\n");
     let o = s.call(&["write"], &bad);
@@ -524,7 +528,7 @@ fn watch_initial_not_counted_plan_cli_4() {
     s.ok(&["set", &t, "a:m.0", "{\"a\": 1, \"b\": 2}"]);
     let o = s.call(&["--timeout", "1ms", "watch", &t, "a:m.0", "[\"b\"]", "--count", "1"], "");
     assert_eq!((o.code, o.line()), (6, "initial - - a:m.0 2"), "{}", o.err);
-    let o = s.call(&["--timeout", "1ms", "grants", "me", "--watch", "--count", "1"], "");
+    let o = s.call(&["--timeout", "1ms", "grants", "home", "--watch", "--count", "1"], "");
     assert_eq!((o.code, o.out.lines().count(), o.err.trim()), (6, 1, "error: timed out after 0 change(s)"), "{}", o.out);
     assert_eq!(s.ok(&["--json", "retained"]).line(), "[]");
 }
@@ -786,10 +790,16 @@ fn expiry_admin_and_splice_commands() {
     assert_eq!(each.code, 0, "each aspect its own: {}", each.err);
     assert_eq!(s.call(&["write"], &format!("set {t} a:x.0 1\nset {t} a:cursor+.0 1\n")).code, 7, "durable beside ephemeral");
     // spec/permissions.md §1.3 Mint admin: `--admin G` makes G, an actor, the mint admin, which `grants` lists;
-    // a thing that is no actor is refused, and so is one held by what is written as another actor
-    assert_eq!(s.code(&["create", "--admin", &t, "t:x.0", "1"]), 7, "no actor");
+    // a thing in an actor's place is told how to come by one, an actor in a thing's what it is; one held by what is written
+    // as another actor is refused
+    let no_actor = s.call(&["create", "--admin", &t, "t:x.0", "1"], "");
+    assert!(no_actor.code == 2 && no_actor.err.contains("osis make-actor"), "{}", no_actor.err);
+    for a in ["me", "node", &g] {
+        let no_thing = s.call(&["show", a], "");
+        assert!(no_thing.code == 2 && no_thing.err.contains("is an actor, not a thing"), "{}", no_thing.err);
+    }
     assert_eq!(s.code(&["create", "--admin", &g, "t:x.0", "1"]), 7, "held by the home, written as me");
-    let made = s.ok(&["create", "--admin", &g, "--in", "node", "t:x.0", "1"]).line().to_string();
+    let made = s.ok(&["create", "--admin", &g, "--in", "root", "t:x.0", "1"]).line().to_string();
     let gs = s.ok(&["grants", &made]).out;
     assert!(gs.lines().any(|l| l == format!("{g} admin")), "{gs}");
     assert_ne!(s.code(&["create", "--admin", &g[..g.len() - 1], "t:x.0", "1"]), 0, "a malformed admin");

@@ -96,7 +96,7 @@ accept)
 	pin=$1 from=$2; s=$(short "$pin"); bin="$DF/bin/osis-$s"; dir="$DF/shared-$s"
 	# through the shared node's daemon: redeeming the locator holds it, kept in a blind store by the
 	# sync granted its node root (the creator's daemon dials the shared node)
-	"$bin" --no-lan -s "$dir/store" --timeout 60s link redeem --in node "$(cat "$from/locator")" >/dev/null
+	"$bin" --no-lan -s "$dir/store" --timeout 60s link redeem --in root "$(cat "$from/locator")" >/dev/null
 	"$bin" --no-lan -s "$dir/store" status
 	;;
 join)

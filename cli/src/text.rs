@@ -70,7 +70,8 @@ fn pv(o: &mut String, v: &Value, ty: Ty<'_>) {
         Value::Float(f) => o.push_str(&float_text(f.get())),
         Value::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
         Value::Str(s) => quote(o, s),
-        Value::Bytes(b) => o.push_str(&format!("h'{}'", hex::encode(b))),
+        // as an actor's ID prints, so that one is recognized in a value
+        Value::Bytes(b) => o.push_str(&format!("b64'{}'", base64url::encode(b))),
         Value::Strong(t) => o.push_str(&format!("strong({})", t.to_uri())),
         Value::Weak(t) => o.push_str(&format!("weak({})", t.to_uri())),
         Value::Enum(c, p) => {

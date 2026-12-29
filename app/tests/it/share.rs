@@ -37,7 +37,7 @@ fn accept(d: &Data, other: &Data, t: osis::Tid) {
 }
 
 /// A tag Alice made in the app and shared with Bob (`role`), and its actor, whom what is in it is shared with.
-fn shared_tag(a: &Data, b: &Data, role: Role) -> (osis::Tid, osis::Tid) {
+fn shared_tag(a: &Data, b: &Data, role: Role) -> (osis::Tid, osis::ActorId) {
     let tag = osis_kit::facets::create(a, "tag").unwrap();
     // the tests share notes with it, which the app does not do yet
     let actor = a.db.make_actor(tag).unwrap();

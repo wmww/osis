@@ -138,7 +138,8 @@ pub struct SetRoleFlags {
 pub enum Cmd {
     /// Create a store: a new node and account
     Init,
-    /// This store's account (`me`, whom others grant, and `home`, what holds what it makes) and node
+    /// Whom others grant (`me`, an actor), the thing that holds what it makes (`home`), and this node: its actor (`node`) and
+    /// the thing that holds what it alone keeps (`root`)
     Whoami,
     /// Hold things on this node (a strong in its node root)
     Hold { t: Vec<String> },
@@ -154,7 +155,7 @@ pub enum Cmd {
     #[command(subcommand)]
     Clients(ClientsCmd),
     /// Keep the store open: sync, print notifications. As a server for others: grant its `node` (`whoami`) sync on a thing,
-    /// then there `link redeem --in node` the thing's locator
+    /// then there `link redeem --in root` the thing's locator
     Serve {
         /// Listen at this transport URL under the node's key (repeatable): other nodes sync, and
         /// clients connect, there. A line `URL#KEY.NAME` per address prints first
@@ -279,9 +280,9 @@ pub enum Cmd {
         #[arg(long)]
         count: Option<usize>,
     },
-    /// The actors of T: as whom those with a role on it act
+    /// The actors of T: whoever has a role on T acts as them where they are granted
     Actors { t: String },
-    /// Give T an actor, which can be granted roles: prints its tid
+    /// Give T an actor, which can be granted roles on other things: prints it
     MakeActor { t: String },
     /// Grant ACTOR ROLE (sync, read, write, admin) on T, or change the grant's --may-grant (no
     /// ROLE: as it is). Never lowers. Waits until T's other nodes hold the grant (exit 6 past --timeout: done here, it goes on as this node syncs)
@@ -399,7 +400,7 @@ pub struct FireArgs {
     pub ak: String,
     #[arg(allow_hyphen_values = true)]
     pub value: String,
-    /// Replace the acting thing's fire C with VALUE (C as `fired` prints it)
+    /// Replace one's own fire C with VALUE (C as `fired` prints it)
     #[arg(long, value_name = "C")]
     pub replaces: Option<String>,
     #[command(flatten)]
@@ -428,7 +429,7 @@ pub struct OpArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum ForkCmd {
-    /// List what was done in each: `FORK COMMIT THING AUTHOR ACTOR|keys [stands]` (whom it revoked, or THING's keys replaced), then how many were left out
+    /// List what was done in each: `FORK COMMIT THING|- AUTHOR ACTOR|keys [stands]` (whom it revoked on THING, or that it replaced AUTHOR's keys), then how many were left out
     Ls,
     /// Make one count: its commit, and whom it revoked or `keys`, as listed. The one of yourself, against one this node made: you are out, at every node
     Choose { commit: String, took: String },
@@ -501,7 +502,7 @@ pub enum LinkCmd {
     Redeem {
         link: String,
         /// The thing whose holds.0 holds it, joined as whom this node writes that (default: `home`). On a server that
-        /// keeps things for others: `node`, as they then find it by the address `serve` prints, and know it by no account
+        /// keeps things for others: `root`, as they then find it by the address `serve` prints, and know it by no account
         #[arg(long = "in", value_name = "H")]
         in_: Option<String>,
     },
@@ -523,9 +524,9 @@ pub enum ContactCmd {
     /// grant this one)
     Add { link: String },
     /// Removes a contact: leaves what its link joined and lets its profile go
-    Rm { account: String },
-    /// This account's profile thing, or the profile of contact ACCOUNT
-    Profile { account: Option<String> },
+    Rm { actor: String },
+    /// This account's profile, a thing, or that of the contact ACTOR
+    Profile { actor: Option<String> },
 }
 
 #[derive(Subcommand, Debug)]
