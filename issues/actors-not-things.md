@@ -23,7 +23,7 @@ Separate **actors** from **things** so there is one kind of thing and one concep
 - **Spec and notes:** update `spec/actors.md`, `spec/data-model.md`, `spec/permissions.md`, `spec/keys.md`, `spec/sync-set.md`, `notes/actors.md`, `notes/accounts.md` once built.
 
 ## State of the build
-Every library and binary of the workspace is built so and compiles without a warning. Tests: osis-base to osis-keys, osis-proto and the vectors pass; osis-engine's are being made green; osis-sync's run, all but one pass; the doc examples of `osis` pass. **The other tests of osis, osis-account, osis-chat, the cli, osis-kit and osis-app do not compile yet**, so of those crates little has run.
+Every library and binary of the workspace is built so and compiles without a warning. Tests: osis-base to osis-keys, osis-proto and the vectors pass; osis-engine's are being made green; osis-sync's run, all but two pass; the doc examples of `osis` pass. **The other tests of osis, osis-account, osis-chat, the cli, osis-kit and osis-app do not compile yet**, so of those crates little has run.
 
 **Records** (spec/wire.md §3, `osis_commit::Record`): what proves itself is one kind of object: a thing's creation record, an actor's, a succession, and what a succession tells. Each goes in a record blob of its own. So `told` is an entry like any: who syncs the key unit holds it while `State::key_unit` lists it, and asks for it as for any entry it lacks.
 
@@ -35,6 +35,7 @@ Where things are:
 
 Left, in order:
 - **A regression**: core/sync `rest::writers_of_a_ring_that_meet_two_by_two_come_to_rest`. After two nodes meet, both replace the same actor's keys at once, and the rivals stay. Before the split nobody did. Three successions were made then, six now. Untraced.
+- **Secrets left behind**: `actors::settle` lets an actor go and leaves the seeds opened of its keys (`kd/`), as it never calls `drop_seeds`. Failing: core/sync `growth::a_thing_leaving_goes_while_its_mint_admins_unit_stays`.
 - **core/osis/tests**: about 180 errors, most of them a `Tid` for an `ActorId`. `.node()` was rewritten to `.node_root()` everywhere, so where a test grants to, compares with or acts as `node`, `me` or `party`, it is `node_actor()` or `author()`. To settle first: `common::know` keeps an actor known by holding it as a thing, which no longer means anything. An actor's record goes where no held thing names it and no pass is in flight, so `know` has to have a held thing name the actor, or the harness has to hold a pass open.
 - **libs/account, libs/chat, cli, cli/chat, libs/kit, app tests**: then these. The account's stories search stores for the nodes' tids: they are to search for the nodes' actors too.
 - The client port between two processes, the cli against a real store and the GUI have not been run.
