@@ -4,7 +4,7 @@
 //! hold one shared set, and nothing of a thing a node does not hold stays in its store.
 
 use super::{Step, World, grant};
-use osis_base::{Ak, CommitId, Role, Tid, Value};
+use osis_base::{ActorId, Ak, CommitId, Role, Tid, Value};
 use osis_engine::flows::grants::Lowering;
 use osis_engine::sync::{Holding, Unit};
 use osis_engine::{Engine, Mutation};
@@ -151,7 +151,7 @@ fn unpair(w: &mut World, i: usize, j: usize) -> Result<String, String> {
     if j >= w.len() || j == i || w.node(j).account != Some(of) {
         return Ok("skipped: not another node of the account".into());
     }
-    let node = w.nodes[j].node.engine().tid();
+    let node = w.nodes[j].node.engine().node_actor();
     // node j loses read on what the account reads
     w.expect_lost(j);
     w.expect_fallen(j);
@@ -164,16 +164,16 @@ fn thing(w: &World, k: usize) -> Option<Tid> {
     w.history.things.get(k).map(|x| x.0)
 }
 
-fn grantee_tid(w: &mut World, i: usize, h: Grantee) -> Option<Tid> {
+fn grantee(w: &mut World, i: usize, h: Grantee) -> Option<ActorId> {
     match h {
         Grantee::Node(j) => (j < w.len()).then(|| w.node(j).account.map(|a| a.actor)).flatten(),
         Grantee::Thing(k) => thing(w, k).and_then(|t| actor_of(w, i, t)),
-        Grantee::Public => Some(Tid::PUBLIC),
+        Grantee::Public => Some(ActorId::PUBLIC),
     }
 }
 
 /// The actor of thing `t`, made by node `i` where it has none.
-pub(super) fn actor_of(w: &mut World, i: usize, t: Tid) -> Option<Tid> {
+pub(super) fn actor_of(w: &mut World, i: usize, t: Tid) -> Option<ActorId> {
     let had = w.engine(i).actors_of(&t).into_iter().next();
     had.or_else(|| w.write(i, |e| e.make_actor(&t)).ok().map(|x| x.0))
 }
@@ -214,13 +214,13 @@ fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, St
 /// Node `i` gives actor `h` role `g` on thing `k`, telling nobody: the actor's nodes enter `k`
 /// only by references they already follow.
 fn give(w: &mut World, i: usize, k: usize, h: Grantee, g: Gives) -> Result<String, String> {
-    let (Some(t), Some(actor)) = (thing(w, k), grantee_tid(w, i, h)) else { return Ok("skipped: no such thing or actor".into()) };
+    let (Some(t), Some(actor)) = (thing(w, k), grantee(w, i, h)) else { return Ok("skipped: no such thing or actor".into()) };
     w.grants(i, t, actor, &grant(g.role())).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
 /// Node `i` lowers actor `h` on thing `k` to `g`, or revokes it (`None`).
 fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Gives>) -> Result<String, String> {
-    let (Some(t), Some(actor)) = (thing(w, k), grantee_tid(w, i, h)) else { return Ok("skipped: no such thing or actor".into()) };
+    let (Some(t), Some(actor)) = (thing(w, k), grantee(w, i, h)) else { return Ok("skipped: no such thing or actor".into()) };
     // the lowered actor's nodes, and those reading through it, lose read on t (through a thing,
     // on what it holds roles on too) and writes the lowering left out fall
     let chain = matches!(h, Grantee::Thing(_));
@@ -250,7 +250,7 @@ fn strong(w: &mut World, i: usize, from: Option<usize>, k: usize, on: bool) -> R
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reads {
     pub value: Option<Value>,
-    pub roles: Vec<(Tid, Role)>,
+    pub roles: Vec<(ActorId, Role)>,
 }
 
 pub fn reads(e: &mut Engine, t: &Tid) -> Reads {

@@ -6,7 +6,7 @@
 //! would: names it knows (`Knows`), and whatever anyone sent it. What it signs is `bent`'s. Several
 //! lies go one after the other. The network itself never alters content.
 
-use osis_base::{BlobId, CommitId, Tid};
+use osis_base::{ActorId, BlobId, CommitId, Tid};
 use osis_blob::{Certificates, DeleteItem, Stamp, Unit, UnitName, Wrap};
 use osis_proto::limits::{MAX_FETCH_IDS, TOP_BIT};
 use osis_proto::msg::{Named, WantId, flow};
@@ -90,6 +90,7 @@ pub enum Of {
 #[derive(Clone, Debug, Default)]
 pub struct Knows {
     pub things: Vec<Tid>,
+    pub actors: Vec<ActorId>,
     pub blobs: Vec<BlobId>,
     pub commits: Vec<CommitId>,
     /// Role commits and records it has, in messages.
@@ -111,7 +112,7 @@ impl Knows {
     }
 
     fn units(&self) -> Vec<Unit> {
-        self.things.iter().flat_map(|t| [Unit::Thing(*t), Unit::Kept(*t), Unit::Keys(*t)]).collect()
+        self.things.iter().flat_map(|t| [Unit::Thing(*t), Unit::Kept(*t)]).chain(self.actors.iter().map(|a| Unit::Keys(*a))).collect()
     }
 
     /// Who signs on the thing of `s`.
@@ -411,10 +412,10 @@ impl Liar {
         match l {
             Lie::Names(class) => {
                 let fits = |u: &&Unit| match class {
-                    SourceClass::Reader => u.kind != osis_blob::UnitKind::Keys,
-                    SourceClass::Store => u.kind == osis_blob::UnitKind::Kept,
-                    SourceClass::Wanted => u.kind != osis_blob::UnitKind::Kept,
-                    SourceClass::Open => u.kind == osis_blob::UnitKind::Keys,
+                    SourceClass::Reader => u.actor().is_none(),
+                    SourceClass::Store => u.is_kept(),
+                    SourceClass::Wanted => !u.is_kept(),
+                    SourceClass::Open => u.actor().is_some(),
                 };
                 let units: Vec<Named> = units.iter().filter(fits).map(|u| Named::new(u.name(), Some(class))).collect();
                 units.chunks(64).map(|p| Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: p.to_vec(), more: false, at }).collect()

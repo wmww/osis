@@ -22,7 +22,7 @@ mod quiet;
 pub mod trace;
 
 use lies::{Lie, Liar};
-use osis_base::{Clock, ManualClock, Tid, Time};
+use osis_base::{ActorId, Clock, ManualClock, Tid, Time};
 use osis_crypto::{Rng, SeededRng};
 use osis_engine::Engine;
 use osis_proto::FrameDecoder;
@@ -148,7 +148,7 @@ pub struct WNode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Account {
     pub thing: Tid,
-    pub actor: Tid,
+    pub actor: ActorId,
     pub home: Tid,
     pub profile: Tid,
 }
@@ -661,13 +661,13 @@ impl World {
     }
 
     /// A new node paired at `role` as a node of node `i`'s account (notes/accounts.md
-    /// Pairing, its offer's link aside): node `i` is shown its node root and grants it, and hands
+    /// Pairing, its offer's link aside): node `i` is shown its node's actor and grants it, and hands
     /// back A's locator, which it redeems for its node root; then it publishes where it is dialed.
     pub fn pair_at(&mut self, i: usize, role: osis_base::Role) -> usize {
         let j = self.add_bare_node();
         let account = self.node(i).account.expect("an account");
         let acc = account.thing;
-        let node = self.engine(j).tid();
+        let node = self.engine(j).node_actor();
         let admin = grant(role);
         match self.grants(i, acc, node, &admin) {
             Err(osis_engine::Error::Store(_)) => drop(self.grants(i, acc, node, &admin).expect("pairing again after a store failure")),
@@ -677,12 +677,12 @@ impl World {
         // node root, entering A by its role at the pairer
         let link = self.locator(i, acc).expect("A's locator");
         self.write(j, |e| {
-            let (n, mut m) = (e.tid(), osis_engine::Mutation::new());
+            let (n, mut m) = (e.root(), osis_engine::Mutation::new());
             m.set(n, &osis_schema::core_types::SETTINGS, &osis_base::Weak(acc)).unwrap();
             e.commit(m)?;
             if role >= osis_base::Role::Write { e.publish_dial_on(&[acc, account.profile]) } else { Ok(()) }
         }).expect("name the account");
-        let root = self.engine(j).tid();
+        let root = self.engine(j).root();
         let n = self.node_mut(j);
         assert!(!matches!(n.node.redeem(&link, root), osis_sync::types::Waiting::Never(_)), "A's link redeemed");
         self.deliver(j, Input::Wrote);
@@ -747,21 +747,18 @@ impl World {
 
     /// Node `i` grants `actor` `grant` on `t`, shown `actor`'s key unit first where it holds none
     /// (spec/permissions.md §2.4: a granter holds the grantee's current keys).
-    pub fn grants(&mut self, i: usize, t: Tid, actor: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
+    pub fn grants(&mut self, i: usize, t: Tid, actor: ActorId, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
         self.grants_with(i, t, actor, grant, osis_engine::flows::grants::History::All)
     }
 
     /// `grants`, handing `history` of what was written before it.
-    pub fn grants_with(&mut self, i: usize, t: Tid, actor: Tid, grant: &osis_schema::core_types::Grant, history: osis_engine::flows::grants::History) -> osis_engine::Result<osis_engine::flows::Done> {
+    pub fn grants_with(&mut self, i: usize, t: Tid, actor: ActorId, grant: &osis_schema::core_types::Grant, history: osis_engine::flows::grants::History) -> osis_engine::Result<osis_engine::flows::Done> {
         let pass = self.engine(i).open_pass();
         // (in a product a contact's profile names it, spec/permissions.md §2.4)
         if !self.engine(i).grantable(&actor) {
             let from = (0..self.len()).find(|&j| j != i && self.engine(j).grantable(&actor)).expect("somebody holds the actor's keys");
-            let e = self.engine(from);
-            let record = e.core.created(&actor).cloned().expect("its record");
-            let of: BTreeSet<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role() && h.author() == actor && h.things().contains(&actor))).collect();
-            let shown = e.shown(&of)?;
-            self.write(i, |e| e.learn_records(vec![record]).and_then(|_| e.take_shown(&shown)))?;
+            let shown = self.engine(from).key_unit_shown(&actor)?;
+            self.write(i, |e| e.take_shown(&shown))?;
         }
         let done = self.write(i, |e| e.grant_with(&t, actor, grant, history));
         if !self.node_mut(i).node.engine().closed() {
@@ -771,16 +768,16 @@ impl World {
     }
 
     /// `grants`, then the grantee is told (`tell`), as one handed a locator is (core tells no grantee).
-    pub fn told(&mut self, i: usize, t: Tid, actor: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
+    pub fn told(&mut self, i: usize, t: Tid, actor: ActorId, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
         let done = self.grants(i, t, actor, grant)?;
         self.tell(i, t, actor);
         Ok(done)
     }
 
-    /// Node `i` tells `actor` of its role on `t`: each node acting for `actor` (or whose node
-    /// thing it is) redeems node `i`'s locator of `t`.
-    pub fn tell(&mut self, i: usize, t: Tid, actor: Tid) {
-        let to: Vec<usize> = (0..self.len()).filter(|&j| j != i && (self.node(j).account.is_some_and(|a| a.actor == actor) || self.nodes[j].node.engine().tid() == actor)).collect();
+    /// Node `i` tells `actor` of its role on `t`: each node acting for `actor` (or whose own
+    /// it is) redeems node `i`'s locator of `t`.
+    pub fn tell(&mut self, i: usize, t: Tid, actor: ActorId) {
+        let to: Vec<usize> = (0..self.len()).filter(|&j| j != i && (self.node(j).account.is_some_and(|a| a.actor == actor) || self.nodes[j].node.engine().node_actor() == actor)).collect();
         if !to.is_empty()
             && let Some(link) = self.locator(i, t)
         {
@@ -808,7 +805,7 @@ impl World {
     /// Node `i` redeems a link of either format, held from its account's home (else its node root).
     pub fn redeem_any(&mut self, i: usize, link: &osis_blob::Link) -> osis_sync::types::Waiting {
         let n = self.node_mut(i);
-        let held_from = n.account.map_or_else(|| n.node.engine().tid(), |a| a.home);
+        let held_from = n.account.map_or_else(|| n.node.engine().root(), |a| a.home);
         let w = n.node.redeem(link, held_from);
         self.deliver(i, Input::Wrote);
         w
@@ -908,11 +905,11 @@ impl World {
     /// Debug builds: node `i`'s view of thing `t`, for a sync failure that would otherwise need
     /// prints across engine and osis-sync: the grants it reads, each held commit writing `t`
     /// (`describe_commit`), how it syncs `t` and its open members of
-    /// `t`'s units. Node tids are marked `(n<j>)`, accounts `(account of n<j>)`.
+    /// `t`'s units. Nodes' actors are marked `(n<j>)`, accounts `(account of n<j>)`.
     #[cfg(debug_assertions)]
     #[allow(dead_code)] // for tracing a failure by hand
     pub fn view(&mut self, i: usize, t: &Tid) -> String {
-        let mut names: Vec<(String, String)> = (0..self.nodes.len()).map(|j| (self.engine(j).tid().to_string(), format!("n{j}"))).collect();
+        let mut names: Vec<(String, String)> = (0..self.nodes.len()).map(|j| (self.engine(j).node_actor().to_string(), format!("n{j}"))).collect();
         for j in 0..self.nodes.len() {
             if let Some(a) = self.node(j).account.map(|a| a.actor.to_string())
                 && !names.iter().any(|(x, _)| *x == a)
@@ -930,8 +927,8 @@ impl World {
         let commits: Vec<String> = e.commit_ids().iter().filter_map(|c| e.describe_commit(c)).filter(|d| d.split_once(" on [").is_some_and(|(_, parts)| parts.contains(&on))).collect();
         out.push(format!("  held commits writing it ({}):", commits.len()));
         out.extend(commits.into_iter().map(|d| name(format!("    {d}"))));
-        out.push(format!("  syncs {:?}", self.store(i).syncs().into_iter().filter(|(x, _)| x.tid == *t).collect::<Vec<_>>()));
-        let ss: BTreeSet<Unit> = self.store(i).syncs().into_keys().filter(|x| x.tid == *t).collect();
+        out.push(format!("  syncs {:?}", self.store(i).syncs().into_iter().filter(|(x, _)| x.tid() == Some(*t)).collect::<Vec<_>>()));
+        let ss: BTreeSet<Unit> = self.store(i).syncs().into_keys().filter(|x| x.tid() == Some(*t)).collect();
         let members = self.open_members(i, &ss);
         out.push(format!("  open members ({}):", members.len()));
         out.extend(members.into_iter().map(|l| format!("    {l}")));
@@ -959,10 +956,10 @@ impl World {
     }
 
     /// Debug builds: commit `c` named, for a trace's `C..` (`Engine::describe_commit`, by the
-    /// first node holding its record), each node's tid marked `(n<j>)`.
+    /// first node holding its record), each node's actor marked `(n<j>)`.
     #[cfg(debug_assertions)]
     pub fn describe_commit(&mut self, c: &osis_base::CommitId) -> String {
-        let names: Vec<(String, String)> = (0..self.nodes.len()).map(|j| (self.engine(j).tid().to_string(), format!("n{j}"))).collect();
+        let names: Vec<(String, String)> = (0..self.nodes.len()).map(|j| (self.engine(j).node_actor().to_string(), format!("n{j}"))).collect();
         let Some(mut d) = (0..self.nodes.len()).find_map(|i| self.engine(i).describe_commit(c)) else {
             return format!("{c:?}: held by no node");
         };
@@ -1588,11 +1585,11 @@ pub fn fixture_with<T: Clone + Send + 'static>(key: &str, build: impl FnOnce() -
 /// its actor F; the home, minted with F and held from A; the profile, minted with F and held from home.
 fn make_account(e: &mut Engine) -> osis_engine::Result<Account> {
     use osis_schema::core_types as ct;
-    let node = e.tid();
+    let root = e.root();
     let mut m = osis_engine::Mutation::new();
-    let thing = e.new_thing(&mut m, node);
-    history::strong_in(&mut m, node, thing, true)?;
-    m.set(node, &ct::SETTINGS, &osis_base::Weak(thing))?;
+    let thing = e.new_thing(&mut m, e.node_actor());
+    history::strong_in(&mut m, root, thing, true)?;
+    m.set(root, &ct::SETTINGS, &osis_base::Weak(thing))?;
     e.commit(m)?;
     let actor = e.make_actor(&thing)?.0;
     let record = e.thing_record(actor, None);
@@ -1638,7 +1635,7 @@ pub fn hold(w: &mut World, i: usize, t: Tid) {
 }
 
 /// The actor of thing `t`, whose admin node `i` acts as.
-pub fn actor_of(w: &mut World, i: usize, t: Tid) -> Tid {
+pub fn actor_of(w: &mut World, i: usize, t: Tid) -> ActorId {
     history::actor_of(w, i, t).expect("an admin of the thing")
 }
 

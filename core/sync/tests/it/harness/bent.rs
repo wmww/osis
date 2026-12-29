@@ -11,9 +11,9 @@ use super::forge::{grafted, swapped};
 use super::history::{reads, value_ak};
 use super::lies::{Knows, Lie};
 use super::{World, fixture_with, grant, hold, make};
-use osis_base::{BlobId, CommitId, CreationRecord, Role, Tid, Value};
+use osis_base::{ActorId, BlobId, CommitId, Role, Tid, Value};
 use osis_blob::{Certificates, Unit};
-use osis_commit::{CommitBlob, Kind};
+use osis_commit::{CommitBlob, Kind, Record};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 use osis_proto::Event;
@@ -141,7 +141,7 @@ fn sets(w: &mut World, x: &mut Story, i: usize, t: Tid, v: &str) {
     x.hears(w);
 }
 
-fn lowers(w: &mut World, i: usize, t: Tid, who: Tid) {
+fn lowers(w: &mut World, i: usize, t: Tid, who: ActorId) {
     w.write(i, |e| e.lower(&t, &Lowering { actor: who, new: None, retain: None })).unwrap();
 }
 
@@ -169,7 +169,7 @@ fn scene(part: Part) -> (World, Story) {
     // (each account's too: its actor's seeds stand there)
     let accounts = (0..w.len()).map(|i| w.node(i).account.unwrap().thing).collect::<Vec<_>>();
     for a in x.things().into_iter().chain(accounts) {
-        let me = w.engine(ALICE).tid();
+        let me = w.engine(ALICE).node_actor();
         x.ear.did(ALICE, Act::Thing(a, me));
     }
     let eve = w.node(EVE).account.unwrap().actor;
@@ -201,8 +201,8 @@ fn scene(part: Part) -> (World, Story) {
     }
     match part {
         Part::Node(_) => {
-            let root = w.engine(EVE).tid();
-            lowers(&mut w, ALICE, x.account.unwrap(), root);
+            let node = w.engine(EVE).node_actor();
+            lowers(&mut w, ALICE, x.account.unwrap(), node);
         }
         Part::Writer => lowers(&mut w, ALICE, t, eve),
         _ => {}
@@ -212,7 +212,7 @@ fn scene(part: Part) -> (World, Story) {
     sets(&mut w, &mut x, FRIEND, t, "two");
     sets(&mut w, &mut x, BOB, own, "two");
     w.run();
-    x.stored = w.entries(STORE).into_iter().filter(|(u, _)| u.tid == t).map(|x| x.1.blob).collect();
+    x.stored = w.entries(STORE).into_iter().filter(|(u, _)| u.tid() == Some(t)).map(|x| x.1.blob).collect();
     (w, x)
 }
 
@@ -229,15 +229,20 @@ impl World {
         ids.into_iter().filter_map(|c| CommitBlob::decode(&self.engine(i).package(&c).unwrap()?.bytes).ok()).filter(|b| b.header.kind == Kind::Role).collect()
     }
 
-    fn records_at(&mut self, i: usize, of: &BTreeSet<Tid>) -> Vec<CreationRecord> {
-        of.iter().filter_map(|t| self.engine(i).core.created(t).cloned()).collect()
+    /// What node `i` has that role commits `of` are judged by: the records of their things, and their authors' key units.
+    fn records_at(&mut self, i: usize, of: &[CommitBlob]) -> Vec<Record> {
+        let e = self.engine(i);
+        let things: BTreeSet<Tid> = of.iter().flat_map(|b| b.header.things()).collect();
+        let authors: BTreeSet<ActorId> = of.iter().map(|b| b.header.author()).collect();
+        let created: Vec<Record> = things.iter().filter_map(|t| e.core.created(t).cloned()).map(Record::Thing).collect();
+        created.into_iter().chain(authors.iter().flat_map(|a| e.key_unit_shown(a).unwrap().records)).collect()
     }
 
     /// The hostile node makes up what `s` says: the commits to show, but for what its node shows by itself.
     fn signs(&mut self, s: Sign, x: &Story, n: usize) -> Vec<CommitBlob> {
-        let mut honest: BTreeSet<Tid> = HONEST.iter().map(|i| self.node(*i).account.unwrap().actor).collect();
-        honest.extend([ALICE, BOB].map(|i| self.engine(i).tid()));
-        let mine = self.engine(EVE).tid();
+        let mut honest: BTreeSet<ActorId> = HONEST.iter().map(|i| self.node(*i).account.unwrap().actor).collect();
+        honest.extend([ALICE, BOB].map(|i| self.engine(i).node_actor()));
+        let mine = self.engine(EVE).node_actor();
         let twin = self.node(TWIN).account.unwrap().actor;
         let roles = self.roles_at(EVE);
         let (own, others): (Vec<_>, Vec<_>) = roles.into_iter().partition(|b| b.header.author() == mine);
@@ -266,7 +271,7 @@ impl World {
                 }
             }
             Sign::Swaps => {
-                let ids: [BTreeSet<Vec<u8>>; 2] = [own.iter().chain(&others).map(|b| b.id().0.to_vec()).collect(), honest.iter().chain(&x.things()).chain([&mine, &twin]).map(|t| t.as_bytes().to_vec()).collect()];
+                let ids: [BTreeSet<Vec<u8>>; 3] = [own.iter().chain(&others).map(|b| b.id().0.to_vec()).collect(), honest.iter().chain([&mine, &twin]).map(|a| a.as_bytes().to_vec()).collect(), x.things().iter().map(|t| t.as_bytes().to_vec()).collect()];
                 for b in &own {
                     let bytes = b.encode();
                     for (kind, y) in ids.iter().flat_map(|k| k.iter().map(move |y| (k, y))) {
@@ -308,26 +313,27 @@ impl World {
         for i in 0..self.len() {
             k.things.extend(self.engine(i).commit_ids().into_iter().filter_map(|c| self.engine(i).header(&c).map(|h| h.things().into_iter().collect::<Vec<_>>())).flatten());
             k.commits.extend(self.engine(i).commit_ids());
+            k.actors.extend(self.engine(i).commit_ids().into_iter().filter_map(|c| self.engine(i).header(&c).map(|h| h.author())));
             k.blobs.extend(self.entries(i).into_iter().map(|e| e.1.blob));
         }
         // a few of many: each is asked for under every unit
-        (k.things, k.blobs, k.commits) = (few(k.things, 24), few(k.blobs, 48), few(k.commits, 48));
+        (k.things, k.actors, k.blobs, k.commits) = (few(k.things, 24), few(k.actors, 24), few(k.blobs, 48), few(k.commits, 48));
         k.things.extend(x.things().into_iter().filter(|t| !k.things.contains(t)).collect::<Vec<_>>());
         k.keys = self.blob_keys(EVE);
         k.acting_keys = x.things().into_iter().filter_map(|t| Some((t, self.engine(EVE).signs_on(&t, None)?))).collect();
-        let records = self.records_at(EVE, &made.iter().flat_map(|b| b.header.things()).collect());
+        let records = self.records_at(EVE, &made);
         k.signed = made.iter().map(|b| (b.header.aspects[0].tid, shown(std::slice::from_ref(b), &records))).collect();
         let roles = self.roles_at(EVE);
-        let records = self.records_at(EVE, &roles.iter().flat_map(|b| b.header.things()).collect());
+        let records = self.records_at(EVE, &roles);
         k.roles = roles.chunks(16).map(|p| shown(p, &records)).collect();
         // of what it wrote itself since it is out
         let of = |w: &mut World, b: &BlobId| w.engine(EVE).blob_commit(b).is_some_and(|c| w.engine(EVE).made_here(&c) && !x.before.contains(&c));
-        let mine: Vec<(Unit, osis_sync::types::Entry)> = self.entries(EVE).into_iter().filter(|(u, e)| x.things().contains(&u.tid) && of(self, &e.blob)).collect();
+        let mine: Vec<(Unit, osis_sync::types::Entry)> = self.entries(EVE).into_iter().filter(|(u, e)| u.tid().is_some_and(|t| x.things().contains(&t)) && of(self, &e.blob)).collect();
         for (u, e) in mine {
-            if let Some(b) = self.bytes(EVE, &e.blob) {
+            if let (Some(b), Some(t)) = (self.bytes(EVE, &e.blob), u.tid()) {
                 x.given.insert(e.blob);
-                k.entries.push((Unit::Kept(u.tid).name(), Event::Added { blob_id: e.blob, blob: Some(b.clone()), wrap: e.wrap, stamp: e.stamp.clone() }));
-                k.entries.push((Unit::Thing(u.tid).name(), Event::Added { blob_id: e.blob, blob: Some(b), wrap: e.wrap, stamp: e.stamp }));
+                k.entries.push((Unit::Kept(t).name(), Event::Added { blob_id: e.blob, blob: Some(b.clone()), wrap: e.wrap, stamp: e.stamp.clone() }));
+                k.entries.push((Unit::Thing(t).name(), Event::Added { blob_id: e.blob, blob: Some(b), wrap: e.wrap, stamp: e.stamp }));
             }
         }
         k.deletes = x.stored.iter().copied().collect();
@@ -387,7 +393,7 @@ impl World {
         for i in [ALICE, BOB, FRIEND] {
             w.partition(i, STORE);
         }
-        let kept = |w: &World| w.entries(STORE).into_iter().filter(|(u, _)| u.tid == t).map(|x| x.1.blob).collect::<BTreeSet<BlobId>>();
+        let kept = |w: &World| w.entries(STORE).into_iter().filter(|(u, _)| u.tid() == Some(t)).map(|x| x.1.blob).collect::<BTreeSet<BlobId>>();
         (x.stored, x.alone) = (kept(&w), kept(&w));
         turn(&mut w, &mut x, 3);
         x.alone = &x.alone - &kept(&w);
@@ -407,7 +413,7 @@ impl World {
 
     /// The honest nodes have each other's last words and no other, and the roles there were; the hostile ones open nothing
     /// their part gives them no role to; the store has what it had and nothing of theirs.
-    fn stands(&mut self, part: Part, x: &Story, roles: &[Vec<(Tid, Role)>; 3]) {
+    fn stands(&mut self, part: Part, x: &Story, roles: &[Vec<(ActorId, Role)>; 3]) {
         let [a, t, own] = x.things();
         let mut wrong = Vec::new();
         for (i, on) in [(ALICE, vec![t, own]), (BOB, vec![t, own]), (FRIEND, vec![t])] {
@@ -458,10 +464,10 @@ impl World {
         if ![t, own].iter().all(|s| x.ear.all().any(|b| all.contains(&b.id()) && !x.before.contains(&b.id()) && b.header.things().contains(s))) {
             wrong.push("control: Alice's key opens what was written since on each thing".into());
         }
-        let held: BTreeSet<BlobId> = self.entries(STORE).into_iter().filter(|(u, _)| u.tid == t).map(|x| x.1.blob).collect();
+        let held: BTreeSet<BlobId> = self.entries(STORE).into_iter().filter(|(u, _)| u.tid() == Some(t)).map(|x| x.1.blob).collect();
         if part != Part::Member {
             // by commit: a writer wraps one anew where a store says it deleted it
-            let has: Vec<BlobId> = self.entries(ALICE).into_iter().filter(|(u, e)| u.tid == t && !e.role()).map(|x| x.1.blob).collect();
+            let has: Vec<BlobId> = self.entries(ALICE).into_iter().filter(|(u, e)| u.tid() == Some(t) && !e.role()).map(|x| x.1.blob).collect();
             let of = |w: &mut World, b: &mut dyn Iterator<Item = &BlobId>| b.filter_map(|b| w.engine(ALICE).blob_commit(b)).collect::<BTreeSet<CommitId>>();
             let (has, kept) = (of(self, &mut has.iter()), of(self, &mut held.iter()));
             wrong.extend(has.difference(&kept).map(|c| format!("the store lacks {c:?} of the thing")));
@@ -473,11 +479,9 @@ impl World {
 }
 
 /// Role commits `b` as a message shows them.
-fn shown(b: &[CommitBlob], records: &[CreationRecord]) -> Certificates {
+fn shown(b: &[CommitBlob], records: &[Record]) -> Certificates {
     let commits = b.iter().map(|b| osis_base::decode(&b.encode(), &osis_base::Limits::DEFAULT).unwrap()).collect();
-    let mut records = records.to_vec();
-    records.sort_by_key(CreationRecord::tid);
-    Certificates { commits, records, pieces: Vec::new() }
+    Certificates { commits, records: records.to_vec(), pieces: Vec::new() }
 }
 
 /// At most `n` of `all`, spread over them.
