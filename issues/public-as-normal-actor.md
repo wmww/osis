@@ -1,16 +1,19 @@
-# Make the public a normal actor
-> Summary: vision/abstract-model.md: anyone may act through the public at whatever role it has, and nobody is admin of it. Spec and core cap it at read without may-grant, let no path pass through it, and refuse it as mint admin.
+# Make the public a fixed actor with well-known keys
+> Summary: Replace the keyless special case for the public with a fixed actor whose level keys are well-known constants, plus one rule forbidding self-revoke and self-lower on it.
 > Priority: normal
 > Tags: perm, engine, keys, sync, api, spec
 
-Core does not restrict sound arrangements because they are easy to misuse; apps can guard against accidental grants. After issues/deputize.md.
+The public is currently a keyless special case capped at read without may-grant, refused as mint admin, and exposing a reader's own actor on connections (issues/sync-on-actors-unfinished.md).
 
-**Spec**
-- permissions.md §1.1, §2.4: any role and flag; its grants are never self-revoked or self-lowered. §1.3: it may be a mint admin.
-- actors.md §4: a commit has an author that signs. For one that writes by the public's role alone, that author has no grant on the thing, so its evidence is its key unit and the grant writes on (the public, T) (validity.md §3).
-- keys.md §2: a thing minted with the public has no derived key. It starts with a sealed one, stored in the clear for the public.
-- sync-opens.md, sync-store.md: how writers by the public's role stamp and delete at blind stores, and how a store gets the key unit of an author that the target's grants do not name.
+## Direction
+Define **the public** as a **fixed actor** (issues/actors-not-things.md) whose level keys (read, write and admin) are well-known constants built into the protocol:
 
-**Code**: osis-perm, where a part rests on its author's grant; engine `flows/grants.rs`, `engine/roles.rs`, `engine/write.rs`, `keys/read.rs`, `sync/peers.rs`; the docs of `Osis::grant`. The refusals in core/osis/tests/it/sync.rs give way to end-to-end tests.
+- **One rule:** grants to the public cannot be self-revoked or self-lowered. Without this, anyone holding its well-known admin key could self-revoke the public's read or write grant on any thing.
+- **No key unit on the wire:** fixed, never rotates, and known to every node already.
+- **All roles work natively:** `read`, `write`, `admin`, `may_grant`, and mint admin work through the ordinary actor rules, with no special-case author, evidence, or blind-store rules.
+- **Signing:** writes made through the public's role are signed as the public (anonymous, like any shared actor).
+- **Connections:** a node reading a thing by the public's grant proves the public on the connection instead of showing its own actor, closing the leak in issues/sync-on-actors-unfinished.md.
+- **Keys:** seals and derived read keys work through the public's read level key (an optional plaintext seal optimization may stay or go).
 
-**Model first** (roles-model): writes by the public's role at write, admin and may-grant; lowering its grant, also by its own admin grant; forks around backdated lowerings by it.
+## What to check
+Model first in `roles-model`: grants of write, admin and may-grant to the public; lowering and revoking its grant (including by its own admin grant); forks around backdated lowerings by it; and refusing self-revokes and self-lowers of it. Remove the public-specific caps and special cases in `osis-perm`, `osis-keys`, `osis-engine`, `osis-sync`, `osis`, and `spec/`.
