@@ -23,7 +23,7 @@ Separate **actors** from **things** so there is one kind of thing and one concep
 - **Spec and notes:** update `spec/actors.md`, `spec/data-model.md`, `spec/permissions.md`, `spec/keys.md`, `spec/sync-set.md`, `notes/actors.md`, `notes/accounts.md` once built.
 
 ## State of the build
-Every library and binary of the workspace is built so and compiles without a warning. Tests: osis-base to osis-keys, osis-proto, the vectors, osis-engine and osis-sync pass; the doc examples of `osis` pass. **The other tests of osis, osis-account, osis-chat, the cli, osis-kit and osis-app do not compile yet**, so of those crates little has run.
+Everything is built so: every library, binary, test and bench of the workspace compiles, clippy is clean on all, and the default tests of every crate pass. By hand, with real daemons on loopback: an account and a second node, a thing shared with another account, a chat of three by a link, a blind server between two nodes never up together, a team, a node revoked.
 
 **Records** (spec/wire.md §3, `osis_commit::Record`): what proves itself is one kind of object: a thing's creation record, an actor's, a succession, and what a succession tells. Each goes in a record blob of its own. So `told` is an entry like any: who syncs the key unit holds it while `State::key_unit` lists it, and asks for it as for any entry it lacks.
 
@@ -31,16 +31,13 @@ Where things are:
 - Engine: `core/engine/src/actors.rs` holds actors' records, successions and `told`, and lets go of what nothing here is held for (`actors::settle`). `Engine::root` is the node root, `Engine::node_actor` the node's actor.
 - Sync: `Unit` names a thing or an actor; opens finds either by its address (`share::Set::at`, `unit`); a redeem is known by a link's actor or a locator's target (`redeem::Key`). An Ended on an actor is taken where its key unit is held.
 - API: `ActorId`; `node_root()`, `node_actor()`, `author()`; errors `UnknownActor` and `NotActing`; a link is known by its actor.
-- CLI: an actor argument is an ID, `me`, `node` or `public` (`Ctx::actor`); `whoami` prints the node's actor as `node` and the node root as `root`.
+- CLI: an actor is an ID, `me`, `node` or `public` (`Ctx::actor`), a thing a tid, `home` or `root` (`Ctx::tid`), and one in the other's place is an error that says what to do.
+- Tests above the engine: `osis::internals::meet` keeps an actor known, by a role on a thing of the node's; `internals::deliver` carries the actors' records beside the commits.
 
-Left, in order:
-- **core/osis/tests**: about 180 errors, most of them a `Tid` for an `ActorId`. `.node()` was rewritten to `.node_root()` everywhere, so where a test grants to, compares with or acts as `node`, `me` or `party`, it is `node_actor()` or `author()`. To settle first: `common::know` keeps an actor known by holding it as a thing, which no longer means anything. An actor's record goes where no held thing names it and no pass is in flight, so `know` has to have a held thing name the actor, or the harness has to hold a pass open.
-- **libs/account, libs/chat, cli, cli/chat, libs/kit, app tests**: then these. The account's stories search stores for the nodes' tids: they are to search for the nodes' actors too.
-- The client port between two processes, the cli against a real store and the GUI have not been run.
-- Sync by hand: the `--ignored` tests of core/sync (17) have not been run.
+Left:
+- The GUI has not been run by hand.
 - What a succession tells stands twice in a store, and records that wait are held in memory without a bound: issues/what-a-succession-tells-is-kept-twice.md.
-- Notes that say `node root` for whom a node acts as (notes/client-port.md and the sync notes among them); spec/sync-set.md, sync-store.md, validity.md §1.4 and links.md where they still speak of an actor's tid or creation record.
 
 **What came apart with the split**: a succession, what it tells and the commit with its seals came as one, and now each by itself. A rule that reads one has to say what it takes where another has not come. Two such faults were found in the engine (who made a succession, where its key leads); stamps, whose keys are of any type, hid a third, as a key of the old type compiles and is never read.
 
-**Size**: the split has not made osis smaller. What is new in the engine is `actors.rs`: rows of records and successions, the one door by which they are learned, and what lets go of them. Waiting, serving and dedup are those of things' records (`apply::waits::Loose`, `RecordBlobs`, `State::has_record`), and nothing of commits is repeated there. What else grew is the types and encodings of actors in osis-base and osis-commit, which were a creation record's and an aspect's before.
+**Size**: the split has not made osis smaller. In osis, the libraries, the cli and the app it is a change of types, even but for the cli's errors: little there stood on an actor being a thing. What they still carry is that a thing's actor comes in a commit of its own after the thing (`make_actor`), so an account or a realm takes several. What is new in the engine is `actors.rs`: rows of records and successions, the one door by which they are learned, and what lets go of them. Waiting, serving and dedup are those of things' records (`apply::waits::Loose`, `RecordBlobs`, `State::has_record`), and nothing of commits is repeated there. What else grew is the types and encodings of actors in osis-base and osis-commit, which were a creation record's and an aspect's before.
