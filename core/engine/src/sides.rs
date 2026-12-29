@@ -288,7 +288,7 @@ impl crate::engine::Engine {
     }
 
     /// Where taking `picks`, of a fork held, takes the grant that this node's own takings there rest on, makes those fall at
-    /// every node: by a self-revoke of that grant dated just before them, so that no side can hold them (spec/validity.md §1.5, 3,
+    /// every node: by a self-revoke of that grant whose list lacks them, so that no side can hold them (spec/validity.md §1.5, 3,
     /// §1.8 Giving way). Nothing is written where one of them would not fall with nothing trusted: such a one ends no fork,
     /// and would leave whoever stood on this node's side with none.
     fn give_way(&mut self, picks: &BTreeSet<WriteId>) -> Result<()> {
@@ -296,20 +296,23 @@ impl crate::engine::Engine {
         let Some(fork) = forks.open.iter().chain(&forks.settled).find(|f| !f.is_disjoint(picks)) else { return Ok(()) };
         let Some((me, target)) = picks.iter().find_map(|w| self.core.taking(w)).and_then(|t| Some((t.actor?, t.thing?))) else { return Ok(()) };
         let Some(acting_keys) = self.core.acting_keys(&me, Role::Admin) else { return Ok(()) };
-        let mine: Vec<(WriteId, osis_base::Ts)> = fork.iter().filter(|w| !picks.contains(*w)).filter_map(|w| Some((*w, self.core.ix.commits.get(&w.0).filter(|m| m.view.author == me)?.view.ts))).collect();
-        let Some(ts) = mine.iter().map(|m| m.1).min().and_then(|t| osis_base::Ts::from_u64(t.to_u64().checked_sub(1)?)) else { return Ok(()) };
-        // (first of its `ts`: that one ends the least)
-        let kind = PartKind::Grant(GrantWrite { actor: me, value: None, list: None });
-        let leave = osis_perm::Commit { id: CommitId([0; 32]), ts, received: self.core.now().0, author: me, signed: acting_keys.by().keys().to_vec(), word: None, parts: vec![osis_perm::Part { on: target, kind }] };
+        let mine: Vec<WriteId> = fork.iter().filter(|w| !picks.contains(*w)).filter(|w| self.core.ix.commits.get(&w.0).is_some_and(|m| m.view.author == me)).copied().collect();
+        if mine.is_empty() {
+            return Ok(());
+        }
+        let (list, _) = self.lowering_list(me, target, &[me])?;
+        let list = osis_perm::CommitList::new(list.iter().flat_map(|l| l.commits()).filter(|c| !mine.iter().any(|m| m.0 == **c)).copied());
+        let kind = PartKind::Grant(GrantWrite { actor: me, value: None, list: Some(list.clone()) });
+        let leave = osis_perm::Commit { id: CommitId([0; 32]), ts: self.core.peek_ts(), received: self.core.now().0, author: me, signed: acting_keys.by().keys().to_vec(), word: None, parts: vec![osis_perm::Part { on: target, kind }] };
         let mut then = osis_perm::Perm::clone(self.core.perm());
         then.add(&[leave]);
-        if mine.iter().any(|m| then.applies_as(&m.0, Side::May)) {
+        if mine.iter().any(|m| then.applies_as(m, Side::May)) {
             return Ok(());
         }
         let mut m = crate::Mutation::new();
         m.author(me);
         m.unchecked();
-        m.dated(ts);
+        m.list(list);
         self.leaving_adminless(|e| e.run(|tx| {
             crate::flows::grants::revoke(tx, &mut m, target, me)?;
             crate::engine::Engine::commit_tx(tx, m).map(drop)

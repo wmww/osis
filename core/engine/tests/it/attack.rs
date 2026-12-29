@@ -100,7 +100,7 @@ impl Forger {
         let has = |k: &osis_perm::Keys| if lower { Some(k.write) } else { k.admin }.is_some_and(|k| by.by().keys().contains(&k));
         let names: Vec<SuccessionId> = self.sets.get(&f).into_iter().flatten().filter(|x| has(&x.1)).map(|x| x.0).collect();
         let ts = Ts::make(osis_base::Time(at), 0).unwrap();
-        let s = Arc::new(SignedSuccession::make(by, names, gives, ts, None, &mut self.rng).unwrap().0);
+        let s = Arc::new(SignedSuccession::make(by, names, [], gives, ts, None, &mut self.rng).unwrap().0);
         self.sets.entry(f).or_default().extend(keys.map(|k| (s.id(), k)));
         s
     }

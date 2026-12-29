@@ -12,7 +12,7 @@ use crate::engine::{State, Tx, actor_run};
 use crate::error::Result;
 use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role, SuccessionId, Tid, Value};
 use osis_crypto::{ActorSecret, SealSlot, Secret32, ActingKeys, open_hidden, open_seal};
-use osis_keys::{ActorView, Actors, Behind, SetStands, SealsOf, SeedSeals, SeedWhy, Stands};
+use osis_keys::{ActorView, Actors, Behind, End, Maker, SetStands, SealsOf, SeedSeals, SeedWhy, Stands};
 use osis_perm::{InnerAuthor, Side, Stand};
 use super::read::sure;
 use osis_base::memo::Cutoff;
@@ -366,32 +366,46 @@ impl State {
         self.perm().peek().is_in(m, level)
     }
 
-    /// Why keys of `actor`, one of `a`'s, are due, by level (spec/actors.md §8).
-    pub(crate) fn seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<Role, SeedWhy> {
+    /// The keys of `actor`, one of `a`'s, that are due, and why (spec/actors.md §8).
+    pub(crate) fn seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<ActorKeyId, SeedWhy> {
         let due = sure(Cutoff::get_in(&mut &*self, |s| &s.keys.seeds_due, &(*a, *actor), |s, (a, f)| Ok(s.read_seeds_due(a, f))));
         // what is on its way may bring a seed that is not opened
         let sure_of = |w: &SeedWhy| !matches!(w, SeedWhy::Absent(_));
         if due.values().all(sure_of) || self.keys_heard(a) { due } else { due.into_iter().filter(|x| sure_of(&x.1)).collect() }
     }
 
-    pub(crate) fn read_seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<Role, SeedWhy> {
+    pub(crate) fn read_seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<ActorKeyId, SeedWhy> {
         let held: BTreeSet<ActorKeyId> = self.secrets_of(actor).iter().map(ActorSecret::id).collect();
-        // per key, who gave the sets that have it and end a line (one of the first set was made with the actor)
-        let mut made: BTreeMap<ActorKeyId, BTreeSet<(SuccessionId, Role)>> = BTreeMap::new();
-        for l in osis_keys::LEVELS {
-            for (c, k) in self.perm().keys(actor).actors().ends(actor, l) {
-                let k = match l { Role::Admin => k.admin, Role::Write => Some(k.write), _ => Some(k.read) };
-                let level = if self.perm().keys(actor).actors().is_lower(&c) { Role::Write } else { Role::Admin };
-                k.into_iter().for_each(|k| _ = made.entry(k).or_default().insert((c, level)));
-            }
-        }
-        let first = SuccessionId::first(actor);
-        // Invariant: one that says who made it, unknown here as what it tells has not come or went, is not taken to be by one who is
-        // out (spec/actors.md §7 Told): two nodes would replace it, neither hearing of the other
-        let is_out = |c: &SuccessionId, l: Role| *c != first && self.ix.successions.get(c).is_some_and(|h| h.inner_author.is_some() || h.signed.body.told.is_none()) && !self.succession_in(c, l);
-        // (due where nobody who is in made one of them)
-        let out = |k: &ActorKeyId| made.get(k).is_some_and(|by| by.iter().all(|(c, l)| is_out(c, *l)));
+        let ends = self.ends_of_keys(actor);
+        // (where nobody who may be in made one of those that have it)
+        let out = |k: &ActorKeyId| ends.iter().filter(|e| e.keys.contains(k)).all(End::is_out);
         self.as_behind(a, actor, |b| b.dues(out, |k| held.contains(k), |x, to| self.opens_to(x, to)))
+    }
+
+    /// The ends of `f`'s keys, with who made them as a node behind `f` has it.
+    pub(crate) fn ends_of_keys(&self, f: &ActorId) -> Vec<End> {
+        let perm = self.perm().keys(f);
+        let actors = perm.actors();
+        let own: BTreeSet<SuccessionId> = actors.ends(f, false).into_iter().map(|e| e.0).collect();
+        actors.ends(f, true).into_iter().map(|(set, k)| {
+            let whole = actors.whole(f, &set).unwrap_or(set);
+            let made = |s| self.ix.successions.get(s).map_or(osis_base::Ts::ZERO, |h| h.signed.body.ts);
+            End { set, whole, keys: [k.admin.unwrap_or(k.write), k.write, k.read], own: own.contains(&set), maker: self.maker(f, &set), whole_maker: self.maker(f, &whole), made: made(&set), whole_made: made(&whole) }
+        }).collect()
+    }
+
+    /// Who gave set `s` of `f`.
+    /// Invariant: one that says who made it, unknown here as what it tells has not come or went, is not taken to be by one who is out
+    /// (spec/actors.md §7 Told): two nodes would replace it, neither hearing of the other.
+    fn maker(&self, f: &ActorId, s: &SuccessionId) -> Maker {
+        if *s == SuccessionId::first(f) {
+            return Maker::First;
+        }
+        let Some(h) = self.ix.successions.get(s) else { return Maker::Unknown };
+        let Some(m) = &h.inner_author else { return if h.signed.body.told.is_some() { Maker::Unknown } else { Maker::Out { mine: false } } };
+        let mine = std::iter::successors(Some(m), |m| m.inner.as_deref()).last().is_some_and(|m| m.actor == self.me());
+        let level = if matches!(h.signed.body.gives, osis_base::Gives::Lower { .. }) { Role::Write } else { Role::Admin };
+        if self.is_in(m, level) { Maker::In { mine } } else { Maker::Out { mine } }
     }
 
     /// The earlier read keys of `f` whose seeds stand on `a`.

@@ -3,7 +3,7 @@
 //! its word and does not.
 //!
 //! - What fell is a verdict table over the held commits (`Table`): the things on which a part of each fell to a lowering
-//!   in whose window this node received it (`window`).
+//!   in whose window this node received it (`window`), needs a word against a succession, or is hidden by one nobody answers.
 //! - What is owed on a thing (`owed`) is followed (`Owed`): settled again where this node's role there, the grants its
 //!   path and theirs rest on, or what fell there moves. osis-perm says what of it would count, and that it opens no fork
 //!   (`Perm::owed`).
@@ -71,7 +71,7 @@ fn fallen(st: &State, c: &CommitId) -> Arc<BTreeSet<Tid>> {
     let perm = st.perm().words_for(c, &m.view.by.actor);
     let fell = perm.fell_to(c).into_iter().filter(|(_, rs)| rs.iter().any(|r| window(st, c, r))).map(|x| x.0);
     let things: BTreeSet<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
-    let unsaid = things.into_iter().filter(|t| !perm.unsaid(c, t, || wrote_in(st, c)).is_empty());
+    let unsaid = things.into_iter().filter(|t| !perm.unsaid(c, t, || wrote_in(st, c)).is_empty() || perm.lacks_answer(c, t));
     Arc::new(fell.chain(unsaid).collect())
 }
 
@@ -312,7 +312,10 @@ fn write(tx: &mut Tx<'_>, t: Tid, all: &[Said]) -> Result<()> {
     // (a list's own bytes, and 34 an ID)
     let room = (max.saturating_sub(16) / 34).max(1);
     for said in all {
-        for some in said.word.names.commits().chunks(room) {
+        // (one that names nothing answers)
+        let names = said.word.names.commits();
+        let none = names.is_empty().then_some(names);
+        for some in names.chunks(room).chain(none) {
             let acting_keys = tx.core.acting_keys(&said.by, said.level).ok_or(Error::Permission { tid: t, needs: Role::Write })?;
             let mut m = Mutation::new();
             let now = tx.core.now();

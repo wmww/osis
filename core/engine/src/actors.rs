@@ -5,8 +5,8 @@
 //! Invariant: what is held of an actor is a function of what was shown of it, and of when each succession came, never of who
 //! showed it: a succession is held once its signatures are its actor's by keys held here, whatever becomes of it (osis-perm).
 //!
-//! Held while a thing here names the actor (`State::syncs_keys`), and what a succession tells while the set it gave is current
-//! on some line (spec/actors.md §7 Told): `settle` lets go of the rest.
+//! Held while a thing here names the actor (`State::syncs_keys`), and what a succession tells while the set it gave is an
+//! end (spec/actors.md §7 Told): `settle` lets go of the rest.
 
 use crate::engine::facts::{Fact, KeyOf, ValOf};
 use crate::engine::maps::{JMap, JSetMap};
@@ -15,7 +15,7 @@ use crate::engine::{Core, State, Tx, records};
 use crate::error::{Error, Result};
 use osis_base::memo::Verdicts;
 use crate::apply::Lack;
-use osis_base::{ActorId, ActorKey, ActorKeyId, ActorRecord, BlobId, Role, SuccessionId, Value};
+use osis_base::{ActorId, ActorKey, ActorKeyId, ActorRecord, BlobId, SuccessionId, Value};
 use osis_commit::{Record, RecordId, SignedSuccession};
 use osis_perm::InnerAuthor;
 use osis_store::Shred;
@@ -185,13 +185,13 @@ impl State {
     pub(crate) fn succession(&self, id: &SuccessionId) -> Option<osis_perm::Succession> {
         let h = self.ix.successions.get(id)?;
         let b = &h.signed.body;
-        Some(osis_perm::Succession { id: *id, actor: b.by.actor, ts: b.ts, received: h.received, signed: b.by.keys().to_vec(), gives: (&b.gives).into(), names: b.names.clone(), inner_author: h.inner_author.clone() })
+        Some(osis_perm::Succession { id: *id, actor: b.by.actor, ts: b.ts, received: h.received, signed: b.by.keys().to_vec(), gives: (&b.gives).into(), names: b.names.clone(), puts_out: b.puts_out.clone(), inner_author: h.inner_author.clone() })
     }
 
-    /// Whether the set that `s` gave is current on some line (spec/actors.md §3.1).
-    fn is_current(&self, s: &SuccessionId) -> bool {
+    /// Whether the set that `s` gave is an end (spec/actors.md §3.1).
+    fn is_end(&self, s: &SuccessionId) -> bool {
         let Some(f) = self.ix.successions.get(s).map(|h| h.signed.actor()) else { return false };
-        [Role::Admin, Role::Write].into_iter().any(|l| self.perm().keys(&f).actors().ends(&f, l).iter().any(|e| e.0 == *s))
+        self.perm().keys(&f).actors().ends(&f, true).iter().any(|e| e.0 == *s)
     }
 
     /// Whether a record is held.
@@ -209,10 +209,10 @@ impl State {
         match r {
             Record::Thing(_) | Record::Actor(_) => true,
             Record::Succession(s) => {
-                let (f, names) = (s.actor(), &s.body.names);
-                self.actor(&f).is_some() && names.iter().all(|n| *n == SuccessionId::first(&f) || self.ix.successions.contains_key(n)) && !crate::apply::drifts(self, s.body.ts)
+                let f = s.actor();
+                self.actor(&f).is_some() && names(s).all(|n| *n == SuccessionId::first(&f) || self.ix.successions.contains_key(n)) && !crate::apply::drifts(self, s.body.ts)
             }
-            Record::Told(s, _) => self.is_current(s),
+            Record::Told(s, _) => self.is_end(s),
         }
     }
 
@@ -248,6 +248,12 @@ pub(crate) fn loaded(core: &mut Core) {
     let ix = &mut core.st.ix;
     ix.actors.keys().copied().chain([ActorId::PUBLIC]).for_each(|f| ix.held.touch_actor(f));
     ix.successions.keys().copied().for_each(|s| ix.held.touch_succession(s));
+}
+
+/// The sets `s` says something of: those it names, and the one it hands over to.
+fn names(s: &SignedSuccession) -> impl Iterator<Item = &SuccessionId> {
+    let to = if let osis_base::Gives::To(t) = &s.body.gives { Some(t) } else { None };
+    s.body.names.iter().chain(to)
 }
 
 /// Holds `r`, where it can be judged (`State::judges`). Whether it was new. An error: it is false.
@@ -298,7 +304,7 @@ fn check(st: &State, s: &SignedSuccession) -> Result<()> {
     if st.actor(&f).is_none_or(|r| r.of().is_none()) {
         return Err(Error::BadInput("a succession of a fixed actor"));
     }
-    if s.body.names.iter().filter_map(|n| st.ix.successions.get(n)).any(|h| h.signed.actor() != f) {
+    if names(s).filter_map(|n| st.ix.successions.get(n)).any(|h| h.signed.actor() != f) {
         return Err(Error::BadInput("a succession that names another actor's"));
     }
     let keys: Option<Vec<ActorKey>> = s.body.by.keys().iter().map(|k| st.key_of(&f, k).cloned()).collect();
@@ -349,7 +355,7 @@ pub(crate) fn table(st: &State) -> Table {
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let judge = |tx: &mut Tx<'_>, f: &ActorId| {
         let st = &tx.core.st;
-        let spent = st.successions(f).map(|s| s.0).filter(|s| st.ix.tolds.contains_key(s) && !st.is_current(s)).collect();
+        let spent = st.successions(f).map(|s| s.0).filter(|s| st.ix.tolds.contains_key(s) && !st.is_end(s)).collect();
         (!st.syncs_keys(f) && st.ix.held.named_on(*f).next().is_none() && st.flights.none(), spent)
     };
     let due = crate::engine::tables::judged(tx, |c| &mut c.tables.actors, |tx, f| tx.core.actor(f).is_some(), judge, |_, _, v| !v.0 && v.1.is_empty());

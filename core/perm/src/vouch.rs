@@ -146,6 +146,13 @@ impl<S: Store + Clone> Perm<S> {
         against.into_iter().filter(|(s, in_time)| (is_in || counts && (*in_time || had(s))) && !self.all_spoken(c, on, s, &x, l)).map(|x| x.0).collect()
     }
 
+    /// Whether held role commit `c` is hidden on `on` by a succession that nobody answers there (spec/actors.md §5.5).
+    pub fn lacks_answer(&self, c: &CommitId, on: &Tid) -> bool {
+        let hidden = |s| self.parts.doubt.contains(s) && self.parts.it(*s).on == *on && !self.look().is_mine(*s);
+        self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).any(hidden)
+            && self.signed(c).is_some_and(|(f, keys, at)| self.parts.actors.against(&f, &keys, Role::Admin, at).keys().any(|s| !self.look().is_answered(s, *on)))
+    }
+
     /// The lowerings against which a word for held commit `c` on `on` is owed: those it fell to that no word answers, of the
     /// ones it came in time against (spec/validity.md §1.8 Unasked), but that of a grant `by` rests on.
     fn unanswered_by(&self, c: &CommitId, on: &Tid, by: &ActorId) -> BTreeSet<CommitId> {

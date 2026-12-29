@@ -674,9 +674,7 @@ impl Net {
         let named: Vec<CommitId> = all.iter().filter_map(|c| if let Body::On(c) = &self.all[crate::common::uncid(c)].body { Some(c) } else { None }).flat_map(|c| c.parts.iter().filter_map(|p| if let PartKind::Grant(g) = &p.kind { g.list.as_ref() } else { None }).flat_map(|l| l.commits().to_vec()).collect::<Vec<_>>()).filter(|c| perm.holds(c)).collect();
         all.extend(named);
         let out = perm.unlisted(&all, by);
-        // (what is hidden here was never known to be its author's)
-        let hidden = perm.hidden();
-        CommitList::new(all.into_iter().filter(|c| !out.contains(c) && !hidden.contains(c)))
+        CommitList::new(all.into_iter().filter(|c| !out.contains(c)))
     }
 
     /// All in `live` exchange all, and act: at once, or in turn, each hearing the rest first. The rounds it took to rest.

@@ -138,16 +138,15 @@ impl State {
         out
     }
 
-    /// Whether each current set of `by`'s actor has a key of `level` or above among `by`'s: of those on every line where
-    /// `all`.
+    /// Whether each current set of `by`'s actor has a key of `level` or above among `by`'s: each end where `all`.
     pub(crate) fn signs_every(&self, by: &SignedBy, level: Role, all: bool) -> bool {
-        let sets = self.perm().keys(&by.actor).actors().current(&by.actor, level, all);
-        !sets.is_empty() && sets.iter().all(|s| passes(s, level, by.keys()))
+        let sets = self.perm().keys(&by.actor).actors().ends(&by.actor, all);
+        !sets.is_empty() && sets.iter().all(|s| passes(&s.1, level, by.keys()))
     }
 
-    /// Whether some current set of `by`'s actor, on whatever line, has a key of `level` or above among `keys`.
+    /// Whether some end of `by`'s actor's keys has a key of `level` or above among `keys`.
     fn signs_any(&self, by: &SignedBy, level: Role, keys: &[ActorKeyId]) -> bool {
-        self.perm().keys(&by.actor).actors().current(&by.actor, level, true).iter().any(|s| passes(s, level, keys))
+        self.perm().keys(&by.actor).actors().ends(&by.actor, true).iter().any(|s| passes(&s.1, level, keys))
     }
 
     /// The side of a fork that `by`, a key of an actor, stamps `t` on (spec/sync-store.md §5 Sides): that of the key, or that by

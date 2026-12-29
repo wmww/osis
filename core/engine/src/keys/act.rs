@@ -11,7 +11,7 @@ use osis_base::memo::{Effects, Verdicts};
 use osis_base::{Gives, SuccessionId, ActorId, ActorKeyId, CommitId, KeyId, LevelKeys, Role, Tid};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_crypto::{ActorSecret, Secret32, ActingKeys};
-use osis_keys::{Actors, Counts, Earlier, Found, KeyWriter, Made, Readers, Ring, Said, SeedTo, SeedWhy, ThingKeys};
+use osis_keys::{Actors, Counts, Earlier, Found, KeyWriter, Made, Readers, Ring, Said, SeedTo, SeedWhy, Succeed, ThingKeys};
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,7 +80,7 @@ impl State {
             return Owed::default();
         }
         let actors = self.actors_of(t);
-        let replace = actors.iter().any(|f| self.replaces(t, f).is_some());
+        let replace = actors.iter().any(|f| !self.to_succeed(t, f).is_empty());
         let seeds = !replace && (actors.iter().any(|f| !self.seeds_missing(t, f).is_empty()) || self.names_owed(t));
         // of a thing with no actor its next write is time enough, but for what this node wrote and never sealed: that goes out
         // under a key too (spec/keys.md §5 When)
@@ -135,16 +135,12 @@ impl State {
         self.ix.opened_under.by().run(crate::engine::thing_run(t), (*t, KeyId([0; 32]))..).take_while(|(k, _)| k.0 == *t).map(|(k, _)| k.1).collect()
     }
 
-    /// The level at which this node is to replace keys of `f`, an actor of `a`, now (spec/actors.md §8 Who): a whole succession where any
-    /// is due and it holds those for admin, else a lower one where one below is.
-    /// Invariant: whoever can makes a whole one, as under it nothing is asked against a lower one that a revoked writer makes after.
-    fn replaces(&self, a: &Tid, f: &ActorId) -> Option<Role> {
+    /// The successions of `f`, an actor of `a`, that this node is to make now (spec/actors.md §8 Who).
+    fn to_succeed(&self, a: &Tid, f: &ActorId) -> Vec<Succeed> {
+        let Some(role) = self.usable(a, self.node_role(a)) else { return Vec::new() };
+        let held: BTreeSet<ActorKeyId> = self.secrets_of(f).iter().map(ActorSecret::id).collect();
         let due = self.seeds_due(a, f);
-        let may = |l: Role| self.acting_keys(f, l).is_some();
-        if !due.is_empty() && may(Role::Admin) {
-            return Some(Role::Admin);
-        }
-        ((due.contains_key(&Role::Write) || due.contains_key(&Role::Read)) && may(Role::Write)).then_some(Role::Write)
+        osis_keys::successions(&self.ends_of_keys(f), role, |k| due.contains_key(k), |k| held.contains(k))
     }
 
     /// The seals of seeds of `f`, an actor of `a`, that `a`'s grants ask for and lack and this node may add.
@@ -218,7 +214,7 @@ pub(crate) fn make_actor(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<Act
     let seeds = tx.core.st.as_behind(&a, &f, |b| {
         let mut out = ct::Seeds::default();
         for (l, s) in &fresh {
-            for (actor, to) in b.planned(*l) {
+            for (actor, to) in b.planned(*l, None) {
                 b.seal(&mut out, &ring, SeedTo { key: s.id(), actor, to }, &mut *tx.rng)?;
             }
         }
@@ -237,13 +233,14 @@ pub(crate) fn make_actor(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<Act
 /// Replaces the keys of `f`, an actor of `a`, that are due and that this node may (spec/actors.md §8). Whether it did.
 pub(crate) fn replace(tx: &mut Tx<'_>, a: Tid, f: ActorId, done: &mut Done) -> Result<bool> {
     let st = &tx.core.st;
-    let Some(level) = st.replaces(&a, &f) else { return Ok(false) };
+    // (another of them is due still once one was made)
+    let Some(to) = st.to_succeed(&a, &f).into_iter().next() else { return Ok(false) };
     let due = st.seeds_due(&a, &f);
     let made: Vec<SuccessionId> = st.successions(&f).map(|s| s.0).filter(|s| !st.succession_in(s, Role::Write)).collect();
     let causes = st.causes(&a, due.into_values(), &made);
     let mut ring = st.ring_of(&f);
-    let r = st.as_behind(&a, &f, |b| b.replace(level, &mut ring, &mut *tx.rng))?;
-    succeed(tx, a, f, level, r.by, r.gives, r.seeds, causes, done)?;
+    let r = st.as_behind(&a, &f, |b| b.replace(&to, &mut ring, &mut *tx.rng))?;
+    succeed(tx, a, f, &to, r.by, r.gives, r.seeds, causes, done)?;
     super::seeds::keep_seeds(tx, &f, r.secrets.iter());
     add_seeds(tx, a, done)?;
     Ok(true)
@@ -251,13 +248,18 @@ pub(crate) fn replace(tx: &mut Tx<'_>, a: Tid, f: ActorId, done: &mut Done) -> R
 
 /// Closes `f`, an actor of `a` (spec/actors.md §9): a last succession that gives no keys.
 pub(crate) fn close_actor(tx: &mut Tx<'_>, a: Tid, f: ActorId, done: &mut Done) -> Result<()> {
-    let by = tx.core.acting_keys(&f, Role::Admin).ok_or(Error::NotActing(f))?;
-    succeed(tx, a, f, Role::Admin, by, Gives::Nothing, ct::Seeds::default(), BTreeSet::new(), done)
+    let st = &tx.core.st;
+    let held = st.secrets_of(&f);
+    let all = st.ends_of_keys(&f);
+    let ends: Vec<_> = all.iter().filter_map(|e| Some((e.set, held.iter().find(|s| Some(s.id()) == e.keys.first().copied())?.clone()))).collect();
+    let by = ActingKeys::new(f, ends.iter().map(|e| e.1.clone())).ok_or(Error::NotActing(f))?;
+    let to = Succeed { level: Role::Admin, names: ends.iter().map(|e| e.0).collect(), puts_out: BTreeSet::new(), by: by.by().keys().iter().copied().collect(), again: None };
+    succeed(tx, a, f, &to, by, Gives::Nothing, ct::Seeds::default(), BTreeSet::new(), done)
 }
 
 /// Writes a succession of `f`, with `seeds` and what made it due told to those behind it, and has `seeds` stand on `a`.
 #[allow(clippy::too_many_arguments)]
-fn succeed(tx: &mut Tx<'_>, a: Tid, f: ActorId, level: Role, by: ActingKeys, gives: Gives, seeds: ct::Seeds, causes: BTreeSet<CommitId>, done: &mut Done) -> Result<()> {
+fn succeed(tx: &mut Tx<'_>, a: Tid, f: ActorId, to: &Succeed, by: ActingKeys, gives: Gives, seeds: ct::Seeds, causes: BTreeSet<CommitId>, done: &mut Done) -> Result<()> {
     let key = tx.core.told_key(&a, &causes).ok_or(Error::NotHeld(a))?;
     let mut told = ct::SuccessionTold { seeds: seeds.clone(), ..Default::default() };
     let mut room = osis_base::format::MAX_BLOB / 2;
@@ -271,13 +273,12 @@ fn succeed(tx: &mut Tx<'_>, a: Tid, f: ActorId, level: Role, by: ActingKeys, giv
             None => drop(told.lacking.insert(c)),
         }
     }
-    let names = tx.core.perm().keys(&f).actors().names(&f, level, by.by().keys());
-    let steps = crate::engine::write::made_by(tx.core, &f, level)?;
+    let steps = crate::engine::write::made_by(tx.core, &f, to.level)?;
     let behind: Vec<osis_commit::Behind<'_>> = steps.iter().map(|(key, by)| osis_commit::Behind { key, by }).collect();
     let (first, rest) = behind.split_first().ok_or(Error::NotActing(f))?;
     let tell = osis_commit::Tell { key: &key, by: first.by, behind: rest, told: &told };
     let ts = tx.core.next_ts();
-    let (s, sealed) = osis_commit::SignedSuccession::make(&by, names, gives, ts, Some(tell), &mut *tx.rng)?;
+    let (s, sealed) = osis_commit::SignedSuccession::make(&by, to.names.iter().copied(), to.puts_out.iter().copied(), gives, ts, Some(tell), &mut *tx.rng)?;
     let id = s.id();
     crate::actors::learn(tx, osis_commit::Record::Succession(Arc::new(s)))?;
     if let Some(b) = sealed {

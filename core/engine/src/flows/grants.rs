@@ -169,8 +169,8 @@ pub(crate) fn revoke(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: Acto
 }
 
 /// A revoke or lowering (or a self-revoke) of `d.actor` on `target`, by `author`. An explicit
-/// one carries the list and, where it takes an actor below read and the node may, the target's rotation
-/// (spec/keys.md §5); a self-revoke neither. With `others`, an explicit revoke of those grants too,
+/// one carries, where it takes an actor below read and the node may, the target's rotation
+/// (spec/keys.md §5); a self-revoke none. With `others`, an explicit revoke of those grants too,
 /// under the same list and one rotation. With `trusting`, one by an admin this node's reading has
 /// lowered (`Engine::trusting`).
 pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<ActorId>, target: Tid, d: &Lowering, others: &[ActorId], list: Option<osis_perm::CommitList>, trusting: Option<Trusting>) -> Result<Done> {
@@ -277,7 +277,7 @@ fn lowering(tx: &mut Tx<'_>, author: Option<ActorId>, target: Tid, d: &Lowering,
     if let Some(n) = &new {
         put_grant(&mut m, target, d.actor, n)?;
     }
-    if !selfr && let Some(f) = list {
+    if let Some(f) = list {
         m.list(f);
     }
     let gone = if selfr { BTreeSet::new() } else { was_reading.into_iter().filter(|a| *a != d.actor || !reads(new_p.as_ref())).collect() };
@@ -404,7 +404,7 @@ impl Engine {
     /// (`receipt::scope_of`), and its own cover of what it no longer holds the ID of
     /// (`own_cover`). Returns the list and the own covers, which the caller's `Done` carries
     /// before the lowering. `None`: an unknown target.
-    fn lowering_list(&mut self, author: ActorId, target: Tid, actors: &[ActorId]) -> Result<(Option<osis_perm::CommitList>, Vec<CommitId>)> {
+    pub(crate) fn lowering_list(&mut self, author: ActorId, target: Tid, actors: &[ActorId]) -> Result<(Option<osis_perm::CommitList>, Vec<CommitId>)> {
         let as_of = self.core.now();
         if self.core.created(&target).is_none() {
             return Ok((None, Vec::new()));
@@ -458,7 +458,9 @@ impl Engine {
         let (new, _) = written(&self.core, &t, old.as_ref(), d)?;
         let actors: Vec<ActorId> = std::iter::once(d.actor).chain(others.iter().copied()).collect();
         let who = author.or_else(|| self.core.writer(&[(t, Role::Admin)], None)).unwrap_or(self.core.me());
-        let (list, covers) = if self.needs_list(&t, d.actor, new.as_ref()) && !(others.is_empty() && self.core.leaves(author, &t, &d.actor)) { self.lowering_list(who, t, &actors)? } else { (None, Vec::new()) };
+        // (who leaves speaks as itself)
+        let who = if others.is_empty() && self.core.leaves(author, &t, &d.actor) { d.actor } else { who };
+        let (list, covers) = if self.needs_list(&t, d.actor, new.as_ref()) { self.lowering_list(who, t, &actors)? } else { (None, Vec::new()) };
         let trusting = self.trusting(author, t, d, others, &list)?;
         let d = d.clone();
         let mut done = self.run(|tx| {
@@ -485,7 +487,7 @@ impl Engine {
 /// How this node may revoke an actor's grant (`Engine::may_revoke`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Revoke {
-    /// A self-revoke through admin on the actor: no list, no rotation, no pre-sync.
+    /// A self-revoke through admin on the actor: no rotation, no pre-sync.
     SelfRevoke,
     /// An explicit lowering by an admin of the target, with this node's list.
     Explicit,

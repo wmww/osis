@@ -356,7 +356,7 @@ fn honest_keys_given_again_let_nobody_back_in() {
     w.revokes(0, "A", "#3").unwrap();
     w.away = [1, 3].into();
     w.tell();
-    let keys = |w: &World, i: usize, l: Role| -> std::collections::BTreeSet<osis_base::ActorKeyId> { w.nodes[i].engine.core.perm().keys(&f).actors().current(&f, l, false).iter().filter_map(|k| if l == Admin { k.admin } else { Some(k.write) }).collect() };
+    let keys = |w: &World, i: usize, l: Role| -> std::collections::BTreeSet<osis_base::ActorKeyId> { w.nodes[i].engine.core.perm().keys(&f).actors().ends(&f, false).iter().filter_map(|(_, k)| if l == Admin { k.admin } else { Some(k.write) }).collect() };
     let was = [Admin, Write].map(|l| keys(&w, 2, l));
     let line = honest_sets(&mut w, 2, "F");
     assert_eq!(line.len(), 2, "control");

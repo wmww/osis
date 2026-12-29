@@ -313,7 +313,7 @@ impl Engine {
             let key = osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::random(&mut *tx.rng)).key().clone();
             let gives = if lower { Gives::Lower { write: key, read: None } } else { Gives::Whole(osis_base::LevelKeys::one(key)) };
             let ts = tx.core.next_ts();
-            let (s, _) = osis_commit::SignedSuccession::make(&by, names.iter().copied(), gives, ts, None, &mut *tx.rng)?;
+            let (s, _) = osis_commit::SignedSuccession::make(&by, names.iter().copied(), [], gives, ts, None, &mut *tx.rng)?;
             Ok(osis_commit::Record::Succession(std::sync::Arc::new(s)))
         })
     }

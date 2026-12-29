@@ -38,7 +38,7 @@ pub(crate) struct Views {
     /// `State::role_reading`.
     readings: Memo<Tid, Arc<Reading>> = "keys: role commits",
     /// `State::seeds_due`.
-    pub(crate) seeds_due: Cutoff<(Tid, ActorId), BTreeMap<Role, osis_keys::SeedWhy>> = "keys: an actor's due",
+    pub(crate) seeds_due: Cutoff<(Tid, ActorId), BTreeMap<osis_base::ActorKeyId, osis_keys::SeedWhy>> = "keys: an actor's due",
     /// `State::thing_keys`.
     rows: Cutoff<Tid, Arc<ThingKeys>> = "keys: row",
     /// `State::keys_may`.

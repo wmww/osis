@@ -754,12 +754,13 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Which of the commits `list` a lowering by whoever has `grant` leaves out (spec/validity.md §1.8): those
-    /// whose acts all fell, and those that would strike it.
+    /// whose acts all fell, those that are hidden, and those that would strike it.
     /// Invariant: no end that stands in the node's reading is left out where its author has admin there, or the
     /// lowering would fell what its own basis rests on, and the key it makes would not count (spec/commits.md §2).
     pub fn unlisted(&self, list: &BTreeSet<CommitId>, grant: &(ActorId, Tid)) -> BTreeSet<CommitId> {
         let fell = |s, it: &Item| it.acts(s).all(|a| self.reading().verdict(a) == Verdict::Falls) && !(it.leave && self.end_stands(&it.id, Side::Own));
         let mut out: BTreeSet<CommitId> = list.iter().filter(|c| self.acts_of(c).next().is_some() && self.acts_of(c).all(|(s, it)| fell(s, it))).copied().collect();
+        out.extend(self.hidden().into_iter().filter(|c| list.contains(c)));
         self.against(grant, list, &mut out);
         out
     }
