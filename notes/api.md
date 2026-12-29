@@ -10,7 +10,7 @@ The rules it is judged by: notes/api-design.md. How it is built: notes/api-imple
 ## Handle and lifecycle
 - Clones of `Osis` share one node, which closes with the last. `close()` answers `Closed` once nothing of the node is left on any runtime, or `StillOpen` at once while other handles exist.
 - Without a `runtime` everything local works, and calls that wait for another node fail `Network`. `Config::dial` is a list of nodes to try: never a filter, never stored.
-- `node()` is the node root; `author()` is what a handle writes as. There is no `me`: a person's is their account, which is a library's concept.
+- `node_root()` is the node root, a thing; `node_actor()` the node's actor; `author()` whom a handle writes as: the node's actor, or a client's own. There is no `me`: a person's is their account, which is a library's concept.
 - `Time` is the one public time type. `now()` is the node's clock, which stamps commits.
 
 ## Keys
@@ -68,12 +68,12 @@ A value names a thing only as `Strong` or `Weak`, and the compiler makes the wri
 ## Sharing and roles
 Each call is one role commit made locally.
 - What a node holds is written with `Write::hold`. A grant alone makes no node hold anything.
-- `grant` never lowers: that takes `set_role`, which also changes keys. It needs the other known here (`UnknownThing`; `wait_known` waits for it) and tells them nothing: hand them `locator(t)`.
+- `grant` never lowers: that takes `set_role`, which also changes keys. It needs the other known here (`UnknownActor`; `wait_known` waits for it) and tells them nothing: hand them `locator(t)`.
 - `may_grant` is a flag, up to the actor's own role. To let someone add readers only: notes/permissions.md, May-grant.
 - `GrantOpts::reads`: a new actor reads everything by default; one granted `FromNow` is shown what came before only by `Reads::All`.
-- **A thing has grants, an actor acts**, and each has its own tid. `make_actor(thing)` gives a thing one, `actors(thing)` names it, and grants go to it. A thing named in its place is `NotActor`, which names the actor. An actor's tid is the same to everybody, so it can be stored and handed on; the thing behind it is seen by those with a role there alone. Rejected: showing a thing in place of its actor to those behind it. An app would store a tid that others cannot resolve, and leak the thing.
+- **A thing has grants, an actor acts**: a thing is named by a `Tid`, an actor by an `ActorId`, 43 characters of its own text form, so neither is taken for the other. `make_actor(thing)` gives a thing one, `actors(thing)` names it, and grants go to it. A link is an actor too, and known by it (`LinkInfo::actor`, `end_link`). An actor's ID is the same to everybody, so it can be stored and handed on; the thing behind it is seen by those with a role there alone. A schema has no type for an actor: an aspect holding one is `blob`, and a library types its key itself. Rejected: showing a thing in place of its actor to those behind it. An app would store a tid that others cannot resolve, and leak the thing.
 - **As whom**: `act_as(actor)` names it, else the node picks one actor that may make the whole write. Where none may, the write is refused: a commit is one actor's. `Stamp::author` is the actor the thing knows, `Stamp::behind` who wrote it behind that one, one step in at a time, as far as this node may see. "Is this mine" is asked of the account.
-- **The public** is the actor `Tid::PUBLIC`, through the ordinary calls.
+- **The public** is the actor `ActorId::PUBLIC`, through the ordinary calls.
 - **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. A link is kept on a thing the caller names (`kept_on`), and what is redeemed is held from one (`held_from`), each written as whom this node writes it; so a person's go on their home, and each of their nodes lists and ends them. Whoever joins has a grant of their own. `redeem` returns once this node holds the role.
 - **Addresses** carry the node's name for its node root (`url#key.name`), without which nobody answers there. A server granted sync is found by that.
 - `grants` lists all there is to see of a thing: each actor and its role. That none are shown it does not say (issues/grants-not-shown-read-empty.md).

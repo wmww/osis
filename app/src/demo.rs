@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 struct Ctx<'a, 'w> {
     w: &'a mut Write<'w>,
     home: Tid,
-    me: Tid,
+    me: osis::ActorId,
     names: BTreeMap<&'static str, Tid>,
 }
 

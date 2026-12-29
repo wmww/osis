@@ -10,7 +10,7 @@ use osis_base::{CreationRecord, Tid, encode};
 // an ordinary thing's encodes in under 72 bytes.
 #[test]
 fn budget_creation_record() {
-    let rec = CreationRecord::with_admin(Tid::from_bytes([1; 24]), [2; 32]);
+    let rec = CreationRecord::new(osis_base::ActorId::from_bytes([1; 32]), [2; 32]);
     assert_budget("creation record (thing)", encode(&rec.to_value()).len(), 72);
 }
 
@@ -21,7 +21,7 @@ fn budget_minimal_commit() {
     use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, MemoryBlobs, writer_ctx};
     use osis_base::{Ak, Ts, Value, Time};
     use osis_crdt::{AnyView, Delta, Writer, create, encode_delta};
-    let (author, at) = (Tid::from_bytes([1; 24]), Ts::make(Time(1_700_000_000_000), 0).unwrap());
+    let (author, at) = (osis_base::ActorId::from_bytes([1; 32]), Ts::make(Time(1_700_000_000_000), 0).unwrap());
     let form = Form::Session([6; 16]);
     let mut w = Writer::new(at, form.own_source(author, osis_base::CommitId([0; 32])), 1);
     let fragment = create(&mut w, &AnyView, &Value::Str("hello".into())).unwrap();

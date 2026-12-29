@@ -4,14 +4,14 @@
 **Principle: a person is an actor.** An account is an ordinary thing A whose grants are the person's nodes. A's actor F is the person, to everybody. Pairing and revoking a node are an ordinary grant and revoke on A. Core has no concept of an account: where the ordinary rules fall short, they are fixed for every actor.
 
 ## The arrangement
-`osis-account` (libs/account) makes it with the `osis` API alone. An account is three things (`Account::{thing, actor, home}`):
+`osis-account` (libs/account) makes it with the `osis` API alone. An account is two things and the actor of the first (`Account::{thing, actor, home}`):
 - **A**, whose grants are its nodes, with their caps and dial entries and the seeds of F's keys. A node that may pair and revoke others has admin on it, one that may not write. Only the nodes see it.
 - **F**, A's actor: whom others grant, and as whom every node writes what the person makes. "Me".
 - **A home H**, minted with F and held from A: what the person makes is minted with F and held from H, with their profile, contacts, links and common settings.
 - **Why a home**: a commit is by one actor. A is written as a node, what the person makes as F, so holding it from A would take two commits, and a server that keeps H would see the nodes.
 - **Minting** takes several commits: H is held from the node root until A holds it, so one cut short loses nothing, and `Account::make` called again finishes it.
 - **The node root** N holds A, and its `settings^.0` names it.
-- **A realm** is the same three things (`Realm`), its members granted on its thing by their own actors. An account is the realm of a person's nodes.
+- **A realm** is the same (`Realm`), its members granted on its thing by their own actors. An account is the realm of a person's nodes.
 - **Dialing**: a node dials what the `dial.0` of the things it reads lists: its account's nodes by A's, contacts by the profile's.
 
 ## Contacts
@@ -30,7 +30,7 @@ Two texts, carried by whatever means the users have (a QR code, the clipboard).
 Whoever holds an offer can pair a node of their own with it. It is good once, while the `Offering` is kept. A node coming back after its revoke is paired as a new node: granting the old one again would bring back every write its key made on A after the revoke.
 
 ## A server
-A node that keeps a person's things in a blind store gets sync on **the home and on each thing to keep, never on the account**: whoever keeps A sees its grants, the nodes. On the home it sees F alone. The one granted is its node root, whom the address it gives out names: so it is found by that alone, and needs to write nothing. To grant it, it must be known: a link of its to some thing is redeemed first (notes/dogfood.md).
+A node that keeps a person's things in a blind store gets sync on **the home and on each thing to keep, never on the account**: whoever keeps A sees its grants, the nodes. On the home it sees F alone. The one granted is the node's actor, whom the address it gives out names: so it is found by that alone, and needs to write nothing. To grant it, it must be known: a link of its to some thing is redeemed first (notes/dogfood.md).
 
 ## Revoking a node
 `Account::revoke_node` revokes it on A and replaces F's keys, and then those of every realm and client F leads to, at once. It needs nobody else online. It says erase unless the user says otherwise. It clears the dial entries on A and the profile, as none says whose it is: each node left puts its own back. It returns the account's links that still work, since the revoked node keeps their seeds. The rule is any actor's (spec/actors.md §8). For an account it means:

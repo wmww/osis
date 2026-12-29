@@ -6,9 +6,9 @@
 ## Properties
 - **A revoked party gets nothing new**: a node holding a revoke serves the revoked party nothing of what it lost but the write that ended its role. One that goes by a succession serves whoever shows the replaced keys nothing but the key unit and the successions.
 - **Whoever has a role gets in**: every node that holds a peer's grants serves it, and a peer whose grant a node lacks hands it over (§6 Show).
-- **What a stranger learns**: of a thing neither it nor the public has a role on, only what a node not holding it would answer; and only if it knows a node's name, which actor is found there, and whether a thing of that actor's side names an actor whose tid it knows.
+- **What a stranger learns**: of a thing neither it nor the public has a role on, only what a node not holding it would answer; and only if it knows a node's name, which actor is found there, and whether a thing of that actor's side names an actor whose ID it knows.
 - **What a peer learns** of this node: its transport address (a relayed peer too, spec/sync-transport.md §3), the one actor it shows, that actor's node name, and the addresses of the things and actors it names there. The transport address is the same for all of a node's actors. No message says that two of them are one node's.
-- **The node root** is shown only to who has a role on a thing the node root has a grant on, or had one while it did.
+- **The node's own actor** is shown only to who has a role on a thing that one has a grant on, or had one while it did.
 
 ## 1. Connections
 - **Where to dial**: the `dial.0` entries of the things the node reads (spec/sync-set.md §1), the peers a link or locator names (spec/links.md §2 First contact, §5), configured addresses, and the nodes discovery finds (spec/sync-transport.md §4). They order the dials and never filter what is served.
@@ -24,8 +24,8 @@
 - **Policy**: which nodes a node dials, proves itself to and syncs with is its user's choice (local policy). By default it does all three with everyone above.
 
 ## 2. Who a side is
-- **Node name**: a node has a name for each of its actors F, `kdf("node name", s, F's tid)`, s a secret seed of the node that never changes. It stands for this node as F, in `dial.0` entries, in links and here. Two names of one node tell nobody that they are.
-- **A node's actors** here are its node root, each actor of which it holds the read keys, and the actor L of each link it is redeeming (spec/links.md §2).
+- **Node name**: a node has a name for each of its actors F, `kdf("node name", s, F's ID)`, s a secret seed of the node that never changes. It stands for this node as F, in `dial.0` entries, in links and here. Two names of one node tell nobody that they are.
+- **A node's actors** here are its own, each actor of which it holds the read keys, and the actor L of each link it is redeeming (spec/links.md §2).
 - **Proof** of an actor F: signatures by the keys of level read of each current set of F the prover holds (spec/actors.md §3), over the verifier's challenge and the listener's transport key (spec/wire.md §11.2). It claims no role.
   - It **stands** while each of its signatures verifies and it passes every set of F the verifier goes by, as a commit made now would at level read (spec/actors.md §4.2); at a node keeping the thing asked for in a blind store, any current set.
   - One by keys the verifier does not hold yet stands once F's key unit came and it does. Until then the one before it, on the same connection, counts for as long as it stands. One whose signatures are false closes the connection.
@@ -39,7 +39,7 @@
 - **Replaced meanwhile**: where the peer's proof stood on a connection that runs its shared set, and a succession the verifier comes to go by ends that, the verifier sends the peer each succession its keys do not pass, as an Ended (§6) on the actor, and after these a name page with no names. Until a proof of the peer's stands again it serves, asks and states nothing there and leaves what the peer sends unread but for proofs, and what the two share stays as it is. Once the peer answered every page it was sent and proved no key that stands, its side is the public alone, and the connection goes on so.
 
 ## 3. What a peer is served as
-- **Sides**: X's side and the peer's start as the actors I and J they show, while the proofs stand; the public is of every side, with no proof. Where an actor of each side has a grant of read or above on one thing, those of that thing's own actors join both sides whose creation record opens to that thing (spec/actors.md §7). Nothing else does: an admin of a thing may name any actor there, and one that is not the thing's would else be lent to whoever shares it. Both ends come to the same sides where they hold the same grants.
+- **Sides**: X's side and the peer's start as the actors I and J they show, while the proofs stand; the public is of every side, with no proof. Where an actor of each side has a grant of read or above on one thing, those of that thing's own actors join both sides whose record opens to that thing (spec/actors.md §7). Nothing else does: an admin of a thing may name any actor there, and one that is not the thing's would else be lent to whoever shares it. Both ends come to the same sides where they hold the same grants.
 - A side's **role** on thing T is the best that T's grants give an actor of it, by the grants the node holds now, at its own clock. More than read counts as read. A node keeping T in a blind store takes the best over its readings (spec/sync-store.md §3).
 - Sync or above gives T's grants whole and its kept unit; read or above, its thing unit too.
 - A request naming a thing the peer's side has no role on is answered as for a thing not held (but see §6).
@@ -67,7 +67,7 @@ A unit is **shared** on a connection while both sides name it in fitting classes
 - **Source**: a peer sharing a unit, a **reader** source or a **store** source by its class there.
 - **Wanted**: of the unit of a wanted thing the asker pulls and is served the role entries alone. Once they give it a role it names the thing as it then holds it. If they give it none, it wants the thing from that peer again only when its grants change.
 - **Answering**: a key unit shared for no thing that both name as reader or store is served and pulled as any, but nothing waits for that peer: no pass (spec/sync-status.md §1), judgement or fetch another source could answer. It keeps no connection open once read to its end, and no record.
-- **Asked for in vain**: a key unit a peer names, and that is not to be named to it, is answered as one not held. An actor's keys are no secret to who knows its tid (spec/actors.md §1), but whom a node deals with is.
+- **Asked for in vain**: a key unit a peer names, and that is not to be named to it, is answered as one not held. An actor's keys are no secret to who knows its ID (spec/actors.md §1), but whom a node deals with is.
 - **Statements**: a side states each change of what it names in the step that makes it, before it acts on anything more. The peer answers each page with the units of it that it names too, each with its class; one it leaves out it does not name. A unit whose last statement was not answered is stated as named no more before it is named again, so that a unit is shared anew at both ends or at neither (Positions, §5).
 - **Finding** what two nodes with no record share:
   1. Each side names its wanted things, and the key units of the two actors shown. It states as named no more each unit of its side on which a role of either side ended, and tells the write that did (§6).

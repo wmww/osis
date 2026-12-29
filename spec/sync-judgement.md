@@ -30,14 +30,14 @@ T is S's thing. All of this is a function of what a node holds now: an entry lea
 - **Inside a kept unit**: a blind store knows nothing of the other things in the scope. So their role commits, whole, and the key units of the actors they name, those that T's role entries name aside, go under S as certificates, each once. They are sealed under T's roles secret (spec/sync-store.md §2 Wraps). So a reader of T can judge and open everything in S from one blind store.
 - **Certificate**: an entry with a role commit or record and no body of S. It is one of:
   - a **copy**, identified by its commit ID: a role commit of a thing in S's scope, or a succession of an actor, whole, in one section under the blob key;
-  - a **record blob**: one thing's creation record (spec/wire.md §3).
+  - a **record blob**: one record (spec/wire.md §3).
 - **Linked blobs**: what a copy or role commit links (pages of its parts, pieces of its header's lists) goes with it.
-- **Records**: S carries the creation record of T and of each other thing and actor whose role commits it holds, each an entry of its own: T's in the clear, the others sealed. Every node makes the same blob of a record (spec/wire.md §3 Record blob). It is judged as a body is (§3, §4), and two blobs of one as duplicates are (spec/sync-compaction.md §1 Duplicates).
+- **Records**: S carries the creation record of T, and of each other thing its certificates are on and the key unit of each actor these are by, each record an entry of its own: T's in the clear, the others sealed. Every node makes the same blob of a record (spec/wire.md §3 Record blob). It is judged as a body is (§3, §4), and two blobs of one as duplicates are (spec/sync-compaction.md §1 Duplicates).
 
 - **Names**: a thing T **names** its mint admin; the actor of each grant that a grant write on it puts or put, where that write could have applied; the author of a commit on it that pends, and each actor whose keys that waits for; and, to its readers alone, what its own parts say is its actor (spec/actors.md §7).
 
 ### Key units
-An actor F has a **key unit**, under F's address (spec/wire.md §8): F's creation record and each succession of F whose signatures verify, whole, in the clear. No other thing has one, and nothing in it says what F has a role on or who is behind it.
+An actor F has a **key unit**, under F's address (spec/wire.md §8): F's record, each succession of F whose signatures verify, and what a current one tells (spec/actors.md §7 Told), each a record blob in the clear, and no commit. Nothing in it says what F has a role on or who is behind it.
 - **Who syncs it**: a node syncs the key unit of each actor that a thing it holds or wants names (spec/sync-set.md §2), for as long. An actor names nobody.
 - **Who gets it**: spec/sync-opens.md §4.
 - Its entries are taken on their own signature by one rule for every node (spec/sync-store.md §3).

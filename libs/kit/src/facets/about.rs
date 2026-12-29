@@ -34,7 +34,7 @@ pub fn visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
 
 fn compute_visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
     let db = &cx.db;
-    let me = [cx.me()?, db.node_root()];
+    let me = [cx.me()?, db.node_actor()];
     let (mut people, mut via) = (BTreeSet::new(), Vec::new());
     let (mut todo, mut seen) = (vec![t], BTreeSet::new());
     while let Some(t) = todo.pop() {
@@ -59,7 +59,7 @@ fn compute_visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
 }
 
 /// The tags held that have an actor, by that.
-fn acting_tags(cx: &Reader) -> Result<Rc<BTreeMap<Tid, Tid>>> {
+fn acting_tags(cx: &Reader) -> Result<Rc<BTreeMap<osis::ActorId, Tid>>> {
     cx.memo(("acting tags", ()), |r, _| {
         let mut out = BTreeMap::new();
         for t in r.all_tags()? {
@@ -85,7 +85,7 @@ fn standing_for(cx: &Reader) -> Result<Rc<BTreeMap<Tid, String>>> {
 
 /// An account's display name: their profile's `name.0`, else a thing that says it stands for that
 /// profile, else a short id.
-pub fn account_name(cx: &Reader, p: Tid) -> Result<String> {
+pub fn account_name(cx: &Reader, p: osis::ActorId) -> Result<String> {
     let db = &cx.db;
     let prof = match cx.account()? {
         Some(a) => a.realm().profile_of(db, p)?,

@@ -46,7 +46,7 @@ alias  := "me" | "home" | "node" | "public" | "$" name   (input only)
 typed  : timestamp := RFC 3339 (bare; `T` separator; real calendar dates; printed UTC, ms when nonzero; ints accepted)
          duration  := "-"? (digits ("d"|"h"|"m"|"s"|"ms"))+   (printed largest unit first; "0s")
 ```
-- `me` is the actor of the person's account (osis-account): whom others grant, `create`'s default admin and `leave`'s default actor. `home` holds what `me` makes: what `create` and `link redeem` hold from by default, and where links and clients are kept. `whoami` prints both and `node`, the node root. On a client `me` is its actor, and it has no home; on a node acting for no account both are its node root. `init` makes the node and its account.
+- `me` is the actor of the person's account (osis-account): whom others grant, `create`'s default admin and `leave`'s default actor. `home` holds what `me` makes: what `create` and `link redeem` hold from by default, and where links and clients are kept. `whoami` prints both, `node`, the node's actor, and `root`, the node root. As a thing, `node` is the node root (`--in node`). On a client `me` is its actor, and it has no home; on a node acting for no account they are the node's own. `init` makes the node and its account.
 - A struct prints as a map with field names (unknown ids numbered); untyped it is a map with int keys. Option is `#none` / `#some(v)`. Timestamps outside years 0..=9999 print as ints.
 - Whitespace anywhere between tokens; trailing commas allowed; duplicate map keys or set elements are errors; `null` is not a value. JSON input works where unambiguous: string-keyed objects read as maps, or with a schema as the struct.
 - Paths: `.name`/`.id` field, `#name`/`#id` case payload, `[i]` list index, `[value]` map key, `{value}` set element; concatenated; empty = the aspect.
@@ -65,7 +65,7 @@ One JSON document per command; streaming commands print JSON lines. int → numb
 | 4 | `Permission`, `Refused`, `Pending` |
 | 5 | `TooLarge`, `Type` |
 | 6 | `Network`, `Stranded`, `OutcomeUnknown`, timeout |
-| 7 | `Invalid`, `LeavesNoAdmin`, `NotActor` (also a schema that does not parse or check) |
+| 7 | `Invalid`, `LeavesNoAdmin` (also a schema that does not parse or check) |
 | 8 | store missing, `InUse`, or (on `init`) not empty or a store already |
 
 Every non-zero exit prints why on stderr, absent on `get` included (`error: absent: AK of TID`).

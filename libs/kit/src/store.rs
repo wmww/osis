@@ -214,7 +214,7 @@ impl Reader {
     }
 
     /// Who the person is to others, and as whom they make things: the account's actor.
-    pub fn me(&self) -> Result<Tid> {
+    pub fn me(&self) -> Result<osis::ActorId> {
         Ok(self.acting()?.actor())
     }
 
@@ -224,8 +224,8 @@ impl Reader {
 
     /// The actors of this account's links to `t` that still work. Not tracked: one comes and goes with a grant on `t`, so
     /// what shows it reads those too.
-    pub fn links_to(&self, t: Tid) -> Result<BTreeSet<Tid>> {
-        Ok(self.clock.links()?.into_iter().filter(|l| l.target == t).map(|l| l.id.actor()).collect())
+    pub fn links_to(&self, t: Tid) -> Result<BTreeSet<osis::ActorId>> {
+        Ok(self.clock.links()?.into_iter().filter(|l| l.target == t).map(|l| l.actor).collect())
     }
 
     /// Whether `t` is home.

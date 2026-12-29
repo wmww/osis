@@ -115,7 +115,7 @@ fn quote_memo(r: &Reader, c: Tid, id: CommitId) -> Result<std::rc::Rc<Option<Str
 
 /// Up to `n` messages from `from`, newest first, `me` the reader's own actor; `quote` names an answered message. One page
 /// read: its cost is the page's, however long the chat.
-fn lines(db: &ReadOnly, me: Tid, c: Tid, from: CommitFrom, n: usize, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
+fn lines(db: &ReadOnly, me: osis::ActorId, c: Tid, from: CommitFrom, n: usize, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
     let page = db.at(c, MSG).fired(&CommitQuery { from, limit: Some(n), kinds: vec![CommitKind::Content], ..Default::default() })?;
     let mut out = Vec::with_capacity(page.commits.len());
     for k in &page.commits {

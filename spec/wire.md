@@ -328,7 +328,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
 
   | method | row | args -> value |
   |---|---|---|
-  | 0 | whoami | `[] -> [author, node, Opt(settings)]`: the actor the session acts as, its node root, and the thing holding its node's settings (spec/sync-set.md §1) |
+  | 0 | whoami | `[] -> [author, actor, root, Opt(settings)]`: the actor the session acts as, the node's actor, its node root, and the thing holding its node's settings (spec/sync-set.md §1) |
   | 1 | get | `[tid, ak, path] -> read result` |
   | 2 | aspects | `[tid] -> [ak*]` |
   | 3 | has content | `[tid] -> bool` |
@@ -348,7 +348,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 18 | make link | `[tid, role, kept_on, Opt(until), single_use] -> link text`, the link kept on the thing `kept_on` (spec/links.md §1); main only |
   | 19 | settle | `[] -> []`, after every Notify for changes before it |
   | 20 | now | `[] -> wall ms` |
-  | 21 | status | `[] -> [connected, [[tid, state, not_taking, [tid*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's thing only the things it may read, `connected` the connections with one of them open |
+  | 21 | status | `[] -> [connected, [[tid, state, not_taking, [actor*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's thing only the things it may read, `connected` the connections with one of them open |
     | 23 | locator | `[tid] -> link text`; main only |
   | 25 | holds | `[thing, tid] -> bool`: `thing`'s `holds.0` holds a strong to `tid`; false for a thing the session's thing may not read |
   | 26 | retained copies | `[] -> [tid*]`: the things retained after a revoke (spec/keys.md §13 Retain); for a client's thing those it reads |
