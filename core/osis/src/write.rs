@@ -143,8 +143,14 @@ fn not_writable(ak: &str) -> Option<String> {
 /// `err` of a write of `things`, as `named` where given, as its caller is told: where the node may write each thing but no one
 /// actor may write all, as whom it writes which. `created`: the new things, each with its mint admin.
 fn told(e: &osis_engine::Engine, err: osis_engine::Error, named: Option<ActorId>, things: &[Tid], created: &[(Tid, ActorId)]) -> Error {
-    if !matches!(err, osis_engine::Error::Permission { .. }) || named.is_some() {
+    if !matches!(err, osis_engine::Error::Permission { .. }) {
         return err.into();
+    }
+    if let Some(by) = named {
+        return match created.iter().find(|c| c.1 != by) {
+            Some((t, a)) => Error::Invalid(format!("{t} is made with {a} as its admin, so this write is by that one and not by {by}")),
+            None => err.into(),
+        };
     }
     let mut by: BTreeMap<ActorId, Vec<String>> = BTreeMap::new();
     for t in things.iter().filter(|t| **t != e.root()) {

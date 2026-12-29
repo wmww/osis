@@ -136,7 +136,7 @@ fn rights_through_mint_admin() {
     assert_eq!(b.role_on(t).unwrap(), None);
     let before = durable_marks(&b);
     // a thing minted with another's actor as admin
-    assert!(matches!(b.write().create(actor, None), Err(Error::UnknownActor { actor: x }) if x == actor), "nothing b reads names it");
+    assert_eq!(b.commit_with(|w| w.create_held_with_admin(actor)), Err(Error::NotActing { actor }));
     // ephemeral data on another's durable thing
     let mut w = b.write();
     w.at(t, untyped("app:cursor+.0")).set(&Value::Int(1)).unwrap();

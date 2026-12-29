@@ -351,7 +351,7 @@ fn local_rights_check() {
     // minting with someone else as admin
     let mut w = b.write();
     w.create_held_with_admin(a.author()).unwrap();
-    assert!(matches!(w.commit(), Err(Error::Permission { .. })));
+    assert_eq!(w.commit(), Err(Error::NotActing { actor: a.author() }));
     // signals need write too
     let mut w = b.write();
     w.at(t, untyped("t:sig+~0")).fire(&Value::Int(1)).unwrap();
@@ -410,6 +410,10 @@ fn a_write_is_by_one_actor() {
     let Err(Error::Invalid(why)) = set(&[own, theirs], None) else { panic!("one commit of two actors") };
     assert!([own.to_string(), theirs.to_string(), node.to_string(), f.to_string()].iter().all(|t| why.contains(t)), "{why}");
     assert!(matches!(set(&[own], Some(f)), Err(Error::Permission { tid, needs: Role::Write }) if tid == own));
+    let stranger = common::db(1).node_actor();
+    assert_eq!(set(&[own], Some(stranger)), Err(Error::NotActing { actor: stranger }));
+    let r = db.commit_with(|w| { w.act_as(node); let t = w.create(f, None)?; w.hold(both, t) });
+    assert!(matches!(&r, Err(Error::Invalid(m)) if m.contains(&f.to_string())), "{r:?}");
     // an empty write commits nothing
     assert_eq!(db.write().commit().unwrap(), None);
 }
@@ -1024,7 +1028,7 @@ fn a_failed_add_client_minted_nothing() {
         let clients: Vec<osis::ActorId> = db.clients().unwrap().into_iter().map(|c| c.actor).collect();
         let held = things(&db);
         match r {
-            Ok(t) => assert_eq!((clients, held), (vec![t], before + 2), "write {n}: Ok, landed"),
+            Ok(t) => assert_eq!((clients, held), (vec![t], before + 1), "write {n}: Ok, landed"),
             Err(_) => assert_eq!((clients, held), (vec![], before), "write {n}: Storage, nothing minted"),
         }
     }

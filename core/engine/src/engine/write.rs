@@ -356,11 +356,6 @@ pub(crate) fn ready_to_write(tx: &mut Tx<'_>, creates: &Creates, things: &BTreeS
     Ok(())
 }
 
-/// A thing is minted only with an actor known here (spec/permissions.md §1.3 Mint admin): the writer's check.
-pub(crate) fn check_mint_admin(core: &Core, rec: &CreationRecord) -> Result<()> {
-    if core.actor(&rec.admin).is_none() && !core.faults.skip_writer_rules { Err(Error::UnknownActor(rec.admin)) } else { Ok(()) }
-}
-
 /// `created.0` of `rec`: one write of its record by a writer at `ts` under `src` from counter
 /// `lo`, and the next unused counter.
 pub(crate) fn mint_created(rec: &CreationRecord, ts: Ts, src: Source, lo: u64) -> Option<(Fragment, u64)> {
@@ -772,6 +767,10 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         on.extend(undone.view.aspects.iter().filter(|a| !made.contains(&a.tid) && a.ak.as_str() != osis_commit::retention::PURGE).map(|a| (a.tid, required_role(a.ak.as_str()))));
     }
     let minted: BTreeSet<ActorId> = m.creates.values().map(|r| r.admin).collect();
+    // whom it is to be by, and with whom it mints (spec/permissions.md §1.3 Mint admin), this node acts as
+    if m.by.is_none() && !m.unchecked && !tx.core.faults.skip_writer_rules && let Some(a) = m.author.iter().chain(&minted).find(|a| tx.core.signs(a) < Some(Role::Write)) {
+        return Err(Error::NotActing(*a));
+    }
     // (whoever makes a thing is its admin, by a key of the level that what it writes there takes)
     let made = m.aspects.keys().filter(|(t, _)| creates.contains_key(t)).map(|(_, ak)| required_role(ak.as_str()));
     let mut level = m.level.unwrap_or_else(|| on.iter().map(|x| x.1).chain(made).max().unwrap_or(Role::Write));
@@ -929,12 +928,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             return Err(Error::Clash(format!("{tid} expires, and a commit of roles does not: create it in a write of its own")));
         }
         aspects.push(((tid, ak), am, settled));
-    }
-    // after the authority checks: a writer with no role on the mint admin is told so first
-    if !m.unchecked {
-        for rec in base.creates.values() {
-            check_mint_admin(tx.core, rec)?;
-        }
     }
     // role commits use commit form: a later commit by the same node can never void them by
     // reusing their counters; content commits write under this open's session unless asked

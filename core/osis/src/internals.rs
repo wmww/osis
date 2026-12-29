@@ -112,7 +112,7 @@ pub fn forensic(db: &Osis, store: &crate::MemStore) -> crate::Result<Vec<osis_st
     Ok(db.engine(|e| e.forensic(&store.backend))?)
 }
 
-/// Every commit `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,
+/// Every commit and record `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,
 /// spec/history.md §12 Judged at the end of the pass): what nothing at `to` needs of it goes as
 /// it returns.
 pub fn deliver(from: &Osis, to: &Osis) -> osis_engine::Result<Vec<osis_engine::Result<osis_engine::Ingested>>> {
@@ -121,7 +121,10 @@ pub fn deliver(from: &Osis, to: &Osis) -> osis_engine::Result<Vec<osis_engine::R
     for id in &ids {
         pks.extend(from.engine(|e| e.package(id))?);
     }
+    let records = from.engine(|e| e.actor_records().iter().filter_map(|r| e.record(r).transpose()).collect::<osis_engine::Result<Vec<_>>>())?;
     let p = to.engine(|e| e.open_pass());
+    // a succession is judged by those before it, in no order here
+    while to.engine(|e| e.learn_records(records.clone()))? > 0 {}
     let out = pks.into_iter().map(|pk| to.engine(|e| e.ingest(&pk.bytes, pk.blobs))).collect();
     to.engine(|e| e.close_pass(p))?;
     Ok(out)
