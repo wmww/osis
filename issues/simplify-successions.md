@@ -5,11 +5,20 @@
 
 The succession and authorship rules in `spec/actors.md` are where almost every subtle bug on `plumb-opaque-actors` lives. Simplifying those rules before building further is cheaper and safer than patching around them.
 
-## Simplifications to study and build
-1. **Separate read-only rotation; evaluate dropping writer-made lower write+read successions.** Today a lower succession replaces write and read together, so reader churn triggers vouches everywhere (issues/readers-keys-cost-words.md) and two-tier write/whole DAGs drive most of `core/perm/src/unit.rs`'s complexity. A read-only succession hides no writes and needs no vouches; if only admins replace write/admin keys, the cross-tier `Family` machinery in `unit.rs` collapses. Check what liveness is lost when only a writer is online on a backing thing, and confirm with Tess if dropping writer-made write rotations changes a user-visible property.
-2. **Stop vouching against rival successions this node does not go by.** Currently each whole succession from a revoked admin forces vouches across every thing the actor wrote (`core/engine/tests/it/attack.rs`, `whole_successions_by_replaced_keys_make_nobody_write`; issues/readers-keys-cost-words.md). A node that already goes by an honest succession should not amplify a rival's spam into vouches.
-3. **Bound unvouched arrival-time persistence.** A node that cannot vouch should not keep counting an unvouched old commit forever (nor keep sealing keys for a role resting on it), closing the silent divergence and infinite rotation loops in issues/kept-where-had-in-time-alone.md.
-4. **Bound what outsiders hold of `told`.** They cannot open it, but where a revoker reaches an outsider alone and is then lost, that copy is all by which those behind the actor get the new keys. So whoever follows the actor keeps it for the sets that are current, and drops it once they are replaced, in place of one for every succession ever (issues/actor-aspects-grow.md). Built with issues/actors-not-things.md.
+The rules are in spec/actors.md §2 to §5 and §8, spec/validity.md and spec/permissions.md §2.3; why they are so: notes/studies/succession-rules.md; the model: core/test/roles-model.
+
+## What is left
+1. **core/perm** reads as the model does in all but 3 of 60,000 worlds (`live::kept_as_the_model_reads_it_large`, by hand `WORLD=`): 1046533 and 1046785, a side that trust or a choice should settle stays open, near `Reading::at_rest`, `in_time` and what a self-revoke takes (`Act`); 1031387, a text comes to be hidden and `Changed` does not tell.
+2. **Its tests** `hand`, `honest`, `names` and `net` are off in `tests/it/main.rs`: they use calls that are gone. `names` is covered by roles-model's `names.rs` and `live`; the others go to the new writers' rules (ends alone named, put out, handed over; words against what a node goes by; answers that name nothing, from `Perm::owed`).
+3. **What calls it** does not build: `Actors::ends(f, all)` in place of `current`, `ends` by level and `names`; `Gives::To`, `Succession::puts_out`; `late_by`, `Auth::is_plain`.
+4. **Forms**: a succession's put out sets and the set it hands over to (spec/wire.md §4 Successions still has the old form); a self-revoke's list (spec/commits.md §2, spec/links.md §1, spec/overview.md, spec/sync-opens.md §6 still speak of one without).
+5. **core/keys and the engine**: due keys, the read key alone, handing over, leaves with lists, giving way by a leave dated now, words said at once.
+6. An unsettled fork of n ends asks n successions of a commit by each key: n² to open for who gets them all in one batch, made by whoever holds a replaced key.
+7. The spec's three files are to be cut further where a sentence repeats a rule. References to spec/actors.md §3.3, §3.4, §5.3 and §5.4 in code and notes moved: §3.2, §3.3, §5.4, §5.5.
+8. notes/actors.md, vouches.md, perm.md and forks.md describe the rules before. Then the issues below go, those solved.
+
+## Beside it
+- **Bound what outsiders hold of `told`.** They cannot open it, but where a revoker reaches an outsider alone and is then lost, that copy is all by which those behind the actor get the new keys. So whoever follows the actor keeps it for the sets that are current, and drops it once they are replaced, in place of one for every succession ever (issues/actor-aspects-grow.md). Built with issues/actors-not-things.md.
 
 ## Existing blockers to clear alongside this
 - Critical date holes (also on `main`): issues/who-left-revokes-dated-before-its-leave.md, issues/what-a-links-text-still-takes.md.

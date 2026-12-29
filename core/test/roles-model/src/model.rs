@@ -190,6 +190,10 @@ impl Unit {
         }
         seen.contains(&x)
     }
+    /// All ends there are, and those it comes to: one it is left at as its picks lead round is an end to it.
+    fn all(&self) -> BTreeSet<usize> {
+        self.tips(&|l| l).into_iter().chain(self.ends.iter().map(|e| e.0)).collect()
+    }
     /// The ends that the picks lead to from the first set: where they lead round alone, as if none handed over.
     fn tips(&self, pick: Pick) -> BTreeSet<usize> {
         let out = self.walk(0, true, pick);
@@ -375,7 +379,7 @@ impl<'a> Model<'a> {
     pub fn tips(&self, f: Tid) -> [Vec<(Id, Keys)>; 2] {
         let u = &self.units[&f];
         let of = |x: usize| u.sets[x].keys.map(|k| (u.sets[x].by.unwrap_or(FIRST), Keys(u.sets[u.sets[x].base].keys.and_then(|k| k.0), k.1, k.2)));
-        [u.ends.iter().filter_map(|e| of(e.0)).collect(), u.tips(&|l| l).into_iter().filter_map(of).collect()]
+        [u.ends.iter().filter_map(|e| of(e.0)).collect(), u.all().into_iter().filter_map(of).collect()]
     }
 
     /// The whole set that a set is of, by name.
@@ -427,7 +431,7 @@ impl<'a> Model<'a> {
 
     /// The forks of keys: where an actor's have several ends, these.
     pub fn key_forks(&self) -> BTreeSet<Set> {
-        self.units.values().map(|u| (u, u.tips(&|l| l))).filter(|x| x.1.len() > 1).map(|(u, l)| l.into_iter().map(|x| u.sets[x].by.unwrap()).collect()).collect()
+        self.units.values().map(|u| (u, u.all())).filter(|x| x.1.len() > 1).map(|(u, l)| l.into_iter().map(|x| u.sets[x].by.unwrap()).collect()).collect()
     }
 
     fn ever(&self, c: Id) -> Role {

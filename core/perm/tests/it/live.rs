@@ -33,7 +33,7 @@ fn told(p: &Perm, was: &Reads, ch: &Changed) -> Result<(), String> {
 }
 
 fn say(w: &World) -> String {
-    w.actors.iter().map(|(a, k)| format!("actor {a}: {k:?}\n")).chain(w.commits.iter().enumerate().map(|(i, c)| format!("{i}: at {} by {} with {:?}: {:?}\n", c.ts, c.author, c.keys, c.kind))).collect()
+    w.actors.iter().map(|(a, k)| format!("actor {a}: {k:?}\n")).chain(w.commits.iter().enumerate().map(|(i, c)| format!("{i}: at {} by {} with {:?}: {:?}\n", c.ts, c.author, c.keys, c.kind))).chain([format!("puts out {:?}, hands over to {:?}\n", w.puts, w.to)]).collect()
 }
 
 /// World `i`, its commits coming in some order, some of them going again.

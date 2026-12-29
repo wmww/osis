@@ -323,6 +323,8 @@ impl Unit {
             };
             form.ends(&|l| some(some(l, &|y| has(&is_in, form.goes_to(y))), &|y| form.by(y).is_some_and(|s| trusted(&s))))
         };
+        // (one it is left at as its picks lead round is an end to it)
+        let all = all.union(&ends).copied().collect();
         let ends = ends.into_iter().map(|e| (e, form.line(e))).collect();
         Unit { form, ends, all, asks: Mutex::default() }
     }

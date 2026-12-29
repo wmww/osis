@@ -461,21 +461,24 @@ impl<S: Store + Clone> Perm<S> {
         let ids: BTreeSet<WriteId> = acts.iter().flat_map(|&a| [parts.it(slot(a)).id, self.parts.it(slot(a)).id]).collect();
         let mut loose = vec![];
         for id in ids {
-            let part = |l: &Look<'_>| l.p.part(&id).map(|(s, it)| (it.clone(), [giving(s), taking(s)].map(|a| l.r.verdict(a) == Verdict::Stands)));
+            let part = |l: &Look<'_>| l.p.part(&id).map(|(s, it)| (it.clone(), [giving(s), taking(s)].map(|a| l.r.verdict(a))));
             let (o, n) = (part(&old), part(&new));
             let left = WriteId(id.0, id.1 | LEFT);
-            let [back, on] = n.as_ref().filter(|x| x.0.takes()).map_or([false; 2], |x| [x.0.leave && x.1[0], x.1[1]]);
+            let [back, on] = n.as_ref().filter(|x| x.0.takes()).map_or([false; 2], |x| [x.0.leave && x.1[0] == Verdict::Stands, x.1[1] == Verdict::Stands]);
             loose.extend([(id, on != self.trust.contains(&id)), (left, back != self.trust.contains(&left))]);
-            // (what a succession takes by its date is told of by what that takes)
-            if o.as_ref().or(n.as_ref()).is_some_and(|x| x.0.dated.is_some()) {
+            // (what a succession takes by its date is told of by what that takes; that it is answered, of all it hid)
+            if let Some(d) = o.as_ref().or(n.as_ref()).and_then(|x| x.0.dated) {
+                if d.need == parts::Need::Words && o.as_ref().map(|x| x.1) != n.as_ref().map(|x| x.1) && let Some(f) = self.parts.actors.succession(&d.by).map(|s| s.actor) {
+                    ch.dated.extend(self.parts.actors.late_by(&d.by, true).into_iter().map(|(k, after, by)| (f, k, after, by)));
+                }
                 continue;
             }
             let (Some((it, stood)), moved) = (o.as_ref().or(n.as_ref()), o.as_ref().map(|x| x.1) != n.as_ref().map(|x| x.1)) else { continue };
             if n.is_some() && (o.is_none() || moved) {
                 ch.parts.insert(id);
             }
-            let stands = n.as_ref().is_some_and(|x| x.1.contains(&true));
-            if !moved || !(stands || o.is_some() && stood.contains(&true)) {
+            let stands = n.as_ref().is_some_and(|x| x.1.iter().any(|v| *v != Verdict::Falls));
+            if !moved || !(stands || o.is_some() && stood.iter().any(|v| *v != Verdict::Falls)) {
                 continue;
             }
             let at = from.entry(it.e).or_insert(it.key);
