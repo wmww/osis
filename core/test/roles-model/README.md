@@ -7,6 +7,7 @@ Independent of any osis crate and written from spec/actors.md, spec/validity.md 
 - `case.rs`: acts and words that uphold and strike each other, settled by reasons and then loop by loop (spec/validity.md §1.4, §1.5), and the sides of open forks (§5.3). It knows nothing of grants or keys.
 - `worlds.rs`: random worlds of anybody's commits at any date.
 - `tests/dated.rs`: what a succession takes by its date (spec/actors.md §4.2): one revoked who replaces its own keys, and an honest succession beside what the old keys made up, of an actor that may only add others too; and what whoever has a link's text does to others as the link. Taking out the act of the date fails the first in a third of the worlds.
+- **Under study** (notes/studies/succession-rules.md), all off in the oracle: `Rules` in `model.rs`, `World::puts` and `World::to`. `tests/names.rs`: which sets of keys a node goes by. `tests/dated.rs`, `study`: leaves, links. `tests/settle.rs`: people behind actors, honest, and beside somebody who makes things up.
 
 ## Not modelled
 - Snapshots and copies, limits, clocks ahead, the bytes of anything.

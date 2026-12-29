@@ -58,6 +58,27 @@ pub struct World {
     /// Each thing's mint admin.
     pub things: BTreeMap<Tid, Tid>,
     pub commits: Vec<Commit>,
+    /// Study (notes/studies/succession-rules.md): of the sets a succession names, those it puts out; and of one that gives way, the set
+    /// it leads to.
+    pub puts: BTreeMap<Id, Set>,
+    pub to: BTreeMap<Id, Id>,
+}
+
+/// Rules under study (notes/studies/succession-rules.md); all off: the spec's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rules {
+    /// A node goes by what the ends it comes to came of, and asks about what replaced the last set a commit has a key of.
+    pub line: bool,
+    /// What came in time counts only until somebody with the role for it has spoken against the succession.
+    pub answered: bool,
+    /// A leave of an admin has a list and strikes as any lowering; one of a lesser strikes nothing given.
+    pub leaves: bool,
+    /// A may-grant grant raises, and asks nothing of what was there.
+    pub raises: bool,
+    /// Without `line`: a set is current only where nothing the node goes by replaces it or came of it, and past it that is asked about.
+    pub comes: bool,
+    /// Without `line`: with one a node goes by all that it came of, and a lower one replaces sets of one whole one.
+    pub brings: bool,
 }
 
 /// What a node holds, when each came, and what it goes by.
@@ -71,6 +92,7 @@ pub struct View {
     pub out: Set,
     /// Commits read as authored.
     pub taken: Set,
+    pub rules: Rules,
 }
 
 /// (ts, author, commit), and a point before all of a ts.
@@ -85,6 +107,10 @@ struct KeyedSet {
     keys: Option<Keys>,
     lower: bool,
     of: BTreeSet<usize>,
+    /// Study: those of `of` that it puts out, the whole one it is of, and where it leads instead.
+    puts: BTreeSet<usize>,
+    base: usize,
+    to: Option<usize>,
 }
 
 /// How rivals are read: those the node goes by, every one asked for, or any one enough.
@@ -110,9 +136,61 @@ struct Unit {
     sets: Vec<KeyedSet>,
     /// The sets come to.
     on: BTreeSet<usize>,
+    /// Study: the ends it comes to, each with all it came of, itself too.
+    ends: Vec<(usize, BTreeSet<usize>)>,
 }
 
 impl Unit {
+    /// `x` and what it came of; `puts`: also by what was put out.
+    fn back(&self, x: usize, puts: bool) -> BTreeSet<usize> {
+        let (mut out, mut todo) = (BTreeSet::new(), vec![x]);
+        while let Some(x) = todo.pop() {
+            if out.insert(x) {
+                todo.extend(self.sets[x].of.iter().copied().filter(|y| puts || !self.sets[x].puts.contains(y)));
+            }
+        }
+        out
+    }
+    /// Of those `on`, what replaced set `x`: the lower ones that name it, else the whole ones that name a set of its base.
+    fn next_on(&self, x: usize, whole: bool, on: &BTreeSet<usize>) -> Vec<usize> {
+        let of = |lower: bool, ok: &dyn Fn(usize) -> bool| -> Vec<usize> { on.iter().copied().filter(|&y| self.sets[y].lower == lower && self.sets[y].of.iter().any(|&o| !self.sets[y].puts.contains(&o) && ok(o))).collect() };
+        let low = if whole { vec![] } else { of(true, &|o| o == x) };
+        if low.is_empty() { of(false, &|o| self.sets[o].base == self.sets[x].base) } else { low }
+    }
+    /// What replaces the keys of `x`: the whole ones that name a set of its base, else the lower ones that name it.
+    fn then(&self, x: usize) -> Vec<usize> {
+        let of = |lower: bool, ok: &dyn Fn(usize) -> bool| -> Vec<usize> { (1..self.sets.len()).filter(|&y| self.sets[y].lower == lower && self.sets[y].of.iter().any(|&o| ok(o))).collect() };
+        let whole = of(false, &|o| self.sets[o].base == self.sets[x].base);
+        if whole.is_empty() { of(true, &|o| o == x) } else { whole }
+    }
+    /// Whether some way on from `t` comes to `x`.
+    fn leads(&self, t: usize, x: usize) -> bool {
+        let (mut seen, mut todo) = (BTreeSet::new(), vec![t]);
+        while let Some(t) = todo.pop() {
+            if t == x || self.sets[t].base == self.sets[x].base { return true }
+            if seen.insert(t) {
+                todo.extend(self.then(t).into_iter().map(|y| self.sets[y].to.unwrap_or(y)));
+            }
+        }
+        false
+    }
+    /// The sets that the walk from `x` ends at, `pick` choosing at each.
+    fn walk(&self, x: usize, pick: &dyn Fn(Vec<usize>) -> Vec<usize>) -> BTreeSet<usize> {
+        let (mut seen, mut out, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![x]);
+        while let Some(x) = todo.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            // (one that hands over to what leads to it leads nowhere)
+            let next: Vec<usize> = self.then(x).into_iter().filter(|&y| self.sets[y].to.is_none_or(|t| !self.leads(t, x))).collect();
+            if next.is_empty() {
+                out.insert(x);
+            }
+            todo.extend(pick(next).into_iter().map(|y| self.sets[y].to.unwrap_or(y)));
+        }
+        out
+    }
+
     /// The whole sets that lower set `x` came of; a whole one itself.
     fn whole_of(&self, x: usize) -> BTreeSet<usize> {
         if !self.sets[x].lower {
@@ -134,6 +212,16 @@ impl Unit {
     /// Whether `x`, one of those `on` holds, is replaced by no whole succession of these: a lower one once each that it replaced is.
     fn stands(&self, x: usize, on: &dyn Fn(&usize) -> bool) -> bool {
         on(&x) && if self.sets[x].lower { self.sets[x].of.iter().any(|&y| self.stands(y, on)) } else { !self.after(x, false).iter().any(on) }
+    }
+    /// The first sets of those `on` holds that whole successions lead to from `x`, past those it does not hold.
+    fn beyond(&self, x: usize, on: &dyn Fn(&usize) -> bool) -> Vec<usize> {
+        let (mut seen, mut out, mut todo) = (BTreeSet::new(), BTreeSet::new(), self.after(x, false));
+        while let Some(y) = todo.pop() {
+            if seen.insert(y) {
+                if on(&y) { out.insert(y); } else { todo.extend(self.after(y, false)); }
+            }
+        }
+        out.into_iter().collect()
     }
     /// Whether `y` is `x` or came of it, the lower sets that a whole succession took with it counted; for admin, by whole
     /// successions alone.
@@ -173,6 +261,8 @@ enum Node {
     Gives(Id, usize),
     As(Id, usize, bool),
     Takes(Id, usize),
+    /// Study: what a leave takes as a lowering, where its author's grant still gave this: of its author's own that its list lacks.
+    Ends(Id, usize, Role),
     /// What succession s hides on a thing by its date alone, of what needed this of its actor's grant there.
     Hides(Id, Tid, Need),
     /// That a grant gives something, and nothing, just before a part on it.
@@ -207,6 +297,9 @@ pub struct Model<'a> {
     pub v: &'a View,
     units: BTreeMap<Tid, Unit>,
     could: BTreeSet<Who>,
+    /// Study: whether what came in time counts for that at all, and the highest role by which each succession is answered on a thing.
+    time: bool,
+    answered: BTreeMap<(Tid, Id), Role>,
 }
 
 impl World {
@@ -295,9 +388,52 @@ impl Need {
 
 impl<'a> Model<'a> {
     pub fn new(w: &'a World, v: &'a View) -> Model<'a> {
-        let mut m = Model { w, v, units: BTreeMap::new(), could: BTreeSet::new() };
+        let mut m = Model::with(w, v, true);
+        if v.rules.answered {
+            let (a, b) = (m.words_against(), Model::with(w, v, false).words_against());
+            m.answered = a.into_iter().filter_map(|(k, r)| Some((k, r.min(*b.get(&k)?)))).collect();
+        }
+        m
+    }
+
+    /// Study: as one reads who had nothing of it in time.
+    pub fn without_time(w: &'a World, v: &'a View) -> Model<'a> {
+        Model::with(w, v, false)
+    }
+
+    /// The successions answered on a thing for who had nothing in time, and not here: two camps speak there.
+    pub fn split(&self) -> BTreeSet<(Tid, Id)> {
+        let mine = self.words_against();
+        Model::with(self.w, self.v, false).words_against().into_iter().filter(|(k, r)| mine.get(k) < Some(r)).map(|x| x.0).collect()
+    }
+
+    /// Whether what words commit `c` holds stand for what needs role `l` alone.
+    pub fn speaks(&self, c: Id, l: Role) -> bool {
+        self.words_against().iter().any(|(k, &r)| Some(k.0) == self.w.on(c) && r >= l && self.w.words(c).is_some_and(|w| w.1.contains(&k.1))) && !self.hidden().contains(&c)
+    }
+
+    /// Per thing and succession, the highest role by which somebody's standing words are against it there.
+    fn words_against(&self) -> BTreeMap<(Tid, Id), Role> {
+        let r = self.read();
+        let mut out = BTreeMap::new();
+        for &v in self.v.held.keys() {
+            let Some((_, against)) = self.w.words(v) else { continue };
+            for l in [Role::Write, Role::Admin] {
+                if r.s.stands[r.nodes[&Node::Word(v, false, (v, Class::Listed, l))]] {
+                    for &s in against {
+                        let e = out.entry((self.w.on(v).unwrap(), s)).or_insert(l);
+                        *e = l.max(*e);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn with(w: &'a World, v: &'a View, time: bool) -> Model<'a> {
+        let mut m = Model { w, v, units: BTreeMap::new(), could: BTreeSet::new(), time, answered: BTreeMap::new() };
         for (&f, &k) in &w.actors {
-            let u = m.unit(f, k);
+            let u = if v.rules.line { m.unit_line(f, k) } else { m.unit(f, k) };
             m.units.insert(f, u);
         }
         m.could = m.could_all();
@@ -307,7 +443,7 @@ impl<'a> Model<'a> {
     // ---- spec/actors.md §2, §3 ----
 
     fn unit(&self, f: Tid, first: Keys) -> Unit {
-        let mut u = Unit { sets: vec![KeyedSet { by: None, names: Set::new(), keys: Some(first), lower: false, of: BTreeSet::new() }], on: BTreeSet::new() };
+        let mut u = Unit { sets: vec![KeyedSet { by: None, names: Set::new(), keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], on: BTreeSet::new(), ends: vec![] };
         // (a name is of an earlier one)
         for &c in self.v.held.keys().filter(|&&c| self.w.commits[c].author == f) {
             let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
@@ -317,20 +453,142 @@ impl<'a> Model<'a> {
             let Some(named) = named else { continue };
             let (takes, of): (Vec<usize>, Vec<usize>) = named.into_iter().partition(|&x| !lower && u.sets[x].lower);
             let signed = |&x: &usize| u.sets[x].keys.and_then(|k| if lower { Some(k.1) } else { k.0 }).is_some_and(|k| self.w.commits[c].keys.contains(&k));
-            if !of.is_empty() && of.iter().all(signed) {
+            let one = !lower || !self.v.rules.brings || of.iter().flat_map(|&x| u.whole_of(x)).collect::<BTreeSet<_>>().len() == 1;
+            if !of.is_empty() && of.iter().all(signed) && one {
                 let names = takes.into_iter().filter_map(|x| u.sets[x].by).collect();
-                u.sets.push(KeyedSet { by: Some(c), names, keys: *keys, lower, of: of.into_iter().collect() });
+                u.sets.push(KeyedSet { by: Some(c), names, keys: *keys, lower, of: of.into_iter().collect(), puts: BTreeSet::new(), base: 0, to: None });
             }
         }
         // (what a set replaced stands before it)
-        u.on.insert(0);
-        for y in 1..u.sets.len() {
-            let come: Vec<usize> = u.sets[y].of.iter().copied().filter(|x| u.on.contains(x)).collect();
-            if !come.is_empty() && come.iter().all(|&x| self.pick(&u, x, u.sets[y].lower).contains(&y)) {
-                u.on.insert(y);
+        let mut brought: BTreeSet<usize> = BTreeSet::new();
+        loop {
+            u.on = BTreeSet::from([0]);
+            for y in 1..u.sets.len() {
+                let come: Vec<usize> = u.sets[y].of.iter().copied().filter(|x| u.on.contains(x)).collect();
+                if brought.contains(&y) || !come.is_empty() && come.iter().all(|&x| self.pick(&u, x, u.sets[y].lower).contains(&y)) {
+                    u.on.insert(y);
+                }
+            }
+            let more: BTreeSet<usize> = u.on.iter().flat_map(|&y| u.above(y)).collect();
+            if !self.v.rules.brings || more.is_subset(&u.on) {
+                return u;
+            }
+            brought.extend(more);
+        }
+    }
+
+    /// Study: the sets, each signed by the key of every set it names, and the lines the node goes by.
+    fn unit_line(&self, f: Tid, first: Keys) -> Unit {
+        let mut u = Unit { sets: vec![KeyedSet { by: None, names: Set::new(), keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], on: BTreeSet::new(), ends: vec![] };
+        for &c in self.v.held.keys().filter(|&&c| self.w.commits[c].author == f) {
+            let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
+            let lower = keys.is_some_and(|k| k.0.is_none());
+            let at = |n: Id| u.sets.iter().position(|s| s.by == Some(n).filter(|&n| n != FIRST));
+            let Some(of) = names.iter().map(|&n| at(n)).collect::<Option<BTreeSet<usize>>>() else { continue };
+            let puts: BTreeSet<usize> = self.w.puts.get(&c).into_iter().flatten().filter_map(|&n| at(n)).filter(|x| of.contains(x)).collect();
+            let Some(&first) = of.iter().find(|x| !puts.contains(x)) else { continue };
+            let to = self.w.to.get(&c).map(|&n| at(n));
+            let signed = |&x: &usize| if lower { u.sets[x].keys.map(|k| k.1) } else { u.sets[u.sets[x].base].keys.and_then(|k| k.0) }.is_some_and(|k| self.w.commits[c].keys.contains(&k));
+            let one = !lower || of.iter().all(|&x| u.sets[x].base == u.sets[first].base);
+            if of.iter().all(signed) && one && to != Some(None) {
+                let base = if lower { u.sets[first].base } else { u.sets.len() };
+                u.sets.push(KeyedSet { by: Some(c), names: Set::new(), keys: *keys, lower, of, puts, base, to: to.flatten() });
             }
         }
+        let some = |l: Vec<usize>, ok: &dyn Fn(usize) -> bool| {
+            let k: Vec<usize> = l.iter().copied().filter(|&y| ok(y)).collect();
+            if k.is_empty() { l } else { k }
+        };
+        let is_in = |y: usize| u.walk(u.sets[y].to.unwrap_or(y), &|l| l).into_iter().any(|e| u.sets[e].by.is_none_or(|s| !self.v.out.contains(&s)));
+        let tips = u.walk(0, &|l| some(some(l, &is_in), &|y| self.v.keys.contains(&u.sets[y].by.unwrap())));
+        u.ends = tips.into_iter().map(|t| (t, u.back(t, false))).collect();
+        u.on = u.ends.iter().flat_map(|e| e.1.iter().copied()).collect();
         u
+    }
+
+    /// Study: the lines a node goes by, and all that end somewhere: the last set of each, by name, and its keys, with its base's admin key.
+    pub fn tips(&self, f: Tid) -> [Vec<(Id, Keys)>; 2] {
+        let u = &self.units[&f];
+        if !self.v.rules.line {
+            let gone = |x: usize, on: &dyn Fn(&usize) -> bool| self.v.rules.comes && u.whole_of(x).into_iter().all(|b| !u.beyond(b, on).is_empty());
+            let ends = |on: &dyn Fn(&usize) -> bool| (0..u.sets.len()).filter(|x| on(x) && !gone(*x, on) && u.stands(*x, on) && !u.after(*x, true).iter().any(on)).filter_map(|x| {
+                let admin = u.whole_of(x).into_iter().rfind(|&b| u.stands(b, on)).and_then(|b| u.sets[b].keys).and_then(|k| k.0);
+                u.sets[x].keys.map(|k| (u.sets[x].by.unwrap_or(FIRST), Keys(admin, k.1, k.2)))
+            }).collect();
+            return [ends(&|x| u.on.contains(x)), ends(&|_| true)];
+        }
+        let of = |x: usize| u.sets[x].keys.map(|k| (u.sets[x].by.unwrap_or(FIRST), Keys(u.sets[u.sets[x].base].keys.and_then(|k| k.0), k.1, k.2)));
+        [u.ends.iter().filter_map(|e| of(e.0)).collect(), u.walk(0, &|l| l).into_iter().filter_map(of).collect()]
+    }
+
+    /// Of the line back from a tip: the base of that, and the lower sets on it since that.
+    pub fn names_back(&self, f: Tid, tip: Id) -> Set {
+        let u = &self.units[&f];
+        let name = |x: usize| u.sets[x].by.unwrap_or(FIRST);
+        let x = (0..u.sets.len()).find(|&x| name(x) == tip).unwrap();
+        if !self.v.rules.line {
+            let of = u.whole_of(x);
+            return (0..u.sets.len()).filter(|&y| of.contains(&y) || u.on.contains(&y) && u.sets[y].lower && u.whole_of(y).is_subset(&of)).map(name).collect();
+        }
+        [u.sets[x].base, x].map(name).into()
+    }
+
+    /// Whether succession `s` is asked about commit `c` of its actor at level `l`.
+    pub fn asks_of(&self, c: Id, s: Id, l: Role) -> bool {
+        let need = Need::Role(l);
+        let Some(u) = self.units.get(&self.w.commits[c].author) else { return false };
+        let at = |y: usize| u.sets[y].by == Some(s);
+        let own = (0..u.sets.len()).filter(|&x| u.on.contains(&x)).filter_map(|x| self.asked_by(c, x, l, OWN, false, need)).flatten().any(|(y, w)| at(y) && !w.iter().any(|w| matches!(w, Asked::Next)));
+        // (a rival it does not go by, of one it does: asked where that is)
+        own || !u.on.iter().any(|&y| at(y)) && self.asked_by(c, 0, l, ALL, false, need).is_some_and(|l| l.iter().any(|x| at(x.0) && !x.1.iter().any(|w| matches!(w, Asked::Next))))
+    }
+
+    /// What is asked of a commit for each end: about what replaced the last sets it has a key of or, with none there, came of.
+    fn asked_line(&self, c: Id, l: Role, need: Need) -> Option<Vec<(usize, Vec<Asked>)>> {
+        let com = &self.w.commits[c];
+        let u = self.units.get(&com.author)?;
+        let level = |x: usize| u.sets[x].keys.map_or(Role::None, |k| k.best(&com.keys));
+        let mine: Vec<usize> = (0..u.sets.len()).filter(|&y| level(y) >= l).collect();
+        if mine.is_empty() {
+            return None;
+        }
+        let by = |s: Id, own: bool| {
+            let (got, came, on) = (self.v.held[&c], self.v.held[&s], self.w.on(c).unwrap());
+            let mut ways = vec![];
+            let open = self.time && self.answered.get(&(on, s)).is_none_or(|&r| r < self.role_for(c, l));
+            if own && got < came && open {
+                ways.push(if got <= self.w.commits[s].ts { Asked::InTime } else { Asked::Late(Node::Hides(s, on, need)) });
+            }
+            for v in self.speakers(s, c) {
+                let other = (self.w.commits[v].author != com.author).then(|| self.role_for(c, l));
+                ways.push(Asked::Word(Node::Own(v, c, l, need, other)));
+            }
+            ways
+        };
+        let mut out: Vec<(usize, Vec<Asked>)> = vec![];
+        for (end, on) in &u.ends {
+            // (one with a key of a lower set that no whole one names has one of its base's)
+            let whole_later = |z: usize| !u.next_on(z, true, on).is_empty();
+            let own: Vec<usize> = mine.iter().copied().filter(|&z| on.contains(&z) || on.contains(&u.sets[z].base) && whole_later(z)).collect();
+            let last: Vec<usize> = own.iter().copied().filter(|&z| !own.iter().any(|&y| y != z && u.back(y, false).contains(&z))).collect();
+            let from = if own.is_empty() {
+                // where what it has a key of left this
+                let left: BTreeSet<usize> = mine.iter().flat_map(|&m| u.back(m, true)).filter(|x| on.contains(x)).collect();
+                left.iter().copied().filter(|&x| !left.iter().any(|&y| y != x && u.back(y, false).contains(&x))).collect()
+            } else {
+                last
+            };
+            let next: Vec<Vec<usize>> = from.iter().map(|&z| u.next_on(z, l == Role::Admin || level(z) == Role::Admin, on)).collect();
+            if !own.is_empty() && next.iter().any(|n| n.is_empty()) {
+                continue;
+            }
+            let next: BTreeSet<usize> = next.into_iter().flatten().collect();
+            if next.is_empty() {
+                out.push((*end, vec![]));
+            }
+            out.extend(next.into_iter().map(|y| (y, by(u.sets[y].by.unwrap(), !own.is_empty()))));
+        }
+        Some(out)
     }
 
     /// Of the rivals that replace `x`, those the node goes by. (Of a lower set, the whole ones are picked where they replace
@@ -439,6 +697,9 @@ impl Model<'_> {
     /// What each succession that replaces set `x` asks of commit `c` at level `l`, by the set it gave (spec/actors.md §4.2):
     /// none where it is no commit of that set's, or of what came of it.
     fn asked_by(&self, c: Id, x: usize, l: Role, how: Rivals, leave: bool, need: Need) -> Option<Vec<(usize, Vec<Asked>)>> {
+        if self.v.rules.line {
+            return self.asked_line(c, l, need);
+        }
         let com = &self.w.commits[c];
         let u = self.units.get(&com.author)?;
         let of = |x: usize| u.sets[x].keys.is_some_and(|k| k.best(&com.keys) >= l);
@@ -448,8 +709,11 @@ impl Model<'_> {
         }
         let goes = |y: &usize| how != OWN || u.on.contains(y);
         // (what a lower set still stands beside does not replace it)
-        let whole = if u.sets[x].lower && u.stands(x, &goes) { vec![] } else { u.after(x, false) };
-        let mut next: Vec<(bool, usize)> = whole.into_iter().filter(goes).map(|y| (false, y)).collect();
+        let mut whole: Vec<usize> = if u.sets[x].lower && u.stands(x, &goes) { vec![] } else { u.after(x, false) }.into_iter().filter(goes).collect();
+        if whole.is_empty() && self.v.rules.comes && !u.sets[x].lower {
+            whole = u.beyond(x, &goes);
+        }
+        let mut next: Vec<(bool, usize)> = whole.into_iter().map(|y| (false, y)).collect();
         if l < Role::Admin && u.sets[x].keys.is_none_or(|k| k.best(&com.keys) < Role::Admin) {
             // under whole successions of all it came of, only the lower ones these name are asked about
             let over: Vec<Vec<usize>> = u.whole_of(x).into_iter().filter(|f| goes(f)).map(|f| u.after(f, false).into_iter().filter(goes).collect()).collect();
@@ -513,7 +777,12 @@ struct Build<'a> {
     acts: Vec<(Id, usize)>,
 }
 
-use Rivals::{Any as ANY, Own as OWN};
+use Rivals::{All as ALL, Any as ANY, Own as OWN};
+
+/// Whether what a word is asked for is an act, a purge or a vouch.
+fn class_acts(of: &Option<Of>) -> bool {
+    of.is_none_or(|o| o.1 != Class::Kept)
+}
 
 impl Build<'_> {
     fn n(&mut self, n: Node) -> usize {
@@ -523,7 +792,7 @@ impl Build<'_> {
         let i = self.nodes.len();
         self.nodes.insert(n, i);
         self.case.needs.push(vec![]);
-        self.case.strikes.push(matches!(n, Node::Takes(..) | Node::Hides(..)));
+        self.case.strikes.push(matches!(n, Node::Takes(..) | Node::Ends(..) | Node::Hides(..)));
         if matches!(n, Node::Word(..) | Node::Pass(..) | Node::Own(..)) {
             self.case.words.insert(i);
         }
@@ -569,13 +838,18 @@ impl Build<'_> {
                 if !w.takes(r) || r.0 == x.0 || Some(r) == g || g.is_some_and(|g| w.key(r.0) <= w.key(g.0)) {
                     continue;
                 }
+                let left = self.m.v.rules.leaves && w.leave(r);
+                // (one that was no admin leaves nobody without what it gave)
+                let gave = of.is_none() && x.1.is_some_and(|p| w.gives((x.0, p)));
+                let by = |a: bool| if a { Node::Ends(r.0, r.1, if class_acts(&of) { Role::Admin } else { Role::Write }) } else { Node::Takes(r.0, r.1) };
                 if w.key(r.0) < key {
                     if !list && !need.met(val(r)) {
-                        cuts.push(Cut { by: self.n(Node::Takes(r.0, r.1)), but: vec![], with: vec![] });
+                        cuts.push(Cut { by: self.n(by(left && gave)), but: vec![], with: vec![] });
                     }
                     continue;
                 }
-                if !w.lowers(r) || !leaves && need.met(val(r)) {
+                let strikes = w.lowers(r) || left && w.grant(r).unwrap().3.is_some();
+                if !strikes || !leaves && need.met(val(r)) {
                     continue;
                 }
                 let with = if list { self.against(r, (x.0, Class::Asked, Role::Admin)).unwrap() } else { vec![] };
@@ -583,7 +857,7 @@ impl Build<'_> {
                     continue;
                 }
                 let Some(but) = self.against(r, of.unwrap_or((x.0, Class::Asked, Role::Admin))) else { continue };
-                cuts.push(Cut { by: self.n(Node::Takes(r.0, r.1)), but, with });
+                cuts.push(Cut { by: self.n(by(left)), but, with });
             }
             Way { by: g.map(|g| self.n(Node::Gives(g.0, g.1))), cuts }
         };
@@ -642,14 +916,14 @@ impl Build<'_> {
                 let (need, l, _) = ways_of(w.grant((c, p)).unwrap().1).into_iter().find(|x| x.2 == flag).unwrap();
                 let mut out = self.mine(c, l, OWN, false, need);
                 out.push(self.ways((c, Some(p)), w.on(c).unwrap(), w.key(c), need, None, false));
-                if flag {
+                if flag && !self.m.v.rules.raises {
                     out.push(self.sure(Node::Free(c, p)));
                 }
                 out
             }
-            Node::Takes(c, p) => {
+            Node::Takes(c, p) | Node::Ends(c, p, _) => {
                 let g = w.grant((c, p)).unwrap();
-                let need = if w.leave((c, p)) { Need::Above(g.1, value(g.1, g.2).1) } else { admin };
+                let need = if let Node::Ends(_, _, r) = n { Need::Role(r) } else if w.leave((c, p)) { Need::Above(g.1, value(g.1, g.2).1) } else { admin };
                 let mut out = self.mine(c, Role::Admin, OWN, w.leave((c, p)), if w.leave((c, p)) { Need::Role(Role::Sync) } else { need });
                 out.push(self.ways((c, Some(p)), w.on(c).unwrap(), w.key(c), need, None, false));
                 out
@@ -728,6 +1002,10 @@ impl Model<'_> {
             if self.w.takes(x) {
                 b.n(Node::Takes(x.0, x.1));
             }
+            if self.v.rules.leaves && self.w.leave(x) && self.w.grant(x).unwrap().3.is_some() {
+                b.n(Node::Ends(x.0, x.1, Role::Admin));
+                b.n(Node::Ends(x.0, x.1, Role::Write));
+            }
         }
         for &c in self.v.held.keys() {
             for (p, piece) in self.w.parts(c).iter().enumerate() {
@@ -757,6 +1035,9 @@ impl Model<'_> {
                     }
                     b.n(Node::Pass(c, 0, Role::Admin, OWN, false, Need::Role(Role::Sync)));
                     b.n(Node::Word(c, false, (c, Class::Listed, Role::Admin)));
+                    if self.v.rules.answered {
+                        b.n(Node::Word(c, false, (c, Class::Listed, Role::Write)));
+                    }
                 }
             }
         }
@@ -845,6 +1126,28 @@ impl Model<'_> {
         self.could.iter().map(|&(c, p)| (c, self.asks(c, p))).filter(|(c, asks)| !asks.is_empty() && !self.v.taken.contains(c) && !mine(*c, asks)).map(|x| x.0).collect()
     }
 
+    /// Study: the successions that two camps speak of on a thing: somebody who would be an admin there, were what is hidden authored,
+    /// speaks for some of that against it.
+    pub fn contested(&self) -> BTreeSet<(Tid, Id)> {
+        let mut out = BTreeSet::new();
+        let hidden = self.hidden();
+        if !self.v.rules.answered || hidden.is_empty() {
+            return out;
+        }
+        let mut v = self.v.clone();
+        v.taken.extend(&hidden);
+        v.rules.answered = false;
+        let other = Model::with(self.w, &v, true);
+        let r = other.read();
+        for &c in self.v.held.keys() {
+            let Some((names, against)) = self.w.words(c) else { continue };
+            if !names.is_disjoint(&hidden) && r.s.stands[r.nodes[&Node::Word(c, false, (c, Class::Listed, Role::Admin))]] {
+                out.extend(against.iter().map(|&s| (self.w.on(c).unwrap(), s)));
+            }
+        }
+        out
+    }
+
     /// Those that may matter: none that lacks a word against a succession where an admin of its thing has spoken against that.
     pub fn unspoken(&self) -> Set {
         let r = self.read();
@@ -853,8 +1156,11 @@ impl Model<'_> {
         let mut spoken: BTreeSet<(Tid, Id)> = BTreeSet::new();
         for &v in self.v.held.keys() {
             if let Some((names, against)) = self.w.words(v).filter(|_| up(Node::Word(v, false, (v, Class::Listed, Role::Admin)))) {
-                spoken.extend(against.iter().filter(|_| !names.is_empty()).map(|&s| (self.w.on(v).unwrap(), s)));
+                spoken.extend(against.iter().filter(|_| !names.is_empty() || self.v.rules.answered).map(|&s| (self.w.on(v).unwrap(), s)));
             }
+        }
+        for x in self.contested() {
+            spoken.remove(&x);
         }
         let over = |c: Id, l: Role, leave: bool, need: Need| {
             let on = self.w.on(c).unwrap();
@@ -871,7 +1177,7 @@ impl Model<'_> {
                     }
                     if ways.iter().any(|w| matches!(w, Asked::Next)) {
                         todo.push(y);
-                    } else if !ways.iter().any(|w| matches!(w, Asked::Word(n) if up(*n))) && spoken.contains(&(on, u.sets[y].by.unwrap())) {
+                    } else if !ways.iter().any(|w| matches!(w, Asked::Word(n) if up(*n))) && u.sets[y].by.is_some_and(|s| spoken.contains(&(on, s))) {
                         return true;
                     }
                 }
@@ -962,6 +1268,7 @@ impl Model<'_> {
 fn taking(n: Node) -> Option<(Id, usize)> {
     match n {
         Node::Takes(c, p) => Some((c, p)),
+        Node::Ends(c, p, r) => Some((c, 40 + 10 * (r as usize - 2) + p)),
         Node::Hides(s, t, need) => Some((s, hiding(t, need))),
         _ => None,
     }

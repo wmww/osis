@@ -7,6 +7,9 @@ const T: Tid = 50;
 fn pick(r: &mut Rng, n: usize) -> usize {
     ((r.next().wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) % n.max(1) as u64) as usize
 }
+/// The spec's rules, and those of notes/studies/succession-rules.md.
+const NOW: Rules = Rules { line: false, answered: false, leaves: false, raises: false, comes: false, brings: false };
+const STUDY: Rules = Rules { line: true, answered: true, leaves: true, raises: true, comes: false, brings: false };
 type Said = BTreeMap<(Id, usize), String>;
 
 struct Sim {
@@ -20,10 +23,10 @@ struct Sim {
     log: Vec<String>,
 }
 impl Sim {
-    fn new(n: Tid, founder: Tid) -> Sim {
+    fn new(n: Tid, founder: Tid, rules: Rules) -> Sim {
         let key: BTreeMap<Tid, KeyId> = (1..=n).map(|a| (a, a * 10)).collect();
-        let w = World { actors: key.iter().map(|(&a, &k)| (a, Keys(Some(k), k + 1, k + 1))).collect(), things: [(T, founder)].into(), commits: vec![] };
-        Sim { w, v: (1..=n).map(|a| (a, View::default())).collect(), now: 10, fresh: 1000, first_key: key.clone(), key: key.iter().map(|(&a, &k)| (a, (k, k + 1))).collect(), log: vec![format!("founder {founder}")] }
+        let w = World { actors: key.iter().map(|(&a, &k)| (a, Keys(Some(k), k + 1, k + 1))).collect(), things: [(T, founder)].into(), commits: vec![], ..World::default() };
+        Sim { w, v: (1..=n).map(|a| (a, View { rules, ..View::default() })).collect(), now: 10, fresh: 1000, first_key: key.clone(), key: key.iter().map(|(&a, &k)| (a, (k, k + 1))).collect(), log: vec![format!("founder {founder}")] }
     }
     fn hear(&mut self, a: Tid, ids: &[Id]) {
         self.now += 1;
@@ -84,7 +87,7 @@ impl Sim {
     /// The sets of `author` with key `of`, as a whole succession replaces them, or a lower one.
     fn sets(&self, author: Tid, of: KeyId, lower: bool) -> Set {
         let given = self.w.commits.iter().enumerate().filter(|x| x.1.author == author).filter_map(|(i, c)| if let Kind::Next(Some(k), _) = &c.kind { Some((i, *k)) } else { None });
-        std::iter::once((roles_model::model::FIRST, self.w.actors[&author])).chain(given).filter(|(_, k)| if lower { k.1 == of } else { k.0 == Some(of) }).map(|x| x.0).collect()
+        std::iter::once((FIRST, self.w.actors[&author])).chain(given).filter(|(_, k)| if lower { k.1 == of } else { k.0 == Some(of) }).map(|x| x.0).collect()
     }
     fn next(&mut self, author: Tid, ts: u64, of: KeyId) -> (Commit, KeyId) {
         self.fresh += 2;
@@ -125,7 +128,7 @@ impl Sim {
             0..=2 if mine == Admin && a != h && his < Admin => Piece::Grant { actor: h, role: [Admin, Admin, Write][k], flag: k == 2 && self.now % 2 == 0, list: None },
             2 if mine == Write && a != h && his == Role::None => Piece::Grant { actor: h, role: Write, flag: false, list: None },
             3 | 4 if mine == Admin && a != h && his > Role::None => Piece::Grant { actor: h, role: if k == 3 { Role::None } else { Read }, flag: false, list: Some(self.list(a, h)) },
-            5 if mine > Role::None => Piece::Grant { actor: a, role: Role::None, flag: false, list: None },
+            5 if mine > Role::None => Piece::Grant { actor: a, role: Role::None, flag: false, list: self.v[&a].rules.leaves.then(|| self.list(a, a)) },
             6 | 7 if mine >= Write => Piece::Content { needs: Write },
             _ => return None,
         };
@@ -150,9 +153,9 @@ fn hostile(s: &mut Sim, bad: Tid, keys: &mut Vec<KeyId>, r: &mut Rng) -> Id {
     let k = keys[pick(r, keys.len())];
     let n = s.v.len();
     let mut c = match pick(r, 10) {
-        0 | 1 => { let (c, k) = s.next(bad, ts, k & !1); keys.extend([k, k + 1]); return s.add(c) }
-        2 | 3 => { let (c, k) = { let k = if pick(r, 2) == 0 { k | 1 } else { k }; s.lower(bad, ts, k) }; keys.push(k); return s.add(c) }
-        4 | 5 => { let h = 1 + pick(r, n) as Tid; let l = (0..s.w.commits.len()).filter(|_| pick(r, 3) == 0).collect(); s.on(bad, ts, vec![Piece::Grant { actor: h, role: Role::None, flag: false, list: (h != bad).then_some(l) }]) }
+        0 | 1 => { let (c, k) = s.next(bad, ts, k & !1); keys.extend([k, k + 1]); puts(s, &c, r); return s.add(c) }
+        2 | 3 => { let (c, k) = { let k = if pick(r, 2) == 0 { k | 1 } else { k }; s.lower(bad, ts, k) }; keys.push(k); puts(s, &c, r); return s.add(c) }
+        4 | 5 => { let h = 1 + pick(r, n) as Tid; let l = (0..s.w.commits.len()).filter(|_| pick(r, 3) == 0).collect(); s.on(bad, ts, vec![Piece::Grant { actor: h, role: Role::None, flag: false, list: (h != bad || s.v[&bad].rules.leaves).then_some(l) }]) }
         6 => { let h = 1 + pick(r, n) as Tid; s.on(bad, ts, vec![Piece::Grant { actor: h, role: [Admin, Admin, Write, Read][pick(r, 4)], flag: pick(r, 3) == 0, list: None }]) }
         7 => s.on(bad, ts, vec![Piece::Content { needs: Write }]),
         _ => s.on(bad, ts, vec![]),
@@ -166,15 +169,19 @@ fn hostile(s: &mut Sim, bad: Tid, keys: &mut Vec<KeyId>, r: &mut Rng) -> Id {
     }
     s.add(c)
 }
+/// `c`, that now and then puts out some of what it names.
+fn puts(s: &mut Sim, c: &Commit, r: &mut Rng) {
+    if let Kind::Next(_, names) = &c.kind { if pick(r, 2) == 0 { let l = names.iter().copied().filter(|_| pick(r, 2) == 0).collect(); s.w.puts.insert(s.w.commits.len(), l); } }
+}
 
 /// One who is revoked makes up anything: where a node reads it as revoked, nothing it read of others' or of what the revoked one did before changes.
 /// `to`: 3 to revoke it, 4 to leave it read.
-fn revoked(seed: u64, leave: bool, to: usize) -> Result<bool, String> {
+fn revoked(seed: u64, leave: bool, to: usize, rules: Rules) -> Result<bool, String> {
     let mut r = Rng::thread(seed, 1);
     let n = 3 + pick(&mut r, 2) as Tid;
     let founder = 1 + pick(&mut r, n as usize) as Tid;
     let bad = 1 + pick(&mut r, n as usize) as Tid;
-    let mut s = Sim::new(n, founder);
+    let mut s = Sim::new(n, founder, rules);
     let any = |r: &mut Rng| 1 + pick(r, n as usize) as Tid;
     for _ in 0..3 + pick(&mut r, 8) {
         let (a, b, k) = (any(&mut r), any(&mut r), pick(&mut r, 8));
@@ -222,12 +229,12 @@ fn revoked(seed: u64, leave: bool, to: usize) -> Result<bool, String> {
 
 /// F's keys are replaced by an honest succession; one who had the old ones shows what it makes up to who has not heard. `adds`: F writes
 /// and may add others, and never has more.
-fn honest(seed: u64, adds: bool, forks: &mut u64) -> Result<bool, String> {
+fn honest(seed: u64, adds: bool, forks: &mut u64, rules: Rules) -> Result<bool, String> {
     let mut r = Rng::thread(seed, 2);
     let n = 3 + pick(&mut r, 2) as Tid;
     let f = 1 + pick(&mut r, n as usize) as Tid;
     let founder = if adds { 1 + f % n } else { 1 + pick(&mut r, n as usize) as Tid };
-    let mut s = Sim::new(n, founder);
+    let mut s = Sim::new(n, founder, rules);
     if adds { s.lets_add(founder, f, Write) }
     let good: Vec<Tid> = (1..=n).filter(|&a| a != f).collect();
     for _ in 0..2 + pick(&mut r, 5) {
@@ -246,7 +253,7 @@ fn honest(seed: u64, adds: bool, forks: &mut u64) -> Result<bool, String> {
     let mut made = Set::new();
     for _ in 0..1 + pick(&mut r, 3) {
         let mut i = hostile(&mut s, f, &mut old, &mut r);
-        while matches!(s.w.commits[i].kind, Kind::Next(..)) { s.w.commits.pop(); s.log.pop(); old.truncate(had); i = hostile(&mut s, f, &mut old, &mut r); }
+        while matches!(s.w.commits[i].kind, Kind::Next(..)) { { s.w.commits.pop(); s.w.puts.remove(&s.w.commits.len()); } s.log.pop(); old.truncate(had); i = hostile(&mut s, f, &mut old, &mut r); }
         made.insert(i);
         let a = good[pick(&mut r, good.len())];
         s.hear(a, &[i]);
@@ -274,11 +281,11 @@ fn honest(seed: u64, adds: bool, forks: &mut u64) -> Result<bool, String> {
 /// Whatever such a one makes up as L, nobody but L has less at any node, nor counts less of what others wrote. L has nothing behind it, so
 /// no succession of it is ever held (spec/actors.md §2), but with `keys`. With `more` it leaves as
 /// L too, and grants less than L has (issues/what-a-links-text-still-takes.md).
-fn link(seed: u64, more: bool, keys: bool) -> Result<bool, String> {
+fn link(seed: u64, more: bool, keys: bool, rules: Rules) -> Result<bool, String> {
     let mut r = Rng::thread(seed, 3);
     let n = 4 + pick(&mut r, 2) as Tid;
     let (l, founder) = (n, 1);
-    let mut s = Sim::new(n, founder);
+    let mut s = Sim::new(n, founder, rules);
     s.lets_add(founder, l, [Write, Read][pick(&mut r, 2)]);
     let few = (n - 1) as usize;
     for _ in 0..3 + pick(&mut r, 8) {
@@ -301,7 +308,7 @@ fn link(seed: u64, more: bool, keys: bool) -> Result<bool, String> {
         let i = hostile(&mut s, l, &mut had, &mut r);
         let own = s.w.parts(i).iter().any(|p| matches!(p, Piece::Grant { actor, .. } if *actor == l));
         let less = s.w.parts(i).iter().any(|p| matches!(p, Piece::Grant { role, list: None, .. } if *role < s.role(founder, l)));
-        if matches!(s.w.commits[i].kind, Kind::Next(..)) && !keys || (own || less) && !more { s.w.commits.pop(); s.log.pop(); had.truncate(2); continue }
+        if matches!(s.w.commits[i].kind, Kind::Next(..)) && !keys || (own || less) && !more { { s.w.commits.pop(); s.w.puts.remove(&s.w.commits.len()); } s.log.pop(); had.truncate(2); continue }
         made.insert(i);
         let a = 1 + pick(&mut r, few) as Tid;
         let reads = |s: &Sim| -> (Vec<Role>, Set) {
@@ -342,29 +349,164 @@ fn runs() -> u64 { std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwra
 #[test]
 fn one_revoked_takes_nobody_along() {
     for (to, name) in [(3, "revoked"), (4, "left read")] {
-        assert_eq!(many(name, runs(), |i, _| revoked(i, false, to)), 0);
-        assert_eq!(many(&format!("{name}, others leave"), runs(), |i, _| revoked(i, true, to)), 0);
+        assert_eq!(many(name, runs(), |i, _| revoked(i, false, to, NOW)), 0);
+        assert_eq!(many(&format!("{name}, others leave"), runs(), |i, _| revoked(i, true, to, NOW)), 0);
     }
 }
 
 // spec/actors.md, Replaced keys give nothing
 #[test]
 fn what_came_after_an_honest_date_counts_for_nothing() {
-    assert_eq!(many("honest", runs(), |i, f| honest(i, false, f)), 0);
-    assert_eq!(many("honest, F may only add", runs(), |i, f| honest(i, true, f)), 0);
+    assert_eq!(many("honest", runs(), |i, f| honest(i, false, f, NOW)), 0);
+    assert_eq!(many("honest, F may only add", runs(), |i, f| honest(i, true, f, NOW)), 0);
 }
 
 // spec/links.md, Bounded. (The control: were L's keys replaced, they would)
 #[test]
 fn who_holds_a_links_key_takes_nothing_from_others() {
-    assert_eq!(many("a link's key", runs(), |i, _| link(i, false, false)), 0);
-    assert!(many("a link's key, replaced", runs(), |i, _| link(i, false, true)) > 0);
+    assert_eq!(many("a link's key", runs(), |i, _| link(i, false, false, NOW)), 0);
+    assert!(many("a link's key, replaced", runs(), |i, _| link(i, false, true, NOW)) > 0);
 }
 
 #[test]
 #[ignore = "issues/what-a-links-text-still-takes.md"]
 fn who_holds_a_links_key_takes_nothing_by_its_leave_or_a_lesser_grant() {
-    assert_eq!(many("a link's leave, a lesser grant", runs(), |i, _| link(i, true, false)), 0);
+    assert_eq!(many("a link's leave, a lesser grant", runs(), |i, _| link(i, true, false, NOW)), 0);
+}
+
+/// An admin leaves, others go on; then who left makes up anything: at a node that had the leave nothing of others' changes.
+fn left(seed: u64, rules: Rules) -> Result<bool, String> {
+    let mut r = Rng::thread(seed, 4);
+    let n = 3 + pick(&mut r, 2) as Tid;
+    let founder = 1 + pick(&mut r, n as usize) as Tid;
+    let bad = 1 + pick(&mut r, n as usize) as Tid;
+    let mut s = Sim::new(n, founder, rules);
+    for _ in 0..3 + pick(&mut r, 6) {
+        let (a, b, k) = (1 + pick(&mut r, n as usize) as Tid, 1 + pick(&mut r, n as usize) as Tid, [0, 1, 2, 3, 6][pick(&mut r, 5)]);
+        s.act(a, b, k);
+        for a in 1..=n { for b in 1..=n { s.sync(a, b); } }
+    }
+    if s.role(bad, bad) < Admin { return Ok(false) }
+    let Some(_) = s.act(bad, bad, 5) else { return Ok(false) };
+    for a in 1..=n { s.sync(a, bad); }
+    let mut keys = vec![s.first_key[&bad], s.first_key[&bad] + 1];
+    let mut made = Set::new();
+    for _ in 0..1 + pick(&mut r, 6) {
+        let i = hostile(&mut s, bad, &mut keys, &mut r);
+        made.insert(i);
+        let a = 1 + pick(&mut r, n as usize) as Tid;
+        if a == bad || s.role(a, a) == Role::None { continue }
+        let reads = |s: &Sim| (1..=n).filter(|&b| b != bad).map(|b| s.role(a, b)).collect::<Vec<_>>();
+        let (was, text) = (reads(&s), s.said(a, &|c| !made.contains(&c)));
+        s.hear(a, &[i]);
+        if was != reads(&s) || text != s.said(a, &|c| !made.contains(&c)) {
+            let is = s.said(a, &|c| !made.contains(&c));
+            let d: Vec<_> = text.iter().filter(|(x, v)| is.get(x) != Some(v)).map(|(x, v)| (x, v, is.get(x))).collect();
+            return Err(format!("{}\nnode {a}, {bad} left: {was:?}, then {:?}; {d:?}", s.log.join("\n"), reads(&s)));
+        }
+    }
+    Ok(!made.is_empty())
+}
+
+// notes/studies/succession-rules.md: the study's rules hold what the spec's do, and what those do not
+#[test]
+#[ignore = "study"]
+fn study() {
+    let n = runs();
+    let mut bad = vec![];
+    for (name, rules) in [("now", NOW), ("line", Rules { line: true, ..NOW }), ("leaves, raises", Rules { line: false, answered: false, ..STUDY }), ("study", STUDY)] {
+        if std::env::var("ONLY").is_ok_and(|x| x != name) { continue }
+        let mut say = |what: &str, k: u64| bad.push(format!("{name}: {what}: {k}"));
+        say("revoked", many("revoked", n, |i, _| revoked(i, false, 3, rules)));
+        say("revoked, others leave", many("revoked, others leave", n, |i, _| revoked(i, true, 3, rules)));
+        say("left read, others leave", many("left read, others leave", n, |i, _| revoked(i, true, 4, rules)));
+        say("honest", many("honest", n, |i, f| honest(i, false, f, rules)));
+        say("honest, adds", many("honest, adds", n, |i, f| honest(i, true, f, rules)));
+        say("link", many("link", n, |i, _| link(i, true, false, rules)));
+        say("left", many("left", n, |i, _| left(i, rules)));
+    }
+    println!("{}", bad.join("\n"));
+}
+
+fn grants(actor: Tid, role: Role, list: Option<Set>) -> Vec<Piece> { vec![Piece::Grant { actor, role, flag: false, list }] }
+
+/// F mints T, lets in Ann, is revoked by her, replaces its own keys and says a word against that. Whether it matters to Ben, let in by
+/// Ann after that: having all at once, or T's record with a text of F's first. `answers`: Ann has said hers.
+fn founder(rules: Rules, first: bool) -> (bool, Role) {
+    let (f, ann, ben) = (1, 2, 3);
+    let mut s = Sim::new(3, f, rules);
+    let go = |s: &mut Sim, a: Tid, ts: u64, parts: Vec<Piece>, names: Set, against: Set| {
+        let c = Commit { author: a, keys: [s.key[&a].0].into(), ts, kind: Kind::On { on: T, parts, names, against } };
+        let i = s.add(c); s.hear(a, &[i]); i
+    };
+    let g = go(&mut s, f, 11, grants(ann, Admin, None), Set::new(), Set::new());
+    s.sync(ann, f);
+    let r = go(&mut s, ann, 20, grants(f, Role::None, Some([g].into())), Set::new(), Set::new());
+    s.now = 30;
+    let (c, k) = s.next(f, 30, 10);
+    let next = s.add(c);
+    s.key.insert(f, (k, k + 1));
+    let text = s.add(Commit { author: f, keys: [k].into(), ts: 31, kind: Kind::On { on: T, parts: vec![Piece::Content { needs: Write }], names: Set::new(), against: Set::new() } });
+    let word = s.add(Commit { author: f, keys: [k].into(), ts: 32, kind: Kind::On { on: T, parts: vec![], names: [text].into(), against: [next].into() } });
+    s.hear(ann, &[next]);
+    let ann_says = go(&mut s, ann, 40, vec![], [g].into(), [next].into());
+    let b = go(&mut s, ann, 50, grants(ben, Write, None), Set::new(), Set::new());
+    s.now = 60;
+    if first { s.hear(ben, &[next, text, word]); }
+    s.hear(ben, &[g, r, next, text, word, ann_says, b]);
+    let m = Model::new(&s.w, &s.v[&ben]);
+    let had = (m.matters().contains(&T), s.role(ben, ben));
+    assert_eq!((s.role(ann, ann), s.role(ann, f)), (Admin, Role::None));
+    had
+}
+
+/// F, an account and T's one admin, has replaced its keys. Who was put out of it makes up a leave of F's by the old ones: whether that
+/// matters to who comes new.
+fn made_up_leave(rules: Rules) -> bool {
+    let (f, ben) = (1, 2);
+    let mut s = Sim::new(2, f, rules);
+    let (c, k) = s.next(f, 20, 10);
+    let g = s.add(Commit { author: f, keys: [10].into(), ts: 12, kind: Kind::On { on: T, parts: grants(ben, Write, None), names: Set::new(), against: Set::new() } });
+    let next = s.add(c);
+    let word = s.add(Commit { author: f, keys: [k].into(), ts: 21, kind: Kind::On { on: T, parts: vec![], names: [g].into(), against: [next].into() } });
+    let leave = s.add(Commit { author: f, keys: [10].into(), ts: 11, kind: Kind::On { on: T, parts: grants(f, Role::None, Some(Set::new())), names: Set::new(), against: Set::new() } });
+    s.now = 40;
+    s.hear(ben, &[g, next, word, leave]);
+    Model::new(&s.w, &s.v[&ben]).matters().contains(&T)
+}
+
+// issues/a-revoked-founder-speaks-to-who-comes-after.md
+#[test]
+fn two_camps_ask_who_comes_new() {
+    assert_eq!(founder(NOW, false), (false, Role::None));
+    for first in [false, true] { assert_eq!(founder(STUDY, first), (true, Role::None)); }
+    assert!(!made_up_leave(NOW) && !made_up_leave(STUDY));
+}
+
+// Two admins revoke each other; one gives way by a leave dated now whose list lacks its revoke: that falls everywhere, asked of nobody.
+#[test]
+fn who_leaves_without_its_revoke_gives_way() {
+    for (lists, names) in [(true, false), (true, true), (false, false)] {
+        let mut s = Sim::new(4, 1, STUDY);
+        let all = |s: &mut Sim, i: Id| for a in 1..=4 { s.hear(a, &[i]); };
+        let on = |a: Tid, ts, parts| Commit { author: a, keys: [a * 10].into(), ts, kind: Kind::On { on: T, parts, names: Set::new(), against: Set::new() } };
+        let (g, h) = (s.add(on(1, 5, grants(2, Admin, None))), s.add(on(1, 6, grants(3, Write, None))));
+        all(&mut s, g); all(&mut s, h);
+        let a = s.add(on(1, 20, grants(2, Role::None, Some(Set::new()))));
+        let b = s.add(on(2, 21, grants(1, Role::None, Some([g, h].into()))));
+        s.now = 30;
+        s.hear(1, &[a]); s.hear(2, &[b]); s.hear(3, &[b]);
+        let forks = |s: &Sim, p: Tid| !Model::new(&s.w, &s.v[&p]).forks().is_empty();
+        s.hear(4, &[a, b]);
+        assert!(forks(&s, 4));
+        for p in 1..=3 { s.hear(p, &[a, b]); }
+        let l = if lists { grants(2, Role::None, Some(if names { [b].into() } else { Set::new() })) } else { grants(2, Role::None, None) };
+        let l = s.add(on(2, 40, l));
+        all(&mut s, l);
+        let roles: Vec<_> = (1..=4).map(|p| (s.role(p, 1), s.role(p, 2), s.role(p, 3), forks(&s, p))).collect();
+        let done = roles.iter().all(|r| *r == (Admin, Role::None, Write, false));
+        assert_eq!(done, lists && !names, "{roles:?}");
+    }
 }
 
 /// spec/validity.md §1.5, 2: a node is on Eve's side of a fork (she revoked Ben, he Ann, by whose grant she is in). A succession of Ann's then takes a
@@ -391,6 +533,7 @@ fn a_date_that_takes_a_word_nobody_needs_moves_no_side() {
             revoke(BEN, 36, ANN, &[0]),
             revoke(EVE, 37, BEN, &[6]),
         ],
+        ..World::default()
     };
     let mut v = View::default();
     for (at, came) in [(4, vec![0, 1, 2, 4, 7]), (40, vec![5, 6]), (41, vec![3])] {
