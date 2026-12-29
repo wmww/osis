@@ -4,7 +4,7 @@
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, world_of};
 use crate::harness::{World, contacts, fixture, fixture_with, grant, play, two_nodes};
-use osis_base::{Role, Tid};
+use osis_base::Role;
 use osis_blob::{ShareLink, Unit};
 use osis_sync::types::Waiting;
 

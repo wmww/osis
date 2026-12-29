@@ -111,7 +111,7 @@ impl Story {
         [self.account, self.thing, self.own].map(Option::unwrap)
     }
 
-    /// The ear takes every commit and blob any node has.
+    /// The ear takes every commit, record and blob any node has.
     fn hears(&mut self, w: &mut World) {
         for i in (0..w.len()).filter(|i| w.online(*i)).collect::<Vec<_>>() {
             for c in w.engine(i).commit_ids() {
@@ -122,6 +122,9 @@ impl Story {
                     self.ear.made(i, CommitBlob::decode(&p.bytes).unwrap());
                     self.ear.pages.0.extend(p.blobs);
                 }
+            }
+            for r in w.engine(i).actor_records().into_iter().filter(|r| !self.ear.knows_record(r)).collect::<Vec<_>>() {
+                self.ear.shown(w.engine(i).record(&r).unwrap().unwrap());
             }
             for (_, e) in w.entries(i) {
                 if let Some(b) = w.bytes(i, &e.blob) {

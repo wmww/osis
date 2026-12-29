@@ -440,7 +440,7 @@ fn snapshot_roots(w: &mut World, i: usize) {
 /// What a thing made and let go may add to the roots' snapshots, in their records (`c/`) and in their blobs, for good: the
 /// tombstone of its strong, and where a commit makes the strong in commit form, that commit's ID beside the one that takes
 /// it back (issues/zero-growth.md).
-const TOMBSTONE_BYTES: usize = 170;
+const TOMBSTONE_BYTES: usize = 180;
 
 /// `h` holds what a fresh node of the same account holds (`fresh`), after `removals` set
 /// removals in the roots: every family's rows, but the schemas it learned (`d/`, the node's

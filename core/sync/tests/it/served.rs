@@ -1,6 +1,6 @@
 //! What of an entry's kind decides whom it reaches (spec/sync-opens.md, Properties; spec/sync-store.md §3).
 
-use crate::harness::{RULE_CAP, World, grant, hold, make};
+use crate::harness::{RULE_CAP, World, fixture_with, grant, hold, make};
 use crate::hostile::gives;
 use osis_base::{ActorId, Role};
 use osis_schema::core_types::Grant;
@@ -48,22 +48,26 @@ fn a_role_commit_in_pages_reaches_who_judges_by_it() {
 // Whatever connection the pages of a wanted thing's role commit are lost with, the next brings them.
 #[test]
 fn pages_lost_with_a_connection_are_asked_for_again() {
-    for after in 0..6 {
-        let mut w = nodes(2);
-        let t = make(&mut w, 0);
-        w.run();
-        let c = w.write(0, |e| e.sign_role(&t, None, &many(), &[])).unwrap().unwrap();
-        gives(&mut w, 0, t, 1, Role::Read);
+    for after in (0..).step_by(3) {
+        let (mut w, (t, c)) = fixture_with("served: pages wanted", || {
+            let mut w = nodes(2);
+            let t = make(&mut w, 0);
+            w.run();
+            let c = w.write(0, |e| e.sign_role(&t, None, &many(), &[])).unwrap().unwrap();
+            gives(&mut w, 0, t, 1, Role::Read);
+            (w, (t, c))
+        });
         hold(&mut w, 1, t);
-        while !w.engine(1).pends(&c) {
-            assert!(w.step_or_wake());
-        }
         (0..after).for_each(|_| assert!(w.step_or_wake()));
+        if w.engine(1).holds_commit(&c) {
+            assert!(after > 6, "control: cut on its way");
+            return;
+        }
         w.sever(0, 1);
         w.flush();
         w.rejoin(0, 1);
         w.run();
-        assert!(w.engine(1).holds_commit(&c) && w.engine(1).closure_holds(&t), "cut {after} steps after the commit came");
+        assert!(w.engine(1).holds_commit(&c) && w.engine(1).closure_holds(&t), "cut after {after} steps");
     }
 }
 

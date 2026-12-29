@@ -176,11 +176,11 @@ fn a_blind_store_carries_a_revoke_and_what_is_vouched_for_after() {
     assert_eq!(value(&mut w, b, t).as_deref(), Some("an answer"));
 }
 
-// a node back after its actor's keys were replaced several times gets the new ones from whoever knows the actor, an
-// outsider too
+// spec/actors.md §7 Told: a node back after its actor's keys were replaced several times gets the new ones from another node of the
+// account; from an outsider alone, which holds what the last succession told, after one
 #[test]
 fn a_node_back_after_several_successions_acts_again() {
-    for from in [0, 3] {
+    for (from, successions) in [(0, 2), (3, 1)] {
         let mut w = World::new(0);
         // three nodes stay off for hours, dialed on
         w.cap = crate::harness::WIDE_CAP;
@@ -195,7 +195,7 @@ fn a_node_back_after_several_successions_acts_again() {
         w.run();
         w.power_off(1);
         let a = w.node(0).account.unwrap().thing;
-        for n in [x, y] {
+        for n in [x, y].into_iter().take(successions) {
             w.expect_lost(n);
             let root = w.engine(n).node_actor();
             revoke(&mut w, 0, a, root);

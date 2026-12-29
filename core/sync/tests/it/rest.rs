@@ -16,7 +16,7 @@ fn sharing() -> World {
         let mut w = world_of(0, 4, 4);
         osis_base::memo::check_effects(false);
         w.cap = crate::harness::WIDE_CAP;
-        w.expect(|_, k| matches!(k, NotificationKind::Fork(_)));
+        w.expect(|_, k| matches!(k, NotificationKind::Fork(_) | NotificationKind::KeyFork(_)));
         let things = (0..2).flat_map(|k| [New(0), Grant(0, k, 1, Gives::Writes), Grant(0, k, 2, Gives::Reads), Grant(0, k, 3, Gives::Syncs)]);
         play(&mut w, &things.chain([Run]).collect::<Vec<_>>());
         for k in 0..2 {

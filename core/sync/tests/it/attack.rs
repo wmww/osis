@@ -75,15 +75,18 @@ fn a_store_of_an_account_does_not_learn_its_actor() {
     w.run();
     assert_eq!(w.store(2).holding(&osis_blob::Unit::Kept(a.thing)), Some(osis_engine::sync::Holding::Kept), "control");
     let has = |p: &[u8], id: &[u8]| p.windows(id.len()).any(|x| x == id);
-    // (its own index keeps many facts a row: what was brought is in the blobs)
-    let rows = w.forensic(2);
-    assert!(rows.iter().any(|r| !matches!(r.from, osis_store::Source::Row(_) | osis_store::Source::RawRow(_)) && has(&r.plain, a.thing.as_bytes())), "control");
-    let both: Vec<_> = rows.iter().filter(|r| !matches!(r.from, osis_store::Source::Row(_) | osis_store::Source::RawRow(_)) && has(&r.plain, a.thing.as_bytes()) && has(&r.plain, a.actor.as_bytes())).map(|r| {
-        let as_commit = osis_commit::CommitBlob::decode_stored(&r.plain).ok().or_else(|| osis_commit::CommitBlob::decode(&r.plain).ok());
-        let says = as_commit.map(|b| format!("{:?} by {:?} on {:?}", b.header.kind, b.header.author(), b.header.aspects.iter().map(|a| (a.tid, a.ak.to_string())).collect::<Vec<_>>()));
-        (r.plain.len(), format!("{:?}", r.from).chars().take(90).collect::<String>(), says)
-    }).collect();
-    assert!(both.is_empty(), "A {:?}, F {:?}, rows that name both: {both:#?}", a.thing, a.actor);
+    // (its own index keeps many facts a row: what was brought is in the commits, the records and the blobs)
+    let mut all: Vec<(String, Vec<u8>)> = w.forensic(2).into_iter().filter(|r| !matches!(r.from, osis_store::Source::Row(_) | osis_store::Source::RawRow(_))).map(|r| (format!("{:?}", r.from), r.plain)).collect();
+    let e = w.engine(2);
+    for c in e.commit_ids() {
+        let says = format!("{:?}", e.header(&c).map(|h| (h.kind, h.author())));
+        all.push((says, e.package(&c).unwrap().unwrap().bytes));
+    }
+    all.extend(e.actor_records().into_iter().map(|r| (format!("{r:?}"), e.record(&r).unwrap().unwrap().encode())).collect::<Vec<_>>());
+    let [on_a, by_f] = [a.thing.as_bytes(), &a.actor.as_bytes()[..]].map(|id| all.iter().filter(|x| has(&x.1, id)).map(|x| &x.0).collect::<BTreeSet<_>>());
+    assert!(!on_a.is_empty() && !by_f.is_empty(), "control");
+    let both: Vec<_> = on_a.intersection(&by_f).collect();
+    assert!(both.is_empty(), "A {:?}, F {:?}, what names both: {both:#?}", a.thing, a.actor);
 }
 
 // What is wanted 1, spec/sync-opens.md Properties (no message says that two of a node's actors are one node's): node 0 acts as F and, by a
