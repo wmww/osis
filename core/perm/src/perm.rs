@@ -332,7 +332,9 @@ impl<S: Store + Clone> Perm<S> {
             let ch = perm.show(&may);
             // (the same parts, so the same acts by number)
             let [was, now] = [self.reading(), perm.reading()].map(|r| r.open.iter().copied().filter(|&a| self.parts.it(slot(a)).dated.is_none()).collect::<BTreeSet<Act>>());
-            (ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(was.symmetric_difference(&now).map(|&a| self.parts.it(slot(a)).on)).collect(), may)
+            // (what a self-revoke would take of its author's is told by what it takes)
+            let acts = |r: &Reading, (s, it): (parts::Slot, &Item)| [if it.leave { Verdict::Falls } else { r.verdict(giving(s)) }, r.verdict(taking(s))];
+            (ch.parts.iter().filter_map(|id| perm.parts.part(id)).filter(|&x| acts(self.reading(), x) != acts(perm.reading(), x)).map(|x| x.1.on).chain(was.symmetric_difference(&now).map(|&a| self.parts.it(slot(a)).on)).collect(), may)
         })
     }
 

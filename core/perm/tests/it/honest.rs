@@ -147,7 +147,7 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
     let rounds = match go() {
         Ok(r) => r.unwrap(),
         Err(e) => {
-            if net.is_fork(&live) {
+            if net.is_fork(&live) || net.adminless(&live) {
                 t.skipped += 1;
                 return;
             }
@@ -156,7 +156,8 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
             return;
         }
     };
-    if net.is_fork(&live) {
+    // (nor where the last admins went apart: nobody is left to replace the keys)
+    if net.is_fork(&live) || net.adminless(&live) {
         t.skipped += 1;
         return;
     }
@@ -165,6 +166,11 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
     t.commits += net.commits();
     t.count("with several current keys once", u64::from(net.nodes.iter().any(|n| !n.perm.forks().keys.is_empty())));
     let wrong = net.wrong(&live);
+    // (one gone for good had made the latest of several: the others wait for it, and each side counts its own)
+    if gone.is_some_and(|g| net.waits_for(&live, g)) {
+        t.count("a fork of keys waits for who is gone", 1);
+        return;
+    }
     // (a grant or revoke that one alone had in time who may say nothing of it any more: it reads by it, and nobody else does)
     let lone = wrong.contains(LONE);
     for w in wrong {
@@ -173,7 +179,7 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
             continue;
         }
         if w.starts_with("(kept)") {
-            t.count(if w.contains("rival") { "one goes by a rival that somebody out made" } else { "one below admin reads the roles otherwise" }, 1);
+            t.count(if w.contains("whose keys") { "keys only one who is out has" } else if w.contains("rival") { "one goes by a rival that somebody out made" } else { "one below admin reads the roles otherwise" }, 1);
             continue;
         }
         t.add(w, story(plan, evs, gone, Some(&net)));
@@ -197,11 +203,32 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
     }
 }
 
+/// Many behind one actor, who revoke each other, leave and write apart, and hear of it now and then.
+fn crowd(rng: &mut Rng) -> (Plan, Vec<Ev>) {
+    let people = 4 + rng.below(2);
+    let who = (0..people).map(|p| (P(p), if p > 0 && rng.below(4) == 0 { Write } else { Admin })).collect();
+    let plan = Plan { people, things: vec![(true, who), (false, vec![(A(0), Admin)])] };
+    let evs = (0..3 + rng.below(7)).map(|_| {
+        let (p, q) = (rng.below(people), rng.below(people));
+        match rng.below(8) {
+            0..=2 => Ev::Revoke(p, 0, P(q)),
+            3 => Ev::Leave(p, 0),
+            4 | 5 => Ev::Write(p, 1),
+            _ => Ev::Sync(p, q),
+        }
+    }).collect();
+    (plan, evs)
+}
+
+/// Half of them of a `crowd`.
 fn random(n: u64, seed: u64, loops: bool, gone: bool, rules: Rules) -> Tally {
     each(n, |i, t| {
         let mut rng = Rng::thread(seed, i as usize);
-        let plan = plan(&mut rng, loops);
-        let evs: Vec<Ev> = (0..2 + rng.below(7)).map(|_| event(&mut rng, &plan)).collect();
+        let (plan, evs) = if i % 4 < 2 && !loops { crowd(&mut rng) } else {
+            let plan = plan(&mut rng, loops);
+            let evs = (0..2 + rng.below(7)).map(|_| event_or_leave(&mut rng, &plan)).collect();
+            (plan, evs)
+        };
         let gone = gone.then(|| rng.below(plan.people));
         run(&plan, &evs, gone, i % 2 == 0, rules, &mut rng, t);
     })
@@ -243,10 +270,13 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
         }
         let mut b = a.clone();
         let mut made = vec![];
+        // now and then a friend of the bad one's is still in, who writes and is no admin
+        let friend = live.iter().copied().find(|&p| rng.below(2) == 0 && (0..plan.things.len()).all(|n| !a.is_admin(p, n)) && (0..plan.things.len()).any(|n| a.still_any(&all, p, n)));
         for e in &rest {
             for _ in 0..rng.below(3) {
                 let to = live[rng.below(live.len())];
-                made.push(b.make_up(bad, to, &mut rng));
+                let by = friend.filter(|_| rng.below(2) == 0).unwrap_or(bad);
+                made.push(b.make_up(by, by == bad, to, &mut rng));
             }
             let (one, two) = (a.act(*e), b.act(*e));
             let (ok, too) = (one.is_ok(), two.is_ok());
@@ -261,7 +291,7 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
             }
         }
         let to = live[rng.below(live.len())];
-        made.push(b.make_up(bad, to, &mut rng));
+        made.push(b.make_up(bad, true, to, &mut rng));
         let (mut r1, mut r2) = (Rng::thread(seed, 7), Rng::thread(seed, 7));
         // (nor where the last admins left or were revoked apart: nobody is left to replace the keys)
         if a.settle(&live, false, &mut r1).is_err() || a.is_fork(&live) || a.adminless(&live) {
@@ -270,6 +300,7 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
         }
         t.runs += 1;
         t.count("made up", made.len() as u64);
+        t.count("with a friend still in", u64::from(friend.is_some()));
         if let Err(e) = b.settle(&live, false, &mut r2) {
             t.add(format!("beside what was made up: {}", e.0), story(&plan, &rest, Some(bad), Some(&b)));
             return;
@@ -279,10 +310,17 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
                 t.count("a fork is left open", 1);
                 continue;
             }
-            if a.reading(p) != b.reading(p) {
+            // (what a friend says for people gone is little, and what came in time counts no more: spec/actors.md §5.3; and until it seals the
+            // keys it made nobody writes by them)
+            let of = |net: &Net| {
+                let (roles, mut texts) = net.reading(p);
+                texts.retain(|&n, _| friend.is_none() || a.reading(p).1.get(&n) == Some(&true) && b.reading(p).1.contains_key(&n) && net.still(&live, net.text_by(n), &net.text_on(n)));
+                (roles, texts)
+            };
+            if of(&a) != of(&b) {
                 t.add("a node reads otherwise for what was made up".into(), format!("P{p}: {:?}\nbeside it: {:?}\n{}", a.reading(p), b.reading(p), story(&plan, &rest, Some(bad), Some(&b))));
             }
-            if let Some(&i) = made.iter().find(|&&i| b.made_up_counts(p, i) && !a.still_in_at(p, bad, i, &b)) {
+            if let Some(&i) = made.iter().find(|&&i| friend.is_none() && b.made_up_counts(p, i) && !a.still_in_at(p, bad, i, &b)) {
                 t.add("what was made up counts".into(), format!("{i} at P{p}\n{}", story(&plan, &rest, Some(bad), Some(&b))));
             }
         }
@@ -343,7 +381,7 @@ fn a_writer_replaces_what_it_may_and_rests() {
 }
 
 #[test]
-#[ignore = "issues/kept-where-had-in-time-alone.md"]
+#[ignore = "property"]
 fn honest_revokes_settle_large() {
     let t = random(runs(20_000), 2, false, false, RULES);
     println!("{}", t.say());
@@ -360,7 +398,7 @@ fn honest_revokes_settle_loops() {
 }
 
 #[test]
-#[ignore = "issues/kept-where-had-in-time-alone.md"]
+#[ignore = "property"]
 fn honest_revokes_settle_gone() {
     let t = random(runs(10_000), 2, false, true, RULES);
     println!("{}", t.say());
