@@ -23,7 +23,7 @@ Separate **actors** from **things** so there is one kind of thing and one concep
 - **Spec and notes:** update `spec/actors.md`, `spec/data-model.md`, `spec/permissions.md`, `spec/keys.md`, `spec/sync-set.md`, `notes/actors.md`, `notes/accounts.md` once built.
 
 ## State of the build
-Every library and binary of the workspace is built so and compiles without a warning. Tests: osis-base to osis-keys, osis-proto and the vectors pass; osis-engine's are being made green; osis-sync's run, all but two pass; the doc examples of `osis` pass. **The other tests of osis, osis-account, osis-chat, the cli, osis-kit and osis-app do not compile yet**, so of those crates little has run.
+Every library and binary of the workspace is built so and compiles without a warning. Tests: osis-base to osis-keys, osis-proto, the vectors, osis-engine and osis-sync pass; the doc examples of `osis` pass. **The other tests of osis, osis-account, osis-chat, the cli, osis-kit and osis-app do not compile yet**, so of those crates little has run.
 
 **Records** (spec/wire.md §3, `osis_commit::Record`): what proves itself is one kind of object: a thing's creation record, an actor's, a succession, and what a succession tells. Each goes in a record blob of its own. So `told` is an entry like any: who syncs the key unit holds it while `State::key_unit` lists it, and asks for it as for any entry it lacks.
 
@@ -34,13 +34,13 @@ Where things are:
 - CLI: an actor argument is an ID, `me`, `node` or `public` (`Ctx::actor`); `whoami` prints the node's actor as `node` and the node root as `root`.
 
 Left, in order:
-- **A regression**: core/sync `rest::writers_of_a_ring_that_meet_two_by_two_come_to_rest`. After two nodes meet, both replace the same actor's keys at once, and the rivals stay. Before the split nobody did. Three successions were made then, six now. Untraced.
-- **Secrets left behind**: `actors::settle` lets an actor go and leaves the seeds opened of its keys (`kd/`), as it never calls `drop_seeds`. Failing: core/sync `growth::a_thing_leaving_goes_while_its_mint_admins_unit_stays`.
 - **core/osis/tests**: about 180 errors, most of them a `Tid` for an `ActorId`. `.node()` was rewritten to `.node_root()` everywhere, so where a test grants to, compares with or acts as `node`, `me` or `party`, it is `node_actor()` or `author()`. To settle first: `common::know` keeps an actor known by holding it as a thing, which no longer means anything. An actor's record goes where no held thing names it and no pass is in flight, so `know` has to have a held thing name the actor, or the harness has to hold a pass open.
 - **libs/account, libs/chat, cli, cli/chat, libs/kit, app tests**: then these. The account's stories search stores for the nodes' tids: they are to search for the nodes' actors too.
 - The client port between two processes, the cli against a real store and the GUI have not been run.
 - Sync by hand: the `--ignored` tests of core/sync (17) have not been run.
-- In the engine, to be looked at: `told` stands twice in a store, in the engine's row and in its blob's bytes; a loose one is held in memory, up to 4 MiB.
-- Notes that say `node root` for whom a node acts as (notes/engine-roles.md, notes/engine-store.md, notes/client-port.md, the sync notes among them); spec/sync-set.md, sync-store.md, validity.md §1.4 and links.md where they still speak of an actor's tid or creation record.
+- What a succession tells stands twice in a store, and records that wait are held in memory without a bound: issues/what-a-succession-tells-is-kept-twice.md.
+- Notes that say `node root` for whom a node acts as (notes/client-port.md and the sync notes among them); spec/sync-set.md, sync-store.md, validity.md §1.4 and links.md where they still speak of an actor's tid or creation record.
 
-The split has not made osis smaller yet: from the library of osis-sync up it is even (899 lines in, 898 out), and osis-engine's grew by 255. What went: the `NotActor` error, `LinkId`, the actor kind of unit made from a tid, the lookup of actors among things.
+**What came apart with the split**: a succession, what it tells and the commit with its seals came as one, and now each by itself. A rule that reads one has to say what it takes where another has not come. Two such faults were found in the engine (who made a succession, where its key leads); stamps, whose keys are of any type, hid a third, as a key of the old type compiles and is never read.
+
+**Size**: the split has not made osis smaller. What is new in the engine is `actors.rs`: rows of records and successions, the one door by which they are learned, and what lets go of them. Waiting, serving and dedup are those of things' records (`apply::waits::Loose`, `RecordBlobs`, `State::has_record`), and nothing of commits is repeated there. What else grew is the types and encodings of actors in osis-base and osis-commit, which were a creation record's and an aspect's before.
