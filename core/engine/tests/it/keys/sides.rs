@@ -31,7 +31,7 @@ impl World {
     }
 
     fn on(&self, i: usize, t: &str, who: &str) -> Option<Role> {
-        self.nodes[i].engine.core.role_now(&self.is(who), &self.is(t))
+        self.nodes[i].engine.core.role_now(&self.who(who), &self.is(t))
     }
 
     fn waits(&self, i: usize, on: &str) -> bool {
@@ -249,7 +249,7 @@ fn a_revoke_answered_is_a_choice_at_who_answers() {
             theirs.iter().for_each(|x| w.hears(i, x));
             assert_eq!(w.on(i, "t", "#0"), None);
         }
-        let all: Vec<Tid> = revokers.iter().map(|a| w.is(a)).collect();
+        let all: Vec<osis_base::ActorId> = revokers.iter().map(|a| w.who(a)).collect();
         let back = w.made_by(0, |w| drop(w.nodes[0].engine.revoke_all(&t, &all).unwrap()));
         w.tick();
         w.hears(3, &back);
@@ -346,13 +346,13 @@ fn a_revoke_by_one_lowered_before_makes_a_key_that_counts() {
 #[test]
 fn a_thing_left_with_no_current_key_gets_one() {
     let mut w = lowered_and_raised();
-    let (t, zero) = (w.is("t"), w.is("#0"));
+    let (t, zero) = (w.is("t"), w.who("#0"));
     let of_t: Vec<_> = on(&mut w.nodes[1], &t).iter().map(|p| p.id).collect();
     let head = |w: &World, c: &CommitId| w.nodes[1].engine.header(c).unwrap();
     let list: BTreeSet<CommitId> = of_t.iter().filter(|c| head(&w, c).list.is_none()).copied().collect();
     assert_eq!(list.len() + 1, of_t.len());
     let mut m = Mutation::new();
-    m.op(t, &ct::ROLES, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(osis_base::Weak(zero).to_value())], op: osis_crdt::Op::Put(grant(Read).to_value()) }).unwrap();
+    m.op(t, &ct::ROLES, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(osis_base::Value::bytes(zero.as_bytes()))], op: osis_crdt::Op::Put(grant(Read).to_value()) }).unwrap();
     m.list(osis_perm::CommitList::new(list));
     // dated before its own node heard of the lowering, which else would vouch for it
     m.dated(of_t.iter().map(|c| head(&w, c).ts).max().map(|ts| osis_base::Ts::from_u64(ts.to_u64() + 1).unwrap()).unwrap());
@@ -389,7 +389,7 @@ fn what_falls_due_while_closed_takes_no_side() {
 #[test]
 fn a_grant_that_changes_nothing_writes_nothing() {
     let mut w = shared(1, &[]);
-    let (t, me) = (w.is("t"), w.is("#0"));
+    let (t, me) = (w.is("t"), w.who("#0"));
     assert!(w.nodes[0].engine.grant(&t, me, &grant(Admin)).unwrap().commits.is_empty());
 }
 
@@ -403,7 +403,7 @@ fn crossing(seed: u64) -> World {
     for step in 0..14 {
         // the first two cross each other
         let (by, who, does) = if step < 2 { (step, 1 - step, 0) } else { (pick(4), pick(4), pick(8)) };
-        let actor = w.nodes[who].engine.tid();
+        let actor = w.nodes[who].engine.node_actor();
         let heard: Vec<Package> = made.clone();
         // what it may not do it does not
         let new = w.made_by(by, |w| {

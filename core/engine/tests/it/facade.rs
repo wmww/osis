@@ -75,8 +75,8 @@ fn one_that_lost_its_role_is_met_by_those_of_then() {
     // each still meets who is in
     assert_eq!((meets(&w, 3, "#2"), meets(&w, 2, "#3")), (set(&w, &["#3"]), set(&w, &["#2"])));
     let there = &w.nodes[1].engine;
-    assert!(there.meets_as(&w.is("#0")) == set(&w, &["#1"]) && there.common(&w.is("#1"), &w.is("#0")).0.len() == 2, "in common, nothing");
-    let sides = w.nodes[0].engine.common(&w.is("#0"), &w.is("#1"));
+    assert!(there.meets_as(&w.who("#0")) == set(&w, &["#1"]) && there.common(&w.who("#1"), &w.who("#0")).0.len() == 2, "in common, nothing");
+    let sides = w.nodes[0].engine.common(&w.who("#0"), &w.who("#1"));
     assert_eq!(role_in(&sides.1, &w.nodes[0].engine.served(&w.is("t"))), None, "and it is served nothing");
 }
 
@@ -84,7 +84,7 @@ fn one_that_lost_its_role_is_met_by_those_of_then() {
 #[test]
 fn a_public_thing_is_served_to_a_stranger() {
     let mut w = world();
-    let (d, f) = (w.is("d"), w.is("F"));
+    let (d, f) = (w.is("d"), w.who("F"));
     w.nodes[0].engine.grant(&d, Tid::PUBLIC, &crate::common::grant(Role::Read)).unwrap();
     let stranger = Tid::from_bytes([7; 24]);
     let sides = w.nodes[0].engine.common(&f, &stranger);
@@ -101,7 +101,7 @@ fn whose_stamps_and_deletes_are_taken() {
     let (t, a) = (w.is("t"), w.is("A"));
     let own = w.nodes[1].engine.signs_on(&t, None).unwrap().by().clone();
     let theirs = w.nodes[2].engine.signs_on(&t, None).unwrap().by().clone();
-    assert_eq!((own.actor, theirs.actor), (w.is("F"), w.is("#2")));
+    assert_eq!((own.actor, theirs.actor), (w.who("F"), w.who("#2")));
     for i in 0..3 {
         let e = &w.nodes[i].engine;
         assert!(e.may_stamp(&t, &own) && e.may_stamp(&t, &theirs) && e.may_delete(&t, &own, Some(&theirs)), "node {i}");
@@ -127,6 +127,6 @@ fn who_wrote_behind_an_actor() {
     let c = w.writes(1, "t", "by one").unwrap();
     w.tell();
     let by = |i: usize| w.nodes[i].engine.made_by(&c);
-    assert_eq!((by(0), by(1), by(2)), (vec![w.is("F"), w.is("#1")], vec![w.is("F"), w.is("#1")], vec![w.is("F")]));
+    assert_eq!((by(0), by(1), by(2)), (vec![w.who("F"), w.who("#1")], vec![w.who("F"), w.who("#1")], vec![w.who("F")]));
     assert_eq!([0, 1, 2].map(|i| w.nodes[i].engine.made_here(&c)), [false, true, false]);
 }

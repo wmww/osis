@@ -28,7 +28,7 @@ pub fn shared_by(spec: impl FnOnce(&mut LinkSpec)) -> (World, ShareLink) {
     w.writes(0, "t", "one").unwrap();
     let mut s = LinkSpec { target: w.is("t"), role: Write, until: None, peers: Vec::new(), single_use: false };
     spec(&mut s);
-    let home = w.is("H");
+    let home = w.who("H");
     let (link, keep, _) = w.nodes[0].engine.create_link(&home, &s).unwrap();
     w.things.insert("L", ShareLink::actor(&link.seed).1.tid());
     [0, 1].into_iter().for_each(|i| w.has_link(i, &link));
@@ -87,7 +87,7 @@ impl World {
         let e = &mut self.nodes[i].engine;
         assert_ne!(e.link_end_due(&l).unwrap(), Some(true), "before a pass");
         let p = e.begin_pass();
-        e.note_complete_pass(&Unit::thing(t), p).unwrap();
+        e.note_complete_pass(&Unit::Thing(t), p).unwrap();
         e.link_end_due(&l).unwrap() == Some(true)
     }
 
@@ -296,7 +296,7 @@ fn a_link_ended_by_one_without_its_seed() {
     let late = w.made_by(3, |w| w.joins(3, &link).unwrap());
     let (l, t) = (w.is("L"), w.is("t"));
     w.nodes[2].engine.lower(&t, &osis_engine::flows::Lowering { actor: l, new: None, retain: None }).unwrap();
-    let gone = [l, w.is("#3")].into();
+    let gone = [l, w.who("#3")].into();
     w.did(2, Act::End(t, gone));
     w.tick();
     [0, 2].into_iter().for_each(|i| w.hears(i, &late));

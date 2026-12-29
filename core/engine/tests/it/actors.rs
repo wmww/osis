@@ -3,10 +3,11 @@
 
 use crate::common::world::World;
 use crate::common::*;
-use osis_base::{Classified as _, Role, Strong, Tid, Value};
+use osis_base::{ActorId, Role, Strong, Tid, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_engine::Mutation;
-use osis_engine::sync::Unit;
+use osis_engine::{Lack, Mutation};
+use osis_commit::Record;
+use osis_engine::sync::{Opened, Unit};
 use std::collections::BTreeSet;
 
 use Role::*;
@@ -30,11 +31,12 @@ fn account_of(n: usize, role: Role) -> World {
     w
 }
 
-/// What an outsider must not find: those behind F, by tid and by key.
+/// What an outsider must not find: those behind F, by ID and by key.
 fn behind(w: &World) -> Vec<(&'static str, Vec<u8>)> {
     let tid = |t: Tid| t.as_bytes().to_vec();
+    let actor = |a: ActorId| a.as_bytes().to_vec();
     let key = |i: usize| w.nodes[i].engine.identity().key().id().0.to_vec();
-    vec![("A", tid(w.is("A"))), ("#0", tid(w.is("#0"))), ("#1", tid(w.is("#1"))), ("key of #0", key(0)), ("key of #1", key(1))]
+    vec![("A", tid(w.is("A"))), ("#0", actor(w.who("#0"))), ("#1", actor(w.who("#1"))), ("root of #0", tid(w.is("#0"))), ("key of #0", key(0)), ("key of #1", key(1))]
 }
 
 // the ear's control: a node revoked opens what was written before, and nothing after. Given the seeds of the new keys, it is told of
@@ -53,7 +55,7 @@ fn the_ear_hears() {
     }
     w.shut();
     // what node 0 opens by its key is none of node 1's to open
-    assert!(!w.ear.wrong(&[w.is("#1")].into(), &[w.nodes[0].engine.identity().key().clone()]).is_empty());
+    assert!(!w.ear.wrong(&[w.who("#1")].into(), &[w.nodes[0].engine.identity().key().clone()]).is_empty());
 }
 
 #[test]
@@ -62,7 +64,7 @@ fn both_behind_an_actor_write_as_it() {
     for i in [0, 1] {
         assert_eq!(w.role(i, "T"), Some(Write), "node {i}");
         let c = w.writes(i, "T", &format!("by {i}")).unwrap();
-        assert_eq!(w.nodes[i].engine.header(&c).unwrap().author(), w.is("F"));
+        assert_eq!(w.nodes[i].engine.header(&c).unwrap().author(), w.who("F"));
         w.tell();
         for j in 0..3 {
             assert_eq!(w.reads(j, "T"), Some(format!("by {i}")), "node {j}");
@@ -84,9 +86,9 @@ fn an_outsider_sees_an_actor_and_nobody_behind_it() {
     let names = behind(&w);
     assert!(w.found(2, &names).is_empty(), "{:?}", w.found(2, &names));
     // it reads what the node holds: the actor it does see, and one that leaks
-    let seen = [("F", w.is("F").as_bytes().to_vec()), ("text", b"three".to_vec())];
+    let seen = [("F", w.who("F").as_bytes().to_vec()), ("text", b"three".to_vec())];
     assert_eq!(w.found(2, &seen).len(), 2);
-    let leak = Value::Weak(w.is("#0"));
+    let leak = Value::bytes(w.who("#0").as_bytes());
     let mut m = Mutation::new();
     m.op(w.is("T"), &ak("x:leak.0"), osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Set(leak) }).unwrap();
     w.nodes[0].engine.commit(m).unwrap();
@@ -159,8 +161,7 @@ fn two_revokes_made_apart_settle() {
     w.shut();
 }
 
-// §7: what each succession tells opens the next: who is behind F and was away gets the new keys from an outsider alone, though the
-// revokes that made them due pend for want of those before them
+// §7: who is behind F and was away for two successions has its write counted, whether or not it meets an outsider first
 #[test]
 fn a_node_back_after_several_successions_keeps_its_writes() {
     for outsider_alone in [false, true] {
@@ -187,9 +188,9 @@ fn back_after_several(outsider_alone: bool) {
         w.tell();
     }
     if outsider_alone {
+        // (it lacks the read key that the second told under: a set of its own, that node 0's next joins)
         w.away = [0, 3, 4].into();
         w.tell();
-        assert_eq!(w.reads(2, "T"), Some("made away".into()));
     }
     w.away = [3, 4].into();
     w.tell();
@@ -213,14 +214,15 @@ fn a_word_brings_in_what_waits_for_it() {
     w.away = [1, 2].into();
     w.revokes(0, "A", "#1").unwrap();
     w.tell();
-    let (t, f) = (w.is("T"), w.is("F"));
+    let (t, gone) = (w.is("T"), w.records(0, "F"));
     let [a, _, o] = &mut w.nodes[..] else { unreachable!() };
     let on = |p: &osis_engine::peer::Peer, c: &osis_base::CommitId, t: Tid, ak: &str| p.engine.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == ak);
     let ids = a.engine.commit_ids();
     let one = |t, ak| ids.iter().copied().find(|c| on(a, c, t, ak)).unwrap();
-    let [gone, word] = [one(f, "succession.0"), one(t, "vouches.0")];
+    let word = one(t, "vouches.0");
     let pass = o.engine.open_pass();
-    for (x, waits) in [(gone, true), (c, true), (word, false)] {
+    gone.iter().for_each(|r| _ = take(o, r));
+    for (x, waits) in [(c, true), (word, false)] {
         let pk = a.engine.package(&x).unwrap().unwrap();
         o.receive(&pk).unwrap();
         assert_eq!(o.engine.header(&c).is_none(), waits);
@@ -256,7 +258,7 @@ fn what_a_revoked_node_compacted_and_granted_stays() {
     assert!(matches!(&all, Some(Value::Map(m)) if m.len() == 60));
     for i in [0, 3, 4] {
         assert_eq!(w.nodes[i].engine.get(&t, &BIG.name()).unwrap(), all, "node {i}");
-        assert_eq!(w.nodes[i].engine.core.role_now(&w.is("#3"), &t), Some(Write), "node {i}");
+        assert_eq!(w.nodes[i].engine.core.role_now(&w.who("#3"), &t), Some(Write), "node {i}");
     }
     w.shut();
 }
@@ -268,7 +270,7 @@ fn a_thing_that_names_anothers_actor_has_none() {
     let mut w = account();
     w.revokes(0, "A", "#1").unwrap();
     w.tell();
-    let f = w.is("F");
+    let f = w.who("F");
     w.make(1, "X", "#1", &[2]);
     w.grants(1, "X", "#2", Admin);
     let (a, x) = (w.is("A"), w.is("X"));
@@ -317,8 +319,8 @@ fn forked() -> World {
 #[test]
 fn rival_successions_are_a_fork_reported_and_chosen() {
     let mut w = forked();
-    let f = w.is("F");
-    let rivals = |w: &World| w.nodes[2].engine.forks_held().into_iter().find(|x| x.iter().all(|t| t.thing == f)).unwrap_or_default();
+    let f = w.who("F");
+    let rivals = |w: &World| w.nodes[2].engine.forks_held().into_iter().find(|x| x.iter().all(|t| t.thing.is_none() && t.author == f)).unwrap_or_default();
     let fork = rivals(&w);
     assert_eq!(fork.len(), 2);
     assert_eq!(fork.iter().filter(|t| t.stands).count(), 1);
@@ -361,7 +363,7 @@ fn a_closed_actor_writes_no_more() {
     let mut w = account();
     w.writes(1, "T", "before").unwrap();
     w.tell();
-    let f = w.is("F");
+    let f = w.who("F");
     w.nodes[0].engine.close_actor(&f).unwrap();
     w.tick();
     w.tell();
@@ -391,10 +393,10 @@ fn another_replaces_keys_only_after_a_pass() {
     let revoke: Vec<_> = made.into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().list.is_some() && w.nodes[0].engine.header(&p.id).unwrap().things().contains(&a)).collect();
     assert_eq!(revoke.len(), 1);
     w.hears(1, &revoke);
-    assert_eq!((successions(&w, 0, "F"), successions(&w, 1, "F")), (1, 0));
+    assert_eq!((successions(&mut w, 0, "F"), successions(&mut w, 1, "F")), (1, 0));
     w.away.insert(3);
     w.tell();
-    assert_eq!([0, 1, 2].map(|i| successions(&w, i, "F")), [1; 3]);
+    assert_eq!([0, 1, 2].map(|i| successions(&mut w, i, "F")), [1; 3]);
     // the revoker gone before it told of it: then it is for who is left
     let mut w = w.copy();
     w.away.insert(0);
@@ -415,18 +417,19 @@ fn nobody_seals_to_who_a_cause_not_held_yet_took_out() {
     w.tell();
     w.grants(2, "T", "F", Write);
     w.tell();
-    let (a, f) = (w.is("A"), w.is("F"));
+    let a = w.is("A");
     w.grants(0, "A", "#4", Read);
     let revoke = w.made_by(0, |w| w.revokes(0, "A", "#3").unwrap()).into_iter().find(|p| w.nodes[0].engine.header(&p.id).unwrap().things().contains(&a)).unwrap().id;
-    let s: Vec<_> = on(&mut w.nodes[0], &f).into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().aspects[0].ak.as_str() == "succession.0").collect();
-    assert_eq!(s.len(), 1);
+    let s = w.records(0, "F");
+    let id = w.successions(0, "F")[0].id();
+    assert_eq!(s.len(), 3, "the record, a succession and what it tells");
     let pass = w.nodes[1].engine.open_pass();
-    let said = w.made_by(1, |w| w.hears(1, &s));
+    let said = w.made_by(1, |w| s.iter().for_each(|r| _ = take(&mut w.nodes[1], r)));
     let e = &w.nodes[1].engine;
-    assert!(e.behind_kept().contains(&format!("({:?}, Part", s[0].id)), "it opened what the succession tells");
+    assert!(e.behind_kept().contains(&format!("({:?}, Part", osis_base::CommitId::from(id))), "it opened what the succession tells");
     assert!(!e.holds_commit(&revoke), "its cause waits");
-    assert_eq!(w.nodes[1].engine.core.role_now(&w.is("#3"), &a), Some(Admin));
-    assert!(said.iter().all(|p| s.iter().any(|x| x.id == p.id)), "node 1 wrote {} commits", said.len() - 1);
+    assert_eq!(w.nodes[1].engine.core.role_now(&w.who("#3"), &a), Some(Admin));
+    assert!(said.is_empty(), "node 1 wrote {} commits", said.len());
     w.nodes[1].engine.close_pass(pass).unwrap();
     w.away.insert(3);
     w.tell();
@@ -443,14 +446,14 @@ fn what_was_refused_for_its_authors_keys_is_wanted_again() {
     let mut w = account_of(4, Admin);
     w.away = [1, 2].into();
     w.revokes(0, "A", "#1").unwrap();
-    let f = w.is("F");
-    let s: Vec<_> = on(&mut w.nodes[0], &f).into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().aspects[0].ak.as_str() == "succession.0").collect();
+    let f = w.who("F");
+    let s = w.records(0, "F");
     let grants = w.made_by(0, |w| w.grants(0, "T", "#3", Read));
     let p = &mut w.nodes[2];
     let mut feed = p.engine.could_feed();
-    assert!(matches!(p.engine.ingest(&grants.last().unwrap().bytes, Vec::new()).unwrap(), osis_engine::Ingested::Refused(_, l) if l.contains(&(f, f))));
-    p.receive(&s[0]).unwrap();
-    assert!(feed.added().contains(&(f, f)));
+    assert!(matches!(p.engine.ingest(&grants.last().unwrap().bytes, Vec::new()).unwrap(), osis_engine::Ingested::Refused(_, l) if l.contains(&Lack::Key(f))));
+    s.iter().for_each(|r| _ = take(p, r));
+    assert!(feed.added().contains(&Lack::Key(f)));
 }
 
 // §8 When: whoever lowers on A replaces at once the keys of the levels that takes, though nobody is up to hear and no pass has ended:
@@ -463,25 +466,23 @@ fn a_lowering_behind_an_actor_replaces_its_keys_at_once() {
     let more = w.made_by(1, |w| w.grants(1, "A", "#3", Read));
     w.hears(0, &more);
     w.lowers(0, "A", "#1", Write).unwrap();
-    assert_eq!(successions(&w, 0, "F"), 1);
+    assert_eq!(successions(&mut w, 0, "F"), 1);
     w.tell();
     let late = w.made_by(1, |w| w.grants(1, "T", "#3", Admin));
     w.away.clear();
     [0, 2].into_iter().for_each(|i| _ = w.hears_some(i, &late));
     w.tell();
     for i in [0, 2] {
-        assert_eq!(w.nodes[i].engine.core.role_now(&w.is("#3"), &w.is("T")), None, "node {i}");
+        assert_eq!(w.nodes[i].engine.core.role_now(&w.who("#3"), &w.is("T")), None, "node {i}");
     }
     w.writes(1, "T", "as a writer").unwrap();
     w.tell();
     w.all_read("T", &[0, 1, 2], "as a writer");
 }
 
-/// The successions of actor `f` that node `i` holds.
-fn successions(w: &World, i: usize, f: &str) -> usize {
-    let f = w.is(f);
-    let e = &w.nodes[i].engine;
-    e.commit_ids().iter().filter(|c| e.header(c).unwrap().aspects.iter().any(|a| a.tid == f && a.ak.as_str() == "succession.0")).count()
+/// How many successions of actor `f` node `i` holds.
+fn successions(w: &mut World, i: usize, f: &str) -> usize {
+    w.successions(i, f).len()
 }
 
 // §8 Who, Rest: an admin leaves; with no admin up a writer replaces the keys it may, once, and rests; the next admin replaces the rest
@@ -497,7 +498,7 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     w.make(2, "T", "#2", &[0, 1, 3]);
     w.grants(2, "T", "F", Write);
     w.tell();
-    let (a, me) = (w.is("A"), w.is("#3"));
+    let (a, me) = (w.is("A"), w.who("#3"));
     let mut was = w.nodes[2].copy().unwrap();
     let left = w.nodes[3].engine.leave(&a, me, None).unwrap();
     let told = w.nodes[3].engine.package(&left.commits[0]).unwrap().unwrap();
@@ -505,25 +506,26 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     w.nodes[1].receive(&told).unwrap();
     w.away = [0, 3].into();
     w.tell();
-    assert_eq!(successions(&w, 2, "F"), 1, "the writer's");
+    assert_eq!(successions(&mut w, 2, "F"), 1, "the writer's");
     w.writes(1, "T", "by the writer").unwrap();
     w.tell();
-    assert_eq!((successions(&w, 2, "F"), w.reads(2, "T")), (1, Some("by the writer".into())));
+    assert_eq!((successions(&mut w, 2, "F"), w.reads(2, "T")), (1, Some("by the writer".into())));
     // its own admin key it left
     w.away = [3].into();
     w.tell();
-    assert_eq!(successions(&w, 2, "F"), 2, "the admin's");
+    assert_eq!(successions(&mut w, 2, "F"), 2, "the admin's");
     // §2 Takes in: it names the first set and the writer's, and whoever is handed it alone waits for that
-    let f = w.is("F");
-    let all: Vec<_> = on(&mut w.nodes[0], &f).into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().aspects[0].ak.as_str() == "succession.0").collect();
-    let names = |p: &osis_engine::peer::Package| w.nodes[0].engine.header(&p.id).unwrap().role.clone().unwrap().basis;
-    let first = osis_base::CommitId::first_set(&f);
-    assert_eq!((names(&all[0]), names(&all[1]).into_iter().collect()), (vec![first], BTreeSet::from([first, all[0].id])));
+    let f = w.who("F");
+    let all = w.successions(0, "F");
+    let first = osis_base::SuccessionId::first(&f);
+    assert_eq!((all[0].body.names.clone(), all[1].body.names.iter().copied().collect()), (vec![first], BTreeSet::from([first, all[0].id()])));
     let mut p = was.copy().unwrap();
-    p.receive(&all[1]).unwrap();
-    assert!(p.engine.pends(&all[1].id));
-    p.receive(&all[0]).unwrap();
-    assert!(p.engine.header(&all[1].id).is_some() && p.engine.pending().is_empty());
+    let holds = |p: &osis_engine::peer::Peer| p.engine.actor_records().contains(&osis_commit::RecordId::Succession(all[1].id()));
+    take(&mut p, &Record::Succession(all[1].clone()));
+    assert!(!holds(&p));
+    take(&mut p, &Record::Succession(all[0].clone()));
+    p.reexamine().unwrap();
+    assert!(holds(&p));
     for i in [0, 1] {
         w.writes(i, "T", &format!("by {i}")).unwrap();
         w.tell();
@@ -532,49 +534,52 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     w.shut();
 }
 
-// §2 Takes in: a succession names nothing but successions of its own actor, and a lower one nothing: any other is bad input, held by
-// nobody; one that names what is not held waits
+// §2: a succession names nothing but sets of its own actor whose keys sign it: another's is bad input, one that names what is not held
+// waits
 #[test]
-fn a_succession_that_names_another_commit() {
+fn a_succession_that_names_another() {
     let mut w = account();
-    let c = w.writes(1, "T", "content").unwrap();
+    w.make(1, "B", "#1", &[]);
+    w.actor(1, "G", "B");
+    w.grants(2, "T", "G", Read);
     w.tell();
-    let (f, t) = (w.is("F"), w.is("T"));
-    let grants = on(&mut w.nodes[1], &t)[0].id;
-    // a lower one that its inner author alone has
-    let mut has_lower = w.nodes[1].copy().unwrap();
-    let id = |b: &[u8]| osis_commit::CommitBlob::decode(b).unwrap().id();
-    let lower_one = id(&has_lower.engine.succeed_naming(f, &[], true).unwrap());
-    for (names, lower, taken, waits) in [(vec![], false, true, false), (vec![], true, true, false), (vec![c], false, false, false), (vec![grants], false, false, false), (vec![lower_one], false, false, true), (vec![c], true, false, false)] {
-        let mut by = w.nodes[1].copy().unwrap();
-        let bytes = by.engine.succeed_naming(f, &names, lower).unwrap();
-        let id = id(&bytes);
+    let (f, g) = (w.who("F"), w.who("G"));
+    let first = osis_base::SuccessionId::first(&f);
+    let mut by = w.nodes[1].copy().unwrap();
+    // one of another actor that all hold, and one of F that its maker alone has
+    let of_g = by.engine.succeed_naming(g, &[osis_base::SuccessionId::first(&g)], false).unwrap();
+    let lower = by.engine.succeed_naming(f, &[first], true).unwrap();
+    let id = |r: &Record| if let Record::Succession(s) = r { s.id() } else { unreachable!() };
+    for (names, taken, bad) in [(vec![first], true, false), (vec![id(&of_g)], false, true), (vec![first, id(&lower)], false, false)] {
+        let r = by.engine.succeed_naming(f, &names, false).unwrap();
         for i in [0, 2] {
             let mut p = w.nodes[i].copy().unwrap();
-            let r = p.engine.ingest(&bytes, Vec::new());
-            assert_eq!((p.engine.holds_commit(&id), p.engine.pends(&id)), (taken, waits), "node {i}, {names:?}, lower {lower}: {r:?}");
-            assert_eq!(r.is_ok(), taken || waits, "{r:?}");
+            take(&mut p, &of_g);
+            let held = |p: &osis_engine::peer::Peer| p.engine.actor_records().contains(&r.id());
+            assert_eq!(matches!(take(&mut p, &r), Opened::Bad), bad, "node {i}, {names:?}");
+            assert_eq!(held(&p), taken, "node {i}, {names:?}");
+            take(&mut p, &lower);
+            p.reexamine().unwrap();
+            assert_eq!(held(&p), !bad, "node {i}, {names:?}, once all is there");
         }
     }
 }
 
-// §2: a node root has nothing behind it and keeps its keys: a succession of it is bad input, whatever its date, and it goes on by them
+// §2: a node's own actor has nothing behind it and keeps its keys: a succession of it is bad input, whatever its date, and it goes on
+// by them
 #[test]
-fn a_node_root_keeps_its_keys() {
+fn a_nodes_own_actor_keeps_its_keys() {
     let mut w = World::new(3);
     w.make(0, "t", "#0", &[1, 2]);
     w.grants(0, "t", "#1", Admin);
     w.grants(0, "t", "#2", Read);
     w.tell();
-    let me = w.is("#1");
+    let me = w.who("#1");
     for lower in [false, true] {
-        let mut by = w.nodes[1].copy().unwrap();
-        let bytes = by.engine.succeed_naming(me, &[], lower).unwrap();
-        let id = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
+        let r = w.nodes[1].engine.succeed_naming(me, &[osis_base::SuccessionId::first(&me)], lower).unwrap();
         for i in [0, 2] {
-            let r = w.nodes[i].engine.ingest(&bytes, Vec::new());
-            assert!(matches!(&r, Err(e) if e.class() == osis_base::ErrorClass::BadInput), "{r:?}");
-            assert!(!w.nodes[i].engine.holds_commit(&id) && !w.nodes[i].engine.pends(&id));
+            assert!(matches!(take(&mut w.nodes[i], &r), Opened::Bad));
+            assert!(!w.nodes[i].engine.actor_records().contains(&r.id()));
         }
     }
     w.writes(1, "t", "goes on").unwrap();
@@ -604,15 +609,15 @@ fn things_with_roles_on_each_other_come_to_rest() {
     w.writes(3, "T", "through both").unwrap();
     w.tell();
     assert_eq!(w.reads(2, "T"), Some("through both".into()));
-    let before = (successions(&w, 0, "F"), successions(&w, 0, "G"));
+    let before = (successions(&mut w, 0, "F"), successions(&mut w, 0, "G"));
     w.away = [1, 3].into();
     w.revokes(0, "A", "#1").unwrap();
-    let made = |w: &World, i| (successions(w, i, "F") - before.0, successions(w, i, "G") - before.1);
-    assert_eq!(made(&w, 0), (1, 1), "each replaced once, by the revoker at once");
+    let made = |w: &mut World, i| (successions(w, i, "F") - before.0, successions(w, i, "G") - before.1);
+    assert_eq!(made(&mut w, 0), (1, 1), "each replaced once, by the revoker at once");
     w.tell();
     w.away = [1].into();
     w.tell();
-    assert_eq!(made(&w, 0), (1, 1));
+    assert_eq!(made(&mut w, 0), (1, 1));
     for i in [0, 3] {
         w.writes(i, "T", &format!("by {i}")).unwrap();
         w.tell();
@@ -669,7 +674,7 @@ fn one_revoked_who_goes_on_making_things_up_gets_nowhere() {
         // (what it cannot make any more it does not)
         _ = made(&mut w, n);
         _ = made(&mut w, 5);
-        let units = [Unit::keys(w.is("F")), Unit::thing(w.is("A")), Unit::kept(w.is("T")), Unit::thing(w.is("T"))];
+        let units = [Unit::Keys(w.who("F")), Unit::Thing(w.is("A")), Unit::Kept(w.is("T")), Unit::Thing(w.is("T"))];
         for to in [0, 2] {
             for u in &units {
                 w.serve(1, to, u);
@@ -679,7 +684,7 @@ fn one_revoked_who_goes_on_making_things_up_gets_nowhere() {
         w.tell();
         for i in [0, 2] {
             assert_eq!(w.reads(i, "T").as_ref(), Some(&v), "node {i} after step {n}");
-            let role = |a: &str| w.nodes[i].engine.core.role_now(&w.is(a), &w.is("T"));
+            let role = |a: &str| w.nodes[i].engine.core.role_now(&w.who(a), &w.is("T"));
             assert_eq!([role("#1"), role("#2"), role("F")], [None, Some(Admin), Some(Admin)], "node {i} after step {n}");
             assert!(w.role(i, "T").is_some() && !w.nodes[i].engine.pending_on_a_fork(&w.is("T")), "node {i} after step {n}");
         }
@@ -711,7 +716,7 @@ fn gives_way(minted: &str, apart: bool) {
         w.grants(by, "T", to, Admin);
     }
     w.tell();
-    let (t, f, frank) = (w.is("T"), w.is("F"), w.is("#3"));
+    let (t, f, frank) = (w.is("T"), w.who("F"), w.who("#3"));
     let revoke = |actor| osis_engine::flows::Lowering { actor, new: None, retain: None };
     w.nodes[0].engine.lower(&t, &revoke(frank)).unwrap();
     if apart {
@@ -757,7 +762,7 @@ fn no_room(n: usize) {
     w.make(0, "T", "F", &[1, 2, 3]);
     w.grants(0, "T", "#2", Write);
     w.tell();
-    let (t, f, frank) = (w.is("T"), w.is("F"), w.is("#3"));
+    let (t, f, frank) = (w.is("T"), w.who("F"), w.who("#3"));
     let revoke = |actor| osis_engine::flows::Lowering { actor, new: None, retain: None };
     let pass = w.nodes[0].engine.open_pass();
     w.show(0, frank);

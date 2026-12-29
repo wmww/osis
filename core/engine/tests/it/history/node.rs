@@ -651,7 +651,7 @@ impl<'a> Node<'a> {
         // worked out anew
         e.sync_held_added(&mut None).unwrap();
         for t in self.of.things.values() {
-            for u in [osis_engine::sync::Unit::thing(*t), osis_engine::sync::Unit::kept(*t), osis_engine::sync::Unit::keys(*t)] {
+            for u in [osis_engine::sync::Unit::Thing(*t), osis_engine::sync::Unit::Kept(*t), osis_engine::sync::Unit::Keys(*t)] {
                 e.sync_held(&u).unwrap();
                 e.scope(&u).unwrap();
             }

@@ -109,9 +109,9 @@ fn one_without_history_hands_on_none() {
     w.tell();
     w.grants(1, "t", "#2", Read);
     // whatever it writes of the floor
-    let two = w.is("#3");
+    let two = w.who("#3");
     let t = w.is("t");
-    let me = w.is("#1");
+    let me = w.who("#1");
     let pass = w.nodes[1].engine.open_pass();
     w.show(1, two);
     w.nodes[1].engine.grant_by(&t, two, &grant(Read), me).unwrap();
@@ -176,7 +176,7 @@ fn one_without_history_mints_with_an_actor_made_since() {
         }
         w.actor(0, "F", "A");
         w.tell();
-        let (a, f) = (w.is("A"), w.is("F"));
+        let (a, f) = (w.is("A"), w.who("F"));
         assert!(w.nodes[1].engine.actors_of(&a).contains(&f), "through {through}, purges {purges}");
         w.make(1, "d", "F", &[0]);
         w.writes(1, "d", "one").unwrap();

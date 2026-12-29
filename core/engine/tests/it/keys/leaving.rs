@@ -25,7 +25,7 @@ fn a_leave_takes_effect_once_it_is_out() {
     for (through, new) in [(false, None), (false, Some(Sync)), (true, None)] {
         let mut w = read_as(through);
         let t = w.is("t");
-        let actor = w.is(if through { "F" } else { "#1" });
+        let actor = w.who(if through { "F" } else { "#1" });
         let e = &mut w.nodes[1].engine;
         let c = e.lower(&t, &Lowering { actor, new: new.map(grant), retain: None }).unwrap().commits[0];
         w.did(1, crate::common::ear::Act::Role(t, actor, new));

@@ -336,7 +336,7 @@ fn a_purge_counts_on_a_thing_let_go_and_taken_again() {
 fn a_blob_of_a_part_is_no_log_of_the_body() {
     use osis_engine::sync::{BodyId, Unit};
     let (mut nodes, x) = two();
-    let u = Unit::thing(x);
+    let u = Unit::Thing(x);
     let mut rng = osis_crypto::SeededRng::from_u64(0);
     let ends = Time(nodes[0].engine.wall().0 + HOUR);
     let keep = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };

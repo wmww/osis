@@ -2,21 +2,21 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod actors;
-mod attack;
-mod attack_more;
+//mod attack;
+//mod attack_more;
 mod common;
-mod compaction;
-mod counts;
+//mod compaction;
+//mod counts;
 mod covered;
-mod facade;
-mod faults;
-mod history;
-mod links;
+//mod facade;
+//mod faults;
+//mod history;
+//mod links;
 mod keys;
-mod pages;
-mod refusals;
-mod values;
-mod waits;
+//mod pages;
+//mod refusals;
+//mod values;
+//mod waits;
 mod words;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).

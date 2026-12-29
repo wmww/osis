@@ -42,7 +42,7 @@ impl World {
 
     /// Node `by` rotates `on` as a hostile writer, sealing to `to` alone.
     fn rotates_to(&mut self, by: usize, on: &str, to: &[&str]) {
-        let (t, to) = (self.is(on), to.iter().map(|a| self.is(a)).collect::<Vec<_>>());
+        let (t, to) = (self.is(on), to.iter().map(|a| self.who(a)).collect::<Vec<_>>());
         self.nodes[by].engine.rotate_sealing_only(&t, &to).unwrap();
         self.tick();
     }

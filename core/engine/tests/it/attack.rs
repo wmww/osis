@@ -176,7 +176,7 @@ fn a_revoked_writer_hides_what_everybody_had() {
         assert_eq!(w.reads(i, "T").as_deref(), Some("by who left in peace"), "node {i} before");
     }
     let mut m = Forger::of(&w, 1);
-    let by = m.first(w.is("F"), Write).unwrap();
+    let by = m.first(w.who("F"), Write).unwrap();
     let (p, _) = m.lower(&by, start - 1);
     show(&mut w, &[0, 2, 4], &p);
     w.tell();
@@ -212,7 +212,7 @@ fn make_nobody_write(level: Role, whole: bool) {
         w.away = [1].into();
         w.tell();
         let mut m = Forger::of(&w, 1);
-        let by = m.first(w.is("F"), level).unwrap();
+        let by = m.first(w.who("F"), level).unwrap();
         for _ in 0..5 {
             let before = commits(&w, 0);
             let at = now(&w);
@@ -232,14 +232,14 @@ fn make_nobody_write(level: Role, whole: bool) {
 fn a_made_up_leave_keeps_nobody_from_reading() {
     for admin_speaks in [false, true] {
         let mut w = account(Admin, Write);
-        let (f, t) = (w.is("F"), w.is("T"));
+        let (f, t) = (w.who("F"), w.is("T"));
         w.writes(0, "T", "text").unwrap();
         w.tell();
         w.away = [1, 5].into();
         w.revokes(0, "A", "#1").unwrap();
         if admin_speaks {
             // (node 2 hears of the succession before node 0's words)
-            w.serve(0, 2, &Unit::keys(f));
+            w.serve(0, 2, &Unit::Keys(f));
             w.nodes[2].engine.tick().unwrap();
         }
         w.tell();
@@ -256,7 +256,7 @@ fn a_made_up_leave_keeps_nobody_from_reading() {
         w.away = [1].into();
         w.grants(2, "T", "#5", Read);
         w.nodes[5].engine.hold(osis_base::Strong(t)).unwrap();
-        w.serve(2, 5, &Unit::keys(f));
+        w.serve(2, 5, &Unit::Keys(f));
         w.nodes[5].receive(&p).unwrap();
         w.tell();
         assert!(w.nodes[5].engine.header(&c).is_some(), "node 5 holds the leave");
@@ -279,7 +279,7 @@ fn one_revoked_lets_nobody_in_where_the_succession_is_known() {
     w.grants_with(2, "T", "F", &ct::Grant { may_grant: true, ..grant(Write) }, osis_engine::flows::grants::History::All);
     w.grants(2, "T", "#4", Admin);
     w.tell();
-    let (t, friend) = (w.is("T"), w.is("#3"));
+    let (t, friend) = (w.is("T"), w.who("#3"));
     let has = |w: &World, i: usize| w.nodes[i].engine.core.perm().grant(&friend, &t, osis_perm::Side::Own).map(|g| g.role);
     w.away = [1].into();
     w.revokes(0, "A", "#1").unwrap();
@@ -318,14 +318,14 @@ fn what_a_revoked_admin_made_up_stays_down_once_its_actor_is_out() {
         w.away = [1, 4].into();
         w.revokes(0, "A", "#1").unwrap();
         w.grants(1, "T", "#3", Write);
-        w.serve(1, 2, &Unit::keys(w.is("F")));
+        w.serve(1, 2, &Unit::Keys(w.who("F")));
         let t = w.is("T");
         let friend = w.nodes[1].engine.commit_ids().into_iter().filter(|c| !w.nodes[2].engine.commit_ids().contains(c)).filter(|c| w.nodes[1].engine.header(c).unwrap().aspects.iter().all(|a| a.tid == t)).collect::<Vec<_>>();
         for c in friend {
             let p = w.nodes[1].engine.package(&c).unwrap().unwrap();
             show(&mut w, if heard { &[2, 4] } else { &[2] }, &p);
         }
-        let has = |w: &World, i: usize| w.nodes[i].engine.core.perm().grant(&w.is("#3"), &t, osis_perm::Side::Own).map(|g| g.role);
+        let has = |w: &World, i: usize| w.nodes[i].engine.core.perm().grant(&w.who("#3"), &t, osis_perm::Side::Own).map(|g| g.role);
         assert_eq!([2, 4].map(|i| has(&w, i)), [Some(Write), heard.then_some(Write)], "before anybody heard");
         w.tick();
         w.tell();
@@ -363,7 +363,7 @@ fn what_a_succession_takes_by_its_date_is_listed_and_chosen() {
     w.tell();
     w.revokes(3, "T", "F").unwrap();
     w.tell();
-    let (t, f, friend) = (w.is("T"), w.is("F"), w.is("#3"));
+    let (t, f, friend) = (w.is("T"), w.who("F"), w.who("#3"));
     let has = |w: &World| [f, friend].map(|a| w.nodes[2].engine.core.perm().grant(&a, &t, osis_perm::Side::Own).map(|g| g.role));
     assert_eq!(has(&w), [None, Some(Admin)]);
     w.away = [1, 3].into();
@@ -463,10 +463,10 @@ fn one_actor_does_not_speak_for_anothers_late_text() {
     w.away = [1].into();
     w.tell();
     assert_eq!(w.reads(2, "T").as_deref(), Some("late"), "control: somebody spoke for it");
-    let (t, g) = (w.is("T"), w.is("G"));
+    let (t, g) = (w.is("T"), w.who("G"));
     let e = &w.nodes[2].engine;
     let by: Vec<Tid> = e.commit_ids().into_iter().filter_map(|c| e.header(&c)).filter(|h| h.things().contains(&t) && h.list.as_ref().is_some_and(|l| l.contains(&late))).map(|h| h.author()).collect();
-    assert!(by.iter().all(|a| *a == g), "who spoke, F being {:?} and G {g:?}: {by:?}", w.is("F"));
+    assert!(by.iter().all(|a| *a == g), "who spoke, F being {:?} and G {g:?}: {by:?}", w.who("F"));
 }
 
 /// G, with read alone on A, replaces its own keys again and again, `n` things being F's to write, each with a text. What each time
@@ -493,7 +493,7 @@ fn churn(n: usize) -> Vec<(BTreeMap<String, usize>, usize, usize)> {
     }
     w.tell();
     let mut m = Forger::of(&w, 3);
-    let mut by = m.first(w.is("G"), Admin).unwrap();
+    let mut by = m.first(w.who("G"), Admin).unwrap();
     let mut out = vec![];
     for _ in 0..3 {
         let before: BTreeSet<CommitId> = w.nodes.iter().flat_map(|p| p.engine.commit_ids()).collect();
@@ -541,7 +541,7 @@ fn a_reader_with_two_sets_of_keys_splits_nobody() {
     w.grants(2, "T", "G", Read);
     w.tell();
     let mut m = Forger::of(&w, 3);
-    let by = m.first(w.is("G"), Admin).unwrap();
+    let by = m.first(w.who("G"), Admin).unwrap();
     let at = now(&w);
     let [one, two] = [m.whole(&by, at).0, m.whole(&by, at).0];
     show(&mut w, &[0], &one);
@@ -655,7 +655,7 @@ fn a_grant_without_history_gives_none_of_the_actors() {
     let mut w = account(Read, Write);
     let old = w.writes(0, "T", "before node 5 came").unwrap();
     w.tell();
-    let (a, five) = (w.is("A"), w.is("#5"));
+    let (a, five) = (w.is("A"), w.who("#5"));
     let pass = w.nodes[0].engine.open_pass();
     w.show(0, five);
     w.nodes[0].engine.grant_with(&a, five, &grant(Read), osis_engine::flows::grants::History::None).unwrap();

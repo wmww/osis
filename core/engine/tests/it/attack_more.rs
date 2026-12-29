@@ -278,8 +278,8 @@ fn a_reader_that_takes_the_actors_own_keys_moves_nobody() {
     w.grants(2, "T", "F", Write);
     w.tell();
     let mut m = Forger::of(&w, 3);
-    let f = m.records[&w.is("F")].keys().unwrap().clone();
-    let by = m.first(w.is("G"), Admin).unwrap();
+    let f = m.records[&w.who("F")].keys().unwrap().clone();
+    let by = m.first(w.who("G"), Admin).unwrap();
     let at = now(&w);
     let p = m.succession(&by, at, ct::Gives::Whole(f));
     show(&mut w, &[0, 2, 3, 4], &p);
@@ -309,7 +309,7 @@ fn a_rival_set_with_the_honest_admin_key_gives_nothing() {
     w.revokes(0, "A", "#1").unwrap();
     w.away = [1].into();
     w.tell();
-    let f = w.is("F");
+    let f = w.who("F");
     let honest = honest_sets(&mut w, 2, f).remove(0);
     let mut m = Forger::of(&w, 1);
     let by = m.first(f, Admin).unwrap();
@@ -345,7 +345,7 @@ fn honest_keys_given_again_let_nobody_back_in() {
     w.writes(0, "T", "before").unwrap();
     w.tell();
     let mut m = Forger::of(&w, 1);
-    let f = w.is("F");
+    let f = w.who("F");
     let first = m.first(f, Admin).unwrap();
     let lets_in = |w: &World, m: &mut Forger, by: &ActingKeys, who: &str| m.role(by, now(w), &[(w.is("T"), "roles.0", ct::Grants::from([(osis_base::Weak(w.is(who)), grant(Read))]).to_value())], |_| ());
     let g = lets_in(&w, &mut m, &first, "#3");
@@ -415,7 +415,7 @@ fn swamp(n: usize, how: usize) -> (std::time::Duration, std::time::Duration) {
     w.revokes(0, "A", "#1").unwrap();
     w.away = [1].into();
     w.tell();
-    let f = w.is("F");
+    let f = w.who("F");
     let mut m = Forger::of(&w, 1);
     let first = m.first(f, Admin).unwrap();
     let at = now(&w);
@@ -500,7 +500,7 @@ fn swamp_by_a_reader(n: usize) -> (usize, [std::time::Duration; 3]) {
     w.make(2, "T", "#2", &[0, 3]);
     w.grants(2, "T", "G", Read);
     w.tell();
-    let g = w.is("G");
+    let g = w.who("G");
     let mut m = Forger::of(&w, 3);
     let first = m.first(g, Admin).unwrap();
     let one = m.fresh();
@@ -568,7 +568,7 @@ fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_da
     show(&mut w, &[0, 1, 3, 5], &p);
     w.tick();
     let v = now(&w);
-    let g = two.then(|| m.first(w.is("G"), Admin).unwrap());
+    let g = two.then(|| m.first(w.who("G"), Admin).unwrap());
     let says = if other { g.clone().unwrap() } else { second.clone() };
     let word = m.role(&says, v, &[(t, "vouches.0", osis_base::Time(v).to_value())], |cb| {
         cb.list = Some(did.into());

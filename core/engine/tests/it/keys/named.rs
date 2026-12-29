@@ -33,7 +33,7 @@ fn story(hostile: Role) -> World {
 impl World {
     /// Each kind of ID a writer names: of the keys, two of each thing; of the commits, one of each kind on each thing by each writer, and
     /// the last few.
-    fn ids(&self) -> [Vec<Vec<u8>>; 3] {
+    fn ids(&self) -> [Vec<Vec<u8>>; 4] {
         let blobs: Vec<&CommitBlob> = self.ear.all().collect();
         let mut keys = BTreeMap::new();
         for (i, b) in blobs.iter().enumerate() {
@@ -44,8 +44,8 @@ impl World {
         let mut last: Vec<_> = blobs.iter().map(|b| (b.header.ts, b.id().0.to_vec())).collect();
         last.sort();
         let commits: BTreeSet<Vec<u8>> = commits.into_values().chain(last.into_iter().rev().take(2).map(|x| x.1)).collect();
-        let things = self.things.values().copied().chain(self.nodes.iter().map(|p| p.engine.tid()));
-        [keys.into_values().collect(), commits.into_iter().collect(), things.map(|t| t.as_bytes().to_vec()).collect()]
+        let things = self.things.values().copied().chain(self.nodes.iter().map(|p| p.engine.root()));
+        [keys.into_values().collect(), commits.into_iter().collect(), things.map(|t| t.as_bytes().to_vec()).collect(), self.everybody().iter().map(|a| a.as_bytes().to_vec()).collect()]
     }
 
     /// What node `i` makes of `t`: its grants, its current keys, the commits on it that it hands on with which of their parts are valid
@@ -57,7 +57,7 @@ impl World {
         for c in e.commit_ids().into_iter().filter(|c| !pending.contains(c)).collect::<BTreeSet<_>>() {
             let h = e.header(&c).unwrap();
             let on: Vec<_> = h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *t).map(|(ai, a)| (a.ak.to_string(), e.part_valid(&c, ai))).collect();
-            if !on.is_empty() && !e.unit_entries(&Unit::thing(*t), &c).unwrap().is_empty() {
+            if !on.is_empty() && !e.unit_entries(&Unit::Thing(*t), &c).unwrap().is_empty() {
                 out.push(format!("{c:?} {on:?} undone by {:?}", e.reverters(&c)));
             }
         }
@@ -84,7 +84,7 @@ fn names_every_id(hostile: Role, act: impl Fn(&mut World)) {
     let mut w = osis_base::copying::cached(&format!("named {hostile:?}"), || story(hostile), World::copy);
     let made = w.made_by(2, |w| act(w)).pop().unwrap();
     let made = CommitBlob::decode(&w.nodes[2].engine.take_forged(&made.id).unwrap_or(made.bytes)).unwrap();
-    assert_eq!(made.header.author(), w.is("#2"));
+    assert_eq!(made.header.author(), w.who("#2"));
     let t = w.is("t");
     let mut taken = 0;
     for kind in &w.ids() {
@@ -101,7 +101,7 @@ fn names_every_id(hostile: Role, act: impl Fn(&mut World)) {
     w.tell();
     let all = w.makes_of(0, &t);
     // of those it did not revoke
-    let still = |w: &World, a: &str| w.nodes[0].engine.core.role_now(&w.is(a), &t) >= Some(Read);
+    let still = |w: &World, a: &str| w.nodes[0].engine.core.role_now(&w.who(a), &t) >= Some(Read);
     for n in [(3, "#3"), (5, "F")].into_iter().filter(|x| still(&w, x.1)).map(|x| x.0).collect::<Vec<_>>() {
         let its = w.makes_of(n, &t);
         let (a, b): (Vec<_>, Vec<_>) = (all.iter().filter(|x| !its.contains(x)).collect(), its.iter().filter(|x| !all.contains(x)).collect());

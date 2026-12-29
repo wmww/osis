@@ -38,8 +38,7 @@ fn told(role: Role, does: impl FnOnce(&mut World)) -> Told {
     early.clock.advance(2_000);
     w.revokes(0, "A", "#1").unwrap();
     w.tell();
-    let f = w.is("F");
-    let s = on(&mut w.nodes[5], &f).iter().map(|p| p.id).find(|c| w.nodes[5].engine.header(c).unwrap().aspects[0].ak.as_str() == "succession.0").unwrap();
+    let s = w.successions(5, "F")[0].id().into();
     Told { w, c, s, early }
 }
 
@@ -66,7 +65,7 @@ fn a_word_by_each_who_may_give_one() {
         };
         let counts = |p: &mut Peer, w: &World| match grants {
             false => p.engine.get(&w.is("T"), &REG.name()).unwrap() == Some(s("in time")),
-            true => p.engine.core.role_now(&w.is("#4"), &w.is("T")) == Some(Sync),
+            true => p.engine.core.role_now(&w.who("#4"), &w.is("T")) == Some(Sync),
         };
         for (n, write, grant) in by {
             let word = x.word(n);
@@ -96,19 +95,19 @@ fn a_commit_hidden_and_then_vouched_for() {
     w.given_by(2, &[("T", "F", Write), ("T", "#3", Read)]);
     w.writes(2, "T", "before").unwrap();
     w.tell();
-    let (f, t) = (w.is("F"), w.is("T"));
+    let t = w.is("T");
     w.away.insert(1);
-    let made = w.made_by(0, |w| w.revokes(0, "A", "#1").unwrap());
-    let s = made.into_iter().find(|p| CommitBlob::decode(&p.bytes).unwrap().header.author() == f).unwrap();
+    w.revokes(0, "A", "#1").unwrap();
+    let (s, all) = (w.successions(0, "F")[0].id(), w.records(0, "F"));
     let late = w.made_by(1, |w| _ = w.writes(1, "T", "by one").unwrap());
     w.hears(3, &late);
     w.all_read("T", &[3], "by one");
-    w.hears(3, std::slice::from_ref(&s));
+    all.iter().for_each(|r| _ = take(&mut w.nodes[3], r));
     w.all_read("T", &[3], "before");
     assert!(w.nodes[3].engine.holds_commit(&late[0].id));
     w.nodes[3].restart(1).unwrap();
     w.all_read("T", &[3], "before");
-    let word = w.made_by(2, |w| _ = w.nodes[2].engine.sign_words(&t, &[late[0].id], &[s.id]).unwrap().unwrap());
+    let word = w.made_by(2, |w| _ = w.nodes[2].engine.sign_words(&t, &[late[0].id], &[s.into()]).unwrap().unwrap());
     w.hears(3, &word);
     w.all_read("T", &[3], "by one");
 }
@@ -143,16 +142,16 @@ fn a_second_signature_stripped_or_anothers() {
 fn a_node_speaks_for_what_one_still_in_wrote() {
     for (of, opens, speaks) in [(0, true, true), (1, true, false), (0, false, false)] {
         let mut x = told(Write, |w| _ = w.writes(1, "T", "late").unwrap());
-        let (f, t) = (x.w.is("F"), x.w.is("T"));
-        let key = x.w.nodes[2].engine.core.created(&f).unwrap().keys().unwrap().at(Write).id();
+        let (f, t) = (x.w.who("F"), x.w.is("T"));
+        let key = x.w.nodes[2].engine.core.actor(&f).unwrap().keys.at(Write).id();
         let old = x.w.ear.secrets(x.w.nodes[1].engine.identity().key()).into_iter().find(|s| s.id() == key).unwrap();
         let under = if opens { x.early.engine.secrets_held(&x.w.is("A")).reads.pop().unwrap() } else { osis_crypto::Secret32::from_bytes([9; 32]) };
-        let inner_author = osis_crypto::ActingKeys::new(x.w.nodes[of].engine.tid(), [x.w.nodes[of].engine.identity().key().clone()]).unwrap();
+        let inner_author = osis_crypto::ActingKeys::new(x.w.nodes[of].engine.node_actor(), [x.w.nodes[of].engine.identity().key().clone()]).unwrap();
         let was = CommitBlob::decode(&x.c.bytes).unwrap();
         let mut cb = osis_commit::CommitBuilder::new(was.header.kind, was.header.ts, was.header.form);
         let a = &was.header.aspects[0];
         cb.aspects.push(osis_commit::AspectWrite::new(t, a.ak.clone(), a.lo, a.hi, was.parts[0].delta.to_vec()));
-        let nonce = *x.w.nodes[2].engine.core.created(&t).unwrap().nonce();
+        let nonce = x.w.nodes[2].engine.core.created(&t).unwrap().nonce;
         let behind = osis_commit::Behind { key: &osis_crypto::ReadKey::new(under), by: &inner_author };
         let b = cb.build(&osis_crypto::ActingKeys::new(f, [old]).unwrap(), &[behind], &|_| Some(osis_crypto::dedup_secret(&nonce)), &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit;
         let pack = Package { id: b.id(), bytes: b.encode(), ..x.c.clone() };
@@ -160,8 +159,8 @@ fn a_node_speaks_for_what_one_still_in_wrote() {
         let reads = |p: &mut Peer| p.engine.get(&t, &REG.name()).unwrap();
         assert_eq!(reads(&mut x.early), Some(s("late")));
         let had = x.early.engine.commit_ids();
-        let all = on(&mut x.w.nodes[0], &f).into_iter().chain(on(&mut x.w.nodes[0], &x.w.things["A"].clone()));
-        for p in all {
+        x.w.records(0, "F").iter().for_each(|r| _ = take(&mut x.early, r));
+        for p in on(&mut x.w.nodes[0], &x.w.things["A"].clone()) {
             x.early.receive(&p).unwrap();
         }
         assert_eq!(reads(&mut x.early), Some(s(if speaks { "late" } else { "before" })), "by {of}, opens {opens}");
@@ -179,7 +178,7 @@ fn what_one_gave_a_store_before_it_was_gone_is_not_lost() {
     use osis_engine::sync::Unit;
     for of in [6, 1] {
         let mut x = told(Write, |w| _ = w.writes(1, "T", "by one who is out").unwrap());
-        let u = Unit::thing(x.w.is("T"));
+        let u = Unit::Thing(x.w.is("T"));
         let c = match of {
             1 => x.c.id,
             _ => {

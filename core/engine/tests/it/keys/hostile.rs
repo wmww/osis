@@ -121,18 +121,18 @@ fn the_lies_of_a_writer() {
     type Lie = fn(&World, &KeyId, &mut Keys, &mut Secrets);
     let lies: [(&str, Lie); 4] = [
         ("a stranger's seal", |_, k, keys, secrets| {
-            let b = SealId { key: *k, actor: osis_base::Weak(Tid::from_bytes([7; 24])) };
+            let b = SealId { key: *k, actor: osis_base::ActorId::from_bytes([7; 32]) };
             keys.sealed_to.insert(b, [osis_base::ActorKeyId([8; 32])].into());
             secrets.seals.insert(b, Value::Bytes(vec![7; 1200]));
         }),
-        ("a false key", |w, k, keys, _| drop(keys.sealed_to.insert(SealId { key: *k, actor: osis_base::Weak(w.is("F")) }, [osis_base::ActorKeyId([8; 32])].into()))),
+        ("a false key", |w, k, keys, _| drop(keys.sealed_to.insert(SealId { key: *k, actor: w.who("F") }, [osis_base::ActorKeyId([8; 32])].into()))),
         ("another's seal", |w, k, keys, secrets| {
-            let [n, one] = ["F", "#1"].map(|a| SealId { key: *k, actor: osis_base::Weak(w.is(a)) });
+            let [n, one] = ["F", "#1"].map(|a| SealId { key: *k, actor: w.who(a) });
             let (to, sealed) = (keys.sealed_to.remove(&n).unwrap(), secrets.seals.remove(&n).unwrap());
             keys.sealed_to.insert(one, to);
             secrets.seals.insert(one, sealed);
         }),
-        ("junk for a seal", |w, k, _, secrets| drop(secrets.seals.insert(SealId { key: *k, actor: osis_base::Weak(w.is("F")) }, Value::Bytes(vec![7; 1200])))),
+        ("junk for a seal", |w, k, _, secrets| drop(secrets.seals.insert(SealId { key: *k, actor: w.who("F") }, Value::Bytes(vec![7; 1200])))),
     ];
     let mut w = World::new(4);
     w.make(0, "A", "#0", &[3]);
@@ -228,7 +228,7 @@ fn derived() -> World {
 #[test]
 fn a_false_record_of_a_derived_key() {
     let mut w = derived();
-    let base = w.nodes[0].engine.core.created(&w.is("F")).unwrap().keys().unwrap().at(Read).id();
+    let base = w.nodes[0].engine.core.actor(&w.who("F")).unwrap().keys.at(Read).id();
     let (_, mut r) = record(&w.is("t"), &made_up(), 1);
     r.base = Some(base);
     let mut f = Forged::default();
@@ -267,11 +267,11 @@ fn a_record_signed_again_beside_a_key() {
 #[test]
 fn an_actor_that_nothing_seals_to() {
     let mut w = shared(4, &[("#1", Admin), ("#2", Write), ("#3", Read)]);
-    let (t, me) = (w.is("t"), w.is("#1"));
+    let (t, me) = (w.is("t"), w.who("#1"));
     let k = osis_base::ActorKey::new([7; osis_base::SIGN_KEY_LEN], [0xff; osis_base::KEM_KEY_LEN]);
-    let bad = osis_base::CreationRecord::actor(osis_base::LevelKeys { admin: k, write: None, read: None }, None, [0; 32]);
-    w.nodes.iter_mut().for_each(|p| _ = p.engine.learn_records(vec![bad.clone()]).unwrap());
-    w.nodes[1].engine.grant_by(&t, bad.tid(), &grant(Read), me).unwrap().unwrap();
+    let bad = osis_base::ActorRecord { keys: osis_base::LevelKeys::one(k), kind: osis_base::ActorKind::Fixed, nonce: [0; 32] };
+    w.nodes.iter_mut().for_each(|p| _ = p.engine.learn_records(vec![osis_commit::Record::Actor(bad.clone())]).unwrap());
+    w.nodes[1].engine.grant_by(&t, bad.id(), &grant(Read), me).unwrap().unwrap();
     w.tell();
     w.revokes(0, "t", "#3").unwrap();
     w.tell();
@@ -288,7 +288,7 @@ fn seals_beside_a_grant_that_does_not_apply() {
     let mut w = shared(4, &[("#3", Read)]);
     w.grants_with(0, "t", "#1", &ct::Grant { may_grant: true, ..grant(Read) }, History::All);
     w.tell();
-    let (t, one) = (w.is("t"), w.is("#1"));
+    let (t, one) = (w.is("t"), w.who("#1"));
     let lowered = w.made_by(0, |w| _ = w.nodes[0].engine.lower(&t, &Lowering { actor: one, new: Some(grant(Read)), retain: None }).unwrap());
     let grants = w.made_by(1, |w| w.grants(1, "t", "#2", Read));
     let at = CommitBlob::decode(&grants[0].bytes).unwrap().header.aspects.iter().position(|a| a.ak.as_str() == "keys.0").unwrap();
@@ -361,7 +361,7 @@ fn a_key_that_counts_again_once_its_seals_went() {
     w.hears(4, &[&ends_1[..], &ends_3].concat());
     assert!(!w.keys_at(4, "t").contains(&k));
     w.hears(4, &ends_2);
-    let three = w.is("#3");
+    let three = w.who("#3");
     assert_eq!(w.nodes[4].engine.core.role_now(&three, &t), None, "the revoke that made it stands again");
     assert!(!w.keys_at(4, "t").contains(&k) && !w.nodes[4].engine.may_encrypt(&t));
     w.away = [1, 2].into();
@@ -384,7 +384,7 @@ fn a_header_alone_stops_nobody() {
             w.tell();
         }
         for (ends, list) in [(false, None), (true, Some(&[][..]))] {
-            let grants: Vec<_> = if ends { ["#0", "#1", "#2", "#3"].iter().map(|a| (w.is(a), None)).collect() } else { vec![(w.is("#1"), Some(grant(Admin)))] };
+            let grants: Vec<_> = if ends { ["#0", "#1", "#2", "#3"].iter().map(|a| (w.who(a), None)).collect() } else { vec![(w.who("#1"), Some(grant(Admin)))] };
             let Ok(Some(c)) = w.nodes[1].engine.sign_role(&t, list, &grants, &[]) else { continue };
             let bytes = w.nodes[1].engine.take_forged(&c).unwrap();
             let bare = showing(&Package { id: c, bytes, blobs: Vec::new(), under: Default::default() }, &[]);

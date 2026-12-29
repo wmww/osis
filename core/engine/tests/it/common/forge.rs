@@ -3,7 +3,7 @@
 // osis-sync's harness has it too, and each uses what it needs
 #![allow(dead_code)]
 
-use osis_base::{CommitId, Tid, Value};
+use osis_base::{ActorId, CommitId, Tid, Value};
 use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, PurgeItem};
 use osis_engine::Engine;
 use osis_schema::core_types as ct;
@@ -25,11 +25,12 @@ pub fn swap(v: &Value, x: &[u8], y: &[u8]) -> Value {
     }
 }
 
-/// `b` signed again by node root `e`, its author, with `y` put for `x` wherever it names it; none where it names it nowhere.
+/// `b` signed again by node `e`, its author, with `y` put for `x` wherever it names it; none where it names it nowhere.
 pub fn swapped(e: &mut Engine, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<CommitBlob> {
     let h = &b.header;
     let id = |i: [u8; 32]| if i[..] == *x { y.try_into().unwrap() } else { i };
     let tid = |t: Tid| if t.as_bytes()[..] == *x { Tid::from_bytes(y.try_into().unwrap()) } else { t };
+    let actor = |a: ActorId| ActorId::from_bytes(id(*a.as_bytes()));
     let mut cb = CommitBuilder::new(h.kind, h.ts, h.form);
     cb.list = h.list.as_ref().map(|f| f.iter().map(|c| CommitId(id(c.0))).collect::<BTreeSet<_>>().into_iter().collect());
     cb.undoes = h.undoes.map(|c| CommitId(id(c.0)));
@@ -37,7 +38,7 @@ pub fn swapped(e: &mut Engine, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<Com
         PurgeItem::Aspect { tid: t, ak } => PurgeItem::Aspect { tid: tid(*t), ak: ak.clone() },
         PurgeItem::Commit { tid: t, ak, ts, src } => PurgeItem::Commit { tid: tid(*t), ak: ak.clone(), ts: *ts, src: match src.kind() {
             osis_crdt::SourceKind::Commit(c) => osis_crdt::Source::commit(CommitId(id(c.0))),
-            osis_crdt::SourceKind::Session(x) => osis_crdt::Source::session(osis_crdt::Session { node: tid(x.node), nonce: x.nonce }),
+            osis_crdt::SourceKind::Session(x) => osis_crdt::Source::session(osis_crdt::Session { author: actor(x.author), nonce: x.nonce }),
             _ => src.clone(),
         } },
     }).collect();
@@ -52,7 +53,7 @@ pub fn swapped(e: &mut Engine, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<Com
     cb.role = h.role.clone().map(|mut r| {
         r.basis.iter_mut().chain(&mut r.beside).chain(&mut r.against).for_each(|c| c.0 = id(c.0));
         r.supersedes.iter_mut().for_each(|k| k.0 = id(k.0));
-        r.retains.iter_mut().for_each(|a| *a = tid(*a));
+        r.retains.iter_mut().for_each(|a| *a = actor(*a));
         r.sort();
         r
     });
@@ -65,7 +66,7 @@ pub fn signed(e: &mut Engine, cb: CommitBuilder) -> Option<CommitBlob> {
         return None;
     }
     let records: BTreeMap<Tid, osis_base::CreationRecord> = cb.aspects.iter().map(|a| Some((a.tid, e.get_typed(&a.tid, &ct::CREATED).ok()??))).collect::<Option<_>>()?;
-    let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
+    let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(&r.nonce));
     let seed = osis_base::encode(&Value::List(cb.aspects.iter().map(|a| Value::bytes(&a.delta)).collect()));
     let seed = u64::from_le_bytes(osis_base::hash::hash(&seed)[..8].try_into().unwrap());
     Some(cb.build(&e.identity().acting_keys()?, &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(seed)).ok()?.commit)

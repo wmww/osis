@@ -486,14 +486,14 @@ impl Perms {
             self.stamps.whole.wrote(&(), true);
         }
         on.iter().for_each(|t| self.stamps.on.wrote(t, true));
-        c.could.iter().for_each(|e| self.stamps.could.wrote_added(&Lack::Grant(e.0, e.1), true, true));
         let keys: BTreeSet<ActorId> = c.actors.iter().chain(actors).copied().collect();
         if !keys.is_empty() {
             self.stamps.whole.wrote(&(), true);
         }
         keys.iter().for_each(|f| self.stamps.keys.wrote(f, true));
-        // what was refused for its author's keys is wanted again (`apply::lacking`)
-        keys.iter().for_each(|f| self.stamps.could.wrote_added(&(*f, *f), true, true));
+        // what was refused for these is wanted again (`apply::lacking`); stamps take a key of any type, and a reader of this one asks by `Lack`
+        let could = c.could.iter().map(|e| Lack::Grant(e.0, e.1)).chain(keys.iter().map(|f| Lack::Key(*f)));
+        could.for_each(|l: Lack| self.stamps.could.wrote_added(&l, true, true));
         // Invariant: content alone moves no side of a fork, or each delivery would judge everything again for as long as one stands
         let roles = acts || !on.is_empty() || !keys.is_empty() || !c.could.is_empty() || !c.named.is_empty();
         if roles {

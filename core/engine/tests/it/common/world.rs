@@ -1,17 +1,19 @@
 //! Nodes that give each other every unit they share, sealed as a sync carries it. `World` speaks of nodes by number and of
-//! things and actors by name. `tell` gives everyone everything until nothing new is written: what a sync with everyone
+//! things and actors by name: `#i` is node i's root where a thing is meant (`is`), and its actor where an actor is (`who`). `tell` gives everyone everything until nothing new is written: what a sync with everyone
 //! comes to.
 
 use super::ear::{Act, Ear};
 use super::*;
-use osis_base::{CommitId, Strong};
+use osis_base::{ActorId, CommitId, Strong, SuccessionId};
 use osis_blob::ShareLink;
+use osis_commit::{Record, RecordId, SignedSuccession};
 use osis_crypto::ActorSecret;
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
 use osis_engine::sync::{Entry, Opened, Unit, role_in};
 use osis_engine::{Error, Mutation};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 pub struct World {
     pub nodes: Vec<Peer>,
@@ -19,6 +21,7 @@ pub struct World {
     sealed: BTreeMap<(Unit, Entry), osis_engine::sync::Made>,
     rng: osis_crypto::SeededRng,
     pub things: BTreeMap<&'static str, Tid>,
+    pub actors: BTreeMap<&'static str, ActorId>,
     /// The nodes that are gone, or away for now: they make and take nothing.
     pub away: BTreeSet<usize>,
     /// What each could open (`shut`).
@@ -34,21 +37,34 @@ impl World {
         let nodes: Vec<Peer> = (0..n as u64).map(|i| Peer::with(2_000 + i, T0, small_leaves()).unwrap()).collect();
         // for `found`, from the first thing told on
         nodes.iter().for_each(|p| p.backend.record_history());
-        World { nodes, sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), away: BTreeSet::new(), ear: Ear::default(), links: BTreeMap::new(), rests: 0 }
+        World { nodes, sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), actors: BTreeMap::new(), away: BTreeSet::new(), ear: Ear::default(), links: BTreeMap::new(), rests: 0 }
     }
 
     /// A copy of it as it stands.
     pub fn copy(&mut self) -> World {
         let nodes = osis_base::copying::copying(|| self.nodes.iter_mut().map(|p| p.copy().unwrap()).collect());
-        World { nodes, sealed: self.sealed.clone(), rng: osis_crypto::SeededRng::from_u64(7), things: self.things.clone(), away: self.away.clone(), ear: self.ear.clone(), links: self.links.clone(), rests: self.rests }
+        World { nodes, sealed: self.sealed.clone(), rng: osis_crypto::SeededRng::from_u64(7), things: self.things.clone(), actors: self.actors.clone(), away: self.away.clone(), ear: self.ear.clone(), links: self.links.clone(), rests: self.rests }
     }
 
-    /// The thing or actor of this name, or `#i` for node i's root.
+    /// The thing of this name, or `#i` for node i's root.
     pub fn is(&self, name: &str) -> Tid {
         match name.strip_prefix('#') {
-            Some(i) => self.nodes[i.parse::<usize>().unwrap()].engine.tid(),
+            Some(i) => self.nodes[i.parse::<usize>().unwrap()].engine.root(),
             None => self.things[name],
         }
+    }
+
+    /// The actor of this name, or `#i` for node i's own.
+    pub fn who(&self, name: &str) -> ActorId {
+        match name.strip_prefix('#') {
+            Some(i) => self.nodes[i.parse::<usize>().unwrap()].engine.node_actor(),
+            None => self.actors[name],
+        }
+    }
+
+    /// Every actor there is.
+    pub fn everybody(&self) -> Vec<ActorId> {
+        self.actors.values().copied().chain(self.nodes.iter().map(|p| p.engine.node_actor())).collect()
     }
 
     pub fn tick(&self) {
@@ -57,8 +73,8 @@ impl World {
 
     /// Node `by` makes thing `name`, minted with `admin`, which nodes `held` hold beside it.
     pub fn make(&mut self, by: usize, name: &'static str, admin: &str, held: &[usize]) {
-        let a = self.is(admin);
-        let me = self.nodes[by].engine.tid();
+        let a = self.who(admin);
+        let me = self.nodes[by].engine.root();
         let mut m = Mutation::new();
         let t = self.nodes[by].engine.thing_record(a, None);
         let t = m.create(t);
@@ -74,7 +90,7 @@ impl World {
     pub fn actor(&mut self, by: usize, name: &'static str, of: &str) {
         let a = self.is(of);
         let f = self.nodes[by].engine.make_actor(&a).unwrap().0;
-        self.things.insert(name, f);
+        self.actors.insert(name, f);
         self.did(by, Act::Actor(f, a));
         self.tick();
     }
@@ -89,7 +105,7 @@ impl World {
     }
 
     pub fn grants_with(&mut self, by: usize, on: &str, to: &str, g: &ct::Grant, history: History) {
-        let (t, a) = (self.is(on), self.is(to));
+        let (t, a) = (self.is(on), self.who(to));
         // what is shown is kept while a pass is under way
         let pass = self.nodes[by].engine.open_pass();
         self.show(by, a);
@@ -124,10 +140,10 @@ impl World {
     }
 
     /// Whom node `i` proves, or ever could, and the keys that takes.
-    fn proves(&self, i: usize) -> (BTreeSet<Tid>, Vec<ActorSecret>) {
+    fn proves(&self, i: usize) -> (BTreeSet<ActorId>, Vec<ActorSecret>) {
         let e = &self.nodes[i].engine;
         let links = self.links.get(&i).into_iter().flatten().map(|l| ShareLink::actor(&l.seed));
-        std::iter::once((e.tid(), e.identity().key().clone())).chain(links.map(|(k, r)| (r.tid(), k))).unzip()
+        std::iter::once((e.node_actor(), e.identity().key().clone())).chain(links.map(|(k, r)| (r.id(), k))).unzip()
     }
 
     /// Whether node `i` could open content commit `c`, by all that was ever made.
@@ -169,6 +185,9 @@ impl World {
             self.ear.made(i, osis_commit::CommitBlob::decode(&pack.bytes).unwrap());
             self.ear.pages.0.extend(pack.blobs);
         }
+        for r in self.nodes[i].engine.actor_records().into_iter().filter(|r| !self.ear.knows_record(r)).collect::<Vec<_>>() {
+            self.ear.shown(self.nodes[i].engine.record(&r).unwrap().unwrap());
+        }
         new
     }
 
@@ -185,13 +204,13 @@ impl World {
     }
 
     /// Node `to` is shown the key unit of `a` by whoever holds it.
-    pub fn show(&mut self, to: usize, a: Tid) {
+    pub fn show(&mut self, to: usize, a: ActorId) {
         for from in (0..self.nodes.len()).filter(|n| *n != to) {
             if !self.nodes[to].engine.grantable(&a) && self.nodes[from].engine.grantable(&a) {
                 // a record nothing names yet is learned by who asked for it
-                let record = self.nodes[from].engine.core.created(&a).unwrap().clone();
-                self.nodes[to].engine.learn_records(vec![record]).unwrap();
-                self.serve(from, to, &Unit::keys(a));
+                let record = self.nodes[from].engine.core.actor(&a).unwrap().clone();
+                self.nodes[to].engine.learn_records(vec![Record::Actor(record)]).unwrap();
+                self.serve(from, to, &Unit::Keys(a));
             }
         }
         assert!(self.nodes[to].engine.grantable(&a), "nobody shows {a:?}");
@@ -203,7 +222,7 @@ impl World {
 
     /// The same, saying whether a copy may stay.
     pub fn revokes_saying(&mut self, by: usize, on: &str, who: &str, retain: Option<bool>) -> Result<(), Error> {
-        let (t, a) = (self.is(on), self.is(who));
+        let (t, a) = (self.is(on), self.who(who));
         let r = self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: None, retain }).map(drop);
         if r.is_ok() {
             self.did(by, Act::Role(t, a, None));
@@ -213,7 +232,7 @@ impl World {
     }
 
     pub fn lowers(&mut self, by: usize, on: &str, who: &str, role: Role) -> Result<(), Error> {
-        let (t, a) = (self.is(on), self.is(who));
+        let (t, a) = (self.is(on), self.who(who));
         self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: Some(grant(role)), retain: None })?;
         self.did(by, Act::Role(t, a, Some(role)));
         self.tick();
@@ -224,7 +243,7 @@ impl World {
     pub fn crosses(&mut self, on: &str, [(a, ends_b), (b, ends_a)]: [(usize, &str); 2]) -> [Vec<Package>; 2] {
         let t = self.is(on);
         let made = [(a, ends_b, b), (b, ends_a, a)].map(|(by, who, other)| self.made_by(by, |w| {
-            let who = w.is(who);
+            let who = w.who(who);
             w.nodes[by].engine.lower(&t, &Lowering { actor: who, new: None, retain: None }).unwrap();
             let n = w.did(by, Act::Role(t, who, None));
             w.ear.falls.entry(other).or_default().insert(n);
@@ -290,17 +309,22 @@ impl World {
         }
     }
 
+    /// Every thing there is, the node roots too.
+    fn places(&self) -> BTreeSet<Tid> {
+        self.things.values().copied().chain(self.nodes.iter().map(|p| p.engine.root())).collect()
+    }
+
     /// The units node `from` serves node `to`: each it holds that a role of `to`'s actors gives, and the key units both sync.
     fn shared(&self, from: usize, to: usize) -> Vec<Unit> {
         let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
-        let all: BTreeSet<Tid> = self.things.values().copied().chain(self.nodes.iter().map(|p| p.engine.tid())).collect();
+        let all = self.places();
         let sides = self.meets(from, to);
-        let mut out: Vec<Unit> = all.iter().filter(|t| a.syncs_keys(t) && b.syncs_keys(t)).map(|t| Unit::keys(*t)).collect();
+        let mut out: Vec<Unit> = self.everybody().into_iter().filter(|f| a.syncs_keys(f) && b.syncs_keys(f)).map(Unit::Keys).collect();
         for t in all.iter().filter(|t| a.closure_holds(t)) {
             let served = a.served(t);
             match sides.iter().filter_map(|x| role_in(&x.1, &served)).max() {
-                Some(Role::Sync) => out.push(Unit::kept(*t)),
-                Some(_) if a.closure_reads(t) => out.push(Unit::thing(*t)),
+                Some(Role::Sync) => out.push(Unit::Kept(*t)),
+                Some(_) if a.closure_reads(t) => out.push(Unit::Thing(*t)),
                 _ => {}
             }
         }
@@ -315,11 +339,12 @@ impl World {
     /// Node `from` gives node `to` all it holds of `u`, oldest first. Whether any of it was new.
     pub fn serve(&mut self, from: usize, to: usize, u: &Unit) -> bool {
         let mut any = false;
-        let (open, _) = self.nodes[from].engine.unit_records(u).unwrap();
-        for r in open.iter().filter(|r| self.nodes[to].engine.core.created(&r.tid()).is_none()).collect::<Vec<_>>() {
-            let Some(m) = self.nodes[from].engine.seal_record(u, r, true, false, &mut self.rng).unwrap() else { continue };
-            self.nodes[to].engine.open_entry(u, &m.wrap, &m.bytes).unwrap();
-            any = true;
+        let has = |w: &mut World, i: usize| { let (a, b) = w.nodes[i].engine.unit_records(u).unwrap(); a.into_iter().map(|r| (r, true)).chain(b.into_iter().map(|r| (r, false))).collect::<BTreeSet<(RecordId, bool)>>() };
+        for (r, open) in &has(self, from) - &has(self, to) {
+            let Some(m) = self.nodes[from].engine.seal_record(u, &r, open, false, &mut self.rng).unwrap() else { continue };
+            let got = self.nodes[to].engine.open_entry(u, &m.wrap, &m.bytes).unwrap();
+            assert!(!matches!(got, Opened::Bad), "{u:?} {r:?}");
+            any |= has(self, to).contains(&(r, open));
         }
         let mut ids: Vec<_> = self.nodes[from].engine.commit_ids().into_iter().filter_map(|c| Some((self.nodes[from].engine.header(&c)?.ts, c))).collect();
         ids.sort();
@@ -373,9 +398,9 @@ impl World {
                 break;
             }
         }
-        let all: Vec<Tid> = self.things.values().copied().chain(self.nodes.iter().map(|p| p.engine.tid())).collect();
+        let units: Vec<Unit> = self.places().into_iter().flat_map(|t| [Unit::Thing(t), Unit::Kept(t)]).chain(self.everybody().into_iter().map(Unit::Keys)).collect();
         let e = &mut self.nodes[i].engine;
-        for u in all.into_iter().flat_map(|t| [Unit::thing(t), Unit::kept(t), Unit::keys(t)]) {
+        for u in units {
             e.note_complete_pass(&u, pass).unwrap();
         }
         e.close_pass(pass).unwrap();
@@ -386,20 +411,42 @@ impl World {
         self.note(i);
     }
 
-    fn held(&self) -> BTreeSet<CommitId> {
-        self.nodes.iter().flat_map(|p| p.engine.commit_ids()).collect()
+    /// What there is anywhere, and how much of it all hold together: commits, successions and what these tell.
+    fn held(&self) -> (BTreeSet<CommitId>, BTreeSet<RecordId>, usize) {
+        let commits: Vec<CommitId> = self.nodes.iter().flat_map(|p| p.engine.commit_ids()).collect();
+        let records: Vec<RecordId> = self.nodes.iter().flat_map(|p| p.engine.actor_records()).collect();
+        let n = commits.len() + records.len();
+        (commits.into_iter().collect(), records.into_iter().collect(), n)
+    }
+
+    /// What node `i` holds of `f`'s key unit.
+    pub fn records(&mut self, i: usize, f: &str) -> Vec<Record> {
+        let f = self.who(f);
+        self.nodes[i].engine.key_unit_shown(&f).unwrap().records
+    }
+
+    /// The successions of `f` that node `i` holds, oldest first.
+    pub fn successions(&mut self, i: usize, f: &str) -> Vec<Arc<SignedSuccession>> {
+        let mut out: Vec<_> = self.records(i, f).into_iter().filter_map(|r| if let Record::Succession(s) = r { Some(s) } else { None }).collect();
+        out.sort_by_key(|s| s.body.ts);
+        out
+    }
+
+    /// Those of which node `i` holds what they tell.
+    pub fn told_of(&mut self, i: usize, f: &str) -> BTreeSet<SuccessionId> {
+        self.records(i, f).into_iter().filter_map(|r| if let Record::Told(s, _) = r { Some(s) } else { None }).collect()
     }
 
     /// Everyone gets everything until nothing new is written; how many rounds that took.
     pub fn tell(&mut self) -> usize {
         for round in 1.. {
             assert!(round < 20, "they never come to rest");
-            let was = (self.held(), self.nodes.iter().map(|p| p.engine.commit_ids().len()).sum::<usize>());
+            let was = self.held();
             for i in (0..self.nodes.len()).filter(|i| !self.away.contains(i)).collect::<Vec<_>>() {
                 self.sync(i);
             }
             self.tick();
-            if was == (self.held(), self.nodes.iter().map(|p| p.engine.commit_ids().len()).sum()) {
+            if was == self.held() {
                 // one of them opened again is as it was, another each time; but one that follows a link, which sync holds for it
                 self.rests += 1;
                 let here: Vec<usize> = (0..self.nodes.len()).filter(|i| !self.away.contains(i)).collect();

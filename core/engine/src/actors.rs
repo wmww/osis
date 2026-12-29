@@ -11,7 +11,7 @@
 use crate::engine::facts::{Fact, KeyOf, ValOf};
 use crate::engine::maps::{JMap, JSet, JSetMap};
 use crate::engine::rec::Rec;
-use crate::engine::{State, Tx, records};
+use crate::engine::{Core, State, Tx, records};
 use crate::error::{Error, Result};
 use osis_base::memo::Verdicts;
 use osis_base::{ActorId, ActorKey, ActorKeyId, ActorRecord, Gives, Role, SuccessionId, Value};
@@ -154,10 +154,17 @@ impl State {
     }
 
     /// The records of `f`'s key unit (spec/sync-judgement.md §2 Key units).
-    pub(crate) fn key_unit(&self, f: &ActorId) -> Vec<RecordId> {
+    pub fn key_unit(&self, f: &ActorId) -> Vec<RecordId> {
         let of = self.successions(f).flat_map(|(s, _)| [RecordId::Succession(s)].into_iter().chain(self.ix.tolds.contains(&s).then_some(RecordId::Told(s))));
         self.actor(f).map(|_| RecordId::Actor(*f)).into_iter().chain(of).collect()
     }
+}
+
+/// The rows are read: perm is to take them up.
+pub(crate) fn loaded(core: &mut Core) {
+    let ix = &mut core.st.ix;
+    ix.actors.keys().copied().for_each(|f| ix.held.touch_actor(f));
+    ix.successions.keys().copied().for_each(|s| ix.held.touch_succession(s));
 }
 
 /// Holds `r`, where it can be judged (`State::judges`). Whether it was new. An error: it is false.

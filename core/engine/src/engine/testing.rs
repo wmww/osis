@@ -33,6 +33,18 @@ impl Engine {
         Ok(osis_blob::Certificates { records, ..Default::default() })
     }
 
+    /// The records held of actors.
+    #[doc(hidden)]
+    pub fn actor_records(&self) -> Vec<osis_commit::RecordId> {
+        self.core.ix.actors.keys().flat_map(|f| self.core.key_unit(f)).collect()
+    }
+
+    /// Held record `r`.
+    #[doc(hidden)]
+    pub fn record(&mut self, r: &osis_commit::RecordId) -> Result<Option<osis_commit::Record>> {
+        self.read(|tx| crate::actors::record(tx, r))
+    }
+
     /// Tests only: an exact copy of this engine as it stands, on `clock`, sharing no mutable
     /// state with it (notes/test-harnesses.md, Copied worlds): its store over test copies of the backend
     /// and root (`osis_store::Store::test_copy`), its indexes, caches and memos, its rngs

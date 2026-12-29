@@ -144,7 +144,7 @@ pub fn reopened(p: &mut Peer, seed: u64) {
 
 /// The role commits on node `p`'s own thing: what another grants it by.
 pub fn shown(p: &mut Peer) -> Vec<Package> {
-    let n = p.engine.tid();
+    let n = p.engine.root();
     on(p, &n)
 }
 
@@ -173,7 +173,7 @@ pub fn snapshot_in(pack: &Package) -> osis_crdt::Snapshot {
 /// A content snapshot of `(t, a)` by node `p` at `ts` holding `snap`: hand-built, unchecked.
 pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, snap: &osis_crdt::Snapshot) -> Vec<u8> {
     use osis_commit::{Form, writer_ctx};
-    let author = p.engine.tid();
+    let author = p.engine.node_actor();
     let bytes = osis_crdt::encode_snapshot(snap, &writer_ctx(Form::Commit, Kind::Snapshot, ts, author, 0, 0), None).unwrap();
     let mut aw = osis_commit::AspectWrite::new(t, a.clone(), 0, 0, bytes);
     aw.purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
@@ -185,11 +185,25 @@ pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, snap: &os
 /// `cb` signed by node `p`, past every writer rule.
 pub fn sign(p: &mut Peer, cb: osis_commit::CommitBuilder) -> osis_commit::CommitBlob {
     let records: std::collections::BTreeMap<Tid, osis_base::CreationRecord> = cb.aspects.iter().map(|a| a.tid).map(|t| (t, p.engine.get_typed(&t, &ct::CREATED).unwrap().unwrap())).collect();
-    let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
+    let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(&r.nonce));
     cb.build(&p.engine.identity().acting_keys().unwrap(), &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit
 }
 
 /// The session form of `p`'s engine: what its own commits write under.
 pub fn session_of(p: &Peer) -> osis_commit::Form {
     p.engine.own_session_form()
+}
+
+/// Gives `p` record `r` of an actor, as its key unit brings it.
+pub fn take(p: &mut Peer, r: &osis_commit::Record) -> osis_engine::sync::Opened {
+    let plain = r.encode();
+    let (key, salt) = osis_crypto::BlobKey::of_record(&osis_crypto::Secret32::from_bytes([0; 32]), &plain);
+    let (key, bytes) = osis_blob::frame_under(key, &osis_blob::Prefix::new(salt, None).unwrap(), &plain).unwrap();
+    let of = match r {
+        osis_commit::Record::Actor(r) => r.id(),
+        osis_commit::Record::Succession(s) => s.actor(),
+        // (whichever it is sealed for says the succession)
+        _ => osis_base::ActorId::PUBLIC,
+    };
+    p.engine.open_entry(&osis_engine::sync::Unit::Keys(of), &osis_blob::Wrap::Open(osis_crypto::open_wrap(&key, 0)), &bytes).unwrap()
 }

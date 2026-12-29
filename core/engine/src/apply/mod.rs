@@ -1833,6 +1833,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     for r in created {
         tx.core.ix.held.create(r);
     }
+    crate::actors::loaded(tx.core);
     crate::retention::freed::loaded(tx.core);
     tx.core.place = tx.core.place.max(crate::waits::held::last_place(&tx.core.ix));
     crate::retention::gone::load(tx)?;
