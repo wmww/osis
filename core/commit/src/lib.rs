@@ -38,5 +38,5 @@ pub use header::{AspectEntry, aspect_position, aspects_on, EphClass, FOREVER, Fo
 pub use keys::Prefix;
 pub use inner_author::{Behind, InnerAuthor};
 pub use record::{Record, RecordId};
-pub use succession::{OpenedTold, SignedSuccession, Succession, Tell};
+pub use succession::{OpenedTold, SealedTold, SignedSuccession, Succession, Tell};
 pub use verify::{Decoded, delta_ctx, read_part, read_part_whole, stream_part, verify_blob, verify_part, writer_ctx};

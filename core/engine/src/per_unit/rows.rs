@@ -48,7 +48,7 @@ impl Engine {
         for t in things {
             let st = &self.core.st;
             out.extend(st.holdings(&t).into_iter().map(|x| x.0));
-            out.extend(self.kept_over(&t).into_iter());
+            out.extend(self.kept_over(&t));
         }
         Ok(Arc::new(out))
     }

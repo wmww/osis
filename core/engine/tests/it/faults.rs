@@ -39,8 +39,6 @@ struct Sweep {
     x: Tid,
     m: Tid,
     y: Tid,
-    /// The actors of `m` and `y`.
-    actors: [osis_base::ActorId; 2],
     /// What each commit of 0, 1 and 2 was when made, and the records of actors, oldest first.
     made: Vec<Sent>,
     how: How,
@@ -141,8 +139,7 @@ impl Sweep {
             }
             t
         });
-        let of = |a: &Tid| *e.actors_of(a).first().unwrap();
-        let actors = [of(&m), of(&y)];
+        let f = *e.actors_of(&m).first().unwrap();
         for p in &mut nodes[1..] {
             for s in [t, x] {
                 p.engine.hold(Strong(s)).unwrap();
@@ -152,13 +149,13 @@ impl Sweep {
             nodes[i].engine.hold(Strong(m)).unwrap();
         }
         nodes[3].engine.hold(Strong(y)).unwrap();
-        let mut w = Sweep { nodes, t, x, m, y, actors, made: Vec::new(), how: How::Nothing, kinds: BTreeSet::new() };
+        let mut w = Sweep { nodes, t, x, m, y, made: Vec::new(), how: How::Nothing, kinds: BTreeSet::new() };
         for (on, to, role) in [(m, 1, Role::Admin), (m, 2, Role::Read), (t, 1, Role::Admin), (t, 2, Role::Write), (t, 3, Role::Write), (x, 1, Role::Admin), (y, 3, Role::Write)] {
             w.nodes[0].engine.grant(&on, who[to], &grant(role)).unwrap();
             w.advance(1_000);
         }
         for on in [t, x, y] {
-            w.nodes[0].engine.grant(&on, actors[0], &grant(Role::Read)).unwrap();
+            w.nodes[0].engine.grant(&on, f, &grant(Role::Read)).unwrap();
             w.advance(1_000);
         }
         let mut b = Mutation::new();

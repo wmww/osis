@@ -74,6 +74,9 @@ pub struct SignedSuccession {
     pub signatures: Signatures,
 }
 
+/// What a succession tells, sealed.
+pub type SealedTold = Arc<[u8]>;
+
 /// What a succession tells, opened. Who signed is not checked yet (`InnerAuthor::verify`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedTold {
@@ -105,10 +108,10 @@ fn digest(body: &Succession, told: &[u8]) -> [u8; 32] {
 
 impl SignedSuccession {
     /// Signs a succession of `by`'s actor, with what it tells, sealed. `TooLarge` where it tells more than fits (`osis_crypto::told_len`).
-    pub fn make(by: &ActingKeys, names: impl IntoIterator<Item = SuccessionId>, gives: Gives, ts: Ts, tell: Option<Tell>, rng: &mut dyn CryptoRng) -> Result<(SignedSuccession, Option<Arc<[u8]>>), Error> {
+    pub fn make(by: &ActingKeys, names: impl IntoIterator<Item = SuccessionId>, gives: Gives, ts: Ts, tell: Option<Tell>, rng: &mut dyn CryptoRng) -> Result<(SignedSuccession, Option<SealedTold>), Error> {
         let names: Vec<SuccessionId> = names.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
         let mut body = Succession { by: by.by().clone(), names, gives, ts, told: None };
-        let mut told: Option<Arc<[u8]>> = None;
+        let mut told: Option<SealedTold> = None;
         if let Some(t) = tell {
             let bytes = encode(&t.told.to_value());
             let mut pt = Vec::new();

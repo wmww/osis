@@ -51,6 +51,17 @@ pub enum Gives {
     Nothing,
 }
 
+impl From<&osis_base::Gives> for Gives {
+    fn from(g: &osis_base::Gives) -> Gives {
+        use osis_base::Gives as G;
+        match g {
+            G::Whole(k) => Gives::Keys(Keys::of(k)),
+            G::Lower { write, read } => Gives::Keys(Keys { admin: None, write: write.id(), read: read.as_ref().unwrap_or(write).id() }),
+            G::Nothing => Gives::Nothing,
+        }
+    }
+}
+
 /// A held succession.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Succession {
@@ -120,9 +131,6 @@ pub struct Moved {
 }
 
 impl Actors {
-    pub fn is_actor(&self, f: &ActorId) -> bool {
-        self.first.contains_key(f)
-    }
     pub fn holds(&self, s: &SuccessionId) -> bool {
         self.held.contains_key(s)
     }

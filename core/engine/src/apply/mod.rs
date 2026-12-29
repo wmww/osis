@@ -1277,13 +1277,12 @@ fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<
         let mut merged = merge_parts(old, blob);
         // a true copy's signatures replace the first once its author is known here, by anything: other bytes than the kept ones,
         // so checked as such
-        if sigs != merged.sigs {
-            if let Some(keys) = commit_keys(tx.core, &merged.header)
-                && let Some(s) = signature(tx.core, &merged.header, id, &sigs, &keys, None)
-            {
-                merged.sigs = sigs;
-                verdict = Some(s);
-            }
+        if sigs != merged.sigs
+            && let Some(keys) = commit_keys(tx.core, &merged.header)
+            && let Some(s) = signature(tx.core, &merged.header, id, &sigs, &keys, None)
+        {
+            merged.sigs = sigs;
+            verdict = Some(s);
         }
         return Ok((merged, verdict));
     }

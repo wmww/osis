@@ -204,24 +204,6 @@ impl Peer {
         }
     }
 
-    /// This node keeps the nodes `who` (a contact, a peer it will grant): a strong to each in its
-    /// node root's `holds.0`, so their records stay once received (spec/history.md §12 What a held
-    /// thing needs; a strong to a thing it holds no role on enters nothing). One commit; none
-    /// when it keeps each already. Whether it wrote.
-    pub fn know(&mut self, who: &[osis_base::Tid]) -> Result<bool> {
-        let n = self.engine.root();
-        let kept: BTreeSet<osis_base::Tid> = self.engine.references_from(&n)?.into_iter().filter(|r| r.kind == osis_base::RefKind::Strong && r.ak.as_str() == "holds.0").map(|r| r.target).collect();
-        let mut m = Mutation::new();
-        for t in who.iter().filter(|t| **t != self.engine.root() && !kept.contains(*t)) {
-            m.op(n, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(*t)) })?;
-        }
-        let wrote = !m.is_empty();
-        if wrote {
-            self.commit(m)?;
-        }
-        Ok(wrote)
-    }
-
     /// A fresh node at wall time `t`.
     pub fn new(seed: u64, t: Time) -> Result<Peer> {
         Peer::with(seed, t, StoreConfig::default())

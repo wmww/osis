@@ -49,7 +49,7 @@ impl Note {
             Refusal::DoubleSigned => "Data from another device was refused: its writer signed two different changes as one.",
             Refusal::CollidingRecord => "Data from another device was refused: it claims a thing this device already knows as another.",
         };
-        Note::new(K::Refused(Refused { reason, author: author, things: weaks(things), commit }), message, details)
+        Note::new(K::Refused(Refused { reason, author, things: weaks(things), commit }), message, details)
     }
 
     /// A commit set aside for a fault of this node.
@@ -60,7 +60,7 @@ impl Note {
 
     /// A commit of a newer format.
     pub fn parked(things: Vec<Tid>, commit: CommitId, author: Option<ActorId>) -> Note {
-        Note::new(K::Parked(Parked { things: weaks(things), commit: Some(commit), author: author }), "Data from a newer version of osis waits here: an update may read it.", "")
+        Note::new(K::Parked(Parked { things: weaks(things), commit: Some(commit), author }), "Data from a newer version of osis waits here: an update may read it.", "")
     }
 
     /// Own commits turned invalid.

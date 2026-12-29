@@ -14,7 +14,7 @@ use crate::engine::rec::Rec;
 use crate::engine::{Core, State, Tx, records};
 use crate::error::{Error, Result};
 use osis_base::memo::Verdicts;
-use osis_base::{ActorId, ActorKey, ActorKeyId, ActorRecord, Gives, Role, SuccessionId, Value};
+use osis_base::{ActorId, ActorKey, ActorKeyId, ActorRecord, Role, SuccessionId, Value};
 use osis_commit::{Record, RecordId, SignedSuccession};
 use osis_perm::InnerAuthor;
 use osis_store::Shred;
@@ -117,12 +117,7 @@ impl State {
     pub(crate) fn succession(&self, id: &SuccessionId) -> Option<osis_perm::Succession> {
         let h = self.ix.successions.get(id)?;
         let b = &h.signed.body;
-        let gives = match &b.gives {
-            Gives::Whole(k) => osis_perm::Gives::Keys(osis_perm::Keys::of(k)),
-            Gives::Lower { write, read } => osis_perm::Gives::Keys(osis_perm::Keys { admin: None, write: write.id(), read: read.as_ref().unwrap_or(write).id() }),
-            Gives::Nothing => osis_perm::Gives::Nothing,
-        };
-        Some(osis_perm::Succession { id: *id, actor: b.by.actor, ts: b.ts, received: h.received, signed: b.by.keys().to_vec(), gives, names: b.names.clone(), inner_author: h.inner_author.clone() })
+        Some(osis_perm::Succession { id: *id, actor: b.by.actor, ts: b.ts, received: h.received, signed: b.by.keys().to_vec(), gives: (&b.gives).into(), names: b.names.clone(), inner_author: h.inner_author.clone() })
     }
 
     /// Whether the set that `s` gave is current on some line (spec/actors.md §3.1).

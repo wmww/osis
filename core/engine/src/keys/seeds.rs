@@ -10,7 +10,7 @@ use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::rec::Rec;
 use crate::engine::{State, Tx, actor_run};
 use crate::error::Result;
-use osis_base::{ActorId, ActorKeyId, CommitId, Gives, KeyId, Role, SuccessionId, Tid, Value};
+use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role, SuccessionId, Tid, Value};
 use osis_crypto::{ActorSecret, SealSlot, Secret32, ActingKeys, open_hidden, open_seal};
 use osis_keys::{ActorView, Actors, Behind, SetStands, SealsOf, SeedSeals, SeedWhy, Stands};
 use osis_perm::{InnerAuthor, Side, Stand};
@@ -364,14 +364,12 @@ impl State {
     /// Why keys of `actor`, one of `a`'s, are due, by level (spec/actors.md §8).
     pub(crate) fn seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<Role, SeedWhy> {
         let due = sure(Cutoff::get_in(&mut &*self, |s| &s.keys.seeds_due, &(*a, *actor), |s, (a, f)| Ok(s.read_seeds_due(a, f))));
-        let sure_of = |w: &SeedDue| !w.after_pass;
-        if due.values().all(sure_of) || self.keys_heard(a) {
-            return due.into_iter().map(|(l, w)| (l, w.why)).collect();
-        }
-        due.into_iter().filter(|x| sure_of(&x.1)).map(|(l, w)| (l, w.why)).collect()
+        // what is on its way may bring a seed that is not opened
+        let sure_of = |w: &SeedWhy| !matches!(w, SeedWhy::Absent(_));
+        if due.values().all(sure_of) || self.keys_heard(a) { due } else { due.into_iter().filter(|x| sure_of(&x.1)).collect() }
     }
 
-    pub(crate) fn read_seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<Role, SeedDue> {
+    pub(crate) fn read_seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<Role, SeedWhy> {
         let held: BTreeSet<ActorKeyId> = self.secrets_of(actor).iter().map(ActorSecret::id).collect();
         // per key, who gave the sets that have it and end a line (one of the first set was made with the actor)
         let mut made: BTreeMap<ActorKeyId, BTreeSet<(SuccessionId, Role)>> = BTreeMap::new();
@@ -383,18 +381,12 @@ impl State {
             }
         }
         let first = SuccessionId::first(actor);
-        let known = |c: &SuccessionId| self.ix.successions.get(c).is_some_and(|h| h.inner_author.is_some() || h.signed.body.told.is_none());
+        // Invariant: one that says who made it, unknown here as what it tells has not come or went, is not taken to be by one who is
+        // out (spec/actors.md §7 Told): two nodes would replace it, neither hearing of the other
+        let is_out = |c: &SuccessionId, l: Role| *c != first && self.ix.successions.get(c).is_some_and(|h| h.inner_author.is_some() || h.signed.body.told.is_none()) && !self.succession_in(c, l);
         // (due where nobody who is in made one of them)
-        let out = |k: &ActorKeyId| made.get(k).is_some_and(|by| by.iter().all(|(c, l)| *c != first && !self.succession_in(c, *l)));
-        let out_known = |k: &ActorKeyId| out(k) && made.get(k).is_some_and(|by| by.iter().all(|x| known(&x.0)));
-        self.as_behind(a, actor, |b| {
-            let now = b.dues(out_known, |k| held.contains(k), |x, to| self.opens_to(x, to));
-            let all = b.dues(out, |k| held.contains(k), |x, to| self.opens_to(x, to));
-            all.into_iter().map(|(l, why)| {
-                let at_once = now.get(&l).filter(|w| !matches!(w, SeedWhy::Absent(_)));
-                (l, SeedDue { why: at_once.copied().unwrap_or(why), after_pass: at_once.is_none() })
-            }).collect()
-        })
+        let out = |k: &ActorKeyId| made.get(k).is_some_and(|by| by.iter().all(|(c, l)| is_out(c, *l)));
+        self.as_behind(a, actor, |b| b.dues(out, |k| held.contains(k), |x, to| self.opens_to(x, to)))
     }
 
     /// The earlier read keys of `f` whose seeds stand on `a`.
@@ -411,11 +403,7 @@ impl State {
     /// Every key for read that `f` was ever given.
     pub(crate) fn keys_for_read(&self, f: &ActorId) -> BTreeSet<ActorKeyId> {
         let first = self.actor(f).map(|r| r.keys.at(Role::Read).id());
-        let later = self.successions(f).filter_map(|s| match &s.1.signed.body.gives {
-            Gives::Whole(k) => Some(k.at(Role::Read).id()),
-            Gives::Lower { write, read } => Some(read.as_ref().unwrap_or(write).id()),
-            Gives::Nothing => None,
-        });
+        let later = self.successions(f).filter_map(|s| if let osis_perm::Gives::Keys(k) = (&s.1.signed.body.gives).into() { Some(k.read) } else { None });
         first.into_iter().chain(later).collect()
     }
 
@@ -423,14 +411,6 @@ impl State {
     pub(crate) fn client_reads(&self, who: &ActorId, t: &Tid) -> bool {
         role_as(self, &self.behind([(*who, Role::Admin)]), t, Side::Own) >= Some(Role::Read)
     }
-}
-
-/// A level of an actor's keys that is due.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SeedDue {
-    why: SeedWhy,
-    /// Only once all is heard: what is on its way may mend it.
-    after_pass: bool,
 }
 
 /// Holds `secrets`, keys of `f` this node drew or opened.

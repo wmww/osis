@@ -942,3 +942,31 @@ fn what_a_succession_tells_goes_once_its_set_is_replaced() {
     }
     assert!(successions(&mut w, 2, "F") > lines.len() + 3);
 }
+
+// §7 Told: one behind F that has a succession and the new seeds, and not what the succession tells, does not take it to be by one who is
+// out: it makes no rival, though a pass has ended
+#[test]
+fn who_lacks_what_a_succession_tells_replaces_nothing() {
+    let mut w = World::new(4);
+    w.make(0, "A", "#0", &[1, 3]);
+    ["#1", "#3"].into_iter().for_each(|n| w.grants(0, "A", n, Admin));
+    w.actor(0, "F", "A");
+    w.make(2, "T", "#2", &[0, 1, 3]);
+    w.tell();
+    w.grants(2, "T", "F", Write);
+    w.tell();
+    w.revokes(0, "A", "#3").unwrap();
+    let a = w.is("A");
+    let s = w.successions(0, "F").remove(0);
+    take(&mut w.nodes[1], &Record::Succession(s));
+    let made = on(&mut w.nodes[0], &a);
+    w.hears(1, &made);
+    w.away = [0, 2, 3].into();
+    w.sync(1);
+    assert!(w.told_of(1, "F").is_empty());
+    assert_eq!(successions(&mut w, 1, "F"), 1);
+    w.away = [3].into();
+    w.writes(1, "T", "by the new keys").unwrap();
+    w.tell();
+    w.all_read("T", &[0, 1, 2], "by the new keys");
+}

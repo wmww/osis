@@ -406,11 +406,11 @@ impl Engine {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use osis_base::{Tid, Ts, Value, ValueMap};
+    use osis_base::{Ts, Value, ValueMap};
     use osis_crdt::{AnyView, DeltaBuilder, Fragment, Op, PathOp, PathSeg, Session, Source, Writer};
 
     fn src(n: u8) -> Source {
-        Source::session(Session { author: ActorId::from_bytes([n; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
+        Source::session(Session { author: osis_base::ActorId::from_bytes([n; 32]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
     }
 
     /// `n`'s delta of `op` at `path` over `st`, stamped `ts`.

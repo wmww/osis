@@ -11,7 +11,6 @@ use osis_engine::Mutation;
 use osis_crypto::{ActorSecret, SeededRng, Secret32, ActingKeys};
 use osis_engine::peer::{Package, Peer};
 use osis_engine::sync::Unit;
-use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -96,12 +95,7 @@ impl Forger {
 
     pub fn succession(&mut self, by: &ActingKeys, at: u64, gives: Gives) -> Arc<SignedSuccession> {
         let f = by.by().actor;
-        let id = |k: &Option<osis_base::ActorKey>| k.as_ref().map(osis_base::ActorKey::id);
-        let keys = match &gives {
-            Gives::Whole(k) => Some(osis_perm::Keys::of(k)),
-            Gives::Lower { write, read } => Some(osis_perm::Keys { admin: None, write: write.id(), read: id(read).unwrap_or(write.id()) }),
-            Gives::Nothing => None,
-        };
+        let keys = if let osis_perm::Gives::Keys(k) = (&gives).into() { Some(k) } else { None };
         let lower = keys.is_some_and(|k| k.admin.is_none());
         let has = |k: &osis_perm::Keys| if lower { Some(k.write) } else { k.admin }.is_some_and(|k| by.by().keys().contains(&k));
         let names: Vec<SuccessionId> = self.sets.get(&f).into_iter().flatten().filter(|x| has(&x.1)).map(|x| x.0).collect();
