@@ -6,16 +6,16 @@ use osis_base::{ActorId, CommitId, Role, SuccessionId};
 use osis_perm::{Commit, Content, DeltaClass, Gives, Grant, GrantWrite, Keys, InnerAuthor, Moves, Part, PartKind, Perm, Succession, Word, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 
-const ANN: u32 = 1;
-const F: u32 = 2;
-const ZED: u32 = 3;
-const BEN: u32 = 4;
-const T: u32 = 50;
-const A: u32 = 51;
+pub const ANN: u32 = 1;
+pub const F: u32 = 2;
+pub const ZED: u32 = 3;
+pub const BEN: u32 = 4;
+pub const T: u32 = 50;
+pub const A: u32 = 51;
 /// Zed's own.
-const B: u32 = 52;
+pub const B: u32 = 52;
 
-fn node() -> Perm {
+pub fn node() -> Perm {
     let actors: Vec<(ActorId, Option<Keys>)> = [ANN, F, ZED, BEN].iter().map(|&a| (act(a), Some(Keys::one(key(10 * a))))).collect();
     let records = [(tid(T), Some(act(ANN))), (tid(A), Some(act(ANN)))];
     let mut p = Perm::default();
@@ -24,26 +24,26 @@ fn node() -> Perm {
 }
 
 /// Commit `id` by `a` signed with `k`, dated `ts` and received at `at`.
-fn by(id: usize, a: u32, k: u32, ts: u64, at: u64) -> Commit {
+pub fn by(id: usize, a: u32, k: u32, ts: u64, at: u64) -> Commit {
     Commit { id: cid(id), ts: ms(ts), received: at, author: act(a), signed: vec![key(k)], word: None, parts: vec![] }
 }
-fn grant(c: Commit, on: u32, to: u32, role: Option<Role>, l: Option<&[usize]>) -> Commit {
+pub fn grant(c: Commit, on: u32, to: u32, role: Option<Role>, l: Option<&[usize]>) -> Commit {
     Commit { parts: vec![Part { on: tid(on), kind: PartKind::Grant(GrantWrite { actor: act(to), value: role.map(Grant::new), list: l.map(list) }) }], ..c }
 }
-fn text(c: Commit) -> Commit {
+pub fn text(c: Commit) -> Commit {
     Commit { parts: vec![Part { on: tid(T), kind: PartKind::Delta(delta(Role::Write, DeltaClass::Plain)) }], ..c }
 }
-fn purge(c: Commit) -> Commit {
+pub fn purge(c: Commit) -> Commit {
     Commit { parts: vec![Part { on: tid(T), kind: PartKind::Delta(delta(Role::Write, DeltaClass::Purge { destroy: false })) }], ..c }
 }
-fn word(c: Commit, names: &[usize], against: &[usize]) -> Commit {
+pub fn word(c: Commit, names: &[usize], against: &[usize]) -> Commit {
     Commit { word: Some(Word { on: tid(T), names: list(names), against: against.iter().map(|&s| cid(s)).collect() }), ..c }
 }
-fn next(id: usize, signed: &[u32], gives: u32, ts: u64, at: u64) -> Succession {
+pub fn next(id: usize, signed: &[u32], gives: u32, ts: u64, at: u64) -> Succession {
     Succession { id: sid(id), actor: act(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), names: vec![], puts_out: vec![], inner_author: None }
 }
 /// One batch. A succession that names no set replaces each that has a key it is signed with.
-fn give(p: &mut Perm, commits: &[Commit], successions: &[Succession]) {
+pub fn give(p: &mut Perm, commits: &[Commit], successions: &[Succession]) {
     let held: Vec<Succession> = (0..100).filter_map(|i| p.actors().succession(&sid(i))).chain(successions).cloned().collect();
     let successions: Vec<Succession> = successions.iter().map(|s| replacing(s, &held)).collect();
     let successions = &successions[..];
@@ -58,11 +58,11 @@ fn replacing(s: &Succession, held: &[Succession]) -> Succession {
     let named = s.names.iter().any(|n| *n == SuccessionId::first(&s.actor) || held.iter().any(|x| x.id == *n && (lower(s) || !lower(x))));
     Succession { names: if named { s.names.clone() } else { s.names.iter().copied().chain(of).collect() }, ..s.clone() }
 }
-fn reads(p: &Perm, id: usize) -> Option<Content> {
+pub fn reads(p: &Perm, id: usize) -> Option<Content> {
     p.content(&WriteId(cid(id), 0))
 }
 /// F and Zed have these roles on T.
-fn with(f: Role, zed: Role) -> Perm {
+pub fn with(f: Role, zed: Role) -> Perm {
     let mut p = node();
     give(&mut p, &[grant(by(1, ANN, 10, 1, 1), T, F, Some(f), None), grant(by(2, ANN, 10, 2, 2), T, ZED, Some(zed), None)], &[]);
     p
@@ -235,7 +235,7 @@ fn a_chain_of_both_kinds() {
 }
 
 /// What a vouch by `a` signed with `k` at `at` has to say: per what it is against, the commits.
-fn owed(p: &Perm, a: u32, k: u32, at: u64, of: &[usize], is_in: bool) -> BTreeMap<CommitId, BTreeSet<CommitId>> {
+pub fn owed(p: &Perm, a: u32, k: u32, at: u64, of: &[usize], is_in: bool) -> BTreeMap<CommitId, BTreeSet<CommitId>> {
     let mut out: BTreeMap<CommitId, BTreeSet<CommitId>> = BTreeMap::new();
     for w in p.owed(&by(90, a, k, at, at), &tid(T), &of.iter().map(|&c| cid(c)).collect(), &|_| is_in) {
         for s in w.against {
@@ -379,7 +379,7 @@ fn made_up(more: &[Commit]) -> Perm {
     give(&mut p, &[], &[next(10, &[20], 21, 10, 20)]);
     p
 }
-fn is_admin(p: &Perm, a: u32) -> bool {
+pub fn is_admin(p: &Perm, a: u32) -> bool {
     p.gives(&act(a), &tid(T), Role::Admin, None, osis_perm::Side::Own)
 }
 
