@@ -71,8 +71,9 @@ Not format constants. A value marked recommended is advice.
 - A **creation record** (spec/data-model.md §1) is the value `creation = struct { admin 0: actor, nonce 1: blob, expires 2: timestamp }`: the thing's mint admin (spec/permissions.md §1.3), 32 random bytes, and optionally its expiry (wall ms, at most 2^63 - 1, spec/history.md §11).
 - **tid** = first 24 bytes of BLAKE3(the record's canonical bytes).
 - `created.0` holds the record (spec/data-model.md §9). One that is no such record (a closed struct: no other field is parked) or does not hash to its tid is bad input.
-- **Record blob** (spec/sync-judgement.md §2 Records): a blob whose plaintext is `["record", creation]`, or for an actor `["actor", actor_record]`; durable, with no expiry. Anything else is bad input.
-  - Its blob key is `kdf("record", s, r)` and its prefix salt the first 16 bytes of `kdf("record salt", s, r)`: r the record's canonical bytes, s the roles secret (spec/crypto.md §3) of the key of the unit's thing that it is wrapped under, or `derive_key("osis v1 dedup", its own nonce)` where it goes in the clear.
+- **Record**: what proves itself. A thing's is its creation record, an actor's its own, and a succession and what it tells are each one (§4 Successions).
+- **Record blob** (spec/sync-judgement.md §2 Records): a blob whose plaintext is a record: `["record", creation]`, `["actor", actor_record]`, `["succession", Succession, [sig+]]` or `["told", succession ID, told]`; durable, with no expiry. Anything else is bad input.
+  - Its blob key is `kdf("record", s, r)` and its prefix salt the first 16 bytes of `kdf("record salt", s, r)`: r the plaintext, s the roles secret (spec/crypto.md §3) of the key of the unit's thing that it is wrapped under, or 32 zero bytes where it goes in the clear.
   - Where that blob is deleted under the unit, here or at a source, it is encrypted under a random key and salt instead.
 
 ## 4. Commits
@@ -128,7 +129,6 @@ Who wrote a commit, one step in at a time (spec/actors.md §6, spec/commits.md �
 ### Successions
 ```
 Succession          := [version, actor, [key_id+], [set+], gives, ts, Opt(hash)]
-SuccessionPlaintext := ["succession", Succession, [sig+], Opt(told)]
 Told                := [InnerAuthor, succession_told]
 ```
 - `version`: the format version. `actor`, `[key_id+]`: whose keys it replaces, and those that sign (§1 Signed).
@@ -139,8 +139,7 @@ Told                := [InnerAuthor, succession_told]
 - **`told`** is sealed (spec/crypto.md §4 Told): `nonce (16) || AEAD` of canonical `Told`, padded as an inner author's but to the least of 64 KiB, 256 KiB, 1 MiB and 4 MiB that holds it.
   - Its `InnerAuthor` signs, and is sealed further in, with D = BLAKE3(canonical `[Succession with [] for its hash, succession_told]`).
   - `succession_told = struct { seeds 0: seeds, commits 1: list<blob>, lacking 2: set<commit_id> }`: the new seeds as sealed on the thing behind the actor (§7), and its causes (spec/actors.md §7), each an `OpenedCommit`. A cause that would not fit beside the rest, or with a header list that goes by link, is left out, and `lacking` names it. Seals that do not fit even so go in `seeds.0` alone.
-- A succession stands without `told`. A blob whose `told` has another hash than its body holds, or that lacks a signature, is bad input.
-- Its blob is durable, with no expiry.
+- Both go in blobs of their own (§3 Record blob), and a succession stands without its `told`. One that lacks a signature is bad input, and so is a `told` of another hash than its succession holds.
 
 ### Commit blobs
 A commit blob's plaintext is `CommitBlobPlaintext`: the header, its signatures and inner author, and the commit's deltas that end at one time (spec/sync-judgement.md §1 Bodies). Its class and expiry: §5.
@@ -266,8 +265,8 @@ Pull      [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, epheme
 Stream    [43, 0, [[unit, event]*], Opt(cursor), report, seq]
 Applied   [44, 0, cursor]
 Units     [52, 0, kind, n, round, [named*], more, Opt(at)]
-Ended     [53, 0, address, [CommitBlobPlaintext+], [creation*], [entry*], [[uint, bytes]*]]
-Show      [54, 0, address, [CommitBlobPlaintext+], [creation*], [entry*], [[uint, bytes]*]]
+Ended     [53, 0, address, [CommitBlobPlaintext*], [record*], [[uint, bytes]*]]
+Show      [54, 0, address, [CommitBlobPlaintext*], [record*], [[uint, bytes]*]]
 Want      [47, id, max_reply, [[unit, [[commit_id, Opt(T)]+]]+]] -> Wanted [48, id, [[commit_id, Opt([blob, wrap, Opt(stamp)])]*]]
 
 proof  := [actor, [key_id+], [sig+]]
@@ -297,7 +296,7 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` i
   - 6: the sender began holding the unit; only in a message with a cursor.
 - **Fetch** (spec/sync-streams.md §4 Bodies): blob IDs by unit, each at most once in a Fetch, as the reply's items name blob IDs alone. **FetchReply**: its items in request order (spec/sync-streams.md §1 Reply bound), each the entry or none (an ID not held, or of a unit not shared there).
 - **Want** (spec/sync-streams.md §4 Want): bodies (spec/sync-judgement.md §1), each its commit's ID and its expiry, by unit, each at most once per unit. **Wanted**: one item per body asked, in request order (spec/sync-streams.md §1 Reply bound), each the commit ID and its entry under the item's unit, or none; the blob ID is the blob's (§5).
-- **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing; role commits of it as certificate copies (spec/sync-judgement.md §2), each after those it names that go with it, in one message or several; the creation records they need, ascending by tid, distinct; the plaintexts of the entries of key units they need (`["actor", ..]`, `["succession", ..]`), an actor's record before its successions, each of these after those it names; and the blobs those commits link (spec/sync-judgement.md §2 Linked blobs), each in the message of its commit, with that commit's index in the message and after the blob that links it. A receiver takes a blob only where the commit waits for it. A commit whose blobs do not fit one message goes without them.
+- **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, or of the actor whose key unit alone is shown; role commits of the thing as certificate copies (spec/sync-judgement.md §2), each after those it names that go with it, in one message or several; the records needed (§3), each its record blob's plaintext as a byte string, an actor's before its successions, each of these after those it names; and the blobs those commits link (spec/sync-judgement.md §2 Linked blobs), each in the message of its commit, with that commit's index in the message and after the blob that links it. A receiver takes a blob only where the commit waits for it. A commit whose blobs do not fit one message goes without them. One that shows neither a commit nor a record is malformed.
 - **Delete** (spec/sync-store.md §6): `salt` 16 bytes. Status gives one code per item in order.
 - **Per-message caps**: Seek `MAX_SEEK_TAGS` tags; Resume `MAX_RESUME_TAGS` items; Units 4096 units; Fetch and Want `MAX_FETCH_IDS` items in all; Delete 1024 items.
 - **Status codes**:

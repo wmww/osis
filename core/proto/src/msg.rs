@@ -497,8 +497,8 @@ impl Msg {
                 vec![k, id, Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more), Value::opt(at.as_ref().map(RecordAt::value))]
             }
             M::Ended { address, shown } | M::Show { address, shown } => {
-                let [commits, records, actors, pieces] = shown.to_values();
-                vec![k, id, Value::bytes(address), commits, records, actors, pieces]
+                let [commits, records, pieces] = shown.to_values();
+                vec![k, id, Value::bytes(address), commits, records, pieces]
             }
         };
         Value::List(items)
@@ -663,13 +663,13 @@ fn cursorless_only(e: &Event) -> bool {
     matches!(e, Event::Full(_) | Event::Refused(..))
 }
 
-/// `address, [copy+], [creation*], [entry*], [piece*]`.
+/// `address, [copy*], [record*], [piece*]`, one copy or record at least.
 fn shown(f: &mut Fields) -> Result<([u8; 32], Certificates), Error> {
     let address = f.fixed()?;
-    let (commits, records, actors, pieces) = (f.next()?, f.next()?, f.next()?, f.next()?);
-    let shown = Certificates::from_values(&commits, &records, &actors, &pieces)?;
-    if shown.commits.is_empty() {
-        return Err(Error::Malformed("no commit shown"));
+    let (commits, records, pieces) = (f.next()?, f.next()?, f.next()?);
+    let shown = Certificates::from_values(&commits, &records, &pieces)?;
+    if shown.is_empty() {
+        return Err(Error::Malformed("nothing shown"));
     }
     Ok((address, shown))
 }

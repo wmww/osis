@@ -8,6 +8,7 @@ use crate::msg::*;
 use crate::Proof;
 use osis_base::{ActorId, BlobId, CreationRecord, Tid, Value};
 use osis_blob::Prefix;
+use osis_commit::Record;
 use osis_crypto::{ActorSecret, SeededRng, Secret32, ActingKeys};
 
 /// The listener's transport key and the Hello challenge the examples' proofs are over.
@@ -63,7 +64,7 @@ fn sealed(b: u8) -> Wrap {
 
 /// A certificate copy in shape alone, with a creation record.
 fn certificates() -> Certificates {
-    Certificates { commits: vec![Value::List(vec![Value::List(vec![]), Value::Int(1), Value::List(vec![])])], records: vec![CreationRecord::new(ActorId::from_bytes([0x0e; 32]), [0x0f; 32])], actors: vec![Value::List(vec![Value::Str("actor".into())])], pieces: vec![(0, vec![0x0d; 40])] }
+    Certificates { commits: vec![Value::List(vec![Value::List(vec![]), Value::Int(1), Value::List(vec![])])], records: vec![Record::Thing(CreationRecord::new(ActorId::from_bytes([0x0e; 32]), [0x0f; 32])), Record::Told(osis_base::SuccessionId([0x10; 32]), vec![0x11; 40].into())], pieces: vec![(0, vec![0x0d; 40])] }
 }
 
 fn cursor(b: u8) -> Cursor {

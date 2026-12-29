@@ -2,10 +2,10 @@
 //! `Msg::decode` on the examples mutated (values replaced, items dropped, duplicated, wrapped,
 //! bytes flipped or cut). Property: the two accept the same bodies, and whatever is accepted
 //! re-encodes to its bytes (spec/wire.md §1, §12). Embedded structures of other subsystems
-//! (creation records, `seal` values, AKs, value depth) are read by their own crates' rules.
+//! (records, `seal` values, AKs, value depth) are read by their own crates' rules.
 
 use osis_base::format::{MAX_BLOB, MAX_MESSAGE, MAX_VALUE_DEPTH};
-use osis_base::{CreationRecord, Limits, Value, cbor};
+use osis_base::{Limits, Value, cbor};
 use osis_proto::Msg;
 use osis_proto::examples::messages;
 
@@ -162,15 +162,6 @@ fn events(v: &Value, cursorless: bool) -> R {
         unit(&a[0])?;
         event(&a[1], cursorless)
     })
-}
-
-fn records(v: &Value) -> R {
-    let a = arr(v)?;
-    let mut tids = Vec::new();
-    for r in a {
-        tids.push(CreationRecord::from_value(r).ok_or("record")?.tid());
-    }
-    ok(tids.windows(2).all(|w| w[0] < w[1]), "records order")
 }
 
 /// `None` when the kind is unknown (answered 11): a separate outcome from malformed.
@@ -334,10 +325,11 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 ok(seen.len() <= 1024, "want ids")
             })
         }),
-        // Ended, Show: an address, a commit or more, records, entries of key units, pieces of those commits
-        53 | 54 => n(5).and_then(|_| b(&a[0], 32)).and_then(|_| list(&a[1], 1, usize::MAX, |c| arr(c).map(|_| ()))).and_then(|_| records(&a[2])).and_then(|_| list(&a[3], 0, usize::MAX, |c| arr(c).map(|_| ()))).and_then(|_| {
+        // Ended, Show: an address, commits and records, one of either or more, pieces of those commits
+        53 | 54 => n(4).and_then(|_| b(&a[0], 32)).and_then(|_| list(&a[1], 0, usize::MAX, |c| arr(c).map(|_| ()))).and_then(|_| list(&a[2], 0, usize::MAX, |r| ok(r.as_bytes().is_some_and(|r| osis_commit::Record::decode(r).is_ok()), "record"))).and_then(|_| {
+            ok(!arr(&a[1])?.is_empty() || !arr(&a[2])?.is_empty(), "nothing shown")?;
             let commits = arr(&a[1])?.len() as u64;
-            list(&a[4], 0, usize::MAX, |p| {
+            list(&a[3], 0, usize::MAX, |p| {
                 let p = tuple(p, 2)?;
                 ok(p[0].as_uint().is_some_and(|n| n < commits) && p[1].as_bytes().is_some(), "piece")
             })

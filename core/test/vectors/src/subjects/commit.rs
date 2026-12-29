@@ -328,15 +328,17 @@ pub fn successions() -> VecFile {
     let mut cases = Vec::new();
     for (name, gives, tell) in [("whole", whole, Some(tell)), ("lower", Gives::Lower { write: key(0x41), read: None }, None), ("closing", Gives::Nothing, None)] {
         let mut rng = osis_crypto::SeededRng::from_seed([0x43; 32]);
-        let s = SignedSuccession::make(&by, [SuccessionId::first(&AUTHOR)], gives, ts(1_700_000_006_000), tell, &mut rng).unwrap();
-        let blob = s.encode_blob();
-        assert_eq!(SignedSuccession::decode_blob(&blob).as_ref(), Ok(&s));
+        let (s, sealed) = SignedSuccession::make(&by, [SuccessionId::first(&AUTHOR)], gives, ts(1_700_000_006_000), tell, &mut rng).unwrap();
+        let record = osis_commit::Record::Succession(std::sync::Arc::new(s.clone()));
+        let blob = record.encode();
+        assert_eq!(osis_commit::Record::decode(&blob), Ok(record));
         s.verify(&[key(0x35)]).unwrap();
         let r = case(name, SPEC).with("seed", hex(s32(0x35).expose())).with("body", hex(&s.body.encode())).with("succession-id", hex(&s.body.id().0)).with("blob", hex(&blob));
-        cases.push(match s.open_told(&read).unwrap() {
-            Some(t) => {
+        cases.push(match sealed {
+            Some(b) => {
+                let t = s.open_told(&b, &read).unwrap().unwrap();
                 t.inner_author.verify(&t.digest, &[key(0x3b)]).unwrap();
-                r.with("told-read-key", hex(read.secret().expose())).with("inner-digest", hex(&t.digest)).with("inner-seed", hex(s32(0x3b).expose()))
+                r.with("told", hex(&osis_commit::Record::Told(s.id(), b).encode())).with("told-read-key", hex(read.secret().expose())).with("inner-digest", hex(&t.digest)).with("inner-seed", hex(s32(0x3b).expose()))
             }
             None => r,
         });

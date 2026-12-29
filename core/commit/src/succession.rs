@@ -7,14 +7,12 @@ use crate::header::{LIMITS, read_by};
 use crate::inner_author::{Behind, InnerAuthor, step};
 use osis_base::cbor::{Item, put_array, put_bytes, put_uint};
 use osis_base::format::FORMAT_VERSION;
-use osis_base::{ActorId, ActorKey, Gives, SignedBy, SuccessionId, Ts, Value, encode};
+use osis_base::{ActorId, ActorKey, Gives, SignedBy, SuccessionId, Ts, encode};
 use osis_crypto::{ActingKeys, CryptoRng, Domain, ReadKey, Signatures};
 use osis_schema::Codec;
 use osis_schema::core_types::SuccessionTold;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-
-const TAG: &str = "succession";
 
 /// What an actor signs to replace keys of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +23,7 @@ pub struct Succession {
     pub names: Vec<SuccessionId>,
     pub gives: Gives,
     pub ts: Ts,
-    /// The hash of `SignedSuccession::told`; none where its writer tells nothing.
+    /// The hash of what it tells, sealed; none where its writer tells nothing.
     pub told: Option<[u8; 32]>,
 }
 
@@ -69,16 +67,14 @@ impl Succession {
     }
 }
 
-/// A succession with its signatures, and what goes beside it.
+/// A succession with its signatures. What it tells those behind the actor goes beside it (`Record::Told`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignedSuccession {
     pub body: Succession,
     pub signatures: Signatures,
-    /// What those behind the actor alone open; left out where it is not held.
-    pub told: Option<Arc<[u8]>>,
 }
 
-/// `SignedSuccession::told` opened. Who signed is not checked yet (`InnerAuthor::verify`).
+/// What a succession tells, opened. Who signed is not checked yet (`InnerAuthor::verify`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedTold {
     pub inner_author: InnerAuthor,
@@ -108,8 +104,8 @@ fn digest(body: &Succession, told: &[u8]) -> [u8; 32] {
 }
 
 impl SignedSuccession {
-    /// Signs a succession of `by`'s actor. `TooLarge` where it tells more than fits (`osis_crypto::told_len`).
-    pub fn make(by: &ActingKeys, names: impl IntoIterator<Item = SuccessionId>, gives: Gives, ts: Ts, tell: Option<Tell>, rng: &mut dyn CryptoRng) -> Result<SignedSuccession, Error> {
+    /// Signs a succession of `by`'s actor, with what it tells, sealed. `TooLarge` where it tells more than fits (`osis_crypto::told_len`).
+    pub fn make(by: &ActingKeys, names: impl IntoIterator<Item = SuccessionId>, gives: Gives, ts: Ts, tell: Option<Tell>, rng: &mut dyn CryptoRng) -> Result<(SignedSuccession, Option<Arc<[u8]>>), Error> {
         let names: Vec<SuccessionId> = names.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
         let mut body = Succession { by: by.by().clone(), names, gives, ts, told: None };
         let mut told: Option<Arc<[u8]>> = None;
@@ -125,9 +121,12 @@ impl SignedSuccession {
         let signatures = by.sign(Domain::Succession, &body.id().0, rng)?;
         // (a faulty signature never leaves its writer, as a commit's)
         osis_base::costs::paused(|| by.verify(Domain::Succession, &body.id().0, &signatures)).map_err(|_| Error::Build("a succession's signature that does not verify"))?;
-        Ok(SignedSuccession { body, signatures, told })
+        Ok((SignedSuccession { body, signatures }, told))
     }
 
+    pub fn id(&self) -> SuccessionId {
+        self.body.id()
+    }
     pub fn actor(&self) -> ActorId {
         self.body.by.actor
     }
@@ -137,9 +136,13 @@ impl SignedSuccession {
         self.signatures.verify(Domain::Succession, &self.body.id().0, &self.body.by, keys).map_err(|_| Error::BadSignature)
     }
 
-    /// Opens what it tells. `None`: it is not here, or `key` is not the one it is under. An error: no such thing, whatever opens it.
-    pub fn open_told(&self, key: &ReadKey) -> Result<Option<OpenedTold>, Error> {
-        let Some(sealed) = &self.told else { return Ok(None) };
+    /// Whether `sealed` is what it tells.
+    pub fn tells(&self, sealed: &[u8]) -> bool {
+        self.body.told == Some(osis_base::hash::hash(sealed))
+    }
+
+    /// Opens `sealed`, what it tells. `None`: `key` is not the one it is under. An error: no such thing, whatever opens it.
+    pub fn open_told(&self, sealed: &[u8], key: &ReadKey) -> Result<Option<OpenedTold>, Error> {
         let pt = match osis_crypto::open_told(&self.actor(), key.secret(), sealed) {
             Ok(pt) => pt,
             Err(osis_crypto::Error::Decrypt) => return Ok(None),
@@ -151,30 +154,10 @@ impl SignedSuccession {
         Ok(Some(OpenedTold { inner_author, digest: digest(&self.body, &encode(&told.to_value())), told }))
     }
 
-    /// The plaintext of its blob: `["succession", body, [sig+], Opt(told)]`.
-    pub fn encode_blob(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        put_array(&mut out, 4);
-        out.extend(encode(&Value::Str(TAG.into())));
-        out.extend(self.body.encode());
-        out.extend(encode(&self.signatures.to_value()));
-        put_array(&mut out, usize::from(self.told.is_some()));
-        self.told.iter().for_each(|t| put_bytes(&mut out, t));
-        out
-    }
-
-    /// Reads that plaintext. Bad input among others: a signature short, or a `told` whose hash the body does not hold.
-    pub fn decode_blob(plain: &[u8]) -> Result<SignedSuccession, Error> {
-        let Some([tag, body, sigs, told]) = item::list(Item::parse(plain, &LIMITS)?)?.tuple() else { return Err(Error::Malformed("succession blob arity")) };
-        if tag.as_str() != Some(TAG) {
-            return Err(Error::Malformed("succession blob tag"));
-        }
+    /// From its body and signatures as they stand in its record. Bad input among others: a signature short.
+    pub(crate) fn read(body: Item, sigs: Item) -> Result<SignedSuccession, Error> {
         let body = Succession::read(body)?;
         let signatures = Signatures::from_value(&sigs.to_value()?).filter(|s| s.iter().len() == body.by.keys().len()).ok_or(Error::Malformed("the signatures of a succession"))?;
-        let told: Option<Arc<[u8]>> = item::opt(told)?.map(|t| t.as_bytes().map(Arc::from).ok_or(Error::Malformed("what a succession tells"))).transpose()?;
-        if told.as_ref().is_some_and(|t| Some(osis_base::hash::hash(t)) != body.told) {
-            return Err(Error::Malformed("told other than the succession says"));
-        }
-        Ok(SignedSuccession { body, signatures, told })
+        Ok(SignedSuccession { body, signatures })
     }
 }
