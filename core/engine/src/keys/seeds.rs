@@ -603,7 +603,7 @@ pub(crate) fn open_inner_author(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
     Ok(any)
 }
 
-/// What held succession `c` of `f` tells this node (spec/actors.md §7 With the succession), where it is behind `f`: the thing it is
+/// What held succession `c` of `f` tells this node (spec/actors.md §7 Told), where it is behind `f`: the thing it is
 /// told of, and the part. Its seeds count as if on that thing, and its commits are to be received as if they came on it.
 pub(crate) fn told(st: &State, f: &Tid, sealed: &[u8]) -> Option<(Tid, SuccessionTold)> {
     st.things_of(f).into_iter().find_map(|a| {

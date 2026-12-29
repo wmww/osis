@@ -11,10 +11,11 @@
 
 ## 1. Things and tids
 - A **thing** holds aspects and nothing else.
-- Its **creation record** names its mint admin, an actor (spec/permissions.md §1.3), or for an actor holds its first keys (spec/actors.md §1) and, where it is the actor of a thing, what commits it to that (spec/crypto.md §3 Actor of); and a nonce, and for a thing that is no actor optionally an `expires` (spec/history.md §11). Layout: spec/wire.md §3. It never changes: a thing's admins change by grants, the keys of a thing's actor by successions.
+- Its **creation record** names its mint admin, an actor (spec/permissions.md §1.3), and holds a nonce and optionally an `expires` (spec/history.md §11). Layout: spec/wire.md §3. It never changes: a thing's admins change by grants.
 - Its **tid** is the first 192 bits of BLAKE3 over the record's canonical encoding. Text form: 32 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
 - A node checks a record by hashing it. One that hashes to a tid whose different record the node holds is bad input: the held one stays.
 - A tid is never a value: a value names a thing only by a reference (§8), whose target may not exist.
+- An actor is no thing (spec/actors.md §1). A value names one by its ID, an `actor` (§3), which is no reference.
 
 ## 2. Aspects
 - An aspect is identified by (tid, AK). An **AK** (aspect key) is text of at most `MAX_AK_BYTES` (spec/wire.md §2), of the grammar
@@ -49,6 +50,7 @@
   - `option<T>` = `enum { none 0, some 1 (T) }`, default `none`.
   - `markdown` = `text`, content not guaranteed valid.
   - `timestamp` = `int`, milliseconds since the Unix epoch, UTC. `duration` = `int`, milliseconds.
+  - `actor` = `blob`, the 32 bytes of an actor's ID.
   - `date` = `int`, days since 1970-01-01 in the proleptic Gregorian calendar, no zone.
   - `localtime` = `int`, milliseconds since 1970-01-01T00:00 of an unnamed zone, no leap seconds. With an IANA zone name it resolves to an instant at read time under the reader's zone rules: a wall time inside a gap forward by the gap, one inside an overlap to the earlier instant.
 
@@ -109,33 +111,32 @@ A value too large to sit in a delta is a tree of blobs, and a link stands in its
 - A **reference** (ref) is a strong or a weak inside a value. A **strong** makes its target part of the closure of the thing holding it (spec/sync-set.md §2); a **weak** only points. A strong and a weak to one tid are different values.
 - A reference grants nothing (spec/permissions.md §1): whoever may write a value may put any tid in it.
 - **What counts**: a thing's references are those in the current value of each of its aspects as an untyped read returns it, by the kind written, whether or not a schema types them, and at any depth: map keys, set elements, an unknown tag's content, a chunked value once its chunks are held.
-  - `roles.0` counts as its grants (§9), an ephemeral aspect while the node holds its value.
+  - An ephemeral aspect counts while the node holds its value.
   - A gone write (spec/crdt.md §4.7) never counts.
 - **Held history** counts too on a thing whose current setting has `history_holds_targets` (spec/history.md §3): each reference in a held valid body, live or replaced, a snapshot's and a fire's included, of a durable aspect the setting governs, while the node holds that body.
 - **Backlinks** of a thing are the references to it in the current values and held fires of the things the node holds and may read, each with its kind, thing and AK. Held history adds none.
 - `holds.0` (`set<ref>`) is a plain container of references. A **tag** is a thing with `holds.0` and `tag.0`: it tags what its `holds.0` references, and `tag.0` marks it as one users see.
 
 ## 9. Core schema
-`schema/core.osis` (normative, in the DSL of notes/data-model.md) gives the core aspects' exact types and default purge-by; `creation`, `key_set`, `actor_key`, `signing_key`, `kem_key` and `sealed` are laid out in spec/wire.md §3. It evolves under spec/versioning.md.
+`schema/core.osis` (normative, in the DSL of notes/data-model.md) gives the core aspects' exact types and default purge-by; `creation` and `sealed` are laid out in spec/wire.md §3. It evolves under spec/versioning.md.
 
 - Core aspects are durable, and `notification~0` is the one signal among them.
-- A core aspect names a thing by a weak, but `holds.0` holds refs. The zero tid in `roles.0` names the public (spec/permissions.md §1).
-- **Role aspects** are `roles.0`, `keys.0`, `secrets.0`, `actor.0`, `seeds.0`, `succession.0` and `vouches.0`: their writes go in role commits (spec/commits.md §2). They and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
-- A grant in `roles.0` is keyed by its actor, a weak. It holds the role, the may-grant flag (`may_grant`) and optionally `floor` (spec/permissions.md §2).
+- A core aspect names a thing by a weak, but `holds.0` holds refs.
+- **Role aspects** are `roles.0`, `keys.0`, `secrets.0`, `actor.0`, `seeds.0` and `vouches.0`: their writes go in role commits (spec/commits.md §2). They and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
+- A grant in `roles.0` is keyed by its actor. It holds the role, the may-grant flag (`may_grant`) and optionally `floor` (spec/permissions.md §2).
 
 | aspect | owner |
 |---|---|
-| `created.0` | the creation record, §1; exactly one of its fields 0 and 1 is set, and a key set's `write` and `read` may be left out (spec/wire.md §3), which no missing-field rule touches (spec/versioning.md §5) |
+| `created.0` | the creation record, §1 |
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
 | `roles.0` | reads as what the role timeline gives in the end (spec/permissions.md §1, §2, spec/validity.md §1.6), not as the join of its deltas |
 | `vouches.0` | the time a vouch is written, which is all it says: its header says the rest (spec/actors.md §5) |
 | `keys.0`, `secrets.0` | spec/keys.md §1, §3, §7, layouts spec/wire.md §7; only added to, and read per delta, never as state |
 | `actor.0`, `seeds.0` | the actors of the thing and the seeds of their keys, hidden from who does not read it (spec/actors.md §7), layouts and the role each needs spec/wire.md §7; only added to, and read per delta, never as state |
-| `succession.0` | on an actor: new keys in place of earlier ones (spec/actors.md §2), layout spec/wire.md §7; read per delta, never as state |
 | `dial.0` | dial entries by node name, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
 | `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |
-| `clients^.0` | on the node root: the clients it serves, by client thing, each an actor acting by its roles (spec/sync-transport.md §6) |
+| `clients^.0` | on the node root: the clients it serves, by the actor each is (spec/sync-transport.md §6) |
 | `caps^.0` | on the thing `settings^.0` names: local policy limiting what peers make a node store unread (spec/sync-store.md §5) |
 | `notification~0` | on the node root: what the node reports to its user, fired by the node alone (spec/sync-set.md §1 Notifications) |
 | `retention^.0` | the thing's setting (spec/history.md §3), with ordinary retention |

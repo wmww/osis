@@ -227,7 +227,7 @@ fn one_behind_an_actor_that_may_grant_lets_nobody_in_once_revoked() {
     println!("forks held {:?}, shown {:?}", [0, 2, 4].map(|i| forks(&w, i)), [0, 2, 4].map(|i| w.nodes[i].engine.forks(9).0));
 }
 
-// spec/actors.md §7, With the succession: one revoked sees who was left by the succession that its revoke made due, and by none after it
+// spec/actors.md §7 Told: one revoked sees who was left by the succession that its revoke made due, and by none after it
 #[test]
 fn one_revoked_opens_what_one_succession_tells_and_no_later_one() {
     for (reads, writes) in [(false, false), (true, false), (true, true)] {

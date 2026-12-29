@@ -15,9 +15,9 @@ Which grants count, and since when, is spec/validity.md's. This section says wha
 
 ### 1.1 Who is granted a role
 - An **actor** (spec/actors.md §1).
-- **The public**: every party, named by the **zero tid**, 24 zero bytes, which no creation record hashes to. Nothing signs as it.
+- **The public**: every party, named by an ID of 32 zero bytes, which no record hashes to. Nothing signs as it.
 - No other thing is granted one: a grant meant for those with a role on a thing names the thing's actor (spec/actors.md §7).
-- A **node** acts as its node root, an actor of which it holds the keys (spec/sync-set.md §1), as that of each link it is redeeming (spec/links.md §2), and as each actor of a thing on which one it acts as has a role, at the lesser of that role and the level of the keys it opens.
+- A **node** acts as its own actor, of which it holds the keys (spec/sync-set.md §1), as that of each link it is redeeming (spec/links.md §2), and as each actor of a thing on which one it acts as has a role, at the lesser of that role and the level of the keys it opens.
 
 ### 1.2 Roles
 - sync < read < write < admin. Each gives what the ones below it give.
@@ -26,7 +26,7 @@ Which grants count, and since when, is spec/validity.md's. This section says wha
   - **Write**: writing its content, ephemeral writes included, rotating its key, and stamping and deleting at its blind stores (spec/sync-store.md §4).
   - **Admin**: changing its grants, purging (spec/history.md §2), and writing admin-only (`^`) aspects (spec/data-model.md §2).
 - **Grant**: a record (actor, target, value) that gives the actor a role on the target. It is stored on the target, in `roles.0`, keyed by the actor (spec/data-model.md §9). What a thing's grants give is read from the **role timeline** (spec/validity.md §1.6), never from the merged state of `roles.0`.
-- An actor's role on a thing is what its grant there gives. An actor has admin on itself, and nobody else has a role on it.
+- An actor's role on a thing is what its grant there gives.
 
 ### 1.3 Mint admin
 - **Mint admin**: the actor that a thing's creation record names, fixed by the tid (spec/wire.md §3). The thing is **minted with** it.

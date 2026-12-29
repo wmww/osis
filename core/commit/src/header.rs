@@ -78,7 +78,7 @@ impl Form {
     pub fn own_source(&self, author: ActorId, commit: CommitId) -> osis_crdt::Source {
         match self {
             Form::Commit => osis_crdt::Source::commit(commit),
-            Form::Session(nonce) => osis_crdt::Source::session(osis_crdt::Session { author: author, nonce: *nonce }),
+            Form::Session(nonce) => osis_crdt::Source::session(osis_crdt::Session { author, nonce: *nonce }),
         }
     }
 

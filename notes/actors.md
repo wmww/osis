@@ -1,6 +1,8 @@
 # Actors
 > Summary: Why an actor is an identity that acts by keys and shows nothing else, and a thing says who may act as its own: whose commit it is and what its author may do as two questions, seeds, words, replacing keys, who is behind an actor, what is lost by it, what was turned down.
 
+An actor is no thing: a thing holds data and grants, an actor holds keys. So there is one kind of thing, and what sets actors apart is said once, by their two kinds (spec/actors.md §1).
+
 Rules: spec/actors.md. What was modelled and what cannot be had: notes/studies/actor-keys.md. Code: osis-perm (notes/perm.md), osis-keys, the engine's `keys/` (notes/engine-roles.md).
 
 **Principle: a thing has grants, an actor has keys.** A grant on a thing names an actor. Who may act as that actor is said on the thing behind it, and seen by those with a role there.
@@ -8,16 +10,16 @@ Rules: spec/actors.md. What was modelled and what cannot be had: notes/studies/a
 ## Why
 - **Nobody outside sees who is behind an actor.** A thing's tid does not lead to its actor's, nor the other way, but for those who read the thing. Outsiders need only the actor's keys to judge what it signs, so its key unit is all they get.
 - **Whose commit it is, and what its author may do, are judged apart.** The first goes by keys, the second by the grants on the thing written, among the actors named there. So replacing keys takes no list and changes no role, and a revoke of an actor on a thing takes a list as ever.
-- **A person's account** is a thing whose nodes' roots have roles on it (notes/accounts.md). Others see its actor.
+- **A person's account** is a thing on which its nodes have roles (notes/accounts.md). Others see its actor.
 - **A level for each key.** What a writer behind an actor signs counts for no more than write, whatever the actor has.
 
 ## Seeds
 Each key of a thing's actor has its seed on the thing, sealed to the actors with the role of its level there. Whoever opens one checks it against the actor's key unit, so a false one does nothing. The seeds of earlier read keys stand under the thing's read key and go with its history.
-- **A succession carries the new seeds**, sealed for those behind the actor. Else a succession seen by an outsider alone, its author then lost, would leave keys that nobody opens.
+- **A succession tells the new seeds** to those behind the actor, in a part of its own that outsiders hold with it while the set it gave is current. Else a succession seen by an outsider alone, its author then lost, would leave keys that nobody opens. Holding it for good would cost each outsider 64 KiB or more for every succession ever.
 - **Two things with roles on each other**: a seed is held back from an actor whose keys lead back to the replaced ones, so that each thing's keys are replaced once and it comes to rest.
 
-## Nothing behind it
-A node root and a link's key keep their first keys, and their record says so by having no `of`.
+## Fixed actors
+A node's own actor and a link's keep their first keys, and their record says so by having no `of`.
 - **Why**: nobody honest replaces them, and whoever holds a link's text could, dated back, and so throw out everybody who joined by it. What it still can do: issues/what-a-links-text-still-takes.md.
 - **The price**: whoever sees such an actor sees that it is a bare node or a link. Random bytes in place of `of` would hide that, and then nobody could refuse the succession.
 

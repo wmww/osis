@@ -53,7 +53,7 @@ A giving below admin is a **may-grant grant** where it does not stand as an admi
   - an earlier taking on the grant whose own value is less than the need;
   - a later lowering on the grant that leaves less than the need, unless a word for the act against it stands (§1.7);
   - for a self-revoke, every later lowering on the grant, whatever it leaves, unless such a word stands.
-- A part that could not have applied (§1.9) is read as not held. So is every grant write on an actor (spec/actors.md §1), one of a thing to itself, and each of a commit that writes one grant twice.
+- A part that could not have applied (§1.9) is read as not held. So is each of a commit that writes one grant twice.
 
 ### 1.5 Loops
 Acts are **settled** by their reasons, in any order:

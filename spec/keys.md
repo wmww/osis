@@ -42,7 +42,6 @@ A thing that its mint admin alone reads needs no seals: its key follows the acto
   - F's record grant stands below read;
   - D has a key record.
 - While D is derived it has one current key per current key of F for read, derived from that key's seed, the **base**, and D's tid (spec/crypto.md §3). It has no record, and no rotation of its own.
-- **An actor's own content**, which nobody else has a role on, is under keys derived so from its own keys for read, for good.
 - **Freezing**: a grant of read or above on a derived D records D's newest current derived key, in the grant's commit: its record, naming the base; a seal to the grantee and one to F, sealed to the base; and a history entry (§7). From then on that key is a key of D as any other. A grant without history (§8) freezes too, with no seal to its grantee, and rotates D in the same commit.
 
 ## 3. Seals

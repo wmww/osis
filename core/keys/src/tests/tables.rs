@@ -493,7 +493,7 @@ fn a_seal_of_a_seed_needs_its_level() {
     let set = LevelKeys { admin: public(1), write: Some(public(2)), read: Some(public(3)) };
     let actors = Actors::from([(act(1), std::sync::Arc::new(actor_view(&set, &[], |_| true)))]);
     let seal = || SeedSeal { keys: aids(&[5]), sealed: osis_base::Value::Bytes(Vec::new()) };
-    let seeds = Seeds { seals: [1, 2, 3, 9].map(|k| (SeedId { of: act(1).into(), key: aid(k), to: act(5).into() }, seal())).into(), ..Seeds::default() };
+    let seeds = Seeds { seals: [1, 2, 3, 9].map(|k| (SeedId { of: act(1), key: aid(k), to: act(5) }, seal())).into(), ..Seeds::default() };
     for (role, keys) in [(Role::Admin, &[1, 2, 3][..]), (Role::Write, &[2, 3]), (Role::Read, &[3]), (Role::Sync, &[])] {
         let mut held = SeedSeals::new();
         crate::take_seeds(&mut held, &seeds, &actors, role);
@@ -505,7 +505,7 @@ fn a_seal_of_a_seed_needs_its_level() {
 #[test]
 fn a_thing_names_no_actor_of_another() {
     let of = osis_crypto::actor_of(&tid(1), &[7; 32]);
-    let named = |thing, opener| crate::actors_named(&thing, &[(act(5).into(), opener)].into(), |f| (*f == act(5)).then_some(&of));
+    let named = |thing, opener| crate::actors_named(&thing, &[(act(5), opener)].into(), |f| (*f == act(5)).then_some(&of));
     assert_eq!(named(tid(1), [7; 32]), [act(5)].into());
     assert!(named(tid(2), [7; 32]).is_empty() && named(tid(1), [8; 32]).is_empty());
 }

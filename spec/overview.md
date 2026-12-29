@@ -64,7 +64,7 @@ An index: a few words for each term used outside the file that defines it, and w
 
 ### Data and merging
 - **AK**: an aspect's key; its **markers** say whether it is admin-only (`^`), ephemeral (`+`), a signal (`~`) (spec/data-model.md §2).
-- **Creation record**: what a tid hashes: a thing's mint admin and a nonce, or an actor's first key set (spec/data-model.md §1).
+- **Creation record**: what a tid hashes: a thing's mint admin and a nonce (spec/data-model.md §1).
 - **Dead** write: one superseded by writes lasting at least as long (spec/crdt.md §4.8). **Gone** write: one removed by expiry or purge, as if never held (spec/crdt.md §4.7).
 - **Dedup secret**: a thing's key for keyed content hashes (spec/data-model.md §7, spec/crypto.md §3).
 - **Dot**: a write's identity, its **source** (who wrote it) and a counter (spec/crdt.md §2.1). **Stamp**: a write's place in the order, a timestamp and a dot (spec/crdt.md §2.2). **Delta stamp**: the stamp of a delta's resets and register writes (spec/crdt.md §2.3).
@@ -75,7 +75,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Tag**: a thing with `holds.0` and `tag.0`, tagging what it holds (spec/data-model.md §8).
 - **Un-merge**: recomputing a state without the writes of invalid deltas (spec/crdt.md §4.6).
 - **Write**: the smallest unit of authorship, carrying a stamp (spec/crdt.md §1).
-- **Role aspects**: those that hold grants, keys, seeds, successions and vouches (spec/data-model.md §9). **Role parts**: deltas on them.
+- **Role aspects**: those that hold grants, keys, seeds and vouches (spec/data-model.md §9). **Role parts**: deltas on them.
 
 ### Commits and history
 - **Accessible history**, or **in history**: the valid deltas that every setting since they were made keeps, the current value's among them; **out of history** once not, for good (spec/history.md §3).
@@ -101,12 +101,12 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Snapshot**: a commit whose deltas stand for aspects' states (spec/commits.md §2, spec/crdt.md §8).
 
 ### Actors
-- **Actor**: a tid whose creation record holds its first **key set**: a key for each **level**, admin, write and read (spec/actors.md §1).
+- **Actor**: whoever may hold a role: an identity of its own, no thing, named by the hash of its record, which holds its first **key set**: a key for each **level**, admin, write and read. **Managed**: the actor of a thing, whose keys are replaced; **fixed**: any other (spec/actors.md §1).
 - **Authored**: said of a commit that a node takes to be its author's (spec/actors.md §4). One that is not is **hidden** (spec/actors.md §4.3).
 - **Behind** an actor: those with a role on the thing whose actor it is (spec/actors.md §6).
-- **Key unit**: an actor's creation record and successions, in the open (spec/actors.md §1).
+- **Key unit**: an actor's record and successions, in the open (spec/actors.md §1).
 - **Seed** of an actor's key: what it is made of, sealed on the thing behind the actor to those with the role of its level (spec/actors.md §7).
-- **Succession**: a commit that gives an actor new keys in place of some; **rivals**: those that replace the same ones (spec/actors.md §2, §3).
+- **Succession**: what an actor signs to give itself new keys in place of some; **rivals**: those that replace the same ones (spec/actors.md §2, §3).
 - **Word**: what a role commit says for another commit against a lowering or a succession; a **vouch** holds words alone (spec/actors.md §5).
 
 ### Permissions and validity

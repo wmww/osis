@@ -164,7 +164,7 @@ A thing is **destroyed** while its record's `expires` (spec/wire.md §3) has pas
 - `created.0` has purge-by `admin` (another is bad input), never leaves history, and expires exactly at its record's `expires`, or not at all where the record has none.
 - **Nobody writes on it after**: while a thing is destroyed, a part on it is a part on an unknown thing, whatever its `ts`, but for the parts of its role commits, which are held and judged as ever. It reads as absent to every read and write.
 - In the transaction it becomes destroyed, the node drops its states and every part on it as a body (spec/sync-store.md §6 deletes them at peers that keep them in a blind store), keeping only its record and role commits. These stay while the thing is in the node closure or a held thing needs it (§12 What a held thing needs), and go as any released thing's.
-- Its actors are closed by those behind it (spec/actors.md §9): nothing is sealed to them after that.
+- Its actors are closed by those behind it (spec/actors.md §9): nothing is sealed to them after that. Nothing else destroys an actor.
 - A destruction that falls brings the thing back only where a copy is still held or fetchable.
 
 ## 12. Forgetting
