@@ -407,11 +407,14 @@ impl Parts {
     /// The acts by which successions may take part `s` by their dates: made where the first part needs one, gone with the last.
     fn follow_dated(&mut self, s: Slot, held: bool) {
         let it = self.it(s);
-        let (author, e, on, was) = (it.author, it.by, it.on, it.under.clone());
+        let (on, was) = (it.on, it.under.clone());
         let of = |(l, need): (Role, Need)| it.auth(l).dated(it.received).into_iter().map(move |by| Dated { by, on, need });
         let answers = [Role::Write, Role::Admin].into_iter().flat_map(|l| it.auth(l).before(it.received)).map(|by| Dated { by, on, need: Need::Words });
+        // (words ask for the answer they may be, whether or not anything came in time)
+        let said = it.against.iter().flat_map(|a| a.iter()).map(|c| SuccessionId(c.0)).filter(|by| self.actors.holds(by)).map(|by| Dated { by, on, need: Need::Words });
+        let answers = answers.chain(said);
         let want: BTreeSet<Dated> = if held { Self::dated_needs(it).into_iter().flat_map(of).chain(answers).collect() } else { BTreeSet::new() };
-        let now: Vec<Slot> = want.into_iter().filter_map(|d| self.dated.get(&d).copied().or_else(|| self.make_dated(d, author, e))).collect();
+        let now: Vec<Slot> = want.into_iter().filter_map(|d| self.dated.get(&d).copied().or_else(|| self.make_dated(d))).collect();
         for x in was.iter().filter(|x| !now.contains(x)) {
             self.taking_of.remove(x, &s);
             if self.taking_of.of(x).is_empty() {
@@ -427,13 +430,24 @@ impl Parts {
         }
     }
 
+    /// Successions `of` came or went: the answers to them.
+    pub fn follow_answers(&mut self, of: impl Iterator<Item = SuccessionId>) {
+        for c in of {
+            let from = (c, Tid::from_bytes([0; 24]));
+            let words: Vec<Slot> = self.against.range(from..).take_while(|x| x.0.0 == c).flat_map(|x| x.1.iter().copied()).collect();
+            words.into_iter().for_each(|w| self.follow_dated(w, true));
+        }
+    }
+
     /// `d` as an item, ordered by the succession's ID as by a commit's, of `author` whose grant there is `e`.
     pub fn as_dated(&self, d: Dated, author: ActorId, e: E) -> Option<Item> {
         let ts = self.actors.succession(&d.by)?.ts;
         Some(Item { key: Key { ts, author, commit: d.by.into(), part: d.id().1 }, id: d.id(), author, on: d.on, by: e, well: true, auth: [Auth::yes(), Auth::yes()], dated: Some(d), ..Item::nil() })
     }
 
-    fn make_dated(&mut self, d: Dated, author: ActorId, e: E) -> Option<Slot> {
+    fn make_dated(&mut self, d: Dated) -> Option<Slot> {
+        let author = self.actors.succession(&d.by)?.actor;
+        let e = self.intern((author, d.on));
         let it = self.as_dated(d, author, e)?;
         let (id, k) = (it.id, it.key);
         let s = self.slot(it);
@@ -535,6 +549,12 @@ impl Parts {
         let named: Vec<CommitId> = words.filter(|&s| self.it(s).idle()).flat_map(|s| self.it(s).list.iter().flat_map(|l| l.commits().to_vec()).collect::<Vec<_>>()).collect();
         out.extend(named);
         out
+    }
+
+    /// What the words that `id`, a succession's taking, may take count otherwise with.
+    pub fn words_under(&self, id: &WriteId) -> BTreeSet<CommitId> {
+        let of = self.ids.get(id).into_iter().flat_map(|x| self.taking_of.of(x).iter().copied().collect::<Vec<_>>());
+        of.filter(|&s| self.it(s).speaks()).flat_map(|s| self.told_by(s)).collect()
     }
 
     /// The acts among them, and the answers by such words.

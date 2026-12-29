@@ -81,7 +81,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
             out.moves += 1;
             told(&p, &was, &ch).map_err(|e| fail(e, &v))?;
             if let Some(e) = compare(&w, &v, &p) {
-                return Err(fail(format!("came {came:?} gone {gone:?}: {e}"), &v));
+                return Err(fail(format!("perm trusts {:?}, came {came:?} gone {gone:?}: {e}", trust(&p)), &v));
             }
         }
         end(&w, &mut v, &mut p).map_err(|e| fail(e, &v))?;
@@ -117,7 +117,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
         out.choices += 1;
         told(&p, &was, &ch).map_err(|e| fail(e, &v))?;
         if let Some(e) = compare(&w, &v, &p) {
-            return Err(fail(format!("a choice: {e}"), &v));
+            return Err(fail(format!("a choice, perm trusts {:?}: {e}", trust(&p)), &v));
         }
         end(&w, &mut v, &mut p).map_err(|e| fail(e, &v))?;
     }

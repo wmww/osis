@@ -182,6 +182,7 @@ impl<S: Store + Clone> Perm<S> {
         let gone: Vec<SuccessionId> = m.gone_successions.iter().chain(successions.iter().map(|s| &s.id)).filter(|c| self.parts.actors.holds(c) && !same.contains(c)).copied().collect();
         let moved = if m.actors.is_empty() && gone.is_empty() && successions.is_empty() { Moved::default() } else { self.parts.move_actors(|a, worded| a.sync(m.actors, &gone, &successions, worded)) };
         self.parts.sign_again(&moved.keys, &BTreeSet::new());
+        self.parts.follow_answers(gone.iter().copied().chain(successions.iter().map(|s| s.id)));
         let held: BTreeSet<CommitId> = given.iter().map(|c| c.id).chain(m.gone.iter().copied()).filter(|c| self.holds(c)).collect();
         let held: Vec<CommitId> = held.into_iter().collect();
         let lists: BTreeSet<CommitId> = held.iter().flat_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter()).filter_map(|&s| self.parts.it(s).list.as_ref()).flat_map(|l| l.commits().iter().copied()).collect();
@@ -468,6 +469,10 @@ impl<S: Store + Clone> Perm<S> {
             loose.extend([(id, on != self.trust.contains(&id)), (left, back != self.trust.contains(&left))]);
             // (what a succession takes by its date is told of by what that takes; that it is answered, of all it hid)
             if let Some(d) = o.as_ref().or(n.as_ref()).and_then(|x| x.0.dated) {
+                // (so are the words it takes, and what they speak for)
+                if o.as_ref().map(|x| x.1) != n.as_ref().map(|x| x.1) {
+                    ch.named.extend([parts, &self.parts].into_iter().flat_map(|p| p.words_under(&id)));
+                }
                 if d.need == parts::Need::Words && o.as_ref().map(|x| x.1) != n.as_ref().map(|x| x.1) && let Some(f) = self.parts.actors.succession(&d.by).map(|s| s.actor) {
                     ch.dated.extend(self.parts.actors.late_by(&d.by, true).into_iter().map(|(k, after, by)| (f, k, after, by)));
                 }
