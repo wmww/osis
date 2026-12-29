@@ -564,7 +564,8 @@ impl Parts {
                 list: w.list.clone(),
                 against: None,
                 by,
-                well: !twice,
+                // (nobody lowers what the public has by its own keys, which everybody holds: spec/permissions.md §1.1)
+                well: !(twice || by == e && c.author.is_public()),
                 leave: by == e,
                 auth: auth.clone(),
                 could: false,

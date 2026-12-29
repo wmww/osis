@@ -106,6 +106,8 @@ impl Parts {
         let at = Key { ts: c.ts, author: c.author, commit: c.id, part: 0 };
         let words = c.word.iter().map(|w| (w.on, vec![(Need::Role(Role::Write), Role::Write)]));
         let parts = c.parts.iter().filter_map(|p| match &p.kind {
+            // Invariant: what the public has goes by an admin's act alone: whoever comes by holds its keys
+            PartKind::Grant(w) if w.actor == c.author && c.author.is_public() => None,
             PartKind::Grant(w) if w.actor == c.author => Some((p.on, vec![(Need::left(w.value.as_ref()), Role::Admin)])),
             PartKind::Grant(w) => Some((p.on, needs(w.value.map(|v| v.role)))),
             PartKind::Delta(d) => Some((p.on, vec![(Need::Role(d.needs), signed_at(d.needs))])),

@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub type Id = usize;
 pub type Set = BTreeSet<Id>;
+/// The public: a fixed actor whose keys everybody has (spec/actors.md §1).
+pub const PUBLIC: Tid = 0;
 /// The name of an actor's first set.
 pub const FIRST: Id = Id::MAX;
 /// An actor or a thing.
@@ -62,6 +64,8 @@ pub struct World {
     /// it leads to.
     pub puts: BTreeMap<Id, Set>,
     pub to: BTreeMap<Id, Id>,
+    /// A control: the public lowers its own grants as any actor does.
+    pub public_leaves: bool,
 }
 
 /// Rules under study (notes/studies/succession-rules.md); all off: the spec's.
@@ -652,6 +656,8 @@ impl<'a> Model<'a> {
                 None => vec![(Need::Role(Role::Write), Role::Write)],
                 Some(p) => match &self.w.parts(c)[p] {
                     Piece::Grant { actor, .. } if *actor == on || self.w.actors.contains_key(&on) || self.twice(c) => continue,
+                    // (nobody lowers what the public has by the public's own keys)
+                    Piece::Grant { .. } if a == PUBLIC && self.w.leave((c, p)) && !self.w.public_leaves => continue,
                     Piece::Grant { role, flag, .. } if self.w.leave((c, p)) => vec![(Need::Above(*role, value(*role, *flag).1), Role::Admin)],
                     Piece::Grant { role: Role::None, .. } => vec![(Need::Role(Role::Admin), Role::Admin)],
                     Piece::Grant { role, .. } => ways_of(*role).into_iter().map(|w| (w.0, w.1)).collect(),

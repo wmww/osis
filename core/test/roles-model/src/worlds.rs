@@ -1,7 +1,7 @@
 //! Random worlds for the comparison of osis-perm with `model`: anybody's acts, words and successions, at any date, signed
 //! with any keys their author ever had.
 
-use crate::model::{FIRST, Commit, Id, KeyId, Keys, Kind, Piece, Set, Tid, World};
+use crate::model::{FIRST, Commit, Id, KeyId, Keys, Kind, Piece, Set, Tid, World, PUBLIC};
 use crate::{Rng, Role};
 use std::collections::BTreeSet;
 
@@ -64,6 +64,20 @@ pub fn world(rng: &mut Rng, m: &Mix, n: usize) -> World {
     for _ in 0..n {
         let c = commit(rng, m, &w, &mut fresh);
         w.commits.push(c);
+    }
+    // now and then the last actor is the public, whose keys nothing replaces
+    let last = m.actors as Tid;
+    if pick(rng, 4) == 0 && last > 1 && !w.commits.iter().any(|c| c.author == last && matches!(c.kind, Kind::Next(..))) {
+        let to = |a: &mut Tid| if *a == last { *a = PUBLIC };
+        let k = w.actors.remove(&last).unwrap();
+        w.actors.insert(PUBLIC, k);
+        w.things.values_mut().for_each(to);
+        for c in &mut w.commits {
+            to(&mut c.author);
+            if let Kind::On { parts, .. } = &mut c.kind {
+                parts.iter_mut().for_each(|p| if let Piece::Grant { actor, .. } = p { to(actor) });
+            }
+        }
     }
     w
 }

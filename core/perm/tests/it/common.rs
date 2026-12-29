@@ -12,6 +12,9 @@ pub fn tid(a: m::Tid) -> Tid {
 }
 
 pub fn act(a: m::Tid) -> ActorId {
+    if a == m::PUBLIC {
+        return ActorId::PUBLIC;
+    }
     let mut b = [0; 32];
     b[..4].copy_from_slice(&a.to_be_bytes());
     ActorId::from_bytes(b)
