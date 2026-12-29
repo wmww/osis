@@ -474,3 +474,23 @@ fn keys_given_again_void_no_succession() {
     assert!(void.is_empty(), "taken down by {void:?}");
 }
 
+
+// spec/validity.md §2.4 Own cover, §1.4: Zed, a writer of T that has left it, naming all it did (or was revoked), signs a second leave dated before that,
+// and a snapshot of T dated before this one, its own cover. What it so carries counts at nobody who had the first leave
+#[test]
+#[ignore = "a fault: a second leave dated back holds up a snapshot as its own cover (spec/validity.md §2.4)"]
+fn who_is_gone_brings_in_no_own_cover() {
+    let mut out = vec![];
+    for left in [false, true] {
+        for role in [Role::Write, Role::Admin] {
+            let mut p = with(Role::Write, role);
+            let gone = if left { by(3, ZED, 30, 10, 10) } else { by(3, ANN, 10, 10, 10) };
+            give(&mut p, &[grant(gone, T, ZED, None, Some(&[]))], &[]);
+            let own = DeltaClass::Snapshot { carries: list(&[]), own: true };
+            let snapshot = Commit { parts: vec![Part { on: tid(T), kind: PartKind::Delta(delta(Role::Write, own)) }], ..by(4, ZED, 30, 5, 20) };
+            give(&mut p, &[snapshot, grant(by(5, ZED, 30, 6, 20), T, ZED, None, Some(&[4]))], &[]);
+            out.push((left, role, reads(&p, 4), p.forks().open.len()));
+        }
+    }
+    assert!(out.iter().all(|x| x.2 != Some(Content::Valid)), "left by itself, its role, the snapshot: {out:?}");
+}
