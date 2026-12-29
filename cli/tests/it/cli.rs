@@ -221,7 +221,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     let held = osis::internals::open(o).unwrap();
     held.listen(&[osis::socket_url(&d).unwrap()]).unwrap();
     assert_eq!(s.code(&["inspect", "thing", "me"]), 8, "inspect holds the store itself");
-    assert_eq!(s.node_root(), held.node_root().to_uri(), "the node itself");
+    assert_eq!(s.node(), held.node_actor().to_string(), "the node itself");
     // reaching the daemon is reaching this node: no `--timeout`, however short, bounds it
     assert_eq!(s.code(&["--timeout", "1ms", "whoami"]), 0);
     ok(&["status"]);
@@ -238,10 +238,10 @@ fn commands_run_through_the_daemon_plan_cli() {
     let acc = osis_account::Account::of(&held).unwrap().unwrap().realm();
     assert!(link.starts_with("osis://link/"), "{link}");
     assert_eq!(ok(&["contact", "profile"]).trim(), acc.profile(&held).unwrap().unwrap().to_uri());
-    assert_eq!(ok(&["contact", "add", &link, "--timeout", "60s"]).trim(), acc.actor().to_uri());
+    assert_eq!(ok(&["contact", "add", &link, "--timeout", "60s"]).trim(), acc.actor().to_string());
     ok(&["notifications"]);
     // sharing, to an actor no other node holds, so a grant waits for nothing: this node's thing
-    let x = s.node_root();
+    let x = s.node();
     ok(&["grant", &t, &x, "read"]);
     ok(&["set-role", &t, &x, "write"]);
     assert!(ok(&["grants", &t]).contains(&format!("{x} write")));
@@ -293,7 +293,7 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
         assert_eq!(code, 0, "pair offer: {offer}{err}");
         assert_eq!(dials, 2, "the new node's entry beside this one's, when the offer ended");
         let joined = joined.unwrap();
-        assert_eq!(rest.trim(), joined.node_root().to_uri(), "the new node, once it came");
+        assert_eq!(rest.trim(), joined.node_actor().to_string(), "the new node, once it came");
         assert!(matches!(joined.close().unwrap(), osis::Close::Closed));
     });
     let _ = std::fs::remove_dir_all(d.with_extension("joiner"));
@@ -467,8 +467,8 @@ fn sharing_commands_local_plan_cli_4() {
     let grants = s.ok(&["grants", &g]).out;
     let account = grants.strip_suffix(" admin\n").expect("the account alone").to_string();
     assert_eq!(account, s.me(), "me: the account");
-    assert_ne!(account, s.node_root(), "the account is not the node");
-    assert_eq!(s.ok(&["node", "ls"]).line(), format!("{} admin", s.node_root()), "this node alone, an admin node");
+    assert_ne!(account, s.node(), "the account is not the node");
+    assert_eq!(s.ok(&["node", "ls"]).line(), format!("{} admin", s.node()), "this node alone, an admin node");
     // spec/links.md §1 Link: `make_link` works on every node; the link names this node
     let l = s.thing();
     let o = s.call(&["--timeout", "10ms", "link", "make", &l, "write", "--single-use"], "");

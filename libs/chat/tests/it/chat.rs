@@ -55,7 +55,7 @@ fn create_is_one_whole_commit() {
     let r = db.at(c, RETENTION).get().unwrap().unwrap();
     let e = &r.rules[&MSG.name()];
     assert_eq!((e.history, e.expires, e.refuse_replace, r.retain_copies), (Some(History::Forever), Some(day), true, false));
-    let d = create(&db, &Options::default(), db.node_root(), db.node_root()).unwrap();
+    let d = create(&db, &Options::default(), db.node_actor(), db.node_root()).unwrap();
     let r = db.at(d, RETENTION).get().unwrap().unwrap();
     let e = &r.rules[&MSG.name()];
     assert_eq!((e.expires, e.refuse_replace, r.retain_copies), (None, false, true), "the defaults");
@@ -73,7 +73,7 @@ fn create_is_one_whole_commit() {
 fn edit_modes() {
     let db = node(1, &clock());
     for mode in [Some(EditMode::Purge), Some(EditMode::Keep), None] {
-        let c = create(&db, &Options { edit: mode.clone(), ..Options::default() }, db.node_root(), db.node_root()).unwrap();
+        let c = create(&db, &Options { edit: mode.clone(), ..Options::default() }, db.node_actor(), db.node_root()).unwrap();
         let id = post(&db, c, "first");
         if mode.is_none() {
             assert!(matches!(edit(&db, c, id, "second"), Err(Error::Invalid(_))));
@@ -106,7 +106,7 @@ fn edit_is_own_and_purges_as_the_set_lets() {
     let (alice, bob) = (node(1, &c0), node(2, &c0));
     deliver(&bob, &alice);
     for (purge_by, gone) in [(PurgeBy::Admin, false), (PurgeBy::AuthorOrAdmin, true)] {
-        let c = create(&alice, &Options { purge_by, ..Options::default() }, alice.node_root(), alice.node_root()).unwrap();
+        let c = create(&alice, &Options { purge_by, ..Options::default() }, alice.node_actor(), alice.node_root()).unwrap();
         alice.grant(c, bob.author(), Role::Write, Default::default()).unwrap();
         // alice hands bob the channel's locator, which he redeems (a grant tells nobody)
         let link = alice.engine(|e| e.locator(&c, Vec::new())).unwrap();
@@ -137,7 +137,7 @@ fn since_goes_by_arrival() {
     let c0 = clock();
     let (alice, bob) = (node(1, &c0), node(2, &c0));
     deliver(&bob, &alice);
-    let c = create(&alice, &Options::default(), alice.node_root(), alice.node_root()).unwrap();
+    let c = create(&alice, &Options::default(), alice.node_actor(), alice.node_root()).unwrap();
     alice.grant(c, bob.author(), Role::Write, Default::default()).unwrap();
     // bob holds the chat: he writes only what he holds (spec/sync-set.md §2 Writing)
     let mut w = bob.write();
@@ -178,7 +178,7 @@ fn since_goes_by_arrival() {
 #[test]
 fn a_reply_names_a_commit_or_nothing() {
     let db = node(1, &clock());
-    let c = create(&db, &Options::default(), db.node_root(), db.node_root()).unwrap();
+    let c = create(&db, &Options::default(), db.node_actor(), db.node_root()).unwrap();
     let id = post(&db, c, "first");
     let reply = |r: &str| schema::Message { text: String::new(), name: None, reply_to: Some(r.into()) }.reply();
     assert_eq!(reply(&id.to_string()), Some(id));

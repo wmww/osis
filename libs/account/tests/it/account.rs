@@ -1,8 +1,8 @@
 use crate::{clock, drive, opening, paired, person};
 use osis::internals::ManualNet;
 use osis::internals::core_types::NotificationKind as N;
-use osis::{Error, GrantOpts, Osis, Role, SetRoleOpts, SyncScope, Tid, Weak};
-use osis_account::schema::{OF, REALM};
+use osis::{Error, GrantOpts, Osis, Role, SetRoleOpts, SyncScope, Tid};
+use osis_account::schema::REALM;
 use osis_account::{Account, AccountNode, Realm};
 
 /// The keys of the nodes with a dial entry on `t` at `db` (spec/sync-set.md §1).
@@ -31,9 +31,10 @@ fn minting_an_account() {
     assert_eq!(Account::of(&db).unwrap(), Some(a));
     assert_ne!(a.thing(), db.node_root(), "the account is not the node");
     assert_eq!(db.settings_thing().unwrap(), Some(a.thing()));
-    assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node_root(), role: Role::Admin }]);
+    assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node_actor(), role: Role::Admin }]);
     let p = a.realm().profile(&db).unwrap().expect("a profile");
-    assert_eq!(db.at(p, OF).get().unwrap(), Some(Weak(a.actor())));
+    let of = db.aspect_key("realm:of.0").unwrap();
+    assert_eq!(db.at(p, of).get().unwrap(), Some(osis::Value::bytes(a.actor().as_bytes())));
     assert_eq!(db.grants(p).unwrap().into_keys().collect::<Vec<_>>(), [a.actor()], "the account's alone");
     let key = dials(&db, a.thing());
     assert_eq!(key.len(), 1, "its entry on the account");
@@ -56,7 +57,7 @@ fn pairing_and_revoking_a_node() {
     assert_eq!(db.links().unwrap(), []);
     let mut nodes = a.nodes(db).unwrap();
     nodes.sort_by_key(|n| n.node);
-    let mut want = vec![AccountNode { node: db.node_root(), role: Role::Admin }, AccountNode { node: b.node_root(), role: Role::Admin }];
+    let mut want = vec![AccountNode { node: db.node_actor(), role: Role::Admin }, AccountNode { node: b.node_actor(), role: Role::Admin }];
     want.sort_by_key(|n| n.node);
     assert_eq!(nodes, want);
     let mut there = a.nodes(&b).unwrap();
@@ -83,7 +84,7 @@ fn pairing_and_revoking_a_node() {
     assert_eq!(db.links().unwrap(), [], "ended with its offering");
     // revoking
     assert_eq!(a.revoke_node(db, b.author(), SetRoleOpts::default()).unwrap(), []);
-    assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node_root(), role: Role::Admin }]);
+    assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node_actor(), role: Role::Admin }]);
     assert_eq!(dials(db, a.thing()).len(), 1, "the revoked node's entry gone, its own put back");
     assert_eq!(a.revoke_node(db, b.author(), SetRoleOpts::default()).unwrap(), [], "no node of the account: nothing to do");
 }
@@ -104,7 +105,7 @@ fn an_accepted_offer_whose_node_never_comes_writes_nothing() {
         assert!(accept.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending());
         net.advance(3_600_000);
     }
-    assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node_root(), role: Role::Admin }], "no node that never came");
+    assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node_actor(), role: Role::Admin }], "no node that never came");
 }
 
 // notes/accounts.md, spec/permissions.md §2, spec/links.md §2 Redeem: Bob redeems Alice's contact link: he reads
@@ -196,15 +197,15 @@ fn links_are_the_accounts() {
     let t = make(db, a, "linked");
     db.grant(t, db.author(), Role::Admin, GrantOpts::default()).unwrap();
     db.make_link(t, Role::Read, a.home(), osis::LinkOpts::default()).unwrap();
-    let id = db.links().unwrap()[0].id;
+    let link = db.links().unwrap()[0].actor;
     db.leave(db.author(), t, SetRoleOpts::default()).unwrap();
     assert_eq!(db.links().unwrap().len(), 1, "the account's link stays");
     // the link's actor waits for whoever has its key: the home alone is waited on
     let account = SyncScope::Thing(a.home());
     drive(&net, db.wait_synced(account)).unwrap();
     drive(&net, b.wait_synced(account)).unwrap();
-    assert_eq!(b.links().unwrap().iter().map(|l| l.id).collect::<Vec<_>>(), [id], "listed on the other node");
-    b.end_link(id).unwrap();
+    assert_eq!(b.links().unwrap().iter().map(|l| l.actor).collect::<Vec<_>>(), [link], "listed on the other node");
+    b.end_link(link).unwrap();
     assert!(b.links().unwrap().is_empty());
 }
 
@@ -271,7 +272,7 @@ fn a_revoked_node_no_longer_acts_through_its_client() {
     assert_eq!(db.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("by the client"), "the revoked node's write as the client holds nowhere else");
 }
 
-// notes/accounts.md Revoking: a node acts for the account its node root holds a grant on;
+// notes/accounts.md Revoking: a node acts for the account it holds a grant on;
 // revoked (erasing), it acts for none, at a client of it alike, live and after a restart, and it
 // makes an account of its own.
 #[test]
@@ -316,10 +317,10 @@ fn a_revoked_node_acts_for_no_account() {
     let mine = Account::make(&b).unwrap();
     assert_ne!(mine, *a);
     assert_eq!(Account::of(&b).unwrap(), Some(mine));
-    assert_eq!(mine.nodes(&b).unwrap(), [AccountNode { node: b.node_root(), role: Role::Admin }]);
+    assert_eq!(mine.nodes(&b).unwrap(), [AccountNode { node: b.node_actor(), role: Role::Admin }]);
 }
 
-// notes/accounts.md: a node acts for the account while its node root's grant on it gives
+// notes/accounts.md: a node acts for the account while its grant on it gives
 // write or admin, as `nodes` counts it: from pairing on (before it syncs), until it is lowered to read.
 #[test]
 fn a_node_acts_for_the_account_while_it_may_write() {
@@ -332,12 +333,12 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     assert_eq!(Account::of(&b).unwrap(), Some(*a), "paired, before it syncs");
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
     net.advance(1_000);
-    db.set_role(a.thing(), b.node_root(), Some(Role::Read), SetRoleOpts::default()).unwrap();
+    db.set_role(a.thing(), b.node_actor(), Some(Role::Read), SetRoleOpts::default()).unwrap();
     net.run();
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
-    assert_eq!(b.grants(a.thing()).unwrap().get(&b.node_root()).map(|g| g.role), Some(Role::Read), "b reads A still");
+    assert_eq!(b.grants(a.thing()).unwrap().get(&b.node_actor()).map(|g| g.role), Some(Role::Read), "b reads A still");
     assert_eq!(Account::of(&b).unwrap(), None, "lowered to read");
-    assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node_root(), role: Role::Admin }], "not one of A's nodes");
+    assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node_actor(), role: Role::Admin }], "not one of A's nodes");
     let mine = Account::make(&b).unwrap();
     assert_eq!(Account::of(&b).unwrap(), Some(mine));
 }

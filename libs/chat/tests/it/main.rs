@@ -51,17 +51,9 @@ pub fn drive<T>(net: &ManualNet, f: impl std::future::Future<Output = T>) -> T {
     panic!("did not resolve");
 }
 
-/// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to`'s node root keeping `from`'s (a strong in
-/// its `holds.0`: spec/history.md §12 What a held thing needs).
+/// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to` having met `from` (`osis::internals::meet`).
 pub fn deliver(from: &Osis, to: &Osis) {
-    let (root, who) = (to.node_root(), from.author());
-    // granted as one its user showed (spec/permissions.md §2.4)
-    to.engine(|e| e.core.faults.shown.insert(who));
-    if who != to.author() && !to.holds(root, who).unwrap() {
-        let mut w = to.write();
-        w.hold(root, who).unwrap();
-        w.commit().unwrap();
-    }
+    osis::internals::meet(to, from, from.author()).unwrap();
     for r in osis::internals::deliver(from, to).unwrap() {
         r.unwrap();
     }

@@ -653,7 +653,7 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     let bob = osis::internals::create(o).unwrap();
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
     let (client, _) = bob.add_client(bob.node_root(), None).unwrap();
-    crate::common::know(&alice, &bob, client);
+    osis::internals::meet(&alice, &bob, client).unwrap();
     deliver(&bob, &alice);
     let (grp, t) = (thing(&alice), thing(&alice));
     let (brief, as_brief) = crate::common::expiring_actor(&alice, 60_000);

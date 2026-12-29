@@ -1,7 +1,7 @@
 //! Scale checks over the crdt paging: work counted at n and 10n (default tests).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use osis_base::{Link, Tid, Ts, Value};
+use osis_base::{Link, Ts, Value};
 use osis_crdt::{AnyView, CounterRange, DeltaCtx, DeltaKind, Fragment, Frontiers, MemoryPages, PageError, PageSink, Snapshot, Source, Writer, create, encode_snapshot};
 use std::collections::HashSet;
 

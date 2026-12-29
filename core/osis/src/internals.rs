@@ -112,6 +112,27 @@ pub fn forensic(db: &Osis, store: &crate::MemStore) -> crate::Result<Vec<osis_st
     Ok(db.engine(|e| e.forensic(&store.backend))?)
 }
 
+/// `db` met actor `who`, whom `from` shows: `who` has a role on a thing of `db`'s, as one who joined by a link of `db`'s has,
+/// so `db` keeps its keys and may grant to it (spec/permissions.md §2.4). Nothing where `db` keeps them already.
+pub fn meet(db: &Osis, from: &Osis, who: crate::ActorId) -> crate::Result<()> {
+    if db.engine(|e| e.syncs_keys(&who)) {
+        return Ok(());
+    }
+    let (root, key) = (db.node_root(), db.aspect_key("t:met.0")?);
+    let met = match db.at(root, key.clone()).get()? {
+        Some(osis_base::Value::Weak(t)) => t,
+        _ => {
+            let mut w = db.write();
+            let t = w.create(db.node_actor(), None)?;
+            w.hold(root, t)?;
+            w.at(root, key).set(&osis_base::Value::Weak(t))?;
+            w.commit()?;
+            t
+        }
+    };
+    introduced(from, who, db, || db.grant(met, who, crate::Role::Sync, Default::default()))?
+}
+
 /// Every commit and record `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,
 /// spec/history.md §12 Judged at the end of the pass): what nothing at `to` needs of it goes as
 /// it returns.

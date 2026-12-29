@@ -51,14 +51,14 @@ fn a_member_learns_no_node_of_the_others() {
     assert_eq!(reads(&cat.db, doc).as_deref(), Some("after a node of Ann's went"));
     ann.set_role(team.thing(), ben_is, None, SetRoleOpts::default()).unwrap();
     net.run();
-    ann.set_role(team.thing(), cat.db.node_root(), None, SetRoleOpts::default()).unwrap();
+    ann.set_role(team.thing(), cat.db.node_actor(), None, SetRoleOpts::default()).unwrap();
     net.run();
     net.advance(60_000);
     net.run();
-    let names = [root(&ann, "Ann's first"), root(&two, "Ann's second"), root(&ben, "Ben's"), vec![tid("Ann's account", aa.thing()), tid("Ben's account", ab.thing())]].concat();
+    let names = [node(&ann, "Ann's first"), node(&two, "Ann's second"), node(&ben, "Ben's"), vec![tid("Ann's account", aa.thing()), tid("Ben's account", ab.thing())]].concat();
     assert_eq!(found(&names, &cat, 3, &frames), Vec::<String>::new());
     // (the control: whom the team names it does see)
-    assert_eq!(found(&[tid("Ann", aa.actor()), tid("Ben", ab.actor())], &cat, 3, &frames).len(), 2);
+    assert_eq!(found(&[actor("Ann", aa.actor()), actor("Ben", ab.actor())], &cat, 3, &frames).len(), 2);
 }
 
 // A contact of Ann's that shares one thing, for a long time: Ann pairs nodes and revokes them, makes a team, other contacts, things and
@@ -77,7 +77,7 @@ fn a_contact_learns_nothing_more_as_time_goes_by() {
     net.run();
     let (ben, ab, _) = person(&net, 3, &c);
     let ben_is = drive(&net, aa.realm().add_contact(&ann, &ab.realm().contact_link(&ben, None).unwrap())).unwrap();
-    let mut names = [root(&ann, "Ann's first"), root(&ben, "Ben's"), vec![tid("Ann's account", aa.thing()), tid("Ben", ben_is)]].concat();
+    let mut names = [node(&ann, "Ann's first"), node(&ben, "Ben's"), vec![tid("Ann's account", aa.thing()), actor("Ben", ben_is)]].concat();
     for n in 0..3 {
         let db = crate::join(&net, &ann, &aa, opening(&net, 10 + n, &c, Vec::new()));
         net.run();
@@ -86,8 +86,8 @@ fn a_contact_learns_nothing_more_as_time_goes_by() {
         ann.grant(team.thing(), ben_is, Role::Write, GrantOpts::default()).unwrap();
         let own = crate::account::make(&ann, &aa, "own");
         net.run();
-        names.extend(root(&db, "a later node"));
-        names.extend([tid("a team", team.thing()), tid("a team's actor", team.actor()), tid("a thing of its own", own)]);
+        names.extend(node(&db, "a later node"));
+        names.extend([tid("a team", team.thing()), actor("a team's actor", team.actor()), tid("a thing of its own", own)]);
         aa.revoke_node(&ann, db.author(), SetRoleOpts::default()).unwrap();
         net.run();
         net.advance(3_600_000);

@@ -284,30 +284,9 @@ pub fn told(from: &Osis, to: &Osis, t: Tid) {
     to.engine(|e| e.follow_locator(&link, to.node_root())).unwrap();
 }
 
-/// `db` met actor `who`, whom `from` shows: `who` has a role on a thing of `db`'s, as one who joined by a link of `db`'s has,
-/// so `db` keeps its keys and may grant to it (spec/permissions.md §2.4). Nothing where `db` keeps them already.
-pub fn know(db: &Osis, from: &Osis, who: ActorId) {
-    let key = untyped("t:met.0");
-    if db.engine(|e| e.syncs_keys(&who)) {
-        return;
-    }
-    let met = match db.at(db.node_root(), key.clone()).get().unwrap() {
-        Some(osis::Value::Weak(t)) => t,
-        _ => db
-            .commit_with(|w| {
-                let t = w.create(db.node_actor(), None)?;
-                w.hold(db.node_root(), t)?;
-                w.at(db.node_root(), key).set(&osis::Value::Weak(t))?;
-                Ok(t)
-            })
-            .unwrap(),
-    };
-    osis::internals::introduced(from, who, db, || db.grant(met, who, osis::Role::Sync, Default::default())).unwrap().unwrap();
-}
-
-/// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to` having met `from` (`know`).
+/// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to` having met `from` (`osis::internals::meet`).
 pub fn deliver(from: &Osis, to: &Osis) {
-    know(to, from, from.author());
+    osis::internals::meet(to, from, from.author()).unwrap();
     for r in osis::internals::deliver(from, to).unwrap() {
         r.unwrap();
     }
