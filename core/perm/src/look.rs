@@ -5,7 +5,7 @@ use crate::judge::{Asks, Read, Reading, Sight, Two, Verdict};
 use crate::parts::{giving, taking, Act, Dated, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
 use crate::types::{Grant, WriteId};
 use crate::actors::Rivals;
-use osis_base::{CommitId, Role, Tid};
+use osis_base::{ActorId, CommitId, Role, Tid};
 use std::cmp::Reverse;
 
 /// How a question reads the undecided acts.
@@ -56,23 +56,23 @@ impl Sight for Look<'_> {
 }
 
 impl<'a> Look<'a> {
-    fn e(&self, (actor, target): &(Tid, Tid)) -> Option<E> {
+    fn e(&self, (actor, target): &(ActorId, Tid)) -> Option<E> {
         self.p.grant(actor, target)
     }
 
     /// Whether `grant` gives `r` just before `k`.
-    pub fn has(&self, grant: &(Tid, Tid), r: Role, k: Key) -> bool {
+    pub fn has(&self, grant: &(ActorId, Tid), r: Role, k: Key) -> bool {
         self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, Need::Role(r), k))
     }
 
     /// What `grant` gives, and lets grant, in the end.
-    pub fn last_role(&self, grant: &(Tid, Tid)) -> (Lvl, Lvl) {
+    pub fn last_role(&self, grant: &(ActorId, Tid)) -> (Lvl, Lvl) {
         let most = |need: fn(Role) -> Need| [Role::Admin, Role::Write, Role::Read, Role::Sync].into_iter().find(|&r| self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, need(r), END)));
         (most(Need::Role), most(Need::Lets))
     }
 
     /// The parts on `grant` before `k` that say what it gives, in key order: a giving that helps, a taking that strikes.
-    pub fn applied(self, grant: &(Tid, Tid), k: Key) -> impl DoubleEndedIterator<Item = (Slot, &'a Item)> {
+    pub fn applied(self, grant: &(ActorId, Tid), k: Key) -> impl DoubleEndedIterator<Item = (Slot, &'a Item)> {
         let e = self.e(grant);
         e.into_iter().flat_map(move |e| self.r.on(e, FIRST, k)).map(move |s| (s, self.p.it(s))).filter(move |(s, it)| self.gives(*s, it) || self.takes(*s, it))
     }
@@ -87,16 +87,16 @@ impl<'a> Look<'a> {
     }
 
     /// The last part on `grant` before `k` that applies: the grant write in force (spec/validity.md §1.6).
-    pub fn last(self, grant: &(Tid, Tid), k: Key) -> Option<&'a Item> {
+    pub fn last(self, grant: &(ActorId, Tid), k: Key) -> Option<&'a Item> {
         self.applied(grant, k).next_back().map(|x| x.1)
     }
 
-    pub fn last_giving(self, grant: &(Tid, Tid), k: Key) -> Option<&'a Item> {
+    pub fn last_giving(self, grant: &(ActorId, Tid), k: Key) -> Option<&'a Item> {
         self.applied(grant, k).rev().find(|(s, it)| self.gives(*s, it)).map(|x| x.1)
     }
 
     /// Whether a self-revoke of `grant` applies with no lowering since.
-    pub fn unanswered(self, grant: &(Tid, Tid)) -> bool {
+    pub fn unanswered(self, grant: &(ActorId, Tid)) -> bool {
         self.applied(grant, END).rev().map(|x| x.1).find(|it| self.lowers(it) || it.leave).is_some_and(|it| it.leave)
     }
 
@@ -148,7 +148,7 @@ impl<'a> Look<'a> {
     }
 
     /// What `grant` gives after each part on it that applies, in key order.
-    pub fn history(self, grant: &(Tid, Tid)) -> Vec<(Key, Values)> {
+    pub fn history(self, grant: &(ActorId, Tid)) -> Vec<(Key, Values)> {
         let mut now = self.record(grant);
         self.applied(grant, END)
             .map(|(s, it)| {
@@ -159,7 +159,7 @@ impl<'a> Look<'a> {
     }
 
     /// What `grant` gives just before `k`.
-    pub fn values(self, grant: &(Tid, Tid), k: Key) -> Values {
+    pub fn values(self, grant: &(ActorId, Tid), k: Key) -> Values {
         // from the last that left nothing
         let (mut on, mut now) = (vec![], self.record(grant));
         for (s, it) in self.applied(grant, k).rev() {
@@ -183,7 +183,7 @@ impl<'a> Look<'a> {
         if taken { now } else { past(&now) }
     }
 
-    fn record(&self, grant: &(Tid, Tid)) -> Values {
+    fn record(&self, grant: &(ActorId, Tid)) -> Values {
         self.e(grant).filter(|&e| self.p.ed(e).record).map(|_| Grant::new(Role::Admin)).into_iter().collect()
     }
 
@@ -204,7 +204,7 @@ impl<'a> Look<'a> {
 
     /// Whether what `x` asks for, at the start of `pos` by whoever has `grant`, has the role it needs there (spec/validity.md
     /// §2.1), by the words for it.
-    pub fn upheld(&self, grant: &(Tid, Tid), pos: Key, x: &Asks<'_>) -> bool {
+    pub fn upheld(&self, grant: &(ActorId, Tid), pos: Key, x: &Asks<'_>) -> bool {
         let need = Need::Role(x.role);
         let Some(e) = self.e(grant) else { return false };
         self.hears(|heard| {

@@ -6,7 +6,7 @@ use crate::auth::Auth;
 use crate::judge::{Asks, Class};
 use crate::types::{mark, Commit, CommitList, Delta, DeltaClass, Grant, PartKind, WriteId};
 use osis_base::flat::{Map, Set, SetMap};
-use osis_base::{ActorKeyId, CommitId, Role, Tid, Ts};
+use osis_base::{ActorId, ActorKeyId, CommitId, Role, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ pub(super) fn taking(s: Slot) -> Act {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Key {
     pub ts: Ts,
-    pub author: Tid,
+    pub author: ActorId,
     pub commit: CommitId,
     pub part: u32,
 }
@@ -43,7 +43,7 @@ pub struct Key {
 impl Key {
     /// The start of `ts` (spec/validity.md §2.1 Position): before every part at that `ts`.
     pub fn start(ts: Ts) -> Key {
-        Key { ts, author: Tid::from_bytes([0; 24]), commit: CommitId([0; 32]), part: 0 }
+        Key { ts, author: ActorId::from_bytes([0; 24]), commit: CommitId([0; 32]), part: 0 }
     }
     /// Before every part of its commit.
     pub(super) fn first(self) -> Key {
@@ -56,9 +56,9 @@ impl Key {
 }
 
 /// Before every part.
-pub(super) const FIRST: Key = Key { ts: Ts::ZERO, author: Tid::from_bytes([0; 24]), commit: CommitId([0; 32]), part: 0 };
+pub(super) const FIRST: Key = Key { ts: Ts::ZERO, author: ActorId::from_bytes([0; 24]), commit: CommitId([0; 32]), part: 0 };
 /// After every part.
-pub(super) const END: Key = Key { ts: Ts::MAX, author: Tid::from_bytes([0xff; 24]), commit: CommitId([0xff; 32]), part: u32::MAX };
+pub(super) const END: Key = Key { ts: Ts::MAX, author: ActorId::from_bytes([0xff; 24]), commit: CommitId([0xff; 32]), part: u32::MAX };
 
 /// What an act needs of one grant it rests on (spec/validity.md §1.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -120,7 +120,7 @@ impl Dated {
 pub(super) struct Item {
     pub key: Key,
     pub id: WriteId,
-    pub author: Tid,
+    pub author: ActorId,
     pub signed: Arc<[ActorKeyId]>,
     pub received: u64,
     pub on: Tid,
@@ -152,7 +152,7 @@ pub(super) const WORDS: u32 = u32::MAX;
 
 impl Item {
     fn nil() -> Item {
-        let none = Tid::PUBLIC;
+        let none = ActorId::PUBLIC;
         Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, signed: Arc::new([]), received: 0, on: none, e: E::MAX, value: None, list: None, against: None, by: E::MAX, well: false, leave: false, auth: Default::default(), could: false, dated: None, under: vec![] }
     }
     /// Whether it is no grant write.
@@ -223,7 +223,7 @@ impl Item {
 #[derive(Clone)]
 pub(super) struct GrantInfo {
     /// (actor, target).
-    pub name: (Tid, Tid),
+    pub name: (ActorId, Tid),
     pub record: bool,
     /// The held parts on it, and those of its actor on its target.
     pub on: Set<(Key, Slot)>,
@@ -250,12 +250,12 @@ pub(super) struct Due {
 #[derive(Clone)]
 pub(super) struct Parts {
     /// Each thing's mint admin, an actor's itself: it has admin from the start.
-    pub records: Map<Tid, Tid>,
+    pub records: Map<Tid, ActorId>,
     pub actors: Actors,
     /// Commits read as their authors' whatever signed them.
     pub forced: Set<CommitId>,
     pub grants: Tab<GrantInfo>,
-    pub grant_ids: Map<(Tid, Tid), E>,
+    pub grant_ids: Map<(ActorId, Tid), E>,
     /// Per thing, the grants on it that are interned.
     pub on_thing: SetMap<Tid, E>,
     pub items: Tab<Item>,
@@ -268,7 +268,7 @@ pub(super) struct Parts {
     taking_of: SetMap<Slot, Slot>,
     pub commits: Map<CommitId, Arc<Vec<Slot>>>,
     /// The held parts of each actor, by the keys that signed them.
-    by_key: SetMap<(Tid, ActorKeyId), Slot>,
+    by_key: SetMap<(ActorId, ActorKeyId), Slot>,
     /// Per commit, the held parts whose list names it; and per commit of a lowering or succession and commit named, the words.
     pub named: SetMap<CommitId, Slot>,
     pub vouched: SetMap<(CommitId, CommitId), Slot>,
@@ -283,15 +283,15 @@ pub(super) struct Parts {
 
 impl Parts {
     pub fn new() -> Parts {
-        let nil = GrantInfo { name: (Tid::PUBLIC, Tid::PUBLIC), record: false, on: Set::new(), resting: Set::new(), could: Set::new() };
+        let nil = GrantInfo { name: (ActorId::PUBLIC, Tid::from_bytes([0; 24])), record: false, on: Set::new(), resting: Set::new(), could: Set::new() };
         Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), dated: Map::new(), dated_by: SetMap::default(), taking_of: SetMap::default(), commits: Map::new(), by_key: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
     }
 
-    pub fn is_record(&self, (actor, target): &(Tid, Tid)) -> bool {
+    pub fn is_record(&self, (actor, target): &(ActorId, Tid)) -> bool {
         self.records.get(target) == Some(actor)
     }
 
-    pub fn intern(&mut self, name: (Tid, Tid)) -> E {
+    pub fn intern(&mut self, name: (ActorId, Tid)) -> E {
         if let Some(&e) = self.grant_ids.get(&name) {
             return e;
         }
@@ -334,12 +334,12 @@ impl Parts {
     }
 
     /// The parts signed with one of `keys`.
-    pub fn signed(&self, keys: &BTreeMap<(Tid, ActorKeyId), u64>) -> BTreeSet<Slot> {
+    pub fn signed(&self, keys: &BTreeMap<(ActorId, ActorKeyId), u64>) -> BTreeSet<Slot> {
         keys.keys().flat_map(|k| self.by_key.of(k).iter().copied().collect::<Vec<_>>()).collect()
     }
 
     /// The parts signed with one of `keys`, and those of `commits`, are read again as to whose they are.
-    pub fn sign_again(&mut self, keys: &BTreeMap<(Tid, ActorKeyId), u64>, commits: &BTreeSet<CommitId>) {
+    pub fn sign_again(&mut self, keys: &BTreeMap<(ActorId, ActorKeyId), u64>, commits: &BTreeSet<CommitId>) {
         let mut of = self.signed(keys);
         of.extend(commits.iter().filter_map(|c| self.commits.get(c)).flat_map(|v| v.iter().copied()));
         for s in of {
@@ -391,12 +391,12 @@ impl Parts {
     }
 
     /// `d` as an item, of `author` whose grant there is `e`.
-    pub fn as_dated(&self, d: Dated, author: Tid, e: E) -> Option<Item> {
+    pub fn as_dated(&self, d: Dated, author: ActorId, e: E) -> Option<Item> {
         let ts = self.actors.succession(&d.by)?.ts;
         Some(Item { key: Key { ts, author, commit: d.by, part: d.id().1 }, id: d.id(), author, on: d.on, by: e, well: true, auth: [Auth::yes(), Auth::yes(), Auth::yes()], dated: Some(d), ..Item::nil() })
     }
 
-    fn make_dated(&mut self, d: Dated, author: Tid, e: E) -> Option<Slot> {
+    fn make_dated(&mut self, d: Dated, author: ActorId, e: E) -> Option<Slot> {
         let it = self.as_dated(d, author, e)?;
         let (id, k) = (it.id, it.key);
         let s = self.slot(it);
@@ -457,7 +457,7 @@ impl Parts {
         self.commits.get(c).into_iter().flat_map(|v| v.iter().copied()).chain(self.dated_by.of(c).iter().copied().collect::<Vec<_>>())
     }
 
-    fn auths(&self, c: &CommitId, author: &Tid, signed: &[ActorKeyId]) -> [Auth; 3] {
+    fn auths(&self, c: &CommitId, author: &ActorId, signed: &[ActorKeyId]) -> [Auth; 3] {
         if self.forced.contains(c) {
             return [Auth::yes(), Auth::yes(), Auth::yes()];
         }
@@ -507,7 +507,7 @@ impl Parts {
         self.spoken(w).into_iter().flat_map(|c| self.of_name(&c).collect::<Vec<_>>()).flat_map(|s| self.it(s).acts(s))
     }
 
-    pub fn grant(&self, actor: &Tid, target: &Tid) -> Option<E> {
+    pub fn grant(&self, actor: &ActorId, target: &Tid) -> Option<E> {
         self.grant_ids.get(&(*actor, *target)).copied()
     }
     pub fn ed(&self, e: E) -> &GrantInfo {
@@ -527,13 +527,13 @@ impl Parts {
     }
 
     /// The held commits of `actor` on `target` with a grant write or words.
-    pub fn resting(&self, actor: &Tid, target: &Tid) -> BTreeSet<CommitId> {
+    pub fn resting(&self, actor: &ActorId, target: &Tid) -> BTreeSet<CommitId> {
         self.grant(actor, target).into_iter().flat_map(|e| self.ed(e).resting.iter()).map(|x| self.it(x.1)).filter(|it| it.dated.is_none()).map(|it| it.id.0).collect()
     }
 
     /// A commit's grant writes and words as items.
     fn compile(&mut self, c: &Commit) -> Vec<Item> {
-        let mut sets: BTreeSet<(Tid, Tid)> = BTreeSet::new();
+        let mut sets: BTreeSet<(ActorId, Tid)> = BTreeSet::new();
         let twice = c.parts.iter().any(|p| matches!(&p.kind, PartKind::Grant(w) if !sets.insert((w.actor, p.on))));
         let auth = self.auths(&c.id, &c.author, &c.signed);
         let signed: Arc<[ActorKeyId]> = c.signed.clone().into();

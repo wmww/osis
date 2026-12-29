@@ -7,7 +7,7 @@
 
 use crate::parts::{Act, Key, Lvl, Need, Parts, Slot, ADMIN, E};
 use crate::types::{mark, Commit, PartKind, WriteId};
-use osis_base::{Role, Tid};
+use osis_base::{ActorId, Role, Tid};
 
 /// The least a grant write could apply by, `adds` its role where it adds a grant, and the level it is signed at.
 fn need(adds: Lvl) -> (Need, Role) {
@@ -25,11 +25,11 @@ pub enum Lacks {
 
 impl Parts {
     /// Whether `actor` on `target` was once given what `need` asks, before `at`.
-    fn once(&self, name: (Tid, Tid), at: &Key, need: Need) -> bool {
+    fn once(&self, name: (ActorId, Tid), at: &Key, need: Need) -> bool {
         self.is_record(&name) && need.met((ADMIN, ADMIN)) || self.grant(&name.0, &name.1).is_some_and(|e| self.ed(e).could.range(..(*at, 0)).any(|&(_, s)| need.met(self.it(s).after())))
     }
 
-    fn had(&self, author: &Tid, signed: &[osis_base::ActorKeyId], l: Role) -> bool {
+    fn had(&self, author: &ActorId, signed: &[osis_base::ActorKeyId], l: Role) -> bool {
         self.actors.level(author, signed) >= Some(l)
     }
 

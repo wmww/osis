@@ -7,7 +7,7 @@
 use crate::actors::{Gives, Keys, Rivals, Succession};
 use crate::auth::{Asked, Auth, Gave, Test};
 use crate::count::walked;
-use osis_base::{ActorKeyId, CommitId, Role, Tid, Ts};
+use osis_base::{ActorId, ActorKeyId, Role, SuccessionId, Ts};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -20,7 +20,7 @@ pub(super) struct KeyedSet {
     pub keys: Option<Keys>,
     pub lower: bool,
     /// The succession that gave it; none: the first.
-    pub by: Option<CommitId>,
+    pub by: Option<SuccessionId>,
     /// Those that one replaced.
     of: Vec<Ix>,
     /// The whole sets it came of, itself for a whole one: a list of `Form::families`.
@@ -30,7 +30,7 @@ pub(super) struct KeyedSet {
     /// The families it is in.
     within: Vec<usize>,
     /// The lower successions that the one giving it takes in.
-    names: BTreeSet<CommitId>,
+    names: BTreeSet<SuccessionId>,
     ts: Ts,
     received: u64,
 }
@@ -65,7 +65,7 @@ pub(super) struct Form {
     families: Vec<Family>,
     pub with: BTreeMap<ActorKeyId, With>,
     /// The sets by name; none: of a succession that counts for nothing.
-    at: BTreeMap<CommitId, Option<Ix>>,
+    at: BTreeMap<SuccessionId, Option<Ix>>,
     /// One held names what is not.
     waits: bool,
     /// A lower set came of several whole ones: then a whole set may have come of others than it replaces and these did.
@@ -182,10 +182,10 @@ enum End {
 impl Form {
     /// The sets of `f`, `first` and those of `held`: a succession whose names are not all held waits, one that names what it may not
     /// replace gives none.
-    pub fn new(f: &Tid, first: Keys, held: Vec<Arc<Succession>>) -> Form {
+    pub fn new(f: &ActorId, first: Keys, held: Vec<Arc<Succession>>) -> Form {
         let mut out = Form::default();
         out.add(None, Some(first), vec![], BTreeSet::new());
-        out.at.insert(CommitId::first_set(f), Some(0));
+        out.at.insert(SuccessionId::first(f), Some(0));
         out.with_all(held)
     }
 
@@ -197,10 +197,10 @@ impl Form {
 
     fn with_all(mut self, held: Vec<Arc<Succession>>) -> Form {
         // each after those it names
-        let mut waits: HashMap<CommitId, Vec<usize>> = HashMap::new();
+        let mut waits: HashMap<SuccessionId, Vec<usize>> = HashMap::new();
         let mut lacks: Vec<usize> = vec![];
         for (i, s) in held.iter().enumerate() {
-            let names: BTreeSet<&CommitId> = s.names.iter().filter(|c| !self.at.contains_key(c)).collect();
+            let names: BTreeSet<&SuccessionId> = s.names.iter().filter(|c| !self.at.contains_key(c)).collect();
             walked(1 + names.len() as u64);
             lacks.push(names.len());
             names.into_iter().for_each(|c| waits.entry(*c).or_default().push(i));
@@ -245,7 +245,7 @@ impl Form {
         (!of.is_empty()).then(|| self.add(Some(s), keys, of.into_iter().collect(), names))
     }
 
-    fn add(&mut self, s: Option<&Succession>, keys: Option<Keys>, of: Vec<Ix>, names: BTreeSet<CommitId>) -> Ix {
+    fn add(&mut self, s: Option<&Succession>, keys: Option<Keys>, of: Vec<Ix>, names: BTreeSet<SuccessionId>) -> Ix {
         let ix = self.sets.len();
         let lower = keys.is_some_and(|k| k.admin.is_none());
         // (one that came of one set alone came of what that did)
@@ -284,10 +284,10 @@ impl Form {
         ix
     }
 
-    pub fn by(&self, x: Ix) -> Option<CommitId> {
+    pub fn by(&self, x: Ix) -> Option<SuccessionId> {
         self.sets.get(x)?.by
     }
-    pub fn at(&self, s: &CommitId) -> Option<Ix> {
+    pub fn at(&self, s: &SuccessionId) -> Option<Ix> {
         self.at.get(s).copied().flatten()
     }
     pub fn keys(&self, x: Ix) -> Option<Keys> {
@@ -422,7 +422,7 @@ impl Form {
 
 impl KeyedSet {
     /// Its succession, until when what came was in time for it, and by when it came before it.
-    fn times(&self) -> Option<(CommitId, u64, u64)> {
+    fn times(&self) -> Option<(SuccessionId, u64, u64)> {
         let late = self.received.saturating_sub(1);
         Some((self.by?, self.ts.wall_ms().0.min(late), late))
     }
@@ -452,7 +452,7 @@ struct Next {
     sets: Vec<Ix>,
     gave: OnceLock<Arc<Gave>>,
     /// The lower successions that these take in.
-    names: OnceLock<BTreeSet<CommitId>>,
+    names: OnceLock<BTreeSet<SuccessionId>>,
 }
 
 static NONE: Next = Next { sets: vec![], gave: OnceLock::new(), names: OnceLock::new() };
@@ -469,7 +469,7 @@ impl Next {
         };
         self.gave.get_or_init(make).clone()
     }
-    fn names(&self, f: &Form) -> &BTreeSet<CommitId> {
+    fn names(&self, f: &Form) -> &BTreeSet<SuccessionId> {
         self.names.get_or_init(|| self.sets.iter().filter_map(|&w| f.sets.get(w)).flat_map(|w| w.names.iter().copied()).collect())
     }
 }
@@ -625,10 +625,10 @@ pub(super) struct Unit {
 
 impl Unit {
     /// Goes by what `trusted` holds of rivals, else by all, those left `out` last.
-    pub fn new(form: Arc<Form>, trusted: impl Fn(&CommitId) -> bool, out: impl Fn(&CommitId) -> bool) -> Unit {
+    pub fn new(form: Arc<Form>, trusted: impl Fn(&SuccessionId) -> bool, out: impl Fn(&SuccessionId) -> bool) -> Unit {
         let f = &*form;
         let pick = |of: &[Ix]| -> Vec<Ix> {
-            let some = |of: Vec<Ix>, ok: &dyn Fn(&CommitId) -> bool| {
+            let some = |of: Vec<Ix>, ok: &dyn Fn(&SuccessionId) -> bool| {
                 let l: Vec<Ix> = of.iter().copied().filter(|&x| f.by(x).is_some_and(|s| ok(&s))).collect();
                 if l.is_empty() { of } else { l }
             };
@@ -662,7 +662,7 @@ impl Unit {
     pub fn on(&self) -> impl Iterator<Item = Ix> + '_ {
         self.way.on.iter().enumerate().filter(|x| *x.1).map(|x| x.0)
     }
-    pub fn goes_by(&self) -> impl Iterator<Item = CommitId> + '_ {
+    pub fn goes_by(&self) -> impl Iterator<Item = SuccessionId> + '_ {
         self.on().filter_map(|x| self.form.by(x))
     }
 
@@ -690,8 +690,8 @@ impl Unit {
     }
 
     /// How each set with keys stands for the keys of each level, admin first.
-    pub fn stands(&self, f: &Tid) -> Vec<(CommitId, Keys, [Stand; 3])> {
-        let name = |s: &KeyedSet| s.by.unwrap_or_else(|| CommitId::first_set(f));
+    pub fn stands(&self, f: &ActorId) -> Vec<(SuccessionId, Keys, [Stand; 3])> {
+        let name = |s: &KeyedSet| s.by.unwrap_or_else(|| SuccessionId::first(f));
         let f = &*self.form;
         // (what it came to, or what that replaced, came of is behind it)
         let mut past = Walk::default();
@@ -714,18 +714,18 @@ impl Unit {
     }
 
     /// The sets current at level `l` on some line, by name.
-    pub fn ends(&self, f: &Tid, l: Role) -> Vec<(CommitId, Keys)> {
-        self.current(l, true).into_iter().filter_map(|x| Some((self.form.by(x).unwrap_or_else(|| CommitId::first_set(f)), self.form.keys(x)?))).collect()
+    pub fn ends(&self, f: &ActorId, l: Role) -> Vec<(SuccessionId, Keys)> {
+        self.current(l, true).into_iter().filter_map(|x| Some((self.form.by(x).unwrap_or_else(|| SuccessionId::first(f)), self.form.keys(x)?))).collect()
     }
 
     /// What a succession at level `l` signed with `keys` names: of the sets that end a line, those with one of them at that level,
     /// and for a whole one the lower successions it goes by that came of these.
-    pub fn names(&self, f: &Tid, l: Role, keys: &[ActorKeyId]) -> BTreeSet<CommitId> {
+    pub fn names(&self, f: &ActorId, l: Role, keys: &[ActorKeyId]) -> BTreeSet<SuccessionId> {
         let form = &self.form;
         let has = |k: Keys| if l == Role::Admin { k.admin } else { Some(k.write) }.is_some_and(|k| keys.contains(&k));
         let of: BTreeSet<Ix> = [true, false].into_iter().flat_map(|all| self.current(l, all)).filter(|&x| form.keys(x).is_some_and(has)).collect();
         let lows: Vec<Ix> = of.iter().filter(|_| l == Role::Admin).filter_map(|&x| form.sets.get(x)).flat_map(|s| form.lows(s)).filter(|&y| self.has(y)).collect();
-        of.into_iter().chain(lows).map(|x| form.by(x).unwrap_or_else(|| CommitId::first_set(f))).collect()
+        of.into_iter().chain(lows).map(|x| form.by(x).unwrap_or_else(|| SuccessionId::first(f))).collect()
     }
 
     /// The keys of what it goes by and nothing replaces.

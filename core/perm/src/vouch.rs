@@ -8,7 +8,7 @@ use crate::look::Look;
 use crate::parts::{giving, Dated, Key, Need, E};
 use crate::perm::Perm;
 use crate::types::{Commit, CommitList, Content, Word, WriteId};
-use osis_base::{ActorKeyId, CommitId, Role, Tid};
+use osis_base::{ActorId, ActorKeyId, CommitId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Per commit of a lowering or a succession, commits to name against it.
@@ -56,19 +56,19 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// What successions of `f` may take of what is held on `on`, by their dates.
-    fn dated_on(&self, f: &Tid, on: &Tid) -> BTreeSet<Dated> {
+    fn dated_on(&self, f: &ActorId, on: &Tid) -> BTreeSet<Dated> {
         let acts = self.parts.grant(f, on).into_iter().flat_map(|e| self.parts.ed(e).resting.iter()).filter_map(|x| self.parts.it(x.1).dated);
         acts.chain(self.dated_texts(f, self.parts.actors.late(f)).filter(|d| d.on == *on)).collect()
     }
 
     /// What succession `s` of `f` may take by its date.
-    fn dated_by(&self, s: &CommitId, f: &Tid) -> BTreeSet<Dated> {
+    fn dated_by(&self, s: &CommitId, f: &ActorId) -> BTreeSet<Dated> {
         let acts = self.parts.dated_by.of(s).iter().filter_map(|&x| self.parts.it(x).dated).collect::<Vec<_>>();
         acts.into_iter().chain(self.dated_texts(f, self.parts.actors.late_by(s)).filter(|d| d.by == *s)).collect()
     }
 
     /// Of content, by what keys signed it and when it came.
-    fn dated_texts<'a>(&'a self, f: &'a Tid, late: Vec<(ActorKeyId, u64, u64)>) -> impl Iterator<Item = Dated> + 'a {
+    fn dated_texts<'a>(&'a self, f: &'a ActorId, late: Vec<(ActorKeyId, u64, u64)>) -> impl Iterator<Item = Dated> + 'a {
         let texts = late.into_iter().flat_map(|(k, after, by)| self.facts.store.signed(f, &k, after, by)).filter_map(|id| self.facts.store.get(&id));
         texts.flat_map(|t| {
             let by = self.parts.actors.auth(f, &t.signed, t.needs, Rivals::Own).dated(t.received);
@@ -77,13 +77,13 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Whether `d`, of `f`, takes what it does here.
-    fn takes_by_date(&self, d: &Dated, f: &Tid) -> bool {
+    fn takes_by_date(&self, d: &Dated, f: &ActorId) -> bool {
         self.look().takes_by_date(&d.by, &Asks { names: &[], on: d.on, role: Role::Admin, class: Class::Asked, author: *f, other: None }, d.need)
     }
 
     /// Whether what held commit `c` does on `on` may be taken by the date of its author's succession `s`, by one who trusts
     /// nothing (spec/actors.md §5.4).
-    fn may_be_dated(&self, c: &CommitId, on: &Tid, s: &CommitId, author: &Tid) -> bool {
+    fn may_be_dated(&self, c: &CommitId, on: &Tid, s: &CommitId, author: &ActorId) -> bool {
         self.dated_needs(c, on).into_iter().any(|need| self.may_take(Dated { by: *s, on: *on, need }, author))
     }
 
@@ -106,7 +106,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// The level at which held commit `c` is to be its author's for all its parts on `on` to count, of what its keys were ever
     /// of. (One key may be that of every level: what a writer may speak for goes by the part.)
-    fn level(&self, c: &CommitId, on: &Tid, author: &Tid, keys: &[ActorKeyId]) -> Option<Role> {
+    fn level(&self, c: &CommitId, on: &Tid, author: &ActorId, keys: &[ActorKeyId]) -> Option<Role> {
         let top = self.parts.actors.level(author, keys)?;
         let items = self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| self.parts.it(s)).filter(|it| it.on == *on);
         let acts = items.map(|it| if it.idle() || it.takes() { top } else { it.gives().unwrap_or(top) });
@@ -149,7 +149,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// The lowerings against which a word for held commit `c` on `on` is owed: those it fell to that no word answers, of the
     /// ones it came in time against (spec/validity.md §1.8 Unasked), but that of a grant `by` rests on.
-    fn unanswered_by(&self, c: &CommitId, on: &Tid, by: &Tid) -> BTreeSet<CommitId> {
+    fn unanswered_by(&self, c: &CommitId, on: &Tid, by: &ActorId) -> BTreeSet<CommitId> {
         let Some((_, _, received)) = self.signed(c) else { return BTreeSet::new() };
         let of = self.fell_to(c).remove(on).unwrap_or_default();
         let ok = |r: &CommitId| self.acts_of(r).all(|(_, it)| received <= it.key.ts.wall_ms().0 && received < it.received && self.parts.ed(it.e).name.0 != *by);
@@ -213,12 +213,12 @@ impl<S: Store + Clone> Perm<S> {
     /// lowering of its actor's grant that it came in time against (`owed`).
     pub fn struck_dates(&self, s: &CommitId) -> BTreeSet<Tid> {
         let Some(f) = self.parts.actors.succession(s).map(|s| s.actor) else { return BTreeSet::new() };
-        self.dated_by(s, &f).iter().filter(|d| !self.unnamed(d, &f, &Tid::PUBLIC).is_empty()).map(|d| d.on).collect()
+        self.dated_by(s, &f).iter().filter(|d| !self.unnamed(d, &f, &ActorId::PUBLIC).is_empty()).map(|d| d.on).collect()
     }
 
     /// The lowerings that strike `d`, what a succession of `f` took by its date, no word for that standing: those it came in time
     /// against, but of the grant `by` rests on.
-    fn unnamed(&self, d: &Dated, f: &Tid, by: &Tid) -> Vec<CommitId> {
+    fn unnamed(&self, d: &Dated, f: &ActorId, by: &ActorId) -> Vec<CommitId> {
         let l = self.look();
         let Some((e, it, c)) = self.parts.grant(f, &d.on).and_then(|e| Some((e, self.parts.as_dated(*d, *f, e)?, self.parts.actors.succession(&d.by)?))) else { return vec![] };
         if self.takes_by_date(d, f) || !l.r.has(l.p, &l, e, d.need, it.key.first()) {

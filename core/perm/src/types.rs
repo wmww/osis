@@ -1,7 +1,7 @@
 //! What the node hands perm (`Commit`), and names of its parts. The node adapts commit headers and deltas into these;
 //! perm parses no bytes and never panics on one.
 
-use osis_base::{ActorKeyId, Ak, CommitId, Role, Tid, Ts};
+use osis_base::{ActorId, ActorKeyId, Ak, CommitId, Role, Tid, Ts};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -90,7 +90,7 @@ pub struct Commit {
     pub ts: Ts,
     /// The wall ms this node received it at (spec/actors.md §4.2).
     pub received: u64,
-    pub author: Tid,
+    pub author: ActorId,
     /// The keys of its author that signed it.
     pub signed: Vec<ActorKeyId>,
     /// What a role commit says for others, but for a list against its own lowerings (`GrantWrite::list`).
@@ -127,7 +127,7 @@ pub enum PartKind {
 /// A write on `actor`'s grant: a `roles.0` write.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GrantWrite {
-    pub actor: Tid,
+    pub actor: ActorId,
     /// `None`: a revoke.
     pub value: Option<Grant>,
     /// Its list (spec/validity.md §1.7).

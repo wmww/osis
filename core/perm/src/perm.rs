@@ -11,7 +11,7 @@ use crate::look::{self, Look, Side, Values};
 use crate::parts::{self, giving, slot, taking, Act, Item, Key, Parts, E, END, FIRST};
 use crate::types::{Commit, Content, Grant, PartKind, RequestRoles, WriteId};
 use osis_base::flat::Set;
-use osis_base::{ActorKeyId, CommitId, Role, Tid};
+use osis_base::{ActorId, ActorKeyId, CommitId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
@@ -46,22 +46,22 @@ pub struct Changed {
     /// The new parts, and the grant writes that came to apply or no more.
     pub parts: BTreeSet<WriteId>,
     /// Per grant (actor, target), the earliest key from which what it gives may have changed.
-    pub grants: BTreeMap<(Tid, Tid), Key>,
+    pub grants: BTreeMap<(ActorId, Tid), Key>,
     /// Per grant, the latest key of a lowering that came or went, or before which what it gives may have changed.
-    pub cuts: BTreeMap<(Tid, Tid), Key>,
+    pub cuts: BTreeMap<(ActorId, Tid), Key>,
     /// Commits the words for which moved: named by a list that came or went, or resting on a grant that moved, carried by a snapshot a held list names that came, went or changed what it
     /// carries; an own cover a lowering of its author lists that came to stand or no more.
     pub named: BTreeSet<CommitId>,
     /// The actors whose sets of keys, or which of them the node goes by, are others.
     pub actors: BTreeSet<Tid>,
     /// Per actor and key, the ms after which commits signed with it came that may be its actor's no more, or now.
-    pub signed: BTreeMap<(Tid, ActorKeyId), u64>,
+    pub signed: BTreeMap<(ActorId, ActorKeyId), u64>,
     /// What may be taken by a succession's date, or no more: per actor and key, the ms after which and by which it came. And the
     /// successions.
-    pub dated: BTreeSet<(Tid, ActorKeyId, u64, u64)>,
+    pub dated: BTreeSet<(ActorId, ActorKeyId, u64, u64)>,
     pub dates: BTreeSet<CommitId>,
     /// The grants a write of which came or went as one that could have applied (`Perm::could`).
-    pub could: BTreeSet<(Tid, Tid)>,
+    pub could: BTreeSet<(ActorId, Tid)>,
 }
 
 impl Changed {
@@ -128,9 +128,9 @@ impl Default for Perm<MemStore> {
 #[derive(Clone, Copy, Default)]
 pub struct Moves<'a> {
     /// The things whose record came, with the mint admin, or went; for an actor, itself.
-    pub records: &'a [(Tid, Option<Tid>)],
+    pub records: &'a [(Tid, Option<ActorId>)],
     /// The actors whose record came, with their first keys, or went.
-    pub actors: &'a [(Tid, Option<Keys>)],
+    pub actors: &'a [(ActorId, Option<Keys>)],
     /// The commits and successions no longer held, and those held now: each added or, where held already, replaced by the
     /// version given.
     pub gone: &'a [CommitId],
@@ -693,7 +693,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Whether succession `d.by` of `f` may take `d` by its date with nothing trusted.
-    pub(super) fn may_take(&self, d: parts::Dated, f: &Tid) -> bool {
+    pub(super) fn may_take(&self, d: parts::Dated, f: &ActorId) -> bool {
         let r = &self.open;
         let (up, may) = (|a: Act| r.verdict(a) == Verdict::Stands, |a: Act| r.verdict(a) != Verdict::Falls);
         r.takes_by_date(&self.parts, &judge::Two::new(&up, &may, false, &[]).sure(), f, d)
@@ -718,7 +718,7 @@ impl<S: Store + Clone> Perm<S> {
     /// whose acts all fell, and those that would strike it.
     /// Invariant: no end that stands in the node's reading is left out where its author has admin there, or the
     /// lowering would fell what its own basis rests on, and the key it makes would not count (spec/commits.md §2).
-    pub fn unlisted(&self, list: &BTreeSet<CommitId>, grant: &(Tid, Tid)) -> BTreeSet<CommitId> {
+    pub fn unlisted(&self, list: &BTreeSet<CommitId>, grant: &(ActorId, Tid)) -> BTreeSet<CommitId> {
         let fell = |s, it: &Item| it.acts(s).all(|a| self.reading().verdict(a) == Verdict::Falls) && !(it.leave && self.end_stands(&it.id, Side::Own));
         let mut out: BTreeSet<CommitId> = list.iter().filter(|c| self.acts_of(c).next().is_some() && self.acts_of(c).all(|(s, it)| fell(s, it))).copied().collect();
         self.against(grant, list, &mut out);
@@ -727,7 +727,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// Adds to `out` those of `list` that hold a standing taking on `grant` that would strike the lowering, no
     /// giving after it giving admin.
-    fn against(&self, grant: &(Tid, Tid), list: &BTreeSet<CommitId>, out: &mut BTreeSet<CommitId>) {
+    fn against(&self, grant: &(ActorId, Tid), list: &BTreeSet<CommitId>, out: &mut BTreeSet<CommitId>) {
         use judge::Sight;
         let own = self.on(Side::Own);
         let mut since: Vec<CommitId> = vec![];
@@ -785,17 +785,17 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// The last part on (actor, target) that applies, before `k` where given: its ID, and the value it writes.
-    pub fn last(&self, actor: &Tid, target: &Tid, k: Option<&Key>) -> Option<(WriteId, Option<Grant>)> {
+    pub fn last(&self, actor: &ActorId, target: &Tid, k: Option<&Key>) -> Option<(WriteId, Option<Grant>)> {
         self.look().last(&(*actor, *target), k.copied().unwrap_or(END)).map(|it| (it.id, it.value))
     }
 
     /// The last giving on (actor, target) that stands, before `k` where given: its part and value.
-    pub fn last_giving(&self, actor: &Tid, target: &Tid, k: Option<&Key>) -> Option<(WriteId, Grant)> {
+    pub fn last_giving(&self, actor: &ActorId, target: &Tid, k: Option<&Key>) -> Option<(WriteId, Grant)> {
         self.look().last_giving(&(*actor, *target), k.copied().unwrap_or(END)).and_then(|it| Some((it.id, it.value?)))
     }
 
     /// Whether a self-revoke of (actor, target) applies with no lowering since.
-    pub fn unanswered(&self, actor: &Tid, target: &Tid) -> bool {
+    pub fn unanswered(&self, actor: &ActorId, target: &Tid) -> bool {
         self.look().unanswered(&(*actor, *target))
     }
 
@@ -805,7 +805,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// The held commits of `actor` on `target`, what a list of a lowering of its grant names (spec/validity.md §1.7).
-    pub fn resting(&self, actor: &Tid, target: &Tid) -> BTreeSet<CommitId> {
+    pub fn resting(&self, actor: &ActorId, target: &Tid) -> BTreeSet<CommitId> {
         let mut out = self.parts.resting(actor, target);
         out.extend(self.facts.along(&(*actor, *target)));
         // (by which its successions go on taking what they do by their dates: spec/validity.md §1.7)
@@ -814,7 +814,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Those with a grant write or words alone.
-    pub fn acts_resting(&self, actor: &Tid, target: &Tid) -> BTreeSet<CommitId> {
+    pub fn acts_resting(&self, actor: &ActorId, target: &Tid) -> BTreeSet<CommitId> {
         self.parts.resting(actor, target)
     }
 
@@ -861,28 +861,28 @@ impl<S: Store + Clone> Perm<S> {
 
     /// What (actor, target) gives after each part on it that applies, in key order: it starts from its record grant,
     /// if one.
-    pub fn history(&self, actor: &Tid, target: &Tid) -> Vec<(Key, Values)> {
+    pub fn history(&self, actor: &ActorId, target: &Tid) -> Vec<(Key, Values)> {
         self.look().history(&(*actor, *target))
     }
 
     /// What (actor, target) gives just before `key` (`None`: in the end), read as `side`.
-    pub fn values(&self, actor: &Tid, target: &Tid, key: Option<&Key>, side: Side) -> Values {
+    pub fn values(&self, actor: &ActorId, target: &Tid, key: Option<&Key>, side: Side) -> Values {
         let of = |s: &Side| self.on(*s).values(&(*actor, *target), key.copied().unwrap_or(END));
         self.parts(side).iter().map(|v| v.iter().map(of).reduce(look::either).unwrap_or_default()).reduce(|a, b| look::both(&a, &b)).unwrap_or_default()
     }
 
     /// The grants what gives may differ from side to side: those with an undecided act of the open reading on them.
-    pub fn unsure(&self) -> BTreeSet<(Tid, Tid)> {
+    pub fn unsure(&self) -> BTreeSet<(ActorId, Tid)> {
         self.open.open.iter().map(|&a| self.parts.it(slot(a))).filter(|it| it.dated.is_none()).map(|it| self.parts.ed(it.e).name).collect()
     }
 
     /// Whether (actor, target) gives `r` just before `key` (`None`: in the end), read as `side`.
-    pub fn gives(&self, actor: &Tid, target: &Tid, r: Role, key: Option<&Key>, side: Side) -> bool {
+    pub fn gives(&self, actor: &ActorId, target: &Tid, r: Role, key: Option<&Key>, side: Side) -> bool {
         self.holds_as(side, |l| l.has(&(*actor, *target), r, key.copied().unwrap_or(END)))
     }
 
     /// The role (actor, target) gives just before `key` (`None`: in the end), read as `side`.
-    pub fn role(&self, actor: &Tid, target: &Tid, key: Option<&Key>, side: Side) -> Option<Role> {
+    pub fn role(&self, actor: &ActorId, target: &Tid, key: Option<&Key>, side: Side) -> Option<Role> {
         [Role::Admin, Role::Write, Role::Read, Role::Sync].into_iter().find(|&r| self.gives(actor, target, r, key, side))
     }
 
@@ -897,7 +897,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// The role (actor, target) gives in the end, and what it lets grant.
-    pub fn last_role(&self, actor: &Tid, target: &Tid) -> (Option<Role>, Option<Role>) {
+    pub fn last_role(&self, actor: &ActorId, target: &Tid) -> (Option<Role>, Option<Role>) {
         self.look().last_role(&(*actor, *target))
     }
 }

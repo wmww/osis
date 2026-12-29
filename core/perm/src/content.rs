@@ -7,21 +7,21 @@ use crate::look::Look;
 use crate::parts::Key;
 use crate::perm::Changed;
 use crate::types::{Commit, CommitList, Content, Delta, DeltaClass, Part, PartKind, RequestRoles, WriteId};
-use osis_base::{ActorKeyId, Ak, CommitId, Role, Tid, Ts};
+use osis_base::{ActorId, ActorKeyId, Ak, CommitId, Role, Tid, Ts};
 use osis_base::flat::{Map, SetMap};
 use std::collections::BTreeSet;
 use std::ops::Bound;
 use std::sync::Arc;
 
 /// A grant: (actor, target).
-pub type Pair = (Tid, Tid);
+pub type Pair = (ActorId, Tid);
 
 /// A held delta's facts: everything content reads of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fact {
     pub id: WriteId,
     pub ts: Ts,
-    pub author: Tid,
+    pub author: ActorId,
     pub signed: Arc<[ActorKeyId]>,
     pub received: u64,
     /// The start of its `ts` (spec/validity.md §2.1 Position).
@@ -70,13 +70,13 @@ pub trait Store {
     /// Sets whether snapshot `s` carries `c`.
     fn carry(&mut self, s: &WriteId, c: CommitId, on: bool);
     /// The own covers signed by `author`.
-    fn own_covers(&self, author: &Tid) -> Vec<WriteId>;
+    fn own_covers(&self, author: &ActorId) -> Vec<WriteId>;
     /// Every delta of grant `e`, positioned within (`from`, `to`): the index that
     /// turns `Changed` into the deltas to judge again.
     fn through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId>;
     /// Every delta of `actor` signed with `key` among others and, where with it alone, received later than `after` and not later than
     /// `by`.
-    fn signed(&self, actor: &Tid, key: &ActorKeyId, after: u64, by: u64) -> Vec<WriteId>;
+    fn signed(&self, actor: &ActorId, key: &ActorKeyId, after: u64, by: u64) -> Vec<WriteId>;
     /// Every delta held (full readings: tests, forks).
     fn all(&self) -> Vec<WriteId>;
 }
@@ -92,7 +92,7 @@ pub struct MemStore {
     own: SetMap<Tid, WriteId>,
     through: SetMap<Pair, (Key, WriteId)>,
     /// When each came, `u64::MAX` for one signed with several keys.
-    signed: SetMap<(Tid, ActorKeyId), (u64, WriteId)>,
+    signed: SetMap<(ActorId, ActorKeyId), (u64, WriteId)>,
 }
 
 /// The entries of `m[e]` positioned within (`from`, `to`).
@@ -161,13 +161,13 @@ impl Store for MemStore {
         self.carrying.mark(c, *s, on);
         self.carried.mark(*s, c, on);
     }
-    fn own_covers(&self, author: &Tid) -> Vec<WriteId> {
+    fn own_covers(&self, author: &ActorId) -> Vec<WriteId> {
         self.own.get(author).into_iter().flatten().copied().collect()
     }
     fn through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
         in_range(&self.through, e, from, to)
     }
-    fn signed(&self, actor: &Tid, key: &ActorKeyId, after: u64, by: u64) -> Vec<WriteId> {
+    fn signed(&self, actor: &ActorId, key: &ActorKeyId, after: u64, by: u64) -> Vec<WriteId> {
         let at = |t: u64| (t, WriteId(CommitId([0; 32]), 0));
         let (from, end) = (at(after.saturating_add(1)), at(by.saturating_add(1)));
         let Some(s) = self.signed.get(&(*actor, *key)) else { return vec![] };

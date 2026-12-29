@@ -13,7 +13,7 @@
 use crate::parts::{giving, slot, taking, Act, Dated, Item, Key, Need, Parts, Slot, ADMIN, E, END, FIRST};
 use osis_base::flat::{Map, Set, SetMap};
 use crate::auth::Auth;
-use osis_base::{CommitId, Role, Tid};
+use osis_base::{ActorId, CommitId, Role, Tid};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -186,7 +186,7 @@ pub(super) struct Asks<'a> {
     pub role: Role,
     pub class: Class,
     /// Whose it is, for a word against a succession.
-    pub author: Tid,
+    pub author: ActorId,
     /// Whether another actor may speak for it against one, and with what role on its thing.
     pub other: Option<Role>,
 }
@@ -656,7 +656,7 @@ impl Reading {
     }
 
     /// Whether succession `d.by` of `f` takes `d` by its date (spec/actors.md §4.2), read as what strikes.
-    pub fn takes_by_date(&self, p: &Parts, s: &(impl Hears + ?Sized), f: &Tid, d: Dated) -> bool {
+    pub fn takes_by_date(&self, p: &Parts, s: &(impl Hears + ?Sized), f: &ActorId, d: Dated) -> bool {
         if let Some(&x) = p.dated.get(&d) {
             return s.strikes(taking(x));
         }
