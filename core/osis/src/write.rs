@@ -215,9 +215,9 @@ impl<'d> Write<'d> {
         let mut ts: Vec<Tid> = self
             .ops
             .iter()
-            .flat_map(|o| match o {
-                WriteOp::Create(r) => vec![r.tid()],
-                WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Expires { tid, .. } | WriteOp::PurgeOnReplace { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => vec![*tid],
+            .map(|o| match o {
+                WriteOp::Create(r) => r.tid(),
+                WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Expires { tid, .. } | WriteOp::PurgeOnReplace { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => *tid,
             })
             .filter(|t| !self.created.contains(t))
             .collect();

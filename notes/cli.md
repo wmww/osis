@@ -23,7 +23,7 @@ Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The valu
 - **`write` scripts**: one script is one commit. A line's token is one value. `create --as NAME` makes `$NAME` usable after it.
 - **Pairing** is two lines the user carries between nodes. Both commands stay until the new node's dial entry (the first new one, as none says whose it is) is on the account and at the offering node (the last act of pairing), so neither leaves the other without its one source, and an offer whose node never came adds no node.
 - **Thin client**: `--node ADDR --client-secret FILE`, with no store. It has no home, so it names an admin and what to hold from when creating (`create --admin G --in H`).
-- **As whom**: a write is by one actor, and what is written on a thing is written as whoever may write that thing. So `create --admin G` for another actor G of the person's takes `--in` a thing written as G, or `--in node`, and a locator of what was granted to G is redeemed with `--in` such a thing. A server joins with `--in node`: it is then found by its address alone.
+- **As whom**: a write is by one actor, and what is written on a thing is written as whoever may write that thing. So `create --admin G` for another actor G of the person's takes `--in` a thing written as G, or `--in root`, and a locator of what was granted to G is redeemed with `--in` such a thing. A server joins with `--in root`: it is then found by its address alone.
 - **Addresses** are `URL#KEY.NAME` as `serve` prints them. One without the name serves only where the node is known otherwise, as from a link.
 - **`-v`** prints the node's notifications to stderr while a networked command runs.
 
@@ -32,7 +32,7 @@ CBOR diagnostic notation narrowed to one printed form per value. Printer: `cli/s
 ```text
 value  := string | blob | "true" | "false" | int | float | ref | list | map | set | enum | tag
 string := JSON string ("\u" escapes incl. surrogate pairs; printer escapes ", \, controls, DEL)
-blob   := "h'" hex "'"  |  "b64'" base64 or base64url, padding optional "'"   (input only)
+blob   := "b64'" base64url "'"  |  "h'" hex "'"   (hex, base64 and padding: input only; an actor's ID stands so in a value)
 int    := "-"? digits                          (i64; no leading zeros)
 float  := "-"? digits ("." digits)? (("e"|"E") ("+"|"-")? digits)?  with "." or exponent
         | "NaN" | "Infinity" | "-Infinity"     (printer: Rust's shortest round-trip form; -0.0)
@@ -42,11 +42,11 @@ list   := "[" (value ","?)* "]"                set := "#{" (value ","?)* "}"
 map    := "{" (key ":" value ","?)* "}"        key := value | field-name (typed struct) | "name"
 enum   := "#" (u64 | case-name) ("(" value ")")?
 tag    := "tag(" u64 "," value ")"             (unknown tag; content as its value, or h'…' raw if undecodable)
-alias  := "me" | "home" | "node" | "public" | "$" name   (input only)
+alias  := "home" | "root" | "$" name          (input only; actors: "me" | "node" | "public", as arguments alone)
 typed  : timestamp := RFC 3339 (bare; `T` separator; real calendar dates; printed UTC, ms when nonzero; ints accepted)
          duration  := "-"? (digits ("d"|"h"|"m"|"s"|"ms"))+   (printed largest unit first; "0s")
 ```
-- `me` is the actor of the person's account (osis-account): whom others grant, `create`'s default admin and `leave`'s default actor. `home` holds what `me` makes: what `create` and `link redeem` hold from by default, and where links and clients are kept. `whoami` prints both, `node`, the node's actor, and `root`, the node root. As a thing, `node` is the node root (`--in node`). On a client `me` is its actor, and it has no home; on a node acting for no account they are the node's own. `init` makes the node and its account.
+- `me` is the actor of the person's account (osis-account): whom others grant, `create`'s default admin and `leave`'s default actor. `home` holds what `me` makes: what `create` and `link redeem` hold from by default, and where links and clients are kept. `whoami` prints both, `node`, the node's actor, and `root`, the node root. Each word names one kind: a thing where an actor is asked for is an error that says how to come by its actor. On a client `me` is its actor, and it has no home; on a node acting for no account they are the node's own. `init` makes the node and its account.
 - A struct prints as a map with field names (unknown ids numbered); untyped it is a map with int keys. Option is `#none` / `#some(v)`. Timestamps outside years 0..=9999 print as ints.
 - Whitespace anywhere between tokens; trailing commas allowed; duplicate map keys or set elements are errors; `null` is not a value. JSON input works where unambiguous: string-keyed objects read as maps, or with a schema as the struct.
 - Paths: `.name`/`.id` field, `#name`/`#id` case payload, `[i]` list index, `[value]` map key, `{value}` set element; concatenated; empty = the aspect.

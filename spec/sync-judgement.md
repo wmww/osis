@@ -29,8 +29,8 @@ T is S's thing. All of this is a function of what a node holds now: an entry lea
 - **T's grants**: T's creation record and every role commit on T of which a part could have applied (spec/validity.md §1.9), each after what it names (spec/commits.md §2 Basis). They are T's **role entries**, open to every node holding S (spec/sync-store.md §2).
 - **Inside a kept unit**: a blind store knows nothing of the other things in the scope. So their role commits, whole, and the key units of the actors they name, those that T's role entries name aside, go under S as certificates, each once. They are sealed under T's roles secret (spec/sync-store.md §2 Wraps). So a reader of T can judge and open everything in S from one blind store.
 - **Certificate**: an entry with a role commit or record and no body of S. It is one of:
-  - a **copy**, identified by its commit ID: a role commit of a thing in S's scope, or a succession of an actor, whole, in one section under the blob key;
-  - a **record blob**: one record (spec/wire.md §3).
+  - a **copy**, identified by its commit ID: a role commit of a thing in S's scope, whole, in one section under the blob key;
+  - a **record blob**: one record (spec/wire.md §3), a thing's or one of an actor's key unit.
 - **Linked blobs**: what a copy or role commit links (pages of its parts, pieces of its header's lists) goes with it.
 - **Records**: S carries the creation record of T, and of each other thing its certificates are on and the key unit of each actor these are by, each record an entry of its own: T's in the clear, the others sealed. Every node makes the same blob of a record (spec/wire.md §3 Record blob). It is judged as a body is (§3, §4), and two blobs of one as duplicates are (spec/sync-compaction.md §1 Duplicates).
 

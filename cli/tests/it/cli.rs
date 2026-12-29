@@ -873,3 +873,26 @@ fn a_pairing_never_finished_lists_no_node() {
     assert_eq!(account.nodes(&db).unwrap().len(), 1, "no node that never came");
 }
 
+
+// An actor's ID may start with `-`: it is no flag, wherever an actor is asked for.
+#[test]
+fn an_actor_starting_with_a_hyphen_is_no_flag() {
+    let (s, x) = (S::mem(), format!("-q{}", "A".repeat(41)));
+    let t = s.thing();
+    for args in [
+        &["grant", &t, &x, "read"][..],
+        &["set-role", &t, &x, "read"],
+        &["leave", &t, "--actor", &x],
+        &["create", "--admin", &x],
+        &["node", "revoke", &x],
+        &["clients", "rm", &x],
+        &["clients", "rotate", &x],
+        &["link", "end", &x],
+        &["contact", "rm", &x],
+        &["contact", "profile", &x],
+        &["writes", "--thing", &t, "--author", &x],
+    ] {
+        let o = s.call(args, "");
+        assert!(o.code != 2, "{args:?}: {}", o.err);
+    }
+}

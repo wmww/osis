@@ -54,6 +54,7 @@ pub enum Cmd {
     /// with `osis link redeem --in root`
     Add {
         chat: String,
+        #[arg(allow_hyphen_values = true)]
         account: String,
         #[arg(long, default_value = "write")]
         role: String,
@@ -71,6 +72,7 @@ pub enum Cmd {
     /// Removes a participant
     Kick {
         chat: String,
+        #[arg(allow_hyphen_values = true)]
         account: String,
         /// They erase what they hold, whatever the chat's default
         #[arg(long)]

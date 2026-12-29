@@ -801,7 +801,13 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
     lines.push(format!("state\t{}", if known { "present" } else { "empty" }));
     lines.push(format!("role\t{}", role.map_or("none", Role::name)));
     let changed = db.changed(t)?;
-    let stamp = |c: Option<osis::Stamp>| c.map_or("unknown".into(), |c| format!("{} by {}", ts_text(ctx.g.raw, c.written.0), c.author));
+    let stamp = |c: Option<osis::Stamp>| {
+        c.map_or("unknown".into(), |c| {
+            // who wrote as the one before, as far as this node may see
+            let by: Vec<String> = std::iter::once(&c.author).chain(&c.behind).map(ToString::to_string).collect();
+            format!("{} by {}", ts_text(ctx.g.raw, c.written.0), by.join(", written by "))
+        })
+    };
     lines.push(format!("created\t{}", stamp(created.clone())));
     lines.push(format!("changed\t{}", stamp(changed.clone())));
     let j = J::obj([

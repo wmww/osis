@@ -8,7 +8,7 @@ use std::path::PathBuf;
 pub const PAGE: usize = 256;
 
 #[derive(Parser, Debug)]
-#[command(name = "osis", version, about = "osis from the command line: read, write, watch, share and sync things", disable_help_subcommand = true)]
+#[command(name = "osis", version, about = "osis from the command line: read, write, watch, share and sync things", disable_help_subcommand = true, after_help = "A thing (T) is named by its tid, osis://..., or as `home` or `root`. An actor, whoever can be granted a role, is named\nby its ID, or as `me`, `node` or `public` (`whoami` prints whom these name).")]
 pub struct Cli {
     #[command(flatten)]
     pub g: Global,
@@ -110,7 +110,7 @@ pub struct ListArgs {
     #[arg(long = "max", value_name = "N", default_value_t = PAGE)]
     pub max: usize,
     /// By this author (repeatable)
-    #[arg(long, value_name = "A")]
+    #[arg(long, value_name = "A", allow_hyphen_values = true)]
     pub author: Vec<String>,
     /// content, revert, role or snapshot (repeatable)
     #[arg(long, value_name = "KIND")]
@@ -288,6 +288,7 @@ pub enum Cmd {
     /// ROLE: as it is). Never lowers. Waits until T's other nodes hold the grant (exit 6 past --timeout: done here, it goes on as this node syncs)
     Grant {
         t: String,
+        #[arg(allow_hyphen_values = true)]
         actor: String,
         role: Option<String>,
         /// ACTOR may add new actors, up to its own role
@@ -303,6 +304,7 @@ pub enum Cmd {
     /// `grant` does; a revoke waits for nothing
     SetRole {
         t: String,
+        #[arg(allow_hyphen_values = true)]
         actor: String,
         role: String,
         #[command(flatten)]
@@ -315,7 +317,7 @@ pub enum Cmd {
     /// admin behind (no catching up)
     Leave {
         t: String,
-        #[arg(long, value_name = "ACTOR")]
+        #[arg(long, value_name = "ACTOR", allow_hyphen_values = true)]
         actor: Option<String>,
         /// Allow leaving T with no admin, for good: nobody can change its grants again
         #[arg(long = "leave-adminless")]
@@ -363,7 +365,7 @@ pub enum Cmd {
 pub struct CreateArgs {
     /// Mint admin, an actor (default: `me`). Whoever acts as it reads the new thing, and
     /// until first shared it costs less than a thing of its own
-    #[arg(long, value_name = "A")]
+    #[arg(long, value_name = "A", allow_hyphen_values = true)]
     pub admin: Option<String>,
     /// The thing whose holds.0 holds it by a strong (default: `home`; the node root for --admin node). It is written as
     /// the same actor
@@ -432,7 +434,11 @@ pub enum ForkCmd {
     /// List what was done in each: `FORK COMMIT THING|- AUTHOR ACTOR|keys [stands]` (whom it revoked on THING, or that it replaced AUTHOR's keys), then how many were left out
     Ls,
     /// Make one count: its commit, and whom it revoked or `keys`, as listed. The one of yourself, against one this node made: you are out, at every node
-    Choose { commit: String, took: String },
+    Choose {
+        commit: String,
+        #[arg(allow_hyphen_values = true)]
+        took: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -450,7 +456,7 @@ pub enum NodeCmd {
     /// Revoke a node from this account, listing the links it can still use
     Revoke {
         // its own id: `node` is the global `--node`'s, whose value this would become
-        #[arg(id = "revoked_node", value_name = "NODE")]
+        #[arg(id = "revoked_node", value_name = "NODE", allow_hyphen_values = true)]
         node: String,
         #[command(flatten)]
         d: SetRoleFlags,
@@ -477,9 +483,15 @@ pub enum ClientsCmd {
     Ls,
     /// Remove one: closes its connections, removes its grants and its
     /// entry (none: exit 3)
-    Rm { actor: String },
+    Rm {
+        #[arg(allow_hyphen_values = true)]
+        actor: String,
+    },
     /// A new secret for one (printed only here); the old one and its connections end
-    Rotate { actor: String },
+    Rotate {
+        #[arg(allow_hyphen_values = true)]
+        actor: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -509,7 +521,10 @@ pub enum LinkCmd {
     /// The account's working links (of thing T)
     Ls { t: Option<String> },
     /// End link ID (a join no writer received yet is undone)
-    End { id: String },
+    End {
+        #[arg(allow_hyphen_values = true)]
+        id: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -524,9 +539,15 @@ pub enum ContactCmd {
     /// grant this one)
     Add { link: String },
     /// Removes a contact: leaves what its link joined and lets its profile go
-    Rm { actor: String },
+    Rm {
+        #[arg(allow_hyphen_values = true)]
+        actor: String,
+    },
     /// This account's profile, a thing, or that of the contact ACTOR
-    Profile { actor: Option<String> },
+    Profile {
+        #[arg(allow_hyphen_values = true)]
+        actor: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]

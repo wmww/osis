@@ -5,7 +5,7 @@
 
 ## Deployment
 - **State** lives outside the repo in `~/osis-dogfood/`: pinned binaries, and one directory per store, named `<who>-<pin>`. Never commit an address, card, link, locator or tid: they are what someone needs to join or flood the channel.
-- **The shared node** is a node on a machine others can reach. It cannot read the channel. It takes part as its node root, whom its address names, so that members find it by the address alone. The channel's admin redeems a link of its (the card), which makes it known to them, gives it sync on the channel (`osis-chat add --role sync`), and it redeems the channel's locator (`link redeem --in node`). Members never meet: a joiner redeems the link there.
+- **The shared node** is a node on a machine others can reach. It cannot read the channel. It takes part as its node's actor, whom its address names, so that members find it by the address alone. The channel's admin redeems a link of its (the card), which makes it known to them, gives it sync on the channel (`osis-chat add --role sync`), and it redeems the channel's locator (`link redeem --in root`). Members never meet: a joiner redeems the link there.
 - **A link names the shared node only where it is made while connected to it and after its grant.** A member who was in before it was granted reaches it once they have heard of the grant from another member.
 - **Members** dial it with `--dial URL#KEY.NAME` on every command. Each store has a daemon as a systemd user unit, and other commands go through it. Start the daemon only after any direct command on that store has ended.
 - **`--no-lan` everywhere**, or the dogfood nodes meet the test nodes on the same machine.

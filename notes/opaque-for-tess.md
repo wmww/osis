@@ -44,7 +44,7 @@ It is your outline (keys give the ability to act as an actor, those with a role 
 5. An account is three things: the account, its actor, and a home for what the person makes.
 6. Whoever reads a profile still sees its other readers, as actors.
 7. An address a node gives out is longer, as it carries the node's name. One written down before does not work alone.
-8. A server takes part as its node root, which its address names (`osis link redeem --in node`), with one grant of sync for each thing it is to keep. Never give it the account, or it sees the nodes.
+8. A server takes part as its node's actor, which its address names (`osis link redeem --in root`), with one grant of sync for each thing it is to keep. Never give it the account, or it sees the nodes.
 9. Whoever was in a chat before a server was added cannot use that server until another member, up at the same time, has told them of the grant.
 10. What was granted to a team has to be redeemed for a thing of the team's (`--in`): redeemed as oneself, nobody answers.
 11. `osis-chat relay` is gone: adding a server is one grant (`osis-chat add NODE --role sync`).
