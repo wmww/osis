@@ -17,24 +17,24 @@ impl Engine {
     /// (spec/sync-set.md §3).
     pub fn unhold(&mut self, s: Strong) -> Result<()> {
         let mut m = Mutation::new();
-        m.op(self.core.tid(), &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Remove(Value::Strong(s.0)) })?;
+        m.op(self.core.root(), &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Remove(Value::Strong(s.0)) })?;
         self.commit(m).map(|_| ())
     }
 }
 
-/// The node's first start (spec/sync-set.md §1), in `tx`: its node root, an actor with nothing behind it.
+/// The node's first start (spec/sync-set.md §1), in `tx`: its actor, and the node root minted with it.
 pub(crate) fn first_start(tx: &mut Tx<'_>) -> Result<()> {
-    let rec = tx.core.id.record().clone();
-    let me = rec.tid();
+    let (rec, root) = (tx.core.id.record().clone(), tx.core.id.root_record().clone());
+    crate::actors::learn(tx, osis_commit::Record::Actor(rec))?;
     let mut m = Mutation::new();
-    m.create(rec);
-    m.author(me);
+    m.create(root);
+    m.author(tx.core.me());
     crate::engine::write::commit_in(tx, m).map(drop)
 }
 
 /// Writes a strong from the node root's `holds.0` to `t`, in `tx`.
 pub(crate) fn hold_in(tx: &mut Tx<'_>, t: Tid) -> Result<()> {
     let mut m = Mutation::new();
-    m.op(tx.core.tid(), &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(t)) })?;
+    m.op(tx.core.root(), &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(t)) })?;
     crate::engine::write::commit_in(tx, m).map(|_| ())
 }

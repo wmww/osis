@@ -5,7 +5,7 @@
 //! A node is immutable (content-addressed), so what lies below it is a memo over whether it is
 //! held alone: a body sharing most of its tree with another reads only its new nodes.
 
-use crate::sync::{PartSet, Unit, UnitKind, Wrap};
+use crate::sync::{PartSet, Unit, Wrap};
 use crate::engine::Engine;
 use crate::error::Result;
 use osis_base::memo::Memo;
@@ -31,7 +31,7 @@ impl PieceLink {
 
     /// Its blob's key in the clear, where it goes under `u` with a role entry (spec/sync-store.md §2 Wraps).
     pub fn open_wrap(&self, u: &Unit) -> Option<Wrap> {
-        let open = self.role.is_some_and(|t| u.kind == UnitKind::Keys || t == u.tid);
+        let open = self.role.is_some_and(|t| Some(t) == u.tid());
         open.then(|| Wrap::Open(osis_crypto::open_wrap(&Secret32::from_bytes(self.link.key), 0)))
     }
 

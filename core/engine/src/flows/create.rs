@@ -6,15 +6,15 @@ use super::Done;
 use crate::engine::Engine;
 use crate::error::{Error, Result};
 use crate::Mutation;
-use osis_base::{Role, Tid};
+use osis_base::{ActorId, Role, Tid};
 
 impl Engine {
-    /// Creates a thing whose mint admin is `admin` (this node, or an actor it holds write on):
+    /// Creates a thing whose mint admin is `admin`, an actor this node acts as:
     /// a commit carrying its `created.0` and the strong that holds it (`hold_where_it_lives`).
-    pub fn create_with_admin(&mut self, admin: &Tid) -> Result<(Tid, Done)> {
+    pub fn create_with_admin(&mut self, admin: &ActorId) -> Result<(Tid, Done)> {
         let a = *admin;
-        if a != self.core.tid() && self.role_on(&a) < Some(Role::Write) {
-            return Err(Error::Permission { tid: a, needs: Role::Write });
+        if self.judged(|st| st.signs(&a)) < Some(Role::Write) {
+            return Err(Error::NotActing(a));
         }
         let mut m = Mutation::new();
         let t = self.new_thing(&mut m, a);

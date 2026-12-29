@@ -1,15 +1,15 @@
-//! What the engine gives perm (notes/engine-roles.md), and perm over it. `Held`: the creation records, the grant writes and
-//! the successions of the held role commits, by commit and by thing, persistent (a mark is a clone, `Held::restore`),
+//! What the engine gives perm (notes/engine-roles.md), and perm over it. `Held`: the creation records and the grant writes of
+//! the held role commits, by commit and by thing, persistent (a mark is a clone, `Held::restore`),
 //! remembering what moved since perm last took it (`take_moves`). `Perms`: `osis_perm::Perm` over them.
 //!
 //! Reads and changes are stamped for memos (`memo::Stamps`): a record by its thing (`created`), all else per key of each
 //! map (`Row`), and what is read of perm by what it can see (`Read`).
 
 use super::maps::Indexed;
+use crate::apply::Lack;
 use imbl::{OrdMap, OrdSet};
 use osis_base::memo::Stamps;
-use osis_base::{ActorKey, ActorKeyId, CommitId, CreationRecord, Role, Tid, Ts};
-use osis_schema::core_types::Gives;
+use osis_base::{ActorId, CommitId, CreationRecord, Role, SuccessionId, Tid, Ts};
 use osis_perm::{Changed, Grant, GrantWrite, Moves, Perm, Side, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Point {
     pub ts: Ts,
-    pub node: Tid,
+    pub author: ActorId,
     pub commit: CommitId,
 }
 
@@ -27,31 +27,19 @@ pub struct Point {
 pub struct Grants {
     pub id: CommitId,
     pub ts: Ts,
-    pub author: Tid,
+    pub author: ActorId,
     pub on: Tid,
     /// Its part on `roles.0`, by index (`WriteId`): one write per actor, in `ops`' order from there on.
     pub ops: Vec<(u32, GrantWrite)>,
 }
 
-/// A held succession, with what it gives.
-#[derive(Clone, Debug)]
-pub struct Successor {
-    pub it: osis_perm::Succession,
-    pub gives: Gives,
-    /// Its body holds what those behind its actor alone open.
-    pub tells: bool,
-}
-
-impl Successor {
-    /// The public halves of the keys it gives.
-    pub fn keys(&self) -> impl Iterator<Item = &ActorKey> {
-        let (set, pair) = match &self.gives {
-            Gives::Whole(k) => (Some(k), None),
-            Gives::Lower { write, read } => (None, Some([Some(write), read.as_ref()])),
-            Gives::Nothing => (None, None),
-        };
-        set.into_iter().flat_map(|s| s.keys().map(|x| x.1)).chain(pair.into_iter().flatten().flatten())
-    }
+/// What perm has to take up: the things and actors whose record, and the commits and successions whose reading, may have changed.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct Moved {
+    pub records: BTreeSet<Tid>,
+    pub commits: BTreeSet<CommitId>,
+    pub actors: BTreeSet<ActorId>,
+    pub successions: BTreeSet<SuccessionId>,
 }
 
 #[derive(Clone, Default)]
@@ -61,19 +49,13 @@ pub struct Held {
     /// (Thing, commit) of each of `grants`.
     on: OrdSet<(Tid, CommitId)>,
     /// (Actor, thing) it is named on, by a grant write or a record, with how often; and the other way.
-    named: OrdMap<(Tid, Tid), usize>,
-    names: OrdSet<(Tid, Tid)>,
+    named: OrdMap<(ActorId, Tid), usize>,
+    names: OrdSet<(Tid, ActorId)>,
     /// Mint admin, thing.
-    minted: OrdSet<(Tid, Tid)>,
-    successions: OrdMap<CommitId, Arc<Successor>>,
-    /// (Actor, succession).
-    of_actor: OrdSet<(Tid, CommitId)>,
-    /// The keys these give.
-    keys: OrdMap<(Tid, ActorKeyId, CommitId), ActorKey>,
+    minted: OrdSet<(ActorId, Tid)>,
     changes: u64,
     /// What perm has to take up (`take_moves`).
-    records_moved: BTreeSet<Tid>,
-    commits_moved: BTreeSet<CommitId>,
+    moved: Moved,
     /// Things whose creation record `create` added since `take_records`.
     records: Vec<Tid>,
     /// Stamps `created`, per thing.
@@ -84,7 +66,7 @@ pub struct Held {
 
 impl std::fmt::Debug for Held {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?} {:?} {:?} {:?} {:?} {:?}", self.created, self.grants, self.named, self.minted, self.successions, self.of_actor)
+        write!(f, "{:?} {:?} {:?} {:?}", self.created, self.grants, self.named, self.minted)
     }
 }
 
@@ -112,21 +94,22 @@ enum Row<'a> {
     /// The grant writes on a thing.
     On(&'a Tid),
     /// What an actor is named on.
-    Actor(&'a Tid),
+    Actor(&'a ActorId),
     /// The actors named on a thing.
     Names(&'a Tid),
-    Minted(&'a Tid),
-    /// The successions of an actor.
-    Unit(&'a Tid),
+    Minted(&'a ActorId),
     Id(&'a CommitId),
 }
 
-const LOW: [u8; 24] = [0; 24];
-const HIGH: [u8; 24] = [0xff; 24];
+const LOW: Tid = Tid::from_bytes([0; 24]);
+const HIGH: Tid = Tid::from_bytes([0xff; 24]);
 
-/// The entries of a pair set whose first is `a`.
-fn of<'s>(s: &'s OrdSet<(Tid, Tid)>, a: &Tid) -> impl Iterator<Item = &'s Tid> + use<'s> {
-    s.range((*a, Tid::from_bytes(LOW))..=(*a, Tid::from_bytes(HIGH))).map(|x| &x.1)
+fn actors_on<'s>(s: &'s OrdSet<(Tid, ActorId)>, t: &Tid) -> impl Iterator<Item = &'s ActorId> + use<'s> {
+    s.range((*t, ActorId::from_bytes([0; 32]))..=(*t, ActorId::from_bytes([0xff; 32]))).map(|x| &x.1)
+}
+
+fn minted_by<'s>(s: &'s OrdSet<(ActorId, Tid)>, f: &ActorId) -> impl Iterator<Item = &'s Tid> + use<'s> {
+    s.range((*f, LOW)..=(*f, HIGH)).map(|x| &x.1)
 }
 
 fn commits_of<'s>(s: &'s OrdSet<(Tid, CommitId)>, a: &Tid) -> impl DoubleEndedIterator<Item = &'s CommitId> + use<'s> {
@@ -147,9 +130,9 @@ impl Held {
         self.created.keys()
     }
     /// The held things whose record names `t` as mint admin.
-    pub fn mint_admin_of(&self, t: &Tid) -> impl Iterator<Item = &Tid> {
+    pub fn mint_admin_of(&self, t: &ActorId) -> impl Iterator<Item = &Tid> {
         self.rest.read(&Row::Minted(t));
-        of(&self.minted, t)
+        minted_by(&self.minted, t)
     }
     /// A cursor over the things whose record is held from now on (`created`).
     pub(crate) fn records_feed(&self) -> osis_base::memo::Feed<Tid> {
@@ -171,10 +154,10 @@ impl Held {
         if old == r {
             return;
         }
-        let up = |r: &Option<CreationRecord>| r.as_ref().and_then(CreationRecord::mint_admin);
+        let up = |r: &Option<CreationRecord>| r.as_ref().map(|r| r.admin);
         if let Some(m) = up(&old) {
             self.minted.remove(&(m, t));
-            self.rest.wrote(&Row::Minted(&m), of(&self.minted, &m).next().is_some());
+            self.rest.wrote(&Row::Minted(&m), minted_by(&self.minted, &m).next().is_some());
             self.count(&m, &t, false);
         }
         if let Some(m) = up(&r) {
@@ -186,8 +169,7 @@ impl Held {
             Some(r) => self.created.insert(t, r),
             None => self.created.remove(&t),
         };
-        self.rest.wrote(&Row::Unit(&t), self.created.contains_key(&t));
-        self.records_moved.insert(t);
+        self.moved.records.insert(t);
     }
 
     /// Adds a creation record under its tid.
@@ -224,14 +206,14 @@ impl Held {
     // ---- grant writes ----
 
     /// The things `actor` is named on: by a grant write, of any validity, or as mint admin.
-    pub fn named_on(&self, actor: Tid) -> impl Iterator<Item = &Tid> {
+    pub fn named_on(&self, actor: ActorId) -> impl Iterator<Item = &Tid> {
         self.rest.read(&Row::Actor(&actor));
-        self.named.range((actor, Tid::from_bytes(LOW))..=(actor, Tid::from_bytes(HIGH))).map(|(k, _)| &k.1)
+        self.named.range((actor, LOW)..=(actor, HIGH)).map(|(k, _)| &k.1)
     }
     /// The actors named so on `thing`.
-    pub fn actors_of(&self, thing: &Tid) -> impl Iterator<Item = &Tid> {
+    pub fn actors_of(&self, thing: &Tid) -> impl Iterator<Item = &ActorId> {
         self.rest.read(&Row::Names(thing));
-        of(&self.names, thing)
+        actors_on(&self.names, thing)
     }
     /// The held role commits with a grant write on `t`, of any validity.
     pub fn grants_on(&self, t: &Tid) -> impl Iterator<Item = &Arc<Grants>> {
@@ -244,14 +226,13 @@ impl Held {
         self.grants.get(id)
     }
 
-    /// The actors that may ever have had `role` on `t`: its mint admin or itself, and any named with it by one that may have
+    /// The actors that may ever have had `role` on `t`: its mint admin, and any named with it by one that may have
     /// had what giving it takes; of any validity and whatever followed. So a forger is in it only if a member named it, and
     /// held inputs only grow, so it does, whatever the order: use it where "could this author ever have had it" must not
     /// depend on arrival.
-    pub fn ever(&self, t: &Tid, role: Role) -> BTreeSet<Tid> {
-        let mint = self.created(t).map(|r| r.mint_admin().unwrap_or(*t));
-        let mut lets: BTreeMap<Tid, Role> = mint.into_iter().map(|m| (m, Role::Admin)).collect();
-        let mut out: BTreeSet<Tid> = lets.keys().copied().collect();
+    pub fn ever(&self, t: &Tid, role: Role) -> BTreeSet<ActorId> {
+        let mut lets: BTreeMap<ActorId, Role> = self.created(t).map(|r| r.admin).into_iter().map(|m| (m, Role::Admin)).collect();
+        let mut out: BTreeSet<ActorId> = lets.keys().copied().collect();
         loop {
             let n = (out.len(), lets.clone());
             for c in self.grants_on(t) {
@@ -270,7 +251,7 @@ impl Held {
     }
 
     /// Adds or takes one naming of `actor` on `t`.
-    fn count(&mut self, actor: &Tid, t: &Tid, add: bool) {
+    fn count(&mut self, actor: &ActorId, t: &Tid, add: bool) {
         let k = (*actor, *t);
         let was = self.named.get(&k).copied().unwrap_or(0);
         match if add { was + 1 } else { was.saturating_sub(1) } {
@@ -283,9 +264,9 @@ impl Held {
                 self.names.insert((*t, *actor));
             }
         }
-        let there = self.named.range((*actor, Tid::from_bytes(LOW))..=(*actor, Tid::from_bytes(HIGH))).next().is_some();
+        let there = self.named.range((*actor, LOW)..=(*actor, HIGH)).next().is_some();
         self.rest.wrote(&Row::Actor(actor), there);
-        self.rest.wrote(&Row::Names(t), of(&self.names, t).next().is_some());
+        self.rest.wrote(&Row::Names(t), actors_on(&self.names, t).next().is_some());
     }
 
     fn file(&mut self, c: &Grants, add: bool) {
@@ -296,7 +277,7 @@ impl Held {
         if add { self.on.insert((c.on, c.id)) } else { self.on.remove(&(c.on, c.id)) };
         self.rest.wrote(&Row::On(&c.on), commits_of(&self.on, &c.on).next().is_some());
         self.rest.wrote(&Row::Id(&c.id), add);
-        self.commits_moved.insert(c.id);
+        self.moved.commits.insert(c.id);
     }
 
     /// Holds grant writes `c`; an ID is held once: a re-derived commit replaces the earlier.
@@ -306,57 +287,13 @@ impl Held {
         self.grants.insert(c.id, Arc::new(c));
     }
 
-    // ---- successions ----
-
-    /// Holds succession `s`.
-    pub fn add_succession(&mut self, s: Successor) {
-        self.changes += 1;
-        let (f, id) = (s.it.actor, s.it.id);
-        self.of_actor.insert((f, id));
-        self.keys.extend(s.keys().map(|k| ((f, k.id(), id), k.clone())));
-        self.successions.insert(id, Arc::new(s));
-        self.rest.wrote(&Row::Unit(&f), true);
-        self.rest.wrote(&Row::Id(&id), true);
-        self.commits_moved.insert(id);
-    }
-    /// The held successions of `actor`, whatever comes of them.
-    pub fn successions(&self, actor: &Tid) -> impl Iterator<Item = &Arc<Successor>> {
-        self.rest.read(&Row::Unit(actor));
-        commits_of(&self.of_actor, actor).filter_map(|c| self.successions.get(c))
-    }
-    /// The public halves of the keys `actor` was ever given: by its record and each held succession.
-    pub fn keys_of(&self, actor: &Tid) -> BTreeMap<ActorKeyId, ActorKey> {
-        self.rest.read(&Row::Unit(actor));
-        let first = self.created(actor).and_then(CreationRecord::keys).into_iter().flat_map(|s| s.keys().map(|x| x.1.clone()).collect::<Vec<_>>());
-        first.chain(self.successions(actor).flat_map(|s| s.keys().cloned())).map(|k| (k.id(), k)).collect()
-    }
-    /// The one of them with this ID.
-    pub fn key_of(&self, actor: &Tid, key: &ActorKeyId) -> Option<&ActorKey> {
-        self.rest.read(&Row::Unit(actor));
-        let first = self.created(actor).and_then(CreationRecord::keys).into_iter().flat_map(|s| s.keys()).map(|x| x.1).find(|k| k.id() == *key);
-        first.or_else(|| self.keys.range((*actor, *key, CommitId([0; 32]))..=(*actor, *key, CommitId([0xff; 32]))).next().map(|x| x.1))
-    }
-
     // ---- what perm takes ----
 
-    /// The succession held under this ID.
-    pub fn succession(&self, id: &CommitId) -> Option<&Arc<Successor>> {
-        self.rest.read(&Row::Id(id));
-        self.successions.get(id)
-    }
-
-    /// Drops the grant writes, or the succession, of the commit with this ID, no longer held. Invariant: perm reads only held
+    /// Drops the grant writes of the commit with this ID, no longer held. Invariant: perm reads only held
     /// commits (`apply::unindex`), so its held set is a function of the held commits, as an open finds it.
     pub fn remove(&mut self, id: &CommitId) {
         if let Some(c) = self.grants.remove(id) {
             self.file(&c, false);
-        }
-        if let Some(s) = self.successions.remove(id) {
-            self.changes += 1;
-            self.of_actor.remove(&(s.it.actor, *id));
-            s.keys().for_each(|k| _ = self.keys.remove(&(s.it.actor, k.id(), *id)));
-            self.rest.wrote(&Row::Unit(&s.it.actor), self.created.contains_key(&s.it.actor));
-            self.commits_moved.insert(*id);
         }
     }
 
@@ -364,15 +301,23 @@ impl Held {
     /// `validity::reading` moved).
     pub fn touch_commit(&mut self, id: CommitId) {
         self.changes += 1;
-        self.commits_moved.insert(id);
+        self.moved.commits.insert(id);
+    }
+    pub fn touch_actor(&mut self, f: ActorId) {
+        self.changes += 1;
+        self.moved.actors.insert(f);
+    }
+    pub fn touch_succession(&mut self, s: SuccessionId) {
+        self.changes += 1;
+        self.moved.successions.insert(s);
     }
     /// Whether a change of the held set waits for perm.
     pub fn is_touched(&self) -> bool {
-        !self.records_moved.is_empty() || !self.commits_moved.is_empty()
+        self.moved != Moved::default()
     }
-    /// The things whose record, and the commits whose reading, may have changed since the last call.
-    pub fn take_moves(&mut self) -> (BTreeSet<Tid>, BTreeSet<CommitId>) {
-        (std::mem::take(&mut self.records_moved), std::mem::take(&mut self.commits_moved))
+    /// What may have changed since the last call.
+    pub(crate) fn take_moves(&mut self) -> Moved {
+        std::mem::take(&mut self.moved)
     }
 
     /// Puts back the held set of `old` (a clone taken at a mark, `Core::rollback_to`, where perm was up to it), keeping the
@@ -464,7 +409,7 @@ impl Perms {
         &self.of
     }
     /// Perm for what depends on the keys of `actor` alone, its record and successions and which it goes by here.
-    pub fn keys(&self, actor: &Tid) -> &Perm {
+    pub fn keys(&self, actor: &ActorId) -> &Perm {
         self.stamps.keys.read(actor);
         &self.of
     }
@@ -479,13 +424,13 @@ impl Perms {
     }
     /// Perm for what is to be said for commit `id` of `author` (`Perm::fell_to`, `Perm::unsaid`): its verdicts, and its author's
     /// keys. Invariant: a word is owed against a rival this node does not go by too, which moves no verdict here.
-    pub fn words_for(&self, id: &CommitId, author: &Tid) -> &Perm {
+    pub fn words_for(&self, id: &CommitId, author: &ActorId) -> &Perm {
         self.stamps.keys.read(author);
         self.verdicts(id)
     }
     /// Perm for the things on which what succession `id` takes by its date is struck (`Perm::struck_dates`).
-    pub fn dates(&self, id: &CommitId) -> &Perm {
-        self.stamps.verdicts.read(id);
+    pub fn dates(&self, id: &SuccessionId) -> &Perm {
+        self.stamps.verdicts.read(&CommitId::from(*id));
         &self.of
     }
     /// Perm to ask what may be on some side (`osis_perm::Side`); none while its own reading says all.
@@ -500,14 +445,14 @@ impl Perms {
     }
 
     /// What each actor is granted on `thing` in the end, read as `side`: of several values the highest.
-    pub fn grants(&self, thing: &Tid, side: Side) -> BTreeMap<Tid, Grant> {
+    pub fn grants(&self, thing: &Tid, side: Side) -> BTreeMap<ActorId, Grant> {
         if side != Side::Own {
             self.stamps.sides.read(&());
         }
         self.on(thing).grants(thing, side).into_iter().filter_map(|(a, v)| Some((a, *v.first()?))).collect()
     }
     /// `grants`' of `actor`.
-    pub fn grant(&self, actor: &Tid, thing: &Tid, side: Side) -> Option<Grant> {
+    pub fn grant(&self, actor: &ActorId, thing: &Tid, side: Side) -> Option<Grant> {
         if side != Side::Own {
             self.stamps.sides.read(&());
         }
@@ -521,28 +466,28 @@ impl Perms {
 
     /// A cursor over the grants a write of which comes or goes as one that could have applied from now on: what a refused role
     /// commit waits for (`Ingested::Refused`).
-    pub fn could_feed(&self) -> osis_base::memo::Feed<(Tid, Tid)> {
+    pub fn could_feed(&self) -> osis_base::memo::Feed<Lack> {
         self.stamps.could.feed()
     }
-    /// `grants`, each with a number that moves as `could_feed` names it.
-    pub(crate) fn could_at(&self, grants: BTreeSet<(Tid, Tid)>) -> Vec<((Tid, Tid), u64)> {
-        let at = |e: &(Tid, Tid)| {
+    /// `lacks`, each with a number that moves as `could_feed` names it.
+    pub(crate) fn could_at(&self, lacks: BTreeSet<Lack>) -> Vec<(Lack, u64)> {
+        let at = |e: &Lack| {
             self.stamps.could.read(e);
             self.stamps.could.stamp(e)
         };
-        grants.into_iter().map(|e| (e, at(&e))).collect()
+        lacks.into_iter().map(|e| (e, at(&e))).collect()
     }
 
     /// Stamps what an update changed: `c`, with the things and actors whose record came or went.
-    fn moved(&mut self, c: &Changed, records: &BTreeSet<Tid>, actors: &BTreeSet<Tid>) {
+    fn moved(&mut self, c: &Changed, records: &BTreeSet<Tid>, actors: &BTreeSet<ActorId>) {
         let acts = c.parts.iter().filter(|w| self.of.applies(w).is_some()).count() > 0;
         let on: BTreeSet<Tid> = c.grants.keys().chain(c.cuts.keys()).chain(&c.could).map(|e| e.1).chain(records.iter().copied()).collect();
         if !on.is_empty() || acts {
             self.stamps.whole.wrote(&(), true);
         }
         on.iter().for_each(|t| self.stamps.on.wrote(t, true));
-        c.could.iter().for_each(|e| self.stamps.could.wrote_added(e, true, true));
-        let keys: BTreeSet<Tid> = c.actors.iter().chain(actors).copied().collect();
+        c.could.iter().for_each(|e| self.stamps.could.wrote_added(&Lack::Grant(e.0, e.1), true, true));
+        let keys: BTreeSet<ActorId> = c.actors.iter().chain(actors).copied().collect();
         if !keys.is_empty() {
             self.stamps.whole.wrote(&(), true);
         }

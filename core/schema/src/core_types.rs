@@ -330,15 +330,20 @@ codec_enum! {
     pub enum StoreReport { 0 Readable, 1 Fault, 2 Unclosed }
 }
 codec_struct! {
-    /// A fork open here (spec/validity.md §5.2), one per taking in it: `author` took from `actor` on `thing`, or
-    /// replaced the keys of the actor `thing` (no `actor`), in `commit`.
+    /// A fork open here (spec/validity.md §5.2), one per taking in it: `author` took from `actor` on `thing` in
+    /// `commit`; no `actor`: a succession of `author`'s, `commit`, by its date.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ForkFound { 0 thing: Weak, 1 author: Weak, 2 actor: Option<Weak>, 3 commit: CommitId }
+    pub struct ForkFound { 0 thing: Weak, 1 author: ActorId, 2 actor: Option<ActorId>, 3 commit: CommitId }
+}
+codec_struct! {
+    /// A fork of the keys of `actor` open here (spec/actors.md §3.4), one per succession in it.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct KeyFork { 0 actor: ActorId, 1 succession: CommitId }
 }
 codec_struct! {
     /// Stranded on `thing`; `by`: whose writes stranded it.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Stranded { 0 thing: Weak, 1 by: BTreeSet<Weak> }
+    pub struct Stranded { 0 thing: Weak, 1 by: BTreeSet<ActorId> }
 }
 codec_struct! {
     /// A thing (`lost_access`, `mismatch`, `unreadable`).
@@ -348,7 +353,7 @@ codec_struct! {
 codec_struct! {
     /// Data from another node refused; `author` where the commit names one.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Refused { 0 reason: Refusal, 1 author: Option<Weak>, 2 things: BTreeSet<Weak>, 3 commit: Option<CommitId> }
+    pub struct Refused { 0 reason: Refusal, 1 author: Option<ActorId>, 2 things: BTreeSet<Weak>, 3 commit: Option<CommitId> }
 }
 codec_struct! {
     /// About the local store.
@@ -373,7 +378,7 @@ codec_struct! {
 codec_struct! {
     /// A commit of a newer format, waiting.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Parked { 0 things: BTreeSet<Weak>, 1 commit: Option<CommitId>, 2 author: Option<Weak> }
+    pub struct Parked { 0 things: BTreeSet<Weak>, 1 commit: Option<CommitId>, 2 author: Option<ActorId> }
 }
 codec_enum! {
     /// What a notification reports, with what it names (schema/core.osis `notification_kind`).
@@ -392,6 +397,7 @@ codec_enum! {
         10 Parked(x: Parked),
         11 ClockSkew,
         12 Callback,
+        13 KeyFork(x: KeyFork),
     }
 }
 

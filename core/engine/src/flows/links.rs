@@ -7,7 +7,7 @@ use crate::Mutation;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::flows::grants::{History, Lowering, grant_history, lower_in};
-use osis_base::{Role, Tid, Time, Value};
+use osis_base::{ActorId, Role, Tid, Time, Value};
 use osis_blob::ShareLink;
 use osis_crdt::{Op, PathOp};
 use osis_crypto::Secret32;
@@ -22,7 +22,7 @@ pub const LINK_SEED: &str = "link:seed.0";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HeldLink {
     /// The link's actor.
-    pub l: Tid,
+    pub l: ActorId,
     pub target: Tid,
     pub until: Option<Time>,
     pub single_use: bool,
@@ -83,7 +83,7 @@ impl Engine {
     }
 
     /// Whom this node writes `t` as (`State::writer`); none where it may not write `t` now.
-    pub fn writes_as(&self, t: &Tid) -> Option<Tid> {
+    pub fn writes_as(&self, t: &Tid) -> Option<ActorId> {
         self.judged(|st| st.writer(&[(*t, Role::Write)], None))
     }
 
@@ -101,7 +101,7 @@ impl Engine {
         self.link_role(link).is_some() && self.judged(|st| st.write_key(&link.target).is_some())
     }
 
-    fn redeem_in(&mut self, l: Tid, link: &ShareLink, held_from: Tid, single_use: bool) -> Result<Done> {
+    fn redeem_in(&mut self, l: ActorId, link: &ShareLink, held_from: Tid, single_use: bool) -> Result<Done> {
         let target = link.target;
         let joiner = self.writes_as(&held_from).ok_or(Error::Permission { tid: held_from, needs: Role::Write })?;
         let role = self.link_role(link).ok_or(Error::Misuse("the link has ended, or its grant is not held here"))?;
@@ -146,7 +146,7 @@ impl Engine {
 
     /// Whether the held role history shows `actor` granted on `thing` and its grant over (spec/links.md §2 Redeem). An actor not seen
     /// yet says nothing: its grant may be on its way.
-    pub fn grant_gone(&self, thing: &Tid, actor: Tid) -> bool {
+    pub fn grant_gone(&self, thing: &Tid, actor: ActorId) -> bool {
         self.judged(|st| st.role_now(&actor, thing).is_none() && st.perm().on(thing).last(&actor, thing, None).is_some())
     }
 
@@ -158,18 +158,18 @@ impl Engine {
 
     /// Ends the link of actor `l` (spec/links.md §4): an explicit revoke from its target of it and of everyone who may add actors by it
     /// (`link_adders`), with this node's list. Its seed goes with it, where this node has it (`let_seeds_go`).
-    pub fn end_link(&mut self, l: &Tid) -> Result<Done> {
+    pub fn end_link(&mut self, l: &ActorId) -> Result<Done> {
         let (target, adders) = self.link_adders(l)?.ok_or(Error::Misuse("no link whose seed is held here"))?;
         self.end_with(l, target, Lowering { actor: *l, new: None, retain: Some(false) }, adders)
     }
 
     /// The revoke `d` from `target`, with `adders` in the same commit.
-    fn end_with(&mut self, l: &Tid, target: Tid, d: Lowering, mut adders: BTreeSet<Tid>) -> Result<Done> {
+    fn end_with(&mut self, l: &ActorId, target: Tid, d: Lowering, mut adders: BTreeSet<ActorId>) -> Result<Done> {
         let keeps: Vec<Tid> = self.held_links()?.iter().filter(|h| h.l == *l).map(|h| h.keep).collect();
         adders.remove(&d.actor);
         // a stranger may have granted this node itself
         let own = self.core.node_actors();
-        let others: Vec<Tid> = adders.into_iter().filter(|a| !own.contains_key(a)).collect();
+        let others: Vec<ActorId> = adders.into_iter().filter(|a| !own.contains_key(a)).collect();
         self.revoke_signed_then(None, &target, &d, &others, move |tx| let_seeds_go(tx, &keeps))
     }
 
@@ -178,11 +178,11 @@ impl Engine {
     ///
     /// Invariant (security): whoever holds the link may hand its may-grant on to an actor of its own, so ending the link's grant
     /// alone ends nothing.
-    pub fn link_adders(&mut self, l: &Tid) -> Result<Option<(Tid, BTreeSet<Tid>)>> {
+    pub fn link_adders(&mut self, l: &ActorId) -> Result<Option<(Tid, BTreeSet<ActorId>)>> {
         let Some(t) = self.held_links()?.iter().find(|h| h.l == *l).map(|h| h.target) else { return Ok(None) };
         let mut named = BTreeSet::from([*l]);
         loop {
-            let by: BTreeSet<Tid> = self.core.ix.held.grants_on(&t).filter(|g| named.contains(&g.author)).flat_map(|g| g.ops.iter().filter(|(_, o)| o.value.is_some_and(|v| v.may_grant)).map(|(_, o)| o.actor).collect::<Vec<_>>()).collect();
+            let by: BTreeSet<ActorId> = self.core.ix.held.grants_on(&t).filter(|g| named.contains(&g.author)).flat_map(|g| g.ops.iter().filter(|(_, o)| o.value.is_some_and(|v| v.may_grant)).map(|(_, o)| o.actor).collect::<Vec<_>>()).collect();
             if by.is_subset(&named) {
                 break;
             }
@@ -211,7 +211,7 @@ impl Engine {
             {
                 let ids: Vec<osis_base::CommitId> = self.core.on_thing(&t).collect();
                 let here = ids.iter().any(|c| self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local && m.view.aspect(&t, LINK_SEED).is_some()));
-                out.push(HeldLink { l: ShareLink::actor(&Secret32::from_bytes(seed)).1.tid(), target: *target, until, single_use: *single_use, keep: t, here });
+                out.push(HeldLink { l: ShareLink::actor(&Secret32::from_bytes(seed)).1.id(), target: *target, until, single_use: *single_use, keep: t, here });
             }
         }
         out.sort();
@@ -224,7 +224,7 @@ impl Engine {
     /// complete pass of each unit of the target read here began after this node first judged it so (noted here, which has
     /// `pass_wanted` ask for one; spec/sync-status.md §1), so the list covers the joins that reached the target's sources while the
     /// link worked. Idempotent across nodes: any one's revoke ends it.
-    pub fn link_end_due(&mut self, l: &Tid) -> Result<Option<bool>> {
+    pub fn link_end_due(&mut self, l: &ActorId) -> Result<Option<bool>> {
         // a writer step (it notes the cause it judged), judged at now
         if !osis_base::memo::computing() {
             self.step_to_now();
@@ -239,14 +239,14 @@ impl Engine {
 
     /// Revokes one joiner of a link and ends the link (spec/links.md §4): the joiner, which may still hold the seed, goes with everyone
     /// who may add actors by it, in one commit; the others stay. Of one ended already: the joiner alone.
-    pub fn revoke_joiner(&mut self, l: &Tid, joiner: Tid, retain: Option<bool>) -> Result<Done> {
+    pub fn revoke_joiner(&mut self, l: &ActorId, joiner: ActorId, retain: Option<bool>) -> Result<Done> {
         let (target, adders) = self.link_adders(l)?.ok_or(Error::Misuse("no link whose seed is held here"))?;
         self.end_with(l, target, Lowering { actor: joiner, new: None, retain }, adders)
     }
 }
 
-fn link_actor(link: &ShareLink) -> Tid {
-    ShareLink::actor(&link.seed).1.tid()
+fn link_actor(link: &ShareLink) -> ActorId {
+    ShareLink::actor(&link.seed).1.id()
 }
 
 /// A strong to `t` from `held_from`, unless the node closure has one.
@@ -273,14 +273,10 @@ fn let_seeds_go(tx: &mut Tx<'_>, keeps: &[Tid]) -> Result<()> {
     Ok(())
 }
 
-fn create_link_in(tx: &mut Tx<'_>, kept_on: Tid, spec: &LinkSpec, seed: &Secret32, l: Tid) -> Result<(Tid, Done)> {
+fn create_link_in(tx: &mut Tx<'_>, kept_on: Tid, spec: &LinkSpec, seed: &Secret32, l: ActorId) -> Result<(Tid, Done)> {
     let sharer = tx.core.writer(&[(kept_on, Role::Write)], None).ok_or(Error::Permission { tid: kept_on, needs: Role::Write })?;
     let mut done = Done::default();
-    // the link's actor, by itself
-    let mut m = Mutation::new();
-    m.create(ShareLink::actor(seed).1);
-    m.author(l);
-    done.add(Engine::commit_tx(tx, m)?);
+    crate::actors::learn(tx, osis_commit::Record::Actor(ShareLink::actor(seed).1))?;
     done.extend(grant_history(tx, None, spec.target, l, &Grant { role: spec.role, may_grant: true, floor: None }, None, History::All)?);
     // the seed on a thing minted with the sharer: every node behind it holds the seed
     let mut m = Mutation::new();

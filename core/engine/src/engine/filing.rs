@@ -99,7 +99,7 @@ impl Core {
             match m.hold(ai) {
                 Some(Hold::Body | Hold::Leftover { .. }) => {}
                 Some(Hold::Dropped(Dropped { why: DropFor::Cover, setting: Some((ts, s)), .. })) => {
-                    let p = crate::engine::Point { ts: *ts, node: m.header.author(), commit: *id };
+                    let p = crate::engine::Point { ts: *ts, author: m.header.author(), commit: *id };
                     if !has.contains(&p) {
                         moved.push((a.tid, Some((p, s.clone()))));
                     }

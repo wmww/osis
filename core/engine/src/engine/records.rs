@@ -14,6 +14,8 @@ pub const HLC: &[u8] = b"hlc";
 pub const COMMIT: &[u8] = b"c/";
 /// Creation records: `t/` + tid.
 pub const CREATED: &[u8] = b"t/";
+/// What a succession tells, sealed (`crate::actors::Tolds`): `tb/` + succession ID.
+pub const TOLD: &[u8] = b"tb/";
 /// Gone deltas per aspect (expired, purged): `v/` + aspect key.
 pub const GONE: &[u8] = b"v/";
 /// The leftover of a part whose values went (expired, purged; `Hold::Leftover`): its body with

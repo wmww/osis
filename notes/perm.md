@@ -22,7 +22,7 @@ The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes
 A grant write has at most two acts: what it gives and what it takes. A commit's own words are an item with no act.
 
 ## Keys
-- Perm is given no succession of an actor with nothing behind it: the engine refuses it where it comes (`check_succession`), and only it holds the records that tell.
+- Perm is given no succession of a fixed actor: the engine refuses it where it comes (`actors::learn`), and only it holds the records that tell.
 - An actor's sets grow by each succession that comes, each after those it names (`Form::grown`), and are worked out anew where one goes. A set is named by the succession that gave it, and never known by its keys: they are public, and whoever held one that was replaced can give an honest one's again. So nothing depends on the order they came in or on what else came, the graph has no circle, and it is as big as what the successions weigh. `tests/it/names.rs` holds that, with a build that goes by keys as its control.
 - Several sets may have one key, as after giving way (spec/actors.md §8): a commit signed with it is of each, and the next succession names each.
 - What a commit is asked starts at the last set of the line with no choice that its keys came of (`Way::top`). So `Unit::moved_since` finds the keys that may read otherwise without asking for each.

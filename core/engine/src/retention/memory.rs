@@ -10,7 +10,7 @@
 use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::{Engine, Meta, Tx};
 use crate::error::Result;
-use osis_base::{Ak, CommitId, Tid, Ts};
+use osis_base::{ActorId, Ak, CommitId, Tid, Ts};
 use osis_commit::EphClass;
 use osis_crdt::Fragment;
 use std::collections::BTreeSet;
@@ -131,7 +131,7 @@ pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTree
 }
 
 /// A part's aspect, author and least place (`Supersedable`).
-type Place = (Tid, Ak, Tid, Vec<osis_crdt::Place>);
+type Place = (Tid, Ak, ActorId, Vec<osis_crdt::Place>);
 
 crate::engine::declare::indexes! {
 /// The held parts of plain memory commits that expire, where a later part finds those it
@@ -230,13 +230,13 @@ fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&
 /// seen.
 pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep: Option<&CommitId>, new: Option<&CommitId>) -> Result<BTreeSet<CommitId>> {
     let mut dropped = BTreeSet::new();
-    let held_on = |tx: &Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak| -> Option<(usize, bool, (Tid, bool))> {
+    let held_on = |tx: &Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak| -> Option<(usize, bool, (ActorId, bool))> {
         let m = tx.core.ix.commits.get(c).filter(|m| m.view.memory)?;
         let ai = m.aspect(tid, ak).filter(|ai| m.holds(*ai))?;
         Some((ai, m.view.kind.is_compaction(), (m.view.author, m.made_here())))
     };
     for (tid, ak) in aspects {
-        let snaps: Vec<(CommitId, (Tid, bool))> = tx
+        let snaps: Vec<(CommitId, (ActorId, bool))> = tx
             .core
             .held_snapshots(&(*tid, ak.clone()))
             .filter_map(|x| {
@@ -410,7 +410,7 @@ mod tests {
     use osis_crdt::{AnyView, DeltaBuilder, Fragment, Op, PathOp, PathSeg, Session, Source, Writer};
 
     fn src(n: u8) -> Source {
-        Source::session(Session { node: Tid::from_bytes([n; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
+        Source::session(Session { author: ActorId::from_bytes([n; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
     }
 
     /// `n`'s delta of `op` at `path` over `st`, stamped `ts`.

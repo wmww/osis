@@ -4,11 +4,11 @@
 //! (un-merge or re-merge, spec/crdt.md §4.6). Also the role-commit content rules osis-commit cannot see
 //! (spec/commits.md §2).
 
-use crate::engine::held::{Grants, Point, Successor};
+use crate::engine::held::{Grants, Point};
 use crate::engine::write::required_role;
 use crate::engine::{Core, Meta, Owned, State, Tx, View};
 use crate::error::{Error, Result};
-use osis_base::{ActorKeyId, Ak, CommitId, CreationRecord, Role, Tid, Value};
+use osis_base::{ActorId, Ak, CommitId, Role, Tid, Value};
 use osis_commit::{Decoded, Header, Kind};
 use osis_crdt::{Dot, Fragment};
 use osis_perm::{Commit, CommitList, Content, Delta, DeltaClass, Grant, GrantWrite, Lacks, Part, PartKind, Perm, Side, Word};
@@ -50,19 +50,19 @@ pub(crate) fn grant_ak(ak: &str) -> bool {
     ak == "roles.0"
 }
 
-/// The actor a `roles.0` entry key names, a weak; `None`: none (bad input as a created entry's key).
-pub(crate) fn actor_of(k: &Value) -> Option<Tid> {
-    if let Value::Weak(t) = k { Some(*t) } else { None }
+/// The actor a `roles.0` entry key names; `None`: none (bad input as a created entry's key).
+pub(crate) fn actor_of(k: &Value) -> Option<ActorId> {
+    Some(ActorId::from_bytes(k.as_array()?))
 }
 
 /// The `roles.0` entry key naming `h`.
-pub(crate) fn entry_key(h: &Tid) -> Value {
-    Value::Weak(*h)
+pub(crate) fn entry_key(h: &ActorId) -> Value {
+    Value::bytes(h.as_bytes())
 }
 
 /// Whether a role commit is held only with its part on `ak` (spec/commits.md §2 Held whole).
 pub(crate) fn whole_ak(ak: &str) -> bool {
-    grant_ak(ak) || matches!(ak, "vouches.0" | "succession.0")
+    grant_ak(ak) || ak == "vouches.0"
 }
 
 /// Whether `ak`'s writes reach perm instead of a state: grant writes and creation records.
@@ -79,16 +79,14 @@ fn entries(f: &Fragment) -> Vec<(Dot, Option<Value>, Option<Fragment>)> {
 /// A grant aspect's entry as perm's adaptation reads it: dot, the actor its key names (`None`:
 /// a key naming no actor), and the grant its fragment reads (`None`: no fragment, an entry
 /// reset; a fragment reading no grant is bad input, `check_grants`).
-pub(crate) type Entry = (Dot, Option<Tid>, Option<Grant>);
+pub(crate) type Entry = (Dot, Option<ActorId>, Option<Grant>);
 
-/// What the held set takes of a role commit's held `roles.0` parts, by part index, and of its `succession.0`: a
+/// What the held set takes of a role commit's held `roles.0` parts, by part index: a
 /// function of the commit record, persisted per commit in the index (`engine::index`,
 /// `PERM_PARTS`) so an open decodes no role body.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct PermParts {
     pub grants: Vec<(usize, Vec<Entry>)>,
-    /// The keys a succession gives, and whether it tells those behind its actor anything: that stays in its body.
-    pub succession: Option<(ct::Succession, bool)>,
 }
 
 impl PermParts {
@@ -96,9 +94,6 @@ impl PermParts {
         let mut out = PermParts::default();
         for (ai, d) in parts {
             let Some(a) = h.aspects.get(*ai) else { continue };
-            if a.ak.as_str() == "succession.0" {
-                out.succession = gives_of(d.fragment());
-            }
             if !grant_ak(a.ak.as_str()) {
                 continue;
             }
@@ -126,7 +121,7 @@ impl PermParts {
 }
 
 /// The entry role commit `c` made for `actor`, where it granted it something.
-pub(crate) fn entry_made(tx: &mut Tx<'_>, c: &CommitId, actor: &Tid) -> Result<Option<Dot>> {
+pub(crate) fn entry_made(tx: &mut Tx<'_>, c: &CommitId, actor: &ActorId) -> Result<Option<Dot>> {
     let Some(view) = tx.core.ix.commits.get(c).map(|m| m.view.clone()) else { return Ok(None) };
     let parts = super::perm_parts(tx, c)?;
     Ok(parts.grants.into_iter().find_map(|(ai, es)| {
@@ -138,7 +133,7 @@ pub(crate) fn entry_made(tx: &mut Tx<'_>, c: &CommitId, actor: &Tid) -> Result<O
 /// The grant writes of a role commit, one per actor, as the entries `es` of its `roles.0` delta say: a grant put, or else a
 /// revoke; `list`: its header's.
 fn grant_ops(list: Option<&CommitList>, es: &[Entry], own: Option<&Owned>) -> Vec<GrantWrite> {
-    let mut per: BTreeMap<Tid, Option<Grant>> = BTreeMap::new();
+    let mut per: BTreeMap<ActorId, Option<Grant>> = BTreeMap::new();
     for (d, k, v) in es {
         let Some(m) = k else { continue };
         let put = v.filter(|_| own.is_some_and(|o| o.owns(d.origin())));
@@ -173,7 +168,7 @@ pub(crate) fn check_grants(h: &Header, id: &CommitId, parts: &[(usize, Decoded)]
             }
         }
         let Some(head) = &h.role else { continue };
-        let of = |put: bool| -> BTreeSet<Tid> { es.iter().filter(|e| e.2.is_some() == put).filter_map(|e| actor_of(e.1.as_ref()?)).collect() };
+        let of = |put: bool| -> BTreeSet<ActorId> { es.iter().filter(|e| e.2.is_some() == put).filter_map(|e| actor_of(e.1.as_ref()?)).collect() };
         let (put, reset) = (of(true), of(false));
         if head.retains.iter().any(|a| put.contains(a) || !reset.contains(a)) {
             return Err(Error::BadInput("a revoke said to retain that the grant writes do not make"));
@@ -182,13 +177,10 @@ pub(crate) fn check_grants(h: &Header, id: &CommitId, parts: &[(usize, Decoded)]
     Ok(())
 }
 
-/// Gives the held set the grant writes or the succession of role commit `id`, `parts` what its record holds of them: held whole or not at all, so once
+/// Gives the held set the grant writes of role commit `id`, `parts` what its record holds of them: held whole or not at all, so once
 /// for as long as it is held. The caller gives perm the change (`Core::update_perm`).
 /// A commit's grant writes are parts of perm's after those of its aspects and requests (`read`).
-pub(crate) fn hold_role_commit(core: &mut Core, h: &View, requests: usize, id: &CommitId, received: osis_base::Time, parts: &PermParts) {
-    if let Some(s) = parts.succession.as_ref().and_then(|(s, tells)| succession_of(h, id, received.0, s, *tells)) {
-        core.st.ix.held.add_succession(s);
-    }
+pub(crate) fn hold_role_commit(core: &mut Core, h: &View, requests: usize, id: &CommitId, parts: &PermParts) {
     let Some((ai, a)) = h.aspects.iter().enumerate().find(|(_, a)| grant_ak(a.ak.as_str())) else { return };
     let es = parts.grants.iter().find(|x| x.0 == ai).map_or(&[][..], |x| x.1.as_slice());
     let ops = grant_ops(h.list.as_deref(), es, Owned::of_view(h, id, ai).as_ref());
@@ -198,53 +190,6 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, requests: usize, id: &
     }
 }
 
-/// What `succession.0` body `d` says (`PermParts::succession`): none where it reads as no succession.
-fn gives_of(d: &Fragment) -> Option<(ct::Succession, bool)> {
-    let mut s = d.read().and_then(|v| ct::Succession::from_value(&v).ok())?;
-    let tells = s.told.take().is_some();
-    s.gives().map(|_| (s, tells))
-}
-
-/// Whether part `d` on `succession.0` of header `h` is one alone, on its author, in a commit that names nothing but in its basis
-/// (spec/commits.md §2). What it names there: `names_successions`.
-///
-/// Invariant: none is ever held of an actor with nothing behind it (spec/actors.md §2), so whoever reads an actor's keys need not ask.
-/// Else whoever holds a link's text would take out all who joined by it. The author's record is held before any commit of it is
-/// judged, and its tid fixes it, so every node says the same.
-pub(crate) fn check_succession(core: &State, h: &Header, d: &Fragment) -> Result<()> {
-    if core.created(&h.by.actor).is_none_or(|r| r.of().is_none()) {
-        return Err(Error::BadInput("a succession of an actor with nothing behind it"));
-    }
-    let alone = h.aspects.len() == 1 && h.aspects.first().is_some_and(|a| a.tid == h.by.actor);
-    let given = gives_of(d).and_then(|x| x.0.gives());
-    let names = h.role.as_ref().is_some_and(|r| *r == osis_commit::RoleHead { basis: r.basis.clone(), ..Default::default() });
-    if alone && h.list.is_none() && names && given.is_some() { Ok(()) } else { Err(Error::BadInput("a succession.0 that is no succession")) }
-}
-
-/// Whether what succession `h` names and this node holds is all successions of its actor, or that one's first set.
-/// Invariant: whoever holds the key unit alone waits for nothing that the unit does not carry.
-pub(crate) fn names_successions(core: &State, h: &Header) -> Result<()> {
-    let other = |c: &CommitId| core.ix.commits.contains_key(c) && core.ix.held.succession(c).is_none_or(|s| s.it.actor != h.by.actor);
-    match h.role.iter().flat_map(|r| &r.basis).any(other) {
-        true => Err(Error::BadInput("a succession that names another commit")),
-        false => Ok(()),
-    }
-}
-
-/// The succession that role commit `id` of view `h` holds.
-fn succession_of(h: &View, id: &CommitId, received: u64, s: &ct::Succession, tells: bool) -> Option<Successor> {
-    let given = s.gives()?;
-    let k = |k: &Option<osis_base::ActorKey>| k.as_ref().map(osis_base::ActorKey::id);
-    let gives = match (&given, k(&s.admin), k(&s.write)) {
-        (ct::Gives::Nothing, ..) => osis_perm::Gives::Nothing,
-        (_, admin, write) => {
-            let write = write.or(admin).unwrap_or(ActorKeyId([0; 32]));
-            osis_perm::Gives::Keys(osis_perm::Keys { admin, write, read: k(&s.read).unwrap_or(write) })
-        }
-    };
-    Some(Successor { it: osis_perm::Succession { id: *id, actor: h.by.actor, ts: h.ts, received, signed: h.by.keys().to_vec(), names: h.names.clone(), gives, inner_author: None }, gives: given, tells })
-}
-
 /// Whether content part `a` of commit `h`, `received` then, is by a replaced key, with no word for it here
 /// (spec/actors.md §4.3).
 pub(crate) fn unauthored(core: &State, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, received: osis_base::Time) -> bool {
@@ -252,15 +197,6 @@ pub(crate) fn unauthored(core: &State, h: &Header, id: &CommitId, a: &osis_commi
     let part = Part { on: a.tid, kind: PartKind::Delta(Delta { aspect: a.ak.clone(), needs, class: DeltaClass::Plain }) };
     let c = Commit { id: *id, ts: h.ts, received: received.0, author: h.by.actor, signed: h.by.keys().to_vec(), word: None, parts: vec![part] };
     core.perm().verdicts(id).judge_as(&c, 0, Side::Own) == Some(Content::Hidden)
-}
-
-/// Whether this build reads the grant parts of `blob` (commit `id`, header `h`), pages it lacks aside: no other can be
-/// judged by `taken`, so none is taken from a key unit, to which anyone may bring one (spec/sync-store.md §3).
-pub(crate) fn readable(h: &Header, id: &CommitId, blob: &osis_commit::CommitBlob) -> bool {
-    let mut grants = blob.parts.iter().filter(|p| h.aspects.get(p.ai).is_some_and(|a| whole_ak(a.ak.as_str())));
-    let mut interner = osis_crdt::Interner::new();
-    // what is bad is refused as such when it is taken
-    grants.all(|p| osis_commit::delta_ctx(h, id, p.ai, &mut interner).is_ok_and(|cx| osis_crdt::decode_delta(&p.delta, &cx, &mut interner, None).err().is_none_or(|e| osis_base::Classified::class(&e) != osis_base::ErrorClass::Parked)))
 }
 
 /// Whether role commit `id` of header `h`, its parts `parts` decoded, is one a node takes: a part of it could have
@@ -278,8 +214,8 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
     }
     core.perm().on(&t);
     let judged = core.perm().keys(&h.by.actor).takes(&c);
-    // a succession is judged by its keys alone, a record by its hash
-    if h.aspects.iter().any(|a| a.ak.as_str() == "succession.0") || h.purge.is_empty() && h.aspects.iter().all(|a| a.ak.as_str() == "created.0") { Ok(()) } else { judged }
+    // a record is judged by its hash alone
+    if h.purge.is_empty() && h.aspects.iter().all(|a| a.ak.as_str() == "created.0") { Ok(()) } else { judged }
 }
 
 /// Notes what the parts of role commit `id` read whole say of keys and of being an actor (`keys::note`), the commit held or
@@ -309,7 +245,7 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
         let Some(setting) = d.fragment().read().and_then(|v| ct::retention_setting(&v)) else { continue };
         let f = d.fragment();
         let ts = if h.kind.is_compaction() { f.winners().iter().map(|w| w.stamp.ts).max().unwrap_or(h.ts) } else { h.ts };
-        let p = Point { ts, node: h.author(), commit: *id };
+        let p = Point { ts, author: h.author(), commit: *id };
         if core.ix.retention.get(&a.tid).is_none_or(|l| !l.contains_key(&p)) {
             core.ix.retention.own(Setting(())).insert(a.tid, p, Arc::new(setting.clone()));
         }
@@ -409,7 +345,7 @@ fn read(core: &State, id: &CommitId, h: &Header, view: &View, received: u64, ops
     for a in h.aspects.iter() {
         let ak = a.ak.as_str();
         // (a destruction's `purge.0` is read by its item, a succession by itself)
-        if void || perm_ak(ak) || ak == "succession.0" || h.destroys().is_some() {
+        if void || perm_ak(ak) || h.destroys().is_some() {
             parts.push(Part { on: a.tid, kind: PartKind::None });
             continue;
         }
@@ -478,7 +414,7 @@ impl<'a> Judge<'a> {
     fn by_perm(&mut self, h: &Header, view: &View, id: &CommitId, ai: usize, a: &osis_commit::AspectEntry) -> bool {
         let core = self.core;
         // a grant write is judged by the grants, a succession by its keys
-        if grant_ak(a.ak.as_str()) || a.ak.as_str() == "succession.0" {
+        if grant_ak(a.ak.as_str()) {
             return true;
         }
         let i = if h.destroys().is_some() { request_part(h, 0) } else { ai as u32 };
@@ -680,7 +616,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
 
 /// Whether a write of `new` on (`actor`, `target`), no self-revoke, carries its writer's list (spec/validity.md
 /// §1.7 List): a revoke, or one giving below admin that takes anything of the grant.
-pub(crate) fn lists(core: &State, actor: &Tid, target: &Tid, new: Option<Grant>) -> bool {
+pub(crate) fn lists(core: &State, actor: &ActorId, target: &Tid, new: Option<Grant>) -> bool {
     let takes = |g: &Grant| core.perm().on(target).values(actor, target, None, Side::Own).iter().any(|old| !osis_perm::lowers(Some(old), Some(g)));
     new.is_none_or(|g| g.role < Role::Admin && takes(&g))
 }
@@ -688,8 +624,8 @@ pub(crate) fn lists(core: &State, actor: &Tid, target: &Tid, new: Option<Grant>)
 /// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, actor, new
 /// grant)` once (`None`: revoked): a change is a reset and a put of one entry, the put the
 /// actor's new grant.
-pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> Vec<(Tid, Tid, Option<Grant>)> {
-    let mut changed: Vec<(Tid, Tid, Option<Grant>)> = Vec::new();
+pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> Vec<(Tid, ActorId, Option<Grant>)> {
+    let mut changed: Vec<(Tid, ActorId, Option<Grant>)> = Vec::new();
     for (t, ak, f) in parts {
         if !grant_ak(ak.as_str()) {
             continue;
@@ -701,7 +637,7 @@ pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f
         }
     }
     // a change is remove + put of one entry: the put is the actor's new grant
-    let mut net: BTreeMap<(Tid, Tid), Option<Grant>> = BTreeMap::new();
+    let mut net: BTreeMap<(Tid, ActorId), Option<Grant>> = BTreeMap::new();
     for (t, m, e) in changed {
         let slot = net.entry((t, m)).or_insert(None);
         if e.is_some() {
@@ -715,24 +651,24 @@ pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f
 /// grant now, its record grant included while it stands, with none (notes/api.md, The last admin).
 /// Reads `t`'s own grants alone: an audit a write makes drops none of the writes its writer holds (its
 /// list names them, `Engine::lowering_list`), so it leaves no other thing so at the writer.
-pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Tid, Option<Grant>)]) -> bool {
+pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(ActorId, Option<Grant>)]) -> bool {
     let admin = |e: &Grant| e.role == Role::Admin;
-    let mint = || core.created(t).and_then(CreationRecord::mint_admin).map(|m| (m, Grant::new(Role::Admin)));
-    let mut now: Vec<(Tid, Grant)> = core.perm().grants(t, Side::Own).into_iter().collect();
+    let mint = || core.mint_admin(t).map(|m| (m, Grant::new(Role::Admin)));
+    let mut now: Vec<(ActorId, Grant)> = core.perm().grants(t, Side::Own).into_iter().collect();
     // (one being minted is not perm's yet)
     if now.is_empty() && core.perm().on(t).record(t).is_none() {
         now.extend(mint());
     }
-    let lowered = |m: &Tid| writes.iter().find(|(x, _)| x == m).map(|(_, e)| *e);
+    let lowered = |m: &ActorId| writes.iter().find(|(x, _)| x == m).map(|(_, e)| *e);
     let after = now.iter().filter_map(|(m, e)| lowered(m).unwrap_or(Some(*e))).chain(writes.iter().filter_map(|(_, e)| *e));
     now.iter().any(|(_, e)| admin(e)) && !after.into_iter().any(|e| admin(&e))
 }
 
 /// The first thing grant writes `changed` leave with no admin (`leaves_no_admin`).
-fn left_adminless(core: &Core, changed: &[(Tid, Tid, Option<Grant>)]) -> Option<Tid> {
+fn left_adminless(core: &Core, changed: &[(Tid, ActorId, Option<Grant>)]) -> Option<Tid> {
     let targets: BTreeSet<Tid> = changed.iter().map(|c| c.0).collect();
     targets.into_iter().find(|t| {
-        let writes: Vec<(Tid, Option<Grant>)> = changed.iter().filter(|c| c.0 == *t).map(|c| (c.1, c.2)).collect();
+        let writes: Vec<(ActorId, Option<Grant>)> = changed.iter().filter(|c| c.0 == *t).map(|c| (c.1, c.2)).collect();
         leaves_no_admin(core, t, &writes)
     })
 }

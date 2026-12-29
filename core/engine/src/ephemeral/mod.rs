@@ -15,7 +15,7 @@ pub use signal::{EphCommit, MAX_DELIVERED};
 use crate::engine::write::{AspectMut, check_authority, commit_in};
 use crate::engine::{Engine, Mutation};
 use crate::error::{Error, Result};
-use osis_base::{Ak, CommitId, Role, Tid, Ts};
+use osis_base::{ActorId, Ak, CommitId, Role, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The local ephemeral write path's own state (everything else is Core's).
@@ -48,7 +48,7 @@ impl Engine {
     /// its node root is made in one transaction with its strong. When the
     /// commit or any op fails, nothing applies. `None` when no commit is written.
     pub fn write(&mut self, mut m: Mutation) -> Result<Option<Written>> {
-        let node = self.core.tid();
+        let node = self.core.root();
         if let Some(client) = m.confined {
             self.check_confined(&m, &client)?;
         }
@@ -79,7 +79,7 @@ impl Engine {
         let ts = self.core.next_ts();
         let now = self.core.now();
         // on the node root beside others: a relay-only commit of their own (spec/sync-set.md §1)
-        let author = |own: bool| -> Result<Tid> {
+        let author = |own: bool| -> Result<ActorId> {
             let on: Vec<&(Tid, Ak, AspectMut)> = eph_ops.iter().filter(|x| (x.0 == node) == own).collect();
             let level = on.iter().map(|x| crate::engine::write::required_role(x.1.as_str())).max().unwrap_or(Role::Write);
             let things: Vec<(Tid, Role)> = on.iter().map(|x| (x.0, level)).collect();
@@ -87,8 +87,9 @@ impl Engine {
             m.author.or_else(|| self.core.writer(&things, among.as_ref())).ok_or(Error::Permission { tid: things.first().map_or(node, |x| x.0), needs: level })
         };
         let owns: BTreeSet<bool> = eph_ops.iter().map(|x| x.0 == node).collect();
-        let authors = owns.into_iter().map(|own| Ok((own, author(own)?))).collect::<Result<BTreeMap<bool, Tid>>>()?;
-        let author = |t: &Tid| authors.get(&(*t == node)).copied().unwrap_or(node);
+        let authors = owns.into_iter().map(|own| Ok((own, author(own)?))).collect::<Result<BTreeMap<bool, ActorId>>>()?;
+        let me = self.core.me();
+        let author = |t: &Tid| authors.get(&(*t == node)).copied().unwrap_or(me);
         let mut signals = Vec::new();
         for (tid, ak, am) in &eph_ops {
             if !self.core.exists(tid) {

@@ -3,7 +3,7 @@
 
 use super::State;
 use crate::keys::seeds::role_as;
-use osis_base::{CreationRecord, Role, Tid};
+use osis_base::{ActorId, CreationRecord, Role, Tid};
 use osis_crypto::{Secret32, dedup_secret};
 use osis_perm::Side;
 use std::collections::BTreeMap;
@@ -14,36 +14,30 @@ impl State {
     }
 
     pub(crate) fn dedup(&self, tid: &Tid) -> Option<Secret32> {
-        self.created(tid).map(|r| dedup_secret(r.nonce()))
+        self.created(tid).map(|r| dedup_secret(&r.nonce))
     }
 
-    /// The mint admin of `tid`: none of an actor, or a thing not known.
-    pub(crate) fn mint_admin(&self, tid: &Tid) -> Option<Tid> {
-        self.created(tid)?.mint_admin()
+    /// The mint admin of `tid`, where its record is held.
+    pub(crate) fn mint_admin(&self, tid: &Tid) -> Option<ActorId> {
+        Some(self.created(tid)?.admin)
     }
 
     // ---- roles ----
 
-    /// The succession held under `id` as perm takes it, with who made it where that was opened here.
-    pub(crate) fn succession(&self, id: &osis_base::CommitId) -> Option<osis_perm::Succession> {
-        let s = self.ix.held.succession(id)?;
-        Some(osis_perm::Succession { inner_author: self.ix.inner_authors.get(id).cloned(), ..s.it.clone() })
-    }
-
     /// Every actor's role on `a` now.
-    pub(crate) fn roles_in(&self, a: &Tid) -> BTreeMap<Tid, Role> {
+    pub(crate) fn roles_in(&self, a: &Tid) -> BTreeMap<ActorId, Role> {
         self.grants_now(a).into_iter().map(|(x, g)| (x, g.role)).collect()
     }
 
     /// The role of `who` on `tid` now by its grant there.
-    pub fn role_now(&self, who: &Tid, tid: &Tid) -> Option<Role> {
+    pub fn role_now(&self, who: &ActorId, tid: &Tid) -> Option<Role> {
         self.grant_now(tid, who).map(|g| g.role)
     }
 
     /// The node's role on `a` read as `side`: the best of those it may act as, of its grant and the level it acts at.
     pub(crate) fn role_by(&self, side: Side, a: &Tid) -> Option<Role> {
         if !self.grants_count(a) {
-            return self.role_now(&Tid::PUBLIC, a);
+            return self.role_now(&ActorId::PUBLIC, a);
         }
         role_as(self, &self.node_actors(), a, side)
     }
@@ -73,7 +67,7 @@ impl State {
     /// The actor this node writes as where each of `needs` is a thing with the role a write there takes: of those that may make the whole
     /// write the one with the best role on all of them, then the nearest to the node, then the least tid; of `among` alone where
     /// given.
-    pub(crate) fn writer(&self, needs: &[(Tid, Role)], among: Option<&BTreeMap<Tid, Role>>) -> Option<Tid> {
+    pub(crate) fn writer(&self, needs: &[(Tid, Role)], among: Option<&BTreeMap<ActorId, Role>>) -> Option<ActorId> {
         let level = needs.iter().map(|x| x.1).max()?;
         let own = self.node_actors();
         let of = own.iter().filter(|(f, _)| !self.link_actors.contains_key(f) && among.is_none_or(|m| m.contains_key(*f)));
@@ -90,12 +84,7 @@ impl State {
     /// held as another's evidence and gives nothing.
     pub(crate) fn grants_count(&self, a: &Tid) -> bool {
         let cl = &self.ix.closure;
-        *a == self.tid() || cl.reaches(a) || cl.left_at(a).is_some() || self.followed.contains(a)
-    }
-
-    /// Whether `tid` is an actor (spec/actors.md §1) whose record is held.
-    pub(crate) fn is_actor(&self, tid: &Tid) -> bool {
-        self.created(tid).is_some_and(|r| r.keys().is_some())
+        *a == self.root() || cl.reaches(a) || cl.left_at(a).is_some() || self.followed.contains(a)
     }
 
     // ---- the role a writer may use ----
@@ -122,8 +111,8 @@ impl crate::Engine {
         self.judged(|st| st.node_role(t))
     }
 
-    /// Whether `t` is an actor this node may grant to: the public, or one with current keys, held here.
-    pub fn grantable(&self, t: &Tid) -> bool {
+    /// Whether this node may grant to `t`: the public, or an actor with current keys, held here.
+    pub fn grantable(&self, t: &ActorId) -> bool {
         self.judged(|st| crate::flows::grants::actor_keys_held(st, t))
     }
 

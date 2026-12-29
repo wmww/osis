@@ -30,7 +30,7 @@ pub struct Row {
 
 /// `t` with what it is to this node, if anything.
 fn label(core: &Core, t: &Tid) -> String {
-    let what = if core.tid() == *t {
+    let what = if core.root() == *t {
         " (node root)"
     } else {
         ""
@@ -66,7 +66,6 @@ fn root(core: &Core, x: &Tid, r: &Root) -> String {
 fn need(core: &Core, x: &Tid, n: &Need) -> String {
     let x = label(core, x);
     match n {
-        Need::Named => format!("the record of {x} or a grant write on it names it"),
         Need::Pending(c) => format!("pending commit c:{} on {x} is signed by it or awaits its record", short(c)),
         Need::Missing(c) => format!("held commit c:{} on it has a part missing on {x}", short(c)),
         Need::Strong(ak) => format!("{x}'s {ak} holds a strong to it"),
@@ -122,7 +121,7 @@ impl Engine {
         let core = &self.core;
         let m = core.ix.commits.get(c)?;
         let v = &m.view;
-        let mut out = format!("c:{} {:?} by {}", short(c), v.kind, label(core, &v.author));
+        let mut out = format!("c:{} {:?} by {}", short(c), v.kind, v.author);
         let parts: Vec<String> = v.aspects.iter().enumerate().map(|(ai, a)| {
             let valid = if m.valid_at(ai) { "" } else { " invalid" };
             let hold = m.hold(ai).map_or("no hold".to_owned(), |h| format!("{h:?}"));
@@ -225,7 +224,7 @@ impl Engine {
         let ix = &self.core.ix;
         let mut known: BTreeSet<Tid> = ix.commits.values().flat_map(|m| m.view.aspects.iter().map(|a| a.tid)).collect();
         known.extend(ix.closure.things().copied().chain(ix.closure.left().keys().copied()).chain(ix.held.things().copied()).chain(ix.kept.keys().copied()));
-        known.insert(self.core.tid());
+        known.insert(self.core.root());
         let mut out = Vec::new();
         for (k, v) in rows {
             let fam = family(&k);

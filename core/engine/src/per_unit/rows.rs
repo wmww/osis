@@ -5,7 +5,7 @@
 use super::units::{Bodies, BodyId, Entry};
 use crate::engine::Engine;
 use crate::error::Result;
-use crate::sync::{BodyFacts, HeldFate, Holding, Unit, UnitKind};
+use crate::sync::{BodyFacts, HeldFate, Holding, Unit};
 use osis_base::memo::Cutoff;
 use osis_base::{CommitId, Tid};
 use std::collections::BTreeSet;
@@ -43,12 +43,12 @@ impl Engine {
     }
 
     fn body_units_now(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
-        let Some((things, role)) = self.core.ix.commits.get(c).map(|m| (m.header.things(), m.view.kind.is_role())) else { return Ok(Arc::default()) };
+        let Some(things) = self.core.ix.commits.get(c).map(|m| m.header.things()) else { return Ok(Arc::default()) };
         let mut out = BTreeSet::new();
         for t in things {
             let st = &self.core.st;
-            out.extend(st.holdings(&t).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Keys || role));
-            out.extend(self.kept_over(&t).into_iter().filter(|(_, whole)| role || *whole).map(|x| x.0));
+            out.extend(st.holdings(&t).into_iter().map(|x| x.0));
+            out.extend(self.kept_over(&t).into_iter());
         }
         Ok(Arc::new(out))
     }
@@ -61,7 +61,7 @@ impl Engine {
     }
 
     fn unit_bodies_now(&mut self, u: &Unit, c: &CommitId) -> Result<Bodies> {
-        match self.core.st.holdings(&u.tid).into_iter().find(|x| x.0 == *u) {
+        match u.tid().into_iter().flat_map(|t| self.core.st.holdings(&t)).find(|x| x.0 == *u) {
             Some((_, h)) => self.bodies_as(u, if h == Holding::Kept { h } else { Holding::Read }, c),
             None => Ok(Bodies::default()),
         }
@@ -92,7 +92,7 @@ impl Engine {
         let r = &self.core.units.rows;
         r.fates.unfollow(c);
         r.units.unfollow(c);
-        r.bodies.unfollow_from(&(*c, Unit::thing(Tid::from_bytes([0; 24]))), |k| k.0 == *c);
+        r.bodies.unfollow_from(&(*c, Unit::Thing(Tid::from_bytes([0; 24]))), |k| k.0 == *c);
     }
 
     fn held_fate_now(&mut self, c: &CommitId) -> Result<Option<HeldFate>> {

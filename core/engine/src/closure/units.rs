@@ -8,7 +8,8 @@ use crate::engine::{Engine, State};
 use crate::error::Result;
 use crate::sync::{Holding, Unit};
 use osis_base::memo::{Cutoff, Effects, Feed, Stamped, StampedSet, Unrecorded};
-use osis_base::Tid;
+use osis_base::{ActorId, Tid};
+use osis_commit::RecordId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -20,49 +21,46 @@ impl State {
         let mut out = Vec::new();
         match cl.class(t).or_else(|| cl.left_at(t)) {
             Some(super::Class::Read) => {
-                out.push((Unit::thing(*t), Holding::Read));
+                out.push((Unit::Thing(*t), Holding::Read));
                 if self.kept_at_readers.contains(t) {
-                    out.push((Unit::kept(*t), Holding::Read));
+                    out.push((Unit::Kept(*t), Holding::Read));
                 }
             }
-            Some(super::Class::Kept) => out.push((Unit::kept(*t), Holding::Kept)),
+            Some(super::Class::Kept) => out.push((Unit::Kept(*t), Holding::Kept)),
             None => {}
-        }
-        if self.syncs_keys(t) {
-            out.push((Unit::keys(*t), Holding::Open));
         }
         out
     }
 
     /// The actors `t` names.
-    pub(crate) fn names(&self, t: &Tid) -> BTreeSet<Tid> {
+    pub(crate) fn names(&self, t: &Tid) -> BTreeSet<ActorId> {
         crate::keys::read::sure(Cutoff::get_in(&mut &*self, |s| &s.keys.names, t, |s, t| Ok(s.read_names(t))))
     }
 
-    pub(crate) fn read_names(&self, t: &Tid) -> BTreeSet<Tid> {
+    pub(crate) fn read_names(&self, t: &Tid) -> BTreeSet<ActorId> {
         let mut out = self.names_openly(t);
-        out.extend(self.actors_claimed(t).filter(|f| f != t && !f.is_public()));
+        out.extend(self.actors_claimed(t).filter(|f| !f.is_public()));
         out
     }
 
     /// Those named to whoever holds `t`'s role entries, one that does not read it too.
-    fn names_openly(&self, t: &Tid) -> BTreeSet<Tid> {
+    fn names_openly(&self, t: &Tid) -> BTreeSet<ActorId> {
         let granted = self.perm().on(t).ever_granted(t);
         let pending = self.ix.pend_on.get(t).into_iter().flatten().filter_map(|c| self.ix.pend_found.get(c));
-        let pending = pending.flat_map(|f| f.needs.iter().filter(|m| !f.on.contains(m))).copied();
-        granted.into_iter().chain(self.mint_admin(t)).chain(pending).filter(|m| m != t && !m.is_public()).collect()
+        let pending = pending.flat_map(|f| f.needs.iter()).filter_map(|r| if let RecordId::Actor(f) = r { Some(*f) } else { None });
+        granted.into_iter().chain(self.mint_admin(t)).chain(pending).filter(|m| !m.is_public()).collect()
     }
 
     /// Whether the sync set has the key unit of `m`: this node acts as it, holds or wants a thing that names it, or means to
     /// grant to it.
-    pub(crate) fn syncs_keys(&self, m: &Tid) -> bool {
-        *m == self.tid() || self.link_actors.contains_key(m) || self.named_by(m).next().is_some()
+    pub(crate) fn syncs_keys(&self, m: &ActorId) -> bool {
+        *m == self.me() || self.link_actors.contains_key(m) || self.named_by(m).next().is_some()
     }
 
     /// The things that name `m` and whose names are synced (`names` read from its other end).
-    pub(crate) fn named_by(&self, m: &Tid) -> impl Iterator<Item = Tid> {
+    pub(crate) fn named_by(&self, m: &ActorId) -> impl Iterator<Item = Tid> {
         let on = self.ix.held.named_on(*m).copied();
-        let pending = self.ix.pend_by.get(m).into_iter().flatten().filter_map(|c| self.ix.pend_found.get(c)).flat_map(|f| f.on.iter().copied());
+        let pending = self.ix.pend_by.get(&RecordId::Actor(*m)).into_iter().flatten().filter_map(|c| self.ix.pend_found.get(c)).flat_map(|f| f.on.iter().copied());
         let all: BTreeSet<Tid> = on.chain(pending).chain(self.claimed_by(m)).filter(|t| self.brings_units(t)).collect();
         all.into_iter().filter(|t| self.names(t).contains(m))
     }
@@ -82,17 +80,19 @@ pub(crate) struct SyncRows {
     pub(crate) held: Stamped<Unit, Holding>,
     ids: StampedSet<Unit>,
     /// Per actor, the things judged here that name it.
-    on: Stamped<Tid, BTreeSet<Tid>>,
-    /// The things newly reached by strongs, held, redeemed, kept for stores, and links' actors.
-    feeds: Option<[Feed<Tid>; 5]>,
+    on: Stamped<ActorId, BTreeSet<Tid>>,
+    /// Per actor named, whether its key unit is held.
+    actors: Effects<ActorId, bool>,
+    /// The things newly reached by strongs, held, redeemed and kept for stores; and links' actors.
+    feeds: Option<([Feed<Tid>; 4], Feed<ActorId>)>,
 }
 
 /// A thing's units; while the key units of the actors it names are synced, those it names.
-type Judged = (Vec<(Unit, Holding)>, Option<BTreeSet<Tid>>);
+type Judged = (Vec<(Unit, Holding)>, Option<BTreeSet<ActorId>>);
 
 impl Default for SyncRows {
     fn default() -> SyncRows {
-        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), on: Stamped::new("sync: named by"), feeds: None }
+        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), on: Stamped::new("sync: named by"), actors: Effects::new("sync: key units"), feeds: None }
     }
 }
 
@@ -100,17 +100,21 @@ impl SyncRows {
     fn follow(&mut self, st: &State) {
         let _u = Unrecorded::start();
         match &mut self.feeds {
-            Some(fs) => fs.iter_mut().flat_map(|f| f.added()).for_each(|t| self.things.want(t)),
+            Some((fs, links)) => {
+                fs.iter_mut().flat_map(|f| f.added()).for_each(|t| self.things.want(t));
+                links.added().into_iter().for_each(|f| self.actors.want(f));
+            }
             None => {
-                self.feeds = Some([st.ix.closure.reached_feed(), st.ix.closure.things_feed(), st.followed.feed(), st.kept_at_readers.feed(), st.link_actors.feed()]);
+                self.feeds = Some(([st.ix.closure.reached_feed(), st.ix.closure.things_feed(), st.followed.feed(), st.kept_at_readers.feed()], st.link_actors.feed()));
+                st.link_actors.keys().copied().chain([st.me()]).for_each(|f| self.actors.want(f));
                 let wanted = st.ix.closure.wanted();
-                st.ix.closure.things().chain(st.ix.closure.left().keys()).chain(st.followed.things()).chain(st.link_actors.keys()).chain(&wanted).copied().for_each(|t| self.things.want(t));
+                st.ix.closure.things().chain(st.ix.closure.left().keys()).chain(st.followed.things()).chain(&wanted).copied().for_each(|t| self.things.want(t));
             }
         }
         loop {
             let due = self.things.due();
             if due.is_empty() {
-                return;
+                break;
             }
             for t in due {
                 let judge = || {
@@ -130,9 +134,26 @@ impl SyncRows {
                     if !was.contains(&m) {
                         self.on.update(m, |x| { let mut x = x.unwrap_or_default(); x.insert(t); Some(x) });
                     }
-                    self.things.want(m);
+                    self.actors.want(m);
                 }
                 self.set(t, units);
+            }
+        }
+        for f in self.actors.due() {
+            let Some((was, now)) = self.actors.settle(&f, || st.syncs_keys(&f)) else { continue };
+            let u = Unit::Keys(f);
+            match now {
+                true => {
+                    self.held.insert(u, Holding::Open);
+                    self.ids.insert(u);
+                }
+                false => {
+                    if was == Some(true) {
+                        self.held.remove(&u);
+                        self.ids.remove(&u);
+                    }
+                    self.actors.unwant(&f);
+                }
             }
         }
     }
@@ -154,16 +175,21 @@ impl SyncRows {
     }
 }
 
-/// What a kept unit read here covers: each thing of its scope (true), whose commits it carries whole, and each actor they name
-/// (false), those its own thing names openly aside, whose key unit it carries sealed (spec/sync-judgement.md §2 Inside a kept unit).
-pub(crate) type Covers = Arc<BTreeMap<Tid, bool>>;
+/// What a kept unit read here covers: the things of its scope, whose commits it carries whole, and the actors they name, those
+/// its own thing names openly aside, whose key units it carries sealed (spec/sync-judgement.md §2 Inside a kept unit).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Cover {
+    pub things: BTreeSet<Tid>,
+    pub actors: BTreeSet<ActorId>,
+}
+pub(crate) type Covers = Arc<Cover>;
 
 /// `Covers` of every kept unit read here, and the other way, followed per unit: one whose scope or names
 /// move costs its own covers.
 #[derive(Clone)]
 pub(crate) struct Over {
     units: Effects<Tid, Covers>,
-    over: Stamped<Tid, BTreeMap<Unit, bool>>,
+    over: Stamped<Tid, BTreeSet<Unit>>,
     feed: Option<Feed<Tid>>,
 }
 
@@ -200,14 +226,14 @@ impl Engine {
         }
         for t in o.units.due() {
             let Some((was, now)) = o.units.try_settle(&t, || self.covers_now(&t))? else { continue };
-            let (u, was) = (Unit::kept(t), was.unwrap_or_default());
-            for x in was.keys().filter(|x| !now.contains_key(*x)) {
+            let (u, was) = (Unit::Kept(t), was.unwrap_or_default());
+            for x in was.things.difference(&now.things) {
                 o.over.update(*x, |m| m.map(|mut m| { m.remove(&u); m }).filter(|m| !m.is_empty()));
             }
-            for (x, whole) in now.iter().filter(|(x, w)| was.get(*x) != Some(*w)) {
-                o.over.update(*x, |m| { let mut m = m.unwrap_or_default(); m.insert(u, *whole); Some(m) });
+            for x in now.things.difference(&was.things) {
+                o.over.update(*x, |m| { let mut m = m.unwrap_or_default(); m.insert(u); Some(m) });
             }
-            if now.is_empty() {
+            if now.things.is_empty() {
                 o.units.unwant(&t);
             }
         }
@@ -216,26 +242,22 @@ impl Engine {
 
     /// `Covers` of `t`'s kept unit, nothing while it is not held as a reader's.
     fn covers_now(&mut self, t: &Tid) -> Result<Covers> {
-        if !self.core.st.holdings(t).contains(&(Unit::kept(*t), Holding::Read)) {
+        if !self.core.st.holdings(t).contains(&(Unit::Kept(*t), Holding::Read)) {
             return Ok(Arc::default());
         }
-        self.covers(&Unit::kept(*t))
+        self.covers(t)
     }
 
-    /// What kept unit `u` covers, as a reader of its thing has it.
-    pub(crate) fn covers(&mut self, u: &Unit) -> Result<Covers> {
-        let scope = self.scope(u)?;
+    /// What `t`'s kept unit covers, as a reader of `t` has it.
+    pub(crate) fn covers(&mut self, t: &Tid) -> Result<Covers> {
+        let scope = self.scope(&Unit::Kept(*t))?;
         let st = &self.core.st;
-        let mut out: BTreeMap<Tid, bool> = scope.iter().map(|x| (*x, true)).collect();
-        let open = st.names_openly(&u.tid);
-        for x in scope.iter().flat_map(|x| st.names(x)).filter(|x| !open.contains(x)) {
-            out.entry(x).or_insert(false);
-        }
-        Ok(Arc::new(out))
+        let open = st.names_openly(t);
+        Ok(Arc::new(Cover { actors: scope.iter().flat_map(|x| st.names(x)).filter(|f| !open.contains(f)).collect(), things: scope.iter().copied().collect() }))
     }
 
-    /// The kept units read here that cover `t`, each with whether it has `t` in its scope.
-    pub(crate) fn kept_over(&self, t: &Tid) -> BTreeMap<Unit, bool> {
+    /// The kept units read here that have `t` in their scope.
+    pub(crate) fn kept_over(&self, t: &Tid) -> BTreeSet<Unit> {
         self.core.closure.over.over.get(t).cloned().unwrap_or_default()
     }
 
@@ -277,7 +299,7 @@ impl Engine {
     }
 
     /// The things held, wanted or synced here that name actor `m`.
-    pub fn naming(&mut self, m: &Tid) -> Result<BTreeSet<Tid>> {
+    pub fn naming(&mut self, m: &ActorId) -> Result<BTreeSet<Tid>> {
         self.follow_units();
         Ok(self.core.closure.sync_rows.on.get(m).cloned().unwrap_or_default())
     }
@@ -287,12 +309,12 @@ impl Engine {
     /// only the record can show it. Invariant: one held that is not the thing's own is not, or whoever writes `t` could have
     /// this node tell its readers whose keys it holds.
     pub fn keys_of(&self, t: &Tid) -> (Vec<Unit>, Vec<Unit>) {
-        let units = |of: BTreeSet<Tid>| of.into_iter().map(Unit::keys).collect();
-        self.judged(|st| (units(st.names_openly(t)), units(st.actors_claimed(t).filter(|f| st.created(f).is_none()).chain(st.actors_of(t)).collect())))
+        let units = |of: BTreeSet<ActorId>| of.into_iter().map(Unit::Keys).collect();
+        self.judged(|st| (units(st.names_openly(t)), units(st.actors_claimed(t).filter(|f| st.actor(f).is_none()).chain(st.actors_of(t)).collect())))
     }
 
     /// Whether this node syncs the key unit of `m`.
-    pub fn syncs_keys(&self, m: &Tid) -> bool {
+    pub fn syncs_keys(&self, m: &ActorId) -> bool {
         self.judged(|st| st.syncs_keys(m))
     }
 

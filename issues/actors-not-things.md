@@ -23,10 +23,23 @@ Separate **actors** from **things** so there is one kind of thing and one concep
 - **Spec and notes:** update `spec/actors.md`, `spec/data-model.md`, `spec/permissions.md`, `spec/keys.md`, `spec/sync-set.md`, `notes/actors.md`, `notes/accounts.md` once built.
 
 ## State of the build
-osis-base, osis-crypto, osis-schema, osis-commit, osis-blob, osis-proto, the vectors, osis-perm and osis-keys are built so and pass; spec/ describes the end state. osis-engine and all above it do not compile yet. Left, in order:
-- **osis-perm**: a succession's `SuccessionId` stands among commit IDs where words and lists name it (`From<SuccessionId> for CommitId`), as it does on the wire.
-- **osis-engine**: `ActorId` for actors. A table of actors' records and successions beside the commits (`Held`, `Moves::gone_successions`), filled from the plaintexts `osis_commit::record_blob` and `SignedSuccession` read, waiting while what they name is not held; then what `apply/validity.rs`, `apply/mod.rs`, `flows/vouches.rs`, `waits/held.rs` and `per_unit/units.rs` ask of `succession.0`, and of an actor that is its own mint admin, goes. The node root is a thing minted with the node's actor (`identity/`). Header lists resolve by the header alone (`Header::resolve`).
-- **`told`** (spec/actors.md §7): held and asked for while the set its succession gives is current on some line, by whoever syncs the key unit; then dropped. Test the case of a revoker lost after reaching an outsider alone, and that an outsider's store does not grow by it with the number of successions.
-- **osis-sync**: `Unit` is an enum, `Keys` of an actor; `Certificates::actors` carries key units in an Ended or a Show.
-- **osis, libs, cli, kit, app**: calls take the node root or an actor, each only the one it means. The notification `key_fork` is a kind of its own.
-- Notes that say `node root` for whom a node acts as; spec/sync-*.md, spec/validity.md §1.4 and spec/links.md where they still speak of an actor's tid or creation record.
+osis-base to osis-keys, osis-proto and the vectors are built so and pass. The library of osis-engine compiles without a warning; **none of its tests compile, so nothing in it has run**. All above it does not compile. spec/ describes the end state but for what is listed last.
+
+**Records** (spec/wire.md §3, `osis_commit::Record`): what proves itself is one kind of object: a thing's creation record, an actor's, a succession, and what a succession tells. Each goes in a record blob of its own. So `told` is an entry like any: who syncs the key unit holds it while `State::key_unit` lists it, and asks for it as for any entry it lacks. That is the one rule for all, those behind the actor included.
+
+In the engine:
+- `core/engine/src/actors.rs` holds actors' records, successions and `told`, and lets go of what nothing here is held for (`actors::settle`). `Held` (engine/held.rs) has things and grants alone.
+- `Engine::root` is the node root, `Engine::node_actor` the node's actor (`State::me`).
+- A rival of keys is a `Taking` with no thing, and the `KeyFork` notification.
+
+Left, in order:
+- **osis-engine's tests**: `tests/it/common/{world,ear}.rs` first. World's names are to be things or actors, each looked up as what it is; the ear reads successions and `told` from the records served, no more from commits. `Engine::key_unit_shown` and `succeed_naming` replace what tests used of commits.
+- To be looked at there, none of it run:
+  - A thing minted with an actor and held from the node root is written by two identities, so in two commits. `Engine::hold_where_it_lives` always holds from the node root.
+  - A succession stamped too far ahead stays loose: whether the loose table wakes for it when its time comes.
+  - `actors::settle` drops an actor nothing names only while no pass is in flight.
+  - `told` stands twice in a store, in the engine's row and in its blob's bytes. `RecordBlobs` could keep the blob's key and make the blob again, as commits do. A loose one is held in memory, up to 4 MiB.
+- **`told`**: test a revoker lost after reaching an outsider alone, and that an outsider's store does not grow by it with the number of successions.
+- **osis-sync**: `Unit` is an enum, `Keys` of an actor; key units carry records alone (`Engine::unit_records` gives `RecordId`s, `seal_record` takes one); `Certificates` has `commits`, `records`, `pieces`, and may show records alone; what a role commit lacked is `apply::Lack`.
+- **osis, libs, cli, kit, app**: calls take the node root or an actor, each only the one it means.
+- Notes that say `node root` for whom a node acts as (notes/engine-roles.md, notes/engine-store.md among them); spec/sync-*.md, spec/validity.md §1.4 and spec/links.md where they still speak of an actor's tid or creation record; spec/actors.md §7 Told by the record it now is, and cut.

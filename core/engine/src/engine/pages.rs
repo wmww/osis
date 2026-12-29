@@ -2025,7 +2025,7 @@ mod tests {
 
     /// A session of the made-up node `n` (tid bytes all `n`).
     fn sess(n: u8) -> Source {
-        Source::session(osis_crdt::Session { node: Tid::from_bytes([n; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
+        Source::session(osis_crdt::Session { author: ActorId::from_bytes([n; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
     }
 
     /// The value of `n` ints keyed 0..n.

@@ -5,7 +5,7 @@
 
 use crate::engine::Engine;
 use crate::error::Result;
-use osis_base::{Ak, CommitId, Tid, Time};
+use osis_base::{ActorId, Ak, CommitId, Tid, Time};
 use osis_schema::core_types::{CommitList, is_role_aspect};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,9 +34,9 @@ impl Engine {
     /// The (lowered node, thing, aspect) triples `scope` puts in question (spec/validity.md
     /// §1.4): role and admin-only (`^`) aspects for a fall below admin, every aspect for a
     /// fall below write.
-    fn scope_aspects(&self, scope: &LoweringScope) -> Vec<(Tid, Tid, Ak)> {
+    fn scope_aspects(&self, scope: &LoweringScope) -> Vec<(ActorId, Tid, Ak)> {
         let admin_class = |ak: &Ak| is_role_aspect(ak.as_str()) || ak.admin_only();
-        let mut aspects: Vec<(Tid, Tid, Ak)> = Vec::new();
+        let mut aspects: Vec<(ActorId, Tid, Ak)> = Vec::new();
         for (node, things) in &scope.roles {
             for ((t, ak), _) in things.iter().flat_map(|t| self.core.aspects_of(t)).filter(|((_, ak), _)| admin_class(ak)) {
                 aspects.push((*node, *t, ak.clone()));
@@ -59,8 +59,8 @@ impl Engine {
     /// of the node, or a commit-form write, whose commit is not held here: forgotten under a
     /// cover, or never received), this node writes a fresh snapshot from its whole
     /// state as `by`, the lowerer, which the list names. An aspect this node may not snapshot writes none.
-    pub(crate) fn own_cover(&mut self, scope: &LoweringScope, by: Tid) -> Result<BTreeSet<CommitId>> {
-        let mut by_aspect: BTreeMap<(Tid, Ak), BTreeSet<Tid>> = BTreeMap::new();
+    pub(crate) fn own_cover(&mut self, scope: &LoweringScope, by: ActorId) -> Result<BTreeSet<CommitId>> {
+        let mut by_aspect: BTreeMap<(Tid, Ak), BTreeSet<ActorId>> = BTreeMap::new();
         for (node, t, ak) in self.scope_aspects(scope) {
             // an own cover is a content snapshot (spec/wire.md §4 field 12)
             if crate::retention::snapshot::compacted(&ak) && !osis_schema::core_types::is_role_aspect(ak.as_str()) && !ak.ephemeral() {
@@ -121,7 +121,7 @@ impl Engine {
             // the successions by which what those did after is taken (spec/actors.md §4.2)
             for node in scope.roles.keys() {
                 let went = tx.core.perm().keys(node).actors().goes_by(node);
-                f.commits.extend(went.into_iter().filter(|s| tx.core.ix.commits.get(s).is_some_and(|m| m.received.0 <= as_of.0)));
+                f.commits.extend(went.into_iter().filter(|s| tx.core.ix.successions.get(s).is_some_and(|h| h.received <= as_of.0)).map(CommitId::from));
             }
             // and what asks for its own word of the commits those name (spec/validity.md §1.7 Words): theirs fall with them
             let named: BTreeSet<CommitId> = f.commits.iter().flat_map(|c| crate::flows::vouches::asking_named(&tx.core.st, c)).collect();
@@ -143,7 +143,7 @@ impl Engine {
 impl Engine {
     /// What of `list`, the commits this node received resting on the grants `grants` (actor, target) that `author` lowers, the
     /// list names (spec/validity.md §1.8).
-    pub(crate) fn writers_list(&self, author: Tid, target: Tid, mut list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
+    pub(crate) fn writers_list(&self, author: ActorId, target: Tid, mut list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
         let out = self.core.perm().on(&target).unlisted(&list, &(author, target));
         list.retain(|c| !out.contains(c));
         list
@@ -204,14 +204,14 @@ mod tests {
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct LoweringScope {
     /// Author -> things whose role and admin-only aspects the list names its commits on.
-    pub roles: BTreeMap<Tid, BTreeSet<Tid>>,
+    pub roles: BTreeMap<ActorId, BTreeSet<Tid>>,
     /// Author -> things on whose every aspect the list names its commits.
-    pub content: BTreeMap<Tid, BTreeSet<Tid>>,
+    pub content: BTreeMap<ActorId, BTreeSet<Tid>>,
 }
 
 /// What lowering the grants `grants` (actor, target) puts in question (spec/validity.md §1.7 Words): every commit of each
 /// actor with a part on its target.
-pub(crate) fn scope_of(grants: &[(Tid, Tid)]) -> LoweringScope {
+pub(crate) fn scope_of(grants: &[(ActorId, Tid)]) -> LoweringScope {
     let mut scope = LoweringScope::default();
     for (actor, target) in grants {
         scope.roles.entry(*actor).or_default().insert(*target);

@@ -55,6 +55,8 @@ bytes! {
     osis_base::KeyId: |k| k.0.to_vec(), |b| Some(osis_base::KeyId(b.try_into().ok()?));
     BlobId: |c| c.0.to_vec(), |b| Some(BlobId(b.try_into().ok()?));
     Tid: |t| t.as_bytes().to_vec(), |b| Some(Tid::from_bytes(b.try_into().ok()?));
+    osis_base::ActorId: |a| a.as_bytes().to_vec(), |b| Some(osis_base::ActorId::from_bytes(b.try_into().ok()?));
+    osis_base::SuccessionId: |c| c.0.to_vec(), |b| Some(osis_base::SuccessionId(b.try_into().ok()?));
     crate::sync::Unit: |s| s.to_bytes().to_vec(), crate::sync::Unit::from_bytes;
     osis_crypto::Secret32: |k| k.expose().to_vec(), |b| Some(osis_crypto::Secret32::from_bytes(b.try_into().ok()?));
 }
@@ -187,7 +189,7 @@ use osis_crdt::Fact;
 rec!(Fact { by, on_replace, author });
 use crate::engine::Point;
 use osis_perm::Grant;
-rec!(Point { ts, node, commit });
+rec!(Point { ts, author, commit });
 rec!(Grant { role, may_grant, floor });
 
 impl Rec for Ts {
@@ -381,19 +383,12 @@ impl Rec for crate::apply::validity::PermParts {
                 Value::List(vec![Value::uint(*ai as u64), Value::List(es)])
             })
             .collect();
-        let succession = self.succession.iter().map(|(s, tells)| Value::List(vec![osis_schema::Codec::to_value(s), Value::Bool(*tells)])).collect();
-        Value::List(vec![Value::List(grants), Value::List(succession)])
+        Value::List(grants)
     }
     fn from(v: &Value) -> Option<Self> {
         let Value::List(x) = v else { return None };
-        let [Value::List(grants), Value::List(succession)] = x.as_slice() else { return None };
         let mut out = crate::apply::validity::PermParts::default();
-        if let Some(s) = succession.first() {
-            let Value::List(s) = s else { return None };
-            let [s, Value::Bool(tells)] = s.as_slice() else { return None };
-            out.succession = Some((osis_schema::Codec::from_value(s).ok()?, *tells));
-        }
-        for p in grants {
+        for p in x {
             let Value::List(p) = p else { return None };
             let [ai, Value::List(items)] = p.as_slice() else { return None };
             let es = items
@@ -424,4 +419,28 @@ pub(crate) fn dec<T: Rec>(b: &[u8]) -> Result<T> {
     let lim = osis_base::Limits::new(2 * osis_base::format::MAX_OBJECT_DEPTH, b.len());
     let v = osis_base::decode(b, &lim).map_err(|_| Error::Corrupt("stored row"))?;
     T::from(&v).ok_or(Error::Corrupt("stored row"))
+}
+
+impl Rec for osis_commit::RecordId {
+    fn to(&self) -> Value {
+        use osis_commit::RecordId as R;
+        let (n, v) = match self {
+            R::Thing(t) => (0, t.to()),
+            R::Actor(f) => (1, f.to()),
+            R::Succession(s) => (2, s.to()),
+            R::Told(s) => (3, s.to()),
+        };
+        Value::List(vec![Value::Int(n), v])
+    }
+    fn from(v: &Value) -> Option<Self> {
+        use osis_commit::RecordId as R;
+        let Value::List(x) = v else { return None };
+        match x.as_slice() {
+            [Value::Int(0), t] => Rec::from(t).map(R::Thing),
+            [Value::Int(1), f] => Rec::from(f).map(R::Actor),
+            [Value::Int(2), s] => Rec::from(s).map(R::Succession),
+            [Value::Int(3), s] => Rec::from(s).map(R::Told),
+            _ => None,
+        }
+    }
 }

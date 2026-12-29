@@ -18,7 +18,7 @@ use crate::Mutation;
 use crate::engine::write::{MayWrite, may_write_on};
 use crate::engine::{Core, Engine, State, Step, Tx};
 use crate::error::{Error, Result};
-use osis_base::{Tid, CommitId, Role};
+use osis_base::{SuccessionId, ActorId, Tid, CommitId, Role};
 use osis_perm::Word;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +29,13 @@ pub(crate) const STRATUM: u8 = 6;
 
 /// Per held commit, the things on which a part of it fell to a lowering in whose window it was received.
 pub(crate) type Table = osis_base::memo::Verdicts<CommitId, Arc<BTreeSet<Tid>>>;
+
+/// The same per held succession, of what it takes by its date (spec/actors.md §4.2).
+pub(crate) type Dates = osis_base::memo::Verdicts<SuccessionId, Arc<BTreeSet<Tid>>>;
+
+pub(crate) fn dates(st: &State) -> Dates {
+    osis_base::memo::Verdicts::new("vouches: struck dates", STRATUM, st.ix.successions.feed(), st.ix.successions.removals()).with(st.ix.successions.keys().copied())
+}
 
 pub(crate) fn table(commits: &crate::engine::Commits) -> Table {
     osis_base::memo::Verdicts::new("vouches: fallen", STRATUM, commits.feed(), commits.removals())
@@ -59,10 +66,6 @@ pub(crate) fn speaks_for(st: &State, h: &osis_commit::Header, sigs: &osis_commit
 
 fn fallen(st: &State, c: &CommitId) -> Arc<BTreeSet<Tid>> {
     osis_base::costs::count("vouches: judged", 1);
-    // (what a succession takes by its date may be struck: spec/actors.md §4.2)
-    if st.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| a.ak.as_str() == "succession.0")) {
-        return Arc::new(st.perm().dates(c).struck_dates(c));
-    }
     // (a creation record rests on no grant, and the walk holds nothing of one alone)
     let Some(m) = st.ix.commits.get(c).filter(|m| m.view.aspects.iter().any(|a| a.ak.as_str() != "created.0")) else { return Arc::default() };
     let perm = st.perm().words_for(c, &m.view.by.actor);
@@ -213,17 +216,16 @@ fn own_now(st: &State, c: &CommitId) -> Own {
 fn fall(tx: &mut Tx<'_>, o: &mut Owed) {
     // one no longer held is no subject: nothing of it is owed
     let gone = std::cell::RefCell::new(Vec::new());
-    let present = |tx: &mut Tx<'_>, c: &CommitId| {
-        let held = tx.core.ix.commits.contains_key(c);
+    let present = |held: bool, c: CommitId| {
         if !held {
-            gone.borrow_mut().push(*c);
+            gone.borrow_mut().push(c);
         }
         held
     };
-    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.fallen, present, |tx, c| fallen(crate::engine::judge::Judge::of(tx).st(), c), |_, c, v| match o.of.get(c) {
-        Some(was) => was == v,
-        None => v.is_empty(),
-    });
+    let was = |c: &CommitId, v: &Arc<BTreeSet<Tid>>| o.of.get(c).map_or(v.is_empty(), |was| was == v);
+    let mut due = crate::engine::tables::judged(tx, |c| &mut c.tables.fallen, |tx, c| present(tx.core.ix.commits.contains_key(c), *c), |tx, c| fallen(crate::engine::judge::Judge::of(tx).st(), c), |_, c, v| was(c, v));
+    let struck = crate::engine::tables::judged(tx, |c| &mut c.tables.struck_dates, |tx, s| present(tx.core.ix.successions.contains_key(s), (*s).into()), |tx, s| Arc::new(tx.core.perm().dates(s).struck_dates(s)), |_, s, v| was(&(*s).into(), v));
+    due.extend(struck.into_iter().map(|(s, v)| (s.into(), v)));
     for (c, v) in due {
         o.set(tx.core, c, v);
     }
@@ -240,7 +242,7 @@ fn own_role_now(core: &mut Core, n: &Tid) -> std::result::Result<Option<Role>, s
 /// A word this node has to say, as whom and at which level.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Said {
-    by: Tid,
+    by: ActorId,
     level: Role,
     word: Word,
 }
@@ -259,7 +261,7 @@ fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Vec<Said>> {
     let st = &tx.core.st;
     let Some(first) = tx.core.writer(&[(t, role.unwrap_or(Role::Write))], None) else { return Ok(Vec::new()) };
     let author = |c: &CommitId| st.ix.commits.get(c).map(|m| m.view.by.actor);
-    let others: BTreeSet<Tid> = on.iter().filter_map(author).filter(|a| *a != first).collect();
+    let others: BTreeSet<ActorId> = on.iter().filter_map(author).filter(|a| *a != first).collect();
     for who in std::iter::once(first).chain(others) {
         let of: BTreeSet<CommitId> = if who == first { on.clone() } else { on.iter().filter(|c| author(c) == Some(who)).copied().collect() };
         let said = says(tx.core, t, who, &of);
@@ -272,7 +274,7 @@ fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Vec<Said>> {
 }
 
 /// What this node has to say as `who` of commits `on` on `t`.
-fn says(core: &Core, t: Tid, who: Tid, on: &BTreeSet<CommitId>) -> Vec<Said> {
+fn says(core: &Core, t: Tid, who: ActorId, on: &BTreeSet<CommitId>) -> Vec<Said> {
     let st = &core.st;
     let level = core.role_now(&who, &t).min(st.signs(&who));
     let Some((level, by)) = level.filter(|l| *l >= Role::Write).and_then(|l| Some((l, vouch_of(core, who, l)?))) else { return Vec::new() };
@@ -299,7 +301,7 @@ pub(crate) fn asking_named<'a>(st: &'a State, c: &CommitId) -> impl Iterator<Ite
 }
 
 /// A vouch of this node's stamped now, by `author` at `level`, that names nothing yet.
-fn vouch_of(core: &Core, author: Tid, level: Role) -> Option<osis_perm::Commit> {
+fn vouch_of(core: &Core, author: ActorId, level: Role) -> Option<osis_perm::Commit> {
     let signed = core.acting_keys(&author, level)?.by().keys().to_vec();
     Some(osis_perm::Commit { id: CommitId([0; 32]), ts: core.peek_ts(), received: core.now().0, author, signed, word: None, parts: Vec::new() })
 }

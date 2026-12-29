@@ -9,14 +9,15 @@ pub use crate::per_unit::pieces::PieceLink;
 pub use crate::per_unit::facts::BodyFacts;
 pub use crate::per_unit::own::OwnFeed;
 pub use crate::per_unit::units::{Bodies, BodyId, Entry, Form, Made, Opened, Sent};
-pub use osis_blob::{DialHint, Unit, UnitKind, UnitName, Wrap};
+pub use osis_blob::{DialHint, Unit, UnitName, Wrap};
 pub use crate::keys::lost::Loss as Lost;
 pub use peers::{By, Roles, role_in};
 
 use crate::Engine;
 use crate::error::Result;
 use osis_base::memo::Memo;
-use osis_base::{BlobId, CommitId, KeyId, Tid, Time};
+use osis_commit::RecordId;
+use osis_base::{ActorId, BlobId, CommitId, KeyId, Tid, Time};
 use osis_crypto::Secret32;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -29,7 +30,7 @@ pub(crate) struct Memos {
     /// `Engine::refresh_dial`'s owed entry: asked at every input's end.
     dial_owed: Memo<(), crate::sync::dial::DialOwed> = "sync: dial owed",
     /// `Engine::common` per pair of actors.
-    common: Memo<(Tid, Tid), Arc<(Roles, Roles)>> = "sync: common",
+    common: Memo<(ActorId, ActorId), Arc<(Roles, Roles)>> = "sync: common",
 }
 }
 
@@ -198,7 +199,7 @@ impl Engine {
     }
 
     /// Whether `who` may have at least `role` on `t` on some side (spec/sync-store.md §3 Readings).
-    pub fn may_have(&self, t: &Tid, who: &osis_base::Tid, role: osis_base::Role) -> bool {
+    pub fn may_have(&self, t: &Tid, who: &osis_base::ActorId, role: osis_base::Role) -> bool {
         self.judged(|st| st.roles_may(t).get(who) >= Some(&role))
     }
 
@@ -208,7 +209,7 @@ impl Engine {
     }
 
     /// A cursor over the grants a write of which comes or goes as one that could have applied from now on.
-    pub fn could_feed(&self) -> osis_base::memo::Feed<(osis_base::Tid, osis_base::Tid)> {
+    pub fn could_feed(&self) -> osis_base::memo::Feed<crate::apply::Lack> {
         self.core.perm.could_feed()
     }
 
@@ -272,7 +273,7 @@ impl Engine {
 
     /// The thing its node root's `settings^.0` names, whatever this node holds of it.
     pub fn settings_named(&mut self) -> Result<Option<Tid>> {
-        let n = self.core.tid();
+        let n = self.core.root();
         Ok(self.get_typed(&n, &osis_schema::core_types::SETTINGS)?.map(|w| w.0))
     }
 
@@ -280,7 +281,7 @@ impl Engine {
     pub fn caps(&mut self) -> Result<Arc<Caps>> {
         use osis_schema::core_types as ct;
         let Some(s) = self.settings_thing()? else { return Ok(Arc::default()) };
-        let me = osis_schema::Codec::to_value(&osis_base::Weak(self.core.tid()));
+        let me = osis_schema::Codec::to_value(&osis_base::Weak(self.core.root()));
         let c = match self.get_at(&s, &ct::CAPS.name(), &[osis_crdt::PathSeg::Key(me)])? {
             Some(v) => <ct::Caps as osis_schema::Codec>::from_value(&v).unwrap_or_default(),
             None => ct::Caps::default(),
@@ -293,15 +294,15 @@ impl Engine {
         self.core.st.loose.carries(b)
     }
 
-    /// Whether something here awaits `t`'s record, not held.
-    pub fn record_awaited(&self, t: &Tid) -> bool {
-        crate::apply::awaits_record(&self.core.st, t) && self.core.created(t).is_none()
+    /// Whether something here awaits a record this one is loose for.
+    pub fn record_awaited(&self, r: &RecordId) -> bool {
+        !self.core.st.has_record(r) && self.core.st.loose.get(r).is_some_and(|x| crate::apply::awaits_record(&self.core.st, x))
     }
 
     /// Whether this node publishes a `dial.0` entry (a reader can pull from it,
     /// spec/sync-judgement.md §4 Own store; `publish_dial`: its node root's list keeps it).
     pub fn publishes_dial(&mut self) -> Result<bool> {
-        let n = self.core.tid();
+        let n = self.core.root();
         Ok(self.get_typed(&n, &osis_schema::core_types::DIAL)?.is_some_and(|d| !d.is_empty()))
     }
 
@@ -332,9 +333,9 @@ impl Engine {
 
     /// Who made held commit `c`: its author, then, as far as this node reads, who wrote it behind that one, one step in at a time
     /// (spec/actors.md §6). A step whose signature does not verify ends it.
-    pub fn made_by(&self, c: &CommitId) -> Vec<Tid> {
+    pub fn made_by(&self, c: &CommitId) -> Vec<ActorId> {
         self.judged(|st| {
-            let mut out: Vec<Tid> = st.ix.commits.get(c).map(|m| m.view.author).into_iter().collect();
+            let mut out: Vec<ActorId> = st.ix.commits.get(c).map(|m| m.view.author).into_iter().collect();
             let mut at = st.ix.inner_authors.get(c);
             while let Some(m) = at.filter(|m| !m.actor.is_public()) {
                 out.push(m.actor);

@@ -21,7 +21,7 @@ use crate::engine::maps::{Indexed, JMap, JSet, JSetMap};
 use crate::engine::{Engine, Tx};
 use crate::error::Result;
 use osis_base::memo::{Effects, Memo};
-use osis_base::{Tid, RefKind, Role};
+use osis_base::{ActorId, Tid, RefKind, Role};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
@@ -358,13 +358,13 @@ impl Closure {
 
 impl crate::engine::State {
     /// Whom whoever reads `t` may act as, `t`'s own actors and on (spec/actors.md §7).
-    fn read_as_actors(&self, t: &Tid) -> BTreeMap<Tid, Role> {
+    fn read_as_actors(&self, t: &Tid) -> BTreeMap<ActorId, Role> {
         self.behind(self.actors_of(t).into_iter().map(|f| (f, Role::Read)))
     }
 
     /// Whether the public reads `a`, as `a`'s role commits held here show it.
     pub(crate) fn public_reads(&self, a: &Tid) -> bool {
-        self.grant_now(a, &Tid::PUBLIC).is_some_and(|e| e.role >= Role::Read)
+        self.grant_now(a, &ActorId::PUBLIC).is_some_and(|e| e.role >= Role::Read)
     }
 }
 
@@ -380,7 +380,7 @@ pub(crate) fn reads(core: &crate::engine::State, t: &Tid) -> bool {
 /// held as any: what judges its destruction stays while something here reaches it (spec/history.md §11), or it
 /// would be wanted, found and let go again without end.
 fn class_of(st: &crate::engine::State, x: &Tid) -> Option<Class> {
-    if *x == st.tid() {
+    if *x == st.root() {
         return Some(Class::Read);
     }
     let role = st.created(x).and_then(|_| st.role_here(x))?;
@@ -392,7 +392,7 @@ fn class_of(st: &crate::engine::State, x: &Tid) -> Option<Class> {
 fn strongs_of(tx: &mut Tx<'_>, x: &Tid) -> Result<BTreeSet<Tid>> {
     let mut out: BTreeSet<Tid> = crate::engine::refs::from(&mut tx.txn, x)?.into_iter().filter(|r| crate::engine::refs::holds_target(r.kind, &r.ak)).map(|r| r.target).collect();
     out.extend(crate::engine::refs::kept::from(tx, x)?.into_iter().filter(|r| r.1 == RefKind::Strong).map(|r| r.0));
-    if tx.core.tid() == *x {
+    if tx.core.root() == *x {
         out.extend(tx.core.followed.link_targets().copied());
     }
     out.remove(x);
@@ -406,7 +406,7 @@ fn writes_strong(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
 
 /// Whether the walk goes from `x` to `y`: by a strong, or the follow of a link being redeemed.
 fn strong_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
-    Ok(x != y && tx.core.tid() == *x && tx.core.followed.is_link_target(y) || writes_strong(tx, x, y)?)
+    Ok(x != y && tx.core.root() == *x && tx.core.followed.is_link_target(y) || writes_strong(tx, x, y)?)
 }
 
 /// Brings the node closure up to date with what moved since the last settle (module doc): at each
@@ -415,7 +415,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     // the strongs held history holds, as its bodies moved
     crate::engine::refs::kept::settle(tx)?;
     // before the node's first start there is no node root to walk from
-    if tx.core.created(&tx.core.tid()).is_none() {
+    if tx.core.created(&tx.core.root()).is_none() {
         return Ok(());
     }
     let mut f = std::mem::take(&mut tx.core.closure.closure_follow);
@@ -425,7 +425,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 fn settle_with(tx: &mut Tx<'_>, f: &mut Follow) -> Result<()> {
-    let root = tx.core.tid();
+    let root = tx.core.root();
     f.acted = true;
     f.gone.clear();
     if std::mem::take(&mut f.reset) {
@@ -530,7 +530,7 @@ fn link(tx: &mut Tx<'_>, f: &mut Follow, x: Tid, y: Tid, on: bool) -> Result<()>
     if cl.parent.get(&y) != Some(&x) {
         return Ok(());
     }
-    let root = tx.core.tid();
+    let root = tx.core.root();
     for t in tx.core.ix.closure.detach(root, y) {
         f.class.unwant(&t);
         let cl = &mut tx.core.ix.closure;
@@ -580,7 +580,7 @@ pub fn strongs_in(v: &osis_base::Value, out: &mut BTreeSet<Tid>) {
 /// Debug: the node closure as followed equals one walked afresh from the node root, its tree
 /// hanging every thing reached from a referrer (`Engine::check_index`, `Engine::check_closure`).
 pub(crate) fn check_whole(tx: &mut Tx<'_>) -> Result<()> {
-    let n = tx.core.tid();
+    let n = tx.core.root();
     if tx.core.created(&n).is_none() {
         return Ok(());
     }
@@ -670,11 +670,11 @@ impl Engine {
     /// The scope of unit `u` (spec/sync.md §1): its thing for a thing unit, its thing's readable
     /// closure for a kept unit.
     pub fn scope(&mut self, u: &crate::sync::Unit) -> Result<Arc<BTreeSet<Tid>>> {
-        match u.kind {
-            crate::sync::UnitKind::Thing => Ok(Arc::new(BTreeSet::from([u.tid]))),
-            crate::sync::UnitKind::Kept => self.sync_unit(&u.tid),
+        match u {
+            crate::sync::Unit::Thing(t) => Ok(Arc::new(BTreeSet::from([*t]))),
+            crate::sync::Unit::Kept(t) => self.sync_unit(t),
             // a key unit holds no body
-            crate::sync::UnitKind::Keys => Ok(Arc::default()),
+            crate::sync::Unit::Keys(_) => Ok(Arc::default()),
         }
     }
 

@@ -7,7 +7,7 @@ use crate::engine::facts::Fact;
 use crate::engine::maps::JMap;
 use crate::engine::{Engine, State, Tx};
 use crate::error::Result;
-use osis_base::{Tid, KeyId, Role};
+use osis_base::{ActorId, Tid, KeyId, Role};
 use crate::engine::Point;
 use osis_perm::{Key, Side};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +17,7 @@ pub struct Retained(());
 
 impl Fact for Retained {
     const PREFIX: &'static [u8] = b"K/";
-    type Map = JMap<Tid, BTreeSet<Tid>>;
+    type Map = JMap<Tid, BTreeSet<ActorId>>;
     type By = ();
 }
 
@@ -48,7 +48,7 @@ impl State {
     /// The loss of read on `a`, while this node holds keys or content of it.
     pub(crate) fn loss(&self, a: &Tid) -> Option<Loss> {
         let holds = self.opened(a).next().is_some() || crate::retention::needed::holds_content(self, a) && !self.ix.kept.contains_key(a);
-        if !holds || *a == self.tid() || self.created(a).is_none() || self.role_given(a) >= Some(Role::Read) {
+        if !holds || *a == self.root() || self.created(a).is_none() || self.role_given(a) >= Some(Role::Read) {
             return None;
         }
         let waits: BTreeSet<Tid> = self.ix.held_wait.iter().filter_map(|c| self.ix.held.grants(c)).map(|g| g.on).collect();
@@ -62,7 +62,7 @@ impl State {
     /// of an actor it administers, last changed by a self-revoke. One another ended makes the loss
     /// another's, though the node left by another way itself first.
     fn left_itself(&self, a: &Tid) -> bool {
-        let administers = |x: &Tid| *x == self.tid() || self.things_of(x).iter().any(|t| self.role_here(t) == Some(Role::Admin));
+        let administers = |x: &ActorId| *x == self.me() || self.things_of(x).iter().any(|t| self.role_here(t) == Some(Role::Admin));
         let (mut seen, mut go, mut left) = (BTreeSet::from([*a]), vec![*a], false);
         while let Some(x) = go.pop() {
             for h in self.ix.held.actors_of(&x) {
@@ -91,21 +91,21 @@ impl State {
     }
 
     /// Whether this node is `m`, by the grants.
-    pub(crate) fn has(&self, m: &Tid) -> bool {
+    pub(crate) fn has(&self, m: &ActorId) -> bool {
         m.is_public() || self.node_actors().contains_key(m)
     }
 
     /// The ways to `a` that its grants show.
-    fn ways(&self, a: &Tid) -> BTreeMap<Tid, Way> {
+    fn ways(&self, a: &Tid) -> BTreeMap<ActorId, Way> {
         let perm = self.perm().on(a);
-        let way = |m: &Tid| {
+        let way = |m: &ActorId| {
             if self.role_now(m, a) >= Some(Role::Read) {
                 return Some(Way { retains: true, end: None });
             }
             let (w, _) = perm.last(m, a, None)?;
             let read = perm.values(m, a, Some(&perm.key(&w)?), Side::Own).iter().any(|g| g.role >= Role::Read);
             let v = &self.ix.commits.get(&w.0).filter(|_| read)?.view;
-            Some(Way { retains: v.retains.contains(m), end: Some(Point { ts: v.ts, node: v.by.actor, commit: w.0 }) })
+            Some(Way { retains: v.retains.contains(m), end: Some(Point { ts: v.ts, author: v.by.actor, commit: w.0 }) })
         };
         self.ix.held.actors_of(a).filter_map(|m| Some((*m, way(m)?))).collect()
     }
@@ -115,8 +115,8 @@ impl State {
     /// retain, read through just before. The least such set, so copies never keep each other.
     ///
     /// An actor lost too, and not acted on yet, is judged with them: whichever goes first, the copies are the same.
-    fn copies(&self, of: &BTreeSet<Tid>) -> BTreeMap<Tid, BTreeSet<Tid>> {
-        let mut ways: BTreeMap<Tid, BTreeMap<Tid, Way>> = BTreeMap::new();
+    fn copies(&self, of: &BTreeSet<Tid>) -> BTreeMap<Tid, BTreeSet<ActorId>> {
+        let mut ways: BTreeMap<Tid, BTreeMap<ActorId, Way>> = BTreeMap::new();
         let mut go: Vec<Tid> = of.iter().copied().collect();
         while let Some(a) = go.pop() {
             if let std::collections::btree_map::Entry::Vacant(e) = ways.entry(a) {
@@ -124,18 +124,18 @@ impl State {
                 go.extend(to.keys().flat_map(|m| self.things_of(m)).filter(|t| self.ix.kept.contains_key(t) || self.loss(t).is_some()));
             }
         }
-        let read_then = |m: &Tid, end: Option<Point>| {
-            let Some(p) = end.filter(|_| *m != self.tid()) else { return true };
-            let at = Key { ts: p.ts, author: p.node, commit: p.commit, part: 0 };
+        let read_then = |m: &ActorId, end: Option<Point>| {
+            let Some(p) = end.filter(|_| *m != self.me()) else { return true };
+            let at = Key { ts: p.ts, author: p.author, commit: p.commit, part: 0 };
             let me = self.node_actors();
             self.things_of(m).iter().any(|t| self.perm().on(t).ever_granted(t).iter().any(|x| me.contains_key(x) && self.perm().role(x, t, Some(&at), Side::Own) >= Some(Role::Read)))
         };
-        let mut kept: BTreeMap<Tid, BTreeSet<Tid>> = BTreeMap::new();
+        let mut kept: BTreeMap<Tid, BTreeSet<ActorId>> = BTreeMap::new();
         loop {
             let mut grew = false;
             for (a, ways) in &ways {
-                let has = |m: &Tid| self.has(m) || self.things_of(m).iter().any(|t| kept.contains_key(t));
-                let via: BTreeSet<Tid> = ways.iter().filter(|(m, w)| w.retains && has(m) && read_then(m, w.end)).map(|x| *x.0).collect();
+                let has = |m: &ActorId| self.has(m) || self.things_of(m).iter().any(|t| kept.contains_key(t));
+                let via: BTreeSet<ActorId> = ways.iter().filter(|(m, w)| w.retains && has(m) && read_then(m, w.end)).map(|x| *x.0).collect();
                 if !via.is_empty() && kept.get(a) != Some(&via) {
                     kept.insert(*a, via);
                     grew = true;
@@ -154,10 +154,10 @@ impl State {
         !held.is_empty() && self.copies(&held) != self.ix.kept.iter().map(|(a, v)| (*a, v.clone())).collect()
     }
 
-    /// Whether a client of this node, `thing`, reads the copy of `t` held here: it is, or reads, an actor
+    /// Whether a client of this node, `who`, reads the copy of `t` held here: it is, or reads, an actor
     /// the copy hangs on.
-    pub(crate) fn copy_readable_by(&self, thing: &Tid, t: &Tid) -> bool {
-        self.ix.kept.get(t).into_iter().flatten().any(|m| m == thing || self.things_of(m).iter().any(|a| self.client_reads(thing, a)))
+    pub(crate) fn copy_readable_by(&self, who: &ActorId, t: &Tid) -> bool {
+        self.ix.kept.get(t).into_iter().flatten().any(|m| m == who || self.things_of(m).iter().any(|a| self.client_reads(who, a)))
     }
 }
 
@@ -184,7 +184,7 @@ pub(crate) fn drop_things(tx: &mut Tx<'_>, lost: &[Tid], erase: &[Tid]) -> Resul
         tx.core.ix.kept.put(Retained(()), *a, via.clone());
     }
     // whom it acts as through none left
-    let actors: Vec<Tid> = lost.iter().flat_map(|a| tx.core.actors_of(a)).filter(|f| !tx.core.has(f)).collect();
+    let actors: Vec<ActorId> = lost.iter().flat_map(|a| tx.core.actors_of(a)).filter(|f| !tx.core.has(f)).collect();
     actors.iter().for_each(|f| super::seeds::drop_seeds(tx, f));
     for a in lost {
         drop_secrets(tx, a);

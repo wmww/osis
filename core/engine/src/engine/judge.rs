@@ -288,8 +288,8 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 
     /// `apply::key_wait`.
-    pub(crate) fn key_wait(&self, h: &Header, author: &CreationRecord) -> Option<Reason> {
-        crate::apply::key_wait(self.st(), h, author)
+    pub(crate) fn key_wait(&self, h: &Header) -> Option<Reason> {
+        crate::apply::key_wait(self.st(), h)
     }
 
     /// `apply::basis_wait`.

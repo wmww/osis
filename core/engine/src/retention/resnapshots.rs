@@ -98,14 +98,11 @@ impl crate::engine::State {
     }
 }
 
-/// Owes a snapshot of each aspect of `t`, and of every thing whose key derives from `t`'s, whose state is
+/// Owes a snapshot of each aspect of `t` whose state is
 /// behind its key (`State::states_behind`).
 pub(crate) fn owe_state(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
-    let below: Vec<Tid> = tx.core.ix.held.mint_admin_of(t).copied().filter(|x| tx.core.derives_from(x).is_some()).collect();
-    for x in std::iter::once(*t).chain(below) {
-        for (ak, held) in tx.core.states_behind(&x) {
-            owe(tx, &x, &ak, held, false)?;
-        }
+    for (ak, held) in tx.core.states_behind(t) {
+        owe(tx, t, &ak, held, false)?;
     }
     Ok(())
 }

@@ -9,6 +9,7 @@
 pub mod apply;
 pub mod closure;
 pub mod engine;
+pub mod actors;
 pub mod ephemeral;
 pub mod error;
 pub mod events;

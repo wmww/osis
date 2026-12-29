@@ -62,7 +62,7 @@ use crate::identity::Identity;
 use clock::Hlc;
 use facts::Facts;
 use osis_commit::{CommitBlob, Form, Header};
-use osis_base::{Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
+use osis_base::{ActorId, Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
 use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRng, SeededRng};
 use maps::{Indexed, JMap, JNested, JSet, JSetMap, Sole};
@@ -169,7 +169,7 @@ impl Dropped {
 }
 
 /// A snapshot part's frontiers and `Absorbed` (commit, author).
-pub(crate) type Gives = (osis_crdt::Frontiers, Vec<(CommitId, Tid)>, osis_crdt::Facts);
+pub(crate) type Gives = (osis_crdt::Frontiers, Vec<(CommitId, ActorId)>, osis_crdt::Facts);
 
 impl Hold {
     /// Part `ai` as stored: `head`'s dropped and stripped parts (its `Dropped` taken), then the
@@ -194,7 +194,7 @@ pub struct View {
     pub ts: Ts,
     pub kind: osis_commit::Kind,
     pub form: Form,
-    pub author: Tid,
+    pub author: ActorId,
     /// The author with the keys that signed it.
     pub by: osis_base::SignedBy,
     /// A memory commit (the ephemeral marker): held in memory, never durable to node-sync,
@@ -213,7 +213,7 @@ pub struct View {
     /// The role commits a role commit names (spec/commits.md §2).
     pub names: Vec<CommitId>,
     /// The actors whose revoke it says retains (spec/keys.md §13 Retain).
-    pub retains: Vec<osis_base::Tid>,
+    pub retains: Vec<ActorId>,
 }
 
 /// One aspect entry as `View` keeps it.
@@ -312,7 +312,7 @@ pub enum Owned {
 }
 
 impl Owned {
-    fn of_form(form: Form, author: Tid, id: &CommitId, lo: u64, hi: u64) -> Owned {
+    fn of_form(form: Form, author: ActorId, id: &CommitId, lo: u64, hi: u64) -> Owned {
         match form {
             Form::Commit => Owned::Commit(*id),
             f => Owned::Range { src: f.own_source(author, *id), lo, hi },
@@ -354,6 +354,9 @@ pub struct Indexes {
     /// Perm inputs: applied role commits, `created.0` records.
     pub held: held::Held = apart,
     pub commits: Commits = apart,
+    pub actors: Facts<crate::actors::Records>,
+    pub successions: Facts<crate::actors::Successions>,
+    pub tolds: Facts<crate::actors::Tolds>,
     /// Held commits with a part not held (`Hold::Missing`), per aspect.
     pub missing: Sole<filing::Filing, JSetMap<(Tid, Ak), CommitId>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
     /// Held commits per aspect their header lists: (`ts`, commit), whatever the part's validity
@@ -373,7 +376,7 @@ pub struct Indexes {
     pub originals: Sole<edits::Folding, JSetMap<(Tid, Ak), (Ts, CommitId)>>,
     /// A durable signal's valid parts claiming `replaces`, per (thing, aspect, named commit, author):
     /// (`ts`, version). Forged claims are keyed under another author and are never read (`edits`).
-    pub versions: Sole<edits::Folding, JSetMap<(Tid, Ak, CommitId, Tid), (Ts, CommitId)>>,
+    pub versions: Sole<edits::Folding, JSetMap<(Tid, Ak, CommitId, ActorId), (Ts, CommitId)>>,
     /// Snapshots held per aspect, with their frontiers and `Absorbed`: the bodies
     /// carrying a write besides its own (spec/history.md §5).
     pub snapshots: Sole<filing::Filing, JNested<(Tid, Ak), (Ts, CommitId), HeldSnapshot>> = apart,
@@ -419,7 +422,7 @@ pub struct Indexes {
     pub awaits: Sole<crate::apply::pend::Finding, JSetMap<crate::apply::pend::Await, CommitId>> = apart,
     /// Pending commits per thing they need held (`retention::needed`): its author, as a held commit's, and the thing whose record
     /// or chain it awaits (`apply::pend::Found::needs`).
-    pub pend_by: Sole<crate::apply::pend::Finding, JSetMap<Tid, CommitId>> = apart,
+    pub pend_by: Sole<crate::apply::pend::Finding, JSetMap<osis_commit::RecordId, CommitId>> = apart,
     /// The pending commits by each thing they write on (`pend::Found::on`).
     pub pend_on: Sole<crate::apply::pend::Finding, JSetMap<Tid, CommitId>> = apart,
     pub void: Facts<crate::apply::atomic::Void>,
@@ -467,7 +470,7 @@ pub struct Indexes {
     pub held_seeds: Facts<crate::keys::seeds::HeldSeeds> = apart,
     pub inner_authors: Facts<crate::keys::seeds::InnerAuthors> = apart,
     /// By author, the held commits that say who made them and are not among `inner_authors`.
-    pub unmade: Sole<filing::Filing, JSetMap<Tid, CommitId>> = apart,
+    pub unmade: Sole<filing::Filing, JSetMap<ActorId, CommitId>> = apart,
     /// Things whose destruction was acted on (`State::destroyed`, `retention::destroy::settle`), until it
     /// falls or the thing is released.
     pub destroyed: Facts<crate::retention::destroy::Destroyed>,
@@ -529,7 +532,7 @@ pub(crate) struct CoreMark {
 /// A held snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, author),
 /// the bounds of what its held part carries (`retention::snapshot::Carried`), and the commits it
 /// carries whose writes are purged on replace, as its `Facts` state.
-pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitId, Tid)>, crate::retention::snapshot::Carried, BTreeSet<(Ts, osis_crdt::Source)>);
+pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitId, ActorId)>, crate::retention::snapshot::Carried, BTreeSet<(Ts, osis_crdt::Source)>);
 
 /// A decoded commit record: its head (received, origin, dropped parts) and blob.
 pub(crate) type CommitRecord = (index::RecordHead, CommitBlob);
@@ -683,10 +686,14 @@ impl crate::engine::State {
         &self.perm
     }
 
-    /// This node's tid: its node root, which it writes as and holds roles as
-    /// (spec/permissions.md §1.2, own things).
-    pub(crate) fn tid(&self) -> Tid {
-        self.id.tid()
+    /// The node root (spec/sync-set.md §1).
+    pub(crate) fn root(&self) -> Tid {
+        self.id.root()
+    }
+
+    /// The node's actor, which it writes as and holds roles as where it is no other.
+    pub(crate) fn me(&self) -> ActorId {
+        self.id.actor()
     }
 
     /// The snapshots held of aspect `k`, by (`ts`, ID) (`Indexes::snapshots`).
@@ -707,7 +714,7 @@ impl crate::engine::State {
     /// Invariant: read off the record and the role commits alone, which come to whoever holds the thing, so a node
     /// that never held what was written on it judges as one that did.
     pub fn destroyed(&self, t: &Tid) -> bool {
-        self.created(t).is_some_and(|r| r.expires().is_some_and(|x| self.time.reached(x)) || self.destroyers(t).next().is_some())
+        self.created(t).is_some_and(|r| r.expires.is_some_and(|x| self.time.reached(x)) || self.destroyers(t).next().is_some())
     }
 
     /// The held destructions of `t` that stand.
@@ -748,15 +755,14 @@ impl Core {
         let struck = c.cuts.keys().flat_map(|(a, t)| perm.acts_resting(a, t));
         // (a commit that pends for a word is named by it before perm holds it)
         let waiting = c.named.iter().filter(|c| !perm.holds(c)).copied();
-        let moved: BTreeSet<CommitId> = c.parts.iter().map(|w| w.0).chain(perm.reached(c).into_iter().map(|w| w.0)).chain(struck).chain(waiting).chain(c.dates.iter().copied()).collect();
+        let moved: BTreeSet<CommitId> = c.parts.iter().map(|w| w.0).chain(perm.reached(c).into_iter().map(|w| w.0)).chain(struck).chain(waiting).chain(c.dates.iter().copied().map(CommitId::from)).collect();
         self.perm.verdicts_moved(moved.into_iter());
     }
 
     /// The first of `ids` perm reads behind the index (`held::Perms::behind`), uncounted.
     #[cfg(debug_assertions)]
     pub(crate) fn walk_behind<'a>(&self, ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
-        // (a succession is read by itself)
-        let read = |id: &CommitId| self.ix.held.succession(id).is_none().then(|| Some((crate::apply::validity::reading(self, id)?, self.carriers(id))))?;
+        let read = |id: &CommitId| Some((crate::apply::validity::reading(self, id)?, self.carriers(id)));
         osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.perm.behind(ids.filter_map(read)))))
     }
 
@@ -779,13 +785,14 @@ impl Core {
             return;
         }
         let _s = osis_base::costs::span("perm");
-        let (things, ids) = self.ix.held.take_moves();
+        let held::Moved { records, commits: ids, actors, successions } = self.ix.held.take_moves();
         let st = &self.st;
-        let rec = |t: &Tid| st.ix.held.created(t);
-        let records: Vec<_> = things.iter().map(|t| (*t, rec(t).map(|r| r.mint_admin().unwrap_or(*t)))).collect();
-        let actors: Vec<_> = things.iter().map(|t| (*t, rec(t).and_then(|r| r.keys()).map(osis_perm::Keys::of))).filter(|(t, k)| k.is_some() || st.perm.peek().actors().is_actor(t)).collect();
+        let records: Vec<_> = records.into_iter().map(|t| (t, st.mint_admin(&t))).collect();
+        let actors: Vec<_> = actors.into_iter().map(|f| (f, st.actor(&f).map(|r| osis_perm::Keys::of(&r.keys)))).collect();
+        let gone_successions: Vec<_> = successions.iter().copied().filter(|s| !st.ix.successions.contains_key(s)).collect();
+        let successions: Vec<_> = successions.iter().filter_map(|s| st.succession(s)).collect();
         let mut gone = Vec::new();
-        let (mut commits, mut successions, mut carriers) = (Vec::new(), Vec::new(), BTreeMap::new());
+        let (mut commits, mut carriers) = (Vec::new(), BTreeMap::new());
         for id in &ids {
             match crate::apply::validity::reading(st, id) {
                 Some(c) => {
@@ -797,12 +804,11 @@ impl Core {
                     carriers.insert(*id, Vec::new());
                 }
             }
-            successions.extend(st.succession(id));
         }
         // Invariant: a commit held already may be given again, as a part of it goes, and that is no making of it: its side was
         // chosen then, and its user may have chosen another since
         let new: BTreeSet<CommitId> = ids.iter().filter(|c| self.st.perm.peek().takings(c).is_empty()).copied().collect();
-        let c = self.st.perm.update(&osis_perm::Moves { records: &records, actors: &actors, gone: &gone, commits: &commits, successions: &successions }, &carriers);
+        let c = self.st.perm.update(&osis_perm::Moves { records: &records, actors: &actors, gone: &gone, commits: &commits, gone_successions: &gone_successions, successions: &successions }, &carriers);
         self.perm_changed(&c);
         crate::sides::after_update(self, &new);
     }
@@ -1074,6 +1080,14 @@ pub(crate) fn thing_run(a: &Tid) -> u64 {
     h.finish()
 }
 
+/// The run of an actor's entries in a map keyed by actor first.
+pub(crate) fn actor_run(a: &ActorId) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    a.hash(&mut h);
+    h.finish()
+}
+
 /// A stored commit record's `(head, blob)`, its header's linked lists filled from the head.
 pub(crate) fn decode_commit_record(v: &[u8]) -> Result<CommitRecord> {
     let (head, rest) = index::parse_head(v)?;
@@ -1119,10 +1133,10 @@ type Nonce = [u8; osis_crdt::SESSION_NONCE_LEN];
 /// nonce, so no two opens of one store (a restored copy, two live copies) share a source, and
 /// the expiring writes' under `expiring_nonce` of it (drawing a second nonce would move every
 /// later draw).
-fn sessions(node: Tid, rng: &mut dyn CryptoRng) -> (osis_crdt::Session, osis_crdt::Session) {
+fn sessions(author: ActorId, rng: &mut dyn CryptoRng) -> (osis_crdt::Session, osis_crdt::Session) {
     let mut nonce = [0u8; osis_crdt::SESSION_NONCE_LEN];
     rng.fill_bytes(&mut nonce);
-    (osis_crdt::Session { node, nonce }, osis_crdt::Session { node, nonce: expiring_nonce(&nonce) })
+    (osis_crdt::Session { author, nonce }, osis_crdt::Session { author, nonce: expiring_nonce(&nonce) })
 }
 
 /// The expiring session's nonce beside plain nonce `n`: `n` with its first bit flipped (distinct
@@ -1246,6 +1260,9 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         // each thing acts at most four times (destroyed or back, a wait noted, gone or stripped, its wait dropped)
         let n = tx.core.tables.needed.as_ref().map_or(0, |t| t.len() as u64);
         r = then(r, || Ok(guard.round(acted, || (4 * n + 4, format!("{n} things")))?));
+    }
+    if !tx.txn.is_memory() {
+        r = then(r, || crate::actors::settle(tx));
     }
     then(r, || crate::retention::drops::settle(tx))
 }
@@ -1422,7 +1439,7 @@ impl Engine {
     /// The engine of node `id` over `store`, its indexes empty (`create` writes them, `open`
     /// loads them).
     fn over(store: Store, store_rng: SeededRng, blobs: Arc<dyn osis_store::Ciphertext>, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>, id: Identity) -> Engine {
-        let (session, expiring) = sessions(id.tid(), &mut *rng);
+        let (session, expiring) = sessions(id.actor(), &mut *rng);
         let rows = store.row_changes();
         // its one writer is `run`, each transaction undone whole (`memo::Undoable`)
         let store = store.undoable();
@@ -1439,7 +1456,7 @@ impl Engine {
         let id = Identity::generate(&mut *rng);
         let mut e = Engine::over(store, store_rng, blobs, clock, rng, id);
         // the signing seed, then the node root's creation nonce
-        let seed_bytes = [e.core.id.key().seed().expose().as_slice(), e.core.id.record().nonce()].concat();
+        let seed_bytes = [e.core.id.key().seed().expose().as_slice(), e.core.id.record().nonce.as_slice()].concat();
         // a new store: its (empty) persisted index is current
         e.stage();
         e.run(|tx| {
@@ -1516,18 +1533,23 @@ impl Engine {
     }
 
     /// The mint admin of `tid` (`None`: a thing minted with a key or an unknown thing).
-    pub fn mint_admin(&self, tid: &Tid) -> Option<Tid> {
+    pub fn mint_admin(&self, tid: &Tid) -> Option<ActorId> {
         self.core.mint_admin(tid)
     }
 
     /// Whether `tid` is an actor here (spec/permissions.md §1.1): only an actor is granted a role.
-    pub fn is_actor(&self, tid: &Tid) -> bool {
-        self.core.is_actor(tid)
+    pub fn holds_actor(&self, f: &ActorId) -> bool {
+        self.core.actor(f).is_some()
     }
 
-    /// This node's tid: its node root, which it writes as.
-    pub fn tid(&self) -> Tid {
-        self.core.tid()
+    /// The node root (spec/sync-set.md §1).
+    pub fn root(&self) -> Tid {
+        self.core.root()
+    }
+
+    /// The node's actor, a fixed one.
+    pub fn node_actor(&self) -> ActorId {
+        self.core.me()
     }
 
     pub fn identity(&self) -> &Identity {

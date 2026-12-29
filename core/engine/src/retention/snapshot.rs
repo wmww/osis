@@ -6,7 +6,7 @@ use super::aspect_index;
 use crate::engine::write::{CommitPlan, MayWrite, Resolved, build_and_apply};
 use crate::engine::{Core, Engine, Owned, State, Tx};
 use crate::error::{Error, Result};
-use osis_base::{Ak, CommitId, Role, Tid, Ts};
+use osis_base::{ActorId, Ak, CommitId, Role, Tid, Ts};
 use osis_commit::{Form, Header, Kind};
 use osis_crdt::{Fragment, Frontiers};
 use std::collections::{BTreeMap, BTreeSet};
@@ -562,7 +562,7 @@ pub(super) fn unseen_by(fr: &osis_crdt::Frontiers, h: &Header, c: &CommitId, hi:
 /// session listed up to them, or the commit absorbed. An unlisted one is not reached: the tables
 /// cannot tell a commit whose writes all died from one the writer never applied. A delta with
 /// an expiry is never reached: a snapshot carries none of its writes (§8).
-pub(crate) fn reaches((fr, abs): (&Frontiers, &[(CommitId, Tid)]), h: &Header, c: &CommitId, a: &osis_commit::AspectEntry) -> bool {
+pub(crate) fn reaches((fr, abs): (&Frontiers, &[(CommitId, ActorId)]), h: &Header, c: &CommitId, a: &osis_commit::AspectEntry) -> bool {
     if a.expires.is_some() {
         return false;
     }
@@ -590,7 +590,7 @@ pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> Frontiers {
             }
         }
     }
-    let from = (*tid, ak.clone(), osis_crdt::Source::session(osis_crdt::Session { node: Tid::from_bytes([0; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }));
+    let from = (*tid, ak.clone(), osis_crdt::Source::session(osis_crdt::Session { author: ActorId::from_bytes([0; 32]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }));
     for ((_, _, n), ranges) in tx.core.ix.ranges.range(from..).take_while(|((t, a, _), _)| t == tid && a == ak) {
         let mut next = frontiers.of(n).saturating_add(1);
         for ((lo, c), hi) in ranges {
@@ -612,7 +612,7 @@ pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> Frontiers {
 
 /// What delta `a` of a commit by `author` is judged by, as a snapshot
 /// carrying its writes states it (spec/crdt.md §8 `Facts`).
-pub(crate) fn header_fact(author: Tid, a: &osis_commit::AspectEntry) -> osis_crdt::Fact {
+pub(crate) fn header_fact(author: ActorId, a: &osis_commit::AspectEntry) -> osis_crdt::Fact {
     osis_crdt::Fact::new(a.purge_by, author, a.purge_on_replace)
 }
 
@@ -943,7 +943,7 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
 /// revoke's list can no longer name by ID (spec/validity.md §1.7 Own cover). Only
 /// writes stamped from `since` on (or whose stamp the state does not carry). Read only where a
 /// cover can stand for a commit: a snapshot held.
-pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid) -> bool, since: Option<Ts>) -> Result<bool> {
+pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&ActorId) -> bool, since: Option<Ts>) -> Result<bool> {
     let k = (*tid, ak.clone());
     if tx.core.ix.snapshots.get(&k).is_none() {
         return Ok(false);
@@ -951,7 +951,7 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
     let live = tx.state(tid, ak)?.map(|st| st.writes()).unwrap_or_default();
     Ok(live.iter().filter(|(_, ts)| since.is_none_or(|s| ts.is_none_or(|ts| ts >= s))).any(|(d, ts)| match d.src.kind() {
         // a session write's own commit is the held one of its stamp (spec/crdt.md §2.1)
-        osis_crdt::SourceKind::Session(s) => of(&s.node) && ts.is_none_or(|ts| held_by_stamp(tx.core, tid, ak, ts, &osis_crdt::fact_source(&d.src)).is_empty()),
+        osis_crdt::SourceKind::Session(s) => of(&s.author) && ts.is_none_or(|ts| held_by_stamp(tx.core, tid, ak, ts, &osis_crdt::fact_source(&d.src)).is_empty()),
         osis_crdt::SourceKind::Commit(c) => !tx.core.ix.commits.contains_key(c),
         osis_crdt::SourceKind::Derived(_) => false,
     }))
@@ -977,9 +977,9 @@ fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<Role> {
 
 /// What signs a snapshot of `(tid, ak)`: as `by` where given, else as the actor this node writes it as; at the least level that
 /// lets it drop what it covers, admin where `admin` says so.
-fn snapshot_keys(st: &State, tid: &Tid, ak: &Ak, admin: bool, by: Option<Tid>) -> Result<(osis_crypto::ActingKeys, Role)> {
+fn snapshot_keys(st: &State, tid: &Tid, ak: &Ak, admin: bool, by: Option<ActorId>) -> Result<(osis_crypto::ActingKeys, Role)> {
     let level = if admin { Role::Admin } else { crate::engine::write::required_role(ak.as_str()) };
-    let by = by.or_else(|| st.writer(&[(*tid, level)], None)).unwrap_or(st.tid());
+    let by = by.or_else(|| st.writer(&[(*tid, level)], None)).unwrap_or(st.me());
     st.acting_keys(&by, level).map(|s| (s, level)).ok_or(Error::Permission { tid: *tid, needs: level })
 }
 
@@ -990,7 +990,7 @@ fn snapshot_keys(st: &State, tid: &Tid, ak: &Ak, admin: bool, by: Option<Tid>) -
 /// it would carry is past that: what it would cover has ended. `admin`: it covers what only an admin may drop.
 /// `own_cover`: the lowerer whose own cover it is, written as that one and marked so (spec/validity.md §1.7 Own cover,
 /// spec/wire.md §4 field 12).
-pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: Option<u64>, admin: bool, own_cover: Option<Tid>) -> Result<Option<CommitId>> {
+pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: Option<u64>, admin: bool, own_cover: Option<ActorId>) -> Result<Option<CommitId>> {
     let (tid, ak) = (*tid, ak.clone());
     // what no write can show any more goes first, by one ordinary commit: its bodies die and the
     // snapshot does not carry it (spec/sync-compaction.md §1)
@@ -1038,7 +1038,7 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
 /// the commits it carries, expiring at `expires` (an expiring snapshot, `write_expiring`), an own
 /// cover when `own_cover` (`write_snapshot`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, (by, level): (osis_crypto::ActingKeys, Role), mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, Tid>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
+pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, (by, level): (osis_crypto::ActingKeys, Role), mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, ActorId>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
     let kind = Kind::Snapshot;
     let cx = osis_commit::writer_ctx(Form::Commit, kind, ts, by.by().actor, 0, 0);
     let mut listed = st.walk(&mut tx.txn, &tid, &ak, |p| osis_crdt::sources_of(p, &cx))?;

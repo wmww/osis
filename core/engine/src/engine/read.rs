@@ -3,7 +3,7 @@
 
 use super::{Engine, State};
 use crate::error::{Error, Result};
-use osis_base::{Tid, Ak, Role, Value};
+use osis_base::{ActorId, Tid, Ak, Role, Value};
 use osis_crdt::Fragment;
 use osis_perm::{Grant, Side};
 use osis_schema::RawKey;
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 /// The value of `tid`'s `roles.0`: the grants (spec/data-model.md §9).
 pub(crate) fn roles_value(st: &State, tid: &Tid) -> Option<Value> {
-    let all: osis_base::ValueMap = st.grants_now(tid).iter().map(|(a, e)| (Value::Weak(*a), crate::apply::validity::schema_grant(e).to_value())).collect();
+    let all: osis_base::ValueMap = st.grants_now(tid).iter().map(|(a, e)| (crate::apply::validity::entry_key(a), crate::apply::validity::schema_grant(e).to_value())).collect();
     (!all.is_empty()).then_some(Value::Map(all))
 }
 
@@ -32,22 +32,22 @@ pub(crate) fn lookup_path(st: &State, tid: &Tid, path: &[osis_crdt::PathSeg]) ->
 
 impl State {
     /// The grants on `thing` as a read gives them: none for a thing not here.
-    pub(crate) fn grants(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
+    pub(crate) fn grants(&self, thing: &Tid) -> BTreeMap<ActorId, Grant> {
         if self.exists(thing) { self.grants_now(thing) } else { BTreeMap::new() }
     }
 
     /// `thing`'s grants now.
-    pub(crate) fn grants_now(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
+    pub(crate) fn grants_now(&self, thing: &Tid) -> BTreeMap<ActorId, Grant> {
         self.perm().grants(thing, Side::Own)
     }
 
     /// `actor`'s grant on `thing` now, as `grants_now` reads it, without reading the rest.
-    pub(crate) fn grant_now(&self, thing: &Tid, actor: &Tid) -> Option<Grant> {
+    pub(crate) fn grant_now(&self, thing: &Tid, actor: &ActorId) -> Option<Grant> {
         self.exists(thing).then(|| self.grant_held(thing, actor)).flatten()
     }
 
     /// `grant_now`, whether or not `thing` was destroyed: who had a role on it is told of that.
-    pub(crate) fn grant_held(&self, thing: &Tid, actor: &Tid) -> Option<Grant> {
+    pub(crate) fn grant_held(&self, thing: &Tid, actor: &ActorId) -> Option<Grant> {
         self.perm().grant(actor, thing, Side::Own)
     }
 }
@@ -136,7 +136,7 @@ impl Engine {
     }
 
     /// The role timeline's grants of `thing` (spec/permissions.md §1.1).
-    pub fn grants(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
+    pub fn grants(&self, thing: &Tid) -> BTreeMap<ActorId, Grant> {
         self.judged(|st| st.grants(thing))
     }
 

@@ -1,6 +1,6 @@
 //! The node's error, with the three classes of notes/architecture.md §3.
 
-use osis_base::{Classified, CommitId, ErrorClass, Role, Tid};
+use osis_base::{ActorId, Classified, CommitId, ErrorClass, Role, Tid};
 
 #[derive(Clone, Debug)]
 pub enum Error {
@@ -40,7 +40,9 @@ pub enum Error {
     LeavesNoAdmin(Tid),
     /// A grant, or a thing's minting as mint admin, names a thing that is no actor here
     /// (spec/permissions.md §1.1 Actors: only an actor holds a role). Local.
-    NotActor(Tid),
+    UnknownActor(ActorId),
+    /// This node may not act as the actor, or not at the level that takes.
+    NotActing(ActorId),
     /// This node holds the thing pending on a fork with no side here (spec/validity.md §5.2
     /// Pending): it reads and writes nothing of it until a side is chosen. Local.
     Pending(Tid),
@@ -67,7 +69,8 @@ osis_base::impl_error!(Error {
     PastBound { bound } => ("past the read bound ({bound} bytes)"),
     NotHeld(t) => ("{t} would be held by nothing: write a strong to it from a held thing in the same write"),
     LeavesNoAdmin(t) => ("this would leave {t} with no admin"),
-    NotActor(t) => ("{t} is no actor: only an actor holds a role"),
+    UnknownActor(a) => ("the keys of actor {a} are not held"),
+    NotActing(a) => ("this node may not act so as actor {a}"),
     Pending(t) => ("{t} is pending on a fork: choose a side"),
     Endless(m) => ("no end: {m}"),
 });
@@ -82,7 +85,7 @@ impl Classified for Error {
             Error::Crypto(e) => e.class(),
             Error::Path(e) => e.class(),
             Error::BadInput(_) => ErrorClass::BadInput,
-            Error::Permission { .. } | Error::UnknownThing(_) | Error::UnknownCommit(_) | Error::NotKept(_) | Error::Misuse(_) | Error::Clash(_) | Error::Corrupt(_) | Error::PastBound { .. } | Error::NotHeld(_) | Error::LeavesNoAdmin(_) | Error::NotActor(_) | Error::Pending(_) | Error::Endless(_) => ErrorClass::Local,
+            Error::Permission { .. } | Error::UnknownThing(_) | Error::UnknownCommit(_) | Error::NotKept(_) | Error::Misuse(_) | Error::Clash(_) | Error::Corrupt(_) | Error::PastBound { .. } | Error::NotHeld(_) | Error::LeavesNoAdmin(_) | Error::UnknownActor(_) | Error::NotActing(_) | Error::Pending(_) | Error::Endless(_) => ErrorClass::Local,
         }
     }
 }

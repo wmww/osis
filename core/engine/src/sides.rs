@@ -6,9 +6,9 @@ use crate::engine::rec::Rec;
 use crate::engine::{records, Core, State, Tx};
 use crate::error::{Error, Result};
 use crate::events::Origin;
-use osis_base::{CommitId, Role, Tid, Value, Weak};
+use osis_base::{SuccessionId, ActorId, CommitId, Role, Tid, Value, Weak};
 use osis_perm::{Changed, GrantWrite, Kept as Trusted, PartKind, Side, WriteId};
-use osis_schema::core_types::ForkFound;
+use osis_schema::core_types::{ForkFound, KeyFork, NotificationKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One party of a fork as the engine reports it.
@@ -16,14 +16,14 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Taking {
     pub commit: CommitId,
     /// The forked thing, or the actor whose keys are.
-    pub thing: Tid,
-    pub author: Tid,
+    pub thing: Option<Tid>,
+    pub author: ActorId,
     /// Whom it takes a grant from; none for a succession.
-    pub actor: Option<Tid>,
+    pub actor: Option<ActorId>,
     /// It stands here: the node trusts it.
     pub stands: bool,
     /// Who would hold a grant on `thing` were it chosen, with its role.
-    pub roles: BTreeMap<Tid, Role>,
+    pub roles: BTreeMap<ActorId, Role>,
 }
 
 /// What this node keeps on disk of its trust, and what it told its user.
@@ -38,7 +38,7 @@ pub(crate) struct Kept {
 fn written(k: &Trusted) -> Value {
     let ids = |s: &BTreeSet<CommitId>| s.to();
     let takings: BTreeSet<(CommitId, u32)> = k.takings.iter().map(|w| (w.0, w.1)).collect();
-    Value::List(vec![takings.to(), ids(&k.successions), ids(&k.out), k.read.to(), ids(&k.taken)])
+    Value::List(vec![takings.to(), k.successions.to(), k.out.to(), k.read.to(), ids(&k.taken)])
 }
 
 fn read(v: &Value) -> Option<Trusted> {
@@ -90,14 +90,15 @@ pub(crate) fn after_update(core: &mut Core, ids: &BTreeSet<CommitId>) {
 
 impl Core {
     /// Every party of an open fork this node shows its user, with what is told of it.
-    fn open_parties(&self) -> BTreeMap<(CommitId, u32), ForkFound> {
+    fn open_parties(&self) -> BTreeMap<(CommitId, u32), NotificationKind> {
         let forks = self.perm.peek().forks();
         let takings = forks.open.iter().flatten().filter_map(|w| {
             let t = self.taking(w)?;
-            Some(((w.0, w.1), ForkFound { thing: Weak(t.thing), author: Weak(t.author), actor: t.actor.map(Weak), commit: t.commit }))
+            let thing = t.thing.filter(|t| self.shows_fork(t))?;
+            Some(((w.0, w.1), NotificationKind::Fork(ForkFound { thing: Weak(thing), author: t.author, actor: t.actor, commit: t.commit })))
         });
-        let keys = forks.keys.iter().flat_map(|f| f.rivals.iter().map(|c| ((*c, 0), ForkFound { thing: Weak(f.actor), author: Weak(f.actor), actor: None, commit: *c })));
-        takings.filter(|x| self.shows_fork(&x.1.thing.0)).chain(keys).collect()
+        let keys = forks.keys.iter().flat_map(|f| f.rivals.iter().map(|s| (((*s).into(), 0), NotificationKind::KeyFork(KeyFork { actor: f.actor, succession: (*s).into() }))));
+        takings.chain(keys).collect()
     }
 
     /// All this node held is given again: it trusts what stands, before anything that waited is taken in (that is new to
@@ -113,7 +114,12 @@ impl Core {
         self.change_perm(|p| p.end_batch());
         let open = self.open_parties();
         for (_, f) in open.iter().filter(|(w, _)| !self.trusted.told.contains(*w)) {
-            self.events.notify(crate::Note::fork(f.clone()), self.mono);
+            let note = match f.clone() {
+                NotificationKind::KeyFork(x) => crate::Note::key_fork(x),
+                NotificationKind::Fork(x) => crate::Note::fork(x),
+                _ => continue,
+            };
+            self.events.notify(note, self.mono);
         }
         self.trusted.told = open.into_keys().collect();
         self.events.flush();
@@ -126,11 +132,11 @@ impl State {
     fn taking(&self, w: &WriteId) -> Option<Taking> {
         let perm = self.perm().peek();
         let stands = perm.taken(w) == Some(true);
-        if let Some((commit, thing)) = perm.dated(w) {
-            return Some(Taking { commit, thing, author: self.succession(&commit)?.actor, actor: None, stands, roles: BTreeMap::new() });
+        if let Some((s, thing)) = perm.dated(w) {
+            return Some(Taking { commit: s.into(), thing: Some(thing), author: self.succession(&s)?.actor, actor: None, stands, roles: BTreeMap::new() });
         }
         let g = self.ix.held.grants(&w.0)?;
-        g.ops.iter().find(|o| o.0 == w.1).map(|o| Taking { commit: w.0, thing: g.on, author: g.author, actor: Some(o.1.actor), stands, roles: BTreeMap::new() })
+        g.ops.iter().find(|o| o.0 == w.1).map(|o| Taking { commit: w.0, thing: Some(g.on), author: g.author, actor: Some(o.1.actor), stands, roles: BTreeMap::new() })
     }
 
     /// The takings of fork `f` that `t` reports: one, or all of a succession there.
@@ -139,7 +145,7 @@ impl State {
     }
 
     /// The role every actor may have on `a` now (spec/validity.md §5.3): what a store answers by.
-    pub(crate) fn roles_may(&self, a: &Tid) -> BTreeMap<Tid, Role> {
+    pub(crate) fn roles_may(&self, a: &Tid) -> BTreeMap<ActorId, Role> {
         match self.perm().unsettled() {
             None => self.roles_in(a),
             Some(_) => self.perm().grants(a, Side::May).into_iter().map(|(x, g)| (x, g.role)).collect(),
@@ -150,7 +156,7 @@ impl State {
     /// (`closure::class_of`), writes nothing there and the API reads nothing of it.
     /// Invariant: its own node root and links excepted: no other admin takes anything from the node that it reads through them.
     pub fn fork_pending(&self, a: &Tid) -> bool {
-        self.perm().pending().contains(a) && *a != self.tid() && !self.link_actors.contains_key(a)
+        self.perm().pending().contains(a) && *a != self.root()
     }
 
     /// Whether this node shows a fork on `t`: it reads `t`, or may. Another's grants are not its to show.
@@ -169,13 +175,13 @@ impl State {
             let all = f.iter().filter_map(|w| self.taking(w)).filter(|t| seen.insert((t.commit, t.thing, t.actor))).collect::<Vec<_>>();
             all.into_iter().map(|t| (Some(self.picks(f, &t)), t)).collect::<Vec<_>>()
         };
-        let things = forks.open.iter().chain(&forks.settled).map(of).filter(|f| !shown || f.iter().any(|t| self.shows_fork(&t.1.thing)));
-        let keys = forks.keys.iter().map(|f| f.rivals.iter().map(|c| (None, Taking { commit: *c, thing: f.actor, author: f.actor, actor: None, stands: f.by.contains(c), roles: BTreeMap::new() })).collect());
+        let things = forks.open.iter().chain(&forks.settled).map(of).filter(|f| !shown || f.iter().any(|t| t.1.thing.is_some_and(|t| self.shows_fork(&t))));
+        let keys = forks.keys.iter().map(|f| f.rivals.iter().map(|c| (None, Taking { commit: (*c).into(), thing: None, author: f.actor, actor: None, stands: f.by.contains(c), roles: BTreeMap::new() })).collect());
         // a hidden role commit that matters stands beside the successions that hide it (spec/actors.md §5.3)
         let hides = perm.matters().into_iter().filter(|x| !shown || self.shows_fork(&x.0)).flat_map(|(t, cs)| cs.into_iter().map(move |c| (t, c))).map(|(t, c)| self.hidden_beside(&t, &c));
         let (mut left, mut over, mut out) = (max, 0, Vec::new());
         for f in things.chain(keys).chain(hides) {
-            let mut nth: BTreeMap<Tid, usize> = BTreeMap::new();
+            let mut nth: BTreeMap<ActorId, usize> = BTreeMap::new();
             let mut order = BTreeMap::new();
             for (w, t) in f {
                 let n = nth.entry(t.author).or_default();
@@ -187,7 +193,7 @@ impl State {
                 if let Some(w) = w {
                     let mut on = perm.peek().clone();
                     on.choose(&w);
-                    t.roles = on.grants(&t.thing, Side::Own).into_iter().filter_map(|(a, v)| Some((a, v.first()?.role))).collect();
+                    t.roles = t.thing.map(|x| on.grants(&x, Side::Own)).into_iter().flatten().filter_map(|(a, v)| Some((a, v.first()?.role))).collect();
                 }
                 t
             }).collect();
@@ -207,11 +213,11 @@ impl State {
         let by = &m.view.by;
         let mut on = osis_perm::Perm::clone(self.perm());
         on.take_as_authored(*c);
-        let roles: BTreeMap<Tid, Role> = on.grants(t, Side::Own).into_iter().filter_map(|(a, v)| Some((a, v.first()?.role))).collect();
+        let roles: BTreeMap<ActorId, Role> = on.grants(t, Side::Own).into_iter().filter_map(|(a, v)| Some((a, v.first()?.role))).collect();
         let writes = self.ix.held.grants(c).into_iter().flat_map(|g| g.ops.iter().map(|(_, o)| o.actor).collect::<Vec<_>>());
         let taking = |commit, thing, actor, stands, roles| (None, Taking { commit, thing, author: by.actor, actor, stands, roles });
         let hiding = self.perm().keys(&by.actor).actors().against(&by.actor, by.keys(), Role::Admin, m.received.0);
-        writes.map(|a| taking(*c, *t, Some(a), false, roles.clone())).chain(hiding.into_keys().map(|s| taking(s, by.actor, None, true, BTreeMap::new()))).collect()
+        writes.map(|a| taking(*c, Some(*t), Some(a), false, roles.clone())).chain(hiding.into_keys().map(|s| taking(s.into(), None, None, true, BTreeMap::new()))).collect()
     }
 
     /// The things on which hidden role commits matter, with those of them that `commit` is, or, a succession, hides.
@@ -236,16 +242,17 @@ impl crate::engine::Engine {
     /// Chooses the taking from `actor`, or the succession (none), in `commit`, one of a fork held (spec/validity.md §5.2), or of what
     /// `forks` lists for a hidden role commit: that is taken as authored, or its thing read without it;
     /// `UnknownCommit` where there is none.
-    pub fn choose(&mut self, commit: CommitId, actor: Option<Tid>) -> Result<()> {
+    pub fn choose(&mut self, commit: CommitId, actor: Option<ActorId>) -> Result<()> {
         let forks = self.core.perm().forks();
         let hidden = self.core.hides(&commit);
         if let Some((t, _)) = hidden.iter().find(|x| x.1 == commit) {
             return self.choose_hidden(*t, Some(commit));
         }
         let picks: BTreeSet<WriteId> = forks.open.iter().chain(&forks.settled).flatten().filter(|w| self.core.taking(w).is_some_and(|t| t.commit == commit && t.actor == actor)).copied().collect();
-        if actor.is_none() && forks.keys.iter().any(|f| f.rivals.contains(&commit)) {
+        let s = SuccessionId(commit.0);
+        if actor.is_none() && forks.keys.iter().any(|f| f.rivals.contains(&s)) {
             return self.run(|tx| {
-                tx.core.change_perm(|p| p.choose_keys(&commit));
+                tx.core.change_perm(|p| p.choose_keys(&s));
                 crate::apply::take_in(tx)
             });
         }
@@ -287,7 +294,7 @@ impl crate::engine::Engine {
     fn give_way(&mut self, picks: &BTreeSet<WriteId>) -> Result<()> {
         let forks = self.core.perm().forks();
         let Some(fork) = forks.open.iter().chain(&forks.settled).find(|f| !f.is_disjoint(picks)) else { return Ok(()) };
-        let Some((me, target)) = picks.iter().find_map(|w| self.core.taking(w)).and_then(|t| Some((t.actor?, t.thing))) else { return Ok(()) };
+        let Some((me, target)) = picks.iter().find_map(|w| self.core.taking(w)).and_then(|t| Some((t.actor?, t.thing?))) else { return Ok(()) };
         let Some(acting_keys) = self.core.acting_keys(&me, Role::Admin) else { return Ok(()) };
         let mine: Vec<(WriteId, osis_base::Ts)> = fork.iter().filter(|w| !picks.contains(*w)).filter_map(|w| Some((*w, self.core.ix.commits.get(&w.0).filter(|m| m.view.author == me)?.view.ts))).collect();
         let Some(ts) = mine.iter().map(|m| m.1).min().and_then(|t| osis_base::Ts::from_u64(t.to_u64().checked_sub(1)?)) else { return Ok(()) };

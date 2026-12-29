@@ -87,7 +87,7 @@ impl Engine {
         if self.sync_held(s)?.is_none() {
             return Ok(None);
         }
-        Ok(Some(self.things_of(s)?.iter().filter(|x| *x.1).map(|x| *x.0).collect()))
+        Ok(Some(self.things_of(s)?))
     }
 
     /// Whether `c` is an own commit with an entry under `s` (spec/sync-status.md §2): written here, or a
@@ -144,7 +144,7 @@ impl Engine {
                 for x in things {
                     let units = self.carrying(&x)?;
                     osis_base::costs::count("own: units asked", units.len() as u64);
-                    for s in units.into_iter().chain([Unit::keys(x)]) {
+                    for s in units.into_iter() {
                         if o.candidates.get(&s).is_some_and(|(sc, _)| sc.is_some()) {
                             o.want(s, c);
                         }

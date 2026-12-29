@@ -6,9 +6,9 @@
 //! `QUIET_MS`; `QUIET_MS` without one closes it. So notification commits per kind are bounded
 //! by a rate whatever a flood's volume or number of sources.
 
-use osis_base::{CommitId, Mono, Tid, Weak};
+use osis_base::{ActorId, CommitId, Mono, Tid, Weak};
 use osis_schema::core_types::NotificationKind as K;
-use osis_schema::core_types::{About, ForkFound, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Stranded, Things};
+use osis_schema::core_types::{About, ForkFound, KeyFork, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Stranded, Things};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `things` as weaks.
@@ -43,13 +43,13 @@ impl Note {
     }
 
     /// Data from another node refused.
-    pub fn refused(reason: Refusal, author: Option<Tid>, things: Vec<Tid>, commit: Option<CommitId>, details: impl Into<String>) -> Note {
+    pub fn refused(reason: Refusal, author: Option<ActorId>, things: Vec<Tid>, commit: Option<CommitId>, details: impl Into<String>) -> Note {
         let message = match reason {
             Refusal::Malformed => "Data from another device was refused: it is malformed.",
             Refusal::DoubleSigned => "Data from another device was refused: its writer signed two different changes as one.",
             Refusal::CollidingRecord => "Data from another device was refused: it claims a thing this device already knows as another.",
         };
-        Note::new(K::Refused(Refused { reason, author: author.map(Weak), things: weaks(things), commit }), message, details)
+        Note::new(K::Refused(Refused { reason, author: author, things: weaks(things), commit }), message, details)
     }
 
     /// A commit set aside for a fault of this node.
@@ -59,8 +59,8 @@ impl Note {
     }
 
     /// A commit of a newer format.
-    pub fn parked(things: Vec<Tid>, commit: CommitId, author: Option<Tid>) -> Note {
-        Note::new(K::Parked(Parked { things: weaks(things), commit: Some(commit), author: author.map(Weak) }), "Data from a newer version of osis waits here: an update may read it.", "")
+    pub fn parked(things: Vec<Tid>, commit: CommitId, author: Option<ActorId>) -> Note {
+        Note::new(K::Parked(Parked { things: weaks(things), commit: Some(commit), author: author }), "Data from a newer version of osis waits here: an update may read it.", "")
     }
 
     /// Own commits turned invalid.
@@ -83,9 +83,14 @@ impl Note {
         Note::new(K::Fork(x), "People revoked each other from a thing, none having seen the other's revoke. Choose whose revoke stands on this device.", "")
     }
 
+    /// A fork of an actor's keys.
+    pub fn key_fork(x: KeyFork) -> Note {
+        Note::new(K::KeyFork(x), "The keys of someone were replaced twice, neither having seen the other. Choose which keys this device goes by.", "")
+    }
+
     /// Stranded on `thing`; `by`: whose writes stranded it.
-    pub fn stranded(thing: Tid, by: &BTreeSet<Tid>) -> Note {
-        Note::new(K::Stranded(Stranded { thing: Weak(thing), by: by.iter().map(|t| Weak(*t)).collect() }), "This device cannot read new changes of a thing until someone with access to it is online.", "")
+    pub fn stranded(thing: Tid, by: &BTreeSet<ActorId>) -> Note {
+        Note::new(K::Stranded(Stranded { thing: Weak(thing), by: by.iter().copied().collect() }), "This device cannot read new changes of a thing until someone with access to it is online.", "")
     }
 
     /// This node's clock and a peer's differ.
@@ -125,21 +130,29 @@ impl Note {
 
     /// What its report is per (`SUBJECTS`): the thing it is about, or the author of what was
     /// refused; none for a kind about the node.
-    fn subject(&self) -> Option<Tid> {
-        let first = |s: &BTreeSet<Weak>| s.first().map(|w| w.0);
+    fn subject(&self) -> Option<Subject> {
+        let first = |s: &BTreeSet<Weak>| s.first().map(|w| Subject::Thing(w.0));
         match &self.kind {
-            K::Fork(x) => Some(x.thing.0),
-            K::Stranded(x) => Some(x.thing.0),
-            K::LostAccess(x) | K::Mismatch(x) | K::Unreadable(x) => Some(x.thing.0),
-            K::Refused(x) => x.author.map(|a| a.0).or_else(|| first(&x.things)),
+            K::Fork(x) => Some(Subject::Thing(x.thing.0)),
+            K::KeyFork(x) => Some(Subject::Actor(x.actor)),
+            K::Stranded(x) => Some(Subject::Thing(x.thing.0)),
+            K::LostAccess(x) | K::Mismatch(x) | K::Unreadable(x) => Some(Subject::Thing(x.thing.0)),
+            K::Refused(x) => x.author.map(Subject::Actor).or_else(|| first(&x.things)),
             K::Store(x) => first(&x.things),
             K::OwnWriteInvalid(x) => first(&x.things),
             K::Uncommitted(x) => first(&x.things),
-            K::NotHeld(x) => Some(x.thing.0),
-            K::Parked(x) => x.author.map(|a| a.0).or_else(|| first(&x.things)),
+            K::NotHeld(x) => Some(Subject::Thing(x.thing.0)),
+            K::Parked(x) => x.author.map(Subject::Actor).or_else(|| first(&x.things)),
             K::ClockSkew | K::Callback => None,
         }
     }
+}
+
+/// What a report is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Subject {
+    Thing(Tid),
+    Actor(ActorId),
 }
 
 /// An open report.
@@ -175,7 +188,7 @@ impl Report {
 
 /// A report's key: its kind's case, its subject, whether it is the kind's overflow report (whose
 /// subject is none).
-pub type Key = (u64, Option<Tid>, bool);
+pub type Key = (u64, Option<Subject>, bool);
 
 /// The open reports, by key.
 #[derive(Clone, Debug, Default)]

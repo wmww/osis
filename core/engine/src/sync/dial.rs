@@ -7,7 +7,7 @@ use super::Holding;
 use crate::engine::{Engine, State};
 use crate::error::Result;
 use crate::Mutation;
-use osis_base::{Role, Tid, Value, Weak, memo, peer_url};
+use osis_base::{ActorId, Role, Tid, Value, Weak, memo, peer_url};
 use osis_blob::DialHint;
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_schema::core_types as ct;
@@ -20,14 +20,14 @@ pub(crate) type DialOwed = Option<Arc<(ct::Dial, Vec<Tid>)>>;
 
 impl State {
     /// This node's name for `actor`, one of its own (spec/sync-opens.md §2 Node name).
-    pub(crate) fn name_as(&self, actor: &Tid) -> [u8; 32] {
+    pub(crate) fn name_as(&self, actor: &ActorId) -> [u8; 32] {
         osis_crypto::kdf::node_name(self.id.key().seed(), actor)
     }
 
     /// Its name for the actor it writes `t` as: none where it may not write `t` now.
     pub(crate) fn dial_name(&self, t: &Tid) -> Option<[u8; 32]> {
         // (one whose key has not come, or that nothing holds yet, is written once it is)
-        let may = *t == self.tid() || self.ix.closure.holds(t) && self.write_key(t).is_some() && self.exists(t) && self.usable(t, self.node_role(t)) >= Some(Role::Write);
+        let may = *t == self.root() || self.ix.closure.holds(t) && self.write_key(t).is_some() && self.exists(t) && self.usable(t, self.node_role(t)) >= Some(Role::Write);
         may.then(|| self.writer(&[(*t, Role::Write)], None)).flatten().map(|a| self.name_as(&a))
     }
 }
@@ -40,7 +40,7 @@ impl Engine {
             return Ok(Arc::default());
         }
         // every entry, though two name one key: whoever writes the list may name another node's
-        let list = self.get_typed(&s.tid, &ct::DIAL)?.unwrap_or_default();
+        let list = self.get_typed(&s.tid().unwrap_or(self.core.root()), &ct::DIAL)?.unwrap_or_default();
         Ok(Arc::new(list.into_iter().filter(|x| !x.1.urls.is_empty()).filter_map(|(n, d)| Some(DialHint { dialable: d.key.as_slice().try_into().ok()?, name: n, urls: d.urls })).collect()))
     }
 
@@ -57,7 +57,7 @@ impl Engine {
     /// things named before), written now on each it may write (`republish_dial`): the osis
     /// library's `publish_dial_on`.
     pub fn publish_dial_on(&mut self, things: &[Tid]) -> Result<()> {
-        let n = self.core.tid();
+        let n = self.core.root();
         let set: BTreeSet<Weak> = things.iter().copied().map(Weak).collect();
         if self.get_typed(&n, &ct::DIAL_ON)?.unwrap_or_default() != set {
             let mut m = Mutation::new();
@@ -89,7 +89,7 @@ impl Engine {
     /// This node's last published entry and the things `dial_on^.0` names that lack it and it
     /// may write (`dial_lacking`).
     fn dial_owed_now(&mut self) -> Result<DialOwed> {
-        let n = self.core.tid();
+        let n = self.core.root();
         let on: Vec<Tid> = self.get_typed(&n, &ct::DIAL_ON)?.unwrap_or_default().into_iter().map(|w| w.0).collect();
         if on.is_empty() {
             return Ok(None);
@@ -101,8 +101,8 @@ impl Engine {
 
     /// What this node published last: its node root's own entry.
     fn own_dial(&mut self) -> Result<Option<ct::Dial>> {
-        let n = self.core.tid();
-        Ok(self.get_typed(&n, &ct::DIAL)?.unwrap_or_default().remove(&self.core.name_as(&n)))
+        let n = self.core.root();
+        Ok(self.get_typed(&n, &ct::DIAL)?.unwrap_or_default().remove(&self.core.name_as(&self.core.me())))
     }
 
     /// `publish_dial`'s writes: this node's entry `d`.
@@ -115,7 +115,7 @@ impl Engine {
     /// now: a node writes only what it holds, so a thing not here yet (an account just paired
     /// into) gets the entry at a later pass's end or listen.
     fn dial_lacking(&mut self, d: &ct::Dial, on: &[Tid]) -> Result<Vec<Tid>> {
-        let n = self.core.tid();
+        let n = self.core.root();
         let mut out = Vec::new();
         for t in std::iter::once(n).chain(on.iter().copied()) {
             let Some(name) = self.judged(|st| st.dial_name(&t)) else { continue };

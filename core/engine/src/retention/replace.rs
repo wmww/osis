@@ -21,7 +21,7 @@ use crate::engine::reads::Reads;
 use crate::engine::write::MayWrite;
 use crate::engine::{Core, DropFor, State, Step, Tx};
 use crate::error::Result;
-use osis_base::{Ak, CommitId, Tid, Ts};
+use osis_base::{ActorId, Ak, CommitId, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A part: its commit and index.
@@ -192,7 +192,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
             if !under_purge(j, c, *ai)? {
                 continue;
             }
-            let may = |who: &Option<Tid>, r| who.is_some_and(|w| super::purge::may_purge_if_written(j.st(), &w, r, c, tid, ak));
+            let may = |who: &Option<ActorId>, r| who.is_some_and(|w| super::purge::may_purge_if_written(j.st(), &w, r, c, tid, ak));
             let (plain, needs) = (may(&writer, osis_base::Role::Write), may(&admin, osis_base::Role::Admin));
             if !plain && !needs && coverer(j, c, tid, ak, false)?.is_some() {
                 continue;

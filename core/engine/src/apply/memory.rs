@@ -44,12 +44,11 @@ pub(crate) fn memory_gate(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId,
     super::walks::take_on(tx, id)?;
     // only a commit its author signed is kept waiting (as `examine` keeps one): an author not
     // held makes it unjudgeable there, nothing kept
-    let Some(keys) = super::commit_keys(tx.core, &blob.header, None) else { return Ok(None) };
+    let Some(keys) = super::commit_keys(tx.core, &blob.header) else { return Ok(None) };
     *signed = Some(super::check_signature(tx, blob, id, &keys, *signed)?);
     if !blob.header.is_resolved() {
         // no dedup secret: examine finds it unjudgeable before it decodes anything
-        let Some(dedup) = tx.core.dedup(&blob.header.author()) else { return Ok(None) };
-        if !super::resolve_lists(tx, blob, id, &dedup)? {
+            if !super::resolve_lists(tx, blob, id)? {
             return wait(tx, blob, id, *signed).map(Some);
         }
     }
@@ -96,7 +95,7 @@ impl Engine {
     /// Held memory commits: id, how many of its parts are held, whether this node authored it
     /// (tests, diagnostics).
     pub fn memory_commits(&self) -> Vec<(CommitId, usize, bool)> {
-        let me = self.core.tid();
+        let me = self.core.me();
         self.core.ix.commits.iter().filter(|(_, m)| m.view.memory).map(|(id, m)| (*id, (0..m.view.aspects.len()).filter(|ai| m.holds(*ai)).count(), m.view.author == me)).collect()
     }
 }

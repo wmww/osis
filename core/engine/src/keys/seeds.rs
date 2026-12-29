@@ -8,23 +8,22 @@
 use crate::engine::facts::{Fact, KeyOf, ValOf};
 use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::rec::Rec;
-use crate::engine::{State, Tx, thing_run};
+use crate::engine::{State, Tx, actor_run};
 use crate::error::Result;
-use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid, Value, Weak};
-use osis_crypto::{ActorSecret, SealSlot, Secret32, ActingKeys, open_hidden, open_seal, open_told};
+use osis_base::{ActorId, ActorKeyId, CommitId, Gives, KeyId, Role, SuccessionId, Tid, Value};
+use osis_crypto::{ActorSecret, SealSlot, Secret32, ActingKeys, open_hidden, open_seal};
 use osis_keys::{ActorView, Actors, Behind, SetStands, SealsOf, SeedSeals, SeedWhy, Stands};
 use osis_perm::{InnerAuthor, Side, Stand};
 use super::read::sure;
 use osis_base::memo::Cutoff;
 use osis_schema::Codec;
-use osis_schema::core_types::{self as ct, SeedId, Seeds, SuccessionTold};
+use osis_schema::core_types::{self as ct, SeedId, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 // ---- what was opened ----
 
-/// What one commit hides of the actors of `thing`, opened: a role commit on it, or a succession of one of its actors, whose
-/// `told` counts as if on it.
+/// What one commit on `thing` hides of its actors, opened, or what a succession of one of these tells, which counts as if on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
     pub thing: Tid,
@@ -35,7 +34,7 @@ pub struct Part {
     /// Each seal of a seed, with the keys it is sealed to.
     pub seals: BTreeMap<SeedId, BTreeSet<ActorKeyId>>,
     /// The keys whose seeds it hands on as they are.
-    pub earlier: BTreeSet<(Tid, ActorKeyId)>,
+    pub earlier: BTreeSet<(ActorId, ActorKeyId)>,
     /// The role commits on `thing` a succession says made it due.
     pub causes: BTreeSet<CommitId>,
     /// Per aspect of it read here, the keys not held that hide the rest of it.
@@ -53,10 +52,14 @@ impl Part {
 /// What a hidden part says something of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Says {
-    /// Which actors a thing has: filed under the thing, each actor, and the public.
-    Names,
-    /// The seeds of an actor's keys: filed under the actor.
-    Seeds,
+    /// Which actors a thing has.
+    Names(Tid),
+    /// Whose actor one is.
+    Actor(ActorId),
+    /// That a thing has any.
+    Any,
+    /// The seeds of an actor's keys.
+    Seeds(ActorId),
 }
 
 impl Rec for Part {
@@ -70,17 +73,17 @@ impl Rec for Part {
     }
 }
 
-/// `Part`s by commit, and by what they say of whom (no tid is a thing's and an actor's).
+/// `Part`s by commit, or by succession for what it tells, and by what they say of whom.
 pub struct Hidden(());
 
 impl Fact for Hidden {
     const PREFIX: &'static [u8] = b"kh/";
     type Map = JMap<CommitId, Part>;
-    type By = JSetMap<(Tid, Says), CommitId>;
-    fn by(c: &KeyOf<Self>, p: &ValOf<Self>) -> Vec<((Tid, Says), CommitId)> {
-        let names = p.actors.keys().map(|f| f.0).chain(if p.actors.is_empty() { vec![] } else { vec![p.thing, Tid::PUBLIC] });
-        let seeds: BTreeSet<Tid> = p.seals.keys().map(|s| s.of.0).chain(p.earlier.iter().map(|x| x.0)).collect();
-        names.map(|t| (t, Says::Names)).chain(seeds.into_iter().map(|f| (f, Says::Seeds))).map(|k| (k, *c)).collect()
+    type By = JSetMap<Says, CommitId>;
+    fn by(c: &KeyOf<Self>, p: &ValOf<Self>) -> Vec<(Says, CommitId)> {
+        let names = if p.actors.is_empty() { vec![] } else { vec![Says::Names(p.thing), Says::Any] };
+        let seeds: BTreeSet<ActorId> = p.seals.keys().map(|s| s.of).chain(p.earlier.iter().map(|x| x.0)).collect();
+        names.into_iter().chain(p.actors.keys().map(|f| Says::Actor(*f))).chain(seeds.into_iter().map(Says::Seeds)).map(|k| (k, *c)).collect()
     }
 }
 
@@ -90,10 +93,10 @@ pub struct HeldSeeds(());
 impl Fact for HeldSeeds {
     const PREFIX: &'static [u8] = b"kd/";
     const SHRED: bool = true;
-    type Map = JMap<(Tid, ActorKeyId), Secret32>;
+    type Map = JMap<(ActorId, ActorKeyId), Secret32>;
     type By = ();
     fn map() -> Self::Map {
-        JMap::by_run(|k| thing_run(&k.0))
+        JMap::by_run(|k| actor_run(&k.0))
     }
 }
 
@@ -126,6 +129,11 @@ pub(crate) fn forget_commit(ix: &mut crate::engine::Indexes, id: &CommitId) {
     ix.inner_authors.take(InnerAuthors(()), id);
 }
 
+/// What succession `s` tells is held no more: what stands of it on the thing behind its actor, and the seeds it gave, stay.
+pub(crate) fn forget_succession(ix: &mut crate::engine::Indexes, s: &SuccessionId) {
+    ix.hidden.take(Hidden(()), &(*s).into());
+}
+
 /// The key pairs of an actor's seeds held (`State::secrets_of`): the same where they are of the same keys.
 #[derive(Clone)]
 pub(crate) struct Pairs(Arc<[ActorSecret]>);
@@ -146,14 +154,14 @@ impl std::fmt::Debug for Pairs {
 
 impl State {
     /// The actors of `a`, as its parts that count say (spec/actors.md §7): none where this node does not read it.
-    pub(crate) fn actors_of(&self, a: &Tid) -> BTreeSet<Tid> {
+    pub(crate) fn actors_of(&self, a: &Tid) -> BTreeSet<ActorId> {
         sure(Cutoff::get_in(&mut &*self, |s| &s.keys.actors, a, |s, a| Ok(s.read_actors_of(a))))
     }
 
-    pub(crate) fn read_actors_of(&self, a: &Tid) -> BTreeSet<Tid> {
-        let by = self.ix.hidden.by().get(&(*a, Says::Names)).into_iter().flatten();
+    pub(crate) fn read_actors_of(&self, a: &Tid) -> BTreeSet<ActorId> {
+        let by = self.ix.hidden.by().get(&Says::Names(*a)).into_iter().flatten();
         let named = by.filter(|c| self.part_counts(c, a, "actor.0")).filter_map(|c| self.ix.hidden.get(c)).filter(|p| p.thing == *a);
-        named.flat_map(|p| osis_keys::actors_named(a, &p.actors, |f| self.created(f)?.of())).collect()
+        named.flat_map(|p| osis_keys::actors_named(a, &p.actors, |f| self.actor(f)?.of())).collect()
     }
 
     /// The actors of `a` that no part names under a key of the floor this node writes under (spec/actors.md §7), each with what opens
@@ -163,23 +171,23 @@ impl State {
         if floor == 0 {
             return ct::ActorNames::new();
         }
-        let parts: Vec<&Part> = self.ix.hidden.by().get(&(*a, Says::Names)).into_iter().flatten().filter(|c| self.part_counts(c, a, "actor.0")).filter_map(|c| self.ix.hidden.get(c)).filter(|p| p.thing == *a).collect();
-        let named = |f: &Tid| parts.iter().any(|p| p.actors.contains_key(&Weak(*f)) && p.under.iter().any(|k| self.key_floor(a, k) >= floor));
-        self.actors_of(a).into_iter().filter(|f| !named(f)).filter_map(|f| Some((Weak(f), *parts.iter().find_map(|p| p.actors.get(&Weak(f)))?))).collect()
+        let parts: Vec<&Part> = self.ix.hidden.by().get(&Says::Names(*a)).into_iter().flatten().filter(|c| self.part_counts(c, a, "actor.0")).filter_map(|c| self.ix.hidden.get(c)).filter(|p| p.thing == *a).collect();
+        let named = |f: &ActorId| parts.iter().any(|p| p.actors.contains_key(f) && p.under.iter().any(|k| self.key_floor(a, k) >= floor));
+        self.actors_of(a).into_iter().filter(|f| !named(f)).filter_map(|f| Some((f, *parts.iter().find_map(|p| p.actors.get(&f))?))).collect()
     }
 
     /// The actors that `a`'s hidden parts name, whether or not their records open to it: whose key units it waits for.
-    pub(crate) fn actors_claimed(&self, a: &Tid) -> impl Iterator<Item = Tid> {
-        self.ix.hidden.by().get(&(*a, Says::Names)).into_iter().flatten().filter_map(|c| self.ix.hidden.get(c)).filter(|p| p.thing == *a).flat_map(|p| p.actors.keys().map(|f| f.0))
+    pub(crate) fn actors_claimed(&self, a: &Tid) -> impl Iterator<Item = ActorId> {
+        self.ix.hidden.by().get(&Says::Names(*a)).into_iter().flatten().filter_map(|c| self.ix.hidden.get(c)).filter(|p| p.thing == *a).flat_map(|p| p.actors.keys().copied())
     }
     /// The things whose hidden parts name `f`, whether or not its record opens to them.
-    pub(crate) fn claimed_by(&self, f: &Tid) -> impl Iterator<Item = Tid> {
-        self.ix.hidden.by().get(&(*f, Says::Names)).into_iter().flatten().filter_map(|c| self.ix.hidden.get(c)).filter(|p| p.actors.contains_key(&Weak(*f))).map(|p| p.thing)
+    pub(crate) fn claimed_by(&self, f: &ActorId) -> impl Iterator<Item = Tid> {
+        self.ix.hidden.by().get(&Says::Actor(*f)).into_iter().flatten().filter_map(|c| self.ix.hidden.get(c)).map(|p| p.thing)
     }
 
     /// The keys of actor `f` as this node goes by them; `None`: its record is not held.
-    pub(crate) fn actor_view(&self, f: &Tid) -> Option<Arc<ActorView>> {
-        self.created(f)?.keys()?;
+    pub(crate) fn actor_view(&self, f: &ActorId) -> Option<Arc<ActorView>> {
+        self.actor(f)?;
         Some(self.keys.actor.get(f, || {
             let stand = |s| match s {
                 Stand::Current => Stands::Current,
@@ -187,29 +195,29 @@ impl State {
                 Stand::Astray => Stands::Astray,
             };
             let sets: Vec<SetStands> = self.perm().keys(f).actors().stands(f).into_iter().map(|(_, k, s)| SetStands { keys: [k.admin, Some(k.write), Some(k.read)], stands: s.map(stand) }).collect();
-            Arc::new(ActorView::of(self.ix.held.keys_of(f), &sets))
+            Arc::new(ActorView::of(self.keys_of(f), &sets))
         }))
     }
 
-    pub(crate) fn actor_views(&self, of: impl IntoIterator<Item = Tid>) -> Actors {
+    pub(crate) fn actor_views(&self, of: impl IntoIterator<Item = ActorId>) -> Actors {
         of.into_iter().filter_map(|f| Some((f, self.actor_view(&f)?))).collect()
     }
 
     /// The seeds held of keys of `f`, current or not.
-    pub(crate) fn secrets_of(&self, f: &Tid) -> Vec<ActorSecret> {
+    pub(crate) fn secrets_of(&self, f: &ActorId) -> Vec<ActorSecret> {
         // (the pairs of a seed take long to make)
         self.keys.secrets.get(f, || Pairs(self.read_secrets(f).into())).0.to_vec()
     }
 
     /// The key pairs of held seed `k` of `f`, made once.
-    fn pair_of(&self, f: &Tid, k: &ActorKeyId) -> Option<ActorSecret> {
+    fn pair_of(&self, f: &ActorId, k: &ActorKeyId) -> Option<ActorSecret> {
         self.keys.pairs.get(&(*f, *k), || Pairs(self.ix.held_seeds.get(&(*f, *k)).map(ActorSecret::from_seed).into_iter().collect())).0.first().cloned()
     }
 
-    fn read_secrets(&self, f: &Tid) -> Vec<ActorSecret> {
-        let own = (*f == self.tid()).then(|| self.id.key().clone());
+    fn read_secrets(&self, f: &ActorId) -> Vec<ActorSecret> {
+        let own = (*f == self.me()).then(|| self.id.key().clone());
         let link = self.link_actors.get(f).map(|k| (**k).clone());
-        let held = self.ix.held_seeds.run(thing_run(f), (*f, ActorKeyId([0; 32]))..).take_while(|(k, _)| k.0 == *f).map(|((_, k), _)| *k).collect::<Vec<_>>();
+        let held = self.ix.held_seeds.run(actor_run(f), (*f, ActorKeyId([0; 32]))..).take_while(|(k, _)| k.0 == *f).map(|((_, k), _)| *k).collect::<Vec<_>>();
         let held = held.into_iter().filter_map(|k| self.pair_of(f, &k));
         own.into_iter().chain(link).chain(held).collect()
     }
@@ -217,13 +225,13 @@ impl State {
     /// Whom actors `from`, each at its level, may act as (spec/actors.md §7): themselves, and every actor of a thing on which
     /// one of these has read or above, at the lesser of the two roles; the least such set, by the grants alone. The node's
     /// own, a peer's from what it proved, and those behind a thing's actors all come of this one walk.
-    pub(crate) fn behind(&self, from: impl IntoIterator<Item = (Tid, Role)>) -> BTreeMap<Tid, Role> {
-        let mut out: BTreeMap<Tid, Role> = BTreeMap::new();
-        let more = |out: &mut BTreeMap<Tid, Role>, f: Tid, r: Role| out.insert(f, out.get(&f).map_or(r, |had| r.max(*had))) < Some(r);
+    pub(crate) fn behind(&self, from: impl IntoIterator<Item = (ActorId, Role)>) -> BTreeMap<ActorId, Role> {
+        let mut out: BTreeMap<ActorId, Role> = BTreeMap::new();
+        let more = |out: &mut BTreeMap<ActorId, Role>, f: ActorId, r: Role| out.insert(f, out.get(&f).map_or(r, |had| r.max(*had))) < Some(r);
         from.into_iter().for_each(|(f, r)| _ = more(&mut out, f, r));
         // over the things that have an actor, few beside those an actor has a role on
-        let named = self.ix.hidden.by().get(&(Tid::PUBLIC, Says::Names)).into_iter().flatten().filter_map(|c| self.ix.hidden.get(c)).map(|p| p.thing);
-        let things: BTreeMap<Tid, BTreeSet<Tid>> = named.collect::<BTreeSet<Tid>>().into_iter().map(|a| (a, self.actors_of(&a))).collect();
+        let named = self.ix.hidden.by().get(&Says::Any).into_iter().flatten().filter_map(|c| self.ix.hidden.get(c)).map(|p| p.thing);
+        let things: BTreeMap<Tid, BTreeSet<ActorId>> = named.collect::<BTreeSet<Tid>>().into_iter().map(|a| (a, self.actors_of(&a))).collect();
         loop {
             let mut rose = false;
             for (a, actors) in things.iter().filter(|x| !x.1.is_empty()) {
@@ -238,18 +246,18 @@ impl State {
         }
     }
 
-    /// Whom the node is, by the grants: from its node root, and at read from each link it redeems (it writes as those nothing
+    /// Whom the node is, by the grants: from its own actor, and at read from each link it redeems (it writes as those nothing
     /// but a join). A node whose new seeds have not come yet has lost nothing by that.
-    pub(crate) fn node_actors(&self) -> Arc<BTreeMap<Tid, Role>> {
+    pub(crate) fn node_actors(&self) -> Arc<BTreeMap<ActorId, Role>> {
         super::read::sure(Cutoff::get_in(&mut &*self, |s| &s.keys.behind, &(), |s, ()| Ok(s.read_node_actors())))
     }
 
-    pub(crate) fn read_node_actors(&self) -> Arc<BTreeMap<Tid, Role>> {
-        Arc::new(self.behind(self.link_actors.keys().map(|l| (*l, Role::Read)).chain([(self.tid(), Role::Admin)])))
+    pub(crate) fn read_node_actors(&self) -> Arc<BTreeMap<ActorId, Role>> {
+        Arc::new(self.behind(self.link_actors.keys().map(|l| (*l, Role::Read)).chain([(self.me(), Role::Admin)])))
     }
 
     /// The highest level at which this node can sign as `f`: it holds a seed of every key current there.
-    pub(crate) fn signs(&self, f: &Tid) -> Option<Role> {
+    pub(crate) fn signs(&self, f: &ActorId) -> Option<Role> {
         // (a link's holds its whole key, for its join and its leave alone: `writer` picks none)
         let level = if self.link_actors.contains_key(f) { Role::Admin } else { *self.node_actors().get(f)? };
         [Role::Admin, Role::Write, Role::Read].into_iter().filter(|l| *l <= level).find(|l| self.acting_keys(f, *l).is_some())
@@ -257,11 +265,7 @@ impl State {
 
     /// What signs as `f` at `level` (spec/actors.md §4.1): its key of that level of each current set, and of those it holds of
     /// rivals it does not go by.
-    pub(crate) fn acting_keys(&self, f: &Tid, level: Role) -> Option<ActingKeys> {
-        // the node root signs before any commit carries its record
-        if *f == self.tid() && self.created(f).is_none() {
-            return self.id.acting_keys();
-        }
+    pub(crate) fn acting_keys(&self, f: &ActorId, level: Role) -> Option<ActingKeys> {
         let (view, secrets) = (self.actor_view(f)?, self.secrets_of(f));
         let held = |k: &ActorKeyId| secrets.iter().find(|s| s.id() == *k).cloned();
         let current = view.current(level).iter().map(held).collect::<Option<Vec<_>>>().filter(|c| !c.is_empty())?;
@@ -269,20 +273,20 @@ impl State {
     }
 
     /// The things behind `f` this node reads, with its actors.
-    pub(crate) fn things_of(&self, f: &Tid) -> BTreeSet<Tid> {
+    pub(crate) fn things_of(&self, f: &ActorId) -> BTreeSet<Tid> {
         let things: BTreeSet<Tid> = self.claimed_by(f).collect();
         things.into_iter().filter(|a| self.actors_of(a).contains(f)).collect()
     }
 
     /// The steps in from `f` to an actor of the node's with nothing behind it, by which it has `level` as `f`: per step the thing
     /// and the actor (spec/actors.md §6). Nothing where `f` has nothing behind it; `None`: it cannot act as `f`.
-    pub(crate) fn steps_in(&self, f: &Tid, level: Role) -> Option<Vec<(Tid, Tid)>> {
+    pub(crate) fn steps_in(&self, f: &ActorId, level: Role) -> Option<Vec<(Tid, ActorId)>> {
         let own = self.node_actors();
-        let (mut seen, mut go) = (std::iter::once(*f).collect::<BTreeSet<Tid>>(), std::iter::once((*f, Vec::new())).collect::<std::collections::VecDeque<_>>());
+        let (mut seen, mut go) = (std::iter::once(*f).collect::<BTreeSet<ActorId>>(), std::iter::once((*f, Vec::new())).collect::<std::collections::VecDeque<_>>());
         while let Some((x, way)) = go.pop_front() {
             let things = self.things_of(&x);
             if things.is_empty() {
-                if x == self.tid() || self.link_actors.contains_key(&x) {
+                if x == self.me() || self.link_actors.contains_key(&x) {
                     return Some(way);
                 }
                 continue;
@@ -301,31 +305,31 @@ impl State {
     // ---- keys that are due ----
 
     /// Every seal that counts of the seeds of `f`'s keys.
-    pub(crate) fn seals_of(&self, f: &Tid) -> Arc<SealsOf> {
+    pub(crate) fn seals_of(&self, f: &ActorId) -> Arc<SealsOf> {
         sure(Cutoff::get_in(&mut &*self, |s| &s.keys.seals, f, |s, f| Ok(Arc::new(s.read_seals_of(f)))))
     }
 
-    pub(crate) fn read_seals_of(&self, f: &Tid) -> SealsOf {
+    pub(crate) fn read_seals_of(&self, f: &ActorId) -> SealsOf {
         let mut out = SealsOf::new();
-        for c in self.ix.hidden.by().get(&(*f, Says::Seeds)).into_iter().flatten() {
+        for c in self.ix.hidden.by().get(&Says::Seeds(*f)).into_iter().flatten() {
             let Some(p) = self.ix.hidden.get(c) else { continue };
             // (what a succession tells counts by the succession)
-            if self.ix.held.succession(c).is_none() && !self.part_counts(c, &p.thing, "seeds.0") {
+            if !self.ix.successions.contains_key(&SuccessionId(c.0)) && !self.part_counts(c, &p.thing, "seeds.0") {
                 continue;
             }
-            for (id, to) in p.seals.iter().filter(|x| x.0.of.0 == *f) {
-                out.entry(id.key).or_default().insert((id.to.0, to.clone()));
+            for (id, to) in p.seals.iter().filter(|x| x.0.of == *f) {
+                out.entry(id.key).or_default().insert((id.to, to.clone()));
             }
         }
         out
     }
 
     /// `f` of actor `actor` of thing `a`, as those behind it judge its keys.
-    pub(crate) fn as_behind<T>(&self, a: &Tid, actor: &Tid, f: impl FnOnce(&Behind<'_>) -> T) -> T {
-        let roles: BTreeMap<Tid, Role> = self.grants_now(a).into_iter().map(|(x, g)| (x, g.role)).filter(|x| x.1 >= Role::Read && !x.0.is_public()).collect();
+    pub(crate) fn as_behind<T>(&self, a: &Tid, actor: &ActorId, f: impl FnOnce(&Behind<'_>) -> T) -> T {
+        let roles: BTreeMap<ActorId, Role> = self.grants_now(a).into_iter().map(|(x, g)| (x, g.role)).filter(|x| x.1 >= Role::Read && !x.0.is_public()).collect();
         // those whose keys these lead back to by the seals held
         let mut seeds = SeedSeals::new();
-        let mut go: Vec<Tid> = roles.keys().copied().chain([*actor]).collect();
+        let mut go: Vec<ActorId> = roles.keys().copied().chain([*actor]).collect();
         while let Some(x) = go.pop() {
             seeds.entry(x).or_insert_with(|| {
                 let of = self.seals_of(&x);
@@ -339,9 +343,16 @@ impl State {
 
     /// Whether who made commit `c` is in at `level` (spec/actors.md §6); not where that is not known.
     pub(crate) fn inner_author_in(&self, c: &CommitId, level: Role) -> bool {
-        self.ix.inner_authors.get(c).is_some_and(|m| {
-            sure(Cutoff::get_in(&mut &*self, |s| &s.keys.inner_authors_in, &(m.clone(), level), |s, (m, l)| Ok(s.read_inner_author_in(m, *l))))
-        })
+        self.ix.inner_authors.get(c).is_some_and(|m| self.is_in(m, level))
+    }
+
+    /// The same of the inner author of succession `s`.
+    pub(crate) fn succession_in(&self, s: &SuccessionId, level: Role) -> bool {
+        self.ix.successions.get(s).and_then(|h| h.inner_author.as_ref()).is_some_and(|m| self.is_in(m, level))
+    }
+
+    fn is_in(&self, m: &InnerAuthor, level: Role) -> bool {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.inner_authors_in, &(m.clone(), level), |s, (m, l)| Ok(s.read_inner_author_in(m, *l))))
     }
 
     pub(crate) fn read_inner_author_in(&self, m: &InnerAuthor, level: Role) -> bool {
@@ -351,7 +362,7 @@ impl State {
     }
 
     /// Why keys of `actor`, one of `a`'s, are due, by level (spec/actors.md §8).
-    pub(crate) fn seeds_due(&self, a: &Tid, actor: &Tid) -> BTreeMap<Role, SeedWhy> {
+    pub(crate) fn seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<Role, SeedWhy> {
         let due = sure(Cutoff::get_in(&mut &*self, |s| &s.keys.seeds_due, &(*a, *actor), |s, (a, f)| Ok(s.read_seeds_due(a, f))));
         let sure_of = |w: &SeedDue| !w.after_pass;
         if due.values().all(sure_of) || self.keys_heard(a) {
@@ -360,10 +371,10 @@ impl State {
         due.into_iter().filter(|x| sure_of(&x.1)).map(|(l, w)| (l, w.why)).collect()
     }
 
-    pub(crate) fn read_seeds_due(&self, a: &Tid, actor: &Tid) -> BTreeMap<Role, SeedDue> {
+    pub(crate) fn read_seeds_due(&self, a: &Tid, actor: &ActorId) -> BTreeMap<Role, SeedDue> {
         let held: BTreeSet<ActorKeyId> = self.secrets_of(actor).iter().map(ActorSecret::id).collect();
         // per key, who gave the sets that have it and end a line (one of the first set was made with the actor)
-        let mut made: BTreeMap<ActorKeyId, BTreeSet<(CommitId, Role)>> = BTreeMap::new();
+        let mut made: BTreeMap<ActorKeyId, BTreeSet<(SuccessionId, Role)>> = BTreeMap::new();
         for l in osis_keys::LEVELS {
             for (c, k) in self.perm().keys(actor).actors().ends(actor, l) {
                 let k = match l { Role::Admin => k.admin, Role::Write => Some(k.write), _ => Some(k.read) };
@@ -371,10 +382,10 @@ impl State {
                 k.into_iter().for_each(|k| _ = made.entry(k).or_default().insert((c, level)));
             }
         }
-        let first = CommitId::first_set(actor);
-        let known = |c: &CommitId| self.ix.inner_authors.get(c).is_some() || self.ix.commits.get(c).is_some_and(|m| m.header.inner_author.is_none());
+        let first = SuccessionId::first(actor);
+        let known = |c: &SuccessionId| self.ix.successions.get(c).is_some_and(|h| h.inner_author.is_some() || h.signed.body.told.is_none());
         // (due where nobody who is in made one of them)
-        let out = |k: &ActorKeyId| made.get(k).is_some_and(|by| by.iter().all(|(c, l)| *c != first && !self.inner_author_in(c, *l)));
+        let out = |k: &ActorKeyId| made.get(k).is_some_and(|by| by.iter().all(|(c, l)| *c != first && !self.succession_in(c, *l)));
         let out_known = |k: &ActorKeyId| out(k) && made.get(k).is_some_and(|by| by.iter().all(|x| known(&x.0)));
         self.as_behind(a, actor, |b| {
             let now = b.dues(out_known, |k| held.contains(k), |x, to| self.opens_to(x, to));
@@ -387,29 +398,29 @@ impl State {
     }
 
     /// The earlier read keys of `f` whose seeds stand on `a`.
-    pub(crate) fn seeds_kept(&self, a: &Tid, f: &Tid) -> BTreeSet<ActorKeyId> {
-        let by = self.ix.hidden.by().get(&(*f, Says::Seeds)).into_iter().flatten();
+    pub(crate) fn seeds_kept(&self, a: &Tid, f: &ActorId) -> BTreeSet<ActorKeyId> {
+        let by = self.ix.hidden.by().get(&Says::Seeds(*f)).into_iter().flatten();
         by.filter(|c| self.part_counts(c, a, "seeds.0")).filter_map(|c| self.ix.hidden.get(c)).flat_map(|p| &p.earlier).filter(|x| x.0 == *f).map(|x| x.1).collect()
     }
 
     /// Whether keys of `f` are due, by any thing behind it this node reads.
-    pub(crate) fn due_behind(&self, f: &Tid) -> bool {
+    pub(crate) fn due_behind(&self, f: &ActorId) -> bool {
         self.things_of(f).iter().any(|a| !self.seeds_due(a, f).is_empty())
     }
 
     /// Every key for read that `f` was ever given.
-    pub(crate) fn keys_for_read(&self, f: &Tid) -> BTreeSet<ActorKeyId> {
-        let first = self.created(f).and_then(|r| r.keys()).map(|k| k.at(Role::Read).id());
-        let later = self.ix.held.successions(f).filter_map(|s| match &s.gives {
-            ct::Gives::Whole(k) => Some(k.at(Role::Read).id()),
-            ct::Gives::Lower { write, read } => Some(read.as_ref().unwrap_or(write).id()),
-            ct::Gives::Nothing => None,
+    pub(crate) fn keys_for_read(&self, f: &ActorId) -> BTreeSet<ActorKeyId> {
+        let first = self.actor(f).map(|r| r.keys.at(Role::Read).id());
+        let later = self.successions(f).filter_map(|s| match &s.1.signed.body.gives {
+            Gives::Whole(k) => Some(k.at(Role::Read).id()),
+            Gives::Lower { write, read } => Some(read.as_ref().unwrap_or(write).id()),
+            Gives::Nothing => None,
         });
         first.into_iter().chain(later).collect()
     }
 
     /// Whether a client of this node, the actor `who`, reads `t` by whom it may act as.
-    pub(crate) fn client_reads(&self, who: &Tid, t: &Tid) -> bool {
+    pub(crate) fn client_reads(&self, who: &ActorId, t: &Tid) -> bool {
         role_as(self, &self.behind([(*who, Role::Admin)]), t, Side::Own) >= Some(Role::Read)
     }
 }
@@ -423,15 +434,15 @@ pub(crate) struct SeedDue {
 }
 
 /// Holds `secrets`, keys of `f` this node drew or opened.
-pub(crate) fn keep_seeds<'a>(tx: &mut Tx<'_>, f: &Tid, secrets: impl Iterator<Item = &'a ActorSecret>) {
+pub(crate) fn keep_seeds<'a>(tx: &mut Tx<'_>, f: &ActorId, secrets: impl Iterator<Item = &'a ActorSecret>) {
     for s in secrets {
         tx.core.ix.held_seeds.put(HeldSeeds(()), (*f, s.id()), s.seed().clone());
     }
 }
 
 /// Every seed held of `f`'s keys goes.
-pub(crate) fn drop_seeds(tx: &mut Tx<'_>, f: &Tid) {
-    let keys: Vec<(Tid, ActorKeyId)> = tx.core.ix.held_seeds.run(thing_run(f), (*f, ActorKeyId([0; 32]))..).take_while(|(k, _)| k.0 == *f).map(|(k, _)| *k).collect();
+pub(crate) fn drop_seeds(tx: &mut Tx<'_>, f: &ActorId) {
+    let keys: Vec<(ActorId, ActorKeyId)> = tx.core.ix.held_seeds.run(actor_run(f), (*f, ActorKeyId([0; 32]))..).take_while(|(k, _)| k.0 == *f).map(|(k, _)| *k).collect();
     for k in keys {
         tx.core.ix.held_seeds.take(HeldSeeds(()), &k);
     }
@@ -487,22 +498,22 @@ impl State {
     fn may_give(&self, c: &CommitId, a: &Tid, ak: &str) -> bool {
         let Some(p) = self.ix.hidden.get(c) else { return true };
         let Some(left) = p.left.get(ak) else { return true };
-        let lacks = |of: &Tid, k: &ActorKeyId| self.ix.held_seeds.get(&(*of, *k)).is_none() && self.ix.held.key_of(of, k).is_some();
+        let lacks = |of: &ActorId, k: &ActorKeyId| self.ix.held_seeds.get(&(*of, *k)).is_none() && self.key_of(of, k).is_some();
         left.iter().any(|k| self.read_key(a, k).is_some())
             || ak == ct::SEEDS.name().as_str() && (p.earlier.iter().any(|(f, k)| lacks(f, k) && !p.bad.contains(&handed(f, k)))
-                || p.seals.iter().any(|(id, to)| !p.bad.contains(id) && lacks(&id.of.0, &id.key) && self.opens_to(&id.to.0, to)))
+                || p.seals.iter().any(|(id, to)| !p.bad.contains(id) && lacks(&id.of, &id.key) && self.opens_to(&id.to, to)))
     }
 
     /// Whether this node holds a seed of each of `keys`, `actor`'s.
-    fn opens_to(&self, actor: &Tid, keys: &BTreeSet<ActorKeyId>) -> bool {
+    fn opens_to(&self, actor: &ActorId, keys: &BTreeSet<ActorKeyId>) -> bool {
         let mine = self.secrets_of(actor);
         keys.iter().all(|k| mine.iter().any(|m| m.id() == *k))
     }
 }
 
 /// Seed `k` of `f` handed on as it is, among what a part gives (`Part::bad`).
-fn handed(f: &Tid, k: &ActorKeyId) -> SeedId {
-    SeedId { of: Weak(*f), key: *k, to: Weak(Tid::PUBLIC) }
+fn handed(f: &ActorId, k: &ActorKeyId) -> SeedId {
+    SeedId { of: *f, key: *k, to: ActorId::PUBLIC }
 }
 
 fn file(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, f: impl FnOnce(&mut Part)) -> bool {
@@ -518,31 +529,31 @@ fn file(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, f: impl FnOnce(&mut Part)) -> bo
 pub(crate) fn take_seeds(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, s: &Seeds) -> bool {
     let mut any = file(tx, c, a, |p| {
         p.seals.extend(s.seals.iter().map(|(id, x)| (*id, x.keys.clone())));
-        p.earlier.extend(s.earlier.keys().map(|n| (n.of.0, n.key)));
+        p.earlier.extend(s.earlier.keys().map(|n| (n.of, n.key)));
     });
-    let lacks = |tx: &Tx<'_>, id: &SeedId| tx.core.ix.held_seeds.get(&(id.of.0, id.key)).is_none() && tx.core.ix.held.key_of(&id.of.0, &id.key).is_some();
+    let lacks = |tx: &Tx<'_>, id: &SeedId| tx.core.ix.held_seeds.get(&(id.of, id.key)).is_none() && tx.core.key_of(&id.of, &id.key).is_some();
     let mut bad = BTreeSet::new();
     let mut hold = |tx: &mut Tx<'_>, id: SeedId, seed: Option<Secret32>| match seed.filter(|s| ActorSecret::from_seed(s).id() == id.key) {
-        Some(seed) => tx.core.ix.held_seeds.put(HeldSeeds(()), (id.of.0, id.key), seed),
+        Some(seed) => tx.core.ix.held_seeds.put(HeldSeeds(()), (id.of, id.key), seed),
         None => {
             bad.insert(id);
             false
         }
     };
     for (n, b) in &s.earlier {
-        let id = handed(&n.of.0, &n.key);
+        let id = handed(&n.of, &n.key);
         if lacks(tx, &id) {
             any |= hold(tx, id, Some(Secret32::from_bytes(*b)));
         }
     }
     for (id, x) in &s.seals {
-        if !lacks(tx, id) || !tx.core.opens_to(&id.to.0, &x.keys) {
+        if !lacks(tx, id) || !tx.core.opens_to(&id.to, &x.keys) {
             continue;
         }
-        let mine = tx.core.secrets_of(&id.to.0);
+        let mine = tx.core.secrets_of(&id.to);
         let with: Vec<_> = x.keys.iter().filter_map(|k| mine.iter().find(|m| m.id() == *k).map(ActorSecret::kem)).collect();
         let to: Vec<ActorKeyId> = x.keys.iter().copied().collect();
-        let slot = SealSlot { of: &id.of.0, key: &id.key.0, actor: &id.to.0, to: &to };
+        let slot = SealSlot { of: id.of.as_bytes(), key: &id.key.0, actor: &id.to, to: &to };
         any |= hold(tx, *id, open_seal(&slot, &with, &x.sealed).ok());
     }
     if !bad.is_empty() {
@@ -551,22 +562,27 @@ pub(crate) fn take_seeds(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, s: &Seeds) -> b
     any
 }
 
-/// Opens what each held succession of `f` tells and was not opened yet. Whether anything came of it. Its causes are received as
-/// if they came on the thing (spec/actors.md §7).
-pub(crate) fn open_told_of(tx: &mut Tx<'_>, f: &Tid) -> Result<bool> {
+/// Opens what each held succession of `f` tells and was not opened yet (spec/actors.md §7 Told): who made it, which is kept, its seeds,
+/// which count as if on the thing behind `f`, and its causes, received as if they came there. Whether anything came of it.
+pub(crate) fn open_told_of(tx: &mut Tx<'_>, f: &ActorId) -> Result<bool> {
     if tx.core.things_of(f).is_empty() {
         return Ok(false);
     }
-    let new: Vec<CommitId> = tx.core.ix.held.successions(f).filter(|s| s.tells && tx.core.ix.hidden.get(&s.it.id).is_none()).map(|s| s.it.id).collect();
+    let new: Vec<SuccessionId> = tx.core.successions(f).map(|s| s.0).filter(|s| tx.core.ix.tolds.contains(s) && tx.core.ix.hidden.get(&(*s).into()).is_none()).collect();
     let mut any = false;
-    for c in new {
-        let body = crate::apply::held_part(tx, &c, 0)?.and_then(|d| ct::Succession::from_value(&d.fragment().read()?).ok());
-        let Some(sealed) = body.and_then(|s| s.told) else { continue };
-        let Some((a, t)) = told(&tx.core.st, f, &sealed) else { continue };
-        let commits: Vec<osis_commit::CommitBlob> = t.commits.iter().filter_map(|b| osis_commit::CommitBlob::decode(b).ok()).collect();
-        let causes: BTreeSet<CommitId> = commits.iter().map(osis_commit::CommitBlob::id).chain(t.lacking.iter().copied()).collect();
+    for s in new {
+        let Some(sealed) = crate::actors::told(tx, &s)? else { continue };
+        let st = &tx.core.st;
+        let Some(signed) = st.ix.successions.get(&s).map(|h| h.signed.clone()) else { continue };
+        let open = st.things_of(f).into_iter().find_map(|a| st.read_keys_of(&a).into_iter().find_map(|(_, k)| signed.open_told(&sealed, &k).ok().flatten()).map(|t| (a, t)));
+        let Some((a, t)) = open else { continue };
+        let made = made_by(st, &t.digest, (a, t.inner_author));
+        crate::actors::set_inner_author(tx, &s, made);
+        let c: CommitId = s.into();
+        let commits: Vec<osis_commit::CommitBlob> = t.told.commits.iter().filter_map(|b| osis_commit::CommitBlob::decode(b).ok()).collect();
+        let causes: BTreeSet<CommitId> = commits.iter().map(osis_commit::CommitBlob::id).chain(t.told.lacking.iter().copied()).collect();
         file(tx, &c, &a, |p| p.causes = causes);
-        take_seeds(tx, &c, &a, &t.seeds);
+        take_seeds(tx, &c, &a, &t.told.seeds);
         any = true;
         for b in commits.into_iter().filter(|b| b.header.role.is_some() && b.header.aspects.iter().all(|x| x.tid == a)) {
             crate::apply::take_told(tx, b)?;
@@ -576,7 +592,7 @@ pub(crate) fn open_told_of(tx: &mut Tx<'_>, f: &Tid) -> Result<bool> {
 }
 
 /// Opens who made each held commit by `f` that says so and was not opened yet.
-pub(crate) fn open_inner_authors(tx: &mut Tx<'_>, f: &Tid) -> Result<bool> {
+pub(crate) fn open_inner_authors(tx: &mut Tx<'_>, f: &ActorId) -> Result<bool> {
     let new: Vec<CommitId> = tx.core.ix.unmade.get(f).into_iter().flatten().copied().collect();
     let mut any = false;
     for c in new {
@@ -603,35 +619,29 @@ pub(crate) fn open_inner_author(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
     Ok(any)
 }
 
-/// What held succession `c` of `f` tells this node (spec/actors.md §7 Told), where it is behind `f`: the thing it is
-/// told of, and the part. Its seeds count as if on that thing, and its commits are to be received as if they came on it.
-pub(crate) fn told(st: &State, f: &Tid, sealed: &[u8]) -> Option<(Tid, SuccessionTold)> {
-    st.things_of(f).into_iter().find_map(|a| {
-        let pt = st.read_keys_of(&a).into_iter().find_map(|(_, k)| open_told(f, k.secret(), sealed).ok())?;
-        Some((a, SuccessionTold::from_value(&Value::from_bytes(&pt)?).ok()?))
-    })
-}
-
 /// Opens who made held commit `c` (spec/actors.md §6), a step in at a time as far as this node reads, once: `None` where this
 /// node is not behind its author, or its key has not come.
 pub(crate) fn inner_author(st: &State, h: &osis_commit::Header, sigs: &osis_commit::Sigs) -> Option<InnerAuthor> {
     let of = h.inner_digest()?;
-    let step = |f: &Tid, sealed: &[u8]| {
-        st.things_of(f).into_iter().find_map(|a| st.read_keys_of(&a).into_iter().find_map(|(_, k)| osis_commit::InnerAuthor::open(&of, sealed, &k).ok()?).map(|m| (a, m)))
-    };
-    type On = (Tid, osis_commit::InnerAuthor);
-    fn made(st: &State, of: &[u8; 32], (a, m): On, step: &dyn Fn(&Tid, &[u8]) -> Option<On>) -> InnerAuthor {
-        let keys: Option<Vec<_>> = m.by.keys().iter().map(|k| st.ix.held.key_of(&m.by.actor, k).cloned()).collect();
-        let held = keys.is_some_and(|k| m.verify(of, &k).is_ok());
-        let inner = m.inner.as_ref().and_then(|i| step(&m.by.actor, i)).map(|x| Box::new(made(st, of, x, step)));
-        InnerAuthor { thing: a, actor: if held { m.by.actor } else { Tid::PUBLIC }, signed: m.by.keys().to_vec(), inner }
-    }
-    Some(made(st, &of, step(&h.by.actor, sigs.inner_author.as_deref()?)?, &step))
+    Some(made_by(st, &of, step_in(st, &of, &h.by.actor, sigs.inner_author.as_deref()?)?))
+}
+
+/// The next step in from `f`, `sealed` of what is made of digest `of`, and the thing behind `f` it is on.
+fn step_in(st: &State, of: &[u8; 32], f: &ActorId, sealed: &[u8]) -> Option<(Tid, osis_commit::InnerAuthor)> {
+    st.things_of(f).into_iter().find_map(|a| st.read_keys_of(&a).into_iter().find_map(|(_, k)| osis_commit::InnerAuthor::open(of, sealed, &k).ok()?).map(|m| (a, m)))
+}
+
+/// Step `m`, on thing `a`, and those further in, each checked.
+fn made_by(st: &State, of: &[u8; 32], (a, m): (Tid, osis_commit::InnerAuthor)) -> InnerAuthor {
+    let keys: Option<Vec<_>> = m.by.keys().iter().map(|k| st.key_of(&m.by.actor, k).cloned()).collect();
+    let held = keys.is_some_and(|k| m.verify(of, &k).is_ok());
+    let inner = m.inner.as_ref().and_then(|i| step_in(st, of, &m.by.actor, i)).map(|x| Box::new(made_by(st, of, x)));
+    InnerAuthor { thing: a, actor: if held { m.by.actor } else { ActorId::PUBLIC }, signed: m.by.keys().to_vec(), inner }
 }
 
 /// The role `side` may read `who` to have on `t`, whom it may act as included.
-pub(crate) fn role_as(st: &State, who: &BTreeMap<Tid, Role>, t: &Tid, side: Side) -> Option<Role> {
+pub(crate) fn role_as(st: &State, who: &BTreeMap<ActorId, Role>, t: &Tid, side: Side) -> Option<Role> {
     let grants = st.perm().grants(t, side);
     let of = who.iter().filter_map(|(a, l)| Some(grants.get(a)?.role.min(*l)));
-    of.chain(grants.get(&Tid::PUBLIC).map(|g| g.role)).max()
+    of.chain(grants.get(&ActorId::PUBLIC).map(|g| g.role)).max()
 }

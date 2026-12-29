@@ -1,8 +1,8 @@
 //! What the node holds of a thing outside its node closure (spec/history.md §12 What a held thing
 //! needs; `Holding`, the one rule a pass end and a release both judge by): its certificates alone (its
 //! record and role parts) while something held needs it, never its content, whether or not it was ever in
-//! the node closure; nothing once nothing does. So an actor's key unit (spec/sync-judgement.md §2) and a
-//! released thing's record and role commits stay only while needed. `needs` says what needs it, `rooted`
+//! the node closure; nothing once nothing does. So a
+//! released thing's record and role commits stay only while needed (an actor's key unit: `crate::actors`). `needs` says what needs it, `rooted`
 //! what is kept for itself; everything else goes whole, as never received, when the pass that brought it
 //! ends or its last need went (`settle`).
 //!
@@ -23,7 +23,7 @@ use crate::engine::maps::JMap;
 use crate::engine::{Core, Engine, State, Tx};
 use crate::error::Result;
 use osis_base::memo::{self, Verdicts};
-use osis_base::Tid;
+use osis_base::{ActorId, Tid};
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -415,8 +415,6 @@ pub(crate) enum Root {
 /// Why `x` needs `t` held (the module doc, `needs`).
 #[derive(Clone, Debug)]
 pub(crate) enum Need {
-    /// `x`'s record names `t` mint admin, or a held grant write on it that could have applied names it as actor.
-    Named,
     /// A pending commit `t` signed, or one awaiting `t`'s record first, writes on `x`.
     Pending(osis_base::CommitId),
     /// `x` is in the node closure and a held commit on `t` has a part missing on it.
@@ -434,7 +432,7 @@ pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
     if super::forget::is_copy(core, t) {
         return Some(Root::Copy);
     }
-    if core.followed.contains(t) || core.link_actors.contains_key(t) {
+    if core.followed.contains(t) {
         return Some(Root::Redeemed);
     }
     if core.ix.awaits.contains_key(&crate::apply::Await::Record(*t)) {
@@ -455,13 +453,12 @@ pub(crate) fn needs(j: &mut Judge<'_, '_>, t: &Tid) -> Result<Vec<(Tid, Need)>> 
     let core = j.st();
     // a pending commit it signed or whose record it awaits first (`pend_by`), on the things it
     // writes on (`pend::Found::on`), as if held
-    let pending = core.ix.pend_by.get(t).into_iter().flatten().flat_map(|c| core.ix.pend_found.get(c).into_iter().flat_map(|f| f.on.iter()).map(move |x| (*x, Need::Pending(*c))));
+    let pending = core.ix.pend_by.get(&osis_commit::RecordId::Thing(*t)).into_iter().flatten().flat_map(|c| core.ix.pend_found.get(c).into_iter().flat_map(|f| f.on.iter()).map(move |x| (*x, Need::Pending(*c))));
     // a held commit on it still waiting for a part (counted missing), by the things the node
     // closure holds those parts are on (spec/history.md §12: one the node fetches again): what
     // arrives there may reference it, and the commit stays whole for it
     let waiting = core.on_thing(t).flat_map(|c| core.ix.commits.get(&c).into_iter().flat_map(move |m| m.missing_parts().filter_map(move |ai| m.view.aspects.get(ai).map(|a| (a.tid, Need::Missing(c)))))).filter(|(x, _)| core.ix.closure.holds(x));
-    let named = core.ix.held.named_on(*t).copied().chain(core.claimed_by(t)).filter(|x| core.names(x).contains(t)).map(|x| (x, Need::Named));
-    let mut out: Vec<(Tid, Need)> = named.chain(pending).chain(waiting).collect();
+    let mut out: Vec<(Tid, Need)> = pending.chain(waiting).collect();
     // a strong from a thing the node closure holds (a weak only points; one kept only
     // as a certificate needs nothing by what its state names)
     let refs = crate::engine::refs::to(j.rows(), t)?;
@@ -542,7 +539,7 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
     }
     osis_base::costs::count("needed: things dropped", gone.len() as u64);
     // an actor's seeds stand on the things it is of: what this node opened of them goes with the last
-    let actors: BTreeSet<Tid> = gone.iter().flat_map(|t| tx.core.actors_of(t)).filter(|f| tx.core.things_of(f).is_subset(&gone)).collect();
+    let actors: BTreeSet<ActorId> = gone.iter().flat_map(|t| tx.core.actors_of(t)).filter(|f| tx.core.things_of(f).is_subset(&gone)).collect();
     // what waits on a thing going whole goes with it, as never received
     for t in &gone {
         crate::apply::unreceive_outside(tx, t)?;

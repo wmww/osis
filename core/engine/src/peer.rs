@@ -209,10 +209,10 @@ impl Peer {
     /// thing needs; a strong to a thing it holds no role on enters nothing). One commit; none
     /// when it keeps each already. Whether it wrote.
     pub fn know(&mut self, who: &[osis_base::Tid]) -> Result<bool> {
-        let n = self.engine.tid();
+        let n = self.engine.root();
         let kept: BTreeSet<osis_base::Tid> = self.engine.references_from(&n)?.into_iter().filter(|r| r.kind == osis_base::RefKind::Strong && r.ak.as_str() == "holds.0").map(|r| r.target).collect();
         let mut m = Mutation::new();
-        for t in who.iter().filter(|t| **t != self.engine.tid() && !kept.contains(*t)) {
+        for t in who.iter().filter(|t| **t != self.engine.root() && !kept.contains(*t)) {
             m.op(n, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(*t)) })?;
         }
         let wrote = !m.is_empty();
@@ -406,8 +406,7 @@ impl Engine {
                 Ok(pt)
             }
         }
-        let Some(dedup) = self.core.dedup(&h.author()) else { return Ok(()) };
-        let key = h.list_secret(&dedup);
+        let key = h.list_secret();
         let mut r = Rec { e: self, seen: Vec::new() };
         let _ = osis_commit::read_list(root, &key, &mut r, osis_commit::MAX_LIST_BYTES);
         out.extend(r.seen);

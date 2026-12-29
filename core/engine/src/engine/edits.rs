@@ -14,7 +14,7 @@
 use super::listing::{CommitPos, Here, listed};
 use super::{AspectView, Core, Tx, View};
 use crate::error::Result;
-use osis_base::{Ak, CommitId, Tid, Ts};
+use osis_base::{ActorId, Ak, CommitId, Tid, Ts};
 use std::collections::BTreeSet;
 
 /// Asked for by every change of `Indexes::versions` and `Indexes::originals` (`maps::Sole`).
@@ -32,7 +32,7 @@ fn signal_parts(v: &View) -> impl Iterator<Item = (usize, &AspectView)> + '_ {
 
 /// The `versions` key of `v`'s claim at `a`, if any: keyed by its author (spec/history.md
 /// §7 Signals: the same author).
-fn claim(v: &View, a: &AspectView) -> Option<(Tid, Ak, CommitId, Tid)> {
+fn claim(v: &View, a: &AspectView) -> Option<(Tid, Ak, CommitId, ActorId)> {
     Some((a.tid, a.ak.clone(), a.replaces?, v.author))
 }
 
@@ -254,7 +254,7 @@ impl super::Engine {
     /// Whether `author` may replace fire `o` on `(tid, ak)` now: it is `author`'s, held, listed and
     /// valid there, and replaces none itself, so a replacement written now is honored here
     /// (spec/history.md §7 Signals).
-    pub fn replaceable(&mut self, tid: &Tid, ak: &Ak, o: &CommitId, author: &Tid) -> Result<bool> {
+    pub fn replaceable(&mut self, tid: &Tid, ak: &Ak, o: &CommitId, author: &ActorId) -> Result<bool> {
         if !durable_signal(ak) || self.core.ix.commits.get(o).is_none_or(|m| m.view.author != *author) {
             return Ok(false);
         }

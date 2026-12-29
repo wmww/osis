@@ -7,7 +7,7 @@ use super::act::Duties;
 use super::{Founds, Opened, Secret};
 use crate::engine::{State, Tx};
 use crate::error::Result;
-use osis_base::{Tid, CommitId, KeyId, Role};
+use osis_base::{ActorId, Tid, CommitId, KeyId, Role};
 use osis_keys::Ring;
 use osis_schema::core_types::{Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,7 +22,7 @@ impl State {
         let opens = |c: &&CommitId| {
             let Some(p) = self.ix.said.get(c) else { return false };
             let found = self.ix.found.get(c);
-            let sealed = p.seals.iter().filter(|b| !found.is_some_and(|f| f.seals.contains_key(b))).any(|b| match b.actor.0 {
+            let sealed = p.seals.iter().filter(|b| !found.is_some_and(|f| f.seals.contains_key(b))).any(|b| match b.actor {
                 a if a.is_public() => true,
                 a => p.keys.sealed_to.get(b).is_some_and(|to| !to.is_empty() && to.iter().all(|k| self.secrets_of(&a).iter().any(|s| s.id() == *k))),
             });
@@ -41,8 +41,8 @@ impl State {
                 Secret::Roles(s, rest) => drop(ring.take_roles(t, &id, s.clone(), *rest)),
             }
         }
-        let sealed: BTreeSet<Tid> = self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c)).flat_map(|p| p.keys.sealed_to.keys()).map(|b| b.actor.0).collect();
-        for f in sealed.into_iter().chain(self.mint_admin(t)).chain(self.is_actor(t).then_some(*t)) {
+        let sealed: BTreeSet<ActorId> = self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c)).flat_map(|p| p.keys.sealed_to.keys()).map(|b| b.actor).collect();
+        for f in sealed.into_iter().chain(self.mint_admin(t)) {
             self.secrets_of(&f).into_iter().for_each(|s| ring.act_as(&f, s));
         }
         if let Some(m) = self.derived_from(t) {
@@ -107,16 +107,9 @@ fn parts(tx: &mut Tx<'_>, id: &CommitId, t: &Tid) -> Result<Option<(Keys, Secret
     Ok(secrets.map(|s| (keys, s)))
 }
 
-/// Opens what `t` hides of its actors, and what that lets be opened: what their successions tell and who made what they wrote; of an
-/// actor `t`, of the things behind it too. `new`: a key of `t` came.
+/// Opens what `t` hides of its actors, and what that lets be opened: what their successions tell and who made what they wrote.
+/// `new`: a key of `t` came.
 fn open_behind(tx: &mut Tx<'_>, t: &Tid, new: bool) -> Result<bool> {
-    if tx.core.is_actor(t) {
-        let mut any = super::seeds::open_told_of(tx, t)?;
-        for a in tx.core.things_of(t) {
-            any |= open_behind(tx, &a, any)?;
-        }
-        return Ok(any);
-    }
     let any = super::seeds::open(tx, t)? || new;
     let mut more = false;
     for f in tx.core.actors_of(t) {

@@ -3,7 +3,7 @@
 use super::maps::{Indexed, Table};
 use super::Engine;
 use crate::error::{Error, Result};
-use osis_base::{Ak, CommitId, Tid};
+use osis_base::{ActorId, Ak, CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a node holds of a thing's secrets (`Engine::secrets_held`).
@@ -25,25 +25,12 @@ pub(crate) fn family(k: &[u8]) -> &[u8] {
 }
 
 impl Engine {
-    /// Tests only: actor `t` as the key units it reaches would bring it to one that holds nothing of it, each
-    /// role commit after those it rests on (`take_shown`): `t`'s, those of whoever signed them or has a role there, and
-    /// so on.
+    /// Tests only: the key unit of `f` as one that holds nothing of it is shown it (`take_shown`).
     #[doc(hidden)]
-    pub fn reached_shown(&mut self, t: &Tid) -> Result<Vec<osis_blob::Certificates>> {
-        let mut roles: Vec<_> = self.commit_ids().into_iter().filter_map(|c| Some((self.header(&c).filter(|h| h.kind.is_role())?, c))).collect();
-        roles.sort_by_key(|(h, _)| h.ts);
-        let (mut of, mut go) = (BTreeSet::new(), vec![*t]);
-        while let Some(x) = go.pop() {
-            if !of.insert(x) {
-                continue;
-            }
-            go.extend(self.core.created(&x).and_then(|r| r.mint_admin()));
-            go.extend(self.core.things_of(&x));
-            go.extend(roles.iter().filter(|(h, _)| h.things().contains(&x)).map(|(h, _)| h.author()));
-            go.extend(self.core.ix.held.actors_of(&x).copied());
-        }
-        let on = roles.into_iter().filter(|(h, _)| h.things().iter().any(|t| of.contains(t)));
-        on.map(|(_, c)| self.shown(&[c].into())).collect()
+    pub fn key_unit_shown(&mut self, f: &ActorId) -> Result<osis_blob::Certificates> {
+        let of = self.core.key_unit(f);
+        let records = of.iter().filter_map(|r| self.read(|tx| crate::actors::record(tx, r)).transpose()).collect::<Result<_>>()?;
+        Ok(osis_blob::Certificates { records, ..Default::default() })
     }
 
     /// Tests only: an exact copy of this engine as it stands, on `clock`, sharing no mutable
@@ -154,7 +141,7 @@ impl Engine {
 
     /// Rotates `t` as a hostile writer would: the new key sealed to those of `sealed` alone.
     #[doc(hidden)]
-    pub fn rotate_sealing_only(&mut self, t: &Tid, sealed: &[osis_base::Tid]) -> Result<()> {
+    pub fn rotate_sealing_only(&mut self, t: &Tid, sealed: &[ActorId]) -> Result<()> {
         let (t, sealed) = (*t, sealed.to_vec());
         self.run(|tx| {
             let mut w = crate::keys::act::KeyWrite::new(&tx.core.st, t, |r| r.retain(|a, _| sealed.contains(a)));
@@ -253,13 +240,13 @@ impl Engine {
 
     /// Grants as thing `author`, by a key held for it (a link's), which no flow does with a grant of its choosing.
     #[doc(hidden)]
-    pub fn grant_as(&mut self, author: Tid, target: Tid, actor: osis_base::Tid, grant: &osis_schema::core_types::Grant) -> Result<crate::flows::Done> {
+    pub fn grant_as(&mut self, author: ActorId, target: Tid, actor: ActorId, grant: &osis_schema::core_types::Grant) -> Result<crate::flows::Done> {
         self.grant_signed_then(Some(author), target, actor, grant, crate::flows::grants::History::All, |_| Ok(()))
     }
 
     /// Revokes the grants of `actors` on `t`, all in one commit.
     #[doc(hidden)]
-    pub fn revoke_all(&mut self, t: &Tid, actors: &[osis_base::Tid]) -> Result<crate::flows::Done> {
+    pub fn revoke_all(&mut self, t: &Tid, actors: &[ActorId]) -> Result<crate::flows::Done> {
         let (first, others) = actors.split_first().ok_or(Error::Misuse("nobody"))?;
         self.revoke_signed_then(None, t, &crate::flows::grants::Lowering { actor: *first, new: None, retain: None }, others, |_| Ok(()))
     }
@@ -267,7 +254,7 @@ impl Engine {
     /// Signs a role commit on `t` as a hostile node would, with the list `list` where it has one: its `roles.0` writes `grants`,
     /// a revoke ending an entry no commit made, and its header says `retains` retain.
     #[doc(hidden)]
-    pub fn sign_role(&mut self, t: &Tid, list: Option<&[CommitId]>, grants: &[(osis_base::Tid, Option<osis_schema::core_types::Grant>)], retains: &[osis_base::Tid]) -> Result<Option<CommitId>> {
+    pub fn sign_role(&mut self, t: &Tid, list: Option<&[CommitId]>, grants: &[(ActorId, Option<osis_schema::core_types::Grant>)], retains: &[ActorId]) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();
         let dot = osis_crdt::Dot::new(osis_crdt::Source::commit(CommitId([9; 32])), 1);
         for (a, g) in grants {
@@ -285,45 +272,40 @@ impl Engine {
 
     /// Signs a role commit on `t` granting `actor` `grant` as `author`, whatever gives it, as a hostile writer.
     #[doc(hidden)]
-    pub fn grant_by(&mut self, t: &Tid, actor: osis_base::Tid, grant: &osis_schema::core_types::Grant, author: Tid) -> Result<Option<CommitId>> {
+    pub fn grant_by(&mut self, t: &Tid, actor: ActorId, grant: &osis_schema::core_types::Grant, author: ActorId) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();
         crate::flows::put_grant(&mut m, *t, actor, grant)?;
         m.author(author);
         self.commit_hostile(m)
     }
 
-    /// Signs a succession of `f` naming `names`, as a hostile writer: a lower one, or a whole one. The commit, whatever this node makes
-    /// of it.
+    /// Signs a succession of `f` naming `names`, as a hostile writer: a lower one, or a whole one. This node takes it for what it is.
     #[doc(hidden)]
-    pub fn succeed_naming(&mut self, f: Tid, names: &[CommitId], lower: bool) -> Result<Vec<u8>> {
-        use osis_schema::core_types::{Gives, SUCCESSION, Succession};
+    pub fn succeed_naming(&mut self, f: ActorId, names: &[osis_base::SuccessionId], lower: bool) -> Result<osis_commit::Record> {
+        use osis_base::Gives;
         let level = if lower { osis_base::Role::Write } else { osis_base::Role::Admin };
-        let by = self.core.acting_keys(&f, level).ok_or(Error::NotActor(f))?;
-        let key = self.run(|tx| Ok(osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::random(&mut *tx.rng)).key().clone()))?;
-        let gives = if lower { Gives::Lower { write: key, read: None } } else { Gives::Whole(osis_base::LevelKeys { admin: key, write: None, read: None }) };
-        let mut m = crate::Mutation::new();
-        m.set(f, &SUCCESSION, &Succession::new(gives, None))?;
-        m.head = Some(osis_commit::RoleHead { basis: names.to_vec(), ..Default::default() });
-        m.author(f);
-        m.signed(by, level);
-        let r = self.commit_hostile(m);
-        // (the first: this node may have written more for that)
-        let ts = |b: &Vec<u8>| osis_commit::CommitBlob::decode(b).ok().map(|b| b.header.ts);
-        std::mem::take(&mut self.core.faults.forged).into_values().min_by_key(ts).ok_or(()).or_else(|()| r.and(Err(Error::Misuse("nothing was signed"))))
+        let by = self.core.acting_keys(&f, level).ok_or(Error::NotActing(f))?;
+        self.run(|tx| {
+            let key = osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::random(&mut *tx.rng)).key().clone();
+            let gives = if lower { Gives::Lower { write: key, read: None } } else { Gives::Whole(osis_base::LevelKeys::one(key)) };
+            let ts = tx.core.next_ts();
+            let (s, _) = osis_commit::SignedSuccession::make(&by, names.iter().copied(), gives, ts, None, &mut *tx.rng)?;
+            Ok(osis_commit::Record::Succession(std::sync::Arc::new(s)))
+        })
     }
 
     /// Names `f`, an actor of `a`, on `x` as if it were one of that one, as a hostile admin of `x` would.
     #[doc(hidden)]
-    pub fn claim_actor(&mut self, a: &Tid, x: &Tid, f: Tid) -> Result<()> {
+    pub fn claim_actor(&mut self, a: &Tid, x: &Tid, f: ActorId) -> Result<()> {
         self.run(|tx| {
-            let opener = tx.core.ix.hidden.iter().filter(|(_, p)| p.thing == *a).find_map(|(_, p)| p.actors.get(&osis_base::Weak(f)).copied()).ok_or(Error::NotActor(f))?;
+            let opener = tx.core.ix.hidden.iter().filter(|(_, p)| p.thing == *a).find_map(|(_, p)| p.actors.get(&f).copied()).ok_or(Error::UnknownActor(f))?;
             crate::keys::act::name_actor(tx, x, f, opener)
         })
     }
 
     /// The actors that `t`'s `actor.0` names, truly or not.
     #[doc(hidden)]
-    pub fn claims(&self, t: &Tid) -> BTreeSet<Tid> {
+    pub fn claims(&self, t: &Tid) -> BTreeSet<ActorId> {
         self.core.actors_claimed(t).collect()
     }
 
@@ -495,7 +477,7 @@ impl Engine {
                     let local = match r {
                         Reason::Drift | Reason::Fault | Reason::Parked | Reason::Outside(_) => true,
                         Reason::MissingKey(_) | Reason::Unauthored(_) => false,
-                        Reason::Basis { .. } | Reason::Ungranted(_) | Reason::MissingChain(_) | Reason::UnknownCreated(_) | Reason::WaitBlobs | Reason::Unexamined => false,
+                        Reason::Basis { .. } | Reason::Ungranted(_) | Reason::MissingGrant(_) | Reason::UnknownCreated(_) | Reason::WaitBlobs | Reason::Unexamined => false,
                     };
                     let carried = j.st().ix.carriers.contains_key(c) || crate::apply::carriers::in_memory_lane(&mut j, c);
                     !(local && carried)
@@ -579,7 +561,7 @@ fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::e
 /// The role timelines' verdicts `Core::perm_digest` shows: per held thing its grants (`None`: no
 /// timeline), then every applied grant write and every held one not applied, and the keyless
 /// grants.
-type PermParts = (Vec<(Tid, BTreeMap<Tid, osis_perm::Values>)>, BTreeSet<osis_perm::WriteId>, BTreeSet<osis_perm::WriteId>);
+type PermParts = (Vec<(Tid, BTreeMap<ActorId, osis_perm::Values>)>, BTreeSet<osis_perm::WriteId>, BTreeSet<osis_perm::WriteId>);
 
 impl super::Core {
     /// `Engine::index_digest`.
@@ -654,7 +636,7 @@ impl super::Core {
         let ix = &self.ix;
         ix.held.all_things().into_iter().map(|t| {
             // sorted: the held set keeps arrival order, which nothing it answers depends on
-            let mut cs: Vec<CommitId> = ix.held.grants_on(&t).map(|x| x.id).chain(ix.held.successions(&t).map(|s| s.it.id)).collect();
+            let mut cs: Vec<CommitId> = ix.held.grants_on(&t).map(|x| x.id).collect();
             cs.sort();
             (t, (cs, ix.held.created(&t).is_some()))
         }).collect()
@@ -681,12 +663,12 @@ impl super::Core {
             let mut p = osis_perm::Perm::default();
             p.resume(self.perm().kept());
             let things = held.all_things();
-            let records: Vec<_> = things.iter().filter_map(|t| Some((*t, Some(held.created(t)?.mint_admin().unwrap_or(*t))))).collect();
-            let actors: Vec<_> = things.iter().filter_map(|t| Some((*t, Some(osis_perm::Keys::of(held.created(t)?.keys()?))))).collect();
+            let records: Vec<_> = things.iter().filter_map(|t| Some((*t, Some(held.created(t)?.admin)))).collect();
+            let actors: Vec<_> = self.ix.actors.iter().map(|(f, r)| (*f, Some(osis_perm::Keys::of(&r.keys)))).collect();
             let commits: Vec<_> = self.ix.commits.keys().filter_map(|c| crate::apply::validity::reading(self, c)).collect();
-            let successions: Vec<_> = self.ix.commits.keys().filter_map(|c| self.succession(c)).collect();
+            let successions: Vec<_> = self.ix.successions.keys().filter_map(|s| self.succession(s)).collect();
             let carriers = self.ix.commits.keys().map(|c| (*c, self.carriers(c))).collect();
-            p.sync(&osis_perm::Moves { records: &records, actors: &actors, gone: &[], commits: &commits, successions: &successions }, &carriers);
+            p.sync(&osis_perm::Moves { records: &records, actors: &actors, gone: &[], commits: &commits, gone_successions: &[], successions: &successions }, &carriers);
             p
         });
         let perm: &osis_perm::Perm = full.as_ref().unwrap_or_else(|| self.perm());

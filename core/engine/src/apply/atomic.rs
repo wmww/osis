@@ -508,7 +508,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let view = Arc::new(crate::engine::View::of(&h));
     let read = super::PartsRead::of(&h, &parts.whole);
     if h.kind.is_role() {
-        validity::hold_role_commit(tx.core, &view, h.purge.len(), &id, received, read.perm());
+        validity::hold_role_commit(tx.core, &view, h.purge.len(), &id, read.perm());
         tx.core.update_perm();
         held_changed = true;
     }
@@ -625,7 +625,7 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
 /// told (spec/commits.md §4, `retention::goes_invalid`). O(`judged`), a held part read only for a
 /// commit holding no valid one.
 fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
-    let me = tx.core.tid();
+    let me = tx.core.me();
     for id in judged {
         let Some(m) = tx.core.ix.commits.get(id).cloned() else { continue };
         let n = m.view.aspects.len();

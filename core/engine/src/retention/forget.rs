@@ -66,7 +66,7 @@ enum Fate {
 /// notes/node-closure.md The node's role): the one role the lost-access drop judges by, so what
 /// it keeps is what that role reads.
 pub(crate) fn reads_still(core: &State, t: &Tid) -> bool {
-    core.created(t).is_some() && (*t == core.tid() || core.role_here(t) >= Some(osis_base::Role::Read))
+    core.created(t).is_some() && (*t == core.root() || core.role_here(t) >= Some(osis_base::Role::Read))
 }
 
 /// `t` when the secrets of `lost` are dropped: forgotten when they are its own and the node no longer

@@ -9,6 +9,7 @@ use super::Reason;
 use crate::engine::judge::Judge;
 use crate::engine::{Hold, Tx};
 use osis_base::memo::Verdicts;
+use osis_commit::RecordId;
 use osis_base::{CommitId, CreationRecord, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -75,7 +76,7 @@ pub struct Found {
     pub on: Vec<Tid>,
     /// The things it needs held while it pends (`retention::needed`): its author, as a held commit's, and the actor or thing whose
     /// record or keys it awaits first.
-    pub needs: BTreeSet<Tid>,
+    pub needs: BTreeSet<RecordId>,
 }
 
 /// The pend verdict of `id` (the module doc).
@@ -84,10 +85,10 @@ pub(crate) fn judge(j: &mut Judge<'_, '_>, id: &CommitId) -> Stands {
 }
 
 /// The things a copy's header writes on, and its author.
-type Names = (Vec<Tid>, BTreeSet<Tid>);
+type Names = (Vec<Tid>, BTreeSet<RecordId>);
 
 fn names(h: &osis_commit::Header) -> Names {
-    (h.aspects.iter().map(|a| a.tid).collect(), BTreeSet::from([h.author()]))
+    (h.aspects.iter().map(|a| a.tid).collect(), BTreeSet::from([RecordId::Actor(h.author())]))
 }
 
 /// `judge`, with what the copy's header names.
@@ -108,11 +109,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     let meta = j.commit(id).cloned();
     let mut h = meta.as_ref().map(|m| (*m.header).clone()).unwrap_or_else(|| copy.header.clone());
     if !j.resolve(&mut h) {
-        let r = match j.created(&h.author()) {
-            None => Reason::UnknownCreated(h.author()),
-            Some(_) => Reason::WaitBlobs,
-        };
-        return (Stands::Waits { expired: false, head: vec![r], parts: Vec::new() }, names(&h));
+        return (Stands::Waits { expired: false, head: vec![Reason::WaitBlobs], parts: Vec::new() }, names(&h));
     }
     let on = names(&h);
     if copy.parts.iter().any(|p| h.ends(p.ai).is_some_and(|t| j.reached(t))) {
@@ -120,13 +117,9 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     }
     copy.header = h.clone();
     let carried = super::carried_records(&h, &copy, id);
-    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author()]).filter_map(|t| j.created(&t).map(|r| (t, r))).collect();
+    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).filter_map(|t| j.created(&t).map(|r| (t, r))).collect();
     let record = |t: &Tid| held.get(t).cloned().or_else(|| carried.get(t).cloned());
-    let mut head = Vec::new();
-    match super::header_wait(&h, &record) {
-        Err(r) => head.push(r),
-        Ok(author) => head.extend(j.key_wait(&h, &author)),
-    }
+    let mut head: Vec<Reason> = j.key_wait(&h).into_iter().collect();
     if j.drifts(h.ts) {
         head.push(Reason::Drift);
     }
@@ -167,7 +160,7 @@ impl Stands {
         }));
         let mut out: Vec<Await> = reasons
             .filter_map(|r| match r {
-                Reason::MissingChain(t) | Reason::UnknownCreated(t) if !held(t) => Some(Await::Record(*t)),
+                Reason::UnknownCreated(t) if !held(t) => Some(Await::Record(*t)),
                 Reason::Outside(t) => Some(Await::Enters(*t)),
                 _ => None,
             })
@@ -186,7 +179,7 @@ impl Stands {
                 _ => None,
             }))
             .filter_map(|r| match r {
-                Reason::MissingChain(t) | Reason::UnknownCreated(t) => Some(*t),
+                Reason::UnknownCreated(t) => Some(*t),
                 _ => None,
             })
             .collect()
@@ -219,7 +212,7 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
         Some(r) => {
             let fault = *r == Reason::Fault;
             let awaited = match r {
-                Reason::MissingChain(t) | Reason::UnknownCreated(t) => Some(*t),
+                Reason::UnknownCreated(t) => Some(RecordId::Thing(*t)),
                 _ => None,
             };
             let (mut stands, (on, mut needs)) = osis_base::memo::unrecorded(|| judged(&mut Judge::of(tx), id));

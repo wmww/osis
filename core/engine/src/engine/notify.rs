@@ -24,7 +24,7 @@ impl Engine {
         }
         self.core.events.settle();
         let (now, wall) = (self.clock.mono(), self.clock.now_wall_ms());
-        let node = self.tid();
+        let node = self.root();
         // a time noted on the monotonic clock, as wall time now reads it
         let at = |m: Mono| Time(wall.0.saturating_sub(now.0.saturating_sub(m.0)));
         for (k, r) in self.core.events.notices.due(now, closing) {
@@ -39,7 +39,7 @@ impl Engine {
                 m.set(node, &NOTIFICATION, &n)?;
                 // an edit of a fire still listed here; else (out of history, purged) a fire anew
                 if let Some(o) = r.id
-                    && self.replaceable(&node, &NOTIFICATION.name(), &o, &node)?
+                    && self.replaceable(&node, &NOTIFICATION.name(), &o, &self.core.me())?
                 {
                     m.replaces(node, &NOTIFICATION, o)?;
                     edits = Some(o);

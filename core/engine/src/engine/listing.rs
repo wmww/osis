@@ -12,7 +12,7 @@ use super::judge::Judge;
 use super::{Core, Engine, State, Tx};
 use osis_base::memo::Verdicts;
 use crate::error::Result;
-use osis_base::{Ak, CommitId, Tid, Ts, Value, Time};
+use osis_base::{ActorId, Ak, CommitId, Tid, Ts, Value, Time};
 use osis_commit::{Header, Kind};
 use crate::events::{CommitChange, Event};
 use std::collections::{BTreeMap, BTreeSet};
@@ -82,7 +82,7 @@ pub struct CommitRow {
     pub kind: Kind,
     /// The commit it reverts (a content commit's `undoes`).
     pub undoes: Option<CommitId>,
-    pub node: Tid,
+    pub author: ActorId,
     pub ts: Ts,
     pub received: Time,
     pub parts: Vec<PartRow>,
@@ -477,7 +477,7 @@ impl Engine {
             }
             Ok(parts)
         })?;
-        Ok(Some(CommitRow { id: c, kind, undoes: undoes(&header), node, ts, received, parts }))
+        Ok(Some(CommitRow { id: c, kind, undoes: undoes(&header), author: node, ts, received, parts }))
     }
 
     /// Up to `n` places a listing walks on `aspects` past `from` in its direction, each once, in

@@ -309,11 +309,11 @@ type store_report = enum {
 /// What happened, with what it names.
 type notification_kind = enum {
     /// A fork open here (spec/validity.md §5.2), one for each taking in it: `author` took from `actor` on
-    /// `thing`, in `commit`.
+    /// `thing`, in `commit`; with no `actor`, by the date of a succession of its own, `commit`.
     fork 0 (struct {
         thing 0: weak,
         author 1: actor,
-        actor 2: actor,
+        actor 2: option<actor>,
         commit 3: blob,
     }),
     /// This node can read nothing new of `thing` until a writer gives it the keys; `by`: whose

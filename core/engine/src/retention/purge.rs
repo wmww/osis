@@ -10,7 +10,7 @@ use crate::engine::records::{self, Rd};
 use crate::engine::judge::Judge;
 use crate::engine::{Core, State, Engine, Tx};
 use crate::error::{Error, Result};
-use osis_base::{Tid, Ak, CommitId, Role, Ts};
+use osis_base::{ActorId, Tid, Ak, CommitId, Role, Ts};
 use osis_commit::{AspectEntry, Header, PurgeItem};
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,7 +67,7 @@ fn names(p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
 /// held body `(tid, ak)` of `c` (`may_purge` for a snapshot not written yet): by `who`'s
 /// role on the current grants (`State::role_now`), the write's own check keeping the last word. A purge-on-replace
 /// cover asks it (`replace::judge`).
-pub(super) fn may_purge_if_written(st: &State, who: &Tid, level: Role, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+pub(super) fn may_purge_if_written(st: &State, who: &ActorId, level: Role, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(m) = st.ix.commits.get(c) else { return false };
     let Some(a) = m.aspect(tid, ak).and_then(|ai| m.header.aspects.get(ai)) else { return false };
     Grade::of_role(st.role_now(who, &a.tid).map(|r| r.min(level))).gives(&super::snapshot::header_fact(m.view.author, a), who)
@@ -87,12 +87,12 @@ fn facts_named(core: &Core, items: &[PurgeItem]) -> Vec<osis_crdt::Fact> {
 }
 
 /// Whether `who`, writing where `items` are, may purge all they name: as its author or as any writer.
-pub(crate) fn by_writing(core: &Core, items: &[PurgeItem], who: &Tid) -> bool {
+pub(crate) fn by_writing(core: &Core, items: &[PurgeItem], who: &ActorId) -> bool {
     facts_named(core, items).iter().all(|f| Grade::of(false, true).gives(f, who))
 }
 
 /// The authors of what `items` name who may purge it as that.
-pub(crate) fn authors(core: &Core, items: &[PurgeItem]) -> BTreeSet<Tid> {
+pub(crate) fn authors(core: &Core, items: &[PurgeItem]) -> BTreeSet<ActorId> {
     facts_named(core, items).into_iter().filter_map(|f| f.author).collect()
 }
 
@@ -145,7 +145,7 @@ impl Grade {
     }
 
     /// Whether it lets `who` purge a delta judged by `f`.
-    fn gives(self, f: &osis_crdt::Fact, who: &Tid) -> bool {
+    fn gives(self, f: &osis_crdt::Fact, who: &ActorId) -> bool {
         self.0 & Grade::ADMIN != 0 || self.0 & Grade::WRITE != 0 && (f.by.writer() || f.author == Some(*who))
     }
 }
@@ -363,7 +363,7 @@ pub(crate) fn purged_by(j: &mut Judge<'_, '_>, ch: &Header, c: &CommitId, ai: us
 }
 
 /// The held purge requests by `actor` with an item on one of `things`: what a lowering of its grant there lists beside its content.
-pub(crate) fn requests_resting_on(core: &Core, actor: &Tid, things: &BTreeSet<Tid>) -> Vec<CommitId> {
+pub(crate) fn requests_resting_on(core: &Core, actor: &ActorId, things: &BTreeSet<Tid>) -> Vec<CommitId> {
     let by = core.ix.commits.iter().filter(|(_, m)| m.view.purges && m.view.author == *actor);
     by.filter(|(_, m)| m.header.purge.iter().any(|i| things.contains(i.tid()))).map(|x| *x.0).collect()
 }

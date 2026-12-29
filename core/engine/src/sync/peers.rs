@@ -10,8 +10,10 @@ use crate::Engine;
 use crate::closure::Class;
 use crate::engine::State;
 use crate::error::Result;
-use crate::sync::{Holding, Unit, UnitKind};
-use osis_base::{ActorKey, ActorKeyId, CommitId, Role, SignedBy, Tid, Ts};
+use crate::sync::{Holding, Unit};
+use crate::flows::followed::For;
+use osis_commit::RecordId;
+use osis_base::{SuccessionId, ActorId, ActorKey, ActorKeyId, CommitId, Role, SignedBy, Tid, Ts};
 use osis_blob::{Certificates, Stamp};
 use osis_crypto::ActingKeys;
 use osis_perm::{Keys, Side};
@@ -25,15 +27,15 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum By {
     /// In this node's own reading.
-    Tid(Tid),
+    Now(ActorId),
     /// On some side of the forks held (spec/validity.md §5.3): by what a thing kept in a blind store is served.
-    May(Tid),
+    May(ActorId),
 }
 
 impl By {
-    pub fn actor(&self) -> &Tid {
+    pub fn actor(&self) -> &ActorId {
         match self {
-            By::Tid(a) | By::May(a) => a,
+            By::Now(a) | By::May(a) => a,
         }
     }
 }
@@ -64,12 +66,12 @@ impl State {
     /// The two sides of a connection on which `own` and `peer` were shown (spec/sync-opens.md §3 Sides): each starts as its
     /// actor, and where both have a grant of read or above on one thing, that thing's own actors join both, each at the
     /// side's role there. The least such.
-    fn sides(&self, own: &Tid, peer: &Tid) -> [BTreeMap<Tid, Role>; 2] {
+    fn sides(&self, own: &ActorId, peer: &ActorId) -> [BTreeMap<ActorId, Role>; 2] {
         let mut out = [own, peer].map(|a| BTreeMap::from([(*a, Role::Admin)]));
         let mut go: Vec<Tid> = self.ix.held.named_on(*own).copied().collect();
         while let Some(t) = go.pop() {
             let grants = self.grants_now(&t);
-            let role = |side: &BTreeMap<Tid, Role>| side.iter().filter_map(|(a, l)| Some(grants.get(a)?.role.min(*l))).max().filter(|r| *r >= Role::Read);
+            let role = |side: &BTreeMap<ActorId, Role>| side.iter().filter_map(|(a, l)| Some(grants.get(a)?.role.min(*l))).max().filter(|r| *r >= Role::Read);
             let [Some(own), Some(peer)] = out.each_ref().map(role) else { continue };
             for f in self.actors_of(&t) {
                 let mut rose = false;
@@ -88,28 +90,28 @@ impl State {
     }
 
     /// A side's actors, and the public, as they are read against `served_now`.
-    fn as_roles(&self, side: &BTreeMap<Tid, Role>) -> Roles {
+    fn as_roles(&self, side: &BTreeMap<ActorId, Role>) -> Roles {
         let may = self.perm().unsettled().is_some();
-        let all = side.iter().map(|(a, r)| (*a, *r)).chain([(Tid::PUBLIC, Role::Admin)]);
-        all.flat_map(|(a, r)| [Some((By::Tid(a), r)), may.then_some((By::May(a), r))]).flatten().collect()
+        let all = side.iter().map(|(a, r)| (*a, *r)).chain([(ActorId::PUBLIC, Role::Admin)]);
+        all.flat_map(|(a, r)| [Some((By::Now(a), r)), may.then_some((By::May(a), r))]).flatten().collect()
     }
 
     /// Each actor `t`'s grants give a role, with it; of what is read as what may be on some side, each that has one there.
     fn served_now(&self, t: &Tid) -> Roles {
         match self.read_as(t) {
             Side::May => self.roles_may(t).into_iter().map(|(a, r)| (By::May(a), r)).collect(),
-            _ => self.grants_now(t).into_iter().map(|(a, g)| (By::Tid(a), g.role)).collect(),
+            _ => self.grants_now(t).into_iter().map(|(a, g)| (By::Now(a), g.role)).collect(),
         }
     }
 
     /// The held writes on `t` that grant `a` a role, whether or not they apply.
-    fn gave<'a>(&'a self, t: &'a Tid, a: &'a Tid) -> impl Iterator<Item = osis_perm::WriteId> + 'a {
+    fn gave<'a>(&'a self, t: &'a Tid, a: &'a ActorId) -> impl Iterator<Item = osis_perm::WriteId> + 'a {
         self.ix.held.grants_on(t).flat_map(move |c| c.ops.iter().filter(|(_, o)| o.actor == *a && o.value.is_some()).map(|(i, _)| osis_perm::WriteId(c.id, *i)))
     }
 
     /// The writes on `t` by which the grant of `a` ended: the revoke that applies, what struck a write that gave it, and
     /// each self-revoke since it was last given: by one, a party of a fork gives way, whatever else took its grant.
-    fn ends_of(&self, t: &Tid, a: &Tid) -> BTreeSet<CommitId> {
+    fn ends_of(&self, t: &Tid, a: &ActorId) -> BTreeSet<CommitId> {
         let perm = self.perm().on(t);
         let last = perm.last(a, t, None).filter(|(_, g)| g.is_none_or(|g| g.role < Role::Read)).map(|x| x.0.0);
         let struck = self.gave(t, a).filter(|w| perm.applies(w) == Some(false)).filter_map(|w| perm.cut_by(&w));
@@ -118,7 +120,7 @@ impl State {
 
     /// The writes on `t` by which writes held here against the grant of `a` do not apply. One who holds only the write
     /// against it, on the other side of a fork, gives it its role again by these alone.
-    fn defends(&self, t: &Tid, a: &Tid) -> BTreeSet<CommitId> {
+    fn defends(&self, t: &Tid, a: &ActorId) -> BTreeSet<CommitId> {
         let perm = self.perm().on(t);
         let now = self.grant_held(t, a).map(|g| g.role);
         let mut out = BTreeSet::new();
@@ -147,20 +149,23 @@ impl State {
     }
 
     /// What signs as `own` for another node to serve it: its read keys, every current set held.
-    fn shows_now(&self, own: &Tid) -> Option<ActingKeys> {
+    fn shows_now(&self, own: &ActorId) -> Option<ActingKeys> {
         self.node_actors().contains_key(own).then(|| self.acting_keys(own, Role::Read)).flatten()
     }
 
     /// `Engine::wanted_for`.
-    fn wanted_for(&self, t: &Tid) -> BTreeSet<Tid> {
+    fn wanted_for(&self, t: &Tid) -> BTreeSet<ActorId> {
         // (whom it writes a thing as may turn while a locator is redeemed)
-        let by = |x: Tid| if self.link_actors.contains_key(&x) { Some(x) } else { self.writer(&[(x, Role::Write)], None) };
+        let by = |x| match x {
+            For::Link(l) => Some(l),
+            For::Locator(t) => self.writer(&[(t, Role::Write)], None),
+        };
         let redeemed = self.followed.redeemed_for(t).into_iter().filter_map(by);
         self.ix.closure.named_by(t).flat_map(|x| self.grants_now(x).into_keys()).chain(redeemed).collect()
     }
 
     /// Whom this node shows `peer`.
-    fn meets_as_now(&self, peer: &Tid) -> BTreeSet<Tid> {
+    fn meets_as_now(&self, peer: &ActorId) -> BTreeSet<ActorId> {
         let own = self.node_actors();
         if own.contains_key(peer) {
             return BTreeSet::new();
@@ -168,29 +173,29 @@ impl State {
         let on = self.ix.held.named_on(*peer).filter_map(|t| Some((t, self.span(t, peer)?)));
         // as one on it, or, where the public's grant alone gives it to this node, as whom it wants it
         let of = |(t, theirs): (&Tid, (Ts, Ts))| {
-            let named: Vec<Tid> = own.keys().filter(|a| match self.span(t, a) {
+            let named: Vec<ActorId> = own.keys().filter(|a| match self.span(t, a) {
                 Some(x) => x.0 < theirs.1 && theirs.0 < x.1,
                 // a grant to it counts for nothing here, as a join that another came before: one who has a role may know better
                 None => theirs.1 == Ts::MAX && self.gave(t, a).next().is_some(),
             }).copied().collect();
-            let public = theirs.1 == Ts::MAX && named.is_empty() && self.read_role(t, &Tid::PUBLIC).is_some();
+            let public = theirs.1 == Ts::MAX && named.is_empty() && self.read_role(t, &ActorId::PUBLIC).is_some();
             named.into_iter().chain(public.then(|| self.wanted_for(t)).into_iter().flatten().filter(|a| own.contains_key(a)))
         };
-        let may: BTreeSet<Tid> = on.flat_map(|x| of(x).collect::<Vec<_>>()).collect();
-        let joins: BTreeMap<Tid, BTreeSet<Tid>> = may.iter().filter(|a| self.shows_now(a).is_some()).map(|a| (*a, self.sides(a, peer).into_iter().next().into_iter().flat_map(|s| s.into_keys()).collect())).collect();
+        let may: BTreeSet<ActorId> = on.flat_map(|x| of(x).collect::<Vec<_>>()).collect();
+        let joins: BTreeMap<ActorId, BTreeSet<ActorId>> = may.iter().filter(|a| self.shows_now(a).is_some()).map(|a| (*a, self.sides(a, peer).into_iter().next().into_iter().flat_map(|s| s.into_keys()).collect())).collect();
         // of several that join each other's side, the least
-        let within = |a: &Tid| joins.iter().any(|(b, s)| b != a && s.contains(a) && !(a < b && joins.get(a).is_some_and(|s| s.contains(b))));
+        let within = |a: &ActorId| joins.iter().any(|(b, s)| b != a && s.contains(a) && !(a < b && joins.get(a).is_some_and(|s| s.contains(b))));
         joins.keys().filter(|a| !within(a)).copied().collect()
     }
 
     /// From the first write that gave `a` a role on `t` to the last by which it had none, or without end; none where it
     /// never had one.
-    fn span(&self, t: &Tid, a: &Tid) -> Option<(Ts, Ts)> {
+    fn span(&self, t: &Tid, a: &ActorId) -> Option<(Ts, Ts)> {
         let perm = self.perm().on(t);
         let ts = |c: &CommitId| self.ix.commits.get(c).map(|m| m.header.ts);
         let from = self.gave(t, a).filter(|w| perm.applies(w) == Some(true) || perm.cut_by(w).is_some()).filter_map(|w| ts(&w.0)).min();
         // a thing's record gives its first admin a role by no write
-        let minted = self.created(t).is_some_and(|r| r.origin == osis_base::Origin::MintedWith(*a)).then_some(Ts::ZERO);
+        let minted = (self.mint_admin(t) == Some(*a)).then_some(Ts::ZERO);
         match self.read_role(t, a) {
             Some(_) => Some((minted.or(from).unwrap_or(Ts::ZERO), Ts::MAX)),
             None => Some((minted.or(from)?, self.ends_of(t, a).iter().filter_map(ts).max()?)),
@@ -198,7 +203,7 @@ impl State {
     }
 
     /// The role `t`'s grants give `a` for others here (`read_as`).
-    fn read_role(&self, t: &Tid, a: &Tid) -> Option<Role> {
+    fn read_role(&self, t: &Tid, a: &ActorId) -> Option<Role> {
         self.perm().grant(a, t, self.read_as(t)).map(|g| g.role)
     }
 
@@ -210,7 +215,7 @@ impl State {
         }
         let own = self.node_actors();
         self.grants_now(t).into_iter().filter(|(_, g)| g.role >= least).any(|(a, _)| {
-            a != self.tid() && (!own.contains_key(&a) || self.link_actors.contains_key(&a) || self.things_of(&a).iter().any(|x| self.others_may(x, Role::Read, seen)))
+            a != self.me() && (!own.contains_key(&a) || self.link_actors.contains_key(&a) || self.things_of(&a).iter().any(|x| self.others_may(x, Role::Read, seen)))
         })
     }
 }
@@ -220,7 +225,7 @@ impl Engine {
 
     /// The names this node is found by (spec/sync-opens.md §2 Node name), each with its actor: its node root, each actor it
     /// can show, and that of each link it redeems.
-    pub fn names(&self) -> Vec<(Tid, [u8; 32])> {
+    pub fn names(&self) -> Vec<(ActorId, [u8; 32])> {
         self.judged(|st| st.node_actors().keys().filter(|a| st.shows_now(a).is_some()).map(|a| (*a, st.name_as(a))).collect())
     }
 
@@ -231,7 +236,7 @@ impl Engine {
 
     /// What proves its actor `own` to another node (spec/sync-opens.md §2 Proof): its read keys, those of every current set
     /// held. None where one is lacking.
-    pub fn shows(&self, own: &Tid) -> Option<ActingKeys> {
+    pub fn shows(&self, own: &ActorId) -> Option<ActingKeys> {
         self.judged(|st| st.shows_now(own))
     }
 
@@ -240,13 +245,13 @@ impl Engine {
     /// join the side of another.
     ///
     /// Invariant: one whose role ended is shown none granted later: whom it may see, it saw then.
-    pub fn meets_as(&self, peer: &Tid) -> BTreeSet<Tid> {
+    pub fn meets_as(&self, peer: &ActorId) -> BTreeSet<ActorId> {
         self.judged(|st| st.meets_as_now(peer))
     }
 
     /// The sides of a connection on which this node showed `own` and the peer `peer` (spec/sync-opens.md §3 Sides), this
     /// node's first: read against `served`.
-    pub fn common(&self, own: &Tid, peer: &Tid) -> Arc<(Roles, Roles)> {
+    pub fn common(&self, own: &ActorId, peer: &ActorId) -> Arc<(Roles, Roles)> {
         self.judged(|st| self.core.facade.common.get(&(*own, *peer), || {
             let [a, b] = st.sides(own, peer);
             Arc::new((st.as_roles(&a), st.as_roles(&b)))
@@ -255,7 +260,7 @@ impl Engine {
 
     /// Whom this node wants `t` as (spec/sync-opens.md §4 Of a side): the actors with a role on a thing it reads that names
     /// `t` by a strong, and whom it redeems `t` as.
-    pub fn wanted_for(&self, t: &Tid) -> BTreeSet<Tid> {
+    pub fn wanted_for(&self, t: &Tid) -> BTreeSet<ActorId> {
         self.judged(|st| st.wanted_for(t))
     }
 
@@ -263,7 +268,7 @@ impl Engine {
 
     /// The public halves of the keys `by` names, in its order: any its actor has or had. None while one is not known here.
     pub fn keys_named(&self, by: &SignedBy) -> Option<Vec<ActorKey>> {
-        self.judged(|st| by.keys().iter().map(|k| st.ix.held.key_of(&by.actor, k).cloned()).collect())
+        self.judged(|st| by.keys().iter().map(|k| st.key_of(&by.actor, k).cloned()).collect())
     }
 
     /// Whether what `by` signs now stands at `level` (spec/sync-opens.md §2 Proof): its keys pass every current set of its
@@ -274,7 +279,7 @@ impl Engine {
 
     /// The successions that stand between the keys of `by` and the current ones (spec/sync-opens.md §2 Proof).
     pub fn replaced_by(&self, by: &SignedBy) -> BTreeSet<CommitId> {
-        self.judged(|st| st.perm().keys(&by.actor).actors().against(&by.actor, by.keys(), Role::Read, u64::MAX).into_keys().collect())
+        self.judged(|st| st.perm().keys(&by.actor).actors().against(&by.actor, by.keys(), Role::Read, u64::MAX).into_keys().map(CommitId::from).collect())
     }
 
     /// The actors `t` is served to, each with its role: read against a side of `common`.
@@ -289,7 +294,7 @@ impl Engine {
     pub fn roles_ended(&self, t: &Tid, side: &Roles) -> BTreeSet<CommitId> {
         self.judged(|st| match role_in(side, &st.served_now(t)) >= Some(Role::Read) {
             true => BTreeSet::new(),
-            false => side.keys().filter_map(|a| if let By::Tid(a) = a { Some(st.ends_of(t, a)) } else { None }).flatten().collect(),
+            false => side.keys().filter_map(|a| if let By::Now(a) = a { Some(st.ends_of(t, a)) } else { None }).flatten().collect(),
         })
     }
 
@@ -298,7 +303,7 @@ impl Engine {
     pub fn own_role_ended(&self, t: &Tid) -> BTreeSet<CommitId> {
         self.judged(|st| match st.role_here(t) >= Some(Role::Read) {
             true => BTreeSet::new(),
-            false => st.node_actors().keys().chain([&Tid::PUBLIC]).flat_map(|a| st.ends_of(t, a)).collect(),
+            false => st.node_actors().keys().chain([&ActorId::PUBLIC]).flat_map(|a| st.ends_of(t, a)).collect(),
         })
     }
 
@@ -314,12 +319,12 @@ impl Engine {
         })
     }
 
-    /// Held role commits `seeds` of a thing as another is shown them: each after the role commits it names, as copies
-    /// without seals, with what they link, and the thing's record.
+    /// Held role commits and successions `seeds` as another is shown them: each commit after those it names, as a copy without
+    /// seals, with what it links; the records of its thing and author, with the successions of these; and what those of `seeds` tell.
     ///
     /// Invariant: nothing stamped after the last of `seeds`: a commit names none stamped after it.
     pub fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Result<Certificates> {
-        let (mut order, mut seen, mut things) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut order, mut seen, mut things, mut actors) = (Vec::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let mut go: Vec<(CommitId, bool)> = seeds.iter().map(|c| (*c, false)).collect();
         while let Some((c, named)) = go.pop() {
             if named {
@@ -334,6 +339,7 @@ impl Engine {
             let Some(blob) = self.read(|tx| tx.get_commit(&c))? else { continue };
             let Some(h) = self.header(&c) else { continue };
             things.extend(h.things());
+            actors.insert(h.author());
             let mut blob = (*blob).clone();
             blob.parts.retain(|p| h.aspects.get(p.ai).is_some_and(|a| a.ak.as_str() != "secrets.0"));
             let Ok(v) = osis_base::cbor::decode(&blob.encode(), &osis_base::Limits::new(32, osis_base::format::MAX_MESSAGE)) else { continue };
@@ -342,7 +348,12 @@ impl Engine {
             }
             out.commits.push(v);
         }
-        out.records = things.iter().filter_map(|t| self.core.created(t).cloned()).collect();
+        let told: BTreeSet<SuccessionId> = seeds.iter().map(|c| SuccessionId(c.0)).filter(|s| self.core.ix.successions.contains_key(s)).collect();
+        actors.extend(told.iter().filter_map(|s| self.core.ix.successions.get(s)).map(|h| h.signed.actor()));
+        let units: Vec<RecordId> = self.judged(|st| actors.iter().flat_map(|f| st.key_unit(f)).filter(|r| !matches!(r, RecordId::Told(s) if !told.contains(s))).collect());
+        for r in things.into_iter().map(RecordId::Thing).chain(units) {
+            out.records.extend(self.read(|tx| crate::actors::record(tx, &r))?);
+        }
         Ok(out)
     }
 
@@ -361,7 +372,7 @@ impl Engine {
     }
 
     /// Takes the role commits and records a peer showed, each as it would be from any unit: what is bad or cannot
-    /// be judged gives nothing. Which commits these are.
+    /// be judged gives nothing. Which commits and successions these are.
     pub fn take_shown(&mut self, shown: &Certificates) -> Result<BTreeSet<CommitId>> {
         // each grant comes ahead of what rests on it: judged once all are in
         let pass = self.open_pass();
@@ -376,9 +387,12 @@ impl Engine {
             Err(e) if e.is_store() => Err(e),
             _ => Ok(()),
         };
-        let new: Vec<_> = shown.records.iter().filter(|r| self.core.created(&r.tid()).is_none()).cloned().collect();
-        if !new.is_empty() {
-            take(self.learn_records(new).map(drop))?;
+        for r in &shown.records {
+            if let RecordId::Succession(s) = r.id() {
+                out.insert(s.into());
+            }
+            // each after those it is judged by
+            take(self.learn_records(vec![r.clone()]).map(drop))?;
         }
         for (n, v) in shown.commits.iter().enumerate() {
             let bytes = osis_base::cbor::encode(v);
@@ -411,7 +425,7 @@ impl Engine {
     /// given.
     pub fn signs_on(&self, t: &Tid, among: Option<&Roles>) -> Option<ActingKeys> {
         self.judged(|st| {
-            let among: Option<BTreeMap<Tid, Role>> = among.map(|m| m.iter().filter(|x| matches!(x.0, By::Tid(_))).map(|(a, r)| (*a.actor(), *r)).collect());
+            let among: Option<BTreeMap<ActorId, Role>> = among.map(|m| m.iter().filter(|x| matches!(x.0, By::Now(_))).map(|(a, r)| (*a.actor(), *r)).collect());
             let by = (st.node_role(t) >= Some(Role::Write)).then(|| st.writer(&[(*t, Role::Write)], among.as_ref())).flatten()?;
             st.acting_keys(&by, Role::Write)
         })
@@ -440,7 +454,7 @@ impl Engine {
 
     /// Whether `stamp` of an entry of `u` verifies and is one a store of `u` would take.
     pub fn stamp_taken(&self, u: &Unit, blob: &osis_base::BlobId, wrap: &super::Wrap, stamp: &Stamp) -> bool {
-        self.may_stamp(&u.tid, &stamp.by) && self.keys_named(&stamp.by).is_some_and(|k| stamp.verify(&k, &u.name(), blob, wrap).is_ok())
+        u.tid().is_some_and(|t| self.may_stamp(&t, &stamp.by)) && self.keys_named(&stamp.by).is_some_and(|k| stamp.verify(&k, &u.name(), blob, wrap).is_ok())
     }
 
     // ---- who else holds what ----
@@ -452,15 +466,17 @@ impl Engine {
 
     /// Whether some other node may hold `u` (spec/sync-status.md §3).
     pub fn others_may_hold(&mut self, u: &Unit) -> Result<bool> {
-        Ok(match self.sync_held(u)? {
-            None => false,
-            Some(Holding::Kept) => true,
+        let held = self.sync_held(u)?;
+        Ok(match (held, u) {
+            (None, _) => false,
+            (Some(Holding::Kept), _) => true,
             // an actor of this node's alone: whoever has a role on a thing that names it, or on the one behind it
-            Some(_) if u.kind == UnitKind::Keys => self.judged(|st| {
+            (_, Unit::Keys(f)) => self.judged(|st| {
                 let mut seen = BTreeSet::new();
-                !st.node_actors().contains_key(&u.tid) || st.ix.held.named_on(u.tid).chain(st.things_of(&u.tid).iter()).any(|t| st.others_may(t, Role::Sync, &mut seen))
+                !st.node_actors().contains_key(f) || st.ix.held.named_on(*f).chain(st.things_of(f).iter()).any(|t| st.others_may(t, Role::Sync, &mut seen))
             }),
-            Some(_) => self.others_may(&u.tid, if u.kind == UnitKind::Thing { Role::Read } else { Role::Sync }),
+            (_, Unit::Thing(t)) => self.others_may(t, Role::Read),
+            (_, Unit::Kept(t)) => self.others_may(t, Role::Sync),
         })
     }
 }

@@ -66,6 +66,8 @@ tables! {
     walk_keeps: crate::apply::walks::Keeps = |st: &State| crate::apply::walks::keeps(&st.ix.walks);
     /// The table of what fell to a lowering though this node had it in time (`flows::vouches`), its subjects the held commits.
     fallen: crate::flows::vouches::Table = |st: &State| crate::flows::vouches::table(&st.ix.commits);
+    /// The same of what a succession takes by its date, its subjects the held successions.
+    struck_dates: crate::flows::vouches::Dates = crate::flows::vouches::dates;
     /// The validity table (`apply::validity`), its subjects the held commits.
     validity: crate::apply::validity::Table = |st: &State| crate::apply::validity::table(&st.ix.commits);
     /// The purge grades table (`retention::purge`), its subjects the held commits.
@@ -92,6 +94,8 @@ tables! {
     /// The needed table (`retention::needed`), its subjects the things whose record or secrets
     /// are held and `Waits::judged`.
     needed: crate::retention::needed::Table = crate::retention::needed::table;
+    /// The actors table (`crate::actors`), its subjects the actors held.
+    actors: crate::actors::Table = crate::actors::table;
     /// The forgotten table (`apply::unindex`), its subjects `Indexes::forgotten`.
     forgotten: crate::apply::unindex::ForgottenTable = |st: &State| crate::apply::unindex::forgotten_table(&st.ix.forgotten);
     /// The names table (`retention::names`), its subjects the aspects of

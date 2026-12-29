@@ -351,7 +351,7 @@ impl Engine {
 
     /// Blob `b`'s key and order by its wrap under `u`, where a key held opens it.
     fn unwrap_at(&self, u: &Unit, b: &BlobId, wrap: &Wrap) -> Option<(Secret32, u64)> {
-        let secrets = self.judged(|st| st.unit_secrets(&u.tid));
+        let secrets = self.judged(|st| st.unit_secrets(u));
         let (_, key) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap)?;
         Some((key, osis_blob::wrap_order(secrets.iter().map(|x| &x.0), b, wrap)?))
     }
@@ -359,7 +359,7 @@ impl Engine {
     /// Tests only: the key of blob `b` under `u`, the secret its wrap opened by, and its order.
     #[doc(hidden)]
     pub fn unwrap_entry(&self, u: &Unit, b: &BlobId, wrap: &Wrap) -> Option<(Secret32, Secret32, u64)> {
-        let secrets = self.judged(|st| st.unit_secrets(&u.tid));
+        let secrets = self.judged(|st| st.unit_secrets(u));
         let (by, _) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap)?;
         let (key, order) = self.unwrap_at(u, b, wrap)?;
         Some((key, secrets.get(by?)?.0.clone(), order))
@@ -379,10 +379,10 @@ impl Engine {
             return true;
         }
         self.judged(|st| {
-            let secrets = st.unit_secrets(&u.tid);
+            let secrets = st.unit_secrets(u);
             let Some((i, _)) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap) else { return true };
-            let floor = st.ix.blob_parts.get(b).filter(|x| x.request).map_or(0, |_| st.write_floor(&u.tid));
-            i.and_then(|i| secrets.get(i)).is_none_or(|(_, k)| k.is_none_or(|k| st.key_counts(&u.tid, &k) && st.key_floor(&u.tid, &k) >= floor))
+            let floor = st.ix.blob_parts.get(b).filter(|x| x.request).map_or(0, |_| u.tid().map_or(0, |t| st.write_floor(&t)));
+            i.and_then(|i| secrets.get(i)).is_none_or(|(_, k)| k.zip(u.tid()).is_none_or(|(k, t)| st.key_counts(&t, &k) && st.key_floor(&t, &k) >= floor))
         })
     }
 
@@ -406,7 +406,7 @@ impl Engine {
         if e.form == Form::Role {
             return Ok(true);
         }
-        if !self.judged(|st| st.may_encrypt(&u.tid)) {
+        if !self.judged(|st| u.tid().is_some_and(|t| st.may_encrypt(&t))) {
             return Ok(false);
         }
         if e.judges() || e.parts.is_empty() {
@@ -424,16 +424,16 @@ impl Engine {
         }
         Ok(self.judged(|st| {
             let Some(m) = st.ix.commits.get(&id.commit) else { return false };
-            let mut by: BTreeMap<Tid, Vec<usize>> = BTreeMap::new();
+            let mut by: BTreeMap<Option<Tid>, Vec<usize>> = BTreeMap::new();
             for ai in e.parts.iter().filter(|ai| !strips(m, **ai)) {
                 // held as a body, or opened in a held blob
                 if !matches!(m.hold(*ai), Some(Hold::Body)) && !rows.iter().any(|r| r.parts.contains(ai)) {
                     return false;
                 }
-                by.entry(h.aspects.get(*ai).map_or(u.tid, |a| a.tid)).or_default().push(*ai);
+                by.entry(h.aspects.get(*ai).map(|a| a.tid)).or_default().push(*ai);
             }
             let verbatim = |ais: &[usize]| ais.iter().all(|ai| rows.iter().any(|r| r.parts.contains(ai) && !r.parts.iter().any(|x| h.aspects.get(*x).map(|a| a.tid) == h.aspects.get(*ai).map(|a| a.tid) && strips(m, *x))));
-            by.iter().all(|(t, ais)| e.copy() || verbatim(ais) || st.sealing_key(&id.commit, ais, t).is_some())
+            by.iter().all(|(t, ais)| e.copy() || verbatim(ais) || t.is_some_and(|t| st.sealing_key(&id.commit, ais, &t).is_some()))
         }))
     }
 

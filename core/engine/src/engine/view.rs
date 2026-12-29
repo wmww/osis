@@ -88,9 +88,9 @@ impl View {
         super::sound(&reads, r)
     }
 
-    /// This node's tid.
-    pub fn tid(&self) -> Tid {
-        self.0.st.tid()
+    /// The node root.
+    pub fn root(&self) -> Tid {
+        self.0.st.root()
     }
 
     /// Whether the creation record of `tid` is held here, durable or memory class.
@@ -104,7 +104,7 @@ impl View {
     }
 
     /// The role timeline's grants of `thing` (spec/permissions.md §1.1).
-    pub fn grants(&self, thing: &Tid) -> BTreeMap<osis_base::Tid, Grant> {
+    pub fn grants(&self, thing: &Tid) -> BTreeMap<osis_base::ActorId, Grant> {
         self.judged(|st| st.grants(thing))
     }
 

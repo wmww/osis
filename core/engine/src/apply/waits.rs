@@ -4,7 +4,8 @@
 use super::Reason;
 use super::pend::{self, Await};
 use crate::engine::{Core, Tx};
-use osis_base::{BlobId, CommitId, CreationRecord, Tid};
+use osis_base::{BlobId, CommitId, Tid};
+use osis_commit::{Record, RecordId};
 use std::collections::BTreeSet;
 
 /// Asked for by every change of `pending`, `pend_since` (`maps::Sole`).
@@ -17,9 +18,6 @@ pub(crate) fn grace_from_now(core: &mut Core, id: &CommitId) {
         let since = core.st.flights.since_arrival(core.place);
         core.ix.pend_since.own(Pending(())).insert(*id, since);
     }
-}
-
-impl crate::engine::State {
 }
 
 /// Commit `id` pends for `r` (`None`: no more). The one door
@@ -51,11 +49,19 @@ pub(crate) fn awaited(core: &crate::engine::State, t: &Tid) -> bool {
     pend::awaited(core, &Await::Record(*t)) || pend::awaited(core, &Await::Enters(*t))
 }
 
-/// Whether something here awaits record `t` (spec/commits.md §4 Records): a stored copy whose
+/// Whether something here awaits record `r`, not held (spec/commits.md §4 Records), and what it is judged by is held
+/// (`State::judges`). A thing's: a stored copy whose
 /// verdict names it (`pend::Await`), a held strong to it (`Closure::wants`), or a
-/// link or locator being redeemed naming it, or its key unit synced: what names a loose record, so it is learned.
-pub(crate) fn awaits_record(core: &crate::engine::State, t: &Tid) -> bool {
-    pend::awaited(core, &Await::Record(*t)) || core.ix.closure.wants(t) || core.followed.contains(t) || core.syncs_keys(t)
+/// link or locator being redeemed naming it.
+pub(crate) fn awaits_record(core: &crate::engine::State, r: &Record) -> bool {
+    match r {
+        Record::Thing(x) => {
+            let t = x.tid();
+            pend::awaited(core, &Await::Record(t)) || core.ix.closure.wants(&t) || core.followed.contains(&t)
+        }
+        Record::Actor(a) => core.syncs_keys(&a.id()),
+        _ => core.judges(r),
+    }
 }
 
 /// Records known here only from record blobs no awaiting commit named yet (spec/commits.md §4
@@ -65,14 +71,14 @@ pub(crate) fn awaits_record(core: &crate::engine::State, t: &Tid) -> bool {
 /// Stamped: the table's subjects.
 #[derive(Clone, Default)]
 pub(crate) struct Loose {
-    recs: osis_base::memo::Stamped<Tid, (CreationRecord, BTreeSet<BlobId>)>,
-    by_blob: osis_base::memo::Stamped<BlobId, Tid>,
+    recs: osis_base::memo::Stamped<RecordId, (Record, BTreeSet<BlobId>)>,
+    by_blob: osis_base::memo::Stamped<BlobId, RecordId>,
 }
 
 impl Loose {
     /// `r`, carried by `b`, awaited by nothing here yet.
-    pub fn keep(&mut self, b: BlobId, r: CreationRecord) {
-        let t = r.tid();
+    pub fn keep(&mut self, b: BlobId, r: Record) {
+        let t = r.id();
         self.recs.update_fed(t, |x| {
             let mut x = x.unwrap_or_else(|| (r, BTreeSet::new()));
             x.1.insert(b);
@@ -81,7 +87,7 @@ impl Loose {
         self.by_blob.insert(b, t);
     }
 
-    pub fn get(&self, t: &Tid) -> Option<&CreationRecord> {
+    pub fn get(&self, t: &RecordId) -> Option<&Record> {
         self.recs.get(t).map(|x| &x.0)
     }
 
@@ -91,7 +97,7 @@ impl Loose {
     }
 
     /// `t` is learned (or known, or its learning faulted): loose no more.
-    pub fn learned(&mut self, t: &Tid) {
+    pub fn learned(&mut self, t: &RecordId) {
         for b in self.recs.remove_fed(t).map(|x| x.1).unwrap_or_default() {
             self.by_blob.remove(&b);
         }
@@ -111,7 +117,7 @@ impl Loose {
 
 /// The loose records table (`apply::Kept::loose_records`): per loose record, whether something here
 /// awaits it (`awaits_record`); one that is is learned (`Engine::promote_loose`).
-pub(crate) type LooseTable = osis_base::memo::Verdicts<Tid, bool>;
+pub(crate) type LooseTable = osis_base::memo::Verdicts<RecordId, bool>;
 
 /// A new table, its subjects the loose records.
 pub(crate) fn loose_table(l: &Loose) -> LooseTable {
@@ -127,6 +133,6 @@ pub(crate) fn loose_may_be_due(core: &Core) -> bool {
 /// something held).
 pub(crate) fn arrivals(core: &mut Core) {
     for t in core.ix.held.take_records() {
-        core.st.loose.learned(&t);
+        core.st.loose.learned(&RecordId::Thing(t));
     }
 }
