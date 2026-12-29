@@ -10,7 +10,7 @@
 //! Invariant: what stays settled has its reasons among what stays settled, in rank order, so it is as settling
 //! everything afresh would have it (`tests/it/live.rs`).
 
-use crate::parts::{giving, slot, taking, Act, Dated, Item, Key, Need, Parts, Slot, ADMIN, E, END, FIRST};
+use crate::parts::{giving, slot, taking, Act, Dated, Ground, Item, Key, Need, Parts, Slot, E, END, FIRST, RECORD};
 use osis_base::flat::{Map, Set, SetMap};
 use crate::auth::Auth;
 use osis_base::{ActorId, CommitId, Role, SuccessionId, Tid};
@@ -262,11 +262,11 @@ struct Where<'a> {
     other: Option<&'a dyn Hears>,
 }
 
-/// What may stand or fall with others: an act; the word of a part for one (its part) against a lowering; and one by which a
+/// What may stand or fall with others: an act, in one of its ways (`Ground::adds`); the word of a part for one (its part) against a lowering; and one by which a
 /// part is its author's, which another actor's role on the thing upholds as the first, and the same actor's does not need.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Node {
-    Act(Act),
+    Act(Act, bool),
     Word(Slot, Slot),
     Own(Slot, Role, Need),
 }
@@ -323,7 +323,7 @@ impl Reading {
                 cuts.push(taking(x));
             }
         }
-        p.ed(e).record && need.met((ADMIN, ADMIN)) && !s.sure_of(&cuts)
+        p.ed(e).record && need.met(RECORD) && !s.sure_of(&cuts)
     }
 
     /// The acts settled as standing, and those not fallen.
@@ -337,7 +337,7 @@ impl Reading {
     /// The grant `n` rests on, with what it needs there.
     fn rests(&self, p: &Parts, n: Node) -> Option<(E, Need)> {
         match n {
-            Node::Act(a) => Some(p.need(a)),
+            Node::Act(a, adds) => Some((p.it(slot(a)).by, ground(p, a, adds)?.need)),
             Node::Word(w, _) => Some((p.it(w).by, Need::Role(Role::Admin))),
             Node::Own(..) => None,
         }
@@ -346,7 +346,7 @@ impl Reading {
     /// How `n` may be given `e`. `s`: these verdicts read as surely, and as may be.
     fn ways(&self, p: &Parts, s: &Two<'_>, n: Node, e: E, need: Need) -> Ways {
         let (w, x) = match n {
-            Node::Act(a) => (slot(a), slot(a)),
+            Node::Act(a, _) => (slot(a), slot(a)),
             Node::Word(w, x) => (w, x),
             Node::Own(..) => return Ways::default(),
         };
@@ -354,7 +354,7 @@ impl Reading {
         let (k, sure, may) = (it.key.first(), s.sure(), s.may());
         let list = matches!(n, Node::Word(..)) && !it.idle();
         let mut out = Ways::default();
-        for r in self.later(p, &may, it, e, need, matches!(n, Node::Act(_))).filter(|&r| may.helps(r)) {
+        for r in self.later(p, &may, it, e, need, matches!(n, Node::Act(..))).filter(|&r| may.helps(r)) {
             if list && !self.said(p, &may, slot(r), &it.asks()) || self.said(p, &sure, slot(r), &x) {
                 continue;
             }
@@ -389,7 +389,7 @@ impl Reading {
                 }
             }
         }
-        if p.ed(e).record && need.met((ADMIN, ADMIN)) {
+        if p.ed(e).record && need.met(RECORD) {
             out.push((cuts, None));
         }
         out
@@ -404,7 +404,7 @@ impl Reading {
     /// What `n`'s being its author's may hang on: the words for it, each with what it hangs on in turn.
     fn signing(&self, p: &Parts, s: &Two<'_>, n: Node) -> Vec<Node> {
         let (w, l) = match n {
-            Node::Act(a) => (slot(a), p.it(slot(a)).level(a)),
+            Node::Act(a, adds) => (slot(a), level(p, a, adds)),
             Node::Word(w, _) if p.it(w).idle() => (w, Role::Admin),
             Node::Word(..) => return vec![],
             Node::Own(w, l, _) => (w, l),
@@ -422,7 +422,7 @@ impl Reading {
     /// What the date of a succession needs to take what makes `n` its author's.
     fn dated_need(&self, p: &Parts, n: Node) -> Need {
         match n {
-            Node::Act(a) => p.need_dated(a),
+            Node::Act(a, adds) => ground(p, a, adds).map_or(Need::Role(Role::Admin), |g| g.dated),
             Node::Word(..) => Need::Role(Role::Admin),
             Node::Own(_, _, need) => need,
         }
@@ -431,7 +431,7 @@ impl Reading {
     /// The takings by a succession's date that may make `n` its author's no more.
     fn dates(&self, p: &Parts, n: Node) -> Vec<Act> {
         let (w, l) = match n {
-            Node::Act(a) => (slot(a), p.it(slot(a)).level(a)),
+            Node::Act(a, adds) => (slot(a), level(p, a, adds)),
             Node::Word(w, _) if p.it(w).against.is_some() => (w, Role::Admin),
             Node::Word(..) => return vec![],
             Node::Own(w, l, _) => (w, l),
@@ -443,7 +443,7 @@ impl Reading {
     /// Those of `dates` that `n`'s being its author's still hangs on: none where it surely is, by other keys or a word.
     fn waits_dates(&self, p: &Parts, s: &Two<'_>, n: Node) -> Vec<Act> {
         let (w, l) = match n {
-            Node::Act(a) => (slot(a), p.it(slot(a)).level(a)),
+            Node::Act(a, adds) => (slot(a), level(p, a, adds)),
             Node::Word(w, _) => (w, Role::Admin),
             Node::Own(w, l, _) => (w, l),
         };
@@ -480,11 +480,13 @@ impl Reading {
         let (up, may) = (self.up(), self.may());
         let s = &Two::new(&up, &may, false, &[]);
         let ways = |n: Node| self.rests(p, n).into_iter().map(move |(e, need)| self.ways(p, s, n, e, need));
-        // whether `x` shuts every way by which `a` may be given something it rests on
-        let struck = |x: Act, a: Act| ways(Node::Act(a)).any(|w| w.given.first().is_none_or(|g| g.0.contains(&x)) || w.later.contains(&x) && self.words(p, s, x, slot(a)).is_empty());
+        // the ways an act may stand on some side
+        let nodes = |a: Act| p.grounds(a).filter(move |g| self.holds_by(p, a, g, s, true)).map(move |g| Node::Act(a, g.adds));
+        // whether `x` shuts every way by which `a`, standing as `n` says, may be given something it rests on
+        let struck = |x: Act, a: Act, n: Node| ways(n).any(|w| w.given.first().is_none_or(|g| g.0.contains(&x)) || w.later.contains(&x) && self.words(p, s, x, slot(a)).is_empty());
         // one that strikes what it comes from may fall for that alone
         let own = |t: Act| {
-            let (mut seen, mut todo) = (BTreeSet::new(), vec![Node::Act(t)]);
+            let (mut seen, mut todo) = (BTreeSet::new(), nodes(t).collect::<Vec<Node>>());
             while let Some(n) = todo.pop() {
                 if !seen.insert(n) {
                     continue;
@@ -494,7 +496,7 @@ impl Reading {
                     return true;
                 }
                 let x = match n {
-                    Node::Act(a) => slot(a),
+                    Node::Act(a, _) => slot(a),
                     Node::Word(_, x) | Node::Own(x, ..) => x,
                 };
                 for w in ways(n).filter(|w| !w.given.is_empty()) {
@@ -503,10 +505,7 @@ impl Reading {
                     }
                     todo.extend(w.later.iter().flat_map(|&c| self.words(p, s, c, x)));
                     // (what stands on every side falls for nothing)
-                    todo.extend(w.given.iter().filter_map(|g| g.1).filter(|&g| self.verdict(g) != Verdict::Stands).map(Node::Act));
-                }
-                if let Node::Act(a) = n && a == giving(slot(a)) && p.it(slot(a)).by_flag() {
-                    todo.push(Node::Act(taking(slot(a))));
+                    todo.extend(w.given.iter().filter_map(|g| g.1).filter(|&g| self.verdict(g) != Verdict::Stands).flat_map(nodes));
                 }
             }
             false
@@ -520,24 +519,38 @@ impl Reading {
             on.iter().for_each(|&a| r.settle(p, a, false));
         }
         let (mut up, mut down): (BTreeSet<Act>, BTreeSet<Act>) = (BTreeSet::new(), if taken { BTreeSet::new() } else { on.iter().copied().collect() });
+        // the ways that one of those shuts whichever it is: an act falls once each of its ways does
+        let mut shut: BTreeSet<Node> = BTreeSet::new();
         loop {
             while let Some(l) = some.pop() {
                 let Some(&x) = l.first() else { continue };
-                let each = |a: Act| l.iter().all(|&x| x != a && struck(x, a));
-                let against: BTreeSet<Act> = ways(Node::Act(x)).flat_map(|w| w.later.into_iter().chain(w.given.into_iter().flat_map(|g| g.0))).filter(|&a| strikes(p, a) && each(a) && l.iter().all(|&x| struck(a, x))).collect();
-                let given: Vec<Act> = p.readers(x).into_iter().filter(|&a| self.open.contains(&a) && !strikes(p, a) && each(a)).collect();
-                for a in against.into_iter().chain(given).filter(|a| !down.contains(a)).collect::<Vec<_>>() {
+                let each = |a: Act, n: Node| l.iter().all(|&x| x != a && struck(x, a, n));
+                let every = |a: Act, ok: &dyn Fn(Node) -> bool| nodes(a).all(ok);
+                let against: BTreeSet<Act> = nodes(x).flat_map(&ways).flat_map(|w| w.later.into_iter().chain(w.given.into_iter().flat_map(|g| g.0))).filter(|&a| strikes(p, a) && every(a, &|n| each(a, n)) && l.iter().all(|&x| every(x, &|n| struck(a, x, n)))).collect();
+                for a in against.into_iter().filter(|a| !down.contains(a)).collect::<Vec<_>>() {
                     down.insert(a);
                     r.settle(p, a, false);
                     todo.extend(p.readers(a));
                     todo.insert(a);
+                }
+                for a in p.readers(x).into_iter().filter(|&a| self.open.contains(&a) && !strikes(p, a)) {
+                    for n in nodes(a).filter(|&n| each(a, n)) {
+                        shut.insert(n);
+                        todo.insert(a);
+                    }
                 }
             }
             let Some(a) = todo.pop_first() else { break };
             if !self.open.contains(&a) {
                 continue;
             }
-            let v = r.judge(p, a, u64::MAX);
+            let read = [r.up_in(p, a, &shut, true), r.up_in(p, a, &shut, false)];
+            let v = match read {
+                // (by a way that is shut)
+                [true, _] => return None,
+                [_, false] => Verdict::Falls,
+                _ => r.judge(p, a, u64::MAX),
+            };
             if v == Verdict::Stands && !up.contains(&a) && !(strikes(p, a) && own(a)) {
                 up.insert(a);
                 if !down.contains(&a) {
@@ -554,6 +567,13 @@ impl Reading {
             }
         }
         (!on.iter().all(|a| down.contains(a)) || !taken).then(|| Part { r, one: if taken { on.to_vec() } else { vec![] } })
+    }
+
+    /// Whether act `a` surely stands in one of the ways `shut` holds (`is`), or may in another.
+    fn up_in(&self, p: &Parts, a: Act, shut: &BTreeSet<Node>, is: bool) -> bool {
+        let (up, may) = (self.up(), self.may());
+        let s = Two::new(&up, &may, false, &[]);
+        p.grounds(a).filter(|g| shut.contains(&Node::Act(a, g.adds)) == is).any(|g| self.holds_by(p, a, &g, &s, !is))
     }
 
     /// The lowerings on `e` later than `it` that would strike what needs `need` there, but for a word. `own`: `it` itself asks.
@@ -668,11 +688,19 @@ impl Reading {
 
     /// Whether `a` stands as `s` reads the acts, surely or as may be; a condition is read the other way.
     fn holds(&self, p: &Parts, a: Act, s: &Two<'_>, may: bool) -> bool {
+        p.grounds(a).any(|g| self.holds_by(p, a, &g, s, may))
+    }
+
+    /// The same, in the way `g`.
+    fn holds_by(&self, p: &Parts, a: Act, g: &Ground, s: &Two<'_>, may: bool) -> bool {
         let it = p.it(slot(a));
-        let (k, s, against) = (it.key.first(), Read(s, may), Read(s, !may));
-        let (e, need) = p.need(a);
-        self.mine(p, &s, slot(a), it.level(a), p.need_dated(a)) && self.has(p, &s, e, need, k) && !self.struck(p, &s, it, e, need)
-            && (a != giving(slot(a)) || !it.by_flag() || s.helps(taking(slot(a))) || !self.has(p, &against, it.e, Need::Role(Role::Sync), k))
+        self.rests_on(p, &Read(s, may), slot(a), g) && (!g.adds || !self.has(p, &Read(s, !may), it.e, Need::Role(Role::Sync), it.key.first()))
+    }
+
+    /// Whether part `x` is its author's, whose grant gives what `g` needs and gives it still, its condition aside.
+    fn rests_on(&self, p: &Parts, s: &impl Hears, x: Slot, g: &Ground) -> bool {
+        let it = p.it(x);
+        self.mine(p, s, x, g.level, g.dated) && self.has(p, s, it.by, g.need, it.key.first()) && !self.struck(p, s, it, it.by, g.need)
     }
 
     /// `a`'s verdict by its reasons, each act of rank `below` or more read as open.
@@ -694,7 +722,9 @@ impl Reading {
     fn waits(&self, p: &Parts, a: Act) -> BTreeSet<Act> {
         let (up, may) = (self.up(), self.may());
         let s = &Two::new(&up, &may, false, &[]);
-        let (mut out, mut seen, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![Node::Act(a)]);
+        let nodes: Vec<Node> = p.grounds(a).filter(|g| self.holds_by(p, a, g, s, true)).map(|g| Node::Act(a, g.adds)).collect();
+        let adds = nodes.contains(&Node::Act(a, true));
+        let (mut out, mut seen, mut todo) = (BTreeSet::new(), BTreeSet::new(), nodes);
         while let Some(n) = todo.pop() {
             if !seen.insert(n) {
                 continue;
@@ -704,7 +734,7 @@ impl Reading {
             for w in self.rests(p, n).into_iter().map(|(e, need)| self.ways(p, s, n, e, need)).filter(|w| !w.given.is_empty()) {
                 for &c in &w.later {
                     match n {
-                        Node::Act(a) => todo.extend(self.words(p, s, c, slot(a))),
+                        Node::Act(a, _) => todo.extend(self.words(p, s, c, slot(a))),
                         Node::Word(l, x) => {
                             todo.extend(self.words(p, s, c, x));
                             todo.extend((!p.it(l).idle()).then(|| self.words(p, s, c, l)).into_iter().flatten());
@@ -716,17 +746,10 @@ impl Reading {
                 w.given.into_iter().for_each(|(cuts, g)| out.extend(cuts.into_iter().chain(g)));
             }
         }
-        // a condition: that its own lowering stands, or the grant gives nothing
-        let it = p.it(slot(a));
-        let word = self.verdict(taking(slot(a)));
-        if a == giving(slot(a)) && it.by_flag() && word != Verdict::Stands {
-            let (read, k) = (Need::Role(Role::Sync), it.key.first());
-            if self.has(p, &s.may(), it.e, read, k) {
-                out.insert(taking(slot(a)));
-                if !self.has(p, &s.sure(), it.e, read, k) {
-                    self.givings(p, it.e, read, k).into_iter().for_each(|(cuts, g)| out.extend(cuts.into_iter().chain(g)));
-                }
-            }
+        // a may-grant grant's condition: that the grant gives nothing
+        let (it, any) = (p.it(slot(a)), Need::Role(Role::Sync));
+        if adds && self.has(p, &s.may(), it.e, any, it.key.first()) {
+            self.givings(p, it.e, any, it.key.first()).into_iter().for_each(|(cuts, g)| out.extend(cuts.into_iter().chain(g)));
         }
         out.retain(|x| self.open.contains(x));
         out
@@ -737,7 +760,7 @@ impl Reading {
     fn takes_own(&self, p: &Parts, r: Act) -> bool {
         let (up, may) = (self.up(), self.may());
         let s = Two::new(&up, &may, false, &[]);
-        !self.standing(p, r, &Known::default(), &Where { fixed: &|a| self.settled(a), strikes: &|x| x == r || up(x), gives: None, heeds: None, other: Some(&s.sure()) })
+        !self.standing(p, r, &Known::default(), &Where { fixed: &|a| self.settled(a), strikes: &|x| x == r || up(x), gives: Some(&|a| self.gives_before(p, &s.sure(), a)), heeds: None, other: Some(&s.sure()) })
     }
 
     /// Whether undecided taking `r` of loop `l` falls by settling both read as standing and read as fallen (spec/validity.md
@@ -749,6 +772,12 @@ impl Reading {
             on.work(p, l.near(r).collect(), &|a| l.near(a).collect(), &|on| on.judge(p, r, u64::MAX) == Verdict::Stands);
             on.judge(p, r, u64::MAX) == Verdict::Falls
         })
+    }
+
+    /// Whether the grant that `a` is on gives something just before it.
+    fn gives_before(&self, p: &Parts, s: &impl Sight, a: Act) -> bool {
+        let it = p.it(slot(a));
+        self.has(p, s, it.e, Need::Role(Role::Sync), it.key.first())
     }
 
     /// `a`'s settled verdict.
@@ -786,10 +815,7 @@ impl Reading {
                     })
                 };
                 let s = By { helps: &helps, strikes: w.strikes, heeds: w.heeds, other: w.other, told: Told::default() };
-                let it = p.it(slot(x));
-                let (e, need) = p.need(x);
-                self.mine(p, &s, slot(x), it.level(x), p.need_dated(x)) && self.has(p, &s, e, need, it.key.first()) && !self.struck(p, &s, it, e, need)
-                    && w.gives.is_none_or(|gives| x != giving(slot(x)) || !it.by_flag() || s.helps(taking(slot(x))) || !gives(x))
+                p.grounds(x).any(|g| self.rests_on(p, &s, slot(x), &g) && (!g.adds || w.gives.is_none_or(|gives| !gives(x))))
             };
             if holds {
                 up.insert(x);
@@ -834,9 +860,10 @@ impl Reading {
             let (left, held) = (Known::default(), Known::default());
             let mine = |x: Act| set.contains(&x) || self.verdict(x) == Verdict::Stands;
             let settled = |x: Act| self.settled(x);
-            let leaves = |x: Act| self.settled(x).unwrap_or_else(|| self.standing(p, x, &left, &Where { fixed: &settled, strikes: &mine, gives: None, heeds: None, other: Some(&sure) }));
+            let surely = |a: Act| self.gives_before(p, &sure, a);
+            let leaves = |x: Act| self.settled(x).unwrap_or_else(|| self.standing(p, x, &left, &Where { fixed: &settled, strikes: &mine, gives: Some(&surely), heeds: None, other: Some(&sure) }));
             let beside = By { helps: &leaves, strikes: &mine, heeds: None, other: Some(&sure), told: Told::default() };
-            let gives = |a: Act| self.has(p, &beside, p.it(slot(a)).e, Need::Role(Role::Sync), p.it(slot(a)).key.first());
+            let gives = |a: Act| self.gives_before(p, &beside, a);
             let fixed = |x: Act| self.settled(x).or_else(|| (!ground(x)).then_some(false));
             let keep: Vec<Act> = set.iter().copied().filter(|&a| self.standing(p, a, &held, &Where { fixed: &fixed, strikes: &leaves, gives: Some(&gives), heeds: Some(&heeds), other: Some(&beside) })).collect();
             if keep.len() == set.len() {
@@ -857,7 +884,8 @@ impl Reading {
         let none = |_: Act| false;
         on.work_out(p, &[], near, &Trust { trusts: &none, picks: &none });
         let new = |x: Act| strikes(p, x) && on.verdict(x) == Verdict::Stands && !trusts(x);
-        let mut todo: Vec<Node> = l.iter().copied().map(Node::Act).collect();
+        let nodes = |a: Act| p.grounds(a).map(move |g| Node::Act(a, g.adds));
+        let mut todo: Vec<Node> = l.iter().copied().flat_map(nodes).collect();
         let mut seen: BTreeSet<Node> = todo.iter().copied().collect();
         if l.iter().any(|&x| new(x)) {
             return false;
@@ -870,22 +898,21 @@ impl Reading {
                 return false;
             }
             let (w, x, act) = match n {
-                Node::Act(a) => (slot(a), slot(a), true),
+                Node::Act(a, _) => (slot(a), slot(a), true),
                 Node::Word(w, x) => (w, x, false),
                 Node::Own(..) => continue,
             };
             let (it, asks) = (p.it(w), p.it(x).asks());
             let (k, list) = (it.key.first(), !act && !it.idle());
-            // (its own lowering is an admin's word for it)
-            let mut from: Vec<Node> = if it.by_flag() && n == Node::Act(giving(w)) { vec![Node::Act(taking(w))] } else { vec![] };
+            let mut from: Vec<Node> = vec![];
             'rest: {
                 let Some((e, need)) = self.rests(p, n) else { break 'rest };
-                let mut given = list || p.ed(e).record && need.met((ADMIN, ADMIN));
+                let mut given = list || p.ed(e).record && need.met(RECORD);
                 for (_, y) in p.ed(e).on.range((FIRST, 0)..(k, 0)).filter(|x| !list && p.it(x.1).could) {
                     let met = need.met(p.it(*y).after());
                     if met && p.it(*y).gives().is_some() {
                         given = true;
-                        from.push(Node::Act(giving(*y)));
+                        from.extend(nodes(giving(*y)));
                     } else if !met && given && new(taking(*y)) {
                         return false;
                     }
@@ -1063,7 +1090,7 @@ impl Reading {
         let (up, may) = (self.up(), self.may());
         let s = Two::new(&up, &may, false, &[]);
         let sure = s.sure();
-        let gives = |a: Act| self.has(p, &sure, p.it(slot(a)).e, Need::Role(Role::Sync), p.it(slot(a)).key.first());
+        let gives = |a: Act| self.gives_before(p, &sure, a);
         let known = Known::default();
         for &a in of.iter().filter(|a| self.open.contains(*a)) {
             self.standing(p, a, &known, &Where { fixed: &|a| self.settled(a), strikes: &up, gives: Some(&gives), heeds: None, other: Some(&sure) });
@@ -1211,6 +1238,14 @@ impl Reading {
         self.bottoms(p, &roots).into_iter().map(|l| l.acts).collect()
     }
 
+}
+
+/// Act `a`'s way to stand as a may-grant grant (`adds`), or the other.
+fn ground(p: &Parts, a: Act, adds: bool) -> Option<Ground> {
+    p.grounds(a).find(|g| g.adds == adds)
+}
+fn level(p: &Parts, a: Act, adds: bool) -> Role {
+    ground(p, a, adds).map_or(Role::Admin, |g| g.level)
 }
 
 /// Whether `a` is a taking.

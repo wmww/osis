@@ -40,7 +40,8 @@ pub struct Case {
     pub needs: Vec<Vec<Vec<Way>>>,
     /// The acts that strike others: revokes, and leaves (their author's own later acts).
     pub strikes: Vec<bool>,
-    /// The words of lists: asked for where their lowering stands, they rest on no grant of their own.
+    /// The words of lists, asked for where their lowering stands, and the ways an act may stand: judged with what asks, they are no
+    /// ground of their own.
     pub lists: BTreeSet<usize>,
     pub words: BTreeSet<usize>,
 }

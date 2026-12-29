@@ -2,8 +2,8 @@
 //! (§2.1, §2.5).
 
 use crate::judge::{Asks, Read, Reading, Sight, Two, Verdict};
-use crate::parts::{giving, taking, Act, Dated, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
-use crate::types::{Grant, WriteId};
+use crate::parts::{giving, levels, taking, Act, Dated, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
+use crate::types::{signed_at, Grant, WriteId};
 use crate::actors::Rivals;
 use osis_base::{ActorId, CommitId, Role, SuccessionId, Tid};
 use std::cmp::Reverse;
@@ -21,7 +21,7 @@ pub enum Side {
     Of(usize, usize),
 }
 
-/// What a grant gives at a point: none of the values gives and lets grant what another does, the highest first. Its
+/// What a grant gives at a point: none of the values gives what another does with may-grant as that has it, the highest first. Its
 /// `floor` is that of the last giving (spec/validity.md §1.6).
 pub type Values = Vec<Grant>;
 
@@ -65,10 +65,10 @@ impl<'a> Look<'a> {
         self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, Need::Role(r), k))
     }
 
-    /// What `grant` gives, and lets grant, in the end.
+    /// What `grant` gives, and what it gives with may-grant, in the end.
     pub fn last_role(&self, grant: &(ActorId, Tid)) -> (Lvl, Lvl) {
         let most = |need: fn(Role) -> Need| [Role::Admin, Role::Write, Role::Read, Role::Sync].into_iter().find(|&r| self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, need(r), END)));
-        (most(Need::Role), most(Need::Lets))
+        (most(Need::Role), most(Need::Flag))
     }
 
     /// The parts on `grant` before `k` that say what it gives, in key order: a giving that helps, a taking that strikes.
@@ -102,7 +102,7 @@ impl<'a> Look<'a> {
 
     /// Whether part `id` applies.
     pub fn applies(&self, id: &WriteId) -> bool {
-        self.p.part(id).is_some_and(|(s, it)| it.acts(s).any(|a| self.helps(a) && (a == giving(s) || it.takes())))
+        self.p.part(id).is_some_and(|(s, it)| it.acts(s).any(|a| self.helps(a)))
     }
 
     /// Asks `f` of this, words read as this side reads them: the node's own reading, as surely.
@@ -134,12 +134,22 @@ impl<'a> Look<'a> {
 
     /// The last lowering later than `it` that strikes it, for a grant it rests on.
     pub fn cut_by(self, it: &Item) -> Option<osis_base::CommitId> {
-        let need = Need::Role(it.gives()?);
+        let need = self.need_of(it, it.gives()?);
         let cut = |s: &Slot| {
             let x = self.p.it(*s);
             x.lowering() && !need.met(x.after()) && self.strikes(taking(*s)) && !self.said(*s, it)
         };
         self.r.on(it.by, it.key.last(), END).rev().find(cut).map(|s| self.p.it(s).id.0)
+    }
+
+    /// What `it`, which gives `r`, needs of its author's grant: as an admin's where that gave admin just before it.
+    fn need_of(&self, it: &Item, r: Role) -> Need {
+        if r == Role::Admin || self.r.has(self.p, self, it.by, Need::Role(Role::Admin), it.key.first()) { Need::Role(Role::Admin) } else { Need::Flag(r) }
+    }
+
+    /// Whether `it`, a giving, is by an actor that was an admin just before it.
+    pub fn as_admin(&self, it: &Item) -> bool {
+        it.gives().is_some_and(|r| self.need_of(it, r) == Need::Role(Role::Admin))
     }
 
     /// Whether `it` is a lowering that stands.
@@ -222,26 +232,28 @@ impl<'a> Look<'a> {
     /// Whether hidden part `s` lacks a word against a succession against which an admin of its thing has spoken.
     pub fn passed_over(&self, s: Slot) -> bool {
         let it = self.p.it(s);
-        let level = if it.idle() { Role::Write } else { it.gives().unwrap_or(Role::Admin) };
         let x = it.asks();
-        let lacks = it.auth(level).lacks(it.received, |c| self.spoken(c, &x, level, self.need_dated(s)), |c| self.takes_by_date(c, &x, self.need_dated(s)));
-        self.hears(|h| lacks.iter().any(|c| {
-            let of: Vec<Slot> = self.p.vouched.range((CommitId::from(*c), CommitId([0; 32]))..).take_while(|x| x.0.0 == (*c).into()).flat_map(|x| x.1.into_iter().copied().collect::<Vec<_>>()).collect();
-            of.into_iter().any(|w| self.p.it(w).on == it.on && self.r.keeps(self.p, h, w, &self.p.it(w).asks()))
-        }))
+        self.asked_at(s).into_iter().all(|(level, need)| {
+            let lacks = it.auth(level).lacks(it.received, |c| self.spoken(c, &x, level, need), |c| self.takes_by_date(c, &x, need));
+            self.hears(|h| lacks.iter().any(|c| {
+                let of: Vec<Slot> = self.p.vouched.range((CommitId::from(*c), CommitId([0; 32]))..).take_while(|x| x.0.0 == (*c).into()).flat_map(|x| x.1.into_iter().copied().collect::<Vec<_>>()).collect();
+                of.into_iter().any(|w| self.p.it(w).on == it.on && self.r.keeps(self.p, h, w, &self.p.it(w).asks()))
+            }))
+        })
     }
 
     /// Whether held part `s` is its author's at some level one of its acts, or its words, need.
     pub fn is_mine(&self, s: Slot) -> bool {
-        let it = self.p.it(s);
-        let level = if it.idle() { Role::Write } else { it.gives().unwrap_or(Role::Admin) };
-        self.hears(|h| self.r.mine(self.p, h, s, level, self.need_dated(s)))
+        self.hears(|h| self.asked_at(s).into_iter().any(|(level, need)| self.r.mine(self.p, h, s, level, need)))
     }
 
-    /// What a succession's date needs to take part `s`, asked as `is_mine` asks.
-    fn need_dated(&self, s: Slot) -> Need {
+    /// The levels at which whose part `s` is is asked, any one enough, each with what a succession's date needs to take it.
+    fn asked_at(&self, s: Slot) -> Vec<(Role, Need)> {
         let it = self.p.it(s);
-        if it.idle() { Need::Role(Role::Write) } else { self.p.need_dated(if it.gives().is_some() { giving(s) } else { taking(s) }) }
+        if it.idle() {
+            return vec![(Role::Write, Need::Role(Role::Write))];
+        }
+        self.p.grounds(if it.gives().is_some() { giving(s) } else { taking(s) }).map(|g| (g.level, g.dated)).collect()
     }
 
     /// Whether succession `c` takes what `x` asks for by its date, where that needed `need`.
@@ -265,17 +277,18 @@ impl<'a> Look<'a> {
             Side::May | Side::Of(..) => Rivals::Any,
             Side::Surely => Rivals::All,
         };
-        let auth = self.p.actors.auth(&x.author, keys, x.role, rivals);
-        self.hears(|s| self.r.authored(self.p, s, &auth, received, x, x.role, Need::Role(x.role)))
+        let l = signed_at(x.role);
+        let auth = self.p.actors.auth(&x.author, keys, l, rivals);
+        self.hears(|s| self.r.authored(self.p, s, &auth, received, x, l, Need::Role(x.role)))
     }
 }
 
 /// `now` without what another value in it gives too, the highest first.
 fn pruned(mut now: Values) -> Values {
-    now.sort_by_key(|g| Reverse((g.role, g.lets_grant())));
+    now.sort_by_key(|g| Reverse(levels(Some(g))));
     let mut most: Values = vec![];
     for g in now {
-        let beside = |b: &Grant| b.role >= g.role && b.lets_grant() >= g.lets_grant();
+        let beside = |b: &Grant| b.role >= g.role && levels(Some(b)).1 >= levels(Some(&g)).1;
         if !most.iter().any(beside) {
             most.push(g);
         }
@@ -295,6 +308,5 @@ pub(super) fn both(a: &Values, b: &Values) -> Values {
 
 /// What `g` gives still, past a taking that leaves `v`.
 fn less(g: &Grant, v: &Grant) -> Grant {
-    let role = g.role.min(v.role);
-    Grant { role, may_grant: g.lets_grant() && v.lets_grant() && role < Role::Admin, floor: g.floor }
+    Grant { role: g.role.min(v.role), may_grant: g.may_grant && v.may_grant, floor: g.floor }
 }

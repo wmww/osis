@@ -302,7 +302,7 @@ impl Osis {
     /// Tid::PUBLIC, None, ..)` makes it private again, for what is written from then on.
     ///
     /// Needs admin on `target`, or for an actor with no grant yet `may_grant` with a role of at
-    /// least `role`; else `Permission`. `actor` is an actor's tid, as `grants` lists it: `NotActor` for any other
+    /// least `role`, and write behind the actor that has it; else `Permission`. `actor` is an actor's tid, as `grants` lists it: `NotActor` for any other
     /// thing (`actors` names a thing's). It has to be known here, else `UnknownThing`: an actor with a role on something
     /// this node reads, as one is that joined by a link. `wait_known` waits for one on its way. To share with many, grant one
     /// actor and give them roles on its thing.

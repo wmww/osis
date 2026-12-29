@@ -5,13 +5,13 @@
 //! Invariant: whatever applies, on any side and by any words, could have applied; and one who never had the power a write
 //! needs can make none that could.
 
-use crate::parts::{Act, Key, Lvl, Need, Parts, Slot, ADMIN, E};
-use crate::types::{mark, Commit, PartKind, WriteId};
+use crate::parts::{Act, Ground, Key, Lvl, Need, Parts, Slot, E, RECORD};
+use crate::types::{mark, signed_at, Commit, PartKind, WriteId};
 use osis_base::{ActorId, Role, Tid};
 
-/// The least a grant write could apply by, `adds` its role where it adds a grant, and the level it is signed at.
-fn need(adds: Lvl) -> (Need, Role) {
-    (adds.map_or(Need::Role(Role::Admin), Need::Lets), adds.unwrap_or(Role::Admin))
+/// By what a grant write giving `gives` could apply, and the level each is signed at.
+fn needs(gives: Lvl) -> Vec<(Need, Role)> {
+    gives.map_or(vec![(Need::Role(Role::Admin), Role::Admin)], |r| Ground::giving(r).into_iter().flatten().map(|g| (g.need, g.level)).collect())
 }
 
 /// Why a commit is not taken (`Perm::takes`).
@@ -26,7 +26,7 @@ pub enum Lacks {
 impl Parts {
     /// Whether `actor` on `target` was once given what `need` asks, before `at`.
     fn once(&self, name: (ActorId, Tid), at: &Key, need: Need) -> bool {
-        self.is_record(&name) && need.met((ADMIN, ADMIN)) || self.grant(&name.0, &name.1).is_some_and(|e| self.ed(e).could.range(..(*at, 0)).any(|&(_, s)| need.met(self.it(s).after())))
+        self.is_record(&name) && need.met(RECORD) || self.grant(&name.0, &name.1).is_some_and(|e| self.ed(e).could.range(..(*at, 0)).any(|&(_, s)| need.met(self.it(s).after())))
     }
 
     fn had(&self, author: &ActorId, signed: &[osis_base::ActorKeyId], l: Role) -> bool {
@@ -42,8 +42,8 @@ impl Parts {
         if !it.well {
             return false;
         }
-        let (need, l) = if it.leave { (Need::left(it.value.as_ref()), Role::Admin) } else if it.idle() { (Need::Role(Role::Write), Role::Write) } else { need(it.gives()) };
-        self.once(self.ed(it.by).name, &it.key.first(), need) && (self.forced.contains(&it.id.0) || self.had(&it.author, &it.signed, l))
+        let needs = if it.leave { vec![(Need::left(it.value.as_ref()), Role::Admin)] } else if it.idle() { vec![(Need::Role(Role::Write), Role::Write)] } else { needs(it.gives()) };
+        needs.into_iter().any(|(need, l)| self.once(self.ed(it.by).name, &it.key.first(), need) && (self.forced.contains(&it.id.0) || self.had(&it.author, &it.signed, l)))
     }
 
     /// Reads again what could have applied where it may have moved since `begin`: parts in key order, as a part rests on
@@ -104,14 +104,14 @@ impl Parts {
         let mut lacking = vec![];
         // before every part of its own: what one of them rests on another for, that one could without
         let at = Key { ts: c.ts, author: c.author, commit: c.id, part: 0 };
-        let words = c.word.iter().map(|w| (w.on, Need::Role(Role::Write), Role::Write));
+        let words = c.word.iter().map(|w| (w.on, vec![(Need::Role(Role::Write), Role::Write)]));
         let parts = c.parts.iter().filter_map(|p| match &p.kind {
-            PartKind::Grant(w) if w.actor == c.author => Some((p.on, Need::left(w.value.as_ref()), Role::Admin)),
-            PartKind::Grant(w) => Some(need(w.value.map(|v| v.role))).map(|(n, l)| (p.on, n, l)),
-            PartKind::Delta(d) => Some((p.on, Need::Role(d.needs), d.needs)),
+            PartKind::Grant(w) if w.actor == c.author => Some((p.on, vec![(Need::left(w.value.as_ref()), Role::Admin)])),
+            PartKind::Grant(w) => Some((p.on, needs(w.value.map(|v| v.role)))),
+            PartKind::Delta(d) => Some((p.on, vec![(Need::Role(d.needs), signed_at(d.needs))])),
             PartKind::None => None,
         });
-        for (on, need, l) in parts.chain(words) {
+        for (on, need, l) in parts.chain(words).flat_map(|(on, needs)| needs.into_iter().map(move |(n, l)| (on, n, l))) {
             let (grant, key) = (self.once((c.author, on), &at, need), self.had(&c.author, &c.signed, l));
             if grant && key {
                 return Ok(());

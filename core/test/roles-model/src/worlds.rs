@@ -147,7 +147,7 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
     }
     k -= m.successions;
     let any = of(&|k| k.1);
-    let any = if pick(rng, 5) == 0 { of(&|_| true) } else { any };
+    let any = if pick(rng, 3) == 0 { of(&|_| true) } else { any };
     let keys = some(rng, &any);
     if k < m.content {
         let any = of(&|k| k.2 || k.1);

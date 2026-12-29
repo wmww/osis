@@ -116,7 +116,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Act**: what a grant write gives, or what it takes (spec/validity.md §1.1).
 - **List** of a lowering: the commits its writer had received that rest on the grants it lowers (spec/validity.md §1.7).
 - **Lowering**: a grant write with a list, no self-revoke, that leaves less than admin (spec/validity.md §1.1).
-- **May-grant**: a grant's flag letting its actor add actors up to its role (spec/permissions.md §2.2).
+- **May-grant**: a grant's flag letting whoever has write behind its actor, or the actor itself, add actors up to its role (spec/permissions.md §2.2).
 - **Mint admin**: the admin a thing's creation record names. Its grant is the **record grant** (spec/permissions.md §1.3).
 - **Own cover**: a snapshot a lowering's writer makes so its list can name commits it forgot (spec/validity.md §1.7).
 - **Rests on**: what a part depends on: its author's grant on its thing (spec/validity.md §1.1).

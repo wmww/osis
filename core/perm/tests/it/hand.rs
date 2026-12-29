@@ -309,17 +309,58 @@ fn a_hidden_grant_matters_until_an_admin_has_spoken() {
     assert_eq!((old.pending(), old.matters().len()), (BTreeSet::new(), 1));
 }
 
-// spec/actors.md §5.3: F's grant to Ben, of write, came too late, and stands by a word F had in time, at write. A second word that came too late
-// might make it an admin's grant besides. It stands without that, so the word matters to nobody.
+// spec/validity.md §1.3: F has a grant on T, and somebody behind it holds F's key for read, for write or for admin, and lets Ben in. An admin's grant
+// takes F's key for admin; one with may-grant that for write, adds only one who had nothing, and up to F's role.
 #[test]
-fn what_only_makes_a_grant_an_admins_does_not_matter() {
-    let mut p = with(Role::Admin, Role::Read);
-    give(&mut p, &[], &[low(10, 20, 30, 4, 4)]);
-    give(&mut p, &[word(by(11, F, 30, 5, 5), &[12], &[14])], &[]);
-    let late = [grant(by(12, F, 20, 6, 10), T, BEN, Some(Role::Write), None), word(by(13, F, 30, 7, 10), &[12], &[14])];
-    give(&mut p, &late, &[named(next(14, &[20], 21, 8, 10), &[10])]);
-    assert_eq!((p.applies(&WriteId(cid(12), 0)), p.hidden()), (Some(true), BTreeSet::from([cid(13)])));
-    assert_eq!(p.matters(), BTreeMap::new());
+fn who_lets_others_in_goes_by_the_key_and_the_grant() {
+    let keys = |k| match k { Role::Admin => 21, Role::Write => 22, _ => 23 };
+    let start = |role, may_grant| {
+        let mut p = node();
+        let value = Some(Grant { may_grant, ..Grant::new(role) });
+        give(&mut p, &[Commit { parts: vec![Part { on: tid(T), kind: PartKind::Grant(GrantWrite { actor: act(F), value, list: None }) }], ..by(1, ANN, 10, 1, 1) }], &[]);
+        give(&mut p, &[], &[Succession { gives: Gives::Keys(Keys { admin: Some(key(21)), write: key(22), read: key(23) }), ..next(2, &[20], 0, 2, 2) }]);
+        p
+    };
+    for (role, may_grant) in [(Role::Admin, false), (Role::Admin, true), (Role::Write, true), (Role::Read, true), (Role::Write, false)] {
+        for signed in [Role::Read, Role::Write, Role::Admin] {
+            for gives in [Role::Sync, Role::Read, Role::Write, Role::Admin] {
+                let as_admin = role == Role::Admin && signed == Role::Admin;
+                let adds = may_grant && signed >= Role::Write && gives < Role::Admin && gives <= role;
+                let mut p = start(role, may_grant);
+                let let_in = |id, ts, r| grant(by(id, F, keys(signed), ts, ts), T, BEN, Some(r), None);
+                assert_eq!(p.takes(&let_in(3, 5, gives)).is_ok(), as_admin || adds, "taken: {role:?} {may_grant} {signed:?} {gives:?}");
+                give(&mut p, &[let_in(3, 5, gives)], &[]);
+                let applies = |p: &Perm, id| p.applies(&WriteId(cid(id), 0)) == Some(true);
+                assert_eq!(applies(&p, 3), as_admin || adds, "{role:?} {may_grant} {signed:?} {gives:?}");
+                // to one who has a role there already
+                let mut p = start(role, may_grant);
+                give(&mut p, &[grant(by(4, ANN, 10, 4, 4), T, BEN, Some(Role::Sync), None)], &[]);
+                give(&mut p, &[let_in(5, 5, gives)], &[]);
+                assert_eq!(applies(&p, 5), as_admin, "a role already: {role:?} {may_grant} {signed:?} {gives:?}");
+            }
+        }
+    }
+}
+
+// spec/validity.md §1.1: who had admin with may-grant is left admin alone, by a lowering. What a writer behind F did by the first goes, but what the
+// lowering's list names; what is done by F's key for admin stays.
+#[test]
+fn may_grant_is_taken_from_an_admin() {
+    let mut p = node();
+    let to_f = |id, ts, may_grant, l: Option<&[usize]>| Commit { parts: vec![Part { on: tid(T), kind: PartKind::Grant(GrantWrite { actor: act(F), value: Some(Grant { may_grant, ..Grant::new(Role::Admin) }), list: l.map(list) }) }], ..by(id, ANN, 10, ts, ts) };
+    give(&mut p, &[to_f(1, 1, true, None)], &[]);
+    give(&mut p, &[], &[Succession { gives: Gives::Keys(Keys { admin: Some(key(21)), write: key(22), read: key(22) }), ..next(2, &[20], 0, 2, 2) }]);
+    let let_in = |id, k, ts, a| grant(by(id, F, k, ts, ts), T, a, Some(Role::Write), None);
+    give(&mut p, &[let_in(3, 22, 3, BEN), let_in(4, 21, 4, ZED)], &[]);
+    let read = |p: &Perm| [3, 4].map(|c| p.applies(&WriteId(cid(c), 0)));
+    assert_eq!(read(&p), [Some(true); 2]);
+    for (l, kept) in [(&[][..], false), (&[3][..], true)] {
+        let mut p = p.clone();
+        give(&mut p, &[to_f(5, 6, false, Some(l))], &[]);
+        assert_eq!((read(&p), is_admin(&p, F)), ([Some(kept), Some(true)], true));
+        give(&mut p, &[let_in(6, 22, 7, 5)], &[]);
+        assert_eq!(p.applies(&WriteId(cid(6), 0)), Some(false));
+    }
 }
 
 // notes/perm.md, Content: a vouch by a replaced key speaks for a text, and one that comes later for that vouch. The text counts from then on, and

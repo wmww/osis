@@ -9,7 +9,8 @@ use std::sync::Arc;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Grant {
     pub role: Role,
-    /// The may-grant flag (spec/permissions.md §2.2): its actor may add new actors up to its role.
+    /// The may-grant flag (spec/permissions.md §2.2): whoever has write behind its actor, or that one itself, may add new actors
+    /// up to its role.
     pub may_grant: bool,
     /// Granted without history: the read n the actor reads from (spec/keys.md §8);
     /// `None` is 0.
@@ -20,11 +21,15 @@ impl Grant {
     pub fn new(role: Role) -> Grant {
         Grant { role, may_grant: false, floor: None }
     }
-    /// Whether this value lets what it gives be granted (spec/validity.md §1.1): it gives
-    /// admin or carries the may-grant flag.
+    /// Whether whoever has it may add actors in some way: it gives admin or carries the may-grant flag.
     pub fn lets_grant(&self) -> bool {
         self.role == osis_base::Role::Admin || self.may_grant
     }
+}
+
+/// The level (spec/actors.md §4) at which what needs role `r` is to be signed: a key for read signs no commit.
+pub(crate) fn signed_at(r: Role) -> Role {
+    r.max(Role::Write)
 }
 
 /// `new` revokes `old` or lowers it in every component (role, may-grant flag; a floor at least

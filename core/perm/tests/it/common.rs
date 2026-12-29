@@ -121,7 +121,7 @@ pub fn place(p: &Perm, x: &WriteId) -> (Id, usize) {
     match p.dated(x) {
         Some((s, t)) => {
             let r = roles[x.1 as usize % 8];
-            (uncid(&s.into()), m::hiding(u32::from_be_bytes(t.as_bytes()[..4].try_into().unwrap()), if x.1 < 8 { m::Need::Role(r) } else { m::Need::Lets(r) }))
+            (uncid(&s.into()), m::hiding(u32::from_be_bytes(t.as_bytes()[..4].try_into().unwrap()), if x.1 < 8 { m::Need::Role(r) } else { m::Need::Flag(r) }))
         }
         None => part(x),
     }
@@ -135,9 +135,7 @@ pub fn trust(p: &Perm) -> BTreeSet<(Id, usize)> {
 pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
     let model = Model::new(w, v);
     for open in [true, false] {
-        // (an act that only says whether an admin's word would stand is the model's own)
-        let mut a = model.verdicts(open);
-        a.iter_mut().for_each(|(x, v)| if !w.takes(*x) { v[1] = None });
+        let a = model.verdicts(open);
         let b = verdicts(p, open);
         if a != b {
             let d: Vec<_> = a.keys().chain(b.keys()).collect::<BTreeSet<_>>().into_iter().filter(|k| a.get(k) != b.get(k)).map(|k| (k, a.get(k), b.get(k))).collect();

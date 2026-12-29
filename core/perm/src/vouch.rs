@@ -5,9 +5,9 @@ use crate::content::{FactClass, Store};
 use crate::actors::Rivals;
 use crate::judge::{Asks, Class, Verdict};
 use crate::look::Look;
-use crate::parts::{giving, Dated, Key, Need, E};
+use crate::parts::{Dated, Key, Need, E};
 use crate::perm::Perm;
-use crate::types::{Commit, CommitList, Content, Word, WriteId};
+use crate::types::{signed_at, Commit, CommitList, Content, Word, WriteId};
 use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,8 +22,8 @@ impl<S: Store + Clone> Perm<S> {
         let l = self.look();
         let mut out: BTreeMap<Tid, BTreeSet<CommitId>> = BTreeMap::new();
         for (s, it) in self.acts_of(c).filter(|x| x.1.could) {
-            for a in it.acts(s).filter(|&a| (a == giving(s) || it.takes()) && l.r.verdict(a) == Verdict::Falls) {
-                let (e, n) = self.parts.need(a);
+            for g in it.acts(s).filter(|&a| l.r.verdict(a) == Verdict::Falls).flat_map(|a| self.parts.grounds(a)) {
+                let (e, n) = (it.by, g.need);
                 if l.r.has(l.p, &l, e, n, it.key.first()) {
                     strikers(&l, e, n, it.key.last(), it.leave.then_some(it.e), &it.asks(), out.entry(it.on).or_default());
                 }
@@ -71,7 +71,7 @@ impl<S: Store + Clone> Perm<S> {
     fn dated_texts<'a>(&'a self, f: &'a ActorId, late: Vec<(ActorKeyId, u64, u64)>) -> impl Iterator<Item = Dated> + 'a {
         let texts = late.into_iter().flat_map(|(k, after, by)| self.facts.store.signed(f, &k, after, by)).filter_map(|id| self.facts.store.get(&id));
         texts.flat_map(|t| {
-            let by = self.parts.actors.auth(f, &t.signed, t.needs, Rivals::Own).dated(t.received);
+            let by = self.parts.actors.auth(f, &t.signed, signed_at(t.needs), Rivals::Own).dated(t.received);
             by.into_iter().map(move |by| Dated { by, on: t.on, need: Need::Role(t.needs) })
         })
     }
@@ -90,7 +90,7 @@ impl<S: Store + Clone> Perm<S> {
     /// By what a succession's date takes what held commit `c` does on `on`, each part.
     fn dated_needs(&self, c: &CommitId, on: &Tid) -> Vec<Need> {
         let items = self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).filter(|&&x| self.parts.it(x).on == *on);
-        let needs = items.flat_map(|&x| if self.parts.it(x).idle() { vec![Need::Role(Role::Write)] } else { self.parts.it(x).acts(x).map(|a| self.parts.need_dated(a)).collect() });
+        let needs = items.flat_map(|&x| if self.parts.it(x).idle() { vec![Need::Role(Role::Write)] } else { self.parts.it(x).acts(x).flat_map(|a| self.parts.grounds(a)).map(|g| g.dated).collect() });
         let facts = self.facts.store.of_commit(c, Some(on)).into_iter().filter_map(|id| self.facts.store.get(&id)).map(|f| Need::Role(f.needs));
         needs.chain(facts).collect()
     }
@@ -109,8 +109,8 @@ impl<S: Store + Clone> Perm<S> {
     fn level(&self, c: &CommitId, on: &Tid, author: &ActorId, keys: &[ActorKeyId]) -> Option<Role> {
         let top = self.parts.actors.level(author, keys)?;
         let items = self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| self.parts.it(s)).filter(|it| it.on == *on);
-        let acts = items.map(|it| if it.idle() || it.takes() { top } else { it.gives().unwrap_or(top) });
-        let facts = self.facts.store.of_commit(c, Some(on)).into_iter().filter_map(|id| self.facts.store.get(&id)).map(|f| if matches!(f.class, FactClass::Purge(_)) { top } else { f.needs });
+        let acts = items.map(|it| if it.idle() || it.takes() || self.look().as_admin(it) { top } else { Role::Write });
+        let facts = self.facts.store.of_commit(c, Some(on)).into_iter().filter_map(|id| self.facts.store.get(&id)).map(|f| if matches!(f.class, FactClass::Purge(_)) { top } else { signed_at(f.needs) });
         Some(acts.chain(facts).max().map_or(top, |l| l.min(top)))
     }
 

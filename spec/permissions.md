@@ -48,15 +48,15 @@ A **grant write** grants, changes or revokes one actor's grant on a thing: a wri
 
 ### 2.2 Values
 - A value holds a role and these fields:
-  - **May-grant flag** (`may_grant`): whether the actor may add others (§2.3). A value **lets grant** its role where that is admin or it carries the flag, and else nothing.
+  - **May-grant flag** (`may_grant`): whether the actor may add others, up to its role (§2.3). A value with it gives its role **with may-grant**. An admin grants without it; with it so may those who have only write behind an actor that is an admin.
   - **`floor`**: a grant **without history** carries the `n` of the key its commit makes (spec/keys.md §8). Its actor reads the current state (spec/keys.md §11), and no commit written before the grant but purge requests (spec/keys.md §10). Such a grant is written by an admin of the target, to an actor with no role there. A change keeps the `floor` unless its writer means to show history.
 - A revoke says **retain or erase** (spec/keys.md §13 Retain): retain where its commit's header names the actor so (spec/wire.md §4 `Role`), else erase. Only a revoke of read or above may say retain. Its author chooses, by default as the thing's current `retention^.0` says (`retain`, spec/history.md §3 In force; none: erase). A reader goes by the header, never by that setting.
 
 ### 2.3 Kinds
 What a grant write needs, and what it can do, goes by its kind.
-- **Self-revoke**: an actor's write on its own grant. It needs the actor's admin key, and no role on the target. It only lowers: what it leaves is the lesser of its value and what the grant gave, in role and in what it lets grant. One that finds nothing to lower does nothing. It carries no list and no rotation (spec/keys.md §5 When).
-- **May-grant grant**: a grant write by an actor whose grant does not give admin and lets grant the role given, to an actor whose grant gives nothing (exactly: spec/validity.md §1.3). It may carry the flag. It carries no list and takes nothing.
-- **Explicit**: any other. It needs admin, and may grant, raise, lower and revoke. One that is to take anything carries a list (spec/validity.md §1.7). One giving a role below admin without a list only gives.
+- **Self-revoke**: an actor's write on its own grant. It needs the actor's admin key, and no role on the target. It only lowers: what it leaves is the lesser of its value and what the grant gave, in role and in the one with may-grant. One that finds nothing to lower does nothing. It carries no list and no rotation (spec/keys.md §5 When).
+- **May-grant grant**: a grant write of a role below admin, not signed as an admin's, by an actor whose grant gives that role or more with may-grant, to an actor whose grant gives nothing (exactly: spec/validity.md §1.3). It needs the actor's key for write: who has only read behind an actor grants nothing. It may carry the flag. It carries no list and takes nothing.
+- **Explicit**: any other. It needs admin, by the actor's key for admin, and may grant, raise, lower and revoke. One that is to take anything carries a list (spec/validity.md §1.7). One giving a role below admin without a list only gives.
 
 ### 2.4 Granting (the writer's checks)
 - **To an actor**: only where the node holds its key unit (spec/actors.md §1), and goes by a current key of it.

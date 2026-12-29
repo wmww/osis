@@ -26,7 +26,7 @@ Whose a commit is comes first, and is spec/actors.md's. This file says what its 
 - **Act**: what a grant write gives, or what it takes. One that does both is two acts. Each act is judged alone, whatever becomes of the others of its commit.
   - A **giving**: a grant write, no self-revoke (spec/permissions.md §2.3), whose value gives a role.
   - A **taking**: a lowering, a self-revoke, or what a succession takes by its date (spec/actors.md §4.2).
-- **Lowering**: a grant write, no self-revoke, that leaves less than admin, in a commit with a list (§1.7). Without a list it takes nothing.
+- **Lowering**: a grant write, no self-revoke, that leaves less than admin with may-grant, in a commit with a list (§1.7). Without a list it takes nothing.
 - **Rests on**: a part rests on the grant of its author on its thing. A self-revoke rests on the grant it lowers, which is that one.
 
 ### 1.2 Order
@@ -37,12 +37,13 @@ What an act needs of the grant it rests on, and the level (spec/actors.md §4.2)
 
 | act | of the grant | level |
 |---|---|---|
-| a giving of role r | that it let grant r (spec/permissions.md §2.2) | r |
+| a giving, as an admin's | that it give admin | admin |
+| a giving of a role r below admin, as a may-grant grant | that it give r or more with may-grant (spec/permissions.md §2.2) | write |
 | a lowering | that it give admin | admin |
-| a self-revoke | that it give more than the write leaves: a higher role, or more that it lets grant | admin |
+| a self-revoke | that it give more than the write leaves: a higher role, or a higher one with may-grant | admin |
 | what a succession takes by its date | what that needed of it (spec/actors.md §4.2) | none |
 
-A giving below admin is a **may-grant grant** where it does not stand as an admin's word: its own lowering does not stand or, with no list, an act needing admin in its place would not. It then stands only where the grant it is on also gives nothing (§1.6) just before it. That is its **condition**.
+A giving below admin has two **ways** to stand, as an admin's and as a **may-grant grant**. What §1.4 and §1.5 say of an act holds of each way by itself, and the act stands where one does. As a may-grant grant it stands only where the grant it is on also gives nothing (§1.6) just before it. That is its **condition**.
 
 ### 1.4 What stands
 > **An act stands if it is its author's, the grant it rests on was given by a standing act earlier than it, and no standing act since then strikes it. What this leaves open goes round in a loop, and that loop is a fork.**
@@ -60,7 +61,7 @@ Acts are **settled** by their reasons, in any order:
 - as standing, once the act is its author's for certain, its grant has a standing giver, and all that would strike the act since then has fallen or is answered by a word that stands;
 - as fallen, once it is not its author's and no word may make it so, or every giver of its grant has fallen, or has a standing strike since that no word may answer; and where acts are held up by each other alone, all of them.
 
-The condition of a may-grant grant settles it alike. When nothing more settles, the other acts are **undecided**.
+The condition of a may-grant grant settles that way alike. When nothing more settles, the other acts are **undecided**.
 
 An undecided act **waits on** each undecided act that may still turn it:
 - one that would give it the grant it rests on, with no standing strike since;
@@ -79,7 +80,7 @@ A **loop** is a set of undecided acts, each waiting, directly or through others 
 4. Else it is an **open fork** (§5): its acts, and all acts and words that wait on them, stay undecided, and count for nothing in the node's reading.
 
 ### 1.6 The role timeline
-- A grant **gives** role r, or **lets grant** it, at a point (a key and its `ts`) where the record grant or a standing giving on it before the point does, and no standing taking on it between the two leaves less.
+- A grant **gives** role r, or gives it with may-grant, at a point (a key and its `ts`) where the record grant or a standing giving on it before the point does, and no standing taking on it between the two leaves less.
 - The **role timeline** is what every grant gives at every point. What a thing's **grants** give, unless a point is named, is read at its end.
 - A grant write **applies** where an act of it stands. The grant write **in force** at a point is the last before it on its grant that applies. A grant's `floor` is that of the last standing giving on it.
 
@@ -88,7 +89,7 @@ A word (spec/actors.md §5) against a lowering says that this one does not strik
 - **Who gives them**:
   - **A lowering's list**, against each lowering of its commit, for each part of each commit it names.
   - **The words of a role commit** W, against each lowering, of an earlier `ts` than W's, that a commit it is against holds, for each part of each commit it names, but for words and for a snapshot.
-- **The word of W stands** where W is its author's at the role asked for here, and that author had it: admin, for an act, or what the content needs; and no lowering since struck that, but one against which a word for the same act stands. It is judged at the start of W's `ts` (§2.1).
+- **The word of W stands** where W is its author's at the level of the role asked for here (§2.1), and that author had that role: admin, for an act, or what the content needs; and no lowering since struck that, but one against which a word for the same act stands. It is judged at the start of W's `ts` (§2.1).
 - **A list's word stands** where its lowering does, unless a later lowering would strike that one but for a word for it, and no word for the act stands against the later one.
 - **For content but purge requests** less is asked. A list's word stands wherever its lowering does. W's stands where its author had what the content needs and each lowering since that struck that has a list naming W.
 
@@ -120,7 +121,7 @@ Every node reads a word as written. What it names is its writer's choice, which 
 ### 1.9 What could have applied
 What a node takes and holds of role commits, and whom a thing reaches (spec/sync-judgement.md §2), goes by what its author could once do, whatever became of that. So it is the same on every side, and holding more only adds to it.
 - A part of a role commit **could have applied** where its author's grant is a record grant, or has a held grant write whose value alone meets what the part needs of it, earlier than the part, and which could itself have applied; and where it is signed with a key that its author ever had, of the level it needs or above, by any succession held. Nothing else is read: no list, lowering, clock or side, nor whether a grant or key stands already.
-- What a part **needs** is the least that one of its acts does (§1.3), and admin for a grant write that has none. Any other part needs the role it is judged by as content, and words need write, both at that level.
+- What a part **needs**, of the grant and as a level, is what one of its acts does in one way (§1.3), and admin for a grant write that has none. Any other part needs the role it is judged by as content, and words need write, both at the level for that (§2.1).
 - A commit whose aspect list goes by link, or whose grant part waits for pages, waits for that. Before, it is refused where its author never had a grant on the thing, or none of its keys.
 
 ## 2. Content
@@ -128,7 +129,7 @@ Content is judged as an act is (§1.4), by the role it needs. Snapshots have a r
 
 ### 2.1 Cuts and answers
 - **Position**: content is judged at the start of its commit's `ts`: later than every grant write of an earlier `ts`, and earlier than every one of that `ts`. That position is its **key**.
-- A delta needs a role r, read, write or admin (§2.2), of its author's grant. It is **valid** where it is its author's at level r, the grant was given r by a standing giving earlier than it, and nothing standing since strikes it, both as for an act. A `created.0` delta is always valid.
+- A delta needs a role r, read, write or admin (§2.2), of its author's grant. It is **valid** where it is its author's at level r, or write where r is read, the grant was given r by a standing giving earlier than it, and nothing standing since strikes it, both as for an act. A `created.0` delta is always valid.
 - A **cut** of a delta is a standing lowering, later than it, that leaves its author's grant less than r. It makes the delta invalid unless a word for the delta against that cut stands (§1.7).
 - One that is not its author's is **hidden** (spec/actors.md §4.3), not invalid.
 

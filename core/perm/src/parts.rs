@@ -4,7 +4,7 @@
 use crate::actors::{Actors, Rivals};
 use crate::auth::Auth;
 use crate::judge::{Asks, Class};
-use crate::types::{mark, Commit, CommitList, Delta, DeltaClass, Grant, PartKind, WriteId};
+use crate::types::{mark, signed_at, Commit, CommitList, Delta, DeltaClass, Grant, PartKind, WriteId};
 use osis_base::flat::{Map, Set, SetMap};
 use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
@@ -65,30 +65,54 @@ pub(super) const END: Key = Key { ts: Ts::MAX, author: ActorId::from_bytes([0xff
 pub(super) enum Need {
     /// That it give a role.
     Role(Role),
-    /// That it let grant one.
-    Lets(Role),
-    /// That it give or let grant more than this (a self-revoke's, of the grant it lowers).
+    /// That it give this one or more with may-grant.
+    Flag(Role),
+    /// That it give more than this, or more with may-grant (a self-revoke's, of the grant it lowers).
     Above(Lvl, Lvl),
 }
 
 impl Need {
     /// A self-revoke's need of the grant it lowers to `v`.
     pub(super) fn left(v: Option<&Grant>) -> Need {
-        let (role, lets) = levels(v);
-        Need::Above(role, lets)
+        let (role, flag) = levels(v);
+        Need::Above(role, flag)
     }
-    pub(super) fn met(self, (role, lets): (Lvl, Lvl)) -> bool {
+    pub(super) fn met(self, (role, flag): (Lvl, Lvl)) -> bool {
         match self {
             Need::Role(r) => role >= Some(r),
-            Need::Lets(r) => lets >= Some(r),
-            Need::Above(r, g) => role > r || lets > g,
+            Need::Flag(r) => flag >= Some(r),
+            Need::Above(r, g) => role > r || flag > g,
         }
     }
 }
 
-/// What a value gives and lets grant.
+/// What a value gives, and what it gives with may-grant.
 pub(super) fn levels(v: Option<&Grant>) -> (Lvl, Lvl) {
-    (v.map(|v| v.role), v.filter(|v| v.lets_grant()).map(|v| v.role))
+    (v.map(|v| v.role), v.filter(|v| v.may_grant).map(|v| v.role))
+}
+/// The same of a record grant.
+pub(super) const RECORD: (Lvl, Lvl) = (ADMIN, None);
+
+/// One way an act may stand (spec/validity.md §1.3).
+#[derive(Clone, Copy)]
+pub(super) struct Ground {
+    /// What it needs of its author's grant, and at which level it is to be its author's.
+    pub need: Need,
+    pub level: Role,
+    /// What the date of a succession needs to take it: `need`, but any role for a self-revoke.
+    pub dated: Need,
+    /// As a may-grant grant: only where the grant it is on gives nothing just before it.
+    pub adds: bool,
+}
+
+impl Ground {
+    fn of(need: Need, level: Role) -> Ground {
+        Ground { need, level, dated: need, adds: false }
+    }
+    /// Those of a giving of `r`: as an admin's and, below admin, as a may-grant grant.
+    pub fn giving(r: Role) -> [Option<Ground>; 2] {
+        [Some(Ground::of(Need::Role(Role::Admin), Role::Admin)), (r < Role::Admin).then_some(Ground { adds: true, ..Ground::of(Need::Flag(r), Role::Write) })]
+    }
 }
 
 /// What succession `by` takes on a thing by its date: what its actor did there that came after that and before the
@@ -108,7 +132,7 @@ impl Dated {
         b.extend(self.on.as_bytes());
         let n = match self.need {
             Need::Role(r) => r as u32,
-            Need::Lets(r) => 8 + r as u32,
+            Need::Flag(r) => 8 + r as u32,
             Need::Above(..) => 16,
         };
         WriteId(CommitId(osis_base::hash::hash(&b)), n)
@@ -137,8 +161,8 @@ pub(super) struct Item {
     pub well: bool,
     /// An actor's write on its own grant: a self-revoke.
     pub leave: bool,
-    /// Whose it is, asked at read, write and admin.
-    pub auth: [Auth; 3],
+    /// Whose it is, asked at write and admin.
+    pub auth: [Auth; 2],
     /// It could have applied (`could`): else it is read as not held.
     pub could: bool,
     /// What a succession takes by its date: it is on no grant.
@@ -159,7 +183,7 @@ impl Item {
     pub fn idle(&self) -> bool {
         self.against.is_some() || self.dated.is_some()
     }
-    /// What its value gives and lets grant.
+    /// What its value gives, and what it gives with may-grant.
     pub fn after(&self) -> (Lvl, Lvl) {
         levels(self.value.as_ref())
     }
@@ -169,40 +193,31 @@ impl Item {
     }
     /// A lowering (spec/validity.md §1.1).
     pub fn lowering(&self) -> bool {
-        !(self.idle() || self.leave) && self.list.is_some() && self.after().0 < ADMIN
+        !(self.idle() || self.leave) && self.list.is_some() && self.after() < (ADMIN, ADMIN)
     }
     /// Whether it holds a taking.
     pub fn takes(&self) -> bool {
         self.leave || self.lowering() || self.dated.is_some()
     }
-    /// Whether its giving stands only by an admin's word or where the grant gives nothing (a may-grant grant).
-    pub fn by_flag(&self) -> bool {
+    /// Whether its giving may stand as a may-grant grant.
+    pub fn adds(&self) -> bool {
         self.gives().is_some_and(|r| r < Role::Admin)
     }
-    /// Its acts. A giving below admin with no list has one more, which takes nothing: an act needing admin in its
-    /// place (spec/validity.md §1.3).
+    /// Its acts.
     pub fn acts(&self, s: Slot) -> impl Iterator<Item = Act> + use<> {
         let on = self.well && self.could && self.against.is_none();
         let g = on && self.gives().is_some();
-        let t = on && (self.takes() || self.by_flag());
+        let t = on && self.takes();
         g.then_some(giving(s)).into_iter().chain(t.then_some(taking(s)))
     }
     /// Whose it is, asked at `l`.
     pub fn auth(&self, l: Role) -> &Auth {
-        let [read, write, admin] = &self.auth;
-        match l {
-            Role::Admin => admin,
-            Role::Write => write,
-            Role::Read | Role::Sync => read,
-        }
+        let [write, admin] = &self.auth;
+        if l == Role::Admin { admin } else { write }
     }
     /// Whether no word is asked for it.
     pub fn plain(&self) -> bool {
         self.auth(Role::Admin).holds(self.received, |_| false)
-    }
-    /// The level act `a` of it is to be signed at.
-    pub fn level(&self, a: Act) -> Role {
-        self.gives().filter(|_| a == giving(slot(a))).unwrap_or(Role::Admin)
     }
     pub fn names(&self, c: &CommitId) -> bool {
         self.list.as_ref().is_some_and(|l| l.covers(c))
@@ -356,12 +371,13 @@ impl Parts {
     fn dated_needs(it: &Item) -> Vec<(Role, Need)> {
         if it.against.is_some() {
             // (what it speaks for may be any act, or content)
-            let levels = [Role::Read, Role::Write, Role::Admin];
-            return levels.iter().flat_map(|&l| [(l, Need::Role(l)), (l, Need::Lets(l))]).chain([(Role::Read, Need::Lets(Role::Sync)), (Role::Admin, Need::Role(Role::Sync))]).collect();
+            let content = [Role::Read, Role::Write, Role::Admin].map(|r| (signed_at(r), Need::Role(r)));
+            let adds = [Role::Sync, Role::Read, Role::Write].map(|r| (Role::Write, Need::Flag(r)));
+            return content.into_iter().chain(adds).chain([(Role::Admin, Need::Role(Role::Sync))]).collect();
         }
-        let gives = it.gives().map(|r| (r, Need::Lets(r)));
-        let takes = it.leave.then_some((Role::Admin, Need::Role(Role::Sync))).or((it.lowering() || it.by_flag()).then_some((Role::Admin, Need::Role(Role::Admin))));
-        gives.into_iter().chain(takes).collect()
+        let gives = it.gives().into_iter().flat_map(Ground::giving).flatten().map(|g| (g.level, g.dated));
+        let takes = it.leave.then_some((Role::Admin, Need::Role(Role::Sync))).or(it.lowering().then_some((Role::Admin, Need::Role(Role::Admin))));
+        gives.chain(takes).collect()
     }
 
     /// The acts by which successions may take part `s` by their dates: made where the first part needs one, gone with the last.
@@ -388,7 +404,7 @@ impl Parts {
     /// `d` as an item, ordered by the succession's ID as by a commit's, of `author` whose grant there is `e`.
     pub fn as_dated(&self, d: Dated, author: ActorId, e: E) -> Option<Item> {
         let ts = self.actors.succession(&d.by)?.ts;
-        Some(Item { key: Key { ts, author, commit: d.by.into(), part: d.id().1 }, id: d.id(), author, on: d.on, by: e, well: true, auth: [Auth::yes(), Auth::yes(), Auth::yes()], dated: Some(d), ..Item::nil() })
+        Some(Item { key: Key { ts, author, commit: d.by.into(), part: d.id().1 }, id: d.id(), author, on: d.on, by: e, well: true, auth: [Auth::yes(), Auth::yes()], dated: Some(d), ..Item::nil() })
     }
 
     fn make_dated(&mut self, d: Dated, author: ActorId, e: E) -> Option<Slot> {
@@ -452,11 +468,11 @@ impl Parts {
         self.commits.get(c).into_iter().flat_map(|v| v.iter().copied()).chain(self.dated_by.of(&SuccessionId(c.0)).iter().copied().collect::<Vec<_>>())
     }
 
-    fn auths(&self, c: &CommitId, author: &ActorId, signed: &[ActorKeyId]) -> [Auth; 3] {
+    fn auths(&self, c: &CommitId, author: &ActorId, signed: &[ActorKeyId]) -> [Auth; 2] {
         if self.forced.contains(c) {
-            return [Auth::yes(), Auth::yes(), Auth::yes()];
+            return [Auth::yes(), Auth::yes()];
         }
-        [Role::Read, Role::Write, Role::Admin].map(|l| self.actors.auth(author, signed, l, Rivals::Own))
+        [Role::Write, Role::Admin].map(|l| self.actors.auth(author, signed, l, Rivals::Own))
     }
 
     /// The acts reading what `e` gives from `k` on are judged again.
@@ -469,7 +485,7 @@ impl Parts {
     /// conditions of the may-grant grants on it.
     pub fn reading_grant(&self, e: E, k: Key) -> impl Iterator<Item = Act> + '_ {
         let ed = self.ed(e);
-        let on = ed.on.range((k, 0)..).filter(|x| self.it(x.1).by_flag()).map(|x| giving(x.1));
+        let on = ed.on.range((k, 0)..).filter(|x| self.it(x.1).adds()).map(|x| giving(x.1));
         let vouched = ed.resting.range((k, 0)..).filter(|x| self.it(x.1).idle()).flat_map(|x| self.spoken_for(x.1));
         ed.resting.range((k, 0)..).flat_map(|x| self.it(x.1).acts(x.1)).chain(on).chain(vouched)
     }
@@ -638,21 +654,17 @@ impl Parts {
         }
     }
 
-    /// What act `a` needs of the grant it rests on (spec/validity.md §1.3): its author's, which a self-revoke lowers.
-    pub fn need(&self, a: Act) -> (E, Need) {
+    /// The ways act `a` may stand (spec/validity.md §1.3), each resting on its author's grant, which a self-revoke lowers.
+    pub fn grounds(&self, a: Act) -> impl Iterator<Item = Ground> + use<> {
         let it = self.it(slot(a));
-        let need = match it.gives() {
-            _ if let Some(d) = it.dated => d.need,
-            _ if it.leave => Need::left(it.value.as_ref()),
-            Some(r) if a == giving(slot(a)) => Need::Lets(r),
-            _ => Need::Role(Role::Admin),
+        let one = |g| [Some(g), None];
+        let all = match it.gives() {
+            _ if let Some(d) = it.dated => one(Ground::of(d.need, Role::Admin)),
+            _ if it.leave => one(Ground { dated: Need::Role(Role::Sync), ..Ground::of(Need::left(it.value.as_ref()), Role::Admin) }),
+            Some(r) if a == giving(slot(a)) => Ground::giving(r),
+            _ => one(Ground::of(Need::Role(Role::Admin), Role::Admin)),
         };
-        (it.by, need)
-    }
-
-    /// What a succession's date needs to take act `a` with: what the act does of that grant, but any role for a self-revoke.
-    pub fn need_dated(&self, a: Act) -> Need {
-        if self.it(slot(a)).leave { Need::Role(Role::Sync) } else { self.need(a).1 }
+        all.into_iter().flatten()
     }
 
     /// The acts whose judging reads act `a`.
@@ -661,12 +673,6 @@ impl Parts {
         let it = self.it(s);
         let mut out = BTreeSet::new();
         if a == taking(s) {
-            if it.by_flag() {
-                out.insert(giving(s));
-            }
-            if !it.takes() {
-                return out;
-            }
             if it.dated.is_some() {
                 for &x in self.taking_of.of(&s) {
                     out.extend(self.it(x).acts(x));

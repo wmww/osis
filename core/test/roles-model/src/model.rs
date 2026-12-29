@@ -169,13 +169,13 @@ type Who = (Id, Option<usize>);
 /// An act, a word or a step of whose a commit is, as `Case` numbers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Node {
-    /// What a part gives, and what it takes.
+    /// What a part gives, as an admin's or, where the flag is set, as a may-grant grant; and what it takes.
     Gives(Id, usize),
+    As(Id, usize, bool),
     Takes(Id, usize),
     /// What succession s hides on a thing by its date alone, of what needed this of its actor's grant there.
     Hides(Id, Tid, Need),
-    /// `Takes` of one that takes nothing: an admin's word for a giving; and that a grant gives something, and nothing, to it.
-    Idle(Id, usize),
+    /// That a grant gives something, and nothing, just before a part on it.
     Has(Id, usize),
     Free(Id, usize),
     /// Commit w's word, as a list of its lowerings' or its own.
@@ -246,7 +246,7 @@ impl World {
     }
     /// A lowering (spec/validity.md §1.1).
     fn lowers(&self, x: (Id, usize)) -> bool {
-        !self.leave(x) && self.grant(x).is_some_and(|g| g.1 < Role::Admin && g.3.is_some())
+        !self.leave(x) && self.grant(x).is_some_and(|g| (g.1 < Role::Admin || !g.2) && g.3.is_some())
     }
     pub fn takes(&self, x: (Id, usize)) -> bool {
         self.leave(x) || self.lowers(x)
@@ -256,25 +256,39 @@ impl World {
     }
 }
 
-/// What a value gives, and lets grant.
+/// What a value gives, and up to what with may-grant.
 fn value(role: Role, flag: bool) -> (Role, Role) {
-    (role, if role == Role::Admin || flag { role } else { Role::None })
+    (role, if flag { role } else { Role::None })
+}
+/// What a record grant gives.
+const RECORD: (Role, Role) = (Role::Admin, Role::None);
+
+/// The level at which a commit is to be its author's for what needs role `r`: none is asked for at read.
+fn level(r: Role) -> Role {
+    r.max(Role::Write)
+}
+
+/// In what ways a giving of `role` stands (spec/validity.md §1.3): the need, the level, and whether as a may-grant grant.
+fn ways_of(role: Role) -> Vec<(Need, Role, bool)> {
+    let flag = (role < Role::Admin).then_some((Need::Flag(role), Role::Write, true));
+    std::iter::once((Need::Role(Role::Admin), Role::Admin, false)).chain(flag).collect()
 }
 
 /// What an act asks of its author's grant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Need {
     Role(Role),
-    Lets(Role),
+    /// That it give this role or more with may-grant.
+    Flag(Role),
     Above(Role, Role),
 }
 
 impl Need {
-    fn met(self, (role, lets): (Role, Role)) -> bool {
+    fn met(self, (role, flag): (Role, Role)) -> bool {
         match self {
             Need::Role(r) => role >= r,
-            Need::Lets(r) => lets >= r,
-            Need::Above(r, g) => role > r || lets > g,
+            Need::Flag(r) => flag >= r,
+            Need::Above(r, g) => role > r || flag > g,
         }
     }
 }
@@ -376,20 +390,20 @@ impl<'a> Model<'a> {
         for (k, x) in order {
             let c = x.0;
             let (a, on) = (self.w.commits[c].author, self.w.on(c).unwrap());
-            let (need, level) = match x.1 {
-                None => (Need::Role(Role::Write), Role::Write),
+            let ways = match x.1 {
+                None => vec![(Need::Role(Role::Write), Role::Write)],
                 Some(p) => match &self.w.parts(c)[p] {
                     Piece::Grant { actor, .. } if *actor == on || self.w.actors.contains_key(&on) || self.twice(c) => continue,
-                    Piece::Grant { role, flag, .. } if self.w.leave((c, p)) => (Need::Above(*role, value(*role, *flag).1), Role::Admin),
-                    Piece::Grant { role: Role::None, .. } => (Need::Role(Role::Admin), Role::Admin),
-                    Piece::Grant { role, .. } => (Need::Lets(*role), *role),
-                    Piece::Content { needs } => (Need::Role(*needs), *needs),
-                    Piece::Purge => (Need::Role(Role::Write), Role::Write),
+                    Piece::Grant { role, flag, .. } if self.w.leave((c, p)) => vec![(Need::Above(*role, value(*role, *flag).1), Role::Admin)],
+                    Piece::Grant { role: Role::None, .. } => vec![(Need::Role(Role::Admin), Role::Admin)],
+                    Piece::Grant { role, .. } => ways_of(*role).into_iter().map(|w| (w.0, w.1)).collect(),
+                    Piece::Content { needs } => vec![(Need::Role(*needs), level(*needs))],
+                    Piece::Purge => vec![(Need::Role(Role::Write), Role::Write)],
                 },
             };
-            let given = self.w.record(a, on) && need.met((Role::Admin, Role::Admin))
+            let given = |need: Need| self.w.record(a, on) && need.met(RECORD)
                 || out.iter().any(|&(g, p)| p.is_some_and(|p| self.w.on(g) == Some(on) && self.w.key(g) < k && self.w.grant((g, p)).is_some_and(|v| v.0 == a && v.1 > Role::None && need.met(value(v.1, v.2)))));
-            if given && (self.v.taken.contains(&c) || self.ever(c) >= level) {
+            if ways.into_iter().any(|(need, l)| given(need) && (self.v.taken.contains(&c) || self.ever(c) >= l)) {
                 out.insert(x);
             }
         }
@@ -513,15 +527,11 @@ impl Build<'_> {
         if matches!(n, Node::Word(..) | Node::Pass(..) | Node::Own(..)) {
             self.case.words.insert(i);
         }
-        if matches!(n, Node::Word(_, true, _)) {
+        if matches!(n, Node::Word(_, true, _) | Node::As(..)) {
             self.case.lists.insert(i);
         }
         self.todo.push(n);
         i
-    }
-
-    fn takes(&mut self, x: (Id, usize)) -> usize {
-        self.n(if self.m.w.takes(x) { Node::Takes(x.0, x.1) } else { Node::Idle(x.0, x.1) })
     }
 
     /// The words by which lowering `r` does not strike `of`. None: one that needs nothing more.
@@ -581,7 +591,7 @@ impl Build<'_> {
             return vec![from(None)];
         }
         let mut out = vec![];
-        if w.record(a, on) && need.met((Role::Admin, Role::Admin)) {
+        if w.record(a, on) && need.met(RECORD) {
             out.push(from(None));
         }
         out.extend(acts.iter().filter(|&&g| w.gives(g) && w.key(g.0) < key && g.0 != x.0 && need.met(val(g))).map(|&g| from(Some(g))).collect::<Vec<_>>());
@@ -625,18 +635,19 @@ impl Build<'_> {
         let admin = Need::Role(Role::Admin);
         let needs = match n {
             Node::Gives(c, p) => {
-                let (_, role, ..) = w.grant((c, p)).unwrap();
-                let mut out = self.mine(c, role, OWN, false, Need::Lets(role));
-                out.push(self.ways((c, Some(p)), w.on(c).unwrap(), w.key(c), Need::Lets(role), None, false));
-                if role < Role::Admin {
-                    // by an admin's word, or where the grant gives nothing
-                    let word = self.takes((c, p));
-                    let free = self.n(Node::Free(c, p));
-                    out.push(vec![Way { by: Some(word), cuts: vec![] }, Way { by: Some(free), cuts: vec![] }]);
+                let ways = ways_of(w.grant((c, p)).unwrap().1);
+                vec![ways.into_iter().map(|x| Way { by: Some(self.n(Node::As(c, p, x.2))), cuts: vec![] }).collect()]
+            }
+            Node::As(c, p, flag) => {
+                let (need, l, _) = ways_of(w.grant((c, p)).unwrap().1).into_iter().find(|x| x.2 == flag).unwrap();
+                let mut out = self.mine(c, l, OWN, false, need);
+                out.push(self.ways((c, Some(p)), w.on(c).unwrap(), w.key(c), need, None, false));
+                if flag {
+                    out.push(self.sure(Node::Free(c, p)));
                 }
                 out
             }
-            Node::Takes(c, p) | Node::Idle(c, p) => {
+            Node::Takes(c, p) => {
                 let g = w.grant((c, p)).unwrap();
                 let need = if w.leave((c, p)) { Need::Above(g.1, value(g.1, g.2).1) } else { admin };
                 let mut out = self.mine(c, Role::Admin, OWN, w.leave((c, p)), if w.leave((c, p)) { Need::Role(Role::Sync) } else { need });
@@ -668,7 +679,7 @@ impl Build<'_> {
                 if list {
                     vec![self.ways((v, Some(0)), on, w.key(v), Need::Role(of.2), Some(of), true)]
                 } else {
-                    let mut out = self.mine(v, of.2, OWN, false, Need::Role(of.2));
+                    let mut out = self.mine(v, level(of.2), OWN, false, Need::Role(of.2));
                     out.push(self.ways((v, None), on, (w.commits[v].ts, 0, 0), Need::Role(of.2), Some(of), false));
                     out
                 }
@@ -686,7 +697,7 @@ impl Build<'_> {
             Node::Counts(c, p, r, how) => {
                 let class = if matches!(w.parts(c)[p], Piece::Purge) { Class::Asked } else { Class::Kept };
                 let mut out = vec![self.ways((c, Some(p)), w.on(c).unwrap(), (w.commits[c].ts, 0, 0), Need::Role(r), Some((c, class, r)), false)];
-                out.extend(self.mine(c, r, how, false, Need::Role(r)));
+                out.extend(self.mine(c, level(r), how, false, Need::Role(r)));
                 out
             }
         };
@@ -714,7 +725,9 @@ impl Model<'_> {
             if self.w.gives(x) {
                 b.n(Node::Gives(x.0, x.1));
             }
-            b.takes(x);
+            if self.w.takes(x) {
+                b.n(Node::Takes(x.0, x.1));
+            }
         }
         for &c in self.v.held.keys() {
             for (p, piece) in self.w.parts(c).iter().enumerate() {
@@ -727,20 +740,20 @@ impl Model<'_> {
                     for how in [Rivals::Own, Rivals::All, Rivals::Any] {
                         b.n(Node::Counts(c, p, r, how));
                     }
-                    b.n(Node::Pass(c, 0, r, OWN, false, Need::Role(r)));
+                    b.n(Node::Pass(c, 0, level(r), OWN, false, Need::Role(r)));
                 }
             }
             if self.w.on(c).is_some() {
                 for p in (0..self.w.parts(c).len()).map(Some).chain([None]) {
-                    if let Some((l, leave, need)) = self.asks(c, p) {
+                    for (l, leave, need) in self.asks(c, p) {
                         b.n(Node::Pass(c, 0, l, OWN, leave, need));
                     }
                 }
                 if self.w.words(c).is_some() {
                     // (what a succession takes of it by its date it takes, and is trusted for, whether or not anything asks yet)
-                    for l in [Role::Read, Role::Write, Role::Admin] {
-                        b.n(Node::Pass(c, 0, l, OWN, false, Need::Role(l)));
-                        b.n(Node::Pass(c, 0, l, OWN, false, Need::Lets(l)));
+                    for r in [Role::Sync, Role::Read, Role::Write, Role::Admin] {
+                        b.n(Node::Pass(c, 0, level(r), OWN, false, Need::Role(r)));
+                        b.n(Node::Pass(c, 0, Role::Write, OWN, false, Need::Flag(r)));
                     }
                     b.n(Node::Pass(c, 0, Role::Admin, OWN, false, Need::Role(Role::Sync)));
                     b.n(Node::Word(c, false, (c, Class::Listed, Role::Admin)));
@@ -769,7 +782,7 @@ impl Model<'_> {
         let mut out = BTreeMap::new();
         for (n, &i) in &r.nodes {
             if let Node::Counts(c, p, role, Rivals::Own) = *n {
-                let mine = self.v.taken.contains(&c) || r.s.stands[r.nodes[&Node::Pass(c, 0, role, OWN, false, Need::Role(role))]];
+                let mine = self.v.taken.contains(&c) || r.s.stands[r.nodes[&Node::Pass(c, 0, level(role), OWN, false, Need::Role(role))]];
                 let e = out.entry((c, p)).or_insert((BTreeSet::new(), false));
                 e.1 |= mine;
                 if r.s.stands[i] {
@@ -811,26 +824,25 @@ impl Model<'_> {
         m.takings(&r, |i| r.s.stands[i])
     }
 
-    /// The level that whose it is is asked at, whether as of a self-revoke, and what is needed of the grant: of a grant write by
-    /// its part, or of a commit's words.
-    fn asks(&self, c: Id, p: Option<usize>) -> Option<(Role, bool, Need)> {
-        let Some(p) = p else { return Some((Role::Write, false, Need::Role(Role::Write))) };
-        let g = self.w.grant((c, p))?;
-        Some(if self.w.gives((c, p)) {
-            (g.1.max(Role::Read), false, Need::Lets(g.1))
+    /// The levels that whose it is is asked at, any one enough, whether as of a self-revoke, and what is needed of the grant: of a
+    /// grant write by its part, or of a commit's words.
+    fn asks(&self, c: Id, p: Option<usize>) -> Vec<(Role, bool, Need)> {
+        let Some(p) = p else { return vec![(Role::Write, false, Need::Role(Role::Write))] };
+        let Some(g) = self.w.grant((c, p)) else { return vec![] };
+        if self.w.gives((c, p)) {
+            ways_of(g.1).into_iter().map(|(need, l, _)| (l, false, need)).collect()
         } else if self.w.leave((c, p)) {
-            (Role::Admin, true, Need::Role(Role::Sync))
+            vec![(Role::Admin, true, Need::Role(Role::Sync))]
         } else {
-            (Role::Admin, false, Need::Role(Role::Admin))
-        })
+            vec![(Role::Admin, false, Need::Role(Role::Admin))]
+        }
     }
 
     /// The role commits that could have applied and are not their authors' at a level an act or their words need.
     pub fn hidden(&self) -> Set {
         let r = self.read();
-        self.could.iter().filter(|&&(c, p)| self.asks(c, p).is_some_and(|(l, leave, need)| {
-            !self.v.taken.contains(&c) && !r.s.stands[r.nodes[&Node::Pass(c, 0, l, OWN, leave, need)]]
-        })).map(|x| x.0).collect()
+        let mine = |c: Id, asks: &[(Role, bool, Need)]| asks.iter().any(|&(l, leave, need)| r.s.stands[r.nodes[&Node::Pass(c, 0, l, OWN, leave, need)]]);
+        self.could.iter().map(|&(c, p)| (c, self.asks(c, p))).filter(|(c, asks)| !asks.is_empty() && !self.v.taken.contains(c) && !mine(*c, asks)).map(|x| x.0).collect()
     }
 
     /// Those that may matter: none that lacks a word against a succession where an admin of its thing has spoken against that.
@@ -867,8 +879,8 @@ impl Model<'_> {
             false
         };
         self.could.iter().filter(|&&(c, p)| {
-            let Some((l, leave, need)) = self.asks(c, p) else { return false };
-            !self.v.taken.contains(&c) && !up(Node::Pass(c, 0, l, OWN, leave, need)) && !over(c, l, leave, need)
+            let asks = self.asks(c, p);
+            !self.v.taken.contains(&c) && !asks.iter().any(|&(l, leave, need)| up(Node::Pass(c, 0, l, OWN, leave, need))) && !asks.iter().all(|&(l, leave, need)| over(c, l, leave, need))
         }).map(|x| x.0).collect()
     }
 
@@ -959,7 +971,7 @@ fn taking(n: Node) -> Option<(Id, usize)> {
 pub fn hiding(t: Tid, need: Need) -> usize {
     let k = match need {
         Need::Role(r) => r as usize,
-        Need::Lets(r) => 5 + r as usize,
+        Need::Flag(r) => 5 + r as usize,
         Need::Above(..) => 0,
     };
     100 * (1 + t as usize) + k

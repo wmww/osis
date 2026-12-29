@@ -312,7 +312,7 @@ impl<S: Store + Clone> Perm<S> {
             let mut perm = self.clone();
             let ch = perm.show(&hidden);
             // (the same parts, so the same acts by number)
-            let [was, now] = [self.reading(), perm.reading()].map(|r| r.open.iter().copied().filter(|&a| (a == giving(slot(a)) || self.parts.it(slot(a)).takes()) && self.parts.it(slot(a)).dated.is_none()).collect::<BTreeSet<Act>>());
+            let [was, now] = [self.reading(), perm.reading()].map(|r| r.open.iter().copied().filter(|&a| self.parts.it(slot(a)).dated.is_none()).collect::<BTreeSet<Act>>());
             ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(was.symmetric_difference(&now).map(|&a| self.parts.it(slot(a)).on)).collect()
         })
     }
@@ -427,8 +427,7 @@ impl<S: Store + Clone> Perm<S> {
         let ids: BTreeSet<WriteId> = acts.iter().flat_map(|&a| [parts.it(slot(a)).id, self.parts.it(slot(a)).id]).collect();
         let mut loose = vec![];
         for id in ids {
-            // (that a part that takes nothing is an admin's word is no act of the rule's: `Item::acts`)
-            let part = |l: &Look<'_>| l.p.part(&id).map(|(s, it)| (it.clone(), [l.r.verdict(giving(s)) == Verdict::Stands, it.takes() && l.r.verdict(taking(s)) == Verdict::Stands]));
+            let part = |l: &Look<'_>| l.p.part(&id).map(|(s, it)| (it.clone(), [giving(s), taking(s)].map(|a| l.r.verdict(a) == Verdict::Stands)));
             let (o, n) = (part(&old), part(&new));
             if let Some((it, [_, on])) = n.as_ref().filter(|x| x.0.takes()) {
                 loose.push((id, *on != self.trust.contains(&it.id)));
@@ -653,8 +652,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// Whether an act of a grant write of `on`'s things is undecided in the node's own reading, per thing.
     pub fn undecided(&self) -> BTreeSet<Tid> {
-        // (the second act of a giving that only gives is none of the rule's: `Item::acts`)
-        self.reading().open.iter().map(|&a| (a, self.parts.it(slot(a)))).filter(|x| x.1.dated.is_none()).filter(|(a, it)| *a == giving(slot(*a)) || it.takes()).map(|x| x.1.on).collect()
+        self.reading().open.iter().map(|&a| self.parts.it(slot(a))).filter(|it| it.dated.is_none()).map(|it| it.on).collect()
     }
 
     // ---- readings ----
@@ -752,7 +750,7 @@ impl<S: Store + Clone> Perm<S> {
         let of = |&s: &parts::Slot| {
             let it = self.parts.it(s);
             let on = |a: Act| it.acts(s).any(|x| x == a).then(|| r.verdict(a));
-            (it.id, [on(giving(s)), on(taking(s)).filter(|_| it.takes())])
+            (it.id, [on(giving(s)), on(taking(s))])
         };
         self.parts.ids.values().filter(|&&s| !self.parts.it(s).idle()).map(of).filter(|x| self.could(&x.0)).collect()
     }
@@ -895,7 +893,7 @@ impl<S: Store + Clone> Perm<S> {
         self.ever_granted(t).into_iter().map(|a| (a, self.values(&a, t, None, side))).filter(|x| !x.1.is_empty()).collect()
     }
 
-    /// The role (actor, target) gives in the end, and what it lets grant.
+    /// The role (actor, target) gives in the end, and the one it gives with may-grant.
     pub fn last_role(&self, actor: &ActorId, target: &Tid) -> (Option<Role>, Option<Role>) {
         self.look().last_role(&(*actor, *target))
     }

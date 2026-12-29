@@ -17,6 +17,7 @@ Other permission notes: actors, their keys and who is behind them: notes/actors.
 
 ## May-grant
 A grant's value is a role and a may-grant flag. Without the flag, link joiners are either unnamed or able to evict each other.
+- **Behind an actor** an admin's grant is for its admins to use, and may-grant for its writers. Reading behind it grants nothing, as the least role on the way counts (vision). So a commit is never signed with a key for read, which only opens and proves who asks.
 - With it an actor adds others up to its own role. It takes nothing, carries no list, and only adds an actor with no current grant there.
 - **A lower level is an arrangement**: to let a person add readers and no more, a thing A holds read with the flag by its actor, and the person has write on A.
 - Clearing the flag asks after the grants made by it, as a lowering does.

@@ -786,3 +786,65 @@ fn no_room(n: usize) {
     assert_eq!(role(&w, 0), [None, Some(Admin)], "who chose, at rest, {n}");
     assert_eq!(role(&w, 2), [Some(Admin), None], "who did not");
 }
+
+// spec/validity.md §1.3: F, the actor of A, has a grant on T, and node 1 a role on A. Whom node 1 lets in on T as F. An admin's grant is an admin's
+// to use; one with may-grant a writer's, for a role below admin and up to its own; and a reader lets in nobody.
+#[test]
+fn who_behind_an_actor_lets_others_in() {
+    for behind in [Read, Write, Admin] {
+        for (role, may_grant) in [(Admin, false), (Admin, true), (Write, true), (Read, true), (Write, false)] {
+            let mut w = World::new(4);
+            w.make(0, "A", "#0", &[1]);
+            w.grants(0, "A", "#1", behind);
+            w.tell();
+            w.actor(0, "F", "A");
+            w.tell();
+            w.make(2, "T", "#2", &[0, 1, 3]);
+            w.grants_with(2, "T", "F", &osis_schema::core_types::Grant { may_grant, ..grant(role) }, osis_engine::flows::grants::History::All);
+            w.tell();
+            let (t, to) = (w.is("T"), w.is("#3"));
+            // (what is shown is kept while a pass is under way)
+            w.nodes[1].engine.open_pass();
+            w.show(1, to);
+            for gives in [Admin, Write, Read] {
+                let may = behind == Admin && role == Admin || behind >= Write && may_grant && gives < Admin && gives <= role;
+                let mut n = w.nodes[1].copy().unwrap();
+                let r = n.engine.grant(&t, to, &grant(gives));
+                let what = format!("{behind:?} behind F with {role:?}, may-grant {may_grant}, gives {gives:?}: {r:?}");
+                println!("{what}");
+                let needs = if may_grant && gives < Admin && gives <= role { Write } else { Admin };
+                match r {
+                    Ok(_) => assert!(may, "{what}"),
+                    Err(e) => assert!(!may && matches!(e, osis_engine::Error::Permission { needs: n, .. } if n == needs), "{what}"),
+                }
+                assert_eq!(n.engine.grants(&t).get(&to).map(|g| g.role), may.then_some(gives), "{what}");
+            }
+        }
+    }
+}
+
+// spec/validity.md §1.1: may-grant is taken from an admin's grant by a lowering, whose list keeps who was let in by it until then
+#[test]
+fn an_admins_may_grant_goes_and_who_it_let_in_stays() {
+    let mut w = World::new(4);
+    w.make(0, "A", "#0", &[1]);
+    w.grants(0, "A", "#1", Write);
+    w.tell();
+    w.actor(0, "F", "A");
+    w.tell();
+    w.make(2, "T", "#2", &[0, 1, 3]);
+    let admin = |may_grant| osis_schema::core_types::Grant { may_grant, ..grant(Admin) };
+    w.grants_with(2, "T", "F", &admin(true), osis_engine::flows::grants::History::All);
+    w.tell();
+    w.grants(1, "T", "#3", Read);
+    w.tell();
+    let (t, f, two, three) = (w.is("T"), w.is("F"), w.is("#2"), w.is("#3"));
+    w.nodes[2].engine.grant(&t, f, &admin(false)).unwrap();
+    w.tell();
+    for i in 0..4 {
+        let g = w.nodes[i].engine.grants(&t);
+        assert_eq!((g[&f].role, g[&f].may_grant, g.get(&three).map(|g| g.role)), (Admin, false, Some(Read)), "node {i}");
+    }
+    w.nodes[1].engine.lower(&t, &osis_engine::flows::grants::Lowering { actor: three, new: None, retain: None }).unwrap_err();
+    assert!(matches!(w.nodes[1].engine.grant(&t, two, &grant(Read)), Err(osis_engine::Error::Permission { needs: Admin, .. })));
+}

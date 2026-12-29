@@ -59,7 +59,7 @@ Rivals come together where all their lines end with the same keys. Until then th
 A commit names one author, an actor F, and is signed with one or more keys of F.
 
 ### 4.1 Signing
-A node signs with the key of the lowest level that will do, of **each** current set of F that it holds, those of rivals it does not go by among them.
+A node signs with the key of the lowest level that will do, of **each** current set of F that it holds, those of rivals it does not go by among them. That is at least write: a key for read signs no commit.
 
 ### 4.2 The rule
 A commit is **authored at level l**, for a thing T it writes, where it **passes** the first set of F at l. It passes a set X where it is signed with a key of level l or above of X or of a set that came of X, and
@@ -74,7 +74,7 @@ A lower succession is not asked about where l is admin; where the commit is sign
 - Each part of a commit is judged so on its own thing, as words are.
 - A part counts for no more than the highest level it is authored at (spec/validity.md §1.3). One authored at none that it needs is **unauthored**.
 - When each commit came is kept with it, for as long as it is held.
-- **What a date takes**: what a commit c of F does on T and a node received before S but after S's `ts`, S takes by a **taking** of F's on T (spec/validity.md §1.1). There is one for each T and each need: what c's part needs of F's grant on T, but any role for a self-revoke. A word of F's for another commit of F's (§5.2) needs none there itself: it is taken by what takes that which it speaks for, each such part by itself. It
+- **What a date takes**: what a commit c of F does on T and a node received before S but after S's `ts`, S takes by a **taking** of F's on T (spec/validity.md §1.1). There is one for each T and each need: what c's part needs of F's grant on T, in each way it may stand, but any role for a self-revoke. A word of F's for another commit of F's (§5.2) needs none there itself: it is taken by what takes that which it speaks for, each such part by itself. It
   - rests on F's grant on T, and needs that of it. It is F's at every level;
   - is ordered by S's key, (`ts`, F, ID of S);
   - stands, falls, waits on others and is trusted as any act (spec/validity.md §1.4, §1.5). A list or a word on T that names S speaks for it. Nothing else of S is judged on T.

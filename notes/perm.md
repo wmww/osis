@@ -19,7 +19,7 @@ The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes
 | `vouch.rs` | what a node has to say: `owed` |
 | `perm.rs` | `Perm`: the two readings, the trust set, forks, what is hidden, batches, `Changed` |
 
-A grant write has at most two acts: what it gives and what it takes. A commit's own words are an item with no act.
+A grant write has at most two acts: what it gives and what it takes. An act stands in one of its ways (`Ground`): a giving below admin has two, as an admin's and as a may-grant grant, and every walk over what an act hangs on goes by way. A commit's own words are an item with no act.
 
 ## Keys
 - Perm is given no succession of a fixed actor: the engine refuses it where it comes (`actors::learn`), and only it holds the records that tell.

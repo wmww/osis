@@ -615,10 +615,10 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
 }
 
 /// Whether a write of `new` on (`actor`, `target`), no self-revoke, carries its writer's list (spec/validity.md
-/// §1.7 List): a revoke, or one giving below admin that takes anything of the grant.
+/// §1.7 List): a revoke, or one that takes anything of the grant.
 pub(crate) fn lists(core: &State, actor: &ActorId, target: &Tid, new: Option<Grant>) -> bool {
     let takes = |g: &Grant| core.perm().on(target).values(actor, target, None, Side::Own).iter().any(|old| !osis_perm::lowers(Some(old), Some(g)));
-    new.is_none_or(|g| g.role < Role::Admin && takes(&g))
+    new.is_none_or(|g| takes(&g))
 }
 
 /// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, actor, new

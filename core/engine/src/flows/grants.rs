@@ -61,7 +61,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<ActorId>, target: Ti
     if actor == ActorId::PUBLIC && (grant.role > Role::Read || grant.may_grant) {
         return Err(Error::Misuse("the public is granted at most read, without may-grant"));
     }
-    let (who, admin) = tx.core.granter(author, &target, grant.role).ok_or(Error::Permission { tid: target, needs: Role::Admin })?;
+    let (who, admin) = tx.core.granter(author, &target, grant.role)?;
     let held = tx.core.grant_now(&target, &actor);
     let author_floor = tx.core.grant_now(&target, &who).and_then(|g| g.floor).unwrap_or(0);
     let below = held.is_some_and(|g| g.role > grant.role);
@@ -114,7 +114,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<ActorId>, target: Ti
     }
     if !admin {
         m.unchecked();
-        m.level = Some(grant.role.max(Role::Read));
+        m.level = Some(Role::Write);
     }
     let mut done = Done::default();
     match keys {
@@ -323,17 +323,28 @@ impl Engine {
 
 impl State {
 
-    /// Who grants `role` on `target`, `author` where given, and whether as an admin of it: else by a grant that lets it.
-    pub(crate) fn granter(&self, author: Option<ActorId>, target: &Tid, role: Role) -> Option<(ActorId, bool)> {
+    /// Who grants `role` on `target`, `author` where given, and whether as an admin of it: else by may-grant, which whoever has write
+    /// behind the one that has it may use (spec/validity.md §1.3). `Permission`: the role on `target` this node lacks for either.
+    pub(crate) fn granter(&self, author: Option<ActorId>, target: &Tid, role: Role) -> Result<(ActorId, bool)> {
         let own = self.node_actors();
         let admin = |f: &ActorId| self.role_now(f, target) == Some(Role::Admin) && self.signs(f) == Some(Role::Admin);
-        let lets = |f: &ActorId| self.perm().on(target).last_role(f, target).1 >= Some(role) && self.signs(f) >= Some(role.max(Role::Read));
+        let adds = |f: &ActorId| role < Role::Admin && self.perm().on(target).last_role(f, target).1 >= Some(role);
+        let lets = |f: &ActorId| adds(f) && self.signs(f) >= Some(Role::Write);
+        let refused = || {
+            let short = author.map_or_else(|| own.keys().any(|f| !self.link_actors.contains_key(f) && adds(f) && !lets(f)), |f| adds(&f));
+            Error::Permission { tid: *target, needs: if short { Role::Write } else { Role::Admin } }
+        };
         let who = match author {
             Some(f) => Some(f),
             None => self.writer(&[(*target, Role::Admin)], None).or_else(|| own.keys().copied().find(|f| !self.link_actors.contains_key(f) && lets(f))),
-        }?;
+        }
+        .ok_or_else(refused)?;
         let admin = admin(&who);
-        (admin || lets(&who)).then_some((who, admin)).filter(|_| self.usable(target, Some(Role::Admin)) == Some(Role::Admin))
+        match admin || lets(&who) {
+            true if self.usable(target, Some(Role::Admin)) == Some(Role::Admin) => Ok((who, admin)),
+            true => Err(Error::Permission { tid: *target, needs: Role::Admin }),
+            false => Err(refused()),
+        }
     }
 
     /// Whether a lowering of `actor`'s grant on `target`, by `author` where given, is a self-revoke (spec/permissions.md §2.3): this
@@ -360,7 +371,7 @@ impl Engine {
     /// carries its author's list, else every write of the actor's it puts in question drops,
     /// received or not. `then` runs in the same transaction.
     pub(crate) fn grant_signed_then(&mut self, author: Option<ActorId>, target: Tid, actor: ActorId, grant: &Grant, history: History, then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
-        let who = self.core.granter(author, &target, grant.role).filter(|x| x.1).map(|x| x.0);
+        let who = self.core.granter(author, &target, grant.role).ok().filter(|x| x.1).map(|x| x.0);
         let audits = who.filter(|_| self.needs_list(&target, actor, Some(grant)));
         let (list, covers) = match audits {
             Some(who) => self.lowering_list(who, target, &[actor])?,
