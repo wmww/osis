@@ -7,11 +7,11 @@ use crate::{codec_enum, codec_struct};
 use crate::keys::Aspect;
 use crate::path::{Path, PathError, PathErrorKind};
 use crate::statics::CORE;
-use osis_base::{ActorKey, ActorKeyId, Ak, CommitId, CreationRecord, KeyId, LevelKeys, Ref, Role, Value, Time, Weak};
+use osis_base::{ActorId, ActorKeyId, Ak, CommitId, CreationRecord, KeyId, Ref, Role, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
-pub const ROLE_ASPECTS: [&str; 7] = ["roles.0", "secrets.0", "keys.0", "actor.0", "seeds.0", "succession.0", "vouches.0"];
+pub const ROLE_ASPECTS: [&str; 6] = ["roles.0", "secrets.0", "keys.0", "actor.0", "seeds.0", "vouches.0"];
 
 pub fn is_role_aspect(ak: &str) -> bool {
     ROLE_ASPECTS.contains(&ak)
@@ -51,30 +51,17 @@ impl Codec for CreationRecord {
         CreationRecord::to_value(self)
     }
     fn from_value(v: &Value) -> Result<CreationRecord, PathError> {
-        // An unknown case of an actor's keys parks the thing (spec/wire.md §3).
-        if let Value::Map(m) = v
-            && let Some(Value::Map(keys)) = m.get(&Value::Int(1))
-        {
-            keys.values().try_for_each(|k| <ActorKey as Codec>::from_value(k).map(drop)).map_err(|e| e.within(crate::Step::Field(1)))?;
-        }
         CreationRecord::from_value(v).ok_or_else(|| mismatch("creation record"))
     }
 }
 
-/// `actor_key`: the public halves of an actor's key (spec/wire.md §3).
-impl Codec for ActorKey {
+/// An actor (spec/actors.md §1), by its ID's bytes.
+impl Codec for ActorId {
     fn to_value(&self) -> Value {
-        ActorKey::to_value(self)
+        Value::bytes(self.as_bytes())
     }
-    fn from_value(v: &Value) -> Result<ActorKey, PathError> {
-        for (f, x) in rt::struct_map(v)?.iter() {
-            if let (Value::Int(f), Value::Enum(c, _)) = (f, x)
-                && *c != 1
-            {
-                return Err(PathError::new(Path::root().push(crate::Step::Field(f.unsigned_abs())), PathErrorKind::UnknownCase(*c)));
-            }
-        }
-        ActorKey::from_value(v).ok_or_else(|| mismatch("an actor's key"))
+    fn from_value(v: &Value) -> Result<ActorId, PathError> {
+        <[u8; 32]>::from_value(v).map(ActorId::from_bytes)
     }
 }
 
@@ -104,7 +91,7 @@ codec_struct! {
 codec_struct! {
     /// A seal, by the key it holds and its actor.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct SealId { 0 key: KeyId, 1 actor: Weak }
+    pub struct SealId { 0 key: KeyId, 1 actor: ActorId }
 }
 codec_struct! {
     /// `keys.0`: what a part adds to a thing's keys in the clear (spec/wire.md §7).
@@ -124,49 +111,9 @@ codec_struct! {
     pub struct Secrets { 0 seals: BTreeMap<SealId, Value>, 1 history: BTreeMap<KeyId, HistoryEntry> }
 }
 codec_struct! {
-    /// `succession.0` (spec/actors.md §2). Read by `gives`.
-    #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Succession { 0 admin: Option<ActorKey>, 1 write: Option<ActorKey>, 2 read: Option<ActorKey>, 3 told: Option<Vec<u8>> }
-}
-
-/// What a succession gives its actor.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Gives {
-    /// A whole set, signed for with admin keys.
-    Whole(LevelKeys),
-    /// The keys for write and read, signed for with write keys; `read` `None`: that for write.
-    Lower { write: ActorKey, read: Option<ActorKey> },
-    /// None: the actor is closed, signed for with admin keys.
-    Nothing,
-}
-
-impl Succession {
-    pub fn new(gives: Gives, told: Option<Vec<u8>>) -> Succession {
-        let (admin, write, read) = match gives {
-            Gives::Whole(LevelKeys { admin, write, read }) => (Some(admin), write, read),
-            Gives::Lower { write, read } => (None, Some(write), read),
-            Gives::Nothing => (None, None, None),
-        };
-        Succession { admin, write, read, told }
-    }
-    /// `None`, bad input: a key for read alone, or one key given twice.
-    pub fn gives(&self) -> Option<Gives> {
-        let keys: Vec<&ActorKey> = [&self.admin, &self.write, &self.read].into_iter().flatten().collect();
-        if keys.iter().collect::<BTreeSet<_>>().len() != keys.len() {
-            return None;
-        }
-        match (self.admin.clone(), self.write.clone(), self.read.clone()) {
-            (Some(admin), write, read) => Some(Gives::Whole(LevelKeys { admin, write, read })),
-            (None, Some(write), read) => Some(Gives::Lower { write, read }),
-            (None, None, None) => Some(Gives::Nothing),
-            (None, None, Some(_)) => None,
-        }
-    }
-}
-codec_struct! {
     /// Which seal of a seed: of key `key` of actor `of`, to actor `to`.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct SeedId { 0 of: Weak, 1 key: ActorKeyId, 2 to: Weak }
+    pub struct SeedId { 0 of: ActorId, 1 key: ActorKeyId, 2 to: ActorId }
 }
 codec_struct! {
     /// A seal of a seed: `keys` those of its actor it is sealed to, `sealed` a `sealed` value.
@@ -176,7 +123,7 @@ codec_struct! {
 codec_struct! {
     /// A superseded read key of an actor.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct SeedName { 0 of: Weak, 1 key: ActorKeyId }
+    pub struct SeedName { 0 of: ActorId, 1 key: ActorKeyId }
 }
 codec_struct! {
     /// What `seeds.0` hides (spec/keys.md §9): seals of seeds, and the seeds of earlier read keys.
@@ -326,10 +273,10 @@ codec_struct! {
 }
 
 /// Grants by actor (spec/data-model.md §9 `roles.0`).
-pub type Grants = BTreeMap<Weak, Grant>;
+pub type Grants = BTreeMap<ActorId, Grant>;
 /// What `actor.0` hides: per actor, what opens its record's commitment to the thing (`osis_crypto::actor_of`). One that does not is
 /// as absent.
-pub type ActorNames = BTreeMap<Weak, [u8; 32]>;
+pub type ActorNames = BTreeMap<ActorId, [u8; 32]>;
 /// What `actor.0` and `seeds.0` hold: hidden values by read key (`osis_crypto::seal_hidden`).
 pub type Hidden = BTreeMap<KeyId, Vec<u8>>;
 
@@ -343,8 +290,6 @@ pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
 pub const ACTOR: Aspect<Hidden> = Aspect::new("actor.0", &CORE);
 /// `seeds.0`: the seeds of the thing's actors, each value a hidden `Seeds`.
 pub const SEEDS: Aspect<Hidden> = Aspect::new("seeds.0", &CORE);
-/// `succession.0` on an actor.
-pub const SUCCESSION: Aspect<Succession> = Aspect::new("succession.0", &CORE);
 codec_struct! {
     /// A node's dial entry (`dial.0`): its 32-byte dialable key and its URLs.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -357,10 +302,10 @@ pub const DIAL: Aspect<DialList> = Aspect::new("dial.0", &CORE);
 pub const SETTINGS: Aspect<Weak> = Aspect::new("settings^.0", &CORE);
 /// `dial_on^.0` on a node root: the things the node keeps its dial entry on (spec/sync-set.md §1).
 pub const DIAL_ON: Aspect<BTreeSet<Weak>> = Aspect::new("dial_on^.0", &CORE);
-/// `caps^.0`: each node's caps, by its node root.
-pub const CAPS: Aspect<BTreeMap<Weak, Caps>> = Aspect::new("caps^.0", &CORE);
-/// `clients^.0` on a node root: by client's thing, a weak (the node root holds each client's thing).
-pub const CLIENTS: Aspect<BTreeMap<Weak, Client>> = Aspect::new("clients^.0", &CORE);
+/// `caps^.0`: each node's caps, by its actor.
+pub const CAPS: Aspect<BTreeMap<ActorId, Caps>> = Aspect::new("caps^.0", &CORE);
+/// `clients^.0` on a node root: by the actor each client is.
+pub const CLIENTS: Aspect<BTreeMap<ActorId, Client>> = Aspect::new("clients^.0", &CORE);
 /// `retention^.0`: what the thing keeps of replaced content (spec/history.md §3); fixed retention.
 pub const RETENTION: Aspect<RetentionSetting> = Aspect::new("retention^.0", &CORE);
 /// `purge.0`: what carries a purge request on each thing it names; fixed retention (spec/history.md §8, §2).

@@ -1,6 +1,6 @@
 //! Key derivations (spec/crypto.md §3) and keyed content hashes (§5).
 
-use crate::kdf::{self, DEDUP, kdf};
+use crate::kdf::{self, DEDUP, HEADER_LIST, kdf};
 use crate::{KemSecret, Secret32, SigningSecret};
 use osis_base::{ActorKey, ActorKeyId, Tid};
 use std::fmt;
@@ -43,7 +43,7 @@ impl ActorSecret {
     pub fn id(&self) -> ActorKeyId {
         self.0.id
     }
-    /// Where this is the read-level key of an actor: the read key of `thing`, the actor itself or one minted with it
+    /// Where this is the read-level key of an actor: the read key of `thing`, one minted with it
     /// (spec/keys.md §2).
     pub fn derive(&self, thing: &Tid) -> ReadKey {
         ReadKey::new(kdf(kdf::THING_READ, self.seed().expose(), thing.as_bytes()))
@@ -103,6 +103,11 @@ pub fn actor_of(thing: &Tid, opener: &[u8; 32]) -> [u8; 32] {
 /// Dedup secret of a thing, `derive_key("osis v1 dedup", creation nonce)`.
 pub fn dedup_secret(creation_nonce: &[u8; 32]) -> Secret32 {
     Secret32::from_bytes(blake3::derive_key(DEDUP, creation_nonce))
+}
+
+/// What keys the hashes of a header's linked lists (spec/wire.md §4 Inline or link), from the header's skeleton.
+pub fn header_list_key(skeleton: &[u8]) -> Secret32 {
+    Secret32::from_bytes(blake3::derive_key(HEADER_LIST, skeleton))
 }
 
 /// Delta hash `kdf("delta", dedup secret, delta bytes)` (spec/crypto.md §5).

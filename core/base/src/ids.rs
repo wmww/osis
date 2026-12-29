@@ -1,12 +1,12 @@
-//! Tids, AKs, links, node addresses and fixed-size ids (spec/data-model.md §1, §2, §6, §7, §9;
+//! Tids, creation records, AKs, links, node addresses and fixed-size ids (spec/data-model.md §1, §2, §6, §7, §9;
 //! spec/sync-store.md §2; spec/sync-transport.md §1).
 
 use crate::cbor::encode;
 use crate::format::{MAX_AK_BYTES, TID_LEN, TID_TEXT_LEN};
+use crate::actors::ActorId;
 use crate::value::Value;
 use crate::{ErrorClass, hash};
 use std::fmt;
-use std::sync::Arc;
 
 /// A thing's identity: 192 bits, minted offline when it is created. `Display` and `parse` give its
 /// text form.
@@ -14,15 +14,6 @@ use std::sync::Arc;
 pub struct Tid([u8; TID_LEN]);
 
 impl Tid {
-    /// The zero tid: the public (spec/permissions.md §1.1), an actor that is no thing, standing for
-    /// every party. No creation record hashes to it, so nothing signs as it or holds a role on it.
-    pub const PUBLIC: Tid = Tid([0; TID_LEN]);
-
-    /// Whether this names the public.
-    pub fn is_public(&self) -> bool {
-        *self == Tid::PUBLIC
-    }
-
     /// From its 24 bytes. Any bytes are a valid reference, perhaps to nothing.
     pub const fn from_bytes(b: [u8; TID_LEN]) -> Tid {
         Tid(b)
@@ -65,164 +56,6 @@ impl std::str::FromStr for Tid {
     }
 }
 
-impl CommitId {
-    /// What names the first set of keys of actor `f`, which no succession gave (spec/actors.md §2): no commit has it.
-    pub fn first_set(f: &Tid) -> CommitId {
-        let mut id = [0; 32];
-        id.iter_mut().zip(f.as_bytes()).for_each(|(a, b)| *a = *b);
-        CommitId(id)
-    }
-}
-
-/// One key of an actor (spec/crypto.md §3): the public halves of what signs as it and what is sealed to it, from one
-/// seed.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ActorKey(Arc<Halves>);
-
-#[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct Halves {
-    /// Its ML-DSA-65 key, `SIGN_KEY_LEN` bytes.
-    sign: Box<[u8]>,
-    /// Its hybrid KEM key, `KEM_KEY_LEN` bytes.
-    kem: Box<[u8]>,
-    /// The hash of both.
-    id: ActorKeyId,
-}
-
-/// Bytes of a `signing_key`, ML-DSA-65 (spec/wire.md §3).
-pub const SIGN_KEY_LEN: usize = 1952;
-/// Bytes of a `kem_key`, X25519 then ML-KEM-768 (spec/wire.md §3).
-pub const KEM_KEY_LEN: usize = 1216;
-
-impl ActorKey {
-    pub fn new(sign: [u8; SIGN_KEY_LEN], kem: [u8; KEM_KEY_LEN]) -> ActorKey {
-        ActorKey::made(&sign, &kem)
-    }
-    fn made(sign: &[u8], kem: &[u8]) -> ActorKey {
-        ActorKey(Arc::new(Halves { sign: sign.into(), kem: kem.into(), id: ActorKeyId(hash::hash(&encode(&ActorKey::value(sign, kem)))) }))
-    }
-    fn value(sign: &[u8], kem: &[u8]) -> Value {
-        let case_1 = |b: &[u8]| Value::Enum(1, Some(Box::new(Value::Bytes(b.to_vec()))));
-        Value::Map([(Value::Int(0), case_1(sign)), (Value::Int(1), case_1(kem))].into_iter().collect())
-    }
-    pub fn sign(&self) -> &[u8] {
-        &self.0.sign
-    }
-    pub fn kem(&self) -> &[u8] {
-        &self.0.kem
-    }
-    /// What names it: the hash of both halves (spec/wire.md §3).
-    pub fn id(&self) -> ActorKeyId {
-        self.0.id
-    }
-    /// The `actor_key` value (spec/wire.md §3).
-    pub fn to_value(&self) -> Value {
-        ActorKey::value(self.sign(), self.kem())
-    }
-    /// Reads an `actor_key` value of the known cases and their lengths; `None` for anything else.
-    pub fn from_value(v: &Value) -> Option<ActorKey> {
-        let Value::Map(m) = v else { return None };
-        let case_1 = |f: i64| match m.get(&Value::Int(f)) {
-            Some(Value::Enum(1, Some(p))) => match p.as_ref() {
-                Value::Bytes(b) => Some(b.as_slice()),
-                _ => None,
-            },
-            _ => None,
-        };
-        let (sign, kem) = (case_1(0)?, case_1(1)?);
-        (m.len() == 2 && sign.len() == SIGN_KEY_LEN && kem.len() == KEM_KEY_LEN).then_some(())?;
-        Some(ActorKey::made(sign, kem))
-    }
-}
-
-impl fmt::Debug for ActorKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "ActorKey({:?})", self.id())
-    }
-}
-
-/// An actor's keys (spec/crypto.md §3 Key set). A level with no key of its own has that of the level above it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct LevelKeys {
-    pub admin: ActorKey,
-    pub write: Option<ActorKey>,
-    pub read: Option<ActorKey>,
-}
-
-const SET_ADMIN: i64 = 0;
-const SET_WRITE: i64 = 1;
-const SET_READ: i64 = 2;
-
-impl LevelKeys {
-    /// One key for every level.
-    pub fn one(key: ActorKey) -> LevelKeys {
-        LevelKeys { admin: key, write: None, read: None }
-    }
-    /// The key of the level of `role`; sync, which has none, reads as read.
-    pub fn at(&self, role: Role) -> &ActorKey {
-        let write = self.write.as_ref().unwrap_or(&self.admin);
-        match role {
-            Role::Admin => &self.admin,
-            Role::Write => write,
-            Role::Read | Role::Sync => self.read.as_ref().unwrap_or(write),
-        }
-    }
-    /// Each key with the greatest level it is of.
-    pub fn keys(&self) -> impl Iterator<Item = (Role, &ActorKey)> {
-        let own = |r, k: &'_ Option<ActorKey>| k.as_ref().map(|_| r);
-        let (w, r) = (own(Role::Write, &self.write), own(Role::Read, &self.read));
-        std::iter::once(Role::Admin).chain(w).chain(r).map(|r| (r, self.at(r)))
-    }
-    /// The `key_set` value (spec/wire.md §3).
-    pub fn to_value(&self) -> Value {
-        let own = [(SET_ADMIN, Some(&self.admin)), (SET_WRITE, self.write.as_ref()), (SET_READ, self.read.as_ref())];
-        Value::Map(own.into_iter().filter_map(|(f, k)| Some((Value::Int(f), k?.to_value()))).collect())
-    }
-    /// Reads a `key_set`: no key in it twice, no other field.
-    pub fn from_value(v: &Value) -> Option<LevelKeys> {
-        let Value::Map(m) = v else { return None };
-        let key = |f: i64| m.get(&Value::Int(f)).map(|v| ActorKey::from_value(v).ok_or(())).transpose().ok();
-        let set = LevelKeys { admin: key(SET_ADMIN)??, write: key(SET_WRITE)?, read: key(SET_READ)? };
-        let (LevelKeys { admin, write, read }, n) = (&set, set.keys().count());
-        let twice = write.as_ref() == Some(admin) || read.as_ref() == Some(admin) || write.is_some() && write == read;
-        (m.len() == n && !twice).then_some(set)
-    }
-}
-
-/// Whose something signed is (spec/crypto.md §2): an actor, and the keys of it that sign, one signature each: one key,
-/// or one of each rival (spec/actors.md).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SignedBy {
-    pub actor: Tid,
-    /// Ascending, distinct, not empty.
-    keys: Vec<ActorKeyId>,
-}
-
-impl SignedBy {
-    /// `None` where `keys` is empty.
-    pub fn new(actor: Tid, keys: impl IntoIterator<Item = ActorKeyId>) -> Option<SignedBy> {
-        let keys: std::collections::BTreeSet<ActorKeyId> = keys.into_iter().collect();
-        (!keys.is_empty()).then(|| SignedBy { actor, keys: keys.into_iter().collect() })
-    }
-    /// From keys as they stand on the wire: `None` where they are none, or not ascending and distinct.
-    pub fn of_sorted(actor: Tid, keys: Vec<ActorKeyId>) -> Option<SignedBy> {
-        (!keys.is_empty() && keys.is_sorted_by(|a, b| a < b)).then_some(SignedBy { actor, keys })
-    }
-    pub fn keys(&self) -> &[ActorKeyId] {
-        &self.keys
-    }
-    /// `actor, [key_id+]`, two items of a structure (spec/wire.md §1 Signed).
-    pub fn to_values(&self) -> [Value; 2] {
-        [Value::bytes(self.actor.as_bytes()), Value::List(self.keys.iter().map(|k| Value::bytes(&k.0)).collect())]
-    }
-    /// `to_values` read; `None` for anything else.
-    pub fn from_values(actor: &Value, keys: &Value) -> Option<SignedBy> {
-        let Value::List(keys) = keys else { return None };
-        let keys = keys.iter().map(|k| k.as_array().map(ActorKeyId)).collect::<Option<Vec<_>>>()?;
-        SignedBy::of_sorted(Tid(actor.as_array()?), keys)
-    }
-}
-
 /// Text that is no tid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TidParseError;
@@ -236,116 +69,47 @@ impl crate::Classified for TidParseError {
 /// A thing's creation record (spec/wire.md §3): the `creation` struct of the core schema.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreationRecord {
-    pub origin: Origin,
+    /// The mint admin (spec/permissions.md §1.3).
+    pub admin: ActorId,
     /// 32 random bytes.
     pub nonce: [u8; 32],
-    /// Beside a mint admin only: the wall ms the thing ends at (spec/history.md §11 Destruction). An actor ends by a
-    /// succession.
+    /// The wall ms the thing ends at (spec/history.md §11 Destruction); `None`: it never expires. A commit's `created.0`
+    /// carries it as its `expires`.
     pub expires: Option<u64>,
 }
 
-/// What a creation record fixes of who may act on the thing from the start.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Origin {
-    /// An actor: its first keys, and what commits it to the thing it is the actor of without naming it (`osis_crypto::actor_of`);
-    /// `None`: it has nothing behind it, and keeps these keys for good (spec/actors.md §1).
-    Actor { keys: LevelKeys, of: Option<[u8; 32]> },
-    /// Any other thing: its mint admin, an actor (spec/permissions.md §1.3).
-    MintedWith(Tid),
-}
-
 const REC_ADMIN: i64 = 0;
-const REC_KEYS: i64 = 1;
-const REC_NONCE: i64 = 2;
-const REC_EXPIRES: i64 = 3;
-const REC_OF: i64 = 4;
+const REC_NONCE: i64 = 1;
+const REC_EXPIRES: i64 = 2;
 
 impl CreationRecord {
     /// A thing minted with admin `admin`.
-    pub fn with_admin(admin: Tid, nonce: [u8; 32]) -> CreationRecord {
-        CreationRecord { origin: Origin::MintedWith(admin), nonce, expires: None }
-    }
-    /// An actor with these first keys and, where it is of a thing, commitment `of`.
-    pub fn actor(keys: LevelKeys, of: Option<[u8; 32]>, nonce: [u8; 32]) -> CreationRecord {
-        CreationRecord { origin: Origin::Actor { keys, of }, nonce, expires: None }
+    pub fn new(admin: ActorId, nonce: [u8; 32]) -> CreationRecord {
+        CreationRecord { admin, nonce, expires: None }
     }
     /// The record's value; its canonical encoding is what the tid hashes.
     pub fn to_value(&self) -> Value {
-        let mut m = crate::ValueMap::new();
-        match &self.origin {
-            Origin::MintedWith(admin) => m.insert(Value::Int(REC_ADMIN), Value::Weak(*admin)),
-            Origin::Actor { keys, of } => {
-                if let Some(of) = of {
-                    m.insert(Value::Int(REC_OF), Value::Bytes(of.to_vec()));
-                }
-                m.insert(Value::Int(REC_KEYS), keys.to_value())
-            }
-        };
-        m.insert(Value::Int(REC_NONCE), Value::Bytes(self.nonce.to_vec()));
-        if let Some(t) = self.expires {
-            m.insert(Value::Int(REC_EXPIRES), Value::Int(i64::try_from(t).unwrap_or(i64::MAX)));
-        }
-        Value::Map(m)
+        let expires = self.expires.map(|t| (Value::Int(REC_EXPIRES), Value::Int(i64::try_from(t).unwrap_or(i64::MAX))));
+        Value::Map([(Value::Int(REC_ADMIN), Value::bytes(self.admin.as_bytes())), (Value::Int(REC_NONCE), Value::bytes(&self.nonce))].into_iter().chain(expires).collect())
     }
-    /// Reads a record: exactly one of admin and keys, a 32-byte nonce, `expires` only beside
-    /// admin, `of` only beside keys, no other field. `None` is bad input (an unknown key case included: callers that must park it check
-    /// the enum case themselves).
+    /// Reads a record; `None` is bad input.
     pub fn from_value(v: &Value) -> Option<CreationRecord> {
         let Value::Map(m) = v else { return None };
+        let admin = ActorId::from_bytes(m.get(&Value::Int(REC_ADMIN))?.as_array()?);
         let nonce: [u8; 32] = m.get(&Value::Int(REC_NONCE))?.as_array()?;
-        let of: Option<[u8; 32]> = match m.get(&Value::Int(REC_OF)) {
-            None => None,
-            Some(v) => Some(v.as_array()?),
-        };
-        let origin = match (m.get(&Value::Int(REC_ADMIN)), m.get(&Value::Int(REC_KEYS))) {
-            (Some(Value::Weak(admin)), None) if of.is_none() => Origin::MintedWith(*admin),
-            (None, Some(k)) => Origin::Actor { keys: LevelKeys::from_value(k)?, of },
-            _ => return None,
-        };
         let expires = match m.get(&Value::Int(REC_EXPIRES)) {
             None => None,
-            Some(Value::Int(t)) if *t >= 0 && matches!(origin, Origin::MintedWith(_)) => Some(t.unsigned_abs()),
+            Some(Value::Int(t)) if *t >= 0 => Some(t.unsigned_abs()),
             _ => return None,
         };
-        (m.len() == 2 + usize::from(expires.is_some()) + usize::from(of.is_some())).then_some(CreationRecord { origin, nonce, expires })
-    }
-    pub fn nonce(&self) -> &[u8; 32] {
-        &self.nonce
+        (m.len() == 2 + usize::from(expires.is_some())).then_some(CreationRecord { admin, nonce, expires })
     }
     /// The thing's tid: the first 24 bytes of BLAKE3 of the record's encoding (spec/wire.md §3).
     pub fn tid(&self) -> Tid {
         let h = hash::hash(&encode(&self.to_value()));
         let mut b = [0u8; TID_LEN];
-        for (d, s) in b.iter_mut().zip(h) {
-            *d = s;
-        }
+        b.iter_mut().zip(h).for_each(|(d, s)| *d = s);
         Tid(b)
-    }
-    /// The wall ms the thing ends at; `None`: it never expires
-    /// (spec/history.md §11 Destruction). A commit's `created.0` carries it as its `expires`.
-    pub fn expires(&self) -> Option<u64> {
-        self.expires
-    }
-    /// The mint admin, where the thing is no actor.
-    pub fn mint_admin(&self) -> Option<Tid> {
-        match self.origin {
-            Origin::MintedWith(a) => Some(a),
-            Origin::Actor { .. } => None,
-        }
-    }
-    /// What commits an actor to its thing; `None`: it has nothing behind it, or is no actor.
-    pub fn of(&self) -> Option<&[u8; 32]> {
-        match &self.origin {
-            Origin::MintedWith(_) => None,
-            Origin::Actor { of, .. } => of.as_ref(),
-        }
-    }
-    /// An actor's first keys; `None`: the thing is no actor.
-    pub fn keys(&self) -> Option<&LevelKeys> {
-        match &self.origin {
-            Origin::MintedWith(_) => None,
-            Origin::Actor { keys, .. } => Some(keys),
-        }
     }
 }
 
@@ -719,7 +483,6 @@ mod tests {
         let all = Tid::from_bytes([0xff; 24]);
         assert_eq!(all.to_string(), "________________________________");
         assert_eq!(Tid::parse("________________________________"), Ok(all));
-        assert!(Tid::PUBLIC.is_public() && !all.is_public());
     }
 
     // spec/data-model.md §1: anything but 32 base64url chars is rejected.
@@ -734,28 +497,14 @@ mod tests {
         crate::hex::decode(s).unwrap()
     }
 
-    fn key(n: u8) -> ActorKey {
-        ActorKey::new([n; SIGN_KEY_LEN], [n; KEM_KEY_LEN])
-    }
-    fn key_hex(n: u8) -> String {
-        format!("a2 00 d90651 82 01 5907a0{} 01 d90651 82 01 5904c0{}", format!("{n:02x}").repeat(SIGN_KEY_LEN), format!("{n:02x}").repeat(KEM_KEY_LEN))
-    }
-
-    // spec/wire.md §3: frozen layout of the record forms; tid = first 24 bytes of BLAKE3 of
-    // exactly these bytes, whatever they hold.
+    // spec/wire.md §3: frozen layout of the record; tid = first 24 bytes of BLAKE3 of exactly these bytes
     #[test]
     fn creation_record_bytes() {
-        let (admin, nonce, of) = ("07".repeat(24), "01".repeat(32), "02".repeat(32));
-        let thing = CreationRecord::with_admin(Tid::from_bytes([7; 24]), [1; 32]);
-        let bare = CreationRecord::actor(LevelKeys::one(key(9)), None, [1; 32]);
-        let one = CreationRecord::actor(LevelKeys::one(key(9)), Some([2; 32]), [1; 32]);
-        let three = CreationRecord::actor(LevelKeys { admin: key(9), write: Some(key(8)), read: Some(key(7)) }, Some([2; 32]), [1; 32]);
+        let (admin, nonce) = ("07".repeat(32), "01".repeat(32));
+        let thing = CreationRecord::new(ActorId::from_bytes([7; 32]), [1; 32]);
         for (rec, bytes) in [
-            (thing.clone(), format!("a2 00 d90655 5818{admin} 02 5820{nonce}")),
-            (CreationRecord { expires: Some(5), ..thing }, format!("a3 00 d90655 5818{admin} 02 5820{nonce} 03 05")),
-            (bare, format!("a2 01 a1 00 {} 02 5820{nonce}", key_hex(9))),
-            (one, format!("a3 01 a1 00 {} 02 5820{nonce} 04 5820{of}", key_hex(9))),
-            (three, format!("a3 01 a3 00 {} 01 {} 02 {} 02 5820{nonce} 04 5820{of}", key_hex(9), key_hex(8), key_hex(7))),
+            (thing.clone(), format!("a2 00 5820{admin} 01 5820{nonce}")),
+            (CreationRecord { expires: Some(5), ..thing }, format!("a3 00 5820{admin} 01 5820{nonce} 02 05")),
         ] {
             let bytes = hex(&bytes);
             assert_eq!(encode(&rec.to_value()), bytes);
@@ -764,12 +513,11 @@ mod tests {
         }
     }
 
-    // spec/wire.md §3: exactly one of admin and keys, a 32-byte nonce, keys of the known cases and
-    // their lengths, none twice, no other field.
+    // spec/wire.md §3: an admin, a 32-byte nonce, no other field but an expiry
     #[test]
     fn creation_record_rejects() {
         assert_eq!(CreationRecord::from_value(&Value::Int(0)), None);
-        let Value::Map(m) = CreationRecord::with_admin(Tid::from_bytes([7; 24]), [1; 32]).to_value() else { unreachable!() };
+        let Value::Map(m) = CreationRecord::new(ActorId::from_bytes([7; 32]), [1; 32]).to_value() else { unreachable!() };
         let with = |f: &dyn Fn(&mut crate::ValueMap)| {
             let mut m = m.clone();
             f(&mut m);
@@ -777,38 +525,10 @@ mod tests {
         };
         let set = |f: i64, v: Value| with(&|m| { m.insert(Value::Int(f), v.clone()); });
         assert!(set(REC_EXPIRES, Value::Int(0)));
-        assert!(!set(REC_KEYS, LevelKeys::one(key(9)).to_value()), "both");
-        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); }), "neither");
-        for (f, v) in [(REC_NONCE, Value::Bytes(vec![1; 31])), (REC_EXPIRES, Value::Int(-1)), (REC_EXPIRES, Value::Bool(true)), (5, Value::Int(0)), (REC_OF, Value::Bytes(vec![2; 32])), (REC_ADMIN, Value::Int(0))] {
+        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); }), "no admin");
+        for (f, v) in [(REC_NONCE, Value::Bytes(vec![1; 31])), (REC_EXPIRES, Value::Int(-1)), (REC_EXPIRES, Value::Bool(true)), (3, Value::Int(0)), (REC_ADMIN, Value::Bytes(vec![7; 24]))] {
             assert!(!set(f, v.clone()), "{f} {v:?}");
         }
-        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), LevelKeys::one(key(9)).to_value()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 32])); m.insert(Value::Int(REC_EXPIRES), Value::Int(1)); }), "an actor that expires");
-        let keys = |v: Value| with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), v.clone()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 32])); });
-        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), LevelKeys::one(key(9)).to_value()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 31])); }), "a short commitment");
-        let set = |ks: &[(i64, Value)]| keys(Value::Map(ks.iter().map(|(f, k)| (Value::Int(*f), k.clone())).collect()));
-        let [a, b, c] = [9, 8, 7].map(|n| key(n).to_value());
-        assert!(set(&[(0, a.clone())]) && set(&[(0, a.clone()), (2, b.clone())]) && set(&[(0, a.clone()), (1, b.clone()), (2, c.clone())]));
-        for ks in [vec![], vec![(1, a.clone())], vec![(0, a.clone()), (3, b.clone())], vec![(0, a.clone()), (1, a.clone())], vec![(0, a.clone()), (2, a.clone())], vec![(0, a), (1, b.clone()), (2, b)]] {
-            assert!(!set(&ks), "{} keys", ks.len());
-        }
-        let one = |alg, len| Value::Enum(alg, Some(Box::new(Value::Bytes(vec![9; len]))));
-        let (sign, kem) = ((1, SIGN_KEY_LEN), (1, KEM_KEY_LEN));
-        for (a, b) in [((1, SIGN_KEY_LEN - 1), kem), ((1, SIGN_KEY_LEN + 1), kem), ((2, SIGN_KEY_LEN), kem), (sign, (1, KEM_KEY_LEN - 1)), (sign, (2, KEM_KEY_LEN))] {
-            let k = Value::Map([(Value::Int(0), one(a.0, a.1)), (Value::Int(1), one(b.0, b.1))].into_iter().collect());
-            assert!(!set(&[(0, k)]), "{a:?} {b:?}");
-        }
-    }
-
-    // spec/crypto.md §3 Key set: a level with no key of its own has that of the level above
-    #[test]
-    fn a_level_has_the_key_above() {
-        let at = |s: &LevelKeys| [Role::Admin, Role::Write, Role::Read].map(|r| s.at(r).clone());
-        let one = LevelKeys::one(key(1));
-        assert_eq!(at(&one), [1, 1, 1].map(key));
-        assert_eq!(at(&LevelKeys { write: Some(key(2)), ..one.clone() }), [1, 2, 2].map(key));
-        assert_eq!(at(&LevelKeys { read: Some(key(3)), ..one.clone() }), [1, 1, 3].map(key));
-        let all = LevelKeys { write: Some(key(2)), read: Some(key(3)), ..one };
-        assert_eq!(all.keys().map(|(r, k)| (r, k.clone())).collect::<Vec<_>>(), [(Role::Admin, key(1)), (Role::Write, key(2)), (Role::Read, key(3))]);
     }
 
     // spec/wire.md §1: each enum's structure value names it, and no other value names one.

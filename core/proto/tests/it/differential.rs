@@ -111,7 +111,7 @@ fn wrap(v: &Value) -> R {
 
 /// `actor, [key_id+], [sig+]`: keys ascending and distinct, a signature each.
 fn signed_by(a: &[Value]) -> R {
-    b(&a[0], 24)?;
+    b(&a[0], 32)?;
     list(&a[1], 1, usize::MAX, |k| b(k, 32))?;
     let keys = arr(&a[1])?;
     ok(keys.windows(2).all(|w| w[0].as_bytes() < w[1].as_bytes()), "keys")?;
@@ -334,10 +334,10 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 ok(seen.len() <= 1024, "want ids")
             })
         }),
-        // Ended, Show: an address, a commit or more, records, pieces of those commits
-        53 | 54 => n(4).and_then(|_| b(&a[0], 32)).and_then(|_| list(&a[1], 1, usize::MAX, |c| arr(c).map(|_| ()))).and_then(|_| records(&a[2])).and_then(|_| {
+        // Ended, Show: an address, a commit or more, records, entries of key units, pieces of those commits
+        53 | 54 => n(5).and_then(|_| b(&a[0], 32)).and_then(|_| list(&a[1], 1, usize::MAX, |c| arr(c).map(|_| ()))).and_then(|_| records(&a[2])).and_then(|_| list(&a[3], 0, usize::MAX, |c| arr(c).map(|_| ()))).and_then(|_| {
             let commits = arr(&a[1])?.len() as u64;
-            list(&a[3], 0, usize::MAX, |p| {
+            list(&a[4], 0, usize::MAX, |p| {
                 let p = tuple(p, 2)?;
                 ok(p[0].as_uint().is_some_and(|n| n < commits) && p[1].as_bytes().is_some(), "piece")
             })

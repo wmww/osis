@@ -2,6 +2,7 @@
 //! Accepted bytes are canonical, so they are hashed and stored as received, never re-encoded.
 
 use crate::format::{MAX_VALUE_BYTES, MAX_VALUE_DEPTH, TAG_ENUM, TAG_LINK, TAG_SET, TAG_STRONG, TAG_WEAK, TID_LEN};
+use crate::actors::ActorId;
 use crate::ids::{BlobId, Link, Tid};
 use crate::sorted::{ValueMap, ValueSet};
 use crate::value::{Float, Unknown, Value};
@@ -247,9 +248,9 @@ pub fn put_bool(out: &mut Vec<u8>, b: bool) {
     out.push(if b { TRUE } else { FALSE });
 }
 
-/// A tid inside a structure (spec/wire.md §1): a 24-byte byte string.
-pub fn put_tid(out: &mut Vec<u8>, t: &Tid) {
-    put_bytes(out, t.as_bytes());
+/// An actor inside a structure (spec/wire.md §1): a 32-byte byte string.
+pub fn put_actor(out: &mut Vec<u8>, a: &ActorId) {
+    put_bytes(out, a.as_bytes());
 }
 
 pub fn put_link(out: &mut Vec<u8>, l: &Link) {
@@ -447,9 +448,9 @@ impl<'a> Item<'a> {
         self.reader().text().ok()
     }
 
-    /// A tid inside a structure (spec/wire.md §1): a 24-byte byte string.
-    pub fn as_tid(self) -> Option<Tid> {
-        self.as_array::<TID_LEN>().map(Tid::from_bytes)
+    /// An actor inside a structure (spec/wire.md §1): a 32-byte byte string.
+    pub fn as_actor(self) -> Option<ActorId> {
+        self.as_array().map(ActorId::from_bytes)
     }
 
     pub fn as_link(self) -> Option<Link> {

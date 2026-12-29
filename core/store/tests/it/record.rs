@@ -8,7 +8,7 @@ use osis_store::{RecordId, Store};
 use std::collections::BTreeSet;
 
 fn l(n: u8) -> osis_blob::Unit {
-    osis_blob::Unit::kept(Tid::from_bytes([n; 24]))
+    osis_blob::Unit::Kept(Tid::from_bytes([n; 24]))
 }
 
 // a record is found by whom it is of alone (spec/sync-opens.md §5)

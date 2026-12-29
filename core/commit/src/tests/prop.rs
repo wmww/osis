@@ -1,10 +1,10 @@
 //! Property tests (spec/wire.md §4, spec/sync-judgement.md §1).
 
-use crate::tests::{SESSION, t, ts};
+use crate::tests::{SESSION, act, t, ts};
 use crate::tests::build::{key, keys, rng};
 use crate::tests::verify::{dedup, register_delta};
 use crate::*;
-use osis_base::{Ak, BlobId, ActorKeyId, CommitId, KeyId, Link, SignedBy, Tid};
+use osis_base::{ActorId, Ak, BlobId, ActorKeyId, CommitId, KeyId, Link, SignedBy, Tid};
 use osis_schema::{PurgeBy};
 use osis_crypto::Secret32;
 use proptest::prelude::*;
@@ -28,7 +28,7 @@ fn link() -> impl Strategy<Value = Link> {
 
 prop_compose! {
     fn header()(
-        author in tid(), keys in proptest::collection::vec(any::<[u8; 32]>(), 1..3), kind in 0u64..3, wall in 0u64..1 << 46, form in any::<bool>(),
+        author in any::<[u8; 32]>(), keys in proptest::collection::vec(any::<[u8; 32]>(), 1..3), kind in 0u64..3, wall in 0u64..1 << 46, form in any::<bool>(),
         aspects in proptest::collection::vec(aspect(), 0..4),
         purge in proptest::collection::vec((proptest::option::of(any::<[u8; 32]>()), tid()), 0..3),
         undoes in proptest::option::of(any::<[u8; 32]>()),
@@ -42,13 +42,13 @@ prop_compose! {
             l.set(f, x);
         }
         let mut h = Header {
-            by: SignedBy::new(author, keys.into_iter().map(ActorKeyId)).unwrap(),
+            by: SignedBy::new(ActorId::from_bytes(author), keys.into_iter().map(ActorKeyId)).unwrap(),
             kind: Kind::from_id(kind).unwrap(), ts: ts(wall).max(ts(0)),
             form: if form { Form::Commit } else { SESSION },
             aspects,
             role: None,
             purge: purge.into_iter().map(|(c, tid)| match c {
-                Some(c) => PurgeItem::Commit { tid, ak: Ak::new("p.0").unwrap(), ts: ts(c[0] as u64), src: if c[1] % 2 == 0 { osis_crdt::Source::commit(CommitId(c)) } else { osis_crdt::Source::session(osis_crdt::Session { node: tid, nonce: [c[2]; 16] }) } },
+                Some(c) => PurgeItem::Commit { tid, ak: Ak::new("p.0").unwrap(), ts: ts(c[0] as u64), src: if c[1] % 2 == 0 { osis_crdt::Source::commit(CommitId(c)) } else { osis_crdt::Source::session(osis_crdt::Session { author: ActorId::from_bytes(c), nonce: [c[2]; 16] }) } },
                 None => PurgeItem::Aspect { tid, ak: Ak::new("p.0").unwrap() },
             }).collect(),
             undoes: undoes.map(CommitId),
@@ -95,7 +95,7 @@ fn commit(classes: &[(u8, u8)], exp: bool) -> CommitBlob {
     let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
     for (i, (thing, by)) in classes.iter().enumerate() {
         let by = (*by).clamp(1, 3);
-        let mut a = AspectWrite::new(t(10 + thing), Ak::new(format!("app:f{i}.0")).unwrap(), 1, 2, register_delta(t(1), at, 1, &format!("{i}")));
+        let mut a = AspectWrite::new(t(10 + thing), Ak::new(format!("app:f{i}.0")).unwrap(), 1, 2, register_delta(act(1), at, 1, &format!("{i}")));
         a.purge_by = PurgeBy::from_id(u64::from(by)).unwrap();
         a.expires = exp.then_some(5_000_000);
         b.aspects.push(a);

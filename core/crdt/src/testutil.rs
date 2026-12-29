@@ -10,7 +10,7 @@ use crate::wire::{DeltaCtx, DeltaKind, Snapshot};
 use crdt_model::r#gen::Rng;
 use crdt_model::ops::{Ty, Writer as MWriter};
 use crdt_model::state as m;
-use osis_base::{CommitId, Float, Tid, Ts, Value};
+use osis_base::{ActorId, CommitId, Float, Tid, Ts, Value};
 use std::collections::BTreeMap;
 
 /// A random test's seed: `seed`, or `seed` xor a hash of `OSIS_CRDT_SEED` (decimal) to sample
@@ -95,13 +95,13 @@ pub fn contains(x: &Fragment, y: &Fragment) -> bool {
 }
 
 /// A writer source for tests: session of node `t` with a zero nonce.
-pub fn sess(t: Tid) -> Source {
-    Source::session(crate::Session { node: t, nonce: [0; crate::SESSION_NONCE_LEN] })
+pub fn sess(t: ActorId) -> Source {
+    Source::session(crate::Session { author: t, nonce: [0; crate::SESSION_NONCE_LEN] })
 }
 
 /// The `Source` entry of `sess(t)` in a hand-built `Sources` table.
-pub fn sess_value(t: Tid) -> Value {
-    Value::Bytes(crate::Session { node: t, nonce: [0; crate::SESSION_NONCE_LEN] }.to_bytes().to_vec())
+pub fn sess_value(t: ActorId) -> Value {
+    Value::Bytes(crate::Session { author: t, nonce: [0; crate::SESSION_NONCE_LEN] }.to_bytes().to_vec())
 }
 
 pub fn source(s: &crdt_model::stamp::Source) -> Source {
@@ -127,7 +127,7 @@ pub fn stamp(s: &crdt_model::stamp::Stamp) -> Stamp {
 
 /// Node `n`'s session source.
 pub fn node(n: u8) -> Source {
-    sess(Tid::from_bytes([n; 24]))
+    sess(ActorId::from_bytes([n; 32]))
 }
 
 /// `a` joined with `b`. Where `a` is a state (pruned, as every join leaves one), the join
@@ -158,7 +158,7 @@ pub fn build<V: crate::view::View>(f: &Fragment, w: crate::ops::Writer, ops: &[c
 /// it writes nothing.
 #[track_caller]
 pub fn wrote<V: crate::view::View>(f: &Fragment, s: u8, t: u64, ops: &[crate::ops::PathOp], view: &V) -> Fragment {
-    build(f, crate::ops::Writer::new(ts(t << 16), sess(Tid::from_bytes([s; 24])), 1), ops, view).expect("a delta").0
+    build(f, crate::ops::Writer::new(ts(t << 16), sess(ActorId::from_bytes([s; 32])), 1), ops, view).expect("a delta").0
 }
 
 /// The read of a text, `None` when absent or not a string.

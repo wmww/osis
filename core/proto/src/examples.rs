@@ -6,7 +6,7 @@
 use crate::api::{Outcome, Payload};
 use crate::msg::*;
 use crate::Proof;
-use osis_base::{BlobId, CreationRecord, Tid, Value};
+use osis_base::{ActorId, BlobId, CreationRecord, Tid, Value};
 use osis_blob::Prefix;
 use osis_crypto::{ActorSecret, SeededRng, Secret32, ActingKeys};
 
@@ -37,8 +37,8 @@ impl Fixture {
         let t = |b: u8| Tid::from_bytes([b; osis_base::format::TID_LEN]);
         Fixture {
             tid: t(b),
-            unit: osis_blob::Unit::thing(t(b)).name(),
-            writer: ActingKeys::new(t(b + 2), [ActorSecret::from_seed(&s32(b + 1))]).expect("one key"),
+            unit: osis_blob::Unit::Thing(t(b)).name(),
+            writer: ActingKeys::new(ActorId::from_bytes([b + 2; 32]), [ActorSecret::from_seed(&s32(b + 1))]).expect("one key"),
         }
     }
 
@@ -63,7 +63,7 @@ fn sealed(b: u8) -> Wrap {
 
 /// A certificate copy in shape alone, with a creation record.
 fn certificates() -> Certificates {
-    Certificates { commits: vec![Value::List(vec![Value::List(vec![]), Value::Int(1), Value::List(vec![])])], records: vec![CreationRecord::with_admin(Tid::from_bytes([0x0e; 24]), [0x0f; 32])], pieces: vec![(0, vec![0x0d; 40])] }
+    Certificates { commits: vec![Value::List(vec![Value::List(vec![]), Value::Int(1), Value::List(vec![])])], records: vec![CreationRecord::new(ActorId::from_bytes([0x0e; 32]), [0x0f; 32])], actors: vec![Value::List(vec![Value::Str("actor".into())])], pieces: vec![(0, vec![0x0d; 40])] }
 }
 
 fn cursor(b: u8) -> Cursor {
@@ -73,15 +73,15 @@ fn cursor(b: u8) -> Cursor {
 /// An actor's proof over the examples' challenge and transport key.
 pub fn proof(b: u8) -> Proof {
     let key = ActorSecret::from_seed(&s32(b));
-    Proof::sign(&ActingKeys::new(Tid::from_bytes([b; 24]), [key]).expect("one key"), false, &CHALLENGE, &TRANSPORT_KEY, &mut rng()).expect("signs")
+    Proof::sign(&ActingKeys::new(ActorId::from_bytes([b; 32]), [key]).expect("one key"), false, &CHALLENGE, &TRANSPORT_KEY, &mut rng()).expect("signs")
 }
 
 /// `(name, message)` for every kind, in kind order, plus variants of the sum types.
 pub fn messages() -> Vec<(&'static str, Msg)> {
     let f = Fixture::new(0x10);
     let u = f.unit;
-    let other = osis_blob::Unit::kept(Tid::from_bytes([0x0b; 24])).name();
-    let perms = osis_blob::Unit::keys(Tid::from_bytes([0x0c; 24])).name();
+    let other = osis_blob::Unit::Kept(Tid::from_bytes([0x0b; 24])).name();
+    let perms = osis_blob::Unit::Keys(ActorId::from_bytes([0x0c; 32])).name();
     let id = |b: u8| BlobId([b; 32]);
     let top = |n: u32| crate::limits::TOP_BIT | n;
     let entry = f.entry(Fixture::blob(1));

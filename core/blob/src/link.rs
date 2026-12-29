@@ -6,7 +6,7 @@ use crate::cbor::{get_bytes, get_tid, get_uint, tid};
 use crate::Error;
 use osis_base::cbor::{Limits, decode, encode};
 use osis_base::format::MAX_URL_BYTES;
-use osis_base::{CreationRecord, LevelKeys, Tid, Time, Value};
+use osis_base::{ActorKind, ActorRecord, LevelKeys, Tid, Time, Value};
 use osis_crypto::{ActorSecret, Secret32};
 
 /// A node name with the key and URLs it is found at: a dial hint (spec/wire.md §10 `peer`).
@@ -201,11 +201,11 @@ impl Locator {
 }
 
 impl ShareLink {
-    /// The link's actor L: its one key, and its creation record, all of which the seed gives: so whoever holds the text makes the same.
-    pub fn actor(seed: &Secret32) -> (ActorSecret, CreationRecord) {
+    /// The link's actor L: its one key, and its record, all of which the seed gives: so whoever holds the text makes the same.
+    pub fn actor(seed: &Secret32) -> (ActorSecret, ActorRecord) {
         let key = ActorSecret::from_seed(seed);
         let nonce = *osis_crypto::kdf::kdf(osis_crypto::kdf::LINK_NONCE, seed.expose(), b"").expose();
-        let record = CreationRecord::actor(LevelKeys::one(key.key().clone()), None, nonce);
+        let record = ActorRecord { keys: LevelKeys::one(key.key().clone()), kind: ActorKind::Fixed, nonce };
         (key, record)
     }
 

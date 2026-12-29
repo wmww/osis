@@ -1,7 +1,6 @@
 //! Regression tests from the osis-commit review (spec/wire.md §4, §6; spec/commits.md §2, spec/history.md §1).
 
-use crate::tests::{sample_header, t};
-use crate::tests::verify::sec;
+use crate::tests::sample_header;
 use crate::*;
 use osis_base::{Ak, Link};
 use std::mem::size_of;
@@ -12,9 +11,9 @@ use osis_crypto::{link_hash, link_tree_hash};
 // the output bound is exact.
 #[test]
 fn list_reader_bounds() {
-    let d = sec(0xd0, &t(2));
     let mut m = MemoryBlobs::default();
     let none = Prefix { salt: [0; 16], expiry: None };
+    let d = osis_crypto::Secret32::from_bytes([0xd0; 32]);
     let chunk = vec![7u8; 1024];
     let (cid, _) = m.put(&none, &chunk).unwrap();
     let cl = Link { hash: link_hash(&d, &chunk), blob: cid, suite: 1, key: [0; 32], salt: [0; 16] };
@@ -37,11 +36,11 @@ fn list_reader_bounds() {
 }
 
 /// Links `bytes` as list `f` of a header holding nothing else.
-fn linked_as(f: ListField, bytes: &[u8], d: &osis_crypto::Secret32, m: &mut MemoryBlobs) -> Header {
+fn linked_as(f: ListField, bytes: &[u8], m: &mut MemoryBlobs) -> Header {
     let mut h = sample_header();
     (h.aspects, h.purge, h.list) = (vec![], vec![], None);
     let mut salt = 0u64;
-    let link = write_list(bytes, &h.list_secret_for(d, &|g| g == f), m, &mut || {
+    let link = write_list(bytes, &h.list_secret_for(&|g| g == f), m, &mut || {
         salt += 1;
         let mut s = [0; 16];
         s[..8].copy_from_slice(&salt.to_be_bytes());
@@ -81,7 +80,6 @@ fn hostile_list_refused_by_shape() {
         assert!(out.status.success() && text.contains("1 passed"), "{text}{}", String::from_utf8_lossy(&out.stderr));
         return;
     }
-    let d = sec(0xd0, &t(2));
     let mut m = MemoryBlobs::default();
     let n = 8 << 20;
     let maps = array(n / 3, |_| vec![0xa1, 0, 0]);
@@ -91,10 +89,10 @@ fn hostile_list_refused_by_shape() {
     osis_base::cbor::head(&mut in_set, 6, osis_base::format::TAG_SET);
     in_set.extend(&maps);
     let cases = [(ListField::Aspects, &maps), (ListField::Purge, &maps), (ListField::Commits, &maps), (ListField::Commits, &in_list), (ListField::Commits, &in_set)];
-    let headers: Vec<_> = cases.map(|(f, bytes)| (f, linked_as(f, bytes, &d, &mut m))).into();
+    let headers: Vec<_> = cases.map(|(f, bytes)| (f, linked_as(f, bytes, &mut m))).into();
     let start = peak_mib();
     for (f, mut h) in headers {
-        assert!(h.resolve(&mut m, &d).is_err(), "{f:?}");
+        assert!(h.resolve(&mut m).is_err(), "{f:?}");
         if let (Some(a), Some(b)) = (start, peak_mib()) {
             assert!(b - a < 64, "{f:?}: {a} to {b} MiB");
         }
@@ -112,7 +110,6 @@ fn held(h: &Header) -> usize {
 // fewest bytes an item can take.
 #[test]
 fn list_items_cost_at_most_their_bytes_times_six() {
-    let d = sec(0xd0, &t(2));
     let mut m = MemoryBlobs::default();
     let n = 1 << 18;
     let tid = |i: usize| {
@@ -132,8 +129,8 @@ fn list_items_cost_at_most_their_bytes_times_six() {
         (ListField::Purge, array(n / 21, |i| [&[0x82][..], &tid(i), &[0x63, b'a', b'.', b'0']].concat())),
     ];
     for (f, bytes) in lists {
-        let mut h = linked_as(f, &bytes, &d, &mut m);
-        h.resolve(&mut m, &d).unwrap_or_else(|e| panic!("{f:?}: {e}"));
+        let mut h = linked_as(f, &bytes, &mut m);
+        h.resolve(&mut m).unwrap_or_else(|e| panic!("{f:?}: {e}"));
         assert!(held(&h) <= 6 * bytes.len(), "{f:?}: {} for {}", held(&h), bytes.len());
     }
 }
@@ -164,8 +161,7 @@ fn lists_go_by_their_size() {
     assert_eq!(h.list_bytes(ListField::Purge).unwrap().len(), CHUNK_THRESHOLD_PLUS - 1);
     Header::decode(&h.encode()).unwrap();
 
-    let d = sec(0xd0, &t(2));
     let mut m = MemoryBlobs::default();
-    let mut h = linked_as(ListField::Purge, &[0; CHUNK_THRESHOLD_PLUS - 1], &d, &mut m);
-    assert!(matches!(h.resolve(&mut m, &d), Err(Error::Malformed("linked list at or below CHUNK_THRESHOLD"))));
+    let mut h = linked_as(ListField::Purge, &[0; CHUNK_THRESHOLD_PLUS - 1], &mut m);
+    assert!(matches!(h.resolve(&mut m), Err(Error::Malformed("linked list at or below CHUNK_THRESHOLD"))));
 }

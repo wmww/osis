@@ -2,7 +2,7 @@
 
 use crate::tests::{SESSION, sample_header};
 use crate::*;
-use osis_base::{CommitId, Tid, Ts, Value};
+use osis_base::{ActorId, CommitId, Tid, Ts, Value};
 use osis_crdt::{AnyView, Delta, Writer, create, encode_delta};
 use osis_crypto::{Secret32, delta_hash};
 
@@ -18,7 +18,7 @@ pub(crate) fn dedup(tid: &Tid) -> Option<Secret32> {
 }
 
 /// A one-register delta by `author` at `ts`, counter `lo`.
-pub(crate) fn register_delta(author: Tid, at: Ts, lo: u64, v: &str) -> Vec<u8> {
+pub(crate) fn register_delta(author: ActorId, at: Ts, lo: u64, v: &str) -> Vec<u8> {
     let mut w = Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), lo);
     let fragment = create(&mut w, &AnyView, &Value::Str(v.into())).unwrap();
     let d = Delta { nonce: [lo as u8; 16], fragment };

@@ -2,7 +2,7 @@
 //! derive_key contexts and hash prefixes. Signature domains: `Domain`.
 
 use crate::Secret32;
-use osis_base::Tid;
+use osis_base::ActorId;
 use zeroize::{Zeroize, Zeroizing};
 
 /// `kdf(purpose, secret, input) = keyed_hash(derive_key("osis v1 " + purpose, secret), input)`.
@@ -65,7 +65,7 @@ pub const RECORD: &str = "record";
 pub const RECORD_SALT: &str = "record salt";
 /// The pair key of a record, or of a connection with none (`pair_key`).
 pub const PAIR_KEY: &str = "pair key";
-/// A thing's address (`address`).
+/// The address of a thing or an actor (`address`).
 pub const ADDRESS: &str = "address";
 
 /// A node's name for one of its actors, from the node's seed (`node_name`).
@@ -82,6 +82,8 @@ pub const PURPOSES: [&str; 22] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTO
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).
 pub const DEDUP: &str = "osis v1 dedup";
+/// The key of a header's linked lists, from its skeleton (spec/wire.md §4).
+pub const HEADER_LIST: &str = "osis v1 header list";
 /// Hybrid KEM combiner (spec/crypto.md §1).
 pub const HYBRID_KEM: &str = "osis v1 hybrid kem";
 
@@ -93,7 +95,7 @@ pub fn pair_key(a: &[u8; 32], b: &[u8; 32]) -> Secret32 {
 
 /// The name by which others find the node of seed `seed` as its actor `actor` (spec/sync-opens.md §2). Two names of one
 /// node tell nobody that they are.
-pub fn node_name(seed: &Secret32, actor: &Tid) -> [u8; 32] {
+pub fn node_name(seed: &Secret32, actor: &ActorId) -> [u8; 32] {
     *kdf(NODE_NAME, seed.expose(), actor.as_bytes()).expose()
 }
 
@@ -135,9 +137,9 @@ fn connection_tag(r: &[u8; 32], word: &[u8], key: &[u8; 32], dialer: &[u8; 32], 
     *h.finalize().as_bytes()
 }
 
-/// A thing's address `kdf("address", tid)` (spec/wire.md §8): public, the same for its life.
-pub fn address(tid: &[u8; osis_base::format::TID_LEN]) -> [u8; 32] {
-    *kdf(ADDRESS, tid, &[]).expose()
+/// The address `kdf("address", id)` of a thing's tid or an actor's ID (spec/wire.md §8): the same for its life.
+pub fn address(id: &[u8]) -> [u8; 32] {
+    *kdf(ADDRESS, id, &[]).expose()
 }
 
 #[cfg(test)]
@@ -150,11 +152,11 @@ mod tests {
     #[test]
     fn strings_distinct() {
         let mut all: Vec<String> = PURPOSES.iter().map(|p| format!("{PREFIX}{p}")).collect();
-        all.extend([DEDUP, HYBRID_KEM, "osis v1 gear table"].map(String::from));
+        all.extend([DEDUP, HEADER_LIST, HYBRID_KEM, "osis v1 gear table"].map(String::from));
         all.extend(Domain::ALL.iter().map(|d| d.as_str().to_string()));
         let set: BTreeSet<&String> = all.iter().collect();
         assert_eq!(set.len(), all.len());
-        assert_eq!(all.len(), PURPOSES.len() + 3 + Domain::ALL.len());
+        assert_eq!(all.len(), PURPOSES.len() + 4 + Domain::ALL.len());
     }
 
     // spec/crypto.md §1: kdf = keyed_hash(derive_key("osis v1 " + purpose, secret), input).

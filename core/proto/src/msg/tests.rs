@@ -67,7 +67,7 @@ fn rejections() {
     let deep = (0..70).fold(int(0), |v, _| list(&[v]));
     let (full, refused, at) = (list(&[int(2), yes.clone()]), |code| list(&[int(4), bytes(32), int(code)]), list(&[list(&[bytes(16), int(1)])]));
     let gone = list(&[list(&[unit.clone(), int(255)])]);
-    let one = osis_base::CreationRecord::with_admin(osis_base::Tid::from_bytes([1; 24]), [1; 32]).to_value();
+    let one = osis_base::CreationRecord::new(osis_base::ActorId::from_bytes([1; 32]), [1; 32]).to_value();
     let records = list(&[one.clone(), one.clone()]);
     for (name, at, v, want) in [
         ("ok", &[1][..], int(0), ID),
@@ -97,8 +97,8 @@ fn rejections() {
         ("show", &[3], list(&[int(1)]), BLOB("certificate commits")),
         ("show", &[4], records, BLOB("creation records not sorted by tid")),
         ("resumed", &[3], list(&[bytes(32), bytes(32)]), Error::Malformed("message")),
-        ("ended", &[5], list(&[list(&[int(1), bytes(40)])]), BLOB("certificate pieces")),
-        ("show", &[5], list(&[int(0)]), BLOB("certificate pieces")),
+        ("ended", &[6], list(&[list(&[int(1), bytes(40)])]), BLOB("certificate pieces")),
+        ("show", &[6], list(&[int(0)]), BLOB("certificate pieces")),
         ("show", &[2], bytes(33), Error::Malformed("message")),
         ("pull", &[2], list(&[bytes(257)]), Error::Cap("cursor")),
         ("pull reply", &[2, 0, 1], full.clone(), CURSORLESS),

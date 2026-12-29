@@ -28,7 +28,7 @@ use crdt_model::r#gen::{Rng, random_op, random_text, random_value};
 use crdt_model::ops::{self as mops, Ty, Writer as MWriter};
 use crdt_model::state::{Content, Frag as MFrag};
 use crdt_model::stamp::Source as MSource;
-use osis_base::{Tid, Value};
+use osis_base::{ActorId, Value};
 use std::collections::BTreeSet;
 
 /// Replicas of the position.
@@ -512,12 +512,12 @@ impl World {
         let now = self.now();
         let (t, src, lo) = if skew > 0 {
             self.fresh += 1;
-            let mut b = [0xee; 24];
+            let mut b = [0xee; 32];
             b[..8].copy_from_slice(&self.fresh.to_le_bytes());
             let floor = st.reset().map_or(0, |x| (x.ts.to_u64() >> 16) + 1);
             // below the clock (a node's clock is above every stamp it holds, §2.2)
             let span = (now >> 16).saturating_sub(floor).max(1);
-            ((floor + u64::from(skew) % span) << 16, sess(Tid::from_bytes(b)), 1)
+            ((floor + u64::from(skew) % span) << 16, sess(ActorId::from_bytes(b)), 1)
         } else {
             (now, source(&self.reps[i].msrc), self.reps[i].lo)
         };

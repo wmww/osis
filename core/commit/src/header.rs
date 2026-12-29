@@ -5,7 +5,7 @@ use crate::Error;
 use crate::cbor::item;
 use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bytes, put_link, put_map, put_text, put_uint};
 use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
-use osis_base::{ActorKey, ActorKeyId, Ak, CommitId, KeyId, Limits, Link, Reader, SignedBy, Tid, Ts};
+use osis_base::{ActorId, ActorKey, ActorKeyId, SuccessionId, Ak, CommitId, KeyId, Limits, Link, Reader, SignedBy, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
 use osis_crypto::{Domain, Secret32};
@@ -75,10 +75,10 @@ pub enum Form {
 
 impl Form {
     /// The own source of a commit of this form signed by `author` (`commit` for commit form).
-    pub fn own_source(&self, author: Tid, commit: CommitId) -> osis_crdt::Source {
+    pub fn own_source(&self, author: ActorId, commit: CommitId) -> osis_crdt::Source {
         match self {
             Form::Commit => osis_crdt::Source::commit(commit),
-            Form::Session(nonce) => osis_crdt::Source::session(osis_crdt::Session { node: author, nonce: *nonce }),
+            Form::Session(nonce) => osis_crdt::Source::session(osis_crdt::Session { author: author, nonce: *nonce }),
         }
     }
 
@@ -141,15 +141,17 @@ pub struct AspectEntry {
 pub struct RoleHead {
     /// The newest role commits of its thing its writer held (spec/commits.md §2 Basis).
     pub basis: Vec<CommitId>,
-    /// The lowerings and successions its words speak against (spec/actors.md §5): those of its basis, and of its list.
+    /// The lowerings its words speak against (spec/actors.md §5): those of its basis, and of its list.
     pub against: Vec<CommitId>,
+    /// The successions they speak against.
+    pub against_keys: Vec<SuccessionId>,
     /// The keys of its thing the new key it records supersedes (spec/keys.md §1).
     pub supersedes: Vec<KeyId>,
     /// The role commits its writer held applied that its basis leaves out (spec/commits.md §2 Held
     /// beside), none of them in the basis.
     pub beside: Vec<CommitId>,
     /// The actors whose revoke in it says retain (spec/keys.md §13 Retain).
-    pub retains: Vec<Tid>,
+    pub retains: Vec<ActorId>,
 }
 
 impl RoleHead {
@@ -165,6 +167,8 @@ impl RoleHead {
             l.sort();
             l.dedup();
         }
+        self.against_keys.sort();
+        self.against_keys.dedup();
         self.supersedes.sort();
         self.supersedes.dedup();
         self.retains.sort();
@@ -174,33 +178,36 @@ impl RoleHead {
     /// Whether each list is ascending and distinct, and no commit in both.
     pub(crate) fn ordered(&self) -> bool {
         let sorted = |x: &[CommitId]| x.is_sorted_by(|a, b| a < b);
-        sorted(&self.basis) && sorted(&self.against) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && self.retains.is_sorted_by(|a, b| a < b) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
+        sorted(&self.basis) && sorted(&self.against) && sorted(&self.beside) && self.against_keys.is_sorted_by(|a, b| a < b) && self.supersedes.is_sorted_by(|a, b| a < b) && self.retains.is_sorted_by(|a, b| a < b) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
     }
 
     fn put(&self, out: &mut Vec<u8>) {
-        put_array(out, 5);
+        put_array(out, 6);
         for l in [&self.basis, &self.against] {
             put_array(out, l.len());
             l.iter().for_each(|c| put_bytes(out, &c.0));
         }
+        put_array(out, self.against_keys.len());
+        self.against_keys.iter().for_each(|s| put_bytes(out, &s.0));
         put_array(out, self.supersedes.len());
         self.supersedes.iter().for_each(|k| put_bytes(out, &k.0));
         put_array(out, self.beside.len());
         self.beside.iter().for_each(|c| put_bytes(out, &c.0));
         put_array(out, self.retains.len());
-        self.retains.iter().for_each(|a| put_tid_bytes(out, a));
+        self.retains.iter().for_each(|a| put_bytes(out, a.as_bytes()));
     }
 
     fn read(r: &mut Reader<'_>) -> Result<RoleHead, Error> {
-        if r.array()? != 5 {
+        if r.array()? != 6 {
             return Err(Error::Malformed("role head arity"));
         }
         let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let against = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
+        let against_keys = read_items(r, MIN_ID, |r| Ok(SuccessionId(r.fixed::<32>()?)))?;
         let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
         let beside = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
-        let retains = read_items(r, MIN_TID, read_tid)?;
-        Ok(RoleHead { basis, against, supersedes, beside, retains })
+        let retains = read_items(r, MIN_ID, |r| Ok(ActorId::from_bytes(r.fixed::<32>()?)))?;
+        Ok(RoleHead { basis, against, against_keys, supersedes, beside, retains })
     }
 }
 
@@ -505,15 +512,15 @@ impl Header {
     }
 
     /// The key of this header's linked lists' content hashes (spec/wire.md §4 Inline or link):
-    /// `kdf("header list", author dedup secret, skeleton)`. Two commits differing anywhere outside
+    /// from its skeleton. Two commits differing anywhere outside
     /// their linked lists key them apart, so a list's blobs serve one commit only and what its
     /// header costs a node to hold is what its author delivered for it (notes/decode-bounds.md).
-    pub fn list_secret(&self, author_dedup: &Secret32) -> Secret32 {
-        self.list_secret_for(author_dedup, &|f| self.links.get(f).is_some())
+    pub fn list_secret(&self) -> Secret32 {
+        self.list_secret_for(&|f| self.links.get(f).is_some())
     }
 
-    pub(crate) fn list_secret_for(&self, author_dedup: &Secret32, linked: &dyn Fn(ListField) -> bool) -> Secret32 {
-        osis_crypto::kdf::kdf("header list", author_dedup.expose(), &self.skeleton(linked, self.inner_author))
+    pub(crate) fn list_secret_for(&self, linked: &dyn Fn(ListField) -> bool) -> Secret32 {
+        osis_crypto::header_list_key(&self.skeleton(linked, self.inner_author))
     }
 
     fn encode_with(&self, out: &mut Vec<u8>, empty: &dyn Fn(ListField) -> bool, inner_author: Option<[u8; 32]>) {
@@ -522,7 +529,7 @@ impl Header {
         let flags = self.flags();
         put_array(out, 12 + usize::from(flags != 0));
         put_uint(out, FORMAT_VERSION);
-        put_tid_bytes(out, &self.by.actor);
+        put_bytes(out, self.by.actor.as_bytes());
         put_array(out, self.by.keys().len());
         self.by.keys().iter().for_each(|k| put_bytes(out, &k.0));
         put_uint(out, self.kind.id());
@@ -539,7 +546,7 @@ impl Header {
         }
     }
 
-    pub fn author(&self) -> Tid {
+    pub fn author(&self) -> ActorId {
         self.by.actor
     }
 
@@ -615,7 +622,6 @@ impl Signed {
 const MIN_THING_PARTS: usize = 68;
 const MIN_PURGE: usize = 30;
 const MIN_ID: usize = 33;
-const MIN_TID: usize = 26;
 
 /// An array of items in strictly ascending bytes, a rule every list of a header keeps. So a repeated
 /// chunk of a list ends the read where it starts.
@@ -769,7 +775,7 @@ pub fn put_list_value(out: &mut Vec<u8>, ids: &[CommitId]) {
 /// As whom and by which keys something is signed: an actor and `[key_id+]`, ascending, distinct (spec/wire.md §1 Signed).
 pub(crate) fn read_by(actor: Item, keys: Item) -> Result<SignedBy, Error> {
     let keys = item::list(keys)?.iter().map(|k| item::bytes(k).map(ActorKeyId)).collect::<Result<Vec<_>, _>>()?;
-    SignedBy::of_sorted(item::tid(actor)?, keys).ok_or(Error::Malformed("signing keys none, or not sorted and distinct"))
+    SignedBy::of_sorted(ActorId::from_bytes(item::bytes(actor)?), keys).ok_or(Error::Malformed("signing keys none, or not sorted and distinct"))
 }
 
 impl Header {

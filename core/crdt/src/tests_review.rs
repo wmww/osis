@@ -118,7 +118,7 @@ fn scx() -> DeltaCtx {
 /// commit (index 1: source 1 at wall 5, its frontier 0) stamps the elements' resets.
 fn snapshot_with(elems: Value) -> Vec<u8> {
     let l = Value::List;
-    let source = Value::Bytes([[0; 23].as_slice(), &[1], &[0; 16]].concat());
+    let source = Value::Bytes([[0; 31].as_slice(), &[1], &[0; 16]].concat());
     let commits = l(vec![l(vec![Value::Int(1), Value::Int(5), Value::Int(0), Value::Int(1)])]);
     let frontiers = l(vec![l(vec![Value::Int(1), Value::Int(0)])]);
     let facts = crate::testutil::narrowest_facts(&commits);
@@ -674,11 +674,11 @@ fn expired_undelete_hides_alike() {
 /// writing `n` commits whose writes survive in one aspect.
 fn many_commits(n: u64) -> crate::Snapshot {
     use crate::fragment::{Elem, Meta, Set};
-    use osis_base::{CommitId, PurgeBy, Tid};
-    let tid = |k: u64, tag: u8| {
-        let mut b = [tag; 24];
+    use osis_base::{CommitId, PurgeBy};
+    let author = |k: u64, tag: u8| {
+        let mut b = [tag; 32];
         b[..8].copy_from_slice(&k.to_be_bytes());
-        Tid::from_bytes(b)
+        osis_base::ActorId::from_bytes(b)
     };
     let mut elems = BTreeMap::new();
     let mut s = snapshot(&Fragment::default());
@@ -686,14 +686,14 @@ fn many_commits(n: u64) -> crate::Snapshot {
     for k in 0..n {
         let id = CommitId(osis_base::hash::hash(&k.to_le_bytes()));
         let c = Source::commit(id);
-        s.absorbed.insert(id, tid(k, 2));
+        s.absorbed.insert(id, author(k, 2));
         for (src, ts_, ctr) in [(c, (5_000 + k) << 16, 1), (one.clone(), (100 + k) << 16, k + 1)] {
             let st = Stamp { ts: ts(ts_), dot: Dot::new(src.clone(), ctr) };
             let reg = reg(st.clone(), i64::try_from(ts_).unwrap());
             elems.insert(st.dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(reg))) });
-            s.facts.insert((st.ts, src), crate::Fact::new(PurgeBy::AuthorOrAdmin, tid(k, 3), true));
+            s.facts.insert((st.ts, src), crate::Fact::new(PurgeBy::AuthorOrAdmin, author(k, 3), true));
         }
-        let only = Source::session(crate::Session { node: tid(k, 4), nonce: [9; crate::SESSION_NONCE_LEN] });
+        let only = Source::session(crate::Session { author: author(k, 4), nonce: [9; crate::SESSION_NONCE_LEN] });
         s.frontiers.insert(&only, k + 1);
     }
     s.frontiers.insert(&one, n);

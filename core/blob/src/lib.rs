@@ -22,5 +22,5 @@ pub use chunks::{LargeParams, chunk_value, read_value, string_head};
 pub use error::Error;
 pub use certificates::Certificates;
 pub use link::{DialHint, Link, Locator, ShareLink, link_peers, peers_from, peers_value};
-pub use unit::{UNIT_LEN, UNIT_NAME_LEN, Unit, UnitKind, UnitName};
+pub use unit::{UNIT_LEN, UNIT_NAME_LEN, Unit, UnitName};
 pub use tree::{BlobFetch, BlobReader, BlobSink, BlobStore, BlobWriter, Framing, Reuse, HashSink, LinkSource, MemoryBlobs, TreeReader, TreeSink, TreeWriter, read_tree, write_tree};

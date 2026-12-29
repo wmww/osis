@@ -10,8 +10,8 @@ use crate::fragment::Fragment;
 use crate::page::{PageSink, PageSource};
 use crate::paging::Step;
 use crate::stamp::{CounterRange, Dot, Interner, Session, Source, SourceKind, Stamp};
-use osis_base::cbor::{Item, List, put_array, put_bytes, put_tid, put_uint};
-use osis_base::{CommitId, Tid, Ts, Time};
+use osis_base::cbor::{Item, List, put_array, put_bytes, put_actor, put_uint};
+use osis_base::{ActorId, CommitId, Ts, Time};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -99,7 +99,7 @@ pub struct Snapshot {
     pub frontiers: Frontiers,
     /// Commit-form commits whose writes in this aspect the
     /// writer had applied, with their authors (§8).
-    pub absorbed: BTreeMap<CommitId, Tid>,
+    pub absorbed: BTreeMap<CommitId, ActorId>,
     /// The facts of the commits whose stamps the fragment carries (§8 `Facts`).
     pub facts: Facts,
 }
@@ -112,7 +112,7 @@ pub struct Snapshot {
 pub struct Fact {
     pub by: osis_base::PurgeBy,
     /// The commit's: set exactly under `author_or_admin`, which alone reads it.
-    pub author: Option<Tid>,
+    pub author: Option<ActorId>,
     /// Purged on replace (spec/history.md §3).
     pub on_replace: bool,
 }
@@ -121,7 +121,7 @@ impl Fact {
     /// Purgeable by admins alone, kept when replaced.
     pub const ADMIN: Fact = Fact { by: osis_base::PurgeBy::Admin, author: None, on_replace: false };
 
-    pub fn new(by: osis_base::PurgeBy, author: Tid, on_replace: bool) -> Fact {
+    pub fn new(by: osis_base::PurgeBy, author: ActorId, on_replace: bool) -> Fact {
         Fact { by, author: (by == osis_base::PurgeBy::AuthorOrAdmin).then_some(author), on_replace }
     }
 
@@ -154,9 +154,9 @@ pub fn fact_source(src: &Source) -> Source {
 
 /// The author of the commit writing as `src`, as a snapshot names it (§8 `Facts`): a session's
 /// tid, or the one a commit-form commit's `Absorbed` entry names.
-fn author_of(src: &Source, absorbed: &BTreeMap<CommitId, Tid>) -> Option<Tid> {
+fn author_of(src: &Source, absorbed: &BTreeMap<CommitId, ActorId>) -> Option<ActorId> {
     match src.kind() {
-        SourceKind::Session(s) => Some(s.node),
+        SourceKind::Session(s) => Some(s.author),
         SourceKind::Commit(id) => absorbed.get(id).copied(),
         SourceKind::Derived(_) => None,
     }
@@ -394,7 +394,7 @@ impl<'p> Enc<'p> {
 
     /// `Facts := [Fact*]`, `Fact := by | [by, tid]` (§8): one per `Commits` entry, in table
     /// order; a commit `facts` misses gets `Fact::ADMIN`.
-    pub(crate) fn put_facts(&mut self, out: &mut Vec<u8>, facts: &Facts, absorbed: &BTreeMap<CommitId, Tid>) -> Result<(), Error> {
+    pub(crate) fn put_facts(&mut self, out: &mut Vec<u8>, facts: &Facts, absorbed: &BTreeMap<CommitId, ActorId>) -> Result<(), Error> {
         self.put_table(out, self.commits.len(), |enc, i, out| {
             let Some(c) = enc.commits.get(i) else { return };
             let src = fact_source(&c.src);
@@ -405,21 +405,21 @@ impl<'p> Enc<'p> {
                 Some(a) => {
                     put_array(out, 2);
                     put_uint(out, f.by.to_wire(f.on_replace));
-                    put_tid(out, &a);
+                    put_actor(out, &a);
                 }
             }
         })
     }
 
     /// `Absorbed := [[bytes(32), tid]*]` (§8), ascending by commit ID.
-    pub(crate) fn put_absorbed(&mut self, out: &mut Vec<u8>, absorbed: &BTreeMap<CommitId, Tid>) -> Result<(), Error> {
+    pub(crate) fn put_absorbed(&mut self, out: &mut Vec<u8>, absorbed: &BTreeMap<CommitId, ActorId>) -> Result<(), Error> {
         let params = self.sink().map_or_else(crate::page::PageParams::wire, |p| p.params());
         let mut p = crate::codec::Pager::new(false, params);
         for (c, a) in absorbed {
             let out = p.out();
             put_array(out, 2);
             put_bytes(out, &c.0);
-            put_tid(out, a);
+            put_actor(out, a);
             p.end(self.sink())?;
         }
         p.finish(self.sink(), out)
@@ -802,10 +802,10 @@ impl<'a> Dec<'a> {
 
     /// Reads the `Facts` entry (§8) of `Commits` entry `k` into `out`. Bad input: one that
     /// states otherwise than another of its commit (a `Derived` source's entry and its origin's).
-    pub(crate) fn add_fact(&self, k: usize, f: Item, absorbed: &BTreeMap<CommitId, Tid>, out: &mut Facts) -> Result<(), Error> {
+    pub(crate) fn add_fact(&self, k: usize, f: Item, absorbed: &BTreeMap<CommitId, ActorId>, out: &mut Facts) -> Result<(), Error> {
         let c = self.commits.get(k).ok_or(Error::Malformed("facts not one per commit entry"))?;
         let (by, stated) = match f.as_list().map(List::tuple) {
-            Some(Some([by, a])) if a.as_tid().is_some() => (as_uint(by)?, a.as_tid()),
+            Some(Some([by, a])) if a.as_actor().is_some() => (as_uint(by)?, a.as_actor()),
             Some(_) => return Err(Error::Malformed("fact")),
             None => (as_uint(f)?, None),
         };
@@ -849,13 +849,13 @@ mod tests {
     use super::*;
     use osis_base::Value;
 
-    fn tid(n: u8) -> Tid {
-        let mut b = [0u8; 24];
-        b[23] = n;
-        Tid::from_bytes(b)
+    fn tid(n: u8) -> ActorId {
+        let mut b = [0u8; 32];
+        b[31] = n;
+        ActorId::from_bytes(b)
     }
     fn sess(n: u8) -> Source {
-        Source::session(Session { node: tid(n), nonce: [n; crate::SESSION_NONCE_LEN] })
+        Source::session(Session { author: tid(n), nonce: [n; crate::SESSION_NONCE_LEN] })
     }
     /// What `f` writes, as a value.
     fn written(f: impl FnOnce(&mut Vec<u8>)) -> Value {
@@ -908,7 +908,7 @@ mod tests {
             assert_eq!(
                 sources,
                 Value::List(vec![
-                    Value::Bytes(Session { node: tid(9), nonce: [9; crate::SESSION_NONCE_LEN] }.to_bytes().to_vec()),
+                    Value::Bytes(Session { author: tid(9), nonce: [9; crate::SESSION_NONCE_LEN] }.to_bytes().to_vec()),
                     Value::Bytes(vec![7; 32]),
                     Value::List(vec![Value::Int(2), Value::Int(2)]),
                 ])

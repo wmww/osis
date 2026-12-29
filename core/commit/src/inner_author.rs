@@ -44,19 +44,23 @@ fn put_by(out: &mut Vec<u8>, by: &SignedBy) {
 
 /// The steps `behind` the author, the outermost first, sealed from the innermost out.
 pub(crate) fn seal(of: &[u8; 32], behind: &[Behind], rng: &mut dyn CryptoRng) -> Result<Option<Vec<u8>>, Error> {
-    let mut inner: Option<Vec<u8>> = None;
-    for b in behind.iter().rev() {
-        let signatures = b.by.sign(Domain::InnerAuthor, &signs(of, b.by.by()), rng)?;
-        let mut pt = Vec::new();
-        put_array(&mut pt, 4);
-        put_by(&mut pt, b.by.by());
-        put_array(&mut pt, signatures.iter().len());
-        signatures.iter().for_each(|s| put_bytes(&mut pt, s.as_bytes()));
-        put_array(&mut pt, usize::from(inner.is_some()));
-        inner.iter().for_each(|i| put_bytes(&mut pt, i));
-        inner = Some(osis_crypto::seal_inner_author(of, b.key.secret(), &pt, rng)?);
-    }
-    Ok(inner)
+    let Some((b, rest)) = behind.split_first() else { return Ok(None) };
+    let pt = step(of, b.by, rest, rng)?;
+    Ok(Some(osis_crypto::seal_inner_author(of, b.key.secret(), &pt, rng)?))
+}
+
+/// The `InnerAuthor` by which `by` signs `of`, those `behind` it sealed within.
+pub(crate) fn step(of: &[u8; 32], by: &ActingKeys, behind: &[Behind], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+    let inner = seal(of, behind, rng)?;
+    let signatures = by.sign(Domain::InnerAuthor, &signs(of, by.by()), rng)?;
+    let mut pt = Vec::new();
+    put_array(&mut pt, 4);
+    put_by(&mut pt, by.by());
+    put_array(&mut pt, signatures.iter().len());
+    signatures.iter().for_each(|s| put_bytes(&mut pt, s.as_bytes()));
+    put_array(&mut pt, usize::from(inner.is_some()));
+    inner.iter().for_each(|i| put_bytes(&mut pt, i));
+    Ok(pt)
 }
 
 impl InnerAuthor {
@@ -68,10 +72,14 @@ impl InnerAuthor {
             Err(osis_crypto::Error::Decrypt) => return Ok(None),
             Err(e) => return Err(e.into()),
         };
-        let Some([actor, keys, sigs, inner]) = item::list(Item::parse(&pt, &LIMITS)?)?.tuple() else { return Err(Error::Malformed("inner author arity")) };
+        InnerAuthor::read(Item::parse(&pt, &LIMITS)?).map(Some)
+    }
+
+    pub(crate) fn read(it: Item) -> Result<InnerAuthor, Error> {
+        let Some([actor, keys, sigs, inner]) = item::list(it)?.tuple() else { return Err(Error::Malformed("inner author arity")) };
         let bytes = |v: Item| v.as_bytes().map(<[u8]>::to_vec).ok_or(Error::Malformed("inner author"));
         let raw = item::list(sigs)?.iter().map(bytes).collect::<Result<Vec<_>, _>>()?;
-        Ok(Some(InnerAuthor { by: read_by(actor, keys)?, signatures: Signatures::from_raw(raw.iter().map(Vec::as_slice))?, inner: item::opt(inner)?.map(bytes).transpose()? }))
+        Ok(InnerAuthor { by: read_by(actor, keys)?, signatures: Signatures::from_raw(raw.iter().map(Vec::as_slice))?, inner: item::opt(inner)?.map(bytes).transpose()? })
     }
 
     /// Whether `by` signed: `keys` are those it names, in its order.

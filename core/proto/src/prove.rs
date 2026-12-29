@@ -45,7 +45,7 @@ impl Proof {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use osis_base::Tid;
+    use osis_base::ActorId;
     use osis_crypto::{ActorSecret, Secret32, SeededRng};
 
     const C: [u8; 32] = [1; 32];
@@ -59,7 +59,7 @@ mod tests {
     // was signed over, as the actor and under the keys it names
     #[test]
     fn proof_binds_challenge_listener_and_actor() {
-        let t = Tid::from_bytes([9; 24]);
+        let t = ActorId::from_bytes([9; 32]);
         let p = Proof::sign(&ActingKeys::new(t, [key(9)]).unwrap(), false, &C, &L, &mut SeededRng::from_u64(0)).unwrap();
         let k = [key(9).key().clone()];
         assert!(p.verify(&k, false, &C, &L), "the proof it was made for");
@@ -68,7 +68,7 @@ mod tests {
         assert!(!p.verify(&k, false, &C, &[3; 32]), "another listener");
         assert!(!p.verify(&[key(8).key().clone()], false, &C, &L), "another key");
         assert_eq!(Proof::from_value(p.to_value()), Ok(p.clone()));
-        let forged = Proof { by: SignedBy::new(Tid::from_bytes([1; 24]), p.by.keys().iter().copied()).unwrap(), ..p };
+        let forged = Proof { by: SignedBy::new(ActorId::from_bytes([1; 32]), p.by.keys().iter().copied()).unwrap(), ..p };
         assert!(!forged.verify(&k, false, &C, &L), "another actor");
     }
 }

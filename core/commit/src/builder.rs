@@ -91,7 +91,6 @@ impl CommitBuilder {
     /// `dedup` gives each thing's dedup secret.
     pub fn build(mut self, by: &ActingKeys, behind: &[Behind], dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRng) -> Result<Built, Error> {
         let kind = self.kind;
-        let author = by.by().actor;
 
         if let Some(r) = &mut self.role {
             r.sort();
@@ -151,23 +150,13 @@ impl CommitBuilder {
         let inner_author: Option<std::sync::Arc<[u8]>> = crate::inner_author::seal(&header.inner_digest_for(&linked), behind, rng)?.map(Into::into);
         header.inner_author = inner_author.as_ref().map(|m| osis_base::hash::hash(m));
         // keyed to this header alone, before any is linked (`Header::list_secret`)
-        let list_key = if lists.is_empty() {
-            None
-        } else {
-            let dedup = dedup(&author).ok_or(Error::Build("dedup secret of the author not supplied"))?;
-            Some(header.list_secret_for(&dedup, &linked))
-        };
+        let list_key = (!lists.is_empty()).then(|| header.list_secret_for(&linked));
         for (f, bytes) in lists {
-            // its author's record is what a reader needs to resolve the list by: the aspect list
-            // of a commit carrying it must be inline (spec/commits.md §2)
-            if f == ListField::Aspects && header.aspects.iter().any(|a| a.tid == author && a.ak.as_str() == crate::retention::CREATED) {
-                return Err(Error::TooLarge("the aspect list of a commit carrying its author's creation"));
-            }
             // no receiver would resolve it (`Header::resolve`)
             if bytes.len() > MAX_LIST_BYTES {
                 return Err(Error::TooLarge("header list"));
             }
-            let Some(dedup) = &list_key else { continue };
+            let Some(key) = &list_key else { continue };
             let mut written = Vec::new();
             let mut prefix = || {
                 let mut salt = [0u8; 16];
@@ -175,7 +164,7 @@ impl CommitBuilder {
                 Prefix { salt, expiry: header.last_end() }
             };
             let mut rec = Recording { sink: &mut *sink, written: &mut written };
-            let link = write_list(&bytes, dedup, &mut rec, &mut prefix)?;
+            let link = write_list(&bytes, key, &mut rec, &mut prefix)?;
             list_blobs.extend(written);
             header.links.set(f, Some(link));
         }

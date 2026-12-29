@@ -3,8 +3,8 @@ use std::cmp::Ordering;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
-    /// A node's session: tid then 16-byte nonce (spec/crdt.md §2.1).
-    Session([u8; 40]),
+    /// A node's session: its author then 16-byte nonce (spec/crdt.md §2.1).
+    Session([u8; 48]),
     Commit([u8; 32]),
     /// Synthetic source produced by lattice embeddings (spec/crdt.md §7); belongs to the author of the dot.
     Derived(Box<Dot>),
@@ -27,9 +27,9 @@ impl Source {
     }
     /// Test helper: session `nonce` of node `n` (a small number).
     pub fn session(n: u8, nonce: u8) -> Source {
-        let mut b = [nonce; 40];
-        b[..24].fill(0);
-        b[23] = n;
+        let mut b = [nonce; 48];
+        b[..32].fill(0);
+        b[31] = n;
         Source::Session(b)
     }
 }

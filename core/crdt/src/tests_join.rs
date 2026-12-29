@@ -61,13 +61,13 @@ mod direct {
     use crate::fragment::{Bag, BagKind, CaseWrite, Elem, Enum, Fragment, Meta, RegWrite, Register, Set, Struct};
     use crate::stamp::{Dot, Source, Stamp};
     use crate::testutil::{sess, ts};
-    use osis_base::{Tid, Value};
+    use osis_base::{ActorId, Value};
     use std::collections::BTreeMap;
 
     fn src(n: u8) -> Source {
-        let mut b = [0u8; 24];
-        b[23] = n;
-        sess(Tid::from_bytes(b))
+        let mut b = [0u8; 32];
+        b[31] = n;
+        sess(ActorId::from_bytes(b))
     }
     /// Session 1's write at ts `t`·2^16, counter `c`.
     fn st(t: u64, c: u64) -> Stamp {

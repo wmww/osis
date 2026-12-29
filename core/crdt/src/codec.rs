@@ -507,7 +507,7 @@ pub fn encode_snapshot(s: &Snapshot, cx: &DeltaCtx, pages: Option<&mut dyn PageS
 /// inside, never the whole state; it reads every page twice (the collecting pass, then the real
 /// one), and the pages holding each record that holds only paged content up to its first
 /// element left.
-pub fn encode_paged_snapshot(nonce: &[u8; NONCE_LEN], st: Paged<'_>, frontiers: &Frontiers, absorbed: &BTreeMap<osis_base::CommitId, osis_base::Tid>, facts: &Facts, cx: &DeltaCtx, pages: Option<&mut dyn PageSink>) -> Result<Vec<u8>, Error> {
+pub fn encode_paged_snapshot(nonce: &[u8; NONCE_LEN], st: Paged<'_>, frontiers: &Frontiers, absorbed: &BTreeMap<osis_base::CommitId, osis_base::ActorId>, facts: &Facts, cx: &DeltaCtx, pages: Option<&mut dyn PageSink>) -> Result<Vec<u8>, Error> {
     // the store's pages and the sink, each borrowed for this call alone: one lifetime fits both
     fn walk<'c>(p: &'c mut (dyn crate::PageWalk + '_)) -> &'c mut (dyn crate::PageWalk + 'c) {
         p
@@ -521,7 +521,7 @@ pub fn encode_paged_snapshot(nonce: &[u8; NONCE_LEN], st: Paged<'_>, frontiers: 
 }
 
 /// A snapshot's frontiers, absorbed commits and facts.
-type Tail<'a> = (&'a Frontiers, &'a BTreeMap<osis_base::CommitId, osis_base::Tid>, &'a Facts);
+type Tail<'a> = (&'a Frontiers, &'a BTreeMap<osis_base::CommitId, osis_base::ActorId>, &'a Facts);
 
 /// `[nonce, Sources, Commits, Fragment, Frontiers, Absorbed, Facts]`, both passes by one `Enc`
 /// over `skeleton` and, for a paged state, `view`'s pages.
@@ -1188,7 +1188,7 @@ pub(crate) fn root_tables(dec: &mut Dec, sources: Item, commits: Item) -> Result
 /// A snapshot's `Frontiers`, `Absorbed` and `Facts` (§8): one frontier entry per `Session`
 /// source of the table, in table order, 0 included (a source with no write in the fragment has
 /// none, so an absent source is one the snapshot holds nothing of); one fact per `Commits` entry.
-pub(crate) fn snapshot_tail(dec: &mut Dec, fr: Item, ab: Item, fa: Item) -> Result<(Frontiers, BTreeMap<osis_base::CommitId, osis_base::Tid>, crate::wire::Facts), Error> {
+pub(crate) fn snapshot_tail(dec: &mut Dec, fr: Item, ab: Item, fa: Item) -> Result<(Frontiers, BTreeMap<osis_base::CommitId, osis_base::ActorId>, crate::wire::Facts), Error> {
     let mut frontiers = Frontiers::default();
     // the table index after the last session source an entry named
     let mut at = 0usize;
@@ -1210,7 +1210,7 @@ pub(crate) fn snapshot_tail(dec: &mut Dec, fr: Item, ab: Item, fa: Item) -> Resu
     let mut absorbed = BTreeMap::new();
     table(dec, ab, &mut |_, e| {
         let Some([c, a]) = as_array(e)?.tuple() else { return Err(Error::Malformed("absorbed commit")) };
-        let (Some(c), Some(a)) = (c.as_bytes(), a.as_tid()) else { return Err(Error::Malformed("absorbed commit")) };
+        let (Some(c), Some(a)) = (c.as_bytes(), a.as_actor()) else { return Err(Error::Malformed("absorbed commit")) };
         let c = <[u8; 32]>::try_from(c).map_err(|_| Error::Malformed("absorbed commit ID"))?;
         if absorbed.insert(osis_base::CommitId(c), a).is_some() {
             return Err(Error::Malformed("absorbed commit repeated"));

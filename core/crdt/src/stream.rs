@@ -21,7 +21,7 @@ use crate::seq::Seq;
 use crate::stamp::{Interner, Stamp, max_opt};
 use crate::wire::{Dec, DeltaCtx, DeltaKind, Frontiers, NONCE_LEN, Track, as_array};
 use osis_base::cbor::Item;
-use osis_base::{CommitId, Tid, Value};
+use osis_base::{ActorId, CommitId, Value};
 use std::collections::BTreeMap;
 
 /// A paged collection of the root left for streaming: its link list as written, its encoding,
@@ -73,7 +73,7 @@ pub type Want<'w> = &'w dyn Fn(&[Step], &[usize]) -> bool;
 pub struct Head {
     pub nonce: [u8; NONCE_LEN],
     pub frontiers: Frontiers,
-    pub absorbed: BTreeMap<CommitId, Tid>,
+    pub absorbed: BTreeMap<CommitId, ActorId>,
     pub facts: crate::wire::Facts,
 }
 

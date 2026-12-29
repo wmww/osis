@@ -5,7 +5,7 @@
 use crate::aead::{self, TAG_LEN, ZERO_NONCE};
 use crate::kdf::{self, kdf};
 use crate::{Error, KemPublicKey, KemSecret, Secret32, open_sealed, seal};
-use osis_base::{ActorKeyId, KeyId, Limits, Tid, Value, decode, encode};
+use osis_base::{ActorId, ActorKeyId, KeyId, Limits, Tid, Value, decode, encode};
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
@@ -16,9 +16,10 @@ const CASE_1: u64 = 1;
 /// sealed to its keys `to` (ascending).
 #[derive(Clone, Copy, Debug)]
 pub struct SealSlot<'a> {
-    pub of: &'a Tid,
+    /// The bytes of the thing's tid, or of the actor's ID.
+    pub of: &'a [u8],
     pub key: &'a [u8; 32],
-    pub actor: &'a Tid,
+    pub actor: &'a ActorId,
     pub to: &'a [ActorKeyId],
 }
 
@@ -33,7 +34,7 @@ impl SealSlot<'_> {
     /// AD `[of, key, actor, [key*]]`.
     pub fn ad(&self) -> Vec<u8> {
         let to = self.to.iter().map(|k| Value::bytes(&k.0)).collect();
-        encode(&Value::List(vec![Value::bytes(self.of.as_bytes()), Value::bytes(self.key), Value::bytes(self.actor.as_bytes()), Value::List(to)]))
+        encode(&Value::List(vec![Value::bytes(self.of), Value::bytes(self.key), Value::bytes(self.actor.as_bytes()), Value::List(to)]))
     }
 }
 
@@ -212,11 +213,11 @@ pub fn open_inner_author(of: &[u8; 32], key: &Secret32, sealed: &[u8]) -> Result
 }
 
 /// What a succession of `actor` tells those behind it, under a read key of their thing (spec/crypto.md §4 Told).
-pub fn seal_told(actor: &Tid, key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+pub fn seal_told(actor: &ActorId, key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
     seal_padded(kdf::TOLD, coarse, key, actor.as_bytes(), plaintext, rng)
 }
 
-pub fn open_told(actor: &Tid, key: &Secret32, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+pub fn open_told(actor: &ActorId, key: &Secret32, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
     open_padded(kdf::TOLD, coarse, key, actor.as_bytes(), sealed)
 }
 
@@ -232,7 +233,9 @@ mod tests {
         KemSecret::derive(&sec(b))
     }
     const THING: Tid = Tid::from_bytes([1; 24]);
-    const M: Tid = Tid::from_bytes([2; 24]);
+    const T2: Tid = Tid::from_bytes([2; 24]);
+    const M: ActorId = ActorId::from_bytes([2; 32]);
+    const M2: ActorId = ActorId::from_bytes([3; 32]);
     const KEY: KeyId = KeyId([9; 32]);
 
     // spec/keys.md §3: a joint seal opens only with every key it names, in order, and only as the seal
@@ -242,7 +245,7 @@ mod tests {
         let mut rng = SeededRng::from_u64(0);
         let (a, b) = (kem(1), kem(2));
         let to = [ActorKeyId([1; 32]), ActorKeyId([2; 32])];
-        let slot = SealSlot { of: &THING, key: &KEY.0, actor: &M, to: &to };
+        let slot = SealSlot { of: THING.as_bytes(), key: &KEY.0, actor: &M, to: &to };
         let v = make_seal(&slot, &[a.public(), b.public()], &sec(7), &mut rng).unwrap();
         assert_eq!(open_seal(&slot, &[&a, &b], &v), Ok(sec(7)));
         for with in [[&b, &a], [&a, &a], [&b, &b]] {
@@ -250,7 +253,7 @@ mod tests {
         }
         let one = SealSlot { to: &to[..1], ..slot };
         assert!(open_seal(&one, &[&a], &v).is_err(), "one key of two, named alone");
-        for other in [SealSlot { of: &M, ..slot }, SealSlot { key: &[8; 32], ..slot }, SealSlot { actor: &THING, ..slot }] {
+        for other in [SealSlot { of: M.as_bytes(), ..slot }, SealSlot { key: &[8; 32], ..slot }, SealSlot { actor: &M2, ..slot }] {
             assert_eq!(open_seal(&other, &[&a, &b], &v), Err(Error::Decrypt));
         }
     }
@@ -263,13 +266,13 @@ mod tests {
         let a = kem(1);
         let (k1, k2) = (ActorKeyId([1; 32]), ActorKeyId([2; 32]));
         let one = [k1];
-        let slot = SealSlot { of: &THING, key: &KEY.0, actor: &M, to: &one };
+        let slot = SealSlot { of: THING.as_bytes(), key: &KEY.0, actor: &M, to: &one };
         assert_eq!(open_seal(&slot, &[&a], &Value::Enum(2, None)), Err(Error::UnknownSuite(2)));
         let bad = Err(Error::Malformed("what a seal is to"));
         let pk = a.public();
         assert_eq!(make_seal(&SealSlot { to: &[], ..slot }, &[], &sec(7), &mut rng), bad);
         assert_eq!(make_seal(&SealSlot { to: &[k2, k1], ..slot }, &[pk, pk], &sec(7), &mut rng), bad);
-        assert_eq!(make_seal(&SealSlot { actor: &Tid::PUBLIC, ..slot }, &[pk], &sec(7), &mut rng), bad);
+        assert_eq!(make_seal(&SealSlot { actor: &ActorId::PUBLIC, ..slot }, &[pk], &sec(7), &mut rng), bad);
         assert_eq!(open_public_seal(&public_seal(&sec(7))), Ok(sec(7)));
     }
 
@@ -279,7 +282,7 @@ mod tests {
         let mut rng = SeededRng::from_u64(0);
         let v = seal_hidden(&THING, "seeds.0", &KEY, &sec(1), b"x", &mut rng).unwrap();
         assert_eq!(open_hidden(&THING, "seeds.0", &KEY, &sec(1), &v).unwrap()[..], *b"x");
-        for (t, ak, k, s) in [(M, "seeds.0", KEY, 1), (THING, "actor.0", KEY, 1), (THING, "seeds.0", KeyId([8; 32]), 1), (THING, "seeds.0", KEY, 2)] {
+        for (t, ak, k, s) in [(T2, "seeds.0", KEY, 1), (THING, "actor.0", KEY, 1), (THING, "seeds.0", KeyId([8; 32]), 1), (THING, "seeds.0", KEY, 2)] {
             assert_eq!(open_hidden(&t, ak, &k, &sec(s), &v), Err(Error::Decrypt));
         }
         // a padded part shows its size alone, to the power of two
@@ -294,13 +297,13 @@ mod tests {
             let m = seal_under(kdf::INNER_AUTHOR, &sec(1), &[1; 32], padded, &mut rng).unwrap();
             assert_eq!(open_inner_author(&[1; 32], &sec(1), &m), Err(Error::BadPadding));
         }
-        let t = seal_told(&THING, &sec(1), b"x", &mut rng).unwrap();
-        assert_eq!(open_told(&THING, &sec(1), &t).unwrap()[..], *b"x");
-        assert_eq!(open_told(&M, &sec(1), &t), Err(Error::Decrypt));
+        let t = seal_told(&M, &sec(1), b"x", &mut rng).unwrap();
+        assert_eq!(open_told(&M, &sec(1), &t).unwrap()[..], *b"x");
+        assert_eq!(open_told(&M2, &sec(1), &t), Err(Error::Decrypt));
         let kib = |n: usize| n * 1024;
         assert_eq!(t.len(), kib(64) + UNDER_OVERHEAD);
         assert_eq!([1, kib(64) - 1, kib(64), kib(256), kib(4096) - 1].map(told_len), [64, 64, 256, 1024, 4096].map(|k| Some(kib(k) + UNDER_OVERHEAD)));
-        assert_eq!((told_len(kib(4096)), seal_told(&THING, &sec(1), &vec![0; kib(4096)], &mut rng)), (None, Err(Error::TooLarge)));
+        assert_eq!((told_len(kib(4096)), seal_told(&M, &sec(1), &vec![0; kib(4096)], &mut rng)), (None, Err(Error::TooLarge)));
     }
 
     // spec/wire.md §7: two entries at one key are under two keys, each bound to its thing and key

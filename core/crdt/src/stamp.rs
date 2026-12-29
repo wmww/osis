@@ -1,7 +1,6 @@
 //! Sources, dots, stamps and their total order; counter ranges; source interning (spec/crdt.md §2).
 
-use osis_base::format::TID_LEN;
-use osis_base::{CommitId, Tid, Ts};
+use osis_base::{ACTOR_ID_LEN, ActorId, CommitId, Ts};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt;
@@ -11,31 +10,31 @@ use std::sync::Arc;
 /// Length of a session's random nonce (§2.1).
 pub const SESSION_NONCE_LEN: usize = 16;
 
-/// Length of a session's wire bytes, tid then nonce.
-pub const SESSION_LEN: usize = TID_LEN + SESSION_NONCE_LEN;
+/// Length of a session's wire bytes, actor then nonce.
+pub const SESSION_LEN: usize = ACTOR_ID_LEN + SESSION_NONCE_LEN;
 
-/// A node's session (§2.1): the node, and a nonce drawn at random at each start. Its writes
-/// belong to the node; its counters run per aspect.
+/// A session (§2.1): the actor whose writes it holds, and a nonce drawn at random at each start. Its counters run per
+/// aspect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Session {
-    pub node: Tid,
+    pub author: ActorId,
     pub nonce: [u8; SESSION_NONCE_LEN],
 }
 
 impl Session {
-    /// Its wire bytes: tid, then nonce.
+    /// Its wire bytes: actor, then nonce.
     pub fn to_bytes(&self) -> [u8; SESSION_LEN] {
         let mut b = [0u8; SESSION_LEN];
-        b[..TID_LEN].copy_from_slice(self.node.as_bytes());
-        b[TID_LEN..].copy_from_slice(&self.nonce);
+        b[..ACTOR_ID_LEN].copy_from_slice(self.author.as_bytes());
+        b[ACTOR_ID_LEN..].copy_from_slice(&self.nonce);
         b
     }
     pub fn from_bytes(b: &[u8; SESSION_LEN]) -> Session {
-        let mut t = [0u8; TID_LEN];
-        t.copy_from_slice(&b[..TID_LEN]);
+        let mut t = [0u8; ACTOR_ID_LEN];
+        t.copy_from_slice(&b[..ACTOR_ID_LEN]);
         let mut nonce = [0u8; SESSION_NONCE_LEN];
-        nonce.copy_from_slice(&b[TID_LEN..]);
-        Session { node: Tid::from_bytes(t), nonce }
+        nonce.copy_from_slice(&b[ACTOR_ID_LEN..]);
+        Session { author: ActorId::from_bytes(t), nonce }
     }
 }
 
@@ -166,7 +165,7 @@ impl PartialOrd for Source {
 impl fmt::Debug for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &*self.0 {
-            SourceKind::Session(s) => write!(f, "S{:?}/{}", s.node, osis_base::hex::encode(&s.nonce[..4])),
+            SourceKind::Session(s) => write!(f, "S{:?}/{}", s.author, osis_base::hex::encode(&s.nonce[..4])),
             SourceKind::Commit(c) => write!(f, "C{c:?}"),
             SourceKind::Derived(d) => write!(f, "D({d:?})"),
         }
@@ -275,10 +274,10 @@ pub(crate) fn max_opt(a: Option<Stamp>, b: Option<Stamp>) -> Option<Stamp> {
 mod tests {
     use super::*;
 
-    fn tid(n: u8) -> Tid {
-        let mut b = [0u8; TID_LEN];
-        b[23] = n;
-        Tid::from_bytes(b)
+    fn tid(n: u8) -> ActorId {
+        let mut b = [0u8; ACTOR_ID_LEN];
+        b[31] = n;
+        ActorId::from_bytes(b)
     }
     fn ts(n: u64) -> Ts {
         Ts::from_u64(n).unwrap()
@@ -286,7 +285,7 @@ mod tests {
 
     #[test]
     fn stamp_order() {
-        let sess = |n: u8, nonce: u8| Source::session(Session { node: tid(n), nonce: [nonce; SESSION_NONCE_LEN] });
+        let sess = |n: u8, nonce: u8| Source::session(Session { author: tid(n), nonce: [nonce; SESSION_NONCE_LEN] });
         let (s1, s2) = (sess(1, 0), sess(2, 0));
         let c = Source::commit(CommitId([0; 32]));
         let d = Source::derived(Dot::new(s1.clone(), 1)).unwrap();

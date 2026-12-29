@@ -3,6 +3,7 @@
 //! Layer 0 (notes/architecture.md). Surface: notes/data-model.md.
 #![forbid(unsafe_code)]
 
+mod actors;
 pub mod base64url;
 pub mod cbor;
 pub mod chunker;
@@ -37,7 +38,8 @@ mod value;
 pub use cbor::{CanonicalBytes, DecodeError, Limits, Place, Reader, decode, decode_charged, decode_prefix, encode, item_prefix, visit_items, visit_link_sites, visit_links, LinkSite};
 pub use chunker::{ChunkParams, Chunker, PageCutter};
 pub use error::{Classified, ErrorClass};
-pub use ids::{PEER_SCHEME, peer_url, Address, Ak, AkError, BlobId, CommitId, CreationRecord, Origin, ActorKey, ActorKeyId, LevelKeys, SignedBy, KEM_KEY_LEN, SIGN_KEY_LEN, KeyId, Tid, Link, Markers, PurgeBy, Role, TidParseError};
+pub use actors::{ACTOR_ID_LEN, ActorId, ActorIdParseError, ActorKey, ActorKind, ActorRecord, KEM_KEY_LEN, LevelKeys, SIGN_KEY_LEN, SignedBy, SuccessionId};
+pub use ids::{PEER_SCHEME, peer_url, Address, Ak, AkError, BlobId, CommitId, CreationRecord, ActorKeyId, KeyId, Tid, Link, Markers, PurgeBy, Role, TidParseError};
 pub use refs::{Ref, RefKind, Strong, Weak};
 pub use time::{Clock, ManualClock, Mono, SystemClock, Time, Ts};
 pub use sorted::{ValueMap, ValueSet};

@@ -6,41 +6,17 @@ revision 1;
 // ---- Identity ----
 // What every thing has from the start: how it was created.
 
-/// A public signing key. ml_dsa_65: 1952 bytes.
-type signing_key = enum {
-    ml_dsa_65 1 (blob),
-};
+/// Whoever may hold a role: a node, a link, a thing's actor (spec/actors.md §1). Its ID, 32 bytes; all zero: the
+/// public.
+type actor = blob;
 
-/// A public encryption key. x25519_mlkem768: the X25519 then the ML-KEM-768 public key, 1216 bytes.
-type kem_key = enum {
-    x25519_mlkem768 1 (blob),
-};
-
-/// One key of an actor, its public halves from one seed (spec/crypto.md §3): what signs as it, and what is
-/// sealed to it. Its ID is their hash (spec/wire.md §3).
-type actor_key = struct {
-    sign 0: signing_key,
-    kem 1: kem_key,
-};
-
-/// An actor's keys by level. A level with none has that of the level above it.
-type key_set = struct {
-    admin 0: actor_key,
-    write 1: actor_key,
-    read 2: actor_key,
-};
-
-/// How a thing was created (spec/wire.md §3). Exactly one of `admin` and `keys` is set:
-/// - `admin`: the thing's mint admin, an actor;
-/// - `keys`: the thing is an actor (a node root, a link's), and these are its first keys.
-/// `of`, only beside `keys`: commits the actor to its thing without naming it (spec/actors.md §7). One of none has none.
-/// `expires`, only beside `admin`: the wall ms the thing ends at, whole, whatever any later creation of it says.
+/// How a thing was created (spec/wire.md §3).
 type creation = struct {
-    admin 0: weak,
-    keys 1: key_set,
-    nonce 2: blob,
-    expires 3: timestamp,
-    of 4: blob,
+    /// Its mint admin.
+    admin 0: actor,
+    nonce 1: blob,
+    /// When the thing ends, whole.
+    expires 2: timestamp,
 };
 
 /// On every thing.
@@ -72,8 +48,7 @@ aspect tag.0: struct {
 };
 
 // ---- Roles ----
-// Who may read, write or administer a thing. Roles are granted to things (accounts, nodes,
-// organizations) and pass along chains of grants (spec/permissions.md).
+// Who may read, write or administer a thing. Roles are granted to actors (spec/permissions.md).
 
 /// Each role includes the ones below it: sync < read < write < admin. Sync holds and serves the
 /// thing's data without reading it.
@@ -84,7 +59,7 @@ type role = enum {
     sync 3,
 };
 
-/// Where a write came from (spec/crdt.md §2.1): a 32-byte commit ID, or a 31-byte session ID.
+/// Where a write came from (spec/crdt.md §2.1): a 32-byte commit ID, or a 48-byte session ID.
 type source = enum {
     commit 0 (blob),
     session 1 (blob),
@@ -100,8 +75,8 @@ type grant = struct {
     floor 2: option<int>,
 };
 
-/// Who holds which roles on the thing, by actor (the zero tid: the public; spec/data-model.md §9).
-aspect roles.0: map<weak, grant>;
+/// Who holds which roles on the thing, by actor (spec/data-model.md §9).
+aspect roles.0: map<actor, grant>;
 
 /// A set of 32-byte commit IDs.
 type commit_list = struct {
@@ -112,30 +87,20 @@ type commit_list = struct {
 /// says, its header the rest.
 aspect vouches.0: timestamp;
 
-/// On an actor: a succession, new keys in place of those that sign its commit (spec/actors.md §2). With `admin` it
-/// gives a whole set, with `write` and no `admin` those two levels, with neither none: the actor is closed.
-aspect succession.0: struct {
-    admin 0: option<actor_key>,
-    write 1: option<actor_key>,
-    read 2: option<actor_key>,
-    /// What those behind the actor alone open, a `succession_told` (spec/wire.md §7).
-    told 3: option<blob>,
-};
-
 /// The actors of the thing, by the read key each is hidden under (spec/crypto.md §4): an `actor_names`.
 aspect actor.0: map<blob, blob>;
 
-/// Per actor, the 32 bytes that open the `of` of its creation record.
-type actor_names = map<weak, blob>;
+/// Per actor, the 32 bytes that open the `of` of its record.
+type actor_names = map<actor, blob>;
 
 /// What the thing keeps of its actors' seeds, by the read key it is hidden under: each a `seeds`.
 aspect seeds.0: map<blob, blob>;
 
 /// The seed of a key of an actor, sealed to another actor (spec/actors.md §7).
 type seed_id = struct {
-    of 0: weak,
+    of 0: actor,
     key 1: blob,
-    to 2: weak,
+    to 2: actor,
 };
 
 type seed_seal = struct {
@@ -146,7 +111,7 @@ type seed_seal = struct {
 
 /// A superseded read key of an actor.
 type seed_name = struct {
-    of 0: weak,
+    of 0: actor,
     key 1: blob,
 };
 
@@ -193,7 +158,7 @@ type key_record = struct {
 /// A seal: the ID of the key it holds, and its actor (spec/keys.md §3).
 type seal_id = struct {
     key 0: blob,
-    actor 1: weak,
+    actor 1: actor,
 };
 
 /// The thing's keys in the clear. Only ever added to, and read per delta (spec/keys.md §1).
@@ -235,9 +200,9 @@ type dial = struct {
 aspect dial.0: map<blob, dial>;
 
 // ---- Nodes ----
-// A node's settings (spec/sync-set.md §1): its entries, keyed by its node root, on the thing its
-// node root's `settings^.0` names (an account), which that thing's admins write; and, on the node
-// thing, what only the node decides.
+// A node's settings (spec/sync-set.md §1): its entries, keyed by its actor, on the thing its
+// node root's `settings^.0` names (an account), which that thing's admins write; and, on its
+// node root, what only the node decides.
 
 /// On a node root: the thing holding this node's settings, its entries there.
 admin aspect settings^.0: weak;
@@ -261,8 +226,8 @@ type caps = struct {
     things 1: map<weak, thing_caps>,
 };
 
-/// Each node's caps, by its node root.
-admin aspect caps^.0: map<weak, caps>;
+/// Each node's caps, by its actor.
+admin aspect caps^.0: map<actor, caps>;
 
 /// A thin client: an app that uses this node's data from elsewhere instead of keeping its own.
 type client = struct {
@@ -276,7 +241,7 @@ type client = struct {
 
 /// The thin clients this node serves, by the actor each is (on the node root: the node acts
 /// as whom an entry names, so only the node writes them).
-admin aspect clients^.0: map<weak, client>;
+admin aspect clients^.0: map<actor, client>;
 
 // ---- Retention ----
 // What a thing keeps of replaced content, set by its admins per aspect (spec/history.md §3).
@@ -344,23 +309,23 @@ type store_report = enum {
 /// What happened, with what it names.
 type notification_kind = enum {
     /// A fork open here (spec/validity.md §5.2), one for each taking in it: `author` took from `actor` on
-    /// `thing`, or replaced the keys of the actor `thing` (no `actor`), in `commit`.
+    /// `thing`, in `commit`.
     fork 0 (struct {
         thing 0: weak,
-        author 1: weak,
-        actor 2: option<weak>,
+        author 1: actor,
+        actor 2: actor,
         commit 3: blob,
     }),
     /// This node can read nothing new of `thing` until a writer gives it the keys; `by`: whose
     /// writes stranded it (spec/sync-status.md §3).
     stranded 1 (struct {
         thing 0: weak,
-        by 1: set<weak>,
+        by 1: set<actor>,
     }),
     /// Data from another node refused; `author` where the commit names one.
     refused 2 (struct {
         reason 0: refusal,
-        author 1: option<weak>,
+        author 1: option<actor>,
         things 2: set<weak>,
         commit 3: option<blob>,
     }),
@@ -399,12 +364,17 @@ type notification_kind = enum {
     parked 10 (struct {
         things 0: set<weak>,
         commit 1: option<blob>,
-        author 2: option<weak>,
+        author 2: option<actor>,
     }),
     /// This node's clock and a peer's differ by more than a few seconds.
     clock_skew 11,
     /// An app callback panicked.
     callback 12,
+    /// A fork of the keys of `actor` open here (spec/actors.md §3.4), one for each succession in it.
+    key_fork 13 (struct {
+        actor 0: actor,
+        succession 1: blob,
+    }),
 };
 
 /// One report: the first occurrence, and how many it covers (`count`, from `first` to `last`).

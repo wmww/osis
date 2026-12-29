@@ -9,7 +9,7 @@ use crate::wire::{Delta, DeltaCtx, DeltaKind, Frontiers, Snapshot};
 use crdt_model::ops::Ty;
 use crdt_model::stamp::Source as MSource;
 use crdt_model::wire::Ctx;
-use osis_base::{Classified, ErrorClass, Tid, Value};
+use osis_base::{Classified, ErrorClass, ActorId, Value};
 use proptest::prelude::*;
 use std::collections::BTreeMap;
 
@@ -25,10 +25,10 @@ proptest! {
 
 // ---- negative tests (§2.3, §3.3)
 
-fn tid(n: u8) -> Tid {
-    let mut b = [0u8; 24];
-    b[23] = n;
-    Tid::from_bytes(b)
+fn tid(n: u8) -> ActorId {
+    let mut b = [0u8; 32];
+    b[31] = n;
+    ActorId::from_bytes(b)
 }
 
 /// Writer of node 1 at ts 5·2^16 with range [3, 6).
@@ -102,7 +102,7 @@ fn writer_delta_rejections() {
         ("an own element dot at hi", one(elem(i(6), 1)), bad, ""),
         ("unsorted elements", delta(vec![], vec![], set_with(vec![elem(i(4), 1), elem(i(3), 2)])), bad, ""),
         ("a bare tid source", delta(vec![Value::Bytes(vec![9; 24])], vec![], set_with(vec![elem(i(3), 1)])), bad, "source length"),
-        ("a source twice", delta(vec![Value::Bytes(vec![9; 40]), Value::Bytes(vec![9; 40])], vec![], set_with(vec![elem(i(3), 1)])), bad, "repeated"),
+        ("a source twice", delta(vec![Value::Bytes(vec![9; 48]), Value::Bytes(vec![9; 48])], vec![], set_with(vec![elem(i(3), 1)])), bad, "repeated"),
         ("the own source repeated", delta(vec![sess_value(tid(1))], vec![], set_with(vec![elem(i(3), 1)])), bad, ""),
         ("a bad nonce", osis_base::encode(&l(vec![Value::Bytes(vec![0; 15]), l(vec![]), l(vec![]), set_with(vec![])])), bad, ""),
         ("a foreign stamp", delta(vec![sess_value(tid(9))], vec![l(vec![i(1), i(1), i(0), i(1)])], l(vec![i(0), l(vec![]), i(1), i(1)])), bad, "foreign stamps"),
@@ -175,7 +175,7 @@ fn rejects_bad_slots() {
 #[test]
 fn snapshot_frontiers() {
     let scx = DeltaCtx { ts: ts(9 << 16), own: Source::commit(osis_base::CommitId([0; 32])), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
-    let session = crate::Session { node: tid(5), nonce: [1; crate::SESSION_NONCE_LEN] };
+    let session = crate::Session { author: tid(5), nonce: [1; crate::SESSION_NONCE_LEN] };
     // a set with elements of two sessions of one node and a commit source
     let mut elems = BTreeMap::new();
     for (k, src) in [(1u8, sess(tid(5))), (2, Source::session(session)), (3, Source::commit(osis_base::CommitId([7; 32])))] {
@@ -183,7 +183,7 @@ fn snapshot_frontiers() {
         elems.insert(dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: Stamp { ts: ts((u64::from(k) + 1) << 16), dot }, value: Value::Int(i64::from(k)) }) }))) });
     }
     let fragment = Fragment::Set(Set::new(Meta::default(), elems));
-    let first = crate::Session { node: tid(5), nonce: [0; crate::SESSION_NONCE_LEN] };
+    let first = crate::Session { author: tid(5), nonce: [0; crate::SESSION_NONCE_LEN] };
     let frontiers = Frontiers { sessions: BTreeMap::from([(first, 7)]) };
     let s = Snapshot { frontiers, ..snapshot(&fragment) };
     let b = encode_snapshot(&s, &scx, None).unwrap();
@@ -203,7 +203,7 @@ fn snapshot_frontiers() {
     assert_eq!(bad(l(vec![l(vec![i(1), i(7)]), l(vec![i(2), i(0)]), l(vec![i(3), i(1)])])), ErrorClass::BadInput, "a commit source");
     assert_eq!(bad(l(vec![l(vec![i(2), i(0)]), l(vec![i(1), i(7)])])), ErrorClass::BadInput, "out of table order");
     // a session with no write in the fragment (a held commit's)
-    let (x, y) = (crate::Session { node: tid(2), ..first }, crate::Session { node: tid(3), ..first });
+    let (x, y) = (crate::Session { author: tid(2), ..first }, crate::Session { author: tid(3), ..first });
     let extra = Snapshot { frontiers: Frontiers { sessions: BTreeMap::from([(first, 7), (y, 0), (x, 3)]) }, ..s.clone() };
     let b = encode_snapshot(&extra, &scx, None).unwrap();
     let back = decode_snapshot(&b, &scx, &mut Interner::new(), None).unwrap();
@@ -327,7 +327,7 @@ fn snap_facts(more_src: Vec<Value>, more_commits: Vec<Value>, f: Value, facts: O
     let srcs = [vec![sess_value(tid(1))], more_src].concat();
     let commits = [vec![l(vec![i(1), i(5), i(0), i(3)])], more_commits].concat();
     // one frontier entry per session source of the table (§8), claiming nothing
-    let fr: Vec<Value> = srcs.iter().enumerate().filter(|(_, s)| matches!(s, Value::Bytes(b) if b.len() == 24 || b.len() == 40)).map(|(k, _)| l(vec![i(k as i64 + 1), i(0)])).collect();
+    let fr: Vec<Value> = srcs.iter().enumerate().filter(|(_, s)| matches!(s, Value::Bytes(b) if b.len() == 48)).map(|(k, _)| l(vec![i(k as i64 + 1), i(0)])).collect();
     let commits = l(commits);
     let facts = facts.unwrap_or_else(|| crate::testutil::narrowest_facts(&commits));
     let b = osis_base::encode(&l(vec![Value::Bytes(vec![0; 16]), l(srcs), commits, f, l(fr), l(vec![]), facts]));

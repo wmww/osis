@@ -8,9 +8,7 @@ pub(crate) fn strictly_ascending<T, K: Ord>(items: &[T], key: impl Fn(&T) -> K) 
 /// Readers of a checked value read in place (`osis_base::cbor::Item`).
 pub(crate) mod item {
     use crate::Error;
-    use osis_base::Tid;
     use osis_base::cbor::{Item, List};
-    use osis_base::format::TID_LEN;
 
     pub(crate) fn uint(v: Item) -> Result<u64, Error> {
         v.as_uint().ok_or(Error::Malformed("expected an unsigned integer"))
@@ -26,10 +24,6 @@ pub(crate) mod item {
 
     pub(crate) fn bytes<const N: usize>(v: Item) -> Result<[u8; N], Error> {
         v.as_array().ok_or(Error::Malformed("expected a byte string of its length"))
-    }
-
-    pub(crate) fn tid(v: Item) -> Result<Tid, Error> {
-        Ok(Tid::from_bytes(bytes::<TID_LEN>(v)?))
     }
 
     pub(crate) fn opt(v: Item) -> Result<Option<Item>, Error> {

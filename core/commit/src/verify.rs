@@ -3,7 +3,7 @@
 use crate::blob::{CommitBlob, Part};
 use crate::header::{EphClass, Form, Header};
 use crate::Error;
-use osis_base::{ActorKey, CommitId, Tid};
+use osis_base::{ActorKey, ActorId, CommitId, Tid};
 use osis_crdt::{Checked, CounterRange, Delta, DeltaCtx, DeltaKind, Interner, PageSource, Piece, Snapshot, decode_checked, decode_delta, decode_snapshot, stream_checked, stream_delta};
 use osis_crypto::{Secret32, delta_hash};
 
@@ -36,14 +36,14 @@ pub fn delta_ctx(h: &Header, id: &CommitId, ai: usize, interner: &mut Interner) 
     let a = h.aspects.get(ai).ok_or(Error::Malformed("part index out of range"))?;
     let own = match h.form {
         Form::Commit => interner.commit(*id),
-        Form::Session(nonce) => interner.session(osis_crdt::Session { node: h.author(), nonce }),
+        Form::Session(nonce) => interner.session(osis_crdt::Session { author: h.author(), nonce }),
     };
     Ok(DeltaCtx { ts: h.ts, own, range: CounterRange { lo: a.lo, hi: a.hi }, kind: h.kind.delta_kind() })
 }
 
 /// The writer-side context for encoding a delta of `kind` in a commit (commit form uses a
 /// placeholder own source: own dots are encoded without it).
-pub fn writer_ctx(form: Form, kind: crate::Kind, ts: osis_base::Ts, author: Tid, lo: u64, hi: u64) -> DeltaCtx {
+pub fn writer_ctx(form: Form, kind: crate::Kind, ts: osis_base::Ts, author: ActorId, lo: u64, hi: u64) -> DeltaCtx {
     DeltaCtx { ts, own: form.own_source(author, CommitId([0; 32])), range: CounterRange { lo, hi }, kind: kind.delta_kind() }
 }
 

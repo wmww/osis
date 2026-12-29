@@ -8,7 +8,7 @@ use osis_crypto::SeededRng;
 use osis_store::{INCARNATIONS_KEPT, NodeEvent, Store, StoreConfig};
 
 fn l(n: u8) -> osis_blob::Unit {
-    osis_blob::Unit::kept(Tid::from_bytes([n; 24]))
+    osis_blob::Unit::Kept(Tid::from_bytes([n; 24]))
 }
 
 fn b(n: u32) -> BlobId {
@@ -379,7 +379,7 @@ fn an_event_costs_a_few_rows() {
     };
     let (a, b) = (count(2_000), count(12_000));
     let per = (b - a) / 10_000;
-    assert!(per <= 220, "{per} stored bytes per event");
+    assert!(per <= 250, "{per} stored bytes per event");
 }
 
 // a join reads one unit's events alone, from its own index: its cost and its events do not

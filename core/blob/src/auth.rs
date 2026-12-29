@@ -126,11 +126,11 @@ impl DeleteItem {
 mod tests {
     use super::*;
     use crate::Unit;
-    use osis_base::Tid;
+    use osis_base::ActorId;
     use osis_crypto::{ActorSecret, Secret32, SeededRng};
 
-    fn t(n: u8) -> Tid {
-        Tid::from_bytes([n; 24])
+    fn t(n: u8) -> ActorId {
+        ActorId::from_bytes([n; 32])
     }
 
     fn secret(n: u8) -> ActorSecret {
@@ -148,14 +148,14 @@ mod tests {
     // spec/wire.md §9: a stamp is of the keys it names alone, for one unit, blob and wrap, as the actor it says
     #[test]
     fn a_stamp_binds_what_it_says() {
-        let (u, b, w) = (Unit::kept(t(3)).name(), BlobId([1; 32]), Wrap::Sealed([2; 57]));
+        let (u, b, w) = (Unit::Kept(osis_base::Tid::from_bytes([3; 24])).name(), BlobId([1; 32]), Wrap::Sealed([2; 57]));
         for by in [acting_keys(1, &[1]), acting_keys(1, &[1, 2])] {
             let s = Stamp::sign(&by, &u, &b, &w, &mut SeededRng::from_u64(0)).unwrap();
             assert_eq!(Stamp::from_value(&s.to_value()).unwrap(), s);
             let k = keys(&s.by);
             s.verify(&k, &u, &b, &w).unwrap();
             assert!(s.verify(&[secret(3).key().clone()], &u, &b, &w).is_err(), "another's key");
-            assert!(s.verify(&k, &Unit::thing(t(3)).name(), &b, &w).is_err(), "another unit");
+            assert!(s.verify(&k, &Unit::Thing(osis_base::Tid::from_bytes([3; 24])).name(), &b, &w).is_err(), "another unit");
             assert!(s.verify(&k, &u, &BlobId([2; 32]), &w).is_err(), "another blob");
             assert!(s.verify(&k, &u, &b, &Wrap::Sealed([3; 57])).is_err(), "another wrap");
             let as_other = Stamp { by: Arc::new(SignedBy::new(t(9), s.by.keys().iter().copied()).unwrap()), ..s };
@@ -171,7 +171,7 @@ mod tests {
     // one, and whom it is said to; no stamp is a delete
     #[test]
     fn a_delete_binds_what_it_says() {
-        let (u, b, by) = (Unit::kept(t(3)).name(), BlobId([1; 32]), acting_keys(1, &[1]));
+        let (u, b, by) = (Unit::Kept(osis_base::Tid::from_bytes([3; 24])).name(), BlobId([1; 32]), acting_keys(1, &[1]));
         let k = keys(by.by());
         let to = osis_crypto::proof_digest(false, &[8; 32], &[9; 32], by.by());
         for salt in [None, Some([5; 16])] {
@@ -181,7 +181,7 @@ mod tests {
                 assert!(d.verify(&k, &u, &osis_crypto::proof_digest(other.0, &other.1, &other.2, by.by())).is_err(), "said to another");
             }
             assert_eq!(DeleteItem::from_value(&d.to_value()).unwrap(), d);
-            assert!(d.verify(&k, &Unit::thing(t(3)).name(), &to).is_err(), "another unit");
+            assert!(d.verify(&k, &Unit::Thing(osis_base::Tid::from_bytes([3; 24])).name(), &to).is_err(), "another unit");
             assert!(DeleteItem { blob: BlobId([2; 32]), ..d.clone() }.verify(&k, &u, &to).is_err(), "another blob");
             assert!(DeleteItem { salt: Some([6; 16]), ..d.clone() }.verify(&k, &u, &to).is_err(), "another salt");
             assert!(DeleteItem { by: SignedBy::new(t(9), d.by.keys().iter().copied()).unwrap(), ..d }.verify(&k, &u, &to).is_err(), "another actor");

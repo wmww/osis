@@ -6,11 +6,11 @@
 use crate::Error::{self, Cbor, Invalid, Malformed, UnknownVersion};
 use crate::tests::build::{content, key, rng};
 use crate::tests::verify::{dedup, one_commit, sec};
-use crate::tests::{SESSION, header_value, sample_header, t, ts};
+use crate::tests::{SESSION, act, header_value, sample_header, t, ts};
 use crate::*;
 use osis_base::DecodeError::Shape;
 use osis_base::format::CHUNK_THRESHOLD;
-use osis_base::{Ak, CommitId, KeyId, Link, Tid, Value, encode};
+use osis_base::{ActorId, Ak, CommitId, KeyId, Link, SuccessionId, Value, encode};
 use osis_crdt::{AnyView, Delta, Interner, Writer, create, encode_delta};
 use osis_crypto::{Secret32, delta_hash};
 use osis_schema::PurgeBy;
@@ -88,8 +88,6 @@ const UNSORTED: Error = Malformed("list items not sorted and distinct");
 
 const ONE_THING: Error = Malformed("a role commit of other than one thing");
 const LIST: Error = Invalid("a list outside a role commit");
-const ITSELF: Error = Invalid("a role commit of an actor on itself that is no record, succession or destruction");
-const SUCCESSION: Error = Invalid("a succession beside another part, or of another actor");
 const VOUCH: Error = Invalid("a vouch beside another part, or with no list or nothing it is against");
 const RELAY: Error = Invalid("relay-only commit not a snapshot, or with an expiry or an undo");
 const UNPLACED: Error = Invalid("purge item on a thing without its purge.0");
@@ -148,9 +146,9 @@ fn other_kinds_of_header() {
         ("purging", &|h| h.purge = vec![PurgeItem::Aspect { tid: t(3), ak: ak("app:title.0") }], Err(DESTROYS)),
         ("another purge-by than the fixed one", &|h| h.aspects[0].purge_by = PurgeBy::Writer, Err(FIXED)),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
-        ("revokes saying retain", &|h| says(h).retains = vec![Tid::PUBLIC, t(7)], Ok(())),
-        ("one twice", &|h| says(h).retains = vec![t(7); 2], Err(UNSORTED)),
-        ("out of order", &|h| says(h).retains = vec![t(7), Tid::PUBLIC], Err(UNSORTED)),
+        ("revokes saying retain", &|h| says(h).retains = vec![ActorId::PUBLIC, act(7)], Ok(())),
+        ("one twice", &|h| says(h).retains = vec![act(7); 2], Err(UNSORTED)),
+        ("out of order", &|h| says(h).retains = vec![act(7), ActorId::PUBLIC], Err(UNSORTED)),
         ("a lowering's list", &|h| h.list = Some([].into()), Ok(())),
         ("superseded keys with no keys.0", &|h| says(h).supersedes = vec![KeyId([1; 32])], Err(Invalid("superseded keys without a new one"))),
         ("a commit twice in its basis", &|h| says(h).basis = vec![CommitId([1; 32]); 2], Err(UNSORTED)),
@@ -158,8 +156,6 @@ fn other_kinds_of_header() {
         ("a commit in its basis and beside it", &|h| (says(h).basis, says(h).beside) = (vec![CommitId([1; 32])], vec![CommitId([1; 32])]), Err(Malformed("a role head's lists not sorted and distinct"))),
         ("speaking against a commit twice", &|h| says(h).against = vec![CommitId([1; 32]); 2], Err(UNSORTED)),
         ("against one of its basis", &|h| (says(h).basis, says(h).against) = (vec![CommitId([1; 32])], vec![CommitId([1; 32])]), Ok(())),
-        ("on its author", &|h| h.aspects[0].tid = t(1), Err(ITSELF)),
-        ("its author's record", &|h| (h.aspects[0].tid, h.aspects[0].ak) = (t(1), ak("created.0")), Ok(())),
         ("its basis out of order", &|h| says(h).basis = vec![CommitId([2; 32]), CommitId([1; 32])], Err(UNSORTED)),
         ("two things", &|h| h.aspects.push(AspectEntry { tid: t(4), ..h.aspects[0].clone() }), Err(ONE_THING)),
         ("no basis at all", &|h| h.role = None, Err(ARITY)),
@@ -177,22 +173,17 @@ fn other_kinds_of_header() {
         ("of another thing", &|h| h.purge = vec![item(4, "created.0")], Err(DESTROYS)),
         ("by commit", &|h| h.purge = vec![PurgeItem::Commit { tid: t(3), ak: ak("created.0"), ts: ts(1), src: osis_crdt::Source::commit(CommitId([7; 32])) }], Err(DESTROYS)),
     ]);
-    let mut succession = role("succession.0");
-    succession.aspects[0].tid = t(1);
-    table(&succession, &received, &[
-        ("of another", &|h| h.aspects[0].tid = t(3), Err(SUCCESSION)),
-        ("a record beside", &|h| h.aspects.insert(0, AspectEntry { ak: ak("created.0"), ..h.aspects[0].clone() }), Err(SUCCESSION)),
-    ]);
     let mut vouch = role("vouches.0");
     (vouch.list, says(&mut vouch).against) = (Some([].into()), vec![CommitId([1; 32])]);
     table(&vouch, &received, &[
         ("without a list", &|h| h.list = None, Err(VOUCH)),
         ("against nothing", &|h| says(h).against.clear(), Err(VOUCH)),
+        ("against a succession", &|h| (says(h).against, says(h).against_keys) = (vec![], vec![SuccessionId([1; 32])]), Ok(())),
         ("a grant beside", &|h| h.aspects.insert(0, role("roles.0").aspects[0].clone()), Err(VOUCH)),
     ]);
     table(&role("keys.0"), &received, &[
         ("superseding", &|h| says(h).supersedes = vec![KeyId([1; 32]), KeyId([2; 32])], Ok(())),
-        ("saying retain with no roles.0", &|h| says(h).retains = vec![t(7)], Err(Invalid("a revoke said to retain without a grant write"))),
+        ("saying retain with no roles.0", &|h| says(h).retains = vec![act(7)], Err(Invalid("a revoke said to retain without a grant write"))),
         ("a key superseded twice", &|h| says(h).supersedes = vec![KeyId([1; 32]); 2], Err(UNSORTED)),
         ("ephemeral", &|h| h.ephemeral = Some(EphClass::Plain), Err(Invalid("ephemeral commit neither a content commit nor a snapshot"))),
     ]);
@@ -438,8 +429,8 @@ fn deltas() {
     let h = sample_header();
     let removal = |keyed| {
         let w = writer().keyed_removals(keyed);
-        let dot = osis_crdt::Dot::new(SESSION.own_source(t(9), CommitId([0; 32])), 4);
-        let fragment = osis_crdt::reset_entries(&w, &[(dot, Value::Weak(t(5)))]);
+        let dot = osis_crdt::Dot::new(SESSION.own_source(act(9), CommitId([0; 32])), 4);
+        let fragment = osis_crdt::reset_entries(&w, &[(dot, Value::bytes(act(5).as_bytes()))]);
         encode_delta(&Delta { nonce: [5; 16], fragment }, &writer_ctx(SESSION, Kind::Content, h.ts, h.author(), 1, 2), None).unwrap()
     };
     let long = |n: usize| written(&Value::Str("x".repeat(n)), 2);

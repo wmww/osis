@@ -2,6 +2,7 @@
 
 mod build;
 mod inner_author;
+mod succession;
 mod prop;
 mod refusals;
 mod review;
@@ -9,9 +10,12 @@ mod validate;
 mod verify;
 
 use crate::*;
-use osis_base::{ActorKeyId, Ak, CommitId, KeyId, SignedBy, Tid, Ts, Value, Time};
+use osis_base::{ActorId, ActorKeyId, Ak, CommitId, KeyId, SignedBy, Tid, Ts, Value, Time};
 use osis_schema::{PurgeBy};
 
+pub(crate) fn act(n: u8) -> ActorId {
+    ActorId::from_bytes([n; 32])
+}
 pub(crate) fn t(n: u8) -> Tid {
     Tid::from_bytes([n; 24])
 }
@@ -26,7 +30,7 @@ pub(crate) const SESSION: Form = Form::Session(NONCE);
 
 pub(crate) fn sample_header() -> Header {
     Header {
-        by: SignedBy::new(t(1), [ActorKeyId([7; 32])]).unwrap(),
+        by: SignedBy::new(act(1), [ActorKeyId([7; 32])]).unwrap(),
         kind: Kind::Content,
         ts: ts(1_000_000),
         form: SESSION,
@@ -58,7 +62,7 @@ pub(crate) fn sample_header() -> Header {
 fn who_signs_is_in_the_id() {
     let mut ids = std::collections::BTreeSet::from([sample_header().id()]);
     let by = |t, ks: &[u8]| SignedBy::new(t, ks.iter().map(|k| ActorKeyId([*k; 32]))).unwrap();
-    for h in [Header { by: by(t(2), &[7]), ..sample_header() }, Header { by: by(t(1), &[8]), ..sample_header() }, Header { by: by(t(1), &[8, 7]), ..sample_header() }, Header { inner_author: Some([1; 32]), ..sample_header() }] {
+    for h in [Header { by: by(act(2), &[7]), ..sample_header() }, Header { by: by(act(1), &[8]), ..sample_header() }, Header { by: by(act(1), &[8, 7]), ..sample_header() }, Header { inner_author: Some([1; 32]), ..sample_header() }] {
         assert_eq!(Header::decode(&h.encode()).unwrap(), h);
         assert!(ids.insert(h.id()));
     }
@@ -94,7 +98,7 @@ fn what_a_role_commit_says_is_signed() {
         RoleHead { supersedes: vec![KeyId([3; 32])], ..none() },
         RoleHead { beside: vec![c(1)], ..none() },
         RoleHead { basis: vec![c(1)], against: vec![c(1)], beside: vec![c(2)], ..none() },
-        RoleHead { retains: vec![Tid::PUBLIC, t(7)], ..none() },
+        RoleHead { retains: vec![ActorId::PUBLIC, act(7)], ..none() },
     ];
     let mut ids = std::collections::BTreeSet::from([base.id()]);
     for r in says {

@@ -14,29 +14,33 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Domain {
     Commit,
+    /// New keys of an actor (spec/actors.md §2).
+    Succession,
     Stamp,
     Delete,
-    /// A proof on a connection of a thing a node acts for (spec/sync-opens.md §2, spec/wire.md §11.2).
+    /// A proof on a connection of an actor a node acts as (spec/sync-opens.md §2, spec/wire.md §11.2).
     ConnectionProof,
     /// Who made a commit, for those behind its author (spec/crypto.md §2).
     InnerAuthor,
 }
 
 impl Domain {
-    pub const ALL: [Domain; 5] = [Domain::Commit, Domain::Stamp, Domain::Delete, Domain::ConnectionProof, Domain::InnerAuthor];
+    pub const ALL: [Domain; 6] = [Domain::Commit, Domain::Succession, Domain::Stamp, Domain::Delete, Domain::ConnectionProof, Domain::InnerAuthor];
     pub const fn as_str(self) -> &'static str {
         match self {
             Domain::Commit => "osis v1 commit",
+            Domain::Succession => "osis v1 succession",
             Domain::Stamp => "osis v1 stamp",
             Domain::Delete => "osis v1 delete",
             Domain::ConnectionProof => "osis v1 connection proof",
-            Domain::InnerAuthor => "osis v1 commit inner author",
+            Domain::InnerAuthor => "osis v1 inner author signature",
         }
     }
     /// The `osis_base::costs` count a verification in this domain adds to.
     pub const fn verify_cost(self) -> &'static str {
         match self {
             Domain::Commit => "verify: commit",
+            Domain::Succession => "verify: succession",
             Domain::Stamp => "verify: stamp",
             Domain::Delete => "verify: delete",
             Domain::ConnectionProof => "verify: connection proof",

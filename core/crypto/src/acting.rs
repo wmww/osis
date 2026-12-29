@@ -1,7 +1,7 @@
 //! Signing as an actor (spec/crypto.md §2): by one key of it, or by one of each rival, a signature each.
 
 use crate::{ActorSecret, Domain, Error, Signature, VerifyingKey};
-use osis_base::{ActorKey, SignedBy, Tid, Value};
+use osis_base::{ActorId, ActorKey, SignedBy, Value};
 use rand_core::CryptoRng;
 
 /// An actor and the keys to sign as it with.
@@ -14,7 +14,7 @@ pub struct ActingKeys {
 
 impl ActingKeys {
     /// `None` where `keys` is empty.
-    pub fn new(actor: Tid, keys: impl IntoIterator<Item = ActorSecret>) -> Option<ActingKeys> {
+    pub fn new(actor: ActorId, keys: impl IntoIterator<Item = ActorSecret>) -> Option<ActingKeys> {
         let mut keys: Vec<ActorSecret> = keys.into_iter().collect();
         keys.sort_by_key(ActorSecret::id);
         keys.dedup_by_key(|k| k.id());
@@ -73,7 +73,7 @@ mod tests {
     fn every_named_key_signs() {
         let mut rng = SeededRng::from_u64(0);
         let key = |n| ActorSecret::from_seed(&Secret32::from_bytes([n; 32]));
-        let t = Tid::from_bytes([1; 24]);
+        let t = ActorId::from_bytes([1; 32]);
         let acting_keys = ActingKeys::new(t, [key(2), key(1), key(2)]).unwrap();
         let sigs = acting_keys.sign(Domain::Commit, &[7; 32], &mut rng).unwrap();
         let keys: Vec<ActorKey> = acting_keys.by().keys().iter().map(|i| [key(1), key(2)].iter().find(|k| k.id() == *i).unwrap().key().clone()).collect();

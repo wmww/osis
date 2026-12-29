@@ -3,7 +3,7 @@
 //! replay. Not part of the API.
 
 use crate::{DeltaBuilder, CounterRange, DeltaCtx, DeltaKind, Encoding, Fragment, Interner, Op, PathOp, SESSION_NONCE_LEN, Session, Snapshot, Source, View, Writer, decode_snapshot, encode_snapshot};
-use osis_base::{Tid, Ts, Value};
+use osis_base::{ActorId, Ts, Value};
 use std::borrow::Cow;
 
 /// A text position's view.
@@ -35,7 +35,7 @@ impl View for TextView {
 
 /// Session source of writer `n`: tid and nonce all `n` bytes.
 fn session(n: u8) -> Source {
-    Source::session(Session { node: Tid::from_bytes([n; 24]), nonce: [n; SESSION_NONCE_LEN] })
+    Source::session(Session { author: ActorId::from_bytes([n; 32]), nonce: [n; SESSION_NONCE_LEN] })
 }
 
 /// The context frame `frame` of an input decodes under: writer `source % 4` at a rising time,

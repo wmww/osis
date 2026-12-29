@@ -27,9 +27,6 @@ pub const ACTOR: &str = osis_schema::core_types::ACTOR.as_str();
 /// The AK of the seeds of a thing's actors.
 pub const SEEDS: &str = osis_schema::core_types::SEEDS.as_str();
 
-/// The AK of new keys of an actor.
-pub const SUCCESSION: &str = osis_schema::core_types::SUCCESSION.as_str();
-
 /// The AK of what a vouch writes (spec/actors.md §5).
 pub const VOUCHES: &str = osis_schema::core_types::VOUCHES.as_str();
 

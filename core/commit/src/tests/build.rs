@@ -1,11 +1,11 @@
 //! Builder, header-list links, sections, purge rewrite (spec/commits.md §1, spec/history.md §8; spec/wire.md
 //! §4, §6; spec/sync-judgement.md §1).
 
-use crate::tests::{SESSION, t, ts};
-use crate::tests::verify::{dedup, register_delta, sec};
+use crate::tests::{SESSION, act, t, ts};
+use crate::tests::verify::{dedup, register_delta};
 use crate::*;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_BLOB};
-use osis_base::{Ak, CommitId, KeyId, Tid, Ts, Value};
+use osis_base::{ActorId, Ak, CommitId, KeyId, Tid, Ts, Value};
 use osis_crdt::{AnyView, Delta, Writer, create, encode_delta};
 use osis_crypto::{ActorSecret, SeededRng, Secret32, ActingKeys};
 use osis_schema::{PurgeBy};
@@ -16,7 +16,7 @@ pub(crate) fn secret(n: u8) -> ActorSecret {
 
 /// The test author, by its one key.
 pub(crate) fn key() -> ActingKeys {
-    ActingKeys::new(t(1), [secret(0x41)]).unwrap()
+    ActingKeys::new(act(1), [secret(0x41)]).unwrap()
 }
 
 pub(crate) fn keys() -> [osis_base::ActorKey; 1] {
@@ -31,7 +31,7 @@ pub(crate) fn content(n: usize) -> CommitBuilder {
     let at = ts(1_000_000);
     let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
     for i in 0..n {
-        let d = register_delta(t(1), at, 1, &format!("v{i}"));
+        let d = register_delta(act(1), at, 1, &format!("v{i}"));
         let tid = Tid::from_bytes([(i % 251) as u8, (i / 251) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
         b.aspects.push(AspectWrite::new(tid, Ak::new("app:title.0").unwrap(), 1, 2, d));
     }
@@ -42,7 +42,7 @@ pub(crate) fn content(n: usize) -> CommitBuilder {
 fn role() -> CommitBuilder {
     let at = ts(1_000_000);
     let mut b = CommitBuilder::new(Kind::Role, at, Form::Commit);
-    let mut a = AspectWrite::new(t(3), Ak::new("roles.0").unwrap(), 1, 2, register_delta(t(1), at, 1, "a"));
+    let mut a = AspectWrite::new(t(3), Ak::new("roles.0").unwrap(), 1, 2, register_delta(act(1), at, 1, "a"));
     a.purge_by = retention::ROLE_PURGE_BY;
     b.aspects.push(a);
     b
@@ -65,9 +65,9 @@ fn build_role_commit_and_refusals() {
     let mut b = CommitBuilder::new(Kind::Role, at, Form::Commit);
     // empty `roles.0` maps: a core-aspect delta must fit the core type
     let roles = |nonce: u8| {
-        let mut w = Writer::new(at, Form::Commit.own_source(t(1), CommitId([0; 32])), 1);
+        let mut w = Writer::new(at, Form::Commit.own_source(act(1), CommitId([0; 32])), 1);
         let fragment = create(&mut w, &AnyView, &Value::Map(Default::default())).unwrap();
-        encode_delta(&Delta { nonce: [nonce; 16], fragment }, &writer_ctx(Form::Commit, Kind::Role, at, t(1), 1, 2), None).unwrap()
+        encode_delta(&Delta { nonce: [nonce; 16], fragment }, &writer_ctx(Form::Commit, Kind::Role, at, act(1), 1, 2), None).unwrap()
     };
     let mut a = AspectWrite::new(t(3), Ak::new("roles.0").unwrap(), 1, 2, roles(1));
     a.purge_by = retention::ROLE_PURGE_BY;
@@ -84,27 +84,8 @@ fn build_role_commit_and_refusals() {
     build(p, &mut sink).unwrap();
 }
 
-// spec/wire.md §4 (Inline or link): the aspect list of a commit carrying its author's own
-// `created.0` is inline, whatever its size (a reader resolves a linked list by that record): too
-// large to be inline, it is refused; another thing's creation goes by link as any.
-#[test]
-fn a_authors_creation_keeps_its_aspect_list_inline() {
-    for (on, refused) in [(t(1), true), (t(9), false)] {
-        let mut b = content(2000);
-        let mut a = AspectWrite::new(on, Ak::new("created.0").unwrap(), 1, 2, register_delta(t(1), ts(1_000_000), 1, "r"));
-        a.purge_by = PurgeBy::Admin;
-        b.aspects.push(a);
-        let r = build(b, &mut MemoryBlobs::default());
-        if refused {
-            assert!(matches!(r, Err(Error::TooLarge(m)) if m.contains("creation")));
-        } else {
-            assert!(r.unwrap().commit.header.links.aspects.is_some());
-        }
-    }
-}
-
-// spec/wire.md §4, §6: a list above CHUNK_THRESHOLD goes by link to a chunk tree keyed by the
-// author's dedup secret; a decoder resolves it and gets the same header and commit ID.
+// spec/wire.md §4, §6: a list above CHUNK_THRESHOLD goes by link to a chunk tree keyed by its
+// header; a decoder resolves it and gets the same header and commit ID.
 #[test]
 fn list_overflow_links() {
     let mut sink = MemoryBlobs::default();
@@ -124,9 +105,11 @@ fn list_overflow_links() {
     let mut back = CommitBlob::decode(&bytes).unwrap();
     assert!(!back.header.is_resolved());
     assert!(matches!(back.header.validate(), Err(Error::Missing)));
-    assert!(matches!(back.header.resolve(&mut MemoryBlobs::default(), &sec(0xd0, &t(1))), Err(Error::Missing)));
-    assert!(matches!(back.header.resolve(&mut sink, &sec(0xd0, &t(9))), Err(Error::Corrupt)));
-    back.header.resolve(&mut sink, &sec(0xd0, &t(1))).unwrap();
+    assert!(matches!(back.header.resolve(&mut MemoryBlobs::default()), Err(Error::Missing)));
+    let mut other = back.header.clone();
+    other.undoes = Some(CommitId([1; 32]));
+    assert!(matches!(other.resolve(&mut sink), Err(Error::Corrupt)), "another header's list");
+    back.header.resolve(&mut sink).unwrap();
     assert_eq!(&back, &built.commit);
     assert_eq!(back.id(), built.commit.id());
     verify_blob(&back, &keys(), &dedup, None).unwrap();
@@ -147,20 +130,19 @@ fn list_over_the_bound_refused_at_the_author() {
     assert!(len(fits.list.as_ref().unwrap()) <= MAX_LIST_BYTES && len(&of(room + 1)) > MAX_LIST_BYTES);
     let built = build(fits, &mut sink).unwrap();
     let link = built.commit.header.links.list.expect("linked");
-    assert_eq!(read_list(&link, &built.commit.header.list_secret(&sec(0xd0, &t(1))), &mut sink, MAX_LIST_BYTES).unwrap().len(), len(&of(room)));
+    assert_eq!(read_list(&link, &built.commit.header.list_secret(), &mut sink, MAX_LIST_BYTES).unwrap().len(), len(&of(room)));
     let mut over = b;
     over.list = Some(of(room + 1));
     assert!(matches!(build(over, &mut sink), Err(Error::TooLarge("header list"))));
     // a hand-built commit past the bound is bad input at every receiver, not a local refusal
-    let d = sec(0xd0, &t(1));
     let mut prefix = || crate::keys::Prefix { salt: [7; 16], expiry: None };
     let mut h = built.commit.header.clone();
     h.list = None;
     let mut bytes = Vec::new();
     crate::put_list_value(&mut bytes, &of(room + 1));
-    let big = write_list(&bytes, &h.list_secret(&d), &mut sink, &mut prefix).unwrap();
+    let big = write_list(&bytes, &h.list_secret(), &mut sink, &mut prefix).unwrap();
     h.links.list = Some(big);
-    let e = h.resolve(&mut sink, &d).unwrap_err();
+    let e = h.resolve(&mut sink).unwrap_err();
     assert!(matches!(e, Error::Invalid(_)), "{e:?}");
     assert_eq!(osis_base::Classified::class(&e), osis_base::ErrorClass::BadInput);
 }
@@ -174,10 +156,9 @@ fn a_linked_list_serves_its_own_commit_only() {
     b.list = Some(big_list());
     let mut sink = MemoryBlobs::default();
     let built = build(b, &mut sink).unwrap();
-    let d = sec(0xd0, &t(1));
     let own = |h: &Header, sink: &mut MemoryBlobs| {
         let mut back = Header::decode(&h.encode())?;
-        back.resolve(sink, &d).map(|()| back)
+        back.resolve(sink).map(|()| back)
     };
     assert_eq!(own(&built.commit.header, &mut sink).unwrap().list, built.commit.header.list);
     // the same list under any other header: a later ts, another inner author
@@ -267,7 +248,7 @@ fn sealing_leaves_out() {
     assert!(seal_commit(&rewrite(&c, |_| true), |_| (), |_, _| Some((Secret32::from_bytes([2; 32]), Some(KeyId([2; 32])))), &[extra.clone(), extra], &mut rng).is_err());
 }
 
-fn big_delta(author: Tid, at: Ts, len: usize) -> Vec<u8> {
+fn big_delta(author: ActorId, at: Ts, len: usize) -> Vec<u8> {
     let mut w = Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), 1);
     let fragment = create(&mut w, &AnyView, &Value::Bytes(vec![0x5a; len])).unwrap();
     encode_delta(&Delta { nonce: [1; 16], fragment }, &writer_ctx(SESSION, Kind::Content, at, author, 1, 2), None).unwrap()
@@ -281,17 +262,17 @@ fn commit_fits_one_blob() {
     let at = ts(1_000_000);
     let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
     for i in 0..2u8 {
-        b.aspects.push(AspectWrite::new(t(3), Ak::new(format!("app:f{i}.0")).unwrap(), 1, 2, big_delta(t(1), at, 3 << 20)));
+        b.aspects.push(AspectWrite::new(t(3), Ak::new(format!("app:f{i}.0")).unwrap(), 1, 2, big_delta(act(1), at, 3 << 20)));
     }
     let c = build(b, &mut MemoryBlobs::default()).unwrap().commit;
     assert!(blob_bound(&c) < MAX_BLOB);
     let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
     for i in 0..4u8 {
-        b.aspects.push(AspectWrite::new(t(3), Ak::new(format!("app:f{i}.0")).unwrap(), 1, 2, big_delta(t(1), at, 3 << 20)));
+        b.aspects.push(AspectWrite::new(t(3), Ak::new(format!("app:f{i}.0")).unwrap(), 1, 2, big_delta(act(1), at, 3 << 20)));
     }
     assert!(matches!(build(b, &mut MemoryBlobs::default()), Err(Error::Build(COMMIT_PAST_BLOB))));
     let mut huge = CommitBuilder::new(Kind::Content, at, SESSION);
-    huge.aspects.push(AspectWrite::new(t(3), Ak::new("app:f.0").unwrap(), 1, 2, big_delta(t(1), at, MAX_BLOB)));
+    huge.aspects.push(AspectWrite::new(t(3), Ak::new("app:f.0").unwrap(), 1, 2, big_delta(act(1), at, MAX_BLOB)));
     assert!(matches!(build(huge, &mut MemoryBlobs::default()), Err(Error::Build(_))));
 }
 
@@ -329,10 +310,10 @@ fn relay_only_delta_never_pages() {
     use osis_crdt::{MemoryPages, PageParams, Snapshot};
     let at = ts(1_000_000);
     let v = Value::Map((0..65).map(|i| (Value::Int(i), Value::Str("w".repeat(1000)))).collect());
-    let mut w = Writer::new(at, SESSION.own_source(t(1), CommitId([0; 32])), 1);
+    let mut w = Writer::new(at, SESSION.own_source(act(1), CommitId([0; 32])), 1);
     let fragment = create(&mut w, &Wide(true), &v).unwrap();
     let small = PageParams { target: 4096, cut: osis_base::ChunkParams { min: 1024, max: 4096, mask_bits: 8 }, fanout: 8, ..PageParams::FORMAT };
-    let cx = writer_ctx(Form::Commit, Kind::Snapshot, at, t(1), 0, 0);
+    let cx = writer_ctx(Form::Commit, Kind::Snapshot, at, act(1), 0, 0);
     let commit = |relay: bool, pages: &mut MemoryPages| {
         let s = Snapshot { nonce: [1; 16], fragment: fragment.clone(), frontiers: Default::default(), absorbed: Default::default(), facts: Default::default() };
         let delta = osis_crdt::encode_snapshot(&s, &cx, Some(pages)).unwrap();

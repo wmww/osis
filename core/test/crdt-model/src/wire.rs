@@ -152,7 +152,7 @@ impl Ctx {
         }
         self.commits.get(i as usize - 1).cloned().ok_or(Error::Bad("commit index"))
     }
-    /// `Sources := [Source*]`, `Source := bytes(40) | bytes(32) | [Src, ctr]`.
+    /// `Sources := [Source*]`, `Source := bytes(48) | bytes(32) | [Src, ctr]`.
     pub fn sources_item(&self) -> Item {
         Item::Array(
             self.sources
@@ -169,7 +169,7 @@ impl Ctx {
         self.sources.clear();
         for s in it.array()? {
             let src = match s {
-                Item::Bytes(b) if b.len() == 40 => Source::Session(b[..].try_into().unwrap()),
+                Item::Bytes(b) if b.len() == 48 => Source::Session(b[..].try_into().unwrap()),
                 Item::Bytes(b) if b.len() == 32 => Source::Commit(b[..].try_into().unwrap()),
                 Item::Array(a) if a.len() == 2 => {
                     let d = Dot { source: self.source(a[0].uint()?)?, ctr: nonzero(a[1].uint()?)? };

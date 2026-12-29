@@ -3,7 +3,7 @@
 
 use osis_base::format::{TAG_ENUM, TAG_LINK, TAG_SET, TAG_STRONG, TAG_STRUCT_RESERVED, TAG_WEAK};
 use osis_base::cbor::{Item, Reader, check, has_link, visit_items, visit_link_sites};
-use osis_base::{BlobId, CanonicalBytes, DecodeError, Float, Limits, Link, Tid, Unknown, Value, decode, decode_prefix, encode, item_prefix};
+use osis_base::{ActorId, BlobId, CanonicalBytes, DecodeError, Float, Limits, Link, Tid, Unknown, Value, decode, decode_prefix, encode, item_prefix};
 use proptest::prelude::*;
 
 /// `decode`, checking that `cbor::check` decides alike, with the same error.
@@ -25,7 +25,7 @@ fn reads_as(i: Item, v: &Value) -> Result<(), TestCaseError> {
     prop_assert_eq!(i.as_bool(), if let Value::Bool(b) = v { Some(*b) } else { None });
     prop_assert_eq!(i.as_bytes(), v.as_bytes());
     prop_assert_eq!(i.as_str(), if let Value::Str(s) = v { Some(s.as_str()) } else { None });
-    prop_assert_eq!(i.as_tid(), v.as_array().map(Tid::from_bytes));
+    prop_assert_eq!(i.as_actor(), v.as_array().map(ActorId::from_bytes));
     prop_assert_eq!(i.as_link(), if let Value::Link(l) = v { Some(**l) } else { None });
     prop_assert_eq!(i.is_empty_list(), matches!(v, Value::List(l) if l.is_empty()));
     match (i.as_list(), v) {
@@ -752,14 +752,14 @@ proptest! {
 proptest! {
     // The single-item writers write what `encode` writes for that value.
     #[test]
-    fn writers_match_encode(n in 0..=i64::MAX as u64, b in prop::collection::vec(any::<u8>(), 0..300), s in ".{0,40}", t in any::<[u8; 24]>(), hash in any::<[u8; 32]>(), suite in any::<u8>()) {
+    fn writers_match_encode(n in 0..=i64::MAX as u64, b in prop::collection::vec(any::<u8>(), 0..300), s in ".{0,40}", t in any::<[u8; 32]>(), hash in any::<[u8; 32]>(), suite in any::<u8>()) {
         use osis_base::cbor::*;
         let w = |f: &dyn Fn(&mut Vec<u8>)| { let mut out = Vec::new(); f(&mut out); out };
         prop_assert_eq!(w(&|o| put_uint(o, n)), encode(&Value::uint(n)));
         prop_assert_eq!(w(&|o| put_bytes(o, &b)), encode(&Value::Bytes(b.clone())));
         prop_assert_eq!(w(&|o| put_text(o, &s)), encode(&Value::Str(s.clone())));
         prop_assert_eq!(w(&|o| put_bool(o, n % 2 == 0)), encode(&Value::Bool(n % 2 == 0)));
-        prop_assert_eq!(w(&|o| put_tid(o, &Tid::from_bytes(t))), encode(&Value::bytes(&t)));
+        prop_assert_eq!(w(&|o| put_actor(o, &ActorId::from_bytes(t))), encode(&Value::bytes(&t)));
         let l = Link { hash, blob: BlobId(hash), suite, key: hash, salt: [suite; 16] };
         prop_assert_eq!(w(&|o| put_link(o, &l)), encode(&Value::link(l)));
         prop_assert_eq!(LINK_LEN, encode(&Value::link(l)).len());
