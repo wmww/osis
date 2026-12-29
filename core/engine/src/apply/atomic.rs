@@ -550,7 +550,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         crate::retention::stripped_joined(tx, &id, &parts.stripped_joined(), &mut j.changed)?;
         crate::retention::on_late(tx, &id, None, &mut j.changed)?;
     }
-    let flipped = rejudged(tx, held_changed)?;
+    rejudged(tx, held_changed)?;
     let changed = j.changed;
     if h.kind.is_role() {
         crate::waits::held::wait_if_own(tx, &id);
@@ -565,9 +565,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         tx.core.events.queue(Event::Ephemeral { id, origin, author: h.author(), ts: h.ts, received, changed: changed.into_iter().collect() });
     } else {
         tx.core.events.queue(Event::Applied { id, origin, author: h.author(), ts: h.ts, received, changed: changed.into_iter().collect() });
-    }
-    if !flipped.is_empty() {
-        tx.core.events.queue(Event::Changed { cause: Cause::Validity, changed: flipped });
     }
     for a in h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())) {
         tx.core.events.queue(Event::Grants { thing: a.tid });
@@ -598,19 +595,18 @@ fn after_store(tx: &mut Tx<'_>, j: &Joins) {
 }
 
 /// Re-judges held deltas when the held set changed or something is stale
-/// (`validity::rejudge_all`); returns the aspects that flipped. Until nothing is stale.
-pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, Ak)>> {
-    let mut all = Vec::new();
+/// (`validity::rejudge_all`), until nothing is stale; the aspects that flipped are told at the transaction's end (`Work::flipped`).
+pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<()> {
     let mut due = held_changed || tx.core.stale();
     while due {
         let mut judged = BTreeSet::new();
         let flipped = validity::rejudge_all(tx, true, &mut judged)?;
-        all.extend(flipped);
+        tx.core.work.flipped.extend(flipped);
         // a commit whose held parts all turned unjudgeable pends again: what it gave moves
         pend_again(tx, &judged)?;
         due = tx.core.moved_again();
     }
-    Ok(all)
+    Ok(())
 }
 
 /// The applied commits among `judged` whose every held part is unjudgeable now pend
@@ -681,7 +677,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     // expiry and purges for the late parts (a late snapshot part carrying purged values too)
     crate::retention::stripped_joined(tx, id, &parts.stripped_joined(), &mut j.changed)?;
     crate::retention::on_late(tx, id, Some(&late), &mut j.changed)?;
-    let flipped = rejudged(tx, held_changed)?;
+    rejudged(tx, held_changed)?;
     // late role parts pass_due: a pass after them is one after the commit (spec/keys.md §6 Re-seal)
     if meta.origin == Origin::Remote && h.kind.is_role() {
         crate::waits::held::note_arrival(tx, &h);
@@ -690,9 +686,6 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     let changed = j.changed;
     if !changed.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::LateDelta, changed: changed.into_iter().collect() });
-    }
-    if !flipped.is_empty() {
-        tx.core.events.queue(Event::Changed { cause: Cause::Validity, changed: flipped });
     }
     // the late parts count for the compaction trigger as an applied commit's do
     for ai in &late {

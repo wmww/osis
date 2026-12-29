@@ -568,7 +568,7 @@ pub(crate) fn open_told_of(tx: &mut Tx<'_>, f: &ActorId) -> Result<bool> {
     if tx.core.things_of(f).is_empty() {
         return Ok(false);
     }
-    let new: Vec<SuccessionId> = tx.core.successions(f).map(|s| s.0).filter(|s| tx.core.ix.tolds.contains(s) && tx.core.ix.hidden.get(&(*s).into()).is_none()).collect();
+    let new: Vec<SuccessionId> = tx.core.successions(f).map(|s| s.0).filter(|s| tx.core.ix.tolds.contains(s) && tx.core.ix.hidden.get(&(*s).into()).is_none() && !tx.core.duties.told_aside.contains(s)).collect();
     let mut any = false;
     for s in new {
         let Some(sealed) = crate::actors::told(tx, &s)? else { continue };
@@ -577,15 +577,20 @@ pub(crate) fn open_told_of(tx: &mut Tx<'_>, f: &ActorId) -> Result<bool> {
         let open = st.things_of(f).into_iter().find_map(|a| st.read_keys_of(&a).into_iter().find_map(|(_, k)| signed.open_told(&sealed, &k).ok().flatten()).map(|t| (a, t)));
         let Some((a, t)) = open else { continue };
         let made = made_by(st, &t.digest, (a, t.inner_author));
-        crate::actors::set_inner_author(tx, &s, made);
         let c: CommitId = s.into();
         let commits: Vec<osis_commit::CommitBlob> = t.told.commits.iter().filter_map(|b| osis_commit::CommitBlob::decode(b).ok()).collect();
         let causes: BTreeSet<CommitId> = commits.iter().map(osis_commit::CommitBlob::id).chain(t.told.lacking.iter().copied()).collect();
-        file(tx, &c, &a, |p| p.causes = causes);
-        take_seeds(tx, &c, &a, &t.told.seeds);
-        any = true;
-        for b in commits.into_iter().filter(|b| b.header.role.is_some() && b.header.aspects.iter().all(|x| x.tid == a)) {
-            crate::apply::take_told(tx, b)?;
+        // whole or not at all
+        let r = tx.step(crate::engine::Step::Told, |tx| {
+            crate::actors::set_inner_author(tx, &s, made);
+            file(tx, &c, &a, |p| p.causes = causes);
+            take_seeds(tx, &c, &a, &t.told.seeds);
+            commits.into_iter().filter(|b| b.header.role.is_some() && b.header.aspects.iter().all(|x| x.tid == a)).try_for_each(|b| crate::apply::take_told(tx, b))
+        });
+        match r {
+            Err(e) if e.is_store() => return Err(e),
+            Err(_) => drop(tx.core.duties.told_aside.insert(s)),
+            Ok(()) => any = true,
         }
     }
     Ok(any)

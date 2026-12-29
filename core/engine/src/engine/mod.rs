@@ -504,6 +504,8 @@ pub enum Step {
     Commit,
     /// One part judged alone (`apply::examine`).
     Part,
+    /// What one succession tells, opened (`keys::seeds::open_told_of`).
+    Told,
     /// One write owed of a thing's keys (`keys::act::finish`).
     Keys,
     /// The vouches owed on one thing written (`flows::vouches::write_owed`).
@@ -1309,6 +1311,10 @@ fn end_store<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     }
     // every state written above stored in its form (`Tx::settle_states`)
     r = then(r, || tx.settle_placements().and_then(|()| tx.settle_states()));
+    let flipped = std::mem::take(&mut tx.core.work.flipped);
+    if !flipped.is_empty() {
+        tx.core.events.queue(crate::events::Event::Changed { cause: crate::events::Cause::Validity, changed: flipped.into_iter().collect() });
+    }
     r = then(r, || listing::tell_changed(tx));
     r
 }

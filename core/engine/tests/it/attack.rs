@@ -394,7 +394,7 @@ fn what_a_succession_takes_by_its_date_is_listed_and_chosen() {
     assert_eq!(has(&w), [None, Some(Admin)], "where it was");
     let forks = w.nodes[2].engine.forks_held();
     let s = forks.iter().flatten().find(|x| x.actor.is_none()).expect("the succession is a party").clone();
-    assert_eq!((forks.len(), s.thing, s.author, s.stands, s.roles.get(&f), s.roles.get(&friend)), (1, t, f, false, Some(&Admin), None));
+    assert_eq!((forks.len(), s.thing, s.author, s.stands, s.roles.get(&f), s.roles.get(&friend)), (1, Some(t), f, false, Some(&Admin), None));
     w.nodes[2].engine.choose(s.commit, None).unwrap();
     assert_eq!(has(&w), [Some(Admin), None]);
 }

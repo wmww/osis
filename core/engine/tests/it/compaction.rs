@@ -57,9 +57,9 @@ fn add(p: &mut Peer, t: Tid, i: usize) {
     p.commit(m).unwrap();
 }
 
-/// Compacts what `p` finds due and drops what that covers: the snapshots it wrote.
+/// Compacts what `p` finds due and drops what that covers: the snapshots it wrote of the maps.
 fn compact(p: &mut Peer) -> usize {
-    let n = p.engine.compactions().unwrap().len();
+    let n = p.engine.compactions().unwrap().iter().filter(|x| x.1 == BIG.name()).count();
     drop_all_covered(&mut p.engine).unwrap();
     n
 }

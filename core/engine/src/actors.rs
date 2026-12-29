@@ -277,6 +277,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             }
         }
         if gone {
+            crate::keys::seeds::drop_seeds(tx, &f);
             tx.core.ix.actors.take(Records(()), &f);
             tx.core.ix.held.touch_actor(f);
             tx.core.update_perm();

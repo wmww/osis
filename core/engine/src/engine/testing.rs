@@ -232,6 +232,12 @@ impl Engine {
         format!("{:?} {:?} {:?}", self.core.ix.hidden.iter().collect::<Vec<_>>(), self.core.ix.held_seeds.iter().map(|x| *x.0).collect::<Vec<_>>(), self.core.ix.inner_authors.iter().collect::<Vec<_>>())
     }
 
+    /// How many seeds of actors' keys it opened and holds.
+    #[doc(hidden)]
+    pub fn seeds_held(&self) -> usize {
+        self.core.ix.held_seeds.len()
+    }
+
     /// Whether key `k` of `t` counts in this node's reading, or is derived.
     #[doc(hidden)]
     pub fn key_counts(&self, t: &Tid, k: &osis_base::KeyId) -> bool {

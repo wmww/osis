@@ -807,7 +807,7 @@ fn who_behind_an_actor_lets_others_in() {
             w.make(2, "T", "#2", &[0, 1, 3]);
             w.grants_with(2, "T", "F", &osis_schema::core_types::Grant { may_grant, ..grant(role) }, osis_engine::flows::grants::History::All);
             w.tell();
-            let (t, to) = (w.is("T"), w.is("#3"));
+            let (t, to) = (w.is("T"), w.who("#3"));
             // (what is shown is kept while a pass is under way)
             w.nodes[1].engine.open_pass();
             w.show(1, to);
@@ -843,7 +843,7 @@ fn an_admins_may_grant_goes_and_who_it_let_in_stays() {
     w.tell();
     w.grants(1, "T", "#3", Read);
     w.tell();
-    let (t, f, two, three) = (w.is("T"), w.is("F"), w.is("#2"), w.is("#3"));
+    let (t, f, two, three) = (w.is("T"), w.who("F"), w.who("#2"), w.who("#3"));
     w.nodes[2].engine.grant(&t, f, &admin(false)).unwrap();
     w.tell();
     for i in 0..4 {
@@ -852,4 +852,36 @@ fn an_admins_may_grant_goes_and_who_it_let_in_stays() {
     }
     w.nodes[1].engine.lower(&t, &osis_engine::flows::grants::Lowering { actor: three, new: None, retain: None }).unwrap_err();
     assert!(matches!(w.nodes[1].engine.grant(&t, two, &grant(Read)), Err(osis_engine::Error::Permission { needs: Admin, .. })));
+}
+
+// §2: one stamped further ahead than clocks may drift waits, and is taken once its time comes though nothing else happens
+#[test]
+fn a_succession_stamped_far_ahead_waits_for_its_time() {
+    let mut w = account();
+    let f = w.who("F");
+    let mut by = w.nodes[1].copy().unwrap();
+    by.clock.advance(3 * 3_600_000);
+    let r = by.engine.succeed_naming(f, &[osis_base::SuccessionId::first(&f)], false).unwrap();
+    let p = &mut w.nodes[2];
+    take(p, &r);
+    p.tick().unwrap();
+    assert!(!p.engine.actor_records().contains(&r.id()));
+    let at = p.engine.clock_next().expect("the node wakes for it");
+    p.clock.set(at);
+    p.tick().unwrap();
+    assert!(p.engine.actor_records().contains(&r.id()), "at {at:?}");
+}
+
+// §1, §7: once nothing held names an actor all goes that was held of it, the seeds this node opened among that
+#[test]
+fn an_actor_that_nothing_names_leaves_no_seeds() {
+    let mut w = World::new(1);
+    w.make(0, "A", "#0", &[]);
+    w.actor(0, "F", "A");
+    let kept = |w: &World| (w.nodes[0].engine.actor_records().len(), w.nodes[0].engine.seeds_held());
+    assert_eq!(kept(&w), (2, 3), "its own record and F's, and F's seeds");
+    let a = w.is("A");
+    w.nodes[0].engine.unhold(Strong(a)).unwrap();
+    w.sync(0);
+    assert_eq!(kept(&w), (1, 0));
 }

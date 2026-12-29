@@ -39,6 +39,8 @@ pub(crate) struct Work {
     /// The commits on durable signal aspects `edits::settle` refolds besides those the changed
     /// commits name: a keep bound passed with no meta changing (`edits::time_passed`).
     pub(crate) refold: OrdSet<(Tid, Ak, CommitId)>,
+    /// The aspects a judgement turned a part of (`apply::rejudged`), told at the end.
+    pub(crate) flipped: OrdSet<(Tid, Ak)>,
     /// The things a held memory part fell on, told once it commits (`Core::fell`).
     pub(crate) fell: OrdSet<Tid>,
 }
@@ -52,9 +54,9 @@ impl Work {
     /// Whether anything but a count was noted since `m` (a read counts).
     #[cfg(debug_assertions)]
     pub(super) fn moved_since(&self, m: &Work) -> bool {
-        let Work { written, dirty, counted: _, named, dating, gone, batched, own_wait, own_made, wrote_on, refold, fell } = self;
+        let Work { written, dirty, counted: _, named, dating, gone, batched, own_wait, own_made, wrote_on, refold, flipped, fell } = self;
         dating.moved_since(&m.dating)
             || (written, dirty, named, gone, batched) != (&m.written, &m.dirty, &m.named, &m.gone, &m.batched)
-            || (own_wait, own_made, wrote_on, refold, fell) != (&m.own_wait, &m.own_made, &m.wrote_on, &m.refold, &m.fell)
+            || (own_wait, own_made, wrote_on, refold, flipped, fell) != (&m.own_wait, &m.own_made, &m.wrote_on, &m.refold, &m.flipped, &m.fell)
     }
 }

@@ -43,11 +43,13 @@ pub(crate) struct Duties {
     pub(super) keyed: Option<osis_base::memo::Feed<Tid>>,
     /// Per thing held read, what is owed; none before the first reading.
     owed: Option<Verdicts<Tid, Owed>>,
+    /// The successions of which opening what they tell faulted: tried again at an open.
+    pub(super) told_aside: BTreeSet<SuccessionId>,
 }
 
 impl Default for Duties {
     fn default() -> Duties {
-        Duties { opens: Duties::opens(), keyed: None, owed: None }
+        Duties { opens: Duties::opens(), keyed: None, owed: None, told_aside: BTreeSet::new() }
     }
 }
 

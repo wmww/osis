@@ -102,6 +102,10 @@ fn seen(p: &mut Peer, things: &[Tid]) -> Vec<String> {
 /// missing fetched from those who have `made`.
 fn rest(p: &mut Peer, made: &[Sent]) {
     p.tick().unwrap();
+    // (one that waited in memory went with a restart: sync opens its entry again)
+    for x in made.iter().filter(|x| matches!(x, Sent::Record(_)) && !x.held(p)).collect::<Vec<_>>() {
+        x.is(p).unwrap();
+    }
     fetch(p, made).unwrap();
     p.engine.passes_in_flight(&BTreeSet::new()).unwrap();
     p.engine.role_duties().unwrap();
@@ -540,8 +544,8 @@ macro_rules! sweeps {
 sweeps! {
     writing: Writing [Step::Part, Step::Cover, Step::Resnapshot],
     hearing: Hearing [Step::Part, Step::Commit],
-    revoking: Revoking [Step::Commit, Step::Part, Step::Keys, Step::Vouches, Step::Drop],
-    told: Told [Step::Commit, Step::Part, Step::Keys, Step::Drop],
+    revoking: Revoking [Step::Commit, Step::Part, Step::Told, Step::Keys, Step::Vouches, Step::Drop],
+    told: Told [Step::Commit, Step::Part, Step::Told, Step::Keys, Step::Drop],
     leaving: Leaving [Step::Commit, Step::Part, Step::Keys, Step::Drop],
 }
 

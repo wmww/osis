@@ -442,8 +442,8 @@ pub(crate) fn unreceive_on(tx: &mut Tx<'_>, id: &CommitId, on: impl Fn(&Tid) -> 
 /// Receives role commit `b`, which a succession told of, as one step: bad input leaves nothing.
 pub(crate) fn take_told(tx: &mut Tx<'_>, b: CommitBlob) -> Result<()> {
     match tx.step(Step::Commit, |tx| ingest_blob(tx, b, Origin::Remote)) {
-        Err(e) if e.is_store() => Err(e),
-        _ => Ok(()),
+        Err(e) if e.class() == ErrorClass::BadInput => Ok(()),
+        r => r.map(drop),
     }
 }
 
