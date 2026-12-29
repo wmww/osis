@@ -354,10 +354,12 @@ fn what_one_alone_had_in_time_stays_whichever_unit_comes_first() {
     assert!(all.iter().flatten().all(|x| x.as_deref() == Some("by who is revoked later")), "nodes 2 and 5, the keys first, the thing first: {all:?}");
 }
 
+type Has = (Option<Role>, Option<Role>, Option<String>, usize);
+
 /// T, of node 0, gives the public `role`, with may-grant where `adds`; node 2 reads T. The public is revoked, node 2 having heard. Node 1, a stranger, had not:
 /// it wrote; and as the public it signs, dated before the revoke and after, a friend's grant, and a word for all of that against the revoke. What nodes 0, 2,
 /// and 3, let in after that, have of T: the friend's role, the public's, the text, whether they hold a fork; before the stranger shows it and after.
-fn after_the_public(role: Role, adds: bool) -> [Vec<(Option<Role>, Option<Role>, Option<String>, usize)>; 2] {
+fn after_the_public(role: Role, adds: bool) -> [Vec<Has>; 2] {
     let mut w = World::new(5);
     w.make(0, "T", "#0", &[1, 2]);
     let t = w.is("T");

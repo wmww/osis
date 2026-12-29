@@ -113,10 +113,10 @@ impl Engine {
             // invariant: a part that could not be judged is never counted invalid (spec/commits.md §4), nor one held that goes for
             // it, until it went (`retention::drops`): this node may vouch for it at the input's end, and an entry let go of
             // before that may not be made again (a rotation due waits for the next write)
-            let held = |ai: usize| m.holds(ai) && !m.valid_at(ai) && !crate::retention::drops_invalid(&self.core, c, m, ai) && !crate::apply::unjudgeable(&self.core, &h, &m.view, ai);
+            let hidden = |ai: usize| m.holds(ai) && !m.valid_at(ai) && crate::retention::hidden(&self.core, c, ai);
+            let held = |ai: usize| m.holds(ai) && !m.valid_at(ai) && !hidden(ai) && !crate::retention::drops_invalid(&self.core, c, m, ai) && !crate::apply::unjudgeable(&self.core, &h, &m.view, ai);
             let bad = |ai: usize| m.dropped_invalid(ai) || held(ai);
             let covered = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Cover);
-            let hidden = |ai: usize| m.holds(ai) && !m.valid_at(ai) && crate::retention::hidden(&self.core, c, ai);
             f.hidden = !role && parts.iter().any(|ai| hidden(*ai)) && parts.iter().all(|ai| hidden(*ai) || bad(*ai) || covered(*ai));
             let none = !role && parts.iter().any(|ai| bad(*ai)) && parts.iter().all(|ai| bad(*ai) || covered(*ai));
             f.invalid = none && (!m.view.purges || crate::retention::purge::drops_nothing(&self.core, c, &h));

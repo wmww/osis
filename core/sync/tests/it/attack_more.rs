@@ -446,7 +446,6 @@ fn had_by_one(first: usize) -> [Option<String>; 3] {
 }
 
 #[test]
-#[ignore = "a fault: an answer that comes before its succession keeps who had a text in time from saying so (spec/actors.md §5.5)"]
 fn what_one_had_in_time_stays_whomever_it_meets_first() {
     let all = [0, 4].map(had_by_one);
     assert!(all.iter().flatten().all(|x| x.as_deref() == Some("had by node 2 alone")), "nodes 0, 2, 4, node 2 meeting 0 first, 4 first: {all:?}");
