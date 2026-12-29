@@ -449,10 +449,12 @@ impl Model<'_> {
             let s = u.sets[y].by.unwrap();
             let own = of(x) || !lower && mine.iter().any(|&z| u.sets[z].lower && u.whole_of(z).intersection(&u.whole_of(x)).next().is_some() && !u.above(z).contains(&y));
             let got = self.v.held[&c];
-            let mut ways = vec![];
+            // (what came in time stands by no word)
             if own && got <= self.w.commits[s].ts && got < self.v.held[&s] {
-                ways.push(Asked::InTime);
-            } else if own && got < self.v.held[&s] {
+                return (y, vec![Asked::InTime]);
+            }
+            let mut ways = vec![];
+            if own && got < self.v.held[&s] {
                 ways.push(Asked::Late(Node::Hides(s, self.w.on(c).unwrap(), need)));
             }
             if mine.iter().any(|&z| u.came_at(z, y, l)) {

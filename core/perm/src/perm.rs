@@ -426,7 +426,8 @@ impl<S: Store + Clone> Perm<S> {
         let ids: BTreeSet<WriteId> = acts.iter().flat_map(|&a| [parts.it(slot(a)).id, self.parts.it(slot(a)).id]).collect();
         let mut loose = vec![];
         for id in ids {
-            let part = |l: &Look<'_>| l.p.part(&id).map(|(s, it)| (it.clone(), [giving(s), taking(s)].map(|a| l.r.verdict(a) == Verdict::Stands)));
+            // (that a part that takes nothing is an admin's word is no act of the rule's: `Item::acts`)
+            let part = |l: &Look<'_>| l.p.part(&id).map(|(s, it)| (it.clone(), [l.r.verdict(giving(s)) == Verdict::Stands, it.takes() && l.r.verdict(taking(s)) == Verdict::Stands]));
             let (o, n) = (part(&old), part(&new));
             if let Some((it, [_, on])) = n.as_ref().filter(|x| x.0.takes()) {
                 loose.push((id, *on != self.trust.contains(&it.id)));

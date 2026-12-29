@@ -13,6 +13,6 @@ The succession and authorship rules in `spec/actors.md` are where almost every s
 
 ## Existing blockers to clear alongside this
 - Critical date holes (also on `main`): issues/who-left-revokes-dated-before-its-leave.md, issues/what-a-links-text-still-takes.md.
-- Untraced bugs in `osis-perm`: issues/perm-and-model-differ-in-two-worlds.md, issues/a-node-alone-never-rests-in-a-loop.md.
+- Honest successions that do not settle, and a node that never rests: issues/a-join-not-gone-by-leaves-a-set-behind.md.
 - Newcomer safety: issues/a-revoked-founder-speaks-to-who-comes-after.md, issues/a-thing-counts-as-read-too-early.md.
 - Blind-store room during a key fork: issues/a-rival-of-keys-lives-on-at-a-store.md (quota per key set, choice 4 beside 1).

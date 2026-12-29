@@ -310,6 +310,19 @@ fn a_hidden_grant_matters_until_an_admin_has_spoken() {
     assert_eq!((old.pending(), old.matters().len()), (BTreeSet::new(), 1));
 }
 
+// spec/actors.md §5.3: F's grant to Ben, of write, came too late, and stands by a word F had in time, at write. A second word that came too late
+// might make it an admin's grant besides. It stands without that, so the word matters to nobody.
+#[test]
+fn what_only_makes_a_grant_an_admins_does_not_matter() {
+    let mut p = with(Role::Admin, Role::Read);
+    give(&mut p, &[], &[low(10, 20, 30, 4, 4)]);
+    give(&mut p, &[word(by(11, F, 30, 5, 5), &[12], &[14])], &[]);
+    let late = [grant(by(12, F, 20, 6, 10), T, BEN, Some(Role::Write), None), word(by(13, F, 30, 7, 10), &[12], &[14])];
+    give(&mut p, &late, &[named(next(14, &[20], 21, 8, 10), &[10])]);
+    assert_eq!((p.applies(&WriteId(cid(12), 0)), p.hidden()), (Some(true), BTreeSet::from([cid(13)])));
+    assert_eq!(p.matters(), BTreeMap::new());
+}
+
 // notes/perm.md, Content: a vouch by a replaced key speaks for a text, and one that comes later for that vouch. The text counts from then on, and
 // is told.
 #[test]
@@ -426,4 +439,17 @@ fn keys_given_again_void_no_succession() {
         void.extend((current(&p) != [Keys::one(key(23))]).then_some(what));
     }
     assert!(void.is_empty(), "taken down by {void:?}");
+}
+
+// spec/actors.md, Honest successions settle: 10 and 11 come at once, then 12 in place of 11, and 13 by one who has not heard of 12, which joins
+// 10 and 11. The next one joins 12 and 13, and all F writes from then on is by its key.
+#[test]
+#[ignore = "issues/a-join-not-gone-by-leaves-a-set-behind.md"]
+fn repro_the_next_succession_ends_a_fork_beside_a_join() {
+    let mut p = with(Role::Write, Role::Write);
+    let all = [next(10, &[20], 21, 10, 10), next(11, &[20], 22, 10, 10), next(12, &[22], 23, 12, 12), next(13, &[21, 22], 24, 13, 13), next(14, &[23, 24], 25, 14, 14)];
+    give(&mut p, &[], &all[..2]);
+    all[2..].iter().for_each(|s| give(&mut p, &[], std::slice::from_ref(s)));
+    give(&mut p, &[text(by(15, F, 25, 20, 20))], &[]);
+    assert_eq!((p.actors().current(&tid(F), Role::Admin, false), reads(&p, 15)), (vec![Keys::one(key(25))], Some(Content::Valid)));
 }

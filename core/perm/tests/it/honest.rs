@@ -397,3 +397,23 @@ fn controls() {
         }
     }
 }
+
+// spec/actors.md §8 Rest: P1 and P2 replace the keys of A0 apart, and P0, who judges A0 from outside, hears of both at once. P2 replaces its own
+// again. P3, who has not heard of that, joins the first two. P0 goes by P2's, so not by the join, and by nothing in place of P1's: it seals to a
+// key that is current on no line, which is due at once.
+#[test]
+#[ignore = "issues/a-join-not-gone-by-leaves-a-set-behind.md"]
+fn repro_a_node_rests_beside_a_join_it_does_not_go_by() {
+    let plan = Plan { people: 7, things: vec![(true, (1..7).map(|p| (P(p), Admin)).collect()), (true, vec![(P(0), Admin), (A(0), Admin)])] };
+    let mut net = Net::new(&plan, RULES);
+    net.act(Ev::Revoke(1, 0, P(4))).unwrap();
+    net.act(Ev::Revoke(2, 0, P(5))).unwrap();
+    net.hear(3, 1);
+    net.hear(3, 2);
+    net.hear(0, 3);
+    net.act(Ev::Revoke(2, 0, P(6))).unwrap();
+    net.hear(0, 2);
+    net.alone(3).unwrap();
+    net.hear(0, 3);
+    net.alone(0).unwrap();
+}

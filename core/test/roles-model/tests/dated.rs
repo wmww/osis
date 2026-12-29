@@ -366,3 +366,38 @@ fn who_holds_a_links_key_takes_nothing_from_others() {
 fn who_holds_a_links_key_takes_nothing_by_its_leave_or_a_lesser_grant() {
     assert_eq!(many("a link's leave, a lesser grant", runs(), |i, _| link(i, true, false)), 0);
 }
+
+/// spec/validity.md §1.5, 2: a node is on Eve's side of a fork (she revoked Ben, he Ann, by whose grant she is in). A succession of Ann's then takes a
+/// vouch of hers by its date. That vouch is for a grant that came in time and needs none, so trust stays at rest, and the node where it was.
+#[test]
+fn a_date_that_takes_a_word_nobody_needs_moves_no_side() {
+    const ANN: Tid = 1;
+    const BEN: Tid = 2;
+    const DAN: Tid = 3;
+    const EVE: Tid = 4;
+    let on = |author: Tid, ts, parts: Vec<Piece>, names: &[Id], against: &[Id]| Commit { author, keys: [10 * author].into(), ts, kind: Kind::On { on: T, parts, names: names.iter().copied().collect(), against: against.iter().copied().collect() } };
+    let grant = |ts, actor| on(ANN, ts, vec![Piece::Grant { actor, role: Admin, flag: false, list: None }], &[], &[]);
+    let revoke = |by, ts, actor, list: &[Id]| on(by, ts, vec![Piece::Grant { actor, role: Role::None, flag: false, list: Some(list.iter().copied().collect()) }], &[], &[]);
+    let w = World {
+        actors: (1..=4).map(|a| (a, Keys(Some(10 * a), 10 * a, 10 * a))).collect(),
+        things: [(T, ANN)].into(),
+        commits: vec![
+            grant(1, BEN),
+            grant(2, DAN),
+            grant(3, EVE),
+            Commit { author: ANN, keys: [10].into(), ts: 6, kind: Kind::Next(Some(Keys(Some(11), 11, 11)), [FIRST].into()) },
+            on(DAN, 7, vec![], &[2], &[3]),
+            on(ANN, 25, vec![], &[1], &[3]),
+            revoke(BEN, 36, ANN, &[0]),
+            revoke(EVE, 37, BEN, &[6]),
+        ],
+    };
+    let mut v = View::default();
+    for (at, came) in [(4, vec![0, 1, 2, 4, 7]), (40, vec![5, 6]), (41, vec![3])] {
+        v.held.extend(came.into_iter().map(|c| (c, at)));
+        let m = Model::new(&w, &v);
+        assert_eq!((m.verdicts(false)[&(7, 0)][1], m.forks().len()), (Some((true, false)), 0), "at {at}");
+        let (trust, keys) = (m.stood(), m.goes_by());
+        (v.trust, v.keys) = (trust, keys);
+    }
+}
