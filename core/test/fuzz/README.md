@@ -23,7 +23,7 @@ Each target asserts no panic plus the parser's round-trip or consistency propert
 |---|---|---|---|
 | `cbor_decode` | value decoder, `CanonicalBytes`, `decode_prefix` | osis-base | live |
 | `tid_parse` | tid text form | osis-base | live |
-| `creation_record` | creation record read | osis-base | live |
+| `creation_record` | creation record read, and any record of a record blob | osis-base, osis-commit | live |
 | `chunker` | chunker bounds, incremental = one-shot | osis-base | live |
 | `blob_prefix` | blob prefix, unpad | osis-blob, osis-crypto | live |
 | `commit_header` | commit header, commit blob plaintext | osis-commit | live |

@@ -5,17 +5,17 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use osis_base::{Tid, Ts};
+use osis_base::{ActorId, Ts};
 use osis_crdt::{CounterRange, DeltaCtx, DeltaKind, Fragment, Interner, MemoryPages, SESSION_NONCE_LEN, Session, Source, decode_delta, decode_snapshot, encode_delta, encode_snapshot};
 
 fuzz_target!(|data: &[u8]| {
     let Some((&form, bytes)) = data.split_first() else { return };
     let ts = Ts::from_u64(1_700_000_000_000 << 16).unwrap_or_default();
     let (kind, own, range) = match form % 2 {
-        0 => (DeltaKind::Writer, [1; 24], CounterRange { lo: 1, hi: 1000 }),
-        _ => (DeltaKind::Snapshot, [9; 24], CounterRange::EMPTY),
+        0 => (DeltaKind::Writer, [1; 32], CounterRange { lo: 1, hi: 1000 }),
+        _ => (DeltaKind::Snapshot, [9; 32], CounterRange::EMPTY),
     };
-    let own = Source::session(Session { node: Tid::from_bytes(own), nonce: [0; SESSION_NONCE_LEN] });
+    let own = Source::session(Session { author: ActorId::from_bytes(own), nonce: [0; SESSION_NONCE_LEN] });
     let cx = DeltaCtx { ts, own, range, kind };
     // the fragment read, and the bytes this implementation writes for it
     let read = |bytes: &[u8], pages: &mut MemoryPages| {

@@ -3,7 +3,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use osis_base::{ActorKeyId, BlobId, KeyId, Limits, Tid, decode};
+use osis_base::{ActorId, ActorKeyId, BlobId, KeyId, Limits, Tid, decode};
 use osis_crypto::{SealSlot, HISTORY_NONCE_LEN, KemSecret, Secret32, decrypt_blob, open_hidden, open_history, open_inner_author, open_public_seal, open_seal, open_sealed, unpad, unwrap};
 use osis_schema::core_types as ct;
 use osis_schema::RawKey;
@@ -25,11 +25,10 @@ fuzz_target!(|data: &[u8]| {
     let _ = unpad(data);
     if let Ok(v) = decode(data, &Limits::DEFAULT) {
         let _ = open_public_seal(&v);
-        let (actor, joint) = (Tid::from_bytes([4; 24]), [ActorKeyId([4; 32]), ActorKeyId([5; 32])]);
-        let slot = SealSlot { of: &thing, key: &key.0, actor: &actor, to: &joint };
+        let (actor, joint) = (ActorId::from_bytes([4; 32]), [ActorKeyId([4; 32]), ActorKeyId([5; 32])]);
+        let slot = SealSlot { of: thing.as_bytes(), key: &key.0, actor: &actor, to: &joint };
         let _ = open_seal(&SealSlot { to: &joint[..1], ..slot }, &[&kem], &v);
         let _ = open_seal(&slot, &[&kem, &kem], &v);
-        let _ = ct::SUCCESSION.decode(&v).map(|s| s.gives());
         let _ = <ct::Seeds as osis_schema::Codec>::from_value(&v);
         let _ = ct::SECRETS.decode(&v);
         let _ = ct::KEYS.decode(&v);
