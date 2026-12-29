@@ -60,7 +60,7 @@ impl Said {
             supersedes: supersedes.to_vec(),
             gone: false,
             records: keys.records.iter().map(|(id, r)| (*id, record(r))).collect(),
-            seals: named.chain(others).map(|(b, to)| SealOf { key: b.key, to: (b.actor.0, to), untrue: untrue.seals.get(b) == Some(&false) }).collect(),
+            seals: named.chain(others).map(|(b, to)| SealOf { key: b.key, to: (b.actor, to), untrue: untrue.seals.get(b) == Some(&false) }).collect(),
             carries: keys.carries.clone(),
             untrue,
         }

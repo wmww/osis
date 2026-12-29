@@ -51,6 +51,7 @@ generated! {
     schema_core => "schema/core",
     proto_messages => "proto/messages",
     commit_headers => "commit/headers",
+    commit_successions => "commit/successions",
     blob_prefix => "blob/prefix",
     blob_blobs => "blob/blobs",
     link_link => "link/link",

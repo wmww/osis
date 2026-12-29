@@ -7,7 +7,7 @@ use crate::judge::{Plan, Seal, plan};
 use crate::parts::{Error, key_id, rest};
 use crate::seeds::kems;
 use crate::{Readers, Ring};
-use osis_base::{ActorId, ActorKeyId, KeyId, Tid, Weak, encode};
+use osis_base::{ActorId, ActorKeyId, KeyId, Tid, encode};
 use osis_crypto::{CryptoRng, ReadKey, SUITE_1, SealSlot, Secret32, make_seal, public_seal, seal_hidden, seal_history};
 use osis_schema::Codec;
 use osis_schema::core_types::{Hidden, HistoryEntry, KeyRecord, Keys, SealId, Secrets};
@@ -112,14 +112,14 @@ impl KeyWriter<'_> {
     }
 
     fn seal(&mut self, out: &mut Made, key: &ReadKey, s: Seal) -> Result<(), Error> {
-        let at = SealId { key: s.key, actor: Weak(s.actor) };
+        let at = SealId { key: s.key, actor: s.actor };
         if s.actor.is_public() {
             out.secrets.seals.insert(at, public_seal(key.secret()));
             return Ok(());
         }
         let to: Vec<ActorKeyId> = s.to.iter().copied().collect();
         let kems = kems(self.actors, &s.actor, &to)?;
-        let slot = SealSlot { of: &self.thing, key: &s.key.0, actor: &s.actor, to: &to };
+        let slot = SealSlot { of: self.thing.as_bytes(), key: &s.key.0, actor: &s.actor, to: &to };
         let v = make_seal(&slot, &kems.iter().collect::<Vec<_>>(), key.secret(), self.rng)?;
         out.secrets.seals.insert(at, v);
         out.keys.sealed_to.insert(at, s.to);

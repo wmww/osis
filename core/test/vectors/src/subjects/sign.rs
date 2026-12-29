@@ -4,7 +4,7 @@
 use super::{FixedRng, case, generated_header, s32};
 use crate::file::VecFile;
 use crate::hex;
-use osis_base::{ActorKeyId, SignedBy, Tid};
+use osis_base::{ActorId, ActorKeyId, SignedBy};
 use osis_crypto::*;
 
 const SPEC: &str = "spec/crypto.md §2";
@@ -29,7 +29,7 @@ pub fn signatures() -> VecFile {
         );
     }
     let (c, s) = ([0x18u8; 32], [0x19u8; 32]);
-    let (actor, key) = (Tid::from_bytes([0x1b; 24]), ActorKeyId([0x1c; 32]));
+    let (actor, key) = (ActorId::from_bytes([0x1b; 32]), ActorKeyId([0x1c; 32]));
     let by = SignedBy::new(actor, [key]).unwrap();
     for (name, by_listener) in [("proof by a dialer", false), ("proof by a listener", true)] {
         let digest = proof_digest(by_listener, &c, &s, &by);

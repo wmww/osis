@@ -10,7 +10,7 @@ use crate::tests::{SESSION, act, header_value, sample_header, t, ts};
 use crate::*;
 use osis_base::DecodeError::Shape;
 use osis_base::format::CHUNK_THRESHOLD;
-use osis_base::{ActorId, Ak, CommitId, KeyId, Link, Tid, Value, encode};
+use osis_base::{ActorId, Ak, CommitId, KeyId, Link, Value, encode};
 use osis_crdt::{AnyView, Delta, Interner, Writer, create, encode_delta};
 use osis_crypto::{Secret32, delta_hash};
 use osis_schema::PurgeBy;

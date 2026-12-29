@@ -76,7 +76,7 @@ pub fn seeds() -> Vec<(&'static str, Vec<Vec<u8>>)> {
 /// `delta`: a form byte (0 writer delta, 1 snapshot; core/test/fuzz/fuzz_targets/delta.rs fixes the
 /// contexts) and an encoded delta of each encoding's typical values.
 fn delta_seeds() -> Vec<Vec<u8>> {
-    use osis_base::{Tid, Ts, Value};
+    use osis_base::{ActorId, Ts, Value};
     use osis_crdt::{AnyView, CounterRange, Delta, DeltaCtx, DeltaKind, Fragment, Frontiers, Snapshot, Source, Writer, create, encode_delta, encode_snapshot};
     let ts = Ts::from_u64(1_700_000_000_000 << 16).unwrap_or_default();
     let s = |x: &str| Value::Str(x.into());
@@ -88,7 +88,7 @@ fn delta_seeds() -> Vec<Vec<u8>> {
         Value::Map([(s("x"), Value::Int(1)), (s("y"), Value::List(vec![Value::Int(2)]))].into_iter().collect()),
         Value::Set([Value::Int(1), Value::Int(2)].into_iter().collect()),
     ];
-    let writer = Source::session(osis_crdt::Session { node: Tid::from_bytes([1; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] });
+    let writer = Source::session(osis_crdt::Session { author: ActorId::from_bytes([1; 32]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] });
     let mut out = Vec::new();
     for v in &values {
         let mut w = Writer::new(ts, writer.clone(), 1);
@@ -99,7 +99,7 @@ fn delta_seeds() -> Vec<Vec<u8>> {
         }
         let mut st = Fragment::default();
         st.join(fragment);
-        let cx = DeltaCtx { ts, own: Source::session(osis_crdt::Session { node: Tid::from_bytes([9; 24]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
+        let cx = DeltaCtx { ts, own: Source::session(osis_crdt::Session { author: ActorId::from_bytes([9; 32]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
         let snap = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [2; 16], fragment: st, frontiers: Frontiers::default() };
         if let Ok(b) = encode_snapshot(&snap, &cx, None) {
             out.push([vec![1], b].concat());

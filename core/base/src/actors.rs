@@ -253,6 +253,51 @@ impl LevelKeys {
     }
 }
 
+/// What a succession gives its actor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Gives {
+    /// A whole set, signed for with admin keys.
+    Whole(LevelKeys),
+    /// The keys for write and read, signed for with write keys; `read` `None`: that for write.
+    Lower { write: ActorKey, read: Option<ActorKey> },
+    /// None: the actor is closed, signed for with admin keys.
+    Nothing,
+}
+
+impl Gives {
+    /// Its keys, the highest first.
+    pub fn keys(&self) -> Vec<&ActorKey> {
+        let (admin, write, read) = self.levels();
+        [admin, write, read].into_iter().flatten().collect()
+    }
+    fn levels(&self) -> (Option<&ActorKey>, Option<&ActorKey>, Option<&ActorKey>) {
+        match self {
+            Gives::Whole(LevelKeys { admin, write, read }) => (Some(admin), write.as_ref(), read.as_ref()),
+            Gives::Lower { write, read } => (None, Some(write), read.as_ref()),
+            Gives::Nothing => (None, None, None),
+        }
+    }
+    /// By level, those there are.
+    pub fn to_value(&self) -> Value {
+        let (admin, write, read) = self.levels();
+        let own = [(SET_ADMIN, admin), (SET_WRITE, write), (SET_READ, read)];
+        Value::Map(own.into_iter().filter_map(|(f, k)| Some((Value::Int(f), k?.to_value()))).collect())
+    }
+    /// `None`, bad input: a key for read alone, one key twice, another field.
+    pub fn from_value(v: &Value) -> Option<Gives> {
+        let Value::Map(m) = v else { return None };
+        let key = |f: i64| m.get(&Value::Int(f)).map(|k| ActorKey::from_value(k).ok_or(())).transpose().ok();
+        let given = match (key(SET_ADMIN)?, key(SET_WRITE)?, key(SET_READ)?) {
+            (Some(admin), write, read) => Gives::Whole(LevelKeys { admin, write, read }),
+            (None, Some(write), read) => Gives::Lower { write, read },
+            (None, None, None) => Gives::Nothing,
+            (None, None, Some(_)) => return None,
+        };
+        let distinct = given.keys().into_iter().collect::<std::collections::BTreeSet<_>>().len();
+        (distinct == m.len()).then_some(given)
+    }
+}
+
 /// Whose something signed is (spec/crypto.md §2): an actor, and the keys of it that sign, one signature each: one key,
 /// or one of each rival (spec/actors.md).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

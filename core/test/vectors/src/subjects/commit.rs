@@ -6,7 +6,7 @@ use crate::file::{Record, VecFile};
 use crate::hex;
 use std::convert::Infallible;
 use osis_commit::*;
-use osis_base::{Ak, CommitId, Tid, Ts, Value, Time};
+use osis_base::{ActorId, Ak, CommitId, Tid, Ts, Value, Time};
 use osis_crdt::{AnyView, Delta, Frontiers, Snapshot, Source, Writer, create, encode_delta, encode_snapshot};
 use osis_crypto::{ActorSecret, ReadKey, Secret32, ActingKeys};
 use osis_schema::{PurgeBy};
@@ -17,7 +17,7 @@ fn dedup(_: &Tid) -> Option<Secret32> {
     Some(s32(0x30))
 }
 
-const AUTHOR: Tid = Tid::from_bytes([0x21; 24]);
+const AUTHOR: ActorId = ActorId::from_bytes([0x21; 32]);
 const THING: Tid = Tid::from_bytes([0x23; 24]);
 /// The signature's randomness (spec/crypto.md §1).
 const RND: [u8; 32] = [0x33; 32];
@@ -49,10 +49,10 @@ fn core_delta(ak: &str, form: Form, kind: Kind, at: Ts, lo: u64, v: Value, nonce
     encode_delta(&Delta { nonce: [nonce; 16], fragment }, &writer_ctx(form, kind, at, AUTHOR, lo, lo + 1), None).unwrap()
 }
 
-/// A `roles.0` value granting `role` (an enum case id) to the tid of bytes `m`.
+/// A `roles.0` value granting `role` (an enum case id) to the actor of bytes `m`.
 fn grant(m: u8, role: u64) -> Value {
     let grant = Value::Map([(Value::Int(0), Value::Enum(role, None))].into_iter().collect());
-    Value::Map([(Value::Weak(Tid::from_bytes([m; 24])), grant)].into_iter().collect())
+    Value::Map([(Value::Bytes(vec![m; 32]), grant)].into_iter().collect())
 }
 
 /// The author, by its one key.
@@ -114,7 +114,7 @@ fn snapshot() -> CommitBlob {
     let at = ts(1_700_000_002_000);
     let mut w = Writer::new(ts(1_700_000_000_000), own(SESSION), 1);
     let fragment = create(&mut w, &AnyView, &Value::Str("hello".into())).unwrap();
-    let frontiers = Frontiers { sessions: [(osis_crdt::Session { node: AUTHOR, nonce: NONCE }, 1)].into_iter().collect() };
+    let frontiers = Frontiers { sessions: [(osis_crdt::Session { author: AUTHOR, nonce: NONCE }, 1)].into_iter().collect() };
     let s = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [4; 16], fragment, frontiers };
     let bytes = encode_snapshot(&s, &writer_ctx(Form::Commit, Kind::Snapshot, at, AUTHOR, 0, 0), None).unwrap();
     let mut b = CommitBuilder::new(Kind::Snapshot, at, Form::Commit);
@@ -128,7 +128,7 @@ fn snapshot() -> CommitBlob {
 /// carrying a write under a session of its author (spec/crdt.md §2.1) and its frontiers.
 fn ephemeral(class: osis_commit::EphClass) -> CommitBlob {
     let at = ts(1_700_000_004_000);
-    let session = osis_crdt::Session { node: AUTHOR, nonce: [0x27; osis_crdt::SESSION_NONCE_LEN] };
+    let session = osis_crdt::Session { author: AUTHOR, nonce: [0x27; osis_crdt::SESSION_NONCE_LEN] };
     let mut w = Writer::new(ts(1_700_000_003_500), Source::session(session), 1);
     let fragment = create(&mut w, &AnyView, &Value::Str("typing".into())).unwrap();
     let frontiers = Frontiers { sessions: [(session, 1)].into_iter().collect() };
@@ -227,7 +227,7 @@ fn more_accepted() -> Vec<Record> {
     // purge request, with a creation
     let at = ts(1_700_000_005_000);
     let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
-    let cr = AspectWrite::new(THING, Ak::new("created.0").unwrap(), 1, 2, core_delta("created.0", SESSION, Kind::Content, at, 1, osis_base::CreationRecord::with_admin(AUTHOR, [0x2e; 32]).to_value(), 7));
+    let cr = AspectWrite::new(THING, Ak::new("created.0").unwrap(), 1, 2, core_delta("created.0", SESSION, Kind::Content, at, 1, osis_base::CreationRecord::new(AUTHOR, [0x2e; 32]).to_value(), 7));
     b.aspects.push(cr);
     b.aspects.push(AspectWrite::new(THING, Ak::new("app:body.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str("".into()), 8)));
     b.aspects.push(purge_delta(at));
@@ -270,7 +270,7 @@ fn more_accepted() -> Vec<Record> {
     let c = bl.commit;
     assert!(c.header.links.aspects.is_some());
     let mut back = CommitBlob::decode(&c.encode()).unwrap();
-    back.header.resolve(&mut sink, &s32(0x30)).unwrap();
+    back.header.resolve(&mut sink).unwrap();
     assert_eq!(back, c);
     let mut r = case("linked aspect list", "spec/wire.md §4, §5, §6")
         .with("seed", hex(s32(0x35).expose()))
@@ -295,7 +295,7 @@ fn made_behind() -> Record {
     }
     let secret = |n: u8| ActorSecret::from_seed(&s32(n));
     let by = ActingKeys::new(AUTHOR, [secret(0x35), secret(0x37)]).unwrap();
-    let inner_authors = [(ReadKey::new(s32(0x3a)), Tid::from_bytes([0x25; 24]), 0x3b), (ReadKey::new(s32(0x3c)), Tid::from_bytes([0x26; 24]), 0x3d)];
+    let inner_authors = [(ReadKey::new(s32(0x3a)), ActorId::from_bytes([0x25; 32]), 0x3b), (ReadKey::new(s32(0x3c)), ActorId::from_bytes([0x26; 32]), 0x3d)];
     let acting = inner_authors.clone().map(|(_, t, seed)| ActingKeys::new(t, [secret(seed)]).unwrap());
     let behind: Vec<Behind> = inner_authors.iter().zip(&acting).map(|((key, ..), by)| Behind { key, by }).collect();
     let (bl, randomness) = build_recorded(b, &by, &behind, 0x38, &mut MemoryBlobs::default());
@@ -312,4 +312,34 @@ fn made_behind() -> Record {
     }
     assert_eq!(sealed, None);
     r
+}
+
+/// Successions of one actor (spec/wire.md §4 Successions): a whole one that tells those behind the actor, a lower one, a closing one.
+pub fn successions() -> VecFile {
+    use osis_base::{Gives, LevelKeys, SuccessionId};
+    const SPEC: &str = "spec/wire.md §4 Successions";
+    let secret = |n: u8| ActorSecret::from_seed(&s32(n));
+    let key = |n: u8| secret(n).key().clone();
+    let by = ActingKeys::new(AUTHOR, [secret(0x35)]).unwrap();
+    let (read, inner) = (ReadKey::new(s32(0x3a)), ActingKeys::new(ActorId::from_bytes([0x25; 32]), [secret(0x3b)]).unwrap());
+    let told = osis_schema::core_types::SuccessionTold { commits: vec![vec![0x3e; 9]], ..Default::default() };
+    let tell = Tell { key: &read, by: &inner, behind: &[], told: &told };
+    let whole = Gives::Whole(LevelKeys { admin: key(0x40), write: Some(key(0x41)), read: Some(key(0x42)) });
+    let mut cases = Vec::new();
+    for (name, gives, tell) in [("whole", whole, Some(tell)), ("lower", Gives::Lower { write: key(0x41), read: None }, None), ("closing", Gives::Nothing, None)] {
+        let mut rng = osis_crypto::SeededRng::from_seed([0x43; 32]);
+        let s = SignedSuccession::make(&by, [SuccessionId::first(&AUTHOR)], gives, ts(1_700_000_006_000), tell, &mut rng).unwrap();
+        let blob = s.encode_blob();
+        assert_eq!(SignedSuccession::decode_blob(&blob).as_ref(), Ok(&s));
+        s.verify(&[key(0x35)]).unwrap();
+        let r = case(name, SPEC).with("seed", hex(s32(0x35).expose())).with("body", hex(&s.body.encode())).with("succession-id", hex(&s.body.id().0)).with("blob", hex(&blob));
+        cases.push(match s.open_told(&read).unwrap() {
+            Some(t) => {
+                t.inner_author.verify(&t.digest, &[key(0x3b)]).unwrap();
+                r.with("told-read-key", hex(read.secret().expose())).with("inner-digest", hex(&t.digest)).with("inner-seed", hex(s32(0x3b).expose()))
+            }
+            None => r,
+        });
+    }
+    VecFile { header: generated_header("commit", SPEC), cases }
 }

@@ -111,19 +111,19 @@ impl Ring {
             }
         };
         for (id, s) in &seeds.seals {
-            let (of, to) = (&id.of.0, &id.to.0);
+            let (of, to) = (&id.of, &id.to);
             if self.secret(of, &id.key).is_some() || !known(of, &id.key) {
                 continue;
             }
             let names: Vec<ActorKeyId> = s.keys.iter().copied().collect();
             let Some(with) = names.iter().map(|k| self.secret(to, k).map(ActorSecret::kem)).collect::<Option<Vec<&KemSecret>>>() else { continue };
-            if let Ok(seed) = open_seal(&SealSlot { of, key: &id.key.0, actor: to, to: &names }, &with, &s.sealed) {
+            if let Ok(seed) = open_seal(&SealSlot { of: of.as_bytes(), key: &id.key.0, actor: to, to: &names }, &with, &s.sealed) {
                 take(self, of, &id.key, &seed);
             }
         }
         for (name, seed) in &seeds.earlier {
-            if self.secret(&name.of.0, &name.key).is_none() && known(&name.of.0, &name.key) {
-                take(self, &name.of.0, &name.key, &Secret32::from_bytes(*seed));
+            if self.secret(&name.of, &name.key).is_none() && known(&name.of, &name.key) {
+                take(self, &name.of, &name.key, &Secret32::from_bytes(*seed));
             }
         }
         new
@@ -136,13 +136,13 @@ impl Ring {
         let mut new = false;
         for (b, sealed) in &secrets.seals {
             let Some(rest) = rest_of(&b.key).filter(|_| !found.seals.contains_key(b)) else { continue };
-            let actor = &b.actor.0;
+            let actor = &b.actor;
             let opened = if actor.is_public() {
                 Some(open_public_seal(sealed).ok())
             } else {
                 let to: Vec<ActorKeyId> = keys.sealed_to.get(b).into_iter().flatten().copied().collect();
                 let with: Option<Vec<&KemSecret>> = to.iter().map(|k| self.secret(actor, k).map(ActorSecret::kem)).collect();
-                with.map(|with| open_seal(&SealSlot { of: thing, key: &b.key.0, actor, to: &to }, &with, sealed).ok())
+                with.map(|with| open_seal(&SealSlot { of: thing.as_bytes(), key: &b.key.0, actor, to: &to }, &with, sealed).ok())
             };
             let Some(opened) = opened else { continue };
             let s = opened.map(ReadKey::new).filter(|s| id_of(&s.check(thing), &rest) == b.key);

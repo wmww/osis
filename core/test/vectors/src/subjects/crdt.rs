@@ -1,6 +1,6 @@
 //! `crdt/deltas.vec`: delta and snapshot bytes (spec/crdt.md §3, §8) as osis-crdt writes them,
 //! with what they read as, and rejections (§2.3, §3.3). Case fields: `kind` (`writer` or
-//! `snapshot`), the header facts `ts`, `own` (the delta's own source: a 24-byte tid, or a 32-byte
+//! `snapshot`), the header facts `ts`, `own` (the delta's own source: a 48-byte session, or a 32-byte
 //! commit ID for commit form) and, for a writer, `range` (`lo,hi`); then `delta` (the bytes) with
 //! `pages` (page plaintexts, comma-separated; a page link's content hash is the unkeyed BLAKE3 of
 //! its plaintext) and `read` (canonical bytes of the read, or `absent`; `read-blake3` their
@@ -10,7 +10,7 @@ use crate::file::{Record, VecFile};
 use crate::subjects::generated_header;
 use crate::subjects::case;
 use crate::{hex, unhex, xof};
-use osis_base::{Classified, CommitId, ErrorClass, Tid, Ts, Value};
+use osis_base::{ActorId, Classified, CommitId, ErrorClass, Ts, Value};
 use osis_crdt::{
     DeltaBuilder, CounterRange, DeltaCtx, DeltaKind, Encoding, Fragment, Frontiers, Interner, MemoryPages, Op, PageSink, PageSource, PathOp, SESSION_NONCE_LEN, Session, Snapshot, Source, Undone, View, Writer, decode_delta, decode_snapshot,
     encode_delta, encode_snapshot, undo,
@@ -48,8 +48,8 @@ impl View for V {
     }
 }
 
-fn tid(n: u8) -> Tid {
-    Tid::from_bytes([n; 24])
+fn act(n: u8) -> ActorId {
+    ActorId::from_bytes([n; 32])
 }
 fn ts(wall: u64) -> Ts {
     Ts::from_u64(wall << 16).unwrap()
@@ -72,9 +72,9 @@ struct W {
     lo: u64,
 }
 
-/// Session `n` of node `n` (tid and nonce bytes all `n`).
+/// Session `n` of node `n` (actor and nonce bytes all `n`).
 fn session(n: u8) -> Session {
-    Session { node: tid(n), nonce: [n; SESSION_NONCE_LEN] }
+    Session { author: act(n), nonce: [n; SESSION_NONCE_LEN] }
 }
 
 fn writer(n: u8, wall: u64, lo: u64) -> W {
@@ -129,7 +129,7 @@ fn head(name: &str, spec: &str, kind: &str, w: &W, range: Option<CounterRange>) 
 }
 
 /// A snapshot case by session 9 at wall 100 of `state`; checks it decodes back to itself.
-fn snapshot_case(name: &str, spec: &str, state: &Fragment, frontiers: Frontiers, absorbed: BTreeMap<CommitId, Tid>) -> Record {
+fn snapshot_case(name: &str, spec: &str, state: &Fragment, frontiers: Frontiers, absorbed: BTreeMap<CommitId, ActorId>) -> Record {
     let w = writer(9, 100, 0);
     let cx = DeltaCtx { ts: w.ts, own: w.own.clone(), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
     let snap = Snapshot { nonce: [3; 16], fragment: state.clone(), frontiers, absorbed, facts: Default::default() };
@@ -214,7 +214,7 @@ pub fn deltas() -> VecFile {
     cases.push(snapshot_case("snapshot of a register and a text at one position: Slots", "spec/crdt.md §3.2, §7, §8", &slots, fr(&[(1, 1), (2, rt.hi - 1)]), BTreeMap::new()));
     let mut absorbed = Fragment::default();
     absorbed.join(cr);
-    cases.push(snapshot_case("snapshot absorbing a commit-form commit", "spec/crdt.md §8", &absorbed, Frontiers::default(), BTreeMap::from([(c, tid(1))])));
+    cases.push(snapshot_case("snapshot absorbing a commit-form commit", "spec/crdt.md §8", &absorbed, Frontiers::default(), BTreeMap::from([(c, act(1))])));
     let big = Value::Set(xof("osis crdt pages", 136 * 512).chunks(512).map(|x| Value::Bytes(x.to_vec())).collect());
     let (bf, _) = write(&Fragment::default(), &writer(1, 30, 1), any, vec![root(Op::Set(big))]);
     let mut paged = Fragment::default();
@@ -224,13 +224,13 @@ pub fn deltas() -> VecFile {
     let many_sessions = Frontiers {
         sessions: (0..2100u64)
             .map(|k| {
-                let mut t = [5; 24];
+                let mut t = [5; 32];
                 t[..8].copy_from_slice(&k.to_be_bytes());
-                (Session { node: Tid::from_bytes(t), nonce: [6; SESSION_NONCE_LEN] }, k + 1)
+                (Session { author: ActorId::from_bytes(t), nonce: [6; SESSION_NONCE_LEN] }, k + 1)
             })
             .collect(),
     };
-    let many_absorbed = (0..1300u64).map(|k| (CommitId(osis_base::hash::hash(&k.to_le_bytes())), tid(2))).chain([(c, tid(1))]).collect();
+    let many_absorbed = (0..1300u64).map(|k| (CommitId(osis_base::hash::hash(&k.to_le_bytes())), act(2))).chain([(c, act(1))]).collect();
     cases.push(snapshot_case("paged root tables: Sources and Absorbed above PAGE_TARGET", "spec/crdt.md §3.2, §8, spec/wire.md §6", &absorbed, many_sessions, many_absorbed));
 
     // rejections

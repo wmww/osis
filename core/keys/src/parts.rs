@@ -94,11 +94,11 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
             return bad("a derived key's record");
         }
     }
-    if keys.sealed_to.iter().any(|(b, to)| b.actor.0.is_public() || to.is_empty()) {
+    if keys.sealed_to.iter().any(|(b, to)| b.actor.is_public() || to.is_empty()) {
         return bad("what a seal is to");
     }
     let Some(secrets) = secrets else { return Ok(()) };
-    let named = |b: &SealId| b.actor.0.is_public() || keys.sealed_to.contains_key(b);
+    let named = |b: &SealId| b.actor.is_public() || keys.sealed_to.contains_key(b);
     if keys.sealed_to.keys().any(|b| !secrets.seals.contains_key(b)) || !secrets.seals.keys().all(named) {
         return bad("seals and what they are to");
     }
@@ -117,6 +117,6 @@ pub fn needs_write(keys: &Keys, seals: &BTreeSet<SealId>, history: &BTreeSet<Key
     let seals = keys.sealed_to.keys().chain(seals);
     granted.is_empty()
         || keys.records.values().any(|r| r.base.is_none())
-        || seals.into_iter().any(|b| !granted.contains(&b.actor.0) && !(frozen(&b.key) && mint_admin == Some(b.actor.0)))
+        || seals.into_iter().any(|b| !granted.contains(&b.actor) && !(frozen(&b.key) && mint_admin == Some(b.actor)))
         || keys.carries.keys().chain(history).any(|k| !frozen(k))
 }

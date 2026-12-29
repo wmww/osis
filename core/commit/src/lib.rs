@@ -37,5 +37,5 @@ pub use error::Error;
 pub use header::{AspectEntry, aspect_position, aspects_on, EphClass, FOREVER, Form, Header, list_ids, put_list_value, Kind, Links, ListField, PurgeItem, Signed, RoleHead, verify_signatures};
 pub use keys::Prefix;
 pub use inner_author::{Behind, InnerAuthor};
-pub use succession::{Gives, OpenedTold, SignedSuccession, Succession, Tell};
+pub use succession::{OpenedTold, SignedSuccession, Succession, Tell};
 pub use verify::{Decoded, delta_ctx, read_part, read_part_whole, stream_part, verify_blob, verify_part, writer_ctx};

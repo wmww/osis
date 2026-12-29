@@ -7,7 +7,7 @@ use crate::header::{LIMITS, read_by};
 use crate::inner_author::{Behind, InnerAuthor, step};
 use osis_base::cbor::{Item, put_array, put_bytes, put_uint};
 use osis_base::format::FORMAT_VERSION;
-use osis_base::{ActorId, ActorKey, LevelKeys, SignedBy, SuccessionId, Ts, Value, ValueMap, encode};
+use osis_base::{ActorId, ActorKey, Gives, SignedBy, SuccessionId, Ts, Value, encode};
 use osis_crypto::{ActingKeys, CryptoRng, Domain, ReadKey, Signatures};
 use osis_schema::Codec;
 use osis_schema::core_types::SuccessionTold;
@@ -15,50 +15,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 const TAG: &str = "succession";
-
-/// What a succession gives its actor.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Gives {
-    /// A whole set, signed for with admin keys.
-    Whole(LevelKeys),
-    /// The keys for write and read, signed for with write keys; `read` `None`: that for write.
-    Lower { write: ActorKey, read: Option<ActorKey> },
-    /// None: the actor is closed, signed for with admin keys.
-    Nothing,
-}
-
-impl Gives {
-    /// Its keys, the highest first.
-    pub fn keys(&self) -> Vec<&ActorKey> {
-        let (admin, write, read) = self.levels();
-        [admin, write, read].into_iter().flatten().collect()
-    }
-    fn levels(&self) -> (Option<&ActorKey>, Option<&ActorKey>, Option<&ActorKey>) {
-        match self {
-            Gives::Whole(LevelKeys { admin, write, read }) => (Some(admin), write.as_ref(), read.as_ref()),
-            Gives::Lower { write, read } => (None, Some(write), read.as_ref()),
-            Gives::Nothing => (None, None, None),
-        }
-    }
-    fn to_value(&self) -> Value {
-        let (admin, write, read) = self.levels();
-        let m: ValueMap = [admin, write, read].into_iter().zip(0..).filter_map(|(k, f)| Some((Value::Int(f), k?.to_value()))).collect();
-        Value::Map(m)
-    }
-    /// `None`, bad input: a key for read alone, one key twice, another field.
-    fn from_value(v: &Value) -> Option<Gives> {
-        let Value::Map(m) = v else { return None };
-        let key = |f: i64| m.get(&Value::Int(f)).map(|k| ActorKey::from_value(k).ok_or(())).transpose().ok();
-        let given = match (key(0)?, key(1)?, key(2)?) {
-            (Some(admin), write, read) => Gives::Whole(LevelKeys { admin, write, read }),
-            (None, Some(write), read) => Gives::Lower { write, read },
-            (None, None, None) => Gives::Nothing,
-            (None, None, Some(_)) => return None,
-        };
-        let distinct = given.keys().into_iter().collect::<BTreeSet<_>>().len();
-        (distinct == m.len()).then_some(given)
-    }
-}
 
 /// What an actor signs to replace keys of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -37,7 +37,7 @@ pub struct Generated {
 }
 
 /// Every generator. A new one adds its line here.
-pub const GENERATED: [Generated; 18] = {
+pub const GENERATED: [Generated; 19] = {
     const fn g(name: &'static str, generate: fn() -> VecFile) -> Generated {
         Generated { name, generate, check: None }
     }
@@ -55,6 +55,7 @@ pub const GENERATED: [Generated; 18] = {
         g("schema/core", schema::core),
         g("proto/messages", proto::messages),
         g("commit/headers", commit::headers),
+        g("commit/successions", commit::successions),
         g("blob/prefix", blob::prefixes),
         g("blob/blobs", blob::blobs),
         g("link/link", link::links),

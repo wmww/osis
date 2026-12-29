@@ -4,9 +4,9 @@
 use crate::actors::{Actors, LEVELS, Stands, stand};
 use crate::held::SealedTo;
 use crate::{Error, Ring};
-use osis_base::{ActorId, ActorKey, ActorKeyId, LevelKeys, Role, Tid, Weak};
+use osis_base::{ActorId, ActorKey, ActorKeyId, Gives, LevelKeys, Role, Tid};
 use osis_crypto::{ActorSecret, CryptoRng, KemPublicKey, SealSlot, Secret32, ActingKeys, make_seal};
-use osis_schema::core_types::{ActorNames, Gives, SeedId, SeedName, SeedSeal, Seeds};
+use osis_schema::core_types::{ActorNames, SeedId, SeedName, SeedSeal, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -18,9 +18,9 @@ pub type SealsOf = BTreeMap<ActorKeyId, BTreeSet<SealedTo>>;
 /// Adds what a part says to `held`, whose author has `role` on the thing: a seal of a seed of a greater level is as absent, as is one of a
 /// key its actor is not known to have.
 pub fn take_seeds(held: &mut SeedSeals, seeds: &Seeds, actors: &Actors, role: Role) {
-    let may = |id: &SeedId| actors.get(&id.of.0).and_then(|a| a.level(&id.key)).is_some_and(|l| l <= role);
+    let may = |id: &SeedId| actors.get(&id.of).and_then(|a| a.level(&id.key)).is_some_and(|l| l <= role);
     for (id, s) in seeds.seals.iter().filter(|(id, _)| may(id)) {
-        Arc::make_mut(held.entry(id.of.0).or_default()).entry(id.key).or_default().insert((id.to.0, s.keys.clone()));
+        Arc::make_mut(held.entry(id.of).or_default()).entry(id.key).or_default().insert((id.to, s.keys.clone()));
     }
 }
 
@@ -28,7 +28,7 @@ pub fn take_seeds(held: &mut SeedSeals, seeds: &Seeds, actors: &Actors, role: Ro
 /// of, is committed to `thing`. Invariant: so nobody makes a thing of their own that of an actor somebody else minted, and with it
 /// judges as one behind it.
 pub fn actors_named<'a>(thing: &Tid, names: &ActorNames, of: impl Fn(&ActorId) -> Option<&'a [u8; 32]>) -> BTreeSet<ActorId> {
-    names.iter().filter(|(f, opener)| of(&f.0) == Some(&osis_crypto::actor_of(thing, opener))).map(|(f, _)| f.0).collect()
+    names.iter().filter(|(f, opener)| of(f) == Some(&osis_crypto::actor_of(thing, opener))).map(|(f, _)| *f).collect()
 }
 
 /// An actor F, as those behind it judge its keys.
@@ -200,9 +200,9 @@ impl Behind<'_> {
         let secret = ring.secret(self.actor, &s.key).ok_or(Error::Unable("a seed not held"))?;
         let to: Vec<ActorKeyId> = s.to.iter().copied().collect();
         let kems = kems(self.actors, &s.actor, &to)?;
-        let slot = SealSlot { of: self.actor, key: &s.key.0, actor: &s.actor, to: &to };
+        let slot = SealSlot { of: self.actor.as_bytes(), key: &s.key.0, actor: &s.actor, to: &to };
         let sealed = make_seal(&slot, &kems.iter().collect::<Vec<_>>(), secret.seed(), rng)?;
-        out.seals.insert(SeedId { of: Weak(*self.actor), key: s.key, to: Weak(s.actor) }, SeedSeal { keys: s.to, sealed });
+        out.seals.insert(SeedId { of: *self.actor, key: s.key, to: s.actor }, SeedSeal { keys: s.to, sealed });
         Ok(())
     }
 
@@ -211,7 +211,7 @@ impl Behind<'_> {
     pub fn earlier(&self, ring: &Ring, kept: &BTreeSet<ActorKeyId>) -> BTreeMap<SeedName, [u8; 32]> {
         let Some(view) = self.actors.get(self.actor) else { return BTreeMap::new() };
         let old = ring.secrets(self.actor).filter(|s| !kept.contains(&s.id()) && view.old(&s.id()) && view.for_read(&s.id()));
-        old.map(|s| (SeedName { of: Weak(*self.actor), key: s.id() }, *s.seed().expose())).collect()
+        old.map(|s| (SeedName { of: *self.actor, key: s.id() }, *s.seed().expose())).collect()
     }
 }
 

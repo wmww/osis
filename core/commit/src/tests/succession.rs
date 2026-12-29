@@ -3,7 +3,7 @@
 use crate::tests::build::{rng, secret};
 use crate::tests::{act, ts};
 use crate::*;
-use osis_base::{ActorKey, LevelKeys, SuccessionId, Value, encode};
+use osis_base::{ActorKey, Gives, LevelKeys, SuccessionId, Value, encode};
 use osis_crypto::{ActingKeys, ReadKey, Secret32};
 use osis_schema::core_types::SuccessionTold;
 

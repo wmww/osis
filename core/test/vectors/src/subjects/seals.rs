@@ -5,7 +5,7 @@
 use super::{FixedRng, case, generated_header, s32};
 use crate::file::{Record, VecFile};
 use crate::hex;
-use osis_base::{ActorKeyId, KeyId, Tid, Value, encode};
+use osis_base::{ActorId, ActorKeyId, KeyId, Tid, Value, encode};
 use osis_crypto::*;
 
 const EPH: [u8; 32] = [0x0c; 32];
@@ -14,7 +14,7 @@ const M: [u8; 32] = [0x0d; 32];
 /// `[of, key, actor, [key+]]`, encoded here independently of osis-crypto.
 fn ad(s: &SealSlot) -> Vec<u8> {
     let to = s.to.iter().map(|k| Value::bytes(&k.0)).collect();
-    encode(&Value::List(vec![Value::bytes(s.of.as_bytes()), Value::bytes(s.key), Value::bytes(s.actor.as_bytes()), Value::List(to)]))
+    encode(&Value::List(vec![Value::bytes(s.of), Value::bytes(s.key), Value::bytes(s.actor.as_bytes()), Value::List(to)]))
 }
 
 pub fn seals() -> VecFile {
@@ -34,10 +34,10 @@ pub fn seals() -> VecFile {
 
     // a seal to an actor's one key, and a joint one, opened by all its keys together alone
     let (thing, key, secret) = (Tid::from_bytes([1; 24]), KeyId([2; 32]), s32(9));
-    let actor = Tid::from_bytes([3; 24]);
+    let actor = ActorId::from_bytes([3; 32]);
     let (a, b) = (ActorKeyId([5; 32]), ActorKeyId([6; 32]));
     for (name, to, with) in [("seal to an actor", vec![a], vec![&one]), ("joint seal", vec![a, b], vec![&one, &two])] {
-        let slot = SealSlot { of: &thing, key: &key.0, actor: &actor, to: &to };
+        let slot = SealSlot { of: thing.as_bytes(), key: &key.0, actor: &actor, to: &to };
         let draws: Vec<&[u8]> = with.iter().flat_map(|_| [&EPH[..], &M[..]]).collect();
         let v = make_seal(&slot, &with.iter().map(|s| s.public()).collect::<Vec<_>>(), &secret, &mut FixedRng::new(&draws)).unwrap();
         assert_eq!(open_seal(&slot, &with, &v).unwrap(), secret);
