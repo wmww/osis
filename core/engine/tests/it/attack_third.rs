@@ -242,3 +242,56 @@ fn a_cause_that_is_none_keeps_nobody_out() {
     }
     assert!(out.iter().all(|x| x.0 && x.1.as_deref() == Some("by who was let in")), "without the lie, with it: {out:?}");
 }
+
+/// A's admins 0 and 3 revoke apart: node 0 Mallory (node 1, an admin), node 3 node 4; so F's keys are replaced twice, and node 3's are sealed to
+/// Mallory. Node 2, T's admin, had node 3's first, and node 3 is `gone` for good. With `forks` Mallory made a revoke of node 0 before it heard of its
+/// own, which node 0 hears after it. Then all go on. Whether node 2 takes a friend that Mallory lets into T as F, whether Mallory opens what node 2 writes,
+/// and the forks of node 0 and 2.
+fn honest_end(forks: bool, gone: bool) -> (bool, bool, [usize; 2]) {
+    let mut w = account(Admin, Admin);
+    let f = w.who("F");
+    w.away = [0, 1, 4, 5].into();
+    w.revokes(3, "A", "#4").unwrap();
+    w.tell();
+    w.away = [0, 2, 3, 4, 5].into();
+    let of_a = w.is("A");
+    let mut by = w.nodes[1].copy().unwrap();
+    let had: std::collections::BTreeSet<_> = by.engine.commit_ids().into_iter().collect();
+    by.engine.lower(&of_a, &osis_engine::flows::Lowering { actor: w.who("#0"), new: None, retain: None }).unwrap();
+    let back: Vec<_> = by.engine.commit_ids().into_iter().filter(|c| !had.contains(c) && by.engine.header(c).unwrap().things().contains(&of_a)).collect();
+    let back: Vec<_> = back.iter().map(|c| by.engine.package(c).unwrap().unwrap()).collect();
+    w.tick();
+    w.revokes(0, "A", "#1").unwrap();
+    w.nodes[0].engine.tick().unwrap();
+    if forks {
+        back.iter().for_each(|p| show(&mut w, &[0], p));
+    }
+    w.away = if gone { [1, 3].into() } else { [1].into() };
+    w.tell();
+    w.tell();
+    w.writes(0, "T", "by node 0").unwrap();
+    w.tell();
+    assert_eq!(w.reads(2, "T").as_deref(), Some("by node 0"), "control");
+    let c = w.writes(2, "T", "for F").unwrap();
+    w.tell();
+    let opens = w.opens(1, &c);
+    // Mallory lets a friend in as F, by whichever key it has of those node 2 goes by
+    let mut m = Forger::of(&w, 1);
+    let friend = w.nodes[5].engine.node_actor();
+    let ends = w.nodes[2].engine.core.perm().keys(&f).actors().ends(&f, false);
+    for by in ends.iter().filter_map(|e| m.by_key(f, e.1.admin?)).collect::<Vec<_>>() {
+        let p = m.role(&by, now(&w), &[(w.is("T"), "roles.0", ct::Grants::from([(friend, crate::common::grant(Write))]).to_value())], |_| ());
+        show(&mut w, &[2], &p);
+    }
+    w.tell();
+    let has = w.nodes[2].engine.core.role_now(&friend, &w.is("T")).is_some();
+    (has, opens, [0, 2].map(|i| w.nodes[i].engine.forks_held().len()))
+}
+
+// spec/actors.md §8: an honest end sealed to one since revoked is replaced, whatever that one made up on the thing behind the actor
+#[test]
+#[ignore = "a fault: an honest end that a made up fork behind the actor makes not surely due is left open for good (spec/actors.md §8)"]
+fn an_end_open_to_one_revoked_is_replaced_beside_a_fork() {
+    let all = [(false, true), (true, true), (true, false)].map(|(forks, gone)| honest_end(forks, gone));
+    assert!(all.iter().all(|x| !x.0 && !x.1), "Mallory (lets a friend in as F at node 2, opens what node 2 writes): no fork; a fork; a fork, node 3 comes back: {all:?}");
+}
