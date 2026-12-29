@@ -458,7 +458,7 @@ fn made_up_leave(off: Off) -> bool {
     Model::new(&s.w, &s.v[&ben]).matters().contains(&T)
 }
 
-// issues/a-revoked-founder-speaks-to-who-comes-after.md
+// A revoked founder's word leaves who comes new asked, and a made-up leave does not
 #[test]
 fn two_camps_ask_who_comes_new() {
     assert_eq!(founder(Off { camps: true, ..ON }, false), (false, Role::None));

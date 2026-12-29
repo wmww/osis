@@ -1,10 +1,12 @@
-# osis-perm and the model differ on what is hidden, in two of 200,000 worlds
-> Summary: Beside rival and lower successions osis-perm does not take for hidden a vouch or grant write that the model does.
-> Priority: normal
-> Tags: perm, tests
+# osis-perm and the model differ
+> Summary: On the rules of 5272935784 osis-perm and roles-model read at least 31 of 200,000 random worlds differently, 8 of them in what role a grant gives. The merge gate fails by it. Which side is right is not traced.
+> Priority: critical
+> Tags: security, perm, tests
 
-`cargo test -p osis-perm --test it -- --ignored kept_as_the_model_reads_it_large` fails. By hand: `WORLD=1174842`, or `WORLD=1007307`, with `kept_in_world`.
+`cargo test -p osis-perm --test it -- --ignored kept_as_the_model_reads_it_large` fails (gate at 5272935784, its one failure). By hand: `WORLD=N`, with `kept_in_world`. It agreed in all but two worlds before what a word and a leave do was last changed (commits after c46dd2adf3), so look there first.
 
-World 1174842: "came [(2, 14), (10, 14), (7, 14)] gone []: hidden: the model {7}, perm {}". Commit 7 is a vouch by actor 1, signed with the keys of two rivals (one gives a whole set, the other replaces the first set and a lower one), and comes in one batch with a grant write and a succession of another actor. World 1007307: the model has {0, 4, 5, 10}, osis-perm {0, 5, 10}.
+- **What a grant gives**: 1126708 (the smallest: two commits come at once, nothing trusted), 1032038, 1050721, 1091730, 1163861, 1168451, 1181101, 1190516. In all but 1050721 osis-perm lets the grant give its role on every side and the model on none.
+- **What is open in a fork, and on which side**: the others, as 1000854, 1005351, 1013370.
+- **From before**, not looked for since: 1174842 and 1007307, a vouch or grant write that the model takes for hidden and osis-perm does not.
 
-Which of the two is right is not traced. The public is not in world 1174842. That its rule has no part in this is read from the code, not run: the draw that puts the public in some worlds also changed the order commits come in, and so reached these.
+The default run, of fewer worlds, passes.

@@ -8,11 +8,9 @@
 Reorder as things land and findings come in. Where a failure sits in code that a job here rewrites, do that job rather than patch the old code.
 
 ## Now
-This branch has opaque actors (notes/actors.md); what holds and what does not: notes/opaque-for-tess.md. Tess is changing the design in vision/ beside this work. In hand, from her issues:
-1. Actors are no things (issues/actors-not-things.md).
-2. Simpler successions, studied before they are built, and what blocks the branch (issues/simplify-successions.md).
+**Paused**: Tess is changing the design in vision/, and much of the rules of actors will change with it. Until that is written, chase no fault here and build nothing. This branch has opaque actors: what holds, what does not and where the faults come from is in notes/opaque-for-tess.md, the open rules in issues/simplify-successions.md.
 
-Then a fresh attack on the whole. The switch to deputize waits until this is on main.
+When vision/ has changed: read it against spec/actors.md and spec/validity.md, say which of the open faults its changes end, and only then build. A fresh attack on the whole comes before any merge. The switch to deputize waits until this is on main.
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
 
