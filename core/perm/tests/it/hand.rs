@@ -532,3 +532,22 @@ fn a_writers_word_makes_nobody_elses_text_an_actors() {
     }
     assert!(out.iter().all(|x| x.1 == Some(Content::Hidden)), "the word by the public, the text by the old key: {out:?}");
 }
+
+// The same of a grant, by the word of an admin of T: F, an admin there, whose keys were replaced, is said to have let Ben in, today. Beside it one that
+// is dated before that, which nobody can tell from an honest one
+#[test]
+#[ignore = "a fault: an admin's word makes a grant by replaced keys the actor's, whatever its date (spec/actors.md §5.2)"]
+fn an_admins_word_makes_nobody_elses_grant_an_actors() {
+    let let_in = |date: u64| {
+        let mut p = with(Role::Admin, Role::Admin);
+        give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
+        give(&mut p, &[grant(by(12, F, 20, date, 30), T, BEN, Some(Role::Admin), None)], &[]);
+        assert!(!is_admin(&p, BEN), "control");
+        give(&mut p, &[word(by(13, ZED, 30, 31, 31), &[12], &[10])], &[]);
+        // (and it outlasts who said so, where that one is revoked by an admin that lists the word)
+        let was = is_admin(&p, BEN);
+        give(&mut p, &[grant(by(14, ANN, 10, 40, 40), T, ZED, None, Some(&[13]))], &[]);
+        (was, is_admin(&p, BEN))
+    };
+    assert_eq!(let_in(30), (false, false), "dated after the keys were replaced; dated before, for the record: {:?}", let_in(5));
+}
