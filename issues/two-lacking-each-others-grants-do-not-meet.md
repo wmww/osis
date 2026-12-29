@@ -7,7 +7,7 @@ A dialer shows an actor only to one that shares a thing with it by the grants it
 
 What is left:
 - Each join reached a third node, and not the same one. It ends once either meets one that holds both.
-- A single-use link redeemed twice: the first join comes with L's leave, so nobody is shown as L any more. One of the two loses its role anyway. `links::race_flip` hands the join over by hand for this.
+- A single-use link redeemed twice: the first join comes with L's leave, so nobody is shown as L any more. One of the two loses its role anyway. `links::race` hands the join over by hand for this.
 - A grant by hand, where the granter tells each side apart and neither the other.
 - **Two that know no name of each other's**: a node of realm O and an outsider who knows it only under the name of its person's actor, where T is granted to O's actor. The locator or link that told of T carries the right name, which mends it where one was used.
 
