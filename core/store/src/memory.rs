@@ -180,6 +180,8 @@ struct Data {
     syncs: u64,
     /// Shared with its views, whose reads count too.
     io: Arc<IoCount>,
+    /// One of the views given out failed, and with it all: shared with them, and new with the next one given out.
+    failed: Arc<AtomicBool>,
     /// A lease is out (`MemoryBackend::lease`).
     leased: bool,
 }
@@ -362,7 +364,7 @@ impl MemoryBackend {
 impl Data {
     /// A copy sharing nothing, its counts included; not leased.
     fn copy(&self) -> Data {
-        Data { io: self.io.copy(), leased: false, ..self.clone() }
+        Data { io: self.io.copy(), failed: Arc::default(), leased: false, ..self.clone() }
     }
 }
 
@@ -402,11 +404,12 @@ struct MemoryView {
     image: Image,
     io: Arc<IoCount>,
     faults: Faults,
-    failed: AtomicBool,
+    /// `Data`'s as it was given out.
+    failed: Arc<AtomicBool>,
 }
 
 impl MemoryView {
-    /// Called before a read: one that fails ends the view, as a file backend's.
+    /// Called before a read: one that fails ends every open view, as a file backend's.
     fn read(&self) -> Result<(), BackendError> {
         if self.failed() {
             return Err(BackendError::Fault);
@@ -439,8 +442,11 @@ impl BackendView for MemoryView {
 
 impl Backend for MemoryBackend {
     fn view(&self) -> Result<Arc<dyn BackendView>, BackendError> {
-        let d = self.open();
-        Ok(Arc::new(MemoryView { image: d.live.clone(), io: d.io.clone(), faults: self.faults.clone(), failed: AtomicBool::new(false) }))
+        let mut d = self.open();
+        if d.failed.load(Ordering::SeqCst) {
+            d.failed = Arc::default();
+        }
+        Ok(Arc::new(MemoryView { image: d.live.clone(), io: d.io.clone(), faults: self.faults.clone(), failed: d.failed.clone() }))
     }
 
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {

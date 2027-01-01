@@ -160,8 +160,21 @@ impl RedbBackend {
     }
 
     /// Runs `f` on the database, opening it first if it is closed. A failure closes it (releasing
-    /// the file lock), so the next call opens it again.
-    fn call<T>(&self, f: impl FnOnce(&Database) -> Result<T, BackendError>) -> Result<T, BackendError> {
+    /// the file lock), so the next call opens it again. One that is a view's, a read of which failed on another thread as
+    /// `f` ran, is no failure of `f`: it runs again, beside no view.
+    fn call<T>(&self, f: impl Fn(&Database) -> Result<T, redb::Error>) -> Result<T, BackendError> {
+        let cut = std::cell::Cell::new(false);
+        let f = |db: &Database| f(db).map_err(|e| {
+            cut.set(matches!(e, redb::Error::PreviousIo));
+            failed(e)
+        });
+        match self.call_once(&f) {
+            Err(e) if cut.get() && e != BackendError::Unsynced => self.call_once(&f),
+            r => r,
+        }
+    }
+
+    fn call_once<T>(&self, f: impl Fn(&Database) -> Result<T, BackendError>) -> Result<T, BackendError> {
         self.unsynced.store(false, Ordering::SeqCst);
         let mut slot = self.db.borrow_mut();
         let (db, refuses) = (slot.take(), self.views.borrow().failed.load(Ordering::SeqCst));
@@ -189,11 +202,11 @@ impl RedbBackend {
         }
     }
 
-    fn read<T>(&self, def: TableDefinition<&[u8], &[u8]>, f: impl FnOnce(&redb::ReadOnlyTable<&[u8], &[u8]>) -> Result<T, redb::StorageError>) -> Result<T, BackendError> {
+    fn read<T>(&self, def: TableDefinition<&[u8], &[u8]>, f: impl Fn(&redb::ReadOnlyTable<&[u8], &[u8]>) -> Result<T, redb::StorageError>) -> Result<T, BackendError> {
         self.call(|db| {
-            let r = db.begin_read().map_err(failed)?;
-            let t = r.open_table(def).map_err(failed)?;
-            f(&t).map_err(failed)
+            let r = db.begin_read()?;
+            let t = r.open_table(def)?;
+            Ok(f(&t)?)
         })
     }
 }
@@ -274,8 +287,8 @@ impl BackendView for RedbView {
 impl Backend for RedbBackend {
     fn view(&self) -> Result<std::sync::Arc<dyn BackendView>, BackendError> {
         self.call(|db| {
-            let r = db.begin_read().map_err(failed)?;
-            let tables = Tables { kv: r.open_table(KV).map_err(failed)?, blobs: r.open_table(BLOBS).map_err(failed)? };
+            let r = db.begin_read()?;
+            let tables = Tables { kv: r.open_table(KV)?, blobs: r.open_table(BLOBS)? };
             let v = Arc::new(RedbView { tables: RwLock::new(Some(tables)), failed: self.views.borrow().failed.clone() });
             let of = &mut self.views.borrow_mut().of;
             of.retain(|v| v.strong_count() > 0);
@@ -294,29 +307,29 @@ impl Backend for RedbBackend {
 
     fn commit(&mut self, batch: WriteBatch) -> Result<(), BackendError> {
         self.call(|db| {
-            let mut w = db.begin_write().map_err(failed)?;
+            let mut w = db.begin_write()?;
             w.set_durability(redb::Durability::Immediate);
             {
-                let mut kv = w.open_table(KV).map_err(failed)?;
-                let mut blobs = w.open_table(BLOBS).map_err(failed)?;
+                let mut kv = w.open_table(KV)?;
+                let mut blobs = w.open_table(BLOBS)?;
                 for op in &batch.ops {
                     match op {
                         Op::Put(k, v) => {
-                            kv.insert(k.as_slice(), v.as_slice()).map_err(failed)?;
+                            kv.insert(k.as_slice(), v.as_slice())?;
                         }
                         Op::Delete(k) => {
-                            kv.remove(k.as_slice()).map_err(failed)?;
+                            kv.remove(k.as_slice())?;
                         }
                         Op::PutBlob(id, b) => {
-                            blobs.insert(id.0.as_slice(), b.as_slice()).map_err(failed)?;
+                            blobs.insert(id.0.as_slice(), b.as_slice())?;
                         }
                         Op::DeleteBlob(id) => {
-                            blobs.remove(id.0.as_slice()).map_err(failed)?;
+                            blobs.remove(id.0.as_slice())?;
                         }
                     }
                 }
             }
-            w.commit().map_err(failed)
+            Ok(w.commit()?)
         })
     }
 

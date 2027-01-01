@@ -240,6 +240,17 @@ fn a_damaged_file_fails_and_never_panics() {
 struct BadReads {
     file: redb::backends::FileBackend,
     bad: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Run as the next write begins.
+    beside: Beside,
+}
+
+#[derive(Clone, Default)]
+struct Beside(std::sync::Arc<std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>>);
+
+impl std::fmt::Debug for Beside {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Beside")
+    }
 }
 
 impl redb::StorageBackend for BadReads {
@@ -259,6 +270,8 @@ impl redb::StorageBackend for BadReads {
         self.file.sync_data(eventual)
     }
     fn write(&self, offset: u64, data: &[u8]) -> std::io::Result<()> {
+        let f = self.beside.0.lock().unwrap().take();
+        f.into_iter().for_each(|f| f());
         self.file.write(offset, data)
     }
 }
@@ -276,7 +289,7 @@ fn a_read_failing_at_a_view_does_not_close_the_store() {
         let (path, bad) = (dir.join("db"), bad.clone());
         Box::new(RedbBackend::with_storage(move |_| {
             let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
-            Ok(BadReads { file: redb::backends::FileBackend::new(file).map_err(std::io::Error::other)?, bad: bad.clone() })
+            Ok(BadReads { file: redb::backends::FileBackend::new(file).map_err(std::io::Error::other)?, bad: bad.clone(), beside: Beside::default() })
         }).unwrap())
     };
     let id = |n| BlobId([n; 32]);
@@ -292,5 +305,38 @@ fn a_read_failing_at_a_view_does_not_close_the_store() {
     assert!(!s.closed());
     assert!(v.failed() && other.failed() && v.read(|t| t.get_blob(&id(39))).is_err(), "they hold the file no more");
     assert_eq!(s.view().unwrap().read(|t| t.get_blob(&id(39))).unwrap(), Some(vec![39; 100_000]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// notes/local-store.md, Failed reads: a view's read that fails on another thread while a commit writes is no failure of the
+// commit, which lands and says so.
+#[test]
+fn a_read_failing_at_a_view_beside_a_commit_does_not_fail_it() {
+    use osis_store::{Backend, Op, RedbBackend, WriteBatch};
+    let dir = std::env::temp_dir().join(format!("osis-store-cut-commit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (bad, beside) = (std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)), Beside::default());
+    let open = || {
+        let (path, bad, beside) = (dir.join("db"), bad.clone(), beside.clone());
+        RedbBackend::with_storage(move |_| {
+            let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
+            Ok(BadReads { file: redb::backends::FileBackend::new(file).map_err(std::io::Error::other)?, bad: bad.clone(), beside: beside.clone() })
+        }).unwrap()
+    };
+    let id = |n| BlobId([n; 32]);
+    let mut b = open();
+    b.commit(WriteBatch { ops: (0..40).map(|n| Op::PutBlob(id(n), vec![n; 100_000])).collect() }).unwrap();
+    drop(b);
+    let mut b = open();
+    let (v, failed) = (b.view().unwrap(), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let f = failed.clone();
+    *beside.0.lock().unwrap() = Some(Box::new(move || {
+        bad.store(true, std::sync::atomic::Ordering::SeqCst);
+        f.store((0..40).any(|n| v.read_blob(&id(n), 0, 1).is_err()), std::sync::atomic::Ordering::SeqCst);
+    }));
+    assert_eq!(b.commit(WriteBatch { ops: vec![Op::Put(b"k".to_vec(), b"v".to_vec())] }), Ok(()));
+    assert!(failed.load(std::sync::atomic::Ordering::SeqCst), "every blob cached");
+    assert_eq!(b.get(b"k").unwrap(), Some(b"v".to_vec()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
