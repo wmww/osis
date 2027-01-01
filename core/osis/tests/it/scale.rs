@@ -52,7 +52,7 @@ fn read_all(s: &mut osis::Stream, from: usize) {
         assert!(buf[..n].iter().enumerate().all(|(k, b)| *b == byte(at + k)), "bytes at {at}");
         at += n;
     }
-    assert_eq!(at as u64, osis::internals::stream_len(&s));
+    assert_eq!(at as u64, osis::internals::stream_len(s));
 }
 
 // notes/test-scale.md, Scale: large values stream; spec/data-model.md §6, spec/wire.md §6: from

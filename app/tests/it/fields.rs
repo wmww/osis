@@ -122,5 +122,5 @@ fn a_value_too_large_to_read_is_no_empty_row() {
     let rows = d.field_rows(n).unwrap();
     let row = rows.iter().find(|r| r.ak == "body.0").unwrap();
     assert_eq!(row.edit, Edit::None, "{row:?}");
-    assert!(row.value.contains("larger"), "{row:?}");
+    assert!(row.value.contains("too large"), "{row:?}");
 }

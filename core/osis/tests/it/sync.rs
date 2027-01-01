@@ -197,7 +197,7 @@ fn a_link_names_its_target_and_this_node() {
     let text = l.to_string();
     let parsed = osis::internals::blob::ShareLink::from_text(&text).unwrap();
     assert_eq!(parsed.peers.first().map(|p| p.dialable), Some(addr.key()));
-    assert!(a.links().unwrap().iter().any(|x| *x == l));
+    assert!(a.links().unwrap().contains(&l));
     assert!(matches!(a.make_link(t, Role::Sync, a.node_root(), LinkOpts::default()), Err(Error::Invalid(_))));
 }
 

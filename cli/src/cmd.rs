@@ -1271,7 +1271,7 @@ fn status_out(s: &Stands) -> (Vec<String>, J) {
         let by = stranded_by(s).iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
         format!("{state}{full}{}", if by.is_empty() { by } else { format!(", by {by}") })
     };
-    let fields = |s: &osis::Status| [("connected", J::Bool(s.connected)), ("state", J::str(format!("{:?}", s.state).split('(').next().unwrap_or_default())), ("full", J::Bool(s.full)), ("stranded_by", J::strs(&stranded_by(s)))];
+    let fields = |s: &osis::Status| [("connected", J::Bool(s.connected)), ("state", J::str(format!("{:?}", s.state).split('(').next().unwrap_or_default())), ("full", J::Bool(s.full)), ("stranded_by", J::strs(stranded_by(s)))];
     let mut l = vec![if s.whole.connected { "connected" } else { "not connected" }.to_string(), of(&s.whole)];
     l.extend(s.each.iter().map(|(t, s)| format!("{} {}", t.to_uri(), s.as_ref().map_or("not here yet".into(), of))));
     let obj = |f: Vec<(&str, J)>| J::Obj(f.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
