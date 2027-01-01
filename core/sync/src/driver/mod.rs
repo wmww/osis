@@ -533,7 +533,10 @@ impl Node {
                 let detail = format!("{} up: {how}", conn_name(conn));
                 log_conn(&detail);
                 if dialed {
-                    self.driver.dials.up(conn, self.mono);
+                    for other in self.driver.dials.up(conn, self.mono) {
+                        out.push(Out::Close(other));
+                        self.closed(other, "another address came up", out);
+                    }
                 }
                 let mut s = Session::new(conn, peer, dialed, rank, listener, &mut cx!(self, out));
                 if self.driver.clients.contains(&conn) {

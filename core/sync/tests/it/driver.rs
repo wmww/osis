@@ -480,21 +480,46 @@ fn candidates_dial_by_priority() {
     assert_eq!(d.state(&addr(3).key), None, "no reason left: forgotten");
 }
 
-// spec/sync-opens.md §1 Where to dial: one dial list giving a key at two addresses has both dialed in turn, so a
-// writer naming another's key hides it from nobody.
+// spec/sync-opens.md §1 Where to dial, Redial: a key given at two addresses is dialed at both at once, so one that
+// answers nothing, or one a writer made up for another's key, holds up no other. The first up serves: the other dial
+// ends, and says nothing against its address.
 #[test]
-fn an_entry_hides_no_other_of_its_key() {
+fn an_address_holds_up_no_other_of_its_key() {
     let (mut d, mut t) = (Dials::default(), Table::default());
     let honest = addr(1);
     let bogus = Address { url: "peer://10.0.0.0:1".into(), ..honest.clone() };
     t.set(SID, vec![bogus.clone(), honest.clone()]);
     d.settle_peers(&mut t, T0);
-    let mut at = || {
-        let (c, a) = d.dial(T0, MAX_PEERS).pop().expect("due");
-        d.ended(c, false, T0);
-        a
-    };
-    assert_eq!(std::collections::BTreeSet::from([at(), at()]), [bogus, honest].into());
+    let dials: BTreeMap<Address, ConnId> = d.dial(T0, MAX_PEERS).into_iter().map(|(c, a)| (a, c)).collect();
+    assert_eq!(dials.keys().collect::<Vec<_>>(), [&bogus, &honest]);
+    assert_eq!(d.dial(T0, MAX_PEERS), [], "one dial an address");
+    let up = dials[&honest];
+    assert_eq!(d.up(up, T0), [dials[&bogus]], "the others end");
+    assert_eq!(d.dialed_conns(), [up]);
+    d.ended(dials[&bogus], false, T0);
+    assert_eq!((d.state(&honest.key), d.dial(T0, MAX_PEERS)), (Some(State::Up(up)), vec![]));
+    d.ended(up, false, T0);
+    let later = Mono(T0.0 + REDIAL_MS);
+    d.tick(later);
+    assert_eq!(d.dial(later, MAX_PEERS).into_iter().map(|x| x.1).collect::<Vec<_>>(), [honest.clone(), bogus.clone()], "first where it came up");
+}
+
+// spec/sync-opens.md §1 (Whom to dial; Redial): no key has a second dial before each due one has its first, so many
+// addresses of one take no slot from another; and one address failing is dialed again while another is silent.
+#[test]
+fn each_due_key_is_dialed_before_any_is_twice() {
+    let (mut d, mut t) = (Dials::default(), Table::default());
+    let many: Vec<Address> = (1..4).map(|n| Address { url: format!("peer://10.0.0.{n}:1"), ..addr(1) }).collect();
+    t.set(SID, many);
+    d.settle_peers(&mut t, T0);
+    d.configure(&[(None, addr(2))], T0);
+    let first = d.dial(T0, 2);
+    assert_eq!(first.iter().map(|x| x.1.key).collect::<Vec<_>>(), [addr(1).key, addr(2).key]);
+    d.ended(first[0].0, false, T0);
+    assert_eq!(d.dial(T0, MAX_PEERS).len(), 2, "its other addresses");
+    let later = Mono(T0.0 + REDIAL_MS);
+    d.tick(later);
+    assert_eq!(d.dial(later, MAX_PEERS).into_iter().map(|x| x.1).collect::<Vec<_>>(), [first[0].1.clone()]);
 }
 
 // spec/sync-opens.md §1 (where to dial: addresses are priorities): a waiting candidate's best
@@ -636,7 +661,7 @@ fn an_address_with_no_name_serves_the_names_known() {
     assert_eq!(d.dial(T0, MAX_PEERS), [], "nobody to look for");
     d.hint(&[named(&other)], T0);
     let dials = d.dial(T0, MAX_PEERS);
-    dials.iter().for_each(|x| d.up(x.0, T0));
+    dials.iter().for_each(|x| drop(d.up(x.0, T0)));
     let seeks: BTreeMap<[u8; 32], Vec<_>> = dials.iter().map(|(c, a)| (a.key, d.seeks(*c))).collect();
     assert_eq!(seeks, [(bare.key, vec![named(&other).name]), (other.key, vec![named(&other).name])].into());
     for (c, _) in dials {
@@ -647,14 +672,12 @@ fn an_address_with_no_name_serves_the_names_known() {
     d.hint(&[named(&listed)], T0);
     let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
     d.up(c, T0);
-    assert_eq!((to, d.seeks(c)), (bare, vec![named(&listed).name]));
+    assert_eq!((to.clone(), d.seeks(c)), (bare, vec![named(&listed).name]));
     d.ended(c, false, T0);
     assert_eq!(d.dial(T0, MAX_PEERS), [], "looked for just now");
     let later = Mono(T0.0 + REDIAL_MS);
     d.tick(later);
-    let (c, _) = d.dial(later, MAX_PEERS).remove(0);
-    d.ended(c, false, later);
-    assert_eq!(d.dial(later, MAX_PEERS).into_iter().map(|x| x.1).collect::<Vec<_>>(), [listed]);
+    assert_eq!(d.dial(later, MAX_PEERS).into_iter().map(|x| x.1).collect::<Vec<_>>(), [to, listed]);
 }
 
 // spec/sync-opens.md §1 (where to dial): an address says where a key is, whoever gives it: each name of the key is looked
@@ -1027,8 +1050,8 @@ fn quic_loopback_smoke() {
 }
 
 // spec/sync-opens.md §1 (where to dial: addresses are priorities, never a filter; Redial): a
-// node known at a dial list's address and a configured one dials the first, and when that dial
-// fails the configured one at once; it stays at an address that came up.
+// node with one slot, a peer known at a dial list's address and a configured one, dials the first, and when that
+// dial fails the configured one at once; it stays at an address that came up.
 #[test]
 fn a_failed_address_gives_way_to_the_next() {
     let mut d = Dials::default();
@@ -1039,21 +1062,21 @@ fn a_failed_address_gives_way_to_the_next() {
     d.settle_peers(&mut t, T0);
     d.configure(&[(None, configured.clone())], T0);
     let urls = |v: Vec<(ConnId, Address)>| v.into_iter().map(|(c, a)| (c, a.url)).collect::<Vec<_>>();
-    let first = urls(d.dial(T0, MAX_PEERS));
+    let first = urls(d.dial(T0, 1));
     assert_eq!(first.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), [stale.url.as_str()]);
     d.ended(first[0].0, false, T0);
-    let second = urls(d.dial(T0, MAX_PEERS));
+    let second = urls(d.dial(T0, 1));
     assert_eq!(second.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), [configured.url.as_str()], "at once");
     d.up(second[0].0, T0);
     d.ended(second[0].0, false, T0);
-    assert!(d.dial(T0, MAX_PEERS).is_empty(), "a connection that ended waits a pause");
+    assert!(d.dial(T0, 1).is_empty(), "a connection that ended waits a pause");
     let later = Mono(T0.0 + REDIAL_MS);
     d.tick(later);
-    assert_eq!(urls(d.dial(later, MAX_PEERS)).iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), [configured.url.as_str()], "an address that came up stays");
+    assert_eq!(urls(d.dial(later, 1)).iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), [configured.url.as_str()], "an address that came up stays");
 }
 
 // spec/sync-opens.md §1 (Redial): a node known at several dead addresses, one of them by many
-// units, dials each distinct address once a turn (not once per reason), its best reason's
+// units, is dialed with one slot at each distinct address once a turn (not once per reason), its best reason's
 // first, the others at once after each failure, then nothing until `REDIAL_MS` after the turn's
 // last dial: published addresses add no dials past one per address per pause.
 #[test]
@@ -1073,14 +1096,14 @@ fn dead_addresses_take_turns_at_the_redial_pace() {
     let mut now = T0;
     for _ in 0..2 {
         let mut turn = Vec::new();
-        while let Some((conn, a)) = d.dial(now, MAX_PEERS).pop() {
+        while let Some((conn, a)) = d.dial(now, 1).pop() {
             assert!(turn.len() < 3, "a turn dials each address once: {turn:?}");
             turn.push(a.url);
             d.ended(conn, false, now);
         }
         let quiet = Mono(now.0 + REDIAL_MS - 1);
         d.tick(quiet);
-        assert!(d.dial(quiet, MAX_PEERS).is_empty(), "no dial before the pause ends");
+        assert!(d.dial(quiet, 1).is_empty(), "no dial before the pause ends");
         now = Mono(now.0 + REDIAL_MS);
         d.tick(now);
         turns.push(turn);

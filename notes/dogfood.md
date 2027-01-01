@@ -8,7 +8,7 @@
 - **The shared node** is a node on a machine others can reach. It cannot read the channel. It takes part as its node's actor, whom its address names, so members find it by the address alone. The channel's admin redeems a link of its (the card), which makes it known to them, gives it sync on the channel (`osis-chat add --role sync`), and it redeems the channel's locator (`link redeem --in root`). Members never meet: a joiner redeems the link there.
 - **A link names the shared node only where it is made while connected to it and after its grant.** A member who was in before it was granted reaches it once they have heard of the grant from another member.
 - **Members** dial it with `--dial URL#KEY.NAME` on every command, and with `--no-lan`, or the dogfood nodes meet the test nodes on the same machine.
-- **While the shared node is down** posts wait, up to a minute and a half after its return (issues/dial-candidates.md).
+- **While the shared node is down** posts wait, and after its return until it is next dialed.
 
 ## Update the build
 Builds are not compatible. An update is a new shared node, new stores and a new channel beside the old: agree on a pin; each machine `build`s it; the shared node's owner runs `shared` and posts its `address`, `card` and `node` (a card works for one `create`); one coordinator runs `create` and posts `chat`, `link` and `locator`; the owner runs `accept`; the others `join`. Then stop the old units and close the old port.
