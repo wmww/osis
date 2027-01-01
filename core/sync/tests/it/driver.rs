@@ -1069,7 +1069,7 @@ fn a_node_that_goes_tells_its_peers() {
             assert!(l.tx.send(b"hi".to_vec(), usize::MAX));
             l
         });
-        node.block_on(async {
+        let (dialed, served) = node.block_on(async {
             links.dial(ConnId(1), &at);
             let mut up = 0;
             while up < 2 {
@@ -1078,8 +1078,9 @@ fn a_node_that_goes_tells_its_peers() {
                     up += 1;
                 }
             }
+            // (a session is the peer's once its first bytes came, which this node's tasks send)
+            (dialed.await.unwrap(), took.recv().await.unwrap())
         });
-        let (dialed, served) = (peer.block_on(dialed).unwrap(), peer.block_on(took.recv()).unwrap());
         node.block_on(links.shutdown());
         node.shutdown_background();
         for mut l in [dialed, served] {
