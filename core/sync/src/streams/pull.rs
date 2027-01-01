@@ -984,7 +984,7 @@ impl Streams {
             }
             if let Some((bytes, wrap, stamp)) = w.entry {
                 let b = osis_blob::blob_id(&bytes);
-                if ctx.or_fail(ctx.store.blob_len(&b)).flatten().is_none() {
+                if ctx.or_fail(ctx.store.entry(&s, &b)).flatten().is_none() {
                     self.take_of(ctx, conn, (s, b), (wrap, stamp), &bytes, &mut left);
                 }
             }

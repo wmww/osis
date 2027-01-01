@@ -28,11 +28,11 @@ const OF: &[u8] = b"pair";
 fn at_end(s: &mut Store, rng: &mut SeededRng) -> Vec<u8> {
     let mut t = s.transaction(rng).unwrap();
     let end = t.log_end().unwrap();
-    t.log_cursor(end, OF).unwrap().unwrap()
+    t.log_cursor(end, 0, OF).unwrap().unwrap()
 }
 
 fn position(s: &mut Store, rng: &mut SeededRng, c: &[u8]) -> Option<u64> {
-    s.transaction(rng).unwrap().log_position(c, OF).unwrap()
+    s.transaction(rng).unwrap().log_position(c, OF).unwrap().map(|x| x.0)
 }
 
 fn events(s: &mut Store, rng: &mut SeededRng) -> Vec<NodeEvent> {
@@ -87,7 +87,7 @@ fn a_cursor_names_a_position_for_its_pair_alone() {
     add(&mut s, &mut rng, 1);
     let c = at_end(&mut s, &mut rng);
     let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!((t.log_position(&c, OF).unwrap(), t.log_position(&c, b"another").unwrap()), (Some(1), None));
+    assert_eq!((t.log_position(&c, OF).unwrap(), t.log_position(&c, b"another").unwrap()), (Some((1, 1)), None));
 }
 
 // a start that appends nothing costs nothing, and the cursor it issues names the incarnation still current
@@ -104,7 +104,7 @@ fn restart_without_appends_writes_nothing() {
     let mut t = s.transaction(&mut rng).unwrap();
     t.log_read(1, 10).unwrap();
     let end = t.log_end().unwrap();
-    t.log_cursor(end, OF).unwrap().unwrap();
+    t.log_cursor(end, 0, OF).unwrap().unwrap();
     t.log_position(&c, OF).unwrap().unwrap();
     t.commit().unwrap();
     drop(s);
@@ -136,6 +136,24 @@ fn restored_store_refuses_cursors_from_the_lost_history() {
     }
     assert_eq!(position(&mut r, &mut rng, &held), Some(3), "a cursor the restored history holds names what it covers");
     assert_eq!(position(&mut r, &mut rng, &lost), None, "position 9 of the lost history is not this store's 9");
+}
+
+// one that reaches past what this history holds is of another, however low its position
+#[test]
+fn a_restored_store_refuses_a_cursor_that_reaches_into_the_lost_history() {
+    let (d, mut rng, mut s) = fresh(cfg());
+    add(&mut s, &mut rng, 1);
+    let backup = d.copy();
+    for n in 2..=5 {
+        add(&mut s, &mut rng, n);
+    }
+    let page = s.transaction(&mut rng).unwrap().log_cursor(1, 5, OF).unwrap().unwrap();
+    assert_eq!(position(&mut s, &mut rng, &page), Some(1));
+    let mut r = reopen(&backup);
+    for n in 6..=12 {
+        add(&mut r, &mut rng, n);
+    }
+    assert_eq!(position(&mut r, &mut rng, &page), None);
 }
 
 // a copy running beside the original

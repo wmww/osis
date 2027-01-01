@@ -883,7 +883,7 @@ fn a_cursor_of_another_history_lists_whole() {
     other.hold(s, Holding::Read);
     let x = a.log(s, 100);
     other.log(s, 101);
-    let foreign = other.store.cursor_at(1, &a.open.pair(C)).unwrap();
+    let foreign = other.store.cursor_at(1, 1, &a.open.pair(C)).unwrap();
     a.open.members.entry(C).or_default().insert(s, member());
     let r = pull_at(&mut a, 1, plain_pull(foreign, vec![], REPLY_BUDGET));
     assert!(r.whole && !r.trimmed);
@@ -972,6 +972,46 @@ fn absence_is_no_deletion_but_from_the_start() {
     assert!(!knows(&p.b, p.b.src(), s, x), "a trimmed listing replaced what a holds");
     assert!(p.b.store.entry(&s, &own).unwrap().is_some(), "nothing of b's own store goes");
     assert!(p.b.store.entry(&s, &x).unwrap().is_some(), "not what the source showed and lost either");
+}
+
+// spec/sync-streams.md §4 (Reading): a listing from the start, whole or a join's, ends, though deletions past its first page were
+// dropped from the log before it began, and more are as it runs
+#[test]
+fn a_listing_in_pages_ends_past_dropped_deletions() {
+    for join in [false, true] {
+        let mut a = Side::new(1);
+        let (s, t) = (sid(1), sid(2));
+        a.hold(s, Holding::Read);
+        a.hold(t, Holding::Read);
+        let all: BTreeSet<BlobId> = (0..600).map(|i| a.log(s, 1000 + i)).collect();
+        let gone: Vec<BlobId> = (0..2).map(|i| a.log(s, 2000 + i)).collect();
+        a.store.settle_at(Time(1000)).unwrap();
+        a.store.drop_entry(&s, &gone[0], Vec::new()).unwrap();
+        a.store.settle_at(Time(2000)).unwrap();
+        a.store.drop_entry(&s, &gone[1], Vec::new()).unwrap();
+        a.store.settle_at(Time(1500 + TOMBSTONE_LIFETIME_MS)).unwrap();
+        a.open.members.entry(C).or_default().insert(s, member());
+        let (mut cursor, mut joins) = (None, vec![]);
+        if join {
+            a.open.members.entry(C).or_default().insert(t, member());
+            (cursor, joins) = (a.store.cursor_at(a.store.log_bounds().unwrap().0, 0, &a.open.pair(C)).unwrap(), vec![(s, None)]);
+        }
+        let (mut got, mut pages) = (BTreeSet::new(), 0);
+        loop {
+            let r = pull_at(&mut a, 1, plain_pull(cursor, joins, SMALL_REPLY));
+            pages += 1;
+            assert!(pages < 100 && (!r.whole || pages == 1 && !join), "page {pages} began anew");
+            got.extend(added(&r.events));
+            cursor = r.cursor.map(|c| c.into_bytes());
+            joins = r.joins.into_iter().filter_map(|(_, c)| Some((s, Some(c?.into_bytes())))).collect();
+            if !r.more && joins.is_empty() {
+                break;
+            }
+            // the second deletion's event goes too
+            a.store.settle_at(Time(3000 + TOMBSTONE_LIFETIME_MS)).unwrap();
+        }
+        assert!(pages > 2 && got == all);
+    }
 }
 
 // spec/sync-streams.md §4 (Joining: a join in pages goes on from its own cursor).
@@ -1292,6 +1332,23 @@ fn a_body_no_stream_shows_comes_when_asked_by_id() {
     assert_eq!(run(10, 1), (2, 2), "one Want per ask, the peer looking up the IDs asked alone");
     assert_eq!(run(100, 1), (2, 2), "flat in the peer's history");
     assert_eq!(run(10, 10), (11, 11), "per body asked");
+}
+
+// ... and so does one whose bytes are held here under another unit alone
+#[test]
+fn a_body_asked_by_id_is_taken_though_another_unit_holds_its_blob() {
+    let mut p = Pair::new();
+    let (s, t) = (sid(1), sid(2));
+    p.shared_read(s);
+    p.run();
+    p.b.hold(t, Holding::Read);
+    let b = p.b.log(t, 50);
+    let c = osis_base::CommitId([1; 32]);
+    p.a.table.bodies.insert(c, blob(50, Class::Durable).1);
+    p.b.table.held = true;
+    p.b.with(p.now, |st, ctx| st.ask(ctx, C, s, Ask::Body(osis_engine::sync::BodyId::of(c, None))));
+    p.run();
+    assert!(p.b.store.entry(&s, &b).unwrap().is_some());
 }
 
 // spec/sync-streams.md §4 (Full): a node keeping S in a blind store refusing a pulled entry for room tells

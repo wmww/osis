@@ -907,14 +907,15 @@ impl Store {
     }
 
     /// The position cursor `c`, given for `of`, names on this store's history (spec/sync-streams.md §3): none for
-    /// one that does not open, is past the log's end or names an incarnation not held there.
-    pub fn position(&self, c: &[u8], of: &[u8]) -> Result<Option<Position>> {
+    /// one that does not open, is past the log's end or names an incarnation not held there. With it the cursor's reach
+    /// (`Transaction::log_cursor`).
+    pub fn position(&self, c: &[u8], of: &[u8]) -> Result<Option<(Position, Position)>> {
         self.lock().read(|t, _| Ok(t.log_position(c, of)?))
     }
 
-    /// A cursor at position `pos` of this store's log (none past its end), for `of` alone (`Transaction::log_cursor`).
-    pub fn cursor_at(&self, pos: Position, of: &[u8]) -> Result<Option<Cursor>> {
-        self.lock().read(|t, _| Ok(t.log_cursor(pos, of)?))
+    /// A cursor at position `pos` of this store's log (none past its end), of this reach, for `of` alone (`Transaction::log_cursor`).
+    pub fn cursor_at(&self, pos: Position, reach: Position, of: &[u8]) -> Result<Option<Cursor>> {
+        self.lock().read(|t, _| Ok(t.log_cursor(pos, reach, of)?))
     }
 
     /// The log's last position and its deletion horizon (spec/sync-streams.md §3).

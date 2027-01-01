@@ -46,7 +46,7 @@ use osis_crypto::aead::{self, NONCE_LEN, TAG_LEN};
 /// appends: at 50 such starts a day the cap is 82 days and 98 KB.
 pub const INCARNATIONS_KEPT: usize = 4096;
 
-const PLAIN_LEN: usize = 16 + 8;
+const PLAIN_LEN: usize = 16 + 8 + 8;
 /// The bytes of a cursor: opaque to whoever holds one.
 pub const CURSOR_LEN: usize = NONCE_LEN + PLAIN_LEN + TAG_LEN;
 
@@ -341,10 +341,10 @@ impl Transaction<'_> {
         Ok(full)
     }
 
-    /// The deletion horizon: a position below it may have had deletion events the sweep has
+    /// The deletion horizon: after a position below it deletion events may have been logged that the sweep has
     /// dropped since, so a reader at such a position does not hear of those deletions by reading
-    /// on (spec/sync-streams.md §4 Reading: a listing from the start, marked trimmed, tells it). 0 while
-    /// none was dropped.
+    /// on (spec/sync-streams.md §4 Reading: a listing from the start, marked trimmed, tells it), unless its cursor reaches as
+    /// far: what was deleted before its listing began, that showed it at no time. 0 while none was dropped.
     pub fn log_horizon(&mut self) -> Result<u64, Error> {
         self.cat_get(HORIZON)?.map_or(Ok(0), |v| pos_value(&v))
     }
@@ -357,38 +357,40 @@ impl Transaction<'_> {
     }
 
     /// A cursor for position `pos` of this store's history, naming the current incarnation, for whoever `of` names.
+    /// `reach`: where the log ended as the listing from the start that it is a page of began; at least `pos`.
     /// `None` past the end, and for a log with nothing ever appended.
     ///
     /// Invariant (security): it names a position with the same `of` alone. Taken from anybody, it would tell two who compare
     /// that one store is behind what each of them reads.
-    pub fn log_cursor(&mut self, pos: u64, of: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+    pub fn log_cursor(&mut self, pos: u64, reach: u64, of: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         let Some(m) = self.log_meta()? else { return Ok(None) };
-        if pos > m.end {
+        let reach = reach.max(pos);
+        if reach > m.end {
             return Ok(None);
         }
-        let mut out = W::new().raw(&[0; NONCE_LEN]).raw(&m.incarnation).u64(pos).take();
+        let mut out = W::new().raw(&[0; NONCE_LEN]).raw(&m.incarnation).u64(pos).u64(reach).take();
         aead::seal_drawn(&m.key, of, &mut out, self.rng()).map_err(|_| Error::Corrupt("node log cursor"))?;
         Ok(Some(out))
     }
 
-    /// The position a cursor given for `of` names on this store's history. `None` is no cursor: it does not
-    /// open, is past the log's end, or names an incarnation this store's history does not hold
-    /// at that position.
-    pub fn log_position(&mut self, cursor: &[u8], of: &[u8]) -> Result<Option<u64>, Error> {
+    /// The position a cursor given for `of` names on this store's history, and its reach. `None` is no cursor: it does not
+    /// open, reaches past the log's end, or names an incarnation this store's history does not hold
+    /// that far.
+    pub fn log_position(&mut self, cursor: &[u8], of: &[u8]) -> Result<Option<(u64, u64)>, Error> {
         let Some(m) = self.log_meta()? else { return Ok(None) };
         let Some((nonce, sealed)) = cursor.split_at_checked(NONCE_LEN) else { return Ok(None) };
         let Ok(nonce) = <[u8; NONCE_LEN]>::try_from(nonce) else { return Ok(None) };
         let Ok(plain) = aead::open(&m.key, &nonce, of, sealed) else { return Ok(None) };
         let mut r = R::new(&plain);
-        let (incarnation, pos): ([u8; 16], u64) = (r.array()?, r.u64()?);
+        let (incarnation, pos, reach): ([u8; 16], u64, u64) = (r.array()?, r.u64()?, r.u64()?);
         r.end()?;
-        if pos > m.end {
+        if reach > m.end {
             return Ok(None);
         }
         if incarnation == m.incarnation {
-            return Ok(Some(pos));
+            return Ok(Some((pos, reach)));
         }
-        Ok(self.log_ended()?.iter().find(|(id, _)| *id == incarnation).filter(|(_, end)| pos <= *end).map(|_| pos))
+        Ok(self.log_ended()?.iter().find(|(id, _)| *id == incarnation).filter(|(_, end)| reach <= *end).map(|_| (pos, reach)))
     }
 
     /// Up to `limit` events of unit `l` after position `from` in log order: a join. The position returned covers `l` alone.

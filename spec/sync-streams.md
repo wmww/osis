@@ -27,7 +27,7 @@ A push (a Stream, §4, or a client-port Notify) goes only while the bytes the tr
   - `Began`: the store begins holding a unit, which voids all the log said of that unit before.
 
   It keeps the latest event of each entry, so reading it from the start lists what is held. A `Deleted` is dropped `TOMBSTONE_LIFETIME` after it was logged, and the log remembers the highest position so dropped. Ephemeral entries are in no position: they are listed apart (§4 Ephemeral).
-- **Cursor**: what names a position to a peer: an AEAD seal of (incarnation, position) under a random key that lives as long as the log, its associated data the pair key (spec/sync-opens.md §5) of the connection it is given on. The first durable append after a store start draws a new **incarnation**, and the log records where the one before ended, for the last `INCARNATIONS_KEPT`. A cursor that does not open, or whose incarnation never reached its position, names no position.
+- **Cursor**: what names a position to a peer: an AEAD seal of (incarnation, position, reach) under a random key that lives as long as the log, its associated data the pair key (spec/sync-opens.md §5) of the connection it is given on. The first durable append after a store start draws a new **incarnation**, and the log records where the one before ended, for the last `INCARNATIONS_KEPT`. The **reach** is the position, or, on a page of a listing from the start, where the log ended as that listing began, if later. A cursor that does not open, or whose incarnation never came to its reach, names no position.
 - **Durability**: the log, the records (spec/sync-opens.md §5) and the cursors in them are durable; a cursor is stored only with what it covers applied.
 
 ## 4. Stream
@@ -37,7 +37,7 @@ On each connection each side pulls all the units shared there, its **members**, 
 - **Reading**: a Pull names the stream's cursor and each join. The reply carries, in log order, the events after that cursor of each member at the stream, and those after a join's own cursor of the joining member. An `Added` goes only for an entry whose bytes the server holds.
   - The reply's cursor is the position it covers. It names the joins not there yet: one still in pages, with its cursor, to be named again; one the server does not share, with none.
   - A reply with `more` true is followed by a Pull from the cursors it gave.
-- **From the start**: a Pull with no cursor, or with one that names no position (its own or a join's), is answered with every member from the start, marked `whole`, its joins ignored. So is one whose cursor names a position below a dropped `Deleted`, marked `trimmed` too. What a listing from the start does not name, the source does not hold; it deletes nothing at the requester.
+- **From the start**: a Pull with no cursor, or with one that names no position (its own or a join's), is answered with every member from the start, marked `whole`, its joins ignored. So is one whose cursor's reach is below a dropped `Deleted`, marked `trimmed` too. What a listing from the start does not name, the source does not hold; it deletes nothing at the requester.
 - **Ephemeral** entries a server holds are listed whole where a Pull asks `ephemeral`, and for each member that joins.
 - **Answer order**: Pulls and Fetches are answered in the order they arrive. One still unanswered when a later one's answer comes counts as refused (a Fetch: as answered with nothing).
 - **Joining**: a unit that comes to be shared joins from the start. Units shared in one step join in one Pull.
