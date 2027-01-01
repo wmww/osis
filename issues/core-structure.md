@@ -13,7 +13,7 @@ A node's state is a function of the commits it holds, and the engine builds that
 - *The end's order*: what a table may read depends on which settle ran before it. One driver: issues/verdict-remnants.md.
 - *`waits/` is separate things*: what is missing, what opens again, and `waits/held.rs`, which joins passes to lost access.
 
-**2. Test support out of product code**: `peer.rs`, the fields of `Faults`, what only tests name in `engine/testing.rs`.
+**2. Test support out of product code**: `peer.rs`, the fields of `Faults`, what only tests name in `engine/testing.rs`. And `load_fresh` (`engine/mod.rs`) carries about twenty in-memory fields over a reload: only the open reloads now, before which they are empty (not checked one by one), so the carries can go.
 
 **3. The engine and sync boundary.** Define the facade as the sync modules' own `Ground` traits, each implemented in one engine file, and turn the pushed facts and drained lists below into stamped rows one side writes and the other reads. What to hold to: the engine owns plaintext and judgement, sync never sees a data key, the node closure belongs to the engine.
 
@@ -34,7 +34,7 @@ The faults of "a judgement not made again" were each closed by moving a value in
 And of "an absence read as an answer":
 | site | now | after |
 |---|---|---|
-| `Osis::end_link` | `link_key` none and K's record held: `Ok(())`, "ended already" | ended only by a held fact of the end; else `Invalid`, "not here yet" |
+| `Osis::end_link` | no seed here, the link's actor known and no grant of it held: `Ok(())`, "over already" | ended only by a held fact of the end; else `Invalid`, "not here yet" |
 | sync `unjudged_over` (`read/live.rs`) | a blob with no row counts as over; no fault known | say which of "never opened" and "row gone" is over |
 | `retention/freed.rs` | no dedup secret: `Fate::Leaves`, and the row is judged no more | waits, or leaves only once nothing can bring the secret |
 

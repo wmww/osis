@@ -39,7 +39,7 @@ At its time the values go and the body follows, at every node alike, and nothing
 A cursor or an "online" mark is an ephemeral value with a short expiry that its author rewrites before it ends (`overwrite`: a `set` of an equal value writes nothing). When the author goes, the value ends by itself.
 - Key it by node, not by account, or two nodes overwrite each other.
 - Rejected: "until the author disconnects". Connection is per path, so nodes behind different peers would disagree.
-- At a map key the rewrite sheds the one before; at the root of an aspect it does not (issues/keep-alive-never-sheds.md).
+- At a map key the rewrite sheds the one before; at the root of an aspect it does not (issues/superseded-parts-stay.md).
 
 ## Superseded expiring writes
 The one rule durable data lacks: a later expiring write to the same place drops the earlier one before it expires. Without it a cursor costs a commit per move at every node, until each expires.

@@ -39,4 +39,4 @@ Two nodes deciding differently leave a mix that reads correctly. Where the new f
 - A type hash in each delta: a node types a key by the schema it holds.
 
 ## What is built
-The DSL (notes/data-model.md) and the additive checker, which nothing runs on a schema file yet (issues/schema-compat-check.md). The read rule and the choice of form to write are not built.
+The DSL (notes/data-model.md) and the additive checker, which nothing runs on a schema file yet (issues/schemas.md). The read rule and the choice of form to write are not built.

@@ -5,14 +5,16 @@
 
 **For Tess**: which costs may grow with what is held rather than with what changed (notes/test-scale.md, Cost goals)? For each: allowed and stated, or a goal to build to?
 - **A revoke** keeps 34 bytes per listed commit of the revoked party for good, again for each revoke (issues/revoke-list-cost.md).
-- **A rotation** writes one seal per actor, so a revoke from a thing with many costs the network the square (issues/actor-key-churn.md).
+- **A rotation** writes one seal per actor, over 1 KB each, and every reader takes them all. So revoking one of m costs the network m squared (notes/thing-cost.md). Nesting things with actors cuts this at each level but the top. To model, if it is a goal: a node that may not rotate takes only the pages holding its own seals; what writers read of the others' seals (spec/keys.md §4 Due) decides how far that goes. Untested: that a rotation for thousands of actors stays within `MAX_BLOB`.
 
 vision/perf.md settles the rest: a cost growing only with one thing's role changes is fine unless its constant is large; everything that grows with the things held is a goal.
 
-**Three causes**: rules whose inputs are history or actors (only a spec change helps); values rerun too widely (issues/derived-state-recomputed.md); whole loads where pages were meant (issues/paged-state-loaded-whole.md, issues/crdt-seq-linearization-cost.md).
+**Three causes**: rules whose inputs are history or actors (only a spec change helps); values rerun too widely (issues/derived-state-recomputed.md); whole loads where pages were meant (issues/paged-state-loaded-whole.md, issues/long-text-cost.md).
 
 ## Faces
-With history: issues/long-aspect-cost.md, issues/memory-per-commit.md. With units and things: issues/start-cost-grows-with-held.md, issues/many-units-cost.md, issues/many-things-cost.md, issues/plain-class-per-thing.md. And:
+With history: issues/memory-per-commit.md, issues/engine-transaction-as-large-as-its-reach.md. With units and things: issues/start-cost-grows-with-held.md, issues/many-units-cost.md, issues/many-things-cost.md, issues/plain-class-per-thing.md. And:
+- **A node that joins** fetches and judges the whole role timeline, and the successions of every actor on the grants, before it reads the newest page.
+- **An aspect written in parts** (a map, a list) reads every body when a role change brings writes back or a winner falls. It needs an index from a write to the bodies it superseded. And store writes per message grow with the aspect, though stored size does not. Not checked since f14d35bf71.
 - **A thing's keys are read again whole**, with those of every actor its seals lead to, when one of its role commits moves (`State::read_roles`), so a joiner taking n of them one by one does n² work (read).
 - **A stranger that connects costs the node its whole set of actors** (read): `Opens::all_open` (core/sync/src/opens/share.rs) puts every key unit in each connection's work. spec/sync-opens.md §4 Cost promises less. Direction: go from what the peer may be named (`Set::by_actor`) to the actors those things name.
 - **Whom the node acts as** (`State::behind`) is walked over every thing with an actor each time a grant on one of these moves. No count has many of them.

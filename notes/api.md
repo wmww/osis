@@ -76,14 +76,14 @@ Each call is one role commit made locally.
 - **The public** is the actor `ActorId::PUBLIC`, through the ordinary calls.
 - **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. A link is kept on a thing the caller names (`kept_on`), and what is redeemed is held from one (`held_from`), each written as whom this node writes it; so a person's go on their home, and each of their nodes lists and ends them. Whoever joins has a grant of their own. `redeem` returns once this node holds the role.
 - **Addresses** carry the node's name for its actor (`url#key.name`), without which nobody answers there. A server granted sync is found by that.
-- `grants` lists all there is to see of a thing: each actor and its role. That none are shown it does not say (issues/grants-not-shown-read-empty.md).
+- `grants` lists all there is to see of a thing: each actor and its role. That none are shown it does not say (issues/api-deferred.md).
 - **Lowering and vouching**: a revoke is stamped at once, with what its writer had received, and nothing waits before it. Other nodes vouch unasked for what it left out; what reached nobody in time is lost, and a new grant brings none of it back. To keep more, `wait_synced` first, then revoke anyway. Rejected: a timeout or a sync inside the call, and backdating a revoke.
 
 ### The last admin
 A call that would leave a thing with no admin is refused (`LeavesNoAdmin`) unless it says that is meant. It is an option, not a second call. No reader judges it, so two admins leaving at once can still leave a thing with none (spec/permissions.md §1.4).
 
 ### Forks
-Settled per node, never as a data write. `forks()` lists the open ones, `choose_side` takes one for this node, or ends the fork for everybody where one of two parties takes the removal of itself, and a notification tells of each. With no side taken the thing is pending: every read or write of it, and of what is reached by its actor alone, fails `Pending`, its own error so an app can offer the choice. Whether the list should be data: issues/fork-state-on-the-node-root.md.
+Settled per node, never as a data write. `forks()` lists the open ones, `choose_side` takes one for this node, or ends the fork for everybody where one of two parties takes the removal of itself, and a notification tells of each. With no side taken the thing is pending: every read or write of it, and of what is reached by its actor alone, fails `Pending`, its own error so an app can offer the choice. Whether the list should be data: issues/forks-in-the-api.md.
 
 ## Sync configuration and status
 - An `Address` is a URL and a node's key. A node has one key wherever it listens, and `rotate_peer_address` changes it.

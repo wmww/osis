@@ -27,4 +27,4 @@ Rules: spec/validity.md §1.5, §1.7, §1.8; spec/actors.md §5. Why this rule a
 
 ## Known corners
 - **Who had it reads on, who comes later does not**, where nobody who had it in time may speak any more. Counted in `core/perm/tests/it/honest.rs`.
-- issues/a-vouch-dated-back-settles-a-fork.md, issues/vouches-open-forks-unasked.md, issues/what-a-revoke-leaves-out-comes-back.md.
+- issues/a-vouch-dated-back-settles-a-fork.md, issues/vouches-open-forks-unasked.md.

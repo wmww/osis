@@ -1,7 +1,0 @@
-# Two gaps in the arrival-order tests
-> Summary: No fixed history covers a held commit that can no longer be judged, and a part that is bad by itself may be judged differently outside the node closure (guessed).
-> Priority: normal
-> Tags: engine, tests
-
-- **A commit turning unjudgeable** (spec/commits.md §4): held, then what judges it goes, as its author's key unit where the last thing naming that is let go. The commit should pend again, and one's own stay held.
-- **A bad part outside the closure**: `apply::examine` judges a part bad on arrival, but not while it waits for its thing (`Reason::Outside`). So such a commit applies its header or waits, where a node holding the thing refuses it. Fix: the same early judgement.

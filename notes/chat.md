@@ -41,12 +41,12 @@ Check a new arrangement against these.
 - **Forward secrecy**: someone who recorded a store and later copies one node's keys reads what was deleted.
 - **Read-only participants** cannot react: use a second chat they may write.
 - **1:1 chats**: either side may revoke the other. Two made at once are two chats, which the app may show as one.
-- A new node cannot stop short of old messages (issues/partial-history-fetch.md). Closed apps are not woken (issues/push-wake-ups.md).
+- A new node fetches every old message; it cannot stop short. Closed apps are not woken (issues/push-wake-ups.md).
 
 ## Costs
 - A message is about 4 KB sent and stored at every node, for good, nearly all of it signature (notes/thing-cost.md).
 - **A kick** sends 2.9 KB per remaining participant, plus 34 B per message the revoked one ever sent (issues/revoke-list-cost.md).
-- Opening reads every commit (issues/long-aspect-cost.md).
+- Opening reads every commit (issues/start-cost-grows-with-held.md).
 
 ## Realms
 Not designed; a sketch. An organization is a realm (notes/tags.md), a channel is a chat its actor has write on, and a moderator role is a realm whose actor has admin. Nothing in chat or core prevents that. What it would meet:

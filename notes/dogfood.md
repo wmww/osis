@@ -9,7 +9,7 @@
 - **A link names the shared node only where it is made while connected to it and after its grant.** A member who was in before it was granted reaches it once they have heard of the grant from another member.
 - **Members** dial it with `--dial URL#KEY.NAME` on every command. Each store has a daemon as a systemd user unit, and other commands go through it. Start the daemon only after any direct command on that store has ended.
 - **`--no-lan` everywhere**, or the dogfood nodes meet the test nodes on the same machine.
-- **While the shared node is down** posts wait, up to a minute and a half after its return (issues/silent-address-hides-a-good-one.md).
+- **While the shared node is down** posts wait, up to a minute and a half after its return (issues/dial-candidates.md).
 
 ## Update the build
 Builds are not compatible. An update is a new shared node, new stores and a new channel beside the old. Nothing carries over.

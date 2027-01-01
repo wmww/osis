@@ -8,7 +8,7 @@ Content is asked for three things that pull apart: edits merge, whatever part of
 
 ## Proposals
 ### 2. Only a snapshot covers. For Tess
-Ephemeral superseded parts drop a body with no snapshot, so the write that replaced it can fall alone, and that grew a repair ("until a held part on its aspect falls, then ask every stream again"). Delete them, once the compaction trigger covers bodies that expire (issues/spec-rewrite.md, 24, 31). Goes with them: `retention/memory.rs`, `osis_crdt::supersede`, and issues/keep-alive-never-sheds.md and issues/superseded-entries-at-blind-stores.md. issues/connection-lived-data.md replaces the rule anyway.
+Ephemeral superseded parts drop a body with no snapshot, so the write that replaced it can fall alone, and that grew a repair ("until a held part on its aspect falls, then ask every stream again"). Delete them, once the compaction trigger covers bodies that expire (issues/spec-rewrite.md, 24, 31). Goes with them: `retention/memory.rs`, `osis_crdt::supersede`, and issues/superseded-parts-stay.md. issues/connection-lived-data.md replaces the rule anyway.
 
 ### 6. Fetch back by asking, not by remembering
 A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (spec/history.md §4). Instead such a setting could make every dropped part of the aspect count as never received. Deletes `Dropped::dated`. Low value, not modelled.

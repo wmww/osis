@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: security, sync, spec, tess-call
 
-By nature: vision/forks.md has a store sync every side and choose none, and it sees keys alone. The room is settled (spec/sync-store.md §5 Sides; `attack_more::a_rival_of_replaced_keys_pushes_nobody_out`). What is left, for as long as the fork stands, which is for good if the hostile party likes:
+By nature: a store syncs every side and chooses none, and it sees keys alone. The room is settled (spec/sync-store.md §5 Sides; `attack_more::a_rival_of_replaced_keys_pushes_nobody_out`). What is left, for as long as the fork stands, which is for good if the hostile party likes:
 - It gets the thing's new ciphertext and grants, with no key to it.
 - **Nobody deletes there what was stamped before the fork**: a delete needs a key of each current set (spec/sync-store.md §4). So what is superseded or purged since stays, and counts to the room.
 - **`full` is told to all** as the hostile side finds no room, so an honest writer's status names the store as full though it takes all that one writes.

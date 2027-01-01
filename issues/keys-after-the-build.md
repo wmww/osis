@@ -1,5 +1,5 @@
 # Keys: small gaps
-> Summary: Gaps of one data key per thing that read nothing wrongly: a missing seal waits for a writer, content under a made-up key is lost to some, a later reader may lack old keys after a fork, spent keys kept, two creation records for one tid.
+> Summary: Gaps of one data key per thing that read nothing wrongly: a missing seal waits for a writer, content under a made-up key is lost to some, a later reader may lack old keys after a fork, spent keys kept.
 > Priority: low
 > Tags: keys, sync, engine, security
 
@@ -10,5 +10,4 @@
 - **A reader with may-grant can force rotations**: by granting a fresh actor with a seal to a key no longer current, or by freezing a derived thing at a key that is not the derived one. One rotation a pass however many it writes, until an admin takes the flag away. A seal born stale and one that went stale look alike, and the second must rotate (§4 Due).
 - **A used single-use link**: a second party with its text reads the target as L until one of the sharer's nodes syncs and ends it.
 - **Content by a party that does not write T** reaches T's blind stores only through a writer of T.
-- **Two creation records for one tid** can be made by one hostile author in about 2^60 hashes. Nodes then disagree on the first admin, and nothing shows it. A node meeting a second valid record could say so.
 - **Not modelled**: core/test/tla/README.md, What no model covers.

@@ -16,6 +16,8 @@ The gate is CPU-bound, so only less work shortens it. A full gate takes about 4,
 
 Rejected: a higher `opt-level` for dependencies (a few percent); fake or remembered crypto in tests (tests and product would differ).
 
+Slowest default test: osis-sync `rest::a_change_ends_and_leaves_a_node_at_rest`, about a minute, most of it the engine's in the step with the fork (opening seeds, `batch_ends`).
+
 The engine compiles twice, alone and with its 700 lib tests. Moving those out saves 15 s per edit at most, and they reach about 1,500 crate-private items.
 
 Method: notes/test-harnesses.md, Measuring.
