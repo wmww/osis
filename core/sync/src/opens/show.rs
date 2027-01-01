@@ -21,8 +21,6 @@ pub(super) struct Shows {
     told: BTreeSet<CommitId>,
     /// The things the peer does not name back.
     pub(super) refused: BTreeSet<Tid>,
-    /// Per thing shown on this connection, the digest of the grants shown.
-    sent: BTreeMap<Tid, [u8; 32]>,
 }
 
 /// The mark of a thing to show whose Show the peer is not known to have.
@@ -114,7 +112,7 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let (ended, own, sides) = (std::mem::take(&mut c.show.ended), std::mem::take(&mut c.show.own), c.sides.clone());
         // nothing of a thing that is not of this side is told of
-        let of_side = |t: &Tid| [Unit::Thing(*t), Unit::Kept(*t)].iter().any(|s| self.set.naming(s).is_some_and(|n| n.of_side(&sides)));
+        let of_side = |t: &Tid| self.set.on(t).any(|n| n.of_side(&sides));
         for t in ended.into_iter().filter(of_side) {
             let writes = ctx.holds.ended(&t, &sides.peer);
             tell(ctx, conn, c, t, writes, |address, shown| Msg::Ended { address, shown });
@@ -145,8 +143,7 @@ impl Opens {
 
     /// Whether T's grants give `rid`'s peer a role by more than the public.
     fn has_role(&self, rid: RecordId, t: &Tid) -> bool {
-        let Some(x) = self.sides_of(rid) else { return false };
-        [Unit::Thing(*t), Unit::Kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(|n| n.of_side(x) && x.peer.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a)))
+        self.sides_of(rid).is_some_and(|x| self.set.on(t).any(|n| n.of_side(x) && n.gives(&x.peer)))
     }
 
     /// Whether record `rid`, sharing nothing, stays in memory: an own self-revoke is to go to its peer.
@@ -167,7 +164,7 @@ impl Opens {
     pub(super) fn passes(&mut self, conn: ConnId, t: &Tid) {
         let Some(c) = self.conns.get(&conn).filter(|c| c.took() && self.pass.ended.contains_key(t)) else { return };
         let named = |n: &super::Naming| n.of_side(&c.sides) && c.sides.peer.keys().any(|a| !a.actor().is_public() && n.names.contains(a.actor()));
-        let to = c.rec.is_some_and(|r| self.shares(r, t)) || [Unit::Thing(*t), Unit::Kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(named);
+        let to = c.rec().is_some_and(|r| self.shares(r, t)) || self.set.on(t).any(named);
         if to && let Some(c) = self.conns.get_mut(&conn) {
             c.show.own.insert(*t);
         }
@@ -180,7 +177,7 @@ impl Opens {
         }
         self.show_ended(ctx, conn);
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        let (refused, rid) = (std::mem::take(&mut c.show.refused), c.rec);
+        let (refused, rid) = (std::mem::take(&mut c.show.refused), c.rec());
         let Some(rid) = rid else { return };
         let mut went = Vec::new();
         for t in refused {
@@ -195,11 +192,11 @@ impl Opens {
                 continue;
             }
             // once per grants: a peer that holds no such thing takes nothing of it
-            let Some(own) = self.conns.get(&conn).map(|c| c.sides.own.clone()) else { return };
-            let given = ctx.holds.given(&t, &own);
+            let Some(c) = self.conns.get(&conn) else { return };
+            let given = ctx.holds.given(&t, &c.sides.own);
             let mark = osis_base::hash::hash(&given.iter().flat_map(|c| c.0).collect::<Vec<u8>>());
             let Some(r) = self.records.get_mut(&rid).filter(|r| !given.is_empty() && r.shown.get(&t) != Some(&mark)) else { continue };
-            if self.conns.get_mut(&conn).is_none_or(|c| c.show.sent.insert(t, mark) == Some(mark)) {
+            if c.share.pages.iter().any(|p| p.shows.contains(&(t, mark))) {
                 continue;
             }
             r.shown.insert(t, UNHEARD);
@@ -230,9 +227,7 @@ impl Opens {
     /// a role on it by more than the public, and the two share nothing of it.
     fn shows(&self, conn: ConnId, t: &Tid) -> bool {
         let Some(c) = self.conns.get(&conn) else { return false };
-        [Unit::Thing(*t), Unit::Kept(*t)].iter().any(|s| {
-            self.set.naming(s).is_some_and(|n| matches!(n.class, SourceClass::Reader | SourceClass::Store) && [&c.sides.own, &c.sides.peer].iter().all(|side| side.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a))))
-        }) && !c.rec.is_some_and(|r| self.shares(r, t))
+        self.set.on(t).any(|n| n.class != SourceClass::Wanted && n.gives(&c.sides.own) && n.gives(&c.sides.peer)) && !c.rec().is_some_and(|r| self.shares(r, t))
     }
 
     /// The peer says this node's role on a thing ended, or its actor's keys were replaced: taken as any role commit, and

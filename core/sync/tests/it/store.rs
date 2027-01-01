@@ -598,14 +598,14 @@ fn log_reads_by_member() {
         st.take(&s2, &entry(&s2, b, false), x, &Alone).unwrap();
         bs.push(b);
     }
-    let only1 = st.read_log(&BTreeSet::from([s1]), None, 100).unwrap();
+    let only1 = st.read_log(|u| *u == s1, None, 100).unwrap();
     assert!(only1.whole && !only1.more);
     assert_eq!(only1.events.len(), 4, "s1's began event and three entries");
     assert!(only1.events.iter().all(|e| e.event.unit() == s1));
     delete(&mut st, &s1, &[del(&s1, bs[0], None)]);
     let join = st.read_sync(&s2, None, 100).unwrap();
     assert_eq!(join.events.len(), 4);
-    let next = st.read_log(&BTreeSet::from([s1, s2]), only1.cursor.as_ref(), 100).unwrap();
+    let next = st.read_log(|u| [s1, s2].contains(u), only1.cursor.as_ref(), 100).unwrap();
     assert!(!next.whole && next.events.len() == 1, "after the cursor: the delete only");
 }
 
@@ -810,7 +810,7 @@ fn filled(n: usize, k: usize) -> (Store, Unit, Option<Vec<u8>>) {
             st.take(o, &entry(o, b, false), x, &Alone).unwrap();
         }
     }
-    let cursor = st.read_log(&BTreeSet::from([s]), None, usize::MAX - 1).unwrap().cursor;
+    let cursor = st.read_log(|u| *u == s, None, usize::MAX - 1).unwrap().cursor;
     for i in 0..k {
         let (b, x) = blob(500_000 + i, Class::Durable, Some(1_000));
         st.take(&s, &entry(&s, b, false), x, &Alone).unwrap();
@@ -826,8 +826,8 @@ fn log_reads_cost_what_they_return() {
     let (small, s, c) = filled(20, 5);
     let (large, _, c10) = filled(200, 5);
     let m = BTreeSet::from([s]);
-    let a = rows_read(|| assert_eq!(small.read_log(&m, c.as_ref(), 100).unwrap().events.len(), 5));
-    let b = rows_read(|| assert_eq!(large.read_log(&m, c10.as_ref(), 100).unwrap().events.len(), 5));
+    let a = rows_read(|| assert_eq!(small.read_log(|u| m.contains(u), c.as_ref(), 100).unwrap().events.len(), 5));
+    let b = rows_read(|| assert_eq!(large.read_log(|u| m.contains(u), c10.as_ref(), 100).unwrap().events.len(), 5));
     assert!(a > 0);
     assert_eq!(a, b, "a listing from a cursor: {a} rows at n, {b} at 10n");
     let a = rows_read(|| assert_eq!(small.read_sync(&s, None, 100).unwrap().events.len(), 6));

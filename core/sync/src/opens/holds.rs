@@ -64,6 +64,11 @@ impl Naming {
         on(&x.own, &self.names) || self.wanted_as.iter().any(|l| on(&x.own, l) && (wanted || on(&x.peer, l)))
     }
 
+    /// Whether its thing's grants give `side` a role by more than the public.
+    pub fn gives(&self, side: &Roles) -> bool {
+        side.keys().any(|a| !a.actor().is_public() && self.to.contains_key(a))
+    }
+
     /// The role its thing's grants give the side `side`.
     pub fn role(&self, side: &Roles) -> Option<Role> {
         role_in(side, &self.to)

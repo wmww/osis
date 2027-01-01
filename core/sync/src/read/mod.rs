@@ -739,20 +739,12 @@ impl Read {
 
 /// Body `c` in or out of `set`'s bodies of S.
 fn set_in(set: &mut Stamped<Unit, BTreeSet<BodyId>>, s: &Unit, c: &BodyId, on: bool) {
-    let has = set.get(s).is_some_and(|r| r.contains(c));
-    if has == on {
-        return;
-    }
-    let mut r = set.get(s).cloned().unwrap_or_default();
-    if on {
-        r.insert(*c);
-    } else {
-        r.remove(c);
-    }
-    if r.is_empty() {
-        set.remove(s);
-    } else {
-        set.insert(*s, r);
+    if set.get(s).is_some_and(|r| r.contains(c)) != on {
+        set.update(*s, |r| {
+            let mut r = r.unwrap_or_default();
+            if on { r.insert(*c) } else { r.remove(c) };
+            Some(r).filter(|r| !r.is_empty())
+        });
     }
 }
 

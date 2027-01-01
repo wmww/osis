@@ -5,6 +5,14 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/. It ask
 
 **Principle**: a peer is served as the one actor it showed on this connection, by the grants held here now, judged again as either moves. No word of the peer's decides it, and no record does: a record only saves saying again what both know.
 
+## What each part follows
+What can be worked out is not kept, and what cannot be is not expressible. Each part is one statement:
+- **Who** (`Conn`): a connection is in one `Phase`, which alone says what record it holds, and the peer's proof in one `Standing`. Who either side is, is read from the proofs given.
+- **Naming** (`Opens::own`): what this side names a peer is worked out from the grants held now and the two sides, whenever asked. What the two share is that and the peer's last word (`Record::members`), and whether it counts is part of it (`Member::counts`).
+- **Statements** (`Opens::state_due`): a record keeps what the peer was told and what it has not answered. `Sharing::due` says only where to look: each name in it is judged by what this side names now against what the peer was told. So whoever may have moved something adds a name, and none has to know what follows.
+- **Finding** (`Find`): once, and then over. A record says what its peer was told only from then on (`Record::told`).
+- **Show** (`show`): a write goes once on a connection, and has arrived once the page after it is answered.
+
 ## Sides and roles
 - **Each side of a connection is one actor**, and things whose actor both sides reach join (spec/sync-opens.md §3). Nothing said rests on an actor of another side, or two connections would tell that one node is behind them.
 - **Each side of a fork is judged whole by itself.** A reader serves by its own side, a blind store by what may be on any (spec/validity.md §5.3). What a side of a connection is by one of the two counts for nothing by the other.
@@ -12,9 +20,9 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/. It ask
   - So whoever had a role on a thing while the other did is met still (`Engine::meets_as`), though they share nothing. One granted later is not shown: the party never saw it.
   - With a record, the end is told as the thing is taken back. With none, neither can tell whether the other heard, so each tells as they find what they share (`ends_between`).
   - One's own end is told too, to whoever the thing's grants name, shared or not: two who revoked each other share nothing, and what ends their fork is one's self-revoke. `Passing` holds these, all kept records are loaded where one is owed (a record that shares nothing leaves memory else), and an answered page is the proof that it went.
-- **A proof that ends as keys are replaced** says nothing yet of who the peer is: a sibling that has not heard is as likely as one revoked. So the connection stands still for one round trip (`Conn::lapsed`): `agreed` is false, by which every module serves, asks and states nothing, and the peer is told of the succession. What decides is its answer, no clock; one that gives none stalls. Taking all back at once would name and pull again all a sibling shares.
+- **A proof that ends as keys are replaced** says nothing yet of who the peer is: a sibling that has not heard is as likely as one revoked. So the connection stands still for one round trip (`Standing::Replaced`): `agreed` is false, by which every module serves, asks and states nothing, and the peer is told of the succession. What decides is its answer, no clock; one that gives none stalls. Taking all back at once would name and pull again all a sibling shares.
 - **Show** is the other way round: whoever is refused by a peer that lacks its newer grant shows it. A peer that shows what gave it a role that ended is told what ended it.
-- **A key unit** goes beside a thing whose grants name its actor, one step. One named in answer alone counts for nothing: nobody waits for it (`Record::asides`).
+- **A key unit** goes beside a thing whose grants name its actor, one step. One named in answer alone counts for nothing: nobody waits for it (`Member::counts`).
 
 ## Records
 - **A first connection may keep none**: the listener lacks the keys of an actor it was just granted, so its proof cannot stand yet. Once the two share a thing by a role of each the dialer asks for a record on the same connection (`Opens::asks_record`), and the two find again under it. A pair with no record forgets on a disconnect all it shared, and with it whom an own self-revoke waits for.

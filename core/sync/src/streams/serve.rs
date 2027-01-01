@@ -6,7 +6,6 @@
 use super::known::Op;
 use crate::types::Unit;
 use super::{Ctx, Streams};
-use crate::store::Members;
 use crate::types::{ConnId, Cursor, Entry, Holding, Position, Result, SourceClass};
 use osis_base::BlobId;
 use osis_blob::{Class, Prefix};
@@ -160,6 +159,13 @@ fn shown(ctx: &Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
     ctx.shared.members(conn).get(s).is_some_and(|m| e.role() || m.class != SourceClass::Wanted) && ctx.shared.gives(conn, s)
 }
 
+/// Whose events a read of the log gives: a join's, by its index, or every member's but those joining.
+#[derive(Clone, Copy)]
+enum Of<'a> {
+    One(Unit),
+    AllBut(&'a BTreeSet<Unit>),
+}
+
 /// Where a read of the log stopped.
 struct Read {
     cursor: Option<Cursor>,
@@ -242,13 +248,11 @@ impl Streams {
             }
         }
         let mut page = Page::new(p.max_reply, joins.len() * JOIN_LEN);
-        // the stream part: every member not joining, after the stream's cursor (the
-        // shared set now)
+        // the stream part: every member not joining, after the stream's cursor
         let joining: BTreeSet<Unit> = if whole { BTreeSet::new() } else { joins.iter().map(|(s, ..)| *s).collect() };
-        let stream: BTreeSet<Unit> = members.iter().filter(|s| !joining.contains(*s)).copied().collect();
         let from = if whole { None } else { p.cursor.as_ref().map(|c| c.as_bytes().to_vec()) };
         let start = if whole { 0 } else { own.flatten().unwrap_or(0) };
-        let read = self.read_into(ctx, conn, &mut page, &stream, None, from, start)?;
+        let read = self.read_into(ctx, conn, &mut page, Of::AllBut(&joining), from, start)?;
         // joins: each from its own cursor; one that reaches the log's end merges
         let mut reply_joins = Vec::new();
         let mut joins_left = BTreeSet::new();
@@ -268,8 +272,7 @@ impl Streams {
                     reply_joins.push((s.name(), c.and_then(|c| osis_proto::Cursor::new(c).ok())));
                     continue;
                 }
-                let one = BTreeSet::from([s]);
-                let r = self.read_into(ctx, conn, &mut page, &one, Some(s), c, pos.flatten().unwrap_or(0))?;
+                let r = self.read_into(ctx, conn, &mut page, Of::One(s), c, pos.flatten().unwrap_or(0))?;
                 if r.more {
                     joins_left.insert(s);
                     reply_joins.push((s.name(), wire_cursor(&r.cursor)));
@@ -320,22 +323,22 @@ impl Streams {
         Ok(PullReply { id, events: crate::streams::named_events(page.events), cursor, whole, trimmed, more: read.more, report, joins: reply_joins })
     }
 
-    /// Reads `members`' events after `from` (none: the start) into `page`; `one`: a join's read
-    /// of that unit alone (its index), else the log.
-    #[allow(clippy::too_many_arguments)]
-    fn read_into(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, members: &impl Members, one: Option<Unit>, from: Option<Cursor>, start: Position) -> Result<Read> {
+    /// Reads the events of `of` after `from` (none: the start) into `page`.
+    fn read_into(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, of: Of, from: Option<Cursor>, start: Position) -> Result<Read> {
         let mut cursor = from;
         let mut pos = start;
-        if members.is_empty() {
+        // the shared set now, read per event: a push costs its events, not the members
+        let members = ctx.shared.members(conn);
+        if matches!(of, Of::AllBut(but) if members.keys().all(|s| but.contains(s))) {
             let (end, _) = ctx.store.log_bounds()?;
             let at = ctx.store.cursor_at(end)?;
             return Ok(Read { cursor: at.or(cursor), pos: end.max(pos), more: false });
         }
         let inline = self.serve.get(&conn).map_or(0, |s| s.inline);
         loop {
-            let r = match one {
-                Some(s) => ctx.store.read_sync(&s, cursor.as_ref(), CHUNK)?,
-                None => ctx.store.read_log(members, cursor.as_ref(), CHUNK)?,
+            let r = match of {
+                Of::One(s) => ctx.store.read_sync(&s, cursor.as_ref(), CHUNK)?,
+                Of::AllBut(but) => ctx.store.read_log(|s| members.contains_key(s) && !but.contains(s), cursor.as_ref(), CHUNK)?,
             };
             self.work.served += r.events.len() as u64;
             for e in &r.events {
@@ -469,12 +472,10 @@ impl Streams {
         // no Stream carries events without a cursor: with no member (no began event, so maybe no
         // position) the memory part is read again once the log moves, not at every call
         let mem_moved = self.serve.get(&conn).is_some_and(|s| s.mem_mark != mark) && (f.cursor.is_some() || end > f.pos);
-        // the shared set now, read per event: a push costs its events, not the members
-        let members = ctx.shared.members(conn);
         let mut acted = false;
         if end > f.pos || mem_moved {
             let mut page = Page::new(REPLY_BUDGET as u64, 0);
-            let read = if end > f.pos { self.read_into(ctx, conn, &mut page, members, None, f.cursor.clone(), f.pos)? } else { Read { cursor: f.cursor.clone(), pos: f.pos, more: false } };
+            let read = if end > f.pos { self.read_into(ctx, conn, &mut page, Of::AllBut(&BTreeSet::new()), f.cursor.clone(), f.pos)? } else { Read { cursor: f.cursor.clone(), pos: f.pos, more: false } };
             if mem_moved {
                 let since = self.serve.get(&conn).map_or(0, |s| s.mem_mark);
                 let moved: BTreeSet<Unit> = ctx.store.memory_since(since).into_iter().map(|(_, s)| s).collect();
@@ -545,10 +546,10 @@ impl Streams {
         if end <= pos {
             return Ok(());
         }
-        let shared = ctx.shared;
+        let members = ctx.shared.members(conn);
         let mut found = Vec::new();
         loop {
-            let r = ctx.store.read_log(shared.members(conn), cursor.as_ref(), CHUNK)?;
+            let r = ctx.store.read_log(|s| members.contains_key(s), cursor.as_ref(), CHUNK)?;
             self.work.served += r.events.len() as u64;
             for e in &r.events {
                 pos = pos.max(e.pos);

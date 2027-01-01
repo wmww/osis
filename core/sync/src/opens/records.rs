@@ -21,7 +21,7 @@ pub(super) struct Dirty {
     pub pos: bool,
     pub members: BTreeSet<Unit>,
     pub owing: BTreeSet<UnitName>,
-    pub open: BTreeSet<Unit>,
+    pub open: BTreeSet<UnitName>,
     pub shown: BTreeSet<Tid>,
     pub asks: BTreeSet<UnitName>,
 }
@@ -43,12 +43,14 @@ fn of_byte<T: Copy>(all: &[T], b: u8) -> Res<T> {
     all.get(usize::from(b)).copied().ok_or_else(corrupt)
 }
 
-/// Whom it is of, met there or not, found or not, the position told, the sides then.
+/// Whom it is of, met there or not, and, where the two found what they share, the position told and the sides then.
 fn encode_core(r: &Record) -> Vec<u8> {
     let mut w = W::new();
     let Some((own, peer, name)) = &r.of else { return Vec::new() };
-    w.raw(own.as_bytes()).raw(peer.as_bytes()).raw(name).u8(u8::from(r.found) | u8::from(r.met) << 1).u64(r.told);
-    for (peer, side) in [(0, &r.told_as.own), (2, &r.told_as.peer)] {
+    w.raw(own.as_bytes()).raw(peer.as_bytes()).raw(name).u8(u8::from(r.met));
+    let Some((at, sides)) = &r.told else { return w.take() };
+    w.u64(*at);
+    for (peer, side) in [(0, &sides.own), (2, &sides.peer)] {
         for (a, role) in side {
             w.u8(peer | u8::from(matches!(a, By::May(_)))).raw(a.actor().as_bytes()).u8(byte_of(&ROLES, role));
         }
@@ -59,8 +61,11 @@ fn encode_core(r: &Record) -> Vec<u8> {
 fn decode_core(v: &[u8], r: &mut Record) -> Res<()> {
     let mut d = R::new(v);
     r.of = Some((ActorId::from_bytes(d.array()?), ActorId::from_bytes(d.array()?), d.array()?));
-    let flags = d.u8()?;
-    (r.found, r.met, r.told) = (flags & 1 != 0, flags & 2 != 0, d.u64()?);
+    r.met = d.u8()? != 0;
+    if d.is_empty() {
+        return Ok(());
+    }
+    let at = d.u64()?;
     let (mut own, mut peer) = (Roles::new(), Roles::new());
     while !d.is_empty() {
         let (kind, a) = (d.u8()?, ActorId::from_bytes(d.array()?));
@@ -72,7 +77,7 @@ fn decode_core(v: &[u8], r: &mut Record) -> Res<()> {
         };
         side.insert(a, of_byte(&ROLES, d.u8()?)?);
     }
-    r.told_as = Arc::new(Sides { own, peer });
+    r.told = Some((at, Arc::new(Sides { own, peer })));
     Ok(())
 }
 
@@ -116,14 +121,13 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId) -> Res<Option<Record>
     r.pos = pos(t, id)?;
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
         let [class, own] = v.as_slice() else { return Err(corrupt()) };
-        r.members.insert(s, Member { class: of_byte(&CLASSES, *class)?, own: of_byte(&CLASSES, *own)? });
+        r.members.insert(s, Member { class: of_byte(&CLASSES, *class)?, own: of_byte(&CLASSES, *own)?, counts: true });
     }
     for (k, _) in t.record_wide_rows(id, OWING)? {
         r.owing.insert(name_of(&k)?);
     }
-    for (s, _, v) in t.record_tag_rows(id, OPEN)? {
-        let [own] = v.as_slice() else { return Err(corrupt()) };
-        r.open.insert(s, of_byte(&CLASSES, *own)?);
+    for (k, _) in t.record_wide_rows(id, OPEN)? {
+        r.open.insert(name_of(&k)?);
     }
     for (k, _) in t.record_wide_rows(id, ASKED)? {
         r.asks.insert(name_of(&k)?);
@@ -152,21 +156,16 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
     for s in d.members {
         unit(t, MEMBER, &s, r.members.get(&s).map(|m| vec![byte_of(&CLASSES, &m.class), byte_of(&CLASSES, &m.own)]))?;
     }
-    for s in d.open {
-        unit(t, OPEN, &s, r.open.get(&s).map(|own| vec![byte_of(&CLASSES, own)]))?;
-    }
     for x in d.shown {
         unit(t, SHOWN, &Unit::Thing(x), r.shown.get(&x).map(|m| m.to_vec()))?;
     }
-    let wide = |t: &mut Transaction<'_>, tag, n: &UnitName, v: Option<Vec<u8>>| match v {
-        Some(v) => t.record_put_wide_row(id, tag, &n.0, v),
-        None => t.record_remove_wide_row(id, tag, &n.0).map(drop),
-    };
-    for n in d.owing {
-        wide(t, OWING, &n, r.owing.contains(&n).then(Vec::new))?;
-    }
-    for n in d.asks {
-        wide(t, ASKED, &n, r.asks.contains(&n).then(Vec::new))?;
+    for (tag, moved, now) in [(OWING, d.owing, &r.owing), (OPEN, d.open, &r.open), (ASKED, d.asks, &r.asks)] {
+        for n in moved {
+            match now.contains(&n) {
+                true => t.record_put_wide_row(id, tag, &n.0, Vec::new())?,
+                false => drop(t.record_remove_wide_row(id, tag, &n.0)?),
+            }
+        }
     }
     Ok(())
 }

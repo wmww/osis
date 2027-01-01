@@ -33,21 +33,6 @@ pub(crate) use follow::{open_entry, pends};
 pub use rows::{Source, Tombstone, Usage};
 pub use sides::Sides;
 
-/// The members a log read serves.
-pub trait Members {
-    fn has(&self, s: &Unit) -> bool;
-    fn is_empty(&self) -> bool;
-}
-
-impl Members for BTreeSet<Unit> {
-    fn has(&self, s: &Unit) -> bool {
-        self.contains(s)
-    }
-    fn is_empty(&self) -> bool {
-        BTreeSet::is_empty(self)
-    }
-}
-
 use crate::types::{Cursor, Entry, Position, RecordId, Result, Unit};
 use entries::Removal;
 use memory::Memory;
@@ -884,10 +869,10 @@ impl Store {
 
     // The node log
 
-    /// Up to `max` events of `members` after `from` (from the start with none, or one that names
+    /// Up to `max` events of the units `of` names after `from` (from the start with none, or one that names
     /// no position: `whole`), in log order (spec/sync-streams.md §4 Reading). The cursor covers
     /// what was scanned. Costs the events after `from`.
-    pub fn read_log(&self, members: &impl Members, from: Option<&Cursor>, max: usize) -> Result<LogRead> {
+    pub fn read_log(&self, of: impl Fn(&Unit) -> bool, from: Option<&Cursor>, max: usize) -> Result<LogRead> {
         self.lock().read(|t, _| {
             let mut out = LogRead { events: Vec::new(), cursor: from.cloned(), whole: false, more: true };
             let mut first = true;
@@ -897,7 +882,7 @@ impl Store {
                     out.whole = r.whole;
                     first = false;
                 }
-                out.events.extend(r.events.into_iter().filter(|e| members.has(&e.event.unit())));
+                out.events.extend(r.events.into_iter().filter(|e| of(&e.event.unit())));
                 out.cursor = r.cursor;
                 out.more = r.more;
             }

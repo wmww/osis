@@ -236,7 +236,7 @@ impl Shared for Open {
 }
 
 fn member() -> Member {
-    Member { class: SourceClass::Reader, own: SourceClass::Reader }
+    Member { class: SourceClass::Reader, own: SourceClass::Reader, counts: true }
 }
 
 struct Side {
@@ -878,7 +878,7 @@ fn a_cursor_of_another_history_lists_whole() {
     other.hold(s, Holding::Read);
     let x = a.log(s, 100);
     other.log(s, 101);
-    let foreign = other.store.read_log(&std::collections::BTreeSet::from([s]), None, 10).unwrap().cursor;
+    let foreign = other.store.read_log(|u| *u == s, None, 10).unwrap().cursor;
     a.open.members.entry(C).or_default().insert(s, member());
     let r = pull_at(&mut a, 1, plain_pull(foreign, vec![], REPLY_BUDGET));
     assert!(r.whole && !r.trimmed);
@@ -3306,7 +3306,7 @@ fn a_wanter_is_served_the_grants_alone() {
     let (mut p, k) = Pair::kept();
     let (role, x) = (p.a.takes(&k, 400, None), p.a.stamped(&k, 500, true));
     p.b.hold(k, Holding::Wanted);
-    let (as_server, as_wanter) = (Member { class: SourceClass::Wanted, own: SourceClass::Store }, Member { class: SourceClass::Store, own: SourceClass::Wanted });
+    let (as_server, as_wanter) = (Member { class: SourceClass::Wanted, own: SourceClass::Store, counts: true }, Member { class: SourceClass::Store, own: SourceClass::Wanted, counts: true });
     p.a.join_as(p.now, C, k, as_server);
     p.b.join_as(p.now, C, k, as_wanter);
     p.run();
@@ -3316,7 +3316,7 @@ fn a_wanter_is_served_the_grants_alone() {
         side.leave(p.now, k);
         side.hold(k, Holding::Kept);
     }
-    let m = Member { class: SourceClass::Store, own: SourceClass::Store };
+    let m = Member { class: SourceClass::Store, own: SourceClass::Store, counts: true };
     p.a.join_as(p.now, C, k, m);
     p.b.join_as(p.now, C, k, m);
     p.run();
@@ -3330,8 +3330,8 @@ fn a_wanter_serves_nothing_of_what_it_wants() {
     let (mut p, k) = Pair::kept();
     let role = p.a.takes(&k, 400, None);
     p.a.hold(k, Holding::Wanted);
-    p.a.join_as(p.now, C, k, Member { class: SourceClass::Store, own: SourceClass::Wanted });
-    p.b.join_as(p.now, C, k, Member { class: SourceClass::Wanted, own: SourceClass::Store });
+    p.a.join_as(p.now, C, k, Member { class: SourceClass::Store, own: SourceClass::Wanted, counts: true });
+    p.b.join_as(p.now, C, k, Member { class: SourceClass::Wanted, own: SourceClass::Store, counts: true });
     let y = p.b.takes(&k, 401, None);
     p.run();
     let pushed = p.a.takes(&k, 402, None);

@@ -1821,8 +1821,8 @@ fn a_change_costs_its_own_statement_alone() {
 }
 
 // §3-§5, whatever is lost: two nodes take things up and let them go, are given roles and lose them, lose messages,
-// connections and their memory, come back from a copy of their store, drop records past the budget; met once more
-// they share what their grants and holdings then say, each naming the other's class
+// connections and their memory, come back from a copy of their store, drop records past the budget; at rest, or met once
+// more, they share what their grants and holdings then say, each naming the other's class
 #[test]
 fn whatever_was_lost_two_share_what_stands() {
     for seed in osis_base::testenv::large(0..4000) {
@@ -1902,7 +1902,8 @@ fn whatever_was_lost_two_share_what_stands() {
             }
             w.nodes.iter_mut().for_each(Node::settle);
         }
-        w.cut(0, 1);
+        // on the connection they have, or the next
+        if draw(2) == 0 { w.cut(0, 1) } else { w.run() }
         // a store restored is found so, and met again
         for d in [0, 1] {
             if w.links.is_empty() {
