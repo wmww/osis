@@ -321,7 +321,7 @@ pub(crate) fn lost(tx: &mut Tx<'_>, things: &BTreeSet<Tid>, roots: BTreeMap<Tid,
         let dedup = tx.core.dedup(&t);
         let mut seen = BTreeSet::new();
         while !todo.is_empty() {
-            todo.retain(|l| seen.insert(l.blob));
+            todo.retain(|l| seen.insert(crate::engine::large::opens(l)));
             let blobs: BTreeSet<BlobId> = todo.iter().map(|l| l.blob).collect();
             let refs = kept_refs(tx, &t, &blobs, aspects, parts)?;
             let mut next = Vec::new();

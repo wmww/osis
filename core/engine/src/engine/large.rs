@@ -346,8 +346,8 @@ pub(crate) fn link_references(tx: &mut Tx<'_>, tid: &Tid, l: &Link) -> Result<st
 }
 
 /// `link_references` of `l` read within `room` levels, `read` the links done.
-fn references_below(blobs: &mut TxBlobs<'_, '_>, dedup: &Secret32, l: &Link, room: usize, read: &mut HashMap<[u8; 32], Vec<Value>>) -> std::result::Result<Vec<Value>, BlobId> {
-    if let Some(refs) = read.get(&l.hash) {
+fn references_below(blobs: &mut TxBlobs<'_, '_>, dedup: &Secret32, l: &Link, room: usize, read: &mut HashMap<Opens, Vec<Value>>) -> std::result::Result<Vec<Value>, BlobId> {
+    if let Some(refs) = read.get(&opens(l)) {
         return Ok(refs.clone());
     }
     osis_base::costs::count("refs: large value read", 1);
@@ -369,7 +369,7 @@ fn references_below(blobs: &mut TxBlobs<'_, '_>, dedup: &Secret32, l: &Link, roo
     for x in inner.iter().filter(|_| room > 1) {
         refs.extend(references_below(blobs, dedup, x, room - 1, read)?);
     }
-    read.insert(l.hash, refs.clone());
+    read.insert(opens(l), refs.clone());
     Ok(refs)
 }
 
@@ -453,16 +453,18 @@ pub(crate) fn tree_blobs(tx: &mut Tx<'_>, dedup: &Secret32, roots: &[Link], out:
 }
 
 /// `tree_blobs`, calling `seen` once per blob added to `out` with the link it was reached by.
+///
+/// Invariant: a link that does not open a blob hides nothing of what another to the same blob does.
 fn walk_trees(tx: &mut Tx<'_>, dedup: &Secret32, roots: &[Link], out: &mut Trees, seen: &mut dyn FnMut(&Link)) -> Result<()> {
     // (link, whether it is known to be a chunk)
     let mut stack: Vec<(Link, bool)> = roots.iter().map(|l| (*l, false)).collect();
     let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
+    let mut read = BTreeSet::new();
     while let Some((l, leaf)) = stack.pop() {
-        if !out.blobs.insert(l.blob) {
-            continue;
+        if out.blobs.insert(l.blob) {
+            seen(&l);
         }
-        seen(&l);
-        if leaf {
+        if leaf || !read.insert(opens(&l)) {
             continue;
         }
         match below(&mut blobs, dedup, &opens(&l)) {
