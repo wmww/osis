@@ -8,6 +8,7 @@
 - **Reading a link without an account** (`open_link`). Meanwhile: redeem it.
 - **Typed path builders** from generated code, and a serde layer.
 - **A browser build**: the synchronous API over a store in a worker.
+- **Going through a collection too large to read**: past the read limit `get` is `TooLarge`, and `path` needs the key or the index, which nothing lists. So a tool that copies all a node holds cannot copy one. A reading of a map, set or list in pages would do, live as any read.
 - **Streaming a huge value in**: it is read into memory before the commit.
 - **A count in status of what is not held elsewhere yet**. Meanwhile: whether all of it is (`status`).
 - **Pairing without carrying texts by hand.**
