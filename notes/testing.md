@@ -39,7 +39,7 @@ They run when Tess asks, and only while nobody else builds or tests. Draw every 
 - **Seeds are 0**, and a case the seed happened to reach is constructed. Distinct numbers stay only where distinctness is the point: node identities, secrets that must differ. `tools/policy.py` (`pinned_seeds`) refuses nonzero seeds in sync's worlds.
 - **Store draws**: the store draws from the node's rng, so how much it draws moves every later ID. A test whose outcome turns on two writes at one `ts`, on ID order or on which of two connections a pair keeps must construct its case. Check with `OSIS_SYNC_SALT=1..5`.
 - **Cadences**: the compaction trigger snapshots a small value about every third body. Counts at n and 10n compare only at the same phase.
-- **Network**: default tests use in-process transports on model time and never sleep, assert on wall time or touch the network, but for two loopback tests in osis's `runtime` module. No test binds port 47380 or announces on the real LAN: a test node starts from `internals::Opening`, the `osis` binary runs with `--no-lan`.
+- **Network**: default tests use in-process transports on model time and never sleep, assert on wall time or touch the network, but for a few over loopback (osis's `runtime`, osis-sync's `driver`, the command-line tools'). No test binds port 47380 or announces on the real LAN: a test node starts from `internals::Opening`, the `osis` binary runs with `--no-lan`.
 
 ## Test design
 Why tests are shaped so: notes/principles.md, Testing. When writing one:
