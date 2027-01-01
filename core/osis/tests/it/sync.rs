@@ -347,6 +347,29 @@ fn an_ended_links_joiner_stays_until_revoked() {
     assert!(!joined(&a), "revoked");
 }
 
+// spec/links.md §3 (Revoking a joiner): whoever joined by a link that works still is put out with it, whatever role an admin
+// gave it since: else it comes back by the text it kept.
+#[test]
+fn a_joiner_given_another_role_since_is_revoked_with_its_link() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 48, &c);
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
+    let b = on(&net, 49, &c);
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    let link = |r| a.make_link(t, r, a.node_root(), LinkOpts::default()).unwrap();
+    let (joined, other) = (link(Role::Write), link(Role::Read));
+    assert_eq!(drive(&net, b.redeem(&joined, b.node_root())).unwrap(), t);
+    net.run();
+    a.set_role(t, b.actor(), crate::common::full(Role::Read), Default::default()).unwrap();
+    net.expect(|_, k| k.kind == osis::internals::core_types::NotificationKind::LostAccess);
+    a.set_role(t, b.actor(), None, Default::default()).unwrap();
+    let left: Vec<_> = a.links().unwrap().iter().filter(|l| l.target() == t).map(|l| l.actor()).collect();
+    assert_eq!(left, [other.actor()], "one it never joined by goes on");
+    net.run();
+    assert!(!a.grants(t).unwrap().contains_key(&b.actor()));
+}
+
 // spec/links.md §2 Redeem: a share link's redeem returns once its join is written: at no message
 // before, and at once then, with the link's role.
 #[test]

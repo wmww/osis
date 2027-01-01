@@ -457,11 +457,15 @@ fn revoke(e: &mut osis_engine::Engine, thing: Tid, actor: ActorId, own: bool, re
     if !has && !e.may_have(&thing, &actor, Role::Sync) {
         return Ok(());
     }
-    marked(e, o.leave_adminless, |e| match joined_by(e, thing, actor) {
-        // whoever joined by a link that works still may join by it again, so that ends with it
-        Ok(Some(l)) => e.revoke_joiner(&l, actor, o.keep_copy),
-        Ok(None) => e.lower(&thing, &flows::Lowering { actor, new: None, retain: o.keep_copy }),
-        Err(x) => Err(x),
+    // whoever joined by a link that works still may join by it again, so that ends with it
+    let mut links = joined_by(e, thing, actor)?;
+    let last = links.pop();
+    for l in links {
+        e.end_link(&l)?;
+    }
+    marked(e, o.leave_adminless, |e| match last {
+        Some(l) => e.revoke_joiner(&l, actor, o.keep_copy),
+        None => e.lower(&thing, &flows::Lowering { actor, new: None, retain: o.keep_copy }),
     })?;
     Ok(())
 }
@@ -473,16 +477,17 @@ fn gives_no_more(e: &osis_engine::Engine, l: &osis_blob::ShareLink, joiner: Acto
     role(&joiner) >= Some(Role::Read) && role(&joiner) >= role(&link_actor(l))
 }
 
-/// The link that works still and that `actor` had its grant on `t` by, where this node has its seed.
-fn joined_by(e: &mut osis_engine::Engine, t: Tid, actor: ActorId) -> osis_engine::Result<Option<ActorId>> {
-    let gave = e.core.perm().on(&t).last_giving(&actor, &t, None).map(|x| x.0.0);
-    let Some(by) = gave.and_then(|c| e.header(&c)).map(|h| h.author()) else { return Ok(None) };
-    for l in e.held_links()?.iter().filter(|h| h.target == t && h.l != actor).map(|h| h.l).collect::<Vec<_>>() {
-        if e.link_adders(&l)?.is_some_and(|(_, adders)| adders.contains(&by)) {
-            return Ok(Some(l));
+/// The links that work still and that `actor` ever had a grant on `t` by, where this node has their seed: whatever it was
+/// granted since, it may have kept their text.
+fn joined_by(e: &mut osis_engine::Engine, t: Tid, actor: ActorId) -> osis_engine::Result<Vec<ActorId>> {
+    let by: BTreeSet<ActorId> = e.core.ix.held.grants_on(&t).filter(|g| g.ops.iter().any(|(_, o)| o.actor == actor && o.value.is_some())).map(|g| g.author).collect();
+    let mut out = Vec::new();
+    for l in e.held_links()?.iter().filter(|h| h.target == t && h.l != actor).map(|h| h.l).collect::<BTreeSet<_>>() {
+        if e.link_adders(&l)?.is_some_and(|(_, adders)| !adders.is_disjoint(&by)) {
+            out.push(l);
         }
     }
-    Ok(None)
+    Ok(out)
 }
 
 /// Starts redeeming `link` for `held_from` on a redeem's first check: an error when the node can never
