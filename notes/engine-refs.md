@@ -16,6 +16,7 @@
 **A state** has no record of what it gave: it is the record. It counts every strong and weak a read of it shows, at any depth, core aspects included. Hidden and invalid writes hold nothing.
 - A join notes the difference at what it can reach (notes/crdt.md, Values as read), in the transaction that changes the state. Of a state held in part, what is read joined with that is loaded first: a key's other records, and whether a key naming a reference reads at all (`pages::ensure_read_with`); a reset done a page at a time counts what several pages read together once (`pages::join_reset`).
 - A state written whole is compared whole with its rows.
+- A count that falls below zero is a fault, so the commit received is set aside: wrong rows can show as a commit missing from history, far from their cause.
 - The compaction trigger takes what a join unlinked from the same difference.
 
 **Bodies**: whether a body counts is a verdict over its commit, judged without reading the body, as an open judges every commit. So every counted body has a row, also one that references nothing. What a body gave is taken off by its row, never by reading it again: it may be gone, or held as its leftover. No writer path counts a fire.

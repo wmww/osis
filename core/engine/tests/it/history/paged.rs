@@ -532,6 +532,27 @@ fn a_key_stands_by_the_record_left_of_two() {
     hides(1, [story(case)].into_iter());
 }
 
+// spec/crdt.md §5.6, spec/data-model.md §8: a map replaced by who has not heard of a write beneath one of its keys: what was
+// written there stays and reads as nothing, so it refers to nothing.
+#[test]
+fn what_was_written_beneath_a_key_replaced_refers_to_nothing() {
+    let (x, k) = (Value::Strong(NOBODY), s("k"));
+    let w = |who: Who, path: &[Value], op| {
+        let mut w = who.write(ON[0], None, path.iter().cloned().map(PathSeg::Key).collect(), op);
+        w.says_each(|p| p.to = Some("x".into()));
+        w
+    };
+    let few = Value::Map(["a", "b"].map(|x| (s(x), Value::Int(0))).into());
+    let story = vec![
+        w(B, &[], Op::Set(Value::Map([(k.clone(), few)].into()))),
+        apart(A),
+        w(A, &[], Op::Replace(Value::Map([(s("j"), Value::Int(0))].into()))),
+        w(C, &[k, s("c")], Op::Put(x)),
+        meet(),
+    ];
+    hides(0, [story].into_iter());
+}
+
 // spec/data-model.md §8, spec/crdt.md §8: whatever is written, by whom and where, a node reads, references, holds, lists and can undo
 // the same with its states in pages as small as they go as with none.
 macro_rules! any_history {

@@ -113,11 +113,13 @@ impl Fragment {
         out
     }
 
-    /// Whether a read of this state shows what lies at `path`, were it there: each enum on the way is of its case (§5.2).
+    /// Whether a read of this state shows what lies at `path`, were it there: each enum on the way is of its case (§5.4), and the
+    /// creation of each map entry is held (§5.6).
     pub fn shows(&self, path: &[Step]) -> bool {
         let Some((s, rest)) = path.split_first() else { return true };
         let shown = match (s, self) {
             (Step::Case(c), Fragment::Enum(x)) => x.case.as_ref().is_some_and(|w| w.case == *c),
+            (Step::Entry(id), Fragment::Map(m)) => m.entries.get(id).is_some_and(|e| e.created.is_some()),
             _ => true,
         };
         shown && self.step(s).is_none_or(|f| f.shows(rest))
