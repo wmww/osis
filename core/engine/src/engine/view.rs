@@ -260,7 +260,7 @@ impl View {
 
     /// The reference index's rows of `source`'s values (`Engine::references_from`).
     pub fn references_from(&self, source: &Tid) -> Result<Vec<super::refs::Reference>> {
-        self.read(|j| super::refs::from(j.rows(), source))
+        self.read(|j| super::refs::from(j.rows(), super::refs::Side::Now, source))
     }
 
     /// The large value `link` of `tid` names, read up to `max_len` bytes and `room` levels

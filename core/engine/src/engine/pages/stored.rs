@@ -4,27 +4,21 @@ use super::*;
 
 /// A paged state's pages as stored, served a page at a time to `osis_crdt::page_view` (the
 /// snapshot encoder and sweep, `osis_crdt::each_piece`). Holds the row keys of each collection
-/// it read, never a page past the call that read it. Each page served is charged against what
-/// its bound leaves (`charge`): a page asked for by index starts a piece, one by dot (a key's
-/// records elsewhere, an outer collection's record) is charged to the piece under way. A store
+/// it read, never a page past the call that read it. A store
 /// error is kept for `take_err` (the reader sees a page error).
 pub struct StoredPages<'t, 's> {
     txn: &'t mut Transaction<'s>,
-    tid: Tid,
-    ak: Ak,
     t: Table,
     idx: &'t StatePages,
     rows: BTreeMap<Vec<Step>, Vec<Vec<u8>>>,
-    bound: Bound,
-    piece: Bound,
     err: Option<Error>,
 }
 
 impl<'t, 's> StoredPages<'t, 's> {
-    /// The pages of `(tid, ak)`, each piece read within `bound`.
-    pub fn new(txn: &'t mut Transaction<'s>, tid: &Tid, ak: &Ak, idx: &'t StatePages, bound: Bound) -> Result<StoredPages<'t, 's>> {
+    /// The pages of `(tid, ak)`.
+    pub fn new(txn: &'t mut Transaction<'s>, tid: &Tid, ak: &Ak, idx: &'t StatePages) -> Result<StoredPages<'t, 's>> {
         let t = table(txn, tid, ak)?;
-        Ok(StoredPages { txn, tid: *tid, ak: ak.clone(), t, idx, rows: BTreeMap::new(), bound, piece: bound, err: None })
+        Ok(StoredPages { txn, t, idx, rows: BTreeMap::new(), err: None })
     }
 
     /// The store error a failed call kept.
@@ -46,19 +40,18 @@ impl<'t, 's> StoredPages<'t, 's> {
         self.rows.get(p).ok_or(Error::Corrupt("state page set"))
     }
 
-    /// A stored page row, charged to the piece.
-    fn read(&mut self, row: &[u8]) -> Result<osis_crdt::StoredPage> {
+    /// A stored page row.
+    fn read(&self, row: &[u8]) -> Result<osis_crdt::StoredPage> {
         // counted: scale tests read the pages a reader reads
         let _s = osis_base::costs::span("state page read");
-        let ((lo, hi), frag) = charge_row(&mut self.piece, row)?;
+        let ((lo, hi), frag) = parse_page_row(row)?;
         Ok(osis_crdt::StoredPage { lo, hi, frag })
     }
 
-    /// Page `i` of the collection at `p` as stored, with its range: a new piece.
+    /// Page `i` of the collection at `p` as stored, with its range.
     fn row(&mut self, p: &[Step], i: usize) -> Result<osis_crdt::StoredPage> {
         let key = self.rows(p)?.get(i).cloned().ok_or(Error::Corrupt("state page"))?;
         let row = self.txn.table_get(self.t, &key)?.ok_or(Error::Corrupt("state page"))?;
-        self.piece = self.bound;
         self.read(&row)
     }
 
@@ -92,13 +85,6 @@ impl osis_crdt::PageWalk for StoredPages<'_, '_> {
     }
     fn page_of(&mut self, path: &[Step], d: &Dot) -> std::result::Result<osis_crdt::StoredPage, osis_crdt::Error> {
         let r = self.row_of(path, d);
-        self.keep(r)
-    }
-    fn dots_of(&mut self, path: &[Step], k: &Value) -> std::result::Result<Vec<Dot>, osis_crdt::Error> {
-        let r = match self.idx.sets.get(path) {
-            Some(set) => key_dots(self.txn, &self.tid, &self.ak, set, k),
-            None => Err(Error::Corrupt("state page set")),
-        };
         self.keep(r)
     }
 }

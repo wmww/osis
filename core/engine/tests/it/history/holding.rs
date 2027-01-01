@@ -35,6 +35,12 @@ fn history_holds_what_it_references_where_the_setting_says_so() {
     holds(gone(keep(), vec![A.snapshots()]), true);
     holds(gone(keep(), vec![A.purges("link")]), false);
     holds(gone(keep(), vec![A.keeps(u64::MAX)]), false);
+    // a snapshot's copy of it goes with it
+    holds(vec![under(keep(), C.links("k", "note").named("link")), vec![A.snapshots(), A.purges("link")]], false);
+    // in a large value, whose chunks may come after it was replaced
+    holds(vec![under(keep(), C.links_in_a_large_value("k", "note")), vec![A.unlinks("k")]], true);
+    // one written past its writer's role is no history
+    holds(vec![under(keep(), A.lowers(C, Role::Read)), vec![C.links("k", "note").anyway()]], false);
 }
 
 // A fire is history once fired.
@@ -45,6 +51,25 @@ fn a_fire_holds_its_target_as_history_does() {
     holds(called(A.keeps(u64::MAX).holding_targets(), vec![]), true);
     holds(called(A.keeps(DAY).holding_targets(), vec![wait(2 * DAY)]), false);
     holds(called(A.keeps(DAY).holding_targets(), vec![A.purges("call")]), false);
+}
+
+// Backlinks are of what is held: a fire's while it is, and of none of a thing gone.
+#[test]
+fn a_fire_is_a_backlink_while_it_is_held() {
+    let shown = |end: Vec<Step>, want: &[&str]| {
+        let h = play(&[vec![A.mints("note"), A.keeps(u64::MAX), C.calls("note").named("call")], end].concat());
+        check(&h, |n| assert_eq!(n.backlinks("note"), want));
+    };
+    let [held, call] = ["holds.0", SIGNAL].map(|a| format!("{THING} {a} Strong x1"));
+    shown(vec![], &[&held, &call]);
+    shown(vec![A.purges("call")], &[&held]);
+    shown(vec![A.revokes(C)], &[&held, &call]);
+    shown(vec![A.destroys(THING)], &[]);
+    // forgotten whole, with the thing it was on
+    shown(vec![A.mints("shelf"), A.keeps(u64::MAX).on("shelf"), A.calls("note").on("shelf"), A.lets_go_of("shelf")], &[&held, &call]);
+    shown(vec![A.purges("call"), A.lowers(C, Role::Read), C.calls("note").anyway()], &[&held]);
+    // (at its writer's own node, which keeps it)
+    shown(vec![A.purges("call"), A.grants(B, Role::Admin), apart(A), A.calls("note"), B.lowers(A, Role::Read), meet()], &[&held]);
 }
 
 // What counts: a strong at any depth of what a read returns, a large value's once its chunks are there.

@@ -117,11 +117,11 @@ impl Trigger {
         self.due.insert(k);
     }
 
-    /// A join on `(tid, ak)` turned the large values its reach linked from `before` to `after`
-    /// (`roots`): what `(tid, ak)` may hold grows by the bytes of the trees it unlinked that the
-    /// new ones do not link (an edit's replaced chunks, a large value set to a small one's whole
-    /// tree), which a drop of the bodies linking them frees (`unlinked_len`).
-    pub(crate) fn unlinked(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, before: &BTreeMap<BlobId, Link>, after: &BTreeMap<BlobId, Link>) -> Result<()> {
+    /// A join on `(tid, ak)` moved the large values its state holds by `moved`: what `(tid, ak)` may hold grows by the
+    /// bytes of the trees it unlinked that the new ones do not link (an edit's replaced chunks, a large value set to a
+    /// small one's whole tree), which a drop of the bodies linking them frees (`unlinked_len`).
+    pub(crate) fn unlinked(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, moved: &crate::engine::refs::Delta) -> Result<()> {
+        let [before, after] = moved.links();
         let gone: Vec<Link> = before.values().filter(|l| !after.contains_key(&l.blob)).copied().collect();
         if gone.is_empty() || !compacted(ak) {
             return Ok(());
@@ -158,16 +158,6 @@ impl Trigger {
             self.due.insert(k);
         }
     }
-}
-
-/// The large values state `st` links at delta `d`'s reach, by root (`Trigger::unlinked`); none
-/// where `ak` is never compacted.
-pub(crate) fn roots(ak: &Ak, st: &osis_crdt::Fragment, d: &osis_crdt::Fragment) -> BTreeMap<BlobId, Link> {
-    let mut v = Vec::new();
-    if compacted(ak) {
-        st.reach(d).values(&mut |x| crate::engine::large::links_in(x, &mut v));
-    }
-    v.into_iter().map(|l| (l.blob, l)).collect()
 }
 
 /// One node of a tree as `unlinked_len` walks it: its link, its level (0 a chunk, or a node not

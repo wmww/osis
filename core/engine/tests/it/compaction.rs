@@ -66,22 +66,26 @@ fn compact(p: &mut Peer) -> usize {
 // §1 trigger: what a replace of a map in pages leaves behind of large values counts as what an edit of one does.
 #[test]
 fn large_values_replaced_in_pages_pile_up_no_further() {
-    let held = [1, 300].map(|n| {
+    let held = [(1, true), (300, true), (300, false)].map(|(n, whole)| {
         let (mut nodes, t) = two(Role::Read);
         let p = &mut nodes[0];
         let most = (0..30u8).map(|i| {
             p.clock.advance(1_000);
             let small = (0..n).map(|k| (s(&format!("k{k:03}")), s("a value")));
-            let v = Value::Map(small.chain([(s("large"), Value::Bytes(vec![i; 300_000]))]).collect());
+            let large = Value::Bytes(vec![i; 300_000]);
+            let op = match whole || i == 0 {
+                true => osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Replace(Value::Map(small.chain([(s("large"), large)]).collect())) },
+                false => osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s("large"))], op: osis_crdt::Op::Set(large) },
+            };
             let mut m = Mutation::new();
-            m.op(t, &BIG, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Replace(v) }).unwrap();
+            m.op(t, &BIG, op).unwrap();
             p.commit(m).unwrap();
             compact(p);
             p.engine.held_bodies(&t, &BIG.name())
         });
         most.max().unwrap()
     });
-    assert_eq!(held[0], held[1], "in a row, and in pages");
+    assert_eq!(held, [held[0]; 3], "in a row, in pages, and replaced alone there");
 }
 
 // §1 trigger: what a writer holds of an aspect stays within a few times what it reads, at a few snapshots; a reader

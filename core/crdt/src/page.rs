@@ -116,9 +116,6 @@ impl PageWalk for Unpaged {
     fn page_of(&mut self, _: &[Step], _: &crate::Dot) -> Result<StoredPage, Error> {
         Err(Error::Mismatch("a whole state has no pages"))
     }
-    fn dots_of(&mut self, _: &[Step], _: &osis_base::Value) -> Result<Vec<crate::Dot>, Error> {
-        Err(Error::Mismatch("a whole state has no pages"))
-    }
 }
 
 impl PageSource for Unpaged {
@@ -159,9 +156,6 @@ pub trait PageWalk {
     /// The page of the collection at `path` holding element `d` (the last whose first element is
     /// at or below it), as `page` serves it.
     fn page_of(&mut self, path: &[Step], d: &crate::Dot) -> Result<StoredPage, Error>;
-    /// The elements of the map or set at `path` found by key or value `k`
-    /// (`Fragment::index_values`): a superset, in any order.
-    fn dots_of(&mut self, path: &[Step], k: &osis_base::Value) -> Result<Vec<crate::Dot>, Error>;
 }
 
 /// A page of a collection as stored: its elements from dot `lo` (`None`: the first page) to

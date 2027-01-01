@@ -32,9 +32,9 @@ pub struct State {
     pub(crate) keys: crate::keys::read::Views,
     /// What retention derives from the held set.
     pub(crate) retained: crate::retention::Derived,
-    /// `refs::kept::holds_history` per thing (`memo::Cutoff`): a commit's kept references verdict
+    /// Whether each thing's history holds its targets (`refs::bodies`): a commit's verdict there
     /// reads its row, so a setting change leaving it as it was moves none of them.
-    pub(crate) kept_on: memo::Cutoff<Tid, bool>,
+    pub(crate) history_holds: memo::Cutoff<Tid, bool>,
     /// The links and locators this node redeems. In memory only: sync holds them durably.
     pub(crate) followed: crate::flows::followed::Followed,
     /// The trees of each thing's sources, counted as their roots moved (`tree_refs`), read by
@@ -55,7 +55,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, perm, time, keys, link_actors, retained, kept_on, followed, reach, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, perm, time, keys, link_actors, retained, history_holds, followed, reach, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -65,7 +65,7 @@ impl State {
             keys: keys.share(),
             link_actors: link_actors.clone(),
             retained: retained.share(),
-            kept_on: kept_on.share(),
+            history_holds: history_holds.share(),
             followed: followed.clone(),
             reach: reach.clone(),
             kept_at_readers: kept_at_readers.clone(),
@@ -77,7 +77,7 @@ impl State {
     /// Every cutoff's keys due now, for a view published now (`memo::Cutoff::freeze`).
     pub(crate) fn freeze(&self, due: &mut memo::Due) {
         self.keys.freeze(due);
-        self.kept_on.freeze(due);
+        self.history_holds.freeze(due);
     }
 }
 

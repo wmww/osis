@@ -56,7 +56,7 @@ impl Fragment {
         }
     }
 
-    /// What a paged map or set's index finds element `d` by (`PageWalk::dots_of`): the keys of a
+    /// What a paged map or set's index finds element `d` by: the keys of a
     /// map's records of `d` holding content (a tombstone's key finds nothing live), the value of a
     /// set element. Empty for a key-erased element
     /// and other encodings.
@@ -109,15 +109,6 @@ impl Fragment {
             (st, d, paged) = (st.and_then(|f| f.step(s)), d.and_then(|f| f.step(s)), paged.and_then(|p| p.next.get(s)));
         }
         out
-    }
-
-    /// Whether the collections at `paged` of this skeleton each read as their elements and the skeleton say: none lies in a
-    /// record whose key another holds too.
-    pub(crate) fn reads_apart(&self, paged: &Paths) -> bool {
-        paged.next.iter().all(|(s, rest)| {
-            let alone = if let Step::Entry(at) = s { !joined_with_another(at, &read_as_one(Some(self), at), Some(paged)) } else { true };
-            alone && self.step(s).unwrap_or(&Fragment::default()).reads_apart(rest)
-        })
     }
 
     /// Whether a read of this state shows what lies at `path`, were it there: each enum on the way is of its case (§5.2).
@@ -406,18 +397,6 @@ impl Fragment {
             Fragment::Map(m) => m.of_dot(d).filter(|(_, e)| e.frag.is_some()).filter_map(|(id, _)| id.key()).collect(),
             _ => Vec::new(),
         }
-    }
-
-    /// What a read of key or value `k` joins of root element `d`, alone in the collection: a
-    /// map's records of `d` keyed `k` and the key-erased one (§5.6), a set's element `d` (§5.5);
-    /// `None` for other encodings or where it holds none.
-    pub fn key_records(&self, d: &Dot, k: &Value) -> Option<Fragment> {
-        let f = match self {
-            Fragment::Map(m) => Fragment::Map(Map::new(Meta::default(), m.of_dot(d).filter(|(id, _)| id.key().is_none_or(|x| x == k)).map(|(id, e)| (id.clone(), e.clone())).collect())),
-            Fragment::Set(s) => Fragment::Set(Set::new(Meta::default(), s.elems.get(d).map(|e| (d.clone(), e.clone())).into_iter().collect())),
-            _ => return None,
-        };
-        (f.elem_count() != Some(0)).then_some(f)
     }
 
     /// The values whose records the records of dot `d` here are read with (`PagedTouch::values`):

@@ -256,9 +256,8 @@ pub struct Indexes {
     pub retention: Sole<crate::apply::validity::Setting, JNested<Tid, Point, Arc<osis_schema::core_types::RetentionSetting>>>,
     /// Retained copies, each by the actors it hangs on (`keys::lost`).
     pub kept: Facts<crate::keys::lost::Retained>,
-    /// Per commit, the parts with a kept references row (`refs::kept`, its `PARTS` rows): source,
-    /// AK, part index. Loaded from the rows.
-    pub kept_parts: Sole<refs::kept::Keeping, JSetMap<CommitId, (Tid, Ak, usize)>>,
+    /// What each held body counted in the reference index holds (`refs::bodies`).
+    pub ref_bodies: Facts<refs::bodies::Bodies>,
     /// The aspects waiting for a snapshot this node may not write yet.
     pub cover_waiting: crate::retention::replace::Waiting,
     /// Aspects this node owes a re-snapshot, with the bodies it must cover (`retention::resnapshots`): the re-snapshot table's subjects.
@@ -723,7 +722,7 @@ impl Core {
                 link_actors: Default::default(),
                 retained: Default::default(),
                 keys: Default::default(),
-                kept_on: memo::Cutoff::new("history holds targets"),
+                history_holds: memo::Cutoff::new("history holds targets"),
                 id,
                 perm: held::Perms::default(),
                 ix: Indexes::default(),
@@ -1105,7 +1104,7 @@ impl Engine {
         let reads = osis_store::Reads::start();
         let r = {
             let txn = self.store.transaction(&mut self.store_rng)?;
-            let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
+            let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, held_pages: Default::default() };
             sound(&reads, crate::apply::load(&mut tx, rebuild))
         };
         if r.is_ok() {

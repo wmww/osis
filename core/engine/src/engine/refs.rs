@@ -1,28 +1,27 @@
-//! The reference index (notes/engine-refs.md): per (target, source thing, AK, kind) how many
-//! times the source's held state on that aspect holds a reference of that kind to the target
-//! (spec/data-model.md §8 Backlinks). Local and rebuildable (`write_all`), in two store
-//! index tables, kept in the transaction that changes a state: a join counts the references at its
-//! reach before and after (`Delta::reach`), a whole write (a rebuild: validity, expiry, purge,
-//! destruction) the whole state against the stored rows (`resync`), a dropped aspect clears them.
-//! An ephemeral aspect's rows are memory rows, as its state is.
+//! The reference index (notes/engine-refs.md): per side, source thing, AK, target and kind, how many
+//! times what is held holds such a reference (spec/data-model.md §8). Local and rebuildable (`write_all`).
+//!
+//! Two things write it, each what it alone knows: a change of a state (`Side::Now`: `note` what a join moves at its reach,
+//! `Delta::reach`; `resync` with a state written whole), and a held body coming to count or ceasing to (`bodies`).
 
-pub(crate) mod kept;
+pub(crate) mod bodies;
 
 use super::{Tx, records, scan_table};
 use crate::error::{Error, Result};
-use osis_base::{Ak, BlobId, CommitId, Link, RefKind, Tid, Value};
+use osis_base::{Ak, BlobId, Link, RefKind, Tid, Value};
 use osis_crdt::Fragment;
 use osis_store::Shred;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Rows by target: target ‖ AK ‖ 0 ‖ source ‖ kind, empty: one aspect's rows naming a target
+/// Rows by target: side ‖ target ‖ AK ‖ 0 ‖ source ‖ kind, empty: one aspect's rows naming a target
 /// are one range.
 pub(crate) const TO: &[u8] = b"node/refs to";
-/// Rows by source: source ‖ AK length (u16) ‖ AK ‖ target ‖ kind, the count (u64).
+/// Rows by source: side ‖ source ‖ AK length (u16) ‖ AK ‖ target ‖ kind, the count (u64).
 pub(crate) const FROM: &[u8] = b"node/refs from";
-/// The large values `(source, AK)` reads (spec/data-model.md §6), by the tree each link reads (`tree_of`): source ‖ AK
+/// The large values `(source, AK)` holds (spec/data-model.md §6), by the tree each link reads (`tree_of`): source ‖ AK
 /// length ‖ AK ‖ that, a `LinkRow`. A large value's references count from its row, read once
-/// when it is first read there (or when the blob it waited for came), never again.
+/// when it is first held there (or when the blob it waited for came), never again. Those of `Side::Now` are the roots of
+/// the state's trees (`tree_refs`).
 pub(crate) const LINKS: &[u8] = b"node/refs links";
 /// Large values whose references wait for a blob not held: blob ‖ source ‖ AK length ‖ AK ‖
 /// tree, empty. Read again when the blob is stored (`fetched`).
@@ -36,63 +35,31 @@ pub(super) fn tree_of(l: &Link) -> [u8; 32] {
     osis_base::hash::hash(&[l.blob.0, l.hash, l.key].concat())
 }
 
-/// Whether a `kind` row on `ak` holds its target as a strong in a current value does
-/// (spec/data-model.md §8 What counts): a signal has no current value, so a held fire's strongs
-/// hold only as held history (`kept`).
-pub(crate) fn holds_target(kind: RefKind, ak: &Ak) -> bool {
-    kind == RefKind::Strong && !ak.signal()
+/// What holds a reference. Each side is counted alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Side {
+    /// A current value, or a held fire: what backlinks show.
+    Now,
+    /// A held body, of a thing whose history holds its targets.
+    History,
 }
 
-/// Whether `ak` is indexed: every aspect with a state, and every durable signal by its held
-/// valid fires (an ephemeral signal's fires are held by none).
-pub fn indexed(ak: &Ak) -> bool {
-    !(ak.signal() && ak.ephemeral())
-}
+impl Side {
+    const ALL: [Side; 2] = [Side::Now, Side::History];
 
-/// What each held valid fire of signal `(tid, ak)` holds: each fire read (a rebuild's cost, as a
-/// state aspect's rebuild reads its held bodies).
-fn fires(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Vec<(CommitId, Delta)>> {
-    let mut out = Vec::new();
-    let held: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).collect();
-    for c in held {
-        let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak).filter(|ai| m.holds(*ai) && m.valid_at(*ai))) else { continue };
-        let mut d = Delta::default();
-        crate::apply::each_held_piece(tx, &c, ai, &mut |_, f| {
-            d.add_fired(&f, 1);
-            Ok(())
-        })?;
-        out.push((c, d));
-    }
-    Ok(out)
-}
-
-/// Sets the rows of signal `(tid, ak)` to what its held valid fires hold (`apply::rebuild`: a
-/// fire dropped, forgotten or judged again).
-pub(crate) fn resync_fires(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
-    if !indexed(ak) {
-        return Ok(());
-    }
-    let mut per = fires(tx, tid, ak)?;
-    let mut want: BTreeMap<[u8; 32], (Link, i64)> = BTreeMap::new();
-    for (_, f) in &per {
-        for (h, (l, n)) in &f.1 {
-            let e = want.entry(*h).or_insert((*l, 0));
-            e.1 += n;
+    /// This side's of a pair, in the order of `ALL`.
+    fn of<T>(self, [now, history]: &mut [T; 2]) -> &mut T {
+        match self {
+            Side::Now => now,
+            Side::History => history,
         }
     }
-    let held = set_links(tx, tid, ak, &want)?;
-    for (_, f) in &mut per {
-        f.count_links(&held);
+
+    /// Whether a `kind` row of this side on `ak` holds its target (spec/data-model.md §8 What counts): a fire does only as
+    /// history.
+    fn holds(self, kind: RefKind, ak: &Ak) -> bool {
+        kind == RefKind::Strong && (self == Side::History || !ak.signal())
     }
-    let old = stored(tx, tid, ak)?;
-    let mut d = Delta::default();
-    for (_, f) in &per {
-        for (k, n) in &f.0 {
-            *d.0.entry(*k).or_default() += n;
-        }
-    }
-    d.sub(&old);
-    note_rows(tx, tid, ak, d)
 }
 
 /// One row: `source` holds a `kind` reference to `target` `count` times in its values on `ak`.
@@ -105,48 +72,30 @@ pub struct Reference {
     pub count: u64,
 }
 
-/// Count changes by target and kind, and of each large value read (by `tree_of`, with its link), whose references `note` counts from its row (`move_link`).
-#[derive(Default, Debug, PartialEq, Eq)]
+/// Count changes by target and kind, and of each large value (by `tree_of`, with its link), whose references `note` counts
+/// from its row.
+#[derive(Default, Debug)]
 pub(crate) struct Delta(BTreeMap<(Tid, RefKind), i64>, BTreeMap<[u8; 32], (Link, i64)>);
 
 impl Delta {
     /// Adds `sign` for every reference and large value in the values `f` reads as
     /// (`Fragment::each_read_value`).
     pub(crate) fn add(&mut self, f: &Fragment, sign: i64) {
-        f.each_read_value(&mut |v| self.value(v, sign));
-    }
-    /// Adds `sign` for every reference and large value in piece `f` of a fire: one whole value, so it reads as written, and a piece alone
-    /// does not say all that a read asks (an enum's case).
-    pub(crate) fn add_fired(&mut self, f: &Fragment, sign: i64) {
-        f.each_value(&mut |v| self.value(v, sign));
-    }
-    fn value(&mut self, v: &Value, sign: i64) {
-        drop(osis_base::costs::span("refs: value read"));
-        v.each_reference_or_link(&mut |r| match r {
-            Value::Link(l) => self.1.entry(tree_of(l)).or_insert((**l, 0)).1 += sign,
-            r => self.count(r, sign),
+        f.each_read_value(&mut |v| {
+            drop(osis_base::costs::span("refs: value read"));
+            v.each_reference_or_link(&mut |r| self.count(r, sign));
         });
     }
     /// The large values it takes off and those it adds, by root.
     pub(crate) fn links(&self) -> [BTreeMap<BlobId, Link>; 2] {
         [-1, 1].map(|sign| self.1.values().filter(|(_, n)| n.signum() == sign).map(|(l, _)| (l.blob, *l)).collect())
     }
-    /// Adds `n` for reference `r`.
+    /// Adds `n` for reference or link `r`.
     fn count(&mut self, r: &Value, n: i64) {
-        if let Some((k, t)) = RefKind::of(r) {
+        if let Value::Link(l) = r {
+            self.1.entry(tree_of(l)).or_insert((**l, 0)).1 += n;
+        } else if let Some((k, t)) = RefKind::of(r) {
             *self.0.entry((t, k)).or_default() += n;
-        }
-    }
-    /// Adds `n` for each of `refs`.
-    fn count_all(&mut self, refs: &[Value], n: i64) {
-        for r in refs {
-            self.count(r, n);
-        }
-    }
-    /// Counts each large value's references, `held` by tree, as many times as it is read.
-    fn count_links(&mut self, held: &BTreeMap<[u8; 32], Vec<Value>>) {
-        for (h, (_, n)) in std::mem::take(&mut self.1) {
-            self.count_all(held.get(&h).map(Vec::as_slice).unwrap_or_default(), n);
         }
     }
     /// The references at the reach of `delta` in `st` (`Fragment::reach`: all a join of it can
@@ -162,18 +111,16 @@ impl Delta {
     pub(crate) fn after(&mut self, st: &Fragment, delta: &Fragment, at: &Fragment) {
         self.add(&st.reach_after(delta, at), 1);
     }
-    /// What a whole `f` holds.
-    pub(crate) fn of(f: Option<&Fragment>) -> Delta {
-        let mut d = Delta::default();
-        if let Some(f) = f {
-            d.add(f, 1);
+    fn sub(&mut self, o: Delta) {
+        for (t, n) in o.0 {
+            *self.0.entry(t).or_default() -= n;
         }
-        d
+        for (h, (l, n)) in o.1 {
+            self.1.entry(h).or_insert((l, 0)).1 -= n;
+        }
     }
-    fn sub(&mut self, o: &BTreeMap<(Tid, RefKind), u64>) {
-        for (t, n) in o {
-            *self.0.entry(*t).or_default() -= *n as i64;
-        }
+    fn is_zero(&self) -> bool {
+        self.0.values().all(|n| *n == 0) && self.1.values().all(|x| x.1 == 0)
     }
 }
 
@@ -187,21 +134,22 @@ pub(crate) fn references(v: &Value, f: &mut dyn FnMut(RefKind, Tid, &Value)) {
     });
 }
 
-fn from_prefix(source: &Tid, ak: &Ak) -> Vec<u8> {
-    records::aspect_key(&[], source, ak)
+fn from_prefix(side: Side, source: &Tid, ak: &Ak) -> Vec<u8> {
+    records::aspect_key(&[side as u8], source, ak)
 }
 
-fn to_key(target: &Tid, source: &Tid, ak: &Ak, kind: RefKind) -> Vec<u8> {
-    [to_prefix(target, Some(ak)).as_slice(), source.as_bytes(), &[kind.id()]].concat()
+fn to_key(side: Side, target: &Tid, source: &Tid, ak: &Ak, kind: RefKind) -> Vec<u8> {
+    [to_prefix(side, target, Some(ak)).as_slice(), source.as_bytes(), &[kind.id()]].concat()
 }
 
-/// The `TO` keys of `target`'s rows, on `ak` alone where given: target ‖ AK ‖ 0 (no AK holds a
+/// The `TO` keys of `target`'s rows, on `ak` alone where given: side ‖ target ‖ AK ‖ 0 (no AK holds a
 /// 0 byte, so one AK's rows are never another's).
-fn to_prefix(target: &Tid, ak: Option<&Ak>) -> Vec<u8> {
-    match ak {
-        Some(ak) => [target.as_bytes().as_slice(), ak.as_str().as_bytes(), &[0]].concat(),
-        None => target.as_bytes().to_vec(),
+fn to_prefix(side: Side, target: &Tid, ak: Option<&Ak>) -> Vec<u8> {
+    let mut out = [&[side as u8], target.as_bytes().as_slice()].concat();
+    if let Some(ak) = ak {
+        out.extend([ak.as_str().as_bytes(), &[0]].concat());
     }
+    out
 }
 
 /// A `TO` key's source, AK and kind, past the target.
@@ -220,52 +168,56 @@ fn count_of(v: &[u8]) -> Result<u64> {
 }
 
 /// Applies the count changes `d` to the rows of `(source, ak)`.
-pub(crate) fn note(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, mut d: Delta) -> Result<()> {
-    if !indexed(ak) {
-        return Ok(());
-    }
+pub(crate) fn note(tx: &mut Tx<'_>, side: Side, source: &Tid, ak: &Ak, mut d: Delta) -> Result<()> {
     for (h, (l, n)) in std::mem::take(&mut d.1).into_iter().filter(|x| x.1.1 != 0) {
-        let refs = move_link(tx, source, ak, &h, Some(&l), n, false)?;
-        d.count_all(&refs, n);
+        for r in move_link(tx, side, source, ak, &h, &l, n)? {
+            d.count(&r, n);
+        }
     }
-    note_rows(tx, source, ak, d)
+    note_rows(tx, side, source, ak, d)
 }
 
-/// What a `LINKS` row holds: a link to the large value, how many times `(source, AK)`'s state
-/// or held fires read it (`count`) and its held history counted by `kept` (`kept`), and its
+/// What a `LINKS` row holds: a link to the large value, how many times each side of `(source, AK)` holds it, and its
 /// references (`large::link_references`), or the blob they wait for.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct LinkRow {
+struct LinkRow {
     link: Link,
-    count: u64,
-    pub(super) kept: u64,
-    pub(super) refs: std::result::Result<Vec<Value>, BlobId>,
+    counts: [u64; 2],
+    refs: std::result::Result<Vec<Value>, BlobId>,
 }
 
 impl LinkRow {
+    fn count(&self, side: Side) -> i64 {
+        let mut counts = self.counts;
+        *side.of(&mut counts) as i64
+    }
+    fn refs(&self) -> &[Value] {
+        self.refs.as_deref().unwrap_or_default()
+    }
     fn encode(&self) -> Vec<u8> {
         let refs = match &self.refs {
             Ok(r) => Value::List(r.clone()),
             Err(b) => Value::Bytes(b.0.to_vec()),
         };
-        osis_base::encode(&Value::List(vec![Value::link(self.link), Value::Int(self.count as i64), Value::Int(self.kept as i64), refs]))
+        let [now, history] = self.counts.map(|n| Value::Int(n as i64));
+        osis_base::encode(&Value::List(vec![Value::link(self.link), now, history, refs]))
     }
     fn decode(v: &[u8]) -> Result<LinkRow> {
         let bad = || Error::Corrupt("large value row");
         let lim = osis_base::Limits::new(osis_base::format::MAX_OBJECT_DEPTH, v.len());
         let Value::List(items) = osis_base::decode(v, &lim).map_err(|_| bad())? else { return Err(bad()) };
-        let [Value::Link(link), Value::Int(n), Value::Int(kept), refs] = items.as_slice() else { return Err(bad()) };
+        let [Value::Link(link), Value::Int(now), Value::Int(history), refs] = items.as_slice() else { return Err(bad()) };
         let refs = match refs {
             Value::List(r) => Ok(r.clone()),
             Value::Bytes(b) => Err(BlobId(b.as_slice().try_into().map_err(|_| bad())?)),
             _ => return Err(bad()),
         };
-        Ok(LinkRow { link: **link, count: u64::try_from(*n).map_err(|_| bad())?, kept: u64::try_from(*kept).map_err(|_| bad())?, refs })
+        Ok(LinkRow { link: **link, counts: [u64::try_from(*now).map_err(|_| bad())?, u64::try_from(*history).map_err(|_| bad())?], refs })
     }
 }
 
 fn link_key(source: &Tid, ak: &Ak, hash: &[u8; 32]) -> Vec<u8> {
-    [from_prefix(source, ak).as_slice(), hash].concat()
+    [records::aspect_key(&[], source, ak).as_slice(), hash].concat()
 }
 
 fn wait_key(blob: &BlobId, lk: &[u8]) -> Vec<u8> {
@@ -291,30 +243,28 @@ fn put_link(tx: &mut Tx<'_>, ak: &Ak, lk: &[u8], row: Option<&LinkRow>, was: Opt
     Ok(())
 }
 
-/// Moves how many times `(source, ak)` reads the large value of tree `h` (`l` its link, needed for a first read) by `n`: its
-/// state's or held fires' reads, or, `kept`, its held history's (`kept`). Its row made as it is first read (its references
-/// read then, or a wait for the blob they lack), gone with its last read of either. The references each read counts.
-pub(super) fn move_link(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, h: &[u8; 32], l: Option<&Link>, n: i64, kept: bool) -> Result<Vec<Value>> {
+/// Moves how many times `side` of `(source, ak)` holds the large value `l` of tree `h` by `n`. Its row is made as it is first
+/// held (its references read then, or a wait for the blob they lack), and goes when neither side does. The references each
+/// time counts.
+fn move_link(tx: &mut Tx<'_>, side: Side, source: &Tid, ak: &Ak, h: &[u8; 32], l: &Link, n: i64) -> Result<Vec<Value>> {
     let lk = link_key(source, ak, h);
     let links = tx.txn.index(LINKS)?;
     let old = tx.txn.table_get(links, &lk)?.map(|v| LinkRow::decode(&v)).transpose()?;
     let was = old.as_ref().and_then(|r| r.refs.as_ref().err().copied());
-    let mut row = match (old, l) {
-        (Some(r), _) => r,
-        (None, Some(l)) if n > 0 => LinkRow { link: *l, count: 0, kept: 0, refs: crate::engine::large::link_references(tx, source, l)? },
-        // read nowhere: nothing counted
-        _ => return Ok(Vec::new()),
+    let mut row = match old {
+        Some(r) => r,
+        None if n > 0 => LinkRow { link: *l, counts: [0; 2], refs: crate::engine::large::link_references(tx, source, l)? },
+        None => return Err(Error::Corrupt("large value row missing")),
     };
-    let side = if kept { &mut row.kept } else { &mut row.count };
-    *side = u64::try_from(*side as i64 + n).map_err(|_| Error::Corrupt("large value count below zero"))?;
-    put_link(tx, ak, &lk, (row.count + row.kept > 0).then_some(&row), was)?;
+    *side.of(&mut row.counts) = u64::try_from(row.count(side) + n).map_err(|_| Error::Corrupt("large value count below zero"))?;
+    put_link(tx, ak, &lk, (row.counts != [0; 2]).then_some(&row), was)?;
     Ok(row.refs.unwrap_or_default())
 }
 
 /// The `LINKS` rows of `(source, ak)` by tree.
-pub(super) fn stored_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<BTreeMap<[u8; 32], LinkRow>> {
+fn stored_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<BTreeMap<[u8; 32], LinkRow>> {
     let links = tx.txn.index(LINKS)?;
-    let pre = from_prefix(source, ak);
+    let pre = records::aspect_key(&[], source, ak);
     let end = [pre.as_slice(), &[0xff; 33]].concat();
     let mut out = BTreeMap::new();
     scan_table(&mut tx.txn, links, &pre, Some(&end), |k, v| {
@@ -325,21 +275,9 @@ pub(super) fn stored_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<BTr
     Ok(out)
 }
 
-/// Sets how many times `(source, ak)` reads each large value to `want` (by tree);
-/// the references each counts after.
-fn set_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, want: &BTreeMap<[u8; 32], (Link, i64)>) -> Result<BTreeMap<[u8; 32], Vec<Value>>> {
-    let old = stored_links(tx, source, ak)?;
-    for (h, r) in &old {
-        if !want.contains_key(h) && r.count > 0 {
-            move_link(tx, source, ak, h, None, -(r.count as i64), false)?;
-        }
-    }
-    let mut out = BTreeMap::new();
-    for (h, (l, n)) in want.iter().filter(|x| x.1.1 != 0) {
-        let had = old.get(h).map_or(0, |r| r.count as i64);
-        out.insert(*h, move_link(tx, source, ak, h, Some(l), n - had, false)?);
-    }
-    Ok(out)
+/// The large values the state of `(source, ak)` reads as holding.
+pub(super) fn links_now(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<Vec<Link>> {
+    Ok(stored_links(tx, source, ak)?.into_values().filter(|r| r.count(Side::Now) > 0).map(|r| r.link).collect())
 }
 
 /// Blobs `ids` were stored: each large value whose references waited for one is read again,
@@ -364,28 +302,27 @@ pub(crate) fn fetched(tx: &mut Tx<'_>, ids: &[BlobId]) -> Result<()> {
         let Err(was) = row.refs else { continue };
         row.refs = crate::engine::large::link_references(tx, &source, &row.link)?;
         put_link(tx, &ak, &lk, Some(&row), Some(was))?;
-        if let Ok(refs) = &row.refs {
-            kept::credit(tx, &source, &ak, refs, row.kept)?;
+        for side in Side::ALL {
             let mut d = Delta::default();
-            d.count_all(refs, row.count as i64);
-            note_rows(tx, &source, &ak, d)?;
+            row.refs().iter().for_each(|r| d.count(r, row.count(side)));
+            note_rows(tx, side, &source, &ak, d)?;
         }
     }
     Ok(())
 }
 
 /// `note` of the rows by target and by source.
-fn note_rows(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, d: Delta) -> Result<()> {
-    if d.0.values().all(|n| *n == 0) {
+fn note_rows(tx: &mut Tx<'_>, side: Side, source: &Tid, ak: &Ak, d: Delta) -> Result<()> {
+    if d.is_zero() {
         return Ok(());
     }
     let memory = ak.ephemeral();
     let (to, from) = (tx.txn.index(TO)?, tx.txn.index(FROM)?);
-    let pre = from_prefix(source, ak);
+    let pre = from_prefix(side, source, ak);
     for ((target, kind), n) in d.0.into_iter().filter(|x| x.1 != 0) {
         drop(osis_base::costs::span("refs: row written"));
         let fk = [pre.as_slice(), target.as_bytes(), &[kind.id()]].concat();
-        let tk = to_key(&target, source, ak, kind);
+        let tk = to_key(side, &target, source, ak, kind);
         let old = tx.txn.table_get(from, &fk)?.map(|v| count_of(&v)).transpose()?.unwrap_or(0);
         let new = u64::try_from(old as i64 + n).map_err(|_| Error::Corrupt("reference count below zero"))?;
         if new == 0 {
@@ -397,7 +334,7 @@ fn note_rows(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, d: Delta) -> Result<()> {
             tx.txn.table_put_in(from, &fk, new.to_be_bytes().to_vec(), Shred::No, memory)?;
             if old == 0 {
                 tx.txn.table_put_in(to, &tk, Vec::new(), Shred::No, memory)?;
-                    // the node closure follows a reference appearing or going (`closure`)
+                // the node closure follows a reference appearing or going (`closure`)
                 tx.core.ix.closure.note_row(*source, target);
             }
         }
@@ -405,69 +342,77 @@ fn note_rows(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, d: Delta) -> Result<()> {
     Ok(())
 }
 
-/// The stored counts of `(source, ak)` by target and kind.
-pub(crate) fn stored(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<BTreeMap<(Tid, RefKind), u64>> {
+/// What `side` of `(source, ak)` is counted as holding: its references, those of its large values aside, and these.
+fn stored(tx: &mut Tx<'_>, side: Side, source: &Tid, ak: &Ak) -> Result<Delta> {
     let from = tx.txn.index(FROM)?;
-    let pre = from_prefix(source, ak);
+    let pre = from_prefix(side, source, ak);
     let end = [pre.as_slice(), &[0xff; 17]].concat();
-    let mut out = BTreeMap::new();
+    let mut out = Delta::default();
     scan_table(&mut tx.txn, from, &pre, Some(&end), |k, v| {
         let bad = || Error::Corrupt("reference row");
         let (kind, t) = k.get(pre.len()..).and_then(|b| b.split_last()).ok_or_else(bad)?;
         let t = <[u8; osis_base::format::TID_LEN]>::try_from(t).map_err(|_| bad())?;
-        out.insert((Tid::from_bytes(t), RefKind::from_id(u64::from(*kind)).ok_or_else(bad)?), count_of(&v)?);
+        out.0.insert((Tid::from_bytes(t), RefKind::from_id(u64::from(*kind)).ok_or_else(bad)?), count_of(&v)? as i64);
+        Ok(())
+    })?;
+    for (h, r) in stored_links(tx, source, ak)? {
+        r.refs().iter().for_each(|x| out.count(x, -r.count(side)));
+        out.1.insert(h, (r.link, r.count(side)));
+    }
+    Ok(out)
+}
+
+/// Sets the rows of `(source, ak)` to what the whole state `f` holds (`None`: no state).
+pub(crate) fn resync(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, f: Option<&Fragment>) -> Result<()> {
+    let mut d = Delta::default();
+    f.into_iter().for_each(|f| d.add(f, 1));
+    d.sub(stored(tx, Side::Now, source, ak)?);
+    note(tx, Side::Now, source, ak, d)
+}
+
+/// The rows of `side` naming `target`.
+fn rows_to(txn: &mut osis_store::Transaction<'_>, side: Side, target: &Tid) -> Result<Vec<(Tid, Ak, RefKind)>> {
+    let to = txn.index(TO)?;
+    let pre = to_prefix(side, target, None);
+    let end = [pre.as_slice(), &[0xff; 16]].concat();
+    let mut out = Vec::new();
+    scan_table(txn, to, &pre, Some(&end), |k, _| {
+        out.push(parse_to(k.get(pre.len()..).ok_or(Error::Corrupt("reference row"))?)?);
         Ok(())
     })?;
     Ok(out)
 }
-/// Sets the rows of `(source, ak)` to what the whole state `f` holds (`None`: no state).
-pub(crate) fn resync(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, f: Option<&Fragment>) -> Result<()> {
-    if !indexed(ak) {
-        return Ok(());
-    }
-    let mut d = Delta::of(f);
-    let held = set_links(tx, source, ak, &d.1)?;
-    d.count_links(&held);
-    let old = stored(tx, source, ak)?;
-    d.sub(&old);
-    note(tx, source, ak, d)
-}
 
-/// Removes every row of `(source, ak)` (its state is dropped).
-pub(crate) fn clear(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<()> {
-    resync(tx, source, ak, None)
-}
-
-/// The rows naming `target`.
+/// The references to `target` in current values and held fires.
 pub(crate) fn to(txn: &mut osis_store::Transaction<'_>, target: &Tid) -> Result<Vec<Reference>> {
-    let (to, from) = (txn.index(TO)?, txn.index(FROM)?);
-    let pre = target.as_bytes().to_vec();
-    let end = [pre.as_slice(), &[0xff; 16]].concat();
-    let mut keys = Vec::new();
-    scan_table(txn, to, &pre, Some(&end), |k, _| {
-        keys.push(k);
-        Ok(())
-    })?;
+    let from = txn.index(FROM)?;
     let mut out = Vec::new();
-    for k in keys {
-        let bad = || Error::Corrupt("reference row");
-        let (source, ak, kind) = parse_to(k.get(pre.len()..).ok_or_else(bad)?)?;
-        let fk = [from_prefix(&source, &ak).as_slice(), target.as_bytes(), &[kind.id()]].concat();
-        let count = txn.table_get(from, &fk)?.map(|v| count_of(&v)).transpose()?.ok_or_else(bad)?;
+    for (source, ak, kind) in rows_to(txn, Side::Now, target)? {
+        let fk = [from_prefix(Side::Now, &source, &ak).as_slice(), target.as_bytes(), &[kind.id()]].concat();
+        let count = txn.table_get(from, &fk)?.map(|v| count_of(&v)).transpose()?.ok_or(Error::Corrupt("reference row"))?;
         out.push(Reference { target: *target, source, ak, kind, count });
     }
     Ok(out)
 }
 
-/// Up to `n` rows naming `target`, on `on` alone where given, after `after` (exclusive; `None`:
+/// The things that hold `target` by a strong, in a current value or their history, each with the AK holding it.
+pub(crate) fn held_by(txn: &mut osis_store::Transaction<'_>, target: &Tid) -> Result<Vec<(Tid, Ak)>> {
+    let mut out = Vec::new();
+    for side in Side::ALL {
+        out.extend(rows_to(txn, side, target)?.into_iter().filter(|(_, ak, kind)| side.holds(*kind, ak)).map(|(s, ak, _)| (s, ak)));
+    }
+    Ok(out)
+}
+
+/// Up to `n` references to `target` in current values and held fires, on `on` alone where given, after `after` (exclusive; `None`:
 /// from the first), in (AK, source, kind) order: `n` rows read.
 pub(crate) fn to_page(txn: &mut osis_store::Transaction<'_>, target: &Tid, on: Option<&Ak>, after: Option<(&Tid, &Ak, RefKind)>, n: usize) -> Result<Vec<(Tid, Ak, RefKind)>> {
     let to = txn.index(TO)?;
-    let pre = target.as_bytes().to_vec();
-    let first = to_prefix(target, on);
+    let pre = to_prefix(Side::Now, target, None);
+    let first = to_prefix(Side::Now, target, on);
     let start = match after {
         // the least key past it
-        Some((s, ak, kind)) => [to_key(target, s, ak, kind).as_slice(), &[0]].concat().max(first.clone()),
+        Some((s, ak, kind)) => [to_key(Side::Now, target, s, ak, kind).as_slice(), &[0]].concat().max(first.clone()),
         None => first.clone(),
     };
     // past every key of the prefix: an AK's rows end before its 0 turns 1, a target's before 0xff
@@ -487,36 +432,47 @@ pub(crate) fn to_page(txn: &mut osis_store::Transaction<'_>, target: &Tid, on: O
 pub(crate) fn has(txn: &mut osis_store::Transaction<'_>, target: &Tid, source: &Tid, ak: &Ak, kind: RefKind) -> Result<bool> {
     let to = txn.index(TO)?;
     drop(osis_base::costs::span("refs: row read"));
-    Ok(txn.table_get(to, &to_key(target, source, ak, kind))?.is_some())
+    Ok(txn.table_get(to, &to_key(Side::Now, target, source, ak, kind))?.is_some())
 }
 
-/// Whether `source` holds a strong to `target` in a current value (`holds_target`): one probe
-/// per aspect holding a reference to `target` (aspect names are static), never its other
-/// referrers.
+/// Whether `source` holds `target` by a strong, in a current value or its history: one probe per aspect holding a
+/// reference to `target` (aspect names are static), never its other referrers.
 pub(crate) fn strong_from(tx: &mut Tx<'_>, source: &Tid, target: &Tid) -> Result<bool> {
     let to = tx.txn.index(TO)?;
-    let pre = target.as_bytes().to_vec();
-    let end = [pre.as_slice(), &[0xff; 16]].concat();
-    let mut start = pre.clone();
-    loop {
+    for side in Side::ALL {
+        let pre = to_prefix(side, target, None);
+        let end = [pre.as_slice(), &[0xff; 16]].concat();
+        let mut start = pre.clone();
         // the next aspect's first row
-        let Some((k, _)) = tx.txn.table_range(to, &start, Some(&end), 1)?.into_iter().next() else { return Ok(false) };
-        let (_, ak, _) = parse_to(k.get(pre.len()..).ok_or(Error::Corrupt("reference row"))?)?;
-        if holds_target(RefKind::Strong, &ak) && tx.txn.table_get(to, &to_key(target, source, &ak, RefKind::Strong))?.is_some() {
-            return Ok(true);
+        while let Some((k, _)) = tx.txn.table_range(to, &start, Some(&end), 1)?.into_iter().next() {
+            let (_, ak, _) = parse_to(k.get(pre.len()..).ok_or(Error::Corrupt("reference row"))?)?;
+            if side.holds(RefKind::Strong, &ak) && tx.txn.table_get(to, &to_key(side, target, source, &ak, RefKind::Strong))?.is_some() {
+                return Ok(true);
+            }
+            start = [pre.as_slice(), ak.as_str().as_bytes(), &[1]].concat();
         }
-        start = [pre.as_slice(), ak.as_str().as_bytes(), &[1]].concat();
     }
+    Ok(false)
 }
 
-/// The rows of `source`, every aspect.
-pub(crate) fn from(txn: &mut osis_store::Transaction<'_>, source: &Tid) -> Result<Vec<Reference>> {
+/// The things `source` holds by a strong, in a current value or its history.
+pub(crate) fn strongs_from(txn: &mut osis_store::Transaction<'_>, source: &Tid) -> Result<BTreeSet<Tid>> {
+    let mut out = BTreeSet::new();
+    for side in Side::ALL {
+        out.extend(from(txn, side, source)?.into_iter().filter(|r| side.holds(r.kind, &r.ak)).map(|r| r.target));
+    }
+    Ok(out)
+}
+
+/// The rows of `side` of `source`, every aspect.
+pub(crate) fn from(txn: &mut osis_store::Transaction<'_>, side: Side, source: &Tid) -> Result<Vec<Reference>> {
     let from = txn.index(FROM)?;
-    let pre = source.as_bytes().to_vec();
+    let pre = [&[side as u8], source.as_bytes().as_slice()].concat();
     let end = [pre.as_slice(), &[0xff; 16]].concat();
     let mut out = Vec::new();
     scan_table(txn, from, &pre, Some(&end), |k, v| {
         let mut r = records::Rd::new(&k);
+        r.u8()?;
         let (source, ak, target) = (r.tid()?, r.ak()?, r.tid()?);
         let kind = RefKind::from_id(u64::from(r.u8()?)).ok_or(Error::Corrupt("reference row"))?;
         r.end()?;
@@ -526,16 +482,11 @@ pub(crate) fn from(txn: &mut osis_store::Transaction<'_>, source: &Tid) -> Resul
     Ok(out)
 }
 
-/// Fills the index from every state (after `index::write_all` dropped it): each state read
-/// once, the cache left as it was.
+/// Fills the index afresh (after `index::write_all` dropped it): each state read once, the cache left as it was; the bodies'
+/// as the transaction ends (`bodies::settle`).
 pub(crate) fn write_all(tx: &mut Tx<'_>) -> Result<()> {
-    let aspects = tx.txn.all_aspects()?;
-    // a signal has no aspect record: its held fires are found by the commits naming it
-    let signals: Vec<(Tid, Ak)> = tx.core.ix.by_aspect.keys().filter(|(_, ak)| ak.signal() && indexed(ak)).cloned().collect();
-    for (t, ak) in signals {
-        resync_fires(tx, &t, &ak)?;
-    }
-    for (t, ak) in aspects.into_iter().filter(|(_, ak)| indexed(ak)) {
+    bodies::forget_all(tx);
+    for (t, ak) in tx.txn.all_aspects()? {
         let k = (t, ak.clone());
         let cached = tx.core.states.contains_key(&k);
         tx.load(&t, &ak)?;
@@ -551,52 +502,18 @@ pub(crate) fn write_all(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Debug: the rows of `(source, ak)` are what its whole state `f` holds.
+/// Debug: the rows of `(source, ak)` are what its whole state `f` and its held bodies hold, read anew, each large value's
+/// references what a read gives now, or a wait for a blob not held.
 #[cfg(debug_assertions)]
 pub(crate) fn check(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, f: Option<&Fragment>) -> Result<()> {
-    if !indexed(ak) {
-        return Ok(());
+    let mut want = bodies::read_anew(tx, source, ak)?;
+    f.into_iter().for_each(|f| Side::Now.of(&mut want).add(f, 1));
+    for (side, d) in Side::ALL.into_iter().zip(&mut want) {
+        d.sub(stored(tx, side, source, ak)?);
+        debug_assert!(d.is_zero(), "references of {source:?} {ak:?}, {side:?}: what is held less the rows: {d:?}");
     }
-    let mut all = Delta::of(f);
-    check_links(tx, source, ak, &mut all)?;
-    let want: BTreeMap<(Tid, RefKind), u64> = all.0.into_iter().filter(|x| x.1 != 0).map(|(t, n)| (t, n as u64)).collect();
-    let got = stored(tx, source, ak)?;
-    debug_assert_eq!(got, want, "reference rows of {source:?} {ak:?} differ from its state");
-    Ok(())
-}
-
-/// Debug: the rows of signal `(tid, ak)` are what its held valid fires hold.
-#[cfg(debug_assertions)]
-pub(crate) fn check_fires(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
-    if !indexed(ak) {
-        return Ok(());
-    }
-    let mut all = Delta::default();
-    for (_, d) in fires(tx, tid, ak)? {
-        for (k, n) in d.0 {
-            *all.0.entry(k).or_default() += n;
-        }
-        for (h, (l, n)) in d.1 {
-            all.1.entry(h).or_insert((l, 0)).1 += n;
-        }
-    }
-    check_links(tx, tid, ak, &mut all)?;
-    let want: BTreeMap<(Tid, RefKind), u64> = all.0.into_iter().filter(|x| x.1 != 0).map(|(t, n)| (t, n as u64)).collect();
-    let got = stored(tx, tid, ak)?;
-    debug_assert_eq!(got, want, "reference rows of signal {tid:?} {ak:?} differ from its held fires");
-    Ok(())
-}
-
-/// Debug: the large-value rows of `(source, ak)` count the reads of `all` (which then counts
-/// their references), each one's references what a read gives now, or a wait for a blob not held.
-#[cfg(debug_assertions)]
-fn check_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, all: &mut Delta) -> Result<()> {
-    let rows: BTreeMap<_, _> = stored_links(tx, source, ak)?.into_iter().filter(|x| x.1.count > 0).collect();
-    let counts: BTreeMap<[u8; 32], u64> = all.1.iter().filter(|x| x.1.1 != 0).map(|(h, (_, n))| (*h, *n as u64)).collect();
-    debug_assert_eq!(rows.iter().map(|(h, r)| (*h, r.count)).collect::<BTreeMap<_, _>>(), counts, "large-value rows of {source:?} {ak:?} differ from its reads");
     let waits = tx.txn.index(WAITS)?;
-    let mut held = BTreeMap::new();
-    for (h, r) in rows {
+    for (h, r) in stored_links(tx, source, ak)? {
         let now = crate::engine::large::link_references(tx, source, &r.link)?;
         match &r.refs {
             Ok(refs) => debug_assert_eq!(now.as_ref().ok(), Some(refs), "large value of {source:?} {ak:?}: its references"),
@@ -605,8 +522,6 @@ fn check_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, all: &mut Delta) -> Resul
                 debug_assert!(tx.txn.table_get(waits, &wait_key(b, &link_key(source, ak, &h)))?.is_some(), "large value of {source:?} {ak:?}: no wait");
             }
         }
-        held.insert(h, r.refs.unwrap_or_default());
     }
-    all.count_links(&held);
     Ok(())
 }

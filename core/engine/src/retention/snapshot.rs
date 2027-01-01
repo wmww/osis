@@ -335,7 +335,7 @@ impl SnapState {
         let unpaged = osis_crdt::Paths::default();
         let paths = self.pages.as_ref().map_or(&unpaged, |i| i.paths());
         let mut stored = match &self.pages {
-            Some(idx) => Some(crate::engine::pages::StoredPages::new(txn, tid, ak, idx, None)?),
+            Some(idx) => Some(crate::engine::pages::StoredPages::new(txn, tid, ak, idx)?),
             None => None,
         };
         let mut none = osis_crdt::Unpaged;
@@ -387,7 +387,7 @@ impl SnapState {
     /// Calls `each` with each piece of the state the snapshot carries (`osis_crdt::each_piece`)
     /// until it returns true.
     pub fn each_piece(&self, tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, each: &mut dyn FnMut(&Fragment) -> bool) -> Result<()> {
-        self.walk(&mut tx.txn, tid, ak, |st| osis_crdt::each_piece(st, false, each).map(|_| ()))
+        self.walk(&mut tx.txn, tid, ak, |st| osis_crdt::each_piece(st, each).map(|_| ()))
     }
 }
 

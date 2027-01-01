@@ -21,7 +21,7 @@ use crate::engine::maps::{Indexed, JMap, JSet, JSetMap};
 use crate::engine::{Engine, Tx};
 use crate::error::Result;
 use osis_base::memo::{Effects, Memo};
-use osis_base::{ActorId, Tid, RefKind, Role};
+use osis_base::{ActorId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
@@ -387,10 +387,9 @@ fn class_of(st: &crate::engine::State, x: &Tid) -> Option<Class> {
 }
 
 /// The targets of `x`'s strongs, `x` aside: in its current values and in its held history, fires
-/// included (`refs::kept`); of the node root, also the things of the links it is redeeming.
+/// included; of the node root, also the things of the links it is redeeming.
 pub(crate) fn strongs_of(tx: &mut Tx<'_>, x: &Tid) -> Result<BTreeSet<Tid>> {
-    let mut out: BTreeSet<Tid> = crate::engine::refs::from(&mut tx.txn, x)?.into_iter().filter(|r| crate::engine::refs::holds_target(r.kind, &r.ak)).map(|r| r.target).collect();
-    out.extend(crate::engine::refs::kept::from(tx, x)?.into_iter().filter(|r| r.1 == RefKind::Strong).map(|r| r.0));
+    let mut out = crate::engine::refs::strongs_from(&mut tx.txn, x)?;
     if tx.core.root() == *x {
         out.extend(tx.core.followed.link_targets().copied());
     }
@@ -400,7 +399,7 @@ pub(crate) fn strongs_of(tx: &mut Tx<'_>, x: &Tid) -> Result<BTreeSet<Tid>> {
 
 /// Whether `x` holds a strong to `y` by its own data, in a current value or its held history.
 fn writes_strong(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
-    Ok(x != y && (crate::engine::refs::strong_from(tx, x, y)? || crate::engine::refs::kept::holds_from(tx, x, y, RefKind::Strong)?))
+    Ok(x != y && crate::engine::refs::strong_from(tx, x, y)?)
 }
 
 /// Whether the walk goes from `x` to `y`: by a strong, or the follow of a link being redeemed.
@@ -411,8 +410,8 @@ fn strong_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
 /// Brings the node closure up to date with what moved since the last settle (module doc): at each
 /// transaction's end, and after an open.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    // the strongs held history holds, as its bodies moved
-    crate::engine::refs::kept::settle(tx)?;
+    // what held bodies hold, as they moved
+    crate::engine::refs::bodies::settle(tx)?;
     // before the node's first start there is no node root to walk from
     if tx.core.created(&tx.core.root()).is_none() {
         return Ok(());

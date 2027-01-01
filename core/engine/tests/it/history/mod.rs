@@ -377,9 +377,9 @@ impl Who {
         self.linking(LINKS, vec![key(k), key("to")], Value::Strong(NOBODY), t)
     }
 
-    /// The same in a large value, beside what puts it in chunks.
+    /// The same in a large value: a member, which goes in chunks whole.
     pub fn links_in_a_large_value(self, k: &str, t: &str) -> Step {
-        self.linking(LINKS, vec![key(k)], Value::List(vec![Value::Bytes(page("", 1).into_bytes().repeat(40)), Value::Strong(NOBODY)]), t)
+        self.linking(LINKS, vec![key(k)], Value::Set([Value::List(vec![Value::Bytes(page("", 1).into_bytes().repeat(40)), Value::Strong(NOBODY)])].into()), t)
     }
 
     /// Sets the ephemeral register to a strong to thing `t`.

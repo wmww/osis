@@ -265,7 +265,7 @@ impl Engine {
         let stretch = memo::Undoable::start();
         let start = self.core.mark();
         let txn = self.store.transaction(&mut self.store_rng)?;
-        let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
+        let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, held_pages: Default::default() };
         let r = sound(&reads, f(&mut tx));
         // a read that changed something would have its change undone, and every cache dropped, at
         // every call
@@ -446,7 +446,7 @@ impl Engine {
         let mut torn = false;
         let r = match self.store.transaction(&mut self.store_rng) {
             Ok(txn) => {
-                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
+                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, held_pages: Default::default() };
                 // the persisted index follows the in-memory indexes in the same transaction
                 let mut r = sound(&reads, f(&mut tx));
                 // a memo running `f` reads what `f` reads: the transaction's own work around it

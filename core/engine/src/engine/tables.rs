@@ -111,9 +111,8 @@ tables! {
     /// The leaving table (`retention::leaving`), its subjects `Indexes::leave_from` and the
     /// aspects of `Indexes::by_aspect`.
     leaving: crate::retention::leaving::Table = |st: &State| crate::retention::leaving::table(&st.ix);
-    /// The kept references table (`refs::kept`), its subjects the held commits and those with
-    /// rows.
-    kept_refs: super::refs::kept::Table = |st: &State| super::refs::kept::table(&st.ix.commits, &st.ix.kept_parts);
+    /// The counted bodies table (`refs::bodies`), its subjects the held commits and those with bodies counted.
+    ref_bodies: super::refs::bodies::Table = |st: &State| super::refs::bodies::table(&st.ix.commits, &st.ix.ref_bodies);
     /// The carriers table (`apply::carriers`), its subjects the pending set and the commits with
     /// carrier rows.
     carriers: crate::apply::carriers::Table = |st: &State| crate::apply::carriers::table(&st.ix.pending, &st.ix.carriers);

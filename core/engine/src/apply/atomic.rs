@@ -4,6 +4,7 @@
 
 use crate::engine::filing;
 use crate::engine::facts::Fact;
+use crate::engine::refs::Delta;
 use crate::engine::reads::Reads;
 use super::{Parts, Streamed, validity};
 use crate::engine::{Core, Hold, Meta, Missing, Owned, Tx, records};
@@ -87,29 +88,23 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
     tx.core.touch();
     tx.core.wrote(k.clone());
     let mut st = tx.core.states.get_mut(&k).and_then(Option::take).unwrap_or_default();
-    // the reference index: the tids at the join's reach, before and after
-    let refs = crate::engine::refs::indexed(ak).then(|| (crate::engine::refs::Delta::reach(&st, &delta), delta.clone()));
-    let before = dead.as_ref().map(|_| (Killed::before(&st, &delta), delta.clone()));
-    // the large values at the join's reach, before and after (the compaction trigger's estimate)
-    let roots = Some(crate::retention::compact::roots(ak, &st, &delta)).filter(|b| !b.is_empty()).map(|b| (b, delta.clone()));
+    // the reference index: what the join's reach holds, before and after
+    let (mut refs, at) = Delta::reach(&st, &delta);
+    let x = delta.clone();
+    let before = dead.as_ref().map(|_| Killed::before(&st, &delta));
     let ch = st.join(delta);
-    let refs = refs.filter(|_| ch.is_changed()).map(|((mut d, at), x)| {
-        d.after(&st, &x, &at);
-        d
-    });
-    if let (Some(dead), Some((w, d))) = (dead, before) {
-        dead.note(&w, &st, &d);
+    if let (Some(dead), Some(w)) = (dead, before) {
+        dead.note(&w, &st, &x);
     }
-    let roots = roots.map(|(b, d)| (b, crate::retention::compact::roots(ak, &st, &d)));
+    if ch.is_changed() {
+        refs.after(&st, &x, &at);
+    }
     let st = tx.kept(tid, ak, st)?;
     if ch.is_changed() {
         tx.set_state_touched(tid, ak, st, &touch, Shred::No)?;
-        crate::engine::refs::note(tx, tid, ak, refs.unwrap_or_default())?;
+        tx.note_moved(tid, ak, refs)?;
     } else {
         tx.core.states.insert(k, st);
-    }
-    if let Some((b, a)) = roots {
-        crate::retention::compact::Trigger::unlinked(tx, tid, ak, &b, &a)?;
     }
     Ok(ch)
 }
@@ -289,17 +284,8 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         return Ok(());
     }
     // a signal joins no state (spec/data-model.md §2): its body is held as history, heard
-    // as it is told (`events::Fires`; spec/history.md §7 Signals); a valid fire's references are
-    // known references (spec/data-model.md §8)
+    // as it is told (`events::Fires`; spec/history.md §7 Signals)
     if ak.signal() {
-        if v && crate::engine::refs::indexed(&ak) {
-            let mut d = crate::engine::refs::Delta::default();
-            each_piece(tx, h, id, blob, part, &mut |_, f| {
-                d.add_fired(&f, 1);
-                Ok(())
-            })?;
-            crate::engine::refs::note(tx, &tid, &ak, d)?;
-        }
         return Ok(());
     }
     let gives = part.gives();
@@ -408,7 +394,7 @@ pub(crate) fn state_holds_any(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: Option<&F
         return Ok(tx.state_part_at(tid, ak, at)?.is_some_and(|f| set.held_in(&f)));
     }
     let mut holds = false;
-    tx.each_piece(tid, ak, false, &mut |f| {
+    tx.each_piece(tid, ak, &mut |f| {
         holds = set.held_in(f);
         Ok(holds)
     })?;
@@ -776,10 +762,8 @@ pub(crate) fn check_states(tx: &mut Tx<'_>, aspects: BTreeSet<(Tid, Ak)>) -> Res
         if let (Some(f), Some(idx)) = (&got, tx.core.pages.get(&k)) {
             osis_base::costs::paused(|| crate::engine::pages::check_indexes(&mut tx.txn, &tid, &ak, idx, f))?;
         }
-        // and the reference index, derived from it (a signal's from its held fires)
-        osis_base::costs::paused(|| if ak.signal() { crate::engine::refs::check_fires(tx, &tid, &ak) } else { crate::engine::refs::check(tx, &tid, &ak, got.as_ref()) })?;
-        // and the strongs its held bodies hold where its history holds them (`refs::kept`)
-        osis_base::costs::paused(|| crate::engine::refs::kept::check(tx, &tid, &ak))?;
+        // and the reference index, derived from it and the held bodies
+        osis_base::costs::paused(|| crate::engine::refs::check(tx, &tid, &ak, got.as_ref()))?;
         match cached.0 {
             Some(s) => tx.core.states.insert(k.clone(), s),
             None => tx.core.states.remove(&k),
@@ -851,9 +835,9 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
         return Ok(());
     }
     // a signal has no state: a validity change or a drop only changes which bodies count
-    // (spec/history.md §7 Signals), and so which fires' references are known
+    // (spec/history.md §7 Signals)
     if ak.signal() {
-        return crate::engine::refs::resync_fires(tx, tid, ak);
+        return Ok(());
     }
     let _s = osis_base::costs::span("rebuild");
     let listed = tx.core.work.gone.contains(&k).then(|| tx.core.ix.gone.of(&k).iter().cloned().collect::<Vec<_>>()).filter(|l| !l.is_empty());
@@ -886,20 +870,13 @@ pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment
     let Some(mut st) = tx.core.states.get_mut(&k).and_then(Option::take) else { return Ok(()) };
     tx.core.touch();
     tx.core.wrote(k.clone());
-    let refs = crate::engine::refs::indexed(ak).then(|| crate::engine::refs::Delta::reach(&st, at));
-    let roots = crate::retention::compact::roots(ak, &st, at);
+    let (mut refs, before) = Delta::reach(&st, at);
     let set = OwnedSet::of(own);
     st.remove_gone(&|d| set.owns(d));
-    let refs = refs.map(|(mut d, before)| {
-        d.after(&st, at, &before);
-        d
-    });
-    let after = crate::retention::compact::roots(ak, &st, at);
+    refs.after(&st, at, &before);
     let st = tx.kept(tid, ak, st)?;
     tx.set_state_touched(tid, ak, st, &touch, Shred::Yes)?;
-    crate::engine::refs::note(tx, tid, ak, refs.unwrap_or_default())?;
-    crate::retention::compact::Trigger::unlinked(tx, tid, ak, &roots, &after)?;
-    Ok(())
+    tx.note_moved(tid, ak, refs)
 }
 
 /// A covered drop's change to `(tid, ak)` (spec/history.md §5 Covered): its coverer carries the

@@ -342,7 +342,6 @@ pub(crate) fn write_all(tx: &mut Tx<'_>) -> Result<()> {
         tx.txn.index(name)?;
     }
     super::refs::write_all(tx)?;
-    super::refs::kept::write_all(tx)?;
     write_perm_all(tx)?;
     store_facts(tx, true)?;
     write(tx, true)?;

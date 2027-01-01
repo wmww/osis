@@ -125,7 +125,7 @@ impl PageSet {
 pub struct StatePages {
     sets: BTreeMap<Vec<Step>, PageSet>,
     paths: Paths,
-    /// What the running read may still load of the state (`Tx::bound`, set by `Tx::with_pages`).
+    /// What the running read may still load of the state (`Judge::open`).
     pub(crate) bound: Bound,
 }
 
@@ -160,7 +160,7 @@ fn below(paths: &Paths, p: &[Step]) -> Paths {
     Paths { here: false, next: paths.below(p).map(|x| x.next.clone()).unwrap_or_default() }
 }
 
-/// What a bounded read may still hold of the states it loads (`Tx::bound`); `None`: unbounded
+/// What a bounded read may still hold of the states it loads (`Judge::open`); `None`: unbounded
 /// (every write and join: what they load is bounded by the commits they apply).
 pub type Bound = Option<Budget>;
 

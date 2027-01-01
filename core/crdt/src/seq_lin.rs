@@ -1051,7 +1051,7 @@ impl Lin {
         let free = (0..arena).filter(|i| !used.get(*i).copied().unwrap_or(true)).collect();
         let order: Vec<usize> = t.blocks.iter().map(|b| b.id).collect();
         let len = t.blocks.iter().map(|b| b.len).fold(0usize, usize::saturating_add);
-        let shown = t.blocks.iter().map(|b| b.shown).sum();
+        let shown = t.blocks.iter().map(|b| b.shown).fold(0usize, usize::saturating_add);
         let p = Placement { blocks, shift, free, order, len, shown, cap: t.cap.min(BLOCK), part: Some(part.clone()) };
         let chunks = std::iter::once(None).chain(t.chunks.iter().cloned().map(Some)).map(|lo| MapChunk { lo, e: None }).collect();
         let at = DotMap { chunks, len: t.map_len, part: Some(part.clone()) };

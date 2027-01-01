@@ -222,15 +222,6 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     if why == DropFor::Cover && covered_by.is_empty() {
         return Ok(false);
     }
-    // a valid fire's references leave the index with it: O(the fire), no rebuild
-    let fire = a.ak.signal() && m.holds(ai) && m.valid_at(ai) && crate::engine::refs::indexed(&a.ak);
-    let mut fire_refs = crate::engine::refs::Delta::default();
-    if fire {
-        crate::apply::each_held_piece(tx, c, ai, &mut |_, f| {
-            fire_refs.add_fired(&f, -1);
-            Ok(())
-        })?;
-    }
     // what it links joins its thing's freed set first; an invalid body's stays at peers with its
     // pieces, a refetch source (spec/history.md §10)
     if !invalid {
@@ -263,11 +254,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     // spec/history.md §8). A valid snapshot dropped vouches no more for invalid deltas' writes
     // it carried (spec/validity.md §2.4). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).
     // An invalid part gave nothing (`apply::rebuilt`): its drop leaves the state as it is.
-    if a.ak.signal() {
-        crate::engine::refs::note(tx, &a.tid, &a.ak, fire_refs)?;
-        return Ok(false);
-    }
-    Ok(!(why == DropFor::Destroyed || invalid || in_place))
+    Ok(!(a.ak.signal() || why == DropFor::Destroyed || invalid || in_place))
 }
 
 /// The covers dropped part `ai` of `c` (or forgotten coverer `c`) dropped under on `(tid, ak)`
@@ -550,15 +537,9 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
     }
     let at = asks.then(|| body.clone());
     let revivals = tx.core.work.dating.revivals;
-    // a fire has no state to strip: its references go with its values, O(the fire)
-    let mut fire_refs = (a.ak.signal() && m.valid_at(ai) && crate::engine::refs::indexed(&a.ak)).then(crate::engine::refs::Delta::default);
-    if let Some(d) = &mut fire_refs {
-        d.add_fired(&body, -1);
-    }
     let taken = strip_leftover(tx.core, &m.header, ai, &mut body);
     // a delta left with no write (its own all gone, none carried) is nothing: dropped, as gone
-    // (a held one, its fire's references with it; one dropped as covered stays so), the aspect
-    // without it
+    // (a held one; one dropped as covered stays so), the aspect without it
     if gives.is_none() && body.is_empty() {
         if m.holds(ai) {
             drop_body(tx, c, ai, DropFor::Other)?;
@@ -569,13 +550,7 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
         }
         return Ok(());
     }
-    if let Some(d) = &mut fire_refs {
-        d.add_fired(&body, 1);
-    }
     put_leftover(tx, c, ai, m, body, gives, taken)?;
-    if let Some(d) = fire_refs {
-        crate::engine::refs::note(tx, &a.tid, &a.ak, d)?;
-    }
     match at {
         Some(at) => gone_in_place(tx, &a.tid, &a.ak, &at, o, revivals)?,
         // the state from the held bodies, the leftover among them, each without the listed

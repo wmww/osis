@@ -18,9 +18,6 @@ pub struct Tx<'a> {
     pub blobs: blobs::Cipher<'a>,
     pub core: &'a mut Core,
     pub rng: &'a mut dyn CryptoRng,
-    /// What a bounded read may still hold of the states it loads (`Engine::get_within`,
-    /// `pages::charge`); `None` otherwise.
-    pub(crate) bound: pages::Bound,
     /// Per aspect, the held-writes pages this transaction read (`retention::bounds::index`,
     /// `osis_crdt::PageCache`), with the table they were read from; emptied by a rollback.
     pub(crate) held_pages: std::collections::BTreeMap<(Tid, Ak), (Option<osis_store::Table>, osis_crdt::PageCache)>,
@@ -101,27 +98,19 @@ impl Tx<'_> {
             return Ok(());
         }
         let b = self.stored_state(tid, ak)?;
-        let mut bound = self.bound.take();
         let f = match state::stored(&b)? {
             state::Stored::Empty => None,
-            state::Stored::Whole(b) => Some(pages::charge(&mut bound, b.len(), || state::decode(b))?),
+            state::Stored::Whole(b) => Some(state::decode(b)?),
             state::Stored::Paged(b) => {
-                let mut idx = None;
-                let f = pages::charge(&mut bound, b.len(), || {
-                    let (f, i) = pages::open(b, &self.core.key_salt)?;
-                    idx = Some(i);
-                    Ok(f)
-                })?;
-                self.core.pages.extend(idx.map(|i| (k.clone(), i)));
+                let (f, idx) = pages::open(b, &self.core.key_salt)?;
+                self.core.pages.insert(k.clone(), idx);
                 Some(f)
             }
             state::Stored::Body(c) => {
                 let ai = self.core.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak)).ok_or(Error::Corrupt("state body"))?;
-                let len = self.get_commit(&c)?.and_then(|r| r.part(ai).map(|p| p.delta.len())).unwrap_or(0);
-                Some(pages::charge(&mut bound, len, || crate::apply::stored_fragment(self, &c, ai)?.ok_or(Error::Corrupt("state body")))?)
+                Some(crate::apply::stored_fragment(self, &c, ai)?.ok_or(Error::Corrupt("state body"))?)
             }
         };
-        self.bound = bound;
         self.core.states.insert(k, f);
         Ok(())
     }
@@ -210,31 +199,9 @@ impl Tx<'_> {
         let k = (*tid, ak.clone());
         let Some(idx) = self.core.pages.get_mut(&k) else { return Ok(None) };
         let Some(mut f) = self.core.states.get_mut(&k).and_then(Option::take) else { return Ok(None) };
-        idx.bound = self.bound.take();
         let r = g(&mut self.txn, idx, &mut f);
-        self.bound = idx.bound.take();
         self.core.states.insert(k, Some(f));
         r.map(Some)
-    }
-
-    /// Runs read `f` of `(tid, ak)` holding at most `max` bytes of the state as it loads it
-    /// (`pages::charge`), then leaves the cache about as it found it: a state it loaded goes (as at
-    /// a restart), one held in part before loses its loaded pages (`pages::evict`, which keeps a
-    /// paged sequence's). So a read holds what it loads only while it runs.
-    pub(crate) fn reading<T>(&mut self, tid: &Tid, ak: &Ak, max: Option<usize>, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        let k = (*tid, ak.clone());
-        let cached = self.core.states.contains_key(&k);
-        let whole = !self.held_in_part(tid, ak);
-        self.bound = max.map(pages::Budget::new);
-        let r = f(self);
-        self.bound = None;
-        if !cached {
-            self.core.states.remove(&k);
-            self.core.pages.remove(&k);
-        } else if !whole {
-            self.evict_pages(tid, ak);
-        }
-        r
     }
 
     /// Loads the whole state of `(tid, ak)` into the cache.
@@ -326,7 +293,7 @@ impl Tx<'_> {
 
     /// Loads what is read with what a join of `d` changes, or taking it out (`pages::ensure_read_with`), after `ensure_touch`.
     pub(crate) fn ensure_read_with(&mut self, tid: &Tid, ak: &Ak, d: &Fragment, removing: bool) -> Result<()> {
-        if refs::indexed(ak) && self.held_in_part(tid, ak) {
+        if self.held_in_part(tid, ak) {
             self.with_pages(tid, ak, |txn, idx, f| pages::ensure_read_with(txn, tid, ak, idx, f, d, removing))?;
         }
         Ok(())
@@ -369,10 +336,6 @@ impl Tx<'_> {
         let (Some(idx), Some(Some(f))) = (self.core.pages.get_mut(&k), self.core.states.get(&k)) else { return Ok(None) };
         let mut moved = refs::Delta::default();
         let out = pages::join_reset(&mut self.txn, tid, ak, idx, f, delta, &mut moved, dead)?;
-        if !matches!(out, pages::Reset::Whole) {
-            let [before, after] = moved.links();
-            crate::retention::compact::Trigger::unlinked(self, tid, ak, &before, &after)?;
-        }
         match out {
             pages::Reset::Whole => {
                 let _s = osis_base::costs::span("reset: whole");
@@ -382,15 +345,22 @@ impl Tx<'_> {
                 let _s = osis_base::costs::span("reset: by pages");
                 self.txn.put_aspect(tid, ak, &AspectUnit { state: unit }, Shred::No)?;
                 self.core.states.insert(k, Some(skeleton));
-                refs::note(self, tid, ak, moved)?;
+                self.note_moved(tid, ak, moved)?;
                 Ok(Some(changes))
             }
             pages::Reset::Laid { state, changes } => {
                 let _s = osis_base::costs::span("reset: laid out");
+                crate::retention::compact::Trigger::unlinked(self, tid, ak, &moved)?;
                 self.set_state(tid, ak, state, Shred::No)?;
                 Ok(Some(changes))
             }
         }
+    }
+
+    /// Notes what a join into the state of `(tid, ak)` moved of what it holds.
+    pub(crate) fn note_moved(&mut self, tid: &Tid, ak: &Ak, moved: refs::Delta) -> Result<()> {
+        crate::retention::compact::Trigger::unlinked(self, tid, ak, &moved)?;
+        refs::note(self, refs::Side::Now, tid, ak, moved)
     }
 
     /// The cached state as loaded so far (after `load_lazy` and `ensure_*`).
@@ -435,20 +405,18 @@ impl Tx<'_> {
         self.ensure_touch(tid, ak, &touch)
     }
 
-    /// The pieces of the state of `(tid, ak)` as a read sees each, within the running read's
-    /// bound (`reading`): an unpaged or wholly loaded state is one piece, a paged one its skeleton,
-    /// then its pages one at a time read from the store, never joined into the cache
-    /// (`osis_crdt::each_piece`; with `keys` each reads as the whole does there, and a collection
-    /// paged inside another's elements reads whole, one piece). `each` returns whether to stop.
-    pub(crate) fn each_piece(&mut self, tid: &Tid, ak: &Ak, keys: bool, each: &mut dyn FnMut(&Fragment) -> Result<bool>) -> Result<()> {
+    /// The pieces of the state of `(tid, ak)`: an unpaged or wholly loaded state is one piece, a paged one its
+    /// skeleton, then its pages one at a time read from the store, never joined into the cache
+    /// (`osis_crdt::each_piece`). `each` returns whether to stop.
+    pub(crate) fn each_piece(&mut self, tid: &Tid, ak: &Ak, each: &mut dyn FnMut(&Fragment) -> Result<bool>) -> Result<()> {
         self.load_lazy(tid, ak)?;
         if self.held_in_part(tid, ak) {
             let k = (*tid, ak.clone());
             if let (Some(idx), Some(Some(f))) = (self.core.pages.get(&k), self.core.states.get(&k)) {
                 let skeleton = f.reduced(idx.paths());
                 let mut err = None;
-                let mut w = pages::StoredPages::new(&mut self.txn, tid, ak, idx, self.bound)?;
-                let r = osis_crdt::each_piece(osis_crdt::Paged { skeleton: &skeleton, paths: idx.paths(), pages: &mut w, gone: &|_| false }, keys, &mut |f| {
+                let mut w = pages::StoredPages::new(&mut self.txn, tid, ak, idx)?;
+                let r = osis_crdt::each_piece(osis_crdt::Paged { skeleton: &skeleton, paths: idx.paths(), pages: &mut w, gone: &|_| false }, &mut |f| {
                     each(f).unwrap_or_else(|e| {
                         err = Some(e);
                         true
@@ -457,9 +425,8 @@ impl Tx<'_> {
                 if let Some(e) = err.or_else(|| w.take_err()) {
                     return Err(e);
                 }
-                if r?.is_some() {
-                    return Ok(());
-                }
+                r?;
+                return Ok(());
             }
         }
         if let Some(f) = self.state(tid, ak)? {

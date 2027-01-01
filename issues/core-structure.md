@@ -16,7 +16,7 @@ A node's state is a function of the commits it holds, and the engine builds that
 **2. The engine and sync boundary.** Define the facade as the sync modules' own `Ground` traits, each implemented in one engine file, and turn the pushed facts and drained lists below into stamped rows one side writes and the other reads. What to hold to: the engine owns plaintext and judgement, sync never sees a data key, the node closure belongs to the engine.
 
 **3. What the last simplification has not read**: `undo/`, which the API's build takes out of osis into a library.
-Seen and left: `refs/kept.rs` keeps history's references in rows of their own beside the same rows of `refs.rs`; one table with a side would do. The engine's tests were read in `values.rs`, `counts.rs` and `pages.rs`' heads alone.
+The engine's tests were read in `values.rs`, `counts.rs` and `pages.rs`' heads alone.
 
 ## Judgements kept by hand
 The faults of "a judgement not made again" were each closed by moving a value into the memo system. What is outside it, to convert as the code is next touched:

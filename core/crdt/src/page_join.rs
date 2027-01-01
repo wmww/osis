@@ -16,7 +16,6 @@ use crate::fragment::Fragment;
 use crate::page::{PageWalk, StoredPage};
 use crate::paging::{Paths, Step};
 use crate::stamp::Dot;
-use osis_base::Value;
 
 /// `inner` read as `(stored − pre) ⊔ over` (module doc).
 pub struct Joined<'a> {
@@ -68,12 +67,5 @@ impl PageWalk for Joined<'_> {
     fn page_of(&mut self, path: &[Step], d: &Dot) -> Result<StoredPage, Error> {
         let pg = self.inner.page_of(path, d)?;
         self.joined(path, pg)
-    }
-    fn dots_of(&mut self, path: &[Step], k: &Value) -> Result<Vec<Dot>, Error> {
-        let mut out = self.inner.dots_of(path, k)?;
-        if let Some(c) = self.over.at_steps(path) {
-            out.extend(c.elem_dots(None, None).into_iter().filter(|d| c.index_values(d).contains(k)));
-        }
-        Ok(out)
     }
 }

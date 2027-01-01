@@ -1,7 +1,7 @@
 //! A stored paged state read a page at a time (`View`, spec/crdt.md §4.7, §8): the one reader of
 //! a state kept as a skeleton and pages (notes/engine-paged.md), for what reads it in place (the
 //! snapshot encoder, the sweep: `View::new`, `page`) and for what reads it a piece at a time
-//! (presence, a snapshot's writes and stamps, tree roots: `each_piece`).
+//! (presence, a snapshot's writes and stamps: `each_piece`).
 //!
 //! Without the writes `gone` names. Each write sits in exactly one record (§5.6: a map dot's
 //! records hold disjoint writes), so removing writes is local to the piece holding them: each
@@ -21,8 +21,7 @@ use crate::fragment::{Encoding, Fragment};
 use crate::page::{PageWalk, Paged};
 use crate::paging::{Paths, Step};
 use crate::stamp::Dot;
-use osis_base::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// A `Paged` state as read.
 pub(crate) struct View<'a> {
@@ -80,27 +79,12 @@ impl<'a> View<'a> {
 
     /// The piece of page `i` of the collection at `path` (`each_piece`), `None` if it keeps no
     /// element: below its `context` (read once a page of it is, kept for the collection's
-    /// next pages), the page with, given `keys`, the records on other pages of the keys or values
-    /// its records hold, at its path.
-    fn piece(&mut self, s: &Fragment, context: &mut Option<Fragment>, path: &[Step], i: usize, keys: bool) -> Result<Option<Fragment>, Error> {
-        let pg = self.pages.page(path, i)?;
-        let mut leaf = pg.frag;
+    /// next pages), the page at its path.
+    fn piece(&mut self, s: &Fragment, context: &mut Option<Fragment>, path: &[Step], i: usize) -> Result<Option<Fragment>, Error> {
+        let mut leaf = self.pages.page(path, i)?.frag;
         leaf.remove_gone(self.gone);
         if leaf.elem_count().is_none_or(|n| n == 0) {
             return Ok(None);
-        }
-        if keys {
-            let inside = |d: &Dot| pg.lo.as_ref().is_none_or(|lo| d >= lo) && pg.hi.as_ref().is_none_or(|hi| d < hi);
-            let vs: BTreeSet<Value> = leaf.elem_dots(None, None).iter().flat_map(|d| leaf.index_values(d)).collect();
-            for v in &vs {
-                for d in self.pages.dots_of(path, v)?.into_iter().filter(|d| !inside(d)) {
-                    let mut other = self.pages.page_of(path, &d)?.frag;
-                    other.remove_gone(self.gone);
-                    if let Some(r) = other.key_records(&d, v) {
-                        leaf.join(r);
-                    }
-                }
-            }
         }
         let mut g = match context {
             Some(c) => c.clone(),
@@ -244,40 +228,29 @@ fn graft(f: &mut Fragment, rel: &[Step], leaf: Fragment) {
     graft(child, rest, leaf);
 }
 
-/// Each piece of the stored paged state `st` as a read of the whole sees it there, one at a time
-/// (the reader holds the skeleton, a page with what it is read below, and the records it pulls):
+/// Each piece of the stored paged state `st`, one at a time (the reader holds the skeleton, and a page with what it is
+/// read below):
 /// the skeleton stripped, then, collection by collection, each page keeping an element after the
 /// strip, grafted at its path below the skeleton's spine along it and the record of each paged
-/// collection on the way (`View::context`). With `keys`, a page of a map or set also holds the
-/// records of the keys or values its records hold that lie on other pages (a key reads as the
-/// join of its records, §5.6; equal values read once, §5.5), so each piece reads as
-/// the whole does there; `Ok(None)` when a collection is paged inside another's elements or in
-/// a record whose key another holds too (a key's records then reach into other pages: the caller reads whole). `each` returns whether to stop;
-/// the result is whether it did.
-pub fn each_piece(st: Paged<'_>, keys: bool, each: &mut dyn FnMut(&Fragment) -> bool) -> Result<Option<bool>, Error> {
-    let nested = every_path(st.paths).iter().any(|p| (0..p.len()).any(|n| st.paths.below(p.split_at(n).0).is_some_and(|x| x.here)));
-    if keys && nested {
-        return Ok(None);
-    }
+/// collection on the way (`View::context`). What a read joins of records on other pages (equal keys, §5.6, or
+/// values, §5.5) a piece lacks. `each` returns whether to stop; the result is whether it did.
+pub fn each_piece(st: Paged<'_>, each: &mut dyn FnMut(&Fragment) -> bool) -> Result<bool, Error> {
     let (mut v, s) = View::open(st);
-    if keys && !s.reads_apart(v.paths) {
-        return Ok(None);
-    }
     if each(&s) {
-        return Ok(Some(true));
+        return Ok(true);
     }
     for p in every_path(v.paths) {
         let mut context = None;
         for i in 0..v.pages(&p)? {
-            let Some(g) = v.piece(&s, &mut context, &p, i, keys)? else { continue };
+            let Some(g) = v.piece(&s, &mut context, &p, i)? else { continue };
             // counted: tests read the most a walk holds
             osis_base::costs::peak("paged state: piece held", g.approx_bytes() as u64);
             if each(&g) {
-                return Ok(Some(true));
+                return Ok(true);
             }
         }
     }
-    Ok(Some(false))
+    Ok(false)
 }
 
 /// The paths of every collection in `paths`, outer before inner.

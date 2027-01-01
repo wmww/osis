@@ -25,7 +25,7 @@
 
 use super::Tx;
 use super::blobs::TxBlobs;
-use super::large::{Opens, Trees, below, links_in, opens, tree_blobs};
+use super::large::{Opens, Trees, below, opens, tree_blobs};
 use osis_base::memo::{Memo, Stamps, Verdicts};
 use crate::error::{Error, Result};
 use osis_base::{Ak, BlobId, CommitId, Link, Tid};
@@ -44,15 +44,7 @@ pub(crate) enum Source {
 fn roots_of(tx: &mut Tx<'_>, t: &Tid, s: &Source) -> Result<Vec<Link>> {
     let mut roots: Vec<Link> = Vec::new();
     match s {
-        // a piece at a time, each read as the whole reads there (`Tx::each_piece`)
-        Source::State(ak) => tx.reading(t, ak, None, |tx| {
-            tx.each_piece(t, ak, true, &mut |f| {
-                if let Some(v) = f.read() {
-                    links_in(&v, &mut roots);
-                }
-                Ok(false)
-            })
-        })?,
+        Source::State(ak) => roots = super::refs::links_now(tx, t, ak)?,
         Source::Body(c) => {
             let Some(on) = tx.core.ix.commits.get(c).map(|m| m.view.aspects_on(t).filter(|ai| m.holds(*ai)).collect::<Vec<usize>>()) else { return Ok(roots) };
             osis_base::costs::count("tree refs: parts read", on.len() as u64);

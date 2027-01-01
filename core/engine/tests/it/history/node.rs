@@ -678,8 +678,7 @@ impl<'a> Node<'a> {
         e.check_closure();
         for (n, t) in &self.of.things {
             out.insert(format!("{n} held"), (e.closure_holds(t) && !e.destroyed(t)).to_string());
-            let refs: BTreeSet<String> = e.references_to(t).unwrap().iter().filter(|r| !r.ak.ephemeral() && self.of.things.values().any(|t| *t == r.source)).map(|r| format!("{} {} {:?} x{}", self.of.name(&r.source), r.ak.as_str(), r.kind, r.count)).collect();
-            out.insert(format!("{n} referenced"), refs.into_iter().collect::<Vec<_>>().join(", "));
+            out.insert(format!("{n} referenced"), backlinks(e, self.of, t).join(", "));
             let grants = e.grants(t);
             if !grants.is_empty() {
                 out.insert(format!("{n} grants"), grants.iter().map(|(h, g)| format!("{}: {g:?}", self.of.actor(h))).collect::<Vec<_>>().join(", "));
@@ -788,6 +787,11 @@ impl<'a> Node<'a> {
         self.peer.engine.pending().len()
     }
 
+    /// The references to thing `t` from things of the history.
+    pub fn backlinks(&self, t: &str) -> Vec<String> {
+        backlinks(&self.peer.engine, self.of, &self.thing(t))
+    }
+
     /// Whether this node holds thing `t`.
     pub fn has(&self, t: &str) -> bool {
         self.peer.engine.closure_holds(&self.thing(t))
@@ -815,4 +819,9 @@ impl<'a> Node<'a> {
     pub fn role_on(&self, t: &str, who: impl Into<Grantee>) -> Option<Role> {
         self.peer.engine.grants(&self.thing(t)).get(&self.of.grantee(&who.into())).map(|g| g.role)
     }
+}
+
+fn backlinks(e: &osis_engine::Engine, of: &Played, t: &Tid) -> Vec<String> {
+    let refs: BTreeSet<String> = e.references_to(t).unwrap().iter().filter(|r| !r.ak.ephemeral() && of.things.values().any(|t| *t == r.source)).map(|r| format!("{} {} {:?} x{}", of.name(&r.source), r.ak.as_str(), r.kind, r.count)).collect();
+    refs.into_iter().collect()
 }

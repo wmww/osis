@@ -286,7 +286,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
     // states gave goes, then dropped
     for (t, ak) in &aspects {
         crate::apply::rebuild(tx, t, ak)?;
-        crate::engine::refs::clear(tx, t, ak)?;
         tx.txn.drop_aspect(t, ak)?;
         super::destroy::forget_aspect_rows(tx, t, ak)?;
     }

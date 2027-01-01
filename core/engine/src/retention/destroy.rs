@@ -91,7 +91,6 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     for (ak, ..) in &aspects {
         let k = (*t, ak.clone());
         crate::apply::rebuild(tx, t, ak)?;
-        crate::engine::refs::clear(tx, t, ak)?;
         tx.txn.drop_aspect(t, ak)?;
         // what the state gave goes with it
         // as a node that never held it (spec/history.md §12 Forgetting); no write on it is owed

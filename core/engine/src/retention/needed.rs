@@ -422,7 +422,7 @@ pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
 
 /// The things that need `t` held (the module doc), but `t`, each with why (one thing may come
 /// more than once): those that name it as an actor (`State::names`), those in the node closure whose state holds a strong to it
-/// (`refs::to`), those a
+/// (`refs::held_by`), those a
 /// pending commit it signed or whose first awaited record it is (`Indexes::pend_by`) writes on
 /// (a record only another part awaits is due once the commit pends on it), and, in the node
 /// closure, those a held commit on it has a part missing on. The rule (`holding`) and the explainer (`Engine::why_kept`)
@@ -439,15 +439,8 @@ pub(crate) fn needs(j: &mut Judge<'_, '_>, t: &Tid) -> Result<Vec<(Tid, Need)>> 
     let mut out: Vec<(Tid, Need)> = pending.chain(waiting).collect();
     // a strong from a thing the node closure holds (a weak only points; one kept only
     // as a certificate needs nothing by what its state names)
-    let refs = crate::engine::refs::to(j.rows(), t)?;
-    // a strong in a held body of a thing whose history holds its targets (`refs::kept`)
-    let kept = crate::engine::refs::kept::to(j.rows(), t)?;
-    out.extend(kept.into_iter().filter(|(s, _)| core.ix.closure.holds(s)).map(|(s, ak)| (s, Need::Strong(ak))));
-    for r in refs {
-        if crate::engine::refs::holds_target(r.kind, &r.ak) && core.ix.closure.holds(&r.source) {
-            out.push((r.source, Need::Strong(r.ak)));
-        }
-    }
+    let by = crate::engine::refs::held_by(j.rows(), t)?;
+    out.extend(by.into_iter().filter(|(s, _)| core.ix.closure.holds(s)).map(|(s, ak)| (s, Need::Strong(ak))));
     out.retain(|(x, _)| x != t);
     Ok(out)
 }

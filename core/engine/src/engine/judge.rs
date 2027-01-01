@@ -205,8 +205,8 @@ impl<'j, 'a> Judge<'j, 'a> {
         if let Some(idx) = o.pages.as_ref().filter(|i| !i.whole()) {
             let skeleton = o.f.reduced(idx.paths());
             let mut present = false;
-            let mut w = super::pages::StoredPages::new(self.rows, tid, ak, idx, None)?;
-            let r = osis_crdt::each_piece(osis_crdt::Paged { skeleton: &skeleton, paths: idx.paths(), pages: &mut w, gone: &|_| false }, false, &mut |f| {
+            let mut w = super::pages::StoredPages::new(self.rows, tid, ak, idx)?;
+            let r = osis_crdt::each_piece(osis_crdt::Paged { skeleton: &skeleton, paths: idx.paths(), pages: &mut w, gone: &|_| false }, &mut |f| {
                 present = f.present();
                 present
             });
