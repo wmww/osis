@@ -21,7 +21,7 @@
 
 use osis_base as base;
 use osis_crypto as crypto;
-use osis::core::{CAPS, DIAL, HOLDS, NAME, RETENTION, RetentionSetting, SETTINGS};
+use osis::core::{BODY, CAPS, DIAL, HOLDS, NAME, RETENTION, RetentionSetting, SETTINGS};
 use osis::{ActorId, Aspect, Error, GrantOpts, Link, LinkInfo, LinkOpts, Osis, ReadOnly, Result, Role, SetRoleOpts, Store, Tid, Value, Weak};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
@@ -131,7 +131,7 @@ impl Realm {
                 if let Some(of) = db.at(p, OF).get()? {
                     return Ok(Some(of));
                 }
-                if db.aspects(p)?.iter().any(|a| !a.core())
+                if db.aspects(p)?.iter().any(|a| !a.core() || [NAME.name(), BODY.name(), HOLDS.name()].contains(a))
                     && let Poll::Ready(r) = synced.as_mut().poll(cx)
                 {
                     r?;
