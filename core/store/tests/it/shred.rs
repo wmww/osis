@@ -6,6 +6,7 @@ use crate::common::*;
 use osis_base::{BlobId, CommitId};
 use osis_crypto::SeededRng;
 use osis_store::{AspectUnit, Evidence, PendingKind, Shred, Store};
+use std::collections::BTreeSet;
 
 /// A store on a device recording every row and blob written (`MemoryBackend::record_history`).
 fn recorded() -> (MemDevice, SeededRng, Store) {
@@ -265,6 +266,45 @@ fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
     assert_eq!(found(&mut s, b"WRAPPED-BLOB-MARK"), vec![], "a dropped wrap opened its blob");
     // the freed ciphertexts are still in the attacker's hands
     assert_eq!(dev.backend.blob_history().iter().filter(|(_, b)| b.is_some()).count(), 4);
+}
+
+// notes/test-security.md, Forensic attack: a key or a wrap opens its blob wherever it lies in what was recovered (at the
+// start, at any offset, at the very end), however many others are looked for beside it, and one cut short opens nothing
+#[test]
+fn the_attack_finds_a_secret_wherever_it_lies() {
+    for among in [0, 1, 4, 5, 60, 500] {
+        let (dev, mut rng, mut s) = recorded();
+        let secret = osis_crypto::Secret32::from_bytes([9; 32]);
+        let mut due = BTreeSet::new();
+        let mut keys = SeededRng::from_u64(1);
+        let mut t = s.transaction(&mut rng).unwrap();
+        let places = [(0, 0), (1, 0), (0, 1), (7, 9), (8, 8), (63, 0), (64, 65), (3000, 5), (5, 3000), (20_000, 0)];
+        for (i, (before, after)) in places.into_iter().enumerate() {
+            for (wrapped, cut) in [(false, false), (true, false), (false, true), (true, true)] {
+                let (key, b) = osis_crypto::encrypt_blob(&[], format!("{i} {wrapped} {cut}").as_bytes(), &mut keys).unwrap();
+                let id = osis_crypto::blob_id(&b);
+                let mut left = if wrapped { osis_crypto::wrap(&secret, &id, &key, 1).unwrap().to_vec() } else { key.expose().to_vec() };
+                if cut {
+                    left.pop();
+                } else {
+                    due.insert(id);
+                }
+                t.put_blob(&id, b).unwrap();
+                t.put_local(&[b"left/".as_slice(), &id.0].concat(), &[vec![0xee; before], left, vec![0xee; after]].concat(), Shred::No).unwrap();
+            }
+        }
+        for _ in 0..among {
+            let (_, b) = osis_crypto::encrypt_blob(&[], b"its key is nowhere", &mut keys).unwrap();
+            t.put_blob(&osis_crypto::blob_id(&b), b).unwrap();
+        }
+        t.commit().unwrap();
+        let ev = Evidence { secrets: vec![*secret.expose()], ..Evidence::of(s.forensic_keys().unwrap(), &dev.backend) };
+        let found: BTreeSet<BlobId> = osis_store::attack(&ev, Some(&CIPHERS)).into_iter().filter_map(|r| match r.from {
+            osis_store::Source::Blob { id, .. } => Some(id),
+            _ => None,
+        }).collect();
+        assert_eq!(found, due, "beside {among} whose keys are nowhere");
+    }
 }
 
 // spec/crypto.md, Deleted stays deleted: the attack reads what the store keeps in clear (pointer and

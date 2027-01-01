@@ -587,7 +587,6 @@ fn added(r: &[(UnitName, Event)]) -> Vec<BlobId> {
 
 // ---- kept in a blind store ----
 
-/// Writer `n`: whom it signs as, and its key.
 fn sealed(n: u8) -> Wrap {
     Wrap::Sealed([n; WRAP_LEN])
 }

@@ -75,7 +75,6 @@ fn wrap(n: u8) -> Wrap {
     Wrap::Sealed([n; WRAP_LEN])
 }
 
-/// What signs as writer `n`.
 /// An entry of `b` under `s`, stamped by writer 1; `role`: a role entry, which no one stamps.
 fn entry(s: &Unit, b: BlobId, role: bool) -> Entry {
     let wrap = if role { Wrap::Open([1; OPEN_WRAP_LEN]) } else { wrap(1) };

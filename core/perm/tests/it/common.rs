@@ -172,13 +172,17 @@ pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
     if p.undecided() != undecided.iter().map(|&t| tid(t)).collect() {
         return Some(format!("undecided: the model {undecided:?}, perm {:?}", p.undecided()));
     }
-    let forks: BTreeSet<BTreeSet<(Id, usize)>> = p.open_forks().iter().map(|f| f.iter().map(|x| place(p, x)).collect()).collect();
+    let listed = p.forks();
+    if listed.open != p.open_forks() {
+        return Some(format!("open forks: listed {:?}, told of {:?}", listed.open, p.open_forks()));
+    }
+    let forks: BTreeSet<BTreeSet<(Id, usize)>> = listed.open.iter().map(|f| f.iter().map(|x| place(p, x)).collect()).collect();
     // (what a self-revoke takes of its author's own is told as the self-revoke)
     let theirs: BTreeSet<BTreeSet<(Id, usize)>> = model.forks().into_iter().map(|f| f.into_iter().map(|x| if (40..90).contains(&x.1) { (x.0, x.1 % 10) } else { x }).collect()).collect();
     if forks != theirs {
         return Some(format!("forks: the model {:?}, perm {forks:?}", model.forks()));
     }
-    let keys: BTreeSet<m::Set> = p.forks().keys.iter().map(|f| f.rivals.iter().map(|s| uncid(&(*s).into())).collect()).collect();
+    let keys: BTreeSet<m::Set> = listed.keys.iter().map(|f| f.rivals.iter().map(|s| uncid(&(*s).into())).collect()).collect();
     if keys != model.key_forks() {
         return Some(format!("forks of keys: the model {:?}, perm {keys:?}", model.key_forks()));
     }
