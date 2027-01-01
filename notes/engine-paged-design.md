@@ -1,5 +1,5 @@
 # Engine: what a paged state should be
-> Summary: A study, not built: what made the faults of states held in pages possible, the one rule that would end most of them (a state knows what of it is not loaded, and is never read cut from its root), what that deletes and costs, and the shapes rejected.
+> Summary: A study, tried for joins and not on main: what made the faults of states held in pages possible, the one rule that would end most of them (a state knows what of it is not loaded, and is never read cut from its root), what a trial of it showed (no dearer, but more code, and not yet right for lists), and the shapes rejected.
 
 **Statement**: storage is invisible. A page is how bytes are kept, and no operation knows of it.
 
@@ -21,15 +21,29 @@ The two failed reads are the first kind one layer down (issues/core-structure.md
 2. **A piece is read from its root only**: the path down to it with each case, creation and reset, then a page. What a page adds is the piece's read less the path's own. What other pages hold of the same key or value is a miss, answered by the index.
 3. **A join says what it touched**, and that is written back.
 
-**Deleted**: the forecasts, some 510 lines with their comments by count (230 in `paging.rs`, 257 in `pages.rs`, 28 in `reset.rs`), each rule of which repeats one of spec/crdt.md. Some 250 would come in their place: that is a guess.
-
 **Impossible then**: all of the first kind. Of the second all but the equal value on two pages, which becomes a miss instead of a wrong count. Of the third none.
 
-**Cost to a small value**: no byte stored and no wire change. In memory one pointer per map or set: `Map` is 96 bytes and `Set` 72, and `Fragment`, sized by `Seq` at 104, stays at 112. One branch at a lookup. Large values keep their pages, and the reset and the snapshot still go a page at a time.
+**No wire change**, and no byte stored more.
 
-**What must change first**: `Fragment::reach` copies a whole entry where a join writes inside it (`piece_at`, maps). Under this rule that would load the whole collection below for each edit. It has to go down into an entry that no other record of its key or dot is read with, and take it whole elsewhere. That is the rule `read_needs` holds today, moved into the operation it describes.
+## What a trial showed
+Joins, removals of a gone delta's writes, resets and the state at a body's positions were built so. Ops, reads by path and undo of ops still forecast, and a join's forecast still says what to write back.
 
-**Order**: joins first, by themselves, judged by `counts::inside_a_huge_value` and `any_history_is_the_same_in_pages_large`. If either the work or the code grows, stop there. Then reads and ops, then pieces and the reset, then what a join touched.
+- **Lists did not come out right.** The engine's default tests pass but for one check of work, where the small case halved. Of 150 stories of `any_history_is_the_same_in_pages_large`, 4 fail that pass on main, each with a reference counted too often. The three told shorter are each of a list in pages that a snapshot joins. Untraced. A sequence kept its own way of noting a miss there (`seq_lin::Partial`), bridged to the new one: it should have the same one. A test of osis-crdt fails as well, as its harness does not know the new kind of miss.
+- **It is more code, not less**: 800 lines of code for 462, comments and tests left out. The records that note a miss take some 200, and telling a state what is loaded of it 100. The forecasts left to delete are some 300 lines, and ops and reads need something in their place. So at the end it comes to about as much code as now, by guess. **The gain is in faults, not in size.**
+- **No count grew but by a constant**, receiving a commit on a map of n entries below a key:
+
+  | at n = 3, 1,000 and 10,000 | pages read before, after | values read for references before, after |
+  |---|---|---|
+  | an entry set | 0, 1, 1: the same | 14, 58, 58: 6, 7, 7 |
+  | an entry removed | 0, 1, 1: the same | 12, 52, 52: 4, 9, 9 |
+  | the map replaced | none | 10, 2006, 20006: 10, 2160, 21450 |
+
+- **Runs**: a commit received asked a state in pages twice in all, a removal three times, at 100 entries as at 10,000; a replace and a small value never. A hostile chain of keys, where each dot stands under two, can ask for one more page at each run. What bounds it: once the runs have looked at more pages than the state has, it is loaded whole. That is reasoned, not seen: the chain tried had its dots on few pages and took two runs.
+
+What to know before building it again:
+- **`Fragment::reach` goes into an entry** that no other record of its key or dot is read with. It takes along one more write by which the entry is present (a witness), or an entry emptied there would look gone with its key. This alone is what cut the values read, and it stands without the rest.
+- **What is loaded belongs to the copy that holds it.** Shared between clones, a debug check that loaded a clone whole told the original that its pages were loaded, and absence was silent again. Only what was missed is shared, and that by the run under way, never between threads.
+- **Where the type cannot say "not loaded"**: whether a collection is empty (one in pages counts as there); the records of a sequence walked directly (`Seq::elems`); what is asked outside a run, whose misses nobody reads; taking writes out in place, which walks the pages loaded and no others.
 
 ## Rejected
 - **Every value in pages, a small one being one page.** It leaves the fault: a second page not loaded is as silent as before. It also costs small values most, as measured with the layout of today, without the tables' own overhead:
