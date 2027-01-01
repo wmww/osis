@@ -18,6 +18,7 @@ All of spec/actors.md, spec/validity.md and spec/permissions.md, the closing of 
 4. **Two controls that show nothing**: osis-perm's `honest::controls` reads the same with `sides` or `least` of `Rules` off. `live` at full size was not run on these rules.
 5. **Cost**: a commit by each of n keys, where the keys' line and an open fork of them are both long, still costs n² small steps to judge (`counts::many_successions_cost_what_they_weigh` says which). Opening them costs n log n.
 6. Notes that describe rules before these: notes/actors.md, vouches.md, perm.md, forks.md, engine-roles.md, opaque-for-tess.md. Some references to spec/actors.md name sections since renumbered.
+7. **An answer gives a revoked admin its role back**: a vouch that answers a succession and does not name a revoke, as its writer had not heard of it, ends that the revoke counts where it had come in time. Until another admin vouches for it the revoked one is an admin again, and can revoke that admin: the node then stays on its side, with no fork shown. Shown in the model, not tried in the engine: notes/studies/whose-commit.md, Today's rules break by the same thing.
 
 ## Thought out, not built
 **For 1, split `roles` from `content` in lists and vouches, and pend on missing `roles`** (reusing `spec/commits.md §2`'s waiting rule for `basis`):
