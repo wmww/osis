@@ -7,7 +7,7 @@
 
 `OSIS_PAGED_START=<seed> OSIS_PAGED_SEEDS=1 cargo test -p osis-engine --test it -- --ignored any_history_is_the_same_in_pages_large`
 
-- **Seed 20838318771**: ``called `Result::unwrap()` on an `Err` value: Mismatch("a paged array needs a page sink")`` (core/crdt/src/codec.rs). A state is encoded in one piece that holds a paged array.
+- **Seed 20838318771**: `Mismatch("a paged array needs a page sink")` (core/crdt/src/codec.rs). A state is encoded in one piece that holds a paged array.
 - **Seed 20838318784**: `references of Tid(KedvM-..) Ak("t:l.0"), Now: what is held less the rows: Delta({(.., Strong): -1, ..`. Rows stand for references the state does not have. Whether the state or the rows are wrong is not established.
 
 Another seed of the same test, with another failure: issues/a-page-lists-one-less.md.
