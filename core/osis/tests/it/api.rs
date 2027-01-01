@@ -399,7 +399,9 @@ fn a_write_is_by_one_actor() {
     let set = |ts: &[osis::Tid], by: Option<osis::ActorId>| {
         n.set(n.get() + 1);
         let mut w = db.write();
-        by.map(|a| w.act_as(a));
+        if let Some(a) = by {
+            w.act_as(a);
+        }
         ts.iter().for_each(|t| w.at(*t, untyped("t:x.0")).set(&Value::Int(n.get())).unwrap());
         w.commit().map(|c| c.and_then(|c| common::commit(&db, c)).map(|c| (c.author, c.behind)))
     };

@@ -10,4 +10,4 @@
 - **Seed 20838318771**: `Mismatch("a paged array needs a page sink")` (core/crdt/src/codec.rs). A state is encoded in one piece that holds a paged array.
 - **Seed 20838318784**: `references of Tid(KedvM-..) Ak("t:l.0"), Now: what is held less the rows: Delta({(.., Strong): -1, ..`. Rows stand for references the state does not have. Whether the state or the rows are wrong is not established.
 
-Another seed of the same test, with another failure: issues/a-page-lists-one-less.md.
+Both fail still where a removal loads the other records of its key (`Fragment::read_needs`, core/crdt/src/paging.rs; the test `a_key_stands_by_the_record_left_of_two`), which mended a third seed. What that one teaches: a count that falls below zero makes the node set a received commit aside as a fault, so wrong rows can show as a commit missing from history, far from their cause. `OSIS_PAGED_SHRINK=1` with `--nocapture` prints a shorter story, and told by hand over the seeds 0 to 17 of `alike` it gets short.

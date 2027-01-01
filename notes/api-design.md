@@ -42,7 +42,7 @@ Leaving out something osis does is no way to be small: what an app can no longer
 - A fire is an event and may be held by nobody, so it alone is heard: `on_fire`.
 
 **4. What is written together is one `Write`**: one commit, by one actor, whole or not at all. Creating, editing, firing, purging and reverting are all operations of it.
-- It is refused before anything applies, so making a `Write` and dropping it asks whether it could be made.
+- It is refused before anything applies. Whether something could be done is a question, so a read (statement 3), and no write made to be dropped. `revert` still answers so: issues/ui-thread-waits-on-node.md.
 - What the model makes a commit by itself, a change of roles, is a call named for the act.
 
 **5. Say what is to be, not how to get there.** `set` makes a value equal for as long as the write lasts, `set_role` makes a grant equal. Raising, lowering, revoking, leaving and ending a link are then one act.
