@@ -1197,17 +1197,16 @@ impl Transaction<'_> {
             e.0 += 1;
             e.1 += n;
         };
-        let ak_of = |k: &[u8]| -> String {
-            let n = k.get(16..20).and_then(|b| <[u8; 4]>::try_from(b).ok()).map_or(0, |b| u32::from_be_bytes(b) as usize);
-            String::from_utf8_lossy(k.get(20..20 + n).unwrap_or_default()).into_owned()
-        };
         for (k, v) in self.cat_scan(b"", b"", usize::MAX)? {
             let size = k.len() + v.len();
             match k.first().copied() {
-                Some(kind::ASPECT) => add(&mut out, format!("aspect {}", ak_of(&k)), size),
+                Some(kind::ASPECT) => add(&mut out, format!("aspect {}", aspect_of_key(&k)?.1), size),
                 Some(t @ (kind::TABLE | kind::INDEX)) => {
                     let name = match t {
-                        kind::TABLE => format!("table {} {}", ak_of(&k), k.last().copied().unwrap_or(0)),
+                        kind::TABLE => {
+                            let (idx, of) = k.split_last().ok_or(Error::Corrupt("table"))?;
+                            format!("table {} {idx}", aspect_of_key(of)?.1)
+                        }
                         _ => format!("index {}", String::from_utf8_lossy(k.get(5..).unwrap_or_default())),
                     };
                     let root = u64_value(Some(v))?.unwrap_or(0);

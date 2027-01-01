@@ -44,7 +44,7 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 - **So a failed durable write closes the store**: every call fails until it is opened again, which reads what the disk holds. The node closes with it. There is no recovery in place: everything held in memory would have to be derived again, which is what an open does.
 - A commit answers with its outcome: landed, not applied, or unknown (a failed sync). The API: `Error::Storage`, `Error::OutcomeUnknown`, then `Error::Closed`.
 - **An open must read the disk, not the cache.** It syncs the redb file and drops its cached pages first. Only Linux and Android can do that: elsewhere an open after a failed sync fails until the process restarts.
-- Opening also repairs a root record whose sync failed (`RootStorage::repair`). Without that the store could move on to a root the disk lacks.
+- **An open writes the root record again** (`RootStorage::repair`): no run knows whether a sync of it failed in an earlier one, and the store could move on to a root the disk lacks.
 
 ## Failed reads
 **Principle**: a failed read is no fact of the node's state, so no outcome rests on one, however the code took the error.

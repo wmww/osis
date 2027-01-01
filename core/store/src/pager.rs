@@ -58,9 +58,13 @@ impl Default for StoreConfig {
 }
 
 impl StoreConfig {
-    /// An error for a shape outside 2..=65536 children or pages below 64 bytes.
+    /// The least `page_max`: two of an interior page's entries fit a page whatever their keys (`btree`, a quarter page
+    /// at most each), else a tree of such keys would grow for ever.
+    pub(crate) const PAGE_MIN: usize = 128;
+
+    /// An error for a shape outside 2..=65536 children or pages below `PAGE_MIN`.
     fn validate(&self) -> Result<(), Error> {
-        if !(2..=65536).contains(&self.arity) || self.page_max < 64 {
+        if !(2..=65536).contains(&self.arity) || self.page_max < Self::PAGE_MIN {
             return Err(Error::Misuse("config"));
         }
         Ok(())
@@ -1494,17 +1498,17 @@ mod tests {
         b.dump().iter().filter(|(k, _)| k.first() == Some(&prefix)).count()
     }
 
-    // notes/local-store.md, Tables: a shape of 2..=65536 children and pages of 64 bytes or more.
+    // notes/local-store.md, Tables: a shape of 2..=65536 children and pages of `PAGE_MIN` or more.
     #[test]
     fn a_config_outside_its_shape_is_misuse() {
         let create = |arity, page_max| {
             let cfg = StoreConfig { arity, page_max, ..StoreConfig::default() };
             created(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), cfg, &mut SeededRng::from_u64(0)).err()
         };
-        for (arity, page_max) in [(1, 64), (65537, 64), (2, 63)] {
+        for (arity, page_max) in [(1, 128), (65537, 128), (2, 127)] {
             assert!(matches!(create(arity, page_max), Some(Error::Misuse(_))), "{arity} {page_max}");
         }
-        assert!(create(2, 64).is_none() && create(65536, 64).is_none());
+        assert!(create(2, 128).is_none() && create(65536, 128).is_none());
     }
 
     // A key-tree node naming a child past its arity is corrupt, as is one naming a child twice.

@@ -234,3 +234,63 @@ fn a_damaged_file_fails_and_never_panics() {
     assert!(told > 7, "{told} told as damage by redb");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A redb file whose next read fails once `bad` is set.
+#[derive(Debug)]
+struct BadReads {
+    file: redb::backends::FileBackend,
+    bad: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl redb::StorageBackend for BadReads {
+    fn len(&self) -> std::io::Result<u64> {
+        self.file.len()
+    }
+    fn read(&self, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
+        match self.bad.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            true => Err(std::io::Error::other("injected read fault")),
+            false => self.file.read(offset, len),
+        }
+    }
+    fn set_len(&self, len: u64) -> std::io::Result<()> {
+        self.file.set_len(len)
+    }
+    fn sync_data(&self, eventual: bool) -> std::io::Result<()> {
+        self.file.sync_data(eventual)
+    }
+    fn write(&self, offset: u64, data: &[u8]) -> std::io::Result<()> {
+        self.file.write(offset, data)
+    }
+}
+
+// notes/local-store.md, Failed reads: a failed read does not close the store, one made at a view neither: redb refuses
+// every call after it, and the next commit lands all the same
+#[test]
+fn a_read_failing_at_a_view_does_not_close_the_store() {
+    use osis_store::{MemoryRoot, RedbBackend, Shred, Store};
+    let dir = std::env::temp_dir().join(format!("osis-store-bad-read-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bad = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let open = || {
+        let (path, bad) = (dir.join("db"), bad.clone());
+        Box::new(RedbBackend::with_storage(move |_| {
+            let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
+            Ok(BadReads { file: redb::backends::FileBackend::new(file).map_err(std::io::Error::other)?, bad: bad.clone() })
+        }).unwrap())
+    };
+    let id = |n| BlobId([n; 32]);
+    let (root, mut rng) = (MemoryRoot::new(), osis_crypto::SeededRng::from_u64(0));
+    let mut s = Store::create(open(), Box::new(root.clone()), Default::default(), &mut rng).unwrap();
+    crate::common::commit(&mut s, &mut rng, |t| (0..40).for_each(|n| t.put_blob(&id(n), vec![n; 100_000]).unwrap()));
+    drop(s);
+    let mut s = Store::open(open(), Box::new(root), Default::default()).unwrap();
+    let v = s.view().unwrap();
+    bad.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!((0..40).any(|n| v.read(|t| t.get_blob(&id(n))).is_err()), "every blob cached");
+    drop(v);
+    crate::common::commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v", Shred::No).unwrap());
+    assert!(!s.closed());
+    assert_eq!(s.view().unwrap().read(|t| t.get_blob(&id(39))).unwrap(), Some(vec![39; 100_000]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

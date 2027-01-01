@@ -125,7 +125,7 @@ mod file {
     use super::*;
     use std::fs::{File, OpenOptions};
     use std::io::{Read, Seek, SeekFrom, Write};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     const MAGIC: &[u8; 8] = b"osisroot";
     /// magic, seq, rotation, key, check (first 8 bytes of BLAKE3 of the rest).
@@ -142,18 +142,15 @@ mod file {
     pub struct FileRoot {
         path: PathBuf,
         faults: Option<Faults>,
-        /// A slot's sync failed since the last `repair`: the disk may hold an older record in
-        /// either slot though both read the newest, so `repair` writes both again.
-        unsynced: bool,
     }
 
     impl FileRoot {
         pub fn new(path: PathBuf) -> FileRoot {
-            FileRoot { path, faults: None, unsynced: false }
+            FileRoot { path, faults: None }
         }
         /// Each slot write counts as one write of `faults` (crash tests).
         pub fn with_faults(path: PathBuf, faults: Faults) -> FileRoot {
-            FileRoot { path, faults: Some(faults), unsynced: false }
+            FileRoot { path, faults: Some(faults) }
         }
 
         fn encode(seq: u64, r: &RootRecord) -> [u8; SLOT] {
@@ -196,7 +193,7 @@ mod file {
         }
 
         /// Writes and syncs one slot. A failed sync is `Unsynced`: `repair` writes the slot again.
-        fn write_slot(&mut self, f: &mut File, slot: u64, bytes: &[u8; SLOT]) -> Result<(), BackendError> {
+        fn write_slot(&self, f: &mut File, slot: u64, bytes: &[u8; SLOT]) -> Result<(), BackendError> {
             let sync = match &self.faults {
                 Some(faults) => faults.check()?,
                 None => Synced::Yes,
@@ -204,10 +201,15 @@ mod file {
             f.seek(SeekFrom::Start(slot * SLOT as u64)).map_err(io)?;
             f.write_all(bytes).map_err(io)?;
             if sync == Synced::No || f.sync_all().is_err() {
-                self.unsynced = true;
                 return Err(BackendError::Unsynced);
             }
             Ok(())
+        }
+
+        /// Makes the file's being there, or gone, durable.
+        fn sync_dir(&self) -> Result<(), BackendError> {
+            let dir = self.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            File::open(dir).and_then(|d| d.sync_all()).map_err(io)
         }
     }
 
@@ -224,31 +226,25 @@ mod file {
                 Some((0, _, _)) => 1,
                 _ => 0,
             };
-            let created = !self.path.exists();
             let mut f = crate::backend::owner_only().read(true).write(true).create(true).truncate(false).open(&self.path).map_err(io)?;
             let bytes = osis_crypto::Zeroizing::new(Self::encode(seq, record));
             self.write_slot(&mut f, first, &bytes)?;
             self.write_slot(&mut f, 1 - first, &bytes)?;
-            if created && let Some(dir) = self.path.parent() {
-                File::open(dir).and_then(|d| d.sync_all()).map_err(io)?;
-            }
-            Ok(())
+            // a file with no record in it may be new
+            if slots.is_empty() { self.sync_dir() } else { Ok(()) }
         }
 
-        /// A crash between the slot writes leaves the old record in one slot, and a failed sync
-        /// may leave it on disk though it reads as replaced: overwrite both slots.
+        /// Writes the newest record over both slots, whatever they read: a crash between the slot writes leaves the
+        /// old one in one of them, and after a failed sync, in an earlier run too, the disk may hold it though both
+        /// read as replaced.
         fn repair(&mut self) -> Result<(), BackendError> {
             let slots = self.slots()?;
             let Some((_, seq, rec)) = slots.iter().max_by_key(|(_, s, _)| *s) else { return Ok(()) };
-            if !self.unsynced && slots.len() == 2 && slots.iter().all(|(_, s, _)| s == seq) {
-                return Ok(());
-            }
             let bytes = osis_crypto::Zeroizing::new(Self::encode(*seq, rec));
             let mut f = OpenOptions::new().read(true).write(true).open(&self.path).map_err(io)?;
             self.write_slot(&mut f, 0, &bytes)?;
             self.write_slot(&mut f, 1, &bytes)?;
-            self.unsynced = false;
-            Ok(())
+            self.sync_dir()
         }
 
         /// Overwrites both slots in place (each synced), then removes the file and syncs its
@@ -263,10 +259,7 @@ mod file {
             self.write_slot(&mut f, 1, &[0; SLOT])?;
             drop(f);
             std::fs::remove_file(&self.path).map_err(io)?;
-            if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
-                File::open(dir).and_then(|d| d.sync_all()).map_err(io)?;
-            }
-            Ok(())
+            self.sync_dir()
         }
     }
 }
@@ -328,9 +321,16 @@ mod tests {
         let w = faults.writes();
         r.repair().unwrap();
         assert_eq!(faults.writes(), w + 2, "both slots");
-        r.repair().unwrap();
-        assert_eq!(faults.writes(), w + 2, "once");
         assert_eq!(r.load().unwrap(), Some(rec(5, 0xe5)));
+        // the same after a restart, which remembers no failed sync
+        faults.at(1, crate::Fault::Unsynced);
+        assert_eq!(r.store(&rec(6, 0xf6)), Err(BackendError::Unsynced));
+        faults.at(0, crate::Fault::Crash);
+        let mut r = FileRoot::with_faults(path.clone(), faults.clone());
+        assert_eq!(r.repair(), Err(BackendError::Crashed), "a new open writes it again");
+        faults.revive();
+        r.repair().unwrap();
+        assert_eq!(r.load().unwrap(), Some(rec(6, 0xf6)));
         // Erase: no record, no file; a second erase finds nothing.
         r.erase().unwrap();
         assert!(!path.exists());

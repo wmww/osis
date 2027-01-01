@@ -624,6 +624,7 @@ mod tests {
         }
         fn alloc(&mut self) -> Result<u64, Error> {
             self.next += 1;
+            assert!(self.next < 100_000, "a tree that grows for ever");
             Ok(self.next)
         }
         fn page_max(&self) -> usize {
@@ -728,6 +729,20 @@ mod tests {
             remove(&mut u, root, key.as_bytes(), true).unwrap();
             assert!(u.units.values().all(|p| !p.windows(key.len()).any(|w| w == key.as_bytes())), "{key}");
         }
+    }
+
+    // notes/local-store.md, Tables: keys of the greatest length make a tree at the least page size
+    #[test]
+    fn the_longest_keys_fit_the_least_page() {
+        let max = crate::StoreConfig::PAGE_MIN;
+        let mut u = Mem { max, ..Mem::default() };
+        let root = create(&mut u).unwrap();
+        let mut model = BTreeMap::new();
+        for k in 0..50u8 {
+            put(&mut u, root, &vec![k; max / 4], vec![k; max / 4], false).unwrap();
+            model.insert(vec![k; max / 4], vec![k; max / 4]);
+        }
+        check(&mut u, root, &model);
     }
 
     // spec/crdt.md §8: large states page; notes/local-store.md, Tables: a page splits only past `page_max`.
