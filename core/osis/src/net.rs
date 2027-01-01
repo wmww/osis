@@ -345,10 +345,8 @@ async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx:
             }
         }
     }
-    if start.discover {
-        if let Some(key) = sets.key {
-            let _ = links.discover(key).await;
-        }
+    if start.discover && let Some(key) = sets.key {
+        let _ = links.discover(key).await;
     }
     // every way out tells the peers, before the runtime may go (`OwnRuntime`)
     loop {

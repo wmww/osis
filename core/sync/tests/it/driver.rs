@@ -765,7 +765,7 @@ fn an_address_with_no_name_serves_the_names_known() {
     d.configure(&[(None, bare.clone())], T0);
     d.hint(&[named(&other)], T0);
     let dials: Vec<_> = d.dial(T0, MAX_PEERS).into_iter().map(|x| x.1).collect();
-    assert_eq!(dials, [other.clone()], "nobody to look for at the first");
+    assert_eq!(dials, std::slice::from_ref(&other), "nobody to look for at the first");
     let listed = Address { url: "peer://10.0.0.9:9".into(), ..bare.clone() };
     d.hint(&[named(&other), named(&listed)], T0);
     let dials = d.dial(T0, MAX_PEERS);
