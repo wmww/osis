@@ -52,7 +52,7 @@ Filters are substrings joined by OR, and go after `--`. Use `--exact <module>::<
 - A call mixing an edit, a build and a hold may be denied whole by the permission system: split it.
 
 ## Profile choices
-Everything builds at `opt-level = 2` in one codegen unit, with line tables and `lto = "off"`; dependencies without debug info, debug assertions or overflow checks. In cargo's 256 units nothing generic is inlined across them, and perm's searches ran half as long again. The large crates (osis-engine, osis-sync, osis, osis-kit, osis-app) stay at 1 in 256 units: in one, an edit of the engine compiles for minutes on one core, and `opt-level = 2` saves them 2% of their tests. `split-debuginfo` is off, as its files pile up. Clippy prints `Compiling` for crates with build scripts: that is normal.
+Everything builds at `opt-level = 2` in one codegen unit, with line tables and `lto = "off"`; dependencies without debug info, debug assertions or overflow checks. In cargo's 256 units nothing generic is inlined across them, so tests run longer. Crates edited often stay in 256 units all the same. An edit of osis-perm costs about 4 CPU-s there and over 30 in one unit, for a third more CPU in its tests. An edit of the engine in one unit compiles for minutes on one core. The large ones (osis-engine, osis-sync, osis, osis-kit, osis-app) are at `opt-level = 1`: 2 saves them 2% of their tests. `split-debuginfo` is off, as its files pile up. Clippy prints `Compiling` for crates with build scripts: that is normal.
 
 ## Feature unification
 Cargo gives a package the union of the features everything in the build asks for. So `-p X` and `--workspace` resolve differently, and build part of the tree twice, unless every crate's features are the same in both. The gate checks this when a manifest changes.
@@ -74,7 +74,7 @@ In a warm worktree; CPU-s, since wall time follows load. More than three times t
 |---|---|
 | no-op `cargo build` | under 1 s |
 | one-line edit, `cargo test --no-run`: osis-engine and osis-sync | about 20 CPU-s |
-| the same: osis-perm; osis-crdt's lib | about 20; 45 CPU-s, on one core |
+| the same: osis-perm; osis-crdt's lib | about 4; 45 CPU-s, on one core |
 | edit osis-base, `cargo build --all-targets` | 330-390 CPU-s |
 | cold `cargo build`, then `--all-targets` | 82 s, then 53 s |
 | first GUI build on a built core | about 1240 CPU-s |

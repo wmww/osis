@@ -15,7 +15,7 @@ The gate is CPU-bound, so only less work shortens it (`tools/heavy --report` for
 
 Rejected:
 - Fake or remembered crypto in tests: tests and product would differ.
-- One codegen unit for the large crates: an edit of the engine compiles for minutes (notes/build.md, Profile choices).
+- One codegen unit for osis-perm and the large crates: an edit compiles for half a minute, or minutes (notes/build.md, Profile choices).
 - Deleting the pairs of histories, 6% of the default tests: of 129 planted faults none was caught by them alone, but a wrong rule where two features meet is what they are for, and no planted fault is one.
 
 Method: notes/test-harnesses.md, Measuring. Compare instructions: the same run's CPU-s moved by half with what else ran.

@@ -109,7 +109,9 @@ opt-level = 2
 codegen-units = 1
 lto = "off"
 
-# The large crates, edited often: an edit compiles again only the units it reached.
+# Crates edited often: an edit compiles again only the units it reached. osis-perm's searches are worth level 2.
+[profile.dev.package.osis-perm]
+codegen-units = 256
 [profile.dev.package.osis-engine]
 opt-level = 1
 codegen-units = 256
