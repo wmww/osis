@@ -1,7 +1,7 @@
 # Permissions: concepts and patterns
 > Summary: The permission concepts (actors, roles, equal admins, `sync`, mint admins), may-grant, sharing, moving a thing, usage patterns, public content, anonymous writing, the last admin, a revoked reader's copy. Map of the other permission notes.
 
-Principle: **a small set of concepts that compose**: things, actors, four ordered roles. A thing has grants, an actor has keys. A changing set of people is managed in one place by giving a thing an actor; nesting (a company, its departments, their people) follows and is not built in. Roles live on grants, never on references.
+Principle: **a small set of concepts that compose**: things, actors, four ordered roles. A thing has grants, an actor has keys. A changing set of people is managed in one place by giving a thing an actor; nesting follows and is not built in. Roles live on grants, never on references.
 
 Other permission notes: actors, their keys and who is behind them: notes/actors.md; revoke and lists: notes/revoking.md; vouches: notes/vouches.md; links: notes/links.md; who may purge: notes/deletion.md; how perm judges: notes/perm.md; keys: notes/keys.md; forks: notes/forks.md; grants without history: notes/history-less-grant.md.
 
@@ -11,7 +11,7 @@ Other permission notes: actors, their keys and who is behind them: notes/actors.
 - **Core has no concept of an account, a profile or a home**: a library makes them of things and actors (notes/accounts.md).
 - **A node acts by keys that change**: when who is behind an actor changes, its keys are replaced, and its grants stay. A key written on paper of an actor granted admin can read and take over what that one was granted, and is one admin among the others (issues/recovery-design.md).
 - **Everyone with a role sees the grants, blind stores included**, in the clear. They name actors, and nothing of who is behind these.
-- Admins are equals: seniority ranking is unintuitive and leaks into UX (notes/rank-design.md). A hostile admin is out of scope beyond per-node sides in a fork (notes/forks.md).
+- Admins are equals: seniority ranking is unintuitive and leaks into UX (notes/fork-alternatives.md). A hostile admin is out of scope beyond per-node sides in a fork (notes/forks.md).
 - Not promised: anonymity against network, timing and style analysis; a revoke reaching anyone before one of the revoker's nodes next syncs.
 - **Role `sync`** has no secret, so taking it away changes no key: peers stop serving once they hear.
 
@@ -39,7 +39,7 @@ A grant's value is a role and a may-grant flag. Without the flag, link joiners a
 ## Moving a thing
 - **Grant then revoke**: grant the new party admin, revoke the old one. The tid stays; a large set moves by handing over one shared thing.
 - **Plain copy**: mint M with the new party as admin and write T's current values as one's own writes. Loses authorship, edit history and what others may purge.
-- **Rejected: a copy with imported history.** Re-sourcing another thing's writes onto M interacts with purge, retention, validity and arrival order everywhere, while nothing first-party moves. The earlier design: `git log -S 'Import commit' -- spec/permissions.md`.
+- **Rejected: a copy with imported history.** Re-sourcing another thing's writes onto M interacts with purge, retention, validity and arrival order everywhere, while nothing first-party moves.
 
 ## Patterns
 - **Grant on a thing**: ad-hoc share of one or a few things. A seal of over 1 KB per actor, and a rotation after any of these replaces its keys, so not per note in a folder.
@@ -59,10 +59,7 @@ The public is an actor as any (notes/actors.md, The public). What granting it a 
 A pattern; needs no core mechanism. A public site off live osis data needs something holding the key to render: a rendering gateway, a node reading the thing as the public and serving HTML (the default); or a link plus a static JS reader, invisible to search engines. Which actor wrote it is public and stays so: a dedicated publisher identity that writes snapshots hides it. Deletion is best effort.
 
 ## Anonymous writing
-Not a priority; needs no machinery. Network, timing and style leaks apply to all.
-- Pseudonym: a fresh actor with its own key, joined via a link or grant.
-- Known writers, unlinkable edits: several people share one actor that has write on the thing. Any of them can purge any of its edits, and its edits made offline die at its revoke.
-- Re-publisher: a node the writers trust signs their edits again under its own identity.
+Needs no machinery; network, timing and style leaks apply to all. A pseudonym is a fresh actor joined by a link or grant. Several people who share one actor with write write unlinkably, and any of them can purge any of its edits. Or a node the writers trust signs their edits again as itself.
 
 ## The last admin
 Principle: **a thing goes adminless only by a call that says so.** The rule is the API's (notes/api.md, The last admin): a local confirmation, nothing on the wire. Built as `apply::validity::leaves_no_admin`, called from the writer rules of every local role commit. An actor that ends goes past it (issues/close-leaves-adminless.md).

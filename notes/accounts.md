@@ -51,11 +51,7 @@ Two nodes revoking each other make a fork on A. Two leaving at once can leave A 
 A reader of a thing sees F, never N, A or how many nodes there are: not in what it is sent nor in what it stores (libs/account/tests/it/stories.rs searches both). It sees that F's keys changed, and when. H's tid may show, as that of any thing a commit writes. The network address can tie two identities of one node together. The person's own nodes see which of them wrote what (`Stamp::behind`).
 
 ## The model of leaving
-(spec/keys.md §12; `git show db9ebab027:core/test/roles-model/src/leave.rs`.) A leaves a thing T by a commit any of its nodes may make. One rule: a node of the leaver that may not rotate T judges T's keys as if the leave were not applied, until the leave is out. Each weaker rule fails:
-- **Not rotating first where it may** (security): a node leaving T through A while it still writes T directly would go on under a key A's other nodes open.
-- **Counting the leaver's own nodes as holding the leave** (data loss): two nodes of A see each other hold it, drop T, and no node that stays ever gets it.
-- **Not waiting for the other leavers**: once a blind store has the leave the first node drops, and the second never learns of it.
-- **Applying the leave at once**, or separate moments for keys and for dropping: a node can give the leave to nobody.
+(spec/keys.md §12; `git show db9ebab027:core/test/roles-model/src/leave.rs`.) A leaves a thing T by a commit any of its nodes may make. One rule: a node of the leaver that may not rotate T judges T's keys as if the leave were not applied, until the leave is out. Each weaker rule fails: not rotating first where it may (it would go on under a key A's other nodes open); counting the leaver's own nodes as holding the leave, or not waiting for the other leavers (two nodes of A drop T and no node that stays ever hears); applying the leave at once.
 
 ## Not built
 A person whose nodes are all lost: issues/recovery-design.md. Settings: issues/settings.md. One node acting for several accounts as the app's own notion: a node's settings name one, though it may act for any whose thing it holds.

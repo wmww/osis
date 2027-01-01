@@ -49,12 +49,7 @@ Check a new arrangement against these.
 - Opening reads every commit (issues/start-cost-grows-with-held.md).
 
 ## Realms
-Not designed; a sketch. An organization is a realm (notes/tags.md), a channel is a chat its actor has write on, and a moderator role is a realm whose actor has admin. Nothing in chat or core prevents that. What it would meet:
-- One revoke replaces the realm's keys at once, and each channel changes its own when next written.
-- To everybody outside, the members are one sender, and any of them may edit or delete what another sent as the realm.
-- Roles only add up, so a mute or a ban from one channel is the app's to honour.
-- A member's node takes every other member's evidence and keys once: about 13 MB at 1000 members, over 1 GB at 100,000. Larger realms need readers that place nothing under big units.
-- A purge across channels shows private channels' tids.
+An organization is a realm (notes/tags.md), a channel a chat its actor has write on, a moderator role a realm whose actor has admin. Not designed. What it would meet: to everybody outside the members are one sender, and any of them may edit or delete what another sent as the realm; a mute or a ban from one channel is the app's to honour; and a member's node takes every other member's evidence and keys once, about 13 MB at 1000 members.
 
 ## Rejected designs
 - **A thing per member or per message**: whoever may edit the list of those things removes another's history. **Messages as map entries on a member's thing**: no admin can erase one message.

@@ -4,14 +4,7 @@
 ## The rule
 **A render depends on exactly what it read, and has no other way to read.** Without that, one chat message re-reads everything held and rebuilds every row of the page, and every view inherits it.
 
-What made views slow, and must stay impossible:
-1. Redrawing the whole tree as the only way to update.
-2. Listening declared apart from reading: it is always too broad or too narrow.
-3. Lists that build every row.
-4. Helper calls that quietly walk everything held.
-5. Dispatch that asks every listener about every change.
-6. Listeners that keep a copy of each value they watch.
-7. The same work done twice, such as a parent rendering a child to learn its shape.
+Must stay impossible: redrawing the whole tree as the only way to update; listening declared apart from reading (always too broad or too narrow); a list that builds every row; a helper that quietly walks everything held; asking every listener about every change; a listener that keeps a copy of what it watches; doing the same work twice, as a parent rendering a child to learn its shape.
 
 ## Core
 `db.tracking(&set)` gives a read-only handle on which every read also subscribes, in a `ReadSet`, under the same lock, so no change falls between the two. `set.sweep()` drops what was not read since the last sweep.

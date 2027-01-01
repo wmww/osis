@@ -8,19 +8,12 @@
 - A read loads the pages along its path. A join loads the pages holding the delta's dots, and in a map every record of a key whose read may move.
 - **Whole-position writes** (a replace or a removal) read nothing below their position.
 - **Writes** rewrite only touched pages and the changed skeleton.
-- **What it gives** (release build on a busy machine, ms, median of 9 commits in one session):
-
-| | in pages | in one row |
-|---|---|---|
-| one insert into a text of 1,000 / 10,000 / 100,000 chars typed in runs of 50 | 9 / 15 / 10 | 6 / 52 / 314 |
-| one entry put into a map of 500 / 5,000 | 3 / 2 | 9 / 34 |
-
-So a write is felt without pages from some 10,000 chars or 1,000 entries on.
-- **A whole replace goes a page at a time** (`pages::join_reset`): no faster, but a map of 100,000 entries not loaded is replaced holding under 1 MB more, where loading it takes 390 MB.
+- Without pages a write is felt from some 10,000 chars or 1,000 entries on.
+- **A whole replace goes a page at a time** (`pages::join_reset`): no faster, but the old value is never held whole.
 
 ## Paged sequences
 - A paged text or list keeps its placement in a table. It is exact when present. A write it cannot follow removes it, and it is laid out again at the transaction's end.
-- **What the stored table gives**: the first insert into a text not loaded takes 12 / 14 ms at 10,000 / 100,000 chars, and 100 / 570 ms where the text is loaded and laid out whole. Later ones in a session pay for keeping it: 10 ms against 3 at 100,000.
+- The stored table serves the first edit of a text not loaded: without it that one lays the text out whole.
 - **The work bound**: run on what is loaded, load what the run missed, run again. Go whole only once the runs together cost about a whole pass. Work is counted, not runs, as edits far apart take many cheap ones.
 
 ## Streamed apply

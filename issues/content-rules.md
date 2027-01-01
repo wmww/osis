@@ -1,19 +1,13 @@
 # Content rules: what could still go
-> Summary: Why the content rules (spec/commits.md, crdt.md, history.md, sync-compaction.md) are as many as they are, the proposals still open, the ideas that failed, and the question of what a cancelled write leaves.
+> Summary: Why the content rules (spec/commits.md, crdt.md, history.md, sync-compaction.md) are as many as they are, a proposal, the ideas that failed, and the question of what a cancelled write leaves.
 > Priority: normal
 > Tags: spec, engine, retention, tess-call
 
 ## Why there are so many
 Content is asked for three things that pull apart: edits merge, whatever part of them a node holds; rewriting does not grow storage, so bodies are merged into snapshots and their commits forgotten; and a write can be taken back after others built on it, by a purge, an expiry or a revoke. The merge rule alone (spec/crdt.md §1-§7, §9) is self-contained. Nearly every other rule repairs the taking back of a write that a snapshot has already merged with others.
 
-## Proposals
-### 2. Only a snapshot covers. For Tess
-Ephemeral superseded parts drop a body with no snapshot, so the write that replaced it can fall alone, and that grew a repair ("until a held part on its aspect falls, then ask every stream again"). Delete them, once the compaction trigger covers bodies that expire (issues/spec-rewrite.md, 24, 31). Goes with them: `retention/memory.rs`, `osis_crdt::supersede`, and issues/superseded-parts-stay.md. issues/connection-lived-data.md replaces the rule anyway.
-
-### 6. Fetch back by asking, not by remembering
-A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (spec/history.md §4). Instead such a setting could make every dropped part of the aspect count as never received. Deletes `Dropped::dated`. Low value, not modelled.
-
-The re-snapshot duty and a forgotten commit's name go with the purge design (issues/purge-history-expiry.md, What falls away).
+## For Tess: only a snapshot covers
+Ephemeral superseded parts drop a body with no snapshot, so the write that replaced it can fall alone, and that grew a repair ("until a held part on its aspect falls, then ask every stream again"). Delete them, once the compaction trigger covers bodies that expire (issues/spec-rewrite.md, 24, 31). With them go `retention/memory.rs`, `osis_crdt::supersede`, and issues/superseded-parts-stay.md. issues/connection-lived-data.md replaces the rule anyway.
 
 ## Ideas that failed
 1. **A purged or expired write keeps its stamp and loses only its value.** The stamp lives in the body, which a node that never held it lacks, so reads would depend on arrival; a remnant that syncs is a fingerprint of deleted content.

@@ -39,10 +39,7 @@ A state that equals one held body is stored as that commit's ID, so it costs abo
 - Paged states are never references.
 
 ## Open
-- Not load-bearing: the delta hash in `ou/` rows, the salt in `bp/`, and the nonce of a `created.0` part.
-- **Entry rows in the sync store** take about 850 B for a thing alone.
-- **Pairing** mints an empty thing, only so that its link carries nothing of the account. A link to the profile, which the new node gets anyway, would save it, if such a link is safe to hand out once.
-- **Embed small data** rather than point at it: a 28 B value is named by a 32 B hash.
+Not load-bearing: the delta hash in `ou/` rows, the salt in `bp/`, and the nonce of a `created.0` part. Entry rows in the sync store take about 850 B for a thing alone.
 
 ## Rejected
 - One signature for commit and stamp (above).

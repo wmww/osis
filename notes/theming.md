@@ -1,12 +1,7 @@
 # Theming
 > Summary: The app's theming: a theme is a fixed set of parameters every platform implements once; no CSS, no per-theme code. The design rules, and what each parameter is for. A first draft.
 
-## Goals
-- **Diverse**: the knobs reach designs as different as the six defaults (Clarity, Glass, Project, Memphis, Slate, Velocity), and users can make equally distinct themes of their own.
-- **Implementable everywhere**: every value of every parameter is implemented once per platform, with plain 2D primitives (fills, gradients, rounded rects, skews, shadows, masks, an optional backdrop blur), and does not depend on how a particular widget is built.
-- **Hard to get wrong, not impossible**: no arbitrary CSS, which ties themes to one implementation's structure and breaks layouts easily.
-- One theme gives both light and dark; mode is a user setting outside the theme, as are other user settings.
-- Themes are data: stored in osis as a thing (sync, sharing) once built.
+A theme is data, later a thing of its own: one value for each parameter, light and dark both, and no CSS. Each value is implemented once per platform with plain 2D primitives, whatever a widget is built like. The knobs reach designs as different as the six defaults (Clarity, Glass, Project, Memphis, Slate, Velocity). Mode is the user's setting, outside the theme.
 
 ## Design rules
 - **A contextual colour from the content**: the open thing's colour (else the first among what it holds or links, else a soft grey); inside a sub-view that stands for a thing with a colour of its own, that thing's. A theme has no main colour of its own; each theme colour's `dynamic` says how much of the contextual colour mixes in.
@@ -14,7 +9,6 @@
 - **Text on cards** turns white once card bottom's dynamic passes about half.
 - **Outlines only where they frame**: panels and fields; cards (tiles, chips, the selection) have none.
 - **Things that must agree share one knob**: tiles, the selected sidebar row and chips share the card colours; cards, hover, selection, placeholder and search fields share slant; panel outline and shadow fade with the panel colour's alpha.
-- **One knob, one job**: label case and mark are separate enums rather than one bundle.
 - **Little motion**: only unobtrusive fades or motion that adds clarity.
 - **Fonts are shippable**: every font except the platform's system font is OFL and good for everyday app use (Tess: freely licensed, with variety).
 
@@ -28,5 +22,4 @@ The list, with every value, is app/mockup's themes.js (`THEME_SECTIONS`) and lib
 - **Shadow**: softness 0 is a hard Memphis shadow; panels scale theirs.
 
 ## Implementations
-- app/mockup (reference): engine.css implements every value once over the layout in style.css; the switcher's editor edits any parameter.
-- kit: `Theme` resolved into a `Look` for the screen's colour; `Look::card(tint)` resolves a card in the colour of the thing it stands for. Gaps: no panel blur (Vello has no backdrop blur), beams drawn without blur, the underline mark in the title's own colour, no custom themes or parameter editor in the app.
+app/mockup is the reference: engine.css has every value once, over the layout in style.css, and its editor sets any parameter. In kit a `Theme` is resolved into a `Look` for the screen's colour, and `Look::card(tint)` for a card's. Gaps in kit: no panel blur (Vello has none), beams without blur, the underline mark in the title's own colour, no custom themes.

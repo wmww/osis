@@ -26,7 +26,4 @@ A note is `name.0` and `body.0`, both core. `body.0` is the one freeform markdow
 - Sharing an event is an ordinary grant: no attendees or RSVP.
 - Left out of iCalendar: the rarer recurrence rules, attachments, priority, todos, journals.
 
-## Open
-- Recurrence and zone resolution as a shared library: the app's `time` does it.
-- Import and export for vCard and iCalendar.
-- Files (a blob with a mime type).
+Not built: recurrence and zone resolution outside the app, import and export, files (a blob with a mime type).

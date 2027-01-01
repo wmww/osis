@@ -5,7 +5,6 @@
 
 Today any positive act toward a node is consent to show it this node's IP (spec/sync-transport.md §3).
 
-- **Settings wanted later**: strangers only through relays; everything through one chosen relay.
 - **Open audiences**: whoever holds a locator of a public thing, or reads a profile that lists a node, learns its address.
 - **A node keeping data in a blind store** shows each connection how many units it holds, and "I keep this one" to whoever has a role on it. With one listening key, its contacts can tie that to it. It also learns which accounts open a thing there (accepted by Tess).
 

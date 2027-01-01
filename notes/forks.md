@@ -78,4 +78,4 @@ Weighed:
 - **E. An optional witness** that orders role changes: the only real prevention, and a trusted party unless one opts in.
 - **F. Admins only, and each user settles it**: the design. Users who choose differently split one thing until someone switches.
 
-Ranking admins does not avoid forks either (notes/rank-design.md).
+Ranking admins does not avoid forks either (notes/fork-alternatives.md).

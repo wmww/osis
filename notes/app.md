@@ -104,11 +104,7 @@ The side rail shows exactly when it and a page both fit in the window (`render::
 ## Running it
 `cargo run -p osis-app -- DIR --demo --theme glass`. DIR is the store, made on first run. `--demo` adds demo data once; `--dial ADDR` dials a node while the app runs and is not stored. A store from an older build does not open: start fresh, or on Android `adb shell pm clear net.osis.app`.
 
-Two nodes of one account, through a third node:
-1. `osis -s R init`, then `osis -s R serve --listen quic://127.0.0.1:47833`. Its first line is its address, with its key after `#`: quote it in a shell.
-2. `cargo run -p osis-app -- A --dial '<address>' --demo`, then close the window: an open store is locked.
-3. `osis -s A pair offer` prints a line; `osis -s B pair join '<line>'` in another terminal prints one to paste back.
-4. Open the app on A and on B.
+Two nodes of one account: run a third node (`osis -s R init`, `osis -s R serve --listen quic://127.0.0.1:47833`), give its address to the app's `--dial`, and with the app closed, as an open store is locked, pair by `osis -s A pair offer` and `osis -s B pair join '<line>'`.
 
 To join something shared, paste the `osis://link/...` line into search and press Enter.
 

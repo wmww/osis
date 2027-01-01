@@ -14,7 +14,7 @@ The rules are in spec/sync-transport.md. What is left to build, and the known fa
 - **Sync needs only framed messages over ordered streams.** Nothing above the transport knows QUIC. The one boundary is `Transport`, `Listener` and `Connection`, so QUIC, `peer://`, LAN and the unix socket are interchangeable, and Bluetooth or a WebSocket would fit the same.
 - **There are only nodes.** Any willing node can relay or help two others meet. There is no relay program and no default relay.
 - **Reachability is osis data.** A node's key, addresses and relays are its own entry in the `dial.0` of things others read. No other data names addresses.
-- **Consent to show an IP**: any positive act toward a node (sharing, a link, adding a contact, choosing a relay) is consent to show it this node's address. Settings that narrow this: issues/privacy.md.
+- **Consent to show an IP**: any positive act toward a node (sharing, a link, adding a contact, choosing a relay) is consent to show it this node's address. What is open: issues/privacy.md.
 - **A transport key is not a signing key.** Else every blind store and relay would learn which node wrote what. A dialer uses a new key each time, and proves what it acts for inside the session.
 - **One listening key**, which can be changed at will (`Osis::rotate_peer_address`). A dropped contact keeps knowing it until then: nothing rotates it by itself. Since it is the same key everywhere, a reader may learn that another reader's node also keeps some thing in a blind store.
 - **An address pins a key by its hash**, so no certificate authority is needed and nobody in the middle can pose as the node. An ML-DSA-65 key is 1952 bytes: too much for a URL or an announcement.
@@ -22,10 +22,9 @@ The rules are in spec/sync-transport.md. What is left to build, and the known fa
 
 ## Handshake
 - **One key exchange, X25519MLKEM768, and one signature, ML-DSA-65**: no peer can be talked down to a classical one. Signatures too, though a forged one works only while somebody dials: a second kind of key would save 8 KB a connection and be a second thing to get wrong.
-- **What the standards were when this was built**: ML-KEM, ML-DSA (FIPS 203, 204), the hybrid key exchange (RFC 10024), ML-DSA public keys (RFC 9881) and raw public keys in TLS (RFC 7250) were final. ML-DSA in TLS (draft-ietf-tls-mldsa-06) was approved and waiting to be an RFC, its code point 0x0905 registered with IANA.
 - **`rustls` with `aws-lc-rs`**, though it is a large C library: it has both algorithms, the code is widely used and partly proved, and a provider of our own over RustCrypto's crates would be some hundreds of lines of cryptographic glue. It builds with a C compiler alone, for Android too.
 - **AES-128-GCM stays listed**, as rustls takes QUIC's Initial packets' cipher from the list. A listener picks ChaCha20-Poly1305 before it.
-- A handshake is 11 KB from the dialer and 8.6 KB to it, QUIC's padding in it (`quic_handshake_cost`): 5.4 and 2.7 with classical keys. A dial on loopback takes 1.2 ms, where it took 0.9. The dialer's first flight is two datagrams, so a listener's answer fits what QUIC lets it send an address not yet proved, and a dial takes one round trip (`quic_dial_takes_one_round_trip`).
+- A handshake is 11 KB from the dialer and 8.6 KB to it (`quic_handshake_cost`). The dialer's first flight is two datagrams, so a listener's answer fits what QUIC lets it send an address not yet proved, and a dial takes one round trip (`quic_dial_takes_one_round_trip`).
 
 ## First contact
 A link names where to look: its sharer's key with its relays, and up to three nodes the sharer dials by a configured address. So a sharer nobody can reach still makes links that work, if it syncs through a configured node that keeps the link's target. Otherwise the sharer has to be online. A link never holds the sharer's own addresses. Today no node relays, so a link names its sharer by a key alone (issues/p2p-own.md).

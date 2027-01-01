@@ -48,7 +48,7 @@ A worker rewriting an area replaces its tests; nothing is ported.
 3. Build. Each property gets its histories or its promise test, each feature its fragment in the pairs table, each decision of a new module a module test. Meanwhile drive `check` with a throwaway random generator of histories; a failure becomes a constructed history, and the generator is not committed.
 4. Audit: plant about 50 faults in the new files (`tools/plant_sites.py`, `tools/mutate.py`). Each survivor is a missing history, a cost only a count test sees, or dead code. The commit gives caught of planted.
 
-A job rewriting tests with no code change plants the same faults before and after, and lands only if nothing caught before goes uncaught. Owed so: writes and paged states, the hand-fed CRDT orders in order.rs, undo, the sync `World`.
+A job rewriting tests with no code change plants the same faults before and after, and lands only if nothing caught before goes uncaught.
 
 A fault's reproducer is a history or fragment in a table that exists, never a new function with its own setup. One test per decision, at the lowest boundary that sees it.
 

@@ -8,10 +8,9 @@ The rules it is judged by: notes/api-design.md. How it is built: notes/api-imple
 - Internals live in doc-hidden `osis::internals`, for `inspect`, tests and benches, never for apps.
 
 ## Handle and lifecycle
-- Clones of `Osis` share one node, which closes with the last. `close()` answers `Closed` once nothing of the node is left on any runtime, or `StillOpen` at once while other handles exist.
+- `close()` answers `Closed` once nothing of the node is left on any runtime, or `StillOpen` at once while other handles exist.
 - Without a `runtime` everything local works, and calls that wait for another node fail `Network`. `Config::dial` is a list of nodes to try: never a filter, never stored.
 - `node_root()` is the node root, a thing; `node_actor()` the node's actor; `author()` whom a handle writes as: the node's actor, or a client's own. There is no `me`: a person's is their account, which is a library's concept.
-- `Time` is the one public time type. `now()` is the node's clock, which stamps commits.
 
 ## Keys
 - The API takes a typed key, never a bare name: a generated constant, or a `DynamicAspectKey` typed by a schema registered at run time. A write is checked against the writer's schema.
@@ -28,7 +27,6 @@ The rules it is judged by: notes/api-design.md. How it is built: notes/api-imple
 ## Watching
 - `on_change` is taken together with the current value and calls back once with it, then at every change, so nothing is missed in between. Other listeners: notes/listeners.md.
 - `Change` carries where it came from: local, remote, or `Derived` when a read changed with no new commit, as at an expiry.
-- `Subscription` ends when dropped.
 - Callbacks run one at a time in commit order, on a thread of osis's own or where the app calls `settle()` (`Dispatcher`). A slow one delays later callbacks, never writes or sync.
 
 ### Tracked reads
@@ -46,7 +44,7 @@ A `Write` gathers operations, and `commit()` makes one commit of them, of any si
 - Reads inside a write see committed state only.
 
 - **One write, one actor.** A write is by the actor that may make all of it: the best role, then the nearest to the node. `act_as` names another. Where nobody may make all, it is `Invalid` and says who may write which thing; naming one, in `act_as` or as a mint admin, whom this node does not act as is `NotActing`. What is written on the node root goes beside it.
-- **Who wrote it**: `Stamp::author` is the actor everybody sees, `Stamp::behind` who wrote as it, one step in at a time, for those with a role behind it. Undo goes over what this node made as whichever actor.
+- **Who wrote it**: `Stamp::author` is the actor everybody sees, `Stamp::behind` who wrote as it, one step in at a time, for those with a role behind it. "Is this mine" is asked of the account. Undo goes over what this node made as whichever actor.
 
 ## Text editing sessions
 `edit_text()` gives a buffer for a UI. `edit(&base, &new)` says what the user did to the text it showed, never an index that may have moved. It commits after a pause, on `commit()` and on drop. It follows its field, whoever writes it (notes/listeners.md, Text sessions), and never recreates a thing deleted meanwhile.
@@ -63,7 +61,7 @@ One `Commit` type for all that is listed, heard or made (notes/listeners.md, The
 Reads give whole values up to the limit; `stream()` holds a chunk at a time. Links never appear in values. `set_stream` still holds the value whole (issues/api-deferred.md).
 
 ## Backlinks
-A value names a thing only as `Strong` or `Weak`, and the compiler makes the writer choose. `backlinks` pages the things whose current values reference a thing, from data this node holds and may read.
+A value names a thing only as `Strong` or `Weak`. `backlinks` pages the things whose current values reference a thing, from data this node holds and may read.
 
 ## Sharing and roles
 Each call is one role commit made locally.
@@ -72,8 +70,6 @@ Each call is one role commit made locally.
 - `may_grant` is a flag, up to the actor's own role. To let someone add readers only: notes/permissions.md, May-grant.
 - `GrantOpts::reads`: a new actor reads everything by default; one granted `FromNow` is shown what came before only by `Reads::All`.
 - **A thing has grants, an actor acts**: a thing is named by a `Tid`, an actor by an `ActorId`, 43 characters of its own text form, so neither is taken for the other: by the compiler in Rust, and in the CLI by an error that says which call gives the actor. `make_actor(thing)` gives a thing one, `actors(thing)` names it, and grants go to it. A link is an actor too, and known by it (`LinkInfo::actor`, `end_link`). An actor's ID is the same to everybody, so it can be stored and handed on; the thing behind it is seen by those with a role there alone. A schema has no type for an actor: an aspect holding one is `blob`, and a library types its key itself. Rejected: showing a thing in place of its actor to those behind it. An app would store a tid that others cannot resolve, and leak the thing.
-- **As whom**: `act_as(actor)` names it, else the node picks one actor that may make the whole write. Where none may, the write is refused: a commit is one actor's. `Stamp::author` is the actor the thing knows, `Stamp::behind` who wrote it behind that one, one step in at a time, as far as this node may see. "Is this mine" is asked of the account.
-- **The public** is the actor `ActorId::PUBLIC`, through the ordinary calls.
 - **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. A link is kept on a thing the caller names (`kept_on`), and what is redeemed is held from one (`held_from`), each written as whom this node writes it; so a person's go on their home, and each of their nodes lists and ends them. Whoever joins has a grant of their own. `redeem` returns once this node holds the role.
 - **Addresses** carry the node's name for its actor (`url#key.name`), without which nobody answers there. A server granted sync is found by that.
 - `grants` lists all there is to see of a thing: each actor and its role. That none are shown it does not say (issues/api-deferred.md).
