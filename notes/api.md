@@ -206,7 +206,7 @@ let w = db.watch(move |w| {
 - **Undo** (`undo`, `redo`, both targets, `reverted_by`): a library over `history` and `revert` (S9). Text sessions and `Splice`: kit.
 - **Listings** (`writes`, `fired`, `versions`, `CommitQuery`'s filters, `CommitKind`, `CommitEvent`): `history`, and the caller filters.
 - **Writes**: text sessions go to kit.
-- **Clients** (`add_client`, `clients`, `remove_client`, `rotate_client_secret`): the aspect `CLIENTS`. To remove one, destroy the thing behind it, which ends its actor everywhere.
+- **Clients** (`add_client`, `clients`, `remove_client`, `rotate_client_secret`): the aspect `CLIENTS`. Removing one is **open**: it has to shut the client out at once by one act that cannot be half done. Taking the entry out leaves the actor its roles, and destroying the thing behind it leaves the entry, so neither is that act yet: either the entry has to mean nothing without the thing, or the thing has to go with the entry.
 - **Retained copies** (both calls): a thing readable with no role is one; unhold it and it goes.
 - **Configuration**: `Config`, `AppConfig`, `Runtime`, `Lan`, `Dispatcher`, `NodeLogin`, `Url`, `listen`, `socket_url`, `has_store`, `WeakOsis`, `Close`, `MemStore`: `Net`, `Login`, or gone. osis runs on threads of its own.
 - **Notifications** stay data, and are one record (kind, message, details, count, times, the things, actor and commit named) in place of a struct per kind.
@@ -215,14 +215,15 @@ let w = db.watch(move |w| {
 ## What can no longer be done
 1. See when a thing was made or last changed, unless the thing keeps history or the app wrote the time.
 2. Be told whether a change came from this device, from another, or from something expiring: an app compares with what it knew, or reads the history.
-3. Replace a value whole so that what somebody else changed inside it at the same moment is lost.
-5. Announce a node on networks a broadcast does not reach (name it to dial instead).
-6. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
-7. Set how much one read may hold in memory (`osis --limit`).
-8. As a client, learn the tid and the actor of the node that serves it.
-9. Hear of a write that arrives late and old, without reading that part of the history again.
+3. Replace a value whole so that what somebody else changed inside it at the same moment is lost, unless the write has an end of its own.
+4. Announce a node on networks a broadcast does not reach (name it to dial instead).
+5. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
+6. Set how much one read may hold in memory (`osis --limit`).
+7. As a client, learn the tid and the actor of the node that serves it.
+8. Hear of a write that arrives late and old, without reading that part of the history again.
 
 ## Unsure
+- **`in_effect`** promises that no revert listed in history, itself in effect, names the commit. It is to go if undo, once a library, can tell that by itself from `reverts`.
 - `status` of everything must say `Synced` of what no other node may hold, or a wait on it never ends.
 - A part "not here": one whose blob is still to come. It turns on what the node holds, as an absent value read does until it arrives.
 - Whether a retained copy goes once unheld, and what of one held from a thing its reader may not write.
@@ -238,7 +239,7 @@ Each lands whole, callers moved, then the listing is read again. Today's order:
    - The kit draws from its own thread: `f` marks what it drew as stale and wakes it, and the kit calls `read` there. So `Dispatcher::Pump` goes.
    - A read of `roles.0` is followed by the clock as well as by events (`Filter::grants`), as an actor ends with no commit.
 4. **Commits**: `history`, `revert` in a `Write`; undo and text sessions move out.
-5. **Writes and keys**: one set of acts, `Schema`, `AnyKey`.
+5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element).
 6. **The node root's data**: clients, dial, settings, notifications.
 7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`. Then the port's rows, the crate's documentation and terms.
 
