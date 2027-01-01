@@ -51,8 +51,6 @@ pub struct Held {
     /// (Actor, thing) it is named on, by a grant write or a record, with how often; and the other way.
     named: OrdMap<(ActorId, Tid), usize>,
     names: OrdSet<(Tid, ActorId)>,
-    /// Mint admin, thing.
-    minted: OrdSet<(ActorId, Tid)>,
     changes: u64,
     /// What perm has to take up (`take_moves`).
     moved: Moved,
@@ -66,7 +64,7 @@ pub struct Held {
 
 impl std::fmt::Debug for Held {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?} {:?} {:?} {:?}", self.created, self.grants, self.named, self.minted)
+        write!(f, "{:?} {:?} {:?}", self.created, self.grants, self.named)
     }
 }
 
@@ -97,7 +95,6 @@ enum Row<'a> {
     Actor(&'a ActorId),
     /// The actors named on a thing.
     Names(&'a Tid),
-    Minted(&'a ActorId),
     Id(&'a CommitId),
 }
 
@@ -106,10 +103,6 @@ const HIGH: Tid = Tid::from_bytes([0xff; 24]);
 
 fn actors_on<'s>(s: &'s OrdSet<(Tid, ActorId)>, t: &Tid) -> impl Iterator<Item = &'s ActorId> + use<'s> {
     s.range((*t, ActorId::from_bytes([0; 32]))..=(*t, ActorId::from_bytes([0xff; 32]))).map(|x| &x.1)
-}
-
-fn minted_by<'s>(s: &'s OrdSet<(ActorId, Tid)>, f: &ActorId) -> impl Iterator<Item = &'s Tid> + use<'s> {
-    s.range((*f, LOW)..=(*f, HIGH)).map(|x| &x.1)
 }
 
 fn commits_of<'s>(s: &'s OrdSet<(Tid, CommitId)>, a: &Tid) -> impl DoubleEndedIterator<Item = &'s CommitId> + use<'s> {
@@ -128,11 +121,6 @@ impl Held {
     pub fn things(&self) -> impl Iterator<Item = &Tid> {
         self.records_read.read_all();
         self.created.keys()
-    }
-    /// The held things whose record names `t` as mint admin.
-    pub fn mint_admin_of(&self, t: &ActorId) -> impl Iterator<Item = &Tid> {
-        self.rest.read(&Row::Minted(t));
-        minted_by(&self.minted, t)
     }
     /// A cursor over the things whose record is held from now on (`created`).
     pub(crate) fn records_feed(&self) -> osis_base::memo::Feed<Tid> {
@@ -156,13 +144,9 @@ impl Held {
         }
         let up = |r: &Option<CreationRecord>| r.as_ref().map(|r| r.admin);
         if let Some(m) = up(&old) {
-            self.minted.remove(&(m, t));
-            self.rest.wrote(&Row::Minted(&m), minted_by(&self.minted, &m).next().is_some());
             self.count(&m, &t, false);
         }
         if let Some(m) = up(&r) {
-            self.minted.insert((m, t));
-            self.rest.wrote(&Row::Minted(&m), true);
             self.count(&m, &t, true);
         }
         match r {

@@ -46,6 +46,8 @@ pub struct Node<'a> {
     /// What those it syncs with hold: where it fetches what it misses.
     source: Vec<Package>,
     keeps_every_body: bool,
+    /// The pass under way (`upkeep`).
+    pass: Option<u64>,
     fell: Fell,
     /// What an app listening to it last read (`listens`), and the events since.
     read: Option<Read>,
@@ -243,14 +245,11 @@ pub fn compact(p: &mut Peer) {
 
 /// The commits `p` holds, ephemeral ones too.
 pub fn held(p: &Peer) -> Vec<CommitId> {
-    p.engine.commit_ids().into_iter().chain(p.engine.memory_commits().into_iter().map(|x| x.0)).collect()
+    p.engine.commit_ids().into_iter().chain(p.engine.memory_commits()).collect()
 }
 
 /// Commit `c` as `p` gives it on.
 pub fn package(p: &mut Peer, c: &CommitId) -> Option<Package> {
-    if p.engine.holds_memory(c) {
-        return p.engine.memory_blob(c).unwrap().map(|b| Package { id: *c, bytes: b.encode(), blobs: Vec::new(), under: Default::default() });
-    }
     p.engine.package(c).unwrap()
 }
 
@@ -303,7 +302,7 @@ impl<'a> Node<'a> {
     fn new(of: &'a Played, source: Vec<Package>) -> Node<'a> {
         let peer = of.reader.borrow_mut().copy().unwrap();
         record(&peer);
-        Node { fell: peer.engine.fell_feed(), peer, of, source, keeps_every_body: false, read: None }
+        Node { fell: peer.engine.fell_feed(), peer, of, source, keeps_every_body: false, pass: None, read: None }
     }
 
     /// A node that came by the history `way`; `None` where that is no different from another.
@@ -598,7 +597,10 @@ impl<'a> Node<'a> {
         e.role_duties().unwrap();
         let left = e.left_closure();
         e.released(&left).unwrap();
-        e.settle_needs().unwrap();
+        // what it is given between two of these comes in one pass
+        e.passes_in_flight(&BTreeSet::new()).unwrap();
+        self.pass.take().into_iter().for_each(|p| e.close_pass(p).unwrap());
+        self.pass = Some(e.open_pass());
         // what came of a destroyed thing waits while its entry is there, and no peer keeps one
         // (spec/commits.md §4 Pending storage)
         for (c, why) in e.pending() {

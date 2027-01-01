@@ -58,17 +58,6 @@ impl Engine {
         self.moved_between()
     }
 
-    /// A hand-delivering harness's pass ends and its next begins (`Flights::standing`): such a
-    /// harness is always inside a pass of its own, so what it delivers between two calls is
-    /// judged together at the second, as one sync pass's arrivals are.
-    pub fn settle_needs(&mut self) -> Result<()> {
-        let p = self.begin_pass();
-        if self.core.flights.stand(p) {
-            self.pass_ended();
-        }
-        self.moved_between()
-    }
-
     fn pass_ended(&mut self) {
         // what waits on a thing brought in no pass in flight now counts as never received from
         // now (`Waits::brought`)
@@ -94,23 +83,20 @@ pub enum Since {
 
 /// The passes in flight as the needed table reads them: the place each began at, sync's as it
 /// last stated them (`Engine::passes_in_flight`) and those opened by hand (`Engine::open_pass`).
-/// Set between transactions; memory only.
+/// Set between transactions; memory only. Until sync's first statement the open's is, at place 0: what arrived before came by a
+/// pass the open ended, so every held thing is judged then, as no open keeps what was leaving.
 #[derive(Clone)]
 pub(crate) struct Flights {
     at: memo::StampedSet<u64>,
     /// Of `at`, the passes opened by hand: no statement of sync's ends them.
     opened: BTreeSet<u64>,
-    /// Of `at`, the pass standing until sync's first statement: the open's, at place 0 (what
-    /// arrived before it came by a pass the open ended, so every held thing is judged then, as
-    /// no open keeps what was leaving), or a hand-delivering harness's (`Engine::settle_needs`).
-    standing: Option<u64>,
 }
 
 impl Default for Flights {
     fn default() -> Self {
         let mut at = memo::StampedSet::default();
         at.insert(OPEN);
-        Flights { at, opened: BTreeSet::new(), standing: Some(OPEN) }
+        Flights { at, opened: BTreeSet::new() }
     }
 }
 
@@ -145,7 +131,6 @@ impl Flights {
         for b in &gone {
             self.at.remove(b);
         }
-        self.standing = self.standing.filter(|p| !gone.contains(p));
         for b in now {
             self.at.insert(*b);
         }
@@ -161,13 +146,6 @@ impl Flights {
     /// Pass `p` opened by hand closed: whether it was open.
     fn close(&mut self, p: u64) -> bool {
         self.opened.remove(&p) && self.at.remove(&p)
-    }
-
-    /// The standing pass ends and `p` stands: whether one was in flight.
-    fn stand(&mut self, p: u64) -> bool {
-        let ended = self.standing.replace(p).is_some_and(|q| self.at.remove(&q));
-        self.at.insert(p);
-        ended
     }
 }
 

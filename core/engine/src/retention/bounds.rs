@@ -926,27 +926,11 @@ impl Engine {
         Memo::get_in(self, |e| &e.core.bounds.live, &key, |e| e.read(|tx| delta_live_read(tx, &key)))
     }
 
-
-    /// Whether `c` is known with an aspect `(tid, ak)` whose body is neither dropped nor held as
-    /// its leftover (`Meta::body_gone`): true for a missing part too.
-    pub fn body_not_dropped(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
-        let Some(m) = self.core.ix.commits.get(c) else { return false };
-        m.aspect(tid, ak).is_some_and(|ai| !m.body_gone(ai))
-    }
-
     /// Whether this node keeps held part `(tid, ak)` of `c` under cover `s` though `s` covers it
     /// (`retention::own_kept_under`, spec/sync-compaction.md §1 own bodies).
     pub fn own_kept_under(&mut self, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
         let (s, c, tid, ak) = (*s, *c, *tid, ak.clone());
         self.read(|tx| super::own_kept_under(tx, &s, &c, &tid, &ak))
     }
-
-    /// Whether `c`'s part on `(tid, ak)` drops as covered (compaction, spec/history.md §5;
-    /// `retention::drops_as_covered`).
-    pub fn droppable_if_covered(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
-        let Some(m) = self.core.ix.commits.get(c) else { return false };
-        m.aspect(tid, ak).is_some_and(|ai| super::drops_as_covered(m, ai, self.core.now().0))
-    }
-
 }
 

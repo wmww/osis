@@ -586,6 +586,53 @@ impl Engine {
     }
 
 
+    /// The form this node's own session commits write under: for tests forging one.
+    #[doc(hidden)]
+    pub fn own_session_form(&self) -> osis_commit::Form {
+        osis_commit::Form::Session(self.core.session.nonce)
+    }
+
+    /// The held memory commits.
+    #[doc(hidden)]
+    pub fn memory_commits(&self) -> Vec<CommitId> {
+        self.core.ix.commits.iter().filter(|(_, m)| m.view.memory).map(|x| *x.0).collect()
+    }
+
+    /// Whether `c` is known with an aspect `(tid, ak)` whose body is neither dropped nor held as
+    /// its leftover (`Meta::body_gone`): true for a missing part too.
+    #[doc(hidden)]
+    pub fn body_not_dropped(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+        let Some(m) = self.core.ix.commits.get(c) else { return false };
+        m.aspect(tid, ak).is_some_and(|ai| !m.body_gone(ai))
+    }
+
+    /// Whether `c`'s part on `(tid, ak)` drops as covered (compaction, spec/history.md §5;
+    /// `retention::drops_as_covered`).
+    #[doc(hidden)]
+    pub fn droppable_if_covered(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+        let Some(m) = self.core.ix.commits.get(c) else { return false };
+        m.aspect(tid, ak).is_some_and(|ai| crate::retention::drops_as_covered(m, ai, self.core.now().0))
+    }
+
+    /// `get` with every link materialized (large values read whole).
+    #[doc(hidden)]
+    pub fn get_full(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<osis_base::Value>> {
+        let Some(v) = self.get(tid, ak)? else { return Ok(None) };
+        Ok(Some(self.materialize(tid, v, 0)?))
+    }
+
+    /// `v`, read at depth `at`, with its links replaced (each within the levels left there).
+    fn materialize(&mut self, tid: &Tid, v: osis_base::Value, at: usize) -> Result<osis_base::Value> {
+        Ok(match v {
+            osis_base::Value::Link(l) => self.read_large_max(tid, &l, super::large::MAX_READ, osis_base::format::MAX_VALUE_DEPTH.saturating_sub(at))?.0,
+            osis_base::Value::List(l) => osis_base::Value::List(l.into_iter().map(|x| self.materialize(tid, x, at + 1)).collect::<Result<_>>()?),
+            osis_base::Value::Set(s) => osis_base::Value::Set(s.into_iter().map(|x| self.materialize(tid, x, at + 2)).collect::<Result<_>>()?),
+            osis_base::Value::Map(m) => osis_base::Value::Map(m.into_iter().map(|(k, x)| Ok((self.materialize(tid, k, at + 1)?, self.materialize(tid, x, at + 1)?))).collect::<Result<_>>()?),
+            osis_base::Value::Enum(c, Some(p)) => osis_base::Value::Enum(c, Some(Box::new(self.materialize(tid, *p, at + 2)?))),
+            v => v,
+        })
+    }
+
     /// Every applied commit with its parts not received here (`commit_ids` with
     /// `Hold::Missing`): two nodes holding one commit may hold different parts of it.
     #[doc(hidden)]

@@ -195,7 +195,7 @@ fn undo_over_a_superseded_ephemeral_part_not_undoable() {
     let t = kept_thing(&db);
     let first = sets(&db, t, "app:xe+.0", &[1]);
     let last = sets(&db, t, "app:xe+.0", &[2]);
-    assert!(db.engine(|e| e.memory_commits().iter().all(|h| h.0 != first.raw())), "the first set dropped and forgotten");
+    assert!(db.engine(|e| !e.memory_commits().contains(&first.raw())), "the first set dropped and forgotten");
     keep_day(&db, t, &["app:xe+.0"]);
     let scope = Scope::Aspects(vec![(t, ak("app:xe+.0"))]);
     assert_eq!(db.undo_target(&scope), Err(gone(last)));

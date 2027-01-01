@@ -35,12 +35,6 @@ pub struct Written {
 }
 
 impl Engine {
-    /// The form this node's own session commits write under: for tests forging one.
-    #[doc(hidden)]
-    pub fn own_session_form(&self) -> osis_commit::Form {
-        osis_commit::Form::Session(self.core.session.nonce)
-    }
-
     /// Writes `m` as one commit, durable or memory. `Clash` when the ops ask for both (a new
     /// thing's record is durable, so a `+` write on a thing created in the same mutation is one), or
     /// signals beside either. Its writes on the node root beside others go in a commit of

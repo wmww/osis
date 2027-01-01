@@ -712,24 +712,6 @@ impl Engine {
             Ok(r.next_chunk(&dedup, &mut src)?)
         })
     }
-
-    /// `get` with every link materialized (large values read whole).
-    pub fn get_full(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Value>> {
-        let Some(v) = self.get(tid, ak)? else { return Ok(None) };
-        Ok(Some(self.materialize(tid, v, 0)?))
-    }
-
-    /// `v`, read at depth `at`, with its links replaced (each within the levels left there).
-    fn materialize(&mut self, tid: &Tid, v: Value, at: usize) -> Result<Value> {
-        Ok(match v {
-            Value::Link(l) => self.read_large_max(tid, &l, MAX_READ, osis_base::format::MAX_VALUE_DEPTH.saturating_sub(at))?.0,
-            Value::List(l) => Value::List(l.into_iter().map(|x| self.materialize(tid, x, at + 1)).collect::<Result<_>>()?),
-            Value::Set(s) => Value::Set(s.into_iter().map(|x| self.materialize(tid, x, at + 2)).collect::<Result<_>>()?),
-            Value::Map(m) => Value::Map(m.into_iter().map(|(k, x)| Ok((self.materialize(tid, k, at + 1)?, self.materialize(tid, x, at + 1)?))).collect::<Result<_>>()?),
-            Value::Enum(c, Some(p)) => Value::Enum(c, Some(Box::new(self.materialize(tid, *p, at + 2)?))),
-            v => v,
-        })
-    }
 }
 
 /// `Engine::read_large_max` through a judge.

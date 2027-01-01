@@ -74,28 +74,9 @@ impl Engine {
         self.core.ix.commits.get(id).is_some_and(|m| m.view.memory)
     }
 
-    /// The blob of held memory commit `id` (header and the parts held), for the lane to place.
-    pub fn memory_blob(&mut self, id: &CommitId) -> Result<Option<CommitBlob>> {
-        if !self.holds_memory(id) {
-            return Ok(None);
-        }
-        let id = *id;
-        self.run(|tx| {
-            tx.set_memory();
-            Ok(tx.get_commit(&id)?.map(std::sync::Arc::unwrap_or_clone))
-        })
-    }
-
     /// A cursor over the things a held memory part falls on from now on (`Core::fell`): node-sync
     /// asks its peers for their live ephemeral entries of the units holding them again.
     pub fn fell_feed(&self) -> osis_base::memo::Feed<osis_base::Tid> {
         self.core.fell.feed()
-    }
-
-    /// Held memory commits: id, how many of its parts are held, whether this node authored it
-    /// (tests, diagnostics).
-    pub fn memory_commits(&self) -> Vec<(CommitId, usize, bool)> {
-        let me = self.core.me();
-        self.core.ix.commits.iter().filter(|(_, m)| m.view.memory).map(|(id, m)| (*id, (0..m.view.aspects.len()).filter(|ai| m.holds(*ai)).count(), m.view.author == me)).collect()
     }
 }

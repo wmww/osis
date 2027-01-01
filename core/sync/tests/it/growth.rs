@@ -371,7 +371,7 @@ fn one_and_ten<T>(mut w: World, mut round: impl FnMut(&mut World, usize), end: i
 }
 
 /// A round: node 0 mints a thing with its account D as admin held from D, and one minted
-/// with its node root (held from the node root, `Engine::create_with_admin`), writes each, removes every strong to them and runs (a pass
+/// with its own actor (held from the node root), writes each, removes every strong to them and runs (a pass
 /// releases them).
 fn own_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
@@ -390,7 +390,9 @@ fn own_round(w: &mut World) {
         strong(&mut m, d, t, true);
         e.commit(m).unwrap();
         ts.push((t, d));
-        ts.push((e.create_with_admin(&p).unwrap().0, root));
+        let mut m = Mutation::new();
+        ts.push((e.new_thing(&mut m, p), root));
+        e.commit(m).unwrap();
         for (t, _) in &ts {
             let mut m = Mutation::new();
             m.set(*t, &value_ak(), &Value::Str("new".into())).unwrap();

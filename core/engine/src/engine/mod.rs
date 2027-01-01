@@ -508,11 +508,6 @@ impl crate::engine::State {
 
 
 impl Core {
-    /// The held durable commits with a delta on `k` (`by_aspect` without memory commits).
-    pub fn durable_on<'a>(&'a self, k: &(Tid, Ak)) -> impl Iterator<Item = CommitId> + 'a {
-        self.ix.by_aspect.get(k).into_iter().flatten().map(|x| x.1).filter(|c| !self.ix.commits.get(c).is_some_and(|m| m.view.memory))
-    }
-
     /// The held commits of either class with a delta on `k`.
     pub fn held_on<'a>(&'a self, k: &(Tid, Ak)) -> impl Iterator<Item = CommitId> + 'a {
         self.ix.by_aspect.get(k).into_iter().flatten().map(|x| x.1)
@@ -1079,11 +1074,6 @@ impl Engine {
     /// The mint admin of `tid` (`None`: a thing minted with a key or an unknown thing).
     pub fn mint_admin(&self, tid: &Tid) -> Option<ActorId> {
         self.core.mint_admin(tid)
-    }
-
-    /// Whether `tid` is an actor here (spec/permissions.md §1.1): only an actor is granted a role.
-    pub fn holds_actor(&self, f: &ActorId) -> bool {
-        self.core.actor(f).is_some()
     }
 
     /// The node root (spec/sync-set.md §1).
