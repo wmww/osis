@@ -366,9 +366,10 @@ impl Streams {
     /// unless under way already; with none, waits for one (`Wants::joined`). The connection it
     /// was queued on.
     fn place_want(&mut self, ctx: &mut Ctx, (s, b): (Unit, BlobId), v: Want) -> Option<crate::types::ConnId> {
-        // Invariant: a source that counts for nothing holds no entry back (spec/sync-opens.md §4 Answering): one asked there
-        // is asked of another that shows it all the same
-        if !matches!(v, Want::Take | Want::Fetch(_)) || self.pull.values().any(|p| p.has(&s, &b) && ctx.shared.counts(p.src, &s)) {
+        // Invariant: a source that counts for nothing holds no entry back (spec/sync-opens.md §4 Answering), nor one that did not
+        // give it in time (`ASKED_MS`), however much else it gives: one asked there is asked of another that shows it all the same
+        let holds = |(c, p): (&crate::types::ConnId, &super::pull::Pulling)| p.queued(&s, &b) || p.has(&s, &b) && self.asked.get(&b).is_some_and(|x| x.0 == *c);
+        if !matches!(v, Want::Take | Want::Fetch(_)) || self.pull.iter().any(|x| ctx.shared.counts(x.1.src, &s) && holds(x)) {
             return None;
         }
         let shows: Vec<(crate::types::ConnId, (Wrap, Option<Stamp>))> = self.sharing.get(&s).into_iter().flat_map(BTreeMap::keys).filter_map(|c| {

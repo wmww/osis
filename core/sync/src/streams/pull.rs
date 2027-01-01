@@ -354,6 +354,10 @@ impl Pulling {
         self.retry_at.into_iter().chain(self.asks_wake()).min()
     }
 
+    pub(super) fn queued(&self, s: &Unit, b: &BlobId) -> bool {
+        self.queue.has(s, b)
+    }
+
     /// Whether entry `b` of S is queued or asked on this connection.
     pub(super) fn has(&self, s: &Unit, b: &BlobId) -> bool {
         self.queue.has(s, b) || self.fetches.values().any(|(v, ..)| v.contains(&(*s, *b)))
@@ -1261,6 +1265,7 @@ impl Streams {
             let mut drop = Vec::new();
             let mut held = Vec::new();
             for (k, (s, b, announced)) in &p.queue.order {
+                osis_base::costs::count("streams: queued bodies looked at", 1);
                 // a body of a unit no member here, or held under it now, is not fetched here (its
                 // want places it again where S is a member)
                 let gone = !ctx.shared.members(conn).contains_key(s);
@@ -1285,7 +1290,8 @@ impl Streams {
                         }
                         pick = Some(k.0);
                     }
-                    Some(pc) if pc != k.0 => continue,
+                    // (in the order of their classes: what is left is of later ones)
+                    Some(pc) if pc != k.0 => break,
                     _ => {}
                 }
                 // one blob once per Fetch: the same blob under another unit waits for it
@@ -1329,7 +1335,8 @@ impl Streams {
 
     /// A FetchReply (or a Fetch skipped or refused: none of its IDs): the rest of a prefix is asked
     /// again before what came is applied, so it stays asked and owed (a partial fill never counts
-    /// as caught up); what came is taken; a reply with none fails every ID at this source. An item
+    /// as caught up), as of when it first was: a source that gives one body at a time holds the others back from no other source past
+    /// `ASKED_MS`; what came is taken; a reply with none fails every ID at this source. An item
     /// for an ID not asked is ignored.
     fn fetched(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, items: Vec<Fetched>) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
@@ -1343,9 +1350,6 @@ impl Streams {
         if !rest.is_empty()
             && let Some(again) = ctx.wire.request(conn, Msg::Fetch { id: 0, max_reply: REPLY_BUDGET as u64, ids: by_unit(&rest) })
         {
-            for (_, b) in rest.iter().filter(|(s, _)| ctx.shared.counts(p.src, s)) {
-                self.asked.insert(*b, (conn, ctx.mono));
-            }
             p.fetches.insert(again, (rest, c, self.delivery.map(|d| (d, ctx.mono))));
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };

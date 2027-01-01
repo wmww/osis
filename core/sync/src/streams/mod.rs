@@ -669,6 +669,13 @@ impl Streams {
     /// Settles every connection: pushes under `follow`, Pulls and Fetches due, room regained.
     pub fn tick(&mut self, ctx: &mut Ctx) -> Result<bool> {
         self.forget_shredded();
+        // an ask holds back no other source past its time, and wakes the node once for that (`next_wake`): what it asked for is
+        // placed again, where another source shows it
+        let past: BTreeSet<BlobId> = self.asked.iter().filter(|(_, (_, at))| at.after(ASKED_MS) <= ctx.mono).map(|x| *x.0).collect();
+        if !past.is_empty() {
+            self.asked.retain(|b, _| !past.contains(b));
+            self.pull.values().flat_map(pull::Pulling::under_way).filter(|x| past.contains(&x.1)).for_each(|(s, b)| self.wants.again(s, b));
+        }
         match self.known.settle() {
             Ok(held) => {
                 for (s, b) in held {
@@ -689,8 +696,6 @@ impl Streams {
             self.run(ctx, c);
             self.track(ctx, c);
         }
-        // an ask holds back no other source past its time, and wakes the node once for that (`next_wake`)
-        self.asked.retain(|_, (_, at)| at.after(ASKED_MS) > ctx.mono);
         self.first_step(ctx);
         if let Some(e) = self.fault.take() {
             return Err(e);

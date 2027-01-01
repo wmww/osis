@@ -1781,6 +1781,65 @@ fn a_stranger_that_gives_nothing_delays_no_fetch() {
     }
 }
 
+// spec/sync-streams.md §4 Bodies, §1 Stall: a source that answers a Fetch of many one body at a time, each just within the time of
+// the stall rule, holds the rest back from another that shows them for that time alone
+#[test]
+fn a_source_giving_one_body_at_a_time_holds_back_no_other() {
+    const D: ConnId = ConnId(2);
+    let mut p = Pair::new();
+    let s = sid(1);
+    for i in 0..4 {
+        p.a.log(s, 40_000 + i);
+    }
+    p.a.hold(s, Holding::Read);
+    p.b.hold(s, Holding::Read);
+    let (rb, ra) = (p.b.new_record(0xd), p.a.new_record(0xe));
+    p.b.open.records.insert(D, rb);
+    p.a.open.records.insert(D, ra);
+    for c in [C, D] {
+        p.a.join_on(p.now, c, s);
+        p.b.join_on(p.now, c, s);
+    }
+    let mut slow = C;
+    p.run_on(&[C, D], |ab, c, m| {
+        let held = ab && m.kind() == 20;
+        if held {
+            slow = c;
+        }
+        held
+    });
+    let [(_, Frame::Ans(id, bytes))] = &std::mem::take(&mut p.held)[..] else { panic!("one Fetch asks them all") };
+    let Msg::FetchReply { items, .. } = Msg::decode(bytes).unwrap() else { panic!() };
+    p.now += osis_sync::streams::ASKED_MS - 1;
+    p.b.with(p.now, |st, c| st.message(c, slow, Incoming::Reply(To::Streams, *id, Msg::FetchReply { id: *id, items: items[..1].to_vec() })));
+    p.b.pipe.out.clear();
+    p.now += 1;
+    p.b.with(p.now, |st, c| st.tick(c).unwrap());
+    p.b.with(p.now, |st, c| st.tick(c).unwrap());
+    assert!(p.b.pipe.out.iter().any(|(c, f)| *c != slow && f.msg().kind() == 19), "{:?}", p.b.pipe.out);
+}
+
+// spec/sync-streams.md §4 Fill order: a message's work follows what it brings, not what is queued behind it of later classes
+#[test]
+fn what_is_queued_behind_costs_no_message_anything() {
+    let looked = |n: usize| {
+        let mut p = Pair::new();
+        let s = sid(1);
+        // (the first rank above the rest: one of them is asked alone)
+        let first = p.a.log(s, 40_000);
+        for i in 1..=n {
+            p.a.log(s, 40_000 + i);
+        }
+        p.b.table.rank.insert(first, Rank::Role);
+        osis_base::costs::take();
+        p.shared_read(s);
+        p.run_with(|ab, m| ab && m.kind() == 20);
+        osis_base::costs::take().iter().filter(|(name, ..)| *name == "streams: queued bodies looked at").map(|(.., c)| c).sum::<u64>()
+    };
+    let (small, large) = (looked(5), looked(50));
+    assert!(small > 0 && large <= small, "{small} at 5, {large} at 50");
+}
+
 // spec/sync-streams.md §4 Bodies: an ask past its time holds back no other source, and wakes the node for that once:
 // a source that keeps the connection up and answers no Fetch had it step without end.
 #[test]
@@ -3342,12 +3401,12 @@ fn a_wanter_serves_nothing_of_what_it_wants() {
     }
     p.a.store.unlog_entry(&k, &pushed).unwrap();
     p.run();
-    let told = |e: &(UnitName, Event)| matches!(e.1, Event::Deleted(_));
+    let told = |e: &(UnitName, Event)| matches!(e.1, Event::Deleted(_) | Event::Began);
     assert!(!p.seen.iter().any(|(ab, m)| *ab && match m {
         Msg::Stream(s) => s.events.iter().any(told),
         Msg::PullReply(r) => r.events.iter().any(told),
         _ => false,
-    }), "nor what went of it");
+    }), "nor what went of it, nor that it holds something of it");
 }
 
 // spec/sync-opens.md §2: nothing is pushed on a connection whose peer owes a proof, and what was held back goes

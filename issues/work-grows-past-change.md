@@ -18,6 +18,7 @@ With history: issues/memory-per-commit.md, issues/engine-transaction-as-large-as
 - **A thing's keys are read again whole**, with those of every actor its seals lead to, when one of its role commits moves (`State::read_roles`), so a joiner taking n of them one by one does n² work (read).
 - **A role change costs the square of the thing's role commits** (profiled at 140 of them): `RoleLog::newest` (core/keys/src/basis.rs) asks of each held one what ends it rests on, and each answer walks back to the first. One walk from the oldest would give all.
 - **A stranger that connects costs the node its whole set of actors** (read): `Opens::all_open` (core/sync/src/opens/share.rs) puts every key unit in each connection's work. spec/sync-opens.md §4 Cost promises less. Direction: go from what the peer may be named (`Set::by_actor`) to the actors those things name.
+- **A connection that ends** walks every unit shared on any other (`Streams::closed`) and every kept unit shared (`Opens::found_again`), though it shared nothing (read).
 - **Whom the node acts as** (`State::behind`) is walked over every thing with an actor each time a grant on one of these moves. No count has many of them.
 - **While a fork stands or a role commit is hidden**, each role commit on whatever thing moves the one stamp of all sides (`Perms::sides_moved`), so every part and key read by sides is judged again. A stamp per thing would do.
 

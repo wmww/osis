@@ -373,7 +373,8 @@ impl Streams {
                 let inlined = blob.is_some();
                 Some((s, Event::Added { blob_id: b, blob, wrap: entry.wrap, stamp: entry.stamp }, inlined))
             }
-            NodeEvent::Deleted { unit, .. } if !ctx.shared.gives(conn, &unit) => None,
+            // (that this node began holding what it still wants is not a stranger's to know either)
+            NodeEvent::Deleted { unit, .. } | NodeEvent::Began(unit) if !ctx.shared.gives(conn, &unit) => None,
             NodeEvent::Deleted { unit, blob, .. } => Some((unit, Event::Deleted(blob), false)),
             NodeEvent::Began(s) => Some((s, Event::Began, false)),
         })
