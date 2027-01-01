@@ -1,6 +1,6 @@
 //! Nothing is answered to a bare name (spec/sync-opens.md §3): a peer that knows only a thing's tid, proving nothing, learns from a
 //! node holding the thing nothing a random tid would not tell it: not whether the node holds it,
-//! nor any of its activity.
+//! nor any of its activity. Nor whether another actor of the node's knows it.
 
 use crate::harness::history::world_of;
 use crate::harness::{Account, World, grant};
@@ -47,42 +47,68 @@ fn held() -> (World, Tid) {
     (w, s)
 }
 
+/// A dialer played by hand, on a connection of its own to node `to`.
+struct Dialer {
+    to: usize,
+    conn: ConnId,
+    dec: FrameDecoder,
+    taken: u64,
+    hello: Option<Hello>,
+    got: Vec<Msg>,
+    closed: bool,
+}
+
+/// Its Hello's challenge.
+const CHALLENGE: [u8; 32] = [0x3c; 32];
+
+impl Dialer {
+    /// The `n`th, up and greeted.
+    fn new(w: &mut World, to: usize, n: u64) -> Dialer {
+        let conn = ConnId(ConnId::ACCEPTED | (7_000 + n));
+        let mut d = Dialer { to, conn, dec: FrameDecoder::new(), taken: 0, hello: None, got: Vec::new(), closed: false };
+        let (listener, now) = (w.node(to).key, w.now().0);
+        d.feed(w, Input::Up { conn, peer: NodeKey([0xe0; 32]), rank: 0, dialed: false, listener });
+        d.feed(w, Input::Bytes { conn, bytes: encode_frame(&Hello::new(now, CHALLENGE).encode()) });
+        assert!(d.hello.is_some(), "the node's Hello");
+        d
+    }
+
+    fn feed(&mut self, w: &mut World, input: Input) {
+        self.step(w, input);
+        self.step(w, Input::Taken { conn: self.conn, bytes: self.taken });
+    }
+
+    fn step(&mut self, w: &mut World, input: Input) {
+        for o in w.probe(self.to, input) {
+            match o {
+                Out::Send(c, b) if c == self.conn => {
+                    self.taken += b.len() as u64;
+                    self.dec.push(&b);
+                }
+                Out::Close(c) if c == self.conn => self.closed = true,
+                _ => {}
+            }
+        }
+        while let Some(f) = self.dec.next_frame().unwrap() {
+            match self.hello {
+                None => self.hello = Some(Hello::decode(&f).unwrap()),
+                Some(_) => self.got.push(Msg::decode(&f).unwrap()),
+            }
+        }
+    }
+
+    fn say(&mut self, w: &mut World, m: &Msg) {
+        let bytes = encode_frame(&m.encode());
+        self.feed(w, Input::Bytes { conn: self.conn, bytes });
+    }
+}
+
 /// What a peer proving nothing elicits from node `i` naming `s` on a fresh connection `n`: the
 /// answers to its requests (ids as sent).
 fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
-    let conn = ConnId(ConnId::ACCEPTED | (7_000 + n));
-    let listener = w.node(i).key;
-    let mut dec = FrameDecoder::new();
-    let mut got: Vec<Msg> = Vec::new();
-    let mut hello: Option<Hello> = None;
-    let mut step = |w: &mut World, input: Input, got: &mut Vec<Msg>, hello: &mut Option<Hello>| {
-        let mut sent = 0u64;
-        for o in w.probe(i, input) {
-            if let Out::Send(c, b) = o
-                && c == conn
-            {
-                sent += b.len() as u64;
-                dec.push(&b);
-            }
-        }
-        while let Some(f) = dec.next_frame().unwrap() {
-            match hello {
-                None => *hello = Some(Hello::decode(&f).unwrap()),
-                Some(_) => got.push(Msg::decode(&f).unwrap()),
-            }
-        }
-        sent
-    };
-    let mut taken = 0;
-    let mut feed = |w: &mut World, input: Input, got: &mut Vec<Msg>, hello: &mut Option<Hello>| {
-        taken += step(w, input, got, hello);
-        step(w, Input::Taken { conn, bytes: taken }, got, hello);
-    };
-    feed(w, Input::Up { conn, peer: NodeKey([0xe0; 32]), rank: 0, dialed: false, listener }, &mut got, &mut hello);
-    let challenge = [0x3c; 32];
-    let now = w.now().0;
-    let bytes = |m: &Msg| encode_frame(&m.encode());
-    let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Seek { id: 1, tags: vec![[0x33; 32]] }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
+    let mut d = Dialer::new(w, i, n);
+    d.say(w, &Msg::Seek { id: 1, tags: vec![[0x33; 32]] });
+    d.say(w, &Msg::NoRecord { id: NO_RECORD_ID });
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
     // T's kept unit: node 1 keeps T in a blind store, and its readers hold it to serve node 1
     let u = osis_blob::Unit::Kept(s).name();
@@ -93,14 +119,10 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
         Msg::Want { id: TOP_BIT | 6, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![osis_proto::WantId { commit, ends: None }])] },
         Msg::Pull(Box::new(Pull { id: TOP_BIT | 7, cursor: None, joins: vec![(u, None)], inline_limit: 0, max_reply: REPLY_BUDGET as u64, follow: false, ephemeral: false })),
     ];
-    msgs.extend(asks.iter().map(bytes));
-    for b in msgs {
-        feed(w, Input::Bytes { conn, bytes: b }, &mut got, &mut hello);
-    }
-    assert!(hello.is_some(), "the node's Hello");
+    asks.iter().for_each(|m| d.say(w, m));
     let ids: Vec<u32> = asks.iter().map(Msg::id).collect();
     // a cursor is sealed afresh per reply: it says nothing
-    got
+    d.got
         .into_iter()
         .filter(|m| m.flow() == Flow::Reply && ids.contains(&m.id()))
         .map(|m| match m {
@@ -144,5 +166,36 @@ fn a_bare_name_learns_what_a_random_tid_learns() {
     for i in [0, 1] {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));
         assert_eq!(mask(&known), mask(&unknown), "node {i} answers as for a random tid: nothing of T is shared here");
+    }
+}
+
+// spec/sync-opens.md §2 Proof, Properties (What a peer learns): node 1's account shows itself, truly or not, to node 0 by the
+// name of its node root, which nothing names it beside. It is answered as an actor nobody knows: that node 0 holds its keys would
+// tell that the account beside which it is named is node 0's too. By the account's name it is known
+#[test]
+fn an_actor_known_to_another_of_the_nodes_is_known_to_none() {
+    let mut w = crate::harness::contacts();
+    let theirs = w.node(1).account.unwrap().actor;
+    let (known, unknown) = (w.engine(1).shows(&theirs).unwrap(), crate::harness::writer(7));
+    let (root, account) = (w.engine(0).node_actor(), w.node(0).account.unwrap().actor);
+    let names = w.engine(0).names();
+    let key = w.node(0).key.0;
+    let mut n = 0;
+    let mut answers = |own: osis_base::ActorId, by: &osis_crypto::ActingSecrets, honest: bool| {
+        n += 1;
+        let mut d = Dialer::new(&mut w, 0, n);
+        let (name, theirs) = (names.iter().find(|x| x.0 == own).unwrap().1, d.hello.as_ref().unwrap().challenge);
+        d.say(&mut w, &Msg::Seek { id: TOP_BIT | 1, tags: vec![osis_crypto::kdf::seek_tag(&name, &key, &CHALLENGE, &theirs)] });
+        assert!(matches!(d.got.last(), Some(Msg::Found { found: Some((_, p)), .. }) if p.by.actor == own));
+        d.got.clear();
+        let over = if honest { theirs } else { [0; 32] };
+        let proof = osis_proto::Proof::sign(by, false, &over, &key, &mut osis_crypto::SeededRng::from_u64(n)).unwrap();
+        d.say(&mut w, &Msg::Prove { id: TOP_BIT | 2, name: [7; 32], proof });
+        d.say(&mut w, &Msg::Resume { id: TOP_BIT | 3, nonce: [5; 32], tags: Vec::new() });
+        (d.got.iter().map(Msg::kind).collect::<Vec<_>>(), d.closed)
+    };
+    for honest in [true, false] {
+        assert_eq!(answers(root, &known, honest), answers(root, &unknown, honest), "honest: {honest}");
+        assert_ne!(answers(account, &known, honest), answers(account, &unknown, honest), "control");
     }
 }

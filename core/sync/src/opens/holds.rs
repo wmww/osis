@@ -125,8 +125,11 @@ pub struct Seen {
     pub signs: Option<SignedBy>,
 }
 
+/// Invariant: a listener looks at no proof of an actor that nothing names beside the one it showed. Whether it stands or is false
+/// would tell that this node holds that actor's keys, so that another of its own is the node's too. (A dialer sought its peer.)
 fn seen(engine: &Engine, x: &Shown) -> Seen {
-    let judged: Vec<Option<bool>> = x.claims.iter().map(|c| c.verifies(engine)).collect();
+    let looks = |c: &Claim| c.by_listener || x.own.is_some_and(|own| engine.names_both(&own, &c.proof.by.actor));
+    let judged: Vec<Option<bool>> = x.claims.iter().map(|c| c.verifies(engine).filter(|_| looks(c))).collect();
     let by = |any: bool| x.claims.iter().zip(&judged).position(|(c, ok)| *ok == Some(true) && engine.current(&c.proof.by, Role::Read, any));
     let standing = by(false);
     let stands = x.record || standing.is_some();

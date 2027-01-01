@@ -107,6 +107,12 @@ pub fn seek_tag(name: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[
     connection_tag(name, b"seek", key, dialer, listener)
 }
 
+/// The listener's answer to a tag it matched: as `resumed_tag`, it shows that it knows the name, which the tag sent back would
+/// not.
+pub fn found_tag(name: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
+    connection_tag(name, b"found", key, dialer, listener)
+}
+
 /// The tag a dialer sends for a record it holds with pair key `r` on this connection
 /// (`dialer` and `listener` its Hello challenges, `key` the transport key it dialed): only who holds
 /// of r computes it, and a tag sent to one listener is no tag at another.

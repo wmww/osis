@@ -774,6 +774,20 @@ fn nobody_is_found_as_the_public() {
     assert!(!w.nodes[0].ends.conns[&c0].out.iter().any(|m| matches!(m, Msg::Prove { .. })));
 }
 
+// §2 Exchange: whoever is dialed and does not know a name sought there is shown nobody, though it sends back what it was sent
+#[test]
+fn nobody_is_found_by_a_name_it_does_not_know() {
+    let mut w = Nodes::new(2);
+    let (c0, c1) = w.open(0, 1);
+    let Some(Msg::Seek { tags, .. }) = w.nodes[0].ends.conns[&c0].out.front().cloned() else { panic!("sought") };
+    w.deliver(0, 1, c0, c1);
+    let Some(Msg::Found { found: Some((tag, _)), .. }) = w.nodes[1].ends.conns.get_mut(&c1).unwrap().out.front_mut() else { panic!("found") };
+    *tag = tags[0];
+    w.deliver(1, 0, c1, c0);
+    assert!(w.nodes[0].ends.conns[&c0].closed);
+    assert!(!w.nodes[0].ends.conns[&c0].out.iter().any(|m| matches!(m, Msg::Prove { .. })));
+}
+
 // spec/sync-set.md §3 To be waited for, spec/sync-streams.md §1 Stall: a peer is waited for on what it has no role on only while it
 // owes something, at whatever message it falls silent, so that its stall ends that
 #[test]

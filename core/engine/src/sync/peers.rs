@@ -306,6 +306,14 @@ impl Engine {
         }))
     }
 
+    /// Whether some thing's grants name both (or each is the other, or the public): only then may `own` be seen to know `peer`.
+    pub fn names_both(&self, own: &ActorId, peer: &ActorId) -> bool {
+        own == peer || peer.is_public() || self.judged(|st| {
+            let on: BTreeSet<&Tid> = st.ix.held.named_on(*own).collect();
+            st.ix.held.named_on(*peer).any(|t| on.contains(t))
+        })
+    }
+
     /// Whom this node wants `t` as (spec/sync-opens.md §4 Of a side): for each thing it reads that names `t` by a strong the
     /// actors with a role there, and whom it redeems `t` as.
     pub fn wanted_for(&self, t: &Tid) -> BTreeSet<BTreeSet<ActorId>> {

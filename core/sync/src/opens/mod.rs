@@ -31,7 +31,7 @@ use holds::{Claim, Seen, Shown};
 use osis_base::memo::{Stamped, Stamps};
 use osis_base::{ActorId, SignedBy, Tid};
 use osis_crypto::NodeRng;
-use osis_crypto::kdf::{connection_order, pair_key, resume_tag, resumed_tag, seek_tag};
+use osis_crypto::kdf::{connection_order, found_tag, pair_key, resume_tag, resumed_tag, seek_tag};
 use osis_proto::limits::{MAX_MESSAGE, MAX_RESUME_TAGS, MAX_SEEK_TAGS, NO_RECORD_ID, WINDOW};
 use osis_proto::{Code, Id, Msg, Proof, RecordAt};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -777,18 +777,21 @@ impl Opens {
             return ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED });
         };
         let (d, l) = b.challenges();
-        let own: BTreeMap<[u8; 32], ActorId> = ctx.holds.names().into_iter().map(|(a, n)| (seek_tag(&n, &b.binding.listener_key, d, l), a)).collect();
-        let found = tags.iter().find_map(|t| Some((*t, *own.get(t)?))).and_then(|(t, a)| Some((t, a, ctx.holds.prove(&a, &b.binding, true)?)));
-        let Some((tag, own, proof)) = found else { return ctx.wire.answer(conn, id, Msg::Found { id, found: None }) };
+        let own: BTreeMap<[u8; 32], (ActorId, Name)> = ctx.holds.names().into_iter().map(|(a, n)| (seek_tag(&n, &b.binding.listener_key, d, l), (a, n))).collect();
+        let found = tags.iter().find_map(|t| own.get(t)).and_then(|(a, n)| Some((*a, n, ctx.holds.prove(a, &b.binding, true)?)));
+        let Some((own, name, proof)) = found else { return ctx.wire.answer(conn, id, Msg::Found { id, found: None }) };
         self.join(conn, b, None);
         if let Some(c) = self.conns.get_mut(&conn) {
             (c.own, c.signed) = (Some(own), Some(proof.by.clone()));
         }
-        ctx.wire.answer(conn, id, Msg::Found { id, found: Some((tag, proof)) });
+        ctx.wire.answer(conn, id, Msg::Found { id, found: Some((found_tag(name, &b.binding.listener_key, d, l), proof)) });
         self.look(ctx, conn, moved);
     }
 
     /// Dialer: whom it found.
+    ///
+    /// Invariant (security): only who knows a name is found by it. What was sought sent back proves nothing, else any stranger
+    /// dialed, as one on the LAN, would be shown whom that name's node is to be.
     fn found(&mut self, ctx: &mut Ctx, conn: ConnId, found: Option<([u8; 32], Proof)>, moved: &mut Vec<Moved>) {
         let Some(b) = ctx.wire.bind(conn).filter(|_| !self.conns.contains_key(&conn)) else { return };
         // (anybody can prove the public)
@@ -797,7 +800,7 @@ impl Opens {
             return ctx.wire.close(conn, "nobody sought is there");
         };
         let (d, l) = b.challenges();
-        let Some(name) = ctx.holds.seeks(conn).into_iter().find(|n| seek_tag(n, &b.binding.listener_key, d, l) == tag) else {
+        let Some(name) = ctx.holds.seeks(conn).into_iter().find(|n| found_tag(n, &b.binding.listener_key, d, l) == tag) else {
             return ctx.wire.close(conn, "found what was not sought");
         };
         self.join(conn, b, Some((proof.by.actor, name)));
