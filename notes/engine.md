@@ -41,7 +41,8 @@ A value derived from mutable facts depends on exactly what it read (`osis_base::
 **The promise**: an answer given is the one a fresh computation would give on the state and at the time it is asked at, in a transaction, after an undone one, at a view and after a failed read alike. An act owed is given until it is done, and again if it is undone. The head of `memo/mod.rs` has what carries it and the states an entry may be in. `memo/view_sim.rs` checks it (notes/test-harnesses.md, The memo's promise).
 
 ### Stamps
-Every container of mutable facts stamps its changes and records its reads (`memo::Stamps`), from one process-wide sequence. The containers are the store, `Core`'s indexes, the timelines, and sync's module state.
+Every container of mutable facts stamps its changes and records its reads (`memo::Stamps`), from one process-wide sequence. The containers are the store, `Core`'s indexes, perm, the blobs held, and sync's module state.
+**Use a container that stamps itself**, never a plain map with `Stamps` beside it: a hand call is forgotten on the one path nobody tests. `Stamped` and `StampedSet` are for values written whole, `Stamped::mark` for an index of sets, and `Faced` for rows edited in place: its readers move only as a row's face does.
 Keys never written share one stamp, which dropping removal stamps moves, so a reader may run again needlessly, but never keeps a stale answer.
 
 **An undone write is a write**: no stamp ever comes back. A rolled-back transaction moves what read the keys it wrote, and nothing else. Putting the old stamps back would save those runs, but then every stamp made meanwhile, on any thread, must be found and taken out, and one missed is a wrong answer for good. So a computation that writes what it reads and undoes it is never kept.

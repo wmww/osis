@@ -41,6 +41,9 @@ A skip on process-wide writes (`memo::Quiet`, a `Cutoff`'s due keys) must save w
 
 **It cannot state**: a container that undoes its writes without stamping them, or a field read with no stamp (the debug comparisons look for that); two writers on one container; world copies; a container dropped.
 
+## The comparisons at random
+`OSIS_MEMO_CHECK=N` by hand: one in N hits of a memo, and one in N followed keys at each `due`, is compared with a fresh run, on every thread. 200 about doubles a test run and finds a read no stamp covers that the built-in schedule (`memo::Checks`) meets in no run: that compares `Effects` in the sync histories alone. Run the engine's, sync's and osis's default tests with it after adding a derived value or a container. What fails for its cost alone: tests that count work, and a settle's loop guard, as a comparison is a round.
+
 ## Debug checks
 Every debug-build test also checks that incremental state equals state built from scratch:
 - **Rebuild check** (`apply::atomic::check_rebuilt`): a touched aspect's state equals one rebuilt from its bodies.

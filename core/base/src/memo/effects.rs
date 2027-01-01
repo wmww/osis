@@ -311,9 +311,10 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             // a `due` reading no change (a follow only another thread's writes ran) moves no schedule
             let saw = std::mem::take(&mut self.checks.saw) || !due.is_empty();
             self.checks.calls += u64::from(saw);
-            if saw && self.checks.calls > 1 && at_power(self.checks.calls, 4) {
+            let all = saw && self.checks.calls > 1 && at_power(self.checks.calls, 4);
+            if all || super::sampled().is_some() {
                 let given: HashSet<u64, Ids> = due.iter().chain(check.iter()).copied().collect();
-                let rest: Vec<u64> = self.followed.values().filter(|f| !given.contains(&f.seq) && !self.pending.contains(&f.seq) && f.value.is_some()).map(|f| f.seq).collect();
+                let rest: Vec<u64> = self.followed.values().filter(|f| !given.contains(&f.seq) && !self.pending.contains(&f.seq) && f.value.is_some()).map(|f| f.seq).filter(|_| all || super::picked()).collect();
                 check.extend(rest);
             }
             check.sort_unstable();

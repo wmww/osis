@@ -3,8 +3,8 @@
 //! **The promise.** An answer given is the one a fresh computation would give on the state and at
 //! the time it is asked at: in a transaction, on what that wrote so far; after one was undone, on
 //! what was put back; at a view, on the view's state; after a failed read, on what is read now.
-//! An act owed (`Verdicts`) is given while the held state is not as its verdict says: until it is
-//! done, and again if that is undone. It may compute more often than it must, never answer wrong.
+//! An act owed (`Verdicts`) is given while the held state, which its owner's acts alone move, is not as
+//! its verdict says: until it is done, and again if that is undone. It may compute more often than it must, never answer wrong.
 //!
 //! **What carries it**, each in one place:
 //! - *A stamp never comes back.* A change gives what it changed a stamp never given before, and
@@ -28,8 +28,8 @@
 //! `view_sim` holds all of it to a fresh computation.
 //!
 //! Every mutable fact a derivation may read sits in a container that stamps its changes
-//! (`Stamps`: the store's rows (osis-store), the engine's indexes, held set, timelines
-//! and blob holds, `Stamped` maps). A read through such a container while a
+//! (`Stamps`: the store's rows (osis-store), the engine's indexes, perm and blob holds, `Stamped` maps, the
+//! faces of `Faced` rows). A read through such a container while a
 //! `Memo` computes records the stamp it saw; the memo's answer holds while every stamp it saw is
 //! the current one. So a memo has no key to pick and no invalidation to call: a write anywhere
 //! reaches exactly the memos that read what it changed. A container's `Deref` counts as a read of
@@ -48,7 +48,7 @@
 
 use std::borrow::Borrow;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::hash::Ids;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
@@ -287,6 +287,37 @@ impl Table {
 /// The process's one stamp sequence: every container's stamps come from it, so stamps of
 /// different containers compare, and a view's horizon (`Horizon`) is a point in it.
 static STAMPS: AtomicU64 = AtomicU64::new(0);
+
+/// Debug builds, by hand: `OSIS_MEMO_CHECK=N` has one in `N` hits, and one in `N` followed keys at each `due`, compared with a
+/// fresh run besides what `Checks` picks (notes/test-harnesses.md, The comparisons at random).
+#[cfg(debug_assertions)]
+pub(crate) fn sampled() -> Option<u64> {
+    static ENV: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *ENV.get_or_init(|| crate::testenv::u64_var("OSIS_MEMO_CHECK"))
+}
+
+/// Whether `sampled` picks this one.
+#[cfg(debug_assertions)]
+pub(crate) fn picked() -> bool {
+    sampled().is_some_and(|n| random().is_multiple_of(n))
+}
+
+/// A random number, seeded per thread from the process's random hasher.
+#[cfg(debug_assertions)]
+fn random() -> u64 {
+    MISS_RNG.with(|r| {
+        // xorshift64
+        let mut x = r.get();
+        if x == 0 {
+            x = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), 0u8) | 1;
+        }
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        r.set(x);
+        x
+    })
+}
 
 fn lock<T>(t: &Mutex<T>) -> MutexGuard<'_, T> {
     t.lock().unwrap_or_else(|e| e.into_inner())
@@ -567,6 +598,8 @@ pub struct Undoable {
     from: usize,
     /// Whether its end undoes it: one dropped by an unwind does.
     undo: bool,
+    /// It ends on the thread it began on, whose journal it is.
+    _thread: std::marker::PhantomData<*const ()>,
 }
 
 impl Undoable {
@@ -574,7 +607,7 @@ impl Undoable {
         JOURNAL.with(|j| {
             let mut j = j.borrow_mut();
             j.open += 1;
-            Undoable { from: j.wrote.len(), undo: true }
+            Undoable { from: j.wrote.len(), undo: true, _thread: std::marker::PhantomData }
         })
     }
 
@@ -876,18 +909,7 @@ pub fn skip_allowed() -> bool {
     {
         static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if *ENV.get_or_init(|| crate::testenv::u64_var("OSIS_QUIET_MISS") == Some(1)) {
-            return MISS_RNG.with(|r| {
-                // xorshift64, seeded per thread from the process's random hasher
-                let mut x = r.get();
-                if x == 0 {
-                    x = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), 0u8) | 1;
-                }
-                x ^= x << 13;
-                x ^= x >> 7;
-                x ^= x << 17;
-                r.set(x);
-                x & 1 == 0
-            });
+            return random().is_multiple_of(2);
         }
     }
     true
@@ -976,7 +998,7 @@ pub fn check_effects(on: bool) {
 /// Whether `Effects` on this thread compare (`check_effects`).
 #[cfg(debug_assertions)]
 pub(crate) fn effect_checks() -> bool {
-    EFFECT_CHECKS.get()
+    EFFECT_CHECKS.get() || sampled().is_some()
 }
 
 /// Runs `f` as a debug comparison (`comparing`).
@@ -1229,7 +1251,7 @@ impl Checks {
             return false;
         }
         self.hits += 1;
-        let often = self.hits > 1 && at_power(self.hits, 4);
+        let often = self.hits > 1 && at_power(self.hits, 4) || picked();
         let at = moves(deps, runs);
         if at == self.at {
             return often;
@@ -1563,6 +1585,21 @@ impl<K: Ord + Hash, V> Stamped<K, V> {
     }
 }
 
+impl<K: Ord + Hash, V: Ord> Stamped<K, BTreeSet<V>> {
+    /// `v` is among those at `k` (`on`), or no more; a key with none is absent. Whether that changed anything.
+    pub fn mark(&mut self, k: K, v: V, on: bool) -> bool {
+        if self.get(&k).is_some_and(|x| x.contains(&v)) == on {
+            return false;
+        }
+        self.update(k, |x| {
+            let mut x = x.unwrap_or_default();
+            if on { x.insert(v) } else { x.remove(&v) };
+            Some(x).filter(|x| !x.is_empty())
+        });
+        true
+    }
+}
+
 impl<K: Ord + Hash + Clone + Send + Sync + 'static, V> Stamped<K, V> {
     /// `update`, giving a key absent before to the `feed`.
     pub fn update_fed(&mut self, k: K, f: impl FnOnce(Option<V>) -> Option<V>) {
@@ -1592,6 +1629,95 @@ impl<K: Ord + Hash + Clone + Send + Sync + 'static, V> Stamped<K, V> {
     /// A reader's cursor over the keys `remove_fed` removes from now on (`Removals`).
     pub fn removals(&self) -> Removals<K> {
         self.stamps.removals()
+    }
+}
+
+/// A map whose owner edits its rows in place, and whose readers rest on a face of each: what `face` gives of a row, and
+/// whether there is one. An edit (`get_mut`) stamps its key as it ends, where that moved it, so no change is told by hand
+/// and none that moves no face moves a reader. What a row holds beside its face is a stamped container itself, or read by
+/// no judgement.
+#[derive(Debug)]
+pub struct Faced<K, V, F> {
+    map: BTreeMap<K, V>,
+    face: fn(&V) -> F,
+    stamps: Stamps,
+}
+
+impl<K: Ord + Clone, V: Clone, F> Clone for Faced<K, V, F> {
+    fn clone(&self) -> Self {
+        Faced { map: self.map.clone(), face: self.face, stamps: self.stamps.clone() }
+    }
+}
+
+/// A row of a `Faced` being edited.
+pub struct Edit<'a, K: Hash, V, F: PartialEq> {
+    key: K,
+    row: &'a mut V,
+    was: F,
+    face: fn(&V) -> F,
+    stamps: &'a Stamps,
+}
+
+impl<K: Hash, V, F: PartialEq> Deref for Edit<'_, K, V, F> {
+    type Target = V;
+    fn deref(&self) -> &V {
+        self.row
+    }
+}
+
+impl<K: Hash, V, F: PartialEq> std::ops::DerefMut for Edit<'_, K, V, F> {
+    fn deref_mut(&mut self) -> &mut V {
+        self.row
+    }
+}
+
+impl<K: Hash, V, F: PartialEq> Drop for Edit<'_, K, V, F> {
+    fn drop(&mut self) {
+        if (self.face)(self.row) != self.was {
+            self.stamps.wrote(&self.key, true);
+        }
+    }
+}
+
+impl<K: Ord + Hash + Clone, V, F: PartialEq> Faced<K, V, F> {
+    /// An empty map whose stamps are named `name`.
+    pub fn new(name: &'static str, face: fn(&V) -> F) -> Self {
+        Faced { map: BTreeMap::new(), face, stamps: Stamps::named(name) }
+    }
+    pub fn get(&self, k: &K) -> Option<&V> {
+        self.stamps.read(k);
+        self.map.get(k)
+    }
+    pub fn contains_key(&self, k: &K) -> bool {
+        self.get(k).is_some()
+    }
+    /// Each row: a read of them all.
+    pub fn iter(&self) -> std::collections::btree_map::Iter<'_, K, V> {
+        self.stamps.read_all();
+        self.map.iter()
+    }
+    pub fn keys(&self) -> impl Iterator<Item = &K> {
+        self.iter().map(|x| x.0)
+    }
+    pub fn values(&self) -> impl Iterator<Item = &V> {
+        self.iter().map(|x| x.1)
+    }
+    pub fn get_mut(&mut self, k: &K) -> Option<Edit<'_, K, V, F>> {
+        let Faced { map, face, stamps } = self;
+        map.get_mut(k).map(|row| Edit { key: k.clone(), was: face(row), row, face: *face, stamps })
+    }
+    pub fn values_mut(&mut self) -> impl Iterator<Item = Edit<'_, K, V, F>> {
+        let Faced { map, face, stamps } = self;
+        map.iter_mut().map(|(k, row)| Edit { key: k.clone(), was: face(row), row, face: *face, stamps })
+    }
+    pub fn insert(&mut self, k: K, v: V) {
+        self.stamps.wrote(&k, true);
+        self.map.insert(k, v);
+    }
+    pub fn remove(&mut self, k: &K) -> Option<V> {
+        let v = self.map.remove(k)?;
+        self.stamps.wrote(k, false);
+        Some(v)
     }
 }
 
@@ -1834,6 +1960,14 @@ impl<T> Default for StampedSet<T> {
     }
 }
 
+impl<T> StampedSet<T> {
+    /// An empty set whose items are stamped with those of every other on `stamps`, so a read of one item in many of them is
+    /// one read. Which of them there are its owner has stamped itself: dropped with items in it, one moves nothing.
+    pub fn on(stamps: &Stamps) -> Self {
+        StampedSet { set: Default::default(), stamps: stamps.clone() }
+    }
+}
+
 impl<T> Deref for StampedSet<T> {
     type Target = std::collections::BTreeSet<T>;
     fn deref(&self) -> &std::collections::BTreeSet<T> {
@@ -1870,6 +2004,17 @@ impl<T: Ord + Hash + Clone + Send + Sync + 'static> StampedSet<T> {
     /// A reader's cursor over the items removed from now on (`Removals`).
     pub fn removals(&self) -> Removals<T> {
         self.stamps.removals()
+    }
+    /// Its items, of which it keeps none.
+    pub fn take(&mut self) -> BTreeSet<T> {
+        self.set.iter().for_each(|t| self.stamps.wrote_removed(t));
+        std::mem::take(&mut self.set)
+    }
+}
+
+impl<T: Ord + Hash + Clone + Send + Sync + 'static> Extend<T> for StampedSet<T> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, it: I) {
+        it.into_iter().for_each(|t| _ = self.insert(t));
     }
 }
 
@@ -1921,6 +2066,23 @@ mod tests {
         assert_eq!(crate::costs::paused(|| memo.get(&1, || m.get(&1).copied())), None);
         assert_eq!(memo.get(&1, || m.get(&1).copied()), None);
         assert_eq!(runs("test memo"), 1, "the measured ask ran it");
+    }
+
+    // notes/engine.md, Stamps. A row edited in place moves who read it where its face moved, and nobody where the rest of it did.
+    #[test]
+    fn an_edit_moves_the_readers_of_a_rows_face() {
+        let mut m: Faced<u8, (u8, u8), u8> = Faced::new("test faced", |x| x.0);
+        (1..3).for_each(|k| m.insert(k, (k, 0)));
+        let (one, all): (Memo<u8, Option<u8>>, Memo<(), u8>) = (Memo::new("test one"), Memo::new("test all"));
+        let ask = |m: &Faced<u8, (u8, u8), u8>| (one.get(&1, || m.get(&1).map(|x| x.0)), one.get(&2, || m.get(&2).map(|x| x.0)), all.get(&(), || m.values().map(|x| x.0).sum()));
+        assert_eq!(ask(&m), (Some(1), Some(2), 3));
+        crate::costs::take();
+        m.get_mut(&1).unwrap().1 = 5;
+        assert_eq!((ask(&m), costs_of(["test one", "test all"])), ((Some(1), Some(2), 3), [0, 0]));
+        m.get_mut(&1).unwrap().0 = 7;
+        assert_eq!((ask(&m), costs_of(["test one", "test all"])), ((Some(7), Some(2), 9), [1, 1]));
+        m.remove(&2);
+        assert_eq!((ask(&m), costs_of(["test one", "test all"])), ((Some(7), None, 7), [1, 1]));
     }
 
     // notes/engine.md, Derived values. A memo runs again exactly when
