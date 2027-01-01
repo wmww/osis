@@ -81,12 +81,13 @@ fn edits(s: &Schema, ty: &Type, v: &Value) -> Vec<(Value, usize)> {
             out.extend(edits(s, e, &l[at]).into_iter().map(|(x, d)| (put(&|l| l[at] = x.clone()), d * l.len())));
         }
         (Type::Set(e), Value::Set(l)) => {
-            let first = l.iter().next().unwrap();
+            // the last: where sizes differ, the large one
+            let last = l.iter().next_back().unwrap();
             out.push((Value::Set(l.iter().cloned().chain([fresh(e)]).collect()), 0));
-            out.push((Value::Set(l.iter().filter(|x| *x != first).cloned().collect()), l.len()));
+            out.push((Value::Set(l.iter().filter(|x| *x != last).cloned().collect()), l.len()));
         }
         (Type::Map(k, e), Value::Map(m)) => {
-            let (key, x) = m.iter().next().unwrap();
+            let (key, x) = m.iter().next_back().unwrap();
             let put = |k: Value, x: Value| Value::Map(m.iter().map(|(a, b)| (a.clone(), b.clone())).filter(|(a, _)| *a != k).chain([(k.clone(), x)]).collect());
             out.push((put(fresh(k), fresh(e)), 0));
             out.push((Value::Map(m.iter().filter(|(a, _)| *a != key).map(|(a, b)| (a.clone(), b.clone())).collect()), m.len()));
@@ -167,8 +168,8 @@ fn every_allowed_change_keeps_the_data() {
                 let v = value(&old, &was.ty, 1, size);
                 let shown = typed_read(&new, &v, &new.aspects[a].ty).unwrap();
                 let made: Vec<_> = edits(&new, &new.aspects[a].ty, &shown).into_iter().flat_map(|e| [(e.clone(), false), (e, true)]).enumerate()
-                    // (sizes differ in how a value is stored alone: there two edits in three are made, one way each, in turn)
-                    .filter(|(i, _)| size == Size::Small || v != value(&old, &was.ty, 1, Size::Small) && matches!(i % 6, 0 | 3)).map(|(_, e)| e).collect();
+                    // (sizes differ in how a value is stored alone: there each edit is made one way: a first as a whole value, a removal and a change inside by parts)
+                    .filter(|(i, _)| size == Size::Small || v != value(&old, &was.ty, 1, Size::Small) && matches!(i % 6, 1 | 2 | 4)).map(|(_, e)| e).collect();
                 (a, v, shown, made)
             }).collect();
             // the nth edit at every place on the nth thing, all in one commit
