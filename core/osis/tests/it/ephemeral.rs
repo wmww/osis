@@ -324,3 +324,21 @@ fn a_set_lasts_as_long_as_its_write() {
     c.advance(60_000);
     assert_eq!(read(), Some(all("half more")));
 }
+
+// spec/crdt.md §9 View: a `set` that writes again what would end before it leaves an element its schema does not know where it
+// is. Half of the text beside it is by a write that ends.
+#[test]
+#[ignore = "issues/whole-set-drops-unread.md"]
+fn repro_a_set_beside_a_text_that_ends_leaves_what_it_cannot_read() {
+    let (db, c) = setup(0);
+    let key = |cases: &str| typed(&format!("type en = enum {{ {cases} }};\ntype kv = struct {{ t 1: text, s 3: set<en> }};\naspect k:all.0: kv;\n"), "k:all.0");
+    let (old, new) = (|| key("a 0"), || key("a 0, b 1"));
+    let t = db.commit_with(|w| w.create_held()).unwrap();
+    let all = |x: &str, s: &[u64]| Value::Map([(Value::Int(1), Value::Str(x.into())), (Value::Int(3), Value::Set(s.iter().map(|n| Value::Enum(*n, None)).collect()))].into());
+    db.commit_with(|w| w.at(t, new()).set(&all("half", &[0, 1]))).unwrap();
+    let ends = osis::Time(osis_base::Clock::now_wall_ms(&*c).0 + 10_000);
+    db.commit_with(|w| w.at(t, old()).ends(Some(ends)).set(&all("half more", &[0]))).unwrap();
+    assert_eq!(db.at(t, new()).get().unwrap(), Some(all("half more", &[0, 1])));
+    db.commit_with(|w| w.at(t, old()).set(&all("half more", &[0]))).unwrap();
+    assert_eq!(db.at(t, new()).get().unwrap(), Some(all("half more", &[0, 1])));
+}
