@@ -5,8 +5,15 @@
 
 **Bring it to Tess** when a rule needs something `vision/` does not say or contradicts, when a promise would have to be weakened, or when a fix adds a new mechanism.
 
+## Now
+**issues/design-pass.md** lists what is broken by design. Tess settles it with an agent of her own. Until then:
+- Work on what needs no big decision: bugs with a plain cause and fix, tracing what nobody understands, tests, tools, notes.
+- Studies that add context or a proposal for that pass are fine; nothing is built on them.
+- A bug that bottoms out at a design listed there is noted in its issue, not mended.
+- When nothing else is left, pause and wait.
+
 ## Before merging `plumb-opaque-actors` to `main`
-Read `vision/` first (`vision/forks.md` is still to come from Tess). The aim is a design with no major unknowns left, not one without bugs. In this order:
+Read `vision/` first (`vision/forks.md` is still to come from Tess). The aim is a design with no major unknowns left, not one without bugs. 1 waits for the design pass and 2 and 3 for 1. In this order:
 
 1. **One design for whose commit it is once an actor's keys have changed**: vouches, successions and path keys together, on paper and in a model, then attacked by somebody who had no part in it. No code before that, and no mend of today's rules meanwhile. It starts from vision/permissions.md (Vouches): when a commit arrived decides what a node may vouch for, and is no reason of its own for the commit to count. It is to answer:
    - what is named ahead, an honest end left open beside a made-up fork, and what else is open in issues/simplify-successions.md;
