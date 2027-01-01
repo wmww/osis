@@ -134,6 +134,8 @@ pub struct Indexes {
     /// What a thing has reads the state (`Tx::state`); what a commit counts for (a field's retention) reads its parts valid here
     /// (`Meta::valid_at`), body held or not.
     pub by_aspect: Sole<filing::Filing, JSetMap<(Tid, Ak), (Ts, CommitId)>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
+    /// The same per thing: (`ts`, commit), one of each commit that lists an aspect of it.
+    pub by_thing: Sole<filing::Filing, JSetMap<Tid, (Ts, CommitId)>>,
     /// Of `by_aspect`, the commits whose part there is purged on replace, or, held snapshots,
     /// carry writes so (derived, as `Core::put_meta` and `Indexes::snapshots` keep it).
     pub on_replace: Sole<filing::Filing, JSetMap<(Tid, Ak), (Ts, CommitId)>>,
@@ -429,8 +431,7 @@ impl Core {
 impl crate::engine::State {
     /// The held commits with a delta on `t`.
     pub fn on_thing(&self, t: &Tid) -> impl Iterator<Item = CommitId> + '_ {
-        let mut seen = BTreeSet::new();
-        self.aspects_of(t).flat_map(|(_, s)| s.iter().map(|x| x.1)).filter(move |c| seen.insert(*c))
+        self.ix.by_thing.get(t).into_iter().flatten().map(|x| x.1)
     }
 
     /// Each part on `t` not held: its AK and commit (a range of `Indexes::missing`).
@@ -497,7 +498,7 @@ impl crate::engine::State {
     /// The held aspects of `t` and their commits (a range of `by_aspect`).
     pub fn aspects_of<'a>(&'a self, t: &Tid) -> impl Iterator<Item = (&'a (Tid, Ak), Places<'a>)> + use<'a> {
         let t = *t;
-        self.ix.by_aspect.run(thing_run(&t), (t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t)
+        self.ix.by_aspect.run(thing_run(&t), (t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t).inspect(|_| osis_base::costs::count("aspects of a thing walked", 1))
     }
 }
 

@@ -253,6 +253,31 @@ fn beside_a_long_history() {
     });
 }
 
+// spec/crdt.md §2.2 Next stamp: a write on one aspect, its stamp too, costs nothing of the others on the thing.
+#[test]
+fn beside_many_aspects() {
+    compare("many aspects", 20, |n| {
+        let (mut nodes, t) = sharing(1, false, true);
+        for i in 0..n {
+            let mut m = Mutation::new();
+            m.set(t, &ak(&format!("x:k{i}.0")), &s("beside")).unwrap();
+            nodes[0].commit(m).unwrap();
+        }
+        tell(&mut nodes);
+        add(&mut nodes[0], t, "first");
+        let (c, write) = measured(&mut nodes[0], |p| add(p, t, "new"));
+        let pk = nodes[0].engine.package(&c).unwrap().unwrap();
+        let (_, arrives) = measured(&mut nodes[1], |p| _ = p.receive(&pk).unwrap());
+        let (_, undone) = measured(&mut nodes[0], |p| _ = p.engine.revert(&c).unwrap().unwrap());
+        let (_, fired) = measured(&mut nodes[0], |p| {
+            let mut m = Mutation::new();
+            m.set(t, &ak("t:ring+~0"), &Value::Int(1)).unwrap();
+            p.engine.write(m).unwrap().unwrap();
+        });
+        vec![("a write", Flat, write), ("its arrival", Flat, arrives), ("its undo", Flat, undone), ("a signal", Flat, fired)]
+    });
+}
+
 // spec/commits.md §4 Pending storage: each commit that waits is judged again as what it waits for comes, not
 // after every arrival.
 #[test]

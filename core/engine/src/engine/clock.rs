@@ -5,14 +5,18 @@ use super::Core;
 use osis_base::{ActorId, Tid, Time, Ts};
 use std::collections::HashMap;
 
-/// The latest `ts` of each actor's commits and successions held, and of what this node wrote as it
+/// The latest `ts` of each actor's commits and successions held, but the public's, and of what this node wrote as it
 /// and holds nowhere (an ephemeral signal). In memory: an open reads it from what is held.
 #[derive(Clone, Default)]
 pub struct Latest(HashMap<ActorId, Ts>);
 
 impl Latest {
-    /// Something of `by`'s stamped `ts` is held, or was made here.
+    /// Something of `by`'s stamped `ts` is held, or was made here. The public's is anybody's: to stamp above it would tell of what
+    /// its writer holds, and who writes as the public has no order to keep.
     pub(crate) fn note(&mut self, by: ActorId, ts: Ts) {
+        if by == ActorId::PUBLIC {
+            return;
+        }
         let last = self.0.entry(by).or_insert(ts);
         *last = ts.max(*last);
     }
@@ -50,7 +54,7 @@ impl Core {
 
     /// The `ts` `next_ts` would give.
     pub(crate) fn peek_ts(&self, by: ActorId, things: impl IntoIterator<Item = Tid>) -> Ts {
-        let on = things.into_iter().flat_map(|t| self.aspects_of(&t).filter_map(|(_, s)| s.iter().next_back().map(|x| x.0)).max());
+        let on = things.into_iter().filter_map(|t| Some(self.ix.by_thing.get(&t)?.last()?.0));
         above(on.chain(self.latest.0.get(&by).copied()).max().unwrap_or_default(), self.now())
     }
 }

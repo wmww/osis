@@ -172,6 +172,7 @@ pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId
 pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View) {
     for a in &h.aspects {
         core.ix.by_aspect.own(Filing(())).insert((a.tid, a.ak.clone()), (h.ts, *id));
+        core.ix.by_thing.own(Filing(())).insert(a.tid, (h.ts, *id));
         core.ix.aspect_things.own(Filing(())).insert(a.ak.clone(), a.tid);
         if h.form.counted() && h.kind.has_own_writes() && a.lo < a.hi {
             core.ix.ranges.own(Filing(())).insert((a.tid, a.ak.clone(), h.form.own_source(h.author, *id)), (a.lo, *id), a.hi);
@@ -199,6 +200,7 @@ pub(crate) fn unindex_commit(core: &mut Core, id: &CommitId, m: &Meta) {
     for a in &v.aspects {
         let k = (a.tid, a.ak.clone());
         core.ix.by_aspect.own(Filing(())).remove(&k, &(v.ts, *id));
+        core.ix.by_thing.own(Filing(())).remove(&a.tid, &(v.ts, *id));
         if !core.ix.by_aspect.contains_key(&k) {
             core.ix.aspect_things.own(Filing(())).remove(&a.ak, &a.tid);
         }

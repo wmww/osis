@@ -39,10 +39,10 @@ fn behind(w: &World) -> Vec<(&'static str, Vec<u8>)> {
     vec![("A", tid(w.is("A"))), ("#0", actor(w.who("#0"))), ("#1", actor(w.who("#1"))), ("root of #0", tid(w.is("#0"))), ("key of #0", key(0)), ("key of #1", key(1))]
 }
 
-/// `account`, and Y, which node 0 writes as its own actor #0 and node 3 reads.
+/// `account`, and Y, which node 0 writes as its own actor #0 and node 3 reads; node 1 holds it once it may.
 fn two_actors() -> World {
     let mut w = account_of(4, Write);
-    w.make(0, "Y", "#0", &[3]);
+    w.make(0, "Y", "#0", &[1, 3]);
     w.grants(0, "Y", "#3", Read);
     w.tell();
     w
@@ -75,6 +75,81 @@ fn a_stamp_ties_no_two_actors_of_a_node() {
     assert_eq!(stamp(&w, 0, &as_0), (w.who("#0"), osis_base::Ts::make(now, 0).unwrap()));
 }
 
+// The same of all else node 0 writes as #0 once T ran ahead: on two things at once, ephemeral, a signal, and what it writes unasked, a
+// vouch, a rotation and the seeds of F's new keys. Nor does how much is written as F in a millisecond show.
+#[test]
+fn nothing_written_as_another_actor_is_stamped_ahead() {
+    let mut w = two_actors();
+    w.grants(0, "Y", "#1", Admin);
+    w.grants(0, "Y", "#3", Write);
+    w.make(0, "Z", "#0", &[]);
+    w.tell();
+    w.nodes[2].clock.advance(AHEAD);
+    w.writes(2, "T", "ahead").unwrap();
+    w.tell();
+    w.writes(0, "T", "as F").unwrap();
+    let before: BTreeSet<_> = w.nodes[0].engine.commit_ids().into_iter().collect();
+    let (y, z, t, me) = (w.is("Y"), w.is("Z"), w.is("T"), w.who("#0"));
+    let mut n = 0;
+    let mut write = |w: &mut World, on: &[Tid], k: &str| {
+        n += 1;
+        let mut m = Mutation::new();
+        on.iter().for_each(|t| _ = m.set(*t, &ak(k), &Value::Int(n)).unwrap());
+        w.nodes[0].engine.write(m).unwrap().unwrap().ts
+    };
+    // one millisecond: what F writes on T, and how often, is not in what #0 writes beside it
+    let now = w.nodes[0].clock.now_wall_ms();
+    let mut x = w.copy();
+    (0..3).for_each(|_| assert!(write(&mut x, &[t], "u:reg.0").wall_ms() > now));
+    let made = [write(&mut x, &[y, z], "u:reg.0"), write(&mut x, &[y], "u:eph+.0"), write(&mut x, &[y], "t:ring+~0")];
+    assert_eq!(made, [0, 1, 2].map(|i| osis_base::Ts::make(now, i).unwrap()));
+    w.tick();
+    // node 0 alone had what #3 wrote as node 1 revokes it there: it says so, and its next write rotates
+    let theirs = w.made_by(3, |w| _ = w.writes(3, "Y", "in time").unwrap());
+    w.hears(0, &theirs);
+    w.revokes(1, "Y", "#3").unwrap();
+    w.tell();
+    w.writes(0, "Y", "after").unwrap();
+    w.revokes(0, "A", "#1").unwrap();
+    w.tell();
+    let now = w.nodes[0].clock.now_wall_ms();
+    let e = &mut w.nodes[0].engine;
+    let mut on = BTreeSet::new();
+    for c in e.commit_ids().into_iter().filter(|c| !before.contains(c)) {
+        let h = e.header(&c).unwrap();
+        if h.author() == me {
+            assert!(h.ts.wall_ms() <= now, "{:?} at {:?}, now {now:?}", h.aspects, h.ts);
+            on.extend(h.aspects.iter().map(|a| a.ak.to_string()));
+        }
+    }
+    for k in ["vouches.0", "keys.0", "seeds.0", "roles.0"] {
+        assert!(on.contains(k), "no {k} written as #0: {on:?}");
+    }
+}
+
+// spec/crdt.md §2.2 Next stamp: the wall clock goes back, and the node begins anew holding of its writes a snapshot alone. What it writes
+// next beats what it read all the same, here and at who holds both.
+#[test]
+fn a_write_beats_what_was_read_whatever_the_clock_did() {
+    let mut w = account();
+    let t = w.is("T");
+    w.nodes[0].clock.advance(AHEAD);
+    w.writes(0, "T", "first").unwrap();
+    let first = w.writes(0, "T", "second").unwrap();
+    let p = &mut w.nodes[0];
+    p.engine.snapshot(&t, &REG.name()).unwrap().unwrap();
+    p.engine.drop_body(&first, &t, &REG.name()).unwrap();
+    let now = p.clock.now_wall_ms();
+    p.clock.set(osis_base::Time(now.0 - AHEAD));
+    p.restart(7).unwrap();
+    assert_eq!(w.reads(0, "T").as_deref(), Some("second"));
+    w.writes(0, "T", "third").unwrap();
+    w.tell();
+    for i in 0..3 {
+        assert_eq!(w.reads(i, "T").as_deref(), Some("third"), "node {i}");
+    }
+}
+
 // spec/crdt.md §2.2 Next stamp, spec/actors.md §4.2: node 1 writes as F on T ahead of time, and node 0 revokes it on A, where nothing is
 // ahead. The succession this makes of F's keys is above what node 1 wrote, also where node 0 began anew in between.
 #[test]
@@ -97,6 +172,32 @@ fn a_succession_is_above_all_its_actor_wrote() {
         }).collect();
         assert!(all.iter().any(|ts| *ts > pushed), "begun anew: {anew}. {all:?}, none above {pushed:?}");
     }
+}
+
+// spec/actors.md §4.2, §5.5: node 0's clock is behind as it replaces F's keys, and it does not hold what node 1 wrote as F on T since. So
+// the succession is dated before that, which came to node 2 after that date. Who wrote it is gone; node 0 speaks for it once it has it.
+#[test]
+fn what_a_succession_by_a_slow_clock_takes_is_spoken_for() {
+    let mut w = account_of(4, Write);
+    w.grants(0, "A", "#3", Write);
+    w.tell();
+    w.nodes.iter().for_each(|p| p.clock.advance(2 * AHEAD));
+    w.away = [0].into();
+    let since = w.writes(1, "T", "since").unwrap();
+    w.tell();
+    let p = &w.nodes[0];
+    p.clock.set(osis_base::Time(p.clock.now_wall_ms().0 - AHEAD));
+    w.revokes(0, "A", "#3").unwrap();
+    let dated = w.successions(0, "F").iter().map(|s| s.body.ts).max().unwrap();
+    assert!(dated < stamp(&w, 2, &since).1, "the succession is dated before");
+    w.away = [1].into();
+    w.tell();
+    for i in [0, 2] {
+        assert_eq!(w.reads(i, "T").as_deref(), Some("since"), "node {i}");
+    }
+    let e = &w.nodes[2].engine;
+    let word = |c: &osis_base::CommitId| e.header(c).is_some_and(|h| h.author() != w.who("#2") && h.list.as_ref().is_some_and(|l| l.contains(&since)));
+    assert!(e.commit_ids().iter().any(word), "by nobody's word");
 }
 
 // spec/crdt.md §2.2 Next stamp: an ephemeral signal is held nowhere, and the next that the same actor fires is above it all the same: who
@@ -1044,7 +1145,7 @@ fn what_a_succession_tells_goes_once_its_set_is_replaced() {
     w.tell();
     let admin = w.successions(2, "F").last().unwrap().id();
     for n in 0..4 {
-        w.grants(0, "A", "#3", Read);
+        w.grants(0, "A", "#3", Admin);
         w.tell();
         w.revokes(0, "A", "#3").unwrap();
         w.tell();

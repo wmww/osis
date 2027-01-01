@@ -1,6 +1,6 @@
 //! The public (spec/permissions.md §1.1): as whom every node acts, by keys everybody holds.
 use crate::common::{grant, world::World};
-use osis_base::{ActorId, Role};
+use osis_base::{ActorId, Clock, Role, Ts};
 use osis_engine::{Error, flows::Revoke};
 
 /// `t` of node 0, held by node 1, which has no role of its own on anything of node 0's, by `role` of the public.
@@ -113,4 +113,28 @@ fn a_links_end_takes_the_public_it_let_in() {
     assert_eq!(w.nodes[0].engine.core.role_now(&ActorId::PUBLIC, &t), Some(Role::Write));
     w.nodes[0].engine.end_link(&l).unwrap();
     assert_eq!([l, ActorId::PUBLIC].map(|a| w.nodes[0].engine.core.role_now(&a, &t)), [None, None]);
+}
+
+// spec/crdt.md §2.2 Next stamp: what somebody writes as the public ahead of time on one thing, node 1 reads. What node 1 writes as the
+// public on another says nothing of that, or who reads that one would know that its writer holds the first.
+#[test]
+fn a_write_as_the_public_tells_of_no_other_thing() {
+    let mut w = World::new(3);
+    for (name, held) in [("X", &[1, 2][..]), ("Y", &[1])] {
+        w.make(0, name, "#0", held);
+        let t = w.is(name);
+        w.nodes[0].engine.grant(&t, ActorId::PUBLIC, &grant(Role::Write)).unwrap();
+        w.writes(0, name, "open").unwrap();
+    }
+    w.tell();
+    w.nodes[2].clock.advance(osis_base::format::MAX_DRIFT_MS / 2);
+    let ahead = w.writes(2, "X", "ahead").unwrap();
+    w.tell();
+    let ts = |w: &World, c| w.nodes[1].engine.header(c).unwrap().ts;
+    let over = w.writes(1, "X", "over it").unwrap();
+    let now = w.nodes[1].clock.now_wall_ms();
+    let beside = w.writes(1, "Y", "beside").unwrap();
+    assert_eq!(w.nodes[1].engine.made_by(&beside), [ActorId::PUBLIC]);
+    assert!(ts(&w, &ahead).wall_ms() > now && ts(&w, &over) > ts(&w, &ahead));
+    assert_eq!(ts(&w, &beside), Ts::make(now, 0).unwrap());
 }
