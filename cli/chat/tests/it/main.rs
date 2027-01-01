@@ -192,7 +192,7 @@ fn a_joined_chat_is_here_as_the_join_ends() {
     // one kept for others, which this node does not read, ends with the role: no more of it is to come here
     let mut w = serves.write();
     let kept = w.create(serves.author(), None).unwrap();
-    w.hold(serves.node_root(), kept).unwrap();
+    w.at(serves.node_root(), osis::core::HOLDS).add(&osis::Strong(kept)).unwrap();
     w.commit().unwrap();
     // (who it is goes with a sync of all it holds)
     assert_eq!(me.osis(&["--dial", &at, "--timeout", "30s", "sync"]).code, 0);
