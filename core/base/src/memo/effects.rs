@@ -99,14 +99,12 @@ struct Checks {
 struct Followed<K, V> {
     key: K,
     seq: u64,
-    /// The value last settled (`None`: never since it was wanted).
+    /// The value last settled (`None`: never since it was wanted, or the last settle failed or a
+    /// read in it did, `Effects::forget`): the key is due while there is none.
     value: Option<V>,
     deps: Vec<Dep>,
     /// The times it holds over.
     spans: Box<[Span]>,
-    /// A read failed while it was settled (`memo::read_failed`): it never holds, and the key
-    /// stays due.
-    failed: bool,
     /// Debug builds: `due` calls that found a container it read written, its own reads not
     /// (`Checks`).
     #[cfg(debug_assertions)]
@@ -114,10 +112,10 @@ struct Followed<K, V> {
 }
 
 impl<K, V> Followed<K, V> {
-    /// Whether its value stands: no read failed, each has the stamp it saw, and the judging time
+    /// Whether its value stands: there is one, each read has the stamp it saw, and the judging time
     /// is inside its interval.
     fn holds(&self) -> bool {
-        !self.failed && self.deps.iter().all(Dep::holds) && spans_hold(&self.spans)
+        self.value.is_some() && self.deps.iter().all(Dep::holds) && spans_hold(&self.spans)
     }
 
     fn new(key: K, seq: u64, value: Option<V>, deps: Vec<Dep>) -> Self {
@@ -127,7 +125,6 @@ impl<K, V> Followed<K, V> {
             value,
             deps,
             spans: Box::default(),
-            failed: false,
             #[cfg(debug_assertions)]
             moved: 0,
         }
@@ -270,11 +267,10 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     /// `k`'s value as last settled, when it holds now: followed, settled, nothing it read
     /// written since (each read's stamp checked, no log read) and the judging time inside its
     /// interval. A key known due fails one of these, or holds again (a cutoff row refreshed to
-    /// the same value, an undone stretch's stamps put back) and its value with it. `None`:
-    /// settle it.
+    /// the same value) and its value with it. `None`: settle it.
     pub fn current(&self, k: &K) -> Option<V> {
         let f = self.get(k)?;
-        f.holds().then(|| f.value.clone()).flatten()
+        f.value.clone().filter(|_| f.holds())
     }
 
     /// `k`'s value as last settled, whether or not what it read moved since.
@@ -419,7 +415,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         let mut due: Vec<u64> = Vec::new();
         for (n, was_given) in given.iter().map(|n| (*n, true)).chain(maybe.into_iter().map(|n| (n, false))) {
             let Some(f) = self.followed.get_mut(&n) else { continue };
-            let (mut moved, mut stale) = (f.value.is_none() || f.failed || full && !spans_hold(&f.spans), false);
+            let (mut moved, mut stale) = (f.value.is_none() || full && !spans_hold(&f.spans), false);
             for d in f.deps.iter() {
                 if moved {
                     break;
@@ -459,7 +455,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     pub fn checking(&self, k: &K) -> bool {
         #[cfg(debug_assertions)]
         {
-            self.get(k).is_some_and(|f| self.checks.keys.contains(&f.seq) && f.value.is_some() && f.holds())
+            self.get(k).is_some_and(|f| self.checks.keys.contains(&f.seq) && f.holds())
         }
         #[cfg(not(debug_assertions))]
         {
@@ -506,7 +502,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     /// moved it came back: after one reader's read refreshed a cutoff, its other readers.
     pub(super) fn holds_again(&mut self, k: &K) -> bool {
         let Some(f) = self.get(k) else { return false };
-        if !self.pending.contains(&f.seq) || f.value.is_none() || !f.holds() {
+        if !self.pending.contains(&f.seq) || !f.holds() {
             return false;
         }
         let n = f.seq;
@@ -566,41 +562,48 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
                 Ok(self.record(k, now, frame, checking))
             }
             Err(e) => {
-                if let Some(old) = self.get_mut(k) {
-                    old.value = None;
-                    let (n, deps, spans) = (old.seq, std::mem::take(&mut old.deps), std::mem::take(&mut old.spans));
-                    self.unindex(n, &deps);
-                    self.unindex_spans(n, &spans);
-                    self.pending.insert(n);
-                }
+                self.forget(k);
                 Err(e)
             }
         }
     }
 
+    /// `k`'s settle failed, or a read in it: it has no value and stays due. The value it had.
+    fn forget(&mut self, k: &K) -> Option<V> {
+        let old = self.get_mut(k)?;
+        let (n, was, deps, spans) = (old.seq, old.value.take(), std::mem::take(&mut old.deps), std::mem::take(&mut old.spans));
+        self.unindex(n, &deps);
+        self.unindex_spans(n, &spans);
+        self.pending.insert(n);
+        was
+    }
+
     fn record(&mut self, k: &K, now: V, frame: super::Frame, checking: bool) -> Moved<V> {
         #[cfg(debug_assertions)]
         self.check_order(k, &frame.deps);
+        let Some(reads) = frame.sound() else {
+            let was = self.forget(k);
+            return (was.as_ref() != Some(&now)).then_some((was, now));
+        };
         if !checking && crate::costs::on() {
             self.count_unchanged(k, &now);
         }
         let Some(old) = self.get_mut(k) else { return Some((None, now)) };
         let n = old.seq;
-        old.failed = frame.failed;
         let was = old.value.replace(now.clone());
-        let spans: Box<[Span]> = frame.spans.into();
+        let spans: Box<[Span]> = reads.spans.into();
         let old_spans = std::mem::replace(&mut old.spans, spans.clone());
-        let old_deps = std::mem::replace(&mut old.deps, frame.deps.clone());
-        if old_deps.len() == frame.deps.len() && old_deps.iter().zip(&frame.deps).all(|(a, b)| a.id() == b.id()) {
+        let old_deps = std::mem::replace(&mut old.deps, reads.deps.clone());
+        if old_deps.len() == reads.deps.len() && old_deps.iter().zip(&reads.deps).all(|(a, b)| a.id() == b.id()) {
             // the same reads again: the index holds `k` under each already
-            self.reindex_absent(&frame.deps);
+            self.reindex_absent(&reads.deps);
         } else {
             // by difference: a run reading most of what the last read (one more thing in a
             // unit) moves the index by what changed (each list holds a read once, `Frame::note`)
             let was: HashSet<(usize, Option<u64>), Ids> = old_deps.iter().map(Dep::id).collect();
-            let now: HashSet<(usize, Option<u64>), Ids> = frame.deps.iter().map(Dep::id).collect();
+            let now: HashSet<(usize, Option<u64>), Ids> = reads.deps.iter().map(Dep::id).collect();
             let gone: Vec<Dep> = old_deps.iter().filter(|d| !now.contains(&d.id())).cloned().collect();
-            let (kept, came): (Vec<Dep>, Vec<Dep>) = frame.deps.iter().cloned().partition(|d| was.contains(&d.id()));
+            let (kept, came): (Vec<Dep>, Vec<Dep>) = reads.deps.iter().cloned().partition(|d| was.contains(&d.id()));
             self.unindex(n, &gone);
             self.reindex_absent(&kept);
             self.index(n, &came);
@@ -609,7 +612,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         self.index_spans(n, &spans);
         self.pending.remove(&n);
         // a write between a read and its index here is in no log this reader reads
-        if frame.failed || !frame.deps.iter().all(Dep::holds) {
+        if !reads.deps.iter().all(Dep::holds) {
             self.pending.insert(n);
         }
         (was.as_ref() != Some(&now)).then_some((was, now))
@@ -799,7 +802,7 @@ fn cloned_table(t: &Arc<Mutex<Table>>, at: u64) -> Arc<Mutex<Table>> {
 impl<K: Hash + Eq + Clone, V: Clone> Clone for Effects<K, V> {
     fn clone(&self) -> Self {
         let dep = |d: &Dep| Dep { table: if crate::copying::in_copy() { copied(&d.table) } else { d.table.clone() }, ..d.clone() };
-        let followed = self.followed.iter().map(|(n, f)| (*n, Followed { key: f.key.clone(), seq: f.seq, value: f.value.clone(), deps: f.deps.iter().map(dep).collect(), spans: f.spans.iter().map(Span::copied).collect(), failed: f.failed, #[cfg(debug_assertions)] moved: f.moved })).collect();
+        let followed = self.followed.iter().map(|(n, f)| (*n, Followed { key: f.key.clone(), seq: f.seq, value: f.value.clone(), deps: f.deps.iter().map(dep).collect(), spans: f.spans.iter().map(Span::copied).collect(), #[cfg(debug_assertions)] moved: f.moved })).collect();
         let tables = self
             .tables
             .values()
@@ -954,7 +957,7 @@ mod tests {
         assert_eq!((get(), e.settle(&1, read)), (0, Some((None, 0))));
         assert_eq!((e.current(&1), e.due()), (None, vec![1]));
         disk.set(true);
-        assert_eq!((get(), e.settle(&1, read)), (7, Some((Some(0), 7))));
+        assert_eq!((get(), e.settle(&1, read)), (7, Some((None, 7))));
         assert!(e.due().is_empty() && e.current(&1) == Some(7));
         disk.set(false);
         assert_eq!(get(), 7, "kept");
@@ -1031,39 +1034,6 @@ mod tests {
             v
         });
         assert_eq!(e.due(), [1], "written during its own settle");
-    }
-
-    // `Undoable`. Debug builds: a stretch ended undone that left a write
-    // of a container marked undoable without its undo (`undoing`) writing that key again panics
-    // naming the container; one whose undo wrote it again, or ended kept, does not.
-    #[cfg(debug_assertions)]
-    #[test]
-    fn an_undone_stretch_leaving_an_undoable_write_panics() {
-        use super::super::{undoing, Undoable};
-        let run = |undo: &[u8], undone: bool| {
-            let t = Stamps::named("test undoable").undoable();
-            let s = Undoable::start();
-            t.wrote(&1u8, true);
-            t.wrote(&2u8, true);
-            undoing(|| undo.iter().for_each(|k| t.wrote(k, false)));
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.end(undone))).map_err(|e| e.downcast_ref::<String>().cloned().unwrap_or_default())
-        };
-        assert!(run(&[2, 1], true).is_ok(), "every write undone");
-        assert!(run(&[], false).is_ok(), "kept");
-        let e = run(&[2], true).expect_err("key 1 left as written");
-        assert!(e.contains("test undoable"), "{e}");
-        // a write after the undo is left too
-        let t = Stamps::named("test undoable").undoable();
-        let s = Undoable::start();
-        t.wrote(&1u8, true);
-        undoing(|| t.wrote(&1u8, false));
-        t.wrote(&1u8, true);
-        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.end(true))).is_err(), "written again after its undo");
-        // a container not marked undoable claims nothing
-        let plain = Stamps::named("test plain");
-        let s = Undoable::start();
-        plain.wrote(&1u8, true);
-        s.end(true);
     }
 
     // `current` is a followed key's value while nothing it read moved:

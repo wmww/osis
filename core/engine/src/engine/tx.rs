@@ -46,7 +46,7 @@ impl Tx<'_> {
     /// Runs `f` as one step: applied fully or not at all. On error every change it made to the
     /// store and the in-memory state is undone (`Transaction::savepoint`, `Core::mark`) and the
     /// error returned, so a caller that goes on continues from exactly the state before it. An
-    /// `Undoable` stretch of its own puts back the stamps of what it undoes.
+    /// `Undoable` stretch of its own stamps what it undoes as written again.
     pub(crate) fn step<T>(&mut self, site: Step, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         let stretch = osis_base::memo::Undoable::start();
         let m = self.core.mark();

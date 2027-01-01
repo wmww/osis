@@ -9,7 +9,7 @@ use osis_base::memo::Verdicts;
 
 /// What the table at `slot` gives to act on now (`Verdicts::due`), each key with its verdict. The table is out
 /// while it judges, as a verdict reads the transaction.
-pub(crate) fn judged<K: Ord + std::hash::Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + std::fmt::Debug>(
+pub(crate) fn judged<K: Ord + std::hash::Hash + Clone + std::fmt::Debug + Send + Sync + 'static, V: Clone + PartialEq + std::fmt::Debug>(
     tx: &mut Tx<'_>,
     slot: impl Fn(&mut Core) -> &mut Option<Verdicts<K, V>>,
     present: impl Fn(&mut Tx<'_>, &K) -> bool,

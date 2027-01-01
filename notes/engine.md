@@ -38,9 +38,13 @@ A fact or derived value is a private field of the module that owns it, and other
 ## Derived values
 A value derived from mutable facts depends on exactly what it read (`osis_base::memo`; its docs state each part's contract). Hand-kept derived state has been the main source of bugs, so use this before any cache or flag of your own. What still sits behind hand-kept keys: issues/derived-state-recomputed.md.
 
+**The promise**: an answer given is the one a fresh computation would give on the state and at the time it is asked at, in a transaction, after an undone one, at a view and after a failed read alike. An act owed is given until it is done, and again if it is undone. The head of `memo/mod.rs` has what carries it and the states an entry may be in. `memo/view_sim.rs` checks it (notes/test-harnesses.md, The memo's promise).
+
 ### Stamps
 Every container of mutable facts stamps its changes and records its reads (`memo::Stamps`), from one process-wide sequence. The containers are the store, `Core`'s indexes, the timelines, and sync's module state.
-Keys never written share one stamp, which dropping removal stamps moves, so a reader may run again needlessly, but never keeps a stale answer. A rolled-back transaction moves nothing that read the node's state, the sync store's aside.
+Keys never written share one stamp, which dropping removal stamps moves, so a reader may run again needlessly, but never keeps a stale answer.
+
+**An undone write is a write**: no stamp ever comes back. A rolled-back transaction moves what read the keys it wrote, and nothing else. Putting the old stamps back would save those runs, but then every stamp made meanwhile, on any thread, must be found and taken out, and one missed is a wrong answer for good. So a computation that writes what it reads and undoes it is never kept.
 
 ### Memos
 `Memo::get(k, f)` keeps `f`'s answer while every stamp it read stands. There is nothing to invalidate and nothing to do at a rollback. A memo that reads another copies its reads: a memo over n inputs read by n readers costs n² reads per change. Put a cutoff at such a fan-in.

@@ -433,8 +433,7 @@ impl Engine {
         self.core.committed();
         // partway through an input past a writer step's outermost transaction (`own`)
         self.core.work.own_wait = self.core.batch || self.depth > 1;
-        // a rolled-back transaction leaves what a computation running it read as it was
-        // (`memo::Undoable`: the indexes and the store are put back whole)
+        // rolled back, it moves again what it moved (`memo::Undoable`)
         let reads = osis_store::Reads::start();
         let undoable = memo::Undoable::start();
         let start = self.core.mark();

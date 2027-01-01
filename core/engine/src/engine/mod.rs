@@ -663,7 +663,7 @@ impl Core {
     /// followed tables move with the stamps of what is put back, a set-aside, a hint or an
     /// estimate may name more than stands (its reader checks), and what is set outside
     /// transactions none changes. Inside an `Undoable` stretch the caller ends undone: that
-    /// puts back the stamps of what is put back here by value (`Stamps::restored`).
+    /// stamps what is put back here by value as written again (`Stamps::restored`).
     pub(crate) fn rollback_to(&mut self, mut m: CoreMark) {
         let changed = self.changed_since(&m);
         self.trusted = std::mem::take(&mut m.trusted);
@@ -967,8 +967,6 @@ impl Engine {
     fn over(store: Store, store_rng: SeededRng, blobs: Arc<dyn osis_store::Ciphertext>, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>, id: Identity) -> Engine {
         let (session, expiring) = sessions(id.actor(), &mut *rng);
         let rows = store.row_changes();
-        // its one writer is `run`, each transaction undone whole (`memo::Undoable`)
-        let store = store.undoable();
         Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), shut: false, depth: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, #[cfg(debug_assertions)] checks: Default::default() }
     }
 

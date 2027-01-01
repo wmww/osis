@@ -210,13 +210,14 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
             let (out, frame) = if checking { crate::costs::paused(run) } else { run() };
             let spans: Box<[Span]> = frame.spans.clone().into();
             let settled = me(ctx).fx().settled(&k, out, frame);
+            // a key has a row exactly while it has a settled value: what was made of its failure reads
+            // no row, and moves with the next
+            let sound = me(ctx).fx().settled_value(&k);
             match settled {
-                Ok(m) => moved |= me(ctx).write_row(&k, m, spans),
-                Err(e) => {
-                    // (a reader that made an answer of the failure read no row: one derived again to the value before
-                    // must move it)
+                Ok(m) if sound => moved |= me(ctx).write_row(&k, m, spans),
+                r => {
                     me(ctx).drop_row(&k);
-                    failed = failed.or(Some(e));
+                    failed = failed.or(r.err());
                 }
             }
         }
@@ -246,16 +247,6 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
             false => all.insert(h, spans),
         };
         !same
-    }
-
-    /// Key `k`'s row after a writer's refresh that failed with `failed`.
-    fn row<C, E>(ctx: &mut C, me: &impl Fn(&C) -> &Self, k: &K, failed: Option<E>) -> Result<V, E> {
-        let row = me(ctx).row_of(k);
-        match row {
-            // a key just followed whose derivation failed has no row: its failure is the answer
-            Some(v) if me(ctx).fx().settled_value(k) => Ok(v),
-            _ => Err(failed.unwrap_or_else(|| unreachable!("a followed key settled without a row"))),
-        }
     }
 
     /// The reads its rows' derivations hold (`Effects::reads_held`).
@@ -326,20 +317,25 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
         Some(row)
     }
 
-    /// Key `k`'s value. The writer's is up to date (`refresh_in`, `k` followed from now on): a
-    /// read of its row alone. A read at a view takes the row if valid there (`row_at`), else
-    /// derives `k` itself and asks the writer to follow it.
+    /// Key `k`'s value: a read of its row alone, which the writer brings up to date first
+    /// (`refresh_in`, `k` followed from now on) and a read at a view takes if valid there
+    /// (`row_at`), asking the writer to follow `k` if not. Where there is none (at a view, or
+    /// its derivation failed) it is derived here, for this reader.
     pub fn get_in<C, E>(ctx: &mut C, me: impl Fn(&C) -> &Self, k: &K, f: impl Fn(&mut C, &K) -> Result<V, E>) -> Result<V, E> {
         if reading().is_some() {
             if let Some(v) = me(ctx).row_of(k) {
                 return Ok(v);
             }
             lock(&me(ctx).asked).insert(k.clone());
-            return f(ctx, k);
+        } else {
+            me(ctx).fx().want(k.clone());
+            // (a failure is another key's, or met again below)
+            let _ = Self::refresh_in(ctx, &me, &f);
+            if let Some(v) = me(ctx).row_of(k) {
+                return Ok(v);
+            }
         }
-        me(ctx).fx().want(k.clone());
-        let failed = Self::refresh_in(ctx, &me, &f).err();
-        Self::row(ctx, &me, k, failed)
+        f(ctx, k)
     }
 }
 
@@ -455,6 +451,26 @@ mod tests {
         m.insert(1, 10);
         Cutoff::refresh_in(&mut &m, |_| &c, |m, k| big(m, k)).unwrap();
         assert_eq!(ask(&m), Some(true));
+    }
+
+    // A key has a row exactly while it has a settled value: none made over a failed read, though who asked is answered.
+    #[test]
+    fn a_failed_read_leaves_no_row() {
+        let c: Cutoff<u8, u8> = Cutoff::new("test cutoff");
+        let broken = Cell::new(false);
+        let m: Stamped<u8, u8> = Stamped::default();
+        let read = |_: &mut &Cutoff<u8, u8>, k: &u8| -> Result<u8, ()> {
+            m.get(k);
+            if broken.get() {
+                super::super::read_failed();
+                return Ok(0);
+            }
+            Ok(7)
+        };
+        for (fails, want, row) in [(true, 0, None), (false, 7, Some(7))] {
+            broken.set(fails);
+            assert_eq!((Cutoff::get_in(&mut &c, |c| *c, &1, read), c.row_of(&1)), (Ok(want), row));
+        }
     }
 
     // notes/engine.md, Per-key rows. No reader holds over a row not yet

@@ -361,18 +361,16 @@ impl Stamping {
     /// keeps no stamp of its own for it (a row there reads as one never written), so a row created and
     /// undone leaves no stamp behind.
     fn undo_to(&mut self, len: usize) {
-        osis_base::memo::undoing(|| {
-            let undone = self.log.split_off(len.min(self.log.len()));
-            for l in undone {
-                match l {
-                    Logged::Row(k) => self.stamp_row(&k, false),
-                    Logged::TableRow(o, k) => {
-                        self.stamp_table_row(o, &k, false);
-                        self.stamp_owner(o, false);
-                    }
+        let undone = self.log.split_off(len.min(self.log.len()));
+        for l in undone {
+            match l {
+                Logged::Row(k) => self.stamp_row(&k, false),
+                Logged::TableRow(o, k) => {
+                    self.stamp_table_row(o, &k, false);
+                    self.stamp_owner(o, false);
                 }
             }
-        })
+        }
     }
 }
 
@@ -471,15 +469,6 @@ impl Store {
     /// `MEM_ROW_COST`): O(rows).
     pub fn memory_held(&self) -> u64 {
         self.mem.held()
-    }
-
-    /// The store with its rows' stamps undoable (`memo::Stamps::undoable`): for a store whose
-    /// writes inside a `memo::Undoable` stretch all go to one transaction of it, aborted when the
-    /// stretch is undone (the engine's own store, `Engine::run`). Not the sync store: the
-    /// engine's memory holds commit to its memory part at once.
-    pub fn undoable(mut self) -> Store {
-        self.stamping.families = self.stamping.families.iter().cloned().map(Stamps::undoable).collect();
-        self
     }
 
     /// The store as its last commit left it (`StoreView`), landed or not, its memory overlay

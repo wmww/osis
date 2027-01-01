@@ -33,6 +33,14 @@ The first place for a test of what commits do at a node: notes/test-design.md, H
 ## Skips that miss
 A skip on process-wide writes (`memo::Quiet`, a `Cutoff`'s due keys) must save work alone (notes/engine.md, Quiet). Debug builds make every skip miss with `OSIS_QUIET_MISS=1`. Reads, store or commits moving under it is a bug.
 
+## The memo's promise
+`core/base/src/memo/view_sim.rs`, a default test and the property `every_answer_is_a_fresh_ones_large`: random writes, stretches undone, views, threads and failures over every kind of derived value, each answer compared with a fresh computation. Its module doc lists the ways of asking. After a change to the memo or to the sim, plant faults (`tools/mutate.py`) and see the default test find each:
+- a restored container's writes not noted for the undo; a prefix first read at an older stamp; an agreed verdict not given again;
+- an answer kept over a failed read, or a row kept through a failure;
+- a view taking an answer, a row or a due row newer than itself, or keeping its own for all; a handed value (`put`) trusted past its view.
+
+**It cannot state**: a container that undoes its writes without stamping them, or a field read with no stamp (the debug comparisons look for that); two writers on one container; world copies; a container dropped.
+
 ## Debug checks
 Every debug-build test also checks that incremental state equals state built from scratch:
 - **Rebuild check** (`apply::atomic::check_rebuilt`): a touched aspect's state equals one rebuilt from its bodies.

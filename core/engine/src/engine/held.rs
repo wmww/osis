@@ -529,7 +529,7 @@ impl Perms {
         PermMark { of: self.of.clone(), pending: self.pending.clone(), sided: self.sided, changes: self.changes }
     }
     /// Puts back mark `m` (the held set put back beside it, `Held::restore`), inside the `Undoable` stretch the caller ends
-    /// undone, which puts back the stamps of the reads it moved since (`PermStamps`).
+    /// undone, which moves again what read it since (`PermStamps`).
     pub(crate) fn restore(&mut self, m: PermMark) {
         if m.changes != self.changes {
             (self.of, self.pending, self.sided, self.changes) = (m.of, m.pending, m.sided, m.changes);

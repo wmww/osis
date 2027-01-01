@@ -22,7 +22,7 @@ A view is read at one time, so all its answers are of one moment: the later of t
 ## Derived values at a view
 Stamps come from one sequence, so a view records the point it was published at, its **horizon**. The memos, cutoff rows and decode caches are shared by the writer and every view.
 
-**The view rule**: a derived value is valid at a read when every read it made still holds, every stamp it saw is at most the horizon, and the read's time is inside its interval. A mistake here is silent; `memo/view_sim.rs` checks it at random views and times.
+**The view rule**: a derived value is valid at a read when every read it made still holds, every stamp it saw is at most the horizon, and the read's time is inside its interval. A mistake here is silent; `memo/view_sim.rs` checks it at random views and times, on threads that stop inside the writer's steps.
 
 ### Who may keep what
 - What a reader computes from stamps at most its horizon goes into the shared table, where the writer may use it. Otherwise it is kept for that view only.

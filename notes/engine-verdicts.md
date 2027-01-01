@@ -14,7 +14,7 @@ Every refusal, drop, wait and debt is a verdict over what the node holds, judged
 
 ## Cost
 - Memory: one dependency per distinct read, per key. A write costs its followers, never the keys followed.
-- A spurious judgement means a read wider than the answer (issues/derived-state-recomputed.md). Narrow the read, or put a `Cutoff` row where many verdicts read one derived value. `Stamps::read_range` records a range of an ordered run; range reads of the engine's maps are still whole-container reads.
+- A spurious judgement means a read wider than the answer (issues/derived-state-recomputed.md). Narrow the read, or put a `Cutoff` row where many verdicts read one derived value. Range reads of the engine's maps are whole-container reads, or of a run (`JMap::by_run`).
 - Count each table at n and 10n.
 
 ## The tables
