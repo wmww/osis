@@ -71,6 +71,8 @@ impl Sessions {
                     m.lock().unwrap_or_else(|p| p.into_inner()).extend_from_slice(edits);
                     Heard::Merged(k.clone())
                 }
+                // (deleted elsewhere, or taken from its reader)
+                Told::Failed(osis::Error::UnknownThing(_)) => Heard::Unsaved("what it was typed in is gone from here".into()),
                 Told::Failed(e) => Heard::Unsaved(e.to_string()),
             };
             if let Some(n) = &notify {

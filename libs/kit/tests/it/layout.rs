@@ -405,7 +405,7 @@ fn scroll_into_view_shows_it() {
     let mut s = Screen::new("glass", 360);
     s.resize_to(360, 190);
     let nodes = s.nodes();
-    let id = *nodes.iter().find(|(_, n)| n.label() == Some("Undo")).expect("Undo").0;
+    let id = *nodes.iter().find(|(_, n)| n.label() == Some("Nothing to undo")).expect("Undo").0;
     let rect = |s: &Screen| s.rect_of(id);
     assert!(rect(&s).y0 >= 190.0, "starts below the window: {:?}", rect(&s));
     s.rr.handle_access_event(ActionRequest { action: Action::ScrollIntoView, target: NodeId(id), data: None });
@@ -954,7 +954,7 @@ fn what_cannot_be_read_stands_in_nobodys_way() {
     s.d.commit(|w| w.at(small, osis::core::BODY).set(&"x".repeat(5000))).unwrap();
     s.wake();
     assert!(lines(&s).iter().any(|l| l.contains("too large")), "{:?}", lines(&s));
-    assert!(!has(&mut s, "error"), "{:?}", s.labels());
+    assert!(!lines(&s).iter().any(|l| l.contains("error")), "{:?}", lines(&s));
 }
 
 /// The fields that can be typed in, with their texts.
@@ -1078,4 +1078,68 @@ fn a_result_chosen_empties_the_search_field() {
     s.ui.action(&mut s.rr, row, Box::new(osis_kit::widgets::Press));
     s.wake();
     assert!(!fields(&s).iter().any(|f| f.1 == "pla"), "{:?}", fields(&s));
+}
+
+/// A press on a field's edge is one in the field: what is typed next goes there.
+#[test]
+fn a_press_on_a_fields_edge_is_one_in_it() {
+    use osis_kit::masonry::core::PointerButtonEvent;
+    let (mut s, _, id) = raw_field("red");
+    let at = s.rr.get_widget(id).unwrap().ctx().bounding_rect();
+    for (x, y) in [(at.x0 - 4.0, at.center().y), (at.center().x, at.y0 - 3.0), (at.x1 + 4.0, at.y1 + 3.0)] {
+        for from in [true, false] {
+            s.rr.focus_on(Some(id).filter(|_| from));
+            let state = PointerState { position: PhysicalPosition::new(x, y), count: 1, ..Default::default() };
+            let pointer = PointerInfo { pointer_id: Some(PointerId::PRIMARY), persistent_device_id: None, pointer_type: PointerType::Mouse };
+            let b = PointerButtonEvent { button: Some(osis_kit::masonry::core::PointerButton::Primary), pointer, state };
+            s.rr.handle_pointer_event(PointerEvent::Down(b.clone()));
+            s.rr.handle_pointer_event(PointerEvent::Up(b));
+            assert_eq!(s.rr.focused_widget(), Some(id), "{x} {y}, focused before: {from}");
+        }
+    }
+}
+
+/// A tag of no colour that holds too much to read opens all the same, and so does what comes after it.
+#[test]
+fn a_set_too_large_to_read_opens() {
+    let mut o = osis::internals::Opening::memory();
+    o.read_limit = 4000;
+    let d = crate::view_tree::data_on(o);
+    let (small, big) = (note(&d, "Small"), osis_kit::facets::create(&d, "tag").unwrap());
+    d.commit(|w| w.at(big, osis::core::TAG).set(&osis::core::Tag { color: None })).unwrap();
+    d.commit(|w| (0..200).try_for_each(|_| {
+        let x = w.create(d.me()?, None)?;
+        w.at(big, osis::core::HOLDS).add(&osis::Strong(x))
+    }))
+    .unwrap();
+    d.set_open(Some(small)).unwrap();
+    let mut s = Screen::show(d, 1100, 700);
+    s.d.set_open(Some(big)).unwrap();
+    s.wake();
+    let (shown, labels) = (lines(&s), s.labels());
+    assert!(shown.iter().any(|l| l.contains("too large")) && !shown.iter().any(|l| l.contains("error")), "{shown:?}");
+    assert!(!shown.iter().any(|l| l == "Small") && labels.iter().any(|l| l == "More"), "{labels:?}");
+}
+
+/// A word longer than its line, as a link is, goes on in the next: nothing of it is past the edge.
+#[test]
+fn a_word_longer_than_its_line_goes_on_in_the_next() {
+    use osis_kit::masonry::widgets::TextArea;
+    let d = data();
+    d.set_theme("glass").unwrap();
+    let t = note(&d, "n");
+    d.commit(|w| w.at(t, osis::core::BODY).set(&"x".repeat(10))).unwrap();
+    d.set_open(Some(t)).unwrap();
+    let mut s = Screen::show(d, 400, 900);
+    let height = |s: &mut Screen| {
+        s.rr.redraw();
+        let id = fields(s).into_iter().find(|f| f.1.starts_with("xx")).unwrap().0;
+        let w = s.rr.get_widget(id).unwrap();
+        assert!(w.downcast::<TextArea<true>>().is_some());
+        w.ctx().bounding_rect().height()
+    };
+    let one = height(&mut s);
+    s.d.commit(|w| w.at(t, osis::core::BODY).set(&"x".repeat(300))).unwrap();
+    s.wake();
+    assert!(height(&mut s) > 3.0 * one, "{one}");
 }

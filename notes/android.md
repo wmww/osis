@@ -22,10 +22,11 @@ What to mind:
 - The emulator's keyboard commits letter by letter, so composing text has only been tried in kit's own tests, never with a real composing keyboard.
 
 ## Build recipe
-- Once, no root: the command-line tools, then `sdkmanager "platform-tools" "build-tools;36.0.0" "platforms;android-36" "ndk;27.2.12479018"`, a JDK, and `rustup target add aarch64-linux-android x86_64-linux-android`. For an emulator also `emulator` and a system image.
+- Once, no root: the command-line tools, then `sdkmanager "platform-tools" "build-tools;36.0.0" "platforms;android-36" "ndk;27.2.12479018"`, a JDK (Ubuntu's JRE has all it takes), and `rustup target add aarch64-linux-android x86_64-linux-android`. For an emulator also `emulator` and a system image.
 - `ANDROID_HOME=<sdk> ANDROID_NDK_ROOT=<sdk>/ndk/<v> app/android/build.sh [arm64|x86_64]` prints the APK's path.
 - `app/android/with-ndk <target> CMD...` runs a command with the NDK's linker. The gate lints through it.
 - `adb install -r <apk>`, then `adb shell am start -n net.osis.app/.OsisActivity`. Logs: `adb logcat --pid=$(adb shell pidof net.osis.app)`.
+- The emulator needs `/dev/kvm` and, as its software GPUs fail (Status), the host's GPU: its user may open that and `/dev/dri/renderD*`. `emulator -accel-check` says whether the first holds.
 - Always a release build: a debug one turns on wgpu's labels, which crash the emulator's software Vulkan.
 
 ## Status

@@ -108,7 +108,7 @@ The side rail shows exactly when it and a page both fit in the window (`render::
 ## Running it
 `cargo run -p osis-app -- DIR --demo --theme glass`. DIR is the store, made on first run. `--demo` adds demo data once; `--dial ADDR` dials a node while the app runs and is not stored. A store from an older build does not open: start fresh, or on Android `adb shell pm clear net.osis.app`.
 
-Two nodes of one account: run a third node (`osis -s R init`, `osis -s R serve --listen quic://127.0.0.1:47833`), give its address to the app's `--dial`, and pair, with the app open or closed, by `osis -s A pair offer` and `osis -s B pair join '<line>'`.
+Two nodes of one account, with no LAN between them: a third node holds all of it, as no node relays (notes/networking.md, First contact). `osis -s R init`, `osis -s R serve --listen quic://127.0.0.1:47833`, then for each of A and B `osis -s R pair offer` and `osis -s A --dial ADDR pair join '<line>'` (the offer reads the line the join prints), and the app with `--dial ADDR`. The app has no switch for being offline: a build whose `store::open` gives no `Net` is.
 
 To join something shared, paste the `osis://link/...` line into search and press Enter.
 

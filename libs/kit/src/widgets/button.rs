@@ -72,8 +72,8 @@ impl Widget for IconButton {
             scene.stroke(&masonry::kurbo::Stroke::new(2.0), Affine::IDENTITY, look.main, None, &r);
         }
         let s = 20.0;
-        let c = if self.on { look.main } else { look.fg };
-        self.icon.paint(scene, ((size.width - s) / 2.0, (size.height - s) / 2.0), s, c, self.on);
+        // (filled says it is on: the page's colour may be that of what is behind it)
+        self.icon.paint(scene, ((size.width - s) / 2.0, (size.height - s) / 2.0), s, look.fg, self.on);
     }
 
     fn accessibility_role(&self) -> Role {

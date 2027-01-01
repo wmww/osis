@@ -93,9 +93,7 @@ fn a_chat_is_an_ordinary_thing() {
     let n = open(&d, tag);
     let cards: Vec<_> = n.blocks().into_iter().filter_map(|b| if let Block::List(l) = b { Some(l.entries().cloned().collect::<Vec<_>>()) } else { None }).flatten().collect();
     assert_eq!(cards.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["channel"]);
-    let n = open(&d, c);
-    assert_eq!(content(&n).spec.view_type, "stream");
-    assert!(n.blocks().iter().any(|b| matches!(b, Block::List(_))));
+    assert_eq!(content(&open(&d, c)).spec.view_type, "stream");
 }
 
 /// A chat given a body offers both stream and note; the default stays the stream.
@@ -698,4 +696,19 @@ fn chat_pages_read_flat_in_history() {
     };
     let (small, big) = (work(100), work(1000));
     assert_eq!(small, big, "a page's listing work at 100 and 1000 messages");
+}
+
+/// A chat nobody wrote in says so, and shows nothing that looks like a message; the first message takes its place.
+#[test]
+fn an_empty_chat_says_so() {
+    let d = data();
+    let c = osis_chat::create(osis(&d), &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
+    let shown = || {
+        let n = content(&open(&d, c)).clone();
+        let rows: usize = n.blocks().iter().map(|b| if let Block::List(l) = b { l.entries().count() } else { 0 }).sum();
+        (rows, n.blocks().iter().any(|b| matches!(b, Block::Line(l) if l.contains("No messages"))))
+    };
+    assert_eq!(shown(), (0, true));
+    osis_app::facets::log::send(&d, c, "", "first", None).unwrap();
+    assert_eq!(shown(), (1, false));
 }

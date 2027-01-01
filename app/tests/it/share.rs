@@ -295,6 +295,30 @@ fn a_thing_pending_on_a_fork_stands_in_nobodys_way() {
     let page = osis_kit::views::page(&cx, tag).unwrap();
     assert!(page.find("bar").is_some_and(|b| matches!(b.out.blocks[..], [Block::Bar { .. }])), "{page:#?}");
     assert!(page.blocks().iter().any(|b| matches!(b, Block::Unshown(e) if e.contains("choose a side"))), "{page:#?}");
-    let others = osis_kit::views::page(&cx, mine).unwrap();
-    assert!(!others.blocks().iter().any(|b| matches!(b, Block::Unshown(_))), "{others:#?}");
+    // (what is shared names who sees it, and a calendar asks each thing what it replaces)
+    osis(&c).set_role(mine, a.me().unwrap(), crate::common::full(Role::Read), Default::default()).unwrap();
+    let event = osis_kit::facets::create(&c, "event").unwrap();
+    for t in [mine, event] {
+        let others = osis_kit::views::page(&cx, t).unwrap();
+        assert!(!others.blocks().iter().any(|b| matches!(b, Block::Unshown(_))), "{others:#?}");
+    }
+    assert!(osis_app::facets::event_time::overridden(&c).is_ok());
+}
+
+/// What is left of a thing one was put out of does not say that nobody else sees it.
+#[test]
+fn a_copy_kept_says_so() {
+    let (a, b) = two_people();
+    let n = osis_kit::facets::create(&a, "note").unwrap();
+    let person = crate::common::account(osis(&b)).unwrap();
+    osis(&a).set_role(n, person, crate::common::full(Role::Read), Default::default()).unwrap();
+    sync(&a, &b);
+    accept(&b, &a, n);
+    osis(&a).set_role(n, person, None, osis::RoleOpts { keep_copy: Some(true), ..Default::default() }).unwrap();
+    sync(&a, &b);
+    assert!(b.things().unwrap().contains(&n) && b.db.role(n).unwrap().is_none());
+    let w = WindowState::default();
+    let page = osis_kit::views::page(&osis_kit::testing::cx(&b, &w, false), n).unwrap();
+    let labels: Vec<_> = page.blocks().into_iter().filter_map(|b| if let osis_kit::view::Block::Chips(c) = b { Some(c.clone()) } else { None }).flatten().map(|c| c.label).collect();
+    assert!(labels.iter().any(|l| l.starts_with("Your copy")) && !labels.iter().any(|l| l == "Only you"), "{labels:?}");
 }

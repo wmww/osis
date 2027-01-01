@@ -248,11 +248,11 @@ impl Facet for LogFacet {
         let node = cx.path();
         let reply = reply_of(cx, &node)?;
         let mut blocks = Vec::new();
-        let list = stream(cx, vec![t], "log", Some(Do::new(osis_kit::view::Open(Some(t)))))?;
-        if matches!(&list, Block::List(l) if l.is_empty()) {
+        if *cx.memo(("no messages", t), |r, &(_, t)| Ok(page(&r.db, t, Start::Newest, 1)?.is_empty()))? {
             blocks.push(Block::Line("No messages yet.".into()));
+        } else {
+            blocks.push(stream(cx, vec![t], "log", Some(Do::new(osis_kit::view::Open(Some(t)))))?);
         }
-        blocks.push(list);
         let mut foot = Vec::new();
         let composing = cx.config().get("composer") != Some("none") && cx.may_write(t)?;
         if let Some(r) = reply.filter(|_| composing) {

@@ -2,7 +2,6 @@
 
 use crate::store::Reader;
 use crate::view::{Act, Action, Block, Chip, Cx, Do, Facet, Icon, Input, Section};
-use osis::core::NAME;
 use osis::{Result, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -92,7 +91,7 @@ pub fn account_name(cx: &Reader, p: osis::ActorId) -> Result<String> {
         None => None,
     };
     if let Some(prof) = prof {
-        if let Some(n) = db.at(prof, NAME).get()?.filter(|n| !n.is_empty()) {
+        if let Some(n) = Some(cx.name(prof)?).filter(|n| !n.is_empty()) {
             return Ok(n);
         }
         if let Some(n) = standing_for(cx)?.get(&prof) {
@@ -131,7 +130,7 @@ fn undo_chip(cx: &Cx, t: Tid) -> Result<Chip> {
     })?;
     Ok(match *undoable {
         Some(true) => Chip::action(Icon::Back, "Undo", Do::new(Undo(t))),
-        Some(false) => Chip::info(Icon::Back, "Undo"),
+        Some(false) => Chip::info(Icon::Back, "Nothing to undo"),
         None => Chip::info(Icon::Back, "Can't undo"),
     })
 }
@@ -141,8 +140,10 @@ impl Facet for AboutFacet {
         "about"
     }
     fn show(&self, cx: &Cx, t: Tid) -> Result<Section> {
-        let r = visibility(cx, t)?;
-        let mut who = r.who();
+        // (what is left of a thing one was put out of shows nobody else: who reads it is not told any more)
+        let out = cx.db.role(t)?.is_none();
+        let r = if out { Visibility::default() } else { visibility(cx, t)? };
+        let mut who = if out { "Your copy: you are in it no more".into() } else { r.who() };
         if !r.via.is_empty() {
             let via: Result<Vec<String>> = r.via.iter().map(|tag| cx.name(*tag)).collect();
             who = format!("{who} · via {}", via?.join(", "));

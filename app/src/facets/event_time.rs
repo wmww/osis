@@ -58,7 +58,7 @@ pub fn overridden(d: &Reader) -> Result<Rc<BTreeMap<Tid, Vec<Occurrence>>>> {
     d.memo(("overridden", ()), |r, _| {
         let mut out: BTreeMap<Tid, Vec<Occurrence>> = BTreeMap::new();
         for t in r.things()?.iter().copied() {
-            if let Some(o) = &*r.memo(("overrides", t), |r, &(_, t)| r.db.at(t, OVERRIDES).get())? {
+            if let Some(o) = &*r.memo(("overrides", t), |r, &(_, t)| osis_kit::store::readable(r.db.at(t, OVERRIDES).get()))? {
                 out.entry(o.series.0).or_default().push(o.at.clone());
             }
         }

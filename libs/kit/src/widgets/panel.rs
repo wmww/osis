@@ -5,7 +5,7 @@
 use super::{lean, shadow};
 use crate::theme::{Look, fade};
 use masonry::accesskit::{Node, Role};
-use masonry::core::{AccessCtx, BoxConstraints, ChildrenIds, LayoutCtx, NewWidget, PaintCtx, PropertiesMut, PropertiesRef, RegisterCtx, Update, UpdateCtx, Widget, WidgetPod};
+use masonry::core::{AccessCtx, BoxConstraints, ChildrenIds, LayoutCtx, NewWidget, PaintCtx, PropertiesMut, PropertiesRef, QueryCtx, RegisterCtx, Update, UpdateCtx, Widget, WidgetPod, WidgetRef};
 use masonry::kurbo::{Affine, Insets, Point, RoundedRect, Size, Stroke};
 use masonry::vello::Scene;
 use std::sync::Arc;
@@ -141,6 +141,18 @@ impl Widget for Panel {
     }
 
     fn accessibility(&mut self, _ctx: &mut AccessCtx<'_>, _props: &PropertiesRef<'_>, _node: &mut Node) {}
+
+    /// All of a field is its input: one pressed on its edge is typed in, the caret at the nearest place.
+    fn find_widget_under_pointer<'c>(&'c self, ctx: QueryCtx<'c>, pos: Point) -> Option<WidgetRef<'c, dyn Widget>> {
+        let found = masonry::core::find_widget_under_pointer(self, ctx, pos)?;
+        if self.kind != PanelKind::Field || found.id() != ctx.widget_id() {
+            return Some(found);
+        }
+        let child = ctx.get(self.child.id());
+        let r = child.ctx().bounding_rect().inset(-0.5);
+        let near = Point::new(pos.x.min(r.x1).max(r.x0), pos.y.min(r.y1).max(r.y0));
+        child.find_widget_under_pointer(near).or(Some(found))
+    }
 
     fn children_ids(&self) -> ChildrenIds {
         ChildrenIds::from_slice(&[self.child.id()])

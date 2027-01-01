@@ -89,7 +89,8 @@ pub fn main_color(cx: &Reader, t: Tid) -> Result<Option<String>> {
     if let Some(c) = cx.own_color(t)? {
         return Ok(Some(c));
     }
-    let near = if cx.is_scope(t)? { items(cx, t)? } else { Rc::new(cx.tags_of(t)?) };
+    // (a set too large to read has no colour of theirs)
+    let near = if cx.is_scope(t)? { items(cx, t).unwrap_or_default() } else { Rc::new(cx.tags_of(t)?) };
     for x in near.iter().copied() {
         if let Some(c) = cx.color(x)? {
             return Ok(Some(c));

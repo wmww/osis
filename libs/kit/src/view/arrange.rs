@@ -180,8 +180,8 @@ fn outline(cx: &Cx, t: Tid, mut shape: Shape) -> Result<Block> {
     )
 }
 
-/// A thing's rows of a stream at `at`, with their places (`Facet::stream`): its facets', or one entry at its change time if
-/// none expands it.
+/// A thing's rows of a stream at `at`, with their places (`Facet::stream`): its facets', or at the end one entry at its change
+/// time if there are none.
 fn stream_rows(cx: &Reader, t: Tid, at: &At, n: usize) -> Result<Vec<(String, Entry)>> {
     let mut out = Vec::new();
     for f in cx.registry.facets.iter() {
@@ -190,7 +190,7 @@ fn stream_rows(cx: &Reader, t: Tid, at: &At, n: usize) -> Result<Vec<(String, En
             let _ = f.stream(cx, t, at, n, &mut out);
         }
     }
-    if out.is_empty() {
+    if out.is_empty() && matches!(at, At::End) {
         let mut e = one(cx, t)?;
         e.time = cx.changed(t).ok().flatten();
         out.push(e);
