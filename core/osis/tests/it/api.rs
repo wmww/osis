@@ -643,11 +643,12 @@ fn the_empty_path_is_the_whole_value() {
     }).unwrap();
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), Some(Value::Int(1)));
     let n = db.engine(|e| e.commit_ids().len());
-    commit_with(&db, |w| w.at(t, osis::DynamicAspectKey::untyped(k.clone())).ends(None).set(&Value::Int(1)));
-    assert_eq!(db.engine(|e| e.commit_ids().len()), n + 1, "an equal value with an end of its own writes");
-    let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(1)).unwrap();
-    assert_eq!(w.commit().unwrap(), None, "a set of an equal value does not");
+    for ends in [None, Some(osis::Time(T0 + 60_000))] {
+        let mut w = db.write();
+        w.at(t, osis::DynamicAspectKey::untyped(k.clone())).ends(ends).set(&Value::Int(1)).unwrap();
+        assert_eq!(w.commit().unwrap(), None, "a set of a value that is so for that long already writes nothing");
+    }
+    assert_eq!(db.engine(|e| e.commit_ids().len()), n);
     commit_with(&db, |w| w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Bytes(b"bytes".to_vec())));
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), Some(Value::Bytes(b"bytes".to_vec())));
     commit_with(&db, |w| w.at(t, osis::DynamicAspectKey::untyped(k.clone())).remove());

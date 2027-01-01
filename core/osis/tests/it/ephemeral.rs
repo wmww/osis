@@ -338,3 +338,40 @@ fn dynamic_key_crossing_kinds() {
     let left = db.at(t, log.clone()).fired(&osis::CommitQuery::default()).unwrap().commits;
     assert!(left.iter().all(|c| !matches!(c.at(t, log.clone()).map(|p| p.body), Some(osis::Body::Held(_)))), "{left:?}");
 }
+
+// spec/crdt.md §9: a set holds until its own write ends, by writing again what would end sooner and nothing else
+#[test]
+fn a_set_lasts_as_long_as_its_write() {
+    let (db, c) = setup(0);
+    db.register_schema("k.osis", "revision 1;\ntype en = enum { a 0, b 1 (string) };\ntype kv = struct { n 0: counter<int>, t 1: text, m 2: map<string, text>, s 3: set<int>, l 4: list<int>, e 5: en };\naspect k:all.0: kv;\n").unwrap();
+    let t = db.commit_with(|w| w.create_held()).unwrap();
+    let key = || db.aspect_key("k:all.0").unwrap();
+    let txt = |x: &str| Value::Str(x.into());
+    let all = |b: &str| {
+        Value::Map([(0, Value::Int(3)), (1, txt(b)), (2, Value::Map([(txt("x"), txt(b))].into())), (3, Value::Set([Value::Int(1), Value::Int(2)].into())), (4, Value::List(vec![Value::Int(7)])), (5, Value::Enum(1, Some(Box::new(txt(b)))))].map(|(k, v)| (Value::Int(k), v)).into())
+    };
+    let set = |v: &Value, ends: Option<u64>| {
+        let mut w = db.write();
+        let at = w.at(t, key());
+        match ends {
+            Some(d) => at.ends(Some(osis::Time(osis_base::Clock::now_wall_ms(&*c).0 + d))).set(v),
+            None => at.set(v),
+        }
+        .unwrap();
+        w.commit().unwrap().is_some()
+    };
+    let read = || db.at(t, key()).get().unwrap();
+    // half of it lasts, and the rest would end
+    assert!(set(&all("half"), None));
+    assert!(set(&all("half more"), Some(10_000)));
+    // the same value, lasting longer: what ends is written again, and after it nothing is left to write
+    assert!(set(&all("half more"), Some(20_000)));
+    assert!(!set(&all("half more"), Some(20_000)));
+    assert!(!set(&all("half more"), Some(5_000)));
+    c.advance(15_000);
+    assert_eq!(read(), Some(all("half more")));
+    assert!(set(&all("half more"), None));
+    assert!(!set(&all("half more"), None));
+    c.advance(60_000);
+    assert_eq!(read(), Some(all("half more")));
+}

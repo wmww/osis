@@ -413,6 +413,11 @@ fn live_part(core: &crate::engine::State, c: &CommitId, ai: usize) -> bool {
     core.ix.commits.get(c).is_some_and(|m| m.holds(ai) && !m.own_gone(ai) && m.valid_at(ai) && !super::is_gone(core, c, ai))
 }
 
+/// `expiring_copies`, each with its end.
+pub(crate) fn carried_ends(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Vec<(u64, Owned)>> {
+    Ok(expiring_copies(tx, tid, ak)?.into_iter().flat_map(|(t, os)| os.into_iter().map(move |o| (t, o))).collect())
+}
+
 /// The copies the expiring snapshots of `(tid, ak)` held here, valid, carry, by their expiry
 /// still ahead, as exact dots (they have no writes of their own): of the writes this node knows
 /// no other lifetime of. Reads the aspect's snapshots alone. Invariant: an expiring snapshot's

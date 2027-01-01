@@ -241,7 +241,7 @@ fn history_tells(tx: &mut Tx<'_>, h: &Header, id: &CommitId, a: &osis_commit::As
 /// `retention::snapshot::expiring_copies`), the latest (`None`: none). An ephemeral write no held commit carries: a plain write of this
 /// open's sessions never expires (covered by a snapshot); another session's expired or was
 /// superseded (`Some(0)`: a session's write held nowhere vanished whole, spec/crdt.md §4.7).
-fn copied_expiry(core: &Core, tid: &Tid, ak: &Ak, carried: &[(u64, Owned)], d: &Dot) -> Option<u64> {
+pub(crate) fn copied_expiry(core: &Core, tid: &Tid, ak: &Ak, carried: &[(u64, Owned)], d: &Dot) -> Option<u64> {
     if let Some(e) = core.write_expiry(tid, ak, d) {
         return e;
     }
@@ -328,7 +328,7 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, by: ActorId, ts: Ts) -> Result
     let undone = undone_parts(tx, &target, ts)?;
     for (a, delta, source) in undone {
         let (tid, ak) = (a.tid, a.ak.clone());
-        let carried: Vec<(u64, Owned)> = crate::retention::snapshot::expiring_copies(tx, &tid, &ak)?.into_iter().flat_map(|(t, os)| os.into_iter().map(move |o| (t, o))).collect();
+        let carried: Vec<(u64, Owned)> = crate::retention::snapshot::carried_ends(tx, &tid, &ak)?;
         let held = carried.clone();
         let strip = move |core: &Core, f: &mut Fragment| {
             crate::apply::remove_gone_writes(core, &tid, &ak, f);

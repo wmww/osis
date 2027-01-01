@@ -274,7 +274,9 @@ pub(crate) fn diff<V: View>(w: &mut Writer, s: &Seq, view: &V, v: &Value) -> Res
     if s.text {
         let (vis, old) = text_view(s);
         let new = chars(v)?;
-        let steps = script(old.len(), new.len(), &lcs(&old, &new, |a, b| a == b), false);
+        // a char that ends before the delta is written again (`Writer::renewing`)
+        let old: Vec<_> = vis.iter().zip(old).map(|(d, c)| (!w.ends(d)).then_some(c)).collect();
+        let steps = script(old.len(), new.len(), &lcs(&old, &new, |a, b| a.as_ref() == Some(b)), false);
         let rb = Rebase::read(vis.into_iter().map(|d| (d, None)).collect());
         apply(w, true, &steps, &rb, &mut |_, _, _, _| Ok(None), &mut char_at(&new))
     } else {

@@ -106,6 +106,49 @@ proptest! {
         }
         prop_assert_eq!(state.read(), Some(new));
     }
+
+    /// §9: what a `Set` makes reads so still once the writes that end before the delta have (`Writer::renewing`), beside what only
+    /// those had removed.
+    #[test]
+    fn a_set_leaves_nothing_that_ends_sooner(seed in any::<u64>()) {
+        let ty = sink_no_seq();
+        let view = TyView(ty.clone());
+        let mut r = crate::testutil::rng(seed | 1);
+        let [a, b] = [0, 0].map(|_| value(&random_value(&mut r, &ty, 0)));
+        // a third is one of the two, so much of it is left as it is
+        let new = [a.clone(), b.clone(), value(&random_value(&mut r, &ty, 0))][r.below(3)].clone();
+        let mut state = create(&mut Writer::new(ts(1 << 16), node(3), 1), &view, &a).unwrap();
+        let mut after = state.clone();
+        let brief = node(4);
+        let set = |st: &Fragment, w: Writer, v: &Value| {
+            let mut d = DeltaBuilder::new(st, w);
+            d.apply(&PathOp { path: vec![], op: Op::Set(v.clone()) }, &view).unwrap();
+            let kept = d.kept().clone();
+            (d.finish(), kept)
+        };
+        if let Some((d, _)) = set(&state, Writer::new(ts(2 << 16), brief.clone(), 1), &b).0 {
+            state.join(d);
+        }
+        let w = || Writer::new(ts(3 << 16), node(5), 1);
+        let ending: std::collections::BTreeSet<Dot> = set(&state, w(), &new).1.into_iter().filter(|d| d.src == brief).collect();
+        if let (Some((d, _)), _) = set(&state, w().renewing(ending), &new) {
+            state.join(d.clone());
+            after.join(d);
+        }
+        prop_assert_eq!(state.read(), Some(new.clone()));
+        let got = after.read().unwrap();
+        prop_assert!(holds(&got, &new), "{got:?} of {new:?}");
+    }
+}
+
+/// Whether `got` is `want`, but for more in its sets and maps.
+fn holds(got: &Value, want: &Value) -> bool {
+    match (got, want) {
+        (Value::Map(g), Value::Map(w)) => w.iter().all(|(k, v)| g.get(k).is_some_and(|x| holds(x, v))),
+        (Value::Set(g), Value::Set(w)) => w.iter().all(|x| g.iter().any(|y| y == x)),
+        (Value::Enum(a, Some(g)), Value::Enum(b, Some(w))) => a == b && holds(g, w),
+        _ => got == want,
+    }
 }
 
 /// Random path ops over the sink type: field sets, set add/remove, map put/remove, inc.

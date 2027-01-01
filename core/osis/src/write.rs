@@ -217,7 +217,7 @@ impl<'d> Write<'d> {
                 WriteOp::Path { tid, op, .. } => {
                     let mut v: Vec<&Value> = op.path.iter().filter_map(|s| if let PathSeg::Key(k) = s { Some(k) } else { None }).collect();
                     match &op.op {
-                        Op::Set(x) | Op::Replace(x) | Op::Put(x) | Op::Add(x) | Op::Inc(x) | Op::Edit { new: x, .. } => v.push(x),
+                        Op::Set(x) | Op::Add(x) | Op::Inc(x) | Op::Edit { new: x, .. } => v.push(x),
                         Op::Insert { items, .. } | Op::InsertAfter { items, .. } => v.extend(items),
                         _ => {}
                     }
@@ -329,7 +329,7 @@ impl<'d> Write<'d> {
                 None => Ok(self.intern(ak, &key)),
             },
         };
-        WriteAt { w: self, tid, ix, path: Path::root(), ends: false, _k: std::marker::PhantomData }
+        WriteAt { w: self, tid, ix, path: Path::root(), _k: std::marker::PhantomData }
     }
 
     /// Writes every op as one commit (two for what `Write` names); `None` when it writes none (nothing
@@ -487,8 +487,6 @@ pub struct WriteAt<'w, 'd, K> {
     /// The key's index in the write's key table, or why no op on it may be recorded.
     ix: Result<u32>,
     path: Path,
-    /// The write has an end of its own (`ends`).
-    ends: bool,
     _k: std::marker::PhantomData<fn() -> K>,
 }
 
@@ -540,11 +538,7 @@ impl<'w, 'd, K: AspectKey> WriteAt<'w, 'd, K> {
     /// `commit`. Other aspects the same `Write` writes keep their own. What is written into a
     /// value that ends sooner (a reaction to a disappearing message) means nothing once that
     /// value is gone, whatever this says.
-    ///
-    /// A `set` with an end of its own writes the whole value, an equal one too: so a value that says "online" lasts for as
-    /// long as its writer writes it again.
-    pub fn ends(mut self, at: Option<Time>) -> Self {
-        self.ends = true;
+    pub fn ends(self, at: Option<Time>) -> Self {
         self.with(|tid, key| WriteOp::Ends { tid, key, at })
     }
 
@@ -609,7 +603,7 @@ impl<'w, 'd, K: ValueKey> WriteAt<'w, 'd, K> {
     /// A position inside the value, whose values read as `U`. Index paths resolve at commit time.
     pub fn path<U: Codec>(mut self, p: Path) -> WriteAt<'w, 'd, Aspect<U>> {
         self.path.0.extend(p.0);
-        WriteAt { w: self.w, tid: self.tid, ix: self.ix, path: self.path, ends: self.ends, _k: std::marker::PhantomData }
+        WriteAt { w: self.w, tid: self.tid, ix: self.ix, path: self.path, _k: std::marker::PhantomData }
     }
 
     fn op(self, op: Op) -> Result<()> {
@@ -619,14 +613,14 @@ impl<'w, 'd, K: ValueKey> WriteAt<'w, 'd, K> {
         Ok(())
     }
 
-    /// Makes this read `v`, writing only what differs from what it reads now: a value equal
-    /// to it writes nothing and tells no one, and a concurrent change inside the value survives,
-    /// though a field the app did not touch is written back if it differs. For "must be exactly
-    /// this"; what users edit takes `edit`. A map entry that does not exist yet is made.
+    /// Makes this read `v` until this write ends (`ends`; for ever, where nothing ends it), by writing what differs, and
+    /// again what reads so by a write that ends sooner. So a value that is so already writes nothing and tells no one, one that says "online" lasts for as
+    /// long as it is set again, and a concurrent change inside the value survives, though a field the app did not touch is
+    /// written back if it differs. For "must be exactly this"; what users edit takes `edit`. A map entry that does not exist
+    /// yet is made.
     pub fn set(self, v: &K::T) -> Result<()> {
         let v = self.checked(None, v)?;
-        let op = if self.ends { Op::Replace(v) } else { Op::Set(v) };
-        self.op(op)
+        self.op(Op::Set(v))
     }
 
     /// Writes only what differs between `base` (what the app showed) and `new` (what the user
@@ -663,7 +657,7 @@ impl<'w, 'd, K: ValueKey> WriteAt<'w, 'd, K> {
         self.op(op)
     }
 
-    /// Adds `element` to a set, which need not be read for it.
+    /// Adds `element` to a set, which need not be read for it. One there already is left, unless it would end before this write.
     #[allow(clippy::should_implement_trait)]
     pub fn add<U: Codec>(self, element: &U) -> Result<()> {
         let v = self.checked(Some(Step::Elem(element.to_value())), element)?;

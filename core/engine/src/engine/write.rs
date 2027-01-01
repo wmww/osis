@@ -371,12 +371,31 @@ pub(crate) fn writes_record(f: &Fragment, rec: &CreationRecord) -> bool {
     mint_created(rec, *ts, first.src.clone(), lo).is_some_and(|(m, _)| m == *f)
 }
 
+/// Those of the writes `kept` (origin dots) of `(tid, ak)` that end before `life` (`None`: each that ends), but the ones `w`
+/// itself writes.
+fn ending_sooner(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, w: &Writer, kept: BTreeSet<osis_crdt::Dot>, life: Option<u64>) -> Result<BTreeSet<osis_crdt::Dot>> {
+    if kept.is_empty() {
+        return Ok(kept);
+    }
+    let carried = crate::retention::snapshot::carried_ends(tx, tid, ak)?;
+    let own = w.delta_stamp().dot;
+    let sooner = |d: &osis_crdt::Dot| crate::undo::copied_expiry(tx.core, tid, ak, &carried, d).is_some_and(|t| life.is_none_or(|l| t < l));
+    Ok(kept.into_iter().filter(|d| !(d.src == own.src && d.ctr >= own.ctr) && sooner(d)).collect())
+}
+
 pub(crate) fn run_ops<V: View>(state: &Fragment, w: Writer, ops: &[PathOp], view: &V) -> Result<Option<(Fragment, CounterRange)>> {
+    Ok(run_ops_keeping(state, w, ops, view)?.0)
+}
+
+/// `run_ops`, with the writes the ops left as they are (`Writer::kept`).
+#[allow(clippy::type_complexity)]
+fn run_ops_keeping<V: View>(state: &Fragment, w: Writer, ops: &[PathOp], view: &V) -> Result<(Option<(Fragment, CounterRange)>, BTreeSet<osis_crdt::Dot>)> {
     let mut b = DeltaBuilder::new(state, w);
     for op in ops {
         b.apply(op, view)?;
     }
-    Ok(b.finish())
+    let kept = b.kept().clone();
+    Ok((b.finish(), kept))
 }
 
 /// One aspect's delta before encoding.
@@ -1008,15 +1027,30 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
     // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)
     let keyed = osis_schema::core_types::is_role_aspect(ak.as_str());
     let w = Writer::new(plan.ts, own_source(form, node), lo).keyed_removals(keyed);
-    let run = |tx: &Tx<'_>| {
+    let run = |tx: &Tx<'_>, w: &Writer, ops: &[PathOp]| {
         let state = tx.cached(&tid, &ak).unwrap_or(&empty);
         let w = w.clone();
         match &view {
-            Some(v) => run_ops(state, w, &am.ops, v),
-            None => run_ops(state, w, &am.ops, &AnyView),
+            Some(v) => run_ops_keeping(state, w, ops, v),
+            None => run_ops_keeping(state, w, ops, &AnyView),
         }
     };
-    let mut out = tx.run_attached(&tid, &ak, attached, run)??;
+    let (mut out, kept) = tx.run_attached(&tid, &ak, attached, |tx| run(tx, &w, &am.ops))??;
+    // what the ops leave as it is has to last as long as the delta (spec/crdt.md §9): what ends sooner is written again
+    let ending = ending_sooner(tx, &tid, &ak, &w, kept, settled.expires)?;
+    if !ending.is_empty() {
+        let w = w.clone().renewing(ending);
+        let (again, kept) = tx.run_attached(&tid, &ak, attached, |tx| run(tx, &w, &am.ops))??;
+        out = again;
+        // held by a write that is no element of its own (an undelete): the whole position
+        if !ending_sooner(tx, &tid, &ak, &w, kept, settled.expires)?.is_empty() {
+            let whole: Vec<PathOp> = am.ops.iter().cloned().map(|o| match o.op {
+                Op::Set(v) => PathOp { path: o.path, op: Op::Replace(v) },
+                _ => o,
+            }).collect();
+            out = tx.run_attached(&tid, &ak, attached, |tx| run(tx, &w, &whole))??.0;
+        }
+    }
     let k = (tid, ak.clone());
     if let Some(ds) = m.dead_resets.get(&k).filter(|d| !d.is_empty()) {
         let (mut f, r) = out.unwrap_or_else(|| (Fragment::default(), w.range()));

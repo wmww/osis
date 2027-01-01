@@ -145,7 +145,7 @@ Counted over the crate alone: 63 functions for 129, 37 public fields for 84, 38 
 | `settle` | F: a program that wrote cannot otherwise tell a watch not yet called from one with nothing to say |
 | `write`, `commit`, `create`, `revert` | S4 |
 | `act_as` | each delta is by one actor, and everybody sees which |
-| `set`, `edit`, `remove` | S5 |
+| `set`, `edit`, `remove` | S5. The end is part of what `set` makes so |
 | `add`, `splice`, `move_range` | S5 on what was not read; a move is no delete and insert |
 | `fire`, `replace`, `purge` | the model's acts on a signal and on history (`replace`: issues/api-and-the-model.md) |
 | `purge_by`, `ends`, `purge_on_replace` | S2: baked into one delta, over the thing's setting |
@@ -215,7 +215,7 @@ let w = db.watch(move |w| {
 ## What can no longer be done
 1. See when a thing was made or last changed, unless the thing keeps history or the app wrote the time.
 2. Be told whether a change came from this device, from another, or from something expiring: an app compares with what it knew, or reads the history.
-3. Replace a value whole so that what somebody else changed inside it at the same moment is lost, unless the write has an end of its own.
+3. Replace a value whole so that what somebody else changed inside it at the same moment is lost.
 4. Announce a node on networks a broadcast does not reach (name it to dial instead).
 5. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
 6. Set how much one read may hold in memory (`osis --limit`).
@@ -276,7 +276,7 @@ The surface as it stands, by area. Each contract is its rustdoc. The rules it is
 
 ## Writes
 A `Write` gathers operations, and `commit()` makes one commit of them, of any size, or fails `Invalid` naming what clashed (durable beside ephemeral), before anything applies. It never splits. What a write says of one aspect (`purge_by`, `ends`, `purge_on_replace`, before the act) is that aspect's alone, over the thing's setting and the key's default.
-- `set` makes the value equal, by a diff against what is stored, so an untouched field that differs is written back. It is for derived data and imports. With an end of its own (`ends`) it writes the whole value, an equal one too: the end is that of what this write wrote, and a presence mark lasts by being written again.
+- `set` makes the value equal, by a diff against what is stored, so an untouched field that differs is written back. It is for derived data and imports. It holds until the write ends, so what would end sooner is written again: a presence mark lasts by being set again.
 - **`edit(&base, &new)`** writes only what the user changed since the app showed `base`: the rule for anything a user edits.
 - A position inside a value (`path`) takes the same acts as the whole. One into a missing map entry creates it, so two first reactions both count.
 - `create(admin, ends)` has no default admin, as where a thing lives decides its readers and its cost. The same write must hold the thing somewhere.

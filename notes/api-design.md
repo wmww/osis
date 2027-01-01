@@ -43,7 +43,7 @@ Leaving out something osis does is no way to be small: what an app can no longer
 - It is refused before anything applies, so making a `Write` and dropping it asks whether it could be made.
 - What the model makes a commit by itself, a change of roles, is a call named for the act.
 
-**5. Say what is to be, not how to get there.** `set` makes a value equal, `set_role` makes a grant equal. Raising, lowering, revoking, leaving and ending a link are then one act.
+**5. Say what is to be, not how to get there.** `set` makes a value equal for as long as the write lasts, `set_role` makes a grant equal. Raising, lowering, revoking, leaving and ending a link are then one act.
 - Where making equal would silently undo somebody else's work, say what you started from: `edit(base, new)`.
 
 **6. Everything here is done at once; only another node is waited for.** What is done against this node completes whoever is online. The two calls that need another node are `async`, take no timeout, and leave nothing half done when dropped.

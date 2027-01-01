@@ -24,13 +24,47 @@ pub struct Writer {
     next: u64,
     keyed: bool,
     copied: BTreeSet<Dot>,
+    /// `kept`.
+    kept: BTreeSet<Dot>,
+    /// The writes that do not last as long as this delta (`renewing`).
+    ending: BTreeSet<Dot>,
 }
 
 impl Writer {
     /// `lo` is the first unused counter of `src` for this aspect (≥ 1). Map removals are keyless.
     pub fn new(ts: osis_base::Ts, src: Source, lo: u64) -> Writer {
         let lo = lo.max(1);
-        Writer { ts, src, lo, next: lo, keyed: false, copied: BTreeSet::new() }
+        Writer { ts, src, lo, next: lo, keyed: false, copied: BTreeSet::new(), kept: BTreeSet::new(), ending: BTreeSet::new() }
+    }
+    /// Ops that leave nothing held by the writes `ending` (origin dots), which end before this delta does: a `Set` or
+    /// `Add` writes again what it would keep of them (§9).
+    pub fn renewing(mut self, ending: BTreeSet<Dot>) -> Writer {
+        self.ending = ending;
+        self
+    }
+    /// The origin dots of the writes a `Set` or `Add` found to read as asked and left as they are.
+    pub fn kept(&self) -> &BTreeSet<Dot> {
+        &self.kept
+    }
+    /// Notes that the delta leaves what `f` reads as it is.
+    fn keep(&mut self, f: &Fragment) {
+        f.shown_writes(&mut self.kept);
+    }
+    fn keep_dot(&mut self, d: &Dot) {
+        self.kept.insert(d.origin().clone());
+    }
+    /// Whether the write dotted `d` ends before this delta (`renewing`).
+    pub(crate) fn ends(&self, d: &Dot) -> bool {
+        !self.ending.is_empty() && self.ending.contains(d.origin())
+    }
+    /// Whether something `f` reads does (`ends`).
+    fn ends_in(&self, f: &Fragment) -> bool {
+        if self.ending.is_empty() {
+            return false;
+        }
+        let mut shown = BTreeSet::new();
+        f.shown_writes(&mut shown);
+        !shown.is_disjoint(&self.ending)
     }
     /// Whether map removals carry the removed record's key (role aspects only,
     /// §5.6); else a removal is the dot's key-erased record.
@@ -436,18 +470,31 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
     // the app sees the position's read; writes go into the slot of the schema's encoding (§7)
     if let Some(cur) = st.filter(|s| s.present()).and_then(Fragment::read)
         && projected(view, &cur).as_ref() == Some(v)
+        && let Some(st) = st.filter(|s| !w.ends_in(s))
     {
+        w.keep(st);
         return Ok(None);
     }
     let enc = encoding_for(view, v);
     let Some(slot) = present_slot(st, enc) else { return create(w, view, v).map(Some) };
+    let renew = w.ends_in(&slot);
+    // an emptied collection is present by what was written in it
+    if enc != Encoding::Register && (matches!(v, Value::Set(x) if x.is_empty()) || matches!(v, Value::Map(x) if x.is_empty()) || matches!(v, Value::List(x) if x.is_empty()) || matches!(v, Value::Str(x) if x.is_empty())) {
+        if renew {
+            return replace(w, view, v).map(Some);
+        }
+        w.keep(&slot);
+    }
     let out = match (enc, &*slot, v) {
         (Encoding::Register, _, v) => reg(w, v.clone()),
+        // what it reads is the sum of contributions, so those left have to last
+        (Encoding::Counter, ..) if renew => replace(w, view, v)?,
         (Encoding::Counter, _, Value::Int(n)) => {
             let c = match slot.read() {
                 Some(Value::Int(c)) => c,
                 _ => 0,
             };
+            w.keep(&slot);
             match n.checked_sub(c) {
                 Some(d) => contribution(w, BagKind::Counter, Value::Int(d)),
                 None => replace(w, view, v)?,
@@ -459,10 +506,15 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
                 Some(Value::Int(c)) => c as f64,
                 _ => 0.0,
             };
+            w.keep(&slot);
             contribution(w, BagKind::Counter, Value::Float(Float::new(n.get() - c)))
         }
         (Encoding::Counter | Encoding::Max | Encoding::Min, _, v) => replace(w, view, v)?,
-        (Encoding::List | Encoding::Text, Fragment::Seq(s), v) => return Ok(seq::diff(w, s, view, v)?.map(Fragment::Seq)),
+        (Encoding::List, Fragment::Seq(_), v) if renew => replace(w, view, v)?,
+        (Encoding::List | Encoding::Text, Fragment::Seq(s), v) => {
+            w.keep(&slot);
+            return Ok(seq::diff(w, s, view, v)?.map(Fragment::Seq));
+        }
         (Encoding::Struct, Fragment::Struct(s), Value::Map(kv)) => {
             let mut out = BTreeMap::new();
             for (k, fv) in kv {
@@ -480,7 +532,8 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
             Fragment::Struct(Struct { meta: Meta::default(), fields: out })
         }
         (Encoding::Enum, Fragment::Enum(e), Value::Enum(id, p)) => {
-            if e.case.as_ref().map(|c| c.case) == Some(*id) {
+            if let Some(c) = e.case.as_ref().filter(|c| c.case == *id && !w.ends(&c.stamp.dot)) {
+                w.keep_dot(&c.stamp.dot);
                 let (Some(pview), Some(pv)) = (view.case(*id), p) else { return Ok(None) };
                 let Some(d) = diff(w, e.payloads.get(id), &pview, pv)? else { return Ok(None) };
                 Fragment::Enum(Enum { meta: Meta::default(), case: None, payloads: BTreeMap::from([(*id, d)]) })
@@ -491,7 +544,7 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
         (Encoding::Set, Fragment::Set(s), Value::Set(items)) => {
             let ev = view.element().ok_or(Error::Mismatch("set without element type"))?;
             let live: Vec<(&Dot, Option<Value>)> = live_elems(&s.elems).map(|(d, _, x)| (d, projected(&ev, &x))).collect();
-            let held: BTreeSet<&Value> = live.iter().filter_map(|(_, p)| p.as_ref()).collect();
+            let held: BTreeSet<&Value> = live.iter().filter(|(d, _)| !w.ends(d)).filter_map(|(_, p)| p.as_ref()).collect();
             let mut elems = BTreeMap::new();
             let r = w.delta_stamp();
             visited(live.len());
@@ -499,6 +552,8 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
                 // opaque elements are never removed (§9)
                 if p.as_ref().is_some_and(|p| !items.contains(p)) {
                     elems.insert((*d).clone(), Elem::tomb(&r));
+                } else if !w.ends(d) {
+                    w.keep_dot(d);
                 }
             }
             for it in items {
@@ -539,11 +594,23 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
                     continue;
                 };
                 visited(stored.len());
+                let mut lasts = false;
                 for ids in stored {
-                    let cur = key_state(m, ids);
-                    if let Some(delta) = diff(w, cur.as_ref(), &vview, val)? {
-                        entries.extend(key_writes(m, ids, delta));
+                    // a record whose creation ends goes, with all in it: what it reads is written beside those that last
+                    let (going, ids): (Vec<&Eid>, Vec<&Eid>) = ids.iter().partition(|id| w.ends(&id.dot));
+                    entries.extend(going.into_iter().map(|id| (w.removal(id), Entry::tomb(&r))));
+                    if ids.is_empty() {
+                        continue;
                     }
+                    lasts = true;
+                    ids.iter().for_each(|id| w.keep_dot(&id.dot));
+                    let cur = key_state(m, &ids);
+                    if let Some(delta) = diff(w, cur.as_ref(), &vview, val)? {
+                        entries.extend(key_writes(m, &ids, delta));
+                    }
+                }
+                if !lasts {
+                    entries.extend(new_entry(w, k.clone(), |w| create(w, &vview, val).map(Some))?);
                 }
             }
             Fragment::Map(Map::new(Meta::default(), entries))
@@ -586,8 +653,9 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
         Op::Add(v) => {
             let ev = view.element().ok_or(Error::Mismatch("set without element type"))?;
             if let Some(Fragment::Set(s)) = present_slot(cur, Encoding::Set).as_deref()
-                && live_elems(&s.elems).any(|(_, _, x)| projected(&ev, &x).as_ref() == Some(v))
+                && let Some((d, ..)) = live_elems(&s.elems).find(|(d, _, x)| !w.ends(d) && projected(&ev, x).as_ref() == Some(v))
             {
+                w.keep_dot(d);
                 return Ok(None);
             }
             let elems = BTreeMap::from([set_elem(w, v.clone())]);

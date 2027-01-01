@@ -251,9 +251,9 @@ fn auth_as(secret: Option<&ClientSecret>, session: u8) -> Msg {
     Msg::Auth { id: 1, secret: secret.map(|s| osis::internals::Secret32::from_bytes(*s.expose())), session_id: [session; 16] }
 }
 
-/// A WRITE of nonce `nonce` overwriting `t`'s `x:v.0` with `n` (an overwrite always writes).
+/// A WRITE of nonce `nonce` setting `t`'s `x:v.0` to `n`.
 fn write_call(nonce: u64, by: ActorId, t: Tid, n: i64) -> Msg {
-    let op = Value::List(vec![Value::uint(2), Value::bytes(t.as_bytes()), Value::uint(0), Value::List(vec![Value::List(vec![]), Value::List(vec![Value::uint(1), Value::Int(n)])])]);
+    let op = Value::List(vec![Value::uint(2), Value::bytes(t.as_bytes()), Value::uint(0), Value::List(vec![Value::List(vec![]), Value::List(vec![Value::uint(0), Value::Int(n)])])]);
     let args = vec![Value::uint(nonce), Value::List(vec![Value::bytes(by.as_bytes())]), Value::List(vec![Value::Str("x:v.0".into())]), Value::List(vec![op])];
     Msg::Call { id: 3, max_reply: 1 << 20, method: osis::internals::port_method::WRITE, args }
 }
@@ -285,7 +285,7 @@ fn a_malformed_write_is_refused() {
         ("no path op", path(vec![], vec![])),
         ("no such path op", path(vec![], vec![u(11), u(0)])),
         ("a path op's field missing", path(vec![], vec![u(8), u(0)])),
-        ("a step into a set element", path(vec![l(vec![u(4), u(1)])], vec![u(1), u(1)])),
+        ("a step into a set element", path(vec![l(vec![u(4), u(1)])], vec![u(0), u(1)])),
     ].into_iter().enumerate() {
         let got = run(i as u64 + 1, vec![op]);
         assert!(matches!(outcome(&got), Outcome::Err { code: ApiCode::INVALID, detail } if matches!(&detail[..], [Value::Str(m)] if m.starts_with("malformed"))), "{what}: {got:?}");
@@ -606,7 +606,9 @@ fn undo_through_a_thin_client() {
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
     // what an undo restores was written under history
-    w.a.commit_with(|x| x.at(w.t, v()).ends(None).set(&Value::Int(5))).unwrap();
+    for n in [4, 5] {
+        w.a.commit_with(|x| x.at(w.t, v()).set(&Value::Int(n))).unwrap();
+    }
     let scope = osis::Scope::Thing(w.t);
     assert_eq!(cl.undo(&scope).unwrap(), None, "the node's own write is no undo of the client's");
     let mut x = cl.write();

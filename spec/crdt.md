@@ -431,4 +431,4 @@ A diff of a local fragment `S`, which may be absent, to a new value `v` is a del
 - **View**: the diff reads `S` through a projection of read values onto what the writer's schema can type, the identity for untyped writes, and compares in it. What its schema cannot type, such as an element with an unknown enum case, is never matched, removed or inserted again, and is left where it is (spec/versioning.md §5). A struct field present in `S` but not in `v` is left alone.
 - A field absent in `S` whose value in `v` is its declared default gets no write.
 - A replace ignores `S`: a reset, then the diff against absent.
-- `S` is compared as it reads now. A gone write reads absent, so its position is written again. A value still carried is matched and keeps its expiry, going then though the new delta lives longer.
+- `S` is compared as it reads now, and for as long as the new delta lives. A gone write reads absent, and what a write shows that ends before the new delta is not matched: its position is written again. A removal that ends before the new delta is not: what it hid shows again then.

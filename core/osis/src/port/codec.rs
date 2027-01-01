@@ -390,17 +390,15 @@ form_enum!(PathSeg, "path step", { 0 => Field(id), 1 => Case(id), 2 => Key(k), 3
 // the ops naming sequence elements by their place in the CRDT are no API call's
 form_enum!(Op, "op", {
     0 => Set(v),
-    1 => Replace(v),
-    2 => Put(v),
-    3 => RemoveAspect,
-    4 => Add(v),
-    5 => Remove(v),
-    6 => Inc(v),
-    7 => Insert { at, items },
-    8 => Delete { at, len },
-    9 => Move { at, len, to },
-    10 => Edit { base, new },
-} refused Op::InsertAfter { .. } | Op::DeleteDots { .. });
+    1 => RemoveAspect,
+    2 => Add(v),
+    3 => Remove(v),
+    4 => Inc(v),
+    5 => Insert { at, items },
+    6 => Delete { at, len },
+    7 => Move { at, len, to },
+    8 => Edit { base, new },
+} refused Op::Replace(_) | Op::Put(_) | Op::InsertAfter { .. } | Op::DeleteDots { .. });
 form_enum!(WriteOp, "write op", {
     0 => Create(rec),
     2 => Path { tid, key, op },

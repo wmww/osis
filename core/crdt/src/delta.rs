@@ -203,6 +203,11 @@ impl<'s> DeltaBuilder<'s> {
         joined(Some(self.state), self.acc.as_ref(), None).unwrap_or_default()
     }
 
+    /// `Writer::kept` of the ops so far.
+    pub fn kept(&self) -> &std::collections::BTreeSet<Dot> {
+        self.w.kept()
+    }
+
     /// The delta and the counter range it consumes; `None` if the ops changed nothing.
     pub fn finish(self) -> Option<(Fragment, CounterRange)> {
         let range = self.w.range();
