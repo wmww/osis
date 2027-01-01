@@ -106,11 +106,12 @@ fn a_snapshot_claiming_all_to_come_hides_nothing() {
     check(&h, |n| assert_eq!(n.tags(), ["evil", "more", "tag"]));
 }
 
-// spec/history.md §2: when a write was replaced is told alike from what is held, whatever shape a false copy gives it.
+// spec/crdt.md §4.7, §4.8: a write ends with its own delta, also where a snapshot without an expiry carries a copy of it. So it
+// replaces nothing that lasts.
 #[test]
 #[ignore = "issues/false-copy-dates-a-write.md"]
-fn repro_a_false_copy_of_another_shape_dates_a_write() {
-    let list = C.write(LINKS, Some("a list"), vec![], Op::Set(Value::List(vec![s("a")]))).expiring(HOUR);
-    let lie = A.misquotes("a list", A.write(LINKS, None, vec![], Op::Set(s("text"))));
-    check(&play(&[A.keeps(u64::MAX), A.write(LINKS, None, vec![], Op::Set(Value::Int(0))), list, lie]), |_| {});
+fn repro_a_lasting_copy_of_an_expiring_write_replaces_what_lasts() {
+    let brief = C.write(LINKS, Some("brief"), vec![], Op::Set(Value::Int(1))).expiring(HOUR);
+    let copy = A.misquotes("brief", A.write(LINKS, None, vec![], Op::Set(Value::Int(1))));
+    check(&play(&[A.keeps(u64::MAX), A.write(LINKS, None, vec![], Op::Set(Value::Int(0))), brief, copy]), |_| {});
 }
