@@ -75,7 +75,7 @@ Compare old and new code by instruction counts, never by wall time.
 - Why a judgement ran again: `osis_base::costs::take()` (notes/engine.md, Why a key went due).
 
 ## Forged writes
-`Engine::commit_hostile(m)` commits past the writer's rules, `take_forged(id)` gives the bytes as sent. They live in engine/testing.rs and are test-only; osis reaches them through `osis::internals`. `sign_role` signs a role commit whose header says what the test likes. `Faults` (engine/faults.rs) holds what else a test plants.
+`Engine::commit_hostile(m)` signs `m` past the writer's role checks and takes it as from a peer, so its own node may hold none of it: what others are handed is `take_forged(id)`, the commit as sent. Shapes no mutation makes are built by hand (`sign` in the engine's tests). No product code asks whether a writer is hostile. They live in engine/testing.rs and are test-only; osis reaches them through `osis::internals`. `sign_role` signs a role commit whose header says what the test likes. `Faults` (engine/faults.rs) holds what else a test plants.
 
 ## Mutation probes
 `tools/mutate.py` plants faults, builds once and prints which tests fail under each. `tools/plant_sites.py` lists mechanical faults for a file. A hung test reads as a catch. Put several plants in one call. A rule read at two sites needs both planted as one, joined with `+`. A test of a change made while a peer is away passes with the in-place judgement removed, as the reconnect judges everything: plant with the peer away and back. Gaps found: issues/untested-rules.md.

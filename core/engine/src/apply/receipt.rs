@@ -73,7 +73,7 @@ impl Engine {
                 if !crate::retention::snapshot::carried_only(tx, t, ak, &|x| nodes.contains(x), None)? {
                     continue;
                 }
-                if crate::retention::snapshot::may_snapshot(tx.core, t, ak, false, false) == crate::engine::write::MayWrite::Yes
+                if crate::retention::snapshot::may_snapshot(tx.core, t, ak) == crate::engine::write::MayWrite::Yes
                     && let Some(s) = crate::retention::snapshot::write_snapshot(tx, t, ak, false, None, false, Some(by))?
                 {
                     named.insert(s);

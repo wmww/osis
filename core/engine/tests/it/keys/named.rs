@@ -83,7 +83,7 @@ impl World {
 fn names_every_id(hostile: Role, act: impl Fn(&mut World)) {
     let mut w = osis_base::copying::cached(&format!("named {hostile:?}"), || story(hostile), World::copy);
     let made = w.made_by(2, |w| act(w)).pop().unwrap();
-    let made = CommitBlob::decode(&w.nodes[2].engine.take_forged(&made.id).unwrap_or(made.bytes)).unwrap();
+    let made = CommitBlob::decode(&w.nodes[2].engine.take_forged(&made.id).unwrap_or(made).bytes).unwrap();
     assert_eq!(made.header.author(), w.who("#2"));
     let t = w.is("t");
     let mut taken = 0;

@@ -959,20 +959,14 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Act
 
 /// Whether this node may write a snapshot of `(tid, ak)` now: what it waits for among the held inputs
 /// (`write::may_write_on`), then an actor to write it as (`State::writer`) holding the strictest role a write the
-/// snapshot carries could need (`need_to_snapshot`). What a purge-on-replace cover, the compaction trigger and an owed
+/// snapshot carries could need (`write::required_role`). What a purge-on-replace cover, the compaction trigger and an owed
 /// re-snapshot ask, and `write_snapshot`'s check, whose own commit is judged at its stamp. Reads no body.
-/// `skip`: tests let local commits break the writer-side role rules (`Faults::skip_writer_rules`).
-pub(crate) fn may_snapshot(st: &State, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> MayWrite {
+pub(crate) fn may_snapshot(st: &State, tid: &Tid, ak: &Ak) -> MayWrite {
     match crate::engine::write::may_write_on(st, tid) {
         MayWrite::Later => MayWrite::Later,
-        _ if need_to_snapshot(ak, memory, skip).is_some_and(|need| st.writer(&[(*tid, need)], None).is_none()) => MayWrite::No,
+        _ if st.writer(&[(*tid, crate::engine::write::required_role(ak.as_str()))], None).is_none() => MayWrite::No,
         held => held,
     }
-}
-
-/// The role a snapshot of `ak` needs (`None`: none).
-fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<Role> {
-    (!(skip && memory)).then(|| crate::engine::write::required_role(ak.as_str()))
 }
 
 /// What signs a snapshot of `(tid, ak)`: as `by` where given, else as the actor this node writes it as; at the least level that
@@ -1001,7 +995,7 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
         crate::engine::write::commit_in(tx, m)?;
     }
     let ts = tx.core.next_ts();
-    if may_snapshot(tx.core, &tid, &ak, memory, tx.core.faults.skip_writer_rules) != MayWrite::Yes {
+    if may_snapshot(tx.core, &tid, &ak) != MayWrite::Yes {
         return Err(Error::Permission { tid, needs: osis_base::Role::Write });
     }
     // stamped at or past its end, a snapshot is invalid (spec/history.md §9)

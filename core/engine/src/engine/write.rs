@@ -325,9 +325,6 @@ pub(crate) fn may_write_on(st: &State, tid: &Tid) -> MayWrite {
 /// ephemeral write before it). `NotHeld` for a thing whose key has not come, `Permission` where
 /// another must rotate first.
 pub(crate) fn ready_to_write(tx: &mut Tx<'_>, creates: &Creates, things: &BTreeSet<Tid>) -> Result<()> {
-    if tx.core.faults.skip_writer_rules {
-        return Ok(());
-    }
     for t in things {
         if !creates.contains_key(t) && !tx.core.exists(t) {
             return Err(Error::UnknownThing(*t));
@@ -467,8 +464,7 @@ pub(crate) fn settle(core: &Core, own: &OwnSettings, memory: bool, kind: Kind, t
     let ephemeral = memory || ak.ephemeral();
     let defaults = schema.and_then(|s| s.defaults(ak.as_str()));
     let fixed = osis_commit::retention::fixed_purge_by(ak.as_str()).is_some();
-    // a hostile test writer writes what it is told
-    let entry = (kind == Kind::Content && !core.faults.skip_writer_rules && !fixed).then(|| governing(core, own, tid, ak)).flatten();
+    let entry = (kind == Kind::Content && !fixed).then(|| governing(core, own, tid, ak)).flatten();
     if replaces && entry.as_ref().is_some_and(|q| q.r#final) {
         return Err(Error::Misuse("editing is off here: the thing's setting makes its fires final"));
     }
@@ -479,11 +475,7 @@ pub(crate) fn settle(core: &Core, own: &OwnSettings, memory: bool, kind: Kind, t
         match kind {
             // a snapshot's own (`Engine::snapshot`), never from schema defaults
             Kind::Snapshot => asked.purge_by.unwrap_or(osis_commit::retention::SNAPSHOT_PURGE_BY),
-            // a hostile test writer writes the purge-by it is told
-            _ => match asked.purge_by.filter(|_| core.faults.skip_writer_rules) {
-                Some(r) => r,
-                None => osis_commit::retention::write_purge_by(ak.as_str(), defaults.as_ref(), asked.purge_by)?,
-            },
+            _ => osis_commit::retention::write_purge_by(ak.as_str(), defaults.as_ref(), asked.purge_by)?,
         }
     };
     let expires = match kind {
@@ -552,16 +544,15 @@ pub(crate) fn nonce_of(form: Form) -> [u8; osis_crdt::SESSION_NONCE_LEN] {
     }
 }
 
+/// What becomes of a commit made ready (`commit_as`): its ID.
+pub(crate) type Then<'a> = dyn FnMut(&mut Tx<'_>, CommitPlan, Vec<Resolved>) -> Result<CommitId> + 'a;
+
 /// Encodes, pages, reserves counters, builds, signs and applies locally. Returns the ID.
 pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<CommitId> {
     let built = build(tx, plan, deltas)?;
     let id = built.commit.id();
     // roles are checked before anything leaves the node: a request dropping nothing is refused
-    match tx.core.faults.skip_writer_rules {
-        false => crate::retention::check_request(tx.core, &built.commit.header, &id)?,
-        // hostile test authors: the blob as sent, whatever this node's own copy drops of it
-        true => drop(tx.core.faults.forged.insert(id, built.commit.encode())),
-    }
+    crate::retention::check_request(tx.core, &built.commit.header, &id)?;
     let received = tx.now();
     crate::apply::apply_local(tx, &built.commit, built.signed, received)?;
     crate::per_unit::opened::note_own(tx, &built.commit);
@@ -578,7 +569,7 @@ pub(crate) fn made_by(core: &State, author: &ActorId, level: Role) -> Result<Vec
 }
 
 /// Encodes, pages, reserves counters, builds and signs.
-fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osis_commit::Built> {
+pub(super) fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osis_commit::Built> {
     let node = plan.by.by().actor;
     let mut writes = Vec::with_capacity(deltas.len());
     for mut d in deltas {
@@ -688,7 +679,12 @@ impl Engine {
 /// where it writes anything else (spec/sync-set.md §1): a commit carrying a shared thing never
 /// shows its readers that the node root was written. The commit of `m`'s other writes, else
 /// the node root's; none when it changes nothing.
-pub(crate) fn commit_in(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
+pub(crate) fn commit_in(tx: &mut Tx<'_>, m: Mutation) -> Result<Option<CommitId>> {
+    commit_as(tx, m, &mut build_and_apply)
+}
+
+/// `commit_in`, `then` taking each commit made ready.
+pub(super) fn commit_as(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Result<Option<CommitId>> {
     // a request goes with a write of `purge.0` on each thing it names (spec/history.md §8 Purge)
     let purged: BTreeSet<Tid> = m.purge.iter().map(|p| *p.tid()).chain(m.purge_named.iter().map(|x| x.1)).collect();
     let now = tx.core.now();
@@ -703,12 +699,12 @@ pub(crate) fn commit_in(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<Commi
         let Some((_, rec)) = m.creates.pop_first() else { break };
         let mut one = Mutation { author: m.author, ..Mutation::new() };
         one.create(rec);
-        id = id.or(commit_mutation(tx, one)?);
+        id = id.or(commit_mutation(tx, one, then)?);
     }
-    let last = commit_mutation(tx, m)?;
+    let last = commit_mutation(tx, m, then)?;
     let id = id.or(last);
     let Some(l) = own else { return Ok(id) };
-    let other = commit_mutation(tx, l)?;
+    let other = commit_mutation(tx, l, then)?;
     Ok(id.or(other))
 }
 
@@ -774,7 +770,7 @@ fn author_of(core: &Core, m: &mut Mutation) -> Result<Author> {
     }
     let minted: BTreeSet<ActorId> = m.creates.values().map(|r| r.admin).collect();
     // whom it is to be by, and with whom it mints (spec/permissions.md §1.3 Mint admin), this node acts as
-    if m.by.is_none() && !m.unchecked && !core.faults.skip_writer_rules && let Some(a) = m.author.iter().chain(&minted).find(|a| core.signs(a) < Some(Role::Write)) {
+    if m.by.is_none() && !m.unchecked && let Some(a) = m.author.iter().chain(&minted).find(|a| core.signs(a) < Some(Role::Write)) {
         return Err(Error::NotActing(*a));
     }
     // (whoever makes a thing is its admin, by a key of the level that what it writes there takes)
@@ -803,8 +799,8 @@ fn author_of(core: &Core, m: &mut Mutation) -> Result<Author> {
     Ok(Author { node, level, by, on })
 }
 
-/// `commit_in` for any mutation.
-pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
+/// `commit_as` for any mutation.
+fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Result<Option<CommitId>> {
     tx.core.work.own_made += 1;
     let Author { node, level, by, on } = author_of(tx.core, &mut m)?;
     if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.list.is_none()) {
@@ -814,7 +810,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let memory = tx.txn.is_memory();
     // made once: its record may be held ahead of the commit making it
     for (t, rec) in &m.creates {
-        if tx.core.created(t).is_some_and(|r| r != rec || tx.core.carrying_record(t).next().is_some()) && !tx.core.faults.skip_writer_rules {
+        if tx.core.created(t).is_some_and(|r| r != rec || tx.core.carrying_record(t).next().is_some()) {
             return Err(Error::Misuse("thing already exists"));
         }
     }
@@ -822,9 +818,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     if memory && !m.creates.is_empty() {
         return Err(Error::Misuse("a memory commit creates nothing"));
     }
-    // an aspect's class is its key's `+` marker (spec/commits.md §2); tests let a local writer
-    // break this, to test receivers
-    if !tx.core.faults.skip_writer_rules && m.aspects.keys().any(|(_, ak)| !crate::apply::fits_class(ak, memory)) {
+    // an aspect's class is its key's `+` marker (spec/commits.md §2)
+    if m.aspects.keys().any(|(_, ak)| !crate::apply::fits_class(ak, memory)) {
         return Err(Error::Misuse(if memory { "a memory commit writes ephemeral aspects only" } else { "a durable commit writes durable aspects only" }));
     }
     // a node writes only what it holds (spec/sync-set.md §2 Writing, Minting a thing): every thing
@@ -851,14 +846,14 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // (spec/commits.md §2)
     let records_only = !content && !role_commit && !m.aspects.is_empty() && m.creates.values().all(|r| r.expires.is_none());
     let destroys = m.purge.iter().any(PurgeItem::destroys);
-    if destroys && (m.purge.len() > 1 || m.aspects.len() > 1 || !m.purge_named.is_empty()) && !tx.core.faults.skip_writer_rules {
+    if destroys && (m.purge.len() > 1 || m.aspects.len() > 1 || !m.purge_named.is_empty()) {
         return Err(Error::Misuse("a destruction is a commit of its own"));
     }
     let kind = if role_commit || records_only || destroys { Kind::Role } else { Kind::Content };
     if kind == Kind::Content {
         let things: BTreeSet<Tid> = m.aspects.keys().map(|(t, _)| *t).collect();
         // whoever may not write is told that ahead of what else is lacking
-        if !m.unchecked && !tx.core.faults.skip_writer_rules && let Some((t, r)) = on.iter().find(|(t, r)| tx.core.exists(t) && !tx.core.fork_pending(t) && tx.core.role_now(&node, t) < Some(*r)) {
+        if !m.unchecked && let Some((t, r)) = on.iter().find(|(t, r)| tx.core.exists(t) && !tx.core.fork_pending(t) && tx.core.role_now(&node, t) < Some(*r)) {
             return Err(Error::Permission { tid: *t, needs: *r });
         }
         ready_to_write(tx, &m.creates, &things)?;
@@ -867,12 +862,12 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let ts = m.ts.unwrap_or_else(|| tx.core.next_ts());
     // `created.0` expires with its record (spec/history.md §11 Destruction)
     for (&t, rec) in &m.creates {
-        if rec.expires.is_some_and(|x| x <= ts.wall_ms().0) && !tx.core.faults.skip_writer_rules {
+        if rec.expires.is_some_and(|x| x <= ts.wall_ms().0) {
             return Err(Error::Clash(format!("{t} expires at {}, which has passed", rec.expires.unwrap_or(0))));
         }
     }
     if let Some(u) = m.undoes {
-        return crate::undo::undo_in(tx, u, (by, level), m.ts, m.confined).map(Some).or_else(|e| match e {
+        return crate::undo::undo_in(tx, u, (by, level), m.ts, m.confined, then).map(Some).or_else(|e| match e {
             Error::Misuse("nothing to undo") => Ok(None),
             e => Err(e),
         });
@@ -908,7 +903,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         }
         let settled = {
             if let Some(o) = am.replaces {
-                if !tx.core.faults.skip_writer_rules && (memory || kind != Kind::Content || !super::edits::durable_signal(&ak)) {
+                if memory || kind != Kind::Content || !super::edits::durable_signal(&ak) {
                     return Err(Error::Misuse("only a durable signal's fire is replaced"));
                 }
                 // an edit ends with its original (spec/history.md §7 Signals)
@@ -924,7 +919,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             settle(tx.core, &own, memory, kind, ts, &tid, &ak, am.schema.as_deref(), am.replaces.is_some(), Asked { purge_by: am.purge_by, purge_on_replace: am.purge_on_replace, expires: am.expires })?
         };
         // a signal write is a whole value, history from the start (spec/history.md §7 Signals)
-        if ak.signal() && !tx.core.faults.skip_writer_rules {
+        if ak.signal() {
             if !matches!(am.ops.as_slice(), [op] if op.path.is_empty() && matches!(op.op, Op::Set(_))) || m.dead_resets.contains_key(&(tid, ak.clone())) {
                 return Err(Error::Misuse("a signal is fired once per commit: one set at the root"));
             }
@@ -935,7 +930,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
         }
         // a role commit never expires, so it creates no expiring thing
-        if ak.as_str() == CREATED.ak() && !tx.core.faults.skip_writer_rules && let Some(want) = base.creates.get(&tid).map(|r| r.expires)
+        if ak.as_str() == CREATED.ak() && let Some(want) = base.creates.get(&tid).map(|r| r.expires)
             && settled.expires != want
         {
             return Err(Error::Clash(format!("{tid} expires, and a commit of roles does not: create it in a write of its own")));
@@ -964,8 +959,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     if deltas.is_empty() && plan.purge.is_empty() {
         return Ok(None);
     }
-    let id = build_and_apply(tx, plan, deltas)?;
-    Ok(Some(id))
+    then(tx, plan, deltas).map(Some)
 }
 
 /// What `am` makes of `(tid, ak)` as held, as the delta of commit `plan` of `m` by `node`: from counter `next` in commit
@@ -974,7 +968,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
 fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid, ak): (Tid, Ak), mut am: AspectMut, settled: Settled, next: u64) -> Result<Option<Resolved>> {
     let (form, memory) = (plan.form, tx.txn.is_memory());
     // a `retention^.0` delta is read alone: it writes the whole value
-    if ak.as_str() == osis_commit::retention::RETENTION && !tx.core.faults.skip_writer_rules {
+    if ak.as_str() == osis_commit::retention::RETENTION {
         setting_whole(&mut am.ops)?;
     }
     let framing = match plan.kind {
@@ -1013,11 +1007,9 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
     let empty = Fragment::default();
     // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)
     let keyed = osis_schema::core_types::is_role_aspect(ak.as_str());
-    // a hostile writer (tests) mints a held record again: as over no state
-    let remint = tx.core.faults.skip_writer_rules && ak.as_str() == CREATED.ak();
     let w = Writer::new(plan.ts, own_source(form, node), lo).keyed_removals(keyed);
     let run = |tx: &Tx<'_>| {
-        let state = if remint { &empty } else { tx.cached(&tid, &ak).unwrap_or(&empty) };
+        let state = tx.cached(&tid, &ak).unwrap_or(&empty);
         let w = w.clone();
         match &view {
             Some(v) => run_ops(state, w, &am.ops, v),

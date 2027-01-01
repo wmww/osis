@@ -139,10 +139,9 @@ pub(crate) fn none_table(on_replace: &crate::engine::maps::JSetMap<(Tid, Ak), (T
     osis_base::memo::Verdicts::new("purge on replace", NONE_STRATUM, on_replace.feed(), on_replace.removals())
 }
 
-/// The purge-on-replace verdict of aspect `k` (`Owed`), `skip` the writer-rule test switch
-/// (`Faults::skip_writer_rules`). A read failing owes nothing: judged again when what it read moves.
-fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Owed {
-    owed(j, k, skip).unwrap_or_default()
+/// The purge-on-replace verdict of aspect `k` (`Owed`). A read failing owes nothing: judged again when what it read moves.
+fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> Owed {
+    owed(j, k).unwrap_or_default()
 }
 
 /// `judge`'s verdict:
@@ -161,7 +160,7 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Owed {
 ///
 /// Either class: an ephemeral aspect's cover is a memory snapshot, and its replaced bodies drop
 /// under any writer's cover, their author's own included (no promise keeps them).
-fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
+fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> Result<Owed> {
     let (tid, ak) = (&k.0, &k.1);
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("purge on replace: judged", 1);
@@ -183,7 +182,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
             uncovered.push((*c, *ai));
         }
     }
-    let may = if uncovered.is_empty() { MayWrite::No } else { super::snapshot::may_snapshot(j.st(), tid, ak, memory, skip) };
+    let may = if uncovered.is_empty() { MayWrite::No } else { super::snapshot::may_snapshot(j.st(), tid, ak) };
     out.waits = may == MayWrite::Later;
     if may == MayWrite::Yes {
         let as_at = |r| j.st().writer(&[(*tid, r)], None);
@@ -253,8 +252,7 @@ fn is_aside(core: &Core, k: &(Tid, Ak)) -> bool {
 /// memory transaction acts on ephemeral aspects only (it writes no durable commit): the rest are
 /// given again at the next.
 fn due(tx: &mut Tx<'_>) -> Vec<((Tid, Ak), Owed)> {
-    let skip = tx.core.faults.skip_writer_rules;
-    let mut out = crate::engine::tables::judged(tx, |c| &mut c.tables.none, |tx, k| tx.core.ix.on_replace.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |tx, k, v| agrees(tx.core, k, v));
+    let mut out = crate::engine::tables::judged(tx, |c| &mut c.tables.none, |tx, k| tx.core.ix.on_replace.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), |tx, k, v| agrees(tx.core, k, v));
     if tx.txn.is_memory() {
         out.retain(|(k, _)| k.1.ephemeral());
     }
@@ -306,10 +304,9 @@ fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: &Owed, cover: bool) -> Result<()> {
             if tx.in_class(memory, |tx| super::snapshot::write_snapshot(tx, tid, ak, memory, ends, v.admin, None))?.is_none() {
                 return Ok(true);
             }
-            let skip = tx.core.faults.skip_writer_rules;
             // Invariant: a cover is kept only where it covers one of those that ask for it. A snapshot with a
             // false copy of a write is covered by no honest one, and would have this node write covers without end
-            match v.asks.is_subset(&judge(&mut Judge::of(tx), k, skip).asks) {
+            match v.asks.is_subset(&judge(&mut Judge::of(tx), k).asks) {
                 true => Err(crate::Error::Misuse("a cover that covers nothing")),
                 false => Ok(false),
             }

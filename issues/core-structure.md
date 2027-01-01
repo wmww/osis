@@ -13,11 +13,9 @@ A node's state is a function of the commits it holds, and the engine builds that
 - *The end's order*: what a table may read depends on which settle ran before it. One driver: issues/verdict-remnants.md.
 - *`waits/` is separate things*: what is missing, what opens again, and `waits/held.rs`, which joins passes to lost access.
 
-**2. A hostile writer is a switch of the whole core**: `Faults::skip_writer_rules` is read at some 30 places, in write, apply, retention and undo, for one caller, `Engine::commit_hostile`. What the commit itself needs of it could go with its `Mutation`; the snapshots written and the judging done as it applies could not. The other test hooks are `Faults`' few fields and `engine/testing.rs`, which the tests of osis-sync and osis call too.
+**2. The engine and sync boundary.** Define the facade as the sync modules' own `Ground` traits, each implemented in one engine file, and turn the pushed facts and drained lists below into stamped rows one side writes and the other reads. What to hold to: the engine owns plaintext and judgement, sync never sees a data key, the node closure belongs to the engine.
 
-**3. The engine and sync boundary.** Define the facade as the sync modules' own `Ground` traits, each implemented in one engine file, and turn the pushed facts and drained lists below into stamped rows one side writes and the other reads. What to hold to: the engine owns plaintext and judgement, sync never sees a data key, the node closure belongs to the engine.
-
-**4. What the last simplification has not read**: `retention/dating.rs`, `engine/listing.rs`, `engine/large.rs`, `engine/index.rs`, `engine/maps.rs`, `undo/`, `apply/walks.rs`, `apply/carriers.rs`.
+**3. What the last simplification has not read**: `engine/pages.rs`; `undo/`, which the API's build takes out of osis into a library.
 Seen and left: `refs/kept.rs` keeps history's references in rows of their own beside the same rows of `refs.rs`; one table with a side would do. The engine's tests were read in `values.rs`, `counts.rs` and `pages.rs`' heads alone.
 
 ## Judgements kept by hand

@@ -2,7 +2,7 @@
 //! its writer, and whoever may goes on.
 
 use super::*;
-use osis_base::{KeyId, Value};
+use osis_base::{Clock, KeyId, Value};
 use osis_commit::CommitBlob;
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_crypto::{DataKey, Secret32};
@@ -44,7 +44,7 @@ impl World {
         let t = self.is(on);
         let mut m = Mutation::new();
         if f.record {
-            m.create(self.nodes[by].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap());
+            m.create(self.nodes[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap());
         }
         let put = |field: u64, k: Value, v: Value| PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Put(v) };
         f.keys.records.iter().for_each(|(k, r)| _ = m.op(t, &ct::KEYS, put(0, k.to_value(), r.to_value())).unwrap());
@@ -63,8 +63,8 @@ impl World {
         let mut k = None;
         let pack = self.made_by(by, |w| k = Some(w.nodes[by].engine.rotate_lying(&t, lies).unwrap())).remove(0);
         self.tick();
-        let bytes = self.nodes[by].engine.take_forged(&pack.id).unwrap_or(pack.bytes.clone());
-        (k.unwrap(), Package { bytes, ..pack })
+        let sent = self.nodes[by].engine.take_forged(&pack.id);
+        (k.unwrap(), sent.unwrap_or(pack))
     }
 
     fn keys_at(&self, i: usize, on: &str) -> BTreeSet<KeyId> {
@@ -242,23 +242,29 @@ fn a_false_record_of_a_derived_key() {
     w.all_read("t", &[1, 2], "one");
 }
 
-// §2: a thing's keys derive until a key of its own counts. A revoked writer signs the record of `t` again beside a key of its own making,
-// as the first commit of a thing born with one would: that key counts for nothing, and what is written goes on under the derived one
+// §2: a thing's keys derive until a key of its own counts. A revoked writer signs the record of `u` again beside a key of its own making,
+// as the first commit of a thing born with one would, by a node of its that holds nothing of `u`: that key counts for nothing, and what is written goes on under the derived one
 #[test]
 fn a_record_signed_again_beside_a_key() {
     let mut w = derived();
+    let before = w.nodes[1].copy().unwrap();
+    w.make(0, "u", "F", &[1, 2]);
+    w.tell();
     w.away.insert(1);
     w.revokes(0, "A", "#1").unwrap();
     w.tell();
+    before.clock.advance(w.nodes[1].clock.now_wall_ms().0 - before.clock.now_wall_ms().0);
+    let held = std::mem::replace(&mut w.nodes[1], before);
     let mut f = Forged { record: true, ..Default::default() };
-    f.keys.records.extend([record(&w.is("t"), &made_up(), 1)]);
-    let forged = w.forges(1, "t", f);
-    let sent = w.nodes[1].engine.package(&forged).unwrap().unwrap();
+    f.keys.records.extend([record(&w.is("u"), &made_up(), 1)]);
+    let forged = w.forges(1, "u", f);
+    let sent = w.nodes[1].engine.take_forged(&forged).unwrap();
+    w.nodes[1] = held;
     [0, 2].into_iter().for_each(|i| _ = w.hears_some(i, std::slice::from_ref(&sent)));
     w.tell();
-    let c = w.writes(0, "t", "one").unwrap();
+    let c = w.writes(0, "u", "one").unwrap();
     w.tell();
-    w.all_read("t", &[0, 2], "one");
+    w.all_read("u", &[0, 2], "one");
     assert!(!w.opens(1, &c));
 }
 
@@ -382,8 +388,7 @@ fn a_header_alone_stops_nobody() {
         for (ends, list) in [(false, None), (true, Some(&[][..]))] {
             let grants: Vec<_> = if ends { ["#0", "#1", "#2", "#3"].iter().map(|a| (w.who(a), None)).collect() } else { vec![(w.who("#1"), Some(grant(Admin)))] };
             let Ok(Some(c)) = w.nodes[1].engine.sign_role(&t, list, &grants, &[]) else { continue };
-            let bytes = w.nodes[1].engine.take_forged(&c).unwrap();
-            let bare = showing(&Package { id: c, bytes, blobs: Vec::new(), under: Default::default() }, &[]);
+            let bare = showing(&w.nodes[1].engine.take_forged(&c).unwrap(), &[]);
             for i in [0, 2, 3] {
                 assert!(!w.hears_some(i, std::slice::from_ref(&bare)));
                 assert!(!w.nodes[i].engine.holds_commit(&c) && !w.nodes[i].engine.pends(&c), "revoked {revoked}, ends {ends}");

@@ -47,8 +47,7 @@ impl Told {
         let t = self.w.is("T");
         let mut p = self.w.nodes[by].copy().unwrap();
         let v = p.engine.sign_words(&t, &[self.c.id], &[self.s]).unwrap().unwrap();
-        let bytes = p.engine.take_forged(&v).unwrap();
-        Package { bytes, ..p.engine.package(&v).unwrap().unwrap() }
+        p.engine.take_forged(&v).unwrap()
     }
 }
 

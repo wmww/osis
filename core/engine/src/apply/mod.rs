@@ -605,7 +605,6 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     let received = first_received(tx, id)?;
     // its blob waits taken on from what is held (this transaction's holds among them)
     walks::take_on(tx, id)?;
-    let hostile = origin == Origin::Local && tx.core.faults.skip_writer_rules;
     if !blob.header.is_resolved() {
         // a held author's signature first: a false one costs no list
         if let Some(keys) = commit_keys(tx.core, &blob.header) {
@@ -614,7 +613,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         if !resolve_lists(tx, blob, id)? {
             // whoever never had a grant to sign a role commit by makes nothing pend: a grant part is read as one that waits
             // for pages, and no list says whether it could have applied (spec/validity.md §1.9)
-            if blob.header.role.is_some() && blob.header.links.get(osis_commit::ListField::Aspects).is_none() && !hostile
+            if blob.header.role.is_some() && blob.header.links.get(osis_commit::ListField::Aspects).is_none()
                 && let Err(l) = validity::taken(tx.core, &blob.header, id, &[])
             {
                 return Ok(Exam::Refused(lacking(&blob.header, l)));
@@ -706,8 +705,6 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         return Ok(Exam::Pending(r));
     }
     let mut interner = Interner::new();
-    // tests let a local writer break the writer rules, to test receivers
-    let rules = !(tx.core.faults.skip_writer_rules && h.author() == tx.core.me());
     let mut bad: Vec<usize> = Vec::new();
     let mut aside = Aside::default();
     for (t, rec) in &carried {
@@ -739,7 +736,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         }
         let dedup = record(&a.tid).map(|r| dedup_secret(&r.nonce)).ok_or(Error::UnknownThing(a.tid))?;
         // one step: a part set aside or bad leaves nothing of its judging
-        let judged = tx.step(Step::Part, |tx| judge_part(tx, &h, id, p, a, &dedup, rules, &mut interner));
+        let judged = tx.step(Step::Part, |tx| judge_part(tx, &h, id, p, a, &dedup, &mut interner));
         match &judged {
             Ok(Judged::Blobs) => walks::judged_waiting(tx, id, p.ai, &p.delta, h.ephemeral.is_some())?,
             _ => drop(walks::unkeep(tx.core, *id, walks::Slot::Part(p.ai))),
@@ -764,7 +761,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         };
         aside.add(wait, [p.ai]);
     }
-    if h.role.is_some() && !hostile && !tx.core.ix.commits.contains_key(id) {
+    if h.role.is_some() && !tx.core.ix.commits.contains_key(id) {
         let grants = |a: &osis_commit::AspectEntry| validity::whole_ak(a.ak.as_str());
         let lacks: Vec<usize> = h.aspects.iter().enumerate().filter(|(ai, a)| grants(a) && !out.whole.iter().any(|x| x.0 == *ai)).map(|x| x.0).collect();
         if let Some(r) = lacks.iter().find_map(|ai| unjudged.get(ai)) {
@@ -792,7 +789,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             return Ok(Exam::Awaits(Reason::UnknownCreated(t)));
         }
         // only bad parts: refused, nothing stored
-        if rules && out.ais().is_empty() && aside.keys.is_empty() && unjudged.is_empty() {
+        if out.ais().is_empty() && aside.keys.is_empty() && unjudged.is_empty() {
             return Err(out.bad.take().unwrap_or(Error::BadInput("a bad part")));
         }
         blob.parts.retain(|p| !bad.contains(&p.ai));
@@ -838,10 +835,9 @@ enum Judged {
 }
 
 /// Judges part `p` by itself, from the signed header, its bytes and held data. Bad input is about
-/// this part alone (`examine`). `rules`: the writer rules hold.
-#[allow(clippy::too_many_arguments)]
-fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, a: &osis_commit::AspectEntry, dedup: &osis_crypto::Secret32, rules: bool, interner: &mut Interner) -> Result<Judged> {
-    if rules && h.ephemeral.is_none() && a.ak.as_str() == osis_commit::retention::CREATED {
+/// this part alone (`examine`).
+fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, a: &osis_commit::AspectEntry, dedup: &osis_crypto::Secret32, interner: &mut Interner) -> Result<Judged> {
+    if h.ephemeral.is_none() && a.ak.as_str() == osis_commit::retention::CREATED {
         minted_record(h, id, p, &a.tid, interner)?;
     }
     let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
@@ -876,7 +872,7 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
     if late {
         return Err(Error::BadInput("carried write stamped after its commit"));
     }
-    if rules && let Judged::Whole(part) = &judged {
+    if let Judged::Whole(part) = &judged {
         validity::check_grants(h, id, std::slice::from_ref(part))?;
         crate::keys::check_part(h, part)?;
     }
@@ -1404,19 +1400,17 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
         Exam::Refused(_) => Err(ungranted(0)),
         Exam::Ready(parts) if parts.waiting.is_some() => Err(Error::Misuse("own commit not applicable: a part waits")),
         // a node never writes a part others would drop
-        Exam::Ready(Parts { bad: Some(e), .. }) if !tx.core.faults.skip_writer_rules => Err(e),
+        Exam::Ready(Parts { bad: Some(e), .. }) => Err(e),
         Exam::Ready(parts) => {
             // writer-side rules: a received commit is judged by perm instead
-            if !tx.core.faults.skip_writer_rules {
-                validity::check_content_rules(tx.core, &b.header, &parts.whole)?;
-            }
+            validity::check_content_rules(tx.core, &b.header, &parts.whole)?;
             apply_verified(tx, &b, parts, Origin::Local, received)?;
             // its own write carries it (`carriers`): a part of it waiting again stays
             if !tx.txn.is_memory() {
                 carriers::taken(tx, &id, Some(carriers::Carrier::Own));
             }
             // never emit a delta others would un-merge
-            if !tx.core.faults.skip_writer_rules && tx.core.ix.commits.get(&id).is_some_and(|m| m.valid().iter().any(|v| !v)) {
+            if tx.core.ix.commits.get(&id).is_some_and(|m| m.valid().iter().any(|v| !v)) {
                 return Err(b.header.aspects.first().map_or(Error::NotActing(b.header.author()), |a| Error::Permission { tid: a.tid, needs: osis_base::Role::Write }));
             }
             Ok(())

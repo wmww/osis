@@ -1865,7 +1865,7 @@ fn forge(w: &World, i: usize, t: Tid, k: &osis::DynamicAspectKey, v: Value, to: 
         let mut m = osis::internals::engine::Mutation::new();
         m.set(t, k, &v).unwrap();
         let c = e.commit_hostile(m).unwrap().expect("a commit");
-        (c, e.take_forged(&c).expect("its bytes"))
+        (c, e.take_forged(&c).expect("as sent").bytes)
     });
     for &j in to {
         take(w, j, &bytes, Vec::new(), c);

@@ -7,11 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// What tests planted (the module doc).
 #[derive(Clone, Default)]
 pub struct Faults {
-    /// Let local commits break the writer-side role rules (to test receivers).
-    pub skip_writer_rules: bool,
-    /// Each commit built past the writer's rules, as sent, by ID (`Engine::take_forged`): one
-    /// transaction may build more than the commit asked for (a writer's compaction after it).
-    pub forged: BTreeMap<CommitId, Vec<u8>>,
+    /// The commits signed past the writer's rules, as sent, by ID (`Engine::take_forged`).
+    pub forged: BTreeMap<CommitId, super::Package>,
     /// Applying this received commit faults every time, once it ran in
     /// full (`apply::ingest_blob`).
     pub apply_fault: Option<CommitId>,

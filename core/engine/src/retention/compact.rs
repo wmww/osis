@@ -517,7 +517,7 @@ impl Load {
 /// `replace::wake_covers`) or a role rising.
 fn owe_unwritable(tx: &mut Tx<'_>, k: &(Tid, Ak)) -> Result<bool> {
     use crate::engine::write::MayWrite;
-    let may = super::snapshot::may_snapshot(tx.core, &k.0, &k.1, k.1.ephemeral(), tx.core.faults.skip_writer_rules);
+    let may = super::snapshot::may_snapshot(tx.core, &k.0, &k.1);
     if may == MayWrite::Later {
         super::replace::await_cover(tx.core, &k.0, &k.1);
     }
@@ -549,17 +549,16 @@ pub(crate) fn table(by_aspect: &crate::engine::maps::JSetMap<(Tid, Ak), (Ts, Com
     osis_base::memo::Verdicts::new("trigger", STRATUM, by_aspect.feed(), by_aspect.removals())
 }
 
-/// The trigger verdict of aspect `k` (`Judged`; `None`: never compacted), `skip` the writer-rule
-/// test switch (`Faults::skip_writer_rules`). Reads no body: the role, the thing's state and the
-/// setting timeline.
-fn judge(st: &crate::engine::State, k: &(Tid, Ak), skip: bool) -> Option<Judged> {
+/// The trigger verdict of aspect `k` (`Judged`; `None`: never compacted). Reads no body: the role, the thing's state and
+/// the setting timeline.
+fn judge(st: &crate::engine::State, k: &(Tid, Ak)) -> Option<Judged> {
     let (tid, ak) = (&k.0, &k.1);
     if !compacted(ak) {
         return None;
     }
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("trigger: judged", 1);
-    let may = !st.ix.cover_waiting.contains(k) && super::snapshot::may_snapshot(st, tid, ak, ak.ephemeral(), skip) == crate::engine::write::MayWrite::Yes;
+    let may = !st.ix.cover_waiting.contains(k) && super::snapshot::may_snapshot(st, tid, ak) == crate::engine::write::MayWrite::Yes;
     let since = super::history::of(st, tid, ak).since().map_or(u64::MAX, |s| s.to_u64());
     Some(Judged { may, since })
 }
@@ -583,7 +582,6 @@ fn uncounted(tx: &Tx<'_>, c: &CommitId, k: &(Tid, Ak), ai: usize) -> bool {
 /// counted, an estimate made due), so an act a rollback undid the inputs of leaves extra work,
 /// never lost work, and the verdict judged again afterwards is acted on from what was found.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let skip = tx.core.faults.skip_writer_rules;
     // an aspect no longer held is no subject: what the trigger keeps of it goes
     let present = |tx: &mut Tx<'_>, k: &(Tid, Ak)| {
         let held = tx.core.ix.by_aspect.contains_key(k);
@@ -593,7 +591,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         }
         held
     };
-    let mut due = crate::engine::tables::judged(tx, |c| &mut c.tables.trigger, present, |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k, skip), |tx, k, v| tx.core.compaction.found.get(k) == v.as_ref());
+    let mut due = crate::engine::tables::judged(tx, |c| &mut c.tables.trigger, present, |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.compaction.found.get(k) == v.as_ref());
     if tx.txn.is_memory() {
         due.retain(|(k, _)| k.1.ephemeral());
     }

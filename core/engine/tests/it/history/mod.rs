@@ -696,6 +696,11 @@ struct Made {
     at: Time,
 }
 
+/// The header of `p`, its lists in it.
+fn header(p: &Package) -> std::sync::Arc<osis_commit::Header> {
+    osis_commit::CommitBlob::decode(&p.bytes).unwrap().header.into()
+}
+
 /// A written value: the commit and the aspect.
 #[derive(Clone)]
 struct Named {
@@ -871,9 +876,9 @@ struct Run {
     /// What each writer follows of what fell (`node::missing`).
     fell: Vec<node::Fell>,
     apart: BTreeSet<Who>,
-    /// The commits signed past the writer's rules, as sent: their writer's own copy may lack what it judges
-    /// invalid.
-    forged: BTreeMap<CommitId, Vec<u8>>,
+    /// The commits signed past the writer's rules and not spread yet, as sent, with who signed each: its own node may hold none
+    /// of it.
+    forged: BTreeMap<CommitId, (usize, Package)>,
 }
 
 impl Run {
@@ -975,8 +980,9 @@ impl Run {
                     e.write(m)?.map(|w| w.id)
                 };
                 let Some(commit) = made else { return Ok(false) };
-                self.forged.extend(e.take_forged(&commit).map(|b| (commit, b)));
-                let h = e.header(&commit).unwrap();
+                let forged = e.take_forged(&commit);
+                let h = e.header(&commit).unwrap_or_else(|| header(forged.as_ref().unwrap()));
+                self.forged.extend(forged.map(|p| (commit, (i, p))));
                 for (n, on) in names {
                     let a = &h.aspects[h.aspect_index(&on.0, on.1.as_str()).unwrap()];
                     let was = self.p.values.insert(n.clone(), Named { commit, on, expires: a.expires.map(Time), on_replace: a.purge_on_replace, purges: Vec::new() });
@@ -999,7 +1005,7 @@ impl Run {
                 m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), history_holds_targets: x.holds_targets, ..Default::default() })?;
                 if x.anyway {
                     let made = e.commit_hostile(m)?;
-                    self.forged.extend(made.and_then(|c| Some((c, e.take_forged(&c)?))));
+                    self.forged.extend(made.and_then(|c| Some((c, (i, e.take_forged(&c)?)))));
                     return Ok(made.is_some());
                 }
                 e.commit(m)?.is_some()
@@ -1085,7 +1091,7 @@ impl Run {
             What::Vouch(v, of) => {
                 let against = of.as_ref().map_or_else(|| self.p.revoke.expect("a revoke"), |v| self.p.values[v].commit);
                 let made = e.sign_words(&t, &[self.p.values[v].commit], &[against])?;
-                self.forged.extend(made.and_then(|c| Some((c, e.take_forged(&c)?))));
+                self.forged.extend(made.and_then(|c| Some((c, (i, e.take_forged(&c)?)))));
                 made.is_some()
             }
             What::Restart => {
@@ -1142,8 +1148,9 @@ impl Run {
     /// Writer `i` takes the commit it hand-built as if it had made it.
     fn send(&mut self, i: usize, bytes: Vec<u8>) -> Result<bool, Error> {
         let id = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
-        self.lp.peers[i].receive(&Package { id, bytes: bytes.clone(), blobs: Vec::new(), under: Default::default() })?;
-        self.forged.insert(id, bytes);
+        let pack = Package { id, bytes, blobs: Vec::new(), under: Default::default() };
+        self.lp.peers[i].receive(&pack)?;
+        self.forged.insert(id, (i, pack));
         Ok(true)
     }
 
@@ -1168,22 +1175,21 @@ impl Run {
         loop {
             for (i, who) in [A, B, C].into_iter().enumerate() {
                 let p = &mut self.lp.peers[i];
-                let mut new: Vec<_> = node::held(p).into_iter().filter(|c| self.seen.insert(*c)).map(|c| (p.engine.header(&c).unwrap().ts, c)).collect();
+                let forged: Vec<CommitId> = self.forged.iter().filter(|x| x.1.0 == i).map(|x| *x.0).collect();
+                let on = |p: &Peer, c: &CommitId| p.engine.header(c).unwrap_or_else(|| header(&self.forged[c].1));
+                let mut new: Vec<_> = node::held(p).into_iter().chain(forged).filter(|c| self.seen.insert(*c)).map(|c| (on(p, &c).ts, c)).collect();
                 new.sort();
                 for r in p.engine.actor_records().into_iter().filter(|r| self.seen_records.insert(*r)) {
                     self.records[i].extend(p.engine.record(&r).unwrap());
                 }
                 for (_, c) in new {
-                    let h = p.engine.header(&c).unwrap();
+                    let h = on(p, &c);
                     // what a node writes to itself alone reaches no one
                     if h.aspects.iter().all(|a| a.tid == p.engine.root() && !ct::is_role_aspect(a.ak.as_str())) {
                         continue;
                     }
                     self.given[i].insert(self.p.made.len());
-                    let mut pack = node::package(p, &c).unwrap();
-                    if let Some(sent) = self.forged.get(&c) {
-                        pack.bytes.clone_from(sent);
-                    }
+                    let pack = self.forged.get(&c).map(|x| x.1.clone()).unwrap_or_else(|| node::package(p, &c).unwrap());
                     self.p.made.push(Made { pack, records: std::mem::take(&mut self.records[i]), by: who, at: p.engine.wall() });
                 }
             }

@@ -9,7 +9,7 @@
 
 pub(crate) mod touch;
 
-use crate::engine::write::{Asked, CommitPlan, Resolved, build_and_apply, settle};
+use crate::engine::write::{Asked, CommitPlan, Resolved, Then, settle};
 use crate::engine::{Core, Engine, Mutation, Owned, Tx};
 use crate::ephemeral::Written;
 use crate::error::{Error, Result};
@@ -296,7 +296,7 @@ pub(crate) fn copy_expiry(copies: &Copies) -> Result<Option<u64>> {
 /// ephemeral commit's undo is a memory commit), signed by `by` at `level`. `confined`: every write it makes is held to what
 /// this client of the node may do (`Engine::revert_as`).
 /// `Misuse("nothing to undo")` when it writes nothing (`undo_writes`).
-pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, (by, level): (osis_crypto::ActingSecrets, Role), ts: Option<Ts>, confined: Option<ActorId>) -> Result<CommitId> {
+pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, (by, level): (osis_crypto::ActingSecrets, Role), ts: Option<Ts>, confined: Option<ActorId>, then: &mut Then<'_>) -> Result<CommitId> {
     let ts = ts.unwrap_or_else(|| tx.core.next_ts());
     let Some((deltas, form)) = undo_writes(tx, target, by.by().actor, ts)? else { return Err(Error::Misuse("nothing to undo")) };
     // roles: its own commit applies only if valid here, as at every receiver (`apply_local`)
@@ -304,7 +304,7 @@ pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, (by, level): (osis_cryp
         crate::engine::acting::check_undo(tx, client, &deltas)?;
     }
     let plan = CommitPlan { kind: Kind::Content, ts, form, creates: Default::default(), purge: Vec::new(), undoes: Some(target), list: None, by, level, role: None, own_cover: false };
-    build_and_apply(tx, plan, deltas)
+    then(tx, plan, deltas)
 }
 
 /// The writes of `target`'s undo by actor `by`, stamped `ts`, with the form they are in; `None` when it writes
@@ -468,8 +468,7 @@ fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], by: ActorId, ts: Ts, form: Form) 
         };
         if let Some((f, r, e)) = out {
             next = r.hi;
-            // tests: a writer predating the undo expiry rule (spec/history.md §14)
-            let expires = if tx.core.faults.skip_writer_rules { None } else { copy_expiry(&e)? };
+            let expires = copy_expiry(&e)?;
             let (core, memory, own) = (&*tx.core, tx.txn.is_memory(), Default::default());
             let as_key = settle(core, &own, memory, Kind::Content, ts, &a.tid, &a.ak, schema.as_deref(), false, Asked { expires: expires.map(Some), ..Asked::default() })?;
             let settled = settle(core, &own, memory, Kind::Content, ts, &a.tid, &a.ak, None, false, Asked { purge_by: Some(as_key.purge_by), expires: expires.map(Some), ..Asked::default() })?;

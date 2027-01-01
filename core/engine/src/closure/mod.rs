@@ -622,12 +622,11 @@ fn strong_in_closure(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
 }
 
 /// The things this transaction's own commits made or wrote are in the node closure at its end, or it
-/// is refused (spec/sync-set.md §2 Writing, Minting a thing). A hostile writer (`skip_writer_rules`)
-/// checks nothing: a writer's rule.
+/// is refused (spec/sync-set.md §2 Writing, Minting a thing).
 pub(crate) fn check_written(tx: &mut Tx<'_>) -> Result<()> {
     let written = std::mem::take(&mut tx.core.work.wrote_on);
     let outside = |t: &&Tid| tx.core.created(t).is_some() && !tx.core.ix.closure.holds(t);
-    match written.iter().find(outside).filter(|_| !tx.core.faults.skip_writer_rules) {
+    match written.iter().find(outside) {
         Some(t) => Err(crate::error::Error::NotHeld(*t)),
         None => Ok(()),
     }

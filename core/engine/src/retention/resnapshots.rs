@@ -123,9 +123,8 @@ pub(crate) fn table(owed: &crate::engine::maps::JMap<(Tid, Ak), Arc<Owed>>) -> T
     Verdicts::new("re-snapshots", STRATUM, owed.feed(), owed.removals())
 }
 
-/// Whether the re-snapshot owed on `k` is due (the module doc). `skip`: tests let local commits
-/// break the writer-side role rules.
-fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> bool {
+/// Whether the re-snapshot owed on `k` is due (the module doc).
+fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> bool {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("re-snapshots: judged", 1);
     let st = j.st();
@@ -133,7 +132,7 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> bool {
     if o.after.is_some_and(|p| !st.thing_passed_after(&k.0, p)) {
         return false;
     }
-    super::snapshot::may_snapshot(st, &k.0, &k.1, k.1.ephemeral(), skip) != MayWrite::Later
+    super::snapshot::may_snapshot(st, &k.0, &k.1) != MayWrite::Later
 }
 
 /// Writes or drops every owed re-snapshot that is due (`judge`), each write in a step of its
@@ -141,8 +140,7 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> bool {
 /// the next transaction's end. Partway through an input, none (`engine::own`).
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     super::bounds::settle_changed(tx)?;
-    let skip = tx.core.faults.skip_writer_rules;
-    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.resnapshots, |tx, k| tx.core.ix.resnapshots_owed.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |_, _, due| !*due);
+    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.resnapshots, |tx, k| tx.core.ix.resnapshots_owed.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), |_, _, due| !*due);
     // partway through an input each waits for its end, left due (`engine::own`)
     if !tx.core.writes_own(!due.is_empty()) {
         return Ok(());
@@ -163,7 +161,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
     let Some(owed) = tx.core.ix.resnapshots_owed.get(&(*tid, ak.clone())).cloned() else { return Ok(None) };
     let memory = ak.ephemeral();
-    let may = super::snapshot::may_snapshot(tx.core, tid, ak, memory, tx.core.faults.skip_writer_rules);
+    let may = super::snapshot::may_snapshot(tx.core, tid, ak);
     if may == MayWrite::Later {
         return Ok(None);
     }

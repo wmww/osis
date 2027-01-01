@@ -6,6 +6,40 @@ use crate::error::{Error, Result};
 use osis_base::{ActorId, Ak, BlobId, CommitId, Link, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The blobs of `h`'s linked lists, as far as `get` gives them.
+fn list_blobs(h: &osis_commit::Header, get: &mut dyn FnMut(&BlobId) -> Option<Vec<u8>>) -> BTreeMap<BlobId, Vec<u8>> {
+    struct Seen<'g>(&'g mut dyn FnMut(&BlobId) -> Option<Vec<u8>>, BTreeMap<BlobId, Vec<u8>>);
+    impl osis_commit::BlobSource for Seen<'_> {
+        fn get(&mut self, link: &Link) -> std::result::Result<Vec<u8>, osis_commit::Error> {
+            let blob = (self.0)(&link.blob).ok_or(osis_commit::Error::Missing)?;
+            let r = osis_blob::open(&blob, &osis_crypto::Secret32::from_bytes(link.key)).map(|x| x.1).map_err(|_| osis_commit::Error::Corrupt);
+            self.1.insert(link.blob, blob);
+            r
+        }
+    }
+    let mut seen = Seen(get, BTreeMap::new());
+    for l in osis_commit::ListField::ALL.iter().filter_map(|f| h.links.get(*f)) {
+        let _ = osis_commit::read_list(l, &h.list_secret(), &mut seen, osis_commit::MAX_LIST_BYTES);
+    }
+    seen.1
+}
+
+/// Commit `c`, signed in `tx` and not applied, as it travels.
+fn packed(tx: &mut super::Tx<'_>, c: &osis_commit::CommitBlob) -> Result<Package> {
+    let mut trees = super::large::Trees::default();
+    for p in &c.parts {
+        if let Some(d) = c.header.aspects.get(p.ai).and_then(|a| tx.core.dedup(&a.tid)) {
+            super::large::tree_blobs(tx, &d, &super::large::delta_roots(&p.delta), &mut trees)?;
+        }
+    }
+    let mut blobs = list_blobs(&c.header, &mut |b| tx.blobs.get(b).ok().flatten().map(|x| x.to_vec()));
+    for b in trees.blobs {
+        blobs.extend(tx.blobs.get(&b)?.map(|x| (b, x.to_vec())));
+    }
+    let under = tx.core.ix.opened_under.get(&c.id()).cloned().unwrap_or_default();
+    Ok(Package { id: c.id(), bytes: c.encode(), blobs: blobs.into_iter().collect(), under })
+}
+
 /// What a node holds of a thing's secrets (`Engine::secrets_held`).
 #[doc(hidden)]
 #[derive(Default)]
@@ -73,20 +107,8 @@ impl Engine {
     /// The blobs of a held commit's linked header lists that this node holds.
     #[doc(hidden)]
     pub fn header_list_blobs(&mut self, id: &CommitId) -> Result<BTreeSet<BlobId>> {
-        struct Seen<'e>(&'e mut Engine, BTreeSet<BlobId>);
-        impl osis_commit::BlobSource for Seen<'_> {
-            fn get(&mut self, link: &Link) -> std::result::Result<Vec<u8>, osis_commit::Error> {
-                let blob = self.0.blob(&link.blob).ok().flatten().ok_or(osis_commit::Error::Missing)?;
-                self.1.insert(link.blob);
-                osis_blob::open(&blob, &osis_crypto::Secret32::from_bytes(link.key)).map(|x| x.1).map_err(|_| osis_commit::Error::Corrupt)
-            }
-        }
         let Some(h) = self.header(id) else { return Ok(BTreeSet::new()) };
-        let mut seen = Seen(self, BTreeSet::new());
-        for l in osis_commit::ListField::ALL.iter().filter_map(|f| h.links.get(*f)) {
-            let _ = osis_commit::read_list(l, &h.list_secret(), &mut seen, osis_commit::MAX_LIST_BYTES);
-        }
-        Ok(seen.1)
+        Ok(list_blobs(&h, &mut |b| self.blob(b).ok().flatten()).into_keys().collect())
     }
 
     /// Tests only: the key unit of `f` as one that holds nothing of it is shown it (`take_shown`).
@@ -149,23 +171,39 @@ impl Engine {
         })
     }
 
-    /// Commits `m` past the writer's rules, as a hostile node would: its role check, commit
-    /// shape rules and refusal to emit a delta it judges invalid. A receiver's judgment of what
-    /// no writer makes can be tested so.
+    /// Signs `m` as a hostile node would, past the writer's rules, and takes it as from a peer: its role check, and the
+    /// refusal to emit a delta it judges invalid. A receiver's judgment of what no writer makes can be tested so. In commit
+    /// form, as what is signed is made and undone, its session's counters with it.
     #[doc(hidden)]
     pub fn commit_hostile(&mut self, mut m: crate::Mutation) -> Result<Option<CommitId>> {
         m.unchecked();
-        self.core.faults.forged.clear();
-        let was = std::mem::replace(&mut self.core.faults.skip_writer_rules, true);
-        let r = self.commit(m);
-        self.core.faults.skip_writer_rules = was;
-        r
+        m.commit_form();
+        let memory = !m.aspects.is_empty() && m.aspects.keys().all(|k| k.1.ephemeral());
+        let mut made = Vec::new();
+        let id = self.undone(|tx| {
+            tx.in_class(memory, |tx| {
+                super::write::commit_as(tx, m, &mut |tx, plan, deltas| {
+                    let c = super::write::build(tx, plan, deltas)?.commit;
+                    crate::per_unit::opened::note_own(tx, &c);
+                    made.push(packed(tx, &c)?);
+                    Ok(c.id())
+                })
+            })
+        })?;
+        for p in &made {
+            match self.take_package(p) {
+                Err(e) if e.is_store() => return Err(e),
+                // one its own node refuses, as any may
+                _ => {}
+            }
+        }
+        self.core.faults.forged = made.into_iter().map(|p| (p.id, p)).collect();
+        Ok(id)
     }
 
-    /// Commit `id` as sent, built while `skip_writer_rules` was set (tests: what
-    /// this node's own copy may have dropped of it); since the last `commit_hostile` began.
+    /// Commit `id` as sent, whatever its own node made of it: of those the last `commit_hostile` signed.
     #[doc(hidden)]
-    pub fn take_forged(&mut self, id: &CommitId) -> Option<Vec<u8>> {
+    pub fn take_forged(&mut self, id: &CommitId) -> Option<Package> {
         self.core.faults.forged.remove(id)
     }
 
