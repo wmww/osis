@@ -96,7 +96,7 @@ impl Tree {
             return Ok(());
         }
         let blocks: Vec<_> = value.blocks.iter().chain(value.foot.iter()).cloned().collect();
-        let new: Vec<(NodePath, ViewSpec)> = child_specs(&blocks).into_iter().map(|(key, child, _)| (child_path(path, &key), child)).collect();
+        let new: Vec<(NodePath, ViewSpec)> = child_specs(&blocks).into_iter().map(|(key, child)| (child_path(path, &key), child)).collect();
         let mine: std::collections::HashSet<&NodePath> = new.iter().map(|(p, _)| p).collect();
         for c in children.iter().filter(|c| !mine.contains(c)) {
             self.remove(window, surface, c);

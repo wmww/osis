@@ -10,7 +10,7 @@ pub const HOUR: i64 = 60 * MINUTE;
 pub const DAY: i64 = 24 * HOUR;
 
 /// A wall time as `localtime` ms (the civil time read as if it were UTC).
-fn ms_of(dt: DateTime) -> i64 {
+pub fn ms_of(dt: DateTime) -> i64 {
     dt.to_zoned(TimeZone::UTC).map(|z| z.timestamp().as_millisecond()).unwrap_or(0)
 }
 

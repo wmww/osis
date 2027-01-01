@@ -319,7 +319,7 @@ fn a_draft_is_a_session_on_a_map_entry() {
     let (one, two) = (editor("a", win, "osis_app:draft.0", Some("n#text")), editor("b", win, "osis_app:draft.0", Some("n#text")));
     assert_eq!(w.sessions.show(&d, &one).unwrap(), "");
     assert_eq!(w.sessions.show(&d, &two).unwrap(), "");
-    w.sessions.typed(&one, "half").unwrap();
+    w.sessions.typed(&one, "half");
     w.sessions.commit(win).unwrap();
     assert_eq!(cx.state(DRAFT, "n#text").unwrap().as_deref(), Some("half"));
     assert_eq!(shows(&d, &w, &two), "half", "the other open editor shows it");
@@ -337,10 +337,10 @@ fn two_editors_on_one_field() {
     let (one, two) = (editor("a", t, "body.0", None), editor("b", t, "body.0", None));
     w.sessions.show(&d, &one).unwrap();
     w.sessions.show(&d, &two).unwrap();
-    w.sessions.typed(&one, "first").unwrap();
+    w.sessions.typed(&one, "first");
     w.sessions.commit(t).unwrap();
     assert_eq!(shows(&d, &w, &two), "first");
-    w.sessions.typed(&two, "first second").unwrap();
+    w.sessions.typed(&two, "first second");
     w.sessions.commit(t).unwrap();
     assert_eq!(shows(&d, &w, &one), "first second");
     assert_eq!(d.db.at(t, BODY).get().unwrap().as_deref(), Some("first second"));
@@ -357,15 +357,15 @@ fn typing_before_a_merge_shows_keeps_both() {
     let (one, two) = (editor("a", t, "body.0", None), editor("b", t, "body.0", None));
     w.sessions.show(&d, &one).unwrap();
     w.sessions.show(&d, &two).unwrap();
-    w.sessions.typed(&one, "hello world").unwrap();
+    w.sessions.typed(&one, "hello world");
     w.sessions.commit(t).unwrap();
     assert_eq!(shows(&d, &w, &two), "hello world");
     // two's write merges into one's session; one's widget still shows "hello world"
-    w.sessions.typed(&two, "HELLO world").unwrap();
+    w.sessions.typed(&two, "HELLO world");
     w.sessions.commit(t).unwrap();
     osis(&d).settle().unwrap();
     // one types at the end, over the text it shows
-    w.sessions.typed(&one, "hello world!").unwrap();
+    w.sessions.typed(&one, "hello world!");
     let (text, shown, edits) = w.sessions.merged(&one).unwrap();
     assert_eq!((text.as_str(), shown.as_str()), ("HELLO world!", "hello world!"));
     let edits = shown_edits(&shown, edits, &text);
@@ -395,13 +395,13 @@ fn send_clears_the_draft_in_open_editors() {
     for k in &keys {
         assert_eq!(w.sessions.show(&d, k).unwrap(), "");
     }
-    w.sessions.typed(&keys[1], "first post").unwrap();
+    w.sessions.typed(&keys[1], "first post");
     comp.send.run(&Act::new(&d, &w), &Input::Press).unwrap();
     assert_eq!(osis_app::facets::log::recent(&d.db, c, 20).unwrap().iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["first post"]);
     for k in &keys {
         assert_eq!(shows(&d, &w, k), "", "an open editor is empty after send");
     }
-    w.sessions.typed(&keys[1], "next").unwrap();
+    w.sessions.typed(&keys[1], "next");
     w.sessions.commit(keys[1].1).unwrap();
     assert_eq!(cx.state(DRAFT, keys[1].3.as_deref().unwrap()).unwrap().as_deref(), Some("next"));
 }
@@ -477,9 +477,9 @@ fn undo_shows_in_an_open_editor() {
     assert!(undo_chip(&d, &w, t).press.is_none(), "nothing to undo on a new thing");
     let k = editor("e", t, "name.0", None);
     w.sessions.show(&d, &k).unwrap();
-    w.sessions.typed(&k, "first").unwrap();
+    w.sessions.typed(&k, "first");
     w.sessions.commit(t).unwrap();
-    w.sessions.typed(&k, "second").unwrap();
+    w.sessions.typed(&k, "second");
     press_undo(&d, &w, t);
     assert_eq!(shows(&d, &w, &k), "first");
     assert_eq!(d.name(t).unwrap(), "first");
@@ -494,7 +494,7 @@ fn pending_typing_makes_undo_pressable() {
     let w = WindowState::default();
     let k = editor("e", t, "name.0", None);
     w.sessions.show(&d, &k).unwrap();
-    w.sessions.typed(&k, "first").unwrap();
+    w.sessions.typed(&k, "first");
     assert!(w.sessions.pending(&d, t).unwrap());
     press_undo(&d, &w, t);
     assert_eq!(shows(&d, &w, &k), "");
@@ -516,9 +516,9 @@ fn a_second_rename_undoes_back_to_the_first_after_reopen() {
     {
         let w = WindowState::default();
         w.sessions.show(&d, &k).unwrap();
-        w.sessions.typed(&k, "first").unwrap();
+        w.sessions.typed(&k, "first");
         w.sessions.commit(t).unwrap();
-        w.sessions.typed(&k, "second").unwrap();
+        w.sessions.typed(&k, "second");
     }
     assert_eq!(d.name(t).unwrap(), "second", "a closed editor commits");
     let db = osis(&d).clone();

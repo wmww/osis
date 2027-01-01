@@ -56,7 +56,7 @@ fn splices(old: &str, new: &str) -> Vec<Splice> {
 /// `old -> new` as one splice of `old` in chars, common prefix and suffix kept: the chars it
 /// removes and the text it inserts there. A splice inside a run of equal chars (`aa -> aaa`) can
 /// sit anywhere in it: `left` takes the leftmost place, else the rightmost.
-fn one_splice<'a>(o: &[char], n: &'a [char], left: bool) -> (Range<usize>, &'a [char]) {
+pub(crate) fn one_splice<'a>(o: &[char], n: &'a [char], left: bool) -> (Range<usize>, &'a [char]) {
     let common = |a: &mut dyn Iterator<Item = (&char, &char)>| a.take_while(|(a, b)| a == b).count();
     let min = o.len().min(n.len());
     let (pre, suf) = if left {

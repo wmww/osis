@@ -285,7 +285,7 @@ impl Builder<'_> {
     }
 
     /// A child filling a page: what is above it as the page's head, the child and what is below
-    /// it in a panel. The child's foot is the page's (`foot_panel`), once it has shown one.
+    /// it in a panel. The child's foot is the page's (`set_foot`), once it has shown one.
     fn filled(&mut self, key: &str, plain: bool, above: &[Block], below: &[Block]) -> NewWidget<dyn Widget> {
         let look = self.look.clone();
         let sp = |x: f64| look.sp(x);

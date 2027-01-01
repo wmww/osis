@@ -30,7 +30,7 @@ Used exactly, in code and notes.
 - **Content view**: presents one thing's content (note, event, person, stream, collection). It knows nothing of how it was reached.
 - **Opener**: the view any opened thing gets. It picks the content view accounting for the most of what the thing carries (ties by registry order), shows tabs if several fit, and holds what belongs to the thing (bar, context menu, Add, places, who can see it, undo). The viewer's own choice is remembered on home, so it works on things they cannot write.
 - **Raw view**: shows and edits every aspect from its schema type. Reached from the context menu, or used where nothing else fits; never a tab.
-- **Collection view**: the content view of many things. A **tile** is the small view of a thing, from its summary; an **element spec** says what a collection uses for each element, by default a tile.
+- **Collection view**: the content view of many things. A **tile** is the small view of a thing, from its summary; an **element spec** says what a collection uses for each element, by default a tile. One level deep: an embedded collection shows tiles, as what embeds what is data and may go in a circle.
 - **Entry**: one item a view shows. A thing is one by default. A facet may expand it into several that are not things (the occurrences of a repeating event, a chat's messages).
 - **Block**: the closed, toolkit-free vocabulary a view outputs.
 
@@ -51,6 +51,10 @@ Used exactly, in code and notes.
 A new family of aspects is one facet file and a registry line. It then shows on tiles, in search, in every arrangement and in the raw view. A designed interface for it is one more content view.
 
 **Reading and writing are split by type.** A render gets `Cx`, whose database handle can only read: a write or a clock read does not compile there. An action gets `Act`, whose reads listen to nothing. The graph and memos: notes/fast.md, Kit.
+
+**What fails says so in its place** (`Block::Unshown`): a part of a view, a view, a tile's second line. A thing that waits for a side to be chosen or is too large to read is listed with the others, and its page keeps its bar. So nothing else on the screen goes with it, and no list fails for one of its things.
+
+**Typing outlives the widget it is in.** A change elsewhere may make a field anew. The shell gives the new one the focus and the caret, and a form field its text, by what the field writes (`render::Typing`). A form field that leaves the screen saves what was typed, as leaving it does.
 
 `Block` and the arrangements are closed: a new one states its general concept first. Facets, actions and per-section state are open, with no central enum.
 

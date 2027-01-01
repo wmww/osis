@@ -1,10 +1,9 @@
 //! The account's own state (notes/app.md Layers), toolkit-free: its home, favorites, the look, the
 //! open thing, and the universe of things.
 //!
-//! Home is the user's account (osis-account, schema/realm.osis): favorites, the collections and
-//! the look are on it, so they reach every node of the account. Every thing the app makes is
-//! minted with home as admin (its mint admin, whose keys it takes) and held by home's `holds.0`;
-//! a tag holds what it tags in its own `holds.0`.
+//! Home is the account's (osis-account, notes/accounts.md): favorites, the collections and the look are on it, so they reach
+//! every node of the account. Every thing the app makes is minted with the account's actor and held by home's `holds.0`; a tag
+//! holds what it tags in its own `holds.0`.
 
 use std::any::Any;
 use std::fmt::Debug;
@@ -62,9 +61,6 @@ pub struct Reader {
     pub registry: Arc<Registry>,
 }
 
-/// What another thread may hold of a `Data` (`Data::parts`).
-pub struct Parts(Osis, Undo, Arc<Registry>);
-
 /// What the view system does with a store: reads (`Reader`, through `Deref`) and writes.
 ///
 /// Invariant: an app's writes go through `write`, so that Undo knows each: it is given no `Osis`, by which one could be made
@@ -83,17 +79,7 @@ impl Deref for Data {
 
 impl Data {
     pub fn new(db: Osis, registry: Registry) -> Data {
-        Data::from_parts(Parts(db, Undo::default(), Arc::new(registry)))
-    }
-
-    /// What another thread may hold (`Data` carries the UI thread's graph handles).
-    pub fn parts(&self) -> Parts {
-        Parts(self.osis.clone(), self.undo.clone(), self.registry.clone())
-    }
-
-    /// `Data` again, on another thread.
-    pub fn from_parts(Parts(osis, undo, registry): Parts) -> Data {
-        Data { reader: Reader { db: Reads::clone(&osis), scope: None, osis, registry, undo } }
+        Data { reader: Reader { db: Reads::clone(&db), scope: None, osis: db, registry: Arc::new(registry), undo: Undo::default() } }
     }
 }
 
@@ -752,15 +738,11 @@ pub fn ago(ms: u64) -> String {
 /// Minor: at 0 every join fails, at infinity one that nobody answers waits for good.
 const JOIN_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
-impl Data {
-    /// Redeems an `osis://` link: the target, once here, so it shows in `things`. Blocks until the
-    /// link is confirmed or `JOIN_WAIT` passes, which says so: nothing is left half done. A
-    /// target the joiner already has a role on that is no less than the link's opens at once (`Osis::redeem`).
-    pub fn redeem(&self, link: &str) -> Result<Tid> {
-        let l: osis::Link = link.trim().parse().map_err(|e| osis::Error::Invalid(format!("not a link: {e}")))?;
-        // home holds it, which brings it to the account's other nodes
-        let home = self.home()?;
-        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().map_err(|e| osis::Error::Network(e.to_string()))?;
-        rt.block_on(async { tokio::time::timeout(JOIN_WAIT, self.osis.redeem(&l, home)).await }).unwrap_or_else(|_| Err(osis::Error::Network("could not confirm this link yet; trying again is safe".into())))
-    }
+/// Redeems an `osis://` link, held by `home`, which brings it to the account's other nodes: the target, once here, so it shows
+/// in `Reader::things`. Blocks until the link is confirmed or `JOIN_WAIT` passes, which says so: nothing is left half done. A
+/// target the joiner already has a role on that is no less than the link's opens at once (`Osis::redeem`).
+pub fn redeem(db: &Osis, home: Tid, link: &str) -> Result<Tid> {
+    let l: osis::Link = link.trim().parse().map_err(|e| osis::Error::Invalid(format!("not a link: {e}")))?;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().map_err(|e| osis::Error::Network(e.to_string()))?;
+    rt.block_on(async { tokio::time::timeout(JOIN_WAIT, db.redeem(&l, home)).await }).unwrap_or_else(|_| Err(osis::Error::Network("could not confirm this link yet; trying again is safe".into())))
 }

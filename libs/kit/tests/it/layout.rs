@@ -81,7 +81,7 @@ impl Screen {
     }
 
     fn with_platform(d: Data, width: u32, height: u32, platform: Box<dyn Platform>) -> Screen {
-        let ui = Started::from(Ui::new(d.clone(), Waker::new(|| {})).unwrap());
+        let ui = Started::from(Ui::new(d.clone(), Waker::new(|| {})));
         let (rr, signals) = crate::render_root(tree(ui.look()), (width, height), 1.0);
         let mut s = Screen { ui, rr, d, signals };
         s.ui.start(&mut s.rr, platform, 1.0, false);

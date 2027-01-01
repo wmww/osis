@@ -3,7 +3,7 @@
 //! its members act, and a home, a thing minted with the actor that holds what is made in it. A person's account
 //! (`Account`, notes/accounts.md)
 //! is a realm whose members are the person's nodes, at admin (pair, revoke) or write. "Me", for a person, is its actor
-//! (`Account::actor`); a node itself is the node's actor (`Osis::node_actor`).
+//! (`Account::actor`); a node itself is the node's actor (`Reads::actor` of its handle).
 //!
 //! An account has a profile (what its contacts read about the person;
 //! not public unless the app grants the public read on it). Contacts are made by links
@@ -218,8 +218,8 @@ fn acted_for(db: &Reads) -> Result<Option<Tid>> {
 
 /// The key of an aspect of osis's own that only this clears.
 fn core_key(ak: &str) -> Result<osis::Aspect<osis::Value>> {
-    let key = osis::Ak::new(ak).ok().zip(osis::Schema::parse("", "revision 1;").ok()).and_then(|(ak, s)| s.key(&ak));
-    match key {
+    // (any schema has osis's own aspects, and their types: an entry is removed from a map alone)
+    match osis::Schema::parse("", "revision 1;")?.key(&osis::Ak::new(ak)?) {
         Some(osis::AnyKey::Aspect(k)) => Ok(k),
         _ => Err(Error::Invalid(format!("{ak} is no aspect of osis's own with a value"))),
     }
@@ -228,7 +228,7 @@ fn core_key(ak: &str) -> Result<osis::Aspect<osis::Value>> {
 impl Account {
     /// Makes an account on `db`, a node acting for none yet, with its profile: the node becomes
     /// its first admin node, keeping its dial entry on both. `Invalid` on a node that acts for an
-    /// account already; `Unsupported` on a client with an actor of its own. One cut short is finished by calling again.
+    /// account already, `Permission` on a client. One cut short is finished by calling again.
     pub fn make(db: &Osis) -> Result<Account> {
         if let Some(a) = Account::of(db)? {
             return Err(Error::Invalid(format!("this node acts for {} already", a.actor())));
@@ -508,8 +508,7 @@ impl Offering {
     /// Accepts the new node's request to this offer: once the new node's join of the offer's
     /// link is here (it joins on `Joining::finish`), makes it an admin node of the account and
     /// returns the node's actor. Until then the account is not written: an offer whose node never
-    /// comes adds no node. The offer is used up. `Invalid` for a request to another offer;
-    /// `Unsupported` on a client with an actor of its own.
+    /// comes adds no node. The offer is used up. `Invalid` for a request to another offer.
     pub async fn accept(self, req: &PairRequest) -> Result<ActorId> {
         let db = &self.db;
         let items = unpack(&req.0, REQUEST)?;

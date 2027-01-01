@@ -52,7 +52,7 @@ impl Start {
         let later = || -> Result<Ui, String> {
             let data = (self.data)(db.clone())?;
             data.home().map_err(|e| e.to_string())?;
-            Ui::new(data, self.waker.clone()).map_err(|e| e.to_string())
+            Ok(Ui::new(data, self.waker.clone()))
         };
         // the store is fine: closed, so trying again (a restart) finds it free
         later().map_err(|error| {

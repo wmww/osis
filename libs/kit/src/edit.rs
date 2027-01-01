@@ -1,15 +1,7 @@
 //! Carets across merges: `shown_edits` gives the edits a merge makes to what a widget shows,
 //! `map_byte` moves a caret or selection end through them.
 
-use crate::text_session::Splice;
-
-/// `o -> n` as one splice: (start, chars removed, chars inserted), common prefix and suffix
-/// kept.
-fn diff(o: &[char], n: &[char]) -> (usize, usize, Vec<char>) {
-    let pre = o.iter().zip(n).take_while(|(a, b)| a == b).count();
-    let suf = o.iter().rev().zip(n.iter().rev()).take(o.len().min(n.len()) - pre).take_while(|(a, b)| a == b).count();
-    (pre, o.len() - suf - pre, n.get(pre..n.len() - suf).unwrap_or_default().to_vec())
-}
+use crate::text_session::{Splice, one_splice};
 
 /// The edits from `shown` (the widget's text) to `text` (the session's), to map the caret
 /// through: the edits the session reported since `shown` when they lead there, else one splice
@@ -25,8 +17,9 @@ pub fn shown_edits(shown: &str, reported: Vec<Splice>, text: &str) -> Vec<Splice
     if t.iter().copied().eq(text.chars()) {
         return reported;
     }
-    let (at, del, ins) = diff(&shown.chars().collect::<Vec<_>>(), &text.chars().collect::<Vec<_>>());
-    vec![Splice { at, del, text: ins.into_iter().collect() }]
+    let (o, n): (Vec<char>, Vec<char>) = (shown.chars().collect(), text.chars().collect());
+    let (del, ins) = one_splice(&o, &n, false);
+    vec![Splice { at: del.start, del: del.len(), text: ins.iter().collect() }]
 }
 
 /// Byte index `b` of `shown` mapped through `edits` to a byte index of `text` (what they lead

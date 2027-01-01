@@ -9,11 +9,6 @@ use jiff::Timestamp;
 
 pub use osis_kit::time::*;
 
-/// A wall time as `localtime` ms (the civil time read as if it were UTC).
-fn ms_of(dt: DateTime) -> i64 {
-    dt.to_zoned(TimeZone::UTC).map(|z| z.timestamp().as_millisecond()).unwrap_or(0)
-}
-
 /// The civil time of `localtime` ms.
 fn civil(ms: i64) -> Option<DateTime> {
     Timestamp::from_millisecond(ms).ok().map(|t| t.to_zoned(TimeZone::UTC).datetime())

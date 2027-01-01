@@ -39,7 +39,7 @@ aspect ui:mode.0: enum {
 
 // ---- Windows: per node, where you are ----
 // A window is a thing per node. It is an ordinary thing: its raw view works, and another node
-// can show it given only its tid. Windows are minted with home as admin and held by its `ui:windows.0`, so
+// can show it given only its tid. Windows are minted with the person as admin and held by home's `ui:windows.0`, so
 // they sync with the account but are never among what home holds in `holds.0` (the universe).
 
 /// On home: each node's window (node tid to window thing), held by the strong. A node adds its

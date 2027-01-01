@@ -1,8 +1,8 @@
 //! The shell (Masonry over kit): the window, the rail, the bar, one screen: the open thing's page
 //! (home is the page of the app's home thing; `opened()` being `None` shows it). What is shown comes from
 //! osis through a `Tree` of view nodes: what reads otherwise marks its node and wakes the UI
-//! thread, and only marked nodes run. A slot per facet section is rebuilt only when
-//! its model changes, so editors keep their caret.
+//! thread, and only marked nodes run. A view's slot is rebuilt only when
+//! its model changes, and typing goes on in the field as it is made anew (`Typing`).
 
 mod blocks;
 mod start;
@@ -334,7 +334,7 @@ pub struct Ui {
 }
 
 impl Ui {
-    pub fn new(data: Data, waker: Waker) -> osis::Result<Ui> {
+    pub fn new(data: Data, waker: Waker) -> Ui {
         let (tx, rx) = channel();
         let (theme, mode) = data.look().unwrap_or((None, Mode::Auto));
         let theme = Theme::named(theme.as_deref());
@@ -372,7 +372,7 @@ impl Ui {
             });
             w.wake();
         }));
-        Ok(Ui {
+        Ui {
             data,
             tx,
             rx,
@@ -394,7 +394,7 @@ impl Ui {
             diag: None,
             redeeming: false,
             pages: HashMap::new(),
-        })
+        }
     }
 
     /// The first look, for the initial root widget.
@@ -499,7 +499,7 @@ impl Ui {
                 let mut a = w.downcast::<TextArea<true>>();
                 let text = a.widget.text().to_string();
                 // (what came in meanwhile may have moved it)
-                let at = |b: usize| text.floor_char_boundary(b.min(text.len()));
+                let at = |b: usize| (0..=b.min(text.len())).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
                 TextArea::select_byte_range(&mut a, at(t.selection.0), at(t.selection.1));
             });
         }
@@ -829,9 +829,9 @@ impl Ui {
         }
         self.redeeming = true;
         self.status(rr, "joining…".into());
-        let (parts, tx, waker) = (self.data.parts(), self.tx.clone(), self.waker.clone());
+        let (db, home, tx, waker) = (self.data.osis().clone(), self.data.home(), self.tx.clone(), self.waker.clone());
         std::thread::spawn(move || {
-            let r = Data::from_parts(parts).redeem(&link).map_err(|e| e.to_string());
+            let r = home.and_then(|home| crate::store::redeem(&db, home, &link)).map_err(|e| e.to_string());
             let _ = tx.send(Msg::Redeemed(r));
             waker.wake();
         });
@@ -864,10 +864,7 @@ impl Ui {
         }
         if let Some(key) = self.acts.get(id).and_then(|h| h.editor.clone()) {
             match a {
-                TextAction::Changed(text) => {
-                    let r = self.state.sessions.typed(&key, &text);
-                    self.report(rr, r);
-                }
+                TextAction::Changed(text) => self.state.sessions.typed(&key, &text),
                 TextAction::Entered(_) => {
                     if let Some(d) = self.acts.get(id).and_then(|h| h.enter.clone()) {
                         self.run(rr, d, Input::Press);

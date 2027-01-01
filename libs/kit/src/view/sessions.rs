@@ -83,15 +83,19 @@ impl Sessions {
     }
 
     /// The widget's whole new text: its change of what it showed, into its session.
-    pub fn typed(&self, key: &Key, text: &str) -> Result<()> {
+    pub fn typed(&self, key: &Key, text: &str) {
         let mut editors = self.editors.borrow_mut();
-        let Some(e) = editors.get_mut(key) else { return Ok(()) };
+        let Some(e) = editors.get_mut(key) else { return };
         let shown = std::mem::replace(&mut e.shown, text.to_string());
         e.session.edit(&shown, text);
+        self.moved();
+    }
+
+    /// What is pending moved.
+    fn moved(&self) {
         if let Some(g) = self.typed.borrow().as_ref() {
             g.set_local(crate::view::TYPED, g.peek(crate::view::TYPED) + 1);
         }
-        Ok(())
     }
 
     /// Whether an editor of `t` holds typing not committed yet: its session's text is not the
@@ -123,9 +127,7 @@ impl Sessions {
         for (_, e) in self.editors.borrow().iter().filter(|(k, _)| k.1 == t) {
             e.session.commit()?;
         }
-        if let Some(g) = self.typed.borrow().as_ref() {
-            g.set_local(crate::view::TYPED, g.peek(crate::view::TYPED) + 1);
-        }
+        self.moved();
         Ok(())
     }
 

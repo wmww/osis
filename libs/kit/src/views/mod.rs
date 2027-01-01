@@ -165,17 +165,17 @@ pub fn child_path(path: &str, key: &str) -> String {
 }
 
 /// The child views a node's blocks name.
-pub fn child_specs(blocks: &[Block]) -> Vec<(String, ViewSpec, bool)> {
+pub fn child_specs(blocks: &[Block]) -> Vec<(String, ViewSpec)> {
     let mut out = Vec::new();
     for b in blocks {
         match b {
-            Block::View { key, spec } => out.push((key.clone(), spec.clone(), false)),
+            Block::View { key, spec } => out.push((key.clone(), spec.clone())),
             Block::Filled { key, spec, above, below, .. } => {
                 out.extend(child_specs(above));
-                out.push((key.clone(), spec.clone(), true));
+                out.push((key.clone(), spec.clone()));
                 out.extend(child_specs(below));
             }
-            Block::List(l) => out.extend(l.views().map(|(k, s)| (k.to_string(), s.clone(), false))),
+            Block::List(l) => out.extend(l.views().map(|(k, s)| (k.to_string(), s.clone()))),
             _ => {}
         }
     }
@@ -186,7 +186,7 @@ pub fn child_specs(blocks: &[Block]) -> Vec<(String, ViewSpec, bool)> {
 pub fn expand(cx: &Cx, path: &str, spec: &ViewSpec) -> Result<Node> {
     let out = (*render(cx, path, spec)?).clone();
     let mut children = Vec::new();
-    for (key, s, _) in child_specs(&out.blocks) {
+    for (key, s) in child_specs(&out.blocks) {
         children.push(expand(cx, &child_path(path, &key), &s)?);
     }
     Ok(Node { path: path.to_string(), spec: spec.clone(), out, children })

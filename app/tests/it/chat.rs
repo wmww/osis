@@ -131,13 +131,13 @@ fn join_held_chat_opens_it() {
         let (tx, rx) = std::sync::mpsc::channel();
         let l = link.clone();
         std::thread::spawn(move || {
-            let d = osis_app::store::data(db).unwrap();
-            tx.send(d.redeem(&format!(" {l}\n")).map_err(|e| e.to_string()))
+            let home = crate::common::home(&db).unwrap();
+            tx.send(osis_kit::store::redeem(&db, home, &format!(" {l}\n")).map_err(|e| e.to_string()))
         });
         assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(20)).expect("redeem returns at once"), Ok(c));
     }
     let a = node(3, &clock);
-    assert!(osis_app::store::data(a).unwrap().redeem("osis://nonsense").unwrap_err().to_string().contains("not a link"));
+    assert!(osis_kit::store::redeem(&a, crate::common::home(&a).unwrap(), "osis://nonsense").unwrap_err().to_string().contains("not a link"));
 }
 
 /// A quote costs one commit read, however far back the quoted message is and however often it
