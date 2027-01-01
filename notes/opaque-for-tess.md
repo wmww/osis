@@ -70,4 +70,4 @@ All of them come down to one question: when somebody is removed, what becomes of
 - How many nodes come as an actor; the network address, which can tie two identities of one node together.
 
 ## Vision
-What of vision/ would change: issues/vision-and-opaque-actors.md.
+Updated in vision/abstract-model.md, vision/permissions.md and vision/crypto.md (vision/forks.md is being rewritten by Tess). Remaining implementation gaps against the updated vision: issues/path-keys.md, issues/multi-actor-commits.md, issues/vision-terminology-rename.md.

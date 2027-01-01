@@ -3,7 +3,9 @@
 > Priority: normal
 > Tags: perm
 
-**By the rules of issues/simplify-successions.md** an admin's answer ends it: of 37,000 random honest runs one, with a node gone for good, still ends so (`honest_revokes_settle_gone`, counted and not failed). This goes once that is traced and the engine says answers. Below is how it was before.
+**Rule to finish (from vision/permissions.md, Vouches):** local arrival time only makes a commit eligible to be vouched for (and held temporarily while no witness has spoken against the succession on `T`, without sealing new keys on it)—never permanently valid without a vouch.
+
+**By the rules of issues/simplify-successions.md** an admin's answer ends it: of 37,000 random honest runs one, with a node gone for good, still ends so (`honest_revokes_settle_gone`, counted and not failed). Finish wiring answers in the engine, ensure no node seals keys based on an unvouched in-time commit, and trace that remaining 1/37,000 divergence. Below is how it was before.
 
 Smallest story: Ann and Ben are admins behind F, which has admin on T. Ben, as F, revokes Zed from T. Ann, who has not heard of it, lowers Ben to read and replaces F's keys. Ben's revoke reaches her late: it is hidden to her and to all others, rightly. Ben had it in time, so at his node Zed is out for good.
 
