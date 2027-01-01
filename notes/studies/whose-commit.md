@@ -1,7 +1,7 @@
 # Whose commit is it, once an actor's keys have changed
-> Summary: A proposal that nothing is built on, for Tess's design pass: vouching as vision has it, and for what vision leaves open, a role commit by replaced keys that nobody has vouched for, a fork that is shown. Who is asked what, what somebody with old keys can do, what it covers of an earlier attack and what not, how it compares with today's rules, what was turned down.
+> Summary: A proposal that nothing is built on, for Tess's design pass: vouching as vision has it, and for what vision leaves open, a role commit by replaced keys that nobody has vouched for, a fork that is shown. Who is asked what, what somebody with old keys can do, what it covers of an earlier attack and what not, what a second attack found wrong (Attacked), how it compares with today's rules, what was turned down.
 
-**Status: a proposal. Nothing is built on it, and nobody has attacked it in this form.** What is open stays open below.
+**Status: a proposal. Nothing is built on it.** What is wrong with it is under Attacked, at the end, and not mended above. What is open stays open below.
 
 **Modelled** = run in core/test/whose-model: `hand` (stories), `search` (somebody who lies), `apart` (honest people, some gone for good), `ends` (who replaces keys). **Argued** or **guess** = not run. Nothing is proved but where it says so.
 
@@ -140,3 +140,59 @@ One thing; five actors, one with three people behind it; grants, may-grant, leav
 1. **Until somebody who may vouches, a role change signed with replaced keys is shown as a fork**, each node staying on what it read before. May vision say so? It leaves this open now.
 2. **The lost phone gains something**: at a node it reaches before the news does, what it signs there counts until somebody of Ann's, or another admin, opens the thing. Today it counts until the news comes. The other way, whoever once was an admin can take back all it ever granted. Is the first bearable?
 3. **Who comes new trusts who let it in** for what stood before. Is that right where a founder is long gone and cannot speak? Else each newcomer is asked.
+
+## Attacked
+By somebody with no part in the design. **Modelled** here = `attacked` in core/test/whose-model, each story beside a control. What is said of **today** is read from the spec, not run.
+
+**The principle stands; rules 4, 5, 8 and 9 do not as they are written.** No two nodes were found that read the same commits otherwise with nothing listed. But one honest node that knows little can settle a fork wrongly for everybody, and then nothing is listed at all.
+
+**1. An admin who was away ends, unasked and for all, what it had not heard of** (5, 8, 9; modelled). F revoked Mallory; F's keys are replaced on a laptop without T. Olga, an admin by the founder, comes back after a holiday, or starts a new node, and gets all at once. She had nothing in time, so her node answers with no names. Mallory is an admin again at every node, also where her revoke was held, and no fork is shown.
+- **Who**: nobody need be hostile. Mallory gains her role. A hostile admin can do it on purpose, and no revoke in its name is seen.
+- **Undone** by F's people once they open T (modelled), or by an admin who had the revoke (argued). If Mallory revokes F before that, it is a fork: who heard her first stays with her, F out (modelled).
+- What stays wrong has this only for when F's people are gone. It needs no more than that Olga is quicker.
+- **At fault**: the silence of an answer is read as a word against, though its writer knew nothing. **Today**: the same for one who was away (spec/actors.md §5.5); a new node is pending and asks.
+
+**2. Who was an admin takes back all it did, by a date** (9 with 8; modelled). F revoked Mallory. Olga then lowered F to read or write, naming that. Whoever holds F's admin key replaces the keys, dated before everything. Olga's node had it all, but by that date nothing was in time: it answers with no names, and Mallory is back at every node, unshown.
+- This is the choice that What it gives up says is avoided. The last part of 9 covers only an actor with no role at all. A clock that runs slow does the same to honest people, for what was done since.
+- **At fault**: 9. **Today**: not so, by the text: such a taking falls to Olga's later lowering, so her node names the revoke (spec/actors.md §5.5).
+
+**3. A new node of an old member reads T as of the day that member was let in** (4; modelled). The founder let Mallory in, then Rita, then Olga, and revoked Mallory. Its keys changed, and it is gone. Rita's phone reads Olga in and Mallory out; Rita's new phone the reverse, from the same commits. It is listed there, and she is not asked. A new phone that writes would seal to Mallory (argued).
+- "The basis does not reach it" is taken for "the inviter did not count it", but it may only be younger than the grant. It is the same for who was away.
+- **At fault**: 4. **Today**: the new phone is asked. So this is worse, and it answers Open, for Tess, 3: who let one in knows nothing of what came after.
+
+**4. One rival puts in question all that F does from then on** (1 and 3; modelled). Whoever ever had an admin key of F's signs one succession beside the honest one. Every later role commit of F's came of the keys that it replaced, so each is asked about it, F's own vouches too. F can therefore never clear itself: only another admin's name does. Where F is the only admin, nobody can.
+- Who went by the honest keys first reads on, with one more entry listed per role commit. A new node as in 3 reads none of F's later grants and texts until its user picks the keys (the picking argued).
+- Each further rival wants every name again (argued), so somebody long out can make others write for ever.
+- **At fault**: the principle has no end for a rival, as no list ever comes. **Today**: the same for texts (spec/actors.md §4.2); for role commits T is pending.
+
+**5. The price is higher than What it gives up says** (modelled, each).
+- **The phone silences who would answer.** At Olga's node, before the news, it revokes Olga, naming what its own role rests on. When the news comes her node stays on that side, has no role, and says nothing. If F's people do not open T, and no other admin is left, the phone's friend stays an admin there. Today this ends when the news comes.
+- **By a rival that arrives first it is for good.** At Rita's node the phone is F. No answer ends what it signs, as those keys are not older, and what Ann signs as F does not count there, until Rita's user chooses. Today the same.
+- Its worst is a revoke of each reader that says erase, at each node it reaches first: what these held is deleted, and no answer brings that back (argued; today the same).
+
+**6. The inviter picks what a newcomer reads** (4). Wim may only let others in to write. He holds a grant that the phone made up, and lets Rita in by a grant whose basis names it: D is an admin at Rita, unasked (modelled). Left out of the basis, an honest revoke is not taken either. So may-grant, or the text of a link that gives it, is enough to choose admins for whom one lets in, until an answer comes.
+- Two inviters who differ get the newcomer asked. Anybody whose grant could once have applied can be the second, one revoked too, so the question can be forced on whoever is let in.
+- **"Reaches" is not well defined.** By spec/commits.md §2 a basis names only the newest commits, and reaches the rest through theirs. Nora counted a made-up grant c and then let somebody in, which stands. Olga does not count c, but her basis names Nora's commit and so reaches c: whom Olga lets in goes against Olga (argued). The model keeps for each grant the whole set of what counted, which no header says.
+- **Today**: pending, and asked.
+
+**7. Texts out of view, and some lost** (2; argued but for the first).
+- Anybody behind F who may write there can bring it about at will, as each succession does it. Where F alone writes T, every reader's page is empty until one of F's people opens T. Where there is another writer it is short, as that one names what it had in time.
+- **Lost**: an app at a writer finds the page empty and writes a default; when the text is named the later write wins. Also, a snapshot by old keys that only readers had in time is named by nobody once F's people are gone, and others' writes that were dropped under it go with it.
+- **Purges too**: a purge request of F's stops counting until named, so what it deleted can come back from a node that had not heard of it.
+- **Today** what was had in time goes on counting at who had it, so this is the cost of the principle.
+
+**8. "Shown" is less than it sounds.**
+- `forks` (core/osis/src/forks.rs) can say "revoked" or "new keys". A grant or a vouch in question is neither. It lists at most 64, which somebody hostile can fill.
+- Where nobody answers, as with a founder gone, each role commit of F's on T stays an entry for good; after a rival, each later one too. The harmless and the hostile look alike, and nobody is told. An actor whose people open T after each change gathers none.
+
+**9. Words and vision**
+- 8 by its letter answers only "where no answer stands", and nothing says that one names what another's answer left out. Built so, one empty answer by a hostile admin silences everybody. The model does name it.
+- 5 by its letter also ends what somebody else named. The model does not.
+- 9, last part: vision takes the earlier of the claimed and the received time. 6: vision lets only those vouch who still have the role. Both are changes to vision, not what it leaves open.
+- 2: vision speaks of old commits newly received. That a text already held goes out of view is a reading of it, and Tess should see it as one.
+
+**What the model's runs do not show**: the check for unshown differences passes a node as soon as any fork of any actor's keys is known there, and the modelled writers write no vouch that is itself in question, so beside a rival F's people say nothing. Plays with a rival therefore test little.
+
+**Tried, and not broken**: a difference with nothing listed; a made-up grant after an answer by somebody who had heard all; an honest line ended by an answer to a rival; something named ahead; holding back an honest commit by rule 7, as whoever names a commit holds it and hands it on (the last argued, the others by `hand` and `attacked`).
+
+**Left**: two actors behind each other, where who is in and whose a commit is may turn on each other; blind stores, which have no inviter and so no side by 4; sealing of data keys; leaves beside somebody who lies. None is cheap in a model of one thing.
