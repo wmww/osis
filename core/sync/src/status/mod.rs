@@ -102,6 +102,17 @@ pub struct SyncStatus {
     pub pass_waits: Option<BTreeSet<RecordId>>,
     /// This node's own commits under S not held elsewhere yet (none: not known yet).
     pub unheld: Option<usize>,
+    /// Those of them that no source of another unit carrying S's thing holds either.
+    pub only_here: Option<usize>,
+}
+
+/// How a thing stands here, over the units carrying it (spec/sync-status.md §3), best first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum State {
+    Synced,
+    Syncing,
+    Unconnected,
+    Stranded,
 }
 
 impl SyncStatus {
@@ -115,6 +126,33 @@ impl SyncStatus {
     pub fn synced(&self) -> bool {
         self.heard_out() && self.unheld == Some(0) && !self.settling
     }
+}
+
+/// How a thing stands by `units`, those carrying it, each as it stands (§3); `own` its own unit: its thing unit
+/// where it is read, else its kept unit.
+///
+/// Invariant: synced only where each own commit on the thing is held elsewhere under one of `units`. The own unit
+/// holds every such commit, so with no source it still says which are held nowhere; another with none says nothing.
+pub fn stands<'a>(own: &Unit, units: impl Iterator<Item = (&'a Unit, &'a SyncStatus)> + Clone) -> State {
+    if units.clone().any(|(_, u)| u.stranded.is_some()) {
+        return State::Stranded;
+    }
+    if units.clone().all(|(_, u)| u.sources.is_empty()) {
+        return State::Unconnected;
+    }
+    let done = |s: &Unit, u: &SyncStatus| match u.sources.is_empty() {
+        false => u.synced(),
+        true => s != own || (u.only_here == Some(0) && !u.settling),
+    };
+    match units.clone().all(|(s, u)| done(s, u)) {
+        true => State::Synced,
+        false => State::Syncing,
+    }
+}
+
+/// The own unit of the thing that `units` carry (`stands`).
+pub fn own_unit(t: osis_base::Tid, units: &BTreeSet<Unit>) -> Unit {
+    if units.contains(&Unit::Thing(t)) { Unit::Thing(t) } else { Unit::Kept(t) }
 }
 
 /// Over (waited, caught up) per source: a source full or refusing is not waited on, and only
@@ -202,6 +240,8 @@ pub trait Ground: Net {
     fn waited(&mut self, s: &Unit) -> bool;
     /// A connected peer was named S and did not answer yet (`Opens::naming`). Stamped.
     fn naming(&mut self, s: &Unit) -> bool;
+    /// The other units carrying S's thing here (the engine's `carrying`). Stamped.
+    fn beside(&mut self, s: &Unit) -> Result<Vec<Unit>>;
     /// The connections whose peer shares S by a role that ended, as a sibling's by the self-revoke of what
     /// both hold it through (`Opens::leavers`). Stamped.
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId>;
@@ -275,7 +315,18 @@ struct Hearing {
 enum Held {
     #[default]
     No,
+    /// Not under S, but a source of another unit carrying S's thing holds it.
+    Beside,
+    /// Nobody need hold it under S, or a body of it; the entries of the others.
+    Moot(Vec<BlobId>),
     Yes(Vec<BlobId>),
+}
+
+impl Held {
+    /// Whether S waits for it no more.
+    fn done(&self) -> bool {
+        matches!(self, Held::Moot(_) | Held::Yes(_))
+    }
 }
 
 /// A pass's state as its sources now stand.
@@ -318,8 +369,12 @@ pub struct Status {
     held_fx: Effects<(Unit, CommitId), Held>,
     /// Each own commit under a read S held elsewhere there.
     held_pairs: StampedSet<(Unit, CommitId)>,
+    /// Those of them that a source holds (not `Held::Moot`).
+    at_source: StampedSet<(Unit, CommitId)>,
     /// Per read S whose own commits are known: how many are not held elsewhere.
     unheld: Stamped<Unit, usize>,
+    /// The pairs held elsewhere beside S alone (`Held::Beside`), and how many each S has.
+    beside: BTreeMap<Unit, BTreeSet<CommitId>>,
     /// The read units each own commit has a body under.
     by_commit: BTreeMap<CommitId, BTreeSet<Unit>>,
     /// Per read S, its own commits as `by_commit` holds them.
@@ -374,7 +429,9 @@ impl Default for Status {
             own_new: BTreeSet::new(),
             held_fx: Effects::new("status: held elsewhere"),
             held_pairs: StampedSet::default(),
+            at_source: StampedSet::default(),
             unheld: Stamped::default(),
+            beside: BTreeMap::new(),
             by_commit: BTreeMap::new(),
             own: BTreeMap::new(),
             revokes_fx: Effects::new("status: self-revokes"),
@@ -657,9 +714,11 @@ impl Status {
         self.own_new.remove(s);
         let Some(commits) = self.own.remove(s) else { return };
         self.unheld.remove(s);
+        self.beside.remove(s);
         for c in commits {
             self.held_fx.unwant(&(*s, c));
             self.held_pairs.remove(&(*s, c));
+            self.at_source.remove(&(*s, c));
             self.untrack(s, &c);
         }
     }
@@ -684,9 +743,22 @@ impl Status {
             if !self.held_pairs.remove(&(s, c)) {
                 n = n.saturating_sub(1);
             }
+            self.at_source.remove(&(s, c));
+            self.note_beside(s, c, false);
             self.untrack(&s, &c);
         }
         self.unheld.insert(s, n);
+    }
+
+    fn note_beside(&mut self, s: Unit, c: CommitId, now: bool) {
+        if now {
+            self.beside.entry(s).or_default().insert(c);
+        } else if let Some(cs) = self.beside.get_mut(&s) {
+            cs.remove(&c);
+            if cs.is_empty() {
+                self.beside.remove(&s);
+            }
+        }
     }
 
     /// Own commits under each read S, held elsewhere (§2); a self-revoke sync is done waiting
@@ -737,17 +809,26 @@ impl Status {
         }
         for (s, c) in self.held_fx.due() {
             self.work.commits += 1;
-            let (members, up, leaving) = (&self.members, &self.up, &self.leaving);
+            let (members, up, leaving, at_source) = (&self.members, &self.up, &self.leaving, &self.at_source);
             let r = self.held_fx.try_settle(&(s, c), || {
                 let srcs = || {
                     let now = sources_of(members, up, &s);
                     now.into_iter().chain(leaving.get(&s).into_iter().flatten().map(|(k, v)| (*k, *v))).collect()
                 };
-                held_at(g, &s, &c, srcs)
+                match held_at(g, &s, &c, srcs)? {
+                    Held::No if g.beside(&s)?.into_iter().any(|u| at_source.contains(&(u, c))) => Ok::<_, crate::types::Error>(Held::Beside),
+                    x => Ok(x),
+                }
             });
             let Some((_, now)) = r? else { continue };
-            let no = now == Held::No;
-            if let Held::Yes(bs) = now {
+            let no = !now.done();
+            self.note_beside(s, c, now == Held::Beside);
+            // what another unit's judgement reads (`Held::Beside`): judged again at the next settle
+            acted |= match now {
+                Held::Yes(_) => self.at_source.insert((s, c)),
+                _ => self.at_source.remove(&(s, c)),
+            };
+            if let Held::Yes(bs) | Held::Moot(bs) = now {
                 for b in bs {
                     g.set_elsewhere(&s, &b)?;
                     acted = true;
@@ -967,9 +1048,10 @@ impl Status {
             Some(Holding::Read | Holding::Kept) => self.unheld.get(s).copied(),
             _ => Some(0),
         };
+        let only_here = unheld.map(|n| n.saturating_sub(self.beside.get(s).map_or(0, BTreeSet::len)));
         let pass_waits = self.passes.get(s).map(|p| p.waits.clone());
         let stranded = self.stranded(s).cloned();
-        Some(SyncStatus { holding, sources, settling: stranded.is_none() && self.strandings.contains_key(s), stranded, pass_waits, unheld })
+        Some(SyncStatus { holding, sources, settling: stranded.is_none() && self.strandings.contains_key(s), stranded, pass_waits, unheld, only_here })
     }
 
     /// Every unit held or shared, as `of` says each: O(units × their sources).
@@ -998,29 +1080,35 @@ impl Status {
         self.held_pairs.contains(&(*s, *c))
     }
 
-    /// Where a wait on `scope`'s units stands (§3): each heard out with its own commits held
-    /// elsewhere, or held by no other node (nothing anyone else holds to wait for); never while
-    /// one some other node may hold is unconnected; failed `Stranded` while one is stranded here
-    /// (notes/api-design.md: a wait on `Stranded` fails). Reads only.
-    /// `ids_of`: the units carrying a thing (the engine's `carrying`); `others`: whether some
-    /// other node may hold S (the engine's `others_may_hold`).
-    pub fn wait(&self, net: &impl Net, scope: Scope, ids_of: impl FnOnce(&osis_base::Tid) -> Result<Vec<Unit>>, mut others: impl FnMut(&Unit) -> bool) -> Waiting {
-        let ids: Vec<Unit> = match scope {
-            Scope::All => self.holding.keys().copied().collect(),
-            Scope::Thing(t) => match ids_of(&t) {
-                // a thing that never arrives runs to the caller's timeout (§3)
-                Ok(ids) if !ids.is_empty() => ids,
-                _ => return Waiting::Pending,
-            },
+    /// Where a wait on `scope` stands (§3): done once each thing in it is synced by the units another node may hold;
+    /// failed `Stranded` while one is stranded here (notes/api-design.md). Reads only.
+    /// `carrying`: the units carrying a thing that another node may hold, none for a thing not held; `others`:
+    /// whether another node may hold S.
+    pub fn wait(&self, net: &impl Net, scope: Scope, mut carrying: impl FnMut(&osis_base::Tid) -> Result<Option<BTreeSet<Unit>>>, mut others: impl FnMut(&Unit) -> bool) -> Waiting {
+        let mut synced = |t: &osis_base::Tid| match carrying(t) {
+            Ok(Some(units)) => {
+                let of: BTreeMap<Unit, SyncStatus> = units.iter().filter_map(|u| Some((*u, self.of(u, net)?))).collect();
+                of.len() == units.len() && (units.is_empty() || stands(&own_unit(*t, &units), of.iter()) == State::Synced)
+            }
+            // a thing that never arrives runs to the caller's timeout (§3)
+            _ => false,
         };
-        let stranded: Vec<Unit> = ids.iter().filter(|s| self.stranded(s).is_some()).copied().collect();
+        let in_scope = |s: &Unit| match scope {
+            Scope::All => true,
+            Scope::Thing(t) => s.tid() == Some(t),
+        };
+        let stranded: Vec<Unit> = self.strandings.keys().filter(|s| in_scope(s) && self.stranded(s).is_some()).copied().collect();
         if !stranded.is_empty() {
             return Waiting::Stranded(stranded);
         }
-        match ids.iter().all(|s| !others(s) || self.of(s, net).is_some_and(|st| st.synced())) {
-            true => Waiting::Done,
-            false => Waiting::Pending,
-        }
+        let done = match scope {
+            Scope::Thing(t) => synced(&t),
+            // a unit with no source stands as its thing does
+            Scope::All => self.holding.keys().all(|s| {
+                !others(s) || self.of(s, net).is_some_and(|st| st.synced() || (st.sources.is_empty() && s.tid().is_some_and(|t| synced(&t))))
+            }),
+        };
+        if done { Waiting::Done } else { Waiting::Pending }
     }
 
     /// When the earliest pass waiting on a recorded peer gives up (`PASS_WAIT_MS`).
@@ -1045,18 +1133,19 @@ impl Status {
 fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -> Vec<(ConnId, Src)>) -> Result<Held> {
     let mut sources = Some(sources);
     let mut srcs = Vec::new();
-    let mut marks = Vec::new();
+    let (mut marks, mut moot) = (Vec::new(), false);
     let mut bodies = g.bodies(s, c)?;
     if bodies.is_empty() {
         bodies.push(BodyId::first(*c));
     }
     for id in bodies {
         match body_held_at(g, s, &id, &mut sources, &mut srcs)? {
-            Held::No => return Ok(Held::No),
+            Held::No | Held::Beside => return Ok(Held::No),
+            Held::Moot(_) => moot = true,
             Held::Yes(b) => marks.extend(b),
         }
     }
-    Ok(Held::Yes(marks))
+    Ok(if moot { Held::Moot(marks) } else { Held::Yes(marks) })
 }
 
 /// `held_at` of one body; `srcs`: what `sources` gave, once asked.
@@ -1088,7 +1177,7 @@ fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option
     }
     // what no other node may hold waits on none: a thing unit's entries past its role entries
     // are held only by a node reading its thing
-    Ok(if must && g.others_hold(s, &id.commit) { Held::No } else { Held::Yes(Vec::new()) })
+    Ok(if must && g.others_hold(s, &id.commit) { Held::No } else { Held::Moot(Vec::new()) })
 }
 
 /// Whether self-revoke `c` is out (spec/keys.md §12 By its own self-revoke): under each S it has a body under

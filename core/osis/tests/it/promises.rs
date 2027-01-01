@@ -389,6 +389,29 @@ fn a_writer_is_synced_on_a_thing_only_a_blind_store_also_holds() {
     assert!(r.is_ok() && ms == 0, "{r:?} in {ms} ms");
 }
 
+// spec/sync-status.md §3 (several units): a writer connected to a node keeping the thing in a blind store, its
+// reader away, is synced on it once the store holds the write, and not before; the reader has it from the store.
+#[test]
+fn a_writer_is_synced_by_a_blind_store_while_the_reader_is_away() {
+    let (mut w, t) = World::sharing(28, 3, &[Role::Sync, Role::Read]);
+    w.quiet();
+    w.online(2, false);
+    w.run();
+    let v = w.write(0, t, 0).unwrap();
+    let state = |w: &World, i: usize| w.db(i).status().unwrap().things.get(&t).map(|u| u.state);
+    assert_eq!(state(&w, 0), Some(osis::SyncState::Syncing), "the store lacks the write");
+    let db = w.db(0).clone();
+    let (r, ms) = w.net.drive(db.wait_synced(osis::SyncScope::Thing(t)));
+    assert!(r.is_ok() && ms <= osis::internals::REDIAL_MS, "{r:?} in {ms} ms");
+    let (r, _) = w.net.drive(db.wait_synced(osis::SyncScope::All));
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(state(&w, 0), Some(osis::SyncState::Synced));
+    w.online(0, false);
+    w.online(2, true);
+    w.quiet();
+    assert_eq!(w.read(2, t, 0), Some(v), "what counted as held elsewhere was");
+}
+
 // promise: offline-operations, no-coordinator
 // A node with no peer online mints, grants, writes, clears, makes a locator, revokes a reader and
 // lowers a writer to sync; once its peers are reached, each reads what was done.

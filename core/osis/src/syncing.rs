@@ -7,7 +7,7 @@ use crate::error::{Error, Result};
 use crate::handle::{Locked, Osis, ReadOnly, WeakOsis};
 use crate::watch::{Delivery, Filter, Subscription, lock};
 use osis_base::{ActorId, Tid};
-use osis_sync::status::SyncStatus;
+use osis_sync::status::{State, SyncStatus, own_unit, stands};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
@@ -63,23 +63,10 @@ pub enum SyncScope {
     Thing(Tid),
 }
 
-/// A thing's state from its units' (worst first).
-fn state_of(s: &SyncStatus) -> SyncState {
-    if s.stranded.is_some() {
-        SyncState::Stranded
-    } else if s.sources.is_empty() {
-        SyncState::NotConnected
-    } else if s.synced() {
-        SyncState::Synced
-    } else {
-        SyncState::Syncing
-    }
-}
-
 /// How sync stands, as `acting` may see it (notes/client-port.md §3 Status): the things it may
 /// read, and whether anybody is connected with one of them open; everything without one.
-/// A thing is listed where this node holds it, read or kept in a blind store, by the worst state over the units carrying it,
-/// as a wait on it judges (spec/sync-status.md §3).
+/// A thing is listed where this node holds it, read or kept in a blind store, as the units carrying it stand together
+/// (spec/sync-status.md §3).
 pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>) -> Result<Status> {
     use osis_engine::sync::{Holding, Unit};
     let per_id = l.node.status();
@@ -101,20 +88,21 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>) -> Result<Statu
         if acting.is_some_and(|a| !e.readable_by(&a, &t)) {
             continue;
         }
-        for s in e.carrying(&t)? {
-            let Some(st) = per_id.get(&s).filter(|_| syncs.contains_key(&s)) else { continue };
-            open |= !st.sources.is_empty();
-            let g = ThingSync { state: state_of(st), not_taking: st.sources.values().filter(|x| !x.waited()).count(), stranded_by: st.stranded.clone().unwrap_or_default() };
-            // carried by several units: the worst state
-            things
-                .entry(t)
-                .and_modify(|x| {
-                    x.state = x.state.max(g.state);
-                    x.not_taking += g.not_taking;
-                    x.stranded_by.extend(g.stranded_by.iter().copied());
-                })
-                .or_insert(g);
+        let units: BTreeSet<Unit> = e.carrying(&t)?.into_iter().filter(|s| syncs.contains_key(s)).collect();
+        let of: Vec<(&Unit, &SyncStatus)> = units.iter().filter_map(|s| per_id.get_key_value(s)).collect();
+        if of.is_empty() {
+            continue;
         }
+        open |= of.iter().any(|(_, s)| !s.sources.is_empty());
+        let state = match stands(&own_unit(t, &units), of.iter().copied()) {
+            State::Synced => SyncState::Synced,
+            State::Syncing => SyncState::Syncing,
+            State::Unconnected => SyncState::NotConnected,
+            State::Stranded => SyncState::Stranded,
+        };
+        let not_taking = of.iter().flat_map(|(_, s)| s.sources.values()).filter(|x| !x.waited()).count();
+        let stranded_by = of.iter().filter_map(|(_, s)| s.stranded.as_ref()).flatten().copied().collect();
+        things.insert(t, ThingSync { state, not_taking, stranded_by });
     }
     if acting.is_some() {
         connected = open;

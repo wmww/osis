@@ -10,7 +10,7 @@ use osis_engine::sync::{BodyId, Holding};
 use osis_proto::limits::PASS_WAIT_MS;
 use osis_sync::Result;
 use osis_sync::read::Verdict;
-use osis_sync::status::{Ground, Net, Src, Status};
+use osis_sync::status::{Ground, Net, Src, State, Status};
 use osis_sync::store::Source;
 use osis_sync::types::{ConnId, RecordId, Scope, SourceClass, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
@@ -90,6 +90,8 @@ struct Fake {
     /// Per unit, the connections of the peers leaving by a self-revoke under it that share it.
     leavers: Stamped<Unit, BTreeSet<ConnId>>,
     told_held: Vec<CommitId>,
+    /// The units carrying a unit's thing with it (`beside`).
+    beside: Stamped<Unit, Vec<Unit>>,
     /// (unit, commit) whose body no other node may hold there (`others_hold` false).
     unheld_by_others: StampedSet<(Unit, CommitId)>,
     /// The engine's wants, by pass place; the fake's places are its ms (`begin_pass`).
@@ -195,6 +197,9 @@ impl Ground for Fake {
     }
     fn naming(&mut self, s: &Unit) -> bool {
         self.naming.contains(s)
+    }
+    fn beside(&mut self, s: &Unit) -> Result<Vec<Unit>> {
+        Ok(self.beside.get(s).cloned().unwrap_or_default())
     }
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId> {
         self.leavers.get(s).into_iter().flatten().copied().collect()
@@ -770,7 +775,7 @@ fn a_leave_held_only_by_a_leaving_peer_is_not_held_elsewhere() {
 #[test]
 fn wait_all_follows_every_unit() {
     let mut t = T::new(&[(S, Holding::Read), (kid(3), Holding::Kept)]);
-    let wait = |t: &T| t.st.wait(&t.g, Scope::All, |_| unreachable!(), |s| t.g.shared.contains(s));
+    let wait = |t: &T| t.st.wait(&t.g, Scope::All, |t| Ok(Some(BTreeSet::from([Unit::Thing(*t)]))), |s| t.g.shared.contains(s));
     assert_eq!(wait(&t), Waiting::Done, "nobody else holds either: nothing to wait for");
     t.g.shared.insert(S);
     t.g.shared.insert(kid(3));
@@ -781,6 +786,38 @@ fn wait_all_follows_every_unit() {
     t.join(kid(3), B, store(RB));
     t.caught(B, kid(3), 0);
     assert_eq!(wait(&t), Waiting::Done);
+}
+
+// spec/sync-status.md §3 (several units): with a source of another unit carrying a thing alone, the thing is synced
+// once that source holds each own commit on it, and never by a unit that owes one nothing there (this node may not
+// log it under a unit of a thing it only reads), though the unit itself is synced.
+#[test]
+fn a_thing_is_synced_by_another_unit_only_where_that_holds_its_commits() {
+    let (k, far) = (Unit::Kept(tid(1)), kid(3));
+    let state = |t: &T, other: Unit| {
+        let units = [S, other].map(|u| (u, t.st.of(&u, &t.g).unwrap()));
+        osis_sync::status::stands(&S, units.iter().map(|(u, s)| (u, s)))
+    };
+    for (other, owes) in [(k, true), (far, false)] {
+        let mut t = T::new(&[(S, Holding::Read), (other, Holding::Read)]);
+        t.g.beside.insert(S, vec![other]);
+        t.own(S, cid(1), blob(1));
+        t.own(other, cid(1), blob(1));
+        if !owes {
+            t.g.verdicts.insert((other, cid(1)), Verdict::May);
+            t.settle();
+        }
+        assert_eq!(state(&t, other), State::Unconnected);
+        t.join(other, B, store(RB));
+        t.caught(B, other, 0);
+        assert_eq!(state(&t, other), State::Syncing, "no source holds the commit");
+        assert_eq!(t.wait(other), !owes);
+        if owes {
+            t.shows(RB, other, blob(1));
+            assert_eq!(state(&t, other), State::Synced);
+            assert!(!t.held(cid(1)), "under S itself nobody holds it");
+        }
+    }
 }
 
 // spec/sync-status.md §3 (stranded), notes/api-design.md (a wait on Stranded fails, though it is
@@ -796,9 +833,9 @@ fn a_wait_on_a_stranded_unit_fails() {
     t.settle();
     t.join(S, A, reader(RA));
     settle_pass(&mut t, 10);
-    assert_eq!(t.st.wait(&t.g, Scope::All, |_| unreachable!(), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
-    assert_eq!(t.st.wait(&t.g, Scope::Thing(tid(1)), |_| Ok(vec![S]), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
-    assert_eq!(t.st.wait(&t.g, Scope::Thing(tid(1)), |_| Ok(vec![u]), |s| t.g.shared.contains(s)), Waiting::Pending, "not stranded: unconnected");
+    assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(None), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
+    assert_eq!(t.st.wait(&t.g, Scope::Thing(tid(1)), |_| Ok(Some([S].into())), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
+    assert_eq!(t.st.wait(&t.g, Scope::Thing(sid_tid(2)), |_| Ok(Some([u].into())), |s| t.g.shared.contains(s)), Waiting::Pending, "not stranded: unconnected");
 }
 
 /// Own commits judged as one source shows one, at `n` units each with a source and an
@@ -1001,11 +1038,11 @@ fn a_read_unit_is_stranded_once_settled() {
     assert!(!t.st.of(&u, &t.g).unwrap().settling, "only the read S");
     let st = t.st.of(&S, &t.g).unwrap();
     assert!(st.stranded.is_none() && st.settling && !st.synced(), "judged, not settled");
-    assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(Vec::new()), |_| true), Waiting::Pending);
+    assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(None), |_| true), Waiting::Pending);
     assert!(t.g.stranded_told.is_empty(), "not told before the pass");
     settle_pass(&mut t, 10);
     assert!(t.st.of(&S, &t.g).unwrap().stranded.is_some());
-    assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(Vec::new()), |_| true), Waiting::Stranded(vec![S]));
+    assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(None), |_| true), Waiting::Stranded(vec![S]));
     t.settle();
     assert_eq!(t.g.stranded_told, vec![S], "told once");
     t.g.strandings.remove(&S);

@@ -31,7 +31,7 @@ use crate::types::{ConnId, Cx, FromEngine, Input, OrFail, Out, Result, Scope, So
 use dials::{Dials, NodePeers, Why};
 use crate::leave::Leave;
 use crate::life::Life;
-use osis_base::{Mono, Time};
+use osis_base::{Mono, Tid, Time};
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
 use osis_blob::Address;
@@ -503,14 +503,16 @@ impl Node {
 
     /// Where a wait on `scope` stands (spec/sync-status.md §3): status's for its units.
     pub fn wait(&mut self, scope: Scope) -> Waiting {
-        let engine = &mut self.engine;
-        let carrying = match scope {
-            Scope::Thing(t) => engine.carrying(&t).map(|x| x.into_iter().collect()).local(),
-            Scope::All => Ok(Vec::new()),
-        };
-        // by the grants, not by who has S open: a unit just joined is open at no peer yet
         let store = &self.store;
-        self.status.wait(&self.streams, scope, |_| carrying, |s| engine.others_may_hold(s).local().or_fail(engine, store).unwrap_or(true))
+        // by the grants, not by who has S open: a unit just joined is open at no peer yet
+        let others = |engine: &mut Engine, s: &Unit| engine.others_may_hold(s).local().or_fail(engine, store).unwrap_or(true);
+        let engine = std::cell::RefCell::new(&mut self.engine);
+        let carrying = |t: &Tid| {
+            let mut e = engine.borrow_mut();
+            let units = e.carrying(t).local()?;
+            Ok((!units.is_empty()).then(|| units.into_iter().filter(|u| others(&mut e, u)).collect()))
+        };
+        self.status.wait(&self.streams, scope, carrying, |s| others(&mut engine.borrow_mut(), s))
     }
 
     /// Tests only: the settle rounds the last step took (the harness caps them: a settle loop

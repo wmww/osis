@@ -149,6 +149,10 @@ impl Ground for Live<'_, '_> {
     fn naming(&mut self, s: &Unit) -> bool {
         self.opens.naming(s)
     }
+    fn beside(&mut self, s: &Unit) -> Result<Vec<Unit>> {
+        let Some(t) = s.tid() else { return Ok(Vec::new()) };
+        Ok(self.cx.engine.carrying(&t).local()?.into_iter().filter(|u| u != s).collect())
+    }
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId> {
         self.opens.leavers(s)
     }
