@@ -30,7 +30,7 @@ fn mistyped_read(db: &Osis, t: Tid) {
 #[test]
 fn a_flood_is_bounded_commits_with_exact_counts() {
     let c = clock();
-    let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
+    let db = osis::internals::create(cfg(0, osis::internals::MemStore::new(), &c)).unwrap();
     let s = SUBJECTS + 4;
     let things: Vec<Tid> = (0..s).map(|_| db.commit_with(|w| {
         let t = w.create_held()?;
@@ -65,7 +65,7 @@ fn a_flood_is_bounded_commits_with_exact_counts() {
 #[test]
 fn a_clean_close_writes_the_last_counts() {
     let c = clock();
-    let store = osis::MemStore::new();
+    let store = osis::internals::MemStore::new();
     let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
     let t = db.commit_with(|w| {
         let t = w.create_held()?;
@@ -75,7 +75,7 @@ fn a_clean_close_writes_the_last_counts() {
     for _ in 0..3 {
         mistyped_read(&db, t);
     }
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let db = osis::internals::open(cfg(1, store, &c)).unwrap();
     let n: Vec<u64> = notified(&db).into_iter().filter(|(k, _)| k.kind == K::Mismatch).map(|(_, n)| n).collect();
     assert_eq!(n, vec![3]);
@@ -93,13 +93,13 @@ fn a_session_ended_without_closing_is_told_at_the_next_open() {
     let c = clock();
     let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
     let t = db.commit_with(|w| w.create_held()).unwrap();
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let db = osis::internals::open(cfg(1, store.clone(), &c)).unwrap();
     assert_eq!(unclosed(&db), 0, "closed cleanly");
     faults.at(0, Fault::Fail);
     assert!(db.commit_set(t, untyped("t:x.0"), &Value::Int(1)).is_err());
     faults.revive();
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     osis::internals::power_cut(&store);
     let db = osis::internals::open(cfg(2, store, &c)).unwrap();
     assert_eq!(unclosed(&db), 1, "the failed session told");

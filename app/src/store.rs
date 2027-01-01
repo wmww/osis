@@ -30,7 +30,7 @@ fn seed(d: &Data) -> Result<()> {
     }
     let me = d.me()?;
     let mut w = d.write();
-    if d.db.role_on(home)? == Some(Role::Admin) {
+    if d.db.role(home)? == Some(Role::Admin) {
         start_setting(&mut w, home)?;
     }
     w.at(home, COLLECTION).set(&Collection { source: Source::Favorites, having: Default::default(), order: Order::Own, arrange: Arrange::Cards, element: None })?;

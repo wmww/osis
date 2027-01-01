@@ -1,7 +1,8 @@
 //! What the two-node and two-account tests share: a node on a manual clock, and commits
 //! delivered by hand (the engine-level path of core's tests).
 use osis::internals::ManualClock;
-use osis::{MemStore, Osis, Role, Store};
+use osis::{Osis, Role};
+use osis::internals::MemStore;
 use std::sync::Arc;
 
 /// A new node in `o` with an account of its own (osis-account), as the app makes one.
@@ -51,9 +52,9 @@ pub fn node(seed: u64, clock: &Arc<ManualClock>) -> Osis {
 }
 
 pub fn cfg(seed: u64, clock: &Arc<ManualClock>) -> osis::internals::Opening {
-    let mut c = osis::internals::Opening::at(Store::Memory(MemStore::new()));
-    c.app.internals.seed = Some(seed);
-    c.app.internals.clock = Some(clock.clone());
+    let mut c = osis::internals::Opening::new(osis::internals::Place::Memory(MemStore::new()), None);
+    c.knobs.seed = Some(seed);
+    c.knobs.clock = Some(clock.clone());
     c
 }
 

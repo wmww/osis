@@ -5,7 +5,8 @@
 
 use crate::common::Held as _;
 use crate::common::{cfg, clock};
-use osis::{Aspect, MemStore, Osis, Store, Tid};
+use osis::{Aspect, Osis, Tid};
+use osis::internals::MemStore;
 use std::io::{Read, Seek, SeekFrom};
 
 const MIB: usize = 1 << 20;
@@ -51,7 +52,7 @@ fn read_all(s: &mut osis::Stream, from: usize) {
         assert!(buf[..n].iter().enumerate().all(|(k, b)| *b == byte(at + k)), "bytes at {at}");
         at += n;
     }
-    assert_eq!(at as u64, s.len());
+    assert_eq!(at as u64, osis::internals::stream_len(&s));
 }
 
 // notes/test-scale.md, Scale: large values stream; spec/data-model.md §6, spec/wire.md §6: from
@@ -65,7 +66,7 @@ fn large_value_read_work_is_linear() {
         let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
         let t = write(&db, mib);
         let mut s = db.at(t, key()).stream().unwrap().unwrap();
-        assert_eq!(s.len(), (mib * MIB) as u64);
+        assert_eq!(osis::internals::stream_len(&s), (mib * MIB) as u64);
         read_all(&mut s, 0);
         let (whole, held) = osis::internals::stream_work(&s);
         let mut s = db.at(t, key()).stream().unwrap().unwrap();
@@ -106,9 +107,9 @@ fn multi_gb_value_streams() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let c = clock();
-    let mut o = osis::internals::Opening::at(Store::Dir(dir.clone()));
-    o.app.internals.seed = Some(0);
-    o.app.internals.clock = Some(c.clone());
+    let mut o = osis::internals::Opening::dir(dir.clone());
+    o.knobs.seed = Some(0);
+    o.knobs.clock = Some(c.clone());
     let db = osis::internals::create(o).unwrap();
     let t = write(&db, mib);
     let mut s = db.at(t, key()).stream().unwrap().unwrap();

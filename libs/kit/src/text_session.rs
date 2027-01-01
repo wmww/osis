@@ -212,7 +212,7 @@ impl Session {
             h();
         }
         if db.aspects(self.tid)?.is_empty() {
-            return Err(Error::UnknownThing { tid: self.tid });
+            return Err(Error::UnknownThing(self.tid));
         }
         let mut w = self.undo.write(db);
         w.at(self.tid, self.key.clone()).path::<String>(self.path.clone()).edit(&base, &buf)?;
@@ -236,7 +236,7 @@ impl Session {
             let told = match self.save_held(&on.db) {
                 Ok((told, _)) => Some(told),
                 Err(e) => {
-                    let gone = matches!(e, Error::UnknownThing { .. });
+                    let gone = matches!(e, Error::UnknownThing(_));
                     (self.tell)(Told::Failed(e));
                     if gone {
                         return;

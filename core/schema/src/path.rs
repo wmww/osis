@@ -1,4 +1,4 @@
-//! Paths into values (notes/api.md Reads) and typed-read errors that carry them
+//! Paths into values (notes/api.md Reading) and typed-read errors that carry them
 //! (spec/versioning.md §5).
 
 use osis_base::{ActorId, Classified, ErrorClass, Strong, Value, Weak};

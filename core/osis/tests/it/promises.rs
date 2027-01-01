@@ -659,7 +659,7 @@ fn a_strong_holds_its_target_and_a_weak_nothing() {
     let write = |w: &World, v: i64| crate::common::TestWrites::commit_with(w.db(0), |x| x.at(u, k.clone()).set(&Value::Int(v))).unwrap();
     let read = |w: &World| match w.db(1).at(u, k.clone()).get() {
         Ok(Some(Value::Int(v))) => Some(v),
-        Ok(None) | Err(osis::Error::UnknownThing { .. } | osis::Error::Permission { .. }) => None,
+        Ok(None) | Err(osis::Error::UnknownThing(_) | osis::Error::Permission { .. }) => None,
         other => panic!("node 1 reads {other:?}"),
     };
     write(&w, 1);
@@ -1072,7 +1072,7 @@ fn a_grant_one_fork_party_never_heard_falls_on_its_side() {
     w.check();
     assert_eq!(w.log.sides[&t].get(&3), Some(&1), "on the side it heard first");
     assert!(told_lost(&w, 3, t), "told it lost read on its side");
-    assert!(w.db(3).role_on(t).unwrap() < Some(Role::Read));
+    assert!(w.db(3).role(t).unwrap() < Some(Role::Read));
     // its side's writes since are not its to read
     let u = w.write(1, t, 1).unwrap();
     w.quiet();
@@ -1344,7 +1344,7 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     set(&w, 0, 1).unwrap();
     w.quiet();
     assert_eq!(read(&w, 1), Some(Value::Int(1)));
-    assert_eq!(w.db(1).role_on(t).unwrap(), Some(Role::Read));
+    assert_eq!(w.db(1).role(t).unwrap(), Some(Role::Read));
     assert!(matches!(set(&w, 1, 2), Err(osis::Error::Permission { .. })), "no chain gives write");
     w.db(0).set_role(t, as_g, None, osis::RoleOpts::default()).unwrap();
     set(&w, 0, 3).unwrap();
@@ -1535,7 +1535,7 @@ fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
     w.quiet();
     let (forks, _) = w.db(2).forks().unwrap();
     assert!(forks.len() == 1 && forks[0].iter().all(|f| f.thing == Some(t) && !f.stands), "node 2 lists the fork with no side: {forks:?}");
-    let pending = |r: osis::Result<_>| matches!(r, Err(osis::Error::Pending { tid }) if tid == t);
+    let pending = |r: osis::Result<_>| matches!(r, Err(osis::Error::Pending(tid)) if tid == t);
     assert!(pending(w.db(2).at(t, crate::world::key(0)).get().map(drop)), "a pending thing's read fails");
     assert!(pending(w.write(2, t, 1).map(drop)), "and its write");
     for i in [0, 1] {
@@ -1569,13 +1569,13 @@ fn a_second_answer_withdraws_no_first() {
     assert!(w.pending(3, t));
     let of = |w: &World, whom: usize| -> osis::Taking {
         let (forks, _) = w.db(3).forks().unwrap();
-        forks.into_iter().flatten().find(|f| f.author == w.party(0) && f.took == osis::Took::Role(w.party(whom))).unwrap()
+        forks.into_iter().flatten().find(|f| f.author == w.party(0) && f.from == Some(w.party(whom))).unwrap()
     };
     let first = of(&w, 1);
-    w.db(3).choose_side(first.commit, first.took).unwrap();
+    w.db(3).choose_side(&first).unwrap();
     assert!(w.pending(3, t) && of(&w, 1).stands, "node 2's revoke is asked about still");
     let second = of(&w, 2);
-    w.db(3).choose_side(second.commit, second.took).unwrap();
+    w.db(3).choose_side(&second).unwrap();
     assert!(!w.pending(3, t) && of(&w, 1).stands && of(&w, 2).stands);
     let who: Vec<bool> = (0..3).map(|i| w.db(3).grants(t).unwrap().contains_key(&w.party(i))).collect();
     assert_eq!((who, w.read(3, t, 0)), (vec![true, false, false], Some(v)));
@@ -2057,7 +2057,7 @@ fn a_node_at_a_new_address_syncs_as_before() {
     let (a, b) = (w.write(0, t, 0).unwrap(), w.write(1, t, 1).unwrap());
     w.quiet();
     w.check();
-    assert_eq!((w.db(0).node_root(), w.db(0).role_on(t).unwrap()), (party, Some(Role::Admin)));
+    assert_eq!((w.db(0).node_root(), w.db(0).role(t).unwrap()), (party, Some(Role::Admin)));
     for i in 0..3 {
         assert_eq!((w.read(i, t, 0), w.read(i, t, 1)), (Some(a), Some(b)), "node {i}");
     }

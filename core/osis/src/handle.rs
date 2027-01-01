@@ -1,10 +1,10 @@
-//! The handle (notes/api.md Handle and lifecycle): `Osis` over one node's engine behind one lock;
+//! The handle (notes/api.md A node): `Osis` over one node's engine behind one lock;
 //! every call drains what the engine tells into the dispatcher's queue before the lock is released,
 //! so the queue is in commit order.
 
 use crate::error::{Error, Result};
-use crate::net::Runtime;
-use crate::share::Address;
+use crate::internals::{Opening, Place};
+use crate::net::{Net, Wire};
 use crate::syncing::{Asked, Statuses, Syncs};
 use crate::watch::{Dispatch, Msg, Read, Reading, Readings, lock};
 use osis_base::{ActorId, Clock, SystemClock, Tid};
@@ -16,10 +16,11 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Default bound on what one read holds in memory: 64 MiB.
-const DEFAULT_LIMIT: usize = 64 << 20;
+/// The most one read holds in memory, in bytes: 64 MiB, of the value's canonical bytes, of what its links decode to, and of
+/// the aspect's state as held in memory (about 100 times its value for maps of small entries).
+pub(crate) const READ_LIMIT: usize = 64 << 20;
 
-/// A store in memory; clones share it, so a test can close a node and open it again. Like a
+/// A store in memory that outlives its node: clones share it, so a test can close a node and open it again. Like a
 /// store in a directory, it is one node's until that node is closed (`InUse`).
 #[derive(Clone, Debug, Default)]
 pub struct MemStore {
@@ -30,63 +31,9 @@ pub struct MemStore {
 }
 
 impl MemStore {
-    /// An empty store.
+    /// An empty one.
     pub fn new() -> MemStore {
         MemStore::default()
-    }
-}
-
-/// Where a node's data lives.
-#[derive(Clone, Debug)]
-pub enum Store {
-    /// In memory, gone with the last clone of the `MemStore`.
-    Memory(MemStore),
-    /// In this directory.
-    Dir(std::path::PathBuf),
-}
-
-/// How a node with a store of its own runs (`Osis::create`, `open`, `pair`).
-#[derive(Clone, Default)]
-pub struct Config {
-    /// How this handle behaves, as a thin client's does.
-    pub app: AppConfig,
-    /// Where background sync runs (default `Runtime::None`: no network; `Invalid` with `dial`).
-    pub runtime: Runtime,
-    /// Nodes this node dials whenever it may share something with them: each a node listening
-    /// at that address with that key. A dial candidate only: what syncs is decided by what both
-    /// nodes hold, never by this list, and nothing of it is stored.
-    pub dial: Vec<Address>,
-    /// Finding other nodes on the local network, with a runtime (default on).
-    pub lan: crate::Lan,
-}
-
-impl Config {
-    /// `Invalid` for what would silently do nothing: nodes to dial with no runtime to reach them.
-    fn check(&self) -> Result<()> {
-        let offline = matches!(self.runtime, Runtime::None);
-        if !self.dial.is_empty() && offline && self.app.internals.net.is_none() {
-            return Err(Error::Invalid("Config.dial with Runtime::None: nothing would sync; set Config.runtime".into()));
-        }
-        Ok(())
-    }
-}
-
-/// How one `Osis` handle behaves, whether its data is here or at another node: all of a thin
-/// client's config (`Osis::connect`), and `Config::app` of a node.
-#[derive(Clone)]
-pub struct AppConfig {
-    /// The most a read holds, in bytes: of the value's canonical bytes, of what its links decode
-    /// to, and of the aspect's state as held in memory (about 100 times its value for maps of small
-    /// entries); past it the read fails `TooLarge` (read by stream or path).
-    pub read_limit: usize,
-    /// Test hooks.
-    #[doc(hidden)]
-    pub internals: crate::internals::Knobs,
-}
-
-impl Default for AppConfig {
-    fn default() -> AppConfig {
-        AppConfig { read_limit: DEFAULT_LIMIT, internals: Default::default() }
     }
 }
 
@@ -96,7 +43,7 @@ pub(crate) struct Locked {
     pub node: osis_sync::Node,
     pub events: Receiver<Fires>,
     pub seq: u64,
-    /// What sync steps under this hold gave, for `Net::carry`.
+    /// What sync steps under this hold gave, for `Wire::carry`.
     pub out: Vec<osis_sync::Out>,
     /// With no network: the node's wake (its monotonic clock), run at the next call due.
     pub wake: Option<osis_base::Mono>,
@@ -121,17 +68,21 @@ pub(crate) struct Locked {
 /// A clean close ends the session (`SESSION`); the store's own failure leaves it open.
 impl Drop for Locked {
     fn drop(&mut self) {
-        let e = self.engine();
-        if !e.closed() {
-            let _ = e.write_notifications(true);
-            let _ = e.remove_app_record(SESSION);
-        }
+        self.end_session();
     }
 }
 
 impl Locked {
     pub fn engine(&mut self) -> &mut Engine {
         self.node.engine()
+    }
+
+    fn end_session(&mut self) {
+        let e = self.engine();
+        if !e.closed() {
+            let _ = e.write_notifications(true);
+            let _ = e.remove_app_record(SESSION);
+        }
     }
 
     /// One sync step; its outputs go with the hold's.
@@ -182,19 +133,17 @@ pub(crate) struct Inner {
     /// With no network: when the node wakes, kept by the dispatcher.
     pub tick: Mutex<Option<osis_base::Mono>>,
     pub clock: Arc<dyn Clock>,
-    /// A runtime is configured (`Config::runtime`): timers run (`Inner::after`).
+    /// The node has a network: timers run (`Inner::after`).
     pub timers: bool,
     /// Where sync's outputs go.
-    pub net: crate::net::Net,
-    /// The store's directory (its client socket is named by it).
-    pub store_dir: Option<std::path::PathBuf>,
+    pub net: Wire,
     /// Futures waiting on sync (`redeem`): polled again after each step.
     pub waiters: Mutex<Vec<std::task::Waker>>,
     /// A thin client (`Osis::connect`): its node's answers to who it is. Its
     /// own engine is a scratch one no call reads.
     pub thin: std::sync::OnceLock<crate::port::client::Thin>,
-    /// User handles and whether the store closed (the last field: it drops after `eng`).
-    pub life: LifeGuard,
+    /// Whether the driver task still runs.
+    pub life: Arc<Life>,
 }
 
 impl Inner {
@@ -204,8 +153,8 @@ impl Inner {
         Some(Duration::from_millis(at.0.saturating_sub(self.clock.mono().0)))
     }
 
-    /// Runs `f` once `d` has passed, on a thread of its own; `false` with no runtime configured
-    /// (`Runtime::None`: nothing runs in the background).
+    /// Runs `f` once `d` has passed, on a thread of its own; `false` with no network (nothing runs in
+    /// the background).
     pub(crate) fn after(&self, d: Duration, f: Box<dyn FnOnce() + Send>) -> bool {
         self.timers
             && std::thread::Builder::new()
@@ -218,69 +167,33 @@ impl Inner {
     }
 }
 
-/// What `close` waits on: the count of user handles (clones, `WeakOsis::upgrade`, streams,
-/// watches; not the dispatcher's or timers' short-lived ones), whether `Inner` is gone,
-/// and whether the driver task still runs (`DriverAlive`).
+/// What `close` waits on: whether the driver task still runs (`DriverAlive`).
 #[derive(Default)]
 pub(crate) struct Life {
-    m: Mutex<(usize, bool, bool)>,
+    driver: Mutex<bool>,
     cv: std::sync::Condvar,
 }
 
-impl Life {
-    /// Changes the count of user handles, returning it.
-    fn users(&self, d: isize) -> usize {
-        let mut g = lock(&self.m);
-        g.0 = g.0.saturating_add_signed(d);
-        self.cv.notify_all();
-        g.0
-    }
-}
-
-/// Marks the store closed when `Inner` drops.
-pub(crate) struct LifeGuard(pub(crate) Arc<Life>);
-
-impl Drop for LifeGuard {
-    fn drop(&mut self) {
-        lock(&self.0.m).1 = true;
-        self.0.cv.notify_all();
-    }
-}
-
-/// Held by the driver task on a multi-thread runtime until it ends (on osis's own, until that
-/// runtime is shut down after it, `net::OwnRuntime`): `close` returns only after, so nothing of
-/// the node is left to poll the runtime, and the app may shut its own down next.
+/// Held by the driver task until osis's runtime is shut down after it (`net::OwnRuntime`): `close` returns only after, so the
+/// node's ports are free and nothing of it runs on.
 pub(crate) struct DriverAlive(Arc<Life>);
 
 impl DriverAlive {
     pub(crate) fn new(life: &Arc<Life>) -> DriverAlive {
-        lock(&life.m).2 = true;
+        *lock(&life.driver) = true;
         DriverAlive(life.clone())
     }
 }
 
 impl Drop for DriverAlive {
     fn drop(&mut self) {
-        lock(&self.0.m).2 = false;
+        *lock(&self.0.driver) = false;
         self.0.cv.notify_all();
     }
 }
 
-/// What `Osis::close` found. Either way this handle is gone.
-#[must_use]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Close {
-    /// The node is closed: its store can be opened again.
-    Closed,
-    /// `handles` other handles keep the node open.
-    StillOpen {
-        /// How many.
-        handles: usize,
-    },
-}
-
-/// A handle to a node, or for a thin client to a node elsewhere. Clones share it, and it closes
-/// with the last one. Every read is on `Reads`, which this derefs to.
+/// A handle to a node, here or elsewhere (`connect`). Clones share the node, and so does each `Watch`: it closes once the last
+/// one goes, or at once by `close`. Every read is on `Reads`, which this derefs to.
 #[derive(Clone)]
 pub struct Osis(Reads);
 
@@ -319,33 +232,14 @@ impl std::borrow::Borrow<Reads> for Osis {
 
 /// A handle that reads and does nothing else. An `&Osis` is one (`Deref`), and a watch's `read` gives one, which is of no use
 /// once that `read` ended.
+#[derive(Clone)]
 pub struct Reads {
     pub(crate) inner: Arc<Inner>,
-    /// Counted in `Life` (an app's handle; internal short-lived ones are not).
-    user: bool,
-    /// The actor this handle acts as (`act_as`): `author()`, and every read and write held to its
+    /// The actor this handle acts as (`act_as`): `actor()`, and every read and write held to its
     /// roles. `None`: this node's own.
     pub(crate) acting: Option<ActorId>,
     /// The watch's reading this reads for (`Watch::read`).
     pub(crate) reading: Option<Arc<Reading>>,
-}
-
-impl Clone for Reads {
-    /// Always a user handle (a callback may keep a clone of the `&Osis` it is passed).
-    fn clone(&self) -> Reads {
-        let mut o = Reads::user(self.inner.clone());
-        o.acting = self.acting;
-        o.reading = self.reading.clone();
-        o
-    }
-}
-
-impl Drop for Reads {
-    fn drop(&mut self) {
-        if self.user {
-            self.inner.life.0.users(-1);
-        }
-    }
 }
 
 impl std::fmt::Debug for Reads {
@@ -360,20 +254,14 @@ impl std::fmt::Debug for Osis {
     }
 }
 
-/// A handle that does not keep the node open (`Osis::downgrade`).
+/// What does not keep the node open.
 #[derive(Clone, Debug)]
-pub struct WeakOsis(pub(crate) std::sync::Weak<Inner>);
+pub(crate) struct WeakOsis(pub(crate) std::sync::Weak<Inner>);
 
 impl WeakOsis {
     /// The node, if still open.
-    pub fn upgrade(&self) -> Option<Osis> {
-        self.0.upgrade().map(Osis::user)
-    }
-
-    /// For osis's own short-lived use (an engine call, a timer): not counted as a user handle,
-    /// so `close` waits for it to end.
     pub(crate) fn hold(&self) -> Option<Osis> {
-        self.0.upgrade().map(|i| Osis::internal(i, None))
+        self.0.upgrade().map(|i| Osis::of(i, None))
     }
 }
 
@@ -403,28 +291,28 @@ fn told(dir: &std::path::Path, e: osis_store::Error) -> Error {
 }
 
 /// `e` of making or opening `store`'s file, told by its files where it has any (`told`).
-fn told_of(store: &Store, e: osis_store::Error) -> Error {
+fn told_of(store: &Place, e: osis_store::Error) -> Error {
     match store {
-        Store::Dir(p) => told(p, e),
-        Store::Memory(_) => osis_engine::Error::from(e).into(),
+        Place::Dir(p) => told(p, e),
+        Place::Memory(_) => osis_engine::Error::from(e).into(),
     }
 }
 
 /// Why `store`'s node is not open.
-fn unopened(store: &Store, why: &str) -> Error {
+fn unopened(store: &Place, why: &str) -> Error {
     Error::Storage(match store {
-        Store::Dir(p) => format!("{} could not be opened: {why}. The disk failed, the file is damaged, or another version of osis made it. Nothing was repaired.", p.join("db.redb").display()),
-        Store::Memory(_) => why.into(),
+        Place::Dir(p) => format!("{} could not be opened: {why}. The disk failed, the file is damaged, or another version of osis made it. Nothing was repaired.", p.join("db.redb").display()),
+        Place::Memory(_) => why.into(),
     })
 }
 
 /// A store's backend and key root (`<store>/db.redb`, `<store>/root`), for `create` (`make`) or
 /// `open`. The files that show no store can be made, or opened, here are left untouched, and
 /// opening makes none.
-fn disk(store: &Store, make: bool) -> Result<(Box<dyn osis_store::Backend>, Box<dyn osis_store::RootStorage>)> {
+fn disk(store: &Place, make: bool) -> Result<(Box<dyn osis_store::Backend>, Box<dyn osis_store::RootStorage>)> {
     match store {
-        Store::Memory(m) => Ok((Box::new(m.backend.lease().map_err(|_| Error::InUse)?), Box::new(m.root.clone()))),
-        Store::Dir(p) => {
+        Place::Memory(m) => Ok((Box::new(m.backend.lease().map_err(|_| Error::InUse)?), Box::new(m.root.clone()))),
+        Place::Dir(p) => {
             use osis_store::RootStorage;
             let root = osis_store::FileRoot::new(p.join("root"));
             let keyed = root.load().map_err(|e| told(p, osis_store::Error::Root(e)))?.is_some();
@@ -456,8 +344,8 @@ fn disk(store: &Store, make: bool) -> Result<(Box<dyn osis_store::Backend>, Box<
     }
 }
 
-fn rng(cfg: &Config, salt: u64) -> Box<dyn osis_crypto::NodeRng> {
-    match cfg.app.internals.seed {
+fn rng(o: &Opening, salt: u64) -> Box<dyn osis_crypto::NodeRng> {
+    match o.knobs.seed {
         Some(s) => Box::new(SeededRng::from_u64(s.wrapping_add(salt))),
         None => Box::new(OsRng),
     }
@@ -466,13 +354,13 @@ fn rng(cfg: &Config, salt: u64) -> Box<dyn osis_crypto::NodeRng> {
 /// The rng salt of an open under a test seed: differs per open of a store, or every open would
 /// draw one session nonce and void its earlier commits (spec/crdt.md §2.1). Deterministic per
 /// store, kept beside it. Without a seed the rng is the OS's, so nothing is counted.
-fn open_salt(store: &Store, cfg: &Config) -> Result<u64> {
-    if cfg.app.internals.seed.is_none() {
+fn open_salt(o: &Opening) -> Result<u64> {
+    if o.knobs.seed.is_none() {
         return Ok(0);
     }
-    let n = match store {
-        Store::Memory(m) => m.opens.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-        Store::Dir(p) => {
+    let n = match &o.place {
+        Place::Memory(m) => m.opens.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        Place::Dir(p) => {
             let f = p.join("seeded-opens");
             let n = std::fs::read_to_string(&f).ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
             std::fs::write(&f, n.wrapping_add(1).to_string()).map_err(|e| Error::Storage(format!("{}: {e}", f.display())))?;
@@ -489,8 +377,8 @@ pub(crate) fn sync_err(e: osis_sync::Error) -> Error {
     }
 }
 
-fn clock(cfg: &Config) -> Arc<dyn Clock> {
-    cfg.app.internals.clock.clone().unwrap_or_else(|| Arc::new(SystemClock))
+fn clock(o: &Opening) -> Arc<dyn Clock> {
+    o.knobs.clock.clone().unwrap_or_else(|| Arc::new(SystemClock))
 }
 
 /// The app record holding this node's dialable secret.
@@ -504,12 +392,12 @@ const SESSION: &str = "session";
 const NOTIFICATION_KEEP_MS: u64 = 30 * 24 * 3_600_000;
 
 /// This node's dialable secret, made on first use.
-fn node_secret(e: &mut Engine, cfg: &Config, salt: u64) -> Result<osis_transport::StaticSecret> {
+fn node_secret(e: &mut Engine, o: &Opening, salt: u64) -> Result<osis_transport::StaticSecret> {
     if let Some(b) = e.app_record(NODE_KEY)? {
         let b: [u8; 32] = b.as_slice().try_into().map_err(|_| Error::Storage("node key record".into()))?;
         return Ok(osis_transport::StaticSecret::from_bytes(b));
     }
-    new_node_secret(e, &mut *rng(cfg, salt ^ 3))
+    new_node_secret(e, &mut *rng(o, salt ^ 3))
 }
 
 /// A new dialable secret from `rng`, in place of any old one (first use, `rotate_peer_address`).
@@ -521,45 +409,60 @@ pub(crate) fn new_node_secret(e: &mut Engine, rng: &mut dyn osis_crypto::Rng) ->
 }
 
 impl Osis {
-    /// Creates a node: a new store, with its actor (`node_actor()`) and its node root (`node_root()`). Fails
-    /// `Storage` where the directory holds a store or a part of one, which it leaves as it is. One
-    /// cut short by a crash left nothing, and is run again.
-    pub fn create(store: Store, cfg: Config) -> Result<Osis> {
-        cfg.check()?;
-        let (b, r) = disk(&store, true)?;
-        let clock = clock(&cfg);
-        let [part, sync] = osis_store::Store::create_parts(b, r, Default::default(), &mut *rng(&cfg, 4)).map_err(|e| told_of(&store, e))?;
-        let sync = osis_sync::Store::open(sync, rng(&cfg, 1)).map_err(sync_err)?;
-        let mut engine = Engine::create(part, sync.cipher(), clock.clone(), rng(&cfg, 0))?;
+    /// Makes a new node, its data in the directory `dir`, which is made too, and opens it. `Storage` where the directory holds a
+    /// node's data or a part of it, which is left as it is. One cut short by a crash left nothing, and is run again.
+    pub fn create(dir: impl AsRef<std::path::Path>, net: Option<Net>) -> Result<Osis> {
+        Osis::made(Opening::new(Place::Dir(dir.as_ref().into()), net))
+    }
+
+    /// Opens the node whose data is in `dir`. `NoStore` where none was ever made there, and nothing is made: a mistyped path
+    /// would else begin a new node, with none of the user's data. `InUse` while another program has it open, which may let
+    /// this one use it (`Login::Store`).
+    pub fn open(dir: impl AsRef<std::path::Path>, net: Option<Net>) -> Result<Osis> {
+        Osis::opened(Opening::new(Place::Dir(dir.as_ref().into()), net))
+    }
+
+    /// Makes a new node that keeps its data in memory, gone once it closes: for a test, or for what is not to last.
+    pub fn in_memory(net: Option<Net>) -> Result<Osis> {
+        Osis::made(Opening::new(Place::Memory(MemStore::new()), net))
+    }
+
+    /// `create`, of `o`.
+    pub(crate) fn made(o: Opening) -> Result<Osis> {
+        let urls = o.urls()?;
+        let (b, r) = disk(&o.place, true)?;
+        let clock = clock(&o);
+        let [part, sync] = osis_store::Store::create_parts(b, r, Default::default(), &mut *rng(&o, 4)).map_err(|e| told_of(&o.place, e))?;
+        let sync = osis_sync::Store::open(sync, rng(&o, 1)).map_err(sync_err)?;
+        let mut engine = Engine::create(part, sync.cipher(), clock.clone(), rng(&o, 0))?;
         // the node root keeps its notifications (spec/sync-set.md §1): an app may change it
         let keep = osis_schema::History::AfterReplaced(NOTIFICATION_KEEP_MS);
         let mut m = osis_engine::Mutation::new();
         m.set(engine.root(), &ct::RETENTION, &ct::RetentionSetting::of(ct::NOTIFICATION.name(), keep))?;
         engine.write(m)?;
-        Osis::start(engine, sync, clock, store, &cfg, 0)
+        Osis::start(engine, sync, clock, &o, urls, 0)
     }
 
-    /// Opens an existing store. `NoStore` where `create` never finished one. `Storage` says which of
-    /// its files is missing or damaged; nothing is repaired or made.
-    pub fn open(store: Store, cfg: Config) -> Result<Osis> {
-        cfg.check()?;
-        let (b, r) = disk(&store, false)?;
-        let clock = clock(&cfg);
-        let salt = open_salt(&store, &cfg)?;
+    /// `open`, of `o`.
+    pub(crate) fn opened(o: Opening) -> Result<Osis> {
+        let urls = o.urls()?;
+        let (b, r) = disk(&o.place, false)?;
+        let clock = clock(&o);
+        let salt = open_salt(&o)?;
         let opened = || {
-            let [part, sync] = osis_store::Store::open_parts(b, r, Default::default()).map_err(|e| told_of(&store, e))?;
-            let sync = osis_sync::Store::open(sync, rng(&cfg, salt ^ 1)).map_err(sync_err)?;
-            let e = Engine::open(part, sync.cipher(), clock.clone(), rng(&cfg, salt))?;
-            Osis::start(e, sync, clock, store.clone(), &cfg, salt)
+            let [part, sync] = osis_store::Store::open_parts(b, r, Default::default()).map_err(|e| told_of(&o.place, e))?;
+            let sync = osis_sync::Store::open(sync, rng(&o, salt ^ 1)).map_err(sync_err)?;
+            let e = Engine::open(part, sync.cipher(), clock.clone(), rng(&o, salt))?;
+            Osis::start(e, sync, clock, &o, urls, salt)
         };
         // (a store that failed fails what comes after as closed)
-        opened().map_err(|e| if e == Error::Closed { unopened(&store, "its storage failed") } else { e })
+        opened().map_err(|e| if e == Error::Closed { unopened(&o.place, "its storage failed") } else { e })
     }
 
-    fn start(mut engine: Engine, sync: osis_sync::Store, clock: Arc<dyn Clock>, store: Store, cfg: &Config, salt: u64) -> Result<Osis> {
+    fn start(mut engine: Engine, sync: osis_sync::Store, clock: Arc<dyn Clock>, o: &Opening, urls: Vec<String>, salt: u64) -> Result<Osis> {
         // store files open to others than their owner: tightened where possible (best effort), else
         // reported
-        if let Store::Dir(p) = &store {
+        if let Place::Dir(p) = &o.place {
             for f in [p.clone(), p.join("db.redb"), p.join("root")] {
                 if let Some(why) = osis_store::restrict_to_owner(&f) {
                     engine.notify(osis_engine::Note::store_readable(why));
@@ -573,24 +476,18 @@ impl Osis {
         engine.set_app_record(SESSION, &[])?;
         let (root, actor) = (engine.root(), engine.node_actor());
         let events = engine.subscribe();
-        let secret = node_secret(&mut engine, cfg, salt)?;
-        let config = osis_sync::SyncConfig { key: Some(osis_sync::NodeKey(secret.public_key())), dial: cfg.dial.iter().map(|a| (a.name, a.at.clone())).collect(), ..Default::default() };
+        let secret = node_secret(&mut engine, o, salt)?;
+        let dial = o.net.iter().flat_map(|n| &n.dial).map(|a| (a.name, a.at.clone())).collect();
+        let config = osis_sync::SyncConfig { key: Some(osis_sync::NodeKey(secret.public_key())), dial, ..Default::default() };
         #[cfg_attr(not(debug_assertions), allow(unused_mut))]
-        let mut sync = osis_sync::Node::open(engine, sync, config, rng(cfg, salt ^ 2));
+        let mut sync = osis_sync::Node::open(engine, sync, config, rng(o, salt ^ 2));
         #[cfg(debug_assertions)]
-        if let Some((only, sink)) = cfg.app.internals.trace.clone() {
+        if let Some((only, sink)) = o.knobs.trace.clone() {
             sync.trace(only, Box::new(move |l| sink(l)));
         }
-        let dispatch = Dispatch::new(cfg.app.internals.pump);
-        let (mut net, driver) = crate::net::Net::new(&cfg.runtime, cfg.app.internals.net.as_ref())?;
-        if let crate::net::Net::Manual { net: m, index } = &mut net {
-            *index = m.join();
-        }
+        let dispatch = Dispatch::new(o.knobs.pump);
+        let (net, driver) = Wire::new(o)?;
         let mut locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, woken: None, secret, port: Default::default(), remote: None, notify_at: None, syncs: Syncs::default(), erased: 0 };
-        let store_dir = match &store {
-            Store::Dir(p) => Some(p.clone()),
-            Store::Memory(_) => None,
-        };
         let inner = Arc::new(Inner {
             shown: Mutex::new(publish(&mut locked)),
             found: Mutex::new(Vec::new()),
@@ -599,22 +496,24 @@ impl Osis {
             dispatch,
             root,
             actor,
-            limit: cfg.app.read_limit,
-            _kept: cfg.app.internals.kept.clone(),
+            limit: o.read_limit,
+            _kept: o.knobs.kept.clone(),
             statuses: Mutex::default(),
             readings: Readings::default(),
             tick: Mutex::new(None),
             clock: clock.clone(),
-            timers: !matches!(cfg.runtime, Runtime::None),
+            timers: matches!(net, Wire::Driver { .. }),
             net,
-            store_dir,
             waiters: Mutex::new(Vec::new()),
             thin: std::sync::OnceLock::new(),
-            life: LifeGuard(Arc::default()),
+            life: Arc::default(),
         });
         inner.dispatch.start(Arc::downgrade(&inner))?;
-        let db = Osis::user(inner);
-        db.go_online(cfg, driver)?;
+        let db = Osis::of(inner, None);
+        if let Err(e) = db.go_online(o, urls, driver) {
+            db.close();
+            return Err(e);
+        }
         // the first step settles every module (and dials what the config names)
         let failed = db.locked(|l| {
             l.handle(osis_sync::Input::Wrote);
@@ -622,83 +521,64 @@ impl Osis {
             e.closed().then(|| e.fault().unwrap_or("its storage failed").to_string())
         });
         let Some(why) = failed else { return Ok(db) };
-        drop(db.close());
-        Err(unopened(&store, &why))
+        db.close();
+        Err(unopened(&o.place, &why))
     }
 
-    pub(crate) fn user(inner: Arc<Inner>) -> Osis {
-        Osis(Reads::user(inner))
+    pub(crate) fn of(inner: Arc<Inner>, acting: Option<ActorId>) -> Osis {
+        Osis(Reads { inner, acting, reading: None })
     }
 
-    /// A handle for osis's own short-lived use, not counted.
-    pub(crate) fn internal(inner: Arc<Inner>, acting: Option<ActorId>) -> Osis {
-        Osis(Reads { inner, user: false, acting, reading: None })
-    }
-
-    /// A handle acting as `actor`, whose keys this node holds (notes/client-port.md §3): `author()`
+    /// A handle acting as `actor`, whose keys this node holds (notes/client-port.md §3): `actor()`
     /// is that one, a read shows what it may read and nothing else (what it may not reads as a
     /// thing this node does not know), a write or revert needs its roles, not this node's. Calls
     /// on the tid-addressed read and write paths only: the sharing, sync and process-wide calls do
     /// not honour it yet (issues/act-as-several.md), so it stays inside the crate.
     pub(crate) fn act_as(&self, actor: ActorId) -> Osis {
-        Osis::internal(self.inner.clone(), Some(actor))
+        Osis::of(self.inner.clone(), Some(actor))
     }
 
-    /// A handle that does not keep the node open.
-    pub fn downgrade(&self) -> WeakOsis {
+    /// What does not keep the node open.
+    pub(crate) fn downgrade(&self) -> WeakOsis {
         WeakOsis(Arc::downgrade(&self.inner))
     }
 
-    /// Closes this handle. With no other handle left (clones, watches, upgraded `WeakOsis`, value streams),
-    /// returns once the node is closed (every commit is already
-    /// durable), so the store can be opened again at once; a callback still running ends first.
-    /// While other handles keep it open, this one is closed and it returns
-    /// `Close::StillOpen` at once. From a callback (the dispatcher, which holds the node while it
-    /// runs) it fails `Invalid` at once: drop the handle instead. Never call it while holding
-    /// something a running callback may wait for (a lock, a channel it awaits): close waits for
-    /// that callback.
-    pub fn close(self) -> Result<Close> {
-        if self.inner.dispatch.shared.on_dispatcher() {
-            return Err(Error::Invalid("close() from a callback would wait on itself; drop the handle".into()));
+    /// Closes the node, whoever else has a handle to it: when this returns its data can be opened again. Every commit is
+    /// stored as it is made, so nothing is lost. What another handle, a watch or a stream does from then on fails `Closed`. A
+    /// client ends its connection, and its node stays as it is.
+    pub fn close(self) {
+        crate::port::client::close(&self);
+        self.locked(|l| {
+            l.end_session();
+            l.engine().release();
+        });
+        for w in std::mem::take(&mut *lock(&self.inner.waiters)) {
+            w.wake();
         }
-        let life = self.inner.life.0.clone();
-        drop(self);
-        // what still holds it besides user handles (a callback, an engine call, a timer) ends,
-        // then the driver task (in place on a multi-thread runtime: the task holding the lock may need that
-        // worker's tasks)
-        let (users, closed, _) = crate::net::blocking(|| *life.cv.wait_while(lock(&life.m), |(users, closed, driver)| *users == 0 && !(*closed && !*driver)).unwrap_or_else(|e| e.into_inner()));
-        if !closed {
-            return Ok(Close::StillOpen { handles: users });
+        self.inner.net.end();
+        // (the driver may wait for a call this is made in)
+        if !self.inner.dispatch.shared.on_dispatcher() {
+            let life = &self.inner.life;
+            crate::net::blocking(|| drop(life.cv.wait_while(lock(&life.driver), |runs| *runs)));
         }
-        Ok(Close::Closed)
     }
 }
 
 impl Reads {
-    fn user(inner: Arc<Inner>) -> Reads {
-        inner.life.0.users(1);
-        Reads { inner, user: true, acting: None, reading: None }
-    }
-
     /// The node root, this node's own thing: it holds what this node alone keeps and syncs (`core::HOLDS`), and
     /// names the thing it keeps its settings on (`core::SETTINGS`). No
     /// other node reads it unless granted a role on it, as on any thing; grant nobody admin: it lets them act as this node
     /// (`core::CLIENTS`). Its writes beside others in a
     /// `Write` are a commit of their own in the same transaction, so a thing it holds can be made
-    /// in one write with its strong. A thin client: its node's.
+    /// in one write with its strong. A client: that of its node, on which it has no role.
     pub fn node_root(&self) -> Tid {
         self.inner.thin.get().map_or(self.inner.root, |t| t.root)
     }
 
-    /// The node's actor: whom to grant what this node alone is to have. A thin client: its node's.
-    pub fn node_actor(&self) -> ActorId {
-        self.inner.thin.get().map_or(self.inner.actor, |t| t.actor)
-    }
-
-    /// Who this handle is: `node_actor()`, or on a client with an actor of its own, that one. What it
-    /// writes is written as this one, or as an actor this one may write as (`Write::act_as`).
-    pub fn author(&self) -> ActorId {
-        self.acting.unwrap_or_else(|| self.inner.thin.get().map_or(self.inner.actor, |t| t.author))
+    /// Who this handle acts as, whom others grant a role and see as the author of what it writes: the node, or on a client the
+    /// client's own. A write may be by an actor this one may write as instead (`Write::act_as`).
+    pub fn actor(&self) -> ActorId {
+        self.acting.unwrap_or_else(|| self.inner.thin.get().map_or(self.inner.actor, |t| t.actor))
     }
 
     /// Runs `f` on the engine under the node lock, then queues its events for the
@@ -708,7 +588,7 @@ impl Reads {
     }
 
     /// Runs `f` under the node lock. A write in it steps sync (`Input::Wrote`); what sync steps
-    /// give is carried out (`Net::carry`), the engine's events go to the dispatcher, and once
+    /// give is carried out (`Wire::carry`), the engine's events go to the dispatcher, and once
     /// the lock is released the futures waiting on sync are polled again.
     pub(crate) fn locked<R>(&self, f: impl FnOnce(&mut Locked) -> R) -> R {
         self.holding(lock(&self.inner.eng), f)
@@ -804,7 +684,7 @@ impl Reads {
 
     /// Has the dispatcher wake the node, where no network's loop does.
     fn keep_tick(&self, l: &Locked) {
-        if matches!(self.inner.net, crate::net::Net::Off) {
+        if matches!(self.inner.net, Wire::Off) {
             let was = std::mem::replace(&mut *lock(&self.inner.tick), l.wake);
             if l.wake.is_some_and(|at| was.is_none_or(|w| at < w)) {
                 self.inner.dispatch.send(0, Msg::Tick);
@@ -873,14 +753,12 @@ impl Reads {
 
     /// This handle, reading for no watch.
     pub(crate) fn outside(&self) -> Reads {
-        let mut o = Reads::user(self.inner.clone());
-        o.acting = self.acting;
-        o
+        Reads { inner: self.inner.clone(), acting: self.acting, reading: None }
     }
 
     /// This handle, reading for `r`.
     pub(crate) fn reading(&self, r: Arc<Reading>) -> Reads {
-        Reads { inner: self.inner.clone(), user: false, acting: self.acting, reading: Some(r) }
+        Reads { inner: self.inner.clone(), acting: self.acting, reading: Some(r) }
     }
 
     /// When the writer next acts on the clock, as it last published.

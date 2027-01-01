@@ -7,9 +7,9 @@ use crate::commit_id::{CommitId, Place, Start};
 use crate::commits::{Body, Commit, Page, Part, Scope};
 use crate::error::{Error, Result};
 use crate::read::Grant;
-use crate::share::{Link, LinkInfo, RoleOpts};
+use crate::share::{Address, Link, RoleOpts};
 use crate::backlinks::Backlink;
-use crate::forks::{Taking, Took};
+use crate::forks::Taking;
 use crate::syncing::{Status, SyncState};
 use crate::write::WriteOp;
 use osis_base::{ActorId, Ak, CommitId as RawCommitId, CreationRecord, Role, Tid, Time, Ts, Value};
@@ -329,22 +329,7 @@ macro_rules! form_enum {
     };
 }
 
-/// A fieldless enum as its place in a table of its cases.
-macro_rules! form_place {
-    ($t:ty, $what:literal, [$($case:expr),+ $(,)?]) => {
-        impl Form for $t {
-            fn to_wire(&self) -> Value {
-                const CASES: &[$t] = &[$($case),+];
-                Value::uint(CASES.iter().position(|k| k == self).unwrap_or(0) as u64)
-            }
-            fn from_wire(v: Value) -> Result<$t> {
-                const CASES: &[$t] = &[$($case),+];
-                CASES.get(usize::from_wire(v)?).copied().ok_or_else(|| bad($what))
-            }
-        }
-    };
-}
-form_place!(SyncState, "sync state", [SyncState::Synced, SyncState::Syncing, SyncState::NotConnected, SyncState::Stranded]);
+form_enum!(SyncState, "sync state", { 0 => Synced, 1 => Syncing, 2 => NotConnected, 3 => Stranded(by) });
 
 /// A type with a text form (`Display`, `FromStr`) as its text.
 macro_rules! form_text {
@@ -359,12 +344,11 @@ macro_rules! form_text {
         }
     )+};
 }
-form_text!(Link);
+form_text!(Link, Address);
 
 form_struct!(Grant, "grant", [role, may_grant, history]);
 form_struct!(RoleOpts, "role options", [keep_copy, leave_adminless]);
-form_struct!(LinkInfo, "link info", [actor, target, role, until, single_use]);
-form_struct!(Taking, "taking", [commit, thing, author, took, stands, roles]);
+form_struct!(Taking, "taking", [commit, thing, author, from, stands, roles]);
 form_struct!(Backlink, "backlink", [thing, aspect, strong]);
 form_struct!(PathOp, "path op", [path, op]);
 
@@ -394,7 +378,6 @@ form_enum!(WriteOp, "write op", {
     8 => PurgeOnReplace { tid, key, on },
 });
 form_enum!(Body<Value>, "body", { 0 => Value(v), 1 => TooLarge, 2 => Purged(by), 3 => NotHere });
-form_enum!(Took, "taking", { 0 => Role(actor), 1 => Keys });
 form_enum!(Scope, "scope", { 0 => Thing(t), 1 => Aspects(v), 2 => Commit(c) });
 form_enum!(Start, "start", { 0 => Newest, 1 => Oldest, 2 => Before(p), 3 => After(p) });
 impl Form for Path {
@@ -459,14 +442,14 @@ impl Form for Commit {
     }
 }
 
-/// `[connected, state, full, [stranded_by*]]`.
+/// `[connected, state, full]`.
 impl Form for Status {
     fn to_wire(&self) -> Value {
-        (self.connected, self.state, self.full, self.stranded_by.clone()).to_wire()
+        (self.connected, self.state.clone(), self.full).to_wire()
     }
     fn from_wire(v: Value) -> Result<Status> {
-        let (connected, state, full, stranded_by) = Form::from_wire(v)?;
-        Ok(Status { connected, state, full, stranded_by })
+        let (connected, state, full) = Form::from_wire(v)?;
+        Ok(Status { connected, state, full })
     }
 }
 
@@ -493,23 +476,19 @@ macro_rules! error_codes {
     };
 }
 error_codes! {
-    UNKNOWN_THING => UnknownThing { tid },
-    PERMISSION => Permission { tid, needs },
-    TYPE => Type { path, reason },
-    TOO_LARGE => TooLarge { limit },
+    UNKNOWN_THING => UnknownThing(thing),
+    PERMISSION => Permission { thing, needs },
+    TOO_LARGE => TooLarge,
     NOT_UNDOABLE => NotUndoable,
     INVALID => Invalid(m),
     STORAGE => Storage(m),
     NETWORK => Network(m),
-    UNSUPPORTED => Unsupported(m),
     OUTCOME_UNKNOWN => OutcomeUnknown,
-    REFUSED => Refused(m),
     CLOSED => Closed,
     IN_USE => InUse,
-    LEAVES_NO_ADMIN => LeavesNoAdmin { tid },
-    UNKNOWN_ACTOR => UnknownActor { actor },
-    NOT_ACTING => NotActing { actor },
-    PENDING => Pending { tid },
+    LEAVES_NO_ADMIN => LeavesNoAdmin(thing),
+    UNKNOWN_ACTOR => UnknownActor(actor),
+    PENDING => Pending(thing),
     NO_STORE => NoStore,
 }
 

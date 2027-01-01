@@ -191,11 +191,7 @@ fn native_destroy<'l>(env: &mut Env<'l>, this: JObject<'l>) -> R<()> {
 /// Closes the store of the shell there is, if any, so it can be opened again at once.
 fn close_shell() {
     if let Some(sh) = SHELL.with(|c| c.borrow_mut().take()) {
-        match sh.close() {
-            Ok(osis::Close::Closed) => {}
-            Ok(osis::Close::StillOpen { handles }) => log::warn!("store still open: {handles} handles"),
-            Err(e) => log::warn!("closing the store: {e}"),
-        }
+        sh.close();
     }
 }
 

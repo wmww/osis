@@ -1,6 +1,6 @@
 //! Text sessions (`osis_kit::text_session`) follow their field, whoever writes it, and a keystroke never waits for a save.
 
-use osis::{MemStore, Osis, Scope, Start, Store, Tid, Value};
+use osis::{Osis, Scope, Start, Tid, Value};
 use osis_kit::text_session::{SaveHook, TextSession, Told};
 use osis_undo::Undo;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -18,14 +18,14 @@ fn setup() -> (Osis, Tid, osis::Aspect<Value>) {
 /// A node with a thing that keeps the history of what is written on it a day: its commits stay commits of their own (no
 /// snapshot stands for them, spec/sync-compaction.md §1 trigger), and undo has what it needs.
 fn setup_with(schema: &str) -> (Osis, Tid, osis::Aspect<Value>) {
-    let db = Osis::create(Store::Memory(MemStore::new()), Default::default()).unwrap();
+    let db = Osis::in_memory(None).unwrap();
     let schema = osis::Schema::parse("t.osis", schema).unwrap();
     let key = |k: &str| match schema.key(&osis::Ak::new(k).unwrap()) {
         Some(osis::AnyKey::Aspect(k)) => k,
         k => panic!("{k:?}"),
     };
     let mut w = db.write();
-    let t = w.create(db.author(), None).unwrap();
+    let t = w.create(db.actor(), None).unwrap();
     w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     let day = osis::core::RetentionEntry { history: Some(osis::History::AfterReplaced(Duration::from_secs(86_400))), ..Default::default() };
     w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(day), ..Default::default() }).unwrap();
@@ -387,7 +387,7 @@ fn text_session_refused_commit_keeps_edits() {
     let (s, _) = open(&db, t, &k);
     s.edit("kept", "gone");
     db.destroy(t).unwrap();
-    assert!(matches!(s.commit(), Err(osis::Error::UnknownThing { .. })));
+    assert!(matches!(s.commit(), Err(osis::Error::UnknownThing(_))));
     db.settle().unwrap();
     assert_eq!(s.text(), "gone");
 }
@@ -410,6 +410,6 @@ fn a_dropped_session_lets_the_node_close() {
         go.send(()).unwrap();
     });
     drop(s);
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     h.join().unwrap();
 }

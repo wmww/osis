@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// What a shell starts the UI with: the store's dir (made if missing), the nodes it dials
-/// (`Config::dial`), the shell's waker, and the app's `Data` over an
+/// (`Net::dial`), the shell's waker, and the app's `Data` over an
 /// opened store (an error shows on the failure screen).
 pub struct Start {
     pub dir: PathBuf,
@@ -56,7 +56,7 @@ impl Start {
         };
         // the store is fine: closed, so trying again (a restart) finds it free
         later().map_err(|error| {
-            let _ = db.close();
+            db.close();
             Failure { error, fresh: false }
         })
     }
@@ -157,17 +157,15 @@ impl Started {
         }
     }
 
-    /// Drops the UI and closes its store, returning once it can be opened again (dropping alone
-    /// leaves it locked until the node's runtime has shut down). `StillOpen` while something
-    /// else holds a handle.
-    pub fn close(self) -> osis::Result<osis::Close> {
+    /// Drops the UI and closes its store, returning once it can be opened again.
+    pub fn close(self) {
         match self.0 {
             Shown::Ui(ui) => {
                 let db = ui.data.osis().clone();
                 drop(ui);
                 db.close()
             }
-            Shown::Failed(_) => Ok(osis::Close::Closed),
+            Shown::Failed(_) => {}
         }
     }
 

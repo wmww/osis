@@ -17,8 +17,9 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **It stands on an in-memory scratch node** that no call reads. It carries the connection and runs the watches.
 - **Watches** (`port::client::Far`): a client's watch has one at the node (`port::Served`) that reads the same rows, and keeps its answers, so its calls read with no request. The node follows each row by itself. It reads those that something moved again, all by one view, and pushes what differs in one Notify: a view and what moved by it are taken together (`Reads::moved_of`), so a row not read again answers there as it did. A row read for the first time is a request, answered with what else moved since; if something did, the client's closure runs again. So a reading is of one moment here too.
 - **Trust**: a thin client verifies nothing. Connect only to a node you trust for everything you read there.
-- **Per process**, not per thing: peers, clients, links, forks, policies. A client session gets `Unsupported` for these.
-- **Never through a socket**, since they need this process to be the node: `listen`, a value's stream, opening or making a store, pairing.
+- **The node's own state**, not a thing's: links, forks, addresses, whom it knows. A client session is told `Permission` on the node root for these, and a main session has all of it.
+- **A stream** (`PIECE`) is read a piece at a time, each by the name of the value it began with, so one replaced meanwhile fails what is left and is never read half old, half new.
+- **Every node on a network serves its own user's programs** at a socket named by its store (`Login::Store`), with no option: there is no boundary within a user, who could as well open the files.
 
 ## 2. Wire
 - **Typing is the client's.** Values cross untyped, and the client checks a write against its schema before sending. What of its schema the write's aspects need goes with it, as the node writes by it (a counter is no number, a text no string), and keeps none.

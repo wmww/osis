@@ -18,18 +18,17 @@ use crate::schema::{ARRANGED, Arrange, COLLECTION, Collection, FAVORITES, MODE, 
 use osis::core::{BODY, GRANTS, HOLDS, NAME, TAG};
 use osis_undo::Undo;
 pub use osis_undo::Write;
-use osis::{Config, Address, Osis, Reads, Ref, Result, Runtime, Store, Strong, Tid, Weak, p};
+use osis::{Address, Net, Osis, Reads, Ref, Result, Strong, Tid, Weak, p};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Opens the store in `dir`, creating it with an account of its own (osis-account) when `dir`
-/// holds none, dialing the nodes `dial` names (`Config::dial`). Sync runs on osis's own runtime while the app runs.
+/// holds none, dialing the nodes `dial` names (`Net::dial`).
 pub fn open(dir: &Path, dial: Vec<Address>) -> Result<Osis> {
-    let cfg = Config { runtime: Runtime::Own, dial, ..Config::default() };
-    let store = Store::Dir(dir.to_path_buf());
-    match Osis::open(store.clone(), cfg.clone()) {
+    let net = Some(Net { listen: Vec::new(), dial, lan: true });
+    match Osis::open(dir, net.clone()) {
         Err(osis::Error::NoStore) => {
-            let db = Osis::create(store, cfg)?;
+            let db = Osis::create(dir, net)?;
             osis_account::Account::make(&db)?;
             Ok(db)
         }
@@ -184,10 +183,10 @@ impl Reader {
         .clone())
     }
 
-    /// The aspect names `t` carries, the system's left out.
+    /// The names of the aspects of `t` with a value, the system's left out.
     pub fn aspects(&self, t: Tid) -> Result<Rc<Vec<String>>> {
         self.memo(("aspects", t), |r, &(_, t)| {
-            Ok(r.db.aspects(t)?.into_iter().map(|a| a.as_str().to_string()).filter(|a| !system(a)).collect())
+            Ok(r.db.aspects(t)?.into_iter().filter(|a| !a.signal()).map(|a| a.as_str().to_string()).filter(|a| !system(a)).collect())
         })
     }
 
@@ -230,7 +229,7 @@ impl Reader {
 
     /// The actors of this account's links to `t` that still work.
     pub fn links_to(&self, t: Tid) -> Result<BTreeSet<osis::ActorId>> {
-        Ok(self.db.links()?.into_iter().filter(|l| l.target == t).map(|l| l.actor).collect())
+        Ok(self.db.links()?.into_iter().filter(|l| l.target() == t).filter_map(|l| l.actor()).collect())
     }
 
     /// Whether `t` is home.
@@ -426,7 +425,7 @@ impl Reader {
 
     /// Whether this node may write `t`: a facet shows one it may not without what would change it.
     pub fn may_write(&self, t: Tid) -> Result<bool> {
-        Ok(*self.memo(("may write", t), |r, &(_, t)| Ok(r.db.role_on(t)? >= Some(osis::Role::Write)))?)
+        Ok(*self.memo(("may write", t), |r, &(_, t)| Ok(r.db.role(t)? >= Some(osis::Role::Write)))?)
     }
 
     fn sort_by_name(&self, v: &mut [Tid]) -> Result<()> {
@@ -693,7 +692,7 @@ impl Data {
         let was = self.opened()? == Some(t);
         self.commit(|w| {
             for h in self.held_by(t)?.iter().copied() {
-                if self.db.role_on(h)? >= Some(osis::Role::Write) {
+                if self.db.role(h)? >= Some(osis::Role::Write) {
                     unhold(w, h, t)?;
                 }
             }

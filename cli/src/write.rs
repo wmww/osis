@@ -106,7 +106,7 @@ pub fn create(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &CreateArgs, did: &
     }
     let place = match &a.in_ {
         Some(h) => ctx.tid(h)?,
-        None if admin == ctx.db.node_actor() => ctx.db.node_root(),
+        None if ctx.node().is_ok_and(|n| n == admin) => ctx.db.node_root(),
         None => ctx.home()?,
     };
     let t = w.create(admin, ends(&a.e)?)?;

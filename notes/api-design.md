@@ -28,10 +28,12 @@ Leaving out something osis does is no way to be small: what an app can no longer
 **1. The model is the whole vocabulary.** A type is a noun of vision/abstract-model.md, a call is an act or a question about one.
 - An app's author has to know things, aspects (values and signals), references, actors, roles, commits and their history, and that a node holds what its node root reaches.
 - They never need keys, rotations, units, snapshots, vouches, connections, caps or tuning numbers. A call that exists because of one of these is a fault to walk up from.
+- One handle, wherever its node is: what works here works through a connection to a node elsewhere, but for what its roles do not allow.
 - One concept has one word everywhere. A rename replaces a concept, not a word.
 
 **2. What osis keeps as data is read and written as data.** If an aspect holds it, that aspect is how you read it, and how you write it where you may: a name, a setting, who holds which role, a node's clients, what the node has to tell.
 - A call exists only for an answer that no aspect holds (your role, how a thing syncs), or an act that is no edit and no fire (giving a role, destroying).
+- What there is to read can be found by reading, with no schema and no name known beforehand: from the node root to each thing it holds, to each of its aspects.
 - A lasting setting is an aspect, never a call or an option. What is true of one write alone is said on that write.
 
 **3. Everything that is read can be watched, in one way.** Read it through a `Watch`, and you are called when it would read otherwise.
@@ -52,9 +54,9 @@ Leaving out something osis does is no way to be small: what an app can no longer
 - Two nodes that hold the same commits and have the same roles are told the same: never what a node merely still holds, nor when something reached it.
 - History is shown where the thing keeps it, never because a node still has it.
 - An author is shown only where it is verified.
-- Errors are told apart by what a program would do differently, and no further. What others did wrong is a notification, never an error of the call that met it.
+- Errors are told apart by what a program would do differently, and no further. Each says in its docs what that is. What others did wrong is a notification, never an error of the call that met it.
 
-**8. What does harm when left unsaid is asked for.** It has no default, and where it can, the compiler refuses to go on without it: who administers a new thing, whether somebody reads what came before them, that a thing is to be left without an admin. What does no harm is no option at all.
+**8. What does harm when left unsaid is asked for.** It has no default, and where it can, the compiler refuses to go on without it: who administers a new thing, whether somebody reads what came before them, that a thing is to be left without an admin. What does no harm is no option at all: it is done, or not done, and the docs say so.
 
 **9. Arrangements are made above.** What can be written with these calls, with no race, guess or look inside, is not in osis: an account, undo, a text editor's session, a chat. It is a library where several apps need it, else the app's own.
 

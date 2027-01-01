@@ -4,7 +4,7 @@
 use crate::common::*;
 use osis::Value;
 
-// notes/api.md Writes: a backward range moves nothing and says so
+// notes/api.md Writing: a backward range moves nothing and says so
 #[test]
 fn a_backward_move_range_is_invalid() {
     let db = db(0);
@@ -16,7 +16,7 @@ fn a_backward_move_range_is_invalid() {
     assert!(matches!(w.at(t, crate::common::of(&k)).move_range(back, 0), Err(osis::Error::Invalid(_))));
 }
 
-// notes/api.md Writes: what clashes is judged on what the ops ask, not on what they turn out to
+// notes/api.md Writing: what clashes is judged on what the ops ask, not on what they turn out to
 // write, so the same calls clash whatever the state: a `set` of the value already there counts.
 #[test]
 fn a_clash_is_judged_on_what_is_asked() {

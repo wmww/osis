@@ -139,7 +139,7 @@ fn lines(db: &Reads, me: osis::ActorId, c: Tid, from: Start, n: usize, mut quote
 
 /// The newest `n` messages, oldest first, read outside a view.
 pub fn recent(db: &osis::Reads, c: Tid, n: usize) -> Result<Vec<Line>> {
-    let me = osis_account::Account::of(db)?.map_or(db.author(), |a| a.actor());
+    let me = osis_account::Account::of(db)?.map_or(db.actor(), |a| a.actor());
     let mut out = lines(db, me, c, Start::Newest, n, |r| quote(db, c, r))?;
     out.reverse();
     Ok(out)

@@ -6,28 +6,29 @@ use crate::common::Held as _;
 use crate::common::{TestReads as _, TestWrites as _};
 use crate::common::{Dir, ak, cfg, client_thing, clock, signal, typed, untyped};
 use osis::internals::{ManualClock, ManualNet};
-use osis::{ActorId, AppConfig, Aspect, Secret, Error, MemStore, NodeLogin, Osis, Role, Tid, Value};
+use osis::{ActorId, Aspect, Secret, Error, Login, Osis, Role, Tid, Value};
+use osis::internals::Internals as _;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::Arc;
 
 /// Node `seed` on `net`, listening.
 fn node(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> (Osis, osis::Address) {
-    node_on(cfg(seed, MemStore::new(), c), net)
+    node_on(cfg(seed, osis::internals::MemStore::new(), c), net)
 }
 
 fn node_on(mut o: osis::internals::Opening, net: &ManualNet) -> (Osis, osis::Address) {
-    o.app.internals.net = Some(net.clone());
+    o.knobs.net = Some(net.clone());
     let db = osis::internals::create(o).unwrap();
-    let addr = db.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
+    let addr = db.listen(&["peer://127.0.0.1:1"]).unwrap().remove(0);
     (db, addr)
 }
 
-fn app(net: &ManualNet, c: &Arc<ManualClock>) -> AppConfig {
-    let mut a = AppConfig::default();
-    a.internals.net = Some(net.clone());
-    a.internals.clock = Some(c.clone());
-    a.internals.seed = Some(900);
-    a.internals.pump = true;
+fn app(net: &ManualNet, c: &Arc<ManualClock>) -> osis::internals::Knobs {
+    let mut a = osis::internals::Knobs::default();
+    a.net = Some(net.clone());
+    a.clock = Some(c.clone());
+    a.seed = Some(900);
+    a.pump = true;
     a
 }
 
@@ -41,7 +42,7 @@ fn ready<T>(f: impl std::future::Future<Output = T>) -> T {
 }
 
 fn connect(net: &ManualNet, c: &Arc<ManualClock>, addr: &osis::Address, secret: &Secret) -> osis::Result<Osis> {
-    ready(Osis::connect(&NodeLogin::Client { addr: addr.clone(), secret: secret.clone() }, app(net, c)))
+    ready(osis::internals::connect(&Login::Client { at: addr.clone(), secret: secret.clone() }, app(net, c)))
 }
 
 fn v() -> Aspect<Value> {
@@ -71,8 +72,8 @@ fn world(role: Option<Role>) -> World {
 fn world_of(role: Option<Role>, pump: bool) -> World {
     let c = clock();
     let net = ManualNet::new(c.clone());
-    let mut o = cfg(1, MemStore::new(), &c);
-    o.app.internals.pump = pump;
+    let mut o = cfg(1, osis::internals::MemStore::new(), &c);
+    o.knobs.pump = pump;
     let (a, addr) = node_on(o, &net);
     let (t, actor) = crate::common::thing_and_actor(&a);
     let mut w = a.write();
@@ -107,7 +108,7 @@ fn a_hidden_thing_reads_as_unknown_through_a_thin_client() {
         assert!(cl.aspects(t).unwrap().is_empty());
         let mut x = cl.write();
         x.at(t, v()).set(&Value::Int(1)).unwrap();
-        assert_eq!(x.commit().unwrap_err(), Error::UnknownThing { tid: t }, "as never known");
+        assert_eq!(x.commit().unwrap_err(), Error::UnknownThing(t), "as never known");
     }
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
@@ -174,7 +175,7 @@ fn a_reader_writes_nothing() {
     assert_eq!(cl.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
     let mut x = cl.write();
     x.at(w.t, v()).set(&Value::Int(6)).unwrap();
-    assert!(matches!(x.commit(), Err(Error::Permission { tid, .. }) if tid == w.t));
+    assert!(matches!(x.commit(), Err(Error::Permission { thing: tid, .. }) if tid == w.t));
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
 
@@ -185,7 +186,7 @@ fn a_thin_client_creates_under_a_thing_it_writes_notes_client_port() {
     let w = world(Some(Role::Admin));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let mut x = cl.write();
-    x.create(cl.author(), None).unwrap();
+    x.create(cl.actor(), None).unwrap();
     assert!(matches!(x.commit(), Err(Error::Invalid(_))));
     let mut x = cl.write();
     let n = x.create(w.actor, None).unwrap();
@@ -197,16 +198,16 @@ fn a_thin_client_creates_under_a_thing_it_writes_notes_client_port() {
 }
 
 // spec/wire.md §11.2 row 32 (A client's roles): a client leaves its own actor's role, and
-// only that: another actor's is `NotActing`.
+// only that: another actor's is `Invalid`.
 #[test]
 fn a_thin_client_leaves_its_own_role() {
     let w = world(Some(Role::Read));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     assert_eq!(cl.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
-    let node = w.a.node_actor();
-    assert!(matches!(cl.set_role(w.t, node, None, Default::default()), Err(Error::NotActing { actor }) if actor == node));
-    assert!(matches!(cl.set_role(w.t, w.client, crate::common::full(Role::Admin), Default::default()), Err(Error::Unsupported(_))), "it gives no role");
-    cl.set_role(w.t, cl.author(), None, Default::default()).unwrap();
+    let node = w.a.actor();
+    assert!(matches!(cl.set_role(w.t, node, None, Default::default()), Err(Error::Invalid(_))));
+    assert!(matches!(cl.set_role(w.t, w.client, crate::common::full(Role::Admin), Default::default()), Err(Error::Invalid(_))), "it gives no role");
+    cl.set_role(w.t, cl.actor(), None, Default::default()).unwrap();
     assert!(!w.a.grants(w.t).unwrap().contains_key(&w.client), "the grant ended");
     assert_eq!(cl.at(w.t, v()).get().unwrap(), None, "hidden from the client now");
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
@@ -281,10 +282,10 @@ fn a_client_taken_away_is_refused() {
         crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Int(6)));
         w.a.settle().unwrap();
         w.net.run();
-        assert!(matches!(cl.settle(), Err(Error::Refused(_))), "destroyed {destroyed}");
+        assert_eq!(cl.settle(), Err(Error::Closed), "destroyed {destroyed}");
         assert!(rx.try_recv().is_err(), "an ended session hears nothing");
-        assert!(matches!(cl.at(w.t, v()).get(), Err(Error::Refused(_))));
-        assert!(matches!(connect(&w.net, &w.c, &w.addr, &w.secret), Err(Error::Refused(_))));
+        assert_eq!(cl.at(w.t, v()).get(), Err(Error::Closed));
+        assert!(matches!(connect(&w.net, &w.c, &w.addr, &w.secret), Err(Error::Invalid(_))));
     }
 }
 
@@ -296,29 +297,60 @@ fn an_entry_for_an_actor_not_its_things_lets_nobody_in() {
     let entry = w.a.at(w.a.node_root(), osis::core::CLIENTS).get().unwrap().unwrap()[&w.client].clone();
     let secret = osis::Secret::random();
     let other = w.a.make_actor(w.t).unwrap();
-    for (actor, in_) in [(w.a.node_actor(), false), (other, false), (w.client, true)] {
+    for (actor, in_) in [(w.a.actor(), false), (other, false), (w.client, true)] {
         let entry = osis::core::Client { secret_hash: secret.hash(), ..entry.clone() };
         w.a.commit_with(|x| x.at(w.a.node_root(), osis::core::CLIENTS).set(&[(actor, entry)].into())).unwrap();
         assert_eq!(connect(&w.net, &w.c, &w.addr, &secret).is_ok(), in_, "{actor}");
     }
 }
 
-// notes/client-port.md §1: a thin client carries only what the port carries; every other call
-// says `Unsupported`, never an answer of its own.
+// notes/client-port.md §1: what only the node may do takes admin on the node root, which a client has not.
 #[test]
-fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
+fn a_client_is_not_given_the_nodes_own_state() {
     let w = world(Some(Role::Admin));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
-    let u = |r: Result<(), Error>| assert!(matches!(r, Err(Error::Unsupported(_))), "{r:?}");
+    let root = cl.node_root();
+    let u = |r: Result<(), Error>| assert_eq!(r, Err(Error::Permission { thing: root, needs: Role::Admin }));
     let t = w.t;
     u(cl.make_actor(t).map(drop));
-    assert_eq!(cl.at(cl.node_root(), osis::core::CLIENTS).get(), Ok(None));
-    u(cl.set_role(t, w.client, crate::common::full(Role::Read), Default::default()));
+    assert_eq!(cl.at(root, osis::core::CLIENTS).get(), Ok(None));
+    assert!(matches!(cl.set_role(t, w.client, crate::common::full(Role::Read), Default::default()), Err(Error::Invalid(_))));
     // the node root is the node's alone (notes/notifications.md, Who reads them)
-    assert!(cl.history(&osis::Scope::Aspects(vec![(cl.node_root(), osis::core::NOTIFICATION.name())]), osis::Start::Newest, usize::MAX).unwrap().items.is_empty());
-    u(cl.make_link(t, Role::Read, cl.node_root(), Default::default()).map(drop));
+    assert!(cl.history(&osis::Scope::Aspects(vec![(root, osis::core::NOTIFICATION.name())]), osis::Start::Newest, usize::MAX).unwrap().items.is_empty());
+    u(cl.make_link(t, Role::Read, root, Default::default()).map(drop));
     u(cl.links().map(drop));
-    u(cl.listen(&[]).map(drop));
+    u(cl.forks().map(drop));
+    u(cl.addresses().map(drop));
+}
+
+// notes/client-port.md §1: a string or blob of any size is read through a client as at the node, a piece at a time, from
+// anywhere in it; one replaced meanwhile fails what is left of the reading, and one it may not read is none.
+#[test]
+fn a_client_streams_a_large_value() {
+    use std::io::{Read, Seek, SeekFrom};
+    let w = world(Some(Role::Write));
+    let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
+    let big: String = (0..3_000_000).map(|i| format!("{i:07}")).collect();
+    for x in ["small", &big] {
+        w.a.commit_with(|y| y.at(w.t, v()).set(&Value::Str(x.into()))).unwrap();
+        let mut s = cl.at(w.t, v()).stream().unwrap().unwrap();
+        assert_eq!(s.seek(SeekFrom::End(0)).unwrap(), x.len() as u64);
+        s.rewind().unwrap();
+        let mut all = String::new();
+        s.read_to_string(&mut all).unwrap();
+        assert!(all == x, "{} bytes read as {}", x.len(), all.len());
+        let from = x.len() - 3;
+        s.seek(SeekFrom::Start(from as u64)).unwrap();
+        let mut end = String::new();
+        s.read_to_string(&mut end).unwrap();
+        assert_eq!(end, x[from..]);
+    }
+    let mut s = cl.at(w.t, v()).stream().unwrap().unwrap();
+    w.a.commit_with(|y| y.at(w.t, v()).set(&Value::Int(1))).unwrap();
+    assert!(s.read_to_string(&mut String::new()).is_err(), "replaced");
+    assert!(matches!(cl.at(w.t, v()).stream(), Err(Error::Invalid(_))), "no string");
+    let hidden = w.a.commit_with(|y| { let t = y.create_held()?; y.at(t, v()).set(&Value::Str("mine".into()))?; Ok(t) }).unwrap();
+    assert!(cl.at(hidden, v()).stream().unwrap().is_none());
 }
 
 // ---- the node side, request by request ----
@@ -345,7 +377,7 @@ fn a_malformed_write_is_refused() {
     let u = Value::uint;
     let l = Value::List;
     let write = |nonce, ops: Vec<Value>| {
-        let Msg::Call { id, max_reply, method, mut args } = write_call(nonce, w.a.author(), w.t, 6) else { unreachable!() };
+        let Msg::Call { id, max_reply, method, mut args } = write_call(nonce, w.a.actor(), w.t, 6) else { unreachable!() };
         let Value::List(good) = &mut args[4] else { unreachable!() };
         good.extend(ops);
         Msg::Call { id, max_reply, method, args }
@@ -373,7 +405,7 @@ fn a_malformed_write_is_refused() {
     // an aspect by a schema that is none, is not sent, or does not declare it
     let (s, other) = (osis::internals::schema::parse("t", "revision 1; aspect x:w.0: int;").unwrap().to_value(), Value::List(vec![u(0)]));
     for (i, (what, schemas, of)) in [("no schema", vec![u(1)], other.clone()), ("none sent", vec![], other.clone()), ("another's", vec![s], other)].into_iter().enumerate() {
-        let Msg::Call { id, max_reply, method, mut args } = write_call(50 + i as u64, w.a.author(), w.t, 6) else { unreachable!() };
+        let Msg::Call { id, max_reply, method, mut args } = write_call(50 + i as u64, w.a.actor(), w.t, 6) else { unreachable!() };
         args[2] = l(schemas);
         args[3] = l(vec![l(vec![Value::Str("x:v.0".into()), of])]);
         let got = osis::internals::port_answers(&w.a, 50 + i as u64, true, vec![auth_as(None, 1), Msg::Call { id, max_reply, method, args }]).remove(1);
@@ -412,7 +444,7 @@ fn error_code(m: &Msg) -> Option<u64> {
 #[test]
 fn write_nonces() {
     let w = world(None);
-    let (a, t, me) = (&w.a, w.t, w.a.author());
+    let (a, t, me) = (&w.a, w.t, w.a.actor());
     let r = osis::internals::port_answers(a, 1, true, vec![auth_as(None, 1), write_call(1, me, t, 10), write_call(1 | RESENT, me, t, 11)]);
     assert!(matches!(outcome(&r[1]), Outcome::Ok { .. }));
     assert_eq!(r[1], r[2], "the first outcome, not run again");
@@ -547,19 +579,14 @@ fn a_lost_connection_comes_back() {
     assert_eq!(rx.try_iter().last(), Some(Ok(Some(Value::Int(6)))));
 }
 
-// notes/api.md Sync configuration: the URL's scheme says the login: a socket takes no secret,
-// a secret goes nowhere but a network URL.
+// A secret goes nowhere but to a node elsewhere: never to a socket.
 #[test]
-fn a_login_matches_its_scheme() {
+fn a_secret_goes_to_no_socket() {
     let w = world(None);
-    let (net, c) = (&w.net, &w.c);
-    let sock: osis::Url = "unix:///nowhere.sock".parse().unwrap();
-    let mut addr = w.addr.to_string();
-    addr.replace_range(..addr.find('#').unwrap(), sock.to_string().as_str());
-    let bad = [NodeLogin::Socket(w.addr.url()), NodeLogin::Client { addr: addr.parse().unwrap(), secret: w.secret.clone() }];
-    for l in bad {
-        assert!(matches!(ready(Osis::connect(&l, app(net, c))), Err(Error::Invalid(_))), "{l:?}");
-    }
+    let mut at = w.addr.to_string();
+    at.replace_range(..at.find('#').unwrap(), "unix:///nowhere.sock");
+    let l = Login::Client { at: at.parse().unwrap(), secret: w.secret.clone() };
+    assert!(matches!(ready(osis::internals::connect(&l, app(&w.net, &w.c))), Err(Error::Invalid(_))));
 }
 
 // spec/sync-transport.md §6 (Write nonces): a client session's write
@@ -587,19 +614,18 @@ fn a_write_whose_answer_was_lost_applies_once() {
 #[test]
 fn a_socket_client_over_a_real_socket() {
     let dir = Dir::new("port-real-socket");
-    let mut o = osis::internals::Opening::at(osis::Store::Dir(dir.0.clone()));
-    o.runtime = osis::Runtime::Own;
-    o.app.internals.no_listen = true;
+    let mut o = osis::internals::Opening::dir(dir.0.clone());
+    o.net = Some(osis::internals::dialing(Vec::new()));
+    o.knobs.no_listen = true;
     let a = osis::internals::create(o).unwrap();
-    a.listen(&[osis::socket_url(&dir.0).unwrap()]).unwrap();
     let t = a.commit_with(|x| {
         let t = x.create_held()?;
         x.at(t, v()).set(&Value::Int(5))?;
         Ok(t)
     })
     .unwrap();
-    let cl = crate::common::block_on(Osis::connect(&NodeLogin::Socket(osis::socket_url(&dir.0).unwrap()), AppConfig::default())).unwrap();
-    assert_eq!(cl.author(), a.author());
+    let cl = crate::common::block_on(Osis::connect(&Login::Store(dir.0.clone()))).unwrap();
+    assert_eq!(cl.actor(), a.actor());
     assert_eq!(cl.at(t, v()).get().unwrap(), Some(Value::Int(5)));
     let (_sub, rx) = changes(&cl, t);
     assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap(), Ok(Some(Value::Int(5))));
@@ -669,7 +695,7 @@ fn every_op_reads_alike_through_a_thin_client_notes_client_port() {
 #[test]
 fn write_outcomes_are_bounded() {
     let w = world(None);
-    let (a, t, me) = (&w.a, w.t, w.a.author());
+    let (a, t, me) = (&w.a, w.t, w.a.actor());
     let mut msgs = vec![auth_as(None, 1)];
     msgs.extend((1..=65).map(|n| write_call(n, me, t, n as i64)));
     msgs.push(write_call(2 | RESENT, me, t, 0));
@@ -807,14 +833,14 @@ fn a_reading_through_a_thin_client_is_of_one_moment() {
 /// of it over the socket (the node itself, as the CLI beside `osis serve`).
 fn daemon(net: &ManualNet, c: &Arc<ManualClock>, seed: u64, name: &str) -> (Dir, Osis, Osis) {
     let dir = Dir::new(name);
-    let mut o = osis::internals::Opening::at(osis::Store::Dir(dir.0.clone()));
-    o.app.internals.seed = Some(seed);
-    o.app.internals.clock = Some(c.clone());
-    o.app.internals.net = Some(net.clone());
+    let mut o = osis::internals::Opening::dir(dir.0.clone());
+    o.knobs.seed = Some(seed);
+    o.knobs.clock = Some(c.clone());
+    o.knobs.net = Some(net.clone());
     let a = osis::internals::create(o).unwrap();
-    let sock = osis::socket_url(&dir.0).unwrap();
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap(), sock.clone()]).unwrap();
-    let cl = ready(Osis::connect(&NodeLogin::Socket(sock), app(net, c))).unwrap();
+    let sock = osis::internals::socket_url(&dir.0).unwrap();
+    a.listen(&["peer://127.0.0.1:1", &sock]).unwrap();
+    let cl = ready(osis::internals::connect(&Login::Store(dir.0.clone()), app(net, c))).unwrap();
     (dir, a, cl)
 }
 
@@ -1002,7 +1028,7 @@ fn a_main_session_makes_the_nodes_calls() {
     cl.make_link(t, Role::Read, a.node_root(), Default::default()).unwrap();
     let links = cl.links().unwrap();
     assert_eq!((links.len(), &links), (1, &a.links().unwrap()));
-    cl.set_role(t, links[0].actor, None, Default::default()).unwrap();
+    cl.set_role(t, links[0].actor().unwrap(), None, Default::default()).unwrap();
     assert!(a.links().unwrap().is_empty());
     assert_eq!(cl.forks().unwrap(), a.forks().unwrap());
     cl.commit_with(|w| w.at(cl.node_root(), osis::core::DIAL_ON).set(&[osis::Weak(t)].into())).unwrap();

@@ -13,9 +13,10 @@ for f in sorted(src.glob("*.rs")):
     if f.name in {"internals.rs", "manual_net.rs", "lib.rs"}:
         continue
     text = re.sub(r"^\s*//.*\n", "", f.read_text(), flags=re.M)
-    for head, name in re.findall(r"((?:^    #\[.*\]\n)*)^    pub (?:const |async )*fn (\w+)", text, re.M):
-        if "doc(hidden)" not in head:
-            fns.append(f"{f.stem}::{name}")
+    for of, body in re.findall(r"^impl(?:<[^{]*?>)? (?:\w+::)*(\w+)[^{]*\{\n(.*?)^\}", text, re.M | re.S):
+        for head, name in re.findall(r"((?:^    #\[.*\]\n)*)^    pub (?:const |async )*fn (\w+)", body, re.M):
+            if of in names and "doc(hidden)" not in head:
+                fns.append(f"{of}::{name}")
     for kind, name, body in re.findall(r"^pub (struct|enum) (\w+)[^{;(]*\{(.*?)^\}", text, re.M | re.S):
         if name in names:
             out, item = (fields, r"^    pub (\w+):") if kind == "struct" else (cases, r"^    ([A-Z]\w*)")

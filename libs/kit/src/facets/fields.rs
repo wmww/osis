@@ -41,7 +41,7 @@ pub struct Row {
 impl crate::store::Reader {
     /// The fallback view's rows for `t`, by aspect key.
     pub fn field_rows(&self, t: Tid) -> Result<Vec<Row>> {
-        let mut aks: Vec<String> = self.db.aspects(t)?.into_iter().map(|a| a.as_str().to_string()).collect();
+        let mut aks: Vec<String> = self.db.aspects(t)?.into_iter().filter(|a| !a.signal()).map(|a| a.as_str().to_string()).collect();
         aks.retain(|a| !crate::store::system(a));
         aks.sort();
         let mut rows = Vec::new();
@@ -52,7 +52,7 @@ impl crate::store::Reader {
             let value = match self.db.at(t, key.clone()).get() {
                 Ok(v) => v,
                 // shown read-only: an empty editable row could overwrite it
-                Err(e @ osis::Error::TooLarge { .. }) => {
+                Err(e @ osis::Error::TooLarge) => {
                     rows.push(opaque(&ak, "unreadable", e.to_string()));
                     continue;
                 }

@@ -59,7 +59,7 @@ fn page_and_listener() {
     let a = say(&db, t, "one");
     assert_eq!(heard(&db, &rx), Some(vec![a]));
     let c = commit(&db, a).unwrap();
-    assert_eq!((part(&c, t, &msg()).body, c.author), (Body::Value(Some(s("one"))), db.author()));
+    assert_eq!((part(&c, t, &msg()).body, c.author), (Body::Value(Some(s("one"))), db.actor()));
     say(&db, t, "two");
     let got = db.history(&one(t, &untyped("t:msg.0")), Start::Newest, 10).unwrap();
     assert_eq!(got.items.iter().map(|c| part(c, t, &msg()).body).collect::<Vec<_>>(), vec![Body::Value(Some(s("two"))), Body::Value(Some(s("one")))]);
@@ -85,7 +85,7 @@ fn page_and_listener() {
 #[test]
 fn listed_while_in_read_or_kept_api_commits() {
     let c = clock();
-    let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
+    let db = osis::internals::create(cfg(0, osis::internals::MemStore::new(), &c)).unwrap();
     let t = thing(&db);
     let (plain, decl) = (ak("t:plain.0"), ak("t:kept.0"));
     let held = |v: &str| Body::Value(Some(s(v)));
@@ -109,7 +109,7 @@ fn listed_while_in_read_or_kept_api_commits() {
 #[test]
 fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     let c = clock();
-    let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
+    let db = osis::internals::create(cfg(0, osis::internals::MemStore::new(), &c)).unwrap();
     let t = thing(&db);
     let (k, plain) = (ak("t:kept.0"), ak("t:plain.0"));
     let timer = || db.engine(|e| e.clock_next().map(|t| t.0));
@@ -148,7 +148,7 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
 #[test]
 fn a_purge_lists_no_part_that_had_left_the_listing() {
     let c = clock();
-    let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
+    let db = osis::internals::create(cfg(0, osis::internals::MemStore::new(), &c)).unwrap();
     let t = thing(&db);
     let k = ak("t:kept.0");
     let a = commit_with(&db, |w| w.at(t, crate::common::of(&k)).set(&s("a")));
@@ -221,7 +221,7 @@ fn purge_commit_is_delete_for_everyone() {
     assert!(!got.items.iter().any(|c| c.id == rq), "the request is not listed");
     let written: Vec<_> = got.items.iter().collect();
     assert_eq!(written.iter().map(|c| c.id).collect::<Vec<_>>(), vec![a, b]);
-    assert_eq!(part(written[0], t, &msg()).body, Body::Purged(Some(db.author())));
+    assert_eq!(part(written[0], t, &msg()).body, Body::Purged(Some(db.actor())));
     assert_eq!(part(written[1], t, &msg()).body, Body::Value(Some(s("next"))));
     assert_eq!(db.at(t, untyped("t:msg.0")).get().unwrap(), Some(s("next")));
     db.settle().unwrap();
@@ -257,7 +257,7 @@ fn purge_commit_is_delete_for_everyone() {
 #[test]
 fn page_bound_counts_large_values() {
     let mut c = osis::internals::Opening::memory();
-    c.app.read_limit = 3 << 20;
+    c.read_limit = 3 << 20;
     let db = osis::internals::create(c).unwrap();
     let t = thing(&db);
     let k = ak("t:big.0");
@@ -304,7 +304,7 @@ fn purge_takes_no_setting_expiry() {
     w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a)).unwrap();
     w.commit().unwrap().unwrap();
     let got = db.history(&one(t, &untyped("t:msg.0")), Start::Oldest, 1).unwrap();
-    assert_eq!(part(&got.items[0], t, &msg()).body, Body::Purged(Some(db.author())));
+    assert_eq!(part(&got.items[0], t, &msg()).body, Body::Purged(Some(db.actor())));
     // beside a write of the thing that does take it: one commit
     let mut w = db.write();
     w.at(t, untyped("t:msg.0")).set(&s("y")).unwrap();
@@ -315,7 +315,7 @@ fn purge_takes_no_setting_expiry() {
     let done = w.commit().unwrap().unwrap();
     assert!(commit(&db, done).iter().flat_map(|c| c.parts()).all(|(_, ak, _)| ak.as_str() != "purge.0"), "an app is told of no purge.0 write: {done:?}");
     let got = db.history(&one(t, &untyped("t:msg.0")), Start::Oldest, 8).unwrap();
-    assert!(got.items.iter().any(|k| k.id == b && part(k, t, &msg()).body == Body::Purged(Some(db.author()))), "{got:?}");
+    assert!(got.items.iter().any(|k| k.id == b && part(k, t, &msg()).body == Body::Purged(Some(db.actor()))), "{got:?}");
 }
 
 // notes/api.md (the setting): `core::RETENTION` and the engine's `ct::RETENTION` are
@@ -374,4 +374,20 @@ fn purge_goes_under_its_thing_whatever_its_commit_writes() {
         });
         assert!(bodies(&db, t, &msg()).iter().all(|b| matches!(b, Body::Purged(_))), "{v}");
     }
+}
+
+// notes/api.md: a thing is found whole by what it lists: a signal with a fire in history among its aspects.
+#[test]
+fn a_signal_is_listed_while_it_has_a_fire() {
+    let db = crate::common::db(3);
+    let t = crate::common::thing_keeping(&db, &[("t:said~0", osis::History::Forever)]);
+    let lists = || db.aspects(t).unwrap().contains(&ak("t:said~0"));
+    let (_w, rx) = crate::common::follow(&db, move |r| r.aspects(t).unwrap().len());
+    let before = crate::common::recv(&rx);
+    assert!(!lists());
+    let mut w = db.write();
+    w.at(t, signal("t:said~0")).fire(&Value::Int(1)).unwrap();
+    w.commit().unwrap();
+    assert!(lists());
+    assert_eq!(crate::common::recv(&rx), before + 1);
 }

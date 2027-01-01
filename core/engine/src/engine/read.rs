@@ -1,4 +1,4 @@
-//! Reads (notes/api.md Reads): aspect values from local state, `roles.0` as the role timeline gives it (spec/permissions.md §1.1) and
+//! Reads (notes/api.md Reading): aspect values from local state, `roles.0` as the role timeline gives it (spec/permissions.md §1.1) and
 //! roles.
 
 use super::{Engine, State};

@@ -1,3 +1,4 @@
+use osis::internals::Internals as _;
 use super::*;
 use osis::core::RETENTION;
 use osis::{Body, CommitId, Error, History, LinkOpts, PurgeBy, Role, Scope, Start, Tid};
@@ -48,20 +49,20 @@ fn create_is_one_whole_commit() {
     assert_eq!(commits(&db), n + 1, "one commit");
     let keys = |db: &Osis, c: Tid| db.engine(|e| e.commit_ids().iter().filter_map(|x| e.header(x)).any(|h| h.aspects.iter().any(|a| a.tid == c && a.ak.as_str() == "keys.0")));
     assert!(!keys(&db, c), "its key derived until shared");
-    assert_eq!(db.role_on(c).unwrap(), Some(Role::Admin));
+    assert_eq!(db.role(c).unwrap(), Some(Role::Admin));
     let s = db.at(c, SETTINGS).get().unwrap().unwrap();
     assert_eq!((s.name.as_str(), s.purge), ("room", Some(Deletes::Admins)));
     let r = db.at(c, RETENTION).get().unwrap().unwrap();
     let e = &r.rules[&MSG.name()];
     assert_eq!((e.history, e.expires, e.refuse_replace, r.retain_copies), (Some(History::Forever), Some(day), true, false));
-    let d = create(&db, &Options::default(), db.node_actor(), db.node_root()).unwrap();
+    let d = create(&db, &Options::default(), db.actor(), db.node_root()).unwrap();
     let r = db.at(d, RETENTION).get().unwrap().unwrap();
     let e = &r.rules[&MSG.name()];
     assert_eq!((e.expires, e.refuse_replace, r.retain_copies), (None, false, true), "the defaults");
     assert_eq!(db.at(d, SETTINGS).get().unwrap().unwrap().purge, None, "author or admin");
     let other = node(2, &clock());
     deliver(&other, &db);
-    db.set_role(c, other.author(), crate::full(Role::Read), Default::default()).unwrap();
+    db.set_role(c, other.actor(), crate::full(Role::Read), Default::default()).unwrap();
     assert!(keys(&db, c), "its first grant gives it its keys");
 }
 
@@ -72,7 +73,7 @@ fn create_is_one_whole_commit() {
 fn edit_modes() {
     let db = node(1, &clock());
     for mode in [Some(EditMode::Purge), Some(EditMode::Keep), None] {
-        let c = create(&db, &Options { edit: mode.clone(), ..Options::default() }, db.node_actor(), db.node_root()).unwrap();
+        let c = create(&db, &Options { edit: mode.clone(), ..Options::default() }, db.actor(), db.node_root()).unwrap();
         let id = post(&db, c, "first");
         if mode.is_none() {
             assert!(matches!(edit(&db, c, id, "second"), Err(Error::Invalid(_))));
@@ -105,8 +106,8 @@ fn edit_is_own_and_purges_as_the_set_lets() {
     let (alice, bob) = (node(1, &c0), node(2, &c0));
     deliver(&bob, &alice);
     for (purge_by, gone) in [(PurgeBy::Admin, false), (PurgeBy::AuthorOrAdmin, true)] {
-        let c = create(&alice, &Options { purge_by, ..Options::default() }, alice.node_actor(), alice.node_root()).unwrap();
-        alice.set_role(c, bob.author(), crate::full(Role::Write), Default::default()).unwrap();
+        let c = create(&alice, &Options { purge_by, ..Options::default() }, alice.actor(), alice.node_root()).unwrap();
+        alice.set_role(c, bob.actor(), crate::full(Role::Write), Default::default()).unwrap();
         // alice hands bob the channel's locator, which he redeems (a grant tells nobody)
         let link = alice.engine(|e| e.locator(&c, Vec::new())).unwrap();
         let held_from = bob.node_root();
@@ -135,8 +136,8 @@ fn unseen_is_what_was_not_shown() {
     let c0 = clock();
     let (alice, bob) = (node(1, &c0), node(2, &c0));
     deliver(&bob, &alice);
-    let c = create(&alice, &Options::default(), alice.node_actor(), alice.node_root()).unwrap();
-    alice.set_role(c, bob.author(), crate::full(Role::Write), Default::default()).unwrap();
+    let c = create(&alice, &Options::default(), alice.actor(), alice.node_root()).unwrap();
+    alice.set_role(c, bob.actor(), crate::full(Role::Write), Default::default()).unwrap();
     // bob holds the chat: he writes only what he holds (spec/sync-set.md §2 Writing)
     let mut w = bob.write();
     w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(c)).unwrap();
@@ -170,7 +171,7 @@ fn unseen_is_what_was_not_shown() {
     w.commit().unwrap();
     assert_eq!(show(10), (vec![], false), "a deletion is no new message");
     // it is this node's: another chat has its own
-    let d = create(&alice, &Options::default(), alice.node_actor(), alice.node_root()).unwrap();
+    let d = create(&alice, &Options::default(), alice.actor(), alice.node_root()).unwrap();
     post(&alice, d, "elsewhere");
     assert_eq!(unseen(&alice, d, 9).unwrap().items.len(), 1);
 }
@@ -180,7 +181,7 @@ fn unseen_is_what_was_not_shown() {
 fn what_was_shown_is_remembered_within_bounds() {
     let c0 = clock();
     let db = node(1, &c0);
-    let c = create(&db, &Options::default(), db.node_actor(), db.node_root()).unwrap();
+    let c = create(&db, &Options::default(), db.actor(), db.node_root()).unwrap();
     let mut shown = 0;
     for _ in 0..3 {
         for n in 0..250 {
@@ -205,7 +206,7 @@ fn what_was_shown_is_remembered_within_bounds() {
 #[test]
 fn a_reply_names_a_commit_or_nothing() {
     let db = node(1, &clock());
-    let c = create(&db, &Options::default(), db.node_actor(), db.node_root()).unwrap();
+    let c = create(&db, &Options::default(), db.actor(), db.node_root()).unwrap();
     let id = post(&db, c, "first");
     let reply = |r: &str| schema::Message { text: String::new(), name: None, reply_to: Some(r.into()) }.reply();
     assert_eq!(reply(&id.to_string()), Some(id));
@@ -222,26 +223,26 @@ fn texts(db: &Osis, c: Tid) -> Vec<String> {
 struct Runs<'a> {
     net: &'a ManualNet,
     c: std::sync::Arc<osis::internals::ManualClock>,
-    store: osis::MemStore,
+    store: osis::internals::MemStore,
     dial: Vec<osis::Address>,
     seed: u64,
 }
 
 impl Runs<'_> {
     fn open(&mut self, new: bool) -> Osis {
-        let mut o = osis::internals::Opening::at(osis::Store::Memory(self.store.clone()));
+        let mut o = osis::internals::Opening::new(osis::internals::Place::Memory(self.store.clone()), None);
         self.seed += 1;
-        o.app.internals.seed = Some(self.seed);
-        o.app.internals.clock = Some(self.c.clone());
-        o.app.internals.net = Some(self.net.clone());
-        o.cfg.dial = self.dial.clone();
+        o.knobs.seed = Some(self.seed);
+        o.knobs.clock = Some(self.c.clone());
+        o.knobs.net = Some(self.net.clone());
+        o.net = Some(osis::internals::dialing(self.dial.clone()));
         if new { osis::internals::create(o) } else { osis::internals::open(o) }.unwrap()
     }
     fn run<R>(&mut self, f: impl FnOnce(&Osis) -> R) -> R {
         let db = self.open(false);
         let r = f(&db);
         self.net.run();
-        assert_eq!(db.close().unwrap(), osis::Close::Closed);
+        db.close();
         self.net.run();
         r
     }
@@ -256,14 +257,14 @@ fn a_member_joins_through_a_blind_store_each_step_its_own_run() {
     let net = ManualNet::new(c0.clone());
     let shared = on(&net, 30, &c0);
     let shared_acc = osis_account::Account::make(&shared).unwrap();
-    let addr = shared.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
+    let addr = shared.listen(&["peer://127.0.0.1:1"]).unwrap().remove(0);
     let contact = shared_acc.realm().contact_link(&shared, None).unwrap();
-    let node = |seed: u64| Runs { net: &net, c: c0.clone(), store: osis::MemStore::new(), dial: vec![addr.clone()], seed };
+    let node = |seed: u64| Runs { net: &net, c: c0.clone(), store: osis::internals::MemStore::new(), dial: vec![addr.clone()], seed };
     let mut alice = node(100);
     let me = |db: &Osis| osis_account::Account::of(db).unwrap().unwrap();
     let first = alice.open(true);
     osis_account::Account::make(&first).unwrap();
-    assert_eq!(first.close().unwrap(), osis::Close::Closed);
+    first.close();
     alice.run(|db| drive(&net, me(db).realm().add_contact(db, &contact)).unwrap());
     let c = alice.run(|db| create(db, &Options { name: "room".into(), ..Options::default() }, me(db).actor(), me(db).home()).unwrap());
     alice.run(|db| db.set_role(c, shared_acc.actor(), crate::full(Role::Sync), Default::default()).unwrap());
@@ -278,11 +279,11 @@ fn a_member_joins_through_a_blind_store_each_step_its_own_run() {
     let mut bob = node(200);
     let first = bob.open(true);
     osis_account::Account::make(&first).unwrap();
-    assert_eq!(first.close().unwrap(), osis::Close::Closed);
+    first.close();
     // the run that joins ends as the call returns: what it wrote goes out with the next
     let db = bob.open(false);
     assert_eq!(net.drive(db.redeem(&link, me(&db).home())).0.unwrap(), c);
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     bob.run(|_| ());
     bob.run(|db| post(db, c, "hi from bob"));
     net.run();

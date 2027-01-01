@@ -1,4 +1,4 @@
-//! Writes (notes/api.md Writes): a `Write` becomes one atomic commit over every touched thing, of
+//! Writes (notes/api.md Writing): a `Write` becomes one atomic commit over every touched thing, of
 //! any size, or fails before anything applies, naming what cannot share a commit (spec/history.md
 //! §3, spec/history.md §9; `Engine::write`). `set` makes a value equal (structural diff, spec/crdt.md §9), `edit`
 //! writes only what changed between what the app showed and what the user produced, each at an aspect
@@ -76,7 +76,7 @@ type Sent = (Option<ActorId>, Vec<Value>, Vec<(Ak, Option<usize>)>, Vec<WriteOp>
 /// Dropped uncommitted, its writes are lost, and forgetting to commit is a lint:
 /// ```compile_fail
 /// #![deny(unused_must_use)]
-/// let db = osis::Osis::create(osis::Store::Memory(osis::MemStore::new()), osis::Config::default()).unwrap();
+/// let db = osis::Osis::in_memory(None).unwrap();
 /// db.write();
 /// ```
 #[must_use = "a Write does nothing until commit()"]
@@ -111,7 +111,7 @@ impl Osis {
         self.locked(|l| {
             let e = l.engine();
             if e.core.created(&tid).is_none() || ra.acting.is_some() && ra.on(&self.inner, e)?.hidden(tid) {
-                return Err(Error::UnknownThing { tid });
+                return Err(Error::UnknownThing(tid));
             }
             let mut m = Mutation::new();
             m.destroy(tid)?;
@@ -305,7 +305,7 @@ impl<'d> Write<'d> {
     }
 
     /// A new thing with admin `admin` (its mint admin), stored with this commit: an actor this node writes as
-    /// (`NotActing` at commit otherwise), `author()` or that of a thing it has write on (`actors`). The write is by that
+    /// (`Invalid` at commit otherwise), `actor()` or that of a thing it has write on (`actors`). The write is by that
     /// actor. The mint admin is an ordinary admin, removable like any
     /// other.
     ///
@@ -315,7 +315,7 @@ impl<'d> Write<'d> {
     ///
     /// Whoever reads the thing `admin` is the actor of reads it, and until it is first
     /// shared directly it may be up to ten times lighter to make and sync than one shared directly.
-    /// A thin client's own actor goes with the client, so it is refused as admin (`Invalid` at commit).
+    /// A client's own actor goes with the client, so it is refused as admin (`Invalid` at commit).
     ///
     /// The same write must hold it: a strong to it from a thing this node holds, its node root
     /// among them (in its `core::HOLDS`), else the commit is `Invalid`. It syncs with
@@ -374,7 +374,7 @@ impl<'d> Write<'d> {
     /// Writes every op as one commit (two for what `Write` names), whose ID this gives; `None` when nothing
     /// changes. Fails before anything applies
     /// with `Permission`, `UnknownThing`, or `Invalid` (also when the ops cannot share a commit:
-    /// `Write`, or past 1024 ops on a thin client); `OutcomeUnknown`, only on a thin client,
+    /// `Write`, or past 1024 ops on a client); `OutcomeUnknown`
     /// may have applied: read before repeating it.
     pub fn commit(self) -> Result<Option<CommitId>> {
         if let Some(e) = self.refused {
@@ -406,7 +406,7 @@ impl<'d> Write<'d> {
             if ra.acting.is_some() {
                 let r = ra.on(&db.inner, e)?;
                 if let Some(t) = self.things().into_iter().find(|t| r.hidden(*t)) {
-                    return Err(Error::UnknownThing { tid: t });
+                    return Err(Error::UnknownThing(t));
                 }
             }
             let (named, things) = (self.acts_as, self.things());

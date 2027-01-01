@@ -48,12 +48,6 @@ pub enum Shape {
     Set(Type),
     /// `Value::Map`: keys, values.
     Map(Type, Type),
-    /// A number that adds what each writer contributes (`WriteAt::edit`).
-    Counter(Type),
-    /// The largest value contributed.
-    Max(Type),
-    /// The smallest value contributed.
-    Min(Type),
 }
 
 /// A case of `Shape::Cases`.
@@ -191,9 +185,8 @@ fn describe(s: &SchemaRef, t: &Ty) -> Shape {
         Ty::List(e) => Shape::List(nested(e)),
         Ty::Set(e) => Shape::Set(nested(e)),
         Ty::Map(k, v) => Shape::Map(nested(k), nested(v)),
-        Ty::Counter(e) => Shape::Counter(nested(e)),
-        Ty::Max(e) => Shape::Max(nested(e)),
-        Ty::Min(e) => Shape::Min(nested(e)),
+        // how writes of it merge shows in nothing that is read or written
+        Ty::Counter(e) | Ty::Max(e) | Ty::Min(e) => describe(s, e),
         Ty::Struct(st) => Shape::Record(st.fields.iter().map(|(id, f)| Field { id: *id, name: f.name.clone(), ty: nested(&f.ty), default: s.default_of(f) }).collect()),
         Ty::Enum(e) => Shape::Cases(e.cases.iter().map(|(id, c)| Case { id: *id, name: c.name.clone(), value: c.payload.as_ref().map(nested) }).collect()),
     }

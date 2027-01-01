@@ -601,6 +601,13 @@ impl File {
         self.closed.store(true, Ordering::SeqCst);
     }
 
+    /// Lets go of the backend, its lock and its views with it: nothing reads or writes from here on.
+    pub fn release(&self) {
+        self.close();
+        let old = std::mem::replace(&mut self.at().backend, Box::new(crate::backend::Released));
+        drop(old);
+    }
+
     pub fn stage(&self, on: bool) {
         self.staging.store(on, Ordering::SeqCst);
     }
@@ -855,6 +862,13 @@ impl Pager {
     /// Whether a durable write failed since the open (`File::closed`).
     pub fn closed(&self) -> bool {
         self.check().is_err()
+    }
+
+    /// `File::release`; nothing at a view.
+    pub fn release(&self) {
+        if let Rows::File(f) = &self.rows {
+            f.release();
+        }
     }
 
     /// Tests only (`Store::test_copy`).

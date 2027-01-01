@@ -10,19 +10,109 @@
 //!
 //! Who may do what on a thing is said by its **grants**, each a role given to an **actor** (an `ActorId`). An actor is
 //! no thing: nothing is written on it. It is whoever acts, seen by the same ID everywhere. A node is one
-//! (`node_actor()`), and so is a link. A thing can be given one (`make_actor`): whoever has a role on the thing then acts
+//! (`actor()`), and so is a link. A thing can be given one (`make_actor`): whoever has a role on the thing then acts
 //! as that actor wherever it is granted something. So a team is a thing whose grants are its members, and its actor
 //! is what others see and share with. A person with several nodes is the same: an account, which a library makes
 //! (osis-account).
+//!
+//! # A whole program
+//! A shopping list two people share, with a picture of each item. One of them edits it offline, one act is undone, and in the end
+//! one is put out. The sections after this one take its parts one by one. Its schema, from which a build script makes
+//! `Item` and `ITEMS` (see Keys):
+//! ```text
+//! revision 1;
+//! type item = struct { text 0: string, done 1: bool, picture 2: option<blob> };
+//! aspect shop:items.0: list<item>;
+//! ```
+//! ```
+//! use osis::core::{HOLDS, NAME, RETENTION, RetentionEntry, RetentionSetting};
+//! use osis::{History, LinkOpts, Net, Osis, Reads, Result, Role, RoleOpts, Strong};
+//! use std::time::Duration;
+//! # use osis::internals::shop;
+//! use shop::{ITEMS, Item};
+//!
+//! /// Waits until `done` reads true at `db`.
+//! fn until(db: &Osis, done: impl Fn(&Reads) -> Result<bool> + Send + 'static) {
+//!     let (tx, rx) = std::sync::mpsc::channel();
+//!     let _watch = db.watch(move |w| if w.read(&done) == Ok(true) { let _ = tx.send(()); });
+//!     rx.recv_timeout(Duration::from_secs(60)).expect("it did not happen");
+//! }
+//!
+//! # let dir = std::env::temp_dir().join(format!("osis-doc-{}", std::process::id()));
+//! # let _ = std::fs::remove_dir_all(&dir);
+//! // On two computers of one network `lan: true` would do. Here Bob is told where Alice is.
+//! let alice = Osis::in_memory(Some(Net { listen: vec!["quic://127.0.0.1:0".into()], dial: vec![], lan: false }))?;
+//! let to_alice = Net { listen: vec![], dial: alice.addresses()?, lan: false };
+//! let bob = Osis::create(&dir, Some(to_alice.clone()))?;
+//! let bobs_actor = bob.actor();
+//!
+//! // Alice makes the list, which keeps its history for a day, so that what is done to it can be undone.
+//! let mut w = alice.write();
+//! let list = w.create(alice.actor(), None)?;
+//! w.at(alice.node_root(), HOLDS).add(&Strong(list))?;
+//! w.at(list, NAME).set(&"Groceries".into())?;
+//! let day = RetentionEntry { history: Some(History::AfterReplaced(Duration::from_secs(86_400))), ..Default::default() };
+//! w.at(list, RETENTION).set(&RetentionSetting { default: Some(day), ..Default::default() })?;
+//! w.at(list, ITEMS).set(&vec![Item { text: "Milk".into(), done: false, picture: Some(vec![0; 100_000]) }])?;
+//! w.commit()?;
+//!
+//! // Bob joins by a link, which Alice sends him.
+//! let link = alice.make_link(list, Role::Write, alice.node_root(), LinkOpts::default())?;
+//! # let runtime = tokio::runtime::Runtime::new().unwrap();
+//! runtime.block_on(bob.redeem(&link, bob.node_root()))?;
+//! until(&bob, move |r| Ok(r.at(list, ITEMS).get()?.is_some()));
+//!
+//! // He goes offline, ticks the milk off and adds something.
+//! bob.close();
+//! let bob = Osis::open(&dir, None)?;
+//! let shown = bob.at(list, ITEMS).get()?.unwrap();
+//! let mut new = shown.clone();
+//! new[0].done = true;
+//! new.push(Item { text: "Bread".into(), done: false, picture: None });
+//! let mut w = bob.write();
+//! w.at(list, ITEMS).edit(&shown, &new)?;
+//! w.commit()?;
+//! bob.close();
+//!
+//! // Alice meanwhile wants another milk. When Bob is back both have both.
+//! let shown = alice.at(list, ITEMS).get()?.unwrap();
+//! let mut new = shown.clone();
+//! new[0].text = "Oat milk".into();
+//! let mut w = alice.write();
+//! w.at(list, ITEMS).edit(&shown, &new)?;
+//! let last = w.commit()?.unwrap();
+//! let bob = Osis::open(&dir, Some(to_alice))?;
+//! for db in [&alice, &bob] {
+//!     until(db, move |r| {
+//!         let items = r.at(list, ITEMS).get()?.unwrap_or_default();
+//!         Ok(items.len() == 2 && items[0].text == "Oat milk" && items[0].done)
+//!     });
+//! }
+//!
+//! // Alice takes her last act back, and nothing of Bob's.
+//! let mut w = alice.write();
+//! w.revert(last)?;
+//! w.commit()?;
+//! let items = alice.at(list, ITEMS).get()?.unwrap();
+//! assert_eq!((items.len(), items[0].text.as_str(), items[0].done), (2, "Milk", true));
+//!
+//! // She puts him out: he reads the list no more, and the link he came by is ended with it.
+//! alice.set_role(list, bobs_actor, None, RoleOpts::default())?;
+//! until(&bob, move |r| Ok(r.role(list)?.is_none() && r.at(list, ITEMS).get()?.is_none()));
+//! assert!(alice.links()?.is_empty());
+//! # bob.close();
+//! # let _ = std::fs::remove_dir_all(&dir);
+//! # Ok::<(), osis::Error>(())
+//! ```
 //!
 //! # A first write
 //! A thing is minted with an admin, an actor this node acts as: here its own. A thing is minted only where something holds
 //! it, by a strong reference from a thing this node holds, written in the same write: here the node root.
 //! ```
-//! use osis::{Config, MemStore, Osis, Store, Strong, core};
-//! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! use osis::{Osis, Strong, core};
+//! let db = Osis::in_memory(None)?;
 //! let mut w = db.write();
-//! let list = w.create(db.author(), None)?;
+//! let list = w.create(db.actor(), None)?;
 //! w.at(db.node_root(), core::HOLDS).add(&Strong(list))?;
 //! w.at(list, core::NAME).set(&"Groceries".into())?;
 //! w.commit()?;
@@ -51,13 +141,28 @@
 //!     include!(concat!(env!("OUT_DIR"), "/note.rs"));
 //! }
 //! ```
+//!
+//! What a value may be:
+//!
+//! - `string`, `text` (merged letter by letter where two edit it at once), `blob` (bytes), `bool`, `int`, `float`;
+//! - `timestamp` and `duration` (milliseconds), `date` (a day, in no zone), `localtime`;
+//! - `strong` and `weak`, a reference to a thing, or `ref`, either;
+//! - `list<T>`, `set<T>`, `map<K, V>`, `option<T>`;
+//! - `struct { text 0: string, done 1: bool }` and `enum { open 0, closed 1 (string) }`, whose numbers are what is stored, so a name
+//!   may change and a number never. `type item = struct { ... };` gives one a name to use elsewhere, and a struct in Rust;
+//! - `counter<int>`, where what several add at once adds up, `max<int>` and `min<int>`.
+//!
+//! The marks in an aspect's name say how it is kept: `chat:typing+.0` is ephemeral, `chat:rules^.0` for the thing's admins alone to
+//! write, and `chat:msg~0` a signal, each declared with the word for it before `aspect` or `signal` (`ephemeral`, `admin`). The
+//! number at the end is its version: to change what is stored in a way the old app cannot read, declare the next one beside it.
+//!
 //! Below, `note` is this module. An aspect that is not there reads as `None`.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store};
+//! # use osis::Osis;
 //! # use osis::internals::note;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! let mut w = db.write();
@@ -83,11 +188,11 @@
 //! # Paths
 //! `path` goes to a position inside a value, to read or write it alone: only that is loaded.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, p};
+//! # use osis::{Osis, p};
 //! # use osis::internals::note;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! let mut w = db.write();
@@ -104,12 +209,12 @@
 //! edits. `set` makes the value equal to what you pass: fields you did not touch are written back,
 //! and an equal value writes nothing. Where each write counts, such as a message in a log, fire a signal.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store};
+//! # use osis::Osis;
 //! # use osis::internals::note;
 //! # use std::collections::BTreeMap;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! let shown = BTreeMap::from([("color".to_string(), "red".to_string()), ("size".to_string(), "s".to_string())]);
@@ -131,11 +236,11 @@
 //! what cannot share a commit. Writing several commits is up to you. Keys marked `+` are
 //! **ephemeral**: shared with other nodes, held in memory, never stored.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Error, Time};
+//! # use osis::{Osis, Error, Time};
 //! # use osis::internals::note;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! // memory and disk are two commits: a peer could see one without the other
@@ -152,7 +257,7 @@
 //! w.commit()?;
 //! // a thing with an end goes whole at every node, with everything on it
 //! let mut w = db.write();
-//! let brief = w.create(db.author(), soon)?;
+//! let brief = w.create(db.actor(), soon)?;
 //! w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(brief))?;
 //! w.at(brief, note::TITLE).set(&"gone soon".into())?;
 //! w.commit()?;
@@ -165,11 +270,11 @@
 //! there is, so everything can be watched, and all that one `read` reads is of one moment. Nothing else waits: to wait for
 //! something is to watch it.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store};
+//! # use osis::Osis;
 //! # use osis::internals::note;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! let (tx, rx) = std::sync::mpsc::channel();
@@ -188,14 +293,16 @@
 //! Calls come one at a time, on a thread of osis's own. One may write, and do anything else. Several changes may come as one
 //! call. Reading at a position inside a value (`path`) listens there alone: a write elsewhere in the aspect calls nothing.
 //!
+//! To read a lot as of one moment, and not listen, read by a watch that does nothing: `db.watch(|_| ()).read(|r| ...)`.
+//!
 //! To draw on a thread of your own, have the call wake that thread, and `read` through the watch there. From async code, send
 //! what was read to a channel of whichever runtime you use and await that.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, p};
+//! # use osis::{Osis, p};
 //! # use osis::internals::note;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! let (wake, woken) = std::sync::mpsc::channel();
@@ -218,15 +325,15 @@
 //! either with `.into()`.
 //! `backlinks` pages through the references to a thing in current values, each with its thing and its aspect.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Weak};
+//! # use osis::{Osis, Weak};
 //! # use osis::internals::note;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! let mut w = db.write();
-//! let other = w.create(db.author(), None)?;
+//! let other = w.create(db.actor(), None)?;
 //! w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(other))?;
 //! w.at(t, note::ABOUT).set(&Weak(other))?;
 //! w.commit()?;
@@ -243,13 +350,13 @@
 //! history can be taken back (`Write::revert`), and a revert is a commit like any other, so it can be taken back too.
 //! What a user's Undo takes back is for the app to say: `commit` gives the ID to remember.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, History, Scope, Start};
+//! # use osis::{Osis, History, Scope, Start};
 //! # use osis::internals::note;
 //! # use osis::core::{RETENTION, RetentionEntry, RetentionSetting};
 //! # use std::time::Duration;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! // what is replaced stays a day, so a revert can write it back
@@ -274,9 +381,14 @@
 //! # Sync
 //! Everything works with nobody online; sync catches up whenever two nodes meet. A node syncs what
 //! its node root holds with every node it reaches that holds it too; `status` says how that stands.
+//!
+//! A node is on a network only where it is opened with a `Net`. On one local network nodes find each other by themselves
+//! (`Net::lan`). Elsewhere one has to listen where others reach it (`Net::listen`) and be dialed by them (`Net::dial`): mostly a
+//! server they all dial, which is given `sync` on what they share and can read none of it, so that two of them need not be
+//! online at once.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store};
-//! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # use osis::Osis;
+//! let db = Osis::in_memory(None)?;
 //! assert!(!db.status(db.node_root())?.connected);
 //! # Ok::<(), osis::Error>(())
 //! ```
@@ -307,13 +419,13 @@
 //! # Sharing
 //! A role says who may; sync says where the data goes. `set_role` makes an actor's role on a thing what you say: gives, changes or revokes it. To be given one an actor
 //! has to be known here, as one that took up a role on something this node reads is. A link needs nobody known: those who redeem one and its sharer know
-//! each other from then on. A role of `ActorId::PUBLIC` is everyone's (`Osis::set_role` says what that lets a stranger do).
+//! each other from then on. `redeem` returns once the role is there; what is on the thing comes after, as sync brings it. A role of `ActorId::PUBLIC` is everyone's (`Osis::set_role` says what that lets a stranger do).
 //! `locator` hands out where to find a thing: nothing tells a grantee of its grant.
 //! ```
-//! # use osis::{Config, Grant, MemStore, Osis, Role, RoleOpts, Store};
-//! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # use osis::{Grant, Osis, Role, RoleOpts};
+//! let db = Osis::in_memory(None)?;
 //! let mut w = db.write();
-//! let (g, team) = (w.create(db.author(), None)?, w.create(db.author(), None)?);
+//! let (g, team) = (w.create(db.actor(), None)?, w.create(db.actor(), None)?);
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(g))?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(team))?;
 //! w.at(g, osis::core::NAME).set(&"Trip".to_string())?;
@@ -326,6 +438,33 @@
 //! db.set_role(g, us, None, RoleOpts::default())?;
 //! # Ok::<(), osis::Error>(())
 //! ```
+//!
+//! **To share many things at once**, mint them with one actor: whoever has a role on the thing it is the actor of has it on all of
+//! them, those to come too. A commit is by one actor, and what is minted has to be held by something in the same write. So they
+//! are held from a thing that is minted with that actor too, and that one from the team:
+//! ```
+//! # use osis::{Osis, Strong, core::HOLDS};
+//! # let db = Osis::in_memory(None)?;
+//! # let mut w = db.write();
+//! # let team = w.create(db.actor(), None)?;
+//! # w.at(db.node_root(), HOLDS).add(&Strong(team))?;
+//! # w.commit()?;
+//! let us = db.make_actor(team)?;
+//! let mut w = db.write(); // by the team's actor
+//! let home = w.create(us, None)?;
+//! w.at(db.node_root(), HOLDS).add(&Strong(home))?;
+//! w.commit()?;
+//! let mut w = db.write(); // by this node, who is the team's admin
+//! w.at(team, HOLDS).add(&Strong(home))?;
+//! w.commit()?;
+//! // and from then on, by whoever has write on the team:
+//! let mut w = db.write();
+//! let photo = w.create(us, None)?;
+//! w.at(home, HOLDS).add(&Strong(photo))?;
+//! w.commit()?;
+//! # Ok::<(), osis::Error>(())
+//! ```
+//! A library makes this arrangement for people, their nodes and their teams (osis-account, `Realm`).
 //!
 //! Two admins who revoke each other without having seen the other's revoke start a fork that
 //! every node settles for itself. Its own revoke counts for it, else what it read before the fork came. Where that
@@ -345,11 +484,11 @@
 //! What a client may do is what its actor is granted. It is the actor of a thing made for it, and `core::CLIENTS` of the
 //! node root says who proves to be it, by the hash of a secret:
 //! ```no_run
-//! # use osis::{AppConfig, NodeLogin, Osis, Secret, Strong, Weak, core, p};
+//! # use osis::{Login, Osis, Secret, Strong, Weak, core, p};
 //! # async fn demo(node: &Osis, addr: osis::Address) -> osis::Result<()> {
 //! let root = node.node_root();
 //! let mut w = node.write();
-//! let thing = w.create(node.author(), None)?;
+//! let thing = w.create(node.actor(), None)?;
 //! w.at(root, core::HOLDS).add(&Strong(thing))?;
 //! w.commit()?;
 //! let (actor, secret) = (node.make_actor(thing)?, Secret::random());
@@ -357,8 +496,8 @@
 //! w.at(root, core::CLIENTS).path(p![actor]).set(&core::Client { secret_hash: secret.hash(), until: None, thing: Weak(thing) })?;
 //! w.commit()?;
 //! // in the other program, which was handed `addr` and `secret`:
-//! let client = Osis::connect(&NodeLogin::Client { addr, secret }, AppConfig::default()).await?;
-//! assert_eq!(client.author(), actor);
+//! let client = Osis::connect(&Login::Client { at: addr, secret }).await?;
+//! assert_eq!(client.actor(), actor);
 //! // and to shut it out again, at once:
 //! node.destroy(thing)?;
 //! # Ok(()) }
@@ -374,11 +513,11 @@
 //! long as its thing's setting (`core::RETENTION`) keeps the key's history, and a purge removes
 //! one; a fire the setting keeps no history for is `Invalid`; a revert leaves it.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Body};
+//! # use osis::{Osis, Body};
 //! # use osis::internals::note;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! let (tx, rx) = std::sync::mpsc::channel();
@@ -396,11 +535,11 @@
 //! replacement, in its place and under its own ID. `Scope::Commit` has the fire as it was written and each replacement after
 //! it, so the newest there is how it reads now, as a reply that quotes it wants it. `Purge::Commit` of the fire deletes them all.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Body, Scope, Start};
+//! # use osis::{Osis, Body, Scope, Start};
 //! # use osis::internals::note;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! // the thing keeps its fires for good
@@ -423,15 +562,15 @@
 //! ```
 //!
 //! # Large values and text
-//! A read fails `TooLarge` when it would hold more than `AppConfig::read_limit` rather than run out
+//! A read fails `TooLarge` when it would hold too much at once, rather than run out
 //! of memory: read a large string or blob by `stream`, a large collection by path.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store};
+//! # use osis::Osis;
 //! # use osis::internals::note;
 //! # use std::io::Read;
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
-//! # let t = w.create(db.author(), None)?;
+//! # let t = w.create(db.actor(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! let mut w = db.write();
@@ -447,12 +586,12 @@
 //! One `Error`, with stable categories. Roles are checked before a write is signed, so a write that
 //! fails here was never sent. What another node does wrong is a notification (`core::NOTIFICATION`), never an error.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Error, Store};
-//! let a = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let b = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # use osis::{Osis, Error};
+//! let a = Osis::in_memory(None)?;
+//! let b = Osis::in_memory(None)?;
 //! let mut w = a.write();
 //! w.at(b.node_root(), osis::core::NAME).set(&"x".into())?;
-//! assert!(matches!(w.commit(), Err(Error::UnknownThing { .. })));
+//! assert!(matches!(w.commit(), Err(Error::UnknownThing(_))));
 //! # Ok::<(), osis::Error>(())
 //! ```
 #![forbid(unsafe_code)]
@@ -485,17 +624,17 @@ mod write;
 pub use backlinks::Backlink;
 pub use commit_id::{CommitId, Place, Start};
 pub use error::{Error, Result};
-pub use forks::{Taking, Took};
-pub use handle::{Close, Config, AppConfig, MemStore, Osis, Reads, Store, WeakOsis};
-pub use net::{Lan, Runtime};
+pub use forks::Taking;
+pub use handle::{Osis, Reads};
+pub use net::Net;
 pub use keys::{AnyKey, Schema, core};
 pub use large::Stream;
 pub use read::{At, Grant};
 pub use retention::History;
 pub use secret::Secret;
-pub use share::{Address, LinkInfo, Link, LinkOpts, RoleOpts, Url};
+pub use share::{Address, Link, LinkOpts, RoleOpts};
 pub use syncing::{Status, SyncState};
-pub use thin::{NodeLogin, socket_url};
+pub use thin::Login;
 pub use commits::{Body, Commit, Page, Part, Scope};
 pub use value_type::{Case, Field, Shape, Type};
 pub use watch::{Hearing, Watch};

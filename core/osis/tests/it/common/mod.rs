@@ -3,7 +3,8 @@
 use osis::internals::Internals as _;
 use osis::internals::WriteDb as _;
 use osis::internals::schema::core_types as ct;
-use osis::{ActorId, Ak, Aspect, Codec, LinkInfo, MemStore, Osis, Reads, Result, Signal, Store, Tid, Time, Value, Watch, Write};
+use osis::{ActorId, Ak, Aspect, Codec, Osis, Reads, Result, Signal, Tid, Time, Value, Watch, Write};
+use osis::internals::MemStore;
 use osis::internals::{ManualClock};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -16,16 +17,16 @@ pub fn clock() -> Arc<ManualClock> {
 }
 
 pub fn cfg(seed: u64, store: MemStore, clock: &Arc<ManualClock>) -> osis::internals::Opening {
-    let mut c = osis::internals::Opening::at(Store::Memory(store));
-    c.app.internals.seed = Some(seed);
-    c.app.internals.clock = Some(clock.clone());
+    let mut c = osis::internals::Opening::new(osis::internals::Place::Memory(store), None);
+    c.knobs.seed = Some(seed);
+    c.knobs.clock = Some(clock.clone());
     // `OSIS_NODE_TRACE=all|<only>`: each node's trace on stderr, headed by its seed
     // (notes/sync-test-harness.md, Trace)
     if std::env::var_os("OSIS_NODE_TRACE").is_some()
         && let Some(v) = osis::internals::base::testenv::str_var("OSIS_NODE_TRACE")
     {
         let only = osis::internals::sync_trace::Only::parse(if v == "all" { "" } else { &v });
-        c.app.internals.trace = Some((only, std::sync::Arc::new(move |l: &str| eprintln!("s{seed} {l}"))));
+        c.knobs.trace = Some((only, std::sync::Arc::new(move |l: &str| eprintln!("s{seed} {l}"))));
     }
     c
 }
@@ -174,7 +175,7 @@ pub trait TestWrites {
     /// `retention^.0`'s `retain`, its other rules as they are.
     fn set_retain_copies_default(&self, t: Tid, retain: bool) -> Result<()>;
     /// The links to `t`.
-    fn links_of(&self, t: Tid) -> Result<Vec<LinkInfo>>;
+    fn links_of(&self, t: Tid) -> Result<Vec<osis::Link>>;
 }
 
 impl TestWrites for Osis {
@@ -194,8 +195,8 @@ impl TestWrites for Osis {
         let rules = self.at(t, ct::RETENTION).get()?.unwrap_or_default();
         self.commit_set(t, ct::RETENTION, &ct::RetentionSetting { retain, ..rules })
     }
-    fn links_of(&self, t: Tid) -> Result<Vec<LinkInfo>> {
-        Ok(self.links()?.into_iter().filter(|l| l.target == t).collect())
+    fn links_of(&self, t: Tid) -> Result<Vec<osis::Link>> {
+        Ok(self.links()?.into_iter().filter(|l| l.target() == t).collect())
     }
 }
 
@@ -249,7 +250,7 @@ pub fn home(db: &Osis) -> Tid {
 
 /// The actor `db`'s tests mint with and hold roles as: that of the account `shared` made, else its node's.
 pub fn me(db: &Osis) -> ActorId {
-    account_of(db).map_or(db.node_actor(), |a| *db.actors(a).unwrap().first().unwrap())
+    account_of(db).map_or(db.actor(), |a| *db.actors(a).unwrap().first().unwrap())
 }
 
 /// A thing of `db`'s, held, and its actor.
@@ -276,7 +277,7 @@ pub fn told(from: &Osis, to: &Osis, t: Tid) {
 
 /// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to` having met `from` (`osis::internals::meet`).
 pub fn deliver(from: &Osis, to: &Osis) {
-    osis::internals::meet(to, from, from.author()).unwrap();
+    osis::internals::meet(to, from, from.actor()).unwrap();
     for r in osis::internals::deliver(from, to).unwrap() {
         r.unwrap();
     }
@@ -307,7 +308,7 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     })
     .unwrap();
     a.commit_with(|w| w.at(a.node_root(), osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(h))).remove()).unwrap();
-    a.set_role(g, b.author(), crate::common::full(osis::Role::Admin), Default::default()).unwrap();
+    a.set_role(g, b.actor(), crate::common::full(osis::Role::Admin), Default::default()).unwrap();
     let settle_on = |d: &Osis| d.commit_with(|w| w.at(d.node_root(), osis::core::SETTINGS).set(&osis::Weak(g))).unwrap();
     settle_on(&a);
     b.commit_with(|w| w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(g))).unwrap();

@@ -226,8 +226,9 @@ struct Me {
 
 impl Me {
     fn of(db: &Osis) -> Result<Me> {
-        let actor = db.author();
-        let clients = if actor == db.node_actor() { db.at(db.node_root(), CLIENTS).get()?.unwrap_or_default().into_keys().collect() } else { Vec::new() };
+        let actor = db.actor();
+        // (a client is not shown the node root, and has none of its own)
+        let clients = if db.role(db.node_root())?.is_some() { db.at(db.node_root(), CLIENTS).get()?.unwrap_or_default().into_keys().collect() } else { Vec::new() };
         Ok(Me { actor, clients })
     }
 

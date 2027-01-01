@@ -52,9 +52,9 @@ impl Outcome {
         })
     }
 
-    /// The `TooLarge` error for a reply that does not fit `limit`.
-    pub fn too_large(limit: usize) -> Outcome {
-        Outcome::Err { code: ApiCode::TOO_LARGE, detail: vec![Value::uint(limit as u64)] }
+    /// The `TooLarge` error, of a reply that does not fit.
+    pub fn too_large() -> Outcome {
+        Outcome::Err { code: ApiCode::TOO_LARGE, detail: Vec::new() }
     }
 }
 
@@ -97,26 +97,18 @@ impl ApiCode {
     pub const UNKNOWN_THING: u64 = 1;
     /// `[tid, role]`
     pub const PERMISSION: u64 = 3;
-    /// `[path, text]`
-    pub const TYPE: u64 = 4;
-    /// `[limit]`
+    /// No detail.
     pub const TOO_LARGE: u64 = 5;
-    /// `[commit, reason]`
+    /// No detail.
     pub const NOT_UNDOABLE: u64 = 6;
-    /// `[[tid*]]`
-    pub const STRANDED: u64 = 7;
     /// `[text]`
     pub const INVALID: u64 = 8;
     /// `[text]`
     pub const STORAGE: u64 = 9;
     /// `[text]`
     pub const NETWORK: u64 = 10;
-    /// `[text]`; an unknown method too.
-    pub const UNSUPPORTED: u64 = 11;
     /// No detail: the write may or may not have applied.
     pub const OUTCOME_UNKNOWN: u64 = 12;
-    /// `[text]`: this session may not use the node.
-    pub const REFUSED: u64 = 13;
     /// No detail: the node closed while the call was in hand.
     pub const CLOSED: u64 = 14;
     /// No detail: the node's store is open elsewhere.
@@ -129,6 +121,4 @@ impl ApiCode {
     pub const PENDING: u64 = 18;
     /// No detail: no store where one was to be opened.
     pub const NO_STORE: u64 = 19;
-    /// `[actor]`: the session may not act as the actor, or not so far as the call takes.
-    pub const NOT_ACTING: u64 = 20;
 }

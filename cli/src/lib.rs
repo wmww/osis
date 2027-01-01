@@ -23,7 +23,8 @@ use anyhow::anyhow;
 use args::{Cli, Global};
 use clap::Parser;
 use json::J;
-use osis::{ActorId, Ak, AnyKey, AppConfig, Aspect, Config, Error, Osis, Schema, Signal, Store, Tid, Value};
+use osis::internals::{AddressParts as _, Internals as _, Opening, Place};
+use osis::{ActorId, Ak, AnyKey, Aspect, Error, Osis, Schema, Signal, Tid, Value};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -53,23 +54,19 @@ pub fn usage(m: impl Into<String>) -> anyhow::Error {
 /// Exit code and kind of an API error (notes/cli.md Exit codes).
 pub fn category(e: &Error) -> (i32, &'static str) {
     match e {
-        Error::UnknownThing { .. } => (3, "UnknownThing"),
+        Error::UnknownThing(_) => (3, "UnknownThing"),
         Error::Permission { .. } => (4, "Permission"),
-        Error::Refused(_) => (4, "Refused"),
-        Error::TooLarge { .. } => (5, "TooLarge"),
-        Error::Type { .. } => (5, "Type"),
+        Error::TooLarge => (5, "TooLarge"),
         Error::Network(_) => (6, "Network"),
         Error::OutcomeUnknown => (6, "OutcomeUnknown"),
         Error::Invalid(_) => (7, "Invalid"),
-        Error::LeavesNoAdmin { .. } => (7, "LeavesNoAdmin"),
-        Error::UnknownActor { .. } => (3, "UnknownActor"),
-        Error::NotActing { .. } => (4, "NotActing"),
-        Error::Pending { .. } => (4, "Pending"),
+        Error::LeavesNoAdmin(_) => (7, "LeavesNoAdmin"),
+        Error::UnknownActor(_) => (3, "UnknownActor"),
+        Error::Pending(_) => (4, "Pending"),
         Error::NotUndoable => (1, "NotUndoable"),
         Error::Storage(_) => (1, "Storage"),
         Error::NoStore => (8, "NoStore"),
         Error::InUse => (8, "InUse"),
-        Error::Unsupported(_) => (1, "Unsupported"),
         Error::Closed => (1, "Closed"),
     }
 }
@@ -86,7 +83,7 @@ pub struct Io<'a> {
 
 /// Runs one invocation (args include the binary name) on `store`, else the one the flags name;
 /// returns the exit code.
-pub fn run<I, T>(args: I, store: Option<Store>, io: Io<'_>) -> i32
+pub fn run<I, T>(args: I, store: Option<Place>, io: Io<'_>) -> i32
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
@@ -121,9 +118,9 @@ where
 }
 
 /// Runs `f` on the store `g` names (`store` where given), or in the process holding it.
-pub fn on_store(g: Global, store: Option<Store>, net: Network, io: &mut Io<'_>, f: impl FnOnce(&mut Ctx<'_>) -> anyhow::Result<()>) -> anyhow::Result<()> {
+pub fn on_store(g: Global, store: Option<Place>, net: Network, io: &mut Io<'_>, f: impl FnOnce(&mut Ctx<'_>) -> anyhow::Result<()>) -> anyhow::Result<()> {
     let sel = store_sel(&g, store)?;
-    let db = open(&sel, &g, net, true)?;
+    let db = open(&sel, &g, net, &[], true)?;
     cmd::session(g, sel, db, net != Network::None, io, f)
 }
 
@@ -133,8 +130,8 @@ fn report(e: &anyhow::Error, json: bool, err: &mut dyn Write) -> i32 {
     } else if let Some(a) = e.downcast_ref::<Error>() {
         let (c, k) = category(a);
         let (tid, needs) = match a {
-            Error::UnknownThing { tid } | Error::LeavesNoAdmin { tid } => (Some(*tid), None),
-            Error::Permission { tid, needs } => (Some(*tid), Some(needs.name())),
+            Error::UnknownThing(tid) | Error::LeavesNoAdmin(tid) => (Some(*tid), None),
+            Error::Permission { thing: tid, needs } => (Some(*tid), Some(needs.name())),
             _ => (None, None),
         };
         (c, k, format!("{e:#}"), tid, needs)
@@ -159,56 +156,45 @@ fn default_store() -> anyhow::Result<PathBuf> {
     Ok(base.join("osis/default"))
 }
 
-fn store_sel(g: &Global, given: Option<Store>) -> anyhow::Result<Store> {
+fn store_sel(g: &Global, given: Option<Place>) -> anyhow::Result<Place> {
     match (given, &g.store) {
         (Some(s), _) => Ok(s),
-        (None, Some(d)) => Ok(Store::Dir(d.clone())),
-        (None, None) => Ok(Store::Dir(default_store()?)),
+        (None, Some(d)) => Ok(Place::Dir(d.clone())),
+        (None, None) => Ok(Place::Dir(default_store()?)),
     }
 }
 
 /// How much of the network a command holding a store uses while it runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Network {
-    /// Local: no runtime.
+    /// None.
     None,
-    /// Sync runs (`Runtime::Own` over QUIC), and the node is on its local network.
+    /// Sync runs, and the node is on its local network.
     Node,
 }
 
-/// The config of a command holding a store.
-fn config(g: &Global, net: Network) -> anyhow::Result<Config> {
-    let mut c = Config { app: app_config(g), ..Config::default() };
-    if net != Network::None {
-        c.runtime = osis::Runtime::Own;
-        c.dial = g.dial.iter().map(|a| a.parse::<osis::Address>()).collect::<osis::Result<_>>()?;
-    }
-    if net != Network::Node || g.no_lan {
-        c.lan = osis::Lan::Off;
-    }
+/// What a command holding the store at `sel` opens it with, listening at `listen`.
+fn opening(sel: &Place, g: &Global, net: Network, listen: &[String]) -> anyhow::Result<Opening> {
+    let net = match net {
+        Network::None => None,
+        Network::Node => Some(osis::Net { listen: listen.to_vec(), dial: g.dial.iter().map(|a| a.parse()).collect::<osis::Result<_>>()?, lan: !g.no_lan }),
+    };
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+    let mut o = Opening::new(sel.clone(), net);
     // debug builds: `OSIS_NODE_TRACE=all|<only>` prints the node's trace on stderr from its start
     // (notes/sync-test-harness.md, Trace); the known-variables file is read only once it is set
     #[cfg(debug_assertions)]
-    if net != Network::None
+    if o.net.is_some()
         && std::env::var_os("OSIS_NODE_TRACE").is_some()
         && let Some(v) = osis_schema::osis_base::testenv::str_var("OSIS_NODE_TRACE")
     {
         let only = osis::internals::sync_trace::Only::parse(if v == "all" { "" } else { &v });
-        c.app.internals.trace = Some((only, std::sync::Arc::new(|l: &str| {
+        o.knobs.trace = Some((only, std::sync::Arc::new(|l: &str| {
             // best effort: a closed stderr ends nothing
             let _ = writeln!(std::io::stderr(), "{l}");
         })));
     }
-    Ok(c)
-}
-
-/// The config of a command using a node out of process.
-fn app_config(g: &Global) -> AppConfig {
-    let mut c = AppConfig::default();
-    if let Some(l) = g.limit {
-        c.read_limit = l;
-    }
-    c
+    Ok(o)
 }
 
 /// The `--timeout` bound of a call that waits on other nodes (default 30 s; `0`: none).
@@ -235,38 +221,29 @@ fn file_name(p: &Path) -> String {
     p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Opens an existing store (exit 8 when missing or locked). Locked by a daemon (`osis serve`)
-/// whose socket answers, the invocation is that daemon's client instead (`use_daemon`, unless the
+/// Opens an existing store (exit 8 when missing or locked), listening at `listen`. Open in a program that lets others use it
+/// (`osis serve`, the app, a command that syncs), the invocation is that one's client instead (`use_daemon`, unless the
 /// command must hold the store itself: `inspect`).
-fn open(sel: &Store, g: &Global, net: Network, use_daemon: bool) -> anyhow::Result<Osis> {
+fn open(sel: &Place, g: &Global, net: Network, listen: &[String], use_daemon: bool) -> anyhow::Result<Osis> {
     if g.node.is_some() {
         return if use_daemon { client_of_node(g) } else { Err(usage("this command holds a store: not with --node")) };
     }
-    match sel {
-        Store::Dir(d) => {
-            match Osis::open(sel.clone(), config(g, net)?) {
-                Err(Error::NoStore) => Err(exit(8, format!("no store at {} (run osis init)", d.display()))),
-                Err(Error::InUse) if use_daemon => daemon(d, g),
-                r => Ok(r?),
-            }
-        }
-        Store::Memory(_) => Osis::open(sel.clone(), config(g, net)?).map_err(|e| match e {
-            Error::NoStore => exit(8, "no store (run osis init)"),
-            e => e.into(),
-        }),
+    match (osis::internals::open(opening(sel, g, net, listen)?), sel) {
+        (Err(Error::NoStore), Place::Dir(d)) => Err(exit(8, format!("no store at {} (run osis init)", d.display()))),
+        (Err(Error::NoStore), Place::Memory(_)) => Err(exit(8, "no store (run osis init)")),
+        (Err(Error::InUse), Place::Dir(d)) if use_daemon => daemon(d),
+        (r, _) => Ok(r?),
     }
 }
 
-/// The daemon serving the store at `d`, as its main session (the node itself,
-/// notes/client-port.md §5). Nothing answering on its socket is `InUse`, saying why (the store's
-/// one holding it may serve no socket: the app, or a command); any other failure is itself. The daemon
-/// is this node, not another: reaching it is bounded by sync's dial and stall bounds, never
-/// `--timeout`, which bounds waits on other nodes alone.
-fn daemon(d: &Path, g: &Global) -> anyhow::Result<Osis> {
-    let url = osis::socket_url(d).map_err(|e| anyhow::Error::new(e).context("store in use; reaching its daemon"))?;
-    crate::cmd::within(None, Osis::connect(&osis::NodeLogin::Socket(url), app_config(g))).map_err(|e| match e {
+/// The program that has the store at `d` open, as its main session (the node itself,
+/// notes/client-port.md §5). Nothing answering on its socket is `InUse`, saying why (a command that does not sync serves
+/// none); any other failure is itself. That is this node, not another: reaching it is bounded by sync's dial and stall
+/// bounds, never `--timeout`, which bounds waits on other nodes alone.
+fn daemon(d: &Path) -> anyhow::Result<Osis> {
+    crate::cmd::within(None, Osis::connect(&osis::Login::Store(d.into()))).map_err(|e| match e {
         Error::Network(_) => anyhow::Error::new(e).context(Error::InUse),
-        e => anyhow::Error::new(e).context("store in use; reaching its daemon"),
+        e => anyhow::Error::new(e).context("store in use; reaching the program that has it"),
     })
 }
 
@@ -275,22 +252,13 @@ fn daemon(d: &Path, g: &Global) -> anyhow::Result<Osis> {
 fn client_of_node(g: &Global) -> anyhow::Result<Osis> {
     let (Some(addr), Some(file)) = (&g.node, &g.client_secret) else { return Err(usage("--node needs --client-secret")) };
     let secret = read_secret(file)?;
-    let login = osis::NodeLogin::Client { addr: addr.parse()?, secret };
-    Ok(crate::cmd::within(wait_bound(g)?, Osis::connect(&login, app_config(g)))?)
+    let login = osis::Login::Client { at: addr.parse()?, secret };
+    Ok(crate::cmd::within(wait_bound(g)?, Osis::connect(&login))?)
 }
 
-/// Where `serve` serves the client port: the store's socket. A memory store has none.
-pub(crate) fn socket(sel: &Store) -> anyhow::Result<Option<osis::Url>> {
-    let Store::Dir(d) = sel else { return Ok(None) };
-    match osis::socket_url(d) {
-        // a socket directory another user made first (no XDG_RUNTIME_DIR, `/tmp/osis-<uid>`) costs
-        // the clients, never the daemon
-        Err(Error::Storage(e)) => {
-            eprintln!("warning: serving without a client socket: {e}");
-            Ok(None)
-        }
-        r => Ok(Some(r?)),
-    }
+/// Where `db` takes this user's programs, if it does.
+pub(crate) fn socket(db: &Osis) -> Option<String> {
+    db.listening().iter().map(|a| a.url().to_string()).find(|u| u.starts_with("unix://"))
 }
 
 /// A failed making of a store: a directory that holds one, or a part of one, is exit 8.
@@ -303,16 +271,16 @@ pub(crate) fn not_made(e: Error) -> anyhow::Error {
 
 /// Creates a store, its node and the account it acts for, or the account alone where a store is there whose node acts for none;
 /// refuses a directory holding anything else than a store's files, of which `Osis::create` says what they are.
-fn create(sel: &Store, g: &Global) -> anyhow::Result<Osis> {
-    if let Store::Dir(d) = sel
+fn create(sel: &Place, g: &Global) -> anyhow::Result<Osis> {
+    if let Place::Dir(d) = sel
         && d.read_dir().is_ok_and(|r| r.flatten().any(|f| !["db.redb", "root", SCHEMAS_FILE].iter().any(|n| f.file_name() == *n)))
     {
         return Err(exit(8, format!("{} is not empty", d.display())));
     }
     // `init` runs sync only to reach the nodes it is told to dial
     let net = if g.dial.is_empty() { Network::None } else { Network::Node };
-    let db = match Osis::create(sel.clone(), config(g, net)?) {
-        Err(Error::Storage(m)) => match Osis::open(sel.clone(), config(g, net)?) {
+    let db = match osis::internals::create(opening(sel, g, net, &[])?) {
+        Err(Error::Storage(m)) => match osis::internals::open(opening(sel, g, net, &[])?) {
             Ok(db) if osis_account::Account::of(&db)?.is_none() => db,
             Err(Error::InUse) => return Err(Error::InUse.into()),
             _ => return Err(exit(8, m)),
@@ -351,7 +319,7 @@ pub struct Ctx<'a> {
     pub out: &'a mut dyn Write,
     pub stdin: &'a mut dyn BufRead,
     pub tty: bool,
-    pub sel: Store,
+    pub sel: Place,
     /// Those given and those registered, the last first.
     pub schemas: Vec<Schema>,
     pub vars: BTreeMap<String, Tid>,
@@ -360,10 +328,10 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    fn new<'a>(g: Global, db: Osis, sel: Store, out: &'a mut dyn Write, stdin: &'a mut dyn BufRead, tty: bool) -> anyhow::Result<Ctx<'a>> {
+    fn new<'a>(g: Global, db: Osis, sel: Place, out: &'a mut dyn Write, stdin: &'a mut dyn BufRead, tty: bool) -> anyhow::Result<Ctx<'a>> {
         let mut paths = match &sel {
             // a thin client has no store, so no registered schemas
-            Store::Dir(d) if g.node.is_none() => registered(d)?,
+            Place::Dir(d) if g.node.is_none() => registered(d)?,
             _ => Vec::new(),
         };
         paths.extend(g.schemas.iter().cloned());
@@ -408,18 +376,28 @@ impl Ctx<'_> {
         wait_bound(&self.g)
     }
 
+    /// Whether this is a client with an actor of its own, and not the node.
+    fn client(&self) -> anyhow::Result<bool> {
+        Ok(self.db.role(self.db.node_root())? != Some(osis::Role::Admin))
+    }
+
     /// Who `me` is: the actor of the person's account (osis-account); on a client with an
     /// actor of its own, that one; on a node acting for no account, the node's.
     pub fn me(&self) -> anyhow::Result<ActorId> {
-        if self.db.author() != self.db.node_actor() {
-            return Ok(self.db.author());
+        if self.client()? {
+            return Ok(self.db.actor());
         }
-        Ok(osis_account::Account::of(&self.db)?.map_or(self.db.node_actor(), |a| a.actor()))
+        Ok(osis_account::Account::of(&self.db)?.map_or(self.db.actor(), |a| a.actor()))
+    }
+
+    /// This node's own actor.
+    pub fn node(&self) -> anyhow::Result<ActorId> {
+        if self.client()? { Err(usage("this client acts as itself, not as the node")) } else { Ok(self.db.actor()) }
     }
 
     /// What holds what `me` makes: the account's home; on a node acting for no account, its node root.
     pub fn home(&self) -> anyhow::Result<Tid> {
-        if self.db.author() != self.db.node_actor() {
+        if self.client()? {
             return Err(usage("this client has no home: name a thing it writes"));
         }
         Ok(osis_account::Account::of(&self.db)?.map_or(self.db.node_root(), |a| a.home()))
@@ -446,7 +424,7 @@ impl Ctx<'_> {
     pub fn actor(&self, s: &str) -> anyhow::Result<ActorId> {
         match s {
             "me" => self.me(),
-            "node" => Ok(self.db.node_actor()),
+            "node" => self.node(),
             "public" => Ok(ActorId::PUBLIC),
             _ => s.parse().map_err(|_| {
                 usage(match self.alias(s).or_else(|| Tid::parse(s).ok()) {

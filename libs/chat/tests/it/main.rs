@@ -7,7 +7,8 @@
 mod chat;
 
 use osis::internals::{Internals as _, ManualClock, ManualNet};
-use osis::{MemStore, Osis, Store, Time};
+use osis::{Osis, Time};
+use osis::internals::MemStore;
 use std::sync::Arc;
 
 /// A grant of `role` and no more: it reads everything, and adds nobody.
@@ -23,9 +24,9 @@ pub fn clock() -> Arc<ManualClock> {
 
 /// A fresh node `seed` on clock `c`.
 pub fn node(seed: u64, c: &Arc<ManualClock>) -> Osis {
-    let mut o = osis::internals::Opening::at(Store::Memory(MemStore::new()));
-    o.app.internals.seed = Some(seed);
-    o.app.internals.clock = Some(c.clone());
+    let mut o = osis::internals::Opening::new(osis::internals::Place::Memory(MemStore::new()), None);
+    o.knobs.seed = Some(seed);
+    o.knobs.clock = Some(c.clone());
     osis::internals::create(o).unwrap()
 }
 
@@ -36,11 +37,11 @@ pub fn on(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> Osis {
 
 /// A fresh node `seed` on `net`, at `c`, dialing `dial`.
 pub fn dialing(net: &ManualNet, seed: u64, c: &Arc<ManualClock>, dial: &[osis::Address]) -> Osis {
-    let mut o = osis::internals::Opening::at(Store::Memory(MemStore::new()));
-    o.app.internals.seed = Some(seed);
-    o.app.internals.clock = Some(c.clone());
-    o.app.internals.net = Some(net.clone());
-    o.cfg.dial = dial.to_vec();
+    let mut o = osis::internals::Opening::new(osis::internals::Place::Memory(MemStore::new()), None);
+    o.knobs.seed = Some(seed);
+    o.knobs.clock = Some(c.clone());
+    o.knobs.net = Some(net.clone());
+    o.net = Some(osis::internals::dialing(dial.to_vec()));
     osis::internals::create(o).unwrap()
 }
 
@@ -58,7 +59,7 @@ pub fn drive<T>(net: &ManualNet, f: impl std::future::Future<Output = T>) -> T {
 
 /// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to` having met `from` (`osis::internals::meet`).
 pub fn deliver(from: &Osis, to: &Osis) {
-    osis::internals::meet(to, from, from.author()).unwrap();
+    osis::internals::meet(to, from, from.actor()).unwrap();
     for r in osis::internals::deliver(from, to).unwrap() {
         r.unwrap();
     }

@@ -2,6 +2,7 @@
 //! What is wanted 1): all it was sent and all its store ever held is searched. That the home a thing was made from shows is known
 //! (issues/per-thing-headers.md).
 
+use osis::internals::Internals as _;
 use crate::stories::*;
 use crate::{clock, drive, opening, person};
 use osis::internals::ManualNet;
@@ -18,7 +19,7 @@ fn a_member_learns_no_node_of_the_others() {
     net.expect(|_, _| true);
     let (ann, aa, _) = person(&net, 1, &c);
     let two = crate::join(&net, &ann, &aa, opening(&net, 2, &c, Vec::new()));
-    two.listen(&["peer://127.0.0.2:1".parse().unwrap()]).unwrap();
+    two.listen(&["peer://127.0.0.2:1"]).unwrap();
     let (ben, ab, _) = person(&net, 3, &c);
     net.run();
     let ben_is = drive(&net, aa.realm().add_contact(&ann, &ab.realm().contact_link(&ben, None).unwrap())).unwrap();
@@ -43,7 +44,7 @@ fn a_member_learns_no_node_of_the_others() {
         assert_eq!(reads(&cat.db, doc), Some(format!("text {i}")));
     }
     // what Ann does with its own nodes shows as new keys alone
-    aa.revoke_node(&ann, two.author(), RoleOpts::default()).unwrap();
+    aa.revoke_node(&ann, two.actor(), RoleOpts::default()).unwrap();
     net.run();
     net.advance(1_000);
     write(&ann, doc, "after a node of Ann's went");
@@ -51,7 +52,7 @@ fn a_member_learns_no_node_of_the_others() {
     assert_eq!(reads(&cat.db, doc).as_deref(), Some("after a node of Ann's went"));
     ann.set_role(team.thing(), ben_is, None, RoleOpts::default()).unwrap();
     net.run();
-    ann.set_role(team.thing(), cat.db.node_actor(), None, RoleOpts::default()).unwrap();
+    ann.set_role(team.thing(), cat.db.actor(), None, RoleOpts::default()).unwrap();
     net.run();
     net.advance(60_000);
     net.run();
@@ -88,7 +89,7 @@ fn a_contact_learns_nothing_more_as_time_goes_by() {
         net.run();
         names.extend(node(&db, "a later node"));
         names.extend([tid("a team", team.thing()), actor("a team's actor", team.actor()), tid("a thing of its own", own)]);
-        aa.revoke_node(&ann, db.author(), RoleOpts::default()).unwrap();
+        aa.revoke_node(&ann, db.actor(), RoleOpts::default()).unwrap();
         net.run();
         net.advance(3_600_000);
         write(&ann, shared, &format!("after {n}"));

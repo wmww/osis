@@ -494,6 +494,11 @@ impl Store {
         self.pager.closed()
     }
 
+    /// Closes the store for good, for every part of its file, and lets go of the file: it can be opened again at once.
+    pub fn release(&self) {
+        self.pager.release();
+    }
+
     /// Table pages decoded since the open (tests count work): a page is decoded once per write
     /// of its unit while the unit stays cached.
     pub fn pages_decoded(&self) -> u64 {

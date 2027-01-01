@@ -6,7 +6,8 @@
 use osis::internals::CommitRaw as _;
 use osis::internals::Internals as _;
 use crate::common::*;
-use osis::{Aspect, CommitId, Error, MemStore, Osis, Scope, Start, Value};
+use osis::{Aspect, CommitId, Error, Osis, Scope, Start, Value};
+use osis::internals::MemStore;
 
 /// The aspects: `kept_thing` keeps `KEPT` a day, the others none, durable and ephemeral.
 const SCHEMA: &str = "aspect app:k.0: int;
@@ -76,7 +77,7 @@ fn no_history_no_revert() {
     }
     refused(&db, sets(&db, t, "app:ne+.0", &[1]), "an ephemeral first write alike");
     assert_eq!(db.at(t, key("app:n.0")).get().unwrap(), int(1));
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let db = osis::internals::open(cfg(2, store, &c)).unwrap();
     refused(&db, first, "after a reopen");
     // a second node
@@ -98,7 +99,7 @@ fn a_register_with_history_reverts_anywhere() {
     let db = osis::internals::create(cfg(1, store.clone(), &c)).unwrap();
     let t = kept_thing(&db);
     let last = sets(&db, t, "app:k.0", &[1, 2, 3]);
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let db = osis::internals::open(cfg(2, store, &c)).unwrap();
     revert(&db, last).unwrap();
     assert_eq!(db.at(t, key("app:k.0")).get().unwrap(), int(2), "after a reopen");

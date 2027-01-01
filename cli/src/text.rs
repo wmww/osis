@@ -26,7 +26,6 @@ fn kind(t: &Shape) -> Kind {
         Shape::Time => Kind::Timestamp,
         Shape::Duration => Kind::Duration,
         Shape::Optional(p) => Kind::Enum(vec![Case { id: 0, name: "none".into(), value: None }, Case { id: 1, name: "some".into(), value: Some(p.clone()) }]),
-        Shape::Counter(t) | Shape::Max(t) | Shape::Min(t) => kind(&t.shape()),
         Shape::Record(f) => Kind::Struct(f.clone()),
         Shape::Cases(c) => Kind::Enum(c.clone()),
         Shape::List(t) => Kind::List(t.clone()),

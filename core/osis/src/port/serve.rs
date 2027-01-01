@@ -138,7 +138,7 @@ impl Served {
                 osis_base::costs::count("port: row read", 1);
                 let r = Reading::served(self.id, seen.clone());
                 let o = outcome(read_row(&db.reading(r.clone()), x.method, x.args.clone(), limit));
-                out.insert(k, if reply(o.clone()).encode().len() > limit { Outcome::too_large(limit) } else { o }.to_value());
+                out.insert(k, if reply(o.clone()).encode().len() > limit { Outcome::too_large() } else { o }.to_value());
                 let old = std::mem::replace(&mut x.kept, r.take());
                 for id in old.ids() {
                     rows.of.remove(&id);
@@ -161,7 +161,7 @@ impl Served {
 
     /// On the dispatcher: pushes what reads otherwise.
     pub(crate) fn tell(&self, inner: &std::sync::Arc<crate::handle::Inner>) {
-        let db = crate::Osis::internal(inner.clone(), None);
+        let db = crate::Osis::of(inner.clone(), None);
         // held over the push: the client is told in the order this read
         let mut rows = lock(&self.rows);
         let moved = self.catch_up(&handle(&db, self.who), &mut rows, self.limit);
@@ -283,7 +283,7 @@ pub(crate) fn serve(inner: &std::sync::Arc<crate::handle::Inner>, events: Vec<Po
     if events.is_empty() {
         return;
     }
-    let db = crate::Osis::internal(inner.clone(), None);
+    let db = crate::Osis::of(inner.clone(), None);
     for ev in events {
         match ev {
             PortEvent::Closed(conn) => {
@@ -315,6 +315,14 @@ fn answer(l: &mut Locked, conn: ConnId, id: osis_sync::session::RequestId, m: Ms
 
 /// Answers request `id` on `conn`.
 fn request(db: &Reads, conn: ConnId, id: osis_sync::session::RequestId, m: Msg) {
+    // the one row that waits for the driver task, which is this one
+    if matches!(&m, Msg::Call { method: method::ROTATE_PEER_ADDRESS, .. }) && matches!(db.inner.net, crate::net::Wire::Driver { .. }) {
+        let db = crate::Osis::of(db.inner.clone(), None);
+        let run = move || respond(&db, conn, id, m, &mut |l, m| answer(l, conn, id, m));
+        // (with no thread to be had the client hears nothing, and its stall clock ends the call)
+        drop(std::thread::Builder::new().name("osis-rotate".into()).spawn(run));
+        return;
+    }
     respond(db, conn, id, m, &mut |l, m| answer(l, conn, id, m));
 }
 
@@ -418,8 +426,8 @@ fn session_of(db: &Reads, conn: ConnId) -> std::result::Result<(Who, [u8; 16]), 
 /// The handle a session's rows run on.
 fn handle(db: &Reads, who: Who) -> crate::Osis {
     match who {
-        Who::Main => crate::Osis::internal(db.inner.clone(), None),
-        Who::Client { actor, .. } => crate::Osis::internal(db.inner.clone(), Some(actor)),
+        Who::Main => crate::Osis::of(db.inner.clone(), None),
+        Who::Client { actor, .. } => crate::Osis::of(db.inner.clone(), Some(actor)),
     }
 }
 
@@ -432,7 +440,7 @@ fn call(db: &Reads, conn: ConnId, max_reply: u64, method: u64, args: Vec<Value>)
     let h = handle(db, who);
     let limit = usize::try_from(max_reply).unwrap_or(usize::MAX);
     let outcome = if who != Who::Main && !method::for_client(method) {
-        outcome_of(&main_only())
+        outcome_of(&crate::error::main_only(db.inner.root))
     } else if method == method::WRITE {
         write(db, &h, who, id, args)
     } else if method == method::WATCH_FORGET {
@@ -441,15 +449,9 @@ fn call(db: &Reads, conn: ConnId, max_reply: u64, method: u64, args: Vec<Value>)
         outcome(row(&h, method, Value::List(args), limit))
     };
     if reply(outcome.clone()).encode().len() > limit {
-        return reply(Outcome::too_large(limit));
+        return reply(Outcome::too_large());
     }
     reply(outcome)
-}
-
-/// What a client session asking for a row of the node's own state hears (spec/wire.md
-/// §11.2: code 11).
-fn main_only() -> Error {
-    Error::Unsupported("not for a client's actor: the node's own state".into())
 }
 
 /// Runs `f` on `args` decoded as its arguments; its result encoded.
@@ -462,7 +464,7 @@ fn on<A: Form, R: Form>(args: Value, f: impl FnOnce(A) -> Result<R>) -> Result<V
 /// reply at most `limit` bytes.
 fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value> {
     match method {
-        method::WHOAMI => on(args, |()| Ok((h.author(), h.node_actor(), h.node_root()))),
+        method::WHOAMI => on(args, |()| Ok((h.actor(), h.inner.actor, h.node_root()))),
         // every Notify for what changed before this goes before its Reply
         method::SETTLE => on(args, |()| {
             h.settle_here();
@@ -475,9 +477,14 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::DESTROY => on(args, |(t,)| h.destroy(t)),
         method::REVERT => on(args, |(c,)| h.write().revert(c)),
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
-        method::CHOOSE_SIDE => on(args, |(commit, took)| h.choose_side(commit, took)),
+        method::CHOOSE_SIDE => on(args, |(commit, from)| h.choose(commit, from)),
+        method::ADDRESSES => on(args, |()| h.addresses()),
         _ => read_row(h, method, args, limit),
     }
+}
+
+fn unknown_row(m: u64) -> Error {
+    Error::Invalid(format!("this node, maybe of another version, knows no call {m}"))
 }
 
 /// A row that is a read, which a watch may read too.
@@ -485,15 +492,16 @@ fn read_row(r: &Reads, method: u64, args: Value, limit: usize) -> Result<Value> 
     match method {
         method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| r.untyped(t, &k, &p)),
         method::ASPECTS => on(args, |(t,)| r.aspects(t)),
-        method::ROLE_ON => on(args, |(t,)| r.role_on(t)),
+        method::ROLE => on(args, |(t,)| r.role(t)),
         method::ACTORS => on(args, |(t,)| r.actors(t)),
         method::STATUS => on(args, |(t,)| r.status(t)),
         method::HISTORY => on(args, |(of, from, n): (crate::Scope, crate::Start, usize)| Ok(fitted(r.history_within(&of, from, n, limit)?, limit))),
         method::BACKLINKS => on(args, |(t, on, after): (Tid, Option<Ak>, Option<crate::Backlink>)| r.backlinks(t, on.as_ref(), after.as_ref())),
+        method::PIECE => on(args, |(t, k, p, of, at): (Tid, Ak, Path, Option<Value>, u64)| r.piece(t, k, p, of, at, limit)),
         method::KNOWS => on(args, |(a,)| r.knows(a)),
         method::LINKS => on(args, |()| r.links()),
         method::FORKS => on(args, |()| r.forks()),
-        m => Err(Error::Unsupported(format!("unknown method {m}"))),
+        m => Err(unknown_row(m)),
     }
 }
 
@@ -509,7 +517,7 @@ fn watch_read(db: &Reads, conn: ConnId, max_reply: u64, args: Vec<Value>, answer
         Err(e) => return say(reply(outcome_of(&e))),
     };
     if who != Who::Main && !method::for_client(method) {
-        return say(reply(outcome_of(&main_only())));
+        return say(reply(outcome_of(&crate::error::main_only(db.inner.root))));
     }
     let served = db.locked(|l| match l.port.sessions.get(&conn)?.subs.get(&u32::try_from(sub).ok()?)? {
         Listens::Watch(w) => Some(w.clone()),
@@ -524,7 +532,7 @@ fn watch_read(db: &Reads, conn: ConnId, max_reply: u64, args: Vec<Value>, answer
     let m = reply(Outcome::Ok { value: (own, moved).to_wire() });
     // (all of it past the limit: the watch begins anew)
     if m.encode().len() > limit {
-        say(reply(Outcome::too_large(limit)));
+        say(reply(Outcome::too_large()));
         drop(rows);
         return drop(db.locked(|l| lapse(l, conn, sub as u32)));
     }
@@ -579,7 +587,7 @@ fn wait_row(h: &crate::Osis, method: u64, args: Value) -> Result<Pending> {
             let (l, held_from): (crate::Link, Tid) = Form::from_wire(args)?;
             Ok(pending(h.redeeming(&l, held_from)?))
         }
-        m => Err(Error::Unsupported(format!("no row that waits {m}"))),
+        m => Err(unknown_row(m)),
     }
 }
 
@@ -601,7 +609,7 @@ impl std::task::Wake for TaskWake {
 /// whatever the room (it is small, and at most `MAX_SUBS` wait per connection). A wake while it
 /// is out being polled polls it again after.
 fn poll_task(w: &std::sync::Arc<TaskWake>) {
-    let Some(db) = crate::WeakOsis(w.db.clone()).hold() else { return };
+    let Some(db) = crate::handle::WeakOsis(w.db.clone()).hold() else { return };
     let waker = std::task::Waker::from(w.clone());
     loop {
         let out = db.locked(|l| {
@@ -705,7 +713,7 @@ fn asked(f: Value) -> Result<Asked> {
             let [m, args] = fixed(rest, "filter")?;
             Ok(Asked::Wait(codec::uint(&m, "method")?, args))
         }
-        _ => Err(Error::Unsupported("no such filter".into())),
+        _ => Err(Error::Invalid("this node knows no such subscription".into())),
     }
 }
 
@@ -757,13 +765,13 @@ fn sub(db: &Reads, conn: ConnId, id: osis_sync::session::RequestId, max_reply: u
     let limit = usize::try_from(max_reply).unwrap_or(usize::MAX);
     let listens = match a {
         // the node's own state (spec/wire.md §11.2: main only)
-        Asked::Wait(..) if who != Who::Main => return refuse(reply(outcome_of(&main_only()))),
+        Asked::Wait(..) if who != Who::Main => return refuse(reply(outcome_of(&crate::error::main_only(db.inner.root)))),
         Asked::Wait(m, args) => return start_wait(db, conn, id, &h, m, args, answer),
         Asked::Fires(t, ak) => {
             let to = std::sync::Arc::downgrade(&db.inner);
             Listens::Fires { _h: h.on_fire(t, osis_schema::Signal::<Value>::read(ak, None), move |c| {
                 if let Some(i) = to.upgrade() {
-                    push(&crate::Osis::internal(i, None), conn, id, limit, outcome(c.map(|c| c.to_wire())).to_value());
+                    push(&crate::Osis::of(i, None), conn, id, limit, outcome(c.map(|c| c.to_wire())).to_value());
                 }
             }) }
         }

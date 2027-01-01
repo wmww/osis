@@ -3,36 +3,34 @@
 //! `Network`. And the socket a node's own user's programs find it by.
 
 use crate::error::{Error, Result};
-use crate::handle::{AppConfig, Osis, Reads};
+use crate::handle::{Osis, Reads};
+use crate::internals::{Opening, Place};
 use crate::share::Address;
 use std::path::Path;
 
-/// How to log in to a node (`Osis::connect`), and as what.
+/// The node to use, and as whom (`Osis::connect`).
 #[derive(Clone, Debug)]
-pub enum NodeLogin {
-    /// At `addr`, as the client `secret` proves (`core::CLIENTS`): the node says which actor
-    /// that makes it (`Osis::author`).
+pub enum Login {
+    /// The one whose data is in this directory, open in another program of this user with a `Net`: as that node itself.
+    Store(std::path::PathBuf),
+    /// The one at `at`, as the client whose `secret` this is (`core::CLIENTS`).
     Client {
-        /// Where the node is.
-        addr: Address,
+        /// One of its `Osis::addresses`.
+        at: Address,
         /// What proves who this client is.
         secret: crate::Secret,
     },
-    /// On a `unix://` URL the node listens at (`Osis::listen`), as the node itself: the kernel
-    /// lets in only processes of the node's own user.
-    Socket(crate::Url),
 }
 
-impl NodeLogin {
+impl Login {
     /// Where to dial and the secret to show (none on a socket).
     fn parts(&self) -> Result<(Address, Option<crate::Secret>)> {
         match self {
-            NodeLogin::Client { addr, .. } if is_socket(&addr.at.url) => Err(Error::Invalid(format!("{addr}: a socket takes no secret (NodeLogin::Socket)"))),
-            NodeLogin::Client { addr, secret } => Ok((addr.clone(), Some(secret.clone()))),
-            NodeLogin::Socket(url) if !is_socket(&url.0) => Err(Error::Invalid(format!("{url}: not a unix:// URL"))),
-            NodeLogin::Socket(url) => {
+            Login::Client { at, .. } if is_socket(&at.at.url) => Err(Error::Invalid(format!("{at}: not the address of a node elsewhere"))),
+            Login::Client { at, secret } => Ok((at.clone(), Some(secret.clone()))),
+            Login::Store(dir) => {
                 let uid = osis_transport::unix::own_uid().map_err(|e| Error::Network(e.to_string()))?;
-                Ok((Address { at: osis_blob::Address { url: url.0.clone(), key: osis_transport::unix::uid_key(uid) }, name: None }, None))
+                Ok((Address { at: osis_blob::Address { url: socket_url(dir)?, key: osis_transport::unix::uid_key(uid) }, name: None }, None))
             }
         }
     }
@@ -45,38 +43,27 @@ pub(crate) fn is_socket(url: &str) -> bool {
 
 impl Reads {
     /// Whether this handle has a store of its own: `false` on a thin client (`connect`).
-    pub fn has_store(&self) -> bool {
+    pub(crate) fn has_store(&self) -> bool {
         self.inner.thin.get().is_none()
     }
-
-    /// `Unsupported` on a thin client: `what` needs this process to be the node.
-    pub(crate) fn local(&self, what: &str) -> Result<()> {
-        if self.has_store() { Ok(()) } else { Err(Error::Unsupported(format!("{what}: not through a connection to a node"))) }
-    }
-}
-
-/// The scratch node a thin client stands on: in memory, dialing nothing, listening nowhere.
-fn scratch(mut cfg: AppConfig) -> Result<Osis> {
-    cfg.internals.thin = true;
-    let runtime = if cfg.internals.net.is_some() {
-        crate::Runtime::None
-    } else {
-        match tokio::runtime::Handle::try_current() {
-            Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => crate::Runtime::Tokio(h),
-            _ => crate::Runtime::Own,
-        }
-    };
-    let mut c = crate::Config { app: cfg, runtime, dial: Vec::new(), lan: crate::Lan::Off };
-    c.app.internals.no_listen = true;
-    Osis::create(crate::Store::Memory(crate::MemStore::new()), c)
 }
 
 impl Osis {
-    /// Makes a thin client of the node `login` names: every call goes to it, as the actor the login
-    /// makes this program act as (`author()`). The login's address pins the node's key.
-    pub async fn connect(login: &NodeLogin, cfg: AppConfig) -> Result<Osis> {
+    /// A handle to a node that runs elsewhere, in another program or on another computer: every call goes to it, and what the
+    /// handle does is done there. With that node out of reach each call fails `Network`, and goes again once it is back.
+    /// `Invalid` where the node does not take the secret.
+    ///
+    /// The node sees all this does, and what it answers is taken on trust.
+    pub async fn connect(login: &Login) -> Result<Osis> {
+        Osis::connected(login, Default::default()).await
+    }
+
+    /// `connect`, its scratch node with `knobs`: in memory, dialing nothing, listening nowhere.
+    pub(crate) async fn connected(login: &Login, knobs: crate::internals::Knobs) -> Result<Osis> {
         let (addr, secret) = login.parts()?;
-        let db = scratch(cfg)?;
+        let mut o = Opening::new(Place::Memory(Default::default()), Some(crate::Net { listen: Vec::new(), dial: Vec::new(), lan: false }));
+        o.knobs = crate::internals::Knobs { thin: true, no_listen: true, ..knobs };
+        let db = Osis::made(o)?;
         let who = db.log_in(addr, secret).await?;
         let _ = db.inner.thin.set(who);
         Ok(db)
@@ -86,10 +73,10 @@ impl Osis {
 /// The URL of the client socket of the store at `store`: a `unix://` path under
 /// `$XDG_RUNTIME_DIR/osis/`, else `/tmp/osis-<uid>/` (made 0700 and checked), named by a hash
 /// of the store's path. Where a node on that store listens for its own user's programs
-/// (`Osis::listen`) and they find it (`NodeLogin::Socket`).
-pub fn socket_url(store: &Path) -> Result<crate::Url> {
+/// and they find it (`Login::Store`).
+pub fn socket_url(store: &Path) -> Result<String> {
     let path = socket_path_under(std::env::var_os("XDG_RUNTIME_DIR").as_deref().map(Path::new), store)?;
-    osis_transport::unix::url_of(&path).parse()
+    Ok(osis_transport::unix::url_of(&path))
 }
 
 /// The socket path `socket_url` gives, under `runtime_dir` (`None`: `/tmp/osis-<uid>/`).

@@ -119,6 +119,32 @@ pub trait Backend: Send {
     }
 }
 
+/// The backend of a store that let go of its own (`File::release`).
+pub(crate) struct Released;
+
+const RELEASED: fn() -> BackendError = || BackendError::Io("the store is closed".into());
+
+impl Backend for Released {
+    fn view(&self) -> Result<std::sync::Arc<dyn BackendView>, BackendError> {
+        Err(RELEASED())
+    }
+    fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
+        Err(RELEASED())
+    }
+    fn scan(&self, _: &[u8], _: Option<&[u8]>, _: usize) -> Result<Vec<KeyValue>, BackendError> {
+        Err(RELEASED())
+    }
+    fn commit(&mut self, _: WriteBatch) -> Result<(), BackendError> {
+        Err(RELEASED())
+    }
+    fn read_blob(&self, _: &BlobId, _: u64, _: usize) -> Result<Option<Vec<u8>>, BackendError> {
+        Err(RELEASED())
+    }
+    fn blob_len(&self, _: &BlobId) -> Result<Option<u64>, BackendError> {
+        Err(RELEASED())
+    }
+}
+
 /// Options creating a file readable by its owner only (a store file, the root).
 pub(crate) fn owner_only() -> std::fs::OpenOptions {
     let mut o = std::fs::OpenOptions::new();

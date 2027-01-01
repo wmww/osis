@@ -23,15 +23,15 @@ fn two_clocked() -> (Data, Data, Arc<ManualClock>) {
     let net = osis::internals::ManualNet::new(clock.clone());
     let on = |seed| {
         let mut o = cfg(seed, &clock);
-        o.app.internals.net = Some(net.clone());
+        o.knobs.net = Some(net.clone());
         o
     };
     let a = crate::common::created(on(1));
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
     let acc = osis_account::Account::of(&a).unwrap().unwrap();
     let offering = acc.offer_pairing(&a).unwrap();
     let o = on(2);
-    let j = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
+    let j = osis_account::pair(osis::internals::create(o).unwrap(), offering.offer()).unwrap();
     let request = j.request().clone();
     let b = {
         let (mut accept, mut finish) = (std::pin::pin!(offering.accept(&request)), std::pin::pin!(j.finish()));

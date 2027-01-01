@@ -55,7 +55,7 @@ impl World {
         let mut lost: BTreeMap<usize, Vec<Tid>> = BTreeMap::new();
         for (&(t, j), &peak) in &self.log.peak {
             let now = role(self, &t, j);
-            if now < Some(peak) && !self.log.forks.contains_key(&t) && self.nodes[j].db.is_some() && self.db(j).role_on(t).ok().flatten() == now {
+            if now < Some(peak) && !self.log.forks.contains_key(&t) && self.nodes[j].db.is_some() && self.db(j).role(t).ok().flatten() == now {
                 lost.entry(j).or_default().push(t);
             }
         }

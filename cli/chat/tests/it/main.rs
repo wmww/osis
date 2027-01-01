@@ -1,8 +1,9 @@
 //! osis-chat-cli integration tests: the `osis-chat` binary run in-process (notes/chat.md).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use osis::internals::Internals as _;
 use clap::CommandFactory;
-use osis::{MemStore, Store};
+use osis::internals::MemStore;
 use osis_cli::Io;
 
 struct Out {
@@ -18,20 +19,20 @@ impl Out {
 }
 
 /// One store, made by `osis init`; every call is one invocation.
-struct S(Store);
+struct S(osis::internals::Place);
 
 impl S {
-    fn new(sel: Store) -> S {
+    fn new(sel: osis::internals::Place) -> S {
         let s = S(sel);
         assert_eq!(s.osis(&["init"]).code, 0);
         s
     }
 
     fn mem() -> S {
-        S::new(Store::Memory(MemStore::new()))
+        S::new(osis::internals::Place::Memory(MemStore::new()))
     }
 
-    fn with(&self, run: impl FnOnce(Vec<String>, Option<Store>, Io<'_>) -> i32, bin: &str, args: &[&str]) -> Out {
+    fn with(&self, run: impl FnOnce(Vec<String>, Option<osis::internals::Place>, Io<'_>) -> i32, bin: &str, args: &[&str]) -> Out {
         let (mut o, mut e) = (Vec::new(), Vec::new());
         let args = [bin, "--no-lan"].iter().chain(args).map(|a| a.to_string()).collect();
         let code = run(args, Some(self.0.clone()), Io { stdin: &mut std::io::empty(), stdout: &mut o, stderr: &mut e, tty: false });
@@ -124,15 +125,14 @@ fn a_local_chat() {
 #[test]
 fn chat_runs_through_the_daemon() {
     let d = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("osis-chat-daemon-{}", std::process::id()));
-    let s = S::new(Store::Dir(d.clone()));
+    let s = S::new(osis::internals::Place::Dir(d.clone()));
     let ok = |args: &[&str]| s.ok(args).line().to_string();
     let c = ok(&["create", "--name", "room"]);
     let one = ok(&["post", &c, "one"]);
     let mut o = osis::internals::Opening::dir(&d);
-    o.runtime = osis::Runtime::Own;
-    o.app.internals.no_listen = true;
+    o.net = Some(osis::internals::dialing(Vec::new()));
+    o.knobs.no_listen = true;
     let held = osis::internals::open(o).unwrap();
-    held.listen(&[osis::socket_url(&d).unwrap()]).unwrap();
     let read = ok(&["read", &c]);
     assert!(read.contains(&format!("{one} ")) && read.contains(": one"), "{read}");
     assert!(s.osis(&["history", &c, "chat:msg~0"]).out.contains(&one));
@@ -151,7 +151,7 @@ fn chat_runs_through_the_daemon() {
     let link = ok(&["link", &c]);
     assert!(ok(&["participants", &c]).contains("link "));
     assert_eq!(ok(&["join", &link]), c, "the chat its own link names");
-    drop(held);
+    held.close();
     std::fs::remove_dir_all(&d).unwrap();
 }
 
@@ -170,22 +170,22 @@ fn a_chat_with_strangers_says_why_not() {
 #[test]
 fn a_joined_chat_is_here_as_the_join_ends() {
     let d = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("osis-chat-join-{}", std::process::id()));
-    let (them, me) = (S::new(Store::Dir(d.clone())), S::mem());
+    let (them, me) = (S::new(osis::internals::Place::Dir(d.clone())), S::mem());
     let c = them.ok(&["create", "--name", "room"]).line().to_string();
     for n in 0..20 {
         them.ok(&["post", &c, &format!("{n}")]);
     }
     let link = them.ok(&["link", &c]).line().to_string();
     let mut o = osis::internals::Opening::dir(&d);
-    o.runtime = osis::Runtime::Own;
-    o.app.internals.no_listen = true;
+    o.net = Some(osis::internals::dialing(Vec::new()));
+    o.knobs.no_listen = true;
     let serves = osis::internals::open(o).unwrap();
-    let at = serves.listen(&["quic://127.0.0.1:0".parse().unwrap()]).unwrap().remove(0).to_string();
+    let at = serves.listen(&["quic://127.0.0.1:0"]).unwrap().remove(0).to_string();
     assert_eq!(me.ok(&["--dial", &at, "join", &link]).line(), c);
     me.ok(&["post", &c, "hello"]);
     // one kept for others, which this node does not read, ends with the role: no more of it is to come here
     let mut w = serves.write();
-    let kept = w.create(serves.author(), None).unwrap();
+    let kept = w.create(serves.actor(), None).unwrap();
     w.at(serves.node_root(), osis::core::HOLDS).add(&osis::Strong(kept)).unwrap();
     w.commit().unwrap();
     // (who it is goes with a sync of all it holds)
@@ -193,6 +193,6 @@ fn a_joined_chat_is_here_as_the_join_ends() {
     let reader = me.who("me").parse().unwrap();
     serves.set_role(kept, reader, Some(osis::Grant { role: osis::Role::Sync, may_grant: false, history: true }), Default::default()).unwrap();
     assert_eq!(me.ok(&["--dial", &at, "join", &serves.locator(kept).unwrap().to_string()]).line(), kept.to_uri());
-    drop(serves);
+    serves.close();
     std::fs::remove_dir_all(&d).unwrap();
 }

@@ -112,7 +112,7 @@ impl Commit {
             Body::Value(v) => Body::Value(v.as_ref().and_then(|v| {
                 lenient(thing, &ak, key.decode(v), |d| {
                     if let Some(i) = self.report.0.as_ref().and_then(Weak::upgrade) {
-                        Osis::internal(i, None).engine(|e| e.notify(d));
+                        Osis::of(i, None).engine(|e| e.notify(d));
                     }
                 })
             })),
@@ -200,7 +200,7 @@ fn commit_of(r: &mut Reader<'_>, effect: &mut Effect, row: CommitRow, scope: &Sc
             PartBody::Held(None) => Body::Value(None),
             PartBody::Held(Some(v)) => match r.materialized(&p.tid, &p.ak, row.id, v, limit) {
                 Ok(v) => Body::Value(Some(v)),
-                Err(Error::TooLarge { .. }) => Body::TooLarge,
+                Err(Error::TooLarge) => Body::TooLarge,
                 Err(Error::Invalid(_)) => Body::NotHere,
                 Err(e) => return Err(e),
             },
@@ -301,7 +301,7 @@ fn aspects(r: &Reader<'_>, scope: &Scope) -> Vec<(Tid, Ak)> {
 }
 
 /// `Reads::history`.
-fn page(r: &mut Reader<'_>, scope: &Scope, start: Start, limit: usize, budget: usize) -> Result<Page<Commit>> {
+pub(crate) fn page(r: &mut Reader<'_>, scope: &Scope, start: Start, limit: usize, budget: usize) -> Result<Page<Commit>> {
     for t in scope.things(r) {
         r.pending(t)?;
     }

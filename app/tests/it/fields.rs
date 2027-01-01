@@ -98,7 +98,7 @@ fn edits_are_well_typed() {
 #[test]
 fn a_tile_tells_of_emails_it_cannot_read() {
     let mut cfg = osis::internals::Opening::memory();
-    cfg.app.read_limit = 1000;
+    cfg.read_limit = 1000;
     let d = osis_app::store::data(crate::common::created(cfg)).unwrap();
     let c = osis_kit::facets::create(&d, "person").unwrap();
     let many = (0..100).map(|i| (format!("someone{i}@example.org"), osis_app::contact::Labeled { label: String::new(), pref: false })).collect();
@@ -106,14 +106,14 @@ fn a_tile_tells_of_emails_it_cannot_read() {
     w.at(c, osis_app::contact::EMAILS).set(&many).unwrap();
     w.commit().unwrap();
     let w = osis_kit::view::WindowState::default();
-    assert!(matches!(osis_kit::testing::cx(&d, &w, false).summary(c), Err(osis::Error::TooLarge { .. })));
+    assert!(matches!(osis_kit::testing::cx(&d, &w, false).summary(c), Err(osis::Error::TooLarge)));
 }
 
 /// A value that cannot be read shows as such, read-only: an empty editable row could overwrite it.
 #[test]
 fn a_value_too_large_to_read_is_no_empty_row() {
     let mut cfg = osis::internals::Opening::memory();
-    cfg.app.read_limit = 1000;
+    cfg.read_limit = 1000;
     let d = osis_app::store::data(crate::common::created(cfg)).unwrap();
     let n = osis_kit::facets::create(&d, "note").unwrap();
     let mut w = d.write();

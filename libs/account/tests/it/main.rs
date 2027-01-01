@@ -6,8 +6,10 @@ mod account;
 mod attack_more;
 mod stories;
 
+use osis::internals::Internals as _;
 use osis::internals::{ManualClock, ManualNet, Opening};
-use osis::{MemStore, Osis, Store, Time};
+use osis::{Osis, Time};
+use osis::internals::MemStore;
 use osis_account::Account;
 use std::sync::Arc;
 
@@ -34,18 +36,18 @@ pub fn last(db: &Osis, t: osis::Tid) -> osis::Commit {
 
 /// A fresh store's opening, seeded `seed`, on `net` at `c`, dialing `dial`.
 pub fn opening(net: &ManualNet, seed: u64, c: &Arc<ManualClock>, dial: Vec<osis::Address>) -> Opening {
-    let mut o = Opening::at(Store::Memory(MemStore::new()));
-    o.app.internals.seed = Some(seed);
-    o.app.internals.clock = Some(c.clone());
-    o.app.internals.net = Some(net.clone());
-    o.cfg.dial = dial;
+    let mut o = osis::internals::Opening::new(osis::internals::Place::Memory(MemStore::new()), None);
+    o.knobs.seed = Some(seed);
+    o.knobs.clock = Some(c.clone());
+    o.knobs.net = Some(net.clone());
+    o.net = Some(osis::internals::dialing(dial));
     // `OSIS_NODE_TRACE=all|<only>`: each node's trace on stderr, headed by its seed
     // (notes/sync-test-harness.md, Trace)
     if std::env::var_os("OSIS_NODE_TRACE").is_some()
         && let Some(v) = osis::internals::base::testenv::str_var("OSIS_NODE_TRACE")
     {
         let only = osis::internals::sync_trace::Only::parse(if v == "all" { "" } else { &v });
-        o.app.internals.trace = Some((only, Arc::new(move |l: &str| eprintln!("s{seed} {l}"))));
+        o.knobs.trace = Some((only, Arc::new(move |l: &str| eprintln!("s{seed} {l}"))));
     }
     o
 }
@@ -54,7 +56,7 @@ pub fn opening(net: &ManualNet, seed: u64, c: &Arc<ManualClock>, dial: Vec<osis:
 pub fn person(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> (Osis, Account, osis::Address) {
     let db = osis::internals::create(opening(net, seed, c, Vec::new())).unwrap();
     let a = Account::make(&db).unwrap();
-    let addr = db.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
+    let addr = db.listen(&["peer://127.0.0.1:1"]).unwrap().remove(0);
     (db, a, addr)
 }
 
@@ -79,7 +81,7 @@ pub fn synced(db: &Osis, t: osis::Tid) -> impl std::future::Future<Output = ()> 
 /// run together until each is done.
 pub fn join(net: &ManualNet, db: &Osis, a: &Account, o: Opening) -> Osis {
     let offering = a.offer_pairing(db).unwrap();
-    let joining = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
+    let joining = osis_account::pair(osis::internals::create(o).unwrap(), offering.offer()).unwrap();
     let request = joining.request().clone();
     let (mut accept, mut finish) = (std::pin::pin!(offering.accept(&request)), std::pin::pin!(joining.finish()));
     let (mut node, mut got) = (None, None);
@@ -93,7 +95,7 @@ pub fn join(net: &ManualNet, db: &Osis, a: &Account, o: Opening) -> Osis {
         if node.is_some() && got.is_some() { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
     }));
     let (b, acc) = got.unwrap();
-    assert_eq!((acc, node), (*a, Some(b.node_actor())));
+    assert_eq!((acc, node), (*a, Some(b.actor())));
     b
 }
 

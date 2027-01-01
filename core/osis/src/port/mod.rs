@@ -10,11 +10,11 @@ mod serve;
 pub(crate) use serve::{Port, Served, answer_all, serve};
 
 /// The method table (notes/client-port.md §2): each row's arguments and result. A method not
-/// listed is answered `Unsupported`. Every row runs as the session's actor (spec/sync-transport.md §6
+/// listed is answered `Invalid`. Every row runs as the session's actor (spec/sync-transport.md §6
 /// A client's roles), and is one API call, its arguments and result in `codec::Form`
 /// forms (`serve::row`, `Reads::forward`), but `WRITE`, which carries a nonce.
 pub mod method {
-    /// `[] -> [author, actor, node root]`: who this session acts as, the node's actor and its node root.
+    /// `[] -> [actor, node, node root]`: who this session acts as, the node's own actor and its node root.
     pub const WHOAMI: u64 = 0;
     /// `[tid, ak, path] -> read result`: the value at `path` of an aspect, untyped (`[]`: the
     /// whole value).
@@ -22,14 +22,14 @@ pub mod method {
     /// `[tid] -> [ak*]`
     pub const ASPECTS: u64 = 2;
     /// `[tid] -> Opt(role)`
-    pub const ROLE_ON: u64 = 7;
+    pub const ROLE: u64 = 7;
     /// `[nonce, Opt(actor), [schema*], [[ak, Opt(schema index)]*], [op*]] -> Opt(commit id)`
     pub const WRITE: u64 = 10;
     /// `[commit id] -> []`: whether it can be reverted (`Write::revert`).
     pub const REVERT: u64 = 13;
     /// `[] -> []`, once every Notify for changes before it went.
     pub const SETTLE: u64 = 19;
-    /// `[tid] -> [connected, state, full, [stranded_by actor*]]` (`status`)
+    /// `[tid] -> [connected, state, full]` (`status`)
     pub const STATUS: u64 = 21;
     /// `[tid] -> [actor*]` (`actors`)
     pub const ACTORS: u64 = 22;
@@ -55,14 +55,19 @@ pub mod method {
     pub const MAKE_ACTOR: u64 = 35;
     /// `[tid] -> []` (`destroy`)
     pub const DESTROY: u64 = 36;
-    /// `[] -> [link info*]` (`links`)
+    /// `[] -> [link text*]` (`links`)
     pub const LINKS: u64 = 37;
     /// `[] -> []` (`rotate_peer_address`)
     pub const ROTATE_PEER_ADDRESS: u64 = 40;
     /// `[] -> [[fork*], left out]` (`forks`)
     pub const FORKS: u64 = 41;
-    /// `[commit id, took] -> []` (`choose_side`)
+    /// `[commit id, Opt(from)] -> []` (`choose_side`)
     pub const CHOOSE_SIDE: u64 = 42;
+    /// `[] -> [address*]` (`addresses`)
+    pub const ADDRESSES: u64 = 43;
+    /// `[tid, ak, path, Opt(of), at] -> Opt([of, len, bytes])` (`stream`): the string or blob there from byte `at` on, as much
+    /// as fits, with its length and a name of it; `of`: the one meant, `Invalid` where that is there no more.
+    pub const PIECE: u64 = 44;
 
     // Rows that wait: never a Call, only as a Sub `[filter::WAIT, method, [arg*]]`.
 
@@ -74,7 +79,7 @@ pub mod method {
     /// (spec/wire.md §11.2), so a new row is main only unless listed here. A main session is the
     /// node: it calls every row.
     pub fn for_client(m: u64) -> bool {
-        matches!(m, WHOAMI | GET | ASPECTS | BACKLINKS | ROLE_ON | WRITE | REVERT | HISTORY | SETTLE | WATCH_READ | WATCH_FORGET | STATUS | ACTORS | SET_ROLE | DESTROY)
+        matches!(m, WHOAMI | GET | PIECE | ASPECTS | BACKLINKS | ROLE | WRITE | REVERT | HISTORY | SETTLE | WATCH_READ | WATCH_FORGET | STATUS | ACTORS | SET_ROLE | DESTROY)
     }
 }
 
@@ -111,7 +116,7 @@ pub(crate) const WRITE_NONCES: usize = 64;
 pub(crate) const MAX_CLIENTS: usize = 64;
 
 /// The reply allowance of a call that reads a value: the largest reply a frame takes, so a value
-/// within `AppConfig::read_limit` that fits a frame is never refused `TooLarge` for the allowance.
+/// within `handle::READ_LIMIT` that fits a frame is never refused `TooLarge` for the allowance.
 pub(crate) const VALUE_REPLY: u64 = osis_proto::limits::REPLY_BUDGET as u64;
 
 /// The reply allowance of every other call (spec/sync-streams.md §1).

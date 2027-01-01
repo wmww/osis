@@ -5,7 +5,8 @@
 use osis::internals::Internals as _;
 use crate::common;
 use common::*;
-use osis::{MemStore, Osis, Scope, Value};
+use osis::{Osis, Scope, Value};
+use osis::internals::MemStore;
 
 fn sync2(a: &Osis, b: &Osis) {
     deliver(a, b);

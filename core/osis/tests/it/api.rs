@@ -1,12 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Handle, keys, reads, the `Write` commit, roles, errors (notes/api.md Handle, Keys, Reads,
+//! Handle, keys, reads, the `Write` commit, roles, errors (notes/api.md A node, Keys, Reads,
 //! Writes, Errors, Footguns closed).
 
 use crate::common::TestReads as _;
 use osis::internals::Internals as _;
 use crate::common;
 use common::*;
-use osis::{AnyKey, Error, MemStore, Osis, Role, Value, p};
+use osis::{AnyKey, Error, Osis, Role, Value, p};
+use osis::internals::MemStore;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::schemas::example;
@@ -35,7 +36,7 @@ fn a_key_of_a_schema_read_at_run_time() {
     let Some(AnyKey::Aspect(title)) = key_in(src, "note:title.0").unwrap() else { panic!("a value") };
     let mut w = db.write();
     let n = w.create_held().unwrap();
-    assert!(matches!(w.at(n, title.clone()).set(&Value::Int(1)), Err(Error::Type { .. })));
+    assert!(matches!(w.at(n, title.clone()).set(&Value::Int(1)), Err(Error::Invalid(_))));
     w.at(n, title.clone()).set(&s("x")).unwrap();
     // a task without `weight` reads with the declared default
     let mut t = BTreeMap::new();
@@ -67,7 +68,7 @@ fn ops_never_write_engine_aspects() {
     }
 }
 
-// notes/api.md Writes: whole-value ops and every path op.
+// notes/api.md Writing: whole-value ops and every path op.
 #[test]
 fn write_ops() {
     let db = db(0);
@@ -138,7 +139,7 @@ fn write_ops() {
     assert!(matches!(w.at(t, crate::common::of(&st)).path(osis::Path(vec![osis::Step::Elem(s("y"))])).set(&1i64), Err(Error::Invalid(_))));
 }
 
-// notes/api.md Writes, Footguns closed: `edit(base, new)` keeps a change made to another field
+// notes/api.md Writing, Footguns closed: `edit(base, new)` keeps a change made to another field
 // after the app read `base`; `set` of the same edited value writes that field back.
 #[test]
 fn edit_keeps_concurrent_change_set_clobbers() {
@@ -169,14 +170,14 @@ fn edit_keeps_concurrent_change_set_clobbers() {
     assert_eq!(db.at(t, crate::common::of(&k)).get().unwrap(), Some(form("A", "b")));
 }
 
-// notes/api.md Reads, Large values: a value above the read limit fails TooLarge
+// notes/api.md Reading, Large values: a value above the read limit fails TooLarge
 // (chunked or not); a path read of a small position of the same aspect works.
 // spec/data-model.md §6
 #[test]
 fn materialization_bound() {
     let c = clock();
     let mut cf = cfg(0, MemStore::new(), &c);
-    cf.app.read_limit = 64 * 1024;
+    cf.read_limit = 64 * 1024;
     let db = osis::internals::create(cf).unwrap();
     let k = ak("t:doc.0");
     let big = Value::Bytes(vec![7u8; osis::internals::schema::osis_base::format::CHUNK_THRESHOLD + 1000]);
@@ -185,25 +186,25 @@ fn materialization_bound() {
     let t = w.create_held().unwrap();
     w.at(t, crate::common::of(&k)).set(&Value::Map(osis_base::ValueMap::from([(Value::Int(0), big), (Value::Int(1), s("small")), (Value::Int(2), mid)]))).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, crate::common::of(&k)).get(), Err(Error::TooLarge { limit: 64 * 1024 }));
+    assert_eq!(db.at(t, crate::common::of(&k)).get(), Err(Error::TooLarge));
     assert_eq!(db.at(t, crate::common::of(&k)).path::<String>(p![osis::FieldId(1)]).get().unwrap().as_deref(), Some("small"));
-    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::FieldId(0)]).get(), Err(Error::TooLarge { .. })));
-    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::FieldId(2)]).get(), Err(Error::TooLarge { .. })));
+    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::FieldId(0)]).get(), Err(Error::TooLarge)));
+    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::FieldId(2)]).get(), Err(Error::TooLarge)));
 }
 
-// notes/api.md Reads, Large values: an aspect that reads TooLarge is listed like any other.
+// notes/api.md, Reading: an aspect that reads TooLarge is listed like any other.
 #[test]
 fn aspects_past_the_bound_are_listed() {
     let c = clock();
     let mut cf = cfg(0, MemStore::new(), &c);
-    cf.app.read_limit = 1000;
+    cf.read_limit = 1000;
     let db = osis::internals::create(cf).unwrap();
     let k = crate::common::untyped("t:many.0");
     let mut w = db.write();
     let t = w.create_held().unwrap();
     w.at(t, k.clone()).set(&Value::Map((0..100).map(|i| (s(&format!("someone{i}@example.org")), Value::Int(i))).collect())).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, k).get(), Err(Error::TooLarge { limit: 1000 }));
+    assert_eq!(db.at(t, k).get(), Err(Error::TooLarge));
     assert!(db.aspects(t).unwrap().contains(&ak("t:many.0")));
 }
 
@@ -214,7 +215,7 @@ fn aspects_past_the_bound_are_listed() {
 fn engine_errors_map_to_their_api_error() {
     use osis::internals::{blob::Error as Data, engine::Error as E, RawCommitId};
     let raw = RawCommitId([7; 32]);
-    assert_eq!(Error::from(E::PastBound { bound: 1000 }), Error::TooLarge { limit: 1000 });
+    assert_eq!(Error::from(E::PastBound { bound: 1000 }), Error::TooLarge);
     assert_eq!(Error::from(E::NotKept(raw)), Error::NotUndoable);
     assert!(matches!(Error::from(E::Data(Data::Storage("blob"))), Error::Storage(_)));
     assert!(matches!(Error::from(E::Data(Data::TooLarge("a format cap"))), Error::Invalid(_)), "a format cap is no read bound");
@@ -237,10 +238,10 @@ fn a_whole_read_loads_at_most_its_bound() {
             Ok(t)
         })
         .unwrap();
-        assert_eq!(db.close().unwrap(), osis::Close::Closed);
+        db.close();
         // reopened: nothing of the state loaded yet
         let mut cf = cfg(0, store, &c);
-        cf.app.read_limit = limit;
+        cf.read_limit = limit;
         let db = osis::internals::open(cf).unwrap();
         // listing the thing's aspects reads each state to its first present piece
         osis::internals::costs::take();
@@ -250,7 +251,7 @@ fn a_whole_read_loads_at_most_its_bound() {
         assert_eq!(n_of("state page load"), 0, "n={n}: the listing loads no page into the state");
         let listed = n_of("paged state: piece held");
         let got = db.at(t, k.clone()).get();
-        assert!(got == Err(Error::TooLarge { limit }), "n={n}: {:?}", got.map(|v| v.map(|v| osis::internals::schema::osis_base::cbor::encoded_len(&v))));
+        assert!(got == Err(Error::TooLarge), "n={n}: {:?}", got.map(|v| v.map(|v| osis::internals::schema::osis_base::cbor::encoded_len(&v))));
         let read = osis::internals::costs::take().into_iter().find(|x| x.0 == "state page load").map_or(0, |x| x.2);
         assert!(db.engine(|e| e.core.states.values().flatten().all(|f| f.approx_bytes() < limit)), "n={n}: the read left none of it loaded");
         assert_eq!(db.at(t, k.clone()).path::<Value>(p![osis::Step::Key(Value::Int(7))]).get().unwrap(), Some(Value::Int(7)));
@@ -318,7 +319,7 @@ fn an_unreadable_link_fails_only_its_position() {
     assert!(crate::common::notified(&b).iter().any(|(k, _)| k.about(osis::core::NotificationKind::Unreadable, t)), "an unreadable link told");
 }
 
-// spec/permissions.md §1, notes/api.md Writes: roles are checked locally before signing:
+// spec/permissions.md §1, notes/api.md Writing: roles are checked locally before signing:
 // a node without write on a thing gets Permission; an unknown thing UnknownThing; nothing is
 // committed.
 #[test]
@@ -332,23 +333,23 @@ fn local_rights_check() {
     // b does not know t yet
     let mut w = b.write();
     w.at(t, untyped("t:x.0")).set(&Value::Int(2)).unwrap();
-    assert_eq!(w.commit(), Err(Error::UnknownThing { tid: t }));
+    assert_eq!(w.commit(), Err(Error::UnknownThing(t)));
     // b keeps t (spec/history.md §12 What a held thing needs) and knows it by its certificates; with
     // no role it holds none of its content (spec/commits.md §4 Outside the node closure)
     b.commit_with(|w| w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     deliver(&a, &b);
     assert!(b.engine(|e| e.core.created(&t).is_some()));
     assert_eq!(b.at(t, untyped("t:x.0")).get().unwrap(), None);
-    assert_eq!(b.role_on(t).unwrap(), None);
+    assert_eq!(b.role(t).unwrap(), None);
     let before = b.engine(|e| e.commit_ids().len());
     let mut w = b.write();
     w.at(t, untyped("t:x.0")).set(&Value::Int(2)).unwrap();
-    assert_eq!(w.commit(), Err(Error::Permission { tid: t, needs: Role::Write }));
+    assert_eq!(w.commit(), Err(Error::Permission { thing: t, needs: Role::Write }));
     assert_eq!(b.engine(|e| e.commit_ids().len()), before);
     // minting with someone else as admin
     let mut w = b.write();
-    w.create_held_with_admin(a.author()).unwrap();
-    assert_eq!(w.commit(), Err(Error::NotActing { actor: a.author() }));
+    w.create_held_with_admin(a.actor()).unwrap();
+    assert_eq!(w.commit(), Err(Error::Invalid(format!("this handle may not act as {}, or not so far: that takes a role on the thing whose actor it is", a.actor()))));
     // signals need write too
     let mut w = b.write();
     w.at(t, signal("t:sig+~0")).fire(&Value::Int(1)).unwrap();
@@ -381,14 +382,14 @@ fn expired_unseen_before_tick() {
     assert!(matches!(w.commit(), Err(Error::Invalid(_))));
 }
 
-// notes/api.md Writes: a write is by one actor: the one named (`act_as`), else the one with the best role on all of it, then
+// notes/api.md Writing: a write is by one actor: the one named (`act_as`), else the one with the best role on all of it, then
 // the nearest to the node. Where no one may make all of it, nothing is written and the error says who may write what. Who
 // wrote it is told behind the author.
 #[test]
 fn a_write_is_by_one_actor() {
     let db = db(0);
     let (_, f) = thing_and_actor(&db);
-    let node = db.node_actor();
+    let node = db.actor();
     let (own, theirs, both) = db.commit_with(|w| Ok((w.create_held()?, w.create_held()?, w.create_held()?))).unwrap();
     [own, theirs, both].iter().for_each(|t| keep_day(&db, *t, &["t:x.0"]));
     db.set_role(theirs, f, crate::common::full(Role::Admin), Default::default()).unwrap();
@@ -409,9 +410,9 @@ fn a_write_is_by_one_actor() {
     assert_eq!(set(&[theirs, both], None).unwrap(), Some((f, vec![node])));
     let Err(Error::Invalid(why)) = set(&[own, theirs], None) else { panic!("one commit of two actors") };
     assert!([own.to_string(), theirs.to_string(), node.to_string(), f.to_string()].iter().all(|t| why.contains(t)), "{why}");
-    assert!(matches!(set(&[own], Some(f)), Err(Error::Permission { tid, needs: Role::Write }) if tid == own));
-    let stranger = common::db(1).node_actor();
-    assert_eq!(set(&[own], Some(stranger)), Err(Error::NotActing { actor: stranger }));
+    assert!(matches!(set(&[own], Some(f)), Err(Error::Permission { thing: tid, needs: Role::Write }) if tid == own));
+    let stranger = common::db(1).actor();
+    assert_eq!(set(&[own], Some(stranger)), Err(Error::Invalid(format!("this handle may not act as {}, or not so far: that takes a role on the thing whose actor it is", stranger))));
     let r = db.commit_with(|w| { w.act_as(node); let t = w.create(f, None)?; w.at(both, osis::core::HOLDS).add(&osis::Strong(t)) });
     assert!(matches!(&r, Err(Error::Invalid(m)) if m.contains(&f.to_string())), "{r:?}");
     // an empty write commits nothing
@@ -430,14 +431,14 @@ fn created_reads_through_run_time_key() {
     assert!(matches!(&v, Value::Map(m) if m.get(&Value::Int(0)) == Some(&Value::bytes(crate::common::me(&db).as_bytes()))));
 }
 
-// notes/api.md Large values, spec/data-model.md §6: a blob above the bound is read by stream
+// notes/api.md Reading, spec/data-model.md §6: a blob above the bound is read by stream
 // (`Read + Seek`) and its length known without materializing it; `set` writes one.
 #[test]
 fn a_large_blob_is_read_by_stream() {
     use std::io::{Read, Seek, SeekFrom};
     let c = clock();
     let mut cf = cfg(0, MemStore::new(), &c);
-    cf.app.read_limit = 64 * 1024;
+    cf.read_limit = 64 * 1024;
     let db = osis::internals::create(cf).unwrap();
     let k = ak("t:blob.0");
     let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
@@ -445,8 +446,8 @@ fn a_large_blob_is_read_by_stream() {
     let t = w.create_held().unwrap();
     w.at(t, crate::common::of(&k)).set(&Value::Bytes(data.clone())).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, crate::common::of(&k)).get(), Err(Error::TooLarge { limit: 64 * 1024 }));
-    assert_eq!(db.at(t, crate::common::of(&k)).stream().unwrap().map(|s| s.len()), Some(300_000));
+    assert_eq!(db.at(t, crate::common::of(&k)).get(), Err(Error::TooLarge));
+    assert_eq!(db.at(t, crate::common::of(&k)).stream().unwrap().map(|s| osis::internals::stream_len(&s)), Some(300_000));
     let mut st = db.at(t, crate::common::of(&k)).stream().unwrap().unwrap();
     let mut all = Vec::new();
     st.read_to_end(&mut all).unwrap();
@@ -475,27 +476,54 @@ fn a_large_blob_is_read_by_stream() {
     // a small value streams too; absent reads None; a non-string fails
     let small = ak("t:small.0");
     db.commit_set(t, crate::common::of(&small), &s("hello")).unwrap();
-    assert_eq!(db.at(t, crate::common::of(&small)).stream().unwrap().map(|s| s.len()), Some(5));
-    assert_eq!(db.at(t, untyped("t:none.0")).stream().unwrap().map(|s| s.len()), None);
+    assert_eq!(db.at(t, crate::common::of(&small)).stream().unwrap().map(|s| osis::internals::stream_len(&s)), Some(5));
+    assert_eq!(db.at(t, untyped("t:none.0")).stream().unwrap().map(|s| osis::internals::stream_len(&s)), None);
     db.commit_set(t, untyped("t:n.0"), &Value::Int(1)).unwrap();
     assert!(matches!(db.at(t, untyped("t:n.0")).stream(), Err(Error::Invalid(_))));
 }
 
-// notes/api.md Handle (close): close() from a callback fails at once (it would wait on the
-// dispatcher that runs it); from the app it returns once the node is closed.
+// notes/api.md A node: close() ends the node whoever else has a handle, a watch or a stream of it, and its store is free as it
+// returns; from a call of a watch too.
 #[test]
-fn close() {
-    let db = db(0);
-    let (tx, rx) = std::sync::mpsc::channel();
-    let on = std::sync::Mutex::new(Some(db.clone()));
-    let w = db.watch(move |_| {
-        let _ = tx.send(on.lock().unwrap().take().unwrap().close());
-    });
-    assert!(matches!(recv(&rx), Err(Error::Invalid(_))));
-    drop(w);
-    let weak = db.downgrade();
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
-    assert!(weak.upgrade().is_none(), "closed when close() returns");
+fn close_ends_every_handle_and_frees_the_store() {
+    for inside in [false, true] {
+        let (c, store) = (clock(), MemStore::new());
+        let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
+        let big = db.commit_with(|w| {
+            let t = w.create_held()?;
+            w.at(t, untyped("t:big.0")).set(&Value::Str("x".repeat(3 << 20)))?;
+            Ok(t)
+        }).unwrap();
+        let (other, mut stream) = (db.clone(), db.at(big, untyped("t:big.0")).stream().unwrap().unwrap());
+        let (_w, rx) = follow(&db, |r| r.at(r.node_root(), osis::core::NAME).get());
+        assert_eq!(recv(&rx), Ok(None));
+        let (tx, closed) = std::sync::mpsc::channel();
+        if inside {
+            let on = std::sync::Mutex::new(Some(db));
+            let (begin, go) = std::sync::mpsc::channel::<()>();
+            let w = other.watch(move |_| {
+                let _ = go.recv();
+                if let Some(db) = on.lock().unwrap().take() {
+                    db.close();
+                }
+                let _ = tx.send(());
+            });
+            begin.send(()).unwrap();
+            recv(&closed);
+            drop(w);
+        } else {
+            db.close();
+        }
+        let again = osis::internals::open(cfg(1, store, &c)).expect("the store is free");
+        assert_eq!(recv(&rx), Err(Error::Closed), "the watch is told");
+        assert_eq!(other.at(big, untyped("t:big.0")).get(), Err(Error::Closed));
+        assert_eq!(other.commit_set(big, untyped("t:n.0"), &Value::Int(1)), Err(Error::Closed));
+        let e = std::io::Read::read_to_end(&mut stream, &mut Vec::new()).unwrap_err();
+        assert_eq!(e.downcast::<Error>().unwrap(), Error::Closed);
+        assert!(again.at(big, untyped("t:big.0")).get().unwrap().is_some());
+        other.close();
+        assert!(again.role(big).is_ok(), "closing what is closed does nothing to another node");
+    }
 }
 
 /// A call of a hearing of `db`'s in progress, until the sender given sends; what ends the hearing.
@@ -510,28 +538,6 @@ fn call_in_progress(db: &Osis) -> (osis::Hearing, std::sync::mpsc::Sender<()>) {
     db.commit_fire(t, signal("t:ring+~0"), &Value::Int(1)).unwrap();
     recv(&rx);
     (h, go)
-}
-
-// notes/api.md Handle (close): close() tells the truth about the node. Another handle, a watch among them,
-// keeps it open: `Close::StillOpen` at once, no error. A call still running: close waits for it, then the
-// node is closed.
-#[test]
-fn close_waits_or_names_handles() {
-    let db = db(0);
-    let other = db.clone();
-    assert_eq!(db.close(), Ok(osis::Close::StillOpen { handles: 1 }));
-    let w = other.watch(|_| ());
-    let again = other.clone();
-    assert_eq!(other.close(), Ok(osis::Close::StillOpen { handles: 2 }));
-    drop(w);
-    assert_eq!(again.close().unwrap(), osis::Close::Closed);
-    let db = common::db(0);
-    let (_h, go) = call_in_progress(&db);
-    let weak = db.downgrade();
-    let closing = std::thread::spawn(move || db.close());
-    go.send(()).unwrap();
-    assert_eq!(closing.join().unwrap(), Ok(osis::Close::Closed));
-    assert!(weak.upgrade().is_none(), "closed when close() returns");
 }
 
 // notes/api.md Errors (`InUse`): a store in memory is one node's until that node is closed, as a
@@ -549,7 +555,7 @@ fn a_store_in_memory_is_in_use_until_its_node_ends() {
     go.send(()).unwrap();
 }
 
-// notes/api.md Reads, spec/crdt.md §4.7: `aspects` lists what reads as present: a register whose
+// notes/api.md Reading, spec/crdt.md §4.7: `aspects` lists what reads as present: a register whose
 // live write was purged reads what that write replaced, and is listed; with that one purged too
 // it reads absent, and is not listed.
 #[test]
@@ -576,7 +582,7 @@ fn aspects_agrees_with_reads_after_a_purge() {
     assert!(!db.aspects(t).unwrap().contains(&k));
 }
 
-// notes/api.md Writes. The empty path is the whole value: each whole-value op there reads as the aspect's
+// notes/api.md Writing. The empty path is the whole value: each whole-value op there reads as the aspect's
 // own, the collection ops take it too
 #[test]
 fn the_empty_path_is_the_whole_value() {
@@ -612,7 +618,7 @@ fn the_empty_path_is_the_whole_value() {
     assert_eq!(db.at(t, crate::common::of(&l)).get().unwrap(), Some(Value::Set([Value::Int(2)].into_iter().collect())));
 }
 
-// notes/api.md Writes. One splice for a list and for text: replaces a range, an empty range inserts, no items delete
+// notes/api.md Writing. One splice for a list and for text: replaces a range, an empty range inserts, no items delete
 #[test]
 fn splice_lists_and_text() {
     let db = db(0);
@@ -632,8 +638,8 @@ fn splice_lists_and_text() {
     w.at(t, example::TASKS).splice(1..1, &vec![]).unwrap();
     assert_eq!(w.commit().unwrap(), None, "nothing to do writes nothing");
     let mut w = db.write();
-    assert!(matches!(w.at(t, example::TASKS).path(p![]).splice(1..1, &s("text")), Err(Error::Type { .. })), "a list takes items");
-    assert!(matches!(w.at(t, example::TASKS).path(p![]).splice(1..1, &vec![1_i64]), Err(Error::Type { .. })), "of its type");
+    assert!(matches!(w.at(t, example::TASKS).path(p![]).splice(1..1, &s("text")), Err(Error::Invalid(_))), "a list takes items");
+    assert!(matches!(w.at(t, example::TASKS).path(p![]).splice(1..1, &vec![1_i64]), Err(Error::Invalid(_))), "of its type");
     #[allow(clippy::reversed_empty_ranges)]
     let backward = 2..1;
     assert!(matches!(w.at(t, example::TASKS).splice(backward, &vec![]), Err(Error::Invalid(_))));
@@ -642,19 +648,19 @@ fn splice_lists_and_text() {
     assert_eq!(db.at(t, example::BODY).get().unwrap().as_deref(), Some("goodbye world"));
 }
 
-// notes/api.md Futures: what waits can go on any runtime's spawn
+// notes/api.md The listing: what waits can go on any runtime's spawn
 #[test]
 fn waiting_calls_are_send() {
     fn send<T: Send>(_: T) {}
-    fn all(db: Osis, login: osis::NodeLogin, link: osis::Link, a: osis::ActorId, t: osis::Tid, o: osis::RoleOpts) {
+    fn all(db: Osis, login: osis::Login, link: osis::Link, a: osis::ActorId, t: osis::Tid, o: osis::RoleOpts) {
         send(db.redeem(&link, t));
         send(db.set_role(t, a, None, o));
-        send(Osis::connect(&login, osis::AppConfig::default()));
+        send(Osis::connect(&login));
     }
     let _ = all;
 }
 
-// notes/api.md Reads: a key tells an app the shape of its values, recursive types included, with no schema in sight
+// notes/api.md Reading: a key tells an app the shape of its values, recursive types included, with no schema in sight
 #[test]
 fn value_type_describes_a_key_api_design() {
     use osis::Shape as V;
@@ -676,7 +682,7 @@ aspect t:rec.0: rec;
     assert!(matches!(by("data").ty.shape(), V::Bytes));
     assert!(matches!(by("ok").ty.shape(), V::Bool));
     assert!(matches!(by("x").ty.shape(), V::Float));
-    assert!(matches!(by("n").ty.shape(), V::Counter(_)));
+    assert!(matches!(by("n").ty.shape(), V::Int));
     assert!(matches!(by("tags").ty.shape(), V::Set(_)));
     assert!(matches!(by("sizes").ty.shape(), V::Map(_, _)));
     let nick = by("nick");
@@ -784,7 +790,7 @@ fn what_public_signatures_show_can_be_named_api_design() {
     let _: Result<osis::Tid, osis::TidParseError> = osis::Tid::parse("nope");
 }
 
-// notes/api.md Sharing and roles; spec/keys.md §8 Floors: a grant without history reads back as such and keeps it until one
+// notes/api.md Roles; spec/keys.md §8 Floors: a grant without history reads back as such and keeps it until one
 // shows everything, which is never undone.
 #[test]
 fn history_once_shown_is_not_taken_back() {
@@ -839,7 +845,7 @@ fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
             assert!(matches!(r, Ok(()) | Err(Error::Storage(_))) || (r == Err(Error::OutcomeUnknown) && fault == Fault::Unsynced), "{fault:?} large {large} write {n}: {r:?}");
             assert_eq!(db.at(t, untyped(k)).get(), Err(Error::Closed), "{fault:?} write {n}: closed");
             assert_eq!(db.commit_set(t, untyped(k), &s("three")), Err(Error::Closed), "{fault:?} write {n}: closed");
-            assert_eq!(db.close().unwrap(), osis::Close::Closed);
+            db.close();
             osis::internals::power_cut(&store);
             let db = osis::internals::open(cfg(1, store, &c)).unwrap();
             let now = db.at(t, untyped(k)).get().unwrap();
@@ -849,7 +855,7 @@ fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
                 _ => assert!(now == Some(s("one")) || now == Some(s("two")), "{fault:?} write {n}: {now:?}"),
             }
             if large && now == Some(s("two")) {
-                let len = db.at(t, untyped(big)).stream().unwrap().map(|s| s.len());
+                let len = db.at(t, untyped(big)).stream().unwrap().map(|s| osis::internals::stream_len(&s));
                 assert_eq!(len, Some(300_000), "{fault:?} write {n}: the large value landed with its commit");
             }
             db.commit_set(t, untyped(k), &s("three")).unwrap();
@@ -869,7 +875,7 @@ fn a_failed_read_made_again_reads() {
     let t = w.create_held().unwrap();
     w.at(t, untyped(k)).set(&Value::Str("one".into())).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let db = osis::internals::open(cfg(1, store, &c)).unwrap();
     faults.fail_read(1, false);
     assert!(matches!(db.at(t, untyped(k)).get(), Err(Error::Storage(_))), "it reads the store");
@@ -906,10 +912,10 @@ fn a_store_failing_for_good_gives_no_wrong_answer() {
         read(move |r| r.aspects(t)),
         read(move |r| r.backlinks(o, None, None)),
         read(move |r| r.history(&osis::Scope::Thing(t), osis::Start::Newest, 10)),
-        read(move |r| r.role_on(t)),
+        read(move |r| r.role(t)),
     ];
     let as_it_is: Vec<String> = all.iter().map(|f| f(&db).unwrap()).collect();
-    drop(db.close());
+    db.close();
     for n in 1.. {
         // opened anew: nothing read yet
         let db = osis::internals::open(cfg(n, store.clone(), &c)).unwrap();
@@ -942,7 +948,7 @@ fn a_store_failing_for_good_gives_no_wrong_answer() {
 fn a_panic_inside_a_step_closes_the_node() {
     use osis::internals::Internals;
     let s = |x: &str| Value::Str(x.into());
-    let (store, c, k) = (osis::MemStore::new(), clock(), "t:x.0");
+    let (store, c, k) = (MemStore::new(), clock(), "t:x.0");
     let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
     let mut w = db.write();
     let t = w.create_held().unwrap();
@@ -957,7 +963,7 @@ fn a_panic_inside_a_step_closes_the_node() {
     }));
     assert!(std::panic::catch_unwind(step).is_err());
     assert_eq!(db.commit_set(t, untyped(k), &s("three")), Err(Error::Closed));
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let db = osis::internals::open(cfg(1, store, &c)).unwrap();
     assert_eq!(db.at(t, untyped(k)).get(), Ok(Some(s("one"))));
 }
@@ -972,7 +978,7 @@ fn an_open_that_fails_says_so() {
         for n in 0.. {
             let faults = Faults::new();
             let (store, c) = (osis::internals::faulty_store(faults.clone()), clock());
-            drop(osis::internals::create(cfg(0, store.clone(), &c)).unwrap().close());
+            osis::internals::create(cfg(0, store.clone(), &c)).unwrap().close();
             faults.fail_read(0, false);
             match kind {
                 0 => faults.at(n, Fault::Fail),
@@ -1009,7 +1015,7 @@ fn a_create_cut_short_is_run_again() {
         let faults = Faults::new();
         let (store, c) = (osis::internals::faulty_store(faults.clone()), clock());
         faults.at(n, Fault::Crash);
-        let r = osis::internals::create(cfg(0, store.clone(), &c)).map(|db| drop(db.close()));
+        let r = osis::internals::create(cfg(0, store.clone(), &c)).map(Osis::close);
         let crashed = faults.crashed();
         faults.revive();
         let db = match osis::internals::open(cfg(1, store.clone(), &c)) {
@@ -1044,7 +1050,7 @@ fn reads_wait_for_no_writer() {
         // the step is not over: its writer holds the node
         let read = std::thread::scope(|s| s.spawn(|| {
             let commits = db.history(&osis::Scope::Thing(t), osis::Start::Newest, usize::MAX).unwrap().items.len();
-            (db.at(t, untyped("t:x.0")).get().unwrap(), db.role_on(t).unwrap(), db.aspects(t).unwrap().len(), commits)
+            (db.at(t, untyped("t:x.0")).get().unwrap(), db.role(t).unwrap(), db.aspects(t).unwrap().len(), commits)
         }).join().unwrap());
         assert_eq!((read.0, read.1), (Some(Value::Int(1)), Some(Role::Admin)));
     });

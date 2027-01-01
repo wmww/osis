@@ -38,16 +38,16 @@ pub fn unit_status(db: &Osis) -> std::collections::BTreeMap<osis_engine::sync::U
 }
 
 /// `store` records every row and blob it is given from now on, for `forensic`.
-pub fn record_history(store: &crate::MemStore) {
+pub fn record_history(store: &MemStore) {
     store.backend.record_history();
 }
 
 /// Tests only: `store` inside a world copy (`osis_base::copying`; notes/test-harnesses.md, Copied
 /// worlds): the copy of every backend and root the copied node on it holds.
 #[doc(hidden)]
-pub fn test_copy_store(store: &crate::MemStore) -> crate::MemStore {
+pub fn test_copy_store(store: &MemStore) -> MemStore {
     let opens = osis_base::copying::remap(&store.opens, |o| std::sync::atomic::AtomicU64::new(o.load(std::sync::atomic::Ordering::SeqCst)));
-    crate::MemStore { backend: store.backend.test_copy(), root: store.root.test_copy(), opens }
+    MemStore { backend: store.backend.test_copy(), root: store.root.test_copy(), opens }
 }
 
 /// Tests only: an exact copy of node `db` on `net`, a copy of its network
@@ -59,12 +59,12 @@ pub fn test_copy_store(store: &crate::MemStore) -> crate::MemStore {
 /// copy is the same node twice.
 #[doc(hidden)]
 pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Clock>) -> crate::Result<Osis> {
-    use crate::handle::{Inner, LifeGuard, Locked};
+    use crate::handle::{Inner, Locked};
     use std::sync::{Arc, Mutex};
     let inner = &db.inner;
-    let crate::net::Net::Manual { index, .. } = &inner.net else { return Err(crate::Error::Invalid("copy: a node on a test network only".into())) };
-    if inner.store_dir.is_some() || inner.thin.get().is_some() {
-        return Err(crate::Error::Invalid("copy: a node with a store in memory only".into()));
+    let crate::net::Wire::Manual { index, urls, .. } = &inner.net else { return Err(crate::Error::Invalid("copy: a node on a test network only".into())) };
+    if inner.thin.get().is_some() {
+        return Err(crate::Error::Invalid("copy: no client".into()));
     }
     // a runtime's armed timers are threads holding the original
     if inner.timers {
@@ -95,14 +95,13 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
         tick: Mutex::new(None),
         clock,
         timers: false,
-        net: crate::net::Net::Manual { net: net.clone(), index: *index },
-        store_dir: None,
+        net: crate::net::Wire::Manual { net: net.clone(), index: *index, urls: Mutex::new(crate::watch::lock(urls).clone()) },
         waiters: Mutex::new(Vec::new()),
         thin: std::sync::OnceLock::new(),
-        life: LifeGuard(Arc::default()),
+        life: Arc::default(),
     });
     copy.dispatch.start(Arc::downgrade(&copy))?;
-    let copy = Osis::user(copy);
+    let copy = Osis::of(copy, None);
     net.bind(*index, copy.downgrade());
     Ok(copy)
 }
@@ -110,7 +109,7 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
 /// What an attacker holding the device of `db`, opened over `store`, recovers: every row and blob
 /// `store` was given since `record_history`, opened with what the device yields now
 /// (`Engine::forensic`; notes/test-security.md, Forensic attack).
-pub fn forensic(db: &Osis, store: &crate::MemStore) -> crate::Result<Vec<osis_store::Recovered>> {
+pub fn forensic(db: &Osis, store: &MemStore) -> crate::Result<Vec<osis_store::Recovered>> {
     Ok(db.engine(|e| e.forensic(&store.backend))?)
 }
 
@@ -125,7 +124,7 @@ pub fn meet(db: &Osis, from: &Osis, who: crate::ActorId) -> crate::Result<()> {
         Some(osis_base::Value::Weak(t)) => t,
         _ => {
             let mut w = db.write();
-            let t = w.create(db.node_actor(), None)?;
+            let t = w.create(db.actor(), None)?;
             w.at(root, crate::core::HOLDS).add(&crate::Strong(t))?;
             w.at(root, key).set(&osis_base::Value::Weak(t))?;
             w.commit()?;
@@ -147,7 +146,7 @@ pub fn untyped_signal(ak: &str) -> crate::Signal<crate::Value> {
 
 /// Tests: a client of `db` made, its thing held by `kept_on`: the actor it is, and what it proves it by.
 pub fn client(db: &Osis, kept_on: crate::Tid, until: Option<crate::Time>) -> crate::Result<(crate::ActorId, crate::Secret)> {
-    let admin = if kept_on == db.node_root() { db.node_actor() } else { db.engine(|e| e.writes_as(&kept_on)).ok_or(crate::Error::Permission { tid: kept_on, needs: crate::Role::Admin })? };
+    let admin = if kept_on == db.node_root() { db.actor() } else { db.engine(|e| e.writes_as(&kept_on)).ok_or(crate::Error::Permission { thing: kept_on, needs: crate::Role::Admin })? };
     let mut w = db.write();
     let thing = w.create(admin, None)?;
     w.at(kept_on, crate::core::HOLDS).add(&crate::Strong(thing))?;
@@ -245,20 +244,25 @@ impl Exact for crate::Place {
     }
 }
 
+/// The length of a stream's value.
+pub fn stream_len(s: &crate::Stream) -> u64 {
+    s.len
+}
+
 /// A stream's chunks fetched so far, and the most bytes of chunk and tree path it held at once.
 pub fn stream_work(s: &crate::Stream) -> (u64, usize) {
     s.work()
 }
 
 /// A store in memory whose every durable write (rows and key root) fails as `faults` plans.
-pub fn faulty_store(faults: Faults) -> crate::MemStore {
+pub fn faulty_store(faults: Faults) -> MemStore {
     use osis_store::{MemoryBackend as B, MemoryRoot as R};
-    crate::MemStore { backend: B::with_faults(faults.clone()), root: R::with_faults(faults), ..Default::default() }
+    MemStore { backend: B::with_faults(faults.clone()), root: R::with_faults(faults), ..Default::default() }
 }
 
 /// The power goes off under `store`, no node open on it: writes whose sync failed are lost
 /// (`Fault::Unsynced`).
-pub fn power_cut(store: &crate::MemStore) {
+pub fn power_cut(store: &MemStore) {
     store.backend.power_cut();
     store.root.power_cut();
 }
@@ -271,7 +275,7 @@ pub trait MemStoreMeasures {
     fn held_split(&self) -> (u64, u64, u64);
 }
 
-impl MemStoreMeasures for crate::MemStore {
+impl MemStoreMeasures for MemStore {
     fn rows(&self) -> usize {
         self.backend.dump().len()
     }
@@ -284,7 +288,7 @@ impl MemStoreMeasures for crate::MemStore {
 #[cfg(debug_assertions)]
 pub type TraceSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 
-/// What tests set on `AppConfig`.
+/// What tests set on an `Opening`.
 #[derive(Clone, Default)]
 pub struct Knobs {
     /// Wall clock in place of the system's.
@@ -303,7 +307,7 @@ pub struct Knobs {
     /// A thin client's scratch node (`thin::scratch`): it dials its node's socket.
     pub(crate) thin: bool,
     /// The node neither listens for other nodes nor finds them on the local network: it syncs
-    /// only with those it dials (`Config::dial`): a thin client's scratch node, and a test that
+    /// only with those it dials (`Net::dial`): a thin client's scratch node, and a test that
     /// serves its socket on a real runtime without opening a network port.
     pub no_listen: bool,
     /// Debug builds: the node's own trace from its start (`osis_sync::Node::trace`; the daemon's
@@ -322,8 +326,27 @@ pub trait Internals {
     /// A handle acting as `actor`, as the client port serves a thin client's session.
     fn acting_as(&self, actor: osis_base::ActorId) -> Osis;
     /// Every address the driver listens at now, direct sync's dialable listener included
-    /// (empty without a runtime).
+    /// (empty without a network).
     fn listening(&self) -> Vec<crate::Address>;
+    /// Listens at `urls` in place of `Net::listen`'s, any transport's: the addresses.
+    fn listen(&self, urls: &[&str]) -> crate::Result<Vec<crate::Address>>;
+    /// The node's own actor, also through a client of it.
+    fn node_actor(&self) -> osis_base::ActorId;
+}
+
+/// A node's address taken apart.
+pub trait AddressParts {
+    fn url(&self) -> &str;
+    fn key(&self) -> [u8; 32];
+}
+
+impl AddressParts for crate::Address {
+    fn url(&self) -> &str {
+        &self.at.url
+    }
+    fn key(&self) -> [u8; 32] {
+        self.at.key
+    }
 }
 
 impl Internals for Osis {
@@ -337,53 +360,70 @@ impl Internals for Osis {
         self.act_as(actor)
     }
     fn listening(&self) -> Vec<crate::Address> {
-        self.named(self.inner.net.listening())
+        let key = self.locked(|l| l.secret.public_key());
+        self.named(self.inner.net.listening(None, key))
+    }
+    fn listen(&self, urls: &[&str]) -> crate::Result<Vec<crate::Address>> {
+        self.listen_at(urls.iter().map(|u| u.to_string()).collect())?;
+        self.addresses()
+    }
+    fn node_actor(&self) -> osis_base::ActorId {
+        self.inner.thin.get().map_or(self.inner.actor, |t| t.node)
     }
 }
 
-/// A store and its config in one value, for test harnesses that build all three in one
-/// helper: the fields of `Config` read through it.
+/// Where a node's data is.
+#[derive(Clone, Debug)]
+pub enum Place {
+    Memory(MemStore),
+    Dir(std::path::PathBuf),
+}
+
+/// All that a node is opened with (`Osis::create`, `open`, `in_memory`), and what tests set beside.
 #[derive(Clone)]
 pub struct Opening {
-    pub store: crate::Store,
-    pub cfg: crate::Config,
-}
-
-impl std::ops::Deref for Opening {
-    type Target = crate::Config;
-    fn deref(&self) -> &crate::Config {
-        &self.cfg
-    }
-}
-
-impl std::ops::DerefMut for Opening {
-    fn deref_mut(&mut self) -> &mut crate::Config {
-        &mut self.cfg
-    }
+    pub place: Place,
+    pub net: Option<crate::Net>,
+    /// The most a read holds (`handle::READ_LIMIT`).
+    pub read_limit: usize,
+    pub knobs: Knobs,
 }
 
 impl Opening {
-    pub fn at(store: crate::Store) -> Opening {
-        // no harness announces on the machine's real network unless it asks to
-        Opening { store, cfg: crate::Config { lan: crate::Lan::Off, ..crate::Config::default() } }
+    pub fn new(place: Place, net: Option<crate::Net>) -> Opening {
+        Opening { place, net, read_limit: crate::handle::READ_LIMIT, knobs: Knobs::default() }
     }
 
     pub fn memory() -> Opening {
-        Opening::at(crate::Store::Memory(crate::MemStore::new()))
+        Opening::new(Place::Memory(MemStore::new()), None)
     }
 
     pub fn dir(path: impl Into<std::path::PathBuf>) -> Opening {
-        Opening::at(crate::Store::Dir(path.into()))
+        Opening::new(Place::Dir(path.into()), None)
     }
 
+    /// Where it is to listen, checked.
+    pub(crate) fn urls(&self) -> crate::Result<Vec<String>> {
+        self.net.iter().flat_map(|n| &n.listen).map(|u| crate::share::url(u)).collect()
+    }
+}
+
+/// On the network, dialing `dial`: nowhere announced, as no harness does that on the machine's real network.
+pub fn dialing(dial: Vec<crate::Address>) -> crate::Net {
+    crate::Net { listen: Vec::new(), dial, lan: false }
 }
 
 pub fn create(o: Opening) -> crate::Result<Osis> {
-    Osis::create(o.store, o.cfg)
+    Osis::made(o)
 }
 
 pub fn open(o: Opening) -> crate::Result<Osis> {
-    Osis::open(o.store, o.cfg)
+    Osis::opened(o)
+}
+
+/// `Osis::connect`, its scratch node with `knobs`.
+pub async fn connect(login: &crate::Login, knobs: Knobs) -> crate::Result<Osis> {
+    Osis::connected(login, knobs).await
 }
 
 /// The client port's answers to `msgs` sent on connection `conn` (`main`: over the unix
@@ -416,9 +456,9 @@ pub mod checks {
 
     /// A node in memory and a thing it holds.
     pub fn node() -> crate::Result<(crate::Osis, crate::Tid)> {
-        let db = crate::Osis::create(crate::Store::Memory(crate::MemStore::new()), crate::Config::default())?;
+        let db = crate::Osis::in_memory(None)?;
         let mut w = db.write();
-        let t = w.create(db.author(), None)?;
+        let t = w.create(db.actor(), None)?;
         w.at(db.node_root(), crate::core::HOLDS).add(&crate::Strong(t))?;
         w.commit()?;
         Ok((db, t))
@@ -450,5 +490,26 @@ ephemeral signal note:ring+~0: string;
 }
 
 /// The client socket's directory and path rules (`socket_url`).
-pub use crate::thin::{socket_dir, socket_path_under};
+pub use crate::handle::MemStore;
+pub use crate::thin::{socket_dir, socket_path_under, socket_url};
 pub use osis_transport::unix::{MAX_PATH as SOCKET_MAX_PATH, own_uid};
+
+/// What the crate's documentation calls its shopping list's schema, as generated from it.
+#[allow(missing_docs)]
+pub mod shop {
+    use crate::generated as osis_schema;
+    static S: osis_schema::StaticSchema = osis_schema::StaticSchema::new("shop.osis", "revision 1;
+type item = struct { text 0: string, done 1: bool, picture 2: option<blob> };
+aspect shop:items.0: list<item>;
+");
+    osis_schema::codec_struct! {
+        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct Item {
+            0 text: String,
+            1 done: bool,
+            2 picture: Option<Vec<u8>>,
+        }
+    }
+    osis_schema::named_type!(Item, "item", S);
+    pub const ITEMS: osis_schema::Aspect<Vec<Item>> = osis_schema::Aspect::new("shop:items.0", &S);
+}

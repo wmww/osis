@@ -8,7 +8,7 @@
 
 use clap::{Parser, Subcommand};
 use osis::core::RETENTION;
-use osis::{ActorId, Body, Commit, LinkOpts, Reads, Role, RoleOpts, Scope, Start, Store, Tid};
+use osis::{ActorId, Body, Commit, LinkOpts, Reads, Role, RoleOpts, Scope, Start, Tid};
 use osis_chat::schema::{self, EditMode, MSG, SETTINGS};
 use osis_chat::Options;
 use osis_cli::args::{Global, PAGE};
@@ -133,7 +133,7 @@ pub enum Cmd {
 
 /// Runs one invocation (args include the binary name) on `store`, else the one the flags name;
 /// returns the exit code.
-pub fn run<I, T>(args: I, store: Option<Store>, io: Io<'_>) -> i32
+pub fn run<I, T>(args: I, store: Option<osis::internals::Place>, io: Io<'_>) -> i32
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
@@ -309,7 +309,7 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
         Cmd::Join { link } => {
             // the role comes before the chat: it can be read and posted on once its settings are here
             let t = redeem(ctx, &link, None)?;
-            if db.role_on(t)? < Some(osis::Role::Read) {
+            if db.role(t)? < Some(osis::Role::Read) {
                 return Ok(());
             }
             let here = until(ctx, move |r| Ok(r.at(t, SETTINGS).get()?.is_some()))?;
@@ -400,8 +400,9 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
         Cmd::Participants { chat } => {
             let t = ctx.tid(&chat)?;
             // a link of this account's shows as one; another's is an actor like any
-            let links: BTreeMap<ActorId, Role> = db.links()?.into_iter().filter(|l| l.target == t).map(|l| (l.actor, l.role)).collect();
-            let m: BTreeMap<ActorId, Role> = db.at(t, osis::core::GRANTS).get()?.unwrap_or_default().into_iter().filter(|(a, _)| !links.contains_key(a)).map(|(a, g)| (a, g.role)).collect();
+            let linked: Vec<ActorId> = db.links()?.iter().filter(|l| l.target() == t).filter_map(|l| l.actor()).collect();
+            let all = db.at(t, osis::core::GRANTS).get()?.unwrap_or_default().into_iter().map(|(a, g)| (a, g.role));
+            let (links, m): (BTreeMap<ActorId, Role>, BTreeMap<ActorId, Role>) = all.partition(|(a, _)| linked.contains(a));
             let name = db.at(t, SETTINGS).get()?.map(|s| s.name).unwrap_or_default();
             let mut text: Vec<String> = m.iter().map(|(p, r)| format!("{p} {r:?}")).collect();
             text.extend(links.iter().map(|(k, r)| format!("link {k} {r:?}")));

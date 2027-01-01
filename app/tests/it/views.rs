@@ -239,9 +239,8 @@ fn arrangement_on_what_i_cannot_write() {
 /// What a window keeps comes back with the store: the open thing, a week, a draft.
 #[test]
 fn window_state_survives_reopening() {
-    use osis::Store;
-    let mem = osis::MemStore::new();
-    let opening = || osis::internals::Opening::at(Store::Memory(mem.clone()));
+    let mem = osis::internals::MemStore::new();
+    let opening = || osis::internals::Opening::new(osis::internals::Place::Memory(mem.clone()), None);
     let d = make(crate::common::created(opening())).unwrap();
     d.home().unwrap();
     let t = d.create_note().unwrap();
@@ -253,7 +252,7 @@ fn window_state_survives_reopening() {
     drop(cx);
     let db = osis(&d).clone();
     drop((d, w));
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let d = make(osis::internals::open(opening()).unwrap()).unwrap();
     assert_eq!(d.opened().unwrap(), Some(t));
     assert_eq!(d.window().unwrap(), win);
@@ -487,9 +486,8 @@ fn pending_typing_makes_undo_pressable() {
 /// history), shown in an editor opened then.
 #[test]
 fn a_second_rename_undoes_back_to_the_first_after_reopen() {
-    use osis::Store;
-    let mem = osis::MemStore::new();
-    let opening = || osis::internals::Opening::at(Store::Memory(mem.clone()));
+    let mem = osis::internals::MemStore::new();
+    let opening = || osis::internals::Opening::new(osis::internals::Place::Memory(mem.clone()), None);
     let d = make(crate::common::created(opening())).unwrap();
     d.home().unwrap();
     let t = d.create_note().unwrap();
@@ -504,7 +502,7 @@ fn a_second_rename_undoes_back_to_the_first_after_reopen() {
     assert_eq!(d.name(t).unwrap(), "second", "a closed editor commits");
     let db = osis(&d).clone();
     drop(d);
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let d = make(osis::internals::open(opening()).unwrap()).unwrap();
     let w = WindowState::default();
     assert_eq!(w.sessions.show(&d, &k).unwrap(), "second");

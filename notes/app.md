@@ -89,7 +89,7 @@ One model on every platform, patched into masonry_core (`core::text_input`). The
 - Rich editing is unbuilt and has to be ours, as Parley has only a plain editor. First would come an editor showing styled source, not WYSIWYG.
 
 ## Startup
-Every shell starts through `render::Start` and hosts the `Started` it returns: the UI, or a screen saying why the store did not open. Only where the store itself cannot be read does that screen offer to start fresh, which moves the old store aside and never deletes it. Close with `Started::close`: after a plain drop the store stays locked until the node's runtime is down.
+Every shell starts through `render::Start` and hosts the `Started` it returns: the UI, or a screen saying why the store did not open. Only where the store itself cannot be read does that screen offer to start fresh, which moves the old store aside and never deletes it. Close with `Started::close`: after a plain drop the store may stay open for a moment.
 
 ## Scrolling
 **One scroller per page** (`widgets::Page`). Two are never nested on one axis. A page with a list is that list: what stands above and below are its first and last parts, and the list holds the one position, so a fling crosses from head to rows to foot. Any further list is laid out whole with one window of rows and a "more" row.
@@ -104,7 +104,7 @@ The side rail shows exactly when it and a page both fit in the window (`render::
 ## Running it
 `cargo run -p osis-app -- DIR --demo --theme glass`. DIR is the store, made on first run. `--demo` adds demo data once; `--dial ADDR` dials a node while the app runs and is not stored. A store from an older build does not open: start fresh, or on Android `adb shell pm clear net.osis.app`.
 
-Two nodes of one account: run a third node (`osis -s R init`, `osis -s R serve --listen quic://127.0.0.1:47833`), give its address to the app's `--dial`, and with the app closed, as an open store is locked, pair by `osis -s A pair offer` and `osis -s B pair join '<line>'`.
+Two nodes of one account: run a third node (`osis -s R init`, `osis -s R serve --listen quic://127.0.0.1:47833`), give its address to the app's `--dial`, and pair, with the app open or closed, by `osis -s A pair offer` and `osis -s B pair join '<line>'`.
 
 To join something shared, paste the `osis://link/...` line into search and press Enter.
 

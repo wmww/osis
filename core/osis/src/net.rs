@@ -1,41 +1,36 @@
-//! Where background sync runs (`Runtime`, `Lan`) and how a node's sync outputs are carried out:
+//! The network a node is on (`Net`) and how its sync outputs are carried out:
 //! the handle holds one `osis_sync::Node` under its lock and steps it after each write
-//! (`Input::Wrote`) and on each input its links report; `Net` carries out what a step gives:
+//! (`Input::Wrote`) and on each input its links report; `Wire` carries out what a step gives:
 //! with no network (dials fail at once), through the driver task over the product's transports
 //! (`TransportLinks`), or through a test's in-process fabric (`ManualNet`).
 
 use crate::error::{Error, Result};
 use crate::handle::{DriverAlive, Locked, WeakOsis};
+use crate::internals::{Opening, Place};
 use crate::manual_net::ManualNet;
+use crate::share::Address;
+use crate::watch::lock;
 use osis_base::{Clock, Tid};
 use osis_sync::{Input, Listening, Out, TransportLinks, apply};
 pub(crate) use osis_transport::link::blocking;
 use osis_transport::{StaticSecret, Transport};
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
 
-/// Where background sync runs.
-#[derive(Clone, Debug, Default)]
-pub enum Runtime {
-    /// No network: everything works locally; calls that wait for another node fail `Network`.
-    #[default]
-    None,
-    /// The app's tokio runtime (multi-thread recommended: osis's work blocks its thread for a moment).
-    Tokio(tokio::runtime::Handle),
-    /// A small tokio runtime of osis's own.
-    Own,
-}
-
-/// Whether a node with a runtime finds other nodes on its local
-/// network and is found by them, by a small UDP datagram it broadcasts there every so often.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Lan {
-    /// Announce on the local network.
-    #[default]
-    On,
-    /// Stay quiet on the local network.
-    Off,
+/// How a node is on the network while it is open, on threads of osis's own. Other programs of this user may then use the node too
+/// (`Login::Store`).
+#[derive(Clone, Debug)]
+pub struct Net {
+    /// Where to listen beside what osis does by itself, such as `quic://0.0.0.0:4040` (a port of 0: any): for a node that others
+    /// are given an `Osis::addresses` of, a server or one that programs elsewhere use. `Network` where it cannot.
+    pub listen: Vec<String>,
+    /// Nodes to try whenever this one may share something with them, such as a server. What syncs is decided by what both hold,
+    /// never by this, and none of it is stored. Others are found by what links and things say, and need not be here.
+    pub dial: Vec<Address>,
+    /// Whether to find others on the local network, and be found there, by a small message broadcast every so often. Who is on it
+    /// then sees that osis runs here.
+    pub lan: bool,
 }
 
 /// What the handle asks of its driver task.
@@ -46,15 +41,13 @@ pub(crate) enum Ctl {
     /// its own URLs again); a key other than the one listened under moves every other set to it
     /// first. No other set is touched (`Listening`: each set is its owner's).
     Listen { set: Listening, urls: Option<Vec<String>>, secret: StaticSecret, reply: oneshot::Sender<std::result::Result<Vec<osis_blob::Address>, String>> },
-    /// Tests: every address listened at now.
-    Listening(oneshot::Sender<Vec<osis_blob::Address>>),
 }
 
-/// Where the driver task runs, what it hears from the handle, and, on osis's own runtime, where
-/// it hands its `DriverAlive` as it ends (`OwnRuntime`).
-pub(crate) type DriverStart = (tokio::runtime::Handle, mpsc::UnboundedReceiver<Ctl>, Option<oneshot::Sender<DriverAlive>>);
+/// Where the driver task runs, what it hears from the handle, and where it hands its `DriverAlive` as it ends
+/// (`OwnRuntime`).
+pub(crate) type DriverStart = (tokio::runtime::Handle, mpsc::UnboundedReceiver<Ctl>, oneshot::Sender<DriverAlive>);
 
-/// osis's own runtime. When the node goes it is shut down once the driver task has ended, on a
+/// The runtime a node's network runs on. When the node goes it is shut down once the driver task has ended, on a
 /// thread of its own: the node may go on the driver task, and a task that shuts its own runtime
 /// down goes on polling it (a timer it then registers panics). The driver's `DriverAlive` drops
 /// after, so `close` returns with nothing of the node left on the runtime.
@@ -80,37 +73,55 @@ impl Drop for OwnRuntime {
 }
 
 /// Where a node's outputs go.
-pub(crate) enum Net {
+pub(crate) enum Wire {
     /// No network: a dial fails at once (`Input::Down`), a wake runs at the next call.
     Off,
-    /// The driver task (`drive`) over the product's transports.
-    Driver { ctl: mpsc::UnboundedSender<Ctl>, _own: OwnRuntime },
-    /// A test's in-process fabric, this node its `index`.
-    Manual { net: ManualNet, index: usize },
+    /// The driver task (`drive`) over the product's transports; none once the node closed.
+    Driver { to: Mutex<Option<Driver>>, at: Listened },
+    /// A test's in-process fabric, this node its `index`, listening at `urls`.
+    Manual { net: ManualNet, index: usize, urls: Mutex<Vec<String>> },
 }
 
-impl Net {
-    /// The net for `rt`, with the handle of the runtime the driver task runs on.
-    pub(crate) fn new(rt: &Runtime, manual: Option<&ManualNet>) -> Result<(Net, Option<DriverStart>)> {
-        if let Some(m) = manual {
-            return Ok((Net::Manual { net: m.clone(), index: usize::MAX }, None));
+pub(crate) struct Driver {
+    ctl: mpsc::UnboundedSender<Ctl>,
+    _own: OwnRuntime,
+}
+
+/// Each listener set's addresses as bound, kept by the driver task for whoever asks: asking the task itself would wait for ever
+/// where it serves the one who asks (`Reads::step`).
+type Listened = Arc<Mutex<BTreeMap<Listening, Vec<osis_blob::Address>>>>;
+
+fn stopped() -> Error {
+    Error::Network("sync stopped".into())
+}
+
+impl Wire {
+    /// The wire for `o`, with what its driver task starts from.
+    pub(crate) fn new(o: &Opening) -> Result<(Wire, Option<DriverStart>)> {
+        if let Some(m) = &o.knobs.net {
+            return Ok((Wire::Manual { net: m.clone(), index: m.join(), urls: Mutex::default() }, None));
         }
-        let (handle, own, ended) = match rt {
-            Runtime::None => return Ok((Net::Off, None)),
-            Runtime::Tokio(h) => (h.clone(), None, None),
-            Runtime::Own => {
-                let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("osis-sync").enable_all().build().map_err(|e| Error::Network(e.to_string()))?;
-                let (tx, rx) = oneshot::channel();
-                (rt.handle().clone(), Some((rt, rx)), Some(tx))
-            }
-        };
+        if o.net.is_none() {
+            return Ok((Wire::Off, None));
+        }
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("osis-sync").enable_all().build().map_err(|e| Error::Network(e.to_string()))?;
+        let (ended, end) = oneshot::channel();
         let (ctl, rx) = mpsc::unbounded_channel();
-        Ok((Net::Driver { ctl, _own: OwnRuntime(own) }, Some((handle, rx, ended))))
+        let handle = rt.handle().clone();
+        Ok((Wire::Driver { to: Mutex::new(Some(Driver { ctl, _own: OwnRuntime(Some((rt, end))) })), at: Arc::default() }, Some((handle, rx, ended))))
     }
 
     /// Whether another node can ever be reached.
     pub(crate) fn online(&self) -> bool {
-        !matches!(self, Net::Off)
+        !matches!(self, Wire::Off)
+    }
+
+    /// Ends the driver task, which tells the peers.
+    pub(crate) fn end(&self) {
+        if let Wire::Driver { to, .. } = self {
+            let gone = lock(to).take();
+            drop(gone);
+        }
     }
 
     /// Carries out the outputs a step under the lock gave (`l.out`), in order. Off, a dial fails
@@ -122,7 +133,7 @@ impl Net {
                 return;
             }
             match self {
-                Net::Off => {
+                Wire::Off => {
                     let mut downs = Vec::new();
                     for o in out {
                         match o {
@@ -132,53 +143,53 @@ impl Net {
                         }
                     }
                     for conn in downs {
-                        let o = l.node.handle(Input::Down { conn, error: "no network (Config.runtime)".into() });
+                        let o = l.node.handle(Input::Down { conn, error: "no network".into() });
                         l.out.extend(o);
                     }
                 }
-                Net::Driver { ctl, .. } => {
-                    // the task gone means the node is closing: nothing is carried out any more
-                    let _ = ctl.send(Ctl::Out(out));
+                Wire::Driver { to, .. } => {
+                    // no task means the node is closing: nothing is carried out any more
+                    if let Some(d) = &*lock(to) {
+                        let _ = d.ctl.send(Ctl::Out(out));
+                    }
                 }
-                Net::Manual { net, index } => net.queue(*index, out),
+                Wire::Manual { net, index, .. } => net.queue(*index, out),
             }
         }
     }
 
-    /// Every address the driver listens at now (`Ctl::Listening`; none off the driver).
-    pub(crate) fn listening(&self) -> Vec<osis_blob::Address> {
-        let Net::Driver { ctl, .. } = self else { return Vec::new() };
-        let (tx, rx) = oneshot::channel();
-        if ctl.send(Ctl::Listening(tx)).is_err() {
-            return Vec::new();
+    /// The addresses listener set `set` listens at now, or every one; on a test network those of `Listening::Urls`, under `key`.
+    pub(crate) fn listening(&self, set: Option<Listening>, key: [u8; 32]) -> Vec<osis_blob::Address> {
+        match self {
+            Wire::Manual { urls, .. } => lock(urls).iter().map(|u| osis_blob::Address { url: u.clone(), key }).collect(),
+            Wire::Driver { at, .. } => lock(at).iter().filter(|(s, _)| set.is_none_or(|x| x == **s)).flat_map(|(_, a)| a).cloned().collect(),
+            Wire::Off => Vec::new(),
         }
-        blocking(|| rx.blocking_recv()).unwrap_or_default()
     }
 
-    /// Listener set `set` listens under `secret` (see `Ctl::Listen`); the addresses of `urls`.
+    /// Listener set `set` listens under `secret` (see `Ctl::Listen`); the addresses of `urls`. Never on the driver task, which does it.
     pub(crate) fn listen(&self, set: Listening, urls: Option<Vec<String>>, secret: StaticSecret) -> Result<Vec<osis_blob::Address>> {
         match self {
-            Net::Off => Err(Error::Network("no runtime: listening needs one (Config.runtime)".into())),
-            Net::Manual { net, index } => {
+            Wire::Off => Err(Error::Network("this node has no network to listen on".into())),
+            Wire::Manual { net, index, urls: at } => {
                 let key = secret.public_key();
-                let urls = urls.unwrap_or_default();
                 net.listen(*index, key);
-                net.listen_sockets(*index, &urls);
-                Ok(urls.into_iter().map(|url| osis_blob::Address { url, key }).collect())
-            }
-            Net::Driver { ctl, .. } => {
-                let (tx, rx) = oneshot::channel();
-                ctl.send(Ctl::Listen { set, urls, secret, reply: tx }).map_err(|_| Error::Network("sync stopped".into()))?;
-                match blocking(|| rx.blocking_recv()) {
-                    Ok(r) => r.map_err(Error::Network),
-                    Err(_) => Err(Error::Network("sync stopped".into())),
+                if let Some(urls) = urls {
+                    net.listen_sockets(*index, &urls);
+                    *lock(at) = urls;
                 }
+                Ok(self.listening(None, key))
+            }
+            Wire::Driver { to, .. } => {
+                let (reply, rx) = oneshot::channel();
+                lock(to).as_ref().and_then(|d| d.ctl.send(Ctl::Listen { set, urls, secret, reply }).ok()).ok_or_else(stopped)?;
+                blocking(|| rx.blocking_recv()).map_err(|_| stopped())?.map_err(Error::Network)
             }
         }
     }
 }
 
-/// What the driver task does before its loop: listen (direct sync: the first of `peer_urls`
+/// What the driver task does before its loop: listen for direct sync (the first of `peer_urls`
 /// that listens), discover (LAN).
 pub(crate) struct Start {
     listen: Option<(Vec<String>, StaticSecret)>,
@@ -186,74 +197,85 @@ pub(crate) struct Start {
 }
 
 impl crate::Osis {
-    /// Puts the node on its network: the driver task started (listening with direct sync,
-    /// discovering with LAN on), or this node placed on a test's network.
-    pub(crate) fn go_online(&self, cfg: &crate::Config, driver: Option<DriverStart>) -> Result<()> {
-        let secret = self.locked(|l| StaticSecret::from_bytes(*l.secret.as_bytes()));
+    /// Puts the node on its network: the driver task started and listening, at `urls` too (`Network` where it cannot),
+    /// or this node placed on a test's network.
+    pub(crate) fn go_online(&self, o: &Opening, urls: Vec<String>, driver: Option<DriverStart>) -> Result<()> {
+        let secret = self.secret();
+        let listen = !o.knobs.no_listen;
         match &self.inner.net {
-            Net::Off => {}
-            Net::Manual { net, index } => {
+            Wire::Off => {}
+            Wire::Manual { net, index, .. } => {
                 net.bind(*index, self.downgrade());
-                if !cfg.app.internals.no_listen {
+                if listen {
                     net.listen(*index, secret.public_key());
                     self.publish_dial(secret.public_key(), &[], &[]);
                 }
             }
-            Net::Driver { .. } => {
+            Wire::Driver { at, .. } => {
                 let Some((handle, rx, ended)) = driver else { return Ok(()) };
                 let lan = osis_transport::lan::LanConfig::default();
-                let multi = osis_transport::Multi { quic: osis_transport::Quic::new(), p2p: osis_transport::P2p::new(osis_transport::QuicUdp::new()).lan(lan), unix_dial: cfg.app.internals.thin };
+                let multi = osis_transport::Multi { quic: osis_transport::Quic::new(), p2p: osis_transport::P2p::new(osis_transport::QuicUdp::new()).lan(lan), unix_dial: o.knobs.thin };
                 let clock: Arc<dyn Clock> = self.inner.clock.clone();
                 let links = TransportLinks::new(Arc::new(multi), clock);
-                let listen = !cfg.app.internals.no_listen;
-                let start = Start { listen: listen.then(|| (peer_urls(), secret)), discover: listen && matches!(cfg.lan, Lan::On) };
+                let start = Start { listen: listen.then(|| (peer_urls(), secret)), discover: listen && o.net.as_ref().is_some_and(|n| n.lan) };
                 let db = self.downgrade();
-                // `close` waits for the driver where it can block: a multi-thread runtime, the app's
-                // or osis's own (there it waits for the runtime's shutdown too, `OwnRuntime`)
-                let alive = (handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread).then(|| DriverAlive::new(&self.inner.life.0));
-                let hook = cfg.app.internals.driver_step.clone();
+                let alive = DriverAlive::new(&self.inner.life);
+                let (hook, at) = (o.knobs.driver_step.clone(), at.clone());
                 handle.spawn(async move {
-                    drive(db, links, rx, start, hook).await;
-                    match (alive, ended) {
-                        (Some(a), Some(to)) => drop(to.send(a)),
-                        (a, _) => drop(a),
-                    }
+                    drive(db, links, rx, start, hook, at).await;
+                    drop(ended.send(alive));
                 });
+                // this user's programs; best effort, as the node does all else without
+                if let Place::Dir(dir) = &o.place {
+                    let at = crate::thin::socket_url(dir).and_then(|u| self.inner.net.listen(Listening::Programs, Some(vec![u]), self.secret()));
+                    if let Err(e) = at {
+                        tracing::warn!("no other program can use this node: {e}");
+                    }
+                }
             }
+        }
+        if !urls.is_empty() {
+            self.listen_at(urls)?;
         }
         Ok(())
     }
 
-    /// Listens at `urls` under this node's one key. At a `quic://example.org:4040` (or other
-    /// network) URL other nodes sync with it, and clients use it as the things they authenticate
-    /// for (`core::CLIENTS`). At a `unix://` path (`socket_url` names a store's) only processes of
-    /// this user connect, each acting as this node itself (`NodeLogin::Socket`): there is no
-    /// security boundary within a user. Returns each address (with its real port) to hand out.
-    /// Replaces the listeners of an earlier call; no URL stops them. Direct sync's own listener
-    /// is not this call's: it stays. Needs a runtime. Listening does not last past this
-    /// process: call it at each start.
-    pub fn listen(&self, urls: &[crate::Url]) -> Result<Vec<crate::Address>> {
-        self.local("listen")?;
-        let secret = self.locked(|l| StaticSecret::from_bytes(*l.secret.as_bytes()));
+    fn secret(&self) -> StaticSecret {
+        self.locked(|l| StaticSecret::from_bytes(*l.secret.as_bytes()))
+    }
+
+    /// Listens at `urls`, checked, in place of those before, under this node's one key: what `addresses` gives.
+    pub(crate) fn listen_at(&self, urls: Vec<String>) -> Result<()> {
+        let secret = self.secret();
         let key = secret.public_key();
-        let a = self.inner.net.listen(Listening::Urls, Some(urls.iter().map(ToString::to_string).collect()), secret)?;
+        let a = self.inner.net.listen(Listening::Urls, Some(urls), secret)?;
         // the driver publishes what it listens at itself, with the routes out it found
-        if let Net::Manual { .. } = &self.inner.net {
+        if let Wire::Manual { .. } = &self.inner.net {
             self.publish_dial(key, &a, &[]);
         }
-        Ok(self.named(a))
+        Ok(())
+    }
+
+    /// Where this node listens (`Net::listen`), each with its real port, to hand out: another node dials it (`Net::dial`), and a
+    /// client connects there (`Login::Client`). On one local network a link finds the node that made it without.
+    pub fn addresses(&self) -> Result<Vec<Address>> {
+        if !self.has_store() {
+            return self.forward(crate::port::method::ADDRESSES, ());
+        }
+        let key = self.secret().public_key();
+        Ok(self.named(self.inner.net.listening(Some(Listening::Urls), key)))
     }
 
     /// `at`, addresses of this node, as it gives them out: with its name for its own actor.
-    pub(crate) fn named(&self, at: Vec<osis_blob::Address>) -> Vec<crate::Address> {
+    pub(crate) fn named(&self, at: Vec<osis_blob::Address>) -> Vec<Address> {
         let node = self.inner.root;
         let name = self.engine(|e| e.name_on(&node));
-        at.into_iter().map(|at| crate::Address { at, name }).collect()
+        at.into_iter().map(|at| Address { at, name }).collect()
     }
 
-    /// Gives this node a new key, so a new address for direct sync and for `listen`: every
+    /// Gives this node a new key, so new `addresses`: every
     /// listener moves to it, and nodes that knew the old one reach this node again through
-    /// its entries in the dial lists (`dial.0`) of the things `core::DIAL_ON` names. Links made before stop reaching it directly. Never
+    /// the things `core::DIAL_ON` names. Links made before stop reaching it directly. Never
     /// done by itself. `Network` where a listener could not move: the new key is kept (the
     /// node's from then on), and calling this again moves every listener to a newer one.
     pub fn rotate_peer_address(&self) -> Result<()> {
@@ -271,9 +293,9 @@ impl crate::Osis {
         })?;
         let key = secret.public_key();
         match &self.inner.net {
-            Net::Off => Ok(()),
+            Wire::Off => Ok(()),
             // every listener set moves to the new key (`Ctl::Listen`)
-            Net::Manual { .. } => {
+            Wire::Manual { .. } => {
                 self.inner.net.listen(Listening::Dialable, None, secret)?;
                 self.publish_dial(key, &[], &[]);
                 Ok(())
@@ -320,15 +342,15 @@ fn peer_urls() -> Vec<String> {
 
 /// The driver task: steps the node on each input its links report (blocking work in place, the
 /// lock held only for the step) and carries out what each step gave, until the node goes.
-async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx: mpsc::UnboundedReceiver<Ctl>, start: Start, hook: Option<Arc<dyn Fn() + Send + Sync>>) {
-    let mut sets = Sets::default();
+async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx: mpsc::UnboundedReceiver<Ctl>, start: Start, hook: Option<Arc<dyn Fn() + Send + Sync>>, at: Listened) {
+    let mut sets = Sets { at, ..Sets::default() };
     // a failed start is the node's to report: it syncs with what it dials meanwhile
     if let Some((candidates, secret)) = start.listen {
         sets.key = Some(secret.public_key());
         for u in candidates {
             if let Ok(a) = links.listen(Listening::Dialable, std::slice::from_ref(&u), &secret).await {
                 // listened again as bound, so a key change keeps the port
-                sets.at.insert(Listening::Dialable, a);
+                lock(&sets.at).insert(Listening::Dialable, a);
                 sets.publish(&db).await;
                 break;
             }
@@ -352,9 +374,6 @@ async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx:
             c = rx.recv() => match c {
                 None => break,
                 Some(Ctl::Out(out)) => apply(out, &mut links),
-                Some(Ctl::Listening(reply)) => {
-                    let _ = reply.send(sets.at.values().flatten().cloned().collect());
-                }
                 Some(Ctl::Listen { set, urls, secret, reply }) => {
                     let r = sets.listen(&mut links, set, urls, &secret).await;
                     if matches!(set, Listening::Dialable | Listening::Urls) || sets.key_moved {
@@ -375,7 +394,7 @@ async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx:
 #[derive(Default)]
 struct Sets {
     key: Option<[u8; 32]>,
-    at: BTreeMap<Listening, Vec<osis_blob::Address>>,
+    at: Listened,
     /// The last `listen` moved every set to a new key.
     key_moved: bool,
 }
@@ -389,7 +408,7 @@ impl Sets {
         let mut err = None;
         if self.key_moved {
             self.key = Some(key);
-            let others: Vec<Listening> = self.at.keys().copied().filter(|s| *s != set).collect();
+            let others: Vec<Listening> = lock(&self.at).keys().copied().filter(|s| *s != set).collect();
             for o in others {
                 if let Err(e) = self.relisten(links, o, None, secret).await {
                     err.get_or_insert(e);
@@ -404,10 +423,10 @@ impl Sets {
     }
 
     async fn relisten<T: Transport>(&mut self, links: &mut TransportLinks<T>, set: Listening, urls: Option<Vec<String>>, secret: &StaticSecret) -> std::result::Result<Vec<osis_blob::Address>, String> {
-        let urls = urls.unwrap_or_else(|| self.at.get(&set).into_iter().flatten().map(|a| a.url.clone()).collect());
-        self.at.remove(&set);
+        let urls = urls.unwrap_or_else(|| lock(&self.at).get(&set).into_iter().flatten().map(|a| a.url.clone()).collect());
+        lock(&self.at).remove(&set);
         let a = links.listen(set, &urls, secret).await.map_err(|e| e.to_string())?;
-        self.at.insert(set, a.clone());
+        lock(&self.at).insert(set, a.clone());
         Ok(a)
     }
 
@@ -415,7 +434,10 @@ impl Sets {
     /// listeners' addresses (`Osis::publish_dial`).
     async fn publish(&self, db: &WeakOsis) {
         let Some(key) = self.key else { return };
-        let addrs: Vec<osis_blob::Address> = [Listening::Dialable, Listening::Urls].iter().flat_map(|s| self.at.get(s)).flatten().cloned().collect();
+        let addrs: Vec<osis_blob::Address> = {
+            let at = lock(&self.at);
+            [Listening::Dialable, Listening::Urls].iter().flat_map(|s| at.get(s)).flatten().cloned().collect()
+        };
         published(db, key, &addrs).await;
     }
 }

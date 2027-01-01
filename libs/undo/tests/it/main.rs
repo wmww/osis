@@ -3,7 +3,8 @@
 
 use osis::core::{HOLDS, RETENTION, RetentionEntry, RetentionSetting};
 use osis::internals::ManualClock;
-use osis::{Ak, CommitId, Error, History, MemStore, Osis, Scope, Store, Strong, Tid, Time, Value};
+use osis::{Ak, CommitId, Error, History, Osis, Scope, Strong, Tid, Time, Value};
+use osis::internals::MemStore;
 use osis_undo::Undo;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,8 +14,8 @@ const DAY: u64 = 86_400_000;
 /// A node over `store`.
 fn node(store: &MemStore, open: bool) -> (Osis, Arc<ManualClock>) {
     let clock = Arc::new(ManualClock::new(Time(1_800_000_000_000)));
-    let mut o = osis::internals::Opening::at(Store::Memory(store.clone()));
-    o.app.internals.clock = Some(clock.clone());
+    let mut o = osis::internals::Opening::new(osis::internals::Place::Memory(store.clone()), None);
+    o.knobs.clock = Some(clock.clone());
     (if open { osis::internals::open(o) } else { osis::internals::create(o) }.unwrap(), clock)
 }
 
@@ -33,7 +34,7 @@ fn day() -> RetentionEntry {
 /// A thing that keeps every aspect a day, but `t:none.0` and `none`.
 fn thing(db: &Osis, u: &Undo, none: &[&str]) -> Tid {
     let mut w = u.write(db);
-    let t = w.create(db.author(), None).unwrap();
+    let t = w.create(db.actor(), None).unwrap();
     let rules = none.iter().map(|k| (ak(k), RetentionEntry::default())).collect();
     w.at(t, RETENTION).set(&RetentionSetting { rules, default: Some(day()), ..Default::default() }).unwrap();
     w.at(db.node_root(), HOLDS).add(&Strong(t)).unwrap();
@@ -219,7 +220,7 @@ fn undo_goes_on_after_a_restart() {
     for v in [1, 2] {
         set(&db, &u, t, "t:x.0", v);
     }
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let (db, _) = node(&store, true);
     let u = Undo::default();
     set(&db, &u, t, "t:y.0", 7);

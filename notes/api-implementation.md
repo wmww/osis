@@ -7,7 +7,7 @@
 - **How a thing syncs** is no fact of the engine. What a watch reads of it is kept in a stamped map (`syncing::Syncs`), brought up to date at the end of each step by what it read, and published with the view, so it is read and followed as anything else. Of everything it keeps sums over what each unit counts for (`osis_sync::status::Everything`), so a step costs the units it moved.
 - **With no network** the dispatcher's thread wakes the node for its ends.
 - **Outputs of sync**: none without a runtime; a tokio task owning the connections; or `internals::ManualNet`, the tests' network.
-- **Closing**: osis's own short-lived uses take handles that are not counted. `close` waits without a limit until the store is closed. Engine calls on a multi-thread runtime run in `block_in_place`.
+- **Closing**: `close` takes the store from under every handle (`Engine::release`: the file, its lock and its open views go, and every later call fails `Closed`), then waits without a limit for the driver task, so ports are free too; not from a watch's call, which the driver may wait for. Engine calls on a multi-thread runtime run in `block_in_place`.
 - **Writes** record their operations, checked as they are recorded, and build the commit under the lock at `commit`. The recorded list is also what a write at another node carries.
 - **Sharing**: `set_role` takes the actor's first way and goes on until none is left. A joiner of a link is revoked in one commit with what let it in.
 - **Notifications** are noted where a problem is found and written after the call's own work.

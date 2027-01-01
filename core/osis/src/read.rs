@@ -1,4 +1,4 @@
-//! Reads (notes/api.md Reads): synchronous reads of local state, large values materialized up to the bound, typed reads failing
+//! Reads (notes/api.md Reading): synchronous reads of local state, large values materialized up to the bound, typed reads failing
 //! with the path. Each can be made inside a watch's reading (`Reads::read_answer`).
 
 use crate::error::{Error, Result};
@@ -64,13 +64,12 @@ pub(crate) fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 /// tree is not held (not fetched yet, or named by no blob) or fails verification (another
 /// thing's dedup secret, bad bytes, an unknown format). The bound and local storage failures
 /// stay errors.
-fn read_link(e: &View, tid: &Tid, l: &osis_base::Link, at: usize, limit: usize, budget: &mut usize, bad: &mut Vec<osis_blob::Error>) -> Result<Option<Value>> {
+fn read_link(e: &View, tid: &Tid, l: &osis_base::Link, at: usize, budget: &mut usize, bad: &mut Vec<osis_blob::Error>) -> Result<Option<Value>> {
     use osis_base::{Classified, ErrorClass};
-    let too_large = Error::TooLarge { limit };
     let (x, decoded) = match e.read_large_max(tid, l, *budget, osis_base::format::MAX_VALUE_DEPTH.saturating_sub(at)) {
         Ok(x) => x,
         // past what the budget leaves of the bound: the bound is the read's
-        Err(osis_engine::Error::PastBound { .. }) => return Err(too_large),
+        Err(osis_engine::Error::PastBound { .. }) => return Err(Error::TooLarge),
         Err(osis_engine::Error::Data(err)) if err == osis_blob::Error::Missing || err.class() != ErrorClass::Local => {
             bad.push(err);
             return Ok(None);
@@ -79,7 +78,7 @@ fn read_link(e: &View, tid: &Tid, l: &osis_base::Link, at: usize, limit: usize, 
     };
     // the budget bounds both what the links' bytes and their decodes take (notes/decode-bounds.md)
     let n = osis_base::cbor::encoded_len(&x).max(decoded);
-    *budget = budget.checked_sub(n).ok_or(too_large)?;
+    *budget = budget.checked_sub(n).ok_or(Error::TooLarge)?;
     Ok(Some(x))
 }
 
@@ -87,11 +86,11 @@ fn read_link(e: &View, tid: &Tid, l: &osis_base::Link, at: usize, limit: usize, 
 /// unreadable link (`read_link`: also one whose value would read deeper than the levels left
 /// where it sits, spec/data-model.md §5) is gone, and with it the list or set element, map entry
 /// (struct field) or enum it is in or is; the rest stays.
-fn materialize_in(e: &View, tid: &Tid, v: Value, at: usize, limit: usize, budget: &mut usize, bad: &mut Vec<osis_blob::Error>) -> Result<Option<Value>> {
+fn materialize_in(e: &View, tid: &Tid, v: Value, at: usize, budget: &mut usize, bad: &mut Vec<osis_blob::Error>) -> Result<Option<Value>> {
     if let Value::Link(l) = v {
-        return read_link(e, tid, &l, at, limit, budget, bad);
+        return read_link(e, tid, &l, at, budget, bad);
     }
-    let mut m = |x: Value, by: usize| materialize_in(e, tid, x, at + by, limit, budget, bad);
+    let mut m = |x: Value, by: usize| materialize_in(e, tid, x, at + by, budget, bad);
     Ok(Some(match v {
         Value::List(l) => Value::List(l.into_iter().filter_map(|x| m(x, 1).transpose()).collect::<Result<_>>()?),
         Value::Set(s) => Value::Set(s.into_iter().filter_map(|x| m(x, 2).transpose()).collect::<Result<_>>()?),
@@ -118,9 +117,9 @@ fn materialize_in(e: &View, tid: &Tid, v: Value, at: usize, limit: usize, budget
 /// decode to.
 fn materialize(e: &View, tid: &Tid, v: Value, at: usize, limit: usize, bad: &mut Vec<osis_blob::Error>) -> Result<Option<Value>> {
     let mut budget = limit;
-    let v = materialize_in(e, tid, v, at, limit, &mut budget, bad)?;
+    let v = materialize_in(e, tid, v, at, &mut budget, bad)?;
     if v.as_ref().is_some_and(|v| osis_base::cbor::encoded_len(v) > limit) {
-        return Err(Error::TooLarge { limit });
+        return Err(Error::TooLarge);
     }
     Ok(v)
 }
@@ -148,7 +147,7 @@ pub(crate) fn mismatch(tid: Tid, ak: &Ak, e: &PathError) -> Note {
     Note::mismatch(tid, format!("{ak}: type error at {}: {}", e.path, e.kind))
 }
 
-/// A typed decode of stored data (notes/api.md Typed reads): a value that does not match the
+/// A typed decode of stored data (notes/api.md Reading): a value that does not match the
 /// reader's type reads as absent and reports a `mismatch` notification. Stored data is others'
 /// input; a caller cannot act on an error (the untyped read shows the value).
 pub(crate) fn lenient<T>(tid: Tid, ak: &Ak, r: std::result::Result<T, PathError>, report: impl FnOnce(Note)) -> Option<T> {
@@ -227,7 +226,7 @@ impl Reader<'_> {
 
     /// `Pending` where this node holds `tid` pending on a fork: it reads nothing of it (spec/validity.md §5.4).
     pub(crate) fn pending(&self, tid: Tid) -> Result<()> {
-        if self.v.fork_pending(&tid) { Err(Error::Pending { tid }) } else { Ok(()) }
+        if self.v.fork_pending(&tid) { Err(Error::Pending(tid)) } else { Ok(()) }
     }
 
     /// Whether `tid`'s `ak` reads as absent here: a thing hidden from the acting actor, or a
@@ -372,13 +371,22 @@ impl Reader<'_> {
         Ok(None)
     }
 
-    /// AKs present on the thing.
+    /// `Reads::aspects`.
     pub fn aspects(&mut self, tid: Tid) -> Result<Vec<Ak>> {
         self.pending(tid)?;
         if self.hidden(tid) {
             return Ok(Vec::new());
         }
-        Ok(self.v.aspects(&tid)?)
+        let mut all = self.v.aspects(&tid)?;
+        for ak in self.v.aspects_of(&tid).into_iter().filter(|a| a.signal()) {
+            let of = crate::Scope::Aspects(vec![(tid, ak)]);
+            let fired = !crate::commits::page(self, &of, crate::Start::Newest, 1, self.limit)?.items.is_empty();
+            if let (true, crate::Scope::Aspects(x)) = (fired, of) {
+                all.extend(x.into_iter().map(|x| x.1));
+            }
+        }
+        all.sort();
+        Ok(all)
     }
 
     /// `Reads::actors`.
@@ -392,8 +400,8 @@ impl Reader<'_> {
         shows_grants(&self.v, self.acting, thing)
     }
 
-    /// `Reads::role_on`: the acting actor's when there is one.
-    pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
+    /// `Reads::role`: the acting actor's when there is one.
+    pub fn role(&mut self, tid: Tid) -> Result<Option<Role>> {
         self.pending(tid)?;
         let role = match self.acting {
             Some(a) => self.v.acting_role(&a, &tid).filter(|_| !self.hidden(tid)),
@@ -426,10 +434,10 @@ impl Reads {
         At { db: self, tid: thing, key, path: Path::root() }
     }
 
-    /// The aspects that read as present on the thing, core ones included (`created.0`). A register
-    /// whose live write was purged reads absent, and is not listed.
-    pub fn aspects(&self, tid: Tid) -> Result<Vec<Ak>> {
-        self.thing_read(tid, "aspects", crate::port::method::ASPECTS, move |r| r.aspects(tid))
+    /// The aspects of `thing` there is something of: each that has a value, and each signal with a fire in its history
+    /// (`history`), those of osis itself included. None where the thing is not here or may not be read.
+    pub fn aspects(&self, thing: Tid) -> Result<Vec<Ak>> {
+        self.thing_read(thing, "aspects", crate::port::method::ASPECTS, move |r| r.aspects(thing))
     }
 
     /// A read of thing `tid` (`what`): through method row `method` on a thin client, else
@@ -452,11 +460,10 @@ impl Reads {
         Ok(project(s, ty, &from, field, tid, &ak, &v))
     }
 
-    /// This node's role on `tid` now (`None`: no access). A write or admin role reads as
-    /// read while this node cannot write the thing yet: how the thing keeps its history can arrive
-    /// after the role, and a write before then fails `Permission`.
-    pub fn role_on(&self, tid: Tid) -> Result<Option<Role>> {
-        self.thing_read(tid, "role_on", crate::port::method::ROLE_ON, move |r| r.role_on(tid))
+    /// What this handle may do with `thing` now; `None` where it has no role on it. Right after write or admin was given it may
+    /// read `Read` for a moment, until what writing takes has come too.
+    pub fn role(&self, thing: Tid) -> Result<Option<Role>> {
+        self.thing_read(thing, "role", crate::port::method::ROLE, move |r| r.role(thing))
     }
 
     pub(crate) fn has_record(&self, tid: Tid) -> bool {

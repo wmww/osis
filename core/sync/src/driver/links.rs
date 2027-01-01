@@ -71,8 +71,10 @@ impl Drop for Live {
 pub enum Listening {
     /// Direct sync's dialable listener (`peer://`), what the node publishes in its `dial.0` entries.
     Dialable,
-    /// The URLs the app listens at (`Osis::listen`).
+    /// The URLs the app listens at (`osis::Net::listen`).
     Urls,
+    /// The unix socket this user's programs find the node by (`osis::Login::Store`).
+    Programs,
 }
 
 /// A listener serving: `serve` hands its sessions to `fwd`, which reports them; aborting `fwd`

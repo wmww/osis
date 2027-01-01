@@ -15,7 +15,7 @@
 //!   node no longer knows the session, or the redial fails;
 //! - a watch: called when it drops, its reads `Network`, and again once back;
 //! - an `on_fire`: `Err(Network)` when it drops, and again once back;
-//! - a node that refuses the session (Auth answered Error): `Refused` from every call, for good.
+//! - a node that refuses the session (Auth answered Error): `Invalid` from `connect`, else `Closed` from every call, for good.
 //!
 //! State, in memory, all of it this process's: the calls and writes out (each
 //! a caller blocked on it, so bounded by the callers), what listens (each a `Watch`
@@ -40,8 +40,10 @@ use std::sync::{Arc, Mutex};
 /// Who a thin client is (`Osis::connect`): its node's answer.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Thin {
-    pub author: ActorId,
+    /// Who this session acts as.
     pub actor: ActorId,
+    /// The node's own.
+    pub node: ActorId,
     pub root: Tid,
 }
 
@@ -58,7 +60,7 @@ enum State {
     Authing,
     Up,
     /// Not connected, and why calls fail meanwhile: `Network` (a call dials again) or
-    /// `Refused` (for good).
+    /// `Closed` (for good).
     Down(Error),
 }
 
@@ -273,9 +275,8 @@ impl Cx<'_> {
     /// `r` is up as `w`: what waited goes, writes without an answer again (marked) and the live
     /// watches subscribe again.
     fn came_up(&mut self, r: &mut Remote, w: Thin) {
-        if r.who.is_some_and(|x| x.author != w.author) {
-            let e = Error::Refused(format!("{} answers as another thing now", r.addr));
-            return self.refused(r, e);
+        if r.who.is_some_and(|x| x.actor != w.actor) {
+            return self.refused(r, Error::Closed);
         }
         r.who = Some(w);
         r.state = State::Up;
@@ -301,8 +302,12 @@ impl Cx<'_> {
     /// connection closes.
     fn refused(&mut self, r: &mut Remote, e: Error) {
         let conn = r.conn.take();
-        r.state = State::Down(e.clone());
-        self.fail_all(r, &e, &e);
+        r.state = State::Down(Error::Closed);
+        // (`connect` alone is told why: nobody else has the handle yet)
+        for tx in r.ready.drain(..) {
+            let _ = tx.send(Err(e.clone()));
+        }
+        self.fail_all(r, &Error::Closed, &Error::Closed);
         if let Some(c) = conn {
             let o = self.node.disconnect(c);
             self.out.extend(o);
@@ -384,7 +389,11 @@ pub(crate) fn up(db: &Reads, conn: ConnId) {
 
 /// The protocol Error answering a request, as the API's.
 fn protocol(code: Code) -> Error {
-    if code == Code::MALFORMED { Error::Invalid("the node found the request malformed".into()) } else { Error::Refused(format!("the node refused the request (code {})", code.0)) }
+    match code {
+        Code::REFUSED => Error::Closed,
+        Code::RATE_LIMITED => Error::Network("the node takes no more programs for now".into()),
+        c => Error::Invalid(format!("the node does not take the request (code {})", c.0)),
+    }
 }
 
 /// A request's answer as its result.
@@ -407,7 +416,10 @@ pub(crate) fn reply(db: &Reads, conn: ConnId, id: RequestId, m: Msg) {
                     cx.send(r, Msg::Call { id: 0, max_reply: super::SMALL_REPLY, method: method::WHOAMI, args: Vec::new() }, Asked::Whoami);
                 }
                 Err(e) => {
-                    let e = Error::Refused(format!("{}: {e}", r.addr));
+                    let e = match e {
+                        Error::Closed => Error::Invalid(format!("the node at {} does not take this secret", r.addr)),
+                        e => e,
+                    };
                     cx.refused(r, e);
                 }
             },
@@ -456,8 +468,8 @@ pub(crate) fn reply(db: &Reads, conn: ConnId, id: RequestId, m: Msg) {
 }
 
 fn who(v: Value) -> Result<Thin> {
-    let (author, actor, root): (ActorId, ActorId, Tid) = Form::from_wire(v)?;
-    Ok(Thin { author, actor, root })
+    let (actor, node, root): (ActorId, ActorId, Tid) = Form::from_wire(v)?;
+    Ok(Thin { actor, node, root })
 }
 
 /// A connection ended (or its dial failed): one that was up is dialed again at once; one that
@@ -485,7 +497,7 @@ pub(crate) fn closed(db: &Reads, conn: ConnId) {
 
 /// Dials the node again after `REDIAL_MS`, for its watches (with a runtime).
 fn redial_later(db: &Reads) {
-    let weak = crate::WeakOsis(std::sync::Arc::downgrade(&db.inner));
+    let weak = crate::handle::WeakOsis(std::sync::Arc::downgrade(&db.inner));
     db.inner.after(
         std::time::Duration::from_millis(REDIAL_MS),
         Box::new(move || {
@@ -539,12 +551,17 @@ pub(crate) fn notify(db: &Reads, conn: ConnId, m: Msg) {
     });
 }
 
+/// The app closed the handle: nothing more goes to the node.
+pub(crate) fn close(db: &Reads) {
+    with(db, |cx, r| cx.refused(r, Error::Closed));
+}
+
 /// A watch of this process ended: its node's goes too.
 pub(crate) fn end_watch(inner: &Arc<Inner>, id: u64) {
     if inner.thin.get().is_none() {
         return;
     }
-    with(&Osis::internal(inner.clone(), None), |cx, r| {
+    with(&Osis::of(inner.clone(), None), |cx, r| {
         if let Some(sub_id) = r.listens.remove(&id).and_then(|l| l.sub) {
             cx.send(r, Msg::Unsub { id: 0, sub_id }, Asked::Unsub);
         }
@@ -555,7 +572,7 @@ impl Reads {
     /// Waits for what a request's answer sends: on a test network by delivering what it queued,
     /// else blocking.
     fn wait_for<T>(&self, rx: Receiver<Result<T>>) -> Result<T> {
-        if let crate::net::Net::Manual { net, .. } = &self.inner.net {
+        if let crate::net::Wire::Manual { net, .. } = &self.inner.net {
             net.deliver();
             return rx.try_recv().unwrap_or_else(|_| Err(Error::Network("no answer".into())));
         }
@@ -652,7 +669,7 @@ impl Reads {
         with(self, |cx, r| cx.dial(r));
         let none = || Error::Network("no answer".into());
         match &self.inner.net {
-            crate::net::Net::Manual { net, .. } => {
+            crate::net::Wire::Manual { net, .. } => {
                 net.deliver();
                 rx.try_recv().unwrap_or_else(|_| Err(none()))
             }
@@ -666,7 +683,7 @@ impl Reads {
 /// A row that waits at a node (`Reads::remote_wait`): resolves with its one outcome; dropped
 /// before that, it ends the wait at the node (an Unsub).
 pub(crate) struct RemoteWait<R> {
-    db: crate::WeakOsis,
+    db: crate::handle::WeakOsis,
     local: u64,
     rx: tokio::sync::oneshot::Receiver<Result<Value>>,
     done: bool,
@@ -678,7 +695,7 @@ impl<R: Form> std::future::Future for RemoteWait<R> {
     fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<R>> {
         // on a test network nothing moves unless delivered
         if let Some(db) = self.db.hold()
-            && let crate::net::Net::Manual { net, .. } = &db.inner.net
+            && let crate::net::Wire::Manual { net, .. } = &db.inner.net
         {
             net.deliver();
         }
@@ -724,7 +741,7 @@ impl Reads {
             r.waits.insert(local, Waiter { sub, tx });
             Ok(local)
         })?;
-        Ok(RemoteWait { db: crate::WeakOsis(std::sync::Arc::downgrade(&self.inner)), local, rx, done: false, _r: std::marker::PhantomData })
+        Ok(RemoteWait { db: crate::handle::WeakOsis(std::sync::Arc::downgrade(&self.inner)), local, rx, done: false, _r: std::marker::PhantomData })
     }
 }
 

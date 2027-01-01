@@ -7,10 +7,12 @@ pub mod check;
 pub mod driver;
 pub mod never_held;
 
+use osis::internals::Internals as _;
 use crate::common::TestReads as _;
 use osis::internals::core_types::NotificationKind as N;
 use osis::internals::{Clock, Fault, Faults, ManualClock, ManualNet};
-use osis::{ActorId, MemStore, Osis, Role, RoleOpts, Tid, Value};
+use osis::{ActorId, Osis, Role, RoleOpts, Tid, Value};
+use osis::internals::MemStore;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -246,7 +248,7 @@ impl World {
         let store = osis::internals::faulty_store(faults.clone());
         let skew = Arc::new(AtomicI64::new(0));
         let db = self.start(self.nodes.len(), s, &store, &skew, true);
-        let (party, root) = (db.node_actor(), db.node_root());
+        let (party, root) = (db.actor(), db.node_root());
         self.nodes.push(Node { db: Some(db), store, faults, skew, seed: s, fab: self.joined - 1, party, root, online: true });
         let i = self.nodes.len() - 1;
         self.may_strand(i);
@@ -319,12 +321,12 @@ impl World {
         let mut c = crate::common::cfg(seed, store.clone(), &self.clock);
         // a trace's lines headed by the node's index, which a restart keeps (its seed does not)
         #[cfg(debug_assertions)]
-        let traced = c.app.internals.trace.take().map(|(only, _)| {
+        let traced = c.knobs.trace.take().map(|(only, _)| {
             let sink: osis::internals::TraceSink = Arc::new(move |l: &str| eprintln!("n{i} {l}"));
-            c.app.internals.trace = Some((only, sink));
+            c.knobs.trace = Some((only, sink));
         });
-        c.app.internals.clock = Some(Arc::new(Skewed { base: self.clock.clone(), skew: skew.clone() }));
-        c.app.internals.net = Some(self.net.clone());
+        c.knobs.clock = Some(Arc::new(Skewed { base: self.clock.clone(), skew: skew.clone() }));
+        c.knobs.net = Some(self.net.clone());
         let db = if create { osis::internals::create(c) } else { osis::internals::open(c) }.unwrap();
         #[cfg(debug_assertions)]
         if traced.is_some() {
@@ -332,7 +334,7 @@ impl World {
         }
         self.joined += 1;
         // a global address: only those go in a dial entry (spec/sync-transport.md §3)
-        db.listen(&[format!("peer://203.0.113.{}:4040", self.joined).parse().unwrap()]).unwrap();
+        db.listen(&[&format!("peer://203.0.113.{}:4040", self.joined)]).unwrap();
         db
     }
 
@@ -503,7 +505,7 @@ impl World {
     fn side_of(&self, j: usize, t: Tid, a: usize, b: usize) -> Option<usize> {
         let (pa, pb) = (self.party(a), self.party(b));
         let (forks, _) = self.db(j).forks().ok()?;
-        let of = |x: ActorId, y: ActorId| forks.iter().flatten().any(|f| f.thing == Some(t) && f.author == x && f.took == osis::Took::Role(y) && f.stands);
+        let of = |x: ActorId, y: ActorId| forks.iter().flatten().any(|f| f.thing == Some(t) && f.author == x && f.from == Some(y) && f.stands);
         [(a, of(pa, pb)), (b, of(pb, pa))].into_iter().find(|x| x.1).map(|x| x.0)
     }
 
@@ -512,8 +514,8 @@ impl World {
         let (a, b) = self.log.forks[&t];
         let (forks, _) = self.db(j).forks().unwrap();
         let other = self.party(if side == a { b } else { a });
-        let f = forks.into_iter().flatten().find(|f| f.thing == Some(t) && f.author == self.party(side) && f.took == osis::Took::Role(other)).expect("a revoke of the fork");
-        self.db(j).choose_side(f.commit, f.took).unwrap();
+        let f = forks.into_iter().flatten().find(|f| f.thing == Some(t) && f.author == self.party(side) && f.from == Some(other)).expect("a revoke of the fork");
+        self.db(j).choose_side(&f).unwrap();
         assert_eq!(self.side_of(j, t, a, b), Some(side));
         self.log.sides.get_mut(&t).unwrap().insert(j, side);
         // who reaches nobody on the side it takes has no key of it, and is told so
@@ -567,11 +569,11 @@ impl World {
             self.expect(i, |k| k.kind == N::Unclosed);
             // the node ends with the device down, so nothing of it is written after the crash
             self.nodes[i].faults.at(0, Fault::Crash);
-            assert!(matches!(db.close().unwrap(), osis::Close::Closed), "node {i} still open elsewhere");
+            db.close();
             self.nodes[i].faults.revive();
             osis::internals::power_cut(&self.nodes[i].store);
         } else {
-            assert!(matches!(db.close().unwrap(), osis::Close::Closed), "node {i} still open elsewhere");
+            db.close();
         }
         let (seed, store, skew) = (self.nodes[i].seed, self.nodes[i].store.clone(), self.nodes[i].skew.clone());
         let db = self.start(i, seed ^ self.joined as u64, &store, &skew, false);
@@ -872,14 +874,14 @@ impl World {
     pub fn read(&self, i: usize, t: Tid, k: usize) -> Option<i64> {
         match self.db(i).at(t, key(k)).get() {
             Ok(Some(Value::Int(v))) => Some(v),
-            Ok(None) | Err(osis::Error::UnknownThing { .. } | osis::Error::Permission { .. } | osis::Error::Pending { .. }) => None,
+            Ok(None) | Err(osis::Error::UnknownThing(_) | osis::Error::Permission { .. } | osis::Error::Pending(_)) => None,
             other => panic!("node {i} reads {other:?} at {t} {}", ASPECTS[k]),
         }
     }
 
     /// Whether node `i` holds `t` pending on a fork (spec/validity.md §5.4).
     pub fn pending(&self, i: usize, t: Tid) -> bool {
-        matches!(self.db(i).role_on(t), Err(osis::Error::Pending { .. }))
+        matches!(self.db(i).role(t), Err(osis::Error::Pending(_)))
     }
 
     /// Node `i` writes a fresh value at aspect `k` of `t`; the value it replaces, if it read one,
@@ -965,7 +967,7 @@ fn a_copied_node_holds_its_store() {
     let open = |w: &World| osis::internals::open(crate::common::cfg(9, w.nodes[0].store.clone(), &w.clock)).map(drop);
     assert_eq!(open(&w).unwrap_err(), osis::Error::InUse);
     let db = w.nodes[0].db.take().unwrap();
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     open(&w).unwrap();
 }
 

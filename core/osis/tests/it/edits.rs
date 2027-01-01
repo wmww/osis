@@ -1,4 +1,4 @@
-//! Replacing a signal's fire through the API (notes/api.md Signals; spec/history.md §7 Signals):
+//! Replacing a signal's fire through the API (notes/api.md Commits; spec/history.md §7 Signals):
 //! `replace` writes an edit, its signal's history and `on_fire` show the fire under its own id with
 //! its newest text, `Scope::Commit` has it as written and each edit, `Purge::Commit` deletes every version, and the
 //! writer refuses a replacement nobody would honor.
@@ -68,7 +68,7 @@ fn heard(db: &Osis, t: Tid, rx: &Receiver<osis::Commit>) -> Vec<(CommitId, Body<
     rx.try_iter().map(|c| (c.id, part(&c, t, &log()).body)).collect()
 }
 
-// spec/history.md §7 Signals, notes/api.md Signals: an edited fire lists in its place under its own
+// spec/history.md §7 Signals, notes/api.md Commits: an edited fire lists in its place under its own
 // id, reading its newest text, and the replacement is never listed of its own; the history of the commit is the fire and its
 // replacements, each as written, in pages like any
 #[test]
@@ -105,10 +105,10 @@ fn a_listener_hears_an_edit_once_under_the_fire() {
     assert_eq!(heard(&db, t, &rx), vec![(o, held("two"))]);
     commit_with(&db, |w| w.at(t, key()).purge(osis::Purge::Commit(o)));
     let got = heard(&db, t, &rx);
-    assert!(matches!(got.as_slice(), [(id, Body::Purged(Some(by)))] if *id == o && *by == db.author()), "{got:?}");
+    assert!(matches!(got.as_slice(), [(id, Body::Purged(Some(by)))] if *id == o && *by == db.actor()), "{got:?}");
 }
 
-// notes/api.md Signals (one way to delete): `Purge::Commit` of a fire purges every version of it
+// notes/api.md Commits (one way to delete): `Purge::Commit` of a fire purges every version of it
 // held here, so no edit shows after a delete; purging the fire in the same write as a replacement
 // drops the earlier text and keeps the new
 #[test]

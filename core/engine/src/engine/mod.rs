@@ -923,6 +923,12 @@ impl Engine {
         self.shut = true;
     }
 
+    /// Closes the node and lets go of its store, which can be opened again at once.
+    pub fn release(&mut self) {
+        self.shut = true;
+        self.store.release();
+    }
+
     /// What closed it, where its owner did (`close`).
     pub fn fault(&self) -> Option<&str> {
         self.fault.as_deref()

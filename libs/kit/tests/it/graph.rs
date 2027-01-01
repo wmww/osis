@@ -410,7 +410,7 @@ fn a_renders_db_is_the_read_only_handle() {
     let d = data();
     let w = WindowState::default();
     let cx = osis_kit::testing::cx(&d, &w, false);
-    assert_eq!(read_only(&cx).author(), d.db.author());
+    assert_eq!(read_only(&cx).actor(), d.db.actor());
 }
 
 /// Views made for what a parent passes and for failing: a `Registry` beside kit's.

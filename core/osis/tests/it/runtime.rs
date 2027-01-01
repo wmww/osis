@@ -1,14 +1,13 @@
-//! A handle on a real runtime (notes/api.md Handle and lifecycle; `Runtime::Own`, `Runtime::Tokio`):
+//! A handle on a real runtime (notes/api.md, A node):
 //! close and reopen, stores in use or unwritable, a text session's idle commit,
 //! and the client socket's directory rules. Real timers run here; no assert is on wall time.
 
 use crate::common::*;
-use osis::{Error, Osis, Runtime, Store};
+use osis::{Error, Osis};
 
-fn at(dir: &std::path::Path, rt: Runtime) -> osis::internals::Opening {
-    let mut c = osis::internals::Opening::at(Store::Dir(dir.to_path_buf()));
-    c.runtime = rt;
-    c
+/// The store at `dir`, with no network.
+fn at(dir: &std::path::Path) -> osis::internals::Opening {
+    osis::internals::Opening::dir(dir)
 }
 
 // A store directory that cannot be opened fails `Storage` naming the path and the cause: the
@@ -18,7 +17,7 @@ fn a_store_it_cannot_write_names_the_path() {
     let d = Dir::new("unwritable");
     // the store file's name taken by a directory: its open fails as a full disk's would
     std::fs::create_dir_all(d.0.join("db.redb")).unwrap();
-    let e = osis::internals::create(at(&d.0, Runtime::None)).map(drop).unwrap_err();
+    let e = osis::internals::create(at(&d.0)).map(drop).unwrap_err();
     assert!(matches!(&e, Error::Storage(m) if m.contains(d.0.to_str().unwrap())), "{e:?}");
 }
 
@@ -31,9 +30,9 @@ fn a_store_is_made_in_a_folder_one_may_only_write_in() {
     std::fs::create_dir_all(&d.0).unwrap();
     let mode = |m| std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(m)).unwrap();
     mode(0o300);
-    let made = osis::internals::create(at(&d.0.join("a"), Runtime::None)).map(|db| db.close());
+    let made = osis::internals::create(at(&d.0.join("a"))).map(|db| db.close());
     mode(0o700);
-    assert_eq!(made.unwrap(), Ok(osis::Close::Closed));
+    made.unwrap();
 }
 
 // notes/api.md Errors: a store that lost a file, or holds one of another time, is told by its files, and neither
@@ -43,13 +42,13 @@ fn a_store_is_made_in_a_folder_one_may_only_write_in() {
 fn a_store_missing_a_file_is_told_and_never_replaced() {
     let d = Dir::new("missing-file");
     let (db_file, root) = (d.0.join("db.redb"), d.0.join("root"));
-    let open = || osis::internals::open(at(&d.0, Runtime::None));
-    let create = || osis::internals::create(at(&d.0, Runtime::None));
+    let open = || osis::internals::open(at(&d.0));
+    let create = || osis::internals::create(at(&d.0));
     assert_eq!(open().map(drop), Err(Error::NoStore));
     assert!(!d.0.exists() || d.0.read_dir().unwrap().next().is_none(), "opening makes nothing");
     let db = create().unwrap();
     let me = db.node_root();
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let (rows, key) = (std::fs::read(&db_file).unwrap(), std::fs::read(&root).unwrap());
     // what is wrong names the file it is wrong with
     let told = |r: osis::Result<Osis>, says: &str| match r.map(drop) {
@@ -92,16 +91,16 @@ fn a_store_missing_a_file_is_told_and_never_replaced() {
 fn a_store_open_elsewhere_is_in_use() {
     // the other process: this test run again, holding the store until its stdin closes
     if let Some(dir) = std::env::var_os("OSIS_HOLD_STORE") {
-        let _held = osis::internals::open(at(std::path::Path::new(&dir), Runtime::None)).unwrap();
+        let _held = osis::internals::open(at(std::path::Path::new(&dir))).unwrap();
         println!("held");
         let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new());
         return;
     }
     let d = Dir::new("in-use");
-    let open = || osis::internals::open(at(&d.0, Runtime::None));
-    let db = osis::internals::create(at(&d.0, Runtime::None)).unwrap();
+    let open = || osis::internals::open(at(&d.0));
+    let db = osis::internals::create(at(&d.0)).unwrap();
     assert_eq!(open().map(drop).unwrap_err(), Error::InUse, "a node of this process");
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let mut other = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "runtime::a_store_open_elsewhere_is_in_use", "--nocapture", "--test-threads", "1"])
         .env("OSIS_HOLD_STORE", &d.0)
@@ -115,51 +114,45 @@ fn a_store_open_elsewhere_is_in_use() {
     drop(other.stdin.take());
     out.for_each(drop);
     assert!(other.wait().unwrap().success());
-    assert_eq!(open().unwrap().close().unwrap(), osis::Close::Closed, "free once the other process ends");
+    open().unwrap().close();
 }
 
-// notes/api.md Handle and lifecycle: `close` returns `Closed` only once the node's sync driver is
-// gone, on the app's runtime (so the app may shut it down next) and on osis's own (shut down after
-// the driver, never from it: a task that shuts its runtime down goes on polling it, and a timer
-// it registers panics). The driver waits after a step (`Knobs::driver_step`, after a socket
-// client's arrival) until `close` has let the node go (a value the node keeps for its life
-// dropped), then goes on; once `close` returns the driver has dropped the hook it keeps until it
-// ends.
+// notes/api.md, A node: `close` returns only once the node's sync driver is gone, and osis's runtime is shut down after
+// it, never from it: a task that shuts its runtime down goes on polling it, and a timer
+// it registers panics. The driver waits after a step (`Knobs::driver_step`, after a client's arrival) until `close` has ended its
+// wire (a call to it fails), then goes on; once `close` returns the driver has dropped the hook it keeps until it ends.
 #[test]
 fn close_returns_once_the_driver_is_gone() {
     use std::sync::{atomic::AtomicBool, atomic::Ordering, mpsc, Arc, Mutex};
-    struct Dropped(mpsc::Sender<()>);
-    impl Drop for Dropped {
-        fn drop(&mut self) {
-            let _ = self.0.send(());
+    let dir = Dir::new("close-driver");
+    let (stepped_tx, stepped_rx) = mpsc::channel();
+    let (gone_tx, gone_rx) = mpsc::channel();
+    let (armed, gone_rx) = (AtomicBool::new(true), Mutex::new(gone_rx));
+    let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        if armed.swap(false, Ordering::AcqRel) {
+            stepped_tx.send(()).unwrap();
+            gone_rx.lock().unwrap().recv().unwrap();
         }
+    });
+    let mut o = at(&dir.0);
+    o.net = Some(osis::internals::dialing(Vec::new()));
+    o.knobs.no_listen = true;
+    o.knobs.driver_step = Some(hook.clone());
+    let db = osis::internals::create(o).unwrap();
+    // a client's arrival is a step of the driver's; the client's own outcome does not matter
+    let path = dir.0.clone();
+    let client = std::thread::spawn(move || drop(block_on(Osis::connect(&osis::Login::Store(path)))));
+    stepped_rx.recv().unwrap();
+    let other = db.clone();
+    let closing = std::thread::spawn(move || db.close());
+    while other.role(other.node_root()) != Err(Error::Closed) {
+        std::thread::yield_now();
     }
-    let app = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-    for (name, rt) in [("app", Runtime::Tokio(app.handle().clone())), ("own", Runtime::Own)] {
-        let dir = Dir::new("close-driver");
-        let (stepped_tx, stepped_rx) = mpsc::channel();
-        let (gone_tx, gone_rx) = mpsc::channel();
-        let (armed, gone_rx) = (AtomicBool::new(true), Mutex::new(gone_rx));
-        let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-            if armed.swap(false, Ordering::AcqRel) {
-                stepped_tx.send(()).unwrap();
-                gone_rx.lock().unwrap().recv().unwrap();
-            }
-        });
-        let mut o = at(&dir.0, rt);
-        o.app.internals.no_listen = true;
-        o.app.internals.driver_step = Some(hook.clone());
-        o.app.internals.kept = Some(Arc::new(Mutex::new(Dropped(gone_tx))));
-        let db = osis::internals::create(o).unwrap();
-        db.listen(&[osis::socket_url(&dir.0).unwrap()]).unwrap();
-        // a client's arrival is a step of the driver's; the client's own outcome does not matter
-        let path = dir.0.clone();
-        let client = std::thread::spawn(move || drop(block_on(Osis::connect(&osis::NodeLogin::Socket(osis::socket_url(&path).unwrap()), osis::AppConfig::default()))));
-        stepped_rx.recv().unwrap();
-        assert_eq!((db.close().unwrap(), Arc::strong_count(&hook)), (osis::Close::Closed, 1), "{name}: closed, the driver's hook dropped");
-        client.join().unwrap();
-    }
-    drop(app);
+    assert!(!closing.is_finished(), "the driver runs yet");
+    gone_tx.send(()).unwrap();
+    closing.join().unwrap();
+    assert_eq!(Arc::strong_count(&hook), 1, "the driver's hook dropped");
+    client.join().unwrap();
 }
 
 // spec/sync-transport.md §6 (a path socket), notes/client-port.md §5: the socket directory is
@@ -200,24 +193,25 @@ fn socket_dir_rules() {
     assert!(matches!(socket_path_under(Some(&deep), &store), Err(Error::Storage(_))));
 }
 
-// spec/sync-transport.md §3 (`peer://`), §6 (main session): a node with direct sync starts its dialable listener on the fixed port or, held by another node of this host, on
-// any; listening at its client socket and a URL beside it (as `osis serve` does) works on both
-// nodes.
+// spec/sync-transport.md §3 (`peer://`), §6 (main session): a node with direct sync starts its dialable listener on the fixed
+// port or, held by another node of this host, on any; listening at a URL of its own, and for this user's programs, works on
+// both, and each is found by its store.
 #[test]
 fn two_nodes_of_one_host_listen() {
     let dirs = [Dir::new("listen-a"), Dir::new("listen-b")];
-    let dbs: Vec<Osis> = dirs
-        .iter()
-        .map(|d| {
-            let mut o = at(&d.0, Runtime::Own);
-            o.cfg.lan = osis::Lan::Off;
-            osis::internals::create(o).unwrap()
-        })
-        .collect();
+    let net = osis::Net { listen: vec!["quic://127.0.0.1:0".into()], dial: vec![], lan: false };
+    let dbs: Vec<Osis> = dirs.iter().map(|d| Osis::create(&d.0, Some(net.clone())).unwrap()).collect();
     for (db, d) in dbs.iter().zip(&dirs) {
-        db.listen(&[osis::socket_url(&d.0).unwrap(), "quic://127.0.0.1:0".parse().unwrap()]).unwrap();
+        assert_eq!(db.addresses().unwrap().len(), 1);
+        assert_eq!(Osis::open(&d.0, None).map(drop), Err(Error::InUse));
+        let here = block_on(Osis::connect(&osis::Login::Store(d.0.clone()))).unwrap();
+        assert_eq!((here.actor(), here.node_root(), here.addresses()), (db.actor(), db.node_root(), db.addresses()));
+        let before = here.addresses().unwrap();
+        here.rotate_peer_address().unwrap();
+        assert_ne!(here.addresses().unwrap(), before, "a new key, asked for from elsewhere");
     }
-    for db in dbs {
-        assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    dbs.into_iter().for_each(Osis::close);
+    for d in &dirs {
+        Osis::open(&d.0, None).unwrap().close();
     }
 }

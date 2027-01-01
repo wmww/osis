@@ -7,7 +7,8 @@
 
 use crate::common::*;
 use osis::internals::{Internals as _, MemStoreMeasures as _, costs};
-use osis::{MemStore, Osis, Tid};
+use osis::{Osis, Tid};
+use osis::internals::MemStore;
 use std::collections::BTreeMap;
 
 type Census = BTreeMap<String, (usize, usize)>;

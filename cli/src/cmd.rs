@@ -8,7 +8,7 @@ use crate::{Ctx, Io, exit, open, opt_ts, parse_ak, usage};
 use anyhow::{Context as _, anyhow};
 use osis::internals::Internals as _;
 use osis::{
-    Store, AnyKey, Aspect, CommitId, Error, Grant, LinkOpts, Osis, Reads, Role, RoleOpts, Scope, Start, SyncState, Tid, Value,
+    AnyKey, Aspect, CommitId, Error, Grant, LinkOpts, Osis, Reads, Role, RoleOpts, Scope, Start, SyncState, Tid, Value,
 };
 use osis::core::{CLIENTS, Client};
 use std::future::Future;
@@ -147,10 +147,10 @@ fn synced(ctx: &Ctx<'_>, things: &[Tid]) -> anyhow::Result<bool> {
         let states: Vec<Option<SyncState>> = things.iter().map(|t| match r.status(*t) {
             Ok(s) => Ok(Some(s.state)),
             // it may still come
-            Err(Error::UnknownThing { .. }) => Ok(None),
+            Err(Error::UnknownThing(_)) => Ok(None),
             Err(e) => Err(e),
         }).collect::<osis::Result<_>>()?;
-        if states.contains(&Some(SyncState::Stranded)) {
+        if states.iter().any(|s| matches!(s, Some(SyncState::Stranded(_)))) {
             let _ = stranded.send(());
             return Ok(true);
         }
@@ -177,8 +177,22 @@ pub fn delivered(ctx: &Ctx<'_>, things: &[Tid]) -> anyhow::Result<()> {
     Err(Error::Network(why.into()).into())
 }
 
-fn links_j(ls: &[osis::LinkInfo]) -> J {
-    J::Arr(ls.iter().map(|l| J::obj([("id", J::id(l.actor)), ("target", J::tid(l.target)), ("role", J::str(l.role.name().to_string())), ("until", until_j(l.until)), ("single_use", J::Bool(l.single_use))])).collect())
+/// The role link `l` gives now.
+fn link_role(db: &Osis, l: &osis::Link) -> &'static str {
+    let grants = db.at(l.target(), osis::core::GRANTS).get().ok().flatten().unwrap_or_default();
+    l.actor().and_then(|a| grants.get(&a).map(|g| g.role.name())).unwrap_or("none")
+}
+
+/// How link `l` is named: the actor it is.
+fn link_id(l: &osis::Link) -> String {
+    l.actor().map(|a| a.to_string()).unwrap_or_default()
+}
+
+fn links_j(db: &Osis, ls: &[osis::Link]) -> J {
+    J::Arr(ls.iter().map(|l| {
+        let o = l.opts();
+        J::obj([("id", J::str(link_id(l))), ("target", J::tid(l.target())), ("role", J::str(link_role(db, l))), ("until", until_j(o.until)), ("single_use", J::Bool(o.single_use))])
+    }).collect())
 }
 
 /// A value as text or JSON at a key's type (`--raw`: numbered).
@@ -235,7 +249,7 @@ fn network(c: &Cmd) -> crate::Network {
 }
 
 /// Runs one parsed command.
-pub fn dispatch(cli: Cli, store: Option<Store>, io: &mut Io<'_>) -> anyhow::Result<()> {
+pub fn dispatch(cli: Cli, store: Option<osis::internals::Place>, io: &mut Io<'_>) -> anyhow::Result<()> {
     let g = cli.g.clone();
     let out = &mut *io.stdout;
     let sel = crate::store_sel(&g, store)?;
@@ -257,9 +271,9 @@ pub fn dispatch(cli: Cli, store: Option<Store>, io: &mut Io<'_>) -> anyhow::Resu
         Cmd::Init => crate::create(&sel, &g)?,
         Cmd::Pair(PairCmd::Join { offer }) => {
             // print the request, then dial the offering node until it grants this node
-            let cfg = crate::config(&g, crate::Network::Node)?;
             let offer: osis_account::PairOffer = offer.parse()?;
-            let join = osis_account::pair(sel.clone(), &offer, cfg).map_err(crate::not_made)?;
+            let new = osis::internals::create(crate::opening(&sel, &g, crate::Network::Node, &[])?).map_err(crate::not_made)?;
+            let join = osis_account::pair(new, &offer)?;
             writeln!(out, "{}", join.request())?;
             out.flush()?;
             within(crate::wait_bound(&g)?, join.finish())
@@ -269,7 +283,10 @@ pub fn dispatch(cli: Cli, store: Option<Store>, io: &mut Io<'_>) -> anyhow::Resu
                 })?
                 .0
         }
-        c => open(&sel, &g, network(c), !matches!(c, Cmd::Inspect(_) | Cmd::Serve { .. }))?,
+        c => {
+            let listen = if let Cmd::Serve { listen } = c { listen.as_slice() } else { &[] };
+            open(&sel, &g, network(c), listen, !matches!(c, Cmd::Inspect(_) | Cmd::Serve { .. }))?
+        }
     };
     // -v on a command that syncs: notifications to stderr while it runs, best effort (not for
     // those that already print them on stdout)
@@ -280,7 +297,7 @@ pub fn dispatch(cli: Cli, store: Option<Store>, io: &mut Io<'_>) -> anyhow::Resu
 
 /// Runs `f` on the open store `db`, then closes it. `verbose`: `-v` copies the node's notifications
 /// to stderr meanwhile.
-pub fn session(g: Global, sel: Store, db: Osis, verbose: bool, io: &mut Io<'_>, f: impl FnOnce(&mut Ctx<'_>) -> anyhow::Result<()>) -> anyhow::Result<()> {
+pub fn session(g: Global, sel: osis::internals::Place, db: Osis, verbose: bool, io: &mut Io<'_>, f: impl FnOnce(&mut Ctx<'_>) -> anyhow::Result<()>) -> anyhow::Result<()> {
     let Io { stdin, stdout, stderr, tty } = io;
     let verbose = (g.verbose && verbose).then(|| Verbose::start(&db, g.json)).transpose()?;
     std::thread::scope(|s| {
@@ -299,9 +316,8 @@ pub fn session(g: Global, sel: Store, db: Osis, verbose: bool, io: &mut Io<'_>, 
         drop(verbose);
         let db = ctx.db.clone();
         drop(ctx);
-        // other handles left open change nothing: every commit is durable and this process ends
-        let closed = db.close();
-        r.and(closed.map(drop).map_err(Into::into))
+        db.close();
+        r
     })
 }
 
@@ -390,19 +406,17 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let mut failed = None;
             let mut ended = std::collections::BTreeSet::new();
             for l in open.iter().filter(|_| end_links) {
-                match db.set_role(l.target, l.actor, None, RoleOpts::default()) {
-                    Ok(()) => drop(ended.insert(l.actor)),
+                let Some(actor) = l.actor() else { continue };
+                match db.set_role(l.target(), actor, None, RoleOpts::default()) {
+                    Ok(()) => drop(ended.insert(actor.to_string())),
                     Err(e) => drop(failed.get_or_insert(e)),
                 }
             }
-            let say = |l: &osis::LinkInfo| {
-                if ended.contains(&l.actor) {
-                    format!("ended link {} to {}", l.actor, l.target.to_uri())
-                } else {
-                    format!("link {} to {} still works for whoever holds that node: osis link end {}", l.actor, l.target.to_uri(), l.actor)
-                }
+            let say = |l: &osis::Link| {
+                let (id, to) = (link_id(l), l.target().to_uri());
+                if ended.contains(&id) { format!("ended link {id} to {to}") } else { format!("link {id} to {to} still works for whoever holds that node: osis link end {id}") }
             };
-            ctx.emit(&open.iter().map(say).collect::<Vec<_>>(), J::obj([("links", links_j(&open)), ("ended", J::strs(&ended))]))?;
+            ctx.emit(&open.iter().map(say).collect::<Vec<_>>(), J::obj([("links", links_j(&db, &open)), ("ended", J::strs(&ended))]))?;
             match failed {
                 Some(e) => Err(e.into()),
                 None if !was => Err(exit(3, format!("{n} is no node of this account"))),
@@ -410,7 +424,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             }
         }
         Cmd::Clients(c) => clients(ctx, &c),
-        Cmd::Serve { listen } => serve(ctx, &listen),
+        Cmd::Serve { .. } => serve(ctx),
         Cmd::Schema(_) => unreachable!("handled before opening"),
         Cmd::Create(a) => one_write(ctx, ScriptCmd::Create(a)),
         Cmd::Set(a) => one_write(ctx, ScriptCmd::Set(a)),
@@ -536,7 +550,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             // what is read here with no role there
             let mut out = Vec::new();
             for t in held(&db, db.node_root())? {
-                if db.role_on(t)?.is_none() && !db.aspects(t)?.is_empty() {
+                if db.role(t)?.is_none() && !db.aspects(t)?.is_empty() {
                     out.push(t.to_uri());
                 }
             }
@@ -552,16 +566,20 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let mut ls = db.links()?;
             if let Some(t) = t {
                 let t = ctx.tid(&t)?;
-                ls.retain(|l| l.target == t);
+                ls.retain(|l| l.target() == t);
             }
             let raw = ctx.g.raw;
-            let lines: Vec<String> = ls.iter().map(|l| format!("{} {} {} {} {}", l.actor, l.role.name(), until_text(raw, l.until), if l.single_use { "single-use" } else { "-" }, l.target.to_uri())).collect();
-            ctx.emit(&lines, links_j(&ls))
+            let line = |l: &osis::Link| {
+                let o = l.opts();
+                format!("{} {} {} {} {}", link_id(l), link_role(&db, l), until_text(raw, o.until), if o.single_use { "single-use" } else { "-" }, l.target().to_uri())
+            };
+            let lines: Vec<String> = ls.iter().map(line).collect();
+            ctx.emit(&lines, links_j(&db, &ls))
         }
         Cmd::Link(LinkCmd::End { id }) => {
             let id = ctx.actor(&id)?;
-            let Some(l) = db.links()?.into_iter().find(|l| l.actor == id) else { return Err(exit(3, format!("no link {id} is listed here"))) };
-            Ok(db.set_role(l.target, id, None, RoleOpts::default())?)
+            let Some(l) = db.links()?.into_iter().find(|l| l.actor() == Some(id)) else { return Err(exit(3, format!("no link {id} is listed here"))) };
+            Ok(db.set_role(l.target(), id, None, RoleOpts::default())?)
         }
         Cmd::Contact(ContactCmd::Link { until }) => {
             let a = ctx.account()?.realm();
@@ -598,10 +616,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             for (n, f) in forks.iter().enumerate() {
                 let mut of = Vec::new();
                 for t in f {
-                    let actor = match t.took {
-                        osis::Took::Role(a) => a.to_string(),
-                        osis::Took::Keys => "keys".into(),
-                    };
+                    let actor = t.from.map_or("keys".into(), |a| a.to_string());
                     lines.push(format!("{} {} {} {} {actor}{}", n + 1, t.commit, t.thing.map_or("-".into(), |t| t.to_uri()), t.author, if t.stands { " stands" } else { "" }));
                     let roles = t.roles.iter().map(|(a, r)| J::obj([("actor", J::id(a)), ("role", J::str(r.name()))])).collect();
                     of.push(J::obj([("commit", J::str(t.commit.to_string())), ("thing", J::opt(t.thing.map(J::tid))), ("author", J::id(t.author)), ("took", J::str(actor)), ("stands", J::Bool(t.stands)), ("roles", J::Arr(roles))]));
@@ -614,8 +629,10 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             ctx.emit(&lines, J::obj([("forks", J::Arr(js)), ("left_out", J::int(left as i64))]))
         }
         Cmd::Forks(ForkCmd::Choose { commit, took }) => {
-            let took = if took == "keys" { osis::Took::Keys } else { osis::Took::Role(ctx.actor(&took)?) };
-            Ok(db.choose_side(parse_id(&commit)?, took)?)
+            let from = if took == "keys" { None } else { Some(ctx.actor(&took)?) };
+            let id = parse_id(&commit)?;
+            let t = db.forks()?.0.into_iter().flatten().find(|t| t.commit == id && t.from == from).ok_or_else(|| exit(7, "no fork here has that party"))?;
+            Ok(db.choose_side(&t)?)
         }
         Cmd::Status { t, watch } => {
             let t = t.map(|t| ctx.tid(&t)).transpose()?;
@@ -650,7 +667,7 @@ pub fn redeem(ctx: &mut Ctx<'_>, link: &str, held_from: Option<&str>) -> anyhow:
     let l: osis::Link = ctx.arg_text(link)?.parse()?;
     let held_from = held_from.map_or_else(|| ctx.home(), |h| ctx.tid(h))?;
     let t = confirm(ctx, ctx.db.redeem(&l, held_from))?;
-    if held_from != ctx.db.node_root() && ctx.db.role_on(t)? == Some(Role::Sync) {
+    if held_from != ctx.db.node_root() && ctx.db.role(t)? == Some(Role::Sync) {
         eprintln!("note: kept in a blind store as this account: who knows this node by its address alone will not find it here. On a server, grant its node instead and redeem with --in root");
     }
     ctx.one("tid", t.to_uri())?;
@@ -660,8 +677,8 @@ pub fn redeem(ctx: &mut Ctx<'_>, link: &str, held_from: Option<&str>) -> anyhow:
 fn whoami(ctx: &mut Ctx<'_>) -> anyhow::Result<()> {
     let db = ctx.db.clone();
     let store = match &ctx.sel {
-        Store::Dir(d) => d.display().to_string(),
-        Store::Memory(_) => "(memory)".into(),
+        osis::internals::Place::Dir(d) => d.display().to_string(),
+        osis::internals::Place::Memory(_) => "(memory)".into(),
     };
     let sw = format!("osis {}", env!("CARGO_PKG_VERSION"));
     let (me, home) = (ctx.me()?, ctx.home().ok());
@@ -680,7 +697,7 @@ fn get(ctx: &mut Ctx<'_>, t: &str, ak: &str, path: Option<&str>, stream: bool, l
         let s = db.at(t, key.clone()).path::<Value>(p).stream()?;
         let Some(mut s) = s else { return Err(absent(t, ak)) };
         if len {
-            let n = s.len();
+            let n = std::io::Seek::seek(&mut s, std::io::SeekFrom::End(0))?;
             return ctx.emit(&[n.to_string()], J::obj([("len", J::int(n))]));
         }
         std::io::copy(&mut s, &mut *ctx.out)?;
@@ -805,11 +822,16 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
     let t = ctx.tid(t)?;
     let aks = db.aspects(t)?;
     if aks.is_empty() {
-        return Err(Error::UnknownThing { tid: t }.into());
+        return Err(Error::UnknownThing(t).into());
     }
     let mut lines = vec![format!("tid\t{}", t.to_uri())];
     let mut fields = Vec::new();
     for ak in &aks {
+        if ak.signal() {
+            lines.push(format!("{ak}\t(fired: osis history {} {ak})", t.to_uri()));
+            fields.push((ak.to_string(), J::Null));
+            continue;
+        }
         let key = ctx.aspect_key(ak.as_str())?;
         let (s, j) = match db.at(t, key.clone()).get() {
             Ok(Some(v)) => show_value(ctx, &v, write::type_of(&AnyKey::Aspect(key)).as_ref()),
@@ -823,7 +845,7 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
         lines.push(format!("{}\t{}", ak.as_str(), truncate(s, width)));
         fields.push((ak.as_str().to_string(), j));
     }
-    let role = db.role_on(t)?;
+    let role = db.role(t)?;
     lines.push(format!("role\t{}", role.map_or("none", Role::name)));
     let j = J::obj([
         ("tid", J::tid(t)),
@@ -995,7 +1017,7 @@ fn watch(ctx: &mut Ctx<'_>, t: &str, ak: Option<&str>, path: Option<&str>, count
                 }
             }
         }
-        None => Box::new(move |r| Ok(r.aspects(t)?.into_iter().map(|a| (a.clone(), r.at(t, untyped(&a)).get())).collect())),
+        None => Box::new(move |r| Ok(r.aspects(t)?.into_iter().filter(|a| !a.signal()).map(|a| (a.clone(), r.at(t, untyped(&a)).get())).collect())),
     };
     let (tx, rx) = mpsc::channel();
     let mut last: Option<Read> = None;
@@ -1192,7 +1214,7 @@ fn stands(r: &Reads, t: Option<Tid>) -> osis::Result<Stands> {
         Some(_) => Vec::new(),
         None => held(r, root)?.into_iter().map(|t| match r.status(t) {
             Ok(s) => Ok((t, Some(s))),
-            Err(Error::UnknownThing { .. }) => Ok((t, None)),
+            Err(Error::UnknownThing(_)) => Ok((t, None)),
             Err(e) => Err(e),
         }).collect::<osis::Result<_>>()?,
     };
@@ -1232,19 +1254,24 @@ fn held(r: &Reads, root: Tid) -> osis::Result<Vec<Tid>> {
     Ok(out)
 }
 
+/// Whose writes left the node stranded.
+fn stranded_by(s: &osis::Status) -> Vec<osis::ActorId> {
+    if let SyncState::Stranded(by) = &s.state { by.iter().copied().collect() } else { Vec::new() }
+}
+
 fn status_out(s: &Stands) -> (Vec<String>, J) {
     let of = |s: &osis::Status| {
-        let state = match s.state {
+        let state = match &s.state {
             SyncState::Synced => "synced",
             SyncState::Syncing => "syncing",
             SyncState::NotConnected => "waiting for a node",
-            SyncState::Stranded => "stranded",
+            SyncState::Stranded(_) => "stranded",
         };
         let full = if s.full { ", a connected node takes no more for now" } else { "" };
-        let by = s.stranded_by.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        let by = stranded_by(s).iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
         format!("{state}{full}{}", if by.is_empty() { by } else { format!(", by {by}") })
     };
-    let fields = |s: &osis::Status| [("connected", J::Bool(s.connected)), ("state", J::str(format!("{:?}", s.state))), ("full", J::Bool(s.full)), ("stranded_by", J::strs(&s.stranded_by))];
+    let fields = |s: &osis::Status| [("connected", J::Bool(s.connected)), ("state", J::str(format!("{:?}", s.state).split('(').next().unwrap_or_default())), ("full", J::Bool(s.full)), ("stranded_by", J::strs(&stranded_by(s)))];
     let mut l = vec![if s.whole.connected { "connected" } else { "not connected" }.to_string(), of(&s.whole)];
     l.extend(s.each.iter().map(|(t, s)| format!("{} {}", t.to_uri(), s.as_ref().map_or("not here yet".into(), of))));
     let obj = |f: Vec<(&str, J)>| J::Obj(f.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
@@ -1381,7 +1408,7 @@ fn inspect(ctx: &mut Ctx<'_>, i: InspectCmd) -> anyhow::Result<()> {
     match i {
         InspectCmd::Thing { t } => {
             let t = ctx.tid(&t)?;
-            lines.push(format!("tid {} role={}", t.to_uri(), db.role_on(t)?.map_or("none", Role::name)));
+            lines.push(format!("tid {} role={}", t.to_uri(), db.role(t)?.map_or("none", Role::name)));
             let aks = db.aspects(t)?;
             for ak in aks {
                 let (changes, size, frag) = db.engine(|e| {
@@ -1419,21 +1446,19 @@ fn inspect(ctx: &mut Ctx<'_>, i: InspectCmd) -> anyhow::Result<()> {
     ctx.list(&lines)
 }
 
-fn serve(ctx: &mut Ctx<'_>, listen: &[String]) -> anyhow::Result<()> {
-    let mut urls = listen.iter().map(|u| u.parse()).collect::<osis::Result<Vec<osis::Url>>>()?;
-    let db = ctx.db.clone();
-    // other invocations on this store become its clients (notes/cli.md Design)
-    let socket = crate::socket(&ctx.sel)?;
-    urls.extend(socket.clone());
-    for a in if urls.is_empty() { Vec::new() } else { db.listen(&urls).map_err(|e| exit(6, format!("listen: {e}")))? } {
-        if socket.as_ref() != Some(&a.url()) {
-            ctx.one("address", a)?;
-        }
+fn serve(ctx: &mut Ctx<'_>) -> anyhow::Result<()> {
+    for a in ctx.db.addresses()? {
+        ctx.one("address", a)?;
     }
-    // the socket's line says the daemon takes clients: a command run before would open the store
+    // that other commands on this store go through this one (notes/cli.md Design): a command run before would open the store
     // itself
-    if let Some(u) = socket {
-        ctx.one("socket", u)?;
+    match crate::socket(&ctx.db) {
+        Some(u) => ctx.one("socket", u)?,
+        // (a socket directory another user made first costs the clients, never the daemon)
+        None => if let osis::internals::Place::Dir(d) = &ctx.sel {
+            let why = osis::internals::socket_url(d).err().map_or(String::new(), |e| format!(": {e}"));
+            eprintln!("warning: serving without a client socket{why}");
+        },
     }
     ctx.out.flush()?;
     // the address lines above are a hard failure; the notifications after them are best effort (a
@@ -1458,7 +1483,7 @@ fn clients(ctx: &mut Ctx<'_>, c: &ClientsCmd) -> anyhow::Result<()> {
                 return Err(usage("its end is not in the future"));
             }
             // its thing is made as whoever the one that keeps it is, so that a node which loses that serves it no more
-            let admin = if kept_on == root { db.node_actor() } else { ctx.me()? };
+            let admin = if kept_on == root { ctx.node()? } else { ctx.me()? };
             let mut w = db.write();
             let thing = w.create(admin, None)?;
             w.at(kept_on, osis::core::HOLDS).add(&osis::Strong(thing))?;
@@ -1479,7 +1504,7 @@ fn clients(ctx: &mut Ctx<'_>, c: &ClientsCmd) -> anyhow::Result<()> {
             let (a, c) = known(ctx, actor)?;
             // this ends it, at once and whole; its entry then says nothing, and is taken out to be listed no more
             match db.destroy(c.thing.0) {
-                Ok(()) | Err(Error::UnknownThing { .. }) => {}
+                Ok(()) | Err(Error::UnknownThing(_)) => {}
                 Err(e) => return Err(e.into()),
             }
             let mut w = db.write();
@@ -1528,12 +1553,12 @@ fn schema_gen(file: &std::path::Path, dir: &std::path::Path, out: &mut dyn std::
 }
 
 /// The store directory schemas register in.
-fn schema_dir(sel: &Store) -> anyhow::Result<&std::path::Path> {
-    let Store::Dir(d) = sel else { return Err(usage("schemas register with a store directory")) };
+fn schema_dir(sel: &osis::internals::Place) -> anyhow::Result<&std::path::Path> {
+    let osis::internals::Place::Dir(d) = sel else { return Err(usage("schemas register with a store directory")) };
     Ok(d)
 }
 
-fn schema_reg(sel: &Store, file: &std::path::Path, add: bool) -> anyhow::Result<()> {
+fn schema_reg(sel: &osis::internals::Place, file: &std::path::Path, add: bool) -> anyhow::Result<()> {
     let d = schema_dir(sel)?;
     crate::existing(d)?;
     let abs = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
@@ -1589,7 +1614,7 @@ mod tests {
     #[test]
     fn a_notification_prints_what_its_kind_names() {
         use osis::core::NotificationKind as K;
-        let db = osis::internals::create(osis::internals::Opening::memory()).unwrap();
+        let db = osis::Osis::in_memory(None).unwrap();
         let (a, b) = (db.node_root(), osis::Tid::from_bytes([7; 24]));
         let n = osis::core::Notification { kind: Some(K::NotHeld), message: "m".into(), details: String::new(), count: 1, first: osis::Time(0), last: osis::Time(0), things: vec![osis::Weak(a), osis::Weak(b)], actors: Vec::new(), commit: None };
         let line = super::notification_line(&n, false);
@@ -1629,18 +1654,19 @@ mod tests {
     #[test]
     fn no_lan_keeps_a_node_off_the_lan_notes_cli() {
         use clap::Parser;
+        let lan = |c: &crate::args::Cli| crate::opening(&osis::internals::Place::Dir("x".into()), &c.g, super::network(&c.cmd), &[]).unwrap().net.unwrap().lan;
         for args in [&["osis", "--no-lan", "watch", "t", "a:b.0"][..], &["osis", "serve", "--no-lan"], &["osis", "--no-lan", "pair", "join", "x"]] {
             let cli = crate::args::Cli::try_parse_from(args).unwrap();
-            assert!(matches!(crate::config(&cli.g, super::network(&cli.cmd)).unwrap().lan, osis::Lan::Off), "{args:?}");
+            assert!(!lan(&cli), "{args:?}");
         }
         let cli = crate::args::Cli::try_parse_from(["osis", "serve"]).unwrap();
-        assert!(matches!(crate::config(&cli.g, super::network(&cli.cmd)).unwrap().lan, osis::Lan::On));
+        assert!(lan(&cli));
     }
 
-    // notes/api.md Sync configuration and status: `status` says that a node takes no more, in both forms.
+    // notes/api.md Reading: `status` says that a node takes no more, in both forms.
     #[test]
     fn status_shows_a_full_node_notes_api() {
-        let s = |state, full| osis::Status { connected: true, state, full, stranded_by: Default::default() };
+        let s = |state, full| osis::Status { connected: true, state, full };
         let t = osis::Tid::from_bytes([7; 24]);
         let (l, j) = super::status_out(&super::Stands { whole: s(osis::SyncState::Syncing, true), each: vec![(t, Some(s(osis::SyncState::Synced, false)))] });
         assert_eq!(l, ["connected", "syncing, a connected node takes no more for now", &format!("{} synced", t.to_uri())]);

@@ -294,6 +294,13 @@ impl BackendView for RedbView {
     }
 }
 
+/// A database let go of ends its views, which would keep its file from being opened.
+impl Drop for RedbBackend {
+    fn drop(&mut self) {
+        self.views.take().end();
+    }
+}
+
 impl Backend for RedbBackend {
     fn view(&self) -> Result<std::sync::Arc<dyn BackendView>, BackendError> {
         self.call(|db| {

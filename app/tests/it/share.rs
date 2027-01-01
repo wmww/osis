@@ -2,7 +2,7 @@
 //! nests only: sharing a tag grants it a role on each note, notes/tags.md, Sharing a tag), undo across accounts.
 use osis_kit::testing::osis;
 use osis::core::NAME;
-use osis::{Role};
+use osis::Role;
 use osis_kit::store::Data;
 use crate::common::{clock, node};
 use osis_kit::view::WindowState;
@@ -57,7 +57,7 @@ fn tagging_shares_nothing() {
     assert_eq!(a.tags_of(n).unwrap(), vec![shared]);
     assert_eq!(visibility(&a, n).unwrap().who(), "Only you");
     sync(&a, &b);
-    assert_eq!(b.db.role_on(n).unwrap(), None);
+    assert_eq!(b.db.role(n).unwrap(), None);
     a.remove_tag(n, shared).unwrap();
     assert!(a.tags_of(n).unwrap().is_empty());
 }
@@ -169,7 +169,7 @@ fn a_reader_is_offered_no_change() {
         osis(&a).set_role(t, account, crate::common::full(Role::Read), Default::default()).unwrap();
         sync(&a, &b);
         accept(&b, &a, t);
-        assert_eq!(b.db.role_on(t).unwrap(), Some(Role::Read));
+        assert_eq!(b.db.role(t).unwrap(), Some(Role::Read));
         assert_eq!(changes(), Vec::<String>::new(), "{kind}");
         osis(&a).set_role(t, account, crate::common::full(Role::Write), Default::default()).unwrap();
         sync(&a, &b);

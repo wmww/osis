@@ -22,7 +22,7 @@
 use osis_base as base;
 use osis_crypto as crypto;
 use osis::core::{BODY, DIAL_ON, HOLDS, NAME, RETENTION, RetentionSetting, SETTINGS};
-use osis::{ActorId, Aspect, Error, Grant, Link, LinkInfo, LinkOpts, Osis, Reads, Result, Role, RoleOpts, Store, Tid, Value, Weak};
+use osis::{ActorId, Aspect, Error, Grant, Link, LinkOpts, Osis, Reads, Result, Role, RoleOpts, Tid, Value, Weak};
 use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 
@@ -118,7 +118,7 @@ impl Realm {
     /// of the profile cannot name another). Waits for the link's node meanwhile (wrap it in a
     /// timeout).
     pub async fn add_contact(&self, db: &Osis, link: &Link) -> Result<ActorId> {
-        if self.profile(db)? == Some(link.target()?) {
+        if self.profile(db)? == Some(link.target()) {
             return Err(Error::Invalid("contact link: it is this realm's own".into()));
         }
         let p = db.redeem(link, self.home).await?;
@@ -212,7 +212,7 @@ pub struct AccountNode {
 /// The thing `db`'s node keeps its settings on, while it may write that: one revoked from it, or lowered, acts for nobody.
 fn acted_for(db: &Reads) -> Result<Option<Tid>> {
     let Some(Weak(t)) = db.at(db.node_root(), SETTINGS).get()? else { return Ok(None) };
-    let role = db.at(t, osis::core::GRANTS).get()?.unwrap_or_default().get(&db.node_actor()).map(|g| g.role);
+    let role = db.at(t, osis::core::GRANTS).get()?.unwrap_or_default().get(&db.actor()).map(|g| g.role);
     Ok((role >= Some(Role::Write)).then_some(t))
 }
 
@@ -233,7 +233,7 @@ impl Account {
         if let Some(a) = Account::of(db)? {
             return Err(Error::Invalid(format!("this node acts for {} already", a.actor())));
         }
-        let (root, node) = (db.node_root(), db.node_actor());
+        let (root, node) = (db.node_root(), db.actor());
         let thing = match acted_for(db)? {
             Some(a) if db.at(root, MAKING).get()? == Some(Weak(a)) => a,
             Some(a) => return Err(Error::Invalid(format!("this node acts for {a}, and not all of it is here yet"))),
@@ -309,8 +309,8 @@ impl Account {
     /// account's links still working. The revoked node may have kept their text, so whoever holds it can
     /// read and join through each until its role is revoked, and ending them is the caller's choice.
     /// Calling it again finishes one cut short. `LeavesNoAdmin` for the last admin node, unless `o` says it is meant. `Permission` unless this node is an admin
-    /// node of the account; `Unsupported` on a client with an actor of its own.
-    pub fn revoke_node(&self, db: &Osis, node: ActorId, o: RoleOpts) -> Result<Vec<LinkInfo>> {
+    /// node of the account.
+    pub fn revoke_node(&self, db: &Osis, node: ActorId, o: RoleOpts) -> Result<Vec<Link>> {
         let a = self.thing();
         let entries = || -> Result<()> {
             // each a write of its own: the account is written as the node, its profile as the account
@@ -324,13 +324,13 @@ impl Account {
             w.commit()?;
             Ok(())
         };
-        if db.role_on(a)? != Some(Role::Admin) {
-            return Err(Error::Permission { tid: a, needs: Role::Admin });
+        if db.role(a)? != Some(Role::Admin) {
+            return Err(Error::Permission { thing: a, needs: Role::Admin });
         }
         let role = || db.set_role(a, node, None, RoleOpts { keep_copy: Some(o.keep_copy.unwrap_or(false)), ..o });
-        if node == db.node_actor() {
+        if node == db.actor() {
             if !o.leave_adminless && !db.at(a, osis::core::GRANTS).get()?.unwrap_or_default().iter().any(|(n, g)| *n != node && g.role == Role::Admin) {
-                return Err(Error::LeavesNoAdmin { tid: a });
+                return Err(Error::LeavesNoAdmin(a));
             }
             // a node revoking itself drops its entries first, while it may still write them
             let mut w = db.write();
@@ -359,11 +359,11 @@ impl Account {
         // before its grant, and nothing stays once the `Offering` goes
         let root = db.node_root();
         let mut w = db.write();
-        let spot = w.create(db.node_actor(), None)?;
+        let spot = w.create(db.actor(), None)?;
         w.at(root, osis::core::HOLDS).add(&osis::Strong(spot))?;
         w.commit()?;
         let link = db.make_link(spot, Role::Read, root, LinkOpts { until: None, single_use: true })?;
-        let joined_by = link.actor()?;
+        let joined_by = link.actor().ok_or_else(|| Error::Invalid("a link that shares nothing".into()))?;
         let offer = PairOffer(pack(OFFER, &Value::List(vec![Value::Int(1), Value::Str(link.to_string()), Value::Str(locator.to_string()), Value::Bytes(secret.to_vec())])));
         Ok(Offering { db: db.clone(), account: *self, offer, secret, link: joined_by, spot })
     }
@@ -522,8 +522,8 @@ impl Offering {
         let a = self.account.thing();
         // only an admin node pairs: a grant by any other is invalid wherever it lands, and would
         // hand the new node an offer of nothing
-        if db.role_on(a)? != Some(Role::Admin) {
-            return Err(Error::Permission { tid: a, needs: Role::Admin });
+        if db.role(a)? != Some(Role::Admin) {
+            return Err(Error::Permission { thing: a, needs: Role::Admin });
         }
         // the grant waits for the node's join of the link: only who has the offer writes
         // one, and the request, which only another who has it could forge, names the node
@@ -549,17 +549,19 @@ impl std::fmt::Debug for Joining {
     }
 }
 
-/// Starts pairing a fresh store as a new node of the account that made `offer`: returns the
-/// request to carry to the offering node and `Joining::finish`.
-pub fn pair(store: Store, offer: &PairOffer, cfg: osis::Config) -> Result<Joining> {
+/// Starts pairing `db`, a node that acts for no account (`Invalid` otherwise), as a node of the account that made `offer`:
+/// returns the request to carry to the offering node and `Joining::finish`.
+pub fn pair(db: Osis, offer: &PairOffer) -> Result<Joining> {
+    if Account::of(&db)?.is_some() {
+        return Err(Error::Invalid("this node acts for an account already".into()));
+    }
     let items = unpack(&offer.0, OFFER)?;
     let malformed = || Error::Invalid("malformed pairing offer".into());
     let [_, Value::Str(link), Value::Str(locator), Value::Bytes(secret)] = items.as_slice() else { return Err(malformed()) };
     let (link, locator): (Link, Link) = (link.parse()?, locator.parse()?);
-    let account = locator.target()?;
+    let account = locator.target();
     let secret: [u8; 32] = secret.as_slice().try_into().map_err(|_| malformed())?;
-    let db = Osis::create(store, cfg)?;
-    let request = PairRequest(seal(REQUEST, &secret, "osis pair request", vec![Value::bytes(db.node_actor().as_bytes())]));
+    let request = PairRequest(seal(REQUEST, &secret, "osis pair request", vec![Value::bytes(db.actor().as_bytes())]));
     Ok(Joining { db, link, locator, account, request })
 }
 

@@ -10,7 +10,6 @@ trim_threshold  third-party: glibc tunable
 mmap_threshold  third-party: glibc tunable
 PROPTEST_RNG_SEED  third-party: proptest
 run_in_background  third-party: Claude Code's Bash tool
-Login  planned: notes/api.md, Target
 HANDSHAKE_TIMEOUT  removed
 CLOSE_WAIT  removed
 RUSTUP_HOME  third-party: rustup environment variable

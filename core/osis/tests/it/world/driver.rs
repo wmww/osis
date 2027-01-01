@@ -113,7 +113,7 @@ pub fn play(w: &mut World, s: &Step) {
     // a forked thing's roles change no more
     let roles = |w: &World, t: usize| thing(w, t).filter(|t| !w.log.forks.contains_key(t));
     let forked = |w: &World, t: usize| thing(w, t).filter(|t| w.log.forks.contains_key(t));
-    let writer = |w: &World, i: usize, t| up(w, i) && w.db(i).role_on(t).ok().flatten().is_some_and(|r| r >= Role::Write);
+    let writer = |w: &World, i: usize, t| up(w, i) && w.db(i).role(t).ok().flatten().is_some_and(|r| r >= Role::Write);
     match *s {
         Step::Mint(i) => drop(w.mint(i)),
         Step::Contact(i, j) => {

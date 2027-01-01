@@ -17,7 +17,7 @@ Each only made a bug unlikely. What holds in its place needs no number.
 - **A depth limit on rotation**: any depth rotates, each thing for a cause of its own.
 - **Queue caps and request timeouts as flow control**: the request window bounds what is in flight (spec/sync-streams.md §1), and the stall clock runs from the last progress of the oldest answer owed.
 - **A handshake timeout** (`HANDSHAKE_TIMEOUT`): the idle timeout ends a silent one, and a listener drops its oldest past `MAX_INCOMING`.
-- **A wait at close** (`CLOSE_WAIT`): `close` counts the user's handles and fails with `StillOpen` while others exist.
+- **A wait at close** (`CLOSE_WAIT`): `close` ends the node whoever else has a handle.
 
 ## Values with a consequence someone can notice
 - `MAX_DRIFT` 1 h: how far ahead a commit's time may lie. `ROLE_KEEP` 90 days: how long an offline node can be away and still sync cleanly. `TOMBSTONE_LIFETIME` 30 days: a node away longer logs a deleted entry again.

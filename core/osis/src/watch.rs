@@ -406,7 +406,7 @@ impl Watched {
         }
         drop(osis_base::costs::span("watch: dispatched"));
         if let Some(f) = f.as_mut() {
-            let db = Osis::internal(inner.clone(), self.acting);
+            let db = Osis::of(inner.clone(), self.acting);
             guarded(&db, "a watch", || f(&Watch::of(db.clone(), self.clone())));
         }
     }
@@ -540,7 +540,7 @@ fn moved(inner: &Arc<Inner>, id: u64) {
         return s.tell(inner);
     }
     let Some(w) = inner.dispatch.watch(id) else { return };
-    let db = Osis::internal(inner.clone(), w.acting);
+    let db = Osis::of(inner.clone(), w.acting);
     let (seen, reads) = db.moved_of(id);
     for r in reads {
         let Ok((now, what, stamp)) = db.recorded(seen.clone(), |s| r.answer(inner, s)) else { return w.tell(inner) };
@@ -597,7 +597,7 @@ impl Hear {
         }
         drop(osis_base::costs::span("watch: dispatched"));
         if let Some(f) = f.as_mut() {
-            let db = Osis::internal(inner.clone(), self.acting);
+            let db = Osis::of(inner.clone(), self.acting);
             guarded(&db, "on_fire", || f(&db, x));
         }
     }
@@ -749,7 +749,7 @@ impl Dispatch {
                         Ok((seq, m)) => step(&sh, &db, seq, m),
                         Err(RecvTimeoutError::Timeout) => {
                             if let Some(i) = db.upgrade() {
-                                Osis::internal(i, None).locked(|_| ());
+                                Osis::of(i, None).locked(|_| ());
                             }
                         }
                         Err(RecvTimeoutError::Disconnected) => break,

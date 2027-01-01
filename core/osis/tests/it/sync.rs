@@ -2,6 +2,7 @@
 //! and the client port's node side; nodes on one in-process test network
 //! (`internals::ManualNet`) with one manual clock, or with no network at all.
 
+use osis::internals::{AddressParts as _, Internals as _};
 use crate::common::TestReads as _;
 use crate::common::{Held as _, TestWrites as _};
 use crate::common::{cfg, clock, db};
@@ -9,13 +10,14 @@ use osis::internals::proto::Msg;
 use osis::internals::proto::api::{ApiCode, Outcome};
 use osis::internals::{ManualClock, ManualNet};
 use osis::internals::core_types::NotificationKind as N;
-use osis::{Error, LinkOpts, MemStore, Osis, Role, Value};
+use osis::{Error, LinkOpts, Osis, Role, Value};
+use osis::internals::MemStore;
 use std::sync::Arc;
 
 /// Node `seed` on `net`, at `clock`.
 fn on(net: &ManualNet, seed: u64, clock: &Arc<ManualClock>) -> Osis {
     let mut c = cfg(seed, MemStore::new(), clock);
-    c.app.internals.net = Some(net.clone());
+    c.knobs.net = Some(net.clone());
     osis::internals::create(c).unwrap()
 }
 
@@ -24,14 +26,14 @@ fn on(net: &ManualNet, seed: u64, clock: &Arc<ManualClock>) -> Osis {
 #[test]
 fn listening_needs_a_network() {
     let db = db(4);
-    let url: osis::Url = "quic://127.0.0.1:4040".parse().unwrap();
-    assert!(matches!(db.listen(&[url]), Err(Error::Network(_))));
+    assert!(matches!(db.listen(&["quic://127.0.0.1:4040"]), Err(Error::Network(_))));
+    assert_eq!(db.addresses(), Ok(vec![]));
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 5, &c);
-    let url: osis::Url = "peer://127.0.0.1:1".parse().unwrap();
-    let addrs = a.listen(std::slice::from_ref(&url)).unwrap();
-    assert_eq!(addrs.len(), 1);
+    let url = "peer://127.0.0.1:1";
+    let addrs = a.listen(&[url]).unwrap();
+    assert_eq!((addrs.len(), &addrs), (1, &a.addresses().unwrap()));
     assert_eq!(addrs[0].url(), url);
     // it says the node's key and a name of it, and reads back from its text; one without a name too
     let text = addrs[0].to_string();
@@ -42,7 +44,8 @@ fn listening_needs_a_network() {
     assert!(format!("{bare}.{}", &name[1..]).parse::<osis::Address>().is_err());
     // a new key: a new address, the old one dialed no more
     a.rotate_peer_address().unwrap();
-    let again = a.listen(&[url]).unwrap();
+    let again = a.addresses().unwrap();
+    assert_eq!(again[0].url(), url);
     assert_ne!(again[0].key(), addrs[0].key());
 }
 
@@ -59,7 +62,7 @@ fn listening_publishes_where_the_node_is_dialed() {
     let a = on(&net, 9, &c);
     let (t, u) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     crate::common::dialed_on(&a, &[t]);
-    let key = a.listen(&["peer://203.0.113.5:4040".parse().unwrap(), "peer://127.0.0.1:1".parse().unwrap()]).unwrap()[0].key();
+    let key = a.listen(&["peer://203.0.113.5:4040", "peer://127.0.0.1:1"]).unwrap()[0].key();
     let list = |t| a.engine(|e| e.get_typed(&t, &ct::DIAL).unwrap()).unwrap_or_default();
     assert_eq!(list(t), [(a.engine(|e| e.name_on(&t)).unwrap(), ct::Dial { key: key.to_vec(), urls: vec!["peer://203.0.113.5:4040".to_string()] })].into(), "global addresses only");
     assert!(list(u).is_empty(), "a thing not named");
@@ -86,7 +89,7 @@ fn a_pass_end_bringing_nothing_reads_no_dial_list() {
     let a = on(&net, 9, &c);
     let t = a.commit_with(|w| w.create_held()).unwrap();
     crate::common::dialed_on(&a, &[t]);
-    a.listen(&["peer://203.0.113.5:4040".parse().unwrap()]).unwrap();
+    a.listen(&["peer://203.0.113.5:4040"]).unwrap();
     let reads = || {
         costs::take();
         a.engine(|e| {
@@ -107,11 +110,11 @@ fn a_dial_address_is_dialed() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let b = on(&net, 6, &c);
-    let addr = b.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
+    let addr = b.listen(&["peer://127.0.0.1:1"]).unwrap().remove(0);
     let dialing = |seed: u64, a: osis::Address| {
         let mut o = cfg(seed, MemStore::new(), &c);
-        o.app.internals.net = Some(net.clone());
-        o.cfg.dial = vec![a];
+        o.knobs.net = Some(net.clone());
+        o.net = Some(osis::internals::dialing(vec![a]));
         osis::internals::create(o).unwrap()
     };
     let a = dialing(7, addr.clone());
@@ -164,22 +167,18 @@ fn a_wait_on_a_thing_never_arrived_runs_on_unlisted() {
         net.run();
         c.advance(60_000);
     }
-    assert_eq!(a.status(never), Err(Error::UnknownThing { tid: never }));
+    assert_eq!(a.status(never), Err(Error::UnknownThing(never)));
 }
 
-// spec/sync-opens.md §1 (where to dial), notes/api-design.md (explicit where a wrong default is
-// silent): configured dial candidates with no runtime would never be reached.
+// Where a node is to listen is judged before anything is made: no scheme, no address, this user's own socket.
 #[test]
-fn dial_without_a_network_is_invalid_notes_api() {
-    let mut o = cfg(8, MemStore::new(), &clock());
-    o.cfg.dial = vec![format!("peer://127.0.0.1:1#{}", osis_key()).parse().unwrap()];
-    assert!(matches!(osis::internals::create(o), Err(Error::Invalid(_))));
-}
-
-/// A well-formed node key in the address text form, of no node.
-fn osis_key() -> String {
-    let a = osis::internals::blob::address_to_text(&osis::internals::blob::Address { url: String::new(), key: [9; 32] });
-    a.rsplit('#').next().unwrap().to_string()
+fn nowhere_to_listen_makes_no_node() {
+    let d = crate::common::Dir::new("nowhere");
+    for url in ["127.0.0.1:4040", "quic://", "quic://a b", "quic://x#y", "unix:///tmp/x.sock"] {
+        let net = osis::Net { listen: vec![url.into()], dial: vec![], lan: false };
+        assert!(matches!(Osis::create(d.0.join("a"), Some(net)), Err(Error::Invalid(m)) if m.contains(url)), "{url}");
+    }
+    assert!(!d.0.join("a").exists());
 }
 
 // spec/wire.md §10 (the target tid): a link names its target, K and the sharer node's dialable key; it
@@ -189,16 +188,16 @@ fn a_link_names_its_target_and_this_node() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 10, &c);
-    let addr = a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
+    let addr = a.listen(&["peer://127.0.0.1:1"]).unwrap().remove(0);
     let mut w = a.write();
     let t = w.create_held().unwrap();
     w.commit().unwrap();
     let l = a.make_link(t, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
-    assert_eq!(l.target().unwrap(), t);
+    assert_eq!(l.target(), t);
     let text = l.to_string();
     let parsed = osis::internals::blob::ShareLink::from_text(&text).unwrap();
     assert_eq!(parsed.peers.first().map(|p| p.dialable), Some(addr.key()));
-    assert!(a.links().unwrap().iter().any(|x| x.target == t && x.role == Role::Read));
+    assert!(a.links().unwrap().iter().any(|x| *x == l));
     assert!(matches!(a.make_link(t, Role::Sync, a.node_root(), LinkOpts::default()), Err(Error::Invalid(_))));
 }
 
@@ -257,7 +256,7 @@ fn other_auths_and_calls_before_auth_are_refused() {
 
 // spec/sync-transport.md §6 (A client's roles): a thing the client's actor may not read answers as a
 // thing the node does not know (a GET of an unknown tid reads absent); an unknown method is
-// `[1, 11, text]`.
+// one it may not call.
 #[test]
 fn a_clients_thing_reads_only_what_it_may() {
     let (db, t, client, secret) = port_node();
@@ -265,7 +264,7 @@ fn a_clients_thing_reads_only_what_it_may() {
     let r = osis::internals::port_answers(&db, 1, false, vec![auth(Some(secret)), get(t, "x:v.0"), get(unknown, "x:v.0"), Msg::Call { id: 3, max_reply: 4096, method: 999, args: vec![] }]);
     assert!(ok_reply(&r[0]));
     assert_eq!(r[1], r[2], "as unknown");
-    assert!(matches!(&r[3], Msg::Reply { outcome: Outcome::Err { code, .. }, .. } if *code == ApiCode::UNSUPPORTED), "{r:?}");
+    assert!(matches!(&r[3], Msg::Reply { outcome: Outcome::Err { code, .. }, .. } if *code == ApiCode::PERMISSION), "{r:?}");
     db.set_role(t, client, crate::common::full(Role::Read), Default::default()).unwrap();
     let r = osis::internals::port_answers(&db, 1, false, vec![get(t, "x:v.0")]);
     assert!(matches!(&r[0], Msg::Reply { outcome: Outcome::Ok { value: Value::List(v) }, .. } if v == &vec![Value::Int(5)]), "granted: {r:?}");
@@ -306,7 +305,7 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 44, &c);
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
     let b = on(&net, 45, &c);
     let mut w = a.write();
     let t = w.create_held().unwrap();
@@ -320,7 +319,7 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time() {
     assert!(poll().is_pending(), "waits within the follow time");
     net.advance(120_000);
     assert!(matches!(poll(), std::task::Poll::Ready(Err(Error::Network(_)))), "fails once given up");
-    assert!(!matches!(b.role_on(t), Ok(Some(_))), "joined nothing");
+    assert!(!matches!(b.role(t), Ok(Some(_))), "joined nothing");
 }
 
 // spec/links.md §4 (Ending revoke; the seed thing goes): an ended link is listed no more and
@@ -330,18 +329,18 @@ fn an_ended_links_joiner_stays_until_revoked() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 46, &c);
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
     let b = on(&net, 47, &c);
     let mut w = a.write();
     let t = w.create_held().unwrap();
     w.commit().unwrap();
     let link = a.make_link(t, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), t);
-    let id = a.links().unwrap().into_iter().find(|l| l.target == t).unwrap().actor;
+    let id = a.links().unwrap().into_iter().find(|l| l.target() == t).unwrap().actor().unwrap();
     a.set_role(t, id, None, Default::default()).unwrap();
     assert!(a.links().unwrap().is_empty(), "ended");
     a.set_role(t, id, None, Default::default()).unwrap();
-    let joiner = b.node_actor();
+    let joiner = b.actor();
     let joined = |a: &Osis| a.grants(t).unwrap().contains_key(&joiner);
     assert!(joined(&a), "the joiner keeps its role");
     a.set_role(t, joiner, None, osis::RoleOpts::default()).unwrap();
@@ -357,7 +356,7 @@ fn a_redeem_returns_once_joined() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 52, &c);
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
     let b = on(&net, 53, &c);
     let mut w = a.write();
     let t = w.create_held().unwrap();
@@ -367,14 +366,14 @@ fn a_redeem_returns_once_joined() {
     let mut poll = || f.as_mut().poll(&mut Context::from_waker(Waker::noop()));
     assert!(poll().is_pending());
     let mut steps = 0;
-    while b.engine(|e| !e.grants(&t).contains_key(&b.author())) {
+    while b.engine(|e| !e.grants(&t).contains_key(&b.actor())) {
         assert!(poll().is_pending(), "not joined");
         assert!(net.step(), "never joined");
         steps += 1;
     }
     assert!(steps > 1);
     assert!(matches!(poll(), std::task::Poll::Ready(Ok(x)) if x == t));
-    assert_eq!(b.role_on(t).unwrap(), Some(Role::Write));
+    assert_eq!(b.role(t).unwrap(), Some(Role::Write));
 }
 
 // spec/permissions.md §1.2, §2 (the public), spec/wire.md §10 (locator): a grant to the public lets every party read: a client's actor of the node
@@ -382,11 +381,11 @@ fn a_redeem_returns_once_joined() {
 // public may hold any role: with write the stranger writes as it. Revoking its grant makes the thing private again.
 #[test]
 fn the_publics_grant_round_trip() {
-    use osis::{ActorId};
+    use osis::ActorId;
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 48, &c);
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
     let b = on(&net, 49, &c);
     let mut w = a.write();
     let t = w.create_held().unwrap();
@@ -399,7 +398,7 @@ fn the_publics_grant_round_trip() {
     assert!(a.grants(t).unwrap()[&ActorId::PUBLIC].role == Role::Read);
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "every party reads it");
     let link = a.locator(t).unwrap();
-    assert_eq!(link.target().unwrap(), t);
+    assert_eq!(link.target(), t);
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), t);
     net.run();
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "a stranger reads it by the link");
@@ -417,7 +416,7 @@ fn the_publics_grant_round_trip() {
 
 /// `db` grants the node `to`, a stranger, `role` on `t` (`internals::introduced`).
 fn grant_stranger(db: &Osis, t: osis::Tid, to: &Osis, role: Role) {
-    osis::internals::introduced(to, to.author(), db, || db.set_role(t, to.author(), crate::common::full(role), Default::default())).unwrap().unwrap();
+    osis::internals::introduced(to, to.actor(), db, || db.set_role(t, to.actor(), crate::common::full(role), Default::default())).unwrap().unwrap();
 }
 
 // spec/links.md §5 Redeeming a locator: a reader revoked and granted again reaches the thing by a
@@ -429,11 +428,11 @@ fn a_reader_revoked_and_granted_again_redeems_a_locator() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 54, &c);
-    a.listen(&["peer://203.0.113.1:4040".parse().unwrap()]).unwrap();
+    a.listen(&["peer://203.0.113.1:4040"]).unwrap();
     let b = on(&net, 55, &c);
-    b.listen(&["peer://203.0.113.2:4040".parse().unwrap()]).unwrap();
+    b.listen(&["peer://203.0.113.2:4040"]).unwrap();
     let mut w = a.write();
-    let t = w.create(a.node_actor(), None).unwrap();
+    let t = w.create(a.actor(), None).unwrap();
     w.at(a.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.at(t, osis::core::NAME).set(&"v".to_string()).unwrap();
     w.commit().unwrap();
@@ -443,9 +442,9 @@ fn a_reader_revoked_and_granted_again_redeems_a_locator() {
     net.run();
     let bn = b.node_root();
     net.expect(move |n, k| n == bn && k.about(N::LostAccess, t));
-    a.set_role(t, b.author(), None, RoleOpts::default()).unwrap();
+    a.set_role(t, b.actor(), None, RoleOpts::default()).unwrap();
     net.run();
-    assert_eq!(b.role_on(t).unwrap(), None, "revoked");
+    assert_eq!(b.role(t).unwrap(), None, "revoked");
     grant_stranger(&a, t, &b, Role::Read);
     assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node_root())).unwrap(), t);
     net.run();
@@ -460,11 +459,11 @@ fn a_grant_needs_an_actor_known_here() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 50, &c);
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
     let b = on(&net, 51, &c);
     let (p, t) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
-    let bn = b.node_actor();
-    assert!(matches!(a.set_role(t, bn, crate::common::full(Role::Read), Default::default()), Err(Error::UnknownActor { actor }) if actor == bn), "a stranger");
+    let bn = b.actor();
+    assert!(matches!(a.set_role(t, bn, crate::common::full(Role::Read), Default::default()), Err(Error::UnknownActor(actor)) if actor == bn), "a stranger");
     assert_eq!(a.knows(bn), Ok(false));
     let link = a.make_link(p, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), p);
@@ -480,17 +479,17 @@ fn a_link_giving_more_than_the_joiner_has_is_joined() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 60, &c);
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
     let b = on(&net, 61, &c);
     let t = a.commit_with(|w| w.create_held()).unwrap();
     a.set_role(t, osis::ActorId::PUBLIC, crate::common::full(Role::Read), Default::default()).unwrap();
     assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node_root())).unwrap(), t);
     net.run();
-    assert_eq!(b.role_on(t).unwrap(), Some(Role::Read));
+    assert_eq!(b.role(t).unwrap(), Some(Role::Read));
     let link = |r| a.make_link(t, r, a.node_root(), LinkOpts::default()).unwrap();
     let (write, read) = (link(Role::Write), link(Role::Read));
     assert_eq!(drive(&net, b.redeem(&write, b.node_root())).unwrap(), t);
-    assert_eq!(b.role_on(t).unwrap(), Some(Role::Write));
+    assert_eq!(b.role(t).unwrap(), Some(Role::Write));
     net.run();
     net.set_online(0, false);
     for l in [&write, &read] {
@@ -506,10 +505,10 @@ fn a_single_use_joiner_is_known_to_the_sharer() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 50, &c);
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
     let b = on(&net, 51, &c);
     let (p, t) = (a.commit_with(|w| w.create_held()).unwrap(), a.commit_with(|w| w.create_held()).unwrap());
-    let bn = b.node_actor();
+    let bn = b.actor();
     let link = a.make_link(p, Role::Read, a.node_root(), LinkOpts { until: None, single_use: true }).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), p);
     drive(&net, crate::common::when(&a, |r| r.knows(bn).unwrap()));

@@ -4,12 +4,13 @@
 
 use crate::common::*;
 use osis::internals::costs;
-use osis::{MemStore, Osis};
+use osis::Osis;
+use osis::internals::MemStore;
 use std::collections::BTreeMap;
 
 fn pumped() -> Osis {
     let mut c = cfg(0, MemStore::new(), &clock());
-    c.app.internals.pump = true;
+    c.knobs.pump = true;
     osis::internals::create(c).unwrap()
 }
 

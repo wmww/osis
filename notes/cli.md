@@ -6,12 +6,12 @@ Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The valu
 ## Design
 - **One call**: a command is one API call plus parsing and printing. What the API lacks says "not built yet: NAME", never a workaround here. What only means something while a process lives has no command.
 - **Store**: `-s DIR`, else `OSIS_STORE`, else `$XDG_DATA_HOME/osis/default`. The store directory also keeps the list of registered schema files. There is no other CLI state.
-- **Daemon**: when the store is locked, the command runs inside the process holding it, over its socket, with the same output and exit codes (notes/client-port.md).
-  - It tries once. Whoever holds the lock may be an app that serves no socket, and retrying would make every such call wait.
+- **Daemon**: when the store is open elsewhere, the command runs inside the process holding it, over its socket, with the same output and exit codes (notes/client-port.md). `serve` is the one that stays for it, but the app and every command that syncs serve it too.
+  - It tries once. Whoever holds the lock may be a command that does not sync and serves no socket, and retrying would make every such call wait. One that ends meanwhile fails the command with exit 6.
   - `--timeout` does not cover reaching the daemon, so a loaded machine never turns a command into "in use".
   - `inspect`, `serve`, `init` and `pair join` cannot run this way.
 - **Network**: a command that talks to other nodes opens the store with sync on. Others stay local, and what they wrote goes out with the next networked one. One with sync on is on the LAN too (`--no-lan` keeps it off). `--dial ADDR` adds an address for that run.
-- **Closing**: every command ends with `Osis::close`, which waits until the store is free.
+- **Closing**: every command ends with `Osis::close`: as it ends the store is free.
 - **Futures**: a command that waits on other nodes races `--timeout`, 30 s by default, and exits 6. `--timeout 0` means no limit.
 - **Delivering commands**: a grant waits until what it wrote is held by a node that may hold the thing. Output comes first. On timeout the write is still durable and goes out later.
   - A link waits for nobody: it gives a role to no one yet, and waiting could never say anything true about it.
@@ -60,13 +60,13 @@ One JSON document per command; streaming commands print JSON lines. int → numb
 | code | meaning |
 |---|---|
 | 0 | ok |
-| 1 | other: `Storage`, `Closed`, `NotUndoable`, `Unsupported`, a command not built yet (kind `Cli`), I/O |
+| 1 | other: `Storage`, `Closed`, `NotUndoable`, a command not built yet (kind `Cli`), I/O |
 | 2 | usage, unparsable argument or value |
 | 3 | `UnknownThing`, `UnknownActor`, absent on `get`, nothing to undo/redo, no such client, contact or node of the account |
-| 4 | `Permission`, `NotActing`, `Refused`, `Pending` |
-| 5 | `TooLarge`, `Type` |
-| 6 | `Network`, `Stranded`, `OutcomeUnknown`, timeout |
-| 7 | `Invalid`, `LeavesNoAdmin` (also a schema that does not parse or check) |
+| 4 | `Permission`, `Pending` |
+| 5 | `TooLarge` |
+| 6 | `Network`, `OutcomeUnknown`, timeout |
+| 7 | `Invalid`, `LeavesNoAdmin` (also a schema that does not parse or check, a value not of its type, a secret its node does not take) |
 | 8 | store missing, `InUse`, or (on `init`, `pair join`) a directory not empty, or a store already |
 
 Every non-zero exit prints why on stderr, absent on `get` included (`error: absent: AK of TID`).

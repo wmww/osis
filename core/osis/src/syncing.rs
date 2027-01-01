@@ -1,4 +1,4 @@
-//! How sync stands (notes/api.md Sync configuration and status; spec/sync-status.md §3): `status` of a thing, or of
+//! How sync stands (notes/api.md Reading; spec/sync-status.md §3): `status` of a thing, or of
 //! everything by the node root. What a watch reads of it is kept up to date at the end of each sync step
 //! (`Inner::statuses`). A call that waits for another node is a future polled again after each step.
 
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll};
 
 /// Where a thing's sync has got to, best first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncState {
     /// Each connected node that has it open is caught up both ways, and what was written here is held elsewhere. So too
     /// what no other node may hold: there is nothing to do.
@@ -28,8 +28,9 @@ pub enum SyncState {
     /// Others may hold it, and no node is connected with it open: what is written here stays here for now.
     NotConnected,
     /// This node may read the thing and was not given the means to read what its peers hold now:
-    /// it reads nothing new until someone who writes it gives them again.
-    Stranded,
+    /// it reads nothing new until someone who writes it gives them again. These are whose writes left it so: unknowingly, or to
+    /// lock others out, which an admin may answer by revoking them.
+    Stranded(BTreeSet<ActorId>),
 }
 
 /// How a thing syncs, or with the node root everything here (`Reads::status`).
@@ -43,9 +44,6 @@ pub struct Status {
     /// A connected node with it open takes no more of it for now, full or refusing what this node sends. It is not waited
     /// for.
     pub full: bool,
-    /// While `Stranded`: whose writes left it so. A writer stranding others shows here, as does
-    /// one that left this node out unknowingly; revoking it is an admin's call.
-    pub stranded_by: BTreeSet<ActorId>,
 }
 
 /// As whom, and of which thing.
@@ -164,7 +162,7 @@ impl Syncs {
 }
 
 fn of_thing(node: &mut Node, (of, t): StatusKey) -> Result<Status> {
-    node.standing(of, t).map_err(sync_err)?.map(Status::from).ok_or(Error::UnknownThing { tid: t })
+    node.standing(of, t).map_err(sync_err)?.map(Status::from).ok_or(Error::UnknownThing(t))
 }
 
 impl From<Standing> for Status {
@@ -173,9 +171,9 @@ impl From<Standing> for Status {
             State::Synced => SyncState::Synced,
             State::Syncing => SyncState::Syncing,
             State::Unconnected => SyncState::NotConnected,
-            State::Stranded => SyncState::Stranded,
+            State::Stranded => SyncState::Stranded(s.stranded_by),
         };
-        Status { connected: s.connected, state, full: s.full, stranded_by: s.stranded_by }
+        Status { connected: s.connected, state, full: s.full }
     }
 }
 
@@ -200,10 +198,10 @@ impl Reads {
             r.again.store(true, Ordering::Release);
             return self.locked(|l| {
                 l.syncs.follow(&mut l.node, &self.inner.statuses);
-                l.syncs.now.get(&key).unwrap_or(Err(Error::UnknownThing { tid: thing }))
+                l.syncs.now.get(&key).unwrap_or(Err(Error::UnknownThing(thing)))
             });
         }
-        self.read_answer(|| thing_key("status", thing), digest, move |r| r.statuses.get(&key).unwrap_or(Err(Error::UnknownThing { tid: thing })))
+        self.read_answer(|| thing_key("status", thing), digest, move |r| r.statuses.get(&key).unwrap_or(Err(Error::UnknownThing(thing))))
     }
 }
 
@@ -234,9 +232,12 @@ impl<R, F: FnMut(&Osis) -> Option<Result<R>> + Unpin> Future for Waiting<F> {
                 w.push(cx.waker().clone());
             }
         }
+        if matches!(&*lock(&db.inner.shown), Err(Error::Closed)) {
+            return Poll::Ready(Err(Error::Closed));
+        }
         match (self.check)(&db) {
             Some(Ok(r)) => Poll::Ready(Ok(r)),
-            _ if !self.online => Poll::Ready(Err(Error::Network("no network: nothing would ever sync (Config.runtime)".into()))),
+            _ if !self.online => Poll::Ready(Err(Error::Network("this node has no network".into()))),
             Some(Err(e)) => Poll::Ready(Err(e)),
             None => Poll::Pending,
         }

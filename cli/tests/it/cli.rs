@@ -4,7 +4,8 @@
 //! keys with a schema. No network, no sleeps.
 
 use clap::CommandFactory;
-use osis::{MemStore, Store};
+use osis::internals::Internals as _;
+use osis::internals::MemStore;
 use osis_cli::args::Cli;
 use osis_cli::{Io, run};
 use std::path::PathBuf;
@@ -23,20 +24,20 @@ impl Out {
 
 /// One store; every call is one invocation, with `pre` before its arguments.
 struct S {
-    sel: Store,
+    sel: osis::internals::Place,
     pre: Vec<String>,
 }
 
 impl S {
     fn mem() -> S {
-        let s = S { sel: Store::Memory(MemStore::new()), pre: Vec::new() };
+        let s = S { sel: osis::internals::Place::Memory(MemStore::new()), pre: Vec::new() };
         assert_eq!(s.ok(&["init"]).code, 0);
         s
     }
 
     /// The store directory `d`, not created.
     fn dir(d: &std::path::Path) -> S {
-        S { sel: Store::Dir(d.to_path_buf()), pre: Vec::new() }
+        S { sel: osis::internals::Place::Dir(d.to_path_buf()), pre: Vec::new() }
     }
 
     fn call(&self, args: &[&str], stdin: &str) -> Out {
@@ -142,7 +143,7 @@ fn things_and_aspects_plan_cli_4() {
     assert!(show.contains("note:title.0\t\"hi\"") && show.contains("role\tadmin") && show.contains(&format!("created.0\t{{admin: b64'{}'", s.me())), "{show}");
     s.ok(&["rm", &t, "note:title.0"]);
     assert_eq!(s.code(&["get", &t, "note:title.0"]), 3);
-    // notes/api.md Large values: a value written from stdin streams back raw; its length reads
+    // notes/api.md Reading: a value written from stdin streams back raw; its length reads
     // without materializing
     let big = "x".repeat(300_000);
     assert_eq!(s.call(&["set", &t, "a:doc.0", "--stream"], &big).code, 0);
@@ -204,8 +205,8 @@ fn store_dir_init_lock_plan_cli_2() {
     assert_eq!(s.ok(&["get", &t, "t:made.0"]).out, "true\n");
     let held = osis::internals::open(osis::internals::Opening::dir(&*d)).unwrap();
     let o = s.call(&["whoami"], "");
-    assert!(o.code == 8 && o.err.contains("store in use"), "{}", o.err);
-    drop(held);
+    assert!(o.code == 8 && o.err.contains("in use by another program"), "{}", o.err);
+    held.close();
     s.ok(&["whoami"]);
 }
 
@@ -220,12 +221,11 @@ fn commands_run_through_the_daemon_plan_cli() {
     let ok = |args: &[&str]| s.ok(args).out;
     ok(&["init"]);
     let mut o = osis::internals::Opening::dir(&*d);
-    o.runtime = osis::Runtime::Own;
-    o.app.internals.no_listen = true;
+    o.net = Some(osis::internals::dialing(Vec::new()));
+    o.knobs.no_listen = true;
     let held = osis::internals::open(o).unwrap();
-    held.listen(&[osis::socket_url(&d).unwrap()]).unwrap();
     assert_eq!(s.code(&["inspect", "thing", "me"]), 8, "inspect holds the store itself");
-    assert_eq!(s.node(), held.node_actor().to_string(), "the node itself");
+    assert_eq!(s.node(), held.actor().to_string(), "the node itself");
     // reaching the daemon is reaching this node: no `--timeout`, however short, bounds it
     assert_eq!(s.code(&["--timeout", "1ms", "whoami"]), 0);
     ok(&["status"]);
@@ -258,17 +258,14 @@ fn commands_run_through_the_daemon_plan_cli() {
     assert_eq!(ok(&["node", "ls"]).lines().count(), 2, "the paired node");
     // a revoke's role change is set-role's, above: here an actor that is no node of the account
     assert_eq!(s.code(&["node", "revoke", &y]), 3);
-    drop(held);
+    held.close();
 }
 
 /// `pair offer` on `s`, run by `held`, answered by a fresh store's `osis_account::pair` in this
 /// process: the offer read from its output, the request given on its stdin; the new node dials
 /// `held` at a loopback address and finishes.
 fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
-    // one call names every listener: the daemon's socket stays
-    let sock = osis::socket_url(d).unwrap();
-    let mut at = held.listen(&[sock.clone(), "peer://127.0.0.1:0".parse().unwrap()]).unwrap();
-    at.retain(|a| a.url() != sock);
+    let at = held.listen(&["peer://127.0.0.1:0"]).unwrap();
     let (mut out_r, out_w) = std::io::pipe().unwrap();
     let (in_r, mut in_w) = std::io::pipe().unwrap();
     std::thread::scope(|sc| {
@@ -286,9 +283,8 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
         std::io::BufRead::read_line(&mut r, &mut offer).unwrap();
         let mut joined = None;
         if let Ok(offer) = offer.trim().parse() {
-            let joiner = Store::Dir(d.with_extension("joiner"));
-            let cfg = osis::Config { lan: osis::Lan::Off, dial: at, runtime: osis::Runtime::Own, ..Default::default() };
-            let join = osis_account::pair(joiner, &offer, cfg).unwrap();
+            let joiner = osis::Osis::create(d.with_extension("joiner"), Some(osis::internals::dialing(at))).unwrap();
+            let join = osis_account::pair(joiner, &offer).unwrap();
             std::io::Write::write_all(&mut in_w, format!("{}\n", join.request()).as_bytes()).unwrap();
             joined = Some(block_on(join.finish()).unwrap().0);
         }
@@ -299,8 +295,8 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
         assert_eq!(code, 0, "pair offer: {offer}{err}");
         assert_eq!(dials, 2, "the new node's entry beside this one's, when the offer ended");
         let joined = joined.unwrap();
-        assert_eq!(rest.trim(), joined.node_actor().to_string(), "the new node, once it came");
-        assert!(matches!(joined.close().unwrap(), osis::Close::Closed));
+        assert_eq!(rest.trim(), joined.actor().to_string(), "the new node, once it came");
+        joined.close();
     });
     let _ = std::fs::remove_dir_all(d.with_extension("joiner"));
 }
@@ -386,11 +382,6 @@ fn untyped_index_paths_notes_cli() {
     let o = s.call(&["write"], "create --as a x:l.0 [1, 2]\nset $a x:l.0 [0] 5\n");
     assert_eq!(o.code, 2, "{}", o.err);
     assert_eq!(s.ok(&["history", &t]).out, before);
-    // notes/api.md Large values: `[0]` needs the value to tell list from map: past the limit it
-    // fails `TooLarge`, and never reads as absent
-    let t = s.ok(&["create", "t:l.0", "[\"a long enough string\"]"]).line().to_string();
-    assert_eq!(s.ok(&["get", &t, "t:l.0", "[0]"]).line(), "\"a long enough string\"");
-    assert_eq!(s.code(&["--limit", "4", "get", &t, "t:l.0", "[0]"]), 5);
 }
 
 // notes/cli.md Design `--timeout` parses (`0` is no timeout: `deadline_never_overflows_plan_cli_2`); a wait past it exits 6.
@@ -575,8 +566,8 @@ fn named_keys_with_schema_plan_cli_1() {
     assert_eq!(call(&["--raw", "get", t, "todo:task.0"], "").1, "{0: \"buy\", 1: false, 2: #1(1767323045000)}\n");
     assert_eq!(call(&["get", t, "todo:task.0", ".due#some"], "").1, "2026-01-02T03:04:05Z\n");
     assert_eq!(call(&["--json", "get", t, "todo:task.0"], "").1, "{\"title\":\"buy\",\"done\":false,\"due\":{\"$case\":\"some\",\"$payload\":1767323045000}}\n");
-    // a write is validated against the schema (exit 5) and paths use names
-    assert_eq!(call(&["set", t, "todo:task.0", "{title: 1}"], "").0, 5);
+    // a write is validated against the schema (exit 7) and paths use names
+    assert_eq!(call(&["set", t, "todo:task.0", "{title: 1}"], "").0, 7);
     assert_eq!(call(&["set", t, "todo:task.0", ".done", "true"], "").0, 0);
     assert_eq!(call(&["set", t, "todo:task.0", ".due", "#none"], "").0, 0);
     // the thing's retain default is one field of its setting
@@ -857,7 +848,7 @@ fn each_wait_on_an_unreachable_node_ends_at_its_timeout() {
 #[test]
 fn a_pairing_never_finished_lists_no_node() {
     let first = S::mem();
-    let db = osis::internals::open(osis::internals::Opening::at(first.sel.clone())).unwrap();
+    let db = osis::internals::open(osis::internals::Opening::new(first.sel.clone(), None)).unwrap();
     let account = osis_account::Account::of(&db).unwrap().unwrap();
     let offering = account.offer_pairing(&db).unwrap();
     let d = tmp("pairjoin");
@@ -912,8 +903,8 @@ fn an_actor_starting_with_a_hyphen_is_no_flag() {
 fn init_gives_a_node_without_an_account_one() {
     let d = tmp("bare");
     let bare = osis::internals::create(osis::internals::Opening::dir(&*d)).unwrap();
-    let node = bare.node_actor().to_string();
-    drop(bare);
+    let node = bare.actor().to_string();
+    bare.close();
     let s = S::dir(&d);
     assert_eq!(s.me(), node, "acts for none");
     s.ok(&["init"]);
@@ -933,10 +924,9 @@ fn a_followed_listing_prints_json() {
     s.ok(&["init"]);
     let t = s.kept_thing();
     let mut o = osis::internals::Opening::dir(&*d);
-    o.runtime = osis::Runtime::Own;
-    o.app.internals.no_listen = true;
+    o.net = Some(osis::internals::dialing(Vec::new()));
+    o.knobs.no_listen = true;
     let held = osis::internals::open(o).unwrap();
-    held.listen(&[osis::socket_url(&d).unwrap()]).unwrap();
     let before = osis::internals::Internals::watches(&held);
     let out = std::thread::scope(|sc| {
         let f = sc.spawn(|| s.ok(&["--json", "--timeout", "60s", "history", &t, "--follow", "--count", "1"]).out);

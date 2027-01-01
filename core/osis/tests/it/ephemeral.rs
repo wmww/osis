@@ -4,7 +4,8 @@
 use osis::internals::CommitRaw as _;
 use osis::internals::Internals as _;
 use crate::common::*;
-use osis::{Error, MemStore, Osis, Role, Store, Value};
+use osis::{Error, Osis, Role, Value};
+use osis::internals::MemStore;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -48,7 +49,7 @@ fn write_and_watch_without_commit() {
     assert!(db.engine(|e| e.holds_memory(&done.raw())), "an ephemeral commit, in memory");
     assert_eq!(durable_marks(&db), before, "no commit, no store write");
     assert!(db.has_content(win).unwrap());
-    assert_eq!(db.role_on(win).unwrap(), Some(Role::Admin));
+    assert_eq!(db.role(win).unwrap(), Some(Role::Admin));
     assert_eq!(db.at(win, state.clone()).path::<String>(field(0)).get().unwrap().as_deref(), Some("draft"));
     let key = state.clone();
     let (_w, rx) = follow(&db, move |r| r.at(win, key.clone()).path::<Vec<String>>(field(1)).get().unwrap());
@@ -78,9 +79,9 @@ fn restart_forgets_ephemeral() {
     let _ = std::fs::remove_dir_all(&dir);
     let c = clock();
     let at = |seed: u64| {
-        let mut x = osis::internals::Opening::at(Store::Dir(dir.clone()));
-        x.app.internals.seed = Some(seed);
-        x.app.internals.clock = Some(c.clone());
+        let mut x = osis::internals::Opening::dir(dir.clone());
+        x.knobs.seed = Some(seed);
+        x.knobs.clock = Some(c.clone());
         x
     };
     let db = osis::internals::create(at(1)).unwrap();
@@ -99,13 +100,13 @@ fn restart_forgets_ephemeral() {
     })
     .unwrap();
     assert_eq!(db.at(e, crate::common::of(&draft)).get().unwrap(), Some(Value::Int(3)));
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let db = osis::internals::open(at(2)).unwrap();
     assert!(!db.has_content(e).unwrap());
     assert_eq!(db.at(e, crate::common::of(&draft)).get().unwrap(), None);
     assert_eq!(db.at(d, untyped("app:kept.0")).get().unwrap(), Some(Value::Int(1)));
     assert_eq!(db.at(d, crate::common::of(&draft)).get().unwrap(), None);
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -122,19 +123,19 @@ fn rights_through_mint_admin() {
     // b keeps t, so its record stays (spec/history.md §12 What a held thing needs)
     b.commit_with(|w| w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     deliver(&a, &b);
-    assert_eq!(b.role_on(t).unwrap(), None);
+    assert_eq!(b.role(t).unwrap(), None);
     let before = durable_marks(&b);
     // a thing minted with another's actor as admin
-    assert_eq!(b.commit_with(|w| w.create_held_with_admin(actor)), Err(Error::NotActing { actor }));
+    assert_eq!(b.commit_with(|w| w.create_held_with_admin(actor)), Err(Error::Invalid(format!("this handle may not act as {actor}, or not so far: that takes a role on the thing whose actor it is"))));
     // ephemeral data on another's durable thing
     let mut w = b.write();
     w.at(t, untyped("app:cursor+.0")).set(&Value::Int(1)).unwrap();
-    assert_eq!(w.commit(), Err(Error::Permission { tid: t, needs: Role::Write }));
+    assert_eq!(w.commit(), Err(Error::Permission { thing: t, needs: Role::Write }));
     assert_eq!(b.at(t, untyped("app:cursor+.0")).get().unwrap(), None);
     assert_eq!(durable_marks(&b), before);
     // one minted with t's actor: admin through t
     let y = a.commit_with(|w| w.create_held_with_admin(actor)).unwrap();
-    assert_eq!(a.role_on(y).unwrap(), a.role_on(t).unwrap());
+    assert_eq!(a.role(y).unwrap(), a.role(t).unwrap());
     assert!(!b.has_content(y).unwrap());
 }
 
@@ -225,7 +226,7 @@ fn ephemeral_signal_fires_reach_history_listener_once() {
         let c = recv(&hrx);
         assert_eq!(c.id, *id);
         let p = c.at(t, ring.clone()).unwrap();
-        assert_eq!(c.author, db.author());
+        assert_eq!(c.author, db.actor());
         assert_eq!(p.body, osis::Body::Value(Some(s("ding"))));
     }
     db.settle().unwrap();
@@ -237,17 +238,20 @@ fn ephemeral_signal_fires_reach_history_listener_once() {
 }
 
 // spec/data-model.md §2, spec/history.md §7 Signals: a signal without `+` reads absent and each
-// write is a commit kept in history (the thing's setting keeps it), heard through `on_fire` alone
-// (a watch sees nothing); a revert writes nothing back for it
+// write is a commit kept in history (the thing's setting keeps it), heard through `on_fire`, and seen by a watch of the history
+// or of what the thing has; a revert writes nothing back for it
 #[test]
 fn signal_without_ephemeral_is_history() {
     let (db, _c) = setup(0);
     let log = typed_signal("signal app:log~0: string;", "app:log~0");
     let t = db.commit_with(|w| { let t = w.create_held()?; keep_all(w, t); Ok(t) }).unwrap();
-    let (_w, rx) = follow(&db, move |r| r.aspects(t));
-    recv(&rx).unwrap();
+    let (name, mine) = (log.name(), log.clone());
+    let (_w, rx) = follow(&db, move |r| r.at(t, untyped("app:other.0")).get());
+    assert_eq!(recv(&rx), Ok(None));
+    let has = || db.aspects(t).unwrap().contains(&name);
+    assert!(!has());
     let (htx, hrx) = channel();
-    let key = log.clone();
+    let key = mine;
     let _h = db.on_fire(t, log.clone(), move |c| htx.send(c.unwrap().at(t, key.clone()).unwrap().body).unwrap());
     db.commit_fire(t, log.clone(), &s("hi")).unwrap();
     db.commit_fire(t, log.clone(), &s("yo")).unwrap();
@@ -255,7 +259,8 @@ fn signal_without_ephemeral_is_history() {
     assert_eq!(recv(&hrx), osis::Body::Value(Some(s("yo"))));
     db.settle().unwrap();
     assert!(hrx.try_recv().is_err(), "once each");
-    assert!(rx.try_recv().is_err(), "a watch sees nothing");
+    assert!(rx.try_recv().is_err(), "a watch of something else sees nothing");
+    assert!(has());
     let got = db.history(&one(t, &log.clone()), osis::Start::Oldest, 10).unwrap();
     let bodies: Vec<_> = got.items.iter().map(|c| c.at(t, log.clone()).unwrap().body).collect();
     assert_eq!(bodies, vec![osis::Body::Value(Some(s("hi"))), osis::Body::Value(Some(s("yo")))]);
@@ -263,7 +268,7 @@ fn signal_without_ephemeral_is_history() {
     assert_eq!(db.write().revert(got.items[0].id), Err(Error::NotUndoable));
 }
 
-// notes/api.md Signals: a signal is fired once in a write, and a purge of its whole history takes its fires (it has no value
+// notes/api.md Commits: a signal is fired once in a write, and a purge of its whole history takes its fires (it has no value
 // to remove)
 #[test]
 fn a_signal_is_fired_once_in_a_write_and_purged_whole() {

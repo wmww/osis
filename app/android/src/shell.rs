@@ -133,8 +133,8 @@ impl Shell {
     }
 
     /// Drops the UI and closes its store (`Started::close`).
-    pub fn close(self) -> osis::Result<osis::Close> {
-        self.ui.close()
+    pub fn close(self) {
+        self.ui.close();
     }
 
     // --- the view

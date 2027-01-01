@@ -6,7 +6,8 @@ use crate::common::*;
 use crate::schemas::example;
 use osis::internals::Internals as _;
 use osis::internals::costs;
-use osis::{Start, Error, MemStore, Osis, Reads, Role, Scope, Tid, Value, Watch, p};
+use osis::{Start, Error, Osis, Reads, Role, Scope, Tid, Value, Watch, p};
+use osis::internals::MemStore;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -14,7 +15,7 @@ use std::time::Duration;
 
 fn pumped_at(seed: u64, clock: &Arc<osis::internals::ManualClock>) -> Osis {
     let mut c = cfg(seed, MemStore::new(), clock);
-    c.app.internals.pump = true;
+    c.knobs.pump = true;
     osis::internals::create(c).unwrap()
 }
 
@@ -79,7 +80,7 @@ fn a_watch_is_called_soon_and_then_as_its_answer_changes() {
     let (a, b) = (db(1), db(2));
     let t = thing(&a);
     deliver(&b, &a);
-    a.set_role(t, b.author(), full(Role::Read), Default::default()).unwrap();
+    a.set_role(t, b.actor(), full(Role::Read), Default::default()).unwrap();
     b.commit_with(|w| w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     crate::common::told(&a, &b, t);
     deliver(&a, &b);
@@ -236,7 +237,7 @@ fn an_end_only_a_watch_turns_on_is_told() {
     use osis::internals::reached;
     // (a wake the node has for itself comes later)
     let mut o = osis::internals::Opening::memory();
-    o.app.internals.seed = Some(5);
+    o.knobs.seed = Some(5);
     let db = osis::internals::create(o).unwrap();
     let (tx, called) = channel();
     let w = db.watch(move |_| tx.send(()).unwrap());
@@ -322,7 +323,7 @@ fn a_panicking_call_is_a_notification() {
 #[test]
 fn a_node_with_no_network_tells_an_end() {
     let mut o = osis::internals::Opening::memory();
-    o.app.internals.seed = Some(5);
+    o.knobs.seed = Some(5);
     let db = osis::internals::create(o).unwrap();
     let t = thing(&db);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
@@ -349,7 +350,7 @@ fn reopened(c: impl Fn(MemStore) -> osis::internals::Opening) -> (Osis, Tid, osi
     let db = osis::internals::create(c(store.clone())).unwrap();
     let t = thing(&db);
     set(&db, t, "t:a.0", 1);
-    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    db.close();
     (osis::internals::open(c(store)).unwrap(), t, faults)
 }
 
@@ -358,8 +359,8 @@ fn reopened(c: impl Fn(MemStore) -> osis::internals::Opening) -> (Osis, Tid, osi
 #[test]
 fn a_watch_whose_read_failed_is_called_once_it_reads() {
     let (db, t, faults) = reopened(|store| {
-        let mut o = osis::internals::Opening::at(osis::Store::Memory(store));
-        o.app.internals.seed = Some(5);
+        let mut o = osis::internals::Opening::new(osis::internals::Place::Memory(store), None);
+        o.knobs.seed = Some(5);
         o
     });
     db.settle().unwrap();
@@ -376,7 +377,7 @@ fn a_watch_on_a_store_that_stays_bad_does_not_spin() {
     let c = clock();
     let (db, t, faults) = reopened(|store| {
         let mut o = cfg(5, store, &c);
-        o.app.internals.pump = true;
+        o.knobs.pump = true;
         o
     });
     // what is read at which call is counted: no comparison (`memo::Kind`) reads it before
@@ -400,7 +401,7 @@ fn a_watch_on_a_store_that_stays_bad_does_not_spin() {
     assert_eq!(w.read(read), [(); 2].map(|_| Ok(Some(Value::Int(1)))));
 }
 
-// notes/api.md Typed reads: a stored value of another type reads absent to a watch as to `get`, and again once it is one.
+// notes/api.md Reading: a stored value of another type reads absent to a watch as to `get`, and again once it is one.
 #[test]
 fn a_mistyped_value_reads_absent() {
     let db = pumped(0);
@@ -518,18 +519,18 @@ fn how_things_sync_is_watched() {
     let net = osis::internals::ManualNet::new(c.clone());
     let on = |seed: u64| {
         let mut o = cfg(seed, MemStore::new(), &c);
-        o.app.internals.net = Some(net.clone());
-        o.app.internals.pump = true;
+        o.knobs.net = Some(net.clone());
+        o.knobs.pump = true;
         osis::internals::create(o).unwrap()
     };
     let (a, b) = (on(1), on(2));
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
     let t = thing(&a);
     let (wa, wb) = (told(&a), told(&b));
     let all = a.node_root();
     let at_a = || wa.read(|r| (r.status(t).unwrap().state, r.status(all).unwrap().state, get(r, t, "t:a.0")));
     assert_eq!(at_a(), (Synced, Synced, None), "nobody else may hold it");
-    assert_eq!(wb.read(|r| r.status(t)), Err(Error::UnknownThing { tid: t }));
+    assert_eq!(wb.read(|r| r.status(t)), Err(Error::UnknownThing(t)));
     let link = a.make_link(t, Role::Read, a.node_root(), Default::default()).unwrap();
     assert_eq!(net.drive(b.redeem(&link, b.node_root())).0.unwrap(), t);
     net.run();
@@ -554,12 +555,12 @@ fn watching_how_things_sync_costs_what_moved_at_n_and_10n() {
         let net = osis::internals::ManualNet::new(c.clone());
         let on = |seed: u64| {
             let mut o = cfg(seed, MemStore::new(), &c);
-            o.app.internals.net = Some(net.clone());
-            o.app.internals.pump = true;
+            o.knobs.net = Some(net.clone());
+            o.knobs.pump = true;
             osis::internals::create(o).unwrap()
         };
         let (a, b) = (on(1), on(2));
-        a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+        a.listen(&["peer://127.0.0.1:1"]).unwrap();
         let t = thing(&a);
         let link = a.make_link(t, Role::Write, a.node_root(), Default::default()).unwrap();
         net.drive(b.redeem(&link, b.node_root())).0.unwrap();
@@ -597,11 +598,11 @@ fn links_and_who_is_known_are_watched() {
     let (links, known) = (told(&db), told(&db));
     let listed = || links.read(|r| r.links().unwrap().len());
     assert_eq!(listed(), 0);
-    assert!(!known.read(|r| r.knows(other.node_actor()).unwrap()));
+    assert!(!known.read(|r| r.knows(other.actor()).unwrap()));
     db.make_link(t, Role::Read, db.node_root(), osis::LinkOpts { until: Some(osis::Time(T0 + 5_000)), single_use: false }).unwrap();
     assert_eq!((links.calls(&db), known.calls(&db), listed()), (1, 0, 1));
-    osis::internals::meet(&db, &other, other.node_actor()).unwrap();
-    assert_eq!((known.calls(&db), known.read(|r| r.knows(other.node_actor()).unwrap())), (1, true));
+    osis::internals::meet(&db, &other, other.actor()).unwrap();
+    assert_eq!((known.calls(&db), known.read(|r| r.knows(other.actor()).unwrap())), (1, true));
     links.calls(&db);
     listed();
     c.advance(6_000);
@@ -653,11 +654,11 @@ fn role_on_hears_roles_and_compares() {
     let (a, b, _) = shared();
     let t = a.commit_with(|w| w.create_held()).unwrap();
     let w = told(&b);
-    assert_eq!(w.read(|r| r.role_on(t).unwrap()), None);
+    assert_eq!(w.read(|r| r.role(t).unwrap()), None);
     a.commit_set(t, untyped("t:a.0"), &Value::Int(1)).unwrap();
     deliver(&a, &b);
     assert_eq!(w.calls(&b), 1, "the thing's roles arrived");
-    assert!(w.read(|r| r.role_on(t).unwrap()).is_some());
+    assert!(w.read(|r| r.role(t).unwrap()).is_some());
     let other = a.commit_with(|w| w.create_held()).unwrap();
     deliver(&a, &b);
     b.settle().unwrap();
@@ -675,14 +676,14 @@ fn an_actor_expiring_ends_the_roles_read_through_it() {
     // §2 Not held); the role gone: the node lost access
     net.expect(|_, k| [osis::internals::core_types::NotificationKind::NotHeld, osis::internals::core_types::NotificationKind::LostAccess].contains(&k.kind));
     let mut o = cfg(2, MemStore::new(), &c);
-    o.app.internals.pump = true;
-    o.app.internals.net = Some(net.clone());
+    o.knobs.pump = true;
+    o.knobs.net = Some(net.clone());
     let bob = osis::internals::create(o).unwrap();
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
     deliver(&bob, &alice);
     let g = thing(&alice);
     let (brief, actor) = crate::common::expiring_actor(&alice, 60_000);
-    alice.set_role(brief, bob.author(), crate::common::full(Role::Read), Default::default()).unwrap();
+    alice.set_role(brief, bob.actor(), crate::common::full(Role::Read), Default::default()).unwrap();
     alice.set_role(g, actor, crate::common::full(Role::Read), Default::default()).unwrap();
     { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap(); w.commit().unwrap(); }
     deliver(&alice, &bob);
@@ -691,13 +692,13 @@ fn an_actor_expiring_ends_the_roles_read_through_it() {
     crate::common::told(&alice, &bob, brief);
     deliver(&alice, &bob);
     let (roles, actors) = (told(&bob), told(&bob));
-    assert_eq!(roles.read(|r| r.role_on(g).unwrap()), Some(Role::Read));
+    assert_eq!(roles.read(|r| r.role(g).unwrap()), Some(Role::Read));
     assert!(actors.read(|r| r.actors(brief).unwrap()).contains(&actor));
     net.advance(30_000);
     assert_eq!((roles.calls(&bob), actors.calls(&bob)), (0, 0), "nothing ended yet");
     net.advance(60_000);
     assert_eq!((roles.calls(&bob), actors.calls(&bob)), (1, 1), "it expired");
-    assert_eq!(roles.read(|r| r.role_on(g).unwrap()), None);
+    assert_eq!(roles.read(|r| r.role(g).unwrap()), None);
     assert!(actors.read(|r| r.actors(brief).unwrap()).is_empty());
 }
 
@@ -841,12 +842,12 @@ fn role_reads_follow_their_thing_at_n_and_10n() {
         let x = thing(&a);
         let w = told(&a);
         w.read(|r| for t in &ts {
-            assert_eq!(r.role_on(*t).unwrap(), Some(Role::Admin));
+            assert_eq!(r.role(*t).unwrap(), Some(Role::Admin));
             assert!(r.actors(*t).unwrap().is_empty());
         });
         a.settle().unwrap();
         costs::take();
-        a.set_role(x, other.author(), crate::common::full(Role::Read), Default::default()).unwrap();
+        a.set_role(x, other.actor(), crate::common::full(Role::Read), Default::default()).unwrap();
         a.settle().unwrap();
         let cs = costs::take();
         assert_eq!(w.calls(&a), 0, "their answers stand");
@@ -868,7 +869,7 @@ fn a_malformed_commit_is_a_refused_notification() {
     let c = recv(&rx).unwrap();
     let osis::Body::Value(Some(n)) = c.at(node, osis::core::NOTIFICATION).unwrap().body else { panic!("held") };
     assert!(n.kind == Some(osis::core::NotificationKind::Refused) && n.message.contains("malformed"), "{n:?}");
-    assert_eq!((n.count, c.author), (1, db.node_actor()), "fired by the node");
+    assert_eq!((n.count, c.author), (1, db.actor()), "fired by the node");
 }
 
 // promise: nothing-discarded
@@ -913,7 +914,7 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     // its strongs are written before it holds what they name
     net.expect(|_, k| k.kind == osis::internals::core_types::NotificationKind::NotHeld);
     let mut o = cfg(2, MemStore::new(), &c);
-    o.app.internals.net = Some(net.clone());
+    o.knobs.net = Some(net.clone());
     let bob = osis::internals::create(o).unwrap();
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
     let (client, _) = crate::common::client(&bob, bob.node_root(), None).unwrap();
@@ -923,7 +924,7 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     let (brief, as_brief) = crate::common::expiring_actor(&alice, 60_000);
     // bob reads both itself: the node's view stays
     for x in [grp, t] {
-        alice.set_role(x, bob.author(), crate::common::full(Role::Read), Default::default()).unwrap();
+        alice.set_role(x, bob.actor(), crate::common::full(Role::Read), Default::default()).unwrap();
     }
     let as_grp = alice.make_actor(grp).unwrap();
     alice.set_role(brief, client, crate::common::full(Role::Read), Default::default()).unwrap();

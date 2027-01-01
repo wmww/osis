@@ -1,5 +1,5 @@
 # What the API has and the model does not
-> Summary: Seven acts or nouns of the public API that vision/abstract-model.md lacks or has otherwise, met while deriving the API from it (notes/api.md, Target). Each is a question for Tess.
+> Summary: Seven acts or nouns of the public API that vision/abstract-model.md lacks or has otherwise, met while deriving the API from it (notes/api.md, The listing). Each is a question for Tess.
 > Priority: normal
 > Tags: api, tess-call
 

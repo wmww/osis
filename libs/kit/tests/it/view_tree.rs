@@ -14,7 +14,7 @@ pub(crate) fn data() -> Data {
 /// `data`, its nodes marked by this thread alone, where it calls `settle`.
 pub(crate) fn data_marked_late() -> Data {
     let mut o = osis::internals::Opening::memory();
-    o.app.internals.pump = true;
+    o.knobs.pump = true;
     data_on(o)
 }
 

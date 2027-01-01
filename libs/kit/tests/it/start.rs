@@ -109,7 +109,7 @@ fn a_store_that_cannot_open_shows_why_and_starts_fresh() {
     assert!(w.shows("Search"), "the app's home shows");
     assert_eq!(std::fs::read(aside.join("db.redb")).unwrap(), b"not a database", "the old store is kept as it was");
     // the new store works: closed, it opens again
-    assert!(matches!(w.ui.close(), Ok(osis::Close::Closed)));
+    w.ui.close();
     let mut w = Window::open(&dir);
     assert_eq!(w.ui.error(), None);
     assert!(w.shows("Search"));
@@ -172,7 +172,7 @@ fn a_healthy_store_is_never_offered_start_fresh() {
     assert!(w.ui.error().is_some_and(|e| e.contains("in use") && e.contains(dir.to_str().unwrap())), "{:?}", w.ui.error());
     assert_eq!(w.button(), None, "in use: no start fresh");
     drop(w);
-    assert!(matches!(held.close(), Ok(osis::Close::Closed)));
+    held.close();
     let w = Window::open_with(&dir, Box::new(|_| Err("no such theme".to_string())));
     assert_eq!(w.ui.error(), Some("no such theme"));
     assert_eq!(w.button(), None, "a later step: no start fresh");
