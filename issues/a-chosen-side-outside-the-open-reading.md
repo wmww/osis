@@ -21,4 +21,4 @@ Other shapes have the same cause: in place of 1 to 3 a leave of Bob's own, dated
 
 **No key is let go of for good**: a blind store keeps every key that does not count there, and a reader each it has something under (spec/keys.md §9; `State::named`). Read in the code, not run.
 
-**To see it**: in core/test/roles-model, `FROM=234386 WORLDS=1 cargo test -p roles-model --test sides -- --nocapture` (the shape with the leave), or `FROM=1154631` (with Carl).
+**To see it**: in core/test/roles-model, `FROM=234386 WORLDS=1 cargo test -p roles-model --test sides -- --nocapture` (the shape with the leave). That test passes over every world where the open reading leaves nothing undecided (`if m.unsure().is_empty()`), and the story above is one. With that line out, world 1154631 has Carl. Once mended, the line goes, or the test does not hold it.
