@@ -15,6 +15,8 @@ A second, rarer (1 or 2 of 20,000 runs), of a text and an admin: Ann revokes Zed
 
 **What a date takes** (spec/actors.md §4.2) mends none of it: here the date is honest and the act came before it. Once an actor is out of a thing, what came after a succession's date and before it may add cases, as more is then had by a node alone.
 
+**What waits differs too** (by reading): a signal's fire by replaced keys, of a thing that keeps no history, is told and dropped where it came before the succession, and waits for a word where it came after. Reads are alike.
+
 ## Directions, neither modelled
 1. **Rest first, by a writer's rule**: a node adds no seal to an actor whose role hangs on an act that needs a word against a succession, has none, and for which the node may say none. The replacing without end stops, and no reading changes.
 2. **The reading itself**: what a node had in time ends to count there, where it may not speak for it, once an admin of T has spoken against the succession, as a hidden act then matters no more for those who never read T (spec/actors.md §5.4). An admin that holds a hidden role commit it has nothing to say for would say that once, by a vouch that names nothing. This gives up part of Had in time stays (spec/actors.md, Properties), and does not reach the second story, where the one who counts it is an admin.

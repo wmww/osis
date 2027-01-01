@@ -5,4 +5,3 @@
 
 Data gone at every node alike is allowed (spec/history.md §10). The design (every judgement judged again as its inputs move) is notes/convergence-design.md, mostly built. Left, beside issues/covered-drop-final.md and issues/sync-unbuilt.md:
 - **An entry refused for its stamp and stamped again** must be taken. Believed fixed, untested: a logs x under a bad stamp, b refuses it; a stamps x well and announces it without its bytes; b must fetch it (core/sync/tests/it/streams.rs).
-A suspected one, seen once: issues/review-suspects.md.
