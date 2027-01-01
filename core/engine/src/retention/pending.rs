@@ -6,7 +6,7 @@ use super::{known_purged, leftover, make_leftover, writes_of};
 use crate::engine::Tx;
 use crate::engine::judge::Judge;
 use crate::error::Result;
-use osis_base::{Ak, CommitId, Tid};
+use osis_base::{CommitId, Tid};
 use osis_commit::{Decoded, Header};
 use osis_crdt::Fragment;
 use osis_store::Shred;
@@ -278,7 +278,7 @@ pub(crate) fn forget_waiting_leftovers(tx: &mut Tx<'_>, id: &CommitId) -> Result
 /// The parts of commit `id` just joined from their leftovers (`strip_purged`: aspect, fragment):
 /// gone as a purge leaves an applied part, the leftover their body. One no held request drops
 /// now (a purge that fell while it waited) has its aspect's purges judged again (`rejudge_purges`).
-pub(crate) fn stripped_joined(tx: &mut Tx<'_>, id: &CommitId, joined: &[(usize, Decoded)], changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+pub(crate) fn stripped_joined(tx: &mut Tx<'_>, id: &CommitId, joined: &[(usize, Decoded)]) -> Result<()> {
     let ais: BTreeSet<usize> = joined.iter().map(|x| x.0).collect();
     for ai in ais {
         let kept: Vec<Fragment> = joined.iter().filter(|x| x.0 == ai).map(|x| x.1.fragment().clone()).collect();
@@ -287,19 +287,14 @@ pub(crate) fn stripped_joined(tx: &mut Tx<'_>, id: &CommitId, joined: &[(usize, 
         if let Some((_, Decoded::Snapshot(snap))) = joined.iter().find(|x| x.0 == ai) {
             let gives = Some((snap.frontiers.clone(), snap.absorbed.iter().map(|(c, t)| (*c, *t)).collect(), snap.facts.clone()));
             super::hold_carrier(tx, id, ai, snap.fragment.clone(), gives)?;
-            if let Some(a) = h.aspects.get(ai) {
-                changed.insert((a.tid, a.ak.clone()));
-            }
             continue;
         }
         let own = writes_of(&h, id, ai);
-        if let Some(k) = make_leftover(tx, id, ai, &own, &kept, false)? {
-            changed.insert(k);
-        }
+        make_leftover(tx, id, ai, &own, &kept, false)?;
         if let Some(a) = h.aspects.get(ai)
             && !known_purged(&mut Judge::of(tx), &h, id, ai)?
         {
-            super::rejudge_purges(tx, &a.tid, &a.ak, changed)?;
+            super::rejudge_purges(tx, &a.tid, &a.ak)?;
         }
     }
     Ok(())

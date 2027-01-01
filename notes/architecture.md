@@ -37,7 +37,7 @@ Each is a trait with an in-memory version in the same crate for tests. Nothing a
 - **Sync is sans-I/O**: run by exactly two drivers, tokio's and the test harness's (notes/sync-driver.md).
 - **`View`**: what a writer's schema can type of a value, for the diff (spec/crdt.md §9). **`PageSink`, `PageSource`, `BlobFetch`**: pages and chunks of large values, written and read by link.
 - **`Store`** (osis-perm): the delta facts perm asks of the engine. osis-keys takes plain facts.
-- **Engine events** go out after a transaction is durable, outside its locks. The API builds its watches on them.
+- **The engine tells of fires alone**, after a transaction is durable, outside its locks. All else is read from a view, and followed by what it was read from (notes/committed-views.md, What listens).
 
 ## 3. Errors and pervasive rules
 Three error classes, in every crate's `Error` (`osis_base::ErrorClass`):

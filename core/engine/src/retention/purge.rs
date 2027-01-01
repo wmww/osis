@@ -4,7 +4,7 @@
 //! `rejudge_purges`), and `authors_could`, by roles of any validity at any time, for what must not
 //! turn on arrival (`could_stand`). A header never names role parts (`Header::validate`).
 
-use super::{gone_of, hold_gone, list_gone, off_gone, purged_changed, unstrip, writes_of};
+use super::{gone_of, hold_gone, list_gone, off_gone, unstrip, writes_of};
 use crate::engine::Owned;
 use crate::engine::records::{self, Rd};
 use crate::engine::judge::Judge;
@@ -401,7 +401,7 @@ fn judge_grades(st: &State, id: &CommitId) -> Vec<Grade> {
 /// (or was never judged here), that aspect's purges are judged again (`rejudge_purges`), each
 /// once, and the grades noted as acted on. `act` false (an open rebuilding its index, whose
 /// purges are as the commit records keep them) notes them alone.
-pub(crate) fn settle_grades(tx: &mut Tx<'_>, act: bool, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+pub(crate) fn settle_grades(tx: &mut Tx<'_>, act: bool) -> Result<()> {
     let news = crate::engine::tables::judged(tx, |c| &mut c.tables.grades, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge_grades(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.grades() == v.as_slice()));
     let mut aspects: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     for (pc, now) in news {
@@ -413,7 +413,7 @@ pub(crate) fn settle_grades(tx: &mut Tx<'_>, act: bool, changed: &mut BTreeSet<(
     if act {
         osis_base::costs::count("purge grades: aspects judged again", aspects.len() as u64);
         for (tid, ak) in aspects {
-            rejudge_purges(tx, &tid, &ak, changed)?;
+            rejudge_purges(tx, &tid, &ak)?;
         }
     }
     Ok(())
@@ -422,7 +422,7 @@ pub(crate) fn settle_grades(tx: &mut Tx<'_>, act: bool, changed: &mut BTreeSet<(
 /// Judges again the purges of each aspect of `t` a held request names (`rejudge_purges`): a
 /// destruction of `t` fell, whose drops cleared its gone lists (`destroy::destroy_thing`), so what
 /// a request still drops there is gone again rather than fetched back.
-pub(crate) fn rejudge_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+pub(crate) fn rejudge_thing(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     let mut aspects = BTreeSet::new();
     tx.scan(&[records::PURGES, t.as_bytes()].concat(), |k, _| {
         let ak = k.get(2..).and_then(|b| std::str::from_utf8(b).ok()).and_then(|a| Ak::new(a).ok()).ok_or(Error::Corrupt("purge key"))?;
@@ -436,7 +436,7 @@ pub(crate) fn rejudge_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Ti
         Ok(())
     })?;
     for ak in aspects {
-        rejudge_purges(tx, t, &ak, changed)?;
+        rejudge_purges(tx, t, &ak)?;
     }
     Ok(())
 }
@@ -507,7 +507,7 @@ impl AspectRequests {
 /// `validity::rejudge_once` walks them: linear in the requests.
 /// Memory class alike: a memory part's leftover is set aside in memory, and the commit stays known
 /// until a copy comes (`unstrip`, `Missing::ToFetch`).
-pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     let mut requests = AspectRequests::load(tx, tid, ak)?;
     if requests.is_empty() {
         return Ok(());
@@ -538,12 +538,10 @@ pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut 
             None => quiet.push((c, ai)),
         }
     }
-    let mut purged = BTreeSet::new();
     for (pc, c, ai) in rise {
-        purge_one(tx, &pc, &c, ai, &mut purged)?;
+        purge_one(tx, &pc, &c, ai)?;
     }
-    rejudge_carried(tx, tid, ak, &mut purged)?;
-    purged_changed(tx, purged, changed);
+    rejudge_carried(tx, tid, ak)?;
     let mut leaving = Vec::new();
     for (c, ai) in quiet {
         let Some(m) = tx.core.ix.commits.get(&c) else { continue };
@@ -576,7 +574,6 @@ pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut 
         return Ok(());
     }
     crate::apply::rebuild(tx, tid, ak)?;
-    changed.insert((*tid, ak.clone()));
     Ok(())
 }
 
@@ -591,7 +588,7 @@ pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut 
 /// re-snapshot (`resnapshots::owe`). Cost: the aspect's requests and its held snapshots, read
 /// whole, and where it lists more the state, piece by piece up to the first copy held; a lookup
 /// alone where it holds no snapshot and lists no such copy, or has no request.
-pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     let k = (*tid, ak.clone());
     let had: Vec<Owned> = tx.core.ix.gone.get(&k).into_iter().flatten().filter(|o| matches!(o, Owned::Dots { .. })).cloned().collect();
     // no snapshot, nothing carried: the aspect's requests are not read (a signal's, say)
@@ -657,14 +654,13 @@ pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut
         super::resnapshots::owe(tx, tid, ak, BTreeSet::new(), false)?;
     }
     crate::apply::rebuild(tx, tid, ak)?;
-    changed.insert(k);
     Ok(())
 }
 
 /// Applies request `pc` to held delta `(c, ai)` if it stands: its writes go, its body and
 /// every held body carrying them are held as their leftovers (node-sync re-snapshots where no
 /// covering snapshot is left, spec/history.md §8, `apply_request`). Whether it stood.
-pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<bool> {
+pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize) -> Result<bool> {
     let (Some(p), Some(m)) = (tx.core.ix.commits.get(pc), tx.core.ix.commits.get(c)) else { return Ok(false) };
     let Some(a) = m.header.aspects.get(ai) else { return Ok(false) };
     if !stands(tx.core, &p.header, pc, a, &m.header, c) {
@@ -673,10 +669,10 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
     let m = m.clone();
     let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(false) };
     // the part may have gone already, for another reason: its entry now reads purged
-    tx.core.commits_named(a.tid, a.ak.clone(), *c);
+    tx.core.fire_named(a.tid, a.ak.clone(), *c);
     // every held body carrying the purged values, snapshots included, is stripped of them by the
     // rebuild this runs (`apply::rebuild`, spec/history.md §8)
-    hold_gone(tx, c, ai, true, changed)?;
+    hold_gone(tx, c, ai, true)?;
     // one dropped as covered, its blobs keeping it, has them as local copies: they drop it too
     // (spec/history.md §8 Dropping a body), for good (`Dropped::strips`)
     if let Some(m) = tx.core.ix.commits.get(c).filter(|m| m.dropped(ai).is_some_and(|d| d.as_cover() && !d.strips)) {
@@ -696,7 +692,7 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
 /// applied here before (`resnapshots::owe`): a writer re-snapshots unless a snapshot the purge left
 /// whole covers them all (spec/history.md §8 Purge). A refused or no-op request (one standing
 /// only on deltas no write of which the state holds) changes nothing, so it asks for no snapshot.
-pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Option<&BTreeSet<usize>>, purged: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Option<&BTreeSet<usize>>) -> Result<()> {
     for item in items(h, ais) {
         // one that is not by name asks of every delta: asked once per fact, so a request with
         // none costs a look per delta
@@ -712,7 +708,7 @@ pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Opt
                 continue;
             }
             let brings = may_bring_back(tx, &c, ai)?;
-            if purge_one(tx, id, &c, ai, purged)? {
+            if purge_one(tx, id, &c, ai)? {
                 stood |= brings;
                 if applied {
                     held.insert(c);
@@ -726,7 +722,7 @@ pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Opt
     // the copies of commits not held here (`rejudge_carried`), once per named aspect
     let aspects: BTreeSet<(Tid, Ak)> = items(h, ais).map(|i| (*i.tid(), i.ak().clone())).collect();
     for (tid, ak) in aspects {
-        rejudge_carried(tx, &tid, &ak, purged)?;
+        rejudge_carried(tx, &tid, &ak)?;
     }
     Ok(())
 }
@@ -781,7 +777,7 @@ pub(crate) fn note_requests(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Opt
 /// Held requests already naming delta `ai` of `id` (header `h`), just applied. One standing on
 /// it where it `may_bring_back` owes a re-snapshot as at its own apply (`apply_request`), with no
 /// named body applied here before (this one never was), whichever came first.
-pub(super) fn purge_arrived(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ai: usize, purged: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+pub(super) fn purge_arrived(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ai: usize) -> Result<()> {
     let Some(a) = h.aspects.get(ai) else { return Ok(()) };
     let requests = requests_on(&mut Judge::of(tx), a, h, id)?;
     if requests.is_empty() {
@@ -790,7 +786,7 @@ pub(super) fn purge_arrived(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ai: usiz
     let brings = may_bring_back(tx, id, ai)?;
     let mut stood = false;
     for (pc, _) in requests {
-        stood |= purge_one(tx, &pc, id, ai, purged)? && brings;
+        stood |= purge_one(tx, &pc, id, ai)? && brings;
     }
     if stood {
         super::resnapshots::owe(tx, &a.tid, &a.ak, BTreeSet::new(), false)?;

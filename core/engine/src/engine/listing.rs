@@ -5,7 +5,7 @@
 //!
 //! The listing rule, one at every address (spec/history.md §13): a part is listed while it is in
 //! accessible history (`bounds::in_history`), a purged part while it would be had it been replaced
-//! at its own `ts` (`purged_keep`), and this node's own invalid write. By the settings and stamps
+//! at its own `ts` (`purged_keep`); none that is invalid. By the settings and stamps
 //! alone, so every node holding the same commits lists the same ones.
 
 use super::judge::Judge;
@@ -16,7 +16,7 @@ use osis_base::memo::Verdicts;
 use crate::error::Result;
 use osis_base::{ActorId, Ak, CommitId, Tid, Ts, Value, Time};
 use osis_commit::{Header, Kind};
-use crate::events::{CommitChange, Event};
+use crate::events::CommitChange;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::ops::Bound::{Excluded, Unbounded};
@@ -65,12 +65,11 @@ pub enum PartBody {
     NotFetched,
 }
 
-/// One part of a commit, and what this node judged of it.
+/// One listed part of a commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PartRow {
     pub tid: Tid,
     pub ak: Ak,
-    pub valid: bool,
     pub body: PartBody,
     /// The place of the version `body` reads, when an honored version replaces this fire
     /// (spec/history.md §7 Signals).
@@ -144,8 +143,8 @@ fn listed_part<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, budget: u
     if !itself && super::edits::folded(tx.st(), c, &tid, &ak) {
         return Ok(None);
     }
-    let Some((valid, here)) = listed(tx, c, ai)? else { return Ok(None) };
-    let newest = if itself { None } else { super::edits::newest_version(tx, c, ai, &tid, &ak, valid)? };
+    let Some(here) = listed(tx, c, ai)? else { return Ok(None) };
+    let newest = if itself { None } else { super::edits::newest_version(tx, c, ai, &tid, &ak)? };
     let (at, here, version) = match newest {
         Some((v, vai, pos, h)) => ((v, vai), h, Some(pos)),
         None => ((*c, ai), here, None),
@@ -155,20 +154,19 @@ fn listed_part<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, budget: u
         Here::Purged(by) => PartBody::Purged(by),
         Here::Dropped | Here::NotFetched => PartBody::NotFetched,
     };
-    Ok(Some(PartRow { tid, ak, valid, body, version }))
+    Ok(Some(PartRow { tid, ak, body, version }))
 }
 
-/// Whether part `ai` of `c` is listed, with its validity and what is here of it; its body not
-/// read. A purged part is listed while a body of it replaced at its own `ts` would be in history
+/// What is here of part `ai` of `c` where it is listed; its body not read. A purged part is listed while a body of it replaced at its own `ts` would be in history
 /// and it is not past its expiry (`purged_keep`): judged from its header and the setting, as its
 /// body and so the deaths of its writes are gone (its own `ts` is never later than its death, so
 /// a purge never lists a part retention no longer kept).
-pub(crate) fn listed<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Result<Option<(bool, Here)>> {
+pub(crate) fn listed<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Result<Option<Here>> {
     let Some(m) = tx.st().ix.commits.get(c) else { return Ok(None) };
     let Some(a) = m.view.aspects.get(ai) else { return Ok(None) };
-    let (tid, ak, valid, own) = (a.tid, a.ak.clone(), m.valid_at(ai), m.made_here() && !m.view.kind.is_compaction());
+    let (tid, ak) = (a.tid, a.ak.clone());
     let edits = a.replaces.map(|o| (o, a.original_floor));
-    if !valid && !own {
+    if !m.valid_at(ai) {
         return Ok(None);
     }
     // an edit of a fire below this node's floor (from before its grant without history) is a
@@ -184,11 +182,10 @@ pub(crate) fn listed<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> 
     let here = part_here(tx, c, ai)?;
     let kept = match &here {
         Here::Dropped => false,
-        _ if !valid => true,
         Here::Purged(_) => !tx.st().time.reached(purged_keep(tx.st(), c, ai)),
         _ => crate::retention::bounds::in_history(tx, c, ai, &|st, t| st.time.reached(t))?,
     };
-    Ok(kept.then_some((valid, here)))
+    Ok(kept.then_some(here))
 }
 
 /// Whether held commit `o`'s part on `(tid, ak)` came under a key of floor at least `floor`.
@@ -214,7 +211,7 @@ pub(crate) fn purged_keep(core: &State, c: &CommitId, ai: usize) -> u64 {
 /// (a purged part, gone already, is listed no more) and a purged fire's listing end
 /// (`purged_keep`). Each read through the memo clock, so no timer: the act tells the commit's
 /// listeners at each, and the versions of a fire read again (`edits::time_passed`). Places
-/// leaving history by the setting alone are told by `retention::leaving`.
+/// leaving history by the setting alone: `retention::leaving`.
 pub(crate) type Ends = Verdicts<(CommitId, usize), Option<u64>>;
 
 super::declare::indexes! {
@@ -264,7 +261,7 @@ pub(crate) fn settle_ends(tx: &mut Tx<'_>) -> Result<()> {
             Some(at) => {
                 if let Some(a) = tx.core.ix.commits.get(&c).and_then(|m| m.view.aspects.get(ai)) {
                     let (tid, ak) = (a.tid, a.ak.clone());
-                    tx.core.commits_named(tid, ak, c);
+                    tx.core.fire_named(tid, ak, c);
                     super::edits::time_passed(tx, &c, ai);
                 }
                 tx.core.ix.listing_told.at.insert((c, ai), at);
@@ -275,50 +272,38 @@ pub(crate) fn settle_ends(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Who listens to commit changes.
-#[derive(Clone, Default)]
-pub(crate) struct Listeners {
-    /// Someone may listen (`Engine::watch_commits`).
-    on: bool,
-    /// Whether one is on a thing (`Engine::listen_commits`).
-    of: Option<CommitListeners>,
-}
-
-/// Whether a commit listener is on a thing (`Engine::listen_commits`).
-pub type CommitListeners = Arc<dyn Fn(&Tid) -> bool + Send + Sync>;
-
 impl Core {
-    /// Queues `changes` as a commit event, if anyone may listen.
-    pub(crate) fn commits_touched(&mut self, changes: Vec<(Tid, Ak, CommitId)>) {
-        if self.listeners.on && !changes.is_empty() {
-            self.events.queue(Event::Commits(Arc::new(changes.into_iter().map(|(t, a, id)| CommitChange::held(t, a, id)).collect())));
+    /// Queues `changes`, parts on signals, for who hears them.
+    pub(crate) fn fires_touched(&mut self, changes: Vec<(Tid, Ak, CommitId)>) {
+        if self.fires_heard && !changes.is_empty() {
+            self.events.queue(Arc::new(changes.into_iter().map(|(t, a, id)| CommitChange::held(t, a, id)).collect()));
         }
     }
 
-    /// Queues ephemeral signal fires (`CommitChange::fired`), if anyone may listen, and sends
+    /// Queues ephemeral fires (`CommitChange::fired`), if somebody hears them, and sends
     /// them: no transaction to wait for.
-    pub(crate) fn commits_fired(&mut self, fired: Vec<CommitChange>) {
-        if self.listeners.on && !fired.is_empty() {
-            self.events.queue(Event::Commits(Arc::new(fired)));
+    pub(crate) fn fired(&mut self, fired: Vec<CommitChange>) {
+        if self.fires_heard && !fired.is_empty() {
+            self.events.queue(Arc::new(fired));
         }
         self.events.flush();
     }
 
-    /// Commit `c`'s part on `(tid, ak)` reads otherwise, by a change its meta does not show (its
+    /// Where `ak` is a signal, commit `c`'s part on `(tid, ak)` reads otherwise, by a change its meta does not show (its
     /// part gone already, now purged): told at the end of the transaction, with `tell_changed`.
-    pub(crate) fn commits_named(&mut self, tid: Tid, ak: Ak, c: CommitId) {
-        if self.listeners.on {
+    pub(crate) fn fire_named(&mut self, tid: Tid, ak: Ak, c: CommitId) {
+        if self.fires_heard && ak.signal() {
             self.work.named.insert((tid, ak, c));
         }
     }
 }
 
-/// At the end of a transaction: the commits it changed whose part on an aspect holds or is
-/// judged otherwise now (`Engine::commit_row`), per aspect, from the changed commits: O(commits
-/// changed), in one place, whichever path changed them. Nothing without a commit watch: a fall of an aspect
-/// would hold every commit of it here.
+/// At the end of a transaction: the commits it changed whose part on a signal holds or is
+/// judged otherwise now (`Engine::commit_row`), from the changed commits: O(commits
+/// changed), in one place, whichever path changed them. Nothing where nobody hears fires: the fall of a signal
+/// would hold every fire of it here.
 pub(crate) fn tell_changed(tx: &mut Tx<'_>) -> Result<()> {
-    if !tx.core.listeners.on {
+    if !tx.core.fires_heard {
         return Ok(());
     }
     let state = |m: &super::Meta, ai: usize| (m.valid_at(ai), m.is_dropped(ai), m.stripped(ai), m.missing(ai));
@@ -330,7 +315,7 @@ pub(crate) fn tell_changed(tx: &mut Tx<'_>) -> Result<()> {
         let new = tx.core.ix.commits.get(id);
         let Some(m) = new.or(old) else { continue };
         views.insert(*id, (m.view.clone(), old.is_some()));
-        for (ai, a) in m.view.aspects.iter().enumerate() {
+        for (ai, a) in m.view.aspects.iter().enumerate().filter(|(_, a)| a.ak.signal()) {
             if old.map(|m| state(m, ai)) != new.map(|m| state(m, ai)) {
                 out.insert((a.tid, a.ak.clone(), *id));
             }
@@ -353,17 +338,8 @@ pub(crate) fn tell_changed(tx: &mut Tx<'_>) -> Result<()> {
         }
         told.push((t, ak, c));
     }
-    tx.core.commits_touched(told);
+    tx.core.fires_touched(told);
     Ok(())
-}
-
-/// Whether a commit listener may be on `(tid, ak)`: on the thing (`Engine::listen_commits`).
-pub(crate) fn listened(core: &Core, tid: &Tid, ak: &Ak) -> bool {
-    if !core.listeners.on || ak.signal() {
-        return false;
-    }
-    let Some(on) = core.listeners.of.as_ref() else { return false };
-    on(tid)
 }
 
 /// Whether part `ai` of `h` is past its expiry or, a signal's, its keep bound: no read shows it,
@@ -403,36 +379,20 @@ fn undoes(h: &Header) -> Option<CommitId> {
 }
 
 impl Engine {
-    /// Turns `Event::Commits` on for this open: a transaction changing many commits then lists them
-    /// all, so it stays off until someone listens. It stays on: no count to keep right.
-    pub fn watch_commits(&mut self) {
-        self.core.listeners.on = true;
-    }
-
-    /// `f` says whether a commit listener is on a thing: a part coming into history or leaving it
-    /// there is told (`retention::leaving`). Nothing to arm per listener: the history rows are kept
-    /// whoever listens.
-    pub fn listen_commits(&mut self, f: CommitListeners) {
-        self.core.listeners.on = true;
-        self.core.listeners.of = Some(f);
+    /// Tells of fires (`Engine::subscribe`) from here on, for this open: what each transaction changes is then looked
+    /// through for them. It stays on: no count to keep right.
+    pub fn hear_fires(&mut self) {
+        self.core.fires_heard = true;
     }
 }
 
 impl View {
     /// What is here of `c`'s part on `(tid, ak)`, listed or not; `None` when it has none.
-    pub fn part(&self, tid: &Tid, ak: &Ak, c: &CommitId, budget: usize) -> Result<Option<PartRow>> {
-        let Some(m) = self.st().ix.commits.get(c) else { return Ok(None) };
-        let Some(ai) = m.aspect(tid, ak) else { return Ok(None) };
-        let valid = m.valid_at(ai);
-        let (c, tid, ak) = (*c, *tid, ak.clone());
-        self.read(|j| Ok(Some(PartRow { tid, ak, valid, body: part_body(j, &c, ai, budget)?, version: None })))
-    }
-
-    /// What this node holds of `c` there; `None` when it has no part there.
     pub fn held_part(&self, tid: &Tid, ak: &Ak, c: &CommitId, budget: usize) -> Result<Option<HeldPart>> {
         let Some(m) = self.st().ix.commits.get(c) else { return Ok(None) };
-        let ts = m.view.ts;
-        Ok(self.part(tid, ak, c, budget)?.map(|p| HeldPart { id: *c, ts, valid: p.valid, body: p.body }))
+        let Some(ai) = m.aspect(tid, ak) else { return Ok(None) };
+        let (ts, valid, c) = (m.view.ts, m.valid_at(ai), *c);
+        self.read(|j| Ok(Some(HeldPart { id: c, ts, valid, body: part_body(j, &c, ai, budget)? })))
     }
 
     /// Whether `c` has a listed part on one of `aspects`.

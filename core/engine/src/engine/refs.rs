@@ -4,14 +4,12 @@
 //! index tables, kept in the transaction that changes a state: a join counts the references at its
 //! reach before and after (`Delta::reach`), a whole write (a rebuild: validity, expiry, purge,
 //! destruction) the whole state against the stored rows (`resync`), a dropped aspect clears them.
-//! An ephemeral aspect's rows are memory rows, as its state is. A row appearing or going is told
-//! as `Event::References` once someone listens (`Engine::watch_references`).
+//! An ephemeral aspect's rows are memory rows, as its state is.
 
 pub(crate) mod kept;
 
 use super::{Tx, records, scan_table};
 use crate::error::{Error, Result};
-use crate::events::Event;
 use osis_base::{Ak, BlobId, CommitId, Link, RefKind, Tid, Value};
 use osis_crdt::Fragment;
 use osis_store::Shred;
@@ -375,8 +373,6 @@ fn note_rows(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, d: Delta) -> Result<()> {
     if d.0.values().all(|n| *n == 0) {
         return Ok(());
     }
-    // the rows that appeared or went, for backlinks listeners
-    let mut moved = Vec::new();
     let memory = ak.ephemeral();
     let (to, from) = (tx.txn.index(TO)?, tx.txn.index(FROM)?);
     let pre = from_prefix(source, ak);
@@ -390,21 +386,15 @@ fn note_rows(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, d: Delta) -> Result<()> {
             // the data it came from went: no local copy of the row stays
             tx.txn.table_remove(from, &fk, Shred::Yes)?;
             tx.txn.table_remove(to, &tk, Shred::Yes)?;
-            moved.push((target, ak.clone()));
             tx.core.ix.closure.note_row(*source, target);
         } else {
             tx.txn.table_put_in(from, &fk, new.to_be_bytes().to_vec(), Shred::No, memory)?;
             if old == 0 {
                 tx.txn.table_put_in(to, &tk, Vec::new(), Shred::No, memory)?;
-                moved.push((target, ak.clone()));
-                // the node closure follows a reference appearing or going (`closure`)
+                    // the node closure follows a reference appearing or going (`closure`)
                 tx.core.ix.closure.note_row(*source, target);
             }
         }
-    }
-    if tx.core.refs_watched && !moved.is_empty() {
-        moved.dedup();
-        tx.core.events.queue(Event::References(std::sync::Arc::new(moved)));
     }
     Ok(())
 }

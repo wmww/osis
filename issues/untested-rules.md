@@ -22,7 +22,7 @@ Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-tra
 - Bounds at equality in `retention/leaving.rs` `own_gone`, `bounds.rs`, `mod.rs`, `snapshot.rs` `ending_before`.
 - `engine/reads.rs` `replaced_at` read later in the transaction that moved it.
 
-Reached by no test: a fault at a step's own end, outside any unit's work; damaged caches rebuilt at an open; a purge whose authors are misnamed; an own invalid write shown to its author, and `final`; a thing with several actors, acting as each; a lying store, end to end; the cost of what keys do at n and 10n.
+Reached by no test: a fault at a step's own end, outside any unit's work; damaged caches rebuilt at an open; a purge whose authors are misnamed; `final`; a thing with several actors, acting as each; a lying store, end to end; the cost of what keys do at n and 10n.
 
 ## osis-sync
 - `opens/share.rs` `gives`: a node wanting a thing serves its unit to whom the thing's grants give a role. `opens/show.rs`: `passed_on`, a thing kept until the end of the node's own role went to every connected peer; `shows`, nothing shown to a peer that shares the thing already.

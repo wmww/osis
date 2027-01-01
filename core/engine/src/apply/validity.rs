@@ -449,22 +449,20 @@ fn judge(st: &State, id: &CommitId) -> Vec<bool> {
 }
 
 /// Brings the held commits' validity flags into line with the validity table, rebuilding the
-/// aspects whose validity flipped; returns them. Again while what an act changed leaves a verdict
+/// aspects whose validity flipped. Again while what an act changed leaves a verdict
 /// or a purge set due. `judged`: every commit whose flags were set is added
 /// (`atomic::pend_again` reads them).
-pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<Vec<(Tid, Ak)>> {
+pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<()> {
     let _s = osis_base::costs::span("rejudge");
-    let mut out: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     let mut guard = osis_base::loop_guard::LoopGuard::new("validity::rejudge_all");
     loop {
         let flipped = rejudge_once(tx, rebuild, judged)?;
         // each pass after the first follows a verdict an act moved, and no verdict reads back
         // through itself: bounded by the held commits
         let n = tx.core.ix.commits.len() as u64;
-        guard.round(flipped.len() as u64, || (2 * n + 4, format!("{n} held commits")))?;
-        out.extend(flipped);
+        guard.round(flipped as u64, || (2 * n + 4, format!("{n} held commits")))?;
         if !tx.core.moved_again() {
-            return Ok(out.into_iter().collect());
+            return Ok(());
         }
     }
 }
@@ -493,8 +491,8 @@ fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
     })
 }
 
-/// One pass of `rejudge_all`.
-fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<Vec<(Tid, Ak)>> {
+/// One pass of `rejudge_all`: how many aspects flipped.
+fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<usize> {
     let mut flipped: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     // aspects where something became valid again: re-merging needs the held bodies
     let mut rose: BTreeSet<(Tid, Ak)> = BTreeSet::new();
@@ -597,21 +595,19 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         }
         // what a request may purge rests on its authors' roles as a write's validity does
         // (spec/history.md §2): the purge grades table, after the flags it reads
-        crate::retention::purge::settle_grades(tx, rebuild, &mut flipped)
+        crate::retention::purge::settle_grades(tx, rebuild)
     })?;
     // memory parts turned valid may supersede held ones (spec/sync-compaction.md §2): after the rebuilds,
     // as a cover's keep bound reads the state (`bounds::part_keep`)
     let memory: BTreeSet<(Tid, Ak)> = if rebuild { rose.iter().filter(|(_, a)| a.ephemeral()).cloned().collect() } else { BTreeSet::new() };
     if !memory.is_empty() {
-        let gone = tx.in_class(true, |tx| {
-            let gone = crate::retention::memory::drop_superseded(tx, &memory)?;
+        tx.in_class(true, |tx| {
+            crate::retention::memory::drop_superseded(tx, &memory)?;
             // and snapshots turned valid cover held bodies
-            crate::retention::memory::drop_covered(tx, &memory, None, None)?;
-            Ok(gone)
+            crate::retention::memory::drop_covered(tx, &memory, None, None).map(drop)
         })?;
-        flipped.extend(gone);
     }
-    Ok(flipped.into_iter().collect())
+    Ok(flipped.len())
 }
 
 /// Whether a write of `new` on (`actor`, `target`), no self-revoke, carries its writer's list (spec/validity.md

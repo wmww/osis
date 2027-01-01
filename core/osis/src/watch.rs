@@ -15,7 +15,7 @@ use crate::port::Served;
 use crate::syncing::StatusOf;
 use osis_base::memo::{Effects, Recorded};
 use osis_base::{ActorId, Ak, Mono, Tid, Time, Value};
-use osis_engine::CommitChange;
+use osis_engine::Fires;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -637,8 +637,8 @@ impl std::fmt::Debug for Hearing {
 // ---- the dispatcher
 
 pub(crate) enum Msg {
-    /// These commits' parts read otherwise, or are fires as they arrived.
-    Commits(Arc<Vec<CommitChange>>),
+    /// These fires read otherwise, or are as they arrived.
+    Fires(Fires),
     /// Something this watch read may read otherwise (`Follows::asked`).
     Moved(u64),
     /// This watch is to be called.
@@ -798,12 +798,6 @@ impl Dispatch {
         lock(&self.shared.registry).watches.get(&id).and_then(Weak::upgrade)
     }
 
-    /// Whether a signal of a thing is heard, asked by the engine (`Engine::listen_commits`).
-    pub fn heard_on(&self) -> Arc<dyn Fn(&Tid) -> bool + Send + Sync> {
-        let sh = Arc::downgrade(&self.shared);
-        Arc::new(move |t| sh.upgrade().is_some_and(|sh| lock(&sh.registry).fires.contains_key(t)))
-    }
-
     /// Follows the read `make` gives its name (`put` takes its first answer).
     fn follow(&self, make: impl FnOnce(u64) -> Read) -> u64 {
         let id = self.name();
@@ -949,7 +943,7 @@ fn step(sh: &Shared, db: &Weak<Inner>, seq: u64, m: Msg) {
                 h.call(&inner, Heard::Far(got));
             }
         }
-        Msg::Commits(changes) => {
+        Msg::Fires(changes) => {
             // one call per commit, however many changes name it
             let mut told = BTreeSet::new();
             for c in changes.iter() {

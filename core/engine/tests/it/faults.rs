@@ -551,13 +551,22 @@ sweeps! {
 fn staged_commits_land_whole_and_are_told_only_then() {
     let mut p = Nodes::new(1, 4).peers.remove(0);
     let me = p.engine.root();
-    set(&mut p, me, &REG, "before").unwrap();
+    let fired = ak("t:sig~0");
+    let mut m = Mutation::new();
+    m.set(me, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() }), ..Default::default() }).unwrap();
+    m.set(me, &REG, &s("before")).unwrap();
+    p.commit(m).unwrap();
+    p.engine.hear_fires();
     let writes = |p: &Peer| p.backend.faults().writes();
     for (fails, closed) in [(false, false), (true, false), (true, true)] {
         p.drain_events();
         p.engine.stage();
         let at = writes(&p);
-        let staged = ["one", "two"].map(|v| set(&mut p, me, &REG, v).unwrap().unwrap());
+        let staged = ["one", "two"].map(|v| {
+            let mut m = Mutation::new();
+            m.set(me, &REG, &s(v)).unwrap().set(me, &fired, &s(v)).unwrap();
+            p.commit(m).unwrap().unwrap()
+        });
         assert_eq!(p.engine.get(&me, &REG.name()).unwrap(), Some(s("two")));
         assert_eq!((writes(&p), p.drain_events()), (at, Vec::new()), "nothing written, nothing told");
         match closed {
@@ -569,6 +578,7 @@ fn staged_commits_land_whole_and_are_told_only_then() {
         assert_eq!(p.drain_events().is_empty(), fails);
         p.backend.faults().revive();
         p.restart(1).unwrap();
+        p.engine.hear_fires();
         for c in staged {
             assert_eq!(p.engine.commit_ids().contains(&c), !fails, "fails {fails}");
         }

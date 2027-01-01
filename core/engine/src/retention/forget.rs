@@ -24,7 +24,6 @@
 
 use crate::engine::{Core, State, DropFor, Tx};
 use crate::error::Result;
-use crate::events::{Cause, Event};
 use osis_commit::CommitBlob;
 use osis_base::{Ak, CommitId, Tid};
 use osis_store::Shred;
@@ -314,11 +313,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
     }
     for b in &gone {
         tx.blobs.release(b, tx.txn.is_memory())?;
-    }
-    // the API's watches see the loss
-    if !aspects.is_empty() {
-        let cause = if matches!(scope, Scope::Lost(_)) { Cause::LostAccess } else { Cause::Released };
-        tx.core.events.queue(Event::Changed { cause, changed: aspects.into_iter().collect() });
     }
     // a role commit forgotten whole moves what rests on it: judged again in this transaction
     if tx.core.stale() {

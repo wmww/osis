@@ -15,15 +15,6 @@ fn a_revoke_undoes_what_its_author_had_not_seen() {
     });
 }
 
-// What a revoke undoes is told as a change by validity: an app names it so to its user.
-#[test]
-fn a_revoke_tells_what_it_undid() {
-    let h = play(&[apart(B), B.sets("unseen"), A.revokes(B), meet()]);
-    let mut told = Vec::new();
-    check(&h, |n| told.push(n.told_undone()));
-    assert!(told[0], "the first node had the write before the revoke");
-}
-
 // spec/validity.md §2.1, §1.8: granted again, the writer writes from then on. What fell stays fallen, what it wrote while out
 // too, and its own node does not vouch for it.
 #[test]

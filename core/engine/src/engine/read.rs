@@ -70,11 +70,6 @@ impl Engine {
         self.view()?.references(target, source, ak, kind)
     }
 
-    /// Turns `Event::References` on for this open; it stays on (as `watch_commits`).
-    pub fn watch_references(&mut self) {
-        self.core.refs_watched = true;
-    }
-
     /// The reference index's rows of `source`'s values, every aspect.
     pub fn references_from(&self, source: &Tid) -> Result<Vec<super::refs::Reference>> {
         self.view()?.references_from(source)

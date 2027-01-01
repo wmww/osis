@@ -349,14 +349,14 @@ impl crate::engine::Engine {
 
 
     /// After a transaction that stored a new blob (`Tx::store_blobs`) committed: what reads
-    /// noted missing was re-delivered.
+    /// noted missing was told again.
     pub fn blobs_stored(&mut self) {
         self.core.missed.clear();
     }
 
-    /// A read of `tid`'s `ak` (its state, or with `entry` that commit's part) found a
-    /// link whose blob is not held: the next blob stored re-delivers it to watches (`put_blobs`).
-    pub fn missed_blob(&mut self, tid: Tid, ak: Ak, entry: Option<CommitId>) {
+    /// A read of commit `entry`'s part on `tid`'s `ak` found a link whose blob is not held: the next blob stored has it told
+    /// again to who hears it (`put_blobs`).
+    pub fn missed_blob(&mut self, tid: Tid, ak: Ak, entry: CommitId) {
         self.core.missed.insert((tid, ak, entry));
     }
 
@@ -370,8 +370,7 @@ impl crate::engine::Engine {
 
 impl crate::engine::Tx<'_> {
     /// Stores blob ciphertexts by ID (one not matching its ID, or held already, is skipped);
-    /// those it stored. A new one re-delivers what reads noted missing (`Core::missed`):
-    /// aspects as `Cause::Fetched`, history entries as `Event::Commits`; a read still missing
+    /// those it stored. A new one tells again the fires reads noted missing one (`Core::missed`); a read still missing
     /// a blob notes it again. The notes stay until `Engine::blobs_stored` clears them after the
     /// commit, so a rolled back transaction (its events discarded) loses none.
     pub fn store_blobs(&mut self, blobs: Vec<(BlobId, Vec<u8>)>) -> crate::error::Result<Vec<BlobId>> {
@@ -387,17 +386,8 @@ impl crate::engine::Tx<'_> {
             crate::engine::refs::fetched(self, &stored)?;
         }
         if !stored.is_empty() && !self.core.missed.is_empty() {
-            let (mut changed, mut entries) = (Vec::new(), Vec::new());
-            for (tid, ak, entry) in &self.core.missed {
-                match entry {
-                    None => changed.push((*tid, ak.clone())),
-                    Some(c) => entries.push((*tid, ak.clone(), *c)),
-                }
-            }
-            if !changed.is_empty() {
-                self.core.events.queue(crate::events::Event::Changed { cause: crate::events::Cause::Fetched, changed });
-            }
-            self.core.commits_touched(entries);
+            let entries = self.core.missed.iter().cloned().collect();
+            self.core.fires_touched(entries);
         }
         Ok(stored)
     }

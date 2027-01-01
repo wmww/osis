@@ -332,8 +332,6 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
     // the aspects a part dropped as covered reopened on (the state held its covers' copies as its
     // writes)
     let mut rebuilt: BTreeSet<(Tid, Ak)> = BTreeSet::new();
-    // the aspects an expiry changed (told as one event)
-    let mut expired: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     crate::apply::run_batched(tx, |tx| {
         for ((c, ai), v) in &due {
             let Some(m) = tx.core.ix.commits.get(c) else { continue };
@@ -354,15 +352,12 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
                 (None, Some(DropFor::Invalid)) if held => super::drop_part_for(tx, c, *ai, DropFor::Invalid),
                 (None, Some(DropFor::Spent)) if held => super::drop_part_for(tx, c, *ai, DropFor::Spent),
                 (None, Some(DropFor::Invalid)) if missing => super::drop_missing_invalid(tx, c, *ai),
-                (None, Some(DropFor::Other)) if held || missing => bounded(tx, c, *ai, &mut expired),
+                (None, Some(DropFor::Other)) if held || missing => bounded(tx, c, *ai),
                 _ => Ok(()),
             })?;
         }
         Ok(())
     })?;
-    if !expired.is_empty() {
-        tx.core.events.queue(crate::events::Event::Changed { cause: crate::events::Cause::Expiry, changed: expired.into_iter().collect() });
-    }
     for (tid, ak) in rebuilt {
         crate::apply::rebuild(tx, &tid, &ak)?;
     }
@@ -370,12 +365,11 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
 }
 
 /// Part `ai` of `c` goes for its bounds (`judge`'s held or missing branch): past its expiry its
-/// own writes go (`super::expire`), one still missing then dropped (never fetched). The aspects
-/// the expiry changed go to `changed`.
-fn bounded(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+/// own writes go (`super::expire`), one still missing then dropped (never fetched).
+fn bounded(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
     if expiry_due(&tx.core.st, c, m, ai) {
-        super::expire(tx, c, ai, changed)?;
+        super::expire(tx, c, ai)?;
         if tx.core.ix.commits.get(c).is_some_and(|m| m.missing(ai)) {
             super::drop_part(tx, c, ai)?;
         }

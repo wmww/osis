@@ -4,8 +4,7 @@
 //! history (`Indexes::leave_from`). Where the cursor stands is a verdict (`judge`, a table of
 //! stratum 5 over the aspects with a cursor): the last place that left by the setting now and the
 //! memo clock, so a setting arriving, a row placed, a fire held and the clock passing a place's
-//! leaving all move it, with no timer; the act (`settle`) moves the cursor there, telling each
-//! place it passes. The places: a signal's fires by `ts` (`by_aspect`: a fire
+//! leaving all move it, with no timer; the act (`settle`) moves the cursor there. The places: a signal's fires by `ts` (`by_aspect`: a fire
 //! is replaced when written); a value aspect's rows (`Indexes::leaving`), one per held valid
 //! part replaced on a dated aspect (`history::Kept::dated`), at its replaced-at (a purged part
 //! at its own `ts`), kept for parts out of history too (a setting heard late, stamped before they
@@ -16,8 +15,7 @@
 //! date reads its row (`bounds::part_replaced_at`), and `date_due` dates again, at a
 //! transaction's end, each part whose date the transaction may have moved.
 //!
-//! What leaving does: a value part is told to commit listeners (`listing`) and marked for sync
-//! (its keep bound passed); a fire's body drops, its versions read again (`edits::time_passed`).
+//! What leaving does: a value part is marked for sync (its keep bound passed); a fire's body drops, its versions read again (`edits::time_passed`).
 
 use super::history;
 use crate::engine::facts::Fact;
@@ -27,7 +25,7 @@ use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Ts};
 use osis_commit::FOREVER;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Bound::{Excluded, Included, Unbounded};
+use std::ops::Bound::{Excluded, Unbounded};
 
 /// A place among an aspect's bodies in replaced order: replaced-at, commit.
 pub(crate) type Place = (Ts, CommitId);
@@ -109,16 +107,8 @@ fn first_after(core: &State, tid: &Tid, ak: &Ak, out: Option<Place>) -> Option<P
     }
 }
 
-/// Tells that part `(tid, ak)` of `c` left or came back into history: listeners, and node-sync
-/// (its keep bound moved past the clock).
-fn moved(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId) {
-    if crate::engine::listing::listened(tx.core, tid, ak) {
-        tx.core.commits_named(*tid, ak.clone(), *c);
-    }
-}
-
-/// Place `p` of `(tid, ak)` left history at `now` (its setting's bound passed): a value part is
-/// told; a held fire's body drops, its versions read again.
+/// Place `p` of `(tid, ak)` left history at `now` (its setting's bound passed): a value part
+/// counts for the compaction trigger; a held fire's body drops, its versions read again.
 fn left(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) -> Result<()> {
     drop(osis_base::costs::span("leaving: place left"));
     let c = p.1;
@@ -126,7 +116,6 @@ fn left(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) -> Result<()> {
     let Some(ai) = m.aspect(tid, ak) else { return Ok(()) };
     let held = m.holds(ai);
     if !ak.signal() {
-        moved(tx, tid, ak, &c);
         // out of history it counts for the compaction trigger, as when applied
         if held && let Some(blob) = tx.get_commit(&c)? {
             crate::retention::compact::Trigger::counts(tx, &c, tid, ak, &blob, ai)?;
@@ -233,7 +222,6 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
         changed.entry(k.clone()).or_default().insert(*c);
     }
     let keys: BTreeSet<(Tid, Ak)> = whole.iter().chain(changed.keys()).cloned().collect();
-    let now = tx.now().0;
     for (tid, ak) in keys {
         let k = history::of(tx.core, &tid, &ak);
         let key = (tid, ak.clone());
@@ -268,22 +256,16 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
             if k.dated() {
                 checks.push((c, new));
             }
-            // with no row it is live, in history
-            let listed = |r: Option<Ts>| r.is_none_or(|r| leaves(&k, r) > now);
-            let crossed = listed(old) != listed(new);
             if let Some(t) = old {
                 remove_row(tx, &tid, &ak, (t, c));
             }
             if let Some(t) = new {
                 put_row(tx, &tid, &ak, (t, c));
             }
-            if crossed && crate::engine::listing::listened(tx.core, &tid, &ak) {
-                tx.core.commits_named(tid, ak.clone(), c);
-            }
         }
         #[cfg(debug_assertions)]
         check_rows(tx, &tid, &ak, &checks)?;
-        // an aspect with rows has a cursor; its verdict places it and tells what came into history
+        // an aspect with rows has a cursor; its verdict places it
         if !tx.core.ix.leave_from.contains_key(&key) && (k.keeps() || tx.core.ix.leaving.get(&key).is_some_and(|s| !s.is_empty())) {
             set_from(tx, &tid, &ak, Some((if k.keeps() { Ts::MAX } else { Ts::ZERO }, None)));
         }
@@ -447,9 +429,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         if was.map(|x| x.0) != to.map(|x| x.0) {
             let (a, b) = (was.map_or(Ts::MAX, |x| x.0), to.map_or(Ts::MAX, |x| x.0));
             let between: Vec<CommitId> = tx.core.ix.by_aspect.get(&key).into_iter().flat_map(|s| s.range((a.min(b), CommitId([0; 32]))..(a.max(b), CommitId([0; 32])))).map(|x| x.1).collect();
-            for c in &between {
-                moved(tx, &tid, &ak, c);
-            }
             tx.core.work.dating.moved(&key, between);
         }
         let Some((since, to)) = to else {
@@ -468,15 +447,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             while let Some(p) = first_after(tx.core, &tid, &ak, out).filter(|p| Some(*p) <= to) {
                 left(tx, &tid, &ak, p)?;
                 out = Some(p);
-            }
-        } else {
-            let lo = to.map_or(Unbounded, Excluded);
-            let back: Vec<Place> = match (places(tx.core, &tid, &ak), from) {
-                (Some(s), Some(f)) => s.range((lo, Included(f))).copied().collect(),
-                _ => Vec::new(),
-            };
-            for p in back.into_iter().rev() {
-                moved(tx, &tid, &ak, &p.1);
             }
         }
         set_from(tx, &tid, &ak, Some((since, to)));

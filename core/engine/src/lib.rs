@@ -32,7 +32,7 @@ pub use engine::view::View;
 pub use osis_perm::CommitList;
 pub use error::{Error, Result};
 pub use ephemeral::Written;
-pub use events::{Cause, Event, CommitChange, Origin};
+pub use events::{CommitChange, Fires, Origin};
 pub use events::notices::Note;
 pub use identity::Identity;
 pub use sides::Taking;

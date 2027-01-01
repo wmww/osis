@@ -5,7 +5,7 @@ use osis_base::{Clock, CommitId, ManualClock, Time};
 use osis_commit::CommitBlob;
 use osis_crypto::SeededRng;
 use osis_engine::engine::{Core, Package};
-use osis_engine::events::Event;
+use osis_engine::Fires;
 use osis_engine::{Engine, Ingested, Mutation, Result};
 use osis_store::{BlobArea, MemoryBackend, MemoryRoot, Store, StoreConfig};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +30,7 @@ pub struct Peer {
     pub root: MemoryRoot,
     /// How its store is opened, at each restart too.
     cfg: StoreConfig,
-    pub events: Receiver<Event>,
+    pub events: Receiver<Fires>,
     /// Opens so far: mixed into each restart's rng seed, so no two opens of one store draw
     /// the same session nonce (spec/crdt.md §2.1) however a test seeds them.
     pub restarts: u64,
@@ -244,7 +244,7 @@ impl Peer {
             clock.ticking(self.clock.tick());
             let c: Arc<dyn Clock> = clock.clone();
             let mut engine = self.engine.test_copy(c)?;
-            let pending: Vec<Event> = self.events.try_iter().collect();
+            let pending: Vec<Fires> = self.events.try_iter().collect();
             self.events = self.engine.test_subscribe_with(pending.clone());
             let events = engine.test_subscribe_with(pending);
             let (backend, root) = (self.backend.test_copy(), self.root.test_copy());
@@ -265,7 +265,7 @@ impl Peer {
         Ok(())
     }
 
-    pub fn drain_events(&self) -> Vec<Event> {
+    pub fn drain_events(&self) -> Vec<Fires> {
         self.events.try_iter().collect()
     }
 

@@ -216,7 +216,7 @@ let w = db.watch(move |w| {
 5. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
 6. Set how much one read may hold in memory (`osis --limit`).
 7. As a client, learn the tid and the actor of the node that serves it.
-8. Hear of a write that arrives late and old, without reading that part of the history again. `osis history --follow` shows what comes into the newest page.
+8. Hear of a write that arrives late and old, without reading that part of the history again. `osis history --follow` shows what comes into the newest page; a watch per range of places, each read whole, would show late ones.
 9. See in one call how each thing syncs: `osis status` walks what the node root reaches and asks of each. So a node that keeps a thing it may not read no longer sees what lies behind it, but for the word on everything.
 10. Be told how many connected nodes take no more of a thing: whether one does.
 11. Read again what this node wrote and nobody takes, as a message sent after its author was put out. A notification names the commit, and the text is gone for its writer (`osis-chat resend` went).
@@ -235,8 +235,6 @@ let w = db.watch(move |w| {
 
 ## Stages
 Each lands whole, callers moved, then the listing is read again. What is left, in order:
-4. **The engine under commits**, a landing of its own. The API hears `Event::Commits` alone, and that for signals. The other events, `Cause` and `Engine::watch_references` have no reader but the engine's history tests (core/engine/tests/it/history/node.rs), which hold them against what reads differ: hold `memo::Effects` over the reads against that instead. Nothing shows a node's own invalid write any more (`commits::commit_of` leaves it out), so the listing rule loses it (`listing::listed`, spec/history.md §13). `Engine::revert_reach` is used by `reverters` alone, `held_commits` by `osis inspect` and tests.
-   - `osis history --follow` can show late writes again: a watch per range of places, each read whole, in place of one of the newest page.
 5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element).
 6. **The node root's data**: clients, dial, settings, notifications.
 7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`. Then the port's rows, the crate's documentation and terms.

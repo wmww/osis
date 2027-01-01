@@ -123,7 +123,7 @@ fn original<R: Reads + ?Sized>(tx: &mut R, o: &CommitId, tid: &Tid, ak: &Ak) -> 
     if tx.st().ix.commits.get(o).is_some_and(|m| m.view.aspects.get(ai).is_some_and(|a| a.replaces.is_some())) {
         return Ok(false);
     }
-    Ok(listed(tx, o, ai)?.is_some_and(|(valid, _)| valid))
+    Ok(listed(tx, o, ai)?.is_some())
 }
 
 /// Puts claim `(ts, v)` where it belongs, the fold of its named commit judged as `fold` (`None`: it
@@ -146,10 +146,10 @@ fn refold(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &CommitId) -> Result<()> {
     let ok = original(tx, o, tid, ak)?;
     for (ts, v) in claims {
         if place(tx, tid, ak, ts, &v, Some((ots, *o, ok))) {
-            tx.core.commits_named(*tid, ak.clone(), v);
+            tx.core.fire_named(*tid, ak.clone(), v);
         }
     }
-    tx.core.commits_named(*tid, ak.clone(), *o);
+    tx.core.fire_named(*tid, ak.clone(), *o);
     Ok(())
 }
 
@@ -162,7 +162,7 @@ fn reclaim(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &CommitId, v: &CommitId, ts: 
     };
     place(tx, tid, ak, ts, v, fold);
     if tx.core.ix.commits.contains_key(o) {
-        tx.core.commits_named(*tid, ak.clone(), *o);
+        tx.core.fire_named(*tid, ak.clone(), *o);
     }
     Ok(())
 }
@@ -201,7 +201,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         let Some(named) = tx.core.ix.commits.get(c).and_then(|m| m.view.aspects.get(m.aspect(tid, ak)?)?.replaces) else { continue };
         // a claim's change (a bound passed: `listing::Ends`) changes its original's reading
         if tx.core.ix.commits.contains_key(&named) {
-            tx.core.commits_named(*tid, ak.clone(), named);
+            tx.core.fire_named(*tid, ak.clone(), named);
         }
     }
     for (tid, ak, o, v, ts) in &claims {
@@ -224,9 +224,9 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 /// What original `c` part `ai` reads as: its newest listed honored version with its body here, as
-/// `(commit, part index, place, what is here)`; `None`: no version, or `c` not one (invalid).
-pub(super) fn newest_version<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak, valid: bool) -> Result<Option<(CommitId, usize, CommitPos, Here)>> {
-    if !valid || !durable_signal(ak) {
+/// `(commit, part index, place, what is here)`; `None`: no version.
+pub(super) fn newest_version<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<Option<(CommitId, usize, CommitPos, Here)>> {
+    if !durable_signal(ak) {
         return Ok(None);
     }
     let Some(m) = tx.st().ix.commits.get(c) else { return Ok(None) };
@@ -245,9 +245,8 @@ pub(super) fn newest_version<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: us
         drop(osis_base::costs::span("listing: version judged"));
         let Some(vai) = tx.st().ix.commits.get(&v).and_then(|m| m.aspect(tid, ak)) else { continue };
         match listed(tx, &v, vai)? {
-            Some((true, Here::NotFetched)) | None => continue,
-            Some((true, h)) => return Ok(Some((v, vai, CommitPos { ts, id: v }, h))),
-            Some((false, _)) => continue,
+            Some(Here::NotFetched) | None => continue,
+            Some(h) => return Ok(Some((v, vai, CommitPos { ts, id: v }, h))),
         }
     }
 }

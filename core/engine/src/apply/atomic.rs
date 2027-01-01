@@ -8,7 +8,7 @@ use crate::engine::reads::Reads;
 use super::{Parts, Streamed, validity};
 use crate::engine::{Core, Hold, Meta, Missing, Owned, Tx, records};
 use crate::error::{Error, Result};
-use crate::events::{Cause, Event, Origin};
+use crate::events::Origin;
 use crate::retention::Killed;
 use osis_commit::{CommitBlob, Decoded, Header};
 use osis_base::{Ak, CommitId, CreationRecord, Tid, Time};
@@ -253,7 +253,6 @@ pub(super) fn stream_stored<R: Reads + ?Sized>(tx: &mut R, h: &Header, id: &Comm
 /// What the joins of a commit's parts leave for the rest of apply.
 #[derive(Default)]
 struct Joins {
-    pub changed: BTreeSet<(Tid, Ak)>,
     /// Per valid part joined on an aspect holding a body with a relative bound, the writes its
     /// joins superseded: the bodies they replaced are judged again (`retention::mark_killed`),
     /// after the commit's record.
@@ -290,7 +289,7 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         return Ok(());
     }
     // a signal joins no state (spec/data-model.md §2): its body is held as history, heard
-    // through `Event::Commits` (spec/history.md §7 Signals); a valid fire's references are
+    // as it is told (`events::Fires`; spec/history.md §7 Signals); a valid fire's references are
     // known references (spec/data-model.md §8)
     if ak.signal() {
         if v && crate::engine::refs::indexed(&ak) {
@@ -315,7 +314,7 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
     }
     // superseded writes date bodies with a relative bound, and make a durable body kept while
     // live one a cover may drop (`retention::bounds::live_keep`)
-    let bounded = v && (!tx.is_memory_commit(id) || crate::retention::bounded(tx.core, &tid, &ak) || crate::engine::listing::listened(tx.core, &tid, &ak));
+    let bounded = v && (!tx.is_memory_commit(id) || crate::retention::bounded(tx.core, &tid, &ak));
     let mut ch = Changes::new();
     let mut dead = Killed::default();
     if !v && !snap {
@@ -338,9 +337,6 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
     }
     if !v {
         return Ok(());
-    }
-    if ch.is_changed() {
-        j.changed.insert((tid, ak.clone()));
     }
     j.joined.push((tid, ak, dead));
     Ok(())
@@ -525,7 +521,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     tx.core.index_validity(&id);
     crate::retention::note_requests(tx, &id, &h, None)?;
 
-    let mut j = joins(tx, &h, &id, blob, &parts, &valid)?;
+    let j = joins(tx, &h, &id, blob, &parts, &valid)?;
     {
         let _s = osis_base::costs::span("apply: put_commit");
         // role parts join whole: the record holds the parts read
@@ -536,11 +532,10 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     after_store(tx, &j);
     {
         let _s = osis_base::costs::span("apply: retention");
-        crate::retention::stripped_joined(tx, &id, &parts.stripped_joined(), &mut j.changed)?;
-        crate::retention::on_late(tx, &id, None, &mut j.changed)?;
+        crate::retention::stripped_joined(tx, &id, &parts.stripped_joined())?;
+        crate::retention::on_late(tx, &id, None)?;
     }
     rejudged(tx, held_changed)?;
-    let changed = j.changed;
     if h.kind.is_role() {
         crate::waits::held::wait_if_own(tx, &id);
     }
@@ -550,17 +545,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     // a memory commit is ephemeral state to watchers; sync carries its bodies as any
     // commit's
     crate::retention::compact::Trigger::applied(tx, &id, &h, blob)?;
-    if h.ephemeral.is_some() {
-        tx.core.events.queue(Event::Ephemeral { id, origin, author: h.author(), ts: h.ts, received, changed: changed.into_iter().collect() });
-    } else {
-        tx.core.events.queue(Event::Applied { id, origin, author: h.author(), ts: h.ts, received, changed: changed.into_iter().collect() });
-    }
-    for a in h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())) {
-        tx.core.events.queue(Event::Grants { thing: a.tid });
-    }
-    for a in h.aspects.iter().filter(|a| a.ak.as_str() == "created.0") {
-        tx.core.events.queue(Event::Created { thing: a.tid });
-    }
     // a memory commit expired or superseded on arrival is not kept
     crate::retention::memory::forget_if_spent(tx, &id)
 }
@@ -584,13 +568,12 @@ fn after_store(tx: &mut Tx<'_>, j: &Joins) {
 }
 
 /// Re-judges held deltas when the held set changed or something is stale
-/// (`validity::rejudge_all`), until nothing is stale; the aspects that flipped are told at the transaction's end (`Work::flipped`).
+/// (`validity::rejudge_all`), until nothing is stale.
 pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<()> {
     let mut due = held_changed || tx.core.stale();
     while due {
         let mut judged = BTreeSet::new();
-        let flipped = validity::rejudge_all(tx, true, &mut judged)?;
-        tx.core.work.flipped.extend(flipped);
+        validity::rejudge_all(tx, true, &mut judged)?;
         // a commit whose held parts all turned unjudgeable pends again: what it gave moves
         pend_again(tx, &judged)?;
         due = tx.core.moved_again();
@@ -657,24 +640,19 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
         held_changed = true;
     }
     crate::retention::note_requests(tx, id, &h, Some(&late))?;
-    let mut j = joins(tx, &h, id, merged, &parts, meta.valid())?;
+    let j = joins(tx, &h, id, merged, &parts, meta.valid())?;
     tx.put_commit(id, merged, &meta, Shred::No, None)?;
     // a leftover set aside at a purge's fall is stale once a copy joined whole
     crate::retention::forget_joined_leftovers(tx, &h, id, &late)?;
     note_held_rules(tx, &h, id, &parts)?;
     after_store(tx, &j);
     // expiry and purges for the late parts (a late snapshot part carrying purged values too)
-    crate::retention::stripped_joined(tx, id, &parts.stripped_joined(), &mut j.changed)?;
-    crate::retention::on_late(tx, id, Some(&late), &mut j.changed)?;
+    crate::retention::stripped_joined(tx, id, &parts.stripped_joined())?;
+    crate::retention::on_late(tx, id, Some(&late))?;
     rejudged(tx, held_changed)?;
     // late role parts pass_due: a pass after them is one after the commit (spec/keys.md §6 Re-seal)
     if meta.origin == Origin::Remote && h.kind.is_role() {
         crate::waits::held::note_arrival(tx, &h);
-    }
-    tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.author(), ts: h.ts, received: meta.received });
-    let changed = j.changed;
-    if !changed.is_empty() {
-        tx.core.events.queue(Event::Changed { cause: Cause::LateDelta, changed: changed.into_iter().collect() });
     }
     // the late parts count for the compaction trigger as an applied commit's do
     for ai in &late {
@@ -970,11 +948,6 @@ pub(crate) fn shred_covered(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid,
     if whole {
         let st = tx.core.states.get_mut(&k).and_then(Option::take);
         tx.set_state_touched(tid, ak, st, &None, Shred::Yes)?;
-    }
-    // the part leaves its listing (`listing::listed`: a dropped part is listed nowhere); the
-    // state, so every other commit's listing, stays
-    if crate::engine::listing::listened(tx.core, tid, ak) {
-        tx.core.commits_named(*tid, ak.clone(), *c);
     }
     Ok(())
 }

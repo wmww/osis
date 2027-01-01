@@ -3,7 +3,8 @@
 use super::*;
 use osis_base::Classified;
 use osis_engine::engine::listing::{CommitFrom, PartBody};
-use osis_engine::{Cause, Event, Reason};
+use osis_engine::Reason;
+use osis_base::memo::Effects;
 
 /// How a node came by a history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,16 +50,23 @@ pub struct Node<'a> {
     /// The pass under way (`upkeep`).
     pass: Option<u64>,
     fell: Fell,
-    /// What an app listening to it last read (`listens`), and the events since.
-    read: Option<Read>,
+    /// An app that reads it all and follows that (`listens`).
+    app: Option<App>,
 }
 
-/// What an app may listen to: the value of each aspect, what each listed part reads, who refers to each thing.
-#[derive(Default)]
-struct Read {
-    values: BTreeMap<(Tid, Ak), String>,
-    parts: BTreeMap<(Tid, Ak, CommitId), String>,
-    links: BTreeMap<(Tid, Ak), String>,
+/// What an app reads of a node: a value, what an aspect's history shows, who refers to a thing.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Asks {
+    Value(Tid, Ak),
+    History(Tid, Ak),
+    Links(Tid),
+}
+
+/// An app as the API's watches serve one (osis `Dispatch`): each read followed by what it was made from, each fire heard.
+struct App {
+    follows: Effects<Asks, String>,
+    answers: BTreeMap<Asks, String>,
+    fires: BTreeMap<(Tid, Ak, CommitId), String>,
 }
 
 /// The things an ephemeral part fell on at a node, as sync follows them.
@@ -295,11 +303,17 @@ pub fn record(p: &Peer) {
     p.backend.record_history();
 }
 
+/// What the history of `(t, a)` shows, oldest first.
+fn listed(v: &osis_engine::View, t: &Tid, a: &Ak) -> Vec<(CommitId, String)> {
+    let rows = v.places(&[(*t, a.clone())], CommitFrom::Oldest, usize::MAX).into_iter().filter_map(|p| v.commit_row(&p.id, &|_| true, usize::MAX).unwrap());
+    rows.flat_map(|r| r.parts.into_iter().filter(|p| p.tid == *t && p.ak == *a).map(move |p| (r.id, format!("{:?} {:?}", p.body, p.version)))).collect()
+}
+
 impl<'a> Node<'a> {
     fn new(of: &'a Played, source: Vec<Package>) -> Node<'a> {
         let peer = of.reader.borrow_mut().copy().unwrap();
         record(&peer);
-        Node { fell: peer.engine.fell_feed(), peer, of, source, keeps_every_body: false, pass: None, read: None }
+        Node { fell: peer.engine.fell_feed(), peer, of, source, keeps_every_body: false, pass: None, app: None }
     }
 
     /// A node that came by the history `way`; `None` where that is no different from another.
@@ -437,65 +451,59 @@ impl<'a> Node<'a> {
         Some(n)
     }
 
-    /// The value, listed parts and backlinks of everything the history writes.
-    fn reads(&mut self) -> Read {
-        let e = &mut self.peer.engine;
-        let on: Vec<(Tid, Ak)> = self.of.things.values().flat_map(|t| [REGISTER, TAG_SET, ITEMS, LINES, BOOK, WORDS, SIGNAL, STATUS, STREAM, NOTICE, LINKS, "holds.0"].map(|a| (*t, ak(a)))).collect();
-        let mut out = Read::default();
-        for (t, a) in on {
-            out.values.extend(e.get(&t, &a).unwrap().map(|v| ((t, a.clone()), format!("{v:?}"))));
-            for p in e.places(&[(t, a.clone())], CommitFrom::Oldest, usize::MAX) {
-                let row = e.commit_row(&p.id, &|_| true, usize::MAX).unwrap();
-                for r in row.iter().flat_map(|r| &r.parts).filter(|r| r.tid == t && r.ak == a) {
-                    out.parts.insert((t, a.clone(), p.id), format!("{:?} {}", r.body, r.valid));
-                }
-            }
-        }
-        for t in self.of.things.values() {
-            for r in e.references_to(t).unwrap() {
-                out.links.entry((*t, r.ak.clone())).or_default().push_str(&format!("{:?} {:?} ", r.source, r.kind));
+    /// Everything the history writes on, as an app asks about it.
+    fn asks(&self) -> Vec<Asks> {
+        let on = self.of.things.values().flat_map(|t| [REGISTER, TAG_SET, ITEMS, LINES, BOOK, WORDS, SIGNAL, STATUS, STREAM, NOTICE, LINKS, "holds.0"].map(|a| (*t, ak(a))));
+        on.flat_map(|(t, a)| [Asks::Value(t, a.clone()), Asks::History(t, a)]).chain(self.of.things.values().map(|t| Asks::Links(*t))).collect()
+    }
+
+    /// What the signals' history shows, a fire at a time.
+    fn fires(&mut self) -> BTreeMap<(Tid, Ak, CommitId), String> {
+        let v = self.peer.engine.view().unwrap();
+        let mut out = BTreeMap::new();
+        for x in self.asks() {
+            let Asks::History(t, a) = x else { continue };
+            for (c, body) in if a.signal() { listed(&v, &t, &a) } else { Vec::new() } {
+                out.insert((t, a.clone(), c), body);
             }
         }
         out
     }
 
     fn listen(&mut self) {
-        self.peer.engine.listen_commits(std::sync::Arc::new(|_| true));
-        self.peer.engine.watch_references();
+        self.peer.engine.hear_fires();
         self.peer.drain_events();
-        self.read = Some(self.reads());
+        let mut follows = Effects::new("test: an app's reads");
+        self.asks().into_iter().for_each(|x| follows.want(x));
+        self.app = Some(App { follows, answers: BTreeMap::new(), fires: self.fires() });
+        self.listens();
     }
 
-    /// Whoever listens was told of all that reads otherwise since the last time: each value, each listed part
-    /// (one that came, went, or turned), each backlink. Telling more is allowed.
+    /// The app learns of all that reads otherwise since the last time: each read by what it was made from, each fire (one
+    /// that came, went, or turned) by being told. Learning of more is allowed.
     fn listens(&mut self) {
-        let Some(was) = self.read.take() else { return };
-        let now = self.reads();
-        let (mut values, mut parts, mut links) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-        for e in self.peer.drain_events() {
-            match e {
-                Event::Applied { changed, .. } | Event::Changed { changed, .. } | Event::Ephemeral { changed, .. } => values.extend(changed),
-                Event::Commits(x) => parts.extend(x.iter().map(|c| (c.tid, c.ak.clone(), c.id))),
-                Event::References(x) => links.extend(x.iter().cloned()),
-                _ => {}
+        let Some(mut app) = self.app.take() else { return };
+        let (v, fires) = (self.peer.engine.view().unwrap(), self.fires());
+        let due: BTreeSet<Asks> = app.follows.due().into_iter().collect();
+        for x in self.asks() {
+            let (now, read) = v.clone().recorded(|| match &x {
+                Asks::Value(t, a) => format!("{:?}", v.get_within(t, a, None).unwrap()),
+                Asks::History(t, a) => format!("{:?}", listed(&v, t, a)),
+                Asks::Links(t) => format!("{:?}", v.references_to(t).unwrap()),
+            });
+            let was = app.answers.insert(x.clone(), now.clone());
+            if due.contains(&x) {
+                app.follows.put(&x, now, read, v.stamp());
+            } else {
+                assert_eq!(was.as_ref(), Some(&now), "a read made from nothing that moved answers otherwise: {x:?}");
             }
         }
-        fn untold<K: Ord + Clone>(was: &BTreeMap<K, String>, now: &BTreeMap<K, String>, told: &BTreeSet<K>) -> Vec<K> {
-            was.keys().chain(now.keys()).filter(|k| was.get(k) != now.get(k) && !told.contains(k)).cloned().collect()
+        let told: BTreeSet<_> = self.peer.drain_events().iter().flat_map(|f| f.iter().map(|c| (c.tid, c.ak.clone(), c.id)).collect::<Vec<_>>()).collect();
+        for k in app.fires.keys().chain(fires.keys()).filter(|k| !told.contains(k)) {
+            assert_eq!(app.fires.get(k), fires.get(k), "nobody is told of a fire on {} {}", self.of.name(&k.0), k.1.as_str());
         }
-        let name = |t: &Tid| self.of.name(t);
-        if let Some((t, a)) = untold(&was.values, &now.values, &values).pop() {
-            panic!("no listener is told that {} {} reads {:?}, and not {:?}", name(&t), a.as_str(), now.values.get(&(t, a.clone())), was.values.get(&(t, a.clone())));
-        }
-        // one not held leaves untold (issues/a-part-not-held-leaves-untold.md)
-        let bare = |k: &(Tid, Ak, CommitId)| !now.parts.contains_key(k) && was.parts.get(k).is_some_and(|x| x.starts_with("NotFetched") || x.starts_with("Purged"));
-        if let Some(k) = untold(&was.parts, &now.parts, &parts).into_iter().find(|k| !bare(k)) {
-            panic!("no listener is told that a part on {} {} reads {:?}, and not {:?}", name(&k.0), k.1.as_str(), now.parts.get(&k), was.parts.get(&k));
-        }
-        if let Some(k) = untold(&was.links, &now.links, &links).pop() {
-            panic!("no listener is told that {} is referred to on {} by {:?}, and not {:?}", name(&k.0), k.1.as_str(), now.links.get(&k), was.links.get(&k));
-        }
-        self.read = Some(now);
+        app.fires = fires;
+        self.app = Some(app);
     }
 
     /// The history's commits as this node gives them on: without what it dropped, one that waits as
@@ -795,13 +803,6 @@ impl<'a> Node<'a> {
         rows.iter().flat_map(|r| &r.parts).filter_map(|p| if let PartBody::Held(Some(Value::Str(v))) = &p.body { Some(v.to_string()) } else { None }).collect()
     }
 
-    /// Whether the app heard that the register of `THING` changed as writes turned valid or invalid.
-    pub fn told_undone(&mut self) -> bool {
-        let on = (self.thing(THING), ak(REGISTER));
-        self.peer.drain_events().iter().any(|e| matches!(e, Event::Changed { cause: Cause::Validity, changed } if changed.contains(&on)))
-    }
-
-    /// Whether `who` holds a role on `THING`, and which.
     pub fn role(&self, who: Who) -> Option<Role> {
         self.role_on(THING, who)
     }

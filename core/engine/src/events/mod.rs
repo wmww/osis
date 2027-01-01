@@ -1,10 +1,10 @@
-//! Engine events (notes/architecture.md §2): typed, sent on subscriber channels after the store
-//! transaction is durable. The `osis` API builds watches on them; node-sync consumes local
-//! commits from them. Notifications noted wait in memory (`notices`) until the node writes them.
+//! What the engine tells (notes/architecture.md §2): the fires of signals that read otherwise (`Fires`), sent once the store
+//! transaction is durable. All else is read, and followed by what it was read from (`osis_base::memo::Effects`).
+//! Notifications noted wait in memory (`notices`) until the node writes them.
 
 pub mod notices;
 
-use osis_base::{ActorId, Ak, CommitId, Mono, Tid, Ts, Time};
+use osis_base::{Ak, CommitId, Mono, Tid};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -15,26 +15,7 @@ pub enum Origin {
     Remote,
 }
 
-/// Why aspects changed without a commit being applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cause {
-    /// Validity changed (un-merge or re-merge, spec/validity.md §2).
-    Validity,
-    /// A delta reached its expiry (spec/history.md §9).
-    Expiry,
-    /// A purge request applied (spec/history.md §8).
-    Purge,
-    /// A late delta of an applied commit joined (spec/commits.md §4).
-    LateDelta,
-    /// This node lost read access and forgot the aspects (spec/keys.md §12 Lost).
-    LostAccess,
-    /// This node forgot its local copy of a released thing (spec/sync-set.md §3).
-    Released,
-    /// A blob arrived that a read of these aspects had missed (spec/data-model.md §6).
-    Fetched,
-}
-
-/// A commit whose listed form at one aspect may read otherwise (`Event::Commits`).
+/// A commit whose listed part at one signal may read otherwise (`Fires`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitChange {
     pub tid: Tid,
@@ -52,37 +33,15 @@ impl CommitChange {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Event {
-    /// A commit applied. `changed`: every `(tid, ak)` whose read may have changed.
-    Applied { id: CommitId, origin: Origin, author: ActorId, ts: Ts, received: Time, changed: Vec<(Tid, Ak)> },
-    /// Late deltas of applied commit `id` joined (reads they changed come as `Changed`).
-    Joined { id: CommitId, origin: Origin, author: ActorId, ts: Ts, received: Time },
-    /// Aspects changed outside a commit's application.
-    Changed { cause: Cause, changed: Vec<(Tid, Ak)> },
-    /// The role timeline's grants of `thing` may have changed.
-    Grants { thing: Tid },
-    /// A creation record arrived: `thing`'s mint-admin grant, its first.
-    Created { thing: Tid },
-    /// A reference index row naming each of these targets on that aspect appeared or went
-    /// (`refs`): their backlinks changed. Only once a backlinks watch was asked for
-    /// (`Engine::watch_references`).
-    References(Arc<Vec<(Tid, Ak)>>),
-    /// Ephemeral state changed in memory (notes/ephemeral.md): `id` is the ephemeral commit that
-    /// carried the change.
-    Ephemeral { id: CommitId, origin: Origin, author: ActorId, ts: Ts, received: Time, changed: Vec<(Tid, Ak)> },
-    /// What these commits' parts on these aspects hold or are judged changed: new, turned valid or
-    /// invalid, body arrived, dropped, purged (`Engine::commit_row` reads them), and ephemeral
-    /// signals fired. One per transaction, or per fire; only once a commit watch was asked for
-    /// (`Engine::watch_commits`).
-    Commits(Arc<Vec<CommitChange>>),
-}
+/// Fires of signals that read otherwise, of one transaction, or one that nobody holds: new, turned valid or invalid, body
+/// arrived, dropped, purged (`Engine::commit_row` reads them). Only once somebody listens (`Engine::hear_fires`).
+pub type Fires = Arc<Vec<CommitChange>>;
 
 /// Subscribers and the queue of events awaiting durability.
 #[derive(Default)]
 pub struct Events {
-    subs: Vec<Sender<Event>>,
-    queued: Vec<Event>,
+    subs: Vec<Sender<Fires>>,
+    queued: Vec<Fires>,
     /// What commits is staged, not durable yet (`Engine::stage`): events wait for `landed`.
     staged: bool,
     /// Notifications noted since the last `settle`, in order: a failed transaction or step drops
@@ -101,7 +60,7 @@ impl Clone for Events {
 }
 
 impl Events {
-    pub fn subscribe(&mut self) -> Receiver<Event> {
+    pub fn subscribe(&mut self) -> Receiver<Fires> {
         let (tx, rx) = channel();
         self.subs.push(tx);
         rx
@@ -110,7 +69,7 @@ impl Events {
     /// Tests only (world copies): `subscribe` whose receiver holds `pending` first, the events a
     /// copied receiver had not read.
     #[doc(hidden)]
-    pub fn test_subscribe_with(&mut self, pending: Vec<Event>) -> Receiver<Event> {
+    pub fn test_subscribe_with(&mut self, pending: Vec<Fires>) -> Receiver<Fires> {
         let (tx, rx) = channel();
         for e in pending {
             let _ = tx.send(e);
@@ -120,7 +79,7 @@ impl Events {
     }
 
     /// Queues an event; sent by `flush` once the transaction is durable.
-    pub fn queue(&mut self, e: Event) {
+    pub fn queue(&mut self, e: Fires) {
         self.queued.push(e);
     }
 

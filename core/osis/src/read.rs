@@ -149,8 +149,8 @@ pub(crate) fn lenient<T>(tid: Tid, ak: &Ak, r: std::result::Result<T, PathError>
 pub(crate) enum Found {
     /// A problem to report.
     Note(Note),
-    /// A read of this aspect, or of this commit there, lacked a blob that is to come (`Engine::missed_blob`).
-    Missed(Tid, Ak, Option<osis_base::CommitId>),
+    /// A read of this commit there lacked a blob that is to come (`Engine::missed_blob`).
+    Missed(Tid, Ak, osis_base::CommitId),
 }
 
 /// A node as one writer step left it, at one time: what every read reads (notes/committed-views.md).
@@ -237,14 +237,10 @@ impl Reader<'_> {
 
     /// `v` (of `tid`'s `ak`) materialized up to the bound; an unreadable link reads as absent at
     /// its position with an `unreadable` notification (spec/data-model.md §6), `None` when it is
-    /// `v` itself or the enum `v` is. A blob not held is noted: its arrival re-delivers the aspect
-    /// to watches (`Engine::missed_blob`).
+    /// `v` itself or the enum `v` is. What a blob's arrival moves, its read follows.
     fn materialize(&mut self, tid: &Tid, ak: &Ak, v: Value, path: &Path) -> Result<Option<Value>> {
         let mut bad = Vec::new();
         let v = materialize(&self.v, tid, v, read_depth(path), self.limit, &mut bad)?;
-        if bad.contains(&osis_blob::Error::Missing) {
-            lock(self.found).push(Found::Missed(*tid, ak.clone(), None));
-        }
         if !bad.is_empty() {
             // each kind of failure once: the detail stays small however many links fail
             let why = bad.iter().map(|e| e.to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join("; ");
@@ -254,13 +250,13 @@ impl Reader<'_> {
     }
 
     /// `v` (the body of `id`'s part on `tid`'s `ak`) with its links replaced, up to `limit`
-    /// bytes; any unreadable link fails it whole. A blob not held is noted: its arrival tells the
-    /// commit to its listeners again (`Engine::missed_blob`).
+    /// bytes; any unreadable link fails it whole. One of a fire whose blob is not held is noted: its arrival
+    /// tells the fire again (`Engine::missed_blob`).
     pub(crate) fn materialized(&mut self, tid: &Tid, ak: &Ak, id: osis_base::CommitId, v: Value, limit: usize) -> Result<Value> {
         let mut bad = Vec::new();
         let v = materialize(&self.v, tid, v, 0, limit, &mut bad)?;
-        if bad.contains(&osis_blob::Error::Missing) {
-            lock(self.found).push(Found::Missed(*tid, ak.clone(), Some(id)));
+        if ak.signal() && bad.contains(&osis_blob::Error::Missing) {
+            lock(self.found).push(Found::Missed(*tid, ak.clone(), id));
         }
         match (bad.into_iter().next(), v) {
             (None, Some(v)) => Ok(v),

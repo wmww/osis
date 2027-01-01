@@ -19,7 +19,6 @@
 
 use crate::engine::{Core, State, DropFor, Dropped, Engine, Hold, Missing, Owned, Tx};
 use crate::error::{Error, Result};
-use crate::events::{Cause, Event};
 use osis_commit::{Header, Kind};
 use osis_base::memo::Memo;
 use osis_base::{Ak, CommitId, Tid};
@@ -497,15 +496,13 @@ pub(crate) fn reopen_late(tx: &mut Tx<'_>, c: &CommitId, ais: &BTreeSet<usize>) 
 /// own is left); a snapshot's keeps its frontiers and `Absorbed`. A part missing or dropped other
 /// than as covered has none: the list alone holds it gone, and a copy joins without it
 /// (`takes_late`, `drop_gone`); one missing is dropped (never fetched).
-/// The aspect, when anything changed.
-fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &[Fragment], in_place: bool) -> Result<Option<(Tid, Ak)>> {
-    let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(None) };
-    let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(None) };
+fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &[Fragment], in_place: bool) -> Result<()> {
+    let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
+    let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(()) };
     if o.is_empty() {
-        return Ok(None);
+        return Ok(());
     }
     tx.core.touch();
-    let k = (a.tid, a.ak.clone());
     list_gone(tx, &a.tid, &a.ak, o);
     let all = writes_of(&m.header, c, ai);
     let (mut body, gives) = held_body(tx, c, ai)?;
@@ -543,7 +540,7 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
         } else {
             crate::apply::rebuild(tx, &a.tid, &a.ak)?;
         }
-        return Ok(Some(k));
+        return Ok(());
     };
     // where its writes sit in the state, for a removal in place: the held writes, kept, are up
     // to date before it leaves them
@@ -570,7 +567,7 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
             Some(at) => gone_in_place(tx, &a.tid, &a.ak, &at, o, revivals)?,
             _ => crate::apply::rebuild(tx, &a.tid, &a.ak)?,
         }
-        return Ok(Some(k));
+        return Ok(());
     }
     if let Some(d) = &mut fire_refs {
         d.add(&body, 1);
@@ -585,7 +582,7 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
         // writes, shredded (every local copy of the writes goes)
         None => crate::apply::rebuild(tx, &a.tid, &a.ak)?,
     }
-    Ok(Some(k))
+    Ok(())
 }
 
 /// The writes of `o` left the held bodies of `(tid, ak)`; `at`, the body that held them, says
@@ -605,15 +602,17 @@ fn gone_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment, o: &[Owned]
 
 /// Expiring snapshot part `ai` of `c` past its expiry (spec/crdt.md §4.7, §8): every node drops its
 /// body whole, its aspect rebuilt from the held bodies (another may still hold a write it carried:
-/// its own delta, a snapshot expiring later). The aspect, when held.
-fn expire_snapshot(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<(Tid, Ak)>> {
-    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(None) };
-    let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(None) };
+/// its own delta, a snapshot expiring later).
+fn expire_snapshot(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
+    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
+    if m.header.aspects.get(ai).is_none() {
+        return Ok(());
+    }
     if !m.holds(ai) {
-        return Ok(None);
+        return Ok(());
     }
     drop_part_for(tx, c, ai, DropFor::Other)?;
-    Ok(Some((a.tid, a.ak)))
+    Ok(())
 }
 
 /// Snapshot part `ai` of `c` carries a copy of a write on its aspect's gone list
@@ -773,7 +772,7 @@ fn stripped_cover(tx: &mut Tx<'_>, s: &CommitId, tid: &Tid, ak: &Ak) -> Result<(
 /// it waiting in the stored pending copy goes at expiry (`strip_pending`); purged, the pend
 /// verdict of the copy reads the request and holds it gone there as `pending_drops` does. A part missing
 /// is gone by the list alone (a copy joins stripped).
-fn hold_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, purged: bool, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+fn hold_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, purged: bool) -> Result<()> {
     tx.core.erased += 1;
     if !purged {
         strip_pending(tx, c, ai)?;
@@ -783,17 +782,14 @@ fn hold_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, purged: bool, changed: &m
     // (spec/crdt.md §4.7); the writes stay wherever another body holds them
     if !purged
         && m.header.kind.is_compaction()
-        && let Some(k) = expire_snapshot(tx, c, ai)?
     {
-        changed.insert(k);
+        expire_snapshot(tx, c, ai)?;
     }
     let own = writes_of(&m.header, c, ai);
-    if let Some(k) = make_leftover(tx, c, ai, &own, &[], !purged)? {
-        changed.insert(k);
-    }
+    make_leftover(tx, c, ai, &own, &[], !purged)?;
     // a memory commit's leftover may be superseded now (spec/sync-compaction.md §2), or covered by a
     // held snapshot (spec/history.md §5); its caller forgets it
-    changed.extend(memory::superseded_rest(tx, c)?);
+    memory::superseded_rest(tx, c)?;
     if let Some(a) = m.header.aspects.get(ai) {
         let k = (a.tid, a.ak.clone());
         if tx.is_memory_commit(c) && tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ai)) {
@@ -808,7 +804,7 @@ fn hold_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, purged: bool, changed: &m
 /// Part `ai` of `c` just joined, carrying a value of a write the gone list names (spec/crdt.md
 /// §4.7: joined stripped): a late copy of an expired or purged delta is held as its leftover
 /// (`make_leftover`); so is a snapshot carrying a copy of such a value (`strip_carried`).
-fn drop_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+fn drop_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     let Some(m) = tx.core.ix.commits.get(c).filter(|m| m.holds(ai) && !m.stripped(ai)) else { return Ok(()) };
     let gone = gone_of(tx.core, &m.header, c, ai);
     if gone.is_empty() {
@@ -820,26 +816,21 @@ fn drop_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(T
         // the state took it stripped (`apply::join_into_state`): only the stored body changes
         if crate::apply::carries_any(tx, c, ai, &list)? {
             strip_carried(tx, c, ai)?;
-            changed.insert(k);
         }
         return Ok(());
     }
     strip_pending(tx, c, ai)?;
-    if let Some(k) = make_leftover(tx, c, ai, &gone, &[], false)? {
-        changed.insert(k);
-    }
+    make_leftover(tx, c, ai, &gone, &[], false)?;
     Ok(())
 }
 
 /// After commit `id` applied (`ais` `None`) or its late parts `ais` joined: their expiry (now or
 /// by the drop table), held purge requests against them, and the purge request they bring against
 /// held deltas.
-pub(crate) fn on_late(tx: &mut Tx<'_>, id: &CommitId, ais: Option<&BTreeSet<usize>>, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+pub(crate) fn on_late(tx: &mut Tx<'_>, id: &CommitId, ais: Option<&BTreeSet<usize>>) -> Result<()> {
     let Some(h) = tx.core.ix.commits.get(id).map(|m| m.header.clone()) else { return Ok(()) };
-    let mut purged = BTreeSet::new();
-    on_parts(tx, id, &h, ais.cloned().unwrap_or_else(|| (0..h.aspects.len()).collect()), &mut purged, changed)?;
-    purge::apply_request(tx, id, &h, ais, &mut purged)?;
-    purged_changed(tx, purged, changed);
+    on_parts(tx, id, &h, ais.cloned().unwrap_or_else(|| (0..h.aspects.len()).collect()))?;
+    purge::apply_request(tx, id, &h, ais)?;
     Ok(())
 }
 
@@ -854,23 +845,23 @@ fn carried_gone(core: &Core, tid: &Tid, ak: &Ak, src: &osis_crdt::Source) -> boo
 /// or covers. One gone (a copy of an expired or purged delta, joined stripped) is held
 /// as its leftover: the list holds only what is past its expiry or a standing purge drops
 /// (`rejudge_purges` takes the rest out; `drop_gone`).
-fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, purged: &mut BTreeSet<(Tid, Ak)>, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>) -> Result<()> {
     for &ai in &ais {
         let Some(a) = h.aspects.get(ai) else { continue };
         // past its expiry its writes go now; later, by the drop table (`drops::judge`)
         if let Some(t) = a.expires {
             bounds::follow(tx, &a.tid, &a.ak)?;
             if t <= tx.now().0 {
-                hold_gone(tx, id, ai, false, purged)?;
+                hold_gone(tx, id, ai, false)?;
             }
         }
-        purge::purge_arrived(tx, id, h, ai, purged)?;
+        purge::purge_arrived(tx, id, h, ai)?;
         // a snapshot's copies of commits not held here, judged by its facts; a commit whose copies
         // were judged so: its header decides from now on (spec/history.md §8 Without the header)
         if h.kind.is_compaction() || carried_gone(tx.core, &a.tid, &a.ak, &h.form.own_source(h.author(), *id)) {
-            purge::rejudge_carried(tx, &a.tid, &a.ak, purged)?;
+            purge::rejudge_carried(tx, &a.tid, &a.ak)?;
         }
-        drop_gone(tx, id, ai, purged)?;
+        drop_gone(tx, id, ai)?;
         // a signal body goes at its keep bound, whole or as its leftover, by its aspect's walk
         // (`leaving`)
         if a.ak.signal() {
@@ -883,24 +874,16 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
     }
     if h.ephemeral.is_some() {
         let aspects = ais.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| (a.tid, a.ak.clone())).collect();
-        changed.extend(memory::drop_superseded_by(tx, id)?);
+        memory::drop_superseded_by(tx, id)?;
         memory::drop_covered(tx, &aspects, Some(id), Some(id))?;
     }
     Ok(())
 }
 
-fn purged_changed(tx: &mut Tx<'_>, purged: BTreeSet<(Tid, Ak)>, changed: &mut BTreeSet<(Tid, Ak)>) {
-    if !purged.is_empty() {
-        tx.core.events.queue(Event::Changed { cause: Cause::Purge, changed: purged.iter().cloned().collect() });
-        changed.extend(purged);
-    }
-}
-
-/// Part `ai` of `c` past its expiry (spec/history.md §9): its own writes go (`hold_gone`), the
-/// aspects that changed to `changed`. The act of a held part's expiry (`drops::judge`) and of a
+/// Part `ai` of `c` past its expiry (spec/history.md §9): its own writes go (`hold_gone`). The act of a held part's expiry (`drops::judge`) and of a
 /// part waiting in a stored pending copy (`expire_waiting`).
-pub(crate) fn expire(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
-    hold_gone(tx, c, ai, false, changed)
+pub(crate) fn expire(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
+    hold_gone(tx, c, ai, false)
 }
 
 /// The parts of commit `id`'s stored pending copy (header `h`, resolved) past their expiry go
@@ -911,14 +894,10 @@ pub(crate) fn expire_waiting(tx: &mut Tx<'_>, id: &CommitId, pending: &osis_comm
     if ais.is_empty() {
         return Ok(());
     }
-    let mut changed = BTreeSet::new();
     for ai in ais {
-        expire(tx, id, ai, &mut changed)?;
+        expire(tx, id, ai)?;
     }
     memory::forget_if_spent(tx, id)?;
-    if !changed.is_empty() {
-        tx.core.events.queue(Event::Changed { cause: Cause::Expiry, changed: changed.into_iter().collect() });
-    }
     Ok(())
 }
 
@@ -941,11 +920,9 @@ fn forget_in(tx: &mut Tx<'_>, cs: &[CommitId]) -> Result<()> {
             })?;
         }
         // its copies a held snapshot carries are judged as a commit not held from now on
-        let mut changed = BTreeSet::new();
         for (memory, tid, ak) in aspects {
-            tx.in_class(memory, |tx| purge::rejudge_carried(tx, &tid, &ak, &mut changed))?;
+            tx.in_class(memory, |tx| purge::rejudge_carried(tx, &tid, &ak))?;
         }
-        purged_changed(tx, changed, &mut BTreeSet::new());
         Ok(())
     })
 }

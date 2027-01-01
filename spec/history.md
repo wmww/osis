@@ -198,12 +198,12 @@ A node forgets a commit, header and ID included, only where forgetting changes n
   - The passes are: a complete pass (spec/sync-status.md §1); a **delivery**, one read of a connection, until no message it completed waits to be applied and every request sent while taking it is answered or has waited as long as the stall rule waits (spec/sync-streams.md §4 Bodies); and a call taking something by hand (keys shown, a delivery by hand), until it returns. What the peer sends later is another delivery, so no peer extends one, however it sends.
 
 ## 13. Listing
-A node shows of an aspect's commits only its accessible history and its own invalid parts.
-- The **listed** parts of an aspect are those in accessible history (§3), the current value's among them, and this node's own invalid deltas, marked invalid. An aspect without history lists nothing. A commit is listed at an aspect while it has a listed part there.
+A node shows of an aspect's commits only its accessible history.
+- The **listed** parts of an aspect are those in accessible history (§3), the current value's among them. An aspect without history lists nothing. A commit is listed at an aspect while it has a listed part there.
 - A delta whose body is yet to be fetched is listed, as not held, where it is in history whenever it was replaced.
 - A purged part is listed, as purged, while a body of it replaced at its own `ts` would be in history and it is not past its expiry (nor, a fire, its keep bound), judged from its header and the setting alone.
 - Nothing else is listed, held or not.
-- **Listeners** hear a write only as a listed commit: at the end of each storage transaction, of every commit whose listed part reads otherwise after it (applied, joined late, turned valid or invalid, purged, dropped). A commit leaving the listing and showing again is told again. An honored version (§7) is told as its original's change, and as itself only when listed of its own before or after.
+- **Hearing a signal**: who listens to a signal is told, at the end of each storage transaction, of every fire whose listed part reads otherwise after it (applied, joined late, turned valid or invalid, purged, dropped). A fire leaving the listing and showing again is told again. An honored version (§7) is told as its original's change, and as itself only when listed of its own before or after.
 
 ## 14. Undo
 An **undo commit** is an ordinary content commit whose `undoes` names the undone commit's ID. Its deltas are ordinary writes the undoing node chooses: a receiver judges it as any content commit (spec/validity.md §2) and never derives its writes again. Every rule here binds the undoing node only. Redo is an undo of the undo commit. An ephemeral commit is undone by an ephemeral undo commit, from the accessible history held in memory.

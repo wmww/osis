@@ -63,7 +63,7 @@ pub(crate) use tx::{clear_table, scan_local_pages, scan_table};
 
 use crate::apply::Reason;
 use crate::error::{Error, Result};
-use crate::events::{Event, Events};
+use crate::events::{Events, Fires};
 use crate::identity::Identity;
 use clock::Hlc;
 use facts::Facts;
@@ -366,10 +366,8 @@ pub struct Core {
     #[cfg(debug_assertions)]
     pub(crate) unchecked: checks::Unchecked,
     pub events: Events,
-    /// Who listens to commit changes.
-    pub(crate) listeners: listing::Listeners,
-    /// Someone may listen to backlinks (`Engine::watch_references`).
-    pub(crate) refs_watched: bool,
+    /// Somebody hears fires (`Engine::hear_fires`).
+    pub(crate) fires_heard: bool,
     /// A delivery's batch (spec/validity.md §5.1) runs (`Engine::begin_batch`): its writer steps end no batch. Outside
     /// one each writer step is a batch.
     pub(crate) batch: bool,
@@ -410,13 +408,10 @@ pub struct Core {
     pub(crate) bounds: crate::retention::bounds::Memos,
     /// The roots each source of a thing links (`engine/tree_refs.rs`).
     pub(crate) tree_roots: memo::Memo<(Tid, tree_refs::Source), Arc<Vec<osis_base::Link>>>,
-    /// Aspects (`None`) and commits' parts (`Some`, that change's) a read found a link of whose
-    /// blob is not held (`Engine::missed_blob`): the next blob stored re-delivers them to watches
-    /// (`Tx::store_blobs`: `Cause::Fetched`, `Event::Commits`). Bounded by the aspects and entries
-    /// held. A link whose blob never comes stays noted while a watch re-reads it, so each blob
-    /// stored costs a re-read of the watched aspects and entries holding one (an aspect's re-read
-    /// already costs its size).
-    pub missed: BTreeSet<(Tid, Ak, Option<CommitId>)>,
+    /// Commits' parts a read found a link of whose blob is not held (`Engine::missed_blob`): the next blob stored tells them
+    /// to who hears them again (`Tx::store_blobs`). Bounded by the entries held. A link whose blob never comes stays noted
+    /// while a hearer reads it again, so each blob stored costs a read of the entries holding one.
+    pub missed: BTreeSet<(Tid, Ak, CommitId)>,
     /// Stored commit records and their parts, decoded once per write of the record
     /// (`decoded::DecodedCommits`).
     pub(crate) decoded: decoded::DecodedCommits,
@@ -428,7 +423,7 @@ impl Core {
     /// again); event subscribers neither (`Events`).
     pub(crate) fn test_copy(&self) -> Core {
         let mut c = self.clone();
-        c.listeners = Default::default();
+        c.fires_heard = false;
         c
     }
 }
@@ -762,8 +757,7 @@ impl Core {
             #[cfg(debug_assertions)]
             unchecked: Default::default(),
             events: Events::default(),
-            listeners: Default::default(),
-            refs_watched: false,
+            fires_heard: false,
             batch: false,
             own_owed: Default::default(),
             own_partway: 0,
@@ -1111,14 +1105,14 @@ impl Engine {
     }
 
     /// A channel of engine events, sent after durability.
-    pub fn subscribe(&mut self) -> Receiver<Event> {
+    pub fn subscribe(&mut self) -> Receiver<Fires> {
         self.core.events.subscribe()
     }
 
     /// Tests only (world copies): a subscription whose receiver holds `pending` first
     /// (`Events::test_subscribe_with`).
     #[doc(hidden)]
-    pub fn test_subscribe_with(&mut self, pending: Vec<Event>) -> Receiver<Event> {
+    pub fn test_subscribe_with(&mut self, pending: Vec<Fires>) -> Receiver<Fires> {
         self.core.events.test_subscribe_with(pending)
     }
 

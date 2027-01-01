@@ -10,13 +10,11 @@ use crate::engine::maps::JSet;
 use crate::engine::records;
 use crate::engine::{Core, DropFor, Tx};
 use crate::error::Result;
-use crate::events::{Cause, Event};
 use osis_base::{Ak, CommitId, Tid};
 use osis_commit::Header;
 use osis_store::Shred;
 use std::collections::BTreeSet;
 
-const CREATED: &str = osis_commit::retention::CREATED;
 
 /// Whether a destroyed thing keeps and still takes the parts of a commit with header `h`, whatever its stamp: its role
 /// commits, which say whether a destruction stands.
@@ -30,23 +28,17 @@ pub(crate) fn settle(tx: &mut Tx<'_>, turned: BTreeSet<Tid>) -> Result<()> {
     for t in due.iter().chain(&fell) {
         note(tx, t, due.contains(t));
     }
-    let mut changed = BTreeSet::new();
     for t in &fell {
         // the parts it dropped are fetched again by their drop verdicts (`drops`), but those a held
-        // request drops, gone again; reads of the thing and its roles move, and whatever waited on
+        // request drops, gone again, and whatever waited on
         // it is judged again
         tx.core.ix.held.record_back(*t);
-        super::purge::rejudge_thing(tx, t, &mut changed)?;
-        reads_again(t, &mut changed);
+        super::purge::rejudge_thing(tx, t)?;
     }
     for t in &due {
-        destroy_thing(tx, t, &mut changed)?;
+        destroy_thing(tx, t)?;
     }
-    crate::apply::rejudged(tx, false)?;
-    if !changed.is_empty() {
-        tx.core.events.queue(Event::Changed { cause: Cause::Expiry, changed: changed.into_iter().collect() });
-    }
-    Ok(())
+    crate::apply::rejudged(tx, false)
 }
 
 /// Things whose destruction was acted on (`settle`).
@@ -76,19 +68,8 @@ pub(crate) fn rebuilt(tx: &mut Tx<'_>) {
     }
 }
 
-/// What reads differently once `t` reads as gone or back while its record stays held.
-fn reads_again(t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) {
-    for ak in [CREATED, "roles.0"] {
-        if let Ok(ak) = Ak::new(ak) {
-            changed.insert((*t, ak));
-        }
-    }
-}
-
 /// Drops everything of `t` (`settle`) but what stays (`stays`).
-fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
-    // what stays still reads as gone (`Core::exists`): observers hear it
-    reads_again(t, changed);
+fn destroy_thing(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     let keeps = |core: &Core, id: &CommitId| core.ix.commits.get(id).is_some_and(|m| stays(&m.header));
     // per aspect what goes, and whether anything of it stays
     let of = tx.core.aspects_of(t).map(|((_, ak), s)| {
@@ -106,7 +87,6 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
     }
     for (ak, ..) in &partly {
         crate::apply::rebuild(tx, t, ak)?;
-        changed.insert((*t, ak.clone()));
     }
     for (ak, ..) in &aspects {
         let k = (*t, ak.clone());
@@ -119,7 +99,6 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
         crate::apply::unindex::unforgotten(tx, &k);
         super::resnapshots::unowe(tx, t, ak);
         super::gone::clear(tx, t, ak);
-        changed.insert(k);
     }
     // its history cursors and rows (`leaving`), purged parts' included: the parts it dropped may
     // be none (every one purged), so no part's change dates them out

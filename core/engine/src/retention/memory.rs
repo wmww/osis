@@ -16,18 +16,16 @@ use osis_crdt::Fragment;
 use std::collections::BTreeSet;
 
 /// Delta `ai` of memory commit `c` vanishes whole: its body drops and the aspect is rebuilt
-/// without its writes (resets and removals included), as at a node that never held it. The
-/// aspect, when anything went.
-pub(crate) fn vanish(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<(Tid, Ak)>> {
-    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(None) };
-    let Some(a) = m.header.aspects.get(ai) else { return Ok(None) };
+/// without its writes (resets and removals included), as at a node that never held it.
+pub(crate) fn vanish(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
+    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
+    let Some(a) = m.header.aspects.get(ai) else { return Ok(()) };
     if m.is_dropped(ai) {
-        return Ok(None);
+        return Ok(());
     }
     let (tid, ak) = (a.tid, a.ak.clone());
     super::drop_part(tx, c, ai)?;
-    crate::apply::rebuild(tx, &tid, &ak)?;
-    Ok(Some((tid, ak)))
+    crate::apply::rebuild(tx, &tid, &ak)
 }
 
 /// A held part on memory aspect `(tid, ak)` falls here (turns invalid, `apply::validity`, or is
@@ -75,7 +73,7 @@ pub(crate) fn forget_if_spent(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
 /// valid held part of another commit of its author supersedes (`supersedes`) vanishes whole. Run when parts of a memory aspect turn valid (each commit judged
 /// against every other: a cost per flip quadratic in the commits held on the aspect). The aspects
 /// changed.
-pub(crate) fn drop_superseded(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>) -> Result<BTreeSet<(Tid, Ak)>> {
+pub(crate) fn drop_superseded(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>) -> Result<()> {
     let mut cands: BTreeSet<CommitId> = BTreeSet::new();
     for k in aspects {
         for (_, c) in tx.core.ix.by_aspect.get(k).into_iter().flatten() {
@@ -93,9 +91,9 @@ pub(crate) fn drop_superseded(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>) ->
 /// now. Cost: `id`'s parts decoded once, and the author's held expiring parts filed at one of
 /// their places (`Supersedable`) decoded once each: what the author holds at those
 /// places alone. Those spent are forgotten (`forget_if_spent`), but `id` (its caller forgets it
-/// once done). The aspects changed.
-pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTreeSet<(Tid, Ak)>> {
-    let Some(m) = tx.core.ix.commits.get(id).filter(|m| plain_memory(m)).cloned() else { return Ok(BTreeSet::new()) };
+/// once done).
+pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
+    let Some(m) = tx.core.ix.commits.get(id).filter(|m| plain_memory(m)).cloned() else { return Ok(()) };
     let mut cands: BTreeSet<CommitId> = [*id].into();
     for (ai, a) in m.header.aspects.iter().enumerate() {
         let Some(q_exp) = a.expires.filter(|_| m.holds(ai)) else { continue };
@@ -186,9 +184,8 @@ fn index_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &Fragment) -> BTreeSe
 
 /// Of `cands`, each held part superseded (`superseder`) vanishes whole, marked so
 /// (`Dropped::superseded`: its drop stands until a held part on its aspect falls, `fell`), and
-/// a commit so spent is forgotten (`forget_if_spent`), but `keep`. The aspects changed.
-fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&CommitId>) -> Result<BTreeSet<(Tid, Ak)>> {
-    let mut changed = BTreeSet::new();
+/// a commit so spent is forgotten (`forget_if_spent`), but `keep`.
+fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&CommitId>) -> Result<()> {
     for c in cands {
         let n = tx.core.ix.commits.get(&c).map_or(0, |m| m.view.aspects.len());
         for ai in 0..n {
@@ -198,7 +195,7 @@ fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&
             if !superseder(tx, &c, ai)? {
                 continue;
             }
-            changed.extend(vanish(tx, &c, ai)?);
+            vanish(tx, &c, ai)?;
             if let Some(mut m) = tx.core.ix.commits.get(&c).cloned()
                 && let Some(d) = m.dropped_mut(ai)
             {
@@ -210,7 +207,7 @@ fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&
             forget_if_spent(tx, &c)?;
         }
     }
-    Ok(changed)
+    Ok(())
 }
 
 /// spec/sync-compaction.md §2 (compaction, memory class): on `aspects`, each held memory body a valid held
@@ -299,8 +296,8 @@ pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep:
 /// After a part of memory commit `c` went at its expiry: `c` alone is judged again
 /// (spec/sync-compaction.md §2: its leftover may be superseded now). Not forgotten here: its caller
 /// does.
-pub(crate) fn superseded_rest(tx: &mut Tx<'_>, c: &CommitId) -> Result<BTreeSet<(Tid, Ak)>> {
-    let Some(n) = tx.core.ix.commits.get(c).filter(|m| plain_memory(m)).map(|m| m.parts()) else { return Ok(BTreeSet::new()) };
+pub(crate) fn superseded_rest(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
+    let Some(n) = tx.core.ix.commits.get(c).filter(|m| plain_memory(m)).map(|m| m.parts()) else { return Ok(()) };
     // a leftover writes at fewer places: filed again under its least
     for ai in 0..n {
         if tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ai)) {

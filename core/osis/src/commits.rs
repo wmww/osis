@@ -187,14 +187,13 @@ impl Effect {
     }
 }
 
-/// `row` as a `Commit` with its valid parts in `scope`, its links read up to `limit` bytes; `None` where there is none. A
+/// `row` as a `Commit` with its parts in `scope`, its links read up to `limit` bytes; `None` where there is none. A
 /// link whose value cannot be read here (a blob to come, or another's bad link: no one's error) reads as not here; any other
 /// failure is returned.
 fn commit_of(r: &mut Reader<'_>, effect: &mut Effect, row: CommitRow, scope: &Scope, limit: usize) -> Result<Option<Commit>> {
     let mut parts = Vec::with_capacity(row.parts.len());
     for p in row.parts {
-        // (what this node wrote and nobody takes is no history: two nodes tell one: notes/api-design.md, statement 7)
-        if !p.valid || !scope.holds(p.tid, &p.ak) {
+        if !scope.holds(p.tid, &p.ak) {
             continue;
         }
         let body = match p.body {
@@ -278,7 +277,7 @@ impl Osis {
             return self.hear_far(thing, ak, f);
         }
         self.locked(|l| {
-            l.engine().listen_commits(d.heard_on());
+            l.engine().hear_fires();
             d.hear(l.seq + 1, Some((thing, ak.clone())), self.acting, Box::new(move |db, x| {
                 // (one it may not read, or not shown any more, is not told)
                 if let Heard::Commit { id, fired } = x
@@ -413,7 +412,7 @@ fn as_written(r: &Reader<'_>, id: osis_base::CommitId, budget: usize) -> Result<
 fn written(r: &Reader<'_>, id: CommitId, budget: usize) -> Result<BTreeMap<CommitPos, Vec<(Tid, Ak)>>> {
     let mut all: BTreeMap<CommitPos, Vec<(Tid, Ak)>> = BTreeMap::new();
     let Some(row) = r.v.commit_row(&id.0, &|t| r.shows(t), budget)? else { return Ok(all) };
-    for p in row.parts.iter().filter(|p| p.valid) {
+    for p in &row.parts {
         all.entry(CommitPos { ts: row.ts, id: id.0 }).or_default();
         // (the fire's own place comes first)
         for at in r.v.version_places(&p.tid, &p.ak, &id.0, Start::Oldest.into(), usize::MAX).into_iter().skip(1) {

@@ -9,7 +9,7 @@ use crate::syncing::{Asked, Statuses, Syncs};
 use crate::watch::{Dispatch, Msg, Read, Reading, Readings, lock};
 use osis_base::{ActorId, Clock, SystemClock, Tid};
 use osis_crypto::{OsRng, SeededRng};
-use osis_engine::{Engine, Event};
+use osis_engine::{Engine, Fires};
 use osis_schema::{Schema, core_types as ct};
 use osis_store::{MemoryBackend, MemoryRoot};
 use std::sync::mpsc::Receiver;
@@ -94,7 +94,7 @@ impl Default for AppConfig {
 /// sequence number and the handle's bookkeeping, all under one lock.
 pub(crate) struct Locked {
     pub node: osis_sync::Node,
-    pub events: Receiver<Event>,
+    pub events: Receiver<Fires>,
     pub seq: u64,
     /// What sync steps under this hold gave, for `Net::carry`.
     pub out: Vec<osis_sync::Out>,
@@ -960,13 +960,11 @@ impl Reads {
         crate::port::serve(&self.inner, port);
     }
 
-    /// Queues what the engine tells of commits for the dispatcher: what hears fires.
+    /// Queues the fires the engine tells of for the dispatcher.
     fn drain(&self, l: &mut Locked) {
-        while let Ok(e) = l.events.try_recv() {
-            if let Event::Commits(all) = e {
-                l.seq += 1;
-                self.inner.dispatch.send(l.seq, Msg::Commits(all));
-            }
+        while let Ok(all) = l.events.try_recv() {
+            l.seq += 1;
+            self.inner.dispatch.send(l.seq, Msg::Fires(all));
         }
     }
 }

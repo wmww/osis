@@ -140,7 +140,7 @@ impl Engine {
     /// state with it (notes/test-harnesses.md, Copied worlds): its store over test copies of the backend
     /// and root (`osis_store::Store::test_copy`), its indexes, caches and memos, its rngs
     /// continuing the same streams (`NodeRng::test_copy`). It goes on exactly as this one would.
-    /// Not copied: event subscribers and commit listeners (their owner subscribes and listens
+    /// Not copied: event subscribers and whether fires are heard (their owner subscribes and hears
     /// again). Never in a product: the copy is the same node, its identity, session and rng
     /// stream twice, so the two would reuse nonces, counters and commit IDs. Called inside a
     /// world copy (`osis_base::copying`) to copy several nodes and what they share as one.
@@ -787,7 +787,7 @@ impl super::Core {
             // a transaction's work, empty between them
             work: _, own_owed: _, own_partway: _,
             // who listens, and what a read of this run missed
-            events: _, listeners: _, refs_watched: _, missed: _, fell: _,
+            events: _, fires_heard: _, missed: _, fell: _,
             // what faulted, tried again at an open
             drops_aside: _, covers_aside: _,
             // each with memos, and waits of this run's passes

@@ -61,7 +61,7 @@ impl Engine {
     }
 
     /// Fires `signals` as their relay-only commit `built` (`relay`): queued for sync when it is
-    /// relayed, told to commit listeners here as it is (`CommitChange::fired`). Cannot fail.
+    /// relayed, told to who hears fires here as it is (`CommitChange::fired`). Cannot fail.
     pub(super) fn fire(&mut self, signals: Vec<(Tid, Ak, Value)>, ts: Ts, by: ActorId, built: (EphCommit, bool)) -> Written {
         let (c, synced) = built;
         let id = c.id;
@@ -69,7 +69,7 @@ impl Engine {
             self.eph.signals.push(c);
         }
         let fired = fired(signals, id, by, ts, self.core.now());
-        self.core.commits_fired(fired);
+        self.core.fired(fired);
         Written { id, ts }
     }
 
@@ -106,7 +106,7 @@ impl Engine {
 
     /// Receives a relay-only commit (spec/sync-compaction.md §2): dropped unopened when outside its replay
     /// window or delivered before (`MAX_DELIVERED`, per-author floors); else verified like any
-    /// commit, its valid signal parts not delivered before told to commit listeners once, and nothing
+    /// commit, its valid signal parts not delivered before told to who hears fires once, and nothing
     /// of it kept. Whether it was new here (a co-reader peer passes a new one on). Bad input is
     /// an error.
     pub(crate) fn ingest_relay_blob(&mut self, blob: CommitBlob) -> Result<bool> {
@@ -178,7 +178,7 @@ impl Engine {
         r.floor.retain(|_, f| !ended(*f));
         let received = self.core.now();
         let fired = fired(signals, id, h.author(), h.ts, received);
-        self.core.commits_fired(fired);
+        self.core.fired(fired);
         Ok(true)
     }
 }
@@ -189,7 +189,7 @@ fn fired(signals: Vec<(Tid, Ak, Value)>, id: CommitId, author: ActorId, ts: Ts, 
     if signals.is_empty() {
         return Vec::new();
     }
-    let parts: Vec<PartRow> = signals.into_iter().map(|(tid, ak, v)| PartRow { tid, ak, valid: true, version: None, body: PartBody::Held(Some(v)) }).collect();
+    let parts: Vec<PartRow> = signals.into_iter().map(|(tid, ak, v)| PartRow { tid, ak, version: None, body: PartBody::Held(Some(v)) }).collect();
     let row = CommitRow { id, kind: Kind::Content, undoes: None, author, ts, received, parts };
     row.parts.iter().map(|p| CommitChange { tid: p.tid, ak: p.ak.clone(), id, fired: Some(row.clone()) }).collect()
 }
