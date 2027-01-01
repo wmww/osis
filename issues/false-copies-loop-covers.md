@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: security, engine, crdt, retention, spec, purge
 
-By spec (spec/validity.md §2.4 Copies).
+By spec (spec/validity.md §2.4). One cause with the late write and the loss under a cut snapshot: notes/studies/snapshots.md.
 - **A forged value**: where both copies are held, byte order picks one, and the forger can choose a winning one. No API names the author of a write held only in a snapshot, so it shows in reads and never under a name in the history. Nothing below detects an invented write.
 - **A false author in `Facts`**: naming itself lets a writer erase an admin's write at nodes holding only the snapshot. Gone with the purge design (issues/purge-history-expiry.md).
 - **Deleted content stays**: writer W's entry is `d`; an entry `k` is marked purge on replace. H writes a snapshot of both with a false copy of `d`. W sets `k`: H's snapshot now holds a dead marked write, so W owes a cover (spec/history.md §4), and none covers it, as a cover must hold each live write with the body's payload (§5). An expiring write carried as a lasting one does the same. Nobody loops on it (engine `history::hostile::a_false_copy_beside_a_write_purged_on_replace_stops_nobody`). Revoking H ends it.

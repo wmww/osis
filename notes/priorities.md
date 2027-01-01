@@ -13,7 +13,7 @@ Read `vision/` first (`vision/forks.md` is still to come from Tess). The aim is 
    - issues/kept-where-had-in-time-alone.md, issues/a-thing-counts-as-read-too-early.md, and where osis-perm and the model differ (issues/perm-and-the-model-differ-on-a-hidden-vouch.md);
    - path keys (issues/path-keys.md), as they change what a vouch names and who sees who wrote a commit;
    - several authors in one commit (issues/multi-actor-commits.md), as far as the commit's format goes, so that it changes once.
-2. **Build it**: formats, osis-perm, engine, sync, API. What a succession tells outsiders goes with it (issues/engine-on-actors-unchecked.md, issues/actor-aspects-grow.md).
+2. **Build it**: formats, osis-perm, engine, sync, API. Two rules for snapshots go with it (issues/snapshots-as-plain-content.md). What a succession tells outsiders goes with it (issues/engine-on-actors-unchecked.md, issues/actor-aspects-grow.md).
 3. **Attack the whole, bring the notes up to date, pass the merge gate, merge**:
    - attack what changed and what nobody has attacked: the public's well-known keys, a blind store's room in a fork of keys, two hostile parties together;
    - notes/opaque-for-tess.md goes.
@@ -21,7 +21,7 @@ Read `vision/` first (`vision/forks.md` is still to come from Tess). The aim is 
 Beside it, one or two jobs at a time on simplification: the rule for blind stores in an open fork (issues/store-serves-by-no-side.md), then notes and issues, then slow tests (issues/test-time.md).
 
 ## Backlog (after merge to `main`)
-1. **Permissions and history:** deputize (issues/deputize.md), list naming a snapshot not held (issues/list-naming-a-snapshot-not-held.md), purge and history to `vision/` (issues/purge-history-expiry.md).
-2. **Snapshots:** late revoked writes (issues/snapshot-keeps-late-revoked-write.md), false copies (issues/false-copies-loop-covers.md).
+1. **Permissions and history:** deputize (issues/deputize.md), purge and history to `vision/` (issues/purge-history-expiry.md).
+2. **Snapshots** (notes/studies/snapshots.md): late revoked writes (issues/snapshot-keeps-late-revoked-write.md), false copies (issues/false-copies-loop-covers.md).
 3. **Limits and scaling:** issues/resource-limits.md, issues/dial-candidates.md, issues/stall-rule-reads-one-connection.md, issues/start-cost-grows-with-held.md, issues/many-things-cost.md, issues/memory-per-commit.md, issues/signature-cost.md.
 4. **Sync, engine and structure:** issues/p2p-own.md, issues/ui-thread-waits-on-node.md, issues/structural-guards.md, issues/core-structure.md, issues/field-rows-too-large.md, issues/close-leaves-adminless.md, issues/diverged-while-held.md, issues/sync-unbuilt.md, and remaining untested promises (notes/promises.md).

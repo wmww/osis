@@ -18,5 +18,5 @@ The one way honest nodes can read differently: a lowering arriving late turns ap
 **Holes left**
 - A hostile writer signing two commits with one counter voids both, where both are known. A node that forgot the first counts the second.
 - Two clocks on either side of a keep bound or an expiry differ for seconds.
-- **Session-sources double revoke**: a write a revoker left out because a snapshot covered it is lost everywhere if that snapshot's author is then revoked without listing it.
+- **Session-sources double revoke**: a write a revoker left out because a snapshot covered it is lost everywhere if that snapshot's author is then revoked without listing it, and no writer still in had the snapshot in time to vouch for it.
 - Writes a revoker had not received are lost unless a witness lists them.
