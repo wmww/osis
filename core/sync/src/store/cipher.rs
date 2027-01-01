@@ -57,9 +57,6 @@ impl osis_store::BlobView for View {
     fn read(&self, id: &BlobId, offset: u64, len: usize) -> Res<Option<Vec<u8>>> {
         self.either(|t| t.read_blob(id, offset, len))
     }
-    fn len(&self, id: &BlobId) -> Res<Option<u64>> {
-        self.either(|t| t.blob_len(id))
-    }
 }
 
 impl osis_store::CipherStore for Inner {
@@ -72,11 +69,11 @@ impl osis_store::CipherStore for Inner {
     }
 
     fn held(&mut self, id: &BlobId) -> Res<bool> {
-        let key = rows::engine_key(id);
-        if self.read_in(true, |t, _| Ok(t.get_local(&key)?.is_some())).map_err(to_store)? {
-            return Ok(true);
-        }
-        self.engine_tx(|t, _| Ok(t.get_local(&key)?.is_some()))
+        Ok(self.in_memory(id)? || self.engine_tx(|t, _| Ok(t.get_local(&rows::engine_key(id))?.is_some()))?)
+    }
+
+    fn in_memory(&mut self, id: &BlobId) -> Res<bool> {
+        self.read_in(true, |t, _| Ok(t.get_local(&rows::engine_key(id))?.is_some())).map_err(to_store)
     }
 
     fn read(&mut self, id: &BlobId, offset: u64, len: usize) -> Res<Option<Vec<u8>>> {
@@ -116,21 +113,15 @@ impl osis_store::CipherStore for Inner {
         Ok(true)
     }
 
-    /// A blob held in memory goes from the memory part whatever `memory` says (a durable-mode
-    /// transaction may release an ephemeral blob); `memory` keeps a durable hold.
-    fn release(&mut self, id: &BlobId, memory: bool) -> Res<()> {
-        let key = rows::engine_key(id);
+    fn release(&mut self, id: &BlobId) -> Res<()> {
         let release = |t: &mut Transaction<'_>, env: &mut super::Env<'_>| {
-            t.remove_local(&key, Shred::No)?;
+            t.remove_local(&rows::engine_key(id), Shred::No)?;
             unref(t, env, id)
         };
-        if self.read_in(true, |t, _| Ok(t.get_local(&key)?.is_some())).map_err(to_store)? {
-            return self.write_in(true, release).map_err(to_store);
+        match self.in_memory(id)? {
+            true => self.write_in(true, release).map_err(to_store),
+            false => self.engine_tx(release),
         }
-        if memory {
-            return Ok(());
-        }
-        self.engine_tx(release)
     }
 
     /// The engine forgot blob `id` with its commit: its own entries go under every unit, with

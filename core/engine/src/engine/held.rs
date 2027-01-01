@@ -2,12 +2,10 @@
 //! the held role commits, by commit and by thing, persistent (a mark is a clone, `Held::restore`),
 //! remembering what moved since perm last took it (`take_moves`). `Perms`: `osis_perm::Perm` over them.
 //!
-//! Reads and changes are stamped for memos (`memo::Stamps`): a record by its thing (`created`), all else per key of each
-//! map (`Row`), and what is read of perm by what it can see (`Read`).
+//! `Held` is made of stamped maps; what is read of perm is stamped by what it can see (`PermStamps`).
 
-use super::maps::Indexed;
+use super::maps::{Indexed, JMap, JNested, JSetMap};
 use crate::apply::Lack;
-use imbl::{OrdMap, OrdSet};
 use osis_base::memo::Stamps;
 use osis_base::{ActorId, CommitId, CreationRecord, Role, SuccessionId, Tid, Ts};
 use osis_perm::{Changed, Grant, GrantWrite, Moves, Perm, Side, WriteId};
@@ -44,22 +42,19 @@ pub(crate) struct Moved {
 
 #[derive(Clone, Default)]
 pub struct Held {
-    created: OrdMap<Tid, CreationRecord>,
-    grants: OrdMap<CommitId, Arc<Grants>>,
-    /// (Thing, commit) of each of `grants`.
-    on: OrdSet<(Tid, CommitId)>,
-    /// (Actor, thing) it is named on, by a grant write or a record, with how often; and the other way.
-    named: OrdMap<(ActorId, Tid), usize>,
-    names: OrdSet<(Tid, ActorId)>,
-    changes: u64,
+    created: JMap<Tid, CreationRecord>,
+    grants: JMap<CommitId, Arc<Grants>>,
+    /// `grants` by the thing each is on.
+    on: JNested<Tid, CommitId, Arc<Grants>>,
+    /// Per actor, the things it is named on, by a grant write or a record, with how often; and the other way.
+    named: JNested<ActorId, Tid, usize>,
+    names: JSetMap<Tid, ActorId>,
+    /// How often something was noted for perm.
+    touches: u64,
     /// What perm has to take up (`take_moves`).
     moved: Moved,
     /// Things whose creation record `create` added since `take_records`.
     records: Vec<Tid>,
-    /// Stamps `created`, per thing.
-    records_read: HeldStamps,
-    /// Stamps everything else (`Row`).
-    rest: HeldStamps,
 }
 
 impl std::fmt::Debug for Held {
@@ -68,91 +63,41 @@ impl std::fmt::Debug for Held {
     }
 }
 
-/// `Held`'s stamps, put back by value with it (`Stamps::restored`).
-#[derive(Clone, Debug)]
-struct HeldStamps(Stamps);
-
-impl Default for HeldStamps {
-    #[track_caller]
-    fn default() -> HeldStamps {
-        HeldStamps(Stamps::default().restored())
-    }
-}
-
-impl std::ops::Deref for HeldStamps {
-    type Target = Stamps;
-    fn deref(&self) -> &Stamps {
-        &self.0
-    }
-}
-
-/// A key of `Held`'s maps, as `Held::rest` stamps it.
-#[derive(Hash)]
-enum Row<'a> {
-    /// The grant writes on a thing.
-    On(&'a Tid),
-    /// What an actor is named on.
-    Actor(&'a ActorId),
-    /// The actors named on a thing.
-    Names(&'a Tid),
-    Id(&'a CommitId),
-}
-
-const LOW: Tid = Tid::from_bytes([0; 24]);
-const HIGH: Tid = Tid::from_bytes([0xff; 24]);
-
-fn actors_on<'s>(s: &'s OrdSet<(Tid, ActorId)>, t: &Tid) -> impl Iterator<Item = &'s ActorId> + use<'s> {
-    s.range((*t, ActorId::from_bytes([0; 32]))..=(*t, ActorId::from_bytes([0xff; 32]))).map(|x| &x.1)
-}
-
-fn commits_of<'s>(s: &'s OrdSet<(Tid, CommitId)>, a: &Tid) -> impl DoubleEndedIterator<Item = &'s CommitId> + use<'s> {
-    s.range((*a, CommitId([0; 32]))..=(*a, CommitId([0xff; 32]))).map(|x| &x.1)
-}
-
 impl Held {
     // ---- records ----
 
     /// The record of `t`.
     pub fn created(&self, t: &Tid) -> Option<&CreationRecord> {
-        self.records_read.read(t);
         self.created.get(t)
     }
     /// Every thing whose record is held.
     pub fn things(&self) -> impl Iterator<Item = &Tid> {
-        self.records_read.read_all();
         self.created.keys()
     }
     /// A cursor over the things whose record is held from now on (`created`).
     pub(crate) fn records_feed(&self) -> osis_base::memo::Feed<Tid> {
-        self.records_read.feed()
+        self.created.feed()
     }
     /// A cursor over the things whose record goes from now on.
     pub(crate) fn records_removals(&self) -> osis_base::memo::Removals<Tid> {
-        self.records_read.removals()
+        self.created.removals()
     }
 
     fn set_created(&mut self, t: Tid, r: Option<CreationRecord>) {
-        self.changes += 1;
-        let old = self.created.get(&t).cloned();
-        match &r {
-            Some(_) => self.records_read.wrote_added(&t, true, old.is_none()),
-            None if old.is_some() => self.records_read.wrote_removed(&t),
-            None => {}
-        }
-        if old == r {
+        if self.created.get(&t) == r.as_ref() {
             return;
         }
-        let up = |r: &Option<CreationRecord>| r.as_ref().map(|r| r.admin);
-        if let Some(m) = up(&old) {
-            self.count(&m, &t, false);
-        }
-        if let Some(m) = up(&r) {
-            self.count(&m, &t, true);
-        }
-        match r {
+        let admin = r.as_ref().map(|r| r.admin);
+        let old = match r {
             Some(r) => self.created.insert(t, r),
             None => self.created.remove(&t),
         };
+        if let Some(r) = old {
+            self.count(&r.admin, &t, false);
+        }
+        if let Some(a) = admin {
+            self.count(&a, &t, true);
+        }
         self.moved.records.insert(t);
     }
 
@@ -191,22 +136,18 @@ impl Held {
 
     /// The things `actor` is named on: by a grant write, of any validity, or as mint admin.
     pub fn named_on(&self, actor: ActorId) -> impl Iterator<Item = &Tid> {
-        self.rest.read(&Row::Actor(&actor));
-        self.named.range((actor, LOW)..=(actor, HIGH)).map(|(k, _)| &k.1)
+        self.named.get(&actor).into_iter().flat_map(|x| x.keys())
     }
     /// The actors named so on `thing`.
     pub fn actors_of(&self, thing: &Tid) -> impl Iterator<Item = &ActorId> {
-        self.rest.read(&Row::Names(thing));
-        actors_on(&self.names, thing)
+        self.names.get(thing).into_iter().flatten()
     }
     /// The held role commits with a grant write on `t`, of any validity.
     pub fn grants_on(&self, t: &Tid) -> impl Iterator<Item = &Arc<Grants>> {
-        self.rest.read(&Row::On(t));
-        commits_of(&self.on, t).filter_map(|c| self.grants.get(c))
+        self.on.get(t).into_iter().flat_map(|x| x.values())
     }
     /// The grant writes of held commit `id`.
     pub fn grants(&self, id: &CommitId) -> Option<&Arc<Grants>> {
-        self.rest.read(&Row::Id(id));
         self.grants.get(id)
     }
 
@@ -236,39 +177,27 @@ impl Held {
 
     /// Adds or takes one naming of `actor` on `t`.
     fn count(&mut self, actor: &ActorId, t: &Tid, add: bool) {
-        let k = (*actor, *t);
-        let was = self.named.get(&k).copied().unwrap_or(0);
+        let was = self.named.get(actor).and_then(|x| x.get(t).copied()).unwrap_or(0);
         match if add { was + 1 } else { was.saturating_sub(1) } {
             0 => {
-                self.named.remove(&k);
-                self.names.remove(&(*t, *actor));
+                self.named.remove(actor, t);
+                self.names.remove(t, actor);
             }
             n => {
-                self.named.insert(k, n);
-                self.names.insert((*t, *actor));
+                self.named.insert(*actor, *t, n);
+                self.names.insert(*t, *actor);
             }
         }
-        let there = self.named.range((*actor, LOW)..=(*actor, HIGH)).next().is_some();
-        self.rest.wrote(&Row::Actor(actor), there);
-        self.rest.wrote(&Row::Names(t), actors_on(&self.names, t).next().is_some());
-    }
-
-    fn file(&mut self, c: &Grants, add: bool) {
-        self.changes += 1;
-        for (_, o) in &c.ops {
-            self.count(&o.actor, &c.on, add);
-        }
-        if add { self.on.insert((c.on, c.id)) } else { self.on.remove(&(c.on, c.id)) };
-        self.rest.wrote(&Row::On(&c.on), commits_of(&self.on, &c.on).next().is_some());
-        self.rest.wrote(&Row::Id(&c.id), add);
-        self.moved.commits.insert(c.id);
     }
 
     /// Holds grant writes `c`; an ID is held once: a re-derived commit replaces the earlier.
     pub fn add_grants(&mut self, c: Grants) {
         self.remove(&c.id);
-        self.file(&c, true);
-        self.grants.insert(c.id, Arc::new(c));
+        let c = Arc::new(c);
+        c.ops.iter().for_each(|(_, o)| self.count(&o.actor, &c.on, true));
+        self.on.insert(c.on, c.id, c.clone());
+        self.moved.commits.insert(c.id);
+        self.grants.insert(c.id, c);
     }
 
     // ---- what perm takes ----
@@ -277,22 +206,24 @@ impl Held {
     /// commits (`apply::unindex`), so its held set is a function of the held commits, as an open finds it.
     pub fn remove(&mut self, id: &CommitId) {
         if let Some(c) = self.grants.remove(id) {
-            self.file(&c, false);
+            c.ops.iter().for_each(|(_, o)| self.count(&o.actor, &c.on, false));
+            self.on.remove(&c.on, id);
+            self.moved.commits.insert(*id);
         }
     }
 
     /// Notes that perm's reading of commit `id` may have changed (it was indexed or unindexed, or an input of
     /// `validity::reading` moved).
     pub fn touch_commit(&mut self, id: CommitId) {
-        self.changes += 1;
+        self.touches += 1;
         self.moved.commits.insert(id);
     }
     pub fn touch_actor(&mut self, f: ActorId) {
-        self.changes += 1;
+        self.touches += 1;
         self.moved.actors.insert(f);
     }
     pub fn touch_succession(&mut self, s: SuccessionId) {
-        self.changes += 1;
+        self.touches += 1;
         self.moved.successions.insert(s);
     }
     /// Whether a change of the held set waits for perm.
@@ -314,16 +245,28 @@ impl Held {
 
     /// Things with a held grant write or record.
     pub fn all_things(&self) -> Vec<Tid> {
-        self.rest.read_all();
-        let on: BTreeSet<Tid> = self.on.iter().map(|k| k.0).chain(self.things().copied()).collect();
+        let on: BTreeSet<Tid> = self.on.iter().map(|k| *k.0).chain(self.things().copied()).collect();
         on.into_iter().collect()
     }
 }
 
 impl Indexed for Held {
-    fn commit(&mut self) {}
+    fn commit(&mut self) {
+        self.created.commit();
+        self.grants.commit();
+        self.on.commit();
+        self.named.commit();
+        self.names.commit();
+    }
+    fn name(&mut self, _: &'static str) {
+        self.created.name("held: records");
+        self.grants.name("held: grants");
+        self.on.name("held: grants on");
+        self.named.name("held: named on");
+        self.names.name("held: names");
+    }
     fn writes(&self) -> u64 {
-        self.changes
+        self.created.writes() + self.grants.writes() + self.on.writes() + self.named.writes() + self.names.writes() + self.touches
     }
 }
 

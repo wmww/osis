@@ -137,13 +137,7 @@ impl Live<'_, '_> {
     /// Whether blob `b` is a record blob under S, held or shown there, noted as it stands (`Feeds::records`).
     fn note_record(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let on = self.cx.engine.record_blob(b).is_some() && (self.cx.store.entry(s, b)?.is_some() || self.streams.known().present(s, b));
-        if self.feeds.records.get(s).is_some_and(|x| x.contains(b)) != on {
-            self.feeds.records.update(*s, |x| {
-                let mut x = x.unwrap_or_default();
-                if on { x.insert(*b) } else { x.remove(b) };
-                (!x.is_empty()).then_some(x)
-            });
-        }
+        self.feeds.records.mark(*s, *b, on);
         Ok(())
     }
 
@@ -672,7 +666,11 @@ impl Ground for Live<'_, '_> {
         }
     }
     fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<Option<[u8; 16]>> {
-        Ok(self.cx.engine.freed_link(b, t).local()?.map(|f| f.link.salt))
+        // Invariant: nothing goes through a freed link of t but a blob bearing t's piece salt. Its
+        // writer fixes a blob's salt under the dedup secret of the thing it framed it for, and the
+        // blob ID covers it: a writer of t1 linking t2's blob cannot make it bear t1's.
+        let Some(salt) = self.cx.engine.freed_link(b, t) else { return Ok(None) };
+        Ok(self.cx.store.kept_head(b)?.is_none_or(|h| osis_blob::prefix_salt(&h) == Some(salt)).then_some(salt))
     }
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         self.cx.engine.carrying(t).local()

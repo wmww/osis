@@ -5,7 +5,7 @@
 use osis_base::{ActorId, Tid};
 use osis_base::memo::{Feed, Stamped};
 use osis_crypto::ActingSecret;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// What a thing is redeemed for: a link, by its actor, or a locator, by the thing it is to be held from.
@@ -22,9 +22,7 @@ pub(crate) struct Followed {
     /// Per thing followed, what it is redeemed for.
     by: Stamped<Tid, BTreeSet<For>>,
     /// Per link, by its actor: its key and its target.
-    links: BTreeMap<ActorId, (Arc<ActingSecret>, Tid)>,
-    /// (Target, the thing it is to be held from).
-    locators: BTreeSet<(Tid, For)>,
+    links: Stamped<ActorId, (Arc<ActingSecret>, Tid)>,
 }
 
 impl Followed {
@@ -42,7 +40,7 @@ impl Followed {
     }
     /// Whether a locator being redeemed names `t`.
     pub(crate) fn is_locator_target(&self, t: &Tid) -> bool {
-        self.contains(t) && self.locators.iter().any(|x| x.0 == *t)
+        self.by.get(t).is_some_and(|s| s.iter().any(|x| !matches!(x, For::Link(_))))
     }
     /// Every thing a link followed names.
     pub(crate) fn link_targets(&self) -> impl Iterator<Item = &Tid> {
@@ -67,34 +65,37 @@ impl Followed {
 
     /// Follows link `l` to `target`. Gives the target it had before, if another.
     pub(crate) fn link(&mut self, l: ActorId, key: Arc<ActingSecret>, target: Tid) -> Option<Tid> {
-        let was = self.unlink(&l).filter(|t| *t != target);
-        self.links.insert(l, (key, target));
-        self.settle(target);
+        let was = self.links.replace(l, (key, target)).map(|x| x.1).filter(|t| *t != target);
+        if let Some(t) = &was {
+            self.set(t, For::Link(l), false);
+        }
+        self.set(&target, For::Link(l), true);
         was
     }
     /// Lets link `l` go. Its target.
     pub(crate) fn unlink(&mut self, l: &ActorId) -> Option<Tid> {
         let target = self.links.remove(l)?.1;
-        self.settle(target);
+        self.set(&target, For::Link(*l), false);
         Some(target)
     }
     pub(crate) fn locate(&mut self, target: Tid, by: For) {
-        self.locators.insert((target, by));
-        self.settle(target);
+        self.set(&target, by, true);
     }
     /// Lets each locator of `target` go.
     pub(crate) fn unlocate(&mut self, target: &Tid) {
-        self.locators.retain(|x| x.0 != *target);
-        self.settle(*target);
+        for x in self.redeemed_for(target).into_iter().filter(|x| !matches!(x, For::Link(_))) {
+            self.set(target, x, false);
+        }
     }
 
-    fn settle(&mut self, t: Tid) {
-        let links = self.links.iter().filter(|(_, x)| x.1 == t).map(|x| For::Link(*x.0));
-        let by: BTreeSet<For> = links.chain(self.locators.iter().filter(|x| x.0 == t).map(|x| x.1)).collect();
-        if by.is_empty() {
-            self.by.remove(&t);
-        } else if self.by.get(&t) != Some(&by) {
-            self.by.update_fed(t, |_| Some(by));
+    /// `t` is redeemed for `x`, or no more.
+    fn set(&mut self, t: &Tid, x: For, on: bool) {
+        if self.by.get(t).is_some_and(|s| s.contains(&x)) != on {
+            self.by.update_fed(*t, |s| {
+                let mut s = s.unwrap_or_default();
+                if on { s.insert(x) } else { s.remove(&x) };
+                Some(s).filter(|s| !s.is_empty())
+            });
         }
     }
 }

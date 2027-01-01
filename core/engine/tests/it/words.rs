@@ -110,6 +110,37 @@ fn a_commit_hidden_and_then_vouched_for() {
     w.all_read("T", &[3], "by one");
 }
 
+// §5.5: a node that had a commit in time owes a word for it until somebody says one, for a grant as for content. Judged again as that
+// comes: as a node opened again judges it
+#[test]
+fn a_word_said_by_another_is_owed_no_more() {
+    for grants in [false, true] {
+        let mut w = World::new(7);
+        w.make(0, "A", "#0", &[1]);
+        w.grants(0, "A", "#1", Admin);
+        w.actor(0, "F", "A");
+        w.make(2, "T", "#2", &[0, 1, 3, 5]);
+        w.tell();
+        [("F", Admin), ("#3", Read)].into_iter().for_each(|(a, r)| w.grants(2, "T", a, r));
+        w.tell();
+        let c = w.made_by(1, |w| match grants {
+            false => _ = w.writes(1, "T", "in time").unwrap(),
+            true => w.grants(1, "T", "#5", Sync),
+        });
+        w.away.insert(1);
+        w.hears(2, &c);
+        w.hears(3, &c);
+        w.revokes(0, "A", "#1").unwrap();
+        let all = w.records(0, "F");
+        all.iter().for_each(|r| _ = take(&mut w.nodes[3], r));
+        reopened(&mut w.nodes[3], 1);
+        let word = w.made_by(2, |w| all.iter().for_each(|r| _ = take(&mut w.nodes[2], r)));
+        assert_eq!(word.len(), 1, "the minter of T says it at once");
+        w.hears(3, &word);
+        reopened(&mut w.nodes[3], 2);
+    }
+}
+
 // §6: the header fixes the bytes of the second signature. One stripped, or another's put for it, is bad input at whoever takes it
 #[test]
 fn a_second_signature_stripped_or_anothers() {

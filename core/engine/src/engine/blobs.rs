@@ -5,7 +5,7 @@ use osis_base::{Ak, BlobId, CommitId, Link, Tid, Time};
 use osis_crypto::{CryptoRng, Secret32};
 use osis_base::memo::Stamps;
 use osis_store::{CipherTx, Ciphertext};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One engine transaction's blobs: the ciphertext store locked at the first use. What it holds is
 /// written there at once; what it releases, forgets or makes again goes at its commit (`commit`),
@@ -16,17 +16,20 @@ use std::collections::BTreeMap;
 /// It is the one door to what the engine holds, so it stamps it (`Engine::blob_stamps`): a blob
 /// by ID, read by `held`, `read` and `len`, changed by a hold or release here and again by its
 /// undo.
+///
+/// Invariant: nothing of a blob the engine does not hold is read here, though the store keeps it for others: it comes and
+/// goes with no word to the engine.
 pub struct Cipher<'a> {
     src: &'a dyn Ciphertext,
     stamps: &'a Stamps,
     tx: Option<CipherTx<'a>>,
-    /// Blobs this transaction newly held, with whether in memory, in order.
-    held: Vec<(BlobId, bool)>,
-    /// Blobs it releases at its commit, with whether in memory.
-    releases: BTreeMap<BlobId, bool>,
-    /// Changes to `releases`, undone by `rollback_to`: a release added (`None`) or one taken
-    /// back by a hold (`Some(memory)`).
-    journal: Vec<(BlobId, Option<bool>)>,
+    /// Blobs this transaction newly held, in order.
+    held: Vec<BlobId>,
+    /// Blobs it releases at its commit.
+    releases: BTreeSet<BlobId>,
+    /// Changes to `releases`, undone by `rollback_to`: a release added (`true`) or one taken
+    /// back by a hold.
+    journal: Vec<(BlobId, bool)>,
     /// Blobs of the commits it forgot: the store's own logs of them go
     /// with the releases (`CipherStore::forgot`).
     forgot: Vec<BlobId>,
@@ -49,7 +52,7 @@ pub struct CipherMark(usize, usize, usize, usize);
 
 impl<'a> Cipher<'a> {
     pub fn new(src: &'a dyn Ciphertext, stamps: &'a Stamps) -> Cipher<'a> {
-        Cipher { src, stamps, tx: None, held: Vec::new(), releases: BTreeMap::new(), journal: Vec::new(), forgot: Vec::new(), made: BTreeMap::new(), made_journal: Vec::new(), failed: false, done: false, reads: 0 }
+        Cipher { src, stamps, tx: None, held: Vec::new(), releases: BTreeSet::new(), journal: Vec::new(), forgot: Vec::new(), made: BTreeMap::new(), made_journal: Vec::new(), failed: false, done: false, reads: 0 }
     }
 
     fn tx(&mut self) -> &mut CipherTx<'a> {
@@ -67,13 +70,10 @@ impl<'a> Cipher<'a> {
     /// Whether the engine holds blob `id` (a release this transaction made counts).
     pub fn held(&mut self, id: &BlobId) -> crate::error::Result<bool> {
         self.stamps.read(id);
-        if self.releases.contains_key(id) {
-            return Ok(false);
-        }
-        Ok(self.tx().held(id)?)
+        Ok(!self.releases.contains(id) && self.tx().held(id)?)
     }
 
-    /// Blob `id`'s bytes, held by the engine or kept by the store for others.
+    /// Blob `id`'s bytes, if the engine holds it.
     pub fn get(&mut self, id: &BlobId) -> crate::error::Result<Option<Vec<u8>>> {
         self.read(id, 0, usize::MAX)
     }
@@ -81,22 +81,26 @@ impl<'a> Cipher<'a> {
     /// Bytes `offset..offset+len` of blob `id`.
     pub fn read(&mut self, id: &BlobId, offset: u64, len: usize) -> crate::error::Result<Option<Vec<u8>>> {
         self.reads += 1;
-        self.stamps.read(id);
-        Ok(self.tx().read(id, offset, len)?)
+        match self.held(id)? {
+            true => Ok(self.tx().read(id, offset, len)?),
+            false => Ok(None),
+        }
     }
 
-    /// Blob `id`'s byte length, held by the engine or kept by the store for others, unread.
+    /// Blob `id`'s byte length, if the engine holds it, unread.
     pub fn len(&mut self, id: &BlobId) -> crate::error::Result<Option<u64>> {
-        self.stamps.read(id);
-        Ok(self.tx().len(id)?)
+        match self.held(id)? {
+            true => Ok(self.tx().len(id)?),
+            false => Ok(None),
+        }
     }
 
     /// The engine holds `id` (`memory`: in memory only); whether it did not before.
     pub fn hold(&mut self, id: &BlobId, blob: Vec<u8>, memory: bool) -> crate::error::Result<bool> {
-        if let Some(m) = self.releases.remove(id) {
+        if self.releases.remove(id) {
             // released and held again in one transaction: kept
             self.stamps.wrote(id, true);
-            self.journal.push((*id, Some(m)));
+            self.journal.push((*id, false));
             return Ok(false);
         }
         let r = self.tx().hold(id, blob, memory);
@@ -104,19 +108,19 @@ impl<'a> Cipher<'a> {
         let new = r?;
         if new {
             self.stamps.wrote(id, true);
-            self.held.push((*id, memory));
+            self.held.push(*id);
         }
         Ok(new)
     }
 
-    /// The engine holds `id` no more (`memory`: memory data's work, a durable blob stays), from the
-    /// commit on.
+    /// The engine holds `id` no more (`memory`: memory data's work, a durable blob stays).
     pub fn release(&mut self, id: &BlobId, memory: bool) -> crate::error::Result<()> {
-        if !self.releases.contains_key(id) {
-            self.stamps.wrote(id, false);
-            self.releases.insert(*id, memory);
-            self.journal.push((*id, None));
+        if self.releases.contains(id) || memory && !self.tx().in_memory(id)? {
+            return Ok(());
         }
+        self.stamps.wrote(id, false);
+        self.releases.insert(*id);
+        self.journal.push((*id, true));
         Ok(())
     }
 
@@ -176,9 +180,9 @@ impl<'a> Cipher<'a> {
         for (id, was) in self.journal.drain(m.1.min(self.journal.len())..).rev() {
             self.stamps.wrote(&id, true);
             match was {
-                None => drop(self.releases.remove(&id)),
-                Some(memory) => drop(self.releases.insert(id, memory)),
-            }
+                true => self.releases.remove(&id),
+                false => self.releases.insert(id),
+            };
         }
         self.forgot.truncate(m.2);
         for (id, was) in self.made_journal.drain(m.3.min(self.made_journal.len())..).rev() {
@@ -189,12 +193,12 @@ impl<'a> Cipher<'a> {
                 Some(x) => drop(self.made.insert(id, x)),
             }
         }
-        let undo: Vec<_> = self.held.drain(m.0.min(self.held.len())..).rev().collect();
+        let undo: Vec<BlobId> = self.held.drain(m.0.min(self.held.len())..).rev().collect();
         if let Some(t) = self.tx.as_mut() {
-            for (id, memory) in undo {
+            for id in undo {
                 self.stamps.wrote(&id, false);
                 // a failure dropped the store's open writes: the commit fails
-                self.failed |= t.release(&id, memory).is_err();
+                self.failed |= t.release(&id).is_err();
             }
         }
     }
@@ -214,8 +218,8 @@ impl<'a> Cipher<'a> {
         for id in &forgot {
             t.forgot(id)?;
         }
-        for (id, memory) in &releases {
-            t.release(id, *memory)?;
+        for id in &releases {
+            t.release(id)?;
         }
         for (id, (len, memory)) in &made {
             t.made(id, *len, *memory)?;
@@ -285,7 +289,7 @@ impl osis_commit::BlobSource for TxBlobs<'_, '_> {
 pub(crate) trait BlobRead {
     /// Whether the engine holds blob `id`.
     fn held(&mut self, id: &BlobId) -> crate::error::Result<bool>;
-    /// Bytes `offset..offset+len` of blob `id`, held by the engine or not.
+    /// Bytes `offset..offset+len` of blob `id`, if the engine holds it.
     fn read(&mut self, id: &BlobId, offset: u64, len: usize) -> crate::error::Result<Option<Vec<u8>>>;
     /// Blob `id`'s bytes.
     fn get(&mut self, id: &BlobId) -> crate::error::Result<Option<Vec<u8>>> {
@@ -314,8 +318,10 @@ impl BlobRead for ViewBlobs<'_> {
         Ok(self.view.held(id)?)
     }
     fn read(&mut self, id: &BlobId, offset: u64, len: usize) -> crate::error::Result<Option<Vec<u8>>> {
-        self.stamps.read(id);
-        Ok(self.view.read(id, offset, len)?)
+        match self.held(id)? {
+            true => Ok(self.view.read(id, offset, len)?),
+            false => Ok(None),
+        }
     }
 }
 
@@ -394,5 +400,38 @@ impl crate::engine::Tx<'_> {
             self.core.commits_touched(entries);
         }
         Ok(stored)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use osis_base::memo::Memo;
+    use osis_store::{BlobArea, MemoryBackend, MemoryRoot, Store, StoreConfig};
+
+    /// notes/engine.md, Derived values: what is read of a blob partway through a transaction, released by memory data's work or
+    /// by any, is what its commit leaves.
+    #[test]
+    fn a_release_reads_partway_as_after() {
+        for memory in [true, false] {
+            let mut rng = osis_crypto::OsRng;
+            let store = Store::create(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), StoreConfig::default(), &mut rng).unwrap();
+            let (area, stamps, b) = (BlobArea::new(store, Box::new(rng)), Stamps::default(), BlobId([1; 32]));
+            let mut tx = Cipher::new(&*area, &stamps);
+            tx.hold(&b, b"b".to_vec(), false).unwrap();
+            tx.commit().unwrap();
+            drop(tx);
+            let memo: Memo<(), (bool, Option<Vec<u8>>)> = Memo::new("test blob");
+            let read = |tx: &mut Cipher<'_>| Memo::get_in(&mut (tx, &memo), |c| c.1, &(), |c| Ok::<_, crate::Error>((c.0.held(&b)?, c.0.get(&b)?))).unwrap();
+            let mut tx = Cipher::new(&*area, &stamps);
+            tx.release(&b, memory).unwrap();
+            let partway = read(&mut tx);
+            tx.commit().unwrap();
+            drop(tx);
+            let mut tx = Cipher::new(&*area, &stamps);
+            let fresh = (tx.held(&b).unwrap(), tx.get(&b).unwrap());
+            assert_eq!((partway, read(&mut tx)), (fresh.clone(), fresh), "memory {memory}");
+        }
     }
 }

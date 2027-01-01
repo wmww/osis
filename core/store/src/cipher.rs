@@ -39,8 +39,6 @@ pub trait BlobView: Send + Sync {
     fn held(&self, id: &BlobId) -> Result<bool, Error>;
     /// Bytes `offset..offset+len` of blob `id`, held by the engine or not.
     fn read(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, Error>;
-    /// Blob `id`'s byte length, held by the engine or not.
-    fn len(&self, id: &BlobId) -> Result<Option<u64>, Error>;
 }
 
 /// A store that can be an engine's ciphertext store, behind a `Mutex` (`Ciphertext`), locked
@@ -54,6 +52,8 @@ pub trait CipherStore: Send + Any {
     fn closed(&self) -> bool;
     /// Whether the engine holds blob `id`.
     fn held(&mut self, id: &BlobId) -> Result<bool, Error>;
+    /// Whether it holds it in memory only.
+    fn in_memory(&mut self, id: &BlobId) -> Result<bool, Error>;
     /// The store as its last commit left it (`Ciphertext::view`), no transaction open.
     fn view(&mut self) -> Result<Arc<dyn BlobView>, Error>;
     /// Bytes `offset..offset+len` of blob `id`, held by the engine or not.
@@ -63,9 +63,8 @@ pub trait CipherStore: Send + Any {
     /// The engine holds `id` with bytes `blob` (stored unless held already; `memory`: in memory
     /// only, never on disk); whether it did not before.
     fn hold(&mut self, id: &BlobId, blob: Vec<u8>, memory: bool) -> Result<bool, Error>;
-    /// The engine holds `id` no more: its bytes go once nothing else keeps them. `memory`: the
-    /// transaction works on memory data, so a durable blob stays.
-    fn release(&mut self, id: &BlobId, memory: bool) -> Result<(), Error>;
+    /// The engine holds `id` no more: its bytes go once nothing else keeps them.
+    fn release(&mut self, id: &BlobId) -> Result<(), Error>;
     /// The engine forgot blob `id` with its commit: what the store logged of it
     /// as the engine's own goes. A store of blobs only logs nothing.
     fn forgot(&mut self, id: &BlobId) -> Result<(), Error> {
@@ -204,12 +203,6 @@ impl BlobView for AreaView {
         }
         self.store.read(|t| t.read_blob(id, offset, len))
     }
-    fn len(&self, id: &BlobId) -> Result<Option<u64>, Error> {
-        if let Some(b) = self.mem.get(id) {
-            return Ok(Some(b.len() as u64));
-        }
-        self.store.read(|t| t.blob_len(id))
-    }
 }
 
 impl BlobArea {
@@ -242,6 +235,10 @@ impl CipherStore for BlobArea {
         Ok(self.read(id, 0, 0)?.is_some())
     }
 
+    fn in_memory(&mut self, id: &BlobId) -> Result<bool, Error> {
+        Ok(self.mem.contains_key(id))
+    }
+
     fn view(&mut self) -> Result<Arc<dyn BlobView>, Error> {
         Ok(Arc::new(AreaView { store: self.store.view()?, mem: self.mem.clone() }))
     }
@@ -272,8 +269,8 @@ impl CipherStore for BlobArea {
         Ok(true)
     }
 
-    fn release(&mut self, id: &BlobId, memory: bool) -> Result<(), Error> {
-        if self.mem.remove(id).is_none() && !memory {
+    fn release(&mut self, id: &BlobId) -> Result<(), Error> {
+        if self.mem.remove(id).is_none() {
             self.run(|t| {
                 t.delete_blob(id);
                 Ok(())
@@ -327,7 +324,7 @@ mod tests {
         let v = area.view().unwrap();
         let mut t = area.begin();
         t.hold(&b, b"b".to_vec(), false).unwrap();
-        t.release(&a, false).unwrap();
+        t.release(&a).unwrap();
         // the transaction holds the store's lock: a read through it would wait forever
         assert_eq!(v.read(&a, 0, usize::MAX).unwrap(), Some(b"a".to_vec()));
         assert!(v.held(&a).unwrap() && !v.held(&b).unwrap());

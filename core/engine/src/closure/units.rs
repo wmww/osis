@@ -129,12 +129,10 @@ impl SyncRows {
                 }
                 let (was, on) = (was.and_then(|w| w.1).unwrap_or_default(), on.unwrap_or_default());
                 for m in was.difference(&on) {
-                    self.on.update(*m, |x| x.map(|mut x| { x.remove(&t); x }).filter(|x| !x.is_empty()));
+                    self.on.mark(*m, t, false);
                 }
                 for m in on {
-                    if !was.contains(&m) {
-                        self.on.update(m, |x| { let mut x = x.unwrap_or_default(); x.insert(t); Some(x) });
-                    }
+                    self.on.mark(m, t, true);
                     self.actors.want(m);
                 }
                 self.set(t, units);
@@ -229,10 +227,10 @@ impl Engine {
             let Some((was, now)) = o.units.try_settle(&t, || self.covers_now(&t))? else { continue };
             let (u, was) = (Unit::Kept(t), was.unwrap_or_default());
             for x in was.things.difference(&now.things) {
-                o.over.update(*x, |m| m.map(|mut m| { m.remove(&u); m }).filter(|m| !m.is_empty()));
+                o.over.mark(*x, u, false);
             }
             for x in now.things.difference(&was.things) {
-                o.over.update(*x, |m| { let mut m = m.unwrap_or_default(); m.insert(u); Some(m) });
+                o.over.mark(*x, u, true);
             }
             if now.things.is_empty() {
                 o.units.unwant(&t);

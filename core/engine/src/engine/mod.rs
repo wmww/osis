@@ -518,13 +518,12 @@ impl Core {
     /// Notes what an update of perm changed (`osis_perm::Changed`): the commits whose verdicts may have moved
     /// (`held::Perms::verdicts`) are those of a grant write that is new or whose standing moved, with its commit's other parts (a
     /// may-grant grant's seals rest on how it applies, `validity::judged_by`), the deltas it reaches, and the role commits
-    /// resting on a grant whose lowerings moved: what strikes one already fallen.
+    /// resting on a grant whose lowerings moved: what strikes one already fallen; and whatever the words for moved, held or not, though
+    /// it stands as it did: whether one is owed goes by them (`held::Perms::words_for`).
     pub(crate) fn perm_changed(&mut self, c: &osis_perm::Changed) {
         let perm = self.perm.peek();
         let struck = c.cuts.keys().flat_map(|(a, t)| perm.acts_resting(a, t));
-        // (a commit that pends for a word is named by it before perm holds it)
-        let waiting = c.named.iter().filter(|c| !perm.holds(c)).copied();
-        let moved: BTreeSet<CommitId> = c.parts.iter().map(|w| w.0).chain(perm.reached(c).into_iter().map(|w| w.0)).chain(struck).chain(waiting).chain(c.dates.iter().copied().map(CommitId::from)).collect();
+        let moved: BTreeSet<CommitId> = c.parts.iter().map(|w| w.0).chain(perm.reached(c).into_iter().map(|w| w.0)).chain(struck).chain(c.named.iter().copied()).chain(c.dates.iter().copied().map(CommitId::from)).collect();
         self.perm.verdicts_moved(moved.into_iter());
     }
 
