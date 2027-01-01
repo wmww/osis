@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: security, engine, spec
 
-By reading, not run. `State::next_ts` takes the one `Hlc` of the node, which `apply_verified` moves to the `ts` of each commit it applies (spec/crdt.md §2.2 Clock, Next stamp). A `ts` up to `MAX_DRIFT` ahead of the wall clock is taken.
+By reading, not run. `next_ts` (osis-engine) takes the one `Hlc` of the node, which `apply_verified` moves to the `ts` of each commit it applies (spec/crdt.md §2.2 Clock, Next stamp). A `ts` up to `MAX_DRIFT` ahead of the wall clock is taken.
 - M writes on a thing that it shares with the node's actor F, at a `ts` some minutes ahead. The node's next write as its actor G, on a thing M's friend reads, is stamped one above that, to the millisecond and the logical count: G and F are of one node.
 - With nobody hostile, `logical` counts on through what F receives and G writes within one millisecond.
 
