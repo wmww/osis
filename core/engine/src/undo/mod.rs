@@ -53,6 +53,8 @@ struct Before {
     f: Fragment,
     floor: Option<Ts>,
     seen: BTreeSet<CommitId>,
+    /// Those of `seen` read at positions alone: what else they write is not joined.
+    at_places: BTreeSet<CommitId>,
 }
 
 impl Before {
@@ -76,6 +78,7 @@ impl Before {
             let f = match at {
                 Some(x) => {
                     let (f, held) = crate::apply::held_part_at(tx, &c, ci, x)?;
+                    self.at_places.insert(c);
                     held.map(|_| f)
                 }
                 None => crate::apply::held_part(tx, &c, ci)?.map(Decoded::into_fragment),
@@ -109,7 +112,7 @@ fn kept_before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &
         return kept_join(tx, tid, ak, at, now, strip);
     }
     touch::ensure(tx, tid, ak)?;
-    let mut b = Before { at, f: Fragment::default(), floor: None, seen: BTreeSet::new() };
+    let mut b = Before { at, f: Fragment::default(), floor: None, seen: BTreeSet::new(), at_places: BTreeSet::new() };
     for p in touch::candidates(tx.core, tid, ak, &need).range(..at).rev() {
         if !b.add(tx, tid, ak, *p, now, Some(delta))? {
             break;
@@ -136,6 +139,10 @@ fn kept_before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &
             };
             let Some(p) = next else { break };
             from = p;
+            // Invariant: what is read at `delta`'s places alone says nothing of whether `a` is present
+            if b.at_places.remove(&p.1) {
+                b.seen.remove(&p.1);
+            }
             if b.seen.contains(&p.1) {
                 continue;
             }
@@ -154,7 +161,7 @@ fn kept_before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &
 /// The join of every kept part of `(tid, ak)` ordered before `at`, newest first and down to the
 /// newest kept whole reset, stripped by `strip`.
 fn kept_join(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), now: u64, strip: Strip<'_>) -> Result<Fragment> {
-    let mut b = Before { at, f: Fragment::default(), floor: None, seen: BTreeSet::new() };
+    let mut b = Before { at, f: Fragment::default(), floor: None, seen: BTreeSet::new(), at_places: BTreeSet::new() };
     for p in parts_before(tx.core, tid, ak, at).into_iter().rev() {
         if !b.add(tx, tid, ak, (p.0, p.1), now, None)? {
             break;

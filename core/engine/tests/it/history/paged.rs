@@ -36,6 +36,15 @@ fn an_undo_reaches_into_a_fill() {
     check_in_pages(&edits, |n| assert_eq!((n.tags(), n.lines()), (vec!["a tag".to_string(), "later".into()], vec!["a line".to_string()])));
 }
 
+// spec/history.md §14: a write into a fill is undone once the rest of the fill is out: the list was there before, so it reads empty then, not
+// absent.
+#[test]
+fn an_undo_leaves_a_fill_there() {
+    let strikes = std::iter::repeat_n(A.strikes(0), 5).chain(std::iter::repeat_n(A.strikes(1), 9)).reduce(Step::with).unwrap();
+    let edits = [A.keeps(u64::MAX), B.stuffs(), C.inserts(5, "a line"), strikes, A.undoes("a line")];
+    check_in_pages(&edits, |n| assert_eq!(n.value(THING, LINES), Some(Value::List(vec![]))));
+}
+
 // spec/crdt.md §4.1: a false copy of what lies in a page reads as it does held whole.
 #[test]
 fn a_false_copy_in_a_fill() {
