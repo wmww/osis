@@ -496,3 +496,53 @@ fn a_chunk_lost_at_a_peer_is_written_again() {
         }
     }
 }
+
+// spec/sync-store.md §1 Repair: a repair asked for while a commit waits on the aspect is made once that one is judged, unasked,
+// and once.
+#[test]
+fn a_repair_that_had_to_wait_is_made_after() {
+    let mut nodes = Nodes::new(2, 10).peers;
+    let who = [0, 1].map(|i| nodes[i].engine.node_actor());
+    let set = |p: &mut Peer, t: Tid, k: &str, v: &str| {
+        let mut m = Mutation::new();
+        m.op(t, &BIG, PathOp { path: vec![PathSeg::Key(s(k))], op: Op::Set(s(v)) }).unwrap();
+        p.clock.advance(1_000);
+        p.commit(m).unwrap().unwrap()
+    };
+    let mut m = Mutation::new();
+    let t = nodes[0].engine.new_thing(&mut m, who[0]);
+    nodes[0].commit(m).unwrap();
+    nodes[0].engine.grant(&t, who[1], &grant(osis_base::Role::Write)).unwrap();
+    let mut bytes = vec![0u8; 1 << 20];
+    SeededRng::from_u64(0).fill_bytes(&mut bytes);
+    let mut text: String = bytes.iter().map(|b| char::from(b'a' + b % 26)).collect();
+    set(&mut nodes[0], t, "large", &text);
+    text.replace_range(700_000..700_001, "-");
+    set(&mut nodes[0], t, "large", &text);
+    nodes[1].engine.hold(osis_base::Strong(t)).unwrap();
+    for c in nodes[0].engine.commit_ids() {
+        let pk = nodes[0].engine.package(&c).unwrap().unwrap();
+        nodes[1].receive(&pk).unwrap();
+    }
+    // one of the other's, ahead of this node's clock, waits on the aspect
+    let ahead = 3 * osis_base::format::MAX_DRIFT_MS;
+    nodes[1].clock.advance(ahead);
+    let far = set(&mut nodes[1], t, "small", "brief");
+    let pk = nodes[1].engine.package(&far).unwrap().unwrap();
+    let p = &mut nodes[0];
+    p.receive(&pk).unwrap();
+    assert!(p.engine.pends(&far));
+    let lost: std::collections::BTreeSet<_> = p.engine.live_trees(&t).unwrap().blobs.into_iter().take(2).collect();
+    let links = |p: &mut Peer| p.engine.live_trees(&t).unwrap().blobs.intersection(&lost).count();
+    assert_eq!((p.engine.relink(&lost, &[t].into()).unwrap(), links(p)), (None, 2));
+    let held = p.engine.commit_ids().len();
+    p.clock.advance(ahead);
+    p.engine.tick().unwrap();
+    assert!(!p.engine.pends(&far));
+    assert_eq!(links(p), 0, "written again");
+    let after = p.engine.commit_ids().len();
+    p.clock.advance(1_000);
+    p.engine.tick().unwrap();
+    assert!(after > held && p.engine.commit_ids().len() == after, "once");
+    assert_eq!(p.engine.get_full(&t, &BIG.name()).unwrap(), Some(Value::Map([(s("large"), s(&text)), (s("small"), s("brief"))].into())));
+}

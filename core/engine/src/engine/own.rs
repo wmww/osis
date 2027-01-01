@@ -20,8 +20,9 @@ use std::collections::BTreeSet;
 pub(crate) struct Owed {
     /// A transaction's end left an own write undone (`Core::writes_own`).
     pub(super) ends: bool,
-    /// Lost blobs to repair, with the things to look for them among (`Engine::relink`).
-    pub(crate) relinks: Vec<(BTreeSet<BlobId>, BTreeSet<Tid>)>,
+    /// Lost blobs to repair, with the things to look for them among (`Engine::relink`): asked for partway through an input,
+    /// or one that has to wait, tried at each input's end until nothing holds it up.
+    pub(crate) relinks: BTreeSet<(BTreeSet<BlobId>, BTreeSet<Tid>)>,
     /// This node's dial entries are being written: the end of a step doing so writes none.
     dialing: bool,
 }
@@ -52,8 +53,10 @@ impl Engine {
         }
         let owed = std::mem::take(&mut self.core.own_owed);
         self.core.own_owed.dialing = owed.dialing;
+        let mut repaired = false;
         for (lost, things) in &owed.relinks {
             match self.relink(lost, things) {
+                Ok(c) => repaired |= c.is_some(),
                 Err(e) if e.is_store() => return Err(e),
                 // a refusal is that repair's alone
                 _ => {}
@@ -87,7 +90,7 @@ impl Engine {
             self.depth -= 1;
             keys = r?;
         }
-        Ok(owed.ends || !keys.commits.is_empty() || !owed.relinks.is_empty())
+        Ok(owed.ends || !keys.commits.is_empty() || repaired)
     }
 
     /// Own commits made partway through an input, ever: none unless a write goes around `own`

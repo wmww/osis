@@ -519,10 +519,11 @@ impl Engine {
     /// of the current value whose tree holds one is written again (`Op::Put` at that position:
     /// no reset, so every other write stays), with the lost blobs re-encrypted and the own
     /// commit's purge-by and expiry. Needs write on the thing and the aspect's schema registered
-    /// here. One commit, if any. Partway through an input, at its end (`engine::own`).
+    /// here. One commit, if any. Partway through an input, at its end (`engine::own`); of an aspect that has to wait,
+    /// at the end of the first input that leaves it free.
     pub fn relink(&mut self, lost: &BTreeSet<BlobId>, things: &BTreeSet<Tid>) -> Result<Option<CommitId>> {
         if self.partway() {
-            self.core.own_owed.relinks.push((lost.clone(), things.clone()));
+            self.core.own_owed.relinks.insert((lost.clone(), things.clone()));
             return Ok(None);
         }
         let held: BTreeSet<BlobId> = self.read(|tx| {
@@ -549,6 +550,7 @@ impl Engine {
         let now = self.core.now().0;
         let mut m = super::Mutation::new();
         m.fresh.clone_from(&held);
+        let mut waits = false;
         for (tid, ak) in cands {
             if is_role_aspect(ak.as_str()) || self.role_on(&tid) < Some(crate::engine::write::required_role(ak.as_str())) {
                 continue;
@@ -560,7 +562,10 @@ impl Engine {
             // the floor clause binds it not; a blob only replaced versions reach is never written
             // (`a_repair_after_a_grant_without_history_passes_on_live_state_alone`)
             let k = (tid, ak.clone());
-            if self.read(|tx| Ok(pending_on(tx, &k.0, &k.1)? || crate::engine::write::may_write_held(tx.core, &k.0) != crate::engine::write::MayWrite::Yes))? {
+            use crate::engine::write::{MayWrite, may_write_held};
+            let may = self.read(|tx| Ok(if pending_on(tx, &k.0, &k.1)? { MayWrite::Later } else { may_write_held(tx.core, &k.0) }))?;
+            if may != MayWrite::Yes {
+                waits |= may == MayWrite::Later;
                 continue;
             }
             // one field failing (a blob not held, a value too large) leaves the others
@@ -571,6 +576,9 @@ impl Engine {
                 Err(_) => continue,
             };
             m.aspects.insert((tid, ak), e);
+        }
+        if waits {
+            self.core.own_owed.relinks.insert((lost.clone(), things.clone()));
         }
         if m.aspects.is_empty() {
             return Ok(None);
