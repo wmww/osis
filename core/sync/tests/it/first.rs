@@ -34,7 +34,6 @@ fn closure(n: usize) -> World {
 
 /// Counts exact from here (`idle::exact`).
 fn exact() {
-    osis_base::memo::check_effects(false);
     osis_base::costs::take();
 }
 

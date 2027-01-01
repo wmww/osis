@@ -15,7 +15,7 @@
 3. The builds. When a manifest changed, first `cargo deny` and the unification check (notes/build.md, Feature unification).
 4. `osis schema check` on every schema file.
 5. Side by side: clippy; `cargo check --release` of the CLIs, the one build without debug assertions; the GUI's tests, lints and Android lint when libs/kit/ or app/ changed, else `cargo check` of the GUI packages a core change reaches; a check of the fuzz targets.
-6. One `tools/heavy` hold: the selected default tests and properties.
+6. One `tools/heavy` hold: the selected default tests and properties. Then `tools/memo_kinds.py`: each kind of derived value they computed was compared (notes/test-harnesses.md, The comparisons).
 7. The summary (`tools/gate_failures.py`): one line per failure, with replay lines. What it cannot account for counts as a failure.
 
 A test binary in which no test finishes for 150 s is stopped, and its running tests fail as hung. A property seed has `OSIS_SEED_TIMEOUT_SECS`.

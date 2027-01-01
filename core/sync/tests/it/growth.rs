@@ -644,10 +644,7 @@ type Work = [u64; 3];
 fn grant_rounds(held: bool, redeem: bool) -> ([(World, Vec<Held>); 2], Vec<Work>) {
     let mut work = Vec::new();
     let round = |w: &mut World, k: usize| {
-        // counts exact: no memo debug comparison (the history world turns them on) re-runs
-        // every followed key at the round its call count reaches a power of 4
-        osis_base::memo::check_effects(false);
-        // nor a removal-stamp prune, amortized over many rounds' removals, landing in one
+        // counts exact: no removal-stamp prune, amortized over many rounds' removals, lands in one
         osis_base::memo::prune_removals(false);
         osis_base::costs::take();
         grant_round(w, k, held, redeem);

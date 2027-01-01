@@ -3,9 +3,9 @@
 //! writes (`Table::log`), never by asking every key; `Feed` is one reader's cursor over the keys
 //! a container added.
 
-#[cfg(debug_assertions)]
-use super::at_power;
 use super::{ClockCell, Dep, Ids, Logged, Span, Table, copied, judged, lazy_of, lock, recorded_frame, spans_hold};
+#[cfg(debug_assertions)]
+use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 use std::marker::PhantomData;
@@ -23,6 +23,8 @@ pub(super) type Moved<V> = Option<(Option<V>, V)>;
 /// keys followed; a container nobody follows logs nothing.
 pub struct Effects<K, V> {
     name: &'static str,
+    #[cfg(debug_assertions)]
+    kind: &'static super::Kind,
     /// The followed keys by `seq`, each held here alone.
     followed: HashMap<u64, Followed<K, V>, Ids>,
     /// Want order: `due` gives keys in it, so a run is the same whatever the hashes. A followed
@@ -74,26 +76,21 @@ impl Timed {
     }
 }
 
-/// Debug builds, on a thread that turned them on (`memo::check_effects`): keys `due` gives
-/// though nothing they read moved, after the due ones, so their settle compares the value with
-/// the one kept, to find a read the function made without its stamp (a field in no container,
-/// the time read unstamped). Two schedules, by powers, as `Memo`'s comparison: a key whose
-/// container's log named another key of it, at its 1st, 4th, 16th, ... such `due` (a missed
-/// read that moves with a stamped one); every followed key at the 16th, 256th, ... `due` reading a
-/// change of a container followed (one that moves alone). Both count what was written, so a
-/// follow another thread's write ran, which reads no change, moves neither.
+/// Debug builds: keys `due` gives though nothing they read moved, after the due ones, so their settle compares the value with
+/// the one kept, by the schedule of their kind (`Kind`): at most one of each sort a `due`, one whose container's log named
+/// another key of it, and any other. After a `due` that gave these alone, the next gives none while nothing is due, so a loop
+/// until none is ends.
 #[cfg(debug_assertions)]
 #[derive(Clone, Default)]
 struct Checks {
-    /// `due` calls that read a change of a container followed (`saw`): a function of what was
-    /// written to them, never of how often other threads' writes ran a follow.
-    calls: u64,
-    /// The `due` running read a change or a stale cutoff row (`find_due`), or found a key due.
-    saw: bool,
-    /// The keys (by `seq`) the last `due` gave to compare.
-    keys: HashSet<u64, Ids>,
-    /// The keys (by `seq`) the `due` running found to compare (`find_due`).
+    /// The keys (by `seq`) given to compare and not settled since, and the sort of each (`Kind::wants`).
+    keys: HashMap<u64, bool, Ids>,
+    /// The keys (by `seq`) the `due` running found a container read by written, their own reads not (`find_due`).
     found: Vec<u64>,
+    /// The process's latest stamp at the last `due`: with nothing written since, there is nothing to find.
+    at: u64,
+    /// The last `due` gave keys to compare alone.
+    alone: bool,
 }
 
 struct Followed<K, V> {
@@ -105,10 +102,6 @@ struct Followed<K, V> {
     deps: Vec<Dep>,
     /// The times it holds over.
     spans: Box<[Span]>,
-    /// Debug builds: `due` calls that found a container it read written, its own reads not
-    /// (`Checks`).
-    #[cfg(debug_assertions)]
-    moved: u64,
 }
 
 impl<K, V> Followed<K, V> {
@@ -125,8 +118,6 @@ impl<K, V> Followed<K, V> {
             value,
             deps,
             spans: Box::default(),
-            #[cfg(debug_assertions)]
-            moved: 0,
         }
     }
 }
@@ -161,9 +152,12 @@ impl Drop for Indexed {
 }
 
 impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::Debug> Effects<K, V> {
+    #[track_caller]
     pub fn new(name: &'static str) -> Self {
         Effects {
             name,
+            #[cfg(debug_assertions)]
+            kind: super::Kind::of(name),
             followed: HashMap::default(),
             seq: 0,
             seqs: BTreeSet::new(),
@@ -210,6 +204,8 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         }
         self.seqs.remove(&(key_hash(k), n));
         self.pending.remove(&n);
+        #[cfg(debug_assertions)]
+        self.checks.keys.remove(&n);
     }
 
     /// `k`'s `seq`, if followed.
@@ -306,23 +302,39 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         #[allow(unused_mut)]
         let mut out: Vec<K> = due.iter().filter_map(|n| self.followed.get(n)).map(|f| f.key.clone()).collect();
         #[cfg(debug_assertions)]
-        if super::effect_checks() {
-            let mut check = std::mem::take(&mut self.checks.found);
-            // a `due` reading no change (a follow only another thread's writes ran) moves no schedule
-            let saw = std::mem::take(&mut self.checks.saw) || !due.is_empty();
-            self.checks.calls += u64::from(saw);
-            let all = saw && self.checks.calls > 1 && at_power(self.checks.calls, 4);
-            if all || super::sampled().is_some() {
-                let given: HashSet<u64, Ids> = due.iter().chain(check.iter()).copied().collect();
-                let rest: Vec<u64> = self.followed.values().filter(|f| !given.contains(&f.seq) && !self.pending.contains(&f.seq) && f.value.is_some()).map(|f| f.seq).filter(|_| all || super::picked()).collect();
-                check.extend(rest);
-            }
-            check.sort_unstable();
-            let keys: Vec<K> = check.iter().filter_map(|n| self.followed.get(n)).map(|f| f.key.clone()).collect();
-            self.checks.keys = check.into_iter().collect();
-            out.extend(keys);
-        }
+        out.extend(self.given_to_compare(&due));
         out
+    }
+
+    /// The keys a `due` giving `due` gives to compare besides (`Checks`), in want order.
+    #[cfg(debug_assertions)]
+    fn given_to_compare(&mut self, due: &[u64]) -> Vec<K> {
+        let found = std::mem::take(&mut self.checks.found);
+        let (at, alone) = (super::latest(), std::mem::take(&mut self.checks.alone));
+        let quiet = std::mem::replace(&mut self.checks.at, at) == at;
+        self.checks.keys.retain(|n, _| !self.pending.contains(n));
+        let (near, far, more) = (self.kind.wants(true), self.kind.wants(false), super::sampled().is_some());
+        if !(near || far || more) || due.is_empty() && (quiet || alone) || !super::effect_checks() {
+            return Vec::new();
+        }
+        let mut give: BTreeMap<u64, bool> = BTreeMap::new();
+        if near {
+            give.extend(found.get(super::random() as usize % found.len().max(1)).map(|n| (*n, true)));
+        }
+        let found: HashSet<u64, Ids> = found.into_iter().collect();
+        let rest = |n: &u64| !found.contains(n) && !self.pending.contains(n) && self.followed.get(n).is_some_and(|f| f.value.is_some());
+        if far {
+            let from = (super::random(), 0);
+            give.extend(self.seqs.range(from..).chain(self.seqs.range(..from)).map(|x| x.1).find(rest).map(|n| (n, false)));
+        }
+        if more {
+            give.extend(found.iter().filter(|_| super::picked()).map(|n| (*n, true)));
+            give.extend(self.followed.keys().copied().filter(rest).filter(|_| super::picked()).map(|n| (n, false)));
+        }
+        self.checks.alone = due.is_empty() && !give.is_empty();
+        let keys = give.keys().filter_map(|n| self.followed.get(n)).map(|f| f.key.clone()).collect();
+        self.checks.keys.extend(give);
+        keys
     }
 
     /// `due` for a cutoff's link (`Lazy`): brings `pending` up to date with the logs, giving
@@ -352,10 +364,6 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
                 let stale = l.stale_keys();
                 if !stale.is_empty() {
                     maybe.extend(ix.whole.iter().cloned());
-                    #[cfg(debug_assertions)]
-                    {
-                        self.checks.saw |= full;
-                    }
                 }
                 for h in stale {
                     maybe.extend(ix.readers(h));
@@ -364,10 +372,6 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             let changes = lock(&ix.table).read_log(&mut ix.at);
             if changes.is_empty() {
                 continue;
-            }
-            #[cfg(debug_assertions)]
-            {
-                self.checks.saw |= full;
             }
             // any change moves what read it whole
             maybe.extend(ix.whole.iter().cloned());
@@ -435,11 +439,8 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
                     }
                 }
                 #[cfg(debug_assertions)]
-                if full && super::effect_checks() {
-                    f.moved += 1;
-                    if at_power(f.moved, 2) {
-                        self.checks.found.push(n);
-                    }
+                if full {
+                    self.checks.found.push(n);
                 }
             }
         }
@@ -451,12 +452,12 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         due
     }
 
-    /// Whether `k`'s settle is a debug comparison (`Checks`): given by the last `due` though
+    /// Whether `k`'s settle is a debug comparison (`Checks`): given by a `due` though
     /// nothing it read moved, and still so. Always false in release builds.
     pub fn checking(&self, k: &K) -> bool {
         #[cfg(debug_assertions)]
         {
-            self.get(k).is_some_and(|f| self.checks.keys.contains(&f.seq) && f.holds())
+            self.get(k).is_some_and(|f| self.checks.keys.contains_key(&f.seq) && f.holds())
         }
         #[cfg(not(debug_assertions))]
         {
@@ -473,11 +474,10 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         }
         #[cfg(debug_assertions)]
         {
-            if let Some(n) = self.seq_of(k) {
-                self.checks.keys.remove(&n);
-            }
+            let near = self.seq_of(k).and_then(|n| self.checks.keys.remove(&n)).unwrap_or_default();
             let kept = self.get(k).and_then(|f| f.value.as_ref());
             assert!(kept == Some(now), "effects {}: {k:?} kept {kept:?}, a settle with nothing it read written gives {now:?}: it read something unstamped", self.name);
+            self.kind.stood(near);
         }
         #[cfg(not(debug_assertions))]
         let _ = (k, now);
@@ -582,6 +582,10 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     fn record(&mut self, k: &K, now: V, frame: super::Frame, checking: bool) -> Moved<V> {
         #[cfg(debug_assertions)]
         self.check_order(k, &frame.deps);
+        #[cfg(debug_assertions)]
+        if !checking {
+            self.kind.ran();
+        }
         let Some(reads) = frame.sound() else {
             let was = self.forget(k);
             return (was.as_ref() != Some(&now)).then_some((was, now));
@@ -803,7 +807,7 @@ fn cloned_table(t: &Arc<Mutex<Table>>, at: u64) -> Arc<Mutex<Table>> {
 impl<K: Hash + Eq + Clone, V: Clone> Clone for Effects<K, V> {
     fn clone(&self) -> Self {
         let dep = |d: &Dep| Dep { table: if crate::copying::in_copy() { copied(&d.table) } else { d.table.clone() }, ..d.clone() };
-        let followed = self.followed.iter().map(|(n, f)| (*n, Followed { key: f.key.clone(), seq: f.seq, value: f.value.clone(), deps: f.deps.iter().map(dep).collect(), spans: f.spans.iter().map(Span::copied).collect(), #[cfg(debug_assertions)] moved: f.moved })).collect();
+        let followed = self.followed.iter().map(|(n, f)| (*n, Followed { key: f.key.clone(), seq: f.seq, value: f.value.clone(), deps: f.deps.iter().map(dep).collect(), spans: f.spans.iter().map(Span::copied).collect() })).collect();
         let tables = self
             .tables
             .values()
@@ -814,6 +818,8 @@ impl<K: Hash + Eq + Clone, V: Clone> Clone for Effects<K, V> {
             .collect();
         Effects {
             name: self.name,
+            #[cfg(debug_assertions)]
+            kind: self.kind,
             followed,
             seq: self.seq,
             seqs: self.seqs.clone(),
@@ -1473,37 +1479,34 @@ mod tests {
         assert_eq!(e.due(), [1, 2, 3]);
     }
 
-    // notes/engine.md, Derived values. Debug builds with the comparison
-    // on (`check_effects`): a settled value that read something unstamped (a plain cell) fails
-    // at a comparison once that moved alone (a key no follower read written beside it), never
-    // while it holds.
+    // notes/engine.md, Derived values. Debug builds: a settled value that read something unstamped (a plain cell) fails once that
+    // moved, beside a key no follower read or alone, never while it holds; and a loop until nothing is due ends.
     #[cfg(debug_assertions)]
     #[test]
     fn a_read_without_its_stamp_fails_the_comparison() {
         super::super::check_effects(true);
-        let m: std::cell::RefCell<Stamped<u8, u8>> = Default::default();
-        let plain = std::cell::Cell::new(1u8);
-        let mut e: Effects<u8, u8> = Effects::new("test effects");
-        e.want(1);
-        e.want(2);
-        let read = |k: u8| m.borrow().get(&k).copied().unwrap_or(0) + if k == 1 { plain.get() } else { 0 };
-        let settle = |e: &mut Effects<u8, u8>| {
-            for k in e.due() {
-                e.settle(&k, || read(k));
+        for (name, moves) in [("test stamped", false), ("test unstamped beside", true), ("test unstamped alone", true)] {
+            let [m, other] = [(); 2].map(|_| std::cell::RefCell::new(Stamped::<u8, u8>::default()));
+            let plain = std::cell::Cell::new(1u8);
+            let mut e: Effects<u8, u8> = Effects::new(name);
+            e.want(1);
+            let mut settle = || {
+                let due = e.due();
+                due.iter().for_each(|k| _ = e.settle(k, || m.borrow().get(k).copied().unwrap_or(0) + plain.get()));
+                due
+            };
+            assert_eq!(settle(), [1]);
+            if moves {
+                plain.set(2);
             }
-        };
-        for _ in 0..20 {
-            settle(&mut e);
+            if name.ends_with("alone") { &other } else { &m }.borrow_mut().insert(9, 1);
+            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut settle));
+            if !moves {
+                assert_eq!((caught.unwrap(), settle()), (vec![1], vec![]));
+                continue;
+            }
+            let msg = caught.expect_err("the stale value is found").downcast::<String>().map(|s| *s).unwrap_or_default();
+            assert!(msg.contains(&format!("{name}: 1 kept Some(1)")) && msg.contains("unstamped"), "{msg}");
         }
-        plain.set(2);
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            for i in 0..300u16 {
-                m.borrow_mut().insert(9, i as u8);
-                settle(&mut e);
-            }
-        }));
-        super::super::check_effects(false);
-        let msg = caught.expect_err("the stale value is found").downcast::<String>().map(|s| *s).unwrap_or_default();
-        assert!(msg.contains("test effects: 1 kept Some(1)") && msg.contains("unstamped"), "{msg}");
     }
 }

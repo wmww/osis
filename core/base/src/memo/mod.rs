@@ -40,7 +40,7 @@
 //! answer holds over, and a hit needs the time this thread judges at inside it.
 //!
 //! What a memo's function reads elsewhere (a field in no such container) must be immutable;
-//! debug builds compare a hit with a fresh run to find a read that was missed (`Checks`).
+//! debug builds compare a hit with a fresh run to find a read that was missed (`Kind`).
 //!
 //! `Effects` turns the same reads into work in proportion to change: it follows keys whose
 //! values an owner acts on and gives those whose reads were written since, from each container's
@@ -289,11 +289,73 @@ impl Table {
 static STAMPS: AtomicU64 = AtomicU64::new(0);
 
 /// Debug builds, by hand: `OSIS_MEMO_CHECK=N` has one in `N` hits, and one in `N` followed keys at each `due`, compared with a
-/// fresh run besides what `Checks` picks (notes/test-harnesses.md, The comparisons at random).
+/// fresh run besides what `Kind` picks (notes/test-harnesses.md, The comparisons).
 #[cfg(debug_assertions)]
 pub(crate) fn sampled() -> Option<u64> {
     static ENV: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *ENV.get_or_init(|| crate::testenv::u64_var("OSIS_MEMO_CHECK"))
+}
+
+/// Debug builds: one kind of derived value, by its name, and when a kept one is compared with a fresh run, to find a read
+/// made without its stamp. Such a read shows only once what it read changed since the value was last known right (computed
+/// or compared). Two sorts are counted apart: a container the value read has changed since (which finds a missed read whose
+/// container, or another it reads, changes with it), and some other alone has (a container it reads nothing of, a field in
+/// none). Of each sort the first kept value asked for is compared, then one for every `PER` computed. So each kind is compared
+/// in every process that asks for a kept one, whatever ran before, and comparing costs a share of computing.
+#[cfg(debug_assertions)]
+#[derive(Debug)]
+pub(crate) struct Kind {
+    name: &'static str,
+    /// Where one was first made.
+    at: &'static std::panic::Location<'static>,
+    runs: AtomicU64,
+    /// Compared where a container it read had changed, and where none had.
+    compared: [AtomicU64; 2],
+}
+
+/// Performance switch of debug builds (`Kind`): at 1 as much is compared as computed, at infinity one of a kind and sort.
+#[cfg(debug_assertions)]
+const PER: u64 = 256;
+
+#[cfg(debug_assertions)]
+#[allow(clippy::indexing_slicing)]
+impl Kind {
+    /// The one kind named `name`.
+    #[track_caller]
+    fn of(name: &'static str) -> &'static Kind {
+        static KINDS: Mutex<BTreeMap<&'static str, &'static Kind>> = Mutex::new(BTreeMap::new());
+        let at = std::panic::Location::caller();
+        lock(&KINDS).entry(name).or_insert_with(|| Box::leak(Box::new(Kind { name, at, runs: AtomicU64::new(0), compared: Default::default() })))
+    }
+
+    /// Whether one more is to be compared, of those a container of whose reads changed (`near`) or of the others.
+    fn wants(&self, near: bool) -> bool {
+        self.compared[usize::from(!near)].load(Ordering::Relaxed) <= self.runs.load(Ordering::Relaxed) / PER
+    }
+
+    /// One was computed.
+    fn ran(&self) {
+        if self.runs.fetch_add(1, Ordering::Relaxed) == 0 {
+            self.note("computed");
+        }
+    }
+
+    /// One kept was what a fresh run gives.
+    fn stood(&self, near: bool) {
+        let before = self.compared.iter().map(|c| c.load(Ordering::Relaxed)).sum::<u64>();
+        self.compared[usize::from(!near)].fetch_add(1, Ordering::Relaxed);
+        if before == 0 {
+            self.note("compared");
+        }
+    }
+
+    /// Adds a line to this crate's file in the directory `OSIS_MEMO_KINDS`, if set (tools/memo_kinds.py).
+    fn note(&self, what: &str) {
+        let Some(dir) = crate::testenv::str_var("OSIS_MEMO_KINDS") else { return };
+        let Ok(krate) = std::env::var("CARGO_PKG_NAME") else { return };
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&dir).join(krate));
+        let _ = file.and_then(|mut f| std::io::Write::write_all(&mut f, format!("{what}\t{}\t{}\n", self.name, self.at.file()).as_bytes()));
+    }
 }
 
 /// Whether `sampled` picks this one.
@@ -980,25 +1042,25 @@ pub fn prune_removals(on: bool) {
 
 #[cfg(debug_assertions)]
 thread_local! {
-    /// Whether `Effects` on this thread compare (`check_effects`).
-    static EFFECT_CHECKS: Cell<bool> = const { Cell::new(false) };
+    /// What `check_effects` last said on this thread.
+    static EFFECT_CHECKS: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-/// Debug builds: from now on, `Effects` on this thread give keys whose settle compares the
-/// value with the one kept, though nothing it read moved, to find a read made without its stamp
-/// (`effects::Checks`). Off by default: a comparison's settle warms caches and runs owners'
-/// functions, so tests that count work leave it off; random-history worlds turn it on.
+/// Tests: from now on `Effects` on this thread give keys to compare (`effects::Checks`), or none. Where it is not called they
+/// do but where costs are counted (`costs::take`), as a comparison's settle warms caches and is one more round of its owner's:
+/// for a harness that reads a count as a sign, not as work.
 pub fn check_effects(on: bool) {
     #[cfg(debug_assertions)]
-    EFFECT_CHECKS.set(on);
+    EFFECT_CHECKS.set(Some(on));
     #[cfg(not(debug_assertions))]
     let _ = on;
 }
 
-/// Whether `Effects` on this thread compare (`check_effects`).
+/// Whether `Effects` on this thread give keys to compare (`check_effects`; this crate's own tests say what `due` gives to the
+/// key, so there only where it is called).
 #[cfg(debug_assertions)]
 pub(crate) fn effect_checks() -> bool {
-    EFFECT_CHECKS.get() || sampled().is_some()
+    !comparing() && (sampled().is_some() || EFFECT_CHECKS.get().unwrap_or(!cfg!(test) && !crate::costs::on()))
 }
 
 /// Runs `f` as a debug comparison (`comparing`).
@@ -1015,7 +1077,7 @@ fn comparing_run<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// Whether a memo's debug comparison is running on this thread: what it reads is the
-/// comparison's, so a memo hit inside it counts toward no comparison of its own (`Checks`).
+/// comparison's, so a memo hit inside it is not compared itself (`Checks::hit`).
 pub fn comparing() -> bool {
     COMPARING.get() > 0
 }
@@ -1143,14 +1205,14 @@ impl Clone for Run {
 }
 
 impl<V> Entry<V> {
-    fn new(value: V, Reads { mut deps, spans }: Reads, #[cfg(debug_assertions)] was: Option<Checks>) -> Entry<V> {
+    fn new(value: V, Reads { mut deps, spans }: Reads) -> Entry<V> {
         deps.sort_by_key(|d| Arc::as_ptr(&d.table) as usize);
         let deps: Arc<[Dep]> = deps.into();
         let runs = runs_of(&deps);
         Entry {
             value,
             #[cfg(debug_assertions)]
-            checks: Checks::new(&deps, &runs, was),
+            checks: Checks::new(&deps, &runs),
             runs,
             newest: deps.iter().map(|d| d.seen).max().unwrap_or(0),
             deps,
@@ -1215,57 +1277,37 @@ fn runs_of(deps: &[Dep]) -> Box<[Run]> {
     out.into()
 }
 
-/// Debug builds: when a kept answer is compared with a fresh run (`Memo::compare`), to find a
-/// read the function made without its stamp. Such a read shows only once what it read changed
-/// since the answer was last known right (kept or compared). Two schedules, each by powers and
-/// each counted over a key's answers (an answer computed again carries its key's counts), so a
-/// key's comparisons, each a run, grow with the log of its hits, not with its runs: the 1st,
-/// 4th, 16th, ... hit at which a container its answer read has changed since that answer's last
-/// such hit (`moves`), which finds a missed read whose container, or another container it
-/// reads, changes with it; and its hits 16, 256, 4096, ... whatever changed, which finds one
-/// that changes alone (a container it reads nothing of, a field in none) once the key is asked
-/// often. A hit inside a comparison (`comparing`) counts for neither: the outer hit is compared.
+/// Debug builds: where a kept answer was last known right, kept or compared (`Kind`).
 #[cfg(debug_assertions)]
 #[derive(Clone, Copy, Debug)]
 struct Checks {
-    /// `moves` of this answer's reads at its last hit after a change.
+    /// `moves` of its reads then.
     at: u128,
-    /// The key's hits after a change.
-    moved: u64,
-    /// The key's hits.
-    hits: u64,
+    /// The process's latest stamp then.
+    seen: u64,
 }
 
 #[cfg(debug_assertions)]
 impl Checks {
-    /// An answer's, carrying the key's counts from the answer it replaces (`was`).
-    fn new(deps: &[Dep], runs: &[Run], was: Option<Checks>) -> Checks {
-        let (moved, hits) = was.map_or((0, 0), |c| (c.moved, c.hits));
-        Checks { at: moves(deps, runs), moved, hits }
+    fn new(deps: &[Dep], runs: &[Run]) -> Checks {
+        Checks { at: moves(deps, runs), seen: latest() }
     }
 
-    /// A hit on an answer that read `deps`: whether
-    /// to compare it.
-    fn hit(&mut self, deps: &[Dep], runs: &[Run]) -> bool {
-        if comparing() {
-            return false;
+    /// A hit on an answer of `kind` that read `deps`: whether to compare it, and its sort (`Kind::wants`). One inside a
+    /// comparison is not: the outer hit is compared.
+    fn hit(&mut self, kind: &Kind, deps: &[Dep], runs: &[Run]) -> Option<bool> {
+        let seen = latest();
+        if seen == self.seen || comparing() || !kind.wants(true) && !kind.wants(false) && sampled().is_none() {
+            return None;
         }
-        self.hits += 1;
-        let often = self.hits > 1 && at_power(self.hits, 4) || picked();
         let at = moves(deps, runs);
-        if at == self.at {
-            return often;
+        let near = at != self.at;
+        if !kind.wants(near) && !picked() {
+            return None;
         }
-        self.at = at;
-        self.moved += 1;
-        often || at_power(self.moved, 2)
+        *self = Checks { at, seen };
+        Some(near)
     }
-}
-
-/// Whether the `n`th event of a schedule by powers of `2^step` is one to compare at.
-#[cfg(debug_assertions)]
-fn at_power(n: u64, step: u32) -> bool {
-    n.is_power_of_two() && n.trailing_zeros().is_multiple_of(step)
 }
 
 /// The changes so far of the containers an entry read (`deps` in its `runs`), summed: it moves
@@ -1292,6 +1334,8 @@ pub struct Memo<K, V>(Arc<MemoTables<K, V>>);
 pub struct MemoTables<K, V> {
     /// Names the memo in costs (`costs::span`, one per computation) and failures.
     name: &'static str,
+    #[cfg(debug_assertions)]
+    kind: &'static Kind,
     /// The answers the writer and every view may take.
     entries: Mutex<Entries<K, V>>,
     /// The answers computed inside debug checks (`costs::pausing`), read only there: a check
@@ -1320,12 +1364,12 @@ impl<K, V> Default for Entries<K, V> {
 }
 
 /// A kept answer that hits (`Memo::kept`): what it read, the times it holds over, and whether
-/// to compare it with a fresh run.
+/// to compare it with a fresh run (debug builds, `Checks::hit`).
 struct Hit<V> {
     value: V,
     deps: Arc<[Dep]>,
     spans: Box<[Span]>,
-    check: bool,
+    check: Option<bool>,
 }
 
 /// A memo checks every entry and drops those that no longer hold when it has grown to `SWEEP`
@@ -1348,8 +1392,9 @@ impl<K, V> Memo<K, V> {
 }
 
 impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
+    #[track_caller]
     pub fn new(name: &'static str) -> Self {
-        Memo(Arc::new(MemoTables { name, entries: Mutex::default(), checking: Mutex::default(), slot: Mutex::new(None) }))
+        Memo(Arc::new(MemoTables { name, #[cfg(debug_assertions)] kind: Kind::of(name), entries: Mutex::default(), checking: Mutex::default(), slot: Mutex::new(None) }))
     }
 
     /// The value of `f` for `k`: the one kept while nothing it read has changed.
@@ -1374,15 +1419,17 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     /// Debug builds, when `check`: `value` is what `fresh` gives now (a fresh run that fails, or
     /// in which a read did, compares nothing). The run reads unrecorded, uncounted (`costs::paused`) and as a
     /// comparison (`comparing`).
-    fn compare<C, E>(ctx: &mut C, memo: &impl Fn(&C) -> &Self, check: bool, value: &V, fresh: &impl Fn(&mut C) -> Result<V, E>, why: &str) {
-        if !check {
-            return;
-        }
+    fn compare<C, E>(ctx: &mut C, memo: &impl Fn(&C) -> &Self, check: Option<bool>, value: &V, fresh: &impl Fn(&mut C) -> Result<V, E>, why: &str) {
+        let Some(near) = check else { return };
         let failed = failed_reads();
         if let Ok(fresh) = crate::costs::paused(|| unrecorded(|| comparing_run(|| fresh(ctx))))
             && failed_reads() == failed
         {
             assert!(fresh == *value, "memo {}: kept {value:?}, a fresh run gives {fresh:?} ({why})", memo(ctx).name);
+            #[cfg(debug_assertions)]
+            memo(ctx).kind.stood(near);
+            #[cfg(not(debug_assertions))]
+            let _ = near;
         }
     }
 
@@ -1391,6 +1438,10 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     /// check's schedule.
     fn run<C, E>(ctx: &mut C, memo: &impl Fn(&C) -> &Self, k: &K, f: &impl Fn(&mut C) -> Result<V, E>) -> Result<V, E> {
         let _s = crate::costs::span(memo(ctx).name);
+        #[cfg(debug_assertions)]
+        if !crate::costs::pausing() {
+            memo(ctx).kind.ran();
+        }
         let (value, frame) = recorded_frame(|| f(ctx));
         // what a failure read is read by whoever asked, too
         depend(&frame.deps, &frame.spans);
@@ -1410,21 +1461,21 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
             let mut entries = lock(&self.entries);
             if let Some(e) = entries.map.get_mut(k).filter(|e| e.hits(view.as_deref())) {
                 #[cfg(debug_assertions)]
-                let check = e.checks.hit(&e.deps, &e.runs);
+                let check = e.checks.hit(self.kind, &e.deps, &e.runs);
                 #[cfg(not(debug_assertions))]
-                let check = false;
+                let check = None;
                 return Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check });
             }
         }
         if let Some(v) = &view {
             let slot = lock(&self.slot);
             if let Some(e) = slot.as_ref().filter(|(id, _)| *id == v.id).and_then(|(_, m)| m.get(k)).filter(|e| spans_hold(&e.spans)) {
-                return Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check: false });
+                return Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check: None });
             }
         }
         let checking = lock(&self.checking);
         let e = checking.map.get(k).filter(|e| crate::costs::pausing() && e.hits(view.as_deref()))?;
-        Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check: false })
+        Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check: None })
     }
 
     /// Keeps `value` for `k`: in the shared table unless computed at a view over a stamp newer
@@ -1442,15 +1493,13 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
             }
             // a view older than the slot's keeps nothing
             if let Some((_, m)) = slot.as_mut().filter(|(id, _)| *id == v.id) {
-                m.insert(k.clone(), Entry::new(value.clone(), reads, #[cfg(debug_assertions)] None));
+                m.insert(k.clone(), Entry::new(value.clone(), reads));
             }
             return;
         }
         let table = if crate::costs::pausing() { &self.checking } else { &self.entries };
         let mut entries = lock(table);
-        #[cfg(debug_assertions)]
-        let was = entries.map.get(k).map(|e| e.checks);
-        entries.map.insert(k.clone(), Entry::new(value.clone(), reads, #[cfg(debug_assertions)] was));
+        entries.map.insert(k.clone(), Entry::new(value.clone(), reads));
         if entries.map.len() >= SWEEP.saturating_mul(entries.kept.max(1)) {
             entries.map.retain(|_, e| e.stamps_hold());
             entries.kept = entries.map.len();
@@ -1477,7 +1526,7 @@ impl<K: Hash + Eq + Clone, V: Clone> Clone for Memo<K, V> {
             }
             false => Entries::default(),
         };
-        Memo(Arc::new(MemoTables { name: self.name, entries: Mutex::new(entries), checking: Mutex::default(), slot: Mutex::new(None) }))
+        Memo(Arc::new(MemoTables { name: self.name, #[cfg(debug_assertions)] kind: self.kind, entries: Mutex::new(entries), checking: Mutex::default(), slot: Mutex::new(None) }))
     }
 }
 
@@ -2304,25 +2353,45 @@ mod tests {
         assert!(!ask(&clock), "an earlier time");
     }
 
-    // The schedules count a key's hits over its answers (`Checks`): a key computed again before
-    // each hit after a change is compared at the key's 1st, 4th, 16th such hit, not at each
-    // answer's first, so its comparisons do not double its runs.
+    // `Kind`. Of a kind's kept answers the first asked for after a change is compared, where its own container moved and where
+    // another did, then one of each sort for every `PER` runs, whichever key and memo it is; and a read without its stamp is
+    // found so.
     #[cfg(debug_assertions)]
     #[test]
-    fn a_key_computed_again_is_compared_by_its_own_counts() {
-        let mut m: Stamped<u8, u8> = Stamped::default();
+    fn a_kind_is_compared_first_and_then_by_its_runs() {
+        let (mut m, mut other): (Stamped<u16, u8>, Stamped<u16, u8>) = Default::default();
         let hidden = Cell::new(0u8);
-        let memo: Memo<u8, u8> = Memo::new("test recomputed");
-        let ask = |m: &Stamped<u8, u8>| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| memo.get(&1, || m.get(&1).copied().unwrap_or(0) + hidden.get()))).is_err();
-        let compared: Vec<u8> = (1..=16u8).filter(|&i| {
-            m.insert(1, i);
+        let kind = Kind::of("test kind");
+        let counts = || kind.compared.each_ref().map(|c| c.load(Ordering::Relaxed));
+        let ask = |memo: &Memo<u16, u8>, m: &Stamped<u16, u8>, k: u16| memo.get(&k, || m.get(&k).copied().unwrap_or(0) + hidden.get());
+        let memo: Memo<u16, u8> = Memo::new("test kind");
+        ask(&memo, &m, 1);
+        for n in 1..4 {
+            m.insert(0, n);
+            ask(&memo, &m, 1);
+            other.insert(1, n);
+            ask(&memo, &m, 1);
+            assert_eq!(counts(), [1, 1]);
+        }
+        (2..2 + PER as u16).for_each(|k| _ = ask(&memo, &m, k));
+        let second: Memo<u16, u8> = Memo::new("test kind");
+        ask(&second, &m, 1);
+        m.insert(0, 4);
+        ask(&second, &m, 1);
+        other.insert(1, 4);
+        ask(&second, &m, 1);
+        m.insert(0, 5);
+        ask(&memo, &m, 1);
+        assert_eq!(counts(), [2, 2]);
+        for near in [true, false] {
+            let moved = 6 + u8::from(near);
+            let memo: Memo<u16, u8> = Memo::new(if near { "test hidden near" } else { "test hidden far" });
             hidden.set(0);
-            assert!(!ask(&m), "a run compares nothing");
+            ask(&memo, &m, 1);
             hidden.set(1);
-            m.insert(2, i);
-            ask(&m)
-        }).collect();
-        assert_eq!(compared, [1, 4, 16]);
+            if near { m.insert(0, moved) } else { other.insert(1, moved) };
+            assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ask(&memo, &m, 1))).is_err());
+        }
     }
 
     // A memo read inside another passes on what it read; a container

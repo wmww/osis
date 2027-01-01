@@ -47,6 +47,7 @@ impl<K, V> std::fmt::Debug for Verdicts<K, V> {
 impl<K: Ord + Hash + Clone + std::fmt::Debug + Send + Sync + 'static, V: Clone + PartialEq + std::fmt::Debug> Verdicts<K, V> {
     /// Table `name` at place `stratum` of the fixed order, its subjects the keys a container adds
     /// (`added`) from now on, judged no more once it removes them (`removed`).
+    #[track_caller]
     pub fn new(name: &'static str, stratum: u8, added: Feed<K>, removed: Removals<K>) -> Self {
         let agreed = Stamps::named("verdicts agreed with");
         let undone = agreed.feed();

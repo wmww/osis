@@ -299,7 +299,6 @@ pub fn shared(n: usize) -> World {
 /// lists). Drawn per seed (IDs, keys and tie-breaks); built once per (seed, shape) per process and copied.
 /// Its setup has its own delivery cap (`RULE_CAP` per node); a test's count starts after it.
 pub fn world_of(seed: u64, accounts: usize, nodes: usize) -> World {
-    osis_base::memo::check_effects(true);
     osis_base::copying::cached(
         &format!("history world {seed} {accounts} {nodes}"),
         || {

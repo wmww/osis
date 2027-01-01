@@ -868,6 +868,7 @@ fn work_for_one_shown(n: u32) -> u64 {
 // and at 10n units alike, and nothing moves while idle.
 #[test]
 fn work_follows_change() {
+    osis_base::memo::check_effects(false);
     let (c1, c10) = (work_for_one_shown(10), work_for_one_shown(100));
     assert_eq!(c1, c10);
     assert!((1..=2).contains(&c1), "{c1}");
@@ -897,6 +898,7 @@ fn work_for_a_source_flip(n: u8) -> u64 {
 // alike.
 #[test]
 fn a_source_flip_judges_only_the_unheld() {
+    osis_base::memo::check_effects(false);
     let (a, b) = (work_for_a_source_flip(10), work_for_a_source_flip(100));
     assert_eq!(a, b, "own commits judged per source flip grow with those held elsewhere");
     assert!(a >= 1, "the unheld commit is judged again");

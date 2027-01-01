@@ -860,6 +860,7 @@ fn removal_and_expiry_cost_alike_at_any_size() {
 #[test]
 fn store_values_are_due_when_their_rows_move() {
     use osis_base::memo::Effects;
+    osis_base::memo::check_effects(false);
     let (_dev, s, mut st) = one_kept();
     let mut lists: Effects<Unit, Vec<Entry>> = Effects::new("test entries");
     lists.want(s);

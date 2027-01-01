@@ -9,10 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const N: usize = 1;
 
-/// Counts exact from here: no memo debug comparison (the history world turns them on) runs
-/// in place of a settle.
+/// Counts from here.
 fn exact() {
-    osis_base::memo::check_effects(false);
     osis_base::costs::take();
 }
 

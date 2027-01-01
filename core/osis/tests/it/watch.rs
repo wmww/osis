@@ -379,6 +379,8 @@ fn a_watch_on_a_store_that_stays_bad_does_not_spin() {
         o.app.internals.pump = true;
         o
     });
+    // what is read at which call is counted: no comparison (`memo::Kind`) reads it before
+    osis::internals::costs::take();
     let w = told(&db);
     let read = |r: &Reads| [(); 2].map(|_| r.at(t, untyped("t:a.0")).get());
     faults.fail_read(1, true);
@@ -421,6 +423,8 @@ fn a_mistyped_value_reads_absent() {
 // something in it moved.
 #[test]
 fn a_commit_costs_the_reads_it_moves_at_n_and_10n() {
+    // counted from the start: a debug comparison (`memo::Kind`) owed before would be a read more
+    costs::take();
     let cost = |others: usize| {
         let db = pumped(0);
         let t = thing(&db);

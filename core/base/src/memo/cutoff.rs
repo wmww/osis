@@ -148,6 +148,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug + Send + 'static, V: Clone + Partial
 }
 
 impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + PartialEq + std::fmt::Debug + Send + 'static> Cutoff<K, V> {
+    #[track_caller]
     pub fn new(name: &'static str) -> Self {
         Self::of(Effects::new(name), Stamped::new(name), HashMap::default())
     }
@@ -488,7 +489,7 @@ mod tests {
         let runs = Cell::new(0);
         let ask = |m: &Stamped<u8, u8>| {
             memo.get(&1, || {
-                runs.set(runs.get() + 1);
+                runs.set(runs.get() + u32::from(!super::super::comparing()));
                 row(m)
             })
         };

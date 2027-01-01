@@ -193,10 +193,14 @@ beside ${gui_tested:+gui_tests} lints ${core:+release} ${gui_tested:+android} ${
 # gate: the summary follows, and counts a stage that never ran as failed.
 wait_s=0
 if grep -q '^run ' "$sel"; then
-  export HEAVY_WAIT_FILE="$tmp/wait"
+  export HEAVY_WAIT_FILE="$tmp/wait" OSIS_MEMO_KINDS="$tmp/kinds"
+  mkdir "$OSIS_MEMO_KINDS"
   same_tree
   step tools/heavy --gate sh tools/gate.sh --held "$sel" || :
   wait_s=$(cat "$tmp/wait" 2>/dev/null || echo 0); wait_s=${wait_s%.*}
+  # every kind of derived value those tests computed was compared with a fresh run
+  echo "expect gate.memo-kinds" >> "$sel"
+  tested gate.memo-kinds "$tmp/kinds.log" python3 "$tools/memo_kinds.py" "$OSIS_MEMO_KINDS"
 fi
 cpu
 python3 "$tools/limits.py" check gate $(( cpu - build_cpu )) $(( $(date +%s) - t0 - wait_s - build_wall )) || true

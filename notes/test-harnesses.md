@@ -41,8 +41,11 @@ A skip on process-wide writes (`memo::Quiet`, a `Cutoff`'s due keys) must save w
 
 **It cannot state**: a container that undoes its writes without stamping them, or a field read with no stamp (the debug comparisons look for that); two writers on one container; world copies; a container dropped.
 
-## The comparisons at random
-`OSIS_MEMO_CHECK=N` by hand: one in N hits of a memo, and one in N followed keys at each `due`, is compared with a fresh run, on every thread. 200 about doubles a test run and finds a read no stamp covers that the built-in schedule (`memo::Checks`) meets in no run: that compares `Effects` in the sync histories alone. Run the engine's, sync's and osis's default tests with it after adding a derived value or a container. What fails for its cost alone: tests that count work, and a settle's loop guard, as a comparison is a round.
+## The comparisons
+Debug builds compare kept derived values with fresh runs, to find a read made without its stamp (`memo::Kind`, which says when). They are sampled by kind, a name given to a `Memo`, `Effects`, `Cutoff` or `Verdicts`: the first kept one asked for after a change, then a share of those computed. So every test binary compares each kind it can.
+- **The gate fails on a kind never compared** by the tests of the crate that makes it (`tools/memo_kinds.py`, over what runs with `OSIS_MEMO_KINDS=DIR` write). It is computed, and none kept is asked for after something changed: add a test that does.
+- **Where `Effects` compare nothing**: on a thread that counts costs (`costs::take`), as a comparison is one more round of its owner's; `memo::check_effects` says otherwise. A count test calls `costs::take` before the work it builds on, too.
+- **By hand**: `OSIS_MEMO_CHECK=N` compares one in N kept values more, on every thread; at 1 each. Run the engine's, sync's and osis's default tests with it after adding a derived value or a container. A difference also names the run to replay: which values are compared depends on the process, so a seed shows it again for certain only at 1.
 
 ## Debug checks
 Every debug-build test also checks that incremental state equals state built from scratch:
@@ -104,7 +107,7 @@ Compare old and new code by instruction counts, never by wall time.
 
 **Counting**
 - `costs::take` counts per thread. Taking a count inside a `measured` closure zeroes the outer one.
-- A count test that compares work per round turns `memo::check_effects` and `memo::prune_removals` off.
+- A count test that compares work per round turns `memo::prune_removals` off.
 - A count with a tolerance passes with a whole term dropped: make it exact where possible.
 
 **Oracles**

@@ -254,7 +254,6 @@ fn at_most(was: &[(&str, u64)], now: &[(&str, u64)], times: u64, what: &str) {
 fn letting_go_reads_what_goes() {
     let all = |n: usize, rest: usize| {
         let mut w = letting_go(n, holding(n, rest, false)).0;
-        osis_base::memo::check_effects(false);
         osis_base::memo::prune_removals(false);
         osis_base::costs::take();
         w.write(0, |_| ());
@@ -274,7 +273,6 @@ fn letting_go_reads_what_goes() {
 fn one_change_costs_the_same_whatever_is_held() {
     let at = |n: usize| {
         let (mut w, things) = holding(0, n, false);
-        osis_base::memo::check_effects(false);
         osis_base::memo::prune_removals(false);
         let me = w.node(0).account.unwrap();
         let change = |w: &mut World, i: usize, what: &str| {

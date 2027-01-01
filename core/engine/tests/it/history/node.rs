@@ -524,6 +524,8 @@ impl<'a> Node<'a> {
     /// Hands over `source`'s commits in this order. A thing that comes to be held is fetched from
     /// the start: what came of it before was let go.
     fn give(&mut self, order: &[usize]) {
+        // `costs::take` is read for what it names here, not for work
+        osis_base::memo::check_effects(true);
         for &i in order {
             let mut held = self.holds();
             osis_base::costs::take();

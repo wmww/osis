@@ -6,7 +6,7 @@
 use osis_base::format::TOMBSTONE_LIFETIME_MS;
 use osis_base::{BlobId, Tid, Time};
 use osis_sync::types::{Unit, UnitName};
-use osis_base::memo::StampedSet;
+use osis_base::memo::{Stamped, StampedSet};
 use osis_blob::{Class, Prefix, Stamp, Wrap};
 use osis_crypto::{SeededRng, WRAP_LEN};
 use osis_engine::sync::Holding;
@@ -32,13 +32,13 @@ const C: ConnId = ConnId(1);
 /// What a side did, in order: bodies opened and requests sent (shared by its `Table` and `Pipe`).
 type Log = Rc<RefCell<Vec<(&'static str, u64)>>>;
 
-/// The engine's part: what opened, and each blob's fill rank.
+/// The engine's part: what opened, and each blob's fill rank. What a want reads of it that moves is stamped, as the engine's is.
 #[derive(Default)]
 struct Table {
     opened: Vec<BlobId>,
     /// The same, each with the unit it opened under.
     opened_under: Vec<(Unit, BlobId)>,
-    rank: BTreeMap<BlobId, Rank>,
+    rank: Stamped<BlobId, Rank>,
     log: Log,
     /// Every body opens to a commit that pends here.
     pends: bool,
@@ -51,16 +51,16 @@ struct Table {
     /// The next open under this unit fails (a store failure in the engine), once.
     fail_under: Option<Unit>,
     /// Record or list blobs counted here (opened before): `Ground::counted`.
-    counted: std::collections::BTreeSet<BlobId>,
+    counted: StampedSet<BlobId>,
     /// Blobs that opened to what no entry keeps (`Opening::Taken`): `Ground::holds`.
-    taken: std::collections::BTreeSet<BlobId>,
+    taken: StampedSet<BlobId>,
     /// Bodies held with no entry under any unit, by commit (`Ground::want`), and how many
     /// times one was asked for.
     bodies: BTreeMap<osis_base::CommitId, Vec<u8>>,
     asked: usize,
     /// The writers the grants here give write, by `writer`: a stamp of another is taken by no store.
     writers: StampedSet<u8>,
-    /// Set: the one `sealed` wrap a key held here opens.
+    /// Set, before anything is read: the one `sealed` wrap a key held here opens.
     opens_by: Option<u8>,
     /// The pieces a commit waits for, and those it came to since the last look (`Ground::pieces_wanted`).
     pieces: BTreeSet<BlobId>,
@@ -3202,7 +3202,9 @@ fn bodies_are_asked_in_fill_order() {
     let (z, h, l, u) = (p.a.log(s, 40_001), p.a.log(s, 40_002), p.a.log(s, 40_003), p.a.log(s, 40_004));
     let (role, bytes) = blob(40_005, Class::Durable);
     assert_eq!(p.a.store.log(&s, entry(&s, role, None), Some(bytes)).unwrap(), Code::OK);
-    p.b.table.rank = BTreeMap::from([(z, Rank::Order(0)), (h, Rank::Order(5)), (l, Rank::Order(4)), (u, Rank::Unopened)]);
+    for (b, r) in [(z, Rank::Order(0)), (h, Rank::Order(5)), (l, Rank::Order(4)), (u, Rank::Unopened)] {
+        p.b.table.rank.insert(b, r);
+    }
     p.shared_read(s);
     let mut answered = 0;
     p.run_with(|ab, m| {

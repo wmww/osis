@@ -117,6 +117,8 @@ fn a_hidden_thing_reads_as_unknown_through_a_thin_client() {
 #[test]
 fn a_clients_watch_costs_its_node_what_moved_at_n_and_10n() {
     use osis::internals::costs;
+    // counted from the start: a debug comparison (`memo::Kind`) owed before would be a read more
+    costs::take();
     let cost = |n: usize| {
         let w = world_of(Some(Role::Read), true);
         let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();

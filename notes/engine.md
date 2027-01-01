@@ -73,7 +73,7 @@ While `costs` records, `Effects::due` counts each key under `"<effects> <- <caus
 ### What can be missed
 - A function reading a mutable `Core` field outside these containers. Give a new input a stamped container first.
 - A verdict reads through `engine::judge::Judge`, which offers only stamped reads, so a missed read does not compile. Memos and other effects still take `Core`.
-- Debug builds compare hits with fresh runs (`memo::Checks`).
+- Debug builds compare kept values with fresh runs (`memo::Kind`; notes/test-harnesses.md, The comparisons).
 
 ## Signature verdicts
 A signature check depends only on immutable bytes, so it runs once, where the bytes enter (`apply::signature`), and its verdict (`osis_commit::Signed`) is kept beside them. The signing node verifies its own signature before anything leaves, since a faulty signature can leak the key.
