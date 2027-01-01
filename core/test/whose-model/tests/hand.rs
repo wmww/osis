@@ -7,11 +7,11 @@ const D: Actor = 5;
 struct S(World);
 impl S {
     fn new(mint: Actor, off: Off) -> S { S(World { mint, off, ..World::default() }) }
-    fn on(&mut self, author: Actor, set: Id, ts: u64, kind: Kind) -> Id { self.0.commits.push(Commit { author, set, ts, kind }); self.0.commits.len() - 1 }
+    fn on(&mut self, author: Actor, set: Id, ts: u64, kind: Kind) -> Id { self.0.commits.push(Commit::new(author, set, ts, kind)); self.0.commits.len() - 1 }
 }
 fn set(l: &[Id]) -> Set { l.iter().copied().collect() }
 fn out(a: Actor, l: &[Id]) -> Kind { Kind::Lower(a, None, set(l)) }
-const ON: Off = Off { had: false, stood: false, answers: false, late: false, ahead: false, anyone: false, trust: false, idle: false, dates: false, first: false };
+const ON: Off = Off { had: false, stood: false, answers: false, late: false, ahead: false, anyone: false, trust: false, idle: false, dates: false, first: false, due: false };
 #[derive(Debug, PartialEq)]
 struct Seen { mallory: Role, f: Role, open: usize, decided: usize }
 fn seen(w: &World, v: &View) -> Seen { let r = w.read(v); Seen { mallory: w.role(v, &r, M), f: w.role(v, &r, F), open: r.open().len(), decided: r.decided().len() } }

@@ -1,5 +1,5 @@
 # Whose commit is it, once an actor's keys have changed
-> Summary: Design, modelled and not yet attacked: new keys take hold on a thing as a revoke does, by a vouch of the actor's own that names what it keeps, its answer. Until that comes, what a node had goes on counting and nothing new by the old keys is taken. The rules, what goes of today's, stories, path keys, several authors, what was turned down, questions for Tess.
+> Summary: A design that cannot be built as it stands: it lets when a commit came decide whether it counts, so nodes with the same commits may differ for good (Attacked, which also says what of it can be kept). New keys take hold on a thing as a revoke does, by a vouch of the actor's own that names what it keeps, its answer. Until that comes, what a node had goes on counting and nothing new by the old keys is taken. The rules, what goes of today's, stories, path keys, several authors, what was turned down, questions for Tess.
 
 **Modelled** = run in core/test/whose-model: `hand` (stories), `search` (random plays), `ends` (who replaces keys). **Argued** or **guess** = not run.
 
@@ -128,7 +128,37 @@ One thing; five actors, one with three people behind it; grants at write and adm
 
 **Not modelled**: levels of keys and write successions; may-grant; leaves; path keys; several authors; snapshots; two actors behind each other; blind stores; rule 8's sealing. Forks made by people before Mallory is out are set aside, and so is a fork of keys with a rival of hers, as shown.
 
-**To attack first**: rule 8; a path key named whole whose writer leaves later; a write succession beside a rival admin one; leaves dated back with an answer.
+## Attacked
+Stories: whose-model `tests/attack.rs`. Honest people long apart, some gone for good: `tests/apart.rs`. Each mend is a switch in `Mend`.
+
+**The principle fails.** By rules 1 and 2 two nodes with the same commits read differently, outside any fork, until F answers, and for good where it never does. vision/abstract-model.md (Commit) asks that the same commits read alike in whatever order they came.
+
+**These outlive "had"**, heaviest first:
+1. **A name speaks against what its writer had not heard of** (rule 4). Ben puts Cat out of F, replaces F's keys and answers. Cat, by the old keys, makes D an admin of T, and shows only Ann, who has not heard. Ann's node replaces the keys too (Cat can bring that about, by leaving), and her answer names D's grant. Joined, D is an admin for good, and nothing is shown. Two revokes keep what both name; two answers keep what either does.
+   - The search missed it, as nobody in it replaced keys that they found due by themselves. Once they do, 802 of 14,464 plays go wrong.
+   - Mend: a name says which changes of keys and which lowerings it is against, as spec/actors.md §5.1 has it, and a later answer repeats a name only if it, or its writer, can speak against each change. With that, and 4 below: 6 of 14,465, and 16 of 20,000 elsewhere. Of those looked at, each had an admin who revoked F without having heard of its new keys: that takes F's answer away, and F has no role to give another. No mend seen, but that the admin revokes again.
+2. **Two honest answers end each other** (rule 3). Ann and Ben replace F's keys apart. Until somebody joins that, whoever hears both at once has an open fork on T; and only who made the latest may join (rule 11), who may be gone for good. Work signed by one end is nothing where the other came first. Mend: sign with a key of each end held (spec/actors.md §4.1, which What goes drops). Of 2,000 runs with Ann gone, forks go from 66 to 15.
+3. **The level of the key is lost** (rules 3, 4). Who has only write behind F names, by F's write key, a grant made up by F's old admin key, and it stands. Mend, for this and 5: a name needs the role **and the key** that doing the same oneself would.
+4. **Who else may speak waits until something has fallen** (rule 8). So where F's people are away, who comes back is never told what F did before, though an admin who knows is there. Mend: speak at once, as spec/actors.md §5.5 has it.
+5. **May-grant** (rule 4). F may grant without being an admin, so its answer cannot name its own grants. With everybody honest and online, 15 of 2,000 runs stay apart for good; with the mend of 3, none.
+6. **Leaves.** Who has left cannot answer, so the next change of F's keys undoes the leave at who had not heard of it. If Ann leaves as F while Ben answers apart, one node shows a fork and another has F still in. Mend: an admin closes every leave, as spec/permissions.md §2.5 does for may-grant. None seen where F was the only admin. And an answer must be able to end a leave with any role, or a made-up leave puts out a reader for good.
+7. **Keys at second hand** (rule 8). D, let in by a made-up grant of F's, lets M in by its own good key; M is sealed T's key, though D is not. So is whoever a rival of F's keys lets in, as its keys are an end and not replaced. Mend: seal to nobody whose role hangs on a commit that is not sure to be its author's. The same should hold for purges and all else that cannot be taken back.
+8. **A closed actor** (argued). A closing succession gives no keys, so nobody can answer it, and what was made up by F's old keys is never ended. An actor should leave its things before it closes.
+
+**Hold, argued only**
+- **Rule 5**: names cannot go round, as they are hashes, and what never comes harms its writer alone. But every check by which one node may refuse a role commit that another took now also turns off a revoke that names it.
+- **Two hostile together** (rules 10, 11): Cat, still in, seals an end to Mallory and says she had heard that Mallory is out. It is then left alone as another side's. That gives no more than handing over the keys, and ends once Cat is out, if somebody in holds them. "That revoke" must mean the one by which Mallory is out now: after a revoke, a grant and a revoke again, the first must not do.
+- **A write succession beside a rival admin one** goes with the set it is of. A text that Cat wrote by the old write key stands if Ann had it, as today.
+- **Several actors deep**: whether F's end is good turns on who is in behind it, which may turn on F's own commits. spec/actors.md §3.2 stops that within one batch, and What goes drops it. Keep it until a model shows that it is not needed.
+
+**Falls with "had"**
+- Whether an older commit counts where it comes after the new keys: a node that comes back hears of the keys first. So everybody may hold Ben's honest revoke, signed before he heard, and go on sealing keys to who is revoked, until somebody behind F names it.
+- What a node had that was restored, let in again, or dropped a body (spec/validity.md §2.4 counts that as never received, and rule 7 needs it). First reading takes everything, coming back nearly nothing.
+- Who comes new takes all that the old keys make up, until F answers.
+
+**The count of 43** leaves out what 1 to 4 and 8 bring back, that a commit passes at each end, and the stop within a batch: about 50 (guess).
+
+**Not tried**: a model of two actors behind each other, and of two hostile parties; levels, leaves and may-grant beside somebody who lies, in random plays; read successions; whether a node in truth hears of keys first, against the code.
 
 ## Turned down
 | rule | smallest counterexample |
