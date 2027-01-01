@@ -20,8 +20,8 @@ use crate::KeyValue;
 use crate::pager::{forensic_clear_row, forensic_open};
 use osis_base::{BlobId, CommitId};
 use osis_crypto::{Opener, Secret32, WRAP_LEN};
-use osis_base::hash::Ids;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use osis_base::hash::Sought;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// What the attacker holds.
 #[derive(Default)]
@@ -81,16 +81,9 @@ enum Shut<'a> {
     Section(BlobId, CommitId, Vec<u8>),
 }
 
-/// Keys looked for, by their first 8 bytes: a lookup per byte recovered costs no hash of 32.
-type Wanted = HashMap<u64, [u8; 32], Ids>;
-
-fn first(k: &[u8]) -> u64 {
-    k.first_chunk().map_or(0, |b| u64::from_le_bytes(*b))
-}
-
 /// The keys that lie in `plain` among those `wanted`.
-fn keys_in<'a>(plain: &'a [u8], wanted: &'a Wanted) -> impl Iterator<Item = [u8; 32]> + 'a {
-    plain.windows(32).filter_map(|w| wanted.get(&first(w)).filter(|k| *k == w).copied())
+fn keys_in<'a>(plain: &'a [u8], wanted: &'a Sought<[u8; 32]>) -> impl Iterator<Item = [u8; 32]> + 'a {
+    plain.windows(32).filter_map(|w| wanted.at(w).filter(|k| *k == w).copied())
 }
 
 /// Everything the attacker recovers from `ev` (see the module doc); without `ciphers` blobs
@@ -129,7 +122,10 @@ pub fn attack(ev: &Evidence, ciphers: Option<&Ciphers>) -> Vec<Recovered> {
             }
         }
         read = plains.len();
-        let wanted: Wanted = shut.iter().flat_map(|(by, _)| by.keys()).filter(|k| !held.contains(k)).map(|k| (first(&k), k)).collect();
+        let mut wanted = Sought::default();
+        for k in shut.iter().flat_map(|(by, _)| by.keys()).filter(|k| !held.contains(k)) {
+            k.first_chunk().into_iter().for_each(|b| wanted.insert(*b, k));
+        }
         held.extend(plains.iter().flat_map(|r| keys_in(&r.plain, &wanted)).collect::<Vec<_>>());
         let (open, left): (Vec<_>, Vec<_>) = shut.into_iter().partition(|(by, _)| by.keys().any(|k| held.contains(&k)));
         shut = left;

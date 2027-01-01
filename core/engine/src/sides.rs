@@ -91,13 +91,13 @@ pub(crate) fn after_update(core: &mut Core, ids: &BTreeSet<CommitId>) {
 impl Core {
     /// Every party of an open fork this node shows its user, with what is told of it.
     fn open_parties(&self) -> BTreeMap<(CommitId, u32), NotificationKind> {
-        let forks = self.perm.peek().forks();
-        let takings = forks.open.iter().flatten().filter_map(|w| {
+        let perm = self.perm.peek();
+        let takings = perm.open_forks().iter().flatten().filter_map(|w| {
             let t = self.taking(w)?;
             let thing = t.thing.filter(|t| self.shows_fork(t))?;
             Some(((w.0, w.1), NotificationKind::Fork(ForkFound { thing: Weak(thing), author: t.author, actor: t.actor, commit: t.commit })))
         });
-        let keys = forks.keys.iter().flat_map(|f| f.rivals.iter().map(|s| (((*s).into(), 0), NotificationKind::KeyFork(KeyFork { actor: f.actor, succession: (*s).into() }))));
+        let keys = perm.actors().forks().into_iter().flat_map(|f| f.rivals.into_iter().map(move |s| ((s.into(), 0), NotificationKind::KeyFork(KeyFork { actor: f.actor, succession: s.into() }))));
         takings.chain(keys).collect()
     }
 

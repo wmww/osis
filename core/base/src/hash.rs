@@ -81,3 +81,51 @@ impl std::hash::Hasher for IdHasher {
         self.write_u64(x as u64);
     }
 }
+
+/// What is looked for at every byte of something long (the forensic attack's keys and tags), by the 8 random bytes each
+/// begins with: a place where none begins costs the lookup of a bit.
+pub struct Sought<V> {
+    by: std::collections::HashMap<u64, V, Ids>,
+    /// A power of two of them, one in 16 set at most: those of the low bits of each beginning.
+    bits: Vec<u64>,
+}
+
+impl<V> Default for Sought<V> {
+    fn default() -> Self {
+        Sought { by: Default::default(), bits: vec![0] }
+    }
+}
+
+impl<V> Sought<V> {
+    fn bit(&self, begins: u64) -> (usize, u64) {
+        ((begins >> 6) as usize & (self.bits.len() - 1), 1 << (begins & 63))
+    }
+
+    fn mark(&mut self, begins: u64) {
+        let (at, bit) = self.bit(begins);
+        self.bits.iter_mut().skip(at).take(1).for_each(|w| *w |= bit);
+    }
+
+    /// Looks for what begins with `begins` too, `v` in place of what was looked for by it.
+    pub fn insert(&mut self, begins: [u8; 8], v: V) {
+        let begins = u64::from_le_bytes(begins);
+        self.by.insert(begins, v);
+        if self.by.len() * 16 > self.bits.len() * 64 {
+            self.bits = vec![0; (self.by.len() / 2).next_power_of_two()];
+            let all: Vec<u64> = self.by.keys().copied().collect();
+            all.into_iter().for_each(|k| self.mark(k));
+        } else {
+            self.mark(begins);
+        }
+    }
+
+    /// What `at` begins as, whatever follows.
+    pub fn at(&self, at: &[u8]) -> Option<&V> {
+        let begins = u64::from_le_bytes(*at.first_chunk()?);
+        let (i, bit) = self.bit(begins);
+        if self.bits.get(i)? & bit == 0 {
+            return None;
+        }
+        self.by.get(&begins)
+    }
+}

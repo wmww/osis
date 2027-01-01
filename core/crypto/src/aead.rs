@@ -100,8 +100,8 @@ mod ledger {
         /// seal as many plaintexts as its value was drawn times, and one where it never was.
         drawn: HashMap<Digest, u32>,
         sealed: HashMap<Digest, Vec<Digest>>,
-        /// By tag, a number (looked up at every byte of what an attack recovers).
-        openers: HashMap<u64, ([u8; TAG_LEN], Opener), osis_base::hash::Ids>,
+        /// By tag.
+        openers: osis_base::hash::Sought<([u8; TAG_LEN], Opener)>,
     }
 
     static LEDGER: LazyLock<Mutex<Ledger>> = LazyLock::new(Mutex::default);
@@ -128,8 +128,9 @@ mod ledger {
         {
             let mut l = LEDGER.lock().unwrap_or_else(PoisonError::into_inner);
             // sealed again (a copy, a section made anew), it opens as before
-            if by.secret.is_some() || !l.openers.contains_key(&short(tag)) {
-                l.openers.insert(short(tag), (*tag, by));
+            if by.secret.is_some() || l.openers.at(tag).is_none() {
+                let [begins, _] = *tag.as_chunks().0 else { return };
+                l.openers.insert(begins, (*tag, by));
             }
         }
     }
@@ -137,11 +138,7 @@ mod ledger {
     pub fn sealed_in(bytes: &[u8]) -> Vec<(usize, Opener)> {
         let l = LEDGER.lock().unwrap_or_else(PoisonError::into_inner);
         let tags = bytes.windows(TAG_LEN).zip(TAG_LEN..);
-        tags.filter_map(|(w, end)| l.openers.get(&short(w.first_chunk()?)).filter(|x| x.0 == w).map(|x| (end, x.1))).collect()
-    }
-
-    fn short(tag: &[u8; TAG_LEN]) -> u64 {
-        u128::from_le_bytes(*tag) as u64
+        tags.filter_map(|(w, end)| l.openers.at(w).filter(|x| x.0 == w).map(|x| (end, x.1))).collect()
     }
 
     pub fn sealed(key: &[u8], nonce: &[u8], ad: &[u8], plaintext: &[u8], fresh: &[u8]) {

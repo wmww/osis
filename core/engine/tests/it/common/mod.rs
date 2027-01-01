@@ -72,7 +72,7 @@ pub fn item(name: &str, n: i64) -> Value {
 }
 
 pub fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    hay.windows(needle.len()).any(|w| w == needle)
+    hay.windows(needle.len()).any(|w| w[0] == needle[0] && w == needle)
 }
 
 /// Every plaintext an attacker holding the device recovers (`Engine::forensic`).

@@ -771,19 +771,9 @@ struct Stage {
     thing: (Tid, ActorId),
 }
 
-/// The writers' nodes with the thing, and its actor, once made.
-type Staged = Option<(Nodes, (Tid, ActorId))>;
-
-thread_local! {
-    static STAGE: std::cell::RefCell<std::mem::ManuallyDrop<Staged>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
-}
-
-/// The three writers and the reader before any history: built once per test thread.
+/// The three writers and the reader before any history.
 fn stage() -> (Stage, Peer) {
-    let (mut lp, thing) = STAGE.with_borrow_mut(|s| {
-        let (lp, t) = s.get_or_insert_with(staged);
-        (lp.copy(), *t)
-    });
+    let (mut lp, thing) = osis_base::copying::cached("history's stage", staged, |(lp, t)| (lp.copy(), *t));
     let reader = lp.peers.pop().unwrap();
     (Stage { lp, thing }, reader)
 }
