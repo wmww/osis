@@ -55,7 +55,7 @@ fn a_revoke_is_logged_before_what_was_written_after_it() {
     by_id.sort();
     assert_ne!(by_id, made, "the commit IDs sort in the order made: this reaches nothing");
     w.run();
-    let log = w.store(0).read_sync(&s, None, usize::MAX).unwrap().events;
+    let log = w.store(0).read_sync(&s, 0, usize::MAX).unwrap().events;
     let at = |w: &mut World, x: osis_base::CommitId| {
         log.iter().find(|e| matches!(e.event, osis_store::NodeEvent::Added(_, b) if w.engine(0).blob_commit(&b) == Some(x))).expect("an own entry under S").pos
     };

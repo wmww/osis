@@ -21,19 +21,22 @@ fn add(s: &mut Store, rng: &mut SeededRng, n: u32) {
     commit(s, rng, |t| t.log_added(l(1), b(n)).unwrap());
 }
 
+/// Whom the cursors here are given for.
+const OF: &[u8] = b"pair";
+
 /// A cursor at the log's end.
 fn at_end(s: &mut Store, rng: &mut SeededRng) -> Vec<u8> {
     let mut t = s.transaction(rng).unwrap();
     let end = t.log_end().unwrap();
-    t.log_cursor(end).unwrap().unwrap()
+    t.log_cursor(end, OF).unwrap().unwrap()
 }
 
 fn position(s: &mut Store, rng: &mut SeededRng, c: &[u8]) -> Option<u64> {
-    s.transaction(rng).unwrap().log_position(c).unwrap()
+    s.transaction(rng).unwrap().log_position(c, OF).unwrap()
 }
 
 fn events(s: &mut Store, rng: &mut SeededRng) -> Vec<NodeEvent> {
-    s.transaction(rng).unwrap().log_read(None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
+    s.transaction(rng).unwrap().log_read(0, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
 #[test]
@@ -43,17 +46,17 @@ fn read_pages_in_order_and_resumes_from_its_cursor() {
         add(&mut s, &mut rng, n);
     }
     let mut t = s.transaction(&mut rng).unwrap();
-    let r = t.log_read(None, 2).unwrap();
-    assert!(r.whole && r.more);
+    let r = t.log_read(0, 2).unwrap();
+    assert!(r.more);
     assert_eq!(r.events.iter().map(|e| e.pos).collect::<Vec<_>>(), [1, 2]);
-    let r = t.log_read(r.cursor.as_deref(), 2).unwrap();
-    assert!(!r.whole && r.more);
+    let r = t.log_read(r.pos, 2).unwrap();
+    assert!(r.more);
     assert_eq!(r.events.iter().map(|e| e.pos).collect::<Vec<_>>(), [3, 4]);
-    let r = t.log_read(r.cursor.as_deref(), 2).unwrap();
-    assert!(!r.whole && !r.more);
+    let r = t.log_read(r.pos, 2).unwrap();
+    assert!(!r.more);
     assert_eq!(r.events.iter().map(|e| e.pos).collect::<Vec<_>>(), [5]);
-    let again = t.log_read(r.cursor.as_deref(), 2).unwrap();
-    assert!(!again.whole && !again.more && again.events.is_empty(), "a cursor at the end has nothing after it");
+    let again = t.log_read(r.pos, 2).unwrap();
+    assert!(!again.more && again.events.is_empty(), "a cursor at the end has nothing after it");
 }
 
 // the first append after a start records the incarnation before it, so a restart honours earlier cursors
@@ -74,9 +77,17 @@ fn restart_with_appends_honours_earlier_cursors() {
     drop(s);
     let mut s = reopen(&d);
     add(&mut s, &mut rng, 4);
-    let r = s.transaction(&mut rng).unwrap().log_read(Some(&c2), 10).unwrap();
-    assert!(!r.whole, "two restarts later a cursor still resumes");
-    assert_eq!(r.events.iter().map(|e| e.pos).collect::<Vec<_>>(), [3, 4]);
+    assert_eq!(position(&mut s, &mut rng, &c2), Some(2), "two restarts later");
+}
+
+// spec/sync-streams.md §3 (Cursor): one given for a pair names nothing for another
+#[test]
+fn a_cursor_names_a_position_for_its_pair_alone() {
+    let (_d, mut rng, mut s) = fresh(cfg());
+    add(&mut s, &mut rng, 1);
+    let c = at_end(&mut s, &mut rng);
+    let mut t = s.transaction(&mut rng).unwrap();
+    assert_eq!((t.log_position(&c, OF).unwrap(), t.log_position(&c, b"another").unwrap()), (Some(1), None));
 }
 
 // a start that appends nothing costs nothing, and the cursor it issues names the incarnation still current
@@ -91,10 +102,10 @@ fn restart_without_appends_writes_nothing() {
     let c2 = at_end(&mut s, &mut rng);
     assert_eq!(position(&mut s, &mut rng, &c), Some(1));
     let mut t = s.transaction(&mut rng).unwrap();
-    t.log_read(Some(&c2), 10).unwrap();
+    t.log_read(1, 10).unwrap();
     let end = t.log_end().unwrap();
-    t.log_cursor(end).unwrap().unwrap();
-    t.log_position(&c).unwrap().unwrap();
+    t.log_cursor(end, OF).unwrap().unwrap();
+    t.log_position(&c, OF).unwrap().unwrap();
     t.commit().unwrap();
     drop(s);
     assert_eq!(d.backend.dump(), before, "a start and a read draw no incarnation");
@@ -125,8 +136,6 @@ fn restored_store_refuses_cursors_from_the_lost_history() {
     }
     assert_eq!(position(&mut r, &mut rng, &held), Some(3), "a cursor the restored history holds names what it covers");
     assert_eq!(position(&mut r, &mut rng, &lost), None, "position 9 of the lost history is not this store's 9");
-    let rd = r.transaction(&mut rng).unwrap().log_read(Some(&lost), 100).unwrap();
-    assert!(rd.whole, "no cursor reads from the start");
 }
 
 // a copy running beside the original
@@ -225,7 +234,8 @@ fn compaction_never_hides_the_later_event_from_a_cursor() {
     add(&mut s, &mut rng, 2);
     let c = at_end(&mut s, &mut rng);
     add(&mut s, &mut rng, 1);
-    let r = s.transaction(&mut rng).unwrap().log_read(Some(&c), 10).unwrap();
+    let at = position(&mut s, &mut rng, &c).unwrap();
+    let r = s.transaction(&mut rng).unwrap().log_read(at, 10).unwrap();
     assert_eq!(r.events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(1), b(1))]);
 }
 
@@ -237,9 +247,9 @@ fn deletion_events_last_the_tombstone_lifetime() {
     t.log_deleted(l(1), b(2), 200).unwrap();
     t.log_added(l(1), b(3)).unwrap();
     assert!(!t.log_sweep(100 + TOMBSTONE_LIFETIME_MS - 1).unwrap());
-    assert_eq!(t.log_read(None, 10).unwrap().events.len(), 3);
+    assert_eq!(t.log_read(0, 10).unwrap().events.len(), 3);
     assert!(!t.log_sweep(100 + TOMBSTONE_LIFETIME_MS).unwrap());
-    let left: Vec<_> = t.log_read(None, 10).unwrap().events.into_iter().map(|e| e.event).collect();
+    let left: Vec<_> = t.log_read(0, 10).unwrap().events.into_iter().map(|e| e.event).collect();
     assert_eq!(left, [NodeEvent::Deleted { unit: l(1), blob: b(2), at: 200 }, NodeEvent::Added(l(1), b(3))]);
     t.log_deleted(l(1), b(1), 300).unwrap();
     t.commit().unwrap();
@@ -256,7 +266,7 @@ fn the_horizon_never_falls() {
     t.log_deleted(l(1), b(2), 100).unwrap();
     let end = t.log_end().unwrap();
     t.log_sweep(200 + TOMBSTONE_LIFETIME_MS).unwrap();
-    assert!(t.log_read(None, 10).unwrap().events.is_empty());
+    assert!(t.log_read(0, 10).unwrap().events.is_empty());
     assert_eq!(t.log_horizon().unwrap(), end);
 }
 
@@ -267,7 +277,7 @@ fn a_readded_entry_is_not_swept_as_its_old_deletion() {
     t.log_deleted(l(1), b(1), 100).unwrap();
     t.log_added(l(1), b(1)).unwrap();
     t.log_sweep(u64::MAX / 2).unwrap();
-    assert_eq!(t.log_read(None, 10).unwrap().events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(1), b(1))]);
+    assert_eq!(t.log_read(0, 10).unwrap().events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(1), b(1))]);
 }
 
 // bounded by what the node holds: a swept deletion leaves nothing behind (a stale slot would
@@ -299,7 +309,7 @@ fn forgetting_a_unit_logs_no_deletion_and_keeps_others() {
     t.log_deleted(l(1), b(999), 7).unwrap();
     t.log_added(l(2), b(1)).unwrap();
     t.log_forget(l(1)).unwrap();
-    assert_eq!(t.log_read(None, 10_000).unwrap().events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(2), b(1))]);
+    assert_eq!(t.log_read(0, 10_000).unwrap().events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(2), b(1))]);
     assert!(!t.log_sweep(u64::MAX / 2).unwrap());
 }
 
@@ -313,9 +323,9 @@ fn a_began_event_is_logged_once_per_incarnation() {
     assert!(!t.log_began(l(1)).unwrap(), "one stands");
     t.log_added(l(1), b(1)).unwrap();
     t.log_forget(l(1)).unwrap();
-    assert!(t.log_read(None, 10_000).unwrap().events.is_empty(), "forgotten with the unit");
+    assert!(t.log_read(0, 10_000).unwrap().events.is_empty(), "forgotten with the unit");
     assert!(t.log_began(l(1)).unwrap(), "a new incarnation");
-    let e = t.log_read(None, 10_000).unwrap().events;
+    let e = t.log_read(0, 10_000).unwrap().events;
     assert_eq!(e.iter().map(|e| (e.event, e.pos)).collect::<Vec<_>>(), [(NodeEvent::Began(l(1)), 3)]);
 }
 
@@ -339,30 +349,26 @@ fn the_held_set_log_has_its_own_sequence() {
     assert_eq!(t.held_note(b"two", &[1; 32]).unwrap(), 3, "a position is never given twice");
 }
 
-fn filled(n: u32) -> (MemDevice, Vec<u8>) {
+fn filled(n: u32) -> MemDevice {
     let (d, mut rng, mut s) = fresh(StoreConfig::default());
     let mut t = s.transaction(&mut rng).unwrap();
     for i in 0..n {
         t.log_added(l(1), b(i)).unwrap();
     }
     t.commit().unwrap();
-    let c = {
-        let mut t = s.transaction(&mut rng).unwrap();
-        t.log_cursor(u64::from(n) - 5).unwrap().unwrap()
-    };
     drop(s);
-    (d, c)
+    d
 }
 
 // a reader's cost is what comes after its cursor, whatever the log holds
 #[test]
 fn reading_from_a_cursor_costs_what_is_after_it() {
     let read_cost = |n: u32| {
-        let (d, c) = filled(n);
+        let d = filled(n);
         let mut s = Store::open(Box::new(d.backend.clone()), Box::new(d.root.clone()), StoreConfig::default()).unwrap();
         let before = d.backend.io();
         let mut rng = SeededRng::from_u64(0);
-        let r = s.transaction(&mut rng).unwrap().log_read(Some(&c), 100).unwrap();
+        let r = s.transaction(&mut rng).unwrap().log_read(u64::from(n) - 5, 100).unwrap();
         assert_eq!(r.events.len(), 5);
         (d.backend.io() - before).reads
     };
@@ -374,7 +380,7 @@ fn reading_from_a_cursor_costs_what_is_after_it() {
 #[test]
 fn an_event_costs_a_few_rows() {
     let count = |n: u32| {
-        let (d, _) = filled(n);
+        let d = filled(n);
         d.backend.held_bytes()
     };
     let (a, b) = (count(2_000), count(12_000));
@@ -383,7 +389,7 @@ fn an_event_costs_a_few_rows() {
 }
 
 // a join reads one unit's events alone, from its own index: its cost and its events do not
-// depend on what other units logged; the cursor it ends at resumes it
+// depend on what other units logged; the position it ends at resumes it
 #[test]
 fn a_join_reads_one_unit_alone() {
     let (_d, mut rng, mut s) = fresh(cfg());
@@ -391,15 +397,15 @@ fn a_join_reads_one_unit_alone() {
     for n in 0..40 {
         t.log_added(l(1 + (n % 4) as u8), b(n)).unwrap();
     }
-    let r = t.log_read_sync(&l(2), None, 5).unwrap();
-    assert!(r.whole && r.more && r.events.len() == 5);
+    let r = t.log_read_sync(&l(2), 0, 5).unwrap();
+    assert!(r.more && r.events.len() == 5);
     assert!(r.events.iter().all(|e| e.event.unit() == l(2)));
-    let rest = t.log_read_sync(&l(2), r.cursor.as_deref(), 100).unwrap();
-    assert!(!rest.whole && !rest.more);
+    let rest = t.log_read_sync(&l(2), r.pos, 100).unwrap();
+    assert!(!rest.more);
     assert_eq!(rest.events.len(), 5, "ten entries in all");
     // a later event of an entry moves it in the index too
     t.log_added(l(2), b(1)).unwrap();
-    let again = t.log_read_sync(&l(2), rest.cursor.as_deref(), 100).unwrap();
+    let again = t.log_read_sync(&l(2), rest.pos, 100).unwrap();
     assert_eq!(again.events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(2), b(1))]);
-    assert_eq!(t.log_read_sync(&l(2), None, 100).unwrap().events.len(), 10, "compacted: one event per subject");
+    assert_eq!(t.log_read_sync(&l(2), 0, 100).unwrap().events.len(), 10, "compacted: one event per subject");
 }

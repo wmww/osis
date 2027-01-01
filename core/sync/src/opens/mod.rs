@@ -608,6 +608,11 @@ impl Opens {
         self.records.get(&id).filter(|r| r.kept()).map(|_| id)
     }
 
+    /// The pair key `conn` runs by: a record's, or its own.
+    pub fn pair(&self, conn: ConnId) -> [u8; 32] {
+        self.record_on(conn).map_or([0; 32], |r| r.r)
+    }
+
     /// This node's side on `conn`: whom it may sign as there.
     pub fn own_side(&self, conn: ConnId) -> Option<&osis_engine::sync::Roles> {
         self.stamps.connected.read(&("side", conn));

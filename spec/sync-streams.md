@@ -27,7 +27,7 @@ A push (a Stream, §4, or a client-port Notify) goes only while the bytes the tr
   - `Began`: the store begins holding a unit, which voids all the log said of that unit before.
 
   It keeps the latest event of each entry, so reading it from the start lists what is held. A `Deleted` is dropped `TOMBSTONE_LIFETIME` after it was logged, and the log remembers the highest position so dropped. Ephemeral entries are in no position: they are listed apart (§4 Ephemeral).
-- **Cursor**: what names a position to a peer: an AEAD seal of (incarnation, position) under a random key that lives as long as the log. The first durable append after a store start draws a new **incarnation**, and the log records where the one before ended, for the last `INCARNATIONS_KEPT`. A cursor that does not open, or whose incarnation never reached its position, names no position.
+- **Cursor**: what names a position to a peer: an AEAD seal of (incarnation, position) under a random key that lives as long as the log, its associated data the pair key (spec/sync-opens.md §5) of the connection it is given on. The first durable append after a store start draws a new **incarnation**, and the log records where the one before ended, for the last `INCARNATIONS_KEPT`. A cursor that does not open, or whose incarnation never reached its position, names no position.
 - **Durability**: the log, the records (spec/sync-opens.md §5) and the cursors in them are durable; a cursor is stored only with what it covers applied.
 
 ## 4. Stream

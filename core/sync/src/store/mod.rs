@@ -869,31 +869,25 @@ impl Store {
 
     // The node log
 
-    /// Up to `max` events of the units `of` names after `from` (from the start with none, or one that names
-    /// no position: `whole`), in log order (spec/sync-streams.md §4 Reading). The cursor covers
-    /// what was scanned. Costs the events after `from`.
-    pub fn read_log(&self, of: impl Fn(&Unit) -> bool, from: Option<&Cursor>, max: usize) -> Result<LogRead> {
+    /// Up to `max` events of the units `of` names after `from`, in log order (spec/sync-streams.md §4 Reading). The position
+    /// covers what was scanned. Costs the events after `from`.
+    pub fn read_log(&self, of: impl Fn(&Unit) -> bool, from: Position, max: usize) -> Result<LogRead> {
         self.lock().read(|t, _| {
-            let mut out = LogRead { events: Vec::new(), cursor: from.cloned(), whole: false, more: true };
-            let mut first = true;
+            let mut out = LogRead { events: Vec::new(), pos: from, more: true };
             while out.events.len() < max && out.more {
-                let r = t.log_read(out.cursor.as_deref(), max - out.events.len())?;
-                if first {
-                    out.whole = r.whole;
-                    first = false;
-                }
+                let r = t.log_read(out.pos, max - out.events.len())?;
                 out.events.extend(r.events.into_iter().filter(|e| of(&e.event.unit())));
-                out.cursor = r.cursor;
+                out.pos = r.pos;
                 out.more = r.more;
             }
             Ok(out)
         })
     }
 
-    /// Up to `max` events of S alone after `from` (a join: from the start with none). Costs S's
+    /// Up to `max` events of S alone after `from` (a join). Costs S's
     /// events after `from`, however many other units hold.
-    pub fn read_sync(&self, s: &Unit, from: Option<&Cursor>, max: usize) -> Result<LogRead> {
-        self.lock().read(|t, _| Ok(t.log_read_sync(s, from.map(Vec::as_slice), max)?))
+    pub fn read_sync(&self, s: &Unit, from: Position, max: usize) -> Result<LogRead> {
+        self.lock().read(|t, _| Ok(t.log_read_sync(s, from, max)?))
     }
 
     /// The memory part of the log of S after counter `after`: each ephemeral entry's latest event
@@ -912,15 +906,15 @@ impl Store {
         self.lock().mem.next
     }
 
-    /// The position cursor `c` names on this store's history (spec/sync-streams.md §3): none for
+    /// The position cursor `c`, given for `of`, names on this store's history (spec/sync-streams.md §3): none for
     /// one that does not open, is past the log's end or names an incarnation not held there.
-    pub fn position(&self, c: &[u8]) -> Result<Option<Position>> {
-        self.lock().read(|t, _| Ok(t.log_position(c)?))
+    pub fn position(&self, c: &[u8], of: &[u8]) -> Result<Option<Position>> {
+        self.lock().read(|t, _| Ok(t.log_position(c, of)?))
     }
 
-    /// A cursor at position `pos` of this store's log (none past its end).
-    pub fn cursor_at(&self, pos: Position) -> Result<Option<Cursor>> {
-        self.lock().read(|t, _| Ok(t.log_cursor(pos)?))
+    /// A cursor at position `pos` of this store's log (none past its end), for `of` alone (`Transaction::log_cursor`).
+    pub fn cursor_at(&self, pos: Position, of: &[u8]) -> Result<Option<Cursor>> {
+        self.lock().read(|t, _| Ok(t.log_cursor(pos, of)?))
     }
 
     /// The log's last position and its deletion horizon (spec/sync-streams.md §3).
@@ -1287,13 +1281,13 @@ fn give_way(t: &mut Transaction<'_>, env: &mut Env<'_>, need: u64, says: &dyn Si
         if part_total(t, env)? <= goal {
             break;
         }
-        let mut cursor: Option<Vec<u8>> = None;
+        let mut at = 0;
         loop {
             let (page, more) = match t.is_memory() {
                 true => (env.mem.present(&s).collect(), false),
                 false => {
-                    let r = t.log_read_sync(&s, cursor.as_deref(), PAGE)?;
-                    cursor = r.cursor;
+                    let r = t.log_read_sync(&s, at, PAGE)?;
+                    at = r.pos;
                     (r.events.iter().filter_map(|e| if let NodeEvent::Added(_, b) = e.event { Some(b) } else { None }).collect::<Vec<_>>(), r.more)
                 }
             };

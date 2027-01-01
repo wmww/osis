@@ -227,6 +227,11 @@ impl Shared for Open {
     fn record(&self, c: ConnId) -> Option<RecordId> {
         self.records.get(&c).copied().or(self.record)
     }
+    fn pair(&self, c: ConnId) -> [u8; 32] {
+        let mut r = [0; 32];
+        r[..16].copy_from_slice(&self.record(c).unwrap_or([0; 16]));
+        r
+    }
     fn counts(&self, at: Source, _s: &Unit) -> bool {
         !self.asides.contains(&at)
     }
@@ -878,7 +883,7 @@ fn a_cursor_of_another_history_lists_whole() {
     other.hold(s, Holding::Read);
     let x = a.log(s, 100);
     other.log(s, 101);
-    let foreign = other.store.read_log(|u| *u == s, None, 10).unwrap().cursor;
+    let foreign = other.store.cursor_at(1, &a.open.pair(C)).unwrap();
     a.open.members.entry(C).or_default().insert(s, member());
     let r = pull_at(&mut a, 1, plain_pull(foreign, vec![], REPLY_BUDGET));
     assert!(r.whole && !r.trimmed);
@@ -886,6 +891,24 @@ fn a_cursor_of_another_history_lists_whole() {
     let own = r.cursor.unwrap().into_bytes();
     let r = pull_at(&mut a, 1, plain_pull(Some(own), vec![], REPLY_BUDGET));
     assert!(!r.whole && r.events.is_empty());
+}
+
+// spec/sync-streams.md §3 (Cursor): one given to a peer names nothing for another: two that compare what they were given learn
+// nothing of whether one node is behind both.
+#[test]
+fn a_cursor_given_to_another_peer_lists_whole() {
+    let mut a = Side::new(1);
+    let s = sid(1);
+    a.hold(s, Holding::Read);
+    let x = a.log(s, 100);
+    a.open.members.entry(C).or_default().insert(s, member());
+    a.open.records.insert(C, [1; 16]);
+    let given = pull_at(&mut a, 1, plain_pull(None, vec![], REPLY_BUDGET)).cursor.unwrap().into_bytes();
+    for (by, whole) in [([2; 16], true), ([1; 16], false)] {
+        a.open.records.insert(C, by);
+        let r = pull_at(&mut a, 1, plain_pull(Some(given.clone()), vec![], REPLY_BUDGET));
+        assert_eq!((r.whole, added(&r.events)), (whole, if whole { vec![x] } else { vec![] }));
+    }
 }
 
 // spec/sync-streams.md §3 (Cursor: a restart keeps the incarnations before it): after
@@ -2358,7 +2381,7 @@ fn an_applied_of_an_earlier_connection_reports_nothing() {
     p.join(s);
     p.run();
     let Some(Msg::Applied { cursor: old }) = p.sent_by_b(44).last().map(|m| (*m).clone()) else { panic!("b reported") };
-    let at = p.a.store.position(old.as_bytes()).unwrap();
+    let at = p.a.store.position(old.as_bytes(), &p.a.open.pair(C)).unwrap();
     assert!(p.a.streams.caught_up(C, &s));
     // a reconnect again: the last Applied is of the connection before
     p.a.streams.closed(C);
@@ -2368,7 +2391,7 @@ fn an_applied_of_an_earlier_connection_reports_nothing() {
     let e = p.a.log_as(s, 120, Class::Ephemeral);
     p.run_with(|ab, m| !ab && m.kind() == 44);
     assert!(held(&p.b, s).contains(&e));
-    assert_eq!(p.a.store.position(old.as_bytes()).unwrap(), at, "the old cursor names the stream's position");
+    assert_eq!(p.a.store.position(old.as_bytes(), &p.a.open.pair(C)).unwrap(), at, "the old cursor names the stream's position");
     p.a.with(p.now, |st, c| st.message(c, C, Incoming::Push(Msg::Applied { cursor: old })));
     assert!(!p.a.streams.caught_up(C, &s), "an Applied of an earlier connection reported this one's push");
     p.release();

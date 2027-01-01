@@ -93,7 +93,7 @@ fn delete(st: &mut Store, s: &Unit, items: &[DeleteItem]) -> Vec<Code> {
 }
 
 fn events_of(st: &Store, s: &Unit) -> Vec<NodeEvent> {
-    st.read_sync(s, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
+    st.read_sync(s, 0, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
 // promise: store-verifies
@@ -534,7 +534,7 @@ fn ephemeral_entries_live_in_memory() {
     assert_eq!(dev.faults.forbidden(), 0, "no durable write");
     dev.faults.forbid_writes(false);
     assert_eq!(st.read_memory(&s, 0, 10).0.iter().filter(|e| e.2).count(), 1);
-    assert!(st.read_sync(&s, None, 10).unwrap().events.iter().all(|e| !matches!(e.event, NodeEvent::Added(_, x) if x != d)), "no position names an ephemeral entry");
+    assert!(st.read_sync(&s, 0, 10).unwrap().events.iter().all(|e| !matches!(e.event, NodeEvent::Added(_, x) if x != d)), "no position names an ephemeral entry");
     drop(door);
     drop(st);
     let st = dev.open();
@@ -598,15 +598,15 @@ fn log_reads_by_member() {
         st.take(&s2, &entry(&s2, b, false), x, &Alone).unwrap();
         bs.push(b);
     }
-    let only1 = st.read_log(|u| *u == s1, None, 100).unwrap();
-    assert!(only1.whole && !only1.more);
+    let only1 = st.read_log(|u| *u == s1, 0, 100).unwrap();
+    assert!(!only1.more);
     assert_eq!(only1.events.len(), 4, "s1's began event and three entries");
     assert!(only1.events.iter().all(|e| e.event.unit() == s1));
     delete(&mut st, &s1, &[del(&s1, bs[0], None)]);
-    let join = st.read_sync(&s2, None, 100).unwrap();
+    let join = st.read_sync(&s2, 0, 100).unwrap();
     assert_eq!(join.events.len(), 4);
-    let next = st.read_log(|u| [s1, s2].contains(u), only1.cursor.as_ref(), 100).unwrap();
-    assert!(!next.whole && next.events.len() == 1, "after the cursor: the delete only");
+    let next = st.read_log(|u| [s1, s2].contains(u), only1.pos, 100).unwrap();
+    assert!(next.events.len() == 1, "after the cursor: the delete only");
 }
 
 // spec/sync-judgement.md §5: the stand of "logged again once" and the deletes seen at a source
@@ -797,7 +797,7 @@ fn rows_read(f: impl FnOnce()) -> u64 {
 }
 
 /// A store with `n` entries under each of `others` other units and `k` under S.
-fn filled(n: usize, k: usize) -> (Store, Unit, Option<Vec<u8>>) {
+fn filled(n: usize, k: usize) -> (Store, Unit, u64) {
     let dev = Dev::new();
     let s = unit(10);
     let others: Vec<Unit> = (0..2).map(|i| unit(40 + 30 * i)).collect();
@@ -810,7 +810,7 @@ fn filled(n: usize, k: usize) -> (Store, Unit, Option<Vec<u8>>) {
             st.take(o, &entry(o, b, false), x, &Alone).unwrap();
         }
     }
-    let cursor = st.read_log(|u| *u == s, None, usize::MAX - 1).unwrap().cursor;
+    let cursor = st.read_log(|u| *u == s, 0, usize::MAX - 1).unwrap().pos;
     for i in 0..k {
         let (b, x) = blob(500_000 + i, Class::Durable, Some(1_000));
         st.take(&s, &entry(&s, b, false), x, &Alone).unwrap();
@@ -826,12 +826,12 @@ fn log_reads_cost_what_they_return() {
     let (small, s, c) = filled(20, 5);
     let (large, _, c10) = filled(200, 5);
     let m = BTreeSet::from([s]);
-    let a = rows_read(|| assert_eq!(small.read_log(|u| m.contains(u), c.as_ref(), 100).unwrap().events.len(), 5));
-    let b = rows_read(|| assert_eq!(large.read_log(|u| m.contains(u), c10.as_ref(), 100).unwrap().events.len(), 5));
+    let a = rows_read(|| assert_eq!(small.read_log(|u| m.contains(u), c, 100).unwrap().events.len(), 5));
+    let b = rows_read(|| assert_eq!(large.read_log(|u| m.contains(u), c10, 100).unwrap().events.len(), 5));
     assert!(a > 0);
     assert_eq!(a, b, "a listing from a cursor: {a} rows at n, {b} at 10n");
-    let a = rows_read(|| assert_eq!(small.read_sync(&s, None, 100).unwrap().events.len(), 6));
-    let b = rows_read(|| assert_eq!(large.read_sync(&s, None, 100).unwrap().events.len(), 6));
+    let a = rows_read(|| assert_eq!(small.read_sync(&s, 0, 100).unwrap().events.len(), 6));
+    let b = rows_read(|| assert_eq!(large.read_sync(&s, 0, 100).unwrap().events.len(), 6));
     assert_eq!(a, b, "a join from the start: {a} rows at n, {b} at 10n");
 }
 

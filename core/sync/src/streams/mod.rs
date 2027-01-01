@@ -188,6 +188,8 @@ pub trait Shared {
     /// Whether the connection runs its shared set (`Opens::agreed`): this side pulls on it, and serves it.
     fn agreed(&self, c: ConnId) -> bool;
     fn record(&self, c: ConnId) -> Option<RecordId>;
+    /// The pair key of what the connection runs by (`Opens::pair`): a cursor given there names nothing with another.
+    fn pair(&self, c: ConnId) -> [u8; 32];
     /// Whether anything waits for the source `at` on S (`Opens::counts`).
     fn counts(&self, _at: Source, _s: &Unit) -> bool {
         true
@@ -911,6 +913,9 @@ impl Shared for Opens {
     }
     fn record(&self, c: ConnId) -> Option<RecordId> {
         Opens::record(self, c)
+    }
+    fn pair(&self, c: ConnId) -> [u8; 32] {
+        Opens::pair(self, c)
     }
     fn counts(&self, at: Source, s: &Unit) -> bool {
         Opens::counts(self, at, s)

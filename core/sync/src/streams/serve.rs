@@ -51,7 +51,7 @@ pub(super) struct Serve {
     /// Per member, its last event the log holds past the follow cursor (not pushed yet), and how
     /// far the log was read for them (`Streams::scan_unpushed`): kept while past the cursor.
     unpushed: BTreeMap<Unit, Position>,
-    scanned: Option<(Option<Cursor>, Position)>,
+    scanned: Option<Position>,
     /// The members whose join the last reply left to read on (the peer pulls again for them).
     joins_left: BTreeSet<Unit>,
     /// Durable blobs whose bytes went inline on this connection and that the peer's stream has not shown since: inline no
@@ -101,18 +101,8 @@ struct Asked {
     n: u64,
 }
 
-/// A cursor sealed afresh at the position `c` names, so the message carrying it is the only one
-/// with these bytes (an Applied names one message).
-fn fresh(ctx: &Ctx, c: Cursor) -> Result<Cursor> {
-    Ok(match ctx.store.position(&c)? {
-        Some(pos) => ctx.store.cursor_at(pos)?.unwrap_or(c),
-        None => c,
-    })
-}
-
 #[derive(Clone, Debug)]
 struct Follow {
-    cursor: Option<Cursor>,
     pos: Position,
     seq: u64,
 }
@@ -168,13 +158,14 @@ enum Of<'a> {
 
 /// Where a read of the log stopped.
 struct Read {
-    cursor: Option<Cursor>,
     pos: Position,
     more: bool,
 }
 
-fn wire_cursor(c: &Option<Cursor>) -> Option<osis_proto::Cursor> {
-    c.clone().and_then(|b| osis_proto::Cursor::new(b).ok())
+/// The cursor that names `pos` to the peer on `conn`, sealed afresh: the message carrying it is the only one with these bytes (an
+/// Applied names one message).
+fn cursor(ctx: &Ctx, conn: ConnId, pos: Position) -> Result<Option<osis_proto::Cursor>> {
+    Ok(ctx.store.cursor_at(pos, &ctx.shared.pair(conn))?.and_then(|c| osis_proto::Cursor::new(c).ok()))
 }
 
 impl Streams {
@@ -201,10 +192,9 @@ impl Streams {
         let members: BTreeSet<Unit> = ctx.shared.members(conn).keys().copied().collect();
         self.work.members += members.len() as u64;
         let (_, horizon) = ctx.store.log_bounds()?;
-        let own = match &p.cursor {
-            Some(c) => Some(ctx.store.position(c.as_bytes())?),
-            None => None,
-        };
+        let pair = ctx.shared.pair(conn);
+        let named = |c: &Option<osis_proto::Cursor>| c.as_ref().map(|c| ctx.store.position(c.as_bytes(), &pair)).transpose();
+        let own = named(&p.cursor)?;
         let mut joins = Vec::with_capacity(p.joins.len());
         // a join naming no unit this node syncs: answered as one it does not share
         let mut unknown = Vec::new();
@@ -213,19 +203,14 @@ impl Streams {
                 unknown.push(*n);
                 continue;
             };
-            let s = &s;
-            let pos = match c {
-                Some(c) => Some(ctx.store.position(c.as_bytes())?),
-                None => None,
-            };
-            joins.push((*s, c.as_ref().map(|c| c.as_bytes().to_vec()), pos));
+            joins.push((s, named(c)?));
         }
         // a cursor not of this history (or past its end) names no position:
         // every member from the start. A cursor below the deletion horizon: the same, trimmed.
-        let named = own.iter().chain(joins.iter().filter_map(|(_, _, p)| p.as_ref()));
+        let positions = own.iter().chain(joins.iter().filter_map(|(_, p)| p.as_ref()));
         let mut whole = own.is_none() || own == Some(None);
         let mut trimmed = false;
-        for pos in named {
+        for pos in positions {
             match pos {
                 None => whole = true,
                 Some(x) if *x < horizon => {
@@ -242,40 +227,36 @@ impl Streams {
         if p.ephemeral {
             serve.eph = members.iter().map(|s| (*s, 0)).collect();
         }
-        for (s, ..) in &joins {
+        for (s, _) in &joins {
             if members.contains(s) {
                 serve.eph.insert(*s, 0);
             }
         }
         let mut page = Page::new(p.max_reply, joins.len() * JOIN_LEN);
         // the stream part: every member not joining, after the stream's cursor
-        let joining: BTreeSet<Unit> = if whole { BTreeSet::new() } else { joins.iter().map(|(s, ..)| *s).collect() };
-        let from = if whole { None } else { p.cursor.as_ref().map(|c| c.as_bytes().to_vec()) };
+        let joining: BTreeSet<Unit> = if whole { BTreeSet::new() } else { joins.iter().map(|(s, _)| *s).collect() };
         let start = if whole { 0 } else { own.flatten().unwrap_or(0) };
-        let read = self.read_into(ctx, conn, &mut page, Of::AllBut(&joining), from, start)?;
+        let read = self.read_into(ctx, conn, &mut page, Of::AllBut(&joining), start)?;
         // joins: each from its own cursor; one that reaches the log's end merges
         let mut reply_joins = Vec::new();
         let mut joins_left = BTreeSet::new();
-        let joins_from_start: Vec<Unit> = joins.iter().filter(|(_, c, _)| c.is_none()).map(|(s, ..)| *s).collect();
+        let joins_from_start: Vec<Unit> = joins.iter().filter(|(_, pos)| pos.is_none()).map(|(s, _)| *s).collect();
         if !whole {
-            for (s, c, pos) in joins.clone() {
+            for (s, pos) in joins.clone() {
+                let from = pos.flatten().unwrap_or(0);
                 if !members.contains(&s) {
                     reply_joins.push((s.name(), None));
                     continue;
                 }
                 if page.full {
                     joins_left.insert(s);
-                    let c = match c {
-                        Some(c) => Some(c),
-                        None => ctx.store.cursor_at(0)?,
-                    };
-                    reply_joins.push((s.name(), c.and_then(|c| osis_proto::Cursor::new(c).ok())));
+                    reply_joins.push((s.name(), cursor(ctx, conn, from)?));
                     continue;
                 }
-                let r = self.read_into(ctx, conn, &mut page, Of::One(s), c, pos.flatten().unwrap_or(0))?;
+                let r = self.read_into(ctx, conn, &mut page, Of::One(s), from)?;
                 if r.more {
                     joins_left.insert(s);
-                    reply_joins.push((s.name(), wire_cursor(&r.cursor)));
+                    reply_joins.push((s.name(), cursor(ctx, conn, r.pos)?));
                 } else {
                     let serve = self.serve.entry(conn).or_default();
                     serve.unjoined.remove(&s);
@@ -285,7 +266,7 @@ impl Streams {
             // joins ignored, but one of a member not shared here is still answered so
             let serve = self.serve.entry(conn).or_default();
             serve.unjoined.clear();
-            for (s, ..) in &joins {
+            for (s, _) in &joins {
                 if !members.contains(s) {
                     reply_joins.push((s.name(), None));
                 }
@@ -294,51 +275,45 @@ impl Streams {
         reply_joins.extend(unknown.into_iter().map(|n| (n, None)));
         // ephemeral entries go only in a message with a cursor, so an Applied can report them (a
         // log holding a member's began event always names a position)
-        if read.cursor.is_some() {
+        if read.pos > 0 {
             self.ephemeral(ctx, conn, &mut page, None)?;
         }
         let serve = self.serve.entry(conn).or_default();
         serve.eph.extend(page.eph.iter().map(|(s, n)| (*s, *n)));
         serve.joins_left = joins_left;
         if p.follow && !read.more {
-            serve.follow = Some(Follow { cursor: read.cursor.clone(), pos: read.pos, seq: 0 });
+            serve.follow = Some(Follow { pos: read.pos, seq: 0 });
             // a listing the page cut (or not begun) follows in Streams: pushes read on from its
             // least counter
             let mark = ctx.store.memory_mark();
-            serve.mem_mark = if page.full || read.cursor.is_none() { serve.eph.values().min().map_or(mark, |n| (*n).min(mark)) } else { mark };
+            serve.mem_mark = if page.full || read.pos == 0 { serve.eph.values().min().map_or(mark, |n| (*n).min(mark)) } else { mark };
             serve.followed_to(read.pos);
         }
-        let report = read.cursor.is_some() && !page.events.is_empty();
-        let cursor = match read.cursor {
-            Some(c) if report => {
-                let c = fresh(ctx, c)?;
-                self.serve.entry(conn).or_default().served(&page.events, c.clone());
-                Some(c)
-            }
-            c => c,
-        };
-        let cursor = wire_cursor(&cursor);
+        let cursor = if read.pos > 0 { cursor(ctx, conn, read.pos)? } else { None };
+        let report = cursor.is_some() && !page.events.is_empty();
+        if let Some(c) = cursor.as_ref().filter(|_| report) {
+            self.serve.entry(conn).or_default().served(&page.events, c.as_bytes().to_vec());
+        }
         let from_start: Vec<Unit> = if whole { members.iter().copied().collect() } else { joins_from_start.into_iter().filter(|s| members.contains(s)).collect() };
         self.offered(ctx, conn, &page.events, &from_start);
         Ok(PullReply { id, events: crate::streams::named_events(page.events), cursor, whole, trimmed, more: read.more, report, joins: reply_joins })
     }
 
-    /// Reads the events of `of` after `from` (none: the start) into `page`.
-    fn read_into(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, of: Of, from: Option<Cursor>, start: Position) -> Result<Read> {
-        let mut cursor = from;
+    /// Reads the events of `of` after `start` into `page`.
+    fn read_into(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, of: Of, start: Position) -> Result<Read> {
         let mut pos = start;
+        let mut at = start;
         // the shared set now, read per event: a push costs its events, not the members
         let members = ctx.shared.members(conn);
         if matches!(of, Of::AllBut(but) if members.keys().all(|s| but.contains(s))) {
             let (end, _) = ctx.store.log_bounds()?;
-            let at = ctx.store.cursor_at(end)?;
-            return Ok(Read { cursor: at.or(cursor), pos: end.max(pos), more: false });
+            return Ok(Read { pos: end.max(pos), more: false });
         }
         let inline = self.serve.get(&conn).map_or(0, |s| s.inline);
         loop {
             let r = match of {
-                Of::One(s) => ctx.store.read_sync(&s, cursor.as_ref(), CHUNK)?,
-                Of::AllBut(but) => ctx.store.read_log(|s| members.contains_key(s) && !but.contains(s), cursor.as_ref(), CHUNK)?,
+                Of::One(s) => ctx.store.read_sync(&s, at, CHUNK)?,
+                Of::AllBut(but) => ctx.store.read_log(|s| members.contains_key(s) && !but.contains(s), at, CHUNK)?,
             };
             self.work.served += r.events.len() as u64;
             for e in &r.events {
@@ -346,15 +321,13 @@ impl Streams {
                     && !page.take(s, ev, inlined)
                 {
                     // ends before the event that would pass the budget
-                    let c = if pos == start { cursor } else { ctx.store.cursor_at(pos)? };
-                    return Ok(Read { cursor: c, pos, more: true });
+                    return Ok(Read { pos, more: true });
                 }
                 pos = e.pos;
             }
-            cursor = r.cursor;
+            at = r.pos;
             if !r.more {
-                let (end, _) = ctx.store.log_bounds()?;
-                return Ok(Read { cursor, pos: end.max(pos), more: false });
+                return Ok(Read { pos: at.max(pos), more: false });
             }
         }
     }
@@ -472,11 +445,11 @@ impl Streams {
         let mark = ctx.store.memory_mark();
         // no Stream carries events without a cursor: with no member (no began event, so maybe no
         // position) the memory part is read again once the log moves, not at every call
-        let mem_moved = self.serve.get(&conn).is_some_and(|s| s.mem_mark != mark) && (f.cursor.is_some() || end > f.pos);
+        let mem_moved = self.serve.get(&conn).is_some_and(|s| s.mem_mark != mark) && (f.pos > 0 || end > f.pos);
         let mut acted = false;
         if end > f.pos || mem_moved {
             let mut page = Page::new(REPLY_BUDGET as u64, 0);
-            let read = if end > f.pos { self.read_into(ctx, conn, &mut page, Of::AllBut(&BTreeSet::new()), f.cursor.clone(), f.pos)? } else { Read { cursor: f.cursor.clone(), pos: f.pos, more: false } };
+            let read = if end > f.pos { self.read_into(ctx, conn, &mut page, Of::AllBut(&BTreeSet::new()), f.pos)? } else { Read { pos: f.pos, more: false } };
             if mem_moved {
                 let since = self.serve.get(&conn).map_or(0, |s| s.mem_mark);
                 let moved: BTreeSet<Unit> = ctx.store.memory_since(since).into_iter().map(|(_, s)| s).collect();
@@ -484,7 +457,7 @@ impl Streams {
             }
             if page.events.is_empty() {
                 let s = self.serve.entry(conn).or_default();
-                s.follow = Some(Follow { cursor: read.cursor, pos: read.pos, seq: f.seq });
+                s.follow = Some(Follow { pos: read.pos, seq: f.seq });
                 s.followed_to(read.pos);
                 if !page.full {
                     s.mem_mark = mark;
@@ -493,18 +466,17 @@ impl Streams {
             } else {
                 // no Stream carries events without a cursor (a log holding a member's began event
                 // names one)
-                let Some(at) = read.cursor.clone() else { return Ok(acted) };
-                let at = fresh(ctx, at)?;
+                let Some(at) = cursor(ctx, conn, read.pos)? else { return Ok(acted) };
                 let events = page.events.clone();
-                let st = Stream { events: crate::streams::named_events(page.events), cursor: wire_cursor(&Some(at.clone())), report: true, seq: f.seq };
+                let st = Stream { events: crate::streams::named_events(page.events), cursor: Some(at.clone()), report: true, seq: f.seq };
                 if !ctx.wire.push(conn, Msg::Stream(Box::new(st))) {
                     return Ok(false);
                 }
                 self.offered(ctx, conn, &events, &[]);
                 let s = self.serve.entry(conn).or_default();
-                s.follow = Some(Follow { cursor: read.cursor, pos: read.pos, seq: f.seq + 1 });
+                s.follow = Some(Follow { pos: read.pos, seq: f.seq + 1 });
                 s.followed_to(read.pos);
-                s.served(&events, at);
+                s.served(&events, at.into_bytes());
                 s.eph.extend(page.eph);
                 if !page.full && !read.more {
                     s.mem_mark = mark;
@@ -540,20 +512,16 @@ impl Streams {
         let Some(x) = self.serve.get(&conn) else { return Ok(()) };
         let Some(f) = &x.follow else { return Ok(()) };
         let (end, _) = ctx.store.log_bounds()?;
-        let (mut cursor, mut pos) = match &x.scanned {
-            Some((c, p)) if *p > f.pos => (c.clone(), *p),
-            _ => (f.cursor.clone(), f.pos),
-        };
+        let mut pos = x.scanned.map_or(f.pos, |p| p.max(f.pos));
         if end <= pos {
             return Ok(());
         }
         let members = ctx.shared.members(conn);
         let mut found = Vec::new();
         loop {
-            let r = ctx.store.read_log(|s| members.contains_key(s), cursor.as_ref(), CHUNK)?;
+            let r = ctx.store.read_log(|s| members.contains_key(s), pos, CHUNK)?;
             self.work.served += r.events.len() as u64;
             for e in &r.events {
-                pos = pos.max(e.pos);
                 if let NodeEvent::Added(s, b) = e.event
                     && !ctx.store.entry(&s, &b)?.is_some_and(|x| shown(ctx, conn, &s, &x))
                 {
@@ -561,14 +529,14 @@ impl Streams {
                 }
                 found.push((e.event.unit(), e.pos));
             }
-            cursor = r.cursor;
+            pos = r.pos;
             if !r.more {
                 break;
             }
         }
         let Some(x) = self.serve.get_mut(&conn) else { return Ok(()) };
         x.unpushed.extend(found);
-        x.scanned = Some((cursor, end.max(pos)));
+        x.scanned = Some(pos);
         Ok(())
     }
 

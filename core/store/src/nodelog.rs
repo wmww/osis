@@ -86,10 +86,8 @@ pub struct LoggedEvent {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LogRead {
     pub events: Vec<LoggedEvent>,
-    /// Where the next read goes on from. `None` only for a log with nothing ever appended.
-    pub cursor: Option<Vec<u8>>,
-    /// The cursor given was no cursor: these are events from the start.
-    pub whole: bool,
+    /// Where the next read goes on from.
+    pub pos: u64,
     pub more: bool,
 }
 
@@ -358,30 +356,29 @@ impl Transaction<'_> {
         Ok(Some(at.saturating_add(TOMBSTONE_LIFETIME_MS)))
     }
 
-    fn seal_cursor(&mut self, m: &Meta, pos: u64) -> Result<Vec<u8>, Error> {
-        let mut out = W::new().raw(&[0; NONCE_LEN]).raw(&m.incarnation).u64(pos).take();
-        aead::seal_drawn(&m.key, &[], &mut out, self.rng()).map_err(|_| Error::Corrupt("node log cursor"))?;
-        Ok(out)
-    }
-
-    /// A cursor for position `pos` of this store's history, naming the current incarnation.
+    /// A cursor for position `pos` of this store's history, naming the current incarnation, for whoever `of` names.
     /// `None` past the end, and for a log with nothing ever appended.
-    pub fn log_cursor(&mut self, pos: u64) -> Result<Option<Vec<u8>>, Error> {
+    ///
+    /// Invariant (security): it names a position with the same `of` alone. Taken from anybody, it would tell two who compare
+    /// that one store is behind what each of them reads.
+    pub fn log_cursor(&mut self, pos: u64, of: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         let Some(m) = self.log_meta()? else { return Ok(None) };
         if pos > m.end {
             return Ok(None);
         }
-        self.seal_cursor(&m, pos).map(Some)
+        let mut out = W::new().raw(&[0; NONCE_LEN]).raw(&m.incarnation).u64(pos).take();
+        aead::seal_drawn(&m.key, of, &mut out, self.rng()).map_err(|_| Error::Corrupt("node log cursor"))?;
+        Ok(Some(out))
     }
 
-    /// The position a cursor names on this store's history. `None` is no cursor: it does not
+    /// The position a cursor given for `of` names on this store's history. `None` is no cursor: it does not
     /// open, is past the log's end, or names an incarnation this store's history does not hold
     /// at that position.
-    pub fn log_position(&mut self, cursor: &[u8]) -> Result<Option<u64>, Error> {
+    pub fn log_position(&mut self, cursor: &[u8], of: &[u8]) -> Result<Option<u64>, Error> {
         let Some(m) = self.log_meta()? else { return Ok(None) };
         let Some((nonce, sealed)) = cursor.split_at_checked(NONCE_LEN) else { return Ok(None) };
         let Ok(nonce) = <[u8; NONCE_LEN]>::try_from(nonce) else { return Ok(None) };
-        let Ok(plain) = aead::open(&m.key, &nonce, &[], sealed) else { return Ok(None) };
+        let Ok(plain) = aead::open(&m.key, &nonce, of, sealed) else { return Ok(None) };
         let mut r = R::new(&plain);
         let (incarnation, pos): ([u8; 16], u64) = (r.array()?, r.u64()?);
         r.end()?;
@@ -394,27 +391,21 @@ impl Transaction<'_> {
         Ok(self.log_ended()?.iter().find(|(id, _)| *id == incarnation).filter(|(_, end)| pos <= *end).map(|_| pos))
     }
 
-    /// Up to `limit` events of unit `l` after `cursor` in log order, or from the start with no
-    /// cursor or one that is no cursor (`whole`): a join. The cursor returned covers `l` alone.
+    /// Up to `limit` events of unit `l` after position `from` in log order: a join. The position returned covers `l` alone.
     /// Costs what it returns, however many events other units hold.
-    pub fn log_read_sync(&mut self, l: &Unit, cursor: Option<&[u8]>, limit: usize) -> Result<LogRead, Error> {
-        self.log_page(&[BY_SYNC, &l.to_bytes()].concat(), cursor, limit)
+    pub fn log_read_sync(&mut self, l: &Unit, from: u64, limit: usize) -> Result<LogRead, Error> {
+        self.log_page(&[BY_SYNC, &l.to_bytes()].concat(), from, limit)
     }
 
-    /// Up to `limit` events after `cursor` in log order, or from the start with no cursor or one
-    /// that is no cursor (`whole`). Costs what it returns, however large the log.
-    pub fn log_read(&mut self, cursor: Option<&[u8]>, limit: usize) -> Result<LogRead, Error> {
-        self.log_page(EVENT, cursor, limit)
+    /// Up to `limit` events after position `from` in log order. Costs what it returns, however large the log.
+    pub fn log_read(&mut self, from: u64, limit: usize) -> Result<LogRead, Error> {
+        self.log_page(EVENT, from, limit)
     }
 
-    /// The events whose positions are the keys under `prefix`: every one's row, or a unit's index. The cursor is
+    /// The events whose positions are the keys under `prefix`: every one's row, or a unit's index. The position is
     /// the last event's when more remain, else the log's end.
-    fn log_page(&mut self, prefix: &[u8], cursor: Option<&[u8]>, limit: usize) -> Result<LogRead, Error> {
-        let Some(m) = self.log_meta()? else {
-            return Ok(LogRead { whole: true, ..LogRead::default() });
-        };
-        let after = cursor.map(|c| self.log_position(c)).transpose()?.flatten();
-        let rows = self.cat_scan(prefix, &after.unwrap_or(0).saturating_add(1).to_be_bytes(), limit.saturating_add(1))?;
+    fn log_page(&mut self, prefix: &[u8], from: u64, limit: usize) -> Result<LogRead, Error> {
+        let rows = self.cat_scan(prefix, &from.saturating_add(1).to_be_bytes(), limit.saturating_add(1))?;
         let more = rows.len() > limit;
         let mut events = Vec::with_capacity(rows.len().min(limit));
         for (k, v) in rows.into_iter().take(limit) {
@@ -425,8 +416,7 @@ impl Transaction<'_> {
             };
             events.push(LoggedEvent { pos, event: decode_event(&v)? });
         }
-        let at = if more { events.last().map_or(after.unwrap_or(0), |e| e.pos) } else { m.end };
-        let cursor = Some(self.seal_cursor(&m, at)?);
-        Ok(LogRead { events, cursor, whole: after.is_none(), more })
+        let pos = if more { events.last().map_or(from, |e| e.pos) } else { self.log_end()? };
+        Ok(LogRead { events, pos, more })
     }
 }
