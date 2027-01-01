@@ -1,13 +1,17 @@
-# Two random histories break a state held in pages
-> Summary: On main two seeds of the paged-history property fail: an array in pages is refused where no page can go, and the reference rows of an aspect differ from its state. Untraced.
+# An entry a replace took keeps its references where it lies in pages
+> Summary: Where one writer replaces a map while another writes into an entry of it, references below that entry stay counted at a node holding them in pages, so a thing nothing names is held for good. Traced, mend known.
 > Priority: normal
 > Tags: engine, tests
 
-`any_history_is_the_same_in_pages_large` (core/engine/tests/it/history/paged.rs) fails on main at e555c9b208 and at dea9ef9d48, each time:
+**Story**: B sets `{j: {a, b}}`. A, apart, replaces the map by `{k: 0}`. C, who has not heard, writes a strong at `j.c`. They meet.
 
-`OSIS_PAGED_START=<seed> OSIS_PAGED_SEEDS=1 cargo test -p osis-engine --test it -- --ignored any_history_is_the_same_in_pages_large`
+C's write is no older than the replace, so it stays in the state, but the entry `j` lost its creation and reads as nothing (spec/crdt.md §5.6): its strong counts no more. `pages::join_reset` counts each page cut from what lies above it, and goes whole only where `Fragment::shows` says that the collection comes to be hidden. `shows` asks that of an enum's case, not of an entry's creation. So the rows have one reference too many:
 
-- **Seed 20838318771**: `Mismatch("a paged array needs a page sink")` (core/crdt/src/codec.rs). A state is encoded in one piece that holds a paged array.
-- **Seed 20838318784**: `references of Tid(KedvM-..) Ak("t:l.0"), Now: what is held less the rows: Delta({(.., Strong): -1, ..`. Rows stand for references the state does not have. Whether the state or the rows are wrong is not established.
+> references of .. Ak("t:a.0"), Now: what is held less the rows: Delta({(.., Strong): -1}, {})
 
-Both fail still where a removal loads the other records of its key (`Fragment::read_needs`, core/crdt/src/paging.rs; the test `a_key_stands_by_the_record_left_of_two`), which mended a third seed. What that one teaches: a count that falls below zero makes the node set a received commit aside as a fault, so wrong rows can show as a commit missing from history, far from their cause. `OSIS_PAGED_SHRINK=1` with `--nocapture` prints a shorter story, and told by hand over the seeds 0 to 17 of `alike` it gets short.
+It holds too long and loses nothing. **Mend**: `shows` is false at an entry without its creation. With that line the story by hand passes, as does the seed that found it (`OSIS_PAGED_START=20838318784 OSIS_PAGED_SEEDS=1`). It is one more rule in a forecast, the kind notes/engine-paged-design.md would remove.
+
+**For whoever works on references**: a count that falls below zero makes the node set a received commit aside as a fault. So wrong rows can show as a commit missing from history, far from their cause. Count a part of a state only as read from its root.
+
+## Beside it: the harness cannot forge a large snapshot
+Seed 20838318771 of the same test (`any_history_is_the_same_in_pages_large`), and 1131, fail with `Mismatch("a paged array needs a page sink")`. No state is at fault: it fails in the run without pages too. `forge_snapshot` (core/engine/tests/it/common/mod.rs) encodes with no place for pages, and the story gave it a false copy under a large key. It needs a sink, and its pages sent along.
