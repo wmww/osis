@@ -191,10 +191,9 @@ fn materialization_bound() {
     assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::FieldId(2)]).get(), Err(Error::TooLarge { .. })));
 }
 
-// notes/api.md Reads, Large values: listing a thing's aspects that would hold an unpaged state
-// above the read limit fails TooLarge, as a read of it does. spec/data-model.md §6
+// notes/api.md Reads, Large values: an aspect that reads TooLarge is listed like any other.
 #[test]
-fn aspects_past_the_bound_are_too_large() {
+fn aspects_past_the_bound_are_listed() {
     let c = clock();
     let mut cf = cfg(0, MemStore::new(), &c);
     cf.app.read_limit = 1000;
@@ -205,7 +204,7 @@ fn aspects_past_the_bound_are_too_large() {
     w.at(t, k.clone()).set(&Value::Map((0..100).map(|i| (s(&format!("someone{i}@example.org")), Value::Int(i))).collect())).unwrap();
     w.commit().unwrap();
     assert_eq!(db.at(t, k).get(), Err(Error::TooLarge { limit: 1000 }));
-    assert_eq!(db.aspects(t), Err(Error::TooLarge { limit: 1000 }));
+    assert!(db.aspects(t).unwrap().contains(&ak("t:many.0")));
 }
 
 // notes/api.md Errors: an engine error the API names is that error whatever call meets it (one

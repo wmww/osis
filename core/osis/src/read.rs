@@ -372,13 +372,13 @@ impl Reader<'_> {
         Ok(None)
     }
 
-    /// AKs present on the thing; `TooLarge` when telling a state's presence would hold past the bound.
+    /// AKs present on the thing.
     pub fn aspects(&mut self, tid: Tid) -> Result<Vec<Ak>> {
         self.pending(tid)?;
         if self.hidden(tid) {
             return Ok(Vec::new());
         }
-        Ok(self.v.aspects_within(&tid, Some(self.limit))?)
+        Ok(self.v.aspects(&tid)?)
     }
 
     /// `Reads::actors`.

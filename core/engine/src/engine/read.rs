@@ -116,12 +116,7 @@ impl Engine {
 
     /// AKs present on the thing.
     pub fn aspects(&self, tid: &Tid) -> Result<Vec<Ak>> {
-        self.aspects_within(tid, None)
-    }
-
-    /// `aspects`, each state read within `max` (`Judge::present`).
-    pub fn aspects_within(&self, tid: &Tid, max: Option<usize>) -> Result<Vec<Ak>> {
-        self.view()?.aspects_within(tid, max)
+        self.view()?.aspects(tid)
     }
 
     /// Whether the thing holds content: some present aspect a content write sets (not

@@ -198,14 +198,14 @@ impl<'j, 'a> Judge<'j, 'a> {
         Ok(o.f.at(path).filter(osis_crdt::Fragment::present).and_then(|s| s.read_elems(&s.visible_range(r)?)))
     }
 
-    /// Whether `o` is present (`Fragment::present`), within `bound`: its pieces up to the first
+    /// Whether `o` is present (`Fragment::present`): its pieces up to the first
     /// present one (`osis_crdt::each_piece`; a state is present iff a write in it survives, and
     /// each piece holds what prunes its writes).
-    pub(crate) fn present(&mut self, tid: &Tid, ak: &Ak, o: &Opened, bound: super::pages::Bound) -> Result<bool> {
+    pub(crate) fn present(&mut self, tid: &Tid, ak: &Ak, o: &Opened) -> Result<bool> {
         if let Some(idx) = o.pages.as_ref().filter(|i| !i.whole()) {
             let skeleton = o.f.reduced(idx.paths());
             let mut present = false;
-            let mut w = super::pages::StoredPages::new(self.rows, tid, ak, idx, bound)?;
+            let mut w = super::pages::StoredPages::new(self.rows, tid, ak, idx, None)?;
             let r = osis_crdt::each_piece(osis_crdt::Paged { skeleton: &skeleton, paths: idx.paths(), pages: &mut w, gone: &|_| false }, false, &mut |f| {
                 present = f.present();
                 present
@@ -213,13 +213,8 @@ impl<'j, 'a> Judge<'j, 'a> {
             if let Some(e) = w.take_err() {
                 return Err(e);
             }
-            if r?.is_some() {
-                return Ok(present);
-            }
-            let mut o = Opened { f: o.f.clone(), pages: o.pages.clone() };
-            let mut bound = bound;
-            self.whole(tid, ak, &mut o, &mut bound)?;
-            return Ok(o.f.present());
+            r?;
+            return Ok(present);
         }
         Ok(o.f.present())
     }

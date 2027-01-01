@@ -211,15 +211,15 @@ impl View {
         })
     }
 
-    /// AKs present on the thing, each state read within `max` (`Engine::aspects_within`).
-    pub fn aspects_within(&self, tid: &Tid, max: Option<usize>) -> Result<Vec<Ak>> {
+    /// AKs present on the thing (`Engine::aspects`).
+    pub fn aspects(&self, tid: &Tid) -> Result<Vec<Ak>> {
         if !self.knows(tid) {
             return Ok(Vec::new());
         }
         self.read(|j| {
             let mut out = Vec::new();
             for ak in j.state_aks(tid)? {
-                if present(j, tid, &ak, max)? {
+                if present(j, tid, &ak)? {
                     out.push(ak);
                 }
             }
@@ -235,7 +235,7 @@ impl View {
         }
         self.read(|j| {
             for ak in j.state_aks(tid)?.iter().filter(|a| osis_schema::core_types::is_content(a.as_str())) {
-                if present(j, tid, ak, None)? {
+                if present(j, tid, ak)? {
                     return Ok(true);
                 }
             }
@@ -443,11 +443,11 @@ impl Engine {
     }
 }
 
-/// Whether the state of `(tid, ak)` is present, holding at most `max` of it.
-fn present(j: &mut Judge<'_, '_>, tid: &Tid, ak: &Ak, max: Option<usize>) -> Result<bool> {
-    let mut bound = max.map(super::pages::Budget::new);
-    let Some(o) = j.open(tid, ak, &mut bound)? else { return Ok(false) };
-    j.present(tid, ak, &o, bound)
+/// Whether the state of `(tid, ak)` is present, whatever its size: what is held of it is one body as it came, or a skeleton and a
+/// page at a time (notes/decode-bounds.md).
+fn present(j: &mut Judge<'_, '_>, tid: &Tid, ak: &Ak) -> Result<bool> {
+    let Some(o) = j.open(tid, ak, &mut None)? else { return Ok(false) };
+    j.present(tid, ak, &o)
 }
 
 const _: fn() = || {

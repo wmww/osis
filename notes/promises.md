@@ -101,5 +101,5 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, superseded-parts-stay, actor-aspects-grow.
 - [forks-permanent] **No rule waits for nodes to agree on a fork**: holds.
 - [options-keep-property] **Options keep their property**: holds except covered-drop-final (a late purge beside purge on replace; rule: spec/history.md §5), strip-behind-a-gap, history-of-a-half-replaced-delta.
-- [app-engages-any-state] **An app never crashes on or refuses a state osis allows**: holds except app-revoked-node, field-rows-too-large. Untested but for aspects of a wrong shape.
+- [app-engages-any-state] **An app never crashes on or refuses a state osis allows**: holds except app-revoked-node. Untested but for aspects of a wrong shape.
 - [spec-defines] **The spec defines the implementation**: holds except spec-contradictions. Not testable: checked by the conformance vectors and by the models built from the spec alone.

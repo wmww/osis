@@ -29,7 +29,7 @@ pub enum Error {
     Clash(String),
     /// Stored data this node wrote fails to read back. Local.
     Corrupt(&'static str),
-    /// A bounded read (`get_within`, `get_at_within`, `aspects_within`, `read_large_max`) would
+    /// A bounded read (`get_within`, `get_at_within`, `read_large_max`) would
     /// hold more than `bound`, the bound it was given. Local.
     PastBound { bound: usize },
     /// A transaction would leave a thing it minted outside the node closure (spec/sync-set.md §2
