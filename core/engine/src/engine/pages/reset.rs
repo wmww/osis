@@ -26,24 +26,6 @@ fn each_page(txn: &mut Transaction<'_>, t: Table, set: &PageSet, mut g: impl FnM
     Ok(())
 }
 
-/// Whether the references below a paged collection are not its pages' alone to tell, in the skeletons before and after a join
-/// that `reaches` it or not: an enum on its path hides it, or comes to or no more, a key on its path names one, which reads
-/// while anything below it does, or is the key of another record too, which it reads joined with (spec/crdt.md §5.2, §5.6).
-fn read_with_others(idx: &StatePages, set: &PageSet, skeletons: [&Fragment; 2], reaches: bool) -> bool {
-    let [was, is] = skeletons.map(|f| f.shows(&set.path));
-    if !reaches || !(was && is) {
-        return reaches || was != is;
-    }
-    (0..set.path.len()).any(|n| {
-        let (above, below) = set.path.split_at(n);
-        let Some(Step::Entry(at)) = below.first() else { return false };
-        let Some(k) = at.key() else { return false };
-        let held = |f: &Fragment| matches!(f.at_steps(above), Some(Fragment::Map(m)) if m.live(k).into_iter().any(|(id, _)| id != at));
-        let paged = |p: &Vec<Step>| p.starts_with(above) && matches!(p.get(n), Some(Step::Entry(id)) if id != at && id.key() == Some(k));
-        k.holds_reference_or_link() || skeletons.into_iter().any(held) || idx.sets.keys().any(paged)
-    })
-}
-
 /// The dots of the elements of the paged map or set `set`, and of those `d` joins into it, whose key or value another's has
 /// too: they are read together (spec/crdt.md §5.5, §5.6), on whichever pages they lie. A scan of its index, which may name
 /// elements gone.
@@ -81,7 +63,7 @@ fn read_together(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &PageSet, d
 /// `j` reduced. That is the whole join: elements are independent per dot and a position is
 /// pruned by the resets on its path alone (spec/crdt.md §4.2, §8). Not for a paged
 /// sequence (its placement follows a join whole), a collection paged inside another's elements
-/// (its path runs through pages), one whose references are not its pages' alone to tell (`read_with_others`) or `d` changing an
+/// (its path runs through pages), one hidden or whose references its elements do not tell alone (`StatePages::needs`) or `d` changing an
 /// encoding above a paged collection: `Whole`.
 /// `moved`: the references and large values it adds and removes, as a read of the whole counts them: elements read together
 /// with one on another page are held until every page is joined (`read_together`). `dead`: the writes it superseded,
@@ -95,7 +77,11 @@ pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
     let mut j = s0.clone();
     let before = dead.as_ref().map(|_| Killed::before(&j, d));
     let mut changes = j.join(d.clone());
-    if idx.sets.iter().any(|(p, set)| read_with_others(idx, set, [&s0, &j], d.reaches(p))) {
+    let apart = |p: &Vec<Step>| {
+        let (was, is, over) = (s0.shows(p), j.shows(p), d.reaches(p));
+        was == is && (was || !over) && idx.needs(&s0, d, p, over, false) == ReadNeeds::Nothing
+    };
+    if !idx.sets.keys().all(apart) {
         return Ok(Reset::Whole);
     }
     moved.add(&s0, -1);
@@ -182,9 +168,9 @@ pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
         relay |= !found;
     }
     idx.unload();
-    // a collection now under another encoding (a `Slots` leaf, or gone into a register's
-    // embedding) is no longer paged there
-    relay |= !idx.sets.iter().all(|(p, set)| j.at_steps(p).is_none_or(|x| x.encoding() == set.enc));
+    // a collection `d` writes in another encoding is read as the whole of it chooses (spec/crdt.md §7), and may be paged there
+    // no longer
+    relay |= !idx.sets.iter().all(|(p, set)| [d, &j].into_iter().all(|f| f.at_steps(p).is_none_or(|x| x.encoding() == set.enc)));
     let skeleton = j.reduced(&idx.paths);
     moved.add(&skeleton, 1);
     let unit = unit_state(&skeleton, idx)?;

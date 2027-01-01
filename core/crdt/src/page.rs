@@ -50,10 +50,13 @@ pub struct PageParams {
     pub fanout: usize,
     /// Items per page and per root fragment at most (`MAX_PAGE_ITEMS`); `usize::MAX`: unchecked.
     pub max_items: usize,
+    /// Tests: about how many bytes of a state a node keeps to a page, instead of what it chooses itself
+    /// (`usize::MAX`: no state is paged).
+    pub kept: Option<usize>,
 }
 
 impl PageParams {
-    pub const FORMAT: PageParams = PageParams { target: PAGE_TARGET, cut: ChunkParams::FORMAT, fanout: TREE_FANOUT, max_items: MAX_PAGE_ITEMS };
+    pub const FORMAT: PageParams = PageParams { target: PAGE_TARGET, cut: ChunkParams::FORMAT, fanout: TREE_FANOUT, max_items: MAX_PAGE_ITEMS, kept: None };
     /// Never pages: relay-only deltas (spec/commits.md §2), bounded by the blob alone.
     pub const UNPAGED: PageParams = PageParams { target: usize::MAX, max_items: usize::MAX, ..PageParams::FORMAT };
 

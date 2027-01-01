@@ -61,8 +61,8 @@ fn roots_of(tx: &mut Tx<'_>, t: &Tid, s: &Source) -> Result<Vec<Link>> {
             }
         }
     }
-    roots.sort_unstable_by_key(|l| l.blob);
-    roots.dedup();
+    roots.sort_unstable_by_key(opens);
+    roots.dedup_by_key(|l| opens(l));
     Ok(roots)
 }
 

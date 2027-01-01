@@ -116,7 +116,7 @@ impl<'a> View<'a> {
     /// depend on, `Fragment::spine`).
     fn context(&mut self, s: &Fragment, p: &[Step]) -> Result<Fragment, Error> {
         let mut g = s.spine(p, None);
-        for n in 1..p.len() {
+        for n in 0..p.len() {
             let (a, rest) = p.split_at(n);
             if !self.paths.below(a).is_some_and(|x| x.here) {
                 continue;
@@ -251,15 +251,18 @@ fn graft(f: &mut Fragment, rel: &[Step], leaf: Fragment) {
 /// collection on the way (`View::context`). With `keys`, a page of a map or set also holds the
 /// records of the keys or values its records hold that lie on other pages (a key reads as the
 /// join of its records, §5.6; equal values read once, §5.5), so each piece reads as
-/// the whole does there; `Ok(None)` when a collection is paged inside another's elements (a key's
-/// records then reach into pages below: the caller reads whole). `each` returns whether to stop;
+/// the whole does there; `Ok(None)` when a collection is paged inside another's elements or in
+/// a record whose key another holds too (a key's records then reach into other pages: the caller reads whole). `each` returns whether to stop;
 /// the result is whether it did.
 pub fn each_piece(st: Paged<'_>, keys: bool, each: &mut dyn FnMut(&Fragment) -> bool) -> Result<Option<bool>, Error> {
-    let nested = every_path(st.paths).iter().any(|p| (1..p.len()).any(|n| st.paths.below(p.split_at(n).0).is_some_and(|x| x.here)));
+    let nested = every_path(st.paths).iter().any(|p| (0..p.len()).any(|n| st.paths.below(p.split_at(n).0).is_some_and(|x| x.here)));
     if keys && nested {
         return Ok(None);
     }
     let (mut v, s) = View::open(st);
+    if keys && !s.reads_apart(v.paths) {
+        return Ok(None);
+    }
     if each(&s) {
         return Ok(Some(true));
     }

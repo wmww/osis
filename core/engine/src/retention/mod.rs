@@ -227,7 +227,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     let mut fire_refs = crate::engine::refs::Delta::default();
     if fire {
         crate::apply::each_held_piece(tx, c, ai, &mut |_, f| {
-            fire_refs.add(&f, -1);
+            fire_refs.add_fired(&f, -1);
             Ok(())
         })?;
     }
@@ -553,7 +553,7 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
     // a fire has no state to strip: its references go with its values, O(the fire)
     let mut fire_refs = (a.ak.signal() && m.valid_at(ai) && crate::engine::refs::indexed(&a.ak)).then(crate::engine::refs::Delta::default);
     if let Some(d) = &mut fire_refs {
-        d.add(&body, -1);
+        d.add_fired(&body, -1);
     }
     let taken = strip_leftover(tx.core, &m.header, ai, &mut body);
     // a delta left with no write (its own all gone, none carried) is nothing: dropped, as gone
@@ -570,7 +570,7 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
         return Ok(());
     }
     if let Some(d) = &mut fire_refs {
-        d.add(&body, 1);
+        d.add_fired(&body, 1);
     }
     put_leftover(tx, c, ai, m, body, gives, taken)?;
     if let Some(d) = fire_refs {

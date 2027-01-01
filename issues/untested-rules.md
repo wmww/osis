@@ -20,6 +20,8 @@ Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-tra
 - A part stamped after a thing's destruction, arriving while the creation is held, waits as on an unknown thing (spec/history.md §11).
 - A held commit whose author's key unit goes, so that it can no longer be judged, pends again, and one's own stays held (spec/commits.md §4).
 - Bounds at equality in `retention/leaving.rs` `own_gone`, `bounds.rs`, `mod.rs`, `snapshot.rs` `ending_before`.
+- osis-crdt's `Fragment::read_needs`, which the engine's references rest on: another record of the key that the delta does not name (`joined_with_another` of what is held), and an element loaded below a key that names a reference (`ReadNeeds::Any`).
+- `retention/freed.rs` `part_links`: two links of a body to one blob, one of them false, both count.
 - `engine/reads.rs` `replaced_at` read later in the transaction that moved it.
 
 Reached by no test: a fault at a step's own end, outside any unit's work; damaged caches rebuilt at an open; a purge whose authors are misnamed; `final`; a thing with several actors, acting as each; a lying store, end to end; the cost of what keys do at n and 10n.

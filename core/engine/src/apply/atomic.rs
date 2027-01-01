@@ -295,7 +295,7 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         if v && crate::engine::refs::indexed(&ak) {
             let mut d = crate::engine::refs::Delta::default();
             each_piece(tx, h, id, blob, part, &mut |_, f| {
-                d.add(&f, 1);
+                d.add_fired(&f, 1);
                 Ok(())
             })?;
             crate::engine::refs::note(tx, &tid, &ak, d)?;

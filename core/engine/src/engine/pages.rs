@@ -22,7 +22,7 @@ use super::state::{decode, encode};
 use super::{clear_table, scan_table};
 use crate::error::{Error, Result};
 use osis_base::{Ak, Tid, Value};
-use osis_crdt::{Dot, Eid, Encoding, Fragment, PagedTouch, PathSeg, Paths, SeqPlace, SourceKind, Step};
+use osis_crdt::{Dot, Eid, Encoding, Fragment, PagedTouch, PathSeg, Paths, ReadNeeds, SeqPlace, SourceKind, Step};
 use osis_store::{Shred, Table, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,6 +33,12 @@ use std::collections::{BTreeMap, BTreeSet};
 /// its whole state. Above the store's inline limit (a quarter of its 8 KiB page), so a page
 /// write leaves its neighbours' leaf alone.
 const PAGE_BYTES: usize = 3 * 1024;
+
+/// `PAGE_BYTES`, or what a test set.
+fn page_bytes() -> usize {
+    osis_crdt::PageParams::wire().kept.unwrap_or(PAGE_BYTES)
+}
+
 /// The aspect table holding its state pages.
 const STATE_TABLE: u8 = 0;
 /// The aspect table holding the index of its paged maps (by key) and sets (by value).
@@ -128,6 +134,10 @@ impl StatePages {
     fn nested(&self, p: &[Step]) -> Paths {
         below(&self.paths, p)
     }
+    /// `Fragment::read_needs` of the collection at `p`, in state `f`.
+    fn needs(&self, f: &Fragment, d: &Fragment, p: &[Step], over: bool, removing: bool) -> ReadNeeds {
+        f.read_needs(d, p, &self.paths, over, removing)
+    }
     /// Notes no page loaded (the state reduced to its skeleton).
     fn unload(&mut self) {
         for set in self.sets.values_mut() {
@@ -184,12 +194,15 @@ pub fn charge(bound: &mut Bound, stored: usize, decode: impl FnOnce() -> Result<
     Ok(f)
 }
 
-/// What joining a delta can change in a paged state (`None`: write whole).
+/// What joining a delta can change in a paged state (`None`: any of it, or the encoding of a paged collection).
 pub type Touch = Option<PagedTouch>;
 
 /// What joining `delta` can change in a state with page index `idx`.
 pub fn touch_of(delta: &Fragment, idx: Option<&StatePages>) -> Touch {
-    delta.touched_paths(&idx?.paths)
+    let idx = idx?;
+    let touch = delta.touched_paths(&idx.paths)?;
+    let as_kept = |p: &Vec<Step>| idx.sets.get(p).zip(delta.at_steps(p)).is_some_and(|(set, d)| d.encoding() == set.enc);
+    touch.elems.keys().all(as_kept).then_some(touch)
 }
 
 // ---- encodings
@@ -435,22 +448,22 @@ fn ensure_span(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, bound: &m
     scan_table(txn, t, &from, Some(&end), |k, v| join_row(f, set, bound, k, &v))
 }
 
-/// Loads the first page of `set`, and where a reset emptied that one the next, which holds an element if any does
-/// (`rewrite_set`): a record on its path reads as there only once something below it is loaded.
-fn ensure_first(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, bound: &mut Bound, f: &mut Fragment) -> Result<()> {
-    let k = set.prefix();
-    if set.whole {
-        return Ok(());
+/// Loads pages of `set` from its first until something in them reads, all of them where nothing does: a record on its path
+/// reads as there only once something below it does, and a page may hold nothing (`rewrite_set`), or only what was removed.
+fn ensure_present(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, bound: &mut Bound, f: &mut Fragment) -> Result<()> {
+    let mut at = None;
+    while !set.whole && !f.at_steps(&set.path).is_some_and(Fragment::present) {
+        let k = set.row_key(at.as_ref());
+        if !set.loaded.contains_key(&k) {
+            let v = txn.table_get(t, &k)?.ok_or(Error::Corrupt("state page missing"))?;
+            join_row(f, set, bound, k.clone(), &v)?;
+        }
+        at = set.loaded.get(&k).and_then(|r| r.1.clone());
+        if at.is_none() {
+            break;
+        }
     }
-    if !set.loaded.contains_key(&k) {
-        let v = txn.table_get(t, &k)?.ok_or(Error::Corrupt("first state page missing"))?;
-        join_row(f, set, bound, k.clone(), &v)?;
-    }
-    let empty = f.at_steps(&set.path).and_then(Fragment::elem_count).is_none_or(|n| n == 0);
-    match set.loaded.get(&k).and_then(|r| r.1.clone()).filter(|_| empty) {
-        Some(next) => ensure_dot(txn, t, set, bound, f, &next),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 /// Loads every page of `set`.
@@ -517,40 +530,24 @@ pub fn ensure_touch(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut Sta
     Ok(true)
 }
 
-/// Loads what is read joined with what a join of `d` can change, or taking it out where `removing`, once `d`'s touch is
-/// loaded (`ensure_touch`): of collections paged below map keys, what other records of those keys hold of the same keys and
-/// values, and, below a key that names a reference, enough to tell that it reads (all of it where `removing`, as what is
-/// loaded may be all that goes). So the references at the join's reach move as the whole state's do (`refs::Delta::reach`).
+/// Loads what else tells how a join of `d` moves the values read, or taking it out where `removing`, once `d`'s touch is loaded
+/// (`ensure_touch`): of collections paged below map keys, what their elements do not tell alone (`Fragment::read_needs`). So the
+/// references at the join's reach move as the whole state's do (`refs::Delta::reach`).
 pub fn ensure_read_with(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, d: &Fragment, removing: bool) -> Result<()> {
-    let below: Vec<Vec<Step>> = idx.sets.iter().filter(|(p, s)| !s.whole && p.iter().any(|x| matches!(x, Step::Entry(_)))).map(|(p, _)| p.clone()).collect();
-    if below.is_empty() {
+    let needs: Vec<(Vec<Step>, ReadNeeds)> = idx.sets.iter().filter(|(_, s)| !s.whole).map(|(p, _)| (p.clone(), idx.needs(f, d, p, false, removing))).filter(|x| x.1 != ReadNeeds::Nothing).collect();
+    if needs.is_empty() {
         return Ok(());
     }
     let t = table(txn, tid, ak)?;
-    // what it loads may hold further records of a dot
-    loop {
-        let at = f.reach(d);
-        let mut more = false;
-        for p in &below {
-            let Some(set) = idx.sets.get_mut(p) else { continue };
-            let had = set.loaded.len();
-            let (a, b) = (at.read_with(p), d.read_with(p));
-            for v in a.values.union(&b.values) {
-                for d in key_dots(txn, tid, ak, set, v)? {
-                    ensure_dot(txn, t, set, &mut idx.bound, f, &d)?;
-                }
-            }
-            if (a.named || b.named) && removing {
-                ensure_set(txn, tid, ak, t, set, &mut idx.bound, f)?;
-            } else if (a.named || b.named) && set.loaded.is_empty() {
-                ensure_first(txn, t, set, &mut idx.bound, f)?;
-            }
-            more |= set.loaded.len() > had;
-        }
-        if !more {
-            return Ok(());
+    for (p, n) in needs {
+        let Some(set) = idx.sets.get_mut(&p) else { continue };
+        if n == ReadNeeds::Whole {
+            ensure_set(txn, tid, ak, t, set, &mut idx.bound, f)?;
+        } else {
+            ensure_present(txn, t, set, &mut idx.bound, f)?;
         }
     }
+    Ok(())
 }
 
 /// The dots of key `k`'s entries in the paged map `set`, or of value `k`'s elements in the paged
@@ -578,7 +575,7 @@ fn row_dot(key: &[u8], at: usize) -> Result<Dot> {
 /// Loads what reading or writing at `path` (op path segments) needs: the pages of the map keys
 /// along it (through the key index), the element a sequence index steps into (`walk`), and at its
 /// end everything paged below, or, not `below`, only the records of the key it ends at (an entry
-/// holding only paged collections is restored by the first page of one, `ensure_first`).
+/// holding only paged collections is restored by the first page of one, `ensure_present`).
 /// `Ok(false)`: not addressable that way (load whole).
 pub fn ensure_path(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, path: &[PathSeg], below: bool) -> Result<bool> {
     let t = table(txn, tid, ak)?;
@@ -588,7 +585,7 @@ pub fn ensure_path(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut Stat
             if let Some(q) = idx.sets.keys().find(|k| k.starts_with(p)).cloned()
                 && let Some(set) = idx.sets.get_mut(&q)
             {
-                ensure_first(txn, t, set, &mut idx.bound, f)?;
+                ensure_present(txn, t, set, &mut idx.bound, f)?;
             }
         }
         return Ok(true);
@@ -629,7 +626,7 @@ fn walk(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, idx: &mut State
                 let Some(set) = idx.sets.get_mut(&p) else { continue };
                 // the first page restores the entries leading here (the skeleton reduced them
                 // away) even when the key has none: a write then finds the collection
-                ensure_first(txn, t, set, &mut idx.bound, f)?;
+                ensure_present(txn, t, set, &mut idx.bound, f)?;
                 match seg {
                     // a key of a map; a value of a set (`op_paths` of an op by value)
                     PathSeg::Key(k) if is_keyed(set) => {
@@ -724,7 +721,7 @@ fn splits(c: &Fragment) -> bool {
 
 /// Whether `f` (encoding to `len` bytes, about) holds a collection to page (`paged_paths`).
 fn holds_large(f: &Fragment, len: usize) -> Result<bool> {
-    Ok(len > PAGE_BYTES && !paged_paths(f)?.is_empty())
+    Ok(len > page_bytes() && !paged_paths(f)?.is_empty())
 }
 
 /// The collections of a state to page: every collection of two elements or more whose own
@@ -743,7 +740,7 @@ fn paged_paths(f: &Fragment) -> Result<Vec<Vec<Step>>> {
         }
         let below = below(&paged, &p);
         let own = if below.is_empty() { encode(c)?.len() } else { encode(&c.reduced(&below))?.len() };
-        if own > PAGE_BYTES {
+        if own > page_bytes() {
             paged.insert(&p);
             out.push(p);
         }
@@ -774,7 +771,7 @@ fn index_keys(txn: &mut Transaction<'_>, kt: Table, set: &PageSet, c: &Fragment,
 fn write_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet, c: &Fragment, nested: &Paths) -> Result<()> {
     let n = c.elem_count().unwrap_or(0).max(1);
     let size = encode(&c.reduced(nested))?.len().max(1);
-    let per = (n * PAGE_BYTES / size).max(1);
+    let per = (n * page_bytes() / size).max(1);
     let dots = c.elem_dots(None, None);
     set.loaded.clear();
     write_pieces(txn, t, set, c, nested, &dots, per, &(None, None), Shred::No)?;
@@ -795,7 +792,7 @@ pub fn write_full(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, f: Option<&Frag
     let Some(f) = f else { return Ok((Vec::new(), None)) };
     let bytes = encode(f)?;
     // no collection of it encodes to more than the whole
-    if bytes.len() <= PAGE_BYTES {
+    if bytes.len() <= page_bytes() {
         return Ok((bytes, None));
     }
     let paged = paged_paths(f)?;
@@ -867,7 +864,7 @@ fn rewrite_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet
             continue;
         }
         let bytes = page_row(&r, &page(c, nested, &r)?)?;
-        if bytes.len() <= 2 * PAGE_BYTES {
+        if bytes.len() <= page_bytes().saturating_mul(2) {
             txn.table_put(t, &key, bytes, shred)?;
             continue;
         }
@@ -879,7 +876,7 @@ fn rewrite_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet
             txn.table_put(t, &key, bytes, shred)?;
             continue;
         }
-        let per = ds.len().div_ceil(bytes.len().div_ceil(PAGE_BYTES)).max(1);
+        let per = ds.len().div_ceil(bytes.len().div_ceil(page_bytes())).max(1);
         // elements moving to another row: the old versions go shredded, so a later shred of a
         // moved element's row reaches every copy
         write_pieces(txn, t, set, c, nested, &ds, per, &r, Shred::Yes)?;

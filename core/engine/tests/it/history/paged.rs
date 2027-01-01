@@ -2,6 +2,8 @@
 //! depth its pages lie: `check_in_pages` plays each history twice.
 
 use super::*;
+use super::node::Shown;
+use osis_engine::engine::listing::{CommitFrom, PartBody};
 
 /// One writer's fill of the map, the set and the list, and another's writes into each.
 fn filled() -> Vec<Step> {
@@ -51,4 +53,481 @@ fn a_false_copy_in_a_fill() {
     for lie in [C.misquotes("real", B.puts("k", "forged")), C.misquotes("real", B.puts("elsewhere", "real"))] {
         check_in_pages(&[B.stuffs(), B.puts("k", "real"), A.snapshots(), lie, A.puts("j", "after")], |_| {});
     }
+}
+
+// spec/data-model.md §8 Backlinks: a fire in pages refers to what a page of it names, whatever lies above that page.
+#[test]
+fn a_fire_in_pages_refers_to_what_it_names() {
+    let many = (0..60).map(|i| (s(&format!("{i} {}", "f".repeat(40))), Value::Strong(NOBODY))).collect();
+    let mut fire = B.write(SIGNAL, None, vec![], Op::Set(Value::Enum(1, Some(Box::new(Value::Map(many))))));
+    fire.says_each(|p| p.to = Some("x".into()));
+    check_in_pages(&[A.keeps(DAY), A.mints("x"), fire], |_| {});
+}
+
+/// The things referenced: what nothing references any more is let go.
+const TARGETS: [&str; 4] = ["w", "x", "y", "z"];
+/// Where values of any shape are written.
+const ON: [&str; 18] = [
+    "t:a.0", "t:b.0", "t:c.0", "t:d.0", "t:e.0", "t:f.0", "t:g.0", "t:h.0", "t:i.0", "t:j.0", "t:k.0", "t:l.0", "t:m.0", "t:n.0", "t:o.0", "t:p.0",
+    "t:a+.0", "t:b+.0",
+];
+/// Those of them that are durable, which come first.
+const DURABLE: usize = 16;
+
+/// Random histories of values of every shape, and the places they write at.
+struct Story {
+    pick: Box<dyn FnMut(usize) -> usize>,
+    targets: Vec<Tid>,
+    named: Vec<String>,
+    history: bool,
+    /// Of one collection of many under at most an enum or a key: what a reset is joined into a page at a time.
+    flat: bool,
+}
+
+impl Story {
+    fn target(&mut self) -> Value {
+        let t = self.targets[(self.pick)(4)];
+        if (self.pick)(5) == 0 { Value::Weak(t) } else { Value::Strong(t) }
+    }
+
+    /// A map's key, or a set's element.
+    fn key(&mut self) -> Value {
+        match (self.pick)(18) {
+            0..4 | 16 | 17 => self.target(),
+            4 => Value::List(vec![self.target(), Value::Int((self.pick)(2) as i64)]),
+            5 => Value::Enum(1, Some(Box::new(self.target()))),
+            6 if (self.pick)(4) == 0 => self.large(),
+            n => s(&format!("k{}", n % 4 + (self.pick)(3) * 4)),
+        }
+    }
+
+    /// One in chunks, naming a thing.
+    fn large(&mut self) -> Value {
+        Value::List(vec![Value::Bytes(page("", (self.pick)(2)).into_bytes().repeat(33)), self.target()])
+    }
+
+    fn value(&mut self, room: usize) -> Value {
+        let many = [0, 1, 3, 9][(self.pick)(4)];
+        if self.flat && room > 0 {
+            return match (self.pick)(if room == 1 { 5 } else { 8 }) {
+                0 | 1 => Value::Map((0..many).map(|_| (self.key(), self.value(0))).collect()),
+                2 | 3 => Value::Set((0..many).map(|_| self.key()).collect()),
+                4 => self.value(0),
+                5 | 6 => Value::Enum((self.pick)(2) as u64, Some(Box::new(self.value(1)))),
+                _ => Value::Map([(self.key(), self.value(1))].into()),
+            };
+        }
+        match (self.pick)(if room == 0 { 7 } else { 22 }) {
+            0..4 => self.target(),
+            4 | 5 => Value::Int((self.pick)(3) as i64),
+            6 if (self.pick)(6) == 0 => self.large(),
+            6 => s("text"),
+            7..13 => Value::Map((0..many.min(4)).map(|_| (self.key(), self.value(room - 1))).collect()),
+            13..16 => Value::Set((0..many).map(|_| self.key()).collect()),
+            16..19 => Value::Enum((self.pick)(2) as u64, Some(Box::new(self.value(room - 1)))),
+            _ => Value::List((0..(self.pick)(4)).map(|_| self.value(room - 1)).collect()),
+        }
+    }
+
+    /// An op somewhere in an aspect that reads `v`.
+    fn op(&mut self, v: Option<&Value>) -> PathOp {
+        let (mut path, mut at) = (Vec::new(), v);
+        loop {
+            let on = (self.pick)(5) > 1;
+            match at {
+                Some(Value::Map(m)) if on => {
+                    let k = if !m.is_empty() && (self.pick)(4) > 0 { m.keys().nth((self.pick)(m.len())).unwrap().clone() } else { self.key() };
+                    at = m.get(&k);
+                    path.push(PathSeg::Key(k));
+                }
+                Some(Value::List(x)) if on && !x.is_empty() => {
+                    let i = (self.pick)(x.len());
+                    path.push(PathSeg::Index(i));
+                    at = x.get(i);
+                }
+                Some(Value::Enum(c, Some(x))) if on => {
+                    path.push(PathSeg::Case(*c));
+                    at = Some(x);
+                }
+                _ => break,
+            }
+        }
+        let room = 3_usize.saturating_sub(path.len());
+        // another record of one key, as two who put at it at once leave it
+        if matches!(path.last(), Some(PathSeg::Key(_))) && (self.pick)(4) == 0 {
+            return PathOp { path, op: Op::Put(self.value(room.min(1))) };
+        }
+        let op = match (at, (self.pick)(10)) {
+            (None, 0) if path.is_empty() => Op::Set(self.value(room)),
+            (_, 0) if path.is_empty() => Op::RemoveAspect,
+            (Some(Value::Map(m)), 1..4) if !m.is_empty() => Op::Remove(m.keys().nth((self.pick)(m.len())).unwrap().clone()),
+            (Some(Value::Set(m)), 1..4) if !m.is_empty() => Op::Remove(m.iter().nth((self.pick)(m.len())).unwrap().clone()),
+            (Some(Value::Set(_)), 4..=8) => Op::Add(self.key()),
+            (Some(Value::List(x)), 1 | 2) if !x.is_empty() => Op::Delete { at: (self.pick)(x.len()), len: 1 },
+            (Some(Value::List(x)), 3) if x.len() > 1 => Op::Move { at: (self.pick)(x.len()), len: 1, to: (self.pick)(x.len()) },
+            (Some(Value::List(x)), 4..=8) => Op::Insert { at: (self.pick)(x.len() + 1), items: vec![self.value(room)] },
+            (Some(Value::Map(_)), 7) => {
+                path.push(PathSeg::Key(self.key()));
+                Op::Set(self.value(0))
+            }
+            // mostly by its like, which keeps some of it
+            (Some(Value::Set(m)), 9) => Op::Replace(Value::Set(m.iter().filter(|_| (self.pick)(3) == 0).cloned().collect::<Vec<_>>().into_iter().chain((0..3).map(|_| self.key())).collect())),
+            (Some(Value::Map(m)), 9) => Op::Replace(Value::Map(m.iter().filter(|_| (self.pick)(3) == 0).map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>().into_iter().chain((0..3).map(|_| (self.key(), self.value(0)))).collect())),
+            (_, 7 | 9) => Op::Replace(self.value(room)),
+            _ => Op::Set(self.value(room)),
+        };
+        PathOp { path, op }
+    }
+
+    /// The next step, on what the one who makes it reads.
+    fn step(&mut self, run: &mut Run) -> Step {
+        let who = [A, B, C][(self.pick)(3)];
+        let named = |x: &mut Story| x.named.get((x.pick)(x.named.len())).cloned();
+        let older = match (self.pick)(40) {
+            0..3 => named(self).map(|v| who.undoes(&v)),
+            3 => named(self).map(|v| A.purges(&v)),
+            _ => None,
+        };
+        if let Some(x) = older {
+            return x;
+        }
+        match (self.pick)(40) {
+            0..3 => return who.snapshots(),
+            3..8 if run.apart.is_empty() => return apart(who),
+            3..8 => return meet(),
+            8 => return wait(2 * HOUR),
+            9 => return who.restarts(),
+            10 => return A.revokes(B),
+            11 => return A.grants(B, Role::Write),
+            12 => return A.lets_go_of(TARGETS[(self.pick)(4)]),
+            13 => return A.holds(TARGETS[(self.pick)(4)]),
+            _ => {}
+        }
+        // many aspects at once, each a story of its own: what a commit costs is mostly the same whatever it writes
+        let t = run.p.things[THING];
+        // (not where history is kept: issues/false-copy-dates-a-write.md)
+        let lied = (self.pick)(30) == 0 && !self.history;
+        if let Some((v, n)) = named(self).and_then(|v| Some((v.clone(), run.p.values.get(&v)?))).filter(|(_, n)| lied && !n.on.1.ephemeral()) {
+            let on = ON.into_iter().find(|a| *a == n.on.1.as_str()).unwrap();
+            let PathOp { path, .. } = self.op(run.lp.peers[who as usize].engine.get_full(&t, &n.on.1).unwrap().as_ref());
+            let path = path.into_iter().take_while(|s| matches!(s, PathSeg::Key(_))).collect();
+            return who.misquotes(&v, who.write(on, None, path, Op::Set(self.target())));
+        }
+        let on = if (self.pick)(8) == 0 { &ON[DURABLE..] } else { &ON[..DURABLE] };
+        let mut parts: Option<Step> = None;
+        while parts.is_none() {
+            for (i, a) in on.iter().enumerate() {
+                self.flat = i % 2 == 0;
+                for _ in 0..[0, 1, 1, 1, 2][(self.pick)(5)] {
+                    let v = run.lp.peers[who as usize].engine.get_full(&t, &ak(a)).unwrap();
+                    let PathOp { path, op } = self.op(v.as_ref());
+                    let name = format!("#{}", self.named.len());
+                    self.named.push(name.clone());
+                    let mut x = who.write(a, Some(&name), path, op);
+                    if (self.pick)(6) == 0 {
+                        x = x.expiring([HOUR, DAY][(self.pick)(2)]);
+                    }
+                    parts = Some(match parts {
+                        Some(p) => p.with(x),
+                        None => x,
+                    });
+                }
+            }
+        }
+        parts.unwrap()
+    }
+}
+
+/// `v` with what no reader tells apart left out: which blobs hold a large value, and so its place among others.
+fn plain(v: &Value) -> String {
+    let sorted = |x: Vec<String>| {
+        let mut x = x;
+        x.sort();
+        x.join(", ")
+    };
+    match v {
+        Value::Link(l) => format!("large {:02x?}", &l.hash[..4]),
+        Value::Bytes(b) => format!("{} bytes", b.len()),
+        Value::List(x) => format!("[{}]", x.iter().map(plain).collect::<Vec<_>>().join(", ")),
+        Value::Set(x) => format!("set {{{}}}", sorted(x.iter().map(plain).collect())),
+        Value::Map(x) => format!("{{{}}}", sorted(x.iter().map(|(k, v)| format!("{}: {}", plain(k), plain(v))).collect())),
+        Value::Enum(c, x) => format!("case {c} ({})", x.as_deref().map_or_else(String::new, plain)),
+        v => format!("{v:?}"),
+    }
+}
+
+/// What a node shows of the history `of`: reads, references, what it holds, what it lists and can undo.
+fn shows(p: &mut Peer, of: &Played) -> Shown {
+    let e = &mut p.engine;
+    let mut out = Shown::new();
+    let t = of.things[THING];
+    // (two commits made at once sort by their IDs, which are not the same told again)
+    let named = |c: &CommitId| {
+        let made = of.made.iter().find(|x| x.pack.id == *c).unwrap();
+        format!("#{}", of.made.iter().position(|x| (x.at, x.by) == (made.at, made.by)).unwrap())
+    };
+    // (first: of states not loaded yet)
+    let trees = e.live_trees(&t).unwrap();
+    out.insert("pieces".into(), format!("{}, {} missing", trees.blobs.len(), trees.missing.len()));
+    for a in ON.map(ak) {
+        let at = a.as_str();
+        out.insert(format!("{at} read"), format!("{:?}", e.get_full(&t, &a).map(|v| v.as_ref().map(plain)).map_err(|e| e.to_string())));
+        let mut listed = Vec::new();
+        for c in e.places(&[(t, a.clone())], CommitFrom::Oldest, usize::MAX) {
+            let Some(row) = e.commit_row(&c.id, &|_| true, usize::MAX).unwrap() else { continue };
+            for r in row.parts.iter().filter(|r| r.tid == t && r.ak == a) {
+                let body = match &r.body {
+                    PartBody::Held(v) => format!("{:?}", v.as_ref().map(plain)),
+                    PartBody::Purged(by) => format!("purged by {}", named(by)),
+                    x => format!("{x:?}"),
+                };
+                listed.push(format!("{}: {body}", named(&c.id)));
+            }
+        }
+        listed.sort();
+        out.insert(format!("{at} history"), listed.join(", "));
+    }
+    for n in TARGETS {
+        let x = of.things[n];
+        let mut refs: Vec<String> = e.references_to(&x).unwrap().iter().filter(|r| ON.contains(&r.ak.as_str()) || r.ak == ct::HOLDS.name()).map(|r| format!("{} {} {:?} x{}", of.name(&r.source), r.ak.as_str(), r.kind, r.count)).collect();
+        refs.sort();
+        out.insert(format!("{n} referenced"), refs.join(", "));
+        out.insert(format!("{n} held"), e.closure_holds(&x).to_string());
+    }
+    let undoes: Vec<String> = of.made.iter().map(|x| x.pack.id).filter(|c| matches!(e.check_revertible(c), Ok(true))).map(|c| named(&c)).collect();
+    out.insert("undoes".into(), undoes.join(", "));
+    out
+}
+
+/// A step of a story, and which writers' nodes hold nothing loaded after it (a bit each).
+type Told = (Step, usize);
+
+/// Plays story `seed`, each step one `next` makes, under `pages`: what each writer shows after each step.
+fn played(seed: u64, pages: osis_crdt::PageParams, next: &mut dyn FnMut(&mut Run) -> Option<Told>) -> Vec<(String, Shown)> {
+    let _pages;
+    let mut run = Run::new();
+    let history = [0, DAY, u64::MAX][seed as usize % 3];
+    let mints = TARGETS.iter().map(|t| A.mints(t));
+    let setting = (history > 0).then(|| if seed % 2 == 0 { A.keeps(history).holding_targets() } else { A.keeps(history) });
+    for x in mints.chain(setting) {
+        run.act(&x).unwrap();
+        run.spread();
+        run.lp.advance(1_000);
+    }
+    // the things are made: their tids are the same whatever the pages
+    _pages = osis_crdt::PageParams::set_test(Some(pages));
+    let t = run.p.things[THING];
+    let mut out = Vec::new();
+    while let Some((x, forgets)) = next(&mut run) {
+        if let What::Undo(v, _) | What::Purge(v) | What::FalseCopy { of: Of::Write(v), .. } = &x.what
+            && !run.p.values.contains_key(v)
+        {
+            continue;
+        }
+        let did = run.act(&x).map_err(|e| osis_base::Classified::class(&e));
+        run.spread();
+        run.lp.advance(1_000);
+        for (n, p) in run.lp.peers.iter_mut().enumerate() {
+            let left = p.engine.left_closure();
+            p.engine.released(&left).unwrap();
+            out.push((format!("{did:?} at node {n}"), shows(p, &run.p)));
+            // last, as what it shows is loaded to be read
+            if forgets >> n & 1 == 1 {
+                ON.iter().for_each(|a| p.engine.forget_cached(&t, &ak(a)));
+            }
+        }
+    }
+    out
+}
+
+const NONE: osis_crdt::PageParams = osis_crdt::PageParams { kept: Some(usize::MAX), ..osis_crdt::PageParams::FORMAT };
+
+/// What each writer shows through `story`, told again with the pages of `seed`, is `want`.
+fn alike(seed: u64, story: &[Told], want: &[(String, Shown)]) {
+    let kept = Some([1, 120, 400][seed as usize / 3 % 3]);
+    let small = match seed % 2 {
+        0 => osis_crdt::PageParams { kept, ..NONE },
+        _ => osis_crdt::PageParams { kept, target: 2_000, cut: osis_base::ChunkParams { min: 32, max: 512, mask_bits: 6 }, fanout: 3, ..NONE },
+    };
+    for (i, ((did, want), (too, got))) in want.iter().zip(&again(seed, small, story)).enumerate() {
+        let at = format!("step {} of seed {seed}", i / 3);
+        assert_eq!(too, did, "{at}");
+        for k in want.keys() {
+            assert_eq!(got[k], want[k], "{at}, {did}: {k} (left: in pages, right: without)");
+        }
+    }
+}
+
+fn again(seed: u64, pages: osis_crdt::PageParams, story: &[Told]) -> Vec<(String, Shown)> {
+    let mut left = story.iter().cloned();
+    played(seed, pages, &mut |_| left.next())
+}
+
+/// Tells story `seed` without pages and with them. Under `OSIS_PAGED_SHRINK=1` one that fails is told with every step and part
+/// left out that it fails without.
+fn same_in_pages(seed: u64, steps: usize) {
+    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: seed % 3 > 0, flat: false };
+    let mut told: Vec<Told> = Vec::new();
+    let mut next = |run: &mut Run| {
+        story.targets = TARGETS.map(|t| run.p.things[t]).into();
+        let x = match told.len() {
+            n if n == steps => return None,
+            n if n + 1 == steps && !run.apart.is_empty() => meet(),
+            _ => story.step(run),
+        };
+        told.push((x, (story.pick)(8)));
+        told.last().cloned()
+    };
+    let passes = |f: &mut dyn FnMut()| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    let mut want = Vec::new();
+    let Err(why) = passes(&mut || want = played(seed, NONE, &mut next)).and_then(|()| passes(&mut || alike(seed, &told, &want))) else { return };
+    if osis_base::testenv::u64_var("OSIS_PAGED_SHRINK") != Some(1) {
+        std::panic::resume_unwind(why);
+    }
+    let fails = |x: &[Told]| passes(&mut || alike(seed, x, &again(seed, NONE, x))).is_err();
+    let mut n = told.len();
+    while n > 0 {
+        let mut i = 0;
+        while i < told.len() {
+            let less = [&told[..i], &told[(i + n).min(told.len())..]].concat();
+            if fails(&less) { told = less } else { i += n }
+        }
+        n /= 2;
+    }
+    for i in 0..told.len() {
+        let What::Write(parts) = told[i].0.what.clone() else { continue };
+        for j in (0..parts.len()).rev() {
+            let mut less = told.clone();
+            let What::Write(p) = &mut less[i].0.what else { unreachable!() };
+            if p.len() > 1 {
+                p.remove(j);
+                if fails(&less) { told = less }
+            }
+        }
+    }
+    told.iter().for_each(|x| println!("{x:?}"));
+    alike(seed, &told, &again(seed, NONE, &told));
+    std::panic::resume_unwind(why);
+}
+
+// spec/crdt.md §5.6, spec/data-model.md §8: what was written into an entry before it is made, as one who hears of the last first
+// has it, refers to nothing until then, and then to all it names.
+#[test]
+fn an_entry_made_after_what_is_in_it_refers_to_all_of_it() {
+    let many = |v: Value| Op::Set(Value::Map((0..60).map(|i| (s(&format!("{i} {}", "f".repeat(40))), v.clone())).chain([(s("as"), s("a map"))]).collect()));
+    let mut fills = C.write(LINKS, None, vec![key("k")], many(Value::Strong(NOBODY)));
+    fills.says_each(|p| p.to = Some("x".into()));
+    check_in_pages(&[A.mints("x"), A.lets_go_of("x"), B.maps("k"), fills], |n| assert!(n.has("x")));
+}
+
+// spec/data-model.md §8 What counts: what a write hides or takes out with no word of its elements lets go of what they name,
+// though they lie in pages that it does not reach: each plays `alike`, every collection of two in pages.
+fn hiding() -> Vec<Vec<Step>> {
+    let x = Value::Strong(NOBODY);
+    let map = |x: &[(&str, Value)]| Value::Map(x.iter().map(|(k, v)| (s(k), v.clone())).collect());
+    let w = |who: Who, path: &[&str], op| {
+        let mut w = who.write(ON[0], None, path.iter().map(|k| key(k)).collect(), op);
+        w.says_each(|p| p.to = Some("x".into()));
+        w
+    };
+    let inside = |mut w: Step| {
+        w.says_each(|p| p.op.path = vec![PathSeg::Case(0)]);
+        w
+    };
+    let under = |who, path: &[&str], op| {
+        let mut w = w(who, path, op);
+        w.says_each(|p| p.op.path.insert(0, PathSeg::Key(x.clone())));
+        w
+    };
+    let n = Value::Int(0);
+    let two = map(&[("a", x.clone()), ("b", n.clone()), ("c", x.clone())]);
+    let holds = map(&[("i", n.clone()), ("j", two.clone())]);
+    vec![
+        // taken out with the pages below it
+        vec![w(B, &[], Op::Set(map(&[("i", n.clone()), ("j", holds.clone())]))), w(C, &[], Op::Remove(s("j")))],
+        // in place of it a list, and in place of what holds it a map
+        vec![w(B, &[], Op::Set(holds.clone())), w(C, &[], Op::Set(map(&[("i", n.clone()), ("j", Value::List(vec![n.clone()]))])))],
+        vec![w(B, &[], Op::Set(Value::Enum(0, Some(Box::new(holds.clone()))))), w(C, &[], Op::Set(map(&[("i", n.clone())])))],
+        // a later record of its key, of another shape
+        vec![w(B, &[], Op::Set(holds.clone())), w(C, &["j"], Op::Put(n.clone()))],
+        // an earlier shape, in a snapshot
+        vec![A.write(ON[0], None, vec![], Op::Set(Value::List(vec![n.clone()]))), w(C, &[], Op::Replace(Value::Set([n.clone(), s("c")].into()))).expiring(DAY), w(B, &[], Op::Set(Value::Set([x.clone(), n.clone(), s("c")].into()))), C.snapshots()],
+        // two keys at once, one of them in another's record too
+        vec![apart(B), w(A, &[], Op::Set(map(&[("j", two.clone()), ("k", two.clone())]))), w(B, &[], Op::Set(map(&[("j", two.clone()), ("k", two.clone())]))), meet(), w(B, &[], Op::Remove(s("j"))).with(w(B, &["k"], Op::Put(n.clone())))],
+        // one of two records of a key written into, each in pages, by who has not heard of the other
+        vec![w(B, &[], Op::Set(holds.clone())), apart(B), w(C, &["j"], Op::Put(map(&[("b", x.clone()), ("c", n.clone()), ("d", n.clone())]))), w(C, &["j", "c"], Op::Set(s("more"))), w(B, &["j", "b"], Op::Set(x.clone())), meet()],
+        // a page of it holds only what was removed
+        vec![w(B, &[], Op::Set(map(&[("j", two.clone())]))), w(C, &["j"], Op::Remove(s("a"))), w(C, &["j"], Op::Replace(map(&[("d", n.clone()), ("e", n.clone())])))],
+        vec![under(B, &[], Op::Set(two.clone())), under(C, &[], Op::Remove(s("a"))), under(C, &["d"], Op::Set(n.clone()))],
+        vec![under(C, &[], Op::Set(two.clone())), under(B, &[], Op::Remove(s("a"))), under(B, &[], Op::Remove(s("c"))), under(B, &["d"], Op::Set(n.clone())), under(A, &["e"], Op::Set(n.clone()))],
+        // below a key that names it, some of it or all goes
+        vec![under(B, &[], Op::Set(two.clone())), under(C, &["d"], Op::Set(n.clone())).expiring(HOUR), wait(2 * HOUR)],
+        vec![under(B, &[], Op::Set(two.clone())), w(C, &[], Op::Remove(x.clone()))],
+        vec![under(B, &[], Op::Set(two.clone())), w(C, &[], Op::Replace(n.clone()))],
+        // beneath an enum whose case comes after it, to one who had lost the thing
+        vec![w(C, &[], Op::Replace(Value::Enum(0, Some(Box::new(x.clone()))))), inside(w(B, &[], Op::Replace(Value::Set([x.clone(), Value::Enum(1, Some(Box::new(x.clone())))].into())))), A.snapshots(), apart(C), A.revokes(B), A.grants(B, Role::Write), meet()],
+    ]
+}
+
+fn hides(seed: u64, stories: impl Iterator<Item = Vec<Step>>) {
+    for x in stories {
+        let x: Vec<Told> = x.into_iter().map(|x| (x, 7)).collect();
+        alike(seed, &x, &again(seed, NONE, &x));
+    }
+}
+
+#[test]
+fn what_hides_a_collection_in_pages_lets_go_of_its_references() {
+    hides(0, hiding().into_iter().step_by(2));
+}
+
+#[test]
+fn what_hides_another_lets_go_of_its_references() {
+    hides(0, hiding().into_iter().skip(1).step_by(2));
+}
+
+// The same of two records of one key, each in pages of many and the map of them in none: one is replaced by who has
+// not heard of the other, and one hides a large value of the other.
+#[test]
+fn one_of_two_records_lets_go_of_what_it_alone_refers_to() {
+    let wide = |x: &[(&str, Value)]| Value::Map((0..30).map(|i| (s(&format!("filler {i:012}")), Value::Int(0))).chain(x.iter().map(|(k, v)| (s(k), v.clone()))).collect());
+    let w = |who: Who, path: &[&str], op| {
+        let mut w = who.write(ON[0], None, path.iter().map(|k| key(k)).collect(), op);
+        w.says_each(|p| p.to = Some("x".into()));
+        w
+    };
+    let (x, n) = (Value::Strong(NOBODY), Value::Int(0));
+    let under_j = |v: Value| Op::Set(Value::Map([(s("j"), v)].into()));
+    let case = |v| Value::Enum(0, Some(Box::new(v)));
+    let mut replaces = w(B, &["j"], Op::Replace(wide(&[])));
+    replaces.says_each(|p| p.op.path.push(PathSeg::Case(0)));
+    let replaced = vec![w(B, &[], under_j(case(wide(&[("a", x.clone()), ("b", n.clone()), ("c", x.clone())])))), apart(B), w(C, &["j"], Op::Put(case(wide(&[("b", x), ("c", n.clone())])))), replaces, meet()];
+    let hidden = vec![w(B, &[], under_j(wide(&[("a", Value::Bytes(vec![7; 200_000]))]))), w(C, &["j"], Op::Put(n)), B.restarts()];
+    // (pages of 400 bytes)
+    hides(24, [replaced, hidden].into_iter());
+}
+
+// spec/data-model.md §8, spec/crdt.md §8: whatever is written, by whom and where, a node reads, references, holds, lists and can undo
+// the same with its states in pages as small as they go as with none.
+macro_rules! any_history {
+    ($($test:ident: $seeds:expr,)*) => {
+        $(#[test]
+        fn $test() {
+            $seeds.into_iter().for_each(|seed| same_in_pages(seed, 14));
+        })*
+    };
+}
+
+// (three seeds after another have pages of one size: `alike`)
+any_history! {
+    any_history_is_the_same_in_pages_of_one: [0, 1, 2, 9],
+    any_history_is_the_same_in_small_pages: [3, 4, 5, 12],
+    any_history_is_the_same_in_pages_of_a_few: [6, 7, 8, 15],
+}
+
+#[test]
+#[ignore = "a property: notes/gate.md, The selection"]
+fn any_history_is_the_same_in_pages_large() {
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..300));
+    seeds.run("any_history_is_the_same_in_pages_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 40));
 }

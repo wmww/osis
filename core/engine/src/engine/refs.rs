@@ -58,7 +58,7 @@ fn fires(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Vec<(CommitId, Delta)>> 
         let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak).filter(|ai| m.holds(*ai) && m.valid_at(*ai))) else { continue };
         let mut d = Delta::default();
         crate::apply::each_held_piece(tx, &c, ai, &mut |_, f| {
-            d.add(&f, 1);
+            d.add_fired(&f, 1);
             Ok(())
         })?;
         out.push((c, d));
@@ -113,12 +113,18 @@ impl Delta {
     /// Adds `sign` for every reference and large value in the values `f` reads as
     /// (`Fragment::each_read_value`).
     pub(crate) fn add(&mut self, f: &Fragment, sign: i64) {
-        f.each_read_value(&mut |v| {
-            drop(osis_base::costs::span("refs: value read"));
-            v.each_reference_or_link(&mut |r| match r {
-                Value::Link(l) => self.1.entry(tree_of(l)).or_insert((**l, 0)).1 += sign,
-                r => self.count(r, sign),
-            });
+        f.each_read_value(&mut |v| self.value(v, sign));
+    }
+    /// Adds `sign` for every reference and large value in piece `f` of a fire: one whole value, so it reads as written, and a piece alone
+    /// does not say all that a read asks (an enum's case).
+    pub(crate) fn add_fired(&mut self, f: &Fragment, sign: i64) {
+        f.each_value(&mut |v| self.value(v, sign));
+    }
+    fn value(&mut self, v: &Value, sign: i64) {
+        drop(osis_base::costs::span("refs: value read"));
+        v.each_reference_or_link(&mut |r| match r {
+            Value::Link(l) => self.1.entry(tree_of(l)).or_insert((**l, 0)).1 += sign,
+            r => self.count(r, sign),
         });
     }
     /// The large values it takes off and those it adds, by root.

@@ -202,9 +202,13 @@ const NOBODY: Tid = Tid::from_bytes([0xff; 24]);
 
 /// `v` with its strongs to `NOBODY` to `t`.
 fn linked(v: Value, t: Tid) -> Value {
+    let on = |v| linked(v, t);
     match v {
         Value::Strong(x) if x == NOBODY => Value::Strong(t),
-        Value::List(x) => Value::List(x.into_iter().map(|v| linked(v, t)).collect()),
+        Value::List(x) => Value::List(x.into_iter().map(on).collect()),
+        Value::Set(x) => Value::Set(x.into_iter().map(on).collect()),
+        Value::Map(x) => Value::Map(x.into_iter().map(|(k, v)| (on(k), on(v))).collect()),
+        Value::Enum(c, x) => Value::Enum(c, x.map(|x| Box::new(on(*x)))),
         v => v,
     }
 }
@@ -823,22 +827,7 @@ pub fn play(steps: &[Step]) -> Played {
 
 /// `play`, naming the steps refused (`Played::refused`) instead of failing.
 pub fn play_allowing(steps: &[Step]) -> Played {
-    let (Stage { lp, thing }, reader) = stage();
-    // what `check` looks through at `A`'s node
-    node::record(&lp.peers[0]);
-    let people = [A, B, C].into_iter().zip(&lp.peers).map(|(w, p)| (w, p.engine.node_actor())).collect();
-    let seen = lp.peers.iter().flat_map(|p| p.engine.commit_ids()).collect();
-    let mut run = Run {
-        seen,
-        seen_records: lp.peers.iter().flat_map(|p| p.engine.actor_records()).collect(),
-        records: vec![Vec::new(); lp.peers.len()],
-        given: vec![BTreeSet::new(); lp.peers.len()],
-        fell: lp.peers.iter().map(|p| p.engine.fell_feed()).collect(),
-        apart: BTreeSet::new(),
-        forged: BTreeMap::new(),
-        lp,
-        p: Played { made: Vec::new(), things: [(THING.to_string(), thing.0)].into(), actors: [(THING.to_string(), thing.1)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), revoke: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
-    };
+    let mut run = Run::new();
     for (i, x) in steps.iter().enumerate() {
         // a step on a write that was refused is refused with it
         if let What::Purge(v) | What::Undo(v, _) = &x.what
@@ -882,6 +871,26 @@ struct Run {
 }
 
 impl Run {
+    /// The three writers before any step.
+    fn new() -> Run {
+        let (Stage { lp, thing }, reader) = stage();
+        // what `check` looks through at `A`'s node
+        node::record(&lp.peers[0]);
+        let people = [A, B, C].into_iter().zip(&lp.peers).map(|(w, p)| (w, p.engine.node_actor())).collect();
+        let seen = lp.peers.iter().flat_map(|p| p.engine.commit_ids()).collect();
+        Run {
+            seen,
+            seen_records: lp.peers.iter().flat_map(|p| p.engine.actor_records()).collect(),
+            records: vec![Vec::new(); lp.peers.len()],
+            given: vec![BTreeSet::new(); lp.peers.len()],
+            fell: lp.peers.iter().map(|p| p.engine.fell_feed()).collect(),
+            apart: BTreeSet::new(),
+            forged: BTreeMap::new(),
+            lp,
+            p: Played { made: Vec::new(), things: [(THING.to_string(), thing.0)].into(), actors: [(THING.to_string(), thing.1)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), revoke: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
+        }
+    }
+
     /// Does one step; whether it did anything.
     fn act(&mut self, x: &Step) -> Result<bool, Error> {
         let i = x.by as usize;
@@ -946,10 +955,17 @@ impl Run {
                 let mut names = Vec::new();
                 for p in parts {
                     let (t, a) = (p.on.as_ref().map_or(t, |n| self.p.things[n]), ak(p.aspect));
-                    let op = match (&p.to, p.op.clone()) {
-                        (Some(to), PathOp { path, op: Op::Set(v) }) => PathOp { path, op: Op::Set(linked(v, self.p.things[to])) },
-                        (_, op) => op,
-                    };
+                    let mut op = p.op.clone();
+                    if let Some(to) = p.to.as_ref().map(|to| self.p.things[to]) {
+                        op.path.iter_mut().for_each(|s| if let PathSeg::Key(k) = s { *k = linked(k.clone(), to) });
+                        op.op = match op.op {
+                            Op::Set(v) => Op::Set(linked(v, to)),
+                            Op::Replace(v) => Op::Replace(linked(v, to)),
+                            Op::Remove(v) => Op::Remove(linked(v, to)),
+                            Op::Put(v) => Op::Put(linked(v, to)),
+                            op => op,
+                        };
+                    }
                     match TYPED.into_iter().find(|k| k.name() == a) {
                         Some(k) => m.op(t, k, op)?,
                         None => m.op(t, &a, op)?,
@@ -985,7 +1001,8 @@ impl Run {
                 assert!(h.ephemeral.is_none() || e.holds_memory(&commit), "its own node takes it as from a peer");
                 self.forged.extend(forged.map(|p| (commit, (i, p))));
                 for (n, on) in names {
-                    let a = &h.aspects[h.aspect_index(&on.0, on.1.as_str()).unwrap()];
+                    // (a part that changes nothing is not written)
+                    let Some(a) = h.aspect_index(&on.0, on.1.as_str()).map(|ai| &h.aspects[ai]) else { continue };
                     let was = self.p.values.insert(n.clone(), Named { commit, on, expires: a.expires.map(Time), on_replace: a.purge_on_replace, purges: Vec::new() });
                     assert!(was.is_none(), "{n:?} names two writes");
                 }

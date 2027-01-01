@@ -81,7 +81,7 @@ struct Relayed {
 
 /// What a node shows: the reads and errors by aspect, the listed history, the grants, and what
 /// waits.
-type Shown = BTreeMap<String, String>;
+pub type Shown = BTreeMap<String, String>;
 
 /// Gives the history to a node in each `Way`. Each shows what a node keeping every body shows,
 /// now and long after, holds no value that is purged or expired, and satisfies `claim`.
@@ -174,7 +174,7 @@ fn checked(h: &Played, left: &[&str], ways: &[Way], mut claim: impl FnMut(&mut N
 /// `check` of `steps` as they are and with every collection of a few entries in pages: both read alike.
 pub fn check_in_pages(steps: &[Step], mut claim: impl FnMut(&mut Node)) {
     let plain = checked(&play(steps), &[], &WAYS, &mut claim);
-    let params = osis_crdt::PageParams { target: 2_000, cut: osis_base::ChunkParams { min: 32, max: 512, mask_bits: 6 }, fanout: 3, ..osis_crdt::PageParams::FORMAT };
+    let params = osis_crdt::PageParams { target: 2_000, cut: osis_base::ChunkParams { min: 32, max: 512, mask_bits: 6 }, fanout: 3, kept: Some(100), ..osis_crdt::PageParams::FORMAT };
     // made before: an actor's record is larger than such a page
     drop(stage());
     let _small = osis_crdt::PageParams::set_test(Some(params));
@@ -678,6 +678,8 @@ impl<'a> Node<'a> {
         e.check_closure();
         for (n, t) in &self.of.things {
             out.insert(format!("{n} held"), (e.closure_holds(t) && !e.destroyed(t)).to_string());
+            let refs: BTreeSet<String> = e.references_to(t).unwrap().iter().filter(|r| !r.ak.ephemeral() && self.of.things.values().any(|t| *t == r.source)).map(|r| format!("{} {} {:?} x{}", self.of.name(&r.source), r.ak.as_str(), r.kind, r.count)).collect();
+            out.insert(format!("{n} referenced"), refs.into_iter().collect::<Vec<_>>().join(", "));
             let grants = e.grants(t);
             if !grants.is_empty() {
                 out.insert(format!("{n} grants"), grants.iter().map(|(h, g)| format!("{}: {g:?}", self.of.actor(h))).collect::<Vec<_>>().join(", "));

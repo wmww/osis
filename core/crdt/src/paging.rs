@@ -3,7 +3,7 @@
 //! by dot, and rewrites only the pages a join touched. Element records are independent per dot
 //! and struct fields per field (spec/crdt.md §4.1), so the join of the pages is the state.
 
-use crate::fragment::{Bag, Eid, Fragment, Map, Meta, Set, Struct};
+use crate::fragment::{Bag, Eid, Entry, Fragment, Map, Meta, Set, Struct};
 use crate::seq::Seq;
 use crate::state::SlotRef;
 use crate::stamp::{Dot, Stamp};
@@ -86,35 +86,45 @@ impl Fragment {
         })
     }
 
-    /// What of this fragment is read with the paged collection at `path`: at the records of each key on the path, whichever
-    /// record holds the collection (a key reads as the join of its records, §5.6).
-    pub fn read_with(&self, path: &[Step]) -> ReadWith {
-        let mut out = ReadWith::default();
-        self.reads_with(path, false, &mut out);
-        out
-    }
-
-    fn reads_with(&self, path: &[Step], other: bool, out: &mut ReadWith) {
-        match (path.split_first(), self) {
-            (None, _) if other => out.values.extend(self.elem_dots(None, None).iter().flat_map(|d| self.dot_values(d)).cloned()),
-            (Some((Step::Entry(at), rest)), Fragment::Map(m)) => {
-                for (id, e) in m.entries.iter().filter(|(id, _)| id.dot == at.dot || id.key().is_some() && id.key() == at.key()) {
-                    out.named |= at.key().is_some_and(Value::holds_reference_or_link);
-                    if let Some(f) = &e.frag {
-                        f.reads_with(rest, other || id != at, out);
+    /// What a read of this state needs of the paged collection at `path`, beyond the elements `d` writes there, to tell how a
+    /// join of `d` moves it, or taking `d` out where `removing`. `paged`: every paged collection of the state. `over`: a reset of
+    /// `d` reaches the collection.
+    pub fn read_needs(&self, d: &Fragment, path: &[Step], paged: &Paths, over: bool, removing: bool) -> ReadNeeds {
+        let (mut st, mut d, mut paged) = (Some(self), Some(d), Some(paged));
+        let mut out = ReadNeeds::Nothing;
+        for s in path {
+            if let Step::Entry(at) = s {
+                let (held, new) = (read_as_one(st, at), read_as_one(d, at));
+                if over || !new.is_empty() {
+                    let creates = |of: &[(&Eid, &Entry)]| of.iter().any(|(id, e)| *id == at && e.created.is_some());
+                    let named = at.key().is_some_and(Value::holds_reference_or_link);
+                    if joined_with_another(at, &held, paged) || joined_with_another(at, &new, None) || creates(&new) && (removing || !creates(&held)) || named && (removing || over) {
+                        return ReadNeeds::Whole;
+                    }
+                    if named {
+                        out = ReadNeeds::Any;
                     }
                 }
             }
-            (Some((s, rest)), f) => f.step(s).into_iter().for_each(|f| f.reads_with(rest, other, out)),
-            _ => {}
+            (st, d, paged) = (st.and_then(|f| f.step(s)), d.and_then(|f| f.step(s)), paged.and_then(|p| p.next.get(s)));
         }
+        out
     }
 
-    /// Whether a read shows what lies at `path`: no enum on it is of another case, as far as this fragment says (§5.2).
+    /// Whether the collections at `paged` of this skeleton each read as their elements and the skeleton say: none lies in a
+    /// record whose key another holds too.
+    pub(crate) fn reads_apart(&self, paged: &Paths) -> bool {
+        paged.next.iter().all(|(s, rest)| {
+            let alone = if let Step::Entry(at) = s { !joined_with_another(at, &read_as_one(Some(self), at), Some(paged)) } else { true };
+            alone && self.step(s).unwrap_or(&Fragment::default()).reads_apart(rest)
+        })
+    }
+
+    /// Whether a read of this state shows what lies at `path`, were it there: each enum on the way is of its case (§5.2).
     pub fn shows(&self, path: &[Step]) -> bool {
         let Some((s, rest)) = path.split_first() else { return true };
         let shown = match (s, self) {
-            (Step::Case(c), Fragment::Enum(x)) => x.case.as_ref().is_none_or(|w| w.case == *c),
+            (Step::Case(c), Fragment::Enum(x)) => x.case.as_ref().is_some_and(|w| w.case == *c),
             _ => true,
         };
         shown && self.step(s).is_none_or(|f| f.shows(rest))
@@ -314,13 +324,27 @@ impl Paths {
     }
 }
 
-/// What is read with a paged collection (`Fragment::read_with`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ReadWith {
-    /// A key on its path that names a reference is here: it reads while anything below it does.
-    pub named: bool,
-    /// The keys or values with references held where the collection is, in other records of the keys on its path.
-    pub values: std::collections::BTreeSet<Value>,
+/// The records of map `f` read with record `at`: those of its dot and of its key (§5.6).
+fn read_as_one<'a>(f: Option<&'a Fragment>, at: &Eid) -> Vec<(&'a Eid, &'a Entry)> {
+    let Some(Fragment::Map(m)) = f else { return Vec::new() };
+    let of_key = at.key().and_then(|k| m.keys.get(k)).into_iter().flatten().filter(|id| id.dot != at.dot);
+    m.of_dot(&at.dot).chain(of_key.filter_map(|id| m.entries.get_key_value(id))).collect()
+}
+
+/// Whether record `at` reads joined with another: of `records` (`read_as_one`), or one that only the paged collections `paged` at its
+/// map tell of. What a key holds reads through all its records at once (§5.6), so their elements are not told apart.
+fn joined_with_another(at: &Eid, records: &[(&Eid, &Entry)], paged: Option<&Paths>) -> bool {
+    let same = |id: &Eid| id != at && (id.dot == at.dot || id.key().is_some() && id.key() == at.key());
+    records.iter().any(|(id, e)| *id != at && (e.frag.is_some() || e.created.is_some())) || paged.is_some_and(|p| p.next.keys().any(|s| matches!(s, Step::Entry(id) if same(id))))
+}
+
+/// How much of a paged collection must be loaded beyond what a delta writes (`Fragment::read_needs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadNeeds {
+    Nothing,
+    /// An element that reads, if any does.
+    Any,
+    Whole,
 }
 
 /// What joining a delta can change in a paged state (`Fragment::touched_paths`).
@@ -520,10 +544,11 @@ fn touched_walk(d: &Fragment, t: &Paths, path: &mut Vec<Step>, out: &mut PagedTo
         // elements holding paged collections below
         for (s, sub) in &t.next {
             let Step::Entry(e) = s else { return None };
+            // a removal names the dot alone, no key
+            if matches!(d, Fragment::Map(m) if m.of_dot(&e.dot).any(|(_, x)| x.reset.is_some())) {
+                return None;
+            }
             if let Some(f) = d.step(s) {
-                if matches!(d, Fragment::Map(m) if m.of_dot(&e.dot).any(|(_, x)| x.reset.is_some())) {
-                    return None;
-                }
                 path.push(s.clone());
                 touched_walk(f, sub, path, out)?;
                 path.pop();
@@ -543,8 +568,8 @@ fn touched_walk(d: &Fragment, t: &Paths, path: &mut Vec<Step>, out: &mut PagedTo
         out.skeleton = true;
         return Some(());
     }
-    // a position above paged collections: no reset or case change may reach them
-    if d.has_reset() {
+    // a position above paged collections: no reset, case change or other encoding may reach them
+    if d.has_reset() || !d.is_empty() && !t.next.keys().all(|s| d.steps(s)) {
         return None;
     }
     let kids: Vec<(Step, &Fragment)> = match d {

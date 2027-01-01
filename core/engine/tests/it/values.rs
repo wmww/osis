@@ -483,6 +483,21 @@ fn a_map_replaced_under_its_key_is_gone() {
     }
 }
 
+// spec/sync-store.md §1: the pieces of a large value in a map in pages, inside another in pages, are linked while it reads.
+#[test]
+fn a_large_value_deep_in_pages_keeps_its_pieces() {
+    let (mut p, t) = one();
+    let pages = |x: (Value, Value)| Value::Map((0..400).map(|i| (Value::Int(i), Value::Int(i))).chain([x]).collect());
+    let deep = pages((s("doc"), pages((s("file"), Value::Bytes(vec![7; 200_000])))));
+    write(&mut p, t, "x:deep.0", vec![], Op::Set(deep)).unwrap();
+    p.engine.forget_cached(&t, &ak("x:deep.0"));
+    let v = p.engine.get(&t, &ak("x:deep.0")).unwrap().unwrap();
+    let mut links = Vec::new();
+    v.each_reference_or_link(&mut |x| if let Value::Link(l) = x { links.push(l.blob) });
+    p.engine.forget_cached(&t, &ak("x:deep.0"));
+    assert!(links.len() == 1 && p.engine.live_trees(&t).unwrap().blobs.contains(&links[0]));
+}
+
 // spec/crdt.md §5.6: a key's record reads once its creation comes, though what was written into it came first, and pages.
 #[test]
 fn a_record_created_after_its_content_reads() {

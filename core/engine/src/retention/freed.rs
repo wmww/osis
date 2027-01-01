@@ -144,8 +144,9 @@ pub(crate) fn part_links(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Vec
     {
         out = crate::engine::large::delta_roots(&p.delta);
     }
-    out.sort_unstable_by_key(|l| l.blob);
-    out.dedup_by_key(|l| l.blob);
+    // (two links to one blob may not open alike: `large::opens`)
+    out.sort_unstable_by_key(crate::engine::large::opens);
+    out.dedup_by_key(|l| crate::engine::large::opens(l));
     Ok(out)
 }
 

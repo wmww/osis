@@ -292,7 +292,7 @@ pub(crate) fn attach_ops(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
         let Some(pl) = held(txn, tid, ak, set)? else { return Ok(false) };
         // the skeleton holds no sequence without a reset or `W`: its first page restores it
         if f.at_steps(p).is_none() {
-            ensure_first(txn, t, set, &mut idx.bound, f)?;
+            ensure_present(txn, t, set, &mut idx.bound, f)?;
         }
         attach(f, set, Some(pl));
     }
@@ -430,7 +430,7 @@ pub(super) fn step_index(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table
         return Ok(false);
     }
     if f.at_steps(p).is_none() {
-        ensure_first(txn, t, set, bound, f)?;
+        ensure_present(txn, t, set, bound, f)?;
     }
     let Some(pl) = set.stored().cloned() else { return Ok(false) };
     attach(f, set, Some(pl));
