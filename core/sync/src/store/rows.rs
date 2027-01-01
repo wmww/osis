@@ -289,7 +289,7 @@ impl EntryRow {
 }
 
 /// A blob's row (`BLOB`): the first unit whose entry names it (the others in `X/`), and its
-/// length where the engine makes it. Either part present or not: value the unit (16 bytes),
+/// length where the engine makes it. Either part present or not: value the unit (`UNIT_LEN` bytes),
 /// then the length (8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BlobRow {
