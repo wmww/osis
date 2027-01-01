@@ -137,6 +137,17 @@ impl std::fmt::Debug for Seeds {
     }
 }
 codec_struct! {
+    /// `link.0`: what the sharer of a link keeps of it (spec/links.md §1).
+    #[derive(Clone, PartialEq, Eq)]
+    pub struct KeptLink { 0 seed: [u8; 32], 1 target: Weak, 2 single_use: bool, 3 until: Option<Time> }
+}
+/// Without the seed it holds.
+impl std::fmt::Debug for KeptLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeptLink").field("target", &self.target).field("single_use", &self.single_use).field("until", &self.until).finish()
+    }
+}
+codec_struct! {
     /// What a succession's `told` hides (spec/wire.md §7): the new seeds, its causes as opened
     /// commits, the IDs of the causes that do not fit, and the actors whose roles the causes took.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -290,6 +301,7 @@ pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
 pub const ACTOR: Aspect<Hidden> = Aspect::new("actor.0", &CORE);
 /// `seeds.0`: the seeds of the thing's actors, each value a hidden `Seeds`.
 pub const SEEDS: Aspect<Hidden> = Aspect::new("seeds.0", &CORE);
+pub const LINK: Aspect<KeptLink> = Aspect::new("link.0", &CORE);
 codec_struct! {
     /// A node's dial entry (`dial.0`): its 32-byte dialable key and its URLs.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]

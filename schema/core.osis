@@ -93,6 +93,17 @@ aspect actor.0: map<blob, blob>;
 /// Per actor, the 32 bytes that open the `of` of its record.
 type actor_names = map<actor, blob>;
 
+/// What the sharer of a link keeps of it, on a thing of its own (spec/links.md §1).
+aspect link.0: struct {
+    /// 32 bytes, which the link's keys come of.
+    seed 0: blob,
+    target 1: weak,
+    /// Its first join ends it.
+    single_use 2: bool,
+    /// From when on nobody joins by it.
+    until 3: option<timestamp>,
+};
+
 /// What the thing keeps of its actors' seeds, by the data key it is hidden under: each a `seeds`.
 aspect seeds.0: map<blob, blob>;
 

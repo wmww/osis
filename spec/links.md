@@ -11,7 +11,7 @@
 
 ## 1. Link
 - **L** is the actor whose record and one key come of the link's 32-byte seed (spec/wire.md §10), with a grant on the target at the link's role r, read or above, and the may-grant flag. To others on the target it is an actor with nothing behind it, as its record shows (spec/actors.md §1).
-- **The seed thing** keeps the seed for the sharer: a thing whose aspect `link:seed.0` is a map {0: the seed, 1: the target's tid, a weak, 2: single use, 3: the end date, absent where it has none}. It is held by a strong of the thing the link is **kept on**, one of the sharing node's choosing (such as a home, notes/accounts.md), and minted with the actor the node writes that as.
+- **The seed thing** keeps the seed for the sharer: a thing whose aspect `link.0` holds the seed, the target, single use and the end date, where it has one. It is held by a strong of the thing the link is **kept on**, one of the sharing node's choosing (such as a home, notes/accounts.md), and minted with the actor the node writes that as.
 - The sharer makes these in one storage transaction.
 - **Link text** (spec/wire.md §10) encodes the seed, the target's tid, the end date, single use, and the link's peers.
 - **End date**: from then on no redeemer joins by the link (§2), and a node that holds the seed ends it (§4). It is the sharer's word, no part of any grant, and never changes: a link to last longer is a new one.

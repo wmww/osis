@@ -101,6 +101,20 @@ fn visibility_through_someone_elses_tag() {
     assert_eq!(visibility(&b, na).unwrap().people.len(), 1, "Alice, its mint admin");
 }
 
+/// What a sharer's node keeps of a link is no thing of theirs: it is listed nowhere and raw shows nothing of it.
+#[test]
+fn what_keeps_a_link_is_no_thing_of_the_users() {
+    let (a, _) = two_people();
+    let (t, home) = (osis_kit::facets::create(&a, "note").unwrap(), a.home().unwrap());
+    let (things, held) = (a.things().unwrap(), a.strongs(home).unwrap());
+    assert!(things.contains(&t));
+    a.db.make_link(t, Role::Read, home, Default::default()).unwrap();
+    let kept: Vec<_> = a.strongs(home).unwrap().iter().copied().filter(|x| !held.contains(x)).collect();
+    assert_eq!(kept.len(), 1, "the home holds what keeps it");
+    assert_eq!(a.things().unwrap(), things);
+    assert!(a.aspects(kept[0]).unwrap().is_empty());
+}
+
 /// Who can see it is who may read it: whoever has an open link, everyone once it is public, and not a node
 /// keeping it in a blind store.
 #[test]

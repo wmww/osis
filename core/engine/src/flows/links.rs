@@ -11,12 +11,10 @@ use osis_base::{ActorId, Role, Tid, Time, Value};
 use osis_blob::ShareLink;
 use osis_crdt::{Op, PathOp};
 use osis_crypto::Secret32;
+use osis_schema::Codec;
 use osis_schema::core_types::{self as ct, Grant};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-
-/// The untyped aspect, on a thing minted with the sharer, that keeps a link's seed.
-pub const LINK_SEED: &str = "link:seed.0";
 
 /// A link whose seed this node holds (`Engine::held_links`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,7 +24,7 @@ pub struct HeldLink {
     pub target: Tid,
     pub until: Option<Time>,
     pub single_use: bool,
-    /// The thing keeping the seed (`LINK_SEED`), held where the sharer's things are while the link works.
+    /// The thing keeping the seed (its `link.0`), held where the sharer's things are while the link works.
     pub keep: Tid,
     /// This node wrote the seed: it made the link, so its redeemer dials this node (the link's
     /// peers, spec/wire.md §10).
@@ -200,25 +198,21 @@ impl Engine {
         Ok(Some((t, named)))
     }
 
-    /// The links whose seed this node holds (a `link:seed.0`, spec/links.md §1 Link; `flows::Kept::links`).
+    /// The links whose seed this node holds (a `link.0`, spec/links.md §1 Link; `flows::Kept::links`).
     pub fn held_links(&mut self) -> Result<Arc<Vec<HeldLink>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.flows.links, &(), Self::held_links_read)
     }
 
     fn held_links_read(&mut self) -> Result<Arc<Vec<HeldLink>>> {
-        let ak = super::ak(LINK_SEED)?;
+        let ak = ct::LINK.name();
         let keep: Vec<Tid> = self.core.ix.aspect_things.get(&ak).into_iter().flatten().copied().collect();
         let mut out = Vec::new();
         for t in keep {
-            if let Some(Value::Map(m)) = self.get(&t, &ak)?
-                && let Some(Value::Bytes(b)) = m.get(&Value::Int(0))
-                && let Ok(seed) = <[u8; 32]>::try_from(b.as_slice())
-                && let (Some(Value::Weak(target)), Some(Value::Bool(single_use))) = (m.get(&Value::Int(1)), m.get(&Value::Int(2)))
-                && let Ok(until) = m.get(&Value::Int(3)).map(|v| if let Value::Int(t) = v { u64::try_from(*t).map(Time).map_err(drop) } else { Err(()) }).transpose()
-            {
+            // (one that does not read as its type is none)
+            if let Some(ct::KeptLink { seed, target, single_use, until }) = self.get(&t, &ak)?.and_then(|v| ct::KeptLink::from_value(&v).ok()) {
                 let ids: Vec<osis_base::CommitId> = self.core.on_thing(&t).collect();
-                let here = ids.iter().any(|c| self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local && m.view.aspect(&t, LINK_SEED).is_some()));
-                out.push(HeldLink { l: ShareLink::actor(&Secret32::from_bytes(seed)).1.id(), target: *target, until, single_use: *single_use, keep: t, here });
+                let here = ids.iter().any(|c| self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local && m.view.aspect(&t, ct::LINK.as_str()).is_some()));
+                out.push(HeldLink { l: ShareLink::actor(&Secret32::from_bytes(seed)).1.id(), target: target.0, until, single_use, keep: t, here });
             }
         }
         out.sort();
@@ -315,11 +309,10 @@ fn create_link_in(tx: &mut Tx<'_>, kept_on: Tid, spec: &LinkSpec, seed: &Secret3
     // the seed on a thing minted with the sharer: every node behind it holds the seed
     let mut m = Mutation::new();
     let keep = m.create(crate::identity::thing_record(sharer, None, &mut *tx.rng));
-    let mut kept: osis_base::ValueMap = [(Value::Int(0), Value::Bytes(seed.expose().to_vec())), (Value::Int(1), Value::Weak(spec.target)), (Value::Int(2), Value::Bool(spec.single_use))].into_iter().collect();
-    if let Some(t) = spec.until {
-        kept.insert(Value::Int(3), Value::Int(i64::try_from(t.0).map_err(|_| Error::Misuse("a link's end date is out of range"))?));
+    if spec.until.is_some_and(|t| i64::try_from(t.0).is_err()) {
+        return Err(Error::Misuse("a link's end date is out of range"));
     }
-    m.op(keep, &super::ak(LINK_SEED)?, PathOp { path: Vec::new(), op: Op::Set(Value::Map(kept)) })?;
+    m.set(keep, &ct::LINK, &ct::KeptLink { seed: *seed.expose(), target: osis_base::Weak(spec.target), single_use: spec.single_use, until: spec.until })?;
     m.op(kept_on, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(keep)) })?;
     m.author(sharer);
     done.add(Engine::commit_tx(tx, m)?);

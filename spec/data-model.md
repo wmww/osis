@@ -134,6 +134,7 @@ A value too large to sit in a delta is a tree of blobs, and a link stands in its
 | `vouches.0` | the time a vouch is written, which is all it says: its header says the rest (spec/actors.md §5) |
 | `keys.0`, `secrets.0` | spec/keys.md §1, §3, §7, layouts spec/wire.md §7; only added to, and read per delta, never as state |
 | `actor.0`, `seeds.0` | the actors of the thing and the seeds of their keys, hidden from who does not read it (spec/actors.md §7), layouts and the role each needs spec/wire.md §7; only added to, and read per delta, never as state |
+| `link.0` | on a thing of its own: what the sharer keeps of a link (spec/links.md §1) |
 | `dial.0` | dial entries by node name, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
 | `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |
 | `clients^.0` | on the node root: the clients it serves, by the actor each is (spec/sync-transport.md §6) |
