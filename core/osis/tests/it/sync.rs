@@ -347,7 +347,7 @@ fn an_ended_links_joiner_stays_until_revoked() {
     assert!(!joined(&a), "revoked");
 }
 
-// spec/links.md §3 (Revoking a joiner): whoever joined by a link that works still is put out with it, whatever role an admin
+// spec/links.md §3 (Lowering a joiner): whoever joined by a link that works still is put out with it, whatever role an admin
 // gave it since: else it comes back by the text it kept.
 #[test]
 fn a_joiner_given_another_role_since_is_revoked_with_its_link() {
