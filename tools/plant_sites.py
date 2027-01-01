@@ -11,56 +11,12 @@ Usage: python3 tools/plant_sites.py FILE... > SITES.json
 
 Prints a JSON list of [FILE:N, OLD, NEW, kind]; edit it to drop sites before a run. Text-based,
 not a parser: a site that does not build is built alone by mutate.py and reads "does not build"."""
-import json, re, sys
+import json, os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rustsrc import sanitize
 
 KW_STOP = {"if", "while", "return", "match", "in", "let", "else", "for", "break", "mut"}
-
-
-def mask(text):
-    """Same-length text with string/char literal contents and comments replaced by spaces."""
-    out = list(text)
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        if text.startswith("//", i):
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            for k in range(i, j):
-                out[k] = " "
-            i = j
-        elif text.startswith("/*", i):
-            j = text.find("*/", i)
-            j = n if j < 0 else j + 2
-            for k in range(i, j):
-                if out[k] != "\n":
-                    out[k] = " "
-            i = j
-        elif c == '"' or (c == "r" and re.match(r'r#*"', text[i:]) and (i == 0 or not (text[i-1].isalnum() or text[i-1] == "_"))):
-            if c == "r":
-                m = re.match(r'r(#*)"', text[i:])
-                end = '"' + m.group(1)
-                j = text.find(end, i + len(m.group(0)))
-                j = n if j < 0 else j + len(end)
-            else:
-                j = i + 1
-                while j < n and text[j] != '"':
-                    j += 2 if text[j] == "\\" else 1
-                j += 1
-            for k in range(i + 1, j - 1):
-                if out[k] != "\n":
-                    out[k] = "X"
-            i = j
-        elif c == "'":
-            m = re.match(r"'(\\.[^']*|[^'\\])'", text[i:])
-            if m:
-                for k in range(i + 1, i + len(m.group(0)) - 1):
-                    out[k] = "X"
-                i += len(m.group(0))
-            else:
-                i += 1
-        else:
-            i += 1
-    return "".join(out)
 
 
 def skipped_lines(m):
@@ -192,7 +148,7 @@ def cont_ok(lines, ln):
 
 def sites(path):
     text = open(path).read()
-    m = mask(text)
+    m = sanitize(text)
     lines_t, lines_m = text.split("\n"), m.split("\n")
     skip = skipped_lines(m)
     out = []

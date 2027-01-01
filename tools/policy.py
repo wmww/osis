@@ -5,11 +5,11 @@ names its rule; each check says beside its code what it holds.
   python3 tools/policy.py   (exit 1 on any violation)
 
 Every workspace member is read, the GUI's included; vendored crates under libs/kit/patches/ are not."""
-import functools, glob, multiprocessing, os, re, stat, subprocess, sys
+import functools, glob, os, re, stat, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import code_refs, doc_refs, promises
-from rustsrc import ROOT, has, members as workspace_members, read, rs_files, toml as load
+from rustsrc import ROOT, members as workspace_members, read, toml as load
 
 errs = []
 ws = load(os.path.join(ROOT, "Cargo.toml"))
@@ -120,7 +120,7 @@ def env_vars():
     for path, rel in walk(CODE_TOPS + ("tools",), (".rs", ".sh", ".py", ".toml")):
         text = read(path)
         # a name ending in `_` is a prefix (a filter over the environment)
-        # the `\b` as a lookbehind after the literal, for speed (`has`)
+        # the `\b` as a lookbehind after the literal: sre scans fast for a pattern starting with one
         for m in re.finditer(r"OSIS_(?<!\wOSIS_)[A-Z0-9_]+", text):
             if not m[0].endswith("_") and m[0] not in used:
                 used[m[0]] = f"{rel}:{text.count(chr(10), 0, m.start()) + 1}"
@@ -166,8 +166,7 @@ def product_lines(pat, skip):
     for m in members:
         for path in glob.glob(os.path.join(m, "src/**/*.rs"), recursive=True):
             rel = os.path.relpath(path, ROOT)
-            # `pat` matches within a line, so a file it misses has no line it matches
-            if not skip(rel) and not rel.startswith("core/test/") and has(pat, code_of(path)):
+            if not skip(rel) and not rel.startswith("core/test/"):
                 for n, line in enumerate(code_of(path).split("\n"), 1):
                     if pat.search(line):
                         yield rel, n
@@ -261,23 +260,10 @@ def ignore_issues():
                     yield f"{rel}:{n}: #[ignore] names issues/{f}.md, which does not name the test {fn[1]}"
 
 
-# tools/old-words.toml: words no text or code may use again. ASCII patterns (`re.A`), so `prefilter` can
-# lower the text.
+# tools/old-words.toml: words no text or code may use again.
 # Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.
 HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")
 OLD_WORDS = "tools/old-words.toml"
-
-
-def prefilter(pat):
-    r"""A pattern matching a text's `lower()` wherever ASCII `pat` matches the text, scanned fast
-    (no `(?i)` or `\b` hides its leading literal from sre): lowering keeps an ASCII match's letters
-    in place, and dropping an assertion only widens. None (scan with `pat`) where the rewrite could
-    narrow: a lookaround but `(?=`, an escape but `\b \s \w \. \( \)`, a class range or escape, a bare `.`."""
-    s = pat.pattern.removeprefix("(?i)")
-    bare = re.sub(r"\[[^]]*\]", "", s)
-    if re.search(r"\(\?[^:=]|\\[^bsw.()]|\[[^]]*(\w-\w|\\)", s) or re.search(r"(?<!\\)\.", bare):
-        return None
-    return re.compile(s.replace(r"\b", "").lower(), re.A | re.M)
 
 
 # The thing a commit is signed as is its author (notes/terms.md, What the project adds).
@@ -287,6 +273,8 @@ STRING = re.compile(r'"(\\.|[^"\\])*"')
 
 def signer_idents():
     for path, rel in walk(CODE_TOPS + ("tools",), ".rs"):
+        if "signer" not in read(path).lower():
+            continue
         text = STRING.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), code_of(path).replace("'\"'", "' '"))
         for m in SIGNER_IDENT.finditer(text):
             tok, at = m.group(), m.start()
@@ -298,25 +286,22 @@ AS_NAMED = re.compile(r"`[^`\n]*`|[\w./-]+\.(?:md|rs|py|tla|toml)\b")
 
 
 def old_words():
-    words = []  # (old, now, pattern, prefilter, paths let through, paths it is refused in: none, everywhere)
+    words = []  # (old, now, pattern, paths let through, paths it is refused in: none, everywhere)
     for old, e in load(os.path.join(ROOT, OLD_WORDS)).items():
         if "find" in e:
-            pat = re.compile(e["find"], re.A)
-            words.append((old, e["now"], pat, prefilter(pat), tuple(e.get("ok", ())), tuple(e.get("in", ()))))
-    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
+            words.append((old, e["now"], re.compile(e["find"], re.A), tuple(e.get("ok", ())), tuple(e.get("in", ()))))
     skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "tools/policy.py", OLD_WORDS) + HUMAN_OWNED
-    for rel in tracked:
-        if not rel or rel.startswith(skip) or not os.path.exists(os.path.join(ROOT, rel)):
-            continue
-        text = read(os.path.join(ROOT, rel))
-        low = text.lower()
-        # a file's lines are scanned only with the words its whole text may hold (one fast search each)
-        pats = [(old, now, p, where) for old, now, p, pre, ok, where in words
-                if (not where or rel.startswith(where)) and not rel.startswith(ok) and (pre is None or pre.search(low))]
-        for n, line in enumerate(text.split("\n") if pats else [], 1):
-            for old, now, pat, where in pats:
-                if pat.search(line) and (not where or pat.search(AS_NAMED.sub("``", line))):
-                    yield f"{rel}:{n}: uses \"{old}\", an old word. Now: {now} ({OLD_WORDS})"
+    # git finds the lines holding any of them, 20 times as fast as `re`; which, and whether it counts, is told here.
+    # LC_ALL=C: bytes, so `\b` and `\w` are ASCII there as here
+    r = subprocess.run(["git", "grep", "-nzIP", *(a for w in words for a in ("-e", w[2].pattern)), "--", ".", *(":!" + s for s in skip)],
+                       cwd=ROOT, capture_output=True, env=dict(os.environ, LC_ALL="C"))
+    if r.returncode not in (0, 1):
+        yield f"{OLD_WORDS}: git grep failed: {r.stderr.decode(errors='replace').strip()}"
+    for hit in r.stdout.decode(errors="replace").split("\n")[:-1]:
+        rel, n, line = hit.split("\0", 2)
+        for old, now, pat, ok, where in words:
+            if (not where or rel.startswith(where)) and not rel.startswith(ok) and pat.search(AS_NAMED.sub("``", line) if where else line):
+                yield f"{rel}:{n}: uses \"{old}\", an old word. Now: {now} ({OLD_WORDS})"
 
 
 # The issue tags (CLAUDE.md, Bookkeeping): a new tag is added here, deliberately.
@@ -360,17 +345,9 @@ def bookkeeping():
             yield f"{rel}: a note named as a brief, plan or state record: a brief lives in the scratchpad, open work in issues"
 
 
-# the slowest first, so the pool balances
 CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, ignore_issues, sync_hashed, pinned_seeds, real_lan_tests, env_vars, signer_idents, old_words, bookkeeping, promises.check]
-
-def run(check):
-    return list(check())
-
-
-# the checks are independent: forked workers share what is read so far, each check's output kept in order
-with multiprocessing.get_context("fork").Pool(min(4, os.cpu_count() or 1)) as pool:
-    for out in pool.map(run, CHECKS, chunksize=1):
-        errs.extend(out)
+for check in CHECKS:
+    errs.extend(check())
 
 
 def verdict(failed, what):

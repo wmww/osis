@@ -1,19 +1,12 @@
 #!/usr/bin/env python3
 """Tests tools/policy.py (doc_refs.py and code_refs.py with it) by planting violations, at least one
-per check, in a copy of the working tree and asserting each is reported, and a near miss is not;
-and that `rustsrc.has`'s prefilter never rejects a text its pattern matches. A check that silently
-stops finding violations would otherwise pass every gate.
-Usage: tools/policy_test.py [--tools REV]   (REV: run REV's checker scripts on the same plants, to
-show a plant is valid against a known-good version; exit 1 on a mismatch)"""
+per check, in a copy of the working tree and asserting each is reported, and a near miss is not.
+A check that silently stops finding violations would otherwise pass every gate. Exit 1 on a mismatch."""
 import os, re, shutil, subprocess, sys, tempfile
 
 sys.dont_write_bytecode = True
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TOOLS)
-sys.path.insert(0, TOOLS)
-from rustsrc import has
-
-CHECKERS = ("policy.py", "doc_refs.py", "code_refs.py", "rustsrc.py", "promises.py")
 fails = 0
 
 
@@ -22,24 +15,6 @@ def fail(msg):
     print(f"FAIL {msg}")
     fails = 1
 
-
-# has(): the prefilter (the pattern minus its `\b`s) must match wherever the pattern does
-HAS_CASES = [  # (pattern, text that matches it)
-    (r"\bfoo\b|\bbar\(", "x bar("),
-    (r"(?<!\bself)\.engine\.tick\(", "myself.engine.tick("),  # a `\b` in a negative lookbehind
-    (r"(?!\bx)y", "y"),
-    (r"^\bfoo", "foo"),
-    (r"a[\b]c", "a\bc"),  # a backspace in a class
-    (r"\\b\b q", "\\b q"),  # a literal backslash before b
-    (r"\.(set_trust|forks)\s*\(|\bTrust\s*\{", "x.forks ("),
-]
-for pat, text in HAS_CASES:
-    if not re.search(pat, text):
-        fail(f"has case {pat!r}: the case itself does not match")
-    elif not has(re.compile(pat), text):
-        fail(f"has({pat!r}, {text!r}): the prefilter rejected a match")
-if has(re.compile(r"\bTrust\s*\{"), "NoTrust {"):
-    fail("has: matched where the pattern does not")
 
 ISSUE = "issues/sync-unbuilt.md"
 V = "OSIS" + "_"  # split, so this file names no variable env_vars would count
@@ -82,7 +57,7 @@ PLANTS = [
     ("core/base/src/planted_doc.rs", None, "/// `planted_doc_gone` and `PlantedDoc::gone`.\npub struct PlantedDoc {\n    pub here: u8, // planted_doc_gone\n}\n"),
     ("notes/planted-fresh.md", None, "# Fresh\n> Summary: planted.\n"),
     ("notes/build.md", None, "\nSee notes/planted-fresh.md, `core/base/src/planted_fresh.rs` and `planted_fresh_fn`.\n"),
-    # old_words through its prefilter: mixed case, a case-sensitive word, a lookahead's `$` at a line's end
+    # old_words, whose lines git finds first: mixed case, a case-sensitive word, a lookahead's `$` at a line's end
     # (split, so this file names none)
     ("notes/testing.md", None, "\nThey came the Way " "In\nand left.\n"),
     ("core/base/src/format.rs", None, "\nstruct Wall" "Ms;\n"),
@@ -166,11 +141,6 @@ ABSENT = [  # near misses: what the plants show must not be reported
 
 
 def main():
-    args = sys.argv[1:]
-    rev = args[1] if args[:1] == ["--tools"] and len(args) == 2 else None
-    if args and not rev:
-        print(__doc__)
-        return 2
     files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, check=True,
                            capture_output=True).stdout.decode().split("\0")
     with tempfile.TemporaryDirectory(prefix="policy-test-") as d:
@@ -178,10 +148,6 @@ def main():
             if f and os.path.isfile(os.path.join(ROOT, f)) and not os.path.islink(os.path.join(ROOT, f)):
                 os.makedirs(os.path.dirname(os.path.join(d, f)), exist_ok=True)
                 shutil.copyfile(os.path.join(ROOT, f), os.path.join(d, f))
-        if rev:
-            for c in CHECKERS:
-                text = subprocess.run(["git", "show", f"{rev}:tools/{c}"], cwd=ROOT, check=True, capture_output=True).stdout
-                open(os.path.join(d, "tools", c), "wb").write(text)
 
         def policy():
             r = subprocess.run([sys.executable, "-B", "tools/policy.py"], cwd=d, capture_output=True, text=True)
@@ -190,10 +156,6 @@ def main():
         git = lambda *a: subprocess.run(["git", *a], cwd=d, check=True, capture_output=True)
         git("init", "-q")
         git("add", "-A")  # doc_refs reads `git ls-files`
-        # the gate runs policy.py on the tree itself just before
-        code, out = policy() if rev else (0, "")
-        if code != 0:
-            fail(f"the unplanted copy fails policy.py:\n{out}")
         for path, old, new in PLANTS:
             p = os.path.join(d, path)
             # an appended plant needs no file: a deleted fixture file is planted afresh
