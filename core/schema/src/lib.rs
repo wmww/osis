@@ -35,5 +35,5 @@ pub use path::{CaseId, FieldId, Path, PathError, PathErrorKind, Step};
 pub use schema::{AspectDef, AspectDefaults, FOREVER, History, Invalid, PurgeBy, Schema, TypeDef};
 pub use statics::{CORE, CORE_SRC, StaticSchema, core_schema};
 pub use typed::{misplaced_link, type_at, typed_read, validate_write, value_at};
-pub use view::{Large, SchemaView, large_positions, link_positions};
+pub use view::{Atoms, Large, SchemaView, project_atom, large_positions, link_positions};
 pub use types::{Case, EnumType, Field, StructType, Type};

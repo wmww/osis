@@ -8,6 +8,7 @@ mod ephemeral;
 mod undo;
 mod listing;
 mod edits;
+mod evolution;
 mod sharing;
 mod watch;
 mod write_ops;

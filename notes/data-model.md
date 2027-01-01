@@ -31,6 +31,7 @@ Hand-written parser in `core/schema/src/parse.rs`; a worked example covering mos
 - Field and case numbers are explicit and never reused (`reserved`).
 - A struct literal in a default spells out every field but an option's `none`: nothing is copied from another field's default.
 - What a hostile or damaged file costs is bounded: nesting, nodes of an expanded type, members its defaults look through (`core/schema/src/schema.rs`, `parse.rs`).
+- A set element or map key holding a struct is stored with the fields its writer knew and named by what the reader's type shows: a path, a removal or a diff finds it by projecting the stored ones, a large one read for it (`Atoms`, core/schema/src/view.rs).
 - Names of a schema can come out as one in Rust, or as one that generated code uses (`type vec`): codegen refuses them.
 
 ## osis-base and osis-schema traps

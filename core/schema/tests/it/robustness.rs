@@ -130,10 +130,28 @@ fn large_files_stay_linear() {
         ("a:".repeat(1 << 20), "expected `aspect`"),
         (":a".repeat(1 << 20), "expected an item"),
         (format!("type t<{}> = struct {{ {} }};", list(&|i| format!("A{i}, ")), list(&|i| format!("f{i} {i}: A{last}, "))), "too many type parameters"),
-        (format!("type e = enum {{ {} }}; type s = struct {{ {} }};", list(&|i| format!("c{i} {i}, ")), list(&|i| format!("f{i} {i}: e = c{last}, "))), "too many members"),
+        (format!("type e = enum {{ {} }}; type s = struct {{ {} }};", list(&|i| format!("c{i} {i}, ")), list(&|i| format!("f{i} {i}: e = c{last}, "))), "too much work"),
     ] {
         let e = err(&src);
         assert!(e.msg.contains(needle), "{e}");
+    }
+}
+
+// notes/architecture.md §3: a small text that names a big type, or holds it in a default, many times. Each ran for
+// minutes where it was built every time.
+#[test]
+fn naming_a_big_type_often_is_bounded() {
+    let list = |n: usize, f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<String>();
+    let big = format!("type big<T> = struct {{ {} }};", list(4_500, &|i| format!("f{i} {i}: T, ")));
+    // named alone, it is built once
+    let often = app(&format!("{big} type s = struct {{ {} }};", list(50_000, &|i| format!("g{i} {i}: big<int>, ")))).unwrap();
+    assert_eq!(check(&often, &often), vec![]);
+    for src in [
+        format!("{big} type e<T> = enum {{ a 0, b 1 (struct {{ {} }}) }}; type s = struct {{ x 0: list<e<int>> = [{}] }};", list(4_500, &|i| format!("f{i} {i}: T, ")), "a, ".repeat(50_000)),
+        format!("type d<T> = struct {{ x 0: T, y 1: list<int> = [{}] }}; {}", "1, ".repeat(50_000), list(10_000, &|i| format!("type u{i} = struct {{ a 0: int }}; aspect x:y.{i}: d<u{i}>; "))),
+    ] {
+        let e = err(&src);
+        assert!(e.msg.contains("too much work") || e.msg.contains("expand too far") || e.msg.contains("too many type instances"), "{e}");
     }
 }
 

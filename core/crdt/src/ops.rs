@@ -299,6 +299,21 @@ pub(crate) fn present_slot(st: Option<&Fragment>, enc: Encoding) -> Option<std::
     slot_at(st, enc).filter(|s| s.present())
 }
 
+/// Fails where the position reads a value its slot of encoding `enc` holds nothing of (§7 Ops): an edit there would
+/// make that slot the newest and hide the value from every reader, unasked.
+pub(crate) fn edits(st: Option<&Fragment>, enc: Encoding) -> Result<(), Error> {
+    let Some(st) = st.filter(|s| s.present()) else { return Ok(()) };
+    let fits = match st.chosen_slot() {
+        crate::state::SlotRef::Reg(r) => match r.write.as_ref().map(|w| &w.value) {
+            Some(Value::Str(_)) => matches!(enc, Encoding::Register | Encoding::Text),
+            Some(Value::Int(_) | Value::Float(_)) => enc == Encoding::Register || enc.bag_kind().is_some(),
+            _ => enc == Encoding::Register,
+        },
+        crate::state::SlotRef::Frag(f) => f.encoding() == enc,
+    };
+    if fits { Ok(()) } else { Err(Error::Mismatch("the value there is of another type: set it whole")) }
+}
+
 /// The slot of encoding `enc` at a position, present or not (`present_slot`).
 fn slot_at(st: Option<&Fragment>, enc: Encoding) -> Option<std::borrow::Cow<'_, Fragment>> {
     let st = st?;
@@ -651,6 +666,7 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
             remove(w, enc).map(Some)
         }
         Op::Add(v) => {
+            edits(cur, Encoding::Set)?;
             let ev = view.element().ok_or(Error::Mismatch("set without element type"))?;
             if let Some(Fragment::Set(s)) = present_slot(cur, Encoding::Set).as_deref()
                 && let Some((d, ..)) = live_elems(&s.elems).find(|(d, _, x)| !w.ends(d) && projected(&ev, x).as_ref() == Some(v))
@@ -664,6 +680,7 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
         Op::Remove(x) => {
             let r = w.delta_stamp();
             let enc = view.encoding().or_else(|| cur.map(|c| c.chosen().encoding()));
+            enc.map_or(Ok(()), |e| edits(cur, e))?;
             let slot = enc.and_then(|e| present_slot(cur, e));
             match (enc, slot.as_deref()) {
                 (Some(Encoding::Set), Some(Fragment::Set(s))) => {
@@ -687,16 +704,16 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
         }
         Op::Inc(a) => {
             number(a)?;
-            let kind = view
-                .encoding()
-                .or_else(|| cur.map(|c| c.chosen().encoding()))
-                .and_then(Encoding::bag_kind)
-                .ok_or(Error::Mismatch("inc needs a counter, max or min"))?;
+            let enc = view.encoding().or_else(|| cur.map(|c| c.chosen().encoding()));
+            let kind = enc.and_then(Encoding::bag_kind).ok_or(Error::Mismatch("inc needs a counter, max or min"))?;
+            enc.map_or(Ok(()), |e| edits(cur, e))?;
             Ok(Some(contribution(w, kind, a.clone())))
         }
         Op::Insert { .. } | Op::Delete { .. } | Op::Move { .. } | Op::Edit { .. } | Op::InsertAfter { .. } | Op::DeleteDots { .. } => {
             let text = seq_text(view, op)?;
-            let slot = present_slot(cur, if text { Encoding::Text } else { Encoding::List });
+            let enc = if text { Encoding::Text } else { Encoding::List };
+            edits(cur, enc)?;
+            let slot = present_slot(cur, enc);
             let s = match slot.as_deref() {
                 Some(Fragment::Seq(s)) => Some(s),
                 _ => None,

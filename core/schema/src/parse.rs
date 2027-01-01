@@ -19,15 +19,13 @@
 
 use crate::error::ParseError;
 use crate::lex::{Tok, Token, lex};
-use crate::schema::{AspectDef, MAX_PARAMS, PurgeBy, Schema, TypeDef};
+use crate::schema::{AspectDef, MAX_PARAMS, MAX_WORK, PurgeBy, Schema, TypeDef};
 use crate::types::{Case, EnumType, Field, StructType, Type};
 use osis_base::{Ak, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Deepest nesting of types and literals in a source file.
 const MAX_NEST: usize = 64;
-/// Most members a file's defaults look through for the names they give.
-const MAX_LOOKUPS: usize = 10_000_000;
 
 /// Parses and validates a schema source. `file` names it in errors.
 pub fn parse(file: &str, src: &str) -> Result<Schema, ParseError> {
@@ -65,7 +63,7 @@ struct Parser<'a> {
     /// Parameters of the type definition being parsed.
     params: Vec<String>,
     depth: usize,
-    /// Members looked through for the names in defaults.
+    /// Of `MAX_WORK`, by the defaults.
     work: usize,
 }
 
@@ -457,12 +455,16 @@ impl<'a> Parser<'a> {
 
 /// A default literal as a value of `ty`.
 fn lit_value(s: &Schema, work: &mut usize, lit: &Lit, ty: &Type) -> Result<Value, String> {
-    let t = s.expand(ty).map_err(|e| format!("cannot type a default here ({e})"))?;
-    // looking a member up by name
-    let mut look = |n: usize| {
-        *work += n;
-        if *work > MAX_LOOKUPS { Err("the defaults name too many members".to_string()) } else { Ok(()) }
-    };
+    let t = s.expand_counting(ty, work).map_err(|e| format!("cannot type a default here ({e})"))?;
+    // each name is looked for among the type's members
+    *work = work.saturating_add(match (t.as_ref(), lit) {
+        (Type::Struct(st), _) => st.fields.len(),
+        (Type::Enum(en), _) => en.cases.len(),
+        _ => 0,
+    });
+    if *work > MAX_WORK {
+        return Err("the defaults take too much work to type".into());
+    }
     let int = |n: &i128| i64::try_from(*n).map_err(|_| "integer out of range".to_string());
     Ok(match (t.as_ref(), lit) {
         (Type::Param(p), _) => return Err(format!("cannot type a default of parameter type {p}")),
@@ -485,11 +487,11 @@ fn lit_value(s: &Schema, work: &mut usize, lit: &Lit, ty: &Type) -> Result<Value
             Value::Map(items.iter().map(|(a, b)| Ok((lit_value(s, work, a, k)?, lit_value(s, work, b, v)?))).collect::<Result<_, String>>()?)
         }
         (Type::Struct(st), Lit::Map(items)) => {
-            look(items.len().saturating_mul(st.fields.len()))?;
+            let names: BTreeMap<&str, (&u64, &Field)> = st.fields.iter().map(|(id, f)| (f.name.as_str(), (id, f))).collect();
             let mut m = BTreeMap::new();
             for (k, v) in items {
                 let (id, f) = match k {
-                    Lit::Ident(n, None) => st.fields.iter().find(|(_, f)| &f.name == n),
+                    Lit::Ident(n, None) => names.get(n.as_str()).copied(),
                     Lit::Int(n) => u64::try_from(*n).ok().and_then(|id| st.fields.get_key_value(&id)),
                     _ => None,
                 }
@@ -506,7 +508,6 @@ fn lit_value(s: &Schema, work: &mut usize, lit: &Lit, ty: &Type) -> Result<Value
             Value::Map(m.into_iter().collect())
         }
         (Type::Enum(en), Lit::Ident(n, p)) => {
-            look(en.cases.len())?;
             let (id, c) = en.cases.iter().find(|(_, c)| &c.name == n).ok_or_else(|| format!("unknown case {n}"))?;
             match (&c.payload, p) {
                 (None, None) => Value::Enum(*id, None),

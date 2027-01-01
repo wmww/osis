@@ -12,8 +12,11 @@ use std::collections::{BTreeMap, BTreeSet};
 const MAX_EXPAND: usize = 64;
 /// Most nodes of a parametric type given its arguments (a chain of them can double it each step).
 const MAX_TYPE_NODES: usize = 10_000;
-/// Most nodes a validation expands (parametric types can multiply).
+/// Most nodes of the instances a validation walks, each kept (parametric types can multiply).
 const MAX_NODES: usize = 100_000;
+/// Most work of one parse, validation or check that the text can multiply: nodes built by expanding types, members
+/// looked through by name.
+pub(crate) const MAX_WORK: usize = 10_000_000;
 /// Most parameters of a type: each use of one looks for it among them.
 pub(crate) const MAX_PARAMS: usize = 64;
 
@@ -86,48 +89,54 @@ impl Schema {
         self.aspects.get(ak).map(|a| AspectDefaults { purge_by: a.purge_by, expires: a.expires })
     }
 
-    /// One expansion step of a named type (standard or declared): a declared one without
-    /// parameters is its body as declared (typed reads expand every node they walk).
-    fn instantiate<'a>(&'a self, n: &str, args: &[Type]) -> Result<Cow<'a, Type>, String> {
-        let takes = |k: usize| if args.len() == k { Ok(()) } else { Err(format!("{n} takes {k} type argument(s), got {}", args.len())) };
-        let t = match n {
-            "option" => {
-                takes(1)?;
-                Cow::Owned(Type::option_body(args.first().cloned().unwrap_or(Type::Any)))
-            }
-            "markdown" | "timestamp" | "duration" | "date" | "localtime" => {
-                takes(0)?;
-                Cow::Owned(if n == "markdown" { Type::Text } else { Type::Int })
-            }
-            _ => {
-                let def = self.types.get(n).ok_or_else(|| format!("unknown type {n}"))?;
-                takes(def.params.len())?;
-                if def.params.is_empty() {
-                    Cow::Borrowed(&def.body)
-                } else {
-                    // measured before it is built
-                    let args_size: Vec<_> = args.iter().map(|a| measure(a, &[], &[])).collect();
-                    let (nodes, depth) = measure(&def.body, &def.params, &args_size);
-                    if nodes > MAX_TYPE_NODES || depth > MAX_TYPE_DEPTH {
-                        return Err(format!("{n} expands to too large a type"));
-                    }
-                    Cow::Owned(def.body.subst(&def.params, args))
+    /// How many arguments the named type (standard or declared) `n` takes, and its definition if declared.
+    fn named(&self, n: &str, args: usize) -> Result<Option<&TypeDef>, String> {
+        let (takes, def) = match n {
+            "option" => (1, None),
+            "markdown" | "timestamp" | "duration" | "date" | "localtime" => (0, None),
+            _ => self.types.get(n).map(|d| (d.params.len(), Some(d))).ok_or_else(|| format!("unknown type {n}"))?,
+        };
+        if args == takes { Ok(def) } else { Err(format!("{n} takes {takes} type argument(s), got {args}")) }
+    }
+
+    /// One expansion step of a named type: a declared one without parameters is its body as declared (typed reads
+    /// expand every node they walk), any other is built, its nodes added to `built`.
+    fn instantiate(&self, n: &str, args: &[Type], built: &mut usize) -> Result<Cow<'_, Type>, String> {
+        let t = match (self.named(n, args.len())?, args) {
+            (None, [t]) => Type::option_body(t.clone()),
+            (None, _) if n == "markdown" => Type::Text,
+            (None, _) => Type::Int,
+            (Some(def), []) => return Ok(Cow::Borrowed(&def.body)),
+            (Some(def), _) => {
+                // measured before it is built
+                let args_size: Vec<_> = args.iter().map(|a| measure(a, &[], &[])).collect();
+                let (nodes, depth) = measure(&def.body, &def.params, &args_size);
+                if nodes > MAX_TYPE_NODES || depth > MAX_TYPE_DEPTH {
+                    return Err(format!("{n} expands to too large a type"));
                 }
+                *built = built.saturating_add(defaults_size(&def.body));
+                def.body.subst(&def.params, args)
             }
         };
-        Ok(t)
+        *built = built.saturating_add(measure(&t, &[], &[]).0);
+        Ok(Cow::Owned(t))
     }
 
     /// Expands named types at the head until a structure (or a parameter of an enclosing
     /// definition). Fails on an unknown name, a wrong argument count or non-productive recursion.
     pub fn expand<'a>(&'a self, ty: &'a Type) -> Result<Cow<'a, Type>, String> {
+        self.expand_counting(ty, &mut 0)
+    }
+
+    /// `expand`, adding to `built` the nodes it made: what a schema's own text can multiply, bounded by `MAX_WORK`.
+    pub(crate) fn expand_counting<'a>(&'a self, ty: &'a Type, built: &mut usize) -> Result<Cow<'a, Type>, String> {
         let mut cur = Cow::Borrowed(ty);
         for _ in 0..MAX_EXPAND {
-            cur = match cur {
-                Cow::Borrowed(Type::Named(n, args)) => self.instantiate(n, args)?,
-                Cow::Owned(Type::Named(n, args)) => Cow::Owned(self.instantiate(&n, &args)?.into_owned()),
+            let next = match cur.as_ref() {
+                Type::Named(n, args) => self.instantiate(n, args, built)?,
                 _ => return Ok(cur),
             };
+            cur = next;
         }
         Err(format!("named type does not reach a structure within {MAX_EXPAND} expansions (alias chain too long, or recursion through aliases only)"))
     }
@@ -136,14 +145,15 @@ impl Schema {
     pub fn is_option(&self, ty: &Type) -> bool {
         let mut cur = Cow::Borrowed(ty);
         for _ in 0..MAX_EXPAND {
-            let Type::Named(n, args) = cur.as_ref() else { return false };
-            if n == "option" {
-                return true;
-            }
-            match self.instantiate(n, args) {
-                Ok(t) => cur = Cow::Owned(t.into_owned()),
-                Err(_) => return false,
-            }
+            let next = match cur.as_ref() {
+                Type::Named(n, _) if n == "option" => return true,
+                // a structure, which need not be built to be told from one
+                Type::Named(n, _) if self.types.get(n).is_some_and(|d| !matches!(d.body, Type::Named(..) | Type::Param(_))) => return false,
+                Type::Named(n, args) => self.instantiate(n, args, &mut 0),
+                _ => return false,
+            };
+            let Ok(next) = next else { return false };
+            cur = next;
         }
         false
     }
@@ -248,7 +258,7 @@ impl Schema {
         if !out.is_empty() {
             return out;
         }
-        let mut sem = Sem { schema: self, heights: BTreeMap::new(), active: BTreeSet::new(), work: 0, stopped: false };
+        let mut sem = Sem { schema: self, heights: BTreeMap::new(), active: BTreeSet::new(), work: 0, built: 0, stopped: false };
         let roots = self
             .types
             .iter()
@@ -299,7 +309,7 @@ impl Schema {
     fn check_syntax(&self, ty: &Type, params: &[String], bad: &mut dyn FnMut(String)) {
         match ty {
             Type::Named(n, args) => {
-                if let Err(e) = self.instantiate(n, args) {
+                if let Err(e) = self.named(n, args.len()) {
                     bad(e);
                 }
             }
@@ -326,8 +336,10 @@ struct Sem<'s> {
     heights: BTreeMap<(String, bool), usize>,
     /// Instances on the current path: a repeat is a recursive reference (height 0 there).
     active: BTreeSet<(String, bool)>,
-    /// Nodes expanded so far.
+    /// Nodes of the instances built and walked so far.
     work: usize,
+    /// Of `MAX_WORK`.
+    built: usize,
     /// Too deep or too large: reported once, the walk stops.
     stopped: bool,
 }
@@ -361,15 +373,18 @@ impl Sem<'_> {
             if self.active.contains(&key) {
                 return 0;
             }
-            let t = match self.schema.expand(ty) {
-                Ok(t) => t.into_owned(),
+            let t = match self.schema.expand_counting(ty, &mut self.built) {
+                Ok(t) => t,
                 Err(e) => {
                     bad(e);
                     return 0;
                 }
             };
-            self.work += measure(&t, &[], &[]).0;
-            if self.work > MAX_NODES {
+            // a type as declared is walked once: only what is built multiplies
+            if let Cow::Owned(t) = &t {
+                self.work += measure(t, &[], &[]).0;
+            }
+            if self.work > MAX_NODES || self.built > MAX_WORK {
                 return self.stop("schema expands too many type instances", bad);
             }
             self.active.insert(key.clone());
@@ -406,7 +421,7 @@ impl Sem<'_> {
                     if self.stopped {
                         return 0;
                     }
-                    if let Some(Err(e)) = f.default.as_ref().map(|v| crate::typed::validate_write(schema, v, &f.ty)) {
+                    if let Some(Err(e)) = f.default.as_ref().map(|v| crate::typed::validate_default(schema, v, &f.ty, &mut self.built)) {
                         bad(format!("default of field {} does not fit its type: {e}", f.name));
                     }
                 }
@@ -436,6 +451,23 @@ fn measure(t: &Type, params: &[String], args: &[(usize, usize)]) -> (usize, usiz
         return *size;
     }
     t.children().into_iter().map(|c| measure(c, params, args)).fold((1, 1), |(n, d), (cn, cd)| (n.saturating_add(cn), d.max(cd + 1)))
+}
+
+/// The size of the defaults in `t`, which an expansion copies with it.
+fn defaults_size(t: &Type) -> usize {
+    fn size(v: &Value) -> usize {
+        1 + match v {
+            Value::Str(s) => s.len() / 64,
+            Value::Bytes(b) => b.len() / 64,
+            Value::List(l) => l.iter().map(size).sum(),
+            Value::Set(s) => s.iter().map(size).sum(),
+            Value::Map(m) => m.iter().map(|(k, x)| size(k) + size(x)).sum(),
+            Value::Enum(_, Some(p)) => size(p),
+            _ => 0,
+        }
+    }
+    let own = if let Type::Struct(st) = t { st.fields.values().filter_map(|f| f.default.as_ref()).map(size).sum() } else { 0 };
+    own + t.children().into_iter().map(defaults_size).sum::<usize>()
 }
 
 /// Every `Named(name, args)` inside a type (arguments included).

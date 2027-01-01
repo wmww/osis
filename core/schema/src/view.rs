@@ -5,9 +5,11 @@ use crate::path::{Path, Step};
 use crate::schema::Schema;
 use crate::typed::typed_read_at;
 use crate::types::Type;
-use osis_base::Value;
+use osis_base::{Link, Value};
 use osis_crdt::{Encoding, View};
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 /// A position in the writer's schema: projects reads onto what the type can type (known fields,
 /// reader defaults filled); a read the type cannot type is opaque (`project` is `None`).
@@ -15,16 +17,46 @@ use std::borrow::Cow;
 pub struct SchemaView<'s> {
     schema: &'s Schema,
     ty: Type,
+    links: Option<&'s Atoms>,
     /// Inside a set element or map key: large values there are links.
     atomic: bool,
 }
 
+/// What the large set elements and map keys a view met project to. A view reads no blob, and the link of one says
+/// nothing of how the writer's type shows it: the view asks, leaving it opaque meanwhile, and is run again once
+/// whoever holds the blobs has answered.
+#[derive(Debug, Default)]
+pub struct Atoms {
+    known: BTreeMap<([u8; 32], String), Option<Value>>,
+    asked: RefCell<Vec<(Link, Type)>>,
+}
+
+impl Atoms {
+    /// The links met since the last call, each with its type.
+    pub fn take_asked(&mut self) -> Vec<(Link, Type)> {
+        std::mem::take(self.asked.get_mut())
+    }
+    /// What `l` of type `ty` projects to, as a state holds it; `None`: nothing the type can type, or unreadable.
+    pub fn answer(&mut self, l: &Link, ty: &Type, v: Option<Value>) {
+        self.known.insert((l.hash, format!("{ty:?}")), v);
+    }
+}
+
+/// Value `v` of a set element or map key of type `ty`, as `schema` shows it.
+pub fn project_atom(schema: &Schema, v: &Value, ty: &Type) -> Option<Value> {
+    typed_read_at(schema, v, ty, true).ok()
+}
+
 impl<'s> SchemaView<'s> {
+    /// This view, knowing and asking of large atoms through `links`.
+    pub fn with_atoms(self, links: &'s Atoms) -> SchemaView<'s> {
+        SchemaView { links: Some(links), ..self }
+    }
     pub fn new(schema: &'s Schema, ty: Type) -> SchemaView<'s> {
-        SchemaView { schema, ty, atomic: false }
+        SchemaView { schema, ty, links: None, atomic: false }
     }
     fn child(&self, ty: Type, atomic: bool) -> SchemaView<'s> {
-        SchemaView { schema: self.schema, ty, atomic: self.atomic || atomic }
+        SchemaView { schema: self.schema, ty, links: self.links, atomic: self.atomic || atomic }
     }
     fn expanded(&self) -> Option<Cow<'_, Type>> {
         self.schema.expand(&self.ty).ok()
@@ -43,6 +75,15 @@ impl View for SchemaView<'_> {
         self.schema.encoding(&self.ty)
     }
     fn project<'a>(&self, v: &'a Value) -> Option<Cow<'a, Value>> {
+        if let (Value::Link(l), true, Some(atoms)) = (v, self.atomic, self.links)
+            && !matches!(self.expanded()?.as_ref(), Type::String | Type::Blob | Type::Any)
+        {
+            let known = atoms.known.get(&(l.hash, format!("{:?}", self.ty)));
+            if known.is_none() {
+                atoms.asked.borrow_mut().push((**l, self.ty.clone()));
+            }
+            return known.cloned().flatten().map(Cow::Owned);
+        }
         let p = typed_read_at(self.schema, v, &self.ty, self.atomic).ok()?;
         Some(if p == *v { Cow::Borrowed(v) } else { Cow::Owned(p) })
     }

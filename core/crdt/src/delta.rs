@@ -4,7 +4,7 @@
 
 use crate::error::Error;
 use crate::fragment::{Bag, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, Set, Struct};
-use crate::ops::{PathOp, PathSeg, Writer, joined, key_state, leaf};
+use crate::ops::{PathOp, PathSeg, Writer, edits, joined, key_state, leaf};
 use crate::seq;
 use crate::stamp::{CounterRange, Dot, Stamp, max_opt};
 use crate::view::View;
@@ -272,6 +272,10 @@ fn resolve<V: View>(w: &mut Writer, s: Option<&Fragment>, a: Option<&Fragment>, 
     if view.encoding().is_some_and(|x| x != enc) {
         return Err(Error::Mismatch("path does not fit the type"));
     }
+    // where the delta has written, or reset from above, it is the delta's own value
+    if a.is_none() && e.is_none() {
+        edits(s, enc)?;
+    }
     let (s, a) = (slot(s, enc), slot(a, enc));
     let e = max_opt(e, reset_of(a));
     Ok(match seg {
@@ -279,7 +283,19 @@ fn resolve<V: View>(w: &mut Writer, s: Option<&Fragment>, a: Option<&Fragment>, 
             let fview = view.field(*id).ok_or(Error::Mismatch("field not in the type"))?;
             let sc = s.and_then(|f| if let Fragment::Struct(x) = f { x.fields.get(id) } else { None });
             let ac = a.and_then(|f| if let Fragment::Struct(x) = f { x.fields.get(id) } else { None });
-            resolve(w, sc, ac, e, rest, op, &fview, false, probe)?.map(|c| Fragment::Struct(Struct { meta: Meta::default(), fields: BTreeMap::from([(*id, c)]) }))
+            let whole = rest.is_empty() && matches!(op.op, crate::ops::Op::Set(_) | crate::ops::Op::Replace(_) | crate::ops::Op::Put(_));
+            let c = match view.field_default(*id).filter(|_| !whole && !current(sc, ac, e.as_ref()).is_some_and(|f| f.present())) {
+                // what it reads is its default, so the op is on that: written before it
+                Some(d) => {
+                    let d = crate::ops::create(w, &fview, &d)?;
+                    if d.holds_unchunked() {
+                        return Err(Error::Mismatch("a default as large as this is not written into: set it whole"));
+                    }
+                    resolve(w, sc, Some(&d), e, rest, op, &fview, false, None)?.map(|c| overlay(d, c, w))
+                }
+                None => resolve(w, sc, ac, e, rest, op, &fview, false, probe)?,
+            };
+            c.map(|c| Fragment::Struct(Struct { meta: Meta::default(), fields: BTreeMap::from([(*id, c)]) }))
         }
         PathSeg::Case(id) => {
             let cur = current(s, a, e.as_ref());
@@ -301,7 +317,8 @@ fn resolve<V: View>(w: &mut Writer, s: Option<&Fragment>, a: Option<&Fragment>, 
                 crate::ops::Op::Put(v) if rest.is_empty() => Some(v),
                 _ => None,
             };
-            match key_lookup(s, a, e.as_ref(), k).filter(|_| put.is_none()) {
+            let shown = if put.is_none() { shown_key(s, a, e.as_ref(), k, view) } else { None };
+            match key_lookup(s, a, e.as_ref(), shown.as_ref().unwrap_or(k)).filter(|_| put.is_none()) {
                 Some(ks) => {
                     // against what the key reads as (delta writes included), written into its
                     // live records (§5.6)
@@ -347,6 +364,24 @@ struct KeyAt<'s> {
     ids: Vec<Eid>,
     read: Option<Cow<'s, Fragment>>,
     map: Cow<'s, Map>,
+}
+
+/// The stored key that the writer's view shows as `k`, where that may be another: one holding a struct is shown with
+/// the fields the writer's type has. Of several, the one a typed read shows, which is the last.
+fn shown_key<V: View>(s: Option<&Fragment>, a: Option<&Fragment>, e: Option<&Stamp>, k: &Value, view: &V) -> Option<Value> {
+    fn holds_struct(v: &Value) -> bool {
+        match v {
+            Value::Map(_) | Value::Link(_) => true,
+            Value::List(x) => x.iter().any(holds_struct),
+            Value::Set(x) => x.iter().any(holds_struct),
+            Value::Enum(_, Some(p)) => holds_struct(p),
+            _ => false,
+        }
+    }
+    let kview = view.key().filter(|_| holds_struct(k))?;
+    let keys = [s, a].into_iter().flatten().filter_map(|f| if let Fragment::Map(m) = f { Some(m) } else { None }).flat_map(|m| m.keys.keys());
+    let shown: std::collections::BTreeSet<&Value> = keys.map(|x| &**x).filter(|x| kview.project(x).is_some_and(|p| *p == *k)).collect();
+    shown.into_iter().rev().find(|x| key_lookup(s, a, e, x).is_some()).cloned()
 }
 
 /// The live records of key `k` and what the key reads as, at a map position with state `s` and

@@ -373,6 +373,20 @@ fn references_below(blobs: &mut TxBlobs<'_, '_>, dedup: &Secret32, l: &Link, roo
     Ok(refs)
 }
 
+/// Answers what `atoms` asked of large set elements and map keys; whether it asked anything.
+pub(crate) fn answer_atoms(tx: &mut Tx<'_>, dedup: &Secret32, schema: &Schema, atoms: &mut osis_schema::Atoms) -> Result<bool> {
+    let asked = atoms.take_asked();
+    let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
+    for (l, ty) in &asked {
+        let mut src = BlobReader::new(dedup, &mut blobs);
+        // one that cannot be read is opaque: never matched, never removed
+        let v = osis_blob::read_value(*l, dedup, &mut src, LargeParams::FORMAT, MAX_READ, osis_base::format::MAX_VALUE_DEPTH).ok();
+        let shown = v.and_then(|(v, _)| osis_schema::project_atom(schema, &v, ty)).map(|v| lookup_form(&v, dedup)).transpose()?;
+        atoms.answer(l, ty, shown);
+    }
+    Ok(!asked.is_empty())
+}
+
 /// The value large value `l` reads as within `room` levels; `None` for a byte or text string,
 /// told by its first chunk.
 fn large_content(l: &Link, dedup: &Secret32, src: &mut dyn osis_blob::LinkSource, room: usize) -> std::result::Result<Option<Value>, osis_commit::Error> {

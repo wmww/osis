@@ -369,7 +369,7 @@ The order of a sequence is a deterministic function of state.
 The result does not depend on which cycle is found first.
 
 ## 7. Encoding slots
-A position that sees several encodings, as when an aspect is upgraded from `string` to `text` (spec/versioning.md §4) or two schemas claim one AK (spec/versioning.md §3), holds a **`Slots`**: an optional **register slot** and one slot per other encoding seen. Slots join pointwise: one encoding by §4.1, and a slot on one side only is taken. A delta has one encoding at each position; only join forms slots.
+A position that sees several encodings, as when an `int` becomes a `counter<int>` (spec/versioning.md §4) or two schemas claim one AK (spec/versioning.md §3), holds a **`Slots`**: an optional **register slot** and one slot per other encoding seen. Slots join pointwise: one encoding by §4.1, and a slot on one side only is taken. A delta has one encoding at each position; only join forms slots.
 
 **Embedding.** After a join each non-register slot `X` is `X ⊔ embed(Reg)`, where `embed` of the register slot `{R: r, write (s, v)}` is:
 | target | embed |
@@ -384,7 +384,7 @@ A register with no write embeds as reset `r`. Nothing else embeds.
 - **One reset**: the position's effective reset is the greatest among its slots' and its parent's, and prunes every slot (§4.2). So a register write, a `replace` or a `remove_aspect` in any encoding removes everything older there.
 - **One presence write**: a slot's `W` below another slot's is beaten (§4.8) and pruned.
 - **Read**: the **chosen** slot's read: the slot with the greatest stamp anywhere inside it, resets included, ties going to the greater encoding id. The position is present iff the chosen slot is.
-- **Ops** (§4.5, §9) read the position and write into the slot of their schema's encoding. A slot not held is the register's embedding, or empty with no register slot, and the write creates it.
+- **Ops** (§4.5, §9) read the position and write into the slot of their schema's encoding. A slot not held is the register's embedding, or empty with no register slot, and the write creates it. An op that writes into the value there, which is any but a set, replace, put or `remove_aspect` of the position, is refused where the chosen slot is another that the op's slot holds nothing of: it would hide a value its writer did not read.
 - **Canonical form**: a slot is dropped when empty or adding nothing to the embedding: `m ⊔ embed(Reg) = embed(Reg)`. One slot left is the position itself. So the slots are a function of the surviving writes.
 - `Derived` dots reach the wire through `Sources` when a writer's text insert anchors at an embedded char, and in snapshots.
 
@@ -428,7 +428,7 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5). Besid
 ## 9. Structural diff
 A diff of a local fragment `S`, which may be absent, to a new value `v` is a delta with `read(join(S, diff(S, v))) == v`. Its edit script is the writer's choice within these rules.
 - **Identity**: an element the script keeps or edits keeps its dot, so concurrent writes into it survive. Only elements it deletes lose theirs.
-- **View**: the diff reads `S` through a projection of read values onto what the writer's schema can type, the identity for untyped writes, and compares in it. What its schema cannot type, such as an element with an unknown enum case, is never matched, removed or inserted again, and is left where it is (spec/versioning.md §5). A struct field present in `S` but not in `v` is left alone.
-- A field absent in `S` whose value in `v` is its declared default gets no write.
+- **View**: the diff reads `S` through a projection of read values onto what the writer's schema can type, the identity for untyped writes, and compares in it. What its schema cannot type, such as an element with an unknown enum case, is never matched, removed or inserted again, and is left where it is (spec/versioning.md §5). A large set element or map key is projected as the value its link stands for. An op's path and a removal name a set element or map key as projected; where several stored map keys project to one, a path names the last. A struct field present in `S` but not in `v` is left alone.
+- A field absent in `S` whose value in `v` is its declared default gets no write. An op into such a field is made on its default: the delta writes the default, then the op.
 - A replace ignores `S`: a reset, then the diff against absent.
 - `S` is compared as it reads now, and for as long as the new delta lives. A gone write reads absent, and what a write shows that ends before the new delta is not matched: its position is written again. A removal that ends before the new delta is not: what it hid shows again then.

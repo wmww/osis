@@ -1009,20 +1009,27 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
     // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)
     let keyed = osis_schema::core_types::is_role_aspect(ak.as_str());
     let w = Writer::new(plan.ts, own_source(form, node), lo).keyed_removals(keyed);
-    let run = |tx: &Tx<'_>, w: &Writer, ops: &[PathOp]| {
-        let state = tx.cached(&tid, &ak).unwrap_or(&empty);
-        let w = w.clone();
-        match &view {
-            Some(v) => run_ops_keeping(state, w, ops, v),
-            None => run_ops_keeping(state, w, ops, &AnyView),
+    let mut atoms = osis_schema::Atoms::default();
+    let mut run = |tx: &mut Tx<'_>, w: &Writer, ops: &[PathOp]| loop {
+        let made = tx.run_attached(&tid, &ak, attached, |tx| {
+            let state = tx.cached(&tid, &ak).unwrap_or(&empty);
+            match &view {
+                Some(v) => run_ops_keeping(state, w.clone(), ops, &v.clone().with_atoms(&atoms)),
+                None => run_ops_keeping(state, w.clone(), ops, &AnyView),
+            }
+        })?;
+        // (only a schema's view asks, and only of links, which a write without a framing has none of)
+        match (&framing, am.schema.as_deref()) {
+            (Some(f), Some(s)) if super::large::answer_atoms(tx, &f.dedup, s, &mut atoms)? => {}
+            _ => return made,
         }
     };
-    let (mut out, kept) = tx.run_attached(&tid, &ak, attached, |tx| run(tx, &w, &am.ops))??;
+    let (mut out, kept) = run(tx, &w, &am.ops)?;
     // what the ops leave as it is has to last as long as the delta (spec/crdt.md §9): what ends sooner is written again
     let ending = ending_sooner(tx, &tid, &ak, &w, kept, settled.expires)?;
     if !ending.is_empty() {
         let w = w.clone().renewing(ending);
-        let (again, kept) = tx.run_attached(&tid, &ak, attached, |tx| run(tx, &w, &am.ops))??;
+        let (again, kept) = run(tx, &w, &am.ops)?;
         out = again;
         // held by a write that is no element of its own (an undelete): the whole position
         if !ending_sooner(tx, &tid, &ak, &w, kept, settled.expires)?.is_empty() {
@@ -1030,7 +1037,7 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
                 Op::Set(v) => PathOp { path: o.path, op: Op::Replace(v) },
                 _ => o,
             }).collect();
-            out = tx.run_attached(&tid, &ak, attached, |tx| run(tx, &w, &whole))??.0;
+            out = run(tx, &w, &whole)?.0;
         }
     }
     let k = (tid, ak.clone());

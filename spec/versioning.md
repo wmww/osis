@@ -34,9 +34,9 @@ Local storage, indexes, the node-to-node protocol (which negotiates its own vers
 ## 4. Evolution rules
 A published schema revision MUST be an additive superset of every earlier one. Relative to the last published revision, a new revision MUST NOT:
 - reuse a field or case ID, or remove a field without reserving its ID. Enum cases are never removed;
-- change the type of an existing ID, or its encoding except along a register embedding edge (`T` to `counter<T>`, `max<T>` or `min<T>`; `string` to `text`; spec/crdt.md §7);
+- change the type of an existing ID, or its encoding except from `T` to `counter<T>`, `max<T>` or `min<T>`, whose embedding holds all a register of `T` can (spec/crdt.md §7). A `string` never becomes a `text`: a large one is a link (spec/data-model.md §6), which no join can embed;
 - add a field without a default to an existing struct;
-- change or remove a default (one holding a struct that gains a field gains that field's own default, which is no change), or add one to a formerly required field unless explicitly marked;
+- change or remove a default, comparing it as the new revision reads the old one (a struct in it that gained a field has that field's default), or add one to a formerly required field unless explicitly marked;
 - publish without bumping the revision.
 
 An aspect's type never changes otherwise: a different type is a new AK, normally the next version (spec/data-model.md §2).

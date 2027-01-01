@@ -2,8 +2,8 @@
 //! Types are compared structurally after expanding named types, so renaming a type or a field
 //! is free; recursive types are compared coinductively.
 
-use crate::schema::Schema;
-use crate::typed::typed_read;
+use crate::schema::{MAX_WORK, Schema};
+use crate::typed::read_default;
 use crate::types::{EnumType, StructType, Type};
 use std::collections::BTreeSet;
 use std::fmt;
@@ -20,7 +20,7 @@ pub enum Rule {
     /// An enum case was removed (cases are never removed, reserved or not).
     CaseRemoved,
     /// An existing ID (or aspect) changed type, other than along a register
-    /// embedding edge (`T` to `counter<T>`/`max<T>`/`min<T>`, `string` to `text`).
+    /// embedding edge (`T` to `counter<T>`/`max<T>`/`min<T>`).
     TypeChanged,
     /// A field without default was added to an existing struct.
     FieldWithoutDefault,
@@ -67,7 +67,7 @@ pub fn check(old: &Schema, new: &Schema) -> Vec<Violation> {
     if !invalid.is_empty() {
         return invalid;
     }
-    let mut c = Checker { old, new, out: Vec::new(), seen: BTreeSet::new(), depth: 0, work: 0, stopped: false };
+    let mut c = Checker { old, new, out: Vec::new(), seen: BTreeSet::new(), depth: 0, work: 0, built: 0, stopped: false };
     let changed = {
         let mut o = old.clone();
         o.revision = new.revision;
@@ -106,6 +106,8 @@ struct Checker<'a> {
     seen: BTreeSet<(String, String)>,
     depth: usize,
     work: usize,
+    /// Type nodes built (`MAX_WORK`).
+    built: usize,
     stopped: bool,
 }
 
@@ -118,7 +120,7 @@ impl Checker<'_> {
         if self.stopped {
             return;
         }
-        if self.depth >= MAX_CHECK_DEPTH || self.work >= MAX_CHECK_WORK {
+        if self.depth >= MAX_CHECK_DEPTH || self.work >= MAX_CHECK_WORK || self.built > MAX_WORK {
             self.stopped = true;
             return self.v(Rule::TooLarge, at.into());
         }
@@ -133,11 +135,11 @@ impl Checker<'_> {
         if named && !self.seen.insert((format!("{o:?}"), format!("{n:?}"))) {
             return;
         }
-        let (Ok(o), Ok(n)) = (self.old.expand(o), self.new.expand(n)) else {
+        let (Ok(o), Ok(n)) = (self.old.expand_counting(o, &mut self.built), self.new.expand_counting(n, &mut self.built)) else {
             return self.v(Rule::TypeChanged, at.into());
         };
         match (o.as_ref(), n.as_ref()) {
-            (Type::String, Type::String | Type::Text)
+            (Type::String, Type::String)
             | (Type::Blob, Type::Blob)
             | (Type::Bool, Type::Bool)
             | (Type::Int, Type::Int)
@@ -172,7 +174,7 @@ impl Checker<'_> {
                     self.ty(&of.ty, &nf.ty, &fat);
                     match (self.old.default_of(of), self.new.default_of(nf)) {
                         // as the new revision reads the old default: a struct in it may have gained fields
-                        (Some(a), Some(b)) if typed_read(self.new, &a, &nf.ty).as_ref().unwrap_or(&a) != &b => self.v(Rule::DefaultChanged, fat),
+                        (Some(a), Some(b)) if read_default(self.new, &a, &nf.ty, &mut self.built).as_ref().unwrap_or(&a) != &b => self.v(Rule::DefaultChanged, fat),
                         (Some(_), None) => self.v(Rule::DefaultChanged, fat),
                         (None, Some(_)) => self.v(Rule::DefaultAdded, fat),
                         _ => {}

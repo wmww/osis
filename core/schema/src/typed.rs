@@ -4,7 +4,7 @@
 //! no undeclared one.
 
 use crate::path::{Path, PathError, PathErrorKind as K, Step};
-use crate::schema::Schema;
+use crate::schema::{MAX_WORK, Schema};
 use crate::types::Type;
 use osis_base::Value;
 use osis_base::format::MAX_VALUE_DEPTH;
@@ -25,15 +25,29 @@ pub fn typed_read(schema: &Schema, v: &Value, ty: &Type) -> Result<Value, PathEr
 
 /// `typed_read` at a position that is atomic (inside a set element or map key) or not.
 pub(crate) fn typed_read_at(schema: &Schema, v: &Value, ty: &Type, atomic: bool) -> Result<Value, PathError> {
-    Walk { schema, mode: Mode::Read, path: Vec::new() }.walk(v, ty, atomic)
+    Walk { schema, mode: Mode::Read, path: Vec::new(), built: &mut 0, most: usize::MAX }.walk(v, ty, atomic)
+}
+
+/// `typed_read` of a default, its work counted in `built` (`MAX_WORK`).
+pub(crate) fn read_default(schema: &Schema, v: &Value, ty: &Type, built: &mut usize) -> Result<Value, PathError> {
+    Walk { schema, mode: Mode::Read, path: Vec::new(), built, most: MAX_WORK }.walk(v, ty, false)
 }
 
 /// Validates a write of `v` as `ty` against the writer's schema.
 pub fn validate_write(schema: &Schema, v: &Value, ty: &Type) -> Result<(), PathError> {
+    write_within(schema, v, ty, &mut 0, usize::MAX)
+}
+
+/// `validate_write` of a default, its work counted in `built` (`MAX_WORK`).
+pub(crate) fn validate_default(schema: &Schema, v: &Value, ty: &Type, built: &mut usize) -> Result<(), PathError> {
+    write_within(schema, v, ty, built, MAX_WORK)
+}
+
+fn write_within(schema: &Schema, v: &Value, ty: &Type, built: &mut usize, most: usize) -> Result<(), PathError> {
     if v.depth() > MAX_VALUE_DEPTH {
         return Err(PathError::new(Path::root(), K::TooDeep));
     }
-    Walk { schema, mode: Mode::Write, path: Vec::new() }.walk(v, ty, false).map(|_| ())
+    Walk { schema, mode: Mode::Write, path: Vec::new(), built, most }.walk(v, ty, false).map(|_| ())
 }
 
 /// The type at `path` under `ty`, with whether that position is atomic (inside a set element or
@@ -112,12 +126,15 @@ pub fn misplaced_link(schema: &Schema, v: &Value, ty: &Type, atomic: bool) -> bo
     }
 }
 
-struct Walk<'s, 'v> {
+struct Walk<'s, 'v, 'b> {
     schema: &'s Schema,
     mode: Mode,
     /// Where the walk is, borrowing the keys and elements stepped through: a `Path` is made only
     /// for an error.
     path: Vec<At<'v>>,
+    /// Type nodes its expansions built, and the most they may.
+    built: &'b mut usize,
+    most: usize,
 }
 
 /// A `Step` borrowing its value.
@@ -161,7 +178,7 @@ fn kind_name(t: &Type) -> &'static str {
     }
 }
 
-impl<'v> Walk<'_, 'v> {
+impl<'v> Walk<'_, 'v, '_> {
     fn err(&self, k: K) -> PathError {
         PathError::new(Path(self.path.iter().map(|a| a.step()).collect()), k)
     }
@@ -174,7 +191,10 @@ impl<'v> Walk<'_, 'v> {
     }
 
     fn walk(&mut self, v: &'v Value, ty: &Type, atomic: bool) -> Result<Value, PathError> {
-        let t = self.schema.expand(ty).map_err(|e| self.err(K::Schema(e)))?;
+        let t = self.schema.expand_counting(ty, self.built).map_err(|e| self.err(K::Schema(e)))?;
+        if *self.built > self.most {
+            return Err(self.err(K::Schema("its types expand too far".into())));
+        }
         let t = t.as_ref();
         match (t, v) {
             (Type::Any, _) => return Ok(v.clone()),

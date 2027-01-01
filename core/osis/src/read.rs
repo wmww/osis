@@ -126,6 +126,17 @@ fn materialize(e: &View, tid: &Tid, v: Value, at: usize, limit: usize, bad: &mut
     Ok(v)
 }
 
+/// Whether `v` holds a struct (or map) anywhere.
+fn holds_struct(v: &Value) -> bool {
+    match v {
+        Value::Map(_) => true,
+        Value::List(x) => x.iter().any(holds_struct),
+        Value::Set(x) => x.iter().any(holds_struct),
+        Value::Enum(_, Some(p)) => holds_struct(p),
+        _ => false,
+    }
+}
+
 /// The levels a value at `path` sits below its aspect's root as read (spec/data-model.md §5): a
 /// field, key or index step one (the array or map it reads in), a case or set element step two
 /// (the tag and its array).
@@ -333,18 +344,33 @@ impl Reader<'_> {
             return self.materialize(&tid, &ak, sub, path);
         };
         let (t, atomic) = type_at(s, ty, path)?;
+        // an atom holding a struct may be stored with other fields than the type shows: found in what its collection reads as
+        if let Some(i) = path.0.iter().position(|x| matches!(x, Step::Key(k) | Step::Elem(k) if holds_struct(k))) {
+            let (to, rest) = path.0.split_at(i);
+            let of = self.get_path(tid, key, &Path(to.to_vec()))?;
+            return Ok(of.and_then(|v| value_at(&v, &Path(rest.to_vec())).cloned()));
+        }
         if let Some(sub) = self.raw_at(tid, &ak, path)? {
             let Some(sub) = self.materialize_typed(tid, &ak, s, sub, &t, atomic, path)? else { return Ok(None) };
             return Ok(lenient(tid, &ak, typed_read(s, &sub, &t), |d| self.notify(d)));
         }
-        // an absent struct field reads as its default (spec/versioning.md §5): project the parent
-        let Some((Step::Field(id), parent)) = path.0.split_last() else { return Ok(None) };
-        let parent = Path(parent.to_vec());
-        let Some(sub) = self.raw_at(tid, &ak, &parent)? else { return Ok(None) };
-        let (pt, atomic) = type_at(s, ty, &parent)?;
-        let Some(sub) = self.materialize_typed(tid, &ak, s, sub, &pt, atomic, &parent)? else { return Ok(None) };
-        let Some(projected) = lenient(tid, &ak, typed_read(s, &sub, &pt), |d| self.notify(d)) else { return Ok(None) };
-        Ok(value_at(&projected, &Path(vec![Step::Field(*id)])).cloned())
+        // an absent struct field reads as its default (spec/versioning.md §5), and what is in one as its part of that
+        for (i, step) in path.0.iter().enumerate().rev() {
+            let (Step::Field(id), (parent, rest)) = (step, path.0.split_at(i)) else { continue };
+            let parent = Path(parent.to_vec());
+            let of = type_at(s, ty, &parent)?.0;
+            let default = match s.expand(&of).as_deref() {
+                Ok(Type::Struct(st)) => st.fields.get(id).and_then(|f| s.default_of(f)),
+                _ => None,
+            };
+            let (rest, inside) = (Path(rest.to_vec()), Path(rest.get(1..).unwrap_or_default().to_vec()));
+            if default.is_some_and(|d| value_at(&d, &inside).is_some())
+                && let Some(of) = self.get_path(tid, key, &parent)?
+            {
+                return Ok(value_at(&of, &rest).cloned());
+            }
+        }
+        Ok(None)
     }
 
     /// AKs present on the thing; `TooLarge` when telling a state's presence would hold past the bound.
