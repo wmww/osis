@@ -1110,6 +1110,37 @@ fn a_listener_set_with_a_live_connection_listens_again() {
     });
 }
 
+// spec/sync-transport.md §5 (Key change): a session taken under the old key that the node has not heard of yet as it changes
+// the key is never served
+#[test]
+fn a_session_not_heard_of_before_a_key_change_is_not_served() {
+    use osis_sync::{Input, Listening};
+    use osis_transport::{StaticSecret, link};
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    rt.block_on(async {
+        let w = Duration::from_secs(5);
+        let mut l = osis_sync::TransportLinks::new(Arc::new(osis_transport::Quic::new()), Arc::new(osis_base::SystemClock));
+        let (s1, s2) = (StaticSecret::from_bytes([1; 32]), StaticSecret::from_bytes([2; 32]));
+        let a = l.listen(Listening::Urls, &["quic://127.0.0.1:0".to_string()], &s1).await.unwrap().remove(0);
+        let dialer = osis_transport::Quic::new();
+        let old = link::dial(&dialer, &a, w).await.unwrap();
+        assert!(old.tx.send(b"hi".to_vec(), usize::MAX));
+        // the listener takes it meanwhile, and nobody asks the links for it
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let b = l.listen(Listening::Urls, std::slice::from_ref(&a.url), &s2).await.unwrap().remove(0);
+        let new = link::dial(&dialer, &b, w).await.unwrap();
+        assert!(new.tx.send(b"hi".to_vec(), usize::MAX));
+        let up = tokio::time::timeout(w, async {
+            loop {
+                if let Input::Up { listener, .. } = l.next().await {
+                    return listener;
+                }
+            }
+        });
+        assert_eq!(up.await.expect("the new one is served").0, b.key);
+    });
+}
+
 // spec/sync-transport.md §2: a node that goes, its runtime with it, tells its peers, those it dialed and those that dialed
 // it, over real QUIC and `peer://` sockets on loopback: none waits out the idle timeout.
 #[test]

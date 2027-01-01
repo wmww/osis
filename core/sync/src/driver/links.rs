@@ -93,6 +93,8 @@ pub struct TransportLinks<T: Transport> {
     dialing: BTreeMap<ConnId, JoinHandle<()>>,
     /// Each listener set's listeners, each serving in its task.
     listeners: BTreeMap<Listening, Vec<Served<T::Listener>>>,
+    /// The keys each set's sessions are served under.
+    keys: BTreeMap<Listening, Vec<[u8; 32]>>,
     discovery: Vec<JoinHandle<()>>,
     wake: Option<Mono>,
     accepted: u64,
@@ -114,7 +116,7 @@ impl<T: Transport> TransportLinks<T> {
     /// Links over `transport`, the node's time from `clock` (its engine's).
     pub fn new(transport: Arc<T>, clock: Arc<dyn Clock>) -> TransportLinks<T> {
         let (tx, rx) = mpsc::unbounded_channel();
-        TransportLinks { transport, clock, tx, rx, live: BTreeMap::new(), dialing: BTreeMap::new(), listeners: BTreeMap::new(), discovery: Vec::new(), wake: None, accepted: 0 }
+        TransportLinks { transport, clock, tx, rx, live: BTreeMap::new(), dialing: BTreeMap::new(), listeners: BTreeMap::new(), keys: BTreeMap::new(), discovery: Vec::new(), wake: None, accepted: 0 }
     }
 
     /// Replaces listener set `set` (spec/sync-transport.md §5 One key, Key change): it listens at
@@ -138,6 +140,7 @@ impl<T: Transport> TransportLinks<T> {
             self.live.remove(&conn);
             let _ = self.tx.send(Event::Cut(conn));
         }
+        self.keys.insert(set, keys);
         let ls = r?;
         let mut out = Vec::new();
         let served = self.listeners.entry(set).or_default();
@@ -269,6 +272,8 @@ impl<T: Transport> TransportLinks<T> {
                     Err(e) => Some(Input::Down { conn, error: e.to_string() }),
                 }
             }
+            // (taken before a key change and first heard of after it)
+            Event::Accepted(_, Some(set), key) if !self.keys.get(&set).is_some_and(|ks| ks.contains(&key)) => None,
             Event::Accepted(l, set, key) => {
                 self.accepted += 1;
                 let conn = ConnId(ConnId::ACCEPTED | self.accepted);
