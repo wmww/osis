@@ -42,7 +42,7 @@ Most of the fiddly bugs this project has had came from breaking one of these ups
   - Dropping a case is a call made with Tess on the whole picture, and usually ends in rethinking the property or API so nobody expects the feature. A coordinator working alone may make it, keep moving, and surface it to her.
 - **Removing what a user can do is a change to the model**: it goes to Tess before it is built, or is built so that reversing it is cheap and shown to her at once.
 - **Forks are permanent.** A fork may stand for good; no rule waits for nodes to agree on it. A node with no side waits only for its own user. Forks get the simplest rule to build.
-- **A revoked party reading or acting on new content is a bug** (Tess), however rare or costly to fix: it may wait as an issue, never become part of the design.
+- **A revoked party reading or acting on new content is a bug** (Tess), however rare or costly to fix: it may wait as an issue, never become part of the design—except where indirect revocation waits on downstream key rotations as `vision/permissions.md` (Indirect revocation) specifies.
 - **An arbitrary cap is a bug** (Tess), more so where a hostile party can push toward it: notes/arbitrary-values.md.
 
 **Testing**

@@ -36,7 +36,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot alters another's write, and keeps replaced content purged on replace), overlap-among-valid-commits, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry, simplify-successions (what is named ahead).
 - [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, keys-after-the-build (with may-grant they force rotations).
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds.
-- [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-revoked-write, revoked-party-reads-until-actors-rotate.
+- [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-revoked-write. (Indirect revocation waiting on downstream rotations is expected by `vision/permissions.md`, Indirect revocation.)
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
 - [offline-operations] **Every operation completes with no other node online**: holds, but a node that may not rotate a thing writes nothing there while a rotation is due (rule: spec/keys.md §5).
 - [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (rule: spec/keys.md §12). Past `ROLE_KEEP` with role changes meanwhile nothing tests it.
@@ -59,7 +59,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
 - [no-combining] **No combining**: holds except a-vouch-dated-back-settles-a-fork (notes/vouches.md).
 - [revoked-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
-- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: broken, simplify-successions (beside a fork, an end of an actor's keys left open to one revoked), revoked-party-reads-until-actors-rotate.
+- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: broken, simplify-successions (beside a fork, an end of an actor's keys left open to one revoked). (Indirect revocation waiting on downstream rotations is expected by `vision/permissions.md`, Indirect revocation; issues/revoked-party-reads-until-actors-rotate.md.)
 
 ## Actors (spec/actors.md, Properties)
 - [opaque] **Who is behind an actor is seen by those with a role on the thing behind it alone**: holds.

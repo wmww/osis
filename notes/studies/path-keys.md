@@ -52,7 +52,7 @@ F is an actor with a thing A behind it, T a thing F has a role on, S a successio
 | somebody put out | who was left | **new**: which later texts are whose | as today |
 | a reader of T and of another thing of F's | the same actor; the same commit, where one wrote both | the same, if no path key is used twice | the same |
 
-What stays new follows from naming path keys whole for those in, and single commits for who is out. To hide it an answer has to name every commit singly, 34 bytes each: 34 MB for a million commits in accessible history, at each change of keys. I would take the leak. It is Tess's call.
+What stays new follows from naming path keys whole for those in, and single commits for who is out. To hide it an answer has to name every commit singly, 34 bytes each: 34 MB for a million commits in accessible history, at each change of keys. Tess already approved whole-path-key vouching at this privacy cost (issues/path-keys.md).
 
 **Snapshots.** One is a commit as any, and its certificate stays with it. What it carries no longer says by which path key it was signed, so Design 2 of notes/studies/snapshots.md would have to record that. Nina needs the mend of 3 here too: her first state is a snapshot.
 
@@ -100,7 +100,7 @@ Does each part's verdict stay a function of what its own thing shows? **With the
 - **Encrypted with the thing's data key**: a secret derived from it, else who is granted without history can check nothing (finding 3). Vision should say who must be able to open one.
 - **Not used for role commits and successions**: as here. Stamps and deletes at blind stores belong in that list.
 - **Commit, several paths, one per delta**: as here.
-- **Naming a path key whole** is in no part of vision, which speaks of vouching for commits (vision/permissions.md, Vouches). It needs Tess's word, with what it shows.
+- **Naming a path key whole**: approved by Tess at its minor privacy cost (issues/path-keys.md), though not written into `vision/permissions.md`. Findings 4, 6 and 7 still need Tess's call.
 
 ## The format
 Sizes are for a writer one step behind F. A signature is 3,312 bytes, an ID 34, a public key 1,960, a sealed step 4,131 (8,227 for two, 16,419 for three: each is padded to a power of two).
@@ -115,7 +115,7 @@ Sizes are for a writer one step behind F. A signature is 3,312 bytes, an ID 34, 
 **Certificate**: a path key, the ID of F's key for write, and its signature over the path key's ID, under a domain of its own. 9.5 KB, 9.8 KB as a blob. A record blob of T, wrapped under the roles secret of T's key, in every unit that holds a commit signed by it. It leaves with the last of these.
 
 **Content commit**
-- The header has `authors` in place of the author, its keys and the inner author's hash. Each is a path key's ID (34 bytes), or an actor with its key ID and the hash of its path (about 105). Several authors: path keys only.
+- The header has `authors` in place of the author, its keys and the inner author's hash. Each is a path key's ID (34 bytes), or an actor with its acting key ID and the hash of its path (about 105; also needed for freestanding actors, which have no path key). Several authors may mix path keys and direct acting keys/paths.
 - Each thing written says its author by place, left out where there is one. A path key's `tid` must be that of the thing.
 - Beside the header: `[[place, signature]*]`, each over the commit ID, and the path of an author that signs with its own key. A copy leaves out the signatures of authors it has no part of.
 - A snapshot, and a purge request that write is enough for, are the same. What needs admin is signed with the actor's own key.

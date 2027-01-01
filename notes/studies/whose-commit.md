@@ -163,7 +163,7 @@ Stories: whose-model `tests/attack.rs`. Honest people long apart, some gone for 
 ## Turned down
 | rule | smallest counterexample |
 |---|---|
-| Hidden until vouched for, role commits too (vision read literally) | Mallory minted T and let F in; F revoked her; Rita has that. F's keys change, and Rita hears so before the vouch. The revoke is hidden, Mallory is admin and revokes F. The vouch rests on F's role and comes too late: Rita stays on her side, unshown (modelled) |
+| Hidden until vouched for, role commits too (vision read literally) | Mallory minted T and let F in; F revoked her; Rita has that. F's keys change, and Rita hears so before the vouch. The revoke is hidden, Mallory is admin and revokes F. The vouch rests on F's role and comes too late: Rita stays on her side, unshown (modelled). Note: this fails because Rita silently trusted Mallory's revoke during the unanswered gap, not because every non-`had` rule is impossible (making unanswered conflicting role commits pend/fork instead was not modelled here) |
 | What stood in the last reading is its author's | Mallory, an admin, vouches for a grant made up by F's old keys, and is revoked. It stays (modelled) |
 | A succession is held back at a node until its answer on T comes | the lost phone goes on writing as F until Ann's node opens T, and Mallory, who passes on the succession alone, drags that out. Held back is only what it takes of the past: rule 1 |
 | Another admin answers for F | Mallory's rival of F's keys reaches Olga first. Olga answers by it, and F's honest line falls at every node (modelled) |
