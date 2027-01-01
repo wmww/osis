@@ -46,3 +46,11 @@ fn an_ephemeral_write_ahead_of_a_revoke() {
     let h = play(&[B.shows("bob"), A.revokes(B), C.shows("carol")]);
     check(&h, |n| assert_eq!(status(n).as_deref(), Some("carol")));
 }
+
+// spec/sync-compaction.md §2: what an ephemeral write came under is no more durable than it is, though it waited here for the right
+// to read it. (Debug builds hold a node that stops to what an open gives: `B`'s does.)
+#[test]
+fn one_that_waited_for_a_grant_leaves_nothing_durable() {
+    let h = play(&[A.revokes(B), B.restarts(), C.shows("early"), A.grants(B, Role::Write), B.restarts()]);
+    check(&h, |n| assert_eq!(n.value(THING, STATUS), Some(s("early"))));
+}

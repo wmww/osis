@@ -42,7 +42,7 @@ pub trait Fact: Sized + 'static {
         Vec::new()
     }
     /// Whether the row is memory: as its key's owner is. `None`: its owner is not held, so a row
-    /// stays where it is (a new one durable).
+    /// stays where it is (a new one is of its transaction's class).
     fn memory(ix: &Indexes, k: &KeyOf<Self>, _: &ValOf<Self>) -> Option<bool> {
         k.memory(ix)
     }
@@ -257,7 +257,7 @@ impl<F: Fact> Indexed for Facts<F> {
                 continue;
             };
             let mut held = txn.get_local(&key)?.is_some();
-            let here = held && txn.local_in_memory(&key);
+            let here = if held { txn.local_in_memory(&key) } else { txn.is_memory() };
             let memory = F::memory(ix, &k, v).unwrap_or(here);
             // removed and added again in the other class: it moves there
             if held && memory != here {

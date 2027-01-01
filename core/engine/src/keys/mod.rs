@@ -137,8 +137,6 @@ pub(crate) fn check_part(h: &osis_commit::Header, (ai, d): &(usize, osis_commit:
             Ok(osis_keys::well_formed(&a.tid, &r.supersedes, &keys, None)?)
         }
         "secrets.0" => secrets_body(d.fragment()).map(drop).ok_or(crate::error::Error::BadInput("secrets.0 does other than add")),
-        // (a vouch is its one part and a list: spec/actors.md §5.1)
-        "vouches.0" if h.list.is_none() || h.aspects.len() != 1 || r.against.is_empty() => Err(crate::error::Error::BadInput("vouches.0 that is no vouch")),
         _ => Ok(()),
     }
 }
