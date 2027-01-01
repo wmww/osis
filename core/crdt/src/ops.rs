@@ -309,6 +309,8 @@ pub(crate) fn edits(st: Option<&Fragment>, enc: Encoding) -> Result<(), Error> {
             Some(Value::Int(_) | Value::Float(_)) => enc == Encoding::Register || enc.bag_kind().is_some(),
             _ => enc == Encoding::Register,
         },
+        // one written empty (`W`) hides nothing, as an untyped `{}` where the type has a struct
+        crate::state::SlotRef::Frag(Fragment::Map(m)) if enc != Encoding::Map => m.meta.w.is_some() && !m.entries.keys().any(|id| m.is_live(id)),
         crate::state::SlotRef::Frag(f) => f.encoding() == enc,
     };
     if fits { Ok(()) } else { Err(Error::Mismatch("the value there is of another type: set it whole")) }
