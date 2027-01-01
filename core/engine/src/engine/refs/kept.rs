@@ -5,7 +5,7 @@
 //! released): a strong holds its target and needs it. Local and
 //! rebuildable, in three store index tables:
 //! - `PARTS`: source ‖ AK ‖ 0 ‖ commit ‖ part (u32): the references that held body holds, by
-//!   target and kind with counts, and the large values it holds, by content hash with counts
+//!   target and kind with counts, and the large values it holds, by tree (`refs::tree_of`) with counts
 //!   (`Part`), each commit's parts with a row in `Indexes::kept_parts`. A large value counts as its
 //!   references, read once per aspect into its row of the reference index (`refs::move_link`, the
 //!   row's `kept` count), counted once its chunks are held (`credit`).
@@ -49,9 +49,9 @@ fn part_key(source: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Vec<u8> {
     [source.as_bytes().as_slice(), ak.as_str().as_bytes(), &[0], &c.0, &(ai as u32).to_be_bytes()].concat()
 }
 
-/// What a held body holds: its references by target and kind and its large values by content
-/// hash, with counts. A `PARTS` row: the number of references (u32), each target ‖ kind ‖ count
-/// (u64), each hash ‖ count (u64).
+/// What a held body holds: its references by target and kind and its large values by tree, with
+/// counts. A `PARTS` row: the number of references (u32), each target ‖ kind ‖ count
+/// (u64), each tree ‖ count (u64).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Part {
     refs: BTreeMap<(Tid, RefKind), u64>,
@@ -101,8 +101,9 @@ fn held_part<R: Reads + ?Sized>(tx: &mut R, source: &Tid, ak: &Ak, c: &CommitId,
         f.each_value(&mut |v| {
             v.each_reference_or_link(&mut |r| match r {
                 Value::Link(l) => {
-                    *out.links.entry(l.hash).or_default() += 1;
-                    links.insert(l.hash, **l);
+                    let h = super::tree_of(l);
+                    *out.links.entry(h).or_default() += 1;
+                    links.insert(h, **l);
                 }
                 r => {
                     if let Some((k, t)) = RefKind::of(r) {
@@ -126,7 +127,7 @@ fn refs_of(refs: &[Value], n: i64, out: &mut BTreeMap<(Tid, RefKind), i64>) {
 }
 
 /// A large value `source`'s held history holds `n` times became whole with references `refs`
-/// (`refs::count_earlier`): they count.
+/// (`refs::fetched`): they count.
 pub(super) fn credit(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, refs: &[Value], n: u64) -> Result<()> {
     let mut d = BTreeMap::new();
     refs_of(refs, n as i64, &mut d);
@@ -269,8 +270,7 @@ fn act(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
             *moved.entry(*h).or_default() -= *n as i64;
         }
         for (h, n) in moved.into_iter().filter(|x| x.1 != 0) {
-            let (refs, earlier) = super::move_link(tx, &t, &ak, &h, links.get(&h), n, true)?;
-            refs_of(&refs, n + earlier as i64, &mut d);
+            refs_of(&super::move_link(tx, &t, &ak, &h, links.get(&h), n, true)?, n, &mut d);
         }
         for ((target, kind), n) in d {
             bump(tx, &t, &target, kind, &ak, n)?;

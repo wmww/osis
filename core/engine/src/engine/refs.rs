@@ -22,13 +22,21 @@ use std::collections::BTreeMap;
 pub(crate) const TO: &[u8] = b"node/refs to";
 /// Rows by source: source ‖ AK length (u16) ‖ AK ‖ target ‖ kind, the count (u64).
 pub(crate) const FROM: &[u8] = b"node/refs from";
-/// The large values `(source, AK)` reads (spec/data-model.md §6), by content hash: source ‖ AK
-/// length ‖ AK ‖ hash, a `LinkRow`. A large value's references count from its row, read once
+/// The large values `(source, AK)` reads (spec/data-model.md §6), by the tree each link reads (`tree_of`): source ‖ AK
+/// length ‖ AK ‖ that, a `LinkRow`. A large value's references count from its row, read once
 /// when it is first read there (or when the blob it waited for came), never again.
 pub(crate) const LINKS: &[u8] = b"node/refs links";
 /// Large values whose references wait for a blob not held: blob ‖ source ‖ AK length ‖ AK ‖
-/// hash, empty. Read again when the blob is stored (`fetched`).
+/// tree, empty. Read again when the blob is stored (`fetched`).
 pub(crate) const WAITS: &[u8] = b"node/refs waits";
+
+/// What names the row of large value `l`: all that a read of it follows.
+///
+/// Invariant: what one link reads says nothing of another's, of the same content or said to be: that one's blobs may be held
+/// where this one's are lost, and a hash in a link is its writer's word until read.
+pub(super) fn tree_of(l: &Link) -> [u8; 32] {
+    osis_base::hash::hash(&[l.blob.0, l.hash, l.key].concat())
+}
 
 /// Whether a `kind` row on `ak` holds its target as a strong in a current value does
 /// (spec/data-model.md §8 What counts): a signal has no current value, so a held fire's strongs
@@ -99,8 +107,7 @@ pub struct Reference {
     pub count: u64,
 }
 
-/// Count changes by target and kind, and of each large value read (by content hash, with a
-/// link to it), whose references `note` counts from its row (`move_link`).
+/// Count changes by target and kind, and of each large value read (by `tree_of`, with its link), whose references `note` counts from its row (`move_link`).
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct Delta(BTreeMap<(Tid, RefKind), i64>, BTreeMap<[u8; 32], (Link, i64)>);
 
@@ -111,7 +118,7 @@ impl Delta {
         f.each_read_value(&mut |v| {
             drop(osis_base::costs::span("refs: value read"));
             v.each_reference_or_link(&mut |r| match r {
-                Value::Link(l) => self.1.entry(l.hash).or_insert((**l, 0)).1 += sign,
+                Value::Link(l) => self.1.entry(tree_of(l)).or_insert((**l, 0)).1 += sign,
                 r => self.count(r, sign),
             });
         });
@@ -128,7 +135,7 @@ impl Delta {
             self.count(r, n);
         }
     }
-    /// Counts each large value's references, `held` by content hash, as many times as it is read.
+    /// Counts each large value's references, `held` by tree, as many times as it is read.
     fn count_links(&mut self, held: &BTreeMap<[u8; 32], Vec<Value>>) {
         for (h, (_, n)) in std::mem::take(&mut self.1) {
             self.count_all(held.get(&h).map(Vec::as_slice).unwrap_or_default(), n);
@@ -209,9 +216,9 @@ pub(crate) fn note(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, mut d: Delta) -> Resu
     if !indexed(ak) {
         return Ok(());
     }
-    for (_, (l, n)) in std::mem::take(&mut d.1).into_iter().filter(|x| x.1.1 != 0) {
-        let (refs, earlier) = move_link(tx, source, ak, &l.hash, Some(&l), n, false)?;
-        d.count_all(&refs, n + earlier as i64);
+    for (h, (l, n)) in std::mem::take(&mut d.1).into_iter().filter(|x| x.1.1 != 0) {
+        let refs = move_link(tx, source, ak, &h, Some(&l), n, false)?;
+        d.count_all(&refs, n);
     }
     note_rows(tx, source, ak, d)
 }
@@ -276,64 +283,27 @@ fn put_link(tx: &mut Tx<'_>, ak: &Ak, lk: &[u8], row: Option<&LinkRow>, was: Opt
     Ok(())
 }
 
-/// Moves how many times `(source, ak)` reads the large value with content hash `h` (`l` a link
-/// to it, needed for a first read) by `n`: its state's or held fires' reads, or, `kept`, its held
-/// history's (`kept`). Its row made as it is first read (its references read then, or a wait
-/// for the blob they lack; a row still waiting tries each link of that content given again),
-/// gone with its last read of either. Returns the references it counts, and how many earlier
-/// reads of the same side they count for first now; the other side's earlier reads are counted
-/// here (`count_earlier`).
-pub(super) fn move_link(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, h: &[u8; 32], l: Option<&Link>, n: i64, kept: bool) -> Result<(Vec<Value>, u64)> {
+/// Moves how many times `(source, ak)` reads the large value of tree `h` (`l` its link, needed for a first read) by `n`: its
+/// state's or held fires' reads, or, `kept`, its held history's (`kept`). Its row made as it is first read (its references
+/// read then, or a wait for the blob they lack), gone with its last read of either. The references each read counts.
+pub(super) fn move_link(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, h: &[u8; 32], l: Option<&Link>, n: i64, kept: bool) -> Result<Vec<Value>> {
     let lk = link_key(source, ak, h);
     let links = tx.txn.index(LINKS)?;
     let old = tx.txn.table_get(links, &lk)?.map(|v| LinkRow::decode(&v)).transpose()?;
     let was = old.as_ref().and_then(|r| r.refs.as_ref().err().copied());
     let mut row = match (old, l) {
         (Some(r), _) => r,
-        (None, Some(l)) if n > 0 => LinkRow { link: *l, count: 0, kept: 0, refs: Err(l.blob) },
+        (None, Some(l)) if n > 0 => LinkRow { link: *l, count: 0, kept: 0, refs: crate::engine::large::link_references(tx, source, l)? },
         // read nowhere: nothing counted
-        _ => return Ok((Vec::new(), 0)),
+        _ => return Ok(Vec::new()),
     };
-    let mut earlier = None;
-    if let Some(l) = l.filter(|l| n > 0 && row.refs.is_err() && (was.is_none() || row.link != **l)) {
-        match crate::engine::large::link_references(tx, source, l)? {
-            Ok(refs) => {
-                earlier = Some((row.count, row.kept));
-                (row.link, row.refs) = (*l, Ok(refs));
-            }
-            Err(b) if was.is_none() => row.refs = Err(b),
-            Err(_) => {}
-        }
-    }
     let side = if kept { &mut row.kept } else { &mut row.count };
     *side = u64::try_from(*side as i64 + n).map_err(|_| Error::Corrupt("large value count below zero"))?;
-    let refs = row.refs.clone().unwrap_or_default();
     put_link(tx, ak, &lk, (row.count + row.kept > 0).then_some(&row), was)?;
-    let Some((count, held)) = earlier else { return Ok((refs, 0)) };
-    if kept {
-        count_earlier(tx, source, ak, &refs, count, 0)?;
-        Ok((refs, held))
-    } else {
-        count_earlier(tx, source, ak, &refs, 0, held)?;
-        Ok((refs, count))
-    }
+    Ok(row.refs.unwrap_or_default())
 }
 
-/// A large value's row turned whole with references `refs`: they count for the reads made of it
-/// before, `count` by the state or held fires, `kept` by held history.
-fn count_earlier(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, refs: &[Value], count: u64, kept: u64) -> Result<()> {
-    if kept > 0 {
-        kept::credit(tx, source, ak, refs, kept)?;
-    }
-    if count == 0 {
-        return Ok(());
-    }
-    let mut d = Delta::default();
-    d.count_all(refs, count as i64);
-    note(tx, source, ak, d)
-}
-
-/// The `LINKS` rows of `(source, ak)` by content hash.
+/// The `LINKS` rows of `(source, ak)` by tree.
 pub(super) fn stored_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<BTreeMap<[u8; 32], LinkRow>> {
     let links = tx.txn.index(LINKS)?;
     let pre = from_prefix(source, ak);
@@ -347,7 +317,7 @@ pub(super) fn stored_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<BTr
     Ok(out)
 }
 
-/// Sets how many times `(source, ak)` reads each large value to `want` (by content hash);
+/// Sets how many times `(source, ak)` reads each large value to `want` (by tree);
 /// the references each counts after.
 fn set_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, want: &BTreeMap<[u8; 32], (Link, i64)>) -> Result<BTreeMap<[u8; 32], Vec<Value>>> {
     let old = stored_links(tx, source, ak)?;
@@ -359,7 +329,7 @@ fn set_links(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, want: &BTreeMap<[u8; 32], (
     let mut out = BTreeMap::new();
     for (h, (l, n)) in want.iter().filter(|x| x.1.1 != 0) {
         let had = old.get(h).map_or(0, |r| r.count as i64);
-        out.insert(*h, move_link(tx, source, ak, h, Some(l), n - had, false)?.0);
+        out.insert(*h, move_link(tx, source, ak, h, Some(l), n - had, false)?);
     }
     Ok(out)
 }
@@ -387,7 +357,10 @@ pub(crate) fn fetched(tx: &mut Tx<'_>, ids: &[BlobId]) -> Result<()> {
         row.refs = crate::engine::large::link_references(tx, &source, &row.link)?;
         put_link(tx, &ak, &lk, Some(&row), Some(was))?;
         if let Ok(refs) = &row.refs {
-            count_earlier(tx, &source, &ak, refs, row.count, row.kept)?;
+            kept::credit(tx, &source, &ak, refs, row.kept)?;
+            let mut d = Delta::default();
+            d.count_all(refs, row.count as i64);
+            note_rows(tx, &source, &ak, d)?;
         }
     }
     Ok(())

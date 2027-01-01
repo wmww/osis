@@ -312,6 +312,49 @@ fn what_counts_as_a_reference() {
     assert_eq!(refs(&p), [(a("t:refs.0"), weak)]);
 }
 
+// spec/data-model.md §8 What counts: one large member two add at once, each as a tree of its own, holds its references as
+// soon as it reads, whichever tree is whole here, in whatever order the two and their blobs come.
+#[test]
+fn a_large_member_in_two_trees_holds_its_references() {
+    let mut nodes = Nodes::new(3, 11).peers;
+    let who: Vec<_> = nodes.iter().map(|p| p.engine.node_actor()).collect();
+    let mut m = Mutation::new();
+    let [t, x] = [0; 2].map(|_| nodes[0].engine.new_thing(&mut m, who[0]));
+    nodes[0].commit(m).unwrap();
+    for a in &who[1..] {
+        nodes[0].engine.grant(&t, *a, &grant(osis_base::Role::Write)).unwrap();
+    }
+    let packs = on(&mut nodes[0], &t);
+    for p in &mut nodes[1..] {
+        p.engine.hold(osis_base::Strong(t)).unwrap();
+        for pk in &packs {
+            p.receive(pk).unwrap();
+        }
+    }
+    let member = Value::List(vec![Value::Strong(x), Value::Bytes(vec![7; 200_000])]);
+    let adds = [0, 1].map(|i| {
+        let c = write(&mut nodes[i], t, "x:set.0", vec![], Op::Add(member.clone())).unwrap();
+        nodes[i].engine.package(&c).unwrap().unwrap()
+    });
+    for order in [[0, 1], [1, 0]] {
+        for whole in [0, 1] {
+            for late in [false, true] {
+                let mut p = nodes[2].copy().unwrap();
+                for i in order {
+                    let blobs = if i == whole && !late { adds[i].blobs.clone() } else { Vec::new() };
+                    p.receive(&Package { blobs, ..adds[i].clone() }).unwrap();
+                }
+                if late {
+                    p.engine.put_blobs(adds[whole].blobs.clone()).unwrap();
+                }
+                let reads = p.engine.get_full(&t, &ak("x:set.0")).is_ok_and(|v| v == Some(Value::Set([member.clone()].into())));
+                let holds = p.engine.references_to(&x).unwrap().iter().any(|r| r.source == t);
+                assert_eq!(holds, reads, "{order:?}, {whole} whole, late {late}");
+            }
+        }
+    }
+}
+
 // notes/api.md Commits: pages of commits by time from either end, a bound not counting itself, each body as
 // written though replaced since; one past the bytes asked for says so.
 #[test]
