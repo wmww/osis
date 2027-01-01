@@ -30,5 +30,5 @@ pub use forensic::{Ciphers, Evidence, Recovered, Source, attack};
 pub use overlay::ROW_COST as MEM_ROW_COST;
 pub use pager::StoreConfig;
 pub use record::{RECORD_BUDGET, Record, RecordId, RecordRow};
-pub use root::{FileRoot, MemoryRoot, RootRecord, RootStorage};
+pub use root::{FileRoot, MemoryRoot, RootRecord, RootStorage, sync_parent};
 pub use store::{AspectUnit, Pending, PendingKind, Reads, Shred, Store, StoreView, Suspended, Table, Transaction, bytes_handed};

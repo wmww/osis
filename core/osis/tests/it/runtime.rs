@@ -22,6 +22,23 @@ fn a_store_it_cannot_write_names_the_path() {
     assert!(matches!(&e, Error::Storage(m) if m.contains(d.0.to_str().unwrap())), "{e:?}");
 }
 
+// A store made is there after a power cut, its folder too: where that cannot be made sure (a parent that may not be
+// opened to sync it), `create` fails, and again over the folder it left.
+#[cfg(unix)]
+#[test]
+fn a_store_whose_folder_may_be_lost_is_not_made() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new("folder-lost");
+    std::fs::create_dir_all(&d.0).unwrap();
+    let mode = |m| std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(m)).unwrap();
+    let create = || osis::internals::create(at(&d.0.join("a"), Runtime::None));
+    mode(0o300);
+    let made = [create().map(drop), create().map(drop)];
+    mode(0o700);
+    assert!(made.iter().all(|r| matches!(r, Err(Error::Storage(_)))), "{made:?}");
+    assert_eq!(create().unwrap().close().unwrap(), osis::Close::Closed);
+}
+
 // notes/api.md Errors: a store that lost a file, or holds one of another time, is told by its files, and neither
 // `create` nor `open` writes over what is left; whole again, it reads. A directory with none is `NoStore`, and
 // opening it makes nothing.

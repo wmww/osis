@@ -119,7 +119,7 @@ impl RootStorage for MemoryRoot {
     }
 }
 
-pub use file::FileRoot;
+pub use file::{FileRoot, sync_parent};
 
 mod file {
     use super::*;
@@ -133,6 +133,12 @@ mod file {
 
     fn io(e: std::io::Error) -> BackendError {
         BackendError::Io(e.to_string())
+    }
+
+    /// Makes durable that `path` is there, or gone: a file's own sync says nothing of its directory.
+    pub fn sync_parent(path: &Path) -> Result<(), BackendError> {
+        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        File::open(dir).and_then(|d| d.sync_all()).map_err(io)
     }
 
     /// Root in a file of two fixed slots overwritten in place (never renamed, so no stale copy
@@ -206,11 +212,6 @@ mod file {
             Ok(())
         }
 
-        /// Makes the file's being there, or gone, durable.
-        fn sync_dir(&self) -> Result<(), BackendError> {
-            let dir = self.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-            File::open(dir).and_then(|d| d.sync_all()).map_err(io)
-        }
     }
 
     impl RootStorage for FileRoot {
@@ -231,7 +232,7 @@ mod file {
             self.write_slot(&mut f, first, &bytes)?;
             self.write_slot(&mut f, 1 - first, &bytes)?;
             // a file with no record in it may be new
-            if slots.is_empty() { self.sync_dir() } else { Ok(()) }
+            if slots.is_empty() { sync_parent(&self.path) } else { Ok(()) }
         }
 
         /// Writes the newest record over both slots, whatever they read: a crash between the slot writes leaves the
@@ -244,7 +245,7 @@ mod file {
             let mut f = OpenOptions::new().read(true).write(true).open(&self.path).map_err(io)?;
             self.write_slot(&mut f, 0, &bytes)?;
             self.write_slot(&mut f, 1, &bytes)?;
-            self.sync_dir()
+            sync_parent(&self.path)
         }
 
         /// Overwrites both slots in place (each synced), then removes the file and syncs its
@@ -259,7 +260,7 @@ mod file {
             self.write_slot(&mut f, 1, &[0; SLOT])?;
             drop(f);
             std::fs::remove_file(&self.path).map_err(io)?;
-            self.sync_dir()
+            sync_parent(&self.path)
         }
     }
 }

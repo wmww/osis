@@ -431,12 +431,17 @@ fn disk(store: &Store, make: bool) -> Result<(Box<dyn osis_store::Backend>, Box<
                 (false, false) if !make => return Err(Error::NoStore),
                 _ => {}
             }
-            let mut d = std::fs::DirBuilder::new();
-            d.recursive(true);
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut d, 0o700);
             let bad = |e: &dyn std::fmt::Display| Error::Storage(format!("{}: {e}", p.display()));
-            d.create(p).map_err(|e| bad(&e))?;
+            if make {
+                let mut d = std::fs::DirBuilder::new();
+                d.recursive(true);
+                #[cfg(unix)]
+                std::os::unix::fs::DirBuilderExt::mode(&mut d, 0o700);
+                // the folder's own too where it is there: an earlier making may have been cut short
+                let made = p.ancestors().take_while(|a| !a.as_os_str().is_empty() && !a.exists()).count().max(1);
+                d.create(p).map_err(|e| bad(&e))?;
+                p.ancestors().take(made).try_for_each(osis_store::sync_parent).map_err(|e| bad(&e))?;
+            }
             let b = osis_store::RedbBackend::open(&p.join("db.redb")).map_err(|e| match e {
                 e @ osis_store::BackendError::Io(_) => bad(&e),
                 e => told(p, e.into()),
