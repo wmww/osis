@@ -15,6 +15,7 @@ There is one dev profile. Every new combination of profile, features, `RUSTFLAGS
 - GUI: `cargo test -p osis-kit -p osis-app --no-fail-fast`, `cargo clippy -p osis-kit -p osis-app -p osis-android --all-targets -- -D warnings`. Android: `app/android/with-ndk aarch64-linux-android cargo clippy -p osis-android --target aarch64-linux-android -- -D warnings`.
 - A property or by-hand test: `cargo test -p <crate> --test it -- --ignored <name>`. By cause: `tools/ignores.py [--run LOGDIR] PREFIX`.
 - Networking, by hand: `tools/heavy --short cargo test --no-fail-fast --tests -- --ignored quic relay lan --skip repro_ --skip landing`.
+- Two real nodes on a LAN, touching no real one: inside `unshare -rnm`, a veth pair between that network and a second one, each with a private address and a default route, and an `osis` CLI store in each (`link make` and `serve` in one, `link redeem` in the other).
 - Old against new: `tools/bin-at REV OUT -p <crate>` builds REV's test binary. It needs a clean tree and changes it while it builds: edit nothing.
 - Release builds and benches are the coordinator's, never inside a task.
 
