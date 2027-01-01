@@ -1,0 +1,17 @@
+[package]
+name = "whose-model"
+description = "Throwaway model of whose commit it is once an actor's keys have changed (notes/studies/whose-commit.md)."
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+roles-model = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+[lints.clippy]
+all = { level = "allow", priority = -1 }
