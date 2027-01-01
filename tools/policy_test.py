@@ -17,6 +17,7 @@ def fail(msg):
 
 
 ISSUE = "issues/sync-unbuilt.md"
+OLD = "tools/old-words.toml"
 V = "OSIS" + "_"  # split, so this file names no variable env_vars would count
 # (path, old text or None to append, new text)
 PLANTS = [
@@ -44,6 +45,14 @@ PLANTS = [
      f"#[test]\n#[ignore = \"{ISSUE}\"]\nfn planted_ignored_unnamed() {{}}\n"),
     # row_prefixes
     ("core/sync/src/life.rs", None, '\nconst PLANTED_ROW: &[u8] = b"zq/";\nconst PLANTED_SUB: &[u8] = b"zq/x";\nfn planted_inline() -> &\'static [u8] { b"zr/k" }\n'),
+    # swallowed_failures, sync_hashed; near misses: a line saying why, a comment
+    ("core/sync/src/life.rs", None, "\nfn planted_swallowed() { let _x = engine.peers(3).unwrap_or_default(); }\n"
+     "fn planted_said() { let _x = engine.peers(4).ok(); } // not an answer: a trace\n"
+     "struct PlantedMap(HashMap<u8, u8>);\n// planted HashSet\n"),
+    # signer_idents; near miss: a string
+    ("core/base/src/format.rs", None, '\nfn planted_sig' 'ner() { let _ = "sig' 'ner"; }\n'),
+    # promises: an id the board lacks
+    ("core/base/src/planted_promise.rs", None, "// promise: planted-promise\n#[test]\nfn planted_promised() {}\n"),
     # pinned_seeds
     ("core/sync/tests/it/faults.rs", None, "\nfn planted_seed() { let _ = World::new(77); let _ = world(0, 3); let _ = w.history(5); }\n"),
     # doc_refs
@@ -102,6 +111,10 @@ EXPECT = [  # regexes the output must hold
     r"core/base/src/planted_ignore\.rs:5: #\[ignore\] names issues/sync-unbuilt\.md, which does not name the test planted_ignored_unnamed",
     r"sync store: row key 'zq/x' \(core/sync/src/life\.rs:\d+ PLANTED_SUB\) and 'zq/' \(core/sync/src/life\.rs:\d+ PLANTED_ROW\) collide|sync store: row key 'zq/' \(core/sync/src/life\.rs:\d+ PLANTED_ROW\) and 'zq/x' \(core/sync/src/life\.rs:\d+ PLANTED_SUB\) collide",
     r"core/sync/src/life\.rs: a row key `b\"zr/\.\.\.` written as a literal",
+    r"core/sync/src/life\.rs:\d+: an engine or store call's error read as an answer",
+    r"core/sync/src/life\.rs:\d+: a hashed collection in sync",
+    r"core/base/src/format\.rs:\d+: identifier `planted_sig" "ner`",
+    r"core/base/src/planted_promise\.rs: test planted_promised names promise 'planted-promise'",
     r"core/sync/tests/it/faults\.rs:\d+: World::new\(77, \.\.\) pins a seed",
     r"notes/build\.md:\d+: notes/no-such-planted\.md does not exist",
     r"notes/build\.md:\d+: notes/gate\.md, \"planted nonexistent section\": no such section",
@@ -131,12 +144,22 @@ ABSENT = [  # near misses: what the plants show must not be reported
     r"Account\.tla",
     r"faults\.rs:\d+: (world|history)\(",
     r"planted.fresh",
+    r"(?s)(read as an answer.*){2}|(a hashed collection.*){2}|(identifier `.*){2}",
     r'core/crdt/src/lib\.rs:\d+: uses "de' 'mote"',
     r'issues/ephemeral-signals\.md:\d+: uses "kee' 'per"',
     r'(notes/sync\.md|format\.rs):\d+: uses "fron' 'tier"',
     r'vision/abstract-model\.md:\d+: uses "dem' 'ote"',
     r"engine-lost-access\.md:\d+: heading",
     r"issues/planted-tags\.md: tag `engine`",
+]
+
+# (path, text or None to delete the file, new text, what is reported of a file the landing leaves alone)
+LANDINGS = [
+    ("issues/schemas.md", None, "", r"^notes/versioning\.md:\d+: issues/schemas\.md does not exist"),
+    ("notes/gate.md", "## Time limits", "## Limits", r"^tools/limits\.py:\d+: notes/gate\.md, \"time limits"),
+    ("notes/architecture.md", "`blake3`", "blake3", r"^dependency `blake3`"),
+    ("notes/promises.md", "- [", "- x[", r"^core/.*names promise"),
+    (OLD, "# ---- refused everywhere ----\n", "# ---- refused everywhere ----\n\"planted\" = { now = \"x\", find = '\\bBLAKE3\\b' }\n", r'^spec/data-model\.md:\d+: uses "planted"'),
 ]
 
 
@@ -178,9 +201,26 @@ def main():
         for e in ABSENT:
             if re.search(e, out):
                 fail(f"reported a near miss: {e}")
+        # landings that leave what they make wrong elsewhere: policy reads the tree, not the change
+        git("-c", "user.name=x", "-c", "user.email=x", "commit", "-qm", "clean")  # the index: the tree before the plants
+        for path, old, new, want in LANDINGS:
+            git("reset", "-q", "--hard")
+            git("clean", "-fdq")
+            p = os.path.join(d, path)
+            if old is None:
+                os.remove(p)
+            else:
+                text = open(p).read()
+                if old not in text:
+                    fail(f"landing {path}: {old!r} is not there")
+                open(p, "w").write(text.replace(old, new))
+            git("add", "-A")
+            code, one = policy()
+            if code == 0 or not re.search(want, one, re.M):
+                fail(f"landing {path}: not reported: {want}")
         if fails:
             print(out)
-    print("policy_test: " + ("FAILED" if fails else f"ok, {len(EXPECT)} planted violations found, {len(ABSENT)} near misses passed"))
+    print("policy_test: " + ("FAILED" if fails else f"ok, {len(EXPECT)} planted violations found, {len(ABSENT)} near misses passed, {len(LANDINGS)} landings found wrong elsewhere"))
     return fails
 
 
