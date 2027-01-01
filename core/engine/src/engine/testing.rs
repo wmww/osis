@@ -165,6 +165,7 @@ impl Engine {
                 blob_stamps: self.blob_stamps.clone(),
                 depth: 0,
                 shut: self.shut,
+                fault: self.fault.clone(),
                 store_rng: self.store_rng.test_copy(),
                 rng: self.rng.test_copy(),
                 core,
@@ -794,6 +795,7 @@ impl super::Core {
             faults: _,
             #[cfg(debug_assertions)]
             unchecked: _,
+            erased: _,
         } = self;
         // the redelivery table says what is still to be named again, and an open names it all
         // (issues/redeliver-reopens-at-every-open.md)

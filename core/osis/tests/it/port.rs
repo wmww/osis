@@ -12,7 +12,10 @@ use std::sync::Arc;
 
 /// Node `seed` on `net`, listening.
 fn node(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> (Osis, osis::Address) {
-    let mut o = cfg(seed, MemStore::new(), c);
+    node_on(cfg(seed, MemStore::new(), c), net)
+}
+
+fn node_on(mut o: osis::internals::Opening, net: &ManualNet) -> (Osis, osis::Address) {
     o.app.internals.net = Some(net.clone());
     let db = osis::internals::create(o).unwrap();
     let addr = db.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
@@ -61,9 +64,16 @@ struct World {
 }
 
 fn world(role: Option<Role>) -> World {
+    world_of(role, false)
+}
+
+/// `pump`: the node's watches are called by this thread (`Knobs::pump`).
+fn world_of(role: Option<Role>, pump: bool) -> World {
     let c = clock();
     let net = ManualNet::new(c.clone());
-    let (a, addr) = node(&net, 1, &c);
+    let mut o = cfg(1, MemStore::new(), &c);
+    o.app.internals.pump = pump;
+    let (a, addr) = node_on(o, &net);
     let (t, actor) = crate::common::thing_and_actor(&a);
     let mut w = a.write();
     let home = w.create_held_with_admin(actor).unwrap();
@@ -100,6 +110,58 @@ fn a_hidden_thing_reads_as_unknown_through_a_thin_client() {
         assert_eq!(x.commit().unwrap_err(), Error::UnknownThing { tid: t }, "as never known");
     }
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
+}
+
+// notes/client-port.md §1 (Watches): of all a client's watch reads, its node reads again what something moved, and tells
+// that alone.
+#[test]
+fn a_clients_watch_costs_its_node_what_moved_at_n_and_10n() {
+    use osis::internals::costs;
+    let cost = |n: usize| {
+        let w = world_of(Some(Role::Read), true);
+        let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
+        let ks: Vec<String> = (0..n).map(|i| format!("x:k{i}.0")).collect();
+        w.a.commit_with(|x| ks.iter().try_for_each(|k| x.at(w.t, untyped(k)).set(&Value::Int(0)))).unwrap();
+        let (_w, rx) = crate::common::follow(&cl, move |r| ks.iter().map(|k| r.at(w.t, untyped(k)).get().unwrap()).collect::<Vec<_>>());
+        cl.settle().unwrap();
+        assert_eq!(rx.try_iter().last().unwrap().len(), n);
+        costs::take();
+        w.a.commit_set(w.t, untyped("x:k3.0"), &Value::Int(1)).unwrap();
+        cl.settle().unwrap();
+        let cs = costs::take();
+        assert_eq!(rx.try_iter().map(|v| v[3].clone()).collect::<Vec<_>>(), [Some(Value::Int(1))]);
+        ["port: row read", "port: notify"].map(|x| cs.iter().find(|c| c.0 == x).map_or(0, |c| c.2))
+    };
+    assert_eq!(cost(10), cost(100));
+    assert_eq!(cost(10), [1, 1]);
+}
+
+// notes/client-port.md §1 (Watches): beside a busy writer all that one reading of a client's watch reads is of one moment, a
+// row read for the first time with those told long ago.
+#[test]
+fn a_clients_reading_is_of_one_moment_beside_a_writer() {
+    let w = world(Some(Role::Read));
+    let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
+    let put = |v: i64| w.a.commit_with(|x| ["x:a.0", "x:b.0", "x:c.0"].iter().try_for_each(|k| x.at(w.t, untyped(k)).set(&Value::Int(v)))).unwrap();
+    put(0);
+    std::thread::scope(|s| {
+        // one write beside each reading: the test network runs until it is quiet
+        let (go, writes) = channel::<i64>();
+        s.spawn(move || writes.iter().for_each(&put));
+        let watch = cl.watch(|_| {});
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..200 {
+            w.c.advance(1);
+            go.send(i as i64 + 1).unwrap();
+            // another of them is new each time
+            let ks = ["x:a.0", "x:b.0", "x:c.0"].into_iter().cycle().skip(i % 3).take(2 - i % 2);
+            let got = watch.read(|r| ks.clone().map(|k| r.at(w.t, untyped(k)).get()).collect::<osis::Result<Vec<_>>>()).unwrap();
+            assert!(got.windows(2).all(|x| x[0] == x[1]), "{i}: {got:?}");
+            seen.insert(got[0].clone());
+        }
+        drop(go);
+        assert!(seen.len() > 2, "{seen:?}");
+    });
 }
 
 // spec/sync-transport.md §6 (A client's roles): a write the client's actor may not make is code 3.

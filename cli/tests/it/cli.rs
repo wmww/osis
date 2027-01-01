@@ -502,7 +502,9 @@ fn sharing_commands_local_plan_cli_4() {
     assert!(!s.ok(&["grants", &g]).out.contains("from-now"));
     let st = s.ok(&["--json", "status"]).line().to_string();
     assert!(st.starts_with("{\"connected\":false,\"state\":\"NotConnected\""), "{st}");
-    assert_eq!(s.ok(&["status"]).out.lines().next(), Some("not connected"));
+    let of = s.ok(&["status"]).out;
+    assert_eq!(of.lines().next(), Some("not connected"));
+    assert!(of.contains(&format!("{g} synced")) || of.contains(&format!("{g} waiting for a node")), "each thing held: {of}");
     // notes/api.md (The last admin), notes/cli.md Exit codes: `leave` leaves as me,
     // the account, g's only admin
     let o = s.call(&["leave", &g], "");

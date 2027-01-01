@@ -145,12 +145,12 @@ fn one_reading_is_of_one_moment() {
     let one = || Some(Value::Int(1));
     assert_eq!(seen, (one(), one(), one(), Some(Value::Int(2))), "the last is no read of the watch's");
     assert_eq!(w.calls(&db), 1);
-    // written since the view, before it was read
-    w.read(|r| {
+    // the moment is that of the first read
+    let b = w.read(|r| {
         set(&db, t, "t:b.0", 3);
         get(r, t, "t:b.0")
     });
-    assert_eq!(w.calls(&db), 1);
+    assert_eq!((b, w.calls(&db)), (Some(Value::Int(3)), 0));
     // what the last `read` inside it read is not all that is listened to
     w.read(|r| (get(r, t, "t:a.0"), w.read(|r| get(r, t, "t:b.0"))));
     set(&db, t, "t:a.0", 3);
@@ -191,33 +191,62 @@ fn a_call_that_writes_what_it_reads_ends() {
     }
 }
 
-// notes/listeners.md Principle: a reading has ten seconds. After them its reads fail, as what it holds of the node is let go, and the
-// watch is called again. What it was given reads nothing once it ended.
+// notes/listeners.md Principle: a reading holds on to nothing erased since it began. It reads on where all it read reads the
+// same now; where not its next read fails, and it runs again, the last run's answer being given. What it was given reads
+// nothing once it ended.
 #[test]
-fn a_reading_past_its_time_fails_and_is_called_for_again() {
-    let c = clock();
-    let db = pumped_at(0, &c);
-    let t = thing(&db);
-    set(&db, t, "t:a.0", 1);
+fn a_reading_lets_go_of_what_is_erased() {
+    let db = pumped(0);
+    let (t, o) = (thing(&db), thing(&db));
+    let write = |x: Tid, v: i64| {
+        set(&db, x, "t:a.0", v);
+        osis::internals::views_held(&db)
+    };
+    let purge = |x: Tid| {
+        db.commit_with(|w| w.at(x, untyped("t:a.0")).purge(osis::Purge::All)).unwrap();
+        osis::internals::views_held(&db)
+    };
+    write(t, 1);
+    write(o, 1);
     let w = told(&db);
-    let (first, late) = w.read(|r| {
-        let first = r.at(t, untyped("t:a.0")).get();
-        c.advance(11_000);
-        (first, r.at(t, untyped("t:a.0")).get())
+    let runs = AtomicUsize::new(0);
+    // of something else
+    let got = w.read(|r| {
+        runs.fetch_add(1, Ordering::SeqCst);
+        let first = get(r, t, "t:a.0");
+        (first, purge(o), get(r, o, "t:a.0"), osis::internals::views_held(&db))
     });
-    assert_eq!(first, Ok(Some(Value::Int(1))));
-    assert!(matches!(late, Err(Error::Invalid(_))), "{late:?}");
-    assert_eq!(w.calls(&db), 1);
+    assert_eq!((got, runs.swap(0, Ordering::SeqCst)), ((Some(Value::Int(1)), 0, None, 1), 1));
+    // of what it read
+    let (first, held, late) = w.read(|r| {
+        let first = get(r, t, "t:a.0");
+        let held = if runs.fetch_add(1, Ordering::SeqCst) == 0 { Some(purge(t)) } else { None };
+        (first, held, r.at(t, untyped("t:a.0")).get())
+    });
+    assert_eq!((first, held, late, runs.swap(0, Ordering::SeqCst)), (None, None, Ok(None), 2));
+    assert_eq!(w.calls(&db), 0, "what was given stands");
     let kept = w.read(|r| r.clone());
     assert!(matches!(kept.at(t, untyped("t:a.0")).get(), Err(Error::Invalid(_))));
-    assert_eq!(w.calls(&db), 0);
-    // a busy node lets go of it with no read of its own
-    w.read(|_| {
-        let held = osis::internals::views_held(&db);
-        c.advance(11_000);
-        set(&db, t, "t:a.0", 2);
-        assert_eq!((held, osis::internals::views_held(&db)), (1, 0));
-    });
+}
+
+// notes/committed-views.md, What listens: an end that only a followed answer turns on wakes the node, and osis's thread
+// where no network does, though it sleeps already as the answer is read.
+#[test]
+fn an_end_only_a_watch_turns_on_is_told() {
+    use osis::internals::reached;
+    // (a wake the node has for itself comes later)
+    let mut o = osis::internals::Opening::memory();
+    o.app.internals.seed = Some(5);
+    let db = osis::internals::create(o).unwrap();
+    let (tx, called) = channel();
+    let w = db.watch(move |_| tx.send(()).unwrap());
+    recv(&called);
+    db.settle().unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let end = osis::Time(now + 200);
+    assert_eq!(w.read(|r| reached(r, end)), Ok(false));
+    recv(&called);
+    assert_eq!(w.read(|r| reached(r, end)), Ok(true));
 }
 
 // notes/listeners.md Principle: dropping a watch ends it: off osis's thread a call in flight ends first, and in its own call it is
@@ -511,6 +540,46 @@ fn how_things_sync_is_watched() {
     net.set_online(1, true);
     net.run();
     assert_eq!(wa.calls(&a), 0);
+}
+
+// notes/committed-views.md, In osis: how everything syncs is followed by what moved, whatever else is here; so is each thing's.
+#[test]
+fn watching_how_things_sync_costs_what_moved_at_n_and_10n() {
+    let cost = |n: usize| {
+        let c = clock();
+        let net = osis::internals::ManualNet::new(c.clone());
+        let on = |seed: u64| {
+            let mut o = cfg(seed, MemStore::new(), &c);
+            o.app.internals.net = Some(net.clone());
+            o.app.internals.pump = true;
+            osis::internals::create(o).unwrap()
+        };
+        let (a, b) = (on(1), on(2));
+        a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+        let t = thing(&a);
+        let link = a.make_link(t, Role::Write, a.node_root(), Default::default()).unwrap();
+        net.drive(b.redeem(&link, b.node_root())).0.unwrap();
+        let ts = things(&a, n);
+        net.run();
+        let w = told(&a);
+        w.read(|r| {
+            r.status(a.node_root()).unwrap();
+            ts.iter().for_each(|t| drop(r.status(*t).unwrap()));
+        });
+        a.settle().unwrap();
+        // (what a first write of it sets up is no part of what one costs)
+        set(&b, t, "t:a.0", 1);
+        net.run();
+        costs::take();
+        set(&b, t, "t:a.0", 2);
+        net.run();
+        let cs = costs::take();
+        assert_eq!(w.calls(&a), 0, "synced before and after");
+        ["status: units of everything", "status: things", "watch: value read"].map(|x| count(&cs, x))
+    };
+    let few = cost(10);
+    assert_eq!(few, cost(100));
+    assert!(few[0] > 0, "looked at: {few:?}");
 }
 
 // spec/links.md §1: the links listed, and whether an actor is known, are read and listened to as anything else; a link's end

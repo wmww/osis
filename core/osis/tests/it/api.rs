@@ -940,6 +940,43 @@ fn a_panic_inside_a_step_closes_the_node() {
     assert_eq!(db.at(t, untyped(k)).get(), Ok(Some(s("one"))));
 }
 
+// notes/api.md Errors: storage failing at any durable write or read of an open fails the open itself, and says so: a node
+// that it gives is open. `Closed` is for a node that was.
+#[test]
+fn an_open_that_fails_says_so() {
+    use osis::internals::{Fault, Faults};
+    let mut failed = [0, 0];
+    for (kind, failed) in failed.iter_mut().enumerate() {
+        for n in 0.. {
+            let faults = Faults::new();
+            let (store, c) = (osis::internals::faulty_store(faults.clone()), clock());
+            drop(osis::internals::create(cfg(0, store.clone(), &c)).unwrap().close());
+            faults.fail_read(0, false);
+            match kind {
+                0 => faults.at(n, Fault::Fail),
+                _ => drop(faults.fail_read(n + 1, true)),
+            }
+            let db = osis::internals::open(cfg(1, store.clone(), &c));
+            let (writes, reads) = (faults.writes(), faults.fail_read(0, false));
+            match &db {
+                Ok(db) => assert!(db.aspects(db.node_root()).is_ok(), "{kind} {n}: it is open"),
+                Err(e) => {
+                    assert!(matches!(e, Error::Storage(m) if !m.contains("node closed")), "{kind} {n}: {e:?}");
+                    *failed += 1;
+                }
+            }
+            if [writes, reads][kind] <= n {
+                assert!(db.is_ok(), "no fault");
+                break;
+            }
+            faults.revive();
+            drop(db.map(|db| db.close()));
+            osis::internals::open(cfg(2, store, &c)).unwrap();
+        }
+    }
+    assert!(failed.iter().all(|n| *n > 0), "{failed:?}");
+}
+
 // notes/api.md Errors: storage failing at any durable write of `create` leaves a node that opens, or no store, where
 // `create` runs again: never a store with no node in it.
 #[test]

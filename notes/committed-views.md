@@ -43,7 +43,9 @@ Tables lock per access, never across a computation. Two threads may compute one 
 Each hold of the node's lock ends by publishing a view (`handle::Shown`), before it tells anybody what it did, so a call reads what it is called for. A read copies the pointer under a lock of its own.
 
 ### A watch's reading
-All of one `read` is of the view it began with (`watch::Reading`), so it is of one moment and holds no lock: a write from inside is free, and calls the watch again where it changes an answer. A view held open keeps what was deleted since readable and old state in memory, so a reading lasts at most `READING_MS`: a hold past that, or the node's wake at it, takes the view away, later reads of it fail, and the watch is called again.
+All of one `read` is of the view its first read took (`watch::Reading`), so it is of one moment and holds no lock: a write from inside is free, and calls the watch again where it changes an answer.
+
+**No view outlives an erasure.** A view goes on showing what was purged, destroyed or expired since (`Engine::erased`), so there each reading lets go of its own. It reads on by a later one where all it read reads the same there, which is then the moment of all of it; where not, its next read fails and the closure runs again. What was only replaced stays in memory until the reading ends, as nobody was promised more (notes/deletion.md, Two purposes). Rejected: a bound in time, past which a slow reading never ends well; letting go at every write, where a reading of what is often written never ends.
 
 What is given to the closure reads nothing once the reading ended. A reading asks for what the view does not show in two cases: how a thing syncs, where no watch read it of that thing before, and a row at a client's node. Both make the closure run again on a later view.
 

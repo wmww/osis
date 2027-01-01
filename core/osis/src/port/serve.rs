@@ -17,14 +17,14 @@ use super::{MAX_CLIENTS, WRITE_NONCES, filter, method};
 use crate::error::{Error, Result};
 use crate::handle::{Locked, Reads};
 use crate::read::ReadAs;
-use crate::watch::{Digest, Ending, Hearing, Watch, Watched, digest, lock};
+use crate::watch::{Digest, Hearing, Kept, Reading, digest, lock};
 use osis_base::{ActorId, Ak, Tid, Value};
 use osis_proto::api::{Outcome, Payload};
 use osis_proto::limits::{MAX_CONNS_PER_CLIENT, MAX_SUBS};
 use osis_proto::{Code, Msg};
 use osis_schema::Path;
 use osis_sync::{ConnId, PortEvent};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A resend's mark on a write nonce (spec/sync-transport.md §6 Write nonces).
 pub(crate) const RESENT: u64 = 1 << 62;
@@ -70,31 +70,106 @@ enum Listens {
     Watch(std::sync::Arc<Served>),
 }
 
-/// A client's watch: what it reads, read here by one of this node's as the session's actor. It pushes what reads
-/// otherwise, and answers what the client reads anew with that, in one order.
-struct Served {
-    w: std::sync::Arc<Watched>,
-    _end: Ending,
-    reads: std::sync::Arc<std::sync::Mutex<BTreeMap<u64, Row>>>,
+/// A client's watch: the rows it reads, each followed here as a read of a watch is. It pushes what reads otherwise, and
+/// answers what the client reads anew with that: all of it of one moment, in one order. Only rows that something moved are
+/// read again.
+pub(crate) struct Served {
+    /// Its name at the dispatcher.
+    id: u64,
+    of: std::sync::Weak<crate::handle::Inner>,
+    who: Who,
+    conn: ConnId,
+    sub: osis_sync::session::RequestId,
+    /// The most bytes of one Notify.
+    limit: usize,
+    rows: std::sync::Mutex<Rows>,
 }
 
-/// A row a watch reads, and the outcome last told.
+#[derive(Default)]
+struct Rows {
+    by: BTreeMap<u64, Row>,
+    /// Whose row each followed read is.
+    of: HashMap<u64, u64>,
+    /// Those not read yet.
+    new: BTreeSet<u64>,
+}
+
+/// A row a watch reads, what it read for it, and the outcome last told.
 struct Row {
     method: u64,
     args: Value,
     told: Option<Digest>,
+    kept: Kept,
 }
 
-/// Every row of `reads` read again at one moment: the outcomes that differ from those told, which they then are.
-fn read_rows(w: &Watch, reads: &mut BTreeMap<u64, Row>, limit: usize) -> Vec<(u64, Value)> {
-    let all: Vec<(u64, Value)> = w.read(|r| reads.iter().map(|(k, x)| {
-        let o = outcome(read_row(r, x.method, x.args.clone(), limit));
-        (*k, if reply(o.clone()).encode().len() > limit { Outcome::too_large(limit) } else { o }.to_value())
-    }).collect());
-    all.into_iter().filter(|(k, v)| {
-        let now = Some(digest(v));
-        reads.get_mut(k).is_some_and(|x| std::mem::replace(&mut x.told, now) != now)
-    }).collect()
+impl Rows {
+    fn add(&mut self, key: u64, method: u64, args: Value) {
+        self.remove(key);
+        self.by.insert(key, Row { method, args, told: None, kept: Kept::default() });
+        self.new.insert(key);
+    }
+
+    fn remove(&mut self, key: u64) {
+        self.new.remove(&key);
+        for id in self.by.remove(&key).iter().flat_map(|r| r.kept.ids()) {
+            self.of.remove(&id);
+        }
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        if let Some(i) = self.of.upgrade() {
+            i.dispatch.serve_no_more(self.id);
+        }
+    }
+}
+
+impl Served {
+    /// The outcomes that differ from those told, which they then are, all as of one view: of the rows not read yet, and
+    /// those that something they read moved by then.
+    fn catch_up(&self, db: &Reads, rows: &mut Rows, limit: usize) -> Vec<(u64, Value)> {
+        let mut out = BTreeMap::new();
+        let mut todo = std::mem::take(&mut rows.new);
+        loop {
+            let (seen, moved) = db.moved_of(self.id);
+            todo.extend(moved.iter().filter_map(|r| rows.of.get(&r.id)));
+            for k in std::mem::take(&mut todo) {
+                let Some(x) = rows.by.get_mut(&k) else { continue };
+                osis_base::costs::count("port: row read", 1);
+                let r = Reading::served(self.id, seen.clone());
+                let o = outcome(read_row(&db.reading(r.clone()), x.method, x.args.clone(), limit));
+                out.insert(k, if reply(o.clone()).encode().len() > limit { Outcome::too_large(limit) } else { o }.to_value());
+                let old = std::mem::replace(&mut x.kept, r.take());
+                for id in old.ids() {
+                    rows.of.remove(&id);
+                }
+                rows.of.extend(x.kept.ids().map(|id| (id, k)));
+                // not of this view: every row is brought to a later one
+                if r.again.load(std::sync::atomic::Ordering::Acquire) {
+                    todo.insert(k);
+                }
+            }
+            if todo.is_empty() {
+                break;
+            }
+        }
+        out.into_iter().filter(|(k, v)| {
+            let now = Some(digest(v));
+            rows.by.get_mut(k).is_some_and(|x| std::mem::replace(&mut x.told, now) != now)
+        }).collect()
+    }
+
+    /// On the dispatcher: pushes what reads otherwise.
+    pub(crate) fn tell(&self, inner: &std::sync::Arc<crate::handle::Inner>) {
+        let db = crate::Osis::internal(inner.clone(), None);
+        // held over the push: the client is told in the order this read
+        let mut rows = lock(&self.rows);
+        let moved = self.catch_up(&handle(&db, self.who), &mut rows, self.limit);
+        if !moved.is_empty() {
+            push(&db, self.conn, self.sub, self.limit, moved.to_wire());
+        }
+    }
 }
 
 /// The future of a row that waits: its result in its `Form`.
@@ -446,15 +521,15 @@ fn watch_read(db: &Reads, conn: ConnId, max_reply: u64, args: Vec<Value>, answer
     });
     let Some(served) = served else { return say(reply(outcome_of(&Error::Invalid("no such watch".into())))) };
     let limit = usize::try_from(max_reply).unwrap_or(usize::MAX);
-    let mut reads = lock(&served.reads);
-    reads.insert(key, Row { method, args, told: None });
-    let mut moved = read_rows(&Watch::of(handle(db, who), served.w.clone()), &mut reads, limit);
+    let mut rows = lock(&served.rows);
+    rows.add(key, method, args);
+    let mut moved = served.catch_up(&handle(db, who), &mut rows, limit);
     let own = moved.iter().position(|(k, _)| *k == key).map(|i| moved.swap_remove(i).1).unwrap_or_else(|| Value::List(Vec::new()));
     let m = reply(Outcome::Ok { value: (own, moved).to_wire() });
     // (all of it past the limit: the watch begins anew)
     if m.encode().len() > limit {
         say(reply(Outcome::too_large(limit)));
-        drop(reads);
+        drop(rows);
         return drop(db.locked(|l| lapse(l, conn, sub as u32)));
     }
     say(m);
@@ -468,9 +543,9 @@ fn watch_forget(db: &Reads, conn: ConnId, args: Vec<Value>) -> Result<Value> {
         Listens::Fires { .. } => None,
     });
     if let Some(w) = served {
-        let mut reads = lock(&w.reads);
+        let mut rows = lock(&w.rows);
         for k in keys {
-            reads.remove(&k);
+            rows.remove(k);
         }
     }
     Ok(().to_wire())
@@ -705,17 +780,8 @@ fn sub(db: &Reads, conn: ConnId, id: osis_sync::session::RequestId, max_reply: u
             }) }
         }
         Asked::Watch => {
-            let (reads, to) = (std::sync::Arc::<std::sync::Mutex<BTreeMap<u64, Row>>>::default(), std::sync::Arc::downgrade(&db.inner));
-            let all = reads.clone();
-            let (w, end) = h.watched(Box::new(move |w| {
-                // held over the push: the client is told in the order this read
-                let mut reads = lock(&all);
-                let moved = read_rows(w, &mut reads, limit);
-                if let Some(i) = to.upgrade().filter(|_| !moved.is_empty()) {
-                    push(&crate::Osis::internal(i, None), conn, id, limit, moved.to_wire());
-                }
-            }));
-            Listens::Watch(std::sync::Arc::new(Served { w, _end: end, reads }))
+            let of = std::sync::Arc::downgrade(&db.inner);
+            Listens::Watch(db.inner.dispatch.serve(|name| Served { id: name, of, who, conn, sub: id, limit, rows: Default::default() }))
         }
     };
     let gone = db.locked(|l| {

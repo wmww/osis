@@ -561,7 +561,7 @@ fn staged_commits_land_whole_and_are_told_only_then() {
         assert_eq!(p.engine.get(&me, &REG.name()).unwrap(), Some(s("two")));
         assert_eq!((writes(&p), p.drain_events()), (at, Vec::new()), "nothing written, nothing told");
         match closed {
-            true => p.engine.close(),
+            true => p.engine.close(&"a test"),
             false if fails => p.backend.faults().at(0, Fault::Fail),
             false => {}
         }

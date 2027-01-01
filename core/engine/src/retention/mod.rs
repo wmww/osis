@@ -774,6 +774,7 @@ fn stripped_cover(tx: &mut Tx<'_>, s: &CommitId, tid: &Tid, ak: &Ak) -> Result<(
 /// verdict of the copy reads the request and holds it gone there as `pending_drops` does. A part missing
 /// is gone by the list alone (a copy joins stripped).
 fn hold_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, purged: bool, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+    tx.core.erased += 1;
     if !purged {
         strip_pending(tx, c, ai)?;
     }

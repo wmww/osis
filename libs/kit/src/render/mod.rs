@@ -455,8 +455,8 @@ impl Ui {
     }
 
     /// The first field to type in (`TYPE_IN`) that the update built takes the focus and wants the
-    /// keyboard. `TYPE_IN` lasts one update: the one after it was set, which built the field or
-    /// never will.
+    /// keyboard. `TYPE_IN` lasts until then, or the user's next act (`typed_in`): what the act that set it wrote shows at a
+    /// later update.
     fn serve_typing(&mut self, rr: &mut RenderRoot) {
         if let Some(id) = std::mem::take(&mut self.typing).into_iter().find(|id| rr.has_widget(*id)) {
             match self.host.attached.as_mut() {
@@ -465,7 +465,12 @@ impl Ui {
                     rr.focus_on(Some(id));
                 }
             }
+            self.typed_in();
         }
+    }
+
+    /// No field waits for typing any more.
+    fn typed_in(&mut self) {
         if self.state.graph.peek(TYPE_IN).is_some() {
             self.state.set_local(TYPE_IN, None);
         }
@@ -751,10 +756,10 @@ impl Ui {
         Some((window, m, block, l))
     }
 
-    /// Runs an action on the UI thread. What it wrote is marked as it returns, so the update it wakes for shows all of it.
+    /// Runs an action on the UI thread. What it wrote shows at the update that osis's thread wakes for once it marked it.
     fn run(&mut self, rr: &mut RenderRoot, d: Do, input: Input) {
+        self.typed_in();
         let r = d.run(&Act::new(&self.data, &self.state), &input);
-        let _ = self.data.db.settle();
         self.report(rr, r);
     }
 
@@ -817,6 +822,7 @@ impl Ui {
     }
 
     fn typed(&mut self, rr: &mut RenderRoot, id: WidgetId, a: TextAction) {
+        self.typed_in();
         if self.search_ids.contains(&id) {
             match a {
                 TextAction::Changed(q) => self.state.set_local(QUERY, q),
@@ -972,8 +978,6 @@ impl Ui {
         }
         let r = self.data.set_open(None);
         self.report(rr, r);
-        let _ = self.data.db.settle();
-        self.update(rr, false);
         true
     }
 

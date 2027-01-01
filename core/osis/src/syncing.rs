@@ -3,16 +3,18 @@
 //! (`Inner::statuses`). A call that waits for another node is a future polled again after each step.
 
 use crate::error::{Error, Result};
-use crate::handle::{Locked, Osis, Reads, WeakOsis};
+use crate::handle::{Inner, Osis, Reads, WeakOsis, sync_err};
 use crate::read::thing_key;
 use crate::watch::{digest, lock};
+use osis_base::memo::{Effects, Stamps};
 use osis_base::{ActorId, Tid};
-use osis_engine::sync::{Holding, Unit};
-use osis_sync::status::SyncStatus;
-use osis_sync::types::{Scope, Waiting as Wait};
+use osis_sync::Node;
+use osis_sync::status::{Everything, Standing, State};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll};
 
 /// Where a thing's sync has got to, best first.
@@ -46,62 +48,135 @@ pub struct Status {
     pub stranded_by: BTreeSet<ActorId>,
 }
 
-/// How `thing` syncs as of the last step, as `acting` may see it (notes/client-port.md §3 Status); with the node root,
-/// everything `acting` may read, or this node holds.
-pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>, thing: Tid) -> Result<Status> {
-    let root = l.engine().root();
-    match (thing == root, acting) {
-        (false, a) => status_of(l, a, thing)?.ok_or(Error::UnknownThing { tid: thing }),
-        (true, None) => {
-            let all = l.node.status();
-            let wait = l.node.wait(Scope::All);
-            // (a client's connection is no node's)
-            let connected = all.values().any(|s| !s.sources.is_empty());
-            Ok(standing(connected, wait, all.values()))
+/// As whom, and of which thing.
+pub(crate) type StatusKey = (Option<ActorId>, Tid);
+
+/// How what is watched syncs, as reads read it: a copy is a pointer copy.
+#[derive(Clone, Default)]
+pub(crate) struct Statuses {
+    now: osis_base::flat::Map<StatusKey, Result<Status>>,
+    stamps: Stamps,
+}
+
+impl Statuses {
+    /// None of one no watch reads it of yet.
+    pub(crate) fn get(&self, k: &StatusKey) -> Option<Result<Status>> {
+        self.stamps.read(k);
+        self.now.get(k).cloned()
+    }
+
+    fn set(&mut self, k: StatusKey, v: Option<Result<Status>>) {
+        if self.now.get(&k) == v.as_ref() {
+            return;
         }
-        (true, Some(_)) => {
-            let things: BTreeSet<Tid> = l.node.status().keys().filter_map(|u| u.tid()).collect();
-            let mut out = Status { connected: false, state: SyncState::Synced, full: false, stranded_by: BTreeSet::new() };
-            for t in things {
-                let Some(s) = status_of(l, acting, t)? else { continue };
-                out.connected |= s.connected;
-                out.state = out.state.max(s.state);
-                out.full |= s.full;
-                out.stranded_by.extend(s.stranded_by);
+        self.stamps.wrote(&k, v.is_some());
+        match v {
+            Some(v) => drop(self.now.insert(k, v)),
+            None => drop(self.now.remove(&k)),
+        }
+    }
+}
+
+/// Whose status is read, by how many, and which came or went since the last step.
+#[derive(Default)]
+pub(crate) struct Asked {
+    by: BTreeMap<StatusKey, usize>,
+    moved: BTreeSet<StatusKey>,
+}
+
+/// Keeps one status up to date while it lives (`Inner::statuses`).
+pub(crate) struct StatusOf {
+    key: StatusKey,
+    of: Weak<Inner>,
+}
+
+impl StatusOf {
+    pub(crate) fn new(inner: &Arc<Inner>, key: StatusKey) -> StatusOf {
+        let mut a = lock(&inner.statuses);
+        let n = a.by.entry(key).or_default();
+        *n += 1;
+        if *n == 1 {
+            a.moved.insert(key);
+        }
+        StatusOf { key, of: Arc::downgrade(inner) }
+    }
+}
+
+impl Drop for StatusOf {
+    fn drop(&mut self) {
+        let Some(i) = self.of.upgrade() else { return };
+        let mut a = lock(&i.statuses);
+        if let Some(n) = a.by.get_mut(&self.key) {
+            *n -= 1;
+            if *n == 0 {
+                a.by.remove(&self.key);
+                a.moved.insert(self.key);
             }
-            Ok(out)
         }
     }
 }
 
-/// How `thing` syncs; none of one this node holds not, or `acting` may not read.
-fn status_of(l: &mut Locked, acting: Option<ActorId>, thing: Tid) -> Result<Option<Status>> {
-    if acting.is_some_and(|a| !l.engine().readable_by(&a, &thing)) {
-        return Ok(None);
-    }
-    let units = l.engine().carrying(&thing)?;
-    let of: BTreeMap<Unit, SyncStatus> = units.iter().filter_map(|u| Some((*u, l.node.status_of(u)?))).filter(|(_, s)| s.holding.is_some()).collect();
-    // held: read (its thing unit read) or kept in a blind store (its kept unit)
-    let held = |u: Unit, h: Holding| of.get(&u).is_some_and(|s| s.holding == Some(h));
-    if !held(Unit::Thing(thing), Holding::Read) && !held(Unit::Kept(thing), Holding::Kept) {
-        return Ok(None);
-    }
-    let wait = l.node.wait(Scope::Thing(thing));
-    let connected = of.values().any(|s| !s.sources.is_empty());
-    Ok(Some(standing(connected, wait, of.values())))
+/// The writer's: how what is watched syncs, each worked out again where something it read moved.
+pub(crate) struct Syncs {
+    things: Effects<StatusKey, Result<Status>>,
+    /// Of everything, per asker.
+    all: BTreeMap<Option<ActorId>, Everything>,
+    pub(crate) now: Statuses,
 }
 
-/// How `units` stand together, by what a wait on them says.
-fn standing<'a>(connected: bool, wait: Wait, units: impl Iterator<Item = &'a SyncStatus> + Clone) -> Status {
-    let state = match wait {
-        Wait::Done => SyncState::Synced,
-        Wait::Stranded(_) => SyncState::Stranded,
-        _ if connected => SyncState::Syncing,
-        _ => SyncState::NotConnected,
-    };
-    let full = units.clone().flat_map(|s| s.sources.values()).any(|x| !x.waited());
-    let stranded_by = units.filter_map(|s| s.stranded.as_ref()).flatten().copied().collect();
-    Status { connected, state, full, stranded_by }
+impl Default for Syncs {
+    fn default() -> Syncs {
+        Syncs { things: Effects::new("status: things"), all: BTreeMap::new(), now: Statuses::default() }
+    }
+}
+
+impl Syncs {
+    /// At the end of a step: brings what `asked` names up to date. Work in proportion to what moved.
+    pub(crate) fn follow(&mut self, node: &mut Node, asked: &Mutex<Asked>) {
+        let root = node.engine().root();
+        let (came, gone): (Vec<_>, Vec<_>) = {
+            let mut a = lock(asked);
+            std::mem::take(&mut a.moved).into_iter().partition(|k| a.by.contains_key(k))
+        };
+        for (of, t) in came {
+            match t == root {
+                true => drop(self.all.entry(of).or_insert_with(|| Everything::new(of))),
+                false => self.things.want((of, t)),
+            }
+        }
+        for k in gone {
+            match k.1 == root {
+                true => drop(self.all.remove(&k.0)),
+                false => self.things.unwant(&k),
+            }
+            self.now.set(k, None);
+        }
+        for k in self.things.due() {
+            if let Some((_, s)) = self.things.settle(&k, || of_thing(node, k)) {
+                self.now.set(k, Some(s));
+            }
+        }
+        for (of, e) in &mut self.all {
+            let s = node.everything(e).map(Status::from).map_err(sync_err);
+            self.now.set((*of, root), Some(s));
+        }
+    }
+}
+
+fn of_thing(node: &mut Node, (of, t): StatusKey) -> Result<Status> {
+    node.standing(of, t).map_err(sync_err)?.map(Status::from).ok_or(Error::UnknownThing { tid: t })
+}
+
+impl From<Standing> for Status {
+    fn from(s: Standing) -> Status {
+        let state = match s.state {
+            State::Synced => SyncState::Synced,
+            State::Syncing => SyncState::Syncing,
+            State::Unconnected => SyncState::NotConnected,
+            State::Stranded => SyncState::Stranded,
+        };
+        Status { connected: s.connected, state, full: s.full, stranded_by: s.stranded_by }
+    }
 }
 
 impl Reads {
@@ -113,16 +188,22 @@ impl Reads {
             return self.forward(crate::port::method::STATUS, (thing,));
         }
         let key = (self.acting, thing);
-        let Some(r) = &self.reading else { return self.locked(|l| status_in(l, key.0, key.1)) };
-        let known = self.shown()?.statuses.contains_key(&key);
-        if self.follow_status(r, key, known) {
+        let Some(r) = &self.reading else {
+            return self.locked(|l| match thing == l.engine().root() {
+                true => l.node.everything(&mut Everything::new(key.0)).map(Status::from).map_err(sync_err),
+                false => of_thing(&mut l.node, key),
+            });
+        };
+        r.keep_status(StatusOf::new(&self.inner, key));
+        if self.shown().is_ok_and(|s| s.statuses.get(&key).is_none()) {
+            // this reading's view does not show it: the closure runs again, on one that does
+            r.again.store(true, Ordering::Release);
             return self.locked(|l| {
-                let s = status_in(l, key.0, key.1);
-                std::sync::Arc::make_mut(&mut l.statuses).insert(key, s.clone());
-                s
+                l.syncs.follow(&mut l.node, &self.inner.statuses);
+                l.syncs.now.get(&key).unwrap_or(Err(Error::UnknownThing { tid: thing }))
             });
         }
-        self.read_answer(|| thing_key("status", thing), digest, move |r| r.statuses.get(&key).cloned().unwrap_or(Err(Error::UnknownThing { tid: thing })))
+        self.read_answer(|| thing_key("status", thing), digest, move |r| r.statuses.get(&key).unwrap_or(Err(Error::UnknownThing { tid: thing })))
     }
 }
 

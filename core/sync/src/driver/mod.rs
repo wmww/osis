@@ -24,7 +24,7 @@ use crate::redeem::Redemptions;
 use crate::opens::{Moved, Opens};
 use crate::read::Read;
 use crate::session::{Incoming, Owes, Session, Sessions, To};
-use crate::status::{Status, SyncStatus};
+use crate::status::{Counted, Everything, Standing, Status, SyncStatus};
 use crate::store::Store;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, FromEngine, Input, OrFail, Out, Result, Scope, SourceClass, SyncConfig, Unit, Waiting};
@@ -34,10 +34,17 @@ use crate::life::Life;
 use osis_base::{Mono, Tid, Time};
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
+use osis_engine::sync::Holding;
 use osis_blob::Address;
 use osis_transport::Within;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+/// Why a node closed, where only its store says that it failed (`Engine::close`).
+const STORAGE: &str = "its storage failed";
+
+/// The units carrying a thing that another node may hold; none for a thing not held.
+type Carrying<'a> = dyn FnMut(&Tid) -> Result<Option<BTreeSet<Unit>>> + 'a;
 
 /// Where a node's outputs go: a transport, or a test's network. Synchronous; what comes of each
 /// call comes back as `Input`s (a dial as `Up` or `Down`, a peer's bytes as `Bytes`, a close as
@@ -253,7 +260,7 @@ impl Node {
         let traced = self.trace.is_some().then(|| input.clone());
         let mut out = std::mem::take(&mut self.driver.pending);
         if self.store.closed() {
-            self.engine.close();
+            self.engine.close(&STORAGE);
         }
         if self.engine.closed() {
             self.shut(Some(&input), &mut out);
@@ -286,9 +293,10 @@ impl Node {
         // invariant of this node's, which debug builds stop at
         if let Err(e) = &r {
             debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
+            self.engine.close(e);
         }
-        if r.is_err() || self.store.closed() {
-            self.engine.close();
+        if self.store.closed() {
+            self.engine.close(&STORAGE);
         }
         if !self.engine.closed() {
             self.owe();
@@ -302,7 +310,8 @@ impl Node {
         }
         // a failed step lands nothing (`Engine::land`)
         let landed = self.engine.land().local();
-        if landed.is_err() {
+        if let Err(e) = &landed {
+            self.engine.close(e);
             self.shut(None, &mut out);
             #[cfg(debug_assertions)]
             self.traced(traced.as_ref(), &out);
@@ -506,19 +515,67 @@ impl Node {
         self.redeem.redeeming(link)
     }
 
+    /// How thing `t` stands (spec/sync-status.md §3) for this node, or `of` one it serves; none of one not held, or that
+    /// `of` may not read. Stamped reads alone.
+    pub fn standing(&mut self, of: Option<osis_base::ActorId>, t: Tid) -> Result<Option<Standing>> {
+        if of.is_some_and(|a| !self.engine.readable_by(&a, &t)) {
+            return Ok(None);
+        }
+        let units: BTreeMap<Unit, SyncStatus> = self.engine.carrying(&t).local()?.into_iter().filter_map(|u| Some((u, self.status_of(&u)?))).filter(|(_, s)| s.holding.is_some()).collect();
+        // held: read (its thing unit read) or kept in a blind store (its kept unit)
+        let held = |u: Unit, h: Holding| units.get(&u).is_some_and(|s| s.holding == Some(h));
+        if !held(Unit::Thing(t), Holding::Read) && !held(Unit::Kept(t), Holding::Kept) {
+            return Ok(None);
+        }
+        let wait = self.wait(Scope::Thing(t));
+        let connected = units.values().any(|s| !s.sources.is_empty());
+        let full = units.values().flat_map(|s| s.sources.values()).any(|x| !x.waited());
+        let by = units.values().filter_map(|s| s.stranded.as_ref()).flatten().copied().collect();
+        Ok(Some(Standing::new(connected, matches!(wait, Waiting::Stranded(_)), wait == Waiting::Done, full, by)))
+    }
+
+    /// How everything `e` follows stands now: O(what moved since it was last asked).
+    pub fn everything(&mut self, e: &mut Everything) -> Result<Standing> {
+        let moved = match &mut e.moved {
+            Some(f) => f.added(),
+            None => {
+                e.moved = Some(self.store.syncs_feed());
+                self.store.syncs().into_keys().collect()
+            }
+        };
+        for s in moved {
+            e.note(s, self.store.holding(&s).is_some());
+        }
+        let of = e.of;
+        e.follow(|s| {
+            if of.is_some_and(|a| !s.tid().is_some_and(|t| self.engine.readable_by(&a, &t))) {
+                return Ok(Counted::default());
+            }
+            let Some(st) = self.status_of(s) else { return Ok(Counted::default()) };
+            let waits = self.on_status(|status, net, mut carrying, mut others| status.waits(net, s, &mut carrying, &mut others));
+            Ok(Counted::new(&st, waits))
+        })
+    }
+
     /// Where a wait on `scope` stands (spec/sync-status.md §3): status's for its units.
     pub fn wait(&mut self, scope: Scope) -> Waiting {
+        self.on_status(|status, net, carrying, others| status.wait(net, scope, carrying, others))
+    }
+
+    /// `f` of status, what it reads of opens and streams, the units carrying a thing that another node may hold (none for
+    /// a thing not held), and whether another node may hold a unit.
+    fn on_status<R>(&mut self, f: impl FnOnce(&Status, &crate::status::Connected<'_>, &mut Carrying<'_>, &mut dyn FnMut(&Unit) -> bool) -> R) -> R {
         let store = &self.store;
         // by the grants, not by who has S open: a unit just joined is open at no peer yet
         let others = |engine: &mut Engine, s: &Unit| engine.others_may_hold(s).local().or_fail(engine, store).unwrap_or(true);
         let engine = std::cell::RefCell::new(&mut self.engine);
-        let carrying = |t: &Tid| {
+        let mut carrying = |t: &Tid| {
             let mut e = engine.borrow_mut();
             let units = e.carrying(t).local()?;
             Ok((!units.is_empty()).then(|| units.into_iter().filter(|u| others(&mut e, u)).collect()))
         };
         let net = crate::status::Connected { opens: &self.opens, streams: &self.streams };
-        self.status.wait(&net, scope, carrying, |s| others(&mut engine.borrow_mut(), s))
+        f(&self.status, &net, &mut carrying, &mut |s| others(&mut engine.borrow_mut(), s))
     }
 
     /// Tests only: the settle rounds the last step took (the harness caps them: a settle loop

@@ -24,4 +24,3 @@ Each only made a bug unlikely. What holds in its place needs no number.
 - `PASS_WAIT_MS` 1 h: a complete pass goes on without a peer away longer, at the cost of an extra seal or a concurrent key later.
 - `MAX_LIST_BYTES` 64 MiB: a lowering whose list passes about 1.9 million commits cannot be written (issues/revoke-list-cost.md).
 - `FOLLOW_LINK_MS` 1 h: a redeem whose sharer has not answered by then fails, and the user tries again.
-- `READING_MS` 10 s: one `read` of a watch that lasts longer fails from then on, as it keeps what is deleted meanwhile.

@@ -99,6 +99,7 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
     for (ak, commits, _) in aspects.iter().chain(&partly) {
         for c in commits {
             if let Some(ai) = tx.core.ix.commits.get(c).and_then(|m| m.aspect(t, ak)) {
+                tx.core.erased += 1;
                 super::drop_part_for(tx, c, ai, DropFor::Destroyed)?;
             }
         }

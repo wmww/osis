@@ -5,7 +5,8 @@
 use crate::error::{Error, Result};
 use crate::net::Runtime;
 use crate::share::Address;
-use crate::watch::{Dispatch, Msg, Reading, Readings, StatusKey, lock};
+use crate::syncing::{Asked, Statuses, Syncs};
+use crate::watch::{Dispatch, Msg, Read, Reading, Readings, lock};
 use osis_base::{ActorId, Clock, SystemClock, Tid};
 use osis_crypto::{OsRng, SeededRng};
 use osis_engine::{Engine, Event};
@@ -111,8 +112,10 @@ pub(crate) struct Locked {
     pub remote: Option<crate::port::client::Remote>,
     /// When the armed timer writes the next notification edit due (`Reads::locked`).
     pub notify_at: Option<osis_base::Mono>,
-    /// How each thing that a watch reads it of syncs (`Inner::statuses`), as of the last step.
-    pub statuses: Statuses,
+    /// How what some watch reads it of syncs (`Inner::statuses`), as of the last step.
+    pub syncs: Syncs,
+    /// What the store had erased by then (`Engine::erased`).
+    pub erased: u64,
 }
 
 /// A clean close ends the session (`SESSION`); the store's own failure leaves it open.
@@ -139,9 +142,6 @@ impl Locked {
         self.woken = self.engine().clock_next();
     }
 }
-
-/// What a thing's sync status reads, per asker and thing.
-pub(crate) type Statuses = Arc<osis_base::memo::Stamped<StatusKey, Result<crate::Status>>>;
 
 /// The node as one reading sees it: an engine view at a time, and how what is watched syncs.
 #[derive(Clone)]
@@ -175,8 +175,8 @@ pub(crate) struct Inner {
     pub limit: usize,
     /// `Knobs::kept`.
     pub _kept: Option<Arc<dyn std::any::Any + Send + Sync>>,
-    /// Whose sync status is kept up to date, for how many that read it.
-    pub statuses: Mutex<std::collections::BTreeMap<StatusKey, usize>>,
+    /// Whose sync status is kept up to date.
+    pub statuses: Mutex<Asked>,
     /// The watches' readings running.
     pub readings: Readings,
     /// With no network: when the node wakes, kept by the dispatcher.
@@ -400,7 +400,7 @@ fn told(dir: &std::path::Path, e: osis_store::Error) -> Error {
         S::RowsGone => format!("{db} is missing or empty. The store's data was in it; {root} is only its key. {LEFT} {BACK}"),
         S::Apart => format!("{db} and {root} are from different times, so the one does not open the other: one of them was replaced alone. {LEFT} {BACK}"),
         S::Backend(B::Damaged(m)) => format!("{db} is damaged ({m}). Nothing was repaired. {BACK}"),
-        S::Corrupt(m) => format!("{db} or {root} is damaged ({m}). Nothing was repaired. {BACK}"),
+        S::Corrupt(m) => format!("{db} or {root} is damaged, or another version of osis made it ({m}). Nothing was repaired. {BACK}"),
         e => return Error::from(osis_engine::Error::from(e)),
     })
 }
@@ -411,6 +411,14 @@ fn told_of(store: &Store, e: osis_store::Error) -> Error {
         Store::Dir(p) => told(p, e),
         Store::Memory(_) => osis_engine::Error::from(e).into(),
     }
+}
+
+/// Why `store`'s node is not open.
+fn unopened(store: &Store, why: &str) -> Error {
+    Error::Storage(match store {
+        Store::Dir(p) => format!("{} could not be opened: {why}. The disk failed, the file is damaged, or another version of osis made it. Nothing was repaired.", p.join("db.redb").display()),
+        Store::Memory(_) => why.into(),
+    })
 }
 
 /// A store's backend and key root (`<store>/db.redb`, `<store>/root`), for `create` (`make`) or
@@ -541,10 +549,14 @@ impl Osis {
         let (b, r) = disk(&store, false)?;
         let clock = clock(&cfg);
         let salt = open_salt(&store, &cfg)?;
-        let [part, sync] = osis_store::Store::open_parts(b, r, Default::default()).map_err(|e| told_of(&store, e))?;
-        let sync = osis_sync::Store::open(sync, rng(&cfg, salt ^ 1)).map_err(sync_err)?;
-        let e = Engine::open(part, sync.cipher(), clock.clone(), rng(&cfg, salt))?;
-        Osis::start(e, sync, clock, store, &cfg, salt)
+        let opened = || {
+            let [part, sync] = osis_store::Store::open_parts(b, r, Default::default()).map_err(|e| told_of(&store, e))?;
+            let sync = osis_sync::Store::open(sync, rng(&cfg, salt ^ 1)).map_err(sync_err)?;
+            let e = Engine::open(part, sync.cipher(), clock.clone(), rng(&cfg, salt))?;
+            Osis::start(e, sync, clock, store.clone(), &cfg, salt)
+        };
+        // (a store that failed fails what comes after as closed)
+        opened().map_err(|e| if e == Error::Closed { unopened(&store, "its storage failed") } else { e })
     }
 
     fn start(mut engine: Engine, sync: osis_sync::Store, clock: Arc<dyn Clock>, store: Store, cfg: &Config, salt: u64) -> Result<Osis> {
@@ -577,7 +589,7 @@ impl Osis {
         if let crate::net::Net::Manual { net: m, index } = &mut net {
             *index = m.join();
         }
-        let mut locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, woken: None, secret, port: Default::default(), remote: None, notify_at: None, statuses: Default::default() };
+        let mut locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, woken: None, secret, port: Default::default(), remote: None, notify_at: None, syncs: Syncs::default(), erased: 0 };
         let store_dir = match &store {
             Store::Dir(p) => Some(p.clone()),
             Store::Memory(_) => None,
@@ -609,8 +621,14 @@ impl Osis {
         let db = Osis::user(inner);
         db.go_online(cfg, driver)?;
         // the first step settles every module (and dials what the config names)
-        db.locked(|l| l.handle(osis_sync::Input::Wrote));
-        Ok(db)
+        let failed = db.locked(|l| {
+            l.handle(osis_sync::Input::Wrote);
+            let e = l.engine();
+            e.closed().then(|| e.fault().unwrap_or("its storage failed").to_string())
+        });
+        let Some(why) = failed else { return Ok(db) };
+        drop(db.close());
+        Err(unopened(&store, &why))
     }
 
     pub(crate) fn user(inner: Arc<Inner>) -> Osis {
@@ -718,7 +736,7 @@ impl Reads {
         // no app code runs under this lock, so what panicked is osis or its storage, a step or a call cut
         // part way: what is staged and in memory is unknown, and only an open derives it again
         if self.inner.eng.is_poisoned() {
-            g.engine().close();
+            g.engine().close(&"a step was cut short");
         }
         // lines noted on this thread outside any node's hold are no node's
         #[cfg(debug_assertions)]
@@ -758,24 +776,29 @@ impl Reads {
             g.handle(osis_sync::Input::Wrote);
         }
         if g.stepped {
-            self.follow_statuses(&mut g);
+            let Locked { node, syncs, .. } = &mut *g;
+            syncs.follow(node, &self.inner.statuses);
         }
         let closed = g.engine().closed();
         // what reads read from here on, before anybody is told: who hears of it reads what it did
-        self.publish(&mut g);
-        self.inner.dispatch.moved(closed, self.inner.clock.mono());
+        {
+            // in one: who takes what moved takes the view it moved by (`Reads::moved_of`)
+            let mut follows = self.inner.dispatch.follows();
+            self.publish(&mut g);
+            self.inner.dispatch.moved(&mut follows, closed, self.inner.clock.mono());
+        }
+        // no older view is held on to past an erasure
+        let erased = g.engine().erased();
+        if std::mem::replace(&mut g.erased, erased) != erased {
+            self.inner.readings.give_up();
+        }
         self.drain(&mut g);
-        // an end that only what listens turns on wakes the node too, as one of a reading does
-        let (next, late) = (g.engine().clock_next(), self.inner.readings.expire(self.inner.clock.mono()));
-        if next != g.woken || late.is_some() {
+        // an end that only what listens turns on wakes the node too
+        let next = g.engine().clock_next();
+        if next != g.woken {
             g.woken = next;
             let w = g.node.wake_out();
             g.out.push(w);
-        }
-        for o in &mut g.out {
-            if let osis_sync::Out::Wake(at) = o {
-                *at = [*at, late].into_iter().flatten().min();
-            }
         }
         self.inner.net.carry(&mut g);
         let stepped = g.stepped;
@@ -806,23 +829,6 @@ impl Reads {
         }
     }
 
-    /// At the end of a step: how each thing that a watch reads it of syncs now.
-    fn follow_statuses(&self, l: &mut Locked) {
-        let asked: Vec<StatusKey> = lock(&self.inner.statuses).keys().copied().collect();
-        let gone: Vec<StatusKey> = l.statuses.keys().filter(|k| asked.binary_search(k).is_err()).copied().collect();
-        if asked.is_empty() && gone.is_empty() {
-            return;
-        }
-        let now: Vec<(StatusKey, Result<crate::Status>)> = asked.into_iter().map(|k| (k, crate::syncing::status_in(l, k.0, k.1))).collect();
-        let all = Arc::make_mut(&mut l.statuses);
-        for k in gone {
-            all.remove(&k);
-        }
-        for (k, v) in now {
-            all.insert(k, v);
-        }
-    }
-
     /// What the node is now is what reads read from here on.
     fn publish(&self, l: &mut Locked) {
         let due = l.engine().clock_next();
@@ -838,26 +844,48 @@ impl Reads {
     /// The node as this handle reads it: inside a watch's reading as that began. Else as it is now. A writer step running is
     /// not waited for: what it does shows once it ends. Only where an end came that the writer has not acted on (an
     /// expiry) does the read wait until it has: nothing is read past its end.
-    /// After a failed read, or a publish that failed, it has the writer publish anew, as there is nothing else to read.
+    /// After a failed read, or a publish that failed, the writer publishes anew, as there is nothing else to read.
     pub(crate) fn shown(&self) -> Result<Seen> {
         if let Some(r) = &self.reading {
-            return r.seen(self.inner.clock.mono());
+            return r.seen(self);
         }
-        let now = || lock(&self.inner.shown).clone();
-        match now() {
-            Ok(s) => {
-                let v = s.view.now();
-                if s.due.is_none_or(|t| t > v.time()) && !v.failed() {
-                    return Ok(Seen { v, statuses: s.statuses.clone() });
-                }
-            }
-            Err(e @ Error::Closed) => return Err(e),
-            Err(_) => {}
+        if let Some(s) = self.latest()? {
+            return Ok(s);
         }
         self.locked(STEP);
-        // at the writer's time, later than this read began: an end that came since is not acted on
-        let s = now()?;
+        self.published()
+    }
+
+    /// The node as last published, now; none where an end came that the writer has not acted on, or storage failed it: a
+    /// view reads nothing more after a failed read.
+    fn latest(&self) -> Result<Option<Seen>> {
+        let s = match lock(&self.inner.shown).clone() {
+            Ok(s) => s,
+            Err(e @ Error::Closed) => return Err(e),
+            Err(_) => return Ok(None),
+        };
+        let v = s.view.now();
+        Ok((s.due.is_none_or(|t| t > v.time()) && !v.failed()).then(|| Seen { v, statuses: s.statuses.clone() }))
+    }
+
+    /// The node as last published, at the writer's time then: an end that came since is not acted on.
+    fn published(&self) -> Result<Seen> {
+        let s = lock(&self.inner.shown).clone()?;
         Ok(Seen { v: s.view.published(), statuses: s.statuses.clone() })
+    }
+
+    /// The node as it is now, and the reads of watch `id` that may answer otherwise by then: each other answers as it did.
+    pub(crate) fn moved_of(&self, id: u64) -> (Result<Seen>, Vec<Arc<Read>>) {
+        let d = &self.inner.dispatch;
+        {
+            let mut f = d.follows();
+            if let Some(s) = self.latest().transpose() {
+                return (s, f.take(id));
+            }
+        }
+        self.locked(STEP);
+        let mut f = d.follows();
+        (self.published(), f.take(id))
     }
 
     /// This handle, reading for no watch.
@@ -953,7 +981,7 @@ const STEP: fn(&mut Locked) = |_| ();
 pub(crate) fn publish(l: &mut Locked) -> Result<Arc<Shown>> {
     let stamp = osis_base::memo::latest();
     let due = l.engine().clock_next();
-    Ok(Arc::new(Shown { view: l.engine().view()?, statuses: l.statuses.clone(), due, stamp }))
+    Ok(Arc::new(Shown { view: l.engine().view()?, statuses: l.syncs.now.clone(), due, stamp }))
 }
 
 /// Acts on what the clock turned (`Engine::tick`: expiries among it, spec/history.md §9), so

@@ -51,7 +51,7 @@ impl Osis {
     fn on_fire<T>(&self, thing: Tid, signal: Signal<T>, f: impl FnMut(Result<Commit>) + Send + 'static) -> Hearing;   // Err: some may have been missed
 }
 impl Watch { fn read<R>(&self, f: impl Fn(&Reads) -> R) -> R; }         // listens to what f read, until called or the next read;
-                                                                        // all of one moment; f may run again, for ten seconds at most
+                                                                        // all of one moment; where what f read is erased meanwhile, f runs again
 
 // ---- writing
 impl Osis { fn write(&self) -> Write; }
@@ -219,7 +219,7 @@ let w = db.watch(move |w| {
 6. Set how much one read may hold in memory (`osis --limit`).
 7. As a client, learn the tid and the actor of the node that serves it.
 8. Hear of a write that arrives late and old, without reading that part of the history again. `osis writes --follow` shows what comes into the newest page.
-9. See how each thing syncs in one call (`osis status` listed them): ask of the things one knows. Which are stranded, a notification says.
+9. See in one call how each thing syncs: `osis status` walks what the node root reaches and asks of each. So a node that keeps a thing it may not read no longer sees what lies behind it, but for the word on everything.
 10. Be told how many connected nodes take no more of a thing: whether one does.
 
 ## Unsure

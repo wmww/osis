@@ -32,8 +32,11 @@
 //! Only `handle` makes outputs: reading status or a wait changes nothing.
 
 mod live;
+mod standing;
 
 pub use live::{Connected, Live};
+pub use standing::{Everything, Standing};
+pub(crate) use standing::Counted;
 
 use crate::opens::Opens;
 use crate::read::{Read, Verdict};
@@ -354,7 +357,7 @@ pub struct Status {
     /// Per read S whose own commits are known: how many are not held elsewhere.
     unheld: Stamped<Unit, usize>,
     /// The pairs held elsewhere beside S alone (`Held::Beside`), and how many each S has.
-    beside: BTreeMap<Unit, BTreeSet<CommitId>>,
+    beside: Stamped<Unit, Arc<BTreeSet<CommitId>>>,
     /// The read units each own commit has a body under.
     by_commit: BTreeMap<CommitId, BTreeSet<Unit>>,
     /// Per read S, its own commits as `by_commit` holds them.
@@ -406,7 +409,7 @@ impl Default for Status {
             held_pairs: StampedSet::default(),
             at_source: StampedSet::default(),
             unheld: Stamped::default(),
-            beside: BTreeMap::new(),
+            beside: Stamped::default(),
             by_commit: BTreeMap::new(),
             own: BTreeMap::new(),
             revokes_fx: Effects::new("status: self-revokes"),
@@ -607,14 +610,19 @@ impl Status {
     }
 
     fn note_beside(&mut self, s: Unit, c: CommitId, now: bool) {
-        if now {
-            self.beside.entry(s).or_default().insert(c);
-        } else if let Some(cs) = self.beside.get_mut(&s) {
-            cs.remove(&c);
-            if cs.is_empty() {
-                self.beside.remove(&s);
-            }
+        if self.beside.get(&s).is_some_and(|cs| cs.contains(&c)) == now {
+            return;
         }
+        self.beside.update(s, |cs| {
+            let mut cs = cs.unwrap_or_default();
+            let all = Arc::make_mut(&mut cs);
+            if now {
+                all.insert(c);
+            } else {
+                all.remove(&c);
+            }
+            (!cs.is_empty()).then_some(cs)
+        });
     }
 
     /// Own commits under each read S, held elsewhere (§2); a self-revoke sync is done waiting
@@ -893,7 +901,7 @@ impl Status {
             Some(Holding::Read | Holding::Kept) => self.unheld.get(s).copied(),
             _ => Some(0),
         };
-        let only_here = unheld.map(|n| n.saturating_sub(self.beside.get(s).map_or(0, BTreeSet::len)));
+        let only_here = unheld.map(|n| n.saturating_sub(self.beside.get(s).map_or(0, |cs| cs.len())));
         let pass_waits = self.passes.get(s).map(|p| p.waits.clone());
         let stranded = self.stranded(s).cloned();
         Some(SyncStatus { holding, sources, settling: stranded.is_none() && self.strandings.contains_key(s), stranded, pass_waits, unheld, only_here })
@@ -930,14 +938,6 @@ impl Status {
     /// `carrying`: the units carrying a thing that another node may hold, none for a thing not held; `others`:
     /// whether another node may hold S.
     pub fn wait(&self, net: &impl Net, scope: Scope, mut carrying: impl FnMut(&osis_base::Tid) -> Result<Option<BTreeSet<Unit>>>, mut others: impl FnMut(&Unit) -> bool) -> Waiting {
-        let mut synced = |t: &osis_base::Tid| match carrying(t) {
-            Ok(Some(units)) => {
-                let of: BTreeMap<Unit, SyncStatus> = units.iter().filter_map(|u| Some((*u, self.of(u, net)?))).collect();
-                of.len() == units.len() && (units.is_empty() || stands(&own_unit(*t, &units), of.iter()) == State::Synced)
-            }
-            // a thing that never arrives runs to the caller's timeout (§3)
-            _ => false,
-        };
         let in_scope = |s: &Unit| match scope {
             Scope::All => true,
             Scope::Thing(t) => s.tid() == Some(t),
@@ -947,13 +947,25 @@ impl Status {
             return Waiting::Stranded(stranded);
         }
         let done = match scope {
-            Scope::Thing(t) => synced(&t),
-            // a unit with no source stands as its thing does
-            Scope::All => self.holding.keys().all(|s| {
-                !others(s) || self.of(s, net).is_some_and(|st| st.synced() || (st.sources.is_empty() && s.tid().is_some_and(|t| synced(&t))))
-            }),
+            Scope::Thing(t) => self.thing_synced(net, &t, &mut carrying),
+            Scope::All => self.holding.keys().all(|s| !self.waits(net, s, &mut carrying, &mut others)),
         };
         if done { Waiting::Done } else { Waiting::Pending }
+    }
+
+    /// Whether `t` is synced by the units `carrying` gives; not one that is not held: one that never arrives runs to
+    /// the caller's timeout (§3).
+    pub(crate) fn thing_synced(&self, net: &impl Net, t: &osis_base::Tid, carrying: &mut impl FnMut(&osis_base::Tid) -> Result<Option<BTreeSet<Unit>>>) -> bool {
+        let Ok(Some(units)) = carrying(t) else { return false };
+        let of: BTreeMap<Unit, SyncStatus> = units.iter().filter_map(|u| Some((*u, self.of(u, net)?))).collect();
+        of.len() == units.len() && (units.is_empty() || stands(&own_unit(*t, &units), of.iter()) == State::Synced)
+    }
+
+    /// Whether a wait on everything waits for S: another node may hold it, and it is not synced. One with no source
+    /// stands as its thing does.
+    pub(crate) fn waits(&self, net: &impl Net, s: &Unit, carrying: &mut impl FnMut(&osis_base::Tid) -> Result<Option<BTreeSet<Unit>>>, others: &mut impl FnMut(&Unit) -> bool) -> bool {
+        let done = |st: SyncStatus| st.synced() || (st.sources.is_empty() && s.tid().is_some_and(|t| self.thing_synced(net, &t, carrying)));
+        others(s) && !self.of(s, net).is_some_and(done)
     }
 
     /// When the earliest pass waiting on a recorded peer gives up (`PASS_WAIT_MS`).

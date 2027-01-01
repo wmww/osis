@@ -631,11 +631,11 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             Ok(db.choose_side(parse_id(&commit)?, took)?)
         }
         Cmd::Status { t, watch } => {
-            let t = t.map_or(Ok(db.node_root()), |t| ctx.tid(&t))?;
+            let t = t.map(|t| ctx.tid(&t)).transpose()?;
             if watch {
-                return watch_read(ctx, None, status_out, move |r| r.status(t));
+                return watch_read(ctx, None, status_out, move |r| stands(r, t));
             }
-            let (l, j) = status_out(&db.status(t)?);
+            let (l, j) = status_out(&stands(&db, t)?);
             ctx.emit(&l, j)
         }
         Cmd::Sync { thing } => {
@@ -1170,17 +1170,78 @@ fn grants_out(r: &std::collections::BTreeMap<osis::ActorId, Grant>) -> (Vec<Stri
     (lines.collect(), J::Arr(j.collect()))
 }
 
-fn status_out(s: &osis::Status) -> (Vec<String>, J) {
-    let state = match s.state {
-        SyncState::Synced => "synced",
-        SyncState::Syncing => "syncing",
-        SyncState::NotConnected => "waiting for a node",
-        SyncState::Stranded => "stranded",
+/// How `t` syncs, or everything here and each thing of it.
+struct Stands {
+    whole: osis::Status,
+    /// None: not here yet.
+    each: Vec<(Tid, Option<osis::Status>)>,
+}
+
+fn stands(r: &Reads, t: Option<Tid>) -> osis::Result<Stands> {
+    let root = r.node_root();
+    let each = match t {
+        Some(_) => Vec::new(),
+        None => held(r, root)?.into_iter().map(|t| match r.status(t) {
+            Ok(s) => Ok((t, Some(s))),
+            Err(Error::UnknownThing { .. }) => Ok((t, None)),
+            Err(e) => Err(e),
+        }).collect::<osis::Result<_>>()?,
     };
-    let mut l = vec![if s.connected { "connected" } else { "not connected" }.to_string(), state.to_string()];
-    l.extend(s.full.then(|| "a connected node takes no more for now".to_string()));
-    l.extend((!s.stranded_by.is_empty()).then(|| format!("stranded by {}", s.stranded_by.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "))));
-    (l, J::obj([("connected", J::Bool(s.connected)), ("state", J::str(format!("{:?}", s.state))), ("full", J::Bool(s.full)), ("stranded_by", J::strs(&s.stranded_by))]))
+    Ok(Stands { whole: r.status(t.unwrap_or(root))?, each })
+}
+
+/// What `root` reaches by strong references, `root` first: what a node holds. What lies behind a thing it keeps and may not
+/// read is not found.
+fn held(r: &Reads, root: Tid) -> osis::Result<Vec<Tid>> {
+    let (mut out, mut seen) = (vec![root], std::collections::HashSet::from([root]));
+    let mut at = 0;
+    while let Some(t) = out.get(at).copied() {
+        at += 1;
+        let mut note = |v: &Value| if let Value::Strong(x) = v && seen.insert(*x) {
+            out.push(*x);
+        };
+        for ak in r.aspects(t)?.into_iter().filter(|a| !a.ephemeral()) {
+            let of = r.at(t, DynamicAspectKey::untyped(ak.clone()));
+            if !ak.signal() {
+                of.get()?.iter().for_each(|v| v.each_reference_or_link(&mut note));
+                continue;
+            }
+            let mut from = osis::CommitFrom::Newest;
+            loop {
+                let page = of.fired(&CommitQuery { from, ..Default::default() })?;
+                for (_, _, p) in page.commits.iter().flat_map(|c| c.parts()) {
+                    if let osis::Body::Held(Some(v)) = &p.body {
+                        v.each_reference_or_link(&mut note);
+                    }
+                }
+                match page.commits.last().filter(|_| page.more) {
+                    Some(c) => from = osis::CommitFrom::Before(c.pos()),
+                    None => break,
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn status_out(s: &Stands) -> (Vec<String>, J) {
+    let of = |s: &osis::Status| {
+        let state = match s.state {
+            SyncState::Synced => "synced",
+            SyncState::Syncing => "syncing",
+            SyncState::NotConnected => "waiting for a node",
+            SyncState::Stranded => "stranded",
+        };
+        let full = if s.full { ", a connected node takes no more for now" } else { "" };
+        let by = s.stranded_by.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        format!("{state}{full}{}", if by.is_empty() { by } else { format!(", by {by}") })
+    };
+    let fields = |s: &osis::Status| [("connected", J::Bool(s.connected)), ("state", J::str(format!("{:?}", s.state))), ("full", J::Bool(s.full)), ("stranded_by", J::strs(&s.stranded_by))];
+    let mut l = vec![if s.whole.connected { "connected" } else { "not connected" }.to_string(), of(&s.whole)];
+    l.extend(s.each.iter().map(|(t, s)| format!("{} {}", t.to_uri(), s.as_ref().map_or("not here yet".into(), of))));
+    let obj = |f: Vec<(&str, J)>| J::Obj(f.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
+    let things = s.each.iter().map(|(t, s)| obj(std::iter::once(("thing", J::tid(*t))).chain(s.iter().flat_map(fields)).collect()));
+    (l, obj(fields(&s.whole).into_iter().chain([("things", J::Arr(things.collect()))]).collect()))
 }
 
 /// A notification kind's name, as `notifications` prints it.
@@ -1550,8 +1611,10 @@ mod tests {
     // notes/api.md Sync configuration and status: `status` says that a node takes no more, in both forms.
     #[test]
     fn status_shows_a_full_node_notes_api() {
-        let (l, j) = super::status_out(&osis::Status { connected: true, state: osis::SyncState::Syncing, full: true, stranded_by: Default::default() });
-        assert_eq!(l, ["connected", "syncing", "a connected node takes no more for now"]);
+        let s = |state, full| osis::Status { connected: true, state, full, stranded_by: Default::default() };
+        let t = osis::Tid::from_bytes([7; 24]);
+        let (l, j) = super::status_out(&super::Stands { whole: s(osis::SyncState::Syncing, true), each: vec![(t, Some(s(osis::SyncState::Synced, false)))] });
+        assert_eq!(l, ["connected", "syncing, a connected node takes no more for now", &format!("{} synced", t.to_uri())]);
         assert!(j.text().contains("\"full\":true"));
     }
 

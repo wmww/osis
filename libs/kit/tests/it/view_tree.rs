@@ -8,7 +8,18 @@ use osis_kit::views::page;
 
 /// A fresh node with an account, home taking kit's setting.
 pub(crate) fn data() -> Data {
-    let db = osis::internals::create(osis::internals::Opening::memory()).unwrap();
+    data_on(osis::internals::Opening::memory())
+}
+
+/// `data`, its nodes marked by this thread alone, where it calls `settle`.
+pub(crate) fn data_marked_late() -> Data {
+    let mut o = osis::internals::Opening::memory();
+    o.app.internals.pump = true;
+    data_on(o)
+}
+
+fn data_on(o: osis::internals::Opening) -> Data {
+    let db = osis::internals::create(o).unwrap();
     let home = osis_account::Account::make(&db).unwrap().home();
     // home's strongs are what undoing a delete writes back
     let mut w = db.write();

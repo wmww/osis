@@ -11,7 +11,7 @@ A watch listens to exactly what its last `read` read (notes/committed-views.md, 
 
 ## Kit
 A graph of one kind of node (`view/graph.rs`), each with a watch, with views as nodes (`view/tree.rs`).
-- osis's thread marks nodes and wakes the UI thread once for all that is marked; renders run there and wait for no writer. After the user's own act the UI waits until osis marked what it wrote (`settle`), so the next update shows all of it.
+- osis's thread marks nodes and wakes the UI thread once for all that is marked; renders run there and wait for no writer. What the user's own act wrote shows the same way, and nothing waits for it: a wish about what it will show (`TYPE_IN`) lasts until that is there.
 - A change marks the nodes that read it. A node depending on another is only checked, and runs if that one's value really differs.
 - **The only list is windowed** (`cx.list`, `view/paged.rs`). A page gives the keys around an anchor, and rows are made for those alone. The list keeps its place by key, so a row inserted above does not move the view. One following its end stays there until scrolled.
 - Masonry's `VirtualScroll` is not used: its ids cannot shift when a row comes in above, and it cannot pin the last row to the bottom.

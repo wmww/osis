@@ -119,6 +119,7 @@ pub(crate) struct Far {
 }
 
 /// `Far` as a reading began, and what the reading asked for since.
+#[derive(Default)]
 pub(crate) struct Told {
     answers: Arc<BTreeMap<u64, Result<Value>>>,
     version: u64,
@@ -577,9 +578,9 @@ impl Reads {
 
     /// Row `method` read for a watch's reading: as its node told it, or asked for, and told of from then on.
     fn ask(&self, r: &Reading, method: u64, args: Value) -> Result<Value> {
-        // (its time is up, or it ended)
-        r.seen(self.inner.clock.mono())?;
-        let w = &r.w;
+        // (it ended)
+        r.seen(self)?;
+        let w = r.watch().ok_or(Error::Closed)?;
         let name = (method, osis_base::cbor::encode(&args));
         let key = {
             let mut far = lock(&w.far);

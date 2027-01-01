@@ -334,6 +334,8 @@ pub struct Core {
     /// commit's arrival from elsewhere and begins a complete pass, so the two never tie. Never
     /// rolled back; an open takes the highest place stored.
     pub place: u64,
+    /// Counts the erasures (`Engine::erased`).
+    pub erased: u64,
     /// Page indexes of the cached states kept paged in the store.
     pub pages: HashMap<(Tid, Ak), pages::StatePages>,
     /// What is kept of the trust set, and the forks told of.
@@ -744,6 +746,7 @@ impl Core {
             mono,
             states: HashMap::new(),
             place: 0,
+            erased: 0,
             pages: HashMap::new(),
             trusted: Default::default(),
             duties: Default::default(),
@@ -876,6 +879,8 @@ pub struct Engine {
     /// Closed by its owner (`close`), a commit or landing failed, or a failed transaction lost work taken out of memory
     /// (`take_units`): the node is closed (`closed`).
     shut: bool,
+    /// Why its owner closed it (`close`).
+    fault: Option<String>,
     /// Writer steps under way (`run`, `step_end`): the outermost ends the step.
     depth: u32,
     pub(crate) rng: Box<dyn osis_crypto::NodeRng>,
@@ -936,9 +941,15 @@ impl Engine {
     }
 
     /// Closes the node (`closed`): its owner failed in a way that leaves what it holds in memory
-    /// beside the engine unknown (a failed sync step).
-    pub fn close(&mut self) {
+    /// beside the engine unknown (a failed sync step). The first `why` is kept.
+    pub fn close(&mut self, why: &dyn std::fmt::Display) {
+        self.fault.get_or_insert_with(|| why.to_string());
         self.shut = true;
+    }
+
+    /// What closed it, where its owner did (`close`).
+    pub fn fault(&self) -> Option<&str> {
+        self.fault.as_deref()
     }
 
     /// `Err(Store(Broken))` once the node is closed (`closed`).
@@ -967,7 +978,7 @@ impl Engine {
     fn over(store: Store, store_rng: SeededRng, blobs: Arc<dyn osis_store::Ciphertext>, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>, id: Identity) -> Engine {
         let (session, expiring) = sessions(id.actor(), &mut *rng);
         let rows = store.row_changes();
-        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), shut: false, depth: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, #[cfg(debug_assertions)] checks: Default::default() }
+        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), shut: false, fault: None, depth: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, #[cfg(debug_assertions)] checks: Default::default() }
     }
 
     /// A new node over an empty store, a part of the file `blobs` is in: a fresh signing key and

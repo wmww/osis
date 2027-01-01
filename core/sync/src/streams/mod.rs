@@ -104,7 +104,7 @@ pub enum Rank {
 pub trait Ground: crate::store::Sides {
     /// The step failed where its caller could not return the failure (`Ctx::or_fail`): the
     /// node closes (`Engine::close`).
-    fn fail(&mut self) {}
+    fn fail(&mut self, _why: &crate::types::Error) {}
     /// Opens the entry's wrap and takes what the blob holds (`Engine::open_entry`).
     fn open(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening>;
     /// The body's place in the fill order, at a node opening S.
@@ -217,7 +217,7 @@ impl Ctx<'_> {
             Ok(v) => Some(v),
             Err(e) => {
                 debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
-                self.ground.fail();
+                self.ground.fail(&e);
                 self.store.fail();
                 None
             }
@@ -789,8 +789,8 @@ impl crate::store::Sides for EngineGround<'_> {
 }
 
 impl Ground for EngineGround<'_> {
-    fn fail(&mut self) {
-        self.engine.close();
+    fn fail(&mut self, why: &crate::types::Error) {
+        self.engine.close(why);
     }
 
     fn open(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {

@@ -64,6 +64,14 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// Moves whenever something is erased: purged, destroyed or past its expiry (notes/deletion.md, Two purposes). A view
+    /// taken before still shows it.
+    pub fn erased(&self) -> u64 {
+        self.core.erased
+    }
+}
+
 impl View {
     /// The same view read at the time it is: the later of the wall clock and the writer's time at the
     /// publish, so a state showing what the writer did at its time (an expiry, a role ending) is

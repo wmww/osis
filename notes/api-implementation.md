@@ -4,7 +4,7 @@
 - **Reads** read the view the last hold of the lock published (notes/committed-views.md), and wait for no writer.
 - **The handle** is one mutex over the `osis_sync::Node`, which owns the engine. After a call that committed, `locked` steps sync, publishes what reads read and names what watches may read otherwise; their calls and waiting futures run off the lock.
 - **A client's requests** are served only by the loop that feeds the node its inputs, after its step and off the lock. So no API call runs one, and a caller holding a lock of its own never waits on one.
-- **How a thing syncs** is no fact of the engine. What a watch reads of it is kept in a stamped map (`Locked::statuses`), worked out again at the end of each sync step and published with the view, so it is read and followed as anything else. Of the node root that costs every unit held at each step while it is watched.
+- **How a thing syncs** is no fact of the engine. What a watch reads of it is kept in a stamped map (`syncing::Syncs`), brought up to date at the end of each step by what it read, and published with the view, so it is read and followed as anything else. Of everything it keeps sums over what each unit counts for (`osis_sync::status::Everything`), so a step costs the units it moved.
 - **With no network** the dispatcher's thread wakes the node for its ends.
 - **Outputs of sync**: none without a runtime; a tokio task owning the connections; or `internals::ManualNet`, the tests' network.
 - **Closing**: osis's own short-lived uses take handles that are not counted. `close` waits without a limit until the store is closed. Engine calls on a multi-thread runtime run in `block_in_place`.

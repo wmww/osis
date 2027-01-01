@@ -281,7 +281,7 @@ impl<T> OrFail<T> for Result<T> {
             Ok(v) => Some(v),
             Err(e) => {
                 debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
-                engine.close();
+                engine.close(&e);
                 store.fail();
                 None
             }

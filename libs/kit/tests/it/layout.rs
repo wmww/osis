@@ -3,7 +3,7 @@
 //! the rail does not; the screen is rebuilt only when the rail comes or goes. A page fills its
 //! height and width: one scrollable reaches all of it at any height, nothing scrolls when
 //! everything fits, and a wider window adds columns.
-use crate::view_tree::{data, name, note};
+use crate::view_tree::{data, data_marked_late, name, note};
 use osis_kit::schema::{Arrange, COLLECTION, Collection, CollectionOrder as Order, CollectionSource as Source, ElementSpec};
 use osis_kit::masonry::accesskit::{Action, ActionRequest, Node, NodeId, Role};
 use osis_kit::masonry::app::{RenderRoot, RenderRootSignal};
@@ -431,7 +431,8 @@ fn pump(ui: &mut Started, rr: &mut RenderRoot, signals: &Receiver<RenderRootSign
 
 /// Presses what a screen reader calls `label` (or a label starting so), then runs what follows.
 /// `seen` gathers the screen reader's tree from its updates, which carry only what changed.
-fn press(ui: &mut Started, rr: &mut RenderRoot, signals: &Receiver<RenderRootSignal>, seen: &mut Vec<(NodeId, String)>, label: &str) {
+fn press(s: &mut Screen, seen: &mut Vec<(NodeId, String)>, label: &str) {
+    let Screen { ui, rr, signals, .. } = &mut *s;
     rr.handle_window_event(WindowEvent::EnableAccessTree);
     for _ in 0..2 {
         let (_, update) = rr.redraw();
@@ -446,14 +447,16 @@ fn press(ui: &mut Started, rr: &mut RenderRoot, signals: &Receiver<RenderRootSig
     };
     rr.handle_access_event(ActionRequest { action: Action::Click, target: id, data: None });
     pump(ui, rr, signals);
+    // an update before what the press wrote is marked, then the one it wakes for
     ui.wake(rr);
+    s.wake();
 }
 
 /// A thing made from New wants its title typed in: the keyboard is asked for once, when the field
 /// appears, and not again when its slot rebuilds (a merge of its title, the screen rebuilt).
 #[test]
 fn a_new_things_title_asks_for_the_keyboard_once() {
-    let d = data();
+    let d = data_marked_late();
     let first = d.create_note().unwrap();
     d.set_open(Some(first)).unwrap();
     let platform = crate::input::Recorder::default();
@@ -461,8 +464,8 @@ fn a_new_things_title_asks_for_the_keyboard_once() {
     let mut s = Screen::with_platform(d, 1200, 700, Box::new(platform));
     s.wake();
     let mut seen = Vec::new();
-    press(&mut s.ui, &mut s.rr, &s.signals, &mut seen, "New");
-    press(&mut s.ui, &mut s.rr, &s.signals, &mut seen, "Note");
+    press(&mut s, &mut seen, "New");
+    press(&mut s, &mut seen, "Note");
     let t = s.d.opened().unwrap().unwrap();
     assert_ne!(t, first);
     assert_eq!(*keys.borrow(), vec![true]);
@@ -626,7 +629,7 @@ fn a_list_in_a_row_opens_what_is_past_its_window() {
     let mut s = Screen::show(d, 360, 700);
     let more = format!("+{} more", n - osis_kit::view::paged::WINDOW);
     let mut seen = Vec::new();
-    press(&mut s.ui, &mut s.rr, &s.signals, &mut seen, &more);
+    press(&mut s, &mut seen, &more);
     assert_eq!(s.d.opened().unwrap(), Some(inner));
     // a screen reader's tree from the start (`press` left only updates coming)
     let mut s = Screen::show(s.d.clone(), 360, 700);

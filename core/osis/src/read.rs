@@ -2,7 +2,8 @@
 //! with the path. Each can be made inside a watch's reading (`Reads::read_answer`).
 
 use crate::error::{Error, Result};
-use crate::handle::{Reads, Seen, Statuses};
+use crate::handle::{Reads, Seen};
+use crate::syncing::Statuses;
 use crate::watch::{digest, lock, value_digest};
 use crate::commit_id::{CommitId, CommitPos};
 use osis_base::{ActorId, Ak, Role, Tid, Ts, Value, Time};

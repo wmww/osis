@@ -7,7 +7,7 @@ pub(crate) mod client;
 pub(crate) mod codec;
 mod serve;
 
-pub(crate) use serve::{Port, answer_all, serve};
+pub(crate) use serve::{Port, Served, answer_all, serve};
 
 /// The method table (notes/client-port.md §2): each row's arguments and result. A method not
 /// listed is answered `Unsupported`. Every row runs as the session's actor (spec/sync-transport.md §6

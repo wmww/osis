@@ -79,7 +79,7 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
         let mut node = l.node.test_copy(clock.clone()).map_err(crate::handle::sync_err)?;
         let events = node.engine().subscribe();
         let secret = osis_transport::StaticSecret::from_bytes(*l.secret.as_bytes());
-        Locked { node, events, seq: l.seq, out: Vec::new(), wake: l.wake, stepped: l.stepped, woken: l.woken, secret, port: Default::default(), remote: None, notify_at: l.notify_at, statuses: Default::default() }
+        Locked { node, events, seq: l.seq, out: Vec::new(), wake: l.wake, stepped: l.stepped, woken: l.woken, secret, port: Default::default(), remote: None, notify_at: l.notify_at, syncs: Default::default(), erased: l.erased }
     };
     let copy = Arc::new(Inner {
         shown: Mutex::new(crate::handle::publish(&mut locked)),
@@ -171,6 +171,11 @@ pub fn introduced<R>(from: &Osis, t: crate::ActorId, to: &Osis, f: impl FnOnce()
 /// and how often: a harness finds a read made twice by one node.
 pub fn read_counts(w: &crate::Watch) -> Vec<(String, u32)> {
     w.counts()
+}
+
+/// Whether the time `t` has come: a read that turns on an end the node itself does nothing at.
+pub fn reached(r: &crate::Reads, t: osis_base::Time) -> crate::Result<bool> {
+    r.read_answer(|| format!("reached {}", t.0), crate::watch::digest, move |r| Ok(r.v.reached(t)))
 }
 
 /// The readings of `db`'s watches that hold a view of it now.
