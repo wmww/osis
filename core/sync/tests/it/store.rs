@@ -5,11 +5,11 @@
 use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
 use osis_base::{BlobId, Tid, Time};
 use osis_blob::{Class, DeleteItem, Prefix, Stamp, Unit, Wrap};
-use osis_crypto::{ActingSecret, ActingSecrets, OPEN_WRAP_LEN, Secret32, SeededRng, WRAP_LEN};
+use osis_crypto::{OPEN_WRAP_LEN, SeededRng, WRAP_LEN};
 use osis_engine::sync::Holding;
 use osis_proto::Code;
 use osis_store::{Fault, Faults, MemoryBackend, MemoryRoot, NodeEvent, RecordId};
-use crate::harness::Alone;
+use crate::harness::{Alone, writer};
 use osis_sync::Store;
 use osis_sync::store::{Source, Stand};
 use osis_sync::types::{ConnId, Entry};
@@ -76,10 +76,6 @@ fn wrap(n: u8) -> Wrap {
 }
 
 /// What signs as writer `n`.
-fn writer(n: u8) -> ActingSecrets {
-    ActingSecrets::new(osis_base::ActorId::from_bytes([n; 32]), [ActingSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
-}
-
 /// An entry of `b` under `s`, stamped by writer 1; `role`: a role entry, which no one stamps.
 fn entry(s: &Unit, b: BlobId, role: bool) -> Entry {
     let wrap = if role { Wrap::Open([1; OPEN_WRAP_LEN]) } else { wrap(1) };
@@ -994,7 +990,7 @@ fn the_sides_of_a_fork_give_way() {
             let prefix = Prefix::new([1; 16], exp.map(Time)).unwrap().with_class(class);
             let x = osis_blob::frame(&prefix, &[0; 1000], &mut SeededRng::from_u64(n)).unwrap().1;
             let b = osis_blob::blob_id(&x);
-            let e = Entry { stamp: Some(Stamp::sign(&writer(by), &s.name(), &b, &wrap(1), &mut SeededRng::from_u64(0)).unwrap()), class, expires: exp.map(Time), ..entry(&s, b, false) };
+            let e = Entry { blob: b, wrap: wrap(1), stamp: Some(Stamp::sign(&writer(by), &s.name(), &b, &wrap(1), &mut SeededRng::from_u64(0)).unwrap()), own: false, class, expires: exp.map(Time) };
             (b, st.take(&s, &e, x, says).unwrap())
         };
         let part = |st: &Store| if class == Class::Durable { st.usage(&s).unwrap().0 } else { st.usage(&s).unwrap().1 };

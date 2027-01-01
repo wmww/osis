@@ -34,6 +34,17 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
+/// The one key of actor `[n; 32]`, for tests over fakes: made once.
+pub fn key(n: u8) -> &'static osis_crypto::ActingSecret {
+    static MADE: [std::sync::OnceLock<osis_crypto::ActingSecret>; 256] = [const { std::sync::OnceLock::new() }; 256];
+    MADE[usize::from(n)].get_or_init(|| osis_crypto::ActingSecret::from_seed(&osis_crypto::Secret32::from_bytes([n; 32])))
+}
+
+/// Actor `[n; 32]`, by `key(n)`.
+pub fn writer(n: u8) -> osis_crypto::ActingSecrets {
+    osis_crypto::ActingSecrets::new(ActorId::from_bytes([n; 32]), [key(n).clone()]).unwrap()
+}
+
 /// Deliveries one `run` may make before it panics as a storm, unless a test sets its own
 /// (`World::cap`). The rule-test layer's cap (notes/sync-test-harness.md, What a world offers).
 pub const RULE_CAP: u64 = 2_000;

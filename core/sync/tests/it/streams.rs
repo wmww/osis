@@ -8,7 +8,7 @@ use osis_base::{BlobId, Tid, Time};
 use osis_sync::types::{Unit, UnitName};
 use osis_base::memo::StampedSet;
 use osis_blob::{Class, Prefix, Stamp, Wrap};
-use osis_crypto::{ActingSecret, ActingSecrets, Secret32, SeededRng, WRAP_LEN};
+use osis_crypto::{SeededRng, WRAP_LEN};
 use osis_engine::sync::Holding;
 use osis_proto::limits::{REPLY_BUDGET, SMALL_REPLY, TOP_BIT};
 use osis_proto::{Code, Event, Id, Msg, Pull};
@@ -18,7 +18,7 @@ use osis_sync::session::{Incoming, To};
 use osis_sync::store::Source;
 use osis_sync::streams::{Ctx, Ground, INLINE_LIMIT, Opening, Rank, Shared, Streams, Wire};
 use osis_sync::types::{Ask, ConnId, Entry, Result, SourceClass};
-use crate::harness::Alone;
+use crate::harness::{Alone, key, writer};
 use osis_sync::Store;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -122,7 +122,7 @@ impl Ground for Table {
     }
     fn stamp_taken(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) -> bool {
         let w = stamp.by.actor.as_bytes()[0];
-        self.writers.contains(&w) && stamp.verify(&[ActingSecret::from_seed(&Secret32::from_bytes([w; 32])).key().clone()], &s.name(), b, wrap).is_ok()
+        self.writers.contains(&w) && stamp.verify(&[key(w).key().clone()], &s.name(), b, wrap).is_ok()
     }
     fn unkept(&mut self, _store: &Store, b: &BlobId) -> Result<()> {
         self.unkept.push(*b);
@@ -588,10 +588,6 @@ fn added(r: &[(UnitName, Event)]) -> Vec<BlobId> {
 // ---- kept in a blind store ----
 
 /// Writer `n`: whom it signs as, and its key.
-fn writer(n: u8) -> ActingSecrets {
-    ActingSecrets::new(osis_base::ActorId::from_bytes([n; 32]), [ActingSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
-}
-
 fn sealed(n: u8) -> Wrap {
     Wrap::Sealed([n; WRAP_LEN])
 }
@@ -599,7 +595,9 @@ fn sealed(n: u8) -> Wrap {
 /// `b` under `s` stamped by writer `w`, or (none) a role entry.
 fn entry(s: &Unit, b: BlobId, w: Option<u8>) -> Entry {
     let wrap = if w.is_some() { sealed(3) } else { Wrap::Open([3; osis_crypto::OPEN_WRAP_LEN]) };
-    let stamp = w.map(writer).map(|by| Stamp::sign(&by, &s.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
+    static MADE: std::sync::Mutex<BTreeMap<(Unit, BlobId, u8), Stamp>> = std::sync::Mutex::new(BTreeMap::new());
+    let sign = |w| Stamp::sign(&writer(w), &s.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+    let stamp = w.map(|w| MADE.lock().unwrap().entry((*s, b, w)).or_insert_with(|| sign(w)).clone());
     Entry { blob: b, wrap, stamp, own: false, class: Class::Durable, expires: None }
 }
 

@@ -11,7 +11,8 @@ use osis_crypto::{ActingSecret, SeededRng, Secret32, ActingSecrets};
 use osis_schema::{PurgeBy};
 
 pub(crate) fn secret(n: u8) -> ActingSecret {
-    ActingSecret::from_seed(&Secret32::from_bytes([n; 32]))
+    static MADE: [std::sync::OnceLock<ActingSecret>; 256] = [const { std::sync::OnceLock::new() }; 256];
+    MADE[usize::from(n)].get_or_init(|| ActingSecret::from_seed(&Secret32::from_bytes([n; 32]))).clone()
 }
 
 /// The test author, by its one key.
