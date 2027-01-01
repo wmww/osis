@@ -100,26 +100,40 @@ expect_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
 
-# Every test run and sim sweep uses this profile (notes/build.md, Profile and command forms). opt-level 1:
-# tests several times faster for slower compiles; line tables keep backtraces' file:line.
+# Every test run and sim sweep uses this profile (notes/build.md, Profile choices). One codegen unit: with lto
+# off nothing is inlined across units, and generic code split in cargo's 256 ran a third slower. Line tables
+# keep backtraces' file:line.
 [profile.dev]
 debug = "line-tables-only"
-opt-level = 1
+opt-level = 2
+codegen-units = 1
 lto = "off"
+
+# The large crates, edited often: an edit compiles again only the units it reached.
+[profile.dev.package.osis-engine]
+opt-level = 1
+codegen-units = 256
+[profile.dev.package.osis-sync]
+opt-level = 1
+codegen-units = 256
+[profile.dev.package.osis]
+opt-level = 1
+codegen-units = 256
+[profile.dev.package.osis-kit]
+opt-level = 1
+codegen-units = 256
+[profile.dev.package.osis-app]
+opt-level = 1
+codegen-units = 256
 
 # Dependencies only: crypto and hashing unoptimized are slow; no debuginfo (frames in
 # dependencies show no file:line). No debug assertions or overflow checks: they check the
 # dependency, not us, and std's checked generics instantiated there (redb writing its allocator
-# state at every close) cost a third of a store-heavy CLI test. opt-level 3: under 1% more saved.
+# state at every close) cost a third of a store-heavy CLI test.
 [profile.dev.package."*"]
-opt-level = 2
 debug = false
 debug-assertions = false
 overflow-checks = false
-
-# osis-crypto instantiates the generic AEAD, hash and curve code: optimized like a dependency.
-[profile.dev.package.osis-crypto]
-opt-level = 2
 
 # Build-time code (build scripts, proc macros and their dependencies) gets a profile of its own, so
 # cargo never merges a build-time unit with a run-time one. A merged unit takes the run-time
@@ -127,7 +141,7 @@ opt-level = 2
 # (unicode-ident: naga in the GUI, proc-macro2 everywhere) otherwise gives every build-time unit
 # above it, osis-schema and so every osis crate, a second copy (notes/build.md, Feature unification).
 # The setting that keeps them apart must be one `package."*"` leaves unset (it outranks
-# build-override for dependencies): any codegen-units but run-time's 256; 16 is rustc's own default.
+# build-override for dependencies): any codegen-units but run-time's 1 and 256; 16 is rustc's own default.
 [profile.dev.build-override]
 codegen-units = 16
 
