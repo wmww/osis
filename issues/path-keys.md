@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: crypto, commit, perm, engine, sync, spec
 
-Currently every content commit through owned actors carries the full onion of ML-DSA-65 inner-author signatures (~3.4 KB per hop). That does not scale to millions of commits (especially kept history) and leaks hop depth on every commit.
+Currently every content commit through owned actors carries the full onion of ML-DSA-65 inner-author signatures (~3.4 KB per hop). That does not scale to millions of commits (especially accessible history) and leaks hop depth on every commit.
 
 ## Target (`vision/crypto.md`, Actor path & Path keys)
 - **Path key:** a temporary signing key scoped per path (including the end thing; typically per node and thing).

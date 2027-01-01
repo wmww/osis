@@ -1,7 +1,7 @@
 # What is open of successions, words and leaves
 > Summary: What of the rules of spec/actors.md and spec/validity.md is built, and what is open, each with its test: things named before anybody saw them, an honest end of an actor's keys left open beside a made-up fork, and two rules thought out for these that are not built.
 > Priority: critical
-> Tags: perm, keys, engine, security, spec, tess-call
+> Tags: perm, keys, engine, security, spec
 
 An actor's keys are replaced by **successions**; a commit by a replaced key counts where a node had it in time or a **word** speaks for it; who leaves a thing signs a lowering of its own grant, with a list. Rules: spec/actors.md §2 to §5 and §8, spec/validity.md §1. Why they are so: notes/studies/succession-rules.md. The model: core/test/roles-model.
 
@@ -20,10 +20,12 @@ All of spec/actors.md, spec/validity.md and spec/permissions.md, the closing of 
 6. Notes that describe rules before these: notes/actors.md, vouches.md, perm.md, forks.md, engine-roles.md, opaque-for-tess.md. Some references to spec/actors.md name sections since renumbered.
 
 ## Thought out, not built
-**For 1, one rule for words and lists** (not built, not modelled): *what stands by a word or a list is asked all that who said it is asked since*: every succession that replaced the keys it is signed with, and every lowering of its grant, whoever said it. It has to have been had in time, or be spoken for, against each.
-- In its plain form every text once spoken for needs a word again at each later replacement: with n such texts on a thing, 34 n bytes each time. So a word for a word W has to speak for all that W names, but for what it lists as not held; not held means never received, not compacted away.
-- A node behind the actor sees who wrote W, and while that one is in need except nothing: else the text of a phone that is away is lost.
-- Unanswered: whether content can go by the same rule (less is asked for it now, spec/validity.md §1.7), and the cost over many replacements.
+**For 1, split `roles` from `content` in lists and vouches, and pend on missing `roles`** (reusing `spec/commits.md §2`'s waiting rule for `basis`):
+- A lowering's list or a vouch splits what it names into **`roles`** (role commits, purge requests, and successions—none of which are compacted, expired, or purged) and **`content`** (ordinary content commits, which may be compacted, expired, or purged).
+- `content` entries speak only for content deltas, never for grants, revokes, vouches, purge requests, or successions.
+- A role commit `W` pends—does not apply, does not count as received in time, and is not vouched for—until every commit and succession in `W.roles` is held. A peer hands `W` on only with what `W.roles` names, as for `basis` and `held beside`.
+- **Why this over re-asking transitively with negative "except not held" lists:** avoids conflicting with compaction ("reclaim leaves no trace" cannot distinguish compacted from never received) and adds no new permission mechanism or O(n) re-listing across rotations.
+- **Residual trade-off:** a revoked writer may still delay-reveal a single pre-committed ordinary content edit whose hash it fixed while still a writer (same trade-off as `notes/studies/vouching.md` for direct revokes on `main`); grants, revokes, vouches, purge requests, and successions are closed completely.
 
 **For 2, another side's succession** (in the model as `View::aside`, `How::left`; not built elsewhere): behind F, a succession is another side's where who made it is out, but not surely; or is in, and a held cause of it does not stand, but has not surely fallen; or was made through an actor whose keys come of such a one. It is read as absent, and one gone by before is none.
 - **It never rests** in 1 of 240 honest runs with two things behind each other's actors; today's rule does in all of them. To see it: in core/test/roles-model, `STORY=1 ONLY="another side's are passed over" RUNS=240`, ignored test `honest_people_come_to_one_reading`. Two admins of A revoke each other apart, and each replaces the keys of A's actor F and of B's actor G. Ben, who writes B, hears both at once. To him both sides are another's, so F's first keys, long replaced, are its end again; he seals G's new key to them, which makes it due, and it is replaced without end.
