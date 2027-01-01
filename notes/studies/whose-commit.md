@@ -45,7 +45,7 @@ What counts is a function of the commits held and, in a fork that is shown, of t
 - **Who can end it with no user**: F's people always. Another admin only where its role does not rest on F alone: no answer can hold up its own ground.
 - **If none of these comes back**, each node stays on its side for good, unasked. What nobody had in time stays a listed fork.
 
-**Modelled**, honest people with everybody there: 1,000 plays, in which the only ones asked were those of five where two admins had revoked each other, a fork as today. With F's people or Ann gone for good a newcomer was asked in 3 of 300: Ann and Ben had replaced the keys apart, and nobody was left to join that.
+**Modelled**, honest people with everybody there: 1,000 plays, in which the only ones asked were those of five where two admins had revoked each other, a fork as today. With all of F's people gone for good a newcomer was asked in up to 3 of 300. In the one play looked at Ann and Ben had replaced the keys apart, and nobody was left to join that.
 
 **The departed founder.** Mallory minted T, let F in, left or was revoked, and has changed her keys since. All roles rest on her grant of F.
 - **It is a fact, not a rule of ours**, that the commits do not tell. Made up: whoever has her old keys signs that grant of F afterwards, and F revokes her, naming it. The same commits; but there Mallory is the honest admin.
