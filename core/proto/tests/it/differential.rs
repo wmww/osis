@@ -269,14 +269,13 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             ok(c.is_some() || (seq == 0 && a[2] == Value::Bool(false)), "cursorless stream")
         }),
         44 => n(1).and_then(|_| cursor(&a[0])),
-        // Units: a size carries `n`, a round from 1 and no units; a list a round; only a name a gone
+        // Units: a size carries `n` and no units; only a name a gone
         // class; a store's is a kept unit, a wanted one a thing unit, an open one a key unit; only a list `more`; a size no
         // record position
-        52 => n(6).and_then(|_| {
+        52 => n(5).and_then(|_| {
             let kind = uint(&a[0]).filter(|k| *k <= 3).ok_or("units kind")?;
             let n = uint(&a[1]).ok_or("n")?;
-            let round = uint(&a[2]).ok_or("round")?;
-            list(&a[3], 0, 4096, |x| {
+            list(&a[2], 0, 4096, |x| {
                 let x = tuple(x, 2)?;
                 unit(&x[0])?;
                 let at = match &x[0] {
@@ -293,17 +292,17 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 }, "units class")?;
                 Ok(())
             })?;
-            let more = match &a[4] {
+            let more = match &a[3] {
                 Value::Bool(m) => *m,
                 _ => return Err("more"),
             };
-            let empty = arr(&a[3])?.is_empty();
-            opt_of(&a[5], record_at)?;
-            ok(kind != 0 || opt(&a[5])?.is_none(), "units record position")?;
+            let empty = arr(&a[2])?.is_empty();
+            opt_of(&a[4], record_at)?;
+            ok(kind != 0 || opt(&a[4])?.is_none(), "units record position")?;
             ok(match kind {
-                0 => round > 0 && empty && !more,
-                1 => n == 0 && round > 0,
-                _ => n == 0 && round == 0 && !more,
+                0 => empty && !more,
+                1 => n == 0,
+                _ => n == 0 && !more,
             }, "units")
         }),
         47 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {

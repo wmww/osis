@@ -418,7 +418,7 @@ impl Liar {
                     SourceClass::Open => u.actor().is_some(),
                 };
                 let units: Vec<Named> = units.iter().filter(fits).map(|u| Named::new(u.name(), Some(class))).collect();
-                units.chunks(64).map(|p| Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: p.to_vec(), more: false, at }).collect()
+                units.chunks(64).map(|p| Msg::Units { kind: UnitsKind::Name, n: 0, units: p.to_vec(), more: false, at }).collect()
             }
             Lie::Asks => {
                 let joins = units.iter().map(|u| (u.name(), None)).collect();
@@ -465,10 +465,10 @@ impl Liar {
             (Lie::Hold, m) if flow(m.kind()) == Some(Flow::Reply) => Vec::new(),
             (Lie::Unanswering, Msg::Units { kind: UnitsKind::Answer, .. }) | (Lie::Unreporting, Msg::Applied { .. }) => Vec::new(),
             (Lie::Omits(Of::Ends), Msg::Ended { .. } | Msg::Show { .. }) => Vec::new(),
-            (Lie::Omits(Of::Names), Msg::Units { kind, n, round, more, at, .. }) => vec![Msg::Units { kind, n, round, units: Vec::new(), more, at }],
-            (Lie::Omits(Of::Keys), Msg::Units { kind, n, round, mut units, more, at }) => {
+            (Lie::Omits(Of::Names), Msg::Units { kind, n, more, at, .. }) => vec![Msg::Units { kind, n, units: Vec::new(), more, at }],
+            (Lie::Omits(Of::Keys), Msg::Units { kind, n, mut units, more, at }) => {
                 units.retain(|u| u.unit.0[0] != 2);
-                vec![Msg::Units { kind, n, round, units, more, at }]
+                vec![Msg::Units { kind, n, units, more, at }]
             }
             (Lie::Claims, Msg::Prove { id, name, proof }) => vec![Msg::Prove { id, name, proof: self.claims(c, proof) }],
             (Lie::Claims, Msg::Found { id, found: Some((tag, proof)) }) => vec![Msg::Found { id, found: Some((tag, self.claims(c, proof))) }],

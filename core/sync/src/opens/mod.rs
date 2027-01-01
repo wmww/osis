@@ -161,7 +161,7 @@ fn digest(of: &Of) -> [u8; 32] {
 struct Record {
     r: [u8; 32],
     of: Option<Of>,
-    /// The two sides by the grants held now, while no connection holds it.
+    /// The two sides by the grants held now, the peer's proof standing.
     sides: Arc<Sides>,
     /// What the two share was found, so each change alone is stated.
     found: bool,
@@ -227,8 +227,6 @@ struct Conn {
     /// The peer's proof stood until its keys were replaced: how many answers it owed once it was told that. Until it proves
     /// the new ones, or gave those answers and did not, the connection does not run (`Opens::lapses`).
     lapsed: Option<usize>,
-    /// The peer answered a request of streams: what it states as it runs came before.
-    stated: bool,
 }
 
 impl Record {
@@ -257,7 +255,7 @@ impl Conn {
     ///
     /// Invariant: who claims another's actor, or shows keys replaced, takes no place of the one it is.
     fn of(&self) -> Option<Of> {
-        let (peer, name) = self.peer.filter(|_| self.stands)?;
+        let (peer, name) = self.peer.filter(|_| self.stands && self.lapsed.is_none())?;
         Some((self.own?, peer, name))
     }
 }
@@ -439,7 +437,7 @@ impl Opens {
                 _ => {}
             },
             Incoming::Reply(..) => {}
-            Incoming::Push(Msg::Units { kind, n, round, units, more, at }) => self.units(ctx, conn, share::Page { kind, n, round, units, more, at }, moved),
+            Incoming::Push(Msg::Units { kind, n, units, more, at }) => self.units(ctx, conn, share::Page { kind, n, units, more, at }, moved),
             Incoming::Push(Msg::Ended { address, shown }) => self.told_ended(ctx, conn, &address, &shown),
             Incoming::Push(Msg::Show { address, shown }) => self.told_shown(ctx, conn, &address, &shown),
             Incoming::Push(_) => {}
@@ -640,15 +638,6 @@ impl Opens {
         self.record_on(conn).is_some_and(|r| r.members.len() > r.asides.len())
     }
 
-    /// `conn`'s peer answered a request of streams, made once it ran: what it had to state as it did is in.
-    pub fn answered_a_pull(&mut self, conn: ConnId) {
-        if let Some(c) = self.conns.get_mut(&conn)
-            && !std::mem::replace(&mut c.stated, true)
-        {
-            self.stamps.peers.wrote("conns", true);
-        }
-    }
-
     /// The kept records sharing S: whom a complete pass of S waits for (spec/sync-status.md §1).
     pub fn records_holding(&self, s: &Unit) -> BTreeSet<RecordId> {
         self.stamps.peers.read(s);
@@ -662,8 +651,7 @@ impl Opens {
         self.stamps.peers.read(s);
         self.stamps.peers.read("conns");
         self.set.read(s);
-        let shares = |id: &RecordId| self.records.get(id).is_some_and(|_| self.serves(*id, s));
-        let unfound = |c: &Conn| c.lost_to.is_none() && !(c.stated && c.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.found));
+        let unfound = |c: &Conn| c.lost_to.is_none() && !c.share.heard();
         // a store that named the thing's kept unit and shares it once this node answered: what it holds stands as
         // the log, and may bring what the thing unit lacks. One without a role there is given none, whatever it names
         let named = |t: &Tid, kept: &Unit, id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(kept)) && self.sides_of(*id).is_some_and(|x| [*kept, Unit::Thing(*t)].iter().filter_map(|u| self.set.naming(u)).any(|n| n.of_side(x) && n.role(&x.peer).is_some()));
@@ -671,7 +659,7 @@ impl Opens {
             let kept = Unit::Kept(t);
             self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(|id| named(&t, &kept, id))
         });
-        self.stamps.held.get(s).into_iter().flatten().any(shares) || asked() || self.conns.values().any(unfound) || self.naming(s)
+        self.stamps.held.get(s).into_iter().flatten().any(|id| self.serves(*id, s)) || asked() || self.conns.values().any(unfound) || self.naming(s)
     }
 
     /// Whether this side names S to a connected peer whose answer was not read: it may share it.
@@ -708,10 +696,11 @@ impl Opens {
         c.runs() && c.held.is_empty() && found && c.share.idle()
     }
 
-    /// What the peer owes of opens beside replies (spec/sync-streams.md §1 Stall): an answer to each page, its size and its list. A count of what it answered while some is owed.
+    /// What the peer owes of opens beside replies (spec/sync-streams.md §1 Stall): whom it shows and the record, an answer to
+    /// each page, its size and its list. What moves as it answers, while some is owed.
     pub fn owed(&self, conn: ConnId) -> Option<u64> {
         let c = self.conns.get(&conn)?;
-        c.share.owed().then_some(c.share.answers())
+        if c.took() { c.share.owed().then_some(c.share.answers()) } else { Some(u64::MAX) }
     }
 
     /// Tests only: the records in memory.
@@ -796,7 +785,8 @@ impl Opens {
     /// Dialer: whom it found.
     fn found(&mut self, ctx: &mut Ctx, conn: ConnId, found: Option<([u8; 32], Proof)>, moved: &mut Vec<Moved>) {
         let Some(b) = ctx.wire.bind(conn).filter(|_| !self.conns.contains_key(&conn)) else { return };
-        let Some((tag, proof)) = found else {
+        // (anybody can prove the public)
+        let Some((tag, proof)) = found.filter(|(_, p)| !p.by.actor.is_public()) else {
             moved.push(Moved::Useless(conn));
             return ctx.wire.close(conn, "nobody sought is there");
         };
@@ -831,7 +821,6 @@ impl Opens {
             lost_to: None,
             asked: None,
             lapsed: None,
-            stated: false,
         };
         self.conns.insert(conn, c);
         self.stamps.peers.wrote("conns", true);
@@ -844,8 +833,8 @@ impl Opens {
             return ctx.wire.close(conn, "a second actor shown");
         }
         c.peer = Some((proof.by.actor, name));
-        let was = std::mem::take(&mut c.claims).into_iter().next().filter(|_| c.stands);
-        c.claims = [Claim::new(proof, c.bind.binding, c.bind.dialer)].into_iter().chain(was).collect();
+        let stood = c.claims.pop().filter(|_| c.stands);
+        c.claims = [Claim::new(proof, c.bind.binding, c.bind.dialer)].into_iter().chain(stood).collect();
         ctx.wire.answer(conn, id, Msg::Ok { id });
         self.look(ctx, conn, moved);
     }
@@ -857,30 +846,34 @@ impl Opens {
             return;
         }
         let shown = Shown { own: c.own, peer: c.peer.map(|p| p.0), claims: c.claims.clone(), record: false };
-        let Seen { sides, stands, forged, signs } = ctx.holds.seen(Party::Conn(conn), Some(shown));
+        let Seen { sides, stands, latest, forged, signs } = ctx.holds.seen(Party::Conn(conn), Some(shown));
         if forged {
             return ctx.wire.close(conn, "a proof that does not verify");
+        }
+        // whether or not the peer's stands: each may be by the keys that the other's succession replaced
+        if let Some(own) = c.own.filter(|_| signs.is_some() && c.signed != signs) {
+            self.show_as(ctx, conn, own);
         }
         if !stands && self.lapses(ctx, conn) {
             return;
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        if c.lapsed.take().is_some() && let Some(src) = self.source_of(conn) {
+        if latest {
+            c.claims.truncate(1);
+        }
+        let lapsed = c.lapsed.take().is_some();
+        if lapsed && let Some(src) = self.source_of(conn) {
             self.stamps.connected.wrote(&src, true);
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let (own, peer, dialer, rec) = (c.own, c.peer, c.bind.dialer, c.rec);
         let turned = std::mem::replace(&mut c.sides, sides.clone()) != sides;
-        let came = !std::mem::replace(&mut c.stands, stands) && stands;
-        let again = own.filter(|_| signs.is_some() && c.signed != signs);
+        let came = (!std::mem::replace(&mut c.stands, stands) || lapsed) && stands;
         if let Some((actor, name)) = peer {
             if dialer && stands && self.met.get(&name) != Some(&actor) {
                 self.met.insert(name, actor);
             }
             self.stamps.connected.wrote(&("at", name), true);
-        }
-        if let Some(own) = again {
-            self.show_as(ctx, conn, own);
         }
         if turned {
             if let Some(c) = self.conns.get_mut(&conn) {
@@ -1080,7 +1073,10 @@ impl Opens {
         let found = tag.and_then(|t| listed.iter().find(|(_, r)| resumed_tag(r, &bind.binding.listener_key, d, l) == t).map(|(id, _)| *id));
         match found {
             Some(rid) if at.is_some_and(|at| !self.rec_pos(ctx, rid).names(&at)) => {
-                self.drop_record(ctx, rid);
+                // (a connection that crossed this one may run by it)
+                if !self.on.contains_key(&rid) {
+                    self.drop_record(ctx, rid);
+                }
                 ctx.wire.close(conn, "record older than its peer was told");
             }
             Some(rid) => self.agree(conn, rid),
@@ -1221,10 +1217,6 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let Some(rid) = c.rec.take() else { return };
         c.share = share::Sharing::default();
-        let sides = c.sides.clone();
-        if let Some(r) = self.records.get_mut(&rid) {
-            r.sides = sides;
-        }
         let Some(r) = self.records.get(&rid) else { return };
         for s in r.members.keys() {
             self.stamps.members.wrote(&(conn, *s), false);

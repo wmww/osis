@@ -66,8 +66,8 @@ pub enum Incoming {
 /// peer owes): each its own place in the stall clock's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Owes {
-    /// Its first actor names, answers to this side's statement pages, its size of a round this side began, its
-    /// list (spec/sync-opens.md §2, §4).
+    /// Whom it shows and the record, answers to this side's statement pages, its size, its list (spec/sync-opens.md §2,
+    /// §4).
     Statements,
     /// An Applied reporting each message asking `report`, or a Pull ending it
     /// (spec/sync-streams.md §4 Reports).

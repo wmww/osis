@@ -124,7 +124,7 @@ impl Facts {
             (Some(own), None) => Sides { own: [(By::Now(own), Role::Admin)].into(), peer: [(By::Now(osis_base::ActorId::PUBLIC), Role::Admin)].into() },
             _ => Sides::default(),
         };
-        Seen { sides: sides.into(), stands, forged: false, signs: x.own.filter(|_| !x.record).map(|a| proof(a, after(&a)).by) }
+        Seen { sides: sides.into(), stands, latest: x.claims.first().is_some_and(|c| c.proof.by == proof(c.proof.by.actor, after(&c.proof.by.actor)).by), forged: false, signs: x.own.filter(|_| !x.record).map(|a| proof(a, after(&a)).by) }
     }
 
     fn units_now(&self, acts: &BTreeMap<ActorId, Role>) -> BTreeMap<Unit, Naming> {
@@ -692,6 +692,108 @@ fn a_peer_that_proves_its_new_keys_loses_nothing() {
     assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.unit == Unit::Thing(t(1)).name()))), "named no more nor again");
 }
 
+// §2 Proof, One actor: two nodes behind one actor each prove its new keys, though to each the other's proof ended by the same
+// succession: neither waits for the other
+#[test]
+fn two_behind_one_actor_go_on_by_its_new_keys() {
+    let mut w = through_an_actor();
+    w.writes(&[0, 1], t(A), 2, (a(0), Some(Role::Admin)));
+    w.writes(&[0], t(A), 1, (a(1), Some(Role::Admin)));
+    w.nodes[0].facts.own.insert(t(A), F);
+    w.found.insert(0, F);
+    w.connect(1, 0);
+    assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
+    for n in [0, 1] {
+        w.nodes[n].moved.clear();
+        w.nodes[n].facts.succeeded.insert(F, 1);
+        w.nodes[n].settle();
+    }
+    w.run();
+    for (n, c) in [(1, w.links[0].2), (0, w.links[0].3)] {
+        assert!(w.nodes[n].opens.agreed(c) && w.nodes[n].moved.is_empty(), "{n}: {:?}", w.nodes[n].moved);
+    }
+}
+
+// §2 Proof: a peer that proves newer keys still, before the ones it proved last are known here, loses nothing either
+#[test]
+fn a_peer_ahead_by_two_successions_loses_nothing() {
+    let mut w = through_an_actor();
+    let (_, c0) = w.connect(1, 0);
+    w.nodes[0].moved.clear();
+    for n in [1, 2] {
+        w.nodes[1].facts.succeeded.insert(F, n);
+        w.run();
+    }
+    assert!(w.nodes[0].opens.agreed(c0));
+    assert!(w.nodes[0].moved.is_empty(), "{:?}", w.nodes[0].moved);
+    w.nodes[0].facts.succeeded.insert(F, 2);
+    w.run();
+    assert!(w.nodes[0].moved.is_empty(), "{:?}", w.nodes[0].moved);
+}
+
+// §2 Replaced meanwhile, §1 One connection per pair: while a peer whose keys were replaced has proved no new ones, its
+// connection takes no record, and no place of the one that proves them
+#[test]
+fn one_waiting_for_new_keys_takes_no_record_and_no_place() {
+    let mut w = through_an_actor();
+    w.nodes[1].facts.succeeded.insert(F, 1);
+    let (c1, c0) = w.connect(1, 0);
+    w.nodes[0].facts.succeeded.insert(F, 1);
+    for _ in 0..100 {
+        w.nodes.iter_mut().for_each(Node::settle);
+        if w.nodes[1].ends.conns[&c1].out.iter().any(|m| matches!(m, Msg::Resume { .. })) {
+            break;
+        }
+        w.deliver(0, 1, c0, c1);
+        w.deliver(1, 0, c1, c0);
+    }
+    // replaced as its Resume is on its way
+    w.nodes[0].facts.succeeded.insert(F, 2);
+    w.nodes[0].settle();
+    w.sent.clear();
+    while w.deliver(1, 0, c1, c0) {}
+    assert_eq!(w.nodes[0].opens.record(c0), None);
+    w.nodes[0].settle();
+    while w.deliver(0, 1, c0, c1) {}
+    assert!(!w.sent.iter().any(|(i, m)| *i == 0 && matches!(m, Msg::Resumed { .. } | Msg::Units { kind: UnitsKind::Size, .. })), "{:?}", w.sent);
+}
+
+// §2 Exchange: nobody is found as the public, whose proof anybody can make: whoever says so is shown nobody
+#[test]
+fn nobody_is_found_as_the_public() {
+    let mut w = Nodes::new(2);
+    let (c0, c1) = w.open(0, 1);
+    w.deliver(0, 1, c0, c1);
+    for m in &mut w.nodes[1].ends.conns.get_mut(&c1).unwrap().out {
+        if let Msg::Found { found: Some((_, p)), .. } = m {
+            *p = proof(ActorId::PUBLIC, 0);
+        }
+    }
+    w.deliver(1, 0, c1, c0);
+    assert!(w.nodes[0].ends.conns[&c0].closed);
+    assert!(!w.nodes[0].ends.conns[&c0].out.iter().any(|m| matches!(m, Msg::Prove { .. })));
+}
+
+// spec/sync-set.md §3 To be waited for, spec/sync-streams.md §1 Stall: a peer is waited for on what it has no role on only while it
+// owes something, at whatever message it falls silent, so that its stall ends that
+#[test]
+fn a_peer_is_waited_for_only_while_it_owes() {
+    let mut w = Nodes::new(2);
+    w.writes(&[0], t(1), 1, (a(0), Some(Writes)));
+    let (c1, c0) = w.open(1, 0);
+    let (mut waited, mut more) = (0, true);
+    while more {
+        more = w.deliver(1, 0, c1, c0);
+        let o = &w.nodes[0].opens;
+        if more && o.waited(&Unit::Thing(t(1))) {
+            waited += 1;
+            assert!(o.owed(c0).is_some(), "after {:?}", w.got.last());
+        }
+        more |= w.deliver(0, 1, c0, c1);
+    }
+    assert!(waited > 0 && !w.nodes[0].opens.waited(&Unit::Thing(t(1))));
+}
+
 // promise: own-proof-opens
 // §5: a record's shared set is served to nobody before this connection's proofs give it: what a peer no longer
 // has a role on is shared at no moment of the next connection, and what it has is taken back at none
@@ -771,7 +873,6 @@ fn a_stranger_shares_a_key_unit_and_holds_nobody_up() {
     w.writes(&[1], t(2), 2, (a(0), Some(Read)));
     let (_, c0) = w.connect(1, 0);
     assert_eq!((w.both(0, 1), w.keys(0, 1)), (vec![], vec![a(0)]), "of itself it learns nothing here");
-    w.nodes[0].opens.answered_a_pull(c0);
     let (o, s) = (&w.nodes[0].opens, Unit::Keys(a(0)));
     assert!(!o.waited(&s) && !o.shares_any(c0) && o.records_holding(&s).is_empty());
     assert!(!o.idle(c0, |_| false) && o.idle(c0, |_| true), "kept until its entries are read");
@@ -820,7 +921,7 @@ fn one_shown_for_a_link_leaves_no_record() {
 fn what_comes_before_the_record_waits() {
     let mut w = through_an_actor();
     let (_, c0) = w.link(1, 0);
-    let size = Msg::Units { kind: UnitsKind::Size, n: 0, round: 1, units: Vec::new(), more: false, at: None };
+    let size = Msg::Units { kind: UnitsKind::Size, n: 0, units: Vec::new(), more: false, at: None };
     assert!(w.nodes[0].opens.holds_back(c0, &Incoming::Push(size)));
     w.run();
     assert!(w.both(0, 1).contains(&Unit::Thing(t(1))));
@@ -1149,7 +1250,7 @@ fn a_wanted_thing_is_served_by_the_grants_alone() {
     let mut w = Nodes::new(2);
     w.nodes[0].facts.strongs.insert(x);
     let (c0, _) = w.connect(0, 1);
-    let says = |unit: Unit, class| Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: vec![osis_proto::Named::new(unit.name(), Some(class))], more: false, at: None });
+    let says = |unit: Unit, class| Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, units: vec![osis_proto::Named::new(unit.name(), Some(class))], more: false, at: None });
     let given = |w: &Nodes| w.shares(0, 1).contains_key(&Unit::Thing(x)).then(|| w.nodes[0].opens.gives(c0, &Unit::Thing(x)));
     w.nodes[0].took(c0, says(Unit::Thing(x), Reader));
     assert_eq!(given(&w), Some(false));
@@ -1292,6 +1393,45 @@ fn an_end_of_its_own_role_is_passed_on_before_it_forgets() {
     assert_eq!(w.both(1, 0), []);
 }
 
+// Properties (What a stranger learns), §6 Passing it on: how a node's own role ended is told to none that names the thing but
+// whom its grants name
+#[test]
+fn an_end_of_its_own_role_is_told_to_no_stranger() {
+    let mut w = Nodes::new(3);
+    w.writes(&[0, 1], t(1), 1, (a(0), Some(Read)));
+    w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
+    w.writes(&[0], t(1), 3, (a(0), None));
+    // it knows the thing's ID
+    w.writes(&[2], t(1), 9, (a(2), Some(Read)));
+    w.nodes[0].settle();
+    for i in [1, 2] {
+        w.sent.clear();
+        w.connect(i, 0);
+        assert_eq!(w.sent.iter().any(|(n, m)| *n == 0 && matches!(m, Msg::Show { .. })), i == 1, "node {i}: {:?}", w.sent);
+        w.cut(i, 0);
+    }
+}
+
+// §6 Passing it on: the answer to an end told before says nothing of one that came since
+#[test]
+fn an_own_end_is_out_once_the_last_of_it_was_heard() {
+    let mut w = Nodes::new(2);
+    w.writes(&[0, 1], t(1), 1, (a(0), Some(Read)));
+    w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
+    w.nodes[0].facts.owed.insert(t(1));
+    let (c0, c1) = w.connect(0, 1);
+    w.writes(&[0], t(1), 3, (a(0), None));
+    w.nodes[0].settle();
+    while w.deliver(0, 1, c0, c1) {}
+    w.writes(&[0], t(1), 4, (a(0), None));
+    w.nodes[0].settle();
+    while w.deliver(1, 0, c1, c0) {}
+    let out = |w: &Nodes| w.nodes[0].opens.end_out(&t(1), &[commit(4)].into());
+    assert_eq!(out(&w), Some(false));
+    w.run();
+    assert_eq!(out(&w), Some(true));
+}
+
 // §6, spec/sync-set.md §3 To be waited for: a peer sharing a thing is, away or not; one the grants give no role
 // is not
 #[test]
@@ -1375,6 +1515,36 @@ fn one_connection_a_pair_stays_the_better_of_two_that_cross() {
     }
 }
 
+// §5 Record position: one of two connections that cross told a position its record never had is closed; the other, which took the
+// record meanwhile, goes on
+#[test]
+fn a_record_refused_on_one_connection_stays_with_the_other() {
+    let mut w = Nodes::new(2);
+    w.reads(0, 1, 1);
+    w.connect(0, 1);
+    w.cut(0, 1);
+    let (c, d) = (w.open(0, 1), w.open(1, 0));
+    // Seek, Found, Prove, its Ok
+    for _ in 0..2 {
+        for (i, j, l) in [(0, 1, c), (1, 0, d)] {
+            w.deliver(i, j, l.0, l.1);
+        }
+        for (i, j, l) in [(0, 1, c), (1, 0, d)] {
+            w.deliver(j, i, l.1, l.0);
+        }
+    }
+    // the Resume of each
+    w.deliver(1, 0, d.0, d.1);
+    w.deliver(0, 1, c.0, c.1);
+    let out = &mut w.nodes[1].ends.conns.get_mut(&c.1).unwrap().out;
+    let Some(Msg::Resumed { tag: Some(_), at, .. }) = out.front_mut() else { panic!("{out:?}") };
+    *at = Some(osis_proto::RecordAt { inc: [7; 16], count: 1 });
+    w.deliver(1, 0, c.1, c.0);
+    let n = &w.nodes[0];
+    assert!(n.ends.conns[&c.0].closed && !n.ends.conns[&d.1].closed);
+    assert!(n.opens.members(d.1).contains_key(&Unit::Thing(t(1))));
+}
+
 // §5: two that each proved a node keep a record though they share nothing; with nothing shared it waits in the store,
 // not in memory
 #[test]
@@ -1396,8 +1566,7 @@ fn past_the_budget_the_record_longest_unused_goes() {
     let mut w = Nodes::new(4);
     for i in 1..4 {
         w.reads(0, i, i as u8);
-        let (c, _) = w.connect(0, i);
-        w.nodes[0].opens.answered_a_pull(c);
+        w.connect(0, i);
     }
     w.cut(0, 1);
     w.cut(0, 2);
@@ -1460,7 +1629,6 @@ fn a_peer_named_a_unit_is_waited_for_until_it_answers() {
     let mut w = Nodes::new(2);
     w.reads(0, 1, 1);
     let (c0, c1) = w.connect(0, 1);
-    w.nodes[0].opens.answered_a_pull(c0);
     for n in [2, 3] {
         w.writes(&[0], t(n), 1, (a(0), Some(Writes)));
     }
@@ -1474,34 +1642,29 @@ fn a_peer_named_a_unit_is_waited_for_until_it_answers() {
     assert!(!waited(&w, 2), "it holds none");
 }
 
-// §4 Finding, Rounds: a list or size of a round gone by counts for nothing, so a peer's late word takes nothing
-// back; a size of a later one is answered, and what is found again is the same
+// §4 Finding: two find what they share once a connection. Whatever size or list comes after takes nothing back, and has nothing
+// said but the answer to a list
 #[test]
-fn a_round_gone_by_counts_for_nothing() {
-    for (kind, round) in [(UnitsKind::Size, 1), (UnitsKind::List, 1), (UnitsKind::Size, 0), (UnitsKind::List, 0), (UnitsKind::Size, 2)] {
-        let mut w = Nodes::new(2);
-        for n in 1..4 {
-            w.reads(0, 1, n);
-        }
-        let (c0, _) = w.connect(0, 1);
-        let all = w.both(0, 1);
-        assert_eq!(all.len(), 3);
-        let m = match kind {
-            UnitsKind::List => {
-                w.nodes[0].ends.conns.get_mut(&c0).unwrap().asked.clear();
-                Incoming::Push(Msg::Units { kind, n: 0, round, units: Vec::new(), more: false, at: None })
-            }
-            _ => Incoming::Push(Msg::Units { kind, n: 3, round, units: Vec::new(), more: false, at: None }),
-        };
-        w.nodes[0].took(c0, m);
-        assert_eq!(w.shares(0, 1).len(), 3, "{kind:?} of round {round}");
+fn what_was_found_is_not_found_again() {
+    let mut w = Nodes::new(2);
+    for n in 1..4 {
+        w.reads(0, 1, n);
+    }
+    let (c0, _) = w.connect(0, 1);
+    let all = w.both(0, 1);
+    assert_eq!(all.len(), 3);
+    for kind in [UnitsKind::Size, UnitsKind::List] {
+        w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind, n: 0, units: Vec::new(), more: false, at: None }));
+        assert_eq!(w.shares(0, 1).len(), 3, "{kind:?}");
+        let out = &w.nodes[0].ends.conns[&c0].out;
+        assert!(out.iter().all(|m| matches!(m, Msg::Units { kind: UnitsKind::Answer, .. })), "{kind:?}: {out:?}");
         w.run();
-        assert_eq!(w.both(0, 1), all, "{kind:?} of round {round}");
+        assert_eq!(w.both(0, 1), all, "{kind:?}");
     }
 }
 
 // §4 Finding, spec/sync-streams.md §1 Stall: a list longer than a message goes in pages, each an answer to the
-// peer that waits for it, and the round is found with the last
+// peer that waits for it, and what the two share is found with the last
 #[test]
 fn a_list_in_pages_is_found_whole_and_each_page_is_an_answer() {
     let many = 2 * osis_proto::limits::MAX_UNITS as u16 + 10;
@@ -1553,8 +1716,8 @@ fn a_peer_owing_its_list_gains_no_time_by_other_pages() {
     let owed = w.nodes[0].opens.owed(c0);
     assert!(owed.is_some());
     let named = osis_proto::Named::new(Unit::Thing(t(77)).name(), Some(Reader));
-    for (kind, round, units) in [(UnitsKind::Name, 0, vec![named.clone()]), (UnitsKind::List, 1, Vec::new()), (UnitsKind::List, 1, vec![named; 9])] {
-        w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind, n: 0, round, units, more: true, at: None }));
+    for (kind, units) in [(UnitsKind::Name, vec![named.clone()]), (UnitsKind::List, Vec::new()), (UnitsKind::List, vec![named; 9])] {
+        w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind, n: 0, units, more: true, at: None }));
         assert_eq!(w.nodes[0].opens.owed(c0), owed, "{kind:?}");
     }
 }
@@ -1687,9 +1850,8 @@ fn a_stranger_naming_a_thing_is_not_waited_for() {
     let mut w = Nodes::new(2);
     w.writes(&[0], t(1), 1, (a(0), Some(Read)));
     let (_, c0) = w.connect(1, 0);
-    w.nodes[0].opens.answered_a_pull(c0);
     let units = vec![osis_proto::Named::new(Unit::Kept(t(1)).name(), Some(Blind))];
-    w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at: None }));
+    w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, units, more: false, at: None }));
     w.run();
     let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::Thing(t(1)));
     assert!(!waited(&w));

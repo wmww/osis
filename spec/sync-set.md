@@ -45,7 +45,7 @@
 - **Stopping**: a unit that leaves the sync set is synced until the same pass has ended. Then the node names it no more, drops it from every record (spec/sync-opens.md §5) and shreds its entries (keys and wraps erased).
 - An own self-revoke not yet out keeps its thing's grants and unit until it is (spec/keys.md §12). A loss of read on R that is due (spec/keys.md §12) is carried out before R is dropped, so a **retained copy** (spec/keys.md §13 Retain) is made, and stays, read only.
 - **Lowering from read to sync** is no release: the thing becomes kept in a blind store (spec/sync-judgement.md §6).
-- **To be waited for** on S is a peer that shares S, whose record holds S as shared, or that is connected and not yet found (spec/sync-opens.md §4), as long as S's grants give it a role. A peer sharing S by Answering alone is not (spec/sync-opens.md §4).
+- **To be waited for** on S is a peer that shares S, whose record holds S as shared, or that is connected and did not state yet all it shares (spec/sync-opens.md §4 Settled), as long as S's grants give it a role. A peer sharing S by Answering alone is not (spec/sync-opens.md §4).
 
 ## 4. Redeeming
 While a node redeems a link, the thing unit of its target and the key unit of its actor L are in the sync set: the target wanted until its grants are held, then held by the node's role, L's counting, as if in the node closure (spec/links.md §2 Redeem). A locator's target is wanted until the locator reaches it (spec/links.md §5) and the node closure holds it.

@@ -23,4 +23,4 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/. It ask
 - Both sides name the latest position of the other's they hold. A store restored from a copy names one too old, and the pair finds again from the start.
 
 ## Waiting
-`waited` says whether some peer may still bring something of a unit: one sharing it, by a connection or a record, that the grants give a role; one connected and not yet found; one named the unit and not heard. One never met is waited for by nobody.
+`waited` says whether some peer may still bring something of a unit: one sharing it, by a connection or a record, that the grants give a role; one connected that did not state yet all it shares, which its answer to this side's first page once they found that says (`Sharing::heard`); one named the unit and not heard. Each of the last two owes an answer, so its stall ends the wait. One never met is waited for by nobody.

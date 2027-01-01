@@ -236,7 +236,7 @@ impl SourceClass {
 /// What a Units page is (spec/wire.md §11.2 Units).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnitsKind {
-    /// 0: how many units the sender may name as reader or store (`n`) at round `round`, no units.
+    /// 0: how many units the sender may name as reader or store (`n`), no units.
     Size,
     /// 1: a page of the sender's list.
     List,
@@ -290,9 +290,9 @@ pub enum Msg {
     /// `Applied [44, 0, cursor]`.
     Applied { cursor: Cursor },
     /// What the sender names to the peer (spec/sync-opens.md §4 Statements, Finding); a unit's
-    /// class none: gone (255). `n` only in a size, `round` only in a size or a list; `at`, the
+    /// class none: gone (255). `n` only in a size; `at`, the
     /// sender's record position, never in a size.
-    Units { kind: UnitsKind, n: u64, round: u64, units: Vec<Named>, more: bool, at: Option<RecordAt> },
+    Units { kind: UnitsKind, n: u64, units: Vec<Named>, more: bool, at: Option<RecordAt> },
     /// The write that ended the receiver's role on the thing at `address`, with its evidence
     /// (spec/sync-opens.md §6 Telling).
     Ended { address: [u8; 32], shown: Certificates },
@@ -501,7 +501,7 @@ impl Msg {
             M::PullReply(r) => vec![k, id, events_value(&r.events), opt_cursor(&r.cursor), Value::Bool(r.whole), Value::Bool(r.trimmed), Value::Bool(r.more), Value::Bool(r.report), joins_value(&r.joins)],
             M::Stream(st) => vec![k, id, events_value(&st.events), opt_cursor(&st.cursor), Value::Bool(st.report), Value::uint(st.seq)],
             M::Applied { cursor } => vec![k, id, Value::bytes(cursor.as_bytes())],
-            M::Units { kind, n, round, units, more, at } => {
+            M::Units { kind, n, units, more, at } => {
                 let kind = match kind {
                     UnitsKind::Size => 0,
                     UnitsKind::List => 1,
@@ -509,7 +509,7 @@ impl Msg {
                     UnitsKind::Answer => 3,
                 };
                 let us = units.iter().map(Named::value).collect();
-                vec![k, id, Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more), Value::opt(at.as_ref().map(RecordAt::value))]
+                vec![k, id, Value::uint(kind), Value::uint(*n), Value::List(us), Value::Bool(*more), Value::opt(at.as_ref().map(RecordAt::value))]
             }
             M::Ended { address, shown } | M::Show { address, shown } => {
                 let [commits, records, pieces] = shown.to_values();
@@ -645,9 +645,8 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
     })
 }
 
-/// `Units [52, 0, kind, n, round, [[unit, class]*], more, Opt(at)]` (spec/wire.md §11.2
-/// Units): `n` only in a size, which has no units; `round` (from 1) only in a size or a
-/// list; class 255 (gone) only in a name; `more` only in a list; `at` never in a size.
+/// `Units [52, 0, kind, n, [[unit, class]*], more, Opt(at)]` (spec/wire.md §11.2
+/// Units): `n` only in a size, which has no units; class 255 (gone) only in a name; `more` only in a list; `at` never in a size.
 fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     let kind = match f.uint()? {
         0 => UnitsKind::Size,
@@ -657,20 +656,19 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
         _ => return Err(Error::Malformed("units kind")),
     };
     let n = f.uint()?;
-    let round = f.uint()?;
     let units = f.tuples(0, MAX_UNITS, "units", Named::of)?;
     let more = f.bool()?;
     let at = f.opt()?.map(RecordAt::of).transpose()?;
     let ok = (at.is_none() || kind != UnitsKind::Size) && match kind {
-        UnitsKind::Size => round > 0 && units.is_empty() && !more,
-        UnitsKind::List => n == 0 && round > 0 && units.iter().all(|n| n.class.is_some()),
-        UnitsKind::Name => n == 0 && round == 0 && !more,
-        UnitsKind::Answer => n == 0 && round == 0 && !more && units.iter().all(|n| n.class.is_some()),
+        UnitsKind::Size => units.is_empty() && !more,
+        UnitsKind::List => n == 0 && units.iter().all(|n| n.class.is_some()),
+        UnitsKind::Name => n == 0 && !more,
+        UnitsKind::Answer => n == 0 && !more && units.iter().all(|n| n.class.is_some()),
     };
     if !ok {
         return Err(Error::Malformed("units"));
     }
-    Ok(Msg::Units { kind, n, round, units, more, at })
+    Ok(Msg::Units { kind, n, units, more, at })
 }
 
 /// Events only a Stream with no cursor carries (spec/wire.md §11.2 Events).

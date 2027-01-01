@@ -14,7 +14,7 @@
 - **Closing**: a peer MUST NOT close a connection over bytes it has not yet written while they are below `WINDOW + 2 × (MAX_MESSAGE + 4)` plus its own bytes in flight, and MAY beyond.
 - **Unanswered requests**: a peer MAY close a connection on which the requests it received and has not answered, counted as the Requester counts them, pass `WINDOW + 2 × MAX_MESSAGE + 4`.
 - **Stall**: a node SHOULD close a connection on which the oldest answer the peer **owes** it has not moved for minutes, and dial again.
-  - Owed are: a reply to each request; an answer to each page of names, and the peer's size and list of a round (spec/sync-opens.md §4); a report of each message asking one (§4 Reports); and the peer's next Pull while a unit is shared that it does not follow or has not joined (§4).
+  - Owed are: a reply to each request; the dialer's proof and its Resume or NoRecord (spec/sync-opens.md §2, §5); an answer to each page of names, and the peer's size and list (spec/sync-opens.md §4); a report of each message asking one (§4 Reports); and the peer's next Pull while a unit is shared that it does not follow or has not joined (§4).
   - An answer moves when bytes of it arrive or the transport takes bytes of what it answers. Other traffic counts as movement only up to the bounds of Closing and Unanswered requests together.
 
 ## 2. Pushes

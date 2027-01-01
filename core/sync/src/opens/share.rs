@@ -6,7 +6,7 @@
 use super::{Ctx, Due, Member, Moved, Naming, Opens, Sides};
 use crate::types::{ConnId, RecordId, SourceClass, Unit, UnitName};
 use osis_base::memo::Stamped;
-use osis_base::{ActorId, Role, Tid};
+use osis_base::{ActorId, CommitId, Role, Tid};
 use osis_engine::sync::By;
 use osis_proto::limits::{MAX_UNITS, REPLY_BUDGET};
 use osis_proto::{Msg, Named, RecordAt, UnitsKind};
@@ -163,23 +163,35 @@ fn fits(s: &Unit, a: SourceClass, b: SourceClass) -> bool {
 pub(super) struct Page {
     pub kind: UnitsKind,
     pub n: u64,
-    pub round: u64,
     pub units: Vec<Named>,
     pub more: bool,
     pub at: Option<RecordAt>,
 }
 
 /// A page sent and not answered.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct Sent {
-    /// A list's round, and whether it was its last page.
-    list: Option<(u64, bool)>,
     names: Vec<Named>,
+    /// The last of this side's list.
+    list_end: bool,
+    /// Read answered, what the peer had to state as it ran came before.
+    settles: bool,
     /// Read answered, the peer was told up to this position, with these sides.
     ack: Option<(u64, Arc<Sides>)>,
     /// Read answered, the peer has these things' Shows, sent before it: what gives this side its role, what ended it.
     shows: Vec<(Tid, [u8; 32])>,
-    ends: Vec<Tid>,
+    ends: Vec<(Tid, BTreeSet<CommitId>)>,
+}
+
+/// Finding what the two share, under way.
+#[derive(Clone, Debug)]
+struct Finding {
+    /// The units this side could name as it began, with the position then.
+    own: Vec<Unit>,
+    upto: u64,
+    /// The units the peer's list gave so far, whatever they are, and those of them shared.
+    listed: u64,
+    seen: BTreeSet<Unit>,
 }
 
 /// One connection's statements.
@@ -187,18 +199,10 @@ struct Sent {
 pub(super) struct Sharing {
     pages: VecDeque<Sent>,
     answers: u64,
-    /// The latest round, the units this side could name as it began, with the position then, and the peer's
-    /// count.
-    round: u64,
-    own: Vec<Unit>,
-    upto: u64,
-    peer: Option<u64>,
-    /// The units the peer's list gave so far, whatever they are.
-    listed: u64,
-    /// The round ended, or none was needed.
-    own_found: bool,
-    /// The units the peer's list named so far, and the things it said it wants.
-    seen: BTreeSet<Unit>,
+    finding: Option<Finding>,
+    /// The peer's size: it gives one.
+    size: Option<u64>,
+    /// The things the peer said it wants.
     wanted: BTreeSet<UnitName>,
     /// What is to be judged and stated: units, names owed whose unit may be gone, key units.
     units: BTreeSet<Unit>,
@@ -207,6 +211,9 @@ pub(super) struct Sharing {
     /// The two sides at the last statement; `again`: they may have moved.
     stated_as: Arc<Sides>,
     again: bool,
+    /// The page that settles went, and was answered.
+    settling: bool,
+    heard: bool,
 }
 
 impl Sharing {
@@ -219,10 +226,14 @@ impl Sharing {
         self.pages.is_empty() && self.units.is_empty() && self.names.is_empty() && self.open.is_empty()
     }
 
-    /// Whether the peer owes an answer, its size or its list. (Its list is owed while this side's round is
-    /// open and it lists; both come after a size this side sent.)
+    /// Whether the peer owes an answer, its size or its list.
     pub(super) fn owed(&self) -> bool {
-        !self.pages.is_empty() || self.round > 0 && !self.own_found
+        !self.pages.is_empty() || self.finding.is_some()
+    }
+
+    /// Whether the peer stated all it had to as it ran.
+    pub(super) fn heard(&self) -> bool {
+        self.heard
     }
 
     /// The pages sent and not answered.
@@ -443,15 +454,16 @@ impl Opens {
 
     /// `conn` took its record: states what moved since it was last told, or finds what the two share.
     pub(super) fn begin(&mut self, ctx: &mut Ctx, conn: ConnId) {
-        self.pass_on(conn);
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         let Some(r) = self.record_on(conn) else { return };
+        let finds = !r.found;
         let unheard: Vec<Tid> = r.shown.iter().filter(|x| *x.1 == super::show::UNHEARD).map(|x| *x.0).collect();
         if let Some(c) = self.conns.get_mut(&conn) {
             unheard.into_iter().for_each(|t| c.show.refused(t));
         }
+        self.pass_on(conn, finds);
         let Some(r) = self.record_on(conn) else { return };
-        if !r.found {
+        if finds {
             // what this side names no more is in no list: the end of a want above all
             let gone = |n: &&UnitName| self.set.unit(n).is_none_or(|s| self.own(rid, &s).is_none());
             let gone: Vec<UnitName> = r.owing.iter().filter(gone).copied().collect();
@@ -461,22 +473,22 @@ impl Opens {
             if let Some(c) = self.conns.get_mut(&conn) {
                 c.share.names.extend(gone);
             }
-            return self.begin_round(ctx, conn, 1);
+            return self.find(ctx, conn);
         }
         let units: Vec<Unit> = self.set.log.range(r.told + 1..).map(|x| *x.1).collect();
         let (names, told_as) = (r.owing.clone(), r.told_as.clone());
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        c.share = Sharing { units: units.into_iter().collect(), names, stated_as: told_as, again: true, own_found: true, ..Sharing::default() };
+        c.share = Sharing { units: units.into_iter().collect(), names, stated_as: told_as, again: true, ..Sharing::default() };
         self.all_open(conn);
     }
 
-    /// The units of this side that are in no list as a role there of either side ended: with no record, neither end can tell
+    /// The units of this side that are in no list as the role there of the peer's ended: with no record, neither end can tell
     /// whether the other heard of it (spec/sync-opens.md §4 Finding).
     fn ends_between(&self, ctx: &mut Ctx, conn: ConnId) -> Vec<UnitName> {
         let Some(x) = self.conns.get(&conn).map(|c| c.sides.clone()) else { return Vec::new() };
         let of = x.peer.keys().map(By::actor).filter(|a| !a.is_public()).filter_map(|a| self.set.by_side.get(a));
         let all: BTreeSet<&Unit> = of.flatten().filter(|s| self.set.naming.get(s).is_some_and(|n| n.of_side(&x) && n.class != SourceClass::Wanted)).collect();
-        all.into_iter().filter(|s| s.tid().is_some_and(|t| self.pass.ended(&t) || named_to(self.set.naming.get(s), s, &x).is_none() && !ctx.holds.ended(&t, &x.peer).is_empty())).map(|s| s.name()).collect()
+        all.into_iter().filter(|s| s.tid().is_some_and(|t| named_to(self.set.naming.get(s), s, &x).is_none() && !ctx.holds.ended(&t, &x.peer).is_empty())).map(|s| s.name()).collect()
     }
 
     /// Every key unit that may go on `conn` is judged.
@@ -495,17 +507,15 @@ impl Opens {
         all.into_iter().filter(|s| named_to(self.set.naming.get(s), s, x).is_some_and(|c| c != SourceClass::Wanted)).collect()
     }
 
-    /// Begins round `round`: this side's size goes.
-    fn begin_round(&mut self, ctx: &mut Ctx, conn: ConnId, round: u64) {
+    /// Begins finding what the two share: this side's size goes.
+    fn find(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(c) = self.conns.get(&conn) else { return };
         let own = self.listable(&c.sides);
         let shown = [c.own, c.peer.map(|p| p.0)];
         let upto = self.set.end;
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let n = own.len() as u64;
-        (c.share.round, c.share.own, c.share.upto, c.share.peer, c.share.own_found) = (round, own, upto, None, false);
-        c.share.seen.clear();
-        c.share.listed = 0;
+        c.share.finding = Some(Finding { own, upto, listed: 0, seen: BTreeSet::new() });
         c.share.stated_as = c.sides.clone();
         let rec = c.rec;
         if let Some(rid) = rec
@@ -526,29 +536,28 @@ impl Opens {
                 }
             }
         }
-        self.send_pages(ctx, conn, wants, None);
-        ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Size, n, round, units: Vec::new(), more: false, at: None });
+        self.send_pages(ctx, conn, wants, false);
+        ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Size, n, units: Vec::new(), more: false, at: None });
     }
 
-    /// The peer's size of a round: of two sides naming as many, the one of the lower challenge lists.
-    fn sized(&mut self, ctx: &mut Ctx, conn: ConnId, n: u64, round: u64) {
-        let Some(at) = self.conns.get(&conn).map(|c| c.share.round) else { return };
-        if round > at {
-            self.begin_round(ctx, conn, round);
+    /// The peer's size, which it gives once: of two sides naming as many, the one of the lower challenge lists.
+    fn sized(&mut self, ctx: &mut Ctx, conn: ConnId, n: u64) {
+        let Some(c) = self.conns.get_mut(&conn).filter(|c| c.share.size.is_none()) else { return };
+        (c.share.size, c.share.answers) = (Some(n), c.share.answers + 1);
+        if c.share.finding.is_none() {
+            self.find(ctx, conn);
         }
-        let Some(c) = self.conns.get_mut(&conn).filter(|c| c.share.round == round && c.share.peer.is_none()) else { return };
-        (c.share.peer, c.share.answers) = (Some(n), c.share.answers + 1);
-        let ours = c.share.own.len() as u64;
+        let Some((c, f)) = self.conns.get(&conn).and_then(|c| Some((c, c.share.finding.as_ref()?))) else { return };
+        let ours = f.own.len() as u64;
         if ours > n || ours == n && c.bind.higher() {
             return;
         }
-        let own = c.share.own.clone();
-        let names = own.iter().filter_map(|s| Some(Named::new(s.name(), Some(named_to(self.set.naming.get(s), s, &self.conns.get(&conn)?.sides)?)))).collect();
-        self.send_pages(ctx, conn, names, Some(round));
+        let names = f.own.iter().filter_map(|s| Some(Named::new(s.name(), Some(named_to(self.set.naming.get(s), s, &c.sides)?)))).collect();
+        self.send_pages(ctx, conn, names, true);
     }
 
-    /// Sends `names` as a round's list (one page at least) or as names.
-    fn send_pages(&mut self, ctx: &mut Ctx, conn: ConnId, names: Vec<Named>, list: Option<u64>) {
+    /// Sends `names` as this side's list (one page at least) or as names.
+    fn send_pages(&mut self, ctx: &mut Ctx, conn: ConnId, names: Vec<Named>, list: bool) {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         let mut pages: Vec<Vec<Named>> = vec![Vec::new()];
         let mut size = 0;
@@ -562,7 +571,7 @@ impl Opens {
                 }
             }
         }
-        if list.is_none() {
+        if !list {
             pages.retain(|p| !p.is_empty());
         }
         let last = pages.len().saturating_sub(1);
@@ -574,25 +583,22 @@ impl Opens {
                     self.dirty(rid).owing.insert(n.unit);
                 }
             }
-            let (kind, round, more) = match list {
-                Some(r) => (UnitsKind::List, r, i < last),
-                None => (UnitsKind::Name, 0, false),
-            };
+            let kind = if list { UnitsKind::List } else { UnitsKind::Name };
             let at = self.record_write(ctx, rid);
-            ctx.wire.push(conn, Msg::Units { kind, n: 0, round, units: names.clone(), more, at });
+            ctx.wire.push(conn, Msg::Units { kind, n: 0, units: names.clone(), more: list && i < last, at });
             if let Some(c) = self.conns.get_mut(&conn) {
-                c.share.pages.push_back(Sent { list: list.map(|r| (r, i == last)), names, ack: None, shows: Vec::new(), ends: Vec::new() });
+                c.share.pages.push_back(Sent { names, list_end: list && i == last, ..Sent::default() });
             }
         }
     }
 
     /// A page naming nothing, whose answer says the peer has `shows` and `ends`.
-    pub(super) fn send_receipt(&mut self, ctx: &mut Ctx, conn: ConnId, shows: Vec<(Tid, [u8; 32])>, ends: Vec<Tid>) {
+    pub(super) fn send_receipt(&mut self, ctx: &mut Ctx, conn: ConnId, shows: Vec<(Tid, [u8; 32])>, ends: Vec<(Tid, BTreeSet<CommitId>)>) {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         let at = self.record_write(ctx, rid);
-        ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: Vec::new(), more: false, at });
+        ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Name, n: 0, units: Vec::new(), more: false, at });
         if let Some(c) = self.conns.get_mut(&conn) {
-            c.share.pages.push_back(Sent { list: None, names: Vec::new(), ack: None, shows, ends });
+            c.share.pages.push_back(Sent { shows, ends, ..Sent::default() });
         }
     }
 
@@ -694,7 +700,16 @@ impl Opens {
         // the write that ended a role goes before the statement that its thing is named no more
         self.show_ended(ctx, conn);
         gone.extend(named);
-        self.send_pages(ctx, conn, gone, None);
+        let settles = self.conns.get_mut(&conn).is_some_and(|c| !std::mem::replace(&mut c.share.settling, true));
+        // Invariant (security): the peer states what it has to as it runs, ahead of its answer to this; one that gives
+        // none is waited for no longer than it may stall
+        match settles && gone.is_empty() {
+            true => self.send_receipt(ctx, conn, Vec::new(), Vec::new()),
+            false => self.send_pages(ctx, conn, gone, false),
+        }
+        if let Some(p) = self.conns.get_mut(&conn).and_then(|c| c.share.pages.back_mut()) {
+            p.settles |= settles;
+        }
         let ack = (self.set.end, stated);
         match self.conns.get_mut(&conn).and_then(|c| c.share.pages.back_mut()) {
             Some(p) => p.ack = Some(ack),
@@ -733,11 +748,11 @@ impl Opens {
             self.peer_gave(rid, at);
         }
         match p.kind {
-            UnitsKind::Size => self.sized(ctx, conn, p.n, p.round),
+            UnitsKind::Size => self.sized(ctx, conn, p.n),
             UnitsKind::Answer => self.page_answered(conn, p.units, moved),
             UnitsKind::List | UnitsKind::Name => {
                 let list = p.kind == UnitsKind::List;
-                let counts = !list || self.conns.get(&conn).is_some_and(|c| c.share.round == p.round && !c.share.own_found);
+                let counts = !list || self.conns.get(&conn).is_some_and(|c| c.share.finding.is_some());
                 let mut answer = Vec::new();
                 if counts {
                     for n in &p.units {
@@ -745,17 +760,17 @@ impl Opens {
                     }
                 }
                 let at = self.record_write(ctx, rid);
-                ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Answer, n: 0, round: 0, units: answer, more: false, at });
+                ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Answer, n: 0, units: answer, more: false, at });
                 // Invariant: only what the peer owes is progress: names it states unasked, or a list longer than the
                 // size it gave, keep nobody waiting on it (spec/sync-streams.md §1 Stall)
-                if let Some(c) = self.conns.get_mut(&conn).filter(|_| list && counts) {
-                    c.share.listed += p.units.len() as u64;
-                    if !p.units.is_empty() && c.share.peer.is_some_and(|n| c.share.listed <= n) {
+                if list && let Some(c) = self.conns.get_mut(&conn) && let Some(f) = &mut c.share.finding {
+                    f.listed += p.units.len() as u64;
+                    if !p.units.is_empty() && c.share.size.is_some_and(|n| f.listed <= n) {
                         c.share.answers += 1;
                     }
                 }
                 if list && counts && !p.more {
-                    self.round_found(conn, true, moved);
+                    self.found_shared(conn, true, moved);
                 }
             }
         }
@@ -796,8 +811,8 @@ impl Opens {
         match self.fitting(rid, s, class) {
             Some((u, own)) => {
                 self.set_member(rid, u, Some(Member { class, own }), moved);
-                if let Some(c) = self.conns.get_mut(&conn) {
-                    c.share.seen.insert(u);
+                if let Some(f) = self.conns.get_mut(&conn).and_then(|c| c.share.finding.as_mut()) {
+                    f.seen.insert(u);
                 }
                 let as_wanted = s.tid().filter(|_| own == SourceClass::Wanted).map(Unit::Thing);
                 answer.push(Named::new(as_wanted.unwrap_or(u).name(), Some(own)));
@@ -809,6 +824,7 @@ impl Opens {
                     && let Some(c) = self.conns.get_mut(&conn)
                 {
                     c.show.ended(t);
+                    self.passes(conn, &t);
                 }
             }
         }
@@ -869,13 +885,16 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let (Some(mut page), Some(rid)) = (c.share.pages.pop_front(), c.rec) else { return };
         c.share.answers += u64::from(page.shows.is_empty() && page.ends.is_empty());
-        let round = c.share.round;
+        if page.settles {
+            c.share.heard = true;
+            self.stamps.peers.wrote("conns", true);
+        }
         let later: BTreeSet<UnitName> = c.share.pages.iter().flat_map(|p| p.names.iter().map(|n| n.unit)).collect();
         let mut said: BTreeMap<[u8; 32], Vec<Named>> = BTreeMap::new();
         for n in answer {
             said.entry(split(&n.unit).1).or_default().push(n);
         }
-        for n in page.names.iter().filter(|_| page.list.is_none_or(|(r, _)| r == round)) {
+        for n in &page.names {
             if !later.contains(&n.unit)
                 && let Some(r) = self.records.get_mut(&rid)
                 && r.owing.remove(&n.unit)
@@ -931,21 +950,19 @@ impl Opens {
         }
         self.heard_shows(rid, std::mem::take(&mut page.shows));
         self.heard_ends(rid, std::mem::take(&mut page.ends));
-        if page.list == Some((round, true)) {
-            self.round_found(conn, false, moved);
+        if page.list_end {
+            self.found_shared(conn, false, moved);
         }
     }
 
-    /// Both lists of the round are known (`listed`: the peer listed): from here each change alone is stated.
-    fn round_found(&mut self, conn: ConnId, listed: bool, moved: &mut Vec<Moved>) {
-        let Some(c) = self.conns.get_mut(&conn).filter(|c| !c.share.own_found) else { return };
-        let Some(rid) = c.rec else { return };
-        c.share.own_found = true;
+    /// What the two share is found (`listed`: the peer listed): from here each change alone is stated.
+    fn found_shared(&mut self, conn: ConnId, listed: bool, moved: &mut Vec<Moved>) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let (Some(rid), Some(Finding { own, upto, seen, .. })) = (c.rec, c.share.finding.take()) else { return };
         c.share.answers += 1;
-        let (upto, as_of, seen) = (c.share.upto, c.share.stated_as.clone(), std::mem::take(&mut c.share.seen));
+        let as_of = c.share.stated_as.clone();
         c.share.again = true;
         let wanted = std::mem::take(&mut c.share.wanted);
-        let own = std::mem::take(&mut c.share.own);
         if listed {
             for s in own.iter().filter(|s| !seen.contains(s)) {
                 // one kept in a blind store its reader may hold only once named to it

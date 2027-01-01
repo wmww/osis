@@ -76,8 +76,8 @@ pub struct Claim {
     pub proof: Proof,
     binding: Binding,
     by_listener: bool,
-    /// Whether its signatures verify, once the keys are known.
-    verified: OnceLock<bool>,
+    /// Whether its signatures verify, once the keys are known: of every copy.
+    verified: Arc<OnceLock<bool>>,
 }
 
 impl PartialEq for Claim {
@@ -88,7 +88,7 @@ impl PartialEq for Claim {
 
 impl Claim {
     pub fn new(proof: Proof, binding: Binding, by_listener: bool) -> Claim {
-        Claim { proof, binding, by_listener, verified: OnceLock::new() }
+        Claim { proof, binding, by_listener, verified: Arc::default() }
     }
 
     /// Whether its signatures verify; none while a key it names is not known here.
@@ -106,8 +106,8 @@ pub struct Shown {
     pub own: Option<ActorId>,
     /// The peer's actor: of a record, one whose proof stood.
     pub peer: Option<ActorId>,
-    /// Its latest proof, and the one before while that one's keys are not known here: a peer proving new keys ahead of
-    /// the succession that gives them loses nothing meanwhile.
+    /// Its latest proof, and the last that stood while the latest does not: a peer proving new keys ahead of the
+    /// successions that give them loses nothing meanwhile.
     pub claims: Vec<Claim>,
     pub record: bool,
 }
@@ -116,8 +116,9 @@ pub struct Shown {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Seen {
     pub sides: Arc<Sides>,
-    /// A proof of the peer's stands.
+    /// A proof of the peer's stands; `latest`: the last it gave does.
     pub stands: bool,
+    pub latest: bool,
     /// Its latest proof is signed by none of the keys it names.
     pub forged: bool,
     /// The keys this side's actor is proved by now.
@@ -126,14 +127,15 @@ pub struct Seen {
 
 fn seen(engine: &Engine, x: &Shown) -> Seen {
     let judged: Vec<Option<bool>> = x.claims.iter().map(|c| c.verifies(engine)).collect();
-    let by = |any: bool| x.claims.iter().zip(&judged).any(|(c, ok)| *ok == Some(true) && engine.current(&c.proof.by, Role::Read, any));
-    let stands = x.record || by(false);
+    let by = |any: bool| x.claims.iter().zip(&judged).position(|(c, ok)| *ok == Some(true) && engine.current(&c.proof.by, Role::Read, any));
+    let standing = by(false);
+    let stands = x.record || standing.is_some();
     let mut sides = Sides::default();
     if let Some(own) = &x.own {
         let alone = |a: ActorId| [By::Now(a), By::May(a)].into_iter().map(|a| (a, Role::Admin)).collect::<Roles>();
         // what the public has takes no proof
         sides = Sides { own: alone(*own), peer: alone(ActorId::PUBLIC) };
-        if let Some(peer) = x.peer.as_ref().filter(|_| stands || by(true)) {
+        if let Some(peer) = x.peer.as_ref().filter(|_| stands || by(true).is_some()) {
             let both = engine.common(own, peer);
             sides = Sides { own: both.0.clone(), peer: both.1.clone() };
             if !stands {
@@ -143,7 +145,7 @@ fn seen(engine: &Engine, x: &Shown) -> Seen {
         }
     }
     let signs = x.own.as_ref().filter(|_| !x.record).and_then(|a| engine.shows(a)).map(|s| s.by().clone());
-    Seen { sides: Arc::new(sides), stands, forged: judged.first() == Some(&Some(false)), signs }
+    Seen { sides: Arc::new(sides), stands, latest: standing == Some(0), forged: judged.first() == Some(&Some(false)), signs }
 }
 
 /// How this node's own role on a thing ended.

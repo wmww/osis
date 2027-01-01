@@ -131,7 +131,7 @@ fn listener_with_scripted_dialer() -> (End, End, Session, Hello) {
 
 /// A push of a few bytes.
 fn small_push() -> Msg {
-    Msg::Units { kind: osis_proto::UnitsKind::Size, n: 0, round: 1, units: Vec::new(), more: false, at: None }
+    Msg::Units { kind: osis_proto::UnitsKind::Size, n: 0, units: Vec::new(), more: false, at: None }
 }
 
 fn pull(max_reply: u64) -> Msg {
@@ -379,7 +379,7 @@ fn pushes_wait_for_room() {
     let mut p = quiet_pair();
     let digest = small_push();
     let name = osis_blob::Unit::Thing(osis_base::Tid::from_bytes([2; 24])).name();
-    let big = Msg::Units { kind: osis_proto::UnitsKind::Name, n: 0, round: 0, units: vec![osis_proto::Named::new(name, Some(osis_proto::SourceClass::Reader)); 4096], more: false, at: None };
+    let big = Msg::Units { kind: osis_proto::UnitsKind::Name, n: 0, units: vec![osis_proto::Named::new(name, Some(osis_proto::SourceClass::Reader)); 4096], more: false, at: None };
     let n = big.encode().len() as u64 + 4;
     let fit = (REPLY_BUDGET as u64 / n) as usize;
     for _ in 0..fit {

@@ -709,12 +709,7 @@ impl Node {
         let mut known = true;
         match m.to() {
             Some(To::Opens) => self.opens.live(&mut cx, sessions, &mut self.driver.opens, (&self.driver.dials, &self.redeem), |o, x| o.message(x, conn, m, &mut moved)),
-            Some(To::Streams) => {
-                if matches!(m, Incoming::Reply(..)) {
-                    self.opens.answered_a_pull(conn);
-                }
-                self.streams.live(&mut cx, sessions, &self.opens, |st, x| st.message(x, conn, m))
-            }
+            Some(To::Streams) => self.streams.live(&mut cx, sessions, &self.opens, |st, x| st.message(x, conn, m)),
             Some(To::Read) => self.read.on_message(&mut cx, sessions, &self.opens, conn, m)?,
             Some(To::Port) => match m {
                 Incoming::Request(id, m) => self.driver.port.push(PortEvent::Request(conn, id, Box::new(m))),

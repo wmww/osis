@@ -264,7 +264,7 @@ Pull      [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, epheme
                                                -> PullReply [42, id, [[unit, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]
 Stream    [43, 0, [[unit, event]*], Opt(cursor), report, seq]
 Applied   [44, 0, cursor]
-Units     [52, 0, kind, n, round, [named*], more, Opt(at)]
+Units     [52, 0, kind, n, [named*], more, Opt(at)]
 Ended     [53, 0, address, [CommitBlobPlaintext*], [record*], [[uint, bytes]*]]
 Show      [54, 0, address, [CommitBlobPlaintext*], [record*], [[uint, bytes]*]]
 Want      [47, id, max_reply, [[unit, [[commit_id, Opt(T)]+]]+]] -> Wanted [48, id, [[commit_id, Opt([blob, wrap, Opt(stamp)])]*]]
@@ -284,7 +284,7 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` i
 - **Resume**, **Resumed**, **NoRecord** (spec/sync-opens.md §5): `nonce` 32 random bytes, each side's own; `tag` 32 bytes, in Resume one per record listed, as many as fit, and in Resumed that of a listed record the listener holds, if any. `at` is the latest position of that record the sender of the message was given by the other side, none where it was given none. A position's `incarnation` is 16 bytes (Record position).
 - **Units** (spec/sync-opens.md §4):
   - `kind`: 0 size (no units; `n` the number of units the sender may name as reader or store), 1 list (a page of the sender's list), 2 name (units the sender names, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names too, each with its class; a thing it wants by its thing unit's name, whichever unit of it the page names).
-  - `n` is 0 in a list, name or answer; `round`, in a size or a list the round (from 1), is 0 in every other kind; `more` is true on every page of a list but the last, and false otherwise.
+  - `n` is 0 in a list, name or answer; `more` is true on every page of a list but the last, and false otherwise.
   - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 open (a key unit only), 255 gone (in a name page only).
   - `at`, in a list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §5 Record position), none from a side keeping no record for the connection.
 - **Pull**, **PullReply**, **Stream**, **Applied** (spec/sync-streams.md §4 Reading, Pushes, Bodies, Reports): a `cursor` (here and in `join`) is at most 256 opaque bytes the answering node sealed (spec/sync-streams.md §3 Cursor). `inline_limit` is a uint, `follow`, `ephemeral`, `whole`, `trimmed`, `more`, `report` bools. A Stream's `seq` is 0 where it has no cursor; such a one carries only a relay-only entry (spec/sync-compaction.md §2) or Full and Refused events, and its `report` is false.
