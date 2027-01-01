@@ -824,6 +824,27 @@ fn one_found_and_shown_nobody_keeps_no_other_name_waiting() {
     assert_eq!(d.dial(later, MAX_PEERS).len(), 1, "looked for again");
 }
 
+// spec/sync-opens.md §1 (Redial): a link followed while its peer is being dialed waits for no pause where that dial comes up and is
+// cut before the peer said who is there; one cut so again does
+#[test]
+fn a_link_whose_peers_connection_is_cut_unanswered_dials_at_once() {
+    let mut d = Dials::default();
+    let peer = named(&addr(1));
+    d.hint(std::slice::from_ref(&peer), T0);
+    let cut = |d: &mut Dials, redeemed: bool| {
+        let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
+        if redeemed {
+            d.changed(T0, true);
+        }
+        d.up(c, T0);
+        assert_eq!(d.seeks(c), [peer.name]);
+        d.ended(c, false, T0);
+    };
+    cut(&mut d, true);
+    cut(&mut d, false);
+    assert_eq!(d.dial(T0, MAX_PEERS), [], "no second time");
+}
+
 // spec/sync-opens.md §1 (Redial): each actor is shown at a name once a pause: another that comes to be shown there, as one
 // that joined does once the link's actor is done, goes at once.
 #[test]

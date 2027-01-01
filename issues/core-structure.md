@@ -20,6 +20,8 @@ A node's state is a function of the commits it holds, and the engine builds that
 **4. What the last simplification has not read**: `retention/dating.rs`, `engine/listing.rs`, `engine/large.rs`, `engine/index.rs`, `engine/maps.rs`, `undo/`, `apply/walks.rs`, `apply/carriers.rs`.
 Seen and left: `refs/kept.rs` keeps history's references in rows of their own beside the same rows of `refs.rs`; one table with a side would do. The engine's tests were read in `values.rs`, `counts.rs` and `pages.rs`' heads alone.
 
+**5. Status keeps again what opens holds**: who shares each unit, by which class, and which connection holds each record (`Status::members`, `of_source`, `up`), brought up to date by `Moved`. All three can be read of opens, stamped (`sources_of`, `member_at`, `conn_of`). With them go `Record::followed` and the word in `Moved::Taken` that says whether the modules followed the record.
+
 ## Judgements kept by hand
 The faults of "a judgement not made again" were each closed by moving a value into the memo system. What is outside it, to convert as the code is next touched:
 | site | now | after |

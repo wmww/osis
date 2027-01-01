@@ -191,7 +191,8 @@ struct Dialed {
     /// What it looks for, once up.
     seeks: Option<Option<Name>>,
     found: Option<Name>,
-    /// A redemption began while it was being dialed: its failing does not hold the address back.
+    /// A redemption began while it was being dialed: its failing holds the address back no more, nor its ending with nobody shown
+    /// there the name.
     again: bool,
 }
 
@@ -677,6 +678,9 @@ impl Dials {
         c.up.take_if(|x| *x == conn);
         if let Some(t) = c.targets.get_mut(&d.found) {
             t.met.take_if(|x| *x == conn);
+        }
+        if d.again && !quiet && let Some(t) = d.seeks.and_then(|n| c.targets.get_mut(&n)) {
+            t.tried = None;
         }
         if let Some(n) = d.seeks.filter(|_| quiet) {
             // a name found where all were looked for, and not there now: all are again
