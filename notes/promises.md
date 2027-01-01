@@ -10,12 +10,12 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [work-proportional] **Work in proportion to change; an idle node does no work per unit** (spec/sync.md §2; notes/principles.md): holds except work-grows-past-change, which lists about thirty places.
 
 ## The model (vision/abstract-model.md)
-- [tids] **Tids are permanent, unique and minted offline**: holds (a colliding record is ignored, spec/data-model.md §1; untested).
+- [tids] **Tids are permanent, unique and minted offline**: holds (a colliding record is ignored, spec/data-model.md §1; no test can make one).
 - [one-aspect-per-key] **At most one aspect per key on a thing**: holds.
 - [strong-ref] **A strong reference syncs its target and keeps it from collection**: holds except sync-only-reference, ephemeral-history-setting-late, refs-large-value-depth-room.
 - [weak-ref] **A weak reference pulls nothing and holds nothing**: holds.
 - [closure-synced] **The node root's closure is what a node stores and syncs** (spec/sync-set.md): holds.
-- [closure-collected] **A thing out of the closure is collected**: holds except zero-growth (a tombstone each). Syncing a thing again after its release is untested (sync-tests-owed).
+- [closure-collected] **A thing out of the closure is collected**: holds except zero-growth (a tombstone each). Untested: a fork's sides on a thing taken up again.
 - [unknown-schemas] **Unknown schemas and wrong types are not refused at sync**: holds.
 - [any-actors] **A thing may be granted to any number of actors, the public among them**: holds; a rotation for many thousands is unchecked (work-grows-past-change).
 - [roles-nest] **Roles nest; sync receives without decrypting**: holds.
@@ -39,7 +39,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-revoked-write. (Indirect revocation waiting on downstream rotations is expected by `vision/permissions.md`, Indirect revocation.)
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
 - [offline-operations] **Every operation completes with no other node online**: holds, but a node that may not rotate a thing writes nothing there while a rotation is due (rule: spec/keys.md §5).
-- [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (rule: spec/keys.md §12). Past `ROLE_KEEP` with role changes meanwhile nothing tests it.
+- [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (rule: spec/keys.md §12).
 - [own-verification] **Each node verifies for itself**: holds except false-copies-loop-covers.
 - [determinism] **Determinism**: holds except purge-history-expiry (two nodes can list different history), ephemeral-history-setting-late.
 - [ephemeral-converges] **Ephemeral data converges like durable data** (spec/sync-compaction.md §2): holds.

@@ -107,6 +107,87 @@ fn a_clock_far_ahead_delays_only_its_own_writes() {
     assert_eq!(w.read(2, t, 0), Some(ahead), "and arrives once the clocks reach it");
 }
 
+// promise: wrong-clock
+// A node whose clock runs a month behind writes: that reaches the others, whose own writes go on as if it were not there. It
+// hears theirs once its clock is right, and all read alike.
+#[test]
+fn a_clock_far_behind_holds_up_nobody_else() {
+    const MONTH: i64 = 30 * 86_400_000;
+    let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
+    w.skew(1, -MONTH);
+    let behind = w.write(1, t, 0).unwrap();
+    let own = w.write(0, t, 1).unwrap();
+    w.quiet();
+    for i in [0, 2] {
+        assert_eq!((w.read(i, t, 0), w.read(i, t, 1)), (Some(behind), Some(own)), "node {i}");
+    }
+    let over = w.write(0, t, 0).unwrap();
+    w.quiet();
+    assert_eq!(w.read(2, t, 0), Some(over));
+    w.skew(1, 0);
+    w.quiet();
+    w.check();
+    assert_eq!((w.read(1, t, 0), w.read(1, t, 1)), (Some(over), Some(own)));
+}
+
+// promise: offline-returns
+// A writer is away for longer than role commits are kept once replaced (spec/history.md §2), while others come and go and the
+// thing's key is replaced. Back, it reads what was written meanwhile, and what it wrote while away reaches everyone. One revoked
+// meanwhile reads nothing new, and nobody reads what it wrote.
+#[test]
+fn a_writer_away_past_the_role_keep_returns() {
+    for revoked in [false, true] {
+        let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
+        w.quiet();
+        w.online(1, false);
+        let away = w.write(1, t, 1).unwrap();
+        w.remove(0, t, 2).unwrap();
+        w.run();
+        w.grant(0, t, 2, Role::Read, false).unwrap();
+        w.run();
+        if revoked {
+            w.remove(0, t, 1).unwrap();
+        }
+        // (every clock goes on at once: nodes that run so long cost seconds)
+        (0..3).for_each(|i| w.skew(i, osis::internals::base::format::ROLE_KEEP_MS as i64 + 86_400_000));
+        let new = w.write(0, t, 0).unwrap();
+        w.run();
+        assert_eq!(w.read(2, t, 1), None, "still away");
+        w.quiet();
+        w.check();
+        assert_eq!(w.read(1, t, 0), (!revoked).then_some(new), "revoked: {revoked}");
+        for i in [0, 2] {
+            assert_eq!((w.read(i, t, 0), w.read(i, t, 1)), (Some(new), (!revoked).then_some(away)), "node {i}, revoked: {revoked}");
+        }
+    }
+}
+
+// promise: closure-collected, strong-ref
+// A reader lets a thing go and takes it up again: it reads what one who never had it does, the writes of meanwhile and those of
+// before, and its own new write reaches the others.
+#[test]
+fn a_thing_taken_up_again_reads_as_at_a_newcomer() {
+    let (mut w, t) = World::sharing(28, 3, &[Role::Write]);
+    let before = w.write(1, t, 0).unwrap();
+    w.quiet();
+    w.unhold(1, t).unwrap();
+    w.quiet();
+    assert_eq!(w.read(1, t, 0), None, "let go");
+    let meanwhile = w.write(0, t, 1).unwrap();
+    w.quiet();
+    w.hand(0, t, 1).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.quiet();
+    w.check();
+    for i in 0..3 {
+        assert_eq!((w.read(i, t, 0), w.read(i, t, 1)), (Some(before), Some(meanwhile)), "node {i}");
+    }
+    let again = w.write(1, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!([0, 2].map(|i| w.read(i, t, 0)), [Some(again); 2]);
+}
+
 // promise: availability-only, blind-store-only-copy, roles-nest
 // A reader whose admin is away syncs through a node keeping the thing in a blind store, which reads
 // nothing of it; neither may write.
@@ -186,6 +267,37 @@ fn a_purged_value_is_recovered_from_no_device() {
         assert!(!found(&purged), "node {i}: the purged value recovered");
         assert_eq!(w.db(i).at(t, kept.clone()).get().unwrap(), Some(Value::Str(stays.clone())), "node {i}");
     }
+}
+
+// promise: deleted-stays-deleted
+// A purge reaches a node whose power goes at any one of the writes by which it forgets the value. Once it is back and told again,
+// its device gives the value to nobody.
+#[test]
+fn a_purged_value_is_recovered_from_no_device_that_lost_power() {
+    use osis::internals::Fault;
+    let (mut w, t) = World::sharing(28, 2, &[Role::Write]);
+    w.quiet();
+    let gone = crate::common::untyped("w:p.0");
+    let secret = format!("PURGED-MARK-71c2{}", "x".repeat(300));
+    let found = |w: &World| w.forensic(1).iter().any(|p| p.windows(16).any(|x| x == &secret.as_bytes()[..16]));
+    w.record(1);
+    crate::common::TestWrites::commit_with(w.db(0), |x| x.at(t, gone.clone()).set(&Value::Str(secret.clone()))).unwrap();
+    w.quiet();
+    assert!(found(&w), "the attack finds it before");
+    crate::common::TestWrites::commit_with(w.db(0), |x| x.at(t, gone.clone()).purge(osis::Purge::All)).unwrap();
+    let mut reached = 0;
+    for n in 0.. {
+        let mut w = w.copy();
+        w.run_failing(1, n, Fault::Crash);
+        if w.log.failed_writes == 0 {
+            break;
+        }
+        reached += 1;
+        w.quiet();
+        w.check();
+        assert!(!found(&w), "power lost at write {n}");
+    }
+    assert!(reached > 1, "{reached}");
 }
 
 // promise: offline-returns

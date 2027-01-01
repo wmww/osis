@@ -27,7 +27,7 @@ The sync core does no I/O (`Node::handle(Input) -> Vec<Out>`); `trait Links` car
 A hand world plays a `&[Step]` by `play` (`use crate::harness::script::*` names every step); with `OSIS_NODE_TRACE` set each step is printed as it plays. Whether a world fails can move with any byte change (worlds and IDs come from commit bytes): the trigger is constructed, never a seed (notes/principles.md, Never pin a seed).
 
 ## The checks at quiet
-`World::run` ends with them. With no liar, two connected nodes name one shared set, a node reads no thing it does not hold, and keeps no store entry of a unit it does not sync (`history::check`). That nodes read alike, or read at all, is caught only where a test asserts it.
+`World::run` ends with them. With no liar, two connected nodes name one shared set, a node reads no thing it does not hold, and keeps no store entry of a unit it does not sync (`history::check`). That nodes read alike, or read at all, is caught only where a test asserts it. A world is checked whole as it is dropped only where its last run left it (`World::must_holds`): a test that ends on a commit, a clock jump or a disconnect runs once more, or what only that check finds goes unseen.
 
 ## Trace
 `OSIS_SYNC_TRACE=<nodes>[:<only>]` prints, per delivery to a named node, each message decoded and the store entries and commits gained or lost. `<nodes>` is `all` or indices; `<only>` is text a line must hold (`t<k>` is thing k). Decisions with no message of their own are noted through `osis_base::trace`: verdicts, lost access, opens. `view` shows what a node holds of a thing and who shares it with it.

@@ -210,6 +210,32 @@ fn links_are_the_accounts() {
     assert!(b.links().unwrap().is_empty());
 }
 
+// notes/links.md, A revoked node keeps the seeds: revoking a node tells which of the account's links still work. By one of them the
+// node joins again as itself, and by none once its role is revoked.
+#[test]
+fn a_revoked_node_joins_by_a_link_until_that_is_ended() {
+    let (net, _, first, b) = paired();
+    let (db, a, _) = &first;
+    let t = make(db, a, "linked");
+    let link = db.make_link(t, Role::Read, a.home(), osis::LinkOpts::default()).unwrap();
+    drive(&net, synced(&b, a.home()));
+    drive(&net, synced(&b, t));
+    assert_eq!(b.links().unwrap().iter().map(|l| l.actor()).collect::<Vec<_>>(), [link.actor()], "it read the link too");
+    net.expect(|_, k| k.kind == N::LostAccess);
+    assert_eq!(a.revoke_node(db, b.actor(), RoleOpts::default()).unwrap(), std::slice::from_ref(&link));
+    net.run();
+    assert_eq!(b.role(t).unwrap_or(None), None);
+    assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), t);
+    net.run();
+    let given = || db.at(t, osis::core::GRANTS).get().unwrap().unwrap_or_default().get(&b.actor()).map(|g| g.role);
+    assert_eq!(given(), Some(Role::Read), "as itself, for all to see");
+    db.set_role(t, link.actor().unwrap(), None, RoleOpts::default()).unwrap();
+    db.set_role(t, b.actor(), None, RoleOpts::default()).unwrap();
+    net.run();
+    assert!(matches!(drive(&net, b.redeem(&link, b.node_root())), Err(Error::Invalid(_))));
+    assert_eq!(given(), None);
+}
+
 // notes/tags.md: an account is a realm, and a realm minted with it as mint admin is marked and named, held from
 // the account, administered through it, and keeps a revoked member's copy by default.
 #[test]

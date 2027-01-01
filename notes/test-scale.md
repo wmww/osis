@@ -15,7 +15,7 @@ What every build must handle, whatever the arrangement of things, roles and refe
 - Every operation costs in proportion to what it changes, never to the size of what holds it, to total data, or to history.
 
 ## Scale checks
-Default tests run one operation at size n and at 10n and count its work, never its time. `flat` (at 10n at most 2x + 2 the count at n) means O(change); `linear` (at most 15x + 15) allows O(n) or O(n log n). Sync checks still owed: issues/sync-tests-owed.md.
+Default tests run one operation at size n and at 10n and count its work, never its time. `flat` (at 10n at most 2x + 2 the count at n) means O(change); `linear` (at most 15x + 15) allows O(n) or O(n log n).
 - A map or sequence of two or more elements pages above 3 KB: keep n and 10n on one side of that.
 - Count rows before bytes: each write's 20 to 40 KB of fixed bytes hides a small term per commit.
 

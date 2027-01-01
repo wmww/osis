@@ -132,6 +132,33 @@ fn a_dial_address_is_dialed() {
     assert_eq!((a.status(a.node_root()).unwrap().connected, b.status(b.node_root()).unwrap().connected), (true, true));
 }
 
+// spec/sync-transport.md §6 (A client's roles), notes/client-port.md §3 (Status): a client's status of everything is of what it
+// reads, so it does not tell that the node meets somebody over a thing hidden from it.
+#[test]
+fn a_clients_status_counts_nothing_hidden_from_it() {
+    use osis::internals::Internals as _;
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 62, &c);
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
+    let b = on(&net, 63, &c);
+    let (hidden, read) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
+    let (client, _) = crate::common::client(&a, a.node_root(), None).unwrap();
+    a.set_role(read, client, crate::common::full(Role::Read), Default::default()).unwrap();
+    let link = a.make_link(hidden, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
+    assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), hidden);
+    net.run();
+    let connected = |client: Option<osis::ActorId>| match client {
+        Some(x) => a.acting_as(x).status(a.node_root()),
+        None => a.status(a.node_root()),
+    }.unwrap().connected;
+    assert!(connected(None));
+    assert!(!connected(Some(client)));
+    a.set_role(hidden, client, crate::common::full(Role::Read), Default::default()).unwrap();
+    net.run();
+    assert!(connected(Some(client)), "now it reads it");
+}
+
 // spec/sync-set.md §2 (Not held): a write of a strong to a thing nothing here carries is no
 // error; it is reported at once, naming both. A strong to a held thing is not.
 #[test]

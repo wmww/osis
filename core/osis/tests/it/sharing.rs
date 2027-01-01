@@ -600,3 +600,47 @@ fn a_clients_refused_write_names_no_actor_of_the_nodes() {
     });
     assert!(matches!(r, Err(Error::Permission { .. })), "{r:?}");
 }
+
+// spec/actors.md §7: a thing may have several actors, as where two admins each made it one. Who has write there acts as each of
+// them on what that one alone is granted, and a revoke of one leaves the other its role.
+#[test]
+fn a_thing_with_two_actors_acts_as_each() {
+    let a = osis::internals::create(cfg(1, osis::internals::MemStore::new(), &clock())).unwrap();
+    let [team, one, two] = [0; 3].map(|_| a.commit_with(|w| w.create_held()).unwrap());
+    let [x, y] = [0; 2].map(|_| a.make_actor(team).unwrap());
+    assert_eq!(a.actors(team).unwrap(), [x, y].into());
+    for (t, actor) in [(one, x), (two, y)] {
+        a.set_role(t, actor, crate::common::full(Role::Write), Default::default()).unwrap();
+    }
+    let as_actor = |t, actor| a.commit_with(|w| {
+        w.act_as(actor);
+        w.at(t, untyped("x:v.0")).set(&osis::Value::Int(1))
+    });
+    for (t, mine, other) in [(one, x, y), (two, y, x)] {
+        as_actor(t, mine).unwrap();
+        assert!(matches!(as_actor(t, other), Err(Error::Permission { .. })), "the other has no role there");
+    }
+    a.set_role(one, x, None, Default::default()).unwrap();
+    assert!(as_actor(one, x).is_err());
+    a.commit_with(|w| {
+        w.act_as(y);
+        w.at(two, untyped("x:v.0")).set(&osis::Value::Int(2))
+    })
+    .unwrap();
+}
+
+// spec/permissions.md §2.3 May-grant grant: whoever may only grant on grants all it reads, never without history: to hold what came
+// before back takes a new key of the thing.
+#[test]
+fn who_may_only_grant_on_grants_no_role_without_history() {
+    let (alice, bob) = alice_knows_bob();
+    let t = alice.commit_with(|w| w.create_held()).unwrap();
+    given(&alice, &bob, t, Role::Write);
+    alice.set_role(t, bob.actor(), Some(osis::Grant { role: Role::Write, may_grant: true, history: true }), Default::default()).unwrap();
+    deliver(&alice, &bob);
+    let friend = bob.make_actor(bob.commit_with(|w| w.create_held()).unwrap()).unwrap();
+    let to = |history| bob.set_role(t, friend, Some(osis::Grant { role: Role::Read, may_grant: false, history }), Default::default());
+    assert!(matches!(to(false), Err(Error::Permission { .. })), "{:?}", to(false));
+    assert!(!bob.grants(t).unwrap().contains_key(&friend));
+    to(true).unwrap();
+}

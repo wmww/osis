@@ -5,7 +5,7 @@
 `osis_store::attack` and `Engine::forensic` define "forensically clean" (spec/crypto.md, Deleted stays deleted). The attacker has the keys the current store tree yields, every data key and roles secret the node holds now, and every row and blob the device was ever given (`MemoryBackend::record_history`). To a fixpoint every 32 bytes of anything recovered opens whatever it is a key of. The attack tries none where it does not fit: in debug builds osis-crypto notes what opens each ciphertext the process seals (`osis_crypto::opener`), and a row nothing is noted of fails it.
 - A test needs a recording device before the write (`World::record` in the osis world, `w.record = true` before nodes are added in osis-sync's).
 - A map key's keyed index hash is worth an extra needle: content markers miss it.
-- **Not covered**: keys inside a blob stored in clear, secrets derivable only from dropped ones, process memory and swap, and redb beyond a grep of the file (`file_backend_holds_no_plaintext`). Sync's gaps: issues/sync-tests-owed.md.
+- **Not covered**: keys inside a blob stored in clear, secrets derivable only from dropped ones, process memory and swap, and redb beyond a grep of the file (`file_backend_holds_no_plaintext`).
 - **Not a way to make it cheaper**: attacking only rows written after the subject arrived (an older row can hold a key that opens a later one), or joining the evidence of several crash points (forks of one device draw the same keys, so it finds falsely).
 
 ## Negative tests

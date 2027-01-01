@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: sync, engine
 
-Built but untested: issues/sync-tests-owed.md. The modules: notes/sync.md.
+The modules: notes/sync.md.
 
 ## Convergence
 - **Freed links** (spec/sync-compaction.md §1): a judgement waiting on a node blob asks nobody for it, and freed deletes wait neither for role entries nor for a complete pass.
