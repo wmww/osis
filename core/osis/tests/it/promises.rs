@@ -137,7 +137,7 @@ fn a_reader_lowered_to_sync_opens_nothing_written_after() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     w.write(0, t, 0).unwrap();
     w.quiet();
-    let mut secrets = w.read_secrets(2, t);
+    let mut secrets = w.data_keys(2, t);
     w.lower(0, t, 2, Some(Role::Sync)).unwrap();
     w.quiet();
     let opened = |w: &World, secrets: &[_]| (0..3).map(|i| w.opened_by(i, t, secrets)).fold((BTreeSet::new(), BTreeSet::new()), |(h, o), (x, y)| (&h | &x, &o | &y));
@@ -147,7 +147,7 @@ fn a_reader_lowered_to_sync_opens_nothing_written_after() {
     w.write(1, t, 1).unwrap();
     w.quiet();
     w.check();
-    secrets.extend(w.read_secrets(2, t));
+    secrets.extend(w.data_keys(2, t));
     let (now, after) = opened(&w, &secrets);
     assert!(now.difference(&held).count() >= 2, "both writes are held");
     assert!(after.is_subset(&before), "node 2 opens {} entries written after its lowering", after.difference(&before).count());
@@ -1348,9 +1348,9 @@ fn a_blind_store_learns_neither_grants_nor_content() {
     assert_eq!(w.read(1, t, 0), None, "the blind store reads nothing");
     assert!(grants(1, t).is_ok_and(|r| r.is_empty()), "nor the grants: {:?}", grants(1, t));
     assert!(grants(2, u).is_ok_and(|r| r.is_empty()), "nor does a stranger to u: {:?}", grants(2, u));
-    assert!(w.read_secrets(1, t).is_empty());
-    let (held, opened) = w.opened_by(1, t, &w.read_secrets(0, t));
-    assert!(!opened.is_empty(), "node 1 holds t's entries, which t's read secrets open: {} of {}", opened.len(), held.len());
+    assert!(w.data_keys(1, t).is_empty());
+    let (held, opened) = w.opened_by(1, t, &w.data_keys(0, t));
+    assert!(!opened.is_empty(), "node 1 holds t's entries, which t's data keys open: {} of {}", opened.len(), held.len());
 }
 
 // promise: closure-decides-sync

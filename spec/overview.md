@@ -106,7 +106,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Behind** an actor: those with a role on the thing whose actor it is (spec/actors.md §6).
 - **Key unit**: an actor's record and successions, in the open (spec/actors.md §1).
 - **Seed** of an actor's key: what it is made of, sealed on the thing behind the actor to those with the role of its level (spec/actors.md §7).
-- **Succession**: what an actor signs to give itself new keys in place of some; **rivals**: those that replace the same ones (spec/actors.md §2, §3).
+- **Succession**: what an actor signs to give itself new keys in place of some: an **admin**, a **write** or a **read** one, by the levels it replaces; **rivals**: those that replace the same ones (spec/actors.md §2, §3).
 - **Word**: what a role commit says for another commit against a lowering or a succession; a **vouch** holds words alone (spec/actors.md §5).
 
 ### Permissions and validity

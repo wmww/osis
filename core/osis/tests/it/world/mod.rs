@@ -821,9 +821,9 @@ impl World {
         })
     }
 
-    /// The read secrets of `t` node `i` holds now, current or not, which open content (not its
+    /// The data keys of `t` node `i` holds now, current or not, which open content (not its
     /// roles secrets, which open role entries: a test-only probe of state).
-    pub fn read_secrets(&self, i: usize, t: Tid) -> Vec<osis::internals::Secret32> {
+    pub fn data_keys(&self, i: usize, t: Tid) -> Vec<osis::internals::Secret32> {
         osis::internals::with_engine(self.db(i), |e| e.secrets_held(&t)).reads
     }
 

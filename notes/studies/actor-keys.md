@@ -16,7 +16,7 @@ Bearable (Tess): no grant to an actor known by its tid alone; forks caused by wr
 **An actor acts by its keys, and whoever judges it sees its keys and nothing behind them.** Those with a role on the actor judge each other by the ordinary rules, by name, on the actor itself. What they conclude reaches others as a rotation.
 
 ## Rules
-**Acting keys.** An actor has a key for each role: sync, read, write, admin. Each is one secret, giving a key pair to seal to and one to sign with, by the primitives of vision/crypto.md (X25519 + ML-KEM-768, ML-DSA-65). An actor with a role on it has the keys of that role and those below. The acting key for read is the thing's data key. Each is sealed to the direct actors with that role or above, by their own keys of the same level.
+**Acting keys.** An actor has a key for each role: sync, read, write, admin. Each is one secret, giving a key pair to seal to and one to sign with, by the primitives of vision/crypto.md (X25519 + ML-KEM-768, ML-DSA-65). An actor with a role on it has the keys of that role and those below. The one for read is also the data key of the thing behind the actor. Each is sealed to the direct actors with that role or above, by their own keys of the same level.
 
 **Key unit.** An actor has a unit holding its public acting keys and each rotation of them, and nothing else. Its address and the key opening it are secret and not found from the tid. It is named by its first keys, and a grant names the unit, never a tid alone, so none can be passed off as another's. A rotation carries along, as one padded piece that only those behind A can read, its seals and the revoke it was made for. So whoever brings the rotation brings what opens it and why it was made.
 

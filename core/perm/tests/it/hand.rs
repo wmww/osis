@@ -120,7 +120,7 @@ fn an_admin_with_nothing_to_say_says_that() {
     assert!(!empty(&p, ZED, 30, &[11]));
 }
 
-// spec/actors.md §2, §4.2: a read succession asks nothing of what the write key it is signed with signs, before or after.
+// spec/actors.md §2, §4.2: what is signed with the write key that a read succession gives again is not asked about it, before or after.
 #[test]
 fn the_read_key_alone() {
     let mut p = with(Role::Write, Role::Write);

@@ -1,7 +1,7 @@
 # Whole commits
 > Summary: Why a commit travels as one blob with a section per thing, one per time its deltas end, why its parts wait alone, how a part is stripped from a stored blob, why sections of things not held stay sealed.
 
-A commit is one blob per time its deltas end (nearly always one), with a section per thing under that thing's read secret, shared by every unit it is in (spec/wire.md §4, §5).
+A commit is one blob per time its deltas end (nearly always one), with a section per thing under that thing's data key, shared by every unit it is in (spec/wire.md §4, §5).
 
 ## One blob for every reader
 - **Why**: with a blob per reader, applying a commit at once meant guessing whether the other part was still coming or had left for good. The header already tells every reader which things a commit touched. The cost: a blind store keeping two units learns that one blob sits under both.

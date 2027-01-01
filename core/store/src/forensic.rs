@@ -9,7 +9,7 @@
 //! knows how all of it opens. Until nothing new turns up it:
 //! - reads every row and blob as it lies (the clear rows `r`, `p`, `j`; a blob stored in clear);
 //! - takes every 32 bytes of anything it recovered as a key, and opens with it whatever that opens:
-//!   a row, a blob, a wrap lying in anything recovered (as its read secret), a section of an opened
+//!   a row, a blob, a wrap lying in anything recovered (as the secret it is sealed under), a section of an opened
 //!   commit blob (as its key, or the secret that comes from).
 //!
 //! It tries no key where it does not fit: osis-crypto notes, in debug builds, what opens each
@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 pub struct Evidence {
     /// Every key the current store tree yields (`Store::forensic_keys`).
     pub store_keys: Vec<[u8; 32]>,
-    /// Secrets the node's own code computes from the device now (derived unit read secrets).
+    /// Secrets the node's own code computes from the device now (data keys and roles secrets).
     pub secrets: Vec<[u8; 32]>,
     /// Every row ever written (`MemoryBackend::history`).
     pub rows: Vec<KeyValue>,

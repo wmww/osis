@@ -215,8 +215,8 @@ const CIPHERS: osis_store::Ciphers = osis_store::Ciphers {
 
 // spec/crypto.md, Deleted stays deleted: a blob's ciphertext outlives its deletion in
 // freed storage, so its key must not: the attack opens a blob through a recorded key or a wrap
-// under a read secret the device still yields, and through neither once both are dropped
-// shredded (the read secret still held)
+// under a data key the device still yields, and through neither once both are dropped
+// shredded (the data key still held)
 #[test]
 fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
     let (dev, mut rng, mut s) = recorded();

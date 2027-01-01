@@ -142,36 +142,36 @@ pub fn read_open_wrap(wrap: &[u8]) -> Result<(Secret32, u64), Error> {
 
 /// Wrap of a blob key under a data key or roles secret: nonce = blob ID[..24], empty AD (spec/wire.md §5).
 /// `order` is the fetch order (spec/crypto.md §4).
-pub fn wrap(read_secret: &Secret32, blob: &BlobId, blob_key: &Secret32, order: u64) -> Result<[u8; WRAP_LEN], Error> {
+pub fn wrap(secret: &Secret32, blob: &BlobId, blob_key: &Secret32, order: u64) -> Result<[u8; WRAP_LEN], Error> {
     let pt = wrap_plain(blob_key, order);
-    let key = wrap_key(read_secret);
+    let key = wrap_key(secret);
     let w = aead::seal(key.expose(), &wrap_nonce(blob), b"", &pt[..], blob_key.expose())?;
-    aead::opens_by(&w, key.expose(), read_secret.expose(), Some(*blob));
+    aead::opens_by(&w, key.expose(), secret.expose(), Some(*blob));
     w.try_into().map_err(|_| Error::Malformed("wrap length"))
 }
 
-/// Opens a wrap; a reader tries its read secrets newest first.
-pub fn unwrap(read_secret: &Secret32, blob: &BlobId, wrap: &[u8]) -> Result<Secret32, Error> {
-    unwrap_order(read_secret, blob, wrap).map(|x| x.0)
+/// Opens a wrap; a reader tries its data keys and roles secrets, newest first.
+pub fn unwrap(secret: &Secret32, blob: &BlobId, wrap: &[u8]) -> Result<Secret32, Error> {
+    unwrap_order(secret, blob, wrap).map(|x| x.0)
 }
 
 /// `unwrap`, with the wrap's fetch order; an unknown suite parks.
-pub fn unwrap_order(read_secret: &Secret32, blob: &BlobId, wrap: &[u8]) -> Result<(Secret32, u64), Error> {
-    let pt = Zeroizing::new(aead::open(wrap_key(read_secret).expose(), &wrap_nonce(blob), b"", wrap)?);
+pub fn unwrap_order(secret: &Secret32, blob: &BlobId, wrap: &[u8]) -> Result<(Secret32, u64), Error> {
+    let pt = Zeroizing::new(aead::open(wrap_key(secret).expose(), &wrap_nonce(blob), b"", wrap)?);
     read_open_wrap(&pt)
 }
 
-/// The key a read secret seals its wraps under.
-fn wrap_key(read_secret: &Secret32) -> Secret32 {
-    kdf(kdf::WRAP, read_secret.expose(), b"")
+/// The key under which `secret`, a data key or roles secret, seals its wraps.
+fn wrap_key(secret: &Secret32) -> Secret32 {
+    kdf(kdf::WRAP, secret.expose(), b"")
 }
 
 /// A section's nonce: random per sealing, so one commit's section sealed again (a strip, a
 /// fresh encryption) under one secret takes another key (spec/wire.md §4).
 pub const SECTION_NONCE_LEN: usize = 16;
 
-/// A section's key: `kdf("section", secret, commit ID || nonce)`, `secret` the thing's read or
-/// roles secret, or a copy's blob key (spec/crypto.md §4 Section).
+/// A section's key: `kdf("section", secret, commit ID || nonce)`, `secret` a data key of
+/// the thing, or the blob key (spec/crypto.md §4 Section).
 pub fn section_key(secret: &Secret32, commit: &CommitId, nonce: &[u8; SECTION_NONCE_LEN]) -> Secret32 {
     let mut ctx = [0u8; 32 + SECTION_NONCE_LEN];
     ctx[..32].copy_from_slice(&commit.0);

@@ -15,11 +15,11 @@ pub fn seed() -> VecFile {
     let (tid, derived) = (Tid::from_bytes([0x01; 24]), Tid::from_bytes([0x02; 24]));
     let d = a.derive(&derived);
     cases.push(
-        case("actor's key from a seed", "spec/crypto.md §3, spec/wire.md §3")
+        case("acting key from a seed", "spec/crypto.md §3, spec/wire.md §3")
             .with("seed", hex(seed.expose()))
             .with("ml-dsa-65-public", hex(a.key().sign()))
             .with("kem-public", hex(a.key().kem()))
-            .with("actor-key", hex(&encode(&a.key().to_value())))
+            .with("acting-key", hex(&encode(&a.key().to_value())))
             .with("id", hex(&a.id().0))
             .with("derived-thing", hex(derived.as_bytes()))
             .with("derived-key", hex(d.secret().expose())),

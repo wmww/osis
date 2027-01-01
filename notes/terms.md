@@ -9,7 +9,7 @@ vision/ defines the concepts, and its words are the words. spec/overview.md, Glo
 - A thing contains **grants**. A grant is **made**, **raised**, **lowered** or **revoked**. An actor lowering or revoking its own is a **self-lower** or **self-revoke**. Who revokes is the **revoker**; whose grant went is a **revoked** admin, writer or reader. A **revoke** is the act; **remove** is for elements, references and aspects.
 - **Mint admin**: a thing is **minted with admin X**. It is an admin like any other.
 - **Node root**: the thing whose closure a node stores and syncs, minted with the **node's actor**. A node is no person and no machine: one machine may run several.
-- **Data key**, for short **key**: a thing's symmetric key. It is **derived** from the mint admin's, or **sealed** to the actors with read or above. Which one it is changes cost, never behaviour, and never shows in the API. One data key sealed to one actor is a **seal**, and a key is sealed *to* an actor.
+- **Data key**, for short **key**: a thing's symmetric key. It is **derived** from its mint admin's read key, or **sealed** to the actors with read or above. Which one it is changes cost, never behaviour, and never shows in the API. One data key sealed to one actor is a **seal**, and a key is sealed *to* an actor.
 - **Blind store**: a node with only sync on a thing keeps it **in a blind store**.
 - **Fork**, its **sides**, a thing **pending** on one.
 - **Reference**, strong or weak; **closure**; **commit**, **delta**, **edit**, **fire**; **history**, **accessible** or not; **purge**; **expiry**.

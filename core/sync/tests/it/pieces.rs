@@ -254,7 +254,7 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
 }
 
 /// Entries tried again unopened (`store: shut entries tried`) at node 2, a reader, while a rotation of
-/// `t` moves S's read secrets after node 0 wrote a large value of `kib` KiB, and its pieces.
+/// `t` rotates S's data key after node 0 wrote a large value of `kib` KiB, and its pieces.
 fn reopened_by_a_rotation(w: &mut World, t: Tid, kib: usize) -> (u64, usize) {
     let mut v = vec![0u8; kib << 10];
     osis_crypto::Rng::fill_bytes(&mut osis_crypto::SeededRng::from_u64(kib as u64), &mut v);
@@ -269,7 +269,7 @@ fn reopened_by_a_rotation(w: &mut World, t: Tid, kib: usize) -> (u64, usize) {
 
 // spec/sync.md §2 (work in proportion to change), spec/sync-judgement.md §1 (chunk and tree-node
 // blobs): a piece a reader took is its own entry, waiting under nothing (`follow::awaits`), so a
-// rotation moving S's read secrets opens no piece again: as many entries examined at n as at 10n
+// rotation of S's data key opens no piece again: as many entries examined at n as at 10n
 // pieces held.
 #[test]
 fn a_rotation_opens_no_piece_again() {

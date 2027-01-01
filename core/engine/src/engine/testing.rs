@@ -382,7 +382,7 @@ impl Engine {
 
     /// What an attacker holding this node's device recovers from everything `backend` recorded
     /// (`osis_store::attack`): the
-    /// current tree's keys, the unit read secrets this node's code computes now, blobs and wraps
+    /// current tree's keys, the data keys and roles secrets this node's code computes now, blobs and wraps
     /// opened as osis-blob does. Shredding tests.
     #[doc(hidden)]
     pub fn forensic(&mut self, backend: &osis_store::MemoryBackend) -> Result<Vec<osis_store::Recovered>> {

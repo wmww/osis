@@ -12,10 +12,10 @@ What lives where:
 - **Wraps** (a blob's key under a unit's secret): a page of a unit's entries. A reader holds the secret, so a lingering wrap is a key: removing one rewrites its page under a fresh key.
 - **Aspect state**: a unit per small aspect. A large collection is a table of pages, so an edit rewrites a page and its path (notes/engine-paged.md).
 - **Indexes** are rebuildable. They are dropped and rebuilt when the code that derives them changed, or when a purge reaches what they cover.
-- **Secrets**: units per thing. Old read secrets stay until nothing needs them.
+- **Secrets**: units per thing. Old data keys and roles secrets stay until nothing needs them.
 - Memory, swap and core dumps are out of scope.
 
-A blob held under several units keeps the wraps of the others: only the purged unit's wrap goes. A blind store honours signed deletes and expiry only; until a writer deletes an entry there, anyone with the read secret can open it.
+A blob held under several units keeps the wraps of the others: only the purged unit's wrap goes. A blind store honours signed deletes and expiry only; until a writer deletes an entry there, anyone with a key its wrap opens by can open it.
 
 ## Key tree
 A 256-way tree of keys: leaves are unit keys, each node lists its children's keys encrypted under its own, and the root lives in platform storage.

@@ -261,9 +261,9 @@ impl ActingKeySet {
 /// What a succession gives its actor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Gives {
-    /// By an admin succession: a whole set, signed for with admin keys.
+    /// By an admin succession: a key set, signed for with admin keys.
     Admin(ActingKeySet),
-    /// By a write succession: the keys for write and read, signed for with write keys; `read` `None`: that for write.
+    /// By a write or a read succession: the keys for write and read, signed for with write keys; `read` `None`: that for write.
     Write { write: ActingKey, read: Option<ActingKey> },
     /// None: the actor is closed, signed for with admin keys.
     Nothing,
