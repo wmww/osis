@@ -500,9 +500,23 @@ pub fn network_of(ip: IpAddr) -> IpAddr {
 /// broadcast, `is_local`, or IPv4 shared address space (100.64/10, carrier NAT). An IPv4-mapped address is the IPv4 one.
 pub fn is_global(ip: IpAddr) -> bool {
     let ip = ip.to_canonical();
-    let shared = matches!(ip, IpAddr::V4(v) if matches!(v.octets(), [100, b, ..] if b & 0xc0 == 64));
+    let shared = matches!(ip, IpAddr::V4(v) if is_shared(v));
     let broadcast = matches!(ip, IpAddr::V4(v) if v.is_broadcast());
     !(ip.is_unspecified() || ip.is_multicast() || broadcast || shared || is_local(ip))
+}
+
+/// Whether `ip` is of a network that is not the internet and may span more than one link: IPv4 private or shared
+/// (100.64/10), IPv6 unique-local. An IPv4-mapped address is the IPv4 one.
+pub fn is_private(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v) => v.is_private() || is_shared(v),
+        IpAddr::V6(v) => v.is_unique_local(),
+    }
+}
+
+/// IPv4 shared address space (100.64/10).
+fn is_shared(v: Ipv4Addr) -> bool {
+    matches!(v.octets(), [100, b, ..] if b & 0xc0 == 64)
 }
 
 /// Whether `ip` can be a LAN neighbour's source address: loopback, private or link-local
@@ -623,6 +637,13 @@ mod tests {
         // reachable from other networks: none of those, nor unspecified, multicast or broadcast
         for ip in ["0.0.0.0", "::", "224.0.0.1", "ff02::1", "255.255.255.255", "100.64.0.1", "10.1.2.3", "::ffff:127.0.0.1", "::ffff:192.168.0.9"] {
             assert!(!is_global(ip.parse().unwrap()), "{ip}");
+        }
+        // of a private network: neither this node itself, nor one link alone, nor what is no host's
+        for ip in ["10.1.2.3", "192.168.0.9", "172.16.0.1", "100.64.0.1", "fd00::1", "::ffff:10.0.0.1"] {
+            assert!(is_private(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["127.0.0.1", "::1", "::ffff:127.0.0.1", "169.254.1.1", "fe80::1", "0.0.0.0", "::", "224.0.0.1", "ff02::1", "255.255.255.255", "8.8.8.8", "100.128.0.1", "172.32.0.1"] {
+            assert!(!is_private(ip.parse().unwrap()), "{ip}");
         }
         assert!(is_global("8.8.8.8".parse().unwrap()) && is_global("2001:db8::1".parse().unwrap()));
     }

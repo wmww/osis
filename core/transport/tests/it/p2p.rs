@@ -219,7 +219,7 @@ fn one_punch_and_none_to_a_refused_address() {
 }
 
 // spec/sync-transport.md §3 (hole punching): a punch or a direct dial goes only to a unicast address with
-// a port, global unless the relay is not.
+// a port, global unless the relay is not, and loopback only where the relay is.
 #[test]
 fn punchable_addresses() {
     let global = sa("198.51.100.1:4040");
@@ -241,6 +241,7 @@ fn punchable_addresses() {
         ("[ff02::1]:5000", global, false),
         ("10.0.0.2:5000", sa("10.0.0.9:4040"), true),
         ("127.0.0.1:5000", sa("127.0.0.1:4040"), true),
+        ("127.0.0.1:5000", sa("10.0.0.9:4040"), false),
         ("203.0.113.1:5000", sa("10.0.0.9:4040"), true),
         ("10.0.0.2:0", sa("10.0.0.9:4040"), false),
         ("255.255.255.255:5000", sa("10.0.0.9:4040"), false),
@@ -517,7 +518,7 @@ fn a_relay_of_another_key_is_no_mismatch_of_the_peer() {
 }
 
 // spec/sync-transport.md §1 Whose addresses: of a URL another node gave, no address and no relay on this node's own network
-// is dialed; this node's user may name both
+// is dialed unasked; this node's user may name both, as may a link they redeem
 #[test]
 fn a_url_others_give_reaches_nothing_local() {
     let relay = "192.168.1.1";
@@ -535,9 +536,13 @@ fn a_url_others_give_reaches_nothing_local() {
         assert_eq!(r, Some(Error::Unreachable(addr.url.clone())));
         assert!(seen.borrow().is_empty(), "{items:?}");
     }
-    let addr = Address { url: peer_url(&[format!("{at}:7000")]), key };
-    let a = P2p::new(w.net.udp(ip("192.168.1.9"), None));
-    assert!(w.sched.block_on(async move { a.dial(&addr).await.is_ok() }).unwrap());
+    for within in [Within::Private, Within::Anywhere] {
+        for items in [vec![format!("{at}:7000")], vec![w.relay.item()]] {
+            let addr = Address { url: peer_url(&items), key };
+            let a = P2p::new(w.net.udp(ip("192.168.1.9"), None));
+            assert!(w.sched.block_on(async move { a.dial_within(&addr, within).await.is_ok() }).unwrap(), "{within:?} {items:?}");
+        }
+    }
 }
 
 /// A stream opened on `c`, `req` sent on it.

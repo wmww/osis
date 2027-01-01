@@ -164,14 +164,19 @@ fn quic_unknown_scheme() {
 }
 
 // spec/sync-transport.md §1 Whose addresses: an address another node gave is not dialed on loopback or the LAN, one that a
-// name there stands for neither
+// name there stands for neither; one of a link this node's user redeems not on loopback
 #[test]
 fn quic_given_by_others_is_global() {
     rt().block_on(async {
         for host in ["127.0.0.1", "192.168.1.9", "[::1]", "[::ffff:127.0.0.1]", "localhost"] {
-            let a = Address { url: format!("quic://{host}:9"), key: [0; 32] };
-            let r = Quic::new().dial_within(&a, Within::Global).await.map(|_| ());
-            assert_eq!(r, Err(Error::Unreachable(a.url)), "{host}");
+            for within in [Within::Global, Within::Private] {
+                if within == Within::Private && host.starts_with("192") {
+                    continue;
+                }
+                let a = Address { url: format!("quic://{host}:9"), key: [0; 32] };
+                let r = Quic::new().dial_within(&a, within).await.map(|_| ());
+                assert_eq!(r, Err(Error::Unreachable(a.url)), "{host} {within:?}");
+            }
         }
     });
 }

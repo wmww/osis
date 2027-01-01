@@ -519,8 +519,8 @@ fn candidates_dial_by_priority() {
     assert_eq!(d.state(&addr(3).key), None, "no reason left: forgotten");
 }
 
-// spec/sync-transport.md §1 Whose addresses: what a dial list or a link names is dialed at a global address alone, until
-// this node's user or its own LAN gives that very address too
+// spec/sync-transport.md §1 Whose addresses: what a dial list names is dialed at a global address alone, until a link its
+// user redeems, its user or its own LAN gives that very address too
 #[test]
 fn an_address_others_list_is_dialed_within_the_global_ones() {
     let (mut d, mut t) = (Dials::default(), Table::default());
@@ -528,9 +528,11 @@ fn an_address_others_list_is_dialed_within_the_global_ones() {
     t.set(SID, vec![a.clone()]);
     d.settle_peers(&mut t, T0);
     assert_eq!(d.within(&a), Within::Global, "a dial list");
-    d.hint(&[DialHint { name: [1; 32], dialable: a.key, urls: vec![a.url.clone()] }], T0);
-    d.configure(&[(None, Address { url: "peer://10.0.0.9:1".into(), ..a.clone() })], T0);
-    assert_eq!(d.within(&a), Within::Global, "a link, and another address of the key configured");
+    let other = "peer://10.0.0.9:1";
+    d.hint(&[DialHint { name: [1; 32], dialable: a.key, urls: vec![other.into()] }], T0);
+    d.configure(&[(None, Address { url: "peer://10.0.0.8:1".into(), ..a.clone() })], T0);
+    assert_eq!(d.within(&a), Within::Global, "other addresses of the key");
+    assert_eq!(d.within(&Address { url: other.into(), ..a.clone() }), Within::Private, "a link");
     d.configure(&[(None, a.clone())], T0);
     assert_eq!(d.within(&a), Within::Anywhere, "configured");
     d.configure(&[], T0);

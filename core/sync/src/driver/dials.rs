@@ -758,10 +758,14 @@ impl Dials {
 
     /// Where a dial of `a` may go (spec/sync-transport.md §1 Whose addresses).
     ///
-    /// Invariant (security): what others write, a dial list or a link, never widens it.
+    /// Invariant (security): what others write unasked, a dial list, never widens it; a link or locator does by what its user
+    /// redeemed alone.
     pub fn within(&self, a: &Address) -> Within {
-        let own = self.configured.iter().any(|x| x.1 == *a) || self.heard.iter().any(|x| x.0 == *a);
-        if own { Within::Anywhere } else { Within::Global }
+        if self.configured.iter().any(|x| x.1 == *a) || self.heard.iter().any(|x| x.0 == *a) {
+            return Within::Anywhere;
+        }
+        let redeemed = self.cands.get(&a.key).is_some_and(|c| c.why.iter().any(|(w, x, _)| *w == Why::Hint && x == a));
+        if redeemed { Within::Private } else { Within::Global }
     }
 
     /// The connections this node dialed, up or in flight.

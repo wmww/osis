@@ -182,13 +182,14 @@ pub const PUNCH: [u8; 1] = [0];
 
 /// Whether an address a relayed connection's peer sent (spec/sync-transport.md §3, hole punching) may be
 /// punched to or dialed: a unicast address with a port, and global unless the relay `via` is not
-/// (a relay on a LAN or loopback sees its peers there). Anything else the peer chose would turn
+/// (a relay on a LAN or loopback sees its peers there), loopback only by a relay on loopback. Anything else the peer chose would turn
 /// this node's packets on a host it never meant to reach.
 pub fn punchable(to: SocketAddr, via: SocketAddr) -> bool {
     let ip = to.ip().to_canonical();
     let broadcast = matches!(ip, IpAddr::V4(v) if v.is_broadcast());
     let unicast = !(ip.is_unspecified() || ip.is_multicast() || broadcast);
-    unicast && to.port() != 0 && (crate::lan::is_global(ip) || !crate::lan::is_global(via.ip()))
+    let via = via.ip().to_canonical();
+    unicast && to.port() != 0 && (crate::lan::is_global(ip) || !crate::lan::is_global(via)) && (!ip.is_loopback() || via.is_loopback())
 }
 
 pub(crate) type SConn<U> = <<U as Udp>::Sock as Sock>::Conn;
@@ -1059,7 +1060,7 @@ impl<U: Udp> Transport for P2p<U> {
         if let Some((_, c, rank)) = lock(&self.parked).conns.remove(&tag) {
             return Ok(P2pConn::Direct(c, rank));
         }
-        // (a peer's address learned through a relay is judged by `punchable`, whose relay is global wherever these must be)
+        // (a peer's address learned through a relay is judged by `punchable`, which goes no further than the relay allowed here)
         let mut it = items(&addr.url)?;
         it.direct.retain(|a| within.allows(a.ip()));
         it.relays.retain(|r| within.allows(r.addr.ip()));

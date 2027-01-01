@@ -148,15 +148,22 @@ pub struct ListenConfig {
 pub enum Within {
     /// Any: its user configured it, or it was heard on the LAN.
     Anywhere,
-    /// Global ones alone (`lan::is_global`): another node gave it.
+    /// Global ones, and those of a private network (`lan::is_private`), a VPN's say: a link or locator its user redeems
+    /// gave it.
+    Private,
+    /// Global ones alone (`lan::is_global`): another node gave it, unasked.
     Global,
 }
 
 impl Within {
-    /// Invariant (security): nobody aims this node at its own LAN or loopback. So it is asked of the very address a
-    /// packet goes to, after any lookup of a name.
+    /// Invariant (security): nobody aims this node at itself, nor, but by a link its user redeems, at its private networks.
+    /// So it is asked of the very address a packet goes to, after any lookup of a name.
     pub fn allows(self, ip: std::net::IpAddr) -> bool {
-        self == Within::Anywhere || lan::is_global(ip)
+        match self {
+            Within::Anywhere => true,
+            Within::Private => lan::is_global(ip) || lan::is_private(ip),
+            Within::Global => lan::is_global(ip),
+        }
     }
 }
 
