@@ -1061,6 +1061,28 @@ fn a_read_unit_is_stranded_once_settled() {
     assert_eq!(t.g.stranded_told, vec![S, S], "stranded again: told again");
 }
 
+// spec/sync-status.md §4: a node stranded on a thing stays so, and a wait on it fails, though it comes to hold the thing's kept unit
+// for a store after; one not told yet waits for a pass of that unit too, and no longer.
+#[test]
+fn a_kept_unit_that_comes_ends_no_stranding() {
+    for told in [true, false] {
+        let mut t = T::new(&[(S, Holding::Read)]);
+        t.at(1);
+        t.g.strandings.insert(S, stranding());
+        t.join(S, A, Source::Record(RA));
+        if told {
+            settle_pass(&mut t, 10);
+        }
+        t.g.set.insert(Unit::Kept(S.tid().unwrap()), Holding::Read);
+        t.at(20);
+        assert_eq!(t.st.of(&S, &t.g).unwrap().stranded.is_some(), told);
+        settle_pass(&mut t, 30);
+        t.settle();
+        assert_eq!(t.g.stranded_told, vec![S], "told before: {told}");
+        assert!(t.st.of(&S, &t.g).unwrap().stranded.is_some());
+    }
+}
+
 // spec/sync-status.md §1 (complete pass): a connected peer named S that has not answered may bring what no source of
 // it has, as the key of a side just taken: no pass ends before it did.
 #[test]

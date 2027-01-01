@@ -632,22 +632,24 @@ impl Session {
         self.settled(id);
         match by {
             Some(to) => ins.push(Incoming::Reply(to, id, m)),
-            None => self.own_reply(kind, m, cx),
+            None => self.own_reply(m, cx),
         }
         self.pump();
         Ok(oldest)
     }
 
     /// The answer to the session's own Ping.
-    fn own_reply(&mut self, kind: u64, m: Msg, cx: &mut Cx) {
-        match (kind, m) {
-            (2, Msg::Pong { id, .. }) if self.probe.is_some_and(|(p, _)| p == id) => {
+    ///
+    /// Invariant: a probe is over by whatever answers it, an Error too: one that stayed out would keep the connection for good.
+    fn own_reply(&mut self, m: Msg, cx: &mut Cx) {
+        match m {
+            m if self.probe.is_some_and(|(p, _)| p == m.id()) => {
                 // the peer answered the probe after everything it sent before it: quiet when
                 // nothing else came between
                 let at = self.probe.take().map_or(0, |(_, n)| n);
                 self.quiet = (self.frames_in == at + 1).then_some(self.frames_in);
             }
-            (2, Msg::Pong { wall_ms, .. }) => {
+            Msg::Pong { wall_ms, .. } => {
                 if let Some((_, sent)) = self.ping.take() {
                     self.pings += 1;
                     let far = |o: Option<i64>| o.is_some_and(|o| o.unsigned_abs() > OFFSET_REPORT_MS);

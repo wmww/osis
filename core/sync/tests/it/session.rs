@@ -578,6 +578,18 @@ fn a_quiet_peer_answers_the_probe_first() {
     assert!(p.ds.quiet(), "nothing before the Pong");
 }
 
+// spec/sync-opens.md §1 (keep or close): a peer that answers the probe by an Error, whatever it holds against it, answered it: else
+// the dialer would keep a connection that shares nothing for as long as the peer liked.
+#[test]
+fn a_probe_refused_is_answered() {
+    let mut p = quiet_pair();
+    assert!(!p.ds.quiet());
+    let probes = frames_after_hello(&p.ds.take_bytes());
+    let [Msg::Ping { id, .. }] = probes.as_slice() else { panic!("{probes:?}") };
+    p.ds.receive(&frame(&Msg::Error { id: *id, code: osis_proto::Code::DECLINED }), &mut p.d.cx()).expect("kept");
+    assert!(p.ds.quiet());
+}
+
 // spec/sync-streams.md §1 (Stall: what the peer owes): an answer a module waits on the peer for
 // takes its place in the stall clock's order: owed while a request is out, it moves the clock
 // when that request is answered; the same progress moves nothing, a new one (its oldest

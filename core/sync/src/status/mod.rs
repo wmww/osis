@@ -288,6 +288,17 @@ struct Hearing {
     pulled: u64,
 }
 
+/// A thing unit read with no current key opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Stranding {
+    /// Whose writes left it so.
+    by: BTreeSet<ActorId>,
+    /// The pass place it was found so at.
+    since: u64,
+    /// Stranded, and told: a complete pass begun after that ended with it still so (spec/sync-status.md §4).
+    told: bool,
+}
+
 /// One own commit under S: held elsewhere, and by which entry (to record it).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum Held {
@@ -357,10 +368,8 @@ pub struct Status {
     pass_fx: Effects<Unit, PassNow>,
     /// Per thing unit read: whose writes left it with no current key opened.
     stranding_fx: Effects<Unit, Option<BTreeSet<ActorId>>>,
-    /// Those so, each with the pass place it was found so at: stranded, and told, once a complete pass begun
-    /// after it ended with it still so (spec/sync-status.md §4).
-    strandings: Stamped<Unit, (BTreeSet<ActorId>, u64)>,
-    told: BTreeSet<Unit>,
+    /// Those so.
+    strandings: Stamped<Unit, Stranding>,
     /// Per S held, the place (`Engine::pass_place`) of its last complete pass here: what read
     /// waits on. Goes with S.
     done: Stamped<Unit, u64>,
@@ -408,7 +417,6 @@ impl Default for Status {
             pass_fx: Effects::new("status: pass"),
             stranding_fx: Effects::new("status: stranded"),
             strandings: Stamped::default(),
-            told: BTreeSet::new(),
             done: Stamped::default(),
             modules_fx: Effects::new("status: passes modules want"),
             leave_fx: Effects::new("status: passes leave waits on"),
@@ -511,7 +519,6 @@ impl Status {
     fn unstrand(&mut self, s: &Unit) {
         self.stranding_fx.unwant(s);
         self.strandings.remove(s);
-        self.told.remove(s);
     }
 
     /// Per thing unit read, whether this node is stranded there: it opens no current key, and a complete pass of S
@@ -523,38 +530,33 @@ impl Status {
             let Some((_, now)) = self.stranding_fx.settle(&s, || g.stranding(&s)) else { continue };
             match now {
                 Some(by) => {
-                    let since = match self.strandings.get(&s) {
-                        Some((_, at)) => *at,
-                        None => {
-                            acted = true;
-                            g.place()
-                        }
-                    };
-                    self.strandings.insert(s, (by, since));
-                    for u in self.both(&s) {
-                        if !self.passed_since(&u, since) {
-                            self.want_pass(g, u, since, pulls)?;
-                        }
-                    }
+                    let was = self.strandings.get(&s);
+                    acted |= was.is_none();
+                    let (since, told) = was.map_or_else(|| (g.place(), false), |x| (x.since, x.told));
+                    self.strandings.insert(s, Stranding { by, since, told });
                 }
-                None => {
-                    self.strandings.remove(&s);
-                    self.told.remove(&s);
-                }
+                None => drop(self.strandings.remove(&s)),
             }
         }
-        let new: Vec<(Unit, BTreeSet<ActorId>)> = self.strandings.iter().filter(|(s, _)| !self.told.contains(*s)).filter_map(|(s, _)| Some((*s, self.stranded(s)?.clone()))).collect();
-        for (s, by) in new {
-            g.stranded_now(&s, &by);
-            self.told.insert(s);
-            acted = true;
+        let settling: Vec<(Unit, Stranding)> = self.strandings.iter().filter(|x| !x.1.told).map(|(s, x)| (*s, x.clone())).collect();
+        for (s, x) in settling {
+            // (its kept unit may come to be held here while the pass of the other is under way)
+            let left: Vec<Unit> = self.both(&s).into_iter().filter(|u| !self.passed_since(u, x.since)).collect();
+            if left.is_empty() {
+                g.stranded_now(&s, &x.by);
+                self.strandings.insert(s, Stranding { told: true, ..x });
+                acted = true;
+            }
+            for u in left {
+                self.want_pass(g, u, x.since, pulls)?;
+            }
         }
         Ok(acted)
     }
 
-    /// Whose writes stranded this node on S, where it is (`strand`).
+    /// Whose writes stranded this node on S, where it is (`strand`): until it opens a current key, whatever it comes to hold.
     pub fn stranded(&self, s: &Unit) -> Option<&BTreeSet<ActorId>> {
-        self.strandings.get(s).filter(|(_, since)| self.both(s).iter().all(|u| self.passed_since(u, *since))).map(|x| &x.0)
+        self.strandings.get(s).filter(|x| x.told).map(|x| &x.by)
     }
 
     /// Thing unit S, and its thing's kept unit where this node holds that as a reader: a blind store may be the
