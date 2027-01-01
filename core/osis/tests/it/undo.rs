@@ -202,3 +202,16 @@ fn undo_over_a_superseded_ephemeral_part_not_undoable() {
     assert_eq!(db.undo(&scope), Err(gone(last)));
     assert_eq!(db.at(t, key(&db, "app:xe+.0")).get().unwrap(), int(2), "nothing written");
 }
+
+// notes/listeners.md, Undo touches only accessible history: a snapshot this node wrote of its own accord is no act to undo,
+// and asking for one never fails for it.
+#[test]
+fn a_snapshot_is_no_act_to_undo() {
+    let (a, b, _) = shared();
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    a.commit_set(t, untyped("t:a.0"), &Value::Int(1)).unwrap();
+    told(&a, &b, t);
+    deliver(&a, &b);
+    b.engine(|e| e.snapshot(&t, &ak("t:a.0"))).unwrap().unwrap();
+    assert_eq!(b.undo_target(&Scope::Thing(t)), Ok(None));
+}

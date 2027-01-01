@@ -896,6 +896,7 @@ fn a_main_session_makes_the_nodes_calls() {
     assert_eq!(cl.backlinks(t, &q).unwrap(), page);
     assert_eq!(pages.try_recv().unwrap().0, page, "and on a change");
     assert!(cl.holds(u, t).unwrap());
+    assert!(!cl.status(cl.node_root()).unwrap().connected, "a client is no node");
     // an actor known here: a client's
     let (x, secret) = cl.add_client(cl.node_root(), None).unwrap();
     assert_eq!(cl.clients().unwrap(), a.clients().unwrap());

@@ -8,7 +8,7 @@ use crate::read::thing_key;
 use crate::watch::{digest, lock};
 use osis_base::{ActorId, Tid};
 use osis_engine::sync::{Holding, Unit};
-use osis_sync::status::{State, SyncStatus, own_unit, stands};
+use osis_sync::status::SyncStatus;
 use osis_sync::types::{Scope, Waiting as Wait};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -55,8 +55,9 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>, thing: Tid) -> 
         (true, None) => {
             let all = l.node.status();
             let wait = l.node.wait(Scope::All);
-            let connected = l.node.connections() > 0;
-            Ok(standing(connected, wait, connected, all.values()))
+            // (a client's connection is no node's)
+            let connected = all.values().any(|s| !s.sources.is_empty());
+            Ok(standing(connected, wait, all.values()))
         }
         (true, Some(_)) => {
             let things: BTreeSet<Tid> = l.node.status().keys().filter_map(|u| u.tid()).collect();
@@ -86,17 +87,16 @@ fn status_of(l: &mut Locked, acting: Option<ActorId>, thing: Tid) -> Result<Opti
         return Ok(None);
     }
     let wait = l.node.wait(Scope::Thing(thing));
-    let own = own_unit(thing, &of.keys().copied().collect());
     let connected = of.values().any(|s| !s.sources.is_empty());
-    Ok(Some(standing(connected, wait, stands(&own, of.iter()) != State::Unconnected, of.values())))
+    Ok(Some(standing(connected, wait, of.values())))
 }
 
-/// `connected`: as it is told; `open`: a node is there to sync with.
-fn standing<'a>(connected: bool, wait: Wait, open: bool, units: impl Iterator<Item = &'a SyncStatus> + Clone) -> Status {
+/// How `units` stand together, by what a wait on them says.
+fn standing<'a>(connected: bool, wait: Wait, units: impl Iterator<Item = &'a SyncStatus> + Clone) -> Status {
     let state = match wait {
         Wait::Done => SyncState::Synced,
         Wait::Stranded(_) => SyncState::Stranded,
-        _ if open => SyncState::Syncing,
+        _ if connected => SyncState::Syncing,
         _ => SyncState::NotConnected,
     };
     let full = units.clone().flat_map(|s| s.sources.values()).any(|x| !x.waited());

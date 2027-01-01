@@ -658,8 +658,10 @@ impl crate::handle::Reads {
                 }
                 depth.get(&id).copied().unwrap_or_default()
             };
+            // (a snapshot this node wrote is no act of its user's)
             let found = base
                 .into_iter()
+                .filter(|c| c.header.kind != Kind::Snapshot)
                 .map(|c| {
                     let id = CommitId(c.id);
                     Found { id, mine: crate::read::made_by(&v, &c.id, c.header.author(), me), kind: kind_of(c.header.kind, undoes(&c.header).is_some()), in_effect: !out_of.contains(&id), depth: depth_of(id) }
