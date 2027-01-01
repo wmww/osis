@@ -905,7 +905,7 @@ fn a_store_failing_for_good_gives_no_wrong_answer() {
     w.at(t, untyped("t:big.0")).set(&Value::Bytes(vec![7u8; CHUNK_THRESHOLD + 1000])).unwrap();
     w.at(t, untyped("t:ref.0")).set(&Value::Strong(o)).unwrap();
     w.commit().unwrap();
-    (0..3).for_each(|i| drop(db.commit_set(t, untyped("t:y.0"), &Value::Int(i)).unwrap()));
+    (0..3).for_each(|i| db.commit_set(t, untyped("t:y.0"), &Value::Int(i)).unwrap());
     type Read = Box<dyn Fn(&osis::Reads) -> osis::Result<String>>;
     fn read<T: std::fmt::Debug>(f: impl Fn(&osis::Reads) -> osis::Result<T> + 'static) -> Read {
         Box::new(move |r| f(r).map(|x| format!("{x:?}")))
