@@ -94,7 +94,8 @@ impl Owed {
 
     /// Every act owed under S goes (S no longer read here).
     pub fn forget(&mut self, s: &Unit) {
-        let keys: Vec<Key> = self.state.keys().filter(|k| k.0 == *s).cloned().collect();
+        // (from the least key of S)
+        let keys: Vec<Key> = self.state.range((*s, None, Act::Log)..).map(|x| x.0).take_while(|k| k.0 == *s).cloned().collect();
         for k in keys {
             self.remove(&k);
         }

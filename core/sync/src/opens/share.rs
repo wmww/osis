@@ -328,7 +328,7 @@ impl Opens {
         self.stamps.peers.wrote(&s, true);
         if let Some(src) = self.source(rid) {
             self.stamps.record_members.wrote(&(src, s), true);
-            moved.push(Moved::Counts(self.on.get(&rid).copied(), src, s));
+            moved.push(Moved::Counts(self.on.get(&rid).copied(), s));
         }
     }
 
@@ -1002,10 +1002,6 @@ impl Opens {
         let Some(conn) = conn else {
             if was.is_some() {
                 moved.push(Moved::Gone(rid, s));
-            }
-            // the modules learn it as a connection takes the record
-            if let Some(r) = self.records.get_mut(&rid).filter(|_| now.is_some()) {
-                r.followed = false;
             }
             return;
         };

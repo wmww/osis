@@ -1,7 +1,7 @@
 //! Status (spec/sync-status.md) on a fake ground: streams' caught up, full and refusals, opens'
 //! records, read's verdicts, the store's own entries and the engine's
 //! own commits, self-revokes and wanted passes, each a stamped value, so `Status` follows them
-//! as in a node. Sources come and go as opens' `Moved` would bring them (`joined`, `left`).
+//! as in a node. Sources come and go as opens' would (`join`, `left`).
 
 use osis_base::memo::{Feed, Stamped, StampedSet};
 use osis_base::{BlobId, CommitId, Tid, Time};
@@ -10,9 +10,9 @@ use osis_engine::sync::{BodyId, Holding};
 use osis_proto::limits::PASS_WAIT_MS;
 use osis_sync::Result;
 use osis_sync::read::Verdict;
-use osis_sync::status::{Ground, Net, Src, State, Status};
+use osis_sync::status::{Ground, Net, State, Status};
 use osis_sync::store::Source;
-use osis_sync::types::{ConnId, RecordId, Scope, SourceClass, Waiting};
+use osis_sync::types::{ConnId, RecordId, Scope, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -50,20 +50,15 @@ fn tid(i: u8) -> Tid {
     Tid::from_bytes([i; 24])
 }
 
-fn reader(r: RecordId) -> Src {
-    Src { class: SourceClass::Reader, at: Source::Record(r) }
-}
-
-fn store(r: RecordId) -> Src {
-    Src { class: SourceClass::Store, at: Source::Record(r) }
-}
-
 #[derive(Default)]
 struct Fake {
     /// The monotonic clock, and the wall clock but where `wall` reads otherwise.
     now: u64,
     /// The wall clock where it is not `now` (frozen, set back).
     wall: Option<u64>,
+    /// The sources sharing each unit, and the connection each is on.
+    members: Stamped<Unit, BTreeSet<Source>>,
+    up: Stamped<Source, ConnId>,
     set: BTreeMap<Unit, Holding>,
     /// Every unit ever in `set`.
     ever: BTreeSet<Unit>,
@@ -108,6 +103,15 @@ struct Fake {
 }
 
 impl Net for Fake {
+    fn sources(&self, s: &Unit) -> BTreeMap<ConnId, Source> {
+        self.members.get(s).into_iter().flatten().filter_map(|at| Some((*self.up.get(at)?, *at))).collect()
+    }
+    fn shared(&self) -> Vec<Unit> {
+        self.members.keys().copied().collect()
+    }
+    fn waited(&self, s: &Unit) -> bool {
+        self.shared.contains(s)
+    }
     fn caught_since(&self, conn: ConnId, s: &Unit) -> Option<u64> {
         self.caught.get(&(conn, *s)).map(|t| t.0)
     }
@@ -125,6 +129,9 @@ impl Net for Fake {
 }
 
 impl Ground for Fake {
+    fn net(&self) -> &impl Net {
+        self
+    }
     fn mono(&self) -> osis_base::Mono {
         osis_base::Mono(self.now)
     }
@@ -192,9 +199,6 @@ impl Ground for Fake {
         self.elsewhere.insert((*s, *b));
         Ok(())
     }
-    fn waited(&mut self, s: &Unit) -> bool {
-        self.shared.contains(s)
-    }
     fn naming(&mut self, s: &Unit) -> bool {
         self.naming.contains(s)
     }
@@ -248,8 +252,6 @@ struct T {
     st: Status,
     g: Fake,
     pulls: Vec<ConnId>,
-    /// The record each connection holds.
-    on: BTreeMap<ConnId, Source>,
 }
 
 impl T {
@@ -257,7 +259,7 @@ impl T {
     fn new(ids: &[(Unit, Holding)]) -> T {
         let mut g = Fake::default();
         g.set.extend(ids.iter().copied());
-        let mut t = T { st: Status::default(), g, pulls: Vec::new(), on: BTreeMap::new() };
+        let mut t = T { st: Status::default(), g, pulls: Vec::new() };
         t.settle();
         t
     }
@@ -276,20 +278,24 @@ impl T {
         self.settle();
     }
 
-    /// `conn` holds `src`'s record (as `Moved::Taken`) and S is a member of it (as a member
-    /// opening).
-    fn join(&mut self, s: Unit, conn: ConnId, src: Src) {
-        self.st.taken(src.at, conn);
-        self.on.insert(conn, src.at);
-        self.st.opened(s, src.at, src.class);
+    /// `conn` holds the record at `at`, which shares S.
+    fn join(&mut self, s: Unit, conn: ConnId, at: Source) {
+        self.g.up.insert(at, conn);
+        self.g.members.update(s, |m| { let mut m = m.unwrap_or_default(); m.insert(at); Some(m) });
         self.settle();
     }
 
-    /// `conn` lets its record go (as `Moved::Released`): it keeps its members.
+    /// `conn` lets its record go: it keeps what it shares.
     fn release(&mut self, conn: ConnId) {
-        if let Some(src) = self.on.remove(&conn) {
-            self.st.released(src);
+        if let Some(at) = self.g.up.iter().find(|x| *x.1 == conn).map(|x| *x.0) {
+            self.g.up.remove(&at);
         }
+    }
+
+    /// S is shared no more with `at`, on `conn`.
+    fn left(&mut self, s: Unit, conn: ConnId, at: Source) {
+        self.g.members.update(s, |m| m.map(|mut m| { m.remove(&at); m }));
+        self.st.left(s, conn, at);
     }
 
     fn caught(&mut self, conn: ConnId, s: Unit, since: u64) {
@@ -343,8 +349,8 @@ fn unconnected_is_never_synced() {
 #[test]
 fn heard_out_when_every_source_caught_up() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
-    t.join(S, B, reader(RB));
+    t.join(S, A, Source::Record(RA));
+    t.join(S, B, Source::Record(RB));
     assert!(!t.heard_out(S));
     t.caught(A, S, 0);
     assert!(!t.heard_out(S), "one source not caught up");
@@ -361,8 +367,8 @@ fn heard_out_when_every_source_caught_up() {
 #[test]
 fn full_or_refusing_source_named_not_waited_on() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
-    t.join(S, B, store(RB));
+    t.join(S, A, Source::Record(RA));
+    t.join(S, B, Source::Record(RB));
     t.caught(A, S, 0);
     assert!(!t.heard_out(S));
     t.g.full.insert((B, S));
@@ -385,11 +391,11 @@ fn full_or_refusing_source_named_not_waited_on() {
 #[test]
 fn what_a_source_showed_counts_as_it_leaves() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.own(S, cid(1), blob(1));
     t.own(S, cid(2), blob(2));
     t.g.knows.insert((Source::Record(RA), S, blob(1)));
-    t.st.left(S, A, Source::Record(RA));
+    t.left(S, A, Source::Record(RA));
     t.settle();
     assert!(t.held(cid(1)) && !t.held(cid(2)));
     t.shows(RA, S, blob(2));
@@ -401,7 +407,7 @@ fn what_a_source_showed_counts_as_it_leaves() {
 #[test]
 fn an_own_commit_come_and_gone_between_settles_counts_nothing() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     t.own(S, cid(1), blob(1));
     t.g.own.insert((S, cid(2)));
@@ -414,7 +420,7 @@ fn an_own_commit_come_and_gone_between_settles_counts_nothing() {
 // reader or a store alike, and not by being caught up; it is recorded on the entry and outlives the connection.
 #[test]
 fn own_commit_held_elsewhere_once_shown() {
-    for (r, src) in [(RA, reader(RA)), (RB, store(RB))] {
+    for (r, src) in [(RA, Source::Record(RA)), (RB, Source::Record(RB))] {
         let mut t = T::new(&[(S, Holding::Read)]);
         t.join(S, A, src);
         t.caught(A, S, 0);
@@ -436,7 +442,7 @@ fn own_commit_held_elsewhere_once_shown() {
 #[test]
 fn a_commit_of_two_bodies_is_held_once_both_are() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     t.g.second.insert((S, cid(1)), Time(9_000));
     t.g.second_entries.insert((S, cid(1)), vec![blob(2)]);
@@ -455,7 +461,7 @@ fn a_commit_of_two_bodies_is_held_once_both_are() {
 #[test]
 fn a_body_no_other_node_may_hold_is_held() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, B, Src { class: SourceClass::Store, at: Source::Record(RB) });
+    t.join(S, B, Source::Record(RB));
     t.caught(B, S, 0);
     t.own(S, cid(1), blob(1));
     t.settle();
@@ -476,7 +482,7 @@ fn a_body_no_other_node_may_hold_is_held() {
 #[test]
 fn own_commits_taken_afresh_count_once() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     t.own(S, cid(1), blob(1));
     t.g.knows.insert((Source::Record(RA), S, blob(1)));
@@ -507,7 +513,7 @@ fn nothing_to_hold_is_held() {
 fn may_hold_commit_recorded_only_by_a_source_holding_it() {
     for v in [Verdict::May, Verdict::MustNot(osis_sync::read::Why::OutsideRequired)] {
         let mut t = T::new(&[(S, Holding::Read)]);
-        t.join(S, A, reader(RA));
+        t.join(S, A, Source::Record(RA));
         t.caught(A, S, 0);
         t.own(S, cid(1), blob(1));
         t.g.verdicts.insert((S, cid(1)), v.clone());
@@ -534,7 +540,7 @@ fn want(t: &mut T, s: Unit, since: u64) {
 #[test]
 fn complete_pass_needs_fresh_pulls_and_recorded_peers() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     t.g.records.insert(S, [RA, RB].into());
     t.at(100);
@@ -545,7 +551,7 @@ fn complete_pass_needs_fresh_pulls_and_recorded_peers() {
     t.caught(A, S, 100);
     assert_eq!(t.st.of(&S, &t.g).unwrap().pass_waits, Some([RB].into()), "RA read since");
     assert!(t.g.passes.is_empty(), "RB not read since");
-    t.join(S, B, reader(RB));
+    t.join(S, B, Source::Record(RB));
     t.caught(B, S, 120);
     assert_eq!(t.g.passes, vec![(S, 100)]);
     assert_eq!(t.st.of(&S, &t.g).unwrap().pass_waits, None);
@@ -558,7 +564,7 @@ fn complete_pass_needs_fresh_pulls_and_recorded_peers() {
 #[test]
 fn a_leave_waits_for_the_connected_sources_only() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     t.g.records.insert(S, [RA, RB].into());
     t.at(100);
@@ -581,7 +587,7 @@ fn a_leave_waits_for_the_connected_sources_only() {
 #[test]
 fn a_hearing_begun_at_a_leaves_place_does_not_count_for_it() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     t.at(150);
     t.g.leave.insert((), Arc::new(BTreeMap::from([(S, 100)])));
@@ -619,7 +625,7 @@ fn complete_pass_with_no_source_waits_for_a_peer_to_be_waited_for() {
     t.at(20);
     want(&mut t, S, 20);
     assert!(t.g.passes[1..].is_empty());
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 20);
     assert_eq!(t.g.passes, vec![(S, 7), (S, 20)], "a source caught up since");
     t.release(A);
@@ -731,7 +737,7 @@ fn a_wall_clock_set_back_at_each_restart_still_ends_a_pass() {
 #[test]
 fn pass_begun_before_the_moment_counts_for_nothing() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.at(10);
     want(&mut t, S, 10);
     t.at(20);
@@ -760,8 +766,8 @@ fn pass_begun_before_the_moment_counts_for_nothing() {
 fn a_leave_held_only_by_a_leaving_peer_is_not_held_elsewhere() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.g.leavers.insert(S, [A].into());
-    t.join(S, A, reader(RA));
-    t.join(S, B, reader(RB));
+    t.join(S, A, Source::Record(RA));
+    t.join(S, B, Source::Record(RB));
     t.caught(A, S, 0);
     t.caught(B, S, 0);
     t.own(S, cid(1), blob(1));
@@ -780,10 +786,10 @@ fn wait_all_follows_every_unit() {
     t.g.shared.insert(S);
     t.g.shared.insert(kid(3));
     assert_eq!(wait(&t), Waiting::Pending);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     assert_eq!(wait(&t), Waiting::Pending, "the unread one is unconnected");
-    t.join(kid(3), B, store(RB));
+    t.join(kid(3), B, Source::Record(RB));
     t.caught(B, kid(3), 0);
     assert_eq!(wait(&t), Waiting::Done);
 }
@@ -808,7 +814,7 @@ fn a_thing_is_synced_by_another_unit_only_where_that_holds_its_commits() {
             t.settle();
         }
         assert_eq!(state(&t, other), State::Unconnected);
-        t.join(other, B, store(RB));
+        t.join(other, B, Source::Record(RB));
         t.caught(B, other, 0);
         assert_eq!(state(&t, other), State::Syncing, "no source holds the commit");
         assert_eq!(t.wait(other), !owes);
@@ -831,7 +837,7 @@ fn a_wait_on_a_stranded_unit_fails() {
     t.g.strandings.insert(S, stranding());
     t.g.shared.insert(u);
     t.settle();
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     settle_pass(&mut t, 10);
     assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(None), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
     assert_eq!(t.st.wait(&t.g, Scope::Thing(tid(1)), |_| Ok(Some([S].into())), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
@@ -846,7 +852,7 @@ fn work_for_one_shown(n: u32) -> u64 {
     for (i, (s, _)) in ids.iter().enumerate() {
         let mut r = [0x50; 16];
         r[..8].copy_from_slice(&(i as u64).to_le_bytes());
-        t.join(*s, ConnId(100 + i as u64), reader(r));
+        t.join(*s, ConnId(100 + i as u64), Source::Record(r));
         t.own(*s, cid(1 + (i % 200) as u8), blob(i as u8));
     }
     let before = t.st.work();
@@ -871,7 +877,7 @@ fn work_follows_change() {
 /// own commits under S held elsewhere and one not.
 fn work_for_a_source_flip(n: u8) -> u64 {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     for i in 0..n {
         t.own(S, cid(1 + i), blob(1 + i));
         t.g.elsewhere.insert((S, blob(1 + i)));
@@ -880,7 +886,7 @@ fn work_for_a_source_flip(n: u8) -> u64 {
     t.settle();
     assert_eq!(t.st.of(&S, &t.g).unwrap().unheld, Some(1));
     let before = t.st.work().commits;
-    t.join(S, ConnId(7), reader(RB));
+    t.join(S, ConnId(7), Source::Record(RB));
     t.release(ConnId(7));
     t.settle();
     t.st.work().commits - before
@@ -939,7 +945,7 @@ fn self_revoke_waits_while_a_peer_shares() {
     t.settle();
     t.at(1_000_000);
     assert!(t.g.told_held.is_empty(), "waits for the away peer, however long");
-    t.join(S, B, reader(RB));
+    t.join(S, B, Source::Record(RB));
     t.shows(RB, S, blob(1));
     assert_eq!(t.g.told_held, vec![cid(1)]);
     // the record goes: nobody left to take it
@@ -959,8 +965,8 @@ fn self_revoke_waits_while_a_peer_shares() {
 fn self_revoke_waits_for_a_leaving_peer_to_be_told() {
     let mut t = revoke_under(&[S], cid(1));
     t.g.leavers.insert(S, [A].into());
-    t.join(S, A, reader(RA));
-    t.join(S, B, reader(RB));
+    t.join(S, A, Source::Record(RA));
+    t.join(S, B, Source::Record(RB));
     t.shows(RB, S, blob(1));
     assert!(t.held(cid(1)), "held at the staying reader");
     assert!(t.g.told_held.is_empty(), "the leaving peer was not told yet");
@@ -977,7 +983,7 @@ fn a_self_revoke_held_in_another_entry_is_held_elsewhere() {
     let mut t = revoke_under(&[S], cid(1));
     t.g.shared.insert(S);
     t.g.others.insert((S, cid(1)), vec![blob(2)]);
-    t.join(S, B, reader(RB));
+    t.join(S, B, Source::Record(RB));
     t.settle();
     assert!(t.g.told_held.is_empty(), "the other entry is not shown");
     t.g.knows.insert((Source::Record(RB), S, blob(2)));
@@ -994,7 +1000,7 @@ fn self_revoke_judged_per_unit() {
     let mut t = revoke_under(&[S, u], cid(1));
     t.g.shared.insert(S);
     t.g.shared.insert(u);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.shows(RA, S, blob(1));
     assert!(t.g.told_held.is_empty(), "held under S, u shared and not held");
     t.g.shared.remove(&u);
@@ -1033,7 +1039,7 @@ fn a_read_unit_is_stranded_once_settled() {
     t.at(1);
     t.g.strandings.insert(S, stranding());
     t.g.strandings.insert(u, stranding());
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     assert!(!t.st.of(&u, &t.g).unwrap().settling, "only the read S");
     let st = t.st.of(&S, &t.g).unwrap();
@@ -1061,7 +1067,7 @@ fn a_read_unit_is_stranded_once_settled() {
 fn a_pass_waits_for_a_peers_answer() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.at(1);
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     t.g.naming.insert(S);
     t.g.strandings.insert(S, stranding());
@@ -1085,7 +1091,7 @@ fn nobody_heard_strands_nobody_yet() {
         t.at(PASS_WAIT_MS);
         assert!(t.g.stranded_told.is_empty() && t.st.of(&S, &t.g).unwrap().settling, "nobody was asked");
         if heard {
-            t.join(S, A, reader(RA));
+            t.join(S, A, Source::Record(RA));
             assert!(t.g.stranded_told.is_empty(), "not heard yet");
             settle_pass(&mut t, PASS_WAIT_MS);
         } else {
@@ -1108,7 +1114,7 @@ fn a_stranding_resealed_in_its_pass_tells_nothing() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.at(1);
     t.g.strandings.insert(S, stranding());
-    t.join(S, A, reader(RA));
+    t.join(S, A, Source::Record(RA));
     t.caught(A, S, 0);
     assert!(t.st.of(&S, &t.g).unwrap().settling);
     t.g.strandings.remove(&S);
@@ -1119,48 +1125,17 @@ fn a_stranding_resealed_in_its_pass_tells_nothing() {
     assert!(t.g.stranded_told.is_empty());
 }
 
-/// What one reconnect of a record holding `n` units moves in status: members moved (the
-/// named counter).
-fn reconnect_of(n: u32) -> u64 {
-    let ids: Vec<(Unit, Holding)> = (0..n).map(|i| (sid(i), Holding::Read)).collect();
-    let mut t = T::new(&ids);
-    for (s, _) in &ids {
-        t.join(*s, B, store(RB));
-    }
-    t.release(B);
-    t.settle();
-    osis_base::costs::take();
-    t.st.taken(Source::Record(RB), ConnId(3));
-    t.on.insert(ConnId(3), Source::Record(RB));
-    t.settle();
-    let moved = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "status: members moved").map(|(.., v)| v).sum();
-    for (s, _) in &ids {
-        let st = t.st.of(s, &t.g).unwrap();
-        assert_eq!(st.sources.keys().copied().collect::<Vec<_>>(), vec![ConnId(3)], "the record's members are sources on the new connection");
-    }
-    moved
-}
-
-// spec/sync-status.md §1 (sources: the peers with S open on a connection up now), spec/sync.md §2
-// (work in proportion to change): a kept record's members are followed per record; a connection
-// taking it makes each a source on that connection by one fact (the record's connection), moving
-// no member, at n and 10n units.
-#[test]
-fn a_reconnect_moves_no_member() {
-    assert_eq!((reconnect_of(3), reconnect_of(30)), (0, 0));
-}
-
 // spec/sync-status.md §1 (caught up): on the connection S is open on, caught up stays per
 // connection: a record taken by a new connection is no source caught up until that connection's
 // stream says so, whatever the last one did.
 #[test]
 fn a_taken_record_is_caught_up_per_connection() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, B, reader(RB));
+    t.join(S, B, Source::Record(RB));
     t.caught(B, S, 0);
     assert!(t.heard_out(S));
     t.release(B);
-    t.st.taken(Source::Record(RB), ConnId(3));
+    t.g.up.insert(Source::Record(RB), ConnId(3));
     t.settle();
     assert!(!t.heard_out(S), "the new connection's stream has said nothing yet");
     t.caught(ConnId(3), S, 0);

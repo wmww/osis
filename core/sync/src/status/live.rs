@@ -14,18 +14,34 @@ use osis_engine::sync::BodyId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-impl Net for Streams {
+/// The product's `Net`.
+#[derive(Clone, Copy)]
+pub struct Connected<'a> {
+    pub opens: &'a Opens,
+    pub streams: &'a Streams,
+}
+
+impl Net for Connected<'_> {
+    fn sources(&self, s: &Unit) -> BTreeMap<ConnId, Source> {
+        self.opens.up(s)
+    }
+    fn shared(&self) -> Vec<Unit> {
+        self.opens.shared()
+    }
+    fn waited(&self, s: &Unit) -> bool {
+        self.opens.waited(s)
+    }
     fn caught_since(&self, conn: ConnId, s: &Unit) -> Option<u64> {
-        Streams::caught_since(self, conn, s)
+        self.streams.caught_since(conn, s)
     }
     fn pull_seq(&self) -> u64 {
-        Streams::pull_seq(self)
+        self.streams.pull_seq()
     }
     fn full(&self, conn: ConnId, s: &Unit) -> bool {
-        self.known().full(conn, s)
+        self.streams.known().full(conn, s)
     }
     fn refusing(&self, at: Source, s: &Unit) -> bool {
-        self.known().refusing(at, s)
+        self.streams.known().refusing(at, s)
     }
 }
 
@@ -34,28 +50,15 @@ const BEGUN: &[u8] = b"Z/p/";
 
 pub struct Live<'a, 'b> {
     pub cx: &'a mut Cx<'b>,
-    pub opens: &'a Opens,
-    pub streams: &'a Streams,
+    pub net: Connected<'a>,
     pub read: &'a Read,
     pub leave: &'a crate::leave::Leave,
 }
 
-impl Net for Live<'_, '_> {
-    fn caught_since(&self, conn: ConnId, s: &Unit) -> Option<u64> {
-        Net::caught_since(self.streams, conn, s)
-    }
-    fn pull_seq(&self) -> u64 {
-        Net::pull_seq(self.streams)
-    }
-    fn full(&self, conn: ConnId, s: &Unit) -> bool {
-        Net::full(self.streams, conn, s)
-    }
-    fn refusing(&self, at: Source, s: &Unit) -> bool {
-        Net::refusing(self.streams, at, s)
-    }
-}
-
 impl Ground for Live<'_, '_> {
+    fn net(&self) -> &impl Net {
+        &self.net
+    }
     fn mono(&self) -> osis_base::Mono {
         self.cx.mono
     }
@@ -93,10 +96,10 @@ impl Ground for Live<'_, '_> {
         self.cx.store.holding(s)
     }
     fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool {
-        self.streams.knows(at, Some(conn), s, b)
+        self.net.streams.knows(at, Some(conn), s, b)
     }
     fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>> {
-        Ok(self.opens.records_holding(s))
+        Ok(self.net.opens.records_holding(s))
     }
     fn own_commits(&mut self, s: &Unit) -> Result<Arc<BTreeSet<CommitId>>> {
         self.cx.engine.own_commits(s).local()
@@ -143,18 +146,15 @@ impl Ground for Live<'_, '_> {
     fn set_elsewhere(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         self.cx.store.set_elsewhere(s, b)
     }
-    fn waited(&mut self, s: &Unit) -> bool {
-        self.opens.waited(s)
-    }
     fn naming(&mut self, s: &Unit) -> bool {
-        self.opens.naming(s)
+        self.net.opens.naming(s)
     }
     fn beside(&mut self, s: &Unit) -> Result<Vec<Unit>> {
         let Some(t) = s.tid() else { return Ok(Vec::new()) };
         Ok(self.cx.engine.carrying(&t).local()?.into_iter().filter(|u| u != s).collect())
     }
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId> {
-        self.opens.leavers(s)
+        self.net.opens.leavers(s)
     }
     fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool {
         let least = if self.cx.engine.role_commit(c) { Role::Sync } else { Role::Read };
@@ -163,7 +163,7 @@ impl Ground for Live<'_, '_> {
     fn shown(&mut self, c: &CommitId) -> Option<bool> {
         let on = self.cx.engine.self_revoke_on(c)?;
         let ends = self.cx.engine.own_role_ended(&on);
-        if ends.is_empty() { None } else { self.opens.end_out(&on, &ends) }
+        if ends.is_empty() { None } else { self.net.opens.end_out(&on, &ends) }
     }
     fn revoke_done(&mut self, c: &CommitId) -> Result<()> {
         self.cx.engine.revoke_done(c).local()

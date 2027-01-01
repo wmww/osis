@@ -50,7 +50,7 @@ pub trait Ground {
     fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()>;
     /// The units whose store holds rows (`Store::held_ids`) or that are listed synced.
     fn stored(&mut self) -> Result<BTreeSet<Unit>>;
-    /// Whether S has a source now (`Status::sourced`).
+    /// Whether S has a source now (`Opens::up`).
     fn sourced(&mut self, s: &Unit) -> bool;
     /// A pass of S over the sources connected then, begun after pass place `since`, ended
     /// (`Status::heard_since`).
@@ -441,7 +441,7 @@ impl Ground for Live<'_, '_> {
         Ok(ids)
     }
     fn sourced(&mut self, s: &Unit) -> bool {
-        self.status.sourced(s)
+        !self.opens.up(s).is_empty()
     }
     fn passed(&mut self, s: &Unit, since: u64) -> bool {
         self.status.heard_since(s, since)

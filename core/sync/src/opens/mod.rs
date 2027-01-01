@@ -57,17 +57,16 @@ pub enum Moved {
     Joined(ConnId, Unit),
     /// S is shared no more on `conn` with the source there.
     Left(ConnId, Unit, Source),
-    /// S, shared with the source on that connection, on none now, comes to count there, or to count no more
+    /// S, shared on that connection, or by a record on none now, comes to count there, or to count no more
     /// (`Opens::counts`).
-    Counts(Option<ConnId>, Source, Unit),
+    Counts(Option<ConnId>, Unit),
     /// S of kept record R, which no connection holds, is shared no more, or as another class: what is kept of S
     /// for that source goes.
     Gone(RecordId, Unit),
-    /// Kept record R is `conn`'s: what it shares is, each standing where the record holds it. `true`: the
-    /// modules have not followed it since this start.
-    Taken(ConnId, RecordId, bool),
-    /// `conn` let record R go.
-    Released(ConnId, RecordId),
+    /// Kept record R is `conn`'s: what it shares is, each standing where the record holds it.
+    Taken(ConnId, RecordId),
+    /// `conn` let its record go.
+    Released(ConnId),
     /// Whoever goes by this name was found on `conn`, which this side dialed.
     Found(ConnId, Name),
     /// This side, the dialer, showed an actor on `conn`, whose peer goes by this name.
@@ -79,7 +78,7 @@ pub enum Moved {
 impl Moved {
     pub fn conn(&self) -> Option<ConnId> {
         match self {
-            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Taken(c, ..) | Moved::Released(c, _) | Moved::Found(c, _) | Moved::Showed(c, ..) | Moved::Useless(c) => Some(*c),
+            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Taken(c, ..) | Moved::Released(c) | Moved::Found(c, _) | Moved::Showed(c, ..) | Moved::Useless(c) => Some(*c),
             Moved::Counts(c, ..) => *c,
             Moved::Gone(..) => None,
         }
@@ -187,8 +186,6 @@ struct Record {
     /// Per thing the peer refused, a digest of the grants it was last shown.
     shown: BTreeMap<Tid, [u8; 32]>,
     pos: RecPos,
-    /// The modules follow what it shares.
-    followed: bool,
 }
 
 /// Where a connection stands.
@@ -563,6 +560,11 @@ impl Opens {
             false => self.on.get(id).map(|c| Source::Conn(*c)),
         };
         self.stamps.held.get(s).into_iter().flatten().filter_map(of).collect()
+    }
+
+    /// The sources of S connected now, where S counts, by connection.
+    pub fn up(&self, s: &Unit) -> BTreeMap<ConnId, Source> {
+        self.sources_of(s).into_iter().filter(|at| self.counts(*at, s)).filter_map(|at| Some((self.conn_of(at)?, at))).collect()
     }
 
     /// Every unit a record in memory shares.
@@ -1017,7 +1019,7 @@ impl Opens {
     fn new_record(&mut self, ctx: &mut Ctx, r: [u8; 32], of: Option<Of>) -> RecordId {
         let made = of.map(|of| ctx.store.with_tx(|t| t.record_create(r, &digest(&of)))).transpose();
         let id = self.ok(made).flatten().unwrap_or_else(|| random(ctx.holds.rng()));
-        self.records.insert(id, Record { r, of, followed: true, ..Record::default() });
+        self.records.insert(id, Record { r, of, ..Record::default() });
         if of.is_some() {
             self.dirty(id).core = true;
         }
@@ -1091,15 +1093,15 @@ impl Opens {
         }
     }
 
-    /// Record `id` in memory: whether it was read from its rows for this. None: no such record.
-    fn load(&mut self, ctx: &mut Ctx, id: RecordId) -> Option<bool> {
+    /// Brings record `id` into memory. Whether there is one.
+    fn load(&mut self, ctx: &mut Ctx, id: RecordId) -> bool {
         if self.records.contains_key(&id) {
-            return Some(false);
+            return true;
         }
         let read = ctx.store.with_read(|t| records::load(t, &id));
-        let r = self.ok(read)??;
+        let Some(r) = self.ok(read).flatten() else { return false };
         self.insert_record(ctx, id, r);
-        Some(true)
+        true
     }
 
     fn insert_record(&mut self, ctx: &mut Ctx, id: RecordId, r: Record) {
@@ -1152,7 +1154,9 @@ impl Opens {
 
     /// The connection takes record `id`: what it shared is this connection's, but for what the sides no longer give.
     fn take(&mut self, ctx: &mut Ctx, conn: ConnId, id: RecordId, moved: &mut Vec<Moved>) {
-        let Some(read) = self.load(ctx, id) else { return };
+        if !self.load(ctx, id) {
+            return;
+        }
         if let Some(stays) = self.one_per_pair(ctx, conn, id, moved) {
             if stays != id && self.records.get(&id).is_some_and(|r| r.kept()) {
                 self.drop_record(ctx, id);
@@ -1176,7 +1180,6 @@ impl Opens {
         self.on.insert(id, conn);
         self.weigh_all(id, moved);
         let Some(r) = self.records.get_mut(&id) else { return };
-        let fresh = read || !std::mem::replace(&mut r.followed, true);
         let kept = r.of;
         let newly_met = dialer && !r.met;
         r.met |= dialer;
@@ -1189,7 +1192,7 @@ impl Opens {
             self.stamps.connected.wrote(&src, true);
         }
         if kept.is_some() {
-            moved.push(Moved::Taken(conn, id, fresh));
+            moved.push(Moved::Taken(conn, id));
         }
         for s in &units {
             self.stamps.members.wrote(&(conn, *s), true);
@@ -1236,9 +1239,9 @@ impl Opens {
         }
         self.on.remove(&rid);
         self.stamps.connected.wrote(&src, false);
+        moved.push(Moved::Released(conn));
         match src {
             Source::Record(rid) => {
-                moved.push(Moved::Released(conn, rid));
                 // what counts for nothing is kept in no record: stated anew on the next connection
                 let asides: Vec<Unit> = self.records.get(&rid).into_iter().flat_map(|r| &r.members).filter(|x| !x.1.counts).map(|x| *x.0).collect();
                 for s in asides {
@@ -1246,10 +1249,7 @@ impl Opens {
                     self.set_member(rid, s, None, moved);
                 }
             }
-            Source::Conn(_) => {
-                moved.push(Moved::Released(conn, rid));
-                self.forget_record(rid);
-            }
+            Source::Conn(_) => self.forget_record(rid),
         }
     }
 
@@ -1276,7 +1276,7 @@ impl Opens {
 
     /// Kept record `id`, which no connection holds, goes: its peer is a first contact.
     fn drop_record(&mut self, ctx: &mut Ctx, id: RecordId) {
-        if self.load(ctx, id).is_some() {
+        if self.load(ctx, id) {
             self.forget_record(id);
             self.dirty.remove(&id);
             self.dropped.insert(id);
@@ -1331,8 +1331,8 @@ impl Opens {
 
     /// The end of the node's step: what changed of each record is written, and records past the budget go, the
     /// least recently used first, none in use. A kept record no connection holds stays in memory only while it
-    /// shares something. Returns the records that went.
-    pub fn flush(&mut self, store: &mut Store) -> Result<Vec<RecordId>> {
+    /// shares something.
+    pub fn flush(&mut self, store: &mut Store) -> Result<()> {
         if let Some(e) = self.fault.take() {
             return Err(e);
         }
@@ -1358,7 +1358,7 @@ impl Opens {
         for id in evicted.iter().chain(&idle) {
             self.forget_record(*id);
         }
-        Ok(evicted)
+        Ok(())
     }
 
     /// The records that left memory since this was last read.

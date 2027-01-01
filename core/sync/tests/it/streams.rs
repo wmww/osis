@@ -447,7 +447,7 @@ impl Pair {
     fn take_again(&mut self) {
         for side in [&mut self.a, &mut self.b] {
             let rec = side.open.record.unwrap();
-            side.with(self.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+            side.with(self.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
         }
     }
 
@@ -1492,7 +1492,7 @@ fn a_raise_to_read_fetches_anew_after_a_restart() {
         p.a.streams.closed(C);
         p.a.join(p.now, k);
         let rec = p.b.open.record.unwrap();
-        p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, true)));
+        p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
         let pulls = p.sent_by_b(41).len();
         p.run();
         p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)]))
@@ -2871,10 +2871,10 @@ fn a_rejoin_from_where_it_stood_writes_no_place() {
     p.run();
     let rec = p.b.open.record.unwrap();
     let before = p.b.store.committed();
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Released(C, rec)));
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Released(C)));
     p.a.streams.closed(C);
     p.a.join(p.now, s);
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
     p.run();
     assert_eq!(p.b.store.committed(), before + 1, "commits for a release and a take from where S stood");
 }
@@ -2896,7 +2896,7 @@ fn a_pull_anew_while_away_reaches_the_place_held() {
     p.b.with(p.now, |st, ctx| st.tick(ctx)).unwrap();
     let pulls = p.sent_by_b(41).len();
     p.a.join(p.now, k);
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
     p.run();
     assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)])), "joined from the start");
     assert!(p.b.store.entry(&k, &x).unwrap().is_some());
@@ -2916,7 +2916,7 @@ fn a_taken_record_is_caught_up_only_once_answered() {
     p.a.streams.closed(C);
     p.b.streams.closed(C);
     p.a.join(p.now, s);
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
     p.b.with(p.now, |st, ctx| st.tick(ctx)).unwrap();
     assert!(!p.b.streams.caught_up(C, &s), "nothing answered on this connection yet");
     p.run();
@@ -2938,7 +2938,7 @@ fn a_push_after_the_release_moves_no_cursor() {
     let rec = p.b.open.record.unwrap();
     // b's connection loses its pair: released, a's push still on the way
     p.b.open.members.remove(&C);
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Released(C, rec)));
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Released(C)));
     for (_, f) in std::mem::take(&mut p.held) {
         let m = f.msg();
         p.b.with(p.now, |st, ctx| st.message(ctx, C, Incoming::Push(m)));
@@ -2949,7 +2949,7 @@ fn a_push_after_the_release_moves_no_cursor() {
     // the record taken again
     p.a.join(p.now, s);
     p.b.open.members.entry(C).or_default().insert(s, member());
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
     p.run();
     assert!(knows(&p.b, p.b.src(), s, x), "pulled from where the record stood");
 }
@@ -2977,7 +2977,7 @@ fn a_member_gone_or_shredded_while_away_joins_anew() {
         }
         let pulls = p.sent_by_b(41).len();
         p.a.join(p.now, s);
-        p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+        p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
         p.run();
         assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "joined from the start (shred {shred})");
         assert!(knows(&p.b, p.b.src(), s, x), "shred {shred}");
@@ -3002,7 +3002,7 @@ fn a_source_holding_s_again_is_pulled_from_the_start() {
     let y = p.a.log(s, 101);
     let pulls = p.sent_by_b(41).len();
     p.a.join(p.now, s);
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
     p.run();
     assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "S pulled from the start at the source");
     assert!(knows(&p.b, p.b.src(), s, y));
@@ -3025,7 +3025,7 @@ fn a_began_event_drops_what_the_old_log_showed() {
     p.a.hold(s, Holding::Read);
     let y = p.a.log(s, 101);
     p.a.join(p.now, s);
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
     let mut replies = 0;
     p.run_with(|ab, m| {
         if ab && matches!(m, Msg::PullReply(_)) {

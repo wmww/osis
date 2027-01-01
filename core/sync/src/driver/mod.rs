@@ -372,12 +372,16 @@ impl Node {
     /// How every unit held or shared stands, as of the last step (spec/sync-status.md §3).
     /// O(units × their sources): `status_of` reads one.
     pub fn status(&self) -> BTreeMap<Unit, SyncStatus> {
-        self.status.all(&self.streams)
+        self.status.all(&self.net())
+    }
+
+    fn net(&self) -> crate::status::Connected<'_> {
+        crate::status::Connected { opens: &self.opens, streams: &self.streams }
     }
 
     /// How S stands, as of the last step: O(its sources).
     pub fn status_of(&self, s: &Unit) -> Option<SyncStatus> {
-        self.status.of(s, &self.streams)
+        self.status.of(s, &self.net())
     }
 
     /// The actor found by `name`, where this node met it since its start and a thing it holds names that actor: the proof of
@@ -512,7 +516,8 @@ impl Node {
             let units = e.carrying(t).local()?;
             Ok((!units.is_empty()).then(|| units.into_iter().filter(|u| others(&mut e, u)).collect()))
         };
-        self.status.wait(&self.streams, scope, carrying, |s| others(&mut engine.borrow_mut(), s))
+        let net = crate::status::Connected { opens: &self.opens, streams: &self.streams };
+        self.status.wait(&net, scope, carrying, |s| others(&mut engine.borrow_mut(), s))
     }
 
     /// Tests only: the settle rounds the last step took (the harness caps them: a settle loop
@@ -753,7 +758,9 @@ impl Node {
             {
                 self.leave.named(cx.store, s)?;
             }
-            osis_base::costs::scoped("status", || self.status.moved(&self.opens, &m));
+            if let Moved::Left(conn, s, at) = m {
+                self.status.left(s, conn, at);
+            }
             if let Some(c) = m.conn() {
                 self.driver.dials.sharing(c, self.opens.shares_any(c));
                 match &m {
@@ -897,9 +904,7 @@ impl Node {
     /// The end of a step: opens writes what changed of its records and evicts past
     /// `RECORD_BUDGET` (each record with every row of it and what was charged to it).
     fn flush(&mut self) -> Result<()> {
-        for id in self.opens.flush(&mut self.store)? {
-            self.status.record_gone(id);
-        }
+        self.opens.flush(&mut self.store)?;
         for id in self.opens.unloaded() {
             self.driver.opens.unloaded(id);
             self.streams.record_left(id);

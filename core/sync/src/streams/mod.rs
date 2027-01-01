@@ -521,11 +521,11 @@ impl Streams {
     pub fn member_moved(&mut self, ctx: &mut Ctx, m: Moved) {
         let conn = m.conn();
         match m {
-            Moved::Taken(conn, rid, _) => {
+            Moved::Taken(conn, rid) => {
                 self.taken(ctx, conn, rid);
                 self.run(ctx, conn);
             }
-            Moved::Released(conn, _) => self.closed(conn),
+            Moved::Released(conn) => self.closed(conn),
             Moved::Joined(conn, s) => {
                 self.first.joined(conn, s);
                 self.served_joined(conn, s);
@@ -548,7 +548,7 @@ impl Streams {
             // what the record's source showed of S goes with the member (spec/sync-opens.md §5)
             Moved::Gone(rid, s) => self.forget_member(ctx, Source::Record(rid), s),
             // an entry shown there alone may be fetched there, or from another now
-            Moved::Counts(_, _, s) => self.wants.joined(&s),
+            Moved::Counts(_, s) => self.wants.joined(&s),
             Moved::Found(..) | Moved::Showed(..) | Moved::Useless(..) => {}
         }
         if let Some(conn) = conn {

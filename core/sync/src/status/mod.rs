@@ -6,15 +6,10 @@
 //! it (a source is caught
 //! up once this side applied its stream to the end and it applied everything served to it).
 //!
-//! What a source is caught up on, full or refusing is streams' (stamped per connection and per
-//! (source, S)), so a unit's status is read when asked, from its sources: O(sources of S),
-//! nothing per unit while idle and nothing on a push that changes no answer someone asked
-//! for. Status itself keeps what needs acting on, each an `Effects` key over stamped values:
-//! - the members of S per source (a record, or the connection of one kept nowhere), from opens'
-//!   member-level `Moved` (an open, a close, `Gone`, a record read from its rows at its take,
-//!   `record_gone`), and the connection per source (`Moved::Taken`, `Released`): S's sources are
-//!   its members whose record a connection holds, read where asked, so a reconnect moves only
-//!   what reads that record's connection;
+//! S's sources are opens' (`Opens::up`), and what each is caught up on, full or refusing streams', all stamped: so a
+//! unit's status is read when asked, from its sources: O(sources of S), nothing per unit while idle and nothing on a push
+//! that changes no answer someone asked for. Status itself keeps what needs acting on, each an `Effects` key over stamped
+//! values:
 //! - per own commit under a read S: held elsewhere (§2), recorded on the entry durably
 //!   (`Store::set_elsewhere`);
 //! - per self-revoke the engine waits on: whether it is out (spec/keys.md §12 By its own self-revoke,
@@ -38,13 +33,13 @@
 
 mod live;
 
-pub use live::Live;
+pub use live::{Connected, Live};
 
-use crate::opens::{Moved, Opens};
+use crate::opens::Opens;
 use crate::read::{Read, Verdict};
 use crate::store::Source;
 use crate::streams::Streams;
-use crate::types::{ConnId, Cx, Holding, RecordId, Result, Scope, SourceClass, Unit, Waiting};
+use crate::types::{ConnId, Cx, Holding, RecordId, Result, Scope, Unit, Waiting};
 use osis_base::memo::{Clock, Effects, Feed, Stamped, StampedSet};
 use osis_base::{ActorId, BlobId, CommitId, Mono, Time};
 use osis_engine::sync::BodyId;
@@ -52,27 +47,10 @@ use osis_proto::limits::PASS_WAIT_MS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// A source of S: a peer with S open on a connection up now (spec/sync-status.md §1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Src {
-    pub class: SourceClass,
-    /// Its record, else the connection.
-    pub at: Source,
-}
-
-impl Src {
-    pub fn record(&self) -> Option<RecordId> {
-        match self.at {
-            Source::Record(r) => Some(r),
-            Source::Conn(_) => None,
-        }
-    }
-}
-
 /// One source's state for S (spec/sync-status.md §3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceStatus {
-    pub src: Src,
+    pub at: Source,
     pub caught_up: bool,
     pub full: bool,
     pub refusing: bool,
@@ -170,13 +148,14 @@ fn heard_out(sources: impl Iterator<Item = (bool, bool)>) -> bool {
     any
 }
 
-/// `heard_out` over S's sources `srcs` as `net` reads them now.
-fn heard_out_at(net: &(impl Net + ?Sized), s: &Unit, srcs: &BTreeMap<ConnId, Src>) -> bool {
-    heard_out(srcs.iter().map(|(c, src)| (!net.full(*c, s) && !net.refusing(src.at, s), net.caught_since(*c, s).is_some())))
-}
-
-/// What status reads of streams when asked (all stamped reads, memo-safe).
+/// What status reads of opens and streams when asked (all stamped reads, memo-safe).
 pub trait Net {
+    /// S's sources now (`Opens::up`).
+    fn sources(&self, s: &Unit) -> BTreeMap<ConnId, Source>;
+    /// Every unit shared with somebody, connected or not.
+    fn shared(&self) -> Vec<Unit>;
+    /// Some peer is to be waited for on S (`Opens::waited`): none the grants give nothing.
+    fn waited(&self, s: &Unit) -> bool;
     /// The place of the Pull whose answer S's stream on `conn` is caught up by (none: not caught
     /// up, both ways: spec/sync-status.md §1), among `pull_seq`'s.
     fn caught_since(&self, conn: ConnId, s: &Unit) -> Option<u64>;
@@ -190,7 +169,8 @@ pub trait Net {
 
 /// What status reads and does at a settle besides `Net` (the product's is `Live`; a test's a
 /// fake). Reads are stamped.
-pub trait Ground: Net {
+pub trait Ground {
+    fn net(&self) -> &impl Net;
     /// The monotonic clock (a pass's `PASS_WAIT_MS` runs on it).
     fn mono(&self) -> Mono;
     /// The latest wall reading: dates a pass's start row, which says only how much a pass begun
@@ -236,8 +216,6 @@ pub trait Ground: Net {
     /// unit's, any; a role commit, where another may hold S's thing at all; any other's only
     /// where one may read it (`Engine::others_may`).
     fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool;
-    /// Some peer is to be waited for on S (`Opens::waited`): none the grants give nothing. Stamped.
-    fn waited(&mut self, s: &Unit) -> bool;
     /// A connected peer was named S and did not answer yet (`Opens::naming`). Stamped.
     fn naming(&mut self, s: &Unit) -> bool;
     /// The other units carrying S's thing here (the engine's `carrying`). Stamped.
@@ -353,15 +331,6 @@ pub struct Status {
     clock: Clock,
     set: Option<Feed<Unit>>,
     holding: Stamped<Unit, Holding>,
-    /// Per S, its members by source and the class each opened with: kept across the record's
-    /// connections, moved only by a member opening or closing (stamped per S).
-    members: Stamped<Unit, Arc<BTreeMap<Source, SourceClass>>>,
-    /// The units each source holds as members: what a record going, or read from its rows,
-    /// moves.
-    of_source: BTreeMap<Source, BTreeSet<Unit>>,
-    /// Per source, the connection holding it now (stamped per source: a take or release moves
-    /// only what read it).
-    up: Stamped<Source, ConnId>,
     /// The (S, own commit) pairs gained and lost since the last settle (`Ground::own_feed`).
     own_feed: Option<osis_engine::sync::OwnFeed>,
     /// Read units whose own commits are to be taken whole (followed afresh).
@@ -412,7 +381,7 @@ pub struct Status {
     /// Sources that left since the last settle: what their streams showed still counts for held
     /// elsewhere at that settle (a source closing S in the step that showed an entry, as a peer applying this
     /// node's self-revoke does).
-    leaving: BTreeMap<Unit, BTreeMap<ConnId, Src>>,
+    leaving: BTreeMap<Unit, BTreeMap<ConnId, Source>>,
     work: Work,
 }
 
@@ -422,9 +391,6 @@ impl Default for Status {
             clock: Clock::default(),
             set: None,
             holding: Stamped::default(),
-            members: Stamped::default(),
-            of_source: BTreeMap::new(),
-            up: Stamped::default(),
             own_feed: None,
             own_new: BTreeSet::new(),
             held_fx: Effects::new("status: held elsewhere"),
@@ -463,134 +429,22 @@ impl std::fmt::Debug for Status {
     }
 }
 
-/// S's sources now: its members a connection holds, by that connection. Stamped reads of S's
-/// members and of each member's connection, so a take or release moves only what read it.
-fn sources_of(members: &Stamped<Unit, Arc<BTreeMap<Source, SourceClass>>>, up: &Stamped<Source, ConnId>, s: &Unit) -> BTreeMap<ConnId, Src> {
-    let Some(m) = members.get(s) else { return BTreeMap::new() };
-    m.iter().filter_map(|(src, class)| up.get(src).map(|c| (*c, Src { class: *class, at: *src }))).collect()
-}
-
 impl Status {
     // ---- the product's entry points ----
-
-    /// A member or a record moved (the driver hands each `Moved` here as to streams): a member
-    /// opening or closing moves its S; a take or release moves only the record's connection.
-    pub fn moved(&mut self, opens: &Opens, m: &Moved) {
-        match *m {
-            Moved::Joined(conn, s) => {
-                let Some(member) = opens.member(conn, &s) else { return };
-                let src = opens.record(conn).map_or(Source::Conn(conn), Source::Record);
-                // one that counts for nothing is no source here: nothing is waited for there
-                if !opens.counts(src, &s) {
-                    return;
-                }
-                // a record kept nowhere is its connection: up while it has a member
-                if matches!(src, Source::Conn(_)) && !self.up.contains_key(&src) {
-                    self.taken(src, conn);
-                }
-                self.opened(s, src, member.class);
-            }
-            Moved::Left(conn, s, src) => self.left(s, conn, src),
-            Moved::Gone(rid, s) => self.gone(rid, s),
-            Moved::Counts(conn, src, s) => match opens.member_at(src, &s).filter(|_| opens.counts(src, &s)) {
-                Some(m) => {
-                    if let (Source::Conn(_), Some(c)) = (src, conn) {
-                        self.taken(src, c);
-                    }
-                    self.opened(s, src, m.class);
-                }
-                None => drop(self.drop_member(s, src)),
-            },
-            Moved::Taken(conn, rid, read) => {
-                let src = Source::Record(rid);
-                self.taken(src, conn);
-                // read from its rows: its members are learned now
-                if read {
-                    for (s, m) in opens.members(conn).iter().filter(|(s, _)| opens.counts(src, s)) {
-                        self.opened(*s, src, m.class);
-                    }
-                }
-            }
-            Moved::Released(_, rid) => self.released(Source::Record(rid)),
-            Moved::Found(..) | Moved::Showed(..) | Moved::Useless(..) => {}
-        }
-    }
 
     /// The product's settle: over the engine, the store, opens, streams and read.
     /// `pulls`: the connections streams is to Pull again on for a pass (`Streams::again`).
     #[allow(clippy::too_many_arguments)]
     pub fn settle(&mut self, cx: &mut Cx, opens: &Opens, streams: &Streams, read: &Read, leave: &crate::leave::Leave, pulls: &mut Vec<ConnId>) -> Result<bool> {
-        self.settle_on(&mut Live { cx, opens, streams, read, leave }, pulls)
+        self.settle_on(&mut Live { cx, net: Connected { opens, streams }, read, leave }, pulls)
     }
 
     // ---- the core ----
 
-    /// Member S of the record at `src` opened (or opened again with `class`).
-    pub fn opened(&mut self, s: Unit, src: Source, class: SourceClass) {
-        osis_base::costs::count("status: members moved", 1);
-        let mut now = self.members.get(&s).map(|x| (**x).clone()).unwrap_or_default();
-        if now.insert(src, class) != Some(class) {
-            self.members.insert(s, Arc::new(now));
-        }
-        self.of_source.entry(src).or_default().insert(s);
-    }
-
-    /// A connection holds the record at `src` now: its members are sources there.
-    pub fn taken(&mut self, src: Source, up: ConnId) {
-        self.up.insert(src, up);
-    }
-
-    /// No connection holds the record at `src`: it keeps its members, none a source.
-    pub fn released(&mut self, src: Source) {
-        self.up.remove(&src);
-    }
-
-    /// Member S of the record at `src` is a member no more.
-    fn drop_member(&mut self, s: Unit, src: Source) -> Option<SourceClass> {
-        if let Some(ids) = self.of_source.get_mut(&src) {
-            ids.remove(&s);
-            if ids.is_empty() {
-                self.of_source.remove(&src);
-                // a record kept nowhere is its connection: down with its last member
-                if matches!(src, Source::Conn(_)) {
-                    self.released(src);
-                }
-            }
-        }
-        let was = self.members.get(&s)?.clone();
-        let mut now = (*was).clone();
-        let class = now.remove(&src)?;
-        osis_base::costs::count("status: members moved", 1);
-        if now.is_empty() {
-            self.members.remove(&s);
-        } else {
-            self.members.insert(s, Arc::new(now));
-        }
-        Some(class)
-    }
-
-    /// Member S of record `id`, which no connection holds, closed (`Moved::Gone`).
-    pub fn gone(&mut self, id: crate::types::RecordId, s: Unit) {
-        self.drop_member(s, Source::Record(id));
-    }
-
-    /// Record `id` went (evicted past `RECORD_BUDGET`, or another of its pair taken): its members go.
-    pub fn record_gone(&mut self, id: crate::types::RecordId) {
-        let src = Source::Record(id);
-        for s in self.of_source.get(&src).cloned().unwrap_or_default() {
-            self.drop_member(s, src);
-        }
-        self.released(src);
-    }
-
-    /// Member S of the source at `at` closed on `conn`: what it showed counts for held elsewhere at the next
+    /// S is shared no more on `conn` with the source at `at`: what that showed counts for held elsewhere at the next
     /// settle still (what it showed and its close come in one step).
     pub fn left(&mut self, s: Unit, conn: ConnId, at: Source) {
-        let up = self.up.get(&at).copied().filter(|u| *u == conn);
-        let Some(class) = self.drop_member(s, at) else { return };
-        if up.is_some() {
-            self.leaving.entry(s).or_default().insert(conn, Src { class, at });
-        }
+        self.leaving.entry(s).or_default().insert(conn, at);
     }
 
     /// One settle over `g`: whether anything another module reads changed. `pulls`: the
@@ -809,13 +663,9 @@ impl Status {
         }
         for (s, c) in self.held_fx.due() {
             self.work.commits += 1;
-            let (members, up, leaving, at_source) = (&self.members, &self.up, &self.leaving, &self.at_source);
+            let (left, at_source) = (self.leaving.get(&s), &self.at_source);
             let r = self.held_fx.try_settle(&(s, c), || {
-                let srcs = || {
-                    let now = sources_of(members, up, &s);
-                    now.into_iter().chain(leaving.get(&s).into_iter().flatten().map(|(k, v)| (*k, *v))).collect()
-                };
-                match held_at(g, &s, &c, srcs)? {
+                match held_at(g, &s, &c, left)? {
                     Held::No if g.beside(&s)?.into_iter().any(|u| at_source.contains(&(u, c))) => Ok::<_, crate::types::Error>(Held::Beside),
                     x => Ok(x),
                 }
@@ -910,11 +760,11 @@ impl Status {
                 self.pass_fx.unwant(&s);
                 continue;
             };
-            let (members, up, passes, clock, work, strandings) = (&self.members, &self.up, &self.passes, &self.clock, &mut self.work, &self.strandings);
+            let (passes, clock, work, strandings) = (&self.passes, &self.clock, &mut self.work, &self.strandings);
             // with no current key opened, a pass that heard nobody says nothing: whoever has the key may be dialed yet
-            let keyless = || s.tid().is_some_and(|t| strandings.contains_key(&Unit::Thing(t)) && [Unit::Thing(t), Unit::Kept(t)].iter().all(|u| sources_of(members, up, u).is_empty()));
+            let keyless = |net: &dyn Net| s.tid().is_some_and(|t| strandings.contains_key(&Unit::Thing(t)) && [Unit::Thing(t), Unit::Kept(t)].iter().all(|u| net.sources(u).is_empty()));
             let Some((_, now)) = self.pass_fx.try_settle(&s, || match passes.get(&s) {
-                Some(p) => pass_now(&mut *g, clock, work, &s, p, &sources_of(members, up, &s), keyless),
+                Some(p) => pass_now(&mut *g, clock, work, &s, p, keyless),
                 None => Ok(PassNow::default()),
             })?
             else {
@@ -956,8 +806,8 @@ impl Status {
                     continue;
                 }
                 let noted = g.begin_pass();
-                self.hearings.insert(*s, Hearing { noted, pulled: g.pull_seq() });
-                pulls.extend(sources_of(&self.members, &self.up, s).into_keys());
+                self.hearings.insert(*s, Hearing { noted, pulled: g.net().pull_seq() });
+                pulls.extend(g.net().sources(s).into_keys());
                 self.hearing_fx.want(*s);
             }
         }
@@ -966,8 +816,8 @@ impl Status {
                 self.hearing_fx.unwant(&s);
                 continue;
             };
-            let (members, up, work) = (&self.members, &self.up, &mut self.work);
-            let Some((_, true)) = self.hearing_fx.settle(&s, || fresh_all(&*g, work, &s, h.pulled, &sources_of(members, up, &s))) else { continue };
+            let (net, work) = (g.net(), &mut self.work);
+            let Some((_, true)) = self.hearing_fx.settle(&s, || fresh_all(net, work, &s, h.pulled, &net.sources(&s))) else { continue };
             self.hearings.remove(&s);
             self.hearing_fx.unwant(&s);
             if self.heard.get(&s).is_none_or(|x| *x < h.noted) {
@@ -1005,18 +855,13 @@ impl Status {
     fn begin_at(&mut self, g: &mut impl Ground, s: Unit, deadline: Mono, pulls: &mut Vec<ConnId>) -> Result<()> {
         let noted = g.begin_pass();
         let waits = g.records_holding(&s)?;
-        pulls.extend(sources_of(&self.members, &self.up, &s).into_keys());
-        self.passes.insert(s, Pass { deadline, noted, waits, pulled: g.pull_seq() });
+        pulls.extend(g.net().sources(&s).into_keys());
+        self.passes.insert(s, Pass { deadline, noted, waits, pulled: g.net().pull_seq() });
         self.pass_fx.want(s);
         Ok(())
     }
 
     // ---- reads (stamped: memo-safe; none makes an output) ----
-
-    /// Whether S has a source now (§1).
-    pub fn sourced(&self, s: &Unit) -> bool {
-        !sources_of(&self.members, &self.up, s).is_empty()
-    }
 
     /// Whether a complete pass of S begun after pass place `seq` (`Engine::pass_place`) ended,
     /// while S is held.
@@ -1034,15 +879,13 @@ impl Status {
     /// How S stands now: O(sources of S). None for a unit neither held nor shared.
     pub fn of(&self, s: &Unit, net: &impl Net) -> Option<SyncStatus> {
         let holding = self.holding.get(s).copied();
-        let srcs = sources_of(&self.members, &self.up, s);
+        let srcs = net.sources(s);
         if holding.is_none() && srcs.is_empty() {
             return None;
         }
         let sources = srcs
             .iter()
-            .map(|(c, src)| {
-                (*c, SourceStatus { src: *src, caught_up: net.caught_since(*c, s).is_some(), full: net.full(*c, s), refusing: net.refusing(src.at, s) })
-            })
+            .map(|(c, at)| (*c, SourceStatus { at: *at, caught_up: net.caught_since(*c, s).is_some(), full: net.full(*c, s), refusing: net.refusing(*at, s) }))
             .collect();
         let unheld = match holding {
             Some(Holding::Read | Holding::Kept) => self.unheld.get(s).copied(),
@@ -1056,7 +899,7 @@ impl Status {
 
     /// Every unit held or shared, as `of` says each: O(units × their sources).
     pub fn all(&self, net: &impl Net) -> BTreeMap<Unit, SyncStatus> {
-        let ids: BTreeSet<Unit> = self.holding.keys().chain(self.members.keys()).copied().collect();
+        let ids: BTreeSet<Unit> = self.holding.keys().copied().chain(net.shared()).collect();
         ids.into_iter().filter_map(|s| Some((s, self.of(&s, net)?))).collect()
     }
 
@@ -1064,14 +907,14 @@ impl Status {
     /// least.
     /// O(sources of S).
     pub fn heard_out(&self, s: &Unit, net: &impl Net) -> bool {
-        heard_out_at(net, s, &sources_of(&self.members, &self.up, s))
+        heard_out(net.sources(s).iter().map(|(c, at)| (!net.full(*c, s) && !net.refusing(*at, s), net.caught_since(*c, s).is_some())))
     }
 
     /// S heard out for what waits on it (read's repairs and store deletes, spec/sync-store.md §6):
     /// at once when no peer is to be waited for on it (`Opens::waited`), so a node alone waits for none; else
     /// `heard_out`.
-    pub fn heard_out_or_alone(&self, opens: &Opens, s: &Unit, net: &impl Net) -> bool {
-        !opens.waited(s) || self.heard_out(s, net)
+    pub fn heard_out_or_alone(&self, s: &Unit, net: &impl Net) -> bool {
+        !net.waited(s) || self.heard_out(s, net)
     }
 
     /// Whether own commit `c` is held elsewhere under read unit `s` (§2); false while it has
@@ -1127,19 +970,18 @@ impl Status {
 /// record as held: an entry recorded held, or one a source holds present (`known`); else nothing S must hold (by
 /// read's verdict). A source holding it is
 /// recorded whatever the verdict: one that is may-hold only as this node may not log it (it lost
-/// access) still counts as held only there, for what reads the recorded mark (a leave). `sources` gives S's
-/// sources, those that left since the last settle included, asked only past the recorded check (a commit held
-/// elsewhere moves at no source joining or leaving).
-fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -> Vec<(ConnId, Src)>) -> Result<Held> {
-    let mut sources = Some(sources);
-    let mut srcs = Vec::new();
+/// access) still counts as held only there, for what reads the recorded mark (a leave). `left`: the sources that left
+/// since the last settle, which count too. Sources are asked only past the recorded check (a commit held elsewhere moves at
+/// no source joining or leaving).
+fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, left: Option<&BTreeMap<ConnId, Source>>) -> Result<Held> {
+    let mut srcs = None;
     let (mut marks, mut moot) = (Vec::new(), false);
     let mut bodies = g.bodies(s, c)?;
     if bodies.is_empty() {
         bodies.push(BodyId::first(*c));
     }
     for id in bodies {
-        match body_held_at(g, s, &id, &mut sources, &mut srcs)? {
+        match body_held_at(g, s, &id, left, &mut srcs)? {
             Held::No | Held::Beside => return Ok(Held::No),
             Held::Moot(_) => moot = true,
             Held::Yes(b) => marks.extend(b),
@@ -1148,8 +990,8 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
     Ok(if moot { Held::Moot(marks) } else { Held::Yes(marks) })
 }
 
-/// `held_at` of one body; `srcs`: what `sources` gave, once asked.
-fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option<impl FnOnce() -> Vec<(ConnId, Src)>>, srcs: &mut Vec<(ConnId, Src)>) -> Result<Held> {
+/// `held_at` of one body; `srcs`: the sources, once asked.
+fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, left: Option<&BTreeMap<ConnId, Source>>, srcs: &mut Option<Vec<(ConnId, Source)>>) -> Result<Held> {
     let must = match g.verdict(s, id) {
         Some(Verdict::Must) => true,
         Some(Verdict::May | Verdict::MustNot(_)) => false,
@@ -1163,14 +1005,12 @@ fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option
         if own && g.elsewhere(s, &b)? {
             return Ok(Held::Yes(Vec::new()));
         }
-        if let Some(f) = sources.take() {
-            *srcs = f();
-        }
+        let srcs = srcs.get_or_insert_with(|| g.net().sources(s).into_iter().chain(left.into_iter().flatten().map(|(c, at)| (*c, *at))).collect());
         // a peer the grants give nothing, as one that leaves by the same self-revoke, holds nothing for those
         // who stay
         // (asked last: it moves with every connection)
-        for (conn, src) in srcs.iter() {
-            if g.knows(src.at, *conn, s, &b) && !g.leavers(s).contains(conn) {
+        for (conn, at) in srcs.iter() {
+            if g.knows(*at, *conn, s, &b) && !g.leavers(s).contains(conn) {
                 return Ok(Held::Yes(own.then_some(b).into_iter().collect()));
             }
         }
@@ -1193,7 +1033,7 @@ fn revoke_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = 
     for s in ids {
         let has = held_pairs.contains(&(*s, *c));
         held |= has;
-        if !has && shown != Some(true) && g.waited(s) || !g.leavers(s).is_empty() {
+        if !has && shown != Some(true) && g.net().waited(s) || !g.leavers(s).is_empty() {
             return Ok(false);
         }
     }
@@ -1205,31 +1045,33 @@ fn revoke_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = 
 /// not while some peer is to be waited for on S (`Opens::waited`: a unit just joined waits for
 /// the others holding it as a leave does), nor while `keyless`. Nor while a connected peer is to say whether it shares
 /// S, as one this node comes to share S with by a side it took.
-fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &Pass, sources: &BTreeMap<ConnId, Src>, keyless: impl Fn() -> bool) -> Result<PassNow> {
+fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &Pass, keyless: impl Fn(&dyn Net) -> bool) -> Result<PassNow> {
+    let sources = g.net().sources(s);
     let mut read = BTreeSet::new();
-    for (conn, src) in sources {
-        if g.caught_since(*conn, s).is_some_and(|t| t > p.pulled)
-            && let Some(r) = src.record().filter(|r| p.waits.contains(r))
+    for (conn, at) in &sources {
+        if g.net().caught_since(*conn, s).is_some_and(|t| t > p.pulled)
+            && let Source::Record(r) = at
+            && p.waits.contains(r)
         {
-            read.insert(r);
+            read.insert(*r);
         }
     }
-    let fresh_all = fresh_all(&*g, work, s, p.pulled, sources);
+    let fresh_all = fresh_all(g.net(), work, s, p.pulled, &sources);
     let deadline = p.deadline.0;
     let timed_out = clock.reached(deadline);
     // a record that no longer holds S has nothing of S left to read
     let holding = g.records_holding(s)?;
     let records = p.waits.iter().all(|r| read.contains(r) || !holding.contains(r));
-    let done = timed_out || (fresh_all && records && !g.naming(s) && !(sources.is_empty() && (g.waited(s) || keyless())));
+    let done = timed_out || (fresh_all && records && !g.naming(s) && !(sources.is_empty() && (g.net().waited(s) || keyless(g.net()))));
     Ok(PassNow { read, done })
 }
 
 /// Every source of S but those full or refusing caught up from a Pull sent after `pulled`
 /// (none such: at once).
-fn fresh_all(g: &(impl Net + ?Sized), work: &mut Work, s: &Unit, pulled: u64, sources: &BTreeMap<ConnId, Src>) -> bool {
-    sources.iter().all(|(conn, src)| {
+fn fresh_all(g: &impl Net, work: &mut Work, s: &Unit, pulled: u64, sources: &BTreeMap<ConnId, Source>) -> bool {
+    sources.iter().all(|(conn, at)| {
         work.sources += 1;
-        g.caught_since(*conn, s).is_some_and(|t| t > pulled) || g.full(*conn, s) || g.refusing(src.at, s)
+        g.caught_since(*conn, s).is_some_and(|t| t > pulled) || g.full(*conn, s) || g.refusing(*at, s)
     })
 }
 

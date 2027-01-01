@@ -510,7 +510,7 @@ impl Ground for Live<'_, '_> {
         Ok(seen)
     }
     fn heard_out(&mut self, s: &Unit) -> Result<bool> {
-        Ok(self.status.heard_out_or_alone(self.opens, s, self.streams))
+        Ok(self.status.heard_out_or_alone(s, &crate::status::Connected { opens: self.opens, streams: self.streams }))
     }
     fn stand(&mut self, at: &Source, s: &Unit, c: &BodyId) -> Result<Option<Stand>> {
         self.cx.store.stand(*at, s, &stand_key(c))
