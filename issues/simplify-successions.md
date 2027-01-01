@@ -9,7 +9,7 @@ An actor's keys are replaced by **successions**; a commit by a replaced key coun
 All of spec/actors.md, spec/validity.md and spec/permissions.md, the closing of what one who left may let in by (spec/permissions.md §2.5) among it.
 
 ## Open
-The design that answers 1 and 2, and replaces both ideas at the end: notes/studies/whose-commit.md. It is not built.
+A proposal that would answer 1 and 2 and replace both ideas at the end, with nothing built on it: notes/studies/whose-commit.md.
 1. **Named ahead** (critical). Mallory, still in, signs something and shows nobody, and has a word or a list say its name. Once Mallory is out it shows the thing, and that stands everywhere, with no fork: a grant of admin to itself among others. The word is asked whether it is its author's and whether a lowering struck it, but what it names is not asked about what took its author since.
    - engine `attack_fourth::a_word_said_ahead_lets_nobody_back_in`
    - osis-perm `attack_fourth`: `a_grant_named_ahead_falls_with_the_keys_of_who_named_it`, `what_nobody_had_falls_though_it_was_named_ahead` (content, on main too), `new_keys_named_ahead_take_nobody_along`
@@ -22,7 +22,7 @@ The design that answers 1 and 2, and replaces both ideas at the end: notes/studi
 4. **Two controls that show nothing**: osis-perm's `honest::controls` reads the same with `sides` or `least` of `Rules` off. `live` at full size was not run on these rules.
 5. **Cost**: a commit by each of n keys, where the keys' line and an open fork of them are both long, still costs n² small steps to judge (`counts::many_successions_cost_what_they_weigh` says which). Opening them costs n log n.
 6. Notes that describe rules before these: notes/actors.md, vouches.md, perm.md, forks.md, engine-roles.md, opaque-for-tess.md. Some references to spec/actors.md name sections since renumbered.
-7. **An answer gives a revoked admin its role back**, where its writer had not heard of the revoke and does not name it. That is what a revoke of an admin by somebody unaware does too, with no keys changed (notes/studies/whose-commit.md, What users notice): a known loss, not a fault of answers.
+7. **An answer gives a revoked admin its role back**, where its writer had not heard of the revoke and does not name it. That is what a revoke of an admin by somebody unaware does too, with no keys changed (notes/studies/whose-commit.md, What stays wrong): a known loss, not a fault of answers.
 
 ## Thought out, not built
 **For 1, split `roles` from `content` in lists and vouches, and pend on missing `roles`** (reusing `spec/commits.md §2`'s waiting rule for `basis`):

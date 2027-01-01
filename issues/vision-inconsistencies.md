@@ -16,8 +16,8 @@ An entry that needs a decision has its own issue. vision/forks.md is being rewri
 - **A delta replaced in part** (abstract-model.md, History): vision speaks of whole deltas. One can be half replaced, and its replaced part leaves history on its own (issues/history-of-a-half-replaced-delta.md).
 - **What is fixed in a thing** (abstract-model.md, Thing): vision says nothing but its tid. An expiry set when it is made (spec/history.md §11) cannot be changed either. A link's target is fixed today too; whether it should be is open.
 
-**Vouches, if notes/studies/whose-commit.md is built** (waits on Tess: its questions)
-- **When a commit arrived** (permissions.md, Vouches): vision has it decide only who may vouch. Taken so for role commits, a revoke is hidden until its vouch comes, and who it revoked is admin meanwhile and can make that last. The design lets what a node had go on counting until the actor has said what it keeps.
+**Vouches** (waits on Tess: notes/studies/whose-commit.md, Open, for Tess)
+- **Until somebody vouches** (permissions.md, Vouches): vision does not say what a role commit by replaced keys does meanwhile. If it does not count, a revoke lapses and who it revoked is admin; if it does, whoever has an old key writes on.
 
 **Words**
 - Needed and without a word in vision, with the one the project uses:

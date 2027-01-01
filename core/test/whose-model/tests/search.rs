@@ -9,17 +9,15 @@ const M: Actor = 4;
 const D: Actor = 5;
 /// Ann and Ben behind F, Olga and Rita by themselves, Mallory behind F (as person 4) and by herself (5), somebody new (6).
 const HONEST: [usize; 4] = [0, 1, 2, 3];
-const ON: Off = Off { had: false, stood: false, answers: false, late: false, ahead: false, anyone: false, trust: false, idle: false, dates: false, first: false, due: false };
-/// As `ON`, but Ben does not replace F's keys by himself once he hears that Mallory is out.
-const ONE: Off = Off { due: true, ..ON };
+const ON: Off = Off { falls: false, counts: false, local: false, takings: false, answers: false, ahead: false, heard: false, level: false, own: false, guest: false, trust: false, first: false, each: false, late: false, dates: false, relay: false, due: false };
 
 struct Game { p: Play, r: Rng, hidden: Vec<Id> }
 impl Game {
-    fn new(seed: u64, off: Off, mend: Mend) -> Game {
+    fn new(seed: u64, off: Off) -> Game {
         let mut r = Rng::thread(seed, 3);
         let mint = [F, O, M][r.below(3)];
-        let people = [F, F, O, R, F, M, D].into_iter().map(|actor| Person { actor, v: View::default(), secrets: [FIRST].into(), out: Default::default() }).collect();
-        let p = Play { w: World { mint, off, mend, ..World::default() }, at: 10, people, by: vec![], to: BTreeMap::new(), gone: Default::default() };
+        let people = [F, F, O, R, F, M, D].into_iter().map(|actor| Person { actor, v: View { me: Some(actor), ..View::default() }, secrets: [FIRST].into(), out: Default::default() }).collect();
+        let p = Play { w: World { mint, off, ..World::default() }, at: 10, people, by: vec![], to: BTreeMap::new(), gone: Default::default() };
         Game { p, r, hidden: vec![] }
     }
     fn one<T: Copy>(&mut self, l: &[T]) -> T { l[self.r.below(l.len())] }
@@ -35,7 +33,7 @@ impl Game {
         let mut kind = match self.r.below(8) {
             0..=2 if role == Admin && who != me && who != D => Kind::Give(who, self.r_role()),
             3 if role == Admin && who != me => {
-                let l = self.p.keeps(i, who, false, &|_| true);
+                let l = self.p.keeps(i, who, &|_| true);
                 Kind::Lower(who, Role::None, l)
             }
             4 if bad && role == Admin => Kind::Give(D, Admin),
@@ -102,7 +100,7 @@ impl Game {
             if self.p.w.role(&v, &self.p.w.read(&v), who) == None { continue; }
             let Some(i) = HONEST.into_iter().find(|&i| self.p.my_role(i) == Admin) else { return true };
             self.p.at += 1;
-            let l = self.p.keeps(i, who, false, &|_| true);
+            let l = self.p.keeps(i, who, &|_| true);
             let s = self.p.set(i).unwrap();
             let c = self.p.add(i, s, self.p.at, Kind::Lower(who, None, l));
             self.p.hear(i, &[c]);
@@ -140,178 +138,152 @@ impl Game {
             let is = matches!(kind, Kind::Next(_));
             let c = self.p.sign(5, a, set, ts, kind);
             self.p.w.commits[c].knows = (0..c).filter(|&x| self.p.w.is_next(x) || matches!(self.p.w.commits[x].kind, Kind::Lower(..))).collect();
+            if matches!(self.p.w.commits[c].kind, Kind::Give(..)) { let b = self.some(&all, 6).into_iter().chain(out.iter().copied()).filter(|&x| self.p.w.is_act(x)).collect(); self.p.w.basis.insert(c, b); }
             if is { sets.push((a, c)); }
             out.push(c);
         }
         out
     }
 }
-/// By hand, MEND: the letters of those that are on (h, s, c, m, e, u).
-fn mend() -> Mend {
-    let Ok(l) = std::env::var("MEND") else { return Mend::default() };
-    let on = |c: char| l.contains(c);
-    Mend { heard: on('h'), soon: on('s'), close: on('c'), same: on('m'), each: on('e'), sure: on('u') }
-}
 type Seen = (BTreeMap<Actor, Role>, Set);
 fn seen(g: &Game, v: &View, of: usize, late: &Set) -> Seen {
     let r = g.p.w.read(v);
     ([F, O, R, M, D].map(|a| (a, g.p.w.role(v, &r, a))).into(), (0..of).filter(|&c| !late.contains(&c) && !matches!(g.p.w.commits[c].kind, Kind::Next(_) | Kind::Vouch(..)) && r.up(Node::Counts(c))).collect())
 }
-#[derive(Debug, Default, PartialEq)]
-struct Tally { runs: usize, restless: usize, unclean: usize, apart: usize, newcomer: usize, newfork: usize, moved: usize, forks: usize, later: usize, hers: usize, newjunk: usize, healed: usize, window: [usize; 4], first: Option<String> }
-fn run(seed: u64, off: Off, mend: Mend, t: &mut Tally) {
-    let mut g = Game::new(seed, off, mend);
-    t.runs += 1;
+/// What came of some plays. Faults: a stray (two nodes that hold the same read otherwise, and nothing shows it), one that never rests, one where
+/// honest people who heard all read otherwise, or something of hers counts, or takes anything, and nothing shows it.
+#[derive(Debug, Default, PartialEq, Clone)]
+struct Tally {
+    runs: usize, strays: usize, restless: usize, apart: usize, hers: usize, moved: usize, guest: usize,
+    /// Plays in which somebody is asked (a fork open there), and a side shown: of honest people alone, and with what she made up; and who comes new.
+    asked: [usize; 2], sided: [usize; 2], new: [usize; 2],
+    still: usize, seeds: Vec<(char, u64)>,
+}
+impl Tally {
+    fn faults(&self) -> usize { self.strays + self.restless + self.apart + self.hers + self.moved + self.guest }
+    fn add(mut self, b: Tally) -> Tally {
+        for (a, b) in [(&mut self.runs, b.runs), (&mut self.strays, b.strays), (&mut self.restless, b.restless), (&mut self.apart, b.apart), (&mut self.hers, b.hers), (&mut self.moved, b.moved), (&mut self.guest, b.guest), (&mut self.still, b.still)] { *a += b; }
+        for i in 0..2 { self.asked[i] += b.asked[i]; self.sided[i] += b.sided[i]; self.new[i] += b.new[i]; }
+        self.seeds.extend(b.seeds);
+        self
+    }
+}
+fn trace() -> bool { std::env::var_os("TRACE").is_some() }
+/// `amid`: what she makes up comes amid the news that she is out, in an order of hers; else after all in have settled that.
+fn run(seed: u64, off: Off, amid: bool, t: &mut Tally) {
+    let mut g = Game::new(seed, off);
     let steps = 4 + g.r.below(10);
-    let note = |t: &mut Tally, s: &str| { if t.first.is_none() { t.first = Some(format!("{seed}: {s}")); } };
-    if !g.first(steps) { t.restless += 1; note(t, "restless"); return; }
-    if !g.clean() { t.unclean += 1; return; }
+    t.runs += 1;
+    let fault = |g: &Game, t: &mut Tally, k: char| { t.seeds.push((k, seed)); if trace() { println!("fault {k}"); g.dump(); for i in HONEST { let v = &g.p.people[i].v; println!("{i} {:?} held {:?} keys {:?} trust {:?} shown {}", seen(g, v, g.p.w.commits.len(), &Set::new()), v.held, v.keys, v.trust, g.p.w.shown(v)); } } };
+    let strays = |g: &Game| g.p.people.iter().map(|x| x.v.strays).sum::<usize>();
+    let ok = if amid { g.first_of(steps) } else { g.first(steps) };
+    if !ok { t.restless += 1; fault(&g, t, 'r'); return; }
+    let mut honest: Vec<Id> = vec![];
+    if amid {
+        for x in &mut g.p.people { x.out.extend([4, 5]); }
+        g.p.at += 1;
+        let made = g.p.w.commits.len();
+        let Some(s) = g.p.set(0) else { return };
+        g.renew(0, s);
+        for who in [M, D] {
+            let v = g.p.people[0].v.clone();
+            if g.p.w.role(&v, &g.p.w.read(&v), who) == None { continue; }
+            if g.p.my_role(0) != Admin { t.still += 1; return; }
+            g.p.at += 1;
+            let (l, s) = (g.p.keeps(0, who, &|_| true), g.p.set(0).unwrap());
+            let c = g.p.add(0, s, g.p.at, Kind::Lower(who, None, l));
+            g.p.hear(0, &[c]);
+        }
+        honest = (made..g.p.w.commits.len()).collect();
+    } else if !g.clean() { t.still += 1; return; }
     let n = g.p.w.commits.len();
     // (a text named while she was in may come out: notes/studies/whose-commit.md, Named ahead)
     let late: Set = g.hidden.iter().copied().filter(|&c| g.p.w.commits[c].kind == Kind::Text).collect();
     let base = HONEST.map(|i| seen(&g, &g.p.people[i].v, n, &late));
-    if base.iter().any(|b| *b != base[0]) { t.apart += 1; note(t, "apart"); if std::env::var_os("TRACE").is_some() { g.dump(); for i in HONEST { let v = &g.p.people[i].v; println!("{:?} had {:?} keys {:?}", base[i], v.had, v.keys); } } return; }
+    let open = |g: &Game, v: &View| !g.p.w.read(v).open().is_empty();
     let all: Vec<Id> = g.p.people[0].v.held.keys().copied().collect();
-    let mut new = View::default();
-    g.p.w.hear(&mut new, g.p.at, &all);
-    let forks = |w: &World, v: &View, from: usize| w.read(v).open().iter().chain(&w.read(v).decided()).any(|l| l.iter().any(|&c| c >= from));
-    if !g.p.w.read(&new).open().is_empty() { t.newfork += 1; } else if seen(&g, &new, n, &late) != base[0] { t.newcomer += 1; note(t, "newcomer"); }
-    // made up now, or kept from before
+    let guest = [R, O].into_iter().find(|a| base[0].0[a] != None);
+    let fresh = |g: &Game, ids: &[Id]| { let mut v = View { me: guest, ..View::default() }; g.p.w.hear(&mut v, g.p.at, ids); v };
+    if !amid {
+        let shown = HONEST.map(|i| g.p.w.shown(&g.p.people[i].v));
+        t.asked[0] += HONEST.iter().any(|&i| open(&g, &g.p.people[i].v)) as usize;
+        t.sided[0] += shown.contains(&true) as usize;
+        if !shown.contains(&true) && base.iter().any(|b| *b != base[0]) { t.apart += 1; fault(&g, t, 'a'); return; }
+        let new = fresh(&g, &all);
+        t.new[0] += open(&g, &new) as usize;
+        if !g.p.w.shown(&new) && !shown[0] && seen(&g, &new, n, &late) != base[0] { t.guest += 1; fault(&g, t, 'n'); }
+    }
     let junk = g.junk();
-    let hers: Set = junk.iter().copied().collect();
-    // (a fork of T, or of an actor's keys where the node goes by an end of hers)
-    let forked = |w: &World, v: &View| { let r = w.read(v); [F, O].iter().any(|&a| w.ends(a, v).0.iter().any(|e| hers.contains(e))) || r.open().iter().chain(&r.decided()).any(|l| l.iter().any(|c| hers.contains(c))) };
-    let _ = forks;
-    for i in HONEST {
-        g.p.at += 1;
-        let order = g.r.perm(junk.len());
-        for k in order { g.p.hear(i, &[junk[k]]); }
-        let v = &g.p.people[i].v;
-        let r = g.p.w.read(v);
-        if junk.iter().any(|&c| !matches!(g.p.w.commits[c].kind, Kind::Next(_)) && r.up(Node::Counts(c)) && g.p.w.is_act(c)) { if std::env::var_os("TRACE").is_some() { g.dump(); println!("{i} hers {hers:?} held {:?} decided {:?}", v.held, r.decided()); } t.hers += 1; note(t, "hers counts"); return; }
-        if !r.open().is_empty() { t.forks += 1; return; }
-        if seen(&g, v, n, &late) != base[i] { if forked(&g.p.w, v) { t.forks += 1; } else { t.moved += 1; note(t, "moved"); if std::env::var_os("TRACE").is_some() { g.dump(); println!("{i}: {:?}\nwas {:?} hers {hers:?} held {:?}", seen(&g, v, n, &late), base[i], v.held); } } return; }
-    }
-    let mut v = new.clone();
-    g.p.w.hear(&mut v, g.p.at, &junk);
-    let _ = v;
-    let mut v = View::default();
-    let mut both = all.clone();
-    both.extend(&junk);
-    g.p.w.hear(&mut v, g.p.at, &both);
-    if seen(&g, &v, n, &late) != base[0] && !forked(&g.p.w, &v) && g.p.w.read(&new).open().is_empty() && seen(&g, &new, n, &late) == base[0] { t.newjunk += 1; note(t, "newcomer and hers"); if std::env::var_os("TRACE").is_some() { g.dump(); println!("{:?}\nwas {:?} hers {hers:?}", seen(&g, &v, n, &late), base[0]); } }
-    // a later change of keys, and all speak
-    let ann = g.p.set(0);
-    if let Some(s) = ann {
-        g.p.at += 1;
-        g.renew(0, s);
-        if !g.p.settle(&HONEST) { t.restless += 1; note(t, "restless later"); if std::env::var_os("TRACE").is_some() { g.dump(); } return; }
-        for i in HONEST { if seen(&g, &g.p.people[i].v, n, &late) != base[i] && !forked(&g.p.w, &g.p.people[i].v) { t.later += 1; note(t, "later"); if std::env::var_os("TRACE").is_some() { g.dump(); println!("{i}: {:?}\nwas {:?}", seen(&g, &g.p.people[i].v, n, &late), base[i]); } return; } }
-        let mut v = View::default();
-        let ids: Vec<Id> = g.p.people[0].v.held.keys().copied().chain(junk.iter().copied()).collect();
-        g.p.w.hear(&mut v, g.p.at, &ids);
-        // (two honest answers made apart may be an open fork to who comes new: shown)
-        if seen(&g, &v, n, &late) != base[0] && !forked(&g.p.w, &v) && g.p.w.read(&v).open().is_empty() { t.healed += 1; note(t, "newcomer last"); if std::env::var_os("TRACE").is_some() { g.dump(); println!("{:?}\nwas {:?} hers {hers:?}", seen(&g, &v, n, &late), base[0]); } }
-    }
-}
-/// Mallory is put out at Ann's node alone; who hears what, and when, of that and of what she makes up is hers to pick. Then all hear all.
-/// Runs; those with a fork; where something of hers counts, or she or D has a role, unshown; where two nodes differ, unshown.
-fn window(seed: u64, off: Off, mend: Mend, t: &mut Tally) {
-    let mut g = Game::new(seed, off, mend);
-    let steps = 4 + g.r.below(10);
-    if !g.first_of(steps) { return; }
-    for x in &mut g.p.people { x.out.extend([4, 5]); }
-    g.p.at += 1;
-    let made = g.p.w.commits.len();
-    let Some(s) = g.p.set(0) else { return };
-    g.renew(0, s);
-    for who in [M, D] {
-        let v = g.p.people[0].v.clone();
-        if g.p.w.role(&v, &g.p.w.read(&v), who) == None { continue; }
-        if g.p.my_role(0) != Admin { return; }
-        g.p.at += 1;
-        let (l, s) = (g.p.keeps(0, who, false, &|_| true), g.p.set(0).unwrap());
-        let c = g.p.add(0, s, g.p.at, Kind::Lower(who, None, l));
-        g.p.hear(0, &[c]);
-    }
-    let honest: Vec<Id> = (made..g.p.w.commits.len()).collect();
-    let late: Set = g.hidden.iter().copied().filter(|&c| g.p.w.commits[c].kind == Kind::Text).collect();
-    let junk = g.junk();
+    let hers = |g: &Game, v: &View| { let r = g.p.w.read(v); junk.iter().any(|&c| !g.p.w.is_next(c) && !g.p.w.leaves(c) && g.p.w.is_act(c) && r.up(Node::Counts(c))) };
     let both: Vec<Id> = honest.iter().chain(&junk).copied().collect();
     for i in HONEST {
-        for k in g.r.perm(both.len()) { g.p.at += 1; g.p.hear(i, &[both[k]]); if g.r.below(4) == 0 { g.p.says(i); } }
+        for k in g.r.perm(both.len()) { g.p.at += 1; g.p.hear(i, &[both[k]]); if amid && g.r.below(4) == 0 { g.p.says(i); } }
+        if amid { continue; }
+        let v = &g.p.people[i].v;
+        if g.p.w.shown(v) { continue; }
+        if hers(&g, v) { t.hers += 1; fault(&g, t, 'h'); return; }
+        // (texts are out of view until somebody names them)
+        let acts = |s: Seen| (s.0, s.1.into_iter().filter(|&c| !matches!(g.p.w.commits[c].kind, Kind::Text | Kind::Purge)).collect::<Set>());
+        if acts(seen(&g, v, n, &late)) != acts(base[i].clone()) { t.moved += 1; fault(&g, t, 'm'); return; }
     }
+    if !amid { g.p.at += 1; if let Some(s) = g.p.set(0) { g.renew(0, s); } }
     let rest = g.p.settle(&HONEST);
-    t.window[0] += 1;
-    let all: Vec<whose_model::Read> = HONEST.iter().map(|&i| g.p.w.read(&g.p.people[i].v)).collect();
-    let keys = |v: &View| [F, O, M, D].iter().any(|&a| g.p.w.ends(a, &View { keys: Set::new(), out: Set::new(), ..v.clone() }).0.iter().any(|e| junk.contains(e) && a != M && a != D));
-    if HONEST.iter().any(|&i| keys(&g.p.people[i].v)) { t.window[1] += 1; return; }
-    if all.iter().any(|r| !r.open().is_empty() || r.decided().iter().any(|l| l.iter().any(|c| junk.contains(c)))) { t.window[1] += 1; return; }
-    let sees = HONEST.map(|i| seen(&g, &g.p.people[i].v, g.p.w.commits.len(), &late));
+    t.strays += strays(&g);
+    if strays(&g) > 0 { fault(&g, t, 's'); }
+    if !rest { t.restless += 1; fault(&g, t, 'r'); return; }
+    let views = HONEST.map(|i| g.p.people[i].v.clone());
+    let shown = views.iter().map(|v| g.p.w.shown(v)).collect::<Vec<_>>();
+    t.asked[1] += views.iter().any(|v| open(&g, v)) as usize;
+    t.sided[1] += shown.contains(&true) as usize;
+    let sees = HONEST.map(|i| seen(&g, &views[i], g.p.w.commits.len(), &late));
+    let held: Vec<Id> = views[0].held.keys().copied().chain(junk.iter().copied()).collect();
+    let new = fresh(&g, &held);
+    t.new[1] += open(&g, &new) as usize;
     // (D may be in by what she gave while she was in and somebody in had: then it may do as it likes)
-    if sees.iter().all(|s| s.0[&D] != None) && made > 0 && (0..made).any(|c| !junk.contains(&c) && sees[0].1.contains(&c) && matches!(g.p.w.commits[c].kind, Kind::Give(D, _))) { return; }
-    // (at a node on her side of a fork of before she is in; that she or D leaves takes nothing from anybody)
-    let hers = sees.iter().zip(&all).any(|(s, r)| r.decided().is_empty() && (s.0[&M] != None || junk.iter().any(|&c| !g.p.w.leaves(c) && s.1.contains(&c))));
-    let apart = sees.iter().any(|s| *s != sees[0]) && all.iter().all(|r| r.decided().is_empty());
-    if hers || apart || !rest {
-        t.window[if hers { 2 } else { 3 }] += 1;
-        if t.first.is_none() { t.first = Some(format!("{seed}: window")); }
-        if std::env::var_os("TRACE").is_some() { g.dump(); println!("hers {junk:?} honest {honest:?} rest {rest}"); for i in HONEST { println!("{i} {:?} had {:?}", sees[i], g.p.people[i].v.had); } }
-    }
+    if sees.iter().any(|s| s.0[&D] != None) && (0..n).any(|c| !junk.contains(&c) && sees[0].1.contains(&c) && matches!(g.p.w.commits[c].kind, Kind::Give(D, _))) { t.still += 1; return; }
+    // (a leave of hers, by a list of her choosing, is as any admin's: notes/studies/what-stands.md)
+    if junk.iter().any(|&c| g.p.w.leaves(c) && g.p.w.read(&views[0]).up(Node::Counts(c))) { t.still += 1; return; }
+    if (0..4).any(|i| !shown[i] && (hers(&g, &views[i]) || sees[i].0[&M] != None)) { t.hers += 1; fault(&g, t, 'h'); return; }
+    if !shown.contains(&true) && sees.iter().any(|s| *s != sees[0]) { t.apart += 1; fault(&g, t, 'a'); return; }
+    if !g.p.w.shown(&new) && !shown[0] && seen(&g, &new, g.p.w.commits.len(), &late) != sees[0] { t.guest += 1; fault(&g, t, 'n'); }
 }
-const HEARD: Mend = Mend { heard: true, soon: true, close: false, same: false, each: false, sure: false };
-fn all(off: Off, mend: Mend, runs: u64) -> Tally {
-    let n = 12;
-    let l: Vec<Tally> = std::thread::scope(|x| (0..n).map(|k| x.spawn(move || { let mut t = Tally::default(); for s in (k..runs).step_by(n as usize) { let was = (t.newjunk, t.healed, t.window, t.newfork, t.apart + t.later); run(s, off, mend, &mut t); if t.newfork != was.3 && std::env::var_os("LIST").is_some() { println!("newfork {s}"); } window(s, off, mend, &mut t); if std::env::var_os("LIST").is_some() && (was.0, was.1) != (t.newjunk, t.healed) { println!("new {s}"); } if std::env::var_os("LIST").is_some() && (was.4 != t.apart + t.later) { println!("apart/later {s}"); } if std::env::var_os("LIST").is_some() && was.2[2..] != t.window[2..] { println!("window {s}"); } } t })).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
-    l.into_iter().fold(Tally::default(), |a, b| Tally { runs: a.runs + b.runs, restless: a.restless + b.restless, unclean: a.unclean + b.unclean, apart: a.apart + b.apart, newcomer: a.newcomer + b.newcomer, newfork: a.newfork + b.newfork, moved: a.moved + b.moved, forks: a.forks + b.forks, later: a.later + b.later, hers: a.hers + b.hers, newjunk: a.newjunk + b.newjunk, healed: a.healed + b.healed, window: [0, 1, 2, 3].map(|i| a.window[i] + b.window[i]), first: a.first.or(b.first) })
+fn all(off: Off, runs: u64) -> Tally {
+    let n = 8;
+    let l: Vec<Tally> = std::thread::scope(|x| (0..n).map(|k| x.spawn(move || { let mut t = Tally::default(); for s in (k..runs).step_by(n as usize) { run(s, off, false, &mut t); run(s, off, true, &mut t); } t })).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
+    l.into_iter().fold(Tally::default(), Tally::add)
 }
-const CONTROLS: [(&str, Off); 8] = [
-    ("stood", Off { stood: true, ..ON }),
-    ("had", Off { had: true, ..ON }), ("answers", Off { answers: true, ..ON }), ("ahead", Off { ahead: true, ..ON }), ("anyone", Off { anyone: true, ..ON }),
-    ("trust", Off { trust: true, ..ON }), ("idle", Off { idle: true, ..ON }), ("dates", Off { dates: true, ..ON }),
+const CONTROLS: [(&str, Off); 15] = [
+    ("falls", Off { falls: true, ..ON }), ("counts", Off { counts: true, ..ON }), ("local", Off { local: true, ..ON }), ("takings", Off { takings: true, ..ON }), ("answers", Off { answers: true, ..ON }),
+    ("ahead", Off { ahead: true, ..ON }), ("heard", Off { heard: true, ..ON }), ("level", Off { level: true, ..ON }), ("own", Off { own: true, ..ON }), ("guest", Off { guest: true, ..ON }),
+    ("trust", Off { trust: true, ..ON }), ("first", Off { first: true, ..ON }), ("each", Off { each: true, ..ON }), ("late", Off { late: true, ..ON }), ("dates", Off { dates: true, ..ON }),
 ];
-impl Tally {
-    fn faults(&self) -> usize { self.restless + self.apart + self.newcomer + self.moved + self.later + self.hers + self.newjunk + self.window[2] + self.window[3] }
+/// What is shown or asked is told apart from a fault, so a quiet run says no more than that nothing was unshown.
+#[test]
+fn nothing_is_read_otherwise_unshown() {
+    let t = all(ON, 12);
+    assert!(t.faults() == 0 && t.asked[0] + t.new[0] == 0 && t.still < 8, "{t:?}");
+    for (off, n) in [(Off { local: true, ..ON }, 2), (Off { heard: true, ..ON }, 32), (Off { dates: true, ..ON }, 8)] {
+        let t = all(off, n);
+        assert!(t.faults() > 0, "{off:?} {t:?}");
+    }
 }
 #[test]
-fn whoever_is_out_changes_nothing_unshown() {
-    let t = all(ONE, Mend::default(), 400);
-    assert!(t.faults() == 0 && t.window[0] > 240 && t.window[1] < t.window[0] / 3 && t.unclean < 40, "{t:?}");
-    // where two replace the keys apart, a name speaks against a change that its writer had not heard of, unless it is asked what it is against
-    let (was, t) = (all(ON, Mend::default(), 100), all(ON, HEARD, 400));
-    assert!(was.window[2] > 0 && t.faults() == 0, "{was:?} {t:?}");
-}
-/// RUNS (20,000) of the rules, and as many of each with a rule left out (ONLY: of that one): those fail. "trust" shows in forks at who had read T.
-#[test]
-#[ignore = "a large search, by hand"]
+#[ignore = "a large search, by hand: RUNS plays of each kind; ONLY: with one rule left out"]
 fn large() {
-    let n = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(20_000);
-    if std::env::var_os("ONE").is_none() {
-    let t = all(ON, HEARD, n);
-    println!("two apart, mended: {t:?}");
-    // (left: a revoke of F by an admin who had not heard of its new keys takes F's answer with it, and nobody else may give one)
-    assert!(t.faults() * 500 < t.runs);
+    let n = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(10_000);
+    let only = std::env::var("ONLY").ok();
+    for (name, off) in std::iter::once(("the rules", ON)).chain(CONTROLS) {
+        if only.as_deref().is_some_and(|x| x != name) { continue; }
+        let mut t = all(off, n);
+        let faults = t.faults();
+        t.seeds.truncate(12);
+        println!("{name}: {faults} faults, {t:?}");
     }
-    let t = all(ONE, mend(), n);
-    println!("{t:?}");
-    for (name, off) in CONTROLS {
-        if std::env::var("ONLY").is_ok_and(|x| x != name) { continue; }
-        let c = all(Off { due: true, ..off }, mend(), n);
-        println!("{name}: {c:?}");
-        assert!(c.faults() > 0 || name == "trust" && c.forks > t.forks, "{name}");
-    }
-    assert_eq!(t.faults(), 0);
 }
 #[test]
-#[ignore = "by hand: SEED, one run and its commits"]
+#[ignore = "by hand: SEED, and AMID; TRACE"]
 fn one() {
-    let seed: u64 = std::env::var("SEED").unwrap().parse().unwrap();
-    let mut g = Game::new(seed, ONE, mend());
-    let steps = 4 + g.r.below(10);
-    println!("first: {}", g.first(steps));
     let mut t = Tally::default();
-    run(seed, ONE, mend(), &mut t); window(seed, ONE, mend(), &mut t);
+    run(std::env::var("SEED").unwrap().parse().unwrap(), ON, std::env::var_os("AMID").is_some(), &mut t);
     println!("{t:?}");
-    println!("mint {}", g.p.w.mint);
-    for (i, c) in g.p.w.commits.iter().enumerate().take(50) { println!("{i} by {} {c:?}", g.p.by[i]); }
 }

@@ -22,10 +22,14 @@ pub struct Play {
 impl Play {
     pub fn add(&mut self, p: usize, set: Id, ts: u64, kind: Kind) -> Id { self.sign(p, self.people[p].actor, set, ts, kind) }
     pub fn sign(&mut self, p: usize, author: Actor, set: Id, ts: u64, kind: Kind) -> Id {
-        let (x, mend) = (&self.people[p], self.w.mend);
-        let mut c = Commit { knows: x.v.keys.iter().chain(x.v.held.keys().filter(|&&c| matches!(self.w.commits[c].kind, Kind::Lower(..)))).copied().collect(), ..Commit::new(author, set, ts, kind) };
+        let x = &self.people[p];
+        let mut c = Commit { knows: x.v.held.keys().copied().filter(|&c| self.w.is_next(c) || matches!(self.w.commits[c].kind, Kind::Lower(..))).collect(), ..Commit::new(author, set, ts, kind) };
         if let Kind::Vouch(_, Some(s)) = c.kind { c.knows.extend(self.w.line(s)); }
-        if mend.each && author == x.actor && !matches!(c.kind, Kind::Next(_)) { c.more = self.w.ends(author, &x.v).0.into_iter().filter(|s| *s != set && x.secrets.contains(s)).collect(); }
+        if !self.w.off.each && author == x.actor && !matches!(c.kind, Kind::Next(_)) { c.more = self.w.ends(author, &x.v).0.into_iter().filter(|s| *s != set && x.secrets.contains(s)).collect(); }
+        if matches!(c.kind, Kind::Give(..) | Kind::May(..)) {
+            let r = self.w.read(&x.v);
+            self.w.basis.insert(self.w.commits.len(), x.v.held.keys().copied().filter(|&c| self.w.is_act(c) && !self.w.is_next(c) && r.up(Node::Counts(c))).collect());
+        }
         self.w.commits.push(c);
         self.by.push(p);
         self.w.commits.len() - 1
@@ -49,6 +53,8 @@ impl Play {
         let a = self.people[p].actor;
         self.people[p].v.out = (0..self.w.commits.len()).filter(|&c| self.w.commits[c].author == a && matches!(self.w.commits[c].kind, Kind::Next(_)) && self.people[p].out.contains(&self.by[c])).collect();
         self.people[p].v.mine = Some(a);
+        // (the actor path shows those behind an actor who wrote what is its)
+        self.people[p].v.own = ids.iter().chain(self.people[p].v.held.keys()).copied().filter(|&c| self.w.commits[c].author == a && !self.people[p].out.contains(&self.by[c])).collect();
         self.w.hear(&mut self.people[p].v, self.at, ids);
     }
 
@@ -64,24 +70,15 @@ impl Play {
                 Kind::Lower(a, _, _) => *a == com.author && x != c && self.w.commits[x].ts >= com.ts,
                 _ => false,
             };
-            !asks || v.held[&c] < at && (self.w.off.dates || v.held[&c] <= self.w.commits[x].ts)
+            // (one of an actor that had no role here as it came takes nothing by its date)
+            !asks || v.held[&c] < at && (self.w.off.dates || !self.w.off.relay && v.idle.contains(&x) || v.held[&c] <= self.w.commits[x].ts)
         })
     }
-    /// What a list or an answer that ends what `a` signed with sets that `gone` holds names: what counts of it. An answer names no vouch of the
-    /// actor's own, but again what those kept.
-    pub fn keeps(&self, p: usize, a: Actor, answer: bool, gone: &dyn Fn(Id) -> bool) -> Set {
-        let (x, mut v) = (&self.people[p], self.people[p].v.clone());
-        // (read with what the actor's people who are in wrote, whenever it came)
-        if answer && a == x.actor && self.w.mend.heard { for &c in x.v.held.keys().filter(|&&c| self.w.commits[c].author == a && !x.out.contains(&self.by[c])) { v.own.insert(c); } }
-        let v = &v;
+    /// What a list or an answer that ends what `a` signed with sets that `gone` holds names: what counts of it.
+    pub fn keeps(&self, p: usize, a: Actor, gone: &dyn Fn(Id) -> bool) -> Set {
+        let v = &self.people[p].v;
         let r = self.w.read(v);
-        let vouch = |c: Id| matches!(self.w.commits[c].kind, Kind::Vouch(..));
-        let counts = |c: Id| !matches!(self.w.commits[c].kind, Kind::Next(_)) && r.up(Node::Counts(c));
-        let of: Set = v.held.keys().copied().filter(|&c| self.w.commits[c].author == a && gone(self.w.commits[c].set) && counts(c)).collect();
-        let kept = of.iter().filter(|&&x| answer && vouch(x) && self.may_say(p, x)).flat_map(|&x| self.w.names(x).unwrap().iter().copied()).filter(|&c| v.held.contains_key(&c) && counts(c) && !(vouch(c) && self.w.commits[c].author == a)
-            // (and that somebody has named against each change, where this node cannot)
-            && (!self.w.mend.heard || self.may_say(p, c) || self.w.ends(self.w.commits[c].author, v).1.iter().all(|&s| self.w.after(c, s) || !gone(s) || v.held.keys().any(|&x| r.up(Node::Names(x, c)) && self.w.speaks(x, s)))));
-        of.iter().copied().filter(|&c| self.may_say(p, c) && !(answer && vouch(c))).chain(kept).collect()
+        v.held.keys().copied().filter(|&c| self.w.commits[c].author == a && !self.w.is_next(c) && gone(self.w.commits[c].set) && r.up(Node::Counts(c)) && self.may_say(p, c)).collect()
     }
     /// What node `p` has to say now, one commit at a time.
     pub fn owes(&mut self, p: usize) -> Option<Id> {
@@ -97,55 +94,26 @@ impl Play {
         let set = self.set(p)?;
         if role == Role::None || !self.w.read(&x.v).open().is_empty() { return None; }
         let r = self.w.read(&x.v);
-        // an answer where there is none
+        // an answer where there is none: F's own, or an admin's
         for a in self.w.actors() {
-            // (who is out of T: the lowering's list has said it)
-            if self.w.role(&x.v, &r, a) == Role::None { continue; }
             let (ends, _) = self.w.ends(a, &x.v);
             for &s in ends.iter().filter(|&&s| s != FIRST) {
-                let acts = role == Role::Admin;
-                if a != x.actor && !(acts && self.w.off.anyone) { continue; }
-                let answered = x.v.held.keys().any(|&v| matches!(self.w.commits[v].kind, Kind::Vouch(_, Some(z)) if z == s) && r.up(Node::Ends(v, match role { Role::Admin => 2, Role::Write => 0, _ => 3 })));
-                if answered || self.w.off.idle && !x.v.held.keys().any(|&c| self.w.commits[c].author == a && !matches!(self.w.commits[c].kind, Kind::Next(_)) && self.w.commits[c].set != s) { continue; }
-                let names = self.keeps(p, a, true, &|z| z != s);
-                let k = Kind::Vouch(names, Some(s));
-                if let Some(c) = self.tries(p, set, k, &r) { return Some(c); }
+                if a != x.actor && role < Role::Admin { continue; }
+                let k = match role { Role::Admin => 2, Role::Write => 0, _ => 3 };
+                if x.v.held.keys().any(|&v| matches!(self.w.commits[v].kind, Kind::Vouch(_, Some(z)) if z == s) && r.up(Node::Ends(v, k))) { continue; }
+                let old = self.w.line(s);
+                if let Some(c) = self.tries(p, set, Kind::Vouch(self.keeps(p, a, &|z| z != s && old.contains(&z)), Some(s)), &r, Some(k)) { return Some(c); }
             }
         }
-        // mended: a leave that no admin has closed
-        if self.w.mend.close && role == Role::Admin {
-            let t = x.v.held.keys().copied().find(|&t| self.w.leaves(t) && self.w.commits[t].author != x.actor && r.up(Node::Takes(t))
-                && !x.v.held.keys().any(|&l| !self.w.leaves(l) && matches!(self.w.commits[l].kind, Kind::Lower(a, ..) if a == self.w.commits[t].author) && self.w.commits[l].ts >= self.w.commits[t].ts && r.up(Node::Takes(l))));
-            if let Some(a) = t.map(|t| self.w.commits[t].author) {
-                let k = Kind::Lower(a, self.w.role(&x.v, &r, a), self.keeps(p, a, false, &|_| true));
-                if let Some(c) = self.tries(p, set, k, &r) { return Some(c); }
-            }
-        }
-        // mended: what nobody has named yet against a change of its author's keys
-        if self.w.mend.soon {
-            let bare = |c: Id| {
-                let low = self.w.commits[c].low;
-                let way = self.w.write_ends(self.w.commits[c].author, &x.v).1;
-                way.into_iter().any(|s| !self.w.after(c, s) && (low || !matches!(self.w.commits[s].kind, Kind::Write(_)))
-                    && !x.v.held.keys().any(|&v| r.up(Node::Names(v, c)) && (!self.w.mend.heard || self.w.speaks(v, s))))
-            };
-            let l: Set = x.v.held.keys().copied().filter(|&c| !self.w.is_next(c) && !matches!(self.w.commits[c].kind, Kind::Vouch(..)) && r.up(Node::Counts(c)) && role >= self.w.need(c) && self.may_say(p, c) && bare(c)).collect();
-            if !l.is_empty() {
-                let n = self.w.commits.len();
-                if let Some(i) = self.tries(p, set, Kind::Vouch(l.clone(), None), &r) {
-                    let now = self.w.read(&self.with(p, i));
-                    if l.iter().any(|&c| now.up(Node::Names(i, c))) { return Some(i); }
-                    self.w.commits.truncate(n);
-                    self.by.truncate(n);
-                }
-            }
-        }
-        // what fell that it had, or that its own actor's people wrote
-        let lost: Vec<Id> = x.v.held.keys().copied().filter(|&c| !matches!(self.w.commits[c].kind, Kind::Next(_) | Kind::Vouch(..)) && !r.up(Node::Counts(c)) && role >= self.w.need(c) && self.may_say(p, c)).collect();
-        for c in lost {
+        // what nobody has named against some change of its author's keys, or what fell
+        let bare = |c: Id| !r.up(Node::Counts(c)) || !self.w.off.late && self.w.asks(&x.v, c).into_iter().any(|s| !x.v.held.keys().any(|&v| (r.up(Node::Names(v, c)) || r.up(Node::Mine(v, c))) && self.w.speaks(v, s)));
+        let l: Vec<Id> = x.v.held.keys().copied().filter(|&c| !self.w.is_next(c) && !matches!(self.w.commits[c].kind, Kind::Vouch(..)) && (role >= self.w.need(c) || self.w.commits[c].author == x.actor) && bare(c) && self.may_say(p, c)).collect();
+        // (all at once, or else one by one)
+        for l in std::iter::once(l.clone()).filter(|l| l.len() > 1).chain(l.iter().map(|&c| vec![c])) {
             let n = self.w.commits.len();
-            if let Some(i) = self.tries(p, set, Kind::Vouch([c].into(), None), &r) {
-                if self.w.read(&self.with(p, i)).up(Node::Counts(c)) { return Some(i); }
+            if let Some(i) = self.tries(p, set, Kind::Vouch(l.iter().copied().collect(), None), &r, None) {
+                let now = self.w.read(&self.with(p, i));
+                if l.iter().all(|&c| now.up(Node::Counts(c)) && (now.up(Node::Names(i, c)) || now.up(Node::Mine(i, c)))) { return Some(i); }
                 self.w.commits.truncate(n);
                 self.by.truncate(n);
             }
@@ -154,10 +122,10 @@ impl Play {
     }
     fn with(&self, p: usize, i: Id) -> View { let mut v = self.people[p].v.clone(); self.w.hear(&mut v, self.at, &[i]); v }
     /// Adds a commit unless it would take what counts, open a fork or fall.
-    fn tries(&mut self, p: usize, set: Id, k: Kind, was: &Read) -> Option<Id> {
+    fn tries(&mut self, p: usize, set: Id, k: Kind, was: &Read, ends: Option<u8>) -> Option<Id> {
         let i = self.add(p, set, self.at, k);
         let r = self.w.read(&self.with(p, i));
-        let ok = r.open().len() <= was.open().len() && r.decided().len() <= was.decided().len() && (r.up(Node::Counts(i)) || r.up(Node::Ends(i, 3)));
+        let ok = r.open().len() <= was.open().len() && r.decided().len() <= was.decided().len() && ends.map_or(r.up(Node::Counts(i)), |k| r.up(Node::Ends(i, k)));
         if !ok { self.w.commits.pop(); self.by.pop(); }
         ok.then_some(i)
     }

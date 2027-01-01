@@ -1,176 +1,142 @@
 # Whose commit is it, once an actor's keys have changed
-> Summary: A design that cannot be built as it stands: it lets when a commit came decide whether it counts, so nodes with the same commits may differ for good (Attacked, which also says what of it can be kept). New keys take hold on a thing as a revoke does, by a vouch of the actor's own that names what it keeps, its answer. Until that comes, what a node had goes on counting and nothing new by the old keys is taken. The rules, what goes of today's, stories, path keys, several authors, what was turned down, questions for Tess.
+> Summary: A proposal that nothing is built on, for Tess's design pass: vouching as vision has it, and for what vision leaves open, a role commit by replaced keys that nobody has vouched for, a fork that is shown. Who is asked what, what somebody with old keys can do, what it covers of an earlier attack and what not, how it compares with today's rules, what was turned down.
 
-**Modelled** = run in core/test/whose-model: `hand` (stories), `search` (random plays), `ends` (who replaces keys). **Argued** or **guess** = not run.
+**Status: a proposal. Nothing is built on it, and nobody has attacked it in this form.** What is open stays open below.
 
-F is an actor with a thing A behind it; T a thing F has a role on; S a succession of F.
+**Modelled** = run in core/test/whose-model: `hand` (stories), `search` (somebody who lies), `apart` (honest people, some gone for good), `ends` (who replaces keys). **Argued** or **guess** = not run. Nothing is proved but where it says so.
+
+F is an actor with a thing A behind it; T a thing F has a role on; S a succession of F. To **name** a commit is to vouch for it, in a vouch or a lowering's list.
 
 ## Principle
-> **New keys are a revoke of the old ones: on each thing they take what the actor does not name.**
+> **New keys are a revoke of the old ones whose list comes later. Until it has come, each role commit by the old keys is in question, and that is shown as the fork it is.**
 
-So there is one mechanism, not two. A revoke has a list: what its writer had received stands, the rest falls. A succession cannot carry one, as it may name no thing. The list is a role commit on T, written by F with its new keys: F's **answer** to S there.
+What counts is a function of the commits held and, in a fork that is shown, of the node's side. When a commit came decides what a node vouches for (vision/permissions.md, Vouches) and which side it is on, and nothing else.
+
+**Why a fork**: the same commits can be an honest revoke of Mallory by F, or one that whoever has F's old keys made up afterwards against an honest admin. No rule that reads the commits alone reads both rightly (proved: they are the same commits; found before, `git show 9513334515`, What cannot be had). If such a commit counts, old keys write on; if it falls, Mallory is back, and can revoke F before anybody vouches. So it is undecided, and osis has one way to treat what nothing signed decides (notes/forks.md).
 
 ## The rules
 **Whose a commit is**
-1. A commit by F **counts as F's** at a node where it **had** it and no answer ended that, or where a name for it stands.
-2. **Had**: the node took it while it went by the keys that signed it, or as it first read T. This is kept with the commit. It is the only thing that arrival decides.
-3. **An answer** is a vouch by F that states a succession S. It stands or falls as a lowering does, needs the role that what it ends needed, and is trusted as one in a fork. It ends, on T, what F signed with any keys but those of S and later ones, save what it names. Nobody answers for another actor.
+1. A commit is asked about each succession of its author that replaced keys which those that signed it are, or came of. It passes one by a name against that succession.
+2. A text or a purge request that has no name against one **does not count**. Beside rival successions it counts where it is signed with a key of each end the node goes by.
+3. A role commit that has none is **in question**: the succession takes it and it stands against that, a fork as any. Givings, takings and vouches alike.
+4. **Sides**: who read it as its author's before the succession came goes on so. Who went by the succession first does not take it. Who is behind the author sees by the actor path who wrote it, and takes it where that one is in. Who has neither takes the side of who let it in: what the basis of each grant to it reaches stands, what the basis of none reaches does not. Only where those grants differ is its user asked.
+5. **An answer** is a vouch, by F or by an admin of T, that states a succession S. It ends every role commit on T signed with keys older than those of S that it does not name. It rests on a role as a lowering does, but that a leave is none of F's own F says by its keys alone.
 
 **Names**
-4. A list or a vouch **names** commits. A name speaks against every change of keys, and against each lowering dated before it. It counts where its writer's commit does and the writer had the role to do the like: admin for a role commit, write for the rest. What a lowering or an answer itself names it does not take.
-5. **A role commit waits** until every role commit, purge request, path key and succession it names, and the succession of the keys that signed it, is held. Waiting, it counts for nothing and was not received. Of a text only the name is needed.
+6. A name is an act as any: it needs the role, and a key of the level, that it would take to do the like. It says what it is against: the lowerings and successions its writer held. Against a succession the author itself may name what is its own with no role on T, as that says only whose it is.
+7. A role commit waits until the role commits, purge requests and successions that it names are held.
 
-**What a node writes**
-6. On hearing of S, each node behind F that holds the new keys answers on T, where F has a role there and no answer to S stands, also where it has nothing to name. Who makes S does so at once.
-7. It names what it reads as counting and had **in time**: before it heard of the change, and by the change's date. Also, whenever it came, what somebody still in wrote, as the actor path tells those behind F. It names none of F's own earlier vouches, but again what they kept.
-8. Anybody else who may vouches for what has then fallen and it had in time; and for that before it seals a key by it. By what it may not vouch for, signed with replaced keys and unnamed, it seals none.
+**What a node writes, unasked and at once**
+8. F's nodes that hold the new keys, and each admin of T, answer where no answer stands, also with nothing to name.
+9. It names what it had in time, by the change's date and its coming; and, behind F, what somebody still in wrote. The date of a succession says nothing where its author had no role on T as it came.
+10. It signs with a key of each end of its actor's keys that it holds.
 
-**Keys**
-9. Of F's ends a node **outside** goes by what it had first, by all that came at once. Several ends are reported as a fork of keys.
-10. **Behind F** it goes by every end made by somebody who is in by its own reading, but another side's: one sealed to somebody out here although who made it had heard of that revoke. A succession tells those behind F which revokes that one had heard of.
-11. It replaces, naming them all in one succession, the ends whose keys it holds of which one is sealed to somebody out, or made by somebody out and not yet replaced. Another side's it leaves. Several good ends are joined by who made the latest.
+**Which keys**
+11. Outside, a node goes by the ends it had first, and by all that came at once. Several are a fork of keys, and shown.
+12. Behind F it goes by every end made by somebody who is in by its own reading, but another side's: one sealed to somebody out here although who made it had heard of the revoke by which that one is out now.
+13. It replaces, in one succession that names them all, those it holds the keys of that are sealed to somebody out, or made by somebody out and replaced by nobody in. Who made the latest joins several. Who revokes does so at once, others after a complete pass.
 
-A control fails for each of 1 to 7 and 9 to 11, but for the last sentence of 7 (argued). 8 is argued.
+## Who is asked what
+**Ann loses her phone. She replaces F's keys on a laptop that does not keep T**, where F had let people in and revoked one.
+- **Who had T**: nothing changes on T but that F's texts are out of view until named. No question, and nothing pending. The fork is in the list of those its side settled (spec/validity.md §5.2): listed, not told.
+- **Who comes new**: goes by who let it in. Not asked, but where two grants to it differ over a commit in question.
+- **Who was away** and gets everything at once: as who comes new, by the grants to it. What F signed after these and nobody has named is not taken: a revoke among it does not hold at that node until it is named.
+- **Until when**: until one node that keeps T, of F's or of any other admin of T, has heard of the keys. It answers unasked, and the fork is over at every node: all that it had is named, all that the old keys signed besides is ended.
+- **Who can end it with no user**: F's people always. Another admin only where its role does not rest on F alone: no answer can hold up its own ground.
+- **If none of these comes back**, each node stays on its side for good, unasked. What nobody had in time stays a listed fork.
 
-## Why it holds
-- **A revoke stands through a change of its author's keys.** Nothing F did is gone between S and F's answer. Hiding it until then is what gives a revoked admin its role back (Turned down).
-- **One who is out adds nothing where S was heard**: by the old keys nothing more is taken. Where S was not heard, what it sends counts until F's answer, as with any revoke not yet heard of. If it uses the gap to revoke F, that is a fork of two admins, and shown.
-- **No date decides what counts.** The date of S is read only by who writes names, as vision/permissions.md says. So nobody takes anything by dating a succession back. An answer dated back by one who was admin is a lowering dated back: who had T stays where it was, who comes new is asked (modelled).
-- **Nothing counts for ever at one node alone.** What only Rita had falls with F's answer. Before it, nobody seals by it (8). Nodes differ for good only where nobody behind F ever opens T again.
-- **What is trusted**: takings alone, as today, an answer among them. That a commit is F's is never trusted, and an act that fell and comes back needs its reasons anew. So the proof of notes/studies/what-stands.md stands as it is. Trusting whatever stood would keep a commit that a hostile admin had vouched for, after that admin is out (modelled).
+**Modelled**, honest people with everybody there: 1,000 plays, in which the only ones asked were those of five where two admins had revoked each other, a fork as today. With F's people or Ann gone for good a newcomer was asked in 3 of 300: Ann and Ben had replaced the keys apart, and nobody was left to join that.
 
-## The questions
-**1. Named ahead.** Mallory signs a grant as F and shows nobody, vouches for it by name, is revoked, then shows it. By rule 5 her vouch waits for the grant, so the revoker never had that vouch and does not name it. When both come they fall. This holds however many vouches lie between, as each name is either held or waited for.
-- **Waiting for ever** harms only its writer: an honest commit names only what its writer held, and who hands it on holds that too. Role commits and purge requests are never dropped, so none is lost to compaction. What waits is bounded as parked commits are.
-- Left: one plain text whose name somebody let out while still in (bearable, Tess). A vouch naming it stands once a list names that vouch.
-- Simpler, tried: no name outlives who gave it. Then a founder's grants, kept by the list of who revoked the founder, would have to be named again by somebody whose own role rests on them (modelled: it never rests).
+**The departed founder.** Mallory minted T, let F in, left or was revoked, and has changed her keys since. All roles rest on her grant of F.
+- **It is a fact, not a rule of ours**, that the commits do not tell. Made up: whoever has her old keys signs that grant of F afterwards, and F revokes her, naming it. The same commits; but there Mallory is the honest admin.
+- **Naming without a role** (rule 6) would help if she spoke. She no longer keeps T, so does not know what to name. A list of it kept behind her actor would tell A's members where she acts, which vision/permissions.md (Grants) excludes, or, as bare IDs, let an insider put a grant on it that nobody has seen.
+- **Made not to rest on her keys**: whoever restates her grants rests on them.
+- **So rule 4 settles it**: who comes new goes by who let it in, unasked and for good (modelled). What gives: a newcomer trusts its inviter for what stood on T before. It does so already, as the first to show it T.
 
-**2. An honest end left open.** Ann revokes Mallory, and Ben, not having heard, had just replaced F's keys and sealed them to her. She makes up a fork on A. Ann goes by Ben's end, as he is in, and replaces it, whatever Mallory made up, as Ann asks her own reading alone.
-- **Out on every side**: Alice and Eve revoked each other. Alice let Dave in, and he replaced F's keys; then Alice, or Frank, revokes Dave. Whoever is in and holds the keys of Dave's end replaces it. An outsider who had it first goes on to the new one.
-- **No rule asks what may be on some side.** Each side replaces what its own reading says.
-- **Left**: an end that Dave sealed to himself alone. That is a fork any revoked admin can make; an outsider who had it first stays until its user chooses.
+## What it gives up: who has an old admin key
+What such a one (a lost phone, a revoked admin of A) can do, beside today's rules (spec/actors.md §3.3, §5.4):
 
-**3. Who, when, and rest.** Who revokes, at once; else whoever behind F first finds it due after a complete pass. It rests as each side replaces an end at most once: what one side makes, knowing of the other's revoke, the other leaves (modelled: 20,000 runs; where each replaces the other's too, two in five never rest). Left as today and not modelled anew: seals between actors behind each other (spec/actors.md §7, Left out).
-
-**4. Path keys.**
-- A **certificate** on T, under T's data key, holds the path key, its author F, F's signature, and the actor path from the writer up to F, each step sealed under the data key of the thing it passes. A content commit carries one signature, the path key's. Role commits, successions, and stamps at blind stores carry the whole path themselves.
-- **A certificate is F's as any commit is**, and a content commit by rule 1 goes by its certificate: had, or named.
-- **What an answer names**: the whole path key of somebody still in; single commits of who is out. A path key so named may go on signing. Only F can name one whole, as only those behind F can open the path. Olga, another writer of T, names single commits.
-- **It must not last**: named whole, a key signs without end. So by rule 7 no later answer names an earlier one, but names again. So that this stays small, single commits of who is out go in a vouch of their own, which a later answer names as one (argued). Rule 7 is then: no vouch that names a path key is ever named.
-- **Who learns what**: readers of T see which of F's path keys went on and which ended, so that one of those behind F is out, and which texts were theirs. Those behind F see who, one step in. Blind stores see no certificates.
-- **Today's inner author goes**: the path in the certificate says it once. "Who wrote it is in" is asked of the path.
-
-**5. Several authors.** A header lists its authors, each a certificate or an actor path; each part says which by its place in the list, left out where there is one. Every author signs the whole header. Each part is judged by its author alone, on its thing; a name speaks for a commit's parts on the thing it is on. An answer of F's ends F's parts and no other's. A node checks the signatures of the authors on things it holds. Role commits keep one author and one thing. (Argued.)
-
-**6. Hidden role commits at a new node.** No pending state of their own is needed. Who first reads T takes all it is given as had, and F's answer among it ends what is F's no more. Without the answer it may read something made up; but a peer that holds back the answer could as well hold back any revoke. A node is still asked where T has an open fork.
-- A founder who left long ago and whose keys changed since asks nobody anything (modelled). By today's rules a newcomer is asked in a case much like it (roles-model `a_revoked_founder_does_not_end_the_question`).
-
-**Date takings** go: a succession takes by its answer, never by its date.
-**Purge requests** are role commits to rule 5, as one held back destroys when it comes out, and need write, as the purge does, to be spoken for. With admin asked of them, a purge request that F's people had differs between nodes where F only writes T (modelled).
-**Write and read successions** (argued; the model has one level): an answer to a write succession ends what the replaced write keys signed, not what F's admin key did. A read one replaces no key that signs, and needs no answer.
-
-## Snapshots
-- **A name for a snapshot says that the snapshot is its author's and came in time. It says nothing of the writes in it.** So it does not mend a revoked writer's late write carried there (notes/studies/snapshots.md; its second design does).
-- **A snapshot by replaced keys** is content: it counts where had until F's answer, and then where named. So everybody's writes in it stay in view at who had it. With content hidden until vouched for they would all go.
-- **It can still go for a while.** Ben, behind F, compacted a page that ten people wrote; Ann had not received that when she answered. The snapshot falls at every node, and with it what its readers have dropped, until Ben or any writer who had it vouches. A name for it may come later than one for the texts. Ann, who still holds the texts, names those of F; the other nine people's count by themselves where they are held.
-- No own cover is needed, nor a list that speaks for what a snapshot carries: issues/snapshots-as-plain-content.md fits.
-
-## The price for texts
-Ann takes her lost phone out of her account, from a laptop that does not keep the family's photo thing. What do the others see of Ann's photos there?
-
-| rule | what they see | cost |
+| where | by these rules | today |
 |---|---|---|
-| hidden until vouched for | all of Ann's photos vanish from every screen, and everybody's writes in a snapshot of hers, until a node of Ann's or another writer who had them is up. Where Ann alone writes, until hers is | none in rules, but it cannot hold for role commits, so content would need a rule of its own |
-| **shown until Ann's own node has answered** (the design) | nothing changes for who had them. What the phone sent out late to somebody who had not heard shows there too, until Ann's answer | the same rule as for roles; nodes differ until the answer |
-| shown for good where had | the phone's late photos stay with some for ever | nodes differ for good |
+| a node that it reaches before S does | what it signs counts there until somebody answers | until S comes: S takes by its date what came after that. So **more** |
+| a node that had S first | nothing, but an entry in the list of forks | nothing |
+| who comes new | asked, if that one grants it a role too | T is pending while a hidden role commit matters, until an admin answers |
+| by a rival of S | a fork of F's keys; a newcomer is asked if let in by both | the same; where an admin has answered, a newcomer is not asked, and goes by that admin's side unshown |
 
-The second. Whole path keys make the answer small, and do not shorten the wait by themselves.
+**The first row is the price**, and a question for Tess. At a node that had not heard, the lost phone lets a friend in; that friend reads what that node's side writes, as on any side of a fork, until F's people or another admin open T, or the node's user chooses. Going by the date instead lets whoever once was an admin take all it gave by dating its own succession back: the choice that the branch met before (`git show 9513334515`, What cannot be had).
 
-## What users notice
-1. A change of keys hides nothing that people had. Who comes new is asked nothing, but where F's people replaced keys apart and have not joined them yet.
-2. What a lost device sent just after it was put out may show at who had not heard, until the owner's node opens that thing. Today it goes as soon as the change of keys is heard of.
-3. **Unaware**: Ben, as the account, revokes Mallory from T; Ann, not having heard, changes the account's keys and answers. Mallory is in again until Ben's or another admin's node vouches for his revoke, and can use that to make a fork. It is what happens where Ann revokes Ben in his own name (notes/studies/what-stands.md, What users lose). The model reads the two alike. So issues/simplify-successions.md, 7 is that known loss, not a fault of its own.
+## Why each rule holds
+- **Same commits, same side, same reading**: by construction, as the reading takes nothing else. The model asserts more after every step: where no fork is shown, a node reads as one with no side that holds the same. With what was had counted and not shown (control `local`) the check fails at once.
+- **Trust** in whose a commit is holds only while it is in question, and gives nothing else: whether the act stands is judged as ever. So notes/studies/what-stands.md applies with each node's sides as given (argued). A name gives no side: who read a commit by a voucher's word alone drops it with the voucher.
+- **3 alike for givings**: F let Olga in, and Olga revoked Mallory. If F's giving fell, so would that revoke (modelled).
+- **5 older keys only**: an admin whom a rival of F's keys reached first answers that; it must not end what F's people sign by the honest ones. Two honest answers made apart do not touch each other's line for the same reason (modelled).
+- **6 what it is against**: Ben puts Cat out of F. Cat lets D in by the old keys at Ann, who has not heard, and Ann's answer names that. It says nothing against Ben's succession, so D falls (modelled). The level: who has only write behind F names nothing that takes F's admin key (modelled). A grant by may-grant is named by who may grant (modelled).
+- **7** closes what is named ahead: a vouch for a grant that nobody was shown is not received until the grant is, so no revoker keeps it. Waiting for ever harms only its writer: an honest commit names only what its writer held, and hands on with it.
+- **9 its last part**: who left may date her own succession before all she did, and then nobody could vouch for any of it. Going by receipt there is safe, as she has no role to make things up by (argued).
+- **12, 13** rest as each side replaces an end at most once, and no end stays that one out on every side made or opens, if somebody in holds its keys (modelled, each with a control).
+- **Only runs, or less**: 10 is shown by one story; that 8 should not wait until something has fallen is argued.
 
-## What goes
-**spec/actors.md**
-- §3.2: 3 rules become rule 9 and 10, and that a rival stays out until the next batch goes. §2, §3.1: handing over, and putting out.
-- §4.1: signing with a key of each end. §4.2: being asked set by set along each line, the date on both clocks, **What a date takes**. §4.3: what a hidden commit is.
-- §5.2 to §5.4 whole: words against a succession, answers as an admin's too, hidden role commits that may matter. §5.5: when S surely takes nothing, the admin's vouch that names nothing.
-- §6: the second signature on each commit.
-- §8: Tended by what is sure, Handing over.
+## The findings of the attack
+An earlier form of this, in which what a node had counted until an answer, was attacked (this note as of 1bd433a115). Its stories are in the model.
 
-**spec/validity.md**
-- §1.1, §1.3: a succession's taking, and its needs. §1.5: waiting on words for whose a commit is, and on a date's takings. §5.1: successions in the trust set beside their takings.
-- §1.7: what each word is against; that a list's word falls with a later lowering that does not repeat it; the lesser demand for content; that lists name successions; own covers.
-- §1.8: vouching for a succession. §5.4: pending for a hidden role commit.
+| finding | now |
+|---|---|
+| same commits read otherwise, unshown | covered: the reading takes the commits and the side alone |
+| a name speaks against what its writer had not heard of | covered by 6 |
+| two honest answers end each other | covered by 5; work after it needs 10 |
+| the level of the key is lost; may-grant | covered by 6 |
+| who else may speak waits until something has fallen | covered by 8 |
+| a closed actor cannot answer | covered where T has another admin (5) |
+| leaves undone by the next change of keys | **in part**: shown, and mended by an admin's name. Where F was the only admin nobody can |
+| keys sealed at second hand | **outside**: D, let in by a made-up grant, lets M in, and a node on that side seals to both, as on any side of a fork |
+| rivals behind an actor left out twice in one batch | **outside**: not modelled; spec/actors.md §3.2 has a stop for it, to be kept |
 
-**Code** (by what it does; not traced to functions): in osis-perm the judging of words against successions, date takings, answers by admins and hidden commits that matter; in osis-engine the writers of these. `View::aside`, `How::left` and most of `Off` in roles-model, which whose-model can replace once it has levels, may-grant and leaves.
+**Two clauses follow from no principle here**: that F denies a leave by its keys alone (5), without which a made-up leave puts a reader out for good; and signing with each end (10).
 
-**The count**, of numbered rules and bullets, with today's counted from the text and the new ones estimated from the rules above:
+## What stays wrong
+- **An answer by one who had not heard** of a revoke by F ends it, as a revoke of an admin by one unaware ends theirs (notes/studies/what-stands.md, What users lose). An admin that had it vouches for it. Where an admin of T answers as F's people are gone, a revoke of F's that only a writer had is lost so.
+- **Leaves**: where F was the only admin, nobody names its leave, and who heard of later keys first still has F in, as a listed fork.
+- **Texts**: out of view at every node from when S comes until they are named. A snapshot by the old keys takes everybody's writes in it along, where their own commits are dropped (notes/studies/snapshots.md). A name for a snapshot says only whose it is and that it came in time, nothing of the writes in it, and can come later than one for the texts, where who answers first did not have it.
 
-| | today | then |
+## Path keys and several authors
+notes/studies/path-keys.md settles both, and it fits: what a path key signs counts as signed with the keys that signed its certificate, and F certifies again under its new keys what it would name. So rules 1 to 10 say nothing of path keys. Each part of a commit by several authors is asked about its own author's keys.
+
+## Against today's rules
+**This is today's design with its rule on arrival put right**, not another one: each step that made it sound brought back a rule of today's. Kept: names and what they are against, answers as takings, asking at each succession, a key of each end, forks of keys, loops and trust. So if it is built, I would edit osis-perm and its spec and not rebuild them: less work and less risk, as the tests of what is kept go on guarding it (judgment). What differs:
+- **Goes** in spec/actors.md: in time as a reason to count, and **What a date takes** (§4.2); hidden role commits that may matter, and their pending (§5.4); handing over and putting out (§2, §3.1, §8); what is due but not surely (§8, Tended); the second signature on each commit, for the certificate (§6).
+- **Goes** in spec/validity.md: a succession's taking by its date (§1.1, §1.3, §1.5); lists that name successions, that a list's word falls with a later lowering which does not repeat it, the lesser demand for content, own covers (§1.7); pending for a hidden role commit (§5.4).
+- **New**: 3 and 4, the waiting of 7 for what is named (the basis waits already, spec/commits.md §2), and when an end is another side's (12).
+
+| numbered rules and bullets | today | then (estimate) |
 |---|---|---|
-| spec/actors.md §3 to §5: keys gone by, authored, words | 33 | 9 |
+| spec/actors.md §3 to §5 | 33 | 15 |
 | §6 who wrote it | 6 | 3 |
-| §8 replacing keys | 11 | 5 |
-| spec/validity.md §1.5 loops | 14 | 11 |
-| §1.7 words, §1.8 what a writer names | 26 | 15 |
-| **together** | **90** | **43** |
-
-spec/actors.md §7 (17, the seeds of an actor) stays but for a line.
+| §8 replacing keys | 11 | 6 |
+| spec/validity.md §1.5 loops | 14 | 12 |
+| §1.7 words, §1.8 what a writer names | 26 | 18 |
+| **together** | **90** | **54** |
 
 ## What was modelled
-One thing; five actors, one with three people behind it; grants at write and admin, revokes, texts, purge requests, vouches, successions, apart and joined. Mallory is in under two names, acts, keeps things back and names them, is put out, then makes up anything at any date by the keys she had and by rivals of the new ones, and picks the order in which each node hears each commit.
-- **Asked**: what is hers counts nowhere, and nobody's reading moves, but in a fork that is shown; all who heard all read alike; who comes new reads as they do; it comes to rest.
-- **Found in 20,000 plays**: none. Of 14,464 where hers comes amid the news that she is out, 2,520 end in a fork of T or of F's keys, shown.
-- **Controls, of 20,000 plays**: what was had says nothing (over 1,000 faults); an answer ends nothing (newcomers taken in, 4,511); what names the unseen does not wait (546); another admin answers (4); what stood is trusted (over 1,500); nothing is trusted (669 more forks at people who had read T). Of 1,200 plays: no answer where there is nothing to name (6), names for what came after the change's date (340). The answer by another admin is caught rarely, so a fault as rare may be left.
-- **Keys** (`ends`): five people behind F, two sides or one, one person out on both. 20,000 runs rest, with no end left to one who is out everywhere that somebody in could replace. Each control fails: an end by one who is out only passed over (a third of the runs leave one open), another side's replaced too (two in five never rest), one made by who is in left alone (a third).
+One thing; five actors, one with three people behind it; grants, may-grant, leaves, revokes, texts, purge requests, vouches, admin and write successions, apart and joined. Somebody is in under two names, keeps things back and names them, is put out, makes up anything at any date, and picks the order in which each node hears each commit.
 
-**Not modelled**: levels of keys and write successions; may-grant; leaves; path keys; several authors; snapshots; two actors behind each other; blind stores; rule 8's sealing. Forks made by people before Mallory is out are set aside, and so is a fork of keys with a rival of hers, as shown.
+**What the plays show, and do not**: in 6,000 with somebody who lies no fault was found. A fault is something unshown: one reading otherwise than another, or a commit of hers counting. Of these, 1,064 ended with a side shown somewhere, 25 with somebody in asked, 218 with who comes new asked. That is no proof. Of 400 plays each with a rule left out, the check finds what was had counting unshown (2,727 steps), names against what was not heard of (8), names for what came after the date (42), and unspoken role commits falling (24). It does not find the others; of those, answers, named ahead, the key level, sides from who let one in, and what came first are shown by a story each. 8 (at once) and the last part of 9 by none.
 
-## Attacked
-Stories: whose-model `tests/attack.rs`. Honest people long apart, some gone for good: `tests/apart.rs`. Each mend is a switch in `Mend`.
-
-**The principle fails.** By rules 1 and 2 two nodes with the same commits read differently, outside any fork, until F answers, and for good where it never does. vision/abstract-model.md (Commit) asks that the same commits read alike in whatever order they came.
-
-**These outlive "had"**, heaviest first:
-1. **A name speaks against what its writer had not heard of** (rule 4). Ben puts Cat out of F, replaces F's keys and answers. Cat, by the old keys, makes D an admin of T, and shows only Ann, who has not heard. Ann's node replaces the keys too (Cat can bring that about, by leaving), and her answer names D's grant. Joined, D is an admin for good, and nothing is shown. Two revokes keep what both name; two answers keep what either does.
-   - The search missed it, as nobody in it replaced keys that they found due by themselves. Once they do, 802 of 14,464 plays go wrong.
-   - Mend: a name says which changes of keys and which lowerings it is against, as spec/actors.md §5.1 has it, and a later answer repeats a name only if it, or its writer, can speak against each change. With that, and 4 below: 6 of 14,465, and 16 of 20,000 elsewhere. Of those looked at, each had an admin who revoked F without having heard of its new keys: that takes F's answer away, and F has no role to give another. No mend seen, but that the admin revokes again.
-2. **Two honest answers end each other** (rule 3). Ann and Ben replace F's keys apart. Until somebody joins that, whoever hears both at once has an open fork on T; and only who made the latest may join (rule 11), who may be gone for good. Work signed by one end is nothing where the other came first. Mend: sign with a key of each end held (spec/actors.md §4.1, which What goes drops). Of 2,000 runs with Ann gone, forks go from 66 to 15.
-3. **The level of the key is lost** (rules 3, 4). Who has only write behind F names, by F's write key, a grant made up by F's old admin key, and it stands. Mend, for this and 5: a name needs the role **and the key** that doing the same oneself would.
-4. **Who else may speak waits until something has fallen** (rule 8). So where F's people are away, who comes back is never told what F did before, though an admin who knows is there. Mend: speak at once, as spec/actors.md §5.5 has it.
-5. **May-grant** (rule 4). F may grant without being an admin, so its answer cannot name its own grants. With everybody honest and online, 15 of 2,000 runs stay apart for good; with the mend of 3, none.
-6. **Leaves.** Who has left cannot answer, so the next change of F's keys undoes the leave at who had not heard of it. If Ann leaves as F while Ben answers apart, one node shows a fork and another has F still in. Mend: an admin closes every leave, as spec/permissions.md §2.5 does for may-grant. None seen where F was the only admin. And an answer must be able to end a leave with any role, or a made-up leave puts out a reader for good.
-7. **Keys at second hand** (rule 8). D, let in by a made-up grant of F's, lets M in by its own good key; M is sealed T's key, though D is not. So is whoever a rival of F's keys lets in, as its keys are an end and not replaced. Mend: seal to nobody whose role hangs on a commit that is not sure to be its author's. The same should hold for purges and all else that cannot be taken back.
-8. **A closed actor** (argued). A closing succession gives no keys, so nobody can answer it, and what was made up by F's old keys is never ended. An actor should leave its things before it closes.
-
-**Hold, argued only**
-- **Rule 5**: names cannot go round, as they are hashes, and what never comes harms its writer alone. But every check by which one node may refuse a role commit that another took now also turns off a revoke that names it.
-- **Two hostile together** (rules 10, 11): Cat, still in, seals an end to Mallory and says she had heard that Mallory is out. It is then left alone as another side's. That gives no more than handing over the keys, and ends once Cat is out, if somebody in holds them. "That revoke" must mean the one by which Mallory is out now: after a revoke, a grant and a revoke again, the first must not do.
-- **A write succession beside a rival admin one** goes with the set it is of. A text that Cat wrote by the old write key stands if Ann had it, as today.
-- **Several actors deep**: whether F's end is good turns on who is in behind it, which may turn on F's own commits. spec/actors.md §3.2 stops that within one batch, and What goes drops it. Keep it until a model shows that it is not needed.
-
-**Falls with "had"**
-- Whether an older commit counts where it comes after the new keys: a node that comes back hears of the keys first. So everybody may hold Ben's honest revoke, signed before he heard, and go on sealing keys to who is revoked, until somebody behind F names it.
-- What a node had that was restored, let in again, or dropped a body (spec/validity.md §2.4 counts that as never received, and rule 7 needs it). First reading takes everything, coming back nearly nothing.
-- Who comes new takes all that the old keys make up, until F answers.
-
-**The count of 43** leaves out what 1 to 4 and 8 bring back, that a commit passes at each end, and the stop within a batch: about 50 (guess).
-
-**Not tried**: a model of two actors behind each other, and of two hostile parties; levels, leaves and may-grant beside somebody who lies, in random plays; read successions; whether a node in truth hears of keys first, against the code.
+**Not modelled**: two actors behind each other, two hostile together, blind stores, sealing of data keys, snapshots, read successions; may-grant, leaves and write keys beside somebody who lies, but in stories.
 
 ## Turned down
 | rule | smallest counterexample |
 |---|---|
-| Hidden until vouched for, role commits too (vision read literally) | Mallory minted T and let F in; F revoked her; Rita has that. F's keys change, and Rita hears so before the vouch. The revoke is hidden, Mallory is admin and revokes F. The vouch rests on F's role and comes too late: Rita stays on her side, unshown (modelled). Note: this fails because Rita silently trusted Mallory's revoke during the unanswered gap, not because every non-`had` rule is impossible (making unanswered conflicting role commits pend/fork instead was not modelled here) |
-| What stood in the last reading is its author's | Mallory, an admin, vouches for a grant made up by F's old keys, and is revoked. It stays (modelled) |
-| A succession is held back at a node until its answer on T comes | the lost phone goes on writing as F until Ann's node opens T, and Mallory, who passes on the succession alone, drags that out. Held back is only what it takes of the past: rule 1 |
-| Another admin answers for F | Mallory's rival of F's keys reaches Olga first. Olga answers by it, and F's honest line falls at every node (modelled) |
-| F answers only where it has something to name | a newcomer shown a grant made up by the old keys takes it (modelled) |
-| An end by one who is out is passed over | Dave's, above (modelled) |
+| What a node had counts until a first vouch (the old design: notes/studies/actor-keys.md, Old commits) | two nodes with the same commits read otherwise, unshown, and for good where nobody vouches; the cost stood there already |
+| A role commit does not count until named | Mallory minted T and let F in; F revoked her. F's keys change, and Rita hears so before any vouch. Mallory is admin, and revokes F. The vouch rests on F's role and comes too late (modelled) |
+| It counts until an answer | the lost phone makes a friend an admin at every node (modelled) |
+| What stood in the last reading is its author's | Mallory, an admin, vouches for a grant made up by F's old keys, and is revoked. It stays (modelled in an earlier form) |
+| A succession is held back at a node until its answer comes | the phone writes on as F until somebody opens T (argued) |
+| A name speaks against every change | Cat, above (modelled) |
+| No name outlives who gave it | F revoked the founder and names its own grant; after its next change of keys it would have to name that again by a role that rests on it: no rest (modelled in an earlier form) |
+| A key is sealed only by what no fork touches | F founded T. Until somebody of F's opens T, no data key could rotate there, and the lost phone reads on. Each side seals by its own reading, as in any fork |
+| Without a side everybody is asked | each newcomer after a founder that left (modelled) |
 
-## For Tess
-1. **When a commit came goes on counting, until its actor has answered.** vision/permissions.md has arrival decide only who may vouch. Read literally, a revoked admin comes back (Turned down, first row). May vision say: what a node had from an actor before its keys changed stands until that actor says what it keeps?
-2. **Only somebody behind F can say what F keeps.** If nobody of theirs opens T again, what the lost phone sent out late stays with who had it, and newcomers may be shown more. An admin of T can revoke F. Is that bearable?
-3. **The price for texts**: as the table has it, the middle row?
+## Open, for Tess
+1. **Until somebody who may vouches, a role change signed with replaced keys is shown as a fork**, each node staying on what it read before. May vision say so? It leaves this open now.
+2. **The lost phone gains something**: at a node it reaches before the news does, what it signs there counts until somebody of Ann's, or another admin, opens the thing. Today it counts until the news comes. The other way, whoever once was an admin can take back all it ever granted. Is the first bearable?
+3. **Who comes new trusts who let it in** for what stood before. Is that right where a founder is long gone and cannot speak? Else each newcomer is asked.
