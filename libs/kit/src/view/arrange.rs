@@ -177,29 +177,27 @@ fn outline(cx: &Cx, t: Tid, mut shape: Shape) -> Result<Block> {
     )
 }
 
-/// A thing's rows of a stream, newest first by `sort_key`: its facets', or one entry at its change
-/// time if none expands it; at most `n`, those sorting before `before` when given.
-fn stream_rows(cx: &Reader, t: Tid, before: Option<&str>, n: usize) -> Vec<Entry> {
+/// A thing's rows of a stream at `at`, with their places (`Facet::stream`): its facets', or one entry at its change time if
+/// none expands it.
+fn stream_rows(cx: &Reader, t: Tid, at: &At, n: usize) -> Result<Vec<(String, Entry)>> {
     let mut out = Vec::new();
     for f in cx.registry.facets.iter() {
         if f.applies(cx, t).unwrap_or(false) {
             // what a facet cannot read it leaves out
-            let _ = f.stream(cx, t, before, n, &mut out);
+            let _ = f.stream(cx, t, at, n, &mut out);
         }
     }
-    if out.is_empty() && let Ok(s) = cx.summary(t) {
-        let mut e = Entry::of(t, &s);
+    if out.is_empty() {
+        let mut e = one(cx, t)?;
         e.time = cx.changed(t).ok().flatten();
-        if before.is_none_or(|b| sort_key(&e).as_str() < b) {
-            out.push(e);
-        }
+        out.push(e);
     }
-    out
+    Ok(out.into_iter().map(|e| (sort_key(&e), e)).filter(|(k, _)| at.takes(k)).collect())
 }
 
 /// A thing's newest rows, shared by whatever merges it: one new row reruns this thing's only.
-fn head(cx: &Reader, t: Tid) -> Result<Rc<Vec<Entry>>> {
-    cx.memo(("stream head", t), |r, &(_, t)| Ok(stream_rows(r, t, None, STREAM_HEAD)))
+fn head(cx: &Reader, t: Tid) -> Result<Rc<Vec<(String, Entry)>>> {
+    cx.memo(("stream head", t), |r, &(_, t)| stream_rows(r, t, &At::End, STREAM_HEAD))
 }
 
 /// A stream row's place: sorts by time, then key. A facet's rows must sort so newest first
@@ -214,56 +212,29 @@ pub fn split_sort_key(k: &str) -> Option<(u64, &str)> {
     Some((t.parse().ok()?, key))
 }
 
-/// Rows of `things` merged oldest first. Heads cover what is near the end; deeper a thing is read
-/// past the anchor directly, one page (its rows there are in no other page's way).
+/// Rows of `things` merged oldest first. A thing's head answers where it covers the page; else the thing is read there, one
+/// page.
 pub fn stream_page(cx: &Reader, things: &[Tid], at: &At, n: usize) -> Result<Page<Entry>> {
     let mut rows: Vec<(String, Entry)> = Vec::new();
     let mut more = false;
-    match at {
-        // the end is the rows before no key
-        At::End | At::Before(..) => {
-            let k = match at {
-                At::Before(k, _) => Some(k.as_str()),
-                _ => None,
-            };
-            for t in things {
-                let h = head(cx, *t)?;
-                let older = h.iter().filter(|e| k.is_none_or(|k| sort_key(e).as_str() < k)).count();
-                // the head holds a page past the anchor, or all there is
-                if h.len() < STREAM_HEAD || older >= n {
-                    more |= older > n || h.len() >= STREAM_HEAD;
-                    rows.extend(h.iter().filter(|e| k.is_none_or(|k| sort_key(e).as_str() < k)).map(|e| (sort_key(e), e.clone())));
-                } else {
-                    let got = stream_rows(cx, *t, k, n + 1);
-                    more |= got.len() > n;
-                    rows.extend(got.into_iter().map(|e| (sort_key(&e), e)));
-                }
-            }
-            rows.sort_by(|a, b| a.0.cmp(&b.0));
-            more |= rows.len() > n;
-            let cut = rows.len().saturating_sub(n);
-            rows.drain(..cut);
+    for t in things {
+        let h = head(cx, *t)?;
+        let here = h.iter().filter(|(k, _)| at.takes(k));
+        // it holds all there is, or reaches the page's far end
+        let (all, from) = (h.len() < STREAM_HEAD, matches!(at, At::From(..)));
+        if all || if from { here.clone().count() < h.len() } else { here.clone().count() >= n } {
+            more |= !all && !from;
+            rows.extend(here.cloned());
+        } else {
+            rows.extend(stream_rows(cx, *t, at, n + 1)?);
         }
-        At::From(k, _) => {
-            for t in things {
-                // heads cover the end; further back asks for more until the anchor is reached
-                let mut m = STREAM_HEAD;
-                loop {
-                    let got = if m == STREAM_HEAD { (*head(cx, *t)?).clone() } else { stream_rows(cx, *t, None, m) };
-                    let done = got.len() < m || got.last().is_some_and(|e| sort_key(e) <= *k);
-                    if done {
-                        rows.extend(got.into_iter().filter(|e| sort_key(e) >= *k).map(|e| (sort_key(&e), e)));
-                        break;
-                    }
-                    m = m.saturating_mul(4);
-                }
-            }
-            rows.sort_by(|a, b| a.0.cmp(&b.0));
-            more |= rows.len() > n;
-            rows.truncate(n);
-        }
-        // a stream opens at its end and never asks for its start
-        At::Start => {}
+    }
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    more |= rows.len() > n;
+    if matches!(at, At::From(..)) {
+        rows.truncate(n);
+    } else {
+        rows.drain(..rows.len().saturating_sub(n));
     }
     Ok(Page { rows: rows.into_iter().map(|x| x.1).collect(), more, first: None, total: None })
 }

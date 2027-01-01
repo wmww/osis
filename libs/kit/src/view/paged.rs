@@ -30,6 +30,17 @@ pub enum At {
     Before(String, Option<usize>),
 }
 
+impl At {
+    /// Whether the row `key` is on the side asked for, in a list its keys sort.
+    pub fn takes(&self, key: &str) -> bool {
+        match self {
+            At::Start | At::End => true,
+            At::From(k, _) => key >= k.as_str(),
+            At::Before(k, _) => key < k.as_str(),
+        }
+    }
+}
+
 /// A window of a list, in list order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page<T> {

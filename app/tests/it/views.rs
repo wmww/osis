@@ -583,6 +583,10 @@ fn stream_pages_have_no_gaps_or_duplicates() {
     }
     assert_eq!(got.len(), 301, "every row before the live one, once");
     assert!(got.windows(2).all(|x| x[0] < x[1]), "strictly ordered, so no duplicates");
+    // a place far back, as the window a list scrolled there asks for
+    let keys = |at: &At, n| stream_page(&cx, &[c], at, n).unwrap().rows.iter().map(key).collect::<Vec<_>>();
+    assert_eq!(keys(&At::From(got[10].clone(), None), 16), got[10..26]);
+    assert_eq!(keys(&At::Before(got[290].clone(), None), 280), got[10..290]);
 }
 
 /// A chat of `n` messages (each answering the first) shown as the shell shows it; then `change`

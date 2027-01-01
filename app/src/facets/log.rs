@@ -2,6 +2,7 @@
 //! osis_chat (its keys and rules). The sender's name is the profile's `name.0`, else `OSIS_CHAT_NAME`.
 
 use osis_kit::view::arrange::{split_sort_key, stream};
+use osis_kit::view::paged::At;
 use osis_kit::view::{Act, Action, Block, Chip, Composer, ComposerField, Cx, Do, Entry, Facet, Icon, Input, Mark, Section, Summary};
 use osis_kit::store::{Data, Reader};
 use crate::schema::{DRAFT, REPLY_TO};
@@ -116,12 +117,23 @@ fn quote_memo(r: &Reader, c: Tid, id: CommitId) -> Result<std::rc::Rc<Option<Str
     r.memo(("quote", c, id), |r, &(_, c, id)| quote(&r.db, c, id))
 }
 
-/// Up to `n` messages from `from`, newest first, `me` the reader's own actor; `quote` names an answered message. One page
-/// read: its cost is the page's, however long the chat.
-fn lines(db: &Reads, me: osis::ActorId, c: Tid, from: Start, n: usize, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
-    let page = db.history(&osis_chat::messages(c), from, n)?;
-    let mut out = Vec::with_capacity(page.items.len());
-    for k in &page.items {
+/// The next `n` messages from `from`, in that order, all there are where fewer. It costs what it returns, however long the
+/// chat.
+fn page(db: &Reads, c: Tid, mut from: Start, n: usize) -> Result<Vec<Commit>> {
+    let mut out = Vec::new();
+    loop {
+        let page = db.history(&osis_chat::messages(c), from, n - out.len())?;
+        let last = page.items.last().map(|k| k.place);
+        out.extend(page.items);
+        let Some(last) = last.filter(|_| page.more && out.len() < n) else { return Ok(out) };
+        from = if matches!(from, Start::Oldest | Start::After(_)) { Start::After(last) } else { Start::Before(last) };
+    }
+}
+
+/// `messages` as they show, `me` the reader's own actor; `quote` names an answered message.
+fn lines(messages: &[Commit], me: osis::ActorId, c: Tid, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
+    let mut out = Vec::with_capacity(messages.len());
+    for k in messages {
         let Some(p) = k.at(c, MSG) else { continue };
         let reply_to = match &p.body {
             Body::Value(Some(m)) => m.reply(),
@@ -140,7 +152,7 @@ fn lines(db: &Reads, me: osis::ActorId, c: Tid, from: Start, n: usize, mut quote
 /// The newest `n` messages, oldest first, read outside a view.
 pub fn recent(db: &osis::Reads, c: Tid, n: usize) -> Result<Vec<Line>> {
     let me = osis_account::Account::of(db)?.map_or(db.actor(), |a| a.actor());
-    let mut out = lines(db, me, c, Start::Newest, n, |r| quote(db, c, r))?;
+    let mut out = lines(&page(db, c, Start::Newest, n)?, me, c, |r| quote(db, c, r))?;
     out.reverse();
     Ok(out)
 }
@@ -205,6 +217,11 @@ fn entry_of(c: Tid, s: &Summary, l: &Line) -> Entry {
     e
 }
 
+/// The message of a row, by its key (`entry_of`).
+fn message_of(key: &str) -> Option<CommitId> {
+    key.rsplit('/').next()?.parse().ok()
+}
+
 impl Facet for LogFacet {
     fn id(&self) -> &'static str {
         ID
@@ -251,24 +268,41 @@ impl Facet for LogFacet {
         }
         Ok(Section { blocks, foot })
     }
-    fn stream(&self, cx: &Reader, t: Tid, before: Option<&str>, n: usize, out: &mut Vec<Entry>) -> Result<()> {
+    fn stream(&self, cx: &Reader, t: Tid, at: &At, n: usize, out: &mut Vec<Entry>) -> Result<()> {
         let mine = format!("{t}/");
-        let from = match before.map(split_sort_key) {
-            None => Start::Newest,
-            Some(None) => return Ok(()),
-            Some(Some((ms, key))) => match key.strip_prefix(&mine).and_then(|p| p.parse::<Place>().ok()) {
-                Some(p) => Start::Before(p),
-                // another thing's row: this chat's rows of its time sort all before it or all after
-                None => Start::Before(Place::at(Time(if mine.as_str() < key { ms.saturating_add(1) } else { ms }))),
+        // a row's place, and its message where it is one of this chat's: any other's sorts beside all this chat has of its time
+        let place = |k: &str| -> Option<(Place, Option<CommitId>)> {
+            let (ms, key) = split_sort_key(k)?;
+            Some(match key.strip_prefix(&mine).and_then(|p| Some((p.parse().ok()?, message_of(key)?))) {
+                Some((p, id)) => (p, Some(id)),
+                None => (Place::at(Time(if mine.as_str() < key { ms.saturating_add(1) } else { ms })), None),
+            })
+        };
+        let messages = match at {
+            At::Start | At::End => page(&cx.db, t, Start::Newest, n)?,
+            At::Before(k, _) => match place(k) {
+                Some((p, _)) => page(&cx.db, t, Start::Before(p), n)?,
+                None => return Ok(()),
+            },
+            At::From(k, _) => match place(k) {
+                Some((p, own)) => {
+                    let mut v = Vec::new();
+                    if let Some(id) = own {
+                        v.extend(osis_chat::message(&cx.db, t, id)?);
+                    }
+                    v.extend(page(&cx.db, t, Start::After(p), n.saturating_sub(v.len()))?);
+                    v
+                }
+                None => return Ok(()),
             },
         };
         let s = cx.summary(t)?;
-        out.extend(lines(&cx.db, cx.me()?, t, from, n, |r| Ok((*quote_memo(cx, t, r)?).clone()))?.iter().map(|l| entry_of(t, &s, l)));
+        out.extend(lines(&messages, cx.me()?, t, |r| Ok((*quote_memo(cx, t, r)?).clone()))?.iter().map(|l| entry_of(t, &s, l)));
         Ok(())
     }
     fn stream_row(&self, cx: &Cx, e: &mut Entry) -> Result<()> {
         if cx.may_write(e.thing)?
-            && let Some(id) = e.key.rsplit('/').next().and_then(|p| p.parse::<CommitId>().ok())
+            && let Some(id) = message_of(&e.key)
         {
             e.actions = vec![Chip::action(Icon::Back, "Reply", Do::new(Reply(cx.path(), Some(id))))];
         }
