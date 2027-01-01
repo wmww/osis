@@ -383,3 +383,25 @@ fn text_session_refused_commit_keeps_edits() {
     db.settle().unwrap();
     assert_eq!(s.text(), "gone");
 }
+
+// Nothing of a session keeps the node open once it is dropped: a call of its watch in flight ends first.
+#[test]
+fn a_dropped_session_lets_the_node_close() {
+    let (db, t, k) = setup();
+    let (entered, rx) = channel();
+    let (go, wait) = channel::<()>();
+    let wait = Mutex::new(wait);
+    let s = TextSession::open(&db, t, k.clone(), osis::Path::root(), move |_| {
+        entered.send(()).unwrap();
+        let _ = wait.lock().unwrap().recv();
+    }).unwrap();
+    write(&db, t, &k, Some("a"));
+    recv(&rx);
+    let h = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        go.send(()).unwrap();
+    });
+    drop(s);
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    h.join().unwrap();
+}

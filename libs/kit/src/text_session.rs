@@ -11,7 +11,7 @@
 
 use osis::{DynamicAspectKey, Error, Osis, Path, Reads, Result, Tid, Value, Watch};
 use std::ops::Range;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 /// The pause without typing that commits. Minor: at 0 every keystroke is a commit, at infinity
@@ -141,21 +141,25 @@ struct State {
 /// Called between a save's snapshot and its commit (tests).
 pub type SaveHook = Arc<dyn Fn() + Send + Sync>;
 
-struct Session {
+/// The node, and the watch of the field: what it last read is what the session last took from it.
+struct On {
     db: Osis,
+    watch: Watch,
+}
+
+struct Session {
     tid: Tid,
     key: DynamicAspectKey,
     path: Path,
     /// Taken briefly, by keystrokes too; never held across a call of osis.
     st: Mutex<State>,
     /// Held across a save or a merge: at most one in flight, so no edit is committed twice and
-    /// `base` changes only here.
-    save: Mutex<()>,
+    /// `base` changes only here. None once the `TextSession` is gone: its drop waits for whoever is at either, so nothing of a
+    /// session keeps the node open after.
+    save: Mutex<Option<On>>,
     tell: Box<dyn Fn(Told<'_>) + Send + Sync>,
     pause: Duration,
     hook: Option<SaveHook>,
-    /// Of the field; what it last read is what the session last took from it.
-    watch: OnceLock<Watch>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -173,29 +177,28 @@ impl Session {
     }
 
     /// `field`, and called again once it differs from this.
-    fn follow(&self) -> Result<String> {
-        match self.watch.get() {
-            Some(w) => w.read(|r| self.field(r)),
-            None => self.field(&self.db),
-        }
+    fn follow(&self, on: &On) -> Result<String> {
+        on.watch.read(|r| self.field(r))
     }
 
     /// Commits `base -> buf`: whether anything changed.
     fn save(&self) -> Result<bool> {
-        let saved = {
-            let _g = lock(&self.save);
-            self.save_held()?
+        let (saved, other) = {
+            let g = lock(&self.save);
+            let Some(on) = &*g else { return Ok(false) };
+            let (told, saved) = self.save_held(&on.db)?;
+            (saved, saved && self.follow(on).is_ok_and(|now| now != told))
         };
         // what another wrote beside it is merged now: the watch tells only what differs from what it read
-        if saved.1 && self.follow().is_ok_and(|now| now != saved.0) {
+        if other {
             self.merge();
         }
-        Ok(saved.1)
+        Ok(saved)
     }
 
     /// `save` with `save` held: the text the field was told (the new `base`), and whether that was anything. The buffer is
     /// snapshotted, committed unlocked, and the snapshot becomes `base`: typing meanwhile stays pending.
-    fn save_held(&self) -> Result<(String, bool)> {
+    fn save_held(&self, db: &Osis) -> Result<(String, bool)> {
         let (base, buf) = {
             let st = lock(&self.st);
             (st.base.clone(), st.buf.clone())
@@ -206,10 +209,10 @@ impl Session {
         if let Some(h) = &self.hook {
             h();
         }
-        if self.db.aspects(self.tid)?.is_empty() {
+        if db.aspects(self.tid)?.is_empty() {
             return Err(Error::UnknownThing { tid: self.tid });
         }
-        let mut w = self.db.write();
+        let mut w = db.write();
         w.at(self.tid, self.key.clone()).path::<String>(self.path.clone()).edit(&base, &buf)?;
         w.commit()?;
         lock(&self.st).base = buf.clone();
@@ -222,12 +225,13 @@ impl Session {
     /// wins), except on a thing not here, where it stays pending.
     fn merge(&self) {
         let g = lock(&self.save);
-        match self.follow() {
+        let Some(on) = &*g else { return };
+        match self.follow(on) {
             Ok(now) if now != lock(&self.st).base => {}
             _ => return,
         }
         let (merged, edits) = loop {
-            let told = match self.save_held() {
+            let told = match self.save_held(&on.db) {
                 Ok((told, _)) => Some(told),
                 Err(e) => {
                     let gone = matches!(e, Error::UnknownThing { .. });
@@ -238,7 +242,7 @@ impl Session {
                     None
                 }
             };
-            let Ok(merged) = self.follow() else { return };
+            let Ok(merged) = self.follow(on) else { return };
             let mut st = lock(&self.st);
             if told.is_some_and(|t| t != st.buf) {
                 continue;
@@ -300,15 +304,24 @@ impl TextSession {
     /// `open`, with its pause and `SaveHook` (tests).
     pub fn open_with(db: &Osis, tid: Tid, key: DynamicAspectKey, path: Path, tell: impl Fn(Told<'_>) + Send + Sync + 'static, pause: Duration, hook: Option<SaveHook>) -> Result<TextSession> {
         let st = State { base: String::new(), buf: String::new(), last_edit: None, armed: false };
-        let s = Arc::new(Session { db: db.clone(), tid, key, path, st: Mutex::new(st), save: Mutex::new(()), tell: Box::new(tell), pause, hook, watch: OnceLock::new() });
-        let g = lock(&s.save);
-        let on = Arc::downgrade(&s);
-        let _ = s.watch.set(db.watch(move |_| {
-            if let Some(s) = on.upgrade() {
+        let s = Arc::new(Session { tid, key, path, st: Mutex::new(st), save: Mutex::new(None), tell: Box::new(tell), pause, hook });
+        let mut g = lock(&s.save);
+        let of = Arc::downgrade(&s);
+        let watch = db.watch(move |_| {
+            if let Some(s) = of.upgrade() {
                 s.merge();
             }
-        }));
-        let now = s.follow()?;
+        });
+        let on = On { db: db.clone(), watch };
+        let now = match s.follow(&on) {
+            Ok(now) => now,
+            Err(e) => {
+                // a call of the watch may wait for this, and `on`'s drop for that call
+                drop(g);
+                return Err(e);
+            }
+        };
+        *g = Some(on);
         {
             let mut st = lock(&s.st);
             (st.base, st.buf) = (now.clone(), now);
@@ -346,9 +359,12 @@ impl TextSession {
 
 impl Drop for TextSession {
     fn drop(&mut self) {
-        let _g = lock(&self.0.save);
-        if let Err(e) = self.0.save_held() {
+        let mut g = lock(&self.0.save);
+        let on = g.take();
+        if let Some(Err(e)) = on.as_ref().map(|on| self.0.save_held(&on.db)) {
             (self.0.tell)(Told::Failed(e));
         }
+        // a call of the watch may wait for this, and `on`'s drop for that call
+        drop(g);
     }
 }
