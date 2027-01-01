@@ -308,7 +308,7 @@ fn played(seed: u64, pages: osis_crdt::PageParams, next: &mut dyn FnMut(&mut Run
     let mut run = Run::new();
     let history = [0, DAY, u64::MAX][seed as usize % 3];
     let mints = TARGETS.iter().map(|t| A.mints(t));
-    let setting = (history > 0).then(|| if seed % 2 == 0 { A.keeps(history).holding_targets() } else { A.keeps(history) });
+    let setting = (history > 0).then(|| if seed.is_multiple_of(2) { A.keeps(history).holding_targets() } else { A.keeps(history) });
     for x in mints.chain(setting) {
         run.act(&x).unwrap();
         run.spread();
@@ -366,7 +366,7 @@ fn again(seed: u64, pages: osis_crdt::PageParams, story: &[Told]) -> Vec<(String
 /// Tells story `seed` without pages and with them. Under `OSIS_PAGED_SHRINK=1` one that fails is told with every step and part
 /// left out that it fails without.
 fn same_in_pages(seed: u64, steps: usize) {
-    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: seed % 3 > 0, flat: false };
+    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: !seed.is_multiple_of(3), flat: false };
     let mut told: Vec<Told> = Vec::new();
     let mut next = |run: &mut Run| {
         story.targets = TARGETS.map(|t| run.p.things[t]).into();
