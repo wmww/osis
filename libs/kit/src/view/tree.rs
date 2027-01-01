@@ -12,7 +12,7 @@ use std::collections::HashMap;
 pub trait Surface {
     /// The view at `path` shows `out`. Returns whether its place was rebuilt, so that its
     /// children's are new.
-    fn show(&mut self, path: &str, out: &Section) -> Result<bool>;
+    fn show(&mut self, path: &str, out: &Section) -> bool;
     /// The view at `path` left the tree.
     fn gone(&mut self, path: &str);
 }
@@ -48,8 +48,7 @@ impl Tree {
         self.by_id.clear();
     }
 
-    /// Runs what was marked since the last call, parents first. A failing node leaves the others
-    /// updated and fails the call.
+    /// Runs what was marked since the last call, parents first.
     pub fn update(&mut self, window: &WindowState, surface: &mut impl Surface) -> Result<()> {
         Graph::drain(&window.graph);
         let mut todo: Vec<(usize, NodeId, NodePath)> = Vec::new();
@@ -61,22 +60,17 @@ impl Tree {
             }
         }
         todo.sort_by_key(|t| t.0);
-        let mut failed = None;
         for (depth, id, path) in todo {
             // a parent's reconcile may have taken it, or put another spec in its place
             let Some(spec) = self.nodes.get(&path).filter(|n| n.id == id).map(|n| n.spec.clone()) else { continue };
-            if let Err(e) = self.visit(window, surface, &path, &spec, depth, false) {
-                failed.get_or_insert(e);
-            }
+            self.visit(window, surface, &path, &spec, depth, false)?;
         }
         window.graph.collect();
-        failed.map_or(Ok(()), Err)
+        Ok(())
     }
 
     /// `spec` at `path`: asked of the graph, given to the surface when `force` or it came out
-    /// different; where the surface rebuilt it, its children are reconciled the same way. A node
-    /// that fails stays in the tree, with nothing shown if its place was new, so that the read
-    /// that recovers marks it.
+    /// different; where the surface rebuilt it, its children are reconciled the same way.
     fn visit(&mut self, window: &WindowState, surface: &mut impl Surface, path: &str, spec: &ViewSpec, depth: usize, force: bool) -> Result<()> {
         let id = mount(&window.graph, path, spec);
         let (seen, children) = match self.nodes.remove(path) {
@@ -90,19 +84,11 @@ impl Tree {
         };
         self.nodes.insert(path.to_string(), Node { id, seq: seen, spec: spec.clone(), depth, children: children.clone() });
         self.by_id.insert(id, path.to_string());
-        let Shown { seq, value, .. } = match Graph::shown::<Section>(&window.graph, id) {
-            Ok(s) => s,
-            Err(e) => {
-                if force && let Some(n) = self.nodes.get_mut(path) {
-                    n.seq = 0;
-                }
-                return Err(e);
-            }
-        };
+        let Shown { seq, value } = Graph::shown::<Section>(&window.graph, id)?;
         if !force && seen == seq {
             return Ok(());
         }
-        let rebuilt = surface.show(path, &value)?;
+        let rebuilt = surface.show(path, &value);
         if let Some(n) = self.nodes.get_mut(path) {
             n.seq = seq;
         }
@@ -118,13 +104,10 @@ impl Tree {
         if let Some(n) = self.nodes.get_mut(path) {
             n.children = new.iter().map(|(p, _)| p.clone()).collect();
         }
-        let mut failed = None;
         for (p, c) in new {
-            if let Err(e) = self.visit(window, surface, &p, &c, depth + 1, true) {
-                failed.get_or_insert(e);
-            }
+            self.visit(window, surface, &p, &c, depth + 1, true)?;
         }
-        failed.map_or(Ok(()), Err)
+        Ok(())
     }
 
     fn remove(&mut self, window: &WindowState, surface: &mut impl Surface, path: &str) {

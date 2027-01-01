@@ -33,7 +33,7 @@ use crate::theme::{Look, Theme, parse};
 use crate::widgets::style::{self, Text};
 use crate::widgets::{Blur, ChipPress, Frame, GUTTER, ListAction, MenuPick, Page, Panel, PanelKind, Press, ROW_MIN, Root, VirtualList};
 use crate::window::Waker;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -125,24 +125,30 @@ struct Draw<'u> {
 }
 
 impl Surface for Draw<'_> {
-    fn show(&mut self, path: &str, out: &Section) -> osis::Result<bool> {
+    fn show(&mut self, path: &str, out: &Section) -> bool {
         let ui = &mut *self.ui;
         // the rail (results, favorites) marks the open thing
         let in_rail = path == RAIL || path.starts_with(&views::child_path(RAIL, ""));
         let current = in_rail.then(|| ui.built.as_ref().map(|l| l.t)).flatten();
-        let mut blocks = out.blocks.clone();
-        // a pinned foot and following the end only when this node fills the page
-        let (foot, filled) = (out.foot.clone(), ui.pinned.contains(path));
-        if !filled {
-            blocks.extend(foot.iter().cloned());
+        // a foot is pinned only where this node fills a page
+        let Some(page) = ui.pages.get(path).copied() else {
+            return ui.fill_blocks(self.rr, path, [&out.blocks[..], &out.foot[..]].concat(), current);
+        };
+        let changed = ui.fill_blocks(self.rr, path, out.blocks.clone(), current);
+        let key = format!("{path}#foot");
+        if out.foot.is_empty() == ui.slots.contains_key(&key) {
+            let foot = match ui.slots.remove(&key) {
+                Some(old) => {
+                    ui.acts.forget(&old.built);
+                    None
+                }
+                None => Some(ui.slot(&key)),
+            };
+            let look = ui.look.clone();
+            self.rr.edit_widget(page, |mut w| blocks::set_foot(&mut w.downcast(), &look, foot));
         }
-        let changed = ui.fill_blocks(self.rr, path, blocks, current)?;
-        if filled {
-            let key = format!("{path}#foot");
-            let foot_changed = ui.fill_blocks(self.rr, &key, foot, None)?;
-            return Ok(changed || foot_changed);
-        }
-        Ok(changed)
+        let foot_changed = ui.fill_blocks(self.rr, &key, out.foot.clone(), None);
+        changed || foot_changed
     }
 
     fn gone(&mut self, path: &str) {
@@ -152,7 +158,7 @@ impl Surface for Draw<'_> {
                 ui.acts.forget(&s.built);
             }
         }
-        ui.pinned.remove(path);
+        ui.pages.remove(path);
     }
 }
 
@@ -309,8 +315,8 @@ pub struct Ui {
     _notified: osis::Hearing,
     diag: Option<String>,
     redeeming: bool,
-    /// Nodes that fill the page: their foot is pinned.
-    pinned: BTreeSet<String>,
+    /// Nodes that fill a page, and that page: their foot is pinned there.
+    pages: HashMap<String, WidgetId>,
 }
 
 impl Ui {
@@ -373,7 +379,7 @@ impl Ui {
             _notified: diag,
             diag: None,
             redeeming: false,
-            pinned: BTreeSet::new(),
+            pages: HashMap::new(),
         })
     }
 
@@ -398,15 +404,8 @@ impl Ui {
 
     /// Brings the screen to what the graph says.
     fn update(&mut self, rr: &mut RenderRoot, force: bool) {
-        if let Err(e) = self.update_inner(rr, force) {
-            // a thing that cannot be shown must not leave a half-built screen whose presses go
-            // nowhere: go home
-            if matches!(self.data.opened(), Ok(Some(_))) && self.data.set_open(None).is_ok() {
-                self.built = None;
-                let _ = self.update_inner(rr, true);
-            }
-            self.status(rr, format!("error: {e}"));
-        }
+        let r = self.update_inner(rr, force);
+        self.report(rr, r);
         // what was rebuilt or merged may have moved, changed or removed the focused field
         self.host.follow(rr);
     }
@@ -488,8 +487,6 @@ impl Ui {
     /// The tree's roots for a screen just built.
     fn show_roots(&mut self, rr: &mut RenderRoot, l: &Layout, main: Tid) -> osis::Result<()> {
         self.with_tree(rr, |tree, window, d| {
-            // every root is asked: one failing leaves the others up, and stays to recover
-            let mut failed = None;
             let page = if l.home {
                 ViewSpec { view_type: "opener".into(), subject: main, config: crate::view::Config::default().with("no_chrome", "true").with("title", "none") }
             } else {
@@ -501,8 +498,8 @@ impl Ui {
                 s
             };
             let key = format!("page:{}", l.t);
-            d.ui.fill_blocks(d.rr, "page", vec![Block::View { key: key.clone(), spec: page.clone() }], None)?;
-            keep_err(&mut failed, tree.show(window, d, &views::child_path("page", &key), &page));
+            d.ui.fill_blocks(d.rr, "page", vec![Block::View { key: key.clone(), spec: page.clone() }], None);
+            tree.show(window, d, &views::child_path("page", &key), &page)?;
             let results = |rail: bool| {
                 let mut s = ViewSpec::new("results", main);
                 if rail {
@@ -512,17 +509,17 @@ impl Ui {
             };
             if !l.home {
                 let spec = ViewSpec::new("collection", main).config_rail();
-                d.ui.fill_blocks(d.rr, "rail", vec![Block::View { key: "favorites".into(), spec: spec.clone() }], None)?;
-                keep_err(&mut failed, tree.show(window, d, &views::child_path("rail", "favorites"), &spec));
-                keep_err(&mut failed, tree.show(window, d, &views::child_path(RAIL, "results"), &results(true)));
+                d.ui.fill_blocks(d.rr, "rail", vec![Block::View { key: "favorites".into(), spec: spec.clone() }], None);
+                tree.show(window, d, &views::child_path(RAIL, "favorites"), &spec)?;
+                tree.show(window, d, &views::child_path(RAIL, "results"), &results(true))?;
             }
             if d.ui.slots.contains_key("results") {
-                keep_err(&mut failed, tree.show(window, d, "results", &results(false)));
+                tree.show(window, d, "results", &results(false))?;
             }
             if d.ui.slots.contains_key("new") {
-                keep_err(&mut failed, tree.show(window, d, "new", &ViewSpec::new("creating", main)));
+                tree.show(window, d, "new", &ViewSpec::new("creating", main))?;
             }
-            failed.map_or(Ok(()), Err)
+            Ok(())
         })
     }
 
@@ -575,7 +572,7 @@ impl Ui {
         self.slots.clear();
         self.search_ids.clear();
         self.search_stacks.clear();
-        self.pinned.clear();
+        self.pages.clear();
         let w: NewWidget<dyn Widget> = if l.home { self.home_widget() } else { self.thing_widget(l.rail) };
         let seed = if l.home { 0 } else { seed_of(&l.t.to_string()) };
         let look = self.look.clone();
@@ -638,10 +635,10 @@ impl Ui {
     /// a rebuild, where a form input with the focus keeps it (by place, caret at the end). Unknown
     /// slots are not on screen. Returns whether the slot's child views must be reconciled: it was
     /// rebuilt, or rows that are child views came or went.
-    fn fill_blocks(&mut self, rr: &mut RenderRoot, key: &str, model: Vec<Block>, current: Option<Tid>) -> osis::Result<bool> {
-        let Some(slot) = self.slots.get(key) else { return Ok(false) };
+    fn fill_blocks(&mut self, rr: &mut RenderRoot, key: &str, model: Vec<Block>, current: Option<Tid>) -> bool {
+        let Some(slot) = self.slots.get(key) else { return false };
         if slot.model == model {
-            return Ok(false);
+            return false;
         }
         if let Some(steps) = keyed::steps(&slot.model, &model)
             && steps.iter().all(|(i, _)| slot.built.lists.contains_key(i))
@@ -650,13 +647,12 @@ impl Ui {
             if let Some(slot) = self.slots.get_mut(key) {
                 slot.model = model;
             }
-            return Ok(children);
+            return children;
         }
         let id = slot.id;
         let focused = rr.focused_widget();
         let place = focused.and_then(|f| slot.built.inputs.iter().position(|i| *i == f));
-        let old = std::mem::take(&mut self.slots.get_mut(key).ok_or(osis::Error::Invalid("slot".into()))?.built);
-        self.acts.forget(&old);
+        self.acts.forget(&slot.built);
         let (w, built) = blocks::blocks(&self.data, &self.state, &self.look, &mut self.acts, key, &model, current);
         rr.edit_widget(id, |mut b| SizedBox::set_child(&mut b.downcast(), w));
         if let Some(input) = place.and_then(|p| built.inputs.get(p).copied())
@@ -669,24 +665,17 @@ impl Ui {
         }
         for (k, c) in &built.children {
             let p = views::child_path(key, k);
-            // its foot's place went with the old widgets: `built.feet` has the new one, if it still has a foot
+            // its foot's place went with the old page
             for old in [self.slots.remove(&format!("{p}#foot")), self.slots.insert(p, Slot::new(*c))].into_iter().flatten() {
                 self.acts.forget(&old.built);
             }
         }
-        for (k, c) in &built.feet {
-            let p = views::child_path(key, k);
-            self.slots.insert(format!("{p}#foot"), Slot::new(*c));
-            self.pinned.insert(p.clone());
-        }
-        for k in &built.pinned {
-            self.pinned.insert(views::child_path(key, k));
-        }
+        self.pages.extend(built.pages.iter().map(|(k, page)| (views::child_path(key, k), *page)));
         if let Some(slot) = self.slots.get_mut(key) {
             slot.model = model;
             slot.built = built;
         }
-        Ok(true)
+        true
     }
 
     /// Applies row steps to the lists of the slot `key`: only the rows named are touched, and the
@@ -902,13 +891,6 @@ fn caret_to_end(rr: &mut RenderRoot, id: WidgetId) {
         let end = a.widget.text().to_string().len();
         TextArea::select_byte_range(&mut a, end, end);
     });
-}
-
-/// Keeps the first failure of several things all tried.
-fn keep_err(failed: &mut Option<osis::Error>, r: osis::Result<()>) {
-    if let Err(e) = r {
-        failed.get_or_insert(e);
-    }
 }
 
 fn seed_of(s: &str) -> u64 {

@@ -48,22 +48,22 @@ fn entries(blocks: &[Block]) -> u64 {
 }
 
 impl Surface for Screen {
-    fn show(&mut self, path: &str, out: &Section) -> osis::Result<bool> {
+    fn show(&mut self, path: &str, out: &Section) -> bool {
         let Some(old) = self.models.insert(path.to_string(), out.clone()) else {
             self.rows += entries(&out.blocks);
-            return Ok(true);
+            return true;
         };
         if old == *out {
-            return Ok(false);
+            return false;
         }
         match steps(&old.blocks, &out.blocks) {
             Some(s) if old.foot == out.foot => {
                 self.rows += s.iter().map(|(_, ops)| ops.iter().filter(|o| !matches!(o, crate::view::keyed::Op::Remove(_))).count() as u64).sum::<u64>();
-                Ok(false)
+                false
             }
             _ => {
                 self.rows += entries(&out.blocks);
-                Ok(true)
+                true
             }
         }
     }
@@ -218,6 +218,11 @@ fn check_view(d: &Data, v: &ViewType, t: Tid, (other, spare): (Tid, Tid), query:
         Err(e) => return fails.push(format!("{name}: show: {e}")),
     };
     reached.content |= screen.models.values().any(|m| !m.blocks.is_empty());
+    for (path, b) in screen.models.iter().flat_map(|(p, m)| m.blocks.iter().map(move |b| (p, b))) {
+        if let Block::Unshown(e) = b {
+            fails.push(format!("{name}: {path}: {e}"));
+        }
+    }
     let snap = w.graph.snapshot();
     // no duplicates: within one node, no address read twice
     for n in &snap {

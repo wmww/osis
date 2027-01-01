@@ -18,7 +18,7 @@ pub(crate) fn data_marked_late() -> Data {
     data_on(o)
 }
 
-fn data_on(o: osis::internals::Opening) -> Data {
+pub(crate) fn data_on(o: osis::internals::Opening) -> Data {
     let db = osis::internals::create(o).unwrap();
     let home = osis_account::Account::make(&db).unwrap().home();
     // home's strongs are what undoing a delete writes back

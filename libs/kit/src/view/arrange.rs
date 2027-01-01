@@ -22,8 +22,8 @@ pub const DAY_ROWS: usize = 24;
 pub const STREAM_HEAD: usize = 64;
 
 /// One entry from a thing's summary.
-pub fn one(cx: &Reader, t: Tid) -> Option<Entry> {
-    Some(Entry::of(t, &cx.summary(t).ok()?))
+pub fn one(cx: &Reader, t: Tid) -> Result<Entry> {
+    Ok(Entry::of(t, &cx.summary(t)?))
 }
 
 /// The seven days from `monday` (local wall ms), admitting only entries with a span.
@@ -90,7 +90,8 @@ fn outline_rows(cx: &Reader, &(_, t): &(&'static str, Tid)) -> Result<(Vec<Outli
     let items = source::items(cx, t)?;
     let set: BTreeSet<Tid> = items.iter().copied().collect();
     let children = |t: Tid| -> Result<Vec<Tid>> {
-        let (subs, its) = cx.tag_contents(t)?;
+        // (one that cannot be read says so in its own row)
+        let (subs, its) = cx.tag_contents(t).unwrap_or_default();
         let mut v = Vec::new();
         for x in subs.into_iter().chain(its) {
             if source::having(cx, x, &view)? {
@@ -140,7 +141,7 @@ fn walk(cx: &Reader, t: Tid, children: &impl Fn(Tid) -> Result<Vec<Tid>>, path: 
     }
     let take = kids.len().min(*budget);
     *budget -= take;
-    let name = cx.summary(t).map(|s| s.name).unwrap_or_default();
+    let name = cx.summary(t)?.name;
     let trail: String = path.iter().map(Tid::to_string).collect::<Vec<_>>().join("/");
     rows.push(OutlineRow { key: format!("in/{trail}"), thing: None, label: format!("In {name}") });
     let kids = kids.get(..take).unwrap_or_default().to_vec();
@@ -170,7 +171,7 @@ fn outline(cx: &Cx, t: Tid, mut shape: Shape) -> Result<Block> {
         |cx, r: &OutlineRow| {
             Ok(Some(match r.thing {
                 None => Item::Label(r.label.clone()),
-                Some(t) => Item::Entry(one(cx, t).unwrap_or_else(|| Entry::of(t, &Default::default()))),
+                Some(t) => Item::Entry(one(cx, t)?),
             }))
         },
     )
@@ -337,7 +338,7 @@ pub fn place(cx: &Cx, t: Tid, view: &Collection, arrange: &Arrange, week: i64, m
                     move |_, x: &Tid| Ok(Some(super::ViewSpec { view_type: vt.clone(), subject: *x, config: cfg.clone() })),
                 );
             }
-            cx.list("items", shape, |at, n| items_page(cx, t, at, n), |cx, x: &Tid| Ok(one(cx, *x)))
+            cx.list("items", shape, |at, n| items_page(cx, t, at, n), |cx, x: &Tid| one(cx, *x).map(Some))
         }
     }
 }

@@ -240,3 +240,38 @@ fn tagging_a_tag_nests_it() {
     a.remove_tag(deeper, inner).unwrap();
     assert!(a.tag_contents(inner).unwrap().0.is_empty(), "un-nested");
 }
+
+/// A tag whose three admins revoked each other in a ring waits, at whoever hears of it, for a side to be chosen: it is
+/// listed with why, its page says so, and everything else shows as before.
+#[test]
+fn a_thing_pending_on_a_fork_stands_in_nobodys_way() {
+    use osis_kit::view::Block;
+    let clock = clock();
+    let [a, b, d, c] = [1, 2, 3, 4].map(|s| osis_app::store::data(node(s, &clock)).unwrap());
+    for (x, y) in [(&a, &b), (&a, &d), (&b, &d), (&a, &c)] {
+        sync(x, y);
+    }
+    let tag = osis_kit::facets::create(&a, "tag").unwrap();
+    for (x, role) in [(&b, Role::Admin), (&d, Role::Admin), (&c, Role::Write)] {
+        osis(&a).set_role(tag, x.me().unwrap(), crate::common::full(role), Default::default()).unwrap();
+        sync(&a, x);
+        accept(x, &a, tag);
+    }
+    [&b, &d].into_iter().for_each(|x| sync(&a, x));
+    let mine = osis_kit::facets::create(&c, "note").unwrap();
+    for (x, y) in [(&a, &b), (&b, &d), (&d, &a)] {
+        osis(x).set_role(tag, y.me().unwrap(), None, Default::default()).unwrap();
+    }
+    [&a, &b, &d].into_iter().for_each(|x| crate::common::deliver(osis(x), osis(&c)));
+    assert!(matches!(c.db.at(tag, NAME).get(), Err(osis::Error::Pending(_))));
+    let all = c.things().unwrap();
+    assert!(all.contains(&mine) && all.contains(&tag));
+    let w = WindowState::default();
+    let cx = osis_kit::testing::cx(&c, &w, false);
+    assert!(cx.summary(tag).unwrap().sub.contains("choose a side"));
+    let page = osis_kit::views::page(&cx, tag).unwrap();
+    assert!(page.find("bar").is_some_and(|b| matches!(b.out.blocks[..], [Block::Bar { .. }])), "{page:#?}");
+    assert!(page.blocks().iter().any(|b| matches!(b, Block::Unshown(e) if e.contains("choose a side"))), "{page:#?}");
+    let others = osis_kit::views::page(&cx, mine).unwrap();
+    assert!(!others.blocks().iter().any(|b| matches!(b, Block::Unshown(_))), "{others:#?}");
+}

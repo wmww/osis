@@ -114,35 +114,40 @@ fn render_key(path: &str, spec: &ViewSpec) -> RenderKey {
     ("render", path.to_string(), spec.clone())
 }
 
-fn compute(r: &Reader, (_, path, spec): &RenderKey) -> Result<Section> {
-    let Some(window) = r.window_state() else { return Ok(Section::default()) };
+/// What a view shows. What fails says so in its place, whatever it is: nothing beside it, above it or listing it goes with it,
+/// and it is made again once what it read recovers.
+fn compute(r: &Reader, (_, path, spec): &RenderKey) -> Section {
+    let Some(window) = r.window_state() else { return Section::default() };
     window.graph.add_render();
     let cx = Cx::node(r.clone(), window, path.clone(), spec.config.clone());
-    let Some(v) = cx.registry.view(&spec.view_type) else { return Ok(Section::default()) };
+    let Some(v) = cx.registry.view(&spec.view_type) else { return Section::default() };
+    let unshown = |e: osis::Error| Section::of(vec![Block::Unshown(e.to_string())]);
     if let Some(f) = v.custom {
-        return f(&cx, spec);
+        return f(&cx, spec).unwrap_or_else(unshown);
     }
     let mut out = Section::default();
     for p in v.parts {
         let Some(f) = cx.registry.facet(p.facet) else { continue };
-        if p.always || f.applies(&cx, spec.subject)? {
-            let s = f.show(&cx, spec.subject)?;
-            out.blocks.extend(s.blocks);
-            out.foot.extend(s.foot);
-        }
+        let s = match p.always || f.applies(&cx, spec.subject).unwrap_or(true) {
+            true => f.show(&cx, spec.subject).unwrap_or_else(unshown),
+            false => continue,
+        };
+        // (parts that failed alike say it once)
+        out.blocks.extend(s.blocks.into_iter().filter(|b| !matches!(b, Block::Unshown(_)) || !out.blocks.contains(b)).collect::<Vec<_>>());
+        out.foot.extend(s.foot);
     }
-    Ok(out)
+    out
 }
 
 /// `view` at `path`, its `Block`s and pinned foot. An unknown view type is empty.
 pub fn render(cx: &Reader, path: &str, spec: &ViewSpec) -> Result<Rc<Section>> {
-    cx.memo(render_key(path, spec), compute)
+    cx.memo(render_key(path, spec), |r, k| Ok(compute(r, k)))
 }
 
 /// `spec` at `path` as a node on screen, for the tree to ask (`Graph::shown`).
 pub(crate) fn mount(graph: &Rc<Graph>, path: &str, spec: &ViewSpec) -> NodeId {
     let k = render_key(path, spec);
-    Graph::mount(graph, k.clone(), move |r| compute(r, &k))
+    Graph::mount(graph, k.clone(), move |r| Ok(compute(r, &k)))
 }
 
 /// A node of the tree, its children expanded: what a test reads.

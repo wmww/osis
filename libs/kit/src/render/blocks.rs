@@ -30,10 +30,8 @@ pub struct Built {
     pub inputs: Vec<WidgetId>,
     /// Child views' slots: key and the slot's widget.
     pub children: Vec<(String, WidgetId)>,
-    /// The pinned foot's slot of a filled child: its key and widget.
-    pub feet: Vec<(String, WidgetId)>,
-    /// Filled children, by key: their foot is pinned.
-    pub pinned: Vec<String>,
+    /// Filled children, by key, and the page each fills: its foot is pinned there.
+    pub pages: Vec<(String, WidgetId)>,
     /// The field to type in now (`TYPE_IN`).
     pub typing: Option<WidgetId>,
     /// The kept lists, by the index of their block.
@@ -181,11 +179,19 @@ pub fn blocks(data: &Data, window: &WindowState, look: &Arc<Look>, acts: &mut Ac
     let fill = |b: &Block| matches!(b, Block::Filled { .. } | Block::List(_)) || (blocks.len() == 1 && matches!(b, Block::View { .. }));
     for (i, b) in blocks.iter().enumerate() {
         r.listing = matches!(b, Block::List(_)).then_some(i);
-        if let Some(w) = r.block(b) {
-            col = if fill(b) { col.with_flex_child(w, 1.0) } else { col.with_child(w) };
-        }
+        let w = r.block(b);
+        col = if fill(b) { col.with_flex_child(w, 1.0) } else { col.with_child(w) };
     }
     (NewWidget::new(col).erased(), r.built)
+}
+
+/// Space between a page and its head and foot, before spacing.
+const PAGE_GAP: f64 = 10.0;
+
+/// Puts `foot` at the foot of the page `w`, or takes what is there away.
+pub fn set_foot(w: &mut WidgetMut<'_, Page>, look: &Arc<Look>, foot: Option<NewWidget<SizedBox>>) {
+    let panel = foot.map(|f| NewWidget::new(Panel::new(f, look.clone(), PanelKind::Panel, (12.0, 14.0))).erased());
+    Page::set_foot(w, panel, look.sp(PAGE_GAP));
 }
 
 /// A list's more row, offered while rows remain past its window and it can open them
@@ -217,12 +223,13 @@ impl Builder<'_> {
         self.hook(id).press = Some(d);
     }
 
-    fn block(&mut self, b: &Block) -> Option<NewWidget<dyn Widget>> {
+    fn block(&mut self, b: &Block) -> NewWidget<dyn Widget> {
         let look = self.look.clone();
-        Some(match b {
+        match b {
             Block::Heading(s) => style::heading(&look, s, Text::Title),
             Block::Text(s) => style::prose(&look, s, Text::Body).erased(),
             Block::Line(s) => style::prose(&look, s, Text::Muted).erased(),
+            Block::Unshown(s) => self.unshown(s),
             Block::Label(s) => style::heading(&look, s, Text::Section),
             Block::Chips(c) => self.chips(c),
             Block::Tabs(tabs) => {
@@ -237,13 +244,18 @@ impl Builder<'_> {
             Block::List(l) => self.list(l),
             Block::Days(days) => self.days(days),
             Block::View { key, .. } => self.child(key).erased(),
-            Block::Filled { key, has_foot, plain, above, below, .. } => self.filled(key, *has_foot, *plain, above, below),
+            Block::Filled { key, plain, above, below, .. } => self.filled(key, *plain, above, below),
             Block::Bar { back, descriptor, favorite, star, more, menu } => self.bar(back, descriptor, *favorite, star, more, menu),
             Block::Form { rows, wide } => self.form(rows, *wide),
-            Block::Editor { thing, ak, key, placeholder, role, multiline, lead } => self.editor(*thing, ak, key, placeholder, *role, *multiline, lead)?,
+            Block::Editor { thing, ak, key, placeholder, role, multiline, lead } => self.editor(*thing, ak, key, placeholder, *role, *multiline, lead),
             Block::Composer(c) => self.composer(c),
             Block::Pick { cols, options } => self.pick(*cols, options),
-        })
+        }
+    }
+
+    /// What stands where something could not be shown: why.
+    fn unshown(&self, why: &str) -> NewWidget<dyn Widget> {
+        style::prose(self.look, why, Text::Muted).erased()
     }
 
     /// An empty slot for the child view at `key`.
@@ -254,36 +266,28 @@ impl Builder<'_> {
     }
 
     /// A child filling a page: what is above it as the page's head, the child and what is below
-    /// it in a panel, the child's foot as the page's foot.
-    fn filled(&mut self, key: &str, has_foot: bool, plain: bool, above: &[Block], below: &[Block]) -> NewWidget<dyn Widget> {
+    /// it in a panel. The child's foot is the page's (`foot_panel`), once it has shown one.
+    fn filled(&mut self, key: &str, plain: bool, above: &[Block], below: &[Block]) -> NewWidget<dyn Widget> {
         let look = self.look.clone();
         let sp = |x: f64| look.sp(x);
         let mut head = style::column(&look, 8.0);
         for b in above {
-            if let Some(w) = self.block(b) {
-                head = head.with_child(w);
-            }
+            head = head.with_child(self.block(b));
         }
         // the child takes what the page leaves when everything fits
         let mut body = style::column(&look, 16.0).with_flex_child(self.child(key), 1.0);
         for b in below {
-            if let Some(w) = self.block(b) {
-                body = body.with_child(w);
-            }
+            body = body.with_child(self.block(b));
         }
         let body = NewWidget::new_with_props(body, Properties::new().with(Padding::all(sp(28.0))));
-        self.built.pinned.push(key.to_string());
         let body: NewWidget<dyn Widget> = if plain { body.erased() } else { NewWidget::new(Panel::new(body, look.clone(), PanelKind::Panel, (0.0, 0.0)).fill_height(true)).erased() };
         let mut page = Page::new(body, look.clone());
         if !above.is_empty() {
-            page = page.with_head(NewWidget::new(head), sp(10.0));
+            page = page.with_head(NewWidget::new(head), sp(PAGE_GAP));
         }
-        if has_foot {
-            let foot = NewWidget::new(SizedBox::empty());
-            self.built.feet.push((key.to_string(), foot.id()));
-            page = page.with_foot(NewWidget::new(Panel::new(foot, look.clone(), PanelKind::Panel, (12.0, 14.0))), sp(10.0));
-        }
-        NewWidget::new(page).erased()
+        let page = NewWidget::new(page);
+        self.built.pages.push((key.to_string(), page.id()));
+        page.erased()
     }
 
     fn bar(&mut self, back: &Option<Do>, descriptor: &str, favorite: bool, star: &Do, more: &Do, menu: &[crate::view::Chip]) -> NewWidget<dyn Widget> {
@@ -497,10 +501,13 @@ impl Builder<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn editor(&mut self, thing: Tid, ak: &str, map: &Option<String>, placeholder: &str, role: TextRole, multiline: bool, lead: &Option<(Mark, Option<String>)>) -> Option<NewWidget<dyn Widget>> {
+    fn editor(&mut self, thing: Tid, ak: &str, map: &Option<String>, placeholder: &str, role: TextRole, multiline: bool, lead: &Option<(Mark, Option<String>)>) -> NewWidget<dyn Widget> {
         let look = self.look.clone();
         let key = (self.path.to_string(), thing, ak.to_string(), map.clone());
-        let shown = self.window.sessions.show(self.data, &key).ok()?;
+        let shown = match self.window.sessions.show(self.data, &key) {
+            Ok(s) => s,
+            Err(e) => return self.unshown(&e.to_string()),
+        };
         let role_t = match role {
             TextRole::Title => Text::Title,
             TextRole::Body => Text::Body,
@@ -516,9 +523,9 @@ impl Builder<'_> {
             // an avatar beside the title
             let avatar = NewWidget::new(Tile::new(TileStyle::Row, tile_icon(m), "", "", tint(c), look.clone()));
             let row = Flex::row().with_gap(Length::px(look.sp(4.0))).with_child(NewWidget::new(SizedBox::new(avatar).width(Length::px(46.0)))).with_flex_child(w, 1.0);
-            return Some(NewWidget::new(row).erased());
+            return NewWidget::new(row).erased();
         }
-        Some(if role_t == Text::Title { style::marked(&look, w, Text::Title, false) } else { w.erased() })
+        if role_t == Text::Title { style::marked(&look, w, Text::Title, false) } else { w.erased() }
     }
 
     fn composer(&mut self, c: &Composer) -> NewWidget<dyn Widget> {
@@ -527,7 +534,13 @@ impl Builder<'_> {
         let last = c.fields.len().saturating_sub(1);
         for (i, f) in c.fields.iter().enumerate() {
             let key = (self.path.to_string(), f.thing, f.ak.clone(), Some(f.key.clone()));
-            let text = self.window.sessions.show(self.data, &key).unwrap_or_default();
+            let text = match self.window.sessions.show(self.data, &key) {
+                Ok(s) => s,
+                Err(e) => {
+                    col = col.with_child(self.unshown(&e.to_string()));
+                    continue;
+                }
+            };
             let enter = if i == last { EnterKey::Send } else { EnterKey::Next };
             let hints = TextInputHints { suggest: true, enter, ..Default::default() };
             let (input, id) = style::input(&look, &text, &f.placeholder, Text::Body, false, hints);

@@ -210,11 +210,14 @@ impl Page {
         self
     }
 
-    /// What goes below the content (pinned while it fits), `gap` from it.
-    pub fn with_foot(mut self, foot: NewWidget<impl Widget + ?Sized>, gap: f64) -> Self {
-        self.foot = Some(foot.erased().to_pod());
-        self.gap = gap;
-        self
+    /// What goes below the content (pinned while it fits), `gap` from it; `None`: nothing.
+    pub fn set_foot(this: &mut WidgetMut<'_, Self>, foot: Option<NewWidget<dyn Widget>>, gap: f64) {
+        this.widget.gap = gap;
+        if let Some(old) = std::mem::replace(&mut this.widget.foot, foot.map(NewWidget::to_pod)) {
+            this.ctx.remove_child(old);
+        }
+        this.ctx.children_changed();
+        this.ctx.request_layout();
     }
 
     /// The thumb's height and top, when the page draws its bar.

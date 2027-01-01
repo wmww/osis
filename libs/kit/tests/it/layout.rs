@@ -890,6 +890,17 @@ fn an_editor_is_never_shorter_than_its_text() {
 }
 
 
+/// The texts shown that cannot be edited.
+fn lines(s: &Screen) -> Vec<String> {
+    fn add(w: WidgetRef<'_, dyn Widget>, out: &mut Vec<String>) {
+        out.extend(w.downcast::<osis_kit::masonry::widgets::TextArea<false>>().map(|l| l.inner().text().to_string()));
+        w.children().into_iter().for_each(|c| add(c, out));
+    }
+    let mut out = Vec::new();
+    add(s.rr.get_layer_root(0), &mut out);
+    out
+}
+
 /// A page whose content loses its foot while it is open (a conversation its reader may write no more) shows on
 /// without it, and has it again once the content does.
 #[test]
@@ -900,11 +911,6 @@ fn an_open_page_loses_its_foot() {
         let foot = if cx.name(spec.subject)?.is_empty() { Vec::new() } else { vec![Block::Line("the foot".into())] };
         Ok(Section { blocks: vec![Block::Line("the content".into())], foot })
     }
-    use osis_kit::masonry::widgets::TextArea;
-    fn lines(w: WidgetRef<'_, dyn Widget>, out: &mut Vec<String>) {
-        out.extend(w.downcast::<TextArea<false>>().map(|l| l.inner().text().to_string()));
-        w.children().into_iter().for_each(|c| lines(c, out));
-    }
     static FOOTED: ViewType = ViewType { id: "footed", label: "Footed", fits: Some(|_, _| Ok(true)), parts: &[], always_offered: true, custom: Some(footed), sample: osis_kit::views::sample_note, grow: None };
     let d = Data::new(osis(&data()).clone(), osis_kit::store::Registry::kit().with_view_before("", &FOOTED));
     let t = note(&d, "with a foot");
@@ -914,9 +920,39 @@ fn an_open_page_loses_its_foot() {
     for (n, has) in [("with a foot", true), ("", false), ("again", true)] {
         name(&s.d, t, n);
         s.wake();
-        let mut shown = Vec::new();
-        lines(s.rr.get_layer_root(0), &mut shown);
+        let shown = lines(&s);
         assert!(shown.iter().any(|l| l == "the content"), "{n:?}: {shown:?}");
         assert_eq!(shown.iter().any(|l| l == "the foot"), has, "{n:?}: {shown:?}");
     }
+}
+
+/// A thing that cannot be read whole is listed with why, as are the others; opened, it says why in its place, with its bar,
+/// and stays open.
+#[test]
+fn what_cannot_be_read_stands_in_nobodys_way() {
+    let mut o = osis::internals::Opening::memory();
+    o.read_limit = 4000;
+    let d = crate::view_tree::data_on(o);
+    let (small, big) = (note(&d, "Small"), osis_kit::facets::create(&d, "tag").unwrap());
+    name(&d, big, "Big");
+    d.commit(|w| (0..200).try_for_each(|_| {
+        let x = w.create(d.me()?, None)?;
+        w.at(big, osis::core::HOLDS).add(&osis::Strong(x))
+    }))
+    .unwrap();
+    d.commit(|w| w.at(d.home()?, COLLECTION).set(&Collection { source: Source::Everything, having: Default::default(), order: Order::Name, arrange: Arrange::Rows, element: None })).unwrap();
+    assert!(matches!(d.db.at(big, osis::core::HOLDS).get(), Err(osis::Error::TooLarge)));
+    d.set_open(None).unwrap();
+    let mut s = Screen::show(d, 1100, 700);
+    let has = |s: &mut Screen, t: &str| s.labels().iter().any(|l| l.contains(t));
+    assert!(has(&mut s, "Small") && has(&mut s, "Big"), "{:?}", s.labels());
+    s.d.set_open(Some(big)).unwrap();
+    s.wake();
+    assert_eq!(s.d.opened().unwrap(), Some(big));
+    assert!(has(&mut s, "More") && lines(&s).iter().any(|l| l.contains("too large")), "{:?}", lines(&s));
+    s.d.set_open(Some(small)).unwrap();
+    s.d.commit(|w| w.at(small, osis::core::BODY).set(&"x".repeat(5000))).unwrap();
+    s.wake();
+    assert!(lines(&s).iter().any(|l| l.contains("too large")), "{:?}", lines(&s));
+    assert!(!has(&mut s, "error"), "{:?}", s.labels());
 }

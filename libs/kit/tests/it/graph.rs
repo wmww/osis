@@ -19,9 +19,9 @@ struct Screen {
 }
 
 impl Surface for Screen {
-    fn show(&mut self, path: &str, out: &Section) -> osis::Result<bool> {
+    fn show(&mut self, path: &str, out: &Section) -> bool {
         self.shown.push(path.to_string());
-        Ok(self.models.insert(path.to_string(), out.clone()).as_ref() != Some(out))
+        self.models.insert(path.to_string(), out.clone()).as_ref() != Some(out)
     }
     fn gone(&mut self, path: &str) {
         self.models.remove(path);
@@ -473,24 +473,23 @@ fn flaky_data() -> osis_kit::store::Data {
     osis_kit::store::Data::new(db, reg)
 }
 
-/// The flaky view `view` shown on home at `v`: its window, tree, screen and whether it showed.
-fn show_flaky(view: &str) -> (WindowState, Tree, Screen, osis::Result<()>) {
+/// The flaky view `view` shown on home at `v`: its window, tree and screen.
+fn show_flaky(view: &str) -> (WindowState, Tree, Screen) {
     let d = flaky_data();
     let (w, mut tree, mut screen) = (WindowState::default(), Tree::default(), Screen::default());
-    let shown = tree.show(attached(&d, &w), &mut screen, "v", &ViewSpec::new(view, d.home().unwrap()));
-    (w, tree, screen, shown)
+    tree.show(attached(&d, &w), &mut screen, "v", &ViewSpec::new(view, d.home().unwrap())).unwrap();
+    (w, tree, screen)
 }
 
 fn line(s: &str) -> Vec<Block> {
     vec![Block::Line(s.into())]
 }
 
-/// What a failed node showed once its read recovers: it is in the tree, and its own failure and a
-/// failure two memos down both reach it.
+/// What a failed view shows says why, and the view shows once what it read two memos down recovers.
 #[test]
 fn a_failed_view_recovers() {
-    let (w, mut tree, mut screen, shown) = show_flaky("failing");
-    assert!(shown.is_err());
+    let (w, mut tree, mut screen) = show_flaky("failing");
+    assert_eq!(screen.models["v"].blocks, [Block::Unshown("invalid: bad".into())]);
     w.set_local(flaky::BAD, false);
     tree.update(&w, &mut screen).unwrap();
     assert_eq!(screen.models["v"].blocks, line("ok 1"));
@@ -499,8 +498,7 @@ fn a_failed_view_recovers() {
 /// A failure handled two memos down still moves the view when it ends.
 #[test]
 fn a_handled_failure_two_memos_down_moves_the_view() {
-    let (w, mut tree, mut screen, shown) = show_flaky("handling");
-    shown.unwrap();
+    let (w, mut tree, mut screen) = show_flaky("handling");
     assert_eq!(screen.models["v"].blocks, line("got 0"));
     w.set_local(flaky::BAD, false);
     tree.update(&w, &mut screen).unwrap();
@@ -510,8 +508,7 @@ fn a_handled_failure_two_memos_down_moves_the_view() {
 /// A child that fails does not stop its sibling, and shows once it recovers.
 #[test]
 fn a_failing_child_leaves_its_sibling() {
-    let (w, mut tree, mut screen, shown) = show_flaky("pair");
-    assert!(shown.is_err());
+    let (w, mut tree, mut screen) = show_flaky("pair");
     assert_eq!(screen.models["v/good"].blocks, line("fine"));
     w.set_local(flaky::BAD, false);
     tree.update(&w, &mut screen).unwrap();
@@ -521,8 +518,7 @@ fn a_failing_child_leaves_its_sibling() {
 /// A parent that gives a child a new spec in the pass the old child was marked: the new one shows.
 #[test]
 fn a_child_replaced_while_marked_shows_the_new_spec() {
-    let (w, mut tree, mut screen, shown) = show_flaky("parent");
-    shown.unwrap();
+    let (w, mut tree, mut screen) = show_flaky("parent");
     assert_eq!(screen.models["v/c"].blocks, line("a 0"));
     w.set_local(flaky::TAG, 1);
     w.set_local(flaky::PICK, "b");

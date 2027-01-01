@@ -43,7 +43,7 @@ fn fitting(cx: &Cx, t: Tid) -> Result<Vec<&'static ViewType>> {
     let mut scored = Vec::new();
     for (i, v) in cx.registry.views.iter().enumerate() {
         let Some(fits) = v.fits else { continue };
-        if !fits(cx, t)? {
+        if !fits(cx, t).unwrap_or(false) {
             continue;
         }
         let (mut total, mut own) = (0usize, 0usize);
@@ -75,7 +75,8 @@ fn selected(cx: &Cx, node: &str, t: Tid, fits: &[&'static ViewType]) -> Result<&
 fn opener(cx: &Cx, spec: &ViewSpec) -> Result<Section> {
     let t = spec.subject;
     let node = cx.path();
-    let fits = fitting(cx, t)?;
+    // (one that cannot be read has no view that fits, and raw says why: its bar still leads away)
+    let fits = fitting(cx, t).unwrap_or_default();
     let view = selected(cx, &node, t, &fits)?;
     // the bar and tabs head the page (pinned while it has room for them)
     let mut above = Vec::new();
@@ -89,11 +90,8 @@ fn opener(cx: &Cx, spec: &ViewSpec) -> Result<Section> {
     }
     let child = ViewSpec { view_type: view.id.into(), subject: t, config: spec.config.clone() };
     let key = format!("content:{}", view.id);
-    // the child's node, so `sync` finds it built; a memo of its own, so what changes in the child
-    // other than having a foot leaves the opener alone
-    let has_foot = *cx.memo(("has_foot", super::child_path(&node, &key), child.clone()), |r, (_, path, child)| Ok(!super::render(r, path, child)?.foot.is_empty()))?;
     let below = if chrome_on { vec![Block::View { key: "chrome".into(), spec: ViewSpec::new("chrome", t) }] } else { Vec::new() };
-    Ok(Section::of(vec![Block::Filled { key, spec: child, has_foot, plain: !chrome_on, above, below }]))
+    Ok(Section::of(vec![Block::Filled { key, spec: child, plain: !chrome_on, above, below }]))
 }
 
 fn bar(cx: &Cx, spec: &ViewSpec) -> Result<Section> {

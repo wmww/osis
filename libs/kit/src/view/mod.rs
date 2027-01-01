@@ -286,6 +286,8 @@ pub enum Block {
     Text(String),
     /// Secondary text.
     Line(String),
+    /// What was to be here could not be shown, and why.
+    Unshown(String),
     /// A section heading.
     Label(String),
     Chips(Vec<Chip>),
@@ -300,9 +302,9 @@ pub enum Block {
     /// A child view at `key`, inline.
     View { key: String, spec: ViewSpec },
     /// A child view filling a page (`widgets::Page`): scrolling with what is `below` it (`plain`:
-    /// no panel behind it), headed by what is `above` it and footed by its foot (`has_foot`
-    /// makes room for it), both pinned while the page has room for them.
-    Filled { key: String, spec: ViewSpec, has_foot: bool, plain: bool, above: Vec<Block>, below: Vec<Block> },
+    /// no panel behind it), headed by what is `above` it and footed by its foot, both pinned
+    /// while the page has room for them.
+    Filled { key: String, spec: ViewSpec, plain: bool, above: Vec<Block>, below: Vec<Block> },
     /// The thing's bar: back, descriptor, favorite, the context menu's button and open items.
     Bar { back: Option<Do>, descriptor: String, favorite: bool, star: Do, more: Do, menu: Vec<Chip> },
     /// One of several options, each shown as a tile.

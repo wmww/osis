@@ -94,7 +94,8 @@ fn edits_are_well_typed() {
     }
 }
 
-/// A contact's tile reads its emails for its subtitle: one that cannot be read is told, not shown as no email.
+/// A contact's tile reads its emails for its subtitle: one that cannot be read is told there, not shown as no email, and the
+/// person is listed by their name all the same.
 #[test]
 fn a_tile_tells_of_emails_it_cannot_read() {
     let mut cfg = osis::internals::Opening::memory();
@@ -104,9 +105,11 @@ fn a_tile_tells_of_emails_it_cannot_read() {
     let many = (0..100).map(|i| (format!("someone{i}@example.org"), osis_app::contact::Labeled { label: String::new(), pref: false })).collect();
     let mut w = d.write();
     w.at(c, osis_app::contact::EMAILS).set(&many).unwrap();
+    w.at(c, osis::core::NAME).set(&"Mara".to_string()).unwrap();
     w.commit().unwrap();
     let w = osis_kit::view::WindowState::default();
-    assert!(matches!(osis_kit::testing::cx(&d, &w, false).summary(c), Err(osis::Error::TooLarge)));
+    let s = osis_kit::testing::cx(&d, &w, false).summary(c).unwrap();
+    assert_eq!((s.name.as_str(), s.sub.contains("too large")), ("Mara", true), "{s:?}");
 }
 
 /// A value that cannot be read shows as such, read-only: an empty editable row could overwrite it.

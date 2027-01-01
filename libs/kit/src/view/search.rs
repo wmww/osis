@@ -34,16 +34,16 @@ fn text_of(cx: &Reader, t: Tid) -> Result<Rc<Text>> {
     cx.memo(("search text", t), |r, &(_, t)| {
         let mut parts = Vec::new();
         for x in r.registry.facets.iter() {
-            if x.applies(r, t)? {
-                parts.extend(x.search(r, t)?);
+            // (what cannot be read is found by the rest of it)
+            if x.applies(r, t).unwrap_or(false) {
+                parts.extend(x.search(r, t).unwrap_or_default());
             }
         }
         Ok(Text { name: fold(&r.summary(t)?.name), scope: r.is_scope(t)?, text: parts.join("\n") })
     })
 }
 
-/// Every thing's name and facet text against `q`, case-folded. Empty `q`: nothing. A thing that
-/// cannot be read is left out. A memo per query.
+/// Every thing's name and facet text against `q`, case-folded. Empty `q`: nothing. A memo per query.
 pub fn search(cx: &Reader, q: &str) -> Result<Found> {
     Ok((*cx.memo(("search", q.to_string()), |r, (_, q)| compute(r, q))?).clone())
 }
@@ -56,7 +56,7 @@ fn compute(cx: &Reader, q: &str) -> Result<Found> {
     }
     let mut rest = Vec::new();
     for t in cx.things()?.iter().copied() {
-        let Ok(s) = text_of(cx, t) else { continue };
+        let s = text_of(cx, t)?;
         if s.scope {
             if s.name.contains(&q) {
                 f.scopes.push(t);
@@ -88,7 +88,7 @@ fn compute(cx: &Reader, q: &str) -> Result<Found> {
         }
     }
     for v in [&mut f.scopes, &mut f.named, &mut f.in_scopes] {
-        sort_by(v, |t| Ok(cx.summary(t).map(|s| s.name.to_lowercase()).unwrap_or_default()))?;
+        sort_by(v, |t| Ok(cx.summary(t)?.name.to_lowercase()))?;
     }
     Ok(f)
 }

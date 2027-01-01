@@ -74,12 +74,13 @@ fn results(cx: &Cx, spec: &ViewSpec) -> Result<Section> {
         |cx, (_, h): &(usize, Hit)| {
             Ok(match h {
                 Hit::Label(l) => Some(Item::Label((*l).to_string())),
-                Hit::Thing(t, snip) => one(cx, *t).map(|mut e| {
+                Hit::Thing(t, snip) => {
+                    let mut e = one(cx, *t)?;
                     if let Some(s) = snip {
                         e.text = s.clone();
                     }
-                    Item::Entry(e)
-                }),
+                    Some(Item::Entry(e))
+                }
             })
         },
     )?);

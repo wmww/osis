@@ -66,7 +66,7 @@ fn held(cx: &Reader, t: Tid, view: &Collection) -> Result<Vec<Tid>> {
 /// Whether `t` passes the view's narrowing.
 pub fn having(cx: &Reader, t: Tid, view: &Collection) -> Result<bool> {
     for p in view.having.iter() {
-        if cx.has(t, p)? {
+        if cx.has(t, p).unwrap_or(false) {
             return Ok(true);
         }
     }
@@ -76,10 +76,10 @@ pub fn having(cx: &Reader, t: Tid, view: &Collection) -> Result<bool> {
 fn sort(cx: &Reader, v: &mut [Tid], view: &Collection) -> Result<()> {
     match view.order {
         Order::Own => Ok(()),
-        Order::Name => sort_by(v, |t| Ok(cx.summary(t).map(|s| s.name.to_lowercase()).unwrap_or_default())),
+        Order::Name => sort_by(v, |t| Ok(cx.summary(t)?.name.to_lowercase())),
         // newest first, ties by tid descending
-        Order::Changed => sort_by(v, |t| Ok(Reverse((cx.changed(t)?.unwrap_or(0), t)))),
-        Order::Time => sort_by(v, |t| Ok(cx.summary(t).ok().and_then(|s| s.time).unwrap_or(i64::MAX))),
+        Order::Changed => sort_by(v, |t| Ok(Reverse((cx.changed(t).ok().flatten(), t)))),
+        Order::Time => sort_by(v, |t| Ok(cx.summary(t)?.time.unwrap_or(i64::MAX))),
     }
 }
 

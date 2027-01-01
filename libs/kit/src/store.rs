@@ -168,8 +168,9 @@ impl Reader {
         Ok((*self.memo(("summary", t), |r, &(_, t)| {
             let mut s = Summary { color: r.color(t)?, ..Summary::default() };
             for f in r.registry.facets.iter() {
-                if f.applies(r, t)? {
-                    f.summarize(r, t, &mut s)?;
+                // what cannot be read is told where the thing is listed, and the rest of it shows
+                if let Err(e) = f.applies(r, t).and_then(|on| if on { f.summarize(r, t, &mut s) } else { Ok(()) }) {
+                    s.sub = e.to_string();
                 }
             }
             if s.name.is_empty() {
@@ -261,22 +262,16 @@ impl Reader {
     fn compute_things(&self) -> Result<BTreeSet<Tid>> {
         let home = self.home()?;
         let mut seen = BTreeSet::new();
-        let mut todo: Vec<Tid> = self.strongs(home)?.to_vec();
+        // (home that cannot be read is no empty home)
+        let mut todo = strongs_in(self.db.at(home, HOLDS).get()?);
         while let Some(t) = todo.pop() {
             if t == home || !seen.insert(t) {
                 continue;
             }
             todo.extend(self.strongs(t)?.iter().copied().filter(|x| !seen.contains(x)));
         }
-        let mut bare = Vec::new();
-        for t in &seen {
-            if self.aspects(*t)?.is_empty() {
-                bare.push(*t);
-            }
-        }
-        for t in bare {
-            seen.remove(&t);
-        }
+        // (one that cannot be read is held all the same)
+        seen.retain(|t| !self.aspects(*t).is_ok_and(|a| a.is_empty()));
         let mut keep: BTreeMap<(Collection, String), Tid> = BTreeMap::new();
         let mut dup = Vec::new();
         for t in &seen {
@@ -305,7 +300,7 @@ impl Reader {
     }
 
     pub fn name(&self, t: Tid) -> Result<String> {
-        Ok((*self.memo(("name", t), |r, &(_, t)| Ok(r.db.at(t, NAME).get()?.unwrap_or_default()))?).clone())
+        Ok((*self.memo(("name", t), |r, &(_, t)| Ok(readable(r.db.at(t, NAME).get())?.unwrap_or_default()))?).clone())
     }
 
     /// What `t`'s `holds.0` references, strong or weak, each once, shared by what reads it.
@@ -320,7 +315,7 @@ impl Reader {
 
     /// What `t`'s `holds.0` references by strongs: what belongs with it.
     pub fn strongs(&self, t: Tid) -> Result<Rc<Vec<Tid>>> {
-        self.memo(("strongs", t), |r, &(_, t)| Ok(r.db.at(t, HOLDS).get()?.unwrap_or_default().into_iter().filter_map(|x| if let Ref::Strong(s) = x { Some(s.0) } else { None }).collect()))
+        self.memo(("strongs", t), |r, &(_, t)| Ok(strongs_in(readable(r.db.at(t, HOLDS).get())?)))
     }
 
     /// The things whose `holds.0` references `t`, by any kind.
@@ -342,12 +337,12 @@ impl Reader {
 
     /// `t`'s `tag.0`, shared by what reads it.
     pub fn tag(&self, t: Tid) -> Result<Rc<Option<osis::core::Tag>>> {
-        self.memo(("tag", t), |r, &(_, t)| r.db.at(t, TAG).get())
+        self.memo(("tag", t), |r, &(_, t)| readable(r.db.at(t, TAG).get()))
     }
 
     /// `t`'s `ui:collection.0`, shared by what reads it.
     pub fn collection(&self, t: Tid) -> Result<Rc<Option<Collection>>> {
-        self.memo(("collection", t), |r, &(_, t)| r.db.at(t, COLLECTION).get())
+        self.memo(("collection", t), |r, &(_, t)| readable(r.db.at(t, COLLECTION).get()))
     }
 
     /// A view or a tag: a thing that stands for a set.
@@ -395,7 +390,7 @@ impl Reader {
         for t in self.holds(tag)?.iter().copied().filter(|t| *t != tag) {
             if self.tag(t)?.is_some() {
                 subs.push(t)
-            } else if !self.aspects(t)?.is_empty() {
+            } else if !self.aspects(t).is_ok_and(|a| a.is_empty()) {
                 items.push(t)
             }
         }
@@ -425,7 +420,7 @@ impl Reader {
 
     /// Whether this node may write `t`: a facet shows one it may not without what would change it.
     pub fn may_write(&self, t: Tid) -> Result<bool> {
-        Ok(*self.memo(("may write", t), |r, &(_, t)| Ok(r.db.role(t)? >= Some(osis::Role::Write)))?)
+        Ok(*self.memo(("may write", t), |r, &(_, t)| Ok(readable(r.db.role(t))? >= Some(osis::Role::Write)))?)
     }
 
     fn sort_by_name(&self, v: &mut [Tid]) -> Result<()> {
@@ -714,6 +709,20 @@ pub fn start_setting(w: &mut Write<'_>, t: Tid) -> Result<()> {
 /// The time.
 pub(crate) fn now() -> osis::Time {
     osis::Time(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64))
+}
+
+/// The things a `holds.0` references by strongs.
+fn strongs_in(holds: Option<BTreeSet<Ref>>) -> Vec<Tid> {
+    holds.unwrap_or_default().into_iter().filter_map(|x| if let Ref::Strong(s) = x { Some(s.0) } else { None }).collect()
+}
+
+/// What a list goes by of one of its things: one that cannot be read here (it waits for a side to be chosen, or is too large)
+/// counts as having nothing there, so that it stands in nobody else's way. Its own views say why (`Block::Unshown`).
+fn readable<T>(r: Result<Option<T>>) -> Result<Option<T>> {
+    match r {
+        Err(osis::Error::Pending(_) | osis::Error::TooLarge) => Ok(None),
+        r => r,
+    }
 }
 
 /// Takes every reference to `t`, strong or weak, out of `by`'s `holds.0`.

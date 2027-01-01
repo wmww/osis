@@ -411,8 +411,8 @@ fn one_message_renders_one_node() {
     #[derive(Default)]
     struct Screen(BTreeMap<String, osis_kit::view::Section>);
     impl osis_kit::view::Surface for Screen {
-        fn show(&mut self, path: &str, out: &osis_kit::view::Section) -> osis::Result<bool> {
-            Ok(self.0.insert(path.to_string(), out.clone()).as_ref() != Some(out))
+        fn show(&mut self, path: &str, out: &osis_kit::view::Section) -> bool {
+            self.0.insert(path.to_string(), out.clone()).as_ref() != Some(out)
         }
         fn gone(&mut self, path: &str) {
             self.0.remove(path);
