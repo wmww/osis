@@ -428,7 +428,7 @@ fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<A
                 es.splice(i..=i, child.entries);
                 if whole && child.size < u.page_max() / 4 && es.len() > 1 {
                     let (l, r) = if i + 1 < es.len() { (i, i + 1) } else { (i - 1, i) };
-                    rebalance(u, es, l, r, shred)?;
+                    rebalance(u, es, l, r)?;
                 }
             }
         }
@@ -441,8 +441,9 @@ fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<A
     Ok(Some(After { empty: false, size, entries: fit(u, slot, page, shred)? }))
 }
 
-/// Merges siblings `l` and `l + 1` or, if too big for one page, splits them evenly.
-fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, r: usize, shred: bool) -> Result<(), Error> {
+/// Merges siblings `l` and `l + 1` or, if too big for one page, splits them evenly. What a removal is to shred is shredded
+/// already: it wrote its page back so (`fit`), and a shredded write stays so through later ones of its transaction.
+fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, r: usize) -> Result<(), Error> {
     let (ls, rs) = match (es.get(l), es.get(r)) {
         (Some(a), Some(b)) => (a.child, b.child),
         _ => return Err(Error::Corrupt("rebalance")),
@@ -472,7 +473,7 @@ fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, r: usize, shred:
             _ => u.alloc()?,
         };
         new.push(entry(&p, slot));
-        u.put_page(slot, p, shred || !merged)?;
+        u.put_page(slot, p, !merged)?;
     }
     es.splice(l..=r, new);
     Ok(())
