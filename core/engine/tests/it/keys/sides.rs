@@ -55,6 +55,29 @@ fn the_side_first_heard_stands_and_one_delivery_orders_nothing() {
     assert!(matches!(r, Err(Error::Pending(_))), "it writes nothing of it until a side is taken: {r:?}");
 }
 
+// spec/validity.md §5.1: a fork that leaves a node with no side asks its user once, of each party; one its trust settles asks nothing
+#[test]
+fn an_open_fork_tells_of_each_party_once() {
+    let (mut w, [zero, one]) = apart();
+    let mut both = w.copy();
+    w.hears(2, &zero);
+    w.hears(2, &one);
+    assert_eq!((w.nodes[2].engine.forks_held().len(), w.told_forks(2)), (1, 0), "it has a side");
+    both.hears_at_once(2, &[&one, &zero]);
+    let parties = both.nodes[2].engine.forks_held().concat();
+    assert_eq!((parties.len(), both.told_forks(2)), (2, 2));
+    let mut opened = both.copy();
+    opened.nodes[2].restart(1).unwrap();
+    for (mut w, told) in [(both, 2), (opened, 0)] {
+        let more = w.made_by(3, |w| _ = w.writes(3, "t", "more").unwrap());
+        w.hears(2, &more);
+        assert_eq!(w.told_forks(2), told, "still open");
+        w.nodes[2].engine.choose(parties[0].commit, parties[0].actor).unwrap();
+        assert!(w.nodes[2].engine.forks_held().concat().iter().all(|t| t.stands == (t.commit == parties[0].commit)));
+        assert_eq!(w.told_forks(2), told, "chosen");
+    }
+}
+
 #[test]
 fn a_side_chosen_stays_over_an_open_and_can_be_left_again() {
     let (mut w, [zero, one]) = apart();

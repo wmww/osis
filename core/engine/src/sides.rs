@@ -102,10 +102,12 @@ impl Core {
     }
 
     /// All this node held is given again: it trusts what stands, before anything that waited is taken in (that is new to
-    /// it), and tells of no fork it held.
+    /// it), and tells of no fork it held, whether it shows that or not: what it reads is not worked out yet.
     pub(crate) fn resumed(&mut self) {
         self.change_perm(|p| p.end_batch());
-        self.trusted.told = self.open_parties().into_keys().collect();
+        let perm = self.perm.peek();
+        let keys = perm.actors().forks().into_iter().flat_map(|f| f.rivals).map(|s| (s.into(), 0));
+        self.trusted.told = perm.open_forks().iter().flatten().map(|w| (w.0, w.1)).chain(keys).collect();
     }
 
     /// The end of a batch (spec/validity.md §5.1, spec/actors.md §3.3): this node trusts what stands and goes by, and tells of each

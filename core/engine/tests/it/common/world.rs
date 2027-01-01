@@ -253,6 +253,12 @@ impl World {
         made
     }
 
+    /// How many parties of forks node `i` told its user of.
+    pub fn told_forks(&self, i: usize) -> u64 {
+        let fork = |k: &ct::NotificationKind| matches!(k, ct::NotificationKind::Fork(_) | ct::NotificationKind::KeyFork(_));
+        self.nodes[i].engine.noted().iter().filter(|(n, _)| fork(&n.kind)).map(|x| x.1).sum()
+    }
+
     /// The last act falls, for whoever wrote it was revoked before.
     pub fn falls_for_all(&mut self) {
         let last = self.ear.acts() - 1;

@@ -324,6 +324,7 @@ fn rival_successions_are_a_fork_reported_and_chosen() {
     let fork = rivals(&w);
     assert_eq!(fork.len(), 2);
     assert_eq!(fork.iter().filter(|t| t.stands).count(), 1);
+    assert_eq!(w.told_forks(2), 2, "of each once");
     // it takes what the line it goes by writes, and no other
     w.away = [1, 3, 4].into();
     w.writes(0, "T", "by 0").unwrap();
