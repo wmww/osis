@@ -1051,6 +1051,13 @@ pub(crate) fn recorded_frame<T>(f: impl FnOnce() -> T) -> (T, Frame) {
 /// What a function run by `recorded` read: for a follower handed the value later (`Effects::put`).
 pub struct Recorded(Frame);
 
+impl Recorded {
+    /// Whether a read failed in it (`read_failed`).
+    pub fn failed(&self) -> bool {
+        self.0.failed
+    }
+}
+
 /// `f`'s value, with what it read.
 pub fn recorded<T>(f: impl FnOnce() -> T) -> (T, Recorded) {
     let (out, frame) = recorded_frame(f);

@@ -79,7 +79,7 @@ impl View {
 
     /// Whether its reads fail for good, as one or the store's file failed: a new view reads again.
     pub fn failed(&self) -> bool {
-        // the blobs' view is of the same file and made after it, so it never fails first
+        // the blobs' view is of the same file and made after it: where that failed, this one has
         self.of.store.failed()
     }
 

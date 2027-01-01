@@ -25,6 +25,10 @@ use std::thread::ThreadId;
 /// back keeps all that is deleted after.
 pub(crate) const READING_MS: u64 = 10_000;
 
+/// How long after a followed read that failed in storage it is made again. Resource bound: each time may open the store's file
+/// again. At 0 a file that stays bad keeps the node busy; at infinity a watch told of a passing failure hears no more.
+const RETRY_MS: u64 = 1_000;
+
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -448,10 +452,8 @@ impl Reads {
     pub(crate) fn read_answer<A: std::fmt::Debug + 'static>(&self, key: impl FnOnce() -> String, digest: fn(&Result<A>) -> Digest, read: impl Fn(&mut Reader<'_>) -> Result<A> + Send + Sync + 'static) -> Result<A> {
         let Some(r) = self.reading.as_ref() else { return self.read_local(|r| read(r)) };
         drop(osis_base::costs::span("read: engine"));
-        let (seen, ra) = (self.shown()?, self.read_as());
-        let stamp = seen.v.stamp();
-        let (a, what) = seen.v.clone().recorded(|| read(&mut ra.at(&self.inner, seen)));
-        self.tell_found();
+        let ra = self.read_as();
+        let (a, what, stamp) = self.recorded(ra, &read)?;
         let (key, last) = (key(), digest(&a));
         let id = {
             let mut new = lock(&r.new);
@@ -469,10 +471,32 @@ impl Reads {
         a
     }
 
+    /// The answer of `read`, what it was made from, and the stamp of its view. One of a node whose storage fails is an
+    /// answer too, over a failed read; `Err` where there is no node to read.
+    fn recorded<A>(&self, ra: ReadAs, read: impl FnOnce(&mut Reader<'_>) -> Result<A>) -> Result<(Result<A>, Recorded, u64)> {
+        let seen = match self.shown() {
+            Ok(s) => s,
+            Err(e @ Error::Storage(_)) => {
+                let (a, what) = osis_base::memo::recorded(|| {
+                    osis_base::memo::read_failed();
+                    Err(e)
+                });
+                return Ok((a, what, osis_base::memo::latest()));
+            }
+            Err(e) => return Err(e),
+        };
+        let stamp = seen.v.stamp();
+        let (a, what) = seen.v.clone().recorded(|| read(&mut ra.at(&self.inner, seen)));
+        self.tell_found();
+        Ok((a, what, stamp))
+    }
+
     /// Hands over the answer of followed read `id`, made on a view of stamp `at` from what `read` holds. The writer steps
-    /// where that moved since the view, and where it ends sooner than the writer next wakes.
+    /// where that moved since the view, and where it ends sooner than the writer next wakes. One over a failed read is made
+    /// again in `RETRY_MS`.
     fn took(&self, id: u64, now: Digest, read: Recorded, at: u64) {
-        let (stands, ends) = self.inner.dispatch.put(id, now, read, at);
+        let retry = Mono(self.inner.clock.mono().0.saturating_add(RETRY_MS));
+        let (stands, ends) = self.inner.dispatch.put(id, now, read, at, retry);
         if !stands || ends.is_some_and(|t| self.due().is_none_or(|d| t < d)) {
             self.step_again();
         }
@@ -494,10 +518,8 @@ fn reread(inner: &Arc<Inner>, r: &Read) {
     drop(osis_base::costs::span("watch: value read"));
     let Some(w) = r.w.upgrade() else { return };
     let db = Osis::internal(inner.clone(), r.ra.acting);
-    let Ok(seen) = db.shown() else { return w.tell(inner) };
-    let stamp = seen.v.stamp();
-    let (now, what) = seen.v.clone().recorded(|| (r.again)(&mut r.ra.at(inner, seen)));
-    db.tell_found();
+    let Ok((now, what, stamp)) = db.recorded(r.ra, |x| Ok((r.again)(x))) else { return w.tell(inner) };
+    let now = now.unwrap_or_else(|e| digest(&Err::<(), _>(e)));
     db.took(r.id, now, what, stamp);
     if r.last != now {
         w.tell(inner);
@@ -597,7 +619,7 @@ pub(crate) enum Msg {
     Call(u64),
     /// A push for one hearing at another node.
     Far(u64, crate::port::client::Pushed),
-    /// The node's wake changed (`Inner::tick`).
+    /// The node's wake changed (`Inner::tick_in`).
     Tick,
     Barrier(Sender<()>),
 }
@@ -616,11 +638,14 @@ struct Follows {
     reads: HashMap<u64, Arc<Read>>,
     /// Those named to the dispatcher and not made again yet.
     asked: BTreeSet<u64>,
+    /// Those whose answer is over a failed read, and when they are made again: no sooner, whatever steps.
+    failed: BTreeSet<u64>,
+    retry: Option<Mono>,
 }
 
 impl Default for Follows {
     fn default() -> Follows {
-        Follows { fx: Effects::new("watch: follows"), reads: HashMap::new(), asked: BTreeSet::new() }
+        Follows { fx: Effects::new("watch: follows"), reads: HashMap::new(), asked: BTreeSet::new(), failed: BTreeSet::new(), retry: None }
     }
 }
 
@@ -675,7 +700,7 @@ impl Dispatch {
                 *lock(&sh.thread) = Some(std::thread::current().id());
                 let _ = ready.send(());
                 loop {
-                    // the node's own wake, where no network's loop keeps it
+                    // the node's own wake, where no network's loop keeps it, or a failed read's
                     let wait = db.upgrade().and_then(|i| i.tick_in());
                     let got = match wait {
                         None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -751,9 +776,25 @@ impl Dispatch {
 
     /// Takes the answer of followed read `id`, made on a view of stamp `at` (`Effects::put`), and when the earliest end
     /// any followed answer turns on comes.
-    fn put(&self, id: u64, now: Digest, read: Recorded, at: u64) -> (bool, Option<Time>) {
-        let fx = &mut lock(&self.shared.follows).fx;
-        (fx.put(&id, now, read, at), fx.next().map(Time))
+    /// Over a failed read it is made again at `retry`, or with the others that failed.
+    fn put(&self, id: u64, now: Digest, read: Recorded, at: u64, retry: Mono) -> (bool, Option<Time>) {
+        let f = &mut *lock(&self.shared.follows);
+        if !read.failed() {
+            f.failed.remove(&id);
+        } else if f.reads.contains_key(&id) {
+            f.failed.insert(id);
+            if f.retry.is_none() {
+                f.retry = Some(retry);
+                // the dispatcher, asleep, learns when to wake
+                self.send(0, Msg::Tick);
+            }
+        }
+        (f.fx.put(&id, now, read, at), f.fx.next().map(Time))
+    }
+
+    /// When the dispatcher is to have the writer step for what failed (`put`).
+    pub fn retry(&self) -> Option<Mono> {
+        lock(&self.shared.follows).retry
     }
 
     /// Follows read `id` no more.
@@ -761,19 +802,25 @@ impl Dispatch {
         let mut f = lock(&self.shared.follows);
         f.fx.unwant(&id);
         f.asked.remove(&id);
+        f.failed.remove(&id);
         let gone = f.reads.remove(&id);
         drop(f);
         drop(gone);
     }
 
     /// At the end of a hold of the engine lock: has the dispatcher make again each followed read that something it read
-    /// moved; every one once the node `closed`. Work in proportion to what moved what they read.
-    pub fn moved(&self, closed: bool) {
+    /// moved, and those that failed once it is time; every one once the node `closed`. Work in proportion to what moved what
+    /// they read.
+    pub fn moved(&self, closed: bool, now: Mono) {
         let mut guard = lock(&self.shared.follows);
         let f = &mut *guard;
         let due = if closed { f.reads.keys().copied().collect() } else { f.fx.due() };
+        if closed || f.retry.is_some_and(|t| t <= now) {
+            f.retry = None;
+            f.failed.clear();
+        }
         for id in due {
-            if f.asked.insert(id) {
+            if !f.failed.contains(&id) && f.asked.insert(id) {
                 self.send(0, Msg::Reread(id));
             }
         }

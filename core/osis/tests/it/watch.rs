@@ -313,6 +313,62 @@ fn a_node_with_no_network_tells_an_end() {
     assert_eq!(w.read(|r| r.links().unwrap().len()), 0);
 }
 
+/// A node opened again over a store where `t:a.0` of the thing reads 1, so that a read of it reads the store.
+fn reopened(c: impl Fn(MemStore) -> osis::internals::Opening) -> (Osis, Tid, osis::internals::Faults) {
+    let faults = osis::internals::Faults::new();
+    let store = osis::internals::faulty_store(faults.clone());
+    let db = osis::internals::create(c(store.clone())).unwrap();
+    let t = thing(&db);
+    set(&db, t, "t:a.0", 1);
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    (osis::internals::open(c(store)).unwrap(), t, faults)
+}
+
+// notes/local-store.md, Failed reads: a watch whose read failed is told so, and is called once it reads, though nothing steps
+// the node meanwhile.
+#[test]
+fn a_watch_whose_read_failed_is_called_once_it_reads() {
+    let (db, t, faults) = reopened(|store| {
+        let mut o = osis::internals::Opening::at(osis::Store::Memory(store));
+        o.app.internals.seed = Some(5);
+        o
+    });
+    db.settle().unwrap();
+    faults.fail_read(1, false);
+    let (_w, rx) = follow(&db, move |r| r.at(t, untyped("t:a.0")).get());
+    let first = recv(&rx);
+    assert!(matches!(first, Err(Error::Storage(_))), "{first:?}");
+    assert_eq!(recv(&rx), Ok(Some(Value::Int(1))));
+}
+
+// notes/local-store.md, Failed reads: a store that stays bad costs a watch one read a second, whatever steps the node, and no call.
+#[test]
+fn a_watch_on_a_store_that_stays_bad_does_not_spin() {
+    let c = clock();
+    let (db, t, faults) = reopened(|store| {
+        let mut o = cfg(5, store, &c);
+        o.app.internals.pump = true;
+        o
+    });
+    let w = told(&db);
+    let read = |r: &Reads| [(); 2].map(|_| r.at(t, untyped("t:a.0")).get());
+    faults.fail_read(1, true);
+    assert!(w.read(read).iter().all(|r| matches!(r, Err(Error::Storage(_)))));
+    let step = || {
+        db.engine(|_| ());
+        w.calls(&db)
+    };
+    faults.fail_read(1, true);
+    assert_eq!([step(), step()], [0, 0]);
+    assert_eq!(faults.fail_read(1, true), 0, "none is made before its time");
+    c.advance(1_000);
+    assert_eq!([step(), step()], [0, 0]);
+    assert_eq!(faults.fail_read(0, false), 1);
+    c.advance(1_000);
+    assert_eq!(step(), 1);
+    assert_eq!(w.read(read), [(); 2].map(|_| Ok(Some(Value::Int(1)))));
+}
+
 // notes/api.md Typed reads: a stored value of another type reads absent to a watch as to `get`, and again once it is one.
 #[test]
 fn a_mistyped_value_reads_absent() {

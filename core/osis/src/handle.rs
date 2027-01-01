@@ -201,9 +201,9 @@ pub(crate) struct Inner {
 }
 
 impl Inner {
-    /// How long until the dispatcher is to wake the node, where no network's loop does.
+    /// How long until the dispatcher is to wake the node: where no network's loop does, and for what failed to read.
     pub(crate) fn tick_in(&self) -> Option<Duration> {
-        let at = (*lock(&self.tick))?;
+        let at = [*lock(&self.tick), self.dispatch.retry()].into_iter().flatten().min()?;
         Some(Duration::from_millis(at.0.saturating_sub(self.clock.mono().0)))
     }
 
@@ -763,7 +763,7 @@ impl Reads {
         let closed = g.engine().closed();
         // what reads read from here on, before anybody is told: who hears of it reads what it did
         self.publish(&mut g);
-        self.inner.dispatch.moved(closed);
+        self.inner.dispatch.moved(closed, self.inner.clock.mono());
         self.drain(&mut g);
         // an end that only what listens turns on wakes the node too, as one of a reading does
         let (next, late) = (g.engine().clock_next(), self.inner.readings.expire(self.inner.clock.mono()));
@@ -838,16 +838,21 @@ impl Reads {
     /// The node as this handle reads it: inside a watch's reading as that began. Else as it is now. A writer step running is
     /// not waited for: what it does shows once it ends. Only where an end came that the writer has not acted on (an
     /// expiry) does the read wait until it has: nothing is read past its end.
-    /// After a failed read it has the writer publish anew, as that view reads nothing more.
+    /// After a failed read, or a publish that failed, it has the writer publish anew, as there is nothing else to read.
     pub(crate) fn shown(&self) -> Result<Seen> {
         if let Some(r) = &self.reading {
             return r.seen(self.inner.clock.mono());
         }
         let now = || lock(&self.inner.shown).clone();
-        let s = now()?;
-        let v = s.view.now();
-        if s.due.is_none_or(|t| t > v.time()) && !v.failed() {
-            return Ok(Seen { v, statuses: s.statuses.clone() });
+        match now() {
+            Ok(s) => {
+                let v = s.view.now();
+                if s.due.is_none_or(|t| t > v.time()) && !v.failed() {
+                    return Ok(Seen { v, statuses: s.statuses.clone() });
+                }
+            }
+            Err(e @ Error::Closed) => return Err(e),
+            Err(_) => {}
         }
         self.locked(STEP);
         // at the writer's time, later than this read began: an end that came since is not acted on
