@@ -180,7 +180,7 @@ fn who_announces_anothers_key_holds_it_up_nowhere() {
     let mut d = Dials::default();
     let of = named(&addr(1));
     d.hint(&[DialHint { urls: vec!["peer://".into()], ..of.clone() }], T0);
-    let tell = |d: &mut Dials, n: u32| d.heard(addr(n), osis_transport::lan::tag(&of.dialable, &addr(n).key), T0);
+    let tell = |d: &mut Dials, n: u32| d.heard(addr(n), crate::harness::said(&of.dialable, &addr(n).key), T0);
     tell(&mut d, 2);
     let (c, to) = d.dial(T0, MAX_PEERS).into_iter().find(|x| x.1 == addr(2)).expect("heard");
     assert_eq!(to, addr(2));
@@ -188,6 +188,8 @@ fn who_announces_anothers_key_holds_it_up_nowhere() {
     assert_eq!(d.seeks(c), Some(of.name));
     tell(&mut d, 3);
     d.ended(c, true, T0);
+    // nor by sending the key of its listener from elsewhere
+    d.heard(Address { url: "peer://10.9.9.9:9".into(), ..addr(3) }, crate::harness::said(&[0; 32], &[0; 32]), T0);
     let dialed: Vec<_> = d.dial(T0, MAX_PEERS).into_iter().map(|x| x.1).collect();
     assert!(dialed.contains(&addr(3)) && !dialed.contains(&addr(2)), "{dialed:?}");
 }
@@ -533,7 +535,7 @@ fn an_address_others_list_is_dialed_within_the_global_ones() {
     assert_eq!(d.within(&a), Within::Anywhere, "configured");
     d.configure(&[], T0);
     assert_eq!(d.within(&a), Within::Global);
-    d.heard(a.clone(), [0; 32], T0);
+    d.heard(a.clone(), crate::harness::said(&[0; 32], &[0; 32]), T0);
     assert_eq!(d.within(&a), Within::Anywhere, "heard on the LAN");
 }
 
@@ -941,8 +943,8 @@ fn discoveries_kept_are_bounded() {
     for over in [0, 1] {
         let mut d = Dials::default();
         let of = named(&addr(0));
-        d.heard(addr(1), osis_transport::lan::tag(&of.dialable, &addr(1).key), T0);
-        (2..=DISCOVERED_KEEP as u32 + over).for_each(|i| d.heard(addr(i), [0; 32], T0));
+        d.heard(addr(1), crate::harness::said(&of.dialable, &addr(1).key), T0);
+        (2..=DISCOVERED_KEEP as u32 + over).for_each(|i| d.heard(addr(i), crate::harness::said(&[0; 32], &[0; 32]), T0));
         d.hint(&[of], T0);
         assert_eq!(d.dial(T0, MAX_PEERS).into_iter().any(|x| x.1 == addr(1)), over == 0, "{over}");
     }

@@ -39,7 +39,7 @@ enum Event {
     Bytes(ConnId, Vec<u8>),
     Ended(ConnId),
     Taken(ConnId, u64),
-    Found(Address, [u8; 32]),
+    Found(Address, osis_transport::lan::Tag),
 }
 
 /// One live link: its sender and its tasks.

@@ -1,9 +1,9 @@
 //! LAN discovery (spec/sync-transport.md §4): announcements of a transport key fresh per
-//! network join, with a tag by which who knows the node's dialable key tells whose it is (`tag`), and
-//! nobody else: a datagram `"osis lan 3"` || key || tag || be16 port, broadcast on the IPv4 LAN and multicast to the
-//! IPv6 all-nodes address. `LanSocket` sends and hears them (`Lan`: UDP sockets; `nat::MemLan`: a
+//! network join, broadcast on the IPv4 LAN and multicast to the IPv6 all-nodes address, and the
+//! answers of whoever hears one, each with a tag by which who knows the node's dialable key tells whose it is (`tag`), and
+//! nobody else. Both are a datagram `"osis lan 4"` || key || tag || be16 port. `LanSocket` sends and hears them (`Lan`: UDP sockets; `nat::MemLan`: a
 //! LAN segment of the NAT model) and tells a network change. `Joined` is one join's state: its own
-//! key and the keys it handed up lately. `P2p::discover` runs the loop. A LAN listener serves
+//! key and whom it heard lately. `P2p::discover` runs the loop. A LAN listener serves
 //! ALPN `osis-lan` only, so a connection's rank (`p2p::Alpn::rank`) needs no record of what was
 //! heard and is the same at both ends whatever an announcement claims.
 
@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::task::Poll;
 
-const MAGIC: &[u8; 10] = b"osis lan 3";
+const MAGIC: &[u8; 10] = b"osis lan 4";
 /// Datagram length.
 pub const LEN: usize = 10 + 32 + 32 + 2;
 /// The UDP port announcements go to.
@@ -78,13 +78,19 @@ pub fn if_inet6(text: &str) -> Vec<(Ipv6Addr, u32)> {
         .collect()
 }
 
-/// The tag of the node of dialable key `dialable` in an announcement of transport key `key`. Who knows both tells whose the
-/// announcement is; to anybody else no two of a node's look alike.
-pub fn tag(dialable: &PublicKey, key: &PublicKey) -> [u8; 32] {
-    osis_base::hash::keyed_hash(dialable, &[&b"lan"[..], key].concat())
+/// The tag of an announcement to all: it says nothing of whose it is.
+pub const TO_ALL: [u8; 32] = [0; 32];
+
+/// The tag of the node of dialable key `dialable` in an answer of transport key `key` to one heard of key `to`. Who knows these tells
+/// whose the answer is; to anybody else no two of a node's look alike.
+///
+/// Invariant (security): it holds for the join it answers alone. Whoever heard one, here or on another network, draws no dial by
+/// sending it again, which would tell who knows that node.
+pub fn tag(dialable: &PublicKey, key: &PublicKey, to: &PublicKey) -> [u8; 32] {
+    osis_base::hash::keyed_hash(dialable, &[&b"lan"[..], key, to].concat())
 }
 
-/// One announcement: a join's transport key, the node's `tag` and its listener's port on the datagram's family.
+/// One announcement: a join's transport key, `TO_ALL` or the node's `tag` and its listener's port on the datagram's family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Announce {
     pub key: PublicKey,
@@ -123,51 +129,78 @@ impl Announce {
     }
 }
 
-/// One network join's state (spec/sync-transport.md §4): its own announcement (none while it has
-/// no listener) and the last `cap` keys it handed up (`LanConfig::recent`), so the repeats of
-/// one announcer's join are dialed once. Bounded whatever a LAN sends.
+/// Whose an answer heard says it is: its tag, and the key of ours it answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tag {
+    pub tag: [u8; 32],
+    pub to: PublicKey,
+}
+
+impl Tag {
+    /// Whether the listener of transport key `key` is the node's of dialable key `dialable`.
+    pub fn is(&self, dialable: &PublicKey, key: &PublicKey) -> bool {
+        tag(dialable, key, &self.to) == self.tag
+    }
+}
+
+/// What a join does on an announcement heard (`Joined::heard`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Heard {
+    /// Sent to where it came from.
+    pub answer: Option<Announce>,
+    /// Handed up: where its listener is, and whose it says it is.
+    pub dial: Option<(Address, Tag)>,
+}
+
+/// One network join's state (spec/sync-transport.md §4): the listener it announces (none where none could be made: it
+/// hears nobody, as it has no key to be answered by) and the last `cap` keys it answered and answers it handed up
+/// (`LanConfig::recent`), so that two nodes' answers end and each is dialed once. Bounded whatever a LAN sends.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Joined {
-    own: Option<Announce>,
-    recent: VecDeque<PublicKey>,
+    /// The node's dialable key, the join's transport key and its listener's port.
+    own: Option<(PublicKey, PublicKey, u16)>,
+    answered: VecDeque<PublicKey>,
+    given: VecDeque<(Announce, SocketAddr)>,
     cap: usize,
 }
 
+/// Adds `x` to the last `cap` of `all`. Whether it was not among them.
+fn remember<T: PartialEq>(all: &mut VecDeque<T>, x: T, cap: usize) -> bool {
+    if all.contains(&x) {
+        return false;
+    }
+    if all.len() >= cap {
+        all.pop_front();
+    }
+    all.push_back(x);
+    true
+}
+
 impl Joined {
-    /// A join announcing `own`, nothing heard yet, remembering `cap` keys.
-    pub fn new(own: Option<Announce>, cap: usize) -> Joined {
-        Joined { own, recent: VecDeque::new(), cap }
+    /// A join of the node of dialable key `.0` with transport key `.1`, listening at port `.2`, nothing heard yet.
+    pub fn new(own: Option<(PublicKey, PublicKey, u16)>, cap: usize) -> Joined {
+        Joined { own, answered: VecDeque::new(), given: VecDeque::new(), cap }
     }
 
-    /// What this join announces, and answers a key it had not heard with.
-    pub fn own(&self) -> Option<Announce> {
-        self.own
-    }
-
-    /// An announcement heard from `from`: where to dial its key, and its tag; none for a source that cannot
-    /// be on the LAN (`is_local`), this join's own key, or a key among the last `cap` handed up.
-    pub fn heard(&mut self, a: &Announce, from: SocketAddr) -> Option<(Address, [u8; 32])> {
-        if !is_local(from.ip()) || self.own.is_some_and(|o| o.key == a.key) || self.recent.contains(&a.key) {
-            return None;
-        }
-        if self.cap > 0 {
-            if self.recent.len() == self.cap {
-                self.recent.pop_front();
-            }
-            self.recent.push_back(a.key);
-        }
-        Some((a.address(from), a.tag))
+    /// An announcement heard from `from`; nothing for a source that cannot be on the LAN (`is_local`) or this join's own key.
+    /// One to all is answered each time, as an answer may be lost; an answer once, as the other may be known to us alone.
+    pub fn heard(&mut self, a: &Announce, from: SocketAddr) -> Heard {
+        let Some((dialable, key, port)) = self.own.filter(|o| is_local(from.ip()) && o.1 != a.key) else { return Heard::default() };
+        let new = remember(&mut self.answered, a.key, self.cap);
+        let answer = (new || a.tag == TO_ALL).then(|| Announce { key, tag: tag(&dialable, &key, &a.key), port });
+        let dial = (a.tag != TO_ALL && remember(&mut self.given, (*a, from), self.cap)).then(|| (a.address(from), Tag { tag: a.tag, to: key }));
+        Heard { answer, dial }
     }
 }
 
 /// Announcements after the first in a join (minor: more ride out more loss; 0: one datagram,
 /// lost now and then; unbounded: announcing forever, which nothing needs, since every node
-/// dials and answers every announcer).
+/// answers every announcer).
 pub const JOIN_REPEATS: u32 = 3;
 /// Milliseconds between a join's announcements (minor: its first seconds, spec/sync-transport.md
 /// §4; 0: a burst one loss event takes whole).
 pub const JOIN_GAP_MS: u64 = 1000;
-/// Milliseconds the loop waits after handing up a key to dial (pacing, spec/sync-transport.md §4;
+/// Milliseconds the loop waits after answering or handing up one heard (pacing, spec/sync-transport.md §4;
 /// 0: a flood of announcements is a flood of dials; unbounded: one dial ever).
 pub const PACE_MS: u64 = 50;
 
@@ -189,11 +222,11 @@ pub struct LanConfig {
 }
 
 impl LanConfig {
-    /// How many keys a join remembers having handed up (`Joined`): those of one join's
-    /// announcements, `repeats` more `gap_ms` apart, plus one gap of slack, at one key handed
-    /// up per `pace_ms` (at least 1 ms). Derived, not picked: a repeat heard within that span
-    /// finds its key still remembered; one heard later, or under a flood, is dialed again, which
-    /// costs a dial the pacing already allows.
+    /// How many keys a join remembers having answered, and answers having handed up (`Joined`): those of one join's
+    /// announcements, `repeats` more `gap_ms` apart, plus one gap of slack, at one
+    /// per `pace_ms` (at least 1 ms). Derived, not picked: a repeat heard within that span
+    /// finds its key still remembered; one heard later, or under a flood, is answered and dialed again, which
+    /// costs what the pacing already allows.
     pub fn recent(&self) -> usize {
         let span = u64::from(self.repeats).saturating_add(1).saturating_mul(self.gap_ms);
         usize::try_from(span / self.pace_ms.max(1)).unwrap_or(usize::MAX).saturating_add(1)
@@ -206,11 +239,11 @@ impl Default for LanConfig {
     }
 }
 
-/// What discovery hands up (spec/sync-transport.md §1): an announced address with its tag, or a connection its
+/// What discovery hands up (spec/sync-transport.md §1): an address that answered with its tag, or a connection its
 /// own listener accepted, with that listener's key (this join's transport key: the transport key
 /// of the connection's sessions, spec/wire.md §11.1).
 pub enum Found<C> {
-    Dial(Address, [u8; 32]),
+    Dial(Address, Tag),
     Conn(C, crate::PublicKey),
 }
 
@@ -490,7 +523,7 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
 
-    // spec/sync-transport.md §4 (announcement): exactly 76 bytes, `"osis lan 3"`, the join's key,
+    // spec/sync-transport.md §4 (announcement): exactly 76 bytes, `"osis lan 4"`, the join's key,
     // the node's tag, the be16 port, nothing else; dialed at the sender's address and the announced port with
     // the announced key; any other datagram is ignored.
     #[test]
@@ -498,7 +531,7 @@ mod tests {
         let a = Announce { key: [2; 32], tag: [7; 32], port: 4433 };
         let b = a.encode();
         assert_eq!(b.len(), 76);
-        assert_eq!(&b[..10], b"osis lan 3");
+        assert_eq!(&b[..10], b"osis lan 4");
         assert_eq!(&b[10..42], &[2; 32]);
         assert_eq!(&b[42..74], &[7; 32]);
         assert_eq!(&b[74..], &4433u16.to_be_bytes());
@@ -506,7 +539,7 @@ mod tests {
         assert_eq!(Announce::decode(&b[..LEN - 1]), None);
         assert_eq!(Announce::decode(&[&b[..], &[0]].concat()), None);
         let mut bad = b;
-        bad[9] = b'2';
+        bad[9] = b'3';
         assert_eq!(Announce::decode(&bad), None);
         let addr = a.address("192.168.1.5:47380".parse().unwrap());
         assert_eq!(addr, Address { url: "peer://192.168.1.5:4433".into(), key: [2; 32] });
@@ -517,23 +550,37 @@ mod tests {
         assert!(matches!(back, SocketAddr::V6(v) if v.scope_id() == 3));
     }
 
-    // spec/sync-transport.md §4 (a receiver ignores; dialing): a source that cannot be on the LAN
-    // and the join's own key are ignored; each other key is dialed once while remembered; a new
-    // join dials it again; a join with nothing to remember dials every announcement.
+    // spec/sync-transport.md §4 (a receiver ignores; answering; dialing): a source that cannot be on the LAN and the join's own key
+    // are ignored; one to all is answered, each time, and not dialed; an answer is handed up once, and answered where its key was not
     #[test]
-    fn heard_once_per_join() {
-        let mut j = Joined::new(Some(Announce { key: [1; 32], tag: [7; 32], port: 9 }), 4);
-        let other = Announce { key: [2; 32], tag: [7; 32], port: 9 };
+    fn who_is_heard_is_answered_and_an_answer_dialed() {
+        let (me, key, other) = ([7; 32], [1; 32], [2; 32]);
+        let mut j = Joined::new(Some((me, key, 9)), 4);
+        let all = Announce { key: other, tag: TO_ALL, port: 8 };
         let from: SocketAddr = "192.168.1.5:47380".parse().unwrap();
-        assert_eq!(j.heard(&Announce { key: [1; 32], tag: [7; 32], port: 9 }, from), None, "own key");
-        assert_eq!(j.heard(&other, "8.8.8.8:47380".parse().unwrap()), None, "not on the LAN");
-        assert_eq!(j.heard(&other, from), Some((Address { url: "peer://192.168.1.5:9".into(), key: [2; 32] }, [7; 32])));
-        assert_eq!(j.heard(&other, "10.0.0.7:47380".parse().unwrap()), None, "once per join");
-        let mut j = Joined::new(Some(Announce { key: [4; 32], tag: [7; 32], port: 9 }), 4);
-        assert!(j.heard(&other, from).is_some(), "a new join dials it again");
-        assert!(Joined::new(None, 4).heard(&other, from).is_some(), "a join without a listener still dials");
-        let mut j = Joined::new(None, 0);
-        assert!(j.heard(&other, from).is_some() && j.heard(&other, from).is_some() && j.recent.is_empty(), "nothing remembered");
+        assert_eq!(j.heard(&Announce { key, ..all }, from), Heard::default(), "own key");
+        assert_eq!(j.heard(&all, "8.8.8.8:47380".parse().unwrap()), Heard::default(), "not on the LAN");
+        let answer = Some(Announce { key, tag: tag(&me, &key, &other), port: 9 });
+        for _ in 0..2 {
+            assert_eq!(j.heard(&all, from), Heard { answer, dial: None });
+        }
+        let theirs = Announce { tag: [3; 32], ..all };
+        let dial = Some((Address { url: "peer://192.168.1.5:8".into(), key: other }, Tag { tag: [3; 32], to: key }));
+        assert_eq!(j.heard(&theirs, from), Heard { answer: None, dial: dial.clone() }, "answered before");
+        assert_eq!(j.heard(&theirs, from), Heard::default());
+        assert!(j.heard(&theirs, "10.0.0.7:47380".parse().unwrap()).dial.is_some(), "who sends a key from elsewhere hides it nowhere");
+        let mut j = Joined::new(Some((me, key, 9)), 4);
+        assert_eq!(j.heard(&theirs, from), Heard { answer, dial }, "not answered yet");
+        assert_eq!(Joined::new(None, 4).heard(&all, from), Heard::default(), "no listener");
+    }
+
+    // spec/sync-transport.md §4 (Announcement): a tag is of the node, its key and the join it answers, and of no other
+    #[test]
+    fn a_tag_is_of_one_answer() {
+        let t = Tag { tag: tag(&[7; 32], &[1; 32], &[2; 32]), to: [2; 32] };
+        assert!(t.is(&[7; 32], &[1; 32]));
+        assert!(!t.is(&[8; 32], &[1; 32]) && !t.is(&[7; 32], &[3; 32]));
+        assert!(!Tag { to: [4; 32], ..t }.is(&[7; 32], &[1; 32]), "sent again to another join");
     }
 
     // spec/sync-transport.md §4: IPv6 announcements go to the all-nodes address on every link the machine is

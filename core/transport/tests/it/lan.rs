@@ -41,7 +41,7 @@ fn drain(sched: &mut Sched, mut d: D) -> (D, Events) {
 }
 
 fn dials(found: &Events) -> Vec<Address> {
-    found.iter().filter_map(|f| if let Found::Dial(a, tag) = f { assert_eq!(*tag, lan::tag(&ME, &a.key)); Some(a.clone()) } else { None }).collect()
+    found.iter().filter_map(|f| if let Found::Dial(a, tag) = f { assert!(tag.is(&ME, &a.key)); Some(a.clone()) } else { None }).collect()
 }
 
 /// Discovery started on each of `hosts` (all at once), run to rest.
@@ -123,6 +123,36 @@ fn hearing_outlives_a_socket_error() {
     drop((da, db));
 }
 
+// spec/sync-transport.md §4 (Announcement): who was answered by a node learns nothing of who knows that one by sending the answer
+// again: to anybody but the join it answered it is a stranger's
+#[test]
+fn an_answer_sent_again_is_nobodys() {
+    let net = Net::new(5);
+    let mut sched = Sched::new(5, Some(net.clone()));
+    let d = start(&mut sched, vec![node(on_lan(&net, "10.0.0.1", "home"))]).remove(0);
+    let (d, _) = drain(&mut sched, d);
+    let (home, away) = (on_lan(&net, "10.0.0.2", "home"), on_lan(&net, "10.9.0.2", "away"));
+    let answer = sched
+        .block_on(async move {
+            let sock = osis_transport::p2p::Udp::lan(&home, 0).await.unwrap();
+            sock.announce(&lan::Announce { key: [9; 32], tag: lan::TO_ALL, port: 7000 }, broadcast(PORT)).await.unwrap();
+            sock.recv().await.unwrap().0
+        })
+        .unwrap();
+    assert_eq!(answer.tag, lan::tag(&ME, &answer.key, &[9; 32]));
+    let knows = start(&mut sched, vec![node(on_lan(&net, "10.9.0.1", "away"))]).remove(0);
+    let (knows, _) = drain(&mut sched, knows);
+    sched
+        .block_on(async move {
+            let sock = osis_transport::p2p::Udp::lan(&away, 0).await.unwrap();
+            sock.announce(&answer, broadcast(PORT)).await.unwrap();
+        })
+        .unwrap();
+    let (knows, heard) = drain(&mut sched, knows);
+    assert!(matches!(heard[..], [Found::Dial(ref a, tag)] if a.key == answer.key && !tag.is(&ME, &a.key)));
+    drop((d, knows));
+}
+
 // spec/sync-transport.md §1 (route rank), §4: a connection to a LAN listener is rank 0 at both
 // ends; the same node's dialable listener is rank 1.
 #[test]
@@ -169,7 +199,9 @@ fn an_announced_dialable_key_ranks_one_at_both_ends() {
             let l = b2.listen(ListenConfig { url: "peer://10.0.0.2:7000".into(), secret: StaticSecret::from_bytes([5; 32]) }).await.unwrap();
             let sock = osis_transport::p2p::Udp::lan(&l2, 0).await.unwrap();
             let key = l.address().key;
-            sock.announce(&lan::Announce { key, tag: lan::tag(&ME, &key), port: 7000 }, broadcast(PORT)).await.unwrap();
+            sock.announce(&lan::Announce { key, tag: lan::TO_ALL, port: 7000 }, broadcast(PORT)).await.unwrap();
+            let (a, from) = sock.recv().await.unwrap();
+            sock.announce(&lan::Announce { key, tag: lan::tag(&ME, &key, &a.key), port: 7000 }, from).await.unwrap();
             l
         })
         .unwrap();
@@ -197,27 +229,28 @@ fn a_flood_of_keys_is_bounded() {
     let c = cfg();
     let cap = c.recent();
     assert_eq!(cap, (c.repeats as usize + 1) * (c.gap_ms / c.pace_ms) as usize + 1);
-    let mut j = lan::Joined::new(Some(lan::Announce { key: [0; 32], tag: [7; 32], port: 9 }), cap);
+    let mut j = lan::Joined::new(Some((ME, [0; 32], 9)), cap);
     let from: std::net::SocketAddr = "10.0.0.5:47380".parse().unwrap();
     let key = |i: u32| {
         let mut k = [1u8; 32];
         k[..4].copy_from_slice(&i.to_be_bytes());
         k
     };
-    for i in 0..u32::try_from(cap).unwrap() {
-        assert!(j.heard(&lan::Announce { key: key(i), tag: [7; 32], port: 9 }, from).is_some());
-    }
+    let n = u32::try_from(cap).unwrap();
+    let mut hear = |i: u32| {
+        let h = j.heard(&lan::Announce { key: key(i), tag: [7; 32], port: 9 }, from);
+        assert_eq!(h.answer.is_some(), h.dial.is_some());
+        h.dial.is_some()
+    };
+    assert!((0..n).all(&mut hear));
     // every one of the last `cap` is still known
-    for i in 0..u32::try_from(cap).unwrap() {
-        assert!(j.heard(&lan::Announce { key: key(i), tag: [7; 32], port: 9 }, from).is_none());
-    }
-    for i in 0..u32::try_from(10 * cap).unwrap() {
-        j.heard(&lan::Announce { key: key(1_000_000 + i), tag: [7; 32], port: 9 }, from);
+    assert!(!(0..n).any(&mut hear));
+    for i in 0..10 * n {
+        hear(1_000_000 + i);
     }
     // the newest `cap` are known, so it holds no more than `cap`: the one before them is forgotten
-    let n = u32::try_from(10 * cap).unwrap();
-    assert!(j.heard(&lan::Announce { key: key(1_000_000 + n - 1), tag: [7; 32], port: 9 }, from).is_none());
-    assert!(j.heard(&lan::Announce { key: key(1_000_000 + n - 1 - u32::try_from(cap).unwrap()), tag: [7; 32], port: 9 }, from).is_some(), "past cap, forgotten");
+    assert!(!hear(1_000_000 + 10 * n - 1));
+    assert!(hear(1_000_000 + 10 * n - 1 - n), "past cap, forgotten");
     // pace 0 counts as 1 ms; nothing is repeated: one key
     assert_eq!(LanConfig { pace_ms: 0, repeats: 0, gap_ms: 0, ..cfg() }.recent(), 1);
 }

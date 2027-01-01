@@ -18,17 +18,20 @@ Each connection is of one actor a side, and a key, a name and a tag of one are n
 
 | what goes out | to whom | what it tells |
 |---|---|---|
-| LAN announcement | the LAN | to who knows the dialable key, that the node is there; to others that some node is |
-| a dial to a LAN address | who announced a key known here | that the node at this IP address knows that key |
+| LAN announcement | the LAN | that some node is there |
+| LAN answer | who announces there | to who knows the dialable key, that the node is there; to others that some node is |
+| a dial to a LAN address | who answered as a node known here: one that knows its dialable key, or passes this node's key to that one and its answer back while both are up | that the node at this IP address knows that node |
 | TLS, Hello | whoever connects or is dialed | the listener's one key for all its actors (on the LAN a fresh one); a dialer's is new each time. The wall clock |
 | Seek | whoever is dialed | nothing, but to who knows the name sought |
 | Found | who sought a name of the listener's | its actor and the name's key; none says no more than that the name is not there |
 | Prove | who was found by a name | the dialer's actor: one that has met the listener's proved one, or whom a link or locator names there. A name is of one actor, so nobody but that actor's nodes is taken for who was sought |
 | how a proof is taken | who showed an actor, as its own or falsely | whether a thing of the listener's side names it |
 | wanted things, as addresses | every peer, of the side it met | to who knows the thing, that this actor wants it |
+| a cursor | who pulls | nothing: opened with the pair key of the connection it was given on alone |
+| Full, `inline_limit`, and which bodies are asked for | who shares the unit | that the node's store is full, that another connected peer shares some unit, and, to who gives two of its peers one blob, that one store has both |
 | size, and units named | every peer | of what its side has a role on alone |
 
-**The line**: no byte of osis's ties two actors of a node. What does is outside what is said: one IP address, one dialable key (the `dial.0` entries of two actors carry the same), one clock, and when things happen: two actors that come, go and answer together. Hiding those takes a key, a route and a schedule per actor (issues/privacy.md).
+**The line**: no message ties two actors of a node. What does is one IP address, one dialable key (the `dial.0` entries of two actors carry the same), one clock, one store, by what it asks for no more once it has it from another peer, and when things happen: two actors that come, go and answer together. Hiding those takes a key, a route, a store and a schedule per actor (issues/privacy.md).
 
 ## Sides and roles
 - **Each side of a connection is one actor**, and things whose actor both sides reach join (spec/sync-opens.md §3). Nothing said rests on an actor of another side, or two connections would tell that one node is behind them.

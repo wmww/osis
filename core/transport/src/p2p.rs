@@ -18,7 +18,7 @@
 
 use crate::quic::{self, PinnedKey, ALPN, IDLE_TIMEOUT, SNI_NAME};
 use crate::util::{lock, race, Bounded, Gate};
-use crate::lan::{Discovery, Found, Joined, LanConfig, LanSocket};
+use crate::lan::{Discovery, Found, Heard, Joined, LanConfig, LanSocket};
 use crate::{evict_for, ip_source, Address, Backoff, Connection, Error, ListenConfig, Listener, PublicKey, Rank, RecvStream, SendStream, Source, StaticSecret, Transport, RANK_DIRECT, RANK_LAN, RANK_RELAYED};
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -1178,7 +1178,7 @@ impl<U: Udp> P2p<U> {
         for url in &self.lan.listen {
             match self.listen_on(ListenConfig { url: url.clone(), secret: secret.clone() }, true) {
                 Ok(l) => {
-                    *lock(joined) = Joined::new(Some(announcement(dialable, &l)), cap);
+                    *lock(joined) = Joined::new(Some((*dialable, l.addr.key, l.sock.local().port())), cap);
                     return Ok(l);
                 }
                 Err(e) => err = e,
@@ -1188,7 +1188,7 @@ impl<U: Udp> P2p<U> {
     }
 
     /// `Transport::discover`, its connections as `wrap` makes them (`Multi`'s own type). Two
-    /// tasks: one hears announcements, answers each new key and hands it up to dial, `pace_ms` apart; one
+    /// tasks: one hears announcements, answers them and hands answers up to dial, `pace_ms` apart; one
     /// runs the joins, each announcing `1 + repeats` times and handing up its listener's
     /// connections until the next join. A join is asked for by `Discovery::rejoin` (calls while
     /// one is pending make one) or a network change.
@@ -1212,20 +1212,17 @@ impl<U: Udp> P2p<U> {
                     udp.sleep_ms(crate::lan::JOIN_GAP_MS).await;
                     continue;
                 };
-                let (found, own) = {
-                    let mut j = lock(&j);
-                    (j.heard(&a, from), j.own())
-                };
-                if let Some((addr, tag)) = found {
-                    // a newcomer missed this join's announcements: without an answer only this
-                    // node could dial, and one that wants something of it later could not. An answer
-                    // is answered once at most, as its key is then known
-                    if let Some(own) = own {
-                        let _ = s.announce(&own, from).await;
-                    }
-                    if t.send(Found::Dial(addr, tag)).await.is_err() {
-                        return;
-                    }
+                let Heard { answer, dial } = lock(&j).heard(&a, from);
+                let acts = answer.is_some() || dial.is_some();
+                if let Some(a) = answer {
+                    let _ = s.announce(&a, from).await;
+                }
+                if let Some((addr, tag)) = dial
+                    && t.send(Found::Dial(addr, tag)).await.is_err()
+                {
+                    return;
+                }
+                if acts {
                     udp.sleep_ms(pace).await;
                 }
             }
@@ -1237,7 +1234,7 @@ impl<U: Udp> P2p<U> {
             loop {
                 let ended = Arc::new(Gate::default());
                 if let Some(l) = listener.take() {
-                    me.udp.spawn(announce(me.udp.clone(), sock.clone(), me.lan.clone(), announcement(&dialable, &l), ended.clone()));
+                    me.udp.spawn(announce(me.udp.clone(), sock.clone(), me.lan.clone(), announcement(&l), ended.clone()));
                     me.udp.spawn(hand_up(l, tx.clone(), wrap, ended.clone()));
                 }
                 tokio::select! {
@@ -1256,10 +1253,10 @@ impl<U: Udp> P2p<U> {
     }
 }
 
-/// The announcement of listener `l` of the node of this dialable key: its key and its socket's port (one socket serves both
+/// The announcement of listener `l` to all: its key and its socket's port (one socket serves both
 /// families, so the port is the same on each).
-fn announcement<U: Udp>(dialable: &PublicKey, l: &P2pListener<U>) -> crate::lan::Announce {
-    crate::lan::Announce { key: l.addr.key, tag: crate::lan::tag(dialable, &l.addr.key), port: l.sock.local().port() }
+fn announcement<U: Udp>(l: &P2pListener<U>) -> crate::lan::Announce {
+    crate::lan::Announce { key: l.addr.key, tag: crate::lan::TO_ALL, port: l.sock.local().port() }
 }
 
 /// A join's announcements: at once, then `cfg.repeats` more `cfg.gap_ms` apart, to every target

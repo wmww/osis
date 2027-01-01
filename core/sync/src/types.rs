@@ -122,7 +122,7 @@ pub enum Input {
     Wrote,
     /// Discovery heard a node's announcement (spec/sync-transport.md §4): where it listens, and the tag that tells who knows its
     /// dialable key whose it is.
-    Discovered { addr: Address, tag: [u8; 32] },
+    Discovered { addr: Address, tag: osis_transport::lan::Tag },
 }
 
 /// An output, carried out by `apply` alone.

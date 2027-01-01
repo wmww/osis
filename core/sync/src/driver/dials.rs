@@ -336,7 +336,7 @@ pub struct Dials {
     configured: Vec<(Option<Name>, Address)>,
     hinted: Vec<DialHint>,
     /// The addresses heard on the LAN, each with the tag that tells whose it is (`lan::tag`), the latest last.
-    heard: VecDeque<(Address, [u8; 32])>,
+    heard: VecDeque<(Address, lan::Tag)>,
     next_conn: u64,
     /// This node's own dialable key: never dialed.
     own: Option<Key>,
@@ -361,7 +361,7 @@ impl Dials {
         let heard = &self.heard;
         let c = self.cands.entry(key).or_insert_with(|| {
             let mut c = Cand::new();
-            heard.iter().filter(|(a, tag)| lan::tag(&key, &a.key) == *tag).for_each(|(a, _)| c.at(a.clone()));
+            heard.iter().filter(|(a, tag)| tag.is(&key, &a.key)).for_each(|(a, _)| c.at(a.clone()));
             c
         });
         if !c.why.insert((why, to.clone(), name)) {
@@ -382,16 +382,17 @@ impl Dials {
         self.schedule(key, now);
     }
 
-    /// `at` was announced on the LAN with `tag`: an address of the key that made it, where that is known here, now or later.
-    pub fn heard(&mut self, at: Address, tag: [u8; 32], now: Mono) {
-        // a listener is at one address, the last
-        if let Some(i) = self.heard.iter().position(|x| x.0.key == at.key) {
-            self.unheard(i, now);
+    /// `at` was heard on the LAN with `tag`: an address of the key that made it, where that is known here, now or later.
+    ///
+    /// Invariant (security): what anybody sends takes the place of itself alone: whoever sends another's key hides it nowhere.
+    pub fn heard(&mut self, at: Address, tag: lan::Tag, now: Mono) {
+        if self.heard.iter().any(|x| *x == (at.clone(), tag)) {
+            return;
         }
         if self.heard.len() == DISCOVERED_KEEP {
             self.unheard(0, now);
         }
-        let of = self.cands.keys().copied().find(|k| lan::tag(k, &at.key) == tag);
+        let of = self.cands.keys().copied().find(|k| tag.is(k, &at.key));
         self.heard.push_back((at.clone(), tag));
         if let Some(key) = of {
             self.cands.entry(key).and_modify(|c| c.at(at));
@@ -401,7 +402,7 @@ impl Dials {
 
     fn unheard(&mut self, i: usize, now: Mono) {
         let Some((a, tag)) = self.heard.remove(i) else { return };
-        if let Some(key) = self.cands.keys().copied().find(|k| lan::tag(k, &a.key) == tag) {
+        if let Some(key) = self.cands.keys().copied().find(|k| tag.is(k, &a.key)) {
             self.cands.entry(key).and_modify(|c| c.not_at(&a));
             self.schedule(key, now);
         }

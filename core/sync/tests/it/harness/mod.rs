@@ -1183,12 +1183,12 @@ impl World {
         self.announced(i, j, j, dialable);
     }
 
-    /// Node `i` hears node `at` on the LAN, at its listener `n`, saying it is the node of dialable key `dialable`.
+    /// Node `i` is answered by node `at` on the LAN, at its listener `n`, saying it is the node of dialable key `dialable`.
     pub fn announced(&mut self, i: usize, at: usize, n: usize, dialable: [u8; 32]) {
         let key = osis_base::hash::keyed_hash(&self.node(at).key.0, &n.to_be_bytes());
         self.net.keys.insert(key, at);
         let addr = Address { key, ..self.address(at) };
-        self.deliver(i, Input::Discovered { addr, tag: osis_transport::lan::tag(&dialable, &key) });
+        self.deliver(i, Input::Discovered { addr, tag: said(&dialable, &key) });
     }
 
     /// Node `i`'s dial state.
@@ -1780,3 +1780,8 @@ pub fn play(w: &mut World, steps: &[Step]) {
 pub struct Alone;
 
 impl osis_sync::store::Sides for Alone {}
+
+/// Whose the listener of `key` says it is, in an answer on the LAN: the node's of dialable key `dialable`.
+pub fn said(dialable: &[u8; 32], key: &[u8; 32]) -> osis_transport::lan::Tag {
+    osis_transport::lan::Tag { tag: osis_transport::lan::tag(dialable, key, &[0x1a; 32]), to: [0x1a; 32] }
+}
