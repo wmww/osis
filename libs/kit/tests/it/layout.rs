@@ -1088,7 +1088,7 @@ fn a_press_on_a_fields_edge_is_one_in_it() {
     let at = s.rr.get_widget(id).unwrap().ctx().bounding_rect();
     for (x, y) in [(at.x0 - 4.0, at.center().y), (at.center().x, at.y0 - 3.0), (at.x1 + 4.0, at.y1 + 3.0)] {
         for from in [true, false] {
-            s.rr.focus_on(Some(id).filter(|_| from));
+            s.rr.focus_on(from.then_some(id));
             let state = PointerState { position: PhysicalPosition::new(x, y), count: 1, ..Default::default() };
             let pointer = PointerInfo { pointer_id: Some(PointerId::PRIMARY), persistent_device_id: None, pointer_type: PointerType::Mouse };
             let b = PointerButtonEvent { button: Some(osis_kit::masonry::core::PointerButton::Primary), pointer, state };
