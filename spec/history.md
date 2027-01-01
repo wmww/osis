@@ -141,7 +141,7 @@ A purge request drops the deltas it names that its author may purge, at every no
 ## 9. Expiry
 A delta's `expires` ends it at every node at once.
 - `expires: T` is wall ms, per delta, with `T > wall_ms(ts)` of its commit, and never changes. The deltas of one commit may end at different times. One of fixed retention or of a role commit has none (spec/commits.md §4 Header faults).
-- What a write does not set is a duration from it: `expires` of its entry (§3 Defaults of a write), else the schema's (spec/data-model.md §2), else none. Where the writer's `ts` has already reached T (its HLC ahead of its clock), T is `wall_ms(ts) + 1`. A receiver takes the expiry a delta carries, whatever a setting says.
+- What a write does not set is a duration from it: `expires` of its entry (§3 Defaults of a write), else the schema's (spec/data-model.md §2), else none. Where the writer's `ts` has already reached T (stamped above a ts ahead of its clock), T is `wall_ms(ts) + 1`. A receiver takes the expiry a delta carries, whatever a setting says.
 - At T the delta's writes are gone (spec/crdt.md §4.7), whatever its keep bounds: every node drops its body and holds every snapshot carrying a copy of them as its leftover. The copies in a snapshot with an expiry end at that (spec/crdt.md §8).
 - A copy arriving after T joins nothing. A waiting part goes at T, or on arrival after it, with every local copy, and counts as never received.
 - A blob holds deltas of one expiry, and its prefix carries it (spec/sync-judgement.md §1 Bodies, spec/sync-store.md §1): every node holding the blob, reading it or not, deletes it at T (spec/sync-store.md §6), and the chunks of linked header lists as the commit's last delta ends. A node holding the header keeps its lists with it.

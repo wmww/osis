@@ -289,12 +289,17 @@ pub(crate) fn copy_expiry(copies: &Copies) -> Result<Option<u64>> {
     }
 }
 
+/// The things commit `c` writes on, where it is held.
+fn things_of(st: &crate::engine::State, c: &CommitId) -> BTreeSet<Tid> {
+    st.ix.commits.get(c).into_iter().flat_map(|m| m.view.aspects.iter().map(|a| a.tid)).collect()
+}
+
 /// Builds and applies the undo commit of `target` (spec/history.md §14), in its class (an
 /// ephemeral commit's undo is a memory commit), signed by `by` at `level`. `confined`: every write it makes is held to what
 /// this client of the node may do (`Engine::revert_as`).
 /// `Misuse("nothing to undo")` when it writes nothing (`undo_writes`).
-pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, (by, level): (osis_crypto::ActingSecrets, Role), ts: Option<Ts>, confined: Option<ActorId>, then: &mut Then<'_>) -> Result<CommitId> {
-    let ts = ts.unwrap_or_else(|| tx.core.next_ts());
+pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, (by, level): (osis_crypto::ActingSecrets, Role), confined: Option<ActorId>, then: &mut Then<'_>) -> Result<CommitId> {
+    let ts = tx.core.next_ts(by.by().actor, things_of(tx.core, &target));
     let Some((deltas, form)) = undo_writes(tx, target, by.by().actor, ts)? else { return Err(Error::Misuse("nothing to undo")) };
     // roles: its own commit applies only if valid here, as at every receiver (`apply_local`)
     if let Some(client) = confined {
@@ -503,7 +508,7 @@ impl Engine {
     pub(crate) fn check_revert(&mut self, c: CommitId) -> Result<bool> {
         let memory = self.core.ix.commits.get(&c).is_some_and(|m| m.view.memory);
         // a read stamps nothing: the clock is not stepped
-        let ts = self.core.peek_ts();
+        let ts = self.core.peek_ts(self.core.me(), things_of(&self.core, &c));
         self.read(|tx| tx.in_class(memory, |tx| undo_writes(tx, c, tx.core.me(), ts)).map(|w| w.is_some()))
     }
 
@@ -517,12 +522,10 @@ impl Engine {
     /// (`Engine::revert_as`), before anything applies.
     pub(crate) fn revert_inner(&mut self, c: CommitId, by: Option<ActorId>, confined: Option<ActorId>) -> Result<Reverted> {
         let memory = self.core.ix.commits.get(&c).is_some_and(|m| m.view.memory);
-        let ts = self.core.next_ts();
         let done = self.run(|tx| {
             let mut m = Mutation::new();
             m.undo(c);
             (m.author, m.confined) = (by, confined);
-            m.ts = Some(ts);
             tx.in_class(memory, |tx| crate::engine::write::commit_in(tx, m))
         });
         match done {

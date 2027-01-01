@@ -266,6 +266,7 @@ pub(crate) fn loaded(core: &mut Core) {
     let ix = &mut core.st.ix;
     ix.actors.keys().copied().chain([ActorId::PUBLIC]).for_each(|f| ix.held.touch_actor(f));
     ix.successions.keys().copied().for_each(|s| ix.held.touch_succession(s));
+    ix.successions.iter().for_each(|(_, h)| core.latest.note(h.signed.actor(), h.signed.body.ts));
 }
 
 /// The sets `s` says something of: those it names, and the one it hands over to.
@@ -290,7 +291,7 @@ pub(crate) fn learn(tx: &mut Tx<'_>, r: Record) -> Result<bool> {
         Record::Succession(s) => {
             check(&tx.core.st, &s)?;
             let (s_id, f, received) = (s.id(), s.actor(), tx.core.st.time.now());
-            tx.core.hlc.observe(s.body.ts);
+            tx.core.latest.note(f, s.body.ts);
             tx.core.ix.successions.put(Successions(()), s_id, Held { signed: s, received, inner_author: None });
             tx.core.ix.held.touch_succession(s_id);
             f
@@ -395,6 +396,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         if gone {
             crate::keys::seeds::drop_seeds(tx, &f);
             tx.core.ix.actors.take(Records(()), &f);
+            tx.core.latest.forget(&f);
             tx.core.ix.held.touch_actor(f);
             tx.core.update_perm();
         }

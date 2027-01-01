@@ -862,10 +862,8 @@ fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Res
         let things: BTreeSet<Tid> = m.aspects.keys().map(|(t, _)| *t).collect();
         ready_to_write(tx, &m.creates, &things)?;
     }
-    // stamped after the rotations it waits for
-    let ts = m.ts.unwrap_or_else(|| tx.core.next_ts());
     if let Some(u) = m.undoes {
-        return crate::undo::undo_in(tx, u, (by, level), m.ts, m.confined, then).map(Some).or_else(|e| match e {
+        return crate::undo::undo_in(tx, u, (by, level), m.confined, then).map(Some).or_else(|e| match e {
             Error::Misuse("nothing to undo") => Ok(None),
             e => Err(e),
         });
@@ -874,6 +872,8 @@ fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Res
         let item = tx.core.purge_item(&c, tid, ak).ok_or(Error::UnknownCommit(c))?;
         m.purge.push(item);
     }
+    let on: BTreeSet<Tid> = m.aspects.keys().map(|k| k.0).chain(m.purge.iter().map(|i| *i.tid())).collect();
+    let ts = m.ts.unwrap_or_else(|| tx.core.next_ts(node, on));
     let role = match kind {
         Kind::Role => Some(role_head(tx.core, &mut m)?),
         _ => None,

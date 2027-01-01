@@ -299,7 +299,7 @@ impl crate::engine::Engine {
         let (list, _) = self.lowering_list(me, target, &[me])?;
         let list = osis_perm::CommitList::new(list.iter().flat_map(|l| l.commits()).filter(|c| !mine.iter().any(|m| m.0 == **c)).copied());
         let kind = PartKind::Grant(GrantWrite { actor: me, value: None, list: Some(list.clone()) });
-        let leave = osis_perm::Commit { id: CommitId([0; 32]), ts: self.core.peek_ts(), received: self.core.now().0, author: me, signed: acting_keys.by().keys().to_vec(), word: None, parts: vec![osis_perm::Part { on: target, kind }] };
+        let leave = osis_perm::Commit { id: CommitId([0; 32]), ts: self.core.peek_ts(me, [target]), received: self.core.now().0, author: me, signed: acting_keys.by().keys().to_vec(), word: None, parts: vec![osis_perm::Part { on: target, kind }] };
         let mut then = osis_perm::Perm::clone(self.core.perm());
         then.add(&[leave]);
         if mine.iter().any(|m| then.applies_as(m, Side::May)) {

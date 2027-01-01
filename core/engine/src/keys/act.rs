@@ -296,7 +296,7 @@ fn hand_over(tx: &mut Tx<'_>) -> Result<bool> {
     for (f, (set, key, to)) in due.into_iter().filter_map(|(f, h)| Some((f, h?))) {
         let Some(secret) = tx.core.secrets_of(&f).into_iter().find(|s| s.id() == key) else { continue };
         let by = ActingSecrets::new(f, [secret]).ok_or(Error::NotActing(f))?;
-        let ts = tx.core.next_ts();
+        let ts = tx.core.next_ts(f, []);
         let (s, _) = osis_commit::SignedSuccession::make(&by, [set], [], Gives::To(to), ts, None, &mut *tx.rng)?;
         any |= crate::actors::learn(tx, osis_commit::Record::Succession(Arc::new(s)))?;
     }
@@ -333,7 +333,7 @@ fn succeed(tx: &mut Tx<'_>, a: Tid, f: ActorId, to: &Succeed, by: ActingSecrets,
     let behind: Vec<osis_commit::Behind<'_>> = steps.iter().map(|(key, by)| osis_commit::Behind { key, by }).collect();
     let (first, rest) = behind.split_first().ok_or(Error::NotActing(f))?;
     let tell = osis_commit::Tell { key: &key, by: first.by, behind: rest, told: &told };
-    let ts = tx.core.next_ts();
+    let ts = tx.core.next_ts(f, []);
     let (s, sealed) = osis_commit::SignedSuccession::make(&by, to.names.iter().copied(), to.puts_out.iter().copied(), gives, ts, Some(tell), &mut *tx.rng)?;
     let id = s.id();
     crate::actors::learn(tx, osis_commit::Record::Succession(Arc::new(s)))?;

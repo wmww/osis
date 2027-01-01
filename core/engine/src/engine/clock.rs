@@ -1,50 +1,57 @@
-//! The HLC (spec/crdt.md §2.2) over the step's time (`Core::now`, the wall clock as the step
-//! began): `max(time, last ts seen)`, `logical` incremented on equal `wall_ms`. A writer that
-//! exhausts the 16 logical bits within one millisecond moves to the next millisecond instead of
-//! waiting. It reads no clock of its own: a step stamps and judges at one time.
+//! What a local commit is stamped (spec/crdt.md §2.2 Next stamp). It reads no clock of its own: a
+//! step stamps and judges at one time (`Core::now`, the wall clock as the step began).
 
-use osis_base::{Ts, Time};
+use super::Core;
+use osis_base::{ActorId, Tid, Time, Ts};
+use std::collections::HashMap;
 
-#[derive(Clone)]
-pub struct Hlc {
-    last: Ts,
+/// The latest `ts` of each actor's commits and successions held, and of what this node wrote as it
+/// and holds nowhere (an ephemeral signal). In memory: an open reads it from what is held.
+#[derive(Clone, Default)]
+pub struct Latest(HashMap<ActorId, Ts>);
+
+impl Latest {
+    /// Something of `by`'s stamped `ts` is held, or was made here.
+    pub(crate) fn note(&mut self, by: ActorId, ts: Ts) {
+        let last = self.0.entry(by).or_insert(ts);
+        *last = ts.max(*last);
+    }
+
+    /// Nothing of `by`'s is held any more.
+    pub(crate) fn forget(&mut self, by: &ActorId) {
+        self.0.remove(by);
+    }
 }
 
-impl Hlc {
-    pub fn new(last: Ts) -> Hlc {
-        Hlc { last }
-    }
+/// The least `ts` at `now` or later above `last`. One that exhausts the 16 logical bits within a
+/// millisecond moves to the next instead of waiting.
+fn above(last: Ts, now: Time) -> Ts {
+    let ts = if now > last.wall_ms() {
+        Ts::make(now, 0)
+    } else if last.logical() < 0xffff {
+        Ts::make(last.wall_ms(), last.logical() + 1)
+    } else {
+        Ts::make(last.wall_ms().saturating_add(1), 0)
+    };
+    // Beyond 2^47 ms (year 6429) the clock stops advancing.
+    ts.unwrap_or(last)
+}
 
-    pub fn last(&self) -> Ts {
-        self.last
-    }
-
-    /// A fresh `ts` for a local commit at time `w`, above every `ts` seen.
-    pub fn next(&mut self, w: Time) -> Ts {
-        let ts = self.peek(w);
-        self.last = ts;
+impl Core {
+    /// A fresh `ts` for what `by` writes now on `things`: above all held there and all of `by`'s.
+    ///
+    /// Invariant: it follows from nothing else the node holds. Whoever shares a thing with one of the
+    /// node's actors could else set what another of them stamps, and know both for one node's.
+    pub(crate) fn next_ts(&mut self, by: ActorId, things: impl IntoIterator<Item = Tid>) -> Ts {
+        let ts = self.peek_ts(by, things);
+        self.latest.note(by, ts);
         ts
     }
 
-    /// The `ts` `next` would give at `w`.
-    pub fn peek(&self, w: Time) -> Ts {
-        let l = self.last;
-        let ts = if w > l.wall_ms() {
-            Ts::make(w, 0)
-        } else if l.logical() < 0xffff {
-            Ts::make(l.wall_ms(), l.logical() + 1)
-        } else {
-            Ts::make(l.wall_ms().saturating_add(1), 0)
-        };
-        // Beyond 2^47 ms (year 6429) the clock stops advancing.
-        ts.unwrap_or(l)
-    }
-
-    /// A received commit's `ts` (not parked) advances the clock.
-    pub fn observe(&mut self, ts: Ts) {
-        if ts > self.last {
-            self.last = ts;
-        }
+    /// The `ts` `next_ts` would give.
+    pub(crate) fn peek_ts(&self, by: ActorId, things: impl IntoIterator<Item = Tid>) -> Ts {
+        let on = things.into_iter().flat_map(|t| self.aspects_of(&t).filter_map(|(_, s)| s.iter().next_back().map(|x| x.0)).max());
+        above(on.chain(self.latest.0.get(&by).copied()).max().unwrap_or_default(), self.now())
     }
 }
 
@@ -52,24 +59,15 @@ impl Hlc {
 mod tests {
     use super::*;
 
-    // spec/crdt.md §2.2: ts = max(wall, last seen), logical incremented on equal wall_ms.
+    // spec/crdt.md §2.2: the wall clock where that is later, else one logical step on; 16 logical
+    // bits, and exhausting them moves to the next millisecond.
     #[test]
-    fn hlc_rules() {
-        let mut h = Hlc::new(Ts::default());
-        let a = h.next(Time(1000));
-        assert_eq!((a.wall_ms(), a.logical()), (Time(1000), 0));
-        let b = h.next(Time(1000));
-        assert_eq!((b.wall_ms(), b.logical()), (Time(1000), 1));
-        h.observe(Ts::make(Time(5000), 7).unwrap());
-        let d = h.next(Time(1000));
-        assert_eq!((d.wall_ms(), d.logical()), (Time(5000), 8));
-        assert_eq!(h.next(Time(6000)), Ts::make(Time(6000), 0).unwrap());
-    }
-
-    // spec/crdt.md §2.2: 16 logical bits; exhausting them moves to the next millisecond.
-    #[test]
-    fn hlc_logical_exhaustion() {
-        let mut h = Hlc::new(Ts::make(Time(1000), 0xffff).unwrap());
-        assert_eq!(h.next(Time(1000)), Ts::make(Time(1001), 0).unwrap());
+    fn the_next_stamp() {
+        let ts = |w, l| Ts::make(Time(w), l).unwrap();
+        assert_eq!(above(Ts::default(), Time(1000)), ts(1000, 0));
+        assert_eq!(above(ts(1000, 0), Time(1000)), ts(1000, 1));
+        assert_eq!(above(ts(5000, 7), Time(1000)), ts(5000, 8));
+        assert_eq!(above(ts(5000, 7), Time(6000)), ts(6000, 0));
+        assert_eq!(above(ts(1000, 0xffff), Time(1000)), ts(1001, 0));
     }
 }

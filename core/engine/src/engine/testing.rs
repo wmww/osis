@@ -425,7 +425,7 @@ impl Engine {
         self.run(|tx| {
             let key = osis_crypto::ActingSecret::from_seed(&osis_crypto::Secret32::random(&mut *tx.rng)).key().clone();
             let gives = if write { Gives::Write { write: key, read: None } } else { Gives::Admin(osis_base::ActingKeySet::one(key)) };
-            let ts = tx.core.next_ts();
+            let ts = tx.core.next_ts(f, []);
             let (s, _) = osis_commit::SignedSuccession::make(&by, names.iter().copied(), [], gives, ts, None, &mut *tx.rng)?;
             Ok(osis_commit::Record::Succession(std::sync::Arc::new(s)))
         })
@@ -779,7 +779,7 @@ impl super::Core {
             tables,
             duties,
             // the clock, and who this run is
-            hlc: _, mono: _, place: _, session: _, expiring: _, later_sessions: _, batch: _, alone: _,
+            latest: _, mono: _, place: _, session: _, expiring: _, later_sessions: _, batch: _, alone: _,
             // its record is compared as the timeline's answers
             trusted: _,
             // caches of the store and of what is compared here

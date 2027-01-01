@@ -65,7 +65,6 @@ use crate::apply::Reason;
 use crate::error::{Error, Result};
 use crate::events::{Events, Fires};
 use crate::identity::Identity;
-use clock::Hlc;
 use facts::Facts;
 use osis_commit::{CommitBlob, Header};
 use osis_base::{ActorId, Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
@@ -319,7 +318,7 @@ pub(crate) type CommitRecord = (index::RecordHead, CommitBlob);
 pub struct Core {
     /// The stamped state verdicts read (`State`): every field below is the writer's alone.
     pub st: State,
-    pub hlc: Hlc,
+    pub(crate) latest: clock::Latest,
     /// The monotonic clock as the step began (`Engine::step_to_now`): what the step's
     /// notifications are noted at (`Events::notify`).
     pub(crate) mono: osis_base::Mono,
@@ -730,7 +729,7 @@ impl Core {
                 time: Default::default(),
                 key_salt,
             },
-            hlc: Hlc::new(Ts::default()),
+            latest: clock::Latest::default(),
             mono,
             states: HashMap::new(),
             place: 0,
@@ -786,17 +785,6 @@ impl Core {
     /// and stamps agrees on one time.
     pub fn now(&self) -> Time {
         Time(self.time.now())
-    }
-
-    /// A fresh `ts` for a local commit at the step's time (`Hlc::next`).
-    pub(crate) fn next_ts(&mut self) -> Ts {
-        let now = self.now();
-        self.hlc.next(now)
-    }
-
-    /// The `ts` `next_ts` would give.
-    pub(crate) fn peek_ts(&self) -> Ts {
-        self.hlc.peek(self.now())
     }
 
 }

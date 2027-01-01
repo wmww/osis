@@ -515,7 +515,7 @@ impl World {
             let mut b = [0xee; 32];
             b[..8].copy_from_slice(&self.fresh.to_le_bytes());
             let floor = st.reset().map_or(0, |x| (x.ts.to_u64() >> 16) + 1);
-            // below the clock (a node's clock is above every stamp it holds, §2.2)
+            // below what the writer stamps (above every stamp it holds on the thing, §2.2)
             let span = (now >> 16).saturating_sub(floor).max(1);
             ((floor + u64::from(skew) % span) << 16, sess(ActorId::from_bytes(b)), 1)
         } else {

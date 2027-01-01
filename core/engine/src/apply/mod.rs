@@ -531,7 +531,7 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
 
 /// Whether a commit at `ts` from `origin` is ahead of the clock at wall time `now` (spec/crdt.md §2.2): one
 /// received (a sibling node's too) more than `MAX_DRIFT` ahead of it, until `ahead_until`. One
-/// this node makes never is: it is as far ahead as its HLC, which a wall clock set back must not
+/// this node makes never is: it is as far ahead as what it was stamped above, which a wall clock set back must not
 /// turn against it. A pending commit, or one relayed, is one received.
 pub(crate) fn ahead(origin: Origin, ts: osis_base::Ts, now: Time) -> bool {
     origin == Origin::Remote && ts.wall_ms().0 > now.0.saturating_add(MAX_DRIFT_MS)
@@ -1778,12 +1778,6 @@ pub(crate) fn rejoin(tx: &mut Tx<'_>, tid: &Tid, ak: &osis_base::Ak) -> Result<(
 /// index held (their states follow the old judgments until rebuilt; every aspect with something
 /// invalid when that index does not decode).
 pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, osis_base::Ak)>>> {
-    if let Some(b) = tx.txn.get_local(records::HLC)?
-        && let Ok(a) = <[u8; 8]>::try_from(b.as_slice())
-        && let Some(ts) = osis_base::Ts::from_u64(u64::from_be_bytes(a))
-    {
-        tx.core.hlc.observe(ts);
-    }
     let Tx { core, txn, .. } = tx;
     crate::engine::maps::Indexed::load(&mut core.ix, txn)?;
     crate::sides::load(tx)?;
@@ -1899,6 +1893,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             tx.core.unchecked.perm.insert(id, read.perm().clone());
         }
     }
+    let crate::engine::Core { st, latest, .. } = &mut *tx.core;
+    st.ix.commits.iter().for_each(|(_, m)| latest.note(m.view.author, m.view.ts));
     // the role commits given to the walk at once (held one by one, each update would judge the
     // grants anew)
     tx.core.update_perm();

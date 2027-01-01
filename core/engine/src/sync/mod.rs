@@ -315,7 +315,7 @@ impl Engine {
         self.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_role())
     }
 
-    /// Held commit `c`'s `ts` (spec/crdt.md §2.2): a node's own commits in the order it made them,
+    /// Held commit `c`'s `ts` (spec/crdt.md §2.2): a node's own on one thing in the order it made them,
     /// the order sync logs what it logs together (spec/sync-judgement.md §4 Own store).
     pub fn commit_ts(&mut self, c: &CommitId) -> Option<osis_base::Ts> {
         self.header(c).map(|h| h.ts)

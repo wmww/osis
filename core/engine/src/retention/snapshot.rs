@@ -527,10 +527,11 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
     }
     let mut out = Vec::new();
     for (t, snap) in snaps {
-        // stamped at or past its expiry (this node's clock ahead of its wall clock: a peer's
+        // stamped at or past its expiry (above a ts ahead of this node's wall clock: a peer's
         // fast clock read), a snapshot ending then is invalid (spec/history.md §9) and its value
         // has ended by the writer's clock: none is written, so its copy never outlives the value
-        let ts = tx.core.next_ts();
+        let by = snapshot_keys(tx.core, tid, ak, false, None)?;
+        let ts = tx.core.next_ts(by.0.by().actor, [*tid]);
         if t <= ts.wall_ms().0 {
             continue;
         }
@@ -542,7 +543,6 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
         if !any {
             continue;
         }
-        let by = snapshot_keys(tx.core, tid, ak, false, None)?;
         out.push(build_snapshot(tx, *tid, ak.clone(), snap, ts, by, Frontiers::default(), Default::default(), Some(t), false)?);
     }
     Ok(out)
@@ -999,15 +999,15 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
         m.sweep(tid, ak.clone());
         crate::engine::write::commit_in(tx, m)?;
     }
-    let ts = tx.core.next_ts();
     if may_snapshot(tx.core, &tid, &ak) != MayWrite::Yes {
         return Err(Error::Permission { tid, needs: osis_base::Role::Write });
     }
+    let by = snapshot_keys(tx.core, &tid, &ak, admin, own_cover)?;
+    let ts = tx.core.next_ts(by.0.by().actor, [tid]);
     // stamped at or past its end, a snapshot is invalid (spec/history.md §9)
     if ends.is_some_and(|t| t <= ts.wall_ms().0) {
         return Ok(None);
     }
-    let by = snapshot_keys(tx.core, &tid, &ak, admin, own_cover)?;
     let own_cover = own_cover.is_some();
     let Some(st) = snapshot_state(tx, &tid, &ak, ends)? else { return Ok(None) };
     let valid_on = |c: &CommitId| claims(tx.core, c, &tid, &ak);

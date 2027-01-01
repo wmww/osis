@@ -38,14 +38,15 @@ A commit writes in one form, commit or session, marked in its header (spec/commi
 
 ### 2.2 Timestamps and stamps
 - A **timestamp** `ts` is one integer `wall_ms * 2^16 + logical`, `wall_ms < 2^47`.
-- **Clock**: a node's clock is `max(own wall clock, last ts seen)` (spec/sync-streams.md §1); `logical` counts up within one `wall_ms`. Receiving a commit advances it to the commit's ts.
-- **Ahead of the clock**: a received commit with `wall_ms(ts)` more than `MAX_DRIFT` ahead of the receiver's wall clock is pending (spec/commits.md §4) until the clock catches up. One the node makes itself never is, whoever signs it.
+- **Ahead of the clock**: a received commit with `wall_ms(ts)` more than `MAX_DRIFT` ahead of the receiver's wall clock (spec/sync-streams.md §1) is pending (spec/commits.md §4) until the clock catches up. One the node makes itself never is, whoever signs it.
 - A **stamp** is `(ts, dot)`. Every write of a commit has the commit's ts.
 - **Total order on stamps**: by ts, then dot. "Later", "greater" and "wins" mean this order everywhere.
   - Dots order by source kind (`Session` < `Commit`), then source bytes (tid and nonce; commit ID), then counter.
   - `(Derived(d), i)` orders as the sequence `(d.source, d.ctr, i)` against any other dot's `(source, ctr)`: right after `d`, below every other greater write.
   - Two different writes never compare equal, except commit-level writes sharing a delta stamp (§2.3) and one write's copies in several records of a map dot (§5.6).
-- **Next stamp**: a node's next commit stamps above every stamp it holds, except the ephemeral commit that follows a durable one under its ts (spec/sync-compaction.md §2).
+- **Next stamp**: what an actor writes, a commit or a succession, has the least ts that is at the writer's wall clock or later and above every ts that the writer holds of commits on the things it touches, and of the actor's commits and successions on whatever thing. The ts follows from nothing else that the writer holds, so it ties no two actors of one node.
+  - So whatever somebody writes beats all they had received on that thing, and what one node writes as one actor is in the order written, over all things. What a node writes as two of its actors on two things is ordered by its wall clock alone.
+  - A commit on several things has one ts, above what is held on each. Whoever reads one of them may see by it that another, or the actor, had a later ts than this thing.
 
 ### 2.3 Counters and attribution
 A delta's writes take counters from the range `[lo, hi)` of its source, its header's (spec/commits.md §1).

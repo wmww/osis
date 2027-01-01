@@ -15,7 +15,7 @@
 - An ephemeral commit uses a second session, so forgetting it leaves no gap a snapshot's `Frontiers` could not pass.
 - Dots have a second form (commit ID, index) for nodes that sign with one shared key. With counters, whoever has the key could reuse another's dot.
 - There is no commit DAG: causality is tracked within an aspect only.
-- A node never parks its own commit, though its clock may run ahead of its wall clock.
+- A node never parks its own commit, though what it had to be stamped above may be ahead of its wall clock.
 
 **Join and un-merge**
 - **Un-merge is defined by the held set.** A node that merged a later-removed author's writes and one that never applied them must read the same. So removing writes is always a rebuild from bodies (`apply::rebuild`), never an edit of the joined state.

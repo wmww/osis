@@ -95,7 +95,7 @@ Compare old and new code by instruction counts, never by wall time.
 **Engine**
 - `Engine::local_census` keys keep their trailing `/` (`"pc/"`). A bare prefix reads no rows, so an assert of zero passes on nothing: probe each row-count assert with its mechanism off.
 - `Peer::receive` wakes and re-examines after every ingest, hiding a skipped wake. Probe through `Engine::ingest`.
-- `Hlc::peek` jumps to every received `ts`. A rule judging by time reads `Core::now` (notes/engine.md, The time inside a judgement).
+- `Core::peek_ts` is above what is held, which may be ahead of the clock. A rule judging by time reads `Core::now` (notes/engine.md, The time inside a judgement).
 - `PageParams::set_test` shrinks wire and commit pages only, and a world built under it must not be cached.
 
 **Worlds**

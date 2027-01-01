@@ -277,7 +277,7 @@ fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Vec<Said>> {
 fn says(core: &Core, t: Tid, who: ActorId, on: &BTreeSet<CommitId>) -> Vec<Said> {
     let st = &core.st;
     let level = core.role_now(&who, &t).min(st.signs(&who));
-    let Some((level, by)) = level.filter(|l| *l >= Role::Write).and_then(|l| Some((l, vouch_of(core, who, l)?))) else { return Vec::new() };
+    let Some((level, by)) = level.filter(|l| *l >= Role::Write).and_then(|l| Some((l, vouch_of(core, t, who, l)?))) else { return Vec::new() };
     // (who was let in again does not undo their own revoke)
     let own = |r: &CommitId| st.ix.held.grants(r).is_some_and(|g| g.on == t && g.ops.iter().any(|(_, o)| o.actor == by.author));
     let of: BTreeSet<CommitId> = on.iter().filter(|c| {
@@ -300,10 +300,10 @@ pub(crate) fn asking_named<'a>(st: &'a State, c: &CommitId) -> impl Iterator<Ite
     ids.into_iter().filter(|x| st.ix.commits.get(x).is_some_and(|m| m.view.purges || m.view.kind.is_role() && m.view.aspects.iter().all(|a| a.ak.as_str() != "vouches.0")))
 }
 
-/// A vouch of this node's stamped now, by `author` at `level`, that names nothing yet.
-fn vouch_of(core: &Core, author: ActorId, level: Role) -> Option<osis_perm::Commit> {
+/// A vouch of this node's on `t` stamped now, by `author` at `level`, that names nothing yet.
+fn vouch_of(core: &Core, t: Tid, author: ActorId, level: Role) -> Option<osis_perm::Commit> {
     let signed = core.acting_keys(&author, level)?.by().keys().to_vec();
-    Some(osis_perm::Commit { id: CommitId([0; 32]), ts: core.peek_ts(), received: core.now().0, author, signed, word: None, parts: Vec::new() })
+    Some(osis_perm::Commit { id: CommitId([0; 32]), ts: core.peek_ts(author, [t]), received: core.now().0, author, signed, word: None, parts: Vec::new() })
 }
 
 /// Writes `all` on `t`, each in a vouch of its own, and more where a list has no room.

@@ -1,4 +1,4 @@
-//! Time types and the `Clock` plug (spec/crdt.md §2.2). The HLC itself lives in the node.
+//! Time types and the `Clock` plug (spec/crdt.md §2.2).
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};

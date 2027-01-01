@@ -70,7 +70,6 @@ impl Engine {
         // it is stamped (spec/keys.md §5 When)
         let things: std::collections::BTreeSet<Tid> = eph_ops.iter().map(|x| x.0).filter(|t| self.core.exists(t)).collect();
         self.run(|tx| crate::engine::write::ready_to_write(tx, &crate::engine::write::Creates::new(), &things))?;
-        let ts = self.core.next_ts();
         let now = self.core.now();
         // on the node root beside others: a relay-only commit of their own (spec/sync-set.md §1)
         let author = |own: bool| -> Result<ActorId> {
@@ -117,7 +116,7 @@ impl Engine {
             for part in [own, others] {
                 let Some(first) = part.first() else { continue };
                 let by = author(&first.0);
-                let ts = if fires.is_empty() { ts } else { self.core.next_ts() };
+                let ts = self.core.next_ts(by, part.iter().map(|s| s.0));
                 let built = self.relay(&part, ts, by)?;
                 fires.push((part, ts, by, built));
             }
@@ -130,7 +129,6 @@ impl Engine {
         // one memory commit (spec/sync-compaction.md §2)
         let mut x = Mutation::new();
         (x.author, x.confined) = (m.author, m.confined);
-        x.ts = Some(ts);
         for (tid, ak, am) in eph_ops {
             if am.expires.flatten().is_some_and(|t| t <= now.0) {
                 return Err(Error::Misuse("an expiry must be in the future"));

@@ -3,7 +3,7 @@
 
 use crate::common::world::World;
 use crate::common::*;
-use osis_base::{ActorId, Role, Strong, Tid, Value};
+use osis_base::{ActorId, Clock, Role, Strong, Tid, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::{Lack, Mutation};
 use osis_commit::Record;
@@ -37,6 +37,80 @@ fn behind(w: &World) -> Vec<(&'static str, Vec<u8>)> {
     let actor = |a: ActorId| a.as_bytes().to_vec();
     let key = |i: usize| w.nodes[i].engine.identity().key().id().0.to_vec();
     vec![("A", tid(w.is("A"))), ("#0", actor(w.who("#0"))), ("#1", actor(w.who("#1"))), ("root of #0", tid(w.is("#0"))), ("key of #0", key(0)), ("key of #1", key(1))]
+}
+
+/// `account`, and Y, which node 0 writes as its own actor #0 and node 3 reads.
+fn two_actors() -> World {
+    let mut w = account_of(4, Write);
+    w.make(0, "Y", "#0", &[3]);
+    w.grants(0, "Y", "#3", Read);
+    w.tell();
+    w
+}
+
+/// What commit `c`, which node `i` holds, is by and is stamped.
+fn stamp(w: &World, i: usize, c: &osis_base::CommitId) -> (ActorId, osis_base::Ts) {
+    let h = w.nodes[i].engine.header(c).unwrap();
+    (h.author(), h.ts)
+}
+
+const AHEAD: u64 = osis_base::format::MAX_DRIFT_MS / 2;
+
+// spec/crdt.md §2.2 Next stamp: node 2 shares T with F alone and writes there ahead of time. What node 0 then writes as F on T beats that.
+// What it writes as #0 on Y says nothing of it, or node 3 and node 2 would know #0 and F for one node's.
+#[test]
+fn a_stamp_ties_no_two_actors_of_a_node() {
+    let mut w = two_actors();
+    w.nodes[2].clock.advance(AHEAD);
+    let ahead = w.writes(2, "T", "ahead").unwrap();
+    w.tell();
+    assert_eq!(w.reads(0, "T").as_deref(), Some("ahead"));
+    let as_f = w.writes(0, "T", "over it").unwrap();
+    let now = w.nodes[0].clock.now_wall_ms();
+    let as_0 = w.writes(0, "Y", "apart").unwrap();
+    let (_, pushed) = stamp(&w, 0, &ahead);
+    assert!(pushed.wall_ms() > now, "the clock of node 2 is ahead");
+    let (by, ts) = stamp(&w, 0, &as_f);
+    assert!(by == w.who("F") && ts > pushed, "{ts:?} does not beat {pushed:?}");
+    assert_eq!(stamp(&w, 0, &as_0), (w.who("#0"), osis_base::Ts::make(now, 0).unwrap()));
+}
+
+// spec/crdt.md §2.2 Next stamp, spec/actors.md §4.2: node 1 writes as F on T ahead of time, and node 0 revokes it on A, where nothing is
+// ahead. The succession this makes of F's keys is above what node 1 wrote, also where node 0 began anew in between.
+#[test]
+fn a_succession_is_above_all_its_actor_wrote() {
+    for anew in [false, true] {
+        let mut w = account();
+        w.nodes[1].clock.advance(AHEAD);
+        let ahead = w.writes(1, "T", "ahead").unwrap();
+        w.tell();
+        let (by, pushed) = stamp(&w, 0, &ahead);
+        assert_eq!(by, w.who("F"));
+        if anew {
+            w.nodes[0].restart(7).unwrap();
+        }
+        w.revokes(0, "A", "#1").unwrap();
+        let e = &mut w.nodes[0].engine;
+        let all: Vec<_> = e.actor_records().into_iter().filter_map(|r| match e.record(&r).unwrap() {
+            Some(Record::Succession(s)) if s.actor() == by => Some(s.body.ts),
+            _ => None,
+        }).collect();
+        assert!(all.iter().any(|ts| *ts > pushed), "begun anew: {anew}. {all:?}, none above {pushed:?}");
+    }
+}
+
+// spec/crdt.md §2.2 Next stamp: an ephemeral signal is held nowhere, and the next that the same actor fires is above it all the same: who
+// forgot whom it delivered drops what is stamped no later (spec/sync-compaction.md §2 Delivered once).
+#[test]
+fn fires_of_one_actor_rise() {
+    let mut w = account();
+    let t = w.is("T");
+    let fired: Vec<_> = (0..3).map(|i| {
+        let mut m = Mutation::new();
+        m.set(t, &ak("t:ring+~0"), &Value::Int(i)).unwrap();
+        w.nodes[0].engine.write(m).unwrap().unwrap().ts
+    }).collect();
+    assert!(fired.is_sorted_by(|a, b| a < b), "{fired:?}");
 }
 
 // the ear's control: a node revoked opens what was written before, and nothing after. Given the seeds of the new keys, it is told of

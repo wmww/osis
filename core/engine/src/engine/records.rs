@@ -8,8 +8,6 @@ use osis_base::{Ak, CommitId, Tid};
 
 /// The node's seed.
 pub const SEED: &[u8] = b"seed";
-/// The last `ts` issued or seen (the HLC survives restarts).
-pub const HLC: &[u8] = b"hlc";
 /// Applied commit records: `c/` + commit ID.
 pub const COMMIT: &[u8] = b"c/";
 /// Creation records: `t/` + tid.
