@@ -21,6 +21,9 @@ pub const DAY_ROWS: usize = 24;
 /// every page, infinity would hold every history).
 pub const STREAM_HEAD: usize = 64;
 
+/// The config flag of a view that is an element of a set: a set there shows its things as tiles.
+pub const EMBEDDED: &str = "embedded";
+
 /// One entry from a thing's summary.
 pub fn one(cx: &Reader, t: Tid) -> Result<Entry> {
     Ok(Entry::of(t, &cx.summary(t)?))
@@ -300,8 +303,9 @@ pub fn place(cx: &Cx, t: Tid, view: &Collection, arrange: &Arrange, week: i64, m
         Arrange::Outline => outline(cx, t, shape),
         Arrange::Cards | Arrange::Rows => {
             shape.style = if matches!(arrange, Arrange::Cards) { Style::Card } else { Style::Row };
-            if let Some(e) = &view.element {
-                let (vt, cfg) = (e.view_type.clone(), super::Config(e.config.clone()));
+            // one level deep: what sets embed each other, or everything, is data, and would make a page without end
+            if let Some(e) = view.element.as_ref().filter(|e| !cx.config().flag(EMBEDDED) && cx.registry.view(&e.view_type).is_some()) {
+                let (vt, cfg) = (e.view_type.clone(), super::Config(e.config.clone()).with(EMBEDDED, "true"));
                 return cx.list(
                     "items",
                     shape,

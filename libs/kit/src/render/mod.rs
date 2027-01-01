@@ -107,6 +107,20 @@ fn shell(r: &Reader, &(_, main): &(&'static str, Tid)) -> osis::Result<Shell> {
     Ok(Shell { t, home, theme, mode, color, searching: !r.local(QUERY)?.trim().is_empty() })
 }
 
+/// What is being typed in, whichever widget shows it, and the selection there.
+struct Typing {
+    id: WidgetId,
+    field: Field,
+    selection: (usize, usize),
+}
+
+enum Field {
+    /// The nth search field.
+    Search(usize),
+    Editor(Key),
+    Form(Do),
+}
+
 /// What selects the widget structure of a screen. Starting a search does not: the search field
 /// stays the same widget (an input method keeps its session), and stacks beside it switch to
 /// the results (`Ui::search_stacks`).
@@ -403,14 +417,22 @@ impl Ui {
     }
 
     /// Brings the screen to what the graph says.
-    fn update(&mut self, rr: &mut RenderRoot, force: bool) {
-        let r = self.update_inner(rr, force);
+    fn update(&mut self, rr: &mut RenderRoot) {
+        let typing = self.typing_now(rr);
+        let r = self.update_inner(rr);
         self.report(rr, r);
+        if let Some(t) = typing.filter(|t| !rr.has_widget(t.id)) {
+            self.type_on(rr, t);
+        }
+        self.serve_typing(rr);
+        for f in self.acts.take_left() {
+            self.save(rr, &f.save, &f.text);
+        }
         // what was rebuilt or merged may have moved, changed or removed the focused field
         self.host.follow(rr);
     }
 
-    fn update_inner(&mut self, rr: &mut RenderRoot, force: bool) -> osis::Result<()> {
+    fn update_inner(&mut self, rr: &mut RenderRoot) -> osis::Result<()> {
         Graph::drain(&self.state.graph);
         let main = self.data.home()?;
         let sh = Graph::view(&self.state.graph, ("shell", main), move |r| shell(r, &("shell", main)))?.value;
@@ -420,11 +442,8 @@ impl Ui {
         self.state.set_look(dark);
         let look = Look::new(&self.theme, dark, sh.color.as_deref().and_then(parse));
         let layout = Layout { t: sh.t, home: sh.home, rail: !sh.home && self.rail_fits(rr, &look) };
-        let rebuild = force || self.built.as_ref() != Some(&layout) || look != *self.look;
+        let rebuild = self.built.as_ref() != Some(&layout) || look != *self.look;
         self.searching = sh.searching;
-        // a rebuild for another reason (a synced theme, the rail coming or going) keeps the typing in
-        // the search field it was in
-        let in_search = rr.focused_widget().and_then(|f| self.search_ids.iter().position(|i| *i == f));
         if rebuild {
             self.look = Arc::new(look);
             if let Some(a) = self.host.attached.as_mut() {
@@ -435,12 +454,7 @@ impl Ui {
             self.build(rr, &layout);
             self.show_roots(rr, &layout, main)?;
             // focus rule: keys go to home's search field, else nowhere until a field wants typing
-            let id = if layout.home { self.search_ids.first().copied() } else { None };
-            let kept = in_search.and_then(|i| self.search_ids.get(i).copied());
-            rr.focus_on(kept.or(id));
-            if let Some(input) = kept {
-                caret_to_end(rr, input);
-            }
+            rr.focus_on(if layout.home { self.search_ids.first().copied() } else { None });
             self.show_status(rr);
         } else {
             for &id in &self.search_stacks {
@@ -449,8 +463,36 @@ impl Ui {
         }
         self.with_tree(rr, |tree, w, d| tree.update(w, d))?;
         self.state.sessions.retain(|k| self.acts.editor_for(k).is_some());
-        self.serve_typing(rr);
         Ok(())
+    }
+
+    /// What is being typed in.
+    fn typing_now(&self, rr: &RenderRoot) -> Option<Typing> {
+        let id = rr.focused_widget()?;
+        let hooks = self.acts.get(id);
+        let field = match self.search_ids.iter().position(|i| *i == id) {
+            Some(i) => Field::Search(i),
+            None => hooks?.editor.clone().map(Field::Editor).or_else(|| Some(Field::Form(hooks?.form.as_ref()?.save.clone())))?,
+        };
+        Some(Typing { id, field, selection: rr.get_widget(id)?.downcast::<TextArea<true>>()?.inner().selection_bytes() })
+    }
+
+    /// Typing goes on in the field as it is made anew, if it is still on screen.
+    fn type_on(&mut self, rr: &mut RenderRoot, t: Typing) {
+        let id = match &t.field {
+            Field::Search(i) => self.search_ids.get(*i).copied(),
+            Field::Editor(key) => self.acts.editor_for(key),
+            Field::Form(save) => self.acts.find(|h| h.form.as_ref().is_some_and(|f| f.save == *save)),
+        };
+        if let Some(id) = id.filter(|id| rr.focus_on(Some(*id))) {
+            rr.edit_widget(id, |mut w| {
+                let mut a = w.downcast::<TextArea<true>>();
+                let text = a.widget.text().to_string();
+                // (what came in meanwhile may have moved it)
+                let at = |b: usize| text.floor_char_boundary(b.min(text.len()));
+                TextArea::select_byte_range(&mut a, at(t.selection.0), at(t.selection.1));
+            });
+        }
     }
 
     /// The first field to type in (`TYPE_IN`) that the update built takes the focus and wants the
@@ -632,7 +674,7 @@ impl Ui {
     }
 
     /// Shows `model` in the slot `key` if it changed: rows that changed in their lists alone, else
-    /// a rebuild, where a form input with the focus keeps it (by place, caret at the end). Unknown
+    /// a rebuild. Unknown
     /// slots are not on screen. Returns whether the slot's child views must be reconciled: it was
     /// rebuilt, or rows that are child views came or went.
     fn fill_blocks(&mut self, rr: &mut RenderRoot, key: &str, model: Vec<Block>, current: Option<Tid>) -> bool {
@@ -650,16 +692,9 @@ impl Ui {
             return children;
         }
         let id = slot.id;
-        let focused = rr.focused_widget();
-        let place = focused.and_then(|f| slot.built.inputs.iter().position(|i| *i == f));
         self.acts.forget(&slot.built);
         let (w, built) = blocks::blocks(&self.data, &self.state, &self.look, &mut self.acts, key, &model, current);
         rr.edit_widget(id, |mut b| SizedBox::set_child(&mut b.downcast(), w));
-        if let Some(input) = place.and_then(|p| built.inputs.get(p).copied())
-            && rr.focus_on(Some(input))
-        {
-            caret_to_end(rr, input);
-        }
         if let Some(id) = built.typing {
             self.typing.push(id);
         }
@@ -833,9 +868,9 @@ impl Ui {
             }
             return;
         }
-        if let Some(f) = self.acts.get_mut(id).and_then(|h| h.form.as_mut()) {
-            let entered = matches!(a, TextAction::Entered(_));
-            let (TextAction::Changed(t) | TextAction::Entered(t)) = a;
+        let entered = matches!(a, TextAction::Entered(_));
+        let (TextAction::Changed(t) | TextAction::Entered(t)) = a;
+        if let Some(f) = self.acts.form(id) {
             f.text = t;
             if entered {
                 self.save_form(rr, id);
@@ -845,18 +880,22 @@ impl Ui {
 
     /// Saves a form input's text unless it is what was saved last.
     fn save_form(&mut self, rr: &mut RenderRoot, id: WidgetId) {
-        let Some(f) = self.acts.get(id).and_then(|h| h.form.as_ref()).filter(|f| f.text.trim() != f.saved.trim()) else { return };
+        let Some(f) = self.acts.form(id).filter(|f| f.pending()) else { return };
         let (d, text) = (f.save.clone(), f.text.clone());
-        let r = d.run(&Act::new(&self.data, &self.state), &Input::Text(text.clone()));
-        match r {
-            Ok(()) => {
-                // only once written: a rejected text is reported again on the next Enter or blur
-                if let Some(f) = self.acts.get_mut(id).and_then(|h| h.form.as_mut()) {
-                    f.saved = text;
-                }
-            }
-            Err(e) => self.status(rr, format!("error: {e}")),
+        // only once written: a rejected text is reported again on the next Enter or blur
+        if self.save(rr, &d, &text)
+            && let Some(f) = self.acts.form(id)
+        {
+            f.saved = text;
         }
+    }
+
+    /// Saves `text` by `d`: whether it is written.
+    fn save(&mut self, rr: &mut RenderRoot, d: &Do, text: &str) -> bool {
+        let r = d.run(&Act::new(&self.data, &self.state), &Input::Text(text.to_string()));
+        let ok = r.is_ok();
+        self.report(rr, r);
+        ok
     }
 
     /// A merge into an editor's session: show it, the selection mapped through the edits.
@@ -882,15 +921,6 @@ impl Ui {
             });
         }
     }
-}
-
-/// The caret at the end of the text field `id`.
-fn caret_to_end(rr: &mut RenderRoot, id: WidgetId) {
-    rr.edit_widget(id, |mut w| {
-        let mut a = w.downcast::<TextArea<true>>();
-        let end = a.widget.text().to_string().len();
-        TextArea::select_byte_range(&mut a, end, end);
-    });
 }
 
 fn seed_of(s: &str) -> u64 {
@@ -935,7 +965,7 @@ impl Ui {
         self.host.resized(rr, scale, insets);
         let flips = self.built.as_ref().is_some_and(|b| !b.home && self.rail_fits(rr, &self.look) != b.rail);
         if flips {
-            self.update(rr, false);
+            self.update(rr);
         }
     }
 
@@ -943,7 +973,7 @@ impl Ui {
     pub(crate) fn theme_changed(&mut self, rr: &mut RenderRoot, dark: bool) {
         self.host.dark = dark;
         if self.mode == Mode::Auto {
-            self.update(rr, false);
+            self.update(rr);
         }
     }
 
@@ -986,7 +1016,7 @@ impl Ui {
                 }
             }
         }
-        self.update(rr, false);
+        self.update(rr);
     }
 
     /// A widget submitted an action.
@@ -1005,11 +1035,11 @@ impl Ui {
             match a {
                 ListAction::Moved { anchor, before, after, stuck } => {
                     self.list_moved(id, anchor, before, after, stuck);
-                    self.update(rr, false);
+                    self.update(rr);
                 }
                 ListAction::Jump { row, before, after } => {
                     self.list_jump(id, row, before, after);
-                    self.update(rr, false);
+                    self.update(rr);
                 }
                 ListAction::Reorder { from, to } => {
                     let first = self.list_of(id).and_then(|(_, _, _, l)| l.first());

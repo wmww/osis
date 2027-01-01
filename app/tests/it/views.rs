@@ -217,10 +217,31 @@ fn an_element_spec_embeds_a_view() {
     let col = content(&n);
     assert!(col.blocks().iter().any(|b| matches!(b, Block::List(l) if l.rows().iter().any(|r| matches!(r.item, Item::View(_))))));
     let el = col.children.iter().find(|c| c.spec.view_type == "note").unwrap();
-    assert_eq!(el.spec.config, Config::default().with("compact", "true"));
+    assert_eq!(el.spec.config, Config::default().with("compact", "true").with(osis_kit::view::arrange::EMBEDDED, "true"));
     assert!(el.out.blocks.iter().all(|b| !matches!(b, Block::Tabs(_) | Block::Bar { .. })));
     assert!(el.walk().iter().all(|x| x.spec.view_type != "chrome"));
     assert_eq!(content(&open(&d, e)).spec.view_type, "event");
+}
+
+/// Collections that show each other whole: one inside another shows its things as tiles, so no data makes a page without end.
+/// An element of a view type not known here is a tile too.
+#[test]
+fn collections_embedding_each_other_end() {
+    let d = data();
+    let embed = |t: Tid, view_type: &str| {
+        let element = Some(ElementSpec { view_type: view_type.into(), config: BTreeMap::new() });
+        d.commit(|w| w.at(t, COLLECTION).set(&Collection { source: CollectionSource::Holds, having: Default::default(), order: CollectionOrder::Own, arrange: Arrange::Cards, element })).unwrap();
+    };
+    let (a, b) = (create(&d, "tag").unwrap(), create(&d, "tag").unwrap());
+    d.add_tag(a, b).unwrap();
+    d.add_tag(b, a).unwrap();
+    embed(a, "collection");
+    embed(b, "opener");
+    let n = open(&d, a);
+    let shown: Vec<_> = n.walk().iter().map(|n| (n.spec.view_type.clone(), n.spec.subject)).filter(|(v, _)| v == "collection" || v == "opener").collect();
+    assert_eq!(shown, [("opener".to_string(), a), ("collection".to_string(), a), ("collection".to_string(), b)]);
+    embed(a, "from a later version");
+    assert!(content(&open(&d, a)).blocks().iter().any(|b| matches!(b, Block::List(l) if l.entries().count() == 1)));
 }
 
 /// `arranged.0` works on a thing the account cannot write.

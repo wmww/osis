@@ -99,8 +99,8 @@ type arrange = enum {
 
 /// An element spec: which view type a collection shows each element as, and its config. It is a view
 /// spec without its subject (the subject is each element). A named content view here is an embedding:
-/// that view is always the one shown, with no tabs and no thing chrome. Absent: a tile, or an entry in
-/// days and stream.
+/// that view is always the one shown, with no tabs and no thing chrome. Absent, of an unknown view type, or
+/// inside another element: a tile, or an entry in days and stream.
 type element_spec = struct {
     /// The view type's id, e.g. `note`.
     view_type 0: string,

@@ -16,18 +16,23 @@ use crate::widgets::{Chip as KChip, Panel, PanelKind, Tile, TileGrid, TileIcon, 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// A form input: what it saves, the value last saved, the text it shows now.
+/// A form input: what it saves (equal for the same field made anew), the value last saved, the text it shows now.
 pub struct FormInput {
     pub save: Do,
     pub saved: String,
     pub text: String,
 }
 
+impl FormInput {
+    /// Typing in it is not saved.
+    pub fn pending(&self) -> bool {
+        self.text.trim() != self.saved.trim()
+    }
+}
+
 /// What a slot's widgets registered, so it can be forgotten with them.
 #[derive(Default)]
 pub struct Built {
-    /// Form inputs in order (the focus stays with the same place across a rebuild).
-    pub inputs: Vec<WidgetId>,
     /// Child views' slots: key and the slot's widget.
     pub children: Vec<(String, WidgetId)>,
     /// Filled children, by key, and the page each fills: its foot is pinned there.
@@ -113,24 +118,38 @@ pub struct Hooks {
 
 /// The widgets that report an action, and what each does.
 #[derive(Default)]
-pub struct Acts(HashMap<WidgetId, Hooks>);
+pub struct Acts {
+    hooks: HashMap<WidgetId, Hooks>,
+    /// Form inputs gone with typing not saved: the same field made anew takes it (`Builder::form_input`), and the shell
+    /// saves what is left.
+    left: Vec<FormInput>,
+}
 
 impl Acts {
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.left.extend(self.hooks.drain().filter_map(|(_, h)| h.form).filter(FormInput::pending));
     }
     pub fn get(&self, id: WidgetId) -> Option<&Hooks> {
-        self.0.get(&id)
-    }
-    pub fn get_mut(&mut self, id: WidgetId) -> Option<&mut Hooks> {
-        self.0.get_mut(&id)
+        self.hooks.get(&id)
     }
     pub fn at(&mut self, id: WidgetId) -> &mut Hooks {
-        self.0.entry(id).or_default()
+        self.hooks.entry(id).or_default()
+    }
+    /// The first widget whose hooks are so.
+    pub fn find(&self, is: impl Fn(&Hooks) -> bool) -> Option<WidgetId> {
+        self.hooks.iter().find(|(_, h)| is(h)).map(|(id, _)| *id)
     }
     /// The widget of the editor of this session.
     pub fn editor_for(&self, key: &crate::view::sessions::Key) -> Option<WidgetId> {
-        self.0.iter().find(|(_, h)| h.editor.as_ref() == Some(key)).map(|(id, _)| *id)
+        self.find(|h| h.editor.as_ref() == Some(key))
+    }
+    /// The form input `id`.
+    pub fn form(&mut self, id: WidgetId) -> Option<&mut FormInput> {
+        self.hooks.get_mut(&id)?.form.as_mut()
+    }
+    /// The form inputs gone for good with typing not saved.
+    pub fn take_left(&mut self) -> Vec<FormInput> {
+        std::mem::take(&mut self.left)
     }
     pub fn forget(&mut self, b: &Built) {
         for l in b.lists.values() {
@@ -139,7 +158,7 @@ impl Acts {
             }
         }
         for id in &b.ids {
-            self.0.remove(id);
+            self.left.extend(self.hooks.remove(id).and_then(|h| h.form).filter(FormInput::pending));
         }
     }
 }
@@ -492,11 +511,12 @@ impl Builder<'_> {
     fn form_input(&mut self, value: &str, placeholder: &str, save: Do) -> NewWidget<Panel> {
         // raw values (dates, ids, numbers) as typed: no corrections
         let hints = TextInputHints { capitalize: Capitalize::None, suggest: false, enter: EnterKey::Done, ..Default::default() };
-        let (input, id) = style::input(self.look, value, placeholder, Text::Body, false, hints);
+        let typed = self.acts.left.iter().position(|f| f.save == save).map(|i| self.acts.left.swap_remove(i).text);
+        let text = typed.unwrap_or_else(|| value.to_string());
+        let (input, id) = style::input(self.look, &text, placeholder, Text::Body, false, hints);
         let panel = NewWidget::new(Panel::new(input, self.look.clone(), PanelKind::Field, (5.0, 8.0)).report_blur(true));
-        self.hook(id).form = Some(FormInput { save, saved: value.to_string(), text: value.to_string() });
+        self.hook(id).form = Some(FormInput { save, saved: value.to_string(), text });
         self.hook(panel.id()).blur = Some(id);
-        self.built.inputs.push(id);
         panel
     }
 
@@ -546,7 +566,6 @@ impl Builder<'_> {
             let (input, id) = style::input(&look, &text, &f.placeholder, Text::Body, false, hints);
             let panel = NewWidget::new(Panel::new(input, look.clone(), PanelKind::Field, (8.0, 12.0)));
             self.hook(id).editor = Some(key);
-            self.built.inputs.push(id);
             if i == last {
                 self.hook(id).enter = Some(c.send.clone());
                 let send = NewWidget::new(KChip::new("Send", None, ChipMark::Icon(Icon::Plus), look.clone()));

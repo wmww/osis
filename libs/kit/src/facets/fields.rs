@@ -204,6 +204,7 @@ pub fn show(v: &Value) -> String {
     }
 }
 
+/// Its row holds no value: the same field is the same action whatever it shows.
 #[derive(Clone, Debug, PartialEq)]
 struct SaveRow(Tid, Row);
 
@@ -232,7 +233,7 @@ impl Facet for FieldsFacet {
                 depth: r.depth,
                 value: r.value.clone(),
                 placeholder: if r.optional { "none".into() } else { String::new() },
-                save: (write && r.edit != Edit::None).then(|| Do::new(SaveRow(t, r))),
+                save: (write && r.edit != Edit::None).then(|| Do::new(SaveRow(t, Row { value: String::new(), ..r }))),
             })
             .collect();
         Ok(Section::of(vec![Block::Label("All fields".into()), Block::Line(if write { "Every aspect from its schema type. Enter saves a field; an empty optional field becomes none." } else { "Every aspect from its schema type." }.into()), Block::Form { rows, wide: true }]))

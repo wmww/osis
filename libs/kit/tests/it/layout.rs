@@ -956,3 +956,74 @@ fn what_cannot_be_read_stands_in_nobodys_way() {
     assert!(lines(&s).iter().any(|l| l.contains("too large")), "{:?}", lines(&s));
     assert!(!has(&mut s, "error"), "{:?}", s.labels());
 }
+
+/// The fields that can be typed in, with their texts.
+fn fields(s: &Screen) -> Vec<(WidgetId, String)> {
+    fn add(w: WidgetRef<'_, dyn Widget>, out: &mut Vec<(WidgetId, String)>) {
+        out.extend(w.downcast::<osis_kit::masonry::widgets::TextArea<true>>().map(|l| (l.id(), l.inner().text().to_string())));
+        w.children().into_iter().for_each(|c| add(c, out));
+    }
+    let mut out = Vec::new();
+    add(s.rr.get_layer_root(0), &mut out);
+    out
+}
+
+/// A tag shown raw, in a window, with the field holding `text` focused.
+fn raw_field(text: &str) -> (Screen, osis::Tid, WidgetId) {
+    use osis_kit::view::{Act, WindowState};
+    let d = data();
+    // (a caret has places only in a font there is)
+    d.set_theme("glass").unwrap();
+    let t = osis_kit::facets::create(&d, "tag").unwrap();
+    name(&d, t, "Title");
+    d.commit(|w| w.at(t, osis::core::TAG).set(&osis::core::Tag { color: Some("red".into()) })).unwrap();
+    Act::new(&d, &WindowState::default()).set_state(osis_kit::schema::RAW, &format!("page/page:{t}"), &true).unwrap();
+    let mut s = Screen::show(d, 1200, 900);
+    s.rr.redraw();
+    let id = fields(&s).into_iter().find(|f| f.1 == text).unwrap_or_else(|| panic!("no field {text}: {:?}", fields(&s))).0;
+    assert!(s.rr.focus_on(Some(id)));
+    (s, t, id)
+}
+
+/// Types `text` in the focused field in place of what it holds, the caret put after its first character.
+fn type_over(s: &mut Screen, text: &str) {
+    use osis_kit::masonry::core::{Ime, TextEdit, TextEvent};
+    let len = s.rr.focused_ime_text().unwrap().1.text().len();
+    s.rr.handle_text_event(TextEvent::Ime(Ime::Edit(TextEdit { replace: 0..len, text: text.into(), selection: (1, 1), compose: None })));
+    pump(&mut s.ui, &mut s.rr, &s.signals);
+}
+
+/// The focused field's text and selection.
+fn typing(s: &Screen) -> Option<(String, (usize, usize))> {
+    s.rr.focused_ime_text().map(|(_, t)| (t.text().to_string(), t.selection()))
+}
+
+/// What is being typed stays, with the focus and the caret, when something else makes the field anew: another field of its
+/// thing written elsewhere, the whole screen made for another width. In a form nothing of it is written before it is saved.
+#[test]
+fn typing_survives_a_change_elsewhere() {
+    for (from, to) in [("red", "blue"), ("Title", "Renamed")] {
+        let (mut s, t, id) = raw_field(from);
+        type_over(&mut s, to);
+        assert_eq!(typing(&s), Some((to.to_string(), (1, 1))), "{from}");
+        s.d.commit(|w| w.at(t, osis::internals::untyped("x:y.0")).set(&osis::Value::Int(1))).unwrap();
+        s.wake();
+        assert!(!s.rr.has_widget(id), "{from}: made anew");
+        assert_eq!(typing(&s), Some((to.to_string(), (1, 1))), "{from}: another field was written");
+        s.resize(300);
+        s.wake();
+        assert_eq!(typing(&s), Some((to.to_string(), (1, 1))), "{from}: the rail went");
+        assert_eq!(s.d.own_color(t).unwrap().as_deref(), Some("red"));
+    }
+}
+
+/// A form field that leaves the screen saves what was typed in it, as leaving the field does.
+#[test]
+fn a_form_field_gone_saves_its_typing() {
+    let (mut s, t, _) = raw_field("red");
+    type_over(&mut s, "blue");
+    assert!(s.ui.back(&mut s.rr));
+    s.wake();
+    assert_eq!(s.d.opened().unwrap(), None);
+    assert_eq!(s.d.own_color(t).unwrap().as_deref(), Some("blue"));
+}

@@ -25,7 +25,7 @@ pub fn contact_form(d: &Reader, t: Tid) -> Result<Vec<FormRow>> {
     let o = d.db.at(t, ORG).get()?;
     // a text field of `ak` at `path`
     let field = |label: &str, ak: &str, path: Path, name: &str, value: String, optional: bool| {
-        row(label, value.clone(), "", FormAct::Field(Row { ak: ak.into(), path, depth: 0, label: name.into(), ty: String::new(), value, edit: Edit::Text, optional }))
+        row(label, value, "", FormAct::Field(Row { ak: ak.into(), path, depth: 0, label: name.into(), ty: String::new(), value: String::new(), edit: Edit::Text, optional }))
     };
     let mut out = vec![
         field("Given name", "contact:names.0", Path::root().push(names::GIVEN), "given", n.as_ref().and_then(|n| n.given.clone()).unwrap_or_default(), true),
