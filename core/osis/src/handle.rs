@@ -140,8 +140,21 @@ impl Locked {
     }
 }
 
+/// What reads read (`ReadOnly::shown`): the node as its last writer step left it, and when its writer next acts on the
+/// clock alone (an expiry).
+pub(crate) struct Shown {
+    view: osis_engine::View,
+    due: Option<osis_base::Time>,
+    /// The stamp of the process as it was published (`memo::latest`): no later one, nothing changed since.
+    stamp: u64,
+}
+
 pub(crate) struct Inner {
     pub eng: Mutex<Locked>,
+    /// What reads read, replaced at the end of each writer step; held for a copy alone. `Closed` once the node closed.
+    pub shown: Mutex<Result<Arc<Shown>>>,
+    /// What reads found for the writer (`ReadOnly::tell_found`).
+    pub found: Mutex<Vec<crate::read::Found>>,
     pub dispatch: Dispatch,
     /// The node root, and the node's actor.
     pub root: Tid,
@@ -559,12 +572,14 @@ impl Osis {
         if let crate::net::Net::Manual { net: m, index } = &mut net {
             *index = m.join();
         }
-        let locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, secret, port: Default::default(), remote: None, notify_at: None };
+        let mut locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, secret, port: Default::default(), remote: None, notify_at: None };
         let store_dir = match &store {
             Store::Dir(p) => Some(p.clone()),
             Store::Memory(_) => None,
         };
         let inner = Arc::new(Inner {
+            shown: Mutex::new(publish(&mut locked)),
+            found: Mutex::new(Vec::new()),
             eng: Mutex::new(locked),
             dispatch,
             root,
@@ -689,7 +704,11 @@ impl ReadOnly {
     /// give is carried out (`Net::carry`), the engine's events go to the dispatcher, and once
     /// the lock is released the futures waiting on sync are polled again.
     pub(crate) fn locked<R>(&self, f: impl FnOnce(&mut Locked) -> R) -> R {
-        let mut g = lock(&self.inner.eng);
+        self.holding(lock(&self.inner.eng), f)
+    }
+
+    /// `locked`, the lock taken.
+    fn holding<R>(&self, mut g: std::sync::MutexGuard<'_, Locked>, f: impl FnOnce(&mut Locked) -> R) -> R {
         // no app code runs under this lock, so what panicked is osis or its storage, a step or a call cut
         // part way: what is staged and in memory is unknown, and only an open derives it again
         if self.inner.eng.is_poisoned() {
@@ -716,6 +735,12 @@ impl ReadOnly {
         // an expiry's commit is a write sync hears of, as any other
         let before = g.engine().committed();
         expire_due(g.engine());
+        for x in std::mem::take(&mut *lock(&self.inner.found)) {
+            match x {
+                crate::read::Found::Note(n) => g.engine().notify(n),
+                crate::read::Found::Missed(t, ak, c) => g.engine().missed_blob(t, ak, c),
+            }
+        }
         let stepped = g.stepped;
         let r = f(&mut g);
         // what the call noted outside a step is this node's
@@ -729,9 +754,11 @@ impl ReadOnly {
             g.handle(osis_sync::Input::Wrote);
         }
         // read before `carry` takes the node's wake: it holds the next `expires` they read
-        let moved = self.inner.dispatch.moved(g.engine());
+        let moved = self.inner.dispatch.moved(&self.inner, g.engine());
         self.inner.net.carry(&mut g);
         let stepped = g.stepped;
+        // before an event is told: who hears of it reads what it did
+        self.publish(&mut g);
         self.drain(&mut g, moved);
         if stepped && self.inner.dispatch.status_listened() {
             g.seq += 1;
@@ -749,6 +776,45 @@ impl ReadOnly {
             }
         }
         r
+    }
+
+    /// What the node is now is what reads read from here on.
+    fn publish(&self, l: &mut Locked) {
+        let due = l.engine().clock_next();
+        let same = |s: &Shown| s.stamp == osis_base::memo::latest() && s.due == due;
+        if l.engine().closed() || !lock(&self.inner.shown).as_ref().is_ok_and(|s| same(s)) {
+            let now = publish(l);
+            // the old one goes past the lock: with it go the pages it kept
+            let old = std::mem::replace(&mut *lock(&self.inner.shown), now);
+            drop(old);
+        }
+    }
+
+    /// The node as reads see it now. A writer step running is not waited for: what it does shows once it ends. Where the
+    /// clock alone has the writer do something (an expiry) and no step runs, that is done first.
+    pub(crate) fn shown(&self) -> Result<osis_engine::View> {
+        let now = || lock(&self.inner.shown).clone();
+        let s = now()?;
+        let v = s.view.now();
+        if s.due.is_some_and(|t| t <= v.time())
+            && let Ok(g) = self.inner.eng.try_lock()
+        {
+            self.holding(g, |_| ());
+            return Ok(now()?.view.now());
+        }
+        Ok(v)
+    }
+
+    /// Hands the writer what reads found: at once where it is free, else with the step running (which took it or leaves it to
+    /// the dispatcher).
+    pub(crate) fn tell_found(&self) {
+        if lock(&self.inner.found).is_empty() {
+            return;
+        }
+        match self.inner.eng.try_lock() {
+            Ok(g) => self.holding(g, |_| ()),
+            Err(_) => self.inner.dispatch.send(0, Msg::Found),
+        }
     }
 
     /// Arms a timer to write the notification edit due at `at` (none without a runtime: the next
@@ -796,7 +862,7 @@ impl ReadOnly {
             l.seq += 1;
             let m = match &e {
                 Event::Applied { id, .. } | Event::Ephemeral { id, .. } => {
-                    let by = crate::read::behind(l.engine(), id, None);
+                    let by = l.engine().view().map(|v| crate::read::behind(&v, id, None)).unwrap_or_default();
                     Msg::Written(e, by)
                 }
                 _ => Msg::Event(e),
@@ -813,6 +879,13 @@ impl ReadOnly {
             self.inner.dispatch.send(l.seq, Msg::Deliver(id, crate::watch::Delivery::Due));
         }
     }
+}
+
+/// What `l`'s node is, for reads.
+pub(crate) fn publish(l: &mut Locked) -> Result<Arc<Shown>> {
+    let stamp = osis_base::memo::latest();
+    let due = l.engine().clock_next();
+    Ok(Arc::new(Shown { view: l.engine().view()?, due, stamp }))
 }
 
 /// Acts on what the clock turned (`Engine::tick`: expiries among it, spec/history.md §9), so

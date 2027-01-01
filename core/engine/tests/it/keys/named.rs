@@ -65,7 +65,7 @@ impl World {
             out.push(format!("{:?}", e.get(t, ak).unwrap()));
         }
         let listed = e.places(&[(*t, REG.name()), (*t, ak("t:ping~0"))], osis_engine::engine::listing::CommitFrom::Oldest, usize::MAX);
-        out.extend(listed.into_iter().filter_map(|p| e.commit_row(&p.id, &|_, _| true, usize::MAX).unwrap()).map(|r| format!("listed {:?} {:?}", r.id, r.parts)));
+        out.extend(listed.into_iter().filter_map(|p| e.commit_row(&p.id, &|_| true, usize::MAX).unwrap()).map(|r| format!("listed {:?} {:?}", r.id, r.parts)));
         out
     }
 

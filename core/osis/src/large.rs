@@ -59,7 +59,7 @@ impl ValueStream {
                     if let Some((_, len, n)) = osis_blob::string_head(&first).map_err(|_| not_string())? {
                         break (len, n);
                     }
-                    match db.engine(|e| e.next_chunk(&tid, &mut reader))? {
+                    match db.shown()?.next_chunk(&tid, &mut reader)? {
                         Some(c) => first.extend(c),
                         None => return Err(not_string()),
                     }
@@ -104,7 +104,7 @@ impl ValueStream {
             }
             Src::Tree { reader, buf, start, at, .. } => {
                 while *at >= buf.len() {
-                    match self.db.engine(|e| e.next_chunk(&tid, reader))? {
+                    match self.db.shown()?.next_chunk(&tid, reader)? {
                         Some(c) => {
                             *start += buf.len() as u64;
                             *buf = c;

@@ -261,6 +261,8 @@ pub(crate) enum Msg {
     Written(Event, Vec<ActorId>),
     /// Sync stepped: status may read otherwise.
     Status,
+    /// Reads found something for the writer (`Inner::found`).
+    Found,
     Initial(u64),
     /// A delivery for one subscription (a watch at another node).
     Deliver(u64, Delivery),
@@ -378,7 +380,7 @@ enum Followed {
 }
 
 /// A tracked read's answer, read again when `Follows` finds it due.
-pub(crate) type Follow = Box<dyn Fn(&mut osis_engine::Engine) -> Digest + Send>;
+pub(crate) type Follow = Box<dyn Fn(&Inner, &osis_engine::Engine) -> Digest + Send>;
 
 impl Default for Follows {
     fn default() -> Follows {
@@ -517,15 +519,15 @@ impl Dispatch {
     /// watched grants, and the tracked reads, a change told by no event moved too (an actor
     /// expiring). Work in proportion to what moved what they read; a key just followed is read,
     /// not told.
-    pub fn moved(&self, e: &mut osis_engine::Engine) -> (Vec<Tid>, Vec<u64>) {
+    pub fn moved(&self, inner: &Inner, e: &osis_engine::Engine) -> (Vec<Tid>, Vec<u64>) {
         let mut guard = lock(&self.shared.follows);
         let f = &mut *guard;
         let (mut things, mut ids) = (Vec::new(), Vec::new());
         for k in f.fx.due() {
             let moved = match &k {
-                Followed::Grants(t, acting) => f.fx.settle(&k, || crate::track::answer_digest(&crate::read::ReadAs { limit: 0, acting: *acting }.on(e).grants_shown(*t))),
+                Followed::Grants(t, acting) => f.fx.settle(&k, || crate::track::answer_digest(&e.view().ok().and_then(|v| crate::read::grants_shown(&v, *acting, *t)))),
                 Followed::Answer(id) => match f.answers.get(id) {
-                    Some(read) => f.fx.settle(&k, || read(&mut *e)),
+                    Some(read) => f.fx.settle(&k, || read(inner, e)),
                     None => None,
                 },
             };
@@ -753,6 +755,10 @@ impl Pump {
             return true;
         }
         let Some(inner) = db.upgrade() else { return true };
+        if let Msg::Found = m {
+            Osis::internal(inner, None).locked(|_| ());
+            return true;
+        }
         self.covered.retain(|_, c| *c >= seq);
         for (s, pre) in targets(sh, seq, &m) {
             // a callback reads as its subscriber, its value read included
@@ -788,7 +794,7 @@ impl Pump {
                     }
                     // a client is told who is behind an author as far as it may see
                     if let (Some(a), Origin::Local(st) | Origin::Remote(st)) = (s.acting, &mut origin) {
-                        st.behind = db.engine(|e| crate::read::behind(e, &st.id.0, Some(a)));
+                        st.behind = db.shown().map(|v| crate::read::behind(&v, &st.id.0, Some(a))).unwrap_or_default();
                     }
                     Delivery::Aspect { tid, ak, origin, value }
                 }

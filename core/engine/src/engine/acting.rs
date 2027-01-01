@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 impl crate::engine::State {
     /// The role client `who` has on `t`, by whom it may act as.
-    fn client_role(&self, who: &ActorId, t: &Tid) -> Option<Role> {
+    pub(crate) fn client_role(&self, who: &ActorId, t: &Tid) -> Option<Role> {
         crate::keys::seeds::role_as(self, &self.behind([(*who, Role::Admin)]), t, osis_perm::Side::Own)
     }
 

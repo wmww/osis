@@ -699,19 +699,6 @@ impl Engine {
     pub fn read_large_max(&self, tid: &Tid, link: &Link, max_len: usize, room: usize) -> Result<(Value, usize)> {
         self.view()?.read_large_max(tid, link, max_len, room)
     }
-
-    /// One step of a streaming read of a large value of `tid` (the API's `stream`): the next
-    /// plaintext chunk of the canonical bytes `r` walks (`TreeReader::new(link, CHUNK_MIN)`),
-    /// `None` at the end. Memory: one chunk plus the tree path.
-    pub fn next_chunk(&mut self, tid: &Tid, r: &mut osis_blob::TreeReader) -> Result<Option<Vec<u8>>> {
-        let tid = *tid;
-        self.read(|tx| {
-            let dedup = tx.core.dedup(&tid).ok_or(Error::UnknownThing(tid))?;
-            let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
-            let mut src = BlobReader::new(&dedup, &mut blobs);
-            Ok(r.next_chunk(&dedup, &mut src)?)
-        })
-    }
 }
 
 /// `Engine::read_large_max` through a judge.

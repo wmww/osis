@@ -1029,3 +1029,26 @@ fn a_failed_add_client_minted_nothing() {
         }
     }
 }
+
+// notes/committed-views.md, Principle: a read waits for no writer, and shows the node as the writer last left it
+#[test]
+fn reads_wait_for_no_writer() {
+    let db = db(0);
+    let t = db.commit_with(|w| {
+        let t = w.create_held()?;
+        w.at(t, untyped("t:x.0")).set(&Value::Int(1))?;
+        Ok(t)
+    }).unwrap();
+    db.engine(|e| {
+        let mut m = osis_engine::Mutation::new();
+        m.set(t, &untyped("t:x.0"), &Value::Int(2)).unwrap();
+        e.write(m).unwrap();
+        // the step is not over: its writer holds the node
+        let read = std::thread::scope(|s| s.spawn(|| {
+            let commits = db.writes(&osis::Scope::Thing(t), &Default::default()).unwrap().commits.len();
+            (db.at(t, untyped("t:x.0")).get().unwrap(), db.role_on(t).unwrap(), db.aspects(t).unwrap().len(), commits)
+        }).join().unwrap());
+        assert_eq!((read.0, read.1), (Some(Value::Int(1)), Some(Role::Admin)));
+    });
+    assert_eq!(db.at(t, untyped("t:x.0")).get().unwrap(), Some(Value::Int(2)));
+}

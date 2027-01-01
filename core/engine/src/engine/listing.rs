@@ -9,6 +9,8 @@
 //! alone, so every node holding the same commits lists the same ones.
 
 use super::judge::Judge;
+use super::reads::Reads;
+use super::view::View;
 use super::{Core, Engine, State, Tx};
 use osis_base::memo::Verdicts;
 use crate::error::Result;
@@ -106,15 +108,15 @@ pub(crate) enum Here {
 }
 
 /// What is here of part `ai` of commit `c`, listed or not, its body not read.
-fn part_here(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Here> {
-    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(Here::Dropped) };
+fn part_here<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Result<Here> {
+    let Some(m) = tx.st().ix.commits.get(c) else { return Ok(Here::Dropped) };
     // a bare leftover (expired, purged) shows as what took its writes, not as its read
     let holds = m.holds(ai) && !m.own_gone(ai);
     let dropped = m.body_gone(ai);
     let header = m.header.clone();
     Ok(if holds {
-        if past_due(tx.core, &header, ai) { Here::Dropped } else { Here::Holds }
-    } else if let Some(by) = crate::retention::purged_by(&mut crate::engine::judge::Judge::of(tx), &header, c, ai)? {
+        if past_due(tx.st(), &header, ai) { Here::Dropped } else { Here::Holds }
+    } else if let Some(by) = crate::retention::purged_by(tx, &header, c, ai)? {
         Here::Purged(by)
     } else if dropped {
         Here::Dropped
@@ -124,7 +126,7 @@ fn part_here(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Here> {
 }
 
 /// What is here of part `ai` of commit `c`, listed or not.
-fn part_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize) -> Result<PartBody> {
+fn part_body<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, budget: usize) -> Result<PartBody> {
     Ok(match part_here(tx, c, ai)? {
         Here::Holds => held_body(tx, c, ai, budget)?,
         Here::Purged(by) => PartBody::Purged(by),
@@ -135,11 +137,11 @@ fn part_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize) -> Result<
 
 /// Part `ai` of `c` as listed, `None` when it is not (the listing rule, above). `itself`: an
 /// original or an honored version read as its own write, as a list of a fire's versions shows it.
-fn listed_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize, itself: bool) -> Result<Option<PartRow>> {
-    let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.view.aspects.get(ai)) else { return Ok(None) };
+fn listed_part<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, budget: usize, itself: bool) -> Result<Option<PartRow>> {
+    let Some(a) = tx.st().ix.commits.get(c).and_then(|m| m.view.aspects.get(ai)) else { return Ok(None) };
     let (tid, ak) = (a.tid, a.ak.clone());
     // an honored version is listed under its original, not at its own place
-    if !itself && super::edits::folded(tx.core, c, &tid, &ak) {
+    if !itself && super::edits::folded(tx.st(), c, &tid, &ak) {
         return Ok(None);
     }
     let Some((valid, here)) = listed(tx, c, ai)? else { return Ok(None) };
@@ -161,8 +163,8 @@ fn listed_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize, itself: 
 /// and it is not past its expiry (`purged_keep`): judged from its header and the setting, as its
 /// body and so the deaths of its writes are gone (its own `ts` is never later than its death, so
 /// a purge never lists a part retention no longer kept).
-pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<(bool, Here)>> {
-    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(None) };
+pub(crate) fn listed<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Result<Option<(bool, Here)>> {
+    let Some(m) = tx.st().ix.commits.get(c) else { return Ok(None) };
     let Some(a) = m.view.aspects.get(ai) else { return Ok(None) };
     let (tid, ak, valid, own) = (a.tid, a.ak.clone(), m.valid_at(ai), m.made_here() && !m.view.kind.is_compaction());
     let edits = a.replaces.map(|o| (o, a.original_floor));
@@ -174,25 +176,25 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
     // The floor is its writer's claim, judged where the node can: an original held here opened
     // at or above its floor is no past fire, whatever the edit says
     if let Some((o, f)) = edits {
-        let floor = tx.core.own_floor(&tid);
+        let floor = tx.st().own_floor(&tid);
         if f < floor && !opened_at(tx, &o, &tid, &ak, floor) {
             return Ok(None);
         }
     }
     let here = part_here(tx, c, ai)?;
-    let now = tx.now().0;
+    let now = tx.st().time.now();
     let kept = match &here {
         Here::Dropped => false,
         _ if !valid => true,
-        Here::Purged(_) => now < purged_keep(tx.core, c, ai),
+        Here::Purged(_) => now < purged_keep(tx.st(), c, ai),
         _ => crate::retention::bounds::in_history(tx, c, ai, now)?,
     };
     Ok(kept.then_some((valid, here)))
 }
 
 /// Whether held commit `o`'s part on `(tid, ak)` came under a key of floor at least `floor`.
-fn opened_at(tx: &Tx<'_>, o: &CommitId, tid: &Tid, ak: &osis_base::Ak, floor: u64) -> bool {
-    tx.core.ix.commits.get(o).and_then(|m| m.aspect(tid, ak)).is_some_and(|ai| tx.core.part_floor(o, ai, tid) >= floor)
+fn opened_at<R: Reads + ?Sized>(tx: &R, o: &CommitId, tid: &Tid, ak: &osis_base::Ak, floor: u64) -> bool {
+    tx.st().ix.commits.get(o).and_then(|m| m.aspect(tid, ak)).is_some_and(|ai| tx.st().part_floor(o, ai, tid) >= floor)
 }
 
 /// The wall ms before which purged part `ai` of `c` is listed: its keep rule counted from its own
@@ -367,12 +369,12 @@ pub(crate) fn listened(core: &Core, tid: &Tid, ak: &Ak) -> bool {
 
 /// Whether part `ai` of `h` is past its expiry or, a signal's, its keep bound: no read shows it,
 /// held or not (this engine's next tick drops it).
-fn past_due(core: &Core, h: &Header, ai: usize) -> bool {
+fn past_due(core: &State, h: &Header, ai: usize) -> bool {
     h.ends(ai).is_some_and(|t| core.time.reached(t)) || crate::retention::drops::past_signal_bound(core, h, ai)
 }
 
 /// The read of a held part, its pieces joined up to `budget` bytes.
-fn held_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize) -> Result<PartBody> {
+fn held_body<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, budget: usize) -> Result<PartBody> {
     drop(osis_base::costs::span("listing: body read"));
     let mut out: Option<osis_crdt::Fragment> = None;
     let mut over = false;
@@ -415,33 +417,35 @@ impl Engine {
         self.core.listeners.on = true;
         self.core.listeners.of = Some(f);
     }
+}
 
+impl View {
     /// What is here of `c`'s part on `(tid, ak)`, listed or not; `None` when it has none.
-    pub fn part(&mut self, tid: &Tid, ak: &Ak, c: &CommitId, budget: usize) -> Result<Option<PartRow>> {
-        let Some(m) = self.core.ix.commits.get(c) else { return Ok(None) };
+    pub fn part(&self, tid: &Tid, ak: &Ak, c: &CommitId, budget: usize) -> Result<Option<PartRow>> {
+        let Some(m) = self.st().ix.commits.get(c) else { return Ok(None) };
         let Some(ai) = m.aspect(tid, ak) else { return Ok(None) };
         let valid = m.valid_at(ai);
         let (c, tid, ak) = (*c, *tid, ak.clone());
-        self.read(|tx| Ok(Some(PartRow { tid, ak, valid, body: part_body(tx, &c, ai, budget)?, version: None })))
+        self.read(|j| Ok(Some(PartRow { tid, ak, valid, body: part_body(j, &c, ai, budget)?, version: None })))
     }
 
     /// What this node holds of `c` there; `None` when it has no part there.
-    pub fn held_part(&mut self, tid: &Tid, ak: &Ak, c: &CommitId, budget: usize) -> Result<Option<HeldPart>> {
-        let Some(m) = self.core.ix.commits.get(c) else { return Ok(None) };
+    pub fn held_part(&self, tid: &Tid, ak: &Ak, c: &CommitId, budget: usize) -> Result<Option<HeldPart>> {
+        let Some(m) = self.st().ix.commits.get(c) else { return Ok(None) };
         let ts = m.view.ts;
         Ok(self.part(tid, ak, c, budget)?.map(|p| HeldPart { id: *c, ts, valid: p.valid, body: p.body }))
     }
 
     /// Whether `c` has a listed part on one of `aspects`.
-    pub fn listed_at(&mut self, c: &CommitId, aspects: &[(Tid, Ak)]) -> Result<bool> {
-        let Some(m) = self.core.ix.commits.get(c) else { return Ok(false) };
+    pub fn listed_at(&self, c: &CommitId, aspects: &[(Tid, Ak)]) -> Result<bool> {
+        let Some(m) = self.st().ix.commits.get(c) else { return Ok(false) };
         let on: Vec<usize> = aspects.iter().filter_map(|(t, a)| m.aspect(t, a)).collect();
         let c = *c;
-        self.read(|tx| {
+        self.read(|j| {
             for ai in on {
-                let Some(a) = tx.core.ix.commits.get(&c).and_then(|m| m.view.aspects.get(ai)) else { continue };
+                let Some(a) = j.st().ix.commits.get(&c).and_then(|m| m.view.aspects.get(ai)) else { continue };
                 let (tid, ak) = (a.tid, a.ak.clone());
-                if !super::edits::folded(tx.core, &c, &tid, &ak) && listed(tx, &c, ai)?.is_some() {
+                if !super::edits::folded(j.st(), &c, &tid, &ak) && listed(j, &c, ai)?.is_some() {
                     return Ok(true);
                 }
             }
@@ -451,27 +455,27 @@ impl Engine {
 
     /// Commit `c` with its listed parts on the things `shown` lets through, bodies read up to
     /// `budget` bytes each; `None` when its header is not held.
-    pub fn commit_row(&mut self, c: &CommitId, shown: &dyn Fn(&mut Engine, &Tid) -> bool, budget: usize) -> Result<Option<CommitRow>> {
+    pub fn commit_row(&self, c: &CommitId, shown: &dyn Fn(&Tid) -> bool, budget: usize) -> Result<Option<CommitRow>> {
         self.row(c, shown, budget, None)
     }
 
     /// `commit_row` with its part on `(tid, ak)` read as its own write, as a list of a fire's
     /// versions shows it (`version_places`).
-    pub fn version_row(&mut self, c: &CommitId, tid: &Tid, ak: &Ak, shown: &dyn Fn(&mut Engine, &Tid) -> bool, budget: usize) -> Result<Option<CommitRow>> {
+    pub fn version_row(&self, c: &CommitId, tid: &Tid, ak: &Ak, shown: &dyn Fn(&Tid) -> bool, budget: usize) -> Result<Option<CommitRow>> {
         self.row(c, shown, budget, Some((*tid, ak.clone())))
     }
 
-    fn row(&mut self, c: &CommitId, shown: &dyn Fn(&mut Engine, &Tid) -> bool, budget: usize, itself: Option<(Tid, Ak)>) -> Result<Option<CommitRow>> {
-        let Some(m) = self.core.ix.commits.get(c) else { return Ok(None) };
+    fn row(&self, c: &CommitId, shown: &dyn Fn(&Tid) -> bool, budget: usize, itself: Option<(Tid, Ak)>) -> Result<Option<CommitRow>> {
+        let Some(m) = self.st().ix.commits.get(c) else { return Ok(None) };
         let (kind, node, ts, received) = (m.view.kind, m.view.author, m.view.ts, m.received);
         let header = m.header.clone();
         let things: Vec<(usize, Tid, bool)> = m.view.aspects.iter().enumerate().map(|(ai, a)| (ai, a.tid, itself.as_ref().is_some_and(|(t, k)| *t == a.tid && *k == a.ak))).collect();
-        let on: Vec<(usize, bool)> = things.into_iter().filter(|(_, t, _)| shown(self, t)).map(|(ai, _, own)| (ai, own)).collect();
+        let on: Vec<(usize, bool)> = things.into_iter().filter(|(_, t, _)| shown(t)).map(|(ai, _, own)| (ai, own)).collect();
         let c = *c;
-        let parts = self.read(|tx| {
+        let parts = self.read(|j| {
             let mut parts = Vec::new();
             for (ai, own) in on {
-                if let Some(p) = listed_part(tx, &c, ai, budget, own)? {
+                if let Some(p) = listed_part(j, &c, ai, budget, own)? {
                     parts.push(p);
                 }
             }
@@ -479,11 +483,13 @@ impl Engine {
         })?;
         Ok(Some(CommitRow { id: c, kind, undoes: undoes(&header), author: node, ts, received, parts }))
     }
+}
 
+impl State {
     /// Up to `n` places a listing walks on `aspects` past `from` in its direction, each once, in
     /// order: on a durable signal the honored versions' are not among them (`Indexes::originals`).
     pub fn places(&self, aspects: &[(Tid, Ak)], from: CommitFrom, n: usize) -> Vec<CommitPos> {
-        let ix = &self.core.ix;
+        let ix = &self.ix;
         let mut all: BTreeSet<(Ts, CommitId)> = BTreeSet::new();
         for k in aspects {
             let Some(set) = (if super::edits::durable_signal(&k.1) { ix.originals.get(k) } else { ix.by_aspect.get(k) }) else { continue };
@@ -502,20 +508,20 @@ impl Engine {
     /// The aspects a revert of held commit `c` may touch: those `c` touches. Signals left out: a
     /// revert writes nothing for one.
     pub fn revert_reach(&self, c: &CommitId) -> BTreeSet<(Tid, Ak)> {
-        let Some(m) = self.core.ix.commits.get(c) else { return BTreeSet::new() };
+        let Some(m) = self.ix.commits.get(c) else { return BTreeSet::new() };
         m.view.aspects.iter().filter(|a| !a.ak.signal()).map(|a| (a.tid, a.ak.clone())).collect()
     }
 
     /// The held commits reverting `c` (among the commits on `revert_reach` stamped after it),
     /// oldest first. A commit touching only signals has none: a revert of it writes nothing.
     pub fn reverters(&self, c: &CommitId) -> Vec<CommitId> {
-        let Some(m) = self.core.ix.commits.get(c) else { return Vec::new() };
+        let Some(m) = self.ix.commits.get(c) else { return Vec::new() };
         let at = (m.view.ts, *c);
         let mut out: BTreeSet<(Ts, CommitId)> = BTreeSet::new();
         for k in self.revert_reach(c) {
-            let Some(set) = self.core.ix.by_aspect.get(&k) else { continue };
+            let Some(set) = self.ix.by_aspect.get(&k) else { continue };
             for x in set.range((Excluded(at), Unbounded)) {
-                if !out.contains(x) && self.core.ix.commits.get(&x.1).is_some_and(|m| undoes(&m.header) == Some(*c)) {
+                if !out.contains(x) && self.ix.commits.get(&x.1).is_some_and(|m| undoes(&m.header) == Some(*c)) {
                     out.insert(*x);
                 }
             }

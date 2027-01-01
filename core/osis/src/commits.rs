@@ -268,12 +268,12 @@ struct Relations {
 }
 
 impl Relations {
-    fn reverters(&mut self, e: &osis_engine::Engine, c: CommitId) -> Vec<CommitId> {
+    fn reverters(&mut self, e: &osis_engine::View, c: CommitId) -> Vec<CommitId> {
         self.reverters.entry(c).or_insert_with(|| e.reverters(&c.0).into_iter().map(CommitId).collect()).clone()
     }
 
     /// No revert in effect reverts it (reverts are newer than what they revert, so this ends).
-    fn in_effect(&mut self, e: &osis_engine::Engine, c: CommitId) -> bool {
+    fn in_effect(&mut self, e: &osis_engine::View, c: CommitId) -> bool {
         if let Some(b) = self.in_effect.get(&c) {
             return *b;
         }
@@ -299,14 +299,14 @@ fn commit_of(r: &mut Reader<'_>, rel: &mut Relations, row: CommitRow, limit: usi
                 Err(e) => return Err(e),
             },
             PartBody::TooLarge => Body::TooLarge { limit: limit as u64 },
-            PartBody::Purged(by) => Body::Purged { by: CommitId(by), author: r.e.header(&by).map(|h| h.author()) },
+            PartBody::Purged(by) => Body::Purged { by: CommitId(by), author: r.v.header(&by).map(|h| h.author()) },
             PartBody::Dropped | PartBody::NotFetched => Body::NotFetched,
         };
         parts.push((p.tid, p.ak, Part { valid: p.valid, body, edited: p.version.map(CommitPos) }));
     }
-    let reverted_by = rel.reverters(r.e, id);
-    let in_effect = rel.in_effect(r.e, id);
-    let stamp = Stamp::new(id, row.author, crate::read::behind(r.e, &id.0, r.acting), row.ts, row.received);
+    let reverted_by = rel.reverters(&r.v, id);
+    let in_effect = rel.in_effect(&r.v, id);
+    let stamp = Stamp::new(id, row.author, crate::read::behind(&r.v, &id.0, r.acting), row.ts, row.received);
     Ok(Commit::of(stamp, kind_of(row.kind, row.undoes.is_some()), row.undoes.map(CommitId), reverted_by, in_effect, parts))
 }
 
@@ -364,26 +364,25 @@ impl ReadOnly {
     /// `a` the caller may read.
     pub(crate) fn commit_told_here(&self, a: &Address, id: CommitId, fired: Option<CommitRow>) -> Result<Option<Commit>> {
         let ra = self.read_as();
-        let c = self.locked(|l| {
-            let mut r = ra.on(l.engine());
+        let c = self.read_local(|r| {
             // the commit's aspects at `a` the caller may read: judged from the commit, never from
             // the whole scope
-            let at = |r: &Reader<'_>, t: Tid, k: &Ak| ra.shows(r.e, &t) && a.holds(t, k);
+            let at = |r: &Reader<'_>, t: Tid, k: &Ak| ra.shows(&r.v, &t) && a.holds(t, k);
             match fired {
                 Some(mut row) => {
-                    row.parts.retain(|p| at(&r, p.tid, &p.ak));
+                    row.parts.retain(|p| at(r, p.tid, &p.ak));
                     if row.parts.is_empty() {
                         return Ok(None);
                     }
-                    commit_of(&mut r, &mut Relations::default(), row, ra.limit).map(Some)
+                    commit_of(r, &mut Relations::default(), row, ra.limit).map(Some)
                 }
                 None => {
-                    let Some(h) = r.e.header(&id.0) else { return Ok(None) };
-                    let aks: Vec<(Tid, Ak)> = h.aspects.iter().filter(|x| at(&r, x.tid, &x.ak)).map(|x| (x.tid, x.ak.clone())).collect();
-                    if !r.e.listed_at(&id.0, &aks)? {
+                    let Some(h) = r.v.header(&id.0) else { return Ok(None) };
+                    let aks: Vec<(Tid, Ak)> = h.aspects.iter().filter(|x| at(r, x.tid, &x.ak)).map(|x| (x.tid, x.ak.clone())).collect();
+                    if !r.v.listed_at(&id.0, &aks)? {
                         return Ok(None);
                     }
-                    commit_in(&mut r, id, Some(a))
+                    commit_in(r, id, Some(a))
                 }
             }
         })?;
@@ -413,13 +412,13 @@ impl Osis {
         if self.remote("commit listener")? {
             return self.remote_commits_watch(&a, f);
         }
-        Ok(self.subscribe(Filter::Commits(a.clone()), false, move |_| {
+        self.subscribe(Filter::Commits(a.clone()), false, move |_| {
             Box::new(move |db, d| {
                 if let Some(e) = commit_event(db, &a, d) {
                     f(db, e)
                 }
             })
-        }))
+        })
     }
 }
 
@@ -429,7 +428,7 @@ pub(crate) fn commit_event(db: &Osis, a: &Address, d: Delivery) -> Option<Commit
     match d {
         // what it may not read is not told: an event would tell the commit is there
         Delivery::Commit { tids, .. }
-            if db.acting.is_some_and(|x| db.engine(|e| !tids.iter().any(|t| e.readable_by(&x, t)))) => None,
+            if db.acting.is_some_and(|x| db.shown().is_ok_and(|v| !tids.iter().any(|t| v.readable_by(&x, t)))) => None,
         Delivery::Commit { id, fired, .. } => {
             Some(match db.commit_told_here(a, id, fired) {
                 Ok(commit) => CommitEvent::Commit { id, commit },
@@ -499,7 +498,7 @@ impl Osis {
                 None => e.revert_commit(c, None)?,
             };
             match r {
-                Reverted::Written(w) => written_in(&mut ra.on(l.engine()), w, me),
+                Reverted::Written(w) => written_in(ra.on(&self.inner, l.engine()), w, me),
                 Reverted::Superseded => Err(blocked(NotUndoableReason::Superseded)),
                 Reverted::NotKept => Err(blocked(NotUndoableReason::NotKept)),
             }
@@ -512,9 +511,9 @@ impl Osis {
 fn commit_in(r: &mut Reader<'_>, id: CommitId, a: Option<&Address>) -> Result<Option<Commit>> {
     let ra = crate::read::ReadAs { limit: r.limit, acting: r.acting };
     let on = a.map(Address::things);
-    let shown = move |e: &mut osis_engine::Engine, t: &Tid| on.as_ref().is_none_or(|on| on.contains(t)) && ra.shows(e, t);
-    let limit = r.limit;
-    match r.e.commit_row(&id.0, &shown, limit)? {
+    let (limit, v) = (r.limit, r.v.clone());
+    let shown = |t: &Tid| on.as_ref().is_none_or(|on| on.contains(t)) && ra.shows(&v, t);
+    match v.commit_row(&id.0, &shown, limit)? {
         Some(mut row) => {
             row.parts.retain(|p| a.is_none_or(|a| a.holds(p.tid, &p.ak)));
             commit_of(r, &mut Relations::default(), row, limit).map(Some)
@@ -525,17 +524,19 @@ fn commit_in(r: &mut Reader<'_>, id: CommitId, a: Option<&Address>) -> Result<Op
 
 /// The commit a write just made, as a listing then shows it; one nobody holds (an ephemeral
 /// signal's) with no parts: no listing shows it.
-pub(crate) fn written_in(r: &mut Reader<'_>, w: osis_engine::Written, author: ActorId) -> Result<Commit> {
+pub(crate) fn written_in(r: Result<Reader<'_>>, w: osis_engine::Written, author: ActorId) -> Result<Commit> {
     let id = CommitId(w.id);
-    let author = r.e.header(&w.id).map_or(author, |h| h.author());
-    match commit_in(r, id, None) {
-        Ok(Some(c)) => return Ok(c),
+    let (author, behind) = match r {
+        Ok(mut r) => match commit_in(&mut r, id, None)? {
+            Some(c) => return Ok(c),
+            None => (r.v.header(&w.id).map_or(author, |h| h.author()), crate::read::behind(&r.v, &w.id, r.acting)),
+        },
         // the node closed after the commit landed (a failed write of the work after it): the
         // commit as written
-        Ok(None) | Err(Error::Closed) => {}
+        Err(Error::Closed) => (author, Vec::new()),
         Err(e) => return Err(e),
-    }
-    Ok(Commit::of(Stamp::new(id, author, crate::read::behind(r.e, &w.id, r.acting), w.ts, w.ts.wall_ms()), CommitKind::Content, None, Vec::new(), true, Vec::new()))
+    };
+    Ok(Commit::of(Stamp::new(id, author, behind, w.ts, w.ts.wall_ms()), CommitKind::Content, None, Vec::new(), true, Vec::new()))
 }
 
 /// Why a commit cannot be reverted.
@@ -634,10 +635,10 @@ impl crate::handle::ReadOnly {
         let budget = budget.min(ra.limit);
         let limit = q.limit.unwrap_or(COMMIT_PAGE);
         let (cut, limit) = (limit > COMMIT_PAGE, limit.min(COMMIT_PAGE));
-        self.locked(|l| {
-            let mut r = ra.on(l.engine());
+        self.read_local(|r| {
             let on = a.things();
-            let shown = |e: &mut osis_engine::Engine, t: &Tid| on.contains(t) && ra.shows(e, t);
+            let v = r.v.clone();
+            let shown = |t: &Tid| on.contains(t) && ra.shows(&v, t);
             let (mut commits, mut more, mut used, mut from) = (Vec::new(), false, 0usize, q.from.into());
             let mut rel = Relations::default();
             // a fire's versions: each read as written, on the one aspect `aks` holds (none when the
@@ -648,8 +649,8 @@ impl crate::handle::ReadOnly {
             };
             'walk: loop {
                 let places = match &versions {
-                    Some((t, k, o)) => r.e.version_places(t, k, &o.0, from, 64),
-                    None => r.e.places(&aks, from, 64),
+                    Some((t, k, o)) => r.v.version_places(t, k, &o.0, from, 64),
+                    None => r.v.places(&aks, from, 64),
                 };
                 let Some(last) = places.last() else { break };
                 from = if q.from.newer() { osis_engine::engine::listing::CommitFrom::After(*last) } else { osis_engine::engine::listing::CommitFrom::Before(*last) };
@@ -658,15 +659,15 @@ impl crate::handle::ReadOnly {
                     let row = match &versions {
                         Some((t, k, _)) => {
                             drop(osis_base::costs::span("listing: commit read"));
-                            match r.e.version_row(&p.id, t, k, &shown, budget)? {
+                            match r.v.version_row(&p.id, t, k, &shown, budget)? {
                                 Some(row) if row.parts.iter().any(|x| x.tid == *t && x.ak == *k) => row,
                                 _ => continue,
                             }
                         }
-                        None if !r.e.listed_at(&p.id, &aks)? => continue,
+                        None if !r.v.listed_at(&p.id, &aks)? => continue,
                         None => {
                             drop(osis_base::costs::span("listing: commit read"));
-                            match r.e.commit_row(&p.id, &shown, budget)? {
+                            match r.v.commit_row(&p.id, &shown, budget)? {
                                 Some(mut row) => {
                                     row.parts.retain(|p| a.holds(p.tid, &p.ak));
                                     row
@@ -675,7 +676,7 @@ impl crate::handle::ReadOnly {
                             }
                         }
                     };
-                    let c = commit_of(&mut r, &mut rel, row, budget)?;
+                    let c = commit_of(r, &mut rel, row, budget)?;
                     // links count once materialized: a page fits what a reply carries
                     let bytes = c.bytes();
                     if !matches(q, &c) {
@@ -700,7 +701,8 @@ impl crate::handle::ReadOnly {
     fn found(&self, scope: &Scope) -> Result<Vec<Found>> {
         let aks = self.address_aspects(&Address::Writes(scope.clone()))?;
         let me = self.author();
-        let found = self.engine(|e| {
+        self.engine(|e| {
+            let v = e.view()?;
             let base = e.held_commits(&aks);
             let touched: BTreeSet<(Tid, Ak)> = base.iter().flat_map(|c| e.revert_reach(&c.id)).collect();
             let related = e.held_commits(&touched.into_iter().collect::<Vec<_>>());
@@ -741,14 +743,15 @@ impl crate::handle::ReadOnly {
                 }
                 depth.get(&id).copied().unwrap_or_default()
             };
-            base.into_iter()
+            let found = base
+                .into_iter()
                 .map(|c| {
                     let id = CommitId(c.id);
-                    Found { id, mine: crate::read::made_by(e, &c.id, c.header.author(), me), kind: kind_of(c.header.kind, undoes(&c.header).is_some()), in_effect: !out_of.contains(&id), depth: depth_of(id) }
+                    Found { id, mine: crate::read::made_by(&v, &c.id, c.header.author(), me), kind: kind_of(c.header.kind, undoes(&c.header).is_some()), in_effect: !out_of.contains(&id), depth: depth_of(id) }
                 })
-                .collect::<Vec<_>>()
-        });
-        Ok(found)
+                .collect::<Vec<_>>();
+            Ok(found)
+        })
     }
 
     /// The commit undo (redo) of the scope of `found` reverts: the newest commit in effect that this node or client made
@@ -772,7 +775,7 @@ impl crate::handle::ReadOnly {
         self.reads_all(a)?;
         match a {
             Address::Writes(s) => self.scope_aspects(s),
-            Address::Fired(t, ak) | Address::Versions(t, ak, _) => Ok(if ak.signal() && !self.read_local(|r| r.hidden(*t)) { vec![(*t, ak.clone())] } else { Vec::new() }),
+            Address::Fired(t, ak) | Address::Versions(t, ak, _) => Ok(if ak.signal() && !self.read_local(|r| Ok(r.hidden(*t)))? { vec![(*t, ak.clone())] } else { Vec::new() }),
         }
     }
 
@@ -780,12 +783,13 @@ impl crate::handle::ReadOnly {
     fn scope_aspects(&self, s: &Scope) -> Result<Vec<(Tid, Ak)>> {
         // acting as an actor: of what it may read only
         let acting = self.acting;
-        let shown = |e: &osis_engine::Engine, t: &Tid| acting.is_none_or(|a| e.readable_by(&a, t));
-        Ok(self.engine(|e| match s {
+        let shown = |e: &osis_engine::View, t: &Tid| acting.is_none_or(|a| e.readable_by(&a, t));
+        let e = &self.shown()?;
+        Ok(match s {
             Scope::Aspects(v) => v.iter().filter(|(t, a)| !a.signal() && shown(e, t)).cloned().collect(),
             Scope::Thing(t) if !shown(e, t) => Vec::new(),
             // an ephemeral aspect of a durable thing (a cursor) is in scope only when named
-            Scope::Thing(t) => e.core.aspects_of(t).map(|(k, _)| k.clone()).filter(|(_, a)| !a.ephemeral() && !a.signal()).collect(),
-        }))
+            Scope::Thing(t) => e.aspects_of(t).into_iter().filter(|a| !a.ephemeral() && !a.signal()).map(|a| (*t, a)).collect(),
+        })
     }
 }

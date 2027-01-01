@@ -1072,6 +1072,11 @@ impl Frame {
 /// Every change of any container's stamps in the process (`writes`).
 static WRITES: AtomicU64 = AtomicU64::new(0);
 
+/// The process's latest stamp: equal at two times, no container changed between, on any thread.
+pub fn latest() -> u64 {
+    STAMPS.load(Ordering::Acquire)
+}
+
 /// Counts the changes of every container's stamps in the process (a write, a move, a drop a
 /// reader holds): equal at two times, no stamped container changed between, so a follower at its
 /// fixed point at the first has nothing to do at the second (`Quiet`). Writes on other threads

@@ -11,17 +11,22 @@ use super::blobs::ViewBlobs;
 use super::judge::Judge;
 use super::reads::Reads;
 use super::{Engine, State};
-use crate::error::Result;
+use super::listing::{CommitFrom, CommitPos, CommitRow};
+use crate::error::{Error, Result};
 use osis_base::memo;
-use osis_base::{Ak, Link, Tid, Value};
+use osis_base::{ActorId, Ak, CommitId, Link, Role, Tid, Value};
 use osis_crdt::{Fragment, PathSeg};
 use osis_perm::Grant;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// A committed view (the module doc): cheap to clone, shared by readers on any thread.
+/// A committed view (the module doc), at a time: cheap to clone, shared by readers on any thread.
 #[derive(Clone)]
-pub struct View(Arc<Inner>);
+pub struct View {
+    of: Arc<Inner>,
+    /// The time its reads judge at, so all of them are of one moment.
+    now: u64,
+}
 
 struct Inner {
     st: State,
@@ -30,9 +35,9 @@ struct Inner {
     blob_stamps: memo::Stamps,
     decoded: super::decoded::DecodedCommits,
     horizon: Arc<memo::Horizon>,
-    /// The writer's time at its publish: a read judges at no earlier time (`View::read`).
+    /// The writer's time at its publish: a read judges at no earlier time (`View::now`).
     at: u64,
-    /// The wall clock reads judge at.
+    /// The wall clock `View::now` reads.
     clock: Arc<dyn osis_base::Clock>,
 }
 
@@ -44,39 +49,51 @@ impl Engine {
         let mut due = memo::Due::default();
         self.core.st.freeze(&mut due);
         let st = self.core.st.view_copy();
-        Ok(View(Arc::new(Inner {
+        let at = self.core.time.writer();
+        let of = Inner {
             st,
             store: self.store.view()?,
             blobs: self.blobs.view()?,
             blob_stamps: self.blob_stamps.clone(),
             decoded: self.core.decoded.share(),
             horizon: memo::Horizon::publish(due),
-            at: self.core.time.writer(),
+            at,
             clock: self.clock.clone(),
-        })))
+        };
+        Ok(View { of: Arc::new(of), now: at }.now())
     }
 }
 
 impl View {
-    /// The time a read judges at: the later of the wall clock and the writer's time at the
+    /// The same view read at the time it is: the later of the wall clock and the writer's time at the
     /// publish, so a state showing what the writer did at its time (an expiry, a role ending) is
     /// never judged at an earlier one, whatever the wall clock does.
-    fn judging_at(&self) -> u64 {
-        self.0.clock.now_wall_ms().0.max(self.0.at)
+    pub fn now(&self) -> View {
+        View { of: self.of.clone(), now: self.of.clock.now_wall_ms().0.max(self.of.at) }
     }
 
-    /// `f` judged at this view (the module doc), at `judging_at`: the time scoped on this thread
+    /// The time its reads judge at.
+    pub fn time(&self) -> osis_base::Time {
+        osis_base::Time(self.now)
+    }
+
+    /// The stamped state.
+    pub(crate) fn st(&self) -> &State {
+        &self.of.st
+    }
+
+    /// `f` judged at this view (the module doc), at its time: that scoped on this thread
     /// (inside a memo's computation, the time it judges at), memos and cutoffs read by the view
     /// rule (`memo::Horizon::read`).
-    fn judged<T>(&self, f: impl FnOnce(&State) -> T) -> T {
-        let _j = (!memo::computing()).then(|| self.0.st.time.judging(self.judging_at()));
-        self.0.horizon.read(|| f(&self.0.st))
+    pub(crate) fn judged<T>(&self, f: impl FnOnce(&State) -> T) -> T {
+        let _j = (!memo::computing()).then(|| self.of.st.time.judging(self.now));
+        self.of.horizon.read(|| f(&self.of.st))
     }
 
     /// `f` on a judge over this view (`judged`): the store and blobs as committed.
-    fn read<T>(&self, f: impl FnOnce(&mut Judge<'_, '_>) -> Result<T>) -> Result<T> {
+    pub(crate) fn read<T>(&self, f: impl FnOnce(&mut Judge<'_, '_>) -> Result<T>) -> Result<T> {
         let _s = osis_base::costs::span("read");
-        let v = &*self.0;
+        let v = &*self.of;
         let reads = osis_store::Reads::start();
         let r = self.judged(|st| {
             v.store.read(|rows| {
@@ -90,17 +107,17 @@ impl View {
 
     /// The node root.
     pub fn root(&self) -> Tid {
-        self.0.st.root()
+        self.of.st.root()
     }
 
     /// Whether the creation record of `tid` is held here, durable or memory class.
     pub fn knows(&self, tid: &Tid) -> bool {
-        self.0.st.exists(tid)
+        self.of.st.exists(tid)
     }
 
     /// Whether `tid` was destroyed here (`Engine::destroyed`).
     pub fn destroyed(&self, tid: &Tid) -> bool {
-        self.0.st.destroyed(tid)
+        self.of.st.destroyed(tid)
     }
 
     /// The role timeline's grants of `thing` (spec/permissions.md §1.1).
@@ -108,10 +125,9 @@ impl View {
         self.judged(|st| st.grants(thing))
     }
 
-
     /// The commit that created `tid` (`Engine::creation`).
     pub fn creation(&self, tid: &Tid) -> Option<crate::Creation> {
-        self.0.st.creation(tid)
+        self.of.st.creation(tid)
     }
 
     /// The value of `(tid, ak)` (`Engine::get_within`): at most `max` bytes of the state loaded.
@@ -138,7 +154,7 @@ impl View {
         if !self.knows(tid) {
             return Ok(None);
         }
-        let path = super::read::lookup_path(&self.0.st, tid, path)?;
+        let path = super::read::lookup_path(&self.of.st, tid, path)?;
         self.read(|j| {
             let mut bound = max.map(super::pages::Budget::new);
             let Some(mut o) = j.open(tid, ak, &mut bound)? else { return Ok(None) };
@@ -153,7 +169,7 @@ impl View {
         if ak.as_str() == "roles.0" || !self.knows(tid) {
             return Ok(None);
         }
-        let path = super::read::lookup_path(&self.0.st, tid, path)?;
+        let path = super::read::lookup_path(&self.of.st, tid, path)?;
         self.read(|j| {
             let Some(mut o) = j.open(tid, ak, &mut None)? else { return Ok(None) };
             j.read_range(tid, ak, &mut o, &path, r)
@@ -218,9 +234,155 @@ impl View {
         self.read(|j| super::large::read_value(j, tid, link, max_len, room))
     }
 
+    /// This node's role on `tid` at its time (`State::node_role`), as it may use it.
+    pub fn role_on(&self, tid: &Tid) -> Option<Role> {
+        self.judged(|st| st.exists(tid).then(|| st.usable(tid, st.node_role(tid))).flatten())
+    }
+
+    /// The node's role on `t` by the grants held, as it may use it on a fork (`State::node_role`).
+    pub fn node_role(&self, t: &Tid) -> Option<Role> {
+        self.judged(|st| st.node_role(t))
+    }
+
+    /// `role` on `t` as this node can use it (`State::usable`).
+    pub fn usable_role(&self, t: &Tid, role: Option<Role>) -> Option<Role> {
+        self.judged(|st| st.usable(t, role))
+    }
+
+    /// The role a client `who` has on `t`, by whom it may act as.
+    pub fn acting_role(&self, who: &ActorId, t: &Tid) -> Option<Role> {
+        self.judged(|st| st.client_role(who, t))
+    }
+
+    /// Whether a client of this node, `who`, reads `t` here (`State::readable_by`).
+    pub fn readable_by(&self, who: &ActorId, t: &Tid) -> bool {
+        self.judged(|st| st.readable_by(who, t))
+    }
+
+    /// Whether this node holds `t` pending (`State::fork_pending`).
+    pub fn fork_pending(&self, t: &Tid) -> bool {
+        self.judged(|st| st.fork_pending(t))
+    }
+
+    /// Whether this node may grant to `a`: an actor with current keys, held here.
+    pub fn grantable(&self, a: &ActorId) -> bool {
+        self.judged(|st| crate::flows::grants::acting_keys_held(st, a))
+    }
+
+    /// Whether this node is `a`, or whom it acts as, with what proves it here (`Engine::shows`).
+    pub fn acts_as(&self, a: &ActorId) -> bool {
+        self.judged(|st| st.shows_now(a).is_some())
+    }
+
+    /// The actors of thing `a` (`Engine::actors_of`).
+    pub fn actors_of(&self, a: &Tid) -> BTreeSet<ActorId> {
+        self.judged(|st| st.actors_of(a))
+    }
+
+    /// The forks this node shows its user, at most `max` parties, and how many are left out (`State::forks`).
+    pub fn forks(&self, max: usize) -> (Vec<Vec<crate::Taking>>, usize) {
+        self.judged(|st| st.forks(max, true))
+    }
+
+    /// The node's actor.
+    pub fn node_actor(&self) -> ActorId {
+        self.st().me()
+    }
+
+    /// The header of an applied commit.
+    pub fn header(&self, id: &CommitId) -> Option<Arc<osis_commit::Header>> {
+        self.judged(|st| st.ix.commits.get(id).map(|m| m.header.clone()))
+    }
+
+    /// Who wrote held commit `id` as its author, where this node opened that (`osis_perm::InnerAuthor`).
+    pub fn inner_author(&self, id: &CommitId) -> Option<osis_perm::InnerAuthor> {
+        self.judged(|st| st.ix.inner_authors.get(id).cloned())
+    }
+
+    /// The aspects of `t` a held commit has a part on.
+    pub fn aspects_of(&self, t: &Tid) -> Vec<Ak> {
+        self.judged(|st| st.aspects_of(t).map(|(k, _)| k.1.clone()).collect())
+    }
+
+    /// A typed read (`Engine::get_typed`).
+    pub fn get_typed<K: osis_schema::RawKey>(&self, tid: &Tid, key: &K) -> Result<Option<K::T>> {
+        let ak = Ak::new(key.ak()).map_err(|_| Error::Misuse("invalid AK"))?;
+        self.get_within(tid, &ak, None)?.map(|v| Ok(key.decode(&v)?)).transpose()
+    }
+
+    /// The places a listing walks on `aspects` (`State::places`).
+    pub fn places(&self, aspects: &[(Tid, Ak)], from: CommitFrom, n: usize) -> Vec<CommitPos> {
+        self.judged(|st| st.places(aspects, from, n))
+    }
+
+    /// The places of a fire and its versions (`State::version_places`).
+    pub fn version_places(&self, tid: &Tid, ak: &Ak, o: &CommitId, from: CommitFrom, n: usize) -> Vec<CommitPos> {
+        self.judged(|st| st.version_places(tid, ak, o, from, n))
+    }
+
+    /// The claims on a fire (`State::claims_on`).
+    pub fn claims_on(&self, tid: &Tid, ak: &Ak, o: &CommitId) -> Vec<CommitId> {
+        self.judged(|st| st.claims_on(tid, ak, o))
+    }
+
+    /// The held commits reverting `c`, oldest first (`State::reverters`).
+    pub fn reverters(&self, c: &CommitId) -> Vec<CommitId> {
+        self.judged(|st| st.reverters(c))
+    }
+
+    /// One step of a streaming read of a large value of `tid` (the API's `stream`): the next
+    /// plaintext chunk of the canonical bytes `r` walks (`TreeReader::new(link, CHUNK_MIN)`),
+    /// `None` at the end. Memory: one chunk plus the tree path.
+    pub fn next_chunk(&self, tid: &Tid, r: &mut osis_blob::TreeReader) -> Result<Option<Vec<u8>>> {
+        self.read(|j| {
+            let dedup = j.st().dedup(tid).ok_or(Error::UnknownThing(*tid))?;
+            let mut blobs = j.blobs();
+            let mut src = osis_blob::BlobReader::new(&dedup, &mut blobs);
+            Ok(r.next_chunk(&dedup, &mut src)?)
+        })
+    }
+
     /// The local state fragment of `(tid, ak)` (tests, simulator invariants).
     pub fn state(&self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
         self.read(|j| j.state(tid, ak))
+    }
+}
+
+/// The writer's listing reads: each of a view of its live state.
+impl Engine {
+    /// `State::places`.
+    pub fn places(&self, aspects: &[(Tid, Ak)], from: CommitFrom, n: usize) -> Vec<CommitPos> {
+        self.judged(|st| st.places(aspects, from, n))
+    }
+
+    /// `View::commit_row`.
+    pub fn commit_row(&self, c: &CommitId, shown: &dyn Fn(&Tid) -> bool, budget: usize) -> Result<Option<CommitRow>> {
+        self.view()?.commit_row(c, shown, budget)
+    }
+
+    /// `View::held_part`.
+    pub fn held_part(&self, tid: &Tid, ak: &Ak, c: &CommitId, budget: usize) -> Result<Option<super::listing::HeldPart>> {
+        self.view()?.held_part(tid, ak, c, budget)
+    }
+
+    /// `State::reverters`.
+    pub fn reverters(&self, c: &CommitId) -> Vec<CommitId> {
+        self.judged(|st| st.reverters(c))
+    }
+
+    /// `State::revert_reach`.
+    pub fn revert_reach(&self, c: &CommitId) -> BTreeSet<(Tid, Ak)> {
+        self.judged(|st| st.revert_reach(c))
+    }
+
+    /// `View::replaceable`.
+    pub fn replaceable(&self, tid: &Tid, ak: &Ak, o: &CommitId, author: &ActorId) -> Result<bool> {
+        self.view()?.replaceable(tid, ak, o, author)
+    }
+
+    /// `State::claims_on`.
+    pub fn claims_on(&self, tid: &Tid, ak: &Ak, o: &CommitId) -> Vec<CommitId> {
+        self.judged(|st| st.claims_on(tid, ak, o))
     }
 }
 

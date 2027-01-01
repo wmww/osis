@@ -356,7 +356,7 @@ fn named_by(core: &Core, item: &PurgeItem, at: Ts) -> Vec<CommitId> {
 
 /// The earliest held request by `(ts, ID)` that purges delta `ai` of commit `c`, what a history
 /// read shows as purged.
-pub(crate) fn purged_by(j: &mut Judge<'_, '_>, ch: &Header, c: &CommitId, ai: usize) -> Result<Option<CommitId>> {
+pub(crate) fn purged_by<R: crate::engine::reads::Reads + ?Sized>(j: &mut R, ch: &Header, c: &CommitId, ai: usize) -> Result<Option<CommitId>> {
     let Some(a) = ch.aspects.get(ai) else { return Ok(None) };
     let requests = requests_on(j, a, ch, c)?;
     Ok(requests.iter().filter(|(pc, p)| stands(j.st(), p, pc, a, ch, c)).min_by_key(|(pc, p)| (p.ts, *pc)).map(|x| x.0))

@@ -11,6 +11,8 @@
 //! part's listing ending) is told as the clock passes it (`time_passed`: `retention::leaving`,
 //! `listing::Ends`).
 
+use super::State;
+use super::reads::Reads;
 use super::listing::{CommitPos, Here, listed};
 use super::{AspectView, Core, Tx, View};
 use crate::error::Result;
@@ -84,7 +86,7 @@ pub(crate) fn time_passed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) {
 }
 
 /// Whether `c` is folded under its original (absent from `originals`, carrying a claim).
-pub(crate) fn folded(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+pub(crate) fn folded(core: &State, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     if !durable_signal(ak) {
         return false;
     }
@@ -116,9 +118,9 @@ pub(crate) fn unheard(tx: &mut Tx<'_>, c: &CommitId, v: &View, tid: &Tid, ak: &A
 
 /// Whether commit `o` can be replaced on `(tid, ak)`: it is held and listed there, valid, with no
 /// `replaces` of its own (spec/history.md §7 Signals).
-fn original(tx: &mut Tx<'_>, o: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let Some(ai) = tx.core.ix.commits.get(o).and_then(|m| m.aspect(tid, ak)) else { return Ok(false) };
-    if tx.core.ix.commits.get(o).is_some_and(|m| m.view.aspects.get(ai).is_some_and(|a| a.replaces.is_some())) {
+fn original<R: Reads + ?Sized>(tx: &mut R, o: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
+    let Some(ai) = tx.st().ix.commits.get(o).and_then(|m| m.aspect(tid, ak)) else { return Ok(false) };
+    if tx.st().ix.commits.get(o).is_some_and(|m| m.view.aspects.get(ai).is_some_and(|a| a.replaces.is_some())) {
         return Ok(false);
     }
     Ok(listed(tx, o, ai)?.is_some_and(|(valid, _)| valid))
@@ -223,11 +225,11 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>) -> Result<()> {
 
 /// What original `c` part `ai` reads as: its newest listed honored version with its body here, as
 /// `(commit, part index, place, what is here)`; `None`: no version, or `c` not one (invalid).
-pub(super) fn newest_version(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak, valid: bool) -> Result<Option<(CommitId, usize, CommitPos, Here)>> {
+pub(super) fn newest_version<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak, valid: bool) -> Result<Option<(CommitId, usize, CommitPos, Here)>> {
     if !valid || !durable_signal(ak) {
         return Ok(None);
     }
-    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(None) };
+    let Some(m) = tx.st().ix.commits.get(c) else { return Ok(None) };
     let author = m.view.author;
     let (place, own) = ((m.view.ts, *c), m.view.aspects.get(ai).and_then(|a| a.replaces));
     if own.is_some() {
@@ -236,12 +238,12 @@ pub(super) fn newest_version(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid
     let key = (*tid, ak.clone(), *c, author);
     let mut below = None;
     loop {
-        let Some(set) = tx.core.ix.versions.get(&key) else { return Ok(None) };
+        let Some(set) = tx.st().ix.versions.get(&key) else { return Ok(None) };
         let upper = below.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Excluded);
         let Some((ts, v)) = set.range((std::ops::Bound::Excluded(place), upper)).next_back().copied() else { return Ok(None) };
         below = Some((ts, v));
         drop(osis_base::costs::span("listing: version judged"));
-        let Some(vai) = tx.core.ix.commits.get(&v).and_then(|m| m.aspect(tid, ak)) else { continue };
+        let Some(vai) = tx.st().ix.commits.get(&v).and_then(|m| m.aspect(tid, ak)) else { continue };
         match listed(tx, &v, vai)? {
             Some((true, Here::NotFetched)) | None => continue,
             Some((true, h)) => return Ok(Some((v, vai, CommitPos { ts, id: v }, h))),
@@ -250,38 +252,40 @@ pub(super) fn newest_version(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid
     }
 }
 
-impl super::Engine {
+impl super::view::View {
     /// Whether `author` may replace fire `o` on `(tid, ak)` now: it is `author`'s, held, listed and
     /// valid there, and replaces none itself, so a replacement written now is honored here
     /// (spec/history.md §7 Signals).
-    pub fn replaceable(&mut self, tid: &Tid, ak: &Ak, o: &CommitId, author: &ActorId) -> Result<bool> {
-        if !durable_signal(ak) || self.core.ix.commits.get(o).is_none_or(|m| m.view.author != *author) {
+    pub fn replaceable(&self, tid: &Tid, ak: &Ak, o: &CommitId, author: &ActorId) -> Result<bool> {
+        if !durable_signal(ak) || self.header(o).is_none_or(|h| h.author() != *author) {
             return Ok(false);
         }
-        let (tid, ak, o) = (*tid, ak.clone(), *o);
-        self.read(|tx| original(tx, &o, &tid, &ak))
+        self.read(|j| original(j, o, tid, ak))
     }
+}
+
+impl State {
 
     /// The valid claims naming `o` on `(tid, ak)` by `o`'s author, honored or not: what a purge of
     /// `o` names besides it.
     pub fn claims_on(&self, tid: &Tid, ak: &Ak, o: &CommitId) -> Vec<CommitId> {
-        let Some(author) = self.core.ix.commits.get(o).map(|m| m.view.author) else { return Vec::new() };
-        self.core.ix.versions.get(&(*tid, ak.clone(), *o, author)).map(|s| s.iter().map(|x| x.1).collect()).unwrap_or_default()
+        let Some(author) = self.ix.commits.get(o).map(|m| m.view.author) else { return Vec::new() };
+        self.ix.versions.get(&(*tid, ak.clone(), *o, author)).map(|s| s.iter().map(|x| x.1).collect()).unwrap_or_default()
     }
 
     /// Up to `n` places past `from` in its direction among original `o` on `(tid, ak)` and its
     /// honored versions, in order; none when `o` is not an original listed by place (a version, or
     /// no durable signal's fire). O(log n + versions walked).
     pub fn version_places(&self, tid: &Tid, ak: &Ak, o: &CommitId, from: super::listing::CommitFrom, n: usize) -> Vec<CommitPos> {
-        let Some(m) = self.core.ix.commits.get(o) else { return Vec::new() };
+        let Some(m) = self.ix.commits.get(o) else { return Vec::new() };
         let place = (m.view.ts, *o);
-        if !durable_signal(ak) || !self.core.ix.originals.get(&(*tid, ak.clone())).is_some_and(|s| s.contains(&place)) {
+        if !durable_signal(ak) || !self.ix.originals.get(&(*tid, ak.clone())).is_some_and(|s| s.contains(&place)) {
             return Vec::new();
         }
         let author = m.view.author;
         let key = (*tid, ak.clone(), *o, author);
-        let set = self.core.ix.versions.of(&key);
-        let honored = |x: &&(Ts, CommitId)| folded(&self.core, &x.1, tid, ak);
+        let set = self.ix.versions.of(&key);
+        let honored = |x: &&(Ts, CommitId)| folded(self, &x.1, tid, ak);
         // every honored version sorts after its original
         use super::listing::CommitFrom as F;
         use std::ops::Bound::{Excluded, Unbounded};

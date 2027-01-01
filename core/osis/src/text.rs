@@ -334,7 +334,7 @@ impl<K: ValueKey> PathRef<'_, '_, K> {
                 }
             })
         });
-        Ok(TextSession { db: db.clone(), s, sub: Some(sub) })
+        Ok(TextSession { db: db.clone(), s, sub: Some(sub?) })
     }
 }
 

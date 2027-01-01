@@ -71,7 +71,7 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
     if inner.timers {
         return Err(crate::Error::Invalid("copy: a node with no runtime only".into()));
     }
-    let locked = {
+    let mut locked = {
         let l = crate::watch::lock(&inner.eng);
         if !l.port.unused() || !l.out.is_empty() {
             return Err(crate::Error::Invalid("copy: a node with no client port or output pending".into()));
@@ -82,6 +82,8 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
         Locked { node, events, seq: l.seq, out: Vec::new(), wake: l.wake, stepped: l.stepped, secret, port: Default::default(), remote: None, notify_at: l.notify_at }
     };
     let copy = Arc::new(Inner {
+        shown: Mutex::new(crate::handle::publish(&mut locked)),
+        found: Mutex::new(Vec::new()),
         eng: Mutex::new(locked),
         dispatch: inner.dispatch.fresh(),
         root: inner.root,

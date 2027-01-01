@@ -110,7 +110,7 @@ impl Osis {
         let ra = self.read_as();
         self.locked(|l| {
             let e = l.engine();
-            if e.core.created(&tid).is_none() || ra.acting.is_some() && ra.on(e).hidden(tid) {
+            if e.core.created(&tid).is_none() || ra.acting.is_some() && ra.on(&self.inner, e)?.hidden(tid) {
                 return Err(Error::UnknownThing { tid });
             }
             let mut m = Mutation::new();
@@ -350,14 +350,14 @@ impl<'d> Write<'d> {
         db.locked(|l| {
             let e = l.engine();
             if let Some(t) = self.alive
-                && !crate::read::ReadAs::NODE.on(e).knows(t)?
+                && !crate::read::ReadAs::NODE.on(&db.inner, e)?.knows(t)?
             {
                 return Err(Error::UnknownThing { tid: t });
             }
             // what the acting actor may not read is a thing this node does not know, writes
             // included (spec/wire.md §11.2): no Permission tells it apart
             if ra.acting.is_some() {
-                let r = ra.on(e);
+                let r = ra.on(&db.inner, e)?;
                 if let Some(t) = self.things().into_iter().find(|t| r.hidden(*t)) {
                     return Err(Error::UnknownThing { tid: t });
                 }
@@ -365,7 +365,7 @@ impl<'d> Write<'d> {
             let (named, things) = (self.acts_as, self.things());
             let created: Vec<(Tid, ActorId)> = self.ops.iter().filter_map(|o| if let WriteOp::Create(r) = o { Some((r.tid(), r.admin)) } else { None }).collect();
             let strongs = self.strongs_written();
-            let mut m = self.build(&mut ra.on(e))?;
+            let mut m = self.build(&ra.on(&db.inner, e)?)?;
             // whatever thing the write names, an acting handle's write is the acting actor's alone
             if let Some(a) = ra.acting {
                 m.confine(a);
@@ -374,7 +374,7 @@ impl<'d> Write<'d> {
             // a client hears nothing of whom the node writes as
             let written = e.write(m).map_err(|err| if ra.acting.is_some() { err.into() } else { told(e, err, named, &things, &created) })?;
             let r = match written {
-                Some(w) => Some(crate::commits::written_in(&mut ra.on(e), w, who)?.reporting(db)),
+                Some(w) => Some(crate::commits::written_in(ra.on(&db.inner, e), w, who)?.reporting(db)),
                 None => None,
             };
             // a strong it writes whose target is not held is no error: it is reported at once
@@ -390,14 +390,14 @@ impl<'d> Write<'d> {
     }
 
     /// The engine mutation of the recorded ops, against the state `r` holds.
-    fn build(self, r: &mut Reader<'_>) -> Result<Mutation> {
+    fn build(self, r: &Reader<'_>) -> Result<Mutation> {
         let acting = self.db.acting;
         let Write { ops, keys, acts_as, .. } = self;
         let mut m = Mutation::new();
         if let Some(a) = acts_as {
             m.author(a);
         }
-        let now = r.e.wall();
+        let now = r.v.time();
         let key = |i: u32| keys.get(i as usize).ok_or_else(|| Error::Invalid("op names no key of its write".into()));
         for op in ops {
             match op {
@@ -434,10 +434,10 @@ impl<'d> Write<'d> {
                             return Err(Error::Invalid(format!("{} is ephemeral: nobody holds its fires, so none is replaced", k.ak)));
                         }
                         // only its author replaces a fire, so the write is by that one; and a client only what it fired
-                        let by = r.e.header(&o).map(|h| h.author());
-                        let own = by.filter(|a| r.e.shows(a).is_some() && acts_as.is_none_or(|x| x == *a) && acting.is_none_or(|c| crate::read::made_by(r.e, &o, *a, c)));
+                        let by = r.v.header(&o).map(|h| h.author());
+                        let own = by.filter(|a| r.v.acts_as(a) && acts_as.is_none_or(|x| x == *a) && acting.is_none_or(|c| crate::read::made_by(&r.v, &o, *a, c)));
                         let own = match own {
-                            Some(a) if r.e.replaceable(&tid, &k.ak, &o, &a)? => a,
+                            Some(a) if r.v.replaceable(&tid, &k.ak, &o, &a)? => a,
                             _ => return Err(Error::Invalid(format!("{} on {tid} is not a fire of whoever this write is by listed here, valid, that replaces none itself", CommitId(o)))),
                         };
                         m.author(own);
@@ -467,7 +467,7 @@ impl<'d> Write<'d> {
                     let ak = key(k)?.ak.clone();
                     // a fire's replacements held here go with it: a purge of a message purges
                     // every version of it
-                    for v in r.e.claims_on(&tid, &ak, &commit) {
+                    for v in r.v.claims_on(&tid, &ak, &commit) {
                         m.purge_commit(v, tid, ak.clone());
                     }
                     m.purge_commit(commit, tid, ak);

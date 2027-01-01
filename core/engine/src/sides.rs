@@ -169,7 +169,7 @@ impl State {
     /// The forks held, those open and those its trust settled, each its parties; at most `max` parties, and how many are
     /// left out. `shown`: those on what this node shows alone. Whoever signs any number hides nobody else's: each author's
     /// first comes before anyone's second.
-    fn forks(&self, max: usize, shown: bool) -> (Vec<Vec<Taking>>, usize) {
+    pub(crate) fn forks(&self, max: usize, shown: bool) -> (Vec<Vec<Taking>>, usize) {
         let perm = self.perm();
         let forks = perm.forks();
         let of = |f: &BTreeSet<WriteId>| {

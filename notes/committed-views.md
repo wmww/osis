@@ -1,5 +1,5 @@
 # Committed views
-> Summary: How reads run beside the writer: a view is the engine's state as one transaction left it, a read is a view and a time, and derived values are shared between views and the writer under one rule. Rejected ways. osis and kit reading on views is not built: issues/ui-thread-waits-on-node.md.
+> Summary: How reads run beside the writer: a view is the engine's state as one transaction left it, a read is a view and a time, and derived values are shared between views and the writer under one rule. Rejected ways. Reads that listen are not on views yet: issues/ui-thread-waits-on-node.md.
 
 ## Principle
 A read is a function of one committed state and one time. The writer never changes a committed state: it builds the next one beside it. A reader never writes what the writer judges by. So a read cannot wait on a write.
@@ -14,8 +14,10 @@ Most reads are of memory, not the store: applying a commit makes about 320 index
 - copying `Core` per commit (cost in proportion to what is held), or a second `Core` following the writer;
 - reading the live maps with a journal of the running transaction: a read the writer overtakes must start again.
 
-## Time is an input
-A read judges at a time of its own (`Clock::judging`), the later of the wall clock and its view's. A derived value keeps the interval of times it holds for, so an answer judged before an expiry never serves one after it. Only the writer wakes on time (notes/engine.md, The time inside a judgement).
+## Time
+A view is read at one time, so all its answers are of one moment: the later of the wall clock and its publish (`View::now`). A derived value keeps the interval of times it holds for, so an answer judged before an expiry never serves one after it.
+
+**What the writer does on time, it alone does.** An expired body leaves the state by a writer step, never by a rebuild at the reader: two implementations of expiry would have to agree for ever. So a view carries when its writer next acts on the clock. A read past that lets the writer act first where no step runs; where one does, the read shows the state before it, as of any other change.
 
 ## Derived values at a view
 Stamps come from one sequence, so a view records the point it was published at, its **horizon**. The memos, cutoff rows and decode caches are shared by the writer and every view.
@@ -25,6 +27,7 @@ Stamps come from one sequence, so a view records the point it was published at, 
 ### Who may keep what
 - What a reader computes from stamps at most its horizon goes into the shared table, where the writer may use it. Otherwise it is kept for that view only.
 - A reader never refreshes a cutoff row or settles an effect. Where a row is due it derives the key itself and asks the writer to follow it.
+- What a read finds for the writer (a problem to report, a blob that is missing) is queued, and acted on where no step runs, else at the next.
 - Caches kept by hand are not views' to read (issues/derived-state-recomputed.md).
 
 ### Concurrency
@@ -34,4 +37,7 @@ Tables lock per access, never across a computation. Two threads may compute one 
 `StoreView` reads at the last commit (a read transaction in redb), through the same code as the writer. Blob reads take no lock the writer holds. Views share a cache of decrypted pages that the writer never touches. After a shredding commit, erased bytes stay readable in memory until the reads open at the older commit end.
 
 ## Engine views
-`Engine::view` gives a `View`. Its reads are `Judge` over a view's parts, so there is one implementation: `Engine`'s methods of the same names read a fresh view. Code that steps the node (sync) reads the live state.
+`Engine::view` gives a `View`: every read the API makes of the engine, commit listings and roles among them. They are `Judge` over a view's parts, so there is one implementation: `Engine`'s methods of the same names read a fresh view. Code that steps the node (sync) reads the live state.
+
+## In osis
+Each hold of the node's lock ends by publishing a view (`handle::Shown`), before it tells anybody what it did, so a callback reads what it is called for. A read copies the pointer under a lock of its own. How sync stands is no fact of the engine: `status` still takes the node's lock.

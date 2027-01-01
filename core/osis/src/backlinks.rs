@@ -57,7 +57,7 @@ impl Reader<'_> {
         loop {
             // one past the page: whether there are more
             let want = limit + 1 - page.backlinks.len();
-            let rows = self.e.references_page(&target, q.aspect.as_ref(), after.as_ref().map(|(t, a, k)| (t, a, *k)), want)?;
+            let rows = self.v.references_page(&target, q.aspect.as_ref(), after.as_ref().map(|(t, a, k)| (t, a, *k)), want)?;
             let n = rows.len();
             for (tid, ak, kind) in rows {
                 after = Some((tid, ak.clone(), kind));

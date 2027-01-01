@@ -1,6 +1,7 @@
 # Rust API: implementation
 > Summary: How the `osis` crate is built over the engine and sync: the one lock, how outputs leave it, closing, writes, the costs of commit listings, text sessions. Files: the module docs of `core/osis/src`.
 
+- **Reads** read the view the last hold of the lock published (notes/committed-views.md), and wait for no writer.
 - **The handle** is one mutex over the `osis_sync::Node`, which owns the engine. After a call that committed, `locked` steps sync and queues events; callbacks and waiting futures run off the lock.
 - **A client's requests** are served only by the loop that feeds the node its inputs, after its step and off the lock. So no API call runs one, and a caller holding a lock of its own never waits on one.
 - **Outputs of sync**: none without a runtime; a tokio task owning the connections; or `internals::ManualNet`, the tests' network.

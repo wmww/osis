@@ -15,7 +15,7 @@ use super::codec::{self, Form, bad, fixed, list, outcome, outcome_of};
 use crate::commits::Address;
 use super::{MAX_CLIENTS, WRITE_NONCES, filter, method};
 use crate::error::{Error, Result};
-use crate::handle::{Locked, ReadOnly};
+use crate::handle::{Inner, Locked, ReadOnly};
 use crate::read::ReadAs;
 use crate::watch::{Delivery, Digest, Filter, ReadAt, Subscription, digest};
 use osis_base::{ActorId, Ak, Tid, Value};
@@ -589,8 +589,8 @@ fn aspect_told(db: &ReadOnly, last: &mut BTreeMap<Ak, Option<Digest>>, t: Tid, a
 /// The value a Sub's Reply carries and how it goes on: each kind read as `ra`, the session's
 /// handle, which its Tell's deliveries read as too (a callback reads as its subscriber), so a
 /// thing it may not read answers and tells exactly what a never known one does.
-fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value, Filter, Tell)> {
-    let mut r = ra.on(l.engine());
+fn watch(inner: &Inner, l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value, Filter, Tell)> {
+    let mut r = ra.on(inner, l.engine())?;
     let source = Value::uint(limit as u64);
     Ok(match w {
         Watched::Value(t, k, p) => {
@@ -712,7 +712,7 @@ fn sub(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, max_reply
         if let Err(code) = room(l, conn, id) {
             return answer(l, error(code));
         }
-        let (first, filter, mut tell) = match watch(l, ra, w, limit) {
+        let (first, filter, mut tell) = match watch(&db.inner, l, ra, w, limit) {
             Ok(x) => x,
             Err(e) => return answer(l, reply(outcome_of(&e))),
         };

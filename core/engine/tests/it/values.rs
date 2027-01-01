@@ -365,7 +365,7 @@ fn commits_are_read_a_page_at_a_time() {
     let page = |p: &mut Peer, from: CommitFrom, n: usize, bytes: usize| -> (Vec<String>, Vec<CommitPos>) {
         let at = p.engine.places(&on, from, n);
         let text = |b: &PartBody| if let PartBody::Held(Some(Value::Str(v))) = b { v.to_string() } else { format!("{b:?}") };
-        (at.iter().map(|x| text(&p.engine.commit_row(&x.id, &|_, _| true, bytes).unwrap().unwrap().parts[0].body)).collect(), at)
+        (at.iter().map(|x| text(&p.engine.commit_row(&x.id, &|_| true, bytes).unwrap().unwrap().parts[0].body)).collect(), at)
     };
     let (new, at) = page(&mut p, CommitFrom::Newest, 2, usize::MAX);
     assert_eq!(new, ["e", "d"]);

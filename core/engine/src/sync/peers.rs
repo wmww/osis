@@ -175,7 +175,7 @@ impl State {
     }
 
     /// What signs as `own` for another node to serve it: its read keys, every current set held.
-    fn shows_now(&self, own: &ActorId) -> Option<ActingSecrets> {
+    pub(crate) fn shows_now(&self, own: &ActorId) -> Option<ActingSecrets> {
         self.node_actors().contains_key(own).then(|| self.acting_keys(own, Role::Read)).flatten()
     }
 

@@ -138,7 +138,7 @@ impl ReadOnly {
         let (ak, ra) = (ak.clone(), self.read_as());
         self.locked(|l| {
             drop(osis_base::costs::span("read: engine"));
-            let v = read.0(&mut ra.on(l.engine()));
+            let v = ra.on(&self.inner, l.engine()).and_then(|mut r| read.0(&mut r));
             self.track_in(l, &set, key, digest(&v), |gate| {
                 let w = Arc::downgrade(&set);
                 (Filter::Aspect(tid, ak, read), value_callback(gate, w))
@@ -150,22 +150,22 @@ impl ReadOnly {
     /// The answer of `read`, listened to at `at` on a tracking handle: an event there reads it
     /// again and compares with the last read. One the role graph decides is followed too
     /// (`Filter::follows`), so a change no event tells (an actor expiring) reaches it.
-    pub(crate) fn read_answer<A: std::fmt::Debug>(&self, key: impl FnOnce() -> String, at: Filter, read: impl Fn(&mut Reader<'_>) -> A + Send + Sync + 'static) -> A {
+    pub(crate) fn read_answer<A: std::fmt::Debug>(&self, key: impl FnOnce() -> String, at: Filter, read: impl Fn(&mut Reader<'_>) -> Result<A> + Send + Sync + 'static) -> Result<A> {
         let Some(set) = self.tracking.clone() else { return self.read_local(|r| read(r)) };
         let ra = self.read_as();
         let read = Arc::new(read);
         self.locked(|l| {
             drop(osis_base::costs::span("read: engine"));
-            let a = read(&mut ra.on(l.engine()));
+            let a = ra.on(&self.inner, l.engine()).and_then(|mut r| read(&mut r));
             let last = Some(answer_digest(&a));
             let w = Arc::downgrade(&set);
             let follows = at.follows();
             let again = read.clone();
             let id = self.track_in(l, &set, key(), last, move |gate| {
-                (at, answer_callback(gate, w, move |r| answer_digest(&again(r))))
+                (at, answer_callback(gate, w, move |r| Ok(answer_digest(&again(r)))))
             });
             if let Some(id) = id.filter(|_| follows) {
-                self.inner.dispatch.follow(id, Box::new(move |e| answer_digest(&read(&mut ra.on(e)))));
+                self.inner.dispatch.follow(id, Box::new(move |i, e| answer_digest(&ra.on(i, e).and_then(|mut r| read(&mut r)))));
             }
             a
         })
@@ -211,11 +211,11 @@ fn value_callback(gate: Arc<Gate>, set: Weak<SetInner>) -> Callback {
 
 /// A listener on any other read: an event there reads it again, and it is told when the answer
 /// differs from the last read.
-fn answer_callback(gate: Arc<Gate>, set: Weak<SetInner>, read: impl Fn(&mut Reader<'_>) -> Digest + Send + Sync + 'static) -> Callback {
+fn answer_callback(gate: Arc<Gate>, set: Weak<SetInner>, read: impl Fn(&mut Reader<'_>) -> Result<Digest> + Send + Sync + 'static) -> Callback {
     Box::new(move |db, d| {
         if let Delivery::Due = d {
-            let now = db.read_as().read(db, |r| read(r));
-            if *lock(&gate.last) != Some(now) {
+            let now = db.read_with(|r| read(r), || ()).ok();
+            if now.is_none() || *lock(&gate.last) != now {
                 gate.fire(&set, db);
             }
         }

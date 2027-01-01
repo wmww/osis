@@ -221,7 +221,7 @@ fn a_setting_is_kept_while_something_may_be_in_history_by_it() {
     };
     let lists = |p: &mut Peer| -> Vec<osis_base::CommitId> {
         let on = p.engine.places(&[(t, REG.name())], CommitFrom::Oldest, 9);
-        on.iter().filter(|x| p.engine.commit_row(&x.id, &|_, _| true, usize::MAX).unwrap().is_some_and(|r| !r.parts.is_empty())).map(|x| x.id).collect()
+        on.iter().filter(|x| p.engine.commit_row(&x.id, &|_| true, usize::MAX).unwrap().is_some_and(|r| !r.parts.is_empty())).map(|x| x.id).collect()
     };
     let p = &mut nodes[0];
     keeps(p, Some(2));

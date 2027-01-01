@@ -128,7 +128,7 @@ impl Osis {
             return self.remote_status_watch(f);
         }
         let mut last = None;
-        Ok(self.subscribe(Filter::Status, true, move |_| {
+        self.subscribe(Filter::Status, true, move |_| {
             Box::new(move |db, d| {
                 if let Delivery::Initial | Delivery::Due = d
                     && let Ok(s) = db.status()
@@ -138,7 +138,7 @@ impl Osis {
                     f(db, s);
                 }
             })
-        }))
+        })
     }
 
     /// Resolves once everything in `scope` is synced: every connected node with it open caught

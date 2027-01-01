@@ -448,7 +448,7 @@ impl<'a> Node<'a> {
         for (t, a) in on {
             out.values.extend(e.get(&t, &a).unwrap().map(|v| ((t, a.clone()), format!("{v:?}"))));
             for p in e.places(&[(t, a.clone())], CommitFrom::Oldest, usize::MAX) {
-                let row = e.commit_row(&p.id, &|_, _| true, usize::MAX).unwrap();
+                let row = e.commit_row(&p.id, &|_| true, usize::MAX).unwrap();
                 for r in row.iter().flat_map(|r| &r.parts).filter(|r| r.tid == t && r.ak == a) {
                     out.parts.insert((t, a.clone(), p.id), format!("{:?} {}", r.body, r.valid));
                 }
@@ -639,7 +639,7 @@ impl<'a> Node<'a> {
             }
             let mut listed = Vec::new();
             for p in e.places(&[(t, a.clone())], CommitFrom::Oldest, usize::MAX) {
-                let Some(row) = e.commit_row(&p.id, &|_, _| true, usize::MAX).unwrap() else { continue };
+                let Some(row) = e.commit_row(&p.id, &|_| true, usize::MAX).unwrap() else { continue };
                 for r in row.parts.iter().filter(|r| r.tid == t && r.ak == a) {
                     let body = match &r.body {
                         PartBody::Held(v) => format!("{v:?}"),
@@ -794,7 +794,7 @@ impl<'a> Node<'a> {
     pub fn signals(&mut self) -> Vec<String> {
         let on = [(self.thing(THING), ak(SIGNAL))];
         let e = &mut self.peer.engine;
-        let rows = e.places(&on, CommitFrom::Oldest, usize::MAX).into_iter().filter_map(|p| e.commit_row(&p.id, &|_, _| true, usize::MAX).unwrap()).collect::<Vec<_>>();
+        let rows = e.places(&on, CommitFrom::Oldest, usize::MAX).into_iter().filter_map(|p| e.commit_row(&p.id, &|_| true, usize::MAX).unwrap()).collect::<Vec<_>>();
         rows.iter().flat_map(|r| &r.parts).filter_map(|p| if let PartBody::Held(Some(Value::Str(v))) = &p.body { Some(v.to_string()) } else { None }).collect()
     }
 
