@@ -198,7 +198,7 @@ fn a_commit_lists_with_its_parts_in_the_scope() {
     assert_eq!(got[0].id, odd);
     assert_eq!(got[0].at(b, n.clone()).unwrap().body, Body::Value(None));
     assert_eq!(part(&got[0], b, &ak("t:n.0")).body, Body::Value(Some(s("not an int"))), "the untyped key shows it");
-    assert!(crate::common::notified(&db).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Mismatch(_))), "a mismatch told");
+    assert!(crate::common::notified(&db).iter().any(|(k, _)| k.kind == osis::core::NotificationKind::Mismatch), "a mismatch told");
 }
 
 // spec/history.md §3, spec/history.md §13 Listed parts, notes/api.md Commits: delete for everyone: one commit's body

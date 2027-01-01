@@ -7,7 +7,7 @@ use osis_account::{Account, AccountNode, Realm};
 
 /// The keys of the nodes with a dial entry on `t` at `db` (spec/sync-set.md §1).
 fn dials(db: &Osis, t: Tid) -> Vec<Vec<u8>> {
-    db.at(t, osis::core::DIAL).get().unwrap().unwrap_or_default().into_values().map(|d| d.key).collect()
+    db.at(t, osis::internals::core_types::DIAL).get().unwrap().unwrap_or_default().into_values().map(|d| d.key).collect()
 }
 
 /// A thing the person makes, named `name`: minted with the account's actor, held from its home.
@@ -30,7 +30,7 @@ fn minting_an_account() {
     let (db, a, _) = person(&net, 1, &c);
     assert_eq!(Account::of(&db).unwrap(), Some(a));
     assert_ne!(a.thing(), db.node_root(), "the account is not the node");
-    assert_eq!(db.settings_thing().unwrap(), Some(a.thing()));
+    assert_eq!(db.at(db.node_root(), osis::core::SETTINGS).get().unwrap(), Some(osis::Weak(a.thing())));
     assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node_actor(), role: Role::Admin }]);
     let p = a.realm().profile(&db).unwrap().expect("a profile");
     let of = osis::internals::untyped("realm:of.0");
@@ -251,7 +251,7 @@ fn a_revoked_node_no_longer_acts_through_its_client() {
     let (net, _, first, b) = paired();
     let (db, a, _) = &first;
     let t = make(&b, a, "before");
-    let (client, _) = b.add_client(a.home(), None).unwrap();
+    let (client, _) = osis::internals::client(&b, a.home(), None).unwrap();
     b.set_role(t, client, crate::full(Role::Write), Default::default()).unwrap();
     let mut w = b.write();
     w.act_as(client).at(t, osis::core::NAME).set(&"by the client".to_string()).unwrap();
@@ -260,7 +260,7 @@ fn a_revoked_node_no_longer_acts_through_its_client() {
     drive(&net, synced(db, db.node_root()));
     assert_eq!(db.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("by the client"));
     let bn = b.node_root();
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
+    net.expect(move |n, k| n == bn && k.kind == N::LostAccess);
     a.revoke_node(db, b.author(), RoleOpts { keep_copy: Some(true), ..RoleOpts::default() }).unwrap();
     let mut w = b.write();
     w.act_as(client).at(t, osis::core::NAME).set(&"after revoke".to_string()).unwrap();
@@ -286,7 +286,7 @@ fn a_revoked_node_acts_for_no_account() {
     let b = crate::join(&net, db, a, o);
     drive(&net, synced(&b, b.node_root()));
     // a client of b's, kept on its node root, so it outlives the revoke
-    let (_, secret) = b.add_client(b.node_root(), None).unwrap();
+    let (_, secret) = osis::internals::client(&b, b.node_root(), None).unwrap();
     let client = |net: &ManualNet, b: &Osis| {
         let addr = b.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
         let mut app = osis::AppConfig::default();
@@ -296,15 +296,14 @@ fn a_revoked_node_acts_for_no_account() {
     };
     let cl = client(&net, &b);
     assert_eq!(Account::of(&b).unwrap(), Some(*a));
-    assert_eq!(cl.settings_thing().unwrap(), Some(a.thing()), "at its client");
     assert_eq!(Account::of(&cl).unwrap(), None, "of which it reads nothing");
     let bn = b.node_root();
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
+    net.expect(move |n, k| n == bn && k.kind == N::LostAccess);
     a.revoke_node(db, b.author(), RoleOpts::default()).unwrap();
     // b learns its revoke from db (neither waits on A synced: it is b's no more)
     net.run();
     assert_eq!(Account::of(&b).unwrap(), None, "revoked");
-    assert_eq!(cl.settings_thing().unwrap(), None, "at its client");
+    assert_eq!(Account::of(&cl).unwrap(), None, "at its client");
     assert!(matches!(cl.close().unwrap(), osis::Close::Closed));
     assert!(matches!(b.close().unwrap(), osis::Close::Closed), "closed for the restart");
     // reopened on a net of its own: the closed node's place on `net` keeps its key
@@ -313,7 +312,7 @@ fn a_revoked_node_acts_for_no_account() {
     o.store = store;
     let b = osis::internals::open(o).unwrap();
     assert_eq!(Account::of(&b).unwrap(), None, "after a restart");
-    assert_eq!(client(&net, &b).settings_thing().unwrap(), None, "at its client after a restart");
+    assert_eq!(Account::of(&client(&net, &b)).unwrap(), None, "at its client after a restart");
     let mine = Account::make(&b).unwrap();
     assert_ne!(mine, *a);
     assert_eq!(Account::of(&b).unwrap(), Some(mine));

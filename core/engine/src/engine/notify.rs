@@ -32,7 +32,7 @@ impl Engine {
                 true => format!("{} (and more like it, from other sources)", r.note.message),
                 false => r.note.message.clone(),
             };
-            let n = Notification { kind: Some(r.note.kind.clone()), message, details: r.note.details.clone(), count: r.count, first: at(r.first), last: at(r.last) };
+            let n = Notification { kind: Some(r.note.kind), message, details: r.note.details.clone(), count: r.count, first: at(r.first), last: at(r.last), things: r.note.things.clone(), actors: r.note.actors.clone(), commit: r.note.commit };
             let mut m = Mutation::new();
             let mut edits = None;
             let written = (|| {

@@ -347,95 +347,40 @@ pub const HOLDS: Aspect<BTreeSet<Ref>> = Aspect::new("holds.0", &CORE);
 // ---- Notifications (`notification~0` on a node root, spec/sync-set.md §1) ----
 
 codec_enum! {
-    /// Why data from another node was refused.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Refusal { 0 Malformed, 1 DoubleSigned, 2 CollidingRecord }
-}
-codec_enum! {
-    /// What about the local store: a file others can read, a commit set aside for a fault (tried
-    /// again at the next open), the last session ended without closing.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum StoreReport { 0 Readable, 1 Fault, 2 Unclosed }
-}
-codec_struct! {
-    /// A fork open here (spec/validity.md §5.2), one per taking in it: `author` took from `actor` on `thing` in
-    /// `commit`; no `actor`: a succession of `author`'s, `commit`, by its date.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ForkFound { 0 thing: Weak, 1 author: ActorId, 2 actor: Option<ActorId>, 3 commit: CommitId }
-}
-codec_struct! {
-    /// A fork of the keys of `actor` open here (spec/actors.md §3.3), one per succession in it.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct KeyFork { 0 actor: ActorId, 1 succession: CommitId }
-}
-codec_struct! {
-    /// Stranded on `thing`; `by`: whose writes stranded it.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Stranded { 0 thing: Weak, 1 by: BTreeSet<ActorId> }
-}
-codec_struct! {
-    /// A thing (`lost_access`, `mismatch`, `unreadable`).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct About { 0 thing: Weak }
-}
-codec_struct! {
-    /// Data from another node refused; `author` where the commit names one.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Refused { 0 reason: Refusal, 1 author: Option<ActorId>, 2 things: BTreeSet<Weak>, 3 commit: Option<CommitId> }
-}
-codec_struct! {
-    /// About the local store.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct StoreNote { 0 reason: StoreReport, 1 things: BTreeSet<Weak>, 2 commit: Option<CommitId> }
-}
-codec_struct! {
-    /// A commit of this node turned invalid after it was written.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct OwnWriteInvalid { 0 commit: CommitId, 1 things: BTreeSet<Weak> }
-}
-codec_struct! {
-    /// Things a note names.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Things { 0 things: BTreeSet<Weak> }
-}
-codec_struct! {
-    /// `thing` holds a strong to `target`, which this node does not hold.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct NotHeld { 0 thing: Weak, 1 target: Weak }
-}
-codec_struct! {
-    /// A commit of a newer format, waiting.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Parked { 0 things: BTreeSet<Weak>, 1 commit: Option<CommitId>, 2 author: Option<ActorId> }
-}
-codec_enum! {
-    /// What a notification reports, with what it names (schema/core.osis `notification_kind`).
-    #[derive(Clone, Debug, PartialEq, Eq)]
+    /// What a notification reports.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum NotificationKind {
-        0 Fork(x: ForkFound),
-        1 Stranded(x: Stranded),
-        2 Refused(x: Refused),
-        3 Store(x: StoreNote),
-        4 LostAccess(x: About),
-        5 OwnWriteInvalid(x: OwnWriteInvalid),
-        6 Uncommitted(x: Things),
-        7 NotHeld(x: NotHeld),
-        8 Mismatch(x: About),
-        9 Unreadable(x: About),
-        10 Parked(x: Parked),
+        /// People took roles or keys from each other on a thing, none having seen the other do so: the user has to choose a
+        /// side. It names the thing, who took and then from whom, and the commit it was done in.
+        0 Fork,
+        /// This node can read nothing new of a thing until somebody who writes it is online. It names the thing, and whose writes left it so.
+        1 Stranded,
+        /// Data from another node was refused. It names the author, the things and the commit, as far as they are known.
+        2 Refused,
+        /// Other users of this computer can read the store.
+        3 StoreReadable,
+        /// This node may no longer read a thing.
+        4 LostAccess,
+        /// What this node wrote counts no more, as its writer had lost the role for it. It names the commit and the things.
+        5 OwnWriteInvalid,
+        /// A change of osis's own on the things could not be written yet, and is tried again.
+        6 Uncommitted,
+        /// The first thing named holds the second, which is not here.
+        7 NotHeld,
+        /// A value of a thing was not of the type it was read as, and was left out.
+        8 Mismatch,
+        /// A large value of a thing is not all here, and was left out.
+        9 Unreadable,
+        /// Data of a newer version of osis waits for an update.
+        10 Parked,
+        /// This computer's clock or another's is off by seconds.
         11 ClockSkew,
+        /// A function the app gave osis panicked.
         12 Callback,
-        13 KeyFork(x: KeyFork),
-    }
-}
-
-impl NotificationKind {
-    /// Its case ID.
-    pub fn case(&self) -> u64 {
-        match self.to_value() {
-            Value::Enum(c, _) => c,
-            _ => 0,
-        }
+        /// osis failed to take in data, for a fault of its own or of the storage. It tries again when opened.
+        13 Fault,
+        /// The last session did not close: a crash, or a power cut.
+        14 Unclosed,
     }
 }
 
@@ -450,6 +395,10 @@ pub struct Notification {
     pub count: u64,
     pub first: Time,
     pub last: Time,
+    /// What it names, as its kind says.
+    pub things: Vec<Weak>,
+    pub actors: Vec<ActorId>,
+    pub commit: Option<CommitId>,
 }
 
 #[doc(hidden)]
@@ -459,7 +408,7 @@ impl Codec for Notification {
     fn to_value(&self) -> Value {
         // a kind this build does not know is never written: written, it would be a fire of none
         let kind = self.kind.as_ref().map_or(Value::Enum(u64::MAX, None), Codec::to_value);
-        rt::struct_value(vec![(0, kind), (1, self.message.to_value()), (2, self.details.to_value()), (3, self.count.to_value()), (4, self.first.to_value()), (5, self.last.to_value())])
+        rt::struct_value(vec![(0, kind), (1, self.message.to_value()), (2, self.details.to_value()), (3, self.count.to_value()), (4, self.first.to_value()), (5, self.last.to_value()), (6, self.things.to_value()), (7, self.actors.to_value()), (8, self.commit.to_value())])
     }
     fn from_value(v: &Value) -> Result<Notification, PathError> {
         let m = rt::struct_map(v)?;
@@ -472,7 +421,7 @@ impl Codec for Notification {
             Some(_) => return Err(mismatch("enum").within(crate::Step::Field(0))),
             None => return Err(PathError::new(Path::root(), PathErrorKind::MissingField(0))),
         };
-        Ok(Notification { kind, message: rt::field(m, 1)?, details: rt::field(m, 2)?, count: rt::field(m, 3)?, first: rt::field(m, 4)?, last: rt::field(m, 5)? })
+        Ok(Notification { kind, message: rt::field(m, 1)?, details: rt::field(m, 2)?, count: rt::field(m, 3)?, first: rt::field(m, 4)?, last: rt::field(m, 5)?, things: rt::field(m, 6)?, actors: rt::field(m, 7)?, commit: rt::field(m, 8)? })
     }
 }
 

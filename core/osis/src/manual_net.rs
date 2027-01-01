@@ -55,7 +55,7 @@ struct Fabric {
 }
 
 /// A notification a test expects: of the node (its node root) and the kind given.
-type Expected = Arc<dyn Fn(Tid, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync>;
+type Expected = Arc<dyn Fn(Tid, &osis_engine::Note) -> bool + Send + Sync>;
 
 /// A message on its way, as a hold judges it (`ManualNet::hold`): sent by node `from` to node `to`.
 pub struct Sent<'a> {
@@ -267,7 +267,7 @@ impl ManualNet {
     /// other one a node on this network fires fails the next `run` or `advance`. A notification
     /// reports a problem (notes/notifications.md), so an honest run fires none but those
     /// its test provokes.
-    pub fn expect(&self, f: impl Fn(Tid, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync + 'static) {
+    pub fn expect(&self, f: impl Fn(Tid, &osis_engine::Note) -> bool + Send + Sync + 'static) {
         lock(&self.0).expected.push(Arc::new(f));
     }
 
@@ -289,7 +289,8 @@ impl ManualNet {
                     let Some(crate::Body::Value(Some(x))) = c.at(node, osis_schema::core_types::NOTIFICATION).map(|p| p.body) else { continue };
                     assert!(x.kind.is_some(), "manual net: node {node} notified a kind this build does not know: {}", x.message);
                     let Some(kind) = x.kind else { continue };
-                    assert!(expected.iter().any(|e| e(node, &kind)), "manual net: node {node} notified {kind:?} unexpected ({}; {}): an honest run notifies nothing (`ManualNet::expect`)", x.message, x.details);
+                    let n = osis_engine::Note { kind, message: x.message, details: x.details, things: x.things, actors: x.actors, commit: x.commit };
+                    assert!(expected.iter().any(|e| e(node, &n)), "manual net: node {node} notified unexpected {n:?}: an honest run notifies nothing (`ManualNet::expect`)");
                 }
                 if !page.more {
                     break;

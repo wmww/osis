@@ -562,7 +562,8 @@ impl crate::Engine {
     /// (spec/sync-status.md §4 Who stranded, §4): none where it opens one.
     pub fn stranded(&self, t: &Tid) -> Option<BTreeSet<ActorId>> {
         self.judged(|st| {
-            if st.role_here(t) < Some(Role::Read) || !st.ix.closure.reads_now(t) {
+            // (nothing new comes of a destroyed one)
+            if st.role_here(t) < Some(Role::Read) || !st.ix.closure.reads_now(t) || st.destroyed(t) {
                 return None;
             }
             // its own keys where it has any, else those of the mint admin its key derives from

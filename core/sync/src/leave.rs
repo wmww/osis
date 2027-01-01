@@ -67,8 +67,8 @@ pub trait Ground {
     fn lost(&mut self, t: &Tid) -> Option<Lost>;
     /// Acts on the losses of `ts`, and on what copies their ways keep no more (`Engine::lose`).
     fn lose(&mut self, ts: &[Tid]) -> Result<()>;
-    /// Whether a kept copy hangs on nothing any more (`Engine::copies_due`).
-    fn copies_due(&mut self) -> bool;
+    /// Whether a kept copy hangs on nothing any more, or nothing holds it (`Engine::copies_due`).
+    fn copies_due(&mut self) -> Result<bool>;
     /// The things that left the node closure since the last call (the first: every one not released yet).
     fn left_added(&mut self) -> Vec<Tid>;
     /// Whether T left the node closure and is not released yet.
@@ -227,7 +227,14 @@ impl Leave {
                 _ => {}
             }
         }
-        let copies = !self.copies.due().is_empty() && self.copies.settle(&(), || g.copies_due()).is_some_and(|x| x.1);
+        let mut failed = None;
+        let copies = !self.copies.due().is_empty() && self.copies.settle(&(), || g.copies_due().unwrap_or_else(|e| {
+            failed = Some(e);
+            false
+        })).is_some_and(|x| x.1);
+        if let Some(e) = failed {
+            return Err(e);
+        }
         if due.is_empty() && !copies {
             return Ok(false);
         }
@@ -465,8 +472,8 @@ impl Ground for Live<'_, '_> {
     fn lose(&mut self, ts: &[Tid]) -> Result<()> {
         self.cx.engine.lose(ts).local().map(drop)
     }
-    fn copies_due(&mut self) -> bool {
-        self.cx.engine.copies_due()
+    fn copies_due(&mut self) -> Result<bool> {
+        self.cx.engine.copies_due().local()
     }
     fn left_added(&mut self) -> Vec<Tid> {
         self.cx.engine.left_added(&mut self.feeds.left)

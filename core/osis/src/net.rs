@@ -226,7 +226,7 @@ impl crate::Osis {
 
     /// Listens at `urls` under this node's one key. At a `quic://example.org:4040` (or other
     /// network) URL other nodes sync with it, and clients use it as the things they authenticate
-    /// for (`add_client`). At a `unix://` path (`socket_url` names a store's) only processes of
+    /// for (`core::CLIENTS`). At a `unix://` path (`socket_url` names a store's) only processes of
     /// this user connect, each acting as this node itself (`NodeLogin::Socket`): there is no
     /// security boundary within a user. Returns each address (with its real port) to hand out.
     /// Replaces the listeners of an earlier call; no URL stops them. Direct sync's own listener
@@ -253,7 +253,7 @@ impl crate::Osis {
 
     /// Gives this node a new key, so a new address for direct sync and for `listen`: every
     /// listener moves to it, and nodes that knew the old one reach this node again through
-    /// its entries in the dial lists (`dial.0`) of the things `publish_dial_on` named. Links made before stop reaching it directly. Never
+    /// its entries in the dial lists (`dial.0`) of the things `core::DIAL_ON` names. Links made before stop reaching it directly. Never
     /// done by itself. `Network` where a listener could not move: the new key is kept (the
     /// node's from then on), and calling this again moves every listener to a newer one.
     pub fn rotate_peer_address(&self) -> Result<()> {
@@ -280,17 +280,6 @@ impl crate::Osis {
             }
             net => net.listen(Listening::Dialable, None, secret).map(drop),
         }
-    }
-
-    /// Keeps this node's dial entry (its dialable key and where it listens) on `things`, in place
-    /// of the things named before, so their readers can dial it: written now on each this node may
-    /// write, and again wherever it listens anew. An entry already on a thing no longer named
-    /// stays. `Unsupported` on a client with an actor of its own.
-    pub fn publish_dial_on(&self, things: &[Tid]) -> Result<()> {
-        if !self.has_store() {
-            return self.forward(crate::port::method::PUBLISH_DIAL_ON, (things.to_vec(),));
-        }
-        Ok(self.engine(|e| e.publish_dial_on(things))?)
     }
 
     /// Publishes where this node is dialed after it listened under `key` at `addrs` (spec/sync-transport.md

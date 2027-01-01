@@ -1,7 +1,7 @@
 # Rust API
 > Summary: The public surface of the `osis` crate that is being built, derived from notes/api-design.md: the whole listing, three programs against it, what goes and what apps lose, the build stages. Then the API as it stands until each stage lands.
 
-The listing is the target. Built so far: writes (`Write`, `WriteAt`), roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`), watching (`watch`, `on_fire`, `settle`, `status`, `knows`) and every read of it on `Reads`, commits (`history`, `revert` in a `Write`, `Commit`), `backlinks` and keys (`Schema`, `AnyKey`, `At`). An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
+The listing is the target. Built so far: writes (`Write`, `WriteAt`), roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`), watching (`watch`, `on_fire`, `settle`, `status`, `knows`) and every read of it on `Reads`, commits (`history`, `revert` in a `Write`, `Commit`), `backlinks`, keys (`Schema`, `AnyKey`, `At`) and the node root's data (`CLIENTS`, `SETTINGS`, `DIAL_ON`, `NOTIFICATION`). An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
 
 # Target
 What it asks of the model is in issues/api-and-the-model.md. Each item names the statement of notes/api-design.md it follows from (**S1** to **S9**), or **F** and the footgun it closes.
@@ -202,11 +202,7 @@ let w = db.watch(move |w| {
 ```
 
 ## What goes, and into what
-- **Reads** `settings_thing`, `publish_dial_on`: aspects of the node root. `created`: the oldest of `history`.
-- **Clients** (`add_client`, `clients`, `remove_client`, `rotate_client_secret`): the aspect `CLIENTS`. Removing one is **open**: it has to shut the client out at once by one act that cannot be half done. Taking the entry out leaves the actor its roles, and destroying the thing behind it leaves the entry, so neither is that act yet: either the entry has to mean nothing without the thing, or the thing has to go with the entry.
-- **Retained copies** (both calls): a thing readable with no role is one; unhold it and it goes.
 - **Configuration**: `Config`, `AppConfig`, `Runtime`, `Lan`, `NodeLogin`, `Url`, `listen`, `socket_url`, `has_store`, `WeakOsis`, `Close`, `MemStore`: `Net`, `Login`, or gone. osis runs on threads of its own.
-- **Notifications** stay data, and are one record (kind, message, details, count, times, the things, actor and commit named) in place of a struct per kind.
 
 ## What can no longer be done
 1. See when a thing was made or last changed, unless the thing keeps history or the app wrote the time.
@@ -222,19 +218,31 @@ let w = db.watch(move |w| {
 11. Read again what this node wrote and nobody takes, as a message sent after its author was put out. A notification names the commit, and the text is gone for its writer (`osis-chat resend` went).
 12. Go by when something reached this node. `osis-chat read --new` remembers what it has shown instead, one memory per store: two readers of one store share it, and a message behind the newest 512 shown is not told as new.
 13. Undo from history, after a restart or in the CLI, where it cannot be told that the act found was the last: on a thing that does not keep every aspect, further back than it keeps, or where somebody else wrote twice at one place since (notes/undo.md). One aspect that is kept and that nobody else wrote still goes.
+14. Make a client by one call: an app writes its thing, its actor and its entry.
+
+## A node root's data
+Whoever has admin on a node root has the node: an entry of `CLIENTS` makes it act as an actor, and `DIAL_ON` tells the readers of a thing where it is. So nobody is given that, and nothing there is steered by another node.
+- **What another may steer** is on the thing `SETTINGS` names, an account's, by its admins alone: this node's limits on what it stores for others (`caps^.0`). One who turns hostile can make it refuse what it would keep for others, or fill its disk with that. They can also revoke the node.
+- **A client is shut out by one act**, `destroy` of the thing made for it. The port asks at every request and every push that the entry's thing is here, not destroyed, and has that actor. So an entry left over lets nobody in, and neither does one that names the node's own actor by mistake. Making a client takes three commits; cut short, it leaves a thing that lets nobody in.
+- **A kept copy** after a revoke is a thing read with no role there. It goes once nothing holds it, as any thing (spec/keys.md §13).
 
 ## Unsure
 - **A `set` over a removal that ends**: what the removal hid shows again at its end, though the set lasts longer. Mending it means reading every held body of the aspect.
 - **`in_effect`** stays: a revert of a commit that was overwritten in part shows at the aspects it wrote alone, so `reverts` in the history of one aspect does not tell it, and an undo there would pick the commit again. A page pays for it with a scan of what came after each commit.
 - A part "not here": one whose blob is still to come. It turns on what the node holds, as an absent value read does until it arrives.
-- Whether a retained copy goes once unheld, and what of one held from a thing its reader may not write.
 - **`links` as `Link`s**, so that any reader of `kept_on` hands one on: the redeemer then dials the node that handed it on, which has to answer one it did not make (`HeldLink::here`).
 - **Likely to move after the design pass**: `Taking`, `choose_side`, `forks`; `Purge`; `may_grant`, which becomes deputize; `history` on `Grant`.
 
 ## Stages
 Each lands whole, callers moved, then the listing is read again. What is left, in order:
-6. **The node root's data**: clients, dial, settings, notifications. A lead for taking a client away by one act, not checked: its entry names the thing behind its actor, and `destroy` of that thing ends the actor everywhere (spec/actors.md §9), so a session that also asks whether the thing is there ends with it, and the entry left over means nothing. osis-undo reads `clients()` to tell a client's commits from the node's.
-7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`. Then the port's rows, the crate's documentation and terms.
+7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`, and the names still to be made those of the listing (`role_on`, `author`, `node_actor`, `LinkInfo`, `Took`, `Type::at`). What the code says of it (by reading):
+   - `node_root` is the node's own for a client too, as WHOAMI gives it. The listing makes it a `Result`, as a client with an actor of its own has none. Its callers are everywhere.
+   - Where to listen has to be known at opening: the CLI opens its store before it knows the command (`cli/src/lib.rs`), and tests listen on an open node (`ManualNet`).
+   - `Login::Store` finds the socket the node is to listen at for its user's programs by the store's path (`socket_url`).
+   - Only tests reopen a `MemStore`, set `read_limit` beside them the CLI's `--limit`, or hold a `WeakOsis` beside `osis` itself: `internals::Opening` can carry these.
+   - `links` as `Link`s needs the redeemer's first contact to answer for a link it did not make.
+   - **The port's rows** in spec/wire.md §11.2 (Methods) still list undo, redo, created and listing calls that went: write the table anew from `core/osis/src/port/mod.rs`.
+8. **The surface read as a stranger**: a small app written from `cargo doc` alone, in a scratch crate (a shared list with a picture on each item, two nodes, one offline, one put out), and what it shows mended. The app's Undo in a window, over a restart and beside another node's edits, by the gui-testing skill: its rules changed (notes/undo.md) and are checked by tests alone. Then this note is one part, what is.
 
 # Today
 The surface as it stands, by area. Each contract is its rustdoc. The rules it is judged by: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's contract is its rustdoc (`core/osis/src`). Vocabulary is vision's and notes/terms.md: units, keys in use and compaction appear in nothing public.
@@ -305,7 +313,7 @@ Settled per node, never as a data write. `forks()` lists the open ones, `choose_
 ## Errors
 Engine errors become API errors in one place. Problems that are not the caller's error, peer-caused ones among them, are signals on the node root (notes/notifications.md), never errors.
 - **A write's `Err` means it did not apply**, except `OutcomeUnknown`: it may have; read before repeating.
-- A call of several steps (`set_role`, `remove_client`) may fail after its first ones landed. Its docs say so, and calling it again finishes it.
+- A call of several steps (`set_role`) may fail after its first ones landed. Its docs say so, and calling it again finishes it.
 - **A failed durable write closes the node.** Later calls fail `Closed`; open the store again.
 - `NoStore`, from `open`, is the one failure an app answers with `create`: nothing was ever there. A store missing a file, or damaged, is `Storage`, whose text names the file and what helps. `InUse` is apart: nothing is wrong with the store, so an app must not offer to replace it.
 

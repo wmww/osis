@@ -10,6 +10,7 @@ use osis::internals::Internals as _;
 use osis::{
     Store, AnyKey, Aspect, CommitId, Error, Grant, LinkOpts, Osis, Reads, Role, RoleOpts, Scope, Start, SyncState, Tid, Value,
 };
+use osis::core::{CLIENTS, Client};
 use std::future::Future;
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -353,9 +354,15 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             // until its dial entry on the account, its last act of pairing, came back: it could get
             // the account from nobody else
             let account = ctx.account()?;
-            let dials = db.at(account.thing(), osis::core::DIAL);
             // an entry says not whose it is: the new node's is one not here before
-            let before = dials.get()?.unwrap_or_default();
+            let entries = |r: &Reads, a: Tid| -> osis::Result<std::collections::BTreeSet<Value>> {
+                let dials = osis::Ak::new("dial.0").map(|k| r.at(a, untyped(&k)).get()).map_err(|_| Error::Invalid("dial.0".into()))?;
+                Ok(match dials? {
+                    Some(Value::Map(m)) => m.into_keys().collect(),
+                    _ => Default::default(),
+                })
+            };
+            let before = entries(&db, account.thing())?;
             let o = account.offer_pairing(&db)?;
             ctx.one("offer", o.offer())?;
             let mut line = String::new();
@@ -366,7 +373,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             })?;
             ctx.one("node", node)?;
             let a = account.thing();
-            let came = until(ctx, move |r| Ok(r.at(a, osis::core::DIAL).get()?.is_some_and(|d| d.keys().any(|n| !before.contains_key(n)))))?;
+            let came = until(ctx, move |r| Ok(entries(r, a)?.iter().any(|n| !before.contains(n))))?;
             if came { Ok(()) } else { Err(Error::Network("the node is added and has not got the account yet: it goes on as both nodes sync".into()).into()) }
         }
         Cmd::Node(NodeCmd::Ls) => {
@@ -514,8 +521,27 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let actor = actor.map_or_else(|| ctx.me(), |h| ctx.actor(&h))?;
             Ok(db.set_role(ctx.tid(&t)?, actor, None, RoleOpts { leave_adminless, ..RoleOpts::default() })?)
         }
-        Cmd::Retained { drop: Some(a) } => Ok(db.drop_retained_copy(ctx.tid(&a)?)?),
-        Cmd::Retained { drop: None } => ctx.list(&db.retained_copies()?.iter().map(Tid::to_uri).collect::<Vec<_>>()),
+        Cmd::Retained { drop: Some(a) } => {
+            // it goes with the last that holds it, as any thing
+            let t = ctx.tid(&a)?;
+            let holds = osis::core::HOLDS;
+            for b in db.backlinks(t, Some(&holds.name()), None)?.items.iter().filter(|b| b.strong) {
+                let mut w = db.write();
+                w.at(b.thing, holds.clone()).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(t))).remove()?;
+                w.commit()?;
+            }
+            Ok(())
+        }
+        Cmd::Retained { drop: None } => {
+            // what is read here with no role there
+            let mut out = Vec::new();
+            for t in held(&db, db.node_root())? {
+                if db.role_on(t)?.is_none() && !db.aspects(t)?.is_empty() {
+                    out.push(t.to_uri());
+                }
+            }
+            ctx.list(&out)
+        }
         Cmd::Link(LinkCmd::Make { t, role, until, single_use }) => make_link(ctx, &t, &role, LinkOpts { until: opt_ts(&until)?, single_use }),
         Cmd::Link(LinkCmd::Locator { t }) => {
             let t = ctx.tid(&t)?;
@@ -1227,41 +1253,33 @@ fn status_out(s: &Stands) -> (Vec<String>, J) {
 }
 
 /// A notification kind's name, as `notifications` prints it.
-fn kind_name(k: Option<&osis::core::NotificationKind>) -> &'static str {
+fn kind_name(k: Option<osis::core::NotificationKind>) -> &'static str {
     use osis::core::NotificationKind as K;
     match k {
-        Some(K::Fork(_)) => "fork",
-        Some(K::KeyFork(_)) => "key_fork",
-        Some(K::Stranded(_)) => "stranded",
-        Some(K::Refused(_)) => "refused",
-        Some(K::Store(_)) => "store",
-        Some(K::LostAccess(_)) => "lost_access",
-        Some(K::OwnWriteInvalid(_)) => "own_write_invalid",
-        Some(K::Uncommitted(_)) => "uncommitted",
-        Some(K::NotHeld(_)) => "not_held",
-        Some(K::Mismatch(_)) => "mismatch",
-        Some(K::Unreadable(_)) => "unreadable",
-        Some(K::Parked(_)) => "parked",
+        Some(K::Fork) => "fork",
+        Some(K::Stranded) => "stranded",
+        Some(K::Refused) => "refused",
+        Some(K::StoreReadable) => "store_readable",
+        Some(K::LostAccess) => "lost_access",
+        Some(K::OwnWriteInvalid) => "own_write_invalid",
+        Some(K::Uncommitted) => "uncommitted",
+        Some(K::NotHeld) => "not_held",
+        Some(K::Mismatch) => "mismatch",
+        Some(K::Unreadable) => "unreadable",
+        Some(K::Parked) => "parked",
         Some(K::ClockSkew) => "clock_skew",
         Some(K::Callback) => "callback",
+        Some(K::Fault) => "fault",
+        Some(K::Unclosed) => "unclosed",
         None => "unknown",
     }
 }
 
 /// One notification as `notifications` prints it (text or a JSON line): its kind, count, message, details
-/// and what its kind names (`about`), at the type `key` (the node's `notification~0` key) gives it.
-fn notification_line(n: &osis::core::Notification, key: Option<&AnyKey>, json: bool) -> String {
-    use osis::Codec as _;
-    let kind = kind_name(n.kind.as_ref());
-    let about = match n.kind.as_ref().map(|k| k.to_value()) {
-        Some(Value::Enum(c, Some(p))) => {
-            let at = osis::Path(vec![osis::Step::Field(0), osis::Step::Case(c)]);
-            Some((p, key.and_then(|k| write::type_at(k, &at))))
-        }
-        _ => None,
-    };
+/// and the things, actors and commit it names.
+fn notification_line(n: &osis::core::Notification, json: bool) -> String {
+    let kind = kind_name(n.kind);
     if json {
-        let about = about.map_or(J::Null, |(p, ty)| json::value(&p, ty.as_ref()));
         J::obj([
             ("kind", J::str(kind)),
             ("count", J::int(n.count)),
@@ -1269,7 +1287,9 @@ fn notification_line(n: &osis::core::Notification, key: Option<&AnyKey>, json: b
             ("last", J::int(n.last.0)),
             ("message", J::str(&n.message)),
             ("details", J::str(&n.details)),
-            ("about", about),
+            ("things", J::Arr(n.things.iter().map(|t| J::tid(t.0)).collect())),
+            ("actors", J::strs(&n.actors)),
+            ("commit", J::opt(n.commit.map(|c| J::str(c.to_string())))),
         ])
         .text()
     } else {
@@ -1278,8 +1298,11 @@ fn notification_line(n: &osis::core::Notification, key: Option<&AnyKey>, json: b
         let plain = |s: &str| -> String { s.chars().flat_map(|c| if c.is_control() { c.escape_default().collect::<Vec<_>>() } else { vec![c] }).collect() };
         let count = if n.count > 1 { format!(" (x{})", n.count) } else { String::new() };
         let details = if n.details.is_empty() { String::new() } else { format!(" [{}]", plain(&n.details)) };
-        let about = about.map(|(p, ty)| format!(" {}", plain(&text::print(&p, ty.as_ref())))).unwrap_or_default();
-        format!("{kind}{count}: {}{details}{about}", plain(&n.message))
+        let named = |what: &str, v: Vec<String>| if v.is_empty() { String::new() } else { format!(" {what}={}", v.join(",")) };
+        let things = named("things", n.things.iter().map(|t| t.0.to_uri()).collect());
+        let actors = named("actors", n.actors.iter().map(ToString::to_string).collect());
+        let commit = named("commit", n.commit.iter().map(ToString::to_string).collect());
+        format!("{kind}{count}: {}{details}{things}{actors}{commit}", plain(&n.message))
     }
 }
 
@@ -1298,14 +1321,12 @@ fn notifications(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::
     let db = ctx.db.clone();
     let json_out = ctx.g.json;
     let node = db.node_root();
-    let key = crate::core_key(&osis::core::NOTIFICATION.name());
     let (tx, rx) = mpsc::channel::<String>();
     // first, so nothing fired meanwhile is missed (one may show twice)
     let _sub = if follow {
-        let key = key.clone();
         Some(db.on_fire(node, osis::core::NOTIFICATION, move |c| {
             if let Some(n) = c.ok().and_then(|c| notification_of(node, &c)) {
-                let _ = tx.send(notification_line(&n, key.as_ref(), json_out));
+                let _ = tx.send(notification_line(&n, json_out));
             }
         }))
     } else {
@@ -1316,7 +1337,7 @@ fn notifications(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::
         let page = db.history(&of, from, usize::MAX)?;
         for c in &page.items {
             if let Some(osis::Body::Value(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body) {
-                let l = notification_line(&n, key.as_ref(), json_out);
+                let l = notification_line(&n, json_out);
                 match ctx.line(&l) {
                     Err(_) if best_effort => {}
                     r => r?,
@@ -1345,10 +1366,9 @@ impl Verbose {
     fn start(db: &Osis, json: bool) -> anyhow::Result<(Verbose, mpsc::Receiver<String>)> {
         let (tx, rx) = mpsc::channel();
         let node = db.node_root();
-        let key = crate::core_key(&osis::core::NOTIFICATION.name());
         let hearing = db.on_fire(node, osis::core::NOTIFICATION, move |c| {
             if let Some(n) = c.ok().and_then(|c| notification_of(node, &c)) {
-                let _ = tx.send(notification_line(&n, key.as_ref(), json));
+                let _ = tx.send(notification_line(&n, json));
             }
         });
         Ok((Verbose { _hearing: hearing }, rx))
@@ -1423,28 +1443,57 @@ fn serve(ctx: &mut Ctx<'_>, listen: &[String]) -> anyhow::Result<()> {
 
 /// `clients add|ls|rm|rotate` (notes/cli.md): `clients^.0` of this node.
 fn clients(ctx: &mut Ctx<'_>, c: &ClientsCmd) -> anyhow::Result<()> {
-    use osis_schema::osis_base::hex;
+    let db = ctx.db.clone();
+    let root = db.node_root();
+    let all = db.at(root, CLIENTS).get()?.unwrap_or_default();
+    let known = |ctx: &Ctx<'_>, a: &str| -> anyhow::Result<(osis::ActorId, Client)> {
+        let a = ctx.actor(a)?;
+        Ok((a, all.get(&a).cloned().ok_or_else(|| exit(3, "no such client"))?))
+    };
     match c {
         ClientsCmd::Add { kept_on, until } => {
             let kept_on = kept_on.as_ref().map_or_else(|| ctx.home(), |k| ctx.tid(k))?;
-            let (actor, secret) = ctx.db.add_client(kept_on, opt_ts(until)?)?;
-            let s = hex::encode(secret.expose());
-            ctx.emit(&[format!("{actor} {s}")], J::obj([("actor", J::id(actor)), ("secret", J::str(s.clone()))]))
+            let until = opt_ts(until)?;
+            if until.is_some_and(|u| u <= crate::in_time(Duration::ZERO)) {
+                return Err(usage("its end is not in the future"));
+            }
+            // its thing is made as whoever the one that keeps it is, so that a node which loses that serves it no more
+            let admin = if kept_on == root { db.node_actor() } else { ctx.me()? };
+            let mut w = db.write();
+            let thing = w.create(admin, None)?;
+            w.at(kept_on, osis::core::HOLDS).add(&osis::Strong(thing))?;
+            w.commit()?;
+            let actor = db.make_actor(thing)?;
+            let secret = osis::Secret::random();
+            let mut w = db.write();
+            w.at(root, CLIENTS).path(osis::p![actor]).set(&Client { secret_hash: secret.hash(), until, thing: osis::Weak(thing) })?;
+            w.commit()?;
+            ctx.emit(&[format!("{actor} {secret}")], J::obj([("actor", J::id(actor)), ("secret", J::str(secret.to_string()))]))
         }
         ClientsCmd::Ls => {
-            let cs = ctx.db.clients()?;
-            let lines = cs.iter().map(|c| format!("{} {}", c.actor, until_text(ctx.g.raw, c.until))).collect::<Vec<_>>();
-            let j = J::Arr(cs.iter().map(|c| J::obj([("actor", J::id(c.actor)), ("until", until_j(c.until))])).collect());
+            let lines = all.iter().map(|(a, c)| format!("{a} {}", until_text(ctx.g.raw, c.until))).collect::<Vec<_>>();
+            let j = J::Arr(all.iter().map(|(a, c)| J::obj([("actor", J::id(a)), ("until", until_j(c.until))])).collect());
             ctx.emit(&lines, j)
         }
         ClientsCmd::Rm { actor } => {
-            let a = ctx.actor(actor)?;
-            if ctx.db.remove_client(a)? { Ok(()) } else { Err(exit(3, "no such client")) }
+            let (a, c) = known(ctx, actor)?;
+            // this ends it, at once and whole; its entry then says nothing, and is taken out to be listed no more
+            match db.destroy(c.thing.0) {
+                Ok(()) | Err(Error::UnknownThing { .. }) => {}
+                Err(e) => return Err(e.into()),
+            }
+            let mut w = db.write();
+            w.at(root, CLIENTS).path::<Client>(osis::p![a]).remove()?;
+            w.commit()?;
+            Ok(())
         }
         ClientsCmd::Rotate { actor } => {
-            let a = ctx.actor(actor)?;
-            let s = hex::encode(ctx.db.rotate_client_secret(a)?.expose());
-            ctx.one("secret", s)
+            let (a, c) = known(ctx, actor)?;
+            let secret = osis::Secret::random();
+            let mut w = db.write();
+            w.at(root, CLIENTS).path(osis::p![a]).set(&Client { secret_hash: secret.hash(), ..c })?;
+            w.commit()?;
+            ctx.one("secret", secret)
         }
     }
 }
@@ -1530,8 +1579,8 @@ mod tests {
     // no control character (no faked line, no terminal escape).
     #[test]
     fn a_notification_prints_peer_text_as_one_plain_line() {
-        let n = osis::core::Notification { kind: None, message: "m".into(), details: "x: \x1b[2J\nFAKE line".into(), count: 1, first: osis::Time(0), last: osis::Time(0) };
-        let line = super::notification_line(&n, None, false);
+        let n = osis::core::Notification { kind: None, message: "m".into(), details: "x: \x1b[2J\nFAKE line".into(), count: 1, first: osis::Time(0), last: osis::Time(0), things: Vec::new(), actors: Vec::new(), commit: None };
+        let line = super::notification_line(&n, false);
         assert!(!line.chars().any(char::is_control), "{line:?}");
         assert!(line.contains("FAKE line"), "{line:?}");
     }
@@ -1541,14 +1590,12 @@ mod tests {
     fn a_notification_prints_what_its_kind_names() {
         use osis::core::NotificationKind as K;
         let db = osis::internals::create(osis::internals::Opening::memory()).unwrap();
-        let key = crate::core_key(&osis::core::NOTIFICATION.name());
         let (a, b) = (db.node_root(), osis::Tid::from_bytes([7; 24]));
-        let kind = K::NotHeld(osis::core::NotHeld { thing: osis::Weak(a), target: osis::Weak(b) });
-        let n = osis::core::Notification { kind: Some(kind), message: "m".into(), details: String::new(), count: 1, first: osis::Time(0), last: osis::Time(0) };
-        let line = super::notification_line(&n, key.as_ref(), false);
-        assert!(line.starts_with("not_held: m {") && line.contains(&format!("target: weak({})", b.to_uri())), "{line}");
-        let line = super::notification_line(&n, key.as_ref(), true);
-        assert!(line.contains("\"about\":{") && line.contains(&b.to_uri()), "{line}");
+        let n = osis::core::Notification { kind: Some(K::NotHeld), message: "m".into(), details: String::new(), count: 1, first: osis::Time(0), last: osis::Time(0), things: vec![osis::Weak(a), osis::Weak(b)], actors: Vec::new(), commit: None };
+        let line = super::notification_line(&n, false);
+        assert_eq!(line, format!("not_held: m things={},{}", a.to_uri(), b.to_uri()));
+        let line = super::notification_line(&n, true);
+        assert!(line.contains("\"things\":[") && line.contains(&b.to_uri()), "{line}");
     }
 
     // notes/cli.md Network: a command that syncs is on the LAN, where whoever it waits for may be; any other

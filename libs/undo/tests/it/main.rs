@@ -111,7 +111,7 @@ fn an_act_without_history_hides_no_older_one() {
 /// A client of `db` that may write `t`.
 fn other(db: &Osis, t: Tid) -> Osis {
     use osis::internals::Internals as _;
-    let (client, _) = db.add_client(db.node_root(), None).unwrap();
+    let (client, _) = osis::internals::client(db, db.node_root(), None).unwrap();
     db.set_role(t, client, Some(osis::Grant { role: osis::Role::Write, may_grant: false, history: true }), Default::default()).unwrap();
     db.acting_as(client)
 }
@@ -256,7 +256,7 @@ fn a_clients_acts_are_its_own() {
     use osis::internals::Internals as _;
     let (db, _) = node(&MemStore::new(), false);
     let t = thing(&db, &Undo::default(), &[]);
-    let (client, _) = db.add_client(db.node_root(), None).unwrap();
+    let (client, _) = osis::internals::client(&db, db.node_root(), None).unwrap();
     db.set_role(t, client, Some(osis::Grant { role: osis::Role::Write, may_grant: false, history: true }), Default::default()).unwrap();
     let cl = db.acting_as(client);
     let on = one(t, "t:x.0");

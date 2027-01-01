@@ -91,9 +91,9 @@ fn a_copy_lasts_as_long_as_a_way_to_it() {
     }
 }
 
-// A copy of a thing whose signals are kept has its fires, at once and after a restart; the user may drop a copy, and another stays
+// A copy of a thing whose signals are kept has its fires, at once and after a restart; one nothing holds any more goes, and another stays
 #[test]
-fn a_copy_keeps_its_fires_till_its_user_drops_it() {
+fn a_copy_keeps_its_fires_till_nothing_holds_it() {
     let mut w = read_by("#1");
     w.make(0, "u", "#0", &[1]);
     w.grants(0, "u", "#1", Read);
@@ -118,7 +118,11 @@ fn a_copy_keeps_its_fires_till_its_user_drops_it() {
     assert_eq!(fires(&w), 2);
     w.nodes[1].restart(1).unwrap();
     assert_eq!((fires(&w), w.nodes[1].engine.kept_copies().len()), (2, 2));
-    w.nodes[1].engine.erase_copies(&[t]).unwrap();
+    let root = w.nodes[1].engine.root();
+    let mut m = Mutation::new();
+    m.op(root, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Remove(osis_base::Value::Strong(t)) }).unwrap();
+    w.nodes[1].engine.commit(m).unwrap();
+    w.nodes[1].engine.role_duties().unwrap();
     assert_eq!((w.reads(1, "t"), fires(&w)), (None, 0));
     w.all_read("u", &[1], "another value");
     assert!(!w.device_has(1, FIRST));

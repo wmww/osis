@@ -145,6 +145,21 @@ pub fn untyped_signal(ak: &str) -> crate::Signal<crate::Value> {
     crate::Signal::read(crate::Ak::new(ak).unwrap_or(crate::Ak::MIN), None)
 }
 
+/// Tests: a client of `db` made, its thing held by `kept_on`: the actor it is, and what it proves it by.
+pub fn client(db: &Osis, kept_on: crate::Tid, until: Option<crate::Time>) -> crate::Result<(crate::ActorId, crate::Secret)> {
+    let admin = if kept_on == db.node_root() { db.node_actor() } else { db.engine(|e| e.writes_as(&kept_on)).ok_or(crate::Error::Permission { tid: kept_on, needs: crate::Role::Admin })? };
+    let mut w = db.write();
+    let thing = w.create(admin, None)?;
+    w.at(kept_on, crate::core::HOLDS).add(&crate::Strong(thing))?;
+    w.commit()?;
+    let (actor, secret) = (db.make_actor(thing)?, crate::Secret::random());
+    let entry = crate::core::Client { secret_hash: secret.hash(), until, thing: crate::Weak(thing) };
+    let mut w = db.write();
+    w.at(db.node_root(), crate::core::CLIENTS).path(crate::p![actor]).set(&entry)?;
+    w.commit()?;
+    Ok((actor, secret))
+}
+
 /// Every commit and record `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,
 /// spec/history.md §12 Judged at the end of the pass): what nothing at `to` needs of it goes as
 /// it returns.

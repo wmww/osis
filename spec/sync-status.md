@@ -36,6 +36,6 @@
 - **History complete** for a thing: a complete pass of every unit carrying it has ended.
 
 ## 4. Stranded
-- A node is **stranded** on a thing when its role there is read or above, it opens no current key of it (spec/keys.md §4), and a complete pass of the thing's units begun since it found so has ended. It may still read what its earlier keys open.
+- A node is **stranded** on a thing when its role there is read or above, it opens no current key of it (spec/keys.md §4), and a complete pass of the thing's units begun since it found so has ended. It may still read what its earlier keys open. On a destroyed thing it is not.
 - It asks nobody: every writer sees which actor lacks the seal and adds it (spec/keys.md §6), and a stranded node that may rotate does (spec/keys.md §4 Due). It is reported to the node's user once per stranding.
 - **Who stranded** it: at each current key it cannot open, who sealed that key to an actor the node reads the thing through and holds the named keys of; with no such seal, the key's rotator. It is what the node sees, not a verdict.

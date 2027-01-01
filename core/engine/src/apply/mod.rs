@@ -32,7 +32,7 @@ use crate::engine::{Engine, Meta, Step, Tx, decode_commit_record, records};
 use crate::error::{Error, Result};
 use crate::events::Origin;
 use crate::events::notices::Note;
-use osis_schema::core_types::Refusal;
+use crate::events::notices::Refusal;
 use osis_commit::{Record, RecordId, CommitBlob, Decoded, Header, delta_ctx, verify_part};
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::{ActorId, ActingKey, Tid, BlobId, Classified, CommitId, CreationRecord, ErrorClass, Value, Time};

@@ -457,7 +457,7 @@ fn race() -> (World, (ShareLink, osis_base::ActorId, osis_base::ActorId)) {
     w.expect_lost(2);
     w.expect_stranded(2);
     // (of node 1's join the grant stands; its keys, by a link that had left by then, are written again)
-    w.expect(|i, k| [1, 2].contains(&i) && matches!(k, osis_schema::core_types::NotificationKind::OwnWriteInvalid(_)));
+    w.expect(|i, k| [1, 2].contains(&i) && k.kind == osis_schema::core_types::NotificationKind::OwnWriteInvalid);
     w.pair(0);
     w.run();
     let (p0, a0, a1, a2) = (w.node(0).account.unwrap().profile, w.node(0).account.unwrap().home, w.node(1).account.unwrap().actor, w.node(2).account.unwrap().actor);

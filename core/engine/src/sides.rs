@@ -6,9 +6,8 @@ use crate::engine::rec::Rec;
 use crate::engine::{records, Core, State, Tx};
 use crate::error::{Error, Result};
 use crate::events::Origin;
-use osis_base::{SuccessionId, ActorId, CommitId, Role, Tid, Value, Weak};
+use osis_base::{SuccessionId, ActorId, CommitId, Role, Tid, Value};
 use osis_perm::{Changed, GrantWrite, Kept as Trusted, PartKind, Side, WriteId};
-use osis_schema::core_types::{ForkFound, KeyFork, NotificationKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One party of a fork as the engine reports it.
@@ -90,14 +89,14 @@ pub(crate) fn after_update(core: &mut Core, ids: &BTreeSet<CommitId>) {
 
 impl Core {
     /// Every party of an open fork this node shows its user, with what is told of it.
-    fn open_parties(&self) -> BTreeMap<(CommitId, u32), NotificationKind> {
+    fn open_parties(&self) -> BTreeMap<(CommitId, u32), crate::Note> {
         let perm = self.perm.peek();
         let takings = perm.open_forks().iter().flatten().filter_map(|w| {
             let t = self.taking(w)?;
             let thing = t.thing.filter(|t| self.shows_fork(t))?;
-            Some(((w.0, w.1), NotificationKind::Fork(ForkFound { thing: Weak(thing), author: t.author, actor: t.actor, commit: t.commit })))
+            Some(((w.0, w.1), crate::Note::fork(thing, t.author, t.actor, t.commit)))
         });
-        let keys = perm.actors().forks().into_iter().flat_map(|f| f.rivals.into_iter().map(move |s| ((s.into(), 0), NotificationKind::KeyFork(KeyFork { actor: f.actor, succession: s.into() }))));
+        let keys = perm.actors().forks().into_iter().flat_map(|f| f.rivals.into_iter().map(move |s| ((s.into(), 0), crate::Note::key_fork(f.actor, s.into()))));
         takings.chain(keys).collect()
     }
 
@@ -116,12 +115,7 @@ impl Core {
         self.change_perm(|p| p.end_batch());
         let open = self.open_parties();
         for (_, f) in open.iter().filter(|(w, _)| !self.trusted.told.contains(*w)) {
-            let note = match f.clone() {
-                NotificationKind::KeyFork(x) => crate::Note::key_fork(x),
-                NotificationKind::Fork(x) => crate::Note::fork(x),
-                _ => continue,
-            };
-            self.events.notify(note, self.mono);
+            self.events.notify(f.clone(), self.mono);
         }
         self.trusted.told = open.into_keys().collect();
         self.events.flush();

@@ -339,16 +339,28 @@
 //! brings none of it back. To keep more, wait first until the thing is synced, for as long as you care to.
 //!
 //! # Using a node from another program
-//! A client is a program using a node from outside its process. A thin client has no store of its
-//! own: `Osis::connect` makes one, and it reads and writes at the node as if it were local.
+//! A client is a program that uses a node from outside its process, maybe from another computer. It has no store of its own:
+//! `Osis::connect` gives it a handle that reads and writes at the node as if the node were here.
+//!
+//! What a client may do is what its actor is granted. It is the actor of a thing made for it, and `core::CLIENTS` of the
+//! node root says who proves to be it, by the hash of a secret:
 //! ```no_run
-//! # use osis::{AppConfig, NodeLogin, Osis};
+//! # use osis::{AppConfig, NodeLogin, Osis, Secret, Strong, Weak, core, p};
 //! # async fn demo(node: &Osis, addr: osis::Address) -> osis::Result<()> {
-//! let (actor, secret) = node.add_client(node.node_root(), None)?;
-//! // on the other program, given `addr` and `secret`:
+//! let root = node.node_root();
+//! let mut w = node.write();
+//! let thing = w.create(node.author(), None)?;
+//! w.at(root, core::HOLDS).add(&Strong(thing))?;
+//! w.commit()?;
+//! let (actor, secret) = (node.make_actor(thing)?, Secret::random());
+//! let mut w = node.write();
+//! w.at(root, core::CLIENTS).path(p![actor]).set(&core::Client { secret_hash: secret.hash(), until: None, thing: Weak(thing) })?;
+//! w.commit()?;
+//! // in the other program, which was handed `addr` and `secret`:
 //! let client = Osis::connect(&NodeLogin::Client { addr, secret }, AppConfig::default()).await?;
 //! assert_eq!(client.author(), actor);
-//! assert!(!client.has_store());
+//! // and to shut it out again, at once:
+//! node.destroy(thing)?;
 //! # Ok(()) }
 //! ```
 //!
@@ -447,7 +459,6 @@
 
 mod backlinks;
 mod commit_id;
-mod clients;
 mod error;
 mod handle;
 #[doc(hidden)]
@@ -456,10 +467,12 @@ mod keys;
 mod large;
 mod manual_net;
 mod net;
+mod notification;
 mod port;
 mod forks;
 mod read;
 mod retention;
+mod secret;
 mod share;
 mod syncing;
 mod thin;
@@ -470,7 +483,6 @@ mod write;
 
 pub use backlinks::Backlink;
 pub use commit_id::{CommitId, Place, Start};
-pub use clients::{Client, ClientSecret};
 pub use error::{Error, Result};
 pub use forks::{Taking, Took};
 pub use handle::{Close, Config, AppConfig, MemStore, Osis, Reads, Store, WeakOsis};
@@ -479,6 +491,7 @@ pub use keys::{AnyKey, Schema, core};
 pub use large::Stream;
 pub use read::{At, Grant};
 pub use retention::History;
+pub use secret::Secret;
 pub use share::{Address, LinkInfo, Link, LinkOpts, RoleOpts, Url};
 pub use syncing::{Status, SyncState};
 pub use thin::{NodeLogin, socket_url};

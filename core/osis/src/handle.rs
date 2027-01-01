@@ -562,13 +562,13 @@ impl Osis {
         if let Store::Dir(p) = &store {
             for f in [p.clone(), p.join("db.redb"), p.join("root")] {
                 if let Some(why) = osis_store::restrict_to_owner(&f) {
-                    engine.notify(osis_engine::Note::store(ct::StoreReport::Readable, why));
+                    engine.notify(osis_engine::Note::store_readable(why));
                 }
             }
         }
         // a session left open: the last one ended without closing
         if engine.app_record(SESSION)?.is_some() {
-            engine.notify(osis_engine::Note::store(ct::StoreReport::Unclosed, ""));
+            engine.notify(osis_engine::Note::unclosed());
         }
         engine.set_app_record(SESSION, &[])?;
         let (root, actor) = (engine.root(), engine.node_actor());
@@ -681,7 +681,7 @@ impl Reads {
     }
 
     /// The node root, this node's own thing: it holds what this node alone keeps and syncs (`core::HOLDS`), and
-    /// names the thing it keeps its settings on (`core::SETTINGS`, read by `settings_thing`). No
+    /// names the thing it keeps its settings on (`core::SETTINGS`). No
     /// other node reads it unless granted a role on it, as on any thing. Its writes beside others in a
     /// `Write` are a commit of their own in the same transaction, so a thing it holds can be made
     /// in one write with its strong. A thin client: its node's.
@@ -698,19 +698,6 @@ impl Reads {
     /// writes is written as this one, or as an actor this one may write as (`Write::act_as`).
     pub fn author(&self) -> ActorId {
         self.acting.unwrap_or_else(|| self.inner.thin.get().map_or(self.inner.actor, |t| t.author))
-    }
-
-    /// The thing this node keeps its settings on (its entry in that thing's `core::CAPS`, keyed
-    /// by `node_actor()`), if it names one: `core::SETTINGS` on `node_root()`, written where the node
-    /// comes to act for such a thing, as an account library does when it makes or pairs into an
-    /// account; none while the node may not write it (revoked from an account, say). On a
-    /// thin client, its node's: `Network` when it cannot be reached.
-    pub fn settings_thing(&self) -> Result<Option<Tid>> {
-        if !self.has_store() {
-            let (_, _, _, settings): (ActorId, ActorId, Tid, Option<Tid>) = self.forward(crate::port::method::WHOAMI, ())?;
-            return Ok(settings);
-        }
-        Ok(self.engine(|e| e.settings_thing())?)
     }
 
     /// Runs `f` on the engine under the node lock, then queues its events for the

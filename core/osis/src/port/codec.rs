@@ -9,7 +9,6 @@ use crate::error::{Error, Result};
 use crate::read::Grant;
 use crate::share::{Link, LinkInfo, RoleOpts};
 use crate::backlinks::Backlink;
-use crate::clients::{Client, ClientSecret};
 use crate::forks::{Taking, Took};
 use crate::syncing::{Status, SyncState};
 use crate::write::WriteOp;
@@ -366,7 +365,6 @@ form_struct!(Grant, "grant", [role, may_grant, history]);
 form_struct!(RoleOpts, "role options", [keep_copy, leave_adminless]);
 form_struct!(LinkInfo, "link info", [actor, target, role, until, single_use]);
 form_struct!(Taking, "taking", [commit, thing, author, took, stands, roles]);
-form_struct!(Client, "client", [actor, until]);
 form_struct!(Backlink, "backlink", [thing, aspect, strong]);
 form_struct!(PathOp, "path op", [path, op]);
 
@@ -405,16 +403,6 @@ impl Form for Path {
     }
     fn from_wire(v: Value) -> Result<Path> {
         Vec::from_wire(v).map(Path)
-    }
-}
-
-/// A client's secret: its 32 bytes.
-impl Form for ClientSecret {
-    fn to_wire(&self) -> Value {
-        Value::bytes(self.expose())
-    }
-    fn from_wire(v: Value) -> Result<ClientSecret> {
-        v.as_array().map(ClientSecret::from_bytes).ok_or_else(|| bad("secret"))
     }
 }
 

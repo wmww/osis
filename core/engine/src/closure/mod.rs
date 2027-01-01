@@ -388,7 +388,7 @@ fn class_of(st: &crate::engine::State, x: &Tid) -> Option<Class> {
 
 /// The targets of `x`'s strongs, `x` aside: in its current values and in its held history, fires
 /// included (`refs::kept`); of the node root, also the things of the links it is redeeming.
-fn strongs_of(tx: &mut Tx<'_>, x: &Tid) -> Result<BTreeSet<Tid>> {
+pub(crate) fn strongs_of(tx: &mut Tx<'_>, x: &Tid) -> Result<BTreeSet<Tid>> {
     let mut out: BTreeSet<Tid> = crate::engine::refs::from(&mut tx.txn, x)?.into_iter().filter(|r| crate::engine::refs::holds_target(r.kind, &r.ak)).map(|r| r.target).collect();
     out.extend(crate::engine::refs::kept::from(tx, x)?.into_iter().filter(|r| r.1 == RefKind::Strong).map(|r| r.0));
     if tx.core.root() == *x {

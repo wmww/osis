@@ -65,10 +65,10 @@ A node announces nothing that is stable across networks, or that means anything 
 ## 6. Local and client sessions
 - **`unix:///path`**: a path socket, no TLS. Each side reads the other's uid from the kernel (`SO_PEERCRED`) and accepts only its own. A side's key is BLAKE3(`"osis v1 unix peer"` ‖ be32(uid)). Only a local client dials one, never a node by an address from synced data.
 - A **main session**, on the unix socket only, acts as the node itself. A **client session**, on a keyed transport whose dialer pinned the node's key, acts as an actor of the client's (spec/actors.md §7) by a bearer secret, which is never sent on another transport.
-- **Auth** (spec/wire.md §11.2) opens either: a main session's without a secret, a client session's with its own. The secret binds the session to the actor of the `clients^.0` entry whose `secret_hash` is its BLAKE3 (compared in constant time) and whose `until` has not passed.
+- **Auth** (spec/wire.md §11.2) opens either: a main session's without a secret, a client session's with its own. The secret binds the session to the actor of the `clients^.0` entry whose `secret_hash` is its BLAKE3 (compared in constant time) and whose `until` has not passed. An entry counts only while the node acts as its actor and that is one of the entry's thing, which is not destroyed.
   - Error 1: any other Auth (no matching entry, a secret missing or out of place, a second one in a client session), and a Call or Sub before an Auth was answered.
   - Error 4: past `MAX_CONNS_PER_CLIENT` live sessions of one client, or `max_clients` of all.
-- **End of a client session**: when its entry goes, its `secret_hash` changes or its `until` passes. Each request is checked against these as it runs.
+- **End of a client session**: when its entry goes or counts no more, its `secret_hash` changes or its `until` passes. Each request is checked against these as it runs.
 - **A client's roles**: every method of a client session runs as its client's actor, by that actor's roles at that time. This is the client's node's own rule: the node signs the commits as that actor, by its keys, and receivers judge that actor alone.
   - A thing the client's actor may not read, retained copies it reads aside (spec/keys.md §13 Retain), answers as one the node does not know.
   - A write it may not make is code 3; a `link` value in a write is code 8.

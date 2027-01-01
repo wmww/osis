@@ -508,7 +508,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
             tx.core.ix.held.touch_commit(*c);
         }
         tx.core.update_perm();
-        tx.core.events.notify(crate::Note::refused(osis_schema::core_types::Refusal::DoubleSigned, Some(h.author()), Vec::new(), Some(id), ""), tx.core.mono);
+        tx.core.events.notify(crate::Note::refused(crate::Refusal::DoubleSigned, Some(h.author()), Vec::new(), Some(id), ""), tx.core.mono);
     }
     filing::index_commit(tx.core, &id, &view);
     validity::note_role_parts(tx.core, &h, &id, &parts.whole);

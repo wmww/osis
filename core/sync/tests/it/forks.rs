@@ -27,7 +27,7 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
 fn switches(seed: u64) -> [usize; 2] {
     let mut w = world_of(seed, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
-    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
+    w.expect(|_, k| k.kind == osis_schema::core_types::NotificationKind::Fork);
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
@@ -78,7 +78,7 @@ fn switches(seed: u64) -> [usize; 2] {
 fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_key() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
-    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
+    w.expect(|_, k| k.kind == osis_schema::core_types::NotificationKind::Fork);
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Writes), Run]);
     let t = w.history.things[0].0;
     let s = osis_engine::sync::Unit::Thing(t);
@@ -161,7 +161,7 @@ fn rotate_once(w: &mut World, i: usize) {
 fn fork() -> (World, (Tid, osis_base::ActorId, osis_base::ActorId)) {
     let mut w = world_of(0, 3, 5);
     w.cap = crate::harness::WIDE_CAP;
-    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
+    w.expect(|_, k| k.kind == osis_schema::core_types::NotificationKind::Fork);
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);

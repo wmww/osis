@@ -14,7 +14,7 @@ pub(crate) use serve::{Port, Served, answer_all, serve};
 /// A client's roles), and is one API call, its arguments and result in `codec::Form`
 /// forms (`serve::row`, `Reads::forward`), but `WRITE`, which carries a nonce.
 pub mod method {
-    /// `[] -> [author, actor, node root, Opt(settings thing)]`: who this session acts as, the node's actor and its node root.
+    /// `[] -> [author, actor, node root]`: who this session acts as, the node's actor and its node root.
     pub const WHOAMI: u64 = 0;
     /// `[tid, ak, path] -> read result`: the value at `path` of an aspect, untyped (`[]`: the
     /// whole value).
@@ -49,10 +49,6 @@ pub mod method {
     pub const LOCATOR: u64 = 23;
     /// `[tid, Opt(ak), Opt(after)] -> page` (`backlinks`)
     pub const BACKLINKS: u64 = 5;
-    /// `[] -> [tid*]` (`retained_copies`)
-    pub const RETAINED_COPIES: u64 = 26;
-    /// `[tid] -> []` (`drop_retained_copy`)
-    pub const DROP_RETAINED_COPY: u64 = 28;
     /// `[target, actor, Opt(role), opts] -> []` (`set_role`)
     pub const SET_ROLE: u64 = 31;
     /// `[tid] -> actor` (`make_actor`)
@@ -61,22 +57,12 @@ pub mod method {
     pub const DESTROY: u64 = 36;
     /// `[] -> [link info*]` (`links`)
     pub const LINKS: u64 = 37;
-    /// `[[tid*]] -> []` (`publish_dial_on`)
-    pub const PUBLISH_DIAL_ON: u64 = 39;
     /// `[] -> []` (`rotate_peer_address`)
     pub const ROTATE_PEER_ADDRESS: u64 = 40;
     /// `[] -> [[fork*], left out]` (`forks`)
     pub const FORKS: u64 = 41;
     /// `[commit id, took] -> []` (`choose_side`)
     pub const CHOOSE_SIDE: u64 = 42;
-    /// `[kept_on, Opt(until)] -> [actor, secret]` (`add_client`)
-    pub const ADD_CLIENT: u64 = 43;
-    /// `[] -> [client*]` (`clients`)
-    pub const CLIENTS: u64 = 44;
-    /// `[actor] -> bool` (`remove_client`)
-    pub const REMOVE_CLIENT: u64 = 45;
-    /// `[actor] -> secret` (`rotate_client_secret`)
-    pub const ROTATE_CLIENT_SECRET: u64 = 46;
 
     // Rows that wait: never a Call, only as a Sub `[filter::WAIT, method, [arg*]]`.
 
@@ -88,7 +74,7 @@ pub mod method {
     /// (spec/wire.md §11.2), so a new row is main only unless listed here. A main session is the
     /// node: it calls every row.
     pub fn for_client(m: u64) -> bool {
-        matches!(m, WHOAMI | GET | ASPECTS | BACKLINKS | ROLE_ON | WRITE | REVERT | HISTORY | SETTLE | WATCH_READ | WATCH_FORGET | STATUS | ACTORS | RETAINED_COPIES | SET_ROLE | DESTROY)
+        matches!(m, WHOAMI | GET | ASPECTS | BACKLINKS | ROLE_ON | WRITE | REVERT | HISTORY | SETTLE | WATCH_READ | WATCH_FORGET | STATUS | ACTORS | SET_ROLE | DESTROY)
     }
 }
 

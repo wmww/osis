@@ -164,7 +164,7 @@ fn a_revoke_needs_only_the_revoker() {
     w.net.run();
     assert_eq!(reads(&w.out.db, w.shared).as_deref(), Some("after"));
     let gone = w.two.node_root();
-    w.net.expect(move |n, k| n == gone && matches!(k, N::LostAccess(_) | N::OwnWriteInvalid(_) | N::Refused(_)));
+    w.net.expect(move |n, k| n == gone && [N::LostAccess, N::OwnWriteInvalid, N::Refused].contains(&k.kind));
     w.net.set_online(1, true);
     w.net.run();
     write(&w.one, w.shared, "later");
@@ -285,7 +285,7 @@ fn an_outsider_sees_a_team_as_one() {
     let ann_sees = crate::last(&ann, doc).behind;
     assert_eq!(ann_sees, [ab.actor()], "one step");
     let bn = ben.node_root();
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_) | N::OwnWriteInvalid(_) | N::Refused(_)));
+    net.expect(move |n, k| n == bn && [N::LostAccess, N::OwnWriteInvalid, N::Refused].contains(&k.kind));
     net.advance(1_000);
     net.set_online(1, false);
     ann.set_role(team.thing(), ben_is, None, RoleOpts::default()).unwrap();

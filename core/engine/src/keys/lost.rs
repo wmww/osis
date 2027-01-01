@@ -161,6 +161,22 @@ impl State {
     }
 }
 
+/// The copies held that nothing holds any more: no strong names them, of a thing the node reads or of a copy so held
+/// (spec/keys.md §13).
+fn unheld(tx: &mut Tx<'_>) -> Result<Vec<Tid>> {
+    let kept: BTreeSet<Tid> = tx.core.ix.kept.keys().copied().collect();
+    let mut held: BTreeSet<Tid> = kept.iter().filter(|t| tx.core.ix.closure.reaches(t)).copied().collect();
+    let mut go: Vec<Tid> = held.iter().copied().collect();
+    while held.len() < kept.len()
+        && let Some(x) = go.pop()
+    {
+        let more: Vec<Tid> = crate::closure::strongs_of(tx, &x)?.into_iter().filter(|t| kept.contains(t) && !held.contains(t)).collect();
+        held.extend(more.iter().copied());
+        go.extend(more);
+    }
+    Ok(kept.difference(&held).copied().collect())
+}
+
 /// Every secret held of `a`'s keys goes.
 pub(crate) fn drop_secrets(tx: &mut Tx<'_>, a: &Tid) {
     let keys: Vec<KeyId> = tx.core.opened(a).map(|x| x.0).collect();
@@ -213,8 +229,9 @@ impl Engine {
     pub fn lose(&mut self, things: &[Tid]) -> Result<Vec<Tid>> {
         self.run(|tx| {
             let lost: Vec<Tid> = things.iter().filter(|a| tx.core.loss(a).is_some()).copied().collect();
-            if !lost.is_empty() || tx.core.copies_moved() {
-                drop_things(tx, &lost, &[])?;
+            let erase = unheld(tx)?;
+            if !lost.is_empty() || !erase.is_empty() || tx.core.copies_moved() {
+                drop_things(tx, &lost, &erase)?;
             }
             Ok(lost)
         })
@@ -225,9 +242,9 @@ impl Engine {
         self.core.ix.opened.keys().map(|k| k.0).collect()
     }
 
-    /// Whether the read-only copies held are not those their ways keep now: `lose` brings them in line.
-    pub fn copies_due(&self) -> bool {
-        self.judged(|st| st.copies_moved())
+    /// Whether the read-only copies held are not those their ways keep now and something holds: `lose` brings them in line.
+    pub fn copies_due(&mut self) -> Result<bool> {
+        Ok(self.judged(|st| st.copies_moved()) || !self.read(unheld)?.is_empty())
     }
 
     /// For a node with no sync: acts on every loss that waits for no write of its own.
@@ -239,10 +256,5 @@ impl Engine {
     /// The read-only copies held.
     pub fn kept_copies(&self) -> Vec<Tid> {
         self.judged(|st| st.ix.kept.keys().copied().collect())
-    }
-
-    /// The user drops these copies.
-    pub fn erase_copies(&mut self, copies: &[Tid]) -> Result<()> {
-        self.run(|tx| drop_things(tx, &[], copies))
     }
 }

@@ -376,12 +376,19 @@ fn auth(db: &Reads, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> Msg
     reply(Outcome::Ok { value: Value::List(Vec::new()) })
 }
 
-/// The `clients^.0` entries that authenticate now (`until` not passed): thing to secret hash.
-/// The node's own read, whatever `db` acts as (a session's callback checks it).
+/// The `clients^.0` entries that authenticate now: actor to secret hash. The node's own read, whatever `db` acts as (a
+/// session's callback checks it).
+///
+/// Invariant (security): an entry counts only while its `until` has not passed, this node acts as its actor, and that one is
+/// its thing's, not destroyed. So destroying the thing ends the client, whatever becomes of the entry, and a node that lost
+/// the thing serves it no more.
 fn clients(db: &Reads) -> Result<BTreeMap<ActorId, [u8; 32]>> {
     let now = db.inner.clock.now_wall_ms();
-    let entries = ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| r.get(db.inner.root, &osis_schema::core_types::CLIENTS))?.unwrap_or_default();
-    Ok(entries.into_iter().filter(|(_, c)| c.until.is_none_or(|u| u.0 > now.0)).map(|(a, c)| (a, c.secret_hash)).collect())
+    ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| {
+        let all = r.get(db.inner.root, &osis_schema::core_types::CLIENTS)?.unwrap_or_default();
+        let counts = |a: &ActorId, t: Tid| !r.v.destroyed(&t) && r.v.acts_as(a) && r.v.actors_of(&t).contains(a);
+        Ok(all.into_iter().filter(|(a, c)| c.until.is_none_or(|u| u.0 > now.0) && counts(a, c.thing.0)).map(|(a, c)| (a, c.secret_hash)).collect())
+    })
 }
 
 /// The client's actor of `current` whose secret hash is `hash` (compared in constant time).
@@ -455,7 +462,7 @@ fn on<A: Form, R: Form>(args: Value, f: impl FnOnce(A) -> Result<R>) -> Result<V
 /// reply at most `limit` bytes.
 fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value> {
     match method {
-        method::WHOAMI => on(args, |()| Ok((h.author(), h.node_actor(), h.node_root(), h.settings_thing()?))),
+        method::WHOAMI => on(args, |()| Ok((h.author(), h.node_actor(), h.node_root()))),
         // every Notify for what changed before this goes before its Reply
         method::SETTLE => on(args, |()| {
             h.settle_here();
@@ -463,19 +470,12 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         }),
         method::MAKE_LINK => on(args, |(t, role, kept_on, until, single_use)| h.make_link(t, role, kept_on, crate::LinkOpts { until, single_use })),
         method::LOCATOR => on(args, |(t,)| h.locator(t)),
-        method::RETAINED_COPIES => on(args, |()| h.retained_copies()),
-        method::DROP_RETAINED_COPY => on(args, |(t,)| h.drop_retained_copy(t)),
         method::SET_ROLE => on(args, |(t, actor, g, o)| h.set_role(t, actor, g, o)),
         method::MAKE_ACTOR => on(args, |(t,)| h.make_actor(t)),
         method::DESTROY => on(args, |(t,)| h.destroy(t)),
         method::REVERT => on(args, |(c,)| h.write().revert(c)),
-        method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
         method::CHOOSE_SIDE => on(args, |(commit, took)| h.choose_side(commit, took)),
-        method::ADD_CLIENT => on(args, |(kept_on, until)| h.add_client(kept_on, until)),
-        method::CLIENTS => on(args, |()| h.clients()),
-        method::REMOVE_CLIENT => on(args, |(t,)| h.remove_client(t)),
-        method::ROTATE_CLIENT_SECRET => on(args, |(t,)| h.rotate_client_secret(t)),
         _ => read_row(h, method, args, limit),
     }
 }

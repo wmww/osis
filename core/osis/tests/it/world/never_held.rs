@@ -99,7 +99,7 @@ impl World {
                 if !by.filter(|_| given.is_some()).is_some_and(|i| self.hand(i, u, x).is_ok()) {
                     let root = self.root(x);
                     // a strong to a thing it holds no role on names a thing it does not hold
-                    self.expect(x, move |k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(n) if n.target.0 == u));
+                    self.expect(x, move |k| k.about(osis::internals::core_types::NotificationKind::NotHeld, u));
                     crate::common::TestWrites::commit_with(self.db(x), |w| w.at(root, osis::core::HOLDS).add(&osis::Strong(u))).unwrap();
                     self.log.held.insert((u, x));
                 }

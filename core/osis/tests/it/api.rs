@@ -316,7 +316,7 @@ fn an_unreadable_link_fails_only_its_position() {
     }
     assert_eq!(b.at(t, k.clone()).get().unwrap(), Some(Value::Map(osis_base::ValueMap::from([(Value::Int(1), s("small"))]))));
     assert_eq!(b.at(t, k.clone()).path::<String>(p![osis::FieldId(1)]).get().unwrap().as_deref(), Some("small"));
-    assert!(crate::common::notified(&b).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Unreadable(x) if x.thing.0 == t)), "an unreadable link told");
+    assert!(crate::common::notified(&b).iter().any(|(k, _)| k.about(osis::core::NotificationKind::Unreadable, t)), "an unreadable link told");
 }
 
 // spec/permissions.md §1, notes/api.md Writes: roles are checked locally before signing:
@@ -1027,40 +1027,6 @@ fn a_create_cut_short_is_run_again() {
         }
     }
     assert_eq!(again, 2, "before the rows, and before the root");
-}
-
-// notes/api.md Errors: `add_client` mints its thing and actor and lists it as a client at
-// once, so storage failing at any of its durable writes leaves both or neither: a call that
-// failed minted nothing, and calling it again mints one thing.
-#[test]
-fn a_failed_add_client_minted_nothing() {
-    use osis::internals::{Fault, Faults, with_engine};
-    for n in 0.. {
-        let faults = Faults::new();
-        let store = osis::internals::faulty_store(faults.clone());
-        let c = clock();
-        let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
-        // the things whose creation is held
-        let things = |db: &Osis| with_engine(db, |e| e.commit_ids().iter().filter_map(|c| e.header(c)).flat_map(|h| h.aspects.iter().filter(|a| a.ak.as_str() == "created.0").map(|a| a.tid).collect::<Vec<_>>()).collect::<std::collections::BTreeSet<_>>().len());
-        let before = things(&db);
-        faults.at(n, Fault::Fail);
-        let r = db.add_client(db.node_root(), None).map(|(t, _)| t);
-        if faults.writes() <= n {
-            assert!(r.is_ok(), "no fault: {r:?}");
-            break;
-        }
-        faults.revive();
-        assert!(matches!(r, Ok(_) | Err(Error::Storage(_))), "write {n}: {r:?}");
-        assert_eq!(db.close().unwrap(), osis::Close::Closed);
-        osis::internals::power_cut(&store);
-        let db = osis::internals::open(cfg(1, store, &c)).unwrap();
-        let clients: Vec<osis::ActorId> = db.clients().unwrap().into_iter().map(|c| c.actor).collect();
-        let held = things(&db);
-        match r {
-            Ok(t) => assert_eq!((clients, held), (vec![t], before + 1), "write {n}: Ok, landed"),
-            Err(_) => assert_eq!((clients, held), (vec![], before), "write {n}: Storage, nothing minted"),
-        }
-    }
 }
 
 // notes/committed-views.md, Principle: a read waits for no writer, and shows the node as the writer last left it

@@ -306,32 +306,6 @@ impl Osis {
         })
     }
 
-    /// The things this node retains a read-only copy of after being revoked from them (for a client
-    /// with an actor of its own, those it reads). A copy reads as before, and nothing syncs or writes it.
-    /// `drop_retained_copy` erases one.
-    pub fn retained_copies(&self) -> Result<Vec<Tid>> {
-        if !self.has_store() {
-            return self.forward(crate::port::method::RETAINED_COPIES, ());
-        }
-        Ok(self.engine(|e| {
-            let mut v = e.kept_copies();
-            // acting as an actor: the copies it reads
-            if let Some(a) = self.acting {
-                v.retain(|x| e.copy_readable_by(&a, x));
-            }
-            v
-        }))
-    }
-
-    /// Erases the retained copy of `thing`, and what only it retained: its disk space is this user's.
-    pub fn drop_retained_copy(&self, thing: Tid) -> Result<()> {
-        if !self.has_store() {
-            return self.forward(crate::port::method::DROP_RETAINED_COPY, (thing,));
-        }
-        self.engine(|e| e.erase_copies(&[thing]))?;
-        Ok(())
-    }
-
     /// Makes a share link to `target` with `role` (read or above: `Invalid` below). Anyone
     /// holding the link can redeem it until `until` or until its role is revoked (`set_role`). It is kept on `kept_on`, a thing this node has admin on
     /// (`Permission` otherwise): every node that reads `kept_on` lists it (`links`), and any of them with admin on `target` ends

@@ -8,7 +8,7 @@ pub mod driver;
 pub mod never_held;
 
 use crate::common::TestReads as _;
-use osis::internals::core_types::{NotificationKind as N, StoreReport};
+use osis::internals::core_types::NotificationKind as N;
 use osis::internals::{Clock, Fault, Faults, ManualClock, ManualNet};
 use osis::{ActorId, MemStore, Osis, Role, RoleOpts, Tid, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -256,7 +256,7 @@ impl World {
             Ok(t)
         })
         .unwrap();
-        self.db(i).publish_dial_on(&[home]).unwrap();
+        crate::common::dialed_on(self.db(i), &[home]);
         self.homes.push(home);
         i
     }
@@ -351,7 +351,7 @@ impl World {
 
     /// From now on node `i` may notify of a kind `f` takes (`ManualNet::expect`): what the world
     /// did provokes it. Every other notification fails the run.
-    pub fn expect(&self, i: usize, f: impl Fn(&N) -> bool + Send + Sync + 'static) {
+    pub fn expect(&self, i: usize, f: impl Fn(&osis::internals::engine::Note) -> bool + Send + Sync + 'static) {
         let p = self.root(i);
         self.net.expect(move |n, k| n == p && f(k));
     }
@@ -456,13 +456,13 @@ impl World {
             for j in self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !unseen.contains(j)) {
                 if !osis::internals::with_engine(self.db(p), |e| e.grantable(&self.party(j))) {
                     let by = self.party(p);
-                    self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t && !x.by.is_empty() && x.by.iter().all(|b| *b == by)));
+                    self.expect(j, move |k| k.about(N::Stranded, t) && !k.actors.is_empty() && k.actors.iter().all(|b| *b == by));
                 }
             }
             drops.push((p, unheard, unseen));
         }
         for i in 0..self.nodes.len() {
-            self.expect(i, move |k| matches!(k, N::Fork(f) if f.thing.0 == t));
+            self.expect(i, move |k| k.about(N::Fork, t));
         }
         self.remove(a, t, b)?;
         self.remove(b, t, a)?;
@@ -518,7 +518,7 @@ impl World {
         self.log.sides.get_mut(&t).unwrap().insert(j, side);
         // who reaches nobody on the side it takes has no key of it, and is told so
         if !self.reached_on(&t, j, side) {
-            self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
+            self.expect(j, move |k| k.about(N::Stranded, t));
         }
         self.run();
     }
@@ -542,7 +542,7 @@ impl World {
         let (me, off) = (self.party(i), self.off.clone());
         self.expect(i, move |k| {
             let off = off.lock().unwrap();
-            matches!(k, N::Stranded(x) if off.contains(&me) || x.by.iter().any(|b| off.contains(b)))
+            k.kind == N::Stranded && (off.contains(&me) || k.actors.iter().any(|b| off.contains(b)))
         });
     }
 
@@ -564,7 +564,7 @@ impl World {
         self.net.set_online(self.nodes[i].fab, false);
         let db = self.nodes[i].db.take().expect("node is up");
         if power_lost {
-            self.expect(i, |k| matches!(k, N::Store(x) if x.reason == StoreReport::Unclosed));
+            self.expect(i, |k| k.kind == N::Unclosed);
             // the node ends with the device down, so nothing of it is written after the crash
             self.nodes[i].faults.at(0, Fault::Crash);
             assert!(matches!(db.close().unwrap(), osis::Close::Closed), "node {i} still open elsewhere");
@@ -600,7 +600,7 @@ impl World {
         self.nodes[i].faults.revive();
         if fired {
             // the failed write ended the session without closing it
-            self.expect(i, |k| matches!(k, N::Store(x) if x.reason == StoreReport::Unclosed));
+            self.expect(i, |k| k.kind == N::Unclosed);
             self.log.failed_writes += 1;
             let r = self.db(i).at(self.homes[i], key(0)).get();
             assert_eq!(r, Err(osis::Error::Closed), "node {i}: a failed durable write ({fault:?}) closes the node");
@@ -653,7 +653,7 @@ impl World {
         for j in 0..self.nodes.len() {
             if self.nodes[j].skew.load(Ordering::Relaxed).abs_diff(ms) > osis::internals::proto::OFFSET_REPORT_MS {
                 for x in [i, j] {
-                    self.expect(x, |k| matches!(k, N::ClockSkew));
+                    self.expect(x, |k| k.kind == N::ClockSkew);
                 }
             }
         }
@@ -768,8 +768,8 @@ impl World {
     /// of its writes there the lowering left out, which fall, and, left with no role, that a
     /// strong of its own names a thing it no longer holds.
     pub fn revoked_from(&self, j: usize, t: Tid) {
-        self.expect(j, move |k| matches!(k, N::LostAccess(x) if x.thing.0 == t) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t)));
-        self.expect(j, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
+        self.expect(j, move |k| k.about(N::LostAccess, t) || k.about(N::OwnWriteInvalid, t));
+        self.expect(j, move |k| k.about(N::NotHeld, t));
     }
 
     /// Node `j` leaves `t`: its actor's grant there ends (a self-revoke).
@@ -805,7 +805,7 @@ impl World {
         for k in self.readers(&t) {
             let on = |x: usize| !forked || self.log.sides[&t].get(&x) == Some(&i);
             if k != i && on(k) && !self.reach(&t, i, k, on) {
-                self.expect(k, move |n| matches!(n, N::Stranded(x) if x.thing.0 == t && x.by == [by].into()));
+                self.expect(k, move |n| n.about(N::Stranded, t) && n.actors == [by]);
             }
         }
         Ok(())
@@ -916,7 +916,7 @@ impl World {
 
     /// How often node `i` was told it lost access to `t`, or that a write of its own there fell.
     fn losses(&self, i: usize, t: Tid) -> u64 {
-        crate::common::notified(self.db(i)).into_iter().filter(|(k, _)| matches!(k, N::LostAccess(x) if x.thing.0 == t) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t))).map(|x| x.1).sum()
+        crate::common::notified(self.db(i)).into_iter().filter(|(k, _)| k.about(N::LostAccess, t) || k.about(N::OwnWriteInvalid, t)).map(|x| x.1).sum()
     }
 
     /// Node `i`'s write (`set`) or clear at aspect `k` of `t` replaced `before`: pending until it
@@ -927,7 +927,7 @@ impl World {
         if writer {
             self.log.pending.push((t, k, before, set, i, self.losses(i, t)));
         } else {
-            self.expect(i, move |k| matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t)));
+            self.expect(i, move |k| k.about(N::OwnWriteInvalid, t));
         }
     }
 

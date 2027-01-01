@@ -227,7 +227,7 @@ fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Gives>) -> Res
     w.expect(move |_, k| {
         use osis_schema::core_types::NotificationKind as N;
         let on = |x: &osis_base::Weak| chain || x.0 == t;
-        matches!(k, N::LostAccess(x) if on(&x.thing)) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(on))
+        [N::LostAccess, N::OwnWriteInvalid].contains(&k.kind) && k.things.iter().any(on)
     });
     let new = g.map(|g| grant(g.role()));
     w.write(i, |e| e.lower(&t, &Lowering { actor, new, retain: None })).map(|_| String::new()).map_err(|e| e.to_string())

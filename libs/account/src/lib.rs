@@ -21,7 +21,7 @@
 
 use osis_base as base;
 use osis_crypto as crypto;
-use osis::core::{BODY, CAPS, DIAL, HOLDS, NAME, RETENTION, RetentionSetting, SETTINGS};
+use osis::core::{BODY, DIAL_ON, HOLDS, NAME, RETENTION, RetentionSetting, SETTINGS};
 use osis::{ActorId, Aspect, Error, Grant, Link, LinkInfo, LinkOpts, Osis, Reads, Result, Role, RoleOpts, Store, Tid, Value, Weak};
 use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
@@ -209,6 +209,22 @@ pub struct AccountNode {
     pub role: Role,
 }
 
+/// The thing `db`'s node keeps its settings on, while it may write that: one revoked from it, or lowered, acts for nobody.
+fn acted_for(db: &Reads) -> Result<Option<Tid>> {
+    let Some(Weak(t)) = db.at(db.node_root(), SETTINGS).get()? else { return Ok(None) };
+    let role = db.at(t, osis::core::GRANTS).get()?.unwrap_or_default().get(&db.node_actor()).map(|g| g.role);
+    Ok((role >= Some(Role::Write)).then_some(t))
+}
+
+/// The key of an aspect of osis's own that only this clears.
+fn core_key(ak: &str) -> Result<osis::Aspect<osis::Value>> {
+    let key = osis::Ak::new(ak).ok().zip(osis::Schema::parse("", "revision 1;").ok()).and_then(|(ak, s)| s.key(&ak));
+    match key {
+        Some(osis::AnyKey::Aspect(k)) => Ok(k),
+        _ => Err(Error::Invalid(format!("{ak} is no aspect of osis's own with a value"))),
+    }
+}
+
 impl Account {
     /// Makes an account on `db`, a node acting for none yet, with its profile: the node becomes
     /// its first admin node, keeping its dial entry on both. `Invalid` on a node that acts for an
@@ -218,7 +234,7 @@ impl Account {
             return Err(Error::Invalid(format!("this node acts for {} already", a.actor())));
         }
         let (root, node) = (db.node_root(), db.node_actor());
-        let thing = match db.settings_thing()? {
+        let thing = match acted_for(db)? {
             Some(a) if db.at(root, MAKING).get()? == Some(Weak(a)) => a,
             Some(a) => return Err(Error::Invalid(format!("this node acts for {a}, and not all of it is here yet"))),
             None => {
@@ -256,7 +272,7 @@ impl Account {
     /// node has write or admin on (as `nodes` counts it). None once it learns its
     /// revoke (`revoke_node`) or a lowering below write; `make` then makes it another.
     pub fn of(db: &Reads) -> Result<Option<Account>> {
-        let Some(thing) = db.settings_thing()? else { return Ok(None) };
+        let Some(thing) = acted_for(db)? else { return Ok(None) };
         Ok(Realm::of(db, thing)?.map(|realm| Account { realm }))
     }
 
@@ -300,11 +316,11 @@ impl Account {
             // each a write of its own: the account is written as the node, its profile as the account
             for t in std::iter::once(a).chain(self.realm.profile(db)?) {
                 let mut w = db.write();
-                w.at(t, DIAL).remove()?;
+                w.at(t, core_key("dial.0")?).remove()?;
                 w.commit()?;
             }
             let mut w = db.write();
-            w.at(a, CAPS).path::<osis::Value>(osis::p![node]).remove()?;
+            w.at(a, core_key("caps^.0")?).path::<osis::Value>(osis::p![node]).remove()?;
             w.commit()?;
             Ok(())
         };
@@ -317,7 +333,9 @@ impl Account {
                 return Err(Error::LeavesNoAdmin { tid: a });
             }
             // a node revoking itself drops its entries first, while it may still write them
-            db.publish_dial_on(&[])?;
+            let mut w = db.write();
+            w.at(db.node_root(), DIAL_ON).remove()?;
+            w.commit()?;
             entries()?;
             role()?;
         } else {
@@ -354,7 +372,10 @@ impl Account {
 impl Realm {
     /// Keeps this node's dial entry on the account and its profile: its other nodes and its contacts dial it by these.
     fn publish_dial(&self, db: &Osis) -> Result<()> {
-        db.publish_dial_on(&std::iter::once(self.thing).chain(self.profile(db)?).collect::<Vec<_>>())
+        let on = std::iter::once(self.thing).chain(self.profile(db)?).map(Weak).collect();
+        let mut w = db.write();
+        w.at(db.node_root(), DIAL_ON).set(&on)?;
+        w.commit().map(drop)
     }
 }
 

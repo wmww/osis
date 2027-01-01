@@ -78,21 +78,22 @@ pub mod core {
     /// What a thing keeps of replaced content, by aspect, and the expiry its writes get. An admin
     /// sets it, at any time.
     pub const RETENTION: osis_schema::Aspect<RetentionSetting> = osis_schema::Aspect::new(osis_commit::retention::RETENTION, &osis_schema::CORE);
-    /// Each node's limits on what other nodes may make it store of what it keeps for them
-    /// unread, by its actor (`node_actor()`), on the thing it keeps its settings on (`settings_thing()`):
-    /// that thing's admins set any node's, `at(s, CAPS).path(p![node])`. Absent: the
-    /// defaults.
-    pub use osis_schema::core_types::CAPS;
-    /// Where each node is dialed, by a name that says of no node which it is: its entry written by `publish_dial_on`, kept
-    /// by it alone; an admin drops the entry of a node that is no longer one of the thing's.
-    pub use osis_schema::core_types::{DIAL, Dial};
     /// Who has which role on a thing. Absent where this handle may not read the thing, and changed by `Osis::set_role`
     /// alone. Who is behind an actor is seen on its thing, by those with a role there.
     pub const GRANTS: osis_schema::Aspect<std::collections::BTreeMap<osis_base::ActorId, crate::Grant>> = osis_schema::core_types::roles();
-    /// On a node root (`node_root()`): the thing this node keeps its settings on
-    /// (`settings_thing()`).
+    /// On a node root: the thing that says for whom this node acts, such as an account, and holds what its admins set for it.
+    /// For a library that makes one.
     pub use osis_schema::core_types::SETTINGS;
-    pub use osis_schema::core_types::{Caps, ThingCaps};
+    /// On a node root: the things whose readers are to find this node. It writes on each where it listens, now and as that
+    /// changes. Taken out, what it wrote there stays.
+    pub use osis_schema::core_types::DIAL_ON;
+    /// On a node root: the programs that may use this node from elsewhere (`Osis::connect`), by the actor each is. That is
+    /// the actor of a thing made for it, and the program may do what that actor is granted.
+    ///
+    /// To take one away destroy its `thing` (`Osis::destroy`): at once its sessions end, and its actor's roles count
+    /// nowhere. Its entry then says nothing, and may go whenever. Without its entry a program is shut out at once too, but
+    /// its actor goes on showing among the grants it was given.
+    pub use osis_schema::core_types::{CLIENTS, Client};
     /// On a node root (`node_root()`): what the node tells its user, fired by the node alone and
     /// read by it alone: errors and warnings about its data, its peers and its store, each a
     /// `Notification` naming what it is about. Listen with `on_fire(db.node_root(), NOTIFICATION, ..)`,
@@ -100,8 +101,9 @@ pub mod core {
     /// fire. Kept as the node root's `RETENTION` says (written at first start; a
     /// setting keeping none turns them off). A kind this build does not know reads as `kind:
     /// None`, its `message` and `details` still there.
-    pub use osis_schema::core_types::NOTIFICATION;
-    pub use osis_schema::core_types::{About, ForkFound, NotHeld, Notification, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Things};
+    pub const NOTIFICATION: osis_schema::Signal<Notification> = osis_schema::Signal::new("notification~0", &osis_schema::CORE);
+    pub use osis_schema::core_types::NotificationKind;
+    pub use crate::notification::Notification;
 }
 
 /// Which calls each key kind takes, checked at compile time: value operations do not compile on

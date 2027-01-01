@@ -138,7 +138,7 @@ fn forks_listed_told_and_chosen() {
     let would = |f: &osis::Taking, x: &osis::Osis| f.roles.contains(&(x.author(), Role::Admin));
     assert!(would(&by_a, &a) && !would(&by_a, &b) && would(&by_b, &b) && !would(&by_b, &a));
     // it asks nothing, so it tells nothing
-    assert!(!crate::common::notified(&c).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Fork(_))));
+    assert!(!crate::common::notified(&c).iter().any(|(k, _)| k.kind == osis::core::NotificationKind::Fork));
     assert!(matches!(c.choose_side(by_a.commit, osis::Took::Role(c.author())), Err(osis::Error::Invalid(_))), "no revoke of c");
     for (take, x, y) in [(&by_a, &a, &b), (&by_b, &b, &a)] {
         c.choose_side(take.commit, take.took).unwrap();
@@ -580,7 +580,7 @@ fn team_thing_read_by_a_client() -> (osis::Osis, osis::Tid, osis::ActorId, osis:
     let (_, team) = thing_and_actor(&a);
     let t = a.commit_with(|w| w.create_held()).unwrap();
     a.set_role(t, team, crate::common::full(Role::Write), Default::default()).unwrap();
-    let (client, _) = a.add_client(a.node_root(), None).unwrap();
+    let (client, _) = crate::common::client(&a, a.node_root(), None).unwrap();
     a.set_role(t, client, crate::common::full(Role::Read), Default::default()).unwrap();
     let cl = a.acting_as(client);
     (a, t, team, cl)

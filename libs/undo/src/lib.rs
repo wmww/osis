@@ -7,7 +7,7 @@
 
 #![forbid(unsafe_code)]
 
-use osis::core::{GRANTS, RETENTION};
+use osis::core::{CLIENTS, GRANTS, RETENTION};
 use osis::{ActorId, Ak, Key, Commit, CommitId, Error, Osis, Place, Reads, Result, Scope, Start, Tid, Time, WriteAt};
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -227,7 +227,7 @@ struct Me {
 impl Me {
     fn of(db: &Osis) -> Result<Me> {
         let actor = db.author();
-        let clients = if actor == db.node_actor() { db.clients()?.into_iter().map(|c| c.actor).collect() } else { Vec::new() };
+        let clients = if actor == db.node_actor() { db.at(db.node_root(), CLIENTS).get()?.unwrap_or_default().into_keys().collect() } else { Vec::new() };
         Ok(Me { actor, clients })
     }
 

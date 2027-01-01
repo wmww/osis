@@ -58,12 +58,12 @@ fn listening_publishes_where_the_node_is_dialed() {
     let net = ManualNet::new(c.clone());
     let a = on(&net, 9, &c);
     let (t, u) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
-    a.publish_dial_on(&[t]).unwrap();
+    crate::common::dialed_on(&a, &[t]);
     let key = a.listen(&["peer://203.0.113.5:4040".parse().unwrap(), "peer://127.0.0.1:1".parse().unwrap()]).unwrap()[0].key();
     let list = |t| a.engine(|e| e.get_typed(&t, &ct::DIAL).unwrap()).unwrap_or_default();
     assert_eq!(list(t), [(a.engine(|e| e.name_on(&t)).unwrap(), ct::Dial { key: key.to_vec(), urls: vec!["peer://203.0.113.5:4040".to_string()] })].into(), "global addresses only");
     assert!(list(u).is_empty(), "a thing not named");
-    a.publish_dial_on(&[t, u]).unwrap();
+    crate::common::dialed_on(&a, &[t, u]);
     assert_eq!(list(u), list(t), "named after the listen: published at once");
     a.rotate_peer_address().unwrap();
     for t in [t, u] {
@@ -85,7 +85,7 @@ fn a_pass_end_bringing_nothing_reads_no_dial_list() {
     let net = ManualNet::new(c.clone());
     let a = on(&net, 9, &c);
     let t = a.commit_with(|w| w.create_held()).unwrap();
-    a.publish_dial_on(&[t]).unwrap();
+    crate::common::dialed_on(&a, &[t]);
     a.listen(&["peer://203.0.113.5:4040".parse().unwrap()]).unwrap();
     let reads = || {
         costs::take();
@@ -146,11 +146,8 @@ fn a_strong_nothing_carries_is_reported() {
     w.at(x, osis::core::HOLDS).add(&osis::Strong(never)).unwrap();
     w.at(x, osis::core::HOLDS).add(&osis::Strong(held)).unwrap();
     w.commit().unwrap().unwrap();
-    let told: Vec<_> = crate::common::notified(&db).into_iter().filter_map(|(k, _)| match k {
-        osis::core::NotificationKind::NotHeld(x) => Some((x.thing.0, x.target.0)),
-        _ => None,
-    }).collect();
-    assert_eq!(told, vec![(x, never)]);
+    let told: Vec<_> = crate::common::notified(&db).into_iter().filter_map(|(k, _)| (k.kind == osis::core::NotificationKind::NotHeld).then(|| k.things.iter().map(|t| t.0).collect::<Vec<_>>())).collect();
+    assert_eq!(told, vec![vec![x, never]]);
 }
 
 // spec/sync-status.md §3: a wait on a thing that never arrives runs on, and status knows
@@ -230,8 +227,8 @@ fn port_node() -> (Osis, osis::Tid, osis::ActorId, [u8; 32]) {
     let t = w.create_held().unwrap();
     w.at(t, crate::common::untyped("x:v.0")).set(&Value::Int(5)).unwrap();
     w.commit().unwrap();
-    let (client, secret) = db.add_client(db.node_root(), None).unwrap();
-    (db, t, client, *secret.expose())
+    let (client, secret) = crate::common::client(&db, db.node_root(), None).unwrap();
+    (db, t, client, crate::common::bytes(&secret))
 }
 
 // spec/sync-transport.md §6 (Auth): a main session on the unix transport sends no secret, and then
@@ -395,7 +392,7 @@ fn the_publics_grant_round_trip() {
     let t = w.create_held().unwrap();
     w.at(t, osis::core::NAME).set(&"open".to_string()).unwrap();
     w.commit().unwrap();
-    let (client, _) = a.add_client(a.node_root(), None).unwrap();
+    let (client, _) = crate::common::client(&a, a.node_root(), None).unwrap();
     let client = osis::internals::Internals::acting_as(&a, client);
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "a client granted nothing");
     a.set_role(t, ActorId::PUBLIC, crate::common::full(Role::Read), Default::default()).unwrap();
@@ -440,12 +437,12 @@ fn a_reader_revoked_and_granted_again_redeems_a_locator() {
     w.at(a.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.at(t, osis::core::NAME).set(&"v".to_string()).unwrap();
     w.commit().unwrap();
-    a.publish_dial_on(&[t]).unwrap();
+    crate::common::dialed_on(&a, &[t]);
     grant_stranger(&a, t, &b, Role::Read);
     assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node_root())).unwrap(), t);
     net.run();
     let bn = b.node_root();
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(x) if x.thing.0 == t));
+    net.expect(move |n, k| n == bn && k.about(N::LostAccess, t));
     a.set_role(t, b.author(), None, RoleOpts::default()).unwrap();
     net.run();
     assert_eq!(b.role_on(t).unwrap(), None, "revoked");

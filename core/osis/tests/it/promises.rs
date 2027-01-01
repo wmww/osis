@@ -273,7 +273,7 @@ fn a_reader_whose_seal_went_with_its_writer_is_stranded_until_it_is_back() {
     w.online(0, false);
     // an hour each: the pass it asks for the seal through, and the one after
     (0..3).for_each(|_| w.run());
-    let told = |w: &World| crate::common::notified(w.db(1)).iter().filter(|k| matches!(&k.0, N::Stranded(x) if x.by == [w.party(0)].into())).count();
+    let told = |w: &World| crate::common::notified(w.db(1)).iter().filter(|k| k.0.kind == N::Stranded && k.0.actors == [w.party(0)]).count();
     assert_eq!(told(&w), 1);
     w.quiet();
     let v = w.write(0, t, 0).unwrap();
@@ -528,7 +528,7 @@ fn a_grant_raced_by_a_rotation_reads_once_resealed() {
     w.online(1, false);
     w.remove(1, t, 3).unwrap();
     // stranded at node 1's key until re-sealed
-    w.expect(2, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
+    w.expect(2, move |k| k.about(N::Stranded, t));
     w.share(0, t, 2, Role::Read).unwrap();
     w.quiet();
     let v = w.write(1, t, 0).unwrap();
@@ -899,7 +899,7 @@ fn who_is_reached_through_one_revoked_is_stranded() {
     w.remove(0, t, 1).unwrap();
     w.quiet();
     let told = crate::common::notified(w.db(2));
-    assert!(told.iter().any(|k| matches!(&k.0, N::Stranded(x) if x.by == [w.party(0)].into())), "{told:?}");
+    assert!(told.iter().any(|k| k.0.kind == N::Stranded && k.0.actors == [w.party(0)]), "{told:?}");
     w.contact(0, 2).unwrap();
     let v = w.write(0, t, 0).unwrap();
     w.quiet();
@@ -1188,7 +1188,7 @@ fn a_link_joiner_revoked_and_granted_again_dials_the_links_peers() {
     w.link(0, t, 1, Role::Write).unwrap();
     w.quiet();
     w.remove(0, t, 1).unwrap();
-    w.expect(1, |k| matches!(k, N::LostAccess(_)));
+    w.expect(1, |k| k.kind == N::LostAccess);
     w.quiet();
     w.net.advance(3_600_000);
     w.run();
@@ -1420,7 +1420,7 @@ fn a_strong_decides_what_syncs_and_a_role_only_how() {
     w.check();
     assert!(!w.db(1).aspects(t).map(|a| !a.is_empty()).unwrap(), "out of the closure, though granted");
     let theirs = w.root(2);
-    w.expect(2, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
+    w.expect(2, move |k| k.about(N::NotHeld, t));
     crate::common::TestWrites::commit_with(w.db(2), |x| x.at(theirs, osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     w.quiet();
     assert_eq!(w.read(2, t, 0), None, "a strong without a role reads nothing");
@@ -1556,7 +1556,7 @@ fn a_second_answer_withdraws_no_first() {
     w.quiet();
     (0..4).for_each(|i| {
         w.online(i, false);
-        w.expect(i, |k| matches!(k, osis::core::NotificationKind::Fork(_) | osis::core::NotificationKind::Stranded(_)));
+        w.expect(i, |k| [osis::core::NotificationKind::Fork, osis::core::NotificationKind::Stranded].contains(&k.kind));
     });
     let revokes = |w: &World, by: usize, whom: usize| w.db(by).set_role(t, w.party(whom), None, osis::RoleOpts::default()).unwrap();
     for (by, whom) in [(1, 0), (2, 0), (0, 1), (0, 2)] {
@@ -1776,7 +1776,7 @@ fn an_actor_of_a_thing_revoked_holds_what_one_never_granted_does() {
     }
     w.share(0, q, t, Role::Write).unwrap();
     let root = w.root(t);
-    w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
+    w.expect(t, move |k| k.about(N::NotHeld, x));
     crate::common::TestWrites::commit_with(w.db(t), |c| c.at(root, osis::core::HOLDS).add(&osis::Strong(x))).unwrap();
     w.quiet();
     w.holds_alike(1, t, x, &[(as_q, as_p)], &format!("node 1, a writer of p, revoked from {x},"));
@@ -1812,14 +1812,14 @@ fn a_reader_of_an_actor_revoked_holds_of_its_thing_what_one_never_granted_does()
         w.contact(t, i).unwrap();
     }
     let root = w.root(t);
-    w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
+    w.expect(t, move |k| k.about(N::NotHeld, x));
     crate::common::TestWrites::commit_with(w.db(t), |c| c.at(root, osis::core::HOLDS).add(&osis::Strong(x))).unwrap();
     w.quiet();
     w.holds_alike(1, t, x, &[], &format!("node 1, a reader of p, revoked from p and so from {x},"));
 }
 
 fn told_lost(w: &World, i: usize, t: Tid) -> bool {
-    crate::common::notified(w.db(i)).iter().any(|(k, _)| matches!(k, N::LostAccess(x) if x.thing.0 == t))
+    crate::common::notified(w.db(i)).iter().any(|(k, _)| k.about(N::LostAccess, t))
 }
 
 // notes/notifications.md (`lost_access`): node 1 reads t through g and h; it leaves g
@@ -1862,7 +1862,7 @@ fn a_record_blob_let_go_is_fetched_again_once_its_record_is_awaited() {
     w.quiet();
     w.skew(0, 6 * 3_600_000);
     // the grantee's own grant waits on the clock too
-    w.expect(2, |k| matches!(k, N::Stranded(_)));
+    w.expect(2, |k| k.kind == N::Stranded);
     w.grant(0, t, 2, Role::Write, false).unwrap();
     w.quiet();
     w.net.advance(6 * 3_600_000);

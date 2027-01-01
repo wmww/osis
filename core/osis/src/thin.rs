@@ -10,13 +10,13 @@ use std::path::Path;
 /// How to log in to a node (`Osis::connect`), and as what.
 #[derive(Clone, Debug)]
 pub enum NodeLogin {
-    /// At `addr`, as the client `secret` proves (`Osis::add_client`): the node says which actor
+    /// At `addr`, as the client `secret` proves (`core::CLIENTS`): the node says which actor
     /// that makes it (`Osis::author`).
     Client {
         /// Where the node is.
         addr: Address,
         /// What proves who this client is.
-        secret: crate::ClientSecret,
+        secret: crate::Secret,
     },
     /// On a `unix://` URL the node listens at (`Osis::listen`), as the node itself: the kernel
     /// lets in only processes of the node's own user.
@@ -25,7 +25,7 @@ pub enum NodeLogin {
 
 impl NodeLogin {
     /// Where to dial and the secret to show (none on a socket).
-    fn parts(&self) -> Result<(Address, Option<crate::ClientSecret>)> {
+    fn parts(&self) -> Result<(Address, Option<crate::Secret>)> {
         match self {
             NodeLogin::Client { addr, .. } if is_socket(&addr.at.url) => Err(Error::Invalid(format!("{addr}: a socket takes no secret (NodeLogin::Socket)"))),
             NodeLogin::Client { addr, secret } => Ok((addr.clone(), Some(secret.clone()))),

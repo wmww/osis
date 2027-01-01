@@ -180,7 +180,7 @@ impl Told {
 pub(crate) struct Remote {
     pub addr: Address,
     /// The bearer secret; none for a main session (the unix transport).
-    secret: Option<crate::ClientSecret>,
+    secret: Option<crate::Secret>,
     session: [u8; 16],
     conn: Option<ConnId>,
     state: State,
@@ -200,7 +200,7 @@ pub(crate) struct Remote {
 }
 
 impl Remote {
-    fn new(addr: Address, secret: Option<crate::ClientSecret>, session: [u8; 16]) -> Remote {
+    fn new(addr: Address, secret: Option<crate::Secret>, session: [u8; 16]) -> Remote {
         Remote { addr, secret, session, conn: None, state: State::Down(Error::Network("not connected".into())), was_up: false, who: None, calls: BTreeMap::new(), nonce: 0, writes: BTreeMap::new(), listens: BTreeMap::new(), waits: BTreeMap::new(), waited: 0, ready: Vec::new() }
     }
 }
@@ -456,7 +456,7 @@ pub(crate) fn reply(db: &Reads, conn: ConnId, id: RequestId, m: Msg) {
 }
 
 fn who(v: Value) -> Result<Thin> {
-    let (author, actor, root, _settings): (ActorId, ActorId, Tid, Option<Tid>) = Form::from_wire(v)?;
+    let (author, actor, root): (ActorId, ActorId, Tid) = Form::from_wire(v)?;
     Ok(Thin { author, actor, root })
 }
 
@@ -642,7 +642,7 @@ impl Reads {
 
     /// Connects to the node at `addr` (`secret`: as a client's actor; none: a main session), and
     /// waits until it is up or refused.
-    pub(crate) async fn log_in(&self, addr: Address, secret: Option<crate::ClientSecret>) -> Result<Thin> {
+    pub(crate) async fn log_in(&self, addr: Address, secret: Option<crate::Secret>) -> Result<Thin> {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
         let mut session = [0u8; 16];
         osis_crypto::Rng::fill_bytes(&mut osis_crypto::OsRng, &mut session);

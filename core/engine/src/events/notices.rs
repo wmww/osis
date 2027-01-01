@@ -8,13 +8,7 @@
 
 use osis_base::{ActorId, CommitId, Mono, Tid, Weak};
 use osis_schema::core_types::NotificationKind as K;
-use osis_schema::core_types::{About, ForkFound, KeyFork, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Stranded, Things};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// `things` as weaks.
-pub fn weaks(things: impl IntoIterator<Item = Tid>) -> BTreeSet<Weak> {
-    things.into_iter().map(Weak).collect()
-}
 
 /// Open reports per kind naming a subject of their own; past it, one overflow report per kind. A
 /// resource bound: at 0 every report of a kind is the overflow's, at infinity a flood from k
@@ -29,17 +23,52 @@ pub const FIRST_EDIT_MS: u64 = 1_000;
 /// doubling apart.
 pub const QUIET_MS: u64 = 3_600_000;
 
-/// One occurrence as noted: what happened, for a person and for a developer.
+/// One occurrence as noted: what happened, for a person and for a developer, and what it names, as its kind says
+/// (schema/core.osis `notification_kind`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
-    pub kind: NotificationKind,
+    pub kind: K,
     pub message: String,
     pub details: String,
+    pub things: Vec<Weak>,
+    pub actors: Vec<ActorId>,
+    pub commit: Option<CommitId>,
+}
+
+/// Why data from another node was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Not a well-formed commit, or failing its own checks.
+    Malformed,
+    /// One session's counters used twice.
+    DoubleSigned,
+    /// A creation record colliding with a held one for the same tid.
+    CollidingRecord,
 }
 
 impl Note {
-    pub fn new(kind: NotificationKind, message: impl Into<String>, details: impl Into<String>) -> Note {
-        Note { kind, message: message.into(), details: details.into() }
+    pub fn new(kind: K, message: impl Into<String>, details: impl Into<String>) -> Note {
+        Note { kind, message: message.into(), details: details.into(), things: Vec::new(), actors: Vec::new(), commit: None }
+    }
+
+    fn on(mut self, things: impl IntoIterator<Item = Tid>) -> Note {
+        self.things = things.into_iter().map(Weak).collect();
+        self
+    }
+
+    fn by(mut self, actors: impl IntoIterator<Item = ActorId>) -> Note {
+        self.actors = actors.into_iter().collect();
+        self
+    }
+
+    fn of(mut self, commit: impl Into<Option<CommitId>>) -> Note {
+        self.commit = commit.into();
+        self
+    }
+
+    /// Whether it is of `kind` and names `thing`.
+    pub fn about(&self, kind: K, thing: Tid) -> bool {
+        self.kind == kind && self.things.contains(&Weak(thing))
     }
 
     /// Data from another node refused.
@@ -49,48 +78,48 @@ impl Note {
             Refusal::DoubleSigned => "Data from another device was refused: its writer signed two different changes as one.",
             Refusal::CollidingRecord => "Data from another device was refused: it claims a thing this device already knows as another.",
         };
-        Note::new(K::Refused(Refused { reason, author, things: weaks(things), commit }), message, details)
+        Note::new(K::Refused, message, details).on(things).by(author).of(commit)
     }
 
     /// A commit set aside for a fault of this node.
     pub fn fault(things: Vec<Tid>, commit: Option<CommitId>, details: impl Into<String>) -> Note {
         let message = "This device failed to apply data from another device, for a fault of its own (a bug, or damaged storage). It tries again when opened. Worth reporting as a bug.";
-        Note::new(K::Store(StoreNote { reason: StoreReport::Fault, things: weaks(things), commit }), message, details)
+        Note::new(K::Fault, message, details).on(things).of(commit)
     }
 
     /// A commit of a newer format.
     pub fn parked(things: Vec<Tid>, commit: CommitId, author: Option<ActorId>) -> Note {
-        Note::new(K::Parked(Parked { things: weaks(things), commit: Some(commit), author }), "Data from a newer version of osis waits here: an update may read it.", "")
+        Note::new(K::Parked, "Data from a newer version of osis waits here: an update may read it.", "").on(things).by(author).of(commit)
     }
 
     /// Own commits turned invalid.
     pub fn own_write_invalid(commit: CommitId, things: Vec<Tid>) -> Note {
-        Note::new(K::OwnWriteInvalid(OwnWriteInvalid { commit, things: weaks(things) }), "A change made on this device no longer counts (its writer lost the role to make it). Make it again if it still matters.", "")
+        Note::new(K::OwnWriteInvalid, "A change made on this device no longer counts (its writer lost the role to make it). Make it again if it still matters.", "").on(things).of(commit)
     }
 
     /// Read access lost.
     pub fn lost_access(thing: Tid, details: impl Into<String>) -> Note {
-        Note::new(K::LostAccess(About { thing: Weak(thing) }), "This device can no longer read a thing: its access was revoked.", details)
+        Note::new(K::LostAccess, "This device can no longer read a thing: its access was revoked.", details).on([thing])
     }
 
     /// A write made in the background that could not commit, and waits.
     pub fn uncommitted(things: Vec<Tid>, details: impl Into<String>) -> Note {
-        Note::new(K::Uncommitted(Things { things: weaks(things) }), "A change made in the background could not be saved yet. It is tried again.", details)
+        Note::new(K::Uncommitted, "A change made in the background could not be saved yet. It is tried again.", details).on(things)
     }
 
-    /// A fork found.
-    pub fn fork(x: ForkFound) -> Note {
-        Note::new(K::Fork(x), "People revoked each other from a thing, none having seen the other's revoke. Choose whose revoke stands on this device.", "")
+    /// One party of a fork on `thing`: in `commit`, `author` took from `from`.
+    pub fn fork(thing: Tid, author: ActorId, from: Option<ActorId>, commit: CommitId) -> Note {
+        Note::new(K::Fork, "People revoked each other from a thing, none having seen the other's revoke. Choose whose revoke stands on this device.", "").on([thing]).by([author].into_iter().chain(from)).of(commit)
     }
 
-    /// A fork of an actor's keys.
-    pub fn key_fork(x: KeyFork) -> Note {
-        Note::new(K::KeyFork(x), "The keys of someone were replaced twice, neither having seen the other. Choose which keys this device goes by.", "")
+    /// One party of a fork of `actor`'s keys.
+    pub fn key_fork(actor: ActorId, succession: CommitId) -> Note {
+        Note::new(K::Fork, "The keys of someone were replaced twice, neither having seen the other. Choose which keys this device goes by.", "").by([actor]).of(succession)
     }
 
     /// Stranded on `thing`; `by`: whose writes stranded it.
     pub fn stranded(thing: Tid, by: &BTreeSet<ActorId>) -> Note {
-        Note::new(K::Stranded(Stranded { thing: Weak(thing), by: by.iter().copied().collect() }), "This device cannot read new changes of a thing until someone with access to it is online.", "")
+        Note::new(K::Stranded, "This device cannot read new changes of a thing until someone with access to it is online.", "").on([thing]).by(by.iter().copied())
     }
 
     /// This node's clock and a peer's differ.
@@ -105,46 +134,34 @@ impl Note {
 
     /// A stored value of `thing` did not match the reader's type.
     pub fn mismatch(thing: Tid, details: impl Into<String>) -> Note {
-        Note::new(K::Mismatch(About { thing: Weak(thing) }), "A value of a thing did not have the type this app reads, and was left out.", details)
+        Note::new(K::Mismatch, "A value of a thing did not have the type this app reads, and was left out.", details).on([thing])
     }
 
     /// A large value of `thing` could not be read.
     pub fn unreadable(thing: Tid, details: impl Into<String>) -> Note {
-        Note::new(K::Unreadable(About { thing: Weak(thing) }), "Part of a large value of a thing could not be read yet, and was left out.", details)
+        Note::new(K::Unreadable, "Part of a large value of a thing could not be read yet, and was left out.", details).on([thing])
     }
 
     /// `thing` holds a strong to `target`, not held here.
     pub fn not_held(thing: Tid, target: Tid) -> Note {
-        Note::new(K::NotHeld(osis_schema::core_types::NotHeld { thing: Weak(thing), target: Weak(target) }), "A thing refers to a thing this device does not have, so it does not sync it.", "")
+        Note::new(K::NotHeld, "A thing refers to a thing this device does not have, so it does not sync it.", "").on([thing, target])
     }
 
-    /// About the local store, naming nothing.
-    pub fn store(reason: StoreReport, details: impl Into<String>) -> Note {
-        let message = match reason {
-            StoreReport::Readable => "This device's data store can be read by other users of the device.",
-            StoreReport::Fault => "This device failed to apply data, for a fault of its own.",
-            StoreReport::Unclosed => "The last session ended without closing (a crash, a power cut, or a failed write). What was saved is kept.",
-        };
-        Note::new(K::Store(StoreNote { reason, things: BTreeSet::new(), commit: None }), message, details)
+    /// A file of the store that others can read.
+    pub fn store_readable(details: impl Into<String>) -> Note {
+        Note::new(K::StoreReadable, "This device's data store can be read by other users of the device.", details)
     }
 
-    /// What its report is per (`SUBJECTS`): the thing it is about, or the author of what was
-    /// refused; none for a kind about the node.
+    /// The last session did not close.
+    pub fn unclosed() -> Note {
+        Note::new(K::Unclosed, "The last session ended without closing (a crash, a power cut, or a failed write). What was saved is kept.", "")
+    }
+
+    /// What its report is per (`SUBJECTS`): whose data was refused or waits, else the thing it is about, else the actor; none for
+    /// a kind about the node.
     fn subject(&self) -> Option<Subject> {
-        let first = |s: &BTreeSet<Weak>| s.first().map(|w| Subject::Thing(w.0));
-        match &self.kind {
-            K::Fork(x) => Some(Subject::Thing(x.thing.0)),
-            K::KeyFork(x) => Some(Subject::Actor(x.actor)),
-            K::Stranded(x) => Some(Subject::Thing(x.thing.0)),
-            K::LostAccess(x) | K::Mismatch(x) | K::Unreadable(x) => Some(Subject::Thing(x.thing.0)),
-            K::Refused(x) => x.author.map(Subject::Actor).or_else(|| first(&x.things)),
-            K::Store(x) => first(&x.things),
-            K::OwnWriteInvalid(x) => first(&x.things),
-            K::Uncommitted(x) => first(&x.things),
-            K::NotHeld(x) => Some(Subject::Thing(x.thing.0)),
-            K::Parked(x) => x.author.map(Subject::Actor).or_else(|| first(&x.things)),
-            K::ClockSkew | K::Callback => None,
-        }
+        let (actor, thing) = (self.actors.first().map(|a| Subject::Actor(*a)), self.things.first().map(|w| Subject::Thing(w.0)));
+        if matches!(self.kind, K::Refused | K::Parked) { actor.or(thing) } else { thing.or(actor) }
     }
 }
 
@@ -186,9 +203,9 @@ impl Report {
     }
 }
 
-/// A report's key: its kind's case, its subject, whether it is the kind's overflow report (whose
+/// A report's key: its kind, its subject, whether it is the kind's overflow report (whose
 /// subject is none).
-pub type Key = (u64, Option<Subject>, bool);
+pub type Key = (K, Option<Subject>, bool);
 
 /// The open reports, by key.
 #[derive(Clone, Debug, Default)]
@@ -199,10 +216,10 @@ pub struct Notices {
 impl Notices {
     /// Notes one occurrence at `now`.
     pub fn note(&mut self, n: Note, now: Mono) {
-        let case = n.kind.case();
+        let kind = n.kind;
         self.close_quiet(now);
         let subject = n.subject();
-        let key = if self.open.contains_key(&(case, subject, false)) || self.subjects(case) < SUBJECTS { (case, subject, false) } else { (case, None, true) };
+        let key = if self.open.contains_key(&(kind, subject, false)) || self.subjects(kind) < SUBJECTS { (kind, subject, false) } else { (kind, None, true) };
         match self.open.get_mut(&key) {
             Some(r) => {
                 r.count = r.count.saturating_add(1);
@@ -214,8 +231,8 @@ impl Notices {
         }
     }
 
-    fn subjects(&self, case: u64) -> usize {
-        self.open.range((case, None, false)..(case.saturating_add(1), None, false)).filter(|(k, _)| !k.2).count()
+    fn subjects(&self, kind: K) -> usize {
+        self.open.range((kind, None, false)..).take_while(|(k, _)| k.0 == kind).filter(|(k, _)| !k.2).count()
     }
 
     /// Drops the reports quiet for `QUIET_MS` with every occurrence written.
@@ -258,9 +275,9 @@ impl Notices {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     fn mismatch(n: u8) -> Note {
-        Note::new(NotificationKind::Mismatch(About { thing: Weak(Tid::from_bytes([n; 24])) }), "m", "")
+        Note::mismatch(Tid::from_bytes([n; 24]), "")
     }
 
     // notes/notifications.md, Coalescing: past SUBJECTS subjects a kind goes to one
@@ -273,10 +290,10 @@ mod tests {
                 n.note(mismatch(s), Mono(1));
             }
         }
-        n.note(Note::new(NotificationKind::Callback, "c", ""), Mono(1));
+        n.note(Note::callback(""), Mono(1));
         let due = n.due(Mono(1), false);
         assert_eq!(due.len(), SUBJECTS + 2, "SUBJECTS reports, an overflow, the callback");
-        let total: u64 = due.iter().filter(|(k, _)| k.0 == 8).map(|(_, r)| r.count).sum();
+        let total: u64 = due.iter().filter(|(k, _)| k.0 == K::Mismatch).map(|(_, r)| r.count).sum();
         assert_eq!(total, 3 * (SUBJECTS as u64 + 5));
     }
 

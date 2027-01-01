@@ -3,7 +3,7 @@
 //! by the node, kept as its setting says, coalesced per (kind, subject).
 
 use crate::common::*;
-use osis::core::{NOTIFICATION, NotificationKind as K, StoreReport};
+use osis::core::{NOTIFICATION, NotificationKind as K};
 use osis::internals::Internals as _;
 use osis::internals::engine::events::notices::{FIRST_EDIT_MS, SUBJECTS};
 use osis::{Osis, Scope, Start, Tid, Value};
@@ -45,7 +45,7 @@ fn a_flood_is_bounded_commits_with_exact_counts() {
         }
     };
     flood(5);
-    let mismatches = |db: &Osis| -> Vec<u64> { notified(db).into_iter().filter(|(k, _)| matches!(k, K::Mismatch(_))).map(|(_, n)| n).collect() };
+    let mismatches = |db: &Osis| -> Vec<u64> { notified(db).into_iter().filter(|(k, _)| k.kind == K::Mismatch).map(|(_, n)| n).collect() };
     assert_eq!(mismatches(&db).len(), SUBJECTS + 1, "SUBJECTS reports and an overflow");
     assert_eq!(commits(&db), (SUBJECTS + 1, 0), "one fire each, whatever the flood");
     flood(20);
@@ -77,7 +77,7 @@ fn a_clean_close_writes_the_last_counts() {
     }
     assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let db = osis::internals::open(cfg(1, store, &c)).unwrap();
-    let n: Vec<u64> = notified(&db).into_iter().filter(|(k, _)| matches!(k, K::Mismatch(_))).map(|(_, n)| n).collect();
+    let n: Vec<u64> = notified(&db).into_iter().filter(|(k, _)| k.kind == K::Mismatch).map(|(_, n)| n).collect();
     assert_eq!(n, vec![3]);
 }
 
@@ -87,7 +87,7 @@ fn a_clean_close_writes_the_last_counts() {
 #[test]
 fn a_session_ended_without_closing_is_told_at_the_next_open() {
     use osis::internals::{Fault, Faults};
-    let unclosed = |db: &Osis| notified(db).iter().filter(|(k, _)| matches!(k, K::Store(x) if x.reason == StoreReport::Unclosed)).count();
+    let unclosed = |db: &Osis| notified(db).iter().filter(|(k, _)| k.kind == K::Unclosed).count();
     let faults = Faults::new();
     let store = osis::internals::faulty_store(faults.clone());
     let c = clock();
@@ -120,7 +120,7 @@ fn the_node_roots_setting_keeps_notifications_or_turns_them_off() {
         Ok(t)
     }).unwrap();
     mistyped_read(&db, t);
-    let told = |db: &Osis, x: Tid| notified(db).iter().any(|(k, _)| matches!(k, K::Mismatch(m) if m.thing.0 == x));
+    let told = |db: &Osis, x: Tid| notified(db).iter().any(|(k, _)| k.about(K::Mismatch, x));
     assert!(told(&db, t));
     db.commit_with(|w| w.at(node, osis::core::RETENTION).set(&Default::default())).unwrap();
     let t2 = db.commit_with(|w| {
@@ -146,6 +146,9 @@ fn an_unknown_kind_still_reads_as_text() {
         (Value::Int(3), Value::Int(2)),
         (Value::Int(4), Value::Int(1)),
         (Value::Int(5), Value::Int(2)),
+        (Value::Int(6), Value::List(Vec::new())),
+        (Value::Int(7), Value::List(Vec::new())),
+        (Value::Int(8), Value::Enum(0, None)),
     ]));
     let n = NOTIFICATION.decode(&raw).unwrap();
     assert_eq!((n.kind, n.message.as_str(), n.details.as_str(), n.count), (None, "something new happened", "the details", 2));

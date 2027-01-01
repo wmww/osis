@@ -223,18 +223,33 @@ pub fn recv<T>(rx: &Receiver<T>) -> T {
     rx.recv_timeout(Duration::from_secs(20)).expect("callback did not run")
 }
 
+/// The account `shared` made `db` act for.
+fn account_of(db: &Osis) -> Option<Tid> {
+    db.at(db.node_root(), osis::core::SETTINGS).get().unwrap().map(|w| w.0)
+}
+
+/// Keeps where `db` is dialed on `things`.
+pub fn dialed_on(db: &Osis, things: &[Tid]) {
+    db.commit_set(db.node_root(), osis::core::DIAL_ON, &things.iter().copied().map(osis::Weak).collect()).unwrap();
+}
+
+/// The bytes of `s`.
+pub fn bytes(s: &osis::Secret) -> [u8; 32] {
+    osis::internals::base::hex::decode(&s.to_string()).unwrap().try_into().unwrap()
+}
+
 /// What `db`'s tests make is held from here (`Held::create_held`): the home `shared` gave it, else its node root.
 pub fn home(db: &Osis) -> Tid {
     let of = |a: Tid| match db.at(a, untyped("t:home.0")).get().unwrap() {
         Some(osis::Value::Weak(h)) => h,
         x => panic!("no home on {a}: {x:?}"),
     };
-    db.settings_thing().unwrap().map_or(db.node_root(), of)
+    account_of(db).map_or(db.node_root(), of)
 }
 
 /// The actor `db`'s tests mint with and hold roles as: that of the account `shared` made, else its node's.
 pub fn me(db: &Osis) -> ActorId {
-    db.settings_thing().unwrap().map_or(db.node_actor(), |a| *db.actors(a).unwrap().first().unwrap())
+    account_of(db).map_or(db.node_actor(), |a| *db.actors(a).unwrap().first().unwrap())
 }
 
 /// A thing of `db`'s, held, and its actor.
@@ -406,7 +421,18 @@ pub fn notifications(db: &Osis) -> Vec<osis::core::Notification> {
     }).collect()
 }
 
-/// The kinds of `db`'s notifications, with their counts.
-pub fn notified(db: &Osis) -> Vec<(osis::core::NotificationKind, u64)> {
-    notifications(db).into_iter().filter_map(|n| Some((n.kind?, n.count))).collect()
+/// `db`'s notifications as its engine notes them, with their counts.
+pub fn notified(db: &Osis) -> Vec<(osis::internals::engine::Note, u64)> {
+    let note = |n: osis::core::Notification| {
+        let commit = n.commit.map(|c| osis::internals::CommitRaw::raw(&c));
+        Some((osis::internals::engine::Note { kind: n.kind?, message: n.message, details: n.details, things: n.things, actors: n.actors, commit }, n.count))
+    };
+    notifications(db).into_iter().filter_map(note).collect()
+}
+
+pub use osis::internals::client;
+
+/// The thing of client `actor` of `db`'s.
+pub fn client_thing(db: &Osis, actor: ActorId) -> Tid {
+    db.at(db.node_root(), osis::core::CLIENTS).get().unwrap().unwrap()[&actor].thing.0
 }

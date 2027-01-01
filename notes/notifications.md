@@ -7,11 +7,11 @@ It has a kind, a message for a person, details for a developer, and a count with
 
 ## Kinds
 A new kind is a new case in core's schema, noted with `Engine::notify`.
-- `fork`: found on a thing the node reads, with the side taken, or none.
+- `fork`: found on a thing the node reads, or of an actor's keys.
 - `stranded`: the node can read nothing new of a thing until a node that has the keys seals them to it.
 - `lost_access`: read access ended by another's act. None for the node's own leave.
 - `refused`: data from another node refused. `own_write_invalid`: parts of an own commit judged invalid.
-- `store`: files readable by others, a commit set aside for a fault, or a last session that did not close.
+- About the store: `store_readable` (files readable by others), `fault` (a commit set aside for a fault), `unclosed` (the last session did not close).
 - `uncommitted` (a background write that could not be made), `not_held`, `mismatch`, `unreadable`, `parked`, `clock_skew`, `callback` (an app's callback panicked).
 
 What nobody acts on (a connection up or down, a commit waiting) goes to `tracing`. Not built: telling that an address never answers, or that sync has stopped.

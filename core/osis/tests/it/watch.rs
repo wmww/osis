@@ -315,7 +315,7 @@ fn a_panicking_call_is_a_notification() {
     set(&db, t, "t:a.0", 1);
     db.settle().unwrap();
     assert_eq!(rx.try_iter().last(), Some(Some(Value::Int(1))));
-    assert_eq!(notified(&db), vec![(osis::core::NotificationKind::Callback, 1)]);
+    assert_eq!(notified(&db).iter().map(|(n, c)| (n.kind, *c)).collect::<Vec<_>>(), vec![(osis::core::NotificationKind::Callback, 1)]);
 }
 
 // notes/committed-views.md, Time: with no network and no call made, a node acts on an end as it comes, and tells it.
@@ -412,7 +412,7 @@ fn a_mistyped_value_reads_absent() {
     assert_eq!(now(), Some(Ok(Some("a".to_string()))));
     set(&db, t, "note:title.0", 3);
     assert_eq!(now(), Some(Ok(None)));
-    assert!(notified(&db).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Mismatch(_))));
+    assert!(notified(&db).iter().any(|(k, _)| k.kind == osis::core::NotificationKind::Mismatch));
     db.commit_set(t, example::TITLE, &"b".to_string()).unwrap();
     assert_eq!(now(), Some(Ok(Some("b".to_string()))));
 }
@@ -611,8 +611,8 @@ fn links_and_who_is_known_are_watched() {
 fn a_watch_reads_as_its_handle() {
     let db = pumped(0);
     let (seen, hid) = (thing(&db), thing(&db));
-    let (client, _) = db.add_client(db.node_root(), None).unwrap();
-    let (other, _) = db.add_client(db.node_root(), None).unwrap();
+    let (client, _) = crate::common::client(&db, db.node_root(), None).unwrap();
+    let (other, _) = crate::common::client(&db, db.node_root(), None).unwrap();
     db.set_role(seen, client, full(Role::Read), Default::default()).unwrap();
     for t in [seen, hid] {
         keep_day(&db, t, &["t:x.0"]);
@@ -669,7 +669,7 @@ fn an_actor_expiring_ends_the_roles_read_through_it() {
     let net = osis::internals::ManualNet::new(c.clone());
     // the hold is written before bob holds g's record: told not held at once (spec/sync-set.md
     // §2 Not held); the role gone: the node lost access
-    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_) | osis::internals::core_types::NotificationKind::LostAccess(_)));
+    net.expect(|_, k| [osis::internals::core_types::NotificationKind::NotHeld, osis::internals::core_types::NotificationKind::LostAccess].contains(&k.kind));
     let mut o = cfg(2, MemStore::new(), &c);
     o.app.internals.pump = true;
     o.app.internals.net = Some(net.clone());
@@ -863,7 +863,7 @@ fn a_malformed_commit_is_a_refused_notification() {
     let _ = db.engine(|e| e.ingest(&[0xff, 0x00, 0x01], Vec::new()));
     let c = recv(&rx).unwrap();
     let osis::Body::Value(Some(n)) = c.at(node, osis::core::NOTIFICATION).unwrap().body else { panic!("held") };
-    assert!(matches!(&n.kind, Some(osis::core::NotificationKind::Refused(x)) if x.reason == osis::core::Refusal::Malformed), "{n:?}");
+    assert!(n.kind == Some(osis::core::NotificationKind::Refused) && n.message.contains("malformed"), "{n:?}");
     assert_eq!((n.count, c.author), (1, db.node_actor()), "fired by the node");
 }
 
@@ -892,10 +892,7 @@ fn a_parked_commit_is_told_once() {
     let osis::internals::engine::Ingested::Parked(id) = r else { panic!("{r:?}") };
     b.engine(|e| e.ingest(&bytes, pk.blobs.clone()).unwrap());
     b.engine(|e| e.reexamine().unwrap());
-    let parked: Vec<_> = notified(&b).into_iter().filter_map(|(k, n)| match k {
-        osis::core::NotificationKind::Parked(x) => Some((x.commit, n)),
-        _ => None,
-    }).collect();
+    let parked: Vec<_> = notified(&b).into_iter().filter_map(|(k, n)| (k.kind == osis::core::NotificationKind::Parked).then_some((k.commit, n))).collect();
     assert_eq!(parked, vec![(Some(id), 1)], "told once");
 }
 
@@ -910,12 +907,12 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
     // its strongs are written before it holds what they name
-    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_)));
+    net.expect(|_, k| k.kind == osis::internals::core_types::NotificationKind::NotHeld);
     let mut o = cfg(2, MemStore::new(), &c);
     o.app.internals.net = Some(net.clone());
     let bob = osis::internals::create(o).unwrap();
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
-    let (client, _) = bob.add_client(bob.node_root(), None).unwrap();
+    let (client, _) = crate::common::client(&bob, bob.node_root(), None).unwrap();
     osis::internals::meet(&alice, &bob, client).unwrap();
     deliver(&bob, &alice);
     let (grp, t) = (thing(&alice), thing(&alice));

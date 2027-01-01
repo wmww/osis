@@ -217,10 +217,9 @@ pub(crate) fn wait_bound(g: &Global) -> anyhow::Result<Option<Duration>> {
 }
 
 /// A client's secret file: 64 hex digits.
-fn read_secret(file: &Path) -> anyhow::Result<osis::ClientSecret> {
+fn read_secret(file: &Path) -> anyhow::Result<osis::Secret> {
     let text = std::fs::read_to_string(file).map_err(|e| exit(8, format!("{}: {e}", file.display())))?;
-    let bytes = osis_schema::osis_base::hex::decode(text.trim()).and_then(|b| <[u8; 32]>::try_from(b).ok()).ok_or_else(|| usage(format!("{}: not 64 hex digits", file.display())))?;
-    Ok(osis::ClientSecret::from_bytes(bytes))
+    text.parse().map_err(|_| usage(format!("{}: not 64 hex digits", file.display())))
 }
 
 /// Beside the store: the schema files `schema add` registered.

@@ -358,9 +358,9 @@ fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
     use crate::harness::history::{Gives, three, value_ak};
     use osis_base::{Ak, Value};
     use osis_engine::{Mutation, Reason};
-    use osis_schema::core_types::{NotificationKind, StoreReport};
+    use osis_schema::core_types::NotificationKind;
     let (mut w, t, _) = three(Gives::Reads, 1);
-    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Store(_)));
+    w.expect(|_, k| k.kind == osis_schema::core_types::NotificationKind::Fault);
     let write = |w: &mut World, ak: Ak, v: &str| w.write(0, |e| {
         let mut m = Mutation::new();
         m.set(t, &ak, &Value::Str(v.into())).unwrap();
@@ -375,7 +375,7 @@ fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
     assert_eq!(e.get(&t, &Ak::new("u:w.0").unwrap()).unwrap(), Some(Value::Str("after".into())));
     assert_ne!(e.get(&t, &value_ak()).unwrap(), Some(Value::Str("set aside".into())));
     assert_eq!(e.pending().into_iter().find(|(x, _)| *x == c).map(|(_, r)| r), Some(Reason::Fault));
-    let told = e.noted().iter().any(|(n, _)| matches!(&n.kind, NotificationKind::Store(x) if x.reason == StoreReport::Fault && x.commit == Some(c)));
+    let told = e.noted().iter().any(|(n, _)| n.kind == NotificationKind::Fault && n.commit == Some(c));
     assert!(told, "reported");
 }
 

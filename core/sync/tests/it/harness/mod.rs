@@ -547,7 +547,7 @@ pub struct World {
 }
 
 /// A notification a test expects: of the node and the kind given.
-pub type Expected = Arc<dyn Fn(usize, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync>;
+pub type Expected = Arc<dyn Fn(usize, &osis_engine::Note) -> bool + Send + Sync>;
 
 thread_local! {
     /// Fixtures copied and still live on this thread (one test): a second live copy of one
@@ -1297,24 +1297,24 @@ impl World {
 
     /// From now on, notifications of node `i` of a kind `f` takes are expected: every other one a
     /// node notes fails the next `run` (`notified_as_expected`).
-    pub fn expect(&mut self, f: impl Fn(usize, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync + 'static) {
+    pub fn expect(&mut self, f: impl Fn(usize, &osis_engine::Note) -> bool + Send + Sync + 'static) {
         self.expected.push(Arc::new(f));
     }
 
     /// Node `i` loses read on a thing in this test: it is told so.
     pub fn expect_lost(&mut self, i: usize) {
         use osis_schema::core_types::NotificationKind as N;
-        self.expect(move |n, k| n == i && matches!(k, N::LostAccess(_)));
+        self.expect(move |n, k| n == i && k.kind == N::LostAccess);
     }
 
     /// Node `i` is stranded in this test (no seal it can open at a current key).
     pub fn expect_stranded(&mut self, i: usize) {
-        self.expect(move |n, k| n == i && matches!(k, osis_schema::core_types::NotificationKind::Stranded(_)));
+        self.expect(move |n, k| n == i && k.kind == osis_schema::core_types::NotificationKind::Stranded);
     }
 
     /// Writes of node `i`'s fall in this test (a lowering left them out).
     pub fn expect_fallen(&mut self, i: usize) {
-        self.expect(move |n, k| n == i && matches!(k, osis_schema::core_types::NotificationKind::OwnWriteInvalid(_)));
+        self.expect(move |n, k| n == i && k.kind == osis_schema::core_types::NotificationKind::OwnWriteInvalid);
     }
 
     /// At quiet, every notification a node noted is one its test expects (`expect`): a
@@ -1324,13 +1324,13 @@ impl World {
         let mut out = Vec::new();
         for i in 0..self.nodes.len() {
             for (n, _) in self.engine(i).noted() {
-                if !self.expected.iter().any(|e| e(i, &n.kind)) {
+                if !self.expected.iter().any(|e| e(i, &n)) {
                     out.push((i, n));
                 }
             }
         }
-        let fell: Vec<String> = out.iter().filter_map(|(i, n)| match &n.kind {
-            osis_schema::core_types::NotificationKind::OwnWriteInvalid(x) => Some((*i, x.commit)),
+        let fell: Vec<String> = out.iter().filter_map(|(i, n)| match n.kind {
+            osis_schema::core_types::NotificationKind::OwnWriteInvalid => Some((*i, n.commit?)),
             _ => None,
         }).collect::<Vec<_>>().into_iter().map(|(i, c)| format!("node {i}: {}", self.engine(i).header(&c).map_or("not held".into(), |h| format!("{h:?}")))).collect();
         assert!(out.is_empty(), "notifications no test step provoked at quiet (node, note): {out:?} {fell:#?}");
@@ -1453,7 +1453,7 @@ impl World {
         // a clock this far from a peer's is told
         for j in 0..self.nodes.len() {
             if self.node(j).clock.skew.load(Ordering::SeqCst).abs_diff(ms) > osis_proto::OFFSET_REPORT_MS {
-                self.expect(move |n, k| [i, j].contains(&n) && *k == osis_schema::core_types::NotificationKind::ClockSkew);
+                self.expect(move |n, k| [i, j].contains(&n) && k.kind == osis_schema::core_types::NotificationKind::ClockSkew);
             }
         }
     }

@@ -4,9 +4,9 @@
 
 use crate::common::Held as _;
 use crate::common::{TestReads as _, TestWrites as _};
-use crate::common::{Dir, ak, cfg, clock, signal, typed, untyped};
+use crate::common::{Dir, ak, cfg, client_thing, clock, signal, typed, untyped};
 use osis::internals::{ManualClock, ManualNet};
-use osis::{ActorId, AppConfig, Aspect, ClientSecret, Error, MemStore, NodeLogin, Osis, Role, Tid, Value};
+use osis::{ActorId, AppConfig, Aspect, Secret, Error, MemStore, NodeLogin, Osis, Role, Tid, Value};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::Arc;
 
@@ -40,7 +40,7 @@ fn ready<T>(f: impl std::future::Future<Output = T>) -> T {
     }
 }
 
-fn connect(net: &ManualNet, c: &Arc<ManualClock>, addr: &osis::Address, secret: &ClientSecret) -> osis::Result<Osis> {
+fn connect(net: &ManualNet, c: &Arc<ManualClock>, addr: &osis::Address, secret: &Secret) -> osis::Result<Osis> {
     ready(Osis::connect(&NodeLogin::Client { addr: addr.clone(), secret: secret.clone() }, app(net, c)))
 }
 
@@ -57,7 +57,7 @@ struct World {
     addr: osis::Address,
     t: Tid,
     client: ActorId,
-    secret: ClientSecret,
+    secret: Secret,
     /// T's actor, and a thing minted with it, which holds what else is.
     actor: ActorId,
     home: Tid,
@@ -82,7 +82,7 @@ fn world_of(role: Option<Role>, pump: bool) -> World {
     let mut w = a.write();
     w.at(t, v()).set(&Value::Int(5)).unwrap();
     w.commit().unwrap();
-    let (client, secret) = a.add_client(a.node_root(), None).unwrap();
+    let (client, secret) = crate::common::client(&a, a.node_root(), None).unwrap();
     if let Some(r) = role {
         a.set_role(t, client, crate::common::full(r), Default::default()).unwrap();
     }
@@ -259,25 +259,46 @@ fn a_watch_through_a_thin_client() {
     assert!(rx.try_recv().is_err());
 }
 
-// spec/sync-transport.md §6 (End of a client session): removing the client ends its session:
-// every later call is refused, and its watches hear nothing more.
+// spec/sync-transport.md §6 (End of a client session): a client is shut out at once by either of two acts, each whole by
+// itself: its thing destroyed, or its entry taken out. Every later call is refused, and its watches hear nothing more.
 #[test]
-fn a_removed_client_is_refused() {
+fn a_client_taken_away_is_refused() {
+    for destroyed in [true, false] {
+        let w = world(Some(Role::Write));
+        let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
+        let (_sub, rx) = changes(&cl, w.t);
+        cl.settle().unwrap();
+        assert!(rx.try_recv().is_ok());
+        w.c.advance(1);
+        if destroyed {
+            w.a.destroy(client_thing(&w.a, w.client)).unwrap();
+        } else {
+            w.a.commit_with(|x| x.at(w.a.node_root(), osis::core::CLIENTS).path::<osis::core::Client>(osis::p![w.client]).remove()).unwrap();
+        }
+        // no request in between: the Notify's own check ends it
+        crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Int(6)));
+        w.a.settle().unwrap();
+        w.net.run();
+        assert!(matches!(cl.settle(), Err(Error::Refused(_))), "destroyed {destroyed}");
+        assert!(rx.try_recv().is_err(), "an ended session hears nothing");
+        assert!(matches!(cl.at(w.t, v()).get(), Err(Error::Refused(_))));
+        assert!(matches!(connect(&w.net, &w.c, &w.addr, &w.secret), Err(Error::Refused(_))));
+    }
+}
+
+// spec/sync-transport.md §6 (Auth): an entry counts only for the actor of the thing it names: one that names the node
+// itself, or another's actor, lets nobody in.
+#[test]
+fn an_entry_for_an_actor_not_its_things_lets_nobody_in() {
     let w = world(Some(Role::Write));
-    let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
-    let (_sub, rx) = changes(&cl, w.t);
-    cl.settle().unwrap();
-    assert!(rx.try_recv().is_ok());
-    w.c.advance(1);
-    assert!(w.a.remove_client(w.client).unwrap());
-    // no request in between: the Notify's own check ends it
-    crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Int(6)));
-    w.a.settle().unwrap();
-    w.net.run();
-    assert!(matches!(cl.settle(), Err(Error::Refused(_))));
-    assert!(rx.try_recv().is_err(), "an ended session hears nothing");
-    assert!(matches!(cl.at(w.t, v()).get(), Err(Error::Refused(_))));
-    assert!(matches!(connect(&w.net, &w.c, &w.addr, &w.secret), Err(Error::Refused(_))));
+    let entry = w.a.at(w.a.node_root(), osis::core::CLIENTS).get().unwrap().unwrap()[&w.client].clone();
+    let secret = osis::Secret::random();
+    let other = w.a.make_actor(w.t).unwrap();
+    for (actor, in_) in [(w.a.node_actor(), false), (other, false), (w.client, true)] {
+        let entry = osis::core::Client { secret_hash: secret.hash(), ..entry.clone() };
+        w.a.commit_with(|x| x.at(w.a.node_root(), osis::core::CLIENTS).set(&[(actor, entry)].into())).unwrap();
+        assert_eq!(connect(&w.net, &w.c, &w.addr, &secret).is_ok(), in_, "{actor}");
+    }
 }
 
 // notes/client-port.md §1: a thin client carries only what the port carries; every other call
@@ -288,13 +309,12 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let u = |r: Result<(), Error>| assert!(matches!(r, Err(Error::Unsupported(_))), "{r:?}");
     let t = w.t;
-    u(cl.add_client(cl.node_root(), None).map(drop));
-    u(cl.clients().map(drop));
+    u(cl.make_actor(t).map(drop));
+    assert_eq!(cl.at(cl.node_root(), osis::core::CLIENTS).get(), Ok(None));
     u(cl.set_role(t, w.client, crate::common::full(Role::Read), Default::default()));
     // the node root is the node's alone (notes/notifications.md, Who reads them)
     assert!(cl.history(&osis::Scope::Aspects(vec![(cl.node_root(), osis::core::NOTIFICATION.name())]), osis::Start::Newest, usize::MAX).unwrap().items.is_empty());
     u(cl.make_link(t, Role::Read, cl.node_root(), Default::default()).map(drop));
-    u(cl.publish_dial_on(&[t]));
     u(cl.links().map(drop));
     u(cl.listen(&[]).map(drop));
 }
@@ -304,8 +324,8 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
 use osis::internals::proto::Msg;
 use osis::internals::proto::api::{ApiCode, Outcome};
 
-fn auth_as(secret: Option<&ClientSecret>, session: u8) -> Msg {
-    Msg::Auth { id: 1, secret: secret.map(|s| osis::internals::Secret32::from_bytes(*s.expose())), session_id: [session; 16] }
+fn auth_as(secret: Option<&Secret>, session: u8) -> Msg {
+    Msg::Auth { id: 1, secret: secret.map(|s| osis::internals::Secret32::from_bytes(crate::common::bytes(s))), session_id: [session; 16] }
 }
 
 /// A WRITE of nonce `nonce` setting `t`'s `x:v.0` to `n`.
@@ -415,8 +435,8 @@ fn write_nonces() {
 fn ended_sessions_hold_nothing() {
     let w = world(Some(Role::Write));
     let until = osis::Time(crate::common::T0 + 60_000);
-    let mut clients: Vec<(ActorId, ClientSecret)> = (0..7).map(|_| w.a.add_client(w.a.node_root(), None).unwrap()).collect();
-    clients.push(w.a.add_client(w.a.node_root(), Some(until)).unwrap());
+    let mut clients: Vec<(ActorId, Secret)> = (0..7).map(|_| crate::common::client(&w.a, w.a.node_root(), None).unwrap()).collect();
+    clients.push(crate::common::client(&w.a, w.a.node_root(), Some(until)).unwrap());
     for (actor, _) in &clients {
         w.a.set_role(w.t, *actor, crate::common::full(Role::Write), Default::default()).unwrap();
     }
@@ -429,10 +449,10 @@ fn ended_sessions_hold_nothing() {
         }
     }
     assert_eq!(osis::internals::port_held(&w.a), (64, 64));
-    let late = w.a.add_client(w.a.node_root(), None).unwrap().1;
+    let late = crate::common::client(&w.a, w.a.node_root(), None).unwrap().1;
     let r = osis::internals::port_answers(&w.a, conn + 1, false, vec![auth_as(Some(&late), 1)]);
     assert_eq!(error_code(&r[0]), Some(4), "full");
-    assert!(w.a.remove_client(clients[0].0).unwrap());
+    w.a.destroy(client_thing(&w.a, clients[0].0)).unwrap();
     w.c.advance(60_000);
     let r = osis::internals::port_answers(&w.a, conn + 2, false, vec![auth_as(Some(&late), 1)]);
     assert!(matches!(&r[0], Msg::Reply { .. }), "{r:?}");
@@ -444,7 +464,7 @@ fn ended_sessions_hold_nothing() {
 #[test]
 fn clients_together_are_bounded() {
     let w = world(None);
-    let secrets: Vec<ClientSecret> = (0..9).map(|_| w.a.add_client(w.a.node_root(), None).unwrap().1).collect();
+    let secrets: Vec<Secret> = (0..9).map(|_| crate::common::client(&w.a, w.a.node_root(), None).unwrap().1).collect();
     let mut conn = 100;
     for s in &secrets[..8] {
         for _ in 0..8 {
@@ -728,7 +748,7 @@ fn a_hidden_thing_notifies_nothing() {
         cl.settle().unwrap();
         assert_eq!(read.try_recv().unwrap().0, Ok(Some(Value::Int(n))));
     }
-    let other = w.a.add_client(w.a.node_root(), None).unwrap().0;
+    let other = crate::common::client(&w.a, w.a.node_root(), None).unwrap().0;
     w.a.set_role(w.t, other, crate::common::full(Role::Read), Default::default()).unwrap();
     w.a.set_role(seen, other, crate::common::full(Role::Read), Default::default()).unwrap();
     cl.settle().unwrap();
@@ -970,9 +990,9 @@ fn a_main_session_makes_the_nodes_calls() {
     assert!(cl.holds(u, t).unwrap());
     assert!(!cl.status(cl.node_root()).unwrap().connected, "a client is no node");
     // an actor known here: a client's
-    let (x, secret) = cl.add_client(cl.node_root(), None).unwrap();
-    assert_eq!(cl.clients().unwrap(), a.clients().unwrap());
-    assert_ne!(cl.rotate_client_secret(x).unwrap(), secret);
+    let (x, secret) = crate::common::client(&cl, cl.node_root(), None).unwrap();
+    let clients = |d: &Osis| d.at(d.node_root(), osis::core::CLIENTS).get().unwrap().unwrap();
+    assert_eq!((clients(&cl), clients(&a)[&x].secret_hash), (clients(&a), secret.hash()));
     cl.set_role(t, x, crate::common::full(Role::Read), Default::default()).unwrap();
     assert_eq!(a.grants(t).unwrap()[&x].role, Role::Read);
     cl.set_role(t, x, None, osis::RoleOpts::default()).unwrap();
@@ -982,11 +1002,9 @@ fn a_main_session_makes_the_nodes_calls() {
     assert_eq!((links.len(), &links), (1, &a.links().unwrap()));
     cl.set_role(t, links[0].actor, None, Default::default()).unwrap();
     assert!(a.links().unwrap().is_empty());
-    assert_eq!(cl.retained_copies().unwrap(), a.retained_copies().unwrap());
     assert_eq!(cl.forks().unwrap(), a.forks().unwrap());
-    cl.publish_dial_on(&[t]).unwrap();
-    assert!(cl.remove_client(x).unwrap());
-    assert!(a.clients().unwrap().is_empty());
+    cl.commit_with(|w| w.at(cl.node_root(), osis::core::DIAL_ON).set(&[osis::Weak(t)].into())).unwrap();
+    cl.destroy(client_thing(&a, x)).unwrap();
     // the socket keeps no key: the session goes on with the node's new one
     let key = a.locator(t).unwrap();
     cl.rotate_peer_address().unwrap();

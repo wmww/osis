@@ -279,7 +279,7 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
             let code = run(args, Some(s.sel.clone()), Io { stdin: &mut i, stdout: &mut out_w, stderr: &mut e, tty: false });
             // it ends once the new node has paired: run without a daemon, it was its only source
             let a = osis_account::Account::of(held).unwrap().unwrap().thing();
-            (code, held.at(a, osis::core::DIAL).get().unwrap().unwrap().len(), String::from_utf8(e).unwrap())
+            (code, held.at(a, osis::internals::core_types::DIAL).get().unwrap().unwrap().len(), String::from_utf8(e).unwrap())
         });
         let mut offer = String::new();
         let mut r = std::io::BufReader::new(&mut out_r);
@@ -656,7 +656,7 @@ fn clients_commands_plan_cli() {
     s.ok(&["clients", "rm", thing]);
     assert_eq!(s.ok(&["clients", "ls"]).out, "");
     assert_eq!(s.code(&["clients", "rm", thing]), 3);
-    assert_eq!(s.code(&["clients", "rotate", thing]), 7);
+    assert_eq!(s.code(&["clients", "rotate", thing]), 3);
     // thin arguments
     assert_eq!(s.code(&["--node", "quic://127.0.0.1:1#00", "whoami"]), 2);
     assert_eq!(s.code(&["--client-secret", "/nonexistent", "whoami"]), 2);

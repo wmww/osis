@@ -31,7 +31,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **One worker per node** serves every connection, so a slow call delays the others. Workers per connection would not shorten the worst stall, as a write holds the engine for its whole commit. A request never runs under the handle's lock: it would deadlock on re-entry.
 
 ## 3. Clients' actors
-`add_client(kept_on, until)` mints a thing as whom the node writes `kept_on`, held by it, gives it an actor, and records that with a hash of the client's secret in `clients^.0` on the node root. That entry stays there, read by no other node (issues/settings.md). The thing behind the actor never shows in the API.
+Whoever makes a client mints a thing for it, held by another that the node writes, gives it an actor, and writes that with a hash of the client's secret in `clients^.0` on the node root (`core::CLIENTS`). An entry counts only while its thing is here, not destroyed, and has that actor. That entry stays there, read by no other node (issues/settings.md). The thing behind the actor never shows in the API.
 - **An ordinary actor.** The node has its keys only by its role on the thing behind it, so a node revoked from the account stops acting as it by the ordinary rules, and the actor keeps its grants.
 - **One rule**: every request and every send checks the client's entry, and every row runs on `Osis::act_as(actor)`. No scope or role is cached. `act_as` is crate-private, as sharing, sync and process-wide calls do not honour it yet (issues/act-as-several.md).
 - **What it may not read is `UnknownThing`**, exactly like an unknown tid. A new `Reader` method must add its own hidden check: a gate on `Reader` alone has leaked reads.
@@ -40,7 +40,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **Kept copy** (spec/keys.md §13): readable through an actor the copy hangs on, or with a role on both its mint admin and such an actor. A mere reader of that actor reads no copy, else later readers would get what it once read.
 - **A revert** needs the client's roles on all that is touched.
 - **Status** of everything counts for a client only what it may read, and as connected only the connections that are a source of that.
-- **Ending a client**: an ended session gets no answer and hears nothing more. `remove_client` may be called again after a crash.
+- **Ending a client**: an ended session gets no answer and hears nothing more. It ends with its entry, or with its thing destroyed, each one commit.
 - **No call blocks for ever**: a stall timer runs on the oldest call with no reply bytes.
 
 ## 5. Transport adequacy

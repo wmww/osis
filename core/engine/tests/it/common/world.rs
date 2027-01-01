@@ -255,8 +255,7 @@ impl World {
 
     /// How many parties of forks node `i` told its user of.
     pub fn told_forks(&self, i: usize) -> u64 {
-        let fork = |k: &ct::NotificationKind| matches!(k, ct::NotificationKind::Fork(_) | ct::NotificationKind::KeyFork(_));
-        self.nodes[i].engine.noted().iter().filter(|(n, _)| fork(&n.kind)).map(|x| x.1).sum()
+        self.nodes[i].engine.noted().iter().filter(|(n, _)| n.kind == ct::NotificationKind::Fork).map(|x| x.1).sum()
     }
 
     /// The last act falls, for whoever wrote it was revoked before.

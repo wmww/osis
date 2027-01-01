@@ -858,10 +858,8 @@ fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
     two_as_fresh(w, 2, "forked");
 }
 
-// Its retained copy arm (spec/keys.md §13 Retain: the user may erase a copy at any time,
-// with what is kept only through it): node 0 revokes node 1's account from thing 0 saying
-// retain, so node 1 keeps a copy; both let it go and node 1 erases its copy: each node as a
-// fresh world's.
+// Its retained copy arm (spec/keys.md §13 Retain: a copy goes once nothing holds it): node 0 revokes node 1's account from
+// thing 0 saying retain, so node 1 keeps a copy; both let it go: each node as a fresh world's.
 #[test]
 fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
@@ -873,8 +871,6 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
     w.run();
     assert_eq!(w.engine(1).kept_copies(), vec![t], "node 1 keeps a copy");
     play(&mut w, &[Unstrong(1, None, 0), Unstrong(0, None, 0), Run]);
-    w.write(1, |e| e.erase_copies(&[t])).unwrap();
-    w.run();
     assert!(w.engine(1).kept_copies().is_empty(), "the copy erased");
     two_as_fresh(w, 2, "retained");
 }

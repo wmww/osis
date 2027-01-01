@@ -298,96 +298,40 @@ aspect purge.0: timestamp;
 // What a node tells its user (spec/sync-set.md §1): fires on its own node root, by the node.
 // They name things, actors and commits, never a value of another thing.
 
-/// Why data from another node was refused.
-type refusal = enum {
-    /// Not a well-formed commit, or failing its own checks.
-    malformed 0,
-    /// One session's counters used twice.
-    double_signed 1,
-    /// A creation record colliding with a held one for the same tid.
-    colliding_record 2,
-};
-
-/// What about the local store.
-type store_report = enum {
-    /// A store file others can read.
-    readable 0,
-    /// A commit set aside for a fault of this build or of damaged storage, tried again at the
-    /// next open.
-    fault 1,
-    /// The last session ended without closing.
-    unclosed 2,
-};
-
-/// What happened, with what it names.
+/// What happened. What each names, in `things`, `actors` and `commit`, is said at it.
 type notification_kind = enum {
-    /// A fork open here (spec/validity.md §5.2), one for each taking in it: `author` took from `actor` on
-    /// `thing`, in `commit`; with no `actor`, by the date of a succession of its own, `commit`.
-    fork 0 (struct {
-        thing 0: weak,
-        author 1: actor,
-        actor 2: option<actor>,
-        commit 3: blob,
-    }),
-    /// This node can read nothing new of `thing` until a writer gives it the keys; `by`: whose
-    /// writes stranded it (spec/sync-status.md §3).
-    stranded 1 (struct {
-        thing 0: weak,
-        by 1: set<actor>,
-    }),
-    /// Data from another node refused; `author` where the commit names one.
-    refused 2 (struct {
-        reason 0: refusal,
-        author 1: option<actor>,
-        things 2: set<weak>,
-        commit 3: option<blob>,
-    }),
-    store 3 (struct {
-        reason 0: store_report,
-        things 1: set<weak>,
-        commit 2: option<blob>,
-    }),
-    /// This node lost read access to `thing`.
-    lost_access 4 (struct {
-        thing 0: weak,
-    }),
-    /// A commit of this node turned invalid after it was written: it no longer reads.
-    own_write_invalid 5 (struct {
-        commit 0: blob,
-        things 1: set<weak>,
-    }),
-    /// A write made in the background could not commit, and waits.
-    uncommitted 6 (struct {
-        things 0: set<weak>,
-    }),
-    /// `thing` holds a strong to `target`, which this node does not hold.
-    not_held 7 (struct {
-        thing 0: weak,
-        target 1: weak,
-    }),
-    /// A stored value of `thing` did not match the reader's type, and read as absent.
-    mismatch 8 (struct {
-        thing 0: weak,
-    }),
-    /// A large value of `thing` could not be read, and read as absent.
-    unreadable 9 (struct {
-        thing 0: weak,
-    }),
-    /// A commit of a newer format than this build reads: it waits, and an update may read it.
-    parked 10 (struct {
-        things 0: set<weak>,
-        commit 1: option<blob>,
-        author 2: option<actor>,
-    }),
+    /// A fork open here (spec/validity.md §5.2, spec/actors.md §3.3), one for each party of it: on the thing, the actor
+    /// that took, then the one it took from, in `commit`. Of an actor's keys: that actor, and the succession.
+    fork 0,
+    /// This node can read nothing new of the thing until a writer gives it the keys; the actors whose writes stranded it
+    /// (spec/sync-status.md §3).
+    stranded 1,
+    /// Data from another node refused: its author where the commit names one, the things, the commit.
+    refused 2,
+    /// A store file others can read.
+    store_readable 3,
+    /// This node lost read access to the thing.
+    lost_access 4,
+    /// The commit, this node's, turned invalid after it was written: it no longer reads on the things.
+    own_write_invalid 5,
+    /// A write on the things, made in the background, could not commit, and waits.
+    uncommitted 6,
+    /// The first thing holds a strong to the second, which this node does not hold.
+    not_held 7,
+    /// A stored value of the thing did not match the reader's type, and read as absent.
+    mismatch 8,
+    /// A large value of the thing could not be read, and read as absent.
+    unreadable 9,
+    /// A commit of a newer format than this build reads: it waits, and an update may read it. Its author, its things.
+    parked 10,
     /// This node's clock and a peer's differ by more than a few seconds.
     clock_skew 11,
     /// An app callback panicked.
     callback 12,
-    /// A fork of the keys of `actor` open here (spec/actors.md §3.3), one for each succession in it.
-    key_fork 13 (struct {
-        actor 0: actor,
-        succession 1: blob,
-    }),
+    /// A commit set aside for a fault of this build or of damaged storage, tried again at the next open; its things.
+    fault 13,
+    /// The last session ended without closing.
+    unclosed 14,
 };
 
 /// One report: the first occurrence, and how many it covers (`count`, from `first` to `last`).
@@ -399,6 +343,9 @@ type notification = struct {
     count 3: int,
     first 4: timestamp,
     last 5: timestamp,
+    things 6: list<weak>,
+    actors 7: list<actor>,
+    commit 8: option<blob>,
 };
 
 /// On a node root: what the node tells its user, fired by the node alone.

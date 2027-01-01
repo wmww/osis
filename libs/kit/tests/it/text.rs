@@ -369,7 +369,7 @@ fn text_edit_random_against_reference() {
 fn text_session_refused_commit_keeps_edits() {
     use osis::internals::Internals as _;
     let (db, t, k) = setup();
-    let (client, _) = db.add_client(db.node_root(), None).unwrap();
+    let (client, _) = osis::internals::client(&db, db.node_root(), None).unwrap();
     let on = db.acting_as(client);
     let role = |r| db.set_role(t, client, Some(osis::Grant { role: r, may_grant: false, history: true }), Default::default()).unwrap();
     role(osis::Role::Read);

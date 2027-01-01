@@ -96,8 +96,8 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn copies_due(&mut self) -> bool {
-        false
+    fn copies_due(&mut self) -> Result<bool> {
+        Ok(false)
     }
     fn left_added(&mut self) -> Vec<Tid> {
         self.left.keys().copied().collect()

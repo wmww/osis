@@ -347,19 +347,12 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 23 | locator | `[tid] -> link text`; main only |
   | 24 | watch read | `[sub, key, method, [arg*]] -> [outcome, [[key, outcome]*]]`: the watch `sub` (filter 0) reads this row too from now on, named `key` by the client; its outcome, and each other of the watch's that differs from the one last told, all of one moment |
   | 25 | watch forget | `[sub, [key*]] -> []`: the watch reads these no more |
-  | 26 | retained copies | `[] -> [tid*]`: the things retained after a revoke (spec/keys.md §13 Retain); for a client's actor those it reads |
-  | 28 | drop retained copy | `[tid] -> []`; main only |
   | 31 | set role | `[target, actor, Opt(grant), opts] -> []`, grant `[role, may_grant, history]`, opts `[Opt(keep_copy), leave_adminless]`; a client's session only to take its own actor's role (another's: code 20; to give one: code 11) |
   | 35 | make actor | `[tid] -> actor`: gives the thing an actor; main only |
   | 37 | links | `[] -> [[link, target, role, Opt(until), single_use]*]`, link its actor L; main only |
-  | 39 | publish dial on | `[[tid*]] -> []`; main only |
   | 40 | rotate peer address | `[] -> []`; main only |
   | 41 | forks | `[] -> [[fork*], left out]`, a fork its takings (spec/validity.md §5.2), each `[commit id, thing, author, took, stands, [[actor, role]*]]`, took `[0, actor]` for a lowering or a hidden grant write of that actor, `[1]` for a succession, `thing` then the actor whose keys it replaces, the last list who would hold a grant on the thing were it chosen; main only |
   | 42 | choose side | `[commit id, took] -> []`, a taking of a fork; main only |
-  | 43 | add client | `[kept_on, Opt(until)] -> [actor, secret]`; main only |
-  | 44 | clients | `[] -> [[actor, Opt(until)]*]`; main only |
-  | 45 | remove client | `[actor] -> bool`; main only |
-  | 46 | rotate client secret | `[actor] -> secret`; main only |
   | 29 | redeem | `[link text, held_from] -> tid`; waits; main only |
   | 33 | knows | `[actor] -> bool`, whether the actor can be granted a role (spec/permissions.md §2.4); main only |
 
