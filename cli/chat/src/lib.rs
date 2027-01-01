@@ -377,7 +377,7 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
                 }
             }
             drop(wake);
-            let r = stream(ctx, rx, count, "line", false, |_, l| (l, true));
+            let r = stream(ctx, rx, count, "line", false, |_, l| Ok((l, true)));
             drop(sub);
             let why = ended.lock().unwrap_or_else(|e| e.into_inner()).take();
             match why {

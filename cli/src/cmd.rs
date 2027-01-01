@@ -269,12 +269,12 @@ pub fn dispatch(cli: Cli, store: Option<Store>, io: &mut Io<'_>) -> anyhow::Resu
             // print the request, then dial the offering node until it grants this node
             let cfg = crate::config(&g, crate::Network::Node)?;
             let offer: osis_account::PairOffer = offer.parse()?;
-            let join = osis_account::pair(sel.clone(), &offer, cfg)?;
+            let join = osis_account::pair(sel.clone(), &offer, cfg).map_err(crate::not_made)?;
             writeln!(out, "{}", join.request())?;
             out.flush()?;
             within(crate::wait_bound(&g)?, join.finish())
                 .map_err(|e| match e {
-                    Error::Network(_) => exit(6, "pairing did not finish: no node of the account was reached in time"),
+                    Error::Network(_) => exit(6, "pairing did not finish: no node of the account was reached in time. The store stays, acting for no account: pair again with a fresh one, or `osis init` gives this one an account of its own"),
                     e => e.into(),
                 })?
                 .0
@@ -385,20 +385,31 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         Cmd::Node(NodeCmd::Revoke { node, d, end_links }) => {
             let n = ctx.actor(&node)?;
             let o = SetRoleOpts { retain_copy: d.retain_copy, ..SetRoleOpts::default() };
-            let open = ctx.account()?.revoke_node(&db, n, o)?;
-            if end_links {
-                for l in &open {
-                    db.end_link(l.actor)?;
+            let account = ctx.account()?;
+            let was = account.nodes(&db)?.iter().any(|x| x.node == n);
+            let open = account.revoke_node(&db, n, o)?;
+            // each on its own: one that cannot be ended here keeps none of the others
+            let mut failed = None;
+            let mut ended = std::collections::BTreeSet::new();
+            for l in open.iter().filter(|_| end_links) {
+                match db.end_link(l.actor) {
+                    Ok(()) => drop(ended.insert(l.actor)),
+                    Err(e) => drop(failed.get_or_insert(e)),
                 }
             }
             let say = |l: &osis::LinkInfo| {
-                if end_links {
+                if ended.contains(&l.actor) {
                     format!("ended link {} to {}", l.actor, l.target.to_uri())
                 } else {
                     format!("link {} to {} still works for whoever holds that node: osis link end {}", l.actor, l.target.to_uri(), l.actor)
                 }
             };
-            ctx.emit(&open.iter().map(say).collect::<Vec<_>>(), J::obj([("links", links_j(&open)), ("ended", J::Bool(end_links))]))
+            ctx.emit(&open.iter().map(say).collect::<Vec<_>>(), J::obj([("links", links_j(&open)), ("ended", J::strs(&ended))]))?;
+            match failed {
+                Some(e) => Err(e.into()),
+                None if !was => Err(exit(3, format!("{n} is no node of this account"))),
+                None => Ok(()),
+            }
         }
         Cmd::Clients(c) => clients(ctx, &c),
         Cmd::Serve { listen } => serve(ctx, &listen),
@@ -546,8 +557,11 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             ctx.one("link", l)
         }
         Cmd::Contact(ContactCmd::Rm { actor }) => {
-            let a = ctx.account()?.realm();
-            Ok(a.remove_contact(&db, ctx.actor(&actor)?)?)
+            let (a, who) = (ctx.account()?.realm(), ctx.actor(&actor)?);
+            if a.profile_of(&db, who)?.is_none() {
+                return Err(exit(3, "no such contact"));
+            }
+            Ok(a.remove_contact(&db, who)?)
         }
         Cmd::Contact(ContactCmd::Profile { actor }) => {
             let a = ctx.account()?.realm();
@@ -578,7 +592,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                     };
                     lines.push(format!("{} {} {} {} {actor}{}", n + 1, t.commit, t.thing.map_or("-".into(), |t| t.to_uri()), t.author, if t.stands { " stands" } else { "" }));
                     let roles = t.roles.iter().map(|(a, r)| J::obj([("actor", J::id(a)), ("role", J::str(r.name()))])).collect();
-                    of.push(J::obj([("commit", J::str(t.commit.to_string())), ("thing", J::opt(t.thing.map(J::tid))), ("author", J::id(t.author)), ("took", J::str(actor)), ("stands", J::str(if t.stands { "true" } else { "false" })), ("roles", J::Arr(roles))]));
+                    of.push(J::obj([("commit", J::str(t.commit.to_string())), ("thing", J::opt(t.thing.map(J::tid))), ("author", J::id(t.author)), ("took", J::str(actor)), ("stands", J::Bool(t.stands)), ("roles", J::Arr(roles))]));
                 }
                 js.push(J::Arr(of));
             }
@@ -883,7 +897,7 @@ fn watch_pages<T>(
         let (l, j) = r.map_or_else(|e| (vec![format!("(error: {e})")], J::obj([("error", J::str(e.to_string()))])), |p| show(&p));
         let _ = tx.send((if json { j.text() } else { l.join(", ") }, !std::mem::take(&mut initial)));
     }))?;
-    stream(ctx, rx, count, "change", false, |_, l| l)
+    stream(ctx, rx, count, "change", false, |_, l| Ok(l))
 }
 
 /// What a stream waits on: an item, its source gone, or SIGINT/SIGTERM.
@@ -932,11 +946,11 @@ impl Drop for OnStop {
 
 /// Prints items from `rx` until `count` of them, `--timeout` (none by default), SIGINT/SIGTERM,
 /// or the senders are gone. `line` prints an item and says whether it counts toward `count` (an
-/// initial value does not). `--timeout` counts from once the callbacks due at the call (the
+/// initial value does not), or ends the stream with why. `--timeout` counts from once the callbacks due at the call (the
 /// initial values) have run, so it bounds only the wait for changes. `best_effort`: write errors
 /// are ignored (the lines are notifications, not what the command is run for). A signal ends it
 /// as its timeout would without `--count`: the command closes its store and exits 0.
-pub fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count: Option<usize>, what: &str, best_effort: bool, line: impl Fn(&Ctx<'_>, T) -> (String, bool)) -> anyhow::Result<()> {
+pub fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count: Option<usize>, what: &str, best_effort: bool, line: impl Fn(&Ctx<'_>, T) -> anyhow::Result<(String, bool)>) -> anyhow::Result<()> {
     let limit = crate::timeout_of(&ctx.g, None)?;
     // items and a signal on one channel: the items forwarded, their source's end told as `End`;
     // those sent by the time it settled (the initial values) moved first, so a deadline cannot
@@ -967,7 +981,7 @@ pub fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count
         };
         match r {
             Ok(Ev::Item(x)) => {
-                let (l, counts) = line(ctx, x);
+                let (l, counts) = line(ctx, x)?;
                 let w = ctx.line(&l).and_then(|()| Ok(ctx.out.flush()?));
                 if !best_effort {
                     w?;
@@ -1011,7 +1025,7 @@ fn watch(ctx: &mut Ctx<'_>, t: &str, ak: Option<&str>, path: Option<&str>, count
         }
         None => db.on_thing_change(t, f)?,
     };
-    stream(ctx, rx, count, "change", false, |ctx, c| (change_line(ctx, &c, pty.as_ref()), !matches!(c.origin, Origin::Initial)))
+    stream(ctx, rx, count, "change", false, |ctx, c| Ok((change_line(ctx, &c, pty.as_ref()), !matches!(c.origin, Origin::Initial))))
 }
 
 /// A place printed by `writes` or `fired`.
@@ -1039,11 +1053,15 @@ fn listing(ctx: &mut Ctx<'_>, at: &Listed, l: &ListArgs) -> anyhow::Result<()> {
             Listed::Writes(s) => db.on_write(s, f)?,
             Listed::Fired(t, ak) | Listed::Versions(t, ak, _) => db.at(*t, DynamicAspectKey::untyped(ak.clone())).on_fire(f)?,
         };
-        return stream(ctx, rx, l.count, "commit", false, |ctx, e| match e {
-            osis::CommitEvent::Commit { commit: Some(c), .. } => (commit_line(ctx, &c), true),
-            osis::CommitEvent::Commit { id, commit: None } => (format!("{id} not-listed"), true),
-            osis::CommitEvent::Reread => ("reread".to_string(), false),
-            osis::CommitEvent::Ended(e) => (format!("ended: {e}"), false),
+        return stream(ctx, rx, l.count, "commit", false, |ctx, e| {
+            let (text, j, counts) = match e {
+                osis::CommitEvent::Commit { commit: Some(c), .. } => (commit_line(ctx, &c), commit_j(&c), true),
+                osis::CommitEvent::Commit { id, commit: None } => (format!("{id} not-listed"), J::obj([("not_listed", J::id(id))]), true),
+                osis::CommitEvent::Reread => ("reread".to_string(), J::obj([("reread", J::Bool(true))]), false),
+                // over for good: no more comes
+                osis::CommitEvent::Ended(e) => return Err(e.into()),
+            };
+            Ok((if ctx.g.json { j.text() } else { text }, counts))
         });
     }
     let from = match (&l.before, &l.after) {
@@ -1247,7 +1265,7 @@ fn notifications(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::
     if !follow {
         return Ok(());
     }
-    stream(ctx, rx, None, "line", best_effort, |_, l| (l, true))
+    stream(ctx, rx, None, "line", best_effort, |_, l| Ok((l, true)))
 }
 
 /// Copies notifications to `err` while it lives (`-v` on a command that syncs): best effort.
@@ -1373,7 +1391,7 @@ fn clients(ctx: &mut Ctx<'_>, c: &ClientsCmd) -> anyhow::Result<()> {
         ClientsCmd::Rotate { actor } => {
             let a = ctx.actor(actor)?;
             let s = hex::encode(ctx.db.rotate_client_secret(a)?.expose());
-            ctx.emit(std::slice::from_ref(&s), J::str(s.clone()))
+            ctx.one("secret", s)
         }
     }
 }

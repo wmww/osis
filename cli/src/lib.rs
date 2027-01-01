@@ -295,20 +295,32 @@ pub(crate) fn socket(sel: &Store) -> anyhow::Result<Option<osis::Url>> {
     }
 }
 
-/// Creates a store, its node and the account it acts for; refuses a directory holding anything
-/// else than a store's files, of which `Osis::create` says what they are (an `init` cut short is run again).
+/// A failed making of a store: a directory that holds one, or a part of one, is exit 8.
+pub(crate) fn not_made(e: Error) -> anyhow::Error {
+    match e {
+        Error::Storage(m) => exit(8, m),
+        e => e.into(),
+    }
+}
+
+/// Creates a store, its node and the account it acts for, or the account alone where a store is there whose node acts for none;
+/// refuses a directory holding anything else than a store's files, of which `Osis::create` says what they are.
 fn create(sel: &Store, g: &Global) -> anyhow::Result<Osis> {
     if let Store::Dir(d) = sel
-        && d.read_dir().is_ok_and(|r| r.flatten().any(|f| !["db.redb", "root"].iter().any(|n| f.file_name() == *n)))
+        && d.read_dir().is_ok_and(|r| r.flatten().any(|f| !["db.redb", "root", SCHEMAS_FILE].iter().any(|n| f.file_name() == *n)))
     {
         return Err(exit(8, format!("{} is not empty", d.display())));
     }
     // `init` runs sync only to reach the nodes it is told to dial
     let net = if g.dial.is_empty() { Network::None } else { Network::Node };
-    let db = Osis::create(sel.clone(), config(g, net)?).map_err(|e| match e {
-        Error::Storage(m) => exit(8, m),
-        e => e.into(),
-    })?;
+    let db = match Osis::create(sel.clone(), config(g, net)?) {
+        Err(Error::Storage(m)) => match Osis::open(sel.clone(), config(g, net)?) {
+            Ok(db) if osis_account::Account::of(&db)?.is_none() => db,
+            Err(Error::InUse) => return Err(Error::InUse.into()),
+            _ => return Err(exit(8, m)),
+        },
+        r => r?,
+    };
     osis_account::Account::make(&db)?;
     Ok(db)
 }

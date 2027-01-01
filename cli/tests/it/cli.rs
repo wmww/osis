@@ -242,7 +242,9 @@ fn commands_run_through_the_daemon_plan_cli() {
     let acc = osis_account::Account::of(&held).unwrap().unwrap().realm();
     assert!(link.starts_with("osis://link/"), "{link}");
     assert_eq!(ok(&["contact", "profile"]).trim(), acc.profile(&held).unwrap().unwrap().to_uri());
-    assert_eq!(ok(&["contact", "add", &link, "--timeout", "60s"]).trim(), acc.actor().to_string());
+    // (a row that waits; a contact link of its own makes nobody a contact)
+    assert_eq!(ok(&["link", "redeem", &link, "--timeout", "60s"]).trim(), acc.profile(&held).unwrap().unwrap().to_uri());
+    assert_eq!(s.code(&["contact", "add", &link]), 7);
     ok(&["notifications"]);
     // sharing, to an actor no other node holds, so a grant waits for nothing: this node's thing
     let x = s.node();
@@ -255,7 +257,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     pair_through(&s, &held, &d);
     assert_eq!(ok(&["node", "ls"]).lines().count(), 2, "the paired node");
     // a revoke's role change is set-role's, above: here an actor that is no node of the account
-    ok(&["node", "revoke", &y]);
+    assert_eq!(s.code(&["node", "revoke", &y]), 3);
     drop(held);
 }
 
@@ -491,7 +493,8 @@ fn sharing_commands_local_plan_cli_4() {
     assert!(o.code == 0 && o.line().starts_with("osis://link/"), "{}", o.err);
     let stranger = S::mem().me();
     assert_eq!(s.code(&["grant", &g, &stranger, "read"]), 3, "keys unknown: add a contact first");
-    assert_eq!(s.code(&["node", "revoke", &stranger]), 0, "no node of this account: nothing to do");
+    assert_eq!(s.code(&["node", "revoke", &stranger]), 3, "no node of this account");
+    assert_eq!(s.code(&["contact", "rm", &stranger]), 3, "no contact");
     assert_eq!(s.code(&["grant", &g, "me", "superuser"]), 2);
     // `--reads` (`osis::Reads`): from-now or all; all, or none given, keeps the grant reading everything
     assert_eq!(s.code(&["grant", &g, "me", "admin", "--reads", "sometimes"]), 2);
@@ -898,4 +901,47 @@ fn an_actor_starting_with_a_hyphen_is_no_flag() {
         let o = s.call(args, "");
         assert!(o.code != 2, "{args:?}: {}", o.err);
     }
+}
+
+// notes/cli.md: `init` on a store whose node acts for no account makes the account; `pair join` refuses a store that is there as `init` does.
+#[test]
+fn init_gives_a_node_without_an_account_one() {
+    let d = tmp("bare");
+    let bare = osis::internals::create(osis::internals::Opening::dir(&*d)).unwrap();
+    let node = bare.node_actor().to_string();
+    drop(bare);
+    let s = S::dir(&d);
+    assert_eq!(s.me(), node, "acts for none");
+    s.ok(&["init"]);
+    assert_eq!(s.node(), node, "the same node");
+    assert_ne!(s.me(), node);
+    assert_eq!(s.code(&["init"]), 8, "once");
+    let offers = S::mem();
+    let offer = offers.call(&["pair", "offer"], "").out.lines().next().unwrap().to_string();
+    assert_eq!(s.code(&["pair", "join", &offer]), 8);
+}
+
+// notes/cli.md JSON mapping: a stream prints JSON lines, `--follow` too; a filter it would not apply is refused.
+#[test]
+fn a_followed_listing_prints_json() {
+    let d = tmp("follow");
+    let s = S::dir(&d);
+    s.ok(&["init"]);
+    let t = s.kept_thing();
+    let mut o = osis::internals::Opening::dir(&*d);
+    o.runtime = osis::Runtime::Own;
+    o.app.internals.no_listen = true;
+    let held = osis::internals::open(o).unwrap();
+    held.listen(&[osis::socket_url(&d).unwrap()]).unwrap();
+    let before = osis::internals::Internals::watches(&held);
+    let out = std::thread::scope(|sc| {
+        let f = sc.spawn(|| s.ok(&["--json", "--timeout", "60s", "writes", "--thing", &t, "--follow", "--count", "1"]).out);
+        while osis::internals::Internals::watches(&held) == before {
+            std::thread::yield_now();
+        }
+        s.ok(&["set", &t, "a:b.0", "1"]);
+        f.join().unwrap()
+    });
+    assert!(out.starts_with("{\"pos\":\"") && out.lines().count() == 1, "{out}");
+    assert_eq!(s.code(&["writes", "--thing", &t, "--follow", "--kind", "role"]), 2);
 }

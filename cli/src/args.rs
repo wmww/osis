@@ -33,9 +33,6 @@ pub struct Global {
     /// Bound for anything that waits (`30s`, `5m`; 0 = forever)
     #[arg(long, global = true, value_name = "DUR")]
     pub timeout: Option<String>,
-    /// Only errors
-    #[arg(short, long, global = true)]
-    pub quiet: bool,
     /// Notifications on stderr while a command that syncs runs (as `notifications --follow`)
     #[arg(short, long, global = true)]
     pub verbose: bool,
@@ -118,8 +115,8 @@ pub struct ListArgs {
     /// Only commits in effect (true) or reverted (false)
     #[arg(long, value_name = "BOOL")]
     pub in_effect: Option<bool>,
-    /// Print each commit that reads otherwise from now on, until Ctrl-C
-    #[arg(long, conflicts_with_all = ["oldest", "before", "after"])]
+    /// Print each commit that reads otherwise from now on, until Ctrl-C; no filter applies
+    #[arg(long, conflicts_with_all = ["oldest", "before", "after", "max", "author", "kind", "in_effect"])]
     pub follow: bool,
     /// With --follow: stop after N commits
     #[arg(long, requires = "follow")]
@@ -136,7 +133,7 @@ pub struct SetRoleFlags {
 
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
-    /// Create a store: a new node and account
+    /// Create a store: a new node and account. On a store whose node acts for no account (revoked from one, or its making cut short), the account alone
     Init,
     /// Whom others grant (`me`, an actor), the thing that holds what it makes (`home`), and this node: its actor (`node`) and
     /// the thing that holds what it alone keeps (`root`)
@@ -459,7 +456,8 @@ pub enum PairCmd {
 pub enum NodeCmd {
     /// List them: `NODE ROLE`
     Ls,
-    /// Revoke a node from this account, listing the links it can still use
+    /// Revoke a node from this account, listing the links it can still use (no node of it: exit 3, what an earlier revoke left undone
+    /// finished all the same)
     Revoke {
         // its own id: `node` is the global `--node`'s, whose value this would become
         #[arg(id = "revoked_node", value_name = "NODE", allow_hyphen_values = true)]
@@ -544,7 +542,7 @@ pub enum ContactCmd {
     /// Redeems a contact link: prints its actor, which can then be granted roles (and which can
     /// grant this one)
     Add { link: String },
-    /// Removes a contact: leaves what its link joined and lets its profile go
+    /// Removes a contact: leaves what its link joined and lets its profile go (none: exit 3)
     Rm {
         #[arg(allow_hyphen_values = true)]
         actor: String,
