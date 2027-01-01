@@ -43,11 +43,11 @@ fn of_byte<T: Copy>(all: &[T], b: u8) -> Res<T> {
     all.get(usize::from(b)).copied().ok_or_else(corrupt)
 }
 
-/// Whom it is of, met there or not, and, where the two found what they share, the position told and the sides then.
+/// Whom it is of, and, where the two found what they share, the position told and the sides then.
 fn encode_core(r: &Record) -> Vec<u8> {
     let mut w = W::new();
     let Some((own, peer, name)) = &r.of else { return Vec::new() };
-    w.raw(own.as_bytes()).raw(peer.as_bytes()).raw(name).u8(u8::from(r.met));
+    w.raw(own.as_bytes()).raw(peer.as_bytes()).raw(name);
     let Some((at, sides)) = &r.told else { return w.take() };
     w.u64(*at);
     for (peer, side) in [(0, &sides.own), (2, &sides.peer)] {
@@ -61,7 +61,6 @@ fn encode_core(r: &Record) -> Vec<u8> {
 fn decode_core(v: &[u8], r: &mut Record) -> Res<()> {
     let mut d = R::new(v);
     r.of = Some((ActorId::from_bytes(d.array()?), ActorId::from_bytes(d.array()?), d.array()?));
-    r.met = d.u8()? != 0;
     if d.is_empty() {
         return Ok(());
     }

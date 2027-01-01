@@ -360,7 +360,7 @@ impl Liar {
     /// Sends `m`, heard on `from`, to every other peer, once to each, as what may come unasked.
     fn repeats(&mut self, from: ConnId, m: &Msg) {
         let m = match m {
-            Msg::Found { found: Some((_, proof)), .. } => Msg::Prove { id: 0, name: [0; 32], proof: proof.clone() },
+            Msg::Found { found: Some((_, proof)), .. } => Msg::Prove { id: 0, name_key: [0; 32], proof: proof.clone() },
             Msg::PullReply(r) => bare_stream(r.events.iter().filter(|e| !matches!(e.1, Event::Began)).cloned().collect()),
             Msg::Stream(s) => bare_stream(s.events.iter().filter(|e| !matches!(e.1, Event::Began)).cloned().collect()),
             Msg::Prove { .. } | Msg::Delete { .. } | Msg::Show { .. } | Msg::Ended { .. } | Msg::Units { .. } | Msg::Applied { .. } | Msg::Resume { .. } => m.clone(),
@@ -470,8 +470,8 @@ impl Liar {
                 units.retain(|u| u.unit.0[0] != 2);
                 vec![Msg::Units { kind, n, units, more, at }]
             }
-            (Lie::Claims, Msg::Prove { id, name, proof }) => vec![Msg::Prove { id, name, proof: self.claims(c, proof) }],
-            (Lie::Claims, Msg::Found { id, found: Some((tag, proof)) }) => vec![Msg::Found { id, found: Some((tag, self.claims(c, proof))) }],
+            (Lie::Claims, Msg::Prove { id, name_key, proof }) => vec![Msg::Prove { id, name_key, proof: self.claims(c, proof) }],
+            (Lie::Claims, Msg::Found { id, found: Some((key, proof)) }) => vec![Msg::Found { id, found: Some((key, self.claims(c, proof))) }],
             (Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches | Lie::Bares, Msg::Stream(mut s)) => {
                 s.events = self.log(l, s.events);
                 vec![Msg::Stream(s)]

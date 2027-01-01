@@ -70,8 +70,9 @@ pub const PAIR_KEY: &str = "pair key";
 /// The address of a thing or an actor (`address`).
 pub const ADDRESS: &str = "address";
 
-/// A node's name for one of its actors, from the node's seed (`node_name`).
+/// A node's name for one of its actors, from its name key for that one (`node_name`), and that from the node's seed (`name_key`).
 pub const NODE_NAME: &str = "node name";
+pub const NAME_KEY: &str = "name key";
 /// The nonce of a link's actor, from its seed (spec/wire.md §10).
 pub const LINK_NONCE: &str = "link nonce";
 
@@ -79,7 +80,7 @@ pub const LINK_NONCE: &str = "link nonce";
 pub const ACTOR_OF: &str = "actor of";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 22] = [SIGN, KEM, KEY_CHECK, DATA_KEY, ROLES, HISTORY, WRAP, SECTION, INNER_AUTHOR, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, NODE_NAME, LINK_NONCE, ACTOR_OF];
+pub const PURPOSES: [&str; 23] = [SIGN, KEM, KEY_CHECK, DATA_KEY, ROLES, HISTORY, WRAP, SECTION, INNER_AUTHOR, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, NODE_NAME, NAME_KEY, LINK_NONCE, ACTOR_OF];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).
@@ -95,22 +96,22 @@ pub fn pair_key(a: &[u8; 32], b: &[u8; 32]) -> Secret32 {
     kdf(PAIR_KEY, a, b)
 }
 
-/// The name by which others find the node of seed `seed` as its actor `actor` (spec/sync-opens.md §2). Two names of one
-/// node tell nobody that they are.
-pub fn node_name(seed: &Secret32, actor: &ActorId) -> [u8; 32] {
-    *kdf(NODE_NAME, seed.expose(), actor.as_bytes()).expose()
+/// The key of a node's name for its actor `of`, or as the public for the peer of name `of`, from the node's seed
+/// (spec/sync-opens.md §2). Two of one node tell nobody that they are.
+pub fn name_key(seed: &Secret32, of: &[u8; 32]) -> [u8; 32] {
+    *kdf(NAME_KEY, seed.expose(), of).expose()
+}
+
+/// The name by which others find a node as its actor `actor`. Its key, which the node alone can give, shows that the name is that
+/// actor's: no other makes the same.
+pub fn node_name(key: &[u8; 32], actor: &ActorId) -> [u8; 32] {
+    *kdf(NODE_NAME, key, actor.as_bytes()).expose()
 }
 
 /// The tag by which a dialer looks for the node named `name` on this connection: only who knows the name tells what it
 /// asks for, and a tag sent to one listener is none at another.
 pub fn seek_tag(name: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
     connection_tag(name, b"seek", key, dialer, listener)
-}
-
-/// The listener's answer to a tag it matched: as `resumed_tag`, it shows that it knows the name, which the tag sent back would
-/// not.
-pub fn found_tag(name: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
-    connection_tag(name, b"found", key, dialer, listener)
 }
 
 /// The tag a dialer sends for a record it holds with pair key `r` on this connection

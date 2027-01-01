@@ -192,8 +192,8 @@ pub trait Holds {
     fn seeks(&mut self, conn: ConnId) -> Option<Name>;
     /// This node's actors, each with its name.
     fn names(&mut self) -> Vec<(ActorId, Name)>;
-    /// What this node calls itself as `own` to the peer of name `peer`.
-    fn name_to(&mut self, own: &ActorId, peer: &Name) -> Name;
+    /// The key of what this node calls itself as `own` to the peer of name `peer` (`osis_crypto::kdf::node_name`).
+    fn name_key(&mut self, own: &ActorId, peer: &Name) -> [u8; 32];
     /// Whom this node shows whoever is found at `name`, for a link or locator it redeems there; `true`: a link's actor.
     fn asks_as(&mut self, name: &Name) -> BTreeSet<(ActorId, bool)>;
     /// Whom this node shows one that showed `peer`.
@@ -365,8 +365,8 @@ impl Holds for NodeHolds<'_, '_> {
     fn names(&mut self) -> Vec<(ActorId, Name)> {
         self.cx.engine.names()
     }
-    fn name_to(&mut self, own: &ActorId, peer: &Name) -> Name {
-        self.cx.engine.name_to(own, peer)
+    fn name_key(&mut self, own: &ActorId, peer: &Name) -> [u8; 32] {
+        self.cx.engine.name_key(own, peer)
     }
 
     fn asks_as(&mut self, name: &Name) -> BTreeSet<(ActorId, bool)> {

@@ -22,8 +22,8 @@ Each connection is of one actor a side, and a key, a name and a tag of one are n
 | a dial to a LAN address | who announced a key known here | that the node at this IP address knows that key |
 | TLS, Hello | whoever connects or is dialed | the listener's one key for all its actors (on the LAN a fresh one); a dialer's is new each time. The wall clock |
 | Seek | whoever is dialed | nothing, but to who knows the name sought |
-| Found | who sought a name of the listener's | its actor; none says no more than that the name is not there |
-| Prove | who was found by a name | the dialer's actor: one that has met the listener's proved one, or whom a link or locator names there, which who merely knows the name gets too (issues/a-name-proves-no-actor.md) |
+| Found | who sought a name of the listener's | its actor and the name's key; none says no more than that the name is not there |
+| Prove | who was found by a name | the dialer's actor: one that has met the listener's proved one, or whom a link or locator names there. A name is of one actor, so nobody but that actor's nodes is taken for who was sought |
 | how a proof is taken | who showed an actor, as its own or falsely | whether a thing of the listener's side names it |
 | wanted things, as addresses | every peer, of the side it met | to who knows the thing, that this actor wants it |
 | size, and units named | every peer | of what its side has a role on alone |

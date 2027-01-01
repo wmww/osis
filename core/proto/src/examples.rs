@@ -115,7 +115,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("found none", Msg::Found { id: 32, found: None }),
         ("resume", Msg::Resume { id: 34, nonce: [0x34; 32], tags: vec![([0x35; 32], Some(RecordAt { inc: [0x38; 16], count: i64::MAX as u64 })), ([0x36; 32], None)] }),
         ("resumed", Msg::Resumed { id: 34, nonce: [0x37; 32], tag: Some([0x35; 32]), at: Some(RecordAt { inc: [0x39; 16], count: 7 }) }),
-        ("prove", Msg::Prove { id: 36, name: [0x3b; 32], proof: proof(0x32) }),
+        ("prove", Msg::Prove { id: 36, name_key: [0x3b; 32], proof: proof(0x32) }),
         ("no record", Msg::NoRecord { id: crate::limits::NO_RECORD_ID }),
         ("pull", Msg::Pull(Box::new(Pull { id: top(41), cursor: Some(cursor(0x2c)), joins: vec![(u, None), (other, Some(cursor(0x2d)))], inline_limit: 0, max_reply: 65_536, follow: true, ephemeral: true }))),
         (

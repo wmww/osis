@@ -31,7 +31,7 @@ use holds::{Claim, Seen, Shown};
 use osis_base::memo::{Stamped, Stamps};
 use osis_base::{ActorId, SignedBy, Tid};
 use osis_crypto::NodeRng;
-use osis_crypto::kdf::{connection_order, found_tag, pair_key, resume_tag, resumed_tag, seek_tag};
+use osis_crypto::kdf::{connection_order, node_name, pair_key, resume_tag, resumed_tag, seek_tag};
 use osis_proto::limits::{MAX_MESSAGE, MAX_RESUME_TAGS, NO_RECORD_ID, WINDOW};
 use osis_proto::{Code, Id, Msg, Proof, RecordAt};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -168,8 +168,6 @@ type Told = (u64, Arc<Sides>);
 struct Record {
     r: [u8; 32],
     of: Option<Of>,
-    /// This side dialed the peer at that name and found that actor there: the name is no mere word of its.
-    met: bool,
     /// The two sides by the grants held now, the peer's proof standing.
     sides: Arc<Sides>,
     /// What the peer was told: none until the two found what they share, and each change alone is stated from then on.
@@ -299,7 +297,7 @@ pub struct Opens {
     fault: Option<crate::types::Error>,
     budget: u64,
     conns: BTreeMap<ConnId, Conn>,
-    /// The actor found at each name this node dialed, as a proof of it stood there.
+    /// The actor of each name a peer went by, as a proof of it stood.
     met: Stamped<Name, ActorId>,
     /// The connection holding each record.
     on: BTreeMap<RecordId, ConnId>,
@@ -437,7 +435,7 @@ impl Opens {
             Incoming::Greeted => self.seek(ctx, conn),
             Incoming::Request(id, Msg::Seek { tag, .. }) => self.sought(ctx, conn, id, tag, moved),
             Incoming::Reply(_, _, Msg::Found { found, .. }) => self.found(ctx, conn, found, moved),
-            Incoming::Request(id, Msg::Prove { name, proof, .. }) => self.proved(ctx, conn, id, name, proof, moved),
+            Incoming::Request(id, Msg::Prove { name_key, proof, .. }) => self.proved(ctx, conn, id, &name_key, proof, moved),
             Incoming::Request(id, Msg::Resume { nonce, tags, .. }) => self.resume(ctx, conn, id, nonce, &tags, moved),
             Incoming::Request(id, Msg::NoRecord { .. }) => match self.conns.get(&conn).is_some_and(|c| c.phase == Phase::Waiting && !c.bind.dialer) {
                 true => {
@@ -619,19 +617,17 @@ impl Opens {
         self.conns.get(&conn).map(|c| &c.sides.own)
     }
 
-    /// Whom this node showed on the connections up to whoever goes by `name`, where it is the one found there before.
+    /// Whom this node showed on the connections up to whoever goes by `name`.
     ///
-    /// Invariant (security): who dialed in and calls itself so is that one only where its proof is of the actor found there: else
-    /// anybody who knows a name would keep this node from dialing it.
+    /// Invariant (security): one that dialed in counts only where its proof stands, as a name is of one actor: else anybody who was
+    /// found by that one would keep this node from dialing it.
     fn shown_at(&self, name: &Name) -> BTreeSet<ActorId> {
         self.stamps.connected.read(&("at", *name));
-        let met = self.found_by(name);
-        let is = |c: &Conn, p: ActorId| if c.bind.dialer { met.is_none_or(|m| m == p) } else { c.standing != Standing::No && met == Some(p) };
-        self.conns.values().filter(|c| c.phase != Phase::Over && c.peer().is_some_and(|(p, n)| n == *name && is(c, p))).filter_map(Conn::own).collect()
+        self.conns.values().filter(|c| c.phase != Phase::Over && (c.bind.dialer || c.standing != Standing::No) && c.peer().is_some_and(|p| p.1 == *name)).filter_map(Conn::own).collect()
     }
 
     /// Which actors of this node's are to be shown at `name` and are not (spec/sync-opens.md §1 Whom to dial): those of
-    /// `asks`, and those that meet the actor found there; anyone, where that is not known.
+    /// `asks`, and those that meet its actor; anyone, where that is not known.
     pub fn lacks(&self, name: &Name, asks: &BTreeSet<(ActorId, bool)>, meets: impl FnOnce(&ActorId) -> BTreeSet<ActorId>) -> crate::driver::dials::Lacking {
         let on = self.shown_at(name);
         let mut out: BTreeSet<ActorId> = asks.iter().map(|a| a.0).collect();
@@ -643,9 +639,9 @@ impl Opens {
         out.into_iter().filter(|a| !on.contains(a)).map(Some).collect()
     }
 
-    /// The actor that goes by `name`: found there, or, before this start, by the record kept of it.
+    /// The actor that goes by `name`: met since this start, or by the record kept of it.
     pub fn found_by(&self, name: &Name) -> Option<ActorId> {
-        self.met.get(name).copied().or_else(|| self.records.values().filter(|r| r.met).filter_map(|r| r.of).find(|of| of.2 == *name).map(|of| of.1))
+        self.met.get(name).copied().or_else(|| self.records.values().filter_map(|r| r.of).find(|of| of.2 == *name).map(|of| of.1))
     }
 
     /// Whom this node showed on `conn`, and the name its peer goes by.
@@ -808,24 +804,24 @@ impl Opens {
         let own = ctx.holds.names().into_iter().find(|(_, n)| seek_tag(n, &b.binding.listener_key, d, l) == tag);
         let found = own.and_then(|(a, n)| Some((n, ctx.holds.prove(&a, &b.binding, true)?)));
         let Some((name, proof)) = found else { return ctx.wire.answer(conn, id, Msg::Found { id, found: None }) };
+        let key = ctx.holds.name_key(&proof.by.actor, &name);
         self.join(conn, b, Some(proof.by.clone()), None);
-        ctx.wire.answer(conn, id, Msg::Found { id, found: Some((found_tag(&name, &b.binding.listener_key, d, l), proof)) });
+        ctx.wire.answer(conn, id, Msg::Found { id, found: Some((key, proof)) });
         self.look(ctx, conn, moved);
     }
 
     /// Dialer: whom it found.
     ///
-    /// Invariant (security): only who knows a name is found by it. What was sought sent back proves nothing, else any stranger
-    /// dialed, as one on the LAN, would be shown whom that name's node is to be.
+    /// Invariant (security): a name is found as its own actor alone, whose proof and key make it again. Whoever else knows the name
+    /// or its key makes another by its own proof, and is shown nobody.
     fn found(&mut self, ctx: &mut Ctx, conn: ConnId, found: Option<([u8; 32], Proof)>, moved: &mut Vec<Moved>) {
         let Some(b) = ctx.wire.bind(conn).filter(|_| !self.conns.contains_key(&conn)) else { return };
         // (anybody can prove the public)
-        let Some((tag, proof)) = found.filter(|(_, p)| !p.by.actor.is_public()) else {
+        let Some((key, proof)) = found.filter(|(_, p)| !p.by.actor.is_public()) else {
             moved.push(Moved::Useless(conn));
             return ctx.wire.close(conn, "nobody sought is there");
         };
-        let (d, l) = b.challenges();
-        let Some(name) = ctx.holds.seeks(conn).filter(|n| found_tag(n, &b.binding.listener_key, d, l) == tag) else {
+        let Some(name) = ctx.holds.seeks(conn).filter(|n| node_name(&key, &proof.by.actor) == *n) else {
             return ctx.wire.close(conn, "found what was not sought");
         };
         self.join(conn, b, None, Some((name, vec![Claim::new(proof, b.binding, true)])));
@@ -840,7 +836,8 @@ impl Opens {
     }
 
     /// The peer's proof: the dialer's first, or either's again as its actor's keys changed.
-    fn proved(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, name: Name, proof: Proof, moved: &mut Vec<Moved>) {
+    fn proved(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, key: &[u8; 32], proof: Proof, moved: &mut Vec<Moved>) {
+        let name = node_name(key, &proof.by.actor);
         let Some(c) = self.conns.get_mut(&conn) else { return ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED }) };
         if c.peer().is_some_and(|p| p != (proof.by.actor, name)) {
             return ctx.wire.close(conn, "a second actor shown");
@@ -881,7 +878,7 @@ impl Opens {
             self.stamps.connected.wrote(&src, true);
         }
         if let Some((actor, name)) = peer {
-            if dialer && stands && self.met.get(&name) != Some(&actor) {
+            if stands && self.met.get(&name) != Some(&actor) {
                 self.met.insert(name, actor);
             }
             self.stamps.connected.wrote(&("at", name), true);
@@ -938,11 +935,11 @@ impl Opens {
         let Some((b, to)) = self.conns.get(&conn).map(|c| (c.bind, c.peer())) else { return false };
         let Some(proof) = ctx.holds.prove(&own, &b.binding, !b.dialer) else { return false };
         // (a listener proves its new keys while the dialer has shown nobody yet; only a dialer shows the public)
-        let name = ctx.holds.name_to(&own, &to.map(|p| p.1).unwrap_or_default());
+        let name_key = ctx.holds.name_key(&own, &to.map(|p| p.1).unwrap_or_default());
         if let Some(c) = self.conns.get_mut(&conn) {
             c.shown = Some(proof.by.clone());
         }
-        ctx.wire.request(conn, Msg::Prove { id: 0, name, proof });
+        ctx.wire.request(conn, Msg::Prove { id: 0, name_key, proof });
         true
     }
 
@@ -1181,17 +1178,11 @@ impl Opens {
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.phase = Phase::Running(id);
-        let dialer = c.bind.dialer;
         self.on.insert(id, conn);
         self.weigh_all(id, moved);
-        let Some(r) = self.records.get_mut(&id) else { return };
-        let kept = r.of;
-        let newly_met = dialer && !r.met;
-        r.met |= dialer;
+        let Some(kept) = self.records.get(&id).map(|r| r.of) else { return };
         if kept.is_some() {
-            let d = self.dirty(id);
-            d.used = true;
-            d.core |= newly_met;
+            self.dirty(id).used = true;
         }
         if let Some(src) = self.source(id) {
             self.stamps.connected.wrote(&src, true);

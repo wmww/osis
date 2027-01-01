@@ -267,13 +267,10 @@ impl Engine {
         self.judged(|st| st.node_actors().keys().filter(|a| !a.is_public() && st.shows_now(a).is_some()).map(|a| (*a, st.name_as(a))).collect())
     }
 
-    /// The name it gives itself as `own` to the peer named `peer`. As the public one for each peer: as anybody proves the public, who
-    /// knew it could pass for this node, and two peers would know a reader for the same.
-    pub fn name_to(&self, own: &ActorId, peer: &[u8; 32]) -> [u8; 32] {
-        match own.is_public() {
-            true => osis_crypto::kdf::node_name(self.core.id.key().seed(), &ActorId::from_bytes(*peer)),
-            false => self.core.name_as(own),
-        }
+    /// The key of the name it gives itself as `own` to the peer named `peer`. As the public one for each peer: as anybody proves the
+    /// public, who knew it could pass for this node, and two peers would know a reader for the same.
+    pub fn name_key(&self, own: &ActorId, peer: &[u8; 32]) -> [u8; 32] {
+        osis_crypto::kdf::name_key(self.core.id.key().seed(), if own.is_public() { peer } else { own.as_bytes() })
     }
 
     /// Its name for the actor it writes `t` as (a link's peer): none where it does not write `t`.

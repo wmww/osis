@@ -21,7 +21,7 @@ pub(crate) type DialOwed = Option<Arc<(ct::Dial, Vec<Tid>)>>;
 impl State {
     /// This node's name for `actor`, one of its own (spec/sync-opens.md §2 Node name).
     pub(crate) fn name_as(&self, actor: &ActorId) -> [u8; 32] {
-        osis_crypto::kdf::node_name(self.id.key().seed(), actor)
+        osis_crypto::kdf::node_name(&osis_crypto::kdf::name_key(self.id.key().seed(), actor.as_bytes()), actor)
     }
 
     /// Its name for the actor it writes `t` as: none where it may not write `t` now, or as the public alone, whom nobody is found as.

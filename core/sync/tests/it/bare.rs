@@ -190,7 +190,7 @@ fn an_actor_known_to_another_of_the_nodes_is_known_to_none() {
         d.got.clear();
         let over = if honest { theirs } else { [0; 32] };
         let proof = osis_proto::Proof::sign(by, false, &over, &key, &mut osis_crypto::SeededRng::from_u64(n)).unwrap();
-        d.say(&mut w, &Msg::Prove { id: TOP_BIT | 2, name: [7; 32], proof });
+        d.say(&mut w, &Msg::Prove { id: TOP_BIT | 2, name_key: [7; 32], proof });
         d.say(&mut w, &Msg::Resume { id: TOP_BIT | 3, nonce: [5; 32], tags: Vec::new() });
         (d.got.iter().map(Msg::kind).collect::<Vec<_>>(), d.closed)
     };

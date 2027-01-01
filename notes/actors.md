@@ -37,7 +37,7 @@ Where the code asks whether an actor is the public, and why:
 - **The one rule**: osis-perm (`Parts::compile`, `takes`), and the writer's own refusal (`flows::grants`).
 - **As the public last** (`State::writer`, `meets_as_now`): whoever may as itself writes and shows as itself.
 - **Others are it too** (`others_may`): what the public has, some other node may hold, though this one acts as it.
-- **Nobody is found as it** (`names`, `dial_name`), and it goes by another name at each peer (`name_to`): anybody proves it, so a name known to two would be a way to pass for another.
+- **Nobody is found as it** (`names`, `dial_name`), and it goes by another name at each peer (`name_key`): anybody proves it, so a name known to two would be a way to pass for another.
 - **What a proof of it is worth**: a peer has the public's roles with no proof, and what is told or shown to somebody for a role of its own (osis-sync's `show.rs`, `asks_record`, `ends_between`) is not for having the public's.
 - **In words for people** (libs/kit `about.rs`): "everyone".
 

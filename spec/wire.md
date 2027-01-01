@@ -254,8 +254,8 @@ Sub       [27, id, max_reply, filter]          -> Reply | Error
 Unsub     [28, id, sub_id]                     -> Ok
 Notify    [29, 0, sub_id, payload]
 Seek      [32, id, tag]                        -> Found | Error
-Found     [33, id, Opt([tag, proof])]
-Prove     [36, id, name, proof]                -> Ok | Error
+Found     [33, id, Opt([name_key, proof])]
+Prove     [36, id, name_key, proof]                -> Ok | Error
 Resume    [34, id, nonce, [[tag, Opt(at)]*]]  -> Resumed | Error
 Resumed   [35, id, nonce, Opt(tag), Opt(at)]
 NoRecord  [40, id]                             -> Ok
@@ -279,7 +279,7 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
 Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-streams.md §1 Reply bound, and for the client port below.
 
 - **Shared-set request ids**: either side sets the top bit in the id of a NoRecord (its id is `2^31`), Pull, Fetch or Want, and leaves it clear in every other request's. So an Error, FetchReply or Wanted with such an id answers such a request.
-- **Seek**, **Found**, **Prove** (spec/sync-opens.md §2): a `tag` is 32 bytes, that of a node name n `BLAKE3(key = n, "seek" || listener transport key || dialer challenge || listener challenge)`. A Found's is that of the name n whose tag the Seek it answers had, `BLAKE3(key = n, "found" || ...)`. `name` is a node name, 32 bytes. A `proof` proves its actor (§1 Signed), under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key, actor, [key_id+]]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key.
+- **Seek**, **Found**, **Prove** (spec/sync-opens.md §2): a `tag` is 32 bytes, that of a node name n `BLAKE3(key = n, "seek" || listener transport key || dialer challenge || listener challenge)`. `name_key` is the key of a node name, 32 bytes: a Found's of the name sought, a Prove's of the sender's. A `proof` proves its actor (§1 Signed), under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key, actor, [key_id+]]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key.
 - **Resume**, **Resumed**, **NoRecord** (spec/sync-opens.md §5): `nonce` 32 random bytes, each side's own; `tag` 32 bytes, in Resume one per record listed, as many as fit, and in Resumed that of a listed record the listener holds, if any. `at` is the latest position of that record the sender of the message was given by the other side, none where it was given none. A position's `incarnation` is 16 bytes (Record position).
 - **Units** (spec/sync-opens.md §4):
   - `kind`: 0 size (no units; `n` the number of units the sender may name as reader or store), 1 list (a page of the sender's list), 2 name (units the sender names, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names too, each with its class; a thing it wants by its thing unit's name, whichever unit of it the page names).

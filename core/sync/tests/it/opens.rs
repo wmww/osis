@@ -30,8 +30,12 @@ fn a(n: usize) -> ActorId {
     ActorId::from_bytes([200 + n as u8; 32])
 }
 
-/// Node `n`'s name for `actor`.
+/// Node `n`'s name for `actor`, and its key.
 fn name(n: usize, actor: ActorId) -> Name {
+    osis_crypto::kdf::node_name(&name_key(n, actor), &actor)
+}
+
+fn name_key(n: usize, actor: ActorId) -> [u8; 32] {
     osis_base::hash::hash(&[&[n as u8][..], actor.as_bytes()].concat())
 }
 
@@ -194,8 +198,8 @@ impl Holds for Facts {
         self.acts().into_keys().chain(self.asks.map(|x| x.0)).filter(|a| !a.is_public()).map(|x| (x, name(self.me, x))).collect()
     }
 
-    fn name_to(&mut self, own: &ActorId, _: &Name) -> Name {
-        name(self.me, *own)
+    fn name_key(&mut self, own: &ActorId, _: &Name) -> [u8; 32] {
+        name_key(self.me, *own)
     }
 
     fn asks_as(&mut self, _: &Name) -> BTreeSet<(ActorId, bool)> {
@@ -774,18 +778,19 @@ fn nobody_is_found_as_the_public() {
     assert!(!w.nodes[0].ends.conns[&c0].out.iter().any(|m| matches!(m, Msg::Prove { .. })));
 }
 
-// §2 Exchange: whoever is dialed and does not know a name sought there is shown nobody, though it sends back what it was sent
+// §2 Exchange: whoever is dialed is shown nobody but as the actor of the name sought, whatever it knows: the name, or its key too
 #[test]
-fn nobody_is_found_by_a_name_it_does_not_know() {
-    let mut w = Nodes::new(2);
-    let (c0, c1) = w.open(0, 1);
-    let Some(Msg::Seek { tag: sought, .. }) = w.nodes[0].ends.conns[&c0].out.front().cloned() else { panic!("sought") };
-    w.deliver(0, 1, c0, c1);
-    let Some(Msg::Found { found: Some((tag, _)), .. }) = w.nodes[1].ends.conns.get_mut(&c1).unwrap().out.front_mut() else { panic!("found") };
-    *tag = sought;
-    w.deliver(1, 0, c1, c0);
-    assert!(w.nodes[0].ends.conns[&c0].closed);
-    assert!(!w.nodes[0].ends.conns[&c0].out.iter().any(|m| matches!(m, Msg::Prove { .. })));
+fn nobody_is_found_by_anothers_name() {
+    for (key, by) in [(name(1, a(1)), a(1)), (name_key(1, a(1)), a(2)), (name(1, a(1)), a(2))] {
+        let mut w = Nodes::new(2);
+        let (c0, c1) = w.open(0, 1);
+        w.deliver(0, 1, c0, c1);
+        let Some(Msg::Found { found: Some(found), .. }) = w.nodes[1].ends.conns.get_mut(&c1).unwrap().out.front_mut() else { panic!("found") };
+        *found = (key, proof(by, 0));
+        w.deliver(1, 0, c1, c0);
+        assert!(w.nodes[0].ends.conns[&c0].closed);
+        assert!(!w.nodes[0].ends.conns[&c0].out.iter().any(|m| matches!(m, Msg::Prove { .. })));
+    }
 }
 
 // spec/sync-set.md §3 To be waited for, spec/sync-streams.md §1 Stall: a peer is waited for on what it has no role on only while it
@@ -1599,7 +1604,7 @@ fn one_connection_a_pair_stays_the_better_of_two_that_cross() {
     }
 }
 
-// §1 Whom to dial, §5: whoever dials in under another node's name keeps nobody from dialing that one: a name is its sender's word
+// §1 Whom to dial, §5: whoever dials in with the key of another node's name keeps nobody from dialing that one
 #[test]
 fn one_that_takes_a_name_does_not_stand_for_it() {
     let mut w = Nodes::new(3);
@@ -1611,8 +1616,8 @@ fn one_that_takes_a_name_does_not_stand_for_it() {
     w.deliver(2, 0, c2, c0);
     w.deliver(0, 2, c0, c2);
     for m in &mut w.nodes[2].ends.conns.get_mut(&c2).unwrap().out {
-        if let Msg::Prove { name, .. } = m {
-            *name = of_1;
+        if let Msg::Prove { name_key: key, .. } = m {
+            *key = name_key(1, a(1));
         }
     }
     w.run();

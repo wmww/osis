@@ -274,10 +274,10 @@ pub enum Msg {
     Notify { sub_id: Id, payload: Payload },
     /// The node name the dialer looks for here, as its tag on this connection (`osis_crypto::kdf::seek_tag`).
     Seek { id: Id, tag: [u8; 32] },
-    /// The tag of a name the listener has, with its proof as that name's actor.
+    /// The key of the name sought (`osis_crypto::kdf::node_name`), which the listener has, with its proof as that name's actor.
     Found { id: Id, found: Option<([u8; 32], Proof)> },
-    /// The sender's proof as the one actor it shows on the connection, with its node name for that actor.
-    Prove { id: Id, name: [u8; 32], proof: Proof },
+    /// The sender's proof as the one actor it shows on the connection, with the key of its node name for that actor.
+    Prove { id: Id, name_key: [u8; 32], proof: Proof },
     /// Each listed record's tag, with the latest record position of the listener's it was given.
     Resume { id: Id, nonce: [u8; 32], tags: Vec<([u8; 32], Option<RecordAt>)> },
     /// The tag of a listed record held, with the latest record position of the dialer's it was
@@ -494,7 +494,7 @@ impl Msg {
             M::Notify { sub_id, payload } => vec![k, id, Value::uint(u64::from(*sub_id)), payload.to_value()],
             M::Seek { tag, .. } => vec![k, id, Value::bytes(tag)],
             M::Found { found, .. } => vec![k, id, Value::opt(found.as_ref().map(|(t, p)| Value::List(vec![Value::bytes(t), p.to_value()])))],
-            M::Prove { name, proof, .. } => vec![k, id, Value::bytes(name), proof.to_value()],
+            M::Prove { name_key, proof, .. } => vec![k, id, Value::bytes(name_key), proof.to_value()],
             M::Resume { nonce, tags, .. } => vec![k, id, Value::bytes(nonce), Value::List(tags.iter().map(|(t, at)| Value::List(vec![Value::bytes(t), Value::opt(at.as_ref().map(RecordAt::value))])).collect())],
             M::Resumed { nonce, tag, at, .. } => vec![k, id, Value::bytes(nonce), Value::opt(tag.as_ref().map(|t| Value::bytes(t))), Value::opt(at.as_ref().map(RecordAt::value))],
             M::Pull(p) => vec![k, id, opt_cursor(&p.cursor), joins_value(&p.joins), Value::uint(p.inline_limit), Value::uint(p.max_reply), Value::Bool(p.follow), Value::Bool(p.ephemeral)],
@@ -596,7 +596,7 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
         29 => Msg::Notify { sub_id: sub_id(f)?, payload: Payload::from_value(f.next()?)? },
         32 => Msg::Seek { id, tag: f.fixed()? },
         33 => Msg::Found { id, found: f.opt()?.map(|v| dec::tuple(v, "found", |g| Ok((g.fixed()?, Proof::from_value(g.next()?)?)))).transpose()? },
-        36 => Msg::Prove { id, name: f.fixed()?, proof: Proof::from_value(f.next()?)? },
+        36 => Msg::Prove { id, name_key: f.fixed()?, proof: Proof::from_value(f.next()?)? },
         34 => Msg::Resume {
             id,
             nonce: f.fixed()?,
