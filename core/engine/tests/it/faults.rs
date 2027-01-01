@@ -648,3 +648,34 @@ fn two_live_copies_of_one_store_converge() {
         assert!(p.engine.core.ix.void.is_empty());
     }
 }
+
+// notes/local-store.md, Failed reads: a node's own commits are told to sync whole though a read failed as they were followed
+#[test]
+fn an_own_commit_is_followed_after_a_failed_read() {
+    use osis_engine::sync::Unit;
+    let cold = StoreConfig { node_cache: 1, unit_cache_bytes: 0, ..StoreConfig::default() };
+    let mut p = Nodes::with(1, 6, cold).peers.remove(0);
+    let me = p.engine.node_actor();
+    let mut m = Mutation::new();
+    let (t, x) = (p.engine.new_thing(&mut m, me), p.engine.new_thing(&mut m, me));
+    p.commit(m).unwrap();
+    let u = Unit::Thing(t);
+    // its kept unit's scope is read anew as a strong comes to it
+    p.engine.set_kept_at_readers(t, true).unwrap();
+    p.engine.own_commits(&u).unwrap();
+    let mut failed = 0;
+    for n in 1..40 {
+        let mut p = p.copy().unwrap();
+        let mut m = Mutation::new();
+        m.op(t, &ak("t:refs.0"), PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
+        let c = p.commit(m).unwrap().unwrap();
+        let f = p.backend.faults().clone();
+        f.fail_read(n, false);
+        let r = p.engine.own_commits(&u);
+        f.fail_read(0, false);
+        failed += u32::from(r.is_err());
+        assert!(!p.engine.closed());
+        assert!(p.engine.own_commits(&u).unwrap().contains(&c), "read {n} failed, {r:?}");
+    }
+    assert!(failed > 0, "no read failed");
+}

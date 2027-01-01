@@ -137,26 +137,27 @@ impl Engine {
         }
         // commits held and revokes waiting since: candidates of each unit whose sync unit
         // holds one of their things
-        let (held, waits) = o.feeds.as_mut().map(|(h, w)| (h.added(), w.added())).unwrap_or_default();
-        if !held.is_empty() || !waits.is_empty() {
-            for c in held {
-                let things: BTreeSet<Tid> = self.core.ix.commits.get(&c).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default();
-                for x in things {
-                    let units = self.carrying(&x)?;
-                    osis_base::costs::count("own: units asked", units.len() as u64);
-                    for s in units.into_iter() {
-                        if o.candidates.get(&s).is_some_and(|(sc, _)| sc.is_some()) {
-                            o.want(s, c);
-                        }
+        let mut feeds = o.feeds.clone();
+        let (held, waits) = feeds.as_mut().map(|(h, w)| (h.added(), w.added())).unwrap_or_default();
+        for c in held {
+            let things: BTreeSet<Tid> = self.core.ix.commits.get(&c).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default();
+            for x in things {
+                let units = self.carrying(&x)?;
+                osis_base::costs::count("own: units asked", units.len() as u64);
+                for s in units {
+                    if o.candidates.get(&s).is_some_and(|(sc, _)| sc.is_some()) {
+                        o.want(s, c);
                     }
                 }
             }
-            for c in waits {
-                for s in o.candidates.iter().filter(|x| x.1.0.is_some()).map(|x| *x.0).collect::<Vec<_>>() {
-                    o.want(s, c);
-                }
+        }
+        for c in waits {
+            for s in o.candidates.iter().filter(|x| x.1.0.is_some()).map(|x| *x.0).collect::<Vec<_>>() {
+                o.want(s, c);
             }
         }
+        // read once all they gave is wanted: a failed read above leaves them to the next follow
+        o.feeds = feeds;
         for (s, c) in o.pairs.due() {
             let Some((was, now)) = o.pairs.try_settle(&(s, c), || self.own_under(&s, &c))? else { continue };
             if now || was.is_some() {
