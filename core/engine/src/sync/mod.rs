@@ -282,7 +282,7 @@ impl Engine {
     pub fn caps(&mut self) -> Result<Arc<Caps>> {
         use osis_schema::core_types as ct;
         let Some(s) = self.settings_thing()? else { return Ok(Arc::default()) };
-        let me = osis_schema::Codec::to_value(&osis_base::Weak(self.core.root()));
+        let me = osis_schema::Codec::to_value(&self.node_actor());
         let c = match self.get_at(&s, &ct::CAPS.name(), &[osis_crdt::PathSeg::Key(me)])? {
             Some(v) => <ct::Caps as osis_schema::Codec>::from_value(&v).unwrap_or_default(),
             None => ct::Caps::default(),
