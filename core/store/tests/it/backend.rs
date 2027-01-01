@@ -244,8 +244,10 @@ struct BadReads {
     beside: Beside,
 }
 
+type Act = Box<dyn FnOnce() + Send>;
+
 #[derive(Clone, Default)]
-struct Beside(std::sync::Arc<std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>>);
+struct Beside(std::sync::Arc<std::sync::Mutex<Option<Act>>>);
 
 impl std::fmt::Debug for Beside {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

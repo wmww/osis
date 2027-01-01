@@ -26,6 +26,20 @@ fn failed(e: impl Into<redb::Error>) -> BackendError {
     }
 }
 
+/// How a call into redb failed.
+struct Failed {
+    e: BackendError,
+    /// By a failure before it, which redb fails every later call for.
+    cut: bool,
+}
+
+impl<E: Into<redb::Error>> From<E> for Failed {
+    fn from(e: E) -> Failed {
+        let e = e.into();
+        Failed { cut: matches!(e, redb::Error::PreviousIo), e: failed(e) }
+    }
+}
+
 /// `f`, a call into redb, its panic a failure. redb checks its pages at no read, and panics on a
 /// file cut short or damaged (a bound, an unreachable type of page): all it is given to read is
 /// that file, so a panic of its is `Damaged`. What `f` had open drops inside it.
@@ -162,19 +176,15 @@ impl RedbBackend {
     /// Runs `f` on the database, opening it first if it is closed. A failure closes it (releasing
     /// the file lock), so the next call opens it again. One that is a view's, a read of which failed on another thread as
     /// `f` ran, is no failure of `f`: it runs again, beside no view.
-    fn call<T>(&self, f: impl Fn(&Database) -> Result<T, redb::Error>) -> Result<T, BackendError> {
-        let cut = std::cell::Cell::new(false);
-        let f = |db: &Database| f(db).map_err(|e| {
-            cut.set(matches!(e, redb::Error::PreviousIo));
-            failed(e)
-        });
+    fn call<T>(&self, f: impl Fn(&Database) -> Result<T, Failed>) -> Result<T, BackendError> {
         match self.call_once(&f) {
-            Err(e) if cut.get() && e != BackendError::Unsynced => self.call_once(&f),
+            Err(Failed { cut: true, .. }) => self.call_once(&f),
             r => r,
         }
+        .map_err(|f| f.e)
     }
 
-    fn call_once<T>(&self, f: impl Fn(&Database) -> Result<T, BackendError>) -> Result<T, BackendError> {
+    fn call_once<T>(&self, f: impl Fn(&Database) -> Result<T, Failed>) -> Result<T, Failed> {
         self.unsynced.store(false, Ordering::SeqCst);
         let mut slot = self.db.borrow_mut();
         let (db, refuses) = (slot.take(), self.views.borrow().failed.load(Ordering::SeqCst));
@@ -186,19 +196,19 @@ impl RedbBackend {
                     self.open_db()?
                 }
             };
-            let v = f(&db)?;
-            Ok((v, db))
+            Ok(f(&db).map(|v| (v, db)))
         });
         match r {
-            Ok((v, db)) => {
+            Ok(Ok((v, db))) => {
                 *slot = Some(db);
                 Ok(v)
             }
-            Err(_) if self.unsynced.load(Ordering::SeqCst) => {
+            _ if self.unsynced.load(Ordering::SeqCst) => {
                 self.sync_failed.set(true);
-                Err(BackendError::Unsynced)
+                Err(Failed { e: BackendError::Unsynced, cut: false })
             }
-            Err(e) => Err(e),
+            Ok(Err(f)) => Err(f),
+            Err(e) => Err(Failed { e, cut: false }),
         }
     }
 
