@@ -1,7 +1,7 @@
 //! A world of actors, things and commits, what a node holds of it, and how it reads that: worked out from nothing each
 //! time, straight from the text. Whose a commit is: spec/actors.md §2 to §5. What stands: spec/validity.md §1. Content: §2.
 
-use crate::case::{Case, Cut, Part, Settled, Way};
+use crate::case::{Case, Cut, Settled, Way};
 use crate::Role;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -966,49 +966,26 @@ impl Model<'_> {
 
     // ---- sides (spec/validity.md §5.3) ----
 
-    /// Per role, whether `g` gives it in the end on every side and whether it may on one, trusting nothing.
+    /// Per role, whether `g` surely gives it in the end and whether it may: each undecided act read against it, or for it.
     pub fn sides(&self, gs: &[Grant]) -> BTreeMap<(Grant, Role), (bool, bool)> {
         let r = self.settled(false, &BTreeSet::new());
-        let (n, s) = (r.nodes.len(), &r.s);
-        let acts = self.acts();
-        // the grants that undecided takings are on, surely given, that undecided takings rest on
-        let mut on: BTreeMap<Grant, Vec<usize>> = BTreeMap::new();
-        let mut used: BTreeSet<Grant> = BTreeSet::new();
-        for &x in &acts {
-            let Some(&i) = r.nodes.get(&Node::Takes(x.0, x.1)).filter(|&&i| s.open[i]) else { continue };
-            let t = self.w.on(x.0).unwrap();
-            on.entry((self.w.grant(x).unwrap().0, t)).or_default().push(i);
-            if !self.w.leave(x) {
-                used.insert((self.w.commits[x.0].author, t));
-            }
-        }
-        for (n, _) in r.nodes.iter().filter(|x| s.open[*x.1]) {
-            if let Node::Hides(c, t, _) = *n {
-                used.insert((self.w.commits[c].author, t));
-            }
-        }
-        let sure = |g: &Grant| self.w.record(g.0, g.1) || acts.iter().any(|&x| self.w.on(x.0) == Some(g.1) && self.w.grant(x).unwrap().0 == g.0 && self.w.gives(x) && s.stands[r.nodes[&Node::Gives(x.0, x.1)]]);
-        let mut parts = vec![vec![Part { low: s.stands.clone(), high: (0..n).map(|i| s.stands[i] || s.open[i]).collect(), one: vec![] }]];
-        parts.extend(on.iter().filter(|(g, _)| used.contains(g) && sure(g)).map(|(_, l)| [true, false].into_iter().filter_map(|t| r.case.given_that(s, l, t)).collect::<Vec<Part>>()));
-        let mut out = BTreeMap::new();
-        for &g in gs {
-            for role in [Role::Sync, Role::Read, Role::Write, Role::Admin] {
-                let of = |up: &dyn Fn(usize) -> bool, down: &dyn Fn(usize) -> bool, one: &[usize]| {
-                    let on: Vec<(Id, usize)> = acts.iter().copied().filter(|&x| self.w.on(x.0) == Some(g.1) && self.w.grant(x).unwrap().0 == g.0).collect();
-                    let free = |from: Option<(Id, usize)>| {
-                        let cut = |x: (Id, usize)| self.w.takes(x) && self.w.grant(x).unwrap().1 < role && Some(x) != from && from.is_none_or(|f| (self.w.key(f.0), f.1) < (self.w.key(x.0), x.1));
-                        let cuts: Vec<usize> = on.iter().copied().filter(|&x| cut(x)).map(|x| r.nodes[&Node::Takes(x.0, x.1)]).collect();
-                        !cuts.iter().any(|&i| down(i)) && (one.is_empty() || !one.iter().all(|i| cuts.contains(i)))
-                    };
-                    self.w.record(g.0, g.1) && free(None) || on.iter().any(|&x| self.w.gives(x) && self.w.grant(x).unwrap().1 >= role && up(r.nodes[&Node::Gives(x.0, x.1)]) && free(Some(x)))
-                };
-                let whole = &parts[0][0];
-                let sure = of(&|i| whole.low[i], &|i| whole.high[i], &[]);
-                let may = parts.iter().all(|p| p.iter().any(|k| of(&|i| k.high[i], &|i| k.low[i], &k.one)));
-                out.insert((g, role), (sure, may));
-            }
-        }
-        out
+        let (stands, may) = (|n: Node| r.s.stands[r.nodes[&n]], |n: Node| r.s.stands[r.nodes[&n]] || r.s.open[r.nodes[&n]]);
+        gs.iter().flat_map(|&g| [Role::Sync, Role::Read, Role::Write, Role::Admin].map(|l| ((g, l), (self.in_the_end(g, l, &stands, &may), self.in_the_end(g, l, &may, &stands))))).collect()
+    }
+
+    /// Per part of content and role it is asked at, whether it surely counts and whether it may.
+    pub fn content_sides(&self) -> BTreeMap<((Id, usize), Role), (bool, bool)> {
+        let r = self.settled(false, &BTreeSet::new());
+        let may = |n: Node| r.s.stands[r.nodes[&n]] || r.s.open[r.nodes[&n]];
+        r.nodes.keys().filter_map(|n| if let Node::Counts(c, p, l, Rivals::Own) = *n { Some((((c, p), l), (r.up(*n), may(Node::Counts(c, p, l, Rivals::Any))))) } else { None }).collect()
+    }
+
+    /// Whether `g` gives `role` in the end where the acts `up` holds give and those `down` holds take.
+    fn in_the_end(&self, g: Grant, role: Role, up: &dyn Fn(Node) -> bool, down: &dyn Fn(Node) -> bool) -> bool {
+        let on: Vec<(Id, usize)> = self.acts().into_iter().filter(|&x| self.w.on(x.0) == Some(g.1) && self.w.grant(x).unwrap().0 == g.0).collect();
+        let key = |x: (Id, usize)| (self.w.key(x.0), x.1);
+        let free = |from: Option<(Id, usize)>| !on.iter().any(|&x| self.w.takes(x) && self.w.grant(x).unwrap().1 < role && Some(x) != from && from.is_none_or(|f| key(f) < key(x)) && down(Node::Takes(x.0, x.1)));
+        self.w.record(g.0, g.1) && free(None) || on.iter().any(|&x| self.w.gives(x) && self.w.grant(x).unwrap().1 >= role && up(Node::Gives(x.0, x.1)) && free(Some(x)))
     }
 }
 

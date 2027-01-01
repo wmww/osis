@@ -17,8 +17,6 @@ pub enum Side {
     May,
     /// Each as hinders it: whether it holds on every side.
     Surely,
-    /// `May` of some of the sides alone (`Perm::parts`).
-    Of(usize, usize),
 }
 
 /// What a grant gives at a point: none of the values gives what another does with may-grant as that has it, the highest first. Its
@@ -31,15 +29,13 @@ pub(super) struct Look<'a> {
     pub p: &'a Parts,
     pub r: &'a Reading,
     pub side: Side,
-    /// Undecided takings of which one stands (none: not known).
-    pub one: &'a [Act],
 }
 
 impl Sight for Look<'_> {
     fn helps(&self, a: Act) -> bool {
         match self.r.verdict(a) {
             Verdict::Stands => true,
-            Verdict::Open => matches!(self.side, Side::May | Side::Of(..)),
+            Verdict::Open => self.side == Side::May,
             Verdict::Falls => false,
         }
     }
@@ -49,9 +45,6 @@ impl Sight for Look<'_> {
             Verdict::Open => self.side == Side::Surely,
             Verdict::Falls => false,
         }
-    }
-    fn sure_of(&self, cuts: &[Act]) -> bool {
-        !self.one.is_empty() && self.one.iter().all(|a| cuts.contains(a))
     }
 }
 
@@ -108,8 +101,8 @@ impl<'a> Look<'a> {
     /// Asks `f` of this, words read as this side reads them: the node's own reading, as surely.
     fn hears<T>(&self, f: impl FnOnce(&Read<'_>) -> T) -> T {
         let (up, may) = (|a| self.r.verdict(a) == Verdict::Stands, |a| self.r.verdict(a) != Verdict::Falls);
-        let two = Two::new(&up, &may, false, self.one);
-        f(&if matches!(self.side, Side::May | Side::Of(..)) { two.may() } else { two.sure() })
+        let two = Two::new(&up, &may, false);
+        f(&if self.side == Side::May { two.may() } else { two.sure() })
     }
 
     /// Whether a word stands by which lowering `r` does not strike self-revoke `it`.
@@ -190,18 +183,10 @@ impl<'a> Look<'a> {
             }
             on.push((s, it));
         }
-        // one of some takings stands: past them all, what one of them leaves
-        let one: Vec<&Item> = self.one.iter().map(|&a| self.p.it(crate::parts::slot(a))).filter(|it| Some(it.e) == self.e(grant) && it.key < k).collect();
-        let first = one.iter().map(|it| it.key).min().filter(|_| one.len() == self.one.len());
-        let past = |now: &Values| pruned(now.iter().flat_map(|g| one.iter().map(|it| it.value.map(|v| less(g, &v)))).flatten().collect());
-        let mut taken = first.is_none();
         for (s, it) in on.into_iter().rev() {
-            if !taken && first.is_some_and(|k| k <= it.key) {
-                (now, taken) = (past(&now), true);
-            }
             self.after(&mut now, s, it);
         }
-        if taken { now } else { past(&now) }
+        now
     }
 
     fn record(&self, grant: &(ActorId, Tid)) -> Values {
@@ -231,10 +216,7 @@ impl<'a> Look<'a> {
     pub fn upheld(&self, grant: &(ActorId, Tid), pos: Key, x: &Asks<'_>) -> bool {
         let need = Need::Role(x.role);
         let Some(e) = self.e(grant) else { return false };
-        self.hears(|heard| {
-            let cuts: Vec<Slot> = self.r.on(e, pos, END).filter(|&s| self.p.it(s).lowering() && !need.met(self.p.it(s).after()) && x.names.first() != Some(&self.p.it(s).id.0)).filter(|&s| !self.r.said(self.p, heard, s, x)).collect();
-            !cuts.iter().any(|&r| self.cuts(r, x)) && self.r.given(self.p, self, e, need, pos, Who { commit: x.names.first(), leaves: None }, cuts.into_iter().map(taking).collect())
-        })
+        self.r.has(self.p, self, e, need, pos, Who { commit: x.names.first(), leaves: None }) && self.hears(|heard| !self.standing_since(e, pos, need, false, x).into_iter().any(|s| !self.r.said(self.p, heard, s, x)))
     }
 
     /// Whether a word for `x` against succession `c` stands, at level `l`.
@@ -289,7 +271,7 @@ impl<'a> Look<'a> {
         }
         let rivals = match self.side {
             Side::Own | Side::Surely => Rivals::Own,
-            Side::May | Side::Of(..) => Rivals::Any,
+            Side::May => Rivals::Any,
         };
         let l = signed_at(x.role);
         let auth = self.p.actors.auth(&x.author, keys, l, rivals);
@@ -308,16 +290,6 @@ fn pruned(mut now: Values) -> Values {
         }
     }
     most
-}
-
-/// What `a` or `b` gives, and what both do.
-pub(super) fn either(mut a: Values, b: Values) -> Values {
-    a.extend(b);
-    pruned(a)
-}
-
-pub(super) fn both(a: &Values, b: &Values) -> Values {
-    pruned(a.iter().flat_map(|g| b.iter().map(|v| less(g, v))).collect())
 }
 
 /// What `g` gives still, past a taking that leaves `v`.

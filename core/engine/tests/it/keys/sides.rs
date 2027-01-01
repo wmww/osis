@@ -393,6 +393,82 @@ fn a_grant_that_changes_nothing_writes_nothing() {
     assert!(w.nodes[0].engine.grant(&t, me, &grant(Admin)).unwrap().commits.is_empty());
 }
 
+// spec/validity.md §5.3: 0 and 1 revoke each other, then 0 lets 3 in and revokes it again. No side has 3, and a blind store, 2, serves it. By all
+// that was ever made it opens nothing written since, on either side
+#[test]
+fn whom_a_store_serves_though_on_no_side_opens_nothing_new() {
+    let mut w = shared(4, &[("#1", Admin), ("#2", Sync)]);
+    let (t, dave) = (w.is("t"), w.who("#3"));
+    w.crosses("t", [(0, "#1"), (1, "#0")]);
+    w.away = [1].into();
+    w.tell();
+    w.given(&[("t", "#3", Write)]);
+    let before = w.writes(0, "t", "while it is in").unwrap();
+    w.tell();
+    w.revokes(0, "t", "#3").unwrap();
+    w.away.clear();
+    w.tell();
+    let new = [(0, "by zero"), (1, "by one")].map(|(i, v)| w.writes(i, "t", v).unwrap());
+    w.tell();
+    assert!([0, 1].iter().all(|i| w.nodes[*i].engine.core.role_now(&dave, &t).is_none()));
+    assert!(w.nodes[2].engine.may_have(&t, &dave, Write) && w.opens(3, &before));
+    for (i, c) in new.iter().enumerate() {
+        assert!(w.opens(i, c) && !w.opens(3, c), "what {i} wrote");
+    }
+}
+
+/// Admins 0 and 1 of A, whose actor is F, revoke each other where `fork`, and 1 revokes 2 too where `by` is 2. Node 0 lets 3 in. 3 revokes 5,
+/// and so replaces F's keys, which node 4, outside, hears first; `by`, on the side of 0, revokes 3, not having heard that. All but 3 then hear
+/// all. Whether 3 opens what 4 writes after.
+fn an_end_by_one_out(fork: bool, by: usize) -> bool {
+    let mut w = World::new(6);
+    w.make(0, "A", "#0", &[1, 2, 3, 5]);
+    ["#1", "#2", "#5"].into_iter().for_each(|n| w.grants(0, "A", n, Admin));
+    w.tell();
+    w.actor(0, "F", "A");
+    w.tell();
+    w.make(4, "t", "#4", &[0, 1, 2, 3, 5]);
+    w.grants(4, "t", "F", Write);
+    w.tell();
+    if fork {
+        w.crosses("A", [(0, "#1"), (1, "#0")]);
+        if by == 2 {
+            w.revokes(1, "A", "#2").unwrap();
+        }
+    }
+    w.away = [1].into();
+    w.tell();
+    w.given(&[("A", "#3", Admin)]);
+    w.away = [0, 1, 2, 5].into();
+    w.revokes(3, "A", "#5").unwrap();
+    w.tell();
+    w.away = [1, 3, 4, 5].into();
+    w.revokes(by, "A", "#3").unwrap();
+    w.tell();
+    w.away = [3, 4, 5].into();
+    w.tell();
+    w.away = [3].into();
+    w.tell();
+    w.tell();
+    let c = w.writes(4, "t", "new").unwrap();
+    w.tell();
+    w.opens(3, &c)
+}
+
+// spec/actors.md §8 Tended: an end made by one who is out on every side is replaced, a fork beside it or none
+#[test]
+#[ignore = "issues/simplify-successions.md"]
+fn an_end_by_one_out_on_every_side_is_replaced() {
+    assert_eq!([false, true].map(|fork| an_end_by_one_out(fork, 0)), [false, false], "3 opens new text: no fork; a fork");
+}
+
+// The same where one whom the other side revoked revokes it
+#[test]
+#[ignore = "issues/simplify-successions.md"]
+fn an_end_by_one_out_by_a_third_is_replaced() {
+    assert_eq!([false, true].map(|fork| an_end_by_one_out(fork, 2)), [false, false], "3 opens new text: no fork; a fork");
+}
+
 /// Nodes 0 to 3 lower, revoke, grant, rotate and write on `t`, each hearing the others now and then. Node 4 keeps it in a blind store and
 /// node 5 reads it: they have heard all, 5 dropping nothing.
 fn crossing(seed: u64) -> World {

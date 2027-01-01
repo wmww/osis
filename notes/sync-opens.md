@@ -7,7 +7,7 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/. It ask
 
 ## Sides and roles
 - **Each side of a connection is one actor**, and things whose actor both sides reach join (spec/sync-opens.md §3). Nothing said rests on an actor of another side, or two connections would tell that one node is behind them.
-- **Each side of a fork is judged whole by itself.** A role put together from grants on two sides is nobody's. A blind store serves by every side.
+- **Each side of a fork is judged whole by itself.** A reader serves by its own side, a blind store by what may be on any (spec/validity.md §5.3). What a side of a connection is by one of the two counts for nothing by the other.
 - **A party must hear that it lost a role**, or it reads on what it has.
   - So whoever had a role on a thing while the other did is met still (`Engine::meets_as`), though they share nothing. One granted later is not shown: the party never saw it.
   - With a record, the end is told as the thing is taken back. With none, neither can tell whether the other heard, so each tells as they find what they share (`ends_between`).

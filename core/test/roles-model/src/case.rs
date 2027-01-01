@@ -3,13 +3,6 @@
 
 use std::collections::BTreeSet;
 
-/// Some of the sides: what stands on every one of them, what may on one, and takings one of which stands (none: not known).
-pub struct Part {
-    pub low: Vec<bool>,
-    pub high: Vec<bool>,
-    pub one: Vec<usize>,
-}
-
 /// A taking that shuts a way, unless one of the words `but` for what asks stands (spec/validity.md §1.7).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cut {
@@ -224,68 +217,6 @@ impl Case {
             let Known { low, high } = self.known(&f, reads);
             !self.needs[r].iter().all(|n| n.iter().any(|w| w.by.is_none_or(|g| high[g]) && !w.cuts.iter().any(|c| c.hits(&|x| low[x], &high))))
         })
-    }
-
-    /// The sides where some of the undecided takings `on`, all those on one grant, stands (`taken`), or those where none does:
-    /// what surely stands on each of them, and what falls (spec/validity.md §5.3). None where there is no such side. A
-    /// taking may stand by trust alone, whatever strikes it: only of two that strike each other does one surely fall.
-    pub fn given_that(&self, s: &Settled, on: &[usize], taken: bool) -> Option<Part> {
-        let n = self.needs.len();
-        let (mut up, mut down) = (s.stands.clone(), (0..n).map(|a| !s.stands[a] && !s.open[a]).collect::<Vec<bool>>());
-        // (one that a word may answer shuts nothing for certain)
-        let shuts = |c: &Cut| !c.but.iter().any(|&x| s.stands[x] || s.open[x]);
-        let live = |w: &&Way| w.by.is_none_or(|g| s.stands[g] || s.open[g]) && !w.cuts.iter().any(|c| shuts(c) && s.stands[c.by]);
-        let strikes = |x: usize, y: usize| self.needs[y].iter().any(|n| n.iter().filter(live).all(|w| w.cuts.iter().any(|c| c.by == x && shuts(c))));
-        let may = |x: usize| s.stands[x] || s.open[x];
-        // one that may strike what it comes from, but where a word surely answers, may fall for that alone
-        let counts = |c: &&Cut| may(c.by) && !c.but.iter().any(|&x| s.stands[x]) && (c.with.is_empty() || c.with.iter().any(|&x| may(x)));
-        let own = |t: usize| {
-            let (mut from, mut k) = (vec![t], 0);
-            while let Some(&a) = from.get(k) {
-                k += 1;
-                for w in self.needs[a].iter().flatten().filter(live) {
-                    if w.cuts.iter().filter(counts).any(|c| c.by == t) {
-                        return true;
-                    }
-                    for g in w.by.into_iter().chain(w.cuts.iter().filter(counts).flat_map(|c| c.but.iter().copied())) {
-                        // (what stands on every side falls for nothing, and what falls on every one holds nothing up)
-                        if s.open[g] && !from.contains(&g) {
-                            from.push(g);
-                        }
-                    }
-                }
-            }
-            false
-        };
-        // of each of these, one stands
-        let mut some: Vec<Vec<usize>> = if taken { vec![on.to_vec()] } else { vec![] };
-        if !taken {
-            on.iter().for_each(|&x| down[x] = true);
-        }
-        loop {
-            let mut moved = false;
-            for a in (0..n).filter(|&a| s.open[a]) {
-                if !down[a] && self.strikes[a] && some.iter().any(|l| l.iter().all(|&x| x != a && strikes(x, a) && strikes(a, x))) {
-                    (down[a], moved) = (true, true);
-                }
-                if !down[a] && !self.strikes[a] && (some.iter().any(|l| l.iter().all(|&x| strikes(x, a))) || self.needs[a].iter().any(|n| n.iter().all(|w| w.by.is_some_and(|g| down[g]) || w.cuts.iter().any(|c| up[c.by] && c.but.iter().all(|&x| down[x]))))) {
-                    (down[a], moved) = (true, true);
-                }
-                if !up[a] && self.needs[a].iter().all(|n| n.iter().any(|w| w.by.is_none_or(|g| up[g]) && w.cuts.iter().all(|c| down[c.by] || c.but.iter().any(|&x| up[x])))) && !(self.strikes[a] && own(a)) {
-                    (up[a], moved) = (true, true);
-                    some.push(vec![a]);
-                }
-                if up[a] && down[a] {
-                    return None;
-                }
-            }
-            if taken && on.iter().all(|&x| down[x]) {
-                return None;
-            }
-            if !moved {
-                return Some(Part { low: up, high: down.iter().map(|d| !d).collect(), one: if taken { on.to_vec() } else { vec![] } });
-            }
-        }
     }
 
     /// The strongly connected parts of the open acts that rest on no open act outside them.

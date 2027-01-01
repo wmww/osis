@@ -199,5 +199,13 @@ pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
             return Some(format!("{g:?} gives {r:?} on every side, on some: the model {x:?}, perm {y:?}"));
         }
     }
+    for (((c, k), r), x) in model.content_sides().into_iter().filter(|x| matches!(w.parts(x.0.0.0)[x.0.0.1], Piece::Content { .. })) {
+        let it = commit(w, c, v.held[&c]).unwrap();
+        let of = |side| p.judge_as(&it, k as u32, side) == Some(Content::Valid);
+        let y = (of(Side::Surely), of(Side::May));
+        if x != y {
+            return Some(format!("content ({c}, {k}) counts at {r:?} on every side, on some: the model {x:?}, perm {y:?}"));
+        }
+    }
     None
 }

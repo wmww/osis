@@ -27,7 +27,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Forks (spec/validity.md §5)
 - [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what is reached by its actor alone, cannot be read or written**: holds.
-- [fork-blind-store] **A node keeping a forked thing in a blind store syncs every side and takes none**: holds, but serves some who have a role on no side (store-serves-by-no-side).
+- [fork-blind-store] **A node keeping a forked thing in a blind store takes no side and syncs every one; it may serve one who has a role on none** (spec/validity.md §5.3): holds.
 - [fork-switchable] **A fork with a default side stays listed, and its side can be switched**: holds except resource-limits (a flood pushes forks off the list).
 - [fork-resolves] **A fork ends everywhere once a party is revoked on every side**: holds except fork-ends-when-a-party-is-revoked-everywhere, vouches-open-forks-unasked. One of two parties that gives way ends it for good.
 
@@ -59,7 +59,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
 - [no-combining] **No combining**: holds except a-vouch-dated-back-settles-a-fork (notes/vouches.md).
 - [revoked-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
-- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: holds except revoked-party-reads-until-actors-rotate.
+- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: broken, simplify-successions (beside a fork, an end of an actor's keys left open to one revoked), revoked-party-reads-until-actors-rotate.
 
 ## Actors (spec/actors.md, Properties)
 - [opaque] **Who is behind an actor is seen by those with a role on the thing behind it alone**: holds.
@@ -82,7 +82,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [holding-deletes-nothing] **Holding a thing never lets a party delete its entries at a node**: holds, but a current writer can, until its lowering reaches the store (rule: spec/sync-store.md).
 - [transport-blind] **Nothing above the transport depends on how a peer is reached**: holds.
 - [body-leaves-for-a-reason] **A body leaves a reader's store only for a reason every node holding it sees after one exchange** (spec/sync-judgement.md): holds except covered-drop-final.
-- [only-writers-add] **Only a writer adds content at a store; who holds less brings role commits alone, taken on their own signature** (spec/sync-store.md §3, §4): holds except store-serves-by-no-side (in an open fork, one who was revoked).
+- [only-writers-add] **Only who may have write adds content at a store; who holds less brings role commits alone, taken on their own signature** (spec/sync-store.md §3, §4): holds.
 - [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, side-judgement-work, local-engine-calls-without-set-aside, stall-rule-reads-one-connection, sync-unbuilt (a false wrap). No total bound is promised (resource-limits).
 - [store-verifies] **A store takes only what verifies, by the grants it holds now** (spec/sync-store.md §4): holds.
 - [lost-message-rereads] **A lost or replayed message costs a re-read, never a wrong view** (spec/sync-streams.md): holds.

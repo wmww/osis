@@ -35,7 +35,7 @@ A grant write has at most two acts: what it gives and what it takes. An act stan
 - **What a succession takes by its date** (spec/actors.md §4.2) is an act: `Dated` (succession, thing, need), an item on no grant, resting on the actor's. It is there while a held grant write or word may fall to it (`Parts::follow_dated`), under an ID no commit has, by which it is trusted and kept (`Perm::dated` says of what). For content, on which nothing rests, it is asked anew each time (`Reading::takes_by_date`), so no delta makes an act.
 
 ## Two readings
-- **The open reading** trusts no taking (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it. `May` is asked besides of the **parts** (`Perm::parts`): per contested grant, once as if a taking on it stood and once as if none did.
+- **The open reading** trusts no taking (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it.
 - **The node's own** settles what that leaves undecided, by the trust set. While nothing is undecided there they are one, and only one is kept.
 - The open one alone is kept as commits come and go; the node's own is worked out from it anew (`Reading::under`), as whether trust stands in a loop reads the trust set and grounds outside the loop.
 - Whose a commit is reads alike in both. **Hidden role commits**: a copy of the reading with them read as authored says on which things they matter. It is made only while some may.

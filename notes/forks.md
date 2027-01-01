@@ -56,10 +56,10 @@ Two behind an actor who replace its keys apart leave two sets, and no revoked ad
 - **Who holds replaced keys can leave such a fork**, no more, and who is out signs its set over to those still in (notes/vouches.md, Giving way).
 
 ## Blind stores
-A node keeping a thing in a blind store has no side: it reads nothing, and acts only for others, who each have theirs. So it asks what may be on some side, by two readings per contested grant, however many sides there are (spec/validity.md §5.3): a role, a stamp, and a delete that surely may or rests on the stamp's own grants.
+A node keeping a thing in a blind store has no side: it reads nothing, and acts only for others, who each have theirs. So it asks what may be, each undecided act read as helps the question, however many sides there are (spec/validity.md §5.3): a role, a stamp, and a delete that surely may or rests on the stamp's own grants.
 - **It may not take a side.** Sides differ in what is valid before anything signed says so. A store with no order to go by takes the side of whoever dated lowest, the revoked admin.
 - **It may not ask for what all sides allow.** Then no revoke would take effect while a fork stands, which a revoked admin starts at will.
-- The price: a writer on one side cannot delete there what one on the other stamped, so a purge may wait for the fork. And it is still a little wider than the sides: a role put together from sides that differ in two contested grants is served too. (To tell exactly is to ask whether any choice of revokes makes a side with it, which grows with the product of the forks.)
+- The price: a writer on one side cannot delete there what one on the other stamped, so a purge may wait for the fork. And a party with a role on no side may be served, and its stamps taken, where what gives it the role holds partly on one side and partly on another (issues/store-serves-by-no-side.md). Nobody seals a key to it: that goes by a node's own reading alone.
 - **Spent keys** are asked the same way. A key that counts on some side alone is kept as frozen. One that a side needs may still go where a key that surely counts carries it: that one stays, and a writer carries it on (spec/keys.md §7).
 
 ## Coming back after erasing

@@ -1,19 +1,22 @@
-# In an open fork a store still serves some who have a role on no side
-> Summary: What may be on some side (spec/validity.md §5.3) is wider than the sides. So a blind store serves a revoked party, and takes its stamps where it could write, while the fork stands. A revoked admin can start a fork at will.
+# In an open fork a store serves some who have a role on no side
+> Summary: What may be on some side (spec/validity.md §5.3) is wider than the sides, as each undecided act is read by itself. So while a fork stands a blind store serves a party that no side gives a role, and takes its stamps where it might write. Nobody seals it a key, but an end of an actor's keys that it made stays open.
 > Priority: low
 > Tags: perm, sync, security, spec
 
-Fine for now: the simple rule below is the one to have, and a better one may be looked for later.
+Fine for now: a rule one can understand is worth more than a narrower one. What is open is whether a narrower one can be as simple.
 
-**Smallest known case** (found by the model; no test has it): Alice and Eve revoke each other from A. On her side Eve revokes Frank. On hers Alice lets Dave in, and Frank, who still has his role there, revokes him. No side gives Dave a role. The open reading gives him one.
+**Smallest known case**: Alice and Eve revoke each other from A. Alice lets Dave in, and later revokes Dave. On Alice's side Dave is out, on Eve's Dave never was in. But both acts are undecided, so Dave may have the role. A revoked admin can start a fork at will, and so bring back to the stores everybody let in and revoked by whom it revokes.
 
-**What Dave gets**, by reading: the grants and ciphertext made since, but no key, by the revoke's rotation (argued, not tested). Having had write, he could add stamped content at the store.
+**What Dave gets**, at blind stores alone and while the fork stands:
+- the thing's grants, and the ciphertext made since. It opens none of it, on either side: whoever revoked Dave replaced the key, and a node seals only to whom its own reading gives a role (`whom_a_store_serves_though_on_no_side_opens_nothing_new`);
+- Dave's stamp is taken where Dave may have write, and a delete of what bears it. So Dave can fill room in the unit, but delete nobody else's entries, and no reader takes Dave's.
 
-**The simple rule**, still to be built. It replaces the second rule of spec/validity.md §5.3 and the three after it (Two and two, the cases, how wide it is):
-> A grant **may** give r, and a content part **may** be valid, where it does with each undecided act read as helps it, at each place a rule reads the act; it **surely** does where it does with each read the other way. This is never narrower than the sides are, but may be wider: while a fork stands, a blind store may serve a party that has a role on no side of it, and take its stamps.
+**What else reads the same rule**, each wider only while the fork stands:
+- spent keys: some are kept longer, none goes early (spec/keys.md §9);
+- a node that lost its role goes on holding a thing as one kept in a blind store, where it may have a role;
+- **an actor's keys: here Dave can read on.** An end that a node does not come to, made by or sealed to who may be in, is left for another side to replace (spec/actors.md §8 Tended), and here none does. Dave replaced F's keys while in, an outsider heard of that first, and what the outsider writes for F Dave opens. The rule for ends is to be mended (issues/simplify-successions.md, 2): its question is not one of a store;
+- content under another side's key waits (spec/keys.md §10), though the key may be of no side.
 
-- It serves also whoever has a role only if two things hold that no side has together. By an earlier count such roles are ten times as many as today, when they stay under 1 in 200 of those a side gives.
-- Spent keys ask the same question, so some are kept longer while the fork stands.
-- `contested`, `given_that`, `Perm::parts` and `Side::Of` go from osis-perm, and their like from the model.
+**How wide**: of random worlds with a fork, full of acts nobody honest makes, there is about one role that may be and that no side gives for every 15 that one gives (roles-model `tests/sides.rs`, which also checks that none of these is left out).
 
-**Directions for later**, none modelled: go through the sides themselves where the forks held are few, with a bound for a flood. Whoever built today's rule says the exact answer is NP-hard in general; nobody else checked.
+**Directions for later**, none modelled: go through the sides themselves where the forks held are few, with a bound for a flood. Telling two cases apart for each grant that undecided takings are on and rest on leaves less than half as many in those worlds, at the price of a rule with many exceptions. The exact answer is said to be NP-hard in general; nobody checked that.

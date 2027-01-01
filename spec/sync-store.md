@@ -5,9 +5,9 @@
 
 ## Properties
 - **Forgeries teach nothing**: a store takes a role commit, a stamp or a delete only on signatures by an actor that the grants it holds give the role, by keys that are that actor's.
-- **A revoked writer stops**: once a store holds a writer's revoke, or a succession that replaces the keys it signs with, it takes no new stamp or delete of it, whatever time it claims, but by a rival set of keys (spec/actors.md §3.2) of its own making, for as long as that fork stands. What it held stays.
+- **A revoked writer stops**: a store that holds a writer's revoke, or a succession that replaces the keys it signs with, takes no new stamp or delete of it, whatever time it claims, once no fork of the thing or of the actor's keys stands there. What it held stays.
 - **What a store learns**: the thing's grants and the key units of the actors they name; as which actor each entry was stamped or deleted, and nothing of who is behind that actor; the number, size, timing and expiry of entries. No content, and nothing of the other things in the kept unit: no tid, grants or structure.
-- **Writers at stores**: a current writer can stamp and delete any entry of its units at a store until the store holds its revoke or that succession. Readers lose nothing by it: they log each entry again (spec/sync-judgement.md §5).
+- **Writers at stores**: a writer can stamp and delete any entry of its units at a store until it stops there. Readers lose nothing by it: they log each entry again (spec/sync-judgement.md §5).
 - **Stores serve every side** of a fork, for as long as it stands. No side deletes there what a writer of the other stamped, so one side's purge may wait there until the fork ends.
 - **No side of a fork of keys fills a store** (§5 Sides): whatever is stamped by its keys, by however many successions or actors of their making, nothing leaves for it that every side stamped or that is by a writer of no side, and of the room beside, a side that was at the store before keeps half, one that came second a quarter, and so on. One who made many successions ahead of the honest one has so much less left to that.
 
@@ -37,7 +37,7 @@ A thing's units are named by its address (spec/sync.md §1), so actors come and 
 ## 3. Roles at a store
 A node keeping T in a blind store holds T's role entries and the key units of the actors T's grants name. It judges them as a reader does, and reads from them its own role, its peers' and that of whoever signs a stamp.
 
-- **Readings**: it takes no side of a fork. A role counts at a store where it may be held on some side (spec/validity.md §5.3), and a key of an actor's where it is current by one of the actor's rivals (spec/actors.md §3).
+- **Readings**: it takes no side of a fork. A role counts at a store where a grant may give it (spec/validity.md §5.3), and a key of an actor's where it is current by one of the actor's rivals (spec/actors.md §3).
 - **Taken on their own signature**: a role commit or record blob needs no stamp, whoever brings it, and counts toward no cap. So a self-revoke, a may-grant grant or a join by a link reaches every store without a writer.
   - A role commit is taken where a part of it could have applied (spec/validity.md §1.9), a record where something held needs it, and what a role commit links where a role commit held or waiting links it. Any other is as never received, and asked for again once that turns.
   - Every node takes the entries of a key unit on what spec/actors.md §2 asks of a succession, and by nothing else. A record of another there is bad input. One it cannot read (spec/versioning.md §2) is as never received, and asked for again on a later connection.
@@ -45,9 +45,9 @@ A node keeping T in a blind store holds T's role entries and the key units of th
 
 ## 4. Stamps and deletes
 - A **stamp** vouches for one entry (a blob and its wrap) under one unit. A **delete** names one entry the same way. Each names an actor and is signed by keys of it (spec/wire.md §9): one of level write of each current set its writer holds, as a commit is (spec/actors.md §4.1).
-- **Judged**: a store takes neither unless the unit's thing T, by the grants the store holds now, gives the actor write on some side of any fork. Neither states a time. And
+- **Judged**: a store takes neither unless the unit's thing T, by the grants the store holds now, may give the actor write (spec/validity.md §5.3). Neither states a time. And
   - a **stamp** is by keys of level write or above, one of them current;
-  - a **delete** is by such a key of each current set, or by one of the keys the entry's stamp is by that is still current; and the grant gives write on every side, or is that of the stamp's actor too.
+  - a **delete** is by such a key of each current set, or by one of the keys the entry's stamp is by that is still current; and the grant surely gives write, or is that of the stamp's actor too.
 
   One whose evidence (spec/validity.md §3) or keys the store lacks is not taken.
 - A stamp is good at every store, and stays good once taken: its entry leaves only by a delete, expiry or caps. A reader keeps the stamp an entry came with, so any node holding a stamped entry may pass it on.

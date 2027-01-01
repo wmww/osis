@@ -7,7 +7,7 @@ use crate::actors::{Actors, KeyFork, Keys, InnerAuthor, Moved, Succession};
 use crate::content::{self, MemStore, Store};
 use crate::could::Lacks;
 use crate::judge::{self, Reading, Verdict};
-use crate::look::{self, Look, Side, Values};
+use crate::look::{Look, Side, Values};
 use crate::parts::{self, giving, slot, taking, Act, Item, Key, Parts, E, END, FIRST};
 use crate::types::{Commit, Content, Grant, PartKind, RequestRoles, WriteId};
 use osis_base::flat::Set;
@@ -98,8 +98,6 @@ pub struct Perm<S: Store = MemStore> {
     own: Option<Reading>,
     /// The acts the two may read otherwise.
     apart: Set<Act>,
-    /// What tells the sides apart, worked out when first asked (`Reading::parts`).
-    parted: std::sync::OnceLock<Arc<Vec<Vec<judge::Part>>>>,
     /// The open forks of the node's own reading, worked out once while no act moves (`open_forks`).
     forked: Arc<OnceLock<Vec<BTreeSet<WriteId>>>>,
     /// The trust set (spec/validity.md §5.1): takings, held or not yet.
@@ -144,7 +142,7 @@ pub struct Moves<'a> {
 impl<S: Store + Clone> Perm<S> {
     /// Nothing held, delta facts kept in `store`.
     pub fn with_store(store: S) -> Perm<S> {
-        Perm { parts: Parts::new(), open: Reading::default(), own: None, apart: Set::new(), parted: Default::default(), forked: Arc::default(), trust: Set::new(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(store), read: Set::new(), unread: BTreeSet::new(), taken: Set::new(), shown: OnceLock::new(), unheard: OnceLock::new() }
+        Perm { parts: Parts::new(), open: Reading::default(), own: None, apart: Set::new(), forked: Arc::default(), trust: Set::new(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(store), read: Set::new(), unread: BTreeSet::new(), taken: Set::new(), shown: OnceLock::new(), unheard: OnceLock::new() }
     }
 
     /// Adds held commits (a commit already held is ignored).
@@ -257,7 +255,6 @@ impl<S: Store + Clone> Perm<S> {
             self.forked = Arc::default();
         }
         let before = self.open.clone();
-        self.parted = Default::default();
         let mut moved = self.open.update(p);
         // (what the open reading leaves undecided, or what the node trusts, may be read otherwise by the node's own)
         moved.extend(self.apart.iter());
@@ -280,32 +277,15 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     pub(super) fn look(&self) -> Look<'_> {
-        Look { p: &self.parts, r: self.reading(), side: Side::Own, one: &[] }
+        Look { p: &self.parts, r: self.reading(), side: Side::Own }
     }
 
     /// The reading asked as `side`.
     fn on(&self, side: Side) -> Look<'_> {
         match side {
             Side::Own => self.look(),
-            Side::Of(i, j) if let Some(x) = self.parted().get(i).and_then(|v| v.get(j)) => Look { p: &self.parts, r: &x.r, side, one: &x.one },
-            _ => Look { p: &self.parts, r: &self.open, side: if side == Side::Surely { side } else { Side::May }, one: &[] },
+            Side::May | Side::Surely => Look { p: &self.parts, r: &self.open, side },
         }
-    }
-
-    fn parted(&self) -> &[Vec<judge::Part>] {
-        self.parted.get_or_init(|| Arc::new(self.open.parts(&self.parts)))
-    }
-
-    /// What may be on some side (spec/validity.md §5.3): every side is in one of each of these. So what a question needs
-    /// together, a whole path, must hold of one of each. Another `side` is itself alone.
-    pub fn parts(&self, side: Side) -> Vec<Vec<Side>> {
-        let of = |(i, v): (usize, &Vec<judge::Part>)| (0..v.len()).map(|j| Side::Of(i, j)).collect::<Vec<_>>();
-        if side == Side::May { std::iter::once(vec![Side::Of(usize::MAX, 0)]).chain(self.parted().iter().enumerate().map(of).filter(|v| !v.is_empty())).collect() } else { vec![vec![side]] }
-    }
-
-    /// Whether `ask` holds, asked as `side`.
-    fn holds_as(&self, side: Side, ask: impl Fn(&Look<'_>) -> bool) -> bool {
-        self.parts(side).iter().all(|v| v.iter().any(|&s| ask(&self.on(s))))
     }
 
     // ---- hidden role commits (spec/actors.md §5.4) ----
@@ -429,7 +409,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// Whether that one may be in on some side (spec/validity.md §5.3).
     pub fn may_be_in(&self, m: &InnerAuthor, l: Role) -> bool {
-        self.holds_as(Side::May, |x| x.last_role(&(m.actor, m.thing)).0 >= Some(l))
+        self.on(Side::May).last_role(&(m.actor, m.thing)).0 >= Some(l)
             && (self.parts.actors.is_by_keys(&m.actor, &m.signed, l) || m.inner.as_ref().is_some_and(|i| self.may_be_in(i, l)))
     }
 
@@ -479,7 +459,7 @@ impl<S: Store + Clone> Perm<S> {
     fn finish(&mut self, parts: &Parts, was: &Reading, acts: BTreeSet<Act>, taken: content::Taken) -> Changed {
         let due = std::mem::take(&mut self.parts.due);
         let mut ch = Changed { could: due.coulds.iter().map(|&e| self.parts.ed(e).name).collect(), ..Changed::default() };
-        let (old, new) = (Look { p: parts, r: was, side: Side::Own, one: &[] }, Look { p: &self.parts, r: self.own.as_ref().unwrap_or(&self.open), side: Side::Own, one: &[] });
+        let (old, new) = (Look { p: parts, r: was, side: Side::Own }, Look { p: &self.parts, r: self.own.as_ref().unwrap_or(&self.open), side: Side::Own });
         // per grant, the earliest key it changed from, and the latest of a lowering that came or went
         let (mut from, mut cuts): (BTreeMap<E, Key>, BTreeMap<E, Key>) = (BTreeMap::new(), BTreeMap::new());
         // (a slot may have gone and another come: each by what held it then)
@@ -757,7 +737,7 @@ impl<S: Store + Clone> Perm<S> {
     pub(super) fn may_take(&self, d: parts::Dated, f: &ActorId) -> bool {
         let r = &self.open;
         let (up, may) = (|a: Act| r.verdict(a) == Verdict::Stands, |a: Act| r.verdict(a) != Verdict::Falls);
-        r.takes_by_date(&self.parts, &judge::Two::new(&up, &may, false, &[]).sure(), f, d)
+        r.takes_by_date(&self.parts, &judge::Two::new(&up, &may, false).sure(), f, d)
     }
 
     /// The last lowering that strikes grant write `id` from after it.
@@ -903,10 +883,7 @@ impl<S: Store + Clone> Perm<S> {
     /// The verdict part `ix` of `c` has as a delta over what is held, read as `side`, whether `c` is held or not
     /// (`None`: no delta).
     pub fn judge_as(&self, c: &Commit, ix: u32, side: Side) -> Option<Content> {
-        let on = |ok: &dyn Fn(Option<Content>) -> bool| self.parts(side).iter().all(|v| v.iter().any(|&s| ok(self.facts.judge(&self.on(s), c, ix))));
-        let own = self.facts.judge(&self.on(side), c, ix)?;
-        let has = |want: Content| on(&|c| c == Some(Content::Valid) || c == Some(want));
-        Some(if has(Content::Valid) { Content::Valid } else if has(Content::Copied) { Content::Copied } else if own == Content::Valid { Content::Invalid } else { own })
+        self.facts.judge(&self.on(side), c, ix)
     }
 
     /// The roles part `ix` of `c`, a purge request, holds over what is held, whether `c` is held
@@ -949,8 +926,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// What (actor, target) gives just before `key` (`None`: in the end), read as `side`.
     pub fn values(&self, actor: &ActorId, target: &Tid, key: Option<&Key>, side: Side) -> Values {
-        let of = |s: &Side| self.on(*s).values(&(*actor, *target), key.copied().unwrap_or(END));
-        self.parts(side).iter().map(|v| v.iter().map(of).reduce(look::either).unwrap_or_default()).reduce(|a, b| look::both(&a, &b)).unwrap_or_default()
+        self.on(side).values(&(*actor, *target), key.copied().unwrap_or(END))
     }
 
     /// The grants what gives may differ from side to side: those with an undecided act of the open reading on them.
@@ -960,7 +936,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// Whether (actor, target) gives `r` just before `key` (`None`: in the end), read as `side`.
     pub fn gives(&self, actor: &ActorId, target: &Tid, r: Role, key: Option<&Key>, side: Side) -> bool {
-        self.holds_as(side, |l| l.has(&(*actor, *target), r, key.copied().unwrap_or(END)))
+        self.on(side).has(&(*actor, *target), r, key.copied().unwrap_or(END))
     }
 
     /// The role (actor, target) gives just before `key` (`None`: in the end), read as `side`.
