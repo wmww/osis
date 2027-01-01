@@ -77,6 +77,8 @@ impl WriteBatch {
 /// was, the rows and blobs they delete included, until it is dropped. Shared by readers on any
 /// thread, with no lock the backend's writer takes.
 pub trait BackendView: Send + Sync {
+    /// Whether it reads nothing any more, as a read or a call of its backend failed: a new view does.
+    fn failed(&self) -> bool;
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError>;
     /// As `Backend::scan`.
     fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError>;

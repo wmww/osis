@@ -264,7 +264,7 @@ impl redb::StorageBackend for BadReads {
 }
 
 // notes/local-store.md, Failed reads: a failed read does not close the store, one made at a view neither: redb refuses
-// every call after it, and the next commit lands all the same
+// every call after it, and the next commit lands all the same, though views of before live on
 #[test]
 fn a_read_failing_at_a_view_does_not_close_the_store() {
     use osis_store::{MemoryRoot, RedbBackend, Shred, Store};
@@ -285,12 +285,12 @@ fn a_read_failing_at_a_view_does_not_close_the_store() {
     crate::common::commit(&mut s, &mut rng, |t| (0..40).for_each(|n| t.put_blob(&id(n), vec![n; 100_000]).unwrap()));
     drop(s);
     let mut s = Store::open(open(), Box::new(root), Default::default()).unwrap();
-    let v = s.view().unwrap();
+    let (v, other) = (s.view().unwrap(), s.view().unwrap());
     bad.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!((0..40).any(|n| v.read(|t| t.get_blob(&id(n))).is_err()), "every blob cached");
-    drop(v);
     crate::common::commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v", Shred::No).unwrap());
     assert!(!s.closed());
+    assert!(v.failed() && other.failed() && v.read(|t| t.get_blob(&id(39))).is_err(), "they hold the file no more");
     assert_eq!(s.view().unwrap().read(|t| t.get_blob(&id(39))).unwrap(), Some(vec![39; 100_000]));
     std::fs::remove_dir_all(&dir).unwrap();
 }

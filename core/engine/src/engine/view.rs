@@ -77,6 +77,12 @@ impl View {
         View { of: self.of.clone(), now: self.of.at }
     }
 
+    /// Whether its reads fail for good, as one or the store's file failed: a new view reads again.
+    pub fn failed(&self) -> bool {
+        // the blobs' view is of the same file and made after it, so it never fails first
+        self.of.store.failed()
+    }
+
     /// The process's stamp at its publish (`memo::Horizon::stamp`).
     pub fn stamp(&self) -> u64 {
         self.of.horizon.stamp()

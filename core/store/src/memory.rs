@@ -3,7 +3,7 @@
 use crate::backend::{Backend, BackendError, BackendView, KeyValue, Op, WriteBatch, blob_slice, lock};
 use osis_base::BlobId;
 use std::ops::Bound;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// What happens at the planned write.
@@ -402,23 +402,37 @@ struct MemoryView {
     image: Image,
     io: Arc<IoCount>,
     faults: Faults,
+    failed: AtomicBool,
+}
+
+impl MemoryView {
+    /// Called before a read: one that fails ends the view, as a file backend's.
+    fn read(&self) -> Result<(), BackendError> {
+        if self.failed() {
+            return Err(BackendError::Fault);
+        }
+        self.faults.read().inspect_err(|_| self.failed.store(true, Ordering::SeqCst))
+    }
 }
 
 impl BackendView for MemoryView {
+    fn failed(&self) -> bool {
+        self.failed.load(Ordering::SeqCst)
+    }
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
-        self.faults.read()?;
+        self.read()?;
         Ok(self.image.get(&self.io, key))
     }
     fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
-        self.faults.read()?;
+        self.read()?;
         Ok(self.image.scan(&self.io, start, end, limit))
     }
     fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
-        self.faults.read()?;
+        self.read()?;
         Ok(self.image.read_blob(&self.io, id, offset, len))
     }
     fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
-        self.faults.read()?;
+        self.read()?;
         Ok(self.image.blob_len(id))
     }
 }
@@ -426,7 +440,7 @@ impl BackendView for MemoryView {
 impl Backend for MemoryBackend {
     fn view(&self) -> Result<Arc<dyn BackendView>, BackendError> {
         let d = self.open();
-        Ok(Arc::new(MemoryView { image: d.live.clone(), io: d.io.clone(), faults: self.faults.clone() }))
+        Ok(Arc::new(MemoryView { image: d.live.clone(), io: d.io.clone(), faults: self.faults.clone(), failed: AtomicBool::new(false) }))
     }
 
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {

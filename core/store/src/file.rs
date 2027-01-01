@@ -6,7 +6,7 @@ use redb::backends::FileBackend;
 use redb::{Builder, Database, StorageBackend, TableDefinition};
 use std::cell::RefCell;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const KV: TableDefinition<&[u8], &[u8]> = TableDefinition::new("kv");
@@ -51,20 +51,37 @@ type Opener = Box<dyn Fn(bool) -> Result<Database, BackendError> + Send>;
 
 /// A redb database file. No call panics on a damaged one (`guarded`). `commit` uses redb's immediate durability (fsync before returning).
 /// redb refuses every call after an I/O error until opened again, so a failed call, a view's read among them, closes
-/// the database and the next call opens it again (redb repairs on open): it reads the file as an open
-/// would, and fails while the open does. A call during which a sync of the file failed fails
+/// the database, and the next call ends its views (`Views`) and opens it again (redb repairs on open): it reads the
+/// file as an open would, and fails while the open does. A call during which a sync of the file failed fails
 /// `Unsynced`: what the file reads may not be on disk. Every open first drops the file's cached
 /// pages (`drop_cache`), so it reads what the disk holds, never pages whose sync failed; where
 /// the platform cannot (all but Linux and Android), an open after a failed sync fails.
 pub struct RedbBackend {
     open: Opener,
     db: RefCell<Option<Database>>,
+    views: RefCell<Views>,
     /// A sync of the file failed since the last call began.
     unsynced: Arc<AtomicBool>,
     /// A sync of the file failed since this backend opened it.
     sync_failed: std::cell::Cell<bool>,
-    /// A read of a view failed since the last call began.
-    view_failed: Arc<AtomicBool>,
+}
+
+/// The views of the database as opened once. Each keeps redb's hold of the file, its lock among it, so no open succeeds
+/// beside one: they end with the database once a call of it failed, a view's read among them.
+#[derive(Default)]
+struct Views {
+    failed: Arc<AtomicBool>,
+    of: Vec<Weak<RedbView>>,
+}
+
+impl Views {
+    /// Lets go of the file, once the reads under way at them end.
+    fn end(self) {
+        self.failed.store(true, Ordering::SeqCst);
+        for v in self.of.iter().filter_map(Weak::upgrade) {
+            drop(v.tables.write().unwrap_or_else(PoisonError::into_inner).take());
+        }
+    }
 }
 
 /// Drops the file's cached pages, so what is read next comes from the disk: an fsync first (its
@@ -128,7 +145,7 @@ impl RedbBackend {
         let unsynced = Arc::new(AtomicBool::new(false));
         let watch = unsynced.clone();
         let open = move |sync_failed| Builder::new().create_with_backend(Watched { inner: open(sync_failed).map_err(open_err)?, unsynced: watch.clone() }).map_err(failed);
-        let b = RedbBackend { open: Box::new(open), db: RefCell::new(None), unsynced, sync_failed: std::cell::Cell::new(false), view_failed: Arc::default() };
+        let b = RedbBackend { open: Box::new(open), db: RefCell::new(None), views: RefCell::default(), unsynced, sync_failed: std::cell::Cell::new(false) };
         b.call(|_| Ok(()))?;
         Ok(b)
     }
@@ -147,11 +164,14 @@ impl RedbBackend {
     fn call<T>(&self, f: impl FnOnce(&Database) -> Result<T, BackendError>) -> Result<T, BackendError> {
         self.unsynced.store(false, Ordering::SeqCst);
         let mut slot = self.db.borrow_mut();
-        let (db, refuses) = (slot.take(), self.view_failed.swap(false, Ordering::SeqCst));
+        let (db, refuses) = (slot.take(), self.views.borrow().failed.load(Ordering::SeqCst));
         let r = guarded(|| {
             let db = match db.filter(|_| !refuses) {
                 Some(db) => db,
-                None => self.open_db()?,
+                None => {
+                    self.views.take().end();
+                    self.open_db()?
+                }
             };
             let v = f(&db)?;
             Ok((v, db))
@@ -212,30 +232,42 @@ fn scan(t: &Table, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec
 /// A redb read transaction's tables (`Backend::view`): redb keeps the pages it reads until it
 /// drops, whatever commits after.
 struct RedbView {
-    kv: Table,
-    blobs: Table,
-    /// The backend's `view_failed`.
+    /// None once it ended. Written only then (`Views::end`).
+    tables: RwLock<Option<Tables>>,
+    /// Its database's (`Views`).
     failed: Arc<AtomicBool>,
 }
 
+struct Tables {
+    kv: Table,
+    blobs: Table,
+}
+
 impl RedbView {
-    fn read<T>(&self, t: &Table, f: impl FnOnce(&Table) -> Result<T, redb::StorageError>) -> Result<T, BackendError> {
-        guarded(|| f(t).map_err(failed)).inspect_err(|_| self.failed.store(true, Ordering::SeqCst))
+    fn read<T>(&self, of: impl FnOnce(&Tables) -> &Table, f: impl FnOnce(&Table) -> Result<T, redb::StorageError>) -> Result<T, BackendError> {
+        let t = self.tables.read().unwrap_or_else(PoisonError::into_inner);
+        match &*t {
+            Some(t) if !self.failed() => guarded(|| f(of(t)).map_err(failed)).inspect_err(|_| self.failed.store(true, Ordering::SeqCst)),
+            _ => Err(BackendError::Io("an earlier call failed".into())),
+        }
     }
 }
 
 impl BackendView for RedbView {
+    fn failed(&self) -> bool {
+        self.failed.load(Ordering::SeqCst)
+    }
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
-        self.read(&self.kv, |t| get(t, key))
+        self.read(|t| &t.kv, |t| get(t, key))
     }
     fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
-        self.read(&self.kv, |t| scan(t, start, end, limit))
+        self.read(|t| &t.kv, |t| scan(t, start, end, limit))
     }
     fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
-        self.read(&self.blobs, |t| blob(t, id, offset, len))
+        self.read(|t| &t.blobs, |t| blob(t, id, offset, len))
     }
     fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
-        self.read(&self.blobs, |t| len(t, id))
+        self.read(|t| &t.blobs, |t| len(t, id))
     }
 }
 
@@ -243,7 +275,12 @@ impl Backend for RedbBackend {
     fn view(&self) -> Result<std::sync::Arc<dyn BackendView>, BackendError> {
         self.call(|db| {
             let r = db.begin_read().map_err(failed)?;
-            Ok(Arc::new(RedbView { kv: r.open_table(KV).map_err(failed)?, blobs: r.open_table(BLOBS).map_err(failed)?, failed: self.view_failed.clone() }) as Arc<dyn BackendView>)
+            let tables = Tables { kv: r.open_table(KV).map_err(failed)?, blobs: r.open_table(BLOBS).map_err(failed)? };
+            let v = Arc::new(RedbView { tables: RwLock::new(Some(tables)), failed: self.views.borrow().failed.clone() });
+            let of = &mut self.views.borrow_mut().of;
+            of.retain(|v| v.strong_count() > 0);
+            of.push(Arc::downgrade(&v));
+            Ok(v as Arc<dyn BackendView>)
         })
     }
 

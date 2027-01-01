@@ -50,7 +50,7 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 **Principle**: a failed read is no fact of the node's state, so no outcome rests on one, however the code took the error.
 - **Work over a failed read fails** (`Reads`): a transaction, a read, a view's read and a load each give that failure at their end, in place of the answer or the fault the code made of it, and nothing commits. So code under one may take a failed read as any default, and needs no arm for it. A savepoint rolled back keeps the failure.
 - **Nothing keeps an answer made over one** (`memo::read_failed`): no memo holds it, and a followed key stays due.
-- It does not close the store: one unreadable row would close the node at every read of it. A read that fails inside a commit does, as a failed write, and so does one in the work after a commit (a writer step's end) or in a sync step: what that work took out of memory only an open derives again, passing failure or not.
+- It does not close the store: one unreadable row would close the node at every read of it. It ends the store's open views, which would keep a second open of the file out, and the node publishes a new one at the next read. A read that fails inside a commit does, as a failed write, and so does one in the work after a commit (a writer step's end) or in a sync step: what that work took out of memory only an open derives again, passing failure or not.
 
 ## Versions and rollback
 Large transactions write rows early, under a journal; the next `begin` rolls back what an aborted one left. A transaction on top of staged ones writes early only once it commits, as its abort must leave theirs.

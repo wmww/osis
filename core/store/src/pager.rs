@@ -767,6 +767,14 @@ impl Committed {
         p.staged = self.staged.clone();
         p
     }
+
+    /// `BackendView::failed`.
+    pub fn failed(&self) -> bool {
+        match &self.rows {
+            Rows::File(_) => false,
+            Rows::View { rows, .. } => rows.failed(),
+        }
+    }
 }
 
 impl Pager {

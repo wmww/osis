@@ -896,6 +896,24 @@ fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
     }
 }
 
+// notes/local-store.md, Failed reads: a read that failed once reads when made again, though nothing was written since.
+#[test]
+fn a_failed_read_made_again_reads() {
+    use osis::internals::Faults;
+    let (faults, c, k) = (Faults::new(), clock(), "t:x.0");
+    let store = osis::internals::faulty_store(faults.clone());
+    let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
+    let mut w = db.write();
+    let t = w.create_held().unwrap();
+    w.at(t, untyped(k)).set(&Value::Str("one".into())).unwrap();
+    w.commit().unwrap();
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    let db = osis::internals::open(cfg(1, store, &c)).unwrap();
+    faults.fail_read(1, false);
+    assert!(matches!(db.at(t, untyped(k)).get(), Err(Error::Storage(_))), "it reads the store");
+    assert_eq!(db.at(t, untyped(k)).get().unwrap(), Some(Value::Str("one".into())));
+}
+
 // notes/local-store.md, Failed writes: a panic inside a step (osis's own, or its storage's on a damaged file) leaves
 // what it staged unknown: the node is closed, takes no write it might not keep, and lands nothing of the step.
 #[test]

@@ -826,7 +826,7 @@ impl Reads {
     /// What the node is now is what reads read from here on.
     fn publish(&self, l: &mut Locked) {
         let due = l.engine().clock_next();
-        let same = |s: &Shown| s.stamp == osis_base::memo::latest() && s.due == due;
+        let same = |s: &Shown| s.stamp == osis_base::memo::latest() && s.due == due && !s.view.failed();
         if l.engine().closed() || !lock(&self.inner.shown).as_ref().is_ok_and(|s| same(s)) {
             let now = publish(l);
             // the old one goes past the lock: with it go the pages it kept
@@ -838,6 +838,7 @@ impl Reads {
     /// The node as this handle reads it: inside a watch's reading as that began. Else as it is now. A writer step running is
     /// not waited for: what it does shows once it ends. Only where an end came that the writer has not acted on (an
     /// expiry) does the read wait until it has: nothing is read past its end.
+    /// After a failed read it has the writer publish anew, as that view reads nothing more.
     pub(crate) fn shown(&self) -> Result<Seen> {
         if let Some(r) = &self.reading {
             return r.seen(self.inner.clock.mono());
@@ -845,7 +846,7 @@ impl Reads {
         let now = || lock(&self.inner.shown).clone();
         let s = now()?;
         let v = s.view.now();
-        if s.due.is_none_or(|t| t > v.time()) {
+        if s.due.is_none_or(|t| t > v.time()) && !v.failed() {
             return Ok(Seen { v, statuses: s.statuses.clone() });
         }
         self.locked(STEP);

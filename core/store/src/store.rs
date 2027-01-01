@@ -165,6 +165,11 @@ pub struct StoreView {
 }
 
 impl StoreView {
+    /// Whether a read or the store's file failed, so that it reads nothing of the file any more (`BackendView::failed`).
+    pub fn failed(&self) -> bool {
+        self.committed.failed()
+    }
+
     /// `f` in a transaction reading the view: its reads are stamped as the store's are, and a
     /// write fails (`Error::Misuse`).
     pub fn read<T>(&self, f: impl FnOnce(&mut Transaction<'_>) -> T) -> T {
