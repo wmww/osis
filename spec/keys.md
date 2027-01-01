@@ -87,7 +87,7 @@ A key's history hands on the keys before it.
 - **Rests on**: a key rests on every end its commit rests on (spec/commits.md §2 Basis). One whose record is gone (§9) rests, here, on all that any key carrying it rests on.
 - **May carry**: a key may carry an earlier one where all of these hold:
   - the earlier one's floor is at least its own (§8);
-  - it rests on all that the earlier one rests on, ends that are **void for good** aside: those fallen on every side (spec/validity.md §5.3);
+  - it rests on all that the earlier one rests on, ends that are **void for good** aside: those that do not stand in the node's reading and may on no other side (spec/validity.md §5.3);
   - the earlier one counts, or it is not frozen and a held section names it (spec/wire.md §4);
   - the earlier one does not fail for a seal to a rival's key (§14).
 
@@ -109,8 +109,8 @@ What a later key hands on need not be kept.
 - A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors, the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
 - A tip is sealed as a current key is (§6), with one exception: a tip that is not current is sealed to an actor no second time, where a seal to that actor is there, whatever keys of it that is sealed to: whoever comes to the actor later has its earlier keys for read (spec/actors.md §7).
 - A key is **unspent** while it is a tip, or frozen. So is one known by seals or entries at it alone, with no record held, no held commit superseding it and no key carrying it: its record may come after them. So is one that does not count, while a held section names it and no tip carries it. A node that does not read X cannot see what sections name, and takes them to name every such key. Any other key is **spent**.
-- **For every side**: what is spent is judged for every side of a fork at once (spec/validity.md §5.3). A key that counts on some side, but not surely on all, is taken as frozen here.
-- **What goes**: once every key they write at is spent, a node drops a role commit's `keys.0` and `secrets.0` parts, keeps its header and its other parts, and hands it on so. But a commit that on some side does not make the key it records count keeps its `keys.0`, and where that is a derived key its `secrets.0` too.
+- **For every side**: what is spent is judged for every side of a fork at once (spec/validity.md §5.3). A key that may count, but does not surely, is taken as frozen here.
+- **What goes**: once every key they write at is spent, a node drops a role commit's `keys.0` and `secrets.0` parts, keeps its header and its other parts, and hands it on so. But a commit that does not surely make the key it records count keeps its `keys.0`, and where that is a derived key its `secrets.0` too.
 - **After it went**:
   - a commit without its `keys.0` still supersedes what its header names, while that part is valid and every end it rests on stands;
   - a key whose commit's `secrets.0` went as spent, and that counts again, is read as superseded.

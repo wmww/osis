@@ -87,6 +87,15 @@ fn one(i: u64, n: &mut Count) {
             if bad { *of += 1; println!("world {i}: {g:?} {l:?}: sure {sure}, may {may}, on the sides {has:?}"); }
         }
     }
+    for (x, was) in &open {
+        for (k, was) in was.iter().enumerate().filter_map(|(k, a)| Some((k, (*a)?))) {
+            // (what it gives, what it takes)
+            let has: Vec<bool> = on.iter().filter(|o| !o.0.contains(&w.on(x.0).unwrap())).filter_map(|o| Some(o.1[x][k]?.0)).collect();
+            for (bad, of) in [(!MAY(was) && has.contains(&true), &mut n.left_out), (STANDS(was) && has.contains(&false), &mut n.not_sure)] {
+                if bad { *of += 1; println!("world {i}: act {k} of {x:?}: open {was:?}, on the sides {has:?}"); }
+            }
+        }
+    }
     for ((x, l), (sure, may)) in m.content_sides() {
         let has: Vec<bool> = on.iter().filter(|o| !o.0.contains(&w.on(x.0).unwrap())).map(|o| o.2[&x].0.contains(&l)).collect();
         let given = has.contains(&true);

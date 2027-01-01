@@ -14,8 +14,8 @@ Fine for now: a rule one can understand is worth more than a narrower one. What 
 **What else reads the same rule**, each wider only while the fork stands:
 - spent keys: some are kept longer, none goes early (spec/keys.md §9);
 - a node that lost its role goes on holding a thing as one kept in a blind store, where it may have a role;
-- **an actor's keys: here Dave can read on.** An end that a node does not come to, made by or sealed to who may be in, is left for another side to replace (spec/actors.md §8 Tended), and here none does. Dave replaced F's keys while in, an outsider heard of that first, and what the outsider writes for F Dave opens. The rule for ends is to be mended (issues/simplify-successions.md, 2): its question is not one of a store;
-- content under another side's key waits (spec/keys.md §10), though the key may be of no side.
+- **an actor's keys: here Dave can read on, and act on.** An end that a node does not come to, made by or sealed to who may be in, is left for another side to replace (spec/actors.md §8 Tended), and here none does. Dave replaced F's keys while in, an outsider heard of that first, and what the outsider writes for F Dave opens, and what Dave signs as F counts there. The rule for ends is to be mended (issues/simplify-successions.md, 2): its question is not one of a store;
+- content under another side's key waits (spec/keys.md §10), though the key may be of no side (issues/a-made-up-fork-hides-text.md).
 
 **How wide**: of random worlds with a fork, full of acts nobody honest makes, there is about one role that may be and that no side gives for every 15 that one gives (roles-model `tests/sides.rs`, which also checks that none of these is left out).
 

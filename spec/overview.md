@@ -156,7 +156,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Names**: the actors whose key units a node syncs beside a thing (spec/sync-judgement.md §2).
 - **Node name**: what a node goes by as one of its actors (spec/sync-opens.md §2).
 - **Proof**: what shows that a peer acts as an actor: signatures by its keys over the connection (spec/sync-opens.md §2).
-- **Reading** of a store: who may hold a role on some side of the forks it holds (spec/sync-store.md §3).
+- **Reading** of a store: who may hold a role, by what may be in the forks it holds (spec/sync-store.md §3).
 - **Record** of a pair: what a node keeps of a peer between connections (spec/sync-opens.md §5).
 - **Role entry**: an entry open to every node holding its unit (spec/sync-store.md §2).
 - **Scope** of a unit: the things whose bodies it holds (spec/sync-set.md §2).

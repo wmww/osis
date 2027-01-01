@@ -183,9 +183,9 @@ A **fork** is a loop that trust alone can settle (§1.5): people who cut each ot
 
 ### 5.3 On some side
 What a node owes every side it reads from the rule worked out with no taking trusted, the **open reading**. Whose a commit is it reads there as it does elsewhere.
-- An act that stands there stands on every side, and one that falls there on none, but on one a user chose that cannot defend itself (§1.5); an undecided one **may** stand.
+- An act that stands there stands on every side, and one that falls there on none, but on a side that only a user's choice leads to; an undecided one **may** stand.
 - A grant **may** give r, and a content part **may** be valid, where it does with each undecided act read as helps it, at each place a rule reads the act. It **surely** does where it does with each read the other way. Words are read so too. Where the node comes to several ends of its author's keys, content **may** be its author's where it passes at one.
-- This is never narrower than the sides are, but may be wider: while a fork stands, a blind store may serve a party that has a role on no side of it, and take its stamps.
+- This is never narrower than a side that a node comes to by itself, but may be wider: while a fork stands, a blind store may serve a party that has a role on no side of it, and take its stamps.
 - A node judges by this a thing it keeps in a blind store (spec/sync-store.md §3 Readings), and which keys are spent (spec/keys.md §9).
 
 ### 5.4 Pending

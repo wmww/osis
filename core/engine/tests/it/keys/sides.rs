@@ -469,6 +469,36 @@ fn an_end_by_one_out_by_a_third_is_replaced() {
     assert_eq!([false, true].map(|fork| an_end_by_one_out(fork, 2)), [false, false], "3 opens new text: no fork; a fork");
 }
 
+/// 1, an admin, revokes 4, which makes a new key, and 2 writes under that. 0 revokes 1, not having heard, and hears all but 1 after. Then, where
+/// `shows`, 1 shows a revoke of 0 it had kept to itself. What 0 and 2 read.
+fn text_by_a_key_of_one_revoked(shows: bool) -> [Option<String>; 2] {
+    let mut w = shared(5, &[("#1", Admin), ("#2", Write), ("#4", Write)]);
+    w.away = [0, 3, 4].into();
+    w.revokes(1, "t", "#4").unwrap();
+    w.tell();
+    w.writes(2, "t", "by two").unwrap();
+    let (t, zero) = (w.is("t"), w.who("#0"));
+    let kept = w.copy().made_by(1, |w| _ = w.nodes[1].engine.lower(&t, &Lowering { actor: zero, new: None, retain: None }).unwrap());
+    w.revokes(0, "t", "#1").unwrap();
+    w.away = [1].into();
+    w.tell();
+    w.all_read("t", &[0, 2], "by two");
+    if shows {
+        [0, 2].into_iter().for_each(|i| _ = w.hears_some(i, &kept));
+    }
+    w.tell();
+    assert_eq!(!w.nodes[0].engine.forks_held().is_empty(), shows);
+    [w.reads(0, "t"), w.reads(2, "t")]
+}
+
+// spec/validity.md Properties, A revoked party gains nothing: where its revoke stands, a fork it makes up takes no text from anybody
+#[test]
+#[ignore = "issues/a-made-up-fork-hides-text.md"]
+fn a_made_up_fork_hides_no_text() {
+    let had = Some("by two".to_string());
+    assert_eq!([false, true].map(text_by_a_key_of_one_revoked), [[had.clone(), had.clone()], [had.clone(), had]], "nodes 0 and 2: no fork; a fork");
+}
+
 /// Nodes 0 to 3 lower, revoke, grant, rotate and write on `t`, each hearing the others now and then. Node 4 keeps it in a blind store and
 /// node 5 reads it: they have heard all, 5 dropping nothing.
 fn crossing(seed: u64) -> World {
