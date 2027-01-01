@@ -665,8 +665,8 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         })
         .map(|p| p.ai)
         .collect();
-    // a copy holding only what does not hash is no copy of it: refused, as if it never came
-    let only_junk = !blob.parts.is_empty() && junk.len() == blob.parts.len() && blob.parts.iter().any(|p| h.aspects.get(p.ai).is_none_or(fits));
+    // a copy holding only such parts is no copy of it: refused, as if it never came
+    let only_junk = !junk.is_empty() && junk.len() == blob.parts.len();
     if !junk.is_empty() {
         // a slot's stored first copy, kept while it could not be checked: a true copy may be held. Not a
         // copy just come (it kept nothing out), nor a part of the wrong class (it has no true copy)

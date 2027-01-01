@@ -148,6 +148,27 @@ fn a_part_that_is_not_what_its_header_says() {
     assert_eq!(reads(p, x), Some(s("text")));
 }
 
+// spec/commits.md §4 Judged alone, A blob: one whose parts all have markers their commit does not take is refused, as one
+// whose parts do not hash is, and not taken as the commit's header; beside a good part such a one is dropped alone.
+#[test]
+fn a_blob_of_parts_of_the_wrong_class_alone_is_refused() {
+    let (mut nodes, x) = two();
+    let pk = made(&mut nodes[0], |m| _ = m.set(x, &REG, &s("text")).unwrap());
+    let good = CommitBlob::decode(&pk.bytes).unwrap();
+    let a = &good.header.aspects[0];
+    for beside in [false, true] {
+        let mut cb = osis_commit::CommitBuilder::new(good.header.kind, good.header.ts, good.header.form);
+        for ak in [LOG.name()].into_iter().chain(beside.then(|| REG.name())) {
+            cb.aspects.push(osis_commit::AspectWrite::new(x, ak.clone(), a.lo, a.hi, good.parts[0].delta.to_vec()));
+        }
+        let b = sign(&mut nodes[0], cb);
+        let p = &mut nodes[1].copy().unwrap();
+        let r = p.engine.ingest(&b.encode(), Vec::new());
+        assert_eq!(r.map_err(|e| e.class()), if beside { Ok(Ingested::Applied(b.id())) } else { Err(ErrorClass::BadInput) });
+        assert_eq!((p.engine.header(&b.id()).is_some(), reads(p, x)), (beside, beside.then(|| s("text"))));
+    }
+}
+
 // spec/commits.md §4 Verification: commits of one session whose ranges of counters overlap are void, the third that meets
 // the first alone too, in whatever order they come.
 #[test]
