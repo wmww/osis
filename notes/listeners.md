@@ -42,7 +42,7 @@ An edit is a whole fire naming the fire it replaces, counted only from the same 
 Tests cite these by step number.
 1. **Ephemeral signals are commits.** Every fire reaches its aspect's commit listener once per time it reads otherwise, and value listeners hear nothing of it. A client too slow for its pushes hears its watch end (`Ended`).
 2. **Undo touches only accessible history**, the same on every node, before and after a restart or a compaction.
-3. **One commit model.** At every address a commit is listed exactly while it has a listed part there, and shows every listed part the caller may read.
+3. **One commit model.** At every address a commit is listed exactly while it has a listed part there, and shows its listed parts there that the caller may read.
 4. **Key types.** Value operations do not compile on a signal key, nor the reverse.
 5. **Path listeners.** One is called exactly when the value at its path differs from that of its last call, from any cause: a write, a removal, an expiry, a purge, a flip of validity.
 6. **Sessions follow every write.** An open session holds the field's value merged with its pending typing, whoever wrote the field.

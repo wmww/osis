@@ -148,8 +148,8 @@ impl std::fmt::Debug for Reporter {
     }
 }
 
-/// A commit: who made it and when, what kind, what reverts what, and its parts the caller may
-/// read that are listed (on any thing, value or signal).
+/// A commit: who made it and when, what kind, what reverts what, and its parts where it was asked for. One just written
+/// (`Write::commit`) shows all of its parts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Commit {
     /// Which commit, who made it and when.
@@ -330,8 +330,8 @@ struct Found {
 
 impl ReadOnly {
     /// A page of the commits listed in `scope`: those with a listed part on one of its value
-    /// aspects, each with every listed part the caller may read. A page costs the commits it
-    /// walks, however long the history. An unknown thing, or one the caller may not read, has
+    /// aspects, each with its parts there alone. A page costs what it shows of the commits it
+    /// walks, however long the history and however much else they wrote. An unknown thing, or one the caller may not read, has
     /// none.
     pub fn writes(&self, scope: &Scope, q: &CommitQuery) -> Result<CommitPage> {
         self.listing(&Address::Writes(scope.clone()), q)
@@ -371,8 +371,8 @@ impl ReadOnly {
             let at = |r: &Reader<'_>, t: Tid, k: &Ak| ra.shows(r.e, &t) && a.holds(t, k);
             match fired {
                 Some(mut row) => {
-                    row.parts.retain(|p| ra.shows(r.e, &p.tid));
-                    if !row.parts.iter().any(|p| at(&r, p.tid, &p.ak)) {
+                    row.parts.retain(|p| at(&r, p.tid, &p.ak));
+                    if row.parts.is_empty() {
                         return Ok(None);
                     }
                     commit_of(&mut r, &mut Relations::default(), row, ra.limit).map(Some)
@@ -383,7 +383,7 @@ impl ReadOnly {
                     if !r.e.listed_at(&id.0, &aks)? {
                         return Ok(None);
                     }
-                    commit_in(&mut r, id)
+                    commit_in(&mut r, id, Some(a))
                 }
             }
         })?;
@@ -508,13 +508,17 @@ impl Osis {
     }
 }
 
-/// Commit `id` read in `r`, every listed part the reader may read; `None` when not held.
-fn commit_in(r: &mut Reader<'_>, id: CommitId) -> Result<Option<Commit>> {
+/// Commit `id` read in `r`, every listed part the reader may read, or those at `a` alone; `None` when not held.
+fn commit_in(r: &mut Reader<'_>, id: CommitId, a: Option<&Address>) -> Result<Option<Commit>> {
     let ra = crate::read::ReadAs { limit: r.limit, acting: r.acting };
-    let shown = move |e: &mut osis_engine::Engine, t: &Tid| ra.shows(e, t);
+    let on = a.map(Address::things);
+    let shown = move |e: &mut osis_engine::Engine, t: &Tid| on.as_ref().is_none_or(|on| on.contains(t)) && ra.shows(e, t);
     let limit = r.limit;
     match r.e.commit_row(&id.0, &shown, limit)? {
-        Some(row) => commit_of(r, &mut Relations::default(), row, limit).map(Some),
+        Some(mut row) => {
+            row.parts.retain(|p| a.is_none_or(|a| a.holds(p.tid, &p.ak)));
+            commit_of(r, &mut Relations::default(), row, limit).map(Some)
+        }
         None => Ok(None),
     }
 }
@@ -524,7 +528,7 @@ fn commit_in(r: &mut Reader<'_>, id: CommitId) -> Result<Option<Commit>> {
 pub(crate) fn written_in(r: &mut Reader<'_>, w: osis_engine::Written, author: ActorId) -> Result<Commit> {
     let id = CommitId(w.id);
     let author = r.e.header(&w.id).map_or(author, |h| h.author());
-    match commit_in(r, id) {
+    match commit_in(r, id, None) {
         Ok(Some(c)) => return Ok(c),
         // the node closed after the commit landed (a failed write of the work after it): the
         // commit as written
@@ -547,8 +551,8 @@ pub enum NotUndoableReason {
 }
 
 impl<K: AspectKey, H: Borrow<ReadOnly>> AspectRef<'_, K, H> {
-    /// Commit `id` as `fired` here, or `Osis::writes` of this aspect, would list it now, with every listed part the
-    /// caller may read; `None` when it is not listed here (not held, not a commit of this aspect,
+    /// Commit `id` as `fired` here, or `Osis::writes` of this aspect, would list it now, with its parts
+    /// here; `None` when it is not listed here (not held, not a commit of this aspect,
     /// or no longer listed). A fire its author replaced reads as its newest replacement, under its
     /// own id; a replacement is listed only under the fire it replaces. What a reply quoting a
     /// commit reads: it costs the one commit, however long the history.
@@ -620,7 +624,7 @@ impl crate::handle::ReadOnly {
     /// Commit `id` at this engine with every listed part the caller may read; `None` when it is
     /// not held here.
     fn commit_here(&self, id: CommitId) -> Result<Option<Commit>> {
-        Ok(self.read_local(|r| commit_in(r, id))?.map(|c| c.reporting(self)))
+        Ok(self.read_local(|r| commit_in(r, id, None))?.map(|c| c.reporting(self)))
     }
 
     /// A page of the commits listed at `a` at this engine, at most `budget` bytes of bodies.
@@ -632,7 +636,8 @@ impl crate::handle::ReadOnly {
         let (cut, limit) = (limit > COMMIT_PAGE, limit.min(COMMIT_PAGE));
         self.locked(|l| {
             let mut r = ra.on(l.engine());
-            let shown = move |e: &mut osis_engine::Engine, t: &Tid| ra.shows(e, t);
+            let on = a.things();
+            let shown = |e: &mut osis_engine::Engine, t: &Tid| on.contains(t) && ra.shows(e, t);
             let (mut commits, mut more, mut used, mut from) = (Vec::new(), false, 0usize, q.from.into());
             let mut rel = Relations::default();
             // a fire's versions: each read as written, on the one aspect `aks` holds (none when the
@@ -662,7 +667,10 @@ impl crate::handle::ReadOnly {
                         None => {
                             drop(osis_base::costs::span("listing: commit read"));
                             match r.e.commit_row(&p.id, &shown, budget)? {
-                                Some(row) => row,
+                                Some(mut row) => {
+                                    row.parts.retain(|p| a.holds(p.tid, &p.ak));
+                                    row
+                                }
                                 None => continue,
                             }
                         }

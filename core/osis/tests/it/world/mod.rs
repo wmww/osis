@@ -683,6 +683,10 @@ impl World {
     /// `grant`'s call, node `i` knowing node `j` as a stranger `j` is introduced.
     pub fn granting(&self, i: usize, t: Tid, j: usize, role: Role, may_grant: bool) -> osis::Result<()> {
         let j_ = self.party(j);
+        // a lower role is `lower`'s, which the log tells apart
+        if self.db(i).grants(t)?.get(&j_).is_some_and(|g| role < g.role) {
+            return Err(osis::Error::Invalid("a lower role".into()));
+        }
         osis::internals::introduced(self.db(j), j_, self.db(i), || self.db(i).set_role(t, j_, Some(osis::Grant { role, may_grant, history: true }), Default::default()))?
     }
 

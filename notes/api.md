@@ -293,7 +293,7 @@ A `Write` gathers operations, and `commit()` makes one commit of them, of any si
 A signal has no current value: it is fired, listed by `fired` and heard by `on_fire`, at its key alone. Ephemeral ones are best effort and held by nobody; give them a sequence number, as a node on several relays may see one twice. Editing one: notes/listeners.md, Signal edits.
 
 ## Commits
-One `Commit` type for all that is listed, heard or made (notes/listeners.md, The commit). Listings are paged.
+One `Commit` type for all that is listed, heard or made (notes/listeners.md, The commit). Listings are paged. A commit listed in a scope shows its parts there alone, so a page costs what was asked for and not what else was written with it.
 - **Delete for everyone** is a purge, judged by who may purge each write (spec/history.md §2). Purging a live value shows what it had replaced.
 - **Undo/redo** go back over what this node made in a scope, or for a client what it made. `revert(id)` is for another's. `undo_target` names what would be undone, for a button's label. Only accessible history can be undone.
 

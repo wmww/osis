@@ -458,7 +458,7 @@ impl Reader {
         Ok((*self.memo(("edited", t), |r, &(_, t)| {
             Ok(match r.changed(t)? {
                 Some(ms) => format!("Edited {}", r.ago(ms)?),
-                None => "Not saved yet".into(),
+                None => "Keeps no history".into(),
             })
         })?)
         .clone())

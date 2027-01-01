@@ -122,6 +122,7 @@ mod rows {
         let mut x = d.db.write();
         for i in 0..n {
             let t = x.create(d.me().unwrap(), None).unwrap();
+            osis_kit::store::start_setting(&mut x, t).unwrap();
             x.at(t, NAME).set(&format!("note {i:04}")).unwrap();
             x.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
             x.at(tag, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();

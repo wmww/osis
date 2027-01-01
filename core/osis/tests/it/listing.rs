@@ -190,11 +190,10 @@ fn a_purge_lists_no_part_that_had_left_the_listing() {
     assert!(got.len() == 1 && matches!(got[0], Body::Purged { .. }), "both purged: c alone listed, as purged: {got:?}");
 }
 
-// notes/api.md Commits (the commit): a commit writing two things lists at an aspect of one with
-// both parts; `at` decodes a part typed, a mismatching body reading `Held(None)` with a `mismatch`
-// notification; and `w.commit()` returns the commit as a listing then shows it.
+// notes/api.md Commits (the commit): a commit writing two things lists at each with its part there alone; `at` decodes a part typed, a mismatching body reading `Held(None)` with a `mismatch`
+// notification; and `w.commit()` returns the commit with every part.
 #[test]
-fn a_commit_shows_every_part_api_commits() {
+fn a_commit_lists_with_its_parts_in_the_scope() {
     let db = db(0);
     db.register_schema("n.osis", "revision 1;\naspect t:n.0: int;\n").unwrap();
     let n = db.aspect_key("t:n.0").unwrap();
@@ -204,14 +203,16 @@ fn a_commit_shows_every_part_api_commits() {
     w.at(b, n.clone()).set(&Value::Int(5)).unwrap();
     let made = w.commit().unwrap().unwrap();
     let got = db.writes(&one(a, &untyped("t:msg.0")), &CommitQuery::default()).unwrap().commits;
-    assert_eq!(got, vec![made.clone()], "what the write returned");
-    let c = &got[0];
+    let here = |c: &osis::Commit| c.parts().map(|(t, _, _)| t).collect::<Vec<_>>();
+    assert_eq!((got.len(), got[0].stamp.id, here(&got[0])), (1, made.stamp.id, vec![a]));
+    let c = &made;
     let mut parts: Vec<_> = c.parts().map(|(t, k, p)| (t, k.as_str().to_string(), p.body.clone())).collect();
     parts.sort_by_key(|p| p.1.clone());
     assert_eq!(parts, vec![(a, "t:msg.0".to_string(), Body::Held(Some(s("on a")))), (b, "t:n.0".to_string(), Body::Held(Some(Value::Int(5))))]);
     assert_eq!(c.at(b, n.clone()).unwrap().body, Body::Held(Some(Value::Int(5))), "typed");
     assert_eq!(c.at(a, n.clone()), None, "no part there");
-    assert_eq!(db.writes(&Scope::Thing(b), &CommitQuery::default()).unwrap().commits.first(), Some(&made), "listed at the other thing too");
+    let at_b = db.writes(&Scope::Thing(b), &CommitQuery::default()).unwrap().commits;
+    assert_eq!((at_b[0].stamp.id, here(&at_b[0])), (made.stamp.id, vec![b]), "listed at the other thing too");
     // a mismatching body
     let odd = commit_with(&db, |w| w.at(b, key(ak("t:n.0"))).set(&s("not an int")));
     let got = db.writes(&one(b, &n), &page(CommitFrom::Newest, 1)).unwrap().commits;
