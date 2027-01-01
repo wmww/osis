@@ -179,16 +179,25 @@ pub fn snapshot_in(pack: &Package) -> osis_crdt::Snapshot {
     }
 }
 
-/// A content snapshot of `(t, a)` by node `p` at `ts` holding `snap`: hand-built, unchecked.
-pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, snap: &osis_crdt::Snapshot) -> Vec<u8> {
+/// A content snapshot of `(t, a)` by node `p` at `ts` holding `snap`, with its pages: hand-built, unchecked.
+pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, snap: &osis_crdt::Snapshot) -> Package {
     use osis_commit::{Form, writer_ctx};
     let author = p.engine.node_actor();
-    let bytes = osis_crdt::encode_snapshot(snap, &writer_ctx(Form::Commit, Kind::Snapshot, ts, author, 0, 0), None).unwrap();
+    let nonce = p.engine.get_typed(&t, &ct::CREATED).unwrap().unwrap().nonce;
+    let framing = osis_blob::Framing { dedup: osis_crypto::dedup_secret(&nonce), expiry: None, class: osis_blob::Class::Durable };
+    let (mut blobs, mut rng) = (osis_blob::MemoryBlobs::default(), osis_crypto::SeededRng::from_u64(ts.to_u64()));
+    let mut pages = osis_blob::BlobWriter::new(&framing, &mut blobs, &mut rng);
+    let bytes = osis_crdt::encode_snapshot(snap, &writer_ctx(Form::Commit, Kind::Snapshot, ts, author, 0, 0), Some(&mut pages)).unwrap();
     let mut aw = osis_commit::AspectWrite::new(t, a.clone(), 0, 0, bytes);
     aw.purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
     let mut cb = osis_commit::CommitBuilder::new(Kind::Snapshot, ts, Form::Commit);
     cb.aspects.push(aw);
-    sign(p, cb).encode()
+    Package { blobs: blobs.0.into_iter().collect(), ..alone(&sign(p, cb)) }
+}
+
+/// Commit `c` as it is sent, with no blob beside it.
+pub fn alone(c: &osis_commit::CommitBlob) -> Package {
+    Package { id: c.id(), bytes: c.encode(), blobs: Vec::new(), under: Default::default() }
 }
 
 /// `cb` signed by node `p`, past every writer rule.

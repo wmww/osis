@@ -486,6 +486,14 @@ fn what_hides_another_lets_go_of_its_references() {
     hides(0, hiding().into_iter().skip(1).step_by(2));
 }
 
+// spec/crdt.md §4.1: a false copy too large for its commit comes in pages of its own, and reads as any.
+#[test]
+fn a_false_copy_in_pages_of_its_own() {
+    let large = PathSeg::Key(Value::Bytes(page("", 0).into_bytes().repeat(33)));
+    let lie = C.misquotes("real", B.write(ON[0], None, vec![large], Op::Set(Value::Int(1))));
+    hides(0, [vec![B.write(ON[0], Some("real"), vec![], Op::Set(Value::Int(0))), lie]].into_iter());
+}
+
 // The same of two records of one key, each in pages of many and the map of them in none: one is replaced by who has
 // not heard of the other, and one hides a large value of the other.
 #[test]

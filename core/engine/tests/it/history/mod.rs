@@ -941,14 +941,14 @@ impl Run {
                     }
                     cb.aspects.push(w);
                 }
-                let bytes = sign(&mut self.lp.peers[i], cb).encode();
-                let commit = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
+                let pack = alone(&sign(&mut self.lp.peers[i], cb));
+                let commit = pack.id;
                 for p in parts {
                     let named = Named { commit, on: (t, ak(p.aspect)), expires: p.expires.flatten().map(|ms| Time(now.0 + ms)), on_replace: false, purges: Vec::new() };
                     self.p.values.extend(p.name.clone().map(|n| (n, named)));
                 }
                 self.p.garbled.extend(parts.iter().any(|p| p.bytes == Bytes::Bad).then_some(commit));
-                self.send(i, bytes)?
+                self.send(i, pack)?
             }
             What::Write(parts) => {
                 let mut m = Mutation::new();
@@ -1094,8 +1094,8 @@ impl Run {
                     }
                     None => osis_crdt::Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [7; 16], fragment: copy, frontiers: reaches },
                 };
-                let bytes = forge_snapshot(&mut self.lp.peers[i], t, &a, now, &snap);
-                self.send(i, bytes)?
+                let pack = forge_snapshot(&mut self.lp.peers[i], t, &a, now, &snap);
+                self.send(i, pack)?
             }
             What::Repeat(v, part) => {
                 let (src, _, lo) = self.write_of(v, &ak(part.aspect));
@@ -1103,8 +1103,8 @@ impl Run {
                 let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, self.stamp(i), h.form);
                 let w = self.hand_write(&cb, x.by, t, part, src, lo);
                 cb.aspects.push(w);
-                let bytes = sign(&mut self.lp.peers[i], cb).encode();
-                self.send(i, bytes)?
+                let pack = alone(&sign(&mut self.lp.peers[i], cb));
+                self.send(i, pack)?
             }
             What::Vouch(v, of) => {
                 let against = of.as_ref().map_or_else(|| self.p.revoke.expect("a revoke"), |v| self.p.values[v].commit);
@@ -1164,11 +1164,9 @@ impl Run {
     }
 
     /// Writer `i` takes the commit it hand-built as if it had made it.
-    fn send(&mut self, i: usize, bytes: Vec<u8>) -> Result<bool, Error> {
-        let id = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
-        let pack = Package { id, bytes, blobs: Vec::new(), under: Default::default() };
+    fn send(&mut self, i: usize, pack: Package) -> Result<bool, Error> {
         self.lp.peers[i].receive(&pack)?;
-        self.forged.insert(id, (i, pack));
+        self.forged.insert(pack.id, (i, pack));
         Ok(true)
     }
 
