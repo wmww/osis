@@ -1,7 +1,7 @@
 # osis-perm: whose a commit is, and what it may do
 > Summary: How `osis_perm::Perm` judges what a node holds: actors' key sets and which rivals a node goes by, acts and what they need, words for both, the two readings and how each is kept as commits come and go, hidden role commits, content as point queries, what it costs, and how it is checked against roles-model.
 
-The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes/actors.md, notes/studies/what-stands.md, notes/forks.md.
+The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes/actors.md, notes/studies/what-stands.md, notes/studies/succession-rules.md, notes/forks.md.
 
 **Principle: an act stands if it is its author's, its author's grant was given by a standing act, and no standing act since strikes it.** The first is answered by keys, or by words. A word stands by its writer's role, so both settle together. No step on the way to a reading leaves a mark on it. Whether a delta counts is asked when needed, so a revoke costs nothing per delta it cuts, and a replaced key costs only what came too late for it.
 
@@ -24,21 +24,20 @@ A grant write has at most two acts: what it gives and what it takes. An act stan
 ## Keys
 - Perm is given no succession of a freestanding actor: the engine refuses it where it comes (`actors::learn`), and only it holds the records that tell.
 - An actor's sets grow by each succession that comes, each after those it names (`Form::grown`), and are worked out anew where one goes. A set is named by the succession that gave it, and never known by its keys: they are public, and whoever held one that was replaced can give an honest one's again. So nothing depends on the order they came in or on what else came, the graph has no circle, and it is as big as what the successions weigh. roles-model's `tests/names.rs` holds that.
-- Several sets may have one key, as after giving way (spec/actors.md §8): a commit signed with it is of each, and the next succession names each.
-- What a commit is asked is what replaced the last sets with its keys on the line of each end the node comes to (`Form::asked`), and at an end whose line has none of them, words alone, shared by all keys that came of the same sets (`Beside`). What an update moved is told by the sets that came on a line or left all (`Unit::moved_since`), never by asking of each key: n rivals ask n things of each of n.
+- Several sets may have one key, as after a read succession (spec/actors.md §2): a commit signed with it is of each.
+- What a commit is asked about is what replaced the last sets that have a key of it, on the line of each end the node comes to (`Form::asked`). At an end whose line has none of them only words count, shared by all keys that came of the same sets (`Beside`). What an update moved is told by the sets that came on a line or left all (`Unit::moved_since`), never by asking of each key: n rivals ask n things of each of n.
 - osis-keys takes how each set stands from here (`Actors::stands`): only one place says which successions count.
 - A write set is of one admin set, and goes with it.
 - **`Auth`** is a list of tests over words, the same for all signed alike. It knows no time of receipt: it holds the last ms at which each succession was still ahead, by its date and by when it came. So `Changed::signed` says per key after which ms commits read otherwise, and content had in time is not looked at again.
 - **In time is only for keys on the line the node goes by.** Else a rival made by one long revoked turns good once an honest succession takes it along.
-- Where the line has no choice before a set, a commit by it is asked from that set on, not from the first.
-
 - **What a succession takes by its date** (spec/actors.md §4.2) is an act: `Dated` (succession, thing, need), an item on no grant, resting on the actor's. It is there while a held grant write or word may fall to it (`Parts::follow_dated`), under an ID no commit has, by which it is trusted and kept (`Perm::dated` says of what). For content, on which nothing rests, it is asked anew each time (`Reading::takes_by_date`), so no delta makes an act.
+- **An answer** (spec/actors.md §5.3) is such an item too, with `Need::Words`: it rests on no grant and stands by the words against its succession on the thing. The one for admin is kept as an act, and the one for write, on which only content hangs, is asked anew (`Reading::is_answered`). Where it strikes, `Auth` no longer lets through what came in time.
 
 ## Two readings
 - **The open reading** trusts no taking (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it.
 - **The node's own** settles what that leaves undecided, by the trust set. While nothing is undecided there they are one, and only one is kept.
 - The open one alone is kept as commits come and go; the node's own is worked out from it anew (`Reading::under`), as whether trust stands in a loop reads the trust set and grounds outside the loop.
-- Whose a commit is reads alike in both. **Hidden role commits**: a copy of the reading with them read as authored says on which things they matter. It is made only while some may.
+- Whose a commit is reads alike in both. **Hidden role commits**: a copy of the reading with them read as authored says on which things they matter (`Perm::matters`). It is made only while some may, and not for a thing the node has read.
 
 ## Keeping a reading
 Each settled act has a **rank**; what settled it has a lower one. When something comes or goes:

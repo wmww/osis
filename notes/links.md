@@ -23,7 +23,7 @@ Everyone with the link signs as L, so nobody's list bounds the times L claims: a
 - **When**: the end date has come by the node's clock, or L left (single use).
 - Two nodes of the sharer may each write it. Where one had received a join the other had not, the joiner is out at every node, and redeems a new link.
 - **What stays open** (Tess: keep): while all the sharer's nodes are offline after the end date, a backdated join is received by that pass and stands. Cutting it would cut honest late ones too, which look the same.
-- **A lost race may flip**: two redeem a single-use link at once, and the sharer's list may drop the one that looked like the winner.
+- **Two who redeem a single-use link at once are both in**, until the sharer's revoke: it drops a join it had not received.
 
 ## A revoked node keeps the seeds
 It read them as a node of the account, so it can join each target until that link is ended. Revoking a node does not end the links, since a shared link dying because a phone was replaced would surprise people. `revoke_node` returns the links that still work, and the caller decides. A link made on the revoked node and never synced is unknown here.

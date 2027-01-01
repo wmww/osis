@@ -22,8 +22,7 @@ Read `vision/` first (`vision/forks.md` is still to come from Tess). The aim is 
    - several authors in one commit (issues/multi-actor-commits.md), as far as the commit's format goes, so that it changes once.
 2. **Build it**: formats, osis-perm, engine, sync, API. Two rules for snapshots go with it (issues/snapshots-as-plain-content.md). What a succession tells outsiders goes with it (issues/engine-on-actors-unchecked.md, issues/actor-aspects-grow.md).
 3. **Attack the whole, bring the notes up to date, pass the merge gate**:
-   - attack what changed and what nobody has attacked: the public's well-known keys, a blind store's room in a fork of keys, two hostile parties together;
-   - notes/opaque-for-tess.md goes.
+   - attack what changed and what nobody has attacked: the public's well-known keys, a blind store's room in a fork of keys, two hostile parties together, who learns what of an actor.
 
 ## Backlog
 1. **Permissions and history:** deputize (issues/deputize.md), purge and history to `vision/` (issues/purge-history-expiry.md).

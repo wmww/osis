@@ -1,14 +1,14 @@
 # Actors
-> Summary: Why an actor is an identity that acts by keys and shows nothing else, and a thing says who may act as its own: whose commit it is and what its author may do as two questions, seeds, words, replacing keys, who is behind an actor, what is lost by it, what was turned down.
+> Summary: Why an actor is an identity that acts by keys and shows nothing else, and a thing says who may act as its own: whose commit it is and what its author may do as two questions, seeds, the public, words, replacing keys, what it costs, where the faults come from, what no rule can give, what was turned down.
 
 An actor is no thing: a thing holds data and grants, an actor holds keys. So there is one kind of thing, and what sets actors apart is said once, by their two kinds (spec/actors.md §1).
 
-Rules: spec/actors.md. What was modelled and what cannot be had: notes/studies/actor-keys.md. Code: osis-perm (notes/perm.md), osis-keys, the engine's `keys/` (notes/engine-roles.md).
+Rules: spec/actors.md. Why those on successions are so: notes/studies/succession-rules.md. An earlier model: notes/studies/actor-keys.md. Code: osis-perm (notes/perm.md), osis-keys, the engine's `keys/` (notes/engine-roles.md). Broken by design, and not to be built on: issues/design-pass.md.
 
 **Principle: a thing has grants, an actor has keys.** A grant on a thing names an actor. Who may act as that actor is said on the thing behind it, and seen by those with a role there.
 
 ## Why
-- **Nobody outside sees who is behind an actor.** A thing's tid does not lead to its actor's, nor the other way, but for those who read the thing. Outsiders need only the actor's keys to judge what it signs, so its key unit is all they get.
+- **Nobody outside sees who is behind an actor.** A thing's tid does not lead to its actor's ID, nor the other way, but for those who read the thing. Outsiders need only the actor's keys to judge what it signs, so its key unit is all they get.
 - **Whose commit it is, and what its author may do, are judged apart.** The first goes by keys, the second by the grants on the thing written, among the actors named there. So replacing keys takes no list and changes no role, and a revoke of an actor on a thing takes a list as ever.
 - **A person's account** is a thing on which its nodes have roles (notes/accounts.md). Others see its actor.
 - **A level for each key.** What a writer behind an actor signs counts for no more than write, whatever the actor has.
@@ -44,25 +44,44 @@ Where the code asks whether an actor is the public, and why:
 A thing that the public reads is of a node's side on a connection only where the thing names whom the node shows, or both ends are on a thing that names it. So a node that reads it as the public alone passes it on to nobody else, and who serves a public thing has a grant of its own on it.
 
 ## Words
-Time of receipt is a node's own knowledge. A commit by a key since replaced counts where it came in time; elsewhere somebody who had it, or who knows who wrote it, has to say so (notes/vouches.md).
+When a commit came is a node's own knowledge. A commit by a key since replaced counts where it came in time, until the succession is **answered** on the thing (spec/actors.md §5.3); elsewhere, and from then on everywhere, somebody has to say so who had it, or who knows who wrote it (notes/vouches.md).
 - **Written before keys are replaced**, or the word would need one itself.
 - **Hidden is not invalid**: one that no word stands for yet is held, not dropped, as a word may still come.
-- **A hidden role commit that would change what stands** makes a node that never read the thing ask its user, as in a fork. One that did keeps its reading.
+- **A hidden role commit that would change what stands** makes a node that never read the thing ask its user, as in a fork, until an admin answers. One that has read it keeps its reading.
 
 ## Who wrote it
 Beside its author's signature a commit carries its inner author's, sealed for those behind the author; and so on in. So those behind an actor know who wrote, one step each, and tell a commit of somebody still in from one made up. Without it nobody behind an actor could be told apart from another.
 
 ## Replacing keys
 - **The revoker replaces at once** what a revoke makes due and it may replace, on through the actors that these lead to. So a revoke needs nobody else online. Everyone else waits for a complete pass, or two nodes replace the same keys.
-- **Two at once** leave rivals. Who is behind the actor signs with all it holds that are current, and the next succession replaces them all (notes/forks.md, A fork of an actor's keys).
+- **Two at once** leave rivals (notes/forks.md, A fork of an actor's keys). Who is behind the actor signs with its key of every end it holds, and the next succession joins those ends that are its side's and whose keys its writer holds.
+- **The read key alone** is replaced where it alone is due. What is signed stays signed by a current key, so a change of readers asks for no word.
 
 ## What it costs
 - **Behind one actor**, an edit or a purge as its author is anybody's who may write as it.
-- **One commit writes as one actor.** A write over things of two identities is two.
-- **Whoever holds replaced write keys** may date a succession back, and so hide what the actor wrote at that level until somebody behind it writes words.
+- **One commit writes as one actor.** A write over things of two identities is refused, and made as two (issues/multi-actor-commits.md).
+- **Whoever holds replaced write keys** can leave a rival while no admin has replaced keys since. Who meets both sides at once then counts what the honest one alone signed only by a word.
 - **A role of sync on the thing behind** an actor does not let one act as it.
 - An actor whose keys are all lost is lost.
-- **What still shows**: that an actor has nothing behind it; when another's keys change; how deep its writers stand and how many are behind it, roughly, by sizes; the network address.
+- **What still shows**, beside what spec/actors.md says (Properties, Opaque): which actors' keys change together, by when they do; roughly how many actors deep a writer stands, by a commit's size; the network address.
+
+## Where the faults come from
+What the design rests on, as an attacker sees it. The serious faults known are in one part: whose commit it is once an actor's keys have changed (issues/simplify-successions.md).
+1. **An ID can be named before anybody has seen what it names.** So "I had this" is a claim nobody can check.
+2. **A statement outlives the standing of who made it.** Each kind (a vouch, a list, what a succession tells) needs its own rule against that.
+3. **Who writes a thing picks its date.** A rule that leans on one stops only honest people.
+4. **When something was received only the receiver knows.** That is the one real evidence, and others have it as somebody's word.
+5. **Replaced keys sign for ever**, and outsiders cannot tell who used them.
+
+All come down to one question: when somebody is removed, what becomes of what they did before that others see only after? A design that makes this simpler helps more than any mend.
+
+## What no rule can give
+While outsiders see keys alone, and nobody need be online but the revoker (argued, not proved; more: notes/convergence-design.md, What cannot all hold):
+1. **A revoke everywhere at once.** Where an actor has not the role below that it takes, or nobody left knows of what lies below, somebody who does must act there first (issues/revoked-party-reads-until-actors-rotate.md).
+2. **An end for everybody of a fork of an actor's keys**, where somebody hostile made one side. Keys are all there is to see outside. Readers stay on the side they had and are told.
+3. **A blind store that tells the sides of such a fork apart.** It serves both, each with room of its own (spec/sync-store.md §5 Sides).
+4. **Telling an honest late grant from one dated back.** Who left and could let others in still can, until an admin's node has heard of the leave and closed it (spec/permissions.md §2.5).
+5. **An actor's name being its own.** Who holds a replaced key can, with a word of somebody who may write the thing, have a text stand as the actor's. It gives no more there than the helper has.
 
 ## Turned down
 - **An actor as a thing whose grants outsiders judge by**, so that a commit is judged along a path of grants. Everybody who meets the actor sees who has a role on it.

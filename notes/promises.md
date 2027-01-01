@@ -4,7 +4,7 @@
 A bare name is an issue (issues/<name>.md); the case is described there. "Rule" marks a spec rule that itself limits the promise: an exception until Tess accepts it, and then the promise should say the weaker thing (notes/principles.md, No "limits"). The `[id]` is what a test names (`// promise: <id>`, notes/test-design.md). `python3 tools/promises.py` lists which promises a test shows. Read a promise where the line points.
 
 ## Broken by design, not by a bug
-- [convergence] **Convergence** (spec/overview.md): holds except diverged-while-held (judgements kept after their inputs moved), covered-drop-final, sync-unbuilt (a reader reads nothing of an entry it took under a false wrap, among others). Design: notes/convergence-design.md. Nodes on different sides of a fork differ (spec-contradictions, 1).
+- [convergence] **Convergence** (spec/overview.md): holds except diverged-while-held (judgements kept after their inputs moved), kept-where-had-in-time-alone (a commit by keys replaced since), covered-drop-final, sync-unbuilt (a reader reads nothing of an entry it took under a false wrap, among others). Design: notes/convergence-design.md. Nodes on different sides of a fork differ (spec-contradictions, 1).
 - [grants] **Who sees the grants** (spec/permissions.md): holds.
 - [blind-store-learns] **What a node keeping data in a blind store learns** (spec/sync.md §2, spec/sync-store.md §2): holds except blind-store-learns-past-promise.
 - [work-proportional] **Work in proportion to change; an idle node does no work per unit** (spec/sync.md §2; notes/principles.md): holds except work-grows-past-change, which lists about thirty places.
@@ -65,7 +65,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [opaque] **Who is behind an actor is seen by those with a role on the thing behind it alone**: holds.
 - [had-in-time] **Replacing an actor's keys hides nothing that came in time where somebody still in has spoken for it**: holds except kept-where-had-in-time-alone.
 - [replaced-keys] **Replaced keys give nothing**: holds, but at a node that has not heard of the succession (revoked-party-reads-until-actors-rotate).
-- [successions-settle] **Successions made apart settle with no user**: holds except kept-where-had-in-time-alone (nodes that never rest, 3 in 20,000 random runs).
+- [successions-settle] **Successions made apart settle with no user**: holds except simplify-successions (an actor lost with who left, 3 in 20,000 random runs), kept-where-had-in-time-alone (1 in 37,000).
 
 ## CRDT (spec/crdt.md)
 - [read-alike] **Two implementations read any delta or snapshot alike, however its writer encoded it**: holds.
