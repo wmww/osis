@@ -289,7 +289,7 @@ pub(crate) struct Reaches {
 
 impl Default for Reaches {
     fn default() -> Self {
-        Reaches { things: imbl::HashMap::new(), stamps: Stamps::named("tree reach").restored() }
+        Reaches { things: imbl::HashMap::new(), stamps: Stamps::named("tree reach") }
     }
 }
 
@@ -452,8 +452,7 @@ fn counted<T>(tx: &mut Tx<'_>, t: &Tid, states: bool, answer: impl FnOnce(&[&Rea
     let t = *t;
     let (st, bodies): (BTreeSet<Source>, BTreeSet<Source>) = sources(tx, &t, states)?.into_iter().partition(|s| matches!(s, Source::State(_)));
     let dedup = tx.core.dedup(&t);
-    // taken out while it is counted: a failure drops it (stamped, `forget_reach_since`), counted
-    // afresh next time
+    // taken out while it is counted: a failure drops it, counted afresh next time
     let fresh = !tx.core.reach.things.contains_key(&t);
     let mut r = tx.core.reach.things.remove(&t).map(Arc::unwrap_or_clone).unwrap_or_default();
     tx.core.work.counted.push_back(t);
@@ -462,9 +461,15 @@ fn counted<T>(tx: &mut Tx<'_>, t: &Tid, states: bool, answer: impl FnOnce(&[&Rea
     if fresh {
         at.missing();
     }
-    r.states.update(tx, &at, dedup.as_ref(), st)?;
+    let mut done = r.states.update(tx, &at, dedup.as_ref(), st);
     if !states {
-        r.bodies.update(tx, &at, dedup.as_ref(), bodies)?;
+        done = done.and_then(|()| r.bodies.update(tx, &at, dedup.as_ref(), bodies));
+    }
+    if let Err(e) = done {
+        // a count partway is none: what read the one before moves
+        tx.core.reach.things.insert(t, Arc::new(r));
+        tx.core.reach.forget(&t);
+        return Err(e);
     }
     let asked: Vec<&Reach> = [Some(&r.states), (!states).then_some(&r.bodies)].into_iter().flatten().collect();
     let out = answer(&asked);
