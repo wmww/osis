@@ -25,7 +25,7 @@ Filters are substrings joined by OR, and go after `--`. Use `--exact <module>::<
 `tools/heavy CMD...` runs a command alone among all-core runs: two at once each take twice as long and together can exceed the box's memory. `--report` shows recent holds and what each cost.
 - **No lock**: builds, one crate's test run, anything that cannot use every core. Several of those side by side are an all-core run.
 - A hold runs copies of what `cargo test` built at the call: later edits do not reach it. Options go before the command; use `--log FILE`, not a redirect.
-- A gate's hold goes first, and a by-hand hold past its limit is stopped while a gate waits (exit 75): split it.
+- A gate's hold builds from the tree as it is then (notes/gate.md). It goes first, and a by-hand hold past its limit is stopped while a gate waits (exit 75): split it.
 - `--short` is for runs under about 100 CPU-s. One past its cap is rerun in a full hold.
 
 ## Footguns

@@ -84,6 +84,14 @@ fn whose_setting_counts() {
 fn purge_on_replace_is_the_writes_own() {
     let h = play(&[A.keeps(DAY), B.sets("gone").purged_on_replace(), A.snapshots(), A.keeps(u64::MAX), C.sets("over")]);
     check(&h, |n| assert!(!n.lists("gone")));
+    // covered while it stands it stays, and goes with its replacement, whatever covers that
+    for after in [vec![], vec![A.snapshots()], vec![wait(2 * DAY)]] {
+        let h = play(&[vec![A.keeps(u64::MAX), B.sets("a buried line").purged_on_replace(), A.snapshots(), C.sets("public")], after].concat());
+        check(&h, |n| {
+            assert!(!n.finds("a buried line"));
+            assert!(n.lists("public"));
+        });
+    }
     let h = play(&[A.keeps_nothing_replaced(), C.sets("under it"), A.keeps(DAY), B.sets("last")]);
     check(&h, |n| assert!(n.lists("last") && !n.lists("under it")));
 }

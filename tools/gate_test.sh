@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests tools/gate.sh's hold runner (--held) and tools/test_watch.py's hang bound under it, in a
+# Tests tools/gate.sh's hold runner (--held), its check that the tree stays as it is, and tools/test_watch.py's hang bound under it, in a
 # throwaway repo. Exit 1 on a mismatch.
 set -e
 gate=$(cd "$(dirname "$0")" && pwd)/gate.sh
@@ -67,5 +67,21 @@ rc=0; out=$(env GATE_HANG_S=1 PATH="$PWD/fakebin:$PATH" python3 "$(dirname "$gat
 n=$((n + 1)); [ "$rc $(printf '%s\n' "$out" | grep -c -e '^gate: hung test: a::spin$' -e '^gate: hung: stopped [0-9].*, 1 processes$')" = "137 2" ] || { echo "FAIL orphan hang: rc $rc, out '$out'"; fail=1; }
 n=$((n + 1)); ! kill -0 "$(cat hung.pid)" 2>/dev/null || { echo "FAIL orphan hang: $(cat hung.pid) still runs"; fail=1; kill "$(cat hung.pid)"; }
 rm -rf runs runs.* ran fakebin hung.pid
+# a whole gate over fakes: one whose hold edits the tree fails, notes aside (a build in it would be of the edit)
+mkdir -p tools notes fakebin
+cp "$gate" tools/gate.sh
+echo 'import sys; print("core=1 gui= unify= tooling=") if "--steps" in sys.argv else open(sys.argv[-1], "a").write("run t true" + chr(10))' > tools/test_select.py
+touch tools/none_test.py tools/policy.py tools/locks tools/limits.py tools/gate_failures.py src notes/n
+printf '#!/bin/sh\nshift; "$EDIT" && HEAVY_HELD=1 "$@"\n' > tools/heavy
+printf '#!/bin/sh\necho x >> %s\n' src > fakebin/edit-src
+printf '#!/bin/sh\necho x >> %s\n' notes/n > fakebin/edit-notes
+printf '#!/bin/sh\n' > fakebin/cargo
+chmod +x tools/heavy fakebin/*
+git add -A && git -c user.name=t -c user.email=t@t commit -qm one
+for c in "edit-src 1" "edit-notes 0" "true 0"; do
+  rc=0; out=$(EDIT=${c% *} PATH="$PWD/fakebin:$PATH" sh tools/gate.sh --all 2>&1) || rc=$?
+  n=$((n + 1)); [ "$rc $(printf '%s\n' "$out" | grep -c 'the tree changed while the gate ran (src )')" = "${c#* } ${c#* }" ] || { echo "FAIL tree, ${c% *}: rc $rc, out '$out'"; fail=1; }
+  git checkout -q .
+done
 echo "gate: $n cases, $([ $fail = 0 ] && echo ok || echo FAILED)"
 exit $fail

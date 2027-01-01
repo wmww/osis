@@ -3,6 +3,7 @@
 
 ## Running it
 `tools/merge-branch gate <name>` rebases the branch on origin/main, refreshes a stale lockfile and runs `tools/gate.sh` in the worktree holding the branch. `tools/merge-branch land <name>` lands it. Never call gate.sh by hand, pipe it, or run it under `tools/heavy`: it takes the lock itself. Run it in the background and wait with `claudewait`.
+- Edit nothing but notes, spec, issues and docs in a worktree while its gate runs: it builds from there to the end, and fails where the tree is not as it began.
 - Fixes after a gate go as commits on top of the gated HEAD, never a rebase or squash of it: land refuses rewritten history.
 - Land needs a passing gate, or `--fixed` once the failure was fixed and its tests rerun by name. After a rebase that brings code under yours, land runs clippy and the tests of each crate both sides changed.
 - A big change already on main is gated from a fresh claim with `--base` naming the commit before it, or `--all`.

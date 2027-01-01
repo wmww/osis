@@ -144,7 +144,7 @@ A node that lost read on X keeps a read-only copy of it where one of its ways to
 
   It counts only while the node is A, or reads or retains the thing behind A. Every other ending erases, and a default set later changes no earlier ending.
 - **The copy** is the state, the bodies and their timers as held at the loss. X's keys go, and what was held of X's units. The node shares, serves and writes nothing of it, and joins no later part on it. Expiry and retention go on as on any held body. Evidence of it is kept and judged as any other's.
-- **It ends**: the node records the ways a copy hangs on. One no longer counting leaves, and a copy with none is erased. Once the node has read on X again, with a key, it holds X as before and the copy is none. As any thing (spec/sync-set.md §3 Release), a copy goes once no strong holds it, of a thing the node reads or of another copy so held.
+- **It ends**: the node records the ways a copy hangs on. One no longer counting leaves, and a copy with none is erased. Once the node has read on X again, with a key, it holds X as before and the copy is none. As any thing (spec/sync-set.md §3 Release), a copy goes once no strong holds it, of a thing the node reads or of another copy so held. None goes so while a thing of the node closure is pending on a fork (spec/validity.md §5.4), or while the node has a loss of read it has not acted on.
 
 ## 14. Which keys count
 A writer may be hostile, a commit may rest on what falls, and a fork gives each side its own reading. So a node uses a key only as far as a commit of it stands in the node's reading.

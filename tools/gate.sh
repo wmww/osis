@@ -101,6 +101,14 @@ fi
 if [ -n "$om" ] && ! git merge-base --is-ancestor "$om" HEAD; then
   echo "gate: HEAD does not contain origin/$trunk ($(git rev-list --count "HEAD..$om") commits behind): git rebase origin/$trunk" >&2; exit 2
 fi
+# Every step builds from this tree, the hold too, often minutes from now. So it refuses one that is not as it was
+# (notes, spec, issues and docs aside): what it passed would not be what is landed.
+began=$(git rev-parse HEAD)
+changed() { git diff "$@" "$began" -- . ':!notes' ':!spec' ':!issues' ':!docs'; }
+was=$(changed | cksum)
+same_tree() {
+  [ "$(changed | cksum)" = "$was" ] || { echo "gate: failed: the tree changed while the gate ran ($(changed --name-only | tr '\n' ' ')): commit it and gate again" >&2; exit 1; }
+}
 t0=$(date +%s)
 sel=$tmp/sel results=$tmp/sel.res
 : > "$sel"
@@ -186,10 +194,12 @@ beside ${gui_tested:+gui_tests} lints ${core:+release} ${gui_tested:+android} ${
 wait_s=0
 if grep -q '^run ' "$sel"; then
   export HEAVY_WAIT_FILE="$tmp/wait"
+  same_tree
   step tools/heavy --gate sh tools/gate.sh --held "$sel" || :
   wait_s=$(cat "$tmp/wait" 2>/dev/null || echo 0); wait_s=${wait_s%.*}
 fi
 cpu
 python3 "$tools/limits.py" check gate $(( cpu - build_cpu )) $(( $(date +%s) - t0 - wait_s - build_wall )) || true
 python3 "$tools/gate_failures.py" "$sel" "$results"
+same_tree
 echo "== gate passed ($(( $(date +%s) - t0 ))s, ${wait_s}s of it waiting for the heavy lock)"

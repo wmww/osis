@@ -146,3 +146,50 @@ fn a_copy_ages() {
     assert!(!w.device_has(1, "a brief value"));
     w.all_read("t", &[1], FIRST);
 }
+
+/// A copy of `t` at node 1, held from `H` alone, which admins 0 and 2 share with it.
+fn held_from_h() -> World {
+    let mut w = World::new(3);
+    w.make(0, "t", "#0", &[]);
+    w.make(0, "H", "#0", &[1, 2]);
+    let (t, h) = (w.is("t"), w.is("H"));
+    let mut m = Mutation::new();
+    m.op(h, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(osis_base::Value::Strong(t)) }).unwrap();
+    w.nodes[0].engine.commit(m).unwrap();
+    w.tick();
+    w.tell();
+    w.given(&[("H", "#1", Read), ("H", "#2", Admin), ("t", "#1", Read)]);
+    w.writes(0, "t", FIRST).unwrap();
+    w.tell();
+    w.says("t", "#1", Some(true));
+    w.all_read("t", &[1], FIRST);
+    assert_eq!(w.nodes[1].engine.kept_copies().len(), 1);
+    w
+}
+
+// §13 It ends: while what holds a copy is pending on a fork nobody can say that nothing holds it
+#[test]
+fn a_copy_stays_while_what_holds_it_waits_on_a_fork() {
+    let mut w = held_from_h();
+    let [zero, two] = w.crosses("H", [(0, "#2"), (2, "#0")]);
+    w.nodes[1].engine.begin_batch();
+    w.hears(1, &[two, zero].concat());
+    w.nodes[1].engine.end_batch().unwrap();
+    assert!(w.nodes[1].engine.pending_on_a_fork(&w.is("H")));
+    w.nodes[1].engine.role_duties().unwrap();
+    let side = w.nodes[1].engine.forks_held().concat()[0].clone();
+    w.nodes[1].engine.choose(side.commit, side.actor).unwrap();
+    w.nodes[1].engine.role_duties().unwrap();
+    w.all_read("t", &[1], FIRST);
+}
+
+// and one held from a thing that is lost too stays with the copy of that
+#[test]
+fn a_copy_stays_with_the_copy_that_holds_it() {
+    for keeps in [true, false] {
+        let mut w = held_from_h();
+        w.says("H", "#1", Some(keeps));
+        w.nodes[1].engine.role_duties().unwrap();
+        assert_eq!((w.reads(1, "t").is_some(), w.device_has(1, FIRST)), (keeps, keeps));
+    }
+}

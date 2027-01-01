@@ -682,7 +682,8 @@ impl Reads {
 
     /// The node root, this node's own thing: it holds what this node alone keeps and syncs (`core::HOLDS`), and
     /// names the thing it keeps its settings on (`core::SETTINGS`). No
-    /// other node reads it unless granted a role on it, as on any thing. Its writes beside others in a
+    /// other node reads it unless granted a role on it, as on any thing; grant nobody admin: it lets them act as this node
+    /// (`core::CLIENTS`). Its writes beside others in a
     /// `Write` are a commit of their own in the same transaction, so a thing it holds can be made
     /// in one write with its strong. A thin client: its node's.
     pub fn node_root(&self) -> Tid {

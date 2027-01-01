@@ -363,6 +363,7 @@
 //! node.destroy(thing)?;
 //! # Ok(()) }
 //! ```
+//! The entry comes last, and what the client is granted after that: cut short before, this leaves a thing that lets nobody in.
 //!
 //! # Signals
 //! A signal (its name has a `~`) has no current value: it is fired (`fire`), not written, and its fires are heard

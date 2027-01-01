@@ -163,8 +163,18 @@ impl State {
 
 /// The copies held that nothing holds any more: no strong names them, of a thing the node reads or of a copy so held
 /// (spec/keys.md §13).
+///
+/// Invariant: a copy cannot be had again, so none goes while what may hold it is not known: a thing pending on a fork, whose
+/// side may yet be the node's own, or one whose loss is not acted on, which may leave a copy that holds it.
 fn unheld(tx: &mut Tx<'_>) -> Result<Vec<Tid>> {
     let kept: BTreeSet<Tid> = tx.core.ix.kept.keys().copied().collect();
+    if kept.is_empty() {
+        return Ok(Vec::new());
+    }
+    let st = &*tx.core;
+    if st.perm().pending().iter().any(|t| st.ix.closure.kept(t) && st.fork_pending(t)) || st.ix.opened.keys().any(|k| st.loss(&k.0).is_some()) {
+        return Ok(Vec::new());
+    }
     let mut held: BTreeSet<Tid> = kept.iter().filter(|t| tx.core.ix.closure.reaches(t)).copied().collect();
     let mut go: Vec<Tid> = held.iter().copied().collect();
     while held.len() < kept.len()
@@ -229,9 +239,13 @@ impl Engine {
     pub fn lose(&mut self, things: &[Tid]) -> Result<Vec<Tid>> {
         self.run(|tx| {
             let lost: Vec<Tid> = things.iter().filter(|a| tx.core.loss(a).is_some()).copied().collect();
+            if !lost.is_empty() || tx.core.copies_moved() {
+                drop_things(tx, &lost, &[])?;
+            }
+            // a copy just made holds what it names
             let erase = unheld(tx)?;
-            if !lost.is_empty() || !erase.is_empty() || tx.core.copies_moved() {
-                drop_things(tx, &lost, &erase)?;
+            if !erase.is_empty() {
+                drop_things(tx, &[], &erase)?;
             }
             Ok(lost)
         })
