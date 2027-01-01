@@ -69,5 +69,19 @@ t=$w5/core/test/fuzz/target
 mkdir -p "$t/release/build" "$t/x86_64-unknown-linux-gnu/release" "$t/x86_64-unknown-linux-gnu/debug" "$t/debug"
 python3 -c 'import importlib.machinery as m, sys; m.SourceFileLoader("claim", sys.argv[1]).load_module().fuzz_target(sys.argv[2])' "$claim" "$w5" 2> /dev/null
 check "release profiles dropped" "$(cd "$t" && find . -mindepth 1 | sort | tr '\n' ' ')" "./debug ./x86_64-unknown-linux-gnu ./x86_64-unknown-linux-gnu/debug "
+# the cap on worktrees: a claim that would make a seventh is refused and makes no branch; a free one is taken
+room() { python3 -c 'import importlib.machinery as m, sys; m.SourceFileLoader("claim", sys.argv[1]).load_module().room()' "$claim" > /dev/null 2>&1 && echo ok || echo refused; }
+mkdir "$d/full"
+printf '#!/bin/sh\ncat "%s/list"\n' "$d" > "$d/full/wt"
+chmod +x "$d/full/wt"
+held() { for i in "$@"; do echo "/r/.worktrees/wt$i b$i (claimed)"; done; }
+held 1 2 3 4 5 6 > "$d/list"
+check "six held: refused" "$(PATH="$d/full:$PATH" room)" "refused"
+PATH="$d/full:$PATH" "$claim" seventh > /dev/null 2>&1 || true
+check "refused: no branch made" "$(git branch --list seventh | wc -l)" "0"
+held 1 2 3 4 5 > "$d/list"
+check "five held: room" "$(PATH="$d/full:$PATH" room)" "ok"
+{ held 1 2 3 4 5; echo "/r/.worktrees/wt6 free"; } > "$d/list"
+check "six, one free: room" "$(PATH="$d/full:$PATH" room)" "ok"
 check "no branch: usage" "$("$claim" > /dev/null 2>&1 && echo 0 || echo $?)" "1"
 exit $fail
