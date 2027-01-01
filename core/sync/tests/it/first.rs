@@ -69,6 +69,12 @@ fn first(w: &mut World) -> Cost {
     w.net.count_fetched = true;
     w.net.fetched.clear();
     play(w, &[Grant(0, 0, 2, Gives::Reads), Run]);
+    // once quiet, neither has an entry the other lacks of a unit both sync
+    let [mine, theirs] = [0, 2].map(|i| w.store(i).syncs().into_iter().map(|x| x.0).collect::<BTreeSet<_>>());
+    for s in mine.intersection(&theirs) {
+        let [a, b] = [0, 2].map(|i| w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).collect::<BTreeSet<_>>());
+        assert_eq!(a, b, "{s:?} at the minting node and at the new reader");
+    }
     let mut out = w.net.frames.clone();
     for (k, (n, b)) in frames {
         let e = out.get_mut(&k).unwrap();
