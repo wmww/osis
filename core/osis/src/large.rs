@@ -177,10 +177,15 @@ impl<K: ValueKey, H: std::borrow::Borrow<ReadOnly>> PathRef<'_, '_, K, H> {
         let (db, tid, key, path) = self.read_parts();
         db.local("stream")?;
         if db.tracking.is_some() {
-            // the link, not the bytes: a change of the value is a new link
+            // the link, not the bytes: a change of the value is a new link, and one whose bytes are to come reads otherwise
+            // once they are here
             let (ak, at) = (ak_of(key)?, path.clone());
-            let ak2 = ak.clone();
-            db.read_value(tid, &ak, format!("raw {}", crate::read::value_key(tid, &ak, path)), crate::watch::ReadAt::new(move |r| r.raw_at(tid, &ak2, &at)))?;
+            let name = format!("raw {}", crate::read::value_key(tid, &ak, path));
+            db.read_answer(|| name, crate::track::digest, move |r| {
+                let v = r.raw_at(tid, &ak, &at)?;
+                let here = if let Some(Value::Link(l)) = &v { r.v.holds_blob(&l.blob)? } else { true };
+                Ok((v, here))
+            })?;
         }
         match db.raw_at(tid, key, path)? {
             Some((tid, v)) => Ok(Some(ValueStream::open(db, tid, v)?)),

@@ -72,6 +72,11 @@ impl View {
         View { of: self.of.clone(), now: self.of.clock.now_wall_ms().0.max(self.of.at) }
     }
 
+    /// The process's stamp at its publish (`memo::Horizon::stamp`).
+    pub fn stamp(&self) -> u64 {
+        self.of.horizon.stamp()
+    }
+
     /// The time its reads judge at.
     pub fn time(&self) -> osis_base::Time {
         osis_base::Time(self.now)
@@ -88,6 +93,17 @@ impl View {
     pub(crate) fn judged<T>(&self, f: impl FnOnce(&State) -> T) -> T {
         let _j = (!memo::computing()).then(|| self.of.st.time.judging(self.now));
         self.of.horizon.read(|| f(&self.of.st))
+    }
+
+    /// `f`'s value, with what its reads here read, for a follower (`memo::Effects::put` at `stamp`).
+    pub fn recorded<T>(&self, f: impl FnOnce() -> T) -> (T, memo::Recorded) {
+        let _j = self.of.st.time.judging(self.now);
+        memo::recorded(f)
+    }
+
+    /// Whether blob `id` is held.
+    pub fn holds_blob(&self, id: &osis_base::BlobId) -> Result<bool> {
+        self.read(|j| j.held_blob(id))
     }
 
     /// `f` on a judge over this view (`judged`): the store and blobs as committed.

@@ -84,6 +84,7 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
     let copy = Arc::new(Inner {
         shown: Mutex::new(crate::handle::publish(&mut locked)),
         found: Mutex::new(Vec::new()),
+        again: Default::default(),
         eng: Mutex::new(locked),
         dispatch: inner.dispatch.fresh(),
         root: inner.root,

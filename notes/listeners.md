@@ -2,7 +2,7 @@
 > Summary: The listener model: one listener per changing read, values and signals by key type, what a listing shows, undo only from accessible history, when listeners fire, text sessions, editing a signal. Properties 1-8 are cited by tests.
 
 ## Principle
-**Every read that can change has one listener, at the same address, called when that read's answer differs, whoever caused it.** So a tracked handle can do both (notes/api.md, Tracked reads).
+**Every read that can change has one listener, at the same address, called when that read's answer differs, whoever caused it.** A tracked read needs no address: it is followed by what it read (notes/committed-views.md, What listens).
 - A **value** has a "now". Its listener is called once with the current value, then when it differs. Calls coalesce.
 - A **list of commits** has none. Its listener is called once per commit whose listed form reads otherwise, and never coalesces. Subscribe first, then read a page.
 

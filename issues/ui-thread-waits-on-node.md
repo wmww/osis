@@ -1,15 +1,11 @@
-# The UI thread waits on a busy node
-> Summary: A read that listens takes the node's one lock, and all of the app's do, so the app freezes while sync applies or a commit is written. Plain reads run on committed views; the cure is that a watch does (notes/api.md, Stages).
+# What still waits on a busy node
+> Summary: Reads, listening ones too, run on committed views and wait for no writer. Left: how sync stands, a text session's save and merge on the UI thread, and a view held open.
 > Priority: normal
 > Tags: kit, app, osis, engine
 
-Cause checked by reading: a tracked read registers its listener under the lock that gives it its value (`track.rs`). Kit's renders wait on it. A text session's merge, and an edit saving after a pause, take the lock to write. Typing does not.
-
-**Direction**: a read of a watch is followed by what it read (`memo::Effects`), not by events named per kind of read. The writer, at the end of a step, names the watches whose reads may have moved; the dispatcher reads those again at the published view and calls the watch where an answer differs. So reading needs no lock, and the slots, filters and digests kept by hand go.
-
-- What is taken at a view can have moved since: a value whose reads carry a stamp past the view's is due at once (no write falls between reading and following).
-- `status` and the like are no fact of the engine: give them stamps of their own.
-- A view open for long keeps deleted pages readable and old state in memory, so a reading ends after a bounded time: its later reads fail, and its watch is called again.
+- **`status`** and its listener take the node's lock: how sync stands is no fact of the engine. Give it stamps of its own, written at the end of a sync step for the things somebody follows, so that a watch reads it as anything else.
+- **A text session** saves after a pause, and merges what others wrote, in the callbacks the app runs on its UI thread (`Dispatcher::Pump`). Saving is a write and waits its turn. Once osis runs callbacks on a thread of its own alone (notes/api.md, Stages), neither is on the UI thread.
+- **A view held for long** keeps deleted pages readable and old state in memory. Today each lasts one call, so nothing pins one. A watch's `read` will hold one for as long as the app's closure runs: it ends after a bounded time, its later reads fail, and its watch is called again.
 - **Untested**: `State::freeze` must freeze every cutoff. Dropping one fails no test.
 
 Tess has not seen two answers given for her: a shred is complete once the reads open at it have ended, each lasting one call; a read during a sync round shows the state before the round.

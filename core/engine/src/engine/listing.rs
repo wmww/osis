@@ -182,12 +182,11 @@ pub(crate) fn listed<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> 
         }
     }
     let here = part_here(tx, c, ai)?;
-    let now = tx.st().time.now();
     let kept = match &here {
         Here::Dropped => false,
         _ if !valid => true,
-        Here::Purged(_) => now < purged_keep(tx.st(), c, ai),
-        _ => crate::retention::bounds::in_history(tx, c, ai, now)?,
+        Here::Purged(_) => !tx.st().time.reached(purged_keep(tx.st(), c, ai)),
+        _ => crate::retention::bounds::in_history(tx, c, ai, &|st, t| st.time.reached(t))?,
     };
     Ok(kept.then_some((valid, here)))
 }

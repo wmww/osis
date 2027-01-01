@@ -1,19 +1,18 @@
 //! Tracked reads (notes/api.md Watching): a handle made by `Osis::tracking` keeps, in its
-//! `ReadSet`, one listener per address it read, taken with the read under the node lock, so no
-//! write falls between them on any dispatcher. A listener is the read's own (`on_change`,
-//! `on_write`, ...) or, for a read with no public listener, an internal one (`Filter::Due`). It
-//! remembers a digest of the last answer read and calls the set's `on_change` once when an event
-//! after that read leaves its address reading otherwise, then waits for the next read.
+//! `ReadSet`, each read made through it, with what the read read (`memo::Effects`). The writer, at the
+//! end of a step, names the reads something they read moved (`Dispatch::moved`); the dispatcher makes
+//! each again on the view published since (`reread`), and calls the set's `on_change` once where the
+//! answer differs from the last one read, then waits for the next read. So a read listens to exactly
+//! what it read, takes no lock the writer holds, and no write falls between the two: one made since
+//! the view it was read at leaves it due at once (`Effects::put`).
 
-use crate::commits::Address;
-use crate::CommitId;
 use crate::error::Result;
-use crate::handle::{Locked, Osis, ReadOnly};
-use crate::read::Reader;
-use crate::watch::{Callback, Delivery, DerivedFrom, Digest, Filter, Origin, ReadAt, Subscription, Watch, digest, lock};
-use osis_base::{Ak, Tid, Value};
+use crate::handle::{Inner, Osis, ReadOnly};
+use crate::read::{ReadAs, Reader};
+use crate::watch::{Digest, lock};
+use osis_base::Tid;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 /// What a tracking handle has read (`Osis::tracking`): one listener per address read since the
@@ -23,73 +22,63 @@ pub struct ReadSet(pub(crate) Arc<SetInner>);
 
 pub(crate) struct SetInner {
     on_change: Box<dyn Fn(&Osis) + Send + Sync>,
-    listeners: Mutex<HashMap<String, Listener>>,
+    reads: Mutex<HashMap<String, Kept>>,
     pass: AtomicU64,
 }
 
-struct Listener {
-    sub: Subscription,
-    gate: Arc<Gate>,
+/// A read of a set's, followed while this lives.
+struct Kept {
+    read: Arc<Read>,
+    of: Weak<Inner>,
     /// The pass it was last read in.
     pass: u64,
     /// Reads of it in that pass (a read of one address twice: `internals::read_counts`).
     reads: u32,
 }
 
-impl Listener {
-    fn read(&mut self, pass: u64) {
-        self.reads = if self.pass == pass { self.reads + 1 } else { 1 };
-        self.pass = pass;
-    }
-}
-
-/// What a listener compares with, and whether it is waiting to be read again.
-struct Gate {
-    last: Mutex<Option<Digest>>,
-    armed: AtomicBool,
-}
-
-impl Gate {
-    fn new(last: Option<Digest>) -> Arc<Gate> {
-        Arc::new(Gate { last: Mutex::new(last), armed: AtomicBool::new(true) })
-    }
-
-    fn fire(&self, set: &Weak<SetInner>, db: &Osis) {
-        if self.armed.swap(false, Ordering::AcqRel)
-            && let Some(s) = set.upgrade()
-        {
-            (s.on_change)(db);
+impl Drop for Kept {
+    fn drop(&mut self) {
+        if let Some(i) = self.of.upgrade() {
+            i.dispatch.forget(self.read.id);
         }
     }
+}
+
+/// A followed read.
+pub(crate) struct Read {
+    /// Its name among the node's (`Dispatch::follow`).
+    pub id: u64,
+    set: Weak<SetInner>,
+    ra: ReadAs,
+    again: Box<dyn Fn(&mut Reader<'_>) -> Digest + Send + Sync>,
+    /// The answer last given to the set's reader; none once the set was told that it differs.
+    last: Mutex<Option<Digest>>,
 }
 
 impl ReadSet {
     /// A new set; `on_change` is called when something read through it reads otherwise.
     pub fn new(on_change: impl Fn(&Osis) + Send + Sync + 'static) -> ReadSet {
-        ReadSet(Arc::new(SetInner { on_change: Box::new(on_change), listeners: Mutex::default(), pass: AtomicU64::new(0) }))
+        ReadSet(Arc::new(SetInner { on_change: Box::new(on_change), reads: Mutex::default(), pass: AtomicU64::new(0) }))
     }
 
     /// Drops the listeners not read since the last `sweep` and starts anew: what the set reads
     /// from now on is what it listens to.
     pub fn sweep(&self) {
         let pass = self.0.pass.fetch_add(1, Ordering::AcqRel);
-        let mut g = lock(&self.0.listeners);
-        let old: Vec<String> = g.iter().filter(|(_, l)| l.pass != pass).map(|(k, _)| k.clone()).collect();
-        let dropped: Vec<Listener> = old.into_iter().filter_map(|k| g.remove(&k)).collect();
-        drop(g);
-        drop(dropped);
+        let gone: Vec<Kept> = lock(&self.0.reads).extract_if(|_, k| k.pass != pass).map(|x| x.1).collect();
+        drop(gone);
     }
 
     /// Every address listened to and how often the last pass read it: test harnesses' view
     /// (`internals::read_counts`).
     pub(crate) fn counts(&self) -> Vec<(String, u32)> {
-        lock(&self.0.listeners).iter().map(|(k, l)| (k.clone(), l.reads)).collect()
+        lock(&self.0.reads).iter().map(|(k, l)| (k.clone(), l.reads)).collect()
     }
 }
 
 impl std::fmt::Debug for ReadSet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "ReadSet({})", lock(&self.0.listeners).len())
+        write!(f, "ReadSet({})", lock(&self.0.reads).len())
     }
 }
 
@@ -107,133 +96,82 @@ impl Osis {
 }
 
 impl ReadOnly {
-    /// Registers (or re-arms) the set's listener for `key` under the node lock `l` taken by the
-    /// read. `make` gives its filter and callback, once. The subscription made, if it is new.
-    fn track_in(&self, l: &mut Locked, set: &Arc<SetInner>, key: String, last: Option<Digest>, make: impl FnOnce(Arc<Gate>) -> (Filter, Callback)) -> Option<u64> {
-        let pass = set.pass.load(Ordering::Acquire);
-        let since = l.seq + 1;
-        let mut g = lock(&set.listeners);
-        if let Some(li) = g.get_mut(&key) {
-            *lock(&li.gate.last) = last;
-            li.gate.armed.store(true, Ordering::Release);
-            if let Some(id) = li.sub.id() {
-                self.inner.dispatch.since(id, since);
-            }
-            li.read(pass);
-            return None;
-        }
-        let gate = Gate::new(last);
-        let (filter, cb) = make(gate.clone());
-        let sub = self.subscribe_in(l, filter, false, cb);
-        let id = sub.id();
-        let old = g.insert(key, Listener { sub, gate, pass, reads: 1 });
-        drop(g);
-        drop(old);
-        id
-    }
-
-    /// The value `read` reads at `(tid, ak)`, listened to at that address on a tracking handle.
-    pub(crate) fn read_value(&self, tid: Tid, ak: &Ak, key: String, read: ReadAt) -> Result<Option<Value>> {
-        let Some(set) = self.tracking.clone() else { return self.read_local(|r| read.0(r)) };
-        let (ak, ra) = (ak.clone(), self.read_as());
-        self.locked(|l| {
-            drop(osis_base::costs::span("read: engine"));
-            let v = ra.on(&self.inner, l.engine()).and_then(|mut r| read.0(&mut r));
-            self.track_in(l, &set, key, digest(&v), |gate| {
-                let w = Arc::downgrade(&set);
-                (Filter::Aspect(tid, ak, read), value_callback(gate, w))
+    /// The answer of `read` on what the node last published, listened to on a tracking handle as `key`, which names it in
+    /// full; `digest` tells its answers apart.
+    pub(crate) fn read_answer<A: std::fmt::Debug + 'static>(&self, key: impl FnOnce() -> String, digest: fn(&Result<A>) -> Digest, read: impl Fn(&mut Reader<'_>) -> Result<A> + Send + Sync + 'static) -> Result<A> {
+        let Some(set) = self.tracking.as_ref() else { return self.read_local(|r| read(r)) };
+        drop(osis_base::costs::span("read: engine"));
+        let (v, ra) = (self.shown()?, self.read_as());
+        let (a, what) = v.recorded(|| read(&mut ra.at(&self.inner, v.clone())));
+        self.tell_found();
+        let now = digest(&a);
+        let d = &self.inner.dispatch;
+        let (key, pass) = (key(), set.pass.load(Ordering::Acquire));
+        let id = {
+            let mut reads = lock(&set.reads);
+            let k = reads.entry(key).or_insert_with(|| {
+                let again = Box::new(move |r: &mut Reader<'_>| digest(&read(r)));
+                let read = d.follow(|id| Read { id, set: Arc::downgrade(set), ra, again, last: Mutex::new(None) });
+                Kept { read, of: Arc::downgrade(&self.inner), pass, reads: 0 }
             });
-            v
-        })
-    }
-
-    /// The answer of `read`, listened to at `at` on a tracking handle: an event there reads it
-    /// again and compares with the last read. One the role graph decides is followed too
-    /// (`Filter::follows`), so a change no event tells (an actor expiring) reaches it.
-    pub(crate) fn read_answer<A: std::fmt::Debug>(&self, key: impl FnOnce() -> String, at: Filter, read: impl Fn(&mut Reader<'_>) -> Result<A> + Send + Sync + 'static) -> Result<A> {
-        let Some(set) = self.tracking.clone() else { return self.read_local(|r| read(r)) };
-        let ra = self.read_as();
-        let read = Arc::new(read);
-        self.locked(|l| {
-            drop(osis_base::costs::span("read: engine"));
-            let a = ra.on(&self.inner, l.engine()).and_then(|mut r| read(&mut r));
-            let last = Some(answer_digest(&a));
-            let w = Arc::downgrade(&set);
-            let follows = at.follows();
-            let again = read.clone();
-            let id = self.track_in(l, &set, key(), last, move |gate| {
-                (at, answer_callback(gate, w, move |r| Ok(answer_digest(&again(r)))))
-            });
-            if let Some(id) = id.filter(|_| follows) {
-                self.inner.dispatch.follow(id, Box::new(move |i, e| answer_digest(&ra.on(i, e).and_then(|mut r| read(&mut r)))));
-            }
-            a
-        })
-    }
-
-    /// On a tracking handle: hears the commits at `a` before the page is read; with `only`, that
-    /// one commit's (`commit(id)`: a quote moves with its message alone).
-    pub(crate) fn track_commits(&self, a: &Address, only: Option<CommitId>) -> Result<()> {
-        let Some(set) = self.tracking.clone() else { return Ok(()) };
-        let key = match only {
-            Some(c) => format!("{a:?} {c}"),
-            None => format!("{a:?}"),
+            *lock(&k.read.last) = Some(now);
+            k.reads = if k.pass == pass { k.reads + 1 } else { 1 };
+            k.pass = pass;
+            k.read.id
         };
-        let mine = move |id: CommitId| only.is_none_or(|c| c == id);
-        let a = a.clone();
-        self.locked(|l| {
-            self.track_in(l, &set, key, None, |gate| {
-                let w = Arc::downgrade(&set);
-                (Filter::Commits(a), Box::new(move |db, d| {
-                    match d {
-                        Delivery::Commit { id, .. } if mine(id) => gate.fire(&w, db),
-                        _ => {}
-                    }
-                }))
-            });
-        });
-        Ok(())
+        if !d.put(id, now, what, v.stamp()) {
+            self.step_again();
+        }
+        a
     }
 }
 
-/// A listener on a value: told when the value read differs from the last read.
-fn value_callback(gate: Arc<Gate>, set: Weak<SetInner>) -> Callback {
-    Box::new(move |db, d| {
-        if let Delivery::Aspect { value, origin, .. } = d {
-            // a large value's blob arrived: a read of its link stays equal, what it reads does not
-            let arrived = origin == Origin::Derived(DerivedFrom::Arrived);
-            if arrived || value.is_err() || *lock(&gate.last) != digest(&value) {
-                gate.fire(&set, db);
-            }
+/// On the dispatcher: followed read `r` may answer otherwise.
+pub(crate) fn reread(inner: &Arc<Inner>, r: &Read) {
+    drop(osis_base::costs::span("watch: value read"));
+    let db = Osis::internal(inner.clone(), r.ra.acting);
+    let Ok(v) = db.shown() else { return tell(&db, r) };
+    let (now, what) = v.recorded(|| (r.again)(&mut r.ra.at(inner, v.clone())));
+    db.tell_found();
+    if !inner.dispatch.put(r.id, now, what, v.stamp()) {
+        db.step_again();
+    }
+    if lock(&r.last).is_some_and(|last| last != now) {
+        tell(&db, r);
+    }
+}
+
+fn tell(db: &Osis, r: &Read) {
+    if lock(&r.last).take().is_some()
+        && let Some(s) = r.set.upgrade()
+    {
+        drop(osis_base::costs::span("watch: dispatched"));
+        crate::watch::guarded(db, "a tracked read", || (s.on_change)(db));
+    }
+}
+
+/// The digest of an answer no value is, from its `Debug` text, which shows everything a value, a set of actors, a commit or a role
+/// holds.
+pub(crate) fn digest<A: std::fmt::Debug>(a: &A) -> Digest {
+    struct Hash(blake3::Hasher);
+    impl std::fmt::Write for Hash {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0.update(s.as_bytes());
+            Ok(())
         }
-    })
+    }
+    let mut h = Hash(blake3::Hasher::new());
+    // (writing to a hasher fails at nothing)
+    let _ = std::fmt::Write::write_fmt(&mut h, format_args!("{a:?}"));
+    *h.0.finalize().as_bytes()
 }
 
-/// A listener on any other read: an event there reads it again, and it is told when the answer
-/// differs from the last read.
-fn answer_callback(gate: Arc<Gate>, set: Weak<SetInner>, read: impl Fn(&mut Reader<'_>) -> Result<Digest> + Send + Sync + 'static) -> Callback {
-    Box::new(move |db, d| {
-        if let Delivery::Due = d {
-            let now = db.read_with(|r| read(r), || ()).ok();
-            if now.is_none() || *lock(&gate.last) != now {
-                gate.fire(&set, db);
-            }
-        }
-    })
+/// The digest of a value read: an error tells itself.
+pub(crate) fn value_digest(v: &Result<Option<osis_base::Value>>) -> Digest {
+    crate::watch::digest(v).unwrap_or_else(|| digest(v))
 }
 
-/// A digest of an answer no listener delivers: from its `Debug` text, which shows everything a
-/// set of actors, a stamp or a role holds.
-pub(crate) fn answer_digest<A: std::fmt::Debug>(a: &A) -> Digest {
-    *blake3::hash(format!("{a:?}").as_bytes()).as_bytes()
-}
-
-/// The address `Filter::Due` listens at, in the tracking key.
+/// A read of thing `t` named `what`, as a tracking key.
 pub(crate) fn thing_key(what: &str, t: Tid) -> String {
     format!("{what} {t}")
-}
-
-/// `Watch` of a read of `t`'s aspects.
-pub(crate) fn thing(t: Tid) -> Filter {
-    Filter::Due(Watch::Thing(t))
 }

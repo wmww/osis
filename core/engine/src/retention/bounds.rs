@@ -86,18 +86,18 @@ pub(crate) fn part_keep<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, tid: &Tid, 
     Ok(at_clock(tx.st(), b))
 }
 
-/// Whether part `ai` of `c` is in accessible history at wall ms `now`, its body held or not
+/// Whether part `ai` of `c` is in accessible history at a time, `past` what it is at or after (wall ms), its body held or not
 /// (spec/history.md §3): what a listing shows and an undo may restore.
-pub(crate) fn in_history<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, now: u64) -> Result<bool> {
+pub(crate) fn in_history<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, past: &dyn Fn(&crate::engine::State, u64) -> bool) -> Result<bool> {
     let st = tx.st();
     let Some(m) = st.ix.commits.get(c) else { return Ok(false) };
     // a role body is kept, not history (spec/history.md §2 Fixed retention)
     let role = m.header.aspects.get(ai).is_none_or(|a| osis_schema::core_types::is_role_aspect(a.ak.as_str()));
-    if role || in_history_until(st, m, ai, None) <= now {
+    if role || past(st, in_history_until(st, m, ai, None)) {
         return Ok(false);
     }
     // replaced when it was written it would leave first: in history then, it is whenever it was
-    if in_history_until(st, m, ai, Some(m.header.ts)) > now {
+    if !past(st, in_history_until(st, m, ai, Some(m.header.ts))) {
         return Ok(true);
     }
     // one to be fetched has no date yet
@@ -108,7 +108,7 @@ pub(crate) fn in_history<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize,
     osis_base::costs::count("replaced reads", 1);
     let r = part_replaced_at(tx, &h, c, ai)?;
     let st = tx.st();
-    Ok(st.ix.commits.get(c).is_some_and(|m| in_history_until(st, m, ai, r) > now))
+    Ok(st.ix.commits.get(c).is_some_and(|m| !past(st, in_history_until(st, m, ai, r))))
 }
 
 /// When held part `ai` of `c` was replaced, what a drop as covered keeps of it (`Dropped::dated`).

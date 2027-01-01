@@ -963,6 +963,11 @@ thread_local! {
 }
 
 impl Horizon {
+    /// The stamp of the process at the publish: what is read here was so then.
+    pub fn stamp(&self) -> u64 {
+        self.h
+    }
+
     /// A view at the stamps of now, its cutoffs' due keys `due`: for the writer, between two
     /// transactions.
     pub fn publish(due: Due) -> Arc<Horizon> {
@@ -1263,6 +1268,15 @@ pub(crate) fn recorded_frame<T>(f: impl FnOnce() -> T) -> (T, Frame) {
     let out = f();
     let frame = FRAMES.with(|fr| fr.borrow_mut().pop()).unwrap_or_default();
     (out, Frame { failed: failed_reads() != failed, ..frame })
+}
+
+/// What a function run by `recorded` read: for a follower handed the value later (`Effects::put`).
+pub struct Recorded(Frame);
+
+/// `f`'s value, with what it read.
+pub fn recorded<T>(f: impl FnOnce() -> T) -> (T, Recorded) {
+    let (out, frame) = recorded_frame(f);
+    (out, Recorded(frame))
 }
 
 /// Runs `f` without the memo computing, if any, depending on what it reads: for a debug check

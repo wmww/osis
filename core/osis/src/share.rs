@@ -208,7 +208,7 @@ impl ReadOnly {
     /// admins each made one apart, and any of them will do. Whoever has write on `thing` writes as them, on what they are
     /// granted. Empty where this handle may not read `thing`.
     pub fn actors(&self, thing: Tid) -> Result<BTreeSet<ActorId>> {
-        self.thing_read(thing, "actors", crate::port::method::ACTORS, crate::watch::Filter::Due(crate::watch::Watch::RoleGraph), move |r| r.actors(thing))
+        self.thing_read(thing, "actors", crate::port::method::ACTORS, move |r| r.actors(thing))
     }
 }
 

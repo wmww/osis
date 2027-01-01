@@ -17,7 +17,7 @@ use osis_base::{ActorId, Ak, Tid, Value};
 use crate::commit_id::CommitId;
 use osis_engine::{Cause, Event, Origin as EventOrigin};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::ThreadId;
@@ -102,25 +102,8 @@ pub(crate) enum Filter {
     /// A watch at another node (`port::client`): its deliveries come addressed to it
     /// (`Msg::Deliver`).
     Remote,
-    /// A tracked read with no value of its own (`track`): `Delivery::Due` when `Watch` may answer
-    /// otherwise.
-    Due(Watch),
-}
-
-/// What may change the answer of a tracked read with no listener of its own.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Watch {
-    /// Any aspect of the thing changed (its names, whether it holds content).
-    Thing(Tid),
-    /// A commit on the thing was added or judged otherwise (when it was made or last changed).
-    CommitsOf(Tid),
-    /// What the role graph decides (`role_on`, `actors`): no slot; followed as an `Effects`
-    /// value alone (`Filter::follows`), which moves exactly when what the read read moved, so a
-    /// role change elsewhere reads nothing again.
-    RoleGraph,
-    /// The thing's backlinks (a reference index row naming it), on one aspect where given; with
-    /// an acting actor (`true`), what it may read is followed too, as `RoleGraph`.
-    Backlinks(Tid, Option<Ak>, bool),
+    /// A thing's backlinks, on one aspect where given (`on_backlinks_change`): `Delivery::Due` as a row naming it moves.
+    Backlinks(Tid, Option<Ak>),
 }
 
 /// Where a subscription is found by an event: one slot per way an event names what it changed.
@@ -132,7 +115,6 @@ enum Slot {
     Commits(Tid, Ak),
     CommitsThing(Tid),
     Status,
-    CommitsOf(Tid),
     Backlinks(Tid, Option<Ak>),
 }
 
@@ -142,7 +124,7 @@ impl Filter {
         match self {
             Filter::Aspect(t, ak, _) if ak.as_str() == ROLES => vec![Slot::Aspect(*t, ak.clone()), Slot::Grants(*t)],
             Filter::Aspect(t, ak, _) => vec![Slot::Aspect(*t, ak.clone())],
-            Filter::Thing(t) | Filter::Due(Watch::Thing(t)) => vec![Slot::Thing(*t)],
+            Filter::Thing(t) => vec![Slot::Thing(*t)],
             Filter::Commits(crate::commits::Address::Fired(t, ak) | crate::commits::Address::Versions(t, ak, _)) => vec![Slot::Commits(*t, ak.clone())],
             Filter::Commits(crate::commits::Address::Writes(s)) => match s {
                 crate::commits::Scope::Thing(t) => vec![Slot::CommitsThing(*t)],
@@ -150,17 +132,8 @@ impl Filter {
             },
             Filter::Status => vec![Slot::Status],
             Filter::Text | Filter::Remote => Vec::new(),
-            Filter::Due(Watch::CommitsOf(t)) => vec![Slot::CommitsOf(*t)],
-            Filter::Due(Watch::RoleGraph) => Vec::new(),
-            Filter::Due(Watch::Backlinks(t, on, _)) => vec![Slot::Backlinks(*t, on.clone())],
+            Filter::Backlinks(t, on) => vec![Slot::Backlinks(*t, on.clone())],
         }
-    }
-
-    /// Whether a tracked read heard here is followed as an `Effects` value too (`Dispatch::follow`):
-    /// one the role graph decides (`Watch::RoleGraph`), heard by nothing else; a read of a thing's grants is
-    /// followed per thing (`Filter::grants`), so an actor's expiry, which no event tells, reaches it.
-    pub(crate) fn follows(&self) -> bool {
-        matches!(self, Filter::Due(Watch::RoleGraph | Watch::Backlinks(_, _, true)))
     }
 
     /// The thing whose grants it listens to: they show only to a reader of it (`Reader::shows_grants`), so a role change
@@ -249,7 +222,7 @@ pub(crate) enum Delivery {
     Commit { id: CommitId, tids: Vec<Tid>, fired: Option<osis_engine::engine::listing::CommitRow> },
     /// A text session's merged text.
     Text { text: String, edits: Vec<crate::text::Splice> },
-    /// A `Filter::Due` read may answer otherwise.
+    /// What it listens to may read otherwise.
     Due,
     /// What a subscription at another node pushed (`port::client`).
     Remote(crate::port::client::Pushed),
@@ -261,8 +234,8 @@ pub(crate) enum Msg {
     Written(Event, Vec<ActorId>),
     /// Sync stepped: status may read otherwise.
     Status,
-    /// Reads found something for the writer (`Inner::found`).
-    Found,
+    /// This followed read may answer otherwise (`track::reread`).
+    Reread(u64),
     Initial(u64),
     /// A delivery for one subscription (a watch at another node).
     Deliver(u64, Delivery),
@@ -275,8 +248,8 @@ pub(crate) type CallbackOf<T> = Box<dyn FnMut(&Osis, T) + Send>;
 
 pub(crate) struct Sub {
     id: u64,
-    /// The first sequence number it hears: a tracked read moves it past what it read.
-    since: AtomicU64,
+    /// The first sequence number it hears.
+    since: u64,
     filter: Filter,
     /// The subscribing handle's acting actor: its callback gets a handle reading as it.
     acting: Option<ActorId>,
@@ -335,7 +308,7 @@ impl Registry {
     }
 
     fn sub(&self, id: u64, seq: u64) -> Option<Arc<Sub>> {
-        self.subs.get(&id).filter(|s| s.since.load(Ordering::Acquire) <= seq).cloned()
+        self.subs.get(&id).filter(|s| s.since <= seq).cloned()
     }
 
 }
@@ -365,26 +338,25 @@ impl std::fmt::Debug for Dispatcher {
 /// What the watch layer follows as `Effects` values, so that a change no event tells (an actor
 /// expiring: a role or grants read follows the memo clock up to the next such time,
 /// `Engine::clock_next`) is told (`Dispatch::moved`): each watched thing's grants
-/// (`Filter::grants`, one key per thing and reader watching it, as that reader reads them) and each tracked read the role graph decides
-/// (`Filter::follows`, one key per listener, its read in `answers`).
+/// (`Filter::grants`, one key per thing and reader watching it, as that reader reads them) and each tracked read (`track`).
 struct Follows {
     fx: Effects<Followed, Digest>,
-    answers: HashMap<u64, Follow>,
+    next: u64,
+    reads: HashMap<u64, Arc<crate::track::Read>>,
+    /// The reads named to the dispatcher and not made again yet.
+    asked: BTreeSet<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Followed {
     /// A thing's grants, as its acting actor reads them (`None`: the node).
     Grants(Tid, Option<ActorId>),
-    Answer(u64),
+    Read(u64),
 }
-
-/// A tracked read's answer, read again when `Follows` finds it due.
-pub(crate) type Follow = Box<dyn Fn(&Inner, &osis_engine::Engine) -> Digest + Send>;
 
 impl Default for Follows {
     fn default() -> Follows {
-        Follows { fx: Effects::new("watch: follows"), answers: HashMap::new() }
+        Follows { fx: Effects::new("watch: follows"), next: 0, reads: HashMap::new(), asked: BTreeSet::new() }
     }
 }
 
@@ -490,7 +462,7 @@ impl Dispatch {
 
     /// Live registrations (`Internals::watches`).
     pub fn registrations(&self) -> usize {
-        lock(&self.shared.registry).subs.len()
+        lock(&self.shared.follows).reads.len() + lock(&self.shared.registry).subs.len()
     }
 
     /// Registers a callback for messages from sequence `since` on.
@@ -503,39 +475,49 @@ impl Dispatch {
         if let Some(t) = filter.grants() {
             follows.fx.want(Followed::Grants(t, acting));
         }
-        r.insert(Arc::new(Sub { id, since: AtomicU64::new(since), filter, acting, removed: AtomicBool::new(false), cb: Mutex::new(cb) }));
+        r.insert(Arc::new(Sub { id, since, filter, acting, removed: AtomicBool::new(false), cb: Mutex::new(cb) }));
         Subscription { shared: Arc::downgrade(&self.shared), id: Some(id) }
     }
 
-    /// Follows tracked read `id`'s answer (`Filter::follows`), read by `read`, under the engine
-    /// lock of the read it goes with: its first `moved` reads it, unchanged since.
-    pub fn follow(&self, id: u64, read: Follow) {
+    /// Follows the read `make` gives its name (`put` takes its first answer).
+    pub fn follow(&self, make: impl FnOnce(u64) -> crate::track::Read) -> Arc<crate::track::Read> {
         let mut f = lock(&self.shared.follows);
-        f.fx.want(Followed::Answer(id));
-        f.answers.insert(id, read);
+        f.next += 1;
+        let r = Arc::new(make(f.next));
+        f.fx.want(Followed::Read(r.id));
+        f.reads.insert(r.id, r.clone());
+        r
     }
 
-    /// What `Follows` follows that reads otherwise since last asked, under the engine lock: the
-    /// watched grants, and the tracked reads, a change told by no event moved too (an actor
-    /// expiring). Work in proportion to what moved what they read; a key just followed is read,
-    /// not told.
-    pub fn moved(&self, inner: &Inner, e: &osis_engine::Engine) -> (Vec<Tid>, Vec<u64>) {
+    /// Takes the answer of followed read `id`, made on a view of stamp `at` (`Effects::put`).
+    pub fn put(&self, id: u64, now: Digest, read: osis_base::memo::Recorded, at: u64) -> bool {
+        lock(&self.shared.follows).fx.put(&Followed::Read(id), now, read, at)
+    }
+
+    /// Follows read `id` no more.
+    pub fn forget(&self, id: u64) {
+        let mut f = lock(&self.shared.follows);
+        f.fx.unwant(&Followed::Read(id));
+        f.asked.remove(&id);
+        drop(f.reads.remove(&id));
+    }
+
+    /// At the end of a hold of the engine lock: the watched grants that read otherwise, a change told by no event too (an
+    /// actor expiring), and the tracked reads to make again, as something they read moved. Work in proportion to what moved
+    /// what they read.
+    pub fn moved(&self, e: &osis_engine::Engine) -> (Vec<Tid>, Vec<u64>) {
         let mut guard = lock(&self.shared.follows);
         let f = &mut *guard;
         let (mut things, mut ids) = (Vec::new(), Vec::new());
         for k in f.fx.due() {
-            let moved = match &k {
-                Followed::Grants(t, acting) => f.fx.settle(&k, || crate::track::answer_digest(&e.view().ok().and_then(|v| crate::read::grants_shown(&v, *acting, *t)))),
-                Followed::Answer(id) => match f.answers.get(id) {
-                    Some(read) => f.fx.settle(&k, || read(inner, e)),
-                    None => None,
-                },
-            };
-            if let Some((Some(_), _)) = moved {
-                match k {
-                    Followed::Grants(t, _) => things.push(t),
-                    Followed::Answer(id) => ids.push(id),
+            match &k {
+                Followed::Grants(t, acting) => {
+                    let moved = f.fx.settle(&k, || crate::track::digest(&e.view().ok().and_then(|v| crate::read::grants_shown(&v, *acting, *t))));
+                    if let Some((Some(_), _)) = moved {
+                        things.push(*t);
+                    }
                 }
+                Followed::Read(id) => ids.extend(f.asked.insert(*id).then_some(*id)),
             }
         }
         (things, ids)
@@ -549,13 +531,6 @@ impl Dispatch {
     /// Whether a status listener is registered (sync steps tell it, `Msg::Status`).
     pub fn status_listened(&self) -> bool {
         lock(&self.shared.registry).index.contains_key(&Slot::Status)
-    }
-
-    /// Subscription `id` hears messages from sequence `since` on (a tracked read, read again).
-    pub fn since(&self, id: u64, since: u64) {
-        if let Some(s) = lock(&self.shared.registry).subs.get(&id) {
-            s.since.store(since, Ordering::Release);
-        }
     }
 
     /// Calls subscription `id` on this thread, which must be running callbacks.
@@ -610,10 +585,6 @@ fn aspect_event(m: &Msg) -> Option<(&[(Tid, Ak)], Origin)> {
     }
 }
 
-/// What a message delivers to the subscriptions found at it (`usize::MAX`: once per message,
-/// `Delivery::Due`).
-const ONCE: usize = usize::MAX;
-
 /// A call before its value is read.
 enum Pre {
     Aspect { tid: Tid, ak: Ak, origin: Origin },
@@ -654,8 +625,7 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
                 hits.insert((id, i));
             });
             r.each(&Slot::Thing(*t), |id| {
-                let once = r.subs.get(&id).is_some_and(|s| matches!(s.filter, Filter::Due(_)));
-                hits.insert((id, if once { ONCE } else { i }));
+                hits.insert((id, i));
             });
             if derived && osis_schema::core_types::is_role_aspect(ak.as_str()) {
                 r.each(&Slot::Grants(*t), |id| {
@@ -667,12 +637,8 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
         return hits
             .into_iter()
             .filter_map(|(id, i)| {
-                let s = r.sub(id, seq)?;
-                let pre = match changed.get(i) {
-                    Some((t, ak)) => Pre::Aspect { tid: *t, ak: ak.clone(), origin: origin.clone() },
-                    None => Pre::Ready(Delivery::Due),
-                };
-                Some((s, pre))
+                let (t, ak) = changed.get(i)?;
+                Some((r.sub(id, seq)?, Pre::Aspect { tid: *t, ak: ak.clone(), origin: origin.clone() }))
             })
             .chain(told)
             .collect();
@@ -680,7 +646,6 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
     if let Msg::Event(Event::Commits(changes)) = m {
         let mut out = Vec::new();
         let mut hits: BTreeMap<u64, Vec<&osis_engine::CommitChange>> = BTreeMap::new();
-        let mut due = BTreeSet::new();
         for c in changes.iter() {
             let mut look = |slot: &Slot| {
                 r.each(slot, |id| {
@@ -689,9 +654,6 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
             };
             look(&Slot::Commits(c.tid, c.ak.clone()));
             look(&Slot::CommitsThing(c.tid));
-            r.each(&Slot::CommitsOf(c.tid), |id| {
-                due.insert(id);
-            });
         }
         for (id, cs) in hits {
             let Some(s) = r.sub(id, seq) else { continue };
@@ -711,7 +673,6 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
             }
             out.extend(told.into_iter().map(|(id, (tids, fired))| (s.clone(), Pre::Ready(Delivery::Commit { id, tids, fired }))));
         }
-        out.extend(due.into_iter().filter_map(|id| r.sub(id, seq)).map(|s| (s, Pre::Ready(Delivery::Due))));
         return out;
     }
     match m {
@@ -755,8 +716,15 @@ impl Pump {
             return true;
         }
         let Some(inner) = db.upgrade() else { return true };
-        if let Msg::Found = m {
-            Osis::internal(inner, None).locked(|_| ());
+        if let Msg::Reread(id) = m {
+            let r = {
+                let mut f = lock(&sh.follows);
+                f.asked.remove(&id);
+                f.reads.get(&id).cloned()
+            };
+            if let Some(r) = r {
+                crate::track::reread(&inner, &r);
+            }
             return true;
         }
         self.covered.retain(|_, c| *c >= seq);
@@ -817,10 +785,13 @@ fn call(db: &Osis, s: &Sub, d: Delivery) {
     if s.removed.load(Ordering::Acquire) {
         return;
     }
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb(db, d)));
-    drop(cb);
-    if r.is_err() {
-        db.engine(|e| e.notify(osis_engine::Note::callback(format!("callback panicked ({:?})", s.filter))));
+    guarded(db, &format!("{:?}", s.filter), || cb(db, d));
+}
+
+/// Runs app code `f`, called for `what`: a panic is reported, and the thread lives on.
+pub(crate) fn guarded(db: &Osis, what: &str, f: impl FnOnce()) {
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err() {
+        db.engine(|e| e.notify(osis_engine::Note::callback(format!("callback panicked ({what})"))));
     }
 }
 
@@ -855,9 +826,6 @@ impl Drop for Subscription {
             && !r.index.get(&Slot::Grants(t)).is_some_and(|ids| ids.iter().any(|i| r.subs.get(i).is_some_and(|o| o.acting == s.acting)))
         {
             follows.fx.unwant(&Followed::Grants(t, s.acting));
-        }
-        if follows.answers.remove(&id).is_some() {
-            follows.fx.unwant(&Followed::Answer(id));
         }
         drop((r, follows));
         s.removed.store(true, Ordering::Release);

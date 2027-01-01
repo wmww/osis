@@ -535,6 +535,26 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         self.settled(k, out, frame)
     }
 
+    /// Takes `now` as `k`'s value, computed with this not borrowed, on any thread, from a view published at stamp `at`
+    /// (`Horizon::stamp`) where it read `read`. False where something it read was written since the view: `k` is due, and is to
+    /// be read again on a later view. One in which a read failed is due too, for as long as it fails. A key not followed is not
+    /// kept.
+    pub fn put(&mut self, k: &K, now: V, read: super::Recorded, at: u64) -> bool {
+        let mut frame = read.0;
+        let failed = frame.failed;
+        let mut moved = failed;
+        // a read says the stamp as it was made: the view has the value of an earlier one, which none is now
+        for d in frame.deps.iter_mut().filter(|d| d.seen > at) {
+            d.seen = 0;
+            moved = true;
+        }
+        let checking = !moved && self.checking(k);
+        self.compared(k, checking, &now);
+        self.record(k, now, frame, checking);
+        let Some(n) = self.seq_of(k) else { return true };
+        failed || !self.pending.contains(&n)
+    }
+
     /// `try_settle` of a value computed (with what it read, `frame`) while this was not borrowed:
     /// for an owner inside what the function reads (`Cutoff::refresh_in`, which runs a
     /// comparison's function with costs paused, `checking`).
@@ -886,6 +906,33 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::super::{Clock, Memo, Stamped, StampedSet, Stamps};
     use super::*;
+
+    // notes/committed-views.md, What listens: a value read at a view is due at once where something it read moved since, and
+    // stands until something does where not
+    #[test]
+    fn a_value_read_at_a_view_is_due_for_what_it_missed() {
+        use super::super::{Due, Horizon, recorded};
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        m.insert(1, 10);
+        m.insert(2, 10);
+        let mut e: Effects<u8, u8> = Effects::new("test views");
+        e.want(1);
+        e.want(2);
+        let (v, old) = (Horizon::publish(Due::default()), m.clone());
+        let read = |m: &Stamped<u8, u8>, v: &Arc<Horizon>, k: u8| recorded(|| v.read(|| m.get(&k).copied().unwrap()));
+        m.insert(1, 11);
+        let (a, b) = (read(&old, &v, 1), read(&old, &v, 2));
+        assert!(!e.put(&1, a.0, a.1, v.stamp()), "written since the view");
+        assert!(e.put(&2, b.0, b.1, v.stamp()));
+        assert_eq!(e.due(), vec![1]);
+        let v = Horizon::publish(Due::default());
+        let a = read(&m, &v, 1);
+        assert_eq!(a.0, 11);
+        assert!(e.put(&1, a.0, a.1, v.stamp()));
+        assert!(e.due().is_empty());
+        m.insert(2, 11);
+        assert_eq!(e.due(), vec![2]);
+    }
 
     // notes/local-store.md, Failed reads. An answer made over a failed read is kept by no memo,
     // one reading that memo included, and a key settled over one is due again though nothing

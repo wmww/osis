@@ -637,7 +637,7 @@ fn watch(inner: &Inner, l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) ->
         }
         Watched::Backlinks(t, q) => {
             let first = r.backlinks(t, &q)?.to_wire();
-            let filter = crate::backlinks::filter(t, q.aspect.as_ref(), ra.acting.is_some());
+            let filter = Filter::Backlinks(t, q.aspect.clone());
             let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.read_as().read(db, |r| r.backlinks(t, &q)).map(|p| p.to_wire()));
             (first, filter, tell)
         }

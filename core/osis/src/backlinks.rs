@@ -8,7 +8,7 @@ use crate::handle::{Osis, ReadOnly};
 use crate::read::Reader;
 use crate::track::thing_key;
 use crate::port::codec::Form;
-use crate::watch::{Filter, Subscription, Watch};
+use crate::watch::{Filter, Subscription};
 use osis_base::{Ak, RefKind, Tid};
 
 /// Backlinks a page holds when the query names no limit, and at most. Resource bound: 0 returns
@@ -78,12 +78,6 @@ impl Reader<'_> {
     }
 }
 
-/// What may change `tid`'s backlinks on `on` as a handle reads them: a row naming it there, and with
-/// an acting actor (`acting`) what that may read.
-pub(crate) fn filter(tid: Tid, on: Option<&Ak>, acting: bool) -> Filter {
-    Filter::Due(Watch::Backlinks(tid, on.cloned(), acting))
-}
-
 impl ReadOnly {
     /// The things whose current values reference `tid` (a strong or a weak, at any
     /// depth), each with the aspect and the kind, a page at a time. Only what this node holds and the handle may read counts, never
@@ -93,7 +87,7 @@ impl ReadOnly {
             return self.forward(crate::port::method::BACKLINKS, (tid, q.clone()));
         }
         let q2 = q.clone();
-        self.read_answer(|| format!("{} {q:?}", thing_key("backlinks", tid)), filter(tid, q.aspect.as_ref(), self.acting.is_some()), move |r| r.backlinks(tid, &q2))
+        self.read_answer(|| format!("{} {q:?}", thing_key("backlinks", tid)), crate::track::digest, move |r| r.backlinks(tid, &q2))
     }
 }
 
@@ -107,6 +101,6 @@ impl Osis {
             return self.remote_watch_whole((crate::port::filter::BACKLINKS, tid, q.clone()).to_wire(), f);
         }
         let q = q.clone();
-        self.watch_whole(filter(tid, q.aspect.as_ref(), self.acting.is_some()), move |r| r.backlinks(tid, &q), f)
+        self.watch_whole(Filter::Backlinks(tid, q.aspect.clone()), move |r| r.backlinks(tid, &q), f)
     }
 }

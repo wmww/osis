@@ -268,11 +268,33 @@ fn tracked_backlinks_of_an_aspect_hear_that_aspect() {
     assert_eq!(db.backlinks(x, &Default::default()).unwrap().backlinks.iter().filter(|b| b.tid == a).count(), 2, "every aspect's");
 }
 
-// spec/history.md §13 listing: a tracked page hears a commit at its address (and none elsewhere).
+// notes/committed-views.md: a tracked read waits for no writer, and what a writer did meanwhile, which the read does not
+// show, is told
+#[test]
+fn a_tracked_read_beside_a_writer_misses_nothing() {
+    let db = pumped(0);
+    let t = thing(&db);
+    set(&db, t, "t:a.0", 1);
+    let (_set, n, h) = tracked(&db);
+    db.engine(|e| {
+        let mut m = osis_engine::Mutation::new();
+        m.set(t, &untyped("t:a.0"), &Value::Int(2)).unwrap();
+        e.write(m).unwrap();
+        let got = std::thread::scope(|s| s.spawn(|| h.at(t, untyped("t:a.0")).get().unwrap()).join().unwrap());
+        assert_eq!(got, Some(Value::Int(1)), "as the writer last left it");
+    });
+    assert_eq!(fired(&db, &n), 1);
+    assert_eq!(h.at(t, untyped("t:a.0")).get().unwrap(), Some(Value::Int(2)));
+    assert_eq!(fired(&db, &n), 0);
+}
+
+// spec/history.md §13 listing: a tracked page hears a commit it lists (and none elsewhere).
 #[test]
 fn tracked_listing_hears_the_address() {
     let db = pumped(0);
     let (a, b) = (thing(&db), thing(&db));
+    keep_day(&db, a, &["t:a.0"]);
+    db.settle();
     let (_set, n, h) = tracked(&db);
     h.writes(&Scope::Thing(a), &page(CommitFrom::Newest, 8)).unwrap();
     set(&db, b, "t:a.0", 1);

@@ -40,7 +40,7 @@ fn parts_before(core: &Core, tid: &Tid, ak: &Ak, at: (Ts, CommitId)) -> Vec<(Ts,
 
 /// Whether part `ci` of `c` is held and in accessible history at wall ms `now`.
 fn kept(tx: &mut Tx<'_>, c: &CommitId, ci: usize, now: u64) -> Result<bool> {
-    Ok(tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ci)) && crate::retention::bounds::in_history(tx, c, ci, now)?)
+    Ok(tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ci)) && crate::retention::bounds::in_history(tx, c, ci, &|_, t| t <= now)?)
 }
 
 /// Strips what an undo must not write back from a state before (`undo_writes`).
@@ -389,7 +389,7 @@ fn undone_parts(tx: &mut Tx<'_>, target: &CommitId, ts: Ts) -> Result<Vec<Invert
         if m.missing(ai) {
             return Err(Error::NotKept(*target));
         }
-        if m.body_gone(ai) || !crate::retention::bounds::in_history(tx, target, ai, now)? {
+        if m.body_gone(ai) || !crate::retention::bounds::in_history(tx, target, ai, &|_, t| t <= now)? {
             return Err(Error::NotKept(*target));
         }
         let Some(Decoded::Delta(d)) = crate::apply::held_part(tx, target, ai)? else { return Err(Error::Corrupt("content part held without its delta")) };

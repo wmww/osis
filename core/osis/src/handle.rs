@@ -155,6 +155,8 @@ pub(crate) struct Inner {
     pub shown: Mutex<Result<Arc<Shown>>>,
     /// What reads found for the writer (`ReadOnly::tell_found`).
     pub found: Mutex<Vec<crate::read::Found>>,
+    /// The writer is to step once more (`ReadOnly::step_again`).
+    pub again: std::sync::atomic::AtomicBool,
     pub dispatch: Dispatch,
     /// The node root, and the node's actor.
     pub root: Tid,
@@ -580,6 +582,7 @@ impl Osis {
         let inner = Arc::new(Inner {
             shown: Mutex::new(publish(&mut locked)),
             found: Mutex::new(Vec::new()),
+            again: Default::default(),
             eng: Mutex::new(locked),
             dispatch,
             root,
@@ -754,7 +757,7 @@ impl ReadOnly {
             g.handle(osis_sync::Input::Wrote);
         }
         // read before `carry` takes the node's wake: it holds the next `expires` they read
-        let moved = self.inner.dispatch.moved(&self.inner, g.engine());
+        let moved = self.inner.dispatch.moved(g.engine());
         self.inner.net.carry(&mut g);
         let stepped = g.stepped;
         // before an event is told: who hears of it reads what it did
@@ -767,6 +770,10 @@ impl ReadOnly {
         *lock(locked_by) = None;
         drop(g);
         self.inner.dispatch.wake();
+        // what a read asked for while this held the lock
+        if self.inner.again.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            self.locked(STEP);
+        }
         if stepped {
             // taken first: a waker may poll its future in place (the port's rows that wait),
             // which registers again
@@ -799,22 +806,34 @@ impl ReadOnly {
         if s.due.is_some_and(|t| t <= v.time())
             && let Ok(g) = self.inner.eng.try_lock()
         {
-            self.holding(g, |_| ());
+            self.holding(g, STEP);
             return Ok(now()?.view.now());
         }
         Ok(v)
     }
 
-    /// Hands the writer what reads found: at once where it is free, else with the step running (which took it or leaves it to
-    /// the dispatcher).
+    /// Hands the writer what reads found.
     pub(crate) fn tell_found(&self) {
-        if lock(&self.inner.found).is_empty() {
-            return;
+        if !lock(&self.inner.found).is_empty() {
+            self.step_again();
         }
-        match self.inner.eng.try_lock() {
-            Ok(g) => self.holding(g, |_| ()),
-            Err(_) => self.inner.dispatch.send(0, Msg::Found),
+    }
+
+    /// Has the writer step for what a read left it (`Inner::found`, a followed read made on a view since passed): now where
+    /// it is free, else right after the step running. Waits for none.
+    pub(crate) fn step_again(&self) {
+        let again = &self.inner.again;
+        again.store(true, std::sync::atomic::Ordering::Release);
+        if let Ok(g) = self.inner.eng.try_lock() {
+            again.store(false, std::sync::atomic::Ordering::Release);
+            self.holding(g, STEP);
         }
+    }
+
+    /// Reports `n`, found by a read.
+    pub(crate) fn note(&self, n: osis_engine::Note) {
+        lock(&self.inner.found).push(crate::read::Found::Note(n));
+        self.tell_found();
     }
 
     /// Arms a timer to write the notification edit due at `at` (none without a runtime: the next
@@ -853,7 +872,7 @@ impl ReadOnly {
 
     /// Queues the engine's events for the dispatcher, then what `moved` names that none of them
     /// told (`Dispatch::moved`): a grants event for each thing watched for its grants that read otherwise, and
-    /// a call to each followed tracked read that does (no event reaches those).
+    /// the tracked reads to make again.
     fn drain(&self, l: &mut Locked, (mut grants, ids): (Vec<Tid>, Vec<u64>)) {
         while let Ok(e) = l.events.try_recv() {
             if let Event::Grants { thing } | Event::Created { thing } = &e {
@@ -873,13 +892,15 @@ impl ReadOnly {
             l.seq += 1;
             self.inner.dispatch.send(l.seq, Msg::Event(Event::Grants { thing }));
         }
-        // a tracked read the role graph decides hears only its own answer moving
         for id in ids {
             l.seq += 1;
-            self.inner.dispatch.send(l.seq, Msg::Deliver(id, crate::watch::Delivery::Due));
+            self.inner.dispatch.send(l.seq, Msg::Reread(id));
         }
     }
 }
+
+/// A hold that does what is due and nothing else (one type: `holding` ends in another hold).
+const STEP: fn(&mut Locked) = |_| ();
 
 /// What `l`'s node is, for reads.
 pub(crate) fn publish(l: &mut Locked) -> Result<Arc<Shown>> {

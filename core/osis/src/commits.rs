@@ -354,7 +354,15 @@ impl ReadOnly {
             let c: Option<Commit> = self.forward(if redo { method::REDO_TARGET } else { method::UNDO_TARGET }, (scope.clone(),))?;
             return Ok(c.map(|c| c.reporting(self)));
         }
-        self.track_commits(&Address::Writes(scope.clone()), None)?;
+        // what it picks from: where each commit of the scope and its listed parts stand
+        if self.tracking.is_some() {
+            let at = Address::Writes(scope.clone());
+            self.read_answer(|| format!("target {at:?}"), crate::track::digest, { let at = at.clone(); move |r| {
+                let aks = address_aspects(r, &at)?;
+                let all = r.v.places(&aks, osis_engine::engine::listing::CommitFrom::Newest, usize::MAX);
+                all.into_iter().map(|p| Ok((p, r.v.listed_at(&p.id, &aks)?))).collect::<Result<Vec<_>>>()
+            } })?;
+        }
         let Some(c) = self.target_id(scope, redo)? else { return Ok(None) };
         self.commit_here(c)
     }
@@ -363,36 +371,12 @@ impl ReadOnly {
     /// ephemeral signal's commit as it arrived (nobody holds it); `None` when it is not listed at
     /// `a` the caller may read.
     pub(crate) fn commit_told_here(&self, a: &Address, id: CommitId, fired: Option<CommitRow>) -> Result<Option<Commit>> {
-        let ra = self.read_as();
-        let c = self.read_local(|r| {
-            // the commit's aspects at `a` the caller may read: judged from the commit, never from
-            // the whole scope
-            let at = |r: &Reader<'_>, t: Tid, k: &Ak| ra.shows(&r.v, &t) && a.holds(t, k);
-            match fired {
-                Some(mut row) => {
-                    row.parts.retain(|p| at(r, p.tid, &p.ak));
-                    if row.parts.is_empty() {
-                        return Ok(None);
-                    }
-                    commit_of(r, &mut Relations::default(), row, ra.limit).map(Some)
-                }
-                None => {
-                    let Some(h) = r.v.header(&id.0) else { return Ok(None) };
-                    let aks: Vec<(Tid, Ak)> = h.aspects.iter().filter(|x| at(r, x.tid, &x.ak)).map(|x| (x.tid, x.ak.clone())).collect();
-                    if !r.v.listed_at(&id.0, &aks)? {
-                        return Ok(None);
-                    }
-                    commit_in(r, id, Some(a))
-                }
-            }
-        })?;
-        Ok(c.map(|c| c.reporting(self)))
+        Ok(self.read_local(|r| told(r, a, id, fired))?.map(|c| c.reporting(self)))
     }
 
     /// `listed_commit` at this engine.
     pub(crate) fn listed_here(&self, a: &Address, id: CommitId) -> Result<Option<Commit>> {
-        self.reads_all(a)?;
-        self.commit_told_here(a, id, None)
+        Ok(self.read_local(|r| listed(r, a, id))?.map(|c| c.reporting(self)))
     }
 
     /// Commit `id` as listed at `a` now; `None` when it is not listed there.
@@ -401,9 +385,40 @@ impl ReadOnly {
             let c: Option<Commit> = self.forward(method::LISTED_COMMIT, (a.clone(), id))?;
             return Ok(c.map(|c| c.reporting(self)));
         }
-        self.track_commits(a, Some(id))?;
-        self.listed_here(a, id)
+        let at = a.clone();
+        Ok(self.read_answer(|| format!("{a:?} {id}"), crate::track::digest, move |r| listed(r, &at, id))?.map(|c| c.reporting(self)))
     }
+}
+
+/// `ReadOnly::commit_told_here`, read through `r`.
+fn told(r: &mut Reader<'_>, a: &Address, id: CommitId, fired: Option<CommitRow>) -> Result<Option<Commit>> {
+    let ra = crate::read::ReadAs { limit: r.limit, acting: r.acting };
+    // the commit's aspects at `a` the caller may read: judged from the commit, never from
+    // the whole scope
+    let at = |r: &Reader<'_>, t: Tid, k: &Ak| ra.shows(&r.v, &t) && a.holds(t, k);
+    match fired {
+        Some(mut row) => {
+            row.parts.retain(|p| at(r, p.tid, &p.ak));
+            if row.parts.is_empty() {
+                return Ok(None);
+            }
+            commit_of(r, &mut Relations::default(), row, ra.limit).map(Some)
+        }
+        None => {
+            let Some(h) = r.v.header(&id.0) else { return Ok(None) };
+            let aks: Vec<(Tid, Ak)> = h.aspects.iter().filter(|x| at(r, x.tid, &x.ak)).map(|x| (x.tid, x.ak.clone())).collect();
+            if !r.v.listed_at(&id.0, &aks)? {
+                return Ok(None);
+            }
+            commit_in(r, id, Some(a))
+        }
+    }
+}
+
+/// Commit `id` as listed at `a`; `None` when it is not listed there.
+fn listed(r: &mut Reader<'_>, a: &Address, id: CommitId) -> Result<Option<Commit>> {
+    reads_all(r, a)?;
+    told(r, a, id, None)
 }
 
 impl Osis {
@@ -596,13 +611,9 @@ impl crate::handle::ReadOnly {
             p.commits = p.commits.into_iter().map(|c| c.reporting(self)).collect();
             return Ok(p);
         }
-        // a fire's versions change exactly when it is told
-        let only = match a {
-            Address::Versions(_, _, id) => Some(*id),
-            _ => None,
-        };
-        self.track_commits(a, only)?;
-        self.listing_here(a, q, usize::MAX)
+        let (at, of) = (a.clone(), q.clone());
+        let p = self.read_answer(|| format!("{a:?} {q:?}"), crate::track::digest, move |r| page(r, &at, &of, usize::MAX))?;
+        Ok(self.reports(p))
     }
 
     fn target_id(&self, scope: &Scope, redo: bool) -> Result<Option<CommitId>> {
@@ -630,76 +641,17 @@ impl crate::handle::ReadOnly {
 
     /// A page of the commits listed at `a` at this engine, at most `budget` bytes of bodies.
     pub(crate) fn listing_here(&self, a: &Address, q: &CommitQuery, budget: usize) -> Result<CommitPage> {
-        let aks = self.address_aspects(a)?;
-        let ra = self.read_as();
-        let budget = budget.min(ra.limit);
-        let limit = q.limit.unwrap_or(COMMIT_PAGE);
-        let (cut, limit) = (limit > COMMIT_PAGE, limit.min(COMMIT_PAGE));
-        self.read_local(|r| {
-            let on = a.things();
-            let v = r.v.clone();
-            let shown = |t: &Tid| on.contains(t) && ra.shows(&v, t);
-            let (mut commits, mut more, mut used, mut from) = (Vec::new(), false, 0usize, q.from.into());
-            let mut rel = Relations::default();
-            // a fire's versions: each read as written, on the one aspect `aks` holds (none when the
-            // caller may not read it: then nothing is walked)
-            let versions = match a {
-                Address::Versions(_, _, o) => aks.first().map(|(t, k)| (*t, k.clone(), *o)),
-                _ => None,
-            };
-            'walk: loop {
-                let places = match &versions {
-                    Some((t, k, o)) => r.v.version_places(t, k, &o.0, from, 64),
-                    None => r.v.places(&aks, from, 64),
-                };
-                let Some(last) = places.last() else { break };
-                from = if q.from.newer() { osis_engine::engine::listing::CommitFrom::After(*last) } else { osis_engine::engine::listing::CommitFrom::Before(*last) };
-                for p in places {
-                    drop(osis_base::costs::span("listing: place walked"));
-                    let row = match &versions {
-                        Some((t, k, _)) => {
-                            drop(osis_base::costs::span("listing: commit read"));
-                            match r.v.version_row(&p.id, t, k, &shown, budget)? {
-                                Some(row) if row.parts.iter().any(|x| x.tid == *t && x.ak == *k) => row,
-                                _ => continue,
-                            }
-                        }
-                        None if !r.v.listed_at(&p.id, &aks)? => continue,
-                        None => {
-                            drop(osis_base::costs::span("listing: commit read"));
-                            match r.v.commit_row(&p.id, &shown, budget)? {
-                                Some(mut row) => {
-                                    row.parts.retain(|p| a.holds(p.tid, &p.ak));
-                                    row
-                                }
-                                None => continue,
-                            }
-                        }
-                    };
-                    let c = commit_of(r, &mut rel, row, budget)?;
-                    // links count once materialized: a page fits what a reply carries
-                    let bytes = c.bytes();
-                    if !matches(q, &c) {
-                        continue;
-                    }
-                    if commits.len() == limit || used > budget {
-                        more = true;
-                        break 'walk;
-                    }
-                    used = used.saturating_add(bytes);
-                    commits.push(c);
-                }
-            }
-            more |= cut && commits.len() == limit;
-            let commits = commits.into_iter().map(|c| c.reporting(self)).collect();
-            Ok(CommitPage { commits, more })
-        })
+        Ok(self.reports(self.read_local(|r| page(r, a, q, budget))?))
+    }
+
+    fn reports(&self, p: CommitPage) -> CommitPage {
+        CommitPage { commits: p.commits.into_iter().map(|c| c.reporting(self)).collect(), more: p.more }
     }
 
     /// The held commits validly touching `scope`, newest first, with relations judged over every
     /// held commit that can revert one of them (on their `Engine::revert_reach`).
     fn found(&self, scope: &Scope) -> Result<Vec<Found>> {
-        let aks = self.address_aspects(&Address::Writes(scope.clone()))?;
+        let aks = self.read_local(|r| address_aspects(r, &Address::Writes(scope.clone())))?;
         let me = self.author();
         self.engine(|e| {
             let v = e.view()?;
@@ -764,32 +716,93 @@ impl crate::handle::ReadOnly {
             mine.find(|f| f.in_effect && f.depth % 2 == 0)
         }
     }
+}
 
-    /// `Pending` where a thing of `a` is pending on a fork here.
-    fn reads_all(&self, a: &Address) -> Result<()> {
-        self.read_local(|r| a.things().into_iter().try_for_each(|t| r.pending(t)))
-    }
-
-    /// The aspects an address lists at.
-    fn address_aspects(&self, a: &Address) -> Result<Vec<(Tid, Ak)>> {
-        self.reads_all(a)?;
-        match a {
-            Address::Writes(s) => self.scope_aspects(s),
-            Address::Fired(t, ak) | Address::Versions(t, ak, _) => Ok(if ak.signal() && !self.read_local(|r| Ok(r.hidden(*t)))? { vec![(*t, ak.clone())] } else { Vec::new() }),
+/// A page of the commits listed at `a`, at most `budget` bytes of bodies.
+fn page(r: &mut Reader<'_>, a: &Address, q: &CommitQuery, budget: usize) -> Result<CommitPage> {
+    let aks = address_aspects(r, a)?;
+    let ra = crate::read::ReadAs { limit: r.limit, acting: r.acting };
+    let budget = budget.min(ra.limit);
+    let limit = q.limit.unwrap_or(COMMIT_PAGE);
+    let (cut, limit) = (limit > COMMIT_PAGE, limit.min(COMMIT_PAGE));
+    let on = a.things();
+    let v = r.v.clone();
+    let shown = |t: &Tid| on.contains(t) && ra.shows(&v, t);
+    let (mut commits, mut more, mut used, mut from) = (Vec::new(), false, 0usize, q.from.into());
+    let mut rel = Relations::default();
+    // a fire's versions: each read as written, on the one aspect `aks` holds (none when the
+    // caller may not read it: then nothing is walked)
+    let versions = match a {
+        Address::Versions(_, _, o) => aks.first().map(|(t, k)| (*t, k.clone(), *o)),
+        _ => None,
+    };
+    'walk: loop {
+        let places = match &versions {
+            Some((t, k, o)) => r.v.version_places(t, k, &o.0, from, 64),
+            None => r.v.places(&aks, from, 64),
+        };
+        let Some(last) = places.last() else { break };
+        from = if q.from.newer() { osis_engine::engine::listing::CommitFrom::After(*last) } else { osis_engine::engine::listing::CommitFrom::Before(*last) };
+        for p in places {
+            drop(osis_base::costs::span("listing: place walked"));
+            let row = match &versions {
+                Some((t, k, _)) => {
+                    drop(osis_base::costs::span("listing: commit read"));
+                    match r.v.version_row(&p.id, t, k, &shown, budget)? {
+                        Some(row) if row.parts.iter().any(|x| x.tid == *t && x.ak == *k) => row,
+                        _ => continue,
+                    }
+                }
+                None if !r.v.listed_at(&p.id, &aks)? => continue,
+                None => {
+                    drop(osis_base::costs::span("listing: commit read"));
+                    match r.v.commit_row(&p.id, &shown, budget)? {
+                        Some(mut row) => {
+                            row.parts.retain(|p| a.holds(p.tid, &p.ak));
+                            row
+                        }
+                        None => continue,
+                    }
+                }
+            };
+            let c = commit_of(r, &mut rel, row, budget)?;
+            // links count once materialized: a page fits what a reply carries
+            let bytes = c.bytes();
+            if !matches(q, &c) {
+                continue;
+            }
+            if commits.len() == limit || used > budget {
+                more = true;
+                break 'walk;
+            }
+            used = used.saturating_add(bytes);
+            commits.push(c);
         }
     }
+    more |= cut && commits.len() == limit;
+    Ok(CommitPage { commits, more })
+}
 
-    /// The value aspects of `s` the caller may read.
-    fn scope_aspects(&self, s: &Scope) -> Result<Vec<(Tid, Ak)>> {
-        // acting as an actor: of what it may read only
-        let acting = self.acting;
-        let shown = |e: &osis_engine::View, t: &Tid| acting.is_none_or(|a| e.readable_by(&a, t));
-        let e = &self.shown()?;
-        Ok(match s {
-            Scope::Aspects(v) => v.iter().filter(|(t, a)| !a.signal() && shown(e, t)).cloned().collect(),
-            Scope::Thing(t) if !shown(e, t) => Vec::new(),
-            // an ephemeral aspect of a durable thing (a cursor) is in scope only when named
-            Scope::Thing(t) => e.aspects_of(t).into_iter().filter(|a| !a.ephemeral() && !a.signal()).map(|a| (*t, a)).collect(),
-        })
+/// `Pending` where a thing of `a` is pending on a fork here.
+fn reads_all(r: &Reader<'_>, a: &Address) -> Result<()> {
+    a.things().into_iter().try_for_each(|t| r.pending(t))
+}
+
+/// The aspects an address lists at.
+fn address_aspects(r: &Reader<'_>, a: &Address) -> Result<Vec<(Tid, Ak)>> {
+    reads_all(r, a)?;
+    Ok(match a {
+        Address::Writes(s) => scope_aspects(r, s),
+        Address::Fired(t, ak) | Address::Versions(t, ak, _) => if ak.signal() && !r.hidden(*t) { vec![(*t, ak.clone())] } else { Vec::new() },
+    })
+}
+
+/// The value aspects of `s` the caller may read.
+fn scope_aspects(r: &Reader<'_>, s: &Scope) -> Vec<(Tid, Ak)> {
+    match s {
+        Scope::Aspects(v) => v.iter().filter(|(t, a)| !a.signal() && !r.hidden(*t)).cloned().collect(),
+        Scope::Thing(t) if r.hidden(*t) => Vec::new(),
+        // an ephemeral aspect of a durable thing (a cursor) is in scope only when named
+        Scope::Thing(t) => r.v.aspects_of(t).into_iter().filter(|a| !a.ephemeral() && !a.signal()).map(|a| (*t, a)).collect(),
     }
 }

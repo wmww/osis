@@ -4,13 +4,13 @@
 use crate::error::{Error, Result};
 use crate::handle::{Osis, ReadOnly};
 use std::borrow::Borrow;
-use crate::watch::{Callback, Change, Delivery, Filter, Msg, Origin, ReadAt, Subscription, Watch, digest, lock};
+use crate::watch::{Callback, Change, Delivery, Filter, Msg, Origin, ReadAt, Subscription, digest, lock};
 use crate::commit_id::{CommitId, CommitPos};
 use osis_base::{ActorId, Ak, Role, Tid, Ts, Value, Time};
 use osis_engine::{Engine, Note, View};
 use std::sync::Mutex;
 use osis_schema::{AspectKey, ValueKey};
-use crate::track::{thing, thing_key};
+use crate::track::thing_key;
 use osis_schema::{Codec, Path, PathError, PathErrorKind, Schema, Step, Type, misplaced_link, type_at, typed_read, value_at};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -472,16 +472,16 @@ impl ReadOnly {
     /// The aspects that read as present on the thing, core ones included (`created.0`). A register
     /// whose live write was purged reads absent, and is not listed.
     pub fn aspects(&self, tid: Tid) -> Result<Vec<Ak>> {
-        self.thing_read(tid, "aspects", crate::port::method::ASPECTS, thing(tid), move |r| r.aspects(tid))
+        self.thing_read(tid, "aspects", crate::port::method::ASPECTS, move |r| r.aspects(tid))
     }
 
     /// A read of thing `tid` (`what`): through method row `method` on a thin client, else
-    /// `read` here, listened to at `at` on a tracking handle.
-    pub(crate) fn thing_read<R: crate::port::codec::Form + std::fmt::Debug>(&self, tid: Tid, what: &'static str, method: u64, at: Filter, read: impl Fn(&mut Reader<'_>) -> Result<R> + Send + Sync + 'static) -> Result<R> {
+    /// `read` here, listened to on a tracking handle.
+    pub(crate) fn thing_read<R: crate::port::codec::Form + std::fmt::Debug + 'static>(&self, tid: Tid, what: &'static str, method: u64, read: impl Fn(&mut Reader<'_>) -> Result<R> + Send + Sync + 'static) -> Result<R> {
         if self.remote(what)? {
             return self.forward(method, (tid,));
         }
-        self.read_answer(|| thing_key(what, tid), at, read)
+        self.read_answer(|| thing_key(what, tid), crate::track::digest, read)
     }
 
     /// Whether a read goes to this thin client's node. A tracked one (`tracking`) is not built:
@@ -508,7 +508,7 @@ impl ReadOnly {
     /// read while this node cannot write the thing yet: how the thing keeps its history can arrive
     /// after the role, and a write before then fails `Permission`.
     pub fn role_on(&self, tid: Tid) -> Result<Option<Role>> {
-        self.thing_read(tid, "role_on", crate::port::method::ROLE_ON, Filter::Due(Watch::RoleGraph), move |r| r.role_on(tid))
+        self.thing_read(tid, "role_on", crate::port::method::ROLE_ON, move |r| r.role_on(tid))
     }
 
     pub(crate) fn has_record(&self, tid: Tid) -> bool {
@@ -518,7 +518,7 @@ impl ReadOnly {
     /// When the thing was created: the oldest valid commit carrying its creation; `None` while it
     /// is unknown here, or once it was destroyed (`Osis::destroy`, an expiry).
     pub fn created(&self, tid: Tid) -> Result<Option<Stamp>> {
-        self.thing_read(tid, "created", crate::port::method::CREATED, Filter::Due(Watch::CommitsOf(tid)), move |r| r.created(tid))
+        self.thing_read(tid, "created", crate::port::method::CREATED, move |r| r.created(tid))
     }
 
     /// Reads with `read` and runs `also` under the same engine lock (the dispatcher queues the
@@ -659,12 +659,10 @@ impl<'d, K: ValueKey, H: Borrow<ReadOnly>> AspectRef<'d, K, H> {
         if self.ro().tracking.is_none() {
             return self.ro().read_local(|r| r.get(self.tid, &self.key));
         }
-        // the same address `on_change` reads
         let (tid, ak) = (self.tid, ak_of(&self.key)?);
         let ak2 = ak.clone();
-        let v = self.ro().read_value(tid, &ak, value_key(tid, &ak, &Path::root()), ReadAt::new(move |r| r.value(tid, &ak2)))?;
-        let db = self.ro();
-        Ok(v.and_then(|x| lenient(tid, &ak, self.key.decode(&x), |d| db.engine(|e| e.notify(d)))))
+        let v = self.ro().read_answer(|| value_key(tid, &ak, &Path::root()), crate::track::value_digest, move |r| r.value(tid, &ak2))?;
+        Ok(v.and_then(|x| lenient(tid, &ak, self.key.decode(&x), |d| self.ro().note(d))))
     }
 
     /// A position inside the value.
@@ -703,7 +701,7 @@ impl Osis {
             });
         }
         self.watch_value(tid, ak, read, move |db, ch| {
-            let value = ch.value.map(|v| v.and_then(|x| lenient(ch.tid, &ch.ak, decode(&x), |d| db.engine(|e| e.notify(d)))));
+            let value = ch.value.map(|v| v.and_then(|x| lenient(ch.tid, &ch.ak, decode(&x), |d| db.note(d))));
             f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
         })
     }
@@ -756,7 +754,7 @@ impl<'d, K: ValueKey + Clone + Send + 'static, H: Borrow<ReadOnly>> PathRef<'_, 
             return db.read_local(|r| r.get_path(tid, &self.a.key, &self.path));
         }
         let (path, k) = (self.path.clone(), std::sync::Mutex::new(self.a.key.clone()));
-        db.read_value(tid, &ak, value_key(tid, &ak, &self.path), ReadAt::new(move |r| r.get_path(tid, &*crate::watch::lock(&k), &path)))
+        db.read_answer(|| value_key(tid, &ak, &self.path), crate::track::value_digest, move |r| r.get_path(tid, &*crate::watch::lock(&k), &path))
     }
 
     /// The value at the path as `U`; one bad element of a large collection reads as absent
@@ -765,7 +763,7 @@ impl<'d, K: ValueKey + Clone + Send + 'static, H: Borrow<ReadOnly>> PathRef<'_, 
         let Some(v) = self.value()? else { return Ok(None) };
         let db = self.a.ro();
         let ak = ak_of(&self.a.key)?;
-        Ok(lenient(self.a.tid, &ak, U::from_value(&v), |d| db.engine(|e| e.notify(d))))
+        Ok(lenient(self.a.tid, &ak, U::from_value(&v), |d| db.note(d)))
     }
 }
 
@@ -802,8 +800,7 @@ impl crate::handle::ReadOnly {
         let d = &self.inner.dispatch;
         match &filter {
             Filter::Commits(_) => l.engine().listen_commits(d.commit_listened()),
-            Filter::Due(Watch::CommitsOf(_)) => l.engine().watch_commits(),
-            Filter::Due(Watch::Backlinks(..)) => l.engine().watch_references(),
+            Filter::Backlinks(..) => l.engine().watch_references(),
             _ => {}
         }
         let sub = d.register(l.seq + 1, filter, self.acting, cb);

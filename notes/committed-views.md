@@ -1,5 +1,5 @@
 # Committed views
-> Summary: How reads run beside the writer: a view is the engine's state as one transaction left it, a read is a view and a time, and derived values are shared between views and the writer under one rule. Rejected ways. Reads that listen are not on views yet: issues/ui-thread-waits-on-node.md.
+> Summary: How reads run beside the writer: a view is the engine's state as one transaction left it, a read is a view and a time, and derived values are shared between views and the writer under one rule. Rejected ways.
 
 ## Principle
 A read is a function of one committed state and one time. The writer never changes a committed state: it builds the next one beside it. A reader never writes what the writer judges by. So a read cannot wait on a write.
@@ -41,3 +41,10 @@ Tables lock per access, never across a computation. Two threads may compute one 
 
 ## In osis
 Each hold of the node's lock ends by publishing a view (`handle::Shown`), before it tells anybody what it did, so a callback reads what it is called for. A read copies the pointer under a lock of its own. How sync stands is no fact of the engine: `status` still takes the node's lock.
+
+### What listens
+A tracked read is followed by exactly what it read (`track.rs`, over `memo::Effects`), so it needs no kind, address or event of its own.
+- It is made on a view and handed over with what it read (`Effects::put`). Anything of that written since the view leaves it due, so no write falls between reading and listening.
+- The writer, at the end of a hold, names the reads that something moved. It reads none of them: work in proportion to what was written and who read it.
+- The dispatcher makes each again on the newest view and tells where the answer differs from the last one read.
+- What an answer reads of the time has to go through `Clock::reached` or `Clock::at`. One read through `Clock::now` holds at that millisecond alone, and is made again at every step.
