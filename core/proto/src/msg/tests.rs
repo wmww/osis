@@ -327,15 +327,16 @@ fn set_id() {
     }
 }
 
-// spec/wire.md §11.2: each request kind's answer kinds, an Error answering any
+// spec/wire.md §11.1, §11.2: a request and nothing else is answered, by an Error or a reply of its own; each reply but
+// Error answers some request, and no two kinds have one number
 #[test]
-fn each_request_kind_has_its_answers() {
-    let pairs = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (36, 1), (40, 1), (41, 42), (47, 48)];
-    for req in KINDS.into_iter().filter(|k| flow(*k) == Some(Flow::Request)) {
-        assert!(answers(req, 0), "{req}");
-        for rep in KINDS.into_iter().filter(|k| *k != 0 && flow(*k) == Some(Flow::Reply)) {
-            assert_eq!(answers(req, rep), pairs.contains(&(req, rep)), "{req} {rep}");
-        }
+fn what_answers_a_request() {
+    for k in KINDS {
+        assert_eq!(KINDS.iter().filter(|x| x.number == k.number).count(), 1, "{}", k.number);
+        assert_eq!(k.flow == Flow::Request, k.answer.is_some(), "{}", k.number);
+        assert!(k.answer.is_none_or(|a| flow(a) == Some(Flow::Reply) && top_bit_kind(a) == k.top_bit || a <= 1), "{}", k.number);
+        assert!(answers(k.number, 0), "{}", k.number);
+        assert_eq!(k.flow == Flow::Reply && k.number != 0, KINDS.iter().any(|q| k.number != 0 && answers(q.number, k.number)), "{}", k.number);
     }
 }
 

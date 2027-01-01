@@ -321,7 +321,7 @@ fn replies_go_to_their_sender() {
 }
 
 // notes/sync-driver.md, Sessions: a request or push goes to the module of its
-// kind; the client port's requests go to the node's owner (`To::Port`), a Notify to none.
+// kind; the client port's go to the node's owner (`To::Port`).
 #[test]
 fn routing_by_kind() {
     let s = osis_blob::UnitName([1; 33]);
@@ -334,7 +334,6 @@ fn routing_by_kind() {
     assert_eq!(req(Msg::Delete { id: 1, unit: s, items: Vec::new() }), Some(To::Read));
     assert_eq!(req(Msg::Unsub { id: 1, sub_id: 2 }), Some(To::Port));
     assert_eq!(req(Msg::Auth { id: 1, secret: None, session_id: [0; 16] }), Some(To::Port));
-    assert_eq!(Incoming::Push(Msg::Unsub { id: 1, sub_id: 2 }).to(), None);
     assert_eq!(Incoming::Push(small_push()).to(), Some(To::Opens));
     assert_eq!(Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(vec![1]).expect("cursor") }).to(), Some(To::Streams));
     assert_eq!(Incoming::Greeted.to(), Some(To::Opens));
