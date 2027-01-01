@@ -12,6 +12,9 @@ fn on_lan(net: &Net, at: &str, seg: &str) -> MemUdp {
     u
 }
 
+/// The dialable key of each node here.
+const ME: PublicKey = [1; 32];
+
 fn cfg() -> LanConfig {
     LanConfig { to: vec![broadcast(PORT)], listen: vec!["peer://0.0.0.0:0".into()], ..LanConfig::default() }
 }
@@ -38,7 +41,7 @@ fn drain(sched: &mut Sched, mut d: D) -> (D, Events) {
 }
 
 fn dials(found: &Events) -> Vec<Address> {
-    found.iter().filter_map(|f| if let Found::Dial(a) = f { Some(a.clone()) } else { None }).collect()
+    found.iter().filter_map(|f| if let Found::Dial(a, tag) = f { assert_eq!(*tag, lan::tag(&ME, &a.key)); Some(a.clone()) } else { None }).collect()
 }
 
 /// Discovery started on each of `hosts` (all at once), run to rest.
@@ -46,7 +49,7 @@ fn start(sched: &mut Sched, hosts: Vec<P2p<MemUdp>>) -> Vec<D> {
     sched.block_on(async move {
         let mut out = Vec::new();
         for h in &hosts {
-            out.push(h.discover().await.unwrap());
+            out.push(h.discover(ME).await.unwrap());
         }
         out
     })
@@ -149,7 +152,8 @@ fn an_announced_dialable_key_ranks_one_at_both_ends() {
         .block_on(async move {
             let l = b2.listen(ListenConfig { url: "peer://10.0.0.2:7000".into(), secret: StaticSecret::from_bytes([5; 32]) }).await.unwrap();
             let sock = osis_transport::p2p::Udp::lan(&l2, 0).await.unwrap();
-            sock.announce(&lan::Announce { key: l.address().key, port: 7000 }, broadcast(PORT)).await.unwrap();
+            let key = l.address().key;
+            sock.announce(&lan::Announce { key, tag: lan::tag(&ME, &key), port: 7000 }, broadcast(PORT)).await.unwrap();
             l
         })
         .unwrap();
@@ -177,7 +181,7 @@ fn a_flood_of_keys_is_bounded() {
     let c = cfg();
     let cap = c.recent();
     assert_eq!(cap, (c.repeats as usize + 1) * (c.gap_ms / c.pace_ms) as usize + 1);
-    let mut j = lan::Joined::new(Some(lan::Announce { key: [0; 32], port: 9 }), cap);
+    let mut j = lan::Joined::new(Some(lan::Announce { key: [0; 32], tag: [7; 32], port: 9 }), cap);
     let from: std::net::SocketAddr = "10.0.0.5:47380".parse().unwrap();
     let key = |i: u32| {
         let mut k = [1u8; 32];
@@ -185,19 +189,19 @@ fn a_flood_of_keys_is_bounded() {
         k
     };
     for i in 0..u32::try_from(cap).unwrap() {
-        assert!(j.heard(&lan::Announce { key: key(i), port: 9 }, from).is_some());
+        assert!(j.heard(&lan::Announce { key: key(i), tag: [7; 32], port: 9 }, from).is_some());
     }
     // every one of the last `cap` is still known
     for i in 0..u32::try_from(cap).unwrap() {
-        assert!(j.heard(&lan::Announce { key: key(i), port: 9 }, from).is_none());
+        assert!(j.heard(&lan::Announce { key: key(i), tag: [7; 32], port: 9 }, from).is_none());
     }
     for i in 0..u32::try_from(10 * cap).unwrap() {
-        j.heard(&lan::Announce { key: key(1_000_000 + i), port: 9 }, from);
+        j.heard(&lan::Announce { key: key(1_000_000 + i), tag: [7; 32], port: 9 }, from);
     }
     // the newest `cap` are known, so it holds no more than `cap`: the one before them is forgotten
     let n = u32::try_from(10 * cap).unwrap();
-    assert!(j.heard(&lan::Announce { key: key(1_000_000 + n - 1), port: 9 }, from).is_none());
-    assert!(j.heard(&lan::Announce { key: key(1_000_000 + n - 1 - u32::try_from(cap).unwrap()), port: 9 }, from).is_some(), "past cap, forgotten");
+    assert!(j.heard(&lan::Announce { key: key(1_000_000 + n - 1), tag: [7; 32], port: 9 }, from).is_none());
+    assert!(j.heard(&lan::Announce { key: key(1_000_000 + n - 1 - u32::try_from(cap).unwrap()), tag: [7; 32], port: 9 }, from).is_some(), "past cap, forgotten");
     // pace 0 counts as 1 ms; nothing is repeated: one key
     assert_eq!(LanConfig { pace_ms: 0, repeats: 0, gap_ms: 0, ..cfg() }.recent(), 1);
 }

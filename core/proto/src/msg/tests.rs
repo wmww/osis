@@ -194,7 +194,7 @@ fn grown(m: &Msg, pos: usize, n: usize) -> Value {
     Value::List(items)
 }
 
-// spec/wire.md §11.2 (per-message caps): Units, Seek, Resume, Fetch, Want: every list cap takes its cap and refuses one more
+// spec/wire.md §11.2 (per-message caps): Units, Resume, Fetch, Want: every list cap takes its cap and refuses one more
 #[test]
 fn list_caps() {
     use crate::limits::*;
@@ -206,7 +206,6 @@ fn list_caps() {
         ("status", 2, MAX_DELETE_ITEMS),
         ("fetch reply", 2, MAX_FETCH_IDS),
         ("wanted", 2, MAX_FETCH_IDS),
-        ("seek", 2, MAX_SEEK_TAGS),
         ("resume", 3, MAX_RESUME_TAGS),
         ("units list", 4, MAX_UNITS),
     ];

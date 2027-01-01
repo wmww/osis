@@ -18,7 +18,7 @@ The rules are in spec/sync-transport.md. What is left to build, and the known fa
 - **A transport key is not a signing key.** Else every blind store and relay would learn which node wrote what. A dialer uses a new key each time, and proves what it acts for inside the session.
 - **One listening key**, which can be changed at will (`Osis::rotate_peer_address`). A dropped contact keeps knowing it until then: nothing rotates it by itself. Since it is the same key everywhere, a reader may learn that another reader's node also keeps some thing in a blind store.
 - **An address pins a key by its hash**, so no certificate authority is needed and nobody in the middle can pose as the node. An ML-DSA-65 key is 1952 bytes: too much for a URL or an announcement.
-- **LAN discovery is our own**: a key made fresh for each network joined, and a port. Ordinary discovery would announce one stable key on every network, which lets anyone track the device.
+- **LAN discovery is our own**: a key made fresh for each network joined, a port, and a tag that only who knows the node's dialable key can tell. Ordinary discovery would announce one stable key on every network, which lets anyone track the device. The tag is what spares a node dialing every stranger and telling it, by what it looks for, whom it knows.
 
 ## Handshake
 - **One key exchange, X25519MLKEM768, and one signature, ML-DSA-65**: no peer can be talked down to a classical one. Signatures too, though a forged one works only while somebody dials: a second kind of key would save 8 KB a connection and be a second thing to get wrong.
@@ -44,7 +44,7 @@ A link names where to look: its sharer's key with its relays, and up to three no
 - **A relay never waits on a target**: it opens a forwarded stream at once or answers busy. Each forwarded stream has its own window, so one nobody reads holds up no other in that direction. The other direction shares one window (issues/p2p-own.md).
 - **A node lists an address only if it is global**, on a route out, as of when the listener started. Nothing checks it from outside, as that would need a relay. So a node behind NAT lists none.
 - **Two nodes behind one NAT** meet by LAN discovery: local addresses are never offered for punching. A target behind a symmetric NAT stays relayed.
-- **A LAN join** announces a few times and stops: everyone dials a newcomer and answers it with an announcement, else it could dial nobody: a link pasted into an app opened last named a node it had no way to reach.
+- **A LAN join** announces a few times and stops: everyone answers a newcomer with an announcement, else it could dial nobody: a link pasted into an app opened last named a node it had no way to reach.
 
 ## Not checked
 - Android's LAN permissions and multicast lock.

@@ -41,19 +41,20 @@ A client connects to the relay with ALPN `osis-relay`, pinning its key, and make
 - **IP consent**: both sides of a relayed connection learn each other's IP address. Any positive action toward a node (granting it a role, making or following a link, holding a thing it granted, choosing a relay) is consent to that.
 
 ## 4. LAN discovery
-A node announces nothing that is stable across networks or means anything to strangers.
+A node announces nothing that is stable across networks, or that means anything to whoever does not know its dialable key.
 - **Joining**: whenever its network may have changed, a node takes a fresh transport key and listener, and announces them, a few times in its first seconds.
-- **Announcement**: a UDP datagram to port 47380, as an IPv4 broadcast (255.255.255.255), an IPv6 multicast to ff02::1 on each up interface with a link-local address, and to any further addresses configured. It goes from a port of the node's own, where the node also hears announcements. Exactly 44 bytes:
+- **Announcement**: a UDP datagram to port 47380, as an IPv4 broadcast (255.255.255.255), an IPv6 multicast to ff02::1 on each up interface with a link-local address, and to any further addresses configured. It goes from a port of the node's own, where the node also hears announcements. Exactly 76 bytes:
 
   | offset | size | field |
   |---|---|---|
-  | 0 | 10 | `"osis lan 2"` (ASCII) |
+  | 0 | 10 | `"osis lan 3"` (ASCII) |
   | 10 | 32 | transport key (this join's) |
-  | 42 | 2 | listening port, big-endian: the listener's port on the datagram's family |
+  | 42 | 32 | tag: `BLAKE3(key = the node's dialable key, "lan" ‖ transport key)` |
+  | 74 | 2 | listening port, big-endian: the listener's port on the datagram's family |
 
 - **A receiver ignores** any other datagram, its own key, and a source address that cannot be on its LAN. Those that can: IPv4 loopback 127/8, private (10/8, 172.16/12, 192.168/16) and link-local 169.254/16; IPv6 loopback, unique-local fc00::/7 and link-local fe80::/10.
 - **Answering**: a node hearing a key it does not remember sends its own announcement once to the datagram's source address and port, so that each can dial the other, whichever joined first.
-- **Dialing**: it dials each announcer once per join, at the datagram's source address (an IPv6 link-local one on the interface it came on) and the announced port. It paces its dials, and what it remembers is bounded (local policy). An announcement proves nothing until a connection authenticated the key. There the dialer seeks every node name it knows (spec/sync-opens.md §2), so a stranger learns no actor of either.
+- **Dialing**: an announcement whose tag is of a dialable key the node knows a name with gives an address of that key (spec/sync-opens.md §1 Where to dial), whichever of the two came first: the datagram's source address (an IPv6 link-local one on the interface it came on) and the announced port, under the announced transport key. No other announcer is dialed, so a stranger learns nothing of who hears it. What a node remembers of announcements is bounded (local policy). One proves nothing: a name found at the address shows who is there.
 
 ## 5. One key and served connections
 - **One key**: a node listens under its dialable key everywhere but on the LAN (§4) and its unix socket (§6). Every connection, dialed or taken, serves everything the node serves: sync and the client port (spec/wire.md §11.2 kinds 24-29).

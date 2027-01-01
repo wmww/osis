@@ -346,7 +346,9 @@ async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx:
         }
     }
     if start.discover {
-        let _ = links.discover().await;
+        if let Some(key) = sets.key {
+            let _ = links.discover(key).await;
+        }
     }
     // every way out tells the peers, before the runtime may go (`OwnRuntime`)
     loop {
@@ -370,6 +372,9 @@ async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx:
                     let r = sets.listen(&mut links, set, urls, &secret).await;
                     if matches!(set, Listening::Dialable | Listening::Urls) || sets.key_moved {
                         sets.publish(&db).await;
+                    }
+                    if let Some(key) = sets.key.filter(|_| start.discover && sets.key_moved) {
+                        let _ = links.discover(key).await;
                     }
                     let _ = reply.send(r);
                 }

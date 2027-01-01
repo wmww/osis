@@ -186,8 +186,8 @@ impl Holds for Facts {
         self.was.units.get(s).cloned()
     }
 
-    fn seeks(&mut self, conn: ConnId) -> Vec<Name> {
-        self.seeks.get(&conn).copied().into_iter().collect()
+    fn seeks(&mut self, conn: ConnId) -> Option<Name> {
+        self.seeks.get(&conn).copied()
     }
 
     fn names(&mut self) -> Vec<(ActorId, Name)> {
@@ -779,10 +779,10 @@ fn nobody_is_found_as_the_public() {
 fn nobody_is_found_by_a_name_it_does_not_know() {
     let mut w = Nodes::new(2);
     let (c0, c1) = w.open(0, 1);
-    let Some(Msg::Seek { tags, .. }) = w.nodes[0].ends.conns[&c0].out.front().cloned() else { panic!("sought") };
+    let Some(Msg::Seek { tag: sought, .. }) = w.nodes[0].ends.conns[&c0].out.front().cloned() else { panic!("sought") };
     w.deliver(0, 1, c0, c1);
     let Some(Msg::Found { found: Some((tag, _)), .. }) = w.nodes[1].ends.conns.get_mut(&c1).unwrap().out.front_mut() else { panic!("found") };
-    *tag = tags[0];
+    *tag = sought;
     w.deliver(1, 0, c1, c0);
     assert!(w.nodes[0].ends.conns[&c0].closed);
     assert!(!w.nodes[0].ends.conns[&c0].out.iter().any(|m| matches!(m, Msg::Prove { .. })));

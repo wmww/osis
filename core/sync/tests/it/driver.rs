@@ -12,7 +12,7 @@ use osis_sync::driver::dials::{DISCOVERED_KEEP, Dials, Peers, State, Why};
 use osis_sync::driver::{MAX_PEERS, REDIAL_MS};
 use osis_sync::session::DIAL_TIMEOUT_MS;
 use osis_sync::types::{ConnId, Entry, Input};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,7 +31,7 @@ fn ups_to(w: &World, i: usize, j: usize) -> usize {
     w.net.ups.iter().filter(|u| **u == (i, j)).count()
 }
 
-/// `contacts` and node 2, a stranger to both: node 0 knows a name to look for, and it is not node 2's.
+/// `contacts` and node 2, a stranger to both.
 fn stranger() -> World {
     crate::harness::fixture("contacts and a stranger", || {
         let mut w = contacts();
@@ -47,13 +47,13 @@ fn configured() -> World {
 }
 
 fn dialing(mut w: World) -> World {
-    let a = w.address(2);
-    w.configure(0, |c| c.dial = vec![(None, a)]);
+    let (a, name) = (w.address(2), w.engine(2).names()[0].1);
+    w.configure(0, |c| c.dial = vec![(Some(name), a)]);
     w
 }
 
 // spec/sync-opens.md §1 (where to dial; keep or close): a configured address is dialed and comes
-// up; nobody this node knows a name of is there, so it closes, by its dialer (spec/sync-transport.md §5: the listener closes none for sharing nothing); the peer is
+// up; the two share nothing, so it closes, by its dialer (spec/sync-transport.md §5: the listener closes none for sharing nothing); the peer is
 // not dialed again by time alone.
 #[test]
 fn a_configured_address_is_dialed_and_closes_sharing_nothing() {
@@ -146,13 +146,49 @@ fn a_node_never_dials_its_own_key() {
     assert!(w.dials(0).is_empty());
 }
 
-// spec/sync-opens.md §1 (where to dial): a node discovery finds is dialed.
+// spec/sync-transport.md §4 (whose it is; dialing): a node heard on the LAN is dialed there where its key is known, whichever
+// came first, and a stranger heard never.
 #[test]
-fn a_discovered_node_is_dialed() {
-    let mut w = stranger();
-    w.discover(0, 2);
-    w.run();
-    assert_eq!(ups_to(&w, 0, 2), 1);
+fn who_is_known_is_dialed_on_the_lan() {
+    let known = |w: &mut World| {
+        let (key, name) = (w.node(2).key.0, w.engine(2).names()[0].1);
+        w.configure(0, |c| c.dial = vec![(Some(name), Address { url: "peer://".into(), key })]);
+    };
+    for before in [false, true] {
+        let mut w = stranger();
+        if before {
+            known(&mut w);
+            w.run();
+        }
+        w.discover(0, 2);
+        w.run();
+        assert_eq!(ups_to(&w, 0, 2), usize::from(before));
+        if !before {
+            assert!(!w.net.dials.iter().any(|d| w.net.node_of(&d.2) == Some(2)), "a stranger is sent nothing");
+            known(&mut w);
+            w.run();
+            assert_eq!(ups_to(&w, 0, 2), 1, "known since");
+        }
+    }
+}
+
+// spec/sync-transport.md §4 (dialing): who announces another's key keeps nobody from that one, though it comes up first each time
+// and says that nobody sought is there.
+#[test]
+fn who_announces_anothers_key_holds_it_up_nowhere() {
+    let mut d = Dials::default();
+    let of = named(&addr(1));
+    d.hint(&[DialHint { urls: vec!["peer://".into()], ..of.clone() }], T0);
+    let tell = |d: &mut Dials, n: u32| d.heard(addr(n), osis_transport::lan::tag(&of.dialable, &addr(n).key), T0);
+    tell(&mut d, 2);
+    let (c, to) = d.dial(T0, MAX_PEERS).into_iter().find(|x| x.1 == addr(2)).expect("heard");
+    assert_eq!(to, addr(2));
+    d.up(c, T0);
+    assert_eq!(d.seeks(c), Some(of.name));
+    tell(&mut d, 3);
+    d.ended(c, true, T0);
+    let dialed: Vec<_> = d.dial(T0, MAX_PEERS).into_iter().map(|x| x.1).collect();
+    assert!(dialed.contains(&addr(3)) && !dialed.contains(&addr(2)), "{dialed:?}");
 }
 
 /// A wall clock jump of an hour.
@@ -251,7 +287,7 @@ fn a_failed_dial_waits_one_pause() {
         w.advance(1);
         assert_eq!(dials_to(&w, 0, 2), 2, "jump {jump}: dialed again on time");
         let moved = Address { url: format!("{} 192.0.2.7:9", w.address(2).url), key: w.node(2).key.0 };
-        w.configure(0, |c| c.dial = vec![(None, moved)]);
+        w.configure(0, |c| c.dial = vec![(c.dial[0].0, moved)]);
         w.flush();
         assert_eq!(dials_to(&w, 0, 2), 3, "a new address: dialed at once");
         w.power_on(2);
@@ -462,13 +498,13 @@ fn addr(n: u32) -> Address {
 const T0: Mono = Mono(1_000_000);
 
 // spec/sync-opens.md §1 (where to dial): addresses are priorities: the dial peers of a unit it
-// syncs first, then configured, then discovered; a reason withdrawn forgets the candidate.
+// syncs first, then a link's, then configured; a reason withdrawn forgets the candidate.
 #[test]
 fn candidates_dial_by_priority() {
     let mut d = Dials::default();
     let mut t = Table::default();
-    d.offer(Why::Discovered, None, addr(1), T0);
-    d.configure(&[(None, addr(2))], T0);
+    d.configure(&[(Some([1; 32]), addr(1))], T0);
+    d.hint(&[named(&addr(2))], T0);
     t.set(SID, vec![addr(3)]);
     d.settle_peers(&mut t, T0);
     let order: Vec<[u8; 32]> = d.dial(T0, MAX_PEERS).into_iter().map(|(_, a)| a.key).collect();
@@ -512,7 +548,7 @@ fn each_due_key_is_dialed_before_any_is_twice() {
     let many: Vec<Address> = (1..4).map(|n| Address { url: format!("peer://10.0.0.{n}:1"), ..addr(1) }).collect();
     t.set(SID, many);
     d.settle_peers(&mut t, T0);
-    d.configure(&[(None, addr(2))], T0);
+    d.configure(&[(Some([2; 32]), addr(2))], T0);
     let first = d.dial(T0, 2);
     assert_eq!(first.iter().map(|x| x.1.key).collect::<Vec<_>>(), [addr(1).key, addr(2).key]);
     d.ended(first[0].0, false, T0);
@@ -558,7 +594,7 @@ fn a_keys_further_dials_give_way_to_another_key() {
     d.settle_peers(&mut t, T0);
     let all: Vec<ConnId> = d.dial(T0, 3).into_iter().map(|x| x.0).collect();
     assert_eq!((all.len(), d.yields(T0, 3)), (3, vec![]), "nobody else is due");
-    d.configure(&(2..6).map(|n| (None, addr(n))).collect::<Vec<_>>(), T0);
+    d.configure(&(2..6).map(|n| (Some([n as u8; 32]), addr(n))).collect::<Vec<_>>(), T0);
     assert_eq!(d.yields(T0, 3), [all[2], all[1]], "not its first");
     let keys: Vec<[u8; 32]> = d.dial(T0, 3).into_iter().map(|x| x.1.key).collect();
     assert_eq!(keys, [addr(2).key, addr(3).key]);
@@ -597,11 +633,11 @@ fn a_dial_that_comes_up_as_it_ends_is_closed() {
 fn a_withdrawn_reason_moves_a_waiting_candidate() {
     let mut d = Dials::default();
     d.hint(&[named(&addr(1))], T0);
-    d.offer(Why::Discovered, Some(named(&addr(1)).name), addr(1), T0);
-    d.offer(Why::Configured, Some(named(&addr(2)).name), addr(2), T0);
+    d.offer(Why::Configured, Some(named(&addr(1)).name), addr(1), T0);
+    d.offer(Why::Hint, Some(named(&addr(2)).name), addr(2), T0);
     d.hint(&[], T0);
     let first: Vec<[u8; 32]> = d.dial(T0, 1).into_iter().map(|(_, a)| a.key).collect();
-    assert_eq!(first, [addr(2).key], "configured before discovered");
+    assert_eq!(first, [addr(2).key], "a hint before what is configured");
 }
 
 // spec/sync-opens.md §1 (Redial: it dials it again `REDIAL_MS` after its last dial): a dial
@@ -720,33 +756,22 @@ fn a_name_met_is_dialed_by_none_of_its_keys() {
     assert_eq!(d.dial(later(4), MAX_PEERS).len(), 2);
 }
 
-// spec/sync-opens.md §1 (where to dial), §2 (Exchange 1): an address with no name serves the names known with its key;
-// where there are none, every name known is looked for there, and while none is, nobody.
+// spec/sync-opens.md §1 (where to dial): an address with no name serves the names known with its key, and with none of these is
+// not dialed.
 #[test]
 fn an_address_with_no_name_serves_the_names_known() {
     let mut d = Dials::default();
     let (bare, other) = (addr(1), addr(2));
     d.configure(&[(None, bare.clone())], T0);
-    assert_eq!(d.dial(T0, MAX_PEERS), [], "nobody to look for");
     d.hint(&[named(&other)], T0);
-    let dials = d.dial(T0, MAX_PEERS);
-    dials.iter().for_each(|x| drop(d.up(x.0, T0)));
-    let seeks: BTreeMap<[u8; 32], Vec<_>> = dials.iter().map(|(c, a)| (a.key, d.seeks(*c))).collect();
-    assert_eq!(seeks, [(bare.key, vec![named(&other).name]), (other.key, vec![named(&other).name])].into());
-    for (c, _) in dials {
-        d.ended(c, false, T0);
-    }
-    // a name known with its key takes its place, looked for where the key came up, and at the listed address next
+    let dials: Vec<_> = d.dial(T0, MAX_PEERS).into_iter().map(|x| x.1).collect();
+    assert_eq!(dials, [other.clone()], "nobody to look for at the first");
     let listed = Address { url: "peer://10.0.0.9:9".into(), ..bare.clone() };
-    d.hint(&[named(&listed)], T0);
-    let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
-    d.up(c, T0);
-    assert_eq!((to.clone(), d.seeks(c)), (bare, vec![named(&listed).name]));
-    d.ended(c, false, T0);
-    assert_eq!(d.dial(T0, MAX_PEERS), [], "looked for just now");
-    let later = Mono(T0.0 + REDIAL_MS);
-    d.tick(later);
-    assert_eq!(d.dial(later, MAX_PEERS).into_iter().map(|x| x.1).collect::<Vec<_>>(), [to, listed]);
+    d.hint(&[named(&other), named(&listed)], T0);
+    let dials = d.dial(T0, MAX_PEERS);
+    assert_eq!(dials.iter().map(|x| x.1.clone()).collect::<BTreeSet<_>>(), [listed.clone(), bare].into());
+    d.up(dials[0].0, T0);
+    assert_eq!(d.seeks(dials[0].0), Some(named(&listed).name));
 }
 
 // spec/sync-opens.md §1 (where to dial): an address says where a key is, whoever gives it: each name of the key is looked
@@ -765,7 +790,7 @@ fn every_name_of_a_key_is_looked_for_at_each_of_its_addresses() {
     d.hint(&[DialHint { name: f, dialable: quic.key, urls: vec![unreachable.url] }], T0);
     let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
     d.up(c, T0);
-    assert!(to == quic && d.seeks(c).contains(&f), "at once, where the key came up: {to:?}");
+    assert!(to == quic && d.seeks(c) == Some(f), "at once, where the key came up: {to:?}");
     d.found(c, f, Some(ActorId::from_bytes([9; 32])), T0);
     d.cover(f, [].into(), T0);
     assert_eq!(d.dial(T0, MAX_PEERS), [], "nobody is looked for again");
@@ -789,12 +814,12 @@ fn a_name_that_comes_while_its_key_is_dialed_waits_for_no_pause() {
         if late {
             redeem(&mut d);
         }
-        assert_eq!(d.seeks(c), [[1; 32]], "late: {late}");
+        assert_eq!(d.seeks(c), Some([1; 32]), "late: {late}");
         d.found(c, [1; 32], None, T0);
         d.ended(c, true, T0);
         let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
         d.up(c, T0);
-        assert_eq!((to, d.seeks(c)), (quic.clone(), vec![[2; 32]]));
+        assert_eq!((to, d.seeks(c)), (quic.clone(), Some([2; 32])));
     }
 }
 
@@ -810,11 +835,11 @@ fn one_found_and_shown_nobody_keeps_no_other_name_waiting() {
     d.hint(&[DialHint { name: link, dialable: at.key, urls: vec![at.url.clone()] }], T0);
     d.changed(T0, true);
     d.up(c, T0);
-    assert_eq!(d.seeks(c), [known]);
+    assert_eq!(d.seeks(c), Some(known));
     d.found(c, known, None, T0);
     let (other, _) = d.dial(T0, MAX_PEERS).remove(0);
     d.up(other, T0);
-    assert_eq!(d.seeks(other), [link]);
+    assert_eq!(d.seeks(other), Some(link));
     d.found(other, link, Some(ActorId::from_bytes([9; 32])), T0);
     d.cover(link, [].into(), T0);
     let later = Mono(T0.0 + REDIAL_MS);
@@ -837,7 +862,7 @@ fn a_link_whose_peers_connection_is_cut_unanswered_dials_at_once() {
             d.changed(T0, true);
         }
         d.up(c, T0);
-        assert_eq!(d.seeks(c), [peer.name]);
+        assert_eq!(d.seeks(c), Some(peer.name));
         d.ended(c, false, T0);
     };
     cut(&mut d, true);
@@ -892,12 +917,14 @@ fn a_dead_address_is_dialed_once_a_pause_for_all_its_names() {
 // `DISCOVERED_KEEP` the oldest is forgotten.
 #[test]
 fn discoveries_kept_are_bounded() {
-    let mut d = Dials::default();
-    for i in 0..=DISCOVERED_KEEP as u32 {
-        d.offer(Why::Discovered, None, addr(i), T0);
+    for over in [0, 1] {
+        let mut d = Dials::default();
+        let of = named(&addr(0));
+        d.heard(addr(1), osis_transport::lan::tag(&of.dialable, &addr(1).key), T0);
+        (2..=DISCOVERED_KEEP as u32 + over).for_each(|i| d.heard(addr(i), [0; 32], T0));
+        d.hint(&[of], T0);
+        assert_eq!(d.dial(T0, MAX_PEERS).into_iter().any(|x| x.1 == addr(1)), over == 0, "{over}");
     }
-    assert_eq!(d.len(), DISCOVERED_KEEP);
-    assert_eq!(d.state(&addr(0).key), None);
 }
 
 /// Work of `steps` steps with nothing due, and of one unit's peers moving, at `n`

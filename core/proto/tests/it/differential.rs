@@ -240,7 +240,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 _ => Err("payload"),
             }
         }),
-        32 => n(1).and_then(|_| list(&a[0], 0, (MAX_MESSAGE - 64) / 34, |t| b(t, 32))),
+        32 => n(1).and_then(|_| b(&a[0], 32)),
         33 => n(1).and_then(|_| {
             opt_of(&a[0], |x| {
                 let x = tuple(x, 2)?;

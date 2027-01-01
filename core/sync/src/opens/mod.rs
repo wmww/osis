@@ -32,7 +32,7 @@ use osis_base::memo::{Stamped, Stamps};
 use osis_base::{ActorId, SignedBy, Tid};
 use osis_crypto::NodeRng;
 use osis_crypto::kdf::{connection_order, found_tag, pair_key, resume_tag, resumed_tag, seek_tag};
-use osis_proto::limits::{MAX_MESSAGE, MAX_RESUME_TAGS, MAX_SEEK_TAGS, NO_RECORD_ID, WINDOW};
+use osis_proto::limits::{MAX_MESSAGE, MAX_RESUME_TAGS, NO_RECORD_ID, WINDOW};
 use osis_proto::{Code, Id, Msg, Proof, RecordAt};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -435,7 +435,7 @@ impl Opens {
         }
         match m {
             Incoming::Greeted => self.seek(ctx, conn),
-            Incoming::Request(id, Msg::Seek { tags, .. }) => self.sought(ctx, conn, id, &tags, moved),
+            Incoming::Request(id, Msg::Seek { tag, .. }) => self.sought(ctx, conn, id, tag, moved),
             Incoming::Reply(_, _, Msg::Found { found, .. }) => self.found(ctx, conn, found, moved),
             Incoming::Request(id, Msg::Prove { name, proof, .. }) => self.proved(ctx, conn, id, name, proof, moved),
             Incoming::Request(id, Msg::Resume { nonce, tags, .. }) => self.resume(ctx, conn, id, nonce, &tags, moved),
@@ -782,22 +782,23 @@ impl Opens {
     /// Dialer: looks for whom it dialed.
     fn seek(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(b) = ctx.wire.bind(conn).filter(|b| b.dialer) else { return };
+        // (its name went while it was being dialed)
+        let Some(name) = ctx.holds.seeks(conn) else { return ctx.wire.close(conn, "nobody to look for there") };
         let (d, l) = b.challenges();
-        let tags = ctx.holds.seeks(conn).iter().take(MAX_SEEK_TAGS).map(|n| seek_tag(n, &b.binding.listener_key, d, l)).collect();
-        ctx.wire.request(conn, Msg::Seek { id: 0, tags });
+        ctx.wire.request(conn, Msg::Seek { id: 0, tag: seek_tag(&name, &b.binding.listener_key, d, l) });
     }
 
-    /// Listener: shows the actor of the first of its names sought.
-    fn sought(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, tags: &[[u8; 32]], moved: &mut Vec<Moved>) {
+    /// Listener: shows the actor of its name sought.
+    fn sought(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, tag: [u8; 32], moved: &mut Vec<Moved>) {
         let Some(b) = ctx.wire.bind(conn).filter(|b| !b.dialer && !self.conns.contains_key(&conn)) else {
             return ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED });
         };
         let (d, l) = b.challenges();
-        let own: BTreeMap<[u8; 32], (ActorId, Name)> = ctx.holds.names().into_iter().map(|(a, n)| (seek_tag(&n, &b.binding.listener_key, d, l), (a, n))).collect();
-        let found = tags.iter().find_map(|t| own.get(t)).and_then(|(a, n)| Some((n, ctx.holds.prove(a, &b.binding, true)?)));
+        let own = ctx.holds.names().into_iter().find(|(_, n)| seek_tag(n, &b.binding.listener_key, d, l) == tag);
+        let found = own.and_then(|(a, n)| Some((n, ctx.holds.prove(&a, &b.binding, true)?)));
         let Some((name, proof)) = found else { return ctx.wire.answer(conn, id, Msg::Found { id, found: None }) };
         self.join(conn, b, Some(proof.by.clone()), None);
-        ctx.wire.answer(conn, id, Msg::Found { id, found: Some((found_tag(name, &b.binding.listener_key, d, l), proof)) });
+        ctx.wire.answer(conn, id, Msg::Found { id, found: Some((found_tag(&name, &b.binding.listener_key, d, l), proof)) });
         self.look(ctx, conn, moved);
     }
 
@@ -813,7 +814,7 @@ impl Opens {
             return ctx.wire.close(conn, "nobody sought is there");
         };
         let (d, l) = b.challenges();
-        let Some(name) = ctx.holds.seeks(conn).into_iter().find(|n| found_tag(n, &b.binding.listener_key, d, l) == tag) else {
+        let Some(name) = ctx.holds.seeks(conn).filter(|n| found_tag(n, &b.binding.listener_key, d, l) == tag) else {
             return ctx.wire.close(conn, "found what was not sought");
         };
         self.join(conn, b, None, Some((name, vec![Claim::new(proof, b.binding, true)])));

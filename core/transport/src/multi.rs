@@ -114,8 +114,8 @@ impl Transport for Multi {
     }
 
     /// LAN discovery runs over the peer transport.
-    async fn discover(&self) -> Result<crate::Discovery<MultiConn>, Error> {
-        self.p2p.discover_as(MultiConn::P2p).await
+    async fn discover(&self, me: crate::PublicKey) -> Result<crate::Discovery<MultiConn>, Error> {
+        self.p2p.discover_as(me, MultiConn::P2p).await
     }
 }
 

@@ -188,8 +188,8 @@ pub trait Holds {
     fn due(&mut self) -> Due;
     fn naming(&mut self, s: &Unit) -> Option<Naming>;
 
-    /// The names a dial looks for (spec/sync-opens.md §2 Exchange, 1).
-    fn seeks(&mut self, conn: ConnId) -> Vec<Name>;
+    /// The name a dial looks for (spec/sync-opens.md §2 Exchange, 1).
+    fn seeks(&mut self, conn: ConnId) -> Option<Name>;
     /// This node's actors, each with its name.
     fn names(&mut self) -> Vec<(ActorId, Name)>;
     /// What this node calls itself as `own` to the peer of name `peer`.
@@ -358,7 +358,7 @@ impl Holds for NodeHolds<'_, '_> {
         self.fx.units.value(s).flatten()
     }
 
-    fn seeks(&mut self, conn: ConnId) -> Vec<Name> {
+    fn seeks(&mut self, conn: ConnId) -> Option<Name> {
         self.dials.seeks(conn)
     }
 

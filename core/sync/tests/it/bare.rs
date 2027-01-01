@@ -107,7 +107,7 @@ impl Dialer {
 /// answers to its requests (ids as sent).
 fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let mut d = Dialer::new(w, i, n);
-    d.say(w, &Msg::Seek { id: 1, tags: vec![[0x33; 32]] });
+    d.say(w, &Msg::Seek { id: 1, tag: [0x33; 32] });
     d.say(w, &Msg::NoRecord { id: NO_RECORD_ID });
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
     // T's kept unit: node 1 keeps T in a blind store, and its readers hold it to serve node 1
@@ -185,7 +185,7 @@ fn an_actor_known_to_another_of_the_nodes_is_known_to_none() {
         n += 1;
         let mut d = Dialer::new(&mut w, 0, n);
         let (name, theirs) = (names.iter().find(|x| x.0 == own).unwrap().1, d.hello.as_ref().unwrap().challenge);
-        d.say(&mut w, &Msg::Seek { id: TOP_BIT | 1, tags: vec![osis_crypto::kdf::seek_tag(&name, &key, &CHALLENGE, &theirs)] });
+        d.say(&mut w, &Msg::Seek { id: TOP_BIT | 1, tag: osis_crypto::kdf::seek_tag(&name, &key, &CHALLENGE, &theirs) });
         assert!(matches!(d.got.last(), Some(Msg::Found { found: Some((_, p)), .. }) if p.by.actor == own));
         d.got.clear();
         let over = if honest { theirs } else { [0; 32] };

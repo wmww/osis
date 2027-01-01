@@ -119,8 +119,9 @@ pub enum Input {
     /// The node's owner wrote through the engine (or changed `SyncConfig`): what the write moved
     /// reaches sync through the memos it moved.
     Wrote,
-    /// Discovery found a node to dial (spec/sync-transport.md §4): a dial candidate.
-    Discovered { addr: Address },
+    /// Discovery heard a node's announcement (spec/sync-transport.md §4): where it listens, and the tag that tells who knows its
+    /// dialable key whose it is.
+    Discovered { addr: Address, tag: [u8; 32] },
 }
 
 /// An output, carried out by `apply` alone.

@@ -39,7 +39,7 @@ enum Event {
     Bytes(ConnId, Vec<u8>),
     Ended(ConnId),
     Taken(ConnId, u64),
-    Found(Address),
+    Found(Address, [u8; 32]),
 }
 
 /// One live link: its sender and its tasks.
@@ -95,7 +95,7 @@ pub struct TransportLinks<T: Transport> {
     listeners: BTreeMap<Listening, Vec<Served<T::Listener>>>,
     /// The keys each set's sessions are served under.
     keys: BTreeMap<Listening, Vec<[u8; 32]>>,
-    discovery: Vec<JoinHandle<()>>,
+    discovery: Option<JoinHandle<()>>,
     wake: Option<Mono>,
     accepted: u64,
 }
@@ -116,7 +116,7 @@ impl<T: Transport> TransportLinks<T> {
     /// Links over `transport`, the node's time from `clock` (its engine's).
     pub fn new(transport: Arc<T>, clock: Arc<dyn Clock>) -> TransportLinks<T> {
         let (tx, rx) = mpsc::unbounded_channel();
-        TransportLinks { transport, clock, tx, rx, live: BTreeMap::new(), dialing: BTreeMap::new(), listeners: BTreeMap::new(), keys: BTreeMap::new(), discovery: Vec::new(), wake: None, accepted: 0 }
+        TransportLinks { transport, clock, tx, rx, live: BTreeMap::new(), dialing: BTreeMap::new(), listeners: BTreeMap::new(), keys: BTreeMap::new(), discovery: None, wake: None, accepted: 0 }
     }
 
     /// Replaces listener set `set` (spec/sync-transport.md §5 One key, Key change): it listens at
@@ -208,16 +208,19 @@ impl<T: Transport> TransportLinks<T> {
         }
     }
 
-    /// Starts the transport's discovery (spec/sync-transport.md §4): what it finds comes as
-    /// `Input::Discovered`, what its listeners take as accepted connections.
-    pub async fn discover(&mut self) -> Result<(), Error> {
-        let mut d = self.transport.discover().await?;
+    /// Starts the transport's discovery (spec/sync-transport.md §4), in place of any before, as the node of dialable key `me`:
+    /// what it hears comes as `Input::Discovered`, what its listeners take as accepted connections.
+    pub async fn discover(&mut self, me: [u8; 32]) -> Result<(), Error> {
+        if let Some(d) = self.discovery.take() {
+            d.abort();
+        }
+        let mut d = self.transport.discover(me).await?;
         let tx = self.tx.clone();
-        self.discovery.push(tokio::spawn(async move {
+        self.discovery = Some(tokio::spawn(async move {
             while let Some(f) = d.next().await {
                 match f {
-                    Found::Dial(a) => {
-                        if tx.send(Event::Found(a)).is_err() {
+                    Found::Dial(a, tag) => {
+                        if tx.send(Event::Found(a, tag)).is_err() {
                             return;
                         }
                     }
@@ -287,7 +290,7 @@ impl<T: Transport> TransportLinks<T> {
             }
             Event::Taken(conn, bytes) => self.live.contains_key(&conn).then_some(Input::Taken { conn, bytes }),
             Event::Ended(conn) => self.live.remove(&conn).map(|_| Input::Closed { conn }),
-            Event::Found(addr) => Some(Input::Discovered { addr }),
+            Event::Found(addr, tag) => Some(Input::Discovered { addr, tag }),
         }
     }
 

@@ -40,7 +40,7 @@ impl Trace {
             Input::Down { conn, error } => format!("down {}: {error}", conn_name(*conn)),
             Input::Tick => "tick".to_string(),
             Input::Wrote => "wrote".to_string(),
-            Input::Discovered { addr } => format!("discovered {}", hex(&addr.key)),
+            Input::Discovered { addr, .. } => format!("discovered {}", hex(&addr.key)),
         };
         self.lines.push(line);
     }

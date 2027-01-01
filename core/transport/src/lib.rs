@@ -153,8 +153,9 @@ pub trait Transport: Send + Sync + 'static {
     /// Starts discovery (spec/sync-transport.md §1; how is the transport's, configured when it
     /// is made: `P2p::lan`, spec/sync-transport.md §4): it hands up dial candidates and the
     /// connections its own listeners take, and starts afresh whenever the network may have
-    /// changed or `Discovery::rejoin` asks. A transport with no discovery refuses.
-    fn discover(&self) -> impl Future<Output = Result<Discovery<Self::Conn>, Error>> + Send {
+    /// changed or `Discovery::rejoin` asks. `me`: this node's dialable key, which its announcements
+    /// show to who knows it. A transport with no discovery refuses.
+    fn discover(&self, _me: PublicKey) -> impl Future<Output = Result<Discovery<Self::Conn>, Error>> + Send {
         async { Err(Error::Unreachable("no discovery on this transport".into())) }
     }
 }

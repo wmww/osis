@@ -189,7 +189,7 @@ impl Seen {
             Input::Down { conn, .. } => Seen::Down { node, conn: *conn },
             Input::Tick => Seen::Tick { node, at: mono },
             Input::Wrote => Seen::Wrote { node },
-            Input::Discovered { addr } => Seen::Discovered { node, key: addr.key },
+            Input::Discovered { addr, .. } => Seen::Discovered { node, key: addr.key },
         }
     }
 }
@@ -1177,10 +1177,18 @@ impl World {
         self.deliver(i, Input::Wrote);
     }
 
-    /// Node `i` discovers node `j` (its address), as LAN discovery hands it up.
+    /// Node `i` hears node `j` on the LAN, where that listens under a key of its own.
     pub fn discover(&mut self, i: usize, j: usize) {
-        let addr = self.address(j);
-        self.deliver(i, Input::Discovered { addr });
+        let dialable = self.node(j).key.0;
+        self.announced(i, j, j, dialable);
+    }
+
+    /// Node `i` hears node `at` on the LAN, at its listener `n`, saying it is the node of dialable key `dialable`.
+    pub fn announced(&mut self, i: usize, at: usize, n: usize, dialable: [u8; 32]) {
+        let key = osis_base::hash::keyed_hash(&self.node(at).key.0, &n.to_be_bytes());
+        self.net.keys.insert(key, at);
+        let addr = Address { key, ..self.address(at) };
+        self.deliver(i, Input::Discovered { addr, tag: osis_transport::lan::tag(&dialable, &key) });
     }
 
     /// Node `i`'s dial state.

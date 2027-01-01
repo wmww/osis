@@ -1129,8 +1129,8 @@ impl<U: Udp> Transport for P2p<U> {
         self.listen_on(cfg, false)
     }
 
-    fn discover(&self) -> impl Future<Output = Result<Discovery<Self::Conn>, Error>> + Send {
-        self.discover_as(|c| c)
+    fn discover(&self, me: PublicKey) -> impl Future<Output = Result<Discovery<Self::Conn>, Error>> + Send {
+        self.discover_as(me, |c| c)
     }
 }
 
@@ -1167,7 +1167,7 @@ impl<U: Udp> P2p<U> {
     /// One LAN join (spec/sync-transport.md §4): a fresh key and a LAN listener at the first of
     /// `self.lan.listen` that binds (else the last URL's error), and its state in `joined`
     /// (nothing heard yet; no own key when it failed).
-    fn join(&self, joined: &Mutex<Joined>) -> Result<P2pListener<U>, Error> {
+    fn join(&self, dialable: &PublicKey, joined: &Mutex<Joined>) -> Result<P2pListener<U>, Error> {
         let cap = self.lan.recent();
         *lock(joined) = Joined::new(None, cap);
         let secret = StaticSecret::from_bytes(self.udp.seed()?);
@@ -1175,7 +1175,7 @@ impl<U: Udp> P2p<U> {
         for url in &self.lan.listen {
             match self.listen_on(ListenConfig { url: url.clone(), secret: secret.clone() }, true) {
                 Ok(l) => {
-                    *lock(joined) = Joined::new(Some(announcement(&l)), cap);
+                    *lock(joined) = Joined::new(Some(announcement(dialable, &l)), cap);
                     return Ok(l);
                 }
                 Err(e) => err = e,
@@ -1189,10 +1189,10 @@ impl<U: Udp> P2p<U> {
     /// runs the joins, each announcing `1 + repeats` times and handing up its listener's
     /// connections until the next join. A join is asked for by `Discovery::rejoin` (calls while
     /// one is pending make one) or a network change.
-    pub(crate) async fn discover_as<C: Send + 'static>(&self, wrap: fn(P2pConn<SConn<U>>) -> C) -> Result<Discovery<C>, Error> {
+    pub(crate) async fn discover_as<C: Send + 'static>(&self, dialable: PublicKey, wrap: fn(P2pConn<SConn<U>>) -> C) -> Result<Discovery<C>, Error> {
         let sock = self.udp.lan(self.lan.port).await?;
         let joined = Arc::new(Mutex::new(Joined::default()));
-        let first = self.join(&joined)?;
+        let first = self.join(&dialable, &joined)?;
         let (tx, rx) = mpsc::channel(ACCEPT_QUEUE);
         let rejoin = Arc::new(tokio::sync::Notify::new());
         let stop = Arc::new(Gate::default());
@@ -1209,14 +1209,14 @@ impl<U: Udp> P2p<U> {
                     let mut j = lock(&j);
                     (j.heard(&a, from), j.own())
                 };
-                if let Some(addr) = found {
+                if let Some((addr, tag)) = found {
                     // a newcomer missed this join's announcements: without an answer only this
                     // node could dial, and one that wants something of it later could not. An answer
                     // is answered once at most, as its key is then known
                     if let Some(own) = own {
                         let _ = s.announce(&own, from).await;
                     }
-                    if t.send(Found::Dial(addr)).await.is_err() {
+                    if t.send(Found::Dial(addr, tag)).await.is_err() {
                         return;
                     }
                     udp.sleep_ms(pace).await;
@@ -1230,7 +1230,7 @@ impl<U: Udp> P2p<U> {
             loop {
                 let ended = Arc::new(Gate::default());
                 if let Some(l) = listener.take() {
-                    me.udp.spawn(announce(me.udp.clone(), sock.clone(), me.lan.clone(), announcement(&l), ended.clone()));
+                    me.udp.spawn(announce(me.udp.clone(), sock.clone(), me.lan.clone(), announcement(&dialable, &l), ended.clone()));
                     me.udp.spawn(hand_up(l, tx.clone(), wrap, ended.clone()));
                 }
                 tokio::select! {
@@ -1242,17 +1242,17 @@ impl<U: Udp> P2p<U> {
                 if st.is_closed() {
                     return;
                 }
-                listener = me.join(&joined).ok();
+                listener = me.join(&dialable, &joined).ok();
             }
         });
         Ok(Discovery { rx, rejoin, stop })
     }
 }
 
-/// The announcement of listener `l`: its key and its socket's port (one socket serves both
+/// The announcement of listener `l` of the node of this dialable key: its key and its socket's port (one socket serves both
 /// families, so the port is the same on each).
-fn announcement<U: Udp>(l: &P2pListener<U>) -> crate::lan::Announce {
-    crate::lan::Announce { key: l.addr.key, port: l.sock.local().port() }
+fn announcement<U: Udp>(dialable: &PublicKey, l: &P2pListener<U>) -> crate::lan::Announce {
+    crate::lan::Announce { key: l.addr.key, tag: crate::lan::tag(dialable, &l.addr.key), port: l.sock.local().port() }
 }
 
 /// A join's announcements: at once, then `cfg.repeats` more `cfg.gap_ms` apart, to every target

@@ -110,7 +110,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("notify", Msg::Notify { sub_id: 27, payload: Payload::Delivery { value: Value::uint(9) } }),
         ("notify lapsed", Msg::Notify { sub_id: 27, payload: Payload::Lapsed }),
         ("notify too large", Msg::Notify { sub_id: 27, payload: Payload::TooLarge { source: Value::Str("t:reg.0".into()) } }),
-        ("seek", Msg::Seek { id: 32, tags: vec![[0x31; 32], [0x32; 32]] }),
+        ("seek", Msg::Seek { id: 32, tag: [0x31; 32] }),
         ("found", Msg::Found { id: 32, found: Some(([0x31; 32], proof(0x33))) }),
         ("found none", Msg::Found { id: 32, found: None }),
         ("resume", Msg::Resume { id: 34, nonce: [0x34; 32], tags: vec![([0x35; 32], Some(RecordAt { inc: [0x38; 16], count: i64::MAX as u64 })), ([0x36; 32], None)] }),

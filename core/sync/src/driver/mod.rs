@@ -28,7 +28,7 @@ use crate::status::{Status, SyncStatus};
 use crate::store::Store;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, FromEngine, Input, OrFail, Out, Result, Scope, SourceClass, SyncConfig, Unit, Waiting};
-use dials::{Dials, NodePeers, Why};
+use dials::{Dials, NodePeers};
 use crate::leave::Leave;
 use crate::life::Life;
 use osis_base::{Mono, Tid, Time};
@@ -567,7 +567,7 @@ impl Node {
             Input::Wrote => {
                 self.driver.dials.configure(&self.cfg.dial, self.mono);
             }
-            Input::Discovered { addr } => self.driver.dials.offer(Why::Discovered, None, addr, self.mono),
+            Input::Discovered { addr, tag } => self.driver.dials.heard(addr, tag, self.mono),
         }
         Ok(())
     }

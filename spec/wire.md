@@ -46,7 +46,6 @@ Not format constants (§11). Per-message caps: §11.2.
 | `MAX_SUBS` | 4096 live subscriptions per connection (§11.2) |
 | `MAX_CONNS_PER_CLIENT` | 8 authenticated sessions of one client's actor (§11.2) |
 | `MAX_WRITE_OPS` | 1024 ops in one `write` (§11.2) |
-| `MAX_SEEK_TAGS` | ⌊(`MAX_MESSAGE` − 64) / 34⌋ tags in one Seek (§11.2; an item's encoding is 34 bytes) |
 | `MAX_FETCH_IDS` | 1024 IDs in one Fetch (blob IDs) or bodies in one Want (§11.2) |
 | `MAX_RESUME_TAGS` | ⌊(`MAX_MESSAGE` − 64) / 63⌋ items in one Resume (§11.2; an item's encoding is at most 63 bytes) |
 
@@ -254,7 +253,7 @@ Reply     [26, id, outcome]
 Sub       [27, id, max_reply, filter]          -> Reply | Error
 Unsub     [28, id, sub_id]                     -> Ok
 Notify    [29, 0, sub_id, payload]
-Seek      [32, id, [tag*]]                     -> Found | Error
+Seek      [32, id, tag]                        -> Found | Error
 Found     [33, id, Opt([tag, proof])]
 Prove     [36, id, name, proof]                -> Ok | Error
 Resume    [34, id, nonce, [[tag, Opt(at)]*]]  -> Resumed | Error
@@ -280,7 +279,7 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
 Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-streams.md §1 Reply bound, and for the client port below.
 
 - **Shared-set request ids**: either side sets the top bit in the id of a NoRecord (its id is `2^31`), Pull, Fetch or Want, and leaves it clear in every other request's. So an Error, FetchReply or Wanted with such an id answers such a request.
-- **Seek**, **Found**, **Prove** (spec/sync-opens.md §2): a `tag` is 32 bytes, that of a node name n `BLAKE3(key = n, "seek" || listener transport key || dialer challenge || listener challenge)`. A Found's is that of a name n whose tag the Seek it answers had, `BLAKE3(key = n, "found" || ...)`. `name` is a node name, 32 bytes. A `proof` proves its actor (§1 Signed), under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key, actor, [key_id+]]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key.
+- **Seek**, **Found**, **Prove** (spec/sync-opens.md §2): a `tag` is 32 bytes, that of a node name n `BLAKE3(key = n, "seek" || listener transport key || dialer challenge || listener challenge)`. A Found's is that of the name n whose tag the Seek it answers had, `BLAKE3(key = n, "found" || ...)`. `name` is a node name, 32 bytes. A `proof` proves its actor (§1 Signed), under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key, actor, [key_id+]]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key.
 - **Resume**, **Resumed**, **NoRecord** (spec/sync-opens.md §5): `nonce` 32 random bytes, each side's own; `tag` 32 bytes, in Resume one per record listed, as many as fit, and in Resumed that of a listed record the listener holds, if any. `at` is the latest position of that record the sender of the message was given by the other side, none where it was given none. A position's `incarnation` is 16 bytes (Record position).
 - **Units** (spec/sync-opens.md §4):
   - `kind`: 0 size (no units; `n` the number of units the sender may name as reader or store), 1 list (a page of the sender's list), 2 name (units the sender names, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names too, each with its class; a thing it wants by its thing unit's name, whichever unit of it the page names).
@@ -298,7 +297,7 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` i
 - **Want** (spec/sync-streams.md §4 Want): bodies (spec/sync-judgement.md §1), each its commit's ID and its expiry, by unit, each at most once per unit. **Wanted**: one item per body asked, in request order (spec/sync-streams.md §1 Reply bound), each the commit ID and its entry under the item's unit, or none; the blob ID is the blob's (§5).
 - **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, or of the actor whose key unit alone is shown; role commits of the thing as certificate copies (spec/sync-judgement.md §2), each after those it names that go with it, in one message or several; the records needed (§3), each its record blob's plaintext as a byte string, an actor's before its successions, each of these after those it names; and the blobs those commits link (spec/sync-judgement.md §2 Linked blobs), each in the message of its commit, with that commit's index in the message and after the blob that links it. A receiver takes a blob only where the commit waits for it. A commit whose blobs do not fit one message goes without them. One that shows neither a commit nor a record is malformed.
 - **Delete** (spec/sync-store.md §6): `salt` 16 bytes. Status gives one code per item in order.
-- **Per-message caps**: Seek `MAX_SEEK_TAGS` tags; Resume `MAX_RESUME_TAGS` items; Units 4096 units; Fetch and Want `MAX_FETCH_IDS` items in all; Delete 1024 items.
+- **Per-message caps**: Resume `MAX_RESUME_TAGS` items; Units 4096 units; Fetch and Want `MAX_FETCH_IDS` items in all; Delete 1024 items.
 - **Status codes**:
 
   | code | meaning |

@@ -272,8 +272,8 @@ pub enum Msg {
     Sub { id: Id, max_reply: u64, filter: Value },
     Unsub { id: Id, sub_id: Id },
     Notify { sub_id: Id, payload: Payload },
-    /// The node names the dialer looks for here, each as its tag on this connection (`osis_crypto::kdf::seek_tag`).
-    Seek { id: Id, tags: Vec<[u8; 32]> },
+    /// The node name the dialer looks for here, as its tag on this connection (`osis_crypto::kdf::seek_tag`).
+    Seek { id: Id, tag: [u8; 32] },
     /// The tag of a name the listener has, with its proof as that name's actor.
     Found { id: Id, found: Option<([u8; 32], Proof)> },
     /// The sender's proof as the one actor it shows on the connection, with its node name for that actor.
@@ -492,7 +492,7 @@ impl Msg {
             M::Sub { max_reply, filter, .. } => vec![k, id, Value::uint(*max_reply), filter.clone()],
             M::Unsub { sub_id, .. } => vec![k, id, Value::uint(u64::from(*sub_id))],
             M::Notify { sub_id, payload } => vec![k, id, Value::uint(u64::from(*sub_id)), payload.to_value()],
-            M::Seek { tags, .. } => vec![k, id, Value::List(tags.iter().map(|t| Value::bytes(t)).collect())],
+            M::Seek { tag, .. } => vec![k, id, Value::bytes(tag)],
             M::Found { found, .. } => vec![k, id, Value::opt(found.as_ref().map(|(t, p)| Value::List(vec![Value::bytes(t), p.to_value()])))],
             M::Prove { name, proof, .. } => vec![k, id, Value::bytes(name), proof.to_value()],
             M::Resume { nonce, tags, .. } => vec![k, id, Value::bytes(nonce), Value::List(tags.iter().map(|(t, at)| Value::List(vec![Value::bytes(t), Value::opt(at.as_ref().map(RecordAt::value))])).collect())],
@@ -594,7 +594,7 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
         27 => Msg::Sub { id, max_reply: max_reply(f)?, filter: value(f.next()?)? },
         28 => Msg::Unsub { id, sub_id: sub_id(f)? },
         29 => Msg::Notify { sub_id: sub_id(f)?, payload: Payload::from_value(f.next()?)? },
-        32 => Msg::Seek { id, tags: f.list(0, MAX_SEEK_TAGS, "seek tags")?.into_iter().map(|v| dec::fixed(v, "tag")).collect::<Result<_, _>>()? },
+        32 => Msg::Seek { id, tag: f.fixed()? },
         33 => Msg::Found { id, found: f.opt()?.map(|v| dec::tuple(v, "found", |g| Ok((g.fixed()?, Proof::from_value(g.next()?)?)))).transpose()? },
         36 => Msg::Prove { id, name: f.fixed()?, proof: Proof::from_value(f.next()?)? },
         34 => Msg::Resume {

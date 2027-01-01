@@ -1,6 +1,6 @@
 //! LAN discovery (spec/sync-transport.md §4): announcements of a transport key fresh per
-//! network join, never the dialable key, and nothing else (no tag, secret or signature): a
-//! datagram `"osis lan 2"` || key || be16 port, broadcast on the IPv4 LAN and multicast to the
+//! network join, with a tag by which who knows the node's dialable key tells whose it is (`tag`), and
+//! nobody else: a datagram `"osis lan 3"` || key || tag || be16 port, broadcast on the IPv4 LAN and multicast to the
 //! IPv6 all-nodes address. `LanSocket` sends and hears them (`Lan`: UDP sockets; `nat::MemLan`: a
 //! LAN segment of the NAT model) and tells a network change. `Joined` is one join's state: its own
 //! key and the keys it handed up lately. `P2p::discover` runs the loop. A LAN listener serves
@@ -12,9 +12,9 @@ use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::task::Poll;
 
-const MAGIC: &[u8; 10] = b"osis lan 2";
+const MAGIC: &[u8; 10] = b"osis lan 3";
 /// Datagram length.
-pub const LEN: usize = 10 + 32 + 2;
+pub const LEN: usize = 10 + 32 + 32 + 2;
 /// The UDP port announcements go to.
 pub const PORT: u16 = 47_380;
 
@@ -78,10 +78,17 @@ pub fn if_inet6(text: &str) -> Vec<(Ipv6Addr, u32)> {
         .collect()
 }
 
-/// One announcement: a join's transport key and its listener's port on the datagram's family.
+/// The tag of the node of dialable key `dialable` in an announcement of transport key `key`. Who knows both tells whose the
+/// announcement is; to anybody else no two of a node's look alike.
+pub fn tag(dialable: &PublicKey, key: &PublicKey) -> [u8; 32] {
+    osis_base::hash::keyed_hash(dialable, &[&b"lan"[..], key].concat())
+}
+
+/// One announcement: a join's transport key, the node's `tag` and its listener's port on the datagram's family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Announce {
     pub key: PublicKey,
+    pub tag: [u8; 32],
     pub port: u16,
 }
 
@@ -89,9 +96,11 @@ impl Announce {
     pub fn encode(&self) -> [u8; LEN] {
         let mut b = [0u8; LEN];
         let (m, rest) = b.split_at_mut(MAGIC.len());
-        let (k, p) = rest.split_at_mut(32);
+        let (k, rest) = rest.split_at_mut(32);
+        let (t, p) = rest.split_at_mut(32);
         m.copy_from_slice(MAGIC);
         k.copy_from_slice(&self.key);
+        t.copy_from_slice(&self.tag);
         p.copy_from_slice(&self.port.to_be_bytes());
         b
     }
@@ -99,9 +108,10 @@ impl Announce {
     /// None for any other datagram.
     pub fn decode(b: &[u8]) -> Option<Announce> {
         let rest = b.strip_prefix(&MAGIC[..])?;
-        let (key, port) = rest.split_first_chunk::<32>()?;
+        let (key, rest) = rest.split_first_chunk::<32>()?;
+        let (tag, port) = rest.split_first_chunk::<32>()?;
         let port: [u8; 2] = port.try_into().ok()?;
-        Some(Announce { key: *key, port: u16::from_be_bytes(port) })
+        Some(Announce { key: *key, tag: *tag, port: u16::from_be_bytes(port) })
     }
 
     /// Where to dial the announcer, given the datagram's source address (an IPv6 link-local
@@ -134,9 +144,9 @@ impl Joined {
         self.own
     }
 
-    /// An announcement heard from `from`: where to dial its key; none for a source that cannot
+    /// An announcement heard from `from`: where to dial its key, and its tag; none for a source that cannot
     /// be on the LAN (`is_local`), this join's own key, or a key among the last `cap` handed up.
-    pub fn heard(&mut self, a: &Announce, from: SocketAddr) -> Option<Address> {
+    pub fn heard(&mut self, a: &Announce, from: SocketAddr) -> Option<(Address, [u8; 32])> {
         if !is_local(from.ip()) || self.own.is_some_and(|o| o.key == a.key) || self.recent.contains(&a.key) {
             return None;
         }
@@ -146,7 +156,7 @@ impl Joined {
             }
             self.recent.push_back(a.key);
         }
-        Some(a.address(from))
+        Some((a.address(from), a.tag))
     }
 }
 
@@ -196,11 +206,11 @@ impl Default for LanConfig {
     }
 }
 
-/// What discovery hands up (spec/sync-transport.md §1): a dial candidate, or a connection its
+/// What discovery hands up (spec/sync-transport.md §1): an announced address with its tag, or a connection its
 /// own listener accepted, with that listener's key (this join's transport key: the transport key
 /// of the connection's sessions, spec/wire.md §11.1).
 pub enum Found<C> {
-    Dial(Address),
+    Dial(Address, [u8; 32]),
     Conn(C, crate::PublicKey),
 }
 
@@ -479,22 +489,23 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
 
-    // spec/sync-transport.md §4 (announcement): exactly 44 bytes, `"osis lan 2"`, the join's key,
-    // the be16 port, nothing else; dialed at the sender's address and the announced port with
+    // spec/sync-transport.md §4 (announcement): exactly 76 bytes, `"osis lan 3"`, the join's key,
+    // the node's tag, the be16 port, nothing else; dialed at the sender's address and the announced port with
     // the announced key; any other datagram is ignored.
     #[test]
     fn announce_round_trip() {
-        let a = Announce { key: [2; 32], port: 4433 };
+        let a = Announce { key: [2; 32], tag: [7; 32], port: 4433 };
         let b = a.encode();
-        assert_eq!(b.len(), 44);
-        assert_eq!(&b[..10], b"osis lan 2");
+        assert_eq!(b.len(), 76);
+        assert_eq!(&b[..10], b"osis lan 3");
         assert_eq!(&b[10..42], &[2; 32]);
-        assert_eq!(&b[42..], &4433u16.to_be_bytes());
+        assert_eq!(&b[42..74], &[7; 32]);
+        assert_eq!(&b[74..], &4433u16.to_be_bytes());
         assert_eq!(Announce::decode(&b), Some(a));
         assert_eq!(Announce::decode(&b[..LEN - 1]), None);
         assert_eq!(Announce::decode(&[&b[..], &[0]].concat()), None);
         let mut bad = b;
-        bad[9] = b'1';
+        bad[9] = b'2';
         assert_eq!(Announce::decode(&bad), None);
         let addr = a.address("192.168.1.5:47380".parse().unwrap());
         assert_eq!(addr, Address { url: "peer://192.168.1.5:4433".into(), key: [2; 32] });
@@ -510,14 +521,14 @@ mod tests {
     // join dials it again; a join with nothing to remember dials every announcement.
     #[test]
     fn heard_once_per_join() {
-        let mut j = Joined::new(Some(Announce { key: [1; 32], port: 9 }), 4);
-        let other = Announce { key: [2; 32], port: 9 };
+        let mut j = Joined::new(Some(Announce { key: [1; 32], tag: [7; 32], port: 9 }), 4);
+        let other = Announce { key: [2; 32], tag: [7; 32], port: 9 };
         let from: SocketAddr = "192.168.1.5:47380".parse().unwrap();
-        assert_eq!(j.heard(&Announce { key: [1; 32], port: 9 }, from), None, "own key");
+        assert_eq!(j.heard(&Announce { key: [1; 32], tag: [7; 32], port: 9 }, from), None, "own key");
         assert_eq!(j.heard(&other, "8.8.8.8:47380".parse().unwrap()), None, "not on the LAN");
-        assert_eq!(j.heard(&other, from), Some(Address { url: "peer://192.168.1.5:9".into(), key: [2; 32] }));
+        assert_eq!(j.heard(&other, from), Some((Address { url: "peer://192.168.1.5:9".into(), key: [2; 32] }, [7; 32])));
         assert_eq!(j.heard(&other, "10.0.0.7:47380".parse().unwrap()), None, "once per join");
-        let mut j = Joined::new(Some(Announce { key: [4; 32], port: 9 }), 4);
+        let mut j = Joined::new(Some(Announce { key: [4; 32], tag: [7; 32], port: 9 }), 4);
         assert!(j.heard(&other, from).is_some(), "a new join dials it again");
         assert!(Joined::new(None, 4).heard(&other, from).is_some(), "a join without a listener still dials");
         let mut j = Joined::new(None, 0);
@@ -574,7 +585,7 @@ mod tests {
     async fn announce_over_udp() {
         let rx = Lan::bind(0).await.unwrap();
         let tx = Lan::bind(0).await.unwrap();
-        let a = Announce { key: [4; 32], port: 9 };
+        let a = Announce { key: [4; 32], tag: [7; 32], port: 9 };
         tx.announce(&a, SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), rx.port())).await.unwrap();
         let (got, from) = rx.recv().await.unwrap();
         assert_eq!(got, a);
@@ -596,7 +607,7 @@ mod tests {
         let a = Lan::bind(0).await.unwrap();
         let b = Lan::bind(a.port()).await.unwrap();
         let tx = Lan::bind(0).await.unwrap();
-        let msg = Announce { key: [8; 32], port: 7 };
+        let msg = Announce { key: [8; 32], tag: [7; 32], port: 7 };
         tx.announce(&msg, SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 255, 255, 255)), a.port())).await.unwrap();
         for s in [&a, &b] {
             let (got, _) = tokio::time::timeout(std::time::Duration::from_secs(5), s.recv()).await.unwrap().unwrap();
@@ -619,7 +630,7 @@ mod tests {
         if !rx.has_v6() || scopes.is_empty() {
             return;
         }
-        let a = Announce { key: [7; 32], port: 9 };
+        let a = Announce { key: [7; 32], tag: [7; 32], port: 9 };
         for sc in &scopes {
             tx.announce(&a, multicast_on(rx.port(), *sc)).await.unwrap();
         }
