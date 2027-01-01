@@ -71,7 +71,6 @@ impl Freed {
     fn row(&self) -> (BlobId, Tid) {
         (self.link.blob, self.tid)
     }
-
 }
 rec!(Freed { tid, link, leaf, judged, memory });
 
@@ -120,8 +119,8 @@ fn remove_row(tx: &mut Tx<'_>, k: &(BlobId, Tid)) {
     }
 }
 
-fn put(tx: &mut Tx<'_>, f: Freed) {
-    tx.core.ix.freed.rows.put(FreedRows(()), f.row(), Arc::new(f));
+fn put(tx: &mut Tx<'_>, f: Arc<Freed>) {
+    tx.core.ix.freed.rows.put(FreedRows(()), f.row(), f);
 }
 
 /// At an open: each walked row is in `FreedLinks::freed` as it was left; the table judges it again.
@@ -158,18 +157,16 @@ pub(crate) fn free_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> 
     let Some(a) = m.header.aspects.get(ai) else { return Ok(()) };
     let (tid, memory) = (a.tid, m.view.memory);
     for link in part_links(tx, c, ai)? {
-        add(tx, Freed::new(tid, link, false, memory))?;
+        add(tx, Freed::new(tid, link, false, memory));
     }
     Ok(())
 }
 
 /// Adds `f` unless its piece is in the set already.
-fn add(tx: &mut Tx<'_>, f: Freed) -> Result<()> {
-    if tx.core.ix.freed.rows.contains_key(&f.row()) {
-        return Ok(());
+fn add(tx: &mut Tx<'_>, f: Freed) {
+    if !tx.core.ix.freed.rows.contains_key(&f.row()) {
+        put(tx, Arc::new(f));
     }
-    put(tx, f);
-    Ok(())
 }
 
 /// What a freed link's verdict says of it.
@@ -208,8 +205,11 @@ fn judge(j: &mut Judge<'_, '_>, k: &(BlobId, Tid)) -> Fate {
     let st = j.st();
     let (b, t) = k;
     let Some(f) = st.ix.freed.rows.get(k).cloned() else { return Fate::Leaves };
-    // no dedup secret: nothing is a piece of the thing by any link
-    let Some(d) = st.dedup(t) else { return Fate::Leaves };
+    // Invariant: a thing's freed links go with its record (`lost`), so its dedup secret is held
+    let Some(d) = st.dedup(t) else {
+        debug_assert!(false, "a freed link of {t}, whose record is not held");
+        return Fate::Leaves;
+    };
     // what a held source links below a node not held is unknown: every link of the thing waits
     if st.reach.missing(t).is_none_or(|m| !m.is_empty()) {
         return Fate::Waits;
@@ -270,20 +270,12 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 fn act(tx: &mut Tx<'_>, k: &(BlobId, Tid), v: Fate) -> Result<()> {
     let Some(f) = tx.core.ix.freed.rows.get(k).cloned() else { return Ok(()) };
     match v {
-        Fate::Leaves => {
-            remove_row(tx, k);
-            Ok(())
-        }
-        Fate::Waits => {
-            tx.core.ix.freed.freed.remove(k);
-            Ok(())
-        }
-        Fate::Freed => {
-            tx.core.ix.freed.freed.insert(*k, f);
-            Ok(())
-        }
-        Fate::Walk => walk(tx, (*f).clone()),
+        Fate::Leaves => remove_row(tx, k),
+        Fate::Waits => drop(tx.core.ix.freed.freed.remove(k)),
+        Fate::Freed => drop(tx.core.ix.freed.freed.insert(*k, f)),
+        Fate::Walk => walk(tx, (*f).clone())?,
     }
+    Ok(())
 }
 
 /// Walks freed link `f`: a node's links join the set, its bytes go here, and it keeps no key,
@@ -298,7 +290,7 @@ fn walk(tx: &mut Tx<'_>, mut f: Freed) -> Result<()> {
             && let Some((leaf, links)) = crate::engine::large::kids_of(Some(&d), &crate::engine::large::opens(&f.link), &bytes)
         {
             for link in links {
-                add(tx, Freed::new(t, link, leaf, f.memory))?;
+                add(tx, Freed::new(t, link, leaf, f.memory));
             }
         }
         tx.blobs.release(&f.link.blob, f.memory)?;
@@ -306,10 +298,9 @@ fn walk(tx: &mut Tx<'_>, mut f: Freed) -> Result<()> {
     f.judged = true;
     f.link.salt = osis_crypto::piece_salt(&d, &f.link.key);
     f.link.key = [0; 32];
-    let k = f.row();
     let f = Arc::new(f);
-    put(tx, (*f).clone());
-    tx.core.ix.freed.freed.insert(k, f);
+    put(tx, f.clone());
+    tx.core.ix.freed.freed.insert(f.row(), f);
     Ok(())
 }
 
@@ -385,6 +376,4 @@ impl Engine {
             Ok(())
         })
     }
-
-
 }

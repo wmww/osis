@@ -20,7 +20,7 @@ pub struct Finding(());
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 2;
 
-/// The pend table (`Core::pend`).
+/// The pend table (`apply::Kept::pend`).
 pub(crate) type Table = Verdicts<CommitId, Stands>;
 
 /// A new table, its subjects the pending set's keys.
@@ -71,9 +71,9 @@ pub enum Await {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     pub stands: Stands,
-    pub awaits: Vec<Await>,
+    pub awaits: BTreeSet<Await>,
     /// The things it writes on.
-    pub on: Vec<Tid>,
+    pub on: BTreeSet<Tid>,
     /// The things it needs held while it pends (`retention::needed`): its author, as a held commit's, and the actor or thing whose
     /// record or keys it awaits first.
     pub needs: BTreeSet<RecordId>,
@@ -85,7 +85,7 @@ pub(crate) fn judge(j: &mut Judge<'_, '_>, id: &CommitId) -> Stands {
 }
 
 /// The things a copy's header writes on, and its author.
-type Names = (Vec<Tid>, BTreeSet<RecordId>);
+type Names = (BTreeSet<Tid>, BTreeSet<RecordId>);
 
 fn names(h: &osis_commit::Header) -> Names {
     (h.aspects.iter().map(|a| a.tid).collect(), BTreeSet::from([RecordId::Actor(h.author())]))
@@ -151,38 +151,30 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
 }
 
 impl Stands {
-    /// What it awaits (`Await`): the records not held its waits name, the things entering.
-    fn awaits(&self, held: impl Fn(&Tid) -> bool) -> Vec<Await> {
-        let Stands::Waits { head, parts, .. } = self else { return Vec::new() };
-        let reasons = head.iter().chain(parts.iter().filter_map(|(_, p)| match p {
+    /// Each reason it waits for, its header's and its parts'.
+    fn reasons(&self) -> impl Iterator<Item = &Reason> {
+        let (head, parts) = match self {
+            Stands::Waits { head, parts, .. } => (&head[..], &parts[..]),
+            _ => Default::default(),
+        };
+        head.iter().chain(parts.iter().filter_map(|(_, p)| match p {
             Part::Waits(r) | Part::Gone(Some(r)) => Some(r),
             _ => None,
-        }));
-        let mut out: Vec<Await> = reasons
-            .filter_map(|r| match r {
-                Reason::UnknownCreated(t) if !held(t) => Some(Await::Record(*t)),
-                Reason::Outside(t) => Some(Await::Enters(*t)),
-                _ => None,
-            })
-            .collect();
-        out.sort();
-        out.dedup();
-        out
+        }))
+    }
+
+    /// What it awaits (`Await`): the records not held its waits name, the things entering.
+    fn awaits(&self, held: impl Fn(&Tid) -> bool) -> BTreeSet<Await> {
+        self.reasons().filter_map(|r| match r {
+            Reason::UnknownCreated(t) if !held(t) => Some(Await::Record(*t)),
+            Reason::Outside(t) => Some(Await::Enters(*t)),
+            _ => None,
+        }).collect()
     }
 
     /// The records its waits name, held or not.
     pub(crate) fn records(&self) -> Vec<Tid> {
-        let Stands::Waits { head, parts, .. } = self else { return Vec::new() };
-        head.iter()
-            .chain(parts.iter().filter_map(|(_, p)| match p {
-                Part::Waits(r) | Part::Gone(Some(r)) => Some(r),
-                _ => None,
-            }))
-            .filter_map(|r| match r {
-                Reason::UnknownCreated(t) => Some(*t),
-                _ => None,
-            })
-            .collect()
+        self.reasons().filter_map(|r| if let Reason::UnknownCreated(t) = r { Some(*t) } else { None }).collect()
     }
 }
 
@@ -232,40 +224,17 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
     if old.as_deref() == now.as_ref() {
         return;
     }
-    let was: BTreeSet<Await> = old.iter().flat_map(|f| f.awaits.iter().copied()).collect();
-    let is: BTreeSet<Await> = now.iter().flat_map(|f| f.awaits.iter().copied()).collect();
-    let needed = old.as_deref().map(|f| f.needs.clone()).unwrap_or_default();
-    let needs = now.as_ref().map(|f| f.needs.clone()).unwrap_or_default();
-    for t in needed.difference(&needs) {
-        tx.core.ix.pend_by.own(Finding(())).remove(t, id);
-    }
-    for t in needs.difference(&needed) {
-        tx.core.ix.pend_by.own(Finding(())).insert(*t, *id);
-    }
-    let on = |f: Option<&Found>| f.iter().flat_map(|f| f.on.iter().copied()).collect::<BTreeSet<Tid>>();
-    let (was_on, is_on) = (on(old.as_deref()), on(now.as_ref()));
-    for t in was_on.difference(&is_on) {
-        tx.core.ix.pend_on.own(Finding(())).remove(t, id);
-    }
-    for t in is_on.difference(&was_on) {
-        tx.core.ix.pend_on.own(Finding(())).insert(*t, *id);
-    }
-    for w in was.difference(&is) {
-        tx.core.ix.awaits.own(Finding(())).remove(w, id);
-    }
-    for w in is.difference(&was) {
-        tx.core.ix.awaits.own(Finding(())).insert(*w, *id);
-        match w {
-            Await::Record(t) => {
-                // judged once the pass ends: a record nothing needs is not awaited (`retention::needed`)
-                tx.core.note_arrived(*t);
-            }
-            // the thing is judged once the pass ends (`retention::needed`); what comes to wait on
-            // its entry may have no carrier from now, so it waits from now (`carriers::pend_over`)
-            Await::Enters(t) => {
-                tx.core.note_arrived(*t);
-                super::waits::grace_from_now(tx.core, id);
-            }
+    let (ix, was, is) = (&mut tx.core.ix, old.as_deref(), now.as_ref());
+    refile(ix.pend_by.own(Finding(())), id, was.map(|f| &f.needs), is.map(|f| &f.needs));
+    refile(ix.pend_on.own(Finding(())), id, was.map(|f| &f.on), is.map(|f| &f.on));
+    let anew = refile(ix.awaits.own(Finding(())), id, was.map(|f| &f.awaits), is.map(|f| &f.awaits));
+    for w in anew {
+        // judged once the pass ends: a record or thing nothing needs is not awaited (`retention::needed`)
+        let (Await::Record(t) | Await::Enters(t)) = w;
+        tx.core.note_arrived(t);
+        // what comes to wait on a thing's entry may have no carrier from now, so it waits from now (`carriers::pend_over`)
+        if let Await::Enters(_) = w {
+            super::waits::grace_from_now(tx.core, id);
         }
     }
     match now {
@@ -274,13 +243,25 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
     }
 }
 
+/// Files `id` in `by` under what it has now (`is`), no longer under what it had alone (`was`): what it has anew.
+fn refile<K: Ord + Clone + std::hash::Hash + Send + Sync + 'static>(by: &mut crate::engine::maps::JSetMap<K, CommitId>, id: &CommitId, was: Option<&BTreeSet<K>>, is: Option<&BTreeSet<K>>) -> Vec<K> {
+    let none = BTreeSet::new();
+    let (was, is) = (was.unwrap_or(&none), is.unwrap_or(&none));
+    for k in was.difference(is) {
+        by.remove(k, id);
+    }
+    let anew: Vec<K> = is.difference(was).cloned().collect();
+    anew.iter().for_each(|k| _ = by.insert(k.clone(), *id));
+    anew
+}
+
 /// The stored copies to examine: those whose verdict, judged again where what it read moved,
 /// differs from what their last examination found (`memo::Verdicts::due`). A copy given and not
 /// examined (a unit taken alone, a rollback) is given again until it agrees.
 pub(crate) fn due(tx: &mut Tx<'_>) -> BTreeSet<CommitId> {
     let due = crate::engine::tables::judged(
         tx,
-        |c| &mut c.pend,
+        |c| &mut c.applying.pend,
         |tx, k| tx.core.ix.pending.contains_key(k),
         |tx, k| judge(&mut Judge::of(tx), k),
         |tx, k, v| tx.core.ix.pend_found.get(k).is_some_and(|f| f.stands == *v),

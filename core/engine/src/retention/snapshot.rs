@@ -958,12 +958,12 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Act
 }
 
 /// Whether this node may write a snapshot of `(tid, ak)` now: what it waits for among the held inputs
-/// (`write::may_write_held`), then an actor to write it as (`State::writer`) holding the strictest role a write the
+/// (`write::may_write_on`), then an actor to write it as (`State::writer`) holding the strictest role a write the
 /// snapshot carries could need (`need_to_snapshot`). What a purge-on-replace cover, the compaction trigger and an owed
 /// re-snapshot ask, and `write_snapshot`'s check, whose own commit is judged at its stamp. Reads no body.
 /// `skip`: tests let local commits break the writer-side role rules (`Faults::skip_writer_rules`).
 pub(crate) fn may_snapshot(st: &State, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> MayWrite {
-    match crate::engine::write::may_write_held(st, tid) {
+    match crate::engine::write::may_write_on(st, tid) {
         MayWrite::Later => MayWrite::Later,
         _ if need_to_snapshot(ak, memory, skip).is_some_and(|need| st.writer(&[(*tid, need)], None).is_none()) => MayWrite::No,
         held => held,

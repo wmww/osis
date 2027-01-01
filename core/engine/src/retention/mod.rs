@@ -967,7 +967,7 @@ impl Engine {
             return false;
         }
         let _j = self.core.time.judging(self.wall().0.max(self.core.time.writer()));
-        !self.core.tables.moved().is_empty() || self.core.pend.as_ref().is_some_and(|t| t.moved())
+        !self.core.tables.moved().is_empty() || self.core.applying.pend.as_ref().is_some_and(|t| t.moved())
     }
 
     /// Whether part `ai` of commit `c` is held.

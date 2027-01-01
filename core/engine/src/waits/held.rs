@@ -132,9 +132,9 @@ impl Engine {
         })
     }
 
-    /// A complete pass of `s` begun at place `began` ended (spec/sync-status.md §1): kept durably, the
+    /// A complete pass of `s` begun at place `began` (`begin_pass`) ended (spec/sync-status.md §1): kept durably, the
     /// last one alone per unit, while this node reads `s`.
-    pub(crate) fn note_complete_pass_now(&mut self, s: &Unit, began: u64) -> Result<()> {
+    pub fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
         let s = *s;
         let reads = self.judged(|st| match s {
             Unit::Keys(f) => st.syncs_keys(&f),
@@ -198,8 +198,10 @@ impl Engine {
         }
     }
 
-    /// Begins a complete pass: the next pass place.
-    pub(crate) fn begin_pass_now(&mut self) -> u64 {
+    /// Begins a complete pass: the next pass place, one count with the role commits' arrivals
+    /// from elsewhere, so a pass begun at place `p` counts for a want at `since` only when
+    /// `p > since`.
+    pub fn begin_pass(&mut self) -> u64 {
         self.core.place += 1;
         self.core.place
     }

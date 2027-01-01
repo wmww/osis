@@ -35,12 +35,9 @@ impl State {
 impl Engine {
     /// See `Engine::dial_peers`.
     pub(crate) fn dial_peers_now(&mut self, s: &Unit) -> Result<Arc<Vec<DialHint>>> {
-        let Some(holding) = self.sync_held(s)? else { return Ok(Arc::default()) };
-        if holding != Holding::Read {
-            return Ok(Arc::default());
-        }
+        let (Some(t), Some(Holding::Read)) = (s.tid(), self.sync_held(s)?) else { return Ok(Arc::default()) };
         // every entry, though two name one key: whoever writes the list may name another node's
-        let list = self.get_typed(&s.tid().unwrap_or(self.core.root()), &ct::DIAL)?.unwrap_or_default();
+        let list = self.get_typed(&t, &ct::DIAL)?.unwrap_or_default();
         Ok(Arc::new(list.into_iter().filter(|x| !x.1.urls.is_empty()).filter_map(|(n, d)| Some(DialHint { dialable: d.key.as_slice().try_into().ok()?, name: n, urls: d.urls })).collect()))
     }
 

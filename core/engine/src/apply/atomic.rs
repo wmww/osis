@@ -45,11 +45,11 @@ fn overlaps(core: &Core, id: &CommitId, h: &Header) -> BTreeSet<CommitId> {
     let src = h.form.own_source(h.author(), *id);
     for a in &h.aspects {
         if let Some(m) = core.ix.ranges.get(&(a.tid, a.ak.clone(), src.clone())) {
-            for ((lo, c), hi) in m.range(..(a.hi, CommitId([0; 32]))).rev() {
+            for ((_, c), hi) in m.range(..(a.hi, CommitId([0; 32]))).rev() {
                 osis_base::costs::count("session ranges compared", 1);
                 if *hi > a.lo {
                     out.extend((c != id).then_some(*c));
-                } else if lo < hi && !core.ix.void.contains(c) {
+                } else if !core.ix.void.contains(c) {
                     // the ranges of commits not void are disjoint: what begins below this one ends below it
                     break;
                 }
@@ -139,7 +139,7 @@ pub(super) fn in_order(parts: &Parts) -> Vec<(usize, PartRef<'_>)> {
     v
 }
 
-/// A streamed delta's pages, read through the transaction the code joining its pieces holds too
+/// A part's pages, read through a transaction that the code joining its pieces may hold too
 /// (`each_piece`): each borrows it in turn.
 struct SharedPages<'c, 't, R: ?Sized> {
     tx: &'c RefCell<&'t mut R>,
@@ -158,23 +158,6 @@ impl<R: Reads + ?Sized> osis_crdt::PageSource for SharedPages<'_, '_, R> {
     }
 }
 
-/// The pages of a part read through a transaction nothing else borrows meanwhile
-/// (`stream_opened`).
-struct TxPages<'t, R: ?Sized> {
-    tx: &'t mut R,
-    dedup: &'t osis_crypto::Secret32,
-}
-
-impl<R: Reads + ?Sized> osis_crdt::PageSource for TxPages<'_, R> {
-    fn get(&mut self, link: &osis_base::Link) -> std::result::Result<Vec<u8>, osis_crdt::PageError> {
-        let mut blobs = crate::engine::reads::Fetch(&mut *self.tx);
-        let page = osis_blob::BlobReader::new(self.dedup, &mut blobs).get(link)?;
-        // counted: tests read how many stored bytes a stream decoded
-        osis_base::costs::count("stream: bytes", page.len() as u64);
-        Ok(page)
-    }
-}
-
 /// Opens the checked delta of commit `id`'s part on aspect `ai` (header `h`, its thing's `dedup`
 /// secret) decode-only, its root decoded once (`osis_crdt::open_checked`): with a snapshot's
 /// frontiers and `Absorbed`.
@@ -184,7 +167,8 @@ pub(super) fn open_stored<R: Reads + ?Sized>(tx: &mut R, h: &Header, id: &Commit
     osis_base::costs::count("stream: roots", 1);
     let mut interner = osis_crdt::Interner::new();
     let cx = osis_commit::delta_ctx(h, id, ai, &mut interner).map_err(|_| Error::Corrupt("a verified delta failed to decode again"))?;
-    let mut pages = TxPages { tx, dedup };
+    let tx = RefCell::new(tx);
+    let mut pages = SharedPages { tx: &tx, dedup };
     let opened = osis_crdt::open_checked(delta, &cx, &mut interner, Some(&mut pages)).map_err(bad)?;
     let gives = (cx.kind == osis_crdt::DeltaKind::Snapshot).then(|| {
         let x = opened.head();
@@ -195,7 +179,8 @@ pub(super) fn open_stored<R: Reads + ?Sized>(tx: &mut R, h: &Header, id: &Commit
 
 /// Hands `f` the pages of an opened part (`open_stored`) that `want` names.
 pub(super) fn stream_opened<R: Reads + ?Sized>(tx: &mut R, opened: &mut osis_crdt::Opened, dedup: &osis_crypto::Secret32, want: osis_crdt::Want<'_>, f: &mut dyn FnMut(osis_crdt::Piece)) -> Result<()> {
-    let mut pages = TxPages { tx, dedup };
+    let tx = RefCell::new(tx);
+    let mut pages = SharedPages { tx: &tx, dedup };
     opened.pages(&mut osis_crdt::Interner::new(), Some(&mut pages), want, &mut |p| {
         // counted: tests read how many pieces streamed
         let _s = osis_base::costs::span("apply: piece");
@@ -343,7 +328,6 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         if !v {
             return Ok(());
         }
-        // the oracle world joins whole (`tests_paged`): only the join differs
         ch.merge(join_into_state(tx, &tid, &ak, f, bounded.then_some(&mut dead))?);
         tx.evict_pages(&tid, &ak);
         Ok(())
@@ -881,26 +865,21 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     if crate::keys::only_added(ak.as_str()) {
         return Ok(());
     }
-    // a signal has no state: a validity change or a drop only changes which bodies count
-    // (spec/history.md §7 Signals), and so which fires' references are known
-    if ak.signal() {
-        let memory = tx.txn.is_memory();
-        if let Some(b) = &mut tx.core.work.batched {
-            let e = b.entry((*tid, ak.clone())).or_default();
-            e.rebuild = true;
-            e.memory |= memory;
-            return Ok(());
-        }
-        return crate::engine::refs::resync_fires(tx, tid, ak);
-    }
-    tx.core.faults.rebuilds += 1;
     let k = (*tid, ak.clone());
     let memory = tx.txn.is_memory();
+    if !ak.signal() {
+        osis_base::costs::count("rebuilds asked", 1);
+    }
     if let Some(b) = &mut tx.core.work.batched {
         let e = b.entry(k).or_default();
         e.rebuild = true;
         e.memory |= memory;
         return Ok(());
+    }
+    // a signal has no state: a validity change or a drop only changes which bodies count
+    // (spec/history.md §7 Signals), and so which fires' references are known
+    if ak.signal() {
+        return crate::engine::refs::resync_fires(tx, tid, ak);
     }
     let _s = osis_base::costs::span("rebuild");
     let listed = tx.core.work.gone.contains(&k).then(|| tx.core.ix.gone.of(&k).iter().cloned().collect::<Vec<_>>()).filter(|l| !l.is_empty());

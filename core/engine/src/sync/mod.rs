@@ -386,23 +386,9 @@ impl Engine {
         Ok(Arc::new(self.core.ix.blob_parts.by().get(c).into_iter().flatten().copied().collect()))
     }
 
-    /// Begins a complete pass: the next pass place, one count with the role commits' arrivals
-    /// from elsewhere, so a pass begun at place `p` counts for a want at `since` only when
-    /// `p > since`.
-    pub fn begin_pass(&mut self) -> u64 {
-        self.begin_pass_now()
-    }
-
     /// The pass place now: a pass begun after this call begins above it.
     pub fn pass_place(&self) -> u64 {
         self.core.place
-    }
-
-    /// A complete pass of `s` begun at place `began` (`begin_pass`) ended (spec/sync-status.md
-    /// §1): kept durably, the last per unit; the re-seal and history-add trigger (`upkeep`)
-    /// and history completeness read it.
-    pub fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
-        self.note_complete_pass_now(s, began)
     }
 
     /// When the writer's time next leaves the interval of a value a follower settled

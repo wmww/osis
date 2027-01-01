@@ -370,7 +370,7 @@ crate::engine::declare::indexes! {
 pub struct Waiting {
     /// Aspects holding a purge-on-replace body this node would cover, a re-snapshot owed or a
     /// weighing the trigger owes (`compact::owe_unwritable`), that this node may not snapshot yet
-    /// (`write::may_write_held`): the subjects of the may-write table
+    /// (`write::may_write_on`): the subjects of the may-write table
     /// (`retention::replace::wake_covers`), read by the trigger table (`compact::judge`). Not
     /// persisted: an open judges every held purge-on-replace aspect again, and the trigger owes
     /// a weighing of every aspect it may not write (`compact::act`).
@@ -409,12 +409,12 @@ pub(crate) fn table(st: &State) -> Table {
     osis_base::memo::Verdicts::new("may write", STRATUM, on.feed(), on.removals())
 }
 
-/// The may-write verdict of waiting aspect `k` (`write::may_write_held`), the rule it entered
+/// The may-write verdict of waiting aspect `k` (`write::may_write_on`), the rule it entered
 /// the waits by: its thing's record, setting and destruction.
 fn judge_wait(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("may write: judged", 1);
-    crate::engine::write::may_write_held(j.st(), &k.0)
+    crate::engine::write::may_write_on(j.st(), &k.0)
 }
 
 /// The waiting aspects whose verdict turned (`judge_wait`): each leaves the waits. The

@@ -556,14 +556,14 @@ impl Engine {
                 continue;
             }
             // judged with no commit pending on the aspect (spec/sync-store.md §1), and only
-            // while a snapshot of it would not wait (`write::may_write_held`: every write it would carry
+            // while a snapshot of it would not wait (`write::may_write_on`: every write it would carry
             // may go now). It writes the live value alone,
             // where that value's tree reaches a lost blob (`relink_field`): current state, so
             // the floor clause binds it not; a blob only replaced versions reach is never written
             // (`a_repair_after_a_grant_without_history_passes_on_live_state_alone`)
             let k = (tid, ak.clone());
-            use crate::engine::write::{MayWrite, may_write_held};
-            let may = self.read(|tx| Ok(if pending_on(tx, &k.0, &k.1)? { MayWrite::Later } else { may_write_held(tx.core, &k.0) }))?;
+            use crate::engine::write::{MayWrite, may_write_on};
+            let may = self.read(|tx| Ok(if pending_on(tx, &k.0, &k.1)? { MayWrite::Later } else { may_write_on(tx.core, &k.0) }))?;
             if may != MayWrite::Yes {
                 if may == MayWrite::Later {
                     waits.insert(tid);

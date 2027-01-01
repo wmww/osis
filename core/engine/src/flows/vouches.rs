@@ -255,7 +255,7 @@ struct Said {
 fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Vec<Said>> {
     osis_base::costs::count("vouches: owed asked", 1);
     let Ok(role) = osis_base::memo::Cutoff::get_in(tx.core, |c| &c.flows.own_roles, &t, own_role_now);
-    if role < Some(Role::Write) || !tx.core.ix.closure.holds(&t) || may_write_on(tx, &t)? != MayWrite::Yes {
+    if role < Some(Role::Write) || !tx.core.ix.closure.holds(&t) || may_write_on(&tx.core.st, &t) != MayWrite::Yes {
         return Ok(Vec::new());
     }
     let st = &tx.core.st;

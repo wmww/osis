@@ -57,14 +57,7 @@ impl Engine {
         }
         let c = self.build_relay(by, ts, deltas)?;
         // relayed when N's closure holds a thing it writes (spec/sync-set.md §2)
-        let mut synced = false;
-        for (t, _, _) in signals {
-            if self.core.ix.closure.holds(t) {
-                synced = true;
-                break;
-            }
-        }
-        Ok((c, synced))
+        Ok((c, signals.iter().any(|(t, _, _)| self.core.ix.closure.holds(t))))
     }
 
     /// Fires `signals` as their relay-only commit `built` (`relay`): queued for sync when it is

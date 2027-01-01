@@ -47,6 +47,9 @@ use std::sync::Arc;
 crate::engine::declare::derived! {
 /// The tables that take waiting copies in.
 pub(crate) struct Kept {
+    /// The pend table (`pend`), its subjects the pending set's keys; out only while it
+    /// judges (`pend::due`).
+    pub(crate) pend: Option<pend::Table>,
     /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
     /// as what it found when it leaves the copy stored (`pend::found`).
     pend_seen: BTreeMap<CommitId, pend::Stands>,
@@ -65,12 +68,7 @@ pub(crate) struct Kept {
 impl Kept {
     /// The tables over `st`'s waiting copies.
     pub(crate) fn over(st: &crate::engine::State) -> Kept {
-        Kept { walk_table: Some(walks::table(&st.ix.lacked)), loose_records: Some(loose_table(&st.loose)), ..Kept::default() }
-    }
-    /// What a reload keeps: what goes with what sync holds or was refused.
-    pub(crate) fn carry(&mut self, was: &mut Kept) {
-        self.loose_records = was.loose_records.take();
-        self.ahead = std::mem::take(&mut was.ahead);
+        Kept { pend: Some(pend::table(&st.ix.pending)), walk_table: Some(walks::table(&st.ix.lacked)), loose_records: Some(loose_table(&st.loose)), ..Kept::default() }
     }
 }
 
@@ -1664,7 +1662,7 @@ impl Engine {
             // since the last transaction's end (`pend::due`), and the held blobs kept walks
             // lack (`walks::due`), judged in a transaction of their own taking no other work,
             // each commit then a unit of the round
-            let pend_due = self.core.pend.as_ref().is_some_and(|t| t.may_be_due());
+            let pend_due = self.core.applying.pend.as_ref().is_some_and(|t| t.may_be_due());
             let (ids, arrived) = match pend_due || walks::may_be_due(&self.core) {
                 true => self.alone(|e| e.run(|tx| Ok((if pend_due { pend::due(tx) } else { BTreeSet::new() }, walks::due(tx)))))?,
                 false => Default::default(),
@@ -2003,11 +2001,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     stale.retain(|(_, ak)| !validity::perm_ak(ak.as_str()));
     crate::engine::edits::rebuild(tx)?;
     Ok(Some(stale.into_iter().collect()))
-}
-
-/// A load is no arrival: what the index replayed wakes nothing.
-pub(crate) fn load_waits(core: &mut crate::engine::Core) {
-    core.ix.held.take_records();
 }
 
 /// Bytes to read decode-only, as checked: the delta of a part of a blob `examine` accepted

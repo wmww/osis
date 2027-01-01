@@ -68,7 +68,6 @@ pub(crate) fn entering(tx: &Tx<'_>) -> bool {
     tx.core.closure.entered.as_ref().is_some_and(|f| f.clone().added().iter().any(|t| cl.reads_now(t)))
 }
 
-
 /// How the node holds a thing (spec/sync-set.md §2 Node closure).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Class {
@@ -694,7 +693,7 @@ impl Engine {
             return Ok(Vec::new());
         }
         let x = *x;
-        let ys: Vec<Tid> = self.run(|tx| strongs_of(tx, &x))?.into_iter().collect();
+        let ys: Vec<Tid> = self.read(|tx| strongs_of(tx, &x))?.into_iter().collect();
         Ok(ys.into_iter().filter(|y| !self.core.ix.closure.holds(y)).collect())
     }
 
@@ -705,7 +704,7 @@ impl Engine {
         }
         let x = *x;
         let ys: Vec<Tid> = ys.iter().filter(|y| !self.core.ix.closure.holds(y)).copied().collect();
-        self.run(|tx| {
+        self.read(|tx| {
             let mut out = Vec::new();
             for y in ys {
                 if strong_to(tx, &x, &y)? {

@@ -57,7 +57,8 @@ pub(crate) fn settle(tx: &mut Tx<'_>) {
         let n = tx.core.ix.aspect_marks.get(&(t, ak.clone())).copied().unwrap_or(0) + 1;
         tx.core.ix.aspect_marks.put(AspectMarks(()), (t, ak.clone()), n);
         if !osis_schema::core_types::is_content(ak.as_str()) {
-            *things.entry(t).or_default() = things.get(&t).copied().unwrap_or(0).max(1);
+            let by = things.entry(t).or_default();
+            *by = (*by).max(1);
         }
     }
     for (t, by) in things {

@@ -45,7 +45,7 @@ impl Engine {
     /// once it and every pass in flight as it came end (spec/history.md §12 Judged at the end of
     /// the pass).
     pub fn open_pass(&mut self) -> u64 {
-        let p = self.begin_pass_now();
+        let p = self.begin_pass();
         self.core.flights.open(p);
         p
     }
@@ -62,7 +62,7 @@ impl Engine {
     /// harness is always inside a pass of its own, so what it delivers between two calls is
     /// judged together at the second, as one sync pass's arrivals are.
     pub fn settle_needs(&mut self) -> Result<()> {
-        let p = self.begin_pass_now();
+        let p = self.begin_pass();
         if self.core.flights.stand(p) {
             self.pass_ended();
         }

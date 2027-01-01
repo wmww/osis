@@ -283,12 +283,12 @@ pub(crate) fn role_with(core: &State, actor: ActorId, records: Records<'_>, tid:
 }
 
 /// May `actor` write `ak` of `tid` now?
-pub(crate) fn check_authority(core: &Core, actor: ActorId, records: Records<'_>, tid: &Tid, ak: &str) -> Result<()> {
+pub(crate) fn check_authority(core: &State, actor: ActorId, records: Records<'_>, tid: &Tid, ak: &str) -> Result<()> {
     check_role(core, actor, records, tid, required_role(ak))
 }
 
 /// `check_authority` needing role `need`.
-pub(crate) fn check_role(core: &Core, actor: ActorId, records: Records<'_>, tid: &Tid, need: Role) -> Result<()> {
+pub(crate) fn check_role(core: &State, actor: ActorId, records: Records<'_>, tid: &Tid, need: Role) -> Result<()> {
     // a thing pending: this node writes nothing there (spec/validity.md §5.4)
     if core.fork_pending(tid) {
         return Err(Error::Pending(*tid));
@@ -299,7 +299,7 @@ pub(crate) fn check_role(core: &Core, actor: ActorId, records: Records<'_>, tid:
     Err(Error::Permission { tid: *tid, needs: need })
 }
 
-/// Whether this node may write on a held thing now (`may_write_held`).
+/// Whether this node may write on a held thing now (`may_write_on`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MayWrite {
     Yes,
@@ -312,12 +312,7 @@ pub(crate) enum MayWrite {
 /// Whether the thing exists here (`State::exists`), this node holds the setting they
 /// are written under (`State::awaits_setting`), and the thing is not pending on a fork here
 /// (`State::fork_pending`: an upkeep write there would fail `Pending`).
-pub(crate) fn may_write_on(tx: &mut Tx<'_>, tid: &Tid) -> Result<MayWrite> {
-    Ok(may_write_held(&tx.core.st, tid))
-}
-
-/// `may_write_on`, over the stamped state alone (a verdict's read, `retention::replace`).
-pub(crate) fn may_write_held(st: &super::State, tid: &Tid) -> MayWrite {
+pub(crate) fn may_write_on(st: &State, tid: &Tid) -> MayWrite {
     if !st.exists(tid) {
         return MayWrite::No;
     }
@@ -455,7 +450,7 @@ pub(crate) type OwnSettings = BTreeMap<Tid, osis_schema::core_types::RetentionSe
 
 /// The entry a write of `ak` on `tid` takes its defaults from (spec/history.md §3 Defaults of a
 /// write): the one of the setting its commit writes there (`own`), else of the newest valid one held.
-fn governing(core: &Core, own: &OwnSettings, tid: &Tid, ak: &Ak) -> Option<osis_schema::core_types::RetentionEntry> {
+fn governing(core: &State, own: &OwnSettings, tid: &Tid, ak: &Ak) -> Option<osis_schema::core_types::RetentionEntry> {
     match own.get(tid) {
         Some(s) => s.entry(ak).cloned(),
         None => crate::apply::validity::setting_now(core, tid)?.entry(ak).cloned(),
@@ -517,7 +512,7 @@ pub(crate) fn dedup_of(core: &State, creates: &Creates, t: &Tid) -> Option<osis_
 /// Blob framing of one aspect's delta ending at `expires` in a commit creating `creates`
 /// (spec/wire.md §5): its thing's dedup secret, of the class of `memory` (a memory commit's blobs are held in
 /// memory).
-pub(crate) fn framing_for(core: &Core, memory: bool, creates: &Creates, tid: &Tid, expires: Option<u64>) -> Result<Framing> {
+pub(crate) fn framing_for(core: &State, memory: bool, creates: &Creates, tid: &Tid, expires: Option<u64>) -> Result<Framing> {
     let dedup = dedup_of(core, creates, tid).ok_or(Error::UnknownThing(*tid))?;
     let class = if memory { osis_blob::Class::Ephemeral } else { osis_blob::Class::Durable };
     Ok(Framing { dedup, expiry: expires.map(Time), class })
@@ -737,7 +732,7 @@ fn node_part(m: &mut Mutation, n: Tid) -> Option<Mutation> {
 
 /// What role commit `m` names (spec/commits.md §2): its basis and the list beside it, as its flow read
 /// them or as held now, and the keys it supersedes. It writes one thing.
-fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
+fn role_head(st: &State, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
     let mut on = m.aspects.keys().map(|k| k.0);
     let t = on.next().ok_or(Error::Misuse("an empty role commit"))?;
     if on.any(|x| x != t) {
@@ -745,7 +740,7 @@ fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
     }
     let mut head = match m.head.take() {
         Some(h) => h,
-        None => tx.core.role_head(&t),
+        None => st.role_head(&t),
     };
     head.supersedes = std::mem::take(&mut m.supersedes);
     head.retains = std::mem::take(&mut m.retains);
@@ -754,10 +749,18 @@ fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
     Ok(head)
 }
 
-/// `commit_in` for any mutation.
-pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
-    tx.core.work.own_made += 1;
-    // as whom, and at which level: the most any part of it needs
+/// As whom a commit is made (`node`), at which level, and by which keys.
+struct Author {
+    node: ActorId,
+    level: Role,
+    by: osis_crypto::ActingSecrets,
+    /// What it needs, by thing.
+    on: Vec<(Tid, Role)>,
+}
+
+/// The author of `m`: the one it names, else whom it mints with, else the actor of this node's with a role for
+/// all it writes, at the most that any part of it needs.
+fn author_of(core: &Core, m: &mut Mutation) -> Result<Author> {
     let creates = &m.creates;
     let needs = |t: &Tid, r: Role| if creates.contains_key(t) { None } else { Some((*t, r)) };
     let resets = m.dead_resets.keys().chain(m.fresh_resets.keys()).chain(&m.sweeps);
@@ -765,38 +768,45 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     on.extend(m.needs);
     on.extend(m.purge.iter().map(|p| (*p.tid(), if p.destroys() { Role::Admin } else { Role::Write })));
     on.extend(m.purge_named.iter().map(|x| (x.1, Role::Write)));
-    if let Some(undone) = m.undoes.and_then(|u| tx.core.ix.commits.get(&u)) {
+    if let Some(undone) = m.undoes.and_then(|u| core.ix.commits.get(&u)) {
         let made: BTreeSet<Tid> = undone.view.aspects.iter().filter(|a| a.ak.as_str() == CREATED.ak()).map(|a| a.tid).collect();
         on.extend(undone.view.aspects.iter().filter(|a| !made.contains(&a.tid) && a.ak.as_str() != osis_commit::retention::PURGE).map(|a| (a.tid, required_role(a.ak.as_str()))));
     }
     let minted: BTreeSet<ActorId> = m.creates.values().map(|r| r.admin).collect();
     // whom it is to be by, and with whom it mints (spec/permissions.md §1.3 Mint admin), this node acts as
-    if m.by.is_none() && !m.unchecked && !tx.core.faults.skip_writer_rules && let Some(a) = m.author.iter().chain(&minted).find(|a| tx.core.signs(a) < Some(Role::Write)) {
+    if m.by.is_none() && !m.unchecked && !core.faults.skip_writer_rules && let Some(a) = m.author.iter().chain(&minted).find(|a| core.signs(a) < Some(Role::Write)) {
         return Err(Error::NotActing(*a));
     }
     // (whoever makes a thing is its admin, by a key of the level that what it writes there takes)
     let made = m.aspects.keys().filter(|(t, _)| creates.contains_key(t)).map(|(_, ak)| required_role(ak.as_str()));
     let mut level = m.level.unwrap_or_else(|| on.iter().map(|x| x.1).chain(made).max().unwrap_or(Role::Write));
-    let only = m.confined.map(|c| tx.core.behind([(c, Role::Admin)]));
-    let mut node = m.author.or_else(|| minted.first().copied().filter(|a| tx.core.signs(a) >= Some(Role::Write))).or_else(|| tx.core.writer(&on, only.as_ref())).unwrap_or(tx.core.me());
+    let only = m.confined.map(|c| core.behind([(c, Role::Admin)]));
+    let mut node = m.author.or_else(|| minted.first().copied().filter(|a| core.signs(a) >= Some(Role::Write))).or_else(|| core.writer(&on, only.as_ref())).unwrap_or(core.me());
     // what one who writes may not purge as its author an admin may (spec/history.md §2)
-    let purged: Vec<PurgeItem> = m.purge.iter().cloned().chain(m.purge_named.iter().filter_map(|(c, t, ak)| tx.core.purge_item(c, *t, ak.clone()))).filter(|i| !i.destroys()).collect();
-    if m.level.is_none() && !crate::retention::purge::by_writing(tx.core, &purged, &node) {
+    let purged: Vec<PurgeItem> = m.purge.iter().cloned().chain(m.purge_named.iter().filter_map(|(c, t, ak)| core.purge_item(c, *t, ak.clone()))).filter(|i| !i.destroys()).collect();
+    if m.level.is_none() && !crate::retention::purge::by_writing(core, &purged, &node) {
         let as_admin: Vec<(Tid, Role)> = on.iter().copied().chain(purged.iter().map(|i| (*i.tid(), Role::Admin))).collect();
-        let theirs = || crate::retention::purge::authors(tx.core, &purged).into_iter().filter(|a| crate::retention::purge::by_writing(tx.core, &purged, a)).map(|a| (a, Role::Admin)).collect::<BTreeMap<ActorId, Role>>();
+        let theirs = || crate::retention::purge::authors(core, &purged).into_iter().filter(|a| crate::retention::purge::by_writing(core, &purged, a)).map(|a| (a, Role::Admin)).collect::<BTreeMap<ActorId, Role>>();
         let may = |among: &BTreeMap<ActorId, Role>| among.iter().filter(|(a, _)| only.as_ref().is_none_or(|o| o.contains_key(a))).map(|(a, r)| (*a, *r)).collect::<BTreeMap<ActorId, Role>>();
         match m.author {
-            Some(a) => level = if tx.core.writer(&as_admin, Some(&[(a, Role::Admin)].into())).is_some() { Role::Admin } else { level },
+            Some(a) => level = if core.writer(&as_admin, Some(&[(a, Role::Admin)].into())).is_some() { Role::Admin } else { level },
             None => {
-                if let Some(a) = tx.core.writer(&on, Some(&may(&theirs()))) {
+                if let Some(a) = core.writer(&on, Some(&may(&theirs()))) {
                     node = a;
-                } else if let Some(a) = tx.core.writer(&as_admin, only.as_ref()) {
+                } else if let Some(a) = core.writer(&as_admin, only.as_ref()) {
                     (node, level) = (a, Role::Admin);
                 }
             }
         }
     }
-    let by = m.by.take().or_else(|| tx.core.acting_keys(&node, level)).ok_or(on.first().map_or(Error::NotActing(node), |x| Error::Permission { tid: x.0, needs: level }))?;
+    let by = m.by.take().or_else(|| core.acting_keys(&node, level)).ok_or(on.first().map_or(Error::NotActing(node), |x| Error::Permission { tid: x.0, needs: level }))?;
+    Ok(Author { node, level, by, on })
+}
+
+/// `commit_in` for any mutation.
+pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
+    tx.core.work.own_made += 1;
+    let Author { node, level, by, on } = author_of(tx.core, &mut m)?;
     if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.list.is_none()) {
         return Err(Error::Misuse("an undo mutation carries no other ops"));
     }
@@ -872,7 +882,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         m.purge.push(item);
     }
     let role = match kind {
-        Kind::Role => Some(role_head(tx, &mut m)?),
+        Kind::Role => Some(role_head(tx.core, &mut m)?),
         _ => None,
     };
     let base = CommitPlan { kind, ts, form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, list: m.list.take(), by, level, role, own_cover: false };
@@ -943,116 +953,123 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let form = plan.form;
     let mut next_ctr = 1u64;
     let mut deltas: Vec<Resolved> = Vec::new();
-    for ((tid, ak), mut am, settled) in aspects {
-        // a `retention^.0` delta is read alone: it writes the whole value
-        if ak.as_str() == osis_commit::retention::RETENTION && !tx.core.faults.skip_writer_rules {
-            for o in &mut am.ops {
-                match (o.path.is_empty(), &o.op) {
-                    (true, osis_crdt::Op::Set(v)) => o.op = osis_crdt::Op::Replace(v.clone()),
-                    (true, osis_crdt::Op::Replace(_)) => {}
-                    _ => return Err(Error::Misuse("retention^.0 is written whole")),
-                }
+    for ((tid, ak), am, settled) in aspects {
+        if let Some(r) = resolve(tx, &m, &plan, node, (tid, ak), am, settled, next_ctr)? {
+            if form == Form::Commit {
+                next_ctr = r.hi;
             }
-            if am.ops.len() > 1 {
-                return Err(Error::Misuse("retention^.0 is written whole"));
-            }
-            if am.ops.iter().any(|o| matches!(&o.op, osis_crdt::Op::Replace(v) if osis_schema::core_types::retention_setting(v).is_none())) {
-                return Err(Error::Misuse("retention^.0 that is no setting: a key that is no AK, or over MAX_RETENTION_ENTRIES entries"));
-            }
-            // an entry no write could take: a zero or endless expiry, a history bound out of range
-            let bad = |q: &osis_schema::core_types::RetentionEntry| !osis_commit::retention::entry_fits(q);
-            if am.ops.iter().any(|o| matches!(&o.op, osis_crdt::Op::Replace(v) if osis_schema::core_types::retention_setting(v).is_some_and(|r| r.rules.values().chain(&r.default).any(bad)))) {
-                return Err(Error::Misuse("retention^.0 with an entry out of range"));
-            }
+            deltas.push(r);
         }
-        let framing = match kind {
-            Kind::Content => Some(framing_for(tx.core, memory, &plan.creates, &tid, settled.expires)?),
-            _ => None,
-        };
-        // what the ops address (map keys, fields, set values: a large one by its link, as the
-        // state holds it)
-        let paths = match &framing {
-            Some(f) => super::pages::op_paths(&am.ops, &mut |v| super::large::lookup_form(v, &f.dedup))?,
-            None => super::pages::op_paths(&am.ops, &mut |v| Ok(v.clone()))?,
-        };
-        let lo = match form {
-            Form::Commit => next_ctr,
-            // a session's counters: memory rows, gone with the session
-            Form::Session(n) => tx.txn.counter(&tid, &ak, &n)?,
-        };
-        let whole = framing.is_some() && am.ops.iter().any(|o| super::large::edits_large(o, am.schema.as_deref(), ak.as_str()));
-        let attached = tx.load_for_ops(&tid, &ak, paths, &am.ops, whole)?;
-        // depth counts a value as read (spec/data-model.md §5): checked before large values
-        // become links, which count as leaves after
-        let view = am.schema.as_ref().and_then(|s| s.view(ak.as_str()));
-        let deep = |op: &PathOp| match &view {
-            Some(v) => osis_crdt::out_of_profile(op, v),
-            None => osis_crdt::out_of_profile(op, &AnyView),
-        };
-        if am.ops.iter().any(deep) {
-            return Err(osis_crdt::Error::Mismatch("value nested deeper than MAX_VALUE_DEPTH or enum case above i64::MAX").into());
-        }
-        // large atomic values become chunk trees before the ops resolve, a memory commit's held
-        // in memory (spec/data-model.md §6)
-        let mut chunks = Vec::new();
-        if let Some(framing) = &framing {
-            chunks = super::large::chunk_ops(tx, &tid, &ak, &mut am.ops, am.schema.as_deref(), framing, &m.fresh)?;
-        }
-        let empty = Fragment::default();
-        // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)
-        let keyed = osis_schema::core_types::is_role_aspect(ak.as_str());
-        // a hostile writer (tests) mints a held record again: as over no state
-        let remint = tx.core.faults.skip_writer_rules && ak.as_str() == CREATED.ak();
-        let w = Writer::new(ts, own_source(form, node), lo).keyed_removals(keyed);
-        let run = |tx: &Tx<'_>| {
-            let state = if remint { &empty } else { tx.cached(&tid, &ak).unwrap_or(&empty) };
-            let w = w.clone();
-            match &view {
-                Some(v) => run_ops(state, w, &am.ops, v),
-                None => run_ops(state, w, &am.ops, &AnyView),
-            }
-        };
-        let out = tx.run_attached(&tid, &ak, attached, run)??;
-        let w2 = Writer::new(ts, own_source(form, node), lo).keyed_removals(keyed);
-        let out = match (out, m.dead_resets.get(&(tid, ak.clone())).filter(|d| !d.is_empty())) {
-            (o, None) => o,
-            (Some((mut f, r)), Some(ds)) => {
-                f.join(osis_crdt::reset_entries(&w2, ds));
-                Some((f, r))
-            }
-            (None, Some(ds)) => Some((osis_crdt::reset_entries(&w2, ds), w2.range())),
-        };
-        let out = match (out, m.fresh_resets.get(&(tid, ak.clone())).filter(|k| !k.is_empty())) {
-            (o, None) => o,
-            (o, Some(keys)) => {
-                // the counters after the delta's own creations (`lo` when it has none)
-                let (mut f, mut r) = o.unwrap_or_else(|| (Fragment::default(), osis_crdt::CounterRange { lo, hi: lo }));
-                let ids: Vec<(osis_crdt::Dot, Value)> = keys.iter().zip(r.hi..).map(|(k, c)| (osis_crdt::Dot::new(own_source(form, node), c), k.clone())).collect();
-                r.hi = r.hi.saturating_add(u64::try_from(keys.len()).unwrap_or(u64::MAX));
-                f.join(osis_crdt::reset_entries(&w2, &ids));
-                Some((f, r))
-            }
-        };
-        let out = if m.sweeps.contains(&(tid, ak.clone())) { sweep_of(tx, &tid, &ak, &w2.delta_stamp())?.map(|f| (f, w2.range())) } else { out };
-        let Some((fragment, range)) = out else {
-            // nothing holds the trees written for it
-            chunks.iter().try_for_each(|b| tx.blobs.release(b, memory))?;
-            continue;
-        };
-        if form == Form::Commit {
-            next_ctr = range.hi;
-        }
-        if let Some(s) = &am.schema {
-            keep_schema(tx, s, false)?;
-        }
-        let r = Resolved { tid, ak, fragment, lo: range.lo, hi: range.hi, settled, replaces: am.replaces, original_floor: am.original_floor, snapshot: None, chunks };
-        deltas.push(r);
     }
     if deltas.is_empty() && plan.purge.is_empty() {
         return Ok(None);
     }
     let id = build_and_apply(tx, plan, deltas)?;
     Ok(Some(id))
+}
+
+/// What `am` makes of `(tid, ak)` as held, as the delta of commit `plan` of `m` by `node`: from counter `next` in commit
+/// form, else from its session's. None where it changes nothing.
+#[allow(clippy::too_many_arguments)]
+fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid, ak): (Tid, Ak), mut am: AspectMut, settled: Settled, next: u64) -> Result<Option<Resolved>> {
+    let (form, memory) = (plan.form, tx.txn.is_memory());
+    // a `retention^.0` delta is read alone: it writes the whole value
+    if ak.as_str() == osis_commit::retention::RETENTION && !tx.core.faults.skip_writer_rules {
+        setting_whole(&mut am.ops)?;
+    }
+    let framing = match plan.kind {
+        Kind::Content => Some(framing_for(tx.core, memory, &plan.creates, &tid, settled.expires)?),
+        _ => None,
+    };
+    // what the ops address (map keys, fields, set values: a large one by its link, as the
+    // state holds it)
+    let paths = match &framing {
+        Some(f) => super::pages::op_paths(&am.ops, &mut |v| super::large::lookup_form(v, &f.dedup))?,
+        None => super::pages::op_paths(&am.ops, &mut |v| Ok(v.clone()))?,
+    };
+    let lo = match form {
+        Form::Commit => next,
+        // a session's counters: memory rows, gone with the session
+        Form::Session(n) => tx.txn.counter(&tid, &ak, &n)?,
+    };
+    let whole = framing.is_some() && am.ops.iter().any(|o| super::large::edits_large(o, am.schema.as_deref(), ak.as_str()));
+    let attached = tx.load_for_ops(&tid, &ak, paths, &am.ops, whole)?;
+    // depth counts a value as read (spec/data-model.md §5): checked before large values
+    // become links, which count as leaves after
+    let view = am.schema.as_ref().and_then(|s| s.view(ak.as_str()));
+    let deep = |op: &PathOp| match &view {
+        Some(v) => osis_crdt::out_of_profile(op, v),
+        None => osis_crdt::out_of_profile(op, &AnyView),
+    };
+    if am.ops.iter().any(deep) {
+        return Err(osis_crdt::Error::Mismatch("value nested deeper than MAX_VALUE_DEPTH or enum case above i64::MAX").into());
+    }
+    // large atomic values become chunk trees before the ops resolve, a memory commit's held
+    // in memory (spec/data-model.md §6)
+    let mut chunks = Vec::new();
+    if let Some(framing) = &framing {
+        chunks = super::large::chunk_ops(tx, &tid, &ak, &mut am.ops, am.schema.as_deref(), framing, &m.fresh)?;
+    }
+    let empty = Fragment::default();
+    // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)
+    let keyed = osis_schema::core_types::is_role_aspect(ak.as_str());
+    // a hostile writer (tests) mints a held record again: as over no state
+    let remint = tx.core.faults.skip_writer_rules && ak.as_str() == CREATED.ak();
+    let w = Writer::new(plan.ts, own_source(form, node), lo).keyed_removals(keyed);
+    let run = |tx: &Tx<'_>| {
+        let state = if remint { &empty } else { tx.cached(&tid, &ak).unwrap_or(&empty) };
+        let w = w.clone();
+        match &view {
+            Some(v) => run_ops(state, w, &am.ops, v),
+            None => run_ops(state, w, &am.ops, &AnyView),
+        }
+    };
+    let mut out = tx.run_attached(&tid, &ak, attached, run)??;
+    let k = (tid, ak.clone());
+    if let Some(ds) = m.dead_resets.get(&k).filter(|d| !d.is_empty()) {
+        let (mut f, r) = out.unwrap_or_else(|| (Fragment::default(), w.range()));
+        f.join(osis_crdt::reset_entries(&w, ds));
+        out = Some((f, r));
+    }
+    if let Some(keys) = m.fresh_resets.get(&k).filter(|k| !k.is_empty()) {
+        // the counters after the delta's own creations (`lo` when it has none)
+        let (mut f, mut r) = out.unwrap_or_else(|| (Fragment::default(), CounterRange { lo, hi: lo }));
+        let ids: Vec<(osis_crdt::Dot, Value)> = keys.iter().zip(r.hi..).map(|(k, c)| (osis_crdt::Dot::new(own_source(form, node), c), k.clone())).collect();
+        r.hi = r.hi.saturating_add(u64::try_from(keys.len()).unwrap_or(u64::MAX));
+        f.join(osis_crdt::reset_entries(&w, &ids));
+        out = Some((f, r));
+    }
+    if m.sweeps.contains(&k) {
+        out = sweep_of(tx, &tid, &ak, &w.delta_stamp())?.map(|f| (f, w.range()));
+    }
+    let Some((fragment, range)) = out else {
+        // nothing holds the trees written for it
+        chunks.iter().try_for_each(|b| tx.blobs.release(b, memory))?;
+        return Ok(None);
+    };
+    if let Some(s) = &am.schema {
+        keep_schema(tx, s, false)?;
+    }
+    Ok(Some(Resolved { tid, ak, fragment, lo: range.lo, hi: range.hi, settled, replaces: am.replaces, original_floor: am.original_floor, snapshot: None, chunks }))
+}
+
+/// Holds `ops`, a write of `retention^.0`, to one whole value that is a setting a writer may make.
+fn setting_whole(ops: &mut [PathOp]) -> Result<()> {
+    let op = match ops {
+        [] => return Ok(()),
+        [PathOp { path, op }] if path.is_empty() => op,
+        _ => return Err(Error::Misuse("retention^.0 is written whole")),
+    };
+    let (Op::Set(v) | Op::Replace(v)) = &*op else { return Err(Error::Misuse("retention^.0 is written whole")) };
+    let Some(r) = ct::retention_setting(v) else {
+        return Err(Error::Misuse("retention^.0 that is no setting: a key that is no AK, or over MAX_RETENTION_ENTRIES entries"));
+    };
+    // an entry no write could take: a zero or endless expiry, a history bound out of range
+    if !r.rules.values().chain(&r.default).all(osis_commit::retention::entry_fits) {
+        return Err(Error::Misuse("retention^.0 with an entry out of range"));
+    }
+    *op = Op::Replace(v.clone());
+    Ok(())
 }
 
 /// Records schema `s` as the local schema of each AK it declares, in memory and in the store
