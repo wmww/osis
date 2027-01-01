@@ -41,6 +41,13 @@ pub fn save(d: &osis_kit::store::Data, row: &osis_kit::view::FormRow, text: &str
     row.save.as_ref().expect("an input row").run(&osis_kit::view::Act::new(d, &osis_kit::view::WindowState::default()), &osis_kit::view::Input::Text(text.into()))
 }
 
+/// Drags the favorite at `from` to the place of the one at `to`.
+pub fn drag(d: &osis_kit::store::Data, from: usize, to: usize) -> osis::Result<()> {
+    let mut f = d.favorites()?;
+    let x = f.remove(from);
+    d.move_favorite(x, &f[to..])
+}
+
 /// The clock a test's nodes share, at a fixed start.
 pub fn clock() -> Arc<ManualClock> {
     Arc::new(ManualClock::new(osis::Time(1_760_000_000_000)))

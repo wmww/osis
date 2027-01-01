@@ -1027,3 +1027,35 @@ fn a_form_field_gone_saves_its_typing() {
     assert_eq!(s.d.opened().unwrap(), None);
     assert_eq!(s.d.own_color(t).unwrap().as_deref(), Some("blue"));
 }
+
+/// Dragging moves the favorite dragged, also where a set shows some favorites alone; a set in another order offers no drag.
+#[test]
+fn a_drag_moves_the_favorite_dragged() {
+    use osis_kit::widgets::{ListAction, VirtualList};
+    fn list(w: WidgetRef<'_, dyn Widget>) -> Option<WidgetId> {
+        if w.downcast::<VirtualList>().is_some() { Some(w.id()) } else { w.children().into_iter().find_map(list) }
+    }
+    let d = data();
+    let tag = |n: &str| {
+        let t = osis_kit::facets::create(&d, "tag").unwrap();
+        name(&d, t, n);
+        t
+    };
+    let favorites = [note(&d, "a"), tag("x"), note(&d, "b"), tag("y"), tag("z")];
+    favorites.iter().for_each(|t| d.toggle_favorite(*t).unwrap());
+    let set = |order: Order| d.commit(|w| w.at(d.home()?, COLLECTION).set(&Collection { source: Source::Favorites, having: ["tag.0".to_string()].into(), order, arrange: Arrange::Rows, element: None })).unwrap();
+    set(Order::Own);
+    d.set_open(None).unwrap();
+    let mut s = Screen::show(d.clone(), 600, 700);
+    let mut drag = |from, to| {
+        s.wake();
+        let id = list(s.rr.get_layer_root(0)).unwrap();
+        s.ui.action(&mut s.rr, id, Box::new(ListAction::Reorder { from, to }));
+        d.favorites().unwrap()
+    };
+    let [a, x, b, y, z] = favorites;
+    assert_eq!(drag(2, 0), [a, z, x, b, y], "the last tag before the first");
+    assert_eq!(drag(0, 2), [a, x, b, y, z], "and back to the end");
+    set(Order::Name);
+    assert_eq!(drag(2, 0), [a, x, b, y, z], "by name there is nothing to move");
+}

@@ -1,9 +1,9 @@
 //! A set of things: from `ui:collection.0`, a `tag.0` thing, or a thing whose `holds.0` holds some.
 
 use crate::store::Reader;
-use crate::schema::{Arrange, COLLECTION, CREATING, WEEK};
+use crate::schema::{Arrange, COLLECTION, CREATING, CollectionOrder, CollectionSource, WEEK};
 use crate::store::Data;
-use crate::view::source::of;
+use crate::view::source::{items, of};
 use crate::view::{Act, Action, Block, Chip, Cx, Do, Facet, Icon, Input, Mark, Offer, Section, Summary, Toggle, arrange};
 use crate::view::paged::{Shape, Style};
 use osis::core::{TAG, Tag};
@@ -37,12 +37,18 @@ impl Action for SetArranged {
     }
 }
 
+/// Drags one of the favorites this set shows to another's place.
 #[derive(Clone, Debug, PartialEq)]
-struct MoveFavorite;
+struct MoveFavorite(Tid);
 impl Action for MoveFavorite {
     fn run(&self, act: &Act, input: &Input) -> Result<()> {
         let Input::Reorder { from, to } = input else { return Ok(()) };
-        act.move_favorite(*from, *to)
+        let mut items = (*items(act, self.0)?).clone();
+        if *from >= items.len() {
+            return Ok(());
+        }
+        let x = items.remove(*from);
+        act.move_favorite(x, items.get(*to..).unwrap_or_default())
     }
 }
 
@@ -81,14 +87,14 @@ impl Facet for HoldsFacet {
         let view = of(cx, t)?;
         let arranged = cx.arranged(t)?.unwrap_or_else(|| view.arrange.clone());
         let week = cx.state(WEEK, &cx.path())?.unwrap_or(0);
-        let favorites = matches!(view.source, crate::schema::CollectionSource::Favorites);
+        let favorites = view.source == CollectionSource::Favorites;
         let cfg = cx.config();
         let mut blocks = Vec::new();
         let arranged = cfg.get("arrange").and_then(arrange_named).unwrap_or(arranged);
         let shape = Shape {
             cols: cfg.get("cols").and_then(|c| c.parse().ok()).unwrap_or(0),
             new: (favorites && cfg.get("cols").is_none()).then(toggle_creating),
-            reorder: favorites.then(|| Do::new(MoveFavorite)),
+            reorder: (favorites && view.order == CollectionOrder::Own).then(|| Do::new(MoveFavorite(t))),
             open: Some(Do::new(crate::view::Open(Some(t)))),
             ..Shape::new(Style::Card)
         };

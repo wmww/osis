@@ -584,17 +584,9 @@ impl Data {
         }
         self.commit(|w| w.at(home, FAVORITES).edit(&base, &new))
     }
-    /// Moves the favorite at `from` to `to` (indices into `favorites()`), by a sequence move: a
-    /// node removing it meanwhile wins (a move never brings back a deleted element, where
-    /// delete-and-insert would). Placed before the first entry that follows it in the new order
-    /// (entries of things gone stay where they are), else after the last.
-    pub fn move_favorite(&self, from: usize, to: usize) -> Result<()> {
-        let mut favs = self.favorites()?;
-        if from >= favs.len() || to >= favs.len() || from == to {
-            return Ok(());
-        }
-        let x = favs.remove(from);
-        favs.insert(to, x);
+    /// Moves the favorite `x` before the first of `after` that is one, else to the end, by a sequence move: a node removing it
+    /// meanwhile wins (a move never brings back a deleted element, where delete-and-insert would).
+    pub fn move_favorite(&self, x: Tid, after: &[Tid]) -> Result<()> {
         let views = self.view_map()?;
         let home = self.home()?;
         let list = self.db.at(home, FAVORITES).get()?.unwrap_or_default();
@@ -606,8 +598,6 @@ impl Data {
         // the others go in the same write, so `x` lands where it was dropped
         let at: Vec<usize> = shown.iter().enumerate().filter(|(_, t)| **t == x).map(|(k, _)| k).collect();
         let Some(&i) = at.first() else { return Ok(()) };
-        // the first entry of the list that comes after `x` in the new order
-        let after: Vec<Tid> = favs.iter().skip(to + 1).copied().collect();
         let rest: Vec<Tid> = shown.iter().filter(|t| **t != x).copied().collect();
         let dest = after.iter().find_map(|a| rest.iter().position(|t| t == a)).unwrap_or(rest.len());
         if dest == i && at.len() == 1 {

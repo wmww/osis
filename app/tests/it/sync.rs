@@ -90,7 +90,7 @@ fn a_paired_node_writes_home_before_it_syncs() {
     sync(&a, &b);
     assert!(!b.is_favorite(n).unwrap());
     let len = a.favorites().unwrap().len();
-    a.move_favorite(0, len - 1).unwrap();
+    crate::common::drag(&a, 0, len - 1).unwrap();
     sync(&a, &b);
     assert_eq!(a.favorites().unwrap(), b.favorites().unwrap());
     assert_eq!(a.favorites().unwrap().len(), len);
@@ -109,8 +109,8 @@ fn concurrent_reorder_and_delete() {
     let len = a.favorites().unwrap().len();
     assert_eq!(b.favorites().unwrap().len(), len);
     // both move the same favorite to different ends; b deletes another
-    a.move_favorite(len - 1, 0).unwrap();
-    b.move_favorite(len - 1, 2).unwrap();
+    crate::common::drag(&a, len - 1, 0).unwrap();
+    crate::common::drag(&b, len - 1, 2).unwrap();
     b.delete(ns[0]).unwrap();
     a.toggle_favorite(ns[1]).unwrap();
     sync(&a, &b);
@@ -313,7 +313,7 @@ fn reorder_against_concurrent_unfavorite() {
     let favs = a.favorites().unwrap();
     assert_eq!(b.favorites().unwrap(), favs);
     let i = favs.iter().position(|t| *t == n2).unwrap();
-    a.move_favorite(i, 0).unwrap();
+    crate::common::drag(&a, i, 0).unwrap();
     assert_eq!(a.favorites().unwrap()[0], n2);
     b.toggle_favorite(n2).unwrap();
     sync(&a, &b);
@@ -321,8 +321,8 @@ fn reorder_against_concurrent_unfavorite() {
     assert_eq!(a.favorites().unwrap(), b.favorites().unwrap());
     // concurrent moves of different entries converge
     let f = a.favorites().unwrap();
-    a.move_favorite(f.len() - 1, 0).unwrap();
-    b.move_favorite(0, 1).unwrap();
+    crate::common::drag(&a, f.len() - 1, 0).unwrap();
+    crate::common::drag(&b, 0, 1).unwrap();
     sync(&a, &b);
     assert_eq!(a.favorites().unwrap(), b.favorites().unwrap());
     assert_eq!(a.favorites().unwrap().len(), f.len());
@@ -436,29 +436,29 @@ fn favorites_moves_adversarial() {
         match round {
             0 => {
                 // the same entry moved both ways at once
-                a.move_favorite(pos(&a, nb[0]), 0).unwrap();
+                crate::common::drag(&a, pos(&a, nb[0]), 0).unwrap();
                 clock.advance(5);
-                b.move_favorite(pos(&b, nb[0]), len - 1).unwrap();
+                crate::common::drag(&b, pos(&b, nb[0]), len - 1).unwrap();
             }
             1 => {
                 // a moves while b removes then re-adds it (the re-add is a new entry at the end)
-                a.move_favorite(pos(&a, na[2]), 0).unwrap();
+                crate::common::drag(&a, pos(&a, na[2]), 0).unwrap();
                 b.toggle_favorite(na[2]).unwrap();
                 b.toggle_favorite(na[2]).unwrap();
             }
             2 => {
                 // every entry dragged to the front on one side, the back on the other
                 for t in na.iter().chain(&nb) {
-                    a.move_favorite(pos(&a, *t), 0).unwrap();
-                    b.move_favorite(pos(&b, *t), len - 1).unwrap();
+                    crate::common::drag(&a, pos(&a, *t), 0).unwrap();
+                    crate::common::drag(&b, pos(&b, *t), len - 1).unwrap();
                     clock.advance(1);
                 }
             }
             _ => {
                 // b removes an entry a moves past, and a removes one b moves onto
-                a.move_favorite(pos(&a, na[0]), len - 1).unwrap();
+                crate::common::drag(&a, pos(&a, na[0]), len - 1).unwrap();
                 b.toggle_favorite(na[1]).unwrap();
-                b.move_favorite(pos(&b, nb[2]), pos(&b, na[2])).unwrap();
+                crate::common::drag(&b, pos(&b, nb[2]), pos(&b, na[2])).unwrap();
                 a.toggle_favorite(na[2]).unwrap();
             }
         }
@@ -477,7 +477,7 @@ fn favorites_moves_adversarial() {
         // the moved order is reachable: moving an entry to the very front puts it there
         let own = na[0];
         if fa.contains(&own) {
-            a.move_favorite(pos(&a, own), 0).unwrap();
+            crate::common::drag(&a, pos(&a, own), 0).unwrap();
             assert_eq!(a.favorites().unwrap()[0], own, "round {round}");
         }
     }
