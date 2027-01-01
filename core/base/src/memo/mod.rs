@@ -473,6 +473,7 @@ impl Stamps {
                 let mut t = lock(&self.0);
                 if t.prefixes.entry(p.len()).or_default().insert(h) {
                     let v = t.ver;
+                    undo_first_read(&self.0, &t, h);
                     t.keys.insert(h, v);
                 }
             }
@@ -711,6 +712,24 @@ fn undo_note(t: &Arc<Mutex<Table>>, table: &Table, written: Option<u64>, also: &
                     std::collections::hash_map::Entry::Vacant(_) => {}
                 }
             }
+        }
+    });
+}
+
+/// Prefix `h` of table `t` (`table`, locked) is first read: a stretch open, undone, leaves it the whole stamp from before
+/// the stretch, as if first read then. What read it inside moves, and the stamp is no older than what was written
+/// under the prefix before.
+fn undo_first_read(t: &Arc<Mutex<Table>>, table: &Table, h: u64) {
+    if !table.undoable {
+        return;
+    }
+    UNDOABLE.with(|u| {
+        // the whole stamp before each stretch: its own where it wrote the table, else the one inside it's
+        let mut ver = table.ver;
+        for stretch in u.borrow_mut().iter_mut().rev() {
+            let s = stretch.saved.entry(Arc::as_ptr(t) as usize).or_insert_with(|| Saved { ver, ..Saved::of(t, table) });
+            ver = s.ver;
+            s.keys.entry(h).or_insert((Some(ver), false));
         }
     });
 }
@@ -2200,6 +2219,30 @@ mod tests {
         s.end(false);
         ask();
         assert_eq!(costs_of(["test one", "test whole"]), [1, 1], "kept");
+    }
+
+    // `Undoable`: a prefix first read inside an undone stretch, after a write under it there: what read it moves, and the
+    // prefix's stamp then is no older than the last write under it, so a view from before that write does not take what
+    // is read now
+    #[test]
+    fn a_prefix_first_read_in_an_undone_stretch_moves_its_readers() {
+        let t = Stamps::named("test undoable").undoable();
+        let held = std::cell::Cell::new(0);
+        let memo: Memo<u8, u8> = Memo::new("test prefix");
+        let ask = || memo.get(&1, || { t.read_prefix(b"ab"); held.get() });
+        let old = Horizon::publish(Due::default());
+        held.set(1);
+        t.wrote_bytes(b"ab1", true);
+        let s = Undoable::start();
+        held.set(2);
+        t.wrote_bytes(b"ab2", true);
+        assert_eq!(ask(), 2);
+        undoing(|| t.wrote_bytes(b"ab2", false));
+        held.set(1);
+        s.end(true);
+        assert_eq!(ask(), 1, "what the stretch wrote is undone");
+        held.set(0);
+        assert_eq!(old.read(ask), 0, "the view stands before the first write");
     }
 
     // A hit looks up the keys an answer read only in containers
