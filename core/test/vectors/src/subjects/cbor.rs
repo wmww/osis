@@ -28,7 +28,7 @@ pub fn rule(e: &DecodeError) -> &'static str {
 }
 
 pub fn check(f: &VecFile) -> Result<(), String> {
-    for c in f.live() {
+    for c in &f.cases {
         let name = c.name();
         let bytes = unhex(c.req("hex")?)?;
         let got = decode(&bytes, &Limits::DEFAULT);

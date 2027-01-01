@@ -61,6 +61,5 @@ pub fn blobs() -> VecFile {
     let p0 = Prefix::new(salt, None).unwrap();
     let (r, _) = blob_case("page blob", "spec/wire.md §6", &p0, &page, [0x2a; 32], link_hash(&dedup, &page));
     cases.push(r.with("dedup", hex(dedup.expose())));
-    cases.push(case("commit blob", SPEC).with("pending", "osis-commit (CommitBlobPlaintext)"));
     VecFile { header: generated_header("blob", SPEC), cases }
 }

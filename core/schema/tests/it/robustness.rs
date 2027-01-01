@@ -102,6 +102,41 @@ fn exponential_instances_bounded() {
     assert!(e.msg.contains("too many type instances"), "{e}");
 }
 
+// notes/architecture.md §3: each step of a chain may double the type it passes on, or nest it deeper.
+#[test]
+fn growing_arguments_bounded() {
+    let nest = format!("{}T{}", "list<".repeat(50), ">".repeat(50));
+    for arg in ["map<T, T>", nest.as_str()] {
+        for body in [|next: String| next, |next: String| format!("struct {{ x 0: {next} }}")] {
+            let mut s: String = (0..60).map(|i| format!("type p{i}<T> = {};\n", body(format!("p{}<{arg}>", i + 1)))).collect();
+            s.push_str("type p60<T> = T;\n");
+            let e = err(&format!("{s}aspect x:y.0: p0<int>;"));
+            assert!(e.msg.contains("too large a type") || e.msg.contains("too many type instances"), "{e}");
+            // instantiated by nothing but the checker
+            let unused = app(&s).unwrap();
+            assert!(!check(&unused, &unused).is_empty());
+        }
+    }
+}
+
+// notes/architecture.md §3: what each of many items looks through is not the whole file again. These
+// run for minutes where it is.
+#[test]
+fn large_files_stay_linear() {
+    let n = 50_000;
+    let list = |f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<String>();
+    let last = n - 1;
+    for (src, needle) in [
+        ("a:".repeat(1 << 20), "expected `aspect`"),
+        (":a".repeat(1 << 20), "expected an item"),
+        (format!("type t<{}> = struct {{ {} }};", list(&|i| format!("A{i}, ")), list(&|i| format!("f{i} {i}: A{last}, "))), "too many type parameters"),
+        (format!("type e = enum {{ {} }}; type s = struct {{ {} }};", list(&|i| format!("c{i} {i}, ")), list(&|i| format!("f{i} {i}: e = c{last}, "))), "too many members"),
+    ] {
+        let e = err(&src);
+        assert!(e.msg.contains(needle), "{e}");
+    }
+}
+
 // spec/data-model.md §6: a negative int key in a struct-typed position is a map key, never a
 // field step (field IDs are non-negative).
 #[test]

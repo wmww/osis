@@ -36,7 +36,7 @@ A published schema revision MUST be an additive superset of every earlier one. R
 - reuse a field or case ID, or remove a field without reserving its ID. Enum cases are never removed;
 - change the type of an existing ID, or its encoding except along a register embedding edge (`T` to `counter<T>`, `max<T>` or `min<T>`; `string` to `text`; spec/crdt.md §7);
 - add a field without a default to an existing struct;
-- change or remove a default, or add one to a formerly required field unless explicitly marked;
+- change or remove a default (one holding a struct that gains a field gains that field's own default, which is no change), or add one to a formerly required field unless explicitly marked;
 - publish without bumping the revision.
 
 An aspect's type never changes otherwise: a different type is a new AK, normally the next version (spec/data-model.md §2).

@@ -7,7 +7,7 @@ use crate::file::{Record, VecFile};
 use crate::subjects::{GENERATED, HAND_WRITTEN};
 use crate::{root, unhex, xof};
 
-/// Cases of every file of `subject` (all cases, pending included): hand-written files read from
+/// Cases of every file of `subject`: hand-written files read from
 /// disk, generated ones built.
 fn cases_of(subject: &str) -> Vec<Record> {
     let mut out = Vec::new();

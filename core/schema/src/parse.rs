@@ -1,6 +1,6 @@
-//! Recursive-descent parser for `*.osis` files (notes/data-model.md, Schema DSL). Two passes over
-//! the tokens: the first collects every item, the second converts field defaults against the
-//! now-known types. Errors carry file, line and column.
+//! Recursive-descent parser for `*.osis` files (notes/data-model.md, Schema DSL). Passes over
+//! the tokens: the first collects every item, the second types field defaults against the
+//! now-known types, the third refuses a struct literal leaving out a field that has one. Errors carry file, line and column.
 //!
 //! ```text
 //! file    := innerdoc* "revision" INT ";" item*
@@ -19,13 +19,15 @@
 
 use crate::error::ParseError;
 use crate::lex::{Tok, Token, lex};
-use crate::schema::{AspectDef, PurgeBy, Schema, TypeDef};
+use crate::schema::{AspectDef, MAX_PARAMS, PurgeBy, Schema, TypeDef};
 use crate::types::{Case, EnumType, Field, StructType, Type};
 use osis_base::{Ak, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Deepest nesting of types and literals in a source file.
 const MAX_NEST: usize = 64;
+/// Most members a file's defaults look through for the names they give.
+const MAX_LOOKUPS: usize = 10_000_000;
 
 /// Parses and validates a schema source. `file` names it in errors.
 pub fn parse(file: &str, src: &str) -> Result<Schema, ParseError> {
@@ -37,9 +39,10 @@ pub fn parse(file: &str, src: &str) -> Result<Schema, ParseError> {
             Err(ParseError { file: file.into(), line, col, msg: format!("{}: {}", inv.item, inv.msg) })
         }
     };
-    // Types must be sound before pass 2 types defaults against them.
-    let first = valid(Parser::new(file, &toks, None).file()?)?;
-    valid(Parser::new(file, &toks, Some(&first)).file()?)
+    // Types must be sound before defaults are typed against them.
+    let types = valid(Parser::new(file, &toks, None).file()?)?;
+    let typed = valid(Parser::new(file, &toks, Some(&types)).file()?)?;
+    valid(Parser::new(file, &toks, Some(&typed)).file()?)
 }
 
 enum Lit {
@@ -57,18 +60,20 @@ struct Parser<'a> {
     file: &'a str,
     toks: &'a [Token],
     pos: usize,
-    /// Pass 2: the pass-1 schema, for typing defaults.
+    /// The schema of the pass before, for typing defaults.
     known: Option<&'a Schema>,
     /// Parameters of the type definition being parsed.
     params: Vec<String>,
     depth: usize,
+    /// Members looked through for the names in defaults.
+    work: usize,
 }
 
 type Locs = BTreeMap<String, (u32, u32)>;
 
 impl<'a> Parser<'a> {
     fn new(file: &'a str, toks: &'a [Token], known: Option<&'a Schema>) -> Parser<'a> {
-        Parser { file, toks, pos: 0, known, params: Vec::new(), depth: 0 }
+        Parser { file, toks, pos: 0, known, params: Vec::new(), depth: 0, work: 0 }
     }
 
     fn tok(&self) -> &Tok {
@@ -173,6 +178,9 @@ impl<'a> Parser<'a> {
                     self.pos += 1;
                     let name = self.ident("a type name")?;
                     let params = if self.eat('<') { self.list('>', |p| p.ident("a type parameter"))? } else { Vec::new() };
+                    if params.len() > MAX_PARAMS {
+                        return self.err_at(at, "too many type parameters");
+                    }
                     self.expect('=')?;
                     self.params = params.clone();
                     let body = self.ty()?;
@@ -380,7 +388,7 @@ impl<'a> Parser<'a> {
                 let lat = p.here();
                 let lit = p.lit()?;
                 if let Some(known) = p.known {
-                    match lit_value(known, &lit, &ty) {
+                    match lit_value(known, &mut p.work, &lit, &ty) {
                         Ok(v) => default = Some(v),
                         Err(m) => return p.err_at(lat, format!("default of {name}: {m}")),
                     }
@@ -448,14 +456,19 @@ impl<'a> Parser<'a> {
 }
 
 /// A default literal as a value of `ty`.
-fn lit_value(s: &Schema, lit: &Lit, ty: &Type) -> Result<Value, String> {
+fn lit_value(s: &Schema, work: &mut usize, lit: &Lit, ty: &Type) -> Result<Value, String> {
     let t = s.expand(ty).map_err(|e| format!("cannot type a default here ({e})"))?;
+    // looking a member up by name
+    let mut look = |n: usize| {
+        *work += n;
+        if *work > MAX_LOOKUPS { Err("the defaults name too many members".to_string()) } else { Ok(()) }
+    };
     let int = |n: &i128| i64::try_from(*n).map_err(|_| "integer out of range".to_string());
     Ok(match (t.as_ref(), lit) {
         (Type::Param(p), _) => return Err(format!("cannot type a default of parameter type {p}")),
         // Only int or float inside (never re-enter: `type a = counter<a>` must not loop).
         (Type::Counter(i) | Type::Max(i) | Type::Min(i), _) => match s.expand(i).as_deref() {
-            Ok(n @ (Type::Int | Type::Float)) => return lit_value(s, lit, n),
+            Ok(n @ (Type::Int | Type::Float)) => return lit_value(s, work, lit, n),
             _ => return Err("counter, max and min take int or float".into()),
         },
         (Type::Any, _) => any_value(lit)?,
@@ -466,12 +479,13 @@ fn lit_value(s: &Schema, lit: &Lit, ty: &Type) -> Result<Value, String> {
         (Type::String | Type::Text, Lit::Str(x)) => Value::Str(x.clone()),
         (Type::Blob, Lit::Hex(b)) => Value::Bytes(b.clone()),
         (Type::Bool, Lit::Bool(b)) => Value::Bool(*b),
-        (Type::List(e), Lit::List(items)) => Value::List(items.iter().map(|l| lit_value(s, l, e)).collect::<Result<_, _>>()?),
-        (Type::Set(e), Lit::List(items)) => Value::Set(items.iter().map(|l| lit_value(s, l, e)).collect::<Result<_, _>>()?),
+        (Type::List(e), Lit::List(items)) => Value::List(items.iter().map(|l| lit_value(s, work, l, e)).collect::<Result<_, _>>()?),
+        (Type::Set(e), Lit::List(items)) => Value::Set(items.iter().map(|l| lit_value(s, work, l, e)).collect::<Result<_, _>>()?),
         (Type::Map(k, v), Lit::Map(items)) => {
-            Value::Map(items.iter().map(|(a, b)| Ok((lit_value(s, a, k)?, lit_value(s, b, v)?))).collect::<Result<_, String>>()?)
+            Value::Map(items.iter().map(|(a, b)| Ok((lit_value(s, work, a, k)?, lit_value(s, work, b, v)?))).collect::<Result<_, String>>()?)
         }
         (Type::Struct(st), Lit::Map(items)) => {
+            look(items.len().saturating_mul(st.fields.len()))?;
             let mut m = BTreeMap::new();
             for (k, v) in items {
                 let (id, f) = match k {
@@ -480,21 +494,23 @@ fn lit_value(s: &Schema, lit: &Lit, ty: &Type) -> Result<Value, String> {
                     _ => None,
                 }
                 .ok_or("unknown field in struct literal")?;
-                m.insert(Value::Int(i64::try_from(*id).map_err(|_| "field ID out of range")?), lit_value(s, v, &f.ty)?);
+                m.insert(Value::Int(i64::try_from(*id).map_err(|_| "field ID out of range")?), lit_value(s, work, v, &f.ty)?);
             }
             for (id, f) in &st.fields {
                 let key = Value::Int(i64::try_from(*id).map_err(|_| "field ID out of range")?);
                 if let std::collections::btree_map::Entry::Vacant(e) = m.entry(key) {
-                    e.insert(s.default_of(f).ok_or_else(|| format!("struct literal lacks field {}", f.name))?);
+                    // an option's `none` alone is filled in: of a declared default the literal would be a copy
+                    e.insert(s.default_of(f).filter(|_| f.default.is_none()).ok_or_else(|| format!("struct literal lacks field {}", f.name))?);
                 }
             }
             Value::Map(m.into_iter().collect())
         }
         (Type::Enum(en), Lit::Ident(n, p)) => {
+            look(en.cases.len())?;
             let (id, c) = en.cases.iter().find(|(_, c)| &c.name == n).ok_or_else(|| format!("unknown case {n}"))?;
             match (&c.payload, p) {
                 (None, None) => Value::Enum(*id, None),
-                (Some(pt), Some(pl)) => Value::Enum(*id, Some(Box::new(lit_value(s, pl, pt)?))),
+                (Some(pt), Some(pl)) => Value::Enum(*id, Some(Box::new(lit_value(s, work, pl, pt)?))),
                 _ => return Err(format!("case {n} payload does not match")),
             }
         }

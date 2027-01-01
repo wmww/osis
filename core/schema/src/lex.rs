@@ -33,6 +33,10 @@ struct Lexer<'a> {
     chars: std::iter::Peekable<std::str::Chars<'a>>,
     line: u32,
     col: u32,
+    /// Chars read.
+    at: usize,
+    /// No AK starts before here: a run of segments that ends as none is scanned once.
+    no_ak: usize,
 }
 
 impl Lexer<'_> {
@@ -41,6 +45,7 @@ impl Lexer<'_> {
     }
     fn bump(&mut self) -> Option<char> {
         let c = self.chars.next()?;
+        self.at += 1;
         if c == '\n' {
             self.line += 1;
             self.col = 1;
@@ -53,11 +58,13 @@ impl Lexer<'_> {
     /// (after a `:<tid>` segment), any of the markers `+^`, then `.` or `~` and a digit, then the
     /// rest of the version and any stray marker. Its grammar is checked later (`Ak::new`), so a
     /// near-miss (`x^.0`) reads as an AK and fails there.
-    fn ak_len(&self) -> Option<usize> {
-        let mut it = self.chars.clone().peekable();
+    fn ak_len(&mut self) -> Option<usize> {
+        if self.at < self.no_ak {
+            return None;
+        }
+        let mut it = self.chars.clone();
         let mut n = 0;
-        if it.peek() == Some(&':') {
-            it.next();
+        if it.next_if_eq(&':').is_some() {
             n += 1;
             while it.next_if(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).is_some() {
                 n += 1;
@@ -65,22 +72,26 @@ impl Lexer<'_> {
             it.next_if_eq(&':')?;
             n += 1;
         }
-        loop {
-            it.next_if(|c| c.is_ascii_lowercase() || *c == '_')?;
+        let whole = loop {
+            if it.next_if(|c| c.is_ascii_lowercase() || *c == '_').is_none() {
+                break false;
+            }
             n += 1;
             while it.next_if(|c| c.is_ascii_alphanumeric() || *c == '_').is_some() {
                 n += 1;
             }
             if it.next_if_eq(&':').is_none() {
-                break;
+                break true;
             }
             n += 1;
-        }
-        while it.next_if(|c| matches!(c, '+' | '^')).is_some() {
+        };
+        while whole && it.next_if(|c| matches!(c, '+' | '^')).is_some() {
             n += 1;
         }
-        it.next_if(|c| matches!(c, '.' | '~'))?;
-        it.next_if(char::is_ascii_digit)?;
+        if !whole || it.next_if(|c| matches!(c, '.' | '~')).is_none() || it.next_if(char::is_ascii_digit).is_none() {
+            self.no_ak = self.at + n;
+            return None;
+        }
         n += 2;
         while it.next_if(|c| c.is_ascii_digit() || matches!(c, '+' | '^' | '~' | '*' | '.')).is_some() {
             n += 1;
@@ -98,7 +109,7 @@ impl Lexer<'_> {
 }
 
 pub(crate) fn lex(file: &str, src: &str) -> Result<Vec<Token>, ParseError> {
-    let mut lx = Lexer { chars: src.chars().peekable(), line: 1, col: 1 };
+    let mut lx = Lexer { chars: src.chars().peekable(), line: 1, col: 1, at: 0, no_ak: 0 };
     let mut out = Vec::new();
     loop {
         let (line, col) = (lx.line, lx.col);
@@ -116,10 +127,11 @@ pub(crate) fn lex(file: &str, src: &str) -> Result<Vec<Token>, ParseError> {
                 lx.bump();
                 let kind = lx.peek();
                 let text = lx.take_while(|c| c != '\n');
+                let text = text.trim_end_matches('\r');
                 let body = |t: &str| t.get(1..).unwrap_or("").strip_prefix(' ').unwrap_or(t.get(1..).unwrap_or("")).to_string();
                 match kind {
-                    Some('/') if !text.starts_with("//") => Tok::Doc(body(&text)),
-                    Some('!') => Tok::InnerDoc(body(&text)),
+                    Some('/') if !text.starts_with("//") => Tok::Doc(body(text)),
+                    Some('!') => Tok::InnerDoc(body(text)),
                     _ => continue,
                 }
             } else {

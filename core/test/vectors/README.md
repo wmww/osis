@@ -1,14 +1,13 @@
 # osis conformance vectors
 
-Language-neutral test vectors for the osis wire formats (spec/wire.md and the sections it cites). Another implementation passes a file by reproducing every live case.
+Language-neutral test vectors for the osis wire formats (spec/wire.md and the sections it cites). Another implementation passes a file by reproducing every case.
 
 Only the hand-written files `cbor/values.vec` and `padme/padme.vec` are checked in. Every other subject below is a generator (`src/subjects/`) that builds its file in memory, run by its test: before the wire format is stable, a committed generated file would only compare the implementation with its own earlier output. When the wire format is stabilized it might make sense to check in generated examples to catch breakage; that is what the generators are kept for, with the fuzz seeds. They hold what an implementation must produce; what it must refuse of commits, blobs, links and messages is tabled in the crates (`refusals.rs` in osis-commit, `rejections` in osis-proto).
 
 ## Files
 `<subject>/<name>.vec` (a generator's name without `.vec`), UTF-8 text. Records are runs of `key: value` lines separated by blank lines; lines starting with `#` are comments. The first record is the header: `subject`, `spec` (the governing section), `source` (`hand-written` or the generator). Every later record is a case with at least:
 - `case`: a name unique in the file;
-- `spec`: the spec section it checks;
-- `pending: <reason>` (optional): the case is listed but not yet checked.
+- `spec`: the spec section it checks.
 
 Byte strings are lowercase hex. Inputs too large to inline are written as `xof("<ascii>", <n>)` (the first n bytes of the unkeyed BLAKE3 XOF of the ASCII string) or `zeros(<n>)`. Lists of integers are comma-separated without spaces.
 

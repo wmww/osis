@@ -6,7 +6,7 @@ use crate::unhex;
 use osis_crypto::{pad, padme, unpad};
 
 pub fn check(f: &VecFile) -> Result<(), String> {
-    for c in f.live() {
+    for c in &f.cases {
         let name = c.name();
         if let Some(l) = c.get("l") {
             let l: usize = l.parse().map_err(|e| format!("{name}: l: {e}"))?;

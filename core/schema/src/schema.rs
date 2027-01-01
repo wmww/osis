@@ -10,6 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Most named-type expansions before a type must reach a structure (catches `type a = a;`).
 const MAX_EXPAND: usize = 64;
+/// Most nodes of a parametric type given its arguments (a chain of them can double it each step).
+const MAX_TYPE_NODES: usize = 10_000;
+/// Most nodes a validation expands (parametric types can multiply).
+const MAX_NODES: usize = 100_000;
+/// Most parameters of a type: each use of one looks for it among them.
+pub(crate) const MAX_PARAMS: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Schema {
@@ -83,18 +89,32 @@ impl Schema {
     /// One expansion step of a named type (standard or declared): a declared one without
     /// parameters is its body as declared (typed reads expand every node they walk).
     fn instantiate<'a>(&'a self, n: &str, args: &[Type]) -> Result<Cow<'a, Type>, String> {
-        let (k, t) = match n {
-            "option" => (1, Cow::Owned(Type::option_body(args.first().cloned().unwrap_or(Type::Any)))),
-            "markdown" => (0, Cow::Owned(Type::Text)),
-            "timestamp" | "duration" | "date" | "localtime" => (0, Cow::Owned(Type::Int)),
+        let takes = |k: usize| if args.len() == k { Ok(()) } else { Err(format!("{n} takes {k} type argument(s), got {}", args.len())) };
+        let t = match n {
+            "option" => {
+                takes(1)?;
+                Cow::Owned(Type::option_body(args.first().cloned().unwrap_or(Type::Any)))
+            }
+            "markdown" | "timestamp" | "duration" | "date" | "localtime" => {
+                takes(0)?;
+                Cow::Owned(if n == "markdown" { Type::Text } else { Type::Int })
+            }
             _ => {
                 let def = self.types.get(n).ok_or_else(|| format!("unknown type {n}"))?;
-                (def.params.len(), if def.params.is_empty() { Cow::Borrowed(&def.body) } else { Cow::Owned(def.body.subst(&def.params, args)) })
+                takes(def.params.len())?;
+                if def.params.is_empty() {
+                    Cow::Borrowed(&def.body)
+                } else {
+                    // measured before it is built
+                    let args_size: Vec<_> = args.iter().map(|a| measure(a, &[], &[])).collect();
+                    let (nodes, depth) = measure(&def.body, &def.params, &args_size);
+                    if nodes > MAX_TYPE_NODES || depth > MAX_TYPE_DEPTH {
+                        return Err(format!("{n} expands to too large a type"));
+                    }
+                    Cow::Owned(def.body.subst(&def.params, args))
+                }
             }
         };
-        if args.len() != k {
-            return Err(format!("{n} takes {k} type argument(s), got {}", args.len()));
-        }
         Ok(t)
     }
 
@@ -167,6 +187,10 @@ impl Schema {
             let item = format!("type {name}");
             if is_reserved_name(name) || !is_ident(name) {
                 bad(&item, format!("invalid type name {name}"));
+            }
+            if def.params.len() > MAX_PARAMS {
+                bad(&item, "too many type parameters".into());
+                continue;
             }
             let mut seen = BTreeSet::new();
             for p in &def.params {
@@ -294,8 +318,6 @@ impl Schema {
 
 /// Deepest nesting of a type, counted in structures (beyond it no value fits the depth limit).
 pub(crate) const MAX_TYPE_DEPTH: usize = 256;
-/// Most named-type instances a validation expands (parametric types can multiply).
-const MAX_INSTANCES: usize = 10_000;
 
 /// Wrapper rules, termination and nesting depth; named instances walked once per atomic context.
 struct Sem<'s> {
@@ -304,6 +326,7 @@ struct Sem<'s> {
     heights: BTreeMap<(String, bool), usize>,
     /// Instances on the current path: a repeat is a recursive reference (height 0 there).
     active: BTreeSet<(String, bool)>,
+    /// Nodes expanded so far.
     work: usize,
     /// Too deep or too large: reported once, the walk stops.
     stopped: bool,
@@ -338,10 +361,6 @@ impl Sem<'_> {
             if self.active.contains(&key) {
                 return 0;
             }
-            self.work += 1;
-            if self.work > MAX_INSTANCES {
-                return self.stop("schema expands too many type instances", bad);
-            }
             let t = match self.schema.expand(ty) {
                 Ok(t) => t.into_owned(),
                 Err(e) => {
@@ -349,6 +368,10 @@ impl Sem<'_> {
                     return 0;
                 }
             };
+            self.work += measure(&t, &[], &[]).0;
+            if self.work > MAX_NODES {
+                return self.stop("schema expands too many type instances", bad);
+            }
             self.active.insert(key.clone());
             let h = self.walk(&t, atomic, depth, bad);
             self.active.remove(&key);
@@ -383,7 +406,7 @@ impl Sem<'_> {
                     if self.stopped {
                         return 0;
                     }
-                    if let Some(Err(e)) = f.default.as_ref().map(|v| crate::typed::typed_read(schema, v, &f.ty)) {
+                    if let Some(Err(e)) = f.default.as_ref().map(|v| crate::typed::validate_write(schema, v, &f.ty)) {
                         bad(format!("default of field {} does not fit its type: {e}", f.name));
                     }
                 }
@@ -405,8 +428,18 @@ impl Sem<'_> {
     }
 }
 
+/// Nodes and nesting of `t` with its `params` replaced by arguments of sizes `args`.
+fn measure(t: &Type, params: &[String], args: &[(usize, usize)]) -> (usize, usize) {
+    if let Type::Param(p) = t
+        && let Some(size) = params.iter().position(|q| q == p).and_then(|i| args.get(i))
+    {
+        return *size;
+    }
+    t.children().into_iter().map(|c| measure(c, params, args)).fold((1, 1), |(n, d), (cn, cd)| (n.saturating_add(cn), d.max(cd + 1)))
+}
+
 /// Every `Named(name, args)` inside a type (arguments included).
-fn named_refs<'a>(t: &'a Type, f: &mut dyn FnMut(&'a str, &'a [Type])) {
+pub(crate) fn named_refs<'a>(t: &'a Type, f: &mut dyn FnMut(&'a str, &'a [Type])) {
     if let Type::Named(n, a) = t {
         f(n, a);
     }
@@ -456,10 +489,10 @@ fn check_ids<'a>(
     bad: &mut dyn FnMut(String),
 ) {
     let ids: BTreeSet<u64> = ids.collect();
-    for id in &ids {
-        if reserved.contains(id) {
-            bad(format!("{what} ID {id} is both declared and reserved"));
-        }
+    for id in ids.intersection(reserved) {
+        bad(format!("{what} ID {id} is both declared and reserved"));
+    }
+    for id in ids.union(reserved) {
         if i64::try_from(*id).is_err() {
             bad(format!("{what} ID {id} out of range"));
         }

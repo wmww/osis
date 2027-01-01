@@ -273,7 +273,7 @@ pub fn retention_setting(v: &Value) -> Option<RetentionSetting> {
 }
 
 /// Whether `s` is within the bounds of one `retention^.0` delta.
-pub fn setting_fits(s: &RetentionSetting) -> bool {
+fn setting_fits(s: &RetentionSetting) -> bool {
     s.rules.len() <= osis_base::format::MAX_RETENTION_ENTRIES
 }
 

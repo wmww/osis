@@ -33,6 +33,19 @@ type tagged<T> = struct {
     value 1: T,
 };
 
+/// Itself, by value, as an argument.
+type step = struct {
+    then 0: option<tagged<step>>,
+    self 1: result,
+};
+
+type result = enum {
+    self 0,
+    some 1 (never),
+};
+
+type never = enum {};
+
 /// Markdown; not guaranteed valid.
 aspect note:body.0: markdown;
 

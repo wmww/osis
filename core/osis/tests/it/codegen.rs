@@ -48,6 +48,10 @@ fn generated_types_round_trip_through_keys() {
     assert_eq!(example::PINNED.decode(&v).unwrap(), pinned);
     let ty = example::Typing { who: osis::Ref::Weak(Tid::from_bytes([2; 24]).into()), at: 5 };
     assert_eq!(example::TYPING.decode(&example::TYPING.encode(&ty)).unwrap(), ty);
+    // A type holding itself by value through a parameter, beside one named as a Rust name in scope.
+    let step = |then| example::Step { then, self_: example::Result::Self_ };
+    let two = step(Some(example::Tagged { label: "l".into(), value: Box::new(step(None)) }));
+    assert_eq!(example::Step::try_from(&Value::from(&two)).unwrap(), two);
     // Field and case constants build paths.
     assert_eq!(p![0, example::task::DONE], Path(vec![Step::Index(0), Step::Field(2)]));
     assert_eq!(example::priority::CUSTOM, CaseId(3));

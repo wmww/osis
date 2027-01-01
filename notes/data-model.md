@@ -29,7 +29,9 @@ Hand-written parser in `core/schema/src/parse.rs`; a worked example covering mos
 - Versions of one name are declared in ascending order: a higher one takes the place of the lower.
 - Modifiers: `purge_by(..)`, `expires(..)`. What history keeps is each thing's setting, never the schema's.
 - Field and case numbers are explicit and never reused (`reserved`).
-- Generated constant names are not unique for every pair of keys, so codegen refuses a schema whose names collide.
+- A struct literal in a default spells out every field but an option's `none`: nothing is copied from another field's default.
+- What a hostile or damaged file costs is bounded: nesting, nodes of an expanded type, members its defaults look through (`core/schema/src/schema.rs`, `parse.rs`).
+- Names of a schema can come out as one in Rust, or as one that generated code uses (`type vec`): codegen refuses them.
 
 ## osis-base and osis-schema traps
 - **`Ord` equals the order of canonical bytes**, so sorted maps and sets are canonical by construction. The exception is links: `Eq`, `Ord` and `Hash` compare a link by content hash only. Compare `Link` structs where identity matters.

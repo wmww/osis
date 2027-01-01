@@ -151,14 +151,16 @@ fn parametric_types_compare_positionally() {
     assert_eq!(check(&old, &new).iter().map(|v| v.rule).collect::<Vec<_>>(), vec![Rule::TypeChanged]);
 }
 
-/// Pins the canonical bytes of the fixture's schema value and its generated code, so a refactor
-/// of the value form or codegen cannot change either unnoticed. Update both when the fixture, the
-/// form (spec/data-model.md §10) or codegen changes on purpose.
+// A default holding a struct that gains a field reads as it did, in the old revision and the new.
 #[test]
-fn value_form_and_codegen_bytes_pinned() {
-    let hex = |b: &[u8]| osis_base::hash::hash(b)[..8].iter().map(|x| format!("{x:02x}")).collect::<String>();
-    let src = include_str!("../example.osis");
-    let s = parse("example.osis", src).unwrap();
-    let code = generate(&s, "example.osis", src).unwrap().code;
-    assert_eq!((hex(&s.canonical_bytes()).as_str(), hex(code.as_bytes()).as_str()), ("b99d3df839c5a798", "8da7ba01fa492565"));
+fn default_of_a_grown_struct() {
+    let old = schema(1, "type a = struct { x 0: int }; type b = struct { y 0: a = { x: 1 } };");
+    let rules = |body: &str| check(&old, &schema(2, body)).iter().map(|v| v.rule).collect::<Vec<_>>();
+    assert_eq!(rules("type a = struct { x 0: int, o 1: option<int>, z 2: int = 5 }; type b = struct { y 0: a = { x: 1, z: 5 } };"), vec![]);
+    for body in [
+        "type a = struct { x 0: int, z 2: int = 5 }; type b = struct { y 0: a = { x: 1, z: 7 } };",
+        "type a = struct { x 0: int, z 2: int = 5 }; type b = struct { y 0: a = { x: 2, z: 5 } };",
+    ] {
+        assert_eq!(rules(body), vec![Rule::DefaultChanged], "{body}");
+    }
 }

@@ -125,34 +125,26 @@ pub fn generated_header(subject: &str, spec: &str) -> crate::file::Record {
     crate::file::Record::new().with("subject", subject).with("spec", spec).with("source", "osis-vectors generator")
 }
 
-/// Live and pending case counts of a file run.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Report {
-    pub live: usize,
-    pub pending: usize,
-}
-
-fn report(file: &VecFile) -> Report {
-    let live = file.live().count();
-    Report { live, pending: file.cases.len() - live }
+/// A file as run: one of no cases checks nothing.
+fn run(file: &VecFile, check: Option<Checker>) -> Result<(), String> {
+    if file.cases.is_empty() {
+        return Err("no cases".into());
+    }
+    check.map_or(Ok(()), |c| c(file))
 }
 
 /// Runs a hand-written file: parse, then its checker.
-pub fn run_hand_written(path: &str) -> Result<Report, String> {
+pub fn run_hand_written(path: &str) -> Result<(), String> {
     let check = HAND_WRITTEN.iter().find(|h| h.0 == path).ok_or_else(|| format!("{path}: not a hand-written file"))?.1;
     let text = std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"))?;
     let file = VecFile::parse(&text).map_err(|e| format!("{path}: {e}"))?;
-    check(&file).map_err(|e| format!("{path}: {e}"))?;
-    Ok(report(&file))
+    run(&file, Some(check)).map_err(|e| format!("{path}: {e}"))
 }
 
 /// Runs a generator in memory, then its checker on what it built (also re-parsed from its text).
-pub fn run_generated(name: &str) -> Result<Report, String> {
+pub fn run_generated(name: &str) -> Result<(), String> {
     let g = generated(name).ok_or_else(|| format!("{name}: no generator"))?;
     let file = (g.generate)();
     let parsed = VecFile::parse(&file.render()).map_err(|e| format!("{name}: {e}"))?;
-    if let Some(check) = g.check {
-        check(&parsed).map_err(|e| format!("{name}: {e}"))?;
-    }
-    Ok(report(&parsed))
+    run(&parsed, g.check).map_err(|e| format!("{name}: {e}"))
 }

@@ -308,7 +308,7 @@ fn decode(c: &Record) -> Result<Option<Value>, osis_crdt::Error> {
 }
 
 pub fn check(f: &VecFile) -> Result<(), String> {
-    for c in f.live() {
+    for c in &f.cases {
         let name = c.name();
         let want = c.get("read").or(c.get("read-blake3"));
         match (decode(c), c.get("reject"), want) {

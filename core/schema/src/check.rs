@@ -3,6 +3,7 @@
 //! is free; recursive types are compared coinductively.
 
 use crate::schema::Schema;
+use crate::typed::typed_read;
 use crate::types::{EnumType, StructType, Type};
 use std::collections::BTreeSet;
 use std::fmt;
@@ -170,7 +171,8 @@ impl Checker<'_> {
                 Some(nf) => {
                     self.ty(&of.ty, &nf.ty, &fat);
                     match (self.old.default_of(of), self.new.default_of(nf)) {
-                        (Some(a), Some(b)) if a != b => self.v(Rule::DefaultChanged, fat),
+                        // as the new revision reads the old default: a struct in it may have gained fields
+                        (Some(a), Some(b)) if typed_read(self.new, &a, &nf.ty).as_ref().unwrap_or(&a) != &b => self.v(Rule::DefaultChanged, fat),
                         (Some(_), None) => self.v(Rule::DefaultChanged, fat),
                         (None, Some(_)) => self.v(Rule::DefaultAdded, fat),
                         _ => {}

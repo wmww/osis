@@ -83,9 +83,4 @@ impl VecFile {
         }
         out
     }
-
-    /// Cases to run: those without a `pending` field.
-    pub fn live(&self) -> impl Iterator<Item = &Record> {
-        self.cases.iter().filter(|c| c.get("pending").is_none())
-    }
 }

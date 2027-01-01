@@ -9,8 +9,7 @@ macro_rules! hand_written {
         $(
             #[test]
             fn $name() {
-                let r = subjects::run_hand_written($path).unwrap_or_else(|e| panic!("{e}"));
-                assert!(r.live > 0, "{}: no live cases", $path);
+                subjects::run_hand_written($path).unwrap_or_else(|e| panic!("{e}"));
             }
         )*
         const HAND: &[&str] = &[$($path),*];
@@ -22,8 +21,7 @@ macro_rules! generated {
         $(
             #[test]
             fn $name() {
-                let r = subjects::run_generated($subject).unwrap_or_else(|e| panic!("{e}"));
-                assert!(r.live > 0, "{}: no live cases", $subject);
+                subjects::run_generated($subject).unwrap_or_else(|e| panic!("{e}"));
             }
         )*
         const GEN: &[&str] = &[$($subject),*];
@@ -74,10 +72,10 @@ fn every_subject_has_a_test() {
 // core/test/vectors/README.md, Files.
 #[test]
 fn format_round_trip() {
-    let text = "subject: x\nspec: s\n\ncase: a\nspec: s\nhex: 00\n\ncase: b\nspec: s\npending: later\n";
+    let text = "subject: x\nspec: s\n\ncase: a\nspec: s\nhex: 00\n\ncase: b\nspec: s\n";
     let f = osis_vectors::file::VecFile::parse(text).unwrap();
     assert_eq!(f.render(), text);
-    assert_eq!(f.live().count(), 1);
+    assert_eq!(f.cases.len(), 2);
     assert!(osis_vectors::file::VecFile::parse("subject: x\n\ncase: a\nspec: s\n\ncase: a\nspec: s\n").is_err());
 }
 
