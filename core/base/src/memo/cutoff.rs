@@ -182,7 +182,7 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
 
     /// Derives again (by `f`, over all of `ctx`, which holds this cutoff at `me`) every key whose
     /// reads moved, writing the rows that changed: whether any did. Read by no memo; the writer
-    /// alone. A failure leaves its key due and is returned once every other due key is derived.
+    /// alone. A failure leaves its key due and without a row, and is returned once every other due key is derived.
     pub fn refresh_in<C, E>(ctx: &mut C, me: impl Fn(&C) -> &Self, f: impl Fn(&mut C, &K) -> Result<V, E>) -> Result<bool, E> {
         debug_assert!(reading().is_none(), "a read at a view refreshes no cutoff");
         let this = me(ctx);
@@ -212,7 +212,12 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
             let settled = me(ctx).fx().settled(&k, out, frame);
             match settled {
                 Ok(m) => moved |= me(ctx).write_row(&k, m, spans),
-                Err(e) => failed = failed.or(Some(e)),
+                Err(e) => {
+                    // (a reader that made an answer of the failure read no row: one derived again to the value before
+                    // must move it)
+                    me(ctx).drop_row(&k);
+                    failed = failed.or(Some(e));
+                }
             }
         }
         lock(&me(ctx).quiet).ended(from, failed.is_none());
@@ -267,6 +272,11 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
     /// anew.
     pub fn unfollow(&self, k: &K) {
         self.fx().unwant(k);
+        self.drop_row(k);
+    }
+
+    /// Key `k`'s row goes, if it has one: a reader of it moves.
+    fn drop_row(&self, k: &K) {
         let mut rows = lock(&self.rows);
         if rows.map.contains_key(k) {
             rows.remove(k);
@@ -427,6 +437,24 @@ mod tests {
         assert_eq!(Cutoff::get_in(&mut &m, |_| &c, &3, |m, k| big(m, k)), Err(()), "no input: the failure");
         m.insert(3, 9);
         assert_eq!(Cutoff::get_in(&mut &m, |_| &c, &3, |m, k| big(m, k)), Ok(true), "tried again");
+    }
+
+    // A reader that made an answer of a derivation's failure moves once the key is derived again, be it to the value from
+    // before the failure, and whoever refreshes it.
+    #[test]
+    fn an_answer_made_of_a_failure_moves() {
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        m.insert(1, 10);
+        let c: Cutoff<u8, bool> = Cutoff::new("test cutoff");
+        let big = |m: &Stamped<u8, u8>, k: &u8| -> Result<bool, ()> { m.get(k).map(|v| *v > 5).ok_or(()) };
+        let memo: Memo<u8, Option<bool>> = Memo::new("test reader memo");
+        let ask = |m: &Stamped<u8, u8>| memo.get(&1, || Cutoff::get_in(&mut &*m, |_| &c, &1, |m, k| big(m, k)).ok());
+        assert_eq!(ask(&m), Some(true));
+        m.remove(&1);
+        assert_eq!(ask(&m), None);
+        m.insert(1, 10);
+        Cutoff::refresh_in(&mut &m, |_| &c, |m, k| big(m, k)).unwrap();
+        assert_eq!(ask(&m), Some(true));
     }
 
     // notes/engine.md, Per-key rows. No reader holds over a row not yet

@@ -5,13 +5,16 @@
 use super::{Effects, Feed, Removals};
 use std::collections::BTreeSet;
 use std::hash::Hash;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A verdict per subject, the subjects a container's keys: a key the container adds is judged,
 /// one it removes is judged no more, so no caller follows a key by hand. `due` judges each key
 /// whose judgement's reads moved (or whose interval the judging time left), compares each with
 /// the held state the owner's acts keep (`agrees`), and gives the keys where they differ: the
 /// owner's act on each makes the state agree, checking what it changes first, so an act repeated
-/// changes nothing. A key stays given until a `due` finds it agreeing, so an act lost to a
+/// changes nothing. A key stays given until a `due` finds it agreeing, and one found agreeing inside an
+/// `Undoable` stretch is looked at again once anything there was undone, so an act lost to a
 /// rollback is acted again: a settle's moved report is never the trigger.
 ///
 /// The tables run in a fixed order (`stratum`, `Effects::in_stratum`): a verdict reading a
@@ -24,11 +27,15 @@ pub struct Verdicts<K, V> {
     /// Keys the last look found disagreeing with the held state: looked at again by every `due`
     /// until one finds them agreeing.
     open: BTreeSet<K>,
+    /// The keys found agreeing inside the last outermost `Undoable` stretch a `due` ran in, with its count of rollbacks
+    /// (`super::rollbacks`) and where that stood then: the state they agreed with may be put back while what their verdicts read
+    /// stands.
+    agreed: Option<(Arc<AtomicU64>, u64, BTreeSet<K>)>,
 }
 
 impl<K: Ord + Hash + Clone, V: Clone> Clone for Verdicts<K, V> {
     fn clone(&self) -> Self {
-        Verdicts { effects: self.effects.clone(), added: self.added.clone(), removed: self.removed.clone(), open: self.open.clone() }
+        Verdicts { effects: self.effects.clone(), added: self.added.clone(), removed: self.removed.clone(), open: self.open.clone(), agreed: self.agreed.clone() }
     }
 }
 
@@ -42,7 +49,7 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
     /// Table `name` at place `stratum` of the fixed order, its subjects the keys a container adds
     /// (`added`) from now on, judged no more once it removes them (`removed`).
     pub fn new(name: &'static str, stratum: u8, added: Feed<K>, removed: Removals<K>) -> Self {
-        Verdicts { effects: Effects::new(name).in_stratum(stratum), added: vec![added], removed: vec![removed], open: BTreeSet::new() }
+        Verdicts { effects: Effects::new(name).in_stratum(stratum), added: vec![added], removed: vec![removed], open: BTreeSet::new(), agreed: None }
     }
 
     /// Subjects added (`added`) and removed (`removed`) by another container too: a key is a
@@ -74,6 +81,15 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
                 }
             }
         }
+        let stretch = super::rollbacks();
+        if self.put_back()
+            && let Some((.., keys)) = self.agreed.take()
+        {
+            self.open.extend(keys.into_iter().filter(|k| self.effects.wants(k)));
+        }
+        if self.agreed.as_ref().is_some_and(|a| stretch.as_ref().is_none_or(|s| !Arc::ptr_eq(s, &a.0))) {
+            self.agreed = None;
+        }
         let keys: BTreeSet<K> = self.effects.due().into_iter().chain(std::mem::take(&mut self.open)).collect();
         let mut out = Vec::new();
         for k in keys {
@@ -87,15 +103,22 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
             if !agrees(cx, &k, &v) {
                 self.open.insert(k.clone());
                 out.push((k, v));
+            } else if let Some(s) = &stretch {
+                self.agreed.get_or_insert_with(|| (s.clone(), s.load(Ordering::Relaxed), BTreeSet::new())).2.insert(k);
             }
         }
         out
     }
 
-    /// Whether a `due` now may give a key (`Effects::may_be_due`), a key left disagreeing, or a
-    /// subject added or removed since. False means the next `due` gives nothing.
+    /// Whether something was undone in the stretch keys were found agreeing in (`agreed`), since.
+    fn put_back(&self) -> bool {
+        self.agreed.as_ref().is_some_and(|(n, at, keys)| !keys.is_empty() && n.load(Ordering::Relaxed) != *at)
+    }
+
+    /// Whether a `due` now may give a key (`Effects::may_be_due`), a key left disagreeing or whose act a
+    /// rollback may have undone, or a subject added or removed since. False means the next `due` gives nothing.
     pub fn may_be_due(&self) -> bool {
-        !self.open.is_empty() || self.effects.may_be_due() || self.added.iter().any(|f| !f.clone().added().is_empty()) || self.removed.iter().any(|r| !r.clone().removed().is_empty())
+        !self.open.is_empty() || self.put_back() || self.effects.may_be_due() || self.added.iter().any(|f| !f.clone().added().is_empty()) || self.removed.iter().any(|r| !r.clone().removed().is_empty())
     }
 
     /// Whether something a verdict read moved, or a subject was added or removed, since the last
@@ -181,6 +204,37 @@ mod tests {
         w.facts.insert(2, 9);
         assert!(due(&mut t, &mut w).is_empty(), "a removed subject is judged no more");
         assert_eq!(t.len(), 1);
+    }
+
+    // `Verdicts`: an act made and found agreeing in a stretch then undone is given again, though nothing the verdict read
+    // moved (it came due by the time); one of a stretch kept is not.
+    #[test]
+    fn an_act_undone_after_it_agreed_is_given_again() {
+        let mut w = world();
+        let mut t = table(&w);
+        w.subjects.insert(1);
+        w.facts.insert(1, 5);
+        let rows = super::super::Stamps::named("test held").restored();
+        for undo in [true, false] {
+            let s = super::super::Undoable::start();
+            // in a step of its own, kept
+            let step = super::super::Undoable::start();
+            assert_eq!(due(&mut t, &mut w), vec![1]);
+            let was = w.held.insert(1, 5);
+            rows.wrote(&1u8, true);
+            assert!(due(&mut t, &mut w).is_empty());
+            step.end(false);
+            if undo {
+                match was {
+                    Some(v) => w.held.insert(1, v),
+                    None => w.held.remove(&1),
+                };
+            }
+            s.end(undo);
+            assert_eq!(t.may_be_due(), undo);
+        }
+        assert!(due(&mut t, &mut w).is_empty());
+        assert!(t.agreed.is_none(), "nothing kept of a stretch that stands");
     }
 
     // `may_be_due` and `moved`: a subject added or removed, or a read written, since the last

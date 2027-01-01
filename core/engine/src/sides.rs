@@ -322,10 +322,8 @@ impl crate::engine::Engine {
     }
 
     /// `f` of this node's state, all of it undone after: the transaction rolls back, and what
-    /// `apply::take_in` took from the waits and the held set's queues is put back.
+    /// `apply::take_in` took from the held set's queues is put back.
     pub(crate) fn undone<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
-        let pend = self.core.applying.pend.clone();
-        let drops = self.core.tables.drops.clone();
         let queues = self.core.ix.held.queues();
         let mut out = None;
         let r = self.run(|tx| {
@@ -333,8 +331,6 @@ impl crate::engine::Engine {
             // rolled back
             Err::<(), _>(Error::Misuse("trial"))
         });
-        self.core.applying.pend = pend;
-        self.core.tables.drops = drops;
         self.core.ix.held.requeue(queues);
         match (out, r) {
             (Some(v), Err(e)) if !e.is_store() => v,

@@ -473,9 +473,9 @@ impl Stamps {
                 let mut t = lock(&self.0);
                 if t.prefixes.entry(p.len()).or_default().insert(h) {
                     let v = t.ver;
-                    undo_first_read(&self.0, &t, h);
                     t.keys.insert(h, v);
                 }
+                undo_first_read(&self.0, &t, h);
             }
             record(&self.0, || Some(h));
         }
@@ -617,6 +617,9 @@ impl Saved {
 
 /// An `Undoable` stretch open.
 struct Stretch {
+    /// The stretches ended undone inside the outermost one open, itself included, that had written an undoable container
+    /// (`rollbacks`).
+    rollbacks: Arc<AtomicU64>,
     /// Per undoable table it moved (by address), its stamps before.
     saved: HashMap<usize, Saved, Ids>,
     /// Debug builds: per (undoable table, key or `None` for the whole) it wrote, the table and
@@ -661,6 +664,12 @@ pub fn undoing<R>(f: impl FnOnce() -> R) -> R {
 /// Whether an `Undoable` stretch is open on this thread.
 fn in_stretch() -> bool {
     UNDOABLE.with(|u| !u.borrow().is_empty())
+}
+
+/// The count of rollbacks inside the outermost `Undoable` stretch open on this thread, which moves as far as its own end: for
+/// an owner that must know whether what it found inside the stretch was put back (`Verdicts`).
+fn rollbacks() -> Option<Arc<AtomicU64>> {
+    UNDOABLE.with(|u| u.borrow().last().map(|s| s.rollbacks.clone()))
 }
 
 impl Saved {
@@ -716,20 +725,29 @@ fn undo_note(t: &Arc<Mutex<Table>>, table: &Table, written: Option<u64>, also: &
     });
 }
 
-/// Prefix `h` of table `t` (`table`, locked) is first read: a stretch open, undone, leaves it the whole stamp from before
-/// the stretch, as if first read then. What read it inside moves, and the stamp is no older than what was written
-/// under the prefix before.
+/// Prefix `h` of table `t` (`table`, locked) is read. Where it was first read since an open stretch first wrote the table,
+/// by this thread or by another's read at a view, its stamp is one made inside the stretch that no write of the prefix
+/// noted: undone, the stretch leaves it the whole stamp from before, as if first read then. So what read it inside moves,
+/// and the stamp is no older than what was written under the prefix before.
 fn undo_first_read(t: &Arc<Mutex<Table>>, table: &Table, h: u64) {
     if !table.undoable {
         return;
     }
+    // (one without a stamp of its own has `Table::absent`, put back with the table)
+    let Some(mut stamp) = table.keys.get(&h).copied() else { return };
     UNDOABLE.with(|u| {
-        // the whole stamp before each stretch: its own where it wrote the table, else the one inside it's
-        let mut ver = table.ver;
         for stretch in u.borrow_mut().iter_mut().rev() {
-            let s = stretch.saved.entry(Arc::as_ptr(t) as usize).or_insert_with(|| Saved { ver, ..Saved::of(t, table) });
-            ver = s.ver;
-            s.keys.entry(h).or_insert((Some(ver), false));
+            let Some(s) = stretch.saved.get_mut(&(Arc::as_ptr(t) as usize)) else { continue };
+            match s.keys.get(&h) {
+                // its stamp before this stretch, which the one around it may have made
+                Some((Some(v), _)) => stamp = *v,
+                Some((None, _)) => return,
+                None if stamp > s.ver => {
+                    stamp = s.ver;
+                    s.keys.insert(h, (Some(stamp), false));
+                }
+                None => {}
+            }
         }
     });
 }
@@ -774,7 +792,9 @@ impl Undoable {
         let frames: Vec<usize> = if RECORDING.load(Ordering::Relaxed) != 0 { FRAMES.with(|fr| fr.borrow().iter().map(|f| f.deps.len()).collect()) } else { Vec::new() };
         let depth = UNDOABLE.with(|u| {
             let mut u = u.borrow_mut();
+            let rollbacks = u.last().map(|s| s.rollbacks.clone()).unwrap_or_default();
             u.push(Stretch {
+                rollbacks,
                 saved: HashMap::default(),
                 #[cfg(debug_assertions)]
                 undone: HashMap::default(),
@@ -801,6 +821,9 @@ impl Undoable {
             assert!(left.is_empty(), "an undone `Undoable` stretch left writes of containers marked undoable (`Stamps::undoable`) that no undo of theirs (`memo::undoing`) wrote again: {left:?}");
         }
         let undone = std::mem::take(&mut stretch.saved);
+        if undo && !undone.is_empty() {
+            stretch.rollbacks.fetch_add(1, Ordering::Relaxed);
+        }
         if !undo {
             // its writes are the outer stretch's
             UNDOABLE.with(|u| {

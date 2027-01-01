@@ -6,11 +6,12 @@
 //! points, by the writer or a view. An `Effects` follows some of the derived values at the writer:
 //! after each `due` and the settles of what it gave, every followed value is what a fresh
 //! computation gives, a value it calls current (`current`) is too, and a follower saying nothing
-//! may be due (`may_be_due`) has nothing stale.
+//! may be due (`may_be_due`) has nothing stale. Stretches of writes, nested too, are undone or kept (`Undoable`), all of it
+//! going on inside them, the reads at views then from another thread, as a reader beside the writer's transaction.
 
 #![allow(clippy::unwrap_used)]
 
-use super::{Clock, Cutoff, Due, Effects, Horizon, Memo, Stamped, Stamps};
+use super::{Clock, Cutoff, Due, Effects, Horizon, Memo, Stamped, Stamps, Undoable, undoing};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -68,6 +69,8 @@ struct Live {
     m: Stamped<u8, u8>,
     b: BTreeMap<Vec<u8>, u8>,
     bs: Stamps,
+    /// The keys of `b` written in the stretches open, in order.
+    wrote: Vec<Vec<u8>>,
     clock: Clock,
     row: Cutoff<u8, u32>,
     pair: Memo<u8, u32>,
@@ -90,9 +93,11 @@ enum Q {
 impl Live {
     fn new() -> Live {
         Live {
-            m: Stamped::new("sim m"),
+            // put back by value, and by writes of its own: the two kinds of undoable container
+            m: Stamped { map: BTreeMap::new(), stamps: Stamps::named("sim m").restored() },
             b: BTreeMap::new(),
-            bs: Stamps::named("sim b"),
+            bs: Stamps::named("sim b").undoable(),
+            wrote: Vec::new(),
             clock: Clock::default(),
             row: Cutoff::new("sim row"),
             pair: Memo::new("sim pair"),
@@ -161,9 +166,39 @@ impl Live {
         }
     }
 
+    /// Key `key` of `b` is `v` now.
+    fn write_b(&mut self, key: &[u8], v: Option<u8>) {
+        let was = match v {
+            Some(v) => self.b.insert(key.to_vec(), v),
+            None => self.b.remove(key),
+        };
+        if was != v {
+            self.bs.wrote_bytes(key, v.is_some());
+            self.wrote.push(key.to_vec());
+        }
+    }
+
+    /// Ends `s`, undone or kept.
+    fn end(&mut self, s: Open, undo: bool) {
+        if undo {
+            self.m = s.m;
+            self.b = s.b;
+            undoing(|| self.wrote.split_off(s.wrote).iter().for_each(|k| self.bs.wrote_bytes(k, false)));
+        }
+        s.stretch.end(undo);
+    }
+
     fn world(&self) -> World {
         World { m: self.m.map.clone(), b: self.b.clone() }
     }
+}
+
+/// A stretch open, and what its undo puts back.
+struct Open {
+    stretch: Undoable,
+    m: Stamped<u8, u8>,
+    b: BTreeMap<Vec<u8>, u8>,
+    wrote: usize,
 }
 
 fn fresh(w: &World, t: u64, q: Q) -> u32 {
@@ -193,6 +228,7 @@ fn run(seed: u64, steps: usize) {
     let mut fx: Effects<Q, u32> = Effects::new("sim effects");
     // each followed value as last settled
     let mut kept: BTreeMap<Q, u32> = BTreeMap::new();
+    let mut open: Vec<Open> = Vec::new();
     for step in 0..steps {
         let k = next(u64::from(N)) as u8;
         let q = match next(6) {
@@ -228,25 +264,23 @@ fn run(seed: u64, steps: usize) {
             }
             _ => {}
         }
+        match next(8) {
+            0 if open.len() < 2 => open.push(Open { stretch: Undoable::start(), m: live.m.clone(), b: live.b.clone(), wrote: live.wrote.len() }),
+            1 => {
+                if let Some(s) = open.pop() {
+                    live.end(s, next(3) > 0);
+                }
+            }
+            _ => {}
+        }
         match next(15) {
             0..=2 => {
                 live.m.insert(k, next(3) as u8);
             }
             3 => {
-                let key = BYTE_KEYS[next(BYTE_KEYS.len() as u64) as usize].to_vec();
-                match next(3) {
-                    0 => {
-                        if live.b.remove(&key).is_some() {
-                            live.bs.wrote_bytes(&key, false);
-                        }
-                    }
-                    _ => {
-                        let v = next(2) as u8;
-                        if live.b.insert(key.clone(), v) != Some(v) {
-                            live.bs.wrote_bytes(&key, true);
-                        }
-                    }
-                }
+                let key = BYTE_KEYS[next(BYTE_KEYS.len() as u64) as usize];
+                let v = (next(3) > 0).then(|| next(2) as u8);
+                live.write_b(key, v);
             }
             4 => {
                 // forward mostly, back at times
@@ -260,7 +294,8 @@ fn run(seed: u64, steps: usize) {
                 let mut me = &live;
                 Cutoff::refresh_in(&mut me, |l| &l.row, |l, k| Ok::<u32, ()>(l.row_of(*k))).unwrap();
             }
-            6 => {
+            // (between two transactions)
+            6 if open.is_empty() => {
                 let mut due = Due::default();
                 live.row.freeze(&mut due);
                 views.push((Horizon::publish(due), live.world()));
@@ -275,9 +310,16 @@ fn run(seed: u64, steps: usize) {
                 let Some(i) = (!views.is_empty()).then(|| next(views.len() as u64) as usize) else { continue };
                 let (view, w) = &views[i];
                 let t = (now + next(120)).saturating_sub(60);
-                assert_eq!(read_at(&live, view, w, t, q), fresh(w, t, q), "{at}: view {i} of {} {q:?} at {t} (writer at {now})", views.len());
+                let got = match open.is_empty() {
+                    true => read_at(&live, view, w, t, q),
+                    false => std::thread::scope(|s| s.spawn(|| read_at(&live, view, w, t, q)).join()).unwrap(),
+                };
+                assert_eq!(got, fresh(w, t, q), "{at}: view {i} of {} {q:?} at {t} (writer at {now})", views.len());
             }
         }
+    }
+    while let Some(s) = open.pop() {
+        live.end(s, true);
     }
 }
 
@@ -292,7 +334,7 @@ fn read_at(live: &Live, view: &Arc<Horizon>, w: &World, t: u64, q: Q) -> u32 {
 
 // notes/committed-views.md, Derived values at a view. Reads at
 // views interleaved at random with the writer's writes, clock moves, refreshes and
-// publishes each give what a fresh computation over the view's state at the read's time gives.
+// publishes, and with stretches undone, each give what a fresh computation over the view's state at the read's time gives.
 #[test]
 fn reads_at_views_give_their_views_answers() {
     for seed in 1..=100 {
