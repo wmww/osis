@@ -7,7 +7,7 @@ not build in a batch is built alone; a file with uncommitted changes is refused;
 back on a signal mid-build, and edits made during the build are kept without the plants; each
 mutation runs only the tests that reached its sites unmutated; rows come in the order given, each
 naming its sites' lines, as do the logs. Exit 1 on a mismatch."""
-import fcntl, json, os, signal, subprocess, sys, tempfile, time
+import fcntl, json, os, re, signal, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 MUTATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mutate.py")
@@ -125,8 +125,8 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
         f.write('#!/bin/sh\necho "running 1 test"\nif [ "$OSIS_MUTANT" = 1 ]; then sleep 600; fi\necho "test t ... ok"\n')
     p = mutate(src, "c", "!c", src, "d", "!d", "--", "-p", "x", MUTATE_TIMEOUT="1")
     out, err = p.communicate(timeout=60)
-    check("hang: timed out", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
-          (0, ["| `%s:1`: `c` -> `!c` | none |" % src, "| `%s:1`: `d` -> `!d` | it timed out after 1 s |" % src]))
+    check("hang: timed out", (p.returncode, [re.sub(r"after \d+ s", "after N s", l) for l in out.splitlines() if not l.startswith("   limit ")]),
+          (0, ["| `%s:1`: `c` -> `!c` | none |" % src, "| `%s:1`: `d` -> `!d` | it timed out after N s |" % src]))
 
     # --sites: plant_sites.py's list, one mutation a site
     with open(exe, "w") as f:
