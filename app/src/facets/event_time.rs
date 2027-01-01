@@ -20,28 +20,37 @@ fn start(data: &Data, w: &mut osis_kit::store::Write<'_>, t: Tid) -> Result<()> 
     w.at(t, END).set(&End::After(ONE))
 }
 
-/// Moves and lengthens an event as `time::nudged_in` in the system zone. A concurrent change to
-/// another part survives.
+/// Moves and lengthens an event as `time::nudged_in` in the system zone. A change meanwhile to another part survives.
 pub fn nudge(d: &Data, t: Tid, by: i64, longer: i64) -> Result<()> {
     let Some(start) = d.db.at(t, START).get()? else { return Ok(()) };
     let end = d.db.at(t, END).get()?;
     let (new_start, new_end) = crate::time::nudged_in(&start, end.as_ref(), by, longer, &crate::time::system());
     d.commit(|w| {
-        w.at(t, START).set(&new_start)?;
+        w.at(t, START).edit(&start, &new_start)?;
         match (&end, &new_end) {
-            (_, Some(ne)) => w.at(t, END).set(ne),
+            (Some(e), Some(ne)) => w.at(t, END).edit(e, ne),
+            (None, Some(ne)) => w.at(t, END).set(ne),
             (Some(_), None) => w.at(t, END).remove(),
             (None, None) => Ok(()),
         }
     })
 }
 
-/// Makes an event repeat every period of `freq` from its start (`None`: not at all).
+/// Makes an event repeat every period of `freq` from its start (`None`: not at all). One that does so already stays as it
+/// is, with the occurrences left out of it.
 pub fn set_repeat(d: &Data, t: Tid, freq: Option<RepeatFreq>) -> Result<()> {
+    if d.db.at(t, REPEAT).get()?.is_some_and(|r| !custom(&r) && Some(&r.freq) == freq.as_ref()) {
+        return Ok(());
+    }
     d.commit(|w| match freq {
         Some(freq) => w.at(t, REPEAT).set(&Repeat { freq, interval: 1, weekdays: Default::default(), monthdays: Default::default(), until: None, count: None, skip: Default::default() }),
         None => w.at(t, REPEAT).remove(),
     })
+}
+
+/// Whether the rule says more than how often.
+fn custom(r: &Repeat) -> bool {
+    r.interval != 1 || !r.weekdays.is_empty() || !r.monthdays.is_empty() || r.until.is_some() || r.count.is_some()
 }
 
 /// Occurrences each series replaced, over everything held: one memo over one per-item memo each.
@@ -134,7 +143,7 @@ impl Facet for EventTimeFacet {
         blocks.push(Block::Chips(chips));
         use RepeatFreq as F;
         let cur = cx.db.at(t, REPEAT).get()?;
-        let custom = cur.as_ref().is_some_and(|r| r.interval != 1 || !r.weekdays.is_empty() || !r.monthdays.is_empty() || r.until.is_some() || r.count.is_some());
+        let custom = cur.as_ref().is_some_and(custom);
         let mut rep = Vec::new();
         for (label, f) in [("Once", None), ("Daily", Some(F::Daily)), ("Weekly", Some(F::Weekly)), ("Monthly", Some(F::Monthly)), ("Yearly", Some(F::Yearly))] {
             let on = cur.as_ref().map(|r| r.freq.clone()) == f && !custom;

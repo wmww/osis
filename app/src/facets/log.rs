@@ -7,7 +7,7 @@ use osis_kit::view::{Act, Action, Block, Chip, Composer, ComposerField, Cx, Do, 
 use osis_kit::store::{Data, Reader};
 use crate::schema::{DRAFT, REPLY_TO};
 use osis::core::NAME;
-use osis::{Body, Commit, CommitId, Place, Reads, Result, Start, Tid, Time};
+use osis::{Body, Commit, CommitId, Path, Place, Reads, Result, Start, Tid, Time};
 use osis_chat::schema::{MSG, SETTINGS};
 
 pub struct LogFacet;
@@ -188,9 +188,13 @@ impl Action for Send {
         act.window.sessions.commit(act.data.window()?)?;
         let read = |name| -> Result<String> { Ok(act.state(DRAFT, &field(node, name))?.unwrap_or_default()) };
         send(act.data, c, &read("subject")?, &read("text")?, reply_of(act, node)?)?;
-        act.clear_state(DRAFT, &field(node, "subject"))?;
-        act.clear_state(DRAFT, &field(node, "text"))?;
-        act.clear_state(REPLY_TO, node)
+        let win = act.data.window()?;
+        act.commit(|w| {
+            for name in ["subject", "text"] {
+                w.at(win, DRAFT).path::<osis::Value>(Path::root().push(field(node, name).as_str())).remove()?;
+            }
+            w.at(win, REPLY_TO).path::<osis::Value>(Path::root().push(node.as_str())).remove()
+        })
     }
 }
 

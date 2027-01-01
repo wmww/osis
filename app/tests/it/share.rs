@@ -241,6 +241,29 @@ fn tagging_a_tag_nests_it() {
     assert!(a.tag_contents(inner).unwrap().0.is_empty(), "un-nested");
 }
 
+/// A tag somebody lets the viewer only read is offered neither to put a thing in nor to take one out of.
+#[test]
+fn a_tag_not_writable_is_not_offered() {
+    use osis_kit::view::{Act, Block};
+    let (a, b) = two_people();
+    let (tag, actor) = shared_tag(&a, &b, Role::Read);
+    a.commit(|w| w.at(tag, NAME).set(&"Theirs".to_string())).unwrap();
+    let n = osis_kit::facets::create(&a, "note").unwrap();
+    osis(&a).set_role(n, actor, crate::common::full(Role::Read), Default::default()).unwrap();
+    a.add_tag(n, tag).unwrap();
+    sync(&a, &b);
+    accept(&b, &a, tag);
+    let own = osis_kit::facets::create(&b, "note").unwrap();
+    let chips = |t: osis::Tid| {
+        let w = WindowState::default();
+        Act::new(&b, &w).set_state(osis_kit::schema::PICKING, &format!("page:{t}/chrome"), &true).unwrap();
+        let page = osis_kit::views::page(&osis_kit::testing::cx(&b, &w, false), t).unwrap();
+        page.blocks().into_iter().filter_map(|b| if let Block::Chips(c) = b { Some(c.clone()) } else { None }).flatten().filter(|c| c.label == "Theirs").map(|c| c.remove.is_some()).collect::<Vec<_>>()
+    };
+    assert_eq!(chips(n), [false], "it is in it, and cannot be taken out");
+    assert_eq!(chips(own), Vec::<bool>::new());
+}
+
 /// A tag whose three admins revoked each other in a ring waits, at whoever hears of it, for a side to be chosen: it is
 /// listed with why, its page says so, and everything else shows as before.
 #[test]

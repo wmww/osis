@@ -312,3 +312,18 @@ fn series_in_another_zone_than_the_viewer() {
     let o = occurrences_in(&ny(mon * DAY + 20 * HOUR), Some(&End::After(HOUR)), &r, mon * DAY, (mon + 7) * DAY, &[], &berlin);
     assert_eq!(o.iter().map(|x| (x.1.div_euclid(DAY) - mon, x.1.rem_euclid(DAY) / HOUR)).collect::<Vec<_>>(), vec![(5, 2)], "Saturday 02:00 in Berlin");
 }
+
+/// Pressing the repeat an event has already brings back no occurrence taken out of it.
+#[test]
+fn repeating_as_it_does_keeps_what_was_left_out() {
+    use osis_app::event::{Occurrence, REPEAT, RepeatFreq};
+    use osis_app::facets::event_time::set_repeat;
+    let d = crate::common::data();
+    let e = osis_kit::facets::create(&d, "event").unwrap();
+    set_repeat(&d, e, Some(RepeatFreq::Weekly)).unwrap();
+    let mut r = d.db.at(e, REPEAT).get().unwrap().unwrap();
+    r.skip = [Occurrence::Day(3)].into();
+    d.commit(|w| w.at(e, REPEAT).set(&r)).unwrap();
+    set_repeat(&d, e, Some(RepeatFreq::Weekly)).unwrap();
+    assert_eq!(d.db.at(e, REPEAT).get().unwrap().unwrap(), r);
+}

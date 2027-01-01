@@ -1059,3 +1059,23 @@ fn a_drag_moves_the_favorite_dragged() {
     set(Order::Name);
     assert_eq!(drag(2, 0), [a, x, b, y, z], "by name there is nothing to move");
 }
+
+/// The search field shows the query: choosing what is open already empties both.
+#[test]
+fn a_result_chosen_empties_the_search_field() {
+    let d = data();
+    d.set_theme("glass").unwrap();
+    let t = note(&d, "fav plan");
+    d.set_open(Some(t)).unwrap();
+    let mut s = Screen::show(d, 1200, 700);
+    s.rr.redraw();
+    let id = fields(&s)[0].0;
+    assert!(s.rr.focus_on(Some(id)));
+    type_over(&mut s, "pla");
+    assert!(fields(&s).iter().any(|f| f.1 == "pla"));
+    s.wake();
+    let row = s.tiles()[0].1;
+    s.ui.action(&mut s.rr, row, Box::new(osis_kit::widgets::Press));
+    s.wake();
+    assert!(!fields(&s).iter().any(|f| f.1 == "pla"), "{:?}", fields(&s));
+}

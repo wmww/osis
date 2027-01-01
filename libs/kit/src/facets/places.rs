@@ -33,12 +33,17 @@ impl Facet for PlacesFacet {
         let tag_chip = |tag: Tid, press: Do, remove: Option<Do>| -> Result<Chip> { Ok(Chip { label: cx.name(tag)?, color: cx.own_color(tag)?, mark: ChipMark::Dot, flat: false, press: Some(press), remove }) };
         let mut chips = Vec::new();
         for tag in &tags {
-            chips.push(tag_chip(*tag, Do::new(crate::view::Open(Some(*tag))), Some(Do::new(RemoveTag(t, *tag))))?);
+            chips.push(tag_chip(*tag, Do::new(crate::view::Open(Some(*tag))), cx.may_write(*tag)?.then(|| Do::new(RemoveTag(t, *tag))))?);
         }
         chips.push(Chip::action(Icon::Plus, if open { "Done" } else { "Tag" }, Do::new(Toggle(PICKING, cx.path()))));
         let mut blocks = vec![Block::Chips(chips)];
         if open {
-            let others: Vec<Tid> = cx.all_tags()?.into_iter().filter(|tag| !tags.contains(tag) && *tag != t).collect();
+            let mut others = Vec::new();
+            for tag in cx.all_tags()? {
+                if !tags.contains(&tag) && tag != t && cx.may_write(tag)? {
+                    others.push(tag);
+                }
+            }
             blocks.push(Block::Label("Add a tag".into()));
             if others.is_empty() {
                 blocks.push(Block::Line("No other tags yet.".into()));

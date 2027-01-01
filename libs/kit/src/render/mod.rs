@@ -460,6 +460,16 @@ impl Ui {
             for &id in &self.search_stacks {
                 rr.edit_widget(id, |mut w| IndexedStack::set_active_child(&mut w.downcast(), usize::from(sh.searching)));
             }
+            // the fields show the query, whoever set it
+            let query = self.state.graph.peek(QUERY);
+            for &id in &self.search_ids {
+                rr.edit_widget(id, |mut w| {
+                    let mut a = w.downcast::<TextArea<true>>();
+                    if a.widget.text() != query.as_str() {
+                        TextArea::reset_text(&mut a, &query);
+                    }
+                });
+            }
         }
         self.with_tree(rr, |tree, w, d| tree.update(w, d))?;
         self.state.sessions.retain(|k| self.acts.editor_for(k).is_some());
@@ -833,8 +843,6 @@ impl Ui {
             Ok(t) => {
                 self.state.set_local(QUERY, String::new());
                 self.diag = None;
-                // the thing may be open already: the link leaves the search field all the same
-                self.built = None;
                 let r = self.data.set_open(Some(t));
                 self.report(rr, r);
             }

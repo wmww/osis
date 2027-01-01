@@ -113,7 +113,7 @@ fn flatten(ak: &str, name: &str, ty: &Shape, v: Option<&Value>, path: Path, labe
             _ => None,
         };
         match scalar(&inner.shape()) {
-            Some(edit) => out.push(row(payload.map(show).unwrap_or_default(), edit, true)),
+            Some(edit) => out.push(row(scalar_text(&inner.shape(), payload), edit, true)),
             None => {
                 out.push(row(if payload.is_some() { String::new() } else { "none".into() }, Edit::None, false));
                 if let Some(p) = payload {
@@ -124,12 +124,7 @@ fn flatten(ak: &str, name: &str, ty: &Shape, v: Option<&Value>, path: Path, labe
         return;
     }
     if let Some(edit) = scalar(ty) {
-        let text = match (v, ty) {
-            (Some(Value::Enum(id, _)), Shape::Cases(cases)) => cases.iter().find(|c| c.id == *id).map(|c| c.name.clone()).unwrap_or_default(),
-            (Some(v), _) => show(v),
-            (None, _) => String::new(),
-        };
-        out.push(row(text, edit, false));
+        out.push(row(scalar_text(ty, v), edit, false));
         return;
     }
     match ty {
@@ -167,6 +162,15 @@ fn flatten(ak: &str, name: &str, ty: &Shape, v: Option<&Value>, path: Path, labe
             }
         }
         _ => out.push(row(v.map(show).unwrap_or_default(), Edit::None, false)),
+    }
+}
+
+/// A scalar as its row shows it: a case by its name.
+fn scalar_text(ty: &Shape, v: Option<&Value>) -> String {
+    match (v, ty) {
+        (Some(Value::Enum(id, _)), Shape::Cases(cases)) => cases.iter().find(|c| c.id == *id).map(|c| c.name.clone()).unwrap_or_default(),
+        (Some(v), _) => show(v),
+        (None, _) => String::new(),
     }
 }
 
