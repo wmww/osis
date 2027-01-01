@@ -2,7 +2,7 @@
 //! data key of a thing beside its content: history entries, hidden values, padded parts. What a seal names and
 //! which keys an entry carries are osis-keys'; this module seals and opens the bytes.
 
-use crate::aead::{self, TAG_LEN, ZERO_NONCE};
+use crate::aead::{self, ZERO_NONCE};
 use crate::kdf::{self, kdf};
 use crate::{Error, KemPublicKey, KemSecret, Secret32, open_sealed, seal};
 use osis_base::{ActorId, ActingKeyId, KeyId, Limits, Tid, Value, decode, encode};
@@ -125,9 +125,6 @@ pub fn open_history(thing: &Tid, id: &KeyId, key: &Secret32, nonce: &[u8; HISTOR
     Ok(pairs.iter().map(|[rest, s]| (*rest, Secret32::from_bytes(*s))).collect())
 }
 
-/// Bytes `nonce || AEAD` takes beside its plaintext.
-const UNDER_OVERHEAD: usize = HISTORY_NONCE_LEN + TAG_LEN;
-
 /// `nonce || AEAD` under a key of its own, `kdf(purpose, key, nonce)`.
 fn seal_under(purpose: &str, key: &Secret32, ad: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
     let nonce: [u8; HISTORY_NONCE_LEN] = aead::draw(rng);
@@ -150,12 +147,6 @@ fn power_of_two(len: usize) -> Option<usize> {
 /// 64 KiB, then each time four times that, within what a blob holds.
 fn coarse(len: usize) -> Option<usize> {
     std::iter::successors(Some(64 * osis_base::format::KIB), |n| n.checked_mul(4)).take_while(|n| *n < osis_base::format::MAX_BLOB).find(|n| len <= *n)
-}
-
-/// Bytes of what a succession tells sealed, of a plaintext of `len` bytes; `None`: it is too large for any, and its writer leaves
-/// something out.
-pub fn told_len(len: usize) -> Option<usize> {
-    Some(coarse(len.checked_add(1)?)? + UNDER_OVERHEAD)
 }
 
 /// A padded part: what those with a data key of one thing learn of a commit on another. Nothing names the key, so a reader
@@ -216,6 +207,9 @@ pub fn open_told(actor: &ActorId, key: &Secret32, sealed: &[u8]) -> Result<Zeroi
 mod tests {
     use super::*;
     use crate::SeededRng;
+
+    /// Bytes `nonce || AEAD` takes beside its plaintext.
+    const UNDER_OVERHEAD: usize = HISTORY_NONCE_LEN + aead::TAG_LEN;
 
     fn sec(b: u8) -> Secret32 {
         Secret32::from_bytes([b; 32])
@@ -291,8 +285,9 @@ mod tests {
         assert_eq!(open_told(&M2, &sec(1), &t), Err(Error::Decrypt));
         let kib = |n: usize| n * 1024;
         assert_eq!(t.len(), kib(64) + UNDER_OVERHEAD);
-        assert_eq!([1, kib(64) - 1, kib(64), kib(256), kib(4096) - 1].map(told_len), [64, 64, 256, 1024, 4096].map(|k| Some(kib(k) + UNDER_OVERHEAD)));
-        assert_eq!((told_len(kib(4096)), seal_told(&M, &sec(1), &vec![0; kib(4096)], &mut rng)), (None, Err(Error::TooLarge)));
+        // with the marker
+        assert_eq!([1, kib(64), kib(64) + 1, kib(256) + 1, kib(4096)].map(coarse), [64, 64, 256, 1024, 4096].map(|k| Some(kib(k))));
+        assert_eq!(seal_told(&M, &sec(1), &vec![0; kib(4096)], &mut rng), Err(Error::TooLarge));
     }
 
     // spec/wire.md §7: two entries at one key are under two keys, each bound to its thing and key

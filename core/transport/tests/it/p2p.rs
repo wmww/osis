@@ -250,8 +250,23 @@ fn punchable_addresses() {
     }
 }
 
-// spec/sync-transport.md §3: `nat::punch_opens`, the rule the sims apply, is what the packet machine does
-// for every mapping and filtering on either side, not only the table above.
+/// Whether a punch between a dialer and a target (`None`: no NAT) ends in a direct connection
+/// (spec/sync-transport.md §3): the dialer sends to the address the target's NAT showed the relay while
+/// the target punches back to the one the dialer's NAT showed it. The observed port is the
+/// relay's mapping. A filter open to any source lets the packet through; a filter that lets in
+/// only sources the mapping sent to needs the target's punch to leave on that same port
+/// (mapping independent of the remote), and, filtering by port too, the dialer's packet to show
+/// the port the target punched to.
+fn punch_opens(dialer: Option<Nat>, target: Option<Nat>) -> bool {
+    let Some(t) = target else { return true };
+    match t.filtering {
+        Dep::Endpoint => true,
+        Dep::Address => t.mapping == Dep::Endpoint,
+        Dep::AddressPort => t.mapping == Dep::Endpoint && dialer.is_none_or(|d| d.mapping == Dep::Endpoint),
+    }
+}
+
+// spec/sync-transport.md §3: a punch goes through by `punch_opens`, for every mapping and filtering on either side, not only the table above.
 #[test]
 fn punch_rule_matches_the_packet_machine() {
     let deps = [Dep::Endpoint, Dep::Address, Dep::AddressPort];
@@ -259,7 +274,7 @@ fn punch_rule_matches_the_packet_machine() {
     for na in &kinds {
         for nb in &kinds {
             let (_, direct) = punch(0, *na, *nb);
-            assert_eq!(nat::punch_opens(*na, *nb), direct, "{na:?} -> {nb:?}");
+            assert_eq!(punch_opens(*na, *nb), direct, "{na:?} -> {nb:?}");
         }
     }
 }

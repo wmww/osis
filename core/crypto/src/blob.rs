@@ -220,7 +220,6 @@ mod tests {
     use crate::SeededRng;
     use proptest::prelude::*;
 
-    // spec/wire.md §5: unpad rejections.
     // spec/wire.md §5 (unpad)
     #[test]
     fn unpad_rejections() {

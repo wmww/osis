@@ -114,7 +114,7 @@ fn digest(body: &Succession, told: &[u8]) -> [u8; 32] {
 }
 
 impl SignedSuccession {
-    /// Signs a succession of `by`'s actor, of `names` but for going on from `puts_out`, with what it tells, sealed. `TooLarge` where it tells more than fits (`osis_crypto::told_len`).
+    /// Signs a succession of `by`'s actor, of `names` but for going on from `puts_out`, with what it tells, sealed. `TooLarge` where it tells more than fits (`osis_crypto::seal_told`).
     pub fn make(by: &ActingSecrets, names: impl IntoIterator<Item = SuccessionId>, puts_out: impl IntoIterator<Item = SuccessionId>, gives: Gives, ts: Ts, tell: Option<Tell>, rng: &mut dyn CryptoRng) -> Result<(SignedSuccession, Option<SealedTold>), Error> {
         let (names, puts_out) = (names.into_iter().collect::<BTreeSet<_>>(), puts_out.into_iter().collect::<BTreeSet<_>>());
         let mut body = Succession { by: by.by().clone(), names: names.into_iter().collect(), puts_out: puts_out.into_iter().collect(), gives, ts, told: None };

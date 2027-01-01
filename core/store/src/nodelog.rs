@@ -394,52 +394,38 @@ impl Transaction<'_> {
         Ok(self.log_ended()?.iter().find(|(id, _)| *id == incarnation).filter(|(_, end)| pos <= *end).map(|_| pos))
     }
 
-    /// Up to `limit` events after position `after` in log order, and the position the read
-    /// covers: its last event's when more remain, else the log's end. Costs what it returns.
-    fn log_after(&mut self, after: u64, limit: usize) -> Result<(Vec<LoggedEvent>, u64, bool), Error> {
-        let end = self.log_end()?;
-        let rows = self.cat_scan(EVENT, &after.saturating_add(1).to_be_bytes(), limit.saturating_add(1))?;
-        let more = rows.len() > limit;
-        let mut events = Vec::with_capacity(rows.len().min(limit));
-        for (k, v) in rows.into_iter().take(limit) {
-            let pos = R::new(k.get(2..).ok_or(Error::Corrupt("node log"))?).u64()?;
-            events.push(LoggedEvent { pos, event: decode_event(&v)? });
-        }
-        // `after` is a position of the log (`log_position`), at most its end
-        let at = if more { events.last().map_or(after, |e| e.pos) } else { end };
-        Ok((events, at, more))
-    }
-
     /// Up to `limit` events of unit `l` after `cursor` in log order, or from the start with no
     /// cursor or one that is no cursor (`whole`): a join. The cursor returned covers `l` alone.
     /// Costs what it returns, however many events other units hold.
     pub fn log_read_sync(&mut self, l: &Unit, cursor: Option<&[u8]>, limit: usize) -> Result<LogRead, Error> {
-        let Some(m) = self.log_meta()? else {
-            return Ok(LogRead { whole: true, ..LogRead::default() });
-        };
-        let after = cursor.map(|c| self.log_position(c)).transpose()?.flatten();
-        let prefix = [BY_SYNC, &l.to_bytes()].concat();
-        let rows = self.cat_scan(&prefix, &after.unwrap_or(0).saturating_add(1).to_be_bytes(), limit.saturating_add(1))?;
-        let more = rows.len() > limit;
-        let mut events = Vec::with_capacity(rows.len().min(limit));
-        for (k, _) in rows.into_iter().take(limit) {
-            let pos = u64::from_be_bytes(tail(&k)?);
-            let v = self.cat_get(&pos_key(EVENT, pos))?.ok_or(Error::Corrupt("node log index"))?;
-            events.push(LoggedEvent { pos, event: decode_event(&v)? });
-        }
-        let at = if more { events.last().map_or(0, |e| e.pos) } else { m.end };
-        let cursor = Some(self.seal_cursor(&m, at)?);
-        Ok(LogRead { events, cursor, whole: after.is_none(), more })
+        self.log_page(&[BY_SYNC, &l.to_bytes()].concat(), cursor, limit)
     }
 
     /// Up to `limit` events after `cursor` in log order, or from the start with no cursor or one
     /// that is no cursor (`whole`). Costs what it returns, however large the log.
     pub fn log_read(&mut self, cursor: Option<&[u8]>, limit: usize) -> Result<LogRead, Error> {
+        self.log_page(EVENT, cursor, limit)
+    }
+
+    /// The events whose positions are the keys under `prefix`: every one's row, or a unit's index. The cursor is
+    /// the last event's when more remain, else the log's end.
+    fn log_page(&mut self, prefix: &[u8], cursor: Option<&[u8]>, limit: usize) -> Result<LogRead, Error> {
         let Some(m) = self.log_meta()? else {
             return Ok(LogRead { whole: true, ..LogRead::default() });
         };
         let after = cursor.map(|c| self.log_position(c)).transpose()?.flatten();
-        let (events, at, more) = self.log_after(after.unwrap_or(0), limit)?;
+        let rows = self.cat_scan(prefix, &after.unwrap_or(0).saturating_add(1).to_be_bytes(), limit.saturating_add(1))?;
+        let more = rows.len() > limit;
+        let mut events = Vec::with_capacity(rows.len().min(limit));
+        for (k, v) in rows.into_iter().take(limit) {
+            let pos = u64::from_be_bytes(tail(&k)?);
+            let v = match prefix == EVENT {
+                true => v,
+                false => self.cat_get(&pos_key(EVENT, pos))?.ok_or(Error::Corrupt("node log index"))?,
+            };
+            events.push(LoggedEvent { pos, event: decode_event(&v)? });
+        }
+        let at = if more { events.last().map_or(after.unwrap_or(0), |e| e.pos) } else { m.end };
         let cursor = Some(self.seal_cursor(&m, at)?);
         Ok(LogRead { events, cursor, whole: after.is_none(), more })
     }

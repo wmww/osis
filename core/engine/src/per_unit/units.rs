@@ -380,7 +380,7 @@ impl Engine {
             return Err(Error::BadInput("a planted refusal"));
         }
         let secrets = self.judged(|st| st.unit_secrets(u));
-        let Some((by, key)) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), &id, wrap) else { return Ok(Opened::Shut) };
+        let Some((by, key, _)) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), &id, wrap) else { return Ok(Opened::Shut) };
         let (prefix, plain) = osis_blob::open(bytes, &key)?;
         if Record::is(&plain) {
             let r = Record::decode(&plain)?;

@@ -73,18 +73,8 @@ impl Prefix {
     pub fn expiry(&self) -> Option<Time> {
         self.expiry
     }
-    /// Encoded length.
-    pub fn len(&self) -> usize {
-        PREFIX_FIXED_LEN
-    }
-
-    /// Never empty; for clippy's `len` convention.
-    pub fn is_empty(&self) -> bool {
-        false
-    }
-
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.len());
+        let mut out = Vec::with_capacity(PREFIX_FIXED_LEN);
         out.push(BLOB_FRAMING_VERSION);
         out.extend_from_slice(&self.salt);
         out.extend_from_slice(&self.expiry.map_or(0, |t| t.0).to_le_bytes());
@@ -124,7 +114,7 @@ impl Prefix {
 pub fn clear_prefix(blob: &[u8]) -> Result<Option<Prefix>, Error> {
     check_size(blob)?;
     match Prefix::parse(blob) {
-        Ok(p) if blob.len() >= p.len() + MIN_CIPHERTEXT => Ok(Some(p)),
+        Ok(p) if blob.len() >= PREFIX_FIXED_LEN + MIN_CIPHERTEXT => Ok(Some(p)),
         Ok(_) => Err(Error::Malformed("blob shorter than prefix and tag")),
         Err(Error::UnknownFraming(_)) => Ok(None),
         Err(e) => Err(e),
@@ -168,7 +158,7 @@ pub fn frame_under(key: osis_crypto::BlobKey, prefix: &Prefix, plaintext: &[u8])
 /// Parses the prefix and decrypts a blob; returns both.
 pub fn open(blob: &[u8], key: &Secret32) -> Result<(Prefix, Vec<u8>), Error> {
     let p = Prefix::parse(blob)?;
-    let pt = decrypt_blob(blob, p.len(), key)?;
+    let pt = decrypt_blob(blob, PREFIX_FIXED_LEN, key)?;
     Ok((p, pt))
 }
 
@@ -207,25 +197,17 @@ impl Wrap {
     }
 }
 
-/// The blob key a wrap gives, with the index of the secret that opened it (`None`: an open wrap).
+/// The index of the secret that opened a wrap (`None`: an open one), the blob key it gives and the
+/// blob's fetch order (spec/crypto.md §4).
 /// `secrets` in the order to try them: the unit's data keys newest first, each followed by its
 /// roles secret, then the roles secrets held alone (spec/wire.md §5 Wrap). `None` if none does (a
 /// filler, or a key not held).
-pub fn unwrap_any<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &Wrap) -> Option<(Option<usize>, Secret32)> {
+pub fn unwrap_any<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &Wrap) -> Option<(Option<usize>, Secret32, u64)> {
     let wrap = match wrap {
-        Wrap::Open(w) => return osis_crypto::read_open_wrap(w).ok().map(|(k, _)| (None, k)),
+        Wrap::Open(w) => return osis_crypto::read_open_wrap(w).ok().map(|(k, order)| (None, k, order)),
         Wrap::Sealed(w) => w,
     };
-    secrets.into_iter().enumerate().find_map(|(i, s)| osis_crypto::unwrap(s, blob, wrap).ok().map(|k| (Some(i), k)))
-}
-
-/// The fetch order of a wrap that opens (spec/crypto.md §4), else `None`.
-pub fn wrap_order<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &Wrap) -> Option<u64> {
-    let wrap = match wrap {
-        Wrap::Open(w) => return osis_crypto::read_open_wrap(w).ok().map(|x| x.1),
-        Wrap::Sealed(w) => w,
-    };
-    secrets.into_iter().find_map(|s| osis_crypto::unwrap_order(s, blob, wrap).ok().map(|x| x.1))
+    secrets.into_iter().enumerate().find_map(|(i, s)| osis_crypto::unwrap_order(s, blob, wrap).ok().map(|(k, order)| (Some(i), k, order)))
 }
 
 #[cfg(test)]
@@ -312,10 +294,9 @@ mod tests {
         let (old, new) = (Secret32::from_bytes([1; 32]), Secret32::from_bytes([2; 32]));
         let (id, k) = (BlobId([3; 32]), Secret32::from_bytes([4; 32]));
         let w = Wrap::Sealed(osis_crypto::wrap(&old, &id, &k, 1).unwrap());
-        assert_eq!(unwrap_any([&new, &old], &id, &w), Some((Some(1), k.clone())));
+        assert_eq!(unwrap_any([&new, &old], &id, &w), Some((Some(1), k.clone(), 1)));
         let open = Wrap::Open(osis_crypto::open_wrap(&k, 7));
-        assert_eq!(unwrap_any([], &id, &open), Some((None, k)));
-        assert_eq!((wrap_order([], &id, &open), wrap_order([&new, &old], &id, &w)), (Some(7), Some(1)));
+        assert_eq!(unwrap_any([], &id, &open), Some((None, k, 7)));
         for x in [w, open] {
             assert_eq!(Wrap::from_slice(x.as_bytes()).unwrap(), x);
             assert!(Wrap::from_slice(&x.as_bytes()[1..]).is_err());
@@ -329,7 +310,7 @@ mod tests {
         #[test]
         fn parse_round_trip(b in proptest::collection::vec(any::<u8>(), 0..400)) {
             if let Ok(p) = Prefix::parse(&b) {
-                prop_assert_eq!(&p.to_bytes()[..], &b[..p.len()]);
+                prop_assert_eq!(&p.to_bytes()[..], &b[..PREFIX_FIXED_LEN]);
             }
         }
     }

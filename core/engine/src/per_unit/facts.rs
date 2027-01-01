@@ -352,16 +352,14 @@ impl Engine {
     /// Blob `b`'s key and order by its wrap under `u`, where a key held opens it.
     fn unwrap_at(&self, u: &Unit, b: &BlobId, wrap: &Wrap) -> Option<(Secret32, u64)> {
         let secrets = self.judged(|st| st.unit_secrets(u));
-        let (_, key) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap)?;
-        Some((key, osis_blob::wrap_order(secrets.iter().map(|x| &x.0), b, wrap)?))
+        osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap).map(|(_, key, order)| (key, order))
     }
 
     /// Tests only: the key of blob `b` under `u`, the secret its wrap opened by, and its order.
     #[doc(hidden)]
     pub fn unwrap_entry(&self, u: &Unit, b: &BlobId, wrap: &Wrap) -> Option<(Secret32, Secret32, u64)> {
         let secrets = self.judged(|st| st.unit_secrets(u));
-        let (by, _) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap)?;
-        let (key, order) = self.unwrap_at(u, b, wrap)?;
+        let (by, key, order) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap)?;
         Some((key, secrets.get(by?)?.0.clone(), order))
     }
 
@@ -380,7 +378,7 @@ impl Engine {
         }
         self.judged(|st| {
             let secrets = st.unit_secrets(u);
-            let Some((i, _)) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap) else { return true };
+            let Some((i, ..)) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap) else { return true };
             let floor = st.ix.blob_parts.get(b).filter(|x| x.request).map_or(0, |_| u.tid().map_or(0, |t| st.write_floor(&t)));
             i.and_then(|i| secrets.get(i)).is_none_or(|(_, k)| k.zip(u.tid()).is_none_or(|(k, t)| st.key_counts(&t, &k) && st.key_floor(&t, &k) >= floor))
         })

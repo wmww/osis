@@ -13,7 +13,7 @@
 //!   commit blob (as its key, or the secret that comes from).
 //!
 //! It tries no key where it does not fit: osis-crypto notes, in debug builds, what opens each
-//! ciphertext it makes (`osis_crypto::openers`), so the attack looks for those alone in what it
+//! ciphertext it makes (`osis_crypto::opener`), so the attack looks for those alone in what it
 //! recovered. A ciphertext opens under nothing else but with the chance of a forged tag.
 
 use crate::KeyValue;
