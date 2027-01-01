@@ -66,6 +66,7 @@ Tess's call whether to settle any of these in the same pass or later:
 
 ## Shown or argued impossible
 Read before looking for a rule that keeps all wishes at once:
+- `notes/actors.md`, Where the faults come from, and What no rule can give.
 - `notes/convergence-design.md`, What cannot all hold: four sets of promises.
 - `notes/studies/revoke-reach.md`: the three wishes on cancelling replaced data.
 - `git show 9513334515`, What cannot be had: a backdated hostile succession and an honest one look identical to newcomers.
