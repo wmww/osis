@@ -1,14 +1,12 @@
 # Merge gate
 > Summary: The merge gate: running it, its steps, what it selects, what to do about a failure, time limits, and the policy checks people trip on.
 
-The gate runs once per reviewed change. Each tool's header has its exact rules.
-
 ## Running it
 `tools/merge-branch gate <name>` rebases the branch on origin/main, refreshes a stale lockfile and runs `tools/gate.sh` in the worktree holding the branch. `tools/merge-branch land <name>` lands it. Never call gate.sh by hand, pipe it, or run it under `tools/heavy`: it takes the lock itself. Run it in the background and wait with `claudewait`.
 - Fixes after a gate go as commits on top of the gated HEAD, never a rebase or squash of it: land refuses rewritten history.
 - Land needs a passing gate, or `--fixed` once the failure was fixed and its tests rerun by name. After a rebase that brings code under yours, land runs clippy and the tests of each crate both sides changed.
 - A big change already on main is gated from a fresh claim with `--base` naming the commit before it, or `--all`.
-- Exit 0 passed, 1 failed, 2 refused. `tools/gate.sh --plan` prints what would run.
+- Exit 0 passed, 1 failed, 2 refused. `tools/gate.sh --plan` prints what would run. Each tool's header has its exact rules.
 
 ## Steps
 1. Lockfiles and `tools/policy.py`; the tools' own tests when tools/ changed. A change of Markdown and tools alone ends here.
@@ -34,13 +32,13 @@ Main is green. A failure is the change's to fix, unless it fails on main too: re
 - Only that owner changes the test, as narrowly as the failing shape, while tracing it. Never disable a whole property for one seed.
 
 ## Time limits
-`tools/limits.py` holds a CPU and a wall limit for a gate, a heavy-lock hold and a single default test, each a little above what it takes. The gate's is Tess's 10-minute cap, raised only by her; builds and the wait for the lock are not counted. A hit never fails a run: it prints `LIMIT`, is logged, and whoever hit it says why.
-- **Investigate** when one limit is hit 5 times within 3 hours or a run takes more than twice its limit (`tools/limits.py summary` names both), or when the cause is lasting. Is one test slow, are there too many, are they designed slowly, did the change make old ones irrelevant? The answer goes in the message of the commit that acts on it.
-- Raise a limit only when there is no good solution, saying what was tried. Tess reviews raises.
-- Wall over with CPU within is other agents' work on the machine.
+`tools/limits.py` holds a CPU and a wall limit for a gate and for a hold of the heavy lock, a little above what each takes. The gate's is Tess's 10-minute cap, raised only by her; builds and the wait for the lock are not counted. A hit fails nothing and prints `LIMIT`.
+- **Wall over, CPU within**: other agents' work on the machine. Nothing to do.
+- **CPU over**: the change, or the tests it added, cost too much. Look before landing: one slow test, too many, old ones made irrelevant (`tools/pertest.py`; issues/test-time.md)? The answer goes in the commit that acts on it.
+- A default test stays under 10 CPU-s alone.
 
 ## Policy checks
-`python3 tools/policy.py` holds what no compiler or test would catch; each check says beside its code what it is for. A check goes when it only ever has its numbers adjusted. The ones everyday edits trip on:
+`python3 tools/policy.py` holds what no compiler or test would catch, in about 5 CPU-s; each check says beside its code what it is for. A check goes when it only ever has its numbers adjusted. The ones everyday edits trip on:
 - **Pointers** (`tools/doc_refs.py`): a `notes/`, `issues/` or `spec/` file named must exist, and capitalised words after it must start a heading, bold lead or list item there. Grep an issue's name everywhere before deleting it.
 - **Code names** in backticks in notes, issues and doc comments must exist (`tools/code_refs.py`). A name absent on purpose goes in tools/code_refs_allow.txt with its reason.
 - **Bookkeeping**: a `> Summary:` line everywhere, Priority and Tags on issues. No heading records a decision. No note is named `*-brief`, `*-plan` or `*-state`.

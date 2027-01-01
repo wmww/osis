@@ -21,9 +21,9 @@
 - A run that uses every core goes through `tools/heavy <cmd...>`, or `tools/heavy --short` when it is under about 100 CPU-s (notes/build.md, Heavy lock). Builds and one crate's tests need no lock.
 - The machine is shared. CPU is free to use; memory is the constraint: check `free -g` before a long run.
 - Stop only processes you started, by ID: every agent's test binary looks alike.
-- A command that may take more than a few minutes: start it with `run_in_background`, then `claudewait ID`, again while it still runs (exit 124). Never a sleep loop. A pipe hides a failing exit code: use `set -o pipefail` and read the `test result` lines.
-- Put throwaway files in the directory `tools/claim` names, never in the scratchpad root.
-- New integration tests go in the crate's one binary (`tests/it/`). A default test stays within the `test` limit (notes/gate.md, Time limits) and never asserts on wall time.
+- A command that may take more than a few minutes: start it with `run_in_background`, then `claudewait ID`, again while it still runs (exit 124). Never a sleep loop. A pipe hides a failing exit code: `tools/logrun` (notes/build.md, Footguns).
+- Throwaway files go in the directory `tools/claim` names, never in the scratchpad root.
+- New integration tests go in the crate's one binary (`tests/it/`). A default test stays under 10 CPU-s and never asserts on wall time.
 - GUI apps: test and screenshot them with the gui-testing skill.
 
 ## Issues

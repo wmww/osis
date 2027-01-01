@@ -18,7 +18,7 @@ import ctypes, os, re, select, signal, subprocess, sys, time
 
 # R: a run-away bound, in seconds. 0: every target is stopped before its first test ends; infinity:
 # a hung test holds the gate and the box-wide heavy lock until someone notices. 150 is 10 times what
-# one test may take (tools/limits.py), and past the 60 s after which libtest names a running test.
+# one test may take (notes/gate.md, Time limits), and past the 60 s after which libtest names a running test.
 HANG_S = 150
 SEGMENT = re.compile(r"^\s+(Running |Doc-tests )")
 FINISHED = re.compile(r"^test (.+?) \.\.\. (ok|FAILED|ignored)")

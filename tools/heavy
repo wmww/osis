@@ -480,9 +480,21 @@ def hold(cmd, out, who, runs, sub, lane=None, failed=False, gate=False):
     return rc
 
 
+def logged(since):
+    """The log's lines from epoch second `since` on."""
+    for path in (LOG + ".1", LOG):
+        for line in open(path) if os.path.exists(path) else ():
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if o["t"] >= since:
+                yield o
+
+
 def report(hours):
     acq, runs = {}, []
-    for o in limits.jsonl((LOG + ".1", LOG), time.time() - hours * 3600 if hours else 0):
+    for o in logged(time.time() - hours * 3600 if hours else 0):
         if o["ev"] == "acq":
             acq[o["pid"]] = dict(o, smp=[])
         elif o["pid"] in acq and o["ev"] == "smp":
