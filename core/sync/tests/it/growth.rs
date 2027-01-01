@@ -316,18 +316,17 @@ fn a_write_vouched_for_late_comes_from_a_store() {
 // Node 0 makes thing 0, node 1's account syncs it (kept in a blind store), nodes 2 and 3 read it; two
 // copies of that world get n and 10n entries, then node 3's account is revoked (a rotation of
 // read and sync: node 1's head moves); counted between node 1 and node 2 (a reader, no writer),
-// each way. Bound: relisting sends at least each entry's ID, so 10n sends less than the IDs of
-// the entries it adds more than n does; what the head move's own traffic sends varies by a few
-// events and frames with the order things arrive in (a Delete both streamed and in a reply, a
-// Stream split in two with its Applied), whatever n.
+// each way, the entries told of. Relisting tells of every entry. What the head move itself tells of, its role
+// commits among them, varies by a few with the order things arrive in, whatever n.
 #[test]
-#[ignore = "issues/relisting-bound-below-its-noise.md"]
 fn a_revoke_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
     w.expect_lost(3);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = Unit::Kept(t);
+    // from here on, at quiet: each connection's next byte begins a frame
+    w.net.said = Some(Default::default());
     let revoke = |w: &mut World, n: usize| {
         for i in 0..n {
             w.write(0, |e| {
@@ -339,21 +338,34 @@ fn a_revoke_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
         w.run();
         let entries = w.store(1).entries(&s).unwrap().len() as u64;
         assert!(entries >= n as u64, "the store holds every entry");
-        let sent = |w: &World| (w.net.between.get(&(1, 2)).copied().unwrap_or(0), w.net.between.get(&(2, 1)).copied().unwrap_or(0));
-        let before = sent(w);
+        let told = |w: &World| [(1, 2), (2, 1)].map(|(from, to)| w.net.said_on.iter().filter(|(k, _)| (k.2, k.0) == (from, to)).map(|(_, b)| told_of(b)).sum::<u64>());
+        let before = told(w);
+        assert!(before[0] + before[1] >= n as u64, "each entry is told of as it comes: {before:?}");
         play(w, &[Revoke(0, 0, crate::harness::history::Grantee::Node(3)), Run]);
-        let after = sent(w);
-        (after.0 - before.0, after.1 - before.1, entries)
+        let after = told(w);
+        (after[0] - before[0], after[1] - before[1], entries)
     };
     let mut large = w.copy();
-    let (a, b) = (revoke(&mut w, 3), revoke(&mut large, 30));
-    let relist = 32 * (b.2 - a.2);
-    assert!(b.0 < a.0 + relist && b.1 < a.1 + relist, "bytes (store to reader, reader to store) across a revoke: {a:?} at n, {b:?} at 10n (entries last), relisting at least {relist} more\n{}", large.net.census());
-    // at quiet every byte sent is in a whole frame the census counts
-    for (&(x, y), &bytes) in &large.net.between {
-        let framed: u64 = large.net.frames.iter().filter(|((a, b, _), _)| (*a, *b) == (x, y)).map(|(_, t)| t.1).sum();
-        assert_eq!(framed, bytes, "n{x} -> n{y}: the census against the bytes sent\n{}", large.net.census());
+    let (a, b) = (revoke(&mut w, 2), revoke(&mut large, 20));
+    // (half: what varies with the order goes either way)
+    let more = (b.2 - a.2) / 2;
+    assert!(b.0 < a.0 + more && b.1 < a.1 + more, "entries told of (store to reader, reader to store) across a revoke: {a:?} at n, {b:?} at 10n (entries held last)");
+}
+
+/// The entries that the frames `bytes` tell of, each time one does.
+fn told_of(bytes: &[u8]) -> u64 {
+    let mut f = osis_proto::FrameDecoder::default();
+    f.push(bytes);
+    let added = |es: &[(osis_blob::UnitName, osis_proto::Event)]| es.iter().filter(|e| matches!(e.1, osis_proto::Event::Added { .. })).count() as u64;
+    let mut n = 0;
+    while let Ok(Some(body)) = f.next_frame() {
+        n += match osis_proto::Msg::decode(&body) {
+            Ok(osis_proto::Msg::Stream(s)) => added(&s.events),
+            Ok(osis_proto::Msg::PullReply(r)) => added(&r.events),
+            _ => 0,
+        };
     }
+    n
 }
 
 /// `round` played for rounds 0..10 on `w`: a copy taken after the first is ended by `end`, then
