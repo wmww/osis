@@ -1,13 +1,12 @@
 //! Large values (notes/api.md Large values; spec/data-model.md §6): a string or blob read as a
 //! stream (`Read + Seek`, chunks fetched one at a time under the node lock, memory one chunk
-//! plus the tree path), its payload length, and `set_stream` writes. A seek fetches nothing; the
+//! plus the tree path), its payload length. A seek fetches nothing; the
 //! next read fetches only the tree path to the chunk holding the position (tree nodes carry
 //! lengths, spec/wire.md §6).
 
 use crate::error::{Error, Result};
 use crate::handle::ReadOnly;
 use crate::read::{PathRef, ak_of};
-use crate::write::PathWrite;
 use osis_base::{Link, Tid, Value};
 use osis_schema::{AspectKey, ValueKey};
 use osis_schema::{Path, Type, type_at};
@@ -187,18 +186,6 @@ impl<K: ValueKey, H: std::borrow::Borrow<ReadOnly>> PathRef<'_, '_, K, H> {
             Some((tid, v)) => Ok(Some(ValueStream::open(db, tid, v)?)),
             None => Ok(None),
         }
-    }
-}
-
-impl<K: ValueKey> PathWrite<'_, '_, '_, K> {
-    /// Sets the string or blob here from a reader: a string when the key's schema says
-    /// so (UTF-8 checked), else a blob. The value is read whole before the commit for now.
-    pub fn set_stream(&mut self, mut r: impl Read) -> Result<()> {
-        let mut b = Vec::new();
-        r.read_to_end(&mut b).map_err(|e| Error::Invalid(format!("reading the value: {e}")))?;
-        let text = matches!(self.position_type()?, Some(Type::String | Type::Text));
-        let v = if text { Value::Str(String::from_utf8(b).map_err(|_| Error::Invalid("not UTF-8".into()))?) } else { Value::Bytes(b) };
-        self.set_value(v)
     }
 }
 

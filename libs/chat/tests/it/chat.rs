@@ -112,7 +112,7 @@ fn edit_is_own_and_purges_as_the_set_lets() {
         let link = alice.engine(|e| e.locator(&c, Vec::new())).unwrap();
         let held_from = bob.node_root();
         bob.engine(|e| e.follow_locator(&link, held_from)).unwrap();
-        { let mut w = bob.write(); w.hold(bob.node_root(), c).unwrap(); w.commit().unwrap(); }
+        { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(c)).unwrap(); w.commit().unwrap(); }
         let hers = post(&alice, c, "hers");
         deliver(&alice, &bob);
         // what came while the channel's key was still derived, which bob could not open, again now he holds
@@ -141,7 +141,7 @@ fn since_goes_by_arrival() {
     alice.grant(c, bob.author(), Role::Write, Default::default()).unwrap();
     // bob holds the chat: he writes only what he holds (spec/sync-set.md §2 Writing)
     let mut w = bob.write();
-    w.hold(bob.node_root(), c).unwrap();
+    w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(c)).unwrap();
     w.commit().unwrap();
     // its record arriving ends a pass of its unit at once, bob having no peer (spec/sync-status.md
     // §1), before its grant: its settings, dropped then, come with the next delivery

@@ -17,6 +17,17 @@ pub fn clock() -> Arc<ManualClock> {
     Arc::new(ManualClock::new(Time(T0)))
 }
 
+/// Whether `by`'s `holds.0` holds a strong to `t`.
+pub fn holds(db: &Osis, by: osis::Tid, t: osis::Tid) -> bool {
+    db.at(by, osis::core::HOLDS).get().unwrap().unwrap_or_default().contains(&osis::Ref::Strong(osis::Strong(t)))
+}
+
+/// Who made the newest edit of `t`, and when.
+pub fn last(db: &Osis, t: osis::Tid) -> osis::Stamp {
+    let q = osis::CommitQuery { limit: Some(1), ..Default::default() };
+    db.writes(&osis::Scope::Thing(t), &q).unwrap().commits.remove(0).stamp
+}
+
 /// A fresh store's opening, seeded `seed`, on `net` at `c`, dialing `dial`.
 pub fn opening(net: &ManualNet, seed: u64, c: &Arc<ManualClock>, dial: Vec<osis::Address>) -> Opening {
     let mut o = Opening::at(Store::Memory(MemStore::new()));

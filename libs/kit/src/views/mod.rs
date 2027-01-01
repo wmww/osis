@@ -92,8 +92,8 @@ pub fn grow_tag(d: &Data, t: Tid, n: usize) {
         for i in 0..n {
             let x = w.create(me, None)?;
             w.at(x, osis::core::NAME).set(&format!("grown {i}"))?;
-            w.hold(home, x)?;
-            w.hold(t, x)?;
+            w.at(home, osis::core::HOLDS).add(&osis::Strong(x))?;
+            w.at(t, osis::core::HOLDS).add(&osis::Strong(x))?;
         }
         Ok(())
     })

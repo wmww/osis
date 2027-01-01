@@ -36,7 +36,7 @@ After a restart a node gets back what others kept, its own earlier writes among 
 At its time the values go and the body follows, at every node alike, and nothing is kept per expired write. The API expires what is due before every call, so it never waits for a timer. Nothing is kept "until every receiver has seen it": the receivers are an open set.
 
 ## Values that live while their author is there
-A cursor or an "online" mark is an ephemeral value with a short expiry that its author rewrites before it ends (`overwrite`: a `set` of an equal value writes nothing). When the author goes, the value ends by itself.
+A cursor or an "online" mark is an ephemeral value with a short expiry that its author rewrites before it ends (a `set` with an end of its own writes an equal value too). When the author goes, the value ends by itself.
 - Key it by node, not by account, or two nodes overwrite each other.
 - Rejected: "until the author disconnects". Connection is per path, so nodes behind different peers would disagree.
 - At a map key the rewrite sheds the one before; at the root of an aspect it does not (issues/superseded-parts-stay.md).

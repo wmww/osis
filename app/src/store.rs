@@ -41,7 +41,7 @@ fn seed(d: &Data) -> Result<()> {
         w.at(t, COLLECTION).set(&v)?;
         w.at(t, NAME).set(&name.to_string())?;
         w.at(t, COLOR).set(&color.to_string())?;
-        w.hold(home, t)?;
+        w.at(home, osis::core::HOLDS).add(&osis::Strong(t))?;
         favs.push(Weak(t));
     }
     // an edit, not a set: a favorite another node adds meanwhile stays

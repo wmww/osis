@@ -63,20 +63,11 @@ pub struct Config {
 }
 
 impl Config {
-    /// `Invalid` for what would silently do nothing: nodes to dial with no runtime to reach them,
-    /// LAN targets with nothing to announce (no runtime) or naming no place.
+    /// `Invalid` for what would silently do nothing: nodes to dial with no runtime to reach them.
     fn check(&self) -> Result<()> {
         let offline = matches!(self.runtime, Runtime::None);
         if !self.dial.is_empty() && offline && self.app.internals.net.is_none() {
             return Err(Error::Invalid("Config.dial with Runtime::None: nothing would sync; set Config.runtime".into()));
-        }
-        if let crate::Lan::On { also_announce_to } = &self.lan {
-            if let Some(a) = also_announce_to.iter().find(|a| a.ip().is_unspecified() || a.port() == 0) {
-                return Err(Error::Invalid(format!("LAN announcement target {a}: needs an address and a port")));
-            }
-            if !also_announce_to.is_empty() && offline {
-                return Err(Error::Invalid("LAN announcement targets with no runtime: nothing would announce".into()));
-            }
         }
         Ok(())
     }
@@ -655,7 +646,7 @@ impl ReadOnly {
         ReadOnly { inner, user: true, acting: None, tracking: None }
     }
 
-    /// The node root, this node's own thing: it holds what this node alone keeps and syncs (`Write::hold(node_root(), t)`), and
+    /// The node root, this node's own thing: it holds what this node alone keeps and syncs (`core::HOLDS`), and
     /// names the thing it keeps its settings on (`core::SETTINGS`, read by `settings_thing`). No
     /// other node reads it unless granted a role on it, as on any thing. Its writes beside others in a
     /// `Write` are a commit of their own in the same transaction, so a thing it holds can be made

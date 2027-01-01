@@ -29,22 +29,13 @@ pub enum Runtime {
 
 /// Whether a node with a runtime finds other nodes on its local
 /// network and is found by them, by a small UDP datagram it broadcasts there every so often.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lan {
     /// Announce on the local network.
-    On {
-        /// Further addresses to announce to, ones a broadcast does not reach, such as nodes of a
-        /// routed mesh (each `<ip>:47380` unless it listens elsewhere).
-        also_announce_to: Vec<std::net::SocketAddr>,
-    },
+    #[default]
+    On,
     /// Stay quiet on the local network.
     Off,
-}
-
-impl Default for Lan {
-    fn default() -> Lan {
-        Lan::On { also_announce_to: Vec::new() }
-    }
 }
 
 /// What the handle asks of its driver task.
@@ -210,15 +201,12 @@ impl crate::Osis {
             }
             Net::Driver { .. } => {
                 let Some((handle, rx, ended)) = driver else { return Ok(()) };
-                let mut lan = osis_transport::lan::LanConfig::default();
-                if let Lan::On { also_announce_to } = &cfg.lan {
-                    lan.to.extend(also_announce_to.iter().copied());
-                }
+                let lan = osis_transport::lan::LanConfig::default();
                 let multi = osis_transport::Multi { quic: osis_transport::Quic::new(), p2p: osis_transport::P2p::new(osis_transport::QuicUdp::new()).lan(lan), unix_dial: cfg.app.internals.thin };
                 let clock: Arc<dyn Clock> = self.inner.clock.clone();
                 let links = TransportLinks::new(Arc::new(multi), clock);
                 let listen = !cfg.app.internals.no_listen;
-                let start = Start { listen: listen.then(|| (peer_urls(), secret)), discover: listen && matches!(cfg.lan, Lan::On { .. }) };
+                let start = Start { listen: listen.then(|| (peer_urls(), secret)), discover: listen && matches!(cfg.lan, Lan::On) };
                 let db = self.downgrade();
                 // `close` waits for the driver where it can block: a multi-thread runtime, the app's
                 // or osis's own (there it waits for the runtime's shutdown too, `OwnRuntime`)

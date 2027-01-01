@@ -2,7 +2,7 @@
 //! The `Write` recorder: generic helpers over value keys, ranges, clashes.
 
 use crate::common::*;
-use osis::{Osis, Tid, Value, p};
+use osis::{Osis, Tid, Value};
 
 use crate::schemas::example;
 
@@ -37,7 +37,7 @@ fn a_backward_move_range_is_invalid() {
     let t = w.create_held().unwrap();
     #[allow(clippy::reversed_empty_ranges)]
     let back = 2..1;
-    assert!(matches!(w.at(t, osis::DynamicAspectKey::untyped(k)).path(p![]).move_range(back, 0), Err(osis::Error::Invalid(_))));
+    assert!(matches!(w.at(t, osis::DynamicAspectKey::untyped(k)).move_range(back, 0), Err(osis::Error::Invalid(_))));
 }
 
 // notes/api.md Writes: what clashes is judged on what the ops ask, not on what they turn out to

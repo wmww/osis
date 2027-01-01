@@ -30,7 +30,7 @@ fn write(db: &Osis, mib: usize) -> Tid {
     let data = data(mib);
     let mut w = db.write();
     let t = w.create_held().unwrap();
-    w.at(t, key()).path(p![]).set_stream(&data[..]).unwrap();
+    w.at(t, key()).set(&osis::Value::Bytes(data.to_vec())).unwrap();
     w.commit().unwrap();
     t
 }

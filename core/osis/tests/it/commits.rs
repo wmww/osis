@@ -104,7 +104,7 @@ fn exact_undo() {
     let write = |d: &Osis, p: &osis::Path, item: &str| {
         let item = item.to_string();
         let key = d.aspect_key("x:doc.0").unwrap();
-        d.commit_with(|w| if p.0.len() == 1 && p.0[0] == field(3) { w.at(t, key.clone()).path(p.clone()).splice(0..0, &[item]) } else { w.at(t, key.clone()).path(p.clone()).add(&item) }).unwrap();
+        d.commit_with(|w| if p.0.len() == 1 && p.0[0] == field(3) { w.at(t, key.clone()).path(p.clone()).splice(0..0, &vec![item]) } else { w.at(t, key.clone()).path::<osis::Value>(p.clone()).add(&item) }).unwrap();
     };
     for (name, p) in &spots {
         write(&a, p, "x");
@@ -175,7 +175,7 @@ fn purged_part_lists_until_its_expiry() {
     db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&setting(&[("t:x.0", osis::History::Forever)]))).unwrap();
     let set = |v: i64, expires: bool| {
         let mut w = db.write();
-        w.at(t, kept(&db, &k)).expires(expires.then_some(osis::Expiry::In(std::time::Duration::from_secs(60)))).set(&Value::Int(v)).unwrap();
+        w.at(t, kept(&db, &k)).ends(expires.then_some(osis::Time(T0 + 60_000))).set(&Value::Int(v)).unwrap();
         w.commit().unwrap().unwrap().stamp.id
     };
     let (lasting, brief) = (set(0, false), set(1, true));
@@ -271,7 +271,7 @@ fn commit_work(n: usize) -> std::collections::BTreeMap<String, u64> {
     let before: std::collections::BTreeSet<_> = a.engine(|e| e.commit_ids()).into_iter().collect();
     costs::take();
     let mut w = a.write();
-    w.at(large, key.clone()).path(osis::p![]).set_stream(&big[..]).unwrap();
+    w.at(large, key.clone()).set(&osis::Value::Bytes(big.to_vec())).unwrap();
     for (i, t) in things.iter().enumerate() {
         w.at(*t, key.clone()).set(&Value::Int(i as i64)).unwrap();
     }

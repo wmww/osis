@@ -60,7 +60,7 @@ fn write_and_watch_without_commit() {
     let watch = watched(&db, win, state.clone()).unwrap();
     // a path op on the list inside the value
     let mut w = db.write();
-    w.at(win, state.clone()).path(field(1)).splice(1..1, &[s("b")]).unwrap();
+    w.at(win, state.clone()).path(field(1)).splice(1..1, &vec![s("b")]).unwrap();
     let done = w.commit().unwrap().unwrap();
     let ch = recv(&rx);
     match ch.origin {
@@ -131,7 +131,7 @@ fn rights_through_mint_admin() {
     w.at(t, untyped("app:kept.0")).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
     // b keeps t, so its record stays (spec/history.md §12 What a held thing needs)
-    b.commit_with(|w| w.hold(b.node_root(), t)).unwrap();
+    b.commit_with(|w| w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     deliver(&a, &b);
     assert_eq!(b.role_on(t).unwrap(), None);
     let before = durable_marks(&b);
@@ -161,7 +161,7 @@ fn ephemeral_expiry() {
     w.at(t, typing.clone()).set(&Value::Bool(true)).unwrap();
     w.commit().unwrap();
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(note.clone())).expires(Some(osis::Expiry::In(Duration::from_secs(60)))).set(&s("bye")).unwrap();
+    w.at(t, osis::DynamicAspectKey::untyped(note.clone())).ends(Some(osis::Time(T0 + 60_000))).set(&s("bye")).unwrap();
     w.commit().unwrap();
     let before = durable_marks(&db);
     let (tx, rx) = channel();
@@ -178,7 +178,7 @@ fn ephemeral_expiry() {
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(note.clone())).get().unwrap(), Some(s("bye")));
     // a later write of the same aspect is not touched by the old class
     let mut w = db.write();
-    w.at(t, typing.clone()).expires(Some(osis::Expiry::In(Duration::from_secs(30)))).set(&Value::Bool(true)).unwrap();
+    w.at(t, typing.clone()).ends(Some(osis::Time(T0 + 30_000))).set(&Value::Bool(true)).unwrap();
     w.commit().unwrap();
     assert_eq!(db.at(t, typing).get().unwrap(), Some(Value::Bool(true)));
     c.advance(60_000);
@@ -186,7 +186,7 @@ fn ephemeral_expiry() {
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(note)).get().unwrap(), None);
     assert_eq!(durable_marks(&db), before);
     let mut w = db.write();
-    w.at(t, untyped("app:x+.0")).expires(Some(osis::Expiry::In(Duration::ZERO))).set(&Value::Int(1)).unwrap();
+    w.at(t, untyped("app:x+.0")).ends(Some(osis::Time(T0))).set(&Value::Int(1)).unwrap();
     assert!(matches!(w.commit(), Err(Error::Invalid(_))));
 }
 
@@ -319,7 +319,6 @@ fn dynamic_key_crossing_kinds() {
         assert!(matches!(w.commit(), Err(Error::Invalid(m)) if m.contains(word)), "{word}");
     };
     refused(&|w| w.at(t, log.clone()).set(&s("x")), "fire");
-    refused(&|w| w.at(t, log.clone()).overwrite(&s("x")), "fire");
     refused(&|w| w.at(t, log.clone()).remove(), "fire");
     refused(&|w| w.at(t, n.clone()).fire(&s("x")), "set");
     refused(&|w| { w.at(t, log.clone()).fire(&s("x"))?; w.at(t, log.clone()).fire(&s("y")) }, "once");

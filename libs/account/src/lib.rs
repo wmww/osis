@@ -67,7 +67,7 @@ impl Realm {
     pub fn make(db: &Osis, within: Realm, name: &str) -> Result<Realm> {
         let mut w = db.write();
         let thing = w.create(within.actor, None)?;
-        w.hold(within.home, thing)?;
+        w.at(within.home, osis::core::HOLDS).add(&osis::Strong(thing))?;
         w.at(thing, RETENTION).set(&RetentionSetting { retain_copies: true, ..RetentionSetting::default() })?;
         w.commit()?;
         let actor = db.make_actor(thing)?;
@@ -131,7 +131,7 @@ impl Realm {
                 if let Some(of) = db.at(p, OF).get()? {
                     return Ok(Some(of));
                 }
-                if db.has_content(p)?
+                if db.aspects(p)?.iter().any(|a| !a.core())
                     && let Poll::Ready(r) = synced.as_mut().poll(cx)
                 {
                     r?;
@@ -162,8 +162,8 @@ impl Realm {
         let Some(p) = self.profile_of(db, actor)? else { return Ok(()) };
         db.leave(self.actor, p, SetRoleOpts::default())?;
         let mut w = db.write();
-        w.unhold(self.home, p)?;
-        w.at(self.home, CONTACTS).path(osis::p![actor]).remove()?;
+        w.at(self.home, osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(p))).remove()?;
+        w.at(self.home, CONTACTS).path::<osis::Value>(osis::p![actor]).remove()?;
         w.commit()?;
         Ok(())
     }
@@ -174,7 +174,7 @@ impl Realm {
 fn mint_home(db: &Osis, actor: ActorId, f: impl FnOnce(&mut osis::Write<'_>, Tid) -> Result<()>) -> Result<Tid> {
     let mut w = db.write();
     let home = w.create(actor, None)?;
-    w.hold(db.node_root(), home)?;
+    w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(home))?;
     f(&mut w, home)?;
     w.commit()?;
     Ok(home)
@@ -193,10 +193,10 @@ fn unnamed_home(db: &Osis, actor: ActorId) -> Result<Option<Tid>> {
 /// Has `thing` hold and name its home in place of the node root, with what `f` writes on it.
 fn name_home(db: &Osis, thing: Tid, home: Tid, f: impl FnOnce(&mut osis::Write<'_>) -> Result<()>) -> Result<()> {
     let mut w = db.write();
-    w.hold(thing, home)?;
+    w.at(thing, osis::core::HOLDS).add(&osis::Strong(home))?;
     w.at(thing, HOME).set(&Weak(home))?;
     f(&mut w)?;
-    w.unhold(db.node_root(), home)?;
+    w.at(db.node_root(), osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(home))).remove()?;
     w.commit()?;
     Ok(())
 }
@@ -232,7 +232,7 @@ impl Account {
             None => {
                 let mut w = db.write();
                 let a = w.create(node, None)?;
-                w.hold(root, a)?;
+                w.at(root, osis::core::HOLDS).add(&osis::Strong(a))?;
                 w.at(root, SETTINGS).set(&Weak(a))?;
                 w.at(a, REALM).set(&schema::Realm { color: None })?;
                 w.commit()?;
@@ -247,7 +247,7 @@ impl Account {
             Some(h) => h,
             None => mint_home(db, actor, |w, home| {
                 let profile = w.create(actor, None)?;
-                w.hold(home, profile)?;
+                w.at(home, osis::core::HOLDS).add(&osis::Strong(profile))?;
                 w.at(home, PROFILE).set(&Weak(profile))?;
                 w.at(profile, OF).set(&actor)
             })?,
@@ -311,7 +311,7 @@ impl Account {
                 w.commit()?;
             }
             let mut w = db.write();
-            w.at(a, CAPS).path(osis::p![node]).remove()?;
+            w.at(a, CAPS).path::<osis::Value>(osis::p![node]).remove()?;
             w.commit()?;
             Ok(())
         };
@@ -349,7 +349,7 @@ impl Account {
         let root = db.node_root();
         let mut w = db.write();
         let spot = w.create(db.node_actor(), None)?;
-        w.hold(root, spot)?;
+        w.at(root, osis::core::HOLDS).add(&osis::Strong(spot))?;
         w.commit()?;
         let link = db.make_link(spot, Role::Read, root, LinkOpts { until: None, single_use: true })?;
         let joined_by = link.actor()?;
@@ -456,7 +456,7 @@ impl Drop for Offering {
         let _ = self.db.end_link(self.link);
         let node = self.db.node_root();
         let mut w = self.db.write();
-        let _ = w.unhold(node, self.spot);
+        let _ = w.at(node, osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(self.spot))).remove();
         let _ = w.commit();
     }
 }
@@ -569,7 +569,7 @@ impl Joining {
         self.db.redeem(&self.locator, node).await?;
         // the offer's things served only the pairing: they go here, as at the offering node
         let mut w = self.db.write();
-        w.unhold(node, spot)?;
+        w.at(node, osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(spot))).remove()?;
         w.commit()?;
         // the account's home names itself on it, and is read as its actor, whose keys come with the grant
         let (db, a) = (&self.db, self.account);

@@ -124,7 +124,7 @@ pub fn meet(db: &Osis, from: &Osis, who: crate::ActorId) -> crate::Result<()> {
         _ => {
             let mut w = db.write();
             let t = w.create(db.node_actor(), None)?;
-            w.hold(root, t)?;
+            w.at(root, crate::core::HOLDS).add(&crate::Strong(t))?;
             w.at(root, key).set(&osis_base::Value::Weak(t))?;
             w.commit()?;
             t
@@ -388,7 +388,7 @@ pub mod checks {
         let db = crate::Osis::create(crate::Store::Memory(crate::MemStore::new()), crate::Config::default())?;
         let mut w = db.write();
         let t = w.create(db.author(), None)?;
-        w.hold(db.node_root(), t)?;
+        w.at(db.node_root(), crate::core::HOLDS).add(&crate::Strong(t))?;
         w.commit()?;
         Ok((db, t))
     }

@@ -99,7 +99,7 @@ impl World {
                     let root = self.root(x);
                     // a strong to a thing it holds no role on names a thing it does not hold
                     self.expect(x, move |k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(n) if n.target.0 == u));
-                    crate::common::TestWrites::commit_with(self.db(x), |w| w.hold(root, u)).unwrap();
+                    crate::common::TestWrites::commit_with(self.db(x), |w| w.at(root, osis::core::HOLDS).add(&osis::Strong(u))).unwrap();
                     self.log.held.insert((u, x));
                 }
             }

@@ -192,7 +192,7 @@ fn malformed_aspects_do_not_break_reads() {
     let home = a.home().unwrap();
     let bad = |w: &mut osis::Write<'_>, ak: &str, v: Value| -> osis::Result<()> {
         let t = w.create(a.me().unwrap(), None)?;
-        w.hold(home, t)?;
+        w.at(home, osis::core::HOLDS).add(&osis::Strong(t))?;
         w.at(t, osis::DynamicAspectKey::untyped(Ak::new(ak).unwrap())).set(&v)?;
         Ok(())
     };
@@ -209,7 +209,7 @@ fn malformed_aspects_do_not_break_reads() {
     {
         let mut w = a.db.write();
         let t = w.create(a.me().unwrap(), None).unwrap();
-        w.hold(home, t).unwrap();
+        w.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
         w.at(t, osis_app::event::START).set(&osis_app::event::Start::At(osis_app::event::Wall { time: i64::MAX - 1, zone: None })).unwrap();
         w.at(t, osis_app::event::END).set(&osis_app::event::End::After(i64::MAX)).unwrap();
         w.commit().unwrap();

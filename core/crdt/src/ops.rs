@@ -713,6 +713,9 @@ fn diff_values_at<V: View>(base: Option<&Value>, new: &Value, view: &V, path: &m
         (Encoding::Counter, Value::Float(b), Value::Float(n)) => {
             out.push(PathOp { path: path.clone(), op: Op::Inc(Value::Float(Float::new(n.get() - b.get()))) })
         }
+        // an observation beside the others', where it can be one
+        (Encoding::Max, b, n) if n > b => out.push(PathOp { path: path.clone(), op: Op::Inc(n.clone()) }),
+        (Encoding::Min, b, n) if n < b => out.push(PathOp { path: path.clone(), op: Op::Inc(n.clone()) }),
         (Encoding::List | Encoding::Text, b, n) => out.push(seq::diff_values(b, n, path)),
         _ => set(path, out),
     }

@@ -1,8 +1,8 @@
 //! Writes (notes/api.md Writes): a `Write` becomes one atomic commit over every touched thing, of
 //! any size, or fails before anything applies, naming what cannot share a commit (spec/history.md
 //! §3, spec/history.md §9; `Engine::write`). `set` makes a value equal (structural diff, spec/crdt.md §9), `edit`
-//! writes only what changed between what the app showed and what the user produced, `overwrite`
-//! resets then writes, path ops change one position. Roles are checked locally before signing.
+//! writes only what changed between what the app showed and what the user produced, each at an aspect
+//! or a position inside it. Roles are checked locally before signing.
 //!
 //! A `Write` records its API ops in wire-ready form (`WriteOp`, notes/client-port.md §1), checking
 //! each as it is recorded; `commit` builds the engine `Mutation` from them under the lock.
@@ -11,29 +11,18 @@ use crate::error::{Error, Result};
 use crate::handle::Osis;
 use crate::keys::DynamicAspectKey;
 use crate::read::{Reader, ak_of};
-use osis_base::{ActorId, Ak, CreationRecord, Ref, Strong, Tid, Value, Time, Weak};
+use osis_base::{ActorId, Ak, CreationRecord, Tid, Value, Time};
 use osis_commit::PurgeItem;
 use osis_crdt::{AnyView, Op, PathOp, PathSeg, diff_values};
 use crate::commit_id::CommitId;
 use osis_engine::Mutation;
 use osis_schema::{AspectKey, SignalKey, ValueKey};
-use osis_schema::{RawKey, Codec, Path, PathError, PurgeBy, Schema, Step, type_at, validate_write};
+use osis_schema::{Aspect, RawKey, Codec, Path, PathError, PurgeBy, Schema, Step, Type, type_at, validate_write};
 use crate::commits::Commit;
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::time::Duration;
 
-/// When a write or a thing stops counting: it goes from every node that holds it, by itself
-/// (`AspectWrite::expires`, `Write::create`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Expiry {
-    /// At this time.
-    At(Time),
-    /// This long from now.
-    In(Duration),
-}
-
-/// What `AspectWrite::purge` drops, for everyone. Each write goes only where the writer may purge
+/// What `WriteAt::purge` drops, for everyone. Each write goes only where the writer may purge
 /// it (its purge-by; admins always may).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Purge {
@@ -60,7 +49,7 @@ pub(crate) enum WriteOp {
     /// The aspect's delta in this write is purgeable by `by`.
     PurgeBy { tid: Tid, key: u32, by: PurgeBy },
     /// When the aspect's delta in this write expires (`None`: never).
-    Expires { tid: Tid, key: u32, at: Option<Expiry> },
+    Ends { tid: Tid, key: u32, at: Option<Time> },
     /// Whether the aspect's delta in this write is purged once replaced.
     PurgeOnReplace { tid: Tid, key: u32, on: bool },
     /// Purges the aspect's history, removing a value aspect.
@@ -100,7 +89,7 @@ pub struct Write<'d> {
     /// A thing that must still be known (`Reader::knows`) when the write commits, checked under
     /// the commit's lock: a text session never recreates a thing deleted since it knew it.
     pub(crate) alive: Option<Tid>,
-    /// Why a chained modifier (`purge_by`, `expires`, `purge_on_replace`) could not be recorded: `commit` fails
+    /// Why a chained modifier (`purge_by`, `ends`, `purge_on_replace`) could not be recorded: `commit` fails
     /// with it.
     refused: Option<Error>,
 }
@@ -179,16 +168,9 @@ pub(crate) fn segs(p: &Path) -> Result<Vec<PathSeg>> {
         .collect()
 }
 
-/// The wall time of `e`, asked at `now`; `Invalid` unless it is in the future.
-fn expiry_at(now: Time, e: Expiry) -> Result<Time> {
-    let at = match e {
-        Expiry::At(t) => t,
-        Expiry::In(d) => Time(now.0.saturating_add(u64::try_from(d.as_millis()).unwrap_or(u64::MAX))),
-    };
-    if at <= now {
-        return Err(Error::Invalid(format!("expiry {e:?} is not in the future")));
-    }
-    Ok(at)
+/// `Invalid` unless `at` is after `now`.
+fn future(now: Time, at: Time) -> Result<()> {
+    if at <= now { Err(Error::Invalid(format!("the end {} is not in the future", at.0))) } else { Ok(()) }
 }
 
 impl<'d> Write<'d> {
@@ -217,7 +199,7 @@ impl<'d> Write<'d> {
             .iter()
             .map(|o| match o {
                 WriteOp::Create(r) => r.tid(),
-                WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Expires { tid, .. } | WriteOp::PurgeOnReplace { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => *tid,
+                WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Ends { tid, .. } | WriteOp::PurgeOnReplace { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => *tid,
             })
             .filter(|t| !self.created.contains(t))
             .collect();
@@ -305,8 +287,8 @@ impl<'d> Write<'d> {
     /// actor. The mint admin is an ordinary admin, removable like any
     /// other.
     ///
-    /// With `expires` the thing ends then, whole and with everything written on it, at every node,
-    /// and nothing can keep it longer: the expiry is part of what makes its tid. `Invalid` when the
+    /// With `ends` the thing ends then, whole and with everything written on it, at every node,
+    /// and nothing can keep it longer: the end is part of what makes its tid. `Invalid` when the
     /// time is not in the future.
     ///
     /// Whoever reads the thing `admin` is the actor of reads it, and until it is first
@@ -314,35 +296,17 @@ impl<'d> Write<'d> {
     /// A thin client's own actor goes with the client, so it is refused as admin (`Invalid` at commit).
     ///
     /// The same write must hold it: a strong to it from a thing this node holds, its node root
-    /// among them (`hold`), else the commit is `Invalid`. It syncs with
+    /// among them (in its `core::HOLDS`), else the commit is `Invalid`. It syncs with
     /// what holds it.
-    pub fn create(&mut self, admin: ActorId, expires: Option<Expiry>) -> Result<Tid> {
-        let at = match expires {
-            Some(e) => Some(expiry_at(self.db.now()?, e)?),
-            None => None,
-        };
-        let rec = self.db.engine(|e| e.thing_record(admin, at.map(|t| osis_base::Time(t.0))));
+    pub fn create(&mut self, admin: ActorId, ends: Option<Time>) -> Result<Tid> {
+        let rec = self.db.engine(|e| {
+            ends.map_or(Ok(()), |t| future(e.wall(), t))?;
+            Ok::<_, Error>(e.thing_record(admin, ends))
+        })?;
         let t = rec.tid();
         self.ops.push(WriteOp::Create(rec));
         self.created.push(t);
         Ok(t)
-    }
-
-    /// `by` holds `t`: a strong to `t` in `by`'s `holds.0`, so `t` syncs with `by`
-    /// wherever `by` is held and stays while some held thing holds it.
-    /// Holding a thing minted in this write is what keeps it (`create`); holding one granted here
-    /// syncs it. Held by `Osis::node_root`, this node alone holds it.
-    pub fn hold(&mut self, by: Tid, t: Tid) -> Result<()> {
-        self.at(by, crate::core::HOLDS).path(osis_schema::p![]).add(&Ref::Strong(Strong(t)))
-    }
-
-    /// `by` holds `t` no more: every reference to `t` in `by`'s `holds.0` goes, strong or
-    /// weak. What no held thing holds then leaves every node.
-    pub fn unhold(&mut self, by: Tid, t: Tid) -> Result<()> {
-        for r in [Ref::Strong(Strong(t)), Ref::Weak(Weak(t))] {
-            self.at(by, crate::core::HOLDS).path(Path(vec![Step::Elem(Codec::to_value(&r))])).remove()?;
-        }
-        Ok(())
     }
 
     /// A raw path op through `key` (text sessions).
@@ -356,8 +320,8 @@ impl<'d> Write<'d> {
         Ok(())
     }
 
-    /// One aspect of a thing, for whole-value and path ops.
-    pub fn at<K: AspectKey>(&mut self, tid: Tid, key: K) -> AspectWrite<'_, 'd, K> {
+    /// One aspect of a thing, to write there.
+    pub fn at<K: AspectKey>(&mut self, tid: Tid, key: K) -> WriteAt<'_, 'd, K> {
         let ix = match ak_of(&key) {
             Err(e) => Err(e),
             Ok(ak) => match not_writable(ak.as_str()) {
@@ -365,7 +329,7 @@ impl<'d> Write<'d> {
                 None => Ok(self.intern(ak, &key)),
             },
         };
-        AspectWrite { w: self, tid, key, ix }
+        WriteAt { w: self, tid, ix, path: Path::root(), ends: false, _k: std::marker::PhantomData }
     }
 
     /// Writes every op as one commit (two for what `Write` names); `None` when it writes none (nothing
@@ -483,8 +447,8 @@ impl<'d> Write<'d> {
                 WriteOp::PurgeBy { tid, key: k, by } => {
                     m.purge_by(tid, key(k)?, by)?;
                 }
-                WriteOp::Expires { tid, key: k, at } => {
-                    let at = at.map(|e| expiry_at(now, e)).transpose()?;
+                WriteOp::Ends { tid, key: k, at } => {
+                    at.map_or(Ok(()), |t| future(now, t))?;
                     m.expires(tid, key(k)?, at)?;
                 }
                 WriteOp::PurgeOnReplace { tid, key: k, on } => {
@@ -514,57 +478,54 @@ impl<'d> Write<'d> {
     }
 }
 
-/// Ops on one aspect inside a `Write`.
-pub struct AspectWrite<'w, 'd, K> {
+/// What a `Write` writes at one aspect, or at a position inside one (`path`). What is said of this write alone (`purge_by`,
+/// `ends`, `purge_on_replace`) goes before the act.
+#[must_use = "say what to write: set, edit, fire, .."]
+pub struct WriteAt<'w, 'd, K> {
     w: &'w mut Write<'d>,
     tid: Tid,
-    key: K,
     /// The key's index in the write's key table, or why no op on it may be recorded.
     ix: Result<u32>,
+    path: Path,
+    /// The write has an end of its own (`ends`).
+    ends: bool,
+    _k: std::marker::PhantomData<fn() -> K>,
 }
 
-impl<'w, 'd, K: AspectKey> AspectWrite<'w, 'd, K> {
-    fn ok(&self) -> Result<u32> {
-        self.ix.clone()
+impl<'w, 'd, K: AspectKey> WriteAt<'w, 'd, K> {
+    /// The key and its index.
+    fn key(&self) -> Result<(u32, &DynamicAspectKey)> {
+        let ix = self.ix.clone()?;
+        let k = self.w.keys.get(ix as usize).ok_or_else(|| Error::Invalid("op names no key of its write".into()))?;
+        Ok((ix, k))
     }
 
-    fn push(&mut self, op: WriteOp) {
-        self.w.ops.push(op);
-    }
-
-    /// A chained modifier that could not be recorded: `commit` fails with `e`.
-    fn refuse(&mut self, e: Error) {
-        self.w.refused.get_or_insert(e);
-    }
-
-    /// `v` encoded, validated against the writer's schema.
-    fn encoded(&self, v: &K::T) -> Result<Value> {
-        self.ok()?;
-        let v = self.key.encode(v);
-        self.key.validate(&v)?;
-        Ok(v)
-    }
-
-    /// Drops writes on the aspect for everyone (`Purge`). A request for one commit
-    /// is itself a write on the thing, so it fails `Permission` without write on the thing.
-    /// `Purge::All` of a value aspect removes it too. A purge is a durable write, also on an
-    /// ephemeral aspect: beside an ephemeral write it fails `commit` with `Invalid`.
-    pub fn purge(&mut self, what: Purge) -> Result<()> {
-        let key = self.ok()?;
-        match what {
-            Purge::All => self.push(WriteOp::Purge { tid: self.tid, key }),
-            Purge::Commit(CommitId(commit)) => self.push(WriteOp::PurgeCommit { tid: self.tid, key, commit }),
-        }
-        Ok(())
-    }
-
-    /// Records a modifier of this write: `op` of its key's index.
-    fn with(mut self, op: impl FnOnce(Tid, u32) -> WriteOp) -> Self {
+    /// Records a modifier of this write: `op` of its key's index. One that cannot be recorded fails `commit`.
+    fn with(self, op: impl FnOnce(Tid, u32) -> WriteOp) -> Self {
         match self.ix.clone() {
-            Ok(key) => self.push(op(self.tid, key)),
-            Err(e) => self.refuse(e),
+            Ok(key) => self.w.ops.push(op(self.tid, key)),
+            Err(e) => drop(self.w.refused.get_or_insert(e)),
         }
         self
+    }
+
+    /// The schema type here and one step further in (`None`: untyped).
+    fn ty(&self, extra: Option<Step>) -> Result<Option<Type>> {
+        let mut p = self.path.clone();
+        p.0.extend(extra);
+        let k = self.key()?.1;
+        let (Some(s), Some(ty)) = (k.schema(), k.ty()) else { return Ok(None) };
+        Ok(Some(type_at(s, ty, &p)?.0))
+    }
+
+    /// `v` encoded, validated against the writer's schema here (plus one step).
+    fn checked<U: Codec>(&self, extra: Option<Step>, v: &U) -> Result<Value> {
+        let v = v.to_value();
+        if let (Some(t), Some(s)) = (self.ty(extra)?, self.key()?.1.schema()) {
+            // the error's path from the aspect's root, not from this position
+            validate_write(s, &v, &t).map_err(|e| PathError::new(Path(self.path.0.iter().chain(&e.path.0).cloned().collect()), e.kind))?;
+        }
+        Ok(v)
     }
 
     /// Who besides admins may purge this write, instead of as the key's schema says (nobody, where
@@ -573,14 +534,18 @@ impl<'w, 'd, K: AspectKey> AspectWrite<'w, 'd, K> {
         self.with(|tid, key| WriteOp::PurgeBy { tid, key, by })
     }
 
-    /// When this write expires (`None`: never), instead of as the thing's setting
+    /// When this write ends (`None`: never), instead of as the thing's setting
     /// (`RetentionEntry::expires`) or the key says: at every node the aspect then reads as if it
     /// had never been made. It cannot be changed later. A time not in the future is `Invalid` at
     /// `commit`. Other aspects the same `Write` writes keep their own. What is written into a
-    /// value that expires sooner (a reaction to a disappearing message) means nothing once that
+    /// value that ends sooner (a reaction to a disappearing message) means nothing once that
     /// value is gone, whatever this says.
-    pub fn expires(self, e: Option<Expiry>) -> Self {
-        self.with(|tid, key| WriteOp::Expires { tid, key, at: e })
+    ///
+    /// A `set` with an end of its own writes the whole value, an equal one too: so a value that says "online" lasts for as
+    /// long as its writer writes it again.
+    pub fn ends(mut self, at: Option<Time>) -> Self {
+        self.ends = true;
+        self.with(|tid, key| WriteOp::Ends { tid, key, at })
     }
 
     /// Whether this write is purged for everyone once replaced, instead of as the thing's setting
@@ -589,278 +554,146 @@ impl<'w, 'd, K: AspectKey> AspectWrite<'w, 'd, K> {
     pub fn purge_on_replace(self, on: bool) -> Self {
         self.with(|tid, key| WriteOp::PurgeOnReplace { tid, key, on })
     }
+
+    /// Drops writes on the aspect for everyone (`Purge`). A request for one commit
+    /// is itself a write on the thing, so it fails `Permission` without write on the thing.
+    /// `Purge::All` of a value aspect removes it too. A purge is a durable write, also on an
+    /// ephemeral aspect: beside an ephemeral write it fails `commit` with `Invalid`.
+    pub fn purge(self, what: Purge) -> Result<()> {
+        let (key, _) = self.key()?;
+        let tid = self.tid;
+        if !self.path.0.is_empty() {
+            return Err(Error::Invalid("a purge is of a whole aspect".into()));
+        }
+        self.w.ops.push(match what {
+            Purge::All => WriteOp::Purge { tid, key },
+            Purge::Commit(CommitId(commit)) => WriteOp::PurgeCommit { tid, key, commit },
+        });
+        Ok(())
+    }
 }
 
-impl<K: SignalKey> AspectWrite<'_, '_, K> {
+impl<K: SignalKey> WriteAt<'_, '_, K> {
+    fn fires(self, v: &K::T, replaces: Option<osis_base::CommitId>) -> Result<()> {
+        let v = self.checked(None, v)?;
+        let (key, _) = self.key()?;
+        self.w.ops.push(WriteOp::Fire { tid: self.tid, key, v, replaces });
+        Ok(())
+    }
+
     /// Fires the signal with `v`: one commit that `on_fire` hears and, unless the key is
     /// ephemeral, `fired` lists. A signal has no current value, so each fire counts, an equal
     /// value too. A `Write` fires a signal once on a thing (a `replace` counts); `Invalid` at
     /// `commit` on a second fire, or on a dynamic key of a value aspect.
-    pub fn fire(&mut self, v: &K::T) -> Result<()> {
-        let v = self.encoded(v)?;
-        let key = self.ok()?;
-        self.push(WriteOp::Fire { tid: self.tid, key, v, replaces: None });
-        Ok(())
+    pub fn fire(self, v: &K::T) -> Result<()> {
+        self.fires(v, None)
     }
 
     /// Replaces fire `original` of an actor this node writes as with `v`, whole: listings and `commit` show the fire
     /// in its place, under its id, reading `v` (`Part::edited`), and `on_fire` hears it as a
     /// change of `original`; earlier versions stay listed by `versions` until their own keep
-    /// bound, expiry or purge. To drop the earlier text, purge `original` in the same write
+    /// bound, end or purge. To drop the earlier text, purge `original` in the same write
     /// (`Purge::Commit` takes every version but this one). It is a fire of the write, as `fire`,
     /// and ends with `original` unless it says otherwise; the commit `commit` returns has no part
     /// here, as it lists under `original`. `Invalid` at `commit` unless `original`
     /// is that actor's fire of this durable signal, listed here and valid, and replaces none
     /// itself (`replace` the fire, never a replacement), or when the thing's setting refuses
     /// replacements (`RetentionEntry::refuse_replace`).
-    pub fn replace(&mut self, original: CommitId, v: &K::T) -> Result<()> {
-        let v = self.encoded(v)?;
-        let key = self.ok()?;
-        self.push(WriteOp::Fire { tid: self.tid, key, v, replaces: Some(original.0) });
-        Ok(())
+    pub fn replace(self, original: CommitId, v: &K::T) -> Result<()> {
+        self.fires(v, Some(original.0))
     }
 }
 
 /// The value writes. `Invalid` at `commit` on a dynamic key of a signal.
-impl<'w, 'd, K: ValueKey> AspectWrite<'w, 'd, K> {
-    fn op(&mut self, op: PathOp) -> Result<()> {
-        let key = self.ok()?;
-        self.push(WriteOp::Path { tid: self.tid, key, op });
+impl<'w, 'd, K: ValueKey> WriteAt<'w, 'd, K> {
+    /// A position inside the value, whose values read as `U`. Index paths resolve at commit time.
+    pub fn path<U: Codec>(mut self, p: Path) -> WriteAt<'w, 'd, Aspect<U>> {
+        self.path.0.extend(p.0);
+        WriteAt { w: self.w, tid: self.tid, ix: self.ix, path: self.path, ends: self.ends, _k: std::marker::PhantomData }
+    }
+
+    fn op(self, op: Op) -> Result<()> {
+        let (key, _) = self.key()?;
+        let path = segs(&self.path)?;
+        self.w.ops.push(WriteOp::Path { tid: self.tid, key, op: PathOp { path, op } });
         Ok(())
     }
 
-    /// A whole-value op of `v`, validated against the writer's schema.
-    fn whole(&mut self, v: &K::T, op: fn(Value) -> Op) -> Result<()> {
-        let v = self.encoded(v)?;
-        self.op(PathOp { path: Vec::new(), op: op(v) })
-    }
-
-    /// Makes the aspect read `v`, writing only what differs from what it reads now: a value equal
+    /// Makes this read `v`, writing only what differs from what it reads now: a value equal
     /// to it writes nothing and tells no one, and a concurrent change inside the value survives,
     /// though a field the app did not touch is written back if it differs. For "must be exactly
-    /// this"; what users edit takes `edit`; what must count as written each time, such as a
-    /// message in a log, takes `overwrite`.
-    ///
-    /// The same as `path(Path::root()).set(v)`, but for checking `v`'s type at compile time.
-    pub fn set(&mut self, v: &K::T) -> Result<()> {
-        self.whole(v, Op::Set)
+    /// this"; what users edit takes `edit`. A map entry that does not exist yet is made.
+    pub fn set(self, v: &K::T) -> Result<()> {
+        let v = self.checked(None, v)?;
+        let op = if self.ends { Op::Replace(v) } else { Op::Set(v) };
+        self.op(op)
     }
 
     /// Writes only what differs between `base` (what the app showed) and `new` (what the user
-    /// produced), as path ops against the current state: a remote change made meanwhile to
-    /// anything the user did not touch is kept.
-    pub fn edit(&mut self, base: &K::T, new: &K::T) -> Result<()> {
-        self.ok()?;
-        let (b, n) = (self.key.encode(base), self.key.encode(new));
-        self.key.validate(&n)?;
-        let ak = ak_of(&self.key)?;
-        let ops = match self.key.schema().and_then(|s| s.view(ak.as_str())) {
-            Some(v) => diff_values(Some(&b), &n, &v),
-            None => diff_values(Some(&b), &n, &AnyView),
+    /// produced), against the value as it is now: a change made meanwhile to
+    /// anything the user did not touch is kept. Of a counter, what `new` is above `base` is added, so edits made apart all
+    /// count; of a maximum or minimum, `new` counts beside what others wrote.
+    pub fn edit(self, base: &K::T, new: &K::T) -> Result<()> {
+        let n = self.checked(None, new)?;
+        let b = base.to_value();
+        let at = segs(&self.path)?;
+        let (key, k) = self.key()?;
+        let ops = match (k.schema(), self.ty(None)?) {
+            (Some(s), Some(t)) => diff_values(Some(&b), &n, &osis_schema::SchemaView::new(s, t)),
+            _ => diff_values(Some(&b), &n, &AnyView),
         }
         .map_err(|e| Error::Invalid(e.to_string()))?;
-        for op in ops {
-            self.op(op)?;
+        for mut op in ops {
+            op.path.splice(0..0, at.iter().cloned());
+            self.w.ops.push(WriteOp::Path { tid: self.tid, key, op });
         }
         Ok(())
     }
 
-    /// Writes `v` whole, always, in place of all the aspect holds: an equal value still counts
-    /// as a write, and a concurrent change inside it is lost. A write of a map costs what the
-    /// aspect's earlier writes left behind: on an aspect written over and over, write a scalar.
-    ///
-    /// The same as `path(Path::root()).overwrite(v)`, but for checking `v`'s type at compile time.
-    pub fn overwrite(&mut self, v: &K::T) -> Result<()> {
-        self.whole(v, Op::Replace)
-    }
-
-    /// Removes the aspect, as `path(Path::root()).remove()` does: every position takes `remove`,
-    /// and this is its usual one.
-    pub fn remove(&mut self) -> Result<()> {
-        self.op(PathOp { path: Vec::new(), op: Op::RemoveAspect })
-    }
-
-    /// A position inside the value, for path ops; the empty path is the whole value. Index paths
-    /// resolve at commit time.
-    pub fn path(&mut self, p: Path) -> PathWrite<'_, 'w, 'd, K> {
-        PathWrite { a: self, path: p }
-    }
-}
-
-/// Ops at one position inside an aspect.
-pub struct PathWrite<'a, 'w, 'd, K> {
-    a: &'a mut AspectWrite<'w, 'd, K>,
-    path: Path,
-}
-
-impl<K: ValueKey> PathWrite<'_, '_, '_, K> {
-    fn at(&mut self, extra: Option<PathSeg>, op: Op) -> Result<()> {
-        let mut path = segs(&self.path)?;
-        path.extend(extra);
-        self.a.op(PathOp { path, op })
-    }
-
-    /// Validates `v` against the writer's schema at the path (plus one step).
-    fn check(&self, extra: Option<Step>, v: &Value) -> Result<()> {
-        let (Some(s), Some(ty)) = (self.a.key.schema(), self.a.key.ty()) else { return Ok(()) };
-        let mut p = self.path.clone();
-        p.0.extend(extra);
-        let (t, _) = type_at(s, ty, &p)?;
-        // the error's path from the aspect's root, not from this position
-        validate_write(s, v, &t).map_err(|e| PathError::new(Path(self.path.0.iter().cloned().chain(e.path.0.iter().cloned()).collect()), e.kind))?;
-        Ok(())
-    }
-
-    fn checked<U: Codec>(&self, extra: Option<Step>, v: &U) -> Result<Value> {
-        let v = v.to_value();
-        self.check(extra, &v)?;
-        Ok(v)
-    }
-
-    /// The key's schema type at this position (`None`: untyped).
-    pub(crate) fn position_type(&self) -> Result<Option<osis_schema::Type>> {
-        crate::large::type_of(&self.a.key, &self.path)
-    }
-
-    /// `set` of an untyped value, checked against the schema.
-    pub(crate) fn set_value(&mut self, v: Value) -> Result<()> {
-        self.check(None, &v)?;
-        self.at(None, Op::Set(v))
-    }
-
-    /// Makes the position read `v`, writing only what differs (`AspectWrite::set`). A map entry
-    /// that does not exist yet is made.
-    pub fn set<U: Codec>(&mut self, v: &U) -> Result<()> {
-        let v = self.checked(None, v)?;
-        self.at(None, Op::Set(v))
-    }
-
-    /// Writes `v` whole, always, in place of all the position holds (`AspectWrite::overwrite`).
-    pub fn overwrite<U: Codec>(&mut self, v: &U) -> Result<()> {
-        let v = self.checked(None, v)?;
-        self.at(None, Op::Replace(v))
-    }
-
-    /// Removes the position: the aspect at the empty path, else a map entry, a set element or a
+    /// Removes the aspect, or at a path a map entry, a set element or a
     /// list element. A range of a list or text: `splice`.
-    pub fn remove(&mut self) -> Result<()> {
-        let mut parent = self.path.clone();
-        let last = parent.0.pop();
-        let op = match last {
+    pub fn remove(mut self) -> Result<()> {
+        let op = match self.path.0.pop() {
             None => Op::RemoveAspect,
             Some(Step::Key(k)) => Op::Remove(k),
             Some(Step::Elem(e)) => Op::Remove(e),
             Some(Step::Index(i)) => Op::Delete { at: i, len: 1 },
             _ => return Err(Error::Invalid("only a map entry, set element or list element can be removed (remove() the aspect, or set the field)".into())),
         };
-        PathWrite { a: &mut *self.a, path: parent }.at(None, op)
+        self.op(op)
     }
 
-    /// Replaces the visible range of a list or text with `items`: a slice of items in a list, a
-    /// `&str` in text, `()` for nothing, which deletes. An empty range inserts.
-    pub fn splice(&mut self, r: Range<usize>, items: impl SpliceItems) -> Result<()> {
-        if r.start > r.end {
-            return Err(Error::Invalid(format!("bad range {r:?}")));
+    /// Adds `element` to a set, which need not be read for it.
+    #[allow(clippy::should_implement_trait)]
+    pub fn add<U: Codec>(self, element: &U) -> Result<()> {
+        let v = self.checked(Some(Step::Elem(element.to_value())), element)?;
+        self.op(Op::Add(v))
+    }
+
+    /// Puts `with` in place of the range `at` of a list or text, which need not be read for it. An empty range inserts, and an
+    /// empty `with` deletes.
+    pub fn splice(self, at: Range<usize>, with: &K::T) -> Result<()> {
+        if at.start > at.end {
+            return Err(Error::Invalid(format!("bad range {at:?}")));
         }
-        let items = match items.items() {
-            Items::Text(s) => {
-                self.not_a_list()?;
-                if s.is_empty() { Vec::new() } else { vec![Value::Str(s)] }
-            }
-            Items::List(l) => {
-                for v in &l {
-                    self.check(Some(Step::Index(0)), v)?;
-                }
-                l
-            }
+        let items = match self.checked(None, with)? {
+            Value::Str(s) if s.is_empty() => Vec::new(),
+            v @ Value::Str(_) => vec![v],
+            Value::List(l) => l,
+            _ => return Err(Error::Invalid("only a list or text is spliced".into())),
         };
-        if !r.is_empty() {
-            self.at(None, Op::Delete { at: r.start, len: r.len() })?;
-        }
-        if items.is_empty() {
-            return Ok(());
-        }
-        self.at(None, Op::Insert { at: r.start, items })
-    }
-
-    /// `Invalid` where the key's schema says a list: its items are no text.
-    fn not_a_list(&self) -> Result<()> {
-        if matches!(self.position_type()?, Some(osis_schema::Type::List(_))) {
-            return Err(Error::Invalid("a list takes a slice of items, not a string".into()));
-        }
+        let (key, _) = self.key()?;
+        let path = segs(&self.path)?;
+        let ops = [(!at.is_empty()).then_some(Op::Delete { at: at.start, len: at.len() }), (!items.is_empty()).then_some(Op::Insert { at: at.start, items })];
+        self.w.ops.extend(ops.into_iter().flatten().map(|op| WriteOp::Path { tid: self.tid, key, op: PathOp { path: path.clone(), op } }));
         Ok(())
     }
 
     /// List or text: moves the range so it starts at index `to` of the sequence without it.
-    pub fn move_range(&mut self, r: Range<usize>, to: usize) -> Result<()> {
-        if r.start > r.end {
-            return Err(Error::Invalid(format!("backward range {r:?}")));
+    pub fn move_range(self, from: Range<usize>, to: usize) -> Result<()> {
+        if from.start > from.end {
+            return Err(Error::Invalid(format!("backward range {from:?}")));
         }
-        self.at(None, Op::Move { at: r.start, len: r.len(), to })
-    }
-
-    /// Set: adds `v`.
-    pub fn add<U: Codec>(&mut self, v: &U) -> Result<()> {
-        let v = v.to_value();
-        self.check(Some(Step::Elem(v.clone())), &v)?;
-        self.at(None, Op::Add(v))
-    }
-
-    /// Counter: adds `v` (int or float). Max or min: records `v` as an observation. Both are one
-    /// contribution: concurrent ones all count.
-    pub fn contribute<U: Codec>(&mut self, v: &U) -> Result<()> {
-        self.at(None, Op::Inc(v.to_value()))
-    }
-}
-
-/// What `PathWrite::splice` puts into a sequence: a slice of items in a list, a `&str` in text,
-/// `()` for nothing.
-pub trait SpliceItems: seal::Sealed {
-    #[doc(hidden)]
-    fn items(self) -> Items;
-}
-
-mod seal {
-    pub trait Sealed {}
-}
-
-#[doc(hidden)]
-pub enum Items {
-    Text(String),
-    List(Vec<Value>),
-}
-
-fn list<U: Codec>(items: &[U]) -> Items {
-    Items::List(items.iter().map(Codec::to_value).collect())
-}
-
-impl seal::Sealed for () {}
-impl SpliceItems for () {
-    fn items(self) -> Items {
-        Items::List(Vec::new())
-    }
-}
-impl seal::Sealed for &str {}
-impl SpliceItems for &str {
-    fn items(self) -> Items {
-        Items::Text(self.to_string())
-    }
-}
-impl<U: Codec> seal::Sealed for &[U] {}
-impl<U: Codec> SpliceItems for &[U] {
-    fn items(self) -> Items {
-        list(self)
-    }
-}
-impl<U: Codec, const N: usize> seal::Sealed for &[U; N] {}
-impl<U: Codec, const N: usize> SpliceItems for &[U; N] {
-    fn items(self) -> Items {
-        list(self)
-    }
-}
-impl<U: Codec> seal::Sealed for &Vec<U> {}
-impl<U: Codec> SpliceItems for &Vec<U> {
-    fn items(self) -> Items {
-        list(self)
+        self.op(Op::Move { at: from.start, len: from.len(), to })
     }
 }

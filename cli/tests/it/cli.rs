@@ -132,7 +132,7 @@ fn things_and_aspects_plan_cli_4() {
     assert_eq!(s.ok(&["get", &t, "note:m.0", "[\"b\"]"]).line(), "true");
     s.ok(&["rm", &t, "note:m.0", "[\"b\"]"]);
     assert_eq!(s.code(&["get", &t, "note:m.0", "[\"b\"]"]), 3);
-    s.ok(&["overwrite", &t, "note:n.0", "4"]);
+    s.ok(&["set", &t, "note:n.0", "4"]);
     assert_eq!(s.ok(&["get", &t, "note:n.0"]).line(), "4");
     // --purge-by names who may purge the write besides admins
     s.ok(&["set", "--purge-by", "writer", &t, "note:n.0", "5"]);
@@ -233,7 +233,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     assert_eq!(ok(&["get", &t, "t:made.0"]).trim(), "true");
     ok(&["unhold", &t]);
     ok(&["hold", &t]);
-    assert!(held.holds(held.node_root(), osis::Tid::parse(&t).unwrap()).unwrap());
+    assert!(held.at(held.node_root(), osis::core::HOLDS).get().unwrap().unwrap().contains(&osis::Ref::Strong(osis::Strong(osis::Tid::parse(&t).unwrap()))));
     assert!(!ok(&["writes", "--thing", &s.kept_thing()]).is_empty());
     // a one-node account's thing: nothing of it is held by another node (spec/sync-status.md §3)
     ok(&["sync", "--thing", &t, "--timeout", "60s"]);
@@ -597,8 +597,8 @@ fn named_keys_with_schema_plan_cli_1() {
     assert_eq!(call(&["op", t, "todo:note.0", "", "splice", "0..2"], "").0, 0);
     assert_eq!(call(&["get", t, "todo:note.0"], "").1, "\"goodbye world\"\n");
     assert_eq!(call(&["op", t, "todo:note.0", "", "splice", "0..0", "a", "b"], "").0, 2, "one text");
-    assert_eq!(call(&["op", t, "todo:count.0", "", "contribute", "5"], "").0, 0);
-    assert_eq!(call(&["op", t, "todo:count.0", "", "contribute", "-2"], "").0, 0);
+    assert_eq!(call(&["edit", t, "todo:count.0", "--base", "0"], "5").0, 0);
+    assert_eq!(call(&["edit", t, "todo:count.0", "--base", "2"], "0").0, 0);
     assert_eq!(call(&["get", t, "todo:count.0"], "").1, "3\n");
     // a signal aspect fires and holds nothing; it is not set, nor a value aspect fired
     assert_eq!(call(&["fire", t, "todo:ping+~0", "1"], "").0, 0);

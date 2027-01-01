@@ -75,7 +75,7 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
     deliver(&alice, &bob);
     let t = bob.commit_with(|w| w.create_held()).unwrap();
     bob.grant(t, alice.author(), Role::Admin, Default::default()).unwrap();
-    { let mut w = alice.write(); w.hold(alice.node_root(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = alice.write(); w.at(alice.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap(); w.commit().unwrap(); }
     crate::common::told(&bob, &alice, t);
     deliver(&bob, &alice);
     let n = commits(&alice);
@@ -108,8 +108,8 @@ fn forks_listed_told_and_chosen() {
     a.grant(g, b.author(), Role::Admin, Default::default()).unwrap();
     a.grant(g, c.author(), Role::Read, Default::default()).unwrap();
     // each writes only what it holds
-    { let mut w = b.write(); w.hold(b.node_root(), g).unwrap(); w.commit().unwrap(); }
-    { let mut w = c.write(); w.hold(c.node_root(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = b.write(); w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap(); w.commit().unwrap(); }
+    { let mut w = c.write(); w.at(c.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap(); w.commit().unwrap(); }
     deliver(&a, &b);
     deliver(&a, &c);
     crate::common::told(&a, &b, g);
@@ -155,28 +155,25 @@ fn a_thing_pending_on_a_fork_is_not_read() {
     let [a, b, d, c] = &all;
     mesh(&all.iter().collect::<Vec<_>>());
     let (g, to) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
-    { let mut w = a.write(); w.hold(g, to).unwrap(); w.at(g, untyped("t:x.0")).set(&s("on g")).unwrap(); w.commit().unwrap(); }
+    { let mut w = a.write(); w.at(g, osis::core::HOLDS).add(&osis::Strong(to)).unwrap(); w.at(g, untyped("t:x.0")).set(&s("on g")).unwrap(); w.commit().unwrap(); }
     for (x, role) in [(b, Role::Admin), (d, Role::Admin), (c, Role::Read)] {
         a.grant(g, x.author(), role, Default::default()).unwrap();
         let mut w = x.write();
-        w.hold(x.node_root(), g).unwrap();
+        w.at(x.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap();
         w.commit().unwrap();
         deliver(a, x);
         crate::common::told(a, x, g);
     }
     mesh(&all.iter().collect::<Vec<_>>());
     let scope = osis::Scope::Thing(g);
-    let asks: [(&str, &dyn Fn() -> osis::Result<bool>); 10] = [
+    let asks: [(&str, &dyn Fn() -> osis::Result<bool>); 7] = [
         ("get", &|| Ok(c.at(g, untyped("t:x.0")).get()?.is_some())),
         ("aspects", &|| Ok(!c.aspects(g)?.is_empty())),
-        ("has_content", &|| c.has_content(g)),
         ("role_on", &|| Ok(c.role_on(g)?.is_some())),
         ("grants", &|| Ok(!c.grants(g)?.is_empty())),
         ("actors", &|| c.actors(g).map(|_| true)),
         ("created", &|| Ok(c.created(g)?.is_some())),
-        ("changed", &|| Ok(c.changed(g)?.is_some())),
         ("writes", &|| c.writes(&scope, &Default::default()).map(|_| true)),
-        ("holds", &|| c.holds(g, to)),
     ];
     let links = || c.backlinks(to, &Default::default()).unwrap().backlinks.iter().any(|l| l.tid == g);
     asks.iter().for_each(|(name, ask)| assert!(ask().unwrap(), "{name}"));
@@ -303,7 +300,7 @@ fn the_last_admin_is_refused_unless_meant() {
 /// `from` grants `to` `role` on `t`, and `to` holds `t`.
 fn given(from: &osis::Osis, to: &osis::Osis, t: osis::Tid, role: Role) {
     from.grant(t, to.author(), role, Default::default()).unwrap();
-    { let mut w = to.write(); w.hold(to.node_root(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = to.write(); w.at(to.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap(); w.commit().unwrap(); }
     crate::common::told(from, to, t);
     deliver(from, to);
 }
@@ -357,7 +354,7 @@ struct Office {
 
 fn takes_up(from: &osis::Osis, to: &osis::Osis, t: osis::Tid) {
     let mut w = to.write();
-    w.hold(to.node_root(), t).unwrap();
+    w.at(to.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.commit().unwrap();
     crate::common::told(from, to, t);
 }
@@ -372,7 +369,7 @@ fn office() -> Office {
         takes_up(&alice, x, org);
         deliver(&alice, x);
     }
-    let doc = bob.commit_with(|w| { let d = w.create(as_org, None)?; w.hold(bob.node_root(), d)?; Ok(d) }).unwrap();
+    let doc = bob.commit_with(|w| { let d = w.create(as_org, None)?; w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(d))?; Ok(d) }).unwrap();
     bob.grant(doc, dave.author(), Role::Write, Default::default()).unwrap();
     takes_up(&bob, &carol, doc);
     takes_up(&bob, &dave, doc);

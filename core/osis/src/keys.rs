@@ -125,8 +125,7 @@ pub mod core {
 /// // what each kind takes
 /// w.at(t, N).set(&1).unwrap();
 /// w.at(t, N).edit(&1, &2).unwrap();
-/// w.at(t, N).overwrite(&1).unwrap();
-/// w.at(t, N).path(p![]).set(&1i64).unwrap();
+/// w.at(t, N).set(&1i64).unwrap();
 /// w.at(t, N).remove().unwrap();
 /// w.commit().unwrap();
 /// let mut w = db.write();

@@ -122,10 +122,10 @@ fn an_outsider_sees_a_person_and_no_node() {
         write(db, w.shared, v);
         w.net.run();
         assert_eq!(reads(&w.out.db, w.shared).as_deref(), Some(v));
-        let s = w.out.db.changed(w.shared).unwrap().unwrap();
+        let s = crate::last(&w.out.db, w.shared);
         assert_eq!((s.author, s.behind), (w.account.actor(), vec![]));
         for own in [&w.one, &w.two] {
-            assert_eq!(own.changed(w.shared).unwrap().unwrap().behind, [db.node_actor()], "the person's own nodes know which");
+            assert_eq!(crate::last(own, w.shared).behind, [db.node_actor()], "the person's own nodes know which");
         }
     }
     write(&w.out.db, w.shared, "by the outsider");
@@ -259,7 +259,7 @@ fn an_outsider_sees_a_team_as_one() {
     assert_eq!(Realm::of(&ben, team.thing()).unwrap(), Some(team));
     let mut w = ann.write();
     let doc = w.create(team.actor(), None).unwrap();
-    w.hold(team.home(), doc).unwrap();
+    w.at(team.home(), osis::core::HOLDS).add(&osis::Strong(doc)).unwrap();
     w.at(doc, NAME).set(&"doc".to_string()).unwrap();
     w.commit().unwrap();
     keep(&ann, doc);
@@ -272,17 +272,17 @@ fn an_outsider_sees_a_team_as_one() {
         write(db, doc, v);
         net.run();
         assert_eq!(reads(&out.db, doc).as_deref(), Some(v));
-        let s = out.db.changed(doc).unwrap().unwrap();
+        let s = crate::last(&out.db, doc);
         assert_eq!((s.author, s.behind), (team.actor(), vec![]));
         for x in [&ann, &ben] {
-            let s = x.changed(doc).unwrap().unwrap();
+            let s = crate::last(x, doc);
             assert_eq!((s.author, s.behind.first()), (team.actor(), Some(&acc.actor())), "the team's people know who");
         }
     }
     let names = [node(&ann, "Ann"), node(&ben, "Ben"), vec![tid("Ann's account", aa.thing()), actor("Ann", aa.actor()), tid("Ben's account", ab.thing()), actor("Ben", ab.actor()), tid("the team's thing", team.thing())]].concat();
     assert_eq!(found(&names, &out, 2, &frames), Vec::<String>::new());
     // Ann sees nobody behind Ben, nor he behind her
-    let ann_sees = ann.changed(doc).unwrap().unwrap().behind;
+    let ann_sees = crate::last(&ann, doc).behind;
     assert_eq!(ann_sees, [ab.actor()], "one step");
     let bn = ben.node_root();
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_) | N::OwnWriteInvalid(_) | N::Refused(_)));
@@ -320,7 +320,7 @@ fn two_accounts_on_one_node_are_met_apart() {
     for (r, name) in [(first.realm(), "of the first"), (second_here, "of the second")] {
         let mut w = db.write();
         let t = w.create(r.actor(), None).unwrap();
-        w.hold(r.home(), t).unwrap();
+        w.at(r.home(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
         w.at(t, NAME).set(&name.to_string()).unwrap();
         w.commit().unwrap();
         let link = db.make_link(t, Role::Read, r.home(), Default::default()).unwrap();

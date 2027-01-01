@@ -32,7 +32,7 @@ fn a_member_learns_no_node_of_the_others() {
     net.run();
     let mut w = ann.write();
     let doc = w.create(team.actor(), None).unwrap();
-    w.hold(team.home(), doc).unwrap();
+    w.at(team.home(), osis::core::HOLDS).add(&osis::Strong(doc)).unwrap();
     w.commit().unwrap();
     keep(&ann, doc);
     net.run();

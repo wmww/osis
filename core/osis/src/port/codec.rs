@@ -13,7 +13,7 @@ use crate::clients::{Client, ClientSecret};
 use crate::forks::{Taking, Took};
 use crate::syncing::{Status, SyncScope, SyncState, ThingSync};
 use crate::watch::{DerivedFrom, Origin};
-use crate::write::{Expiry, WriteOp};
+use crate::write::WriteOp;
 use osis_base::{ActorId, Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_proto::api::{ApiCode, Outcome};
@@ -352,7 +352,7 @@ macro_rules! form_place {
     };
 }
 form_place!(DerivedFrom, "origin", [DerivedFrom::ValidityChanged, DerivedFrom::Expired, DerivedFrom::Purged, DerivedFrom::Arrived, DerivedFrom::LostAccess, DerivedFrom::Released]);
-form_place!(CommitKind, "commit kind", [CommitKind::Content, CommitKind::Revert, CommitKind::Role, CommitKind::Snapshot]);
+form_place!(CommitKind, "commit kind", [CommitKind::Content, CommitKind::Revert, CommitKind::Role]);
 form_place!(SyncState, "sync state", [SyncState::Synced, SyncState::Syncing, SyncState::NotConnected, SyncState::Stranded]);
 form_place!(NotUndoableReason, "reason", [NotUndoableReason::NotKept, NotUndoableReason::Superseded]);
 
@@ -409,7 +409,7 @@ form_enum!(WriteOp, "write op", {
     4 => PurgeBy { tid, key, by },
     5 => Purge { tid, key },
     6 => PurgeCommit { tid, key, commit },
-    7 => Expires { tid, key, at },
+    7 => Ends { tid, key, at },
     8 => PurgeOnReplace { tid, key, on },
 });
 form_enum!(Origin, "origin", { 0 => Initial, 1 => Local(s), 2 => Remote(s), 3 => Derived(d) });
@@ -419,7 +419,6 @@ form_enum!(Scope, "scope", { 0 => Thing(t), 1 => Aspects(v) });
 form_enum!(Address, "address", { 0 => Writes(s), 1 => Fired(t, ak), 2 => Versions(t, ak, c) });
 form_enum!(CommitFrom, "from", { 0 => Newest, 1 => Oldest, 2 => Before(p), 3 => After(p) });
 form_enum!(SyncScope, "sync scope", { 0 => All, 1 => Thing(t) });
-form_enum!(Expiry, "expiry", { 0 => At(t), 1 => In(d) });
 
 impl Form for Path {
     fn to_wire(&self) -> Value {

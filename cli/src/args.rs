@@ -65,7 +65,7 @@ pub struct ExpiryFlags {
     pub expires_at: Option<String>,
 }
 
-/// Write flags of `set`, `overwrite`, `fire`, `op`.
+/// Write flags of `set`, `fire`, `op`.
 #[derive(Args, Debug, Clone, Default)]
 pub struct WriteFlags {
     #[command(flatten)]
@@ -109,7 +109,7 @@ pub struct ListArgs {
     /// By this author (repeatable)
     #[arg(long, value_name = "A", allow_hyphen_values = true)]
     pub author: Vec<String>,
-    /// content, revert, role or snapshot (repeatable)
+    /// content, revert or role (repeatable)
     #[arg(long, value_name = "KIND")]
     pub kind: Vec<String>,
     /// Only commits in effect (true) or reverted (false)
@@ -175,14 +175,12 @@ pub enum Cmd {
     },
     /// Make an aspect (or path) equal to VALUE: set T AK [PATH] VALUE
     Set(SetArgs),
-    /// Write VALUE whole, always, in place of what is there: overwrite T AK [PATH] VALUE
-    Overwrite(SetArgs),
     /// Fire a signal (a `~` key) with VALUE: fire T AK VALUE
     Fire(FireArgs),
     /// Remove an aspect or a map entry, set element or list element
     Rm(RmArgs),
     /// A path op: splice A..B [V..] (a text position: splice A..B S), move A..B TO, add V,
-    /// contribute N
+    /// edit BASE NEW (a counter: adds what NEW is above BASE)
     Op(OpArgs),
     /// Write only what changed from --base to the value on stdin ($EDITOR on a terminal)
     Edit {
@@ -192,7 +190,7 @@ pub enum Cmd {
         #[arg(long, value_name = "VALUE")]
         base: Option<String>,
     },
-    /// Run a script from stdin as one commit (lines: create, set, overwrite, fire, rm, op)
+    /// Run a script from stdin as one commit (lines: create, set, fire, rm, op)
     Write,
     /// Every aspect of a thing and its role
     Show {
@@ -588,7 +586,6 @@ pub struct ScriptLine {
 pub enum ScriptCmd {
     Create(CreateArgs),
     Set(SetArgs),
-    Overwrite(SetArgs),
     Fire(FireArgs),
     Rm(RmArgs),
     Op(OpArgs),

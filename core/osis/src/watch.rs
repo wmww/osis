@@ -822,18 +822,13 @@ fn call(db: &Osis, s: &Sub, d: Delivery) {
 /// ```
 // The exception: a thread holding the engine lock (inside `Internals::engine`) cannot wait, so a
 // call may still be running then.
-#[must_use = "dropping a Subscription unsubscribes at once; use detach() to keep it"]
+#[must_use = "dropping a Subscription unsubscribes at once"]
 pub struct Subscription {
     shared: Weak<Shared>,
     id: Option<u64>,
 }
 
 impl Subscription {
-    /// Keeps the subscription for the node's life.
-    pub fn detach(mut self) {
-        self.id = None;
-    }
-
     pub(crate) fn id(&self) -> Option<u64> {
         self.id
     }

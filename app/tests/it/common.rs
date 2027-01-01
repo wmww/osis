@@ -74,9 +74,9 @@ pub fn deliver(from: &Osis, to: &Osis) {
         if !from.grants(profile).unwrap().contains_key(&root.actor()) {
             osis::internals::introduced(to, root.actor(), from, || from.grant(profile, root.actor(), Role::Read, GrantOpts::default())).unwrap().unwrap();
         }
-        if !to.holds(root.home(), profile).unwrap() {
+        if !to.at(root.home(), osis::core::HOLDS).get().unwrap().unwrap_or_default().contains(&osis::Ref::Strong(osis::Strong(profile))) {
             let mut w = to.write();
-            w.hold(root.home(), profile).unwrap();
+            w.at(root.home(), osis::core::HOLDS).add(&osis::Strong(profile)).unwrap();
             w.commit().unwrap();
         }
     }

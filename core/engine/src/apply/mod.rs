@@ -33,7 +33,7 @@ use crate::error::{Error, Result};
 use crate::events::Origin;
 use crate::events::notices::Note;
 use osis_schema::core_types::Refusal;
-use osis_commit::{Record, RecordId, CommitBlob, Decoded, Header, Kind, delta_ctx, verify_part};
+use osis_commit::{Record, RecordId, CommitBlob, Decoded, Header, delta_ctx, verify_part};
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::{ActorId, ActingKey, Tid, BlobId, Classified, CommitId, CreationRecord, ErrorClass, Value, Time};
 use osis_crdt::Interner;
@@ -1754,11 +1754,6 @@ impl Engine {
     pub fn creation(&self, tid: &Tid) -> Option<Creation> {
         self.core.creation(tid)
     }
-
-    /// The thing's last content change (`State::changed`).
-    pub fn changed(&self, tid: &Tid) -> Option<Creation> {
-        self.core.changed(tid)
-    }
 }
 
 impl crate::engine::State {
@@ -1773,39 +1768,6 @@ impl crate::engine::State {
             let ai = m.aspect(tid, &ak)?;
             m.valid_at(ai).then_some(Creation { commit: *id, ts: m.header.ts, author: m.header.author(), received: m.received })
         })
-    }
-
-    /// The thing's last content change: of the held content commits (changes, reverts) validly writing one of its aspects other than `created.0` and the
-    /// role parts, the one shown latest by `min(ts, received)` (an author's clock may
-    /// run ahead; `received` is this node's), else its creation. Snapshots are no change, and
-    /// ephemeral writes do not count.
-    pub fn changed(&self, tid: &Tid) -> Option<Creation> {
-        let shown = |c: &Creation| c.ts.wall_ms().min(c.received);
-        let mut best = self.creation(tid);
-        let aspects = self.aspects_of(tid);
-        for ((_, ak), ids) in aspects {
-            let a = ak.as_str();
-            // a purge is a change
-            if !osis_schema::core_types::is_content(a) && a != osis_commit::retention::PURGE {
-                continue;
-            }
-            for (ts, id) in ids.iter().rev() {
-                // shown <= ts: nothing older can be shown later than the best so far
-                if best.as_ref().is_some_and(|b| ts.wall_ms() <= shown(b)) {
-                    break;
-                }
-                let Some(m) = self.ix.commits.get(id) else { continue };
-                let valid = m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai));
-                if m.header.kind != Kind::Content || !valid {
-                    continue;
-                }
-                let c = Creation { commit: *id, ts: m.header.ts, author: m.header.author(), received: m.received };
-                if best.as_ref().is_none_or(|b| shown(&c) > shown(b)) {
-                    best = Some(c);
-                }
-            }
-        }
-        best
     }
 }
 
@@ -2265,7 +2227,7 @@ fn decoded_part<R: Reads + ?Sized>(tx: &mut R, header: &Header, id: &CommitId, a
     Ok(d)
 }
 
-/// A commit as a thing's time (`Engine::creation`, `Engine::changed`).
+/// A commit as a thing's time (`Engine::creation`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Creation {
     pub commit: CommitId,

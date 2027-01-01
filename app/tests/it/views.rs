@@ -140,7 +140,7 @@ fn an_unknown_thing_opens_raw() {
     let home = d.home().unwrap();
     let mut w = d.db.write();
     let t = w.create(d.me().unwrap(), None).unwrap();
-    w.hold(home, t).unwrap();
+    w.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.at(t, DynamicAspectKey::untyped(osis::Ak::new("mystery:thing.0").unwrap())).set(&Value::Int(3)).unwrap();
     w.commit().unwrap();
     let n = open(&d, t);
@@ -205,12 +205,12 @@ fn an_element_spec_embeds_a_view() {
     let home = d.home().unwrap();
     let mut wr = d.db.write();
     let place = wr.create(d.me().unwrap(), None).unwrap();
-    wr.hold(home, place).unwrap();
+    wr.at(home, osis::core::HOLDS).add(&osis::Strong(place)).unwrap();
     wr.at(place, TAG).set(&Tag { color: None }).unwrap();
     wr.at(place, COLLECTION)
         .set(&Collection { source: CollectionSource::Holds, having: Default::default(), order: CollectionOrder::Own, arrange: Arrange::Cards, element: Some(ElementSpec { view_type: "note".into(), config: BTreeMap::from([("compact".to_string(), "true".to_string())]) }) })
         .unwrap();
-    wr.hold(place, e).unwrap();
+    wr.at(place, osis::core::HOLDS).add(&osis::Strong(e)).unwrap();
     wr.commit().unwrap();
     let n = open(&d, place);
     let col = content(&n);

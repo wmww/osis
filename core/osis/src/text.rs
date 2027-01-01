@@ -314,7 +314,7 @@ impl<K: ValueKey> PathRef<'_, '_, K> {
             None => String::new(),
             Some(_) => return Err(Error::Invalid("not a string".into())),
         };
-        let st = State { base: now.clone(), buf: now, last_edit: None, armed: false, on_merge: Vec::new(), known: db.has_content(tid)? };
+        let st = State { base: now.clone(), buf: now, last_edit: None, armed: false, on_merge: Vec::new(), known: db.read_local(|r| r.knows(tid))? };
         let s = Arc::new(Session { b: Bind { tid, key: key.clone(), path: path.clone(), seq }, st: Mutex::new(st), save: Mutex::new(()) });
         let s2 = s.clone();
         // every change of the aspect, undeduplicated: a watch's last value is not what this

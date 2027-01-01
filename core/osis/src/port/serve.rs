@@ -344,16 +344,13 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::WHOAMI => on(args, |()| Ok((h.author(), h.node_actor(), h.node_root(), h.settings_thing()?))),
         method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| Ok(h.read_local(|r| r.get_path(t, &crate::DynamicAspectKey::untyped(k), &p)))),
         method::ASPECTS => on(args, |(t,)| h.aspects(t)),
-        method::HAS_CONTENT => on(args, |(t,)| h.has_content(t)),
         method::GRANTS => on(args, |(t,)| h.grants(t)),
         method::ROLE_ON => on(args, |(t,)| h.role_on(t)),
         method::ACTORS => on(args, |(t,)| h.actors(t)),
         method::CREATED => on(args, |(t,)| h.created(t)),
-        method::CHANGED => on(args, |(t,)| h.changed(t)),
         method::UNDO_TARGET => on(args, |(scope,)| h.undo_target(&scope)),
         method::REDO_TARGET => on(args, |(scope,)| h.redo_target(&scope)),
         method::STATUS => on(args, |()| h.status()),
-        method::NOW => on(args, |()| h.now()),
         // every Notify for what changed before this goes before its Reply
         method::SETTLE => on(args, |()| {
             h.settle_here();
@@ -364,7 +361,6 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::MAKE_LINK => on(args, |(t, role, kept_on, until, single_use)| h.make_link(t, role, kept_on, crate::LinkOpts { until, single_use })),
         method::LOCATOR => on(args, |(t,)| h.locator(t)),
         method::BACKLINKS => on(args, |(t, q)| h.backlinks(t, &q)),
-        method::HOLDS => on(args, |(by, t)| h.holds(by, t)),
         method::RETAINED_COPIES => on(args, |()| h.retained_copies()),
         method::DROP_RETAINED_COPY => on(args, |(t,)| h.drop_retained_copy(t)),
         method::GRANT => on(args, |(t, actor, role, o): (Tid, ActorId, _, _)| h.grant(t, actor, role, o)),

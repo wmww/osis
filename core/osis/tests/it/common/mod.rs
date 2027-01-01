@@ -271,8 +271,8 @@ pub fn thing_and_actor(db: &Osis) -> (Tid, ActorId) {
 /// A thing of `db`'s that expires `ms` after the clocks' start, and its actor, which acts no more then.
 pub fn expiring_actor(db: &Osis, ms: u64) -> (Tid, ActorId) {
     let mut w = db.write();
-    let t = w.create(me(db), Some(osis::Expiry::At(osis::Time(T0 + ms)))).unwrap();
-    w.hold(home(db), t).unwrap();
+    let t = w.create(me(db), Some(osis::Time(T0 + ms))).unwrap();
+    w.at(home(db), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.commit().unwrap();
     (t, db.make_actor(t).unwrap())
 }
@@ -309,18 +309,18 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     let mut w = a.write();
     let h = w.create(f, None).unwrap();
     // held from the node root until the account holds it
-    w.hold(a.node_root(), h).unwrap();
+    w.at(a.node_root(), osis::core::HOLDS).add(&osis::Strong(h)).unwrap();
     w.commit().unwrap();
     a.commit_with(|w| {
-        w.hold(g, h)?;
+        w.at(g, osis::core::HOLDS).add(&osis::Strong(h))?;
         w.at(g, untyped("t:home.0")).set(&osis::Value::Weak(h))
     })
     .unwrap();
-    a.commit_with(|w| w.unhold(a.node_root(), h)).unwrap();
+    a.commit_with(|w| w.at(a.node_root(), osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(h))).remove()).unwrap();
     a.grant(g, b.author(), osis::Role::Admin, Default::default()).unwrap();
     let settle_on = |d: &Osis| d.commit_with(|w| w.at(d.node_root(), osis::core::SETTINGS).set(&osis::Weak(g))).unwrap();
     settle_on(&a);
-    b.commit_with(|w| w.hold(b.node_root(), g)).unwrap();
+    b.commit_with(|w| w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(g))).unwrap();
     // A hands B G's locator (a grant handed over tells nobody)
     told(&a, &b, g);
     deliver(&a, &b);
@@ -370,6 +370,23 @@ pub fn commit_with(db: &Osis, f: impl FnOnce(&mut osis::Write<'_>) -> osis::Resu
 
 
 
+/// What several tests ask of a handle.
+pub trait TestReads {
+    /// Whether something is written on `t`: an aspect besides its creation and its roles.
+    fn has_content(&self, t: Tid) -> Result<bool>;
+    /// Whether `by`'s `holds.0` holds a strong to `t`.
+    fn holds(&self, by: Tid, t: Tid) -> Result<bool>;
+}
+
+impl TestReads for osis::ReadOnly {
+    fn has_content(&self, t: Tid) -> Result<bool> {
+        Ok(self.aspects(t)?.iter().any(|a| !osis::internals::core_types::engine_written(a.as_str())))
+    }
+    fn holds(&self, by: Tid, t: Tid) -> Result<bool> {
+        Ok(self.at(by, osis::core::HOLDS).get()?.unwrap_or_default().contains(&osis::Ref::Strong(osis::Strong(t))))
+    }
+}
+
 /// A thing minted and held in one write (spec/sync-set.md §2 Minting a thing).
 pub trait Held {
     /// A thing minted as whom the tests act (`me`), held by a strong in the home's `holds.0` (`home`).
@@ -387,7 +404,7 @@ impl Held for Write<'_> {
     fn create_held_with_admin(&mut self, admin: ActorId) -> Result<Tid> {
         let home = home(self.db());
         let t = self.create(admin, None)?;
-        self.hold(home, t)?;
+        self.at(home, osis::core::HOLDS).add(&osis::Strong(t))?;
         Ok(t)
     }
 }

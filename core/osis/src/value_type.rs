@@ -49,7 +49,7 @@ pub enum ValueType {
     Set(NestedType),
     /// `Value::Map`: keys, values.
     Map(NestedType, NestedType),
-    /// A number that adds what each writer contributes (`PathWrite::contribute`).
+    /// A number that adds what each writer contributes (`WriteAt::edit`).
     Counter(NestedType),
     /// The largest value contributed.
     Max(NestedType),

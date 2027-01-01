@@ -59,7 +59,7 @@ impl Osis {
         if !self.has_store() {
             return self.forward(crate::port::method::ADD_CLIENT, (kept_on, until));
         }
-        let now = self.now()?;
+        let now = self.engine(|e| e.wall());
         if until.is_some_and(|u| u <= now) {
             return Err(Error::Invalid("a client's until must be in the future".into()));
         }
@@ -133,12 +133,12 @@ impl Osis {
         for k in kept_on {
             if self.role_on(k)? >= Some(Role::Write) {
                 let mut w = self.write();
-                w.unhold(k, thing)?;
+                w.at(k, crate::core::HOLDS).path::<crate::Strong>(crate::Path::root().elem(&crate::Strong(thing))).remove()?;
                 w.commit()?;
             }
         }
         let mut w = self.write();
-        w.at(node, ct::CLIENTS).path(p![actor]).remove()?;
+        w.at(node, ct::CLIENTS).path::<crate::Value>(p![actor]).remove()?;
         w.commit()?;
         Ok(true)
     }

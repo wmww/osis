@@ -34,7 +34,7 @@ fn shared(opts: &osis_chat::Options) -> (Arc<ManualClock>, Osis, Osis, Tid) {
     let link = a.engine(|e| e.locator(&c, Vec::new())).unwrap();
     let held_from = crate::common::home(&b).unwrap();
     b.engine(|e| e.follow_locator(&link, held_from)).unwrap();
-    { let mut w = b.write(); w.hold(b.node_root(), c).unwrap(); w.commit().unwrap(); }
+    { let mut w = b.write(); w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(c)).unwrap(); w.commit().unwrap(); }
     (clock, a, b, c)
 }
 

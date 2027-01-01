@@ -218,10 +218,10 @@ fn an_actor_expiring_tells_tracked_role_reads() {
     let (brief, actor) = crate::common::expiring_actor(&alice, 60_000);
     alice.grant(brief, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
     alice.grant(g, actor, osis::Role::Read, osis::GrantOpts::default()).unwrap();
-    { let mut w = bob.write(); w.hold(bob.node_root(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap(); w.commit().unwrap(); }
     deliver(&alice, &bob);
     crate::common::told(&alice, &bob, g);
-    { let mut w = bob.write(); w.hold(bob.node_root(), brief).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(brief)).unwrap(); w.commit().unwrap(); }
     crate::common::told(&alice, &bob, brief);
     deliver(&alice, &bob);
     let ((_s1, roles, h1), (_s2, actors, h2)) = (tracked(&bob), tracked(&bob));
@@ -348,35 +348,6 @@ fn tracked_role_reads_follow_their_thing_at_n_and_10n() {
         let cs = costs::take();
         assert_eq!(fired_n.swap(0, Ordering::SeqCst), 0, "their answers stand");
         (count(&cs, "watch: dispatched"), count(&cs, "watch: follows"))
-    };
-    assert_eq!(cost(10), cost(100));
-}
-
-// notes/api.md Tracked reads: `holds(h, t)` hears a reference to `t` in a `holds.0` alone. At n and
-// 10n tracked memberships of things the account holds, holding one more calls and reads
-// again none of them; taking one out calls its own.
-#[test]
-fn tracked_holds_hears_its_element_at_n_and_10n() {
-    let cost = |n: usize| {
-        let a = pumped(0);
-        let root = crate::common::home(&a);
-        let ts: Vec<Tid> = (0..n).map(|_| thing(&a)).collect();
-        let (_set, fired_n, h) = tracked(&a);
-        for t in &ts {
-            assert!(h.holds(root, *t).unwrap());
-        }
-        a.settle();
-        costs::take();
-        let x = thing(&a);
-        let cs = costs::take();
-        assert_eq!(fired(&a, &fired_n), 0, "another element");
-        assert!(a.holds(root, x).unwrap());
-        let mut w = a.write();
-        w.unhold(root, ts[0]).unwrap();
-        w.commit().unwrap();
-        assert_eq!(fired(&a, &fired_n), 1, "its own element");
-        assert!(!h.holds(root, ts[0]).unwrap());
-        (count(&cs, "watch: dispatched"), count(&cs, "refs: row read"))
     };
     assert_eq!(cost(10), cost(100));
 }

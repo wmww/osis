@@ -125,7 +125,7 @@ fn text_named_types_are_text() {
         let f = field(&db, t, &k).unwrap();
         assert!(f.contains("one") && f.contains("two"), "{ty}: {f}");
         drop((a, b));
-        db.commit_with(|w| w.at(t, k.clone()).path(osis::p![]).set_stream(&b"streamed"[..])).unwrap();
+        db.commit_with(|w| w.at(t, k.clone()).set(&osis::Value::Str("streamed".into()))).unwrap();
         assert_eq!(field(&db, t, &k).as_deref(), Some("streamed"), "{ty}");
     }
 }
@@ -379,7 +379,7 @@ fn text_session_refused_commit_keeps_edits() {
         deliver(&alice, &bob);
         bob.settle();
     };
-    { let mut w = bob.write(); w.hold(bob.node_root(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap(); w.commit().unwrap(); }
     role(osis::Role::Read);
     crate::common::told(&alice, &bob, t);
     let s = open(&bob, t, &k);

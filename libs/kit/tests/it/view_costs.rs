@@ -123,8 +123,8 @@ mod rows {
         for i in 0..n {
             let t = x.create(d.me().unwrap(), None).unwrap();
             x.at(t, NAME).set(&format!("note {i:04}")).unwrap();
-            x.hold(home, t).unwrap();
-            x.hold(tag, t).unwrap();
+            x.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
+            x.at(tag, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
         }
         x.commit().unwrap();
         tag

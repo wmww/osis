@@ -24,10 +24,10 @@ impl Ctx<'_, '_> {
         let t = self.w.create(self.me, None)?;
         start_setting(self.w, t)?;
         self.w.at(t, NAME).set(&name.to_string())?;
-        self.w.hold(self.home, t)?;
+        self.w.at(self.home, osis::core::HOLDS).add(&osis::Strong(t))?;
         for name in tags {
             if let Some(tag) = self.names.get(name).copied() {
-                self.w.hold(tag, t)?;
+                self.w.at(tag, osis::core::HOLDS).add(&osis::Strong(t))?;
             }
         }
         self.names.insert(key, t);
@@ -38,7 +38,7 @@ impl Ctx<'_, '_> {
         let t = self.thing(key, name, &[])?;
         self.w.at(t, TAG).set(&Tag { color: Some(color.into()) })?;
         if let Some(p) = parent.and_then(|p| self.names.get(p).copied()) {
-            self.w.hold(p, t)?;
+            self.w.at(p, osis::core::HOLDS).add(&osis::Strong(t))?;
         }
         Ok(t)
     }

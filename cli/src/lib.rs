@@ -512,6 +512,12 @@ pub(crate) fn opt_ts(s: &Option<String>) -> anyhow::Result<Option<osis::Time>> {
 }
 
 /// A duration flag: `30s`, `5m`, `1h30m`, or `0`.
+/// The time `d` from now.
+pub fn in_time(d: Duration) -> osis::Time {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    osis::Time(u64::try_from((now + d).as_millis()).unwrap_or(u64::MAX))
+}
+
 pub fn parse_dur(s: &str) -> anyhow::Result<Duration> {
     if s == "0" {
         return Ok(Duration::ZERO);

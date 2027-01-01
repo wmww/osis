@@ -383,8 +383,8 @@ fn settings_are_one_aspect_under_both_keys() {
 fn purge_goes_under_its_thing_whatever_its_commit_writes() {
     let db = db(0);
     let t = thing(&db);
-    let brief = Some(osis::Expiry::In(std::time::Duration::from_secs(600)));
-    let other = |w: &mut osis::Write<'_>| w.at(t, key(ak("t:other.0"))).expires(brief).set(&s("z"));
+    let brief = Some(osis::Time(T0 + 600_000));
+    let other = |w: &mut osis::Write<'_>| w.at(t, key(ak("t:other.0"))).ends(brief).set(&s("z"));
     for v in ["secret", "the write beside it now changes nothing"] {
         let a = say(&db, t, v);
         commit_with(&db, |w| {

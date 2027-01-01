@@ -1,5 +1,5 @@
 # What the API has and the model does not
-> Summary: Five acts or nouns of the public API that vision/abstract-model.md lacks or has otherwise, met while deriving the API from it (notes/api.md, Target). Each is a question for Tess.
+> Summary: Six acts or nouns of the public API that vision/abstract-model.md lacks or has otherwise, met while deriving the API from it (notes/api.md, Target). Each is a question for Tess.
 > Priority: normal
 > Tags: api, tess-call
 
@@ -8,3 +8,4 @@
 3. **Clients.** A program that uses a node from elsewhere, holds no data, and is an actor of its own. The model speaks of nodes alone.
 4. **Keeping a copy after a revoke.** A thing's setting, or its revoker, may let somebody put out keep what they could read, read-only. The model only says that osis cannot stop an altered node from doing so.
 5. **Giving a role to an actor by its ID alone.** In the model that needs nothing but the ID. As built the actor has to be met first, by a link or by a thing both read, and the API shows that (`UnknownActor`, `wait_known`). Should a node be able to ask for an actor it has only heard the name of?
+6. **A new address for a node** (`rotate_peer_address`). Whoever has a node's address can look for it on the network until the node changes its key. A user may want that after a falling-out. Should it stay a call, or be something the node root holds, so that writing it is how it changes? Or should it go?

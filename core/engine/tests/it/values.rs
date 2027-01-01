@@ -356,37 +356,6 @@ fn which_of_two_blobs_of_a_body_goes() {
     }
 }
 
-// When a thing last changed, and by whom, as an app shows it: its content alone, by a write no clock running ahead
-// puts off, and by nothing undone, purged or only compacted since.
-#[test]
-fn when_a_thing_last_changed() {
-    let (mut p, t) = one();
-    let of = |p: &Peer| p.engine.changed(&t).map(|c| c.commit);
-    let minted = of(&p);
-    assert!(minted.is_some() && minted == p.engine.creation(&t).map(|c| c.commit), "by its creation");
-    let first = write(&mut p, t, "t:reg.0", vec![], Op::Set(s("first")));
-    assert_eq!(of(&p), first);
-    let second = write(&mut p, t, "t:tags.0", vec![], Op::Add(s("tag")));
-    p.engine.snapshot(&t, &REG.name()).unwrap();
-    assert_eq!(of(&p), second);
-    let mut m = Mutation::new();
-    m.purge_commit(second.unwrap(), t, TAGS.name());
-    p.clock.advance(1_000);
-    p.commit(m).unwrap();
-    assert_ne!(of(&p), second);
-    p.restart(1).unwrap();
-    assert!(of(&p).is_some_and(|c| Some(c) != second));
-    // one made before, elsewhere, and heard after
-    let mut other = p.fork(2).unwrap();
-    let late = write(&mut other, t, "x:a.0", vec![], Op::Set(s("late")));
-    p.clock.advance(60_000);
-    let third = write(&mut p, t, "x:b.0", vec![], Op::Set(s("third")));
-    let pk = other.engine.package(&late.unwrap()).unwrap().unwrap();
-    p.clock.advance(60_000);
-    p.receive(&pk).unwrap();
-    assert_eq!(of(&p), third);
-}
-
 // spec/sync-set.md §2 Not held: each strong of a held thing to one this node is given no role on is named, at once and
 // whenever asked, and none to what it holds.
 #[test]

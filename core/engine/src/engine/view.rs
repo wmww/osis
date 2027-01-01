@@ -114,11 +114,6 @@ impl View {
         self.0.st.creation(tid)
     }
 
-    /// The thing's last content change (`Engine::changed`).
-    pub fn changed(&self, tid: &Tid) -> Option<crate::Creation> {
-        self.0.st.changed(tid)
-    }
-
     /// The value of `(tid, ak)` (`Engine::get_within`): at most `max` bytes of the state loaded.
     pub fn get_within(&self, tid: &Tid, ak: &Ak, max: Option<usize>) -> Result<Option<Value>> {
         if !self.knows(tid) {

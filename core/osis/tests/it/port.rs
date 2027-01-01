@@ -3,7 +3,7 @@
 //! manual clock. A call on the test network runs it until quiet.
 
 use crate::common::Held as _;
-use crate::common::TestWrites as _;
+use crate::common::{TestReads as _, TestWrites as _};
 use crate::common::{Dir, ak, cfg, clock, untyped};
 use osis::internals::{ManualClock, ManualNet};
 use osis::{ActorId, AppConfig, ClientSecret, DynamicAspectKey, Error, MemStore, NodeLogin, Origin, Osis, Role, Tid, Value};
@@ -125,7 +125,7 @@ fn a_thin_client_creates_under_a_thing_it_writes_notes_client_port() {
     assert!(matches!(x.commit(), Err(Error::Invalid(_))));
     let mut x = cl.write();
     let n = x.create(w.actor, None).unwrap();
-    x.hold(w.home, n).unwrap();
+    x.at(w.home, osis::core::HOLDS).add(&osis::Strong(n)).unwrap();
     x.at(n, v()).set(&Value::Int(1)).unwrap();
     x.commit().unwrap();
     assert_eq!(w.a.at(n, v()).get().unwrap(), Some(Value::Int(1)));
@@ -346,7 +346,7 @@ fn write_nonces() {
 #[test]
 fn ended_sessions_hold_nothing() {
     let w = world(Some(Role::Write));
-    let until = osis::Time(w.a.now().unwrap().0 + 60_000);
+    let until = osis::Time(crate::common::T0 + 60_000);
     let mut clients: Vec<(ActorId, ClientSecret)> = (0..7).map(|_| w.a.add_client(w.a.node_root(), None).unwrap()).collect();
     clients.push(w.a.add_client(w.a.node_root(), Some(until)).unwrap());
     for (actor, _) in &clients {
@@ -485,7 +485,7 @@ fn a_write_whose_answer_was_lost_applies_once() {
     let before = listed();
     w.net.lose_next_bytes_to(1);
     let mut x = cl.write();
-    x.at(w.t, v()).overwrite(&Value::Int(6)).unwrap();
+    x.at(w.t, v()).set(&Value::Int(6)).unwrap();
     let made = x.commit().unwrap().unwrap();
     let after = listed();
     assert_eq!(after.iter().filter(|c| !before.contains(c)).collect::<Vec<_>>(), vec![&made.stamp.id], "applied once");
@@ -529,14 +529,14 @@ fn every_op(db: &Osis, t: Tid, n: Tid) {
     let mut x = db.write();
     x.at(n, k("x:v.0")).set(&Value::Int(1)).unwrap();
     x.at(t, k("x:m.0")).path(osis::p!["b"]).set(&Value::Int(2)).unwrap();
-    x.at(t, k("x:o.0")).overwrite(&Value::Str("o".into())).unwrap();
+    x.at(t, k("x:o.0")).set(&Value::Str("o".into())).unwrap();
     x.at(t, k("x:l.0")).set(&Value::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)])).unwrap();
-    x.at(t, k("x:s.0")).path(osis::p![]).add(&Value::Int(4)).unwrap();
+    x.at(t, k("x:s.0")).add(&Value::Int(4)).unwrap();
     x.at(t, k("x:gone.0")).set(&Value::Int(0)).unwrap();
     x.commit().unwrap();
     let mut x = db.write();
-    x.at(t, k("x:l.0")).path(osis::p![]).splice(1..2, &[Value::Int(9), Value::Int(8)]).unwrap();
-    x.at(t, k("x:l.0")).path(osis::p![]).move_range(0..1, 3).unwrap();
+    x.at(t, k("x:l.0")).splice(1..2, &Value::List(vec![Value::Int(9), Value::Int(8)])).unwrap();
+    x.at(t, k("x:l.0")).move_range(0..1, 3).unwrap();
     x.at(t, k("x:m.0")).edit(&Value::Map(Default::default()), &Value::Map([(Value::Str("c".into()), Value::Bool(true))].into_iter().collect())).unwrap();
     x.at(t, k("x:gone.0")).remove().unwrap();
     x.at(t, k("x:o.0")).purge_by(osis::PurgeBy::Admin).set(&Value::Str("p".into())).unwrap();
@@ -605,7 +605,7 @@ fn undo_through_a_thin_client() {
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
     // what an undo restores was written under history
-    w.a.commit_with(|x| x.at(w.t, v()).overwrite(&Value::Int(5))).unwrap();
+    w.a.commit_with(|x| x.at(w.t, v()).ends(None).set(&Value::Int(5))).unwrap();
     let scope = osis::Scope::Thing(w.t);
     assert_eq!(cl.undo(&scope).unwrap(), None, "the node's own write is no undo of the client's");
     let mut x = cl.write();
@@ -895,7 +895,7 @@ fn a_main_session_holds_by_its_node_root() {
     let t = a.commit_with(|w| w.create_held()).unwrap();
     for hold in [true, false] {
         let mut w = cl.write();
-        if hold { w.hold(root, t).unwrap() } else { w.unhold(root, t).unwrap() }
+        if hold { w.at(root, osis::core::HOLDS).add(&osis::Strong(t)).unwrap() } else { w.at(root, osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(t))).remove().unwrap() }
         w.commit().unwrap();
         assert_eq!(a.holds(root, t).unwrap(), hold, "held {hold}");
     }
@@ -916,7 +916,7 @@ fn a_main_session_makes_the_nodes_calls() {
     let _b = cl.on_backlinks_change(t, &q, move |_, p| tx.send(p.unwrap()).unwrap()).unwrap();
     cl.settle();
     assert_eq!(pages.try_recv().unwrap(), a.backlinks(t, &q).unwrap(), "the page now");
-    a.commit_with(|w| w.hold(u, t)).unwrap();
+    a.commit_with(|w| w.at(u, osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     cl.settle();
     let page = a.backlinks(t, &q).unwrap();
     assert!(page.backlinks.iter().any(|b| b.tid == u), "{page:?}");
@@ -955,8 +955,8 @@ fn a_clients_backlinks_list_what_it_reads() {
     let w = world(Some(Role::Read));
     let (seen, hidden) = w.a.commit_with(|x| Ok((x.create_held()?, x.create_held()?))).unwrap();
     w.a.commit_with(|x| {
-        x.hold(seen, w.t)?;
-        x.hold(hidden, w.t)
+        x.at(seen, osis::core::HOLDS).add(&osis::Strong(w.t))?;
+        x.at(hidden, osis::core::HOLDS).add(&osis::Strong(w.t))
     })
     .unwrap();
     w.a.grant(seen, w.client, Role::Read, osis::GrantOpts::default()).unwrap();

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
-const KINDS: [(&str, CommitKind); 4] = [("content", CommitKind::Content), ("revert", CommitKind::Revert), ("role", CommitKind::Role), ("snapshot", CommitKind::Snapshot)];
+const KINDS: [(&str, CommitKind); 3] = [("content", CommitKind::Content), ("revert", CommitKind::Revert), ("role", CommitKind::Role)];
 
 /// The name of `v` in a table of words.
 fn name_in<T: PartialEq>(table: &[(&'static str, T)], v: T) -> &'static str {
@@ -353,7 +353,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let mut w = db.write();
             for x in t {
                 let x = ctx.tid(x)?;
-                if hold { w.hold(node, x)? } else { w.unhold(node, x)? }
+                if hold { w.at(node, osis::core::HOLDS).add(&osis::Strong(x))? } else { w.at(node, osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(x))).remove()? }
             }
             w.commit()?;
             Ok(())
@@ -416,7 +416,6 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         Cmd::Schema(_) => unreachable!("handled before opening"),
         Cmd::Create(a) => one_write(ctx, ScriptCmd::Create(a)),
         Cmd::Set(a) => one_write(ctx, ScriptCmd::Set(a)),
-        Cmd::Overwrite(a) => one_write(ctx, ScriptCmd::Overwrite(a)),
         Cmd::Fire(a) => one_write(ctx, ScriptCmd::Fire(a)),
         Cmd::Rm(a) => one_write(ctx, ScriptCmd::Rm(a)),
         Cmd::Op(a) => one_write(ctx, ScriptCmd::Op(a)),
@@ -796,9 +795,8 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
     let db = ctx.db.clone();
     let t = ctx.tid(t)?;
     let aks = db.aspects(t)?;
-    let known = db.has_content(t)?;
     let created = db.created(t)?;
-    if aks.is_empty() && !known && created.is_none() {
+    if aks.is_empty() && created.is_none() {
         return Err(Error::UnknownThing { tid: t }.into());
     }
     let mut lines = vec![format!("tid\t{}", t.to_uri())];
@@ -818,9 +816,7 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
         fields.push((ak.as_str().to_string(), j));
     }
     let role = db.role_on(t)?;
-    lines.push(format!("state\t{}", if known { "present" } else { "empty" }));
     lines.push(format!("role\t{}", role.map_or("none", Role::name)));
-    let changed = db.changed(t)?;
     let stamp = |c: Option<osis::Stamp>| {
         c.map_or("unknown".into(), |c| {
             // who wrote as the one before, as far as this node may see
@@ -829,14 +825,11 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
         })
     };
     lines.push(format!("created\t{}", stamp(created.clone())));
-    lines.push(format!("changed\t{}", stamp(changed.clone())));
     let j = J::obj([
         ("tid", J::tid(t)),
         ("aspects", J::Obj(fields)),
-        ("empty", J::Bool(!known)),
         ("role", J::opt(role.map(|r| J::str(r.name())))),
         ("created", J::opt(created.map(stamp_json))),
-        ("changed", J::opt(changed.map(stamp_json))),
     ]);
     ctx.emit(&lines, j)
 }
@@ -1308,7 +1301,7 @@ fn inspect(ctx: &mut Ctx<'_>, i: InspectCmd) -> anyhow::Result<()> {
     match i {
         InspectCmd::Thing { t } => {
             let t = ctx.tid(&t)?;
-            lines.push(format!("tid {} known={} role={}", t.to_uri(), db.has_content(t)?, db.role_on(t)?.map_or("none", Role::name)));
+            lines.push(format!("tid {} role={}", t.to_uri(), db.role_on(t)?.map_or("none", Role::name)));
             let aks = db.aspects(t)?;
             for ak in aks {
                 let (changes, size, frag) = db.engine(|e| {
@@ -1534,7 +1527,7 @@ mod tests {
             assert!(matches!(crate::config(&cli.g, super::network(&cli.cmd)).unwrap().lan, osis::Lan::Off), "{args:?}");
         }
         let cli = crate::args::Cli::try_parse_from(["osis", "serve"]).unwrap();
-        assert!(matches!(crate::config(&cli.g, super::network(&cli.cmd)).unwrap().lan, osis::Lan::On { .. }));
+        assert!(matches!(crate::config(&cli.g, super::network(&cli.cmd)).unwrap().lan, osis::Lan::On));
     }
 
     // notes/api.md Sync configuration and status: `status` shows a thing's `not_taking`, in

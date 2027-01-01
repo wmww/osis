@@ -83,6 +83,11 @@ impl Path {
         self.0.push(s.into());
         self
     }
+    /// Element `e` of a set.
+    pub fn elem(mut self, e: &impl crate::Codec) -> Path {
+        self.0.push(Step::Elem(e.to_value()));
+        self
+    }
 }
 
 /// Builds a `Path` from steps: list indices (`usize` literals), field and case constants, keys

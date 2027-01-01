@@ -75,14 +75,14 @@ fn watch_current_and_changed() {
 
 // notes/api.md Watching: dropping a Subscription unsubscribes; detach keeps it.
 #[test]
-fn subscription_raii_and_detach() {
+fn a_subscription_ends_with_its_drop() {
     let db = db(0);
     let k = ak("t:x.0");
     let t = thing(&db);
     let (tx, rx) = channel();
     let tx2 = tx.clone();
     let s = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx.send(("dropped", c.value)).unwrap()).unwrap();
-    db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx2.send(("kept", c.value)).unwrap()).unwrap().detach();
+    let _kept = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx2.send(("kept", c.value)).unwrap()).unwrap();
     db.settle();
     let first: Vec<_> = rx.try_iter().map(|x| x.0).collect();
     assert_eq!(first.len(), 2, "{first:?}");
@@ -162,7 +162,7 @@ fn two_nodes_remote_watch() {
     // b reads t
     deliver(&b, &a);
     a.grant(t, b.author(), Role::Read, Default::default()).unwrap();
-    { let mut w = b.write(); w.hold(b.node_root(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = b.write(); w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap(); w.commit().unwrap(); }
     crate::common::told(&a, &b, t);
     deliver(&a, &b);
     let (tx, rx) = channel();
@@ -314,7 +314,7 @@ fn pump_dispatcher_runs_callbacks_in_settle() {
     c.app.dispatch = osis::Dispatcher::Pump(Arc::new(move || {
         w2.fetch_add(1, Ordering::SeqCst);
         if let Some(db) = weak2.get().and_then(|w| w.upgrade()) {
-            let _ = db.has_content(db.node_root());
+            let _ = db.aspects(db.node_root());
         }
     }));
     let db = osis::internals::create(c).unwrap();
@@ -524,7 +524,7 @@ fn path_listener_hears_an_expiry_and_a_purge() {
     let m = || untyped("t:m.0");
     db.commit_with(|w| w.at(t, m()).path(osis::p!["b"]).set(&Value::Int(1))).unwrap();
     let mut w = db.write();
-    w.at(t, m()).expires(Some(osis::Expiry::In(Duration::from_secs(5)))).path(osis::p!["a"]).set(&Value::Int(1)).unwrap();
+    w.at(t, m()).ends(Some(osis::Time(T0 + 5_000))).path(osis::p!["a"]).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
     let mut w = db.write();
     w.at(t, m()).path(osis::p!["c"]).set(&Value::Int(1)).unwrap();
@@ -667,7 +667,7 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     alice.grant(t, as_grp, Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &bob);
     for x in [brief, grp, t] {
-        { let mut w = bob.write(); w.hold(bob.node_root(), x).unwrap(); w.commit().unwrap(); }
+        { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(x)).unwrap(); w.commit().unwrap(); }
         crate::common::told(&alice, &bob, x);
     }
     deliver(&alice, &bob);

@@ -452,18 +452,16 @@ impl WindowState {
     }
 
     /// Whether the window is dark, and the minute tick started if it has not.
-    pub(crate) fn set_look(&self, db: &osis::Osis, dark: bool) {
+    pub(crate) fn set_look(&self, dark: bool) {
         self.set_local(DARK, dark);
         if self.graph.peek(TICK) == 0 {
-            self.tick(db);
+            self.tick();
         }
     }
 
     /// The minute tick, to now.
-    pub(crate) fn tick(&self, db: &osis::Osis) {
-        if let Ok(t) = db.now() {
-            self.set_local(TICK, t.0 / 60_000);
-        }
+    pub(crate) fn tick(&self) {
+        self.set_local(TICK, crate::store::now().0 / 60_000);
     }
 }
 
@@ -488,7 +486,7 @@ impl Cx {
         data.db.settle();
         // no root only if the graph lost it, which nothing does: reads are then simply untracked
         let reader = Graph::begin(&window.graph, data).map_or_else(|| (**data).clone(), |(scope, set)| data.scoped(&set, scope));
-        window.set_look(&data.db, dark);
+        window.set_look(dark);
         Cx { reader, window: window.clone(), node: Default::default() }
     }
 
@@ -556,7 +554,7 @@ impl<'a> Act<'a> {
     /// Clears node state on this window.
     pub fn clear_state<T: osis::Codec>(&self, key: osis::generated::Aspect<BTreeMap<String, T>>, node: &str) -> Result<()> {
         let win = self.data.window()?;
-        self.commit(|w| w.at(win, key).path(osis::Path::root().push(node)).remove())
+        self.commit(|w| w.at(win, key).path::<osis::Value>(osis::Path::root().push(node)).remove())
     }
 }
 

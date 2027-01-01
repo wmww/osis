@@ -41,7 +41,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [offline-operations] **Every operation completes with no other node online**: holds, but a node that may not rotate a thing writes nothing there while a rotation is due (rule: spec/keys.md §5).
 - [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (rule: spec/keys.md §12). Past `ROLE_KEEP` with role changes meanwhile nothing tests it.
 - [own-verification] **Each node verifies for itself**: holds except false-copies-loop-covers.
-- [determinism] **Determinism**: holds except purge-history-expiry (two nodes can list different history), ephemeral-history-setting-late, changed-turns-on-compaction (when a thing last changed).
+- [determinism] **Determinism**: holds except purge-history-expiry (two nodes can list different history), ephemeral-history-setting-late.
 - [ephemeral-converges] **Ephemeral data converges like durable data** (spec/sync-compaction.md §2): holds.
 - [too-large-refused] **A write too large for one commit is refused whole**: holds.
 - [commit-whole] **A node applies at once every part of a commit that is valid and applicable there; one applicable later joins alone then**: holds (notes/whole-commits.md).
@@ -95,7 +95,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Design principles (notes/principles.md)
 - [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on whether a key is derived).
-- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-revoked-write, changed-turns-on-compaction), reach-page-linked-twice.
+- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-revoked-write), reach-page-linked-twice.
 - [no-designated-node] **No designated node**: holds; a seal one reader lacks waits for a writer (keys-after-the-build).
 - [history-verified] **History is verified or absent**: holds except history-less-grant. Untested: that a forged version is listed nowhere as valid.
 - [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, superseded-parts-stay, actor-aspects-grow.

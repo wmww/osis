@@ -645,8 +645,8 @@ fn a_strong_holds_its_target_and_a_weak_nothing() {
     // minted as `mint` does, logged by hand
     let (t, u) = crate::common::TestWrites::commit_with(w.db(0), |x| {
         let (t, u) = (x.create(me, None)?, x.create(me, None)?);
-        x.hold(root, t)?;
-        x.hold(root, u)?;
+        x.at(root, osis::core::HOLDS).add(&osis::Strong(t))?;
+        x.at(root, osis::core::HOLDS).add(&osis::Strong(u))?;
         Ok((t, u))
     })
     .unwrap();
@@ -718,7 +718,7 @@ fn nested_edits_merge_and_a_removed_entry_stays_gone() {
     w.quiet();
     w.online(1, false);
     set(&w, 0, "x", "b", 2);
-    crate::common::TestWrites::commit_with(w.db(0), |x| x.at(t, m.clone()).path(osis::p!["y"]).remove()).unwrap();
+    crate::common::TestWrites::commit_with(w.db(0), |x| x.at(t, m.clone()).path::<osis::Value>(osis::p!["y"]).remove()).unwrap();
     set(&w, 1, "x", "d", 4);
     set(&w, 1, "y", "e", 5);
     w.quiet();
@@ -1293,7 +1293,7 @@ fn mint_unlogged(w: &World, i: usize) -> Tid {
     let (me, root) = (w.party(i), w.root(i));
     crate::common::TestWrites::commit_with(w.db(i), |x| {
         let t = x.create(me, None)?;
-        x.hold(root, t)?;
+        x.at(root, osis::core::HOLDS).add(&osis::Strong(t))?;
         Ok(t)
     })
     .unwrap()
@@ -1388,7 +1388,7 @@ fn a_strong_decides_what_syncs_and_a_role_only_how() {
     let a = w.write(0, t, 0).unwrap();
     w.quiet();
     w.check();
-    assert!(!w.db(1).has_content(t).unwrap(), "granted is not held");
+    assert!(!w.db(1).aspects(t).map(|a| !a.is_empty()).unwrap(), "granted is not held");
     w.hand(0, t, 1).unwrap();
     w.quiet();
     assert_eq!(w.read(1, t, 0), Some(a));
@@ -1399,10 +1399,10 @@ fn a_strong_decides_what_syncs_and_a_role_only_how() {
     w.write(0, t, 1).unwrap();
     w.quiet();
     w.check();
-    assert!(!w.db(1).has_content(t).unwrap(), "out of the closure, though granted");
+    assert!(!w.db(1).aspects(t).map(|a| !a.is_empty()).unwrap(), "out of the closure, though granted");
     let theirs = w.root(2);
     w.expect(2, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
-    crate::common::TestWrites::commit_with(w.db(2), |x| x.hold(theirs, t)).unwrap();
+    crate::common::TestWrites::commit_with(w.db(2), |x| x.at(theirs, osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     w.quiet();
     assert_eq!(w.read(2, t, 0), None, "a strong without a role reads nothing");
 }
@@ -1759,7 +1759,7 @@ fn an_actor_of_a_thing_revoked_holds_what_one_never_granted_does() {
     w.share(0, q, t, Role::Write).unwrap();
     let root = w.root(t);
     w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
-    crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(root, x)).unwrap();
+    crate::common::TestWrites::commit_with(w.db(t), |c| c.at(root, osis::core::HOLDS).add(&osis::Strong(x))).unwrap();
     w.quiet();
     w.holds_alike(1, t, x, &[(as_q, as_p)], &format!("node 1, a writer of p, revoked from {x},"));
     w.check();
@@ -1795,7 +1795,7 @@ fn a_reader_of_an_actor_revoked_holds_of_its_thing_what_one_never_granted_does()
     }
     let root = w.root(t);
     w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
-    crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(root, x)).unwrap();
+    crate::common::TestWrites::commit_with(w.db(t), |c| c.at(root, osis::core::HOLDS).add(&osis::Strong(x))).unwrap();
     w.quiet();
     w.holds_alike(1, t, x, &[], &format!("node 1, a reader of p, revoked from p and so from {x},"));
 }
@@ -2082,7 +2082,7 @@ fn a_thing_whose_mint_admin_is_gone_works_as_any() {
     let (me, root) = (w.party(0), w.root(0));
     let u = crate::common::TestWrites::commit_with(w.db(0), |x| {
         let u = x.create(as_g, None)?;
-        x.hold(root, u)?;
+        x.at(root, osis::core::HOLDS).add(&osis::Strong(u))?;
         Ok(u)
     })
     .unwrap();

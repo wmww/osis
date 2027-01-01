@@ -35,6 +35,7 @@ Leaving out something osis does is no way to be small: what an app can no longer
 - A lasting setting is an aspect, never a call or an option. What is true of one write alone is said on that write.
 
 **3. Everything that is read can be watched, in one way.** Read it through a `Watch`, and you are called when it would read otherwise.
+- What one reading of a watch sees is of one moment. A watch may write: it is called again only if what it read reads otherwise.
 - So no read has a listener of its own, and nothing waits: waiting for something is watching for it.
 - A fire is an event and may be held by nobody, so it alone is heard: `on_fire`.
 
@@ -47,7 +48,8 @@ Leaving out something osis does is no way to be small: what an app can no longer
 
 **6. Everything here is done at once; only another node is waited for.** What is done against this node completes whoever is online. The two calls that need another node are `async`, take no timeout, and leave nothing half done when dropped.
 
-**7. What is not known is said.** `None` is absent here, an error is "cannot say", and neither is ever a default or another source's answer.
+**7. What is not known is said, and nothing is told that turns on luck.** `None` is absent here, an error is "cannot say", and neither is ever a default or another source's answer.
+- Two nodes that hold the same commits and have the same roles are told the same: never what a node merely still holds, nor when something reached it.
 - History is shown where the thing keeps it, never because a node still has it.
 - An author is shown only where it is verified.
 - Errors are told apart by what a program would do differently, and no further. What others did wrong is a notification, never an error of the call that met it.

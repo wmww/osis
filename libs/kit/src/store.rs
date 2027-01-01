@@ -131,7 +131,7 @@ impl Reader {
         if let Some(s) = &self.scope {
             Graph::local(&s.graph, s, TICK, "")?;
         }
-        self.clock.now()
+        Ok(now())
     }
 
     /// Now as local wall ms, as `now` moves.
@@ -401,10 +401,13 @@ impl Reader {
         Ok((subs, items))
     }
 
-    /// When `t` last changed: wall ms of its newest content change, else its creation, each at
-    /// `min(ts, received)` (a node whose clock runs ahead cannot date a change into the future).
+    /// When `t` last changed, as far as it keeps its history (`start_setting`): wall ms of its newest edit still listed, never
+    /// ahead of now (another's clock may be).
     pub fn changed(&self, t: Tid) -> Result<Option<u64>> {
-        Ok(*self.memo(("changed", t), |r, &(_, t)| Ok(r.db.changed(t)?.map(|c| c.shown().0)))?)
+        Ok(*self.memo(("changed", t), |r, &(_, t)| {
+            let q = osis::CommitQuery { limit: Some(1), kinds: vec![osis::CommitKind::Content, osis::CommitKind::Revert], ..Default::default() };
+            Ok(r.db.writes(&osis::Scope::Thing(t), &q)?.commits.first().map(|c| c.stamp.written.min(now()).0))
+        })?)
     }
 
     /// Whether this node may write `t`: a facet shows one it may not without what would change it.
@@ -541,11 +544,11 @@ impl Data {
     /// Tags `t` with `tag`: a strong in the tag's `holds.0` (a tag in a tag is nested: notes/tags.md).
     /// A strong grants nothing, so tagging shares nothing (notes/tags.md, Sharing a tag).
     pub fn add_tag(&self, t: Tid, tag: Tid) -> Result<()> {
-        self.commit(|w| w.hold(tag, t))
+        self.commit(|w| w.at(tag, HOLDS).add(&Strong(t)))
     }
     /// Takes `t` out of `tag` (home still holds it): every reference to it in the tag's `holds.0`.
     pub fn remove_tag(&self, t: Tid, tag: Tid) -> Result<()> {
-        self.commit(|w| w.unhold(tag, t))
+        self.commit(|w| unhold(w, tag, t))
     }
     /// Undoes my newest commit to `t` (made on any of my nodes; never someone else's); `false`
     /// when there is none. Its creation is not undone: that commit also wrote home's strong to
@@ -605,10 +608,10 @@ impl Data {
         }
         self.commit(|w| {
             for &j in at.iter().skip(1).rev() {
-                w.at(home, FAVORITES).path(p![]).splice(j..j + 1, ())?;
+                w.at(home, FAVORITES).splice(j..j + 1, &Vec::new())?;
             }
             if dest != i {
-                w.at(home, FAVORITES).path(p![]).move_range(i..i + 1, dest)?;
+                w.at(home, FAVORITES).move_range(i..i + 1, dest)?;
             }
             Ok(())
         })
@@ -661,7 +664,7 @@ impl Data {
         start_setting(&mut w, t)?;
         w.at(t, NAME).set(&String::new())?;
         start(self, &mut w, t)?;
-        w.hold(home, t)?;
+        w.at(home, HOLDS).add(&Strong(t))?;
         w.commit()?;
         self.set_open(Some(t))?;
         Ok(t)
@@ -678,7 +681,7 @@ impl Data {
         self.commit(|w| {
             for h in self.held_by(t)?.iter().copied() {
                 if self.db.role_on(h)? >= Some(osis::Role::Write) {
-                    w.unhold(h, t)?;
+                    unhold(w, h, t)?;
                 }
             }
             Ok(())
@@ -694,6 +697,19 @@ pub fn start_setting(w: &mut osis::Write<'_>, t: Tid) -> Result<()> {
     let entry = osis::core::RetentionEntry { history: Some(day), ..Default::default() };
     let setting = osis::core::RetentionSetting { default: Some(entry), ..Default::default() };
     w.at(t, osis::core::RETENTION).set(&setting)
+}
+
+/// The time.
+pub(crate) fn now() -> osis::Time {
+    osis::Time(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64))
+}
+
+/// Takes every reference to `t`, strong or weak, out of `by`'s `holds.0`.
+pub fn unhold(w: &mut osis::Write<'_>, by: Tid, t: Tid) -> Result<()> {
+    for r in [Ref::Strong(Strong(t)), Ref::Weak(Weak(t))] {
+        w.at(by, HOLDS).path::<Ref>(osis::Path::root().elem(&r)).remove()?;
+    }
+    Ok(())
 }
 
 /// `v` ordered by `key`, ties by tid.

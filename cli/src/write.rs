@@ -5,7 +5,7 @@ use crate::args::{CreateArgs, ExpiryFlags, FireArgs, OpArgs, RmArgs, ScriptCmd, 
 use crate::text::{self, PStep};
 use crate::{Ctx, parse_dur, parse_ts, usage};
 use clap::Parser;
-use osis::{AspectWrite, DynamicAspectKey, Expiry, Path, PurgeBy, Step, Tid, Time, Value, ValueType};
+use osis::{WriteAt, DynamicAspectKey, Path, PurgeBy, Step, Tid, Time, Value, ValueType};
 use std::ops::Range;
 
 /// What a write command produced.
@@ -59,21 +59,21 @@ pub fn type_at(key: &DynamicAspectKey, p: &Path) -> Option<ValueType> {
     key.value_type()?.at(p).map(|t| t.get())
 }
 
-fn expiry(e: &ExpiryFlags) -> anyhow::Result<Option<Expiry>> {
+fn ends(e: &ExpiryFlags) -> anyhow::Result<Option<Time>> {
     Ok(match (&e.expires_in, &e.expires_at) {
-        (Some(d), _) => Some(Expiry::In(parse_dur(d)?)),
-        (_, Some(t)) => Some(Expiry::At(Time(parse_ts(t)?))),
+        (Some(d), _) => Some(crate::in_time(parse_dur(d)?)),
+        (_, Some(t)) => Some(Time(parse_ts(t)?)),
         _ => None,
     })
 }
 
-fn with_flags<'w, 'd>(mut a: AspectWrite<'w, 'd, DynamicAspectKey>, f: &WriteFlags) -> anyhow::Result<AspectWrite<'w, 'd, DynamicAspectKey>> {
+fn with_flags<'w, 'd>(mut a: WriteAt<'w, 'd, DynamicAspectKey>, f: &WriteFlags) -> anyhow::Result<WriteAt<'w, 'd, DynamicAspectKey>> {
     if let Some(v) = &f.purge_by {
         a = a.purge_by(purge_by(v)?);
     }
-    let e = expiry(&f.e)?;
+    let e = ends(&f.e)?;
     if e.is_some() || f.no_expiry {
-        a = a.expires(e);
+        a = a.ends(e);
     }
     if let Some(on) = f.purge_on_replace {
         a = a.purge_on_replace(on);
@@ -109,9 +109,9 @@ pub fn create(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &CreateArgs, did: &
         None if admin == ctx.db.node_actor() => ctx.db.node_root(),
         None => ctx.home()?,
     };
-    let t = w.create(admin, expiry(&a.e)?)?;
+    let t = w.create(admin, ends(&a.e)?)?;
     // a thing is minted only where something holds it (spec/sync-set.md §2 Minting a thing)
-    w.hold(place, t)?;
+    w.at(place, osis::core::HOLDS).add(&osis::Strong(t))?;
     for pair in a.pairs.chunks(2) {
         let key = ctx.aspect_key(&pair[0])?;
         let v = ctx.value(&pair[1], type_of(&key).as_ref())?;
@@ -124,7 +124,7 @@ pub fn create(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &CreateArgs, did: &
     Ok(())
 }
 
-fn set(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &SetArgs, overwrite: bool) -> anyhow::Result<()> {
+fn set(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &SetArgs) -> anyhow::Result<()> {
     let t = ctx.tid(&a.t)?;
     let key = ctx.aspect_key(&a.ak)?;
     if a.stream {
@@ -133,7 +133,13 @@ fn set(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &SetArgs, overwrite: bool)
             [p] => path(ctx, t, &key, p, true)?,
             _ => return Err(usage("--stream takes [PATH] and the value on stdin")),
         };
-        with_flags(w.at(t, key.clone()), &a.w)?.path(p).set_stream(&mut *ctx.stdin)?;
+        let mut b = Vec::new();
+        ctx.stdin.read_to_end(&mut b)?;
+        let v = match type_at(&key, &p) {
+            Some(ValueType::Text | ValueType::String) => Value::Str(String::from_utf8(b).map_err(|_| usage("not UTF-8"))?),
+            _ => Value::Bytes(b),
+        };
+        with_flags(w.at(t, key.clone()), &a.w)?.path(p).set(&v)?;
         return Ok(());
     }
     let (p, val) = match a.rest.as_slice() {
@@ -143,9 +149,7 @@ fn set(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &SetArgs, overwrite: bool)
     };
     let pt = type_at(&key, &p);
     let v = ctx.value(val, pt.as_ref())?;
-    let mut aw = with_flags(w.at(t, key.clone()), &a.w)?;
-    let mut pw = aw.path(p);
-    if overwrite { pw.overwrite(&v)? } else { pw.set(&v)? }
+    with_flags(w.at(t, key.clone()), &a.w)?.path(p).set(&v)?;
     Ok(())
 }
 
@@ -153,7 +157,7 @@ fn fire(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &FireArgs) -> anyhow::Res
     let t = ctx.tid(&a.t)?;
     let key = ctx.aspect_key(&a.ak)?;
     let v = ctx.value(&a.value, type_of(&key).as_ref())?;
-    let mut at = with_flags(w.at(t, key.clone()), &a.w)?;
+    let at = with_flags(w.at(t, key.clone()), &a.w)?;
     match &a.replaces {
         Some(c) => at.replace(crate::cmd::parse_id(c)?, &v)?,
         None => at.fire(&v)?,
@@ -165,7 +169,7 @@ fn rm(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &RmArgs) -> anyhow::Result<
     let t = ctx.tid(&a.t)?;
     let key = ctx.aspect_key(&a.ak)?;
     let p = path(ctx, t, &key, a.path.as_deref().unwrap_or(""), true)?;
-    w.at(t, key).path(p).remove()?;
+    w.at(t, key).path::<Value>(p).remove()?;
     Ok(())
 }
 
@@ -180,8 +184,7 @@ fn op(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &OpArgs) -> anyhow::Result<
     let n = |k: usize| -> anyhow::Result<()> {
         if args.len() == k { Ok(()) } else { Err(usage(format!("{} takes {k} argument(s)", a.op))) }
     };
-    let mut aw = with_flags(w.at(t, key.clone()), &a.w)?;
-    let mut pw = aw.path(p);
+    let pw = with_flags(w.at(t, key.clone()), &a.w)?.path::<Value>(p);
     match a.op.as_str() {
         "move" => {
             n(2)?;
@@ -193,7 +196,7 @@ fn op(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &OpArgs) -> anyhow::Result<
             }
             let r = range(&args[0])?;
             if args.len() == 1 {
-                pw.splice(r, ())?
+                pw.splice(r, &if matches!(pt, Some(ValueType::Text)) { Value::Str(String::new()) } else { Value::List(Vec::new()) })?
             } else if matches!(pt, Some(ValueType::Text)) {
                 n(2)?;
                 let s = ctx.arg_text(&args[1])?;
@@ -205,19 +208,15 @@ fn op(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &OpArgs) -> anyhow::Result<
                 } else {
                     s
                 };
-                pw.splice(r, s.as_str())?
+                pw.splice(r, &Value::Str(s))?
             } else {
                 let vs = args[1..].iter().map(|v| ctx.value(v, ety)).collect::<anyhow::Result<Vec<_>>>()?;
-                pw.splice(r, &vs)?
+                pw.splice(r, &Value::List(vs))?
             }
         }
         "add" => {
             n(1)?;
             pw.add(&ctx.value(&args[0], ety)?)?
-        }
-        "contribute" => {
-            n(1)?;
-            pw.contribute(&ctx.value(&args[0], None)?)?
         }
         other => return Err(usage(format!("unknown op {other:?}"))),
     }
@@ -228,15 +227,14 @@ fn op(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &OpArgs) -> anyhow::Result<
 pub fn apply(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, c: &ScriptCmd, did: &mut Did) -> anyhow::Result<()> {
     match c {
         ScriptCmd::Create(a) => create(ctx, w, a, did),
-        ScriptCmd::Set(a) => set(ctx, w, a, false),
-        ScriptCmd::Overwrite(a) => set(ctx, w, a, true),
+        ScriptCmd::Set(a) => set(ctx, w, a),
         ScriptCmd::Fire(a) => fire(ctx, w, a),
         ScriptCmd::Rm(a) => rm(ctx, w, a),
         ScriptCmd::Op(a) => op(ctx, w, a),
     }?;
     // Record what this script wrote (path resolution must not trust the saved state there).
     let touched = match c {
-        ScriptCmd::Set(SetArgs { t, ak, .. }) | ScriptCmd::Overwrite(SetArgs { t, ak, .. }) | ScriptCmd::Rm(RmArgs { t, ak, .. }) | ScriptCmd::Op(OpArgs { t, ak, .. }) => {
+        ScriptCmd::Set(SetArgs { t, ak, .. }) | ScriptCmd::Rm(RmArgs { t, ak, .. }) | ScriptCmd::Op(OpArgs { t, ak, .. }) => {
             Some((ctx.tid(t)?, ak.clone()))
         }
         ScriptCmd::Create(_) => did.created.last().map(|(_, t)| (*t, String::new())),

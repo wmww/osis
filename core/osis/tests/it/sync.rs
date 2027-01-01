@@ -142,8 +142,8 @@ fn a_strong_nothing_carries_is_reported() {
     };
     let never = osis::Tid::from_bytes([7; 24]);
     let mut w = db.write();
-    w.hold(x, never).unwrap();
-    w.hold(x, held).unwrap();
+    w.at(x, osis::core::HOLDS).add(&osis::Strong(never)).unwrap();
+    w.at(x, osis::core::HOLDS).add(&osis::Strong(held)).unwrap();
     w.commit().unwrap().unwrap();
     let told: Vec<_> = crate::common::notified(&db).into_iter().filter_map(|(k, _)| match k {
         osis::core::NotificationKind::NotHeld(x) => Some((x.thing.0, x.target.0)),
@@ -436,7 +436,7 @@ fn a_reader_revoked_and_granted_again_redeems_a_locator() {
     b.listen(&["peer://203.0.113.2:4040".parse().unwrap()]).unwrap();
     let mut w = a.write();
     let t = w.create(a.node_actor(), None).unwrap();
-    w.hold(a.node_root(), t).unwrap();
+    w.at(a.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.at(t, osis::core::NAME).set(&"v".to_string()).unwrap();
     w.commit().unwrap();
     a.publish_dial_on(&[t]).unwrap();

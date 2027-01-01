@@ -64,7 +64,7 @@ fn make(a: &Node, b: &Node, home: Tid, label: &str, show: bool) -> Cost {
     let mut w = a.db.write();
     let t = w.create(crate::common::me(&a.db), None).unwrap();
     keep_all(&mut w, t);
-    w.hold(home, t).unwrap();
+    w.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.commit().unwrap();
     a.db.settle();
     let minting_ops = ops();

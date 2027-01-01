@@ -48,9 +48,6 @@ pub enum CommitKind {
     Revert,
     /// Who holds which role, and what keeps that working.
     Role,
-    /// Older commits tidied into one, which then stands in for them. It names who made it, not who
-    /// wrote what it carries: commits known only from it are not listed, nor is it itself.
-    Snapshot,
 }
 
 /// A page of commits to list: where it starts, how many at most, and filters. Empty filters match
@@ -226,9 +223,9 @@ impl Commit {
 fn kind_of(k: Kind, reverts: bool) -> CommitKind {
     match k {
         Kind::Content if reverts => CommitKind::Revert,
-        Kind::Content => CommitKind::Content,
+        // (a snapshot is listed nowhere)
+        Kind::Content | Kind::Snapshot => CommitKind::Content,
         Kind::Role => CommitKind::Role,
-        Kind::Snapshot => CommitKind::Snapshot,
     }
 }
 

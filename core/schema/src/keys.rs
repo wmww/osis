@@ -15,7 +15,7 @@ use std::marker::PhantomData;
 #[doc(hidden)]
 pub trait RawKey {
     /// The Rust type its values read as.
-    type T;
+    type T: Codec;
     #[doc(hidden)]
     fn ak(&self) -> &str;
     #[doc(hidden)]

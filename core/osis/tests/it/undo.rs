@@ -69,7 +69,7 @@ fn no_history_no_undo() {
     db.register_schema("undo.osis", SCHEMA).unwrap();
     let t = kept_thing(&db);
     let first = sets(&db, t, "app:n.0", &[1]);
-    let insert = commit_with(&db, |w| w.at(t, key(&db, "app:l.0")).path(osis::p![]).splice(0..0, &[Value::Int(2)])).stamp.id;
+    let insert = commit_with(&db, |w| w.at(t, key(&db, "app:l.0")).splice(0..0, &Value::List(vec![Value::Int(2)]))).stamp.id;
     for (x, a) in [(first, "app:n.0"), (insert, "app:l.0")] {
         assert!(db.engine(|e| e.body_not_dropped(&x.raw(), &t, &ak(a))), "{a}: held, not compacted");
         let scope = Scope::Aspects(vec![(t, ak(a))]);

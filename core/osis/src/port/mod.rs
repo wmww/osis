@@ -21,16 +21,12 @@ pub mod method {
     pub const GET: u64 = 1;
     /// `[tid] -> [ak*]`
     pub const ASPECTS: u64 = 2;
-    /// `[tid] -> bool`
-    pub const HAS_CONTENT: u64 = 3;
     /// `[tid] -> [[actor, role, may_grant, from_now]*]`
     pub const GRANTS: u64 = 6;
     /// `[tid] -> Opt(role)`
     pub const ROLE_ON: u64 = 7;
     /// `[tid] -> Opt(stamp)`
     pub const CREATED: u64 = 8;
-    /// `[tid] -> Opt(stamp)`
-    pub const CHANGED: u64 = 9;
     /// `[nonce, Opt(actor), [ak*], [op*]] -> Opt(commit)`
     pub const WRITE: u64 = 10;
     /// `[nonce, scope] -> Opt(commit)`: the revert made
@@ -45,8 +41,6 @@ pub mod method {
     pub const REDO_TARGET: u64 = 15;
     /// `[] -> []`, once every Notify for changes before it went.
     pub const SETTLE: u64 = 19;
-    /// `[] -> wall ms`
-    pub const NOW: u64 = 20;
     /// `[] -> [connected, [[tid, state, not_taking, [stranded_by actor*]]*]]`: for a client's actor, the things
     /// it may read and whether a node is connected with one of them open.
     pub const STATUS: u64 = 21;
@@ -64,8 +58,6 @@ pub mod method {
     pub const LOCATOR: u64 = 23;
     /// `[tid, query] -> page` (`backlinks`)
     pub const BACKLINKS: u64 = 5;
-    /// `[by, tid] -> bool` (`holds`)
-    pub const HOLDS: u64 = 25;
     /// `[] -> [tid*]` (`retained_copies`)
     pub const RETAINED_COPIES: u64 = 26;
     /// `[tid] -> []` (`drop_retained_copy`)
@@ -115,7 +107,7 @@ pub mod method {
     /// (spec/wire.md §11.2), so a new row is main only unless listed here. A main session is the
     /// node: it calls every row.
     pub fn for_client(m: u64) -> bool {
-        m <= REDO_TARGET || matches!(m, SETTLE | NOW | STATUS | ACTORS | LISTING | LISTED_COMMIT | HOLDS | RETAINED_COPIES | LEAVE | DESTROY)
+        m <= REDO_TARGET || matches!(m, SETTLE | STATUS | ACTORS | LISTING | LISTED_COMMIT | RETAINED_COPIES | LEAVE | DESTROY)
     }
 }
 

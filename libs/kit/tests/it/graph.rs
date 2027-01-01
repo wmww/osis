@@ -109,7 +109,7 @@ fn collections_of_everything_summarize() {
     for (x, n) in [(a, "One"), (b, "Two")] {
         w.at(x, COLLECTION).set(&v).unwrap();
         w.at(x, NAME).set(&n.to_string()).unwrap();
-        w.hold(home, x).unwrap();
+        w.at(home, osis::core::HOLDS).add(&osis::Strong(x)).unwrap();
     }
     w.commit().unwrap();
     // each: the other and the profile

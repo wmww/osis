@@ -68,7 +68,7 @@ pub fn create(db: &Osis, o: &Options, admin: ActorId, home: Tid) -> Result<Tid> 
     let c = w.create(admin, None)?;
     w.at(c, RETENTION).set(&setting)?;
     w.at(c, SETTINGS).set(&schema::Settings { name: o.name.clone(), edit: o.edit.clone().unwrap_or(EditMode::Purge), purge })?;
-    w.hold(home, c)?;
+    w.at(home, osis::core::HOLDS).add(&osis::Strong(c))?;
     w.commit()?;
     Ok(c)
 }

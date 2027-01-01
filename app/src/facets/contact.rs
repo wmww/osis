@@ -54,7 +54,7 @@ fn form_apply(d: &Data, t: Tid, act: &FormAct, text: &str) -> Result<()> {
             let key = d.db.aspect_key(ak)?;
             let entry = d.db.at(t, key.clone()).path(Path::root().push(old.as_str())).get()?.unwrap_or(Labeled { label: String::new(), pref: false });
             d.commit(|w| {
-                w.at(t, key.clone()).path(Path::root().push(old.as_str())).remove()?;
+                w.at(t, key.clone()).path::<osis::Value>(Path::root().push(old.as_str())).remove()?;
                 if !text.is_empty() {
                     w.at(t, key.clone()).path(Path::root().push(text)).set(&entry)?;
                 }

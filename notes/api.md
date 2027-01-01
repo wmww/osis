@@ -15,6 +15,7 @@ impl Osis {                                     // derefs to Reads; clones share
     async fn connect(login: &Login) -> Result<Osis>;              // the same handle, its node elsewhere
     fn close(self) -> Result<()>;                                 // Ok: the store is free
     fn addresses(&self) -> Result<Vec<Address>>;                  // where this node listens, to hand out
+    fn rotate_peer_address(&self) -> Result<()>;                  // who has an old address finds it no more (issues/api-and-the-model.md)
 }
 enum Store { Memory, Dir(PathBuf) }
 struct Net { listen: Vec<String>, serve: bool, dial: Vec<Address>, lan: bool }   // serve: this user's programs
@@ -28,13 +29,12 @@ impl Reads {
     fn aspects(&self, thing: Tid) -> Result<Vec<Ak>>;             // empty: nothing here
     fn backlinks(&self, thing: Tid, on: Option<&Ak>, after: Option<&Backlink>) -> Result<Page<Backlink>>;
     fn history(&self, of: &Scope, from: From, limit: usize) -> Result<Page<Commit>>;
-    fn commit(&self, id: CommitId) -> Result<Option<Commit>>;
     fn role(&self, thing: Tid) -> Result<Option<Role>>;           // what this handle may do now
     fn actors(&self, thing: Tid) -> Result<BTreeSet<ActorId>>;
     fn knows(&self, actor: ActorId) -> Result<bool>;              // can be given a role here
     fn links(&self) -> Result<Vec<Link>>;
     fn forks(&self) -> Result<(Vec<Vec<Taking>>, usize)>;
-    fn status(&self, thing: Tid) -> Result<Status>;               // of it and all it holds; the node root: everything
+    fn status(&self, thing: Tid) -> Result<Status>;               // of it alone; the node root: of everything here
 }
 impl At<Aspect<T>> {
     fn get(&self) -> Result<Option<T>>;
@@ -83,15 +83,15 @@ impl WriteAt<Signal<T>> {
 enum Purge { All, Commit(CommitId) }
 
 // ---- commits
-struct Commit { id: CommitId, author: ActorId, behind: Vec<ActorId>, time: Time, received: Time,
+struct Commit { id: CommitId, author: ActorId, behind: Vec<ActorId>, time: Time,
                 place: Place, reverts: Option<CommitId>, in_effect: bool }
 impl Commit {
     fn at<K: Key>(&self, thing: Tid, key: K) -> Option<Part<K::T>>;
     fn parts(&self) -> impl Iterator<Item = (Tid, Ak, Part<Value>)>;
 }
-struct Part<T> { valid: bool, body: Body<T>, edited: Option<Place> }
+struct Part<T> { body: Body<T>, edited: Option<Place> }       // edited: a fire replaced, then last
 enum Body<T> { Value(Option<T>), Purged(Option<ActorId>), NotHere, TooLarge }
-enum Scope { Thing(Tid), Aspects(Vec<(Tid, Ak)>), Fire(Tid, Ak, CommitId) }   // a signal's aspect: its fires
+enum Scope { Thing(Tid), Aspects(Vec<(Tid, Ak)>), Commit(CommitId) }   // a signal's aspect: its fires; a commit: it, then what replaced its fires
 enum From { Newest, Oldest, Before(Place), After(Place) }
 impl Place { fn at(time: Time) -> Place; }
 
@@ -138,7 +138,7 @@ Counted over the crate alone: 63 functions for 129, 37 public fields for 84, 38 
 | `actor`, `node_root` | the two nouns every program starts from |
 | `at`, `get`, `stream`, `path` | S2. `stream` reaches what is past memory |
 | `aspects`, `backlinks` | a thing's aspects, and the reference graph backwards |
-| `history`, `commit` | the model's accessible history, of values and signals alike |
+| `history` | the model's accessible history, of values and signals alike |
 | `role`, `actors`, `status`, `links`, `forks` | S2: no aspect holds the answer |
 | `knows` | S3: what is waited for before giving a stranger a role |
 | `watch`, a watch's `read`, `on_fire` | S3 |
@@ -200,16 +200,16 @@ let w = db.watch(move |w| {
 ```
 
 ## What goes, and into what
-- **Listeners** (`on_change` at aspect and path, `on_thing_change`, `on_grants_change`, `on_backlinks_change`, `on_status_change`, `on_write`), `ReadSet`, `tracking`, `sweep`, `Change`, `Origin`, `DerivedFrom`, `Subscription::detach`: `watch`.
+- **Listeners** (`on_change` at aspect and path, `on_thing_change`, `on_grants_change`, `on_backlinks_change`, `on_status_change`, `on_write`), `ReadSet`, `tracking`, `sweep`, `Change`, `Origin`, `DerivedFrom`: `watch`.
 - **Waits** (`wait_synced`, `wait_known`, `SyncScope`, `Stranded`): a watch of `status` or `knows`.
 - **Roles** (`grant`, `leave`, `end_link`, `GrantOpts`, `Reads`, `SetRoleOpts`): `set_role`. A link ends as its actor's role goes.
-- **Reads** `grants`: the aspect `GRANTS`. `holds`: `backlinks`. `has_content`: `aspects`. `settings_thing`, `publish_dial_on`: aspects of the node root. `created`: the oldest of `history`. `changed`: goes (S7).
+- **Reads** `grants`: the aspect `GRANTS`. `settings_thing`, `publish_dial_on`: aspects of the node root. `created`: the oldest of `history`.
 - **Undo** (`undo`, `redo`, both targets, `reverted_by`): a library over `history` and `revert` (S9). Text sessions and `Splice`: kit.
 - **Listings** (`writes`, `fired`, `versions`, `CommitQuery`'s filters, `CommitKind`, `CommitEvent`): `history`, and the caller filters.
-- **Writes**: `hold` and `unhold` are `add` and `remove` on `HOLDS`; `contribute` is `edit`; aspect and path have one set of acts; `overwrite`, `set_stream`, `SpliceItems`, `Expiry` go.
+- **Writes**: text sessions go to kit.
 - **Clients** (`add_client`, `clients`, `remove_client`, `rotate_client_secret`): the aspect `CLIENTS`. To remove one, destroy the thing behind it, which ends its actor everywhere.
 - **Retained copies** (both calls): a thing readable with no role is one; unhold it and it goes.
-- **Configuration**: `Config`, `AppConfig`, `Runtime`, `Lan`, `Dispatcher`, `NodeLogin`, `Url`, `listen`, `socket_url`, `has_store`, `now`, `WeakOsis`, `Close`, `MemStore`: `Net`, `Login`, or gone. osis runs on threads of its own.
+- **Configuration**: `Config`, `AppConfig`, `Runtime`, `Lan`, `Dispatcher`, `NodeLogin`, `Url`, `listen`, `socket_url`, `has_store`, `WeakOsis`, `Close`, `MemStore`: `Net`, `Login`, or gone. osis runs on threads of its own.
 - **Notifications** stay data, and are one record (kind, message, details, count, times, the things, actor and commit named) in place of a struct per kind.
 - `register_schema`, `aspect_key`, `DynamicAspectKey` and the key traits: `Schema` and `AnyKey`, with no state in the node.
 
@@ -217,7 +217,6 @@ let w = db.watch(move |w| {
 1. See when a thing was made or last changed, unless the thing keeps history or the app wrote the time.
 2. Be told whether a change came from this device, from another, or from something expiring: an app compares with what it knew, or reads the history.
 3. Replace a value whole so that what somebody else changed inside it at the same moment is lost.
-4. Give a node a new network key, so that whoever had its address no longer finds it.
 5. Announce a node on networks a broadcast does not reach (name it to dial instead).
 6. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
 7. Set how much one read may hold in memory (`osis --limit`).
@@ -225,15 +224,14 @@ let w = db.watch(move |w| {
 9. Hear of a write that arrives late and old, without reading that part of the history again.
 
 ## Unsure
-- `status` of a thing with all it holds: cheap to ask, maybe not to keep. And it must say `Synced` of what no other node may hold, or a wait on everything never ends.
+- `status` of everything must say `Synced` of what no other node may hold, or a wait on it never ends.
+- A part "not here": one whose blob is still to come. It turns on what the node holds, as an absent value read does until it arrives.
 - Whether a retained copy goes once unheld, and what of one held from a thing its reader may not write.
-- `edit` on a maximum or minimum: what an observation is there.
 - `grants` and the value of `roles.0` must be one answer, forks included.
 - **Likely to move after the design pass**: `Taking`, `choose_side`, `forks`; `Purge`; `may_grant`, which becomes deputize; `history` on `Grant`.
 
 ## Stages
 Each lands whole, callers moved, then the listing is read again. Today's order:
-1. **What plainly goes**: `changed`, `has_content`, `holds`, `now`, `detach`, `CommitKind::Snapshot`, `overwrite`, `set_stream`, `contribute`, `Expiry::In`, `rotate_peer_address`, `also_announce_to`.
 2. **Roles and sharing**: `set_role`, `GRANTS`, links.
 3. **Reads and watching**: `watch`; the listeners, waits and dispatcher go; `status` of a thing.
 4. **Commits**: `history`, `revert` in a `Write`; undo and text sessions move out.
@@ -261,7 +259,6 @@ The surface as it stands, by area. Each contract is its rustdoc. The rules it is
 ## Reads
 - `db.at(tid, key).get()`, `.path(p).get()`, `.path(p).stream()`. Values are plain snapshots.
 - Every read returns `Result`: a node that cannot answer is `Network`, never a default. Deleted and never written are not told apart. A thing's mint admin is not exposed: it is history.
-- `created` and `changed` are the earlier of written and received: one rule for clock skew, and no time field for apps to write.
 - **The read limit** bounds memory, not bytes of value (notes/decode-bounds.md). Past it a read is `TooLarge`: stream it, or read by path.
 - `ReadOnly` has every read and nothing else, and `Osis` derefs to it, so a read path that takes it cannot write.
 
@@ -274,12 +271,11 @@ The surface as it stands, by area. Each contract is its rustdoc. The rules it is
 `db.tracking(&set)` gives a `ReadOnly` whose every read also subscribes at its own address. The caller makes that handle: nothing subscribes by itself.
 
 ## Writes
-A `Write` gathers operations, and `commit()` makes one commit of them, of any size, or fails `Invalid` naming what clashed (durable beside ephemeral), before anything applies. It never splits. What a write says of one aspect (`purge_by`, `expires`, `purge_on_replace`, on `at`) is that aspect's alone, over the thing's setting and the key's default.
-- `set` makes the value equal, by a diff against what is stored, so an untouched field that differs is written back. It is for derived data and imports.
+A `Write` gathers operations, and `commit()` makes one commit of them, of any size, or fails `Invalid` naming what clashed (durable beside ephemeral), before anything applies. It never splits. What a write says of one aspect (`purge_by`, `ends`, `purge_on_replace`, before the act) is that aspect's alone, over the thing's setting and the key's default.
+- `set` makes the value equal, by a diff against what is stored, so an untouched field that differs is written back. It is for derived data and imports. With an end of its own (`ends`) it writes the whole value, an equal one too: the end is that of what this write wrote, and a presence mark lasts by being written again.
 - **`edit(&base, &new)`** writes only what the user changed since the app showed `base`: the rule for anything a user edits.
-- `overwrite` always writes the whole value.
-- Path operations work at any depth. One into a missing map entry creates it, so two first reactions both count.
-- `create(admin, expires)` has no default admin, as where a thing lives decides its readers and its cost. The same write must hold the thing somewhere.
+- A position inside a value (`path`) takes the same acts as the whole. One into a missing map entry creates it, so two first reactions both count.
+- `create(admin, ends)` has no default admin, as where a thing lives decides its readers and its cost. The same write must hold the thing somewhere.
 - **Roles are checked before signing**, so no write is made to be rejected elsewhere. `role_on` shares the rule.
 - `db.destroy(tid)` destroys a thing: later writes are ignored, and it cannot be undone. It is a role commit (spec/history.md §11), so a call of its own, as `grant` is.
 - Reads inside a write see committed state only.
@@ -299,14 +295,14 @@ One `Commit` type for all that is listed, heard or made (notes/listeners.md, The
 - **Undo/redo** go back over what this node made in a scope, or for a client what it made. `revert(id)` is for another's. `undo_target` names what would be undone, for a button's label. Only accessible history can be undone.
 
 ## Large values
-Reads give whole values up to the limit; `stream()` holds a chunk at a time. Links never appear in values. `set_stream` still holds the value whole (issues/api-deferred.md).
+Reads give whole values up to the limit; `stream()` holds a chunk at a time. Links never appear in values.
 
 ## Backlinks
 A value names a thing only as `Strong` or `Weak`. `backlinks` pages the things whose current values reference a thing, from data this node holds and may read.
 
 ## Sharing and roles
 Each call is one role commit made locally.
-- What a node holds is written with `Write::hold`. A grant alone makes no node hold anything.
+- What a node holds is a strong in some `holds.0`. A grant alone makes no node hold anything.
 - `grant` never lowers: that takes `set_role`, which also changes keys. It needs the other known here (`UnknownActor`; `wait_known` waits for it) and tells them nothing: hand them `locator(t)`.
 - `may_grant` is a flag, up to the actor's own role. To let someone add readers only: notes/permissions.md, May-grant.
 - `GrantOpts::reads`: a new actor reads everything by default; one granted `FromNow` is shown what came before only by `Reads::All`.

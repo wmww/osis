@@ -31,7 +31,7 @@ fn two_people() -> (Data, Data) {
 /// reaches the thing once it holds it).
 fn accept(d: &Data, other: &Data, t: osis::Tid) {
     let mut w = d.db.write();
-    w.hold(d.home().unwrap(), t).unwrap();
+    w.at(d.home().unwrap(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.commit().unwrap();
     sync(d, other);
 }
@@ -223,7 +223,6 @@ fn edited_time() {
     a.add_tag(n, tag).unwrap();
     a.db.grant(n, actor, Role::Read, GrantOpts::default()).unwrap();
     assert_eq!(a.changed(n).unwrap(), Some(made), "a strong or a grant is not an edit");
-    assert!(a.changed(n).unwrap().unwrap() <= a.db.now().unwrap().0);
 }
 
 /// Tagging a tag nests it; removing un-nests.

@@ -27,16 +27,13 @@ pub struct Grant {
     pub from_now: bool,
 }
 
-/// A commit's author and time, as the commit itself signs them (a `CommitKind::Snapshot` is reported
-/// as itself, never as the writes it stands in for): why a watch fired, a commit's, a thing's
-/// creation or last change (`Osis::created`, `Osis::changed`).
+/// A commit's author and time, as the commit itself signs them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stamp {
     /// The commit.
     pub id: CommitId,
     /// The actor it was written as, as everybody sees it. Checked only where a part of the commit is valid
-    /// (`Part::valid`). It says who made this commit, not who first wrote a value
-    /// the commit carries (a `CommitKind::Snapshot` is by the snapshot's writer).
+    /// (`Part::valid`). It says who made this commit.
     pub author: ActorId,
     /// Who wrote it as `author`, as far as this node may see: the actor whose role on `author`'s thing was used, then
     /// who wrote as that one, and so on. Empty for whoever has no role on that thing, and where `author` is a node.
@@ -403,13 +400,10 @@ impl Reader<'_> {
         Ok(self.e.usable_role(&tid, role))
     }
 
-    /// `ReadOnly::has_content`.
-    pub fn knows(&mut self, tid: Tid) -> Result<bool> {
+    /// Whether the thing is here with content: none of one cleared or only granted.
+    pub(crate) fn knows(&mut self, tid: Tid) -> Result<bool> {
         self.pending(tid)?;
-        if self.hidden(tid) {
-            return Ok(false);
-        }
-        Ok(self.e.knows(&tid) && self.e.has_content(&tid)?)
+        Ok(!self.hidden(tid) && self.e.knows(&tid) && self.e.has_content(&tid)?)
     }
 
     /// Whether the thing's creation is held: what a write or grant needs.
@@ -426,15 +420,6 @@ impl Reader<'_> {
         Ok(self.e.creation(&tid).map(|c| stamp(self.e, c, self.acting)))
     }
 
-    /// `ReadOnly::changed`: of the held commits writing its aspects (not `created.0`, role or ephemeral
-    /// ones) the one with the latest `shown()`, else its creation.
-    pub fn changed(&self, tid: Tid) -> Result<Option<Stamp>> {
-        self.pending(tid)?;
-        if self.hidden(tid) || self.e.destroyed(&tid) {
-            return Ok(None);
-        }
-        Ok(self.e.changed(&tid).map(|c| stamp(self.e, c, self.acting)))
-    }
 }
 
 impl ReadOnly {
@@ -502,13 +487,6 @@ impl ReadOnly {
         self.thing_read(tid, "role_on", crate::port::method::ROLE_ON, Filter::Due(Watch::RoleGraph), move |r| r.role_on(tid))
     }
 
-    /// Whether the thing is here with content. `false` for an unknown thing and for one with no
-    /// content, one cleared and equally one never written: a thing just created, or only
-    /// granted. Its creation being here needs no content, and is all a write needs.
-    pub fn has_content(&self, tid: Tid) -> Result<bool> {
-        self.thing_read(tid, "has_content", crate::port::method::HAS_CONTENT, thing(tid), move |r| r.knows(tid))
-    }
-
     pub(crate) fn has_record(&self, tid: Tid) -> bool {
         self.read_local(|r| r.has_record(tid))
     }
@@ -517,13 +495,6 @@ impl ReadOnly {
     /// is unknown here, or once it was destroyed (`Osis::destroy`, an expiry).
     pub fn created(&self, tid: Tid) -> Result<Option<Stamp>> {
         self.thing_read(tid, "created", crate::port::method::CREATED, Filter::Due(Watch::CommitsOf(tid)), move |r| r.created(tid))
-    }
-
-    /// When the thing's content last changed (a grant is no content write, a delete
-    /// is); its creation if never since. A commit known here only from a `CommitKind::Snapshot` is
-    /// not seen.
-    pub fn changed(&self, tid: Tid) -> Result<Option<Stamp>> {
-        self.thing_read(tid, "changed", crate::port::method::CHANGED, Filter::Due(Watch::CommitsOf(tid)), move |r| r.changed(tid))
     }
 
     /// Reads with `read` and runs `also` under the same engine lock (the dispatcher queues the
@@ -541,16 +512,6 @@ impl Osis {
     /// An aspect, as `ReadOnly::at`, with its listeners.
     pub fn at<K: AspectKey>(&self, tid: Tid, key: K) -> AspectRef<'_, K> {
         AspectRef { db: self, tid, key }
-    }
-
-    /// This node's wall clock: the time it stamps commits with,
-    /// for app timestamps. On a thin client, its node's: `Network` when it cannot be
-    /// reached.
-    pub fn now(&self) -> Result<Time> {
-        if !self.has_store() {
-            return self.forward(crate::port::method::NOW, ());
-        }
-        Ok(self.engine(|e| e.wall()))
     }
 
     /// Registers a callback built by `make` under the engine lock (so whatever `make` reads is

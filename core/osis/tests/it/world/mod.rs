@@ -251,7 +251,7 @@ impl World {
         self.may_strand(i);
         let home = crate::common::TestWrites::commit_with(self.db(i), |x| {
             let t = x.create(self.party(i), None)?;
-            x.hold(self.root(i), t)?;
+            x.at(self.root(i), osis::core::HOLDS).add(&osis::Strong(t))?;
             Ok(t)
         })
         .unwrap();
@@ -663,7 +663,7 @@ impl World {
         let (me, root) = (self.party(i), self.root(i));
         let t = crate::common::TestWrites::commit_with(self.db(i), |w| {
             let t = w.create(me, None)?;
-            w.hold(root, t)?;
+            w.at(root, osis::core::HOLDS).add(&osis::Strong(t))?;
             Ok(t)
         })?;
         self.log.things.push((t, i));
@@ -749,7 +749,7 @@ impl World {
     /// Node `i` drops its node root's strong to `t`: it holds `t` no more, whatever its role.
     pub fn unhold(&mut self, i: usize, t: Tid) -> osis::Result<()> {
         let root = self.root(i);
-        crate::common::TestWrites::commit_with(self.db(i), |x| x.unhold(root, t))?;
+        crate::common::TestWrites::commit_with(self.db(i), |x| x.at(root, osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(t))).remove())?;
         self.log.held.remove(&(t, i));
         Ok(())
     }

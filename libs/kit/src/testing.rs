@@ -82,7 +82,7 @@ pub fn check_views(d: &Data, pick: impl Fn(&ViewType) -> bool) -> Vec<String> {
         let mut w = d.db.write();
         let home = d.home().unwrap();
         let t = w.create(d.me().unwrap(), None).unwrap();
-        w.hold(home, t).unwrap();
+        w.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
         w.commit().unwrap();
         t
     };
@@ -361,7 +361,7 @@ fn held(d: &Data, g: Tid, t: Tid, add: bool) -> bool {
     if g == t {
         return false;
     }
-    d.commit(|w| if add { w.hold(g, t) } else { w.unhold(g, t) }).is_ok()
+    d.commit(|w| if add { w.at(g, osis::core::HOLDS).add(&osis::Strong(t)) } else { w.at(g, osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(t))).remove() }).is_ok()
 }
 
 fn mutated(v: &Value) -> Option<Value> {

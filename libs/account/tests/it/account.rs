@@ -14,7 +14,7 @@ fn dials(db: &Osis, t: Tid) -> Vec<Vec<u8>> {
 pub fn make(db: &Osis, a: &Account, name: &str) -> Tid {
     let mut w = db.write();
     let t = w.create(a.actor(), None).unwrap();
-    w.hold(a.home(), t).unwrap();
+    w.at(a.home(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.at(t, osis::core::NAME).set(&name.to_string()).unwrap();
     w.commit().unwrap();
     t
@@ -151,7 +151,7 @@ fn a_contact_is_added_beside_another_node_of_the_account() {
     // Alice is slow from here on
     let slow = net.hold(|m| (m.from, m.to) == (2, 0));
     net.run();
-    assert!(!bob.has_content(p).unwrap(), "the profile has not come");
+    assert!(bob.aspects(p).unwrap().iter().all(|a| a.core()), "the profile has not come");
     let mut add = std::pin::pin!(realm.add_contact(&bob, &link));
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     assert!(add.as_mut().poll(&mut cx).is_pending());
@@ -184,7 +184,7 @@ fn a_removed_contact_is_left() {
     assert_eq!(ba.realm().profile_of(&bob, who).unwrap(), None, "no longer recorded");
     let p = aa.realm().profile(&alice).unwrap().unwrap();
     assert!(!alice.grants(p).unwrap().contains_key(&ba.actor()), "left, as Alice sees");
-    assert!(!bob.has_content(p).unwrap());
+    assert!(bob.aspects(p).unwrap().is_empty());
 }
 
 // spec/links.md §1 Link, notes/accounts.md Minting: a link kept on the account's home is the account's:
@@ -222,8 +222,8 @@ fn a_realm_made_in_the_account() {
     let r = realm.thing();
     assert!(db.at(r, REALM).get().unwrap().is_some());
     assert_eq!(db.at(r, osis::core::NAME).get().unwrap().as_deref(), Some("Climbing"));
-    assert!(db.holds(a.home(), r).unwrap() && db.holds(r, realm.home()).unwrap());
-    assert!(!db.holds(db.node_root(), realm.home()).unwrap());
+    assert!(crate::holds(&db, a.home(), r) && crate::holds(&db, r, realm.home()));
+    assert!(!crate::holds(&db, db.node_root(), realm.home()));
     assert_eq!(db.role_on(r).unwrap(), Some(Role::Admin), "through the account");
     assert!(db.at(r, osis::core::RETENTION).get().unwrap().unwrap().retain_copies);
 }
@@ -375,7 +375,7 @@ fn an_account_cut_short_is_finished_by_making_it_again() {
         let db = osis::internals::create(on()).unwrap();
         faults.at(n, Fault::Crash);
         let whole = Account::make(&db).is_ok();
-        drop(db);
+        let _ = db.close();
         faults.revive();
         let db = osis::internals::open(on()).unwrap();
         let a = match Account::of(&db).unwrap() {
@@ -384,7 +384,7 @@ fn an_account_cut_short_is_finished_by_making_it_again() {
         };
         let held = db.at(db.node_root(), osis::core::HOLDS).get().unwrap().unwrap();
         assert_eq!(held.into_iter().map(|r| r.tid()).collect::<Vec<_>>(), [a.thing()], "cut at write {n}: the node root holds the account alone");
-        assert!(db.holds(a.thing(), a.home()).unwrap());
+        assert!(crate::holds(&db, a.thing(), a.home()));
         for t in [a.thing(), a.realm().profile(&db).unwrap().unwrap()] {
             assert_eq!(dials(&db, t).len(), 1, "cut at write {n}: the dial entry");
         }

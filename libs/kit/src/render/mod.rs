@@ -414,7 +414,7 @@ impl Ui {
         self.theme = Theme::named(sh.theme.as_deref());
         self.mode = sh.mode.clone();
         let dark = self.dark();
-        self.state.set_look(&self.data.db, dark);
+        self.state.set_look(dark);
         let look = Look::new(&self.theme, dark, sh.color.as_deref().and_then(parse));
         let layout = Layout { t: sh.t, home: sh.home, rail: !sh.home && self.rail_fits(rr, &look) };
         let rebuild = force || self.built.as_ref() != Some(&layout) || look != *self.look;
@@ -989,7 +989,7 @@ impl Ui {
                 }
                 Msg::Merged(k) => self.show_merge(rr, &k),
                 Msg::Redeemed(r) => self.redeemed(rr, r),
-                Msg::Tick => self.state.tick(&self.data.db),
+                Msg::Tick => self.state.tick(),
                 Msg::LongPress(seq) => {
                     if let Some(a) = self.host.attached.as_mut() {
                         a.input.long_press(rr, &mut *a.platform, seq);
