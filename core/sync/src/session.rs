@@ -105,13 +105,13 @@ impl Incoming {
         match self {
             Incoming::Greeted => Some(To::Opens),
             Incoming::Reply(to, ..) => Some(*to),
-            Incoming::Request(_, m) | Incoming::Push(m) => match m.kind() {
-                32 | 34 | 36 | 37 | 40 | 52..=54 => Some(To::Opens),
-                19 | 41 | 43 | 44 | 47 => Some(To::Streams),
-                14 => Some(To::Read),
-                24 | 25 | 27 | 28 if matches!(self, Incoming::Request(..)) => Some(To::Port),
-                29 if matches!(self, Incoming::Push(..)) => Some(To::Port),
-                _ => None,
+            Incoming::Request(_, m) | Incoming::Push(m) => match m {
+                Msg::Seek { .. } | Msg::Prove { .. } | Msg::Resume { .. } | Msg::NoRecord { .. } | Msg::Units { .. } | Msg::Ended { .. } | Msg::Show { .. } => Some(To::Opens),
+                Msg::Pull(_) | Msg::Fetch { .. } | Msg::Want { .. } | Msg::Stream(_) | Msg::Applied { .. } => Some(To::Streams),
+                Msg::Delete { .. } => Some(To::Read),
+                Msg::Auth { .. } | Msg::Call { .. } | Msg::Sub { .. } | Msg::Unsub { .. } | Msg::Notify { .. } => Some(To::Port),
+                // the session's own, and answers
+                Msg::Ping { .. } | Msg::Pong { .. } | Msg::Error { .. } | Msg::Ok { .. } | Msg::Status { .. } | Msg::FetchReply { .. } | Msg::Wanted { .. } | Msg::Reply { .. } | Msg::Found { .. } | Msg::Resumed { .. } | Msg::PullReply(_) => None,
             },
         }
     }

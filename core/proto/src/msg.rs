@@ -312,31 +312,81 @@ pub enum Flow {
     Push,
 }
 
-/// Each request kind and the kind that answers it, beside Error (spec/wire.md §11.2).
-const REQUESTS: [(u64, u64); 13] = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (36, 1), (40, 1), (41, 42), (47, 48)];
-const PUSHES: [u64; 6] = [29, 43, 44, 52, 53, 54];
+/// What version 1 says of a kind: its number, how it travels, the kind that answers a request beside Error, and whether
+/// its ids have the top bit set (spec/wire.md §11.2 Shared-set request ids).
+struct Kind {
+    number: u64,
+    flow: Flow,
+    answer: Option<u64>,
+    top_bit: bool,
+}
+
+/// Declares every kind once: a message without its line does not compile.
+macro_rules! kinds {
+    ($($m:ident = $number:literal, $flow:ident, $answer:expr, $top_bit:literal;)*) => {
+        const KINDS: &[Kind] = &[$(Kind { number: $number, flow: Flow::$flow, answer: $answer, top_bit: $top_bit }),*];
+
+        impl Msg {
+            pub fn kind(&self) -> u64 {
+                match self {
+                    $(Msg::$m { .. } => $number,)*
+                }
+            }
+        }
+    };
+}
+
+kinds! {
+    Error = 0, Reply, None, false;
+    Ok = 1, Reply, None, false;
+    Ping = 2, Request, Some(3), false;
+    Pong = 3, Reply, None, false;
+    Status = 11, Reply, None, false;
+    Delete = 14, Request, Some(11), false;
+    Fetch = 19, Request, Some(20), true;
+    FetchReply = 20, Reply, None, true;
+    Auth = 24, Request, Some(26), false;
+    Call = 25, Request, Some(26), false;
+    Reply = 26, Reply, None, false;
+    Sub = 27, Request, Some(26), false;
+    Unsub = 28, Request, Some(1), false;
+    Notify = 29, Push, None, false;
+    Seek = 32, Request, Some(33), false;
+    Found = 33, Reply, None, false;
+    Resume = 34, Request, Some(35), false;
+    Resumed = 35, Reply, None, false;
+    Prove = 36, Request, Some(1), false;
+    NoRecord = 40, Request, Some(1), true;
+    Pull = 41, Request, Some(42), true;
+    PullReply = 42, Reply, None, true;
+    Stream = 43, Push, None, false;
+    Applied = 44, Push, None, false;
+    Want = 47, Request, Some(48), true;
+    Wanted = 48, Reply, None, true;
+    Units = 52, Push, None, false;
+    Ended = 53, Push, None, false;
+    Show = 54, Push, None, false;
+}
+
+fn kind_of(number: u64) -> Option<&'static Kind> {
+    KINDS.iter().find(|k| k.number == number)
+}
 
 /// The flow of a kind version 1 knows, `None` for any other.
 pub fn flow(kind: u64) -> Option<Flow> {
-    if REQUESTS.iter().any(|(q, _)| *q == kind) {
-        Some(Flow::Request)
-    } else if PUSHES.contains(&kind) {
-        Some(Flow::Push)
-    } else {
-        (kind == 0 || REQUESTS.iter().any(|(_, a)| *a == kind)).then_some(Flow::Reply)
-    }
+    kind_of(kind).map(|k| k.flow)
 }
 
 /// Whether a message of kind `reply` answers a request of kind `request` (spec/wire.md §11.2):
 /// an Error answers any request; any other reply kind only its own requests.
 pub fn answers(request: u64, reply: u64) -> bool {
-    reply == 0 || REQUESTS.contains(&(request, reply))
+    reply == 0 || kind_of(request).is_some_and(|k| k.answer == Some(reply))
 }
 
 /// Kinds whose id has its top bit set: the shared set's and the stream's requests and their
-/// answers, Fetch and FetchReply among them (spec/wire.md §11.2 Shared-set request ids).
+/// answers, Fetch and FetchReply among them.
 pub fn top_bit_kind(kind: u64) -> bool {
-    matches!(kind, 19 | 20 | 40..=42 | 47 | 48)
+    kind_of(kind).is_some_and(|k| k.top_bit)
 }
 
 /// A frame body that is not a valid message: its kind and request id when readable (`read`;
@@ -395,41 +445,6 @@ pub fn peek_head(body: &[u8]) -> Option<(u64, Id)> {
 }
 
 impl Msg {
-    pub fn kind(&self) -> u64 {
-        use Msg::*;
-        match self {
-            Error { .. } => 0,
-            Ok { .. } => 1,
-            Ping { .. } => 2,
-            Pong { .. } => 3,
-            Status { .. } => 11,
-            Delete { .. } => 14,
-            Fetch { .. } => 19,
-            FetchReply { .. } => 20,
-            Auth { .. } => 24,
-            Call { .. } => 25,
-            Reply { .. } => 26,
-            Sub { .. } => 27,
-            Unsub { .. } => 28,
-            Notify { .. } => 29,
-            Seek { .. } => 32,
-            Found { .. } => 33,
-            Resume { .. } => 34,
-            Resumed { .. } => 35,
-            Prove { .. } => 36,
-            NoRecord { .. } => 40,
-            Pull(_) => 41,
-            PullReply(_) => 42,
-            Stream(_) => 43,
-            Applied { .. } => 44,
-            Want { .. } => 47,
-            Wanted { .. } => 48,
-            Units { .. } => 52,
-            Ended { .. } => 53,
-            Show { .. } => 54,
-        }
-    }
-
     /// The request id (0 in a push).
     pub fn id(&self) -> Id {
         use Msg::*;
