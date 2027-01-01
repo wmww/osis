@@ -248,7 +248,7 @@ struct Kept {
 
 impl Kept {
     fn of(r: &Reads, on: &On) -> Result<Kept> {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| ms(d));
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, ms);
         let none = Kept { ms: 0, since: None, now };
         let Some(s) = r.at(on.thing(), RETENTION).get()? else { return Ok(none) };
         // the shortest of what it keeps there

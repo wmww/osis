@@ -74,7 +74,8 @@ fn undo_and_redo_walk_the_acts() {
             assert!(!u().can_undo(&db, &db, &on).unwrap());
             assert_eq!(step(false), None, "the thing stays");
             assert!(!db.aspects(t).unwrap().is_empty());
-            (step(true), step(true));
+            step(true);
+            step(true);
             assert_eq!(step(true), None);
         }
         // a new act ends redo

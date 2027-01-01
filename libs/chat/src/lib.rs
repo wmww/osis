@@ -87,7 +87,7 @@ pub fn send(db: &Osis, c: Tid, m: &schema::Message) -> Result<CommitId> {
     let by = purge_by_of(db.at(c, SETTINGS).get()?.as_ref());
     let mut w = db.write();
     w.at(c, MSG).purge_by(by).fire(m)?;
-    Ok(w.commit()?.ok_or_else(|| Error::Invalid("nothing written".into()))?)
+    w.commit()?.ok_or_else(|| Error::Invalid("nothing written".into()))
 }
 
 /// Replaces one's own message `id` (the original's id) with `text`, keeping its name and reply.
