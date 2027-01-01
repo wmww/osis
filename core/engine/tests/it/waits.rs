@@ -256,14 +256,18 @@ fn each_part_joins_as_its_own_thing_is_known() {
 
 // spec/crdt.md §9 View, spec/data-model.md §6: a large value whose blobs are not here reads as absent, and with it the element or entry it is
 // of. A whole value written from that read leaves it where it is: it reads once the blobs came. What did read, and is left out, goes.
+// An undo of that puts back what was there.
 #[test]
 fn what_does_not_read_is_not_removed_by_a_whole_write() {
     let (mut nodes, x) = two();
     let who = nodes[1].engine.node_actor();
     nodes[0].engine.grant(&x, who, &grant(osis_base::Role::Write)).unwrap();
+    let kept = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
+    let setting = made(&mut nodes[0], |m| _ = m.set(x, &ct::RETENTION, &ct::RetentionSetting { default: Some(kept), ..Default::default() }).unwrap());
     for p in on(&mut nodes[0], &x) {
         nodes[1].receive(&p).unwrap();
     }
+    nodes[1].receive(&setting).unwrap();
     tick(&mut nodes, 1_000);
     let big = |c: &str| s(&c.repeat(osis_base::format::CHUNK_THRESHOLD + 1_000));
     let (here, away, new) = (big("h"), big("a"), s("new"));
@@ -300,9 +304,11 @@ fn what_does_not_read_is_not_removed_by_a_whole_write() {
                 let mut b = b.copy().unwrap();
                 b.engine.ingest(&second.bytes, second.blobs.iter().filter(|x| !late.contains(x)).cloned().collect()).unwrap();
                 b.clock.advance(1_000);
-                made(&mut b, |m| set(m, &now));
+                let written = made(&mut b, |m| set(m, &now));
                 b.engine.put_blobs(late).unwrap();
                 assert_eq!(len(b.engine.get(&x, &ak).unwrap()), 2, "{ak:?}, typed: {typed}: what is new, and what did not read");
+                b.engine.revert(&written.id).unwrap().unwrap();
+                assert_eq!(b.engine.get(&x, &ak).unwrap(), a.engine.get(&x, &ak).unwrap(), "{ak:?}, typed: {typed}: undone, what was there");
             }
         }
     }

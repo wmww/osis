@@ -769,6 +769,12 @@ fn diff_writes_every_stored_key_of_a_projected_key() {
     };
     assert_eq!((records(0).count(), records(2).count()), (2, 2));
     assert_eq!(sort(got), sort(want));
+    // in this view it reads as set; one that types all sees what was left too
+    state.join(Fragment::Map(d));
+    let Some(Value::Map(all)) = state.read() else { panic!("map") };
+    let new = Value::Str("new".into());
+    let left = [(Value::Int(0), new.clone()), (Value::Int(1), new), (Value::Int(5), Value::Str("old".into())), (Value::Int(6), Value::Int(5))];
+    assert_eq!(all.into_iter().collect::<Vec<_>>(), left);
 }
 
 /// §5.5: a removal, of a reference as of any value, resets the elements held alone: in any join
