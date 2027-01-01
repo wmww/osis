@@ -191,10 +191,9 @@
 //! A value names a thing only by a reference, and the writer always says which kind: a `Strong`
 //! says the target belongs with the thing holding it, a `Weak` only points. `Tid` converts into
 //! either with `.into()`.
-//! `backlinks(t, query)` pages through the things whose current values reference `t`, with the
-//! aspect and the kind.
+//! `backlinks` pages through the references to a thing in current values, each with its thing and its aspect.
 //! ```
-//! # use osis::{BacklinkQuery, Config, MemStore, Osis, RefKind, Store, Value, Weak};
+//! # use osis::{Config, MemStore, Osis, Store, Value, Weak};
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let link = db.aspect_key("note:link.0")?;
 //! let mut w = db.write();
@@ -203,21 +202,20 @@
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(b))?;
 //! w.at(a, link.clone()).set(&Weak(b).into())?;
 //! w.commit()?;
-//! let page = db.backlinks(b, &BacklinkQuery::default())?;
-//! let found: Vec<_> = page.backlinks.iter().map(|l| (l.tid, l.ak.as_str(), l.kind)).collect();
-//! assert!(found.contains(&(a, "note:link.0", RefKind::Weak)));
-//! assert!(found.contains(&(db.node_root(), "holds.0", RefKind::Strong)), "what holds b");
+//! let page = db.backlinks(b, None, None)?;
+//! let found: Vec<_> = page.items.iter().map(|l| (l.thing, l.aspect.as_str(), l.strong)).collect();
+//! assert!(found.contains(&(a, "note:link.0", false)));
+//! assert!(found.contains(&(db.node_root(), "holds.0", true)), "what holds b");
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
-//! # Commits, undo, redo, revert
-//! `writes` lists the commits in a scope, anyone's, each with its parts: those still in the read or
-//! kept by history (`fired` lists a signal's). `undo` and `redo` revert this handle's own newest
-//! commit or undo in a scope; `revert` reverts any commit. Only a commit in accessible history is undone
-//! (the thing's setting, `core::RETENTION`, set by its admins), and only from accessible history is
-//! anything written back: without a setting keeping it, any undo is `NotUndoable`, on every node.
+//! # History and reverting
+//! `history` shows the commits on a thing or on aspects of it, anyone's, each with what it wrote there: as far back as the
+//! thing keeps them (its setting `core::RETENTION`, which its admins write; without one, nothing). A commit that is in
+//! history can be taken back (`Write::revert`), and a revert is a commit like any other, so it can be taken back too.
+//! What a user's Undo takes back is for the app to say: `commit` gives the ID to remember.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value, Scope, CommitQuery, CommitKind, History, Time};
+//! # use osis::{Config, MemStore, Osis, Store, Value, Scope, Start, History, Time};
 //! # use osis::core::{RETENTION, RetentionEntry, RetentionSetting};
 //! # use std::time::Duration;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
@@ -226,7 +224,7 @@
 //! let mut w = db.write();
 //! let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! // what is replaced stays a day, so an undo can write it back
+//! // what is replaced stays a day, so a revert can write it back
 //! let day = History::AfterReplaced(Duration::from_secs(86_400));
 //! let entry = RetentionEntry { history: Some(day), ..Default::default() };
 //! w.at(t, RETENTION).set(&RetentionSetting { default: Some(entry), ..Default::default() })?;
@@ -234,13 +232,13 @@
 //! w.commit()?;
 //! let mut w = db.write();
 //! w.at(t, k.clone()).set(&Value::Int(2))?;
-//! w.commit()?;
-//! let u = db.undo(&Scope::Thing(t))?.unwrap();
+//! let change = w.commit()?.unwrap();
+//! let mut w = db.write();
+//! w.revert(change)?;
+//! let undo = w.commit()?.unwrap();
 //! assert_eq!(db.at(t, k.clone()).get()?, Some(Value::Int(1)));
-//! let undos = db.writes(&Scope::Thing(t), &CommitQuery { kinds: vec![CommitKind::Revert], ..Default::default() })?;
-//! assert_eq!(undos.commits[0], u);
-//! db.redo(&Scope::Thing(t))?;
-//! assert_eq!(db.at(t, k).get()?, Some(Value::Int(2)));
+//! let newest = db.history(&Scope::Thing(t), Start::Newest, 10)?.items.remove(0);
+//! assert_eq!((newest.id, newest.reverts), (undo, Some(change)));
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -327,15 +325,15 @@
 //!
 //! # Signals
 //! A key marked `~` is a signal: it has no current value, so it is fired (`fire`), not written,
-//! and its fires are listed (`fired`) and heard (`on_fire`), not read. Code generated from a schema
+//! and its fires are in the `history` and heard (`on_fire`), not read. Code generated from a schema
 //! gives it as a `Signal<T>`, on which value calls (`get`, `set`, ...) do not compile,
 //! as signal calls do not on an `Aspect<T>`; a key from `aspect_key` takes both, its reads of the
 //! other kind finding nothing and its writes of the other kind failing `commit` with `Invalid`.
 //! Each fire is a commit `on_fire` hears once where it applies. An ephemeral one (`+~`)
 //! reaches only the nodes connected now that read the thing, and nobody holds it: `on_fire`
-//! hears it as it was fired, and no page shows it. Otherwise each fire is listed by `fired` as
+//! hears it as it was fired, and no page shows it. Otherwise each fire is in the `history` for as
 //! long as its thing's setting (`core::RETENTION`) keeps the key's history, and a purge removes
-//! one; a fire the setting keeps no history for is `Invalid`; an undo leaves it (the key reads
+//! one; a fire the setting keeps no history for is `Invalid`; a revert leaves it (the key reads
 //! absent before and after).
 //! ```
 //! # use osis::{Body, Config, MemStore, Osis, Store, Value};
@@ -353,17 +351,16 @@
 //! let mut w = db.write();
 //! w.at(t, ring.clone()).fire(&Value::Bool(true))?;
 //! w.commit()?;
-//! assert_eq!(rx.recv().unwrap(), Some(Body::Held(Some(Value::Bool(true)))));
+//! assert_eq!(rx.recv().unwrap(), Some(Body::Value(Some(Value::Bool(true)))));
 //! assert_eq!(db.at(t, ring).get()?, None);
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
 //! A durable fire can be replaced by its author (`replace`): it then reads as its newest
-//! replacement, in its place and under its own id, everywhere a fire is read: pages, `commit`
-//! (one fire by id, as a reply quoting it reads it) and `on_fire`. Its history is `versions`, and
-//! `Purge::Commit` of the fire deletes every version of it.
+//! replacement, in its place and under its own ID. `Scope::Commit` has the fire as it was written and each replacement after
+//! it, so the newest there is how it reads now, as a reply that quotes it wants it. `Purge::Commit` of the fire deletes them all.
 //! ```
-//! # use osis::{Body, CommitQuery, Config, MemStore, Osis, Store, Value};
+//! # use osis::{Body, Config, MemStore, Osis, Scope, Start, Store, Value};
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! // the thing keeps its fires for good
 //! let keep = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
@@ -375,15 +372,15 @@
 //! let say = db.aspect_key("app:say~0")?;
 //! let mut w = db.write();
 //! w.at(t, say.clone()).fire(&Value::Str("helo".into()))?;
-//! let msg = w.commit()?.unwrap().stamp.id;
+//! let msg = w.commit()?.unwrap();
 //! let mut w = db.write();
 //! w.at(t, say.clone()).replace(msg, &Value::Str("hello".into()))?;
 //! w.commit()?;
-//! let shown = db.at(t, say.clone()).commit(msg)?.unwrap();
+//! let shown = db.history(&Scope::Aspects(vec![(t, say.name())]), Start::Newest, 10)?.items.remove(0);
 //! let part = shown.at(t, say.clone()).unwrap();
-//! assert_eq!(part.body, Body::Held(Some(Value::Str("hello".into()))));
+//! assert_eq!((shown.id, part.body), (msg, Body::Value(Some(Value::Str("hello".into())))));
 //! assert!(part.edited.is_some());
-//! assert_eq!(db.at(t, say).versions(msg, &CommitQuery::default())?.commits.len(), 2);
+//! assert_eq!(db.history(&Scope::Commit(msg), Start::Oldest, 10)?.items.len(), 2);
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -445,8 +442,8 @@ mod value_type;
 mod watch;
 mod write;
 
-pub use backlinks::{Backlink, BacklinkPage, BacklinkQuery};
-pub use commit_id::{CommitFrom, CommitId, CommitPos};
+pub use backlinks::Backlink;
+pub use commit_id::{CommitId, Place, Start};
 pub use clients::{Client, ClientSecret};
 pub use error::{Error, Result};
 pub use forks::{Taking, Took};
@@ -454,17 +451,17 @@ pub use handle::{Close, Config, AppConfig, MemStore, Osis, Reads, Store, WeakOsi
 pub use net::{Lan, Runtime};
 pub use keys::{DynamicAspectKey, core};
 pub use large::ValueStream;
-pub use read::{AspectRef, Grant, PathRef, Stamp};
+pub use read::{AspectRef, Grant, PathRef};
 pub use retention::History;
 pub use share::{Address, LinkInfo, Link, LinkOpts, RoleOpts, Url};
 pub use syncing::{Status, SyncState};
 pub use thin::{NodeLogin, socket_url};
-pub use commits::{Body, Commit, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
+pub use commits::{Body, Commit, Page, Part, Scope};
 pub use value_type::{NestedType, RecordField, TypeCase, ValueType};
 pub use watch::{Hearing, Watch};
 pub use write::{Purge, Write, WriteAt};
 
-pub use osis_base::{ActorId, Ak, Float, Ref, RefKind, Role, Strong, Tid, Value, ValueMap, ValueSet, Weak};
+pub use osis_base::{ActorId, Ak, Float, Ref, Role, Strong, Tid, Value, ValueMap, ValueSet, Weak};
 pub use osis_base::{AkError, Time, ActorIdParseError, TidParseError};
 pub use osis_schema::{Aspect, AspectKey, CaseId, Codec, FieldId, Path, PathError, PathErrorKind, PurgeBy, Signal, SignalKey, Step, ValueKey, p};
 

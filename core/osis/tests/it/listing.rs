@@ -1,11 +1,11 @@
 //! Commit listings and their listeners (notes/api.md Commits): which parts a commit shows (in the
-//! read, kept by history until its bound, purged and still listed by its header, this node's own invalid write), at an
+//! read, kept by history until its bound, purged and still listed by its header), at an
 //! aspect, a thing and the things it holds, typed and untyped; pages, memory commits; delete for
 //! everyone.
 
 use osis::internals::Internals as _;
 use crate::common::*;
-use osis::{Body, CommitFrom, CommitId, CommitKind, CommitQuery, Error, Osis, Scope, Tid, Value};
+use osis::{Body, CommitId, Error, Osis, Scope, Start, Tid, Value};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
@@ -30,19 +30,17 @@ fn thing(db: &Osis) -> Tid {
 fn say(db: &Osis, t: Tid, x: &str) -> CommitId {
     let mut w = db.write();
     w.at(t, untyped("t:msg.0")).set(&s(x)).unwrap();
-    w.commit().unwrap().unwrap().stamp.id
+    w.commit().unwrap().unwrap()
 }
 
-/// The bodies of what was written at `(t, k)`, oldest first: content commits and reverts, not the
-/// snapshots any writer may add (notes/api.md Delete for everyone).
+/// The bodies of what was written at `(t, k)`, oldest first.
 fn bodies(db: &Osis, t: Tid, k: &osis::Ak) -> Vec<Body<Value>> {
-    let q = CommitQuery { kinds: vec![CommitKind::Content, CommitKind::Revert], ..page(CommitFrom::Oldest, 100) };
-    db.writes(&one(t, &key(k.clone())), &q).unwrap().commits.iter().map(|c| part(c, t, k).body).collect()
+    db.history(&one(t, &key(k.clone())), Start::Oldest, 100).unwrap().items.iter().map(|c| part(c, t, k).body).collect()
 }
 
 /// A page of `k`'s commits through a watch, each time it reads otherwise: the ids listed.
 fn watch(db: &Osis, t: Tid, k: osis::Ak) -> (osis::Watch, Receiver<Vec<CommitId>>) {
-    follow(db, move |r| r.writes(&one(t, &key(k.clone())), &page(CommitFrom::Oldest, 100)).unwrap().commits.iter().map(|c| c.stamp.id).collect())
+    follow(db, move |r| r.history(&one(t, &key(k.clone())), Start::Oldest, 100).unwrap().items.iter().map(|c| c.id).collect())
 }
 
 /// What it was last told.
@@ -52,7 +50,7 @@ fn heard(db: &Osis, rx: &Receiver<Vec<CommitId>>) -> Option<Vec<CommitId>> {
 }
 
 // spec/validity.md §2, notes/api.md Commits: through
-// the API a page carries value, author, times, kind and validity; a watch of a page hears a new commit; a page past the cap ends early and says more.
+// the API a page carries value and author; a watch of a page hears a new commit; a page past the cap ends early and says more.
 #[test]
 fn page_and_listener() {
     let db = db(0);
@@ -60,32 +58,30 @@ fn page_and_listener() {
     let (_w, rx) = watch(&db, t, msg());
     let a = say(&db, t, "one");
     assert_eq!(heard(&db, &rx), Some(vec![a]));
-    let c = db.at(t, key(msg())).commit(a).unwrap().unwrap();
-    let p = part(&c, t, &msg());
-    assert_eq!((p.body, p.valid, c.stamp.author, c.kind), (Body::Held(Some(s("one"))), true, db.author(), CommitKind::Content));
+    let c = commit(&db, a).unwrap();
+    assert_eq!((part(&c, t, &msg()).body, c.author), (Body::Value(Some(s("one"))), db.author()));
     say(&db, t, "two");
-    let got = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Newest, 10)).unwrap();
-    assert_eq!(got.commits.iter().map(|c| part(c, t, &msg()).body).collect::<Vec<_>>(), vec![Body::Held(Some(s("two"))), Body::Held(Some(s("one")))]);
+    let got = db.history(&one(t, &untyped("t:msg.0")), Start::Newest, 10).unwrap();
+    assert_eq!(got.items.iter().map(|c| part(c, t, &msg()).body).collect::<Vec<_>>(), vec![Body::Value(Some(s("two"))), Body::Value(Some(s("one")))]);
     assert!(!got.more);
-    assert!(got.commits[0].stamp.received.0 > 0);
     for i in 0..osis::internals::COMMIT_PAGE {
         say(&db, t, &format!("m{i}"));
     }
-    let got = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Newest, usize::MAX)).unwrap();
-    assert_eq!(got.commits.len(), osis::internals::COMMIT_PAGE);
+    let got = db.history(&one(t, &untyped("t:msg.0")), Start::Newest, usize::MAX).unwrap();
+    assert_eq!(got.items.len(), osis::internals::COMMIT_PAGE);
     assert!(got.more);
-    let next = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Before(got.commits.last().unwrap().pos()), 1)).unwrap();
-    assert_eq!(next.commits.len(), 1);
+    let next = db.history(&one(t, &untyped("t:msg.0")), Start::Before(got.items.last().unwrap().place), 1).unwrap();
+    assert_eq!(next.items.len(), 1);
     // an unknown thing: empty, not an error
-    let none = db.writes(&one(Tid::from_bytes([7; 24]), &untyped("t:msg.0")), &page(CommitFrom::Newest, 5)).unwrap();
-    assert!(none.commits.is_empty() && !none.more);
+    let none = db.history(&one(Tid::from_bytes([7; 24]), &untyped("t:msg.0")), Start::Newest, 5).unwrap();
+    assert!(none.items.is_empty() && !none.more);
 }
 
 // spec/history.md §13 (Listed parts), §3 Accessible history, spec/sync-compaction.md §1 trigger, notes/api.md
 // Commits: a register keeping no history lists only its live write, and once the trigger compacts
 // it (no setting keeps it while live) only the snapshot carrying it; one keeping history, declared
 // or per write, lists every write until its keep bound, then only the live one again; a signal key
-// lists no writes, a value key no fires.
+// is of its fires alone.
 #[test]
 fn listed_while_in_read_or_kept_api_commits() {
     let c = clock();
@@ -93,7 +89,7 @@ fn listed_while_in_read_or_kept_api_commits() {
     typed_any(&db, &["t:kept.0"]);
     let t = thing(&db);
     let (plain, decl) = (ak("t:plain.0"), ak("t:kept.0"));
-    let held = |v: &str| Body::Held(Some(s(v)));
+    let held = |v: &str| Body::Value(Some(s(v)));
     for v in ["a", "b", "c"] {
         db.commit_set(t, key(plain.clone()), &s(v)).unwrap();
         assert_eq!(bodies(&db, t, &plain), vec![], "no history: nothing is listed");
@@ -105,9 +101,6 @@ fn listed_while_in_read_or_kept_api_commits() {
     c.advance(2 * 86_400_000);
     assert_eq!(bodies(&db, t, &decl), vec![held("c")], "past the bound: the current write alone");
     assert_eq!(bodies(&db, t, &msg()).len(), 3, "forever");
-    // listing an aspect whose writes keep no history is no error; nor a crossing of kinds
-    assert!(db.writes(&one(t, &key(ak("t:log~0"))), &CommitQuery::default()).unwrap().commits.is_empty());
-    assert!(db.at(t, key(plain.clone())).fired(&CommitQuery::default()).unwrap().commits.is_empty());
 }
 
 // spec/history.md §13 (Listed parts), notes/api.md Commits (listeners): a replaced part leaving
@@ -122,7 +115,7 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     let t = thing(&db);
     let (k, plain) = (ak("t:kept.0"), ak("t:plain.0"));
     let timer = || db.engine(|e| e.clock_next().map(|t| t.0));
-    let x = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("x"))).stamp.id;
+    let x = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("x")));
     commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("y")));
     let first = timer();
     assert!(first.is_some(), "the kept aspect's wake, listened or not");
@@ -133,21 +126,21 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     assert_eq!(timer(), first, "no history kept: no wake of its own");
     let u = thing(&db);
     let (_before, rx) = watch(&db, u, k.clone());
-    let a = commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("a"))).stamp.id;
+    let a = commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("a")));
     commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("b")));
     // replaced while no listener was on it
     let (_late, rx2) = watch(&db, t, k.clone());
     heard(&db, &rx);
     heard(&db, &rx2);
-    let live = |t: Tid| db.writes(&one(t, &key(k.clone())), &page(CommitFrom::Newest, 1)).unwrap().commits[0].stamp.id;
+    let live = |t: Tid| db.history(&one(t, &key(k.clone())), Start::Newest, 1).unwrap().items[0].id;
     c.advance(2 * 86_400_000);
     db.engine(|e| e.tick().unwrap());
     assert!(!heard(&db, &rx).unwrap().contains(&a), "told leaving");
     assert_eq!(heard(&db, &rx2), Some(vec![live(t)]), "{x:?} to a watch begun after its replacement too");
-    assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b")))], "as a page reads");
+    assert_eq!(bodies(&db, u, &k), vec![Body::Value(Some(s("b")))], "as a page reads");
     commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("d")));
     assert!(!heard(&db, &rx).unwrap().contains(&a), "never listed again");
-    assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b"))), Body::Held(Some(s("d")))]);
+    assert_eq!(bodies(&db, u, &k), vec![Body::Value(Some(s("b"))), Body::Value(Some(s("d")))]);
 }
 
 // spec/history.md §13 (Listed parts: a purged part is listed while a body of it replaced at its own
@@ -161,27 +154,27 @@ fn a_purge_lists_no_part_that_had_left_the_listing() {
     typed_any(&db, &["t:kept.0"]);
     let t = thing(&db);
     let k = ak("t:kept.0");
-    let a = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("a"))).stamp.id;
-    let b = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("b"))).stamp.id;
+    let a = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("a")));
+    let b = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("b")));
     c.advance(2 * 86_400_000);
     db.engine(|e| e.tick().unwrap());
-    assert_eq!(bodies(&db, t, &k), vec![Body::Held(Some(s("b")))], "a left the listing");
+    assert_eq!(bodies(&db, t, &k), vec![Body::Value(Some(s("b")))], "a left the listing");
     commit_with(&db, |w| w.at(t, key(k.clone())).purge(osis::Purge::Commit(a)));
-    assert_eq!(bodies(&db, t, &k), vec![Body::Held(Some(s("b")))], "purged by commit: a stays unlisted");
+    assert_eq!(bodies(&db, t, &k), vec![Body::Value(Some(s("b")))], "purged by commit: a stays unlisted");
     // b is live, but its keep counted from its own `ts` has passed: purged, it lists nowhere;
     // c, written now, lists as purged
-    let c = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("c"))).stamp.id;
+    let c = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("c")));
     let mut w = db.write();
     for x in [b, c] {
         w.at(t, key(k.clone())).purge(osis::Purge::Commit(x)).unwrap();
     }
     w.commit().unwrap();
     let got = bodies(&db, t, &k);
-    assert!(got.len() == 1 && matches!(got[0], Body::Purged { .. }), "both purged: c alone listed, as purged: {got:?}");
+    assert!(got.len() == 1 && matches!(got[0], Body::Purged(_)), "both purged: c alone listed, as purged: {got:?}");
 }
 
-// notes/api.md Commits (the commit): a commit writing two things lists at each with its part there alone; `at` decodes a part typed, a mismatching body reading `Held(None)` with a `mismatch`
-// notification; and `w.commit()` returns the commit with every part.
+// notes/api.md Commits (the commit): a commit writing two things lists at each with its part there alone; `at` decodes a part typed, a mismatching body reading `Value(None)` with a `mismatch`
+// notification; and the commit by its ID has every part.
 #[test]
 fn a_commit_lists_with_its_parts_in_the_scope() {
     let db = db(0);
@@ -192,23 +185,23 @@ fn a_commit_lists_with_its_parts_in_the_scope() {
     w.at(a, untyped("t:msg.0")).set(&s("on a")).unwrap();
     w.at(b, n.clone()).set(&Value::Int(5)).unwrap();
     let made = w.commit().unwrap().unwrap();
-    let got = db.writes(&one(a, &untyped("t:msg.0")), &CommitQuery::default()).unwrap().commits;
+    let got = db.history(&one(a, &untyped("t:msg.0")), osis::Start::Newest, usize::MAX).unwrap().items;
     let here = |c: &osis::Commit| c.parts().map(|(t, _, _)| t).collect::<Vec<_>>();
-    assert_eq!((got.len(), got[0].stamp.id, here(&got[0])), (1, made.stamp.id, vec![a]));
-    let c = &made;
+    assert_eq!((got.len(), got[0].id, here(&got[0])), (1, made, vec![a]));
+    let c = &commit(&db, made).unwrap();
     let mut parts: Vec<_> = c.parts().map(|(t, k, p)| (t, k.as_str().to_string(), p.body.clone())).collect();
     parts.sort_by_key(|p| p.1.clone());
-    assert_eq!(parts, vec![(a, "t:msg.0".to_string(), Body::Held(Some(s("on a")))), (b, "t:n.0".to_string(), Body::Held(Some(Value::Int(5))))]);
-    assert_eq!(c.at(b, n.clone()).unwrap().body, Body::Held(Some(Value::Int(5))), "typed");
+    assert_eq!(parts, vec![(a, "t:msg.0".to_string(), Body::Value(Some(s("on a")))), (b, "t:n.0".to_string(), Body::Value(Some(Value::Int(5))))]);
+    assert_eq!(c.at(b, n.clone()).unwrap().body, Body::Value(Some(Value::Int(5))), "typed");
     assert_eq!(c.at(a, n.clone()), None, "no part there");
-    let at_b = db.writes(&Scope::Thing(b), &CommitQuery::default()).unwrap().commits;
-    assert_eq!((at_b[0].stamp.id, here(&at_b[0])), (made.stamp.id, vec![b]), "listed at the other thing too");
+    let at_b = db.history(&Scope::Thing(b), osis::Start::Newest, usize::MAX).unwrap().items;
+    assert_eq!((at_b[0].id, here(&at_b[0])), (made, vec![b]), "listed at the other thing too");
     // a mismatching body
     let odd = commit_with(&db, |w| w.at(b, key(ak("t:n.0"))).set(&s("not an int")));
-    let got = db.writes(&one(b, &n), &page(CommitFrom::Newest, 1)).unwrap().commits;
-    assert_eq!(got[0].stamp.id, odd.stamp.id);
-    assert_eq!(got[0].at(b, n.clone()).unwrap().body, Body::Held(None));
-    assert_eq!(part(&got[0], b, &ak("t:n.0")).body, Body::Held(Some(s("not an int"))), "the untyped key shows it");
+    let got = db.history(&one(b, &n), Start::Newest, 1).unwrap().items;
+    assert_eq!(got[0].id, odd);
+    assert_eq!(got[0].at(b, n.clone()).unwrap().body, Body::Value(None));
+    assert_eq!(part(&got[0], b, &ak("t:n.0")).body, Body::Value(Some(s("not an int"))), "the untyped key shows it");
     assert!(crate::common::notified(&db).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Mismatch(_))), "a mismatch told");
 }
 
@@ -223,31 +216,31 @@ fn purge_commit_is_delete_for_everyone() {
     let t = thing(&db);
     let a = say(&db, t, "secret");
     let b = say(&db, t, "next");
-    let (_w, rx) = follow(&db, move |r| part(&r.at(t, key(msg())).commit(a).unwrap().unwrap(), t, &msg()).body);
+    let (_w, rx) = follow(&db, move |r| part(&commit(r, a).unwrap(), t, &msg()).body);
     db.settle().unwrap();
     let mut w = db.write();
     w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a)).unwrap();
-    let rq = w.commit().unwrap().unwrap().stamp.id;
-    let got = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Oldest, 10)).unwrap();
-    assert!(!got.commits.iter().any(|c| c.stamp.id == rq), "the request is not listed");
-    let written: Vec<_> = got.commits.iter().filter(|c| c.kind == CommitKind::Content).collect();
-    assert_eq!(written.iter().map(|c| c.stamp.id).collect::<Vec<_>>(), vec![a, b]);
-    assert_eq!(part(written[0], t, &msg()).body, Body::Purged { by: rq, author: Some(db.author()) });
-    assert_eq!(part(written[1], t, &msg()).body, Body::Held(Some(s("next"))));
+    let rq = w.commit().unwrap().unwrap();
+    let got = db.history(&one(t, &untyped("t:msg.0")), Start::Oldest, 10).unwrap();
+    assert!(!got.items.iter().any(|c| c.id == rq), "the request is not listed");
+    let written: Vec<_> = got.items.iter().collect();
+    assert_eq!(written.iter().map(|c| c.id).collect::<Vec<_>>(), vec![a, b]);
+    assert_eq!(part(written[0], t, &msg()).body, Body::Purged(Some(db.author())));
+    assert_eq!(part(written[1], t, &msg()).body, Body::Value(Some(s("next"))));
     assert_eq!(db.at(t, untyped("t:msg.0")).get().unwrap(), Some(s("next")));
     db.settle().unwrap();
-    assert!(matches!(rx.try_iter().last(), Some(Body::Purged { .. })));
+    assert!(matches!(rx.try_iter().last(), Some(Body::Purged(_))));
     // a register's live write purged, no history kept: it leaves no trace, listed nowhere
     // (spec/history.md §13 Listed parts), and the register reads what it replaced
     let x = commit_with(&db, |w| w.at(t, key(ak("t:reg.0"))).set(&s("x")));
-    commit_with(&db, |w| w.at(t, key(ak("t:reg.0"))).purge(osis::Purge::Commit(x.stamp.id)));
+    commit_with(&db, |w| w.at(t, key(ak("t:reg.0"))).purge(osis::Purge::Commit(x)));
     assert_eq!(bodies(&db, t, &ak("t:reg.0")), vec![], "not listed");
     assert_eq!(db.at(t, untyped("t:reg.0")).get().unwrap(), None);
     // an ephemeral write is purged as a durable one, by a durable request of its own
     // (notes/ephemeral.md Principle): beside an ephemeral write it is refused
     let e = commit_with(&db, |w| w.at(t, key(ak("t:x+.0"))).set(&s("eph")));
     assert_eq!(db.at(t, key(ak("t:x+.0"))).get().unwrap(), Some(s("eph")));
-    commit_with(&db, |w| w.at(t, key(ak("t:x+.0"))).purge(osis::Purge::Commit(e.stamp.id)));
+    commit_with(&db, |w| w.at(t, key(ak("t:x+.0"))).purge(osis::Purge::Commit(e)));
     assert_eq!(db.at(t, key(ak("t:x+.0"))).get().unwrap(), None);
     let mut w = db.write();
     w.at(t, key(ak("t:x+.0"))).set(&s("again")).unwrap();
@@ -278,18 +271,18 @@ fn page_bound_counts_large_values() {
     put(2 << 20, 1);
     put(2 << 20, 2);
     put(2 << 20, 3);
-    let list = |from| db.writes(&one(t, &key(k.clone())), &page(from, 10)).unwrap();
-    let got = list(CommitFrom::Oldest);
-    assert_eq!(got.commits.len(), 2, "stops past the bound");
+    let list = |from| db.history(&one(t, &key(k.clone())), from, 10).unwrap();
+    let got = list(Start::Oldest);
+    assert_eq!(got.items.len(), 2, "stops past the bound");
     assert!(got.more);
-    assert_eq!(part(&got.commits[0], t, &k).body, Body::Held(Some(Value::Bytes(vec![1; 2 << 20]))), "its bytes, no link");
-    let next = list(CommitFrom::After(got.commits[1].pos()));
-    assert_eq!(next.commits.len(), 1);
+    assert_eq!(part(&got.items[0], t, &k).body, Body::Value(Some(Value::Bytes(vec![1; 2 << 20]))), "its bytes, no link");
+    let next = list(Start::After(got.items[1].place));
+    assert_eq!(next.items.len(), 1);
     assert!(!next.more);
-    let last = next.commits[0].pos();
+    let last = next.items[0].place;
     put(4 << 20, 4);
-    let huge = list(CommitFrom::After(last));
-    assert_eq!(part(&huge.commits[0], t, &k).body, Body::TooLarge { limit: 3 << 20 });
+    let huge = list(Start::After(last));
+    assert_eq!(part(&huge.items[0], t, &k).body, Body::TooLarge);
 }
 
 // spec/history.md §8 (fixed retention; which carries no `expires`): a setting with an
@@ -313,20 +306,20 @@ fn purge_takes_no_setting_expiry() {
     db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&rules)).unwrap();
     let mut w = db.write();
     w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a)).unwrap();
-    let rq = w.commit().unwrap().unwrap().stamp.id;
-    let got = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Oldest, 1)).unwrap();
-    assert_eq!(part(&got.commits[0], t, &msg()).body, Body::Purged { by: rq, author: Some(db.author()) });
+    w.commit().unwrap().unwrap();
+    let got = db.history(&one(t, &untyped("t:msg.0")), Start::Oldest, 1).unwrap();
+    assert_eq!(part(&got.items[0], t, &msg()).body, Body::Purged(Some(db.author())));
     // beside a write of the thing that does take it: one commit
     let mut w = db.write();
     w.at(t, untyped("t:msg.0")).set(&s("y")).unwrap();
-    let b = w.commit().unwrap().unwrap().stamp.id;
+    let b = w.commit().unwrap().unwrap();
     let mut w = db.write();
     w.at(t, untyped("t:other.0")).set(&s("z")).unwrap();
     w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(b)).unwrap();
     let done = w.commit().unwrap().unwrap();
-    assert!(done.parts().all(|(_, ak, _)| ak.as_str() != "purge.0"), "an app is told of no purge.0 write: {done:?}");
-    let got = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Oldest, 8)).unwrap();
-    assert!(got.commits.iter().any(|k| k.stamp.id == b && part(k, t, &msg()).body == Body::Purged { by: done.stamp.id, author: Some(db.author()) }), "{got:?}");
+    assert!(commit(&db, done).iter().flat_map(|c| c.parts()).all(|(_, ak, _)| ak.as_str() != "purge.0"), "an app is told of no purge.0 write: {done:?}");
+    let got = db.history(&one(t, &untyped("t:msg.0")), Start::Oldest, 8).unwrap();
+    assert!(got.items.iter().any(|k| k.id == b && part(k, t, &msg()).body == Body::Purged(Some(db.author()))), "{got:?}");
 }
 
 // notes/api.md (the setting): `core::RETENTION` and the engine's `ct::RETENTION` are
@@ -383,6 +376,6 @@ fn purge_goes_under_its_thing_whatever_its_commit_writes() {
             other(w)?;
             w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a))
         });
-        assert!(bodies(&db, t, &msg()).iter().all(|b| matches!(b, Body::Purged { .. })), "{v}");
+        assert!(bodies(&db, t, &msg()).iter().all(|b| matches!(b, Body::Purged(_))), "{v}");
     }
 }

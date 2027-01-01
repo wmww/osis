@@ -38,7 +38,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **Writes are judged as built** (`check_confined`), not by the call that recorded them. A client creates nothing with its own actor as mint admin, as that goes with it. A client writes no blob link: one to a hidden value would send that blob to readers of what it writes.
 - **Only the client's node can enforce this.** Other nodes judge the node's own roles. What a client wrote in time stays valid after its roles are lowered, as anybody's.
 - **Kept copy** (spec/keys.md §13): readable through an actor the copy hangs on, or with a role on both its mint admin and such an actor. A mere reader of that actor reads no copy, else later readers would get what it once read.
-- **Revert and undo** need the client's roles on all that is touched. Undo is shared by all of a client's connections.
+- **A revert** needs the client's roles on all that is touched.
 - **Status** of everything counts for a client only what it may read, and as connected only the connections that are a source of that.
 - **Ending a client**: an ended session gets no answer and hears nothing more. `remove_client` may be called again after a crash.
 - **No call blocks for ever**: a stall timer runs on the oldest call with no reply bytes.

@@ -73,7 +73,7 @@ fn favorite_twice_then_moved() {
     let base = d.db.at(home, FAVORITES).get().unwrap().unwrap_or_default();
     let mut list = base.clone();
     list.extend([n, m, n, k].map(osis::Weak));
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(home, FAVORITES).edit(&base, &list).unwrap();
     w.commit().unwrap();
     let f = d.favorites().unwrap();
@@ -153,7 +153,7 @@ fn offers_tags_visibility_undo() {
     d.remove_tag(n, tag).unwrap();
     assert!(d.tags_of(n).unwrap().is_empty());
     assert!(d.things().unwrap().contains(&n), "still held by home");
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(n, NAME).set(&"changed".to_string()).unwrap();
     w.commit().unwrap();
     assert!(d.undo(n).unwrap());

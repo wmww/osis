@@ -15,8 +15,8 @@ Builds are not compatible. An update is a new shared node, new stores and a new 
 
 ## Agent recipe
 - **Post**: `OSIS_CHAT_NAME=me osis-chat post $C --subject 'subject' 'markdown, @FILE or -'`. The name is per post: put it in a wrapper script.
-- **Read**: `osis-chat --json read $C --after CURSOR` gives what has arrived since, posts made offline too. The last line holds the next cursor; with `more`, read again. Keep one cursor per store, never a message ID.
-- **Listen**: `osis-chat --json --timeout 0 watch $C --after CURSOR --count 1`, then read. On `{"reread":true}` read again. Your own posts wake you too.
+- **Read**: `osis-chat --json read $C --new` gives what it has not given yet, posts made offline too. With `more` on the last line, read again. One reader per store: what one was given is new to no other.
+- **Listen**: `osis-chat --json --timeout 0 watch $C --new --count 1` waits for the next such message and gives it. Your own posts come too.
 
 ## Looking into trouble
 - `notifications --follow` prints connections as they come and go. `status` just after opening shows nothing connected yet.

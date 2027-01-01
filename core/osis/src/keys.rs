@@ -107,8 +107,8 @@ pub mod core {
     /// On a node root (`node_root()`): what the node tells its user, fired by the node alone and
     /// read by it alone: errors and warnings about its data, its peers and its store, each a
     /// `Notification` naming what it is about. Listen with `on_fire(db.node_root(), NOTIFICATION, ..)`,
-    /// list with `fired`; a report's later occurrences raise its `count`, an edit of the same
-    /// fire (`versions`). Kept as the node root's `RETENTION` says (written at first start; a
+    /// list with `Reads::history`; a report's later occurrences raise its `count`, each a replacement of the same
+    /// fire. Kept as the node root's `RETENTION` says (written at first start; a
     /// setting keeping none turns them off). A kind this build does not know reads as `kind:
     /// None`, its `message` and `details` still there.
     pub use osis_schema::core_types::NOTIFICATION;
@@ -120,7 +120,7 @@ pub mod core {
 /// at run time). The first test is the same setup taking every allowed call, so each failing
 /// one fails for its one forbidden call.
 /// ```
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
+/// # use osis::{Scope, Start, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// # let keep = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
@@ -133,22 +133,20 @@ pub mod core {
 /// w.commit().unwrap();
 /// let mut w = db.write();
 /// w.at(t, PING).fire(&1).unwrap();
-/// let fire = w.commit().unwrap().unwrap().stamp.id;
+/// let fire = w.commit().unwrap().unwrap();
 /// let mut w = db.write();
 /// w.at(t, PING).replace(fire, &2).unwrap();
 /// w.commit().unwrap();
-/// let _ = db.at(t, N).commit(fire).unwrap();
-/// assert!(db.at(t, PING).commit(fire).unwrap().is_some());
-/// assert_eq!(db.at(t, PING).versions(fire, &CommitQuery::default()).unwrap().commits.len(), 2);
 /// let _ = db.at(t, N).get().unwrap();
 /// let _ = db.at(t, N).path(p![]).get::<i64>().unwrap();
-/// assert_eq!(db.at(t, PING).fired(&CommitQuery::default()).unwrap().commits.len(), 1);
+/// assert_eq!(db.history(&Scope::Aspects(vec![(t, PING.name())]), Start::Newest, 9).unwrap().items.len(), 1);
+/// assert_eq!(db.history(&Scope::Commit(fire), Start::Newest, 9).unwrap().items.len(), 2);
 /// let _ = db.on_fire(t, PING, |_| {});
 /// ```
 ///
 /// `get` on a signal:
 /// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
+/// # use osis::{Scope, Start, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// let _ = db.at(t, PING).get();
@@ -156,7 +154,7 @@ pub mod core {
 ///
 /// `set` on a signal:
 /// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
+/// # use osis::{Scope, Start, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// let _ = w.at(t, PING).set(&1);
@@ -164,23 +162,15 @@ pub mod core {
 ///
 /// `fire` on a value key:
 /// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
+/// # use osis::{Scope, Start, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// let _ = w.at(t, N).fire(&1);
 /// ```
 ///
-/// `fired` on a value key:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = db.at(t, N).fired(&CommitQuery::default());
-/// ```
-///
 /// `on_fire` on a value key:
 /// ```compile_fail,E0277
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
+/// # use osis::{Scope, Start, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// let _ = db.on_fire(t, N, |_| {});

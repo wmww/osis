@@ -1,22 +1,16 @@
-//! Commits (notes/api.md Commits; spec/history.md §13 Listing, §14 Undo, spec/crdt.md §4.6): one `Commit` for every
-//! commit the API shows, listed at an address (a value aspect's or a scope's writes, a signal's
-//! fires); the fires of a signal heard as they come; and undo, redo and revert. A part of a commit is
-//! listed while it is in its aspect's read, kept by history until its keep bound, purged and still
-//! listed by its header, or this node's own invalid write; a commit is listed at an address while it has a
-//! listed part there. Nothing is stored for it: a revert is a commit naming the commit it
-//! reverts; a commit is in effect while no revert in effect names it; undo and redo pick a commit
-//! (`undo_target`, `redo_target`) and revert it. Reverting a thing's creation deletes the thing.
+//! Commits (notes/api.md Commits; spec/history.md §13 Listing): one `Commit` for every commit the API shows, in
+//! `Reads::history` or heard by `on_fire`. A part is shown while it is in accessible history, purged ones by their headers.
+//! Nothing is stored for it: a revert is a commit naming the commit it reverts, and a commit is in effect while no revert in
+//! effect names it.
 
-use crate::commit_id::{CommitFrom, CommitId, CommitPos};
+use crate::commit_id::{CommitId, Place, Start};
 use crate::error::{Error, Result};
 use crate::handle::{Inner, Osis, Reads};
 use crate::port::method;
-use crate::read::{AspectRef, Reader, Stamp, ak_of, lenient};
-use crate::watch::{Heard, Hearing, digest, lock};
-use osis_base::{ActorId, Ak, Tid, Ts, Value};
-use osis_commit::Kind;
-use osis_engine::engine::listing::{CommitRow, PartBody};
-use osis_engine::undo::Reverted;
+use crate::read::{Reader, ak_of, lenient};
+use crate::watch::{Heard, Hearing, digest};
+use osis_base::{ActorId, Ak, Tid, Time, Value};
+use osis_engine::engine::listing::{CommitPos, CommitRow, PartBody, PartRow};
 use osis_schema::{AspectKey, SignalKey};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Weak;
@@ -27,88 +21,47 @@ use std::sync::Weak;
 #[doc(hidden)]
 pub const COMMIT_PAGE: usize = 256;
 
-/// Which aspects a listing, undo or redo ranges over; resolved when used. `Thing`
-/// covers durable value aspects; an ephemeral aspect (a cursor, a selection) is in scope
-/// only when named by `Aspects`. A signal is in none: its fires are listed at its key.
+/// What `Reads::history` is asked about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// Every aspect of a thing (a document).
+    /// A thing's durable values: every aspect of it but signals and what is ephemeral.
     Thing(Tid),
-    /// These aspects (a form).
+    /// These aspects: a value's edits, a signal's fires.
     Aspects(Vec<(Tid, Ak)>),
+    /// One commit, and after it each that replaced a fire of it (`WriteAt::replace`), every one as it was written.
+    /// Nothing for a commit that is itself a replacement: it shows at the fire it replaces.
+    Commit(CommitId),
 }
 
-/// What a commit is, from its header.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum CommitKind {
-    /// Content written.
-    Content,
-    /// A content commit reverting another (an undo, or a redo: a revert of a revert).
-    Revert,
-    /// Who holds which role, and what keeps that working.
-    Role,
-}
-
-/// A page of commits to list: where it starts, how many at most, and filters. Empty filters match
-/// everything.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommitQuery {
-    /// Where the page starts, and which way it goes.
-    pub from: CommitFrom,
-    /// At most this many (`None`: as many as a page holds).
-    pub limit: Option<usize>,
-    /// By any of these authors (`Stamp::author`).
-    pub authors: Vec<ActorId>,
-    /// Of any of these kinds.
-    pub kinds: Vec<CommitKind>,
-    /// Whether no revert in effect reverts it.
-    pub in_effect: Option<bool>,
-}
-
-/// A page of commits, in the direction asked for.
-#[derive(Clone, Debug, PartialEq)]
-pub struct CommitPage {
-    /// The commits, in the order asked for.
-    pub commits: Vec<Commit>,
-    /// More commits may lie that way: past `limit`, a page's cap or the read limit.
+/// A page of what there is, in the order asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page<T> {
+    /// What is on it.
+    pub items: Vec<T>,
+    /// There may be more that way, past the last.
     pub more: bool,
 }
 
-/// What is here of a part's body.
+/// What a commit wrote at one aspect.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body<T> {
-    /// Its value, as the commit wrote it (`None`: the write holds no whole value of the key's
-    /// type, a removal or a path write, or it does not read as that type: a `mismatch`
-    /// notification).
-    Held(Option<T>),
-    /// Held, and above `AppConfig::read_limit`.
-    TooLarge {
-        /// The limit it is above.
-        limit: u64,
-    },
-    /// Purged, on every honest node: the part stays to say so.
-    Purged {
-        /// The purge.
-        by: CommitId,
-        /// Whom it is by (`Stamp::author`; `None`: not known here).
-        author: Option<ActorId>,
-    },
-    /// Not on this node yet: known of, and still to arrive. Not an absence.
-    NotFetched,
+    /// Its value. `None`: it wrote no whole value of the key's type, as a removal or an edit inside the value does not.
+    Value(Option<T>),
+    /// It was purged, by this actor where that is known here.
+    Purged(Option<ActorId>),
+    /// It has not reached this node yet.
+    NotHere,
+    /// It is above the read limit.
+    TooLarge,
 }
 
-/// One aspect's part of a commit: what it wrote there.
+/// One aspect's part of a commit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part<T> {
-    /// Valid here, now: it may change. The commit's author is verified
-    /// exactly when it is. An invalid part is listed only where this node wrote it.
-    pub valid: bool,
-    /// What is here of what it wrote; for a fire its author replaced (`replace`), of the newest
-    /// replacement.
+    /// What it wrote there. Of a fire that was replaced (`WriteAt::replace`), what replaced it last.
     pub body: Body<T>,
-    /// The place of the replacement `body` is of (`None`: the fire as written). Its earlier
-    /// versions: `versions`.
-    pub edited: Option<CommitPos>,
+    /// The place of the commit that replaced it last, where `body` is that one's.
+    pub edited: Option<Place>,
 }
 
 /// Reports a typed read's `Mismatch` at the node a commit was read from. Not part of what a
@@ -128,50 +81,49 @@ impl std::fmt::Debug for Reporter {
     }
 }
 
-/// A commit: who made it and when, what kind, what reverts what, and its parts where it was asked for. One just written
-/// (`Write::commit`) shows all of its parts.
+/// A commit, with its parts where it was asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Commit {
-    /// Which commit, who made it and when.
-    pub stamp: Stamp,
-    /// What kind of commit it is.
-    pub kind: CommitKind,
+    /// Its name.
+    pub id: CommitId,
+    /// The actor it was written as, as everybody sees it. Verified.
+    pub author: ActorId,
+    /// Who wrote it as `author`, as far as this node may see: the actor whose role on `author`'s thing was used, then
+    /// who wrote as that one, and so on. Empty for whoever has no role on that thing, and where `author` is a node.
+    pub behind: Vec<ActorId>,
+    /// When it was written, by its writer's clock.
+    pub time: Time,
+    /// Where it is among others (`Start`).
+    pub place: Place,
     /// The commit it reverts.
     pub reverts: Option<CommitId>,
-    /// Known reverts of it, oldest first.
-    pub reverted_by: Vec<CommitId>,
-    /// No revert in effect reverts it.
+    /// No revert that is itself in effect reverts it.
     pub in_effect: bool,
     parts: Vec<(Tid, Ak, Part<Value>)>,
     report: Reporter,
 }
 
 impl Commit {
-    /// Its place, for `CommitFrom::Before` and `After`.
-    pub fn pos(&self) -> CommitPos {
-        self.stamp.pos()
-    }
-
-    /// Its part on `k` of `t`, decoded as `k`'s type (`None`: no listed part there).
-    pub fn at<K: AspectKey>(&self, t: Tid, k: K) -> Option<Part<K::T>> {
-        let ak = ak_of(&k).ok()?;
-        let (_, _, p) = self.parts.iter().find(|(pt, pa, _)| *pt == t && *pa == ak)?;
+    /// Its part on `key` of `thing`, read as `key`'s type. `None`: it has none there that is shown.
+    pub fn at<K: AspectKey>(&self, thing: Tid, key: K) -> Option<Part<K::T>> {
+        let ak = ak_of(&key).ok()?;
+        let (_, _, p) = self.parts.iter().find(|(pt, pa, _)| *pt == thing && *pa == ak)?;
         let body = match &p.body {
-            Body::Held(v) => Body::Held(v.as_ref().and_then(|v| {
-                lenient(t, &ak, k.decode(v), |d| {
+            Body::Value(v) => Body::Value(v.as_ref().and_then(|v| {
+                lenient(thing, &ak, key.decode(v), |d| {
                     if let Some(i) = self.report.0.as_ref().and_then(Weak::upgrade) {
                         Osis::internal(i, None).engine(|e| e.notify(d));
                     }
                 })
             })),
-            Body::TooLarge { limit } => Body::TooLarge { limit: *limit },
-            Body::Purged { by, author } => Body::Purged { by: *by, author: *author },
-            Body::NotFetched => Body::NotFetched,
+            Body::Purged(by) => Body::Purged(*by),
+            Body::NotHere => Body::NotHere,
+            Body::TooLarge => Body::TooLarge,
         };
-        Some(Part { valid: p.valid, body, edited: p.edited })
+        Some(Part { body, edited: p.edited })
     }
 
-    /// Every part, untyped.
+    /// Every part shown, whatever its type.
     pub fn parts(&self) -> impl Iterator<Item = (Tid, &Ak, &Part<Value>)> {
         self.parts.iter().map(|(t, a, p)| (*t, a, p))
     }
@@ -180,16 +132,16 @@ impl Commit {
     fn bytes(&self) -> usize {
         self.parts.iter().fold(0usize, |n, (_, _, p)| {
             n.saturating_add(match &p.body {
-                Body::Held(Some(v)) => osis_base::cbor::encoded_len(v),
-                Body::TooLarge { .. } => usize::MAX,
+                Body::Value(Some(v)) => osis_base::cbor::encoded_len(v),
+                Body::TooLarge => usize::MAX,
                 _ => 0,
             })
         })
     }
 
     /// A commit of these fields, reporting nowhere (`reporting`).
-    pub(crate) fn of(stamp: Stamp, kind: CommitKind, reverts: Option<CommitId>, reverted_by: Vec<CommitId>, in_effect: bool, parts: Vec<(Tid, Ak, Part<Value>)>) -> Commit {
-        Commit { stamp, kind, reverts, reverted_by, in_effect, parts, report: Reporter::default() }
+    pub(crate) fn of(place: Place, author: ActorId, behind: Vec<ActorId>, reverts: Option<CommitId>, in_effect: bool, parts: Vec<(Tid, Ak, Part<Value>)>) -> Commit {
+        Commit { id: CommitId(place.0.id), author, behind, time: place.0.ts.wall_ms(), place, reverts, in_effect, parts, report: Reporter::default() }
     }
 
     /// Reports mismatches at `db`'s node (a commit a thin client read).
@@ -199,201 +151,113 @@ impl Commit {
     }
 }
 
-/// What a commit is, from its header's kind and whether it reverts one.
-fn kind_of(k: Kind, reverts: bool) -> CommitKind {
-    match k {
-        Kind::Content if reverts => CommitKind::Revert,
-        // (a snapshot is listed nowhere)
-        Kind::Content | Kind::Snapshot => CommitKind::Content,
-        Kind::Role => CommitKind::Role,
+impl Scope {
+    /// Whether a part on `ak` of `tid` is in it.
+    fn holds(&self, tid: Tid, ak: &Ak) -> bool {
+        match self {
+            Scope::Thing(t) => *t == tid && !ak.ephemeral() && !ak.signal(),
+            Scope::Aspects(v) => v.iter().any(|(t, a)| *t == tid && a == ak),
+            Scope::Commit(_) => true,
+        }
     }
-}
 
-/// Where commits are listed and heard.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Address {
-    /// The value aspects of a scope (an aspect's: `Scope::Aspects` naming it).
-    Writes(Scope),
-    /// A signal's fires.
-    Fired(Tid, Ak),
-    /// A durable signal's fire and its replacements, each as written.
-    Versions(Tid, Ak, CommitId),
-}
-
-impl Address {
     /// The things it is on.
-    pub(crate) fn things(&self) -> Vec<Tid> {
+    fn things(&self, r: &Reader<'_>) -> BTreeSet<Tid> {
         match self {
-            Address::Writes(Scope::Thing(t)) | Address::Fired(t, _) | Address::Versions(t, _, _) => vec![*t],
-            Address::Writes(Scope::Aspects(v)) => v.iter().map(|(t, _)| *t).collect::<BTreeSet<_>>().into_iter().collect(),
-        }
-    }
-
-    /// Whether a part on `ak` of `tid` is at this address.
-    pub(crate) fn holds(&self, tid: Tid, ak: &Ak) -> bool {
-        match self {
-            Address::Fired(t, a) | Address::Versions(t, a, _) => *t == tid && a == ak && ak.signal(),
-            Address::Writes(_) if ak.signal() => false,
-            Address::Writes(Scope::Aspects(v)) => v.iter().any(|(t, a)| *t == tid && a == ak),
-            Address::Writes(Scope::Thing(t)) => *t == tid && !ak.ephemeral(),
+            Scope::Thing(t) => [*t].into(),
+            Scope::Aspects(v) => v.iter().map(|(t, _)| *t).collect(),
+            Scope::Commit(c) => r.v.header(&c.0).iter().flat_map(|h| h.aspects.iter().map(|a| a.tid)).filter(|t| !r.hidden(*t)).collect(),
         }
     }
 }
 
-/// Relations judged for a listing, each commit's once.
+/// Which commits are in effect, each judged once for a page.
 #[derive(Default)]
-struct Relations {
-    reverters: HashMap<CommitId, Vec<CommitId>>,
-    in_effect: HashMap<CommitId, bool>,
-}
+struct Effect(HashMap<CommitId, bool>);
 
-impl Relations {
-    fn reverters(&mut self, e: &osis_engine::View, c: CommitId) -> Vec<CommitId> {
-        self.reverters.entry(c).or_insert_with(|| e.reverters(&c.0).into_iter().map(CommitId).collect()).clone()
-    }
-
+impl Effect {
     /// No revert in effect reverts it (reverts are newer than what they revert, so this ends).
-    fn in_effect(&mut self, e: &osis_engine::View, c: CommitId) -> bool {
-        if let Some(b) = self.in_effect.get(&c) {
+    fn of(&mut self, e: &osis_engine::View, c: CommitId) -> bool {
+        if let Some(b) = self.0.get(&c) {
             return *b;
         }
-        let b = !self.reverters(e, c).into_iter().any(|r| self.in_effect(e, r));
-        self.in_effect.insert(c, b);
+        let b = !e.reverters(&c.0).into_iter().any(|r| self.of(e, CommitId(r)));
+        self.0.insert(c, b);
         b
     }
 }
 
-/// `row` as a `Commit` (`limit`: the bound its links materialize under). A link whose value
-/// cannot be read here (a blob to come, or another's bad link: no one's error) reads as not
-/// fetched; any other failure is returned.
-fn commit_of(r: &mut Reader<'_>, rel: &mut Relations, row: CommitRow, limit: usize) -> Result<Commit> {
-    let id = CommitId(row.id);
+/// `row` as a `Commit` with its valid parts in `scope`, its links read up to `limit` bytes; `None` where there is none. A
+/// link whose value cannot be read here (a blob to come, or another's bad link: no one's error) reads as not here; any other
+/// failure is returned.
+fn commit_of(r: &mut Reader<'_>, effect: &mut Effect, row: CommitRow, scope: &Scope, limit: usize) -> Result<Option<Commit>> {
     let mut parts = Vec::with_capacity(row.parts.len());
     for p in row.parts {
+        // (what this node wrote and nobody takes is no history: two nodes tell one: notes/api-design.md, statement 7)
+        if !p.valid || !scope.holds(p.tid, &p.ak) {
+            continue;
+        }
         let body = match p.body {
-            PartBody::Held(None) => Body::Held(None),
+            PartBody::Held(None) => Body::Value(None),
             PartBody::Held(Some(v)) => match r.materialized(&p.tid, &p.ak, row.id, v, limit) {
-                Ok(v) => Body::Held(Some(v)),
-                Err(Error::TooLarge { .. }) => Body::TooLarge { limit: limit as u64 },
-                Err(Error::Invalid(_)) => Body::NotFetched,
+                Ok(v) => Body::Value(Some(v)),
+                Err(Error::TooLarge { .. }) => Body::TooLarge,
+                Err(Error::Invalid(_)) => Body::NotHere,
                 Err(e) => return Err(e),
             },
-            PartBody::TooLarge => Body::TooLarge { limit: limit as u64 },
-            PartBody::Purged(by) => Body::Purged { by: CommitId(by), author: r.v.header(&by).map(|h| h.author()) },
-            PartBody::Dropped | PartBody::NotFetched => Body::NotFetched,
+            PartBody::TooLarge => Body::TooLarge,
+            PartBody::Purged(by) => Body::Purged(r.v.header(&by).map(|h| h.author())),
+            PartBody::Dropped | PartBody::NotFetched => Body::NotHere,
         };
-        parts.push((p.tid, p.ak, Part { valid: p.valid, body, edited: p.version.map(CommitPos) }));
+        parts.push((p.tid, p.ak, Part { body, edited: p.version.map(Place) }));
     }
-    let reverted_by = rel.reverters(&r.v, id);
-    let in_effect = rel.in_effect(&r.v, id);
-    let stamp = Stamp::new(id, row.author, crate::read::behind(&r.v, &id.0, r.acting), row.ts, row.received);
-    Ok(Commit::of(stamp, kind_of(row.kind, row.undoes.is_some()), row.undoes.map(CommitId), reverted_by, in_effect, parts))
-}
-
-/// Whether `c` passes `q`'s filters.
-fn matches(q: &CommitQuery, c: &Commit) -> bool {
-    (q.authors.is_empty() || q.authors.contains(&c.stamp.author))
-        && (q.kinds.is_empty() || q.kinds.contains(&c.kind))
-        && q.in_effect.is_none_or(|b| c.in_effect == b)
-}
-
-/// The undo and redo candidates of a scope, newest first: with the revert depth (0 for a commit,
-/// odd for an undo, even above 0 for a redo).
-struct Found {
-    id: CommitId,
-    /// This node, or the client asking, made it (`read::made_by`).
-    mine: bool,
-    kind: CommitKind,
-    in_effect: bool,
-    depth: usize,
+    if parts.is_empty() {
+        return Ok(None);
+    }
+    let id = CommitId(row.id);
+    let behind = crate::read::behind(&r.v, &id.0, r.acting);
+    Ok(Some(Commit::of(Place::of(row.ts, id), row.author, behind, row.undoes.map(CommitId), effect.of(&r.v, id), parts)))
 }
 
 impl Reads {
-    /// A page of the commits listed in `scope`: those with a listed part on one of its value
-    /// aspects, each with its parts there alone. A page costs what it shows of the commits it
-    /// walks, however long the history and however much else they wrote. An unknown thing, or one the caller may not read, has
-    /// none.
-    pub fn writes(&self, scope: &Scope, q: &CommitQuery) -> Result<CommitPage> {
-        self.listing(&Address::Writes(scope.clone()), q)
+    /// A page of the commits in `of`, at most `limit`, each with its parts there alone. What it shows is the history the thing
+    /// keeps (`core::RETENTION`), so an aspect keeping none has none, its current value's writer included. Nothing for what
+    /// is not here or may not be read. A page costs what it shows, however long the history and however much else the
+    /// commits wrote.
+    pub fn history(&self, of: &Scope, from: Start, limit: usize) -> Result<Page<Commit>> {
+        self.history_within(of, from, limit, usize::MAX)
     }
 
-    /// The commit `undo` of `scope` would revert now: none or one. Fails as `undo` would
-    /// (`NotUndoable`: it needs content not in accessible history, or it would write nothing;
-    /// nothing older instead), so a UI can disable its Undo by it.
-    pub fn undo_target(&self, scope: &Scope) -> Result<Option<Commit>> {
-        self.target(scope, false)
+    /// `history`, at most `budget` bytes of bodies.
+    pub(crate) fn history_within(&self, of: &Scope, from: Start, limit: usize, budget: usize) -> Result<Page<Commit>> {
+        let p: Page<Commit> = if self.has_store() {
+            let at = of.clone();
+            self.read_answer(|| format!("history {of:?} {from:?} {limit}"), digest, move |r| page(r, &at, from, limit, budget))?
+        } else {
+            self.forward(method::HISTORY, (of.clone(), from, limit))?
+        };
+        Ok(Page { items: p.items.into_iter().map(|c| c.reporting(self)).collect(), more: p.more })
     }
 
-    /// The commit `redo` of `scope` would revert now: none or one, as `undo_target`.
-    pub fn redo_target(&self, scope: &Scope) -> Result<Option<Commit>> {
-        self.target(scope, true)
-    }
-
-    fn target(&self, scope: &Scope, redo: bool) -> Result<Option<Commit>> {
-        if !self.has_store() {
-            let c: Option<Commit> = self.forward(if redo { method::REDO_TARGET } else { method::UNDO_TARGET }, (scope.clone(),))?;
-            return Ok(c.map(|c| c.reporting(self)));
-        }
-        // what it picks from: where each commit of the scope and its listed parts stand
-        if self.reading.is_some() {
-            let at = Address::Writes(scope.clone());
-            self.read_answer(|| format!("target {at:?}"), digest, { let at = at.clone(); move |r| {
-                let aks = address_aspects(r, &at)?;
-                let all = r.v.places(&aks, osis_engine::engine::listing::CommitFrom::Newest, usize::MAX);
-                all.into_iter().map(|p| Ok((p, r.v.listed_at(&p.id, &aks)?))).collect::<Result<Vec<_>>>()
-            } })?;
-        }
-        let Some(c) = self.target_id(scope, redo)? else { return Ok(None) };
-        self.commit_here(c)
-    }
-
-    /// What a listener at `a` is told of `id` at this engine: the commit read now, or `fired`, an
-    /// ephemeral signal's commit as it arrived (nobody holds it); `None` when it is not listed at
-    /// `a` the caller may read.
-    pub(crate) fn commit_told_here(&self, a: &Address, id: CommitId, fired: Option<CommitRow>) -> Result<Option<Commit>> {
-        Ok(self.read_local(|r| told(r, a, id, fired))?.map(|c| c.reporting(self)))
-    }
-
-    /// Commit `id` as listed at `a` now; `None` when it is not listed there.
-    pub(crate) fn listed_commit(&self, a: &Address, id: CommitId) -> Result<Option<Commit>> {
-        if !self.has_store() {
-            let c: Option<Commit> = self.forward(method::LISTED_COMMIT, (a.clone(), id))?;
-            return Ok(c.map(|c| c.reporting(self)));
-        }
-        let at = a.clone();
-        Ok(self.read_answer(|| format!("{a:?} {id}"), digest, move |r| listed(r, &at, id))?.map(|c| c.reporting(self)))
-    }
-}
-
-/// `Reads::commit_told_here`, read through `r`.
-fn told(r: &mut Reader<'_>, a: &Address, id: CommitId, fired: Option<CommitRow>) -> Result<Option<Commit>> {
-    let ra = crate::read::ReadAs { limit: r.limit, acting: r.acting };
-    // the commit's aspects at `a` the caller may read: judged from the commit, never from
-    // the whole scope
-    let at = |r: &Reader<'_>, t: Tid, k: &Ak| ra.shows(&r.v, &t) && a.holds(t, k);
-    match fired {
-        Some(mut row) => {
-            row.parts.retain(|p| at(r, p.tid, &p.ak));
-            if row.parts.is_empty() {
+    /// What a hearing of signal `(t, ak)` is told of `id` at this engine: the commit read now, or `fired`, an
+    /// ephemeral signal's commit as it arrived (nobody holds it); `None` when it is not one shown there.
+    pub(crate) fn commit_told_here(&self, t: Tid, ak: &Ak, id: CommitId, fired: Option<CommitRow>) -> Result<Option<Commit>> {
+        let c = self.read_local(|r| {
+            if !r.shows(&t) {
                 return Ok(None);
             }
-            commit_of(r, &mut Relations::default(), row, ra.limit).map(Some)
-        }
-        None => {
-            let Some(h) = r.v.header(&id.0) else { return Ok(None) };
-            let aks: Vec<(Tid, Ak)> = h.aspects.iter().filter(|x| at(r, x.tid, &x.ak)).map(|x| (x.tid, x.ak.clone())).collect();
-            if !r.v.listed_at(&id.0, &aks)? {
-                return Ok(None);
+            let (limit, v) = (r.limit, r.v.clone());
+            let row = match fired {
+                Some(row) => Some(row),
+                None => v.commit_row(&id.0, &|x| *x == t, limit)?,
+            };
+            match row {
+                Some(row) => commit_of(r, &mut Effect::default(), row, &Scope::Aspects(vec![(t, ak.clone())]), limit),
+                None => Ok(None),
             }
-            commit_in(r, id, Some(a))
-        }
+        })?;
+        Ok(c.map(|c| c.reporting(self)))
     }
-}
-
-/// Commit `id` as listed at `a`; `None` when it is not listed there.
-fn listed(r: &mut Reader<'_>, a: &Address, id: CommitId) -> Result<Option<Commit>> {
-    reads_all(r, a)?;
-    told(r, a, id, None)
 }
 
 impl Osis {
@@ -413,11 +277,13 @@ impl Osis {
         if !self.has_store() {
             return self.hear_far(thing, ak, f);
         }
-        let a = Address::Fired(thing, ak.clone());
         self.locked(|l| {
             l.engine().listen_commits(d.heard_on());
-            d.hear(l.seq + 1, Some((thing, ak)), self.acting, Box::new(move |db, x| {
-                if let Some(c) = fire_told(db, &a, x) {
+            d.hear(l.seq + 1, Some((thing, ak.clone())), self.acting, Box::new(move |db, x| {
+                // (one it may not read, or not shown any more, is not told)
+                if let Heard::Commit { id, fired } = x
+                    && let Some(c) = db.commit_told_here(thing, &ak, CommitId(id), fired).transpose()
+                {
                     f(c);
                 }
             }))
@@ -425,349 +291,134 @@ impl Osis {
     }
 }
 
-/// What a hearing at `a` is told of `x`, read as `db` reads.
-pub(crate) fn fire_told(db: &Osis, a: &Address, x: Heard) -> Option<Result<Commit>> {
-    match x {
-        // (one it may not read, or no longer listed, is not told)
-        Heard::Commit { id, fired } => db.commit_told_here(a, CommitId(id), fired).transpose(),
-        Heard::Far(_) => None,
+/// The aspects `scope` names, of those this may read.
+fn aspects(r: &Reader<'_>, scope: &Scope) -> Vec<(Tid, Ak)> {
+    match scope {
+        Scope::Thing(t) if r.hidden(*t) => Vec::new(),
+        Scope::Thing(t) => r.v.aspects_of(t).into_iter().filter(|a| scope.holds(*t, a)).map(|a| (*t, a)).collect(),
+        Scope::Aspects(v) => v.iter().filter(|(t, _)| !r.hidden(*t)).cloned().collect(),
+        Scope::Commit(_) => Vec::new(),
     }
 }
 
-impl Osis {
-    /// Undoes the newest commit in effect in `scope` that this node made, as whichever actor (a redo counts as a commit),
-    /// or on a client with an actor of its own, that client: reverts it. `None` when there is none, `NotUndoable` when it cannot be reverted (nothing older is
-    /// undone instead).
-    pub fn undo(&self, scope: &Scope) -> Result<Option<Commit>> {
-        self.step(scope, false)
+/// `Reads::history`.
+fn page(r: &mut Reader<'_>, scope: &Scope, start: Start, limit: usize, budget: usize) -> Result<Page<Commit>> {
+    for t in scope.things(r) {
+        r.pending(t)?;
     }
-
-    /// Redoes the newest undo in effect in `scope` that this node (`undo`) made, unless it made a new commit
-    /// after it there: reverts the undo. `None` when there is none.
-    pub fn redo(&self, scope: &Scope) -> Result<Option<Commit>> {
-        self.step(scope, true)
+    let budget = budget.min(r.limit);
+    let limit = limit.min(COMMIT_PAGE);
+    let mut walk = Walk { scope, from: start, aks: aspects(r, scope), of: None };
+    if let Scope::Commit(c) = scope {
+        walk.of = Some(written(r, *c, budget)?);
     }
-
-    /// Reverts any held commit or revert, durable or ephemeral, this node may write (an admin
-    /// reverting someone else's).
-    pub fn revert(&self, id: CommitId) -> Result<Commit> {
-        if !self.has_store() {
-            return self.remote_write(method::REVERT, (id,)).map(|c: Commit| c.reporting(self));
+    let (mut items, mut used, mut effect) = (Vec::new(), 0usize, Effect::default());
+    loop {
+        let places = walk.next(r);
+        if places.is_empty() {
+            return Ok(Page { items, more: false });
         }
-        let _g = lock(&self.inner.undo);
-        self.revert_one(id)
-    }
-
-    /// Undo or redo, serialized under one lock: choose by query, then revert.
-    fn step(&self, scope: &Scope, redo: bool) -> Result<Option<Commit>> {
-        if !self.has_store() {
-            let c: Option<Commit> = self.remote_write(if redo { method::REDO } else { method::UNDO }, (scope.clone(),))?;
-            return Ok(c.map(|c| c.reporting(self)));
-        }
-        let _g = lock(&self.inner.undo);
-        self.target_id(scope, redo)?.map(|c| self.revert_one(c)).transpose()
-    }
-
-    /// The revert of `target`, or why there is none (never a partial revert).
-    fn revert_one(&self, target: CommitId) -> Result<Commit> {
-        let me = self.author();
-        let blocked = |reason| Error::NotUndoable { commit: target, reason };
-        let ra = self.read_as();
-        let c = self.locked(|l| {
-            let e = l.engine();
-            let c = target.0;
-            // a commit the acting actor reads none of is unknown, before anything else is said of it
-            let h = e.header(&c).filter(|h| self.acting.is_none_or(|a| h.aspects.iter().any(|x| e.readable_by(&a, &x.tid)))).ok_or_else(|| Error::Invalid("unknown commit".into()))?;
-            if h.kind != Kind::Content {
-                return Err(Error::Invalid("only changes and reverts are reverted".into()));
-            }
-            let r = match self.acting {
-                Some(a) => e.revert_as(c, a)?,
-                None => e.revert_commit(c, None)?,
-            };
-            match r {
-                Reverted::Written(w) => written_in(ra.on(&self.inner, l.engine()), w, me),
-                Reverted::Superseded => Err(blocked(NotUndoableReason::Superseded)),
-                Reverted::NotKept => Err(blocked(NotUndoableReason::NotKept)),
-            }
-        })?;
-        Ok(c.reporting(self))
-    }
-}
-
-/// Commit `id` read in `r`, every listed part the reader may read, or those at `a` alone; `None` when not held.
-fn commit_in(r: &mut Reader<'_>, id: CommitId, a: Option<&Address>) -> Result<Option<Commit>> {
-    let ra = crate::read::ReadAs { limit: r.limit, acting: r.acting };
-    let on = a.map(Address::things);
-    let (limit, v) = (r.limit, r.v.clone());
-    let shown = |t: &Tid| on.as_ref().is_none_or(|on| on.contains(t)) && ra.shows(&v, t);
-    match v.commit_row(&id.0, &shown, limit)? {
-        Some(mut row) => {
-            row.parts.retain(|p| a.is_none_or(|a| a.holds(p.tid, &p.ak)));
-            commit_of(r, &mut Relations::default(), row, limit).map(Some)
-        }
-        None => Ok(None),
-    }
-}
-
-/// The commit a write just made, as a listing then shows it; one nobody holds (an ephemeral
-/// signal's) with no parts: no listing shows it.
-pub(crate) fn written_in(r: Result<Reader<'_>>, w: osis_engine::Written, author: ActorId) -> Result<Commit> {
-    let id = CommitId(w.id);
-    let (author, behind) = match r {
-        Ok(mut r) => match commit_in(&mut r, id, None)? {
-            Some(c) => return Ok(c),
-            None => (r.v.header(&w.id).map_or(author, |h| h.author()), crate::read::behind(&r.v, &w.id, r.acting)),
-        },
-        // the node closed after the commit landed (a failed write of the work after it): the
-        // commit as written
-        Err(Error::Closed) => (author, Vec::new()),
-        Err(e) => return Err(e),
-    };
-    Ok(Commit::of(Stamp::new(id, author, behind, w.ts, w.ts.wall_ms()), CommitKind::Content, None, Vec::new(), true, Vec::new()))
-}
-
-/// Why a commit cannot be reverted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotUndoableReason {
-    /// Reverting it needs content not in accessible history (the thing's `retention^.0` setting): what
-    /// it wrote itself, or what it replaced (a register or value set), with no history kept or
-    /// past its keep bound, or purged. Alike on every node, whatever is still held.
-    NotKept,
-    /// Reverting it writes nothing: everything it wrote was overwritten since, or is a fire of a
-    /// signal (a signal reads absent before and after it).
-    Superseded,
-}
-
-impl<K: AspectKey> AspectRef<'_, K> {
-    /// Commit `id` as `fired` here, or `Osis::writes` of this aspect, would list it now, with its parts
-    /// here; `None` when it is not listed here (not held, not a commit of this aspect,
-    /// or no longer listed). A fire its author replaced reads as its newest replacement, under its
-    /// own id; a replacement is listed only under the fire it replaces. What a reply quoting a
-    /// commit reads: it costs the one commit, however long the history.
-    pub fn commit(&self, id: CommitId) -> Result<Option<Commit>> {
-        let ak = ak_of(&self.key)?;
-        let a = if ak.signal() { Address::Fired(self.tid, ak) } else { Address::Writes(Scope::Aspects(vec![(self.tid, ak)])) };
-        self.db.listed_commit(&a, id)
-    }
-}
-
-impl<K: SignalKey> AspectRef<'_, K> {
-    /// A page of this signal's fires, each a commit as `Osis::writes` lists it. A dynamic key of a value aspect lists nothing.
-    pub fn fired(&self, q: &CommitQuery) -> Result<CommitPage> {
-        self.db.listing(&Address::Fired(self.tid, ak_of(&self.key)?), q)
-    }
-
-    /// A page of fire `id` and the replacements of it shown in its place, as `fired`, each as its
-    /// commit wrote it (`edited: None`): the oldest is `id` itself. Nothing when `id` is not a
-    /// fire listed here (a replacement lists none: its fire does).
-    pub fn versions(&self, id: CommitId, q: &CommitQuery) -> Result<CommitPage> {
-        self.db.listing(&Address::Versions(self.tid, ak_of(&self.key)?, id), q)
-    }
-}
-
-impl crate::handle::Reads {
-    /// A page of the commits listed at `a`.
-    pub(crate) fn listing(&self, a: &Address, q: &CommitQuery) -> Result<CommitPage> {
-        self.listing_within(a, q, usize::MAX)
-    }
-
-    /// `listing`, at most `budget` bytes of bodies.
-    pub(crate) fn listing_within(&self, a: &Address, q: &CommitQuery, budget: usize) -> Result<CommitPage> {
-        if !self.has_store() {
-            let mut p: CommitPage = self.forward(method::LISTING, (a.clone(), q.clone()))?;
-            p.commits = p.commits.into_iter().map(|c| c.reporting(self)).collect();
-            return Ok(p);
-        }
-        let (at, of) = (a.clone(), q.clone());
-        let p = self.read_answer(|| format!("{a:?} {q:?}"), digest, move |r| page(r, &at, &of, budget))?;
-        Ok(self.reports(p))
-    }
-
-    fn target_id(&self, scope: &Scope, redo: bool) -> Result<Option<CommitId>> {
-        let found = self.found(scope)?;
-        let Some(f) = self.pick(found, redo) else { return Ok(None) };
-        let c = f.id;
-        self.locked(|l| {
-            let e = l.engine();
-            let revertible = match self.acting {
-                Some(a) => e.check_revertible_as(c.0, a)?,
-                None => e.check_revertible(&c.0)?,
-            };
-            if !revertible {
-                return Err(Error::NotUndoable { commit: c, reason: NotUndoableReason::Superseded });
-            }
-            Ok(Some(c))
-        })
-    }
-
-    /// Commit `id` at this engine with every listed part the caller may read; `None` when it is
-    /// not held here.
-    fn commit_here(&self, id: CommitId) -> Result<Option<Commit>> {
-        Ok(self.read_local(|r| commit_in(r, id, None))?.map(|c| c.reporting(self)))
-    }
-
-    fn reports(&self, p: CommitPage) -> CommitPage {
-        CommitPage { commits: p.commits.into_iter().map(|c| c.reporting(self)).collect(), more: p.more }
-    }
-
-    /// The held commits validly touching `scope`, newest first, with relations judged over every
-    /// held commit that can revert one of them (on their `Engine::revert_reach`).
-    fn found(&self, scope: &Scope) -> Result<Vec<Found>> {
-        let aks = self.read_local(|r| address_aspects(r, &Address::Writes(scope.clone())))?;
-        let me = self.author();
-        self.engine(|e| {
-            let v = e.view()?;
-            let base = e.held_commits(&aks);
-            let touched: BTreeSet<(Tid, Ak)> = base.iter().flat_map(|c| e.revert_reach(&c.id)).collect();
-            let related = e.held_commits(&touched.into_iter().collect::<Vec<_>>());
-            let undoes = |h: &osis_commit::Header| h.undoes.filter(|_| h.kind == Kind::Content).map(CommitId);
-            // relations over the related commits, oldest first
-            let rel: BTreeMap<(Ts, CommitId), Option<CommitId>> = related.iter().map(|c| ((c.header.ts, CommitId(c.id)), undoes(&c.header))).collect();
-            // in effect decided newest first (reverters are newer than what they revert)
-            let mut out_of: BTreeSet<CommitId> = BTreeSet::new();
-            for ((_, id), r) in rel.iter().rev() {
-                if !out_of.contains(id)
-                    && let Some(t) = r
-                {
-                    out_of.insert(*t);
-                }
-            }
-            let reverts: BTreeMap<CommitId, Option<CommitId>> = rel.iter().map(|((_, id), r)| (*id, *r)).collect();
-            // revert depth: one more than the target's; a commit reverting nothing (or not
-            // known) is 0
-            let mut depth: BTreeMap<CommitId, usize> = BTreeMap::new();
-            let mut depth_of = |id: CommitId| {
-                let (mut chain, mut cur) = (Vec::new(), id);
-                let hit = loop {
-                    if let Some(d) = depth.get(&cur) {
-                        break Some(*d);
-                    }
-                    chain.push(cur);
-                    let next = match reverts.get(&cur) {
-                        Some(r) => *r,
-                        None => e.header(&cur.0).and_then(|h| undoes(&h)),
-                    };
-                    match next {
-                        Some(u) => cur = u,
-                        None => break None,
-                    }
-                };
-                for (d, c) in (hit.map_or(0, |d| d + 1)..).zip(chain.iter().rev()) {
-                    depth.insert(*c, d);
-                }
-                depth.get(&id).copied().unwrap_or_default()
-            };
-            // (a snapshot this node wrote is no act of its user's)
-            let found = base
-                .into_iter()
-                .filter(|c| c.header.kind != Kind::Snapshot)
-                .map(|c| {
-                    let id = CommitId(c.id);
-                    Found { id, mine: crate::read::made_by(&v, &c.id, c.header.author(), me), kind: kind_of(c.header.kind, undoes(&c.header).is_some()), in_effect: !out_of.contains(&id), depth: depth_of(id) }
-                })
-                .collect::<Vec<_>>();
-            Ok(found)
-        })
-    }
-
-    /// The commit undo (redo) of the scope of `found` reverts: the newest commit in effect that this node or client made
-    /// (a redo counts as a commit); for redo its newest undo in effect, unless it made a new commit after it.
-    fn pick(&self, found: Vec<Found>, redo: bool) -> Option<Found> {
-        let mut mine = found.into_iter().filter(|f| f.mine && matches!(f.kind, CommitKind::Content | CommitKind::Revert));
-        if redo {
-            mine.take_while(|f| f.depth > 0).find(|f| f.in_effect && f.depth % 2 == 1)
-        } else {
-            mine.find(|f| f.in_effect && f.depth % 2 == 0)
-        }
-    }
-}
-
-/// A page of the commits listed at `a`, at most `budget` bytes of bodies.
-fn page(r: &mut Reader<'_>, a: &Address, q: &CommitQuery, budget: usize) -> Result<CommitPage> {
-    let aks = address_aspects(r, a)?;
-    let ra = crate::read::ReadAs { limit: r.limit, acting: r.acting };
-    let budget = budget.min(ra.limit);
-    let limit = q.limit.unwrap_or(COMMIT_PAGE);
-    let (cut, limit) = (limit > COMMIT_PAGE, limit.min(COMMIT_PAGE));
-    let on = a.things();
-    let v = r.v.clone();
-    let shown = |t: &Tid| on.contains(t) && ra.shows(&v, t);
-    let (mut commits, mut more, mut used, mut from) = (Vec::new(), false, 0usize, q.from.into());
-    let mut rel = Relations::default();
-    // a fire's versions: each read as written, on the one aspect `aks` holds (none when the
-    // caller may not read it: then nothing is walked)
-    let versions = match a {
-        Address::Versions(_, _, o) => aks.first().map(|(t, k)| (*t, k.clone(), *o)),
-        _ => None,
-    };
-    'walk: loop {
-        let places = match &versions {
-            Some((t, k, o)) => r.v.version_places(t, k, &o.0, from, 64),
-            None => r.v.places(&aks, from, 64),
-        };
-        let Some(last) = places.last() else { break };
-        from = if q.from.newer() { osis_engine::engine::listing::CommitFrom::After(*last) } else { osis_engine::engine::listing::CommitFrom::Before(*last) };
         for p in places {
             drop(osis_base::costs::span("listing: place walked"));
-            let row = match &versions {
-                Some((t, k, _)) => {
-                    drop(osis_base::costs::span("listing: commit read"));
-                    match r.v.version_row(&p.id, t, k, &shown, budget)? {
-                        Some(row) if row.parts.iter().any(|x| x.tid == *t && x.ak == *k) => row,
-                        _ => continue,
-                    }
-                }
-                None if !r.v.listed_at(&p.id, &aks)? => continue,
-                None => {
-                    drop(osis_base::costs::span("listing: commit read"));
-                    match r.v.commit_row(&p.id, &shown, budget)? {
-                        Some(mut row) => {
-                            row.parts.retain(|p| a.holds(p.tid, &p.ak));
-                            row
-                        }
-                        None => continue,
-                    }
-                }
-            };
-            let c = commit_of(r, &mut rel, row, budget)?;
-            // links count once materialized: a page fits what a reply carries
-            let bytes = c.bytes();
-            if !matches(q, &c) {
-                continue;
+            let Some(row) = walk.row(r, &p, budget)? else { continue };
+            let Some(c) = commit_of(r, &mut effect, row, scope, budget)? else { continue };
+            if items.len() == limit || used > budget {
+                return Ok(Page { items, more: true });
             }
-            if commits.len() == limit || used > budget {
-                more = true;
-                break 'walk;
-            }
-            used = used.saturating_add(bytes);
-            commits.push(c);
+            // (a link counts by what it leads to: a page fits what a reply carries)
+            used = used.saturating_add(c.bytes());
+            items.push(c);
         }
     }
-    more |= cut && commits.len() == limit;
-    Ok(CommitPage { commits, more })
 }
 
-/// `Pending` where a thing of `a` is pending on a fork here.
-fn reads_all(r: &Reader<'_>, a: &Address) -> Result<()> {
-    a.things().into_iter().try_for_each(|t| r.pending(t))
+/// A walk of the places a page may show.
+struct Walk<'a> {
+    scope: &'a Scope,
+    from: Start,
+    aks: Vec<(Tid, Ak)>,
+    /// Of `Scope::Commit`: its places, each with the fires that commit replaced.
+    of: Option<BTreeMap<CommitPos, Vec<(Tid, Ak)>>>,
 }
 
-/// The aspects an address lists at.
-fn address_aspects(r: &Reader<'_>, a: &Address) -> Result<Vec<(Tid, Ak)>> {
-    reads_all(r, a)?;
-    Ok(match a {
-        Address::Writes(s) => scope_aspects(r, s),
-        Address::Fired(t, ak) | Address::Versions(t, ak, _) => if ak.signal() && !r.hidden(*t) { vec![(*t, ak.clone())] } else { Vec::new() },
-    })
-}
-
-/// The value aspects of `s` the caller may read.
-fn scope_aspects(r: &Reader<'_>, s: &Scope) -> Vec<(Tid, Ak)> {
-    match s {
-        Scope::Aspects(v) => v.iter().filter(|(t, a)| !a.signal() && !r.hidden(*t)).cloned().collect(),
-        Scope::Thing(t) if r.hidden(*t) => Vec::new(),
-        // an ephemeral aspect of a durable thing (a cursor) is in scope only when named
-        Scope::Thing(t) => r.v.aspects_of(t).into_iter().filter(|a| !a.ephemeral() && !a.signal()).map(|a| (*t, a)).collect(),
+impl Walk<'_> {
+    /// The next places, in order; none at the end.
+    fn next(&mut self, r: &Reader<'_>) -> Vec<CommitPos> {
+        /// Places read at a time: what a page reads past what it shows, against a step each.
+        const STEP: usize = 64;
+        let places = match &self.of {
+            None => r.v.places(&self.aks, self.from.into(), STEP),
+            Some(all) => {
+                let past = |p: &CommitPos| match self.from {
+                    Start::Before(Place(at)) => *p < at,
+                    Start::After(Place(at)) => *p > at,
+                    _ => true,
+                };
+                let it = all.keys().copied().filter(past);
+                if self.from.newer() { it.take(STEP).collect() } else { it.rev().take(STEP).collect() }
+            }
+        };
+        if let Some(last) = places.last() {
+            self.from = if self.from.newer() { Start::After(Place(*last)) } else { Start::Before(Place(*last)) };
+        }
+        places
     }
+
+    /// The commit at `p`, with what is listed of it.
+    fn row(&self, r: &Reader<'_>, p: &CommitPos, budget: usize) -> Result<Option<CommitRow>> {
+        let v = &r.v;
+        let shown = |t: &Tid| r.shows(t);
+        match (self.scope, &self.of) {
+            (Scope::Commit(c), _) if c.0 == p.id => as_written(r, p.id, budget),
+            (_, Some(all)) => {
+                let Some(mut row) = v.commit_row(&p.id, &|_| false, budget)? else { return Ok(None) };
+                for (t, ak) in all.get(p).into_iter().flatten() {
+                    row.parts.extend(written_part(r, p.id, *t, ak, budget)?);
+                }
+                Ok(Some(row))
+            }
+            (_, None) if !v.listed_at(&p.id, &self.aks)? => Ok(None),
+            (_, None) => {
+                drop(osis_base::costs::span("listing: commit read"));
+                let on: BTreeSet<Tid> = self.aks.iter().map(|(t, _)| *t).collect();
+                Ok(v.commit_row(&p.id, &|t| on.contains(t) && shown(t), budget)?)
+            }
+        }
+    }
+}
+
+/// Commit `id`'s part on `(t, ak)` as it was written, replaced or not.
+fn written_part(r: &Reader<'_>, id: osis_base::CommitId, t: Tid, ak: &Ak, budget: usize) -> Result<Option<PartRow>> {
+    drop(osis_base::costs::span("listing: commit read"));
+    let row = r.v.version_row(&id, &t, ak, &|x| *x == t, budget)?;
+    Ok(row.and_then(|row| row.parts.into_iter().find(|p| p.tid == t && p.ak == *ak)))
+}
+
+/// Commit `id` with each part it may show, as written.
+fn as_written(r: &Reader<'_>, id: osis_base::CommitId, budget: usize) -> Result<Option<CommitRow>> {
+    drop(osis_base::costs::span("listing: commit read"));
+    let Some(mut row) = r.v.commit_row(&id, &|t| r.shows(t), budget)? else { return Ok(None) };
+    for p in &mut row.parts {
+        if p.version.is_some()
+            && let Some(x) = written_part(r, id, p.tid, &p.ak, budget)?
+        {
+            *p = x;
+        }
+    }
+    Ok(Some(row))
+}
+
+/// Where commit `id` and what replaced its fires are, each replacement with the fires it replaced. None where nothing of
+/// `id` is shown.
+fn written(r: &Reader<'_>, id: CommitId, budget: usize) -> Result<BTreeMap<CommitPos, Vec<(Tid, Ak)>>> {
+    let mut all: BTreeMap<CommitPos, Vec<(Tid, Ak)>> = BTreeMap::new();
+    let Some(row) = r.v.commit_row(&id.0, &|t| r.shows(t), budget)? else { return Ok(all) };
+    for p in row.parts.iter().filter(|p| p.valid) {
+        all.entry(CommitPos { ts: row.ts, id: id.0 }).or_default();
+        // (the fire's own place comes first)
+        for at in r.v.version_places(&p.tid, &p.ak, &id.0, Start::Oldest.into(), usize::MAX).into_iter().skip(1) {
+            all.entry(at).or_default().push((p.tid, p.ak.clone()));
+        }
+    }
+    Ok(all)
 }

@@ -3,7 +3,7 @@
 
 ## Design
 - A chat is one thing, minted with an actor (an account's, or a realm's) and held by that one's home. Participants are its grants. There is no thing per member or per message.
-- **A message is a fire of `chat:msg~0`**, a signal (schema/chat.osis). Its author and time come from the signed header: nobody can speak as another. The name in each message is the sender's own word; what is verified is the tid beside it. Where several take part as one actor, that is the sender to everybody, and `Stamp::behind` tells who wrote it to those behind it alone.
+- **A message is a fire of `chat:msg~0`**, a signal (schema/chat.osis). Its author and time come from the signed header: nobody can speak as another. The name in each message is the sender's own word; what is verified is the tid beside it. Where several take part as one actor, that is the sender to everybody, and `Commit::behind` tells who wrote it to those behind it alone.
 - **History is kept for good**, and each message may be purged by its author or an admin. So no participant who is not an admin can destroy another's. An admin always can: no setting makes a message undeletable.
 
 ## Product choices
@@ -21,14 +21,14 @@ Adding is a grant, or a link. `osis-chat join` ends once the chat's settings are
 ### Message
 An ID is the fire's `CommitId`; an edited one keeps its original's. A write that does not read as a message shows as unreadable.
 ### Read
-A timeline watches `on_fire`. `since(cursor)` goes by arrival at this node, so a post made offline still comes after what was already read. It reads the whole history each call.
+A timeline is a page of history through a watch. **What is new** is what was not shown yet (`unseen`, `seen`): when a message got here is this node's accident and nothing tells it, so the tool remembers what it has shown, in `chat:seen.0` on the node root, by each message's place and newest edit. So a post made offline comes as new whenever it arrives, and an edited message again; a deletion does not. It is bounded to the newest 512 shown of a chat: one that arrives behind all of those is not told as new. All who use one store share it.
 ### Edit
 `replace` of one's own message; a delete is a `purge` with every version held here.
 ### After a kick
-A message written after its author was revoked is told to its author alone, who may send it again (`osis-chat resend`).
+A message written after its author was revoked shows nowhere. A notification tells its author that a write counts no more; its text cannot be read again.
 
 ## The osis-chat crate
-It holds only what every chat client must do alike, where a mistake would show wrong messages or leave a chat open to erasure: the schema's keys, creation, edit, send with the chat's purge rule, and the arrival cursor. A server carries a chat unread: its node's actor is granted sync (`osis-chat add NODE --role sync`) and it redeems the chat's locator as that one (`osis link redeem --in root`). Granted by its account, it is not found by its address (the whole recipe: notes/dogfood.md). Do not add wrappers over one call. `osis-chat` (`cli/chat`) is the command-line tool over it, with the flags, store, daemon, output and exit codes of `osis` (notes/cli.md).
+It holds only what every chat client must do alike, where a mistake would show wrong messages or leave a chat open to erasure: the schema's keys, creation, edit, send with the chat's purge rule, and what was shown. A server carries a chat unread: its node's actor is granted sync (`osis-chat add NODE --role sync`) and it redeems the chat's locator as that one (`osis link redeem --in root`). Granted by its account, it is not found by its address (the whole recipe: notes/dogfood.md). Do not add wrappers over one call. `osis-chat` (`cli/chat`) is the command-line tool over it, with the flags, store, daemon, output and exit codes of `osis` (notes/cli.md).
 
 ## Where the answer is not what people want
 Check a new arrangement against these.

@@ -51,7 +51,7 @@ struct Fabric {
     /// order.
     held: BTreeMap<(usize, ConnId), (u64, Vec<u8>)>,
     /// Per node root, the place of the last notification checked.
-    notified: BTreeMap<Tid, crate::CommitPos>,
+    notified: BTreeMap<Tid, crate::Place>,
 }
 
 /// A notification a test expects: of the node (its node root) and the kind given.
@@ -282,12 +282,11 @@ impl ManualNet {
             let Some(db) = n.hold() else { continue };
             let node = db.node_root();
             loop {
-                let from = lock(&self.0).notified.get(&node).map_or(crate::CommitFrom::Oldest, |p| crate::CommitFrom::After(*p));
-                let q = crate::CommitQuery { from, ..Default::default() };
-                let Ok(page) = db.at(node, osis_schema::core_types::NOTIFICATION).fired(&q) else { break };
-                for c in &page.commits {
-                    lock(&self.0).notified.insert(node, c.pos());
-                    let Some(crate::Body::Held(Some(x))) = c.at(node, osis_schema::core_types::NOTIFICATION).map(|p| p.body) else { continue };
+                let from = lock(&self.0).notified.get(&node).map_or(crate::Start::Oldest, |p| crate::Start::After(*p));
+                let Ok(page) = db.history(&crate::Scope::Aspects(vec![(node, osis_schema::core_types::NOTIFICATION.name())]), from, usize::MAX) else { break };
+                for c in &page.items {
+                    lock(&self.0).notified.insert(node, c.place);
+                    let Some(crate::Body::Value(Some(x))) = c.at(node, osis_schema::core_types::NOTIFICATION).map(|p| p.body) else { continue };
                     assert!(x.kind.is_some(), "manual net: node {node} notified a kind this build does not know: {}", x.message);
                     let Some(kind) = x.kind else { continue };
                     assert!(expected.iter().any(|e| e(node, &kind)), "manual net: node {node} notified {kind:?} unexpected ({}; {}): an honest run notifies nothing (`ManualNet::expect`)", x.message, x.details);

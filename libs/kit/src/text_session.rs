@@ -10,6 +10,7 @@
 //! thing anew, and commits if the thing comes back.
 
 use osis::{DynamicAspectKey, Error, Osis, Path, Reads, Result, Tid, Value, Watch};
+use osis_undo::Undo;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -151,6 +152,7 @@ struct Session {
     tid: Tid,
     key: DynamicAspectKey,
     path: Path,
+    undo: Undo,
     /// Taken briefly, by keystrokes too; never held across a call of osis.
     st: Mutex<State>,
     /// Held across a save or a merge: at most one in flight, so no edit is committed twice and
@@ -212,7 +214,7 @@ impl Session {
         if db.aspects(self.tid)?.is_empty() {
             return Err(Error::UnknownThing { tid: self.tid });
         }
-        let mut w = db.write();
+        let mut w = self.undo.write(db);
         w.at(self.tid, self.key.clone()).path::<String>(self.path.clone()).edit(&base, &buf)?;
         w.commit()?;
         lock(&self.st).base = buf.clone();
@@ -296,15 +298,16 @@ impl std::fmt::Debug for TextSession {
 }
 
 impl TextSession {
-    /// A session on the string at `path` of `key` on `tid`, an absent one empty. `tell` hears of merges and failures.
-    pub fn open(db: &Osis, tid: Tid, key: DynamicAspectKey, path: Path, tell: impl Fn(Told<'_>) + Send + Sync + 'static) -> Result<TextSession> {
-        TextSession::open_with(db, tid, key, path, tell, PAUSE, None)
+    /// A session on the string at `path` of `key` on `tid`, an absent one empty, its commits remembered by `undo`. `tell` hears of merges and failures.
+    pub fn open(db: &Osis, undo: &Undo, tid: Tid, key: DynamicAspectKey, path: Path, tell: impl Fn(Told<'_>) + Send + Sync + 'static) -> Result<TextSession> {
+        TextSession::open_with(db, undo, tid, key, path, tell, PAUSE, None)
     }
 
     /// `open`, with its pause and `SaveHook` (tests).
-    pub fn open_with(db: &Osis, tid: Tid, key: DynamicAspectKey, path: Path, tell: impl Fn(Told<'_>) + Send + Sync + 'static, pause: Duration, hook: Option<SaveHook>) -> Result<TextSession> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_with(db: &Osis, undo: &Undo, tid: Tid, key: DynamicAspectKey, path: Path, tell: impl Fn(Told<'_>) + Send + Sync + 'static, pause: Duration, hook: Option<SaveHook>) -> Result<TextSession> {
         let st = State { base: String::new(), buf: String::new(), last_edit: None, armed: false };
-        let s = Arc::new(Session { tid, key, path, st: Mutex::new(st), save: Mutex::new(None), tell: Box::new(tell), pause, hook });
+        let s = Arc::new(Session { tid, key, path, undo: undo.clone(), st: Mutex::new(st), save: Mutex::new(None), tell: Box::new(tell), pause, hook });
         let mut g = lock(&s.save);
         let of = Arc::downgrade(&s);
         let watch = db.watch(move |_| {

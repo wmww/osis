@@ -13,7 +13,7 @@ pub struct EventTimeFacet;
 pub static FACET: EventTimeFacet = EventTimeFacet;
 
 /// Starts at the next full hour, for an hour.
-fn start(data: &Data, w: &mut osis::Write<'_>, t: Tid) -> Result<()> {
+fn start(data: &Data, w: &mut osis_kit::store::Write<'_>, t: Tid) -> Result<()> {
     const ONE: i64 = HOUR;
     let at = (data.now_local()? / ONE + 1) * ONE;
     w.at(t, START).set(&Start::At(Wall { time: at, zone: None }))?;

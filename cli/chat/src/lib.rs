@@ -1,5 +1,5 @@
 //! osis-chat-cli: the command-line tool `osis-chat`, chats over plain osis calls on schema/chat.osis
-//! with osis-chat's creation, edit and arrival rules (notes/chat.md). Its flags, store, output and
+//! with osis-chat's creation and edit rules (notes/chat.md). Its flags, store, output and
 //! exit codes are `osis`'s (osis-cli, notes/cli.md).
 //! Layer 11 (notes/architecture.md).
 #![forbid(unsafe_code)]
@@ -8,9 +8,9 @@
 
 use clap::{Parser, Subcommand};
 use osis::core::RETENTION;
-use osis::{ActorId, Body, Commit, CommitFrom, CommitKind, CommitQuery, LinkOpts, Reads, Role, RoleOpts, Store, Tid};
+use osis::{ActorId, Body, Commit, LinkOpts, Reads, Role, RoleOpts, Scope, Start, Store, Tid};
 use osis_chat::schema::{self, EditMode, MSG, SETTINGS};
-use osis_chat::{Cursor, Options};
+use osis_chat::Options;
 use osis_cli::args::{Global, PAGE};
 use osis_cli::json::J;
 use osis_cli::tool::{delivered, make_link, parse_id, parse_in, parse_role, with_role, redeem, stream, until};
@@ -98,33 +98,30 @@ pub enum Cmd {
         #[arg(long, value_name = "ID")]
         reply_to: Option<String>,
     },
-    /// Messages, oldest first; the newest MAX, or those after a cursor
+    /// Messages, oldest first: the newest MAX
     Read {
         chat: String,
         #[arg(long, default_value_t = 50)]
         max: usize,
         /// Only older than this message
-        #[arg(long, value_name = "ID", conflicts_with = "after")]
+        #[arg(long, value_name = "ID", conflicts_with = "new")]
         before: Option<String>,
-        /// Only what arrived here after this cursor (printed last, as `cursor CURSOR`; empty for
-        /// a `null` one: everything)
-        #[arg(long, value_name = "CURSOR")]
-        after: Option<String>,
+        /// The oldest MAX that no `--new` printed here yet, late ones and edited ones too; printed, they are new no more
+        #[arg(long)]
+        new: bool,
     },
-    /// Changes as they come: first what lies after `--after`, then new ones
+    /// Changes as they come
     Watch {
         chat: String,
         /// Stop after N
         #[arg(long)]
         count: Option<usize>,
-        /// As `read --after`
-        #[arg(long, value_name = "CURSOR")]
-        after: Option<String>,
+        /// Each message that no `--new` printed here yet, as `read --new`, and then each that comes
+        #[arg(long)]
+        new: bool,
     },
     /// Replaces one's own message (its id stays)
     Edit { chat: String, id: String, text: String },
-    /// Sends one's own undelivered message again
-    Resend { chat: String, id: String },
     /// Deletes a message for everyone
     Delete { chat: String, id: String },
     Leave { chat: String },
@@ -151,10 +148,10 @@ fn opt_str(s: Option<String>) -> J {
 /// A body's state word and its text.
 fn state(b: &Body<schema::Message>) -> (&'static str, &str) {
     match b {
-        Body::Held(Some(m)) => ("text", &m.text),
-        Body::Held(None) | Body::TooLarge { .. } => ("odd", ""),
-        Body::Purged { .. } => ("deleted", ""),
-        Body::NotFetched => ("not-fetched", ""),
+        Body::Value(Some(m)) => ("text", &m.text),
+        Body::Value(None) | Body::TooLarge => ("odd", ""),
+        Body::Purged(_) => ("deleted", ""),
+        Body::NotHere => ("not-fetched", ""),
     }
 }
 
@@ -164,56 +161,61 @@ fn who(sender: ActorId, name: Option<&String>) -> String {
 
 fn shown(b: &Body<schema::Message>) -> String {
     match b {
-        Body::Held(Some(m)) => m.text.clone(),
-        Body::Purged { author: Some(w), .. } => format!("<deleted by {w}>"),
+        Body::Value(Some(m)) => m.text.clone(),
+        Body::Purged(Some(w)) => format!("<deleted by {w}>"),
         b => format!("<{}>", state(b).0),
     }
 }
 
 fn deleted_by(b: &Body<schema::Message>) -> J {
     J::opt(match b {
-        Body::Purged { author, .. } => author.map(J::id),
+        Body::Purged(by) => by.map(J::id),
         _ => None,
     })
 }
 
-/// The earlier versions of an edited message whose text is here, newest first: the chat keeps
-/// edit history, or another node's edit has not purged it here yet.
-fn earlier(db: &Reads, c: Tid, k: &Commit, newest: osis::CommitPos) -> anyhow::Result<Vec<String>> {
-    let (mut out, mut from) = (Vec::new(), CommitFrom::Newest);
+/// Every page of `of`, newest first.
+fn all(db: &Reads, of: &Scope) -> anyhow::Result<Vec<Commit>> {
+    let (mut out, mut from) = (Vec::new(), Start::Newest);
     loop {
-        let p = db.at(c, MSG).versions(k.stamp.id, &CommitQuery { from, kinds: vec![CommitKind::Content], ..Default::default() })?;
-        out.extend(p.commits.iter().filter(|v| v.pos() != newest).filter_map(|v| match v.at(c, MSG)?.body {
-            Body::Held(Some(m)) => Some(m.text),
-            _ => None,
-        }));
-        match p.commits.last() {
-            Some(l) if p.more => from = CommitFrom::Before(l.pos()),
+        let p = db.history(of, from, usize::MAX)?;
+        out.extend(p.items);
+        match out.last() {
+            Some(l) if p.more => from = Start::Before(l.place),
             _ => return Ok(out),
         }
     }
 }
 
-/// One message as `fired` lists it (under its id, its newest text): a line of `read` and of
+/// The earlier versions of an edited message whose text is here, newest first: the chat keeps
+/// edit history, or another node's edit has not purged it here yet.
+fn earlier(db: &Reads, c: Tid, k: &Commit, newest: osis::Place) -> anyhow::Result<Vec<String>> {
+    Ok(all(db, &Scope::Commit(k.id))?.iter().filter(|v| v.place != newest).filter_map(|v| match v.at(c, MSG)?.body {
+        Body::Value(Some(m)) => Some(m.text),
+        _ => None,
+    }).collect())
+}
+
+/// One message as the chat's history has it (under its id, its newest text): a line of `read` and of
 /// `watch` alike. `None`: no message there.
 fn message_line(db: &Reads, c: Tid, json: bool, k: &Commit) -> anyhow::Result<Option<String>> {
-    let Some(part) = k.at(c, MSG).filter(|_| k.kind == CommitKind::Content) else { return Ok(None) };
+    let Some(part) = k.at(c, MSG) else { return Ok(None) };
     let (s, t) = state(&part.body);
     let (name, reply_to) = match &part.body {
-        Body::Held(Some(m)) => (m.name.clone(), m.reply()),
+        Body::Value(Some(m)) => (m.name.clone(), m.reply()),
         _ => (None, None),
     };
     let earlier = match part.edited {
         Some(newest) => earlier(db, c, k, newest)?,
         None => Vec::new(),
     };
-    let (sender, time) = (k.stamp.author, k.stamp.shown().0);
+    let (sender, time) = (k.author, k.time.0);
     if json {
         return Ok(Some(
             J::obj([
-                ("id", J::str(k.stamp.id.to_string())),
+                ("id", J::str(k.id.to_string())),
                 ("sender", J::id(sender)),
-                ("behind", J::strs(&k.stamp.behind)),
+                ("behind", J::strs(&k.behind)),
                 ("name", opt_str(name)),
                 ("time", J::int(time)),
                 ("state", J::str(s)),
@@ -222,44 +224,63 @@ fn message_line(db: &Reads, c: Tid, json: bool, k: &Commit) -> anyhow::Result<Op
                 ("reply_to", opt_str(reply_to.map(|r| r.to_string()))),
                 ("edited", J::Bool(part.edited.is_some())),
                 ("earlier", J::strs(earlier)),
-                ("valid", J::Bool(part.valid)),
             ])
             .text(),
         ));
     }
     let reply = reply_to.map_or_else(String::new, |r| format!(" (to {r})"));
     let edited = if part.edited.is_some() { " (edited)" } else { "" };
-    let bad = if part.valid { "" } else { " (not delivered)" };
-    Ok(Some(format!("{} {} {time}{reply}{edited}{bad}: {}", k.stamp.id, who(sender, name.as_ref()), shown(&part.body))))
+    Ok(Some(format!("{} {} {time}{reply}{edited}: {}", k.id, who(sender, name.as_ref()), shown(&part.body))))
 }
 
-/// Message `i` of chat `c`, as listed here.
+/// Message `i` of chat `c` as it was sent.
 fn find(ctx: &Ctx<'_>, c: Tid, i: &str) -> anyhow::Result<Commit> {
-    ctx.db.at(c, MSG).commit(parse_id(i)?)?.ok_or_else(|| exit(3, format!("no message {i}")))
+    let k = ctx.db.history(&Scope::Commit(parse_id(i)?), Start::Oldest, 1)?.items.pop();
+    k.filter(|k| k.at(c, MSG).is_some()).ok_or_else(|| exit(3, format!("no message {i}")))
 }
 
-/// An `--after` cursor: what a read printed last, empty for the `null` cursor of a chat nothing
-/// had arrived in (every message is after it).
-fn cursor_arg(a: &str) -> anyhow::Result<Option<Cursor>> {
-    Ok(if a.is_empty() { None } else { Some(a.parse()?) })
-}
-
-/// Prints `messages`, then the cursor line: the first line out of the way of a reader of it.
-fn print_since(ctx: &mut Ctx<'_>, t: Tid, s: &osis_chat::Since, from: Option<&Cursor>) -> anyhow::Result<()> {
+/// Prints `page`; `--json`: then whether there is more.
+fn print_page(ctx: &mut Ctx<'_>, t: Tid, page: &osis::Page<Commit>) -> anyhow::Result<()> {
     let json = ctx.g.json;
-    for k in &s.messages {
+    for k in &page.items {
         if let Some(l) = message_line(&ctx.db, t, json, k)? {
             ctx.line(&l)?;
         }
     }
-    let cursor = s.cursor.as_ref().or(from);
-    if json {
-        ctx.line(&J::obj([("cursor", opt_str(cursor.map(Cursor::to_string))), ("more", J::Bool(s.more))]).text())
-    } else if let Some(c) = cursor {
-        ctx.line(&format!("cursor {c}"))
-    } else {
-        Ok(())
+    if json { ctx.line(&J::obj([("more", J::Bool(page.more))]).text()) } else { Ok(()) }
+}
+
+/// `watch --new`: each message not shown yet, and then each that comes. One is remembered as shown once its line is out, so
+/// a run cut short shows its last one again, and loses none.
+fn watch_new(ctx: &mut Ctx<'_>, t: Tid, count: Option<usize>) -> anyhow::Result<()> {
+    let (json, db) = (ctx.g.json, ctx.db.clone());
+    let (tx, rx) = mpsc::channel();
+    let mut sent = std::collections::BTreeMap::new();
+    let _watch = db.watch(move |w| match w.read(|r| osis_chat::unseen(r, t, PAGE)) {
+        Ok(page) => {
+            for k in page.items {
+                let edited = k.at(t, MSG).and_then(|p| p.edited);
+                if sent.insert(k.id, edited) != Some(edited) {
+                    let _ = tx.send(Ok(k));
+                }
+            }
+        }
+        Err(e) => drop(tx.send(Err(e))),
+    });
+    let out = std::cell::RefCell::new(None);
+    let r = stream(ctx, rx, count, "message", false, |ctx, k| {
+        if let Some(k) = out.take() {
+            osis_chat::seen(&ctx.db, t, &[k])?;
+        }
+        let k = k?;
+        let l = message_line(&ctx.db, t, json, &k)?.unwrap_or_default();
+        out.replace(Some(k));
+        Ok((l, true))
+    });
+    if let (Some(k), Ok(())) = (out.take(), &r) {
+        osis_chat::seen(&ctx.db, t, &[k])?;
     }
+    r
 }
 
 fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
@@ -312,36 +333,40 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             let m = osis_chat::send(&db, t, &schema::Message { text, name: from, reply_to })?;
             ctx.one("id", m)
         }
-        Cmd::Read { chat, max, before, after } => {
+        Cmd::Read { chat, max, new: true, .. } => {
             let t = ctx.tid(&chat)?;
-            if let Some(a) = after {
-                let a = cursor_arg(&a)?;
-                let s = osis_chat::since(&db, t, a.as_ref(), max)?;
-                return print_since(ctx, t, &s, a.as_ref());
-            }
-            let mut from = match before {
-                Some(b) => CommitFrom::Before(find(ctx, t, &b)?.pos()),
-                None => CommitFrom::Newest,
-            };
-            let (mut got, mut more) = (Vec::new(), true);
-            while got.len() < max && more {
-                let p = db.at(t, MSG).fired(&CommitQuery { from, limit: Some(max - got.len()), kinds: vec![CommitKind::Content], ..Default::default() })?;
-                more = p.more;
-                let Some(last) = p.commits.last().map(Commit::pos) else { break };
-                from = CommitFrom::Before(last);
-                got.extend(p.commits);
-            }
-            // the cursor to go on from is the last arrived entry, whatever the page shows
-            let cursor = osis_chat::cursor(&db, t)?;
-            got.reverse();
-            print_since(ctx, t, &osis_chat::Since { messages: got, cursor, more }, None)
+            let page = osis_chat::unseen(&db, t, max)?;
+            print_page(ctx, t, &page)?;
+            ctx.out.flush()?;
+            Ok(osis_chat::seen(&db, t, &page.items)?)
         }
-        Cmd::Watch { chat, count, after } => {
+        Cmd::Read { chat, max, before, .. } => {
+            let t = ctx.tid(&chat)?;
+            let mut from = match before {
+                Some(b) => Start::Before(find(ctx, t, &b)?.place),
+                None => Start::Newest,
+            };
+            let mut got = osis::Page { items: Vec::new(), more: true };
+            while got.items.len() < max && got.more {
+                let p = db.history(&osis_chat::messages(t), from, max - got.items.len())?;
+                got.more = p.more;
+                got.items.extend(p.items);
+                let Some(last) = got.items.last() else { break };
+                from = Start::Before(last.place);
+            }
+            got.items.reverse();
+            print_page(ctx, t, &got)
+        }
+        Cmd::Watch { chat, count, new: true } => {
+            let t = ctx.tid(&chat)?;
+            watch_new(ctx, t, count)
+        }
+        Cmd::Watch { chat, count, .. } => {
             let t = ctx.tid(&chat)?;
             let json = ctx.g.json;
             let (tx, rx) = mpsc::channel::<String>();
-            let (wake, on) = (tx.clone(), db.clone());
-            let hearing = db.on_fire(t, MSG, move |c| {
+            let on = db.clone();
+            let _hearing = db.on_fire(t, MSG, move |c| {
                 let line = match c {
                     Ok(k) => match message_line(&on, t, json, &k) {
                         Ok(Some(l)) => l,
@@ -352,26 +377,7 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
                 };
                 let _ = tx.send(line);
             });
-            // listening first: nothing between the page and the stream is missed; a repeat is harmless
-            if let Some(a) = after {
-                let mut at = cursor_arg(&a)?;
-                loop {
-                    let s = osis_chat::since(&db, t, at.as_ref(), PAGE)?;
-                    for k in &s.messages {
-                        if let Some(l) = message_line(&db, t, json, k)? {
-                            let _ = wake.send(l);
-                        }
-                    }
-                    match s.cursor {
-                        Some(c) if s.more => at = Some(c),
-                        _ => break,
-                    }
-                }
-            }
-            drop(wake);
-            let r = stream(ctx, rx, count, "line", false, |_, l| Ok((l, true)));
-            drop(hearing);
-            r
+            stream(ctx, rx, count, "line", false, |_, l| Ok((l, true)))
         }
         Cmd::Edit { chat, id: i, text } => {
             let t = ctx.tid(&chat)?;
@@ -379,32 +385,17 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             osis_chat::edit(&db, t, m, &text)?;
             ctx.one("id", m)
         }
-        Cmd::Resend { chat, id: i } => {
-            // one's own message turned invalid (`OwnWriteInvalid`), its text, name and reply as a
-            // new message; the old one stays, to this account alone
-            let t = ctx.tid(&chat)?;
-            let k = find(ctx, t, &i)?;
-            let Some(part) = k.at(t, MSG) else { return Err(exit(3, format!("no message {i}"))) };
-            let Body::Held(Some(body)) = part.body else { return Err(exit(1, "its text is not here")) };
-            let me = ctx.me()?;
-            if part.valid || !std::iter::once(&k.stamp.author).chain(&k.stamp.behind).any(|a| *a == me) {
-                return Err(exit(1, "only one's own undelivered message is sent again"));
-            }
-            let new = osis_chat::send(&db, t, &body)?;
-            ctx.one("id", new)
-        }
         Cmd::Delete { chat, id: i } => {
             // the message and every version of it here
             let t = ctx.tid(&chat)?;
             let k = find(ctx, t, &i)?;
             let mut w = db.write();
-            w.at(t, MSG).purge(osis::Purge::Commit(k.stamp.id))?;
+            w.at(t, MSG).purge(osis::Purge::Commit(k.id))?;
             w.commit()?;
             Ok(())
         }
         Cmd::Leave { chat } => {
-            db.set_role(ctx.tid(&chat)?, ctx.me()?, None, RoleOpts::default())?;
-            Ok(())
+            Ok(osis_chat::leave(&db, ctx.tid(&chat)?, ctx.me()?)?)
         }
         Cmd::Participants { chat } => {
             let t = ctx.tid(&chat)?;

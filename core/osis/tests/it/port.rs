@@ -292,7 +292,7 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     u(cl.clients().map(drop));
     u(cl.set_role(t, w.client, crate::common::full(Role::Read), Default::default()));
     // the node root is the node's alone (notes/notifications.md, Who reads them)
-    assert!(cl.at(cl.node_root(), osis::core::NOTIFICATION).fired(&Default::default()).unwrap().commits.is_empty());
+    assert!(cl.history(&osis::Scope::Aspects(vec![(cl.node_root(), osis::core::NOTIFICATION.name())]), osis::Start::Newest, usize::MAX).unwrap().items.is_empty());
     u(cl.make_link(t, Role::Read, cl.node_root(), Default::default()).map(drop));
     u(cl.publish_dial_on(&[t]));
     u(cl.links().map(drop));
@@ -538,15 +538,15 @@ fn a_write_whose_answer_was_lost_applies_once() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
-    let listed = || w.a.writes(&osis::Scope::Thing(w.t), &osis::CommitQuery::default()).unwrap().commits.into_iter().map(|c| c.stamp.id).collect::<Vec<_>>();
+    let listed = || w.a.history(&osis::Scope::Thing(w.t), osis::Start::Newest, usize::MAX).unwrap().items.into_iter().map(|c| c.id).collect::<Vec<_>>();
     let before = listed();
     w.net.lose_next_bytes_to(1);
     let mut x = cl.write();
     x.at(w.t, v()).set(&Value::Int(6)).unwrap();
     let made = x.commit().unwrap().unwrap();
     let after = listed();
-    assert_eq!(after.iter().filter(|c| !before.contains(c)).collect::<Vec<_>>(), vec![&made.stamp.id], "applied once");
-    assert_eq!(after[0], made.stamp.id);
+    assert_eq!(after.iter().filter(|c| !before.contains(c)).collect::<Vec<_>>(), vec![&made], "applied once");
+    assert_eq!(after[0], made);
 }
 
 // spec/sync-transport.md §6 (`unix:///path`), over the product's transports: a socket client
@@ -653,11 +653,10 @@ fn write_outcomes_are_bounded() {
 
 // ---- sharing, stamps, status and their watches through a connection ----
 
-// notes/client-port.md §3 (Revert and undo), spec/sync-transport.md §6 (Write nonces): undo, redo and
-// revert through a thin client run at the node as its thing, each a write row under a nonce;
-// what it would undo reads alike; a commit it did not make is not its to undo.
+// notes/client-port.md §3 (A revert), spec/sync-transport.md §6 (Write nonces): a
+// revert through a thin client is its actor's, a write like any; one that cannot be made is refused as at the node.
 #[test]
-fn undo_through_a_thin_client() {
+fn a_revert_through_a_thin_client() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
@@ -665,21 +664,18 @@ fn undo_through_a_thin_client() {
     for n in [4, 5] {
         w.a.commit_with(|x| x.at(w.t, v()).set(&Value::Int(n))).unwrap();
     }
-    let scope = osis::Scope::Thing(w.t);
-    assert_eq!(cl.undo(&scope).unwrap(), None, "the node's own write is no undo of the client's");
     let mut x = cl.write();
     x.at(w.t, v()).set(&Value::Int(6)).unwrap();
     let made = x.commit().unwrap().unwrap();
-    assert_eq!(cl.undo_target(&scope).unwrap().map(|c| c.stamp.id), Some(made.stamp.id));
-    let undone = cl.undo(&scope).unwrap().expect("undone");
-    assert_eq!(undone.stamp.author, w.client);
+    let undone = crate::common::revert(&cl, made).unwrap();
     assert_eq!(cl.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
-    assert_eq!(cl.redo_target(&scope).unwrap().map(|c| c.stamp.id), Some(undone.stamp.id));
-    cl.redo(&scope).unwrap().expect("redone");
+    let c = crate::common::commit(&w.a, undone).unwrap();
+    assert_eq!((c.author, c.reverts), (w.client, Some(made)));
+    assert_eq!(crate::common::commit(&cl, undone).map(|c| c.reverts), Some(c.reverts));
+    crate::common::revert(&cl, undone).unwrap();
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(6)));
-    let back = cl.revert(made.stamp.id).unwrap();
-    assert_eq!(back.reverts, Some(made.stamp.id));
-    assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
+    w.a.commit_with(|x| x.at(w.t, v()).set(&Value::Int(7))).unwrap();
+    assert_eq!(cl.write().revert(made), Err(osis::Error::NotUndoable), "overwritten since");
 }
 
 /// The Notifies this thread's thin clients heard since the last `costs::take`.
@@ -805,7 +801,7 @@ fn history(db: &Osis) -> (Tid, osis::CommitId) {
         })
         .unwrap();
     crate::common::commit_with(db, |w| w.at(t, v()).set(&Value::Int(2)));
-    let o = crate::common::commit_with(db, |w| w.at(t, signal()).fire(&text("one"))).stamp.id;
+    let o = crate::common::commit_with(db, |w| w.at(t, signal()).fire(&text("one")));
     crate::common::commit_with(db, |w| w.at(t, signal()).fire(&text("other")));
     crate::common::commit_with(db, |w| w.at(t, signal()).replace(o, &text("two")).map(drop));
     (t, o)
@@ -826,13 +822,13 @@ fn a_listing_page_fits_a_reply_notes_client_port() {
         crate::common::commit_with(&a, |w| w.at(t, v()).set(&text(&format!("{i}{big}"))));
     }
     let all = |db: &Osis| {
-        let (mut got, mut from, mut pages) = (Vec::new(), osis::CommitFrom::Newest, 0);
+        let (mut got, mut from, mut pages) = (Vec::new(), osis::Start::Newest, 0);
         loop {
-            let p = db.writes(&crate::common::one(t, &v()), &osis::CommitQuery { from, ..Default::default() }).unwrap();
+            let p = db.history(&crate::common::one(t, &v()), from, usize::MAX).unwrap();
             pages += 1;
-            got.extend(p.commits.iter().map(|c| c.stamp.id));
-            match p.commits.last() {
-                Some(l) if p.more => from = osis::CommitFrom::Before(l.pos()),
+            got.extend(p.items.iter().map(|c| c.id));
+            match p.items.last() {
+                Some(l) if p.more => from = osis::Start::Before(l.place),
                 _ => return (got, pages),
             }
         }
@@ -847,7 +843,7 @@ fn a_listing_page_fits_a_reply_notes_client_port() {
 /// What a hearing heard since the last call, as (id, the part's body on `t`'s `k`).
 fn events(db: &Osis, rx: &Receiver<osis::Commit>, t: Tid, k: &str) -> Vec<(osis::CommitId, osis::Body<Value>)> {
     db.settle().unwrap();
-    rx.try_iter().map(|c| (c.stamp.id, crate::common::part(&c, t, &ak(k)).body)).collect()
+    rx.try_iter().map(|c| (c.id, crate::common::part(&c, t, &ak(k)).body)).collect()
 }
 
 // notes/client-port.md §2 (Commits): `on_fire` through a socket client hears each
@@ -863,10 +859,10 @@ fn fires_through_a_socket_notes_client_port() {
     let _h = a.on_fire(t, signal(), move |c| txh.send(c.unwrap()).unwrap());
     // (another's fires are heard once the node was asked)
     cl.settle().unwrap();
-    let fired = crate::common::commit_with(&a, |w| w.at(t, signal()).fire(&text("new"))).stamp.id;
+    let fired = crate::common::commit_with(&a, |w| w.at(t, signal()).fire(&text("new")));
     crate::common::commit_with(&cl, |w| w.at(t, v()).set(&Value::Int(3)));
     let heard = events(&cl, &fires, t, "x:log~0");
-    assert_eq!(heard, vec![(fired, osis::Body::Held(Some(text("new"))))]);
+    assert_eq!(heard, vec![(fired, osis::Body::Value(Some(text("new"))))]);
     assert_eq!(heard, events(&a, &here, t, "x:log~0"));
     drop(f);
     crate::common::commit_with(&a, |w| w.at(t, signal()).fire(&text("later")));
@@ -912,7 +908,7 @@ fn notifications_through_a_socket_notes_client_port() {
     a.settle().unwrap();
     cl.settle().unwrap();
     let got: Vec<_> = rx.try_iter().filter_map(|c| match c.unwrap().at(node, osis::core::NOTIFICATION)?.body {
-        osis::Body::Held(n) => n?.kind,
+        osis::Body::Value(n) => n?.kind,
         _ => None,
     }).collect();
     assert!(got.contains(&osis::core::NotificationKind::Callback), "{got:?}");
@@ -946,16 +942,14 @@ fn a_main_session_makes_the_nodes_calls() {
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-main");
     let (t, u) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
-    let q = osis::BacklinkQuery::default();
-    let all = q.clone();
-    let (_b, pages) = crate::common::follow(&cl, move |r| (r.backlinks(t, &all).unwrap(), r.links().unwrap(), r.forks().unwrap(), r.status(t).unwrap()));
+    let (_b, pages) = crate::common::follow(&cl, move |r| (r.backlinks(t, None, None).unwrap(), r.links().unwrap(), r.forks().unwrap(), r.status(t).unwrap()));
     cl.settle().unwrap();
-    assert_eq!(pages.try_recv().unwrap(), (a.backlinks(t, &q).unwrap(), a.links().unwrap(), a.forks().unwrap(), a.status(t).unwrap()), "as they read now");
+    assert_eq!(pages.try_recv().unwrap(), (a.backlinks(t, None, None).unwrap(), a.links().unwrap(), a.forks().unwrap(), a.status(t).unwrap()), "as they read now");
     a.commit_with(|w| w.at(u, osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     cl.settle().unwrap();
-    let page = a.backlinks(t, &q).unwrap();
-    assert!(page.backlinks.iter().any(|b| b.tid == u), "{page:?}");
-    assert_eq!(cl.backlinks(t, &q).unwrap(), page);
+    let page = a.backlinks(t, None, None).unwrap();
+    assert!(page.items.iter().any(|b| b.thing == u), "{page:?}");
+    assert_eq!(cl.backlinks(t, None, None).unwrap(), page);
     assert_eq!(pages.try_recv().unwrap().0, page, "and on a change");
     assert!(cl.holds(u, t).unwrap());
     assert!(!cl.status(cl.node_root()).unwrap().connected, "a client is no node");
@@ -997,10 +991,9 @@ fn a_clients_backlinks_list_what_it_reads() {
     .unwrap();
     w.a.set_role(seen, w.client, crate::common::full(Role::Read), Default::default()).unwrap();
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
-    let q = osis::BacklinkQuery::default();
-    let all: Vec<Tid> = w.a.backlinks(w.t, &q).unwrap().backlinks.iter().map(|b| b.tid).collect();
+    let all: Vec<Tid> = w.a.backlinks(w.t, None, None).unwrap().items.iter().map(|b| b.thing).collect();
     assert!(all.contains(&seen) && all.contains(&hidden), "the node reads both");
-    let got: Vec<Tid> = cl.backlinks(w.t, &q).unwrap().backlinks.iter().map(|b| b.tid).collect();
+    let got: Vec<Tid> = cl.backlinks(w.t, None, None).unwrap().items.iter().map(|b| b.thing).collect();
     assert_eq!(got, [seen]);
     assert!(cl.holds(seen, w.t).unwrap());
     assert!(!cl.holds(hidden, w.t).unwrap(), "a hidden thing holds nothing");

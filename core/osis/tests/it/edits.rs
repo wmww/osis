@@ -1,11 +1,11 @@
 //! Replacing a signal's fire through the API (notes/api.md Signals; spec/history.md §7 Signals):
-//! `replace` writes an edit, listings, `commit` and `on_fire` show the fire under its own id with
-//! its newest text, `versions` lists its history, `Purge::Commit` deletes every version, and the
+//! `replace` writes an edit, its signal's history and `on_fire` show the fire under its own id with
+//! its newest text, `Scope::Commit` has it as written and each edit, `Purge::Commit` deletes every version, and the
 //! writer refuses a replacement nobody would honor.
 
 use crate::common::*;
 use osis::internals::costs;
-use osis::{Body, CommitFrom, CommitId, Osis, Tid, Value};
+use osis::{Body, Start, CommitId, Osis, Tid, Value};
 use std::sync::mpsc::{Receiver, channel};
 
 fn log() -> osis::Ak {
@@ -24,36 +24,36 @@ fn thing(db: &Osis) -> Tid {
 fn fire(db: &Osis, t: Tid, x: &str) -> CommitId {
     let mut w = db.write();
     w.at(t, key()).fire(&s(x)).unwrap();
-    w.commit().unwrap().unwrap().stamp.id
+    w.commit().unwrap().unwrap()
 }
 
 fn replace(db: &Osis, t: Tid, o: CommitId, x: &str) -> osis::Result<CommitId> {
     let mut w = db.write();
     w.at(t, key()).replace(o, &s(x))?;
-    Ok(w.commit()?.unwrap().stamp.id)
+    Ok(w.commit()?.unwrap())
 }
 
 /// What `t`'s signal lists, oldest first: (id, body, the replacement it reads).
 fn listed(db: &Osis, t: Tid) -> Vec<(CommitId, Body<Value>, Option<CommitId>)> {
-    let page = db.at(t, key()).fired(&page(CommitFrom::Oldest, 100)).unwrap();
-    page.commits.iter().map(|c| {
+    let page = db.history(&one(t, &key()), Start::Oldest, 100).unwrap();
+    page.items.iter().map(|c| {
         let p = part(c, t, &log());
-        (c.stamp.id, p.body, p.edited.map(|e| e.to_string().split_once('/').unwrap().1.parse().unwrap()))
+        (c.id, p.body, p.edited.map(|e| e.to_string().split_once('/').unwrap().1.parse().unwrap()))
     }).collect()
 }
 
 /// `o`'s versions, oldest first: (id, body).
 fn versions(db: &Osis, t: Tid, o: CommitId) -> Vec<(CommitId, Body<Value>)> {
-    let page = db.at(t, key()).versions(o, &page(CommitFrom::Oldest, 100)).unwrap();
-    page.commits.iter().map(|c| {
+    let page = db.history(&osis::Scope::Commit(o), Start::Oldest, 100).unwrap();
+    page.items.iter().map(|c| {
         let p = part(c, t, &log());
         assert_eq!(p.edited, None, "a version reads as written");
-        (c.stamp.id, p.body)
+        (c.id, p.body)
     }).collect()
 }
 
 fn held(x: &str) -> Body<Value> {
-    Body::Held(Some(s(x)))
+    Body::Value(Some(s(x)))
 }
 
 fn watch(db: &Osis, t: Tid) -> (osis::Hearing, Receiver<osis::Commit>) {
@@ -65,12 +65,12 @@ fn watch(db: &Osis, t: Tid) -> (osis::Hearing, Receiver<osis::Commit>) {
 /// What was heard since the last call: (id, body heard).
 fn heard(db: &Osis, t: Tid, rx: &Receiver<osis::Commit>) -> Vec<(CommitId, Body<Value>)> {
     db.settle().unwrap();
-    rx.try_iter().map(|c| (c.stamp.id, part(&c, t, &log()).body)).collect()
+    rx.try_iter().map(|c| (c.id, part(&c, t, &log()).body)).collect()
 }
 
 // spec/history.md §7 Signals, notes/api.md Signals: an edited fire lists in its place under its own
-// id, reading its newest text, and the replacement is never listed of its own; `commit` reads it
-// the same way; `versions` lists the fire and its replacements, each as written
+// id, reading its newest text, and the replacement is never listed of its own; the history of the commit is the fire and its
+// replacements, each as written, in pages like any
 #[test]
 fn a_replaced_fire_reads_in_its_place() {
     let db = db(0);
@@ -80,14 +80,13 @@ fn a_replaced_fire_reads_in_its_place() {
     let v1 = replace(&db, t, o, "two").unwrap();
     let v2 = replace(&db, t, o, "three").unwrap();
     assert_eq!(listed(&db, t), vec![(o, held("three"), Some(v2)), (other, held("other"), None)]);
-    let c = db.at(t, key()).commit(o).unwrap().unwrap();
-    assert_eq!((c.stamp.id, part(&c, t, &log()).body), (o, held("three")));
-    assert_eq!(db.at(t, key()).commit(v1).unwrap(), None, "a replacement lists under its fire");
-    assert_eq!(db.at(t, key()).commit("07".repeat(32).parse::<CommitId>().unwrap()).unwrap(), None);
+    assert!(versions(&db, t, "07".repeat(32).parse::<CommitId>().unwrap()).is_empty(), "no such commit");
     assert_eq!(versions(&db, t, o), vec![(o, held("one")), (v1, held("two")), (v2, held("three"))]);
-    let newest = db.at(t, key()).versions(o, &page(CommitFrom::Newest, 1)).unwrap();
-    assert_eq!((newest.commits.len(), newest.more), (1, true));
-    assert_eq!(newest.commits[0].stamp.id, v2);
+    let newest = db.history(&osis::Scope::Commit(o), Start::Newest, 1).unwrap();
+    assert_eq!((newest.items.len(), newest.more), (1, true));
+    assert_eq!(newest.items[0].id, v2);
+    let on = |from| db.history(&osis::Scope::Commit(o), from, 1).unwrap().items[0].id;
+    assert_eq!((on(Start::Before(newest.items[0].place)), on(Start::Oldest)), (v1, o));
     assert!(versions(&db, t, v1).is_empty(), "a replacement has no versions of its own");
     assert_eq!(versions(&db, t, other), vec![(other, held("other"))]);
 }
@@ -104,9 +103,9 @@ fn a_listener_hears_an_edit_once_under_the_fire() {
     assert_eq!(heard(&db, t, &rx), vec![(o, held("one"))]);
     replace(&db, t, o, "two").unwrap();
     assert_eq!(heard(&db, t, &rx), vec![(o, held("two"))]);
-    let rq = commit_with(&db, |w| w.at(t, key()).purge(osis::Purge::Commit(o))).stamp.id;
+    commit_with(&db, |w| w.at(t, key()).purge(osis::Purge::Commit(o)));
     let got = heard(&db, t, &rx);
-    assert!(matches!(got.as_slice(), [(id, Body::Purged { by, .. })] if *id == o && *by == rq), "{got:?}");
+    assert!(matches!(got.as_slice(), [(id, Body::Purged(Some(by)))] if *id == o && *by == db.author()), "{got:?}");
 }
 
 // notes/api.md Signals (one way to delete): `Purge::Commit` of a fire purges every version of it
@@ -121,14 +120,14 @@ fn a_purge_of_a_fire_takes_its_versions() {
     let mut w = db.write();
     w.at(t, key()).replace(o, &s("three")).unwrap();
     w.at(t, key()).purge(osis::Purge::Commit(o)).unwrap();
-    let v2 = w.commit().unwrap().unwrap().stamp.id;
+    let v2 = w.commit().unwrap().unwrap();
     assert_eq!(listed(&db, t), vec![(o, held("three"), Some(v2))], "the new text stays");
     let old = versions(&db, t, o);
-    assert!(matches!(old.as_slice(), [(a, Body::Purged { .. }), (b, Body::Purged { .. }), (c, x)] if *a == o && *b == v1 && *c == v2 && *x == held("three")), "{old:?}");
+    assert!(matches!(old.as_slice(), [(a, Body::Purged(_)), (b, Body::Purged(_)), (c, x)] if *a == o && *b == v1 && *c == v2 && *x == held("three")), "{old:?}");
     commit_with(&db, |w| w.at(t, key()).purge(osis::Purge::Commit(o)));
     let got = listed(&db, t);
-    assert!(matches!(got.as_slice(), [(a, Body::Purged { .. }, Some(e))] if *a == o && *e == v2), "deleted, no version shows: {got:?}");
-    assert!(versions(&db, t, o).iter().all(|(_, b)| matches!(b, Body::Purged { .. })));
+    assert!(matches!(got.as_slice(), [(a, Body::Purged(_), Some(e))] if *a == o && *e == v2), "deleted, no version shows: {got:?}");
+    assert!(versions(&db, t, o).iter().all(|(_, b)| matches!(b, Body::Purged(_))));
 }
 
 // spec/history.md §7 Signals, notes/api-design.md (fast by construction): a page and a quote cost
@@ -150,10 +149,10 @@ fn a_page_and_a_quote_are_flat_in_edits() {
         }
         let first = first.unwrap();
         costs::take();
-        let page = db.at(t, key()).fired(&page(CommitFrom::Newest, 20)).unwrap();
-        assert_eq!(page.commits.len(), 20);
+        let page = db.history(&one(t, &key()), Start::Newest, 20).unwrap();
+        assert_eq!(page.items.len(), 20);
         let at_page = costs::take();
-        let q = db.at(t, key()).commit(first).unwrap().unwrap();
+        let q = db.history(&osis::Scope::Commit(first), Start::Newest, 1).unwrap().items.remove(0);
         assert_eq!(part(&q, t, &log()).body, held(&format!("m0e{}", edits - 1)));
         let at_quote = costs::take();
         let n = |cs: &[(&str, std::time::Duration, u64)], k: &str| cs.iter().find(|x| x.0 == k).map_or(0, |x| x.2);

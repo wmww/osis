@@ -41,4 +41,5 @@ Inherent while the grants' history must be judged from scratch (spec/commits.md 
 - **Per held entry** in the node log: 154 B, one however often it changes. A deletion's row lasts `TOMBSTONE_LIFETIME`.
 - **Expired and purged parts**: a row of about 33 B each, until a snapshot covers them and the commit is forgotten.
 - **Whom an entry at a blind store counts to** (`store::rows::Charge`): some 200 B beside each, and a sum per key that stamped; they go with the entry and its tombstone.
+- **What `osis-chat` has shown** (notes/chat.md): about 100 B for each of the newest 512 messages shown of a chat, on the node root, until the chat is left.
 - **A superseded body at a blind store** stays until somebody who may purge it holds a snapshot covering it.

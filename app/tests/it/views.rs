@@ -35,7 +35,7 @@ fn content(n: &Node) -> &Node {
 fn several_views_fit_with_tabs_and_a_kept_choice() {
     let d = data();
     let t = create(&d, "event").unwrap();
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(t, BODY).set(&"text".to_string()).unwrap();
     w.at(t, NAME).set(&"Mixed".to_string()).unwrap();
     w.at(t, osis_app::contact::NICKNAME).set(&"mix".to_string()).unwrap();
@@ -102,7 +102,7 @@ fn a_chat_is_an_ordinary_thing() {
 fn a_chat_with_a_body_offers_note_too() {
     let d = data();
     let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.me().unwrap(), d.home().unwrap()).unwrap();
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(c, BODY).set(&"about this".to_string()).unwrap();
     w.commit().unwrap();
     let n = open(&d, c);
@@ -138,7 +138,7 @@ fn arrangements_expand_or_show_one_each() {
 fn an_unknown_thing_opens_raw() {
     let d = data();
     let home = d.home().unwrap();
-    let mut w = d.db.write();
+    let mut w = d.write();
     let t = w.create(d.me().unwrap(), None).unwrap();
     w.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.at(t, DynamicAspectKey::untyped(osis::Ak::new("mystery:thing.0").unwrap())).set(&Value::Int(3)).unwrap();
@@ -159,7 +159,7 @@ fn outline_cuts_cycles_and_repeats_shared_things() {
     let top = create(&d, "tag").unwrap();
     let (a, b) = (create(&d, "tag").unwrap(), create(&d, "tag").unwrap());
     let set = |t, n: &str| {
-        let mut w = d.db.write();
+        let mut w = d.write();
         w.at(t, NAME).set(&n.to_string()).unwrap();
         w.commit().unwrap();
     };
@@ -203,7 +203,7 @@ fn an_element_spec_embeds_a_view() {
     let d = data();
     let e = create(&d, "event").unwrap();
     let home = d.home().unwrap();
-    let mut wr = d.db.write();
+    let mut wr = d.write();
     let place = wr.create(d.me().unwrap(), None).unwrap();
     wr.at(home, osis::core::HOLDS).add(&osis::Strong(place)).unwrap();
     wr.at(place, TAG).set(&Tag { color: None }).unwrap();

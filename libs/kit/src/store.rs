@@ -15,8 +15,10 @@ use std::sync::Arc;
 use crate::view::graph::{Graph, Local, Scope};
 use crate::view::{Summary, TICK};
 use crate::schema::{ARRANGED, Arrange, COLLECTION, Collection, FAVORITES, MODE, Mode, OPEN, THEME, VIEWED_AS, WINDOWS};
-use osis::core::{BODY, HOLDS, NAME, TAG};
-use osis::{BacklinkQuery, Config, Address, Osis, Reads, Ref, Result, Runtime, Store, Strong, Tid, Weak, p};
+use osis::core::{BODY, GRANTS, HOLDS, NAME, TAG};
+use osis_undo::{On, Undo};
+pub use osis_undo::Write;
+use osis::{Config, Address, Osis, Reads, Ref, Result, Runtime, Store, Strong, Tid, Weak, p};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -56,6 +58,7 @@ pub struct Reader {
     pub(crate) scope: Option<Scope>,
     /// What a node's watch comes from. Private: a render has no writes.
     osis: Osis,
+    undo: Undo,
     pub registry: Arc<Registry>,
 }
 
@@ -63,6 +66,8 @@ pub struct Reader {
 #[derive(Clone)]
 pub struct Data {
     pub db: Osis,
+    /// What the user did: every write of theirs goes through it (`commit`, a text session).
+    pub undo: Undo,
     reader: Reader,
 }
 
@@ -80,24 +85,24 @@ impl Data {
         if let Err(e) = db.register_schema(crate::schema::SCHEMA.file(), crate::schema::SCHEMA.source()) {
             eprintln!("osis-kit: schema: {e}");
         }
-        Data::from_parts((db, Arc::new(registry)))
+        Data::from_parts((db, Undo::default(), Arc::new(registry)))
     }
 
     /// What another thread may hold (`Data` carries the UI thread's graph handles).
-    pub fn parts(&self) -> (Osis, Arc<Registry>) {
-        (self.db.clone(), self.registry.clone())
+    pub fn parts(&self) -> (Osis, Undo, Arc<Registry>) {
+        (self.db.clone(), self.undo.clone(), self.registry.clone())
     }
 
     /// `Data` again, on another thread.
-    pub fn from_parts((db, registry): (Osis, Arc<Registry>)) -> Data {
-        Data { reader: Reader { db: Reads::clone(&db), scope: None, osis: db.clone(), registry }, db }
+    pub fn from_parts((db, undo, registry): (Osis, Undo, Arc<Registry>)) -> Data {
+        Data { reader: Reader { db: Reads::clone(&db), scope: None, osis: db.clone(), registry, undo: undo.clone() }, db, undo }
     }
 }
 
 impl Reader {
     /// This reader, reading by `db` under `scope`.
     pub(crate) fn scoped(&self, db: &Reads, scope: Scope) -> Reader {
-        Reader { db: db.clone(), scope: Some(scope), osis: self.osis.clone(), registry: self.registry.clone() }
+        Reader { db: db.clone(), scope: Some(scope), osis: self.osis.clone(), undo: self.undo.clone(), registry: self.registry.clone() }
     }
 
     /// What a node's watch comes from.
@@ -323,14 +328,13 @@ impl Reader {
     /// The things whose `holds.0` references `t`, by any kind.
     pub fn held_by(&self, t: Tid) -> Result<Rc<Vec<Tid>>> {
         self.memo(("held_by", t), |r, &(_, t)| {
-            let mut out = Vec::new();
-            let mut q = BacklinkQuery { aspect: Some(HOLDS.name()), ..BacklinkQuery::default() };
+            let (mut out, mut last) = (Vec::new(), None);
             loop {
-                let page = r.db.backlinks(t, &q)?;
-                out.extend(page.backlinks.iter().map(|b| b.tid));
-                match page.backlinks.last() {
-                    Some(last) if page.more => q.after = Some(last.clone()),
-                    _ => break,
+                let mut page = r.db.backlinks(t, Some(&HOLDS.name()), last.as_ref())?;
+                out.extend(page.items.iter().map(|b| b.thing));
+                last = page.items.pop();
+                if !page.more {
+                    break;
                 }
             }
             out.dedup();
@@ -406,8 +410,18 @@ impl Reader {
     /// ahead of now (another's clock may be).
     pub fn changed(&self, t: Tid) -> Result<Option<u64>> {
         Ok(*self.memo(("changed", t), |r, &(_, t)| {
-            let q = osis::CommitQuery { limit: Some(1), kinds: vec![osis::CommitKind::Content, osis::CommitKind::Revert], ..Default::default() };
-            Ok(r.db.writes(&osis::Scope::Thing(t), &q)?.commits.first().map(|c| c.stamp.written.min(now()).0))
+            let mut from = osis::Start::Newest;
+            loop {
+                let page = r.db.history(&osis::Scope::Thing(t), from, 8)?;
+                // (who holds which role is no edit)
+                if let Some(c) = page.items.iter().find(|c| c.parts().any(|(_, ak, _)| *ak != GRANTS.name())) {
+                    return Ok(Some(c.time.min(now()).0));
+                }
+                match page.items.last() {
+                    Some(c) if page.more => from = osis::Start::Before(c.place),
+                    _ => return Ok(None),
+                }
+            }
         })?)
     }
 
@@ -447,10 +461,9 @@ impl Reader {
         self.db.at(self.home()?, key).path(p![Weak(t)]).get()
     }
 
-    /// Whether `undo(t)` has a commit to undo; `NotUndoable` when that commit cannot be undone.
+    /// Whether `undo(t)` has something to undo; `NotUndoable` when that cannot be undone.
     pub fn can_undo(&self, t: Tid) -> Result<bool> {
-        let next = self.db.undo_target(&osis::Scope::Thing(t))?.map(|c| c.stamp.id);
-        Ok(next.is_some() && next != self.db.created(t)?.map(|c| c.id))
+        self.undo.can_undo(&self.osis, &self.db, &On::Thing(t))
     }
 
     /// "Edited 5 min ago" for `t` (its newest content commit).
@@ -526,9 +539,13 @@ impl Reader {
 }
 
 impl Data {
+    /// A write of the user's, which Undo then knows of.
+    pub fn write(&self) -> Write<'_> {
+        self.undo.write(&self.db)
+    }
     /// `f`'s writes, in one commit.
-    pub fn commit(&self, f: impl FnOnce(&mut osis::Write<'_>) -> Result<()>) -> Result<()> {
-        let mut w = self.db.write();
+    pub fn commit(&self, f: impl FnOnce(&mut Write<'_>) -> Result<()>) -> Result<()> {
+        let mut w = self.write();
         f(&mut w)?;
         w.commit()?;
         Ok(())
@@ -551,14 +568,10 @@ impl Data {
     pub fn remove_tag(&self, t: Tid, tag: Tid) -> Result<()> {
         self.commit(|w| unhold(w, tag, t))
     }
-    /// Undoes my newest commit to `t` (made on any of my nodes; never someone else's); `false`
-    /// when there is none. Its creation is not undone: that commit also wrote home's strong to
-    /// it, so reverting it would release the thing as a side effect of an undo.
+    /// Undoes the last thing I did to `t` at this node (never someone else's change); `false` when there is none. Its
+    /// creation is not undone.
     pub fn undo(&self, t: Tid) -> Result<bool> {
-        if !self.can_undo(t)? {
-            return Ok(false);
-        }
-        Ok(self.db.undo(&osis::Scope::Thing(t))?.is_some())
+        Ok(self.undo.undo(&self.db, &On::Thing(t))?.is_some())
     }
     /// Adds `t` at the end of the favorites, or removes every entry showing it.
     pub fn toggle_favorite(&self, t: Tid) -> Result<()> {
@@ -638,7 +651,7 @@ impl Data {
             return Ok(w);
         }
         let (home, me) = (self.home()?, self.me()?);
-        let mut w = self.db.write();
+        let mut w = self.write();
         let win = w.create(me, None)?;
         w.at(home, WINDOWS).path(p![Weak(self.db.node_root())]).set(&Strong(win))?;
         w.commit()?;
@@ -658,9 +671,9 @@ impl Data {
     }
     /// A new thing the person is the admin of, held by home, with an empty `name.0` and whatever `start`
     /// writes, opened on this node.
-    pub fn create_with(&self, start: impl FnOnce(&Data, &mut osis::Write<'_>, Tid) -> Result<()>) -> Result<Tid> {
+    pub fn create_with(&self, start: impl FnOnce(&Data, &mut Write<'_>, Tid) -> Result<()>) -> Result<Tid> {
         let (home, me) = (self.home()?, self.me()?);
-        let mut w = self.db.write();
+        let mut w = self.write();
         let t = w.create(me, None)?;
         start_setting(&mut w, t)?;
         w.at(t, NAME).set(&String::new())?;
@@ -693,7 +706,7 @@ impl Data {
 
 /// In `w`, by the admin creating `t`: the setting a thing kit makes starts with, keeping what any
 /// aspect replaces a day after, so Undo can write it back (without a setting nothing replaced is kept).
-pub fn start_setting(w: &mut osis::Write<'_>, t: Tid) -> Result<()> {
+pub fn start_setting(w: &mut Write<'_>, t: Tid) -> Result<()> {
     let day = osis::History::AfterReplaced(std::time::Duration::from_secs(86_400));
     let entry = osis::core::RetentionEntry { history: Some(day), ..Default::default() };
     let setting = osis::core::RetentionSetting { default: Some(entry), ..Default::default() };
@@ -706,7 +719,7 @@ pub(crate) fn now() -> osis::Time {
 }
 
 /// Takes every reference to `t`, strong or weak, out of `by`'s `holds.0`.
-pub fn unhold(w: &mut osis::Write<'_>, by: Tid, t: Tid) -> Result<()> {
+pub fn unhold(w: &mut Write<'_>, by: Tid, t: Tid) -> Result<()> {
     for r in [Ref::Strong(Strong(t)), Ref::Weak(Weak(t))] {
         w.at(by, HOLDS).path::<Ref>(osis::Path::root().elem(&r)).remove()?;
     }

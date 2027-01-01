@@ -46,7 +46,7 @@ impl Screen {
         let d = data();
         d.set_theme("glass").unwrap();
         // home: home's collection of favorites
-        let mut w = d.db.write();
+        let mut w = d.write();
         w.at(d.home().unwrap(), COLLECTION).set(&Collection { source: Source::Favorites, having: Default::default(), order: Order::Own, arrange, element: None }).unwrap();
         w.commit().unwrap();
         for i in 0..n {
@@ -621,7 +621,7 @@ fn a_list_in_a_row_opens_what_is_past_its_window() {
         d.add_tag(note(&d, &format!("fav {i}")), inner).unwrap();
     }
     d.add_tag(inner, outer).unwrap();
-    let mut w = d.db.write();
+    let mut w = d.write();
     let element = Some(ElementSpec { view_type: "collection".into(), config: Default::default() });
     w.at(outer, COLLECTION).set(&Collection { source: Source::Holds, having: Default::default(), order: Order::Own, arrange: Arrange::Cards, element }).unwrap();
     w.commit().unwrap();
@@ -787,7 +787,7 @@ fn long_note(width: u32, height: u32, lines: usize) -> Screen {
     let d = data();
     d.set_theme("glass").unwrap();
     let t = note(&d, "long");
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(t, osis::core::BODY).set(&(0..lines).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n")).unwrap();
     w.commit().unwrap();
     d.set_open(Some(t)).unwrap();

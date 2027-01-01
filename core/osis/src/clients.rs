@@ -129,7 +129,7 @@ impl Osis {
             self.engine(|x| x.lower(&t, &Lowering { actor, new: None, retain: None }))?;
         }
         // let go where it is held, while this node may still write there
-        let kept_on: Vec<Tid> = self.backlinks(thing, &crate::BacklinkQuery { aspect: Some(crate::read::ak_of(&ct::HOLDS)?), ..Default::default() })?.backlinks.into_iter().map(|b| b.tid).collect();
+        let kept_on: Vec<Tid> = self.backlinks(thing, Some(&crate::read::ak_of(&ct::HOLDS)?), None)?.items.into_iter().map(|b| b.thing).collect();
         for k in kept_on {
             if self.role_on(k)? >= Some(Role::Write) {
                 let mut w = self.write();

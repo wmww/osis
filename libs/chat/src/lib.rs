@@ -2,13 +2,13 @@
 //! message is one fire of C's `chat:msg~0`, its sender the commit's verified author, an edit its
 //! sender's `replace` of it. Reading and writing are plain `osis` calls on the keys in `schema`;
 //! this crate holds what every chat writer must do alike: create a chat under its retention setting,
-//! edit as the chat's settings say, and read by arrival (no osis listing orders by it).
+//! edit as the chat's settings say, and tell what was not shown yet.
 
 #![forbid(unsafe_code)]
 
 use osis::core::{RETENTION, RetentionEntry, RetentionSetting};
-use osis::{ActorId, Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Error, History, Osis, Purge, PurgeBy, Reads, Result, Tid, Time};
-use std::collections::{BTreeMap, BTreeSet};
+use osis::{ActorId, Body, Commit, CommitId, Error, History, Osis, Page, Place, Purge, PurgeBy, Reads, Result, Scope, Start, Tid, Weak, p};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// Typed keys of schema/chat.osis.
@@ -18,7 +18,7 @@ pub mod schema {
     include!(concat!(env!("OUT_DIR"), "/chat.rs"));
 }
 
-use schema::{EditMode, MSG, SETTINGS};
+use schema::{EditMode, MSG, SEEN, SETTINGS};
 
 impl schema::Message {
     /// The message it answers, when that names a commit: another writer's id that does not is no
@@ -87,7 +87,7 @@ pub fn send(db: &Osis, c: Tid, m: &schema::Message) -> Result<CommitId> {
     let by = purge_by_of(db.at(c, SETTINGS).get()?.as_ref());
     let mut w = db.write();
     w.at(c, MSG).purge_by(by).fire(m)?;
-    Ok(w.commit()?.ok_or_else(|| Error::Invalid("nothing written".into()))?.stamp.id)
+    Ok(w.commit()?.ok_or_else(|| Error::Invalid("nothing written".into()))?)
 }
 
 /// Replaces one's own message `id` (the original's id) with `text`, keeping its name and reply.
@@ -95,9 +95,9 @@ pub fn send(db: &Osis, c: Tid, m: &schema::Message) -> Result<CommitId> {
 /// this account (under `admin` it stays). `Invalid` from osis for another's message,
 /// a version's id, or a chat with editing off.
 pub fn edit(db: &Osis, c: Tid, id: CommitId, text: &str) -> Result<()> {
-    let k = db.at(c, MSG).commit(id)?.ok_or_else(|| Error::Invalid(format!("no message {id}")))?;
+    let k = message(db, c, id)?.ok_or_else(|| Error::Invalid(format!("no message {id}")))?;
     let (name, reply_to) = match k.at(c, MSG).map(|p| p.body) {
-        Some(Body::Held(Some(m))) => (m.name, m.reply_to),
+        Some(Body::Value(Some(m))) => (m.name, m.reply_to),
         _ => (None, None),
     };
     let new = schema::Message { text: text.into(), name, reply_to };
@@ -119,113 +119,91 @@ pub fn edit(db: &Osis, c: Tid, id: CommitId, text: &str) -> Result<()> {
     }
 }
 
-/// A place in this node's arrival order: when an entry got here, then its place. A stamp says
-/// nothing of when a post arrived, so a post made offline comes after what was read before it
-/// arrived. Text form `RECEIVED/PLACE`; this node's, not to be carried to another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Cursor(Time, CommitPos);
-
-impl std::fmt::Display for Cursor {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}/{}", self.0.0, self.1)
-    }
+/// Every message of chat `c`, as `Reads::history` takes it.
+pub fn messages(c: Tid) -> Scope {
+    Scope::Aspects(vec![(c, MSG.name())])
 }
 
-impl std::str::FromStr for Cursor {
-    type Err = Error;
-    fn from_str(s: &str) -> Result<Cursor> {
-        let bad = || Error::Invalid(format!("not a cursor: {s:?}"));
-        let (t, p) = s.split_once('/').ok_or_else(bad)?;
-        Ok(Cursor(Time(t.parse().map_err(|_| bad())?), p.parse().map_err(|_| bad())?))
-    }
-}
-
-fn arrival(k: &Commit) -> Cursor {
-    Cursor(k.stamp.received, k.pos())
-}
-
-/// Messages that reached this node after a cursor, oldest place first.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Since {
-    /// Each as `fired` lists it, under its id with its newest text: an edit of an older message
-    /// comes as that message again, a late post (a participant was offline) as what it is. A
-    /// deletion of an older message moves no cursor: watch `chat:msg~0`.
-    pub messages: Vec<Commit>,
-    /// Where to go on from: the entry that arrived last of those read (`None`: nothing read).
-    pub cursor: Option<Cursor>,
-    pub more: bool,
-}
-
-fn content(from: CommitFrom) -> CommitQuery {
-    CommitQuery { from, kinds: vec![CommitKind::Content], ..Default::default() }
-}
-
-/// Every page of `page`, from the newest.
-fn all(page: impl Fn(CommitFrom) -> Result<osis::CommitPage>) -> Result<Vec<Commit>> {
-    let (mut out, mut from) = (Vec::new(), CommitFrom::Newest);
-    loop {
-        let p = page(from)?;
-        let Some(last) = p.commits.last().map(Commit::pos) else { break };
-        out.extend(p.commits);
-        if !p.more {
-            break;
-        }
-        from = CommitFrom::Before(last);
-    }
-    Ok(out)
-}
-
-/// Every message here, and each entry's arrival with the message it is of: a message's own and,
-/// for an edited one, each version's.
-struct Arrivals {
-    messages: BTreeMap<CommitId, Commit>,
-    entries: Vec<(Cursor, CommitId)>,
+/// Message `id` of chat `c` as it reads now; `None`: none here, or a version's id.
+pub fn message(db: &Reads, c: Tid, id: CommitId) -> Result<Option<Commit>> {
+    Ok(db.history(&Scope::Commit(id), Start::Newest, 1)?.items.pop().filter(|k| k.at(c, MSG).is_some()))
 }
 
 /// Purges every message `account` sent that is here, its edits too.
 pub fn purge_sent(db: &Osis, c: Tid, account: ActorId) -> Result<()> {
     let mut w = db.write();
-    for k in all(|f| db.at(c, MSG).fired(&content(f)))? {
-        if k.stamp.author == account {
-            w.at(c, MSG).purge(Purge::Commit(k.stamp.id))?;
+    let mut from = Start::Newest;
+    loop {
+        let page = db.history(&messages(c), from, usize::MAX)?;
+        for k in &page.items {
+            from = Start::Before(k.place);
+            if k.author == account {
+                w.at(c, MSG).purge(Purge::Commit(k.id))?;
+            }
+        }
+        if !page.more {
+            break;
         }
     }
     w.commit().map(drop)
 }
 
-fn arrivals(db: &Reads, c: Tid) -> Result<Arrivals> {
-    let fires = all(|f| db.at(c, MSG).fired(&content(f)))?;
-    let mut entries = Vec::new();
-    for k in &fires {
-        let id = k.stamp.id;
-        if k.at(c, MSG).is_some_and(|p| p.edited.is_some()) {
-            let versions = all(|f| db.at(c, MSG).versions(id, &content(f)))?;
-            entries.extend(versions.iter().map(|v| (arrival(v), id)));
-        } else {
-            entries.push((arrival(k), id));
+/// Messages of a chat remembered as shown, the newest. Resource bound: at 0 each is shown every time, at infinity the node
+/// root grows with each chat. A message that comes later than this many newer ones is not told as new.
+const SHOWN: usize = 512;
+
+/// The version of message `k` that shows: its edit's place, empty where it has none.
+fn version(k: &Commit, c: Tid) -> String {
+    k.at(c, MSG).and_then(|p| p.edited).map(|e| e.to_string()).unwrap_or_default()
+}
+
+/// The messages of chat `c` this node has not shown (`seen`), the oldest first, at most `n`: one that came late, as its
+/// sender was offline, is among them, and one that was edited since is again. A deletion alone makes none new.
+pub fn unseen(db: &Reads, c: Tid, n: usize) -> Result<Page<Commit>> {
+    let shown: BTreeMap<String, String> = db.at(db.node_root(), SEEN).path(p![Weak(c)]).get()?.unwrap_or_default();
+    // older than all that is remembered: not known
+    let end: Option<Place> = if shown.len() < SHOWN { None } else { shown.keys().next().and_then(|k| k.parse().ok()) };
+    let (mut items, mut from) = (Vec::new(), Start::Newest);
+    'all: loop {
+        let page = db.history(&messages(c), from, usize::MAX)?;
+        for k in page.items {
+            if end.is_some_and(|e| k.place < e) {
+                break 'all;
+            }
+            from = Start::Before(k.place);
+            let purged = k.at(c, MSG).is_some_and(|p| matches!(p.body, Body::Purged(_)));
+            if shown.get(&k.place.to_string()).is_none_or(|v| !purged && *v != version(&k, c)) {
+                items.push(k);
+            }
+        }
+        if !page.more {
+            break;
         }
     }
-    Ok(Arrivals { messages: fires.into_iter().map(|k| (k.stamp.id, k)).collect(), entries })
+    items.reverse();
+    let more = items.len() > n;
+    items.truncate(n);
+    Ok(Page { items, more })
 }
 
-/// What arrived after `after` (`None`: from the start), `n` entries at most, read in arrival
-/// order. Reads the whole history (no arrival index): for a reader that comes and goes; one that
-/// stays watches `chat:msg~0` (`on_fire`).
-/// Limit: an entry arriving in the cursor's millisecond with a lesser place, or after this node's
-/// clock jumped back past the cursor, is not returned.
-pub fn since(db: &Reads, c: Tid, after: Option<&Cursor>, n: usize) -> Result<Since> {
-    let Arrivals { messages, mut entries } = arrivals(db, c)?;
-    entries.retain(|e| after.is_none_or(|a| e.0 > *a));
-    entries.sort();
-    let more = entries.len() > n;
-    entries.truncate(n);
-    let touched: BTreeSet<CommitId> = entries.iter().map(|e| e.1).collect();
-    let mut shown: Vec<Commit> = messages.into_iter().filter(|(id, _)| touched.contains(id)).map(|x| x.1).collect();
-    shown.sort_by_key(Commit::pos);
-    Ok(Since { messages: shown, cursor: entries.last().map(|e| e.0), more })
+/// Remembers that `of`, messages of chat `c` as `unseen` gave them, were shown.
+pub fn seen(db: &Osis, c: Tid, of: &[Commit]) -> Result<()> {
+    let root = db.node_root();
+    let mut shown: BTreeMap<String, String> = db.at(root, SEEN).path(p![Weak(c)]).get()?.unwrap_or_default();
+    let base = shown.clone();
+    shown.extend(of.iter().map(|k| (k.place.to_string(), version(k, c))));
+    while shown.len() > SHOWN {
+        shown.pop_first();
+    }
+    let mut w = db.write();
+    w.at(root, SEEN).path(p![Weak(c)]).edit(&base, &shown)?;
+    w.commit().map(drop)
 }
 
-/// The cursor of everything here: the entry that arrived last.
-pub fn cursor(db: &Reads, c: Tid) -> Result<Option<Cursor>> {
-    Ok(arrivals(db, c)?.entries.into_iter().map(|e| e.0).max())
+/// Gives up `actor`'s role on chat `c`, and forgets what was shown of it.
+pub fn leave(db: &Osis, c: Tid, actor: ActorId) -> Result<()> {
+    db.set_role(c, actor, None, osis::RoleOpts::default())?;
+    let mut w = db.write();
+    w.at(db.node_root(), SEEN).path::<BTreeMap<String, String>>(p![Weak(c)]).remove()?;
+    w.commit().map(drop)
 }

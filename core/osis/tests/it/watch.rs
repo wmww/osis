@@ -6,7 +6,7 @@ use crate::common::*;
 use crate::schemas::example;
 use osis::internals::Internals as _;
 use osis::internals::costs;
-use osis::{CommitFrom, Error, MemStore, Osis, Reads, Role, Scope, Tid, Value, Watch, p};
+use osis::{Start, Error, MemStore, Osis, Reads, Role, Scope, Tid, Value, Watch, p};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -429,7 +429,7 @@ fn a_commit_costs_the_reads_it_moves_at_n_and_10n() {
             w.read(|r| match i % 4 {
                 0 => drop(get(r, o, "t:a.0")),
                 1 => drop(r.aspects(o).unwrap()),
-                2 => drop(r.writes(&Scope::Thing(o), &page(CommitFrom::Newest, 8)).unwrap()),
+                2 => drop(r.history(&Scope::Thing(o), Start::Newest, 8).unwrap()),
                 _ => drop(r.at(o, osis::core::GRANTS).get().unwrap()),
             });
             w
@@ -491,7 +491,7 @@ fn an_expiry_and_a_purge_are_told_where_they_change_something() {
     let m = || untyped("t:m.0");
     db.commit_with(|w| w.at(t, m()).path(p!["b"]).set(&Value::Int(1))).unwrap();
     db.commit_with(|w| w.at(t, m()).ends(Some(osis::Time(T0 + 5_000))).path(p!["a"]).set(&Value::Int(1))).unwrap();
-    let cid = commit_with(&db, |w| w.at(t, m()).path(p!["c"]).set(&Value::Int(1))).stamp.id;
+    let cid = commit_with(&db, |w| w.at(t, m()).path(p!["c"]).set(&Value::Int(1)));
     let ws: Vec<Told> = ["a", "b", "c"].into_iter().map(|k| {
         let w = told(&db);
         assert_eq!(w.read(|r| r.at(t, m()).path(p![k]).get::<i64>().unwrap()), Some(1));
@@ -624,7 +624,7 @@ fn a_watch_reads_as_its_handle() {
         |r, t| format!("{:?}", r.at(t, untyped("t:x.0")).path(osis::Path::root()).get::<Value>()),
         |r, t| format!("{:?}", r.aspects(t)),
         |r, t| format!("{:?}", r.at(t, osis::core::GRANTS).get()),
-        |r, t| format!("{:?}", r.writes(&Scope::Thing(t), &page(CommitFrom::Newest, 9)).map(|p| p.commits)),
+        |r, t| format!("{:?}", r.history(&Scope::Thing(t), Start::Newest, 9).map(|p| p.items)),
     ];
     let ws: Vec<(Tid, What, Told)> = [seen, hid].into_iter().flat_map(|t| all.map(|f| (t, f))).map(|(t, f)| {
         let w = told(&a);
@@ -697,37 +697,37 @@ fn an_actor_expiring_ends_the_roles_read_through_it() {
     assert!(actors.read(|r| r.actors(brief).unwrap()).is_empty());
 }
 
-// notes/api.md Backlinks: a page of backlinks hears a reference to its thing appear, and
+// notes/engine-refs.md: a page of backlinks hears a reference to its thing appear, and
 // nothing of a reference to another.
 #[test]
 fn backlinks_hear_their_thing() {
     let db = pumped(14);
     let (a, x, y) = (thing(&db), thing(&db), thing(&db));
     let w = told(&db);
-    assert!(w.read(|r| r.backlinks(x, &Default::default()).unwrap()).backlinks.iter().all(|b| b.tid == crate::common::home(&db)), "the account's strong alone");
+    assert!(w.read(|r| r.backlinks(x, None, None).unwrap()).items.iter().all(|b| b.thing == crate::common::home(&db)), "the account's strong alone");
     db.commit_with(|w| w.at(a, untyped("t:a.0")).set(&Value::Weak(y))).unwrap();
     assert_eq!(w.calls(&db), 0);
     db.commit_with(|w| w.at(a, untyped("t:b.0")).set(&Value::Weak(x))).unwrap();
     assert_eq!(w.calls(&db), 1);
 }
 
-// notes/api.md Backlinks: a page of one aspect's backlinks reads that aspect's alone and
+// notes/engine-refs.md: a page of one aspect's backlinks reads that aspect's alone and
 // hears nothing of a reference to its thing on another aspect.
 #[test]
 fn backlinks_of_an_aspect_hear_that_aspect() {
     let db = pumped(15);
     let (a, x) = (thing(&db), thing(&db));
-    let q = osis::BacklinkQuery { aspect: Some(ak("t:b.0")), ..Default::default() };
+    let on = ak("t:b.0");
     let w = told(&db);
-    assert!(w.read(|r| r.backlinks(x, &q).unwrap()).backlinks.is_empty());
+    assert!(w.read(|r| r.backlinks(x, Some(&on), None).unwrap()).items.is_empty());
     db.commit_with(|w| w.at(a, untyped("t:a.0")).set(&Value::Weak(x))).unwrap();
     assert_eq!(w.calls(&db), 0, "another aspect's reference");
-    assert!(db.backlinks(x, &q).unwrap().backlinks.is_empty());
+    assert!(db.backlinks(x, Some(&on), None).unwrap().items.is_empty());
     db.commit_with(|w| w.at(a, untyped("t:b.0")).set(&Value::Weak(x))).unwrap();
     assert_eq!(w.calls(&db), 1);
-    let page = db.backlinks(x, &q).unwrap();
-    assert_eq!(page.backlinks.iter().map(|b| (b.tid, b.ak.as_str())).collect::<Vec<_>>(), vec![(a, "t:b.0")]);
-    assert_eq!(db.backlinks(x, &Default::default()).unwrap().backlinks.iter().filter(|b| b.tid == a).count(), 2, "every aspect's");
+    let page = db.backlinks(x, Some(&on), None).unwrap();
+    assert_eq!(page.items.iter().map(|b| (b.thing, b.aspect.as_str())).collect::<Vec<_>>(), vec![(a, "t:b.0")]);
+    assert_eq!(db.backlinks(x, None, None).unwrap().items.iter().filter(|b| b.thing == a).count(), 2, "every aspect's");
 }
 
 // notes/committed-views.md: a watch's read waits for no writer, and what a writer did meanwhile, which the read does not
@@ -782,14 +782,14 @@ fn a_page_of_commits_hears_the_address() {
     keep_day(&db, a, &["t:a.0"]);
     db.settle().unwrap();
     let w = told(&db);
-    w.read(|r| r.writes(&Scope::Thing(a), &page(CommitFrom::Newest, 8)).unwrap());
+    w.read(|r| r.history(&Scope::Thing(a), Start::Newest, 8).unwrap());
     set(&db, b, "t:a.0", 1);
     assert_eq!(w.calls(&db), 0);
     set(&db, a, "t:a.0", 1);
     assert_eq!(w.calls(&db), 1);
 }
 
-// `commit(id)` hears that commit alone: another write at its
+// the history of one commit hears that commit alone: another write at its
 // address leaves it be, a purge of it is heard (a quote moves with its message only).
 #[test]
 fn a_commit_read_hears_its_commit_alone() {
@@ -798,10 +798,10 @@ fn a_commit_read_hears_its_commit_alone() {
     typed_any(&db, &["t:k.0"]);
     keep_day(&db, t, &["t:k.0"]);
     let k = kept(&db, &ak("t:k.0"));
-    let c = commit_with(&db, |w| w.at(t, k.clone()).set(&Value::Int(1))).stamp.id;
+    let c = commit_with(&db, |w| w.at(t, k.clone()).set(&Value::Int(1)));
     db.settle().unwrap();
     let w = told(&db);
-    assert!(w.read(|r| r.at(t, k.clone()).commit(c).unwrap().is_some()));
+    assert!(w.read(|r| commit(r, c).is_some()));
     db.commit_set(t, k.clone(), &Value::Int(2)).unwrap();
     assert_eq!(w.calls(&db), 0, "another commit there");
     db.commit_with(|w| w.at(t, k.clone()).purge(osis::Purge::Commit(c))).unwrap();
@@ -863,9 +863,9 @@ fn a_malformed_commit_is_a_refused_notification() {
     let _s = db.on_fire(node, osis::core::NOTIFICATION, move |c| tx.send(c).unwrap());
     let _ = db.engine(|e| e.ingest(&[0xff, 0x00, 0x01], Vec::new()));
     let c = recv(&rx).unwrap();
-    let osis::Body::Held(Some(n)) = c.at(node, osis::core::NOTIFICATION).unwrap().body else { panic!("held") };
+    let osis::Body::Value(Some(n)) = c.at(node, osis::core::NOTIFICATION).unwrap().body else { panic!("held") };
     assert!(matches!(&n.kind, Some(osis::core::NotificationKind::Refused(x)) if x.reason == osis::core::Refusal::Malformed), "{n:?}");
-    assert_eq!((n.count, c.stamp.author), (1, db.node_actor()), "fired by the node");
+    assert_eq!((n.count, c.author), (1, db.node_actor()), "fired by the node");
 }
 
 // promise: nothing-discarded

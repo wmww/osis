@@ -12,7 +12,7 @@ pub(crate) use serve::{Port, Served, answer_all, serve};
 /// The method table (notes/client-port.md §2): each row's arguments and result. A method not
 /// listed is answered `Unsupported`. Every row runs as the session's actor (spec/sync-transport.md §6
 /// A client's roles), and is one API call, its arguments and result in `codec::Form`
-/// forms (`serve::row`, `Reads::forward`), but the write rows, which carry a nonce.
+/// forms (`serve::row`, `Reads::forward`), but `WRITE`, which carries a nonce.
 pub mod method {
     /// `[] -> [author, actor, node root, Opt(settings thing)]`: who this session acts as, the node's actor and its node root.
     pub const WHOAMI: u64 = 0;
@@ -23,20 +23,10 @@ pub mod method {
     pub const ASPECTS: u64 = 2;
     /// `[tid] -> Opt(role)`
     pub const ROLE_ON: u64 = 7;
-    /// `[tid] -> Opt(stamp)`
-    pub const CREATED: u64 = 8;
-    /// `[nonce, Opt(actor), [ak*], [op*]] -> Opt(commit)`
+    /// `[nonce, Opt(actor), [ak*], [op*]] -> Opt(commit id)`
     pub const WRITE: u64 = 10;
-    /// `[nonce, scope] -> Opt(commit)`: the revert made
-    pub const UNDO: u64 = 11;
-    /// `[nonce, scope] -> Opt(commit)`
-    pub const REDO: u64 = 12;
-    /// `[nonce, commit id] -> commit`
+    /// `[commit id] -> []`: whether it can be reverted (`Write::revert`).
     pub const REVERT: u64 = 13;
-    /// `[scope] -> Opt(commit)`: what `UNDO` would revert now
-    pub const UNDO_TARGET: u64 = 14;
-    /// `[scope] -> Opt(commit)`
-    pub const REDO_TARGET: u64 = 15;
     /// `[] -> []`, once every Notify for changes before it went.
     pub const SETTLE: u64 = 19;
     /// `[tid] -> [connected, state, full, [stranded_by actor*]]` (`status`)
@@ -51,16 +41,13 @@ pub mod method {
     pub const WATCH_FORGET: u64 = 25;
     /// `[actor] -> bool` (`knows`)
     pub const KNOWS: u64 = 33;
-    /// `[address, query] -> page` (`writes`, `fired`, `versions`): at most what fits the Call's
-    /// `max_reply`, `more` set when it cut the page.
-    pub const LISTING: u64 = 16;
-    /// `[address, commit id] -> Opt(commit)` (`AspectRef::commit`)
-    pub const LISTED_COMMIT: u64 = 17;
+    /// `[scope, start, limit] -> page` (`history`): at most what fits the Call's `max_reply`, `more` set when it cut the page.
+    pub const HISTORY: u64 = 16;
     /// `[tid, role, kept_on, Opt(until), single_use] -> link text` (`make_link`)
     pub const MAKE_LINK: u64 = 18;
     /// `[tid] -> link text` (`locator`)
     pub const LOCATOR: u64 = 23;
-    /// `[tid, query] -> page` (`backlinks`)
+    /// `[tid, Opt(ak), Opt(after)] -> page` (`backlinks`)
     pub const BACKLINKS: u64 = 5;
     /// `[] -> [tid*]` (`retained_copies`)
     pub const RETAINED_COPIES: u64 = 26;
@@ -101,7 +88,7 @@ pub mod method {
     /// (spec/wire.md §11.2), so a new row is main only unless listed here. A main session is the
     /// node: it calls every row.
     pub fn for_client(m: u64) -> bool {
-        m <= REDO_TARGET || matches!(m, SETTLE | WATCH_READ | WATCH_FORGET | STATUS | ACTORS | LISTING | LISTED_COMMIT | RETAINED_COPIES | SET_ROLE | DESTROY)
+        matches!(m, WHOAMI | GET | ASPECTS | BACKLINKS | ROLE_ON | WRITE | REVERT | HISTORY | SETTLE | WATCH_READ | WATCH_FORGET | STATUS | ACTORS | RETAINED_COPIES | SET_ROLE | DESTROY)
     }
 }
 

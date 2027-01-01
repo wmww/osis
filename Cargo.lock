@@ -2868,6 +2868,7 @@ dependencies = [
  "osis",
  "osis-account",
  "osis-schema",
+ "osis-undo",
  "proptest",
  "signal-hook",
 ]
@@ -2950,6 +2951,7 @@ dependencies = [
  "osis-account",
  "osis-crdt",
  "osis-schema",
+ "osis-undo",
  "regex-syntax",
  "tokio",
 ]
@@ -3029,6 +3031,14 @@ dependencies = [
  "socket2",
  "tokio",
  "zeroize",
+]
+
+[[package]]
+name = "osis-undo"
+version = "0.1.0"
+dependencies = [
+ "osis",
+ "osis-base",
 ]
 
 [[package]]

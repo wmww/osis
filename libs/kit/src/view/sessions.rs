@@ -65,7 +65,7 @@ impl Sessions {
         let path = key.3.as_ref().map_or_else(osis::Path::root, |k| osis::Path::root().push(k.as_str()));
         let merged: Arc<Mutex<Vec<Splice>>> = Arc::default();
         let (m, k, notify) = (merged.clone(), key.clone(), self.notify.borrow().clone());
-        let session = TextSession::open(&d.db, key.1, ak.clone(), path.clone(), move |t| {
+        let session = TextSession::open(&d.db, &d.undo, key.1, ak.clone(), path.clone(), move |t| {
             let heard = match t {
                 Told::Merged(_, edits) => {
                     m.lock().unwrap_or_else(|p| p.into_inner()).extend_from_slice(edits);

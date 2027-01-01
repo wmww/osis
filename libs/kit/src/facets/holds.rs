@@ -15,7 +15,7 @@ pub static FACET: HoldsFacet = HoldsFacet;
 /// Colours a new tag takes, in turn.
 pub const TAG_COLORS: [&str; 8] = ["#ef4444", "#f59e0b", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899", "#64748b"];
 
-fn start(d: &Data, w: &mut osis::Write<'_>, t: Tid) -> Result<()> {
+fn start(d: &Data, w: &mut crate::store::Write<'_>, t: Tid) -> Result<()> {
     let c = TAG_COLORS.get(d.all_tags()?.len() % TAG_COLORS.len()).map(|c| c.to_string());
     w.at(t, TAG).set(&Tag { color: c })
 }

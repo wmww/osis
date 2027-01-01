@@ -82,7 +82,7 @@ impl Action for Save {
     }
 }
 
-fn start(_: &Data, w: &mut osis::Write<'_>, t: Tid) -> Result<()> {
+fn start(_: &Data, w: &mut osis_kit::store::Write<'_>, t: Tid) -> Result<()> {
     w.at(t, NAMES).set(&Names { given: None, family: None, middle: None, prefix: None, suffix: None })
 }
 

@@ -353,7 +353,7 @@ pub struct Offer {
     pub label: &'static str,
     pub icon: Icon,
     /// Writes the starting values on the thing.
-    pub set: fn(&Data, &mut osis::Write<'_>, Tid) -> Result<()>,
+    pub set: fn(&Data, &mut crate::store::Write<'_>, Tid) -> Result<()>,
 }
 
 /// Everything the app knows about one family of aspects (notes/app.md Facet).

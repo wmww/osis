@@ -38,7 +38,7 @@ fn history_into(h: History) -> Option<osis_schema::History> {
 /// (`RetentionSetting`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RetentionEntry {
-    /// How long the aspect's writes are history, listed by `Osis::writes` and open to undo: `None`,
+    /// How long the aspect's writes are history, shown by `Reads::history` and open to a revert: `None`,
     /// the default, not at all. A write is history only if every setting since it was made keeps
     /// it: one made under `None` never is, whatever is set later.
     pub history: Option<History>,

@@ -28,9 +28,8 @@ pub fn holds(db: &Osis, by: osis::Tid, t: osis::Tid) -> bool {
 }
 
 /// Who made the newest edit of `t`, and when.
-pub fn last(db: &Osis, t: osis::Tid) -> osis::Stamp {
-    let q = osis::CommitQuery { limit: Some(1), ..Default::default() };
-    db.writes(&osis::Scope::Thing(t), &q).unwrap().commits.remove(0).stamp
+pub fn last(db: &Osis, t: osis::Tid) -> osis::Commit {
+    db.history(&osis::Scope::Thing(t), osis::Start::Newest, 1).unwrap().items.remove(0)
 }
 
 /// A fresh store's opening, seeded `seed`, on `net` at `c`, dialing `dial`.

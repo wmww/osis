@@ -2,13 +2,13 @@
 //! per account (marked `osis_app:demo.0` on home).
 
 use crate::contact::{EMAILS, Labeled, ORG, Org, PHONES};
-use osis_kit::store::{Data, start_setting};
+use osis_kit::store::{Data, Write, start_setting};
 use crate::event::{END, End, LOCATION, START, Start, Wall};
 use crate::schema::{COLOR, DEMO};
 use crate::time::{DAY, HOUR};
 use osis_kit::schema::FAVORITES;
 use osis::core::{BODY, NAME, TAG, Tag};
-use osis::{Result, Tid, Weak, Write};
+use osis::{Result, Tid, Weak};
 use std::collections::BTreeMap;
 
 struct Ctx<'a, 'w> {
@@ -86,13 +86,12 @@ pub fn add(data: &Data) -> Result<bool> {
     if data.db.at(home, DEMO).get()? == Some(true) {
         return Ok(false);
     }
-    let db = &data.db;
     let monday = crate::time::monday_of(data.now_local()?);
     let views: Vec<Tid> = data.collections()?.into_iter().map(|(_, t)| t).collect();
     // the account's own favorites stay, after the demo's
     let had = data.favorites()?;
     let base = data.db.at(home, FAVORITES).get()?.unwrap_or_default();
-    let mut w = db.write();
+    let mut w = data.write();
     let mut c = Ctx { w: &mut w, home, me: data.me()?, names: BTreeMap::new() };
     c.tag("home", "Home", "#f59e0b", None)?;
     c.tag("work", "Work", "#3b82f6", None)?;

@@ -65,7 +65,7 @@ pub fn category(e: &Error) -> (i32, &'static str) {
         Error::UnknownActor { .. } => (3, "UnknownActor"),
         Error::NotActing { .. } => (4, "NotActing"),
         Error::Pending { .. } => (4, "Pending"),
-        Error::NotUndoable { .. } => (1, "NotUndoable"),
+        Error::NotUndoable => (1, "NotUndoable"),
         Error::Storage(_) => (1, "Storage"),
         Error::NoStore => (8, "NoStore"),
         Error::InUse => (8, "InUse"),

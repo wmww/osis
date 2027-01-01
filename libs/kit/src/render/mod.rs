@@ -322,7 +322,7 @@ impl Ui {
         let node = data.db.node_root();
         let w = waker.clone();
         let diag = data.db.on_fire(node, osis::core::NOTIFICATION, move |c| {
-            if let Some(osis::Body::Held(Some(n))) = c.ok().and_then(|c| c.at(node, osis::core::NOTIFICATION)).map(|p| p.body) {
+            if let Some(osis::Body::Value(Some(n))) = c.ok().and_then(|c| c.at(node, osis::core::NOTIFICATION)).map(|p| p.body) {
                 let _ = m.send(Msg::Notification(n.message));
                 w.wake();
             }

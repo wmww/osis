@@ -1,62 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Commit listings' relations and filters, undo, redo, revert (notes/api.md Commits; spec/history.md
+//! What history shows of commits, and what a revert restores (notes/api.md Commits; spec/history.md
 //! §14, spec/crdt.md §4.6).
 
 use osis::internals::Internals as _;
 use crate::common;
 use common::*;
-use osis::{CommitQuery, MemStore, Osis, Scope, Value};
-
-// spec/history.md §14, notes/api.md Commits: undo and redo walk the handle's author's own commits in
-// scope; redo is an undo of the undo; a new undo after a redo undoes the redone change. A
-// register edited twice undoes twice (spec/history.md §14: each undo restores the read before its
-// commit), then redoes twice.
-#[test]
-fn undo_redo_cycle() {
-    let db = db(0);
-    typed_any(&db, &["t:a.0", "t:b.0", "t:other.0", "t:x.0"]);
-    let k = ak("t:x.0");
-    let mut w = db.write();
-    let t = w.create_held().unwrap();
-    keep_all(&mut w, t);
-    w.commit().unwrap();
-    db.commit_set(t, kept(&db, &k.clone()), &Value::Int(1)).unwrap();
-    db.commit_set(t, kept(&db, &k.clone()), &Value::Int(2)).unwrap();
-    let scope = Scope::Aspects(vec![(t, k.clone())]);
-    let get = || db.at(t, kept(&db, &k.clone())).get().unwrap();
-    db.undo(&scope).unwrap().unwrap();
-    assert_eq!(get(), Some(Value::Int(1)));
-    db.redo(&scope).unwrap().unwrap();
-    assert_eq!(get(), Some(Value::Int(2)));
-    db.undo(&scope).unwrap().unwrap();
-    assert_eq!(get(), Some(Value::Int(1)));
-    db.undo(&scope).unwrap().unwrap();
-    assert_eq!(get(), None);
-    assert_eq!(db.undo(&scope).unwrap(), None);
-    db.redo(&scope).unwrap().unwrap();
-    assert_eq!(get(), Some(Value::Int(1)));
-    db.redo(&scope).unwrap().unwrap();
-    assert_eq!(get(), Some(Value::Int(2)));
-    assert_eq!(db.redo(&scope).unwrap(), None);
-    // and back again through the redone changes
-    db.undo(&scope).unwrap().unwrap();
-    assert_eq!(get(), Some(Value::Int(1)));
-    db.undo(&scope).unwrap().unwrap();
-    assert_eq!(get(), None);
-    db.redo(&scope).unwrap().unwrap();
-    assert_eq!(get(), Some(Value::Int(1)));
-    // separate aspects undo step by step
-    let scope = Scope::Thing(t);
-    let (a, b) = (ak("t:a.0"), ak("t:b.0"));
-    db.commit_set(t, kept(&db, &a.clone()), &Value::Int(1)).unwrap();
-    db.commit_set(t, kept(&db, &b.clone()), &Value::Int(1)).unwrap();
-    db.undo(&scope).unwrap().unwrap();
-    db.undo(&scope).unwrap().unwrap();
-    assert_eq!((db.at(t, kept(&db, &a.clone())).get().unwrap(), db.at(t, kept(&db, &b.clone())).get().unwrap()), (None, None));
-    // another scope sees nothing to undo
-    let other = Scope::Aspects(vec![(t, ak("t:other.0"))]);
-    assert_eq!(db.undo(&other).unwrap(), None);
-}
+use osis::{MemStore, Osis, Scope, Value};
 
 fn sync2(a: &Osis, b: &Osis) {
     deliver(a, b);
@@ -73,7 +22,7 @@ fn field(id: u64) -> osis::Step {
 // exist (a struct field's set, a set in an enum payload, a list) makes it absent again, so the
 // read equals the read before; another's write into it already held when undoing stays.
 #[test]
-fn exact_undo() {
+fn a_revert_is_exact() {
     let (a, b, _) = shared();
     for d in [&a, &b] {
         d.register_schema("doc.osis", DOC_SCHEMA).unwrap();
@@ -95,7 +44,6 @@ fn exact_undo() {
     .unwrap();
     sync2(&a, &b);
     let before = a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap();
-    let scope = Scope::Thing(t);
     let spots: [(&str, osis::Path); 3] = [
         ("struct field set", osis::Path(vec![field(1)])),
         ("enum payload set", osis::Path(vec![field(2), osis::Step::Case(1), field(0)])),
@@ -104,26 +52,25 @@ fn exact_undo() {
     let write = |d: &Osis, p: &osis::Path, item: &str| {
         let item = item.to_string();
         let key = d.aspect_key("x:doc.0").unwrap();
-        d.commit_with(|w| if p.0.len() == 1 && p.0[0] == field(3) { w.at(t, key.clone()).path(p.clone()).splice(0..0, &vec![item]) } else { w.at(t, key.clone()).path::<osis::Value>(p.clone()).add(&item) }).unwrap();
+        commit_with(d, |w| if p.0.len() == 1 && p.0[0] == field(3) { w.at(t, key.clone()).path(p.clone()).splice(0..0, &vec![item]) } else { w.at(t, key.clone()).path::<osis::Value>(p.clone()).add(&item) })
     };
     for (name, p) in &spots {
-        write(&a, p, "x");
+        let x = write(&a, p, "x");
         assert_ne!(a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap(), before, "{name}");
-        a.undo(&scope).unwrap().unwrap();
+        revert(&a, x).unwrap();
         assert_eq!(a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap(), before, "{name}");
         // seen: b's write is held when a undoes, so only a's write goes
         sync2(&a, &b);
-        write(&b, p, "y");
+        let y = write(&b, p, "y");
         sync2(&a, &b);
         let b_only = a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap();
-        write(&a, p, "x");
-
-        a.undo(&scope).unwrap().unwrap();
+        let x = write(&a, p, "x");
+        revert(&a, x).unwrap();
         assert_eq!(a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap(), b_only, "{name}: b's held write stays");
         // back to the start for the next spot: b undoes its write (a's undone write's
         // tombstone carries no value, so it does not block the reset)
         sync2(&a, &b);
-        b.undo(&scope).unwrap().unwrap();
+        revert(&b, y).unwrap();
         sync2(&a, &b);
         assert_eq!(a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap(), before, "{name}");
     }
@@ -137,34 +84,36 @@ fn one_moment_many_commits_lose_none_api_commits() {
     typed_any(&db, &["t:x.0"]);
     let k = kept(&db, &ak("t:x.0"));
     let t = db.commit_with(|w| { let t = w.create_held()?; keep_all(w, t); Ok(t) }).unwrap();
-    let made: Vec<_> = (0..5).map(|i| commit_with(&db, |w| w.at(t, k.clone()).set(&Value::Int(i)))).collect();
-    let at = made[0].stamp.written;
-    assert!(made.iter().all(|m| m.stamp.written == at), "the clock did not move");
-    assert_eq!(made.windows(2).filter(|w| w[0].pos() < w[1].pos()).count(), 4, "in the order written");
-    let newest_first: Vec<_> = made.iter().rev().map(|m| m.stamp.id).collect();
-    let ids = |from| db.writes(&one(t, &k), &page(from, 10)).unwrap().commits.into_iter().map(|e| e.stamp.id).collect::<Vec<_>>();
-    assert_eq!(ids(osis::CommitFrom::Newest), newest_first);
-    assert_eq!(ids(osis::CommitFrom::Before(osis::CommitPos::time(osis::Time(at.0 + 1)))), newest_first, "the moment holds them all");
-    assert_eq!(ids(osis::CommitFrom::Before(osis::CommitPos::time(at))), vec![], "all before none of them");
+    let made: Vec<_> = (0..5).map(|i| {
+        let id = commit_with(&db, |w| w.at(t, k.clone()).set(&Value::Int(i)));
+        db.history(&Scope::Commit(id), osis::Start::Newest, 1).unwrap().items.remove(0)
+    }).collect();
+    let at = made[0].time;
+    assert!(made.iter().all(|m| m.time == at), "the clock did not move");
+    assert_eq!(made.windows(2).filter(|w| w[0].place < w[1].place).count(), 4, "in the order written");
+    let newest_first: Vec<_> = made.iter().rev().map(|m| m.id).collect();
+    let ids = |from| db.history(&one(t, &k), from, 10).unwrap().items.into_iter().map(|e| e.id).collect::<Vec<_>>();
+    assert_eq!(ids(osis::Start::Newest), newest_first);
+    assert_eq!(ids(osis::Start::Before(osis::Place::at(osis::Time(at.0 + 1)))), newest_first, "the moment holds them all");
+    assert_eq!(ids(osis::Start::Before(osis::Place::at(at))), vec![], "all before none of them");
     // one by one, by a commit's place, both ways
-    let (mut seen, mut from) = (Vec::new(), osis::CommitFrom::Newest);
-    while let Some(e) = db.writes(&one(t, &k), &page(from, 1)).unwrap().commits.pop() {
-        seen.push(e.stamp.id);
-        from = osis::CommitFrom::Before(e.pos());
+    let (mut seen, mut from) = (Vec::new(), osis::Start::Newest);
+    while let Some(e) = db.history(&one(t, &k), from, 1).unwrap().items.pop() {
+        seen.push(e.id);
+        from = osis::Start::Before(e.place);
     }
     assert_eq!(seen, newest_first);
-    let (mut seen, mut from) = (Vec::new(), osis::CommitFrom::After(osis::CommitPos::time(at)));
-    while let Some(e) = db.writes(&one(t, &k), &page(from, 1)).unwrap().commits.pop() {
-        seen.push(e.stamp.id);
-        from = osis::CommitFrom::After(e.pos());
+    let (mut seen, mut from) = (Vec::new(), osis::Start::After(osis::Place::at(at)));
+    while let Some(e) = db.history(&one(t, &k), from, 1).unwrap().items.pop() {
+        seen.push(e.id);
+        from = osis::Start::After(e.place);
     }
-    assert_eq!(seen, made.iter().map(|m| m.stamp.id).collect::<Vec<_>>());
+    assert_eq!(seen, made.iter().map(|m| m.id).collect::<Vec<_>>());
 }
 
 // spec/history.md §13 (Listed parts), notes/api.md Commits: a purged part is listed while it would
 // be unpurged: on an aspect keeping history for good, a purged expiring write lists as purged until
-// its expiry and not after, a purged permanent one for good; undo reads accessible history alone, so its
-// answer is the same either side of the expiry
+// its expiry and not after, a purged permanent one for good
 #[test]
 fn purged_part_lists_until_its_expiry() {
     let c = clock();
@@ -176,7 +125,7 @@ fn purged_part_lists_until_its_expiry() {
     let set = |v: i64, expires: bool| {
         let mut w = db.write();
         w.at(t, kept(&db, &k)).ends(expires.then_some(osis::Time(T0 + 60_000))).set(&Value::Int(v)).unwrap();
-        w.commit().unwrap().unwrap().stamp.id
+        w.commit().unwrap().unwrap()
     };
     let (lasting, brief) = (set(0, false), set(1, true));
     set(2, false);
@@ -184,17 +133,13 @@ fn purged_part_lists_until_its_expiry() {
         db.commit_with(|w| w.at(t, kept(&db, &k)).purge(osis::Purge::Commit(id))).unwrap();
     }
     let listed = |db: &Osis| {
-        let h = db.writes(&Scope::Aspects(vec![(t, k.clone())]), &CommitQuery::default()).unwrap().commits;
-        h.iter().filter(|e| [lasting, brief].contains(&e.stamp.id)).map(|e| (e.stamp.id, matches!(part(e, t, &k).body, osis::Body::Purged { .. }))).collect::<Vec<_>>()
+        let h = db.history(&Scope::Aspects(vec![(t, k.clone())]), osis::Start::Newest, usize::MAX).unwrap().items;
+        h.iter().filter(|e| [lasting, brief].contains(&e.id)).map(|e| (e.id, matches!(part(e, t, &k).body, osis::Body::Purged(_)))).collect::<Vec<_>>()
     };
-    let scope = Scope::Aspects(vec![(t, k.clone())]);
-    let undo = |db: &Osis| format!("{:?}", db.undo_target(&scope).map(|c| c.map(|c| c.stamp.id)));
     assert_eq!(listed(&db), [(brief, true), (lasting, true)]);
-    let before = undo(&db);
     c.advance(61_000);
     db.engine(|e| e.tick().unwrap());
     assert_eq!(listed(&db), [(lasting, true)], "the expired one leaves the listing");
-    assert_eq!(undo(&db), before, "undo is unaffected");
     c.advance(400 * 86_400_000);
     db.engine(|e| e.tick().unwrap());
     assert_eq!(listed(&db), [(lasting, true)], "a permanent one's for good");

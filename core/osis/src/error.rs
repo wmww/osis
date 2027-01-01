@@ -1,8 +1,6 @@
 //! The one `Error` of the API (notes/api.md Errors).
 
-use crate::commits::NotUndoableReason;
 use osis_base::{ActorId, Role, Tid};
-use crate::commit_id::CommitId;
 use osis_schema::{Path, PathError};
 
 /// What a call can fail with. What is absent reads as `None`, and what another node does wrong is a
@@ -27,9 +25,9 @@ pub enum Error {
     Type { path: Path, reason: String },
     /// The value is above `AppConfig::read_limit`; read it by path or stream.
     TooLarge { limit: usize },
-    /// The newest commit in an undo or redo scope cannot be undone (its body was dropped, or a
-    /// register it wrote is no longer its winner). Nothing older is undone instead.
-    NotUndoable { commit: CommitId, reason: NotUndoableReason },
+    /// The commit cannot be reverted: what it wrote, or what it replaced, is not in the history its things keep, or all it
+    /// wrote was overwritten since. Alike at every node that holds the same commits.
+    NotUndoable,
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;
     /// the call's `leave_adminless` option says it is meant.
     LeavesNoAdmin { tid: Tid },
@@ -74,7 +72,7 @@ osis_base::impl_error!(Error {
     Permission { tid, needs } => ("needs {needs:?} on {tid} (or what writing it needs has not synced here yet)"),
     Type { path, reason } => ("type error at {path}: {reason}"),
     TooLarge { limit } => ("value larger than the read limit ({limit} bytes)"),
-    NotUndoable { commit, reason } => ("cannot revert {commit:?}: {reason:?}"),
+    NotUndoable => ("cannot be undone: no history was kept of it, or it was overwritten since"),
     LeavesNoAdmin { tid } => ("this would leave {tid} with no admin"),
     Pending { tid } => ("{tid} is pending on a fork: choose a side"),
     Invalid(m) => ("invalid: {m}"),
@@ -110,7 +108,7 @@ impl From<osis_engine::Error> for Error {
             N::Pending(tid) => Error::Pending { tid },
             N::Path(p) => p.into(),
             N::PastBound { bound } => Error::TooLarge { limit: bound },
-            N::NotKept(commit) => Error::NotUndoable { commit: CommitId(commit), reason: NotUndoableReason::NotKept },
+            N::NotKept(_) => Error::NotUndoable,
             N::Store(osis_store::Error::Backend(osis_store::BackendError::InUse)) => Error::InUse,
             N::Store(osis_store::Error::NoStore) => Error::NoStore,
             N::Store(osis_store::Error::Broken) => Error::Closed,

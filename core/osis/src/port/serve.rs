@@ -12,7 +12,6 @@
 //! client that can no longer authenticate, so the whole is bounded by the clients that can.
 
 use super::codec::{self, Form, bad, fixed, list, outcome, outcome_of};
-use crate::commits::Address;
 use super::{MAX_CLIENTS, WRITE_NONCES, filter, method};
 use crate::error::{Error, Result};
 use crate::handle::{Locked, Reads};
@@ -427,8 +426,8 @@ fn call(db: &Reads, conn: ConnId, max_reply: u64, method: u64, args: Vec<Value>)
     let limit = usize::try_from(max_reply).unwrap_or(usize::MAX);
     let outcome = if who != Who::Main && !method::for_client(method) {
         outcome_of(&main_only())
-    } else if matches!(method, method::WRITE | method::UNDO | method::REDO | method::REVERT) {
-        write(db, &h, who, id, method, args)
+    } else if method == method::WRITE {
+        write(db, &h, who, id, args)
     } else if method == method::WATCH_FORGET {
         outcome(watch_forget(db, conn, args))
     } else {
@@ -469,6 +468,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::SET_ROLE => on(args, |(t, actor, g, o)| h.set_role(t, actor, g, o)),
         method::MAKE_ACTOR => on(args, |(t,)| h.make_actor(t)),
         method::DESTROY => on(args, |(t,)| h.destroy(t)),
+        method::REVERT => on(args, |(c,)| h.write().revert(c)),
         method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
         method::CHOOSE_SIDE => on(args, |(commit, took)| h.choose_side(commit, took)),
@@ -487,13 +487,9 @@ fn read_row(r: &Reads, method: u64, args: Value, limit: usize) -> Result<Value> 
         method::ASPECTS => on(args, |(t,)| r.aspects(t)),
         method::ROLE_ON => on(args, |(t,)| r.role_on(t)),
         method::ACTORS => on(args, |(t,)| r.actors(t)),
-        method::CREATED => on(args, |(t,)| r.created(t)),
-        method::UNDO_TARGET => on(args, |(scope,)| r.undo_target(&scope)),
-        method::REDO_TARGET => on(args, |(scope,)| r.redo_target(&scope)),
         method::STATUS => on(args, |(t,)| r.status(t)),
-        method::LISTING => on(args, |(a, q): (Address, crate::CommitQuery)| Ok(fitted(r.listing_within(&a, &q, limit)?, limit))),
-        method::LISTED_COMMIT => on(args, |(a, id)| r.listed_commit(&a, id)),
-        method::BACKLINKS => on(args, |(t, q)| r.backlinks(t, &q)),
+        method::HISTORY => on(args, |(of, from, n): (crate::Scope, crate::Start, usize)| Ok(fitted(r.history_within(&of, from, n, limit)?, limit))),
+        method::BACKLINKS => on(args, |(t, on, after): (Tid, Option<Ak>, Option<crate::Backlink>)| r.backlinks(t, on.as_ref(), after.as_ref())),
         method::KNOWS => on(args, |(a,)| r.knows(a)),
         method::LINKS => on(args, |()| r.links()),
         method::FORKS => on(args, |()| r.forks()),
@@ -553,20 +549,20 @@ fn watch_forget(db: &Reads, conn: ConnId, args: Vec<Value>) -> Result<Value> {
 
 /// `p` cut to what a Reply of at most `limit` bytes carries, `more` set when cut (a single
 /// commit past it still goes: the Reply is then `TooLarge`).
-fn fitted(mut p: crate::CommitPage, limit: usize) -> crate::CommitPage {
-    let empty = crate::CommitPage { commits: Vec::new(), more: true };
+fn fitted(mut p: crate::Page<crate::Commit>, limit: usize) -> crate::Page<crate::Commit> {
+    let empty = crate::Page::<crate::Commit> { items: Vec::new(), more: true };
     // the Reply around the page, and the list header growing with its length
     let mut used = reply(Outcome::Ok { value: empty.to_wire() }).encode().len() + 9;
     let mut keep = 0;
-    for c in &p.commits {
+    for c in &p.items {
         used = used.saturating_add(osis_base::cbor::encoded_len(&c.to_wire()));
         if used > limit && keep > 0 {
             break;
         }
         keep += 1;
     }
-    if keep < p.commits.len() {
-        p.commits.truncate(keep);
+    if keep < p.items.len() {
+        p.items.truncate(keep);
         p.more = true;
     }
     p
@@ -643,10 +639,10 @@ fn poll_task(w: &std::sync::Arc<TaskWake>) {
     }
 }
 
-/// A write row (`WRITE`, `UNDO`, `REDO`, `REVERT`) by nonce (spec/sync-transport.md §6 Write nonces):
+/// `WRITE` by nonce (spec/sync-transport.md §6 Write nonces):
 /// a remembered nonce gets its first outcome; a resend this node cannot tell from a repeat is
 /// `OutcomeUnknown` and does not run.
-fn write(db: &Reads, h: &crate::Osis, who: Who, id: [u8; 16], method: u64, mut args: Vec<Value>) -> Outcome {
+fn write(db: &Reads, h: &crate::Osis, who: Who, id: [u8; 16], mut args: Vec<Value>) -> Outcome {
     let Some(nonce) = args.first().and_then(Value::as_uint) else { return outcome_of(&bad("write")) };
     args.remove(0);
     let (n, resent) = (nonce & !RESENT, nonce & RESENT != 0);
@@ -678,7 +674,7 @@ fn write(db: &Reads, h: &crate::Osis, who: Who, id: [u8; 16], method: u64, mut a
     if let Err(o) = known {
         return o;
     }
-    let o = outcome(run_write(h, method, args));
+    let o = outcome(run_write(h, args));
     db.locked(|l| {
         if let Some(s) = l.port.nonces(who, id, true) {
             s.outcomes.insert(n, o.clone());
@@ -740,17 +736,9 @@ fn lapse(l: &mut Locked, conn: ConnId, id: osis_sync::session::RequestId) -> Opt
     gone
 }
 
-/// Runs write row `method` (its arguments after the nonce) on `h`.
-fn run_write(h: &crate::Osis, method: u64, args: Vec<Value>) -> Result<Value> {
-    match method {
-        method::WRITE => {
-            let w = crate::write::Write::from_wire(h, args)?;
-            Ok(w.commit()?.to_wire())
-        }
-        method::UNDO => on(Value::List(args), |(scope,)| h.undo(&scope)),
-        method::REDO => on(Value::List(args), |(scope,)| h.redo(&scope)),
-        _ => on(Value::List(args), |(c,)| h.revert(c)),
-    }
+/// Runs a write (`WRITE`'s arguments after the nonce) on `h`.
+fn run_write(h: &crate::Osis, args: Vec<Value>) -> Result<Value> {
+    Ok(crate::write::Write::from_wire(h, args)?.commit()?.to_wire())
 }
 
 /// A Sub: a watch, the fires of a signal or a row that waits, as the session's actor (notes/client-port.md §2

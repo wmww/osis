@@ -1,7 +1,8 @@
 //! Text sessions (`osis_kit::text_session`) follow their field, whoever writes it, and a keystroke never waits for a save.
 
-use osis::{DynamicAspectKey, MemStore, Osis, Scope, Store, Tid, Value};
+use osis::{DynamicAspectKey, MemStore, Osis, Scope, Start, Store, Tid, Value};
 use osis_kit::text_session::{SaveHook, TextSession, Told};
+use osis_undo::{On, Undo};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -66,7 +67,7 @@ fn open_at(db: &Osis, t: Tid, k: &DynamicAspectKey, pause: Duration, hook: Optio
         Told::Merged(text, _) => text.to_string(),
         Told::Failed(e) => format!("failed: {e}"),
     }));
-    (TextSession::open_with(db, t, k.clone(), osis::p![], tell, pause, hook).unwrap(), rx)
+    (TextSession::open_with(db, &Undo::default(), t, k.clone(), osis::p![], tell, pause, hook).unwrap(), rx)
 }
 
 fn open(db: &Osis, t: Tid, k: &DynamicAspectKey) -> (TextSession, Receiver<String>) {
@@ -83,7 +84,7 @@ fn field(db: &Osis, t: Tid, k: &DynamicAspectKey) -> Option<String> {
 
 /// How many commits wrote the field.
 fn commits(db: &Osis, t: Tid, k: &DynamicAspectKey) -> usize {
-    db.writes(&Scope::Aspects(vec![(t, k.name())]), &Default::default()).unwrap().commits.len()
+    db.history(&Scope::Aspects(vec![(t, k.name())]), Start::Newest, usize::MAX).unwrap().items.len()
 }
 
 // A session commits after a pause without typing, with no further call.
@@ -174,16 +175,19 @@ fn text_own_commit_reports_and_commits_nothing() {
 #[test]
 fn text_undo_shows_in_open_session() {
     let (db, t, k) = setup();
-    let (s, merged) = open(&db, t, &k);
+    let (u, on) = (Undo::default(), On::Thing(t));
+    let (tx, merged) = channel();
+    let tell = move |t: Told<'_>| if let Told::Merged(text, _) = t { drop(tx.send(text.to_string())) };
+    let s = TextSession::open_with(&db, &u, t, k.clone(), osis::p![], tell, NEVER, None).unwrap();
     s.edit("", "hello");
     s.commit().unwrap();
     s.edit("hello", "hello world");
     s.commit().unwrap();
-    db.undo(&Scope::Thing(t)).unwrap().unwrap();
+    u.undo(&db, &on).unwrap().unwrap();
     db.settle().unwrap();
     assert_eq!(s.text(), "hello");
     assert_eq!(merged.try_iter().collect::<Vec<_>>(), ["hello"]);
-    db.redo(&Scope::Thing(t)).unwrap().unwrap();
+    u.redo(&db, &on).unwrap().unwrap();
     db.settle().unwrap();
     assert_eq!(s.text(), "hello world");
 }
@@ -391,7 +395,7 @@ fn a_dropped_session_lets_the_node_close() {
     let (entered, rx) = channel();
     let (go, wait) = channel::<()>();
     let wait = Mutex::new(wait);
-    let s = TextSession::open(&db, t, k.clone(), osis::Path::root(), move |_| {
+    let s = TextSession::open(&db, &Undo::default(), t, k.clone(), osis::Path::root(), move |_| {
         entered.send(()).unwrap();
         let _ = wait.lock().unwrap().recv();
     }).unwrap();

@@ -1507,9 +1507,9 @@ fn history_is_listed_only_where_retention_keeps_it() {
     w.check();
     let listed = |k: usize| {
         let scope = osis::Scope::Aspects(vec![(t, crate::world::key(k).name())]);
-        let page = w.db(2).writes(&scope, &osis::CommitQuery::default()).unwrap();
-        let mut l: Vec<(osis::ActorId, i64)> = page.commits.iter().map(|c| match c.at(t, crate::world::key(k)).map(|p| (p.valid, p.body)) {
-            Some((true, osis::Body::Held(Some(Value::Int(v))))) => (c.stamp.author, v),
+        let page = w.db(2).history(&scope, osis::Start::Newest, usize::MAX).unwrap();
+        let mut l: Vec<(osis::ActorId, i64)> = page.items.iter().map(|c| match c.at(t, crate::world::key(k)).map(|p| p.body) {
+            Some(osis::Body::Value(Some(Value::Int(v)))) => (c.author, v),
             other => panic!("{other:?}"),
         }).collect();
         l.sort_by_key(|x| x.1);
@@ -2157,8 +2157,8 @@ fn each_history_option_keeps_its_property() {
     write(&w, "new", &"n".repeat(4000));
     w.quiet();
     let scope = osis::Scope::Aspects(vec![(t, kept.name())]);
-    let page = w.db(2).writes(&scope, &osis::CommitQuery::default()).unwrap();
-    assert!(page.commits.iter().any(|c| matches!(c.at(t, kept.clone()).map(|p| p.body), Some(osis::Body::Held(Some(Value::Str(s)))) if s == k0)), "the kept write is listed");
+    let page = w.db(2).history(&scope, osis::Start::Newest, usize::MAX).unwrap();
+    assert!(page.items.iter().any(|c| matches!(c.at(t, kept.clone()).map(|p| p.body), Some(osis::Body::Value(Some(Value::Str(s)))) if s == k0)), "the kept write is listed");
     for i in 0..3 {
         let found = w.forensic(i);
         let found = |m: &str| found.iter().any(|b| b.windows(16).any(|x| x == &m.as_bytes()[..16]));

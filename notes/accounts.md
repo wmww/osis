@@ -48,7 +48,7 @@ A node that keeps a person's things in a blind store gets sync on **the home and
 Two nodes revoking each other make a fork on A. Two leaving at once can leave A without an admin.
 
 ## What others see
-A reader of a thing sees F, never N or A: not in what it is sent nor in what it stores (libs/account/tests/it/stories.rs searches both). It sees that F's keys changed, and when, and by the size of that roughly how many nodes there are (spec/actors.md, Opaque); who dials them sees how many come as F. H's tid may show, as that of any thing a commit writes. The network address can tie two identities of one node together. The person's own nodes see which of them wrote what (`Stamp::behind`).
+A reader of a thing sees F, never N or A: not in what it is sent nor in what it stores (libs/account/tests/it/stories.rs searches both). It sees that F's keys changed, and when, and by the size of that roughly how many nodes there are (spec/actors.md, Opaque); who dials them sees how many come as F. H's tid may show, as that of any thing a commit writes. The network address can tie two identities of one node together. The person's own nodes see which of them wrote what (`Commit::behind`).
 
 ## The model of leaving
 (spec/keys.md §12; `git show db9ebab027:core/test/roles-model/src/leave.rs`.) A leaves a thing T by a commit any of its nodes may make. One rule: a node of the leaver that may not rotate T judges T's keys as if the leave were not applied, until the leave is out. Each weaker rule fails: not rotating first where it may (it would go on under a key A's other nodes open); counting the leaver's own nodes as holding the leave, or not waiting for the other leavers (two nodes of A drop T and no node that stays ever hears); applying the leave at once.

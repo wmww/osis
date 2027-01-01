@@ -6,16 +6,16 @@ use crate::common::*;
 use osis::core::{NOTIFICATION, NotificationKind as K, StoreReport};
 use osis::internals::Internals as _;
 use osis::internals::engine::events::notices::{FIRST_EDIT_MS, SUBJECTS};
-use osis::{CommitFrom, CommitQuery, Osis, Tid, Value};
+use osis::{Osis, Scope, Start, Tid, Value};
 
 /// Every notification fire on `db`'s node root with its edits: (fires, edits).
 fn commits(db: &Osis) -> (usize, usize) {
     db.engine(|_| ());
     let node = db.node_root();
-    let q = CommitQuery { from: CommitFrom::Oldest, ..Default::default() };
-    let fires = db.at(node, NOTIFICATION).fired(&q).unwrap().commits;
-    // a fire's versions list it too
-    let versions: usize = fires.iter().map(|c| db.at(node, NOTIFICATION).versions(c.stamp.id, &q).unwrap().commits.len()).sum();
+    let all = |of: Scope| db.history(&of, Start::Oldest, usize::MAX).unwrap().items;
+    let fires = all(Scope::Aspects(vec![(node, NOTIFICATION.name())]));
+    // a fire's own history has it too
+    let versions: usize = fires.iter().map(|c| all(Scope::Commit(c.id)).len()).sum();
     (fires.len(), versions - fires.len())
 }
 

@@ -43,3 +43,7 @@ admin aspect chat:settings^.0: struct {
     edit 1: edit_mode,
     purge 2: option<deletes>,
 };
+
+/// On a node root: what this node has shown its user of each chat (`osis-chat read --new`), newest messages alone: by the
+/// place of a message, the place of the edit shown (empty: the message as sent).
+aspect chat:seen.0: map<weak, map<string, string>>;

@@ -169,7 +169,7 @@ fn deleted_tag_is_gone() {
 fn remote_delete_of_the_open_thing() {
     let (a, b) = two();
     let n = a.create_note().unwrap();
-    let s = osis_kit::text_session::TextSession::open(&a.db, n, a.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
+    let s = osis_kit::text_session::TextSession::open(&a.db, &a.undo, n, a.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
     s.edit("", "hello");
     s.commit().unwrap();
     sync(&a, &b);
@@ -190,13 +190,13 @@ fn malformed_aspects_do_not_break_reads() {
     let (a, _) = two();
     osis_app::demo::add(&a).unwrap();
     let home = a.home().unwrap();
-    let bad = |w: &mut osis::Write<'_>, ak: &str, v: Value| -> osis::Result<()> {
+    let bad = |w: &mut osis_kit::store::Write<'_>, ak: &str, v: Value| -> osis::Result<()> {
         let t = w.create(a.me().unwrap(), None)?;
         w.at(home, osis::core::HOLDS).add(&osis::Strong(t))?;
         w.at(t, osis::DynamicAspectKey::untyped(Ak::new(ak).unwrap())).set(&v)?;
         Ok(())
     };
-    let mut w = a.db.write();
+    let mut w = a.write();
     bad(&mut w, "ui:collection.0", Value::Enum(9, None)).unwrap();
     bad(&mut w, "osis_app:color.0", Value::Int(1)).unwrap();
     bad(&mut w, "event:start.0", Value::Str("tomorrow".into())).unwrap();
@@ -207,7 +207,7 @@ fn malformed_aspects_do_not_break_reads() {
     w.commit().unwrap();
     // an event with a far start and a huge duration
     {
-        let mut w = a.db.write();
+        let mut w = a.write();
         let t = w.create(a.me().unwrap(), None).unwrap();
         w.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
         w.at(t, osis_app::event::START).set(&osis_app::event::Start::At(osis_app::event::Wall { time: i64::MAX - 1, zone: None })).unwrap();
@@ -290,7 +290,7 @@ fn look_merges_and_tolerates_odd_values() {
     assert_eq!(a.look().unwrap(), b.look().unwrap());
     assert_eq!(a.look().unwrap().1, Mode::Dark);
     let home = a.home().unwrap();
-    let mut w = a.db.write();
+    let mut w = a.write();
     w.at(home, osis::DynamicAspectKey::untyped(Ak::new("ui:theme.0").unwrap())).set(&Value::Int(3)).unwrap();
     w.at(home, osis::DynamicAspectKey::untyped(Ak::new("ui:mode.0").unwrap())).set(&Value::Enum(7, None)).unwrap();
     w.commit().unwrap();
@@ -338,7 +338,7 @@ fn contact_fields_of_an_absent_struct_race() {
     for later_is_b in [false, true] {
         let (a, b, clock) = two_clocked();
             let c = osis_kit::facets::create(&a, "person").unwrap();
-        let mut w = a.db.write();
+        let mut w = a.write();
         w.at(c, NAMES).remove().unwrap();
         w.commit().unwrap();
         sync(&a, &b);

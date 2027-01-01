@@ -30,7 +30,7 @@ fn two_people() -> (Data, Data) {
 /// spec/sync-set.md §2 Writing), and a sync brings what it now reaches (`Osis::set_role`: a told actor
 /// reaches the thing once it holds it).
 fn accept(d: &Data, other: &Data, t: osis::Tid) {
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(d.home().unwrap(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.commit().unwrap();
     sync(d, other);
@@ -187,19 +187,19 @@ fn undo_is_mine_and_keeps_the_thing() {
     assert!(a.things().unwrap().contains(&n));
     a.add_tag(n, tag).unwrap();
     a.db.set_role(n, actor, crate::common::full(Role::Write), Default::default()).unwrap();
-    let mut w = a.db.write();
+    let mut w = a.write();
     w.at(n, NAME).set(&"mine".to_string()).unwrap();
     w.commit().unwrap();
     assert!(a.undo(n).unwrap());
     assert_eq!(a.name(n).unwrap(), "");
     assert!(!a.undo(n).unwrap(), "back at the creation");
     assert!(a.things().unwrap().contains(&n) && a.tags_of(n).unwrap() == vec![tag]);
-    let mut w = a.db.write();
+    let mut w = a.write();
     w.at(n, NAME).set(&"alice".to_string()).unwrap();
     w.commit().unwrap();
     sync(&a, &b);
     accept(&b, &a, tag);
-    let mut w = b.db.write();
+    let mut w = b.write();
     w.at(n, NAME).set(&"bob".to_string()).unwrap();
     w.commit().unwrap();
     sync(&a, &b);

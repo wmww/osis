@@ -33,7 +33,7 @@ pub mod schema {
     include!(concat!(env!("OUT_DIR"), "/realm.rs"));
 }
 
-use schema::{HOME, PROFILE, REALM};
+use schema::{HOME, MAKING, PROFILE, REALM};
 use std::collections::BTreeMap;
 
 // (a schema has no type for an actor: the keys that hold one are typed here)
@@ -219,14 +219,14 @@ impl Account {
         }
         let (root, node) = (db.node_root(), db.node_actor());
         let thing = match db.settings_thing()? {
-            // made by this node, and cut short
-            Some(a) if db.created(a)?.is_some_and(|c| c.author == node) && db.at(a, HOME).get()?.is_none() => a,
+            Some(a) if db.at(root, MAKING).get()? == Some(Weak(a)) => a,
             Some(a) => return Err(Error::Invalid(format!("this node acts for {a}, and not all of it is here yet"))),
             None => {
                 let mut w = db.write();
                 let a = w.create(node, None)?;
                 w.at(root, osis::core::HOLDS).add(&osis::Strong(a))?;
                 w.at(root, SETTINGS).set(&Weak(a))?;
+                w.at(root, MAKING).set(&Weak(a))?;
                 w.at(a, REALM).set(&schema::Realm { color: None })?;
                 w.commit()?;
                 a
@@ -248,7 +248,7 @@ impl Account {
         let realm = Realm { thing, actor, home };
         realm.publish_dial(db)?;
         // named last: what `of` finds is whole
-        name_home(db, thing, home, |_| Ok(()))?;
+        name_home(db, thing, home, |w| w.at(root, MAKING).remove())?;
         Ok(Account { realm })
     }
 

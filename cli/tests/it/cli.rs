@@ -234,7 +234,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     ok(&["unhold", &t]);
     ok(&["hold", &t]);
     assert!(held.at(held.node_root(), osis::core::HOLDS).get().unwrap().unwrap().contains(&osis::Ref::Strong(osis::Strong(osis::Tid::parse(&t).unwrap()))));
-    assert!(!ok(&["writes", "--thing", &s.kept_thing()]).is_empty());
+    assert!(!ok(&["history", &s.kept_thing()]).is_empty());
     // a one-node account's thing: nothing of it is held by another node (spec/sync-status.md §3)
     ok(&["sync", "--thing", &t, "--timeout", "60s"]);
     // a contact link names this node as where to find the profile: it waits for no other node
@@ -379,13 +379,13 @@ fn untyped_index_paths_notes_cli() {
     s.ok(&["set", &t, "x:m.0", "[1]", "\"b\""]);
     assert_eq!(s.ok(&["get", &t, "x:m.0"]).line(), "{1: \"b\"}");
     // in a script, an aspect written by an earlier line cannot be resolved against saved state
-    let before = s.ok(&["writes", "--thing", &t]).out;
+    let before = s.ok(&["history", &t]).out;
     let o = s.call(&["write"], &format!("set {t} x:m.0 {{1: \"c\"}}\nset {t} x:m.0 [1] \"d\"\n"));
     assert_eq!(o.code, 2, "{}", o.err);
     assert!(o.err.contains("line 2") && o.err.contains("earlier in this script"), "{}", o.err);
     let o = s.call(&["write"], "create --as a x:l.0 [1, 2]\nset $a x:l.0 [0] 5\n");
     assert_eq!(o.code, 2, "{}", o.err);
-    assert_eq!(s.ok(&["writes", "--thing", &t]).out, before);
+    assert_eq!(s.ok(&["history", &t]).out, before);
     // notes/api.md Large values: `[0]` needs the value to tell list from map: past the limit it
     // fails `TooLarge`, and never reads as absent
     let t = s.ok(&["create", "t:l.0", "[\"a long enough string\"]"]).line().to_string();
@@ -404,12 +404,12 @@ fn timeout_zero_plan_cli_2() {
     assert_eq!(o.code, 6, "{}", o.err);
 }
 
-/// The commit id in a line `writes` or `fired` prints (its place `TS/ID` first).
+/// The commit id in a line `history` prints (its place `TS/ID` first).
 fn id_of(line: &str) -> &str {
     line.split(' ').next().unwrap().split('/').nth(1).unwrap()
 }
 
-// CLI Commits and undo: a listing's filters, undo, redo, revert.
+// CLI Commits and undo: history, undo, redo, revert.
 #[test]
 fn commits_undo_redo_plan_cli_4() {
     // an undo writes back a replaced value only from accessible history (spec/history.md §14): the
@@ -423,40 +423,37 @@ fn commits_undo_redo_plan_cli_4() {
     let t = s.kept_thing();
     s.ok(&["set", &t, "a:x.0", "1"]);
     s.ok(&["set", &t, "a:x.0", "2"]);
-    let h = s.ok(&["writes", "--thing", &t]).out;
+    let h = s.ok(&["history", &t]).out;
     // its creation and the two writes
     assert_eq!(h.lines().count(), 3, "{h}");
-    assert_eq!(h.lines().filter(|l| l.contains(" content in-effect ")).count(), 3, "{h}");
-    assert_eq!(s.ok(&["writes", "--thing", &t, "--next", "redo"]).out, "");
-    let next = s.ok(&["writes", "--thing", &t, "--next", "undo"]).out;
-    assert_eq!(next.lines().count(), 1, "{next}");
-    s.ok(&["undo", "--thing", &t]);
+    assert_eq!(h.lines().filter(|l| l.contains(" in-effect ")).count(), 3, "{h}");
+    assert_eq!(s.code(&["redo", &t]), 3, "nothing undone");
+    let undo = s.ok(&["undo", &t]).line().to_string();
     assert_eq!(s.ok(&["get", &t, "a:x.0"]).line(), "1");
-    let undone = s.ok(&["writes", "--thing", &t, "--in-effect", "false"]).out;
-    let undone = id_of(&undone);
-    assert_eq!(id_of(&next), undone, "undo reverted what --next undo listed");
-    assert_eq!(s.code(&["writes", "--next", "undo"]), 2, "--next needs a scope");
-    assert_eq!(s.code(&["writes", "--thing", &t, "--next", "nope"]), 2);
-    let rev = s.ok(&["writes", "--thing", &t, "--kind", "revert"]).out;
-    assert_eq!(rev.lines().count(), 1, "{rev}");
-    assert!(rev.contains(" revert in-effect reverts="), "{rev}");
-    s.ok(&["redo", "--aspect", &t, "a:x.0"]);
+    let h = s.ok(&["history", &t]).out;
+    let (rev, undone) = (h.lines().next().unwrap(), h.lines().nth(1).unwrap());
+    assert!(id_of(rev) == undo && rev.contains(&format!(" in-effect reverts={}", id_of(undone))) && undone.contains(" reverted "), "{h}");
+    s.ok(&["redo", &t, "a:x.0"]);
     assert_eq!(s.ok(&["get", &t, "a:x.0"]).line(), "2");
-    assert_eq!(s.ok(&["writes", "--thing", &t, "--kind", "revert"]).out.lines().count(), 2);
-    let newest = s.ok(&["writes", "--thing", &t, "--max", "1"]).out;
-    let pos = newest.split(' ').next().unwrap();
-    assert_eq!(s.ok(&["writes", "--thing", &t, "--before", pos]).out.lines().count(), 4);
+    let newest = s.ok(&["history", &t, "--max", "1"]).out;
+    let place = newest.split(' ').next().unwrap();
+    assert_eq!(s.ok(&["history", &t, "--before", place]).out.lines().count(), 4);
     s.ok(&["revert", id_of(&newest)]);
     assert_eq!(s.ok(&["get", &t, "a:x.0"]).line(), "1");
-    assert_eq!(s.code(&["writes", "--thing", &t, "--kind", "nope"]), 2);
-    s.ok(&["set", &t, "a:x.0", "3"]);
-    assert_eq!(s.code(&["redo", "--thing", &t]), 3, "nothing to redo after a new change");
+    // the commit a write printed is undone by its name
+    let set = s.ok(&["set", &t, "a:x.0", "3"]).line().to_string();
+    assert_eq!(s.code(&["redo", &t]), 3, "nothing to redo after a new change");
+    s.ok(&["revert", &set]);
+    assert_eq!(s.ok(&["get", &t, "a:x.0"]).line(), "1");
+    while s.code(&["undo", &t]) == 0 {}
+    assert_eq!(s.code(&["undo", &t]), 3, "the making of the thing is not undone");
+    assert!(s.ok(&["get", &t, "t:made.0"]).line().contains("true"));
     // without a setting no write is undone, a first set included
     let t = s.thing();
     s.ok(&["set", &t, "a:x.0", "1"]);
-    assert_eq!(s.code(&["undo", "--aspect", &t, "a:x.0"]), 1, "NotUndoable");
+    assert_eq!(s.code(&["undo", &t, "a:x.0"]), 1, "NotUndoable");
     s.ok(&["set", &t, "a:x.0", "2"]);
-    assert_eq!(s.code(&["undo", "--aspect", &t, "a:x.0"]), 1, "NotUndoable");
+    assert_eq!(s.code(&["undo", &t, "a:x.0"]), 1, "NotUndoable");
     assert_eq!(s.ok(&["get", &t, "a:x.0"]).line(), "2");
 }
 
@@ -628,11 +625,8 @@ fn inspect_and_diag_plan_cli_4() {
     let t = s.ok(&["create", "a:b.0", "1"]).line().to_string();
     let o = s.ok(&["inspect", "thing", &t]).out;
     assert!(o.contains("aspect a:b.0 commits=1"), "{o}");
-    // notes/api.md Reads: `show` names the creating commit
-    let shown = s.ok(&["show", &t]).out;
-    assert!(shown.contains("created\t"), "{shown}");
     assert!(s.ok(&["inspect", "thing", "home"]).out.contains("\nkeys: opens "));
-    let id = id_of(&s.ok(&["writes", "--thing", &s.kept_thing()]).out).to_string();
+    let id = id_of(&s.ok(&["history", &s.kept_thing()]).out).to_string();
     assert!(s.ok(&["inspect", "commit", &id]).out.contains("Header"));
     s.ok(&["notifications"]);
 }
@@ -731,53 +725,53 @@ fn node_trace_prints_a_daemons_frames() {
     assert!(line.starts_with('d') && line.contains("ms <- "), "{line}");
 }
 
-// CLI `writes`, `fired`, `purge`: pages by place, each part in its line, a purged part, purge by
+// CLI `history`, `purge`: pages by place, each part in its line, a purged part, purge by
 // commit; a signal's fires; `--follow`; a thing destroyed.
 #[test]
-fn writes_and_purge_commands_plan_cli() {
+fn history_and_purge_commands_plan_cli() {
     let s = S::mem();
     let t = s.kept_thing();
     s.ok(&["set", &t, "note:m.0", "\"one\""]);
     s.ok(&["set", &t, "note:m.0", "\"two\""]);
-    let lines = s.ok(&["writes", &t, "note:m.0"]).out;
+    let lines = s.ok(&["history", &t, "note:m.0"]).out;
     let rows: Vec<&str> = lines.lines().collect();
     assert_eq!(rows.len(), 2, "{lines}");
     assert!(rows[0].contains("two") && rows[1].contains("one"), "{lines}");
     let pos = rows[0].split(' ').next().unwrap();
-    assert!(rows[0].contains(&format!("{t}note:m.0 valid")), "{lines}");
-    let older = s.ok(&["writes", &t, "note:m.0", "--before", pos]).out;
+    assert!(rows[0].contains(&format!("{t}note:m.0 ")), "{lines}");
+    let older = s.ok(&["history", &t, "note:m.0", "--before", pos]).out;
     assert_eq!(older, format!("{}\n", rows[1]));
-    assert!(s.ok(&["writes", &t, "note:m.0", "--oldest", "--max", "1"]).out.contains("one"));
-    let j = s.ok(&["--json", "writes", &t, "note:m.0", "--max", "1"]).out;
+    assert!(s.ok(&["history", &t, "note:m.0", "--oldest", "--max", "1"]).out.contains("one"));
+    let j = s.ok(&["--json", "history", &t, "note:m.0", "--max", "1"]).out;
     assert!(j.contains("\"more\":true") || j.contains("\"more\": true"), "{j}");
     let one = rows[1].split(' ').next().unwrap().split('/').nth(1).unwrap();
     s.ok(&["purge", &t, "note:m.0", "--commit", one]);
-    let lines = s.ok(&["writes", &t, "note:m.0"]).out;
-    assert!(lines.lines().any(|l| l.contains(one) && l.contains("purged=")), "{lines}");
+    let lines = s.ok(&["history", &t, "note:m.0"]).out;
+    assert!(lines.lines().any(|l| l.contains(one) && l.contains("purged by=")), "{lines}");
     let other = rows[0].split(' ').next().unwrap().split('/').nth(1).unwrap();
     s.ok(&["purge", &t, "note:m.0", "--commit", other]);
     // what was written, every line purged (a writer may add a snapshot of the aspect)
-    let lines = s.ok(&["writes", &t, "note:m.0", "--kind", "content"]).out;
-    assert!(lines.lines().count() == 2 && lines.lines().all(|l| l.contains("purged=")), "{lines}");
-    assert_eq!(s.code(&["writes", &t, "note:m.0", "--before", "nonsense"]), 2);
-    // a signal: listed by `fired`, not by `writes`; `watch` points there
+    let lines = s.ok(&["history", &t, "note:m.0"]).out;
+    assert!(lines.lines().count() == 2 && lines.lines().all(|l| l.contains("purged by=")), "{lines}");
+    assert_eq!(s.code(&["history", &t, "note:m.0", "--before", "nonsense"]), 2);
+    // a signal's are its fires, which are none of the thing's own; `watch` points there
     s.ok(&["fire", &t, "note:ping~0", "1"]);
-    let fired = s.ok(&["fired", &t, "note:ping~0"]).out;
+    let fired = s.ok(&["history", &t, "note:ping~0"]).out;
     assert_eq!(fired.lines().count(), 1);
-    assert_eq!(s.ok(&["writes", &t, "note:ping~0"]).out, "");
+    assert!(!s.ok(&["history", &t]).out.contains("note:ping~0"));
     // a fire replaced: listed in its place with its newest value, its versions on request
     let f = id_of(&fired).to_string();
     s.ok(&["fire", "--replaces", &f, &t, "note:ping~0", "2"]);
-    let fired = s.ok(&["fired", &t, "note:ping~0"]).out;
+    let fired = s.ok(&["history", &t, "note:ping~0"]).out;
     assert!(fired.lines().count() == 1 && id_of(&fired) == f && fired.contains("Int(2)") && fired.contains("edited="), "{fired}");
-    let v = s.ok(&["fired", &t, "note:ping~0", "--versions-of", &f, "--oldest"]).out;
+    let v = s.ok(&["history", "--commit", &f, "--oldest"]).out;
     let rows: Vec<&str> = v.lines().collect();
     assert!(rows.len() == 2 && id_of(rows[0]) == f && rows[0].contains("Int(1)") && rows[1].contains("Int(2)") && !v.contains("edited="), "{v}");
     assert_eq!(s.code(&["fire", "--replaces", id_of(rows[1]), &t, "note:ping~0", "3"]), 7, "a replacement is not replaced");
     let w = s.call(&["watch", &t, "note:ping~0"], "");
-    assert!(w.code == 2 && w.err.contains("fired"), "{}", w.err);
+    assert!(w.code == 2 && w.err.contains("history"), "{}", w.err);
     // --follow: what comes after it, until --count
-    assert_eq!(s.code(&["--timeout", "1s", "writes", &t, "note:m.0", "--follow", "--count", "1"]), 6, "nothing new");
+    assert_eq!(s.code(&["--timeout", "1s", "history", &t, "note:m.0", "--follow", "--count", "1"]), 6, "nothing new");
     // destroyed, nothing of it reads
     assert_eq!(s.code(&["purge", &t]), 2, "a purge names an aspect");
     s.ok(&["destroy", &t]);
@@ -898,7 +892,6 @@ fn an_actor_starting_with_a_hyphen_is_no_flag() {
         &["link", "end", &x],
         &["contact", "rm", &x],
         &["contact", "profile", &x],
-        &["writes", "--thing", &t, "--author", &x],
     ] {
         let o = s.call(args, "");
         assert!(o.code != 2, "{args:?}: {}", o.err);
@@ -937,13 +930,13 @@ fn a_followed_listing_prints_json() {
     held.listen(&[osis::socket_url(&d).unwrap()]).unwrap();
     let before = osis::internals::Internals::watches(&held);
     let out = std::thread::scope(|sc| {
-        let f = sc.spawn(|| s.ok(&["--json", "--timeout", "60s", "writes", "--thing", &t, "--follow", "--count", "1"]).out);
+        let f = sc.spawn(|| s.ok(&["--json", "--timeout", "60s", "history", &t, "--follow", "--count", "1"]).out);
         while osis::internals::Internals::watches(&held) == before {
             std::thread::yield_now();
         }
         s.ok(&["set", &t, "a:b.0", "1"]);
         f.join().unwrap()
     });
-    assert!(out.starts_with("{\"pos\":\"") && out.lines().count() == 1, "{out}");
-    assert_eq!(s.code(&["writes", "--thing", &t, "--follow", "--kind", "role"]), 2);
+    assert!(out.starts_with("{\"place\":\"") && out.lines().count() == 1, "{out}");
+    assert_eq!(s.code(&["history", &t, "--follow", "--max", "3"]), 2);
 }

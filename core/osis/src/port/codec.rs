@@ -3,17 +3,17 @@
 //! API error maps onto a Reply's outcome and back (spec/wire.md §11.2 Outcome error codes). One
 //! `Form` per type, used by both sides.
 
-use crate::commit_id::{CommitFrom, CommitId, CommitPos};
-use crate::commits::{Address, Body, Commit, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
+use crate::commit_id::{CommitId, Place, Start};
+use crate::commits::{Body, Commit, Page, Part, Scope};
 use crate::error::{Error, Result};
-use crate::read::{Grant, Stamp};
+use crate::read::Grant;
 use crate::share::{Link, LinkInfo, RoleOpts};
-use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
+use crate::backlinks::Backlink;
 use crate::clients::{Client, ClientSecret};
 use crate::forks::{Taking, Took};
 use crate::syncing::{Status, SyncState};
 use crate::write::WriteOp;
-use osis_base::{ActorId, Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
+use osis_base::{ActorId, Ak, CommitId as RawCommitId, CreationRecord, Role, Tid, Time, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_proto::api::{ApiCode, Outcome};
 use osis_schema::{Path, PurgeBy, Step};
@@ -345,9 +345,7 @@ macro_rules! form_place {
         }
     };
 }
-form_place!(CommitKind, "commit kind", [CommitKind::Content, CommitKind::Revert, CommitKind::Role]);
 form_place!(SyncState, "sync state", [SyncState::Synced, SyncState::Syncing, SyncState::NotConnected, SyncState::Stranded]);
-form_place!(NotUndoableReason, "reason", [NotUndoableReason::NotKept, NotUndoableReason::Superseded]);
 
 /// A type with a text form (`Display`, `FromStr`) as its text.
 macro_rules! form_text {
@@ -364,18 +362,12 @@ macro_rules! form_text {
 }
 form_text!(Link);
 
-form_place!(RefKind, "reference kind", [RefKind::Strong, RefKind::Weak]);
-
 form_struct!(Grant, "grant", [role, may_grant, history]);
 form_struct!(RoleOpts, "role options", [keep_copy, leave_adminless]);
 form_struct!(LinkInfo, "link info", [actor, target, role, until, single_use]);
 form_struct!(Taking, "taking", [commit, thing, author, took, stands, roles]);
 form_struct!(Client, "client", [actor, until]);
-form_struct!(Backlink, "backlink", [ak, tid, kind]);
-form_struct!(BacklinkQuery, "query", [aspect, after, limit]);
-form_struct!(BacklinkPage, "page", [backlinks, more]);
-form_struct!(CommitQuery, "query", [from, limit, authors, kinds, in_effect]);
-form_struct!(CommitPage, "page", [commits, more]);
+form_struct!(Backlink, "backlink", [thing, aspect, strong]);
 form_struct!(PathOp, "path op", [path, op]);
 
 form_enum!(Step, "path step", { 0 => Field(id), 1 => Case(id), 2 => Key(k), 3 => Index(i), 4 => Elem(e) });
@@ -394,6 +386,7 @@ form_enum!(Op, "op", {
 } refused Op::Replace(_) | Op::Put(_) | Op::InsertAfter { .. } | Op::DeleteDots { .. });
 form_enum!(WriteOp, "write op", {
     0 => Create(rec),
+    1 => Revert(commit),
     2 => Path { tid, key, op },
     3 => Fire { tid, key, v, replaces },
     4 => PurgeBy { tid, key, by },
@@ -402,11 +395,10 @@ form_enum!(WriteOp, "write op", {
     7 => Ends { tid, key, at },
     8 => PurgeOnReplace { tid, key, on },
 });
-form_enum!(Body<Value>, "body", { 0 => Held(v), 1 => TooLarge { limit }, 2 => Purged { by, author }, 3 => NotFetched });
+form_enum!(Body<Value>, "body", { 0 => Value(v), 1 => TooLarge, 2 => Purged(by), 3 => NotHere });
 form_enum!(Took, "taking", { 0 => Role(actor), 1 => Keys });
-form_enum!(Scope, "scope", { 0 => Thing(t), 1 => Aspects(v) });
-form_enum!(Address, "address", { 0 => Writes(s), 1 => Fired(t, ak), 2 => Versions(t, ak, c) });
-form_enum!(CommitFrom, "from", { 0 => Newest, 1 => Oldest, 2 => Before(p), 3 => After(p) });
+form_enum!(Scope, "scope", { 0 => Thing(t), 1 => Aspects(v), 2 => Commit(c) });
+form_enum!(Start, "start", { 0 => Newest, 1 => Oldest, 2 => Before(p), 3 => After(p) });
 impl Form for Path {
     fn to_wire(&self) -> Value {
         self.0.to_wire()
@@ -444,40 +436,38 @@ pub(crate) fn outcome(r: Result<Value>) -> Outcome {
     }
 }
 
-/// A commit's position: `[ts, commit id]`.
-impl Form for CommitPos {
+/// `[[x*], more]`.
+impl<T: Form> Form for Page<T> {
+    fn to_wire(&self) -> Value {
+        Value::List(vec![self.items.to_wire(), self.more.to_wire()])
+    }
+    fn from_wire(v: Value) -> Result<Page<T>> {
+        let (items, more) = Form::from_wire(v)?;
+        Ok(Page { items, more })
+    }
+}
+
+/// `[ts, commit id]`.
+impl Form for Place {
     fn to_wire(&self) -> Value {
         (self.0.ts, self.0.id).to_wire()
     }
-    fn from_wire(v: Value) -> Result<CommitPos> {
+    fn from_wire(v: Value) -> Result<Place> {
         let (ts, id) = Form::from_wire(v)?;
-        Ok(CommitPos::of(ts, id))
+        Ok(Place::of(ts, id))
     }
 }
 
-/// A commit: `[stamp, kind, Opt(reverts), [reverted_by*], in_effect, [part*]]`, a part
-/// `[tid, ak, valid, body, Opt(edited)]`.
+/// `[place, author, [behind*], Opt(reverts), in_effect, [part*]]`, a part `[tid, ak, body, Opt(edited)]`.
 impl Form for Commit {
     fn to_wire(&self) -> Value {
-        let parts = self.parts().map(|(t, ak, p)| Value::List(vec![t.to_wire(), ak.to_wire(), p.valid.to_wire(), p.body.to_wire(), p.edited.to_wire()])).collect();
-        Value::List(vec![self.stamp.to_wire(), self.kind.to_wire(), self.reverts.to_wire(), self.reverted_by.to_wire(), self.in_effect.to_wire(), Value::List(parts)])
+        let parts = self.parts().map(|(t, ak, p)| Value::List(vec![t.to_wire(), ak.to_wire(), p.body.to_wire(), p.edited.to_wire()])).collect();
+        Value::List(vec![self.place.to_wire(), self.author.to_wire(), self.behind.to_wire(), self.reverts.to_wire(), self.in_effect.to_wire(), Value::List(parts)])
     }
     fn from_wire(v: Value) -> Result<Commit> {
-        let (stamp, kind, reverts, reverted_by, in_effect, parts): (_, _, _, _, _, Vec<_>) = Form::from_wire(v)?;
-        let parts = parts.into_iter().map(|(t, ak, valid, body, edited)| (t, ak, Part { valid, body, edited })).collect();
-        Ok(Commit::of(stamp, kind, reverts, reverted_by, in_effect, parts))
-    }
-}
-
-/// An origin's, a commit's, and `created`, `changed` (in an `Opt`): `[commit id, author, [behind*], ts,
-/// received]`.
-impl Form for Stamp {
-    fn to_wire(&self) -> Value {
-        (self.id, self.author, self.behind.clone(), self.ts, self.received).to_wire()
-    }
-    fn from_wire(v: Value) -> Result<Stamp> {
-        let (id, author, behind, ts, received) = Form::from_wire(v)?;
-        Ok(Stamp::new(id, author, behind, ts, received))
+        let (place, author, behind, reverts, in_effect, parts): (_, _, _, _, _, Vec<_>) = Form::from_wire(v)?;
+        let parts = parts.into_iter().map(|(t, ak, body, edited)| (t, ak, Part { body, edited })).collect();
+        Ok(Commit::of(place, author, behind, reverts, in_effect, parts))
     }
 }
 
@@ -519,7 +509,7 @@ error_codes! {
     PERMISSION => Permission { tid, needs },
     TYPE => Type { path, reason },
     TOO_LARGE => TooLarge { limit },
-    NOT_UNDOABLE => NotUndoable { commit, reason },
+    NOT_UNDOABLE => NotUndoable,
     INVALID => Invalid(m),
     STORAGE => Storage(m),
     NETWORK => Network(m),

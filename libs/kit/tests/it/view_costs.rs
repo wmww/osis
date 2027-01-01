@@ -119,7 +119,7 @@ mod rows {
     fn big(d: &osis_kit::store::Data, n: usize) -> osis::Tid {
         let tag = create(d, "tag").unwrap();
         let home = d.home().unwrap();
-        let mut x = d.db.write();
+        let mut x = d.write();
         for i in 0..n {
             let t = x.create(d.me().unwrap(), None).unwrap();
             osis_kit::store::start_setting(&mut x, t).unwrap();

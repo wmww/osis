@@ -3,7 +3,6 @@
 //! Writes, Errors, Footguns closed).
 
 use crate::common::TestReads as _;
-use osis::internals::CommitRaw as _;
 use osis::internals::schema::RawKey as _;
 use osis::internals::Internals as _;
 use crate::common;
@@ -219,7 +218,7 @@ fn engine_errors_map_to_their_api_error() {
     use osis::internals::{blob::Error as Data, engine::Error as E, RawCommitId};
     let raw = RawCommitId([7; 32]);
     assert_eq!(Error::from(E::PastBound { bound: 1000 }), Error::TooLarge { limit: 1000 });
-    assert_eq!(Error::from(E::NotKept(raw)), Error::NotUndoable { commit: osis::CommitId::from(raw), reason: osis::NotUndoableReason::NotKept });
+    assert_eq!(Error::from(E::NotKept(raw)), Error::NotUndoable);
     assert!(matches!(Error::from(E::Data(Data::Storage("blob"))), Error::Storage(_)));
     assert!(matches!(Error::from(E::Data(Data::TooLarge("a format cap"))), Error::Invalid(_)), "a format cap is no read bound");
 }
@@ -341,7 +340,7 @@ fn local_rights_check() {
     // no role it holds none of its content (spec/commits.md §4 Outside the node closure)
     b.commit_with(|w| w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     deliver(&a, &b);
-    assert!(b.created(t).unwrap().is_some());
+    assert!(b.engine(|e| e.core.created(&t).is_some()));
     assert_eq!(b.at(t, untyped("t:x.0")).get().unwrap(), None);
     assert_eq!(b.role_on(t).unwrap(), None);
     let before = b.engine(|e| e.commit_ids().len());
@@ -394,6 +393,7 @@ fn a_write_is_by_one_actor() {
     let (_, f) = thing_and_actor(&db);
     let node = db.node_actor();
     let (own, theirs, both) = db.commit_with(|w| Ok((w.create_held()?, w.create_held()?, w.create_held()?))).unwrap();
+    [own, theirs, both].iter().for_each(|t| keep_day(&db, *t, &["t:x.0"]));
     db.set_role(theirs, f, crate::common::full(Role::Admin), Default::default()).unwrap();
     db.set_role(theirs, node, None, Default::default()).unwrap();
     db.set_role(both, f, crate::common::full(Role::Admin), Default::default()).unwrap();
@@ -403,7 +403,7 @@ fn a_write_is_by_one_actor() {
         let mut w = db.write();
         by.map(|a| w.act_as(a));
         ts.iter().for_each(|t| w.at(*t, untyped("t:x.0")).set(&Value::Int(n.get())).unwrap());
-        w.commit().map(|c| c.map(|c| (c.stamp.author, c.stamp.behind)))
+        w.commit().map(|c| c.and_then(|c| common::commit(&db, c)).map(|c| (c.author, c.behind)))
     };
     assert_eq!(set(&[own], None).unwrap(), Some((node, vec![])));
     assert_eq!(set(&[theirs], None).unwrap(), Some((f, vec![node])));
@@ -552,29 +552,6 @@ fn a_store_in_memory_is_in_use_until_its_node_ends() {
     go.send(()).unwrap();
 }
 
-// spec/commits.md §2 (a snapshot or ephemeral commit never carries it),
-// notes/api.md Reads (`created`): a later snapshot does not replace the creating
-// commit; a node holding the snapshot without that commit reports none.
-#[test]
-fn created_not_a_snapshot() {
-    let (a, b, c) = shared();
-    let mut w = a.write();
-    // plain: its creation is the write's own commit
-    let t = w.create_held().unwrap();
-    w.at(t, untyped("t:x.0")).set(&s("v")).unwrap();
-    let done = w.commit().unwrap().unwrap();
-    c.advance(60_000);
-    let snap = a.engine(|e| e.snapshot(&t, &ak("t:x.0"))).unwrap().unwrap();
-    assert_eq!(a.created(t).unwrap().unwrap().id, done.stamp.id);
-    let pks = a.engine(|e| e.commit_ids().iter().filter(|id| **id != done.stamp.id.raw()).filter_map(|id| e.package(id).unwrap()).collect::<Vec<_>>());
-    for pk in pks {
-        b.engine(|e| e.ingest(&pk.bytes, pk.blobs.clone()).unwrap());
-    }
-    assert!(b.engine(|e| e.header(&done.stamp.id.raw())).is_none());
-    let _ = snap;
-    assert_eq!(b.created(t).unwrap(), None);
-}
-
 // notes/api.md Reads, spec/crdt.md §4.7: `aspects` lists what reads as present: a register whose
 // live write was purged reads what that write replaced, and is listed; with that one purged too
 // it reads absent, and is not listed.
@@ -585,10 +562,10 @@ fn aspects_agrees_with_reads_after_a_purge() {
     let mut w = db.write();
     let t = w.create_held().unwrap();
     w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(1)).unwrap();
-    let first = w.commit().unwrap().unwrap().stamp.id;
+    let first = w.commit().unwrap().unwrap();
     let mut w = db.write();
     w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(2)).unwrap();
-    let last = w.commit().unwrap().unwrap().stamp.id;
+    let last = w.commit().unwrap().unwrap();
     let purge = |c| {
         let mut w = db.write();
         w.at(t, osis::DynamicAspectKey::untyped(k.clone())).purge(osis::Purge::Commit(c)).unwrap();
@@ -728,7 +705,7 @@ aspect t:rec.0: rec;
 // notes/api.md Commits: a commit's and a place's text form names what it was made from, an entry's or a commit's, and anything else is `Invalid`; a time's place comes before what was written then; a place past the last time there is names the end, whichever way a page goes
 #[test]
 fn commit_places_and_text_forms_api_design() {
-    use osis::{CommitFrom as F, CommitPos as P, Time};
+    use osis::{Start as F, Place as P, Time};
     let db = db(0);
     let k = db.aspect_key("t:x.0").unwrap();
     let mut w = db.write();
@@ -736,15 +713,13 @@ fn commit_places_and_text_forms_api_design() {
     w.at(t, osis::core::RETENTION).set(&crate::common::setting(&[("t:x.0", osis::History::Forever)])).unwrap();
     w.at(t, k.clone()).set(&Value::Int(1)).unwrap();
     let done = w.commit().unwrap().unwrap();
-    assert_eq!(done.stamp.id.to_string().parse::<osis::CommitId>().unwrap(), done.stamp.id);
-    let pages = |f: F| db.writes(&one(t, &k), &page(f, 10)).unwrap().commits;
-    let pos = pages(F::Newest)[0].pos();
-    assert_eq!(pos, done.pos());
-    assert_eq!(pos.at(), done.stamp.written);
-    let (zero, at, end) = (P::time(Time(0)), P::time(done.stamp.written), P::time(Time(u64::MAX)));
+    assert_eq!(done.to_string().parse::<osis::CommitId>().unwrap(), done);
+    let pages = |f: F| db.history(&one(t, &k), f, 10).unwrap().items;
+    let pos = pages(F::Newest)[0].place;
+    let (zero, at, end) = (P::at(Time(0)), P::at(pages(F::Newest)[0].time), P::at(Time(u64::MAX)));
     assert!(zero < at && at < pos && pos < end);
     // texts round-trip and sort as places do, a short time's too
-    let early = P::time(Time(1));
+    let early = P::at(Time(1));
     assert!(early.to_string() < at.to_string() && at.to_string() < pos.to_string(), "{early} {at} {pos}");
     for p in [zero, at, end, pos] {
         assert_eq!(p.to_string().parse::<P>().unwrap(), p);
@@ -753,7 +728,7 @@ fn commit_places_and_text_forms_api_design() {
     assert_eq!((n(F::Before(end)), n(F::After(end))), (1, 0));
     assert_eq!((n(F::Before(zero)), n(F::After(zero))), (0, 1));
     assert_eq!(n(F::Before(at)), 0, "stamped at that moment: after its place");
-    assert_eq!(pages(F::After(at))[0].pos(), pos);
+    assert_eq!(pages(F::After(at))[0].place, pos);
     assert_eq!((n(F::Before(pos)), n(F::After(pos))), (0, 0), "neither bound counts itself");
     let m = w_ephemeral(&db, t);
     assert_eq!(m.to_string().parse::<osis::CommitId>().unwrap(), m);
@@ -768,7 +743,7 @@ fn commit_places_and_text_forms_api_design() {
 fn w_ephemeral(db: &Osis, t: osis::Tid) -> osis::CommitId {
     let mut w = db.write();
     w.at(t, db.aspect_key("t:cursor+.0").unwrap()).set(&Value::Int(1)).unwrap();
-    w.commit().unwrap().unwrap().stamp.id
+    w.commit().unwrap().unwrap()
 }
 
 // spec/data-model.md §3 (standard named types); notes/api.md Keys: a description sees through aliases and generics to what a type is, `timestamp`, `date` and the like by their own words; what a schema cannot declare never reaches it
@@ -1055,7 +1030,7 @@ fn reads_wait_for_no_writer() {
         e.write(m).unwrap();
         // the step is not over: its writer holds the node
         let read = std::thread::scope(|s| s.spawn(|| {
-            let commits = db.writes(&osis::Scope::Thing(t), &Default::default()).unwrap().commits.len();
+            let commits = db.history(&osis::Scope::Thing(t), osis::Start::Newest, usize::MAX).unwrap().items.len();
             (db.at(t, untyped("t:x.0")).get().unwrap(), db.role_on(t).unwrap(), db.aspects(t).unwrap().len(), commits)
         }).join().unwrap());
         assert_eq!((read.0, read.1), (Some(Value::Int(1)), Some(Role::Admin)));

@@ -64,7 +64,7 @@ fn edits_are_well_typed() {
     let d = crate::common::data();
     let e = osis_kit::facets::create(&d, "event").unwrap();
     osis_app::facets::event_time::set_repeat(&d, e, Some(osis_app::event::RepeatFreq::Weekly)).unwrap();
-    let s = osis_kit::text_session::TextSession::open(&d.db, e, d.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
+    let s = osis_kit::text_session::TextSession::open(&d.db, &d.undo, e, d.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
     s.edit("", "line one\nline two\n");
     s.commit().unwrap();
     drop(s);
@@ -101,7 +101,7 @@ fn a_tile_tells_of_emails_it_cannot_read() {
     let d = osis_app::store::data(crate::common::created(cfg)).unwrap();
     let c = osis_kit::facets::create(&d, "person").unwrap();
     let many = (0..100).map(|i| (format!("someone{i}@example.org"), osis_app::contact::Labeled { label: String::new(), pref: false })).collect();
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(c, osis_app::contact::EMAILS).set(&many).unwrap();
     w.commit().unwrap();
     let w = osis_kit::view::WindowState::default();
@@ -116,7 +116,7 @@ fn a_value_too_large_to_read_is_no_empty_row() {
     cfg.app.read_limit = 1000;
     let d = osis_app::store::data(crate::common::created(cfg)).unwrap();
     let n = osis_kit::facets::create(&d, "note").unwrap();
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(n, osis::core::BODY).set(&"x".repeat(2000)).unwrap();
     w.commit().unwrap();
     let rows = d.field_rows(n).unwrap();

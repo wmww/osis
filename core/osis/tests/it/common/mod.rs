@@ -117,9 +117,16 @@ pub fn keep_all(w: &mut Write, t: Tid) {
     w.at(t, osis::core::RETENTION).set(&day_default()).unwrap();
 }
 
-/// A page of at most `n` commits from `from`, unfiltered.
-pub fn page(from: osis::CommitFrom, n: usize) -> osis::CommitQuery {
-    osis::CommitQuery { from, limit: Some(n), ..Default::default() }
+/// Commit `c` as it was written, where `db` shows it.
+pub fn commit(db: &osis::Reads, c: osis::CommitId) -> Option<osis::Commit> {
+    db.history(&osis::Scope::Commit(c), osis::Start::Oldest, 1).unwrap().items.pop()
+}
+
+/// Reverts `c`, in a write of its own.
+pub fn revert(db: &Osis, c: osis::CommitId) -> Result<osis::CommitId> {
+    let mut w = db.write();
+    w.revert(c)?;
+    Ok(w.commit()?.unwrap())
 }
 
 /// `c`'s part on `k` of `t`, untyped; panics when it has none listed.
@@ -306,7 +313,7 @@ pub fn within<F: std::future::Future>(d: Duration, f: F) -> Option<F::Output> {
 }
 
 /// Commits the ops `f` makes in one commit; the commit.
-pub fn commit_with(db: &Osis, f: impl FnOnce(&mut osis::Write<'_>) -> osis::Result<()>) -> osis::Commit {
+pub fn commit_with(db: &Osis, f: impl FnOnce(&mut osis::Write<'_>) -> osis::Result<()>) -> osis::CommitId {
     let mut w = db.write();
     f(&mut w).unwrap();
     w.commit().unwrap().unwrap()
@@ -368,10 +375,9 @@ impl Held for Write<'_> {
 pub fn notifications(db: &Osis) -> Vec<osis::core::Notification> {
     db.engine(|_| ());
     let node = db.node_root();
-    let q = osis::CommitQuery { from: osis::CommitFrom::Oldest, ..Default::default() };
-    let page = db.at(node, osis::core::NOTIFICATION).fired(&q).unwrap();
-    page.commits.iter().filter_map(|c| match c.at(node, osis::core::NOTIFICATION)?.body {
-        osis::Body::Held(n) => n,
+    let page = db.history(&osis::Scope::Aspects(vec![(node, osis::core::NOTIFICATION.name())]), osis::Start::Oldest, usize::MAX).unwrap();
+    page.items.iter().filter_map(|c| match c.at(node, osis::core::NOTIFICATION)?.body {
+        osis::Body::Value(n) => n,
         _ => None,
     }).collect()
 }

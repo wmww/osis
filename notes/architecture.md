@@ -27,7 +27,7 @@ One workspace. `core/base` is the crate `osis-base`, and so on. A crate depends 
 | 10 | `osis-vectors`, `osis-bench` | conformance vectors; benches and size budgets | |
 | - | `crdt-model`, `roles-model`, `whose-model` | reference models, only ever dev-dependencies | |
 
-Over the API sit `osis-account` and `osis-chat` (`libs/`), and the GUI: `osis-kit`, `osis-app`, `osis-android` (notes/app.md). They reach core only through `osis`. `core/test/fuzz` is a workspace of its own, and `core/test/tla` holds TLA+ models.
+Over the API sit `osis-account`, `osis-chat` and `osis-undo` (`libs/`), and the GUI: `osis-kit`, `osis-app`, `osis-android` (notes/app.md). They reach core only through `osis`. `core/test/fuzz` is a workspace of its own, and `core/test/tla` holds TLA+ models.
 
 ## 2. Fixed abstractions
 Each is a trait with an in-memory version in the same crate for tests. Nothing above reaches around them.

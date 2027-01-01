@@ -44,7 +44,7 @@ fn week_and_nudge() {
     assert_eq!(d.db.at(e, END).get().unwrap(), Some(End::After(HOUR)), "for an hour");
     let wed = 20_754;
     let s = wed * DAY + 10 * HOUR;
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(e, START).set(&Start::At(Wall { time: s, zone: None })).unwrap();
     w.commit().unwrap();
     let monday = monday_of(s);
@@ -68,7 +68,7 @@ fn week_and_nudge() {
     assert_eq!(e2 - s2, 15 * MINUTE, "never shorter than 15 min");
     // late evening: an event past midnight shows on both days
     let late = wed * DAY + 23 * HOUR + 30 * MINUTE;
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(e, START).set(&Start::At(Wall { time: late, zone: None })).unwrap();
     w.at(e, END).set(&End::After(HOUR)).unwrap();
     w.commit().unwrap();
@@ -76,7 +76,7 @@ fn week_and_nudge() {
     osis_app::facets::event_time::nudge(&d, e, DAY, 30 * MINUTE).unwrap();
     assert_eq!(span(&d), (late + DAY, late + DAY + 90 * MINUTE, false));
     assert_eq!(days_on(&d), vec![3, 4]);
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(e, START).set(&Start::Day(100)).unwrap();
     w.commit().unwrap();
     osis_app::facets::event_time::nudge(&d, e, -HOUR, 0).unwrap();
@@ -238,29 +238,29 @@ fn nudge_keeps_the_end_form() {
     let d = crate::common::data();
     let e = osis_kit::facets::create(&d, "event").unwrap();
     let t = 20_752 * DAY + 9 * HOUR;
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(e, START).set(&Start::At(Wall { time: t, zone: None })).unwrap();
     w.at(e, END).remove().unwrap();
     w.commit().unwrap();
     osis_app::facets::event_time::nudge(&d, e, HOUR, 0).unwrap();
     assert_eq!(d.db.at(e, END).get().unwrap(), None, "a moment moved is still a moment");
     let end = End::At(Wall { time: t + 2 * HOUR, zone: Some("+02:00".into()) });
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(e, END).set(&end).unwrap();
     w.commit().unwrap();
     osis_app::facets::event_time::nudge(&d, e, DAY, 0).unwrap();
     assert_eq!(d.db.at(e, END).get().unwrap(), Some(End::At(Wall { time: t + 2 * HOUR + DAY, zone: Some("+02:00".into()) })));
     // a day event far out: no overflow
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(e, START).set(&Start::Day(i64::MAX)).unwrap();
     w.at(e, END).remove().unwrap();
     w.commit().unwrap();
     osis_app::facets::event_time::nudge(&d, e, DAY, DAY).unwrap();
     osis_app::facets::event_time::nudge(&d, e, -DAY, 0).unwrap();
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(e, START).set(&Start::At(Wall { time: i64::MIN, zone: None })).unwrap();
     w.commit().unwrap();
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(e, END).set(&End::After(i64::MAX)).unwrap();
     w.commit().unwrap();
     osis_app::facets::event_time::nudge(&d, e, -DAY, HOUR).unwrap();

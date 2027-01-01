@@ -104,7 +104,7 @@ fn collections_of_everything_summarize() {
     let d = data();
     let v = Collection { source: Source::Everything, having: Default::default(), order: Order::Name, arrange: Arrange::Cards, element: None };
     let home = d.home().unwrap();
-    let mut w = d.db.write();
+    let mut w = d.write();
     let (a, b) = (w.create(d.me().unwrap(), None).unwrap(), w.create(d.me().unwrap(), None).unwrap());
     for (x, n) in [(a, "One"), (b, "Two")] {
         w.at(x, COLLECTION).set(&v).unwrap();
@@ -159,7 +159,7 @@ fn a_thing_gone_frees_its_memos() {
 }
 
 fn body(d: &osis_kit::store::Data, t: osis::Tid, s: &str) {
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(t, BODY).set(&s.to_string()).unwrap();
     w.commit().unwrap();
 }
@@ -383,7 +383,7 @@ fn one_node_state_write_renders_one_node() {
     let d = data();
     let cal = create(&d, "tag").unwrap();
     let c = Collection { source: Source::Holds, having: Default::default(), order: Order::Name, arrange: Arrange::Days, element: None };
-    let mut x = d.db.write();
+    let mut x = d.write();
     x.at(cal, COLLECTION).set(&c).unwrap();
     x.commit().unwrap();
     let (w, mut tree, mut screen) = (WindowState::default(), Tree::default(), Screen::default());
@@ -466,7 +466,7 @@ mod flaky {
 
 fn flaky_data() -> osis_kit::store::Data {
     let d = data();
-    let (db, _) = d.parts();
+    let (db, ..) = d.parts();
     let mut reg = osis_kit::store::Registry::kit();
     reg.views.extend([&flaky::FAILING, &flaky::HANDLING, &flaky::GOOD, &flaky::PAIR, &flaky::PARENT, &flaky::CHILD]);
     osis_kit::store::Data::new(db, reg)

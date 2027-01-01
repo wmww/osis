@@ -1,4 +1,4 @@
-//! `CommitId` and `CommitPos`: opaque names an app keeps, compares and passes back. What they hold
+//! `CommitId` and `Place`: opaque names an app keeps, compares and passes back. What they hold
 //! (a commit's hash, a hybrid clock value) stays inside.
 
 use crate::error::{Error, Result};
@@ -6,8 +6,7 @@ use osis_base::hex;
 use osis_base::{CommitId as RawCommitId, Ts, Time};
 use osis_engine::engine::listing as engine;
 
-/// Names one commit: a `Commit`'s, what a commit listener names, and what `revert` or
-/// `Purge::Commit` takes. Its text form (`Display`, `FromStr`) keeps it anywhere.
+/// Names one commit: what `Write::commit` gives, and what `Write::revert`, `Scope::Commit` and `Purge::Commit` take. Its text form (`Display`, `FromStr`) keeps it anywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommitId(pub(crate) RawCommitId);
 
@@ -33,25 +32,19 @@ impl std::str::FromStr for CommitId {
     }
 }
 
-/// A place among commits, for `CommitFrom::Before` and `After`: a commit's (`Commit::pos`) or a
-/// time's. Places order as listings do, and the text form (`Display`, `FromStr`) keeps one
-/// anywhere and sorts as they do.
+/// A place among commits, for `Start::Before` and `After`: a commit's (`Commit::place`) or a time's (`Place::at`).
+/// Places order as history does, and so do their texts (`Display`, `FromStr`), which keep one anywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommitPos(pub(crate) engine::CommitPos);
+pub struct Place(pub(crate) engine::CommitPos);
 
-impl CommitPos {
-    /// The place before everything written at `t` or later.
-    pub fn time(t: Time) -> CommitPos {
-        CommitPos(engine::CommitPos::time(ts_at(t)))
+impl Place {
+    /// The place before everything written at `time` or later.
+    pub fn at(time: Time) -> Place {
+        Place(engine::CommitPos::time(ts_at(time)))
     }
 
-    /// The time of this place.
-    pub fn at(&self) -> Time {
-        self.0.ts.wall_ms()
-    }
-
-    pub(crate) fn of(ts: Ts, id: CommitId) -> CommitPos {
-        CommitPos(engine::CommitPos { ts, id: id.0 })
+    pub(crate) fn of(ts: Ts, id: CommitId) -> Place {
+        Place(engine::CommitPos { ts, id: id.0 })
     }
 }
 
@@ -60,53 +53,52 @@ fn ts_at(t: Time) -> Ts {
     Ts::make(t, 0).unwrap_or_else(|| Ts::make(Time(Ts::WALL_LIMIT - 1), 0xffff).unwrap_or_default())
 }
 
-impl std::fmt::Display for CommitPos {
+impl std::fmt::Display for Place {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // the time padded: texts sort as places do
         write!(f, "{:020}/{}", self.0.ts.to_u64(), CommitId(self.0.id))
     }
 }
 
-impl std::str::FromStr for CommitPos {
+impl std::str::FromStr for Place {
     type Err = Error;
-    fn from_str(s: &str) -> Result<CommitPos> {
-        let bad = || Error::Invalid(format!("not a commit place: {s:?}"));
+    fn from_str(s: &str) -> Result<Place> {
+        let bad = || Error::Invalid(format!("not a commit's place: {s:?}"));
         let (ts, id) = s.split_once('/').ok_or_else(bad)?;
         let ts = ts.parse().ok().and_then(Ts::from_u64).ok_or_else(bad)?;
-        Ok(CommitPos::of(ts, id.parse()?))
+        Ok(Place::of(ts, id.parse()?))
     }
 }
 
-/// Where a page of commits starts, and which way it goes: `Newest` and `Before` towards older
-/// commits, `Oldest` and `After` towards newer ones. Neither bound counts itself.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CommitFrom {
+/// Where a page of history starts, and which way it goes: `Newest` and `Before` towards older commits, `Oldest` and `After`
+/// towards newer ones. A place named is not on the page itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
     /// The newest commit, going older.
-    #[default]
     Newest,
     /// The oldest commit, going newer.
     Oldest,
     /// Before this place, going older.
-    Before(CommitPos),
+    Before(Place),
     /// After this place, going newer.
-    After(CommitPos),
+    After(Place),
 }
 
-impl CommitFrom {
+impl Start {
     /// Whether it goes towards newer commits.
     pub(crate) fn newer(&self) -> bool {
-        matches!(self, CommitFrom::Oldest | CommitFrom::After(_))
+        matches!(self, Start::Oldest | Start::After(_))
     }
 }
 
 #[doc(hidden)]
-impl From<CommitFrom> for engine::CommitFrom {
-    fn from(f: CommitFrom) -> engine::CommitFrom {
+impl From<Start> for engine::CommitFrom {
+    fn from(f: Start) -> engine::CommitFrom {
         match f {
-            CommitFrom::Newest => engine::CommitFrom::Newest,
-            CommitFrom::Oldest => engine::CommitFrom::Oldest,
-            CommitFrom::Before(p) => engine::CommitFrom::Before(p.0),
-            CommitFrom::After(p) => engine::CommitFrom::After(p.0),
+            Start::Newest => engine::CommitFrom::Newest,
+            Start::Oldest => engine::CommitFrom::Oldest,
+            Start::Before(p) => engine::CommitFrom::Before(p.0),
+            Start::After(p) => engine::CommitFrom::After(p.0),
         }
     }
 }

@@ -1,0 +1,20 @@
+[package]
+name = "osis-undo"
+description = "Undo and redo of what an app wrote, over the osis API (notes/undo.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+osis.workspace = true
+
+[dev-dependencies]
+osis-base.workspace = true

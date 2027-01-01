@@ -967,3 +967,29 @@ fn step(sh: &Shared, db: &Weak<Inner>, seq: u64, m: Msg) {
         Msg::Tick | Msg::Barrier(_) => {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use osis_base::memo::{Due, Horizon, Stamped, recorded};
+
+    // Invariant (`port::Served::catch_up`): the rows a client is told are of one moment. A row answered on a view that was
+    // passed before it was followed is made again with the next one, though the writer, busy, has not named it yet.
+    #[test]
+    fn an_answer_of_a_view_since_passed_is_made_again_with_the_next() {
+        let d = Dispatch::new(true);
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        m.insert(1, 1);
+        let (view, old) = (Horizon::publish(Due::default()), m.clone());
+        // published while the row was read
+        m.insert(1, 2);
+        let (_, read) = recorded(|| view.read(|| old.get(&1).copied()));
+        let ra = ReadAs { limit: 0, acting: None };
+        let id = d.follow(|id| Read { id, owner: 7, ra, again: Box::new(|_| [0; 32]), last: [0; 32] });
+        assert!(!d.put(id, [0; 32], read, view.stamp(), Mono(0)).0);
+        let taken = |owner| d.follows().take(owner).iter().map(|r| r.id).collect::<Vec<_>>();
+        assert_eq!(taken(8), []);
+        assert_eq!(taken(7), [id]);
+        assert_eq!(taken(7), [], "once");
+    }
+}

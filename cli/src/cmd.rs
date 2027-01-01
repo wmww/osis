@@ -8,20 +8,13 @@ use crate::{Ctx, Io, exit, open, opt_ts, parse_ak, usage};
 use anyhow::{Context as _, anyhow};
 use osis::internals::Internals as _;
 use osis::{
-    Store, CommitId, CommitKind, CommitQuery, DynamicAspectKey, Error, Grant, LinkOpts, Osis, Reads, Role, RoleOpts, SyncState, Tid, Value,
+    Store, CommitId, DynamicAspectKey, Error, Grant, LinkOpts, Osis, Reads, Role, RoleOpts, Scope, Start, SyncState, Tid, Value,
 };
 use std::future::Future;
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
-
-const KINDS: [(&str, CommitKind); 3] = [("content", CommitKind::Content), ("revert", CommitKind::Revert), ("role", CommitKind::Role)];
-
-/// The name of `v` in a table of words.
-fn name_in<T: PartialEq>(table: &[(&'static str, T)], v: T) -> &'static str {
-    table.iter().find(|x| x.1 == v).map_or("?", |x| x.0)
-}
 
 /// The value a table names `s`, else a usage error listing the names.
 pub fn parse_in<T: Clone>(table: &[(&str, T)], what: &str, s: &str) -> anyhow::Result<T> {
@@ -187,22 +180,6 @@ fn links_j(ls: &[osis::LinkInfo]) -> J {
     J::Arr(ls.iter().map(|l| J::obj([("id", J::id(l.actor)), ("target", J::tid(l.target)), ("role", J::str(l.role.name().to_string())), ("until", until_j(l.until)), ("single_use", J::Bool(l.single_use))])).collect())
 }
 
-fn scope(ctx: &Ctx<'_>, s: &Scope) -> anyhow::Result<osis::Scope> {
-    opt_scope(ctx, s)?.ok_or_else(|| usage("give exactly one scope: --thing T, --aspect T AK..."))
-}
-
-/// At most one scope.
-fn opt_scope(ctx: &Ctx<'_>, s: &Scope) -> anyhow::Result<Option<osis::Scope>> {
-    match (&s.thing, s.aspect.is_empty()) {
-        (None, true) => Ok(None),
-        (Some(t), true) => Ok(Some(osis::Scope::Thing(ctx.tid(t)?))),
-        (None, false) => Ok(Some(osis::Scope::Aspects(
-            s.aspect.chunks(2).map(|p| Ok((ctx.tid(&p[0])?, parse_ak(&p[1], "AK")?))).collect::<anyhow::Result<_>>()?,
-        ))),
-        _ => Err(usage("give at most one scope: --thing T, --aspect T AK...")),
-    }
-}
-
 /// A value as text or JSON at a key's type (`--raw`: numbered).
 fn show_value(ctx: &Ctx<'_>, v: &Value, ty: Ty<'_>) -> (String, J) {
     let ty = if ctx.g.raw { None } else { ty };
@@ -214,7 +191,7 @@ fn truncate(s: String, width: usize) -> String {
 }
 
 fn backlinks_out(b: &[osis::Backlink]) -> (Vec<String>, J) {
-    (b.iter().map(|b| format!("{} {}", b.tid.to_uri(), b.ak.as_str())).collect(), J::Arr(b.iter().map(|b| J::obj([("tid", J::tid(b.tid)), ("ak", J::str(b.ak.as_str()))])).collect()))
+    (b.iter().map(|b| format!("{} {}", b.thing.to_uri(), b.aspect.as_str())).collect(), J::Arr(b.iter().map(|b| J::obj([("tid", J::tid(b.thing)), ("ak", J::str(b.aspect.as_str()))])).collect()))
 }
 
 /// Commands that wait for or talk to other nodes, the delivering ones (`delivered`) included: the
@@ -244,8 +221,7 @@ fn stays_up(c: &Cmd) -> bool {
             | Cmd::Pair(_)
             | Cmd::Watch { .. }
             | Cmd::Status { watch: true, .. }
-            | Cmd::Writes { list: ListArgs { follow: true, .. }, .. }
-            | Cmd::Fired { list: ListArgs { follow: true, .. }, .. }
+            | Cmd::History { list: ListArgs { follow: true, .. }, .. }
             | Cmd::Grants { watch: true, .. }
             | Cmd::Backlinks { watch: true, .. }
             | Cmd::Notifications { follow: true }
@@ -335,7 +311,7 @@ fn one_write(ctx: &mut Ctx<'_>, c: ScriptCmd) -> anyhow::Result<()> {
     let mut did = Did::default();
     write::apply(ctx, &mut w, &c, &mut did)?;
     let done = w.commit()?;
-    let commit = done.map(|c| c.stamp.id);
+    let commit = done;
     let created = did.created.first().map(|(_, t)| *t);
     let mut lines = Vec::new();
     if let Some(t) = created {
@@ -440,49 +416,30 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         Cmd::Show { t, width } => show(ctx, &t, width),
         Cmd::Backlinks { t, watch: false, .. } => {
             let t = ctx.tid(&t)?;
-            let (mut q, mut all) = (osis::BacklinkQuery::default(), Vec::new());
+            let mut all: Vec<osis::Backlink> = Vec::new();
             loop {
-                let p = db.backlinks(t, &q)?;
-                all.extend(p.backlinks);
+                let p = db.backlinks(t, None, all.last())?;
+                all.extend(p.items);
                 if !p.more {
                     break;
                 }
-                q.after = all.last().cloned();
             }
             let (l, j) = backlinks_out(&all);
             ctx.emit(&l, j)
         }
         Cmd::Backlinks { t, watch: true, count } => {
             let t = ctx.tid(&t)?;
-            watch_read(ctx, count, |p: &osis::BacklinkPage| backlinks_out(&p.backlinks), move |r| r.backlinks(t, &osis::BacklinkQuery::default()))
+            watch_read(ctx, count, |p: &osis::Page<osis::Backlink>| backlinks_out(&p.items), move |r| r.backlinks(t, None, None))
         }
         Cmd::Watch { t, ak, path, count } => watch(ctx, &t, ak.as_deref(), path.as_deref(), count),
-        Cmd::Writes { t, ak, scope: s, list, next } => {
-            let sc = match (t, ak) {
-                (Some(t), Some(ak)) if opt_scope(ctx, &s)?.is_none() => osis::Scope::Aspects(vec![(ctx.tid(&t)?, parse_ak(&ak, "AK")?)]),
-                (None, None) => scope(ctx, &s)?,
-                _ => return Err(usage("give T AK or one scope: --thing T, --aspect T AK...")),
+        Cmd::History { t, ak, aspect, commit, list } => {
+            let of = match (commit, t, ak) {
+                (Some(c), ..) => Scope::Commit(parse_id(&c)?),
+                (None, Some(t), None) => Scope::Thing(ctx.tid(&t)?),
+                (None, Some(t), Some(ak)) => Scope::Aspects(vec![(ctx.tid(&t)?, parse_ak(&ak, "AK")?)]),
+                _ => Scope::Aspects(aspect.chunks(2).map(|p| Ok((ctx.tid(&p[0])?, parse_ak(&p[1], "AK")?))).collect::<anyhow::Result<_>>()?),
             };
-            // the one commit undo or redo would revert: a question of its own, about a scope
-            if let Some(n) = next {
-                let c = match n.as_str() {
-                    "undo" => db.undo_target(&sc)?,
-                    "redo" => db.redo_target(&sc)?,
-                    x => return Err(usage(format!("--next takes undo or redo, not {x:?}"))),
-                };
-                let lines: Vec<String> = c.iter().map(|c| commit_line(ctx, c)).collect();
-                return ctx.emit(&lines, J::Arr(c.iter().map(commit_j).collect()));
-            }
-            let at = Listed::Writes(sc);
-            listing(ctx, &at, &list)
-        }
-        Cmd::Fired { t, ak, list, versions_of } => {
-            let (t, ak) = (ctx.tid(&t)?, parse_ak(&ak, "AK")?);
-            let at = match versions_of {
-                Some(c) => Listed::Versions(t, ak, parse_id(&c)?),
-                None => Listed::Fired(t, ak),
-            };
-            listing(ctx, &at, &list)
+            history(ctx, of, &list)
         }
         Cmd::Purge { t, ak, commit } => {
             let tid = ctx.tid(&t)?;
@@ -490,14 +447,16 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let mut w = db.write();
             w.at(tid, ctx.aspect_key(&ak)?).purge(commit.map_or(osis::Purge::All, osis::Purge::Commit))?;
             let done = w.commit()?;
-            emit_commit(ctx, done.map(|d| d.stamp.id))
+            emit_commit(ctx, done)
         }
         Cmd::Destroy { t } => Ok(db.destroy(ctx.tid(&t)?)?),
-        Cmd::Undo { scope: s } => undo(ctx, &s, false),
-        Cmd::Redo { scope: s } => undo(ctx, &s, true),
+        Cmd::Undo { t, ak } => undo(ctx, &t, ak, false),
+        Cmd::Redo { t, ak } => undo(ctx, &t, ak, true),
         Cmd::Revert { id } => {
-            let c = db.revert(parse_id(&id)?)?;
-            emit_commit(ctx, Some(c.stamp.id))
+            let mut w = db.write();
+            w.revert(parse_id(&id)?)?;
+            let done = w.commit()?;
+            emit_commit(ctx, done)
         }
         Cmd::Grants { t, watch: false, .. } => {
             let r = db.at(ctx.tid(&t)?, osis::core::GRANTS).get()?.unwrap_or_default();
@@ -743,7 +702,7 @@ fn edit(ctx: &mut Ctx<'_>, t: &str, ak: &str, base: Option<String>) -> anyhow::R
     let mut w = db.write();
     w.at(t, key.clone()).edit(&base, &new)?;
     let done = w.commit()?;
-    emit_commit(ctx, done.map(|c| c.stamp.id))
+    emit_commit(ctx, done)
 }
 
 /// Where `edit`'s temp file goes: the per-user runtime directory (owner-only, usually in
@@ -801,7 +760,7 @@ fn write_script(ctx: &mut Ctx<'_>) -> anyhow::Result<()> {
         write::apply(ctx, &mut w, c, &mut did).with_context(|| format!("line {n}"))?;
     }
     let done = w.commit()?;
-    let commit = done.map(|c| c.stamp.id.to_string());
+    let commit = done.map(|c| c.to_string());
     let mut text = vec![commit.clone().unwrap_or_else(|| "-".into())];
     let mut vars = Vec::new();
     for (name, t) in &did.created {
@@ -817,8 +776,7 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
     let db = ctx.db.clone();
     let t = ctx.tid(t)?;
     let aks = db.aspects(t)?;
-    let created = db.created(t)?;
-    if aks.is_empty() && created.is_none() {
+    if aks.is_empty() {
         return Err(Error::UnknownThing { tid: t }.into());
     }
     let mut lines = vec![format!("tid\t{}", t.to_uri())];
@@ -839,25 +797,12 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
     }
     let role = db.role_on(t)?;
     lines.push(format!("role\t{}", role.map_or("none", Role::name)));
-    let stamp = |c: Option<osis::Stamp>| {
-        c.map_or("unknown".into(), |c| {
-            // who wrote as the one before, as far as this node may see
-            let by: Vec<String> = std::iter::once(&c.author).chain(&c.behind).map(ToString::to_string).collect();
-            format!("{} by {}", ts_text(ctx.g.raw, c.written.0), by.join(", written by "))
-        })
-    };
-    lines.push(format!("created\t{}", stamp(created.clone())));
     let j = J::obj([
         ("tid", J::tid(t)),
         ("aspects", J::Obj(fields)),
         ("role", J::opt(role.map(|r| J::str(r.name())))),
-        ("created", J::opt(created.map(stamp_json))),
     ]);
     ctx.emit(&lines, j)
-}
-
-fn stamp_json(c: osis::Stamp) -> J {
-    J::obj([("commit", J::str(c.id.to_string())), ("author", J::id(c.author)), ("ts", J::int(c.written.0))])
 }
 
 /// A line of `watch`: what `ak` of `t` reads, its value printed by type `ty`, else by its aspect's.
@@ -1001,7 +946,7 @@ fn watch(ctx: &mut Ctx<'_>, t: &str, ak: Option<&str>, path: Option<&str>, count
         Some(ak) => {
             let a = parse_ak(ak, "AK")?;
             if a.signal() {
-                return Err(usage(format!("{ak} is a signal: it has no value to watch; `fired T AK --follow` prints its fires")));
+                return Err(usage(format!("{ak} is a signal: it has no value to watch; `history T AK --follow` prints its fires")));
             }
             let key = ctx.aspect_key(ak)?;
             match path {
@@ -1036,43 +981,42 @@ fn watch(ctx: &mut Ctx<'_>, t: &str, ak: Option<&str>, path: Option<&str>, count
     stream(ctx, rx, count, "change", false, |ctx, (a, v, initial)| Ok((change_line(ctx, t, &a, &v, initial, pty.as_ref()), !initial)))
 }
 
-/// A place printed by `writes` or `fired`.
-fn parse_pos(s: &str) -> anyhow::Result<osis::CommitPos> {
-    s.parse().map_err(|_| usage(format!("not a place printed by writes or fired: {s:?}")))
+/// A place printed by `history`.
+fn parse_place(s: &str) -> anyhow::Result<osis::Place> {
+    s.parse().map_err(|_| usage(format!("not a place printed by history: {s:?}")))
 }
 
-/// Where `writes` and `fired` list.
-enum Listed {
-    Writes(osis::Scope),
-    Fired(Tid, osis::Ak),
-    /// A fire's versions (`fired --versions-of`).
-    Versions(Tid, osis::Ak, CommitId),
-}
-
-/// A page of the commits at `at`, or with `--follow` each from now on: of a signal's fires each that reads otherwise, of
-/// writes each that the newest page of them shows anew or otherwise.
-fn listing(ctx: &mut Ctx<'_>, at: &Listed, l: &ListArgs) -> anyhow::Result<()> {
+/// A page of the commits in `of`, or with `--follow` each from now on: of one signal each fire that reads otherwise, else
+/// each that the newest page shows anew or otherwise.
+fn history(ctx: &mut Ctx<'_>, of: Scope, l: &ListArgs) -> anyhow::Result<()> {
     let db = ctx.db.clone();
     if l.follow {
         let (tx, rx) = mpsc::channel::<osis::Result<osis::Commit>>();
+        let signal = match &of {
+            Scope::Aspects(v) => match v.as_slice() {
+                [(t, ak)] if ak.signal() => Some((*t, ak.clone())),
+                _ => None,
+            },
+            _ => None,
+        };
         // one of the two
-        let (_watch, _hearing) = match at {
-            Listed::Writes(s) => {
-                let (s, max) = (s.clone(), l.max);
+        let (_watch, _hearing) = match signal {
+            Some((t, ak)) => (None, Some(db.on_fire(t, DynamicAspectKey::untyped(ak), move |c| drop(tx.send(c))))),
+            None => {
+                let max = l.max;
                 let mut seen: Option<std::collections::HashMap<CommitId, osis::Commit>> = None;
                 (Some(db.watch(move |w| {
-                    let page = match w.read(|r| r.writes(&s, &CommitQuery { limit: Some(max), ..Default::default() })) {
+                    let page = match w.read(|r| r.history(&of, Start::Newest, max)) {
                         Ok(p) => p,
                         Err(e) => return drop(tx.send(Err(e))),
                     };
                     let (first, before) = (seen.is_none(), seen.take().unwrap_or_default());
-                    for c in page.commits.iter().rev().filter(|c| !first && before.get(&c.stamp.id) != Some(c)) {
+                    for c in page.items.iter().rev().filter(|c| !first && before.get(&c.id) != Some(c)) {
                         let _ = tx.send(Ok(c.clone()));
                     }
-                    seen = Some(page.commits.into_iter().map(|c| (c.stamp.id, c)).collect());
+                    seen = Some(page.items.into_iter().map(|c| (c.id, c)).collect());
                 })), None)
             }
-            Listed::Fired(t, ak) | Listed::Versions(t, ak, _) => (None, Some(db.on_fire(*t, DynamicAspectKey::untyped(ak.clone()), move |c| drop(tx.send(c))))),
         };
         return stream(ctx, rx, l.count, "commit", false, |ctx, c| {
             let (text, j, counts) = match c {
@@ -1083,51 +1027,39 @@ fn listing(ctx: &mut Ctx<'_>, at: &Listed, l: &ListArgs) -> anyhow::Result<()> {
         });
     }
     let from = match (&l.before, &l.after) {
-        (Some(p), _) => osis::CommitFrom::Before(parse_pos(p)?),
-        (_, Some(p)) => osis::CommitFrom::After(parse_pos(p)?),
-        _ if l.oldest => osis::CommitFrom::Oldest,
-        _ => osis::CommitFrom::Newest,
+        (Some(p), _) => Start::Before(parse_place(p)?),
+        (_, Some(p)) => Start::After(parse_place(p)?),
+        _ if l.oldest => Start::Oldest,
+        _ => Start::Newest,
     };
-    let q = CommitQuery {
-        from,
-        limit: Some(l.max),
-        authors: l.author.iter().map(|a| ctx.actor(a)).collect::<anyhow::Result<_>>()?,
-        kinds: l.kind.iter().map(|k| parse_in(&KINDS, "kind", k)).collect::<anyhow::Result<_>>()?,
-        in_effect: l.in_effect,
-    };
-    let page = match at {
-        Listed::Writes(s) => db.writes(s, &q)?,
-        Listed::Fired(t, ak) => db.at(*t, DynamicAspectKey::untyped(ak.clone())).fired(&q)?,
-        Listed::Versions(t, ak, c) => db.at(*t, DynamicAspectKey::untyped(ak.clone())).versions(*c, &q)?,
-    };
-    let lines: Vec<String> = page.commits.iter().map(|c| commit_line(ctx, c)).collect();
-    let commits = J::Arr(page.commits.iter().map(commit_j).collect());
+    let page = db.history(&of, from, l.max)?;
+    let lines: Vec<String> = page.items.iter().map(|c| commit_line(ctx, c)).collect();
+    let commits = J::Arr(page.items.iter().map(commit_j).collect());
     ctx.emit(&lines, J::obj([("commits", commits), ("more", J::Bool(page.more))]))
 }
 
 fn body_text(b: &osis::Body<Value>) -> String {
     match b {
-        osis::Body::Held(Some(v)) => format!("{v:?}"),
-        osis::Body::Held(None) => "held-empty".to_string(),
-        osis::Body::TooLarge { .. } => "too-large".to_string(),
-        osis::Body::Purged { by, author } => format!("purged={} by={}", by, author.map_or_else(|| "?".to_string(), |a| a.to_string())),
-        osis::Body::NotFetched => "not-fetched".to_string(),
+        osis::Body::Value(Some(v)) => format!("{v:?}"),
+        osis::Body::Value(None) => "no-whole-value".to_string(),
+        osis::Body::TooLarge => "too-large".to_string(),
+        osis::Body::Purged(by) => format!("purged by={}", by.map_or_else(|| "?".to_string(), |a| a.to_string())),
+        osis::Body::NotHere => "not-here".to_string(),
     }
 }
 
-/// One line per commit: place, ts, author, kind, in effect or reverted, what it reverts, who wrote as the author, then
-/// each part `T/AK valid|invalid body`.
+/// One line per commit: place, time, author, in effect or reverted, what it reverts, who wrote as the author, then
+/// each part `T/AK body`.
 fn commit_line(ctx: &Ctx<'_>, c: &osis::Commit) -> String {
-    let i = &c.stamp;
-    let mut l = format!("{} {} {} {} {}", c.pos(), ts_text(ctx.g.raw, i.written.0), i.author, name_in(&KINDS, c.kind), if c.in_effect { "in-effect" } else { "reverted" });
+    let mut l = format!("{} {} {} {}", c.place, ts_text(ctx.g.raw, c.time.0), c.author, if c.in_effect { "in-effect" } else { "reverted" });
     if let Some(r) = &c.reverts {
         l += &format!(" reverts={r}");
     }
-    if !i.behind.is_empty() {
-        l += &format!(" behind={}", i.behind.iter().map(ToString::to_string).collect::<Vec<_>>().join(","));
+    if !c.behind.is_empty() {
+        l += &format!(" behind={}", c.behind.iter().map(ToString::to_string).collect::<Vec<_>>().join(","));
     }
     for (t, ak, p) in c.parts() {
-        l += &format!(" | {}{} {} {}", t.to_uri(), ak.as_str(), if p.valid { "valid" } else { "invalid" }, body_text(&p.body));
+        l += &format!(" | {}{} {}", t.to_uri(), ak.as_str(), body_text(&p.body));
         if let Some(e) = &p.edited {
             l += &format!(" edited={e}");
         }
@@ -1136,28 +1068,29 @@ fn commit_line(ctx: &Ctx<'_>, c: &osis::Commit) -> String {
 }
 
 fn commit_j(c: &osis::Commit) -> J {
-    let i = &c.stamp;
-    let parts = c.parts().map(|(t, ak, p)| J::obj([("thing", J::tid(t)), ("ak", J::str(ak.as_str())), ("valid", J::Bool(p.valid)), ("body", J::str(body_text(&p.body))), ("edited", p.edited.map_or(J::Null, |e| J::str(e.to_string())))])).collect();
+    let parts = c.parts().map(|(t, ak, p)| J::obj([("thing", J::tid(t)), ("ak", J::str(ak.as_str())), ("body", J::str(body_text(&p.body))), ("edited", p.edited.map_or(J::Null, |e| J::str(e.to_string())))])).collect();
     J::obj([
-        ("pos", J::str(c.pos().to_string())),
-        ("commit", J::str(i.id.to_string())),
-        ("ts", J::int(i.written.0)),
-        ("received", J::int(i.received.0)),
-        ("author", J::id(i.author)),
-        ("behind", J::strs(&i.behind)),
-        ("kind", J::str(name_in(&KINDS, c.kind))),
+        ("place", J::str(c.place.to_string())),
+        ("commit", J::str(c.id.to_string())),
+        ("time", J::int(c.time.0)),
+        ("author", J::id(c.author)),
+        ("behind", J::strs(&c.behind)),
         ("in_effect", J::Bool(c.in_effect)),
         ("reverts", J::opt(c.reverts.as_ref().map(|r| J::str(r.to_string())))),
-        ("reverted_by", J::strs(&c.reverted_by)),
         ("parts", J::Arr(parts)),
     ])
 }
 
-fn undo(ctx: &mut Ctx<'_>, s: &Scope, redo: bool) -> anyhow::Result<()> {
-    let sc = scope(ctx, s)?;
-    let r = if redo { ctx.db.redo(&sc)? } else { ctx.db.undo(&sc)? };
-    match r {
-        Some(c) => emit_commit(ctx, Some(c.stamp.id)),
+fn undo(ctx: &mut Ctx<'_>, t: &str, ak: Option<String>, redo: bool) -> anyhow::Result<()> {
+    let t = ctx.tid(t)?;
+    let on = match ak {
+        Some(ak) => osis_undo::On::Aspect(t, parse_ak(&ak, "AK")?),
+        None => osis_undo::On::Thing(t),
+    };
+    // (of a process that only now began, nothing is remembered)
+    let u = osis_undo::Undo::default();
+    match if redo { u.redo(&ctx.db, &on)? } else { u.undo(&ctx.db, &on)? } {
+        Some(c) => emit_commit(ctx, Some(c)),
         None => Err(exit(3, if redo { "nothing to redo" } else { "nothing to undo" })),
     }
 }
@@ -1201,21 +1134,20 @@ fn held(r: &Reads, root: Tid) -> osis::Result<Vec<Tid>> {
             out.push(*x);
         };
         for ak in r.aspects(t)?.into_iter().filter(|a| !a.ephemeral()) {
-            let of = r.at(t, DynamicAspectKey::untyped(ak.clone()));
             if !ak.signal() {
-                of.get()?.iter().for_each(|v| v.each_reference_or_link(&mut note));
+                r.at(t, DynamicAspectKey::untyped(ak)).get()?.iter().for_each(|v| v.each_reference_or_link(&mut note));
                 continue;
             }
-            let mut from = osis::CommitFrom::Newest;
+            let (of, mut from) = (Scope::Aspects(vec![(t, ak)]), Start::Newest);
             loop {
-                let page = of.fired(&CommitQuery { from, ..Default::default() })?;
-                for (_, _, p) in page.commits.iter().flat_map(|c| c.parts()) {
-                    if let osis::Body::Held(Some(v)) = &p.body {
+                let page = r.history(&of, from, usize::MAX)?;
+                for (_, _, p) in page.items.iter().flat_map(|c| c.parts()) {
+                    if let osis::Body::Value(Some(v)) = &p.body {
                         v.each_reference_or_link(&mut note);
                     }
                 }
-                match page.commits.last().filter(|_| page.more) {
-                    Some(c) => from = osis::CommitFrom::Before(c.pos()),
+                match page.items.last().filter(|_| page.more) {
+                    Some(c) => from = Start::Before(c.place),
                     None => break,
                 }
             }
@@ -1304,7 +1236,7 @@ fn notification_line(n: &osis::core::Notification, key: Option<&DynamicAspectKey
 /// The notification a fire on the node root carries, as it reads now.
 fn notification_of(node: Tid, c: &osis::Commit) -> Option<osis::core::Notification> {
     match c.at(node, osis::core::NOTIFICATION)?.body {
-        osis::Body::Held(n) => n,
+        osis::Body::Value(n) => n,
         _ => None,
     }
 }
@@ -1329,11 +1261,11 @@ fn notifications(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::
     } else {
         None
     };
-    let mut q = osis::CommitQuery { from: osis::CommitFrom::Oldest, ..Default::default() };
+    let (of, mut from) = (Scope::Aspects(vec![(node, osis::core::NOTIFICATION.name())]), Start::Oldest);
     loop {
-        let page = db.at(node, osis::core::NOTIFICATION).fired(&q)?;
-        for c in &page.commits {
-            if let Some(osis::Body::Held(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body) {
+        let page = db.history(&of, from, usize::MAX)?;
+        for c in &page.items {
+            if let Some(osis::Body::Value(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body) {
                 let l = notification_line(&n, key.as_ref(), json_out);
                 match ctx.line(&l) {
                     Err(_) if best_effort => {}
@@ -1341,8 +1273,8 @@ fn notifications(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::
                 }
             }
         }
-        match page.commits.last() {
-            Some(c) if page.more => q.from = osis::CommitFrom::After(c.pos()),
+        match page.items.last() {
+            Some(c) if page.more => from = Start::After(c.place),
             _ => break,
         }
     }

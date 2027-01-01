@@ -622,7 +622,7 @@ impl Reads {
     }
 
     /// Write row `method` at the node under the next nonce (`args` after it), as
-    /// `forward`: a write, undo, redo or revert.
+    /// `forward`: a write.
     pub(crate) fn remote_write<A: Form, R: Form>(&self, method: u64, args: A) -> Result<R> {
         let args = list(args.to_wire(), "arguments")?;
         let (tx, rx) = channel();

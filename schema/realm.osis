@@ -35,3 +35,6 @@ aspect realm:of.0: actor;
 /// On a home: the profiles of its realm's contacts (each held by the home, entered by redeeming a
 /// contact link), by the contact's actor, its profile's mint admin.
 aspect realm:contacts.0: map<actor, weak>;
+
+/// On a node root: the account this node is making, until the whole of it is there.
+aspect realm:making.0: weak;

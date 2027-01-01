@@ -6,7 +6,7 @@ use osis_kit::view::{Act, Action, Block, Chip, Composer, ComposerField, Cx, Do, 
 use osis_kit::store::Reader;
 use crate::schema::{DRAFT, REPLY_TO};
 use osis::core::NAME;
-use osis::{Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Osis, Reads, Result, Tid, Time};
+use osis::{Body, Commit, CommitId, Osis, Place, Reads, Result, Start, Tid, Time};
 use osis_chat::schema::{MSG, SETTINGS};
 
 pub struct LogFacet;
@@ -20,8 +20,8 @@ pub struct Line {
     /// The message's (an edited one's original's).
     pub id: CommitId,
     /// Its place: where it sorts.
-    pub pos: CommitPos,
-    /// The name it was sent under, else the start of the sender's tid.
+    pub pos: Place,
+    /// The name it was sent under, else the start of the sender's ID.
     pub who: String,
     /// UTC ms, as shown.
     pub time: u64,
@@ -37,8 +37,8 @@ pub struct Line {
 /// oldest message: a quote reaches back the whole history and costs one read of it.
 #[allow(clippy::expect_used)]
 pub fn grow(d: &osis_kit::store::Data, c: Tid, n: usize) {
-    let page = d.db.at(c, MSG).fired(&CommitQuery { from: CommitFrom::Oldest, limit: Some(1), ..Default::default() }).expect("grow: the oldest");
-    let first = page.commits.first().map(|k| k.stamp.id);
+    let page = d.db.history(&osis_chat::messages(c), Start::Oldest, 1).expect("grow: the oldest");
+    let first = page.items.first().map(|k| k.id);
     for i in 0..n {
         send(&d.db, c, "", &format!("grown {i}"), first).expect("grow: a message");
     }
@@ -86,25 +86,25 @@ pub fn send(db: &Osis, c: Tid, subject: &str, text: &str, reply_to: Option<Commi
 
 fn text_of(b: &Body<osis_chat::schema::Message>) -> String {
     match b {
-        Body::Held(Some(m)) => m.text.clone(),
-        Body::Purged { .. } => "<deleted>".into(),
-        Body::NotFetched => "<not here yet>".into(),
-        Body::Held(None) | Body::TooLarge { .. } => "<unreadable>".into(),
+        Body::Value(Some(m)) => m.text.clone(),
+        Body::Purged(_) => "<deleted>".into(),
+        Body::NotHere => "<not here yet>".into(),
+        Body::Value(None) | Body::TooLarge => "<unreadable>".into(),
     }
 }
 
 fn who(k: &Commit, b: &Body<osis_chat::schema::Message>) -> String {
     let name = match b {
-        Body::Held(Some(x)) => x.name.clone(),
+        Body::Value(Some(x)) => x.name.clone(),
         _ => None,
     };
-    name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| k.stamp.author.to_string().chars().take(8).collect())
+    name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| k.author.to_string().chars().take(8).collect())
 }
 
 /// Message `id` as a reply names it, its sender and first line: `None` when it is not listed here.
 /// One commit read, however far back it is.
 fn quote(db: &Reads, c: Tid, id: CommitId) -> Result<Option<String>> {
-    let Some(k) = db.at(c, MSG).commit(id)? else { return Ok(None) };
+    let Some(k) = osis_chat::message(db, c, id)? else { return Ok(None) };
     Ok(k.at(c, MSG).map(|p| format!("{}: {}", who(&k, &p.body), text_of(&p.body).lines().next().unwrap_or(""))))
 }
 
@@ -115,21 +115,21 @@ fn quote_memo(r: &Reader, c: Tid, id: CommitId) -> Result<std::rc::Rc<Option<Str
 
 /// Up to `n` messages from `from`, newest first, `me` the reader's own actor; `quote` names an answered message. One page
 /// read: its cost is the page's, however long the chat.
-fn lines(db: &Reads, me: osis::ActorId, c: Tid, from: CommitFrom, n: usize, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
-    let page = db.at(c, MSG).fired(&CommitQuery { from, limit: Some(n), kinds: vec![CommitKind::Content], ..Default::default() })?;
-    let mut out = Vec::with_capacity(page.commits.len());
-    for k in &page.commits {
+fn lines(db: &Reads, me: osis::ActorId, c: Tid, from: Start, n: usize, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
+    let page = db.history(&osis_chat::messages(c), from, n)?;
+    let mut out = Vec::with_capacity(page.items.len());
+    for k in &page.items {
         let Some(p) = k.at(c, MSG) else { continue };
         let reply_to = match &p.body {
-            Body::Held(Some(m)) => m.reply(),
+            Body::Value(Some(m)) => m.reply(),
             _ => None,
         };
         let reply_to = match reply_to {
             Some(r) => Some((r, quote(r)?.unwrap_or_else(|| r.to_string()))),
             None => None,
         };
-        out.push(Line { id: k.stamp.id, pos: k.pos(), who: who(k, &p.body), time: k.stamp.shown().0, text: text_of(&p.body), reply_to, // as the person, or by them as another actor they are in
-            mine: k.stamp.author == me || k.stamp.behind.contains(&me), edited: p.edited.is_some() });
+        out.push(Line { id: k.id, pos: k.place, who: who(k, &p.body), time: k.time.0, text: text_of(&p.body), reply_to, // as the person, or by them as another actor they are in
+            mine: k.author == me || k.behind.contains(&me), edited: p.edited.is_some() });
     }
     Ok(out)
 }
@@ -137,7 +137,7 @@ fn lines(db: &Reads, me: osis::ActorId, c: Tid, from: CommitFrom, n: usize, mut 
 /// The newest `n` messages, oldest first, read outside a view.
 pub fn recent(db: &osis::Reads, c: Tid, n: usize) -> Result<Vec<Line>> {
     let me = osis_account::Account::of(db)?.map_or(db.author(), |a| a.actor());
-    let mut out = lines(db, me, c, CommitFrom::Newest, n, |r| quote(db, c, r))?;
+    let mut out = lines(db, me, c, Start::Newest, n, |r| quote(db, c, r))?;
     out.reverse();
     Ok(out)
 }
@@ -192,11 +192,11 @@ fn entry_of(c: Tid, s: &Summary, l: &Line) -> Entry {
     if l.edited {
         head.push_str(" · edited");
     }
-    // its place's text sorts as places do: rows of one time sort as `fired` pages them
+    // its place's text sorts as places do: rows of one time sort as history pages them
     e.key = format!("{c}/{}", l.pos);
     e.author = Some(head);
     e.text = l.text.clone();
-    e.time = Some(l.pos.at().0);
+    e.time = Some(l.time);
     e.quote = l.reply_to.as_ref().map(|(_, q)| q.clone());
     e.raised = l.mine;
     e
@@ -251,12 +251,12 @@ impl Facet for LogFacet {
     fn stream(&self, cx: &Reader, t: Tid, before: Option<&str>, n: usize, out: &mut Vec<Entry>) -> Result<()> {
         let mine = format!("{t}/");
         let from = match before.map(split_sort_key) {
-            None => CommitFrom::Newest,
+            None => Start::Newest,
             Some(None) => return Ok(()),
-            Some(Some((ms, key))) => match key.strip_prefix(&mine).and_then(|p| p.parse::<CommitPos>().ok()) {
-                Some(p) => CommitFrom::Before(p),
+            Some(Some((ms, key))) => match key.strip_prefix(&mine).and_then(|p| p.parse::<Place>().ok()) {
+                Some(p) => Start::Before(p),
                 // another thing's row: this chat's rows of its time sort all before it or all after
-                None => CommitFrom::Before(CommitPos::time(Time(if mine.as_str() < key { ms.saturating_add(1) } else { ms }))),
+                None => Start::Before(Place::at(Time(if mine.as_str() < key { ms.saturating_add(1) } else { ms }))),
             },
         };
         let s = cx.summary(t)?;

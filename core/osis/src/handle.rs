@@ -183,8 +183,6 @@ pub(crate) struct Inner {
     pub tick: Mutex<Option<osis_base::Mono>>,
     pub clock: Arc<dyn Clock>,
     pub schemas: Mutex<Vec<Arc<Schema>>>,
-    /// Serializes undo and redo: candidate selection and commit.
-    pub undo: Mutex<()>,
     /// A runtime is configured (`Config::runtime`): timers run (`Inner::after`).
     pub timers: bool,
     /// Where sync's outputs go.
@@ -609,7 +607,6 @@ impl Osis {
             tick: Mutex::new(None),
             clock: clock.clone(),
             schemas: Mutex::new(Vec::new()),
-            undo: Mutex::new(()),
             timers: !matches!(cfg.runtime, Runtime::None),
             net,
             store_dir,

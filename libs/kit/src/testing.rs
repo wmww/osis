@@ -85,7 +85,7 @@ pub fn check_views(d: &Data, pick: impl Fn(&ViewType) -> bool) -> Vec<String> {
     let probe = |t: Tid| put(d, t, PROBE, Some(Value::Int(0)));
     // a thing nothing shows: nothing reads it unless the view shows everything, then its address is
     let other = {
-        let mut w = d.db.write();
+        let mut w = d.write();
         let home = d.home().unwrap();
         let t = w.create(d.me().unwrap(), None).unwrap();
         w.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
@@ -268,8 +268,8 @@ fn check_view(d: &Data, v: &ViewType, t: Tid, (other, spare): (Tid, Tid), query:
         shown(&screen.models).symmetric_difference(&shown(&s2.models)).cloned().collect()
     };
     let addresses: BTreeSet<String> = snap.iter().flat_map(|n| n.reads.iter().map(|(a, _)| a.clone())).collect();
-    // a write moves what reads the thing whole (`changed`, its commits) and the aspect's address
-    let whole = |x: &str, tid: Tid| (x.starts_with("changed ") || x.starts_with("target ") || x.starts_with("Writes")) && x.contains(&tid.to_string());
+    // a write moves what reads the thing whole (its history) and the aspect's address
+    let whole = |x: &str, tid: Tid| x.starts_with("history Thing(") && x.contains(&tid.to_string());
     let mut tids: BTreeSet<Tid> = addresses.iter().flat_map(|a| tids_in(a)).collect();
     tids.insert(t);
     let mut moved = false;

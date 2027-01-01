@@ -9,7 +9,7 @@
 #                                                      its locator (DIR: the creator's NAME-SHORT dir copied here, or its locator file)
 #   tools/dogfood-member.sh join NAME PIN ADDR LINK    new own store NAME-SHORT dialing ADDR, joined by LINK through the shared node
 #   tools/dogfood-member.sh start NAME PIN             its daemon again after a stop (`systemctl --user stop UNIT`); NAME shared: the shared node
-# Store dirs keep address, chat, link, locator, cursor (members) or card, node, address, listen (the shared node): never commit them.
+# Store dirs keep address, chat, link, locator (members) or card, node, address, listen (the shared node): never commit them.
 # Every command runs with --no-lan: members reach the shared node by its address alone, and a node on
 # the local network (another build's, a test's) is no one to meet.
 # OSIS_DOGFOOD: the state directory (default ~/osis-dogfood); OSIS_DOGFOOD_UNIT: the user units' name prefix
@@ -35,8 +35,8 @@ daemon() {
 	echo "post through it: $5 -s $3/store post $(cat "$3/chat" 2>/dev/null || echo CHAT) TEXT" >&2
 }
 shared_daemon() { systemd-run --user --unit "$U-dogfood-shared-$1" "$2" --no-lan -s "$3/store" serve --listen "$(cat "$3/listen")" >/dev/null; }
-# the cursor of an `osis-chat read` (empty for an empty chat)
-cursor() { tail -n 1 | sed -n 's/.*"cursor":"\([^"]*\)".*/\1/p'; }
+# what is in chat $1 already is not new to `osis-chat read --new`
+caught_up() { while c --json read "$1" --new --max 1000 | tail -n 1 | grep -q '"more":true'; do :; done; }
 case $cmd in
 build)
 	pin=$1
@@ -83,7 +83,7 @@ create)
 	t=$(cat "$dir/chat")
 	# written now; exit 6 (not delivered) until the shared node holds the channel (`accept`)
 	"$chat" --no-lan -s "$dir/store" --dial "$addr" --timeout 5s add "$t" "$(cat "$shared/node")" --role sync >/dev/null || [ $? -eq 6 ]
-	c --json read "$t" | cursor > "$dir/cursor"
+	caught_up "$t"
 	daemon "$U-$name-$s" "$bin" "$dir" "$addr" "$chat"
 	# made while the shared node is connected (it shares the card's thing) and granted: else they do not name it
 	o sync --thing "$x"
@@ -107,7 +107,7 @@ join)
 	c() { "$chat" --no-lan -s "$dir/store" --dial "$addr" --timeout 120s "$@"; }
 	o init >/dev/null
 	c join "$link" > "$dir/chat"
-	c --json read "$(cat "$dir/chat")" | cursor > "$dir/cursor"
+	caught_up "$(cat "$dir/chat")"
 	daemon "$U-$name-$s" "$bin" "$dir" "$addr" "$chat"
 	echo "$dir"
 	;;

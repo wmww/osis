@@ -81,42 +81,22 @@ pub struct WriteFlags {
     pub purge_by: Option<String>,
 }
 
-/// Where commits are listed, and undo's scope.
-#[derive(Args, Debug, Clone, Default)]
-pub struct Scope {
-    /// Every aspect of a thing
-    #[arg(long, value_name = "T")]
-    pub thing: Option<String>,
-    /// These aspects (repeatable)
-    #[arg(long, num_args = 2, value_names = ["T", "AK"], action = clap::ArgAction::Append)]
-    pub aspect: Vec<String>,
-}
-
-/// A page of commits and its filters, or `--follow`.
+/// A page of commits, or `--follow`.
 #[derive(Args, Debug, Clone, Default)]
 pub struct ListArgs {
     /// Oldest first
     #[arg(long, conflicts_with_all = ["before", "after"])]
     pub oldest: bool,
-    /// Older than this place (`pos` of a line printed)
-    #[arg(long, value_name = "POS", conflicts_with = "after")]
+    /// Older than this place (the first word of a line printed)
+    #[arg(long, value_name = "PLACE", conflicts_with = "after")]
     pub before: Option<String>,
     /// Newer than this place, oldest first
-    #[arg(long, value_name = "POS")]
+    #[arg(long, value_name = "PLACE")]
     pub after: Option<String>,
     #[arg(long = "max", value_name = "N", default_value_t = PAGE)]
     pub max: usize,
-    /// By this author (repeatable)
-    #[arg(long, value_name = "A", allow_hyphen_values = true)]
-    pub author: Vec<String>,
-    /// content, revert or role (repeatable)
-    #[arg(long, value_name = "KIND")]
-    pub kind: Vec<String>,
-    /// Only commits in effect (true) or reverted (false)
-    #[arg(long, value_name = "BOOL")]
-    pub in_effect: Option<bool>,
-    /// Print each commit that reads otherwise from now on, until Ctrl-C; no filter applies
-    #[arg(long, conflicts_with_all = ["oldest", "before", "after", "max", "author", "kind", "in_effect"])]
+    /// Print each commit that reads otherwise from now on, until Ctrl-C
+    #[arg(long, conflicts_with_all = ["oldest", "before", "after", "max"])]
     pub follow: bool,
     /// With --follow: stop after N commits
     #[arg(long, requires = "follow")]
@@ -219,30 +199,21 @@ pub enum Cmd {
         #[arg(long)]
         count: Option<usize>,
     },
-    /// Commits listed at an address (a value aspect `T AK`, or a scope), newest first, each with
-    /// its parts: one line per commit
-    Writes {
-        /// The thing of one value aspect (with AK)
+    /// The commits in the history of T's values, of its aspect AK (a signal's: its fires) or of several aspects, newest
+    /// first, each with its parts there: one line per commit. Only what the thing's retention^.0 setting keeps. A fire its
+    /// author replaced shows its newest text, with `edited=PLACE`
+    History {
+        #[arg(required_unless_present_any = ["aspect", "commit"])]
         t: Option<String>,
         ak: Option<String>,
-        #[command(flatten)]
-        scope: Scope,
-        #[command(flatten)]
-        list: ListArgs,
-        /// Only the commit `undo` or `redo` in scope would revert now (needs a scope)
-        #[arg(long, value_name = "undo|redo", conflicts_with = "follow")]
-        next: Option<String>,
-    },
-    /// Fires of the signal AK of T, newest first, each with its parts: one line per commit. A fire
-    /// its author replaced shows its newest text, with `edited=POS`
-    Fired {
-        t: String,
-        ak: String,
+        /// These aspects (repeatable)
+        #[arg(long, num_args = 2, value_names = ["T", "AK"], action = clap::ArgAction::Append, conflicts_with_all = ["t", "commit"])]
+        aspect: Vec<String>,
+        /// Commit C, and each that replaced a fire of it, as written
+        #[arg(long, value_name = "C", conflicts_with_all = ["t", "follow"])]
+        commit: Option<String>,
         #[command(flatten)]
         list: ListArgs,
-        /// The versions of fire C instead, each as written: C first, then its replacements
-        #[arg(long, value_name = "C", conflicts_with = "follow")]
-        versions_of: Option<String>,
     },
     /// Destroy T for everyone (an admin; not undoable)
     Destroy { t: String },
@@ -254,17 +225,12 @@ pub enum Cmd {
         #[arg(long, value_name = "C")]
         commit: Option<String>,
     },
-    /// Undo this author's newest commit in scope
-    Undo {
-        #[command(flatten)]
-        scope: Scope,
-    },
-    /// Redo this author's newest undo in scope
-    Redo {
-        #[command(flatten)]
-        scope: Scope,
-    },
-    /// Revert any commit by its id
+    /// Undo what this node did last to T, or to its aspect AK: only from history that tells what that was. To undo a write
+    /// made just now, revert the commit it printed
+    Undo { t: String, ak: Option<String> },
+    /// Make again what `undo` undid last there, unless something was done since
+    Redo { t: String, ak: Option<String> },
+    /// Take back any one commit, whoever made it; a revert too, which makes its change again
     Revert { id: String },
     /// The roles granted on T, by actor (--watch: one line per change)
     Grants {

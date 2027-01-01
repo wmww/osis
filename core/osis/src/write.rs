@@ -16,9 +16,9 @@ use osis_commit::PurgeItem;
 use osis_crdt::{AnyView, Op, PathOp, PathSeg, diff_values};
 use crate::commit_id::CommitId;
 use osis_engine::Mutation;
+use osis_engine::undo::Reverted;
 use osis_schema::{AspectKey, SignalKey, ValueKey};
 use osis_schema::{Aspect, RawKey, Codec, Path, PathError, PurgeBy, Schema, Step, Type, type_at, validate_write};
-use crate::commits::Commit;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -42,6 +42,8 @@ pub enum Purge {
 pub(crate) enum WriteOp {
     /// A new thing; its record fixes its tid.
     Create(CreationRecord),
+    /// Takes a commit back; the one op of its write.
+    Revert(CommitId),
     /// An op at a path of a value aspect (whole-value ops at the root).
     Path { tid: Tid, key: u32, op: PathOp },
     /// A fire of a signal with `v`, replacing fire `replaces`.
@@ -165,6 +167,13 @@ pub(crate) fn segs(p: &Path) -> Result<Vec<PathSeg>> {
         .collect()
 }
 
+/// `Invalid` unless `id` is a commit here of which `acting`, where there is one, reads something: said before anything else of
+/// it is.
+fn known(e: &osis_engine::Engine, acting: Option<ActorId>, id: CommitId) -> Result<()> {
+    let known = e.header(&id.0).is_some_and(|h| acting.is_none_or(|a| h.aspects.iter().any(|x| e.readable_by(&a, &x.tid))));
+    if known { Ok(()) } else { Err(Error::Invalid("unknown commit".into())) }
+}
+
 /// `Invalid` unless `at` is after `now`.
 fn future(now: Time, at: Time) -> Result<()> {
     if at <= now { Err(Error::Invalid(format!("the end {} is not in the future", at.0))) } else { Ok(()) }
@@ -189,10 +198,11 @@ impl<'d> Write<'d> {
         let mut ts: Vec<Tid> = self
             .ops
             .iter()
-            .map(|o| match o {
+            .filter_map(|o| Some(match o {
                 WriteOp::Create(r) => r.tid(),
+                WriteOp::Revert(_) => return None,
                 WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Ends { tid, .. } | WriteOp::PurgeOnReplace { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => *tid,
-            })
+            }))
             .filter(|t| !self.created.contains(t))
             .collect();
         ts.sort();
@@ -313,23 +323,64 @@ impl<'d> Write<'d> {
         WriteAt { w: self, tid, ix, path: Path::root(), _k: std::marker::PhantomData }
     }
 
-    /// Writes every op as one commit (two for what `Write` names); `None` when it writes none (nothing
-    /// changes). Fails before anything applies
+    /// Takes commit `id`, anyone's, back: each aspect it wrote reads again as it did before, where nothing else changed it
+    /// since. A revert is a commit like any other, so a revert can be reverted, which makes the change again. It is a commit
+    /// by itself: beside anything else in this write it is `Invalid`.
+    ///
+    /// Fails `NotUndoable` at once where `id` cannot be reverted, whole: a write made for that and dropped tells whether it
+    /// can. Only from history is anything written back, so what it wrote, and what that replaced, has to be in the history
+    /// its things keep (`core::RETENTION`).
+    pub fn revert(&mut self, id: CommitId) -> Result<()> {
+        if self.db.has_store() {
+            let acting = self.db.acting;
+            let writes: bool = self.db.locked(|l| {
+                let e = l.engine();
+                known(e, acting, id)?;
+                Ok::<_, Error>(match acting {
+                    Some(a) => e.check_revertible_as(id.0, a)?,
+                    None => e.check_revertible(&id.0)?,
+                })
+            })?;
+            if !writes {
+                return Err(Error::NotUndoable);
+            }
+        } else {
+            let () = self.db.forward(crate::port::method::REVERT, (id,))?;
+        }
+        self.ops.push(WriteOp::Revert(id));
+        Ok(())
+    }
+
+    /// Writes every op as one commit (two for what `Write` names), whose ID this gives; `None` when nothing
+    /// changes. Fails before anything applies
     /// with `Permission`, `UnknownThing`, or `Invalid` (also when the ops cannot share a commit:
     /// `Write`, or past 1024 ops on a thin client); `OutcomeUnknown`, only on a thin client,
     /// may have applied: read before repeating it.
-    pub fn commit(self) -> Result<Option<Commit>> {
+    pub fn commit(self) -> Result<Option<CommitId>> {
         if let Some(e) = self.refused {
             return Err(e);
         }
         let db = self.db;
         if !db.has_store() {
-            let c: Option<Commit> = db.remote_write(crate::port::method::WRITE, self.wire())?;
-            return Ok(c.map(|c| c.reporting(db)));
+            return db.remote_write(crate::port::method::WRITE, self.wire());
         }
         let ra = db.read_as();
         db.locked(|l| {
             let e = l.engine();
+            if let Some(id) = self.ops.iter().find_map(|o| if let WriteOp::Revert(c) = o { Some(*c) } else { None }) {
+                if self.ops.len() > 1 {
+                    return Err(Error::Invalid("a revert is a commit by itself: make a write for each".into()));
+                }
+                known(e, ra.acting, id)?;
+                let r = match ra.acting {
+                    Some(a) => e.revert_as(id.0, a)?,
+                    None => e.revert_commit(id.0, self.acts_as)?,
+                };
+                return match r {
+                    Reverted::Written(w) => Ok(Some(CommitId(w.id))),
+                    Reverted::Superseded | Reverted::NotKept => Err(Error::NotUndoable),
+                };
+            }
             // what the acting actor may not read is a thing this node does not know, writes
             // included (spec/wire.md §11.2): no Permission tells it apart
             if ra.acting.is_some() {
@@ -346,13 +397,8 @@ impl<'d> Write<'d> {
             if let Some(a) = ra.acting {
                 m.confine(a);
             }
-            let who = named.unwrap_or(db.author());
             // a client hears nothing of whom the node writes as
             let written = e.write(m).map_err(|err| if ra.acting.is_some() { err.into() } else { told(e, err, named, &things, &created) })?;
-            let r = match written {
-                Some(w) => Some(crate::commits::written_in(ra.on(&db.inner, e), w, who)?.reporting(db)),
-                None => None,
-            };
             // a strong it writes whose target is not held is no error: it is reported at once
             // (spec/sync-set.md §2 Not held), O(the strongs written); past the commit, nothing
             // fails the call (a node closed since reports none)
@@ -361,7 +407,7 @@ impl<'d> Write<'d> {
                     e.notify(osis_engine::Note::not_held(t, target));
                 }
             }
-            Ok(r)
+            Ok(written.map(|w| CommitId(w.id)))
         })
     }
 
@@ -384,6 +430,8 @@ impl<'d> Write<'d> {
                 WriteOp::Create(rec) => {
                     m.create(rec);
                 }
+                // (a commit by itself: `commit`)
+                WriteOp::Revert(_) => {}
                 // a dynamic key's kind is known only now: a write of the other kind never
                 // silently does nothing
                 WriteOp::Path { tid, key: k, op } => {
@@ -552,21 +600,19 @@ impl<K: SignalKey> WriteAt<'_, '_, K> {
     }
 
     /// Fires the signal with `v`: one commit that `on_fire` hears and, unless the key is
-    /// ephemeral, `fired` lists. A signal has no current value, so each fire counts, an equal
+    /// ephemeral, `Reads::history` shows. A signal has no current value, so each fire counts, an equal
     /// value too. A `Write` fires a signal once on a thing (a `replace` counts); `Invalid` at
     /// `commit` on a second fire, or on a dynamic key of a value aspect.
     pub fn fire(self, v: &K::T) -> Result<()> {
         self.fires(v, None)
     }
 
-    /// Replaces fire `original` of an actor this node writes as with `v`, whole: listings and `commit` show the fire
-    /// in its place, under its id, reading `v` (`Part::edited`), and `on_fire` hears it as a
-    /// change of `original`; earlier versions stay listed by `versions` until their own keep
-    /// bound, end or purge. To drop the earlier text, purge `original` in the same write
+    /// Replaces fire `original` of an actor this node writes as with `v`, whole: everyone is shown `v` in its place, under its
+    /// ID (`Part::edited`), and `on_fire` hears it as a change of `original`. What it said before stays in the history of that
+    /// commit (`Scope::Commit`) for as long as the thing keeps it. To drop the earlier text, purge `original` in the same write
     /// (`Purge::Commit` takes every version but this one). It is a fire of the write, as `fire`,
-    /// and ends with `original` unless it says otherwise; the commit `commit` returns has no part
-    /// here, as it lists under `original`. `Invalid` at `commit` unless `original`
-    /// is that actor's fire of this durable signal, listed here and valid, and replaces none
+    /// and ends with `original` unless it says otherwise. `Invalid` at `commit` unless `original`
+    /// is that actor's fire of this durable signal, in history here, and replaces none
     /// itself (`replace` the fire, never a replacement), or when the thing's setting refuses
     /// replacements (`RetentionEntry::refuse_replace`).
     pub fn replace(self, original: CommitId, v: &K::T) -> Result<()> {

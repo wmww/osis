@@ -96,7 +96,6 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
         tick: Mutex::new(None),
         clock,
         schemas: Mutex::new(crate::watch::lock(&inner.schemas).clone()),
-        undo: Mutex::new(()),
         timers: false,
         net: crate::net::Net::Manual { net: net.clone(), index: *index },
         store_dir: None,
@@ -211,19 +210,13 @@ pub trait Exact {
     fn ts(&self) -> Ts;
 }
 
-impl Exact for crate::Stamp {
-    fn ts(&self) -> Ts {
-        self.ts
-    }
-}
-
 impl Exact for crate::Commit {
     fn ts(&self) -> Ts {
-        self.stamp.ts
+        self.place.0.ts
     }
 }
 
-impl Exact for crate::CommitPos {
+impl Exact for crate::Place {
     fn ts(&self) -> Ts {
         self.0.ts
     }

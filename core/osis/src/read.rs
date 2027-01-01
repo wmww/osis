@@ -5,8 +5,7 @@ use crate::error::{Error, Result};
 use crate::handle::{Reads, Seen};
 use crate::syncing::Statuses;
 use crate::watch::{digest, lock, value_digest};
-use crate::commit_id::{CommitId, CommitPos};
-use osis_base::{ActorId, Ak, Role, Tid, Ts, Value, Time};
+use osis_base::{ActorId, Ak, Role, Tid, Value};
 use osis_engine::{Engine, Note, View};
 use std::sync::Mutex;
 use osis_schema::{AspectKey, ValueKey};
@@ -40,46 +39,7 @@ impl Codec for Grant {
     }
 }
 
-/// A commit's author and time, as the commit itself signs them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Stamp {
-    /// The commit.
-    pub id: CommitId,
-    /// The actor it was written as, as everybody sees it. Checked only where a part of the commit is valid
-    /// (`Part::valid`). It says who made this commit.
-    pub author: ActorId,
-    /// Who wrote it as `author`, as far as this node may see: the actor whose role on `author`'s thing was used, then
-    /// who wrote as that one, and so on. Empty for whoever has no role on that thing, and where `author` is a node.
-    pub behind: Vec<ActorId>,
-    /// When it was written, by the author's clock: the same on every node.
-    pub written: Time,
-    /// When this node received it (per node).
-    pub received: Time,
-    /// `written` with what orders commits of one moment.
-    pub(crate) ts: Ts,
-}
-
-impl Stamp {
-    pub(crate) fn new(id: CommitId, author: ActorId, behind: Vec<ActorId>, ts: Ts, received: Time) -> Stamp {
-        Stamp { id, author, behind, written: ts.wall_ms(), received, ts }
-    }
-
-    /// The time to show and sort by: the earlier of `written` and `received`, as an author's clock
-    /// may run ahead.
-    pub fn shown(&self) -> Time {
-        self.written.min(self.received)
-    }
-
-    pub(crate) fn pos(&self) -> CommitPos {
-        CommitPos::of(self.ts, self.id)
-    }
-}
-
-fn stamp(e: &View, c: osis_engine::Creation, acting: Option<ActorId>) -> Stamp {
-    Stamp::new(CommitId(c.commit), c.author, behind(e, &c.commit, acting), c.ts, c.received)
-}
-
-/// Who wrote commit `c` as its author, a step in at a time, as far as this node opened it (`Stamp::behind`), and where
+/// Who wrote commit `c` as its author, a step in at a time, as far as this node opened it (`Commit::behind`), and where
 /// `acting`, as that one may see: a step is seen by who reads the thing it is a role on.
 pub(crate) fn behind(e: &View, c: &osis_base::CommitId, acting: Option<ActorId>) -> Vec<ActorId> {
     let first = e.inner_author(c);
@@ -221,11 +181,6 @@ pub(crate) struct ReadAs {
 }
 
 impl ReadAs {
-    /// Whether it is shown what `t` holds: none of a thing pending on a fork, nor what the acting actor may not read.
-    pub(crate) fn shows(self, e: &View, t: &Tid) -> bool {
-        !e.fork_pending(t) && self.acting.is_none_or(|a| e.readable_by(&a, t))
-    }
-
     /// A reader of `inner`'s node as `seen`.
     pub(crate) fn at(self, inner: &crate::handle::Inner, seen: Seen) -> Reader<'_> {
         Reader { v: seen.v, statuses: seen.statuses, found: &inner.found, limit: self.limit, acting: self.acting }
@@ -248,6 +203,11 @@ impl Reader<'_> {
     /// Reports `n` (`Found`).
     fn notify(&self, n: Note) {
         lock(self.found).push(Found::Note(n));
+    }
+
+    /// Whether it is shown what `t` holds: none of a thing pending on a fork, nor what the acting actor may not read.
+    pub(crate) fn shows(&self, t: &Tid) -> bool {
+        !self.v.fork_pending(t) && !self.hidden(*t)
     }
 
     /// Whether the acting actor may not read `t` (never without one).
@@ -426,15 +386,6 @@ impl Reader<'_> {
         !self.hidden(tid) && self.v.knows(&tid)
     }
 
-    /// `Reads::created`; `None` too where only a snapshot carrying its `created.0` is here.
-    pub fn created(&self, tid: Tid) -> Result<Option<Stamp>> {
-        self.pending(tid)?;
-        if self.hidden(tid) || self.v.destroyed(&tid) {
-            return Ok(None);
-        }
-        Ok(self.v.creation(&tid).map(|c| stamp(&self.v, c, self.acting)))
-    }
-
 }
 
 impl Reads {
@@ -489,12 +440,6 @@ impl Reads {
 
     pub(crate) fn has_record(&self, tid: Tid) -> bool {
         self.read_local(|r| Ok(r.has_record(tid))).unwrap_or(false)
-    }
-
-    /// When the thing was created: the oldest valid commit carrying its creation; `None` while it
-    /// is unknown here, or once it was destroyed (`Osis::destroy`, an expiry).
-    pub fn created(&self, tid: Tid) -> Result<Option<Stamp>> {
-        self.thing_read(tid, "created", crate::port::method::CREATED, move |r| r.created(tid))
     }
 
 }

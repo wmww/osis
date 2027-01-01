@@ -1,7 +1,7 @@
 # Rust API
 > Summary: The public surface of the `osis` crate that is being built, derived from notes/api-design.md: the whole listing, three programs against it, what goes and what apps lose, the build stages. Then the API as it stands until each stage lands.
 
-The listing is the target. Built so far: writes (`Write`, `WriteAt`), roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`), watching (`watch`, `on_fire`, `settle`, `status`, `knows`) and every read of it on `Reads`. An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
+The listing is the target. Built so far: writes (`Write`, `WriteAt`), roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`), watching (`watch`, `on_fire`, `settle`, `status`, `knows`) and every read of it on `Reads`, commits (`history`, `revert` in a `Write`, `Commit`) and `backlinks`. An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
 
 # Target
 What it asks of the model is in issues/api-and-the-model.md. Each item names the statement of notes/api-design.md it follows from (**S1** to **S9**), or **F** and the footgun it closes.
@@ -59,7 +59,7 @@ impl Write {
     fn act_as(&mut self, actor: ActorId);
     fn create(&mut self, admin: ActorId, ends: Option<Time>) -> Result<Tid>;
     fn at<K: Key>(&mut self, thing: Tid, key: K) -> WriteAt<K>;
-    fn revert(&mut self, id: CommitId) -> Result<()>;             // a commit by itself; fails NotUndoable at once
+    fn revert(&mut self, id: CommitId) -> Result<()>;             // a commit by itself; fails NotUndoable at once, so a write dropped asks
     fn commit(self) -> Result<Option<CommitId>>;                  // None: nothing to change
 }
 impl WriteAt<K> {                                                 // said of this write alone, before the act
@@ -88,11 +88,11 @@ struct Commit { id: CommitId, author: ActorId, behind: Vec<ActorId>, time: Time,
                 place: Place, reverts: Option<CommitId>, in_effect: bool }
 impl Commit {
     fn at<K: Key>(&self, thing: Tid, key: K) -> Option<Part<K::T>>;
-    fn parts(&self) -> impl Iterator<Item = (Tid, Ak, Part<Value>)>;
+    fn parts(&self) -> impl Iterator<Item = (Tid, &Ak, &Part<Value>)>;
 }
 struct Part<T> { body: Body<T>, edited: Option<Place> }       // edited: a fire replaced, then last
 enum Body<T> { Value(Option<T>), Purged(Option<ActorId>), NotHere, TooLarge }
-enum Scope { Thing(Tid), Aspects(Vec<(Tid, Ak)>), Commit(CommitId) }   // a signal's aspect: its fires; a commit: it, then what replaced its fires
+enum Scope { Thing(Tid), Aspects(Vec<(Tid, Ak)>), Commit(CommitId) }   // a thing: its values; a signal's aspect: its fires; a commit: it, then what replaced its fires, each as written
 enum Start { Newest, Oldest, Before(Place), After(Place) }
 impl Place { fn at(time: Time) -> Place; }
 
@@ -202,8 +202,6 @@ let w = db.watch(move |w| {
 
 ## What goes, and into what
 - **Reads** `settings_thing`, `publish_dial_on`: aspects of the node root. `created`: the oldest of `history`.
-- **Undo** (`undo`, `redo`, both targets, `reverted_by`): a library over `history` and `revert` (S9).
-- **Listings** (`writes`, `fired`, `versions`, `CommitQuery`'s filters, `CommitKind`): `history`, and the caller filters.
 - **Clients** (`add_client`, `clients`, `remove_client`, `rotate_client_secret`): the aspect `CLIENTS`. Removing one is **open**: it has to shut the client out at once by one act that cannot be half done. Taking the entry out leaves the actor its roles, and destroying the thing behind it leaves the entry, so neither is that act yet: either the entry has to mean nothing without the thing, or the thing has to go with the entry.
 - **Retained copies** (both calls): a thing readable with no role is one; unhold it and it goes.
 - **Configuration**: `Config`, `AppConfig`, `Runtime`, `Lan`, `NodeLogin`, `Url`, `listen`, `socket_url`, `has_store`, `WeakOsis`, `Close`, `MemStore`: `Net`, `Login`, or gone. osis runs on threads of its own.
@@ -218,13 +216,18 @@ let w = db.watch(move |w| {
 5. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
 6. Set how much one read may hold in memory (`osis --limit`).
 7. As a client, learn the tid and the actor of the node that serves it.
-8. Hear of a write that arrives late and old, without reading that part of the history again. `osis writes --follow` shows what comes into the newest page.
+8. Hear of a write that arrives late and old, without reading that part of the history again. `osis history --follow` shows what comes into the newest page.
 9. See in one call how each thing syncs: `osis status` walks what the node root reaches and asks of each. So a node that keeps a thing it may not read no longer sees what lies behind it, but for the word on everything.
 10. Be told how many connected nodes take no more of a thing: whether one does.
+11. Read again what this node wrote and nobody takes, as a message sent after its author was put out. A notification names the commit, and the text is gone for its writer (`osis-chat resend` went).
+12. Go by when something reached this node. `osis-chat read --new` remembers what it has shown instead, one memory per store: two readers of one store share it, and a message behind the newest 512 shown is not told as new.
+13. Undo from history, after a restart or in the CLI, on a thing that does not keep every aspect, or further back than it keeps: refused, where an older act might have been taken for the last (notes/undo.md). One aspect that is kept still goes.
+14. Undo over several things at once in the CLI, and ask which commit it would take. `osis undo` takes a thing or one aspect; `osis history` shows the newest.
+15. Filter the CLI's listing by author, kind or effect: each line says the author, whether it is in effect and what it reverts.
 
 ## Unsure
 - **A `set` over a removal that ends**: what the removal hid shows again at its end, though the set lasts longer. Mending it means reading every held body of the aspect.
-- **`in_effect`** promises that no revert listed in history, itself in effect, names the commit. It is to go if undo, once a library, can tell that by itself from `reverts`.
+- **`in_effect`** stays: a revert of a commit that was overwritten in part shows at the aspects it wrote alone, so `reverts` in the history of one aspect does not tell it, and an undo there would pick the commit again. A page pays for it with a scan of what came after each commit.
 - A part "not here": one whose blob is still to come. It turns on what the node holds, as an absent value read does until it arrives.
 - Whether a retained copy goes once unheld, and what of one held from a thing its reader may not write.
 - **`links` as `Link`s**, so that any reader of `kept_on` hands one on: the redeemer then dials the node that handed it on, which has to answer one it did not make (`HeldLink::here`).
@@ -232,19 +235,8 @@ let w = db.watch(move |w| {
 
 ## Stages
 Each lands whole, callers moved, then the listing is read again. What is left, in order:
-4. **Commits**: `history`, `revert` in a `Write`; undo moves out. What the code says of it:
-   - One `history` takes the place of `writes`, `fired`, `versions`, `commit` and `created` (`commits::Address` is nearly `Scope`). `on_fire` gives the same `Commit`. About 270 places call the old ones, half of them tests.
-   - **`From` cannot be the name**: importing it hides the trait every module uses. `Start` reads well.
-   - `Scope::Thing` stays value aspects alone: a chat's messages would hide its last edit. It is no list of `aspects`, as one removed has history too.
-   - With `kind` gone, a role commit is told by its parts, all on `GRANTS`. With `valid` gone, this node's own invalid writes leave the listing (spec/history.md §13 lists them): a notification tells of each.
-   - **`created`** has two callers: an account cut short asks who made its thing (`Account::make`), and the app never undoes a creation (`Reader::can_undo`). Check first whether `history` of the aspect `created.0` lists that commit on a thing keeping no history.
-   - **`received` goes** (S7), and with it the arrival cursor of chat (`osis_chat::since`, `osis-chat read --after`), by which one who comes and goes still sees a post made offline. An app can keep what it showed instead: per message the newest version's id, those no longer listed dropped.
-   - **Undo** picks the newest commit in effect that whoever undoes wrote, and redo the newest undo with no other commit of theirs after it. Theirs: the author or one of `behind` is the handle's actor; for a node's, none of them a client (`read::made_by`). A revert of a revert is a commit again, so the chain of `reverts` is followed.
-   - **`in_effect` stays**: a revert may write nothing where the commit was overwritten already, so it is not in that aspect's history, and undo there would pick the commit again.
-   - Whether a commit can be reverted, a `revert` in a `Write` that is then dropped says (S4), judged on the live node. Inside a watch it moves with the history and the role read beside it. Two undos at once pick one commit: the second is `NotUndoable`, and picks again.
-   - **A loss to weigh**: an aspect keeping no history lists nothing, so undo of a thing no longer sees that the newest change was there, and undoes an older one elsewhere. Today it refuses (`no_history_no_undo`).
-   - `osis writes --follow` can show late writes again: a watch per range of places, each read whole, in place of one of the newest page.
-   - **Then the engine's events**: the API hears `Event::Commits` alone, and that for signals. The others, `Cause` and `Engine::watch_references` have no reader but the engine's history tests (core/engine/tests/it/history/node.rs), which hold them against what reads differ: hold `memo::Effects` over the reads against that instead. An engine landing of its own.
+4. **The engine under commits**, a landing of its own. The API hears `Event::Commits` alone, and that for signals. The other events, `Cause` and `Engine::watch_references` have no reader but the engine's history tests (core/engine/tests/it/history/node.rs), which hold them against what reads differ: hold `memo::Effects` over the reads against that instead. Nothing shows a node's own invalid write any more (`commits::commit_of` leaves it out), so the listing rule loses it (`listing::listed`, spec/history.md §13). `Engine::revert_reach` is used by `reverters` alone, `held_commits` by `osis inspect` and tests.
+   - `osis history --follow` can show late writes again: a watch per range of places, each read whole, in place of one of the newest page.
 5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element).
 6. **The node root's data**: clients, dial, settings, notifications.
 7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`. Then the port's rows, the crate's documentation and terms.
@@ -283,21 +275,18 @@ A `Write` gathers operations, and `commit()` makes one commit of them, of any si
 - Reads inside a write see committed state only.
 
 - **One write, one actor.** A write is by the actor that may make all of it: the best role, then the nearest to the node. `act_as` names another. Where nobody may make all, it is `Invalid` and says who may write which thing; naming one, in `act_as` or as a mint admin, whom this node does not act as is `NotActing`. What is written on the node root goes beside it.
-- **Who wrote it**: `Stamp::author` is the actor everybody sees, `Stamp::behind` who wrote as it, one step in at a time, for those with a role behind it. "Is this mine" is asked of the account. Undo goes over what this node made as whichever actor.
+- **Who wrote it**: `Commit::author` is the actor everybody sees, `Commit::behind` who wrote as it, one step in at a time, for those with a role behind it. "Is this mine" is asked of the account.
 
 ## Signals
-A signal has no current value: it is fired, listed by `fired` and heard by `on_fire`, at its key alone. Ephemeral ones are best effort and held by nobody; give them a sequence number, as a node on several relays may see one twice. Editing one: notes/listeners.md, Signal edits.
+A signal has no current value: it is fired, in the history of its aspect, and heard by `on_fire`. Ephemeral ones are best effort and held by nobody; give them a sequence number, as a node on several relays may see one twice. Editing one: notes/listeners.md, Signal edits.
 
 ## Commits
-One `Commit` type for all that is listed, heard or made (notes/listeners.md, The commit). Listings are paged. A commit listed in a scope shows its parts there alone, so a page costs what was asked for and not what else was written with it.
+One `Commit` type for all that history shows or `on_fire` tells (notes/listeners.md, The commit). A commit shows its parts in the scope asked about alone, so a page costs what was asked for and not what else was written with it.
 - **Delete for everyone** is a purge, judged by who may purge each write (spec/history.md §2). Purging a live value shows what it had replaced.
-- **Undo/redo** go back over what this node made in a scope, or for a client what it made. `revert(id)` is for another's. `undo_target` names what would be undone, for a button's label. Only accessible history can be undone.
+- **Undo and redo** are a library (notes/undo.md).
 
 ## Large values
 Reads give whole values up to the limit; `stream()` holds a chunk at a time. Links never appear in values.
-
-## Backlinks
-A value names a thing only as `Strong` or `Weak`. `backlinks` pages the things whose current values reference a thing, from data this node holds and may read.
 
 ## Sharing and roles
 Each call is one role commit made locally.

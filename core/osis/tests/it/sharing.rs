@@ -169,16 +169,15 @@ fn a_thing_pending_on_a_fork_is_not_read() {
     }
     mesh(&all.iter().collect::<Vec<_>>());
     let scope = osis::Scope::Thing(g);
-    let asks: [(&str, &dyn Fn() -> osis::Result<bool>); 7] = [
+    let asks: [(&str, &dyn Fn() -> osis::Result<bool>); 6] = [
         ("get", &|| Ok(c.at(g, untyped("t:x.0")).get()?.is_some())),
         ("aspects", &|| Ok(!c.aspects(g)?.is_empty())),
         ("role_on", &|| Ok(c.role_on(g)?.is_some())),
         ("grants", &|| Ok(!c.grants(g)?.is_empty())),
         ("actors", &|| c.actors(g).map(|_| true)),
-        ("created", &|| Ok(c.created(g)?.is_some())),
-        ("writes", &|| c.writes(&scope, &Default::default()).map(|_| true)),
+        ("history", &|| c.history(&scope, osis::Start::Newest, usize::MAX).map(|_| true)),
     ];
-    let links = || c.backlinks(to, &Default::default()).unwrap().backlinks.iter().any(|l| l.tid == g);
+    let links = || c.backlinks(to, None, None).unwrap().items.iter().any(|l| l.thing == g);
     asks.iter().for_each(|(name, ask)| assert!(ask().unwrap(), "{name}"));
     assert!(links());
     for (x, y) in [(a, b), (b, d), (d, a)] {
@@ -254,7 +253,7 @@ fn a_reader_of_what_an_org_writes_sees_only_its_actor() {
     let c = { let mut w = bob.write(); w.at(g, untyped("t:x.0")).set(&s("bob's")).unwrap(); w.commit().unwrap().unwrap() };
     mesh(&all);
     assert!(carol.grants(g).unwrap().contains_key(&as_m), "G's grants show to its reader");
-    let of = |db: &osis::Osis| db.writes(&osis::Scope::Thing(g), &Default::default()).unwrap().commits.into_iter().find(|x| x.stamp.id == c.stamp.id).unwrap().stamp;
+    let of = |db: &osis::Osis| db.history(&osis::Scope::Thing(g), osis::Start::Newest, usize::MAX).unwrap().items.into_iter().find(|x| x.id == c).unwrap();
     assert_eq!((of(&carol).author, of(&carol).behind), (as_m, vec![]));
     assert_eq!((of(&alice).author, of(&alice).behind), (as_m, vec![bob.author()]), "who is behind it knows who wrote");
     assert!(carol.grants(m).unwrap().is_empty() && carol.actors(m).unwrap().is_empty());

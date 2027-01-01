@@ -1,7 +1,6 @@
 //! Local ephemeral aspects (notes/ephemeral.md): in memory, no durable commit, no store write;
 //! restart forgets; roles as for durable writes; expiry in memory; signal aspects.
 
-use osis::internals::Exact as _;
 use osis::internals::CommitRaw as _;
 use osis::internals::Internals as _;
 use crate::common::*;
@@ -41,15 +40,13 @@ fn write_and_watch_without_commit() {
     let (db, _c) = setup(0);
     let state = db.aspect_key("win:state+.0").unwrap();
     let made = commit_with(&db, |w| w.create_held().map(drop));
-    let win = db.engine(|e| e.header(&made.stamp.id.raw())).unwrap().aspects.iter().find(|a| a.ak.as_str() == "created.0").unwrap().tid;
-    let c = db.created(win).unwrap().unwrap();
-    // a record alone acts for its author (spec/commits.md §2)
-    assert_eq!((c.id, c.ts(), c.author), (made.stamp.id, made.ts(), db.author()), "a new thing is durable");
+    let win = db.engine(|e| e.header(&made.raw())).unwrap().aspects.iter().find(|a| a.ak.as_str() == "created.0").unwrap().tid;
+    assert!(!db.engine(|e| e.holds_memory(&made.raw())), "a new thing is durable");
     let before = durable_marks(&db);
     let mut w = db.write();
     w.at(win, state.clone()).set(&Value::Map([(Value::Int(0), s("draft")), (Value::Int(1), Value::List(vec![s("a")]))].into())).unwrap();
     let done = w.commit().unwrap().unwrap();
-    assert!(db.engine(|e| e.holds_memory(&done.stamp.id.raw())), "an ephemeral commit, in memory");
+    assert!(db.engine(|e| e.holds_memory(&done.raw())), "an ephemeral commit, in memory");
     assert_eq!(durable_marks(&db), before, "no commit, no store write");
     assert!(db.has_content(win).unwrap());
     assert_eq!(db.role_on(win).unwrap(), Some(Role::Admin));
@@ -224,19 +221,19 @@ fn ephemeral_signal_fires_reach_history_listener_once() {
     for _ in 0..2 {
         let mut w = db.write();
         w.at(t, ring.clone()).fire(&s("ding")).unwrap();
-        ids.push(w.commit().unwrap().unwrap().stamp.id);
+        ids.push(w.commit().unwrap().unwrap());
     }
     for id in &ids {
         let c = recv(&hrx);
-        assert_eq!(c.stamp.id, *id);
+        assert_eq!(c.id, *id);
         let p = c.at(t, ring.clone()).unwrap();
-        assert_eq!((c.stamp.author, c.kind, p.valid), (db.author(), osis::CommitKind::Content, true));
-        assert_eq!(p.body, osis::Body::Held(Some(s("ding"))));
+        assert_eq!(c.author, db.author());
+        assert_eq!(p.body, osis::Body::Value(Some(s("ding"))));
     }
     db.settle().unwrap();
     assert!(hrx.try_recv().is_err(), "once each");
     assert!(rx.try_recv().is_err(), "a watch hears nothing");
-    assert!(db.at(t, ring.clone()).fired(&page(osis::CommitFrom::Newest, 10)).unwrap().commits.is_empty(), "nobody holds it");
+    assert!(db.history(&one(t, &ring.clone()), osis::Start::Newest, 10).unwrap().items.is_empty(), "nobody holds it");
     assert_eq!(db.at(t, ring.clone()).get().unwrap(), None, "a signal holds nothing");
     assert!(!db.aspects(t).unwrap().contains(&ak("win:ring+~0")));
     assert_eq!(durable_marks(&db), before);
@@ -265,17 +262,17 @@ fn signal_without_ephemeral_is_history() {
     let _h = db.on_fire(t, log.clone(), move |c| htx.send(c.unwrap().at(t, key.clone()).unwrap().body).unwrap());
     db.commit_fire(t, log.clone(), &s("hi")).unwrap();
     db.commit_fire(t, log.clone(), &s("yo")).unwrap();
-    assert_eq!(recv(&hrx), osis::Body::Held(Some(s("hi"))));
-    assert_eq!(recv(&hrx), osis::Body::Held(Some(s("yo"))));
+    assert_eq!(recv(&hrx), osis::Body::Value(Some(s("hi"))));
+    assert_eq!(recv(&hrx), osis::Body::Value(Some(s("yo"))));
     db.settle().unwrap();
     assert!(hrx.try_recv().is_err(), "once each");
     assert!(rx.try_recv().is_err(), "a watch sees nothing");
     assert_eq!(db.at(t, log.clone()).get().unwrap(), None);
-    let got = db.at(t, log.clone()).fired(&page(osis::CommitFrom::Oldest, 10)).unwrap();
-    let bodies: Vec<_> = got.commits.iter().map(|c| c.at(t, log.clone()).unwrap().body).collect();
-    assert_eq!(bodies, vec![osis::Body::Held(Some(s("hi"))), osis::Body::Held(Some(s("yo")))]);
-    assert!(db.writes(&one(t, &log), &osis::CommitQuery::default()).unwrap().commits.is_empty(), "a signal lists no writes");
-    assert!(matches!(db.revert(got.commits[0].stamp.id), Err(Error::NotUndoable { reason: osis::NotUndoableReason::Superseded, .. })));
+    let got = db.history(&one(t, &log.clone()), osis::Start::Oldest, 10).unwrap();
+    let bodies: Vec<_> = got.items.iter().map(|c| c.at(t, log.clone()).unwrap().body).collect();
+    assert_eq!(bodies, vec![osis::Body::Value(Some(s("hi"))), osis::Body::Value(Some(s("yo")))]);
+    assert!(db.history(&osis::Scope::Thing(t), osis::Start::Newest, usize::MAX).unwrap().items.iter().all(|c| c.id != got.items[0].id), "a fire is no edit of the thing");
+    assert_eq!(db.write().revert(got.items[0].id), Err(Error::NotUndoable));
 }
 
 // spec/data-model.md §2 (signal), notes/api.md Keys: a dynamic key takes both kinds' calls, its kind known
@@ -299,18 +296,16 @@ fn dynamic_key_crossing_kinds() {
     refused(&|w| w.at(t, untyped("app:raw+~0")).set(&s("x")), "fire");
     refused(&|w| w.at(t, untyped("app:raw+.0")).fire(&s("x")), "set");
     assert_eq!(db.at(t, n.clone()).get().unwrap(), None, "nothing written");
-    assert!(db.at(t, log.clone()).fired(&osis::CommitQuery::default()).unwrap().commits.is_empty(), "nothing fired");
+    assert!(db.history(&one(t, &log.clone()), osis::Start::Newest, usize::MAX).unwrap().items.is_empty(), "nothing fired");
     db.commit_set(t, n.clone(), &s("v")).unwrap();
     db.commit_fire(t, log.clone(), &s("f")).unwrap();
     assert_eq!(db.at(t, log.clone()).get().unwrap(), None, "a signal reads absent");
-    assert!(db.writes(&one(t, &log), &osis::CommitQuery::default()).unwrap().commits.is_empty(), "a signal lists no writes");
-    assert!(db.at(t, n.clone()).fired(&osis::CommitQuery::default()).unwrap().commits.is_empty(), "a value aspect lists no fires");
-    assert_eq!(db.at(t, log.clone()).fired(&osis::CommitQuery::default()).unwrap().commits.len(), 1);
+    assert_eq!(db.history(&one(t, &log.clone()), osis::Start::Newest, usize::MAX).unwrap().items.len(), 1);
     assert_eq!(db.at(t, n).get().unwrap(), Some(s("v")));
     // a purge of a signal's whole history takes its fires (it has no value to remove)
     db.commit_with(|w| w.at(t, log.clone()).purge(osis::Purge::All)).unwrap();
-    let left = db.at(t, log.clone()).fired(&osis::CommitQuery::default()).unwrap().commits;
-    assert!(left.iter().all(|c| !matches!(c.at(t, log.clone()).map(|p| p.body), Some(osis::Body::Held(_)))), "{left:?}");
+    let left = db.history(&one(t, &log.clone()), osis::Start::Newest, usize::MAX).unwrap().items;
+    assert!(left.iter().all(|c| !matches!(c.at(t, log.clone()).map(|p| p.body), Some(osis::Body::Value(_)))), "{left:?}");
 }
 
 // spec/crdt.md §9: a set holds until its own write ends, by writing again what would end sooner and nothing else

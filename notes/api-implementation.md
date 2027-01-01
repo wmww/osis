@@ -13,6 +13,6 @@
 - **Notifications** are noted where a problem is found and written after the call's own work.
 
 ## Commit listings
-One rule, `listing::listed_part`, serves listings and undo alike.
-- A page costs the places walked. `in_effect` and `reverted_by` scan the commits after each one listed, so reading an aspect from its oldest costs a page times its length.
+One rule, `listing::listed_part`, serves history and reverts alike.
+- A page costs the places walked. `in_effect` scans the commits after each one listed, so reading an aspect from its oldest costs a page times its length.
 - Hearing fires costs nothing until an open's first `on_fire`, and nothing on a thing nobody hears.

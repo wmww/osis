@@ -68,7 +68,7 @@ fn command_tree_is_consistent() {
     osis_chat_cli::Cli::command().debug_assert();
 }
 
-// notes/chat.md: a local chat through the commands: post and read, the JSON, a cursor, edit (the id stays; accessible history in `earlier`), delete, editing off, bad arguments
+// notes/chat.md: a local chat through the commands: post and read, the JSON, what is new, edit (the id stays; accessible history in `earlier`), delete, editing off, bad arguments
 #[test]
 fn a_local_chat() {
     let s = S::mem();
@@ -77,36 +77,31 @@ fn a_local_chat() {
     // is made, waiting for no other node
     let o = s.call(&["--timeout", "10ms", "link", &c]);
     assert!(o.code == 0 && o.line().starts_with("osis://link/"), "{}", o.err);
-    // an empty chat's cursor is null; given back empty, everything is after it
-    assert!(s.ok(&["--json", "read", &c]).out.contains("\"cursor\":null"));
+    assert_eq!(s.ok(&["read", &c, "--new"]).out, "");
     let one = s.ok(&["post", &c, "--from", "ann", "--subject", "head", "body"]).line().to_string();
-    assert!(s.ok(&["read", &c, "--after", ""]).out.contains(&format!("{one} ")));
-    assert!(s.ok(&["watch", &c, "--after", "", "--count", "1", "--timeout", "60s"]).out.contains(&format!("{one} ")));
     let read = s.ok(&["--json", "read", &c]).out;
-    assert!(read.contains(&format!("\"id\":\"{one}\"")) && read.contains("\"name\":\"ann\"") && read.contains("head\\n\\nbody") && read.contains("\"reply_to\":null") && read.contains("\"edited\":false"), "{read}");
-    let last = read.lines().last().unwrap();
-    let cursor = &last[last.find("\"cursor\":\"").unwrap() + 10..];
-    let cursor = &cursor[..cursor.find('"').unwrap()];
+    assert!(read.contains(&format!("\"id\":\"{one}\"")) && read.contains("\"name\":\"ann\"") && read.contains("head\\n\\nbody") && read.contains("\"reply_to\":null") && read.contains("\"edited\":false") && read.ends_with("{\"more\":false}\n"), "{read}");
+    // printed by `--new` once, by whichever command; a plain read leaves it new
+    assert!(s.ok(&["watch", &c, "--new", "--count", "1", "--timeout", "60s"]).out.contains(&format!("{one} ")));
+    assert_eq!(s.ok(&["read", &c, "--new"]).out, "");
+    assert_eq!(s.code(&["watch", &c, "--new", "--count", "1", "--timeout", "100ms"]), 6, "nothing new");
     let two = s.ok(&["post", &c, "--reply-to", &one, "two"]).line().to_string();
-    let after = s.ok(&["read", &c, "--after", cursor]).out;
-    assert!(after.contains(&format!("(to {one}): two")) && !after.contains("body"), "{after}");
-    assert_eq!(s.ok(&["read", &c, "--max", "1"]).out.lines().count(), 2, "a message and the cursor");
+    let new = s.ok(&["read", &c, "--new"]).out;
+    assert!(new.contains(&format!("(to {one}): two")) && !new.contains("body"), "{new}");
+    assert_eq!(s.ok(&["read", &c, "--max", "1"]).out.lines().count(), 1);
     assert!(s.ok(&["read", &c, "--before", &two]).out.contains(": head"));
     assert_eq!(s.ok(&["edit", &c, &two, "two!"]).line(), two, "the message keeps its id");
     let read = s.ok(&["read", &c]).out;
     assert!(read.contains(&format!("{two} ")) && read.contains(&format!("(to {one}) (edited): two!")), "{read}");
     assert!(s.ok(&["--json", "read", &c]).out.contains("\"earlier\":[]"), "edits purge the old text");
-    // an edit arrives after the cursor as its message again
-    let cursor2 = s.ok(&["read", &c]).out.lines().last().unwrap().strip_prefix("cursor ").unwrap().to_string();
-    s.ok(&["edit", &c, &two, "two!!"]);
-    let again = s.ok(&["read", &c, "--after", &cursor2]).out;
-    assert!(again.contains(&format!("{two} ")) && again.contains("two!!") && again.lines().count() == 2, "{again}");
+    // an edit is its message again
+    let again = s.ok(&["read", &c, "--new"]).out;
+    assert!(again.contains(&format!("{two} ")) && again.contains("two!") && again.lines().count() == 1, "{again}");
     s.ok(&["delete", &c, &one]);
     // whom others see: the account, not the node
     let me = s.who("me");
     assert!(s.ok(&["read", &c]).out.contains(&format!("<deleted by {me}>")));
     assert!(s.ok(&["--json", "read", &c]).out.contains(&format!("\"deleted_by\":\"{me}\"")));
-    assert_ne!(s.code(&["resend", &c, &two]), 0, "delivered: nothing to send again");
     assert!(s.ok(&["participants", &c]).out.contains("Admin"));
     assert_ne!(s.code(&["create", "--purge-by", "x"]), 0);
     assert_eq!(s.code(&["edit", &c, "not/an/id", "x"]), 2, "an unparsable id is a usage error");
@@ -140,13 +135,12 @@ fn chat_runs_through_the_daemon() {
     held.listen(&[osis::socket_url(&d).unwrap()]).unwrap();
     let read = ok(&["read", &c]);
     assert!(read.contains(&format!("{one} ")) && read.contains(": one"), "{read}");
-    assert!(s.osis(&["fired", &c, "chat:msg~0"]).out.contains(&one));
-    let cursor = read.lines().last().unwrap().strip_prefix("cursor ").unwrap().to_string();
+    assert!(s.osis(&["history", &c, "chat:msg~0"]).out.contains(&one));
+    ok(&["read", &c, "--new"]);
     let two = ok(&["post", &c, "two"]);
-    let after = ok(&["read", &c, "--after", &cursor]);
-    assert!(after.contains(&format!("{two} ")) && !after.contains(": one"), "{after}");
-    let watched = ok(&["watch", &c, "--after", &cursor, "--count", "1", "--timeout", "60s"]);
-    assert!(watched.contains(": two"), "{watched}");
+    let watched = ok(&["watch", &c, "--new", "--count", "1", "--timeout", "60s"]);
+    assert!(watched.contains(&format!("{two} ")) && watched.contains(": two"), "{watched}");
+    assert_eq!(ok(&["read", &c, "--new"]), "");
     // to an actor no other node holds, so a grant waits for nothing: this node's thing
     let x = s.who("node");
     ok(&["add", &c, &x]);

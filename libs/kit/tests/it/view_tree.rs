@@ -22,15 +22,14 @@ fn data_on(o: osis::internals::Opening) -> Data {
     let db = osis::internals::create(o).unwrap();
     let home = osis_account::Account::make(&db).unwrap().home();
     // home's strongs are what undoing a delete writes back
-    let mut w = db.write();
-    start_setting(&mut w, home).unwrap();
-    w.commit().unwrap();
-    Data::new(db, Registry::kit())
+    let d = Data::new(db, Registry::kit());
+    d.commit(|w| start_setting(w, home)).unwrap();
+    d
 }
 
 /// Names `t` `n`, in a commit of its own.
 pub(crate) fn name(d: &Data, t: Tid, n: &str) {
-    let mut w = d.db.write();
+    let mut w = d.write();
     w.at(t, NAME).set(&n.to_string()).unwrap();
     w.commit().unwrap();
 }
@@ -55,7 +54,7 @@ fn kit_alone_opens_things() {
     let t = d.create_note().unwrap();
     assert_eq!(view_type(&d, t), "note");
     let home = d.home().unwrap();
-    let mut w = d.db.write();
+    let mut w = d.write();
     let u = w.create(d.me().unwrap(), None).unwrap();
     w.at(home, osis::core::HOLDS).add(&osis::Strong(u)).unwrap();
     w.at(u, osis::DynamicAspectKey::untyped(osis::Ak::new("x:y.0").unwrap())).set(&osis::Value::Int(1)).unwrap();
