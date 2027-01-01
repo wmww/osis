@@ -161,6 +161,8 @@ fn digest(of: &Of) -> [u8; 32] {
 struct Record {
     r: [u8; 32],
     of: Option<Of>,
+    /// This side dialed the peer at that name and found that actor there: the name is no mere word of its.
+    met: bool,
     /// The two sides by the grants held now, the peer's proof standing.
     sides: Arc<Sides>,
     /// What the two share was found, so each change alone is stated.
@@ -587,10 +589,14 @@ impl Opens {
     }
 
     /// Whom this node showed on the connections up to whoever goes by `name`, where it is the one found there before.
+    ///
+    /// Invariant (security): who dialed in and calls itself so is that one only where its proof is of the actor found there: else
+    /// anybody who knows a name would keep this node from dialing it.
     fn shown_at(&self, name: &Name) -> BTreeSet<ActorId> {
         self.stamps.connected.read(&("at", *name));
-        let met = self.met.get(name);
-        self.conns.values().filter(|c| c.lost_to.is_none() && c.peer.is_some_and(|(p, n)| n == *name && met.is_none_or(|m| *m == p) && (c.bind.dialer || c.stands))).filter_map(|c| c.own).collect()
+        let met = self.found_by(name);
+        let is = |c: &Conn, p: ActorId| if c.bind.dialer { met.is_none_or(|m| m == p) } else { c.stands && met == Some(p) };
+        self.conns.values().filter(|c| c.lost_to.is_none() && c.peer.is_some_and(|(p, n)| n == *name && is(c, p))).filter_map(|c| c.own).collect()
     }
 
     /// Which actors of this node's are to be shown at `name` and are not (spec/sync-opens.md §1 Whom to dial): those of
@@ -608,7 +614,7 @@ impl Opens {
 
     /// The actor that goes by `name`: found there, or, before this start, by the record kept of it.
     pub fn found_by(&self, name: &Name) -> Option<ActorId> {
-        self.met.get(name).copied().or_else(|| self.records.values().filter_map(|r| r.of).find(|of| of.2 == *name).map(|of| of.1))
+        self.met.get(name).copied().or_else(|| self.records.values().filter(|r| r.met).filter_map(|r| r.of).find(|of| of.2 == *name).map(|of| of.1))
     }
 
     /// Whom this node showed on `conn`, and the name its peer goes by.
@@ -1170,13 +1176,18 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.rec = Some(id);
         c.phase = Phase::Running;
+        let dialer = c.bind.dialer;
         self.on.insert(id, conn);
         self.weigh_all(id, moved);
         let Some(r) = self.records.get_mut(&id) else { return };
         let fresh = read || !std::mem::replace(&mut r.followed, true);
         let kept = r.of;
+        let newly_met = dialer && !r.met;
+        r.met |= dialer;
         if kept.is_some() {
-            self.dirty(id).used = true;
+            let d = self.dirty(id);
+            d.used = true;
+            d.core |= newly_met;
         }
         if let Some(src) = self.source(id) {
             self.stamps.connected.wrote(&src, true);

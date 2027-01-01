@@ -1515,6 +1515,30 @@ fn one_connection_a_pair_stays_the_better_of_two_that_cross() {
     }
 }
 
+// §1 Whom to dial, §5: whoever dials in under another node's name keeps nobody from dialing that one: a name is its sender's word
+#[test]
+fn one_that_takes_a_name_does_not_stand_for_it() {
+    let mut w = Nodes::new(3);
+    w.reads(0, 1, 1);
+    let of_1 = name(1, a(1));
+    let to_show = |w: &Nodes| !w.nodes[0].opens.lacks(&of_1, &BTreeSet::new(), |_| [a(0)].into()).is_empty();
+    assert!(to_show(&w));
+    let (c2, c0) = w.open(2, 0);
+    w.deliver(2, 0, c2, c0);
+    w.deliver(0, 2, c0, c2);
+    for m in &mut w.nodes[2].ends.conns.get_mut(&c2).unwrap().out {
+        if let Msg::Prove { name, .. } = m {
+            *name = of_1;
+        }
+    }
+    w.run();
+    assert!(w.nodes[0].opens.agreed(c0));
+    assert!(to_show(&w));
+    assert_eq!(w.nodes[0].opens.found_by(&of_1), None, "nor by its record");
+    w.connect(0, 1);
+    assert!(!to_show(&w), "met, and shown there");
+}
+
 // §5 Record position: one of two connections that cross told a position its record never had is closed; the other, which took the
 // record meanwhile, goes on
 #[test]

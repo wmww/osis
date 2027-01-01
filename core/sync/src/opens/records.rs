@@ -3,7 +3,7 @@
 //! step's sends go.
 
 use super::{Member, RecPos, Record, Sides};
-use crate::store::rows::tag::{ASKED, OPEN, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
+use crate::store::rows::tag::{ASKED, MEMBER, OPEN, OPENS, OWING, RECORD_AT, SHOWN};
 use crate::types::{RecordId, SourceClass, Unit, UnitName};
 use osis_base::{ActorId, Role, Tid};
 use osis_engine::sync::{By, Roles};
@@ -43,11 +43,11 @@ fn of_byte<T: Copy>(all: &[T], b: u8) -> Res<T> {
     all.get(usize::from(b)).copied().ok_or_else(corrupt)
 }
 
-/// Whom it is of, found or not, the position told, the sides then.
+/// Whom it is of, met there or not, found or not, the position told, the sides then.
 fn encode_core(r: &Record) -> Vec<u8> {
     let mut w = W::new();
     let Some((own, peer, name)) = &r.of else { return Vec::new() };
-    w.raw(own.as_bytes()).raw(peer.as_bytes()).raw(name).u8(u8::from(r.found)).u64(r.told);
+    w.raw(own.as_bytes()).raw(peer.as_bytes()).raw(name).u8(u8::from(r.found) | u8::from(r.met) << 1).u64(r.told);
     for (peer, side) in [(0, &r.told_as.own), (2, &r.told_as.peer)] {
         for (a, role) in side {
             w.u8(peer | u8::from(matches!(a, By::May(_)))).raw(a.actor().as_bytes()).u8(byte_of(&ROLES, role));
@@ -59,7 +59,8 @@ fn encode_core(r: &Record) -> Vec<u8> {
 fn decode_core(v: &[u8], r: &mut Record) -> Res<()> {
     let mut d = R::new(v);
     r.of = Some((ActorId::from_bytes(d.array()?), ActorId::from_bytes(d.array()?), d.array()?));
-    (r.found, r.told) = (d.u8()? == 1, d.u64()?);
+    let flags = d.u8()?;
+    (r.found, r.met, r.told) = (flags & 1 != 0, flags & 2 != 0, d.u64()?);
     let (mut own, mut peer) = (Roles::new(), Roles::new());
     while !d.is_empty() {
         let (kind, a) = (d.u8()?, ActorId::from_bytes(d.array()?));
