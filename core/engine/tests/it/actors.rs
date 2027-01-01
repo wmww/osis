@@ -1145,7 +1145,7 @@ fn what_a_succession_tells_goes_once_its_set_is_replaced() {
     w.tell();
     let admin = w.successions(2, "F").last().unwrap().id();
     for n in 0..4 {
-        w.grants(0, "A", "#3", Admin);
+        w.grants(0, "A", "#3", Read);
         w.tell();
         w.revokes(0, "A", "#3").unwrap();
         w.tell();
