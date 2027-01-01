@@ -1,5 +1,5 @@
 # Priorities
-> Summary: Sequence of work to finish and merge `plumb-opaque-actors` to `main`, followed by the post-merge backlog.
+> Summary: What to work on until the design pass is done, what follows it, and the backlog.
 
 **Simple before complete:** keep the rules and code small, coherent and easy to understand. Question any guarantee that takes convoluted rules to keep before building it. Where a failure sits in code a task below rewrites, do the rewrite rather than patch the old code.
 
@@ -12,7 +12,7 @@
 - A bug that bottoms out at a design listed there is noted in its issue, not mended.
 - When nothing else is left, pause and wait.
 
-## Before merging `plumb-opaque-actors` to `main`
+## After the design pass
 Read `vision/` first (`vision/forks.md` is still to come from Tess). The aim is a design with no major unknowns left, not one without bugs. 1 waits for the design pass and 2 and 3 for 1. In this order:
 
 1. **One design for whose commit it is once an actor's keys have changed**: vouches, successions and path keys together, on paper and in a model, then attacked by somebody who had no part in it. No code before that, and no mend of today's rules meanwhile. It starts from vision/permissions.md (Vouches): when a commit arrived decides what a node may vouch for, and is no reason of its own for the commit to count. It is to answer:
@@ -21,13 +21,11 @@ Read `vision/` first (`vision/forks.md` is still to come from Tess). The aim is 
    - path keys (issues/path-keys.md), as they change what a vouch names and who sees who wrote a commit;
    - several authors in one commit (issues/multi-actor-commits.md), as far as the commit's format goes, so that it changes once.
 2. **Build it**: formats, osis-perm, engine, sync, API. Two rules for snapshots go with it (issues/snapshots-as-plain-content.md). What a succession tells outsiders goes with it (issues/engine-on-actors-unchecked.md, issues/actor-aspects-grow.md).
-3. **Attack the whole, bring the notes up to date, pass the merge gate, merge**:
+3. **Attack the whole, bring the notes up to date, pass the merge gate**:
    - attack what changed and what nobody has attacked: the public's well-known keys, a blind store's room in a fork of keys, two hostile parties together;
    - notes/opaque-for-tess.md goes.
 
-Beside it, one or two jobs at a time on simplification: the rule for blind stores in an open fork (issues/store-serves-by-no-side.md), then notes and issues, then slow tests (issues/test-time.md).
-
-## Backlog (after merge to `main`)
+## Backlog
 1. **Permissions and history:** deputize (issues/deputize.md), purge and history to `vision/` (issues/purge-history-expiry.md).
 2. **Snapshots** (notes/studies/snapshots.md): late revoked writes (issues/snapshot-keeps-late-revoked-write.md), false copies (issues/false-copies-loop-covers.md).
 3. **Limits and scaling:** issues/resource-limits.md, issues/dial-candidates.md, issues/stall-rule-reads-one-connection.md, issues/start-cost-grows-with-held.md, issues/many-things-cost.md, issues/memory-per-commit.md, issues/signature-cost.md.

@@ -1,5 +1,5 @@
 # What a snapshot speaks for
-> Summary: Study, not a design: whether the snapshot issues have one cause, what a snapshot is for, and three designs: a snapshot as content like any other, one that says when its writer received what it carries, and none that carries another's write. Recommended: the first now, the second for late writes after the merge.
+> Summary: Study, not a design: whether the snapshot issues have one cause, what a snapshot is for, and three designs: a snapshot as content like any other, one that says when its writer received what it carries, and none that carries another's write. Recommended: the first now, the second for late writes later.
 
 **Run** = played in the engine's history tests, not landed. **Read** = from the spec or code. **Argued** or **guess** = neither. Nothing here was modelled.
 
@@ -64,9 +64,9 @@ Not taken: both failures are promises of vision/.
 - **A revoke names which carried writes stand.** It could name them by stamp alone, as their commits are forgotten, and Bob can sign another text under an old stamp.
 
 ## Recommended
-1. **Design 1 with the next rebuild of osis-perm**, before the merge: it is smaller than today, changes the header, and spares that rebuild two rules: issues/snapshots-as-plain-content.md. To show first, in a model that plants both rules as controls: nodes that heard everything read alike with both gone, for forks, false copies, and settings (`retention^.0`, where a cut setting could move history); and a write is lost only where no writer still in had it, or a snapshot with it, in time.
+1. **Design 1 with the next rebuild of osis-perm**: it is smaller than today, changes the header, and spares that rebuild two rules: issues/snapshots-as-plain-content.md. To show first, in a model that plants both rules as controls: nodes that heard everything read alike with both gone, for forks, false copies, and settings (`retention^.0`, where a cut setting could move history); and a write is lost only where no writer still in had it, or a snapshot with it, in time.
 2. **The loss under a cut snapshot**: a node keeps its own last snapshot while it holds a live write of its own, as it keeps its own bodies. Today that stops at snapshots (read: `own_kept_under`), so an honest author's text can go even from its own node. In issues/covered-drop-final.md; can wait.
-3. **Design 2 for late writes, after the merge**, unless Tess answers below that they may count. It adds to the rules, and is the only way found that gives up no promise. To show: what a hostile writer gains by a false time or author, and that nodes that took a write from several snapshots read alike.
+3. **Design 2 for late writes, later**, unless Tess answers below that they may count. It adds to the rules, and is the only way found that gives up no promise. To show: what a hostile writer gains by a false time or author, and that nodes that took a write from several snapshots read alike.
 4. **False copies** stay as their issue says: revoking the writer heals the thing where the original is still held.
 
 ## What hangs on the vouch design
