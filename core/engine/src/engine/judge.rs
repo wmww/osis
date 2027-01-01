@@ -337,7 +337,7 @@ pub(crate) struct BlobReads<'k>(&'k mut dyn BlobRead);
 
 impl osis_blob::BlobFetch for BlobReads<'_> {
     fn fetch(&mut self, id: &BlobId) -> std::result::Result<Vec<u8>, osis_blob::Error> {
-        self.0.get(id).ok().flatten().ok_or(osis_blob::Error::Missing)
+        self.0.get(id).map_err(|_| osis_blob::Error::Storage("blob"))?.ok_or(osis_blob::Error::Missing)
     }
 }
 

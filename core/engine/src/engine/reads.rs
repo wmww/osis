@@ -107,6 +107,6 @@ pub(crate) struct Fetch<'r, R: ?Sized>(pub &'r mut R);
 
 impl<R: Reads + ?Sized> osis_blob::BlobFetch for Fetch<'_, R> {
     fn fetch(&mut self, id: &BlobId) -> std::result::Result<Vec<u8>, osis_blob::Error> {
-        self.0.blob(id).ok().flatten().ok_or(osis_blob::Error::Missing)
+        self.0.blob(id).map_err(|_| osis_blob::Error::Storage("blob"))?.ok_or(osis_blob::Error::Missing)
     }
 }

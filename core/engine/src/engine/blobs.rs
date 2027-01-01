@@ -251,14 +251,14 @@ impl<'t, 'a> TxBlobs<'t, 'a> {
 
 impl osis_blob::BlobSink for TxBlobs<'_, '_> {
     fn put(&mut self, id: BlobId, blob: Vec<u8>) -> Result<(), osis_blob::Error> {
-        self.blobs.hold(&id, blob, self.memory).map_err(|_| osis_blob::Error::Missing)?;
+        self.blobs.hold(&id, blob, self.memory).map_err(|_| osis_blob::Error::Storage("blob"))?;
         Ok(())
     }
 }
 
 impl osis_blob::BlobFetch for TxBlobs<'_, '_> {
     fn fetch(&mut self, id: &BlobId) -> Result<Vec<u8>, osis_blob::Error> {
-        self.blobs.get(id).ok().flatten().ok_or(osis_blob::Error::Missing)
+        self.blobs.get(id).map_err(|_| osis_blob::Error::Storage("blob"))?.ok_or(osis_blob::Error::Missing)
     }
 }
 

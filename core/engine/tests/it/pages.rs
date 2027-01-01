@@ -425,3 +425,30 @@ fn a_fill_goes_on_past_failed_writes() {
     }
     assert_eq!(p.engine.get(&t, &ak(HONEST.aspect)).unwrap(), Some(map(60)));
 }
+
+// notes/local-store.md, Failed reads: a page that fails to read as its commit is taken is no page not held. The commit does not come to wait
+// for a blob that is here, and is taken when it comes again.
+#[test]
+fn a_page_that_fails_to_read_is_not_waited_for() {
+    use osis_engine::Ingested;
+    let (_small, mut nodes, t) = two();
+    let mut m = osis_engine::Mutation::new();
+    m.set(t, &BIG, &Value::Map((0..30).map(|i| (s(&format!("key {i:04}")), s(&"x".repeat(60)))).collect())).unwrap();
+    let c = nodes[0].commit(m).unwrap().unwrap();
+    let pk = nodes[0].engine.package(&c).unwrap().unwrap();
+    assert!(pk.blobs.len() > 2, "no pages");
+    nodes[1].engine.put_blobs(pk.blobs).unwrap();
+    nodes[1].restart(3).unwrap();
+    let p = &mut nodes[1];
+    let f = p.backend.faults().clone();
+    for n in 1.. {
+        f.fail_read(n, false);
+        match p.engine.ingest(&pk.bytes, Vec::new()) {
+            Err(e) => assert!(e.is_store(), "read {n}: {e:?}"),
+            Ok(r) => {
+                assert!(matches!(r, Ingested::Applied(_)) && f.fail_read(0, false) < n && n > 2, "read {n}: {r:?}");
+                break;
+            }
+        }
+    }
+}
