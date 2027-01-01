@@ -31,7 +31,7 @@ Each connection is of one actor a side, and a key, a name and a tag of one are n
 | Full, `inline_limit`, and which bodies are asked for | who shares the unit | that the node's store is full, that another connected peer shares some unit, and, to who gives two of its peers one blob, that one store has both |
 | size, and units named | every peer | of what its side has a role on alone |
 
-**The line**: no message ties two actors of a node. What does is one IP address, one dialable key (the `dial.0` entries of two actors carry the same), one clock, one store, by what it asks for no more once it has it from another peer, and when things happen: two actors that come, go and answer together. Hiding those takes a key, a route, a store and a schedule per actor (issues/privacy.md).
+**The line**: no message ties two actors of a node, but for the `ts` of what they write (issues/one-clock-ties-a-nodes-actors.md). What does is one IP address, one dialable key (the `dial.0` entries of two actors carry the same), one clock, one store, by what it asks for no more once it has it from another peer, and when things happen: two actors that come, go and answer together. Hiding those takes a key, a route, a store and a schedule per actor (issues/privacy.md).
 
 ## Sides and roles
 - **Each side of a connection is one actor**, and things whose actor both sides reach join (spec/sync-opens.md §3). Nothing said rests on an actor of another side, or two connections would tell that one node is behind them.
