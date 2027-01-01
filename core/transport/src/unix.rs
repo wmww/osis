@@ -136,10 +136,12 @@ impl Transport for Unix {
             if !m.file_type().is_socket() {
                 return Err(Error::Io(format!("{}: exists and is no socket", path.display())));
             }
-            if UnixStream::connect(&path).await.is_ok() {
-                return Err(Error::Io(format!("{}: in use", path.display())));
+            // refused: nobody listens on it. Any other failure (a full queue) may be a live one's
+            match UnixStream::connect(&path).await {
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => std::fs::remove_file(&path)?,
+                Err(e) => return Err(Error::Io(format!("{}: may be in use: {e}", path.display()))),
+                Ok(_) => return Err(Error::Io(format!("{}: in use", path.display()))),
             }
-            std::fs::remove_file(&path)?;
         }
         let l = TokioListener::bind(&path)?;
         let uid = own_uid()?;
@@ -353,6 +355,26 @@ mod tests {
         std::fs::write(d.join("s.sock"), b"keep").unwrap();
         assert!(matches!(Unix.listen(cfg()).await, Err(Error::Io(_))));
         assert_eq!(std::fs::read(d.join("s.sock")).unwrap(), b"keep");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // spec/sync-transport.md §6: a socket whose listener lives but has no room for one more connection is in use, never
+    // taken for one left behind and replaced
+    #[tokio::test]
+    async fn a_busy_listeners_socket_is_kept() {
+        let d = dir();
+        let path = d.join("s.sock");
+        let busy = socket2::Socket::new(socket2::Domain::UNIX, socket2::Type::STREAM, None).unwrap();
+        busy.bind(&socket2::SockAddr::unix(&path).unwrap()).unwrap();
+        busy.listen(0).unwrap();
+        let mut held = Vec::new();
+        while let Ok(s) = UnixStream::connect(&path).await {
+            held.push(s);
+        }
+        let file = file_id(&path);
+        let r = Unix.listen(ListenConfig { url: url_of(&path), secret: StaticSecret::from_bytes([0; 32]) }).await;
+        assert!(matches!(r, Err(Error::Io(_))));
+        assert_eq!(file_id(&path), file);
         let _ = std::fs::remove_dir_all(&d);
     }
 

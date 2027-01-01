@@ -489,6 +489,18 @@ fn relay_cannot_impersonate() {
     drop(msock);
 }
 
+// spec/sync-transport.md §1, §3: a relay that is not the node its item names is that relay's failure, never told as the
+// dialed peer's key being another
+#[test]
+fn a_relay_of_another_key_is_no_mismatch_of_the_peer() {
+    let mut w = world(0, anyone());
+    let item = Relay { key: secret(8).public_key(), addr: w.relay.addr }.item();
+    let a = P2p::new(host(&w.net, "192.0.2.5", "", None));
+    let addr = Address { url: peer_url(&[item]), key: secret(2).public_key() };
+    let r = w.sched.block_on(async move { a.dial(&addr).await.err() });
+    assert!(matches!(r, Some(Some(Error::Unreachable(_)))), "{r:?}");
+}
+
 /// A stream opened on `c`, `req` sent on it.
 async fn request<C: Connection>(c: &C, req: &[u8]) -> (C::Send, C::Recv) {
     let (mut t, r) = c.open_stream().await.unwrap();

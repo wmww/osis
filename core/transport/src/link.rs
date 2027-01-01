@@ -27,7 +27,7 @@ pub const CONN_MEMORY: usize = crate::quic::CONN_WINDOW as usize + crate::quic::
 /// shows a link slower than a piece per stall timeout as stalled.
 const WRITE_CHUNK: usize = 16 * 1024;
 
-/// The sending end of a link. Dropping it ends our side of the stream (after what is queued).
+/// The sending end of a link. Dropping it ends our side of the stream, after what is queued while the peer takes it.
 #[derive(Debug)]
 pub struct LinkTx {
     tx: mpsc::UnboundedSender<Vec<u8>>,
@@ -138,7 +138,8 @@ impl Drop for Live {
 }
 
 /// Spawns the pumps of one stream of `c`. `closer`: the connection to close once our side is
-/// finished (the dialer's role). `wait` bounds the finish.
+/// finished (the dialer's role). Once the link is dropped its queue is still written out, while the
+/// transport takes a piece of it each `wait`; the finish takes at most `wait`.
 fn session<C: Connection>(c: &C, mut send: C::Send, mut recv: C::Recv, closer: Option<C>, live: Option<Live>, wait: Duration) -> Link {
     let (tx, mut wrx) = mpsc::unbounded_channel::<Vec<u8>>();
     let queued = Arc::new(AtomicUsize::new(0));
@@ -148,7 +149,15 @@ fn session<C: Connection>(c: &C, mut send: C::Send, mut recv: C::Recv, closer: O
     let pump = async move {
         'pump: while let Some(b) = wrx.recv().await {
             for piece in b.chunks(WRITE_CHUNK) {
-                let r = send.write_all(piece).await;
+                let mut write = std::pin::pin!(send.write_all(piece));
+                let r = loop {
+                    match timeout(wait, &mut write).await {
+                        Ok(r) => break r,
+                        // nobody is left to give up on a peer that takes nothing
+                        Err(_) if wrx.is_closed() => break Err(Error::Closed),
+                        Err(_) => {}
+                    }
+                };
                 q.fetch_sub(piece.len(), Ordering::AcqRel);
                 if r.is_err() {
                     break 'pump;
@@ -290,6 +299,59 @@ mod tests {
             taken = timeout(W, p.next()).await.unwrap();
         }
         assert_eq!(taken, n as u64);
+    }
+
+    /// A connection whose peer keeps it open and takes nothing.
+    #[derive(Clone, Default)]
+    struct Deaf(Arc<tokio::sync::Notify>);
+
+    struct DeafHalf;
+
+    impl SendStream for DeafHalf {
+        async fn write_all(&mut self, _: &[u8]) -> Result<(), Error> {
+            std::future::pending().await
+        }
+        async fn finish(&mut self) -> Result<(), Error> {
+            std::future::pending().await
+        }
+    }
+
+    impl RecvStream for DeafHalf {
+        async fn read(&mut self, _: &mut [u8]) -> Result<usize, Error> {
+            std::future::pending().await
+        }
+    }
+
+    impl Connection for Deaf {
+        type Send = DeafHalf;
+        type Recv = DeafHalf;
+        fn peer_key(&self) -> PublicKey {
+            [0; 32]
+        }
+        async fn open_stream(&self) -> Result<(DeafHalf, DeafHalf), Error> {
+            Ok((DeafHalf, DeafHalf))
+        }
+        async fn accept_stream(&self) -> Result<(DeafHalf, DeafHalf), Error> {
+            std::future::pending().await
+        }
+        fn close(&self) {
+            self.0.notify_one();
+        }
+    }
+
+    // spec/sync-transport.md §5 (what a node holds is bounded per connection): a link dropped with bytes queued to a
+    // peer that takes none ends, its queue and its connection with it, dialed or served
+    #[tokio::test]
+    async fn a_dropped_link_to_a_deaf_peer_ends() {
+        let (wait, c, live) = (Duration::from_millis(20), Deaf::default(), Arc::new(AtomicUsize::new(1)));
+        let l = session(&c, DeafHalf, DeafHalf, Some(c.clone()), Some(Live(live.clone())), wait);
+        assert!(l.tx.send(vec![0; 3 * WRITE_CHUNK], usize::MAX));
+        // the first piece is being written
+        tokio::time::sleep(wait).await;
+        drop(l);
+        timeout(W, c.0.notified()).await.expect("the connection closes");
+        tokio::task::yield_now().await;
+        assert_eq!(live.load(Ordering::Acquire), 0, "its session over");
     }
 
     // Driver policy: bytes the transport has not taken count against the cap; one run fits an empty queue

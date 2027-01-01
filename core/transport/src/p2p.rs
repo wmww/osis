@@ -921,7 +921,8 @@ fn session<C: Connection>(c: C, a: Alpn) -> Result<P2pConn<C>, Error> {
 /// `stop` closes or the dial is no longer waited for.
 async fn relayed<U: Udp>(udp: U, sock: Arc<U::Sock>, relay: Relay, key: PublicKey, tx: mpsc::UnboundedSender<Result<P2pConn<SConn<U>>, Error>>, stop: Arc<Gate>) {
     let work = async {
-        let (rc, _) = sock.dial(relay.addr, relay.key, None, Alpn::Relay).await?;
+        // a relay that is another node says nothing of the peer
+        let (rc, _) = sock.dial(relay.addr, relay.key, None, Alpn::Relay).await.map_err(|e| Error::Unreachable(format!("relay {}: {e}", relay.addr)))?;
         let (mut s, mut r) = rc.open_stream().await?;
         let mut req = vec![DIAL];
         req.extend_from_slice(&key);
