@@ -171,3 +171,24 @@ fn a_chat_with_strangers_says_why_not() {
     let c = me.ok(&["create"]).line().to_string();
     assert_eq!(me.code(&["add", &c, &them.who("me")]), 3, "add a contact first");
 }
+
+// notes/chat.md: once a join printed the chat it is here, its settings with it: the next command posts on it.
+#[test]
+fn a_joined_chat_is_here_as_the_join_ends() {
+    let d = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("osis-chat-join-{}", std::process::id()));
+    let (them, me) = (S::new(Store::Dir(d.clone())), S::mem());
+    let c = them.ok(&["create", "--name", "room"]).line().to_string();
+    for n in 0..20 {
+        them.ok(&["post", &c, &format!("{n}")]);
+    }
+    let link = them.ok(&["link", &c]).line().to_string();
+    let mut o = osis::internals::Opening::dir(&d);
+    o.runtime = osis::Runtime::Own;
+    o.app.internals.no_listen = true;
+    let serves = osis::internals::open(o).unwrap();
+    let at = serves.listen(&["quic://127.0.0.1:0".parse().unwrap()]).unwrap().remove(0).to_string();
+    assert_eq!(me.ok(&["--dial", &at, "join", &link]).line(), c);
+    me.ok(&["post", &c, "hello"]);
+    drop(serves);
+    std::fs::remove_dir_all(&d).unwrap();
+}

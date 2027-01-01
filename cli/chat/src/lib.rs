@@ -13,7 +13,7 @@ use osis_chat::schema::{self, EditMode, MSG, SETTINGS};
 use osis_chat::{Cursor, Options};
 use osis_cli::args::{Global, PAGE};
 use osis_cli::json::J;
-use osis_cli::tool::{delivered, make_link, parse_id, parse_in, parse_role, redeem, stream};
+use osis_cli::tool::{delivered, make_link, parse_id, parse_in, parse_role, redeem, stream, until};
 use osis_cli::{Ctx, Io, Network, exit, parse_dur};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -285,7 +285,12 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             delivered(ctx, &[t])
         }
         Cmd::Link { chat, role, single_use } => make_link(ctx, &chat, &role, LinkOpts { until: None, single_use }),
-        Cmd::Join { link } => redeem(ctx, &link, None),
+        Cmd::Join { link } => {
+            // the role comes before the chat: it can be read and posted on once its settings are here
+            let t = redeem(ctx, &link, None)?;
+            let here = until(ctx, |mut f| db.at(t, SETTINGS).on_change(move |_, _| f()), || Ok(db.at(t, SETTINGS).get()?.is_some()))?;
+            if here { Ok(()) } else { Err(osis::Error::Network("joined, but the chat has not come yet: it comes as this node syncs".into()).into()) }
+        }
         Cmd::Kick { chat, account, erase, retain_copy, purge } => {
             let (t, p) = (ctx.tid(&chat)?, ctx.actor(&account)?);
             // clap keeps --erase and --retain-copy apart: at most one is given

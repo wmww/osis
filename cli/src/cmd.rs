@@ -123,7 +123,7 @@ pub(crate) fn confirm<T>(ctx: &Ctx<'_>, f: impl Future<Output = osis::Result<T>>
 
 /// Waits within `--timeout` until `done`, asked now and whenever what `watch` subscribes to calls
 /// back: whether it came.
-fn until(ctx: &Ctx<'_>, watch: impl FnOnce(Box<dyn FnMut() + Send>) -> osis::Result<osis::Subscription>, done: impl Fn() -> osis::Result<bool>) -> anyhow::Result<bool> {
+pub fn until(ctx: &Ctx<'_>, watch: impl FnOnce(Box<dyn FnMut() + Send>) -> osis::Result<osis::Subscription>, done: impl Fn() -> osis::Result<bool>) -> anyhow::Result<bool> {
     let end = deadline(ctx.timeout()?);
     let (tx, rx) = mpsc::channel();
     let _sub = watch(Box::new(move || {
@@ -526,7 +526,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let t = ctx.tid(&t)?;
             ctx.one("link", db.locator(t)?)
         }
-        Cmd::Link(LinkCmd::Redeem { link, in_ }) => redeem(ctx, &link, in_.as_deref()),
+        Cmd::Link(LinkCmd::Redeem { link, in_ }) => redeem(ctx, &link, in_.as_deref()).map(drop),
         Cmd::Link(LinkCmd::Ls { t }) => {
             let mut ls = db.links()?;
             if let Some(t) = t {
@@ -624,14 +624,15 @@ pub fn make_link(ctx: &mut Ctx<'_>, t: &str, role: &str, o: LinkOpts) -> anyhow:
 }
 
 /// `link redeem`: prints the thing joined.
-pub fn redeem(ctx: &mut Ctx<'_>, link: &str, held_from: Option<&str>) -> anyhow::Result<()> {
+pub fn redeem(ctx: &mut Ctx<'_>, link: &str, held_from: Option<&str>) -> anyhow::Result<Tid> {
     let l: osis::Link = ctx.arg_text(link)?.parse()?;
     let held_from = held_from.map_or_else(|| ctx.home(), |h| ctx.tid(h))?;
     let t = confirm(ctx, ctx.db.redeem(&l, held_from))?;
     if held_from != ctx.db.node_root() && ctx.db.role_on(t)? == Some(Role::Sync) {
         eprintln!("note: kept in a blind store as this account: who knows this node by its address alone will not find it here. On a server, grant its node instead and redeem with --in root");
     }
-    ctx.one("tid", t.to_uri())
+    ctx.one("tid", t.to_uri())?;
+    Ok(t)
 }
 
 fn whoami(ctx: &mut Ctx<'_>) -> anyhow::Result<()> {

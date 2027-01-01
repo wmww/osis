@@ -17,7 +17,7 @@ Defaults; most are settings.
 ### Create
 One commit: the record, the setting (before anyone is granted), name and options, and the reference to it from what is to hold it.
 ### Participants
-Adding is a grant, or a link. Whoever joins by a link has a grant of their own. A kick of one ends the link they joined by, as they may have kept it: make a new one. Its other joiners stay.
+Adding is a grant, or a link. `osis-chat join` ends once the chat's settings are here, so that the next command can read and post. Whoever joins by a link has a grant of their own. A kick of one ends the link they joined by, as they may have kept it: make a new one. Its other joiners stay.
 ### Message
 An ID is the fire's `CommitId`; an edited one keeps its original's. A write that does not read as a message shows as unreadable.
 ### Read

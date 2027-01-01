@@ -15,7 +15,7 @@ mod write;
 /// What another tool over osis shares with `osis`, beside `invoke`, `on_store` and `Ctx`: the
 /// same words for ids and roles, and the same waits and streams (notes/cli.md).
 pub mod tool {
-    pub use crate::cmd::{delivered, make_link, parse_id, parse_in, parse_role, redeem, stream};
+    pub use crate::cmd::{delivered, make_link, parse_id, parse_in, parse_role, redeem, stream, until};
     pub use crate::write::purge_by;
 }
 
