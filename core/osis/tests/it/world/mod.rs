@@ -798,6 +798,16 @@ impl World {
         self.log.revoked.entry(t).or_default().insert(j);
         self.log.pending.retain(|p| (p.0, p.4) != (t, j));
         self.log.known.entry(i).or_default().insert((t, j));
+        // `j` passes its end on, and the seals of the key that follows it lacks: a reader that `i` reached through `j` alone is stranded
+        // in truth
+        let forked = self.log.forks.contains_key(&t);
+        let by = self.party(i);
+        for k in self.readers(&t) {
+            let on = |x: usize| !forked || self.log.sides[&t].get(&x) == Some(&i);
+            if k != i && on(k) && !self.reach(&t, i, k, on) {
+                self.expect(k, move |n| matches!(n, N::Stranded(x) if x.thing.0 == t && x.by == [by].into()));
+            }
+        }
         Ok(())
     }
 

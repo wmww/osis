@@ -888,6 +888,28 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
     assert_ne!(w.read(1 - sides[&3], t, 0), Some(v), "the other side does not");
 }
 
+// spec/sync-status.md §4: a reader that hears the writer through one other node alone hears of that one's revoke from it, and of the
+// key that follows from nobody: it is told that it is stranded, and by whom, and is no more once it meets the writer.
+#[test]
+fn who_is_reached_through_one_revoked_is_stranded() {
+    let mut w = World::strangers(31, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(1, t, 2, Role::Read).unwrap();
+    w.quiet();
+    let v = w.write(0, t, 0).unwrap();
+    w.quiet();
+    assert_eq!(w.read(2, t, 0), Some(v));
+    w.remove(0, t, 1).unwrap();
+    w.quiet();
+    let told = crate::common::notified(w.db(2));
+    assert!(told.iter().any(|k| matches!(&k.0, N::Stranded(x) if x.by == [w.party(0)].into())), "{told:?}");
+    w.contact(0, 2).unwrap();
+    let v = w.write(0, t, 0).unwrap();
+    w.quiet();
+    assert_eq!(w.read(2, t, 0), Some(v));
+}
+
 // promise: fork-switchable
 // Two admins revoke each other. Readers 2 and 3 took node 0's side, and 2 switches to node 1's, whom it dials and
 // reads by: it is told nothing. Reader 3, still on the side left, is a source and has no key of the new one.
