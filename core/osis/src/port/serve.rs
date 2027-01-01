@@ -496,7 +496,7 @@ fn read_row(r: &Reads, method: u64, args: Value, limit: usize) -> Result<Value> 
         method::ACTORS => on(args, |(t,)| r.actors(t)),
         method::STATUS => on(args, |(t,)| r.status(t)),
         method::HISTORY => on(args, |(of, from, n): (crate::Scope, crate::Start, usize)| Ok(fitted(r.history_within(&of, from, n, limit)?, limit))),
-        method::BACKLINKS => on(args, |(t, on, after): (Tid, Option<Ak>, Option<crate::Backlink>)| r.backlinks(t, on.as_ref(), after.as_ref())),
+        method::BACKLINKS => on(args, |(t, on, after, n): (Tid, Option<Ak>, Option<crate::Backlink>, usize)| r.backlinks(t, on.as_ref(), after.as_ref(), n)),
         method::PIECE => on(args, |(t, k, p, of, at): (Tid, Ak, Path, Option<Value>, u64)| r.piece(t, k, p, of, at, limit)),
         method::KNOWS => on(args, |(a,)| r.knows(a)),
         method::LINKS => on(args, |()| r.links()),

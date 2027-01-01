@@ -309,7 +309,7 @@ impl Reader {
         self.memo(("held_by", t), |r, &(_, t)| {
             let (mut out, mut last) = (Vec::new(), None);
             loop {
-                let mut page = r.db.backlinks(t, Some(&HOLDS.name()), last.as_ref())?;
+                let mut page = r.db.backlinks(t, Some(&HOLDS.name()), last.as_ref(), usize::MAX)?;
                 out.extend(page.items.iter().map(|b| b.thing));
                 last = page.items.pop();
                 if !page.more {
@@ -695,7 +695,7 @@ fn strongs_in(holds: Option<BTreeSet<Ref>>) -> Vec<Tid> {
 
 /// What a list goes by of one of its things: one that cannot be read here (it waits for a side to be chosen, or is too large)
 /// counts as having nothing there, so that it stands in nobody else's way. Its own views say why (`Block::Unshown`).
-fn readable<T>(r: Result<Option<T>>) -> Result<Option<T>> {
+pub fn readable<T>(r: Result<Option<T>>) -> Result<Option<T>> {
     match r {
         Err(osis::Error::Pending(_) | osis::Error::TooLarge) => Ok(None),
         r => r,

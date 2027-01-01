@@ -330,7 +330,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 0 | whoami | `[] -> [actor, node, root]`: the actor the session acts as, the node's own, and its node root |
   | 1 | get | `[tid, ak, path] -> Opt(value)`, untyped |
   | 2 | aspects | `[tid] -> [ak*]` |
-  | 5 | backlinks | `[tid, Opt(ak), Opt(after)] -> page` of `[thing, ak, strong]`: the references to it in current values (spec/data-model.md §8), in order past `after`, those of `ak` alone where given; only from things the session's actor may read |
+  | 5 | backlinks | `[tid, Opt(ak), Opt(after), limit] -> page` of `[thing, ak, strong]`: the references to it in current values (spec/data-model.md §8), in order past `after`, those of `ak` alone where given; only from things the session's actor may read |
   | 7 | role | `[tid] -> Opt(role)`, the session's actor's |
   | 10 | write | `[nonce, Opt(acts_as), [schema*], [[ak, Opt(index)]*], [op*]] -> Opt(commit id)`, `acts_as` the actor whose commit it is to be (none: whom the node chooses); `index` the schema the client writes the aspect by, a value of the type `schema` of schema/meta.osis, which the node then writes it by (none: untyped, or a core aspect); at most `MAX_WRITE_OPS` ops, aspects and schemas |
   | 13 | revert | `[commit id] -> []`: whether it can be reverted; the revert itself is a write's op |

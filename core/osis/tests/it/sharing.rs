@@ -177,7 +177,7 @@ fn a_thing_pending_on_a_fork_is_not_read() {
         ("actors", &|| c.actors(g).map(|_| true)),
         ("history", &|| c.history(&scope, osis::Start::Newest, usize::MAX).map(|_| true)),
     ];
-    let links = || c.backlinks(to, None, None).unwrap().items.iter().any(|l| l.thing == g);
+    let links = || c.backlinks(to, None, None, usize::MAX).unwrap().items.iter().any(|l| l.thing == g);
     asks.iter().for_each(|(name, ask)| assert!(ask().unwrap(), "{name}"));
     assert!(links());
     for (x, y) in [(a, b), (b, d), (d, a)] {

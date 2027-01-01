@@ -337,7 +337,7 @@
 //! w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(other))?;
 //! w.at(t, note::ABOUT).set(&Weak(other))?;
 //! w.commit()?;
-//! let page = db.backlinks(other, None, None)?;
+//! let page = db.backlinks(other, None, None, 20)?;
 //! let found: Vec<_> = page.items.iter().map(|l| (l.thing, l.aspect.as_str(), l.strong)).collect();
 //! assert!(found.contains(&(t, "note:about.0", false)));
 //! assert!(found.contains(&(db.node_root(), "holds.0", true)), "what holds it");

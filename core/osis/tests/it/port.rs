@@ -1006,14 +1006,14 @@ fn a_main_session_makes_the_nodes_calls() {
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-main");
     let (t, u) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
-    let (_b, pages) = crate::common::follow(&cl, move |r| (r.backlinks(t, None, None).unwrap(), r.links().unwrap(), r.forks().unwrap(), r.status(t).unwrap()));
+    let (_b, pages) = crate::common::follow(&cl, move |r| (r.backlinks(t, None, None, usize::MAX).unwrap(), r.links().unwrap(), r.forks().unwrap(), r.status(t).unwrap()));
     cl.settle().unwrap();
-    assert_eq!(pages.try_recv().unwrap(), (a.backlinks(t, None, None).unwrap(), a.links().unwrap(), a.forks().unwrap(), a.status(t).unwrap()), "as they read now");
+    assert_eq!(pages.try_recv().unwrap(), (a.backlinks(t, None, None, usize::MAX).unwrap(), a.links().unwrap(), a.forks().unwrap(), a.status(t).unwrap()), "as they read now");
     a.commit_with(|w| w.at(u, osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
     cl.settle().unwrap();
-    let page = a.backlinks(t, None, None).unwrap();
+    let page = a.backlinks(t, None, None, usize::MAX).unwrap();
     assert!(page.items.iter().any(|b| b.thing == u), "{page:?}");
-    assert_eq!(cl.backlinks(t, None, None).unwrap(), page);
+    assert_eq!(cl.backlinks(t, None, None, usize::MAX).unwrap(), page);
     assert_eq!(pages.try_recv().unwrap().0, page, "and on a change");
     assert!(cl.holds(u, t).unwrap());
     assert!(!cl.status(cl.node_root()).unwrap().connected, "a client is no node");
@@ -1053,9 +1053,17 @@ fn a_clients_backlinks_list_what_it_reads() {
     .unwrap();
     w.a.set_role(seen, w.client, crate::common::full(Role::Read), Default::default()).unwrap();
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
-    let all: Vec<Tid> = w.a.backlinks(w.t, None, None).unwrap().items.iter().map(|b| b.thing).collect();
+    let all: Vec<Tid> = w.a.backlinks(w.t, None, None, usize::MAX).unwrap().items.iter().map(|b| b.thing).collect();
     assert!(all.contains(&seen) && all.contains(&hidden), "the node reads both");
-    let got: Vec<Tid> = cl.backlinks(w.t, None, None).unwrap().items.iter().map(|b| b.thing).collect();
+    // at most as many as asked for, each page after the last
+    let mut one_by_one: Vec<osis::Backlink> = Vec::new();
+    for i in 1..=all.len() {
+        let p = w.a.backlinks(w.t, None, one_by_one.last(), 1).unwrap();
+        assert_eq!((p.items.len(), p.more), (1, i < all.len()));
+        one_by_one.extend(p.items);
+    }
+    assert_eq!(one_by_one.iter().map(|b| b.thing).collect::<Vec<_>>(), all);
+    let got: Vec<Tid> = cl.backlinks(w.t, None, None, usize::MAX).unwrap().items.iter().map(|b| b.thing).collect();
     assert_eq!(got, [seen]);
     assert!(cl.holds(seen, w.t).unwrap());
     assert!(!cl.holds(hidden, w.t).unwrap(), "a hidden thing holds nothing");

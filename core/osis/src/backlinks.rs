@@ -8,8 +8,8 @@ use crate::handle::Reads;
 use crate::read::{Reader, thing_key};
 use osis_base::{Ak, RefKind, Tid};
 
-/// Backlinks a page holds at most. Resource bound: 0 returns
-/// nothing, infinity reads every backlink of a thing in one call under the node lock.
+/// Backlinks of a page at most. Resource bound against a caller asking for everything at once: past it a page ends early and
+/// says `more`. 0 would read nothing, infinity every backlink of a thing in one call.
 const BACKLINK_PAGE: usize = 256;
 
 /// A reference in a thing's current value (`Reads::backlinks`).
@@ -26,13 +26,14 @@ pub struct Backlink {
 impl Reader<'_> {
     /// `Reads::backlinks`: the index's rows past `after`, skipping sources the acting actor may not read. O(page + skipped)
     /// rows read.
-    pub(crate) fn backlinks(&mut self, target: Tid, on: Option<&Ak>, after: Option<&Backlink>) -> Result<Page<Backlink>> {
+    pub(crate) fn backlinks(&mut self, target: Tid, on: Option<&Ak>, after: Option<&Backlink>, limit: usize) -> Result<Page<Backlink>> {
+        let limit = limit.min(BACKLINK_PAGE);
         let kind = |strong| if strong { RefKind::Strong } else { RefKind::Weak };
         let mut after = after.map(|b| (b.thing, b.aspect.clone(), kind(b.strong)));
         let mut items = Vec::new();
         loop {
             // one past the page: whether there are more
-            let want = BACKLINK_PAGE + 1 - items.len();
+            let want = limit + 1 - items.len();
             let rows = self.v.references_page(&target, on, after.as_ref().map(|(t, a, k)| (t, a, *k)), want)?;
             let n = rows.len();
             for (thing, aspect, kind) in rows {
@@ -41,7 +42,7 @@ impl Reader<'_> {
                 if !self.shows(&thing) {
                     continue;
                 }
-                if items.len() == BACKLINK_PAGE {
+                if items.len() == limit {
                     return Ok(Page { items, more: true });
                 }
                 items.push(Backlink { thing, aspect, strong: kind == RefKind::Strong });
@@ -54,17 +55,17 @@ impl Reader<'_> {
 }
 
 impl Reads {
-    /// A page of the references to `thing` in the current values of other things, at any depth, in an order of their own: on
-    /// aspect `on` alone where one is named, and past `after`, the last of the page before. Only what this node holds and the
+    /// A page of the references to `thing` in the current values of other things, at most `limit`, at any depth, in an order of
+    /// their own: on aspect `on` alone where one is named, and past `after`, the last of the page before. Only what this node holds and the
     /// handle may read counts, never history. `thing` itself need not be here.
-    pub fn backlinks(&self, thing: Tid, on: Option<&Ak>, after: Option<&Backlink>) -> Result<Page<Backlink>> {
+    pub fn backlinks(&self, thing: Tid, on: Option<&Ak>, after: Option<&Backlink>, limit: usize) -> Result<Page<Backlink>> {
         let (on, after) = (on.cloned(), after.cloned());
         if !self.has_store() {
-            return self.forward(crate::port::method::BACKLINKS, (thing, on, after));
+            return self.forward(crate::port::method::BACKLINKS, (thing, on, after, limit));
         }
-        self.read_answer(|| format!("{} {on:?} {after:?}", thing_key("backlinks", thing)), crate::watch::digest, {
+        self.read_answer(|| format!("{} {on:?} {after:?} {limit}", thing_key("backlinks", thing)), crate::watch::digest, {
             let (on, after) = (on.clone(), after.clone());
-            move |r| r.backlinks(thing, on.as_ref(), after.as_ref())
+            move |r| r.backlinks(thing, on.as_ref(), after.as_ref(), limit)
         })
     }
 }

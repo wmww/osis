@@ -25,7 +25,7 @@ impl Reads {
     fn node_root(&self) -> Tid;
     fn at<T>(&self, thing: Tid, key: Aspect<T>) -> At<T>;         // S2
     fn aspects(&self, thing: Tid) -> Result<Vec<Ak>>;             // with a value, or a fire in history; empty: nothing here
-    fn backlinks(&self, thing: Tid, on: Option<&Ak>, after: Option<&Backlink>) -> Result<Page<Backlink>>;
+    fn backlinks(&self, thing: Tid, on: Option<&Ak>, after: Option<&Backlink>, limit: usize) -> Result<Page<Backlink>>;
     fn history(&self, of: &Scope, from: Start, limit: usize) -> Result<Page<Commit>>;      // S7
     fn role(&self, thing: Tid) -> Result<Option<Role>>;           // what this handle may do now
     fn actors(&self, thing: Tid) -> Result<BTreeSet<ActorId>>;

@@ -709,7 +709,7 @@ fn backlinks_hear_their_thing() {
     let db = pumped(14);
     let (a, x, y) = (thing(&db), thing(&db), thing(&db));
     let w = told(&db);
-    assert!(w.read(|r| r.backlinks(x, None, None).unwrap()).items.iter().all(|b| b.thing == crate::common::home(&db)), "the account's strong alone");
+    assert!(w.read(|r| r.backlinks(x, None, None, usize::MAX).unwrap()).items.iter().all(|b| b.thing == crate::common::home(&db)), "the account's strong alone");
     db.commit_with(|w| w.at(a, untyped("t:a.0")).set(&Value::Weak(y))).unwrap();
     assert_eq!(w.calls(&db), 0);
     db.commit_with(|w| w.at(a, untyped("t:b.0")).set(&Value::Weak(x))).unwrap();
@@ -724,15 +724,15 @@ fn backlinks_of_an_aspect_hear_that_aspect() {
     let (a, x) = (thing(&db), thing(&db));
     let on = ak("t:b.0");
     let w = told(&db);
-    assert!(w.read(|r| r.backlinks(x, Some(&on), None).unwrap()).items.is_empty());
+    assert!(w.read(|r| r.backlinks(x, Some(&on), None, usize::MAX).unwrap()).items.is_empty());
     db.commit_with(|w| w.at(a, untyped("t:a.0")).set(&Value::Weak(x))).unwrap();
     assert_eq!(w.calls(&db), 0, "another aspect's reference");
-    assert!(db.backlinks(x, Some(&on), None).unwrap().items.is_empty());
+    assert!(db.backlinks(x, Some(&on), None, usize::MAX).unwrap().items.is_empty());
     db.commit_with(|w| w.at(a, untyped("t:b.0")).set(&Value::Weak(x))).unwrap();
     assert_eq!(w.calls(&db), 1);
-    let page = db.backlinks(x, Some(&on), None).unwrap();
+    let page = db.backlinks(x, Some(&on), None, usize::MAX).unwrap();
     assert_eq!(page.items.iter().map(|b| (b.thing, b.aspect.as_str())).collect::<Vec<_>>(), vec![(a, "t:b.0")]);
-    assert_eq!(db.backlinks(x, None, None).unwrap().items.iter().filter(|b| b.thing == a).count(), 2, "every aspect's");
+    assert_eq!(db.backlinks(x, None, None, usize::MAX).unwrap().items.iter().filter(|b| b.thing == a).count(), 2, "every aspect's");
 }
 
 // notes/committed-views.md: a watch's read waits for no writer, and what a writer did meanwhile, which the read does not

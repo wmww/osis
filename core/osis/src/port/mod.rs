@@ -47,7 +47,7 @@ pub mod method {
     pub const MAKE_LINK: u64 = 18;
     /// `[tid] -> link text` (`locator`)
     pub const LOCATOR: u64 = 23;
-    /// `[tid, Opt(ak), Opt(after)] -> page` (`backlinks`)
+    /// `[tid, Opt(ak), Opt(after), limit] -> page` (`backlinks`)
     pub const BACKLINKS: u64 = 5;
     /// `[target, actor, Opt(role), opts] -> []` (`set_role`)
     pub const SET_ROLE: u64 = 31;

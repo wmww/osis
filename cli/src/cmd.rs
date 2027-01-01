@@ -205,6 +205,18 @@ fn truncate(s: String, width: usize) -> String {
     if width == 0 || s.chars().count() <= width { s } else { s.chars().take(width.saturating_sub(1)).collect::<String>() + "…" }
 }
 
+/// Every reference to `t`, on `on` alone where one is named.
+fn backlinks(db: &osis::Reads, t: Tid, on: Option<&osis::Ak>) -> osis::Result<Vec<osis::Backlink>> {
+    let mut all: Vec<osis::Backlink> = Vec::new();
+    loop {
+        let p = db.backlinks(t, on, all.last(), usize::MAX)?;
+        all.extend(p.items);
+        if !p.more {
+            return Ok(all);
+        }
+    }
+}
+
 fn backlinks_out(b: &[osis::Backlink]) -> (Vec<String>, J) {
     (b.iter().map(|b| format!("{} {}", b.thing.to_uri(), b.aspect.as_str())).collect(), J::Arr(b.iter().map(|b| J::obj([("tid", J::tid(b.thing)), ("ak", J::str(b.aspect.as_str()))])).collect()))
 }
@@ -437,20 +449,12 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         Cmd::Show { t, width } => show(ctx, &t, width),
         Cmd::Backlinks { t, watch: false, .. } => {
             let t = ctx.tid(&t)?;
-            let mut all: Vec<osis::Backlink> = Vec::new();
-            loop {
-                let p = db.backlinks(t, None, all.last())?;
-                all.extend(p.items);
-                if !p.more {
-                    break;
-                }
-            }
-            let (l, j) = backlinks_out(&all);
+            let (l, j) = backlinks_out(&backlinks(&db, t, None)?);
             ctx.emit(&l, j)
         }
         Cmd::Backlinks { t, watch: true, count } => {
             let t = ctx.tid(&t)?;
-            watch_read(ctx, count, |p: &osis::Page<osis::Backlink>| backlinks_out(&p.items), move |r| r.backlinks(t, None, None))
+            watch_read(ctx, count, |p: &osis::Page<osis::Backlink>| backlinks_out(&p.items), move |r| r.backlinks(t, None, None, usize::MAX))
         }
         Cmd::Watch { t, ak, path, count } => watch(ctx, &t, ak.as_deref(), path.as_deref(), count),
         Cmd::History { t, ak, aspect, commit, list } => {
@@ -539,7 +543,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             // it goes with the last that holds it, as any thing
             let t = ctx.tid(&a)?;
             let holds = osis::core::HOLDS;
-            for b in db.backlinks(t, Some(&holds.name()), None)?.items.iter().filter(|b| b.strong) {
+            for b in backlinks(&db, t, Some(&holds.name()))?.iter().filter(|b| b.strong) {
                 let mut w = db.write();
                 w.at(b.thing, holds.clone()).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(t))).remove()?;
                 w.commit()?;
