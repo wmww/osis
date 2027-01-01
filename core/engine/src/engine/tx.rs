@@ -324,10 +324,18 @@ impl Tx<'_> {
         self.load(tid, ak)
     }
 
+    /// Loads what is read with what a join of `d` changes, or taking it out (`pages::ensure_read_with`), after `ensure_touch`.
+    pub(crate) fn ensure_read_with(&mut self, tid: &Tid, ak: &Ak, d: &Fragment, removing: bool) -> Result<()> {
+        if refs::indexed(ak) && self.held_in_part(tid, ak) {
+            self.with_pages(tid, ak, |txn, idx, f| pages::ensure_read_with(txn, tid, ak, idx, f, d, removing))?;
+        }
+        Ok(())
+    }
+
     /// A joined state `st` of `(tid, ak)` as it is cached: `None` exactly when the whole state
     /// is empty, as a rebuild leaves it. A paged state whose loaded part is empty loads every
     /// page first: a page not loaded may hold elements below a record the skeleton drops (one
-    /// holding only paged content, `PageSet::path`), and an emptied first page stays (rare: an
+    /// holding only paged content, its creation elsewhere), and an emptied first page stays (rare: an
     /// un-merge emptying all that is loaded).
     pub fn kept(&mut self, tid: &Tid, ak: &Ak, mut st: osis_crdt::Fragment) -> Result<Option<osis_crdt::Fragment>> {
         if st.is_empty()
@@ -360,7 +368,12 @@ impl Tx<'_> {
         self.core.wrote(k.clone());
         let (Some(idx), Some(Some(f))) = (self.core.pages.get_mut(&k), self.core.states.get(&k)) else { return Ok(None) };
         let mut moved = refs::Delta::default();
-        match pages::join_reset(&mut self.txn, tid, ak, idx, f, delta, &mut moved, dead)? {
+        let out = pages::join_reset(&mut self.txn, tid, ak, idx, f, delta, &mut moved, dead)?;
+        if !matches!(out, pages::Reset::Whole) {
+            let [before, after] = moved.links();
+            crate::retention::compact::Trigger::unlinked(self, tid, ak, &before, &after)?;
+        }
+        match out {
             pages::Reset::Whole => {
                 let _s = osis_base::costs::span("reset: whole");
                 Ok(None)

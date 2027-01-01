@@ -106,7 +106,7 @@ impl<'a> View<'a> {
             Some(c) => c.clone(),
             None => context.insert(self.context(s, path)?).clone(),
         };
-        graft(&mut g, &self.pages.keyed(path)?, leaf, self.gone);
+        graft(&mut g, path, leaf);
         Ok(Some(g))
     }
 
@@ -124,7 +124,7 @@ impl<'a> View<'a> {
             let Some(Step::Entry(e)) = rest.first() else { return Err(Error::Mismatch("a collection paged below another's element")) };
             let mut pg = self.pages.page_of(a, &e.dot)?.frag;
             pg.remove_gone(self.gone);
-            graft(&mut g, &self.pages.keyed(a)?, pg.spine(rest, None), self.gone);
+            graft(&mut g, a, pg.spine(rest, None));
         }
         Ok(g)
     }
@@ -145,8 +145,7 @@ impl<'a> View<'a> {
     fn graft_below(&mut self, f: &mut Fragment, path: &[Step], range: Option<(Option<&Dot>, Option<&Dot>)>) -> Result<(), Error> {
         for c in self.children(path, range) {
             if let Some(enc) = self.survives(&c)? {
-                let keyed = self.pages.keyed(&c)?;
-                graft(f, keyed.get(path.len()..).unwrap_or_default(), Fragment::empty(enc).unwrap_or_default(), self.gone);
+                graft(f, c.get(path.len()..).unwrap_or_default(), Fragment::empty(enc).unwrap_or_default());
             }
         }
         Ok(())
@@ -214,13 +213,10 @@ fn every(paths: &Paths, at: &mut Vec<Step>, out: &mut Vec<Vec<Step>>) {
     }
 }
 
-/// Grafts `rel` into `f` with `leaf` joined at its end, adding no write but an entry step's
-/// creation where its record lacks one, the creation is not gone, and no reset of its dot here
-/// reaches it (a creation stays on a set's path until its record's next write; the reset that
-/// took it sits beside the record: notes/engine-paged.md). A stripped page keeps no record a
+/// Grafts `rel` into `f` with `leaf` joined at its end, adding no write. A stripped page keeps no record a
 /// graft must not: what is grafted holds a surviving element.
-fn graft(f: &mut Fragment, rel: &[(Step, Option<Value>, Option<crate::Stamp>)], leaf: Fragment, gone: &dyn Fn(&Dot) -> bool) {
-    let Some(((step, _, created), rest)) = rel.split_first() else {
+fn graft(f: &mut Fragment, rel: &[Step], leaf: Fragment) {
+    let Some((step, rest)) = rel.split_first() else {
         if f.is_empty() {
             *f = leaf;
         } else {
@@ -241,20 +237,11 @@ fn graft(f: &mut Fragment, rel: &[(Step, Option<Value>, Option<crate::Stamp>)], 
         (Step::Field(id), Fragment::Struct(x)) => x.fields.entry(*id).or_default(),
         (Step::Case(id), Fragment::Enum(x)) => x.payloads.entry(*id).or_default(),
         (Step::Entry(id), Fragment::Map(m)) => {
-            let reset = m.of_dot(&id.dot).filter_map(|(_, e)| e.reset.clone()).max();
-            let e = m.entries.entry(id.clone()).or_default();
-            if e.created.is_none()
-                && let Some(c) = created
-                && !gone(c.dot.origin())
-                && reset.is_none_or(|r| *c >= r)
-            {
-                e.created = Some(c.clone());
-            }
-            e.frag.get_or_insert_with(Box::default)
+            m.entries.entry(id.clone()).or_default().frag.get_or_insert_with(Box::default)
         }
         _ => return,
     };
-    graft(child, rest, leaf, gone);
+    graft(child, rest, leaf);
 }
 
 /// Each piece of the stored paged state `st` as a read of the whole sees it there, one at a time

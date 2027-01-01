@@ -123,6 +123,10 @@ impl Delta {
             });
         });
     }
+    /// The large values it takes off and those it adds, by root.
+    pub(crate) fn links(&self) -> [BTreeMap<BlobId, Link>; 2] {
+        [-1, 1].map(|sign| self.1.values().filter(|(_, n)| n.signum() == sign).map(|(l, _)| (l.blob, *l)).collect())
+    }
     /// Adds `n` for reference `r`.
     fn count(&mut self, r: &Value, n: i64) {
         if let Some((k, t)) = RefKind::of(r) {

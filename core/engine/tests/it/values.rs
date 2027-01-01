@@ -312,14 +312,35 @@ fn what_counts_as_a_reference() {
     assert_eq!(refs(&p), [(a("t:refs.0"), weak)]);
 }
 
-// spec/data-model.md §8 What counts: one large member two add at once, each as a tree of its own, holds its references as
-// soon as it reads, whichever tree is whole here, in whatever order the two and their blobs come.
+// spec/data-model.md §6, §8: a link whose key opens nothing hides nothing of what another to the same blob opens: neither the
+// pieces below it nor the references in it.
 #[test]
-fn a_large_member_in_two_trees_holds_its_references() {
+fn a_false_link_beside_a_true_one() {
+    let (mut nodes, t, [x, _]) = three();
+    let p = &mut nodes[0];
+    let large = |v: Vec<Value>| Op::Add(Value::List([v, vec![Value::Bytes(vec![7; 200_000])]].concat()));
+    write(p, t, "x:one.0", vec![], large(vec![Value::Strong(x)])).unwrap();
+    let trees = p.engine.live_trees(&t).unwrap();
+    let Some(Value::Set(one)) = p.engine.get(&t, &ak("x:one.0")).unwrap() else { panic!() };
+    let Some(Value::Link(l)) = one.iter().next() else { panic!("held as a link") };
+    let lies = |k: u8| Value::link(osis_base::Link { key: [k; 32], ..**l });
+    let links = vec![lies(1), Value::Link(l.clone()), lies(2)];
+    for (i, op) in [Op::Set(Value::List(links.clone())), large(links)].into_iter().enumerate() {
+        let a = format!("x:two{i}.0");
+        write(p, t, &a, vec![], op).unwrap();
+        assert!(p.engine.references_to(&x).unwrap().iter().any(|r| r.ak == ak(&a)), "{a}");
+    }
+    write(p, t, "x:one.0", vec![], Op::RemoveAspect).unwrap();
+    // (debug builds hold the count against a fresh walk)
+    assert!(p.engine.live_trees(&t).unwrap().blobs.is_superset(&trees.blobs));
+}
+
+/// Three nodes that write a thing, and two things more of the first's.
+fn three() -> (Vec<Peer>, Tid, [Tid; 2]) {
     let mut nodes = Nodes::new(3, 11).peers;
     let who: Vec<_> = nodes.iter().map(|p| p.engine.node_actor()).collect();
     let mut m = Mutation::new();
-    let [t, x] = [0; 2].map(|_| nodes[0].engine.new_thing(&mut m, who[0]));
+    let [t, x, y] = [0; 3].map(|_| nodes[0].engine.new_thing(&mut m, who[0]));
     nodes[0].commit(m).unwrap();
     for a in &who[1..] {
         nodes[0].engine.grant(&t, *a, &grant(osis_base::Role::Write)).unwrap();
@@ -331,6 +352,162 @@ fn a_large_member_in_two_trees_holds_its_references() {
             p.receive(pk).unwrap();
         }
     }
+    (nodes, t, [x, y])
+}
+
+// spec/data-model.md §8 What counts: what a value in pages names counts as a read shows it, whichever of its pages and of the
+// records of one key name it, loaded or not, through edits, two at once, and replaces.
+#[test]
+fn a_value_in_pages_holds_what_it_reads() {
+    let filler = |i: i64| (0..400).map(move |n| i * 400 + n);
+    let many = |i: i64| filler(i).map(|n| (Value::Int(n), Value::Int(n)));
+    let map = |x: Vec<(Value, Value)>| Value::Map(x.into_iter().collect());
+    let key = |k: &Value| vec![PathSeg::Key(k.clone())];
+    let (mut nodes, t, things) = three();
+    let [x, y] = things.map(Value::Strong);
+    let k = s("k");
+    let fields = |v: Value| map(vec![(Value::Int(1), v), (Value::Int(2), Value::Int(0))]);
+    let in_set = |i: i64| Op::Set(Value::Set(filler(i).map(Value::Int).chain([x.clone()]).collect()));
+    let in_map = |i: i64, v: &Value| Op::Set(map(many(i).chain([(k.clone(), v.clone())]).collect()));
+    let stories = [
+        // each of two adds it, or a rival of it, far apart
+        [(vec![], in_set(0)), (vec![], in_set(1))],
+        [(vec![], in_map(0, &x)), (vec![], in_map(1, &x))],
+        [(vec![], in_map(0, &x)), (vec![], in_map(1, &y))],
+        // two cases, one of which is hidden
+        [(vec![], Op::Set(Value::Enum(1, Some(Box::new(map(many(0).chain([(k.clone(), x.clone())]).collect())))))), (vec![], Op::Set(Value::Enum(2, Some(Box::new(y.clone())))))],
+        // a key that names it, above a map in pages
+        [(key(&x), Op::Set(map(many(0).collect()))), (key(&x), Op::Set(map(many(1).collect())))],
+        [(key(&x), Op::Set(map(many(0).collect()))), (key(&x), Op::Set(map(vec![(k.clone(), k.clone())])))],
+        [(key(&x), Op::Set(fields(map(many(0).collect())))), (key(&x), Op::Set(fields(Value::Int(7))))],
+        // one key's two records, in pages and not
+        [(key(&k), in_map(0, &x)), (key(&k), Op::Set(map(vec![(k.clone(), y.clone())])))],
+        [(key(&k), Op::Set(map(vec![(k.clone(), y.clone())]))), (key(&k), in_map(0, &x))],
+        [(key(&k), in_map(0, &x)), (key(&k), in_map(1, &y))],
+    ];
+    // at node 0: what `a` holds is what it reads, then none of it is loaded
+    let check = |nodes: &mut [Peer], a: &str, at: &str| {
+        let e = &mut nodes[0].engine;
+        let mut names = std::collections::BTreeSet::new();
+        e.get_full(&t, &ak(a)).unwrap().iter().for_each(|v| v.each_reference_or_link(&mut |r| _ = names.insert(r.clone())));
+        let holds: std::collections::BTreeSet<_> = things.iter().filter(|x| e.references_to(x).unwrap().iter().any(|r| r.ak == ak(a))).map(|x| Value::Strong(*x)).collect();
+        assert_eq!(holds, names, "{a}, {at}");
+        e.forget_cached(&t, &ak(a));
+    };
+    let hears = |nodes: &mut [Peer], c: osis_base::CommitId| {
+        let pk = nodes[1].engine.package(&c).unwrap().unwrap();
+        nodes[0].receive(&pk).unwrap();
+    };
+    for (n, [one, two]) in stories.into_iter().enumerate() {
+        // both, which the second wrote later
+        let both = |nodes: &mut [Peer], a: &str| {
+            let behind = nodes[0].engine.wall().0.saturating_sub(nodes[1].engine.wall().0);
+            nodes[1].clock.advance(behind + 1);
+            write(&mut nodes[0], t, a, one.0.clone(), one.1.clone()).unwrap();
+            let c = write(&mut nodes[1], t, a, two.0.clone(), two.1.clone()).unwrap();
+            check(nodes, a, "one");
+            hears(nodes, c);
+            check(nodes, a, "both");
+        };
+        let path = one.0.clone();
+        let nested = [path.clone(), key(&k)].concat();
+        let replaces = |nodes: &mut [Peer], a: &str, path: Vec<PathSeg>| {
+            let Op::Set(v) = two.1.clone() else { panic!() };
+            let all = [(path.clone(), v), (path, map(vec![])), (vec![], Value::Int(0))];
+            for (i, (path, v)) in all.into_iter().enumerate() {
+                write(&mut nodes[0], t, a, path, Op::Replace(v)).unwrap();
+                check(nodes, a, &format!("replaced {i}"));
+            }
+        };
+        // edited, and replaced where it was written
+        let a = format!("x:edited{n}.0");
+        both(&mut nodes, &a);
+        if path.is_empty() && n != 3 {
+            write(&mut nodes[0], t, &a, vec![], Op::Remove(if n == 0 { x.clone() } else { k.clone() })).unwrap();
+            check(&mut nodes, &a, "taken out");
+        } else if !path.is_empty() {
+            write(&mut nodes[0], t, &a, nested.clone(), Op::Put(y.clone())).unwrap();
+            check(&mut nodes, &a, "put beside");
+            write(&mut nodes[0], t, &a, path.clone(), Op::Remove(k.clone()));
+            check(&mut nodes, &a, "taken out");
+        }
+        write(&mut nodes[0], t, &a, path.clone(), one.1.clone());
+        check(&mut nodes, &a, "again");
+        replaces(&mut nodes, &a, path.clone());
+        // both, replaced whole
+        let a = format!("x:both{n}.0");
+        both(&mut nodes, &a);
+        replaces(&mut nodes, &a, vec![]);
+        // the first alone, replaced whole, and where it was written
+        for (a, at) in [(format!("x:one{n}.0"), vec![]), (format!("x:there{n}.0"), path.clone())] {
+            write(&mut nodes[0], t, &a, path.clone(), one.1.clone()).unwrap();
+            check(&mut nodes, &a, "one");
+            replaces(&mut nodes, &a, at);
+        }
+        // the second takes its own out again, or replaces it, not having heard of the first's
+        if !path.is_empty() && let Op::Set(Value::Map(m)) = &two.1 && m.contains_key(&k) {
+            for (a, op) in [("taken", Op::Remove(k.clone())), ("replaced", Op::Replace(map(vec![(Value::Int(1), Value::Int(2))])))] {
+                let a = format!("x:{a}{n}.0");
+                both(&mut nodes, &a);
+                let c = write(&mut nodes[1], t, &a, path.clone(), op).unwrap();
+                hears(&mut nodes, c);
+                check(&mut nodes, &a, "its own gone");
+                write(&mut nodes[0], t, &a, vec![], Op::Replace(Value::Int(0))).unwrap();
+                check(&mut nodes, &a, "all gone");
+            }
+        }
+    }
+    // a replace brings what another has added since, heard of by neither
+    let fill = write(&mut nodes[1], t, "x:rival.0", vec![], Op::Set(Value::Set(filler(1).map(Value::Int).collect()))).unwrap();
+    hears(&mut nodes, fill);
+    let c = write(&mut nodes[1], t, "x:rival.0", vec![], Op::Replace(Value::Set([x.clone()].into()))).unwrap();
+    nodes[0].clock.advance(100_000);
+    write(&mut nodes[0], t, "x:rival.0", vec![], Op::Add(x.clone())).unwrap();
+    check(&mut nodes, "x:rival.0", "added");
+    hears(&mut nodes, c);
+    check(&mut nodes, "x:rival.0", "replaced by another");
+    write(&mut nodes[0], t, "x:rival.0", vec![], Op::Remove(x.clone())).unwrap();
+    check(&mut nodes, "x:rival.0", "taken out");
+}
+
+// spec/crdt.md §5.6, §8: a value put at a key in place of a map in pages leaves nothing of that map, though it was emptied before.
+#[test]
+fn a_map_replaced_under_its_key_is_gone() {
+    let (mut p, t) = one();
+    let (a, k) = ("x:under.0", vec![PathSeg::Key(s("k"))]);
+    let map = |r: std::ops::Range<i64>| Value::Map(r.map(|i| (Value::Int(i), Value::Int(i))).collect());
+    for v in [map(0..400), map(900..901), map(0..0), map(5..6)] {
+        p.engine.forget_cached(&t, &ak(a));
+        write(&mut p, t, a, k.clone(), Op::Replace(v.clone())).unwrap();
+        assert_eq!(p.engine.get_full(&t, &ak(a)).unwrap(), Some(Value::Map([(s("k"), v)].into())));
+    }
+}
+
+// spec/crdt.md §5.6: a key's record reads once its creation comes, though what was written into it came first, and pages.
+#[test]
+fn a_record_created_after_its_content_reads() {
+    let (mut nodes, t, _) = three();
+    let k = vec![PathSeg::Key(s("k"))];
+    let hands = |nodes: &mut [Peer], from: usize, to: usize, c: osis_base::CommitId| {
+        let pk = nodes[from].engine.package(&c).unwrap().unwrap();
+        nodes[to].receive(&pk).unwrap();
+        nodes[to].engine.forget_cached(&t, &ak("x:late.0"));
+    };
+    let map = |n: i64| Value::Map((0..n).map(|i| (Value::Int(i), Value::Int(i))).collect());
+    let made = write(&mut nodes[0], t, "x:late.0", k.clone(), Op::Set(map(1))).unwrap();
+    hands(&mut nodes, 0, 1, made);
+    nodes[1].clock.advance(5_000);
+    let filled = write(&mut nodes[1], t, "x:late.0", k, Op::Set(map(500))).unwrap();
+    hands(&mut nodes, 1, 2, filled);
+    hands(&mut nodes, 0, 2, made);
+    assert_eq!(nodes[2].engine.get_full(&t, &ak("x:late.0")).unwrap(), Some(Value::Map([(s("k"), map(500))].into())));
+}
+
+// spec/data-model.md §8 What counts: one large member two add at once, each as a tree of its own, holds its references as
+// soon as it reads, whichever tree is whole here, in whatever order the two and their blobs come.
+#[test]
+fn a_large_member_in_two_trees_holds_its_references() {
+    let (mut nodes, t, [x, _]) = three();
     let member = Value::List(vec![Value::Strong(x), Value::Bytes(vec![7; 200_000])]);
     let adds = [0, 1].map(|i| {
         let c = write(&mut nodes[i], t, "x:set.0", vec![], Op::Add(member.clone())).unwrap();

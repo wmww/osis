@@ -13,7 +13,7 @@
 
 use crate::error::Error;
 use crate::fragment::Fragment;
-use crate::page::{KeyedPath, PageWalk, StoredPage};
+use crate::page::{PageWalk, StoredPage};
 use crate::paging::{Paths, Step};
 use crate::stamp::Dot;
 use osis_base::Value;
@@ -45,10 +45,9 @@ impl<'a> Joined<'a> {
         if !self.over.reaches(path) {
             return Ok(StoredPage { lo, hi, frag });
         }
-        let keyed = self.keyed(path)?;
         let enc = frag.encoding();
         let mut g = self.base.spine(path, None);
-        g.join(Fragment::wrap(&keyed, frag));
+        g.join(Fragment::wrap(path, frag));
         g.join(self.over.spine(path, Some((lo.as_ref(), hi.as_ref()))));
         let frag = match g.at_steps(path).and_then(|x| x.slot(enc)) {
             Some(crate::state::SlotRef::Frag(c)) => c.elem_range(lo.as_ref(), hi.as_ref(), false),
@@ -65,25 +64,6 @@ impl PageWalk for Joined<'_> {
     fn page(&mut self, path: &[Step], i: usize) -> Result<StoredPage, Error> {
         let pg = self.inner.page(path, i)?;
         self.joined(path, pg)
-    }
-    /// The stored path without the creations `pre` names, each step's creation the later of
-    /// that and `over`'s (as a join keeps it).
-    fn keyed(&mut self, path: &[Step]) -> Result<KeyedPath, Error> {
-        let mut k = self.inner.keyed(path)?;
-        let mut at = Some(self.over);
-        for (s, _, created) in &mut k {
-            if created.as_ref().is_some_and(|c| (self.pre)(c.dot.origin())) {
-                *created = None;
-            }
-            if let (Step::Entry(id), Some(f)) = (&*s, at)
-                && let Some(c) = f.entry_created(id)
-                && created.as_ref().is_none_or(|x| x < c)
-            {
-                *created = Some(c.clone());
-            }
-            at = at.and_then(|f| f.step(s));
-        }
-        Ok(k)
     }
     fn page_of(&mut self, path: &[Step], d: &Dot) -> Result<StoredPage, Error> {
         let pg = self.inner.page_of(path, d)?;

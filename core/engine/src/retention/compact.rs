@@ -123,7 +123,7 @@ impl Trigger {
     /// tree), which a drop of the bodies linking them frees (`unlinked_len`).
     pub(crate) fn unlinked(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, before: &BTreeMap<BlobId, Link>, after: &BTreeMap<BlobId, Link>) -> Result<()> {
         let gone: Vec<Link> = before.values().filter(|l| !after.contains_key(&l.blob)).copied().collect();
-        if gone.is_empty() {
+        if gone.is_empty() || !compacted(ak) {
             return Ok(());
         }
         let new: Vec<Link> = after.values().filter(|l| !before.contains_key(&l.blob)).copied().collect();

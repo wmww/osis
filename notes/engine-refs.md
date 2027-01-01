@@ -6,7 +6,7 @@
 - Two tables: by target, so a backlink listing and "does this source hold a strong to it" are range reads; and by source, with counts.
 - **Counted**: every strong and weak a read of the value shows, at any depth, core aspects included. Hidden and invalid writes hold nothing. A durable signal's rows are what its held fires name. Ephemeral fires are not indexed.
 - **Large values** are read once per aspect and tree, when their chunks are held, and their references kept in a row. A missing chunk leaves a wait. Two trees of one content have a row each: one may be lost here where the other is whole. Open: issues/refs-large-value-depth-room.md.
-- **Upkeep**: a join notes the difference at what it can reach (notes/crdt.md, Values as read). A whole write compares the whole state with the rows.
+- **Upkeep**: a join notes the difference at what it can reach (notes/crdt.md, Values as read). Of a state held in part, what is read joined with that is loaded first: a key's other records, and whether a key naming a reference reads at all (`pages::ensure_read_with`); a reset done a page at a time counts what several pages read together once (`pages::join_reset`). A whole write compares the whole state with the rows.
 - Reference events are queued only once `Engine::watch_references` turned them on.
 
 ## History holds

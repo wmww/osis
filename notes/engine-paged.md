@@ -9,7 +9,7 @@
 - **Whole-position writes** (a replace or a removal) read nothing below their position.
 - **Writes** rewrite only touched pages and the changed skeleton.
 - Without pages a write is felt from some 10,000 chars or 1,000 entries on.
-- **A whole replace goes a page at a time** (`pages::join_reset`): no faster, but the old value is never held whole.
+- **A whole replace goes a page at a time** (`pages::join_reset`): no faster, but the old value is never held whole. Not where a sequence is paged, nor a collection below an enum case that is hidden or below a key that names a reference or has several records, whose references are then counted over the whole.
 
 ## Paged sequences
 - A paged text or list keeps its placement in a table. It is exact when present. A write it cannot follow removes it, and it is laid out again at the transaction's end.

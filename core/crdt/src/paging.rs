@@ -86,6 +86,57 @@ impl Fragment {
         })
     }
 
+    /// What of this fragment is read with the paged collection at `path`: at the records of each key on the path, whichever
+    /// record holds the collection (a key reads as the join of its records, §5.6).
+    pub fn read_with(&self, path: &[Step]) -> ReadWith {
+        let mut out = ReadWith::default();
+        self.reads_with(path, false, &mut out);
+        out
+    }
+
+    fn reads_with(&self, path: &[Step], other: bool, out: &mut ReadWith) {
+        match (path.split_first(), self) {
+            (None, _) if other => out.values.extend(self.elem_dots(None, None).iter().flat_map(|d| self.dot_values(d)).cloned()),
+            (Some((Step::Entry(at), rest)), Fragment::Map(m)) => {
+                for (id, e) in m.entries.iter().filter(|(id, _)| id.dot == at.dot || id.key().is_some() && id.key() == at.key()) {
+                    out.named |= at.key().is_some_and(Value::holds_reference_or_link);
+                    if let Some(f) = &e.frag {
+                        f.reads_with(rest, other || id != at, out);
+                    }
+                }
+            }
+            (Some((s, rest)), f) => f.step(s).into_iter().for_each(|f| f.reads_with(rest, other, out)),
+            _ => {}
+        }
+    }
+
+    /// Whether a read shows what lies at `path`: no enum on it is of another case, as far as this fragment says (§5.2).
+    pub fn shows(&self, path: &[Step]) -> bool {
+        let Some((s, rest)) = path.split_first() else { return true };
+        let shown = match (s, self) {
+            (Step::Case(c), Fragment::Enum(x)) => x.case.as_ref().is_none_or(|w| w.case == *c),
+            _ => true,
+        };
+        shown && self.step(s).is_none_or(|f| f.shows(rest))
+    }
+
+    /// Takes the elements of `dots` out of a map or set: those, without its reset and `W`; `None` for other encodings.
+    pub fn take_elems(&mut self, dots: &std::collections::BTreeSet<Dot>) -> Option<Fragment> {
+        Some(match self {
+            Fragment::Map(x) => {
+                let (out, rest) = std::mem::take(&mut x.entries).into_iter().partition(|(id, _)| dots.contains(&id.dot));
+                *x = Map::new(x.meta.clone(), rest);
+                Fragment::Map(Map::new(Meta::default(), out))
+            }
+            Fragment::Set(x) => {
+                let (out, rest) = std::mem::take(&mut x.elems).into_iter().partition(|(d, _)| dots.contains(d));
+                x.elems = rest;
+                Fragment::Set(Set::new(Meta::default(), out))
+            }
+            _ => return None,
+        })
+    }
+
     /// The same collection with no element and no reset or `W`; `None` for other encodings.
     pub fn emptied(&self) -> Option<Fragment> {
         self.elem_part(None, false)
@@ -263,6 +314,15 @@ impl Paths {
     }
 }
 
+/// What is read with a paged collection (`Fragment::read_with`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReadWith {
+    /// A key on its path that names a reference is here: it reads while anything below it does.
+    pub named: bool,
+    /// The keys or values with references held where the collection is, in other records of the keys on its path.
+    pub values: std::collections::BTreeSet<Value>,
+}
+
 /// What joining a delta can change in a paged state (`Fragment::touched_paths`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PagedTouch {
@@ -349,23 +409,27 @@ impl Fragment {
     }
 
     /// The creation stamp of map record `id` (§5.6).
-    pub fn entry_created(&self, id: &Eid) -> Option<&Stamp> {
+    pub(crate) fn entry_created(&self, id: &Eid) -> Option<&Stamp> {
         match self {
             Fragment::Map(m) => m.entries.get(id)?.created.as_ref(),
             _ => None,
         }
     }
 
-    /// A fragment holding `inner` at `path` (steps with their entry keys, which the steps
-    /// hold too, and creations) and nothing else; an entry step carries the record's creation
-    /// (so joining it alone restores the record with it).
-    pub fn wrap(path: &[(Step, Option<Value>, Option<Stamp>)], inner: Fragment) -> Fragment {
+    /// A fragment holding `inner` at `path` and nothing else: joined into a state, whose skeleton holds the creations of the
+    /// records on the path.
+    pub fn wrap(path: &[Step], inner: Fragment) -> Fragment {
+        Fragment::wrap_created(path.iter().map(|s| (s, None)), inner)
+    }
+
+    /// `wrap`, each entry step with its record's creation, so that it reads alone.
+    pub(crate) fn wrap_created<'a>(path: impl DoubleEndedIterator<Item = (&'a Step, Option<&'a Stamp>)>, inner: Fragment) -> Fragment {
         let mut f = inner;
-        for (s, _, created) in path.iter().rev() {
+        for (s, created) in path.rev() {
             f = match s {
                 Step::Field(id) => Fragment::Struct(Struct { meta: Meta::default(), fields: BTreeMap::from([(*id, f)]) }),
                 Step::Case(id) => Fragment::Enum(crate::fragment::Enum { meta: Meta::default(), case: None, payloads: BTreeMap::from([(*id, f)]) }),
-                Step::Entry(id) => Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(id.clone(), crate::fragment::Entry { reset: None, frag: Some(Box::new(f)), created: created.clone() })]))),
+                Step::Entry(id) => Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(id.clone(), crate::fragment::Entry { reset: None, frag: Some(Box::new(f)), created: created.cloned() })]))),
             };
         }
         f
@@ -504,6 +568,7 @@ fn touched_walk(d: &Fragment, t: &Paths, path: &mut Vec<Step>, out: &mut PagedTo
                 if e.reset.is_some() && t.next.keys().any(|x| matches!(x, Step::Entry(y) if y.dot == id.dot)) {
                     return None;
                 }
+                out.skeleton |= e.created.is_some();
                 match &e.frag {
                     Some(f) => v.push((s, &**f)),
                     None => out.skeleton = true,

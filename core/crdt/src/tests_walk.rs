@@ -4,7 +4,7 @@
 //! and the pages it writes are those of the whole state's encoding with those writes removed.
 
 use crate::codec::{encode_paged_snapshot, encode_snapshot};
-use crate::page::{KeyedPath, MemoryPages, PageParams, PageWalk, Paged, StoredPage};
+use crate::page::{MemoryPages, PageParams, PageWalk, Paged, StoredPage};
 use crate::paging::{Paths, Step};
 use crate::testutil::{frag, history_bulk, history_twins, history_with, mapply, snap_cx};
 use crate::wire::{Frontiers, Snapshot};
@@ -87,25 +87,6 @@ impl Kept {
             .collect()
     }
 
-    /// The path from the root to `p` with each entry step's key and creation (`Fragment::wrap`).
-    fn keyed(&self, p: &[Step]) -> Vec<(Step, Option<Value>, Option<crate::Stamp>)> {
-        let mut out = Vec::new();
-        let mut at = Some(&self.whole);
-        for s in p {
-            let created = match (s, at) {
-                (Step::Entry(id), Some(f)) => f.entry_created(id).cloned(),
-                _ => None,
-            };
-            let key = match s {
-                Step::Entry(id) => id.key().cloned(),
-                _ => None,
-            };
-            out.push((s.clone(), key, created));
-            at = at.and_then(|f| f.step(s));
-        }
-        out
-    }
-
     pub(crate) fn skeleton(&self) -> Fragment {
         self.whole.reduced(&self.paths)
     }
@@ -119,9 +100,6 @@ impl PageWalk for Kept {
         let (lo, hi, frag) = self.rows(path).get(i).cloned().ok_or(Error::Mismatch("no such page"))?;
         self.served += 1;
         Ok(StoredPage { lo, hi, frag })
-    }
-    fn keyed(&mut self, path: &[Step]) -> Result<KeyedPath, Error> {
-        Ok(Kept::keyed(self, path))
     }
     fn page_of(&mut self, path: &[Step], d: &Dot) -> Result<StoredPage, Error> {
         let (lo, hi, frag) = self.rows(path).iter().rfind(|(lo, _, _)| lo.as_ref().is_none_or(|lo| lo <= d)).cloned().ok_or(Error::Mismatch("no such page"))?;

@@ -110,9 +110,6 @@ impl PageWalk for Unpaged {
     fn page(&mut self, _: &[Step], _: usize) -> Result<StoredPage, Error> {
         Err(Error::Mismatch("a whole state has no pages"))
     }
-    fn keyed(&mut self, _: &[Step]) -> Result<KeyedPath, Error> {
-        Err(Error::Mismatch("a whole state has no pages"))
-    }
     fn page_of(&mut self, _: &[Step], _: &crate::Dot) -> Result<StoredPage, Error> {
         Err(Error::Mismatch("a whole state has no pages"))
     }
@@ -154,11 +151,8 @@ pub trait PageWalk {
     fn pages(&mut self, path: &[Step]) -> Result<usize, Error>;
     /// Its page `i` as stored: a run of its root elements, all above page `i - 1`'s, every
     /// collection kept as pages below them reduced (`Fragment::reduced`). A record holding only
-    /// such content may be missing from it.
+    /// such content keeps its creation there, and may be missing where it has none.
     fn page(&mut self, path: &[Step], i: usize) -> Result<StoredPage, Error>;
-    /// The path to the collection at `path` with each entry step's key and creation
-    /// (`Fragment::wrap`): what gives a record holding only paged content back.
-    fn keyed(&mut self, path: &[Step]) -> Result<KeyedPath, Error>;
     /// The page of the collection at `path` holding element `d` (the last whose first element is
     /// at or below it), as `page` serves it.
     fn page_of(&mut self, path: &[Step], d: &crate::Dot) -> Result<StoredPage, Error>;
@@ -166,9 +160,6 @@ pub trait PageWalk {
     /// (`Fragment::index_values`): a superset, in any order.
     fn dots_of(&mut self, path: &[Step], k: &osis_base::Value) -> Result<Vec<crate::Dot>, Error>;
 }
-
-/// A path with the keys and creations of its entry steps (`Fragment::wrap`).
-pub type KeyedPath = Vec<(Step, Option<osis_base::Value>, Option<crate::Stamp>)>;
 
 /// A page of a collection as stored: its elements from dot `lo` (`None`: the first page) to
 /// `hi` (`None`: the last), every record of a dot on one page.

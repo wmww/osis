@@ -81,6 +81,7 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
         return Ok(ch);
     }
     tx.ensure_touch(tid, ak, &touch)?;
+    tx.ensure_read_with(tid, ak, &delta, false)?;
     // joined in place (evicted on rollback), so a join costs O(delta), not a copy of the state
     let k = (*tid, ak.clone());
     tx.core.touch();
@@ -908,6 +909,7 @@ pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment
     tx.load_lazy(tid, ak)?;
     let touch = crate::engine::pages::touch_of(at, tx.core.pages.get(&k));
     tx.ensure_touch(tid, ak, &touch)?;
+    tx.ensure_read_with(tid, ak, at, true)?;
     let Some(mut st) = tx.core.states.get_mut(&k).and_then(Option::take) else { return Ok(()) };
     tx.core.touch();
     tx.core.wrote(k.clone());

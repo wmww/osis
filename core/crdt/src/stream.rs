@@ -21,7 +21,7 @@ use crate::seq::Seq;
 use crate::stamp::{Interner, Stamp, max_opt};
 use crate::wire::{Dec, DeltaCtx, DeltaKind, Frontiers, NONCE_LEN, Track, as_array};
 use osis_base::cbor::Item;
-use osis_base::{ActorId, CommitId, Value};
+use osis_base::{ActorId, CommitId};
 use std::collections::BTreeMap;
 
 /// A paged collection of the root left for streaming: its link list as written, its encoding,
@@ -59,7 +59,7 @@ pub enum Piece {
     /// first.
     Skeleton(Fragment),
     /// One leaf page's elements of the collection at `path`, as a fragment from the root
-    /// holding nothing else (`Fragment::wrap`; entry steps carry their creations), found `at`.
+    /// holding nothing else (`Fragment::wrap_created`; entry steps carry their creations), found `at`.
     Page { path: Vec<Step>, at: PageAt, fragment: Fragment },
 }
 
@@ -77,10 +77,10 @@ pub struct Head {
     pub facts: crate::wire::Facts,
 }
 
-/// A path's steps with their entry keys and creations (`Fragment::wrap`).
-type WrapPath = Vec<(Step, Option<Value>, Option<Stamp>)>;
+/// A path's steps with the creations of its entries (`Fragment::wrap_created`).
+type WrapPath = Vec<(Step, Option<Stamp>)>;
 
-/// A piece before wrapping: the entry steps' keys and creations come from the skeleton.
+/// A piece before wrapping: the entry steps' creations come from the skeleton.
 pub(crate) enum Raw<'w> {
     Skeleton(Fragment),
     Page(&'w WrapPath, PageAt, Fragment),
@@ -90,7 +90,7 @@ impl Raw<'_> {
     fn wrapped(self) -> Piece {
         match self {
             Raw::Skeleton(f) => Piece::Skeleton(f),
-            Raw::Page(w, at, f) => Piece::Page { path: w.iter().map(|x| x.0.clone()).collect(), at, fragment: Fragment::wrap(w, f) },
+            Raw::Page(w, at, f) => Piece::Page { path: w.iter().map(|x| x.0.clone()).collect(), at, fragment: Fragment::wrap_created(w.iter().map(|(s, c)| (s, c.as_ref())), f) },
         }
     }
 }
@@ -236,16 +236,16 @@ impl Opened {
     }
 }
 
-/// Entry steps with their keys and the skeleton's creations (`Fragment::wrap`).
+/// The steps with the skeleton's creations of their entries.
 fn wrap_path(root: &Fragment, path: &[Step]) -> WrapPath {
     let mut at = Some(root);
     let mut out = Vec::with_capacity(path.len());
     for s in path {
-        let (key, created) = match s {
-            Step::Entry(id) => (id.key().cloned(), at.and_then(|f| f.entry_created(id)).cloned()),
-            _ => (None, None),
+        let created = match s {
+            Step::Entry(id) => at.and_then(|f| f.entry_created(id)).cloned(),
+            _ => None,
         };
-        out.push((s.clone(), key, created));
+        out.push((s.clone(), created));
         at = at.and_then(|f| f.step(s));
     }
     out
