@@ -628,8 +628,8 @@ fn a_keys_further_dials_give_way_to_another_key() {
 #[test]
 fn a_dial_that_comes_up_as_it_ends_is_closed() {
     use osis_sync::Out;
-    let mut a = real_node(1, [1; 32]);
-    let mut b = real_node(2, [2; 32]);
+    let mut a = real_node(1, [1; 32], vec![]);
+    let mut b = real_node(2, [2; 32], vec![]);
     let root = b.engine().root();
     let urls = vec!["peer://10.0.0.1:1".to_string(), "peer://10.0.0.2:1".to_string()];
     let peers = vec![DialHint { name: b.engine().name_on(&root).unwrap(), dialable: [2; 32], urls }];
@@ -1026,29 +1026,29 @@ fn apply_orders_closes_and_the_wake_last() {
 
 // ---- by hand: the product's links over real QUIC ----
 
-/// A node over in-memory disks, on the system clock.
-fn real_node(seed: u64, key: [u8; 32]) -> osis_sync::Node {
+/// A node over in-memory disks, on the system clock, configured to dial `dial`.
+fn real_node(seed: u64, key: [u8; 32], dial: Vec<(Option<osis_sync::opens::Name>, Address)>) -> osis_sync::Node {
     use osis_crypto::SeededRng;
     use osis_store::{MemoryBackend, MemoryRoot};
     let clock: Arc<dyn osis_base::Clock> = Arc::new(osis_base::SystemClock);
     let [part, store] = osis_store::Store::create_parts(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), Default::default(), &mut SeededRng::from_u64(seed ^ 3)).unwrap();
     let store = osis_sync::Store::open(store, Box::new(SeededRng::from_u64(seed ^ 1))).unwrap();
     let engine = osis_engine::Engine::create(part, store.cipher(), clock, Box::new(SeededRng::from_u64(seed))).unwrap();
-    let cfg = osis_sync::SyncConfig { key: Some(osis_sync::NodeKey(key)), ..osis_sync::SyncConfig::default() };
+    let cfg = osis_sync::SyncConfig { key: Some(osis_sync::NodeKey(key)), dial, ..osis_sync::SyncConfig::default() };
     osis_sync::Node::open(engine, store, cfg, Box::new(SeededRng::from_u64(seed ^ 2)))
 }
 
-/// Node A, handed B's locator, dials B over `ta`/`tb` (B listening at `url`) through
+/// Node A, handed B's locator and told its address, dials B over `ta`/`tb` (B listening at `url`) through
 /// `TransportLinks`: the dial comes up and B's session answers (Hello, proofs, opens).
 async fn dial_up<T: osis_transport::Transport>(ta: T, tb: T, url: &str) {
     use osis_sync::driver::links::TransportLinks;
     use osis_transport::StaticSecret;
     let clock: Arc<dyn osis_base::Clock> = Arc::new(osis_base::SystemClock);
     let (sa, sb) = (StaticSecret::from_bytes([0xa1; 32]), StaticSecret::from_bytes([0xb2; 32]));
-    let mut b = real_node(2, sb.public_key());
+    let mut b = real_node(2, sb.public_key(), vec![]);
     let mut lb = TransportLinks::new(Arc::new(tb), clock.clone());
     let addr_b = lb.listen(osis_sync::Listening::Urls, &[url.to_string()], &sb).await.unwrap().remove(0);
-    let mut a = real_node(1, sa.public_key());
+    let mut a = real_node(1, sa.public_key(), vec![(None, addr_b.clone())]);
     let mut la = TransportLinks::new(Arc::new(ta), clock.clone());
     let root = b.engine().root();
     let peers = vec![DialHint { name: b.engine().name_on(&root).expect("it writes its node root"), dialable: addr_b.key, urls: vec![addr_b.url.clone()] }];
