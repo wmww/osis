@@ -70,16 +70,21 @@ pub(crate) fn family(k: &[u8]) -> &[u8] {
 }
 
 impl Engine {
-    /// Takes a package as a unit's blob brings it.
+    /// Takes a package as a unit's blob brings it, an ephemeral commit in memory.
     #[doc(hidden)]
     pub fn take_package(&mut self, pack: &Package) -> Result<crate::Ingested> {
         self.note_under(pack);
-        self.ingest(&pack.bytes, pack.blobs.clone())
+        match osis_commit::CommitBlob::decode(&pack.bytes) {
+            Ok(b) if b.header.ephemeral.is_some() => {
+                self.run(|tx| tx.in_class(true, |tx| tx.store_blobs(pack.blobs.clone())))?;
+                self.ingest_memory(&pack.bytes)
+            }
+            _ => self.ingest(&pack.bytes, pack.blobs.clone()),
+        }
     }
 
     /// Notes what the parts of `pack` came under, for the ingest that follows.
-    #[doc(hidden)]
-    pub fn note_under(&mut self, pack: &Package) {
+    fn note_under(&mut self, pack: &Package) {
         if !pack.under.is_empty() {
             self.core.units.came_under(pack.id, pack.under.clone());
         }
@@ -179,6 +184,11 @@ impl Engine {
         m.unchecked();
         m.commit_form();
         let memory = !m.aspects.is_empty() && m.aspects.keys().all(|k| k.1.ephemeral());
+        // a rotation due goes first, for good: under a key only made and undone nobody could open it
+        let written = m.aspects.keys().filter(|k| !osis_schema::core_types::is_role_aspect(k.1.as_str())).map(|k| k.0);
+        let purged = m.purge.iter().filter(|i| !i.destroys()).map(|i| *i.tid()).chain(m.purge_named.iter().map(|x| x.1));
+        let things: BTreeSet<Tid> = written.chain(purged).filter(|t| self.core.exists(t)).collect();
+        self.run(|tx| super::write::ready_to_write(tx, &Default::default(), &things))?;
         let mut made = Vec::new();
         let id = self.undone(|tx| {
             tx.in_class(memory, |tx| {

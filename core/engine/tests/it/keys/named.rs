@@ -99,6 +99,7 @@ fn names_every_id(hostile: Role, act: impl Fn(&mut World)) {
     }
     assert!(taken > 20, "{taken} taken");
     w.tell();
+    assert!(hostile == Admin || w.nodes[0].engine.header(&made.id()).is_some(), "the one it signed first is taken too");
     let all = w.makes_of(0, &t);
     // of those it did not revoke
     let still = |w: &World, a: &str| w.nodes[0].engine.core.role_now(&w.who(a), &t) >= Some(Read);

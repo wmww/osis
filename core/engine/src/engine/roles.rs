@@ -93,7 +93,7 @@ impl State {
     /// Whether this node waits for a `retention^.0` setting on `t` while it holds none valid: a held
     /// header lists a valid part there not received yet, and no complete pass of `t`'s units begun
     /// after this node started waiting ended without it (`waits::missing`). What it writes is
-    /// written under the setting (spec/history.md §3 The setting, Waiting for it).
+    /// written under the setting (spec/history.md §3 Waiting for the setting).
     pub(crate) fn awaits_setting(&self, t: &Tid) -> bool {
         crate::waits::missing::waiting(self, t) && crate::apply::validity::settings(self, t).is_empty()
     }

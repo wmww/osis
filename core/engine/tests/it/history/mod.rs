@@ -982,6 +982,7 @@ impl Run {
                 let Some(commit) = made else { return Ok(false) };
                 let forged = e.take_forged(&commit);
                 let h = e.header(&commit).unwrap_or_else(|| header(forged.as_ref().unwrap()));
+                assert!(h.ephemeral.is_none() || e.holds_memory(&commit), "its own node takes it as from a peer");
                 self.forged.extend(forged.map(|p| (commit, (i, p))));
                 for (n, on) in names {
                     let a = &h.aspects[h.aspect_index(&on.0, on.1.as_str()).unwrap()];

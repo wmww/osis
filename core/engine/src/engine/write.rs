@@ -343,8 +343,8 @@ pub(crate) fn ready_to_write(tx: &mut Tx<'_>, creates: &Creates, things: &BTreeS
             crate::keys::act::ready(tx, *t, &mut crate::flows::Done::default())?;
         }
         if !tx.core.may_encrypt(t) {
-            let reads = tx.core.role_here(t) >= Some(Role::Read);
-            return Err(if reads && tx.core.write_key(t).is_none() { Error::NotHeld(*t) } else { Error::Permission { tid: *t, needs: Role::Write } });
+            let writes = tx.core.role_here(t) >= Some(Role::Write);
+            return Err(if writes && tx.core.write_key(t).is_none() { Error::NotHeld(*t) } else { Error::Permission { tid: *t, needs: Role::Write } });
         }
     }
     Ok(())
@@ -769,8 +769,6 @@ struct Author {
     node: ActorId,
     level: Role,
     by: osis_crypto::ActingSecrets,
-    /// What it needs, by thing.
-    on: Vec<(Tid, Role)>,
 }
 
 /// The author of `m`: the one it names, else whom it mints with, else the actor of this node's with a role for
@@ -815,13 +813,13 @@ fn author_of(core: &Core, m: &mut Mutation) -> Result<Author> {
         }
     }
     let by = m.by.take().or_else(|| core.acting_keys(&node, level)).ok_or(on.first().map_or(Error::NotActing(node), |x| Error::Permission { tid: x.0, needs: level }))?;
-    Ok(Author { node, level, by, on })
+    Ok(Author { node, level, by })
 }
 
 /// `commit_as` for any mutation.
 fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Result<Option<CommitId>> {
     tx.core.work.own_made += 1;
-    let Author { node, level, by, on } = author_of(tx.core, &mut m)?;
+    let Author { node, level, by } = author_of(tx.core, &mut m)?;
     if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.list.is_none()) {
         return Err(Error::Misuse("an undo mutation carries no other ops"));
     }
@@ -832,14 +830,6 @@ fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Res
         if tx.core.created(t).is_some_and(|r| r != rec || tx.core.carrying_record(t).next().is_some()) {
             return Err(Error::Misuse("thing already exists"));
         }
-    }
-    // a thing's record is durable: a memory commit carries none (spec/commits.md §2)
-    if memory && !m.creates.is_empty() {
-        return Err(Error::Misuse("a memory commit creates nothing"));
-    }
-    // an aspect's class is its key's `+` marker (spec/commits.md §2)
-    if m.aspects.keys().any(|(_, ak)| !crate::apply::fits_class(ak, memory)) {
-        return Err(Error::Misuse(if memory { "a memory commit writes ephemeral aspects only" } else { "a durable commit writes durable aspects only" }));
     }
     // a node writes only what it holds (spec/sync-set.md §2 Writing, Minting a thing): every thing
     // the commit makes, and every thing it writes not held as it writes, must be held at the
@@ -856,11 +846,12 @@ fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Res
     for k in dead {
         m.aspects.entry(k).or_default();
     }
+    // an aspect's class is its key's `+` marker (spec/commits.md §2); a thing's record is durable
+    if m.aspects.keys().any(|(_, ak)| !crate::apply::fits_class(ak, memory)) {
+        return Err(Error::Misuse(if memory { "a memory commit writes ephemeral aspects only" } else { "a durable commit writes durable aspects only" }));
+    }
     let role_commit = m.aspects.keys().any(|(_, ak)| ak.as_str() != CREATED.ak() && is_role_aspect(ak.as_str()));
     let content = m.aspects.keys().any(|(_, ak)| ak.as_str() != CREATED.ak() && !is_role_aspect(ak.as_str()));
-    if role_commit && content {
-        return Err(Error::Misuse("a commit is either a content or a role commit"));
-    }
     // records alone travel as a role commit: what judging roles needs, fetched first
     // (spec/commits.md §2)
     let records_only = !content && !role_commit && !m.aspects.is_empty() && m.creates.values().all(|r| r.expires.is_none());
@@ -871,20 +862,10 @@ fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Res
     let kind = if role_commit || records_only || destroys { Kind::Role } else { Kind::Content };
     if kind == Kind::Content {
         let things: BTreeSet<Tid> = m.aspects.keys().map(|(t, _)| *t).collect();
-        // whoever may not write is told that ahead of what else is lacking
-        if !m.unchecked && let Some((t, r)) = on.iter().find(|(t, r)| tx.core.exists(t) && !tx.core.fork_pending(t) && tx.core.role_now(&node, t) < Some(*r)) {
-            return Err(Error::Permission { tid: *t, needs: *r });
-        }
         ready_to_write(tx, &m.creates, &things)?;
     }
     // stamped after the rotations it waits for
     let ts = m.ts.unwrap_or_else(|| tx.core.next_ts());
-    // `created.0` expires with its record (spec/history.md §11 Destruction)
-    for (&t, rec) in &m.creates {
-        if rec.expires.is_some_and(|x| x <= ts.wall_ms().0) {
-            return Err(Error::Clash(format!("{t} expires at {}, which has passed", rec.expires.unwrap_or(0))));
-        }
-    }
     if let Some(u) = m.undoes {
         return crate::undo::undo_in(tx, u, (by, level), m.ts, m.confined, then).map(Some).or_else(|e| match e {
             Error::Misuse("nothing to undo") => Ok(None),
@@ -948,11 +929,12 @@ fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Res
                 return Err(Error::Misuse(FIRE_IN_NO_HISTORY));
             }
         }
-        // a role commit never expires, so it creates no expiring thing
+        // `created.0` expires with its record (spec/history.md §11 Destruction), which no write does before its own `ts`, nor a
+        // role commit at all
         if ak.as_str() == CREATED.ak() && let Some(want) = base.creates.get(&tid).map(|r| r.expires)
             && settled.expires != want
         {
-            return Err(Error::Clash(format!("{tid} expires, and a commit of roles does not: create it in a write of its own")));
+            return Err(Error::Clash(format!("{tid} cannot be made to expire at {}: that has passed, or the commit is one of roles, which never expires", want.unwrap_or(0))));
         }
         aspects.push(((tid, ak), am, settled));
     }

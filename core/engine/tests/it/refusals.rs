@@ -1,7 +1,7 @@
 //! What a node refuses to write, and why: one act a row, with the error. Nothing of a refused act is written.
 
 use crate::common::*;
-use osis_base::{ActorId, Tid, Role, Strong, Value};
+use osis_base::{ActorId, Classified, Role, Strong, Tid, Value};
 use osis_engine::flows::Lowering;
 use osis_engine::{Error, Mutation, Result};
 use osis_schema::History;
@@ -61,6 +61,21 @@ const ROWS: &[Row] = &[
     ("writes that end as they are made", 0, |p, _, t| retain(p, t, RetentionEntry { expires: Some(0), ..Default::default() }), |e| matches!(e, Error::Misuse(_))),
     ("a value said to replace a fire", 0, |p, _, t| { let mut m = Mutation::new(); m.set(t, &REG, &s("x"))?; m.replaces(t, &REG.name(), osis_base::CommitId([7; 32]))?; p.commit(m).map(drop) }, |e| matches!(e, Error::Misuse(_))),
     ("a destruction beside a write on another thing", 0, |p, _, t| { let mut m = Mutation::new(); let me = p.engine.node_actor(); let x = p.engine.new_thing(&mut m, me); m.set(x, &REG, &s("x"))?.destroy(t)?; p.commit(m).map(drop) }, |e| matches!(e, Error::Misuse("a destruction is a commit of its own"))),
+    ("a fire edited where fires are final", 0, |p, _, t| {
+        retain(p, t, RetentionEntry { history: Some(History::Forever), r#final: true, ..Default::default() })?;
+        let on = ak("t:ping~0");
+        let fires = |v: &str| { let mut m = Mutation::new(); m.op(t, &on, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Set(s(v)) }).unwrap(); m };
+        let first = p.commit(fires("one"))?.unwrap();
+        let mut m = fires("two");
+        m.replaces(t, &on, first)?;
+        p.commit(m).map(drop)
+    }, |e| matches!(e, Error::Misuse(_))),
+    ("a role beside a value", 0, |p, _, t| { let mut m = Mutation::new(); m.set(t, &REG, &s("x"))?; m.op(t, &ct::ROLES, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Remove(Value::Bytes(vec![7; 32])) })?; p.commit(m).map(drop) }, |e| matches!(e, Error::Data(_))),
+    ("a thing nothing holds", 0, |p, who, _| { let mut m = Mutation::new(); m.create(p.engine.thing_record(who[0], None)); p.commit(m).map(drop) }, |e| matches!(e, Error::NotHeld(_))),
+    ("a thing made twice", 0, |p, _, t| { let mut m = Mutation::new(); m.create(p.engine.get_typed(&t, &ct::CREATED)?.unwrap()); m.set(t, &REG, &s("x"))?; p.commit(m).map(drop) }, |e| matches!(e, Error::Misuse("thing already exists"))),
+    ("a thing that ended before it was made", 0, |p, who, _| { let mut m = Mutation::new(); p.engine.new_expiring_thing(&mut m, who[0], Some(T0)); p.clock.advance(1_000); p.commit(m).map(drop) }, |e| matches!(e, Error::Clash(_))),
+    ("a thing that ends, made in a commit of roles", 0, |p, who, _| { let mut m = Mutation::new(); let at = osis_base::Time(p.engine.wall().0 + 60_000); let x = p.engine.new_expiring_thing(&mut m, who[0], Some(at)); m.op(x, &ct::ROLES, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Remove(Value::Bytes(vec![7; 32])) })?; p.commit(m).map(drop) }, |e| matches!(e, Error::Clash(_))),
+    ("an ephemeral value in a durable commit", 0, |p, _, t| { let mut m = Mutation::new(); m.set(t, &LOG, &Value::List(vec![s("x")]))?; p.engine.commit(m).map(drop) }, |e| matches!(e, Error::Misuse(_))),
     ("a value of another type", 0, |p, _, t| { let mut m = Mutation::new(); m.set(t, &REG, &Value::Int(3))?; p.commit(m).map(drop) }, |e| matches!(e, Error::Path(_))),
 ];
 
@@ -82,4 +97,57 @@ fn what_a_node_refuses_to_write() {
     let mut w = set();
     let (me, t) = (w.who[0], w.t);
     w.nodes[0].engine.leaving_adminless(|e| e.lower(&t, &Lowering { actor: me, new: None, retain: None })).unwrap();
+}
+
+// spec/history.md §3 Waiting for the setting: a node that knows of a setting it does not hold writes nothing until it comes.
+#[test]
+fn a_write_waits_for_the_setting_it_is_under() {
+    let mut w = set();
+    let writes = |p: &mut Peer| { let mut m = Mutation::new(); m.set(w.t, &REG, &s("x")).unwrap(); p.commit(m) };
+    let mut m = Mutation::new();
+    m.set(w.t, &REG, &s("kept")).unwrap();
+    m.set(w.t, &ct::RETENTION, &RetentionSetting { default: Some(History::Forever.into()), ..Default::default() }).unwrap();
+    let c = w.nodes[0].commit(m).unwrap().unwrap();
+    let whole = w.nodes[0].engine.package(&c).unwrap().unwrap();
+    let mut b = osis_commit::CommitBlob::decode(&whole.bytes).unwrap();
+    let setting = b.header.aspect_index(&w.t, ct::RETENTION.name().as_str()).unwrap();
+    b.parts.retain(|p| p.ai != setting);
+    w.nodes[1].receive(&Package { bytes: b.encode(), ..whole.clone() }).unwrap();
+    assert!(matches!(writes(&mut w.nodes[1]), Err(Error::Permission { needs: Role::Write, .. })));
+    w.nodes[1].receive(&whole).unwrap();
+    writes(&mut w.nodes[1]).unwrap().unwrap();
+}
+
+// spec/commits.md §4 Judged alone: a commit none of whose parts is any good is refused as it comes, nothing of it held.
+#[test]
+fn a_commit_of_bad_parts_alone_is_not_held() {
+    let mut w = set();
+    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    let ts = osis_base::Ts::make(w.nodes[1].engine.wall(), 0).unwrap();
+    let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, osis_commit::Form::Session([9; 16]));
+    let mut part = osis_commit::AspectWrite::new(w.t, REG.name(), 1, 2, osis_base::encode(&Value::List(vec![s("no delta")])));
+    part.purge_by = osis_base::PurgeBy::Writer;
+    cb.aspects.push(part);
+    let b = sign(&mut w.nodes[1], cb);
+    let e = &mut w.nodes[0].engine;
+    let got = e.ingest(&b.encode(), Vec::new());
+    assert!(got.as_ref().is_err_and(|e| e.class() == osis_base::ErrorClass::BadInput), "{got:?}");
+    assert!(!e.holds_commit(&b.id()) && !e.pends(&b.id()));
+}
+
+// spec/validity.md §2: a write its own node judges invalid is refused, not sent: one dated before its writer could write.
+#[test]
+fn a_write_dated_before_its_role_is_refused() {
+    let mut w = set();
+    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    w.nodes[0].engine.grant(&w.t, w.who[2], &grant(Role::Write)).unwrap();
+    for x in on(&mut w.nodes[0], &w.t) {
+        w.nodes[2].receive(&x).unwrap();
+    }
+    w.nodes[2].engine.passes_in_flight(&Default::default()).unwrap();
+    let writes = |p: &mut Peer, at: osis_base::Time| { let mut m = Mutation::new(); m.set(w.t, &REG, &s("x")).unwrap().dated(osis_base::Ts::make(at, 0).unwrap()); p.commit(m) };
+    w.nodes[2].clock.advance(1_000);
+    let (then, now) = (osis_base::Time(T0.0 + 500), w.nodes[2].engine.wall());
+    assert!(matches!(writes(&mut w.nodes[2], then), Err(Error::Permission { .. })));
+    writes(&mut w.nodes[2], now).unwrap().unwrap();
 }

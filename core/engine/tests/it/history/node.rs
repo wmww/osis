@@ -260,11 +260,8 @@ fn is_ephemeral(pack: &Package) -> bool {
 /// `p` receives a commit, ephemeral or not. One with a bad part is told as refused though the rest of it
 /// is taken (spec/commits.md §4 Judged alone).
 pub fn take(p: &mut Peer, pack: &Package) -> Result<(), Error> {
-    if let Ok(b) = osis_commit::CommitBlob::decode(&pack.bytes)
-        && b.header.ephemeral.is_some()
-    {
-        p.engine.note_under(pack);
-        return p.engine.ingest_memory(&pack.bytes).map(|_| ());
+    if is_ephemeral(pack) {
+        return p.engine.take_package(pack).map(|_| ());
     }
     match p.receive(pack) {
         Err(e) if e.class() != osis_base::ErrorClass::BadInput || p.engine.header(&pack.id).is_none() => Err(e),
