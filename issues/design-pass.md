@@ -1,5 +1,5 @@
 # What the next design pass has to settle
-> Summary: The open design problems and untraced rule faults blocking the `osis-perm` rebuild and merge of `plumb-opaque-actors`, separated from pre-existing `main` design questions and already-settled items.
+> Summary: The open design problems blocking the `osis-perm` rebuild and merge of `plumb-opaque-actors`, separated from pre-existing `main` design questions and already-settled items.
 > Priority: critical
 > Tags: spec, perm, keys, engine, sync, tess-call
 
@@ -20,7 +20,7 @@ Most come down to one question: **when somebody is removed, or an actor's keys c
 
 ### 1. Whose commit it is once an actor's keys change (convergence vs. gap safety)
 The core open problem of the pass.
-- **Current branch**: counts a commit signed by replaced keys if received *in time* **or** vouched for. Keeping unvouched commits by arrival time breaks convergence (issues/kept-where-had-in-time-alone.md) and forces date-takings and a separate hidden-role-commit pending path (issues/simplify-successions.md). *(Note: issues/a-thing-counts-as-read-too-early.md is a one-line implementation bug under that hidden-commit path, not a design problem.)*
+- **Current branch**: counts a commit signed by replaced keys if received *in time* **or** vouched for. Keeping unvouched commits by arrival time breaks convergence (issues/kept-where-had-in-time-alone.md) and forces date-takings and a separate hidden-role-commit pending path (issues/simplify-successions.md). *(Note: issues/a-thing-counts-as-read-too-early.md is a small implementation bug under that hidden-commit path, not a design problem, and whoever serves a newcomer can use it.)*
 - **First rebuild attempt** (`git show 1bd433a115:notes/studies/whose-commit.md`): tried counting what a node *had* until the actor's *answer* arrives on the thing. Its own Attacked section showed that **the principle fails** (nodes with the same commits diverge outside any fork until the answer arrives, and forever if nobody behind the actor opens the thing again) and surfaced eight more faults (unscoped names, two honest answers ending each other, key levels, may-grant, leaves, keys at second hand, closed actors).
 - **The other side of the dilemma**: letting a role commit by replaced keys fall until a vouch comes brings a revoked admin back, who can make that last.
 - **The proposal that came of both** (notes/studies/whose-commit.md as it is now; nothing is built on it): such a role commit is a fork that is shown, each node staying on what it read before, until somebody who may vouches. Content counts once vouched for, as vision has it. Arrival decides what a node vouches for and its side, and nothing else. Its author finds it to be today's design with the rule on arrival put right, so an edit of osis-perm and not a rebuild. Three questions for Tess stand at its end; the heaviest: at a node that a lost phone reaches before the news does, what it signs counts until somebody opens the thing, which is longer than today. Its section Attacked says what is wrong with it: the principle stands, but by the rules on answers, dates and newcomers a revoked admin can come back, in two cases at every node and unshown.
@@ -38,9 +38,8 @@ The base design is in `vision/crypto.md` and issues/path-keys.md / issues/multi-
 ### 4. A made-up fork hides honest text
 issues/a-made-up-fork-hides-text.md: honest text encrypted under a key made by a now-contested revoke disappears at honest nodes once a revoked admin reveals a conflicting revoke. Needs a clean rule for keys made before a fork opened.
 
-### 5. Untraced rule/model faults (being traced; may reveal rule bugs)
-- `osis-perm` and `roles-model` disagree on 74 of 200,000 random worlds, 22 in what role a grant gives, in 16 of which the code gives more (a gate lists some 31, as it stops early; it fails the merge gate): issues/perm-and-the-model-differ-on-a-hidden-vouch.md.
-- A user's choice in a fork can pick a side outside the open reading, risking a blind store refusing a valid party or dropping keys it needs: issues/a-chosen-side-outside-the-open-reading.md.
+### 5. A side that trust holds up against itself
+What a node trusted stays standing though a side chosen after takes its ground away (spec/validity.md §1.5, 2 and §5.2). So it may offer a side that no newcomer or blind store comes to, and somebody revoked can bring that about. No key is lost by it. Traced, a fault of the rule: issues/a-chosen-side-outside-the-open-reading.md. `osis-perm` and `roles-model` read it alike, as they do 200,000 random worlds.
 
 ### 6. Forks spec and blind-store key forks
 Tess is rewriting `vision/forks.md`. Align #1–#5 with it, plus whether a blind store with a user can pick a side of a fork of an actor's keys (issues/a-rival-of-keys-lives-on-at-a-store.md).
@@ -55,6 +54,7 @@ Tess's call whether to settle any of these now or leave them after the merge:
 6. **Revoke list storage** (issues/revoke-list-cost.md): the 2M cap and O(n) walking/memory have a known fix (sorted chunk-tree seek); only accepting 34 B/commit permanently for accessible history is a trade-off.
 7. **Resource limits / DoS bounds** (issues/resource-limits.md, notes/resource-limits-design.md): peer record eviction and unbounded backdated role commits (post-merge hardening).
 8. **CRDT put over an expiring/purged entry** (issues/put-over-an-expiring-entry.md): pre-existing CRDT/purge bug, belongs with issues/purge-history-expiry.md.
+9. **Role commits kept after a role is lost** (issues/revoked-holds-what-never-held-lacks.md): the spec keeps them while a strong reaches the thing, against *Revoked is never held*. One who left keeps the last data key sealed to itself.
 
 ## What binds
 - `vision/`, especially `vision/permissions.md` (`Vouches`: receipt decides who may vouch, and the vouch keeps a commit; `Indirect revocation`: best-effort) and `vision/crypto.md` (`Acting keys`, `Succession`, `Actor path`, `Path keys`, `Commit`). `vision/forks.md` is under maintenance; its older text (`git show f34b960802^:vision/forks.md`) is a guide to intent.
