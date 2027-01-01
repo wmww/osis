@@ -46,7 +46,7 @@
 - **Text deletes by a flag, lists by resetting the element.** Text content never changes, so clearing the flag restores it. A list element's content merges, and a flag would hide newer nested writes from nodes that started from a snapshot.
 - **Order comes from valid writes only.** An element anchored at an invalid one lands at the end. Keeping the invalid one as a hidden anchor let a revoked writer keep steering the order.
 - A move writes positions only for the moved range's roots. A cycle of moves is broken by demoting the oldest, the one the other movers did not know about.
-- **Sibling keys**: undoing a move carries the restored write's old key, so the element returns exactly where it was.
+- **Sibling keys**: undoing a move carries the restored write's old key, so the element returns where it was (but issues/undo-among-crossed-moves.md).
 - Siblings sort newest first, so a newer insert lands nearer its anchor.
 
 ## What a reader takes
@@ -67,6 +67,7 @@ All converge.
 - A changed list entry the diff does not pair becomes a delete and an insert, losing concurrent edits to it. Apps that edit list entries concurrently use path ops.
 - Undo steps back through repeated edits of one position without judging which are in effect: a later edit by anyone to an equal value is overwritten.
 - Undoing the first write of a struct's plain field leaves the value (issues/undo-keeps-a-first-field.md).
+- Undoing a move where concurrent moves crossed may leave an element at another place (issues/undo-among-crossed-moves.md).
 - Un-merge restores what an invalid write replaced only from bodies still held somewhere.
 - Forged copies of one write join by a fixed order, so every node agrees on the forger's pick. That is no more than writing a new value.
 

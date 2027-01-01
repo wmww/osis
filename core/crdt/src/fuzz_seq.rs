@@ -589,7 +589,7 @@ impl World {
         }
         // (a list item's field first written in a present item stays: no nested register reset;
         // an element moved whose `cur` was demoted before comes back with a newer stamp, so it
-        // can demote differently: notes/crdt.md Sibling keys)
+        // can demote differently: issues/undo-among-crossed-moves.md)
         let was = match &st {
             Fragment::Seq(sq) => crate::linearize::demoted(sq.elems()),
             _ => Vec::new(),

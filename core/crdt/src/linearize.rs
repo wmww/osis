@@ -15,7 +15,7 @@ use crate::seq::{Anchor, PosW, SeqElem, sib_key};
 use crate::seq_span::{Elems, nth, piece};
 use crate::stamp::{Dot, SourceKind, Stamp};
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// A record or a piece of a range record.
 pub(crate) struct Node<'a> {
@@ -37,10 +37,8 @@ pub(crate) struct Placed<'a> {
     pub head: Vec<bool>,
     /// Nodes on a cycle some demotion broke (§6.2).
     pub cyc: Vec<usize>,
-    /// Nodes whose `cur` was demoted (§6.2 step 2): undoing a move of one is not checked for
-    /// restoring the read (`fuzz_seq`).
-    #[cfg(fuzzing)]
-    pub demoted: Vec<usize>,
+    /// Each real node's candidate (§6.2): 0 `cur`, 1 `prev`, 2 `END`, which one without a position write has as 0.
+    pub cand: Vec<u8>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -211,9 +209,8 @@ pub(crate) fn place_idx(elems: &Elems) -> Placed<'_> {
     let cyc = break_cycles(&mut g);
     let (order, parent) = traverse(&g);
     let head = g.edge.iter().take(real).map(|e| *e == Edge::Head).collect();
-    // a node with a position write off candidate 0 (one with none starts on END)
-    #[cfg(fuzzing)]
-    let demoted = (0..real).filter(|i| g.cand.get(*i).is_some_and(|c| *c != 0)).collect();
+    g.cand.truncate(real);
+    let cand = std::mem::take(&mut g.cand);
     drop(g);
     Placed {
         nodes,
@@ -222,9 +219,14 @@ pub(crate) fn place_idx(elems: &Elems) -> Placed<'_> {
         waiting: virt.into_iter().collect(),
         head,
         cyc,
-        #[cfg(fuzzing)]
-        demoted,
+        cand,
     }
+}
+
+/// The position write each of `dots` is placed by (§6.2), of those not on `END`.
+pub(crate) fn chosen(elems: &Elems, dots: &std::collections::BTreeSet<&Dot>) -> BTreeMap<Dot, PosW> {
+    let p = place_idx(elems);
+    p.nodes.iter().zip(&p.cand).filter(|(n, _)| dots.contains(&*n.dot)).filter_map(|(n, c)| Some((n.dot.clone().into_owned(), n.elem.pos.get(usize::from(*c))?.clone()))).collect()
 }
 
 /// Places the elements of a sequence (§6), by dot.
@@ -237,7 +239,7 @@ pub(crate) fn place(elems: &Elems, text: bool) -> crate::seq_lin::Placement {
 #[cfg(fuzzing)]
 pub(crate) fn demoted(elems: &Elems) -> Vec<Dot> {
     let p = place_idx(elems);
-    p.demoted.iter().filter_map(|i| p.nodes.get(*i)).map(|n| n.dot.clone().into_owned()).collect()
+    p.nodes.iter().zip(&p.cand).filter(|(_, c)| **c != 0).map(|(n, _)| n.dot.clone().into_owned()).collect()
 }
 
 #[cfg(test)]

@@ -317,6 +317,9 @@ pub(crate) fn undo<V: View>(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, bef
     let r = w.delta_stamp();
     let mut out = Seq::empty(text);
     let mut moves: Vec<(Stamp, Dot, Anchor, Stamp)> = Vec::new();
+    // where each element moved stood before: by the write it was placed by, which need not be its latest (§6.2)
+    let moved: std::collections::BTreeSet<&Dot> = undone.elems().iter().filter(|(d, e)| e.pos.iter().any(|p| p.0.dot != **d)).map(|(d, _)| d).collect();
+    let stood = before.filter(|_| !moved.is_empty()).map(|b| crate::linearize::chosen(b.elems(), &moved)).unwrap_or_default();
     let mut reinsert: Vec<(Dot, Value)> = Vec::new();
     for (dot, el) in &expand(undone.elems().clone()) {
         let now = cur.and_then(|c| c.elems().elem(dot));
@@ -354,11 +357,11 @@ pub(crate) fn undo<V: View>(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, bef
             }
             _ => {}
         }
-        // position writes: back to the pre-move anchor and sibling key while the element sits
+        // position writes: back to the anchor and sibling key it was placed by while the element sits
         // where the undone write put it (an undo restoring that place included)
         for p in el.pos.iter().filter(|p| p.0.dot != *dot) {
             let at = now.and_then(|n| n.pos.first()).is_some_and(|c| c.1 == p.1 && sib_key(c) == sib_key(p));
-            if let Some(b) = pre.and_then(|e| e.pos.first()).filter(|_| at) {
+            if let Some(b) = stood.get(dot).or_else(|| pre.and_then(|e| e.pos.first())).filter(|_| at) {
                 moves.push((b.0.clone(), dot.clone(), b.1.clone(), sib_key(b).clone()));
             }
         }

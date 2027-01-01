@@ -92,15 +92,32 @@ fn undone(s: &Fragment, before: &Fragment, u: &Undone, t: u64, view: &TyView) ->
     (d, w.range(), after)
 }
 
-/// Whether every struct in `v`, of `ty`, has all its fields: the first write of a plain field is not undone
+/// Takes out of `got`, of `ty`, each struct's plain fields that `want` lacks: the first write of one is not undone
 /// (issues/undo-keeps-a-first-field.md).
-fn whole(ty: &Ty, v: Option<&Value>) -> bool {
-    match (ty, v) {
-        (Ty::Struct(fs), Some(Value::Map(m))) => fs.iter().all(|(id, t)| m.get(&Value::Int(*id as i64)).is_some_and(|x| whole(t, Some(x)))),
-        (Ty::Enum(cs), Some(Value::Enum(id, p))) => cs[id].as_ref().is_none_or(|t| whole(t, p.as_deref())),
-        (Ty::Map(_, t), Some(Value::Map(m))) => m.values().all(|x| whole(t, Some(x))),
-        (Ty::List(t), Some(Value::List(l))) => l.iter().all(|x| whole(t, Some(x))),
-        _ => true,
+fn without_first_fields(ty: &Ty, got: &mut Value, want: &Value) {
+    match (ty, got, want) {
+        (Ty::Struct(fs), Value::Map(g), Value::Map(w)) => {
+            for (id, t) in fs {
+                let k = Value::Int(*id as i64);
+                match (g.get_mut(&k), w.get(&k)) {
+                    (Some(g), Some(w)) => without_first_fields(t, g, w),
+                    (Some(_), None) if *t == Ty::Register => drop(g.remove(&k)),
+                    _ => {}
+                }
+            }
+        }
+        (Ty::Enum(cs), Value::Enum(i, Some(g)), Value::Enum(j, Some(w))) if i == j => {
+            if let Some(t) = &cs[i] {
+                without_first_fields(t, g, w);
+            }
+        }
+        (Ty::Map(_, t), Value::Map(g), Value::Map(w)) => g.iter_mut().for_each(|(k, g)| {
+            if let Some(w) = w.get(k) {
+                without_first_fields(t, g, w);
+            }
+        }),
+        (Ty::List(t), Value::List(g), Value::List(w)) => g.iter_mut().zip(w).for_each(|(g, w)| without_first_fields(t, g, w)),
+        _ => {}
     }
 }
 
@@ -120,9 +137,6 @@ fn undo_and_redo_restore_the_read() {
             mapply(&mut ms, c.delta);
         }
         let s0 = ostate(&ms);
-        if !whole(&ty, s0.read().as_ref()) {
-            continue;
-        }
         let me = node(9);
         let mut b = DeltaBuilder::new(&s0, Writer::new(ts(1000 << 16), me.clone(), 1));
         for _ in 0..1 + r.below(3) {
@@ -132,12 +146,37 @@ fn undo_and_redo_restore_the_read() {
         let Some((d, range)) = b.finish() else { continue };
         let s1 = joined(&s0, &d);
         let (ud, r2, s2) = undone(&s1, &s0, &Undone { delta: &d, source: &me, range }, 1001, &view);
-        assert_eq!(s2.read(), s0.read(), "undone: {d:?}");
+        let (mut got, want) = (s2.read(), s0.read());
+        if let (Some(g), Some(w)) = (&mut got, &want) {
+            without_first_fields(&ty, g, w);
+        }
+        assert_eq!(got, want, "undone: {d:?}");
         let (_, _, s3) = undone(&s2, &s1, &Undone { delta: &ud, source: &me, range: r2 }, 1002, &view);
         assert_eq!(s3.read(), s1.read(), "redone: {ud:?}");
         ran += 1;
     }
-    assert!(ran > 700, "{ran}");
+    assert!(ran > 950, "{ran}");
+}
+
+/// spec/crdt.md §6.2: an element whose latest move another's crossed stands where an earlier write put it, and the undo of a
+/// move of it puts it back there.
+#[test]
+fn undoing_a_move_gives_back_the_place_read() {
+    let view = TyView(Ty::Text);
+    let op = |op: Op| PathOp { path: vec![], op };
+    let by = |s: &Fragment, n: u8, t: u64, o: Op| build(s, Writer::new(ts(t << 16), node(n), 1), &[op(o)], &view).unwrap();
+    let base = by(&Fragment::default(), 1, 1, Op::Set(Value::Str("abcd".into()))).0;
+    // `a` goes after `d` while `d` goes after `a`
+    let (x, y) = (by(&base, 2, 2, Op::Move { at: 0, len: 1, to: 3 }).0, by(&base, 3, 3, Op::Move { at: 3, len: 1, to: 1 }).0);
+    let s0 = joined(&joined(&base, &x), &y);
+    let Some(Value::Str(read)) = s0.read() else { panic!("text") };
+    for at in 0..4 {
+        for to in 0..4 {
+            let Some((d, range)) = crate::testutil::build(&s0, Writer::new(ts(5 << 16), node(4), 1), &[op(Op::Move { at, len: 1, to })], &view) else { continue };
+            let (_, _, s2) = undone(&joined(&s0, &d), &s0, &Undone { delta: &d, source: &node(4), range }, 6, &view);
+            assert_eq!(s2.read(), Some(Value::Str(read.clone())), "{at} to {to}");
+        }
+    }
 }
 
 /// An enum removed while another edited its payload: it holds the edit, and with no case reads absent (spec/crdt.md §5.4).
