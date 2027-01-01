@@ -889,6 +889,66 @@ fn a_failed_read_made_again_reads() {
     assert_eq!(db.at(t, untyped(k)).get().unwrap(), Some(Value::Str("one".into())));
 }
 
+// notes/local-store.md, Failed reads: with every read of the store failing from any one on, each thing read here, twice over, by a
+// handle and by a watch, fails or is as it is: what is answered without asking the store was read before. And none of it stands once
+// the store reads again.
+#[test]
+fn a_store_failing_for_good_gives_no_wrong_answer() {
+    use osis::internals::{Faults, schema::osis_base::format::CHUNK_THRESHOLD};
+    let (faults, c) = (Faults::new(), clock());
+    let store = osis::internals::faulty_store(faults.clone());
+    let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
+    let mut w = db.write();
+    let (t, o) = (w.create_held().unwrap(), w.create_held().unwrap());
+    let many = (0..40).map(|i| (Value::Int(i), Value::Str(i.to_string().repeat(300)))).collect();
+    w.at(t, untyped("t:x.0")).set(&Value::Map(many)).unwrap();
+    w.at(t, untyped("t:big.0")).set(&Value::Bytes(vec![7u8; CHUNK_THRESHOLD + 1000])).unwrap();
+    w.at(t, untyped("t:ref.0")).set(&Value::Strong(o)).unwrap();
+    w.commit().unwrap();
+    (0..3).for_each(|i| drop(db.commit_set(t, untyped("t:y.0"), &Value::Int(i)).unwrap()));
+    type Read = Box<dyn Fn(&osis::Reads) -> osis::Result<String>>;
+    fn read<T: std::fmt::Debug>(f: impl Fn(&osis::Reads) -> osis::Result<T> + 'static) -> Read {
+        Box::new(move |r| f(r).map(|x| format!("{x:?}")))
+    }
+    let all: Vec<Read> = vec![
+        read(move |r| r.at(t, untyped("t:y.0")).get()),
+        read(move |r| r.at(t, untyped("t:x.0")).get()),
+        read(move |r| r.at(t, untyped("t:x.0")).path(p![7]).get::<Value>()),
+        read(move |r| r.at(t, untyped("t:big.0")).get()),
+        read(move |r| r.at(t, untyped("t:none.0")).get()),
+        read(move |r| r.aspects(t)),
+        read(move |r| r.backlinks(o, &osis::BacklinkQuery::default())),
+        read(move |r| r.writes(&osis::Scope::Thing(t), &osis::CommitQuery::default())),
+        read(move |r| r.role_on(t)),
+    ];
+    let as_it_is: Vec<String> = all.iter().map(|f| f(&db).unwrap()).collect();
+    drop(db.close());
+    for n in 1.. {
+        // opened anew: nothing read yet
+        let db = osis::internals::open(cfg(n, store.clone(), &c)).unwrap();
+        let watch = db.watch(|_| ());
+        faults.fail_read(n, true);
+        let mut failed = 0;
+        for (i, f) in all.iter().enumerate().chain(all.iter().enumerate()) {
+            for r in [f(&db), watch.read(|r| f(r))] {
+                match r {
+                    Err(Error::Storage(_)) => failed += 1,
+                    r => assert_eq!(r.as_ref(), Ok(&as_it_is[i]), "failing from read {n} on, {i}"),
+                }
+            }
+        }
+        faults.fail_read(0, false);
+        for (i, f) in all.iter().enumerate() {
+            assert_eq!(f(&db).as_ref(), Ok(&as_it_is[i]), "read again after failing from {n} on, {i}");
+        }
+        drop((watch, db.close()));
+        if failed == 0 {
+            assert!(n > 10, "reads it made: {n}");
+            return;
+        }
+    }
+}
+
 // notes/local-store.md, Failed writes: a panic inside a step (osis's own, or its storage's on a damaged file) leaves
 // what it staged unknown: the node is closed, takes no write it might not keep, and lands nothing of the step.
 #[test]
