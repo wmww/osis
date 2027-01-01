@@ -145,8 +145,7 @@ fn gone(v: &Value) -> usize {
 // spec/versioning.md §4, §5: whatever change `check` allows, wherever the type is and however its value is stored, the new
 // revision reads what the old one wrote as its own reading of that value, an edit makes it read what the user made of it,
 // and what the new revision does not show is still there.
-#[test]
-fn every_allowed_change_keeps_the_data() {
+fn every_allowed_change_keeps_the_data(size: Size) {
     let mut wrong = Vec::new();
     for (from, to) in CHANGES {
         let atomic = !["counter<", "max<", "min<", "text ="].iter().any(|w| to.contains(w));
@@ -157,66 +156,79 @@ fn every_allowed_change_keeps_the_data() {
         });
         let [old, new] = src.each_ref().map(|s| parse("e.osis", s).unwrap());
         assert_eq!(check(&old, &new), vec![]);
-        for size in [Size::Small, Size::Large, Size::Paged] {
-            let db = db(0);
-            let keys = src.each_ref().map(|s| {
-                db.register_schema("e.osis", s).unwrap();
-                old.aspects.keys().map(|a| db.aspect_key(a).unwrap()).collect::<Vec<_>>()
-            });
-            // per place: what is written, how the new revision shows it, and its edits, each by parts and as a whole value
-            let cases: Vec<_> = old.aspects.iter().map(|(a, was)| {
-                let v = value(&old, &was.ty, 1, size);
-                let shown = typed_read(&new, &v, &new.aspects[a].ty).unwrap();
-                let made: Vec<_> = edits(&new, &new.aspects[a].ty, &shown).into_iter().flat_map(|e| [(e.clone(), false), (e, true)]).enumerate()
-                    // (sizes differ in how a value is stored alone: there each edit is made one way: a first as a whole value, a removal and a change inside by parts)
-                    .filter(|(i, _)| size == Size::Small || v != value(&old, &was.ty, 1, Size::Small) && matches!(i % 6, 1 | 2 | 4)).map(|(_, e)| e).collect();
-                (a, v, shown, made)
-            }).collect();
-            // the nth edit at every place on the nth thing, all in one commit
-            let things = db.commit_with(|w| (0..cases.iter().map(|c| c.3.len()).max().unwrap()).map(|n| {
-                let t = w.create_held()?;
-                for ((_, v, _, made), k) in cases.iter().zip(&keys[0]) {
-                    if n < made.len() {
-                        w.at(t, k.clone()).set(v)?;
-                    }
-                }
-                Ok(t)
-            }).collect::<osis::Result<Vec<_>>>()).unwrap();
-            let mut bad = |a: &str, what: String| wrong.push(format!("{from} to {to}, {a}, {size:?}: {what}"));
-            for ((a, _, shown, _), k) in cases.iter().zip(&keys[1]).filter(|(c, _)| !c.3.is_empty()) {
-                let here = db.at(things[0], k.clone());
-                if here.get().unwrap().as_ref() != Some(shown) {
-                    bad(a, "read".into());
-                }
-                for p in paths(&new, &new.aspects[*a].ty, shown) {
-                    if here.path(p.clone()).get::<Value>().unwrap().as_ref() != value_at(shown, &p) {
-                        bad(a, format!("read at {p}"));
-                    }
+        let db = db(0);
+        let keys = src.each_ref().map(|s| {
+            db.register_schema("e.osis", s).unwrap();
+            old.aspects.keys().map(|a| db.aspect_key(a).unwrap()).collect::<Vec<_>>()
+        });
+        // per place: what is written, how the new revision shows it, and its edits, each by parts and as a whole value
+        let cases: Vec<_> = old.aspects.iter().map(|(a, was)| {
+            let v = value(&old, &was.ty, 1, size);
+            let shown = typed_read(&new, &v, &new.aspects[a].ty).unwrap();
+            let made: Vec<_> = edits(&new, &new.aspects[a].ty, &shown).into_iter().flat_map(|e| [(e.clone(), false), (e, true)]).enumerate()
+                // (sizes differ in how a value is stored alone: there each edit is made one way: a first as a whole value, a removal and a change inside by parts)
+                .filter(|(i, _)| size == Size::Small || v != value(&old, &was.ty, 1, Size::Small) && matches!(i % 6, 1 | 2 | 4)).map(|(_, e)| e).collect();
+            (a, v, shown, made)
+        }).collect();
+        // the nth edit at every place on the nth thing, all in one commit
+        let things = db.commit_with(|w| (0..cases.iter().map(|c| c.3.len()).max().unwrap()).map(|n| {
+            let t = w.create_held()?;
+            for ((_, v, _, made), k) in cases.iter().zip(&keys[0]) {
+                if n < made.len() {
+                    w.at(t, k.clone()).set(v)?;
                 }
             }
-            db.commit_with(|w| {
-                for ((_, _, shown, made), k) in cases.iter().zip(&keys[1]) {
-                    for (((made, _), whole), t) in made.iter().zip(&things) {
-                        let at = w.at(*t, k.clone());
-                        if *whole { at.set(made)? } else { at.edit(shown, made)? }
-                    }
+            Ok(t)
+        }).collect::<osis::Result<Vec<_>>>()).unwrap();
+        let mut bad = |a: &str, what: String| wrong.push(format!("{from} to {to}, {a}, {size:?}: {what}"));
+        for ((a, _, shown, _), k) in cases.iter().zip(&keys[1]).filter(|(c, _)| !c.3.is_empty()) {
+            let here = db.at(things[0], k.clone());
+            if here.get().unwrap().as_ref() != Some(shown) {
+                bad(a, "read".into());
+            }
+            for p in paths(&new, &new.aspects[*a].ty, shown) {
+                if here.path(p.clone()).get::<Value>().unwrap().as_ref() != value_at(shown, &p) {
+                    bad(a, format!("read at {p}"));
                 }
-                Ok(())
-            }).unwrap();
-            for ((a, v, _, made), k) in cases.iter().zip(&keys[1]) {
-                for (n, (((made, takes), whole), t)) in made.iter().zip(&things).enumerate() {
-                    if db.at(*t, k.clone()).get().unwrap().as_ref() != Some(made) {
-                        bad(a, format!("edit {n}, whole {whole}"));
-                    }
-                    let left = gone(&db.at(*t, untyped(a)).get().unwrap().unwrap());
-                    if left != gone(v) - gone(v).checked_div(*takes).unwrap_or(0) {
-                        bad(a, format!("edit {n}, whole {whole}: {left} of {} fields that went are left", gone(v)));
-                    }
+            }
+        }
+        db.commit_with(|w| {
+            for ((_, _, shown, made), k) in cases.iter().zip(&keys[1]) {
+                for (((made, _), whole), t) in made.iter().zip(&things) {
+                    let at = w.at(*t, k.clone());
+                    if *whole { at.set(made)? } else { at.edit(shown, made)? }
+                }
+            }
+            Ok(())
+        }).unwrap();
+        for ((a, v, _, made), k) in cases.iter().zip(&keys[1]) {
+            for (n, (((made, takes), whole), t)) in made.iter().zip(&things).enumerate() {
+                if db.at(*t, k.clone()).get().unwrap().as_ref() != Some(made) {
+                    bad(a, format!("edit {n}, whole {whole}"));
+                }
+                let left = gone(&db.at(*t, untyped(a)).get().unwrap().unwrap());
+                if left != gone(v) - gone(v).checked_div(*takes).unwrap_or(0) {
+                    bad(a, format!("edit {n}, whole {whole}: {left} of {} fields that went are left", gone(v)));
                 }
             }
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn every_allowed_change_keeps_small_data() {
+    every_allowed_change_keeps_the_data(Size::Small);
+}
+
+#[test]
+fn every_allowed_change_keeps_large_data() {
+    every_allowed_change_keeps_the_data(Size::Large);
+}
+
+#[test]
+fn every_allowed_change_keeps_paged_data() {
+    every_allowed_change_keeps_the_data(Size::Paged);
 }
 
 // spec/crdt.md §7 Ops: a schema that types a value otherwise than it was written, which `check` refuses, reads it as
