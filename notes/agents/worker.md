@@ -13,6 +13,7 @@ A worker does one job from its brief and lands it on main. Read notes/agents/com
 - **A fix's test fails with the fix undone**, and asserts the fix's own effect, not a quiet end state another rule also reaches. Two routes to one behaviour get a test each. Several fixes: `tools/mutate.py`, one revert per fix.
 - **Security or convergence fixes**: state the invariant as a code comment. For every input the rule reads, ask who can write it and whether a revoked node can forge it. Cover every path that reaches the rule. Before dropping a guard, show by a test what a hostile party gains without it. Fix the behaviour; never widen a checker or oracle.
 - **A new rule is modelled first** (roles-model, TLA, or a small new model). A search finding nothing counts only once it fails under a rule known to be weaker. Check a model's premises about what a node holds, opens or finds against the code first.
+- **An app or the CLI lacks something of the API**: notes/api-design.md, How the API is changed, before adding a call.
 - New permanent data gets its line in notes/growth.md.
 - **Filing an issue**: search first, by function or rule name. Say whether its cause is checked or guessed. Quote the failing assertion from a run, and for a difference say which value the spec gives.
 - A failure or cause in the brief is a lead: replay it before chasing.

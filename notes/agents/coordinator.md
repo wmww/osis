@@ -55,6 +55,7 @@ A brief names its prompt and adds only the task:
 > Worker session `<name>` (coordinator: `<you>`). Prompt: notes/agents/worker.md.
 
 Then the goal and why; what is ruled out; where to read; what is out of scope, and which concurrent job touches the same files; what done looks like. A reviewer's gives the commits, the branch, what the job was meant to do, and any doubt to check hard.
+- A brief that touches the public `osis` API names notes/api-design.md, How the API is changed.
 - State facts as measured or as guesses. Replay a failure on current main before briefing it.
 - Say when to stop and tell you: a rule that breaks (with the smallest example), a piece growing well past its estimate, a guard about to be dropped. What you hear back this way is worth more than the job done quietly. Ask for what was not run, not read, and not proved.
 - One job at a time owns full world sweeps (`OSIS_FULL=1`).

@@ -559,7 +559,7 @@ fn a_nodes_caps_are_its_actors_entry() {
     assert_eq!(a.engine(|e| e.caps()).unwrap().policy, caps.policy);
 }
 
-// notes/api-design.md, Never faked: ending a link this node knows nothing of says so, and one whose end is held is over.
+// notes/api-design.md, What is not known is said: ending a link this node knows nothing of says so, and one whose end is held is over.
 #[test]
 fn a_link_not_known_here_is_not_called_ended() {
     let (a, b) = (db(1), db(2));

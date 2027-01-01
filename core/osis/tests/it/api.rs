@@ -855,7 +855,7 @@ aspect t:when.0: stamp;
     }
 }
 
-// notes/api-design.md No leaks: what a public signature shows can be named: a type in a public field or a call's error is exported
+// notes/api-design.md, The model is the whole vocabulary: what a public signature shows can be named: a type in a public field or a call's error is exported
 #[test]
 fn what_public_signatures_show_can_be_named_api_design() {
     let h = osis::History::AfterReplaced(std::time::Duration::ZERO);

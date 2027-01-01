@@ -1,0 +1,10 @@
+# What the API has and the model does not
+> Summary: Five acts or nouns of the public API that vision/abstract-model.md lacks or has otherwise, met while deriving the API from it (notes/api.md, Target). Each is a question for Tess.
+> Priority: normal
+> Tags: api, tess-call
+
+1. **Replacing a message.** The model has edits of values and fires of signals, and no edit of a fire. `replace` lets a sender correct a message, and everybody then sees the new text in the old one's place. Without it each app links a correction to its original by itself, and must search for corrections to show one old message. Should the model have it?
+2. **Destroying a thing.** In the model a thing goes from a node when nothing there holds it. `destroy` lets an admin end it for everybody, for good. A thing with an expiry ends so too, and that the model lacks as well.
+3. **Clients.** A program that uses a node from elsewhere, holds no data, and is an actor of its own. The model speaks of nodes alone.
+4. **Keeping a copy after a revoke.** A thing's setting, or its revoker, may let somebody put out keep what they could read, read-only. The model only says that osis cannot stop an altered node from doing so.
+5. **Giving a role to an actor by its ID alone.** In the model that needs nothing but the ID. As built the actor has to be met first, by a link or by a thing both read, and the API shows that (`UnknownActor`, `wait_known`). Should a node be able to ask for an actor it has only heard the name of?

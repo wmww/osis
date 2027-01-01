@@ -37,7 +37,7 @@ Of the apps and libraries, not of core or the spec:
 - **Realm**: a place where users keep and share a body of things, a thing with an actor and a home; its **members** are the actors with a role on its thing. An account is one. **Home**: the thing that holds what is made in a realm, minted with its actor. **Tag**: a collection pointing at things by strong references, administering nothing (notes/tags.md).
 
 ## API words
-The `osis` API has one word per concept (notes/api-design.md):
+The `osis` API has one word per concept (notes/api-design.md, The statements):
 - A link is **kept on** a thing, whose readers may list it and hand it on; its **joiners** each have a grant of their own. What is redeemed is **held from** a thing: the one whose `holds.0` holds it.
 - **Known**: an actor whose key unit is held here, without which it is granted nothing (spec/permissions.md §2.4).
 - A **client's actor** (`Client::actor`): whom the node acts as for the client in a **client session**. A **main session** (the node's unix socket) acts as **the node itself**.

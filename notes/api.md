@@ -1,7 +1,248 @@
 # Rust API
-> Summary: The shape of the `osis` API and why: typed keys, `at`, writes, listings and listeners, undo, text sessions, sharing, sync, errors, the footguns it closes, rejected shapes. Contracts are in the rustdoc. Not built: issues/api-deferred.md.
+> Summary: The public surface of the `osis` crate that is being built, derived from notes/api-design.md: the whole listing, three programs against it, what goes and what apps lose, the build stages. Then the API as it stands until each stage lands.
 
-The rules it is judged by: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's contract is its rustdoc (`core/osis/src`). Vocabulary is vision's and notes/terms.md: units, keys in use and compaction appear in nothing public.
+**Not built.** The listing is the target. An area's part of Today below goes as its stage lands.
+
+# Target
+What it asks of the model is in issues/api-and-the-model.md. Each item names the statement of notes/api-design.md it follows from (**S1** to **S9**), or **F** and the footgun it closes.
+
+## The listing
+```rust
+// ---- a node
+impl Osis {                                     // derefs to Reads; clones share the node
+    fn create(store: Store, net: Option<Net>) -> Result<Osis>;
+    fn open(store: Store, net: Option<Net>) -> Result<Osis>;      // NoStore: nothing there, so create
+    async fn connect(login: &Login) -> Result<Osis>;              // the same handle, its node elsewhere
+    fn close(self) -> Result<()>;                                 // Ok: the store is free
+    fn addresses(&self) -> Result<Vec<Address>>;                  // where this node listens, to hand out
+}
+enum Store { Memory, Dir(PathBuf) }
+struct Net { listen: Vec<String>, serve: bool, dial: Vec<Address>, lan: bool }   // serve: this user's programs
+enum Login { Store(PathBuf), Client { at: Address, secret: Secret } }
+
+// ---- reading: every call here can be watched
+impl Reads {
+    fn actor(&self) -> ActorId;                                   // whom this handle acts as
+    fn node_root(&self) -> Result<Tid>;
+    fn at<K: Key>(&self, thing: Tid, key: K) -> At<K>;
+    fn aspects(&self, thing: Tid) -> Result<Vec<Ak>>;             // empty: nothing here
+    fn backlinks(&self, thing: Tid, on: Option<&Ak>, after: Option<&Backlink>) -> Result<Page<Backlink>>;
+    fn history(&self, of: &Scope, from: From, limit: usize) -> Result<Page<Commit>>;
+    fn commit(&self, id: CommitId) -> Result<Option<Commit>>;
+    fn role(&self, thing: Tid) -> Result<Option<Role>>;           // what this handle may do now
+    fn actors(&self, thing: Tid) -> Result<BTreeSet<ActorId>>;
+    fn knows(&self, actor: ActorId) -> Result<bool>;              // can be given a role here
+    fn links(&self) -> Result<Vec<Link>>;
+    fn forks(&self) -> Result<(Vec<Vec<Taking>>, usize)>;
+    fn status(&self, thing: Tid) -> Result<Status>;               // of it and all it holds; the node root: everything
+}
+impl At<Aspect<T>> {
+    fn get(&self) -> Result<Option<T>>;
+    fn stream(&self) -> Result<Option<Stream>>;                   // Read + Seek, a string or blob of any size
+    fn path<U>(&self, p: Path) -> At<Aspect<U>>;
+}
+struct Page<T> { items: Vec<T>, more: bool }
+struct Backlink { thing: Tid, aspect: Ak, strong: bool }
+
+// ---- watching
+impl Osis {
+    fn watch(&self, f: impl Fn(&Watch) + Send + 'static) -> Watch;      // f is called now, then on each change
+    fn settle(&self) -> Result<()>;               // every watch has been told of what was committed so far
+    fn on_fire<T>(&self, thing: Tid, signal: Signal<T>, f: impl FnMut(Result<Commit>) + Send + 'static) -> Hearing;
+}
+impl Watch { fn read<R>(&self, f: impl FnOnce(&Reads) -> R) -> R; }     // listens to what f read, until the next read
+
+// ---- writing
+impl Osis { fn write(&self) -> Write; }
+impl Write {
+    fn act_as(&mut self, actor: ActorId);
+    fn create(&mut self, admin: ActorId, ends: Option<Time>) -> Result<Tid>;
+    fn at<K: Key>(&mut self, thing: Tid, key: K) -> WriteAt<K>;
+    fn revert(&mut self, id: CommitId) -> Result<()>;             // a commit by itself; fails NotUndoable at once
+    fn commit(self) -> Result<Option<CommitId>>;                  // None: nothing to change
+}
+impl WriteAt<K> {                                                 // said of this write alone, before the act
+    fn purge_by(self, who: PurgeBy) -> Self;
+    fn ends(self, at: Option<Time>) -> Self;
+    fn purge_on_replace(self, on: bool) -> Self;
+    fn purge(self, what: Purge) -> Result<()>;
+}
+impl WriteAt<Aspect<T>> {
+    fn path<U>(self, p: Path) -> WriteAt<Aspect<U>>;
+    fn set(self, v: &T) -> Result<()>;
+    fn edit(self, base: &T, new: &T) -> Result<()>;               // F: set undoes what others changed meanwhile
+    fn remove(self) -> Result<()>;
+    fn add<U>(self, element: &U) -> Result<()>;                   // to a set, unread
+    fn splice(self, at: Range<usize>, with: &T) -> Result<()>;    // in a list or text, unread
+    fn move_range(self, from: Range<usize>, to: usize) -> Result<()>;
+}
+impl WriteAt<Signal<T>> {
+    fn fire(self, v: &T) -> Result<()>;
+    fn replace(self, fire: CommitId, v: &T) -> Result<()>;
+}
+enum Purge { All, Commit(CommitId) }
+
+// ---- commits
+struct Commit { id: CommitId, author: ActorId, behind: Vec<ActorId>, time: Time, received: Time,
+                place: Place, reverts: Option<CommitId>, in_effect: bool }
+impl Commit {
+    fn at<K: Key>(&self, thing: Tid, key: K) -> Option<Part<K::T>>;
+    fn parts(&self) -> impl Iterator<Item = (Tid, Ak, Part<Value>)>;
+}
+struct Part<T> { valid: bool, body: Body<T>, edited: Option<Place> }
+enum Body<T> { Value(Option<T>), Purged(Option<ActorId>), NotHere, TooLarge }
+enum Scope { Thing(Tid), Aspects(Vec<(Tid, Ak)>), Fire(Tid, Ak, CommitId) }   // a signal's aspect: its fires
+enum From { Newest, Oldest, Before(Place), After(Place) }
+impl Place { fn at(time: Time) -> Place; }
+
+// ---- roles and sharing
+impl Osis {
+    fn set_role(&self, thing: Tid, actor: ActorId, grant: Option<Grant>, o: RoleOpts) -> Result<()>;
+    fn make_actor(&self, thing: Tid) -> Result<ActorId>;
+    fn destroy(&self, thing: Tid) -> Result<()>;
+    fn make_link(&self, to: Tid, role: Role, kept_on: Tid, o: LinkOpts) -> Result<Link>;
+    fn locator(&self, of: Tid) -> Result<Link>;
+    async fn redeem(&self, link: &Link, held_from: Tid) -> Result<Tid>;
+    fn choose_side(&self, taking: &Taking) -> Result<()>;
+}
+struct Grant { role: Role, may_grant: bool, history: bool }       // no default: F, showing history is never undone
+struct RoleOpts { keep_copy: Option<bool>, leave_adminless: bool }
+struct LinkOpts { until: Option<Time>, single_use: bool }
+impl Link { fn target(&self) -> Tid; fn actor(&self) -> Option<ActorId>; fn opts(&self) -> LinkOpts; }
+struct Taking { commit: CommitId, thing: Option<Tid>, author: ActorId, from: Option<ActorId>, stands: bool, roles: Vec<(ActorId, Role)> }
+struct Status { connected: bool, state: SyncState, full: bool, stranded_by: BTreeSet<ActorId> }
+enum SyncState { Synced, Syncing, NotConnected, Stranded }
+impl Secret { fn random() -> Secret; fn hash(&self) -> [u8; 32]; }      // Display and FromStr: its text
+
+// ---- keys and schemas
+Aspect<T>, Signal<T>                                              // generated constants; values of a schema read at run time
+impl Schema { fn parse(name: &str, source: &str) -> Result<Schema>; fn key(&self, ak: &Ak) -> Option<AnyKey>; }
+enum AnyKey { Aspect(Aspect<Value>), Signal(Signal<Value>) }      // AnyKey::untyped(ak): with no schema
+impl AnyKey { fn untyped(ak: &Ak) -> AnyKey; fn value_type(&self) -> Option<Type>; }
+
+// ---- errors
+enum Error { UnknownThing(Tid), UnknownActor(ActorId), Permission { thing: Tid, needs: Role }, Pending(Tid), LeavesNoAdmin(Tid),
+             NotUndoable, TooLarge, Invalid(String), Network(String), OutcomeUnknown, NoStore, InUse, Storage(String), Closed }
+```
+**Plain values**: `Tid`, `ActorId` (`PUBLIC`), `Ak`, `Time`, `Role`, `Value`, `ValueMap`, `ValueSet`, `Float`, `Ref`, `Strong`, `Weak`, `Path`, `Step`, `p!`, `PurgeBy`, `Address`, `CommitId`, `Place`, `Type` with its records and cases, and `Codec`, which generated types implement. Each that has a text form has it by `Display` and `FromStr`.
+
+**Core's own aspects** (`osis::core`), read, watched and where allowed written as any (S2): `NAME`, `BODY`, `TAG`, `HOLDS`, `RETENTION`; `GRANTS` (who holds which role; absent where this node is not shown it; changed by `set_role` alone); and on the node root `SETTINGS`, `DIAL_ON`, `CLIENTS`, `NOTIFICATION`. What only tools touch (`created.0`, `caps^.0`, `dial.0`) is reached by its name through core's schema.
+
+Counted over the crate alone: 63 functions for 129, 37 public fields for 84, 38 enum cases for 103, and with what it exports of other crates about 75 names for 129.
+
+## Why each
+| item | from |
+|---|---|
+| `create`, `open`, `close`, `addresses` | a node and where its data is. Two ways to open: F, a mistyped path makes a new identity |
+| `connect` | one API wherever the node is; S6 |
+| `actor`, `node_root` | the two nouns every program starts from |
+| `at`, `get`, `stream`, `path` | S2. `stream` reaches what is past memory |
+| `aspects`, `backlinks` | a thing's aspects, and the reference graph backwards |
+| `history`, `commit` | the model's accessible history, of values and signals alike |
+| `role`, `actors`, `status`, `links`, `forks` | S2: no aspect holds the answer |
+| `knows` | S3: what is waited for before giving a stranger a role |
+| `watch`, a watch's `read`, `on_fire` | S3 |
+| `settle` | F: a program that wrote cannot otherwise tell a watch not yet called from one with nothing to say |
+| `write`, `commit`, `create`, `revert` | S4 |
+| `act_as` | each delta is by one actor, and everybody sees which |
+| `set`, `edit`, `remove` | S5 |
+| `add`, `splice`, `move_range` | S5 on what was not read; a move is no delete and insert |
+| `fire`, `replace`, `purge` | the model's acts on a signal and on history (`replace`: issues/api-and-the-model.md) |
+| `purge_by`, `ends`, `purge_on_replace` | S2: baked into one delta, over the thing's setting |
+| `set_role`, `make_actor`, `destroy` | S4, acts that are commits of their own |
+| `make_link`, `locator`, `redeem` | a role for somebody not known; where a thing is found |
+| `choose_side` | a fork is settled at each node. Likely to move |
+
+## Three programs
+**A shared list.**
+```rust
+let db = Osis::open(Store::Dir(dir), Some(net))?;
+let mut w = db.write();
+let list = w.create(db.actor(), None)?;
+w.at(db.node_root()?, HOLDS).add(&Strong(list))?;
+w.at(list, NAME).set(&"Groceries".into())?;
+w.commit()?;
+send_to_bob(db.make_link(list, Role::Write, db.node_root()?, LinkOpts::default())?);
+
+let ui = db.watch(move |w| show(w.read(|r| r.at(list, ITEMS).get())));
+// the user ticks an item off the list as it was shown
+let mut w = db.write();
+w.at(list, ITEMS).edit(&shown, &ticked)?;
+w.commit()?;
+```
+**A chat.**
+```rust
+let chat = db.redeem(&link, home).await?;
+let page = db.watch(move |w| show(w.read(|r| r.history(&Scope::Aspects(vec![(chat, MSG.name())]), From::Newest, 50))));
+let mut w = db.write();
+w.at(chat, MSG).fire(&Message { text, reply_to: None })?;
+let sent = w.commit()?;
+// whether it has left this device
+let ticks = db.watch(move |w| mark(w.read(|r| r.status(chat))));
+// put Mallory out
+db.set_role(chat, mallory, None, RoleOpts::default())?;
+```
+**A tool that shows any thing, and goes on showing it.**
+```rust
+let w = db.watch(move |w| {
+    let shown = w.read(|r| -> Result<()> {
+        for ak in r.aspects(t)? {
+            match schema.key(&ak).unwrap_or(AnyKey::untyped(&ak)) {
+                AnyKey::Aspect(k) => println!("{ak} {:?}", r.at(t, k).get()?),
+                AnyKey::Signal(_) => for c in r.history(&Scope::Aspects(vec![(t, ak)]), From::Newest, 10)?.items { println!("{c:?}") },
+            }
+        }
+        println!("you: {:?}, sync: {:?}", r.role(t)?, r.status(t)?.state);
+        Ok(())
+    });
+    if let Err(e) = shown { println!("cannot say: {e}") }
+});
+```
+
+## What goes, and into what
+- **Listeners** (`on_change` at aspect and path, `on_thing_change`, `on_grants_change`, `on_backlinks_change`, `on_status_change`, `on_write`), `ReadSet`, `tracking`, `sweep`, `Change`, `Origin`, `DerivedFrom`, `Subscription::detach`: `watch`.
+- **Waits** (`wait_synced`, `wait_known`, `SyncScope`, `Stranded`): a watch of `status` or `knows`.
+- **Roles** (`grant`, `leave`, `end_link`, `GrantOpts`, `Reads`, `SetRoleOpts`): `set_role`. A link ends as its actor's role goes.
+- **Reads** `grants`: the aspect `GRANTS`. `holds`: `backlinks`. `has_content`: `aspects`. `settings_thing`, `publish_dial_on`: aspects of the node root. `created`: the oldest of `history`. `changed`: goes (S7).
+- **Undo** (`undo`, `redo`, both targets, `reverted_by`): a library over `history` and `revert` (S9). Text sessions and `Splice`: kit.
+- **Listings** (`writes`, `fired`, `versions`, `CommitQuery`'s filters, `CommitKind`, `CommitEvent`): `history`, and the caller filters.
+- **Writes**: `hold` and `unhold` are `add` and `remove` on `HOLDS`; `contribute` is `edit`; aspect and path have one set of acts; `overwrite`, `set_stream`, `SpliceItems`, `Expiry` go.
+- **Clients** (`add_client`, `clients`, `remove_client`, `rotate_client_secret`): the aspect `CLIENTS`. To remove one, destroy the thing behind it, which ends its actor everywhere.
+- **Retained copies** (both calls): a thing readable with no role is one; unhold it and it goes.
+- **Configuration**: `Config`, `AppConfig`, `Runtime`, `Lan`, `Dispatcher`, `NodeLogin`, `Url`, `listen`, `socket_url`, `has_store`, `now`, `WeakOsis`, `Close`, `MemStore`: `Net`, `Login`, or gone. osis runs on threads of its own.
+- **Notifications** stay data, and are one record (kind, message, details, count, times, the things, actor and commit named) in place of a struct per kind.
+- `register_schema`, `aspect_key`, `DynamicAspectKey` and the key traits: `Schema` and `AnyKey`, with no state in the node.
+
+## What can no longer be done
+1. See when a thing was made or last changed, unless the thing keeps history or the app wrote the time.
+2. Be told whether a change came from this device, from another, or from something expiring: an app compares with what it knew, or reads the history.
+3. Replace a value whole so that what somebody else changed inside it at the same moment is lost.
+4. Give a node a new network key, so that whoever had its address no longer finds it.
+5. Announce a node on networks a broadcast does not reach (name it to dial instead).
+6. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
+7. Set how much one read may hold in memory (`osis --limit`).
+8. As a client, learn the tid and the actor of the node that serves it.
+9. Hear of a write that arrives late and old, without reading that part of the history again.
+
+## Unsure
+- `status` of a thing with all it holds: cheap to ask, maybe not to keep. And it must say `Synced` of what no other node may hold, or a wait on everything never ends.
+- Whether a retained copy goes once unheld, and what of one held from a thing its reader may not write.
+- `edit` on a maximum or minimum: what an observation is there.
+- `grants` and the value of `roles.0` must be one answer, forks included.
+- **Likely to move after the design pass**: `Taking`, `choose_side`, `forks`; `Purge`; `may_grant`, which becomes deputize; `history` on `Grant`.
+
+## Stages
+Each lands whole, callers moved, then the listing is read again. Today's order:
+1. **What plainly goes**: `changed`, `has_content`, `holds`, `now`, `detach`, `CommitKind::Snapshot`, `overwrite`, `set_stream`, `contribute`, `Expiry::In`, `rotate_peer_address`, `also_announce_to`.
+2. **Roles and sharing**: `set_role`, `GRANTS`, links.
+3. **Reads and watching**: `watch`; the listeners, waits and dispatcher go; `status` of a thing.
+4. **Commits**: `history`, `revert` in a `Write`; undo and text sessions move out.
+5. **Writes and keys**: one set of acts, `Schema`, `AnyKey`.
+6. **The node root's data**: clients, dial, settings, notifications.
+7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`. Then the port's rows, the crate's documentation and terms.
+
+# Today
+The surface as it stands, by area. Each contract is its rustdoc. The rules it is judged by: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's contract is its rustdoc (`core/osis/src`). Vocabulary is vision's and notes/terms.md: units, keys in use and compaction appear in nothing public.
 
 - A role says who may; `sync` says where data goes. `grant` and `share` are separate concepts.
 - No history is the default and unnamed. The costly choice is named for what it does (`RetentionEntry::purge_on_replace`).
