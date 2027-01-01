@@ -58,7 +58,7 @@ use gone::{list_gone, sorted_owner};
 use pending::strip_pending;
 pub(crate) use purge::{check_request, known_purged, lasting, note_requests, purged_by, rejudge_purges, requests_resting_on};
 pub(crate) use snapshot::covered;
-pub(crate) use bounds::{Killed, mark_killed, mark_bounded};
+pub(crate) use bounds::{mark_killed, mark_bounded};
 
 crate::engine::declare::derived! {
 shared

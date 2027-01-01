@@ -4,13 +4,12 @@
 
 use crate::engine::filing;
 use crate::engine::facts::Fact;
-use crate::engine::refs::Delta;
+use crate::engine::refs::Effect;
 use crate::engine::reads::Reads;
 use super::{Parts, Streamed, validity};
 use crate::engine::{Core, Hold, Meta, Missing, Owned, Tx, records};
 use crate::error::{Error, Result};
 use crate::events::Origin;
-use crate::retention::Killed;
 use osis_commit::{CommitBlob, Decoded, Header};
 use osis_base::{Ak, CommitId, CreationRecord, Tid, Time};
 use osis_crdt::{Changes, Fragment};
@@ -67,8 +66,8 @@ fn overlaps(core: &Core, id: &CommitId, h: &Header) -> BTreeSet<CommitId> {
 /// gone here reaches the state from any body (an undelete's copy of a char, a stale
 /// copy, a snapshot's); the same predicate ends every rebuild.
 /// A paged state loads only the pages the join touches, or where it resets or re-encodes a
-/// paged collection joins it a page at a time (`Tx::join_reset`).
-pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fragment, mut dead: Option<&mut Killed>) -> Result<Changes> {
+/// paged collection joins it a page at a time (`Tx::join_reset`). With `dates`, whether it superseded a write.
+pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fragment, dates: bool) -> Result<(Changes, bool)> {
     let _s = osis_base::costs::span("apply: join");
     tx.load_lazy(tid, ak)?;
     // the state is the join of the held bodies without the gone writes (spec/crdt.md §4.7): the
@@ -77,9 +76,9 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
     // a paged state loads only the pages the join touches
     let touch = crate::engine::pages::touch_of(&delta, tx.core.pages.get(&(*tid, ak.clone())));
     if touch.is_none()
-        && let Some(ch) = tx.join_reset(tid, ak, &delta, dead.as_deref_mut())?
+        && let Some(x) = tx.join_reset(tid, ak, &delta, dates)?
     {
-        return Ok(ch);
+        return Ok(x);
     }
     tx.ensure_touch(tid, ak, &touch)?;
     tx.ensure_read_with(tid, ak, &delta, false)?;
@@ -88,25 +87,23 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
     tx.core.touch();
     tx.core.wrote(k.clone());
     let mut st = tx.core.states.get_mut(&k).and_then(Option::take).unwrap_or_default();
-    // the reference index: what the join's reach holds, before and after
-    let (mut refs, at) = Delta::reach(&st, &delta);
-    let x = delta.clone();
-    let before = dead.as_ref().map(|_| Killed::before(&st, &delta));
+    // joined first where it reaches, to see what it moves
+    let was = st.reach(&delta);
+    let mut is = was.clone();
+    let mut moved = Effect::default();
+    if is.join(delta.clone()).is_changed() {
+        moved = Effect::of(&was, &is);
+    }
+    moved.killed = dates && Effect::kills(&was, &delta, &is);
     let ch = st.join(delta);
-    if let (Some(dead), Some(w)) = (dead, before) {
-        dead.note(&w, &st, &x);
-    }
-    if ch.is_changed() {
-        refs.after(&st, &x, &at);
-    }
     let st = tx.kept(tid, ak, st)?;
     if ch.is_changed() {
         tx.set_state_touched(tid, ak, st, &touch, Shred::No)?;
-        tx.note_moved(tid, ak, refs)?;
+        tx.note_moved(tid, ak, moved.refs)?;
     } else {
         tx.core.states.insert(k, st);
     }
-    Ok(ch)
+    Ok((ch, moved.killed))
 }
 
 /// One examined part (`Parts`): decoded whole, or streamed again at apply.
@@ -251,7 +248,7 @@ struct Joins {
     /// Per valid part joined on an aspect holding a body with a relative bound, the writes its
     /// joins superseded: the bodies they replaced are judged again (`retention::mark_killed`),
     /// after the commit's record.
-    pub joined: Vec<(Tid, Ak, Killed)>,
+    pub joined: Vec<(Tid, Ak, bool)>,
 }
 
 /// Joins every part of commit `id` (`valid`: per aspect), in part order, a piece at a time.
@@ -302,7 +299,7 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
     // live one a cover may drop (`retention::bounds::live_keep`)
     let bounded = v && (!tx.is_memory_commit(id) || crate::retention::bounded(tx.core, &tid, &ak));
     let mut ch = Changes::new();
-    let mut dead = Killed::default();
+    let mut dead = false;
     if !v && !snap {
         return Ok(());
     }
@@ -314,7 +311,9 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         if !v {
             return Ok(());
         }
-        ch.merge(join_into_state(tx, &tid, &ak, f, bounded.then_some(&mut dead))?);
+        let (moved, killed) = join_into_state(tx, &tid, &ak, f, bounded)?;
+        ch.merge(moved);
+        dead |= killed;
         tx.evict_pages(&tid, &ak);
         Ok(())
     })?;
@@ -544,7 +543,7 @@ fn note_held_rules(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts) ->
 /// Once commit `id` is stored: the bodies its valid parts' joins replaced are marked.
 fn after_store(tx: &mut Tx<'_>, j: &Joins) {
     for (tid, ak, dead) in &j.joined {
-        crate::retention::mark_killed(tx, tid, ak, dead);
+        crate::retention::mark_killed(tx, tid, ak, *dead);
     }
 }
 
@@ -870,13 +869,14 @@ pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment
     let Some(mut st) = tx.core.states.get_mut(&k).and_then(Option::take) else { return Ok(()) };
     tx.core.touch();
     tx.core.wrote(k.clone());
-    let (mut refs, before) = Delta::reach(&st, at);
     let set = OwnedSet::of(own);
+    let was = st.reach_out(at);
+    let mut is = was.clone();
+    is.remove_gone(&|d| set.owns(d));
     st.remove_gone(&|d| set.owns(d));
-    refs.after(&st, at, &before);
     let st = tx.kept(tid, ak, st)?;
     tx.set_state_touched(tid, ak, st, &touch, Shred::Yes)?;
-    tx.note_moved(tid, ak, refs)
+    tx.note_moved(tid, ak, Effect::of(&was, &is).refs)
 }
 
 /// A covered drop's change to `(tid, ak)` (spec/history.md §5 Covered): its coverer carries the

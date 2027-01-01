@@ -1065,7 +1065,7 @@ fn a_record_without_its_creation_holds_no_live_write_of_its_creator() {
 /// spec/crdt.md §4.8: a join that splits a range record (a delete of one of its elements, older
 /// or newer than the record's own delete), or joins a range record over pieces of itself (a join
 /// never merges records, so the pieces stay apart), supersedes at its reach before and after what it supersedes in the whole
-/// state (`Fragment::reach_after`: the engine dates deaths there, and a death with no superseder
+/// state (`Fragment::reach`: the engine dates deaths there, and a death with no superseder
 /// is `Corrupt`). Each element of a three-element range, a text and a list, alone, in a struct
 /// and in a map entry.
 #[test]
@@ -1110,8 +1110,8 @@ fn a_join_splitting_a_range_record_supersedes_at_its_reach_what_it_does_whole() 
 }
 
 /// spec/history.md §1, spec/crdt.md §4.8: the deaths of a join read at its reach before and after
-/// (as `Killed::note` reads them) are dated each by its own superseder, never an earlier write on
-/// another element of the same range record the wider reach after a split takes in: a range
+/// (as the engine reads them) are dated each by its own superseder, never an earlier write on
+/// another element of the same range record: a range
 /// delete at t5, then its first element deleted again at t9, then its last at t12.
 #[test]
 fn each_element_of_a_split_range_record_dies_at_its_own_delete() {
@@ -1125,7 +1125,7 @@ fn each_element_of_a_split_range_record_dies_at_its_own_delete() {
         let mut before = at.winners();
         before.extend(y.winners());
         let after = joined(&st, &y);
-        let won = after.reach_after(&y, &at).winners();
+        let won = joined(&at, &y).winners();
         let dead = before.minus(&won);
         let mut by = crate::tests_winners::held_of_writes(&[&before, &won]);
         let item = Dot::new(source(&MSource::session(1, 0)), hit as u64 + 1);
@@ -1152,7 +1152,7 @@ fn a_move_below_its_creation_dies_at_the_creation_though_a_delete_beats_it() {
     let mut before = at.winners();
     before.extend(y.winners());
     let after = joined(&state, &y);
-    let dead = before.minus(&after.reach_after(&y, &at).winners());
+    let dead = before.minus(&joined(&at, &y).winners());
     assert_eq!(dead.iter().map(|w| w.kind).collect::<Vec<_>>(), vec![crate::winners::Kind::Pos], "the move dies");
     let w = dead.first().unwrap();
     let mut winning = crate::tests_winners::held_of_writes(&[&before, &after.winners()]);

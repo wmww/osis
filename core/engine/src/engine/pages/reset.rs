@@ -1,7 +1,7 @@
 //! A join that resets a paged collection, done a page at a time.
 
 use super::*;
-use crate::retention::Killed;
+use crate::engine::refs::Effect;
 use osis_crdt::Changes;
 
 /// What `join_reset` did.
@@ -66,16 +66,15 @@ fn read_together(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &PageSet, d
 /// (its path runs through pages), one hidden or whose references its elements do not tell alone (`StatePages::needs`) or `d` changing an
 /// encoding above a paged collection: `Whole`.
 /// `moved`: the references and large values it adds and removes, as a read of the whole counts them: elements read together
-/// with one on another page are held until every page is joined (`read_together`). `dead`: the writes it superseded,
-/// noted per join as a whole join notes them (the skeleton's, then each page's).
+/// with one on another page are held until every page is joined (`read_together`); and, with `dates`, whether
+/// it superseded a write.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &Fragment, d: &Fragment, moved: &mut crate::engine::refs::Delta, mut dead: Option<&mut Killed>) -> Result<Reset> {
+pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &Fragment, d: &Fragment, moved: &mut Effect, dates: bool) -> Result<Reset> {
     if nested(idx) || idx.sets.values().any(is_seq) || !idx.sets.keys().all(|p| d.steps_through(p)) {
         return Ok(Reset::Whole);
     }
     let s0 = f.reduced(&idx.paths);
     let mut j = s0.clone();
-    let before = dead.as_ref().map(|_| Killed::before(&j, d));
     let mut changes = j.join(d.clone());
     let apart = |p: &Vec<Step>| {
         let (was, is, over) = (s0.shows(p), j.shows(p), d.reaches(p));
@@ -84,10 +83,8 @@ pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
     if !idx.sets.keys().all(apart) {
         return Ok(Reset::Whole);
     }
-    moved.add(&s0, -1);
-    if let (Some(k), Some(w)) = (dead.as_deref_mut(), before) {
-        k.note(&w, &j, d);
-    }
+    moved.refs.add(&s0, -1);
+    moved.killed |= dates && Effect::kills(&s0, d, &j);
     let t = table(txn, tid, ak)?;
     let kt = txn.create_table(tid, ak, KEY_TABLE)?;
     let none = Paths::default();
@@ -110,7 +107,7 @@ pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
             {
                 h.join(t);
             }
-            moved.add(&x, if after { 1 } else { -1 });
+            moved.refs.add(&x, if after { 1 } else { -1 });
         };
         let mut found = false;
         for key in set_rows(txn, t, set)? {
@@ -128,11 +125,9 @@ pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
                 count(x, false);
             }
             let dp = d.spine(p, Some((r.0.as_ref(), r.1.as_ref())));
-            let before = dead.as_ref().map(|_| Killed::before(&g, &dp));
+            let before = dates.then(|| g.clone());
             let ch = g.join(dp.clone());
-            if let (Some(k), Some(w)) = (dead.as_deref_mut(), before) {
-                k.note(&w, &g, &dp);
-            }
+            moved.killed |= before.is_some_and(|b| Effect::kills(&b, &dp, &g));
             if let Some(x) = g.at_steps(p) {
                 count(x, true);
             }
@@ -160,8 +155,8 @@ pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
             changes.merge(ch);
         }
         let [was, now] = held;
-        moved.add(&was, -1);
-        moved.add(&now, 1);
+        moved.refs.add(&was, -1);
+        moved.refs.add(&now, 1);
         // a collection whose position the join pruned (no page's join holds it; every set has
         // its first page) is no longer paged: laid out again, as a whole layout leaves no set
         // there (its emptied first page would stay otherwise)
@@ -172,7 +167,7 @@ pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
     // no longer
     relay |= !idx.sets.iter().all(|(p, set)| [d, &j].into_iter().all(|f| f.at_steps(p).is_none_or(|x| x.encoding() == set.enc)));
     let skeleton = j.reduced(&idx.paths);
-    moved.add(&skeleton, 1);
+    moved.refs.add(&skeleton, 1);
     let unit = unit_state(&skeleton, idx)?;
     if relay || holds_large(&skeleton, unit.len())? || all && !kept && skeleton.is_empty() {
         let mut m = j;

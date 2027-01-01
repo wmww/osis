@@ -578,13 +578,12 @@ fn elem_at(s: &Stamp, v: Value) -> Elem {
     Elem { reset: None, frag: Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: s.clone(), value: v }) }))) }
 }
 
-/// The writes a join of `y` into `st` kills, each dated as the engine dates it (`Killed::note`:
+/// The writes a join of `y` into `st` kills, each dated as the engine dates it (`refs::Effect`:
 /// the writes held at the reach before and after the join and in `y`), the reach law checked first.
 fn killed(st: &Fragment, y: &Fragment) -> Vec<(Won, Option<Ts>)> {
-    let after = joined(st, y);
-    crate::tests_model::reach_holds_the_change(st, &after, y);
+    crate::tests_model::reach_holds_the_change(st, &joined(st, y), y);
     let at = st.reach(y);
-    let at_after = after.reach_after(y, &at);
+    let at_after = joined(&at, y);
     let mut before = at.winners();
     before.extend(y.winners());
     let mut by = held_of([&at, y, &at_after]);

@@ -458,7 +458,7 @@ fn body_writes(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, x: &CommitId, f: Form) -> Re
 /// date is none and nothing is kept, so a join that supersedes nothing writes nothing (a thing's
 /// role aspects and an aspect only added to cost no row). A join that supersedes a write says so
 /// (`Dating::death`, from the state's winners it killed or its own it brought dead:
-/// `retention::Killed`; while none is superseded every held write wins in the state, since a
+/// `refs::Effect`; while none is superseded every held write wins in the state, since a
 /// write the state holds dead is superseded by a live one, which a held body or cover carries).
 /// Where the state was rebuilt or the aspect turned dated (`Dating::rebuild`, or kept with no
 /// cursor yet) the held bodies are read to see. Then they are built from every held valid body,
@@ -759,38 +759,10 @@ fn deaths<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, tid: &Tid, ak:
 }
 
 
-/// Whether a join on an aspect superseded a write (spec/crdt.md §4.8), noted join by join (a
-/// whole delta, each of its pieces, a paged reset's skeleton and each page).
-#[derive(Debug, Default)]
-pub(crate) struct Killed(pub bool);
-
-impl Killed {
-    /// Notes the writes the join of `d` into `st` superseded: `before` (`Killed::before`) against
-    /// `st` after the join, at the same records of each key (`Fragment::reach_after`: a record
-    /// the join took out of `d`'s reach is no death).
-    pub(crate) fn note(&mut self, before: &KillBefore, st: &Fragment, d: &Fragment) {
-        self.0 = self.0 || !before.winners.minus(&st.reach_after(d, &before.reach).winners()).is_empty();
-    }
-    /// What `note` compares with: the winners `st ⊔ d` may supersede (of `st` at `d`'s reach,
-    /// and of `d`), and that reach.
-    pub(crate) fn before(st: &Fragment, d: &Fragment) -> KillBefore {
-        let reach = st.reach(d);
-        let mut winners = reach.winners();
-        winners.extend(d.winners());
-        KillBefore { reach, winners }
-    }
-}
-
-/// `Killed::before`.
-pub(crate) struct KillBefore {
-    reach: Fragment,
-    winners: Winners,
-}
-
 /// Whether a join on `(tid, ak)` superseded a write (`dead`): the aspect's held writes are kept
 /// from its first death (`settle_index`).
-pub(crate) fn mark_killed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, dead: &Killed) {
-    if dead.0 && bounded(tx.core, tid, ak) {
+pub(crate) fn mark_killed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, dead: bool) {
+    if dead && bounded(tx.core, tid, ak) {
         tx.core.work.dating.death((*tid, ak.clone()));
     }
 }

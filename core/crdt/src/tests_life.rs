@@ -950,3 +950,29 @@ fn copy_index_holds_a_flag_write_on_an_embedded_char() {
     let body = Fragment::Seq(Seq::new(true, Default::default(), [(ch, el)].into_iter().collect()));
     assert!(body.copy_index().holds(&flag.dot));
 }
+
+/// What a change far down a large value moves is found beside nothing else of it (`Fragment::reach`): an entry no other is read
+/// with is reached into, with one more write by which it is present, or its key would read as come or gone with the change.
+#[test]
+fn a_change_in_an_entry_reaches_no_other() {
+    use crate::ops::PathSeg::Key;
+    let strong = |i: u8| Value::Strong(osis_base::Tid::from_bytes([i; 24]));
+    let all = Value::Map((0..50).map(|i| (strong(i), Value::Map((0..50).map(|j| (Value::Int(j), Value::Int(j))).collect()))).collect());
+    let st = create(&mut Writer::new(ts(1), node(1), 1), &AnyView, &all).unwrap();
+    let read = |f: &Fragment| {
+        let mut all = std::collections::BTreeMap::new();
+        f.each_read_value(&mut |v| *all.entry(v.clone()).or_insert(0) += 1);
+        all
+    };
+    for (k, op) in [(strong(7), Op::Set(Value::Int(0))), (strong(7), Op::Put(Value::Int(0)))] {
+        for at in [9, 99] {
+            let mut b = DeltaBuilder::new(&st, Writer::new(ts(2), node(2), 1));
+            b.apply(&PathOp { path: vec![Key(k.clone()), Key(Value::Int(at))], op: op.clone() }, &AnyView).unwrap();
+            let d = b.finish().unwrap().0;
+            let was = st.reach(&d);
+            let (was, is) = (read(&was), read(&joined(&was, &d)));
+            assert!(was.len() <= 4, "{was:?}");
+            assert_eq!((was.get(&k), is.get(&k)), (Some(&1), Some(&1)), "its key is there before and after");
+        }
+    }
+}

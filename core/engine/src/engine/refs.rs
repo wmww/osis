@@ -2,7 +2,7 @@
 //! times what is held holds such a reference (spec/data-model.md §8). Local and rebuildable (`write_all`).
 //!
 //! Two things write it, each what it alone knows: a change of a state (`Side::Now`: `note` what a join moves at its reach,
-//! `Delta::reach`; `resync` with a state written whole), and a held body coming to count or ceasing to (`bodies`).
+//! `Effect`; `resync` with a state written whole), and a held body coming to count or ceasing to (`bodies`).
 
 pub(crate) mod bodies;
 
@@ -98,19 +98,6 @@ impl Delta {
             *self.0.entry((t, k)).or_default() += n;
         }
     }
-    /// The references at the reach of `delta` in `st` (`Fragment::reach`: all a join of it can
-    /// change), taken off, and that reach: the state the join leaves adds its own at
-    /// `Fragment::reach_after` of it (`Delta::after`).
-    pub(crate) fn reach(st: &Fragment, delta: &Fragment) -> (Delta, Fragment) {
-        let at = st.reach(delta);
-        let mut d = Delta::default();
-        d.add(&at, -1);
-        (d, at)
-    }
-    /// `reach`'s count completed by the state `st` the join of `delta` left, `at` the reach before.
-    pub(crate) fn after(&mut self, st: &Fragment, delta: &Fragment, at: &Fragment) {
-        self.add(&st.reach_after(delta, at), 1);
-    }
     fn sub(&mut self, o: Delta) {
         for (t, n) in o.0 {
             *self.0.entry(t).or_default() -= n;
@@ -121,6 +108,30 @@ impl Delta {
     }
     fn is_zero(&self) -> bool {
         self.0.values().all(|n| *n == 0) && self.1.values().all(|x| x.1 == 0)
+    }
+}
+
+/// What a change of a state moves of what it holds (the index counts the difference), and whether it superseded a write
+/// (spec/crdt.md §4.8).
+#[derive(Default, Debug)]
+pub(crate) struct Effect {
+    pub refs: Delta,
+    pub killed: bool,
+}
+
+impl Effect {
+    /// Of piece `was` becoming `is`, which hold all that changes and what reads with it (`Fragment::reach`).
+    pub(crate) fn of(was: &Fragment, is: &Fragment) -> Effect {
+        let mut m = Effect::default();
+        m.refs.add(was, -1);
+        m.refs.add(is, 1);
+        m
+    }
+    /// Whether the join of `d` into `was`, which gave `is`, superseded a write of either.
+    pub(crate) fn kills(was: &Fragment, d: &Fragment, is: &Fragment) -> bool {
+        let mut won = was.winners();
+        won.extend(d.winners());
+        !won.minus(&is.winners()).is_empty()
     }
 }
 

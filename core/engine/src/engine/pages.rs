@@ -1088,14 +1088,14 @@ mod tests {
             b.finish().unwrap().0
         };
         let put = |src: u8, k: i64| op(&base, src, 2, 1, vec![PathSeg::Key(Value::Int(k))], Op::Put(Value::Int(1000 + k)));
-        // what the join moves in the values as read (`refs::Delta`): those of its reach after, less
+        // what the join moves in the values as read (`refs::Effect`): those of its reach after, less
         // those before
-        let moved = |mut f: Fragment, d: &Fragment| {
+        let moved = |f: Fragment, d: &Fragment| {
             let mut n: BTreeMap<Value, i64> = BTreeMap::new();
-            let pre = f.reach(d);
-            pre.each_read_value(&mut |v| *n.entry(v.clone()).or_default() -= 1);
-            f.join(d.clone());
-            f.reach_after(d, &pre).each_read_value(&mut |v| *n.entry(v.clone()).or_default() += 1);
+            let mut at = f.reach(d);
+            at.each_read_value(&mut |v| *n.entry(v.clone()).or_default() -= 1);
+            at.join(d.clone());
+            at.each_read_value(&mut |v| *n.entry(v.clone()).or_default() += 1);
             n.retain(|_, c| *c != 0);
             n
         };

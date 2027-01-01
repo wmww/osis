@@ -169,15 +169,14 @@ fn piece_laws(x: &Fragment, y: &Fragment, honest: bool) {
     }
 }
 
-/// A join of `y` changes the values a state reads only at `y`'s reach (`Fragment::reach`,
-/// `reach_after`): `before` and `after` differ as their pieces at the reach do, each set element
+/// A join of `y` changes the values a state reads only at `y`'s reach (`Fragment::reach`):
+/// `before` and `after` differ as their pieces at the reach do, each set element
 /// read apart (`Values::ReadEach`), and the references they read (`each_read_value`, a set's
 /// equal values once) likewise, and the links (a link's content may hold references): the
 /// engine's reference index counts a join there alone (notes/engine-refs.md), so the reach holds
 /// every element equal to a value holding a reference or link it reaches; equal values without
 /// one read once as well, which nothing counts, so the reach need not hold them together. The writes it supersedes, read at the reaches as the
-/// engine dates them (`Killed::note`), are the whole state's: a range record the join split is
-/// reached at each of its elements.
+/// engine dates them (`refs::Effect`), are the whole state's.
 pub(crate) fn reach_holds_the_change(before: &Fragment, after: &Fragment, y: &Fragment) {
     type Counts = BTreeMap<osis_base::Value, i64>;
     type Each<'a> = &'a dyn Fn(&Fragment, &mut dyn FnMut(&osis_base::Value));
@@ -191,7 +190,7 @@ pub(crate) fn reach_holds_the_change(before: &Fragment, after: &Fragment, y: &Fr
     let elems = |f: &Fragment, g: &mut dyn FnMut(&osis_base::Value)| f.values_with(crate::state::Values::ReadEach, g);
     let refs = |f: &Fragment, g: &mut dyn FnMut(&osis_base::Value)| f.each_read_value(&mut |v| v.each_reference_or_link(g));
     let at = before.reach(y);
-    let at_after = after.reach_after(y, &at);
+    let at_after = joined(&at, y);
     assert_eq!(diff(&at, &at_after, &elems), diff(before, after, &elems), "a join changes read values only at its reach");
     assert_eq!(diff(&at, &at_after, &refs), diff(before, after, &refs), "a join changes read references only at its reach");
     let dead = |b: &Fragment, a: &Fragment| {
@@ -201,7 +200,7 @@ pub(crate) fn reach_holds_the_change(before: &Fragment, after: &Fragment, y: &Fr
     };
     let killed = dead(&at, &at_after);
     assert_eq!(killed, dead(before, after), "a join supersedes at its reach what it supersedes in the whole state");
-    // what the engine dates a death by (`Killed::note`): each write dead at the reach dies by a
+    // what the engine dates a death by (`refs::Effect`): each write dead at the reach dies by a
     // write held there before or after the join or in the delta, winning or not, or by a value
     // removal hiding it in the copies as joined (`hiders`): every input, forged copies included,
     // since a node that found none would fail the join with a local error

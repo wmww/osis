@@ -264,13 +264,13 @@ pub struct Set {
 
 impl Set {
     /// The records at `d`'s dots, and with `refs` the records of the values holding references
-    /// named there by `d`'s records, this set's and `prior`'s (a copy's value is payload, decided
+    /// named there by `d`'s records and this set's (a copy's value is payload, decided
     /// by copy order, §4.1): equal values read once (§5.5), so these are what a join of `d` moves the
     /// references read of.
-    fn at(&self, d: &Set, prior: Option<&Set>, refs: bool) -> Set {
+    fn at(&self, d: &Set, refs: bool) -> Set {
         let mut keep: BTreeMap<Dot, Elem> = d.elems.keys().filter_map(|k| Some((k.clone(), self.elems.get(k)?.clone()))).collect();
         if refs {
-            let named: BTreeSet<Value> = d.elems.iter().flat_map(|(k, e)| [Some(e), keep.get(k), prior.and_then(|p| p.elems.get(k))].into_iter().flatten().filter_map(Elem::reference)).cloned().collect();
+            let named: BTreeSet<Value> = d.elems.iter().flat_map(|(k, e)| [Some(e), keep.get(k)].into_iter().flatten().filter_map(Elem::reference)).cloned().collect();
             if !named.is_empty() {
                 for (k, e) in &self.elems {
                     if e.written().is_some_and(|(v, _)| named.contains(v)) {
@@ -338,6 +338,10 @@ impl Map {
         {
             self.keys.entry(k.0.clone()).or_default().insert(id.clone());
         }
+    }
+    /// The keyed records of key `k`, held or gone.
+    pub(crate) fn of_key(&self, k: &Value) -> impl Iterator<Item = &Eid> + '_ {
+        self.keys.get(k).into_iter().flatten()
     }
     /// The records of `dot`, the key-erased one first.
     pub(crate) fn of_dot(&self, dot: &Dot) -> impl Iterator<Item = (&Eid, &Entry)> + '_ {
@@ -449,90 +453,102 @@ impl Fragment {
                 }
                 Fragment::Map(Map::new(s.meta.clone(), keep))
             }
-            (Fragment::Set(s), Fragment::Set(d)) => Fragment::Set(s.at(d, None, refs)),
+            (Fragment::Set(s), Fragment::Set(d)) => Fragment::Set(s.at(d, refs)),
             (Fragment::Bag(s), Fragment::Bag(d)) if s.kind == d.kind => Fragment::Bag(Bag { kind: s.kind, meta: s.meta.clone(), elems: d.elems.keys().filter_map(|k| Some((k.clone(), s.elems.get(k)?.clone()))).collect() }),
             (Fragment::Seq(s), Fragment::Seq(d)) if s.encoding() == d.encoding() && !d.embeds() => Fragment::Seq(s.footprint(d)),
             _ => self.clone(),
         }
     }
 
-    /// What of this fragment a join of `x` can supersede: `part_at`, but whole wherever `x`
-    /// resets the position (its own reset, or a register write, which implies one, §5.1, §7) or
-    /// writes its `W` (a `Slots` position has one, §7: the join may drop a slot whole), and in a
-    /// map every record sharing a key with those (a key reads as its records' join, §5.6, so a
-    /// write in one moves what the others read): O(the records of those keys).
+    /// What of this fragment a join of `x` can change or supersede, and all that reads with it: whole wherever `x` resets the
+    /// position (its own reset, or a register write, which implies one, §5.1, §7) or writes its `W` (a `Slots` position has one,
+    /// §7: the join may drop a slot whole), or an enum's case; in a map every record of the keys and dots it writes (§5.6), and
+    /// theirs, but inside a record read with no other only what `x` reaches there, and a `witness`; of a set also the elements
+    /// equal to what it names (`Set::at`).
+    ///
+    /// The invariant (`tests_model::reach_holds_the_change`): with `at = st.reach(x)`, `at` and `at ⊔ x` change and supersede
+    /// exactly what `st` and `st ⊔ x` do: the read values differ as the whole states' (each set element apart, and the
+    /// references as `each_read_value` names them, a set's equal values once), and every winner of `at` or `x` the join kills
+    /// is superseded by a write held in `at` or `x`, winning or not (the engine dates deaths by those; none is `Corrupt`).
     pub fn reach(&self, x: &Fragment) -> Fragment {
-        self.reach_with(x, None)
+        self.reach_by(x, false)
     }
 
-    /// `reach` of `x` in the state a join of `x` left, `before` its reach in the state joined:
-    /// a key the join took out of the records `x` reaches, or an element of a sequence range
-    /// record the join split, is reached still, so the two reaches hold the same records of each
-    /// key and the same elements (`each_read_value` changes only there).
-    pub fn reach_after(&self, x: &Fragment, before: &Fragment) -> Fragment {
-        self.reach_with(x, Some(before))
+    /// `reach` of taking the writes of `x` out, where none of them superseded a write held.
+    pub fn reach_out(&self, x: &Fragment) -> Fragment {
+        self.reach_by(x, true)
     }
 
-    /// The invariant (`tests_model::reach_holds_the_change`): with `at = st.reach(x)` and `st'`
-    /// the join, `at` and `st'.reach_after(x, &at)` change and supersede exactly what `st` and
-    /// `st'` do: the read values differ as the whole states' (each set element apart, and the
-    /// references as `each_read_value` names them, a set's equal values once), and every winner of `at` or `x` the
-    /// join kills is missing from the after-reach, and a write held in `at` or `x` (winning or
-    /// not) supersedes it (the engine dates deaths by those, `Killed::note`; none is `Corrupt`). So wherever a join
-    /// changes a record's shape (a sequence range split, a map key's records), the after-reach
-    /// holds every element and key the before-reach held.
-    fn reach_with(&self, x: &Fragment, before: Option<&Fragment>) -> Fragment {
-        if x.reset().is_some() || x.meta().is_some_and(|m| m.w.is_some()) || matches!(x, Fragment::Register(_) | Fragment::Slots(_)) {
+    fn reach_by(&self, x: &Fragment, out: bool) -> Fragment {
+        if x.reset().is_some() || x.encoding() != self.encoding() || matches!(x, Fragment::Register(_) | Fragment::Slots(_)) {
             return self.clone();
         }
+        let children = |s: &BTreeMap<u64, Fragment>, d: &BTreeMap<u64, Fragment>| d.iter().filter_map(|(id, df)| Some((*id, s.get(id)?.reach_by(df, out)))).filter(|(_, f)| !f.is_empty()).collect();
         match (self, x) {
-            (Fragment::Struct(s), Fragment::Struct(d)) => {
-                let prior = |id: &u64| match before {
-                    Some(Fragment::Struct(b)) => b.fields.get(id),
-                    _ => None,
-                };
-                Fragment::Struct(Struct { meta: s.meta.clone(), fields: d.fields.iter().filter_map(|(id, df)| Some((*id, s.fields.get(id)?.reach_with(df, prior(id))))).filter(|(_, f)| !f.is_empty()).collect() })
+            (Fragment::Struct(s), Fragment::Struct(d)) => Fragment::Struct(Struct { meta: s.meta.clone(), fields: children(&s.fields, &d.fields) }),
+            (Fragment::Enum(s), Fragment::Enum(d)) if d.case.as_ref().is_none_or(|c| !out && s.case.as_ref().is_some_and(|x| x.case == c.case)) => {
+                Fragment::Enum(Enum { meta: s.meta.clone(), case: s.case.clone(), payloads: children(&s.payloads, &d.payloads) })
             }
             (Fragment::Map(s), Fragment::Map(d)) => {
-                let Fragment::Map(p) = self.part_at(x) else { return self.part_at(x) };
-                let mut keep = p.entries;
-                let prior = match before {
-                    Some(Fragment::Map(b)) => Some(b),
-                    _ => None,
-                };
                 // to a fixpoint: a record taken brings its dot's records, which bring their keys'
-                let mut todo: Vec<Value> = keep.keys().chain(d.entries.keys()).chain(prior.into_iter().flat_map(|b| b.entries.keys())).filter_map(Eid::key).cloned().collect();
-                let mut seen = BTreeSet::new();
-                while let Some(k) = todo.pop() {
-                    if !seen.insert(k.clone()) {
-                        continue;
-                    }
-                    for id in s.keys.get(&k).into_iter().flatten() {
-                        for (e, r) in s.of_dot(&id.dot) {
-                            todo.extend(e.key().filter(|x| !seen.contains(*x)).cloned());
-                            keep.entry(e.clone()).or_insert_with(|| r.clone());
+                let mut keep: BTreeSet<&Eid> = BTreeSet::new();
+                let mut dots: Vec<&Dot> = d.entries.keys().map(|id| &id.dot).collect();
+                let mut keys: BTreeSet<&Value> = d.entries.keys().filter_map(Eid::key).collect();
+                dots.extend(keys.iter().flat_map(|k| s.of_key(k)).map(|id| &id.dot));
+                while let Some(dot) = dots.pop() {
+                    for (id, _) in s.of_dot(dot) {
+                        if keep.insert(id)
+                            && let Some(k) = id.key()
+                            && keys.insert(k)
+                        {
+                            dots.extend(s.of_key(k).map(|id| &id.dot));
                         }
                     }
                 }
-                Fragment::Map(Map::new(s.meta.clone(), keep))
+                let alone = |id: &Eid| {
+                    let key = |m: &Map| id.key().map_or(0, |k| m.of_key(k).filter(|x| m.entries.contains_key(x)).count());
+                    s.of_dot(&id.dot).count() == 1 && d.of_dot(&id.dot).count() == 1 && key(s) == 1 && key(d) == 1
+                };
+                let of = |id: &Eid| {
+                    let r = s.entries.get(id)?;
+                    Some(match (d.entries.get(id), &r.frag) {
+                        (Some(Entry { reset: None, created, frag: Some(y) }), Some(f)) if (created.is_none() || !out && r.created.is_some()) && alone(id) => {
+                            let mut g = f.reach_by(y, out);
+                            f.witness(y).into_iter().for_each(|w| _ = g.join(w));
+                            Entry { reset: r.reset.clone(), frag: Some(Box::new(g)), created: r.created.clone() }
+                        }
+                        _ => r.clone(),
+                    })
+                };
+                Fragment::Map(Map::new(s.meta.clone(), keep.into_iter().filter_map(|id| Some((id.clone(), of(id)?))).collect()))
             }
-            // a set: the references the records before the join named too
-            (Fragment::Set(s), Fragment::Set(d)) => Fragment::Set(s.at(
-                d,
-                match before {
-                    Some(Fragment::Set(b)) => Some(b),
-                    _ => None,
-                },
-                true,
-            )),
-            // a range record the join split (a write into one of its elements) is reached still
-            // at every element: the records holding a dot of `before`'s
-            (Fragment::Seq(s), Fragment::Seq(d)) if s.encoding() == d.encoding() && !d.embeds() => match before {
-                Some(Fragment::Seq(b)) => Fragment::Seq(s.footprint_of(&[d, b])),
-                _ => self.part_at(x),
-            },
             _ => self.part_at(x),
         }
+    }
+
+    /// Some write of this fragment by which it is present (§4.3) whatever a join of `x` takes, alone at its place.
+    fn witness(&self, x: &Fragment) -> Option<Fragment> {
+        let none = Fragment::default();
+        let child = |s: &BTreeMap<u64, Fragment>, d: Option<&BTreeMap<u64, Fragment>>| s.iter().find_map(|(k, f)| Some((*k, f.witness(d.and_then(|d| d.get(k)).unwrap_or(&none))?))).into_iter().collect();
+        let of_elems = |s: &BTreeMap<Dot, Elem>, d: Option<&BTreeMap<Dot, Elem>>| {
+            let (k, e) = s.iter().find(|(k, e)| d.is_none_or(|d| !d.contains_key(k)) && (e.reset.is_some() || e.frag.as_deref().is_some_and(Fragment::present)))?;
+            Some(BTreeMap::from([(k.clone(), if e.reset.is_some() { Elem { reset: e.reset.clone(), frag: None } } else { e.clone() })]))
+        };
+        let f = match (self, x) {
+            (Fragment::Struct(s), _) => Fragment::Struct(Struct { meta: Meta::default(), fields: child(&s.fields, if let Fragment::Struct(d) = x { Some(&d.fields) } else { None }) }),
+            (Fragment::Enum(s), _) => Fragment::Enum(Enum { meta: Meta::default(), case: s.case.clone(), payloads: child(&s.payloads, if let Fragment::Enum(d) = x { Some(&d.payloads) } else { None }) }),
+            (Fragment::Map(s), _) => {
+                let d = if let Fragment::Map(d) = x { Some(d) } else { None };
+                let (id, e) = s.entries.iter().find(|(id, e)| d.is_none_or(|d| d.of_dot(&id.dot).next().is_none()) && (e.reset.is_some() || e.created.is_some() || e.frag.as_deref().is_some_and(Fragment::present)))?;
+                let frag = if e.reset.is_some() || e.created.is_some() { None } else { e.frag.clone() };
+                Fragment::Map(Map::new(Meta::default(), [(id.clone(), Entry { reset: e.reset.clone(), created: e.created.clone(), frag })].into()))
+            }
+            (Fragment::Set(s), _) => Fragment::Set(Set::new(Meta::default(), of_elems(&s.elems, if let Fragment::Set(d) = x { Some(&d.elems) } else { None })?)),
+            (Fragment::Bag(s), _) => Fragment::Bag(Bag { kind: s.kind, meta: Meta::default(), elems: of_elems(&s.elems, if let Fragment::Bag(d) = x { Some(&d.elems) } else { None })? }),
+            (Fragment::Seq(s), _) => Fragment::Seq(s.witness(if let Fragment::Seq(d) = x { Some(d) } else { None })?),
+            (Fragment::Register(_) | Fragment::Slots(_), _) => self.clone(),
+        };
+        f.present().then_some(f)
     }
 
     /// Whether some reset is written anywhere in this fragment (a fragment's, a register's, an
