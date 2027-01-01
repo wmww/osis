@@ -185,3 +185,23 @@ fn one_without_history_mints_with_an_actor_made_since() {
         w.shut();
     }
 }
+
+// §11 Writes that expire: one granted without history reads a value that ends while it lasts, and what it lies over after
+#[test]
+#[ignore = "issues/values-that-end-without-history.md"]
+fn repro_one_without_history_reads_a_value_that_ends() {
+    const HOUR: u64 = 3_600_000;
+    let mut w = shared(2, &[]);
+    w.writes(0, "t", "lasting").unwrap();
+    let t = w.is("t");
+    let mut m = Mutation::new();
+    m.set(t, &REG, &s("brief")).unwrap();
+    m.expires(t, &REG, osis_base::Time(w.nodes[0].engine.wall().0 + 3 * HOUR)).unwrap();
+    w.nodes[0].engine.commit(m).unwrap();
+    w.tick();
+    w.grants_anew(0, "t", "#1", Read);
+    w.tell();
+    w.all_read("t", &[0, 1], "brief");
+    w.nodes.iter_mut().for_each(|p| { p.clock.advance(4 * HOUR); p.tick().unwrap(); });
+    w.all_read("t", &[0, 1], "lasting");
+}
