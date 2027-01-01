@@ -431,6 +431,7 @@ mod tests {
             drop(tx);
             let mut tx = Cipher::new(&*area, &stamps);
             let fresh = (tx.held(&b).unwrap(), tx.get(&b).unwrap());
+            assert_eq!(fresh.0, memory, "memory data's work leaves a durable blob");
             assert_eq!((partway, read(&mut tx)), (fresh.clone(), fresh), "memory {memory}");
         }
     }

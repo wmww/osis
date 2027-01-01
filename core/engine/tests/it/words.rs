@@ -135,7 +135,7 @@ fn a_word_said_by_another_is_owed_no_more() {
         all.iter().for_each(|r| _ = take(&mut w.nodes[3], r));
         reopened(&mut w.nodes[3], 1);
         let word = w.made_by(2, |w| all.iter().for_each(|r| _ = take(&mut w.nodes[2], r)));
-        assert_eq!(word.len(), 1, "the minter of T says it at once");
+        assert_eq!(word.len(), 1, "who made T says it at once");
         w.hears(3, &word);
         reopened(&mut w.nodes[3], 2);
     }

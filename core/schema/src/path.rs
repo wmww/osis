@@ -23,7 +23,7 @@ pub enum Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FieldId(pub u64);
 
-/// An enum case ID, as generated case constants hold it (`priority::HIGH`).
+/// An enum case ID, as generated case constants hold it (`priority::CUSTOM`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CaseId(pub u64);
 
