@@ -1,7 +1,7 @@
 # Rust API
 > Summary: The public surface of the `osis` crate that is being built, derived from notes/api-design.md: the whole listing, three programs against it, what goes and what apps lose, the build stages. Then the API as it stands until each stage lands.
 
-The listing is the target. Built so far: writes (`Write`, `WriteAt`) and roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`). An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
+The listing is the target. Built so far: writes (`Write`, `WriteAt`) and roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`); of stage 3, what lies under it. An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
 
 # Target
 What it asks of the model is in issues/api-and-the-model.md. Each item names the statement of notes/api-design.md it follows from (**S1** to **S9**), or **F** and the footgun it closes.
@@ -50,7 +50,7 @@ impl Osis {
     fn settle(&self) -> Result<()>;               // every watch has been told of what was committed so far
     fn on_fire<T>(&self, thing: Tid, signal: Signal<T>, f: impl FnMut(Result<Commit>) + Send + 'static) -> Hearing;
 }
-impl Watch { fn read<R>(&self, f: impl FnOnce(&Reads) -> R) -> R; }     // listens to what f read, until the next read
+impl Watch { fn read<R>(&self, f: impl Fn(&Reads) -> R) -> R; }         // listens to what f read, until the next read; f may run again
 
 // ---- writing
 impl Osis { fn write(&self) -> Write; }
@@ -223,6 +223,7 @@ let w = db.watch(move |w| {
 8. Hear of a write that arrives late and old, without reading that part of the history again.
 
 ## Unsure
+- **A `set` over a removal that ends**: what the removal hid shows again at its end, though the set lasts longer. Mending it means reading every held body of the aspect.
 - **`in_effect`** promises that no revert listed in history, itself in effect, names the commit. It is to go if undo, once a library, can tell that by itself from `reverts`.
 - `status` of everything must say `Synced` of what no other node may hold, or a wait on it never ends.
 - A part "not here": one whose blob is still to come. It turns on what the node holds, as an absent value read does until it arrives.
@@ -232,12 +233,16 @@ let w = db.watch(move |w| {
 
 ## Stages
 Each lands whole, callers moved, then the listing is read again. Today's order:
-3. **Reads and watching**: `watch`; the listeners, waits and dispatcher go; `status` of a thing. What the code says of it:
-   - `track.rs` is nearly it: a set of listeners made by reads, each armed again by the next. A watch is one such set, swept at the end of each `read`, whose call is `f`.
-   - One moment: `locked` takes the engine's lock per read. Put the `Locked` in the mutex as an `Option<Box<_>>`; a `read` takes it out, keeps it in a thread-local, and every `locked` on that thread finds it there. So a write from inside works and no guard is held. The node waits while `f` reads: say so.
-   - A watch's read at a client: each read is a request, so the node adds it to the watch's set and answers whether an earlier one of this reading has moved since; if so the client reads again. So `read` takes an `Fn`. Once the set is the same twice, the node can send all of it at once.
-   - The kit draws from its own thread: `f` marks what it drew as stale and wakes it, and the kit calls `read` there. So `Dispatcher::Pump` goes.
-   - A read of `roles.0` is followed by the clock as well as by events (`Filter::grants`), as an actor ends with no commit.
+3. **Reads and watching**: `watch`; the listeners, waits and dispatcher go; `status` of a thing. Under it, built: every read is of a committed view and waits for no writer, and a tracked read is followed by exactly what it read (notes/committed-views.md). So what is left is the surface:
+   - **A `Watch` is today's `ReadSet`** (`core/osis/src/track.rs`) with its handle and its callback. `read` pins one view (`ReadOnly::shown` gives that one to each read inside), runs the closure, and drops the reads not made again (`sweep`). It tells once per reading, where the set tells once per read. Writing from inside is free, as nothing is held.
+   - **A pinned view must not last**: one held for ever keeps purged content readable and old state in memory. After a bounded time its later reads fail, and a failed read is made again, so the watch is called again. The bound needs its line by notes/arbitrary-values.md.
+   - **The first call** is made on osis's thread as every other, never inside `watch`, where it could meet a lock of the caller's. Say so in the listing ("called now").
+   - **`status`**: stamps of osis's own, written at the end of a sync step for the things some watch reads it of (`Node::status_of` is cheap per unit). The node root's is where a wait on everything stands (`Node::wait`).
+   - **A client**: its watch has one at its node, with the same reads, which makes the moved ones again on one view and sends their new answers in one Notify, merged by the client at once. A read new to it is answered with what else of it moved; if something did, the client runs the closure again. So `read` takes an `Fn`, and the port's filters by kind go (`port/serve.rs`, `Watched`).
+   - **A text session** follows its field by such a read; its listener is the last one of a value.
+   - **What then listens by events** is `on_fire` alone, so the slots, `Change`, `Origin` and most of `Event` go, and the engine tells commits of signals only (`listing::tell_changed`).
+   - **The kit**: a graph node's set becomes its watch, whose `f` queues the node and wakes the window; callbacks run on osis's thread, so `Dispatcher::Pump` goes.
+   - **Tests**: core/osis/tests/it/tracking.rs is the start of the new suite. Most of `watch.rs` there tests kinds of listener that go.
 4. **Commits**: `history`, `revert` in a `Write`; undo and text sessions move out.
 5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element).
 6. **The node root's data**: clients, dial, settings, notifications.
