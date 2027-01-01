@@ -119,10 +119,19 @@ impl ReadOnly {
             k.pass = pass;
             k.read.id
         };
-        if !d.put(id, now, what, v.stamp()) {
+        self.took(id, now, what, v.stamp());
+        a
+    }
+}
+
+impl ReadOnly {
+    /// Hands over the answer of followed read `id`, made on a view of stamp `at` from what `read` holds. The writer steps
+    /// where that moved since the view, and where it ends sooner than the writer next wakes.
+    fn took(&self, id: u64, now: Digest, read: osis_base::memo::Recorded, at: u64) {
+        let (stands, ends) = self.inner.dispatch.put(id, now, read, at);
+        if !stands || ends.is_some_and(|t| self.due().is_none_or(|d| t < d)) {
             self.step_again();
         }
-        a
     }
 }
 
@@ -133,9 +142,7 @@ pub(crate) fn reread(inner: &Arc<Inner>, r: &Read) {
     let Ok(v) = db.shown() else { return tell(&db, r) };
     let (now, what) = v.recorded(|| (r.again)(&mut r.ra.at(inner, v.clone())));
     db.tell_found();
-    if !inner.dispatch.put(r.id, now, what, v.stamp()) {
-        db.step_again();
-    }
+    db.took(r.id, now, what, v.stamp());
     if lock(&r.last).is_some_and(|last| last != now) {
         tell(&db, r);
     }

@@ -17,7 +17,7 @@ Most reads are of memory, not the store: applying a commit makes about 320 index
 ## Time
 A view is read at one time, so all its answers are of one moment: the later of the wall clock and its publish (`View::now`). A derived value keeps the interval of times it holds for, so an answer judged before an expiry never serves one after it.
 
-**What the writer does on time, it alone does.** An expired body leaves the state by a writer step, never by a rebuild at the reader: two implementations of expiry would have to agree for ever. So a view carries when its writer next acts on the clock. A read past that lets the writer act first where no step runs; where one does, the read shows the state before it, as of any other change.
+**What the writer does on time, it alone does.** An expired body leaves the state by a writer step, never by a rebuild at the reader: two implementations of expiry would have to agree for ever. So a view carries when its writer next acts on the clock, and a read past that waits until it has: nothing is read past its end. No other read waits.
 
 ## Derived values at a view
 Stamps come from one sequence, so a view records the point it was published at, its **horizon**. The memos, cutoff rows and decode caches are shared by the writer and every view.
@@ -47,4 +47,5 @@ A tracked read is followed by exactly what it read (`track.rs`, over `memo::Effe
 - It is made on a view and handed over with what it read (`Effects::put`). Anything of that written since the view leaves it due, so no write falls between reading and listening.
 - The writer, at the end of a hold, names the reads that something moved. It reads none of them: work in proportion to what was written and who read it.
 - The dispatcher makes each again on the newest view and tells where the answer differs from the last one read.
+- An end that only a followed answer turns on is a wake of the node's: who hands over such an answer has the writer step, and a step gives the wake anew where the next end changed.
 - What an answer reads of the time has to go through `Clock::reached` or `Clock::at`. One read through `Clock::now` holds at that millisecond alone, and is made again at every step.

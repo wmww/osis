@@ -288,6 +288,30 @@ fn a_tracked_read_beside_a_writer_misses_nothing() {
     assert_eq!(fired(&db, &n), 0);
 }
 
+// notes/committed-views.md, Time: a read past an end the writer has not acted on waits until it has
+#[test]
+fn a_read_past_an_end_waits_for_a_busy_writer() {
+    let c = clock();
+    let db = pumped_at(0, &c);
+    let t = thing(&db);
+    db.commit_with(|w| w.at(t, untyped("t:a.0")).ends(Some(osis::Time(T0 + 1000))).set(&Value::Int(1))).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        let read = db.engine(|_| {
+            c.advance(2000);
+            let read = s.spawn(|| {
+                tx.send(()).unwrap();
+                db.at(t, untyped("t:a.0")).get().unwrap()
+            });
+            rx.recv().unwrap();
+            // time for a read that does not wait to answer
+            std::thread::sleep(Duration::from_millis(50));
+            read
+        });
+        assert_eq!(read.join().unwrap(), None);
+    });
+}
+
 // spec/history.md §13 listing: a tracked page hears a commit it lists (and none elsewhere).
 #[test]
 fn tracked_listing_hears_the_address() {

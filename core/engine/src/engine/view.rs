@@ -72,6 +72,11 @@ impl View {
         View { of: self.of.clone(), now: self.of.clock.now_wall_ms().0.max(self.of.at) }
     }
 
+    /// The same view read at the writer's time at its publish: up to then the writer acted on every end.
+    pub fn published(&self) -> View {
+        View { of: self.of.clone(), now: self.of.at }
+    }
+
     /// The process's stamp at its publish (`memo::Horizon::stamp`).
     pub fn stamp(&self) -> u64 {
         self.of.horizon.stamp()

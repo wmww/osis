@@ -106,6 +106,8 @@ pub(crate) struct Locked {
     pub wake: Option<osis_base::Mono>,
     /// Sync stepped under this hold.
     pub stepped: bool,
+    /// The next end on the clock as the node's wake last given knows it (`Out::Wake`).
+    pub woken: Option<osis_base::Time>,
     /// This node's dialable secret (`rotate_peer_address` replaces it).
     pub secret: osis_transport::StaticSecret,
     /// The client port's sessions (`port`).
@@ -137,6 +139,7 @@ impl Locked {
         let o = self.node.handle(input);
         self.out.extend(o);
         self.stepped = true;
+        self.woken = self.engine().clock_next();
     }
 }
 
@@ -574,7 +577,7 @@ impl Osis {
         if let crate::net::Net::Manual { net: m, index } = &mut net {
             *index = m.join();
         }
-        let mut locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, secret, port: Default::default(), remote: None, notify_at: None };
+        let mut locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, woken: None, secret, port: Default::default(), remote: None, notify_at: None };
         let store_dir = match &store {
             Store::Dir(p) => Some(p.clone()),
             Store::Memory(_) => None,
@@ -756,8 +759,14 @@ impl ReadOnly {
         if g.stepped == stepped && g.engine().committed() != before {
             g.handle(osis_sync::Input::Wrote);
         }
-        // read before `carry` takes the node's wake: it holds the next `expires` they read
         let moved = self.inner.dispatch.moved(g.engine());
+        // an end that only what listens turns on wakes the node too
+        let next = g.engine().clock_next();
+        if next != g.woken {
+            g.woken = next;
+            let w = g.node.wake_out();
+            g.out.push(w);
+        }
         self.inner.net.carry(&mut g);
         let stepped = g.stepped;
         // before an event is told: who hears of it reads what it did
@@ -797,19 +806,23 @@ impl ReadOnly {
         }
     }
 
-    /// The node as reads see it now. A writer step running is not waited for: what it does shows once it ends. Where the
-    /// clock alone has the writer do something (an expiry) and no step runs, that is done first.
+    /// The node as reads see it now. A writer step running is not waited for: what it does shows once it ends. Only where an
+    /// end came that the writer has not acted on (an expiry) does the read wait until it has: nothing is read past its end.
     pub(crate) fn shown(&self) -> Result<osis_engine::View> {
         let now = || lock(&self.inner.shown).clone();
         let s = now()?;
         let v = s.view.now();
-        if s.due.is_some_and(|t| t <= v.time())
-            && let Ok(g) = self.inner.eng.try_lock()
-        {
-            self.holding(g, STEP);
-            return Ok(now()?.view.now());
+        if s.due.is_none_or(|t| t > v.time()) {
+            return Ok(v);
         }
-        Ok(v)
+        self.locked(STEP);
+        // at the writer's time, later than this read began: an end that came since is not acted on
+        Ok(now()?.view.published())
+    }
+
+    /// When the writer next acts on the clock, as it last published.
+    pub(crate) fn due(&self) -> Option<osis_base::Time> {
+        lock(&self.inner.shown).as_ref().ok().and_then(|s| s.due)
     }
 
     /// Hands the writer what reads found.

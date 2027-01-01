@@ -426,7 +426,7 @@ impl Node {
         self.read_clocks();
         self.driver.sessions.dialing(conn);
         let mut out = vec![Out::Dial(conn, to, Within::Anywhere)];
-        self.wake(&mut out);
+        out.push(self.wake_out());
         #[cfg(debug_assertions)]
         self.traced(None, &out);
         (conn, out)
@@ -439,7 +439,7 @@ impl Node {
         if self.driver.clients.contains(&conn) {
             out.push(Out::Close(conn));
             self.closed(conn, "disconnected by the owner", &mut out);
-            self.wake(&mut out);
+            out.push(self.wake_out());
         }
         #[cfg(debug_assertions)]
         self.traced(None, &out);
@@ -458,7 +458,7 @@ impl Node {
         let id = self.driver.sessions.get_mut(conn)?.request(To::Port, m);
         let mut out = Vec::new();
         self.driver.sessions.take_sends(&mut out);
-        self.wake(&mut out);
+        out.push(self.wake_out());
         #[cfg(debug_assertions)]
         self.traced(None, &out);
         Some((id, out))
@@ -483,8 +483,8 @@ impl Node {
     }
 
     /// The node's wake as it stands, outside a step.
-    fn wake(&mut self, out: &mut Vec<Out>) {
-        out.push(Out::Wake(self.next_wake()));
+    pub fn wake_out(&mut self) -> Out {
+        Out::Wake(self.next_wake())
     }
 
     /// Redeems a link (spec/links.md §2 Redeem) to hold its target from `held_from`, as whom this node writes that: a share link's

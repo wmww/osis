@@ -489,9 +489,11 @@ impl Dispatch {
         r
     }
 
-    /// Takes the answer of followed read `id`, made on a view of stamp `at` (`Effects::put`).
-    pub fn put(&self, id: u64, now: Digest, read: osis_base::memo::Recorded, at: u64) -> bool {
-        lock(&self.shared.follows).fx.put(&Followed::Read(id), now, read, at)
+    /// Takes the answer of followed read `id`, made on a view of stamp `at` (`Effects::put`), and when the earliest end
+    /// any followed answer turns on comes.
+    pub fn put(&self, id: u64, now: Digest, read: osis_base::memo::Recorded, at: u64) -> (bool, Option<osis_base::Time>) {
+        let fx = &mut lock(&self.shared.follows).fx;
+        (fx.put(&Followed::Read(id), now, read, at), fx.next().map(osis_base::Time))
     }
 
     /// Follows read `id` no more.
