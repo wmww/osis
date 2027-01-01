@@ -8,7 +8,7 @@ use crate::look::Look;
 use crate::parts::{Dated, Key, Need, E};
 use crate::perm::Perm;
 use crate::types::{signed_at, Commit, CommitList, Content, Word, WriteId};
-use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid};
+use osis_base::{ActorId, ActingKeyId, CommitId, Role, SuccessionId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Per commit of a lowering or a succession, what to name against it: commits and successions.
@@ -68,7 +68,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Of content, by what keys signed it and when it came.
-    fn dated_texts<'a>(&'a self, f: &'a ActorId, late: Vec<(ActorKeyId, u64, u64)>) -> impl Iterator<Item = Dated> + 'a {
+    fn dated_texts<'a>(&'a self, f: &'a ActorId, late: Vec<(ActingKeyId, u64, u64)>) -> impl Iterator<Item = Dated> + 'a {
         let texts = late.into_iter().flat_map(|(k, after, by)| self.facts.store.signed(f, &k, after, by)).filter_map(|id| self.facts.store.get(&id));
         texts.flat_map(|t| {
             let by = self.parts.actors.auth(f, &t.signed, signed_at(t.needs), Rivals::Own).dated(t.received);
@@ -96,7 +96,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Held commit `c`: its author, keys and when it came.
-    fn signed(&self, c: &CommitId) -> Option<(ActorId, Vec<ActorKeyId>, u64)> {
+    fn signed(&self, c: &CommitId) -> Option<(ActorId, Vec<ActingKeyId>, u64)> {
         if let Some(it) = self.parts.commits.get(c).and_then(|v| v.first()).map(|&s| self.parts.it(s)) {
             return Some((it.author, it.signed.to_vec(), it.received));
         }
@@ -106,7 +106,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// The level at which held commit `c` is to be its author's for all its parts on `on` to count, of what its keys were ever
     /// of. (One key may be that of every level: what a writer may speak for goes by the part.)
-    fn level(&self, c: &CommitId, on: &Tid, author: &ActorId, keys: &[ActorKeyId]) -> Option<Role> {
+    fn level(&self, c: &CommitId, on: &Tid, author: &ActorId, keys: &[ActingKeyId]) -> Option<Role> {
         let top = self.parts.actors.level(author, keys)?;
         let items = self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| self.parts.it(s)).filter(|it| it.on == *on);
         let acts = items.map(|it| if it.idle() || it.takes() || self.look().as_admin(it) { top } else { Role::Write });

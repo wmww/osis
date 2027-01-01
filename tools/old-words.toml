@@ -19,7 +19,11 @@
 "link's thing" = { now = "the link's target, or its actor L", find = "(?i)\\blink's thing\\b" }
 "permissions unit" = { now = "key unit; of a thing: its grants", find = '(?i)\bpermissions?[ _]units?\b', ok = ["issues/vision-"] }
 "purge author" = { now = "author", find = '(?i)\bpurge[ _]authors?\b' }
-"actor key" = { now = "level key; to seal to: sealing key", find = '(?i)(?<!thing )(?<!key )\bactor keys?\b' }
+"actor key, level key" = { now = "acting key; to seal to: sealing key", find = '(?i)(?<!thing )(?<!key )\bactor[ _]keys?\b|\b(read |write |admin )?level[ _-]keys?\b|\b(read|write|admin)-level keys?\b|(?-i:\b(Actor(Key|KeyId|Secret)|LevelKeys)\b)' }
+"fixed actor" = { now = "freestanding actor", find = '(?i)\bfixed[ _]actors?\b|(?-i:\bActorKind::Fixed\b)' }
+"managed actor" = { now = "owned actor", find = '(?i)\bmanaged[ _]actors?\b|(?-i:\bActorKind::Managed\b)' }
+"read key of a thing" = { now = "data key; an actor's acting key for read stays its read key", find = '''(?i)\bthing'?s ((one|newest|current|derived|sealed) )?read keys?\b|\bread keys? (of|per) (a|the|that|one|its|each) things?\b|\bderived read keys?\b|\b(seal(ed|s)?|opens?) (under|of) (a|the) read key\b|\brotat\w+ (a|the|its) read key\b|(?-i:\bReadKey\b)''' }
+"whole, lower, read-only succession" = { now = "admin, write, read succession; an admin set, a write set", find = '(?i)\b(whole|lower|read-only)[ _]successions?\b|\blower[ _]sets?\b|\bGives::(Whole|Lower)\b' }
 "box" = { now = "seal: one key sealed to one actor; boxed: sealed to, or a thing with a sealed key", find = '(?<![.\w])([Bb]oxe[sd]|[Bb]oxing|box)(?!\w)', ok = ["app/", "libs/", "tools/", "core/schema/src/codegen.rs", "notes/app.md", "notes/theming.md", "notes/outpost.md", "notes/explainer.md", "notes/build.md", "issues/app-"] }
 "compaction snapshot" = { now = "snapshot", find = '(?i)\bcompaction snapshots?\b' }
 "epoch, keyset" = { now = "key; an actor's: key set", find = '(?i)(?<!unix[ _])(?<![a-z])epochs?(?![a-z])|(?<![a-z])keysets?(?![a-z])', ok = ["tools/"] }
@@ -48,7 +52,7 @@
 "cut grant" = { now = "grant without history; of a copy: excerpt", find = '''\btests_cut\b|\bCut(To|Granted|Of)\b|\bCut\.tla\b|OSIS_CUT_|\bX_cut|\bcopy_cut\b|\bcut[ _-]cop(y|ies)\b|\bwalk'?s cut\b|\bcut to keys\b''' }
 "demote" = { now = "lower", find = '(?i)demot(e|ing|ion)', ok = ["core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md"] }
 "Departed rule" = { now = "nothing", find = '(?i)\bdeparted (rule|clause)\b' }
-"dependent thing" = { now = "a thing with a derived read key, or a sealed one", find = '(?i)\b(in)?dependent things?\b|\b(made|making|makes|make|becoming|became) (\w+ )?independent\b|\ba dependent of\b|\bits independent\b', ok = ["notes/sync-unit-scope.md", "notes/thing-cost.md"] }
+"dependent thing" = { now = "a thing with a derived data key, or a sealed one", find = '(?i)\b(in)?dependent things?\b|\b(made|making|makes|make|becoming|became) (\w+ )?independent\b|\ba dependent of\b|\bits independent\b', ok = ["notes/sync-unit-scope.md", "notes/thing-cost.md"] }
 "direct edge" = { now = "direct grant", find = '(?i)\bdirect[ _-]edges?\b' }
 "dispute" = { now = "fork", find = '(?i)disput' }
 "edge departure" = { now = "the grant that ends", find = '(?i)\bedge[ _-]departures?\b' }

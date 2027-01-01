@@ -8,9 +8,9 @@ use crate::engine::{Engine, Mutation, State, Tx};
 use crate::error::{Error, Result};
 use crate::flows::Done;
 use osis_base::memo::{Effects, Verdicts};
-use osis_base::{Gives, SuccessionId, ActorId, ActorKeyId, CommitId, KeyId, LevelKeys, Role, Tid};
+use osis_base::{Gives, SuccessionId, ActorId, ActingKeyId, CommitId, KeyId, ActingKeySet, Role, Tid};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_crypto::{ActorSecret, Secret32, ActingKeys};
+use osis_crypto::{ActingSecret, Secret32, ActingSecrets};
 use osis_keys::{Actors, Counts, Earlier, Found, KeyWriter, Made, Readers, Ring, Said, SeedTo, Succeed, ThingKeys};
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
@@ -32,7 +32,7 @@ pub(crate) struct Owed {
 }
 
 /// A set handed over, by its admin key, and to which.
-type Handing = (SuccessionId, ActorKeyId, SuccessionId);
+type Handing = (SuccessionId, ActingKeyId, SuccessionId);
 
 /// The order the table of what is owed runs in among the others (notes/engine-verdicts.md).
 pub(crate) const STRATUM: u8 = 6;
@@ -132,8 +132,8 @@ impl State {
     fn history_missing(&self, t: &Tid) -> BTreeSet<KeyId> {
         let keys = self.thing_keys(t);
         let tips = keys.tips();
-        let at: Vec<(u64, BTreeSet<CommitId>)> = keys.current().iter().filter(|k| self.read_key(t, k).is_some()).map(|k| (self.key_floor(t, k), self.rests_of(t, k))).collect();
-        let lost = |k: &KeyId| !tips.contains(k) && !tips.iter().any(|x| keys.carries(x, k)) && self.read_key(t, k).is_some();
+        let at: Vec<(u64, BTreeSet<CommitId>)> = keys.current().iter().filter(|k| self.data_key(t, k).is_some()).map(|k| (self.key_floor(t, k), self.rests_of(t, k))).collect();
+        let lost = |k: &KeyId| !tips.contains(k) && !tips.iter().any(|x| keys.carries(x, k)) && self.data_key(t, k).is_some();
         self.earlier_keys(t, &keys).into_iter().filter(lost).filter(|k| at.iter().any(|(f, e)| self.key_floor(t, k) >= *f && self.may_carry(t, k, e))).collect()
     }
 
@@ -154,7 +154,7 @@ impl State {
     /// The successions of `f`, an actor of `a`, that this node is to make now (spec/actors.md §8 Who).
     fn to_succeed(&self, a: &Tid, f: &ActorId) -> Vec<Succeed> {
         let Some(role) = self.usable(a, self.node_role(a)) else { return Vec::new() };
-        let held: BTreeSet<ActorKeyId> = self.secrets_of(f).iter().map(ActorSecret::id).collect();
+        let held: BTreeSet<ActingKeyId> = self.secrets_of(f).iter().map(ActingSecret::id).collect();
         let due = self.seeds_due(a, f);
         osis_keys::successions(&self.tended(a, f), role, |k| due.contains_key(k), |k| held.contains(k))
     }
@@ -162,13 +162,13 @@ impl State {
     /// The set of `f`'s that this node made and is to hand over, being out (spec/actors.md §8 Handing over).
     fn hands_over(&self, f: &ActorId) -> Option<Handing> {
         let ends = Some(self.ends_of_keys(f)).filter(|e| e.len() > 1)?;
-        let held: BTreeSet<ActorKeyId> = self.secrets_of(f).iter().map(ActorSecret::id).collect();
+        let held: BTreeSet<ActingKeyId> = self.secrets_of(f).iter().map(ActingSecret::id).collect();
         osis_keys::hands_over(&ends, |k| held.contains(k))
     }
 
     /// The seals of seeds of `f`, an actor of `a`, that `a`'s grants ask for and lack and this node may add.
     fn seeds_missing(&self, a: &Tid, f: &ActorId) -> Vec<SeedTo> {
-        let held: BTreeSet<ActorKeyId> = self.secrets_of(f).iter().map(ActorSecret::id).collect();
+        let held: BTreeSet<ActingKeyId> = self.secrets_of(f).iter().map(ActingSecret::id).collect();
         let due = self.seeds_due(a, f);
         // Invariant: of the ends it comes to alone, or a side of a fork would give the other's keys to whom that one shut out
         let ends: Vec<_> = self.ends_of_keys(f).into_iter().filter(|e| e.own).collect();
@@ -199,12 +199,12 @@ impl State {
         lost.into_iter().chain(inner).filter_map(takes).collect()
     }
 
-    /// The newest read key of `a` this node held from before `causes`: whoever is behind its actors and lacks these opens it.
-    fn told_key(&self, a: &Tid, causes: &BTreeSet<CommitId>) -> Option<osis_crypto::ReadKey> {
+    /// The newest data key of `a` this node held from before `causes`: whoever is behind its actors and lacks these opens it.
+    fn told_key(&self, a: &Tid, causes: &BTreeSet<CommitId>) -> Option<osis_crypto::DataKey> {
         let keys = self.thing_keys(a);
         let n = |k: &KeyId| keys.records.get(k).map_or(0, |r| r.n);
         let before = |k: &KeyId| self.rests_of(a, k).is_disjoint(causes) && !keys.records.get(k).is_some_and(|r| !r.commits.is_disjoint(causes));
-        let known = self.read_keys_of(a);
+        let known = self.data_keys_of(a);
         let best = known.iter().filter(|(k, _)| before(k)).max_by_key(|(k, _)| (n(k), std::cmp::Reverse(*k)));
         best.map(|x| x.1.clone()).or_else(|| self.write_key(a).map(|x| x.1))
     }
@@ -242,9 +242,9 @@ pub(crate) fn make_actor(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<Act
         return Err(Error::Permission { tid: a, needs: Role::Admin });
     }
     ready(tx, a, done)?;
-    let fresh: Vec<(Role, ActorSecret)> = osis_keys::LEVELS.into_iter().map(|l| (l, ActorSecret::from_seed(&Secret32::random(&mut *tx.rng)))).collect();
+    let fresh: Vec<(Role, ActingSecret)> = osis_keys::LEVELS.into_iter().map(|l| (l, ActingSecret::from_seed(&Secret32::random(&mut *tx.rng)))).collect();
     let [(_, admin), (_, write), (_, read)] = fresh.as_slice() else { return Err(Error::Misuse("levels")) };
-    let set = LevelKeys { admin: admin.key().clone(), write: Some(write.key().clone()), read: Some(read.key().clone()) };
+    let set = ActingKeySet { admin: admin.key().clone(), write: Some(write.key().clone()), read: Some(read.key().clone()) };
     let (record, opener) = crate::identity::actor_record(set, &a, &mut *tx.rng);
     let f = record.id();
     let mut ring = Ring::default();
@@ -295,7 +295,7 @@ fn hand_over(tx: &mut Tx<'_>) -> Result<bool> {
     let mut any = false;
     for (f, (set, key, to)) in due.into_iter().filter_map(|(f, h)| Some((f, h?))) {
         let Some(secret) = tx.core.secrets_of(&f).into_iter().find(|s| s.id() == key) else { continue };
-        let by = ActingKeys::new(f, [secret]).ok_or(Error::NotActing(f))?;
+        let by = ActingSecrets::new(f, [secret]).ok_or(Error::NotActing(f))?;
         let ts = tx.core.next_ts();
         let (s, _) = osis_commit::SignedSuccession::make(&by, [set], [], Gives::To(to), ts, None, &mut *tx.rng)?;
         any |= crate::actors::learn(tx, osis_commit::Record::Succession(Arc::new(s)))?;
@@ -309,14 +309,14 @@ pub(crate) fn close_actor(tx: &mut Tx<'_>, a: Tid, f: ActorId, done: &mut Done) 
     let held = st.secrets_of(&f);
     let all = st.ends_of_keys(&f);
     let ends: Vec<_> = all.iter().filter_map(|e| Some((e.set, held.iter().find(|s| Some(s.id()) == e.keys.first().copied())?.clone()))).collect();
-    let by = ActingKeys::new(f, ends.iter().map(|e| e.1.clone())).ok_or(Error::NotActing(f))?;
+    let by = ActingSecrets::new(f, ends.iter().map(|e| e.1.clone())).ok_or(Error::NotActing(f))?;
     let to = Succeed { level: Role::Admin, names: ends.iter().map(|e| e.0).collect(), puts_out: BTreeSet::new(), by: by.by().keys().iter().copied().collect(), again: None };
     succeed(tx, a, f, &to, by, Gives::Nothing, ct::SuccessionTold::default(), BTreeSet::new(), done)
 }
 
 /// Writes a succession of `f`, with `told` and what made it due told to those behind it, and has its seeds stand on `a`.
 #[allow(clippy::too_many_arguments)]
-fn succeed(tx: &mut Tx<'_>, a: Tid, f: ActorId, to: &Succeed, by: ActingKeys, gives: Gives, mut told: ct::SuccessionTold, causes: BTreeSet<CommitId>, done: &mut Done) -> Result<()> {
+fn succeed(tx: &mut Tx<'_>, a: Tid, f: ActorId, to: &Succeed, by: ActingSecrets, gives: Gives, mut told: ct::SuccessionTold, causes: BTreeSet<CommitId>, done: &mut Done) -> Result<()> {
     let key = tx.core.told_key(&a, &causes).ok_or(Error::NotHeld(a))?;
     let mut room = osis_base::format::MAX_BLOB / 2;
     for c in causes {
@@ -536,7 +536,7 @@ fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     let (seals, lost) = (st.seals_owed(&t), if st.keys_heard(&t) { st.history_missing(&t) } else { BTreeSet::new() });
     // the entry goes at the newest current key held that may carry one
     let keys = st.thing_keys(&t);
-    let mut at: Vec<(u64, KeyId)> = keys.current().into_iter().filter(|k| st.read_key(&t, k).is_some()).filter_map(|k| Some((keys.records.get(&k)?.n, k))).collect();
+    let mut at: Vec<(u64, KeyId)> = keys.current().into_iter().filter(|k| st.data_key(&t, k).is_some()).filter_map(|k| Some((keys.records.get(&k)?.n, k))).collect();
     at.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let ends = at.iter().map(|(_, k)| st.rests_of(&t, k)).find(|e| lost.iter().any(|k| st.may_carry(&t, k, e))).unwrap_or_default();
     let mut w = KeyWrite::at(st, t, |_| (), &ends);

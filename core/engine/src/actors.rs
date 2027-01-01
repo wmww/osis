@@ -15,7 +15,7 @@ use crate::engine::{Core, State, Tx, records};
 use crate::error::{Error, Result};
 use osis_base::memo::Verdicts;
 use crate::apply::Lack;
-use osis_base::{ActorId, ActorKey, ActorKeyId, ActorRecord, BlobId, SuccessionId, Value};
+use osis_base::{ActorId, ActingKey, ActingKeyId, ActorRecord, BlobId, SuccessionId, Value};
 use osis_commit::{Record, RecordId, SignedSuccession};
 use osis_perm::InnerAuthor;
 use osis_store::Shred;
@@ -51,9 +51,9 @@ pub struct Held {
 }
 
 impl Held {
-    /// The level it takes to make it: write for a lower one.
+    /// The level it takes to make it: write for a write succession.
     pub(crate) fn level(&self) -> osis_base::Role {
-        if matches!(self.signed.body.gives, osis_base::Gives::Lower { .. }) { osis_base::Role::Write } else { osis_base::Role::Admin }
+        if matches!(self.signed.body.gives, osis_base::Gives::Write { .. }) { osis_base::Role::Write } else { osis_base::Role::Admin }
     }
 }
 
@@ -75,8 +75,8 @@ pub struct Successions(());
 impl Fact for Successions {
     const PREFIX: &'static [u8] = b"as/";
     type Map = JMap<SuccessionId, Held>;
-    type By = JSetMap<(ActorId, Option<ActorKeyId>), SuccessionId>;
-    fn by(id: &KeyOf<Self>, s: &ValOf<Self>) -> Vec<((ActorId, Option<ActorKeyId>), SuccessionId)> {
+    type By = JSetMap<(ActorId, Option<ActingKeyId>), SuccessionId>;
+    fn by(id: &KeyOf<Self>, s: &ValOf<Self>) -> Vec<((ActorId, Option<ActingKeyId>), SuccessionId)> {
         let f = s.signed.actor();
         s.signed.body.gives.keys().into_iter().map(|k| Some(k.id())).chain([None]).map(|k| ((f, k), *id)).collect()
     }
@@ -110,33 +110,33 @@ impl State {
     ///
     /// Invariant: whoever holds keys of one side alone makes sides that come after all there are, and takes no set off its side: not
     /// by ending its line, nor by naming what it holds.
-    pub(crate) fn key_sides(&self, f: &ActorId) -> BTreeMap<ActorKeyId, KeySide> {
+    pub(crate) fn key_sides(&self, f: &ActorId) -> BTreeMap<ActingKeyId, KeySide> {
         let actors = self.perm().keys(f).actors();
         let first = SuccessionId::first(f);
         // each set after those it names
         let sets = actors.stands(f);
         let came = |s: &SuccessionId| self.ix.successions.get(s).map_or(0, |h| h.received);
         let names = |s: &SuccessionId| self.ix.successions.get(s).map_or(&[][..], |h| &h.signed.body.names);
-        let lower: BTreeSet<SuccessionId> = sets.iter().filter(|x| actors.is_lower(&x.0)).map(|x| x.0).collect();
-        // the whole set each is of, and the lower ones of each
-        let (mut whole, mut lows) = (BTreeMap::new(), BTreeMap::<SuccessionId, Vec<SuccessionId>>::new());
+        let writes: BTreeSet<SuccessionId> = sets.iter().filter(|x| actors.is_write(&x.0)).map(|x| x.0).collect();
+        // the admin set each is of, and the write sets of each
+        let (mut admin_set, mut write_sets) = (BTreeMap::new(), BTreeMap::<SuccessionId, Vec<SuccessionId>>::new());
         for (s, ..) in &sets {
-            let of = actors.whole(f, s).unwrap_or(*s);
-            whole.insert(*s, of);
-            lows.entry(of).or_default().push(*s);
+            let of = actors.admin_set(f, s).unwrap_or(*s);
+            admin_set.insert(*s, of);
+            write_sets.entry(of).or_default().push(*s);
         }
         // the sets each replaces
-        let replaces = |s: &SuccessionId| -> BTreeSet<SuccessionId> { names(s).iter().filter_map(|n| if lower.contains(s) { Some(*n) } else { whole.get(n).copied() }).collect() };
+        let replaces = |s: &SuccessionId| -> BTreeSet<SuccessionId> { names(s).iter().filter_map(|n| if writes.contains(s) { Some(*n) } else { admin_set.get(n).copied() }).collect() };
         let mut heirs = BTreeMap::<(SuccessionId, bool), KeySide>::new();
         for (s, ..) in &sets {
             for of in replaces(s) {
                 let me = KeySide { received: came(s), by: *s };
-                heirs.entry((of, lower.contains(s))).and_modify(|x| *x = me.min(*x)).or_insert(me);
+                heirs.entry((of, writes.contains(s))).and_modify(|x| *x = me.min(*x)).or_insert(me);
             }
         }
         let mut sides: BTreeMap<SuccessionId, KeySide> = [(first, KeySide { received: 0, by: first })].into();
         for (s, ..) in sets.iter().filter(|x| x.0 != first) {
-            let of = replaces(s).into_iter().filter(|of| heirs.get(&(*of, lower.contains(s))).is_some_and(|x| x.by == *s));
+            let of = replaces(s).into_iter().filter(|of| heirs.get(&(*of, writes.contains(s))).is_some_and(|x| x.by == *s));
             let side = of.filter_map(|of| sides.get(&of).copied()).min().unwrap_or(KeySide { received: came(s), by: *s });
             sides.insert(*s, side);
         }
@@ -144,7 +144,7 @@ impl State {
         let mut handed = BTreeMap::<SuccessionId, Vec<SuccessionId>>::new();
         for (s, h) in self.successions(f).filter(|x| actors.counts(&x.0)) {
             if let osis_base::Gives::To(to) = &h.signed.body.gives {
-                handed.entry(*to).or_default().extend(names(&s).iter().filter_map(|n| whole.get(n)).flat_map(|w| lows.get(w).into_iter().flatten()));
+                handed.entry(*to).or_default().extend(names(&s).iter().filter_map(|n| admin_set.get(n)).flat_map(|w| write_sets.get(w).into_iter().flatten()));
             }
         }
         // what every end came of, or was handed
@@ -154,13 +154,13 @@ impl State {
             while let Some(s) = todo.pop() {
                 if past.insert(s) {
                     todo.extend(handed.get(&s).into_iter().flatten());
-                    todo.extend(replaces(&s).into_iter().flat_map(|of| if lower.contains(&s) { vec![of] } else { lows.get(&of).cloned().unwrap_or_default() }));
+                    todo.extend(replaces(&s).into_iter().flat_map(|of| if writes.contains(&s) { vec![of] } else { write_sets.get(&of).cloned().unwrap_or_default() }));
                 }
             }
             all = Some(all.map_or(past.clone(), |a| &a & &past));
         }
         let shared = all.unwrap_or_else(|| sides.keys().copied().collect());
-        let mut out = BTreeMap::<ActorKeyId, Option<KeySide>>::new();
+        let mut out = BTreeMap::<ActingKeyId, Option<KeySide>>::new();
         for (s, k, _) in &sets {
             let side = sides.get(s).copied().filter(|_| !shared.contains(s));
             for k in k.admin.into_iter().chain([k.write]) {
@@ -182,13 +182,13 @@ impl State {
     }
 
     /// The public halves of the keys `f` was ever given: by its record and each held succession.
-    pub(crate) fn keys_of(&self, f: &ActorId) -> std::collections::BTreeMap<ActorKeyId, ActorKey> {
+    pub(crate) fn keys_of(&self, f: &ActorId) -> std::collections::BTreeMap<ActingKeyId, ActingKey> {
         let first = self.actor(f).into_iter().flat_map(|r| r.keys.keys().map(|x| x.1));
         first.chain(self.successions(f).flat_map(|s| s.1.signed.body.gives.keys())).map(|k| (k.id(), k.clone())).collect()
     }
 
     /// The one of them with this ID.
-    pub(crate) fn key_of(&self, f: &ActorId, key: &ActorKeyId) -> Option<&ActorKey> {
+    pub(crate) fn key_of(&self, f: &ActorId, key: &ActingKeyId) -> Option<&ActingKey> {
         let first = self.actor(f).and_then(|r| r.keys.keys().map(|x| x.1).find(|k| k.id() == *key));
         first.or_else(|| {
             let by = self.ix.successions.by().get(&(*f, Some(*key)))?.iter().next()?;
@@ -208,7 +208,7 @@ impl State {
     fn is_in_use(&self, s: &SuccessionId) -> bool {
         let Some(h) = self.ix.successions.get(s) else { return false };
         let f = h.signed.actor();
-        let gave: BTreeSet<ActorKeyId> = h.signed.body.gives.keys().into_iter().map(ActorKey::id).filter(|k| !h.signed.body.by.keys().contains(k)).collect();
+        let gave: BTreeSet<ActingKeyId> = h.signed.body.gives.keys().into_iter().map(ActingKey::id).filter(|k| !h.signed.body.by.keys().contains(k)).collect();
         self.perm().keys(&f).actors().ends(&f, true).iter().any(|(_, k)| k.admin.iter().chain([&k.write, &k.read]).any(|k| gave.contains(k)))
     }
 
@@ -315,17 +315,17 @@ pub(crate) fn learn(tx: &mut Tx<'_>, r: Record) -> Result<bool> {
 
 /// Whether `s` is its actor's (spec/actors.md §2), each it names held.
 ///
-/// Invariant: none is ever held of a fixed actor, so whoever reads an actor's keys need not ask. Else whoever holds a link's text
+/// Invariant: none is ever held of a freestanding actor, so whoever reads an actor's keys need not ask. Else whoever holds a link's text
 /// would take out all who joined by it. An actor's ID fixes its kind, so every node says the same.
 fn check(st: &State, s: &SignedSuccession) -> Result<()> {
     let f = s.actor();
     if st.actor(&f).is_none_or(|r| r.of().is_none()) {
-        return Err(Error::BadInput("a succession of a fixed actor"));
+        return Err(Error::BadInput("a succession of a freestanding actor"));
     }
     if names(s).filter_map(|n| st.ix.successions.get(n)).any(|h| h.signed.actor() != f) {
         return Err(Error::BadInput("a succession that names another actor's"));
     }
-    let keys: Option<Vec<ActorKey>> = s.body.by.keys().iter().map(|k| st.key_of(&f, k).cloned()).collect();
+    let keys: Option<Vec<ActingKey>> = s.body.by.keys().iter().map(|k| st.key_of(&f, k).cloned()).collect();
     Ok(s.verify(&keys.ok_or(Error::BadInput("a succession by no key of its actor"))?)?)
 }
 

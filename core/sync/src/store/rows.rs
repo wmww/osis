@@ -42,7 +42,7 @@ use crate::types::{Error, Result};
 use crate::types::Unit;
 use osis_engine::sync::{Holding, StampKey};
 use osis_blob::UNIT_LEN;
-use osis_base::{ActorId, ActorKeyId, BlobId, Time};
+use osis_base::{ActorId, ActingKeyId, BlobId, Time};
 use osis_blob::{Class, Stamp, Wrap};
 use osis_store::{R, RecordId, W};
 
@@ -205,7 +205,7 @@ pub enum Source {
 /// The key of a `V/` row.
 pub(crate) fn tail_stamp_key(k: &[u8]) -> Result<StampKey> {
     let mut r = R::new(k.get(CHARGED.len() + UNIT_LEN..).ok_or_else(corrupt)?);
-    Ok((ActorId::from_bytes(r.array()?), ActorKeyId(r.array()?)))
+    Ok((ActorId::from_bytes(r.array()?), ActingKeyId(r.array()?)))
 }
 
 /// By whose stamp a blind store took an entry, and when: whom the room it takes counts to (spec/sync-store.md §5 Sides). It
@@ -221,7 +221,7 @@ impl Charge {
         w.raw(self.by.0.as_bytes()).raw(&self.by.1.0).u64(self.at.0);
     }
     fn read(r: &mut R<'_>) -> Result<Charge> {
-        Ok(Charge { by: (ActorId::from_bytes(r.array()?), ActorKeyId(r.array()?)), at: Time(r.u64()?) })
+        Ok(Charge { by: (ActorId::from_bytes(r.array()?), ActingKeyId(r.array()?)), at: Time(r.u64()?) })
     }
 }
 

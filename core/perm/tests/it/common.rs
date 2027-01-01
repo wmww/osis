@@ -1,6 +1,6 @@
 //! A model's world as osis-perm takes it, and what the two say of it.
 
-use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid, Ts};
+use osis_base::{ActorId, ActingKeyId, CommitId, Role, SuccessionId, Tid, Ts};
 use osis_perm::{Commit, CommitList, Content, Delta, DeltaClass, Gives, Grant, GrantWrite, Keys, Moves, Part, PartKind, Perm, Side, Succession, Verdict, Word, WriteId};
 use roles_model::model::{self as m, Id, Kind, Model, Piece, View, World};
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,10 +39,10 @@ pub fn uncid(c: &CommitId) -> Id {
     u64::from_be_bytes(c.0[..8].try_into().unwrap()) as usize - 1
 }
 
-pub fn key(k: m::KeyId) -> ActorKeyId {
+pub fn key(k: m::KeyId) -> ActingKeyId {
     let mut b = [0; 32];
     b[..4].copy_from_slice(&k.to_be_bytes());
-    ActorKeyId(b)
+    ActingKeyId(b)
 }
 
 pub fn keys(k: &m::Keys) -> Keys {
@@ -70,7 +70,7 @@ pub fn list<'a>(s: impl IntoIterator<Item = &'a Id>) -> CommitList {
 /// Commit `c` of `w`, received at `at`.
 pub fn commit(w: &World, c: Id, at: u64) -> Result<Commit, Succession> {
     let x = &w.commits[c];
-    let signed: Vec<ActorKeyId> = x.keys.iter().map(|&k| key(k)).collect();
+    let signed: Vec<ActingKeyId> = x.keys.iter().map(|&k| key(k)).collect();
     match &x.kind {
         Kind::Next(k, names) => Err(Succession { id: sid(c), actor: act(x.author), ts: ms(x.ts), received: at, signed, gives: w.to.get(&c).map(|&t| Gives::To(set(x.author, t))).or(k.as_ref().map(|k| Gives::Keys(keys(k)))).unwrap_or(Gives::Nothing), names: names.iter().map(|&s| set(x.author, s)).collect(), puts_out: w.puts.get(&c).into_iter().flatten().map(|&s| set(x.author, s)).collect(), inner_author: None }),
         Kind::On { on, parts, names, against } => {

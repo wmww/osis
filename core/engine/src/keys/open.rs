@@ -25,7 +25,7 @@ impl State {
             let sealed = p.seals.iter().filter(|b| !found.is_some_and(|f| f.seals.contains_key(b))).any(|b| {
                 p.keys.sealed_to.get(b).is_some_and(|to| !to.is_empty() && to.iter().all(|k| self.secrets_of(&b.actor).iter().any(|s| s.id() == *k)))
             });
-            sealed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
+            sealed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.data_key(t, at).is_some())
         };
         // one that pends too: opening decides nothing (spec/actors.md §7)
         self.ix.said.by().get(t).into_iter().flatten().filter(opens).copied().collect()

@@ -29,7 +29,7 @@ impl Parts {
         self.is_record(&name) && need.met(RECORD) || self.grant(&name.0, &name.1).is_some_and(|e| self.ed(e).could.range(..(*at, 0)).any(|&(_, s)| need.met(self.it(s).after())))
     }
 
-    fn had(&self, author: &ActorId, signed: &[osis_base::ActorKeyId], l: Role) -> bool {
+    fn had(&self, author: &ActorId, signed: &[osis_base::ActingKeyId], l: Role) -> bool {
         self.actors.level(author, signed) >= Some(l)
     }
 

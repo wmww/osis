@@ -6,7 +6,7 @@
 ## 1. Conventions
 - Every structure below is canonical CBOR in the profile of spec/data-model.md §5 unless it is given as a fixed byte layout. `[a, b]` is an array with exactly those positions; `Opt(X) := [] | [X]`; `X*` repeats X zero or more times, `X+` one or more. A decoder rejects any other length, a wrong major type, or an item outside its stated size.
 - Inside structures (not values): a tid is a 24-byte byte string, a commit ID, blob ID or hash a 32-byte byte string, a unit a 33-byte byte string (its name, §8), a time (wall ms) or `ts` an unsigned integer. A **value** (spec/data-model.md §4) embedded in a structure keeps its value encoding (tags included).
-- A role in a structure is a uint: 0 read, 1 write, 2 admin, 3 sync (ordered sync < read < write < admin). The ID of a read key or of an actor's key is a 32-byte byte string. An **actor** is its ID, a 32-byte byte string. A purge-by: 1 `admin`, 2 `author_or_admin`, 3 `writer`.
+- A role in a structure is a uint: 0 read, 1 write, 2 admin, 3 sync (ordered sync < read < write < admin). The ID of a data key or of an acting key is a 32-byte byte string. An **actor** is its ID, a 32-byte byte string. A purge-by: 1 `admin`, 2 `author_or_admin`, 3 `writer`.
 - **Signed**: what is signed says so in items `actor, [key_id+], [sig+]`: the actor, the IDs of the keys of it that sign, ascending, distinct, and one signature by each in their order (spec/crypto.md §2); any other number of signatures is bad input.
 - A signature's digest (spec/crypto.md §2) is BLAKE3 of the canonical bytes of the array the layout names.
 - A signature (`sig`) is raw, 3309 bytes (spec/crypto.md §1): the case of the key that made it fixes its form.
@@ -64,9 +64,9 @@ Not format constants. A value marked recommended is advice.
 
 ## 3. Creation records and agility enums
 - Agility enums (spec/crypto.md §6) are values: `signing_key = enum { ml_dsa_65 1 (blob) }` (1952 bytes), `kem_key = enum { x25519_mlkem768 1 (blob) }` (`pk_x || pk_m`, 1216 bytes), `sealed = enum { x25519_mlkem768 1 (blob) }` (`ct_x || ct_m || AEAD`). Each encodes as `1617([1, h'...'])`.
-- **Actor's key** (spec/crypto.md §3): `actor_key = struct { sign 0: signing_key, kem 1: kem_key }`. Its **ID** is BLAKE3 of that value's canonical bytes.
-- **Key set**: `key_set = struct { admin 0: actor_key, write 1: actor_key, read 2: actor_key }`, `admin` always there. `write` or `read` left out is that of the level above; one key in it twice is bad input.
-- An **actor's record** (spec/actors.md §1) is the value `actor_record = struct { keys 0: key_set, nonce 1: blob, of 2: blob }`: its first keys, 32 random bytes, and for a managed actor alone the 32 bytes that commit it to its thing (spec/crypto.md §3 Actor of). A link's nonce comes of its seed (§10).
+- **Acting key** (spec/crypto.md §3): `acting_key = struct { sign 0: signing_key, kem 1: kem_key }`. Its **ID** is BLAKE3 of that value's canonical bytes.
+- **Key set**: `key_set = struct { admin 0: acting_key, write 1: acting_key, read 2: acting_key }`, `admin` always there. `write` or `read` left out is that of the level above; one key in it twice is bad input.
+- An **actor's record** (spec/actors.md §1) is the value `actor_record = struct { keys 0: key_set, nonce 1: blob, of 2: blob }`: its first keys, 32 random bytes, and for an owned actor alone the 32 bytes that commit it to its thing (spec/crypto.md §3 Actor of). A link's nonce comes of its seed (§10).
 - **Actor ID** = BLAKE3(the record's canonical bytes). In a value it is a 32-byte blob.
 - A **creation record** (spec/data-model.md §1) is the value `creation = struct { admin 0: actor, nonce 1: blob, expires 2: timestamp }`: the thing's mint admin (spec/permissions.md §1.3), 32 random bytes, and optionally its expiry (wall ms, at most 2^63 - 1, spec/history.md §11).
 - **tid** = first 24 bytes of BLAKE3(the record's canonical bytes).
@@ -123,7 +123,7 @@ By position. A header breaking a rule given here is bad input, as is one with a 
 Who wrote a commit, one step in at a time (spec/actors.md §6, spec/commits.md §1 Inner author).
 - Its **inner digest** D is BLAKE3 of canonical `[S, [hash*]]`: S the skeleton with `inner_author` holding `[]` too, and per list that goes by link, in the order of the header's positions, the BLAKE3 of its canonical encoding. It is known once the lists are resolved.
 - An `InnerAuthor` names the actor by which the writer has its role on the thing behind the author, or behind the actor of the `InnerAuthor` it stands in. Its signatures are under `"osis v1 inner author signature"`, digest BLAKE3(canonical `[D, actor, [key_id+]]`).
-- Its canonical bytes P are sealed as `nonce (16) || AEAD` under a read key of that thing (spec/crypto.md §4 Inner author), the plaintext `P || 0x80 || 0x00*` of the least power of two in length that holds it. Any other padding is bad input. It is made from the innermost out.
+- Its canonical bytes P are sealed as `nonce (16) || AEAD` under a data key of that thing (spec/crypto.md §4 Inner author), the plaintext `P || 0x80 || 0x00*` of the least power of two in length that holds it. Any other padding is bad input. It is made from the innermost out.
 - One that does not open to an `InnerAuthor`, or whose signatures do not verify, is by nobody (spec/actors.md §6), and no fault of the commit.
 
 ### Successions
@@ -133,7 +133,7 @@ Told                := [InnerAuthor, succession_told]
 ```
 - `version`: the format version. `actor`, `[key_id+]`: whose keys it replaces, and those that sign (§1 Signed).
 - `[set+]`: the sets it names, then `[set*]`: those of them it puts out (spec/actors.md §2), each ascending, distinct. One put out that is not named, or all put out, is bad input.
-- `gives`: `struct { admin 0: actor_key, write 1: actor_key, read 2: actor_key, to 3: set }`, by the levels it gives: with `admin` a whole set, as a `key_set`; with `write` and no `admin` those for write and read, `read` left out being that for write; with none, none; `to` alone is the set it hands over to. `read` alone, one key twice, `to` beside a key or another field is bad input.
+- `gives`: `struct { admin 0: acting_key, write 1: acting_key, read 2: acting_key, to 3: set }`, by the levels it gives: with `admin` an admin set, as a `key_set`; with `write` and no `admin` those for write and read, `read` left out being that for write; with none, none; `to` alone is the set it hands over to. `read` alone, one key twice, `to` beside a key or another field is bad input.
 - `hash`: BLAKE3 of `told`, none where its writer tells nothing.
 - **Succession ID** = BLAKE3(canonical bytes of `Succession`), and the digest of its signatures under `"osis v1 succession"`.
 - **`told`** is sealed (spec/crypto.md §4 Told): `nonce (16) || AEAD` of canonical `Told`, padded as an inner author's but to the least of 64 KiB, 256 KiB, 1 MiB and 4 MiB that holds it.
@@ -145,7 +145,7 @@ Told                := [InnerAuthor, succession_told]
 A commit blob's plaintext is `CommitBlobPlaintext`: the header, its signatures and inner author, and the commit's deltas that end at one time (spec/sync-judgement.md §1 Bodies). Its class and expiry: §5.
 - A **`Section`** holds the parts of one thing (spec/crypto.md §4 Section):
   - `[ai+]`: the indices of its parts, ascending, distinct;
-  - `Opt(key_id)`: the ID of the thing's read key it is sealed under, none where it is sealed under the blob key (a copy's section and a role commit's; a section without one in any other blob is bad input);
+  - `Opt(key_id)`: the ID of the thing's data key it is sealed under, none where it is sealed under the blob key (a copy's section and a role commit's; a section without one in any other blob is bad input);
   - `nonce`: 16 random bytes;
   - `ciphertext`: XChaCha20-Poly1305 of the canonical `[Part*]` under the section key, nonce 24 zero bytes, AD = the commit ID.
 
@@ -170,7 +170,7 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
   - A commit blob has the class of its header's ephemeral marker (none: durable, 0: ephemeral, 1: relay-only). Its expiry is none with no section (a header-only blob); for a relay-only commit the header `ts` (wall ms) plus `MAX_DRIFT`; for any other the `expires` of the aspects its sections list, opened or not, which must all have the same.
   - A chunk, tree node, page or link page has the class of the commit whose delta introduced it, and that delta's expiry. One of a linked header list (§4) has the commit's class and the latest expiry of its deltas, none where a delta has none.
 - **Wrap** (spec/crypto.md §4), over `P = suite (1) || blob key (32) || order (8, little-endian)`:
-  - sealed, 57 bytes: XChaCha20-Poly1305 of P under `kdf("wrap", s)`, s a read key of the unit's thing or a roles secret, nonce = first 24 bytes of the blob ID, empty AD. It names no key: a node tries the keys it holds, each with its roles secret, and the roles secrets it holds alone;
+  - sealed, 57 bytes: XChaCha20-Poly1305 of P under `kdf("wrap", s)`, s a data key of the unit's thing or a roles secret, nonce = first 24 bytes of the blob ID, empty AD. It names no key: a node tries the keys it holds, each with its roles secret, and the roles secrets it holds alone;
   - open, 41 bytes: P itself.
   - A filler is 57 random bytes. Another length is bad input.
 
@@ -204,10 +204,10 @@ The pages of an element array, field map or root table (spec/crdt.md §8).
   - `carries`: per key, the keys whose secrets the part's history entry at it holds.
 - **Key ID**: BLAKE3(check || rest), `rest` the BLAKE3 of canonical `[tid, key_record]`; of a derived key, recorded or not, of canonical `[tid, base]`.
 - **`secrets.0`** (spec/keys.md §3, §7): `struct { seals 0: map<seal_id, any>, history 1: map<key_id, history_entry> }`.
-  - An entry of `seals` is a seal of the read key, `of` the thing, to the keys `sealed_to` names for it.
+  - An entry of `seals` is a seal of the data key, `of` the thing, to the keys `sealed_to` names for it.
   - `history_entry = struct { nonce 0: blob, roles 1: set<key_id>, sealed 2: blob }`, `nonce` 16 random bytes. `sealed` is XChaCha20-Poly1305 under `kdf("history", k, nonce)`, AEAD nonce 24 zero bytes, AD canonical `[tid, key_id]`, of `rest || secret`, 64 bytes, per key the part's `carries` names there, ascending by ID, then `rest || roles secret` per key `roles` names, ascending. One whose check and rest do not hash to the key's ID is no such key.
   - A part with a seal to an actor and no `sealed_to` for it, with an empty `sealed_to`, or with a `sealed_to` and no such seal in a role commit not stripped of its `secrets.0`, is bad input.
-- **`actor.0`**, **`seeds.0`** (spec/actors.md §7): `map<key_id, blob>`, by read key of the thing, hidden values (spec/crypto.md §4 Hidden value) of canonical bytes:
+- **`actor.0`**, **`seeds.0`** (spec/actors.md §7): `map<key_id, blob>`, by data key of the thing, hidden values (spec/crypto.md §4 Hidden value) of canonical bytes:
   - in `actor.0`, `actor_names = map<actor, blob>`: actors of the thing, each with the 32 bytes that open the `of` of its record to this thing. One that they do not open is as absent. The part needs admin;
   - in `seeds.0`, `seeds = struct { seals 0: map<seed_id, seed_seal>, earlier 1: map<seed_name, blob> }`, `seed_id = struct { of 0: actor, key 1: actor's key_id, to 2: actor }`, `seed_seal = struct { keys 0: set<actor's key_id>, sealed 1: sealed }`, `seed_name = struct { of 0: actor, key 1: actor's key_id }`. A seal is of the seed of key `key` of actor `of`, to the keys `keys` of actor `to`; `earlier` holds seeds themselves, 32 bytes. The part needs read, and a seal in it the role on the thing of the level its key has in the set it came with (spec/actors.md §1); one by an author without it is as absent.
 - `suite` fields and suite bytes are 1, the only suite.

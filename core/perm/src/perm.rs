@@ -11,7 +11,7 @@ use crate::look::{self, Look, Side, Values};
 use crate::parts::{self, giving, slot, taking, Act, Item, Key, Parts, E, END, FIRST};
 use crate::types::{Commit, Content, Grant, PartKind, RequestRoles, WriteId};
 use osis_base::flat::Set;
-use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid};
+use osis_base::{ActorId, ActingKeyId, CommitId, Role, SuccessionId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
@@ -55,10 +55,10 @@ pub struct Changed {
     /// The actors whose sets of keys, or which of them the node goes by, are others.
     pub actors: BTreeSet<ActorId>,
     /// Per actor and key, the ms after which commits signed with it came that may be its actor's no more, or now.
-    pub signed: BTreeMap<(ActorId, ActorKeyId), u64>,
+    pub signed: BTreeMap<(ActorId, ActingKeyId), u64>,
     /// What may be taken by a succession's date, or no more: per actor and key, the ms after which and by which it came, and on which thing
     /// (none: any). And the successions.
-    pub dated: BTreeSet<(ActorId, ActorKeyId, u64, u64, Option<Tid>)>,
+    pub dated: BTreeSet<(ActorId, ActingKeyId, u64, u64, Option<Tid>)>,
     pub dates: BTreeSet<SuccessionId>,
     /// The grants a write of which came or went as one that could have applied (`Perm::could`).
     pub could: BTreeSet<(ActorId, Tid)>,

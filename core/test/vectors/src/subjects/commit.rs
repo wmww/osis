@@ -8,7 +8,7 @@ use std::convert::Infallible;
 use osis_commit::*;
 use osis_base::{ActorId, Ak, CommitId, Tid, Ts, Value, Time};
 use osis_crdt::{AnyView, Delta, Frontiers, Snapshot, Source, Writer, create, encode_delta, encode_snapshot};
-use osis_crypto::{ActorSecret, ReadKey, Secret32, ActingKeys};
+use osis_crypto::{ActingSecret, DataKey, Secret32, ActingSecrets};
 use osis_schema::{PurgeBy};
 
 const SPEC: &str = "spec/wire.md §4";
@@ -56,12 +56,12 @@ fn grant(m: u8, role: u64) -> Value {
 }
 
 /// The author, by its one key.
-fn acting_keys() -> ActingKeys {
-    ActingKeys::new(AUTHOR, [ActorSecret::from_seed(&s32(0x35))]).unwrap()
+fn acting_keys() -> ActingSecrets {
+    ActingSecrets::new(AUTHOR, [ActingSecret::from_seed(&s32(0x35))]).unwrap()
 }
 
 fn verified(c: &CommitBlob) {
-    verify_blob(c, &[ActorSecret::from_seed(&s32(0x35)).key().clone()], &dedup, None).unwrap();
+    verify_blob(c, &[ActingSecret::from_seed(&s32(0x35)).key().clone()], &dedup, None).unwrap();
 }
 
 fn built(b: CommitBuilder) -> CommitBlob {
@@ -176,7 +176,7 @@ pub fn headers() -> VecFile {
 
 /// `b` built under the rng seeded `seed`, with every byte it drew, so the vector can list them:
 /// built again from just those bytes, it is the same commit.
-fn build_recorded(b: CommitBuilder, by: &ActingKeys, behind: &[Behind], seed: u8, sink: &mut MemoryBlobs) -> (Built, Vec<u8>) {
+fn build_recorded(b: CommitBuilder, by: &ActingSecrets, behind: &[Behind], seed: u8, sink: &mut MemoryBlobs) -> (Built, Vec<u8>) {
     let mut rec = Recording(osis_crypto::SeededRng::from_seed([seed; 32]), Vec::new());
     let first = b.clone().build(by, behind, &dedup, &mut MemoryBlobs::default(), &mut rec).unwrap();
     let again = b.build(by, behind, &dedup, sink, &mut FixedRng::new(&[&rec.1])).unwrap();
@@ -293,10 +293,10 @@ fn made_behind() -> Record {
     for (i, t) in [THING, Tid::from_bytes([0x24; 24])].into_iter().enumerate() {
         b.aspects.push(AspectWrite::new(t, Ak::new("app:title.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str(format!("t{i}")), 12 + i as u8)));
     }
-    let secret = |n: u8| ActorSecret::from_seed(&s32(n));
-    let by = ActingKeys::new(AUTHOR, [secret(0x35), secret(0x37)]).unwrap();
-    let inner_authors = [(ReadKey::new(s32(0x3a)), ActorId::from_bytes([0x25; 32]), 0x3b), (ReadKey::new(s32(0x3c)), ActorId::from_bytes([0x26; 32]), 0x3d)];
-    let acting = inner_authors.clone().map(|(_, t, seed)| ActingKeys::new(t, [secret(seed)]).unwrap());
+    let secret = |n: u8| ActingSecret::from_seed(&s32(n));
+    let by = ActingSecrets::new(AUTHOR, [secret(0x35), secret(0x37)]).unwrap();
+    let inner_authors = [(DataKey::new(s32(0x3a)), ActorId::from_bytes([0x25; 32]), 0x3b), (DataKey::new(s32(0x3c)), ActorId::from_bytes([0x26; 32]), 0x3d)];
+    let acting = inner_authors.clone().map(|(_, t, seed)| ActingSecrets::new(t, [secret(seed)]).unwrap());
     let behind: Vec<Behind> = inner_authors.iter().zip(&acting).map(|((key, ..), by)| Behind { key, by }).collect();
     let (bl, randomness) = build_recorded(b, &by, &behind, 0x38, &mut MemoryBlobs::default());
     let c = bl.commit;
@@ -307,27 +307,27 @@ fn made_behind() -> Record {
         let m = InnerAuthor::open(&digest, &sealed.unwrap(), key).unwrap().unwrap();
         m.verify(&digest, &[secret(*seed).key().clone()]).unwrap();
         assert_eq!(m.by.actor, *actor);
-        r = r.with(&format!("inner-{i}-read-key"), hex(key.secret().expose())).with(&format!("inner-{i}-actor"), hex(actor.as_bytes())).with(&format!("inner-{i}-seed"), hex(s32(*seed).expose()));
+        r = r.with(&format!("inner-{i}-data-key"), hex(key.secret().expose())).with(&format!("inner-{i}-actor"), hex(actor.as_bytes())).with(&format!("inner-{i}-seed"), hex(s32(*seed).expose()));
         sealed = m.inner;
     }
     assert_eq!(sealed, None);
     r
 }
 
-/// Successions of one actor (spec/wire.md §4 Successions): a whole one that tells those behind the actor and puts out one of two sets, a lower one, a closing one, one that hands over.
+/// Successions of one actor (spec/wire.md §4 Successions): an admin one that tells those behind the actor and puts out one of two sets, a write one, a closing one, one that hands over.
 pub fn successions() -> VecFile {
-    use osis_base::{Gives, LevelKeys, SuccessionId};
+    use osis_base::{Gives, ActingKeySet, SuccessionId};
     const SPEC: &str = "spec/wire.md §4 Successions";
-    let secret = |n: u8| ActorSecret::from_seed(&s32(n));
+    let secret = |n: u8| ActingSecret::from_seed(&s32(n));
     let key = |n: u8| secret(n).key().clone();
-    let by = ActingKeys::new(AUTHOR, [secret(0x35)]).unwrap();
-    let (read, inner) = (ReadKey::new(s32(0x3a)), ActingKeys::new(ActorId::from_bytes([0x25; 32]), [secret(0x3b)]).unwrap());
+    let by = ActingSecrets::new(AUTHOR, [secret(0x35)]).unwrap();
+    let (read, inner) = (DataKey::new(s32(0x3a)), ActingSecrets::new(ActorId::from_bytes([0x25; 32]), [secret(0x3b)]).unwrap());
     let told = osis_schema::core_types::SuccessionTold { commits: vec![vec![0x3e; 9]], ..Default::default() };
     let tell = Tell { key: &read, by: &inner, behind: &[], told: &told };
-    let whole = Gives::Whole(LevelKeys { admin: key(0x40), write: Some(key(0x41)), read: Some(key(0x42)) });
+    let admin = Gives::Admin(ActingKeySet { admin: key(0x40), write: Some(key(0x41)), read: Some(key(0x42)) });
     let mut cases = Vec::new();
         let other = SuccessionId([0x44; 32]);
-    for (name, puts_out, gives, tell) in [("whole", Some(other), whole, Some(tell)), ("lower", None, Gives::Lower { write: key(0x41), read: None }, None), ("closing", None, Gives::Nothing, None), ("handing-over", None, Gives::To(other), None)] {
+    for (name, puts_out, gives, tell) in [("admin", Some(other), admin, Some(tell)), ("write", None, Gives::Write { write: key(0x41), read: None }, None), ("closing", None, Gives::Nothing, None), ("handing-over", None, Gives::To(other), None)] {
         let mut rng = osis_crypto::SeededRng::from_seed([0x43; 32]);
         let (s, sealed) = SignedSuccession::make(&by, std::iter::once(SuccessionId::first(&AUTHOR)).chain(puts_out), puts_out, gives, ts(1_700_000_006_000), tell, &mut rng).unwrap();
         let record = osis_commit::Record::Succession(std::sync::Arc::new(s.clone()));
@@ -339,7 +339,7 @@ pub fn successions() -> VecFile {
             Some(b) => {
                 let t = s.open_told(&b, &read).unwrap().unwrap();
                 t.inner_author.verify(&t.digest, &[key(0x3b)]).unwrap();
-                r.with("told", hex(&osis_commit::Record::Told(s.id(), b).encode())).with("told-read-key", hex(read.secret().expose())).with("inner-digest", hex(&t.digest)).with("inner-seed", hex(s32(0x3b).expose()))
+                r.with("told", hex(&osis_commit::Record::Told(s.id(), b).encode())).with("told-data-key", hex(read.secret().expose())).with("inner-digest", hex(&t.digest)).with("inner-seed", hex(s32(0x3b).expose()))
             }
             None => r,
         });

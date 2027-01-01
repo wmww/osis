@@ -1,5 +1,5 @@
 # Keys: small gaps
-> Summary: Gaps of one read key per thing that read nothing wrongly: a missing seal waits for a writer, content under a made-up key is lost to some, a later reader may lack old keys after a fork, spent keys kept, two creation records for one tid.
+> Summary: Gaps of one data key per thing that read nothing wrongly: a missing seal waits for a writer, content under a made-up key is lost to some, a later reader may lack old keys after a fork, spent keys kept, two creation records for one tid.
 > Priority: low
 > Tags: keys, sync, engine, security
 

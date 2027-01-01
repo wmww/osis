@@ -69,7 +69,7 @@ pub(crate) fn judge(st: &State, c: &CommitId) -> Owed {
     }
     match st.ix.commits.get(c) {
         Some(m) => {
-            let opens = |r: &crate::sync::BlobOf| r.shut.iter().filter(|(ai, k)| m.view.aspects.get(**ai).is_some_and(|a| whole(&a.tid) && st.read_key(&a.tid, k).is_some())).map(|x| *x.0).collect::<Vec<_>>();
+            let opens = |r: &crate::sync::BlobOf| r.shut.iter().filter(|(ai, k)| m.view.aspects.get(**ai).is_some_and(|a| whole(&a.tid) && st.data_key(&a.tid, k).is_some())).map(|x| *x.0).collect::<Vec<_>>();
             let opened = rows.iter().flat_map(|(_, r)| r.parts.iter().copied().chain(opens(r)));
             for (ai, a) in opened.filter(|ai| m.missing(*ai)).filter_map(|ai| Some((ai, m.view.aspects.get(ai)?))) {
                 if whole(&a.tid) {

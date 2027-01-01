@@ -128,11 +128,11 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
     let mut k = pick(rng, m.grants + m.successions + m.words + m.content);
     let role_of = |kind| Commit { author, keys: BTreeSet::new(), ts, kind };
     if k < m.successions {
-        let lower = pick(rng, 3) == 0;
+        let write = pick(rng, 3) == 0;
         let alone = pick(rng, 3) == 0;
         let mut new = || { *fresh += 1; *fresh };
         let (a, b, c) = (new(), new(), new());
-        let give = match (lower, pick(rng, 8)) {
+        let give = match (write, pick(rng, 8)) {
             (true, 0) => Some(Keys(None, a, b)),
             (true, _) => Some(Keys(None, a, a)),
             (false, 0) => None,
@@ -145,7 +145,7 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
         // the sets given so far, mostly one of the newest or two, signed with the key of each; now and then with others
         let given = |c: Id| match w.commits.get(c).map(|c| &c.kind) { Some(Kind::Next(k, _)) => *k, _ => Some(w.actors[&author]).filter(|_| c == FIRST) };
         let sets: Vec<Id> = std::iter::once(FIRST).chain(ids.iter().copied().filter(|&c| w.commits[c].author == author && matches!(w.commits[c].kind, Kind::Next(..)))).collect();
-        let key = |c: Id| given(c).and_then(|k| if lower { Some(k.1) } else { k.0 });
+        let key = |c: Id| given(c).and_then(|k| if write { Some(k.1) } else { k.0 });
         let may: Vec<Id> = sets.iter().copied().filter(|&c| key(c).is_some() || pick(rng, 20) == 0).collect();
         let one = |rng: &mut Rng| if pick(rng, 3) > 0 { may[may.len() - 1 - pick(rng, may.len().min(2))] } else { may[pick(rng, may.len())] };
         let mut names = Set::from([one(rng)]);
@@ -154,15 +154,15 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
         }
         let mut signed: BTreeSet<KeyId> = names.iter().filter_map(|&c| key(c)).collect();
         if signed.is_empty() || pick(rng, 12) == 0 {
-            signed = some(rng, &of(&|k| if lower { k.2 } else { k.1 }));
+            signed = some(rng, &of(&|k| if write { k.2 } else { k.1 }));
         }
         if pick(rng, 3) == 0 {
             // (or each set with one of these keys)
             names.extend(may.iter().copied().filter(|&c| key(c).is_some_and(|k| signed.contains(&k))));
         }
-        // some, all or none of its author's lower ones so far
+        // some, all or none of its author's write successions so far
         let few = pick(rng, 5);
-        names.extend(sets.iter().copied().filter(|&c| !lower && given(c).is_some_and(|k| k.0.is_none())).filter(|_| pick(rng, 4) < few));
+        names.extend(sets.iter().copied().filter(|&c| !write && given(c).is_some_and(|k| k.0.is_none())).filter(|_| pick(rng, 4) < few));
         // (or it gives a write key again it is signed with)
         let give = match (give, signed.first()) {
             (Some(Keys(None, _, r)), Some(&k)) if alone => Some(Keys(None, k, r)),

@@ -19,7 +19,7 @@ use crate::error::{Error, Result};
 use osis_base::memo::{Cutoff, Memo};
 use osis_base::{ActorId, Tid, Ak, CommitId, Role};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_crypto::{ActorSecret, Secret32};
+use osis_crypto::{ActingSecret, Secret32};
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::BTreeMap;
@@ -32,7 +32,7 @@ pub(crate) struct Kept {
     links: Memo<(), Arc<Vec<HeldLink>>> = "held links",
     /// The keys of links' actors held by `Engine::hold_link` until `drop_link` (making a link, a redeem, bearer
     /// use).
-    held: BTreeMap<ActorId, Arc<ActorSecret>>,
+    held: BTreeMap<ActorId, Arc<ActingSecret>>,
     /// This node's own role on a thing now, a row while what is owed there reads it
     /// (`flows::vouches::Owed`): a role change on the thing that leaves it as it was moves no
     /// reader.

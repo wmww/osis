@@ -14,9 +14,9 @@ use crate::actors::KeySide;
 use crate::sync::{Holding, Unit};
 use crate::flows::followed::For;
 use osis_commit::RecordId;
-use osis_base::{SuccessionId, ActorId, ActorKey, ActorKeyId, CommitId, Role, SignedBy, Tid, Ts};
+use osis_base::{SuccessionId, ActorId, ActingKey, ActingKeyId, CommitId, Role, SignedBy, Tid, Ts};
 use osis_blob::{Certificates, Stamp};
-use osis_crypto::ActingKeys;
+use osis_crypto::ActingSecrets;
 use osis_perm::{Keys, Side};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -34,7 +34,7 @@ pub enum By {
 }
 
 /// A key of an actor.
-pub type StampKey = (ActorId, ActorKeyId);
+pub type StampKey = (ActorId, ActingKeyId);
 
 impl By {
     pub fn actor(&self) -> &ActorId {
@@ -54,7 +54,7 @@ pub fn role_in(side: &Roles, served: &Roles) -> Option<Role> {
 }
 
 /// Whether `keys` has one of level `level` or above of set `s`.
-fn passes(s: &Keys, level: Role, keys: &[ActorKeyId]) -> bool {
+fn passes(s: &Keys, level: Role, keys: &[ActingKeyId]) -> bool {
     let of = [(Role::Admin, s.admin), (Role::Write, Some(s.write)), (Role::Read, Some(s.read))];
     of.into_iter().filter(|x| x.0 >= level).filter_map(|x| x.1).any(|k| keys.contains(&k))
 }
@@ -145,7 +145,7 @@ impl State {
     }
 
     /// Whether some end of `by`'s actor's keys has a key of `level` or above among `keys`.
-    fn signs_any(&self, by: &SignedBy, level: Role, keys: &[ActorKeyId]) -> bool {
+    fn signs_any(&self, by: &SignedBy, level: Role, keys: &[ActingKeyId]) -> bool {
         self.perm().keys(&by.actor).actors().ends(&by.actor, true).iter().any(|s| passes(&s.1, level, keys))
     }
 
@@ -153,8 +153,8 @@ impl State {
     /// which its actor was given its role, whichever came later. `keys`: `key_sides` of the actors asked for so far.
     ///
     /// Invariant: what a side gives a role is on no side ahead of it, however many actors on.
-    fn side_of(&self, t: &Tid, by: &StampKey, keys: &mut BTreeMap<ActorId, BTreeMap<ActorKeyId, KeySide>>) -> Option<KeySide> {
-        let mut side = |f: ActorId, by: &[ActorKeyId]| {
+    fn side_of(&self, t: &Tid, by: &StampKey, keys: &mut BTreeMap<ActorId, BTreeMap<ActingKeyId, KeySide>>) -> Option<KeySide> {
+        let mut side = |f: ActorId, by: &[ActingKeyId]| {
             let sides = keys.entry(f).or_insert_with(|| self.key_sides(&f));
             by.iter().filter_map(|k| sides.get(k).copied()).max()
         };
@@ -175,7 +175,7 @@ impl State {
     }
 
     /// What signs as `own` for another node to serve it: its read keys, every current set held.
-    fn shows_now(&self, own: &ActorId) -> Option<ActingKeys> {
+    fn shows_now(&self, own: &ActorId) -> Option<ActingSecrets> {
         self.node_actors().contains_key(own).then(|| self.acting_keys(own, Role::Read)).flatten()
     }
 
@@ -273,7 +273,7 @@ impl Engine {
 
     /// What proves its actor `own` to another node (spec/sync-opens.md §2 Proof): its read keys, those of every current set
     /// held. None where one is lacking.
-    pub fn shows(&self, own: &ActorId) -> Option<ActingKeys> {
+    pub fn shows(&self, own: &ActorId) -> Option<ActingSecrets> {
         self.judged(|st| st.shows_now(own))
     }
 
@@ -305,7 +305,7 @@ impl Engine {
     // ---- a peer ----
 
     /// The public halves of the keys `by` names, in its order: any its actor has or had. None while one is not known here.
-    pub fn keys_named(&self, by: &SignedBy) -> Option<Vec<ActorKey>> {
+    pub fn keys_named(&self, by: &SignedBy) -> Option<Vec<ActingKey>> {
         self.judged(|st| by.keys().iter().map(|k| st.key_of(&by.actor, k).cloned()).collect())
     }
 
@@ -461,7 +461,7 @@ impl Engine {
 
     /// What signs a stamp or a delete on `t`, where this node writes `t` now: as one of the actors of side `among`, where
     /// given.
-    pub fn signs_on(&self, t: &Tid, among: Option<&Roles>) -> Option<ActingKeys> {
+    pub fn signs_on(&self, t: &Tid, among: Option<&Roles>) -> Option<ActingSecrets> {
         self.judged(|st| {
             let among: Option<BTreeMap<ActorId, Role>> = among.map(|m| m.iter().filter(|x| matches!(x.0, By::Now(_))).map(|(a, r)| (*a.actor(), *r)).collect());
             let by = (st.node_role(t) >= Some(Role::Write)).then(|| st.writer(&[(*t, Role::Write)], among.as_ref())).flatten()?;
@@ -498,7 +498,7 @@ impl Engine {
             let stamp = stamp.filter(|s| s.actor == by.actor);
             let blind = st.read_as(t) == Side::May;
             let sure = !blind || st.perm().grant(&by.actor, t, Side::Surely).map(|g| g.role) >= Some(Role::Write);
-            let shared: Vec<ActorKeyId> = stamp.iter().flat_map(|s| s.keys()).filter(|k| by.keys().contains(k)).copied().collect();
+            let shared: Vec<ActingKeyId> = stamp.iter().flat_map(|s| s.keys()).filter(|k| by.keys().contains(k)).copied().collect();
             st.read_role(t, &by.actor) >= Some(Role::Write) && (sure || stamp.is_some()) && (st.signs_every(by, Role::Write, true) || st.signs_any(by, Role::Write, &shared))
         })
     }

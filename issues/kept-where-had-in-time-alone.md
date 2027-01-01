@@ -11,7 +11,7 @@ Smallest story: Ann and Ben are admins behind F, which has admin on T. Ben, as F
 
 A second, rarer (1 or 2 of 20,000 runs), of a text and an admin: Ann revokes Zed, and Ben, who has not heard, replaces F's keys for another revoke. Zed, who has not heard either, writes as F. Ben has the text in time against his own succession, not against Ann's, which is dated earlier. He goes by his own, and once the two come together goes on counting it. Whoever had Ann's first does not, and nobody may say they had it in time against hers.
 
-**Reach**: 35 of 19,758 random runs of honest people end so. It takes an act that reached a node before the succession's date, and nobody left who had it so and may speak for it. It gives nobody a role at any other node. In 3 of the runs nodes never rest: he seals a read key to an actor that has a role by his reading alone, that makes the key due for the others, they replace it, he seals the next.
+**Reach**: 35 of 19,758 random runs of honest people end so. It takes an act that reached a node before the succession's date, and nobody left who had it so and may speak for it. It gives nobody a role at any other node. In 3 of the runs nodes never rest: he seals a data key to an actor that has a role by his reading alone, that makes the key due for the others, they replace it, he seals the next.
 
 **What a date takes** (spec/actors.md §4.2) mends none of it: here the date is honest and the act came before it. Once an actor is out of a thing, what came after a succession's date and before it may add cases, as more is then had by a node alone.
 

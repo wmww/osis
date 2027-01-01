@@ -32,7 +32,7 @@ pub struct State {
     /// The keys of links' actors whose seeds this node holds for now (spec/links.md §2): they sign commits
     /// (`Mutation::author`) and open what is sealed to them. Derived: each is held exactly while
     /// `Engine::hold_link` or a followed link names it. In memory only.
-    pub link_actors: memo::Stamped<ActorId, Arc<osis_crypto::ActorSecret>>,
+    pub link_actors: memo::Stamped<ActorId, Arc<osis_crypto::ActingSecret>>,
     /// What is derived of things' keys.
     pub(crate) keys: crate::keys::read::Views,
     /// What retention derives from the held set.

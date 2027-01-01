@@ -289,7 +289,7 @@ pub(crate) fn copy_expiry(copies: &Copies) -> Result<Option<u64>> {
 /// ephemeral commit's undo is a memory commit), signed by `by` at `level`. `confined`: every write it makes is held to what
 /// this client of the node may do (`Engine::revert_as`).
 /// `Misuse("nothing to undo")` when it writes nothing (`undo_writes`).
-pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, (by, level): (osis_crypto::ActingKeys, Role), ts: Option<Ts>, confined: Option<ActorId>) -> Result<CommitId> {
+pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, (by, level): (osis_crypto::ActingSecrets, Role), ts: Option<Ts>, confined: Option<ActorId>) -> Result<CommitId> {
     let ts = ts.unwrap_or_else(|| tx.core.next_ts());
     let Some((deltas, form)) = undo_writes(tx, target, by.by().actor, ts)? else { return Err(Error::Misuse("nothing to undo")) };
     // roles: its own commit applies only if valid here, as at every receiver (`apply_local`)

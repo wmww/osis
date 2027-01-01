@@ -10,7 +10,7 @@ mod validate;
 mod verify;
 
 use crate::*;
-use osis_base::{ActorId, ActorKeyId, Ak, CommitId, KeyId, SignedBy, Tid, Ts, Value, Time};
+use osis_base::{ActorId, ActingKeyId, Ak, CommitId, KeyId, SignedBy, Tid, Ts, Value, Time};
 use osis_schema::{PurgeBy};
 
 pub(crate) fn act(n: u8) -> ActorId {
@@ -30,7 +30,7 @@ pub(crate) const SESSION: Form = Form::Session(NONCE);
 
 pub(crate) fn sample_header() -> Header {
     Header {
-        by: SignedBy::new(act(1), [ActorKeyId([7; 32])]).unwrap(),
+        by: SignedBy::new(act(1), [ActingKeyId([7; 32])]).unwrap(),
         kind: Kind::Content,
         ts: ts(1_000_000),
         form: SESSION,
@@ -61,7 +61,7 @@ pub(crate) fn sample_header() -> Header {
 #[test]
 fn who_signs_is_in_the_id() {
     let mut ids = std::collections::BTreeSet::from([sample_header().id()]);
-    let by = |t, ks: &[u8]| SignedBy::new(t, ks.iter().map(|k| ActorKeyId([*k; 32]))).unwrap();
+    let by = |t, ks: &[u8]| SignedBy::new(t, ks.iter().map(|k| ActingKeyId([*k; 32]))).unwrap();
     for h in [Header { by: by(act(2), &[7]), ..sample_header() }, Header { by: by(act(1), &[8]), ..sample_header() }, Header { by: by(act(1), &[8, 7]), ..sample_header() }, Header { inner_author: Some([1; 32]), ..sample_header() }] {
         assert_eq!(Header::decode(&h.encode()).unwrap(), h);
         assert!(ids.insert(h.id()));

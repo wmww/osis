@@ -7,7 +7,7 @@ use crate::look::Look;
 use crate::parts::Key;
 use crate::perm::Changed;
 use crate::types::{Commit, CommitList, Content, Delta, DeltaClass, Part, PartKind, RequestRoles, WriteId};
-use osis_base::{ActorId, ActorKeyId, Ak, CommitId, Role, Tid, Ts};
+use osis_base::{ActorId, ActingKeyId, Ak, CommitId, Role, Tid, Ts};
 use osis_base::flat::{Map, SetMap};
 use std::collections::BTreeSet;
 use std::ops::Bound;
@@ -22,7 +22,7 @@ pub struct Fact {
     pub id: WriteId,
     pub ts: Ts,
     pub author: ActorId,
-    pub signed: Arc<[ActorKeyId]>,
+    pub signed: Arc<[ActingKeyId]>,
     pub received: u64,
     /// The start of its `ts` (spec/validity.md §2.1 Position).
     pub pos: Key,
@@ -76,7 +76,7 @@ pub trait Store {
     fn through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId>;
     /// Every delta of `actor` signed with `key` among others and, where with it alone, received later than `after` and not later than
     /// `by`.
-    fn signed(&self, actor: &ActorId, key: &ActorKeyId, after: u64, by: u64) -> Vec<WriteId>;
+    fn signed(&self, actor: &ActorId, key: &ActingKeyId, after: u64, by: u64) -> Vec<WriteId>;
     /// Every delta held (full readings: tests, forks).
     fn all(&self) -> Vec<WriteId>;
 }
@@ -92,7 +92,7 @@ pub struct MemStore {
     own: SetMap<ActorId, WriteId>,
     through: SetMap<Pair, (Key, WriteId)>,
     /// When each came, `u64::MAX` for one signed with several keys.
-    signed: SetMap<(ActorId, ActorKeyId), (u64, WriteId)>,
+    signed: SetMap<(ActorId, ActingKeyId), (u64, WriteId)>,
 }
 
 /// The entries of `m[e]` positioned within (`from`, `to`).
@@ -167,7 +167,7 @@ impl Store for MemStore {
     fn through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
         in_range(&self.through, e, from, to)
     }
-    fn signed(&self, actor: &ActorId, key: &ActorKeyId, after: u64, by: u64) -> Vec<WriteId> {
+    fn signed(&self, actor: &ActorId, key: &ActingKeyId, after: u64, by: u64) -> Vec<WriteId> {
         let at = |t: u64| (t, WriteId(CommitId([0; 32]), 0));
         let (from, end) = (at(after.saturating_add(1)), at(by.saturating_add(1)));
         let Some(s) = self.signed.get(&(*actor, *key)) else { return vec![] };

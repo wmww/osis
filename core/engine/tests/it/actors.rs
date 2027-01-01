@@ -188,7 +188,7 @@ fn back_after_several(outsider_alone: bool) {
         w.tell();
     }
     if outsider_alone {
-        // (it lacks the read key that the second told under: a set of its own, that node 0's next joins)
+        // (it lacks the data key that the second told under: a set of its own, that node 0's next joins)
         w.away = [0, 3, 4].into();
         w.tell();
     }
@@ -558,9 +558,9 @@ fn a_succession_that_names_another() {
     let mut by = w.nodes[1].copy().unwrap();
     // one of another actor that all hold, and one of F that its author alone has
     let of_g = by.engine.succeed_naming(g, &[osis_base::SuccessionId::first(&g)], false).unwrap();
-    let lower = by.engine.succeed_naming(f, &[first], true).unwrap();
+    let write = by.engine.succeed_naming(f, &[first], true).unwrap();
     let id = |r: &Record| if let Record::Succession(s) = r { s.id() } else { unreachable!() };
-    for (names, taken, bad) in [(vec![first], true, false), (vec![id(&of_g)], false, true), (vec![first, id(&lower)], false, false)] {
+    for (names, taken, bad) in [(vec![first], true, false), (vec![id(&of_g)], false, true), (vec![first, id(&write)], false, false)] {
         let r = by.engine.succeed_naming(f, &names, false).unwrap();
         for i in [0, 2] {
             let mut p = w.nodes[i].copy().unwrap();
@@ -569,11 +569,11 @@ fn a_succession_that_names_another() {
             let mut wanted = p.engine.could_feed();
             let got = take(&mut p, &r);
             assert_eq!(matches!(got, Opened::Bad), bad, "node {i}, {names:?}");
-            assert_eq!(matches!(got, Opened::Refused(l) if l == Lack::Set(id(&lower))), !bad && !taken, "node {i}, {names:?}: {got:?}");
+            assert_eq!(matches!(got, Opened::Refused(l) if l == Lack::Set(id(&write))), !bad && !taken, "node {i}, {names:?}: {got:?}");
             assert_eq!(held(&p), taken, "node {i}, {names:?}");
             wanted.added();
-            take(&mut p, &lower);
-            assert!(wanted.added().contains(&Lack::Set(id(&lower))));
+            take(&mut p, &write);
+            assert!(wanted.added().contains(&Lack::Set(id(&write))));
             take(&mut p, &r);
             assert_eq!(held(&p), !bad, "node {i}, {names:?}, once all is there");
         }
@@ -590,8 +590,8 @@ fn a_nodes_own_actor_keeps_its_keys() {
     w.grants(0, "t", "#2", Read);
     w.tell();
     let me = w.who("#1");
-    for lower in [false, true] {
-        let r = w.nodes[1].engine.succeed_naming(me, &[osis_base::SuccessionId::first(&me)], lower).unwrap();
+    for write in [false, true] {
+        let r = w.nodes[1].engine.succeed_naming(me, &[osis_base::SuccessionId::first(&me)], write).unwrap();
         for i in [0, 2] {
             assert!(matches!(take(&mut w.nodes[i], &r), Opened::Bad));
             assert!(!w.nodes[i].engine.actor_records().contains(&r.id()));
@@ -959,7 +959,7 @@ fn what_a_lost_revoker_told_an_outsider_reaches_those_left() {
 }
 
 // §7 Told: an outsider holds it while an end has a key it gave, so of a fork each side's, and no more with every succession: of the last
-// whole set, and of the last read key
+// admin set, and of the last read succession
 #[test]
 fn what_a_succession_tells_goes_once_its_set_is_replaced() {
     let mut w = forked();
@@ -967,7 +967,7 @@ fn what_a_succession_tells_goes_once_its_set_is_replaced() {
     assert_eq!((lines.len(), w.told_of(2, "F")), (2, lines.clone()), "a fork: each line's");
     w.away = [3, 4].into();
     w.tell();
-    let whole = w.successions(2, "F").last().unwrap().id();
+    let admin = w.successions(2, "F").last().unwrap().id();
     for n in 0..4 {
         w.grants(0, "A", "#3", Read);
         w.tell();
@@ -975,7 +975,7 @@ fn what_a_succession_tells_goes_once_its_set_is_replaced() {
         w.tell();
         let last = w.successions(2, "F").last().unwrap().id();
         for i in 0..3 {
-            assert_eq!(w.told_of(i, "F"), [whole, last].into(), "node {i}, after {n} more");
+            assert_eq!(w.told_of(i, "F"), [admin, last].into(), "node {i}, after {n} more");
         }
         let rows = w.nodes[2].engine.local_census().unwrap();
         assert_eq!(rows["tb/"].0, 2, "{rows:?}");
@@ -1033,7 +1033,7 @@ fn a_key_whose_seals_are_not_known_yet_gets_no_seed() {
     take(&mut w.nodes[1], &Record::Succession(new));
     w.revokes(1, "B", "#3").unwrap();
     let (f, g) = (w.who("F"), w.who("G"));
-    let sealed = |w: &World, to: &osis_base::ActorKeyId| w.nodes[1].engine.seed_seals(&g).into_values().flatten().any(|(a, keys)| a == f && keys.contains(to));
+    let sealed = |w: &World, to: &osis_base::ActingKeyId| w.nodes[1].engine.seed_seals(&g).into_values().flatten().any(|(a, keys)| a == f && keys.contains(to));
     assert!(successions(&mut w, 1, "G") == 1 && !sealed(&w, &key));
     w.away = [3].into();
     w.tell();
@@ -1120,6 +1120,6 @@ fn what_was_written_beside_a_set_put_out_is_read_later() {
         assert_eq!((w.reads(i, "T").as_deref(), w.opens(i, &week)), (Some("after"), true), "node {i}");
     }
     let put = last.body.puts_out[0];
-    let read = w.successions(0, "F").iter().find(|s| s.id() == put).and_then(|s| if let osis_base::Gives::Whole(k) = &s.body.gives { Some(k.at(Read).id()) } else { None }).unwrap();
+    let read = w.successions(0, "F").iter().find(|s| s.id() == put).and_then(|s| if let osis_base::Gives::Admin(k) = &s.body.gives { Some(k.at(Read).id()) } else { None }).unwrap();
     assert!(!w.ear.secrets(w.nodes[6].engine.identity().key()).iter().any(|s| s.id() == read), "its read key is no part of what is handed on");
 }

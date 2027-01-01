@@ -26,13 +26,13 @@ pub use blob::{BlobKey, OPEN_WRAP_LEN, SECTION_NONCE_LEN, WRAP_LEN, blob_id, blo
 pub use seals::{SealSlot, HISTORY_NONCE_LEN, told_len, make_seal, open_hidden, open_history, open_inner_author, open_seal, open_told, seal_hidden, seal_history, seal_inner_author, seal_told, sealed_bytes};
 pub use error::Error;
 pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, open_sealed, seal};
-pub use keys::{ActorSecret, ReadKey, actor_of, dedup_secret, delta_hash, header_list_key, link_hash, link_tree_hash, piece_salt, roles_check};
+pub use keys::{ActingSecret, DataKey, actor_of, dedup_secret, delta_hash, header_list_key, link_hash, link_tree_hash, piece_salt, roles_check};
 pub use proofs::proof_digest;
 pub use public::{public_key, public_record};
 pub use rng::{NodeRng, OsRng, SeededRng};
 pub use secret::Secret32;
 pub use sign::{Domain, SIGNATURE_LEN, Signature, SigningSecret, VerifyingKey};
-pub use acting::{Signatures, ActingKeys};
+pub use acting::{Signatures, ActingSecrets};
 
 pub use rand_core::{CryptoRng, Rng, TryCryptoRng, TryRng};
 pub use zeroize::Zeroizing;

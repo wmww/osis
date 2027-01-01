@@ -1,12 +1,12 @@
-"""Study models for actor-keys.md: read keys, and blind stores. The actors, their keys and revokes are those of actor-keys-model.py.
+"""Study models for actor-keys.md: data keys, and blind stores. The actors, their keys and revokes are those of actor-keys-model.py.
 
     python3 actor-keys-model-reads.py [PART ...]
     reads    who opens what is written on a thing T, once somebody is revoked from an actor on the way to it, at any depth
     apart    T's writer has no role on the actor: two revoked apart, or a revoked admin that makes a rival of its keys
-    gone     a node is gone for good, and whether a reader may rotate the read key
+    gone     a node is gone for good, and whether a reader may rotate the data key
     stores   what a blind store takes, over every order
 
-What is written before a rotation is due: T's writer rotates T's read key first where that is due. In `stores` levels are write and
+What is written before a rotation is due: T's writer rotates T's data key first where that is due. In `stores` levels are write and
 admin, and serving is by the keys that count alone.
 """
 import importlib.util
@@ -31,7 +31,7 @@ class Text:
 
 
 def write(net, p, x, r):
-    """`p` writes on `x`, rotating its read key first where that is due. None where it may not, False where it is locked out."""
+    """`p` writes on `x`, rotating its data key first where that is due. None where it may not, False where it is locked out."""
     net.now += 1; alone(net, p)
     s = Sight(net, net.see(p), p); lev, has = s.levels(p), s.opened({p})
     if x in net.derived:
@@ -58,7 +58,7 @@ def write(net, p, x, r):
 
 
 def rogue(net, q, x, to):
-    """`q`, out of `x`, rotates its read key by the oldest keys it has, properly sealed to all current ones, and shows it to `to`."""
+    """`q`, out of `x`, rotates its data key by the oldest keys it has, properly sealed to all current ones, and shows it to `to`."""
     net.now += 1; s = Sight(net, net.all); has = s.opened({q})
     if s.levels(q).get(x, 0): return False
     old = [(h, l, frozenset([net.first[h, l]])) for h, r in net.world[x].items() if h in net.world for l in (3, 2) if r >= l and net.first[h, l] in has]
@@ -198,11 +198,11 @@ def apart_worlds(rivals):
 
 
 def reads():
-    print("Read keys: who opens what is written on T")
+    print("Data keys: who opens what is written on T")
     sm, rd, lo = small_worlds(), random_worlds(4000, 1), random_worlds(3000, 3, loops=True)
     half = [(*j[:4], "some at once") for j in lo]; some = small_worlds()[::7]; hostile = small_worlds(rogues=True)
     side_by_side([(search, a, {}) for a in (
-        ("the rules, small worlds", sm), ("the rules, random", rd), ("a read key derived from the mint admin's, random", random_worlds(2000, 2, derived=True)), ("a loop of actors, random", lo), ("... each round only some act", half),
+        ("the rules, small worlds", sm), ("the rules, random", rd), ("a data key derived from the mint admin's, random", random_worlds(2000, 2, derived=True)), ("a loop of actors, random", lo), ("... each round only some act", half),
         ("one revoked rotates T's key by old keys, small", hostile), ("... random", random_worlds(3000, 4, rogues=True)),
         ("control: T's key is not due for its seals", some, {}, dict(seals=False)), ("control: nor for the key its rotation is signed with, hostile", hostile[::7], {}, dict(author=False)),
         ("control: history is added to a key that is due, hostile", hostile[::7], dict(keepoff=False)), ("control: no history", some, dict(history=False), dict(history=False)),
@@ -211,7 +211,7 @@ def reads():
 
 def apart():
     print("T's writer Zoe has no role on A, hears of all, and writes before those behind A have met")
-    rules = (("the rules", {}), ("control: an admin's rotation only of the levels due", dict(whole=False)), ("control: a read key sealed to the key had first", dict(to="first")),
+    rules = (("the rules", {}), ("control: an admin's rotation only of the levels due", dict(whole=False)), ("control: a data key sealed to the key had first", dict(to="first")),
              ("control: lower keys signed by any current admin key count", dict(follow=False)))
     side_by_side([(search, (f"{n}, {w}", apart_worlds(k), d), {}) for n, d in rules for k, w in enumerate(("two revoked apart", "a rival", "a rival, and lower keys signed with it"))])
 
@@ -219,8 +219,8 @@ def apart():
 def gone():
     print("One node gone for good, what it made heard by one other")
     jobs, rd = small_worlds(gone=True)[::5], random_worlds(3000, 1)
-    side_by_side([(search, a, {}) for a in (("the rules", jobs), ("control: a writer that does not open a key lets it be", jobs, dict(unopened=False)), ("a reader rotates the read key", jobs, dict(readers=True)),
-                                            ("a reader rotates the read key, random, nobody gone", rd, dict(readers=True)))])
+    side_by_side([(search, a, {}) for a in (("the rules", jobs), ("control: a writer that does not open a key lets it be", jobs, dict(unopened=False)), ("a reader rotates the data key", jobs, dict(readers=True)),
+                                            ("a reader rotates the data key, random, nobody gone", rd, dict(readers=True)))])
 
 
 # ---- blind stores: what one takes, over every order things reach it in ------------------------------------------------

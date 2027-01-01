@@ -4,7 +4,7 @@
 use crate::attack::*;
 use crate::common::world::World;
 use crate::common::take;
-use osis_base::{ActorKeyId, Gives, LevelKeys, Role, SuccessionId, Ts, Value};
+use osis_base::{ActingKeyId, Gives, ActingKeySet, Role, SuccessionId, Ts, Value};
 use osis_commit::Record;
 use osis_schema::Codec as _;
 use osis_schema::core_types as ct;
@@ -36,13 +36,13 @@ fn stranger() -> World {
 }
 
 /// F's current keys, admin, write and read, as node `i` has them.
-fn keys(w: &World, i: usize) -> [ActorKeyId; 3] {
+fn keys(w: &World, i: usize) -> [ActingKeyId; 3] {
     let k = w.nodes[i].engine.core.perm().keys(&w.who("F")).actors().ends(&w.who("F"), false)[0].1;
     [k.admin.unwrap(), k.write, k.read]
 }
 
 /// Seals that say F's keys `of` were sealed to `to`, whose keys are `at`; the sealed bytes open to nobody.
-fn claims(w: &World, of: &[ActorKeyId], to: osis_base::ActorId, at: ActorKeyId) -> ct::Seeds {
+fn claims(w: &World, of: &[ActingKeyId], to: osis_base::ActorId, at: ActingKeyId) -> ct::Seeds {
     let f = w.who("F");
     ct::Seeds { seals: of.iter().map(|k| (ct::SeedId { of: f, key: *k, to }, ct::SeedSeal { keys: [at].into(), sealed: Value::bytes(&[0; 32]) })).collect(), earlier: BTreeMap::new() }
 }
@@ -98,7 +98,7 @@ fn a_writer_says_nothing_of_the_admin_keys_seals() {
     // (node 4 may replace nothing for it)
     show(&mut w, &[4], &p);
     let seals = w.nodes[4].engine.seed_seals(&f);
-    let has = |k: ActorKeyId| seals.get(&k).is_some_and(|s| s.iter().any(|x| x.0 == to));
+    let has = |k: ActingKeyId| seals.get(&k).is_some_and(|s| s.iter().any(|x| x.0 == to));
     assert_eq!([admin, write, read].map(has), [false, true, true]);
 }
 
@@ -184,7 +184,7 @@ fn told_lies(lies: bool) -> Vec<usize> {
     let (f, a) = (w.who("F"), w.is("A"));
     let by = m.first(f, Admin).unwrap();
     let me = m.first(w.who("#1"), Admin).unwrap();
-    let key = osis_crypto::ReadKey::new(w.ear.hiding(w.nodes[1].engine.identity().key(), &a).pop().unwrap().1);
+    let key = osis_crypto::DataKey::new(w.ear.hiding(w.nodes[1].engine.identity().key(), &a).pop().unwrap().1);
     let mut rng = osis_crypto::SeededRng::from_u64(6);
     (1..4).map(|n| {
         let mut told = ct::SuccessionTold::default();
@@ -192,7 +192,7 @@ fn told_lies(lies: bool) -> Vec<usize> {
             told.seeds = claims(&w, &keys(&w, 2), w.who("#1"), w.nodes[1].engine.identity().key().id());
         }
         let tell = osis_commit::Tell { key: &key, by: &me, behind: &[], told: &told };
-        let gives = Gives::Whole(LevelKeys { admin: m.fresh().key().clone(), write: None, read: None });
+        let gives = Gives::Admin(ActingKeySet { admin: m.fresh().key().clone(), write: None, read: None });
         let ts = Ts::make(osis_base::Time(now(&w)), 0).unwrap();
         let (s, sealed) = osis_commit::SignedSuccession::make(&by, [SuccessionId::first(&f)], [], gives, ts, Some(tell), &mut rng).unwrap();
         let s = Arc::new(s);
@@ -233,14 +233,14 @@ fn a_cause_that_is_none_keeps_nobody_out() {
         let (f, a) = (w.who("F"), w.is("A"));
         let by = m.first(f, Admin).unwrap();
         let me = m.first(w.who("#1"), Admin).unwrap();
-        let key = osis_crypto::ReadKey::new(w.ear.hiding(w.nodes[1].engine.identity().key(), &a).pop().unwrap().1);
+        let key = osis_crypto::DataKey::new(w.ear.hiding(w.nodes[1].engine.identity().key(), &a).pop().unwrap().1);
         let mut told = ct::SuccessionTold::default();
         if lies {
             told.lacking.insert(osis_base::CommitId([7; 32]));
             told.left_out.insert(w.who("#5"));
         }
         let given = w.successions(2, "F").pop().unwrap().body.gives.clone();
-        assert!(matches!(given, Gives::Whole(_)), "control");
+        assert!(matches!(given, Gives::Admin(_)), "control");
         let tell = osis_commit::Tell { key: &key, by: &me, behind: &[], told: &told };
         let ts = Ts::make(osis_base::Time(now(&w)), 0).unwrap();
         let (s, sealed) = osis_commit::SignedSuccession::make(&by, [SuccessionId::first(&f)], [], given, ts, Some(tell), &mut osis_crypto::SeededRng::from_u64(6)).unwrap();
@@ -369,7 +369,7 @@ fn after_the_public(role: Role, adds: bool) -> [Vec<Has>; 2] {
     w.writes(0, "T", "honest").unwrap();
     w.tell();
     let mut m = Forger::of(&w, 1);
-    let by = osis_crypto::ActingKeys::new(osis_base::ActorId::PUBLIC, [osis_crypto::public_key().clone()]).unwrap();
+    let by = osis_crypto::ActingSecrets::new(osis_base::ActorId::PUBLIC, [osis_crypto::public_key().clone()]).unwrap();
     let before = now(&w);
     w.tick();
     w.away = [1].into();

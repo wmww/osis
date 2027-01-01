@@ -5,8 +5,8 @@
 use crate::cbor::get_bytes;
 use crate::{Error, UnitName, Wrap};
 use osis_base::cbor::encode;
-use osis_base::{ActorKey, BlobId, SignedBy, Value};
-use osis_crypto::{CryptoRng, Domain, Signatures, ActingKeys};
+use osis_base::{ActingKey, BlobId, SignedBy, Value};
+use osis_crypto::{CryptoRng, Domain, Signatures, ActingSecrets};
 use std::sync::Arc;
 
 /// BLAKE3 of canonical `[unit, what.., actor, [key_id+]]`.
@@ -30,13 +30,13 @@ impl Stamp {
         digest(by, unit, [Value::bytes(&blob.0), Value::bytes(wrap.as_bytes())])
     }
 
-    pub fn sign(by: &ActingKeys, unit: &UnitName, blob: &BlobId, wrap: &Wrap, rng: &mut dyn CryptoRng) -> Result<Stamp, Error> {
+    pub fn sign(by: &ActingSecrets, unit: &UnitName, blob: &BlobId, wrap: &Wrap, rng: &mut dyn CryptoRng) -> Result<Stamp, Error> {
         let sigs = by.sign(Domain::Stamp, &Stamp::digest(by.by(), unit, blob, wrap), rng)?;
         Ok(Stamp { by: Arc::new(by.by().clone()), sigs })
     }
 
     /// Whether each key it names signed for this entry: `keys` are those, in its order.
-    pub fn verify(&self, keys: &[ActorKey], unit: &UnitName, blob: &BlobId, wrap: &Wrap) -> Result<(), Error> {
+    pub fn verify(&self, keys: &[ActingKey], unit: &UnitName, blob: &BlobId, wrap: &Wrap) -> Result<(), Error> {
         self.sigs.verify(Domain::Stamp, &Stamp::digest(&self.by, unit, blob, wrap), &self.by, keys).map_err(|_| Error::Verify("stamp"))
     }
 
@@ -89,13 +89,13 @@ impl DeleteItem {
         digest(by, unit, [Value::bytes(to), Value::bytes(&blob.0), opt_salt(salt)])
     }
 
-    pub fn sign(by: &ActingKeys, unit: &UnitName, to: &[u8; 32], blob: BlobId, salt: Option<[u8; 16]>, rng: &mut dyn CryptoRng) -> Result<DeleteItem, Error> {
+    pub fn sign(by: &ActingSecrets, unit: &UnitName, to: &[u8; 32], blob: BlobId, salt: Option<[u8; 16]>, rng: &mut dyn CryptoRng) -> Result<DeleteItem, Error> {
         let sigs = by.sign(Domain::Delete, &DeleteItem::digest(by.by(), unit, to, &blob, salt.as_ref()), rng)?;
         Ok(DeleteItem { blob, salt, by: by.by().clone(), sigs })
     }
 
     /// Whether each key it names signed it under `unit`, said to `to`: `keys` are those, in its order.
-    pub fn verify(&self, keys: &[ActorKey], unit: &UnitName, to: &[u8; 32]) -> Result<(), Error> {
+    pub fn verify(&self, keys: &[ActingKey], unit: &UnitName, to: &[u8; 32]) -> Result<(), Error> {
         self.sigs.verify(Domain::Delete, &DeleteItem::digest(&self.by, unit, to, &self.blob, self.salt.as_ref()), &self.by, keys).map_err(|_| Error::Verify("delete signature"))
     }
 
@@ -127,21 +127,21 @@ mod tests {
     use super::*;
     use crate::Unit;
     use osis_base::ActorId;
-    use osis_crypto::{ActorSecret, Secret32, SeededRng};
+    use osis_crypto::{ActingSecret, Secret32, SeededRng};
 
     fn t(n: u8) -> ActorId {
         ActorId::from_bytes([n; 32])
     }
 
-    fn secret(n: u8) -> ActorSecret {
-        ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))
+    fn secret(n: u8) -> ActingSecret {
+        ActingSecret::from_seed(&Secret32::from_bytes([n; 32]))
     }
 
-    fn acting_keys(actor: u8, keys: &[u8]) -> ActingKeys {
-        ActingKeys::new(t(actor), keys.iter().map(|k| secret(*k))).unwrap()
+    fn acting_keys(actor: u8, keys: &[u8]) -> ActingSecrets {
+        ActingSecrets::new(t(actor), keys.iter().map(|k| secret(*k))).unwrap()
     }
 
-    fn keys(by: &SignedBy) -> Vec<ActorKey> {
+    fn keys(by: &SignedBy) -> Vec<ActingKey> {
         by.keys().iter().map(|i| [1, 2].map(secret).iter().find(|k| k.id() == *i).unwrap().key().clone()).collect()
     }
 

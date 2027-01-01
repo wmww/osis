@@ -5,7 +5,7 @@
 use crate::Readers;
 use crate::actors::{Actors, Stands, stand};
 use crate::held::{SealedTo, ThingKeys};
-use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role};
+use osis_base::{ActorId, ActingKeyId, CommitId, KeyId, Role};
 use std::collections::BTreeSet;
 
 /// A thing's grants, as keys read them.
@@ -21,7 +21,7 @@ pub struct Grants<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sealing {
     /// Sealed to these keys of it, every current one for read.
-    To(BTreeSet<ActorKeyId>),
+    To(BTreeSet<ActingKeyId>),
     /// The key's floor is below the actor's.
     Floor,
     /// It has no valid current key the node knows: closed, or its key unit not held.
@@ -33,7 +33,7 @@ pub enum Sealing {
 pub struct Seal {
     pub key: KeyId,
     pub actor: ActorId,
-    pub to: BTreeSet<ActorKeyId>,
+    pub to: BTreeSet<ActingKeyId>,
 }
 
 /// Why adding seals cannot bring a key to what the grants ask.

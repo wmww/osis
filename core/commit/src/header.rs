@@ -5,7 +5,7 @@ use crate::Error;
 use crate::cbor::item;
 use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bytes, put_link, put_map, put_text, put_uint};
 use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
-use osis_base::{ActorId, ActorKey, ActorKeyId, Ak, CommitId, KeyId, Limits, Link, Reader, SignedBy, Tid, Ts};
+use osis_base::{ActorId, ActingKey, ActingKeyId, Ak, CommitId, KeyId, Limits, Link, Reader, SignedBy, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
 use osis_crypto::{Domain, Secret32};
@@ -569,7 +569,7 @@ impl Header {
 
 /// Verifies the signatures of `sigs` for the commit `id` of header `h` (spec/crypto.md §2): `keys` are those `h` names, in
 /// its order. What it gives is kept with the commit, so the same bytes are never checked again.
-pub fn verify_signatures(h: &Header, id: &CommitId, sigs: &crate::Sigs, keys: &[ActorKey]) -> Result<Signed, Error> {
+pub fn verify_signatures(h: &Header, id: &CommitId, sigs: &crate::Sigs, keys: &[ActingKey]) -> Result<Signed, Error> {
     sigs.signatures.verify(Domain::Commit, &id.0, &h.by, keys).map_err(|_| Error::BadSignature)?;
     Ok(Signed::of(id, sigs))
 }
@@ -767,7 +767,7 @@ pub fn put_list_value(out: &mut Vec<u8>, ids: &[CommitId]) {
 
 /// As whom and by which keys something is signed: an actor and `[key_id+]`, ascending, distinct (spec/wire.md §1 Signed).
 pub(crate) fn read_by(actor: Item, keys: Item) -> Result<SignedBy, Error> {
-    let keys = item::list(keys)?.iter().map(|k| item::bytes(k).map(ActorKeyId)).collect::<Result<Vec<_>, _>>()?;
+    let keys = item::list(keys)?.iter().map(|k| item::bytes(k).map(ActingKeyId)).collect::<Result<Vec<_>, _>>()?;
     SignedBy::of_sorted(ActorId::from_bytes(item::bytes(actor)?), keys).ok_or(Error::Malformed("signing keys none, or not sorted and distinct"))
 }
 

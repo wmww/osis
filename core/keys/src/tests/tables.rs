@@ -1,8 +1,8 @@
 //! Each judgement and each refusal alone.
 
-use super::{Succeeded, succ, tid, actor_view, aid, aids, at, commit, ids, key, plain_actors, public, said, act, view, whole};
+use super::{Succeeded, succ, tid, actor_view, aid, aids, at, commit, ids, key, plain_actors, public, said, act, view, by_admin};
 use crate::{ActorView, Actors, Behind, Counts, Error, Found, Grants, LEVELS, Readers, Record, RoleLog, Said, Seal, SealOf, Sealing, SeedSeals, SeedTo, SeedWhy, Stands, ThingKeys, Why, due, key_id, may_carry, missing, needs_write, plan, seal_at, well_formed};
-use osis_base::{ActorId, ActorKeyId, CommitId, Gives, KeyId, LevelKeys, Role, Ts};
+use osis_base::{ActorId, ActingKeyId, CommitId, Gives, KeyId, ActingKeySet, Role, Ts};
 use osis_schema::core_types::{HistoryEntry, KeyRecord, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,8 +22,8 @@ const ME: u8 = 50;
 
 /// An actor whose one key signs, and is none to seal to.
 fn unsealable(n: u8) -> std::sync::Arc<ActorView> {
-    let key = osis_base::ActorKey::new([n; osis_base::SIGN_KEY_LEN], [0xff; osis_base::KEM_KEY_LEN]);
-    std::sync::Arc::new(actor_view(&LevelKeys::one(key), &[], |_| true))
+    let key = osis_base::ActingKey::new([n; osis_base::SIGN_KEY_LEN], [0xff; osis_base::KEM_KEY_LEN]);
+    std::sync::Arc::new(actor_view(&ActingKeySet::one(key), &[], |_| true))
 }
 
 /// A thing of key 10, read by this node's actor and by actor 2.
@@ -49,12 +49,12 @@ fn what_makes_a_rotation_due() {
         ("as asked", |_| (), None, 0),
         ("a reader without a seal", |s| s.readers.extend([(act(8), 0)]), None, 1),
         ("one whose keys are not known", |s| s.readers.extend([(act(9), 0)]), None, 0),
-        ("one that is closed", |s| { s.readers.extend([(act(9), 0)]); s.actors.insert(act(9), view(9, &[Succeeded { gives: Gives::Nothing, ..whole(1, &[9]) }], &[])); }, None, 0),
+        ("one that is closed", |s| { s.readers.extend([(act(9), 0)]); s.actors.insert(act(9), view(9, &[Succeeded { gives: Gives::Nothing, ..by_admin(1, &[9]) }], &[])); }, None, 0),
         ("one of a key nothing is sealed to", |s| { s.readers.extend([(act(9), 0)]); s.actors.insert(act(9), unsealable(9)); }, None, 0),
         ("a seal to one who does not read", |s| { s.readers.remove(&act(2)); }, Some(Why::NotAsked(act(2))), 0),
-        ("an actor's key replaced", |s| drop(s.actors.insert(act(2), view(2, &[whole(3, &[2])], &[]))), Some(Why::NotAsked(act(2))), 0),
-        ("an actor closed", |s| drop(s.actors.insert(act(2), view(2, &[Succeeded { gives: Gives::Nothing, ..whole(1, &[2]) }], &[]))), Some(Why::NotAsked(act(2))), 0),
-        ("replaced by rivals, and sealed to one", |s| { s.actors.insert(act(2), view(2, &[whole(3, &[2]), whole(4, &[2])], &[])); keyed(&mut s.keys, 11, 0, &[10], &[(ME, &[ME]), (2, &[3])]); s.open = ids(&[11]) }, None, 0),
+        ("an actor's key replaced", |s| drop(s.actors.insert(act(2), view(2, &[by_admin(3, &[2])], &[]))), Some(Why::NotAsked(act(2))), 0),
+        ("an actor closed", |s| drop(s.actors.insert(act(2), view(2, &[Succeeded { gives: Gives::Nothing, ..by_admin(1, &[2]) }], &[]))), Some(Why::NotAsked(act(2))), 0),
+        ("replaced by rivals, and sealed to one", |s| { s.actors.insert(act(2), view(2, &[by_admin(3, &[2]), by_admin(4, &[2])], &[])); keyed(&mut s.keys, 11, 0, &[10], &[(ME, &[ME]), (2, &[3])]); s.open = ids(&[11]) }, None, 0),
         ("a key of an actor not known", |s| drop(s.keys.seals.insert(key(10), [(act(2), aids(&[3])), (act(ME), aids(&[ME]))].into())), Some(Why::Unknown(act(2))), 0),
         ("that and another reason", |s| { s.keys.seals.insert(key(10), [(act(2), aids(&[3])), (act(ME), aids(&[ME]))].into()); s.rotator = false }, Some(Why::Rotator), 0),
         ("a rotator that does not read, with no seal to show it", |s| s.rotator = false, Some(Why::Rotator), 0),
@@ -81,21 +81,21 @@ fn what_makes_a_rotation_due() {
 // spec/actors.md §2, §3: how each key stands, for each way successions meet
 #[test]
 fn how_an_actors_keys_stand() {
-    let set = |a, w, r| LevelKeys { admin: public(a), write: Some(public(w)), read: Some(public(r)) };
+    let set = |a, w, r| ActingKeySet { admin: public(a), write: Some(public(w)), read: Some(public(r)) };
     let by = |n: u8, by: &[u8], gives| Succeeded { id: succ(n), by: by.iter().map(|k| aid(*k)).collect(), gives };
-    let lower = |n, of: &[u8], w, r| by(n, of, Gives::Lower { write: public(w), read: Some(public(r)) });
-    // a whole one replaces also what came lower of the set; one lower leaves the admin key
-    let (w1, l2, w3) = (by(101, &[1], Gives::Whole(set(11, 12, 13))), lower(102, &[2], 22, 23), by(103, &[11], Gives::Whole(set(31, 32, 33))));
+    let by_write = |n, of: &[u8], w, r| by(n, of, Gives::Write { write: public(w), read: Some(public(r)) });
+    // an admin succession replaces also the write sets of the set; a write one leaves the admin key
+    let (w1, l2, w3) = (by(101, &[1], Gives::Admin(set(11, 12, 13))), by_write(102, &[2], 22, 23), by(103, &[11], Gives::Admin(set(31, 32, 33))));
     let closed = by(104, &[1], Gives::Nothing);
-    let joins = by(105, &[11, 41], Gives::Whole(set(51, 52, 53)));
-    let rival = by(106, &[1], Gives::Whole(set(41, 42, 43)));
-    let rivals_next = lower(107, &[42], 72, 73);
+    let joins = by(105, &[11, 41], Gives::Admin(set(51, 52, 53)));
+    let rival = by(106, &[1], Gives::Admin(set(41, 42, 43)));
+    let rivals_next = by_write(107, &[42], 72, 73);
     // successions, those not gone by, the current keys by level, the astray ones for read
     type Case<'a> = (&'a str, Vec<&'a Succeeded>, &'a [u8], [&'a [u8]; 3], &'a [u8]);
     let table: Vec<Case> = vec![
         ("the first", vec![], &[], [&[1], &[2], &[3]], &[]),
-        ("lower", vec![&l2], &[], [&[1], &[22], &[23]], &[]),
-        ("whole over lower", vec![&w1, &l2], &[], [&[11], &[12], &[13]], &[]),
+        ("write", vec![&l2], &[], [&[1], &[22], &[23]], &[]),
+        ("admin over write", vec![&w1, &l2], &[], [&[11], &[12], &[13]], &[]),
         ("in turn, any order", vec![&w3, &w1], &[], [&[31], &[32], &[33]], &[]),
         ("closed", vec![&closed], &[], [&[], &[], &[]], &[]),
         ("rivals, both gone by", vec![&w1, &rival], &[], [&[11, 41], &[12, 42], &[13, 43]], &[]),
@@ -110,15 +110,15 @@ fn how_an_actors_keys_stand() {
         assert_eq!(LEVELS.map(|l| v.current(l).clone()), current.map(aids), "{name}");
         assert_eq!(*v.astray(Role::Read), aids(astray), "{name}");
         for k in [3, 13, 23, 33, 43, 53, 73] {
-            let given = k == 3 || all.iter().any(|s| match &s.gives { Gives::Whole(s) => *s.at(Role::Read) == public(k), Gives::Lower { read, .. } => *read == Some(public(k)), Gives::Nothing | Gives::To(_) => false });
+            let given = k == 3 || all.iter().any(|s| match &s.gives { Gives::Admin(s) => *s.at(Role::Read) == public(k), Gives::Write { read, .. } => *read == Some(public(k)), Gives::Nothing | Gives::To(_) => false });
             let want = if current[2].contains(&k) { Stands::Current } else if astray.contains(&k) { Stands::Astray } else if given && name != "signed with a key not known" { Stands::Replaced } else if k == 3 { Stands::Current } else { Stands::Unknown };
             assert_eq!(v.stands(Role::Read, &aid(k)), want, "{name}: {k}");
             assert_eq!(v.old(&aid(k)), want == Stands::Replaced, "{name}: {k}");
         }
         assert!(v.for_read(&aid(3)) && !v.for_read(&aid(2)) && !v.for_read(&aid(1)));
     }
-    // one key for every level: a lower succession leaves it for admin alone
-    let v = actor_view(&LevelKeys::one(public(1)), &[lower(1, &[1], 22, 23)], |_| true);
+    // one key for every level: a write succession leaves it for admin alone
+    let v = actor_view(&ActingKeySet::one(public(1)), &[by_write(1, &[1], 22, 23)], |_| true);
     assert_eq!(LEVELS.map(|l| v.current(l).clone()), [&[1][..], &[22], &[23]].map(aids));
     assert!(v.stands(Role::Write, &aid(1)) == Stands::Replaced && !v.old(&aid(1)));
 }
@@ -195,7 +195,7 @@ fn seals(k: u8, to: &[(u8, u8)]) -> Vec<SealOf> {
 }
 /// Actor 2 forked, the node going by the side of key 21 and not of 22, both after 20.
 fn forked() -> Actors {
-    Actors::from([(act(2), view(20, &[whole(21, &[20]), whole(22, &[20])], &[22])), (act(3), view(3, &[], &[]))])
+    Actors::from([(act(2), view(20, &[by_admin(21, &[20]), by_admin(22, &[20])], &[22])), (act(3), view(3, &[], &[]))])
 }
 
 // spec/keys.md §14: a key is as good as its best commit. Anyone can sign a record again: a copy in a commit that
@@ -224,7 +224,7 @@ fn a_seal_to_a_rivals_key_is_not_there() {
     assert_eq!(due(&t, &grants, &forked(), None), None);
     assert_eq!(missing(&t, &readers, &forked(), |_| true), vec![Seal { key: key(10), actor: act(2), to: aids(&[21]) }]);
     // once a succession replaces both sides their keys count, and are due
-    let joined = Actors::from([(act(2), view(20, &[whole(21, &[20]), whole(22, &[20]), whole(23, &[21, 22])], &[22])), (act(3), view(3, &[], &[]))]);
+    let joined = Actors::from([(act(2), view(20, &[by_admin(21, &[20]), by_admin(22, &[20]), by_admin(23, &[21, 22])], &[22])), (act(3), view(3, &[], &[]))]);
     let t = ThingKeys::of(&[made(11, 1, Counts::Yes, &[(2, 22)])], &joined);
     assert_eq!((t.current(), due(&t, &grants, &joined, None)), (ids(&[11]), Some(Why::NotAsked(act(2)))));
 }
@@ -413,10 +413,10 @@ fn what_makes_an_actors_keys_due() {
         seeds: SeedSeals,
         actors: Actors,
         roles: BTreeMap<ActorId, Role>,
-        out: Option<ActorKeyId>,
+        out: Option<ActingKeyId>,
         open: bool,
     }
-    let set = LevelKeys { admin: public(1), write: Some(public(2)), read: Some(public(3)) };
+    let set = ActingKeySet { admin: public(1), write: Some(public(2)), read: Some(public(3)) };
     let base = || {
         let mut actors = plain_actors(&[50, 60, 61, 70]);
         actors.insert(act(F), std::sync::Arc::new(actor_view(&set, &[], |_| true)));
@@ -434,14 +434,14 @@ fn what_makes_an_actors_keys_due() {
         ("an admin and a reader revoked", |s| { s.roles.remove(&act(50)); s.roles.remove(&act(61)); }, &[(Role::Admin, NotAsked(act(50))), (Role::Write, NotAsked(act(50))), (Role::Read, NotAsked(act(50)))], 0),
         ("a writer revoked", |s| { s.roles.remove(&act(60)); }, &[(Role::Write, NotAsked(act(60))), (Role::Read, NotAsked(act(60)))], 0),
         ("an admin lowered to write", |s| { s.roles.insert(act(50), Role::Write); }, &[(Role::Admin, NotAsked(act(50)))], 0),
-        ("a reader's keys replaced", |s| drop(s.actors.insert(act(61), view(61, &[whole(62, &[61])], &[]))), &[(Role::Read, NotAsked(act(61)))], 0),
+        ("a reader's keys replaced", |s| drop(s.actors.insert(act(61), view(61, &[by_admin(62, &[61])], &[]))), &[(Role::Read, NotAsked(act(61)))], 0),
         ("one joins as writer", |s| { s.roles.insert(act(70), Role::Write); }, &[], 2),
         ("one joins and the node has no seed", |s| { s.roles.insert(act(70), Role::Read); s.open = false }, &[(Role::Read, Absent(act(70)))], 0),
         ("another joins and the node has no seed", |s| { s.roles.insert(act(71), Role::Read); s.actors.insert(act(71), plain_actors(&[71])[&act(71)].clone()); s.open = false }, &[], 0),
-        ("one joins that is closed", |s| { s.roles.insert(act(70), Role::Read); s.open = false; s.actors.insert(act(70), view(70, &[Succeeded { gives: Gives::Nothing, ..whole(9, &[70]) }], &[])); }, &[], 0),
+        ("one joins that is closed", |s| { s.roles.insert(act(70), Role::Read); s.open = false; s.actors.insert(act(70), view(70, &[Succeeded { gives: Gives::Nothing, ..by_admin(9, &[70]) }], &[])); }, &[], 0),
         ("one joins of a key nothing is sealed to", |s| { s.roles.insert(act(70), Role::Read); s.open = false; s.actors.insert(act(70), unsealable(70)); }, &[], 0),
         ("the inner author of a key is out", |s| s.out = Some(aid(2)), &[(Role::Write, InnerAuthor)], 0),
-        ("sealed on the other side of a fork", |s| drop(s.actors.insert(act(61), view(60, &[whole(61, &[60]), whole(62, &[60])], &[61]))), &[], 1),
+        ("sealed on the other side of a fork", |s| drop(s.actors.insert(act(61), view(60, &[by_admin(61, &[60]), by_admin(62, &[60])], &[61]))), &[], 1),
         ("sealed to a key not known", |s| drop(std::sync::Arc::make_mut(s.seeds.get_mut(&act(F)).unwrap()).insert(aid(3), [(act(50), aids(&[50])), (act(60), aids(&[60])), (act(61), aids(&[99]))].into())), &[], 0),
     ];
     for (name, change, why, owed) in table {
@@ -454,40 +454,40 @@ fn what_makes_an_actors_keys_due() {
     }
 }
 
-// spec/actors.md §8 Who, What: an admin makes one whole set of all ends whose keys it holds; a writer a lower one in each whole set by
-// people who are in, and the read key alone where nothing else is due. Of rivals whoever made the latest makes the next: of whole sets
-// where there are several, else of the lower ones of one
+// spec/actors.md §8 Who, What: an admin makes one admin set of all ends whose keys it holds; a writer a write set in each admin set by
+// people who are in, and the read key alone where nothing else is due. Of rivals whoever made the latest makes the next: of admin sets
+// where there are several, else of the write sets of one
 #[test]
 fn which_successions_are_to_be_made() {
     use crate::{End, SetAuthor, Succeed, hands_over, successions};
     const IN: SetAuthor = SetAuthor::In { mine: false };
     const MINE: SetAuthor = SetAuthor::In { mine: true };
     const OUT: SetAuthor = SetAuthor::Out { mine: false, may: false };
-    // set n of whole set w, keys 10n+1 (of w), 10n+2, 10n+3; later by number
-    let end = |n: u8, w: u8, author, whole_author| End { set: succ(n), whole: succ(w), keys: [aid(10 * w + 1), aid(10 * n + 2), aid(10 * n + 3)], own: n == 1, author, whole_author, made: Ts::from_u64(u64::from(n)).unwrap(), whole_made: Ts::from_u64(u64::from(w)).unwrap() };
-    let whole = |n: u8, m| end(n, n, m, m);
+    // set n of admin set w, keys 10n+1 (of w), 10n+2, 10n+3; later by number
+    let end = |n: u8, w: u8, author, admin_set_author| End { set: succ(n), admin_set: succ(w), keys: [aid(10 * w + 1), aid(10 * n + 2), aid(10 * n + 3)], own: n == 1, author, admin_set_author, made: Ts::from_u64(u64::from(n)).unwrap(), admin_set_made: Ts::from_u64(u64::from(w)).unwrap() };
+    let admin_set = |n: u8, m| end(n, n, m, m);
     let sets = |l: &[u8]| l.iter().map(|n| succ(*n)).collect::<BTreeSet<_>>();
     let one = |level, names: &[u8], puts: &[u8], by: &[u8], again: Option<u8>| Succeed { level, names: sets(names), puts_out: sets(puts), by: aids(by), again: again.map(aid) };
     use Role::{Admin, Write};
     // ends, the role, the keys due, those held (none: all), what is made
     type Row<'a> = (&'a str, Vec<End>, Role, &'a [u8], Option<&'a [u8]>, Vec<Succeed>);
     let table: Vec<Row> = vec![
-        ("nothing due", vec![whole(1, IN)], Admin, &[], None, vec![]),
-        ("an admin, the read key", vec![whole(1, IN)], Admin, &[13], None, vec![one(Write, &[1], &[], &[12], Some(12))]),
-        ("an admin, the write key", vec![whole(1, IN)], Admin, &[12, 13], None, vec![one(Admin, &[1], &[], &[11], None)]),
-        ("a writer, the read key", vec![whole(1, IN)], Write, &[13], None, vec![one(Write, &[1], &[], &[12], Some(12))]),
-        ("a writer, the write key", vec![whole(1, IN)], Write, &[12, 13], None, vec![one(Write, &[1], &[], &[12], None)]),
-        ("a writer, the admin key", vec![whole(1, IN)], Write, &[11], None, vec![]),
-        ("a reader", vec![whole(1, IN)], Role::Read, &[13], None, vec![]),
-        ("one of those out is put out", vec![whole(1, IN), whole(2, OUT)], Admin, &[21, 22, 23], None, vec![one(Admin, &[1, 2], &[2], &[11, 21], None)]),
-        ("one it holds no key of is not named", vec![whole(1, IN), whole(2, OUT)], Admin, &[21, 11], Some(&[11, 12]), vec![one(Admin, &[1], &[], &[11], None)]),
-        ("all by who is out: its own stays", vec![whole(2, OUT), whole(1, OUT)], Admin, &[11], None, vec![one(Admin, &[1, 2], &[2], &[11, 21], None)]),
-        ("a writer beside one whole set by who is out", vec![whole(1, IN), whole(2, OUT)], Write, &[12, 22], None, vec![one(Write, &[1], &[], &[12], None)]),
-        ("whole sets, another's the latest", vec![whole(1, MINE), whole(2, IN)], Admin, &[], None, vec![]),
-        ("whole sets, its own the latest", vec![whole(1, IN), whole(2, MINE)], Admin, &[], None, vec![one(Admin, &[1, 2], &[], &[11, 21], None)]),
-        ("lower ones of two whole sets", vec![end(3, 1, IN, IN), end(4, 2, IN, MINE)], Admin, &[], None, vec![one(Admin, &[3, 4], &[], &[11, 21], None)]),
-        ("the same at who made the lower ones", vec![end(3, 1, MINE, IN), end(4, 2, MINE, IN)], Write, &[], None, vec![]),
-        ("lower ones of one", vec![end(3, 1, IN, IN), end(4, 1, MINE, IN)], Write, &[], None, vec![one(Write, &[3, 4], &[], &[32, 42], None)]),
+        ("nothing due", vec![admin_set(1, IN)], Admin, &[], None, vec![]),
+        ("an admin, the read key", vec![admin_set(1, IN)], Admin, &[13], None, vec![one(Write, &[1], &[], &[12], Some(12))]),
+        ("an admin, the write key", vec![admin_set(1, IN)], Admin, &[12, 13], None, vec![one(Admin, &[1], &[], &[11], None)]),
+        ("a writer, the read key", vec![admin_set(1, IN)], Write, &[13], None, vec![one(Write, &[1], &[], &[12], Some(12))]),
+        ("a writer, the write key", vec![admin_set(1, IN)], Write, &[12, 13], None, vec![one(Write, &[1], &[], &[12], None)]),
+        ("a writer, the admin key", vec![admin_set(1, IN)], Write, &[11], None, vec![]),
+        ("a reader", vec![admin_set(1, IN)], Role::Read, &[13], None, vec![]),
+        ("one of those out is put out", vec![admin_set(1, IN), admin_set(2, OUT)], Admin, &[21, 22, 23], None, vec![one(Admin, &[1, 2], &[2], &[11, 21], None)]),
+        ("one it holds no key of is not named", vec![admin_set(1, IN), admin_set(2, OUT)], Admin, &[21, 11], Some(&[11, 12]), vec![one(Admin, &[1], &[], &[11], None)]),
+        ("all by who is out: its own stays", vec![admin_set(2, OUT), admin_set(1, OUT)], Admin, &[11], None, vec![one(Admin, &[1, 2], &[2], &[11, 21], None)]),
+        ("a writer beside one admin set by who is out", vec![admin_set(1, IN), admin_set(2, OUT)], Write, &[12, 22], None, vec![one(Write, &[1], &[], &[12], None)]),
+        ("admin sets, another's the latest", vec![admin_set(1, MINE), admin_set(2, IN)], Admin, &[], None, vec![]),
+        ("admin sets, its own the latest", vec![admin_set(1, IN), admin_set(2, MINE)], Admin, &[], None, vec![one(Admin, &[1, 2], &[], &[11, 21], None)]),
+        ("write sets of two admin sets", vec![end(3, 1, IN, IN), end(4, 2, IN, MINE)], Admin, &[], None, vec![one(Admin, &[3, 4], &[], &[11, 21], None)]),
+        ("the same at who made the write sets", vec![end(3, 1, MINE, IN), end(4, 2, MINE, IN)], Write, &[], None, vec![]),
+        ("write sets of one", vec![end(3, 1, IN, IN), end(4, 1, MINE, IN)], Write, &[], None, vec![one(Write, &[3, 4], &[], &[32, 42], None)]),
     ];
     for (name, ends, role, due, held, want) in table {
         let (due, held) = (aids(due), held.map(aids));
@@ -495,10 +495,10 @@ fn which_successions_are_to_be_made() {
     }
     let left = SetAuthor::Out { mine: true, may: false };
     let to = |ends: &[End]| hands_over(ends, |_| true).map(|h| (h.0, h.2));
-    assert_eq!(to(&[whole(1, left), whole(2, IN)]), Some((succ(1), succ(2))));
-    assert_eq!(to(&[whole(1, left), whole(2, IN), whole(3, IN)]), None, "which is not known");
-    assert_eq!(to(&[end(3, 1, left, IN), end(4, 1, IN, IN)]), None, "within one whole set it would lead round");
-    assert_eq!(to(&[whole(1, OUT), whole(2, IN)]), None, "another's");
+    assert_eq!(to(&[admin_set(1, left), admin_set(2, IN)]), Some((succ(1), succ(2))));
+    assert_eq!(to(&[admin_set(1, left), admin_set(2, IN), admin_set(3, IN)]), None, "which is not known");
+    assert_eq!(to(&[end(3, 1, left, IN), end(4, 1, IN, IN)]), None, "within one admin set it would lead round");
+    assert_eq!(to(&[admin_set(1, OUT), admin_set(2, IN)]), None, "another's");
 }
 
 // spec/actors.md §7 Left out: an actor whose keys open by a replaced key of F gets no seed of F's, at any depth; once its keys
@@ -507,7 +507,7 @@ fn which_successions_are_to_be_made() {
 fn an_actor_is_left_out_while_its_keys_lead_back() {
     let roles = BTreeMap::from([(act(2), Role::Admin)]);
     let mut actors = plain_actors(&[2, 3]);
-    actors.insert(act(1), view(1, &[whole(11, &[1])], &[]));
+    actors.insert(act(1), view(1, &[by_admin(11, &[1])], &[]));
     // 2's seed is sealed to 3, and 3's to 1's first key
     let mut seeds = seed(2, 2, &[(3, &[3])]);
     seeds.extend(seed(3, 3, &[(1, &[1])]));
@@ -517,14 +517,14 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     };
     assert_eq!(judge(&seeds, &actors), (true, vec![], vec![]));
     // of a new key of 3's, sealed to 1's new one
-    actors.insert(act(3), view(3, &[whole(31, &[3])], &[]));
-    actors.insert(act(2), view(2, &[whole(21, &[2])], &[]));
+    actors.insert(act(3), view(3, &[by_admin(31, &[3])], &[]));
+    actors.insert(act(2), view(2, &[by_admin(21, &[2])], &[]));
     seeds.extend(seed(3, 31, &[(1, &[11])]));
     seeds.extend(seed(2, 21, &[(3, &[31])]));
     let to = aids(&[21]);
     assert_eq!(judge(&seeds, &actors), (true, vec![SeedTo { key: aid(11), actor: act(2), to }], vec![]), "a seal of the key it leads to, and none of one that replaces it");
     // nor one whose keys lead to another that came with the key
-    let set = LevelKeys { admin: public(1), write: Some(public(4)), read: None };
+    let set = ActingKeySet { admin: public(1), write: Some(public(4)), read: None };
     let actors = Actors::from([(act(1), std::sync::Arc::new(actor_view(&set, &[], |_| true))), (act(2), view(2, &[], &[]))]);
     assert_eq!(judge(&seed(2, 2, &[(1, &[4])]), &actors).1.iter().map(|s| s.key).collect::<Vec<_>>(), [aid(4)]);
 }

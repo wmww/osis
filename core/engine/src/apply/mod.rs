@@ -35,7 +35,7 @@ use crate::events::notices::Note;
 use osis_schema::core_types::Refusal;
 use osis_commit::{Record, RecordId, CommitBlob, Decoded, Header, Kind, delta_ctx, verify_part};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{ActorId, ActorKey, Tid, BlobId, Classified, CommitId, CreationRecord, ErrorClass, Value, Time};
+use osis_base::{ActorId, ActingKey, Tid, BlobId, Classified, CommitId, CreationRecord, ErrorClass, Value, Time};
 use osis_crdt::Interner;
 use osis_crypto::dedup_secret;
 use osis_blob::BlobReader;
@@ -317,7 +317,7 @@ pub(crate) fn carried_records(h: &Header, blob: &CommitBlob, id: &CommitId) -> B
 ///
 /// Invariant: the one source of a commit's keys, so those a part is judged by are exactly those its signatures verified
 /// with. The record is fixed by the author's ID, a succession by keys that came of it.
-pub(crate) fn commit_keys(st: &crate::engine::State, h: &Header) -> Option<Vec<ActorKey>> {
+pub(crate) fn commit_keys(st: &crate::engine::State, h: &Header) -> Option<Vec<ActingKey>> {
     h.by.keys().iter().map(|k| st.key_of(&h.by.actor, k).cloned()).collect()
 }
 
@@ -327,7 +327,7 @@ pub(crate) fn commit_keys(st: &crate::engine::State, h: &Header) -> Option<Vec<A
 /// Invariant: a commit is treated as verified only if these exact signature bytes verified under the keys whose IDs its
 /// header names. A verdict (`osis_commit::Signed`) is made only by a check, by its writer, or kept with the commit: the
 /// held commit's and `known` (one this ingest already reached, or the author's own) answer only for exactly these bytes.
-pub(crate) fn signature(core: &crate::engine::Core, h: &Header, id: &CommitId, sigs: &osis_commit::Sigs, keys: &[ActorKey], known: Option<osis_commit::Signed>) -> Option<osis_commit::Signed> {
+pub(crate) fn signature(core: &crate::engine::Core, h: &Header, id: &CommitId, sigs: &osis_commit::Sigs, keys: &[ActingKey], known: Option<osis_commit::Signed>) -> Option<osis_commit::Signed> {
     // the held verdict only spares the check, its answer is the check's: read unrecorded, so no
     // memo asking moves with the commit's meta
     let held = osis_base::memo::unrecorded(|| core.ix.commits.get(id).map(|m| m.signed()));
@@ -350,7 +350,7 @@ pub(crate) fn kept_verdict(p: &osis_store::Pending) -> Option<osis_commit::Signe
 }
 
 /// `signature` of `blob`, bad input when it fails.
-fn check_signature(tx: &mut Tx<'_>, blob: &CommitBlob, id: &CommitId, keys: &[ActorKey], known: Option<osis_commit::Signed>) -> Result<osis_commit::Signed> {
+fn check_signature(tx: &mut Tx<'_>, blob: &CommitBlob, id: &CommitId, keys: &[ActingKey], known: Option<osis_commit::Signed>) -> Result<osis_commit::Signed> {
     let _s = osis_base::costs::span("examine: signature");
     let Some(s) = signature(tx.core, &blob.header, id, &blob.sigs, keys, known) else {
         return Err(osis_commit::Error::BadSignature.into());

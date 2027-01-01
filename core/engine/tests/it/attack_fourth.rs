@@ -10,7 +10,7 @@ use osis_schema::Codec as _;
 use Role::*;
 
 /// A vouch by `by` on `t`, dated `at`, for `names` against `against`.
-fn word(m: &mut Forger, by: &osis_crypto::ActingKeys, at: u64, t: osis_base::Tid, names: Vec<CommitId>, against: Vec<CommitId>) -> Package {
+fn word(m: &mut Forger, by: &osis_crypto::ActingSecrets, at: u64, t: osis_base::Tid, names: Vec<CommitId>, against: Vec<CommitId>) -> Package {
     m.role(by, at, &[(t, "vouches.0", osis_base::Time(at).to_value())], |cb| {
         cb.list = Some(names.into());
         cb.role.as_mut().unwrap().against = against;

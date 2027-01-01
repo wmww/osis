@@ -3,7 +3,7 @@
 //!
 //! Confidentiality invariants (spec/wire.md §4, spec/sync-judgement.md §1):
 //! - a section holds the parts of one reader, sealed under a section key that encrypts this one
-//!   plaintext (nonce zero, used once) and nothing else ever: the key is `kdf("section", read key
+//!   plaintext (nonce zero, used once) and nothing else ever: the key is `kdf("section", data key
 //!   or blob key, commit ID || nonce)` with a random nonce carried in the section
 //!   (`osis_crypto::section_key`), so a rewrite seals the section again under a new key;
 //! - the AEAD takes the commit ID as AD and the key derives from it, so a section opens only
@@ -17,7 +17,7 @@ use crate::header::{Header, LIMITS};
 use crate::Error;
 use osis_base::cbor::{Item, MAJOR_ARRAY, MAJOR_UINT, head, put_array, put_bytes, put_uint};
 use osis_base::{CommitId, KeyId};
-use osis_crypto::{CryptoRng, Domain, SECTION_NONCE_LEN, Secret32, Signatures, ActingKeys};
+use osis_crypto::{CryptoRng, Domain, SECTION_NONCE_LEN, Secret32, Signatures, ActingSecrets};
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -50,7 +50,7 @@ pub struct Sigs {
 
 impl Sigs {
     /// The signatures of commit `id` by `by`, beside `inner_author`.
-    pub fn signed(id: &CommitId, by: &ActingKeys, inner_author: Option<Arc<[u8]>>, rng: &mut dyn CryptoRng) -> Result<Sigs, Error> {
+    pub fn signed(id: &CommitId, by: &ActingSecrets, inner_author: Option<Arc<[u8]>>, rng: &mut dyn CryptoRng) -> Result<Sigs, Error> {
         Ok(Sigs { signatures: by.sign(Domain::Commit, &id.0, rng)?, inner_author })
     }
 
@@ -191,7 +191,7 @@ fn decode_parts(pv: Item) -> Result<Vec<Part>, Error> {
 }
 
 /// One section of a commit blob `[[ai*], Opt(key_id), nonce, ciphertext]` (spec/wire.md §4): the
-/// part indices of its parts (ascending, distinct, each with a part inside), the thing's read key
+/// part indices of its parts (ascending, distinct, each with a part inside), the thing's data key
 /// it is sealed `under` (`None`: the blob key, as a copy's and a role commit's), the nonce its key
 /// derives from with that key (`osis_crypto::section_key`), the parts sealed under that key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -274,7 +274,7 @@ impl Section {
         Ok(Some((parts, key)))
     }
 
-    /// Seals `parts` (sorted) under `secret`: read key `under`, else the blob key.
+    /// Seals `parts` (sorted) under `secret`: data key `under`, else the blob key.
     pub fn seal(commit: &CommitId, parts: &[impl Borrow<Part>], under: Option<KeyId>, secret: &Secret32, rng: &mut dyn CryptoRng) -> Result<Section, Error> {
         Ok(Section::seal_keyed(commit, parts, under, secret, rng)?.0)
     }
@@ -350,7 +350,7 @@ impl Envelope {
         self.sections.iter().flat_map(|s| s.ais.iter().copied()).collect()
     }
 
-    /// Opens every section `secret_of` gives the secret of (the read key it is under, or the blob
+    /// Opens every section `secret_of` gives the secret of (the data key it is under, or the blob
     /// key): the commit with the parts opened, and the sections left sealed.
     pub fn open(&self, mut secret_of: impl FnMut(&Section) -> Option<Secret32>) -> Result<Opened, Error> {
         let id = self.id();
@@ -428,7 +428,7 @@ pub fn regenerate(c: &CommitBlob, seals: &[SectionSeal]) -> Result<Envelope, Err
 }
 
 /// Seals a commit's parts into sections, one per value of `section_of(ai)`, each under the secret
-/// `secret_of(key, parts)` gives with the read key it is (none: the blob key). A section whose secret is not held (`None`) is left out, its parts
+/// `secret_of(key, parts)` gives with the data key it is (none: the blob key). A section whose secret is not held (`None`) is left out, its parts
 /// travelling in other copies; `extra` sections are copied verbatim, except one listing an aspect
 /// a sealed part is on.
 pub fn seal_commit<K: Ord + Clone>(c: &CommitBlob, section_of: impl Fn(usize) -> K, secret_of: impl FnMut(&K, &[usize]) -> Option<(Secret32, Option<KeyId>)>, extra: &[Section], rng: &mut dyn CryptoRng) -> Result<Envelope, Error> {

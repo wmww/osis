@@ -82,18 +82,18 @@ impl Sim {
         let k = if write { self.key[&author].1 } else { self.key[&author].0 };
         Commit { author, keys: [k].into(), ts, kind: Kind::On { on: T, parts, names: Set::new(), against: Set::new() } }
     }
-    /// The sets of `author` with key `of`, as a whole succession replaces them, or a lower one.
-    fn sets(&self, author: Tid, of: KeyId, lower: bool) -> Set {
+    /// The sets of `author` with key `of`, as an admin succession replaces them, or a write one.
+    fn sets(&self, author: Tid, of: KeyId, write: bool) -> Set {
         let given = self.w.commits.iter().enumerate().filter(|x| x.1.author == author).filter_map(|(i, c)| if let Kind::Next(Some(k), _) = &c.kind { Some((i, *k)) } else { None });
-        std::iter::once((FIRST, self.w.actors[&author])).chain(given).filter(|(_, k)| if lower { k.1 == of } else { k.0 == Some(of) }).map(|x| x.0).collect()
+        std::iter::once((FIRST, self.w.actors[&author])).chain(given).filter(|(_, k)| if write { k.1 == of } else { k.0 == Some(of) }).map(|x| x.0).collect()
     }
     fn next(&mut self, author: Tid, ts: u64, of: KeyId) -> (Commit, KeyId) {
         self.fresh += 2;
         let k = self.fresh;
         (Commit { author, keys: [of].into(), ts, kind: Kind::Next(Some(Keys(Some(k), k + 1, k + 1)), self.sets(author, of, false)) }, k)
     }
-    /// A lower one, by write key `of`: it gives that key alone.
-    fn lower(&mut self, author: Tid, ts: u64, of: KeyId) -> (Commit, KeyId) {
+    /// A write succession, by write key `of`: it gives one key alone.
+    fn by_write(&mut self, author: Tid, ts: u64, of: KeyId) -> (Commit, KeyId) {
         self.fresh += 2;
         let k = self.fresh;
         (Commit { author, keys: [of].into(), ts, kind: Kind::Next(Some(Keys(None, k, k)), self.sets(author, of, true)) }, k)
@@ -152,7 +152,7 @@ fn hostile(s: &mut Sim, bad: Tid, keys: &mut Vec<KeyId>, r: &mut Rng) -> Id {
     let n = s.v.len();
     let mut c = match pick(r, 10) {
         0 | 1 => { let (c, k) = s.next(bad, ts, k & !1); keys.extend([k, k + 1]); puts(s, &c, r); return s.add(c) }
-        2 | 3 => { let (c, k) = { let k = if pick(r, 2) == 0 { k | 1 } else { k }; s.lower(bad, ts, k) }; keys.push(k); puts(s, &c, r); return s.add(c) }
+        2 | 3 => { let (c, k) = { let k = if pick(r, 2) == 0 { k | 1 } else { k }; s.by_write(bad, ts, k) }; keys.push(k); puts(s, &c, r); return s.add(c) }
         4 | 5 => { let h = 1 + pick(r, n) as Tid; let l = (0..s.w.commits.len()).filter(|_| pick(r, 3) == 0).collect(); s.on(bad, ts, vec![Piece::Grant { actor: h, role: Role::None, flag: false, list: Some(l) }]) }
         6 => { let h = 1 + pick(r, n) as Tid; s.on(bad, ts, vec![Piece::Grant { actor: h, role: [Admin, Admin, Write, Read][pick(r, 4)], flag: pick(r, 3) == 0, list: None }]) }
         7 => s.on(bad, ts, vec![Piece::Content { needs: Write }]),
@@ -242,9 +242,9 @@ fn honest(seed: u64, adds: bool, forks: &mut u64, off: Off) -> Result<bool, Stri
     }
     if s.role(f, f) < Write { return Ok(false) }
     s.now += 1;
-    // (whole, or lower, where who is out had write alone)
+    // (an admin succession, or a write one, where who is out had write alone)
     let k = s.first_key[&f];
-    let ((c, new), mut old) = if pick(&mut r, 3) > 0 { (s.next(f, s.now, k), vec![k, k + 1]) } else { (s.lower(f, s.now, k + 1), vec![k + 1]) };
+    let ((c, new), mut old) = if pick(&mut r, 3) > 0 { (s.next(f, s.now, k), vec![k, k + 1]) } else { (s.by_write(f, s.now, k + 1), vec![k + 1]) };
     let new = if old.len() > 1 { (new, new + 1) } else { (k, new) };
     let had = old.len();
     let next = s.add(c);

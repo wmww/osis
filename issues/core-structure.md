@@ -15,7 +15,7 @@ A node's state is a function of the commits it holds, and the engine builds that
 
 **2. Test support out of product code**: `peer.rs`, the fields of `Faults`, what only tests name in `engine/testing.rs`.
 
-**3. The engine and sync boundary.** Define the facade as the sync modules' own `Ground` traits, each implemented in one engine file, and turn the pushed facts and drained lists below into stamped rows one side writes and the other reads. What to hold to: the engine owns plaintext and judgement, sync never sees a read key, the node closure belongs to the engine.
+**3. The engine and sync boundary.** Define the facade as the sync modules' own `Ground` traits, each implemented in one engine file, and turn the pushed facts and drained lists below into stamped rows one side writes and the other reads. What to hold to: the engine owns plaintext and judgement, sync never sees a data key, the node closure belongs to the engine.
 
 **4. Message kinds in one table.** A new wire message kind takes four edits found only by failing tests (proto `msg.rs` `kind` and `REQUESTS` or `PUSHES`; `KINDS` in `msg/tests.rs`; `tests/it/differential.rs`; osis-sync `Incoming::to`), and an unrouted push closes the connection in a reconnect storm.
 

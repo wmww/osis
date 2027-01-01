@@ -7,8 +7,8 @@ use crate::judge::{Plan, Seal, plan};
 use crate::parts::{Error, key_id, rest};
 use crate::seeds::kems;
 use crate::{Readers, Ring};
-use osis_base::{ActorId, ActorKeyId, KeyId, Tid, encode};
-use osis_crypto::{CryptoRng, ReadKey, SUITE_1, SealSlot, Secret32, make_seal, seal_hidden, seal_history};
+use osis_base::{ActorId, ActingKeyId, KeyId, Tid, encode};
+use osis_crypto::{CryptoRng, DataKey, SUITE_1, SealSlot, Secret32, make_seal, seal_hidden, seal_history};
 use osis_schema::Codec;
 use osis_schema::core_types::{Hidden, HistoryEntry, KeyRecord, Keys, SealId, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +48,7 @@ impl KeyWriter<'_> {
     /// with its floor, and its history; `anew` for a grant without history (spec/keys.md §8). The key is in the ring after.
     pub fn rotate(&mut self, readers: &Readers, anew: bool) -> Result<(KeyId, Made), Error> {
         let Plan { n, floor, supersedes, seals } = plan(self.keys, readers, self.actors, anew);
-        let key = ReadKey::new(Secret32::random(self.rng));
+        let key = DataKey::new(Secret32::random(self.rng));
         let mut out = Made { supersedes: supersedes.into_iter().collect(), ..Made::default() };
         let id = self.record(&mut out, &key, KeyRecord { n, floor, ..blank(&key, &self.thing) });
         for (actor, to) in seals {
@@ -71,14 +71,14 @@ impl KeyWriter<'_> {
     /// Records the key of a derived thing at held key `base` for read of its mint admin `m`, sealed to `m` there,
     /// with the earlier derived keys in its history (spec/keys.md §2 Freezing): the thing has a sealed key from
     /// then. The grantee's seal is `seals`'.
-    pub fn freeze(&mut self, out: &mut Made, m: &ActorId, base: &ActorKeyId) -> Result<KeyId, Error> {
+    pub fn freeze(&mut self, out: &mut Made, m: &ActorId, base: &ActingKeyId) -> Result<KeyId, Error> {
         let id = self.ring.derive(&self.thing, m, base).ok_or(Error::Unable("a base not held"))?;
         let key = self.ring.key(&self.thing, &id).cloned().ok_or(Error::Unable("a base not held"))?;
         self.record(out, &key, KeyRecord { base: Some(*base), ..blank(&key, &self.thing) });
         self.seal(out, &key, Seal { key: id, actor: *m, to: BTreeSet::from([*base]) })?;
         // of a rival's keys that the node does not go by none, as of a thing's own keys (`ThingKeys::astray`)
-        let old = |k: &ActorKeyId| self.actors.get(m).is_some_and(|a| a.old(k) || a.current(osis_base::Role::Read).contains(k));
-        let bases: Vec<ActorKeyId> = self.ring.secrets(m).map(|s| s.id()).filter(|b| b != base && old(b)).collect();
+        let old = |k: &ActingKeyId| self.actors.get(m).is_some_and(|a| a.old(k) || a.current(osis_base::Role::Read).contains(k));
+        let bases: Vec<ActingKeyId> = self.ring.secrets(m).map(|s| s.id()).filter(|b| b != base && old(b)).collect();
         let earlier: BTreeSet<KeyId> = bases.iter().filter_map(|b| self.ring.derive(&self.thing, m, b)).collect();
         self.history(out, &id, 0, &earlier)?;
         Ok(id)
@@ -104,16 +104,16 @@ impl KeyWriter<'_> {
         Ok(None)
     }
 
-    fn record(&mut self, out: &mut Made, key: &ReadKey, r: KeyRecord) -> KeyId {
+    fn record(&mut self, out: &mut Made, key: &DataKey, r: KeyRecord) -> KeyId {
         let id = key_id(&self.thing, &r);
         self.ring.take(&self.thing, &id, key.clone(), rest(&self.thing, &r));
         out.keys.records.insert(id, r);
         id
     }
 
-    fn seal(&mut self, out: &mut Made, key: &ReadKey, s: Seal) -> Result<(), Error> {
+    fn seal(&mut self, out: &mut Made, key: &DataKey, s: Seal) -> Result<(), Error> {
         let at = SealId { key: s.key, actor: s.actor };
-        let to: Vec<ActorKeyId> = s.to.iter().copied().collect();
+        let to: Vec<ActingKeyId> = s.to.iter().copied().collect();
         let kems = kems(self.actors, &s.actor, &to)?;
         let slot = SealSlot { of: self.thing.as_bytes(), key: &s.key.0, actor: &s.actor, to: &to };
         let v = make_seal(&slot, &kems.iter().collect::<Vec<_>>(), key.secret(), self.rng)?;
@@ -165,6 +165,6 @@ pub fn hide(ring: &Ring, thing: &Tid, ak: &str, key: &KeyId, value: &impl Codec,
 }
 
 /// The record of `key` as the first of `thing`.
-fn blank(key: &ReadKey, thing: &Tid) -> KeyRecord {
+fn blank(key: &DataKey, thing: &Tid) -> KeyRecord {
     KeyRecord { suite: u64::from(SUITE_1), n: 1, check: key.check(thing), floor: 0, base: None }
 }

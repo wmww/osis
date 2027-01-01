@@ -1,24 +1,24 @@
 //! Signing as an actor (spec/crypto.md §2): by one key of it, or by one of each rival, a signature each.
 
-use crate::{ActorSecret, Domain, Error, Signature, VerifyingKey};
-use osis_base::{ActorId, ActorKey, SignedBy, Value};
+use crate::{ActingSecret, Domain, Error, Signature, VerifyingKey};
+use osis_base::{ActorId, ActingKey, SignedBy, Value};
 use rand_core::CryptoRng;
 
-/// An actor and the keys to sign as it with.
+/// An actor and the secrets of its acting keys, to sign as it with.
 #[derive(Clone, Debug)]
-pub struct ActingKeys {
+pub struct ActingSecrets {
     by: SignedBy,
     /// In the order of `by`'s.
-    keys: Vec<ActorSecret>,
+    keys: Vec<ActingSecret>,
 }
 
-impl ActingKeys {
+impl ActingSecrets {
     /// `None` where `keys` is empty.
-    pub fn new(actor: ActorId, keys: impl IntoIterator<Item = ActorSecret>) -> Option<ActingKeys> {
-        let mut keys: Vec<ActorSecret> = keys.into_iter().collect();
-        keys.sort_by_key(ActorSecret::id);
+    pub fn new(actor: ActorId, keys: impl IntoIterator<Item = ActingSecret>) -> Option<ActingSecrets> {
+        let mut keys: Vec<ActingSecret> = keys.into_iter().collect();
+        keys.sort_by_key(ActingSecret::id);
         keys.dedup_by_key(|k| k.id());
-        Some(ActingKeys { by: SignedBy::new(actor, keys.iter().map(ActorSecret::id))?, keys })
+        Some(ActingSecrets { by: SignedBy::new(actor, keys.iter().map(ActingSecret::id))?, keys })
     }
     pub fn by(&self) -> &SignedBy {
         &self.by
@@ -28,7 +28,7 @@ impl ActingKeys {
     }
     /// Whether `sigs` are of its keys.
     pub fn verify(&self, domain: Domain, digest: &[u8; 32], sigs: &Signatures) -> Result<(), Error> {
-        let keys: Vec<ActorKey> = self.keys.iter().map(|k| k.key().clone()).collect();
+        let keys: Vec<ActingKey> = self.keys.iter().map(|k| k.key().clone()).collect();
         sigs.verify(domain, digest, &self.by, &keys)
     }
 }
@@ -55,8 +55,8 @@ impl Signatures {
     }
     /// Verifies one signature of every key `by` names. `keys`: those keys, in its order; others, or
     /// another number of signatures, verify nothing.
-    pub fn verify(&self, domain: Domain, digest: &[u8; 32], by: &SignedBy, keys: &[ActorKey]) -> Result<(), Error> {
-        if self.0.len() != keys.len() || !keys.iter().map(ActorKey::id).eq(by.keys().iter().copied()) {
+    pub fn verify(&self, domain: Domain, digest: &[u8; 32], by: &SignedBy, keys: &[ActingKey]) -> Result<(), Error> {
+        if self.0.len() != keys.len() || !keys.iter().map(ActingKey::id).eq(by.keys().iter().copied()) {
             return Err(Error::BadSignature);
         }
         keys.iter().zip(&self.0).try_for_each(|(k, s)| VerifyingKey::from_slice(k.sign())?.verify(domain, digest, s))
@@ -72,18 +72,18 @@ mod tests {
     #[test]
     fn every_named_key_signs() {
         let mut rng = SeededRng::from_u64(0);
-        let key = |n| ActorSecret::from_seed(&Secret32::from_bytes([n; 32]));
+        let key = |n| ActingSecret::from_seed(&Secret32::from_bytes([n; 32]));
         let t = ActorId::from_bytes([1; 32]);
-        let acting_keys = ActingKeys::new(t, [key(2), key(1), key(2)]).unwrap();
+        let acting_keys = ActingSecrets::new(t, [key(2), key(1), key(2)]).unwrap();
         let sigs = acting_keys.sign(Domain::Commit, &[7; 32], &mut rng).unwrap();
-        let keys: Vec<ActorKey> = acting_keys.by().keys().iter().map(|i| [key(1), key(2)].iter().find(|k| k.id() == *i).unwrap().key().clone()).collect();
-        let ok = |s: &Signatures, by: &SignedBy, keys: &[ActorKey]| s.verify(Domain::Commit, &[7; 32], by, keys).is_ok();
+        let keys: Vec<ActingKey> = acting_keys.by().keys().iter().map(|i| [key(1), key(2)].iter().find(|k| k.id() == *i).unwrap().key().clone()).collect();
+        let ok = |s: &Signatures, by: &SignedBy, keys: &[ActingKey]| s.verify(Domain::Commit, &[7; 32], by, keys).is_ok();
         assert!(ok(&sigs, acting_keys.by(), &keys));
         assert!(!ok(&Signatures(sigs.0[..1].to_vec()), acting_keys.by(), &keys), "one missing");
         assert!(!ok(&Signatures(vec![sigs.0[0].clone(); 2]), acting_keys.by(), &keys), "one twice");
         let one = SignedBy::new(t, [keys[0].id()]).unwrap();
         assert!(ok(&Signatures(sigs.0[..1].to_vec()), &one, &keys[..1]));
         assert!(!ok(&Signatures(sigs.0[1..].to_vec()), &one, &keys[1..]), "a key not named");
-        assert!(ActingKeys::new(t, []).is_none());
+        assert!(ActingSecrets::new(t, []).is_none());
     }
 }

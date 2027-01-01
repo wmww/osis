@@ -22,12 +22,12 @@ The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes
 A grant write has at most two acts: what it gives and what it takes. An act stands in one of its ways (`Ground`): a giving below admin has two, as an admin's and as a may-grant grant, and every walk over what an act hangs on goes by way. A commit's own words are an item with no act.
 
 ## Keys
-- Perm is given no succession of a fixed actor: the engine refuses it where it comes (`actors::learn`), and only it holds the records that tell.
+- Perm is given no succession of a freestanding actor: the engine refuses it where it comes (`actors::learn`), and only it holds the records that tell.
 - An actor's sets grow by each succession that comes, each after those it names (`Form::grown`), and are worked out anew where one goes. A set is named by the succession that gave it, and never known by its keys: they are public, and whoever held one that was replaced can give an honest one's again. So nothing depends on the order they came in or on what else came, the graph has no circle, and it is as big as what the successions weigh. roles-model's `tests/names.rs` holds that.
 - Several sets may have one key, as after giving way (spec/actors.md §8): a commit signed with it is of each, and the next succession names each.
 - What a commit is asked is what replaced the last sets with its keys on the line of each end the node comes to (`Form::asked`), and at an end whose line has none of them, words alone, shared by all keys that came of the same sets (`Beside`). What an update moved is told by the sets that came on a line or left all (`Unit::moved_since`), never by asking of each key: n rivals ask n things of each of n.
 - osis-keys takes how each set stands from here (`Actors::stands`): only one place says which successions count.
-- A lower set is of one whole set, and goes with it.
+- A write set is of one admin set, and goes with it.
 - **`Auth`** is a list of tests over words, the same for all signed alike. It knows no time of receipt: it holds the last ms at which each succession was still ahead, by its date and by when it came. So `Changed::signed` says per key after which ms commits read otherwise, and content had in time is not looked at again.
 - **In time is only for keys on the line the node goes by.** Else a rival made by one long revoked turns good once an honest succession takes it along.
 - Where the line has no choice before a set, a commit by it is asked from that set on, not from the first.

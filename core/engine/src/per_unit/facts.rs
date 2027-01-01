@@ -56,7 +56,7 @@ impl State {
         let below = |ai: &usize| {
             let Some(t) = m.view.aspects.get(*ai).map(|a| a.tid) else { return false };
             let mut under = rows.iter().filter_map(|r| r.shut.get(ai)).peekable();
-            under.peek().is_some() && under.all(|k| self.read_key(&t, k).is_none() && self.key_floor(&t, k) < self.own_floor(&t))
+            under.peek().is_some() && under.all(|k| self.data_key(&t, k).is_none() && self.key_floor(&t, k) < self.own_floor(&t))
         };
         parts.iter().copied().filter(|ai| !below(ai)).collect()
     }
@@ -346,7 +346,7 @@ impl Engine {
 
     /// The keys of `t` an entry's wrap under a unit of it may be tried with now: what a blob kept shut waits on.
     pub fn unit_keys(&self, t: &Tid) -> BTreeSet<KeyId> {
-        self.judged(|st| st.read_keys_of(t).into_iter().map(|x| x.0).chain(st.opened(t).map(|x| x.0)).collect())
+        self.judged(|st| st.data_keys_of(t).into_iter().map(|x| x.0).chain(st.opened(t).map(|x| x.0)).collect())
     }
 
     /// Blob `b`'s key and order by its wrap under `u`, where a key held opens it.
@@ -470,7 +470,7 @@ impl Engine {
                     opened.insert(d);
                     if s.ais.iter().any(|ai| want.contains(ai)) {
                         let of = self.core.ix.commits.get(c).and_then(|m| Some(m.view.aspects.get(*s.ais.first()?)?.tid));
-                        let key = of.and_then(|t| self.judged(|st| st.read_key(&t, &s.under?)));
+                        let key = of.and_then(|t| self.judged(|st| st.data_key(&t, &s.under?)));
                         if let Some(k) = key && let Ok(Some((got, _))) = s.open(c, k.secret()) {
                             parts.extend(got.into_iter().filter(|p| want.contains(&p.ai)).map(|p| (p.ai, p)));
                         }

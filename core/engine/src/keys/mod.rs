@@ -1,4 +1,4 @@
-//! Things' read keys at this node (spec/keys.md): osis-keys has the rules, this module the facts they
+//! Things' data keys at this node (spec/keys.md): osis-keys has the rules, this module the facts they
 //! read and the acts their answers ask for.
 //!
 //! - **Stored facts** (`Said`, `Founds`, `Opened`): what each held role commit says of keys in the clear,
@@ -21,7 +21,7 @@ use crate::engine::rec::Rec;
 use crate::engine::{Indexes, thing_run};
 use osis_base::{CommitId, KeyId, Tid, Value};
 use osis_crdt::{Encoding, Fragment, SlotRef};
-use osis_crypto::{ReadKey, Secret32};
+use osis_crypto::{DataKey, Secret32};
 use osis_keys::Found;
 use osis_schema::{Codec, RawKey};
 use osis_schema::core_types::{self as ct, SealId, Keys, Secrets};
@@ -203,7 +203,7 @@ impl Fact for Founds {
 /// checks it (spec/keys.md §1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Secret {
-    Key(ReadKey, [u8; 32]),
+    Key(DataKey, [u8; 32]),
     /// A roles secret, of a key this node may not read by.
     Roles(Secret32, [u8; 32]),
 }
@@ -220,7 +220,7 @@ impl Rec for Secret {
         let Value::List(x) = v else { return None };
         let [Value::Bool(whole), Value::Bytes(s), rest] = x.as_slice() else { return None };
         let (s, rest) = (Secret32::from_bytes(s.as_slice().try_into().ok()?), rest.as_array()?);
-        Some(if *whole { Secret::Key(ReadKey::new(s), rest) } else { Secret::Roles(s, rest) })
+        Some(if *whole { Secret::Key(DataKey::new(s), rest) } else { Secret::Roles(s, rest) })
     }
 }
 

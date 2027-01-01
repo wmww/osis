@@ -51,7 +51,7 @@ macro_rules! bytes {
 }
 bytes! {
     CommitId: |c| c.0.to_vec(), |b| Some(CommitId(b.try_into().ok()?));
-    osis_base::ActorKeyId: |k| k.0.to_vec(), |b| Some(osis_base::ActorKeyId(b.try_into().ok()?));
+    osis_base::ActingKeyId: |k| k.0.to_vec(), |b| Some(osis_base::ActingKeyId(b.try_into().ok()?));
     osis_base::KeyId: |k| k.0.to_vec(), |b| Some(osis_base::KeyId(b.try_into().ok()?));
     BlobId: |c| c.0.to_vec(), |b| Some(BlobId(b.try_into().ok()?));
     Tid: |t| t.as_bytes().to_vec(), |b| Some(Tid::from_bytes(b.try_into().ok()?));

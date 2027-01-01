@@ -1,5 +1,5 @@
 # Cryptography
-> Summary: Suite 1 and its derivations: the confidentiality properties, primitives, signatures, the key derivations (actors' keys, derived read keys, history, dedup), blobs and their wraps, sections, who made a commit, hidden values, hashes and links, and algorithm agility.
+> Summary: Suite 1 and its derivations: the confidentiality properties, primitives, signatures, the key derivations (actors' keys, derived data keys, history, dedup), blobs and their wraps, sections, who made a commit, hidden values, hashes and links, and algorithm agility.
 
 **Principle:** suite 1 fixes every algorithm and derivation; what is encrypted under which key is spec/keys.md's.
 
@@ -40,25 +40,25 @@ The message is a 32-byte digest, the BLAKE3 of the signed canonical bytes, and t
 
 ## 3. Derivations
 A tid as input is its 24 bytes.
-- **Key** of an actor, from one random 32-byte seed: its ML-DSA-65 key pair comes from ξ = `kdf("sign", seed)`, its KEM key pair (its **sealing key**) from `kdf("kem", seed)`. Its **ID** is the hash of both public keys (spec/wire.md §3).
-- **Key set** of an actor: a key for admin, one for write and one for read, each from a seed of its own. A level may have none, and then has the key of the level above it. Which key counts, and what it gives: spec/actors.md.
+- **Acting key** of an actor, from one random 32-byte seed: its ML-DSA-65 key pair comes from ξ = `kdf("sign", seed)`, its KEM key pair (its **sealing key**) from `kdf("kem", seed)`. Its **ID** is the hash of both public keys (spec/wire.md §3).
+- **Key set** of an actor: an acting key for admin, one for write and one for read, each from a seed of its own. A level may have none, and then has the key of the level above it. Which key counts, and what it gives: spec/actors.md.
 - **The public** (spec/permissions.md §1.1): one key for every level, of the seed `derive_key("osis v1 the public", "")`. Its record has 32 zero bytes for its nonce and no `of`. Its ID in text is `YbCbxBVV4luYYchWx3Cd2PinN11Vx3vLL2IYQ7Ats0Q`.
-- **Derived key** (spec/keys.md §2) of thing D at base b, the seed of a read-level key of its mint admin: `kdf("thing read", b, D's tid)`.
+- **Derived key** (spec/keys.md §2) of thing D at base b, the seed of its mint admin's acting key for read: `kdf("data key", b, D's tid)`.
 - **Actor of**: an actor F of thing A is committed to A in its record by `kdf("actor of", o, A's tid)`, o 32 random bytes, which A keeps hidden (spec/wire.md §7 `actor.0`). It tells nobody else of A.
-- **Roles secret** of a read key k: `kdf("roles", k)`.
-- **Check** of a read key of thing X, from its roles secret r: `kdf("key check", r, X's tid)`.
+- **Roles secret** of a data key k: `kdf("roles", k)`.
+- **Check** of a data key of thing X, from its roles secret r: `kdf("key check", r, X's tid)`.
 - **History**: an entry at key k is encrypted under `kdf("history", k, nonce)`, its nonce random.
 - **Dedup secret** of a thing: `derive_key("osis v1 dedup", creation nonce)`.
 - **List key** of a header: `derive_key("osis v1 header list", skeleton)` (spec/wire.md §4 Inline or link).
 
 ## 4. What is encrypted
 - **Blob encryption**: a fresh random 32-byte key per encryption, but for a record blob (spec/wire.md §3 Record blob); no key encrypts two plaintexts. A held blob made again byte for byte from its seal takes the key it was made with. Framing, padding, AD and blob ID: spec/wire.md §5.
-- **Wrap** (per unit, per blob): gives the blob's key to who may open it there, with the blob's suite and order. It is **sealed**, under `kdf("wrap", s)`, s a read key of the unit's thing or the roles secret of one, or **open**, in the clear. Which blob goes under which: spec/sync-store.md §2 Wraps. Bytes: spec/wire.md §5.
+- **Wrap** (per unit, per blob): gives the blob's key to who may open it there, with the blob's suite and order. It is **sealed**, under `kdf("wrap", s)`, s a data key of the unit's thing or the roles secret of one, or **open**, in the clear. Which blob goes under which: spec/sync-store.md §2 Wraps. Bytes: spec/wire.md §5.
 - **Order**, in a wrap: 0 for a role commit, and for a commit with a purge request or a part on `created.0` or `retention^.0`, else the commit's `ts`. It is read only to order a node's first sync (spec/sync-streams.md §5), and a wrong one changes nothing else.
-- **Section** (per thing, inside a commit blob): the commit's parts on the thing, sealed under `kdf("section", k, commit ID || nonce)`, k a read key of the thing and nonce 16 fresh random bytes, the key's ID and the nonce in the clear beside it. In a copy (spec/sync-judgement.md §2) and in a role commit, k is the blob key, so the blob's wraps alone gate it. Bytes: spec/wire.md §4.
-- **Inner author** (per commit, beside its signatures): who wrote it, told to those behind its author (spec/wire.md §4 Inner author). `nonce || AEAD` under `kdf("inner author", k, nonce)`, k a current read key of the thing behind the author, nonce 16 fresh random bytes, the AEAD nonce 0, the AD the commit's inner digest. Its length is that of its padding, a power of two, and it names no key: a reader of that thing tries those it holds.
-- **Told** (beside a succession of actor F, spec/wire.md §4 Successions): the same under `kdf("told", k, nonce)`, k a read key of the thing behind F, the AD F's ID, and padded to 64 KiB, 256 KiB, 1 MiB or 4 MiB. What its size still tells: about how many are behind F and how large the causes are, by which of the four it is; the least holds some 15 actors that have all three seeds.
-- **Hidden value** (in a role part of thing X, spec/wire.md §7): what X's grants do not show to a node that keeps it in a blind store. `nonce || AEAD` under `kdf("hidden", k, nonce)`, k a read key of X, whose ID stands beside it, nonce 16 fresh random bytes, the AEAD nonce 0, the AD canonical `[tid, ak, key ID]`.
+- **Section** (per thing, inside a commit blob): the commit's parts on the thing, sealed under `kdf("section", k, commit ID || nonce)`, k a data key of the thing and nonce 16 fresh random bytes, the key's ID and the nonce in the clear beside it. In a copy (spec/sync-judgement.md §2) and in a role commit, k is the blob key, so the blob's wraps alone gate it. Bytes: spec/wire.md §4.
+- **Inner author** (per commit, beside its signatures): who wrote it, told to those behind its author (spec/wire.md §4 Inner author). `nonce || AEAD` under `kdf("inner author", k, nonce)`, k a current data key of the thing behind the author, nonce 16 fresh random bytes, the AEAD nonce 0, the AD the commit's inner digest. Its length is that of its padding, a power of two, and it names no key: a reader of that thing tries those it holds.
+- **Told** (beside a succession of actor F, spec/wire.md §4 Successions): the same under `kdf("told", k, nonce)`, k a data key of the thing behind F, the AD F's ID, and padded to 64 KiB, 256 KiB, 1 MiB or 4 MiB. What its size still tells: about how many are behind F and how large the causes are, by which of the four it is; the least holds some 15 actors that have all three seeds.
+- **Hidden value** (in a role part of thing X, spec/wire.md §7): what X's grants do not show to a node that keeps it in a blind store. `nonce || AEAD` under `kdf("hidden", k, nonce)`, k a data key of X, whose ID stands beside it, nonce 16 fresh random bytes, the AEAD nonce 0, the AD canonical `[tid, ak, key ID]`.
 
 ## 5. Hashes and links
 - Keyed content hashes, under the dedup secret:

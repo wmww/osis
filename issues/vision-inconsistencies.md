@@ -20,7 +20,7 @@ An entry that needs a decision has its own issue.
 
 **Words**
 - Needed and without a word in vision, with the one the project uses:
-  - one read key sealed to one actor: a **seal**;
+  - one data key sealed to one actor: a **seal**;
   - lowering or revoking another's grant, as one act with a list of what its writer had received: a **lowering** and its **list**;
   - what an act gives and what it takes away, judged apart, as only takings can fork: a **giving**, a **taking**;
   - an actor that a new seed is not sealed to, as its own keys open by an old one: **left out**;

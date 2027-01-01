@@ -4,16 +4,16 @@ use crate::tests::build::{content, key, rng, secret};
 use crate::tests::act;
 use crate::tests::verify::dedup;
 use crate::*;
-use osis_base::ActorKey;
-use osis_crypto::{ReadKey, Secret32, ActingKeys};
+use osis_base::ActingKey;
+use osis_crypto::{DataKey, Secret32, ActingSecrets};
 
-fn read(n: u8) -> ReadKey {
-    ReadKey::new(Secret32::from_bytes([n; 32]))
+fn read(n: u8) -> DataKey {
+    DataKey::new(Secret32::from_bytes([n; 32]))
 }
 
 /// A commit of `things` things by the test author, made by t(2), of two rival keys, on the thing behind it, and by t(3) on the one behind t(2).
 fn made(things: usize) -> CommitBlob {
-    let (two, three) = (ActingKeys::new(act(2), [secret(2), secret(3)]).unwrap(), ActingKeys::new(act(3), [secret(4)]).unwrap());
+    let (two, three) = (ActingSecrets::new(act(2), [secret(2), secret(3)]).unwrap(), ActingSecrets::new(act(3), [secret(4)]).unwrap());
     content(things).build(&key(), &[Behind { key: &read(1), by: &two }, Behind { key: &read(2), by: &three }], &dedup, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
 }
 
@@ -28,8 +28,8 @@ fn inner_authors_are_told_a_step_at_a_time() {
         assert_eq!(InnerAuthor::open(&of, &sealed, &read(2)), Ok(None), "another step's key");
         let outer = InnerAuthor::open(&of, &sealed, &read(1)).unwrap().unwrap();
         assert_eq!((outer.by.actor, outer.by.keys().len()), (act(2), 2));
-        let mut keys: Vec<ActorKey> = [2, 3].map(|n| secret(n).key().clone()).into();
-        keys.sort_by_key(ActorKey::id);
+        let mut keys: Vec<ActingKey> = [2, 3].map(|n| secret(n).key().clone()).into();
+        keys.sort_by_key(ActingKey::id);
         outer.verify(&of, &keys).unwrap();
         assert_eq!(outer.verify(&of, &keys[..1]), Err(Error::BadSignature));
         assert_eq!(outer.verify(&[0; 32], &keys), Err(Error::BadSignature), "another commit's");
@@ -50,7 +50,7 @@ fn an_inner_author_is_bound_to_its_commit() {
     let linked = made(2000).header;
     let mut one_less = linked.clone();
     one_less.aspects.pop();
-    let changed: [(&Header, Header); 3] = [(&c.header, Header { undoes: None, own_cover: true, ..c.header.clone() }), (&c.header, Header { by: ActingKeys::new(act(9), [secret(0x41)]).unwrap().by().clone(), ..c.header.clone() }), (&linked, one_less)];
+    let changed: [(&Header, Header); 3] = [(&c.header, Header { undoes: None, own_cover: true, ..c.header.clone() }), (&c.header, Header { by: ActingSecrets::new(act(9), [secret(0x41)]).unwrap().by().clone(), ..c.header.clone() }), (&linked, one_less)];
     for (h, x) in changed {
         assert_ne!(x.inner_digest(), h.inner_digest());
     }

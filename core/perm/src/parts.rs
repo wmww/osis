@@ -6,7 +6,7 @@ use crate::auth::Auth;
 use crate::judge::{Asks, Class};
 use crate::types::{mark, signed_at, Commit, CommitList, Delta, DeltaClass, Grant, PartKind, WriteId};
 use osis_base::flat::{Map, Set, SetMap};
-use osis_base::{ActorId, ActorKeyId, CommitId, Role, SuccessionId, Tid, Ts};
+use osis_base::{ActorId, ActingKeyId, CommitId, Role, SuccessionId, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -151,7 +151,7 @@ pub(super) struct Item {
     pub key: Key,
     pub id: WriteId,
     pub author: ActorId,
-    pub signed: Arc<[ActorKeyId]>,
+    pub signed: Arc<[ActingKeyId]>,
     pub received: u64,
     pub on: Tid,
     /// The grant it is on (words: none).
@@ -298,7 +298,7 @@ pub(super) struct Parts {
     taking_of: SetMap<Slot, Slot>,
     pub commits: Map<CommitId, Arc<Vec<Slot>>>,
     /// The held parts of each actor, by the keys that signed them.
-    by_key: SetMap<(ActorId, ActorKeyId), Slot>,
+    by_key: SetMap<(ActorId, ActingKeyId), Slot>,
     /// Per commit, the held parts whose list names it; and per commit of a lowering or succession and commit named, the words.
     pub named: SetMap<CommitId, Slot>,
     pub vouched: SetMap<(CommitId, CommitId), Slot>,
@@ -361,12 +361,12 @@ impl Parts {
     }
 
     /// The parts signed with one of `keys`.
-    pub fn signed(&self, keys: &BTreeMap<(ActorId, ActorKeyId), u64>) -> BTreeSet<Slot> {
+    pub fn signed(&self, keys: &BTreeMap<(ActorId, ActingKeyId), u64>) -> BTreeSet<Slot> {
         keys.keys().flat_map(|k| self.by_key.of(k).iter().copied().collect::<Vec<_>>()).collect()
     }
 
     /// The parts signed with one of `keys`, and those of `commits`, are read again as to whose they are.
-    pub fn sign_again(&mut self, keys: &BTreeMap<(ActorId, ActorKeyId), u64>, commits: &BTreeSet<CommitId>) {
+    pub fn sign_again(&mut self, keys: &BTreeMap<(ActorId, ActingKeyId), u64>, commits: &BTreeSet<CommitId>) {
         let mut of = self.signed(keys);
         of.extend(commits.iter().filter_map(|c| self.commits.get(c)).flat_map(|v| v.iter().copied()));
         for s in of {
@@ -510,7 +510,7 @@ impl Parts {
         self.commits.get(c).into_iter().flat_map(|v| v.iter().copied()).chain(self.dated_by.of(&SuccessionId(c.0)).iter().copied().collect::<Vec<_>>())
     }
 
-    fn auths(&self, c: &CommitId, author: &ActorId, signed: &[ActorKeyId]) -> [Auth; 2] {
+    fn auths(&self, c: &CommitId, author: &ActorId, signed: &[ActingKeyId]) -> [Auth; 2] {
         if self.forced.contains(c) {
             return [Auth::yes(), Auth::yes()];
         }
@@ -622,7 +622,7 @@ impl Parts {
         let mut sets: BTreeSet<(ActorId, Tid)> = BTreeSet::new();
         let twice = c.parts.iter().any(|p| matches!(&p.kind, PartKind::Grant(w) if !sets.insert((w.actor, p.on))));
         let auth = self.auths(&c.id, &c.author, &c.signed);
-        let signed: Arc<[ActorKeyId]> = c.signed.clone().into();
+        let signed: Arc<[ActingKeyId]> = c.signed.clone().into();
         let mut out = vec![];
         for (n, p) in (0u32..).zip(&c.parts) {
             let PartKind::Grant(w) = &p.kind else { continue };

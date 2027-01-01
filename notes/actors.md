@@ -14,17 +14,17 @@ Rules: spec/actors.md. What was modelled and what cannot be had: notes/studies/a
 - **A level for each key.** What a writer behind an actor signs counts for no more than write, whatever the actor has.
 
 ## Seeds
-Each key of a thing's actor has its seed on the thing, sealed to the actors with the role of its level there. Whoever opens one checks it against the actor's key unit, so a false one does nothing. The seeds of earlier read keys stand under the thing's read key and go with its history.
+Each key of a thing's actor has its seed on the thing, sealed to the actors with the role of its level there. Whoever opens one checks it against the actor's key unit, so a false one does nothing. The seeds of earlier read keys stand under the thing's data key and go with its history.
 - **A succession tells the new seeds** to those behind the actor, in a part of its own that outsiders hold with it while the set it gave is current. Else a succession seen by an outsider alone, its author then lost, would leave keys that nobody opens. Holding it for good would cost each outsider 64 KiB or more for every succession ever.
 - **Two things with roles on each other**: a seed is held back from an actor whose keys lead back to the replaced ones, so that each thing's keys are replaced once and it comes to rest.
 
-## Fixed actors
+## Freestanding actors
 A node's own actor and a link's keep their first keys, and their record says so by having no `of`.
 - **Why**: nobody honest replaces them, and whoever holds a link's text could, dated back, and so throw out everybody who joined by it.
 - **The price**: whoever sees such an actor sees that it is a bare node or a link. Random bytes in place of `of` would hide that, and then nobody could refuse the succession.
 
 ## The public
-A fixed actor whose one seed everybody can work out, so whoever acts by its role signs as it, and nobody can tell who. All follows from the rules of any actor, but one: a write by it on its own grant could never have applied. Else whoever comes by takes from all what a thing gave it.
+A freestanding actor whose one seed everybody can work out, so whoever acts by its role signs as it, and nobody can tell who. All follows from the rules of any actor, but one: a write by it on its own grant could never have applied. Else whoever comes by takes from all what a thing gave it.
 
 What one stranger does to a thing by its role there, and what an admin undoes (roles-model, `tests/public.rs`):
 - **Sync, read**: nothing. A revoke ends it.

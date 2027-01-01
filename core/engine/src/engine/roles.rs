@@ -114,7 +114,7 @@ impl crate::Engine {
 
     /// Whether this node may grant to `t`: an actor with current keys, held here.
     pub fn grantable(&self, t: &ActorId) -> bool {
-        self.judged(|st| crate::flows::grants::actor_keys_held(st, t))
+        self.judged(|st| crate::flows::grants::acting_keys_held(st, t))
     }
 
     /// `role` on `t` as this node can use it now (`State::usable`).

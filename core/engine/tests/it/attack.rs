@@ -4,11 +4,11 @@
 
 use crate::common::world::World;
 use crate::common::*;
-use osis_base::{ActorId, ActorKeyId, ActorRecord, CommitId, CreationRecord, Gives, LevelKeys, Role, SuccessionId, Tid, Ts, Value};
+use osis_base::{ActorId, ActingKeyId, ActorRecord, CommitId, CreationRecord, Gives, ActingKeySet, Role, SuccessionId, Tid, Ts, Value};
 use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, Form, Kind, Record, RecordId, SignedSuccession, writer_ctx};
 use osis_crdt::{Delta, Op, PathOp, Writer, encode_delta};
 use osis_engine::Mutation;
-use osis_crypto::{ActorSecret, SeededRng, Secret32, ActingKeys};
+use osis_crypto::{ActingSecret, SeededRng, Secret32, ActingSecrets};
 use osis_engine::peer::{Package, Peer};
 use osis_engine::sync::Unit;
 use osis_schema::core_types as ct;
@@ -19,7 +19,7 @@ use Role::*;
 
 /// Who signs by hand: the key pairs it has.
 pub struct Forger {
-    pub secrets: Vec<ActorSecret>,
+    pub secrets: Vec<ActingSecret>,
     rng: SeededRng,
     n: u8,
     records: BTreeMap<Tid, CreationRecord>,
@@ -53,24 +53,24 @@ impl Forger {
         }
     }
 
-    pub fn fresh(&mut self) -> ActorSecret {
-        let s = ActorSecret::from_seed(&Secret32::random(&mut self.rng));
+    pub fn fresh(&mut self) -> ActingSecret {
+        let s = ActingSecret::from_seed(&Secret32::random(&mut self.rng));
         self.secrets.push(s.clone());
         s
     }
 
     /// It as `f`, by the key `k`; none where it has it not.
-    pub fn by_key(&self, f: ActorId, k: ActorKeyId) -> Option<ActingKeys> {
-        ActingKeys::new(f, self.secrets.iter().filter(|s| s.id() == k).cloned())
+    pub fn by_key(&self, f: ActorId, k: ActingKeyId) -> Option<ActingSecrets> {
+        ActingSecrets::new(f, self.secrets.iter().filter(|s| s.id() == k).cloned())
     }
 
     /// It as `f`, by `f`'s first key of level `l`.
-    pub fn first(&self, f: ActorId, l: Role) -> Option<ActingKeys> {
+    pub fn first(&self, f: ActorId, l: Role) -> Option<ActingSecrets> {
         self.by_key(f, self.actors[&f].keys.at(l).id())
     }
 
     /// Role commit of parts `parts` dated `at` (wall ms), with `more` set on it.
-    pub fn role(&mut self, by: &ActingKeys, at: u64, parts: &[(Tid, &str, Value)], more: impl FnOnce(&mut CommitBuilder)) -> Package {
+    pub fn role(&mut self, by: &ActingSecrets, at: u64, parts: &[(Tid, &str, Value)], more: impl FnOnce(&mut CommitBuilder)) -> Package {
         let ts = Ts::make(osis_base::Time(at), 0).unwrap();
         let mut cb = CommitBuilder::new(Kind::Role, ts, Form::Commit);
         for (t, a, v) in parts {
@@ -87,17 +87,17 @@ impl Forger {
         pack(self.build(cb, by))
     }
 
-    pub fn build(&mut self, cb: CommitBuilder, by: &ActingKeys) -> CommitBlob {
+    pub fn build(&mut self, cb: CommitBuilder, by: &ActingSecrets) -> CommitBlob {
         let records = &self.records;
         let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(&r.nonce));
         cb.build(by, &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut self.rng).unwrap().commit
     }
 
-    pub fn succession(&mut self, by: &ActingKeys, at: u64, gives: Gives) -> Arc<SignedSuccession> {
+    pub fn succession(&mut self, by: &ActingSecrets, at: u64, gives: Gives) -> Arc<SignedSuccession> {
         let f = by.by().actor;
         let keys = if let osis_perm::Gives::Keys(k) = (&gives).into() { Some(k) } else { None };
-        let lower = keys.is_some_and(|k| k.admin.is_none());
-        let has = |k: &osis_perm::Keys| if lower { Some(k.write) } else { k.admin }.is_some_and(|k| by.by().keys().contains(&k));
+        let write = keys.is_some_and(|k| k.admin.is_none());
+        let has = |k: &osis_perm::Keys| if write { Some(k.write) } else { k.admin }.is_some_and(|k| by.by().keys().contains(&k));
         let names: Vec<SuccessionId> = self.sets.get(&f).into_iter().flatten().filter(|x| has(&x.1)).map(|x| x.0).collect();
         let ts = Ts::make(osis_base::Time(at), 0).unwrap();
         let s = Arc::new(SignedSuccession::make(by, names, [], gives, ts, None, &mut self.rng).unwrap().0);
@@ -105,15 +105,15 @@ impl Forger {
         s
     }
 
-    /// A lower one of `by`'s actor, to keys of its own.
-    pub fn lower(&mut self, by: &ActingKeys, at: u64) -> (Arc<SignedSuccession>, ActingKeys) {
+    /// A write succession of `by`'s actor, to keys of its own.
+    pub fn by_write(&mut self, by: &ActingSecrets, at: u64) -> (Arc<SignedSuccession>, ActingSecrets) {
         let k = self.fresh();
-        (self.succession(by, at, Gives::Lower { write: k.key().clone(), read: None }), ActingKeys::new(by.by().actor, [k]).unwrap())
+        (self.succession(by, at, Gives::Write { write: k.key().clone(), read: None }), ActingSecrets::new(by.by().actor, [k]).unwrap())
     }
 
-    pub fn whole(&mut self, by: &ActingKeys, at: u64) -> (Arc<SignedSuccession>, ActingKeys) {
+    pub fn by_admin(&mut self, by: &ActingSecrets, at: u64) -> (Arc<SignedSuccession>, ActingSecrets) {
         let k = self.fresh();
-        (self.succession(by, at, Gives::Whole(LevelKeys { admin: k.key().clone(), write: None, read: None })), ActingKeys::new(by.by().actor, [k]).unwrap())
+        (self.succession(by, at, Gives::Admin(ActingKeySet { admin: k.key().clone(), write: None, read: None })), ActingSecrets::new(by.by().actor, [k]).unwrap())
     }
 }
 
@@ -174,7 +174,7 @@ pub fn commits(w: &World, i: usize) -> usize {
 }
 
 // spec/actors.md Properties, Replaced keys give nothing, Had in time stays: node 3 wrote as F and has left the account in peace; Mallory,
-// a mere writer, was revoked and everybody has heard of the whole succession. With the first write key Mallory makes a lower one,
+// a mere writer, was revoked and everybody has heard of the admin succession. With the first write key Mallory makes a write succession,
 // dated back before node 3's text
 #[test]
 fn a_revoked_writer_hides_what_everybody_had() {
@@ -194,7 +194,7 @@ fn a_revoked_writer_hides_what_everybody_had() {
     }
     let mut m = Forger::of(&w, 1);
     let by = m.first(w.who("F"), Write).unwrap();
-    let (p, _) = m.lower(&by, start - 1);
+    let (p, _) = m.by_write(&by, start - 1);
     show(&mut w, &[0, 2, 4], &p);
     w.tell();
     w.tell();
@@ -206,16 +206,16 @@ fn a_revoked_writer_hides_what_everybody_had() {
 // spec/actors.md Properties, Replaced keys give nothing: once everybody has heard of its revoke Mallory shows one succession after
 // another, each made with keys long replaced. Those left write nothing for it, or no more than once
 #[test]
-fn lower_successions_by_replaced_keys_make_nobody_write() {
+fn write_successions_by_replaced_keys_make_nobody_write() {
     make_nobody_write(Write, false);
 }
 
 #[test]
-fn whole_successions_by_replaced_keys_make_nobody_write() {
+fn admin_successions_by_replaced_keys_make_nobody_write() {
     make_nobody_write(Admin, true);
 }
 
-fn make_nobody_write(level: Role, whole: bool) {
+fn make_nobody_write(level: Role, admin: bool) {
     let mut out = vec![];
     {
         let mut w = account(level, Write);
@@ -232,11 +232,11 @@ fn make_nobody_write(level: Role, whole: bool) {
         for _ in 0..5 {
             let before = commits(&w, 0);
             let at = now(&w);
-            let p = if whole { m.whole(&by, at).0 } else { m.lower(&by, at).0 };
+            let p = if admin { m.by_admin(&by, at).0 } else { m.by_write(&by, at).0 };
             show(&mut w, &[0, 2, 4], &p);
             w.tell();
             // (one a thing that F ever wrote)
-            out.push((whole, commits(&w, 0) - before, w.reads(2, "T"), w.nodes[2].engine.forks_held().len()));
+            out.push((admin, commits(&w, 0) - before, w.reads(2, "T"), w.nodes[2].engine.forks_held().len()));
         }
     }
     assert!(out.iter().all(|x| x.1 <= 1), "commits more at node 0 after each succession, itself among them: {out:?}");
@@ -514,7 +514,7 @@ fn churn(n: usize) -> Vec<(BTreeMap<String, usize>, usize, usize)> {
     for _ in 0..3 {
         let before: BTreeSet<CommitId> = w.nodes.iter().flat_map(|p| p.engine.commit_ids()).collect();
         let at = now(&w);
-        let (p, next) = m.whole(&by, at);
+        let (p, next) = m.by_admin(&by, at);
         by = next;
         show(&mut w, &[0, 2, 3, 4], &p);
         w.tell();
@@ -558,7 +558,7 @@ fn a_reader_with_two_sets_of_keys_splits_nobody() {
     let mut m = Forger::of(&w, 3);
     let by = m.first(w.who("G"), Admin).unwrap();
     let at = now(&w);
-    let [one, two] = [m.whole(&by, at).0, m.whole(&by, at).0];
+    let [one, two] = [m.by_admin(&by, at).0, m.by_admin(&by, at).0];
     show(&mut w, &[0], &one);
     show(&mut w, &[2, 4], &two);
     // (it says nothing more)
@@ -696,12 +696,12 @@ fn sides_of_a_fork_stand_in_the_order_they_came() {
         let mut m = Forger::of(&w, 1);
         let old = m.first(f, Admin).unwrap();
         let trunk = (f, m.actors[&f].keys.at(Write).id());
-        let sides = |w: &World, of: &[(ActorId, ActorKeyId)]| w.nodes[2].engine.sides_of(&t, of);
+        let sides = |w: &World, of: &[(ActorId, ActingKeyId)]| w.nodes[2].engine.sides_of(&t, of);
         let honest = |w: &World| (f, w.nodes[0].engine.signs_on(&t, None).unwrap().by().keys()[0]);
-        let of = |k: &ActingKeys| (f, k.by().keys()[0]);
+        let of = |k: &ActingSecrets| (f, k.by().keys()[0]);
         w.away = [1].into();
         let at = now(&w);
-        let (s1, m1) = m.whole(&old, at);
+        let (s1, m1) = m.by_admin(&old, at);
         if !first {
             show(&mut w, &[2], &s1);
         }
@@ -723,7 +723,7 @@ fn sides_of_a_fork_stand_in_the_order_they_came() {
         let mut after = vec![];
         for by in [&old, &old, &m1, &m1, &m1] {
             w.tick();
-            let (s, k) = m.whole(by, at);
+            let (s, k) = m.by_admin(by, at);
             show(&mut w, &[2], &s);
             after.push(k);
         }
@@ -755,7 +755,7 @@ fn a_succession_dated_ahead_is_asked_for_again() {
     let mut m = Forger::of(&w, 1);
     let old = m.first(f, Admin).unwrap();
     let ahead = osis_base::format::MAX_DRIFT_MS;
-    let [near, far] = [2, 3].map(|n| Record::Succession(m.whole(&old, now(&w) + n * ahead).0));
+    let [near, far] = [2, 3].map(|n| Record::Succession(m.by_admin(&old, now(&w) + n * ahead).0));
     let mut p = w.nodes[2].copy().unwrap();
     let mut wanted = p.engine.could_feed();
     for r in [&far, &near] {

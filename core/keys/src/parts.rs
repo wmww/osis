@@ -1,7 +1,7 @@
 //! What a role commit writes of keys (`keys.0`, `secrets.0`): key IDs, what is bad input, and the role
 //! it needs (spec/keys.md §1, spec/wire.md §7).
 
-use osis_base::{ActorId, ActorKeyId, Classified, ErrorClass, KeyId, Tid, Value, encode, hash::hash};
+use osis_base::{ActorId, ActingKeyId, Classified, ErrorClass, KeyId, Tid, Value, encode, hash::hash};
 use osis_schema::codec::Codec;
 use osis_schema::core_types::{SealId, KeyRecord, Keys, Secrets};
 use std::collections::BTreeSet;
@@ -51,7 +51,7 @@ pub fn rest(thing: &Tid, record: &KeyRecord) -> [u8; 32] {
     }
 }
 
-pub(crate) fn derived_rest(thing: &Tid, base: &ActorKeyId) -> [u8; 32] {
+pub(crate) fn derived_rest(thing: &Tid, base: &ActingKeyId) -> [u8; 32] {
     hash(&encode(&Value::List(vec![Value::bytes(thing.as_bytes()), Value::bytes(&base.0)])))
 }
 
@@ -65,7 +65,7 @@ pub fn key_id(thing: &Tid, record: &KeyRecord) -> KeyId {
 }
 
 /// The ID of the key of `thing` derived at `base`, whose check is `check`.
-pub fn derived_id(thing: &Tid, base: &ActorKeyId, check: &[u8; 32]) -> KeyId {
+pub fn derived_id(thing: &Tid, base: &ActingKeyId, check: &[u8; 32]) -> KeyId {
     id_of(check, &derived_rest(thing, base))
 }
 

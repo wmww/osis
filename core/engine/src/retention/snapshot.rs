@@ -977,7 +977,7 @@ fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<Role> {
 
 /// What signs a snapshot of `(tid, ak)`: as `by` where given, else as the actor this node writes it as; at the least level that
 /// lets it drop what it covers, admin where `admin` says so.
-fn snapshot_keys(st: &State, tid: &Tid, ak: &Ak, admin: bool, by: Option<ActorId>) -> Result<(osis_crypto::ActingKeys, Role)> {
+fn snapshot_keys(st: &State, tid: &Tid, ak: &Ak, admin: bool, by: Option<ActorId>) -> Result<(osis_crypto::ActingSecrets, Role)> {
     let level = if admin { Role::Admin } else { crate::engine::write::required_role(ak.as_str()) };
     let by = by.or_else(|| st.writer(&[(*tid, level)], None)).unwrap_or(st.me());
     st.acting_keys(&by, level).map(|s| (s, level)).ok_or(Error::Permission { tid: *tid, needs: level })
@@ -1038,7 +1038,7 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
 /// the commits it carries, expiring at `expires` (an expiring snapshot, `write_expiring`), an own
 /// cover when `own_cover` (`write_snapshot`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, (by, level): (osis_crypto::ActingKeys, Role), mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, ActorId>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
+pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, (by, level): (osis_crypto::ActingSecrets, Role), mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, ActorId>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
     let kind = Kind::Snapshot;
     let cx = osis_commit::writer_ctx(Form::Commit, kind, ts, by.by().actor, 0, 0);
     let mut listed = st.walk(&mut tx.txn, &tid, &ak, |p| osis_crdt::sources_of(p, &cx))?;

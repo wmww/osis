@@ -4,7 +4,7 @@
 use super::generated_header;
 use crate::file::{Record, VecFile};
 use crate::hex;
-use osis_base::{ActorId, ActorKeyId, CreationRecord, KeyId, Limits, Role, Tid, Value, Time, decode, encode};
+use osis_base::{ActorId, ActingKeyId, CreationRecord, KeyId, Limits, Role, Tid, Value, Time, decode, encode};
 use osis_schema::core_types::*;
 use osis_schema::{RawKey, Schema, Type, core_schema, validate_write};
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +19,7 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
     let grant = |role| Grant { role, may_grant: false, floor: None };
     let act = |n| ActorId::from_bytes([n; 32]);
     let grants: Grants = BTreeMap::from([(act(5), Grant { may_grant: true, floor: Some(3), ..grant(Role::Write) }), (ActorId::PUBLIC, grant(Role::Read)), (act(6), grant(Role::Admin))]);
-    let of = |n| ActorKeyId([n; 32]);
+    let of = |n| ActingKeyId([n; 32]);
     let sealed = || Value::Enum(1, Some(Box::new(Value::Bytes(vec![15; 40]))));
     let key = |n| KeyId([n; 32]);
     let record = |n, floor, base| KeyRecord { suite: 1, n, check: [8; 32], floor, base };
@@ -95,7 +95,7 @@ fn same_fields(sc: &Schema, v: &Value, ty: &Type, name: &str) {
 /// What is hidden in `actor.0`, `seeds.0` and a succession's `told`, by its type in schema/core.osis.
 fn hidden_samples() -> Vec<(&'static str, &'static str, Value)> {
     use osis_schema::Codec;
-    let (of, act) = (|n| ActorKeyId([n; 32]), |n| ActorId::from_bytes([n; 32]));
+    let (of, act) = (|n| ActingKeyId([n; 32]), |n| ActorId::from_bytes([n; 32]));
     let seal = SeedSeal { keys: BTreeSet::from([of(3), of(4)]), sealed: Value::Enum(1, Some(Box::new(Value::Bytes(vec![5; 40])))) };
     let seeds = Seeds { seals: BTreeMap::from([(SeedId { of: act(1), key: of(2), to: act(6) }, seal)]), earlier: BTreeMap::from([(SeedName { of: act(1), key: of(7) }, [8; 32])]) };
     let told = SuccessionTold { seeds: seeds.clone(), commits: vec![vec![9; 20]], lacking: BTreeSet::from([osis_base::CommitId([10; 32])]), left_out: BTreeSet::from([osis_base::ActorId::from_bytes([11; 32])]) };

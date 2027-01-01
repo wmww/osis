@@ -53,7 +53,7 @@ fn all(w: &World, i: usize) -> Vec<osis_base::BlobId> {
 
 // spec/sync-opens.md §2 Proof, §3: the account's other nodes, and whoever it shares with, count its nodes as
 // it by its grants, so its keys changing takes nothing back and asks nothing again: no unit is named again, and
-// nothing fetched that was held. (Each thing gets a new read key, as the revoked node had the old.)
+// nothing fetched that was held. (Each thing gets a new data key, as the revoked node had the old.)
 #[test]
 fn a_revoked_device_costs_the_others_the_same_at_n_and_10n() {
     let (small, large) = (revoke(2), revoke(20));

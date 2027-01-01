@@ -4,7 +4,7 @@ use crate::tests::{SESSION, act, t, ts};
 use crate::tests::build::{key, keys, rng};
 use crate::tests::verify::{dedup, register_delta};
 use crate::*;
-use osis_base::{ActorId, Ak, BlobId, ActorKeyId, CommitId, KeyId, Link, SignedBy, Tid};
+use osis_base::{ActorId, Ak, BlobId, ActingKeyId, CommitId, KeyId, Link, SignedBy, Tid};
 use osis_schema::{PurgeBy};
 use osis_crypto::Secret32;
 use proptest::prelude::*;
@@ -42,7 +42,7 @@ prop_compose! {
             l.set(f, x);
         }
         let mut h = Header {
-            by: SignedBy::new(ActorId::from_bytes(author), keys.into_iter().map(ActorKeyId)).unwrap(),
+            by: SignedBy::new(ActorId::from_bytes(author), keys.into_iter().map(ActingKeyId)).unwrap(),
             kind: Kind::from_id(kind).unwrap(), ts: ts(wall).max(ts(0)),
             form: if form { Form::Commit } else { SESSION },
             aspects,

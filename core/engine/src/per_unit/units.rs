@@ -198,7 +198,7 @@ impl State {
     /// first, each with its roles secret, then the roles secrets held alone; each with its key.
     pub(super) fn unit_secrets(&self, u: &Unit) -> Vec<(Secret32, Option<KeyId>)> {
         let Some(t) = &u.tid() else { return Vec::new() };
-        let mut keys = self.read_keys_of(t);
+        let mut keys = self.data_keys_of(t);
         let held = self.thing_keys(t);
         keys.sort_by_key(|(id, _)| std::cmp::Reverse(held.records.get(id).map(|r| r.n)));
         let alone = self.roles_secrets(t).into_iter().map(|s| (s, None));
@@ -441,7 +441,7 @@ impl Engine {
         let st = &self.core.st;
         let opened = env.open(|s| match (s.under, of(s)) {
             (None, _) => Some(key.clone()),
-            (Some(k), Some(t)) if crate::closure::reads(st, &t) => st.read_key(&t, &k).map(|k| k.secret().clone()),
+            (Some(k), Some(t)) if crate::closure::reads(st, &t) => st.data_key(&t, &k).map(|k| k.secret().clone()),
             _ => None,
         })?;
         let copy = env.sections.iter().any(|s| s.under.is_none());

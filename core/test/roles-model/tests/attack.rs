@@ -44,9 +44,9 @@ fn takes(actor: Tid, role: Role, list: &[Id]) -> Vec<Piece> { vec![Piece::Grant 
 fn text() -> Vec<Piece> { vec![Piece::Content { needs: Write }] }
 
 /// Mallory was a writer behind F, which writes T and may add others. Honest L1 replaces the write keys. Mallory, by the old write key,
-/// makes L2 beside it, and signs with its key a text, a grant to a friend. Both are hidden. Then an admin's honest whole one, D, takes
+/// makes L2 beside it, and signs with its key a text, a grant to a friend. Both are hidden. Then an honest admin succession, D, takes
 /// L1. Whether text and grant count before D, after it, and `asked` D knew L1.
-fn lower_rival(named: bool) -> [(bool, bool); 2] {
+fn write_rival(named: bool) -> [(bool, bool); 2] {
     let mut s = S::new(2);
     let g = s.on(2, 20, 5, grant(F, Write, true));
     let l1 = s.next(20, &[11], &[FIRST], Keys(None, 12, 12));
@@ -62,8 +62,8 @@ fn lower_rival(named: bool) -> [(bool, bool); 2] {
     [was, (s.text(&v, t), s.up(&v, j))]
 }
 #[test]
-fn a_hidden_lower_rival_stays_hidden_once_a_whole_one_comes() {
-    for named in [true, false] { assert_eq!(lower_rival(named), [(false, false); 2]); }
+fn a_hidden_write_rival_stays_hidden_once_an_admin_succession_comes() {
+    for named in [true, false] { assert_eq!(write_rival(named), [(false, false); 2]); }
 }
 
 /// Ann and Ben replaced F's keys apart, A and B; Ann is out and hands A over to B; Ben goes on to B2 as Mallory, who held B's admin key,
@@ -161,7 +161,7 @@ fn after_two_leaves(revoke: bool, end: bool) -> (usize, bool, bool) {
 #[test]
 fn what_ends_two_leaves() { for (revoke, end) in [(true, true), (true, false), (false, false)] { assert_eq!(after_two_leaves(revoke, end), (0, true, true)); } }
 
-/// Mallory, once an admin behind F and out, makes R beside the honest S; Fay, who writes behind F and is in, makes a lower one on R. The
+/// Mallory, once an admin behind F and out, makes R beside the honest S; Fay, who writes behind F and is in, makes a write succession on R. The
 /// ends at one new behind F, who sees that Mallory is out; with `fay`, or without.
 fn friend_who_writes(fay: bool, base: bool) -> BTreeSet<Id> {
     let mut s = S::new(2).off(Off { base, ..ON });
@@ -180,8 +180,8 @@ fn a_friend_who_writes_holds_up_no_rival_behind_f() {
     assert_eq!(friend_who_writes(true, true), [0, 2].into());
 }
 
-/// Lower and whole successions of F made one after another, each whole one naming the last lower one or (`unheard`) not. One who had the first
-/// write key makes lower rivals and texts at any time after the first of these. How many runs end with a text of its own that counts.
+/// Write and admin successions of F made one after another, each admin one naming the last write one or (`unheard`) not. One who had the first
+/// write key makes write rivals and texts at any time after the first of these. How many runs end with a text of its own that counts.
 fn random(seed: u64, unheard: bool) -> bool {
     let mut r = roles_model::Rng::thread(seed, 7);
     let mut s = S::new(F);
@@ -212,7 +212,7 @@ fn random(seed: u64, unheard: bool) -> bool {
     }
     made.iter().any(|&i| s.text(&v, i))
 }
-/// Mallory, out as a writer by L1, signs a text with the very key that L1 replaced; D, whole, does not know L1. Whether it counts at one who
+/// Mallory, out as a writer by L1, signs a text with the very key that L1 replaced; D, an admin one, does not know L1. Whether it counts at one who
 /// had L1 first, before D and after; and whether Olga, who writes T and had it before she heard of L1, may say a word for it that stands at one new.
 fn by_the_old_key() -> (bool, bool, bool, bool) {
     let mut s = S::new(2);
@@ -231,7 +231,7 @@ fn by_the_old_key() -> (bool, bool, bool, bool) {
     (was, is, s.text(&o, t), s.text(&n, t))
 }
 #[test]
-fn a_whole_one_that_knew_no_lower_one_brings_back_the_old_key() { assert_eq!(by_the_old_key(), (false, true, true, true)); }
+fn an_admin_succession_that_knew_no_write_one_brings_back_the_old_key() { assert_eq!(by_the_old_key(), (false, true, true, true)); }
 
 /// One leave dated before what its list names; and who left (naming what it did) signs a second one dated back, by `same` list or an empty
 /// one: forks, and whether who it let in stays, at one who had the honest one first and at one new.
@@ -255,7 +255,7 @@ fn a_second_leave_dated_back() {
 }
 
 #[test]
-fn random_lower_rivals() { assert_eq!((0..300).filter(|&i| random(i, false)).count(), 0); }
+fn random_write_rivals() { assert_eq!((0..300).filter(|&i| random(i, false)).count(), 0); }
 
 /// Hugo (6) writes T by a grant of its own, no admin. F's text, had in time by Rita, who only reads, is of somebody who is gone. F's keys are
 /// replaced; Hugo says a word against that which names nothing. Whether the text and F's grant to Dan count at Rita before and after.
@@ -302,7 +302,7 @@ fn retired(puts: bool, word: bool) -> (bool, bool) {
 fn what_one_since_out_did_on_a_line_put_out() { assert_eq!([retired(false, false), retired(true, false), retired(true, true)], [(true, true), (false, false), (true, true)]); }
 
 /// Honest R replaces F's read key alone, as a reader is out. Then (`write`) L replaces the write keys, as Mallory, a writer, is out. By the
-/// write key it had, Mallory makes a lower one of the first set, one of R's that gives the write key again, and a text. The ends, and whether
+/// write key it had, Mallory makes a write succession of the first set, one of R's that gives the write key again, and a text. The ends, and whether
 /// an honest text of before R counts and Mallory's: at one who had R and L first, and at one who comes new.
 fn beside_read_alone(write: bool) -> [(BTreeSet<Id>, bool, bool); 2] {
     let mut s = S::new(2);

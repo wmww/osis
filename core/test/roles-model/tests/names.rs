@@ -18,15 +18,15 @@ impl Net {
         (v.trust, v.keys) = (t, k);
     }
     /// One that replaces `of` (name, keys).
-    fn next(&mut self, of: &[(Id, Keys)], names: Set, lower: bool, ts: u64) -> Id {
+    fn next(&mut self, of: &[(Id, Keys)], names: Set, write: bool, ts: u64) -> Id {
         self.fresh += 2;
         let k = self.fresh;
         let i = self.w.commits.len();
-        let keys = of.iter().filter_map(|t| if lower { Some(t.1 .1) } else { t.1 .0 }).collect();
-        self.w.commits.push(Commit { author: F, keys, ts, kind: Kind::Next(Some(Keys((!lower).then_some(k), k + 1, k + 1)), names) });
+        let keys = of.iter().filter_map(|t| if write { Some(t.1 .1) } else { t.1 .0 }).collect();
+        self.w.commits.push(Commit { author: F, keys, ts, kind: Kind::Next(Some(Keys((!write).then_some(k), k + 1, k + 1)), names) });
         i
     }
-    /// Makes lower one `i` give write key `k` again: it replaces the read key alone.
+    /// Makes write succession `i` a read one, that gives write key `k` again.
     fn reads(&mut self, i: Id, k: KeyId) {
         if let Kind::Next(Some(g), _) = &mut self.w.commits[i].kind { g.1 = k; }
     }
@@ -42,14 +42,14 @@ impl Net {
     }
 }
 
-fn one(seed: u64, off: Off, lows: bool) -> Option<&'static str> {
+fn one(seed: u64, off: Off, writes: bool) -> Option<&'static str> {
     let mut log = vec![];
-    let out = told(seed, off, lows, &mut log);
+    let out = told(seed, off, writes, &mut log);
     if out.is_some() && std::env::var_os("STORY").is_some() { println!("-- {out:?} {off:?}\n{}", log.join("\n")) }
     out
 }
 
-fn told(seed: u64, off: Off, lows: bool, log: &mut Vec<String>) -> Option<&'static str> {
+fn told(seed: u64, off: Off, writes: bool, log: &mut Vec<String>) -> Option<&'static str> {
     let mut r = Rng::thread(seed, 5);
     let w = World { actors: [(F, Keys(Some(10), 11, 11))].into(), things: [(T, F)].into(), off, ..World::default() };
     let mut s = Net { w, fresh: 100, now: 10 };
@@ -61,15 +61,15 @@ fn told(seed: u64, off: Off, lows: bool, log: &mut Vec<String>) -> Option<&'stat
         let [own, all] = m.tips(F);
         // (never one that ends no line, though it reads that as current)
         let Some(first) = all.iter().find(|t| own.contains(t)).or(all.first()).cloned() else { return Some("no keys are current") };
-        let lower = lows && pick(&mut r, 3) == 0;
+        let write = writes && pick(&mut r, 3) == 0;
         // (it joins what it holds, or replaces its own alone)
         let mut of = vec![first];
-        of.extend(all.into_iter().filter(|t| t.0 != first.0 && (!lower || t.1 .0 == first.1 .0)));
+        of.extend(all.into_iter().filter(|t| t.0 != first.0 && (!write || t.1 .0 == first.1 .0)));
         let names: Set = of.iter().map(|t| t.0).collect();
         s.now += 1;
         let now = s.now;
-        let alone = lower && of.iter().all(|t| t.1 .1 == first.1 .1) && pick(&mut r, 2) == 0;
-        let i = s.next(&of, names, lower, now);
+        let alone = write && of.iter().all(|t| t.1 .1 == first.1 .1) && pick(&mut r, 2) == 0;
+        let i = s.next(&of, names, write, now);
         if alone { s.reads(i, first.1 .1); }
         s.hear(&mut v[p], &[i]);
         log.push(format!("{i} by {p}: {:?}", s.w.commits[i]));
@@ -106,18 +106,18 @@ fn told(seed: u64, off: Off, lows: bool, log: &mut Vec<String>) -> Option<&'stat
     // who holds any replaced keys, and goes on by its own
     let mut had: Vec<(Id, Keys)> = std::iter::once((FIRST, Keys(Some(10), 11, 11))).chain((0..d).filter_map(|i| if let Kind::Next(Some(k), _) = &s.w.commits[i].kind { Some((i, *k)) } else { None })).filter(|_| pick(&mut r, 3) > 0).collect();
     for _ in 0..1 + pick(&mut r, 4) {
-        let lower = lows && pick(&mut r, 3) == 0;
-        let may: Vec<(Id, Keys)> = had.iter().copied().filter(|x| lower || x.1 .0.is_some()).collect();
+        let write = writes && pick(&mut r, 3) == 0;
+        let may: Vec<(Id, Keys)> = had.iter().copied().filter(|x| write || x.1 .0.is_some()).collect();
         if may.is_empty() { break }
         let mut of: Vec<(Id, Keys)> = (0..1 + pick(&mut r, 3)).map(|_| may[pick(&mut r, may.len())]).collect();
         of.dedup_by_key(|x| x.0);
         let ts = pick(&mut r, 60) as u64;
         let mut names: Set = of.iter().map(|x| x.0).collect();
-        if !lower { names.extend((0..s.w.commits.len()).filter(|&i| matches!(s.w.commits[i].kind, Kind::Next(Some(Keys(None, ..)), _))).filter(|_| pick(&mut r, 2) == 0)); }
-        let i = s.next(&of, names.clone(), lower, ts);
+        if !write { names.extend((0..s.w.commits.len()).filter(|&i| matches!(s.w.commits[i].kind, Kind::Next(Some(Keys(None, ..)), _))).filter(|_| pick(&mut r, 2) == 0)); }
+        let i = s.next(&of, names.clone(), write, ts);
         if pick(&mut r, 2) == 0 { s.w.puts.insert(i, names.into_iter().filter(|_| pick(&mut r, 2) == 0).collect()); }
-        if lower && of.iter().all(|x| x.1 .1 == of[0].1 .1) && pick(&mut r, 3) == 0 { s.reads(i, of[0].1 .1); }
-        if !lower && pick(&mut r, 4) == 0 { let to = pick(&mut r, i + 1); s.w.to.insert(i, if to == i { FIRST } else { to }); }
+        if write && of.iter().all(|x| x.1 .1 == of[0].1 .1) && pick(&mut r, 3) == 0 { s.reads(i, of[0].1 .1); }
+        if !write && pick(&mut r, 4) == 0 { let to = pick(&mut r, i + 1); s.w.to.insert(i, if to == i { FIRST } else { to }); }
         else if let Kind::Next(Some(k), _) = s.w.commits[i].kind.clone() { had.push((i, k)); }
         let x = pick(&mut r, 5);
         let ids: Vec<Id> = if pick(&mut r, 2) == 0 { vec![i] } else { (d..=i).collect() };
@@ -135,14 +135,14 @@ fn told(seed: u64, off: Off, lows: bool, log: &mut Vec<String>) -> Option<&'stat
 #[test]
 fn the_last_honest_succession_ends_a_fork() {
     let n: u64 = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(3000);
-    for (off, lows) in [(Off::default(), false), (Off::default(), true), (Off { first: true, ..Off::default() }, true)] {
+    for (off, writes) in [(Off::default(), false), (Off::default(), true), (Off { first: true, ..Off::default() }, true)] {
         let l: Vec<&str> = std::thread::scope(|t| {
-            let h: Vec<_> = (0..8u64).map(|k| t.spawn(move || (k..n).step_by(8).filter_map(|i| one(i, off, lows)).collect::<Vec<_>>())).collect();
+            let h: Vec<_> = (0..8u64).map(|k| t.spawn(move || (k..n).step_by(8).filter_map(|i| one(i, off, writes)).collect::<Vec<_>>())).collect();
             h.into_iter().flat_map(|h| h.join().unwrap()).collect()
         });
         let mut c: BTreeMap<&str, u32> = BTreeMap::new();
         l.into_iter().for_each(|x| *c.entry(x).or_default() += 1);
-        println!("== lower ones too: {lows}: {off:?}: {n} runs, {c:?}");
+        println!("== write successions too: {writes}: {off:?}: {n} runs, {c:?}");
         assert_eq!(c.is_empty(), !off.first);
     }
 }

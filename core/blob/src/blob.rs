@@ -208,7 +208,7 @@ impl Wrap {
 }
 
 /// The blob key a wrap gives, with the index of the secret that opened it (`None`: an open wrap).
-/// `secrets` in the order to try them: the unit's read keys newest first, each followed by its
+/// `secrets` in the order to try them: the unit's data keys newest first, each followed by its
 /// roles secret, then the roles secrets held alone (spec/wire.md §5 Wrap). `None` if none does (a
 /// filler, or a key not held).
 pub fn unwrap_any<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &Wrap) -> Option<(Option<usize>, Secret32)> {

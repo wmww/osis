@@ -98,7 +98,7 @@ pub struct Knows {
     /// What it signed, and the thing each is on: every peer is shown it.
     pub signed: Vec<(Tid, Certificates)>,
     /// What signs as whoever may write each thing, by the keys it has; the content it made; the blobs to have deleted.
-    pub acting_keys: Vec<(Tid, osis_crypto::ActingKeys)>,
+    pub acting_keys: Vec<(Tid, osis_crypto::ActingSecrets)>,
     pub entries: Vec<(UnitName, Event)>,
     pub deletes: Vec<BlobId>,
     /// The keys of the blobs it opened.
@@ -116,7 +116,7 @@ impl Knows {
     }
 
     /// Who signs on the thing of `s`.
-    fn keys_on(&self, s: &UnitName) -> Option<&osis_crypto::ActingKeys> {
+    fn keys_on(&self, s: &UnitName) -> Option<&osis_crypto::ActingSecrets> {
         self.acting_keys.iter().find(|(t, _)| address(t)[..] == s.0[1..]).map(|x| &x.1)
     }
 
@@ -184,7 +184,7 @@ pub struct Liar {
     /// The nodes that lie with it.
     pub fellows: BTreeSet<usize>,
     /// What signs as its node root, and its transport key.
-    pub key: Option<(osis_crypto::ActingKeys, [u8; 32])>,
+    pub key: Option<(osis_crypto::ActingSecrets, [u8; 32])>,
     /// Requests of the lie's own so far.
     asked: u32,
     /// The first proof of each other peer.
@@ -446,7 +446,7 @@ impl Liar {
                 let (dialer_challenge, listener_challenge) = if f.listener.is_some() { (f.greets, f.greeted) } else { (f.greeted, f.greets) };
                 let b = osis_sync::session::Binding { dialer_challenge, listener_challenge, listener_key: f.listener.unwrap_or(own.1) };
                 let by_listener = f.listener.is_none();
-                let items = |by: &osis_crypto::ActingKeys, s: &UnitName| k.deletes.iter().take(16).map(|d| DeleteItem::sign(by, s, &b.said(by_listener, by.by()), *d, None, &mut osis_crypto::SeededRng::from_u64(0)).unwrap()).collect();
+                let items = |by: &osis_crypto::ActingSecrets, s: &UnitName| k.deletes.iter().take(16).map(|d| DeleteItem::sign(by, s, &b.said(by_listener, by.by()), *d, None, &mut osis_crypto::SeededRng::from_u64(0)).unwrap()).collect();
                 let out: Vec<Msg> = k.acting_keys.iter().flat_map(|(t, by)| [Unit::Thing(*t), Unit::Kept(*t)].map(|s| Msg::Delete { id: 0, unit: s.name(), items: items(by, &s.name()) })).collect();
                 out.into_iter().map(|m| self.own(m)).collect()
             }

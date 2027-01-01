@@ -360,7 +360,7 @@ fn what_is_made_up_moves_nothing() {
 }
 
 // spec/actors.md §8: Ann revokes admin Ben, and is gone before anybody hears who may replace the admin key. Cat, a writer, makes a
-// lower succession and rests; Dan, an admin who comes later, makes a whole one.
+// write succession and rests; Dan, an admin who comes later, makes an admin one.
 #[test]
 fn a_writer_replaces_what_it_may_and_rests() {
     let plan = Plan { people: 4, things: vec![(true, vec![(P(0), Admin), (P(1), Admin), (P(2), Write), (P(3), Admin)]), (false, vec![(A(0), Admin)])] };
@@ -374,7 +374,7 @@ fn a_writer_replaces_what_it_may_and_rests() {
     assert!(!net.alone(2).unwrap());
     net.hear(3, 2);
     assert!(net.alone(3).unwrap());
-    assert_eq!((net.successions(), net.whole()), (2, 1));
+    assert_eq!((net.successions(), net.by_admins()), (2, 1));
     let mut rng = Rng(1);
     net.settle(&[2, 3], false, &mut rng).unwrap();
     assert_eq!((net.successions(), net.wrong(&[2, 3])), (2, Default::default()));

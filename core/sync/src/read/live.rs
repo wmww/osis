@@ -158,7 +158,7 @@ impl Live<'_, '_> {
     }
 
     /// As whom this node signs what it says of S's thing.
-    fn signs(&self, s: &Unit, among: Option<&osis_engine::sync::Roles>) -> Option<osis_crypto::ActingKeys> {
+    fn signs(&self, s: &Unit, among: Option<&osis_engine::sync::Roles>) -> Option<osis_crypto::ActingSecrets> {
         self.cx.engine.signs_on(&s.tid()?, among)
     }
 

@@ -1,6 +1,6 @@
 [package]
 name = "osis-keys"
-description = "Who can open a thing's read key"
+description = "Who can open a thing's data key"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

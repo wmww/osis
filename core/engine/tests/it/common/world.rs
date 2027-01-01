@@ -7,7 +7,7 @@ use super::*;
 use osis_base::{ActorId, CommitId, Strong, SuccessionId};
 use osis_blob::ShareLink;
 use osis_commit::{Record, RecordId, SignedSuccession};
-use osis_crypto::ActorSecret;
+use osis_crypto::ActingSecret;
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
 use osis_engine::sync::{Entry, Opened, Unit, role_in};
@@ -141,7 +141,7 @@ impl World {
     }
 
     /// Whom node `i` proves, or ever could, and the keys that takes.
-    fn proves(&self, i: usize) -> (BTreeSet<ActorId>, Vec<ActorSecret>) {
+    fn proves(&self, i: usize) -> (BTreeSet<ActorId>, Vec<ActingSecret>) {
         let e = &self.nodes[i].engine;
         let links = self.links.get(&i).into_iter().flatten().map(|l| ShareLink::actor(&l.seed));
         std::iter::once((e.node_actor(), e.identity().key().clone())).chain(links.map(|(k, r)| (r.id(), k))).unzip()

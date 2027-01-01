@@ -283,7 +283,7 @@ impl<'a> Look<'a> {
 
     /// Whether what `x` asks for, signed with `keys` and received at `received`, is its author's at the role it needs
     /// (spec/actors.md §4).
-    pub fn authored(&self, x: &Asks<'_>, keys: &[osis_base::ActorKeyId], received: u64) -> bool {
+    pub fn authored(&self, x: &Asks<'_>, keys: &[osis_base::ActingKeyId], received: u64) -> bool {
         if x.names.first().is_some_and(|c| self.p.forced.contains(c)) {
             return true;
         }

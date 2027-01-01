@@ -4,7 +4,7 @@
 
 use osis_base::{ActorId, Tid};
 use osis_base::memo::{Feed, Stamped};
-use osis_crypto::ActorSecret;
+use osis_crypto::ActingSecret;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ pub(crate) struct Followed {
     /// Per thing followed, what it is redeemed for.
     by: Stamped<Tid, BTreeSet<For>>,
     /// Per link, by its actor: its key and its target.
-    links: BTreeMap<ActorId, (Arc<ActorSecret>, Tid)>,
+    links: BTreeMap<ActorId, (Arc<ActingSecret>, Tid)>,
     /// (Target, the thing it is to be held from).
     locators: BTreeSet<(Tid, For)>,
 }
@@ -61,12 +61,12 @@ impl Followed {
         self.by.feed()
     }
     /// The key of link `l`, while it is followed.
-    pub(crate) fn key(&self, l: &ActorId) -> Option<&Arc<ActorSecret>> {
+    pub(crate) fn key(&self, l: &ActorId) -> Option<&Arc<ActingSecret>> {
         self.links.get(l).map(|x| &x.0)
     }
 
     /// Follows link `l` to `target`. Gives the target it had before, if another.
-    pub(crate) fn link(&mut self, l: ActorId, key: Arc<ActorSecret>, target: Tid) -> Option<Tid> {
+    pub(crate) fn link(&mut self, l: ActorId, key: Arc<ActingSecret>, target: Tid) -> Option<Tid> {
         let was = self.unlink(&l).filter(|t| *t != target);
         self.links.insert(l, (key, target));
         self.settle(target);

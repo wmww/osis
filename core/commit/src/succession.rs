@@ -7,8 +7,8 @@ use crate::header::{LIMITS, read_by};
 use crate::inner_author::{Behind, InnerAuthor, step};
 use osis_base::cbor::{Item, put_array, put_bytes, put_uint};
 use osis_base::format::FORMAT_VERSION;
-use osis_base::{ActorId, ActorKey, Gives, SignedBy, SuccessionId, Ts, encode};
-use osis_crypto::{ActingKeys, CryptoRng, Domain, ReadKey, Signatures};
+use osis_base::{ActorId, ActingKey, Gives, SignedBy, SuccessionId, Ts, encode};
+use osis_crypto::{ActingSecrets, CryptoRng, Domain, DataKey, Signatures};
 use osis_schema::Codec;
 use osis_schema::core_types::SuccessionTold;
 use std::collections::BTreeSet;
@@ -96,10 +96,10 @@ pub struct OpenedTold {
 /// What to tell those behind the actor.
 #[derive(Clone, Copy, Debug)]
 pub struct Tell<'a> {
-    /// The read key of the thing behind the actor it is sealed under.
-    pub key: &'a ReadKey,
+    /// The data key of the thing behind the actor it is sealed under.
+    pub key: &'a DataKey,
     /// Who makes the succession: the actor by which it has its role there, then those behind that one.
-    pub by: &'a ActingKeys,
+    pub by: &'a ActingSecrets,
     pub behind: &'a [Behind<'a>],
     pub told: &'a SuccessionTold,
 }
@@ -115,7 +115,7 @@ fn digest(body: &Succession, told: &[u8]) -> [u8; 32] {
 
 impl SignedSuccession {
     /// Signs a succession of `by`'s actor, of `names` but for going on from `puts_out`, with what it tells, sealed. `TooLarge` where it tells more than fits (`osis_crypto::told_len`).
-    pub fn make(by: &ActingKeys, names: impl IntoIterator<Item = SuccessionId>, puts_out: impl IntoIterator<Item = SuccessionId>, gives: Gives, ts: Ts, tell: Option<Tell>, rng: &mut dyn CryptoRng) -> Result<(SignedSuccession, Option<SealedTold>), Error> {
+    pub fn make(by: &ActingSecrets, names: impl IntoIterator<Item = SuccessionId>, puts_out: impl IntoIterator<Item = SuccessionId>, gives: Gives, ts: Ts, tell: Option<Tell>, rng: &mut dyn CryptoRng) -> Result<(SignedSuccession, Option<SealedTold>), Error> {
         let (names, puts_out) = (names.into_iter().collect::<BTreeSet<_>>(), puts_out.into_iter().collect::<BTreeSet<_>>());
         let mut body = Succession { by: by.by().clone(), names: names.into_iter().collect(), puts_out: puts_out.into_iter().collect(), gives, ts, told: None };
         let mut told: Option<SealedTold> = None;
@@ -142,7 +142,7 @@ impl SignedSuccession {
     }
 
     /// Whether the keys it names signed it: `keys` are those, in its order.
-    pub fn verify(&self, keys: &[ActorKey]) -> Result<(), Error> {
+    pub fn verify(&self, keys: &[ActingKey]) -> Result<(), Error> {
         self.signatures.verify(Domain::Succession, &self.body.id().0, &self.body.by, keys).map_err(|_| Error::BadSignature)
     }
 
@@ -152,7 +152,7 @@ impl SignedSuccession {
     }
 
     /// Opens `sealed`, what it tells. `None`: `key` is not the one it is under. An error: no such thing, whatever opens it.
-    pub fn open_told(&self, sealed: &[u8], key: &ReadKey) -> Result<Option<OpenedTold>, Error> {
+    pub fn open_told(&self, sealed: &[u8], key: &DataKey) -> Result<Option<OpenedTold>, Error> {
         let pt = match osis_crypto::open_told(&self.actor(), key.secret(), sealed) {
             Ok(pt) => pt,
             Err(osis_crypto::Error::Decrypt) => return Ok(None),

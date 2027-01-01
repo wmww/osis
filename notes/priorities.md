@@ -8,14 +8,13 @@
 ## Before merging `plumb-opaque-actors` to `main`
 Read `vision/` first (`vision/forks.md` is still to come from Tess). The aim is a design with no major unknowns left, not one without bugs. In this order:
 
-1. **Rename** to vision's terms while little else is in flight (issues/vision-terminology-rename.md).
-2. **One design for whose commit it is once an actor's keys have changed**: vouches, successions and path keys together, on paper and in a model, then attacked by somebody who had no part in it. No code before that, and no mend of today's rules meanwhile. It starts from vision/permissions.md (Vouches): when a commit arrived decides what a node may vouch for, and is no reason of its own for the commit to count. It is to answer:
+1. **One design for whose commit it is once an actor's keys have changed**: vouches, successions and path keys together, on paper and in a model, then attacked by somebody who had no part in it. No code before that, and no mend of today's rules meanwhile. It starts from vision/permissions.md (Vouches): when a commit arrived decides what a node may vouch for, and is no reason of its own for the commit to count. It is to answer:
    - what is named ahead, an honest end left open beside a made-up fork, and what else is open in issues/simplify-successions.md;
    - issues/kept-where-had-in-time-alone.md, issues/a-thing-counts-as-read-too-early.md, and where osis-perm and the model differ (issues/perm-and-the-model-differ-on-a-hidden-vouch.md);
    - path keys (issues/path-keys.md), as they change what a vouch names and who sees who wrote a commit;
    - several authors in one commit (issues/multi-actor-commits.md), as far as the commit's format goes, so that it changes once.
-3. **Build it**: formats, osis-perm, engine, sync, API. What a succession tells outsiders goes with it (issues/engine-on-actors-unchecked.md, issues/actor-aspects-grow.md).
-4. **Attack the whole, bring the notes up to date, pass the merge gate, merge**:
+2. **Build it**: formats, osis-perm, engine, sync, API. What a succession tells outsiders goes with it (issues/engine-on-actors-unchecked.md, issues/actor-aspects-grow.md).
+3. **Attack the whole, bring the notes up to date, pass the merge gate, merge**:
    - attack what changed and what nobody has attacked: the public's well-known keys, a blind store's room in a fork of keys, two hostile parties together;
    - notes/opaque-for-tess.md goes.
 

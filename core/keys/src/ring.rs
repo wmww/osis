@@ -2,8 +2,8 @@
 //! secrets that match their ID, so nothing anyone wrote in a seal or a history entry puts a false one in.
 
 use crate::parts::{derived_rest, id_of};
-use osis_base::{ActorId, ActorKeyId, KeyId, Limits, Tid, decode};
-use osis_crypto::{ActorSecret, KemSecret, ReadKey, SealSlot, Secret32, open_hidden, open_history, open_seal, roles_check};
+use osis_base::{ActorId, ActingKeyId, KeyId, Limits, Tid, decode};
+use osis_crypto::{ActingSecret, KemSecret, DataKey, SealSlot, Secret32, open_hidden, open_history, open_seal, roles_check};
 use osis_schema::Codec;
 use osis_schema::core_types::{Hidden, Keys, SealId, Secrets, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,29 +17,29 @@ type Held<T> = (T, [u8; 32]);
 #[derive(Clone, Debug, Default)]
 pub struct Ring {
     /// Keys of actors, by the seeds held.
-    actors: BTreeMap<(ActorId, ActorKeyId), ActorSecret>,
-    keys: BTreeMap<(Tid, KeyId), Held<ReadKey>>,
+    actors: BTreeMap<(ActorId, ActingKeyId), ActingSecret>,
+    keys: BTreeMap<(Tid, KeyId), Held<DataKey>>,
     /// Roles secrets of keys it does not hold.
     roles: BTreeMap<(Tid, KeyId), Held<Secret32>>,
 }
 
 impl Ring {
     /// Holds `secret` as a key of `actor`, which the caller knows it to be.
-    pub fn act_as(&mut self, actor: &ActorId, secret: ActorSecret) {
+    pub fn act_as(&mut self, actor: &ActorId, secret: ActingSecret) {
         self.actors.insert((*actor, secret.id()), secret);
     }
-    pub fn secret(&self, actor: &ActorId, key: &ActorKeyId) -> Option<&ActorSecret> {
+    pub fn secret(&self, actor: &ActorId, key: &ActingKeyId) -> Option<&ActingSecret> {
         self.actors.get(&(*actor, *key))
     }
     /// Every key of `actor` held.
-    pub fn secrets(&self, actor: &ActorId) -> impl Iterator<Item = &ActorSecret> {
-        self.actors.range((*actor, ActorKeyId([0; 32]))..=(*actor, ActorKeyId([0xff; 32]))).map(|x| x.1)
+    pub fn secrets(&self, actor: &ActorId) -> impl Iterator<Item = &ActingSecret> {
+        self.actors.range((*actor, ActingKeyId([0; 32]))..=(*actor, ActingKeyId([0xff; 32]))).map(|x| x.1)
     }
-    pub fn key(&self, thing: &Tid, id: &KeyId) -> Option<&ReadKey> {
+    pub fn key(&self, thing: &Tid, id: &KeyId) -> Option<&DataKey> {
         self.keys.get(&(*thing, *id)).map(|x| &x.0)
     }
     /// Every key of `thing` held, with the rest of its ID's hash.
-    pub fn keys(&self, thing: &Tid) -> impl Iterator<Item = (&KeyId, &ReadKey, &[u8; 32])> {
+    pub fn keys(&self, thing: &Tid) -> impl Iterator<Item = (&KeyId, &DataKey, &[u8; 32])> {
         self.keys.range(run(thing)).map(|((_, id), (k, rest))| (id, k, rest))
     }
     /// Every roles secret held of a key of `thing` that is not.
@@ -62,7 +62,7 @@ impl Ring {
     }
 
     /// Holds `key` as key `id` of `thing` where it is that key.
-    pub fn take(&mut self, thing: &Tid, id: &KeyId, key: ReadKey, rest: [u8; 32]) -> bool {
+    pub fn take(&mut self, thing: &Tid, id: &KeyId, key: DataKey, rest: [u8; 32]) -> bool {
         let new = !self.holds(thing, id) && id_of(&key.check(thing), &rest) == *id;
         if new {
             self.roles.remove(&(*thing, *id));
@@ -81,7 +81,7 @@ impl Ring {
     }
 
     /// The key of `thing` derived at held key `base` for read of actor `m`, its mint admin or itself (spec/keys.md §2), now held.
-    pub fn derive(&mut self, thing: &Tid, m: &ActorId, base: &ActorKeyId) -> Option<KeyId> {
+    pub fn derive(&mut self, thing: &Tid, m: &ActorId, base: &ActingKeyId) -> Option<KeyId> {
         let key = self.secret(m, base)?.derive(thing);
         let rest = derived_rest(thing, base);
         let id = id_of(&key.check(thing), &rest);
@@ -101,10 +101,10 @@ impl Ring {
 
     /// Opens what it can of `seeds`, where `known` says the key named is one of its actor; whether it opened any.
     /// Each opens to the seed of the key named or is false, and gives nothing. Asked again until none gives more.
-    pub fn open_seeds(&mut self, seeds: &Seeds, known: impl Fn(&ActorId, &ActorKeyId) -> bool) -> bool {
+    pub fn open_seeds(&mut self, seeds: &Seeds, known: impl Fn(&ActorId, &ActingKeyId) -> bool) -> bool {
         let mut new = false;
-        let mut take = |ring: &mut Ring, of: &ActorId, key: &ActorKeyId, seed: &Secret32| {
-            let secret = ActorSecret::from_seed(seed);
+        let mut take = |ring: &mut Ring, of: &ActorId, key: &ActingKeyId, seed: &Secret32| {
+            let secret = ActingSecret::from_seed(seed);
             if secret.id() == *key {
                 ring.act_as(of, secret);
                 new = true;
@@ -115,8 +115,8 @@ impl Ring {
             if self.secret(of, &id.key).is_some() || !known(of, &id.key) {
                 continue;
             }
-            let names: Vec<ActorKeyId> = s.keys.iter().copied().collect();
-            let Some(with) = names.iter().map(|k| self.secret(to, k).map(ActorSecret::kem)).collect::<Option<Vec<&KemSecret>>>() else { continue };
+            let names: Vec<ActingKeyId> = s.keys.iter().copied().collect();
+            let Some(with) = names.iter().map(|k| self.secret(to, k).map(ActingSecret::kem)).collect::<Option<Vec<&KemSecret>>>() else { continue };
             if let Ok(seed) = open_seal(&SealSlot { of: of.as_bytes(), key: &id.key.0, actor: to, to: &names }, &with, &s.sealed) {
                 take(self, of, &id.key, &seed);
             }
@@ -137,10 +137,10 @@ impl Ring {
         for (b, sealed) in &secrets.seals {
             let Some(rest) = rest_of(&b.key).filter(|_| !found.seals.contains_key(b)) else { continue };
             let actor = &b.actor;
-            let to: Vec<ActorKeyId> = keys.sealed_to.get(b).into_iter().flatten().copied().collect();
-            let with: Option<Vec<&KemSecret>> = to.iter().map(|k| self.secret(actor, k).map(ActorSecret::kem)).collect();
+            let to: Vec<ActingKeyId> = keys.sealed_to.get(b).into_iter().flatten().copied().collect();
+            let with: Option<Vec<&KemSecret>> = to.iter().map(|k| self.secret(actor, k).map(ActingSecret::kem)).collect();
             let Some(with) = with else { continue };
-            let s = open_seal(&SealSlot { of: thing.as_bytes(), key: &b.key.0, actor, to: &to }, &with, sealed).ok().map(ReadKey::new).filter(|s| id_of(&s.check(thing), &rest) == b.key);
+            let s = open_seal(&SealSlot { of: thing.as_bytes(), key: &b.key.0, actor, to: &to }, &with, sealed).ok().map(DataKey::new).filter(|s| id_of(&s.check(thing), &rest) == b.key);
             found.seals.insert(*b, s.is_some());
             if let Some(s) = s {
                 self.take(thing, &b.key, s, rest);
@@ -152,7 +152,7 @@ impl Ring {
             let names: Vec<(KeyId, bool)> = keys.carries.get(k).into_iter().flatten().map(|k| (*k, true)).chain(h.roles.iter().map(|k| (*k, false))).collect();
             let held = open_history(thing, k, key.secret(), &h.nonce, names.len(), &h.sealed).unwrap_or_default();
             for ((id, whole), (rest, s)) in names.iter().zip(held) {
-                if *whole { self.take(thing, id, ReadKey::new(s), rest) } else { self.take_roles(thing, id, s, rest) };
+                if *whole { self.take(thing, id, DataKey::new(s), rest) } else { self.take_roles(thing, id, s, rest) };
             }
             found.history.insert(*k, names.iter().filter(|(id, whole)| *whole && !self.holds(thing, id)).map(|x| x.0).collect());
             new = true;

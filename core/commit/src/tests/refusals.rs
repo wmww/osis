@@ -361,7 +361,7 @@ fn envelopes_and_sections() {
         ("a section's aspect twice", &|e| e.sections[1].ais = vec![1, 1], Err(AIS)),
         ("a section under the blob key beside another", &|e| e.sections[0].under = None, Err(UNDER)),
         ("one alone", &|e| { e.sections.truncate(1); e.sections[0].under = None }, Ok(())),
-        ("a role commit's under a read key", &|e| { e.sections.truncate(1); e.header = role("roles.0") }, Err(UNDER)),
+        ("a role commit's under a data key", &|e| { e.sections.truncate(1); e.header = role("roles.0") }, Err(UNDER)),
         ("a role commit's under the blob key", &|e| { e.sections.truncate(1); e.sections[0].under = None; e.header = role("roles.0") }, Ok(())),
         ("a section of no part", &|e| e.sections[0].ais.clear(), Err(AIS)),
     ]);

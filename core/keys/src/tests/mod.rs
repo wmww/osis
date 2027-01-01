@@ -7,7 +7,7 @@ mod tables;
 mod walks;
 
 use crate::{ActorView, Actors, Counts, Found, SetStands, Said, Stands};
-use osis_base::{ActorId, ActorKey, ActorKeyId, CommitId, Gives, KEM_KEY_LEN, KeyId, LevelKeys, SIGN_KEY_LEN, SuccessionId, Tid, Ts};
+use osis_base::{ActorId, ActingKey, ActingKeyId, CommitId, Gives, KEM_KEY_LEN, KeyId, ActingKeySet, SIGN_KEY_LEN, SuccessionId, Tid, Ts};
 use osis_schema::core_types::{Keys, SealId, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -32,40 +32,40 @@ pub fn ids(ks: &[u8]) -> BTreeSet<KeyId> {
 }
 
 /// Keys by name alone, with their IDs.
-fn made_up(n: u8) -> &'static (ActorKeyId, ActorKey) {
-    static ALL: OnceLock<Vec<(ActorKeyId, ActorKey)>> = OnceLock::new();
-    let one = |n: u8| ActorKey::new([n; SIGN_KEY_LEN], [2; KEM_KEY_LEN]);
+fn made_up(n: u8) -> &'static (ActingKeyId, ActingKey) {
+    static ALL: OnceLock<Vec<(ActingKeyId, ActingKey)>> = OnceLock::new();
+    let one = |n: u8| ActingKey::new([n; SIGN_KEY_LEN], [2; KEM_KEY_LEN]);
     &ALL.get_or_init(|| (0..=255).map(one).map(|k| (k.id(), k)).collect())[usize::from(n)]
 }
-pub fn public(n: u8) -> ActorKey {
+pub fn public(n: u8) -> ActingKey {
     made_up(n).1.clone()
 }
-pub fn aid(n: u8) -> ActorKeyId {
+pub fn aid(n: u8) -> ActingKeyId {
     made_up(n).0
 }
-pub fn aids(ks: &[u8]) -> BTreeSet<ActorKeyId> {
+pub fn aids(ks: &[u8]) -> BTreeSet<ActingKeyId> {
     ks.iter().map(|k| aid(*k)).collect()
 }
-/// A whole succession `n` replacing the sets of admin keys `by` with one key for every level, `n`.
-pub fn whole(n: u8, by: &[u8]) -> Succeeded {
-    Succeeded { id: succ(n), by: by.iter().map(|k| aid(*k)).collect(), gives: Gives::Whole(LevelKeys::one(public(n))) }
+/// An admin succession `n` replacing the sets of admin keys `by` with one key for every level, `n`.
+pub fn by_admin(n: u8, by: &[u8]) -> Succeeded {
+    Succeeded { id: succ(n), by: by.iter().map(|k| aid(*k)).collect(), gives: Gives::Admin(ActingKeySet::one(public(n))) }
 }
 /// A succession, signed with keys `by`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Succeeded {
     pub id: SuccessionId,
-    pub by: Vec<ActorKeyId>,
+    pub by: Vec<ActingKeyId>,
     pub gives: Gives,
 }
 /// An actor of first keys `first` as osis-perm has it, `goes_by` telling which rivals the node goes by.
-pub fn actor_view(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn(&SuccessionId) -> bool) -> ActorView {
+pub fn actor_view(first: &ActingKeySet, successions: &[Succeeded], goes_by: impl Fn(&SuccessionId) -> bool) -> ActorView {
     let f = act(0xfe);
-    let mut public: BTreeMap<ActorKeyId, ActorKey> = first.keys().map(|(_, k)| (k.id(), k.clone())).collect();
+    let mut public: BTreeMap<ActingKeyId, ActingKey> = first.keys().map(|(_, k)| (k.id(), k.clone())).collect();
     let mut all = vec![];
     for (n, s) in successions.iter().enumerate() {
         let (gives, keys) = match &s.gives {
-            Gives::Whole(k) => (osis_perm::Gives::Keys(osis_perm::Keys::of(k)), k.keys().map(|x| x.1.clone()).collect()),
-            Gives::Lower { write, read } => (osis_perm::Gives::Keys(osis_perm::Keys { admin: None, write: write.id(), read: read.as_ref().unwrap_or(write).id() }), std::iter::once(write.clone()).chain(read.clone()).collect()),
+            Gives::Admin(k) => (osis_perm::Gives::Keys(osis_perm::Keys::of(k)), k.keys().map(|x| x.1.clone()).collect()),
+            Gives::Write { write, read } => (osis_perm::Gives::Keys(osis_perm::Keys { admin: None, write: write.id(), read: read.as_ref().unwrap_or(write).id() }), std::iter::once(write.clone()).chain(read.clone()).collect()),
             Gives::Nothing => (osis_perm::Gives::Nothing, vec![]),
             Gives::To(s) => (osis_perm::Gives::To(*s), vec![]),
         };
@@ -75,8 +75,8 @@ pub fn actor_view(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn
     // (each replaces the sets that have a key it is signed with)
     let sets: Vec<(SuccessionId, osis_perm::Keys)> = std::iter::once((SuccessionId::first(&f), osis_perm::Keys::of(first))).chain(all.iter().filter_map(|s| if let osis_perm::Gives::Keys(k) = s.gives { Some((s.id, k)) } else { None })).collect();
     for s in &mut all {
-        let lower = matches!(s.gives, osis_perm::Gives::Keys(k) if k.admin.is_none());
-        s.names = sets.iter().filter(|(id, k)| *id != s.id && if lower { Some(k.write) } else { k.admin }.is_some_and(|k| s.signed.contains(&k))).map(|x| x.0).collect();
+        let write = matches!(s.gives, osis_perm::Gives::Keys(k) if k.admin.is_none());
+        s.names = sets.iter().filter(|(id, k)| *id != s.id && if write { Some(k.write) } else { k.admin }.is_some_and(|k| s.signed.contains(&k))).map(|x| x.0).collect();
     }
     let mut actors = osis_perm::Actors::default();
     actors.set_out(successions.iter().map(|s| s.id).filter(|c| !goes_by(c)).collect(), &|_| false);
@@ -88,13 +88,13 @@ pub fn actor_view(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn
     };
     let sets: Vec<SetStands> = actors.stands(&f).into_iter().map(|(_, k, s)| SetStands { keys: [k.admin, Some(k.write), Some(k.read)], stands: s.map(stand) }).collect();
     // (one signed with a key of none of them is not known to be its)
-    let known: BTreeSet<ActorKeyId> = sets.iter().flat_map(|s| s.keys).flatten().collect();
+    let known: BTreeSet<ActingKeyId> = sets.iter().flat_map(|s| s.keys).flatten().collect();
     public.retain(|k, _| known.contains(k));
     ActorView::of(public, &sets)
 }
 /// An actor of first key `first`, of these successions, all but `not` gone by.
 pub fn view(first: u8, successions: &[Succeeded], not: &[u8]) -> Arc<ActorView> {
-    Arc::new(actor_view(&LevelKeys::one(public(first)), successions, |c| !not.contains(&c.0[0])))
+    Arc::new(actor_view(&ActingKeySet::one(public(first)), successions, |c| !not.contains(&c.0[0])))
 }
 /// Actors `ns`, each by the one key of its number.
 pub fn plain_actors(ns: &[u8]) -> Actors {

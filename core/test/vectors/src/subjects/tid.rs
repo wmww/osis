@@ -33,17 +33,17 @@ pub fn thing() -> VecFile {
     VecFile { header: generated_header("tid", SPEC), cases }
 }
 
-/// Records of actors, by the seeds of their first keys (admin, write, read, where each has its own): a managed one with one key,
+/// Records of actors, by the seeds of their first keys (admin, write, read, where each has its own): an owned one with one key,
 /// one with three, and a link's, whose one seed gives the nonce too.
 pub fn key() -> VecFile {
-    use osis_base::LevelKeys;
+    use osis_base::ActingKeySet;
     let seed = |n: u8| osis_crypto::Secret32::from_bytes([n; 32]);
-    let public = |n: u8| osis_crypto::ActorSecret::from_seed(&seed(n)).key().clone();
-    let managed = |keys| ActorRecord { keys, kind: ActorKind::Managed { of: [7; 32] }, nonce: [4; 32] };
-    let three = LevelKeys { admin: public(3), write: Some(public(5)), read: Some(public(6)) };
+    let public = |n: u8| osis_crypto::ActingSecret::from_seed(&seed(n)).key().clone();
+    let owned = |keys| ActorRecord { keys, kind: ActorKind::Owned { of: [7; 32] }, nonce: [4; 32] };
+    let three = ActingKeySet { admin: public(3), write: Some(public(5)), read: Some(public(6)) };
     let link = osis_blob::ShareLink::actor(&seed(3)).1;
     let mut cases = Vec::new();
-    for (name, seeds, rec) in [("an actor of one key", vec![3], managed(LevelKeys::one(public(3)))), ("an actor of three keys", vec![3, 5, 6], managed(three)), ("a link's actor", vec![3], link)] {
+    for (name, seeds, rec) in [("an actor of one key", vec![3], owned(ActingKeySet::one(public(3)))), ("an actor of three keys", vec![3, 5, 6], owned(three)), ("a link's actor", vec![3], link)] {
         let id = rec.id();
         assert_eq!(ActorRecord::from_value(&rec.to_value()), Some(rec.clone()));
         let seeds = seeds.into_iter().map(|n| hex(seed(n).expose())).collect::<Vec<_>>().join(",");

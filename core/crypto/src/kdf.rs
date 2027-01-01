@@ -36,19 +36,19 @@ pub const PREFIX: &str = "osis v1 ";
 /// The signing key and the KEM key pair of an actor's key, from its seed (spec/crypto.md §3).
 pub const SIGN: &str = "sign";
 pub const KEM: &str = "kem";
-/// What a read key is known by in its record.
+/// What a data key is known by in its record.
 pub const KEY_CHECK: &str = "key check";
 /// The context of the seed of the public's key, whole (spec/crypto.md §3 The public).
 pub const PUBLIC: &str = "osis v1 the public";
-/// A derived read key from its base, the seed of an actor's key.
-pub const THING_READ: &str = "thing read";
-/// A read key's roles secret.
+/// A derived data key from its base, the seed of its mint admin's acting key for read.
+pub const DATA_KEY: &str = "data key";
+/// A data key's roles secret.
 pub const ROLES: &str = "roles";
 /// A history entry's key.
 pub const HISTORY: &str = "history";
-/// Wrap key from a read key or roles secret (spec/crypto.md §4).
+/// Wrap key from a data key or roles secret (spec/crypto.md §4).
 pub const WRAP: &str = "wrap";
-/// Section key from a thing's read key or a blob key (spec/crypto.md §4).
+/// Section key from a thing's data key or a blob key (spec/crypto.md §4).
 pub const SECTION: &str = "section";
 /// The key of who made a commit (spec/crypto.md §4 Inner author).
 pub const INNER_AUTHOR: &str = "inner author";
@@ -79,7 +79,7 @@ pub const LINK_NONCE: &str = "link nonce";
 pub const ACTOR_OF: &str = "actor of";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 22] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, INNER_AUTHOR, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, NODE_NAME, LINK_NONCE, ACTOR_OF];
+pub const PURPOSES: [&str; 22] = [SIGN, KEM, KEY_CHECK, DATA_KEY, ROLES, HISTORY, WRAP, SECTION, INNER_AUTHOR, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, NODE_NAME, LINK_NONCE, ACTOR_OF];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).

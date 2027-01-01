@@ -97,7 +97,7 @@ fn key_lines(core: &Core, t: &Tid, out: &mut String) {
     let keys = core.thing_keys(t);
     for k in keys.known() {
         let state = if keys.current().contains(&k) { "current" } else if keys.tips().contains(&k) { "tip" } else { "earlier" };
-        let _ = write!(out, "\n  key {k:?}: {state}, {}, record {:?}, seals {:?}, carries {:?}", if core.read_key(t, &k).is_some() { "opened" } else { "not opened" }, keys.records.get(&k).map(|r| (r.n, r.floor, r.commits.iter().map(short).collect::<Vec<_>>())), keys.seals.get(&k), keys.carries.get(&k));
+        let _ = write!(out, "\n  key {k:?}: {state}, {}, record {:?}, seals {:?}, carries {:?}", if core.data_key(t, &k).is_some() { "opened" } else { "not opened" }, keys.records.get(&k).map(|r| (r.n, r.floor, r.commits.iter().map(short).collect::<Vec<_>>())), keys.seals.get(&k), keys.carries.get(&k));
     }
     let _ = write!(out, "\n  derives from {:?}; rotation due: {:?}; seals missing: {:?}; failed: {:?}; frozen: {:?}", core.derives_from(t), core.rotation_why(t), core.seals_owed(t), core.thing_keys(t).failed, core.thing_keys(t).frozen);
 }

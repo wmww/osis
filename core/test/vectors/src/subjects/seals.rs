@@ -1,11 +1,11 @@
-//! `seal/`: hybrid sealed payloads, the seals of a read key in each form, history entries, hidden values and what
+//! `seal/`: hybrid sealed payloads, the seals of a data key in each form, history entries, hidden values and what
 //! is padded (spec/crypto.md §1, §4, spec/keys.md §3, §7, spec/wire.md §7). Generated. Randomness a seal draws is listed in draw
 //! order: per layer `ephemeral` (X25519 private key), then `mlkem-m`.
 
 use super::{FixedRng, case, generated_header, s32};
 use crate::file::{Record, VecFile};
 use crate::hex;
-use osis_base::{ActorId, ActorKeyId, KeyId, Tid, Value, encode};
+use osis_base::{ActorId, ActingKeyId, KeyId, Tid, Value, encode};
 use osis_crypto::*;
 
 const EPH: [u8; 32] = [0x0c; 32];
@@ -35,7 +35,7 @@ pub fn seals() -> VecFile {
     // a seal to an actor's one key, and a joint one, opened by all its keys together alone
     let (thing, key, secret) = (Tid::from_bytes([1; 24]), KeyId([2; 32]), s32(9));
     let actor = ActorId::from_bytes([3; 32]);
-    let (a, b) = (ActorKeyId([5; 32]), ActorKeyId([6; 32]));
+    let (a, b) = (ActingKeyId([5; 32]), ActingKeyId([6; 32]));
     for (name, to, with) in [("seal to an actor", vec![a], vec![&one]), ("joint seal", vec![a, b], vec![&one, &two])] {
         let slot = SealSlot { of: thing.as_bytes(), key: &key.0, actor: &actor, to: &to };
         let draws: Vec<&[u8]> = with.iter().flat_map(|_| [&EPH[..], &M[..]]).collect();
@@ -57,14 +57,14 @@ pub fn seals() -> VecFile {
     let (n, h) = seal_history(&thing, &key, &secret, &carried, &mut FixedRng::new(&[&nonce])).unwrap();
     assert_eq!(n, nonce);
     assert_eq!(open_history(&thing, &key, &secret, &nonce, 2, &h).unwrap().len(), 2);
-    let entry = |name: &str, at: &KeyId| case(name, "spec/wire.md §7").with("thing", hex(thing.as_bytes())).with("key", hex(&at.0)).with("read-key", hex(secret.expose())).with("nonce", hex(&nonce));
+    let entry = |name: &str, at: &KeyId| case(name, "spec/wire.md §7").with("thing", hex(thing.as_bytes())).with("key", hex(&at.0)).with("data-key", hex(secret.expose())).with("nonce", hex(&nonce));
     let pt: Vec<u8> = carried.iter().flat_map(|(rest, s)| [*rest, *s.expose()].concat()).collect();
     cases.push(entry("history entry", &key).with("plaintext", hex(&pt)).with("sealed", hex(&h)));
     assert!(open_history(&thing, &KeyId(a.0), &secret, &nonce, 2, &h).is_err());
     cases.push(entry("history entry at another key", &KeyId(a.0)).with("sealed", hex(&h)).with("reject", "decrypt"));
 
-    // what is under a read key beside content: a hidden value, and the two that are padded and name no key
-    let own = |name: &str, spec: &str, sealed: Vec<u8>| case(name, spec).with("read-key", hex(secret.expose())).with("nonce", hex(&nonce)).with("plaintext", hex(b"value")).with("sealed", hex(&sealed));
+    // what is under a data key beside content: a hidden value, and the two that are padded and name no key
+    let own = |name: &str, spec: &str, sealed: Vec<u8>| case(name, spec).with("data-key", hex(secret.expose())).with("nonce", hex(&nonce)).with("plaintext", hex(b"value")).with("sealed", hex(&sealed));
     let hidden = seal_hidden(&thing, "seeds.0", &key, &secret, b"value", &mut FixedRng::new(&[&nonce])).unwrap();
     cases.push(own("hidden value", "spec/crypto.md §4 Hidden value", hidden).with("thing", hex(thing.as_bytes())).with("ak", "seeds.0").with("key", hex(&key.0)));
     let digest = [0x25; 32];

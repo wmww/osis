@@ -351,10 +351,10 @@ byte_id!(
 );
 byte_id!(
     /// A key of an actor by name: the hash of its public halves (spec/wire.md §3).
-    ActorKeyId, 32
+    ActingKeyId, 32
 );
 byte_id!(
-    /// A read key's name: the hash of its thing and its record (spec/wire.md §7 Key ID).
+    /// A data key's name: the hash of its thing and its record (spec/wire.md §7 Key ID).
     KeyId, 32
 );
 byte_id!(

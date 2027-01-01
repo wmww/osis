@@ -1555,7 +1555,7 @@ impl Engine {
         self.core.root()
     }
 
-    /// The node's actor, a fixed one.
+    /// The node's actor, a freestanding one.
     pub fn node_actor(&self) -> ActorId {
         self.core.me()
     }

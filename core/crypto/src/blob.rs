@@ -140,7 +140,7 @@ pub fn read_open_wrap(wrap: &[u8]) -> Result<(Secret32, u64), Error> {
     Ok((Secret32::from_bytes(k), u64::from_le_bytes(o)))
 }
 
-/// Wrap of a blob key under a read key or roles secret: nonce = blob ID[..24], empty AD (spec/wire.md §5).
+/// Wrap of a blob key under a data key or roles secret: nonce = blob ID[..24], empty AD (spec/wire.md §5).
 /// `order` is the fetch order (spec/crypto.md §4).
 pub fn wrap(read_secret: &Secret32, blob: &BlobId, blob_key: &Secret32, order: u64) -> Result<[u8; WRAP_LEN], Error> {
     let pt = wrap_plain(blob_key, order);

@@ -57,7 +57,7 @@ pub struct Mutation {
     /// The actor it is written as, where its caller names one.
     pub(crate) author: Option<ActorId>,
     /// What signs it, where its flow says: at a level, or with more keys than the author's own (`Mutation::signed`, `level`).
-    pub(crate) by: Option<osis_crypto::ActingKeys>,
+    pub(crate) by: Option<osis_crypto::ActingSecrets>,
     pub(crate) level: Option<Role>,
     /// The commits a vouch's words are against (spec/actors.md §5).
     pub(crate) against: Vec<CommitId>,
@@ -112,7 +112,7 @@ impl Mutation {
     }
 
     /// Signed `by`, at `level` (a succession).
-    pub(crate) fn signed(&mut self, by: osis_crypto::ActingKeys, level: Role) -> &mut Self {
+    pub(crate) fn signed(&mut self, by: osis_crypto::ActingSecrets, level: Role) -> &mut Self {
         (self.by, self.level) = (Some(by), Some(level));
         self
     }
@@ -425,7 +425,7 @@ pub(crate) struct CommitPlan {
     pub undoes: Option<CommitId>,
     pub list: Option<osis_perm::CommitList>,
     /// What signs it: the author, at the least level that will do (spec/actors.md §4.1).
-    pub by: osis_crypto::ActingKeys,
+    pub by: osis_crypto::ActingSecrets,
     /// The level it is signed at, for who made it (`State::steps_in`).
     pub level: Role,
     /// What a role commit names of its thing's others (spec/commits.md §2 Basis).
@@ -576,7 +576,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
 
 /// Who makes a commit by `author` signed at `level`, for those behind it, one step in at a time (spec/actors.md §6): what each
 /// signs with, and the key it is sealed under.
-pub(crate) fn made_by(core: &State, author: &ActorId, level: Role) -> Result<Vec<(osis_crypto::ReadKey, osis_crypto::ActingKeys)>> {
+pub(crate) fn made_by(core: &State, author: &ActorId, level: Role) -> Result<Vec<(osis_crypto::DataKey, osis_crypto::ActingSecrets)>> {
     let way = core.steps_in(author, level).ok_or(Error::Misuse("no way to act as the author"))?;
     let steps = way.iter().map(|(a, g)| Some((core.write_key(a)?.1.clone(), core.acting_keys(g, level)?))).collect::<Option<Vec<_>>>();
     steps.ok_or(Error::Misuse("no key to say who made it under"))

@@ -1,9 +1,9 @@
 //! Small worlds walked whole over the rules themselves: every order in which a few nodes act and sync.
 //! Each weaker rule must break the invariant it is named for.
 
-use super::{Succeeded, aid, aids, commit, key, plain_actors, act, view, whole};
+use super::{Succeeded, aid, aids, commit, key, plain_actors, act, view, by_admin};
 use crate::{Actors, Behind, Counts, Grants, Readers, Record, RoleLog, Said, SealOf, SeedSeals, SeedTo, ThingKeys, due, may_carry, missing, plan};
-use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role};
+use osis_base::{ActorId, ActingKeyId, CommitId, KeyId, Role};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::Hash;
 
@@ -99,7 +99,7 @@ impl State {
     }
 }
 
-fn number(k: &ActorKeyId) -> u8 {
+fn number(k: &ActingKeyId) -> u8 {
     (0..=255).find(|n| aid(*n) == *k).unwrap()
 }
 fn who(t: &ActorId) -> u8 {
@@ -118,7 +118,7 @@ impl Case {
         actors.extend(plain_actors(&(PERSON..).zip(&self.nodes).map(|n| n.0).collect::<Vec<_>>()));
         let mut seeds = SeedSeals::new();
         for x in 1..=self.things {
-            let next: Vec<Succeeded> = s.known(knows).filter(|(_, c)| c.x == x).filter_map(|(i, c)| Some(whole(i, &c.made.as_ref().filter(|m| !m.is_empty())?.iter().copied().collect::<Vec<_>>()))).collect();
+            let next: Vec<Succeeded> = s.known(knows).filter(|(_, c)| c.x == x).filter_map(|(i, c)| Some(by_admin(i, &c.made.as_ref().filter(|m| !m.is_empty())?.iter().copied().collect::<Vec<_>>()))).collect();
             actors.insert(act(x), view(x - 1, &next, &[]));
         }
         for (_, c) in s.known(knows) {
@@ -152,7 +152,7 @@ impl Case {
         let mut seals = b.planned(Role::Admin, None);
         for a in b.roles.keys().filter(|a| !seals.iter().any(|s| s.0 == **a)).copied().collect::<Vec<_>>() {
             let current = b.actors[&a].current(Role::Admin);
-            let one_back = |k: &ActorKeyId| b.seeds[&a].get(k).is_some_and(|s| s.iter().any(|(a, _)| a == b.actor));
+            let one_back = |k: &ActingKeyId| b.seeds[&a].get(k).is_some_and(|s| s.iter().any(|(a, _)| a == b.actor));
             if self.rule == Rule::Naive || self.rule == Rule::OneDeep && !current.iter().any(one_back) {
                 seals.push((a, current.clone()));
             }
@@ -175,7 +175,7 @@ impl Case {
         if !current.is_subset(&self.opens(s, s.knows[node], PERSON + node as u8, Some(node))) {
             return Vec::new();
         }
-        let made_safe = |k: &ActorKeyId| s.commits[usize::from(number(k))].safe;
+        let made_safe = |k: &ActingKeyId| s.commits[usize::from(number(k))].safe;
         let safe = x == self.on && gone || self.reads.iter().filter(|e| e.1 == x).any(|e| actors[&act(e.0)].current(Role::Admin).iter().any(made_safe));
         let id = s.commits.len() as u8;
         let roles = self.roles(x, gone);
@@ -189,7 +189,7 @@ impl Case {
         let (actors, seeds) = self.held(s, s.knows[node]);
         let roles = self.roles(x, x == self.on && Self::gone(s, s.knows[node]));
         let mine = self.opens(s, s.knows[node], PERSON + node as u8, Some(node));
-        let mine = |k: &ActorKeyId| mine.contains(&number(k));
+        let mine = |k: &ActingKeyId| mine.contains(&number(k));
         let b = Behind { actor: &act(x), roles: &roles, seeds: &seeds, actors: &actors, unread: &BTreeSet::new() };
         if !b.dues(|_| false, mine, |_, to| to.iter().all(mine)).is_empty() {
             return (!(self.rule == Rule::Lazy && self.reads.iter().any(|e| e.0 == x)), Vec::new());
@@ -325,7 +325,7 @@ fn a_weaker_rule_fails() {
     assert!(matches!(with(Rule::OneDeep, ring_of_three()), Err("NoRegress" | "Bounded")));
 }
 
-// ---- one read key through a fork ----
+// ---- one data key through a fork ----
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum ForkRule {
@@ -636,9 +636,9 @@ struct Over {
 impl Over {
     fn actors(&self, n: usize) -> Actors {
         let (mine, theirs) = if n == 0 { (KA, KB) } else { (KB, KA) };
-        let rivals = [whole(KA, &[K0]), whole(KB, &[K0])];
+        let rivals = [by_admin(KA, &[K0]), by_admin(KB, &[K0])];
         let view = match n {
-            _ if self.all_count => view(K0, &[whole(theirs, &[K0]), whole(mine, &[theirs])], &[]),
+            _ if self.all_count => view(K0, &[by_admin(theirs, &[K0]), by_admin(mine, &[theirs])], &[]),
             1 if self.unheard => view(K0, &rivals[1..], &[]),
             _ => view(K0, &rivals, &[theirs]),
         };

@@ -2,29 +2,29 @@
 
 use crate::kdf::{self, DEDUP, HEADER_LIST, kdf};
 use crate::{KemSecret, Secret32, SigningSecret};
-use osis_base::{ActorKey, ActorKeyId, Tid};
+use osis_base::{ActingKey, ActingKeyId, Tid};
 use std::fmt;
 use std::sync::Arc;
 
-/// One key of an actor with its seed (spec/crypto.md §3): what signs as the actor and opens what is sealed to it. Clones
+/// One acting key of an actor with its seed (spec/crypto.md §3): what signs as the actor and opens what is sealed to it. Clones
 /// share it.
 #[derive(Clone)]
-pub struct ActorSecret(Arc<ActorSecretParts>);
+pub struct ActingSecret(Arc<ActingSecretParts>);
 
-struct ActorSecretParts {
+struct ActingSecretParts {
     seed: Secret32,
     sign: SigningSecret,
     kem: KemSecret,
-    key: ActorKey,
-    id: ActorKeyId,
+    key: ActingKey,
+    id: ActingKeyId,
 }
 
-impl ActorSecret {
-    pub fn from_seed(seed: &Secret32) -> ActorSecret {
+impl ActingSecret {
+    pub fn from_seed(seed: &Secret32) -> ActingSecret {
         let sign = SigningSecret::from_seed(&kdf(kdf::SIGN, seed.expose(), b""));
         let kem = KemSecret::derive(seed);
-        let key = ActorKey::new(*sign.verifying_key().as_bytes(), *kem.public().as_bytes());
-        ActorSecret(Arc::new(ActorSecretParts { seed: seed.clone(), sign, kem, id: key.id(), key }))
+        let key = ActingKey::new(*sign.verifying_key().as_bytes(), *kem.public().as_bytes());
+        ActingSecret(Arc::new(ActingSecretParts { seed: seed.clone(), sign, kem, id: key.id(), key }))
     }
     /// What the thing behind its actor keeps, sealed (spec/actors.md §7).
     pub fn seed(&self) -> &Secret32 {
@@ -37,32 +37,32 @@ impl ActorSecret {
         &self.0.kem
     }
     /// Its public halves.
-    pub fn key(&self) -> &ActorKey {
+    pub fn key(&self) -> &ActingKey {
         &self.0.key
     }
-    pub fn id(&self) -> ActorKeyId {
+    pub fn id(&self) -> ActingKeyId {
         self.0.id
     }
-    /// Where this is the read-level key of an actor: the read key of `thing`, one minted with it
+    /// Where this is an actor's acting key for read: the data key of `thing`, one minted with it
     /// (spec/keys.md §2).
-    pub fn derive(&self, thing: &Tid) -> ReadKey {
-        ReadKey::new(kdf(kdf::THING_READ, self.seed().expose(), thing.as_bytes()))
+    pub fn derive(&self, thing: &Tid) -> DataKey {
+        DataKey::new(kdf(kdf::DATA_KEY, self.seed().expose(), thing.as_bytes()))
     }
 }
 
-impl fmt::Debug for ActorSecret {
+impl fmt::Debug for ActingSecret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "ActorSecret({:?})", self.0.id)
+        write!(f, "ActingSecret({:?})", self.0.id)
     }
 }
 
-/// A thing's read key (spec/keys.md §1). Zeroized on drop; `Debug` redacted.
+/// A thing's data key (spec/keys.md §1). Zeroized on drop; `Debug` redacted.
 #[derive(Clone, PartialEq, Eq)]
-pub struct ReadKey(Secret32);
+pub struct DataKey(Secret32);
 
-impl ReadKey {
-    pub fn new(secret: Secret32) -> ReadKey {
-        ReadKey(secret)
+impl DataKey {
+    pub fn new(secret: Secret32) -> DataKey {
+        DataKey(secret)
     }
     pub fn secret(&self) -> &Secret32 {
         &self.0
@@ -82,15 +82,15 @@ pub fn roles_check(roles: &Secret32, thing: &Tid) -> [u8; 32] {
     *kdf(kdf::KEY_CHECK, roles.expose(), thing.as_bytes()).expose()
 }
 
-impl From<Secret32> for ReadKey {
-    fn from(s: Secret32) -> ReadKey {
-        ReadKey::new(s)
+impl From<Secret32> for DataKey {
+    fn from(s: Secret32) -> DataKey {
+        DataKey::new(s)
     }
 }
 
-impl fmt::Debug for ReadKey {
+impl fmt::Debug for DataKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ReadKey(..)")
+        f.write_str("DataKey(..)")
     }
 }
 
@@ -150,17 +150,17 @@ mod tests {
     fn derivations() {
         let (t1, t2) = (Tid::from_bytes([1; 24]), Tid::from_bytes([2; 24]));
         let seed = Secret32::from_bytes([5; 32]);
-        let a = ActorSecret::from_seed(&seed);
+        let a = ActingSecret::from_seed(&seed);
         assert_eq!(a.kem().public(), KemSecret::derive(&seed).public());
-        assert_eq!(*a.derive(&t1).secret().expose(), *kdf("thing read", &[5; 32], &[1; 24]).expose());
+        assert_eq!(*a.derive(&t1).secret().expose(), *kdf("data key", &[5; 32], &[1; 24]).expose());
         assert_ne!(a.derive(&t1), a.derive(&t2));
-        let k = ReadKey::new(seed);
+        let k = DataKey::new(seed);
         assert_ne!(k.check(&t1), k.check(&t2));
-        assert_ne!(k.check(&t1), ReadKey::new(Secret32::from_bytes([6; 32])).check(&t1));
+        assert_ne!(k.check(&t1), DataKey::new(Secret32::from_bytes([6; 32])).check(&t1));
         assert_eq!(a.id(), a.key().id());
-        let other_kem = ActorKey::new(*a.sign().verifying_key().as_bytes(), [0; osis_base::KEM_KEY_LEN]);
+        let other_kem = ActingKey::new(*a.sign().verifying_key().as_bytes(), [0; osis_base::KEM_KEY_LEN]);
         assert_ne!(a.id(), other_kem.id());
-        assert_eq!(format!("{k:?}"), "ReadKey(..)");
+        assert_eq!(format!("{k:?}"), "DataKey(..)");
         assert!(!format!("{a:?}").contains("5, 5"));
     }
 

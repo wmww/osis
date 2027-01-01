@@ -5,16 +5,16 @@ use crate::Error;
 use crate::cbor::item;
 use crate::header::{LIMITS, read_by};
 use osis_base::cbor::{Item, put_array, put_bytes};
-use osis_base::{ActorKey, SignedBy};
-use osis_crypto::{CryptoRng, Domain, ReadKey, Signatures, ActingKeys};
+use osis_base::{ActingKey, SignedBy};
+use osis_crypto::{CryptoRng, Domain, DataKey, Signatures, ActingSecrets};
 
 /// One step in from a commit's author, or from the step before.
 #[derive(Clone, Copy, Debug)]
 pub struct Behind<'a> {
-    /// The newest current read key of the thing behind the actor of the step before.
-    pub key: &'a ReadKey,
+    /// The newest current data key of the thing behind the actor of the step before.
+    pub key: &'a DataKey,
     /// The actor by which the writer has its role there.
-    pub by: &'a ActingKeys,
+    pub by: &'a ActingSecrets,
 }
 
 /// A step opened. Who signed is not checked yet (`verify`).
@@ -22,7 +22,7 @@ pub struct Behind<'a> {
 pub struct InnerAuthor {
     pub by: SignedBy,
     signatures: Signatures,
-    /// The next step in, sealed under a read key of the thing behind `by`'s actor; none where it has none.
+    /// The next step in, sealed under a data key of the thing behind `by`'s actor; none where it has none.
     pub inner: Option<Vec<u8>>,
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn seal(of: &[u8; 32], behind: &[Behind], rng: &mut dyn CryptoRng) ->
 }
 
 /// The `InnerAuthor` by which `by` signs `of`, those `behind` it sealed within.
-pub(crate) fn step(of: &[u8; 32], by: &ActingKeys, behind: &[Behind], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+pub(crate) fn step(of: &[u8; 32], by: &ActingSecrets, behind: &[Behind], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
     let inner = seal(of, behind, rng)?;
     let signatures = by.sign(Domain::InnerAuthor, &signs(of, by.by()), rng)?;
     let mut pt = Vec::new();
@@ -66,7 +66,7 @@ pub(crate) fn step(of: &[u8; 32], by: &ActingKeys, behind: &[Behind], rng: &mut 
 impl InnerAuthor {
     /// Opens a step, `Sigs::inner_author` or the `inner` of the one before, of a commit of `Header::inner_digest` `of`. `None`:
     /// `key` is not the one it is under. An error: no such thing, whatever opens it.
-    pub fn open(of: &[u8; 32], sealed: &[u8], key: &ReadKey) -> Result<Option<InnerAuthor>, Error> {
+    pub fn open(of: &[u8; 32], sealed: &[u8], key: &DataKey) -> Result<Option<InnerAuthor>, Error> {
         let pt = match osis_crypto::open_inner_author(of, key.secret(), sealed) {
             Ok(pt) => pt,
             Err(osis_crypto::Error::Decrypt) => return Ok(None),
@@ -83,7 +83,7 @@ impl InnerAuthor {
     }
 
     /// Whether `by` signed: `keys` are those it names, in its order.
-    pub fn verify(&self, of: &[u8; 32], keys: &[ActorKey]) -> Result<(), Error> {
+    pub fn verify(&self, of: &[u8; 32], keys: &[ActingKey]) -> Result<(), Error> {
         self.signatures.verify(Domain::InnerAuthor, &signs(of, &self.by), &self.by, keys).map_err(|_| Error::BadSignature)
     }
 }

@@ -8,10 +8,10 @@
 //!   thing when that was written, or where it reads it at some time since; and one let in without history, nothing from before.
 //! - What it does not tell: through an actor one let in without history may read from before (issues/history-less-grant.md).
 
-use osis_base::{ActorId, ActorKeyId, BlobId, CommitId, Role, SuccessionId, Tid, Value};
+use osis_base::{ActorId, ActingKeyId, BlobId, CommitId, Role, SuccessionId, Tid, Value};
 use osis_blob::Wrap;
 use osis_commit::{CommitBlob, Envelope, OpenedTold, Record, RecordId, SignedSuccession};
-use osis_crypto::{ActorSecret, ReadKey, SealSlot, Secret32};
+use osis_crypto::{ActingSecret, DataKey, SealSlot, Secret32};
 use osis_schema::core_types as ct;
 use osis_schema::{Codec, RawKey};
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,34 +67,34 @@ pub struct Ear {
 /// The secrets a party has: of actors, and symmetric ones.
 #[derive(Default)]
 struct Reach {
-    actors: BTreeMap<ActorKeyId, ActorSecret>,
+    actors: BTreeMap<ActingKeyId, ActingSecret>,
     keys: BTreeSet<[u8; 32]>,
     opens: BTreeSet<CommitId>,
 }
 
 impl Reach {
-    fn actor(&mut self, s: ActorSecret) -> bool {
+    fn actor(&mut self, s: ActingSecret) -> bool {
         self.actors.insert(s.id(), s).is_none()
     }
-    /// A read key, with the roles secret it gives.
-    fn read_key(&mut self, k: &ReadKey) -> bool {
+    /// A data key, with the roles secret it gives.
+    fn data_key(&mut self, k: &DataKey) -> bool {
         self.keys.insert(*k.roles_secret().expose()) | self.keys.insert(*k.secret().expose())
     }
     /// The secret of a seal, where every key it is to is had. (Which these are is its writer's word: one that lies seals to
     /// nobody the more.)
-    fn seal(&self, of: &[u8], key: &[u8; 32], actor: &ActorId, to: &BTreeSet<ActorKeyId>, sealed: &Value) -> Option<Secret32> {
-        let to: Vec<ActorKeyId> = to.iter().copied().collect();
+    fn seal(&self, of: &[u8], key: &[u8; 32], actor: &ActorId, to: &BTreeSet<ActingKeyId>, sealed: &Value) -> Option<Secret32> {
+        let to: Vec<ActingKeyId> = to.iter().copied().collect();
         let with: Vec<_> = to.iter().map(|k| Some(self.actors.get(k)?.kem())).collect::<Option<_>>()?;
         osis_crypto::open_seal(&SealSlot { of, key, actor, to: &to }, &with, sealed).ok()
     }
     fn seeds(&mut self, s: &ct::Seeds) -> bool {
         let found: Vec<Secret32> = s.seals.iter().filter(|(id, _)| !self.actors.contains_key(&id.key)).filter_map(|(id, x)| self.seal(id.of.as_bytes(), &id.key.0, &id.to, &x.keys, &x.sealed)).collect();
         let found = found.into_iter().chain(s.earlier.values().map(|b| Secret32::from_bytes(*b)));
-        found.map(|s| ActorSecret::from_seed(&s)).collect::<Vec<_>>().into_iter().fold(false, |any, s| self.actor(s) | any)
+        found.map(|s| ActingSecret::from_seed(&s)).collect::<Vec<_>>().into_iter().fold(false, |any, s| self.actor(s) | any)
     }
     /// What `s` tells, `sealed`.
     fn told(&self, s: &SignedSuccession, sealed: &[u8]) -> Option<OpenedTold> {
-        self.try_all(|k| s.open_told(sealed, &ReadKey::new(k.clone())).ok().flatten())
+        self.try_all(|k| s.open_told(sealed, &DataKey::new(k.clone())).ok().flatten())
     }
     /// What `f` gives of the first key it opens by.
     fn try_all<T>(&self, f: impl Fn(&Secret32) -> Option<T>) -> Option<T> {
@@ -180,7 +180,7 @@ impl Ear {
     }
 
     /// What whoever has `first` alone opens, the public's key beside it as everybody.
-    fn reach(&self, first: &[ActorSecret]) -> Reach {
+    fn reach(&self, first: &[ActingSecret]) -> Reach {
         let mut r = Reach::default();
         first.iter().chain([osis_crypto::public_key()]).for_each(|s| _ = r.actor(s.clone()));
         let things: Vec<Tid> = self.acts.iter().filter_map(|a| if let Act::Thing(t, _) = a.0 { Some(t) } else { None }).collect();
@@ -188,12 +188,12 @@ impl Ear {
             let a = b.header.aspects.get(p.ai).filter(|a| ct::is_role_aspect(a.ak.as_str()))?;
             Some((a.tid, a.ak.as_str().to_string(), read_paged(b, p.ai, &self.pages)?))
         })).collect();
-        let sealed_to: BTreeMap<ct::SealId, BTreeSet<ActorKeyId>> = parts.iter().filter(|p| p.1 == "keys.0").filter_map(|p| ct::KEYS.decode(&p.2).ok()).flat_map(|k| k.sealed_to).collect();
+        let sealed_to: BTreeMap<ct::SealId, BTreeSet<ActingKeyId>> = parts.iter().filter(|p| p.1 == "keys.0").filter_map(|p| ct::KEYS.decode(&p.2).ok()).flat_map(|k| k.sealed_to).collect();
         loop {
             let mut any = false;
             for t in &things {
-                let derived: Vec<ReadKey> = r.actors.values().map(|s| s.derive(t)).collect();
-                derived.iter().for_each(|k| any |= r.read_key(k));
+                let derived: Vec<DataKey> = r.actors.values().map(|s| s.derive(t)).collect();
+                derived.iter().for_each(|k| any |= r.data_key(k));
             }
             for (t, ak, v) in &parts {
                 match ak.as_str() {
@@ -201,13 +201,13 @@ impl Ear {
                         let Ok(s) = ct::SECRETS.decode(v) else { continue };
                         for (id, x) in &s.seals {
                             let k = sealed_to.get(id).and_then(|to| r.seal(t.as_bytes(), &id.key.0, &id.actor, to, x));
-                            k.into_iter().for_each(|k| any |= r.read_key(&ReadKey::new(k)));
+                            k.into_iter().for_each(|k| any |= r.data_key(&DataKey::new(k)));
                         }
                         for (at, h) in &s.history {
                             let n = h.sealed.len().saturating_sub(osis_crypto::aead::TAG_LEN) / 64;
                             let found = r.try_all(|k| osis_crypto::open_history(t, at, k, &h.nonce, n, &h.sealed).ok());
-                            // (each as if a read key: one of roles alone gives nothing the more by it)
-                            found.into_iter().flatten().for_each(|(_, k)| any |= r.read_key(&ReadKey::new(k)));
+                            // (each as if a data key: one of roles alone gives nothing the more by it)
+                            found.into_iter().flatten().for_each(|(_, k)| any |= r.data_key(&DataKey::new(k)));
                         }
                     }
                     "seeds.0" => {
@@ -277,7 +277,7 @@ impl Ear {
 
     /// The content commits that whoever is `who` and has `first`, the keys of these, opens and never had a role to read, each as
     /// (writer, thing).
-    pub fn wrong(&self, who: &BTreeSet<ActorId>, first: &[ActorSecret]) -> Vec<(CommitId, usize, Tid)> {
+    pub fn wrong(&self, who: &BTreeSet<ActorId>, first: &[ActingSecret]) -> Vec<(CommitId, usize, Tid)> {
         let opens = self.reach(first).opens;
         opens.iter().filter_map(|c| {
             let (b, by, at, heard) = self.commits.get(c)?;
@@ -288,17 +288,17 @@ impl Ear {
     }
 
     /// Whether those who have `first`, sharing all they have, open content commit `c`.
-    pub fn open_together(&self, first: impl IntoIterator<Item = ActorSecret>, c: &CommitId) -> bool {
+    pub fn open_together(&self, first: impl IntoIterator<Item = ActingSecret>, c: &CommitId) -> bool {
         self.reach(&first.into_iter().collect::<Vec<_>>()).opens.contains(c)
     }
 
     /// Every key pair of an actor that whoever has `first` comes to: what it can sign with, whatever its node would.
-    pub fn secrets(&self, first: &ActorSecret) -> Vec<ActorSecret> {
+    pub fn secrets(&self, first: &ActingSecret) -> Vec<ActingSecret> {
         self.reach(std::slice::from_ref(first)).actors.into_values().collect()
     }
 
-    /// The read keys of `t` that whoever has `first` opens and that hide names or seeds there, oldest first.
-    pub fn hiding(&self, first: &ActorSecret, t: &Tid) -> Vec<(osis_base::KeyId, Secret32)> {
+    /// The data keys of `t` that whoever has `first` opens and that hide names or seeds there, oldest first.
+    pub fn hiding(&self, first: &ActingSecret, t: &Tid) -> Vec<(osis_base::KeyId, Secret32)> {
         let r = self.reach(std::slice::from_ref(first));
         let mut out: BTreeMap<osis_base::KeyId, (osis_base::Ts, Secret32)> = BTreeMap::new();
         for (b, ..) in self.commits.values() {
@@ -318,18 +318,18 @@ impl Ear {
     }
 
     /// The content commits that whoever has `first` opens.
-    pub fn opened(&self, first: &[ActorSecret]) -> BTreeSet<CommitId> {
+    pub fn opened(&self, first: &[ActingSecret]) -> BTreeSet<CommitId> {
         self.reach(first).opens
     }
 
     /// The successions of which what they tell opens to whoever has `first`.
-    pub fn opens_told(&self, first: &[ActorSecret]) -> BTreeSet<SuccessionId> {
+    pub fn opens_told(&self, first: &[ActingSecret]) -> BTreeSet<SuccessionId> {
         let r = self.reach(first);
         self.tells().filter(|(s, sealed)| r.told(s, sealed).is_some()).map(|x| x.0.id()).collect()
     }
 
     /// Whether whoever has `first` opens content commit `c`.
-    pub fn opens(&self, first: &[ActorSecret], c: &CommitId) -> bool {
+    pub fn opens(&self, first: &[ActingSecret], c: &CommitId) -> bool {
         self.reach(first).opens.contains(c)
     }
 }

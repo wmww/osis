@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub type Id = usize;
 pub type Set = BTreeSet<Id>;
-/// The public: a fixed actor whose keys everybody has (spec/actors.md §1).
+/// The public: a freestanding actor whose keys everybody has (spec/actors.md §1).
 pub const PUBLIC: Tid = 0;
 /// The name of an actor's first set.
 pub const FIRST: Id = Id::MAX;
@@ -15,7 +15,7 @@ pub const FIRST: Id = Id::MAX;
 pub type Tid = u32;
 pub type KeyId = u32;
 
-/// The keys of a set: admin's (none in what a lower succession gives), write's and read's.
+/// The keys of a set: admin's (none in what a write succession gives), write's and read's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Keys(pub Option<KeyId>, pub KeyId, pub KeyId);
 
@@ -40,7 +40,7 @@ pub enum Piece {
 pub enum Kind {
     /// Of one thing.
     On { on: Tid, parts: Vec<Piece>, names: Set, against: Set },
-    /// A succession of its author: the keys it gives (none: closing), a lower one no admin key, and the sets it names, by the
+    /// A succession of its author: the keys it gives (none: closing), a write one no admin key, and the sets it names, by the
     /// successions that gave them or `FIRST`.
     Next(Option<Keys>, Set),
 }
@@ -73,7 +73,7 @@ pub struct Off {
     pub public: bool,
     /// One that hands over is passed over where some way on from the set it names leads back.
     pub round: bool,
-    /// Of a lower set that ends a line only who made that is asked to be in.
+    /// Of a write set that ends a line only who made that is asked to be in.
     pub base: bool,
     /// Of rivals those a node went by first are as any.
     pub first: bool,
@@ -108,9 +108,9 @@ type Key = (u64, Tid, usize);
 struct KeyedSet {
     by: Option<Id>,
     keys: Option<Keys>,
-    lower: bool,
+    write: bool,
     of: BTreeSet<usize>,
-    /// Those of `of` that it puts out, and the whole set it is of.
+    /// Those of `of` that it puts out, and the admin set it is of.
     puts: BTreeSet<usize>,
     base: usize,
     to: Option<usize>,
@@ -157,18 +157,18 @@ impl Unit {
         }
         out
     }
-    /// Of those `on`, what replaced set `x`: the lower ones that name it, else the whole ones that name a set of its base.
-    fn next_on(&self, x: usize, whole: bool, on: &BTreeSet<usize>) -> Vec<usize> {
-        let of = |lower: bool, ok: &dyn Fn(usize) -> bool| -> Vec<usize> { on.iter().copied().filter(|&y| self.sets[y].lower == lower && self.sets[y].of.iter().any(|&o| !self.sets[y].puts.contains(&o) && ok(o))).collect() };
-        let low = if whole { vec![] } else { of(true, &|o| o == x) };
-        if low.is_empty() { of(false, &|o| self.sets[o].base == self.sets[x].base) } else { low }
+    /// Of those `on`, what replaced set `x`: the write successions that name it, else the admin ones that name a set of its base.
+    fn next_on(&self, x: usize, admin: bool, on: &BTreeSet<usize>) -> Vec<usize> {
+        let of = |write: bool, ok: &dyn Fn(usize) -> bool| -> Vec<usize> { on.iter().copied().filter(|&y| self.sets[y].write == write && self.sets[y].of.iter().any(|&o| !self.sets[y].puts.contains(&o) && ok(o))).collect() };
+        let write = if admin { vec![] } else { of(true, &|o| o == x) };
+        if write.is_empty() { of(false, &|o| self.sets[o].base == self.sets[x].base) } else { write }
     }
-    /// What replaces the keys of `x`: the whole ones that name a set of its base, else the lower ones that name it.
+    /// What replaces the keys of `x`: the admin successions that name a set of its base, else the write ones that name it.
     /// `near`: those of another side are as absent.
     fn then(&self, x: usize, hand: bool, near: bool) -> Vec<usize> {
-        let of = |lower: bool, ok: &dyn Fn(usize) -> bool| -> Vec<usize> { (1..self.sets.len()).filter(|&y| !(near && self.aside.contains(&y)) && (hand || self.sets[y].to.is_none()) && self.sets[y].lower == lower && self.sets[y].of.iter().any(|&o| ok(o))).collect() };
-        let whole = of(false, &|o| self.sets[o].base == self.sets[x].base);
-        if whole.is_empty() { of(true, &|o| o == x) } else { whole }
+        let of = |write: bool, ok: &dyn Fn(usize) -> bool| -> Vec<usize> { (1..self.sets.len()).filter(|&y| !(near && self.aside.contains(&y)) && (hand || self.sets[y].to.is_none()) && self.sets[y].write == write && self.sets[y].of.iter().any(|&o| ok(o))).collect() };
+        let admin = of(false, &|o| self.sets[o].base == self.sets[x].base);
+        if admin.is_empty() { of(true, &|o| o == x) } else { admin }
     }
     fn walk(&self, x: usize, hand: bool, near: bool, pick: Pick) -> BTreeSet<usize> {
         let (mut seen, mut out, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![x]);
@@ -352,22 +352,22 @@ impl<'a> Model<'a> {
 
     /// The sets, each signed by the key of every set it names, and the ends the node comes to.
     fn unit(&self, f: Tid, first: Keys) -> Unit {
-        let mut u = Unit { sets: vec![KeyedSet { by: None, keys: Some(first), lower: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], ends: vec![], near: BTreeSet::new(), aside: BTreeSet::new(), off: self.w.off };
+        let mut u = Unit { sets: vec![KeyedSet { by: None, keys: Some(first), write: false, of: BTreeSet::new(), puts: BTreeSet::new(), base: 0, to: None }], ends: vec![], near: BTreeSet::new(), aside: BTreeSet::new(), off: self.w.off };
         // (a name is of an earlier one)
         for &c in self.v.held.keys().filter(|&&c| self.w.commits[c].author == f) {
             let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
             let at = |n: Id| u.sets.iter().position(|s| s.to.is_none() && s.by == Some(n).filter(|&n| n != FIRST));
             let to = self.w.to.get(&c).map(|&n| at(n));
-            let lower = to.is_none() && keys.is_some_and(|k| k.0.is_none());
+            let write = to.is_none() && keys.is_some_and(|k| k.0.is_none());
             let Some(of) = names.iter().map(|&n| at(n)).collect::<Option<BTreeSet<usize>>>() else { continue };
             let puts: BTreeSet<usize> = self.w.puts.get(&c).into_iter().flatten().filter_map(|&n| at(n)).filter(|x| of.contains(x)).collect();
             let Some(&first) = of.iter().find(|x| !puts.contains(x)) else { continue };
-            let signed = |&x: &usize| if lower { u.sets[x].keys.map(|k| k.1) } else { u.sets[u.sets[x].base].keys.and_then(|k| k.0) }.is_some_and(|k| self.w.commits[c].keys.contains(&k));
-            let one = !lower || of.iter().all(|&x| u.sets[x].base == u.sets[first].base);
+            let signed = |&x: &usize| if write { u.sets[x].keys.map(|k| k.1) } else { u.sets[u.sets[x].base].keys.and_then(|k| k.0) }.is_some_and(|k| self.w.commits[c].keys.contains(&k));
+            let one = !write || of.iter().all(|&x| u.sets[x].base == u.sets[first].base);
             if of.iter().all(signed) && one && to != Some(None) {
-                let base = if lower { u.sets[first].base } else { u.sets.len() };
+                let base = if write { u.sets[first].base } else { u.sets.len() };
                 let keys = keys.filter(|_| to.is_none());
-                u.sets.push(KeyedSet { by: Some(c), keys, lower, of, puts, base, to: to.flatten() });
+                u.sets.push(KeyedSet { by: Some(c), keys, write, of, puts, base, to: to.flatten() });
             }
         }
         let some = |l: Vec<usize>, ok: &dyn Fn(usize) -> bool| {
@@ -384,7 +384,7 @@ impl<'a> Model<'a> {
         u
     }
 
-    /// The ends of an actor's keys that a node comes to, and all there are, by name: with its keys, admin's that of the whole one it is of.
+    /// The ends of an actor's keys that a node comes to, and all there are, by name: with its keys, admin's that of the admin set it is of.
     pub fn tips(&self, f: Tid) -> [Vec<(Id, Keys)>; 2] {
         let u = &self.units[&f];
         let of = |x: usize| u.sets[x].keys.map(|k| (u.sets[x].by.unwrap_or(FIRST), Keys(u.sets[u.sets[x].base].keys.and_then(|k| k.0), k.1, k.2)));
@@ -403,7 +403,7 @@ impl<'a> Model<'a> {
         r.nodes.iter().filter(|x| r.s.open[*x.1]).filter_map(|(n, _)| if let Node::Takes(c, _) = n { Some(*c) } else { None }).collect()
     }
 
-    /// The whole set that a set is of, by name.
+    /// The admin set that a set is of, by name.
     pub fn base_of(&self, f: Tid, name: Id) -> Id {
         let u = &self.units[&f];
         let of = |x: usize| u.sets[x].by.unwrap_or(FIRST);

@@ -1,4 +1,4 @@
-//! `keys/`: actors' keys, read keys, key IDs and content hashes (spec/crypto.md §3, §5, spec/wire.md §6,
+//! `keys/`: actors' keys, data keys, key IDs and content hashes (spec/crypto.md §3, §5, spec/wire.md §6,
 //! §7). Generated. ML-DSA-65 keys are FIPS 204 ones from the 32-byte seed derived
 //! as stated.
 
@@ -11,7 +11,7 @@ use osis_crypto::*;
 pub fn seed() -> VecFile {
     let seed = s32(0x05);
     let mut cases = Vec::new();
-    let a = ActorSecret::from_seed(&seed);
+    let a = ActingSecret::from_seed(&seed);
     let (tid, derived) = (Tid::from_bytes([0x01; 24]), Tid::from_bytes([0x02; 24]));
     let d = a.derive(&derived);
     cases.push(
@@ -24,9 +24,9 @@ pub fn seed() -> VecFile {
             .with("derived-thing", hex(derived.as_bytes()))
             .with("derived-key", hex(d.secret().expose())),
     );
-    let k = ReadKey::new(seed.clone());
+    let k = DataKey::new(seed.clone());
     cases.push(
-        case("read key", "spec/crypto.md §3")
+        case("data key", "spec/crypto.md §3")
             .with("key", hex(seed.expose()))
             .with("thing", hex(tid.as_bytes()))
             .with("roles-secret", hex(k.roles_secret().expose()))

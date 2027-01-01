@@ -93,7 +93,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<ActorId>, target: Ti
                 w.freeze(tx, &a)?;
             }
             // an actor with keys not held here would get no seal (spec/permissions.md §2.4)
-            if !actor_keys_held(&tx.core.st, &actor) {
+            if !acting_keys_held(&tx.core.st, &actor) {
                 return Err(Error::Misuse("the actor's current keys are not held"));
             }
             match history {
@@ -136,7 +136,7 @@ fn public_last(own: &BTreeMap<ActorId, Role>) -> impl Iterator<Item = ActorId> {
 }
 
 /// Whether the keys a seal to `m` is made with are held.
-pub(crate) fn actor_keys_held(st: &State, m: &ActorId) -> bool {
+pub(crate) fn acting_keys_held(st: &State, m: &ActorId) -> bool {
     st.actor_view(m).is_some_and(|v| !v.current(Role::Read).is_empty())
 }
 

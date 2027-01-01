@@ -15,7 +15,7 @@ One workspace. `core/base` is the crate `osis-base`, and so on. A crate depends 
 | 1 | `osis-transport` | `Transport`: QUIC, P2P, LAN discovery, the unix socket, the in-process test net | notes/networking.md |
 | 2 | `osis-schema` | the schema language, types, core's own aspects | notes/data-model.md, notes/versioning.md |
 | 3 | `osis-commit` | commit header and blob, signatures, builder, verification, chunk trees | notes/crdt.md |
-| 3 | `osis-keys` | who can open a thing's read key: what counts, current, due, sealing, history, floors | notes/keys.md |
+| 3 | `osis-keys` | who can open a thing's data key: what counts, current, due, sealing, history, floors | notes/keys.md |
 | 4 | `osis-blob` | blob wraps, stamps, links, large values | notes/sync-reasons.md |
 | 5 | `osis-store` | storage backends, the encrypted store, its tables; some tables only sync uses | notes/local-store.md |
 | 5 | `osis-proto` | the bytes of the protocol between nodes; no session | notes/sync-reasons.md |

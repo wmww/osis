@@ -26,7 +26,7 @@ struct How {
     puts: bool,
     /// Who made an end and is out hands it over.
     hands: bool,
-    /// Who made the latest is asked of whole sets, then within one; and an end is handed over to one of another whole set alone.
+    /// Who made the latest is asked of admin sets, then within one; and an end is handed over to one of another admin set alone.
     bases: bool,
     /// An end that a node does not come to, and that is due by what is not so on every side, is the other side's to replace.
     sides: bool,
@@ -184,7 +184,7 @@ impl Net {
         let mut from = BTreeSet::new();
         for t in ends {
             for l in [Admin, Write] {
-                if let Some(k) = level_key(t.1, l) { from.extend(self.sealed(p, k).iter().filter(|s| roles.get(&s.to) < Some(&s.level)).map(|s| s.to)) }
+                if let Some(k) = acting_key(t.1, l) { from.extend(self.sealed(p, k).iter().filter(|s| roles.get(&s.to) < Some(&s.level)).map(|s| s.to)) }
             }
             if t.0 != FIRST && self.n[&p].v.out.contains(&t.0) { from.extend(self.rec[t.0].inner.as_ref().map(|i| i.by)) }
         }
@@ -210,7 +210,7 @@ impl Net {
         if self.roles_in(m, n.on).get(&n.by) < Some(&l) && !(may && self.may_have(m, n.on, n.by, l)) { return Some(false) }
         if n.by < 20 { return Some(true) }
         if let Some(b) = n.inner.as_ref().and_then(|x| self.inner_in(p, x, l, m, lev, may)) { return Some(b) }
-        Some(m.tips(n.by)[0].iter().all(|t| level_key(t.1, l).is_some_and(|k| n.keys.contains(&k))))
+        Some(m.tips(n.by)[0].iter().all(|t| acting_key(t.1, l).is_some_and(|k| n.keys.contains(&k))))
     }
 
     /// The role each actor and thing gives P, through what it has.
@@ -232,7 +232,7 @@ impl Net {
     fn signs(&self, p: Tid, f: Tid, l: Role, m: &Model) -> Option<BTreeSet<KeyId>> {
         if f < 20 { return (f == p).then(|| [p].into()) }
         let [own, all] = m.tips(f);
-        let of = |t: &[(Id, Keys)]| t.iter().filter_map(|t| level_key(t.1, l)).collect::<BTreeSet<_>>();
+        let of = |t: &[(Id, Keys)]| t.iter().filter_map(|t| acting_key(t.1, l)).collect::<BTreeSet<_>>();
         let (own, all, n) = (of(&own), of(&all), &self.n[&p]);
         (!own.is_empty() && own.is_subset(&n.opened)).then(|| all.union(&own).filter(|k| n.opened.contains(k)).copied().collect())
     }
@@ -430,7 +430,7 @@ impl Net {
     /// The keys an actor has now, for a level, as P reads.
     fn current(&self, m: &Model, g: Tid, l: Role) -> BTreeSet<KeyId> {
         if g < 20 { return [g].into() }
-        m.tips(g)[0].iter().filter_map(|t| level_key(t.1, l)).collect()
+        m.tips(g)[0].iter().filter_map(|t| acting_key(t.1, l)).collect()
     }
     /// What key `k` leads back to.
     fn leads(&self, p: Tid, k: KeyId) -> BTreeSet<KeyId> {
@@ -461,7 +461,7 @@ impl Net {
         let beside = |t: &(Id, Keys)| {
             let lacks = |s: &Seal| roles.get(&s.to) < Some(&s.level) && self.may_have(&m, a, s.to, s.level);
             let out = |i: Id| i != FIRST && self.n[&p].v.out.contains(&i) && self.may_be_in(p, i, &m, &lev);
-            [Admin, Write].iter().filter_map(|&l| level_key(t.1, l)).flat_map(|k| self.sealed(p, k)).any(|s| lacks(&s)) || out(t.0) || out(m.base_of(f, t.0))
+            [Admin, Write].iter().filter_map(|&l| acting_key(t.1, l)).flat_map(|k| self.sealed(p, k)).any(|s| lacks(&s)) || out(t.0) || out(m.base_of(f, t.0))
         };
         match self.how.left {
             None if self.how.sides => all.retain(|t| own.contains(t) || !beside(t)),
@@ -472,7 +472,7 @@ impl Net {
         // (who made an end and is out hands it over to the one of those still in)
         let mine = |t: &&(Id, Keys)| t.0 != FIRST && t.1 .0.is_some_and(|k| self.n[&p].opened.contains(&k)) && self.rec[t.0].who == p && self.n[&p].v.out.contains(&t.0) && (!self.how.sides || !self.may_be_in(p, t.0, &m, &lev));
         let rest: Vec<&(Id, Keys)> = all.iter().filter(|t| !self.n[&p].v.out.contains(&t.0) && t.0 != FIRST).collect();
-        // (within one whole set that leads round)
+        // (within one admin set that leads round)
         let apart = |t: &(Id, Keys), y: &(Id, Keys)| !self.how.bases || m.base_of(f, t.0) != m.base_of(f, y.0);
         if let (true, Some(t), [y]) = (self.how.hands, all.iter().find(|t| mine(t) && rest.iter().all(|y| apart(t, y))).cloned(), &rest[..]) {
             let (names, keys, y) = (Set::from([t.0]), y.1, y.0);
@@ -485,14 +485,14 @@ impl Net {
         let Some(&level) = lev.get(&a) else { return false };
         let opened = &self.n[&p].opened;
         let out = &self.n[&p].v.out;
-        if own.len() != 1 && !own.iter().all(|t| level_key(t.1, Write).is_some_and(|k| opened.contains(&k))) { return false }
+        if own.len() != 1 && !own.iter().all(|t| acting_key(t.1, Write).is_some_and(|k| opened.contains(&k))) { return false }
         // (sealed to who is out, or to a key that is current on no line; or made by who is out)
         let bad = |t: &(Id, Keys), l: Role| {
-            let k = level_key(t.1, l).unwrap();
-            self.sealed(p, k).iter().any(|s| s.level == l && (roles.get(&s.to) < Some(&l) || s.to >= 20 && !m.tips(s.to)[1].iter().any(|t| level_key(t.1, l) == Some(s.by)))) || t.0 != FIRST && out.contains(&t.0)
+            let k = acting_key(t.1, l).unwrap();
+            self.sealed(p, k).iter().any(|s| s.level == l && (roles.get(&s.to) < Some(&l) || s.to >= 20 && !m.tips(s.to)[1].iter().any(|t| acting_key(t.1, l) == Some(s.by)))) || t.0 != FIRST && out.contains(&t.0)
         };
         let live: Vec<&(Id, Keys)> = all.iter().filter(|t| own.contains(t) || level == Admin && t.1 .0.is_some_and(|k| opened.contains(&k))).collect();
-        // (rivals are replaced by who made the latest: of whole sets where the ends are of several, else of the lower ones)
+        // (rivals are replaced by who made the latest: of admin sets where the ends are of several, else of the write sets)
         let later = |l: Role, base: Id| self.how.joins && {
             let bases: Set = all.iter().map(|t| m.base_of(f, t.0)).collect();
             let of: Set = if l == Admin && self.how.bases && bases.len() > 1 { bases } else { all.iter().map(|t| t.0).filter(|&t| l == Admin || m.base_of(f, t) == base).collect() };
@@ -501,7 +501,7 @@ impl Net {
         };
         // (one who writes only: in each admin's set by itself, on lines it does not go by too, but those of who is out)
         let made_in = |t: &(Id, Keys)| !out.contains(&t.0) && !out.contains(&m.base_of(f, t.0));
-        let beside = |t: &&(Id, Keys)| made_in(t) && level == Write && !own.contains(t) && level_key(t.1, Write).is_some_and(|k| opened.contains(&k)) && bad(t, Write);
+        let beside = |t: &&(Id, Keys)| made_in(t) && level == Write && !own.contains(t) && acting_key(t.1, Write).is_some_and(|k| opened.contains(&k)) && bad(t, Write);
         if let Some(t) = all.iter().find(beside).cloned() {
             if let Some(way) = self.ways(p, a, Write, &m, &lev, &mut BTreeSet::new()).into_iter().next() {
                 let (k, now) = (self.fresh, self.now + 1);
@@ -515,22 +515,22 @@ impl Net {
                 return true;
             }
         }
-        // (who holds the admin key makes a whole one)
-        let whole = level == Admin && own.iter().any(|t| t.1 .0.is_some_and(|k| opened.contains(&k)));
+        // (who holds the admin key makes an admin succession)
+        let admin = level == Admin && own.iter().any(|t| t.1 .0.is_some_and(|k| opened.contains(&k)));
         let bad = |t: &(Id, Keys), l: Role| bad(t, l) || l == Admin && bad(t, Write);
-        for l in [if whole { Admin } else { Write }] {
+        for l in [if admin { Admin } else { Write }] {
             if level < l || !(live.iter().any(|t| bad(t, l)) || later(l, m.base_of(f, own.first().map_or(FIRST, |t| t.0)))) { continue }
             // each set that ends a line, whose key it holds; the one it follows its own
-            let mut of: Vec<(Id, Keys)> = all.iter().filter(|t| level_key(t.1, l).is_some_and(|k| opened.contains(&k))).cloned().collect();
+            let mut of: Vec<(Id, Keys)> = all.iter().filter(|t| acting_key(t.1, l).is_some_and(|k| opened.contains(&k))).cloned().collect();
             let Some(first) = own.iter().find(|t| of.contains(t)).cloned() else { continue };
-            if !whole { of.retain(|t| t.1 .0 == first.1 .0); }
+            if !admin { of.retain(|t| t.1 .0 == first.1 .0); }
             if of.len() < 2 && !live.iter().any(|t| bad(t, l)) { continue }
             let names: Set = of.iter().map(|t| t.0).collect();
-            let keys: BTreeSet<KeyId> = of.iter().filter_map(|t| level_key(t.1, l)).collect();
+            let keys: BTreeSet<KeyId> = of.iter().filter_map(|t| acting_key(t.1, l)).collect();
             let Some(way) = self.ways(p, a, l, &m, &lev, &mut BTreeSet::new()).into_iter().next() else { continue };
-            let gone: BTreeSet<KeyId> = of.iter().flat_map(|t| [level_key(t.1, Write), level_key(t.1, Admin).filter(|_| whole)]).flatten().collect();
+            let gone: BTreeSet<KeyId> = of.iter().flat_map(|t| [acting_key(t.1, Write), acting_key(t.1, Admin).filter(|_| admin)]).flatten().collect();
             let (k, now) = (self.fresh, self.now + 1);
-            let new = Keys(whole.then_some(k), k + 1, k + 1);
+            let new = Keys(admin.then_some(k), k + 1, k + 1);
             let mut seals = vec![];
             for (l, key) in [(Admin, new.0), (Write, Some(new.1))] {
                 let Some(key) = key else { continue };
@@ -555,7 +555,7 @@ impl Net {
         let mut seals = vec![];
         for t in &own {
             for l in [Admin, Write] {
-                let Some(key) = level_key(t.1, l).filter(|k| opened.contains(k) && level >= l) else { continue };
+                let Some(key) = acting_key(t.1, l).filter(|k| opened.contains(k) && level >= l) else { continue };
                 let there = self.sealed(p, key);
                 for (&g, _) in roles.iter().filter(|x| *x.1 >= l) {
                     let by = self.current(&m, g, l);
@@ -625,7 +625,7 @@ impl Net {
     }
 }
 
-fn level_key(k: Keys, l: Role) -> Option<KeyId> {
+fn acting_key(k: Keys, l: Role) -> Option<KeyId> {
     if l == Admin { k.0 } else { Some(k.1) }
 }
 
@@ -643,7 +643,7 @@ fn start(people: Tid, how: How, on: Vec<(Tid, Vec<(Tid, Role)>)>) -> Net {
     for n in s.n.values_mut() { n.scope = [A[0], A[1], T].into(); }
     for (x, l) in on {
         let mint = s.w.things[&x];
-        let first = |f: Tid, l: Role| if f < 20 { f } else { level_key(s.w.actors[&f], l).unwrap() };
+        let first = |f: Tid, l: Role| if f < 20 { f } else { acting_key(s.w.actors[&f], l).unwrap() };
         let seals = Net::actor_of(x).map(|f| l.iter().copied().chain([(mint, Admin)]).flat_map(|(g, r)| [Admin, Write].into_iter().filter(move |&l| l <= r).map(move |l| (g, l))).map(|(g, l)| Seal { key: first(f, l), to: g, by: first(g, l), level: l }).collect()).unwrap_or_default();
         let c = Commit { author: mint, keys: [first(mint, Admin)].into(), ts: 1, kind: Kind::On { on: x, parts: l.iter().map(|&(actor, role)| Piece::Grant { actor, role, flag: false, list: None }).collect(), names: Set::new(), against: Set::new() } };
         s.w.commits.push(c);
@@ -670,10 +670,10 @@ fn behind(l: &[(Tid, Role)], how: How) -> Net {
 }
 fn ends(s: &Net, p: Tid) -> usize { s.model(p).tips(F[0])[1].len() }
 
-/// Two admins each replaced the keys apart, and a writer then the write keys of each: both ends are its own, and it may make no whole
-/// set. Who made the latest whole one ends it.
+/// Two admins each replaced the keys apart, and a writer then the write keys of each: both ends are its own, and it may make no admin
+/// set. Who made the latest admin set ends it.
 #[test]
-fn who_made_the_latest_whole_set_ends_a_fork() {
+fn who_made_the_latest_admin_set_ends_a_fork() {
     let run = |how: How| {
         let mut s = behind(&[(2, Admin), (3, Write), (4, Write), (5, Write)], how);
         for p in [1, 2] { assert!(s.grant(p, A[0], 4, Role::None)); s.alone(p).unwrap(); }
@@ -687,10 +687,10 @@ fn who_made_the_latest_whole_set_ends_a_fork() {
     assert_eq!((run(HOW), run(How { bases: false, ..HOW })), (1, 2));
 }
 
-/// A writer made a lower set, was made admin, and left; another writer made one of the same whole set apart. Handed over to that, both are
+/// A writer made a write set, was made admin, and left; another writer made one of the same admin set apart. Handed over to that, both are
 /// replaced: it leads round, and it would hand over again without end.
 #[test]
-fn none_is_handed_over_within_one_whole_set() {
+fn none_is_handed_over_within_one_admin_set() {
     let run = |how: How| {
         let mut s = behind(&[(2, Write), (3, Write), (4, Write)], how);
         assert!(s.leave(4, A[0]));
@@ -1013,19 +1013,19 @@ fn made_up(s: &mut Net, bad: Tid, own: &mut BTreeSet<KeyId>, r: &mut Rng) -> Id 
         let f = F[i];
         let mut sets: Vec<(Id, Keys)> = vec![(FIRST, s.w.actors[&f])];
         sets.extend(s.w.commits.iter().enumerate().filter(|c| c.1.author == f).filter_map(|(j, c)| if let Kind::Next(Some(k), _) = c.kind { Some((j, k)) } else { None }));
-        let lower = pick(r, 3) == 0;
-        let of = |k: &Keys| if lower { Some(k.1) } else { k.0 };
+        let write = pick(r, 3) == 0;
+        let of = |k: &Keys| if write { Some(k.1) } else { k.0 };
         let may: Vec<(Id, Keys)> = sets.iter().copied().filter(|x| of(&x.1).is_some_and(|k| opened.contains(&k))).collect();
         if may.is_empty() { return made_up_on(s, bad, &opened, ts, r) }
         let l: Vec<(Id, Keys)> = (0..1 + pick(r, 2)).map(|_| may[pick(r, may.len())]).collect();
         let mut names: Set = l.iter().map(|x| x.0).collect();
-        if !lower { names.extend(sets.iter().filter(|x| x.1 .0.is_none() && pick(r, 3) == 0).map(|x| x.0)); }
+        if !write { names.extend(sets.iter().filter(|x| x.1 .0.is_none() && pick(r, 3) == 0).map(|x| x.0)); }
         if pick(r, 3) == 0 { let p = names.iter().copied().filter(|_| pick(r, 2) == 0).collect(); s.w.puts.insert(n, p); }
-        if pick(r, 6) == 0 && !lower { let t = sets[pick(r, sets.len())].0; s.w.to.insert(n, t); }
+        if pick(r, 6) == 0 && !write { let t = sets[pick(r, sets.len())].0; s.w.to.insert(n, t); }
         let k = s.fresh;
         s.fresh += 2;
         own.extend([k, k + 1]);
-        Commit { author: f, keys: l.iter().filter_map(|x| of(&x.1)).collect(), ts, kind: Kind::Next(Some(Keys((!lower).then_some(k), k + 1, k + 1)), names) }
+        Commit { author: f, keys: l.iter().filter_map(|x| of(&x.1)).collect(), ts, kind: Kind::Next(Some(Keys((!write).then_some(k), k + 1, k + 1)), names) }
     } else {
         return made_up_on(s, bad, &opened, ts, r);
     };

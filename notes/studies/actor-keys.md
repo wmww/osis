@@ -16,15 +16,15 @@ Bearable (Tess): no grant to an actor known by its tid alone; forks caused by wr
 **An actor acts by its keys, and whoever judges it sees its keys and nothing behind them.** Those with a role on the actor judge each other by the ordinary rules, by name, on the actor itself. What they conclude reaches others as a rotation.
 
 ## Rules
-**Level keys.** An actor has a key for each role: sync, read, write, admin. Each is one secret, giving a key pair to seal to and one to sign with, by the primitives of vision/crypto.md (X25519 + ML-KEM-768, ML-DSA-65). An actor with a role on it has the keys of that role and those below. The read level key is the thing's read key. Each is sealed to the direct actors with that role or above, by their own keys of the same level.
+**Acting keys.** An actor has a key for each role: sync, read, write, admin. Each is one secret, giving a key pair to seal to and one to sign with, by the primitives of vision/crypto.md (X25519 + ML-KEM-768, ML-DSA-65). An actor with a role on it has the keys of that role and those below. The acting key for read is the thing's data key. Each is sealed to the direct actors with that role or above, by their own keys of the same level.
 
-**Key unit.** An actor has a unit holding its public level keys and each rotation of them, and nothing else. Its address and the key opening it are secret and not found from the tid. It is named by its first keys, and a grant names the unit, never a tid alone, so none can be passed off as another's. A rotation carries along, as one padded piece that only those behind A can read, its seals and the revoke it was made for. So whoever brings the rotation brings what opens it and why it was made.
+**Key unit.** An actor has a unit holding its public acting keys and each rotation of them, and nothing else. Its address and the key opening it are secret and not found from the tid. It is named by its first keys, and a grant names the unit, never a tid alone, so none can be passed off as another's. A rotation carries along, as one padded piece that only those behind A can read, its seals and the revoke it was made for. So whoever brings the rotation brings what opens it and why it was made.
 
 **Grants.** A grant on T names a direct actor A, a role and A's key unit. Whoever syncs T, a blind store too, follows the key units of T's direct actors, and none further up.
 
-**Judging.** A commit on T is signed with the lowest level key of a direct actor A that will do, and has the lesser of that level and A's role on T. Within it, sealed for those with a role on A, it is signed again as a commit on A would be: by the keys of the direct actor of A it came through, and so on in, down to the node. So each sees one step further in than the last, and nobody sees two.
+**Judging.** A commit on T is signed with the lowest acting key of a direct actor A that will do, and has the lesser of that level and A's role on T. Within it, sealed for those with a role on A, it is signed again as a commit on A would be: by the keys of the direct actor of A it came through, and so on in, down to the node. So each sees one step further in than the last, and nobody sees two.
 
-**Current keys.** A rotation supersedes the keys it names. Rotations made apart leave several current keys of one level. A node behind A acts with all it holds: it signs with each, and a read key is sealed to A by all together (as today's joint seal, spec/keys.md §3), so one revoked by either side opens nothing new. Write and admin keys are sealed by the one had first, or somebody still in who lacks one is locked out.
+**Current keys.** A rotation supersedes the keys it names. Rotations made apart leave several current keys of one level. A node behind A acts with all it holds: it signs with each, and a data key is sealed to A by all together (as today's joint seal, spec/keys.md §3), so one revoked by either side opens nothing new. Write and admin keys are sealed by the one had first, or somebody still in who lacks one is locked out.
 
 **Which keys a judge asks for.** Keys alone do not tell an honest rotation made apart from a rival made up later. So a judge that had one first goes on taking what is signed with that one, until a rotation supersedes both; one that had neither first asks for all, or its user. A store takes a stamp by either, and a delete only by the one that stamped. To ask for all everywhere would let anyone revoked long ago stop A.
 
@@ -36,14 +36,14 @@ Bearable (Tess): no grant to an actor known by its tid alone; forks caused by wr
 
 **Old commits.** A commit signed with a key since rotated stands where a **vouch** names it. An actor with write on T vouches as soon as it hears of the rotation. Those behind A vouch for all by an author still in, and by date only against revokes of that author; others for what they had before the rotation's date and before hearing of it. A later vouch may name an earlier one, and one is looked at again when its writer hears more. Grants, revokes and purges need an admin's; an admin who meets one that nobody vouches for says so by a vouch leaving it out, or a store that had it counts it for good. Until a first vouch a node goes on counting what it had. A commit nobody vouched for is hidden and never deleted for that; an admin may adopt or discard what is left by hand.
 
-**Read keys.** T's read key is sealed to each reading actor of T, by all its current read level keys. A rotation of it is due, before the next write, where a seal of it is to a key no longer current, or where the commit that made it is signed with one. What T's people cannot see, whether the key's rotator still reads T, is thereby taken as no.
+**Data keys.** T's data key is sealed to each reading actor of T, by all its current acting keys for read. A rotation of it is due, before the next write, where a seal of it is to a key no longer current, or where the commit that made it is signed with one. What T's people cannot see, whether the key's rotator still reads T, is thereby taken as no.
 
 **Blind stores.** A store of T judges by T's grants and the key units. It takes a role commit, stamp or delete signed with current keys that give the role needed, serves a peer that proves such keys, and keeps what it took before hearing of a rotation. After hearing it takes nothing under the old keys but what a vouch names.
 
 **Connections.** A connection has one identity, the actor the node comes as; nothing said on it rests on another. The node root is shown only to those with a role on an actor it has a direct role on.
 
 ## What follows
-- **An ordinary thing costs a revoke nothing** but the vouches on it and its next read key. The revoker need not know it.
+- **An ordinary thing costs a revoke nothing** but the vouches on it and its next data key. The revoker need not know it.
 - **A grant to A that the revoker never heard of** is noticed by whoever may write the thing granted on, as they follow A's key unit.
 - **What a revoked admin can push is bounded** once a node has heard: it takes nothing more under the old keys. Today any number of old-dated role commits must be kept (issues/resource-limits.md). Rivals in the key unit itself remain.
 - **Within an actor, authorship is proved**, a step at a time.
@@ -88,7 +88,7 @@ notes/studies/actor-keys-model.py and actor-keys-model-reads.py, with controls t
 
 **Old commits** (`writes`): nothing is lost whose author is there and still in. Beyond what is lost today, over three layouts of accounts: 809 judged a step at a time, 34 if each saw all behind an actor, 10,725 by date alone. Most of the 809 need everyone left on the author's account to be gone.
 
-**Read keys** (`reads`, some 15,000 runs): once a writer has heard, nobody revoked opens what it writes, but in two cases: where an actor on the way waits for a writer of its own, and where the last one on an actor cuts it off and keeps the key they made. Nobody still in is locked out of new text, but in loops (4) or with a node gone for good (18 of 2,671).
+**Data keys** (`reads`, some 15,000 runs): once a writer has heard, nobody revoked opens what it writes, but in two cases: where an actor on the way waits for a writer of its own, and where the last one on an actor cuts it off and keeps the key they made. Nobody still in is locked out of new text, but in loops (4) or with a node gone for good (18 of 2,671).
 
 **Blind stores** (`stores`, every order of up to 8 arrivals): every honest entry and grant comes through once vouched for; nothing is taken under old keys after hearing. In a fork a store takes and serves by either key, so a rival's author may add entries until it ends; anything stricter refuses honest ones.
 

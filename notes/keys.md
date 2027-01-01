@@ -1,5 +1,5 @@
 # Keys
-> Summary: Why a thing has one read key and how that stays right: why derived and sealed keys, sealing to actors, the seeds of an actor's keys, what counts, when a rotation is made, history, floors, stamps without keys; what was tried and fails.
+> Summary: Why a thing has one data key and how that stays right: why derived and sealed keys, sealing to actors, the seeds of an actor's keys, what counts, when a rotation is made, history, floors, stamps without keys; what was tried and fails.
 
 Rules: spec/keys.md, and spec/actors.md for the keys of actors. Code: osis-keys holds the rules over plain facts, the engine's `keys/` applies them (notes/engine-roles.md). Models: core/keys/src/tests/walks.rs, core/test/tla/README.md. Open: issues/keys-after-the-build.md, issues/revoked-party-reads-until-actors-rotate.md.
 
@@ -17,7 +17,7 @@ Millions of small things under one account must cost about their content, and a 
 ## Sealing to actors
 - **To every current key at once** (a joint seal). Two behind an actor replace its keys apart, one of them revoking Bob: sealed to the other's key alone, the document would let Bob back in.
 - **A seal comes with nothing that tells of the actor's keys**, as a commit on a thing shows nothing of what is behind an actor. So a key it is sealed to may be one the node has not heard of, whose succession is on the way. Rotating at once would seal back to the replaced key and let the revoked in, so that waits for a complete pass of the key unit. After it the key is a false one, and due.
-- **No seal of a thing's key is held back for a loop.** T1 and T2 read each other by F1 and F2, and Bob is revoked from T1. A new key of T1 sealed to F2 opens to Bob until F2's keys are replaced, as F2's seed for read is sealed to F1's old key. But no actor's key hangs on a thing's read key, so nothing goes round: F1's keys, F2's, and T1's key once more, and it rests. Bob reads what F2 reads until somebody behind F2 has acted, in a loop or not. To hold the seal back would lock out everybody behind F2 for as long.
+- **No seal of a thing's key is held back for a loop.** T1 and T2 read each other by F1 and F2, and Bob is revoked from T1. A new key of T1 sealed to F2 opens to Bob until F2's keys are replaced, as F2's seed for read is sealed to F1's old key. But no actor's key hangs on a thing's data key, so nothing goes round: F1's keys, F2's, and T1's key once more, and it rests. Bob reads what F2 reads until somebody behind F2 has acted, in a loop or not. To hold the seal back would lock out everybody behind F2 for as long.
 - **A seed is held back** where it leads back to a replaced key (left out, spec/actors.md §7), as there the keys of the two actors would each make the other's due without end (walks.rs, `Naive`, `OneDeep`).
 
 ## What counts

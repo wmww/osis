@@ -1,7 +1,7 @@
 # Keys
-> Summary: A thing's one read key through its life: records, derived keys, seals, current keys and when one is due to be replaced, rotation, sealing, history, floors, spent keys, writing and passing content on, grants without history, losing and retaining; last, which keys count at a node, with forks and hostile writers.
+> Summary: A thing's one data key through its life: records, derived keys, seals, current keys and when one is due to be replaced, rotation, sealing, history, floors, spent keys, writing and passing content on, grants without history, losing and retaining; last, which keys count at a node, with forks and hostile writers.
 
-**Principle:** a thing has one read key at a time, sealed to every actor that reads it; a writer replaces it wherever adding seals cannot bring it to what the grants and those actors' keys ask. The keys of actors, by which they open it, are spec/actors.md's.
+**Principle:** a thing has one data key at a time, sealed to every actor that reads it; a writer replaces it wherever adding seals cannot bring it to what the grants and those actors' keys ask. The keys of actors, by which they open it, are spec/actors.md's.
 
 ## Properties
 - **Revoked readers stop**: once a writer of a thing holds a revoke and has acted on it (§5 When), the revoked party opens no current key of the thing. Until then it may open content written meanwhile. Who loses its role behind an actor that reads the thing opens none either, once a writer of the thing holds the succession that replaced the actor's key for read (spec/actors.md §8) and has acted on it.
@@ -21,7 +21,7 @@
 Read alone goes with a secret: sync, write and admin are judged by the grants.
 
 ## 1. Keys and records
-- The **read key** of a thing is a 32-byte secret, from which what encrypts its content is derived (spec/crypto.md §4).
+- The **data key** of a thing is a 32-byte secret, from which what encrypts its content is derived (spec/crypto.md §4).
 - **Key record** of a key k of thing X (spec/wire.md §7), in X's `keys.0`, in the clear:
   - `suite`;
   - `n`: one more than the greatest `n` of the keys it supersedes, 1 where there are none;

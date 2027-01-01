@@ -1,18 +1,18 @@
-//! Seals of read keys and of actors' seeds (spec/keys.md §3, spec/actors.md §7, spec/wire.md §7), and what is encrypted under a
-//! read key of a thing beside its content: history entries, hidden values, padded parts. What a seal names and
+//! Seals of data keys and of actors' seeds (spec/keys.md §3, spec/actors.md §7, spec/wire.md §7), and what is encrypted under a
+//! data key of a thing beside its content: history entries, hidden values, padded parts. What a seal names and
 //! which keys an entry carries are osis-keys'; this module seals and opens the bytes.
 
 use crate::aead::{self, TAG_LEN, ZERO_NONCE};
 use crate::kdf::{self, kdf};
 use crate::{Error, KemPublicKey, KemSecret, Secret32, open_sealed, seal};
-use osis_base::{ActorId, ActorKeyId, KeyId, Limits, Tid, Value, decode, encode};
+use osis_base::{ActorId, ActingKeyId, KeyId, Limits, Tid, Value, decode, encode};
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
 /// The case of a suite 1 `sealed` value (spec/wire.md §3).
 const CASE_1: u64 = 1;
 
-/// What a seal is of and to: the secret `key` names of `of`, a thing's read key or the seed of an actor's key, to `actor`,
+/// What a seal is of and to: the secret `key` names of `of`, a thing's data key or the seed of an actor's key, to `actor`,
 /// sealed to its keys `to` (ascending).
 #[derive(Clone, Copy, Debug)]
 pub struct SealSlot<'a> {
@@ -20,7 +20,7 @@ pub struct SealSlot<'a> {
     pub of: &'a [u8],
     pub key: &'a [u8; 32],
     pub actor: &'a ActorId,
-    pub to: &'a [ActorKeyId],
+    pub to: &'a [ActingKeyId],
 }
 
 impl SealSlot<'_> {
@@ -158,7 +158,7 @@ pub fn told_len(len: usize) -> Option<usize> {
     Some(coarse(len.checked_add(1)?)? + UNDER_OVERHEAD)
 }
 
-/// A padded part: what those with a read key of one thing learn of a commit on another. Nothing names the key, so a reader
+/// A padded part: what those with a data key of one thing learn of a commit on another. Nothing names the key, so a reader
 /// tries those it holds.
 fn seal_padded(purpose: &str, pad: Pad, key: &Secret32, ad: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
     let len = pad(plaintext.len().saturating_add(1)).ok_or(Error::TooLarge)?;
@@ -179,7 +179,7 @@ fn open_padded(purpose: &str, pad: Pad, key: &Secret32, ad: &[u8], sealed: &[u8]
     Ok(b)
 }
 
-/// A value of aspect `ak` of `thing` that its readers alone see, under read key `key`, named `id` (spec/crypto.md §4
+/// A value of aspect `ak` of `thing` that its readers alone see, under data key `key`, named `id` (spec/crypto.md §4
 /// Hidden value).
 pub fn seal_hidden(thing: &Tid, ak: &str, id: &KeyId, key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
     seal_under(kdf::HIDDEN, key, &hidden_ad(thing, ak, id), plaintext, rng)
@@ -193,7 +193,7 @@ fn hidden_ad(thing: &Tid, ak: &str, id: &KeyId) -> Vec<u8> {
     encode(&Value::List(vec![Value::bytes(thing.as_bytes()), Value::Str(ak.into()), Value::bytes(&id.0)]))
 }
 
-/// Who made a commit, under a read key of the thing behind its author (spec/crypto.md §4 Inner author). `of`: the hash its
+/// Who made a commit, under a data key of the thing behind its author (spec/crypto.md §4 Inner author). `of`: the hash its
 /// inner authors sign (spec/wire.md §4).
 pub fn seal_inner_author(of: &[u8; 32], key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
     seal_padded(kdf::INNER_AUTHOR, power_of_two, key, of, plaintext, rng)
@@ -203,7 +203,7 @@ pub fn open_inner_author(of: &[u8; 32], key: &Secret32, sealed: &[u8]) -> Result
     open_padded(kdf::INNER_AUTHOR, power_of_two, key, of, sealed)
 }
 
-/// What a succession of `actor` tells those behind it, under a read key of their thing (spec/crypto.md §4 Told).
+/// What a succession of `actor` tells those behind it, under a data key of their thing (spec/crypto.md §4 Told).
 pub fn seal_told(actor: &ActorId, key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
     seal_padded(kdf::TOLD, coarse, key, actor.as_bytes(), plaintext, rng)
 }
@@ -235,7 +235,7 @@ mod tests {
     fn a_joint_seal_takes_every_key() {
         let mut rng = SeededRng::from_u64(0);
         let (a, b) = (kem(1), kem(2));
-        let to = [ActorKeyId([1; 32]), ActorKeyId([2; 32])];
+        let to = [ActingKeyId([1; 32]), ActingKeyId([2; 32])];
         let slot = SealSlot { of: THING.as_bytes(), key: &KEY.0, actor: &M, to: &to };
         let v = make_seal(&slot, &[a.public(), b.public()], &sec(7), &mut rng).unwrap();
         assert_eq!(open_seal(&slot, &[&a, &b], &v), Ok(sec(7)));
@@ -255,7 +255,7 @@ mod tests {
     fn what_a_seal_names() {
         let mut rng = SeededRng::from_u64(0);
         let a = kem(1);
-        let (k1, k2) = (ActorKeyId([1; 32]), ActorKeyId([2; 32]));
+        let (k1, k2) = (ActingKeyId([1; 32]), ActingKeyId([2; 32]));
         let one = [k1];
         let slot = SealSlot { of: THING.as_bytes(), key: &KEY.0, actor: &M, to: &one };
         assert_eq!(open_seal(&slot, &[&a], &Value::Enum(2, None)), Err(Error::UnknownSuite(2)));

@@ -45,7 +45,7 @@ In the order in which the principles build.
 | spec/permissions.md | a thing says who may do what with it, by grants to actors, and nothing else does |
 | spec/actors.md | a thing has grants, an actor has keys; whoever judges a commit sees the actor's keys and nothing behind them |
 | spec/validity.md | a part stands by its reasons: what it rests on was given by something that stands, and nothing that stands has taken it away |
-| spec/keys.md | a thing has one read key at a time, sealed to every actor that reads it; a writer replaces it wherever adding seals cannot bring it to what the grants ask |
+| spec/keys.md | a thing has one data key at a time, sealed to every actor that reads it; a writer replaces it wherever adding seals cannot bring it to what the grants ask |
 | spec/crypto.md | suite 1 fixes every algorithm and derivation |
 | spec/links.md | a link is an actor L granted on the target with may-grant, whose keys come of the seed in the link's text; redeeming is a may-grant grant by L |
 | spec/sync.md | how sync goes, its words, and what every node does alike |
@@ -101,7 +101,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Snapshot**: a commit whose deltas stand for aspects' states (spec/commits.md §2, spec/crdt.md §8).
 
 ### Actors
-- **Actor**: whoever may hold a role: an identity of its own, no thing, named by the hash of its record, which holds its first **key set**: a key for each **level**, admin, write and read. **Managed**: the actor of a thing, whose keys are replaced; **fixed**: any other (spec/actors.md §1).
+- **Actor**: whoever may hold a role: an identity of its own, no thing, named by the hash of its record, which holds its first **key set**: an **acting key** for each **level**, admin, write and read. **Owned**: the actor of a thing, whose keys are replaced; **freestanding**: any other (spec/actors.md §1).
 - **Authored**: said of a commit that a node takes to be its author's (spec/actors.md §4). One that is not is **hidden** (spec/actors.md §4.3).
 - **Behind** an actor: those with a role on the thing whose actor it is (spec/actors.md §6).
 - **Key unit**: an actor's record and successions, in the open (spec/actors.md §1).
@@ -131,12 +131,12 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Due**: when a thing's key must be replaced (spec/keys.md §4). **Rotation**: a role commit making a new one (spec/keys.md §5).
 - **Floor**: how far back an actor granted **without history** reads (spec/keys.md §8).
 - **History entry**: what hands on a key's predecessors (spec/keys.md §7).
-- **Key record**, **key ID**: a read key's public statement beside the grants, and its hash (spec/keys.md §1).
+- **Key record**, **key ID**: a data key's public statement beside the grants, and its hash (spec/keys.md §1).
 - **Lost**, **retain**: dropping what a node can no longer read, and the read-only copy it may keep (spec/keys.md §12, §13).
 - **Passing on**: when a node may encrypt another's content under a key (spec/keys.md §10).
 - **Re-seal**: adding the seal a reading actor lacks (spec/keys.md §6).
 - **Roles secret**: what opens the other things' role commits a unit carries, and no content (spec/crypto.md §3).
-- **Seal**: a read key sealed to one actor, to its current keys for read together (spec/keys.md §3).
+- **Seal**: a data key sealed to one actor, to its current keys for read together (spec/keys.md §3).
 - **Spent** key: one whose record and seals nothing needs (spec/keys.md §9).
 
 ### Nodes and sync

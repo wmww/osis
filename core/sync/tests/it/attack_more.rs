@@ -224,7 +224,7 @@ struct Fork {
     t: Tid,
     f: osis_base::ActorId,
     /// Mallory's key of F for admin from before the revokes.
-    old: osis_crypto::ActingKeys,
+    old: osis_crypto::ActingSecrets,
     n: usize,
     cap: u64,
     /// What the store had before, and what node 0 wrote since.
@@ -284,7 +284,7 @@ impl Fork {
         let admin = w.engine(1).core.actor(&a0.actor).unwrap().keys.at(Role::Admin).id();
         let own = w.engine(1).identity().key().clone();
         let old = ear.secrets(&own).into_iter().find(|s| s.id() == admin).unwrap();
-        let old = osis_crypto::ActingKeys::new(a0.actor, [old]).unwrap();
+        let old = osis_crypto::ActingSecrets::new(a0.actor, [old]).unwrap();
         // the two sides, each with nobody of the other
         let sides = [vec![0], vec![1, 2]];
         for (i, j) in sides[0].iter().flat_map(|i| sides[1].iter().map(move |j| (*i, *j))) {
@@ -336,7 +336,7 @@ impl Fork {
         self.stands(&format!("node {i} wrote {n}"));
     }
     /// `by` stamps `n` blobs of nothing, given to the store.
-    fn junk(&mut self, by: &osis_crypto::ActingKeys, n: usize) {
+    fn junk(&mut self, by: &osis_crypto::ActingSecrets, n: usize) {
         let (unit, mut rng) = (Unit::Kept(self.t), osis_crypto::SeededRng::from_u64(self.n as u64));
         for _ in 0..n {
             self.n += 1;
@@ -380,12 +380,12 @@ fn a_rival_of_replaced_keys_pushes_nobody_out() {
         let mut rng = osis_crypto::SeededRng::from_u64(9);
         let ts = osis_base::Ts::make(x.w.node_now(1), 0).unwrap();
         for _ in 0..6 {
-            let k = osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::random(&mut rng));
-            let gives = osis_base::Gives::Whole(osis_base::LevelKeys::one(k.key().clone()));
+            let k = osis_crypto::ActingSecret::from_seed(&osis_crypto::Secret32::random(&mut rng));
+            let gives = osis_base::Gives::Admin(osis_base::ActingKeySet::one(k.key().clone()));
             let s = osis_commit::SignedSuccession::make(&x.old, [of], [], gives, ts, None, &mut rng).unwrap().0;
             x.w.write(1, |e| e.learn_records(vec![osis_commit::Record::Succession(std::sync::Arc::new(s))])).unwrap();
             x.w.run();
-            x.junk(&osis_crypto::ActingKeys::new(x.f, [k]).unwrap(), 3);
+            x.junk(&osis_crypto::ActingSecrets::new(x.f, [k]).unwrap(), 3);
             x.stands("a set more");
         }
         // another it lets in

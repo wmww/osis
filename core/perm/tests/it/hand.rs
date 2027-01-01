@@ -51,11 +51,11 @@ pub fn give(p: &mut Perm, commits: &[Commit], successions: &[Succession]) {
     p.end_batch();
 }
 fn replacing(s: &Succession, held: &[Succession]) -> Succession {
-    let lower = |s: &Succession| matches!(s.gives, Gives::Keys(k) if k.admin.is_none());
-    let has = |k: &Keys| if lower(s) { Some(k.write) } else { k.admin }.is_some_and(|k| s.signed.contains(&k));
+    let write = |s: &Succession| matches!(s.gives, Gives::Keys(k) if k.admin.is_none());
+    let has = |k: &Keys| if write(s) { Some(k.write) } else { k.admin }.is_some_and(|k| s.signed.contains(&k));
     let sets = held.iter().filter_map(|x| if let Gives::Keys(k) = x.gives { Some((x.id, k)) } else { None }).chain([ANN, F, ZED, BEN].iter().filter(|a| act(**a) == s.actor).map(|a| (SuccessionId::first(&s.actor), Keys::one(key(10 * a)))));
     let of: Vec<SuccessionId> = sets.filter(|x| has(&x.1)).map(|x| x.0).collect();
-    let named = s.names.iter().any(|n| *n == SuccessionId::first(&s.actor) || held.iter().any(|x| x.id == *n && (lower(s) || !lower(x))));
+    let named = s.names.iter().any(|n| *n == SuccessionId::first(&s.actor) || held.iter().any(|x| x.id == *n && (write(s) || !write(x))));
     Succession { names: if named { s.names.clone() } else { s.names.iter().copied().chain(of).collect() }, ..s.clone() }
 }
 pub fn reads(p: &Perm, id: usize) -> Option<Content> {
@@ -120,7 +120,7 @@ fn an_admin_with_nothing_to_say_says_that() {
     assert!(!empty(&p, ZED, 30, &[11]));
 }
 
-// spec/actors.md §2, §4.2: a lower succession that gives again the write key it is signed with asks nothing of what that signs, before or after.
+// spec/actors.md §2, §4.2: a read succession asks nothing of what the write key it is signed with signs, before or after.
 #[test]
 fn the_read_key_alone() {
     let mut p = with(Role::Write, Role::Write);
@@ -162,16 +162,16 @@ fn a_writer_speaks_for_no_purge() {
     }
 }
 
-// spec/actors.md §4.2: 10 and 11 are rivals, and a lower succession takes the write keys of both. An admin's act by the key 11 gave did not
+// spec/actors.md §4.2: 10 and 11 are rivals, and a write succession takes the write keys of both. An admin's act by the key 11 gave did not
 // come by 10 for that. So a word against 10 speaks for it. (It was asked for one, and none could be given.)
 #[test]
-fn an_admin_key_does_not_come_by_a_rival_through_a_lower_set() {
+fn an_admin_key_does_not_come_by_a_rival_through_a_write_set() {
     let set = |a: u32, w: u32| Gives::Keys(Keys { admin: Some(key(a)), write: key(w), read: key(w) });
     let mut p = with(Role::Admin, Role::Admin);
     give(&mut p, &[], &[Succession { gives: set(21, 31), ..next(10, &[20], 21, 10, 10) }]);
-    let low = Succession { gives: Gives::Keys(Keys { admin: None, write: key(40), read: key(40) }), ..next(12, &[31, 32], 40, 12, 12) };
-    give(&mut p, &[], &[Succession { gives: set(22, 32), ..next(11, &[20], 22, 11, 11) }, low]);
-    // the key 11 gave, replaced in turn: that takes the lower set with it
+    let write = Succession { gives: Gives::Keys(Keys { admin: None, write: key(40), read: key(40) }), ..next(12, &[31, 32], 40, 12, 12) };
+    give(&mut p, &[], &[Succession { gives: set(22, 32), ..next(11, &[20], 22, 11, 11) }, write]);
+    // the key 11 gave, replaced in turn: that takes the write set with it
     give(&mut p, &[grant(by(14, F, 23, 14, 14), T, BEN, Some(Role::Admin), None)], &[Succession { gives: set(23, 33), ..next(13, &[22], 23, 13, 13) }]);
     let act = WriteId(cid(14), 0);
     assert_eq!(p.applies(&act), Some(false));
@@ -183,51 +183,51 @@ fn an_admin_key_does_not_come_by_a_rival_through_a_lower_set() {
 fn pair(a: u32, w: u32) -> Gives {
     Gives::Keys(Keys { admin: Some(key(a)), write: key(w), read: key(w) })
 }
-fn low(id: usize, signed: u32, gives: u32, ts: u64, at: u64) -> Succession {
+fn by_write(id: usize, signed: u32, gives: u32, ts: u64, at: u64) -> Succession {
     Succession { gives: Gives::Keys(Keys { admin: None, write: key(gives), read: key(gives) }), ..next(id, &[signed], 0, ts, at) }
 }
 fn named(s: Succession, l: &[usize]) -> Succession {
     Succession { names: l.iter().map(|&s| sid(s)).collect(), ..s }
 }
 
-// spec/actors.md §2: a writer behind F, revoked since, makes a lower succession of F's first set, dated before everything. Whoever goes by a
-// whole one is not asked against it: the text all had stays, with nobody to speak for it. Before any whole one came it does hide it.
+// spec/actors.md §2: a writer behind F, revoked since, makes a write succession of F's first set, dated before everything. Whoever goes by a
+// admin succession is not asked against it: the text all had stays, with nobody to speak for it. Before any admin one came it does hide it.
 #[test]
-fn a_revoked_writer_hides_nothing_under_a_whole_succession() {
-    for whole in [true, false] {
+fn a_revoked_writer_hides_nothing_under_an_admin_succession() {
+    for admin in [true, false] {
         let mut p = with(Role::Write, Role::Write);
         give(&mut p, &[text(by(9, F, 20, 5, 5))], &[]);
-        if whole {
+        if admin {
             give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
         }
-        give(&mut p, &[], &[low(11, 20, 40, 3, 20)]);
-        // (20 is an admin key too, and those a lower one leaves alone: the text is by the write key below)
+        give(&mut p, &[], &[by_write(11, 20, 40, 3, 20)]);
+        // (20 is an admin key too, and those a write one leaves alone: the text is by the write key below)
         assert_eq!(reads(&p, 9), Some(Content::Valid));
     }
-    for (whole, reading) in [(true, Content::Valid), (false, Content::Hidden)] {
+    for (admin, reading) in [(true, Content::Valid), (false, Content::Hidden)] {
         let mut p = with(Role::Write, Role::Write);
         give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 4, 4) }]);
         give(&mut p, &[text(by(9, F, 31, 5, 5))], &[]);
-        if whole {
+        if admin {
             give(&mut p, &[], &[Succession { gives: pair(22, 32), ..next(12, &[21], 22, 10, 10) }]);
         }
-        give(&mut p, &[], &[low(11, 31, 40, 3, 20)]);
+        give(&mut p, &[], &[by_write(11, 31, 40, 3, 20)]);
         assert_eq!(reads(&p, 9), Some(reading));
         assert!(!p.actors().goes_by(&act(F)).is_empty());
     }
 }
 
-// spec/actors.md §2, §4.2: lower, whole, lower, whole, each naming what it takes in: what was had under each key stands.
+// spec/actors.md §2, §4.2: write, admin, write, admin, each naming what it takes in: what was had under each key stands.
 #[test]
 fn a_chain_of_both_kinds() {
     let mut p = with(Role::Write, Role::Write);
     give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 2, 2) }]);
     give(&mut p, &[text(by(20, F, 31, 3, 3))], &[]);
-    give(&mut p, &[], &[low(11, 31, 41, 4, 4)]);
+    give(&mut p, &[], &[by_write(11, 31, 41, 4, 4)]);
     give(&mut p, &[text(by(21, F, 41, 5, 5))], &[]);
     give(&mut p, &[], &[named(Succession { gives: pair(22, 32), ..next(12, &[21], 22, 6, 6) }, &[11])]);
     give(&mut p, &[text(by(22, F, 32, 7, 7))], &[]);
-    give(&mut p, &[], &[low(13, 32, 42, 8, 8)]);
+    give(&mut p, &[], &[by_write(13, 32, 42, 8, 8)]);
     give(&mut p, &[text(by(23, F, 42, 9, 9))], &[]);
     give(&mut p, &[], &[named(Succession { gives: pair(23, 33), ..next(14, &[22], 23, 10, 10) }, &[13])]);
     give(&mut p, &[text(by(24, F, 33, 11, 11)), text(by(25, F, 41, 5, 11))], &[]);
@@ -457,11 +457,11 @@ fn a_date_takes_a_word_as_what_it_speaks_for() {
 fn keys_given_again_void_no_succession() {
     let x = Succession { gives: Gives::Keys(Keys { read: key(23), ..Keys::one(key(60)) }), ..next(20, &[20], 0, 20, 20) };
     let line = || vec![next(10, &[20], 21, 10, 10), next(11, &[21], 22, 11, 11), next(12, &[22], 23, 12, 12)];
-    let lower = Succession { gives: Gives::Keys(Keys { admin: None, write: key(60), read: key(22) }), ..next(20, &[20], 0, 20, 20) };
+    let write = Succession { gives: Gives::Keys(Keys { admin: None, write: key(60), read: key(22) }), ..next(20, &[20], 0, 20, 20) };
     let joined = vec![next(10, &[20], 21, 10, 10), next(11, &[20], 31, 11, 11), next(12, &[31], 32, 12, 12), next(13, &[32], 33, 13, 13), next(14, &[21, 33], 23, 14, 14)];
     let mut void = vec![];
     for (what, honest, made_up) in [
-        ("a key for read", line(), vec![lower]),
+        ("a key for read", line(), vec![write]),
         ("a key on a way on which the next was had", line(), vec![x, next(21, &[60], 22, 21, 21)]),
         ("one of two that a succession is signed with, on a way from the other", joined, vec![next(20, &[21], 60, 20, 20), next(21, &[60], 33, 21, 21), next(22, &[60], 61, 22, 22)]),
         ("a way that comes round to what a key was given by", vec![next(10, &[20], 21, 10, 10), next(11, &[21], 22, 11, 11), next(12, &[22], 25, 12, 12), next(13, &[25], 23, 13, 13)], vec![next(20, &[20], 22, 20, 20), next(21, &[20], 60, 20, 20), next(22, &[25], 60, 20, 20), next(5, &[60], 21, 20, 20)]),

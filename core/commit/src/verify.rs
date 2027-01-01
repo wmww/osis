@@ -3,7 +3,7 @@
 use crate::blob::{CommitBlob, Part};
 use crate::header::{EphClass, Form, Header};
 use crate::Error;
-use osis_base::{ActorKey, ActorId, CommitId, Tid};
+use osis_base::{ActingKey, ActorId, CommitId, Tid};
 use osis_crdt::{Checked, CounterRange, Delta, DeltaCtx, DeltaKind, Interner, PageSource, Piece, Snapshot, decode_checked, decode_delta, decode_snapshot, stream_checked, stream_delta};
 use osis_crypto::{Secret32, delta_hash};
 
@@ -173,7 +173,7 @@ fn check_types(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
 /// thing's dedup secret. Returns the decoded deltas in part order.
 pub fn verify_blob(
     blob: &CommitBlob,
-    keys: &[ActorKey],
+    keys: &[ActingKey],
     dedup: &dyn Fn(&Tid) -> Option<Secret32>,
     mut pages: Option<&mut dyn PageSource>,
 ) -> Result<Vec<Decoded>, Error> {

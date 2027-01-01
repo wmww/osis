@@ -9,7 +9,7 @@ use crate::Proof;
 use osis_base::{ActorId, BlobId, CreationRecord, Tid, Value};
 use osis_blob::Prefix;
 use osis_commit::Record;
-use osis_crypto::{ActorSecret, SeededRng, Secret32, ActingKeys};
+use osis_crypto::{ActingSecret, SeededRng, Secret32, ActingSecrets};
 
 /// The listener's transport key and the Hello challenge the examples' proofs are over.
 pub const TRANSPORT_KEY: [u8; 32] = [0x5e; 32];
@@ -28,7 +28,7 @@ pub struct Fixture {
     pub tid: Tid,
     /// Its thing unit's name.
     pub unit: osis_blob::UnitName,
-    pub writer: ActingKeys,
+    pub writer: ActingSecrets,
 }
 
 impl Fixture {
@@ -39,7 +39,7 @@ impl Fixture {
         Fixture {
             tid: t(b),
             unit: osis_blob::Unit::Thing(t(b)).name(),
-            writer: ActingKeys::new(ActorId::from_bytes([b + 2; 32]), [ActorSecret::from_seed(&s32(b + 1))]).expect("one key"),
+            writer: ActingSecrets::new(ActorId::from_bytes([b + 2; 32]), [ActingSecret::from_seed(&s32(b + 1))]).expect("one key"),
         }
     }
 
@@ -73,8 +73,8 @@ fn cursor(b: u8) -> Cursor {
 
 /// An actor's proof over the examples' challenge and transport key.
 pub fn proof(b: u8) -> Proof {
-    let key = ActorSecret::from_seed(&s32(b));
-    Proof::sign(&ActingKeys::new(ActorId::from_bytes([b; 32]), [key]).expect("one key"), false, &CHALLENGE, &TRANSPORT_KEY, &mut rng()).expect("signs")
+    let key = ActingSecret::from_seed(&s32(b));
+    Proof::sign(&ActingSecrets::new(ActorId::from_bytes([b; 32]), [key]).expect("one key"), false, &CHALLENGE, &TRANSPORT_KEY, &mut rng()).expect("signs")
 }
 
 /// `(name, message)` for every kind, in kind order, plus variants of the sum types.

@@ -3,7 +3,7 @@
 
 use osis_base::{ActorId, CommitId, Role, Tid, Value};
 use osis_blob::{Certificates, Unit};
-use osis_crypto::{ActorSecret, NodeRng, Secret32, SeededRng, ActingKeys};
+use osis_crypto::{ActingSecret, NodeRng, Secret32, SeededRng, ActingSecrets};
 use osis_engine::sync::{By, Roles};
 use osis_proto::msg::Flow;
 use osis_proto::{Id, Msg, Proof, SourceClass, UnitsKind};
@@ -40,7 +40,7 @@ fn proof(actor: ActorId, after: u8) -> Proof {
     static MADE: std::sync::Mutex<BTreeMap<(ActorId, u8), Proof>> = std::sync::Mutex::new(BTreeMap::new());
     MADE.lock().unwrap().entry((actor, after)).or_insert_with(|| {
         let seed = osis_base::hash::hash(&[actor.as_bytes(), &[after][..]].concat());
-        let s = ActingKeys::new(actor, [ActorSecret::from_seed(&Secret32::from_bytes(seed))]).unwrap();
+        let s = ActingSecrets::new(actor, [ActingSecret::from_seed(&Secret32::from_bytes(seed))]).unwrap();
         Proof::sign(&s, false, &[0; 32], &[0; 32], &mut SeededRng::from_u64(0)).unwrap()
     }).clone()
 }

@@ -28,7 +28,7 @@ fn budget_minimal_commit() {
     let d = encode_delta(&Delta { nonce: [1; 16], fragment }, &writer_ctx(form, Kind::Content, at, author, 1, 2), None).unwrap();
     let mut b = CommitBuilder::new(Kind::Content, at, form);
     b.aspects.push(AspectWrite::new(Tid::from_bytes([3; 24]), Ak::new("app:title.0").unwrap(), 1, 2, d));
-    let by = osis_crypto::ActingKeys::new(author, [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]))]).unwrap();
+    let by = osis_crypto::ActingSecrets::new(author, [osis_crypto::ActingSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]))]).unwrap();
     let c = b.build(&by, &[], &|_: &Tid| Some(osis_crypto::Secret32::from_bytes([1; 32])), &mut MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit;
     assert_budget("minimal content commit plaintext", c.encode().len(), 350 + osis_crypto::SIGNATURE_LEN);
 }

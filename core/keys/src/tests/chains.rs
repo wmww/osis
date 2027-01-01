@@ -2,8 +2,8 @@
 
 use super::{Succeeded, succ, actor_view, at, commit, said};
 use crate::{Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, Succeed, ThingKeys, derived_id, due, granted, hide, missing, rest, well_formed};
-use osis_base::{ActorId, ActorKey, Gives, KeyId, LevelKeys, Role, Tid};
-use osis_crypto::{ActorSecret, Secret32, SeededRng};
+use osis_base::{ActorId, ActingKey, Gives, KeyId, ActingKeySet, Role, Tid};
+use osis_crypto::{ActingSecret, Secret32, SeededRng};
 use osis_schema::core_types::{ActorNames, Keys, Secrets, Seeds};
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,17 +18,17 @@ fn act(n: u8) -> ActorId {
     super::act(n + 1)
 }
 /// The one key of actor `act(n)`.
-fn secret(n: u8) -> ActorSecret {
-    static ALL: OnceLock<Vec<ActorSecret>> = OnceLock::new();
-    ALL.get_or_init(|| (0..20).map(|n| ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))).collect())[usize::from(n)].clone()
+fn secret(n: u8) -> ActingSecret {
+    static ALL: OnceLock<Vec<ActingSecret>> = OnceLock::new();
+    ALL.get_or_init(|| (0..20).map(|n| ActingSecret::from_seed(&Secret32::from_bytes([n; 32]))).collect())[usize::from(n)].clone()
 }
 fn ring_of(n: u8) -> Ring {
     let mut r = Ring::default();
     r.act_as(&act(n), secret(n));
     r
 }
-fn one(key: &ActorKey) -> LevelKeys {
-    LevelKeys::one(key.clone())
+fn one(key: &ActingKey) -> ActingKeySet {
+    ActingKeySet::one(key.clone())
 }
 
 /// X's parts as every node holds them, with one writer's ring.
@@ -157,7 +157,7 @@ proptest! {
 fn a_derived_key_becomes_an_ordinary_one() {
     let mut s = Scene::new();
     let (guest, f1, f2) = (act(5), secret(12), secret(13));
-    let next = |n: u8, by: &ActorSecret, k: &ActorSecret| Succeeded { id: succ(n), by: vec![by.id()], gives: Gives::Whole(one(k.key())) };
+    let next = |n: u8, by: &ActingSecret, k: &ActingSecret| Succeeded { id: succ(n), by: vec![by.id()], gives: Gives::Admin(one(k.key())) };
     let first = next(1, &f1, &f2);
     s.actors.insert(F, Arc::new(actor_view(&one(f1.key()), std::slice::from_ref(&first), |_| true)));
     [&f1, &f2].into_iter().for_each(|k| s.ring.act_as(&F, k.clone()));
@@ -271,7 +271,7 @@ fn a_key_nothing_carries_is_added_to_the_history() {
 
 /// F with its first set, the seeds of it sealed on the thing behind it to admin 0, writer 5 and reader 6.
 struct Account {
-    first: LevelKeys,
+    first: ActingKeySet,
     successions: Vec<Succeeded>,
     roles: BTreeMap<ActorId, Role>,
     actors: Actors,
@@ -283,7 +283,7 @@ struct Account {
 impl Account {
     fn new(rng: &mut SeededRng) -> Account {
         let [a, w, r] = [15, 16, 17].map(secret);
-        let first = LevelKeys { admin: a.key().clone(), write: Some(w.key().clone()), read: Some(r.key().clone()) };
+        let first = ActingKeySet { admin: a.key().clone(), write: Some(w.key().clone()), read: Some(r.key().clone()) };
         let mut out = Account { first, successions: Vec::new(), roles: [(act(0), Role::Admin), (act(5), Role::Write), (act(6), Role::Read)].into(), actors: Scene::new().actors, parts: Vec::new(), rings: [0, 5, 6, 7].map(|n| (n, ring_of(n))).into() };
         out.view();
         [a, w, r].into_iter().for_each(|k| out.rings.get_mut(&0).unwrap().act_as(&F, k));
@@ -363,7 +363,7 @@ fn an_actors_seeds_reach_whom_the_grants_name() {
     a.roles.insert(act(7), Role::Read);
     assert_eq!(a.reseal(0, rng).len(), 1);
     assert_eq!(all(&a), [3, 0, 0, 1]);
-    let on: BTreeSet<_> = a.rings[&0].secrets(&F).map(ActorSecret::id).collect();
+    let on: BTreeSet<_> = a.rings[&0].secrets(&F).map(ActingSecret::id).collect();
     let earlier = a.with(0, |b, r| b.earlier(r, &on, &BTreeSet::new()));
     assert_eq!(earlier.len(), 2, "those for read alone");
     assert!(a.with(0, |b, r| b.earlier(r, &on, &earlier.keys().map(|n| n.key).collect())).is_empty(), "each once");

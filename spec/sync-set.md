@@ -4,7 +4,7 @@
 **Principle:** a node holds exactly its node closure: what its node root reaches by strongs, each thing as the node's role there gives. Strongs decide what a node holds, roles only how. There is no other list, and nothing waits for a peer that is not connected.
 
 ## 1. Node root
-- **The node's actor**: a fixed actor (spec/actors.md §1), whose key never leaves the node.
+- **The node's actor**: a freestanding actor (spec/actors.md §1), whose key never leaves the node.
 - **Node root** N: a thing as any, minted with the node's actor, from which the node closure starts (§2). The node makes both at its first start. On N stand:
   - `holds.0`: the node's strongs;
   - `clients^.0`: whom the node acts for;

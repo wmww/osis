@@ -108,7 +108,7 @@ impl Engine {
     /// Whether key `k` of `t` is held.
     #[doc(hidden)]
     pub fn opens(&self, t: &Tid, k: &osis_base::KeyId) -> bool {
-        self.judged(|st| st.read_key(t, k).is_some())
+        self.judged(|st| st.data_key(t, k).is_some())
     }
 
     /// The keys of `t` this node holds a secret of, one it opens alone and one it has a roles secret of
@@ -147,7 +147,7 @@ impl Engine {
     pub fn keys_stand(&self, t: &Tid) -> (usize, usize, bool, usize) {
         self.judged(|st| {
             let now = st.thing_keys(t).current();
-            (now.len(), now.iter().filter(|k| st.read_key(t, k).is_some()).count(), st.writes_keys(t) && st.rotation_why(t).is_some(), st.seals_owed(t).len())
+            (now.len(), now.iter().filter(|k| st.data_key(t, k).is_some()).count(), st.writes_keys(t) && st.rotation_why(t).is_some(), st.seals_owed(t).len())
         })
     }
 
@@ -303,15 +303,15 @@ impl Engine {
         self.commit_hostile(m)
     }
 
-    /// Signs a succession of `f` naming `names`, as a hostile writer: a lower one, or a whole one. This node takes it for what it is.
+    /// Signs a succession of `f` naming `names`, as a hostile writer: a write succession, or an admin one. This node takes it for what it is.
     #[doc(hidden)]
-    pub fn succeed_naming(&mut self, f: ActorId, names: &[osis_base::SuccessionId], lower: bool) -> Result<osis_commit::Record> {
+    pub fn succeed_naming(&mut self, f: ActorId, names: &[osis_base::SuccessionId], write: bool) -> Result<osis_commit::Record> {
         use osis_base::Gives;
-        let level = if lower { osis_base::Role::Write } else { osis_base::Role::Admin };
+        let level = if write { osis_base::Role::Write } else { osis_base::Role::Admin };
         let by = self.core.acting_keys(&f, level).ok_or(Error::NotActing(f))?;
         self.run(|tx| {
-            let key = osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::random(&mut *tx.rng)).key().clone();
-            let gives = if lower { Gives::Lower { write: key, read: None } } else { Gives::Whole(osis_base::LevelKeys::one(key)) };
+            let key = osis_crypto::ActingSecret::from_seed(&osis_crypto::Secret32::random(&mut *tx.rng)).key().clone();
+            let gives = if write { Gives::Write { write: key, read: None } } else { Gives::Admin(osis_base::ActingKeySet::one(key)) };
             let ts = tx.core.next_ts();
             let (s, _) = osis_commit::SignedSuccession::make(&by, names.iter().copied(), [], gives, ts, None, &mut *tx.rng)?;
             Ok(osis_commit::Record::Succession(std::sync::Arc::new(s)))
@@ -391,7 +391,7 @@ impl Engine {
         let mut ev = osis_store::Evidence::of(keys, backend);
         let tids: std::collections::BTreeSet<Tid> = self.all_aspects()?.into_iter().map(|(t, _)| t).collect();
         for t in tids {
-            ev.secrets.extend(self.core.read_keys_of(&t).iter().map(|(_, k)| *k.secret().expose()));
+            ev.secrets.extend(self.core.data_keys_of(&t).iter().map(|(_, k)| *k.secret().expose()));
             ev.secrets.extend(self.core.roles_secrets(&t).iter().map(|s| *s.expose()));
         }
         Ok(osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)))

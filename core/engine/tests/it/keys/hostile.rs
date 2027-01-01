@@ -5,7 +5,7 @@ use super::*;
 use osis_base::{KeyId, Value};
 use osis_commit::CommitBlob;
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_crypto::{ReadKey, Secret32};
+use osis_crypto::{DataKey, Secret32};
 use osis_engine::flows::Lowering;
 use osis_schema::{Codec, RawKey};
 use osis_schema::core_types::{Keys, SealId, Secrets};
@@ -29,13 +29,13 @@ fn showing(pack: &Package, keep: &[&str]) -> Package {
 }
 
 /// A key record of `t` by one who made `key`, and its ID.
-fn record(t: &Tid, key: &ReadKey, n: u64) -> (KeyId, ct::KeyRecord) {
+fn record(t: &Tid, key: &DataKey, n: u64) -> (KeyId, ct::KeyRecord) {
     let r = ct::KeyRecord { suite: 1, n, check: key.check(t), floor: 0, base: None };
     (osis_keys::key_id(t, &r), r)
 }
 
-fn made_up() -> ReadKey {
-    ReadKey::new(Secret32::from_bytes([5; 32]))
+fn made_up() -> DataKey {
+    DataKey::new(Secret32::from_bytes([5; 32]))
 }
 
 impl World {
@@ -122,10 +122,10 @@ fn the_lies_of_a_writer() {
     let lies: [(&str, Lie); 4] = [
         ("a stranger's seal", |_, k, keys, secrets| {
             let b = SealId { key: *k, actor: osis_base::ActorId::from_bytes([7; 32]) };
-            keys.sealed_to.insert(b, [osis_base::ActorKeyId([8; 32])].into());
+            keys.sealed_to.insert(b, [osis_base::ActingKeyId([8; 32])].into());
             secrets.seals.insert(b, Value::Bytes(vec![7; 1200]));
         }),
-        ("a false key", |w, k, keys, _| drop(keys.sealed_to.insert(SealId { key: *k, actor: w.who("F") }, [osis_base::ActorKeyId([8; 32])].into()))),
+        ("a false key", |w, k, keys, _| drop(keys.sealed_to.insert(SealId { key: *k, actor: w.who("F") }, [osis_base::ActingKeyId([8; 32])].into()))),
         ("another's seal", |w, k, keys, secrets| {
             let [n, one] = ["F", "#1"].map(|a| SealId { key: *k, actor: w.who(a) });
             let (to, sealed) = (keys.sealed_to.remove(&n).unwrap(), secrets.seals.remove(&n).unwrap());
@@ -268,8 +268,8 @@ fn a_record_signed_again_beside_a_key() {
 fn an_actor_that_nothing_seals_to() {
     let mut w = shared(4, &[("#1", Admin), ("#2", Write), ("#3", Read)]);
     let (t, me) = (w.is("t"), w.who("#1"));
-    let k = osis_base::ActorKey::new([7; osis_base::SIGN_KEY_LEN], [0xff; osis_base::KEM_KEY_LEN]);
-    let bad = osis_base::ActorRecord { keys: osis_base::LevelKeys::one(k), kind: osis_base::ActorKind::Fixed, nonce: [0; 32] };
+    let k = osis_base::ActingKey::new([7; osis_base::SIGN_KEY_LEN], [0xff; osis_base::KEM_KEY_LEN]);
+    let bad = osis_base::ActorRecord { keys: osis_base::ActingKeySet::one(k), kind: osis_base::ActorKind::Freestanding, nonce: [0; 32] };
     w.nodes.iter_mut().for_each(|p| _ = p.engine.learn_records(vec![osis_commit::Record::Actor(bad.clone())]).unwrap());
     w.nodes[1].engine.grant_by(&t, bad.id(), &grant(Read), me).unwrap().unwrap();
     w.tell();

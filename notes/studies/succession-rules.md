@@ -15,7 +15,7 @@ Ann and Ben replace F's keys apart, A then B. Cat writes with B's keys for a wee
 - **Before D**, who meets A and B at once asks a key of both. A writer beside both signs with two keys.
 
 ## The read key alone
-It is a lower succession that gives again the write key it is signed with. A commit by that key is of the new set too, so nothing is asked of it and no word is due when readers change. Beside it, who has an old write key makes a lower rival as beside any lower one: who had the honest one stays, who comes new sees two ends, and nothing signed by the old key counts, once a succession that replaced it is on the line. An honest one that joins both holds the write key such a rival gave again, so it has to put that out: else the old key's texts count from then on. So it is with any end of which it does not know who made it: what is honest there comes back by a word, and no end is left over.
+It is a read succession: one that gives again the write key it is signed with. A commit by that key is of the new set too, so nothing is asked of it and no word is due when readers change. Beside it, who has an old write key makes a rival as beside any write succession: who had the honest one stays, who comes new sees two ends, and nothing signed by the old key counts, once a succession that replaced it is on the line. An honest one that joins both holds the write key such a rival gave again, so it has to put that out: else the old key's texts count from then on. So it is with any end of which it does not know who made it: what is honest there comes back by a word, and no end is left over.
 
 ## The hostile side
 - **Who holds replaced keys** makes rivals alone, wherever it puts out, joins or hands over what.
@@ -25,7 +25,7 @@ It is a lower succession that gives again the write key it is signed with. A com
 - **Who left as admin with an empty list** takes along whom it let in: it could have revoked them. A second leave of another list, dated back, is a fork for who comes new.
 - **Who left as less than an admin** cannot be told from two who race for a link of one use, so its leaves never strike each other, and what it signs from before its leave stands until an admin's node closes it (spec/permissions.md §2.5): better one too many let in, which is seen and ended, than honest people thrown out.
 - **Two honest leaves of one admin made apart, with lists that differ**, are such a fork too, until an admin of T revokes that actor anew. A node vouches for one leave against the other only for what it had by the limit of spec/validity.md §1.8 (In time): else who left has an admin who was away vouch for a leave dated back.
-- **Replaced write keys**, where a whole succession comes whose author had not heard of the lower one: what they signed after that lower one, and somebody had before the whole one, counts. Asking about every lower one held would let whoever has an old write key hide honest text by one dated back.
+- **Replaced write keys**, where an admin succession comes whose author had not heard of the write succession: what they signed after that one, and somebody had before the admin succession, counts. Asking about every write succession held would let whoever has an old write key hide honest text by one dated back.
 
 ## Modelled
 core/test/roles-model. Each rule has a story that fails without it (`Off` in `model.rs`; `tests/attack.rs`).

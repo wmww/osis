@@ -7,7 +7,7 @@ use crate::{codec_enum, codec_struct};
 use crate::keys::Aspect;
 use crate::path::{Path, PathError, PathErrorKind};
 use crate::statics::CORE;
-use osis_base::{ActorId, ActorKeyId, Ak, CommitId, CreationRecord, KeyId, Ref, Role, Value, Time, Weak};
+use osis_base::{ActorId, ActingKeyId, Ak, CommitId, CreationRecord, KeyId, Ref, Role, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
@@ -83,10 +83,10 @@ codec_struct! {
     pub struct Grant { 0 role: Role, 1 may_grant: bool, 2 floor: Option<u64> }
 }
 codec_struct! {
-    /// One read key as everyone holding the grants sees it (spec/keys.md §1); `base`: the mint
-    /// admin's read-level key it derives from (spec/keys.md §2).
+    /// One data key as everyone holding the grants sees it (spec/keys.md §1); `base`: the mint
+    /// admin's acting key for read it derives from (spec/keys.md §2).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 floor: u64, 4 base: Option<ActorKeyId> }
+    pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 floor: u64, 4 base: Option<ActingKeyId> }
 }
 codec_struct! {
     /// A seal, by the key it holds and its actor.
@@ -96,7 +96,7 @@ codec_struct! {
 codec_struct! {
     /// `keys.0`: what a part adds to a thing's keys in the clear (spec/wire.md §7).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Keys { 0 records: BTreeMap<KeyId, KeyRecord>, 1 sealed_to: BTreeMap<SealId, BTreeSet<ActorKeyId>>, 2 carries: BTreeMap<KeyId, BTreeSet<KeyId>> }
+    pub struct Keys { 0 records: BTreeMap<KeyId, KeyRecord>, 1 sealed_to: BTreeMap<SealId, BTreeSet<ActingKeyId>>, 2 carries: BTreeMap<KeyId, BTreeSet<KeyId>> }
 }
 codec_struct! {
     /// A history entry at one key (spec/keys.md §7): `sealed` the secrets of the keys the part's
@@ -113,17 +113,17 @@ codec_struct! {
 codec_struct! {
     /// Which seal of a seed: of key `key` of actor `of`, to actor `to`.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct SeedId { 0 of: ActorId, 1 key: ActorKeyId, 2 to: ActorId }
+    pub struct SeedId { 0 of: ActorId, 1 key: ActingKeyId, 2 to: ActorId }
 }
 codec_struct! {
     /// A seal of a seed: `keys` those of its actor it is sealed to, `sealed` a `sealed` value.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct SeedSeal { 0 keys: BTreeSet<ActorKeyId>, 1 sealed: Value }
+    pub struct SeedSeal { 0 keys: BTreeSet<ActingKeyId>, 1 sealed: Value }
 }
 codec_struct! {
     /// A superseded read key of an actor.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct SeedName { 0 of: ActorId, 1 key: ActorKeyId }
+    pub struct SeedName { 0 of: ActorId, 1 key: ActingKeyId }
 }
 codec_struct! {
     /// What `seeds.0` hides (spec/keys.md §9): seals of seeds, and the seeds of earlier read keys.
@@ -277,7 +277,7 @@ pub type Grants = BTreeMap<ActorId, Grant>;
 /// What `actor.0` hides: per actor, what opens its record's commitment to the thing (`osis_crypto::actor_of`). One that does not is
 /// as absent.
 pub type ActorNames = BTreeMap<ActorId, [u8; 32]>;
-/// What `actor.0` and `seeds.0` hold: hidden values by read key (`osis_crypto::seal_hidden`).
+/// What `actor.0` and `seeds.0` hold: hidden values by data key (`osis_crypto::seal_hidden`).
 pub type Hidden = BTreeMap<KeyId, Vec<u8>>;
 
 pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);

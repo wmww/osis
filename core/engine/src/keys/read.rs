@@ -6,9 +6,9 @@
 use super::Secret;
 use crate::engine::{State, thing_run};
 use osis_base::memo::{Cutoff, Memo};
-use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role, Tid};
+use osis_base::{ActorId, ActingKeyId, CommitId, KeyId, Role, Tid};
 use osis_commit::RoleHead;
-use osis_crypto::{ReadKey, Secret32};
+use osis_crypto::{DataKey, Secret32};
 use osis_perm::{Side, WriteId};
 use osis_keys::{Actors, Counts, Grants, Readers, RoleLog, Said, Seal, ThingKeys, Why};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,7 +26,7 @@ pub(crate) struct Views {
     /// `State::secrets_of`.
     pub(crate) secrets: Memo<ActorId, super::seeds::Pairs> = "keys: an actor's seeds",
     /// `State::pair_of`.
-    pub(crate) pairs: Memo<(ActorId, ActorKeyId), super::seeds::Pairs> = "keys: a seed's pairs",
+    pub(crate) pairs: Memo<(ActorId, ActingKeyId), super::seeds::Pairs> = "keys: a seed's pairs",
     /// `State::seals_of`.
     pub(crate) seals: Cutoff<ActorId, Arc<osis_keys::SealsOf>> = "keys: seals of an actor's seeds",
     /// `State::actors_of`.
@@ -38,7 +38,7 @@ pub(crate) struct Views {
     /// `State::role_reading`.
     readings: Memo<Tid, Arc<Reading>> = "keys: role commits",
     /// `State::seeds_due`.
-    pub(crate) seeds_due: Cutoff<(Tid, ActorId), BTreeMap<osis_base::ActorKeyId, osis_keys::SeedWhy>> = "keys: an actor's due",
+    pub(crate) seeds_due: Cutoff<(Tid, ActorId), BTreeMap<osis_base::ActingKeyId, osis_keys::SeedWhy>> = "keys: an actor's due",
     /// `State::thing_keys`.
     rows: Cutoff<Tid, Arc<ThingKeys>> = "keys: row",
     /// `State::keys_may`.
@@ -46,7 +46,7 @@ pub(crate) struct Views {
     /// `State::key_readers`.
     readers: Cutoff<Tid, Arc<Readers>> = "keys: readers",
     /// `State::derived_keys`.
-    derived: Memo<Tid, Arc<BTreeMap<KeyId, (ActorKeyId, ReadKey)>>> = "keys: derived",
+    derived: Memo<Tid, Arc<BTreeMap<KeyId, (ActingKeyId, DataKey)>>> = "keys: derived",
     /// `State::unspent`.
     unspent: Cutoff<Tid, Arc<Unspent>> = "keys: unspent",
     /// `State::rotation_why`.
@@ -295,7 +295,7 @@ impl State {
     /// The keys of `t` derived from the seeds held of its mint admin's keys for read, each
     /// with its base (spec/keys.md §2): none of a thing whose first commit made it a key of its own, as it never was
     /// derived.
-    pub(crate) fn derived_keys(&self, t: &Tid) -> Arc<BTreeMap<KeyId, (ActorKeyId, ReadKey)>> {
+    pub(crate) fn derived_keys(&self, t: &Tid) -> Arc<BTreeMap<KeyId, (ActingKeyId, DataKey)>> {
         self.keys.derived.get(t, || {
             // Invariant (security): anyone may sign a thing's record again beside a key of theirs, so only a valid
             // part says so. One that is not leaves the thing deriving (`derives_from`), and its keys are these
@@ -309,7 +309,7 @@ impl State {
     }
 
     /// Key `id` of `t`, where this node holds it.
-    pub(crate) fn read_key(&self, t: &Tid, id: &KeyId) -> Option<ReadKey> {
+    pub(crate) fn data_key(&self, t: &Tid, id: &KeyId) -> Option<DataKey> {
         match self.ix.opened.get(&(*t, *id)) {
             Some(Secret::Key(k, _)) => Some(k.clone()),
             _ => self.derived_keys(t).get(id).map(|x| x.1.clone()),
@@ -331,8 +331,8 @@ impl State {
     }
 
     /// Every key of `t` held here, those opened before those derived.
-    pub(crate) fn read_keys_of(&self, t: &Tid) -> Vec<(KeyId, ReadKey)> {
-        let mut out: Vec<(KeyId, ReadKey)> = self.opened(t).filter_map(|(id, s)| if let Secret::Key(k, _) = s { Some((id, k.clone())) } else { None }).collect();
+    pub(crate) fn data_keys_of(&self, t: &Tid) -> Vec<(KeyId, DataKey)> {
+        let mut out: Vec<(KeyId, DataKey)> = self.opened(t).filter_map(|(id, s)| if let Secret::Key(k, _) = s { Some((id, k.clone())) } else { None }).collect();
         let own: BTreeSet<KeyId> = out.iter().map(|x| x.0).collect();
         out.extend(self.derived_keys(t).iter().filter(|(id, _)| !own.contains(*id)).map(|(id, (_, k))| (*id, k.clone())));
         out
@@ -340,14 +340,14 @@ impl State {
 
     /// The key this node writes `t` under (spec/keys.md §10): its newest current one, or the one derived
     /// from its mint admin's. None where it does not hold it.
-    pub(crate) fn write_key(&self, t: &Tid) -> Option<(KeyId, ReadKey)> {
+    pub(crate) fn write_key(&self, t: &Tid) -> Option<(KeyId, DataKey)> {
         if let Some(m) = self.derives_from(t) {
             let view = self.actor_view(&m)?;
             let derived = self.derived_keys(t);
             return derived.iter().filter(|(_, (base, _))| view.current(Role::Read).contains(base)).map(|(id, (_, k))| (*id, k.clone())).next();
         }
         let id = self.thing_keys(t).newest()?;
-        Some((id, self.read_key(t, &id)?))
+        Some((id, self.data_key(t, &id)?))
     }
 
     /// Whether key `id` of `t`, held here, counts (spec/keys.md §1), is frozen or is derived. One that counts is
@@ -393,7 +393,7 @@ impl State {
         if self.derives_from(t).is_some() {
             return None;
         }
-        let opens = |k: &KeyId| self.read_key(t, k).is_some();
+        let opens = |k: &KeyId| self.data_key(t, k).is_some();
         self.with_grants(t, |k, g, a| osis_keys::due(k, g, a, self.writes_keys(t).then_some(&opens as &dyn Fn(&KeyId) -> bool)))
     }
 
@@ -405,7 +405,7 @@ impl State {
 
     /// The seals this node adds at `t`'s keys (spec/keys.md §6 Re-seal).
     pub(crate) fn seals_owed(&self, t: &Tid) -> Vec<Seal> {
-        self.with_grants(t, |k, g, a| osis_keys::missing(k, g.readers, a, |k| self.read_key(t, k).is_some()))
+        self.with_grants(t, |k, g, a| osis_keys::missing(k, g.readers, a, |k| self.data_key(t, k).is_some()))
     }
 
     fn with_grants<T>(&self, t: &Tid, f: impl FnOnce(&ThingKeys, &Grants<'_>, &Actors) -> T) -> T {
@@ -413,7 +413,7 @@ impl State {
         let actors = self.keys_of_actors(t, &readers);
         // Invariant: keys that signed beside one replaced since are as good as before: whoever was revoked from the author
         // held them or not, and those it held were replaced too
-        let current = |f: &ActorId, k: &ActorKeyId| self.actor_view(f).is_some_and(|v| [Role::Admin, Role::Write, Role::Read].iter().any(|l| v.current(*l).contains(k)));
+        let current = |f: &ActorId, k: &ActingKeyId| self.actor_view(f).is_some_and(|v| [Role::Admin, Role::Write, Role::Read].iter().any(|l| v.current(*l).contains(k)));
         let rotator_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| {
             let by = &m.header.by;
             readers.contains_key(&by.actor) && by.keys().iter().any(|k| current(&by.actor, k))
@@ -570,7 +570,7 @@ impl crate::Engine {
                 return st.write_key(t).is_none().then(BTreeSet::new);
             }
             let at = *t;
-            if st.thing_keys(&at).current().iter().any(|k| st.read_key(&at, k).is_some()) {
+            if st.thing_keys(&at).current().iter().any(|k| st.data_key(&at, k).is_some()) {
                 return None;
             }
             // seals a commit was shown without may still come: said once it was asked for through a pass
@@ -589,7 +589,7 @@ impl State {
     fn stranded_by(&self, t: &Tid, keys: &BTreeSet<KeyId>) -> BTreeSet<ActorId> {
         let own = self.node_actors();
         let reads = |a: &ActorId| own.contains_key(a);
-        let holds = |a: &ActorId, k: &ActorKeyId| self.secrets_of(a).iter().any(|s| s.id() == *k);
+        let holds = |a: &ActorId, k: &ActingKeyId| self.secrets_of(a).iter().any(|s| s.id() == *k);
         let mut out = BTreeSet::new();
         for k in keys {
             let (mut rotator, mut bad) = (None, BTreeSet::new());

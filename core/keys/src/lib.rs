@@ -1,4 +1,4 @@
-//! osis-keys: who can open a thing's read key, as pure rules over what a node holds of key records
+//! osis-keys: who can open a thing's data key, as pure rules over what a node holds of key records
 //! (spec/keys.md). `basis` says which records count in a
 //! reading; `actors` how the keys of the actors it is sealed to stand, and `held` is the rest: current keys, tips. `judge` compares a key's seals
 //! with what the grants ask: what to add, and when to rotate. `parts` is what a role commit writes of

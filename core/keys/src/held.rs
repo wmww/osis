@@ -3,7 +3,7 @@
 
 use crate::actors::{Actors, Stands, stand};
 use crate::{Counts, Found};
-use osis_base::{ActorId, ActorKeyId, CommitId, KeyId, Role};
+use osis_base::{ActorId, ActingKeyId, CommitId, KeyId, Role};
 use osis_schema::core_types::{KeyRecord, Keys};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,7 +19,7 @@ pub struct Record {
 }
 
 /// A seal: its actor and the keys of it that it is sealed to.
-pub type SealedTo = (ActorId, BTreeSet<ActorKeyId>);
+pub type SealedTo = (ActorId, BTreeSet<ActingKeyId>);
 
 /// A seal as its part names it.
 #[derive(Clone, Debug, PartialEq, Eq)]

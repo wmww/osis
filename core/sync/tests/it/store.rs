@@ -5,7 +5,7 @@
 use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
 use osis_base::{BlobId, Tid, Time};
 use osis_blob::{Class, DeleteItem, Prefix, Stamp, Unit, Wrap};
-use osis_crypto::{ActorSecret, ActingKeys, OPEN_WRAP_LEN, Secret32, SeededRng, WRAP_LEN};
+use osis_crypto::{ActingSecret, ActingSecrets, OPEN_WRAP_LEN, Secret32, SeededRng, WRAP_LEN};
 use osis_engine::sync::Holding;
 use osis_proto::Code;
 use osis_store::{Fault, Faults, MemoryBackend, MemoryRoot, NodeEvent, RecordId};
@@ -76,8 +76,8 @@ fn wrap(n: u8) -> Wrap {
 }
 
 /// What signs as writer `n`.
-fn writer(n: u8) -> ActingKeys {
-    ActingKeys::new(osis_base::ActorId::from_bytes([n; 32]), [ActorSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
+fn writer(n: u8) -> ActingSecrets {
+    ActingSecrets::new(osis_base::ActorId::from_bytes([n; 32]), [ActingSecret::from_seed(&Secret32::from_bytes([n; 32]))]).unwrap()
 }
 
 /// An entry of `b` under `s`, stamped by writer 1; `role`: a role entry, which no one stamps.

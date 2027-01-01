@@ -7,7 +7,7 @@
 use crate::actors::{Gives, Keys, Rivals, Succession};
 use crate::auth::{Ask, Auth};
 use crate::count::walked;
-use osis_base::{ActorId, ActorKeyId, Role, SuccessionId};
+use osis_base::{ActorId, ActingKeyId, Role, SuccessionId};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -19,10 +19,10 @@ pub(super) type Ix = usize;
 pub(super) struct KeyedSet {
     /// None: the first.
     pub by: Option<SuccessionId>,
-    /// With the admin key of the whole set it is of. None: a closing one, or one that hands over.
+    /// With the admin key of the admin set it is of. None: a closing one, or one that hands over.
     pub keys: Option<Keys>,
-    pub lower: bool,
-    /// The sets it names, those of them it puts out, the whole set it is of, and the one it hands over to.
+    pub write: bool,
+    /// The sets it names, those of them it puts out, the admin set it is of, and the one it hands over to.
     pub of: Vec<Ix>,
     puts: Vec<Ix>,
     pub base: Ix,
@@ -33,10 +33,10 @@ pub(super) struct KeyedSet {
 }
 
 impl KeyedSet {
-    /// The highest level `k` is of among the keys that came with it: of a lower one, never admin.
-    fn level(&self, k: &ActorKeyId) -> Option<Role> {
+    /// The highest level `k` is of among the keys that came with it: of a write set, never admin.
+    fn level(&self, k: &ActingKeyId) -> Option<Role> {
         let keys = self.keys?;
-        Keys { admin: keys.admin.filter(|_| !self.lower), ..keys }.level(k)
+        Keys { admin: keys.admin.filter(|_| !self.write), ..keys }.level(k)
     }
     /// Those it goes on from.
     fn from(&self) -> impl Iterator<Item = Ix> + '_ {
@@ -56,11 +56,11 @@ pub(super) struct Given {
 pub(super) struct Form {
     pub sets: Vec<KeyedSet>,
     at: HashMap<SuccessionId, Ix>,
-    pub with: HashMap<ActorKeyId, Given>,
-    /// Per whole set, the whole ones and those handing over that name a set of it; per set, the lower ones that name it.
-    whole: HashMap<Ix, Vec<Ix>>,
-    lower: HashMap<Ix, Vec<Ix>>,
-    /// Per whole set, those of it, itself among them.
+    pub with: HashMap<ActingKeyId, Given>,
+    /// Per admin set, the admin successions and those handing over that name a set of it; per set, the write successions that name it.
+    admin: HashMap<Ix, Vec<Ix>>,
+    write: HashMap<Ix, Vec<Ix>>,
+    /// Per admin set, those of it, itself among them.
     sets_of: HashMap<Ix, Vec<Ix>>,
     /// Those that name what is not held.
     waits: Vec<Arc<Succession>>,
@@ -68,8 +68,8 @@ pub(super) struct Form {
 
 impl Form {
     pub fn new(f: &ActorId, first: Keys, held: Vec<Arc<Succession>>) -> Form {
-        let mut form = Form { sets: vec![], at: HashMap::new(), with: HashMap::new(), whole: HashMap::new(), lower: HashMap::new(), sets_of: HashMap::new(), waits: vec![] };
-        form.put(SuccessionId::first(f), KeyedSet { by: None, keys: Some(first), lower: false, of: vec![], puts: vec![], base: 0, to: None, until: 0, late: 0 }, first.all());
+        let mut form = Form { sets: vec![], at: HashMap::new(), with: HashMap::new(), admin: HashMap::new(), write: HashMap::new(), sets_of: HashMap::new(), waits: vec![] };
+        form.put(SuccessionId::first(f), KeyedSet { by: None, keys: Some(first), write: false, of: vec![], puts: vec![], base: 0, to: None, until: 0, late: 0 }, first.all());
         form.take(held);
         form
     }
@@ -104,20 +104,20 @@ impl Form {
         let of: BTreeSet<Ix> = s.names.iter().filter_map(|n| self.at(n)).collect();
         let puts: Vec<Ix> = s.puts_out.iter().filter_map(|n| self.at(n)).filter(|x| of.contains(x)).collect();
         let Some(first) = of.iter().find(|x| !puts.contains(x)).and_then(|&x| self.sets.get(x)).map(|x| x.base) else { return };
-        let lower = matches!(s.gives, Gives::Keys(k) if k.admin.is_none());
-        let signed = |x: &KeyedSet| x.keys.and_then(|k| if lower { Some(k.write) } else { k.admin }).is_some_and(|k| s.signed.contains(&k));
-        if !of.iter().filter_map(|&x| self.sets.get(x)).all(|x| signed(x) && (!lower || x.base == first)) || s.to().is_some_and(|t| self.at(t).and_then(|t| self.sets.get(t)).is_none_or(|t| t.to.is_some())) {
+        let write = matches!(s.gives, Gives::Keys(k) if k.admin.is_none());
+        let signed = |x: &KeyedSet| x.keys.and_then(|k| if write { Some(k.write) } else { k.admin }).is_some_and(|k| s.signed.contains(&k));
+        if !of.iter().filter_map(|&x| self.sets.get(x)).all(|x| signed(x) && (!write || x.base == first)) || s.to().is_some_and(|t| self.at(t).and_then(|t| self.sets.get(t)).is_none_or(|t| t.to.is_some())) {
             return;
         }
         let gives = if let Gives::Keys(k) = s.gives { Some(k) } else { None };
-        let admin = |k: Keys| if lower { Keys { admin: self.sets.get(first).and_then(|b| b.keys?.admin), ..k } } else { k };
+        let admin = |k: Keys| if write { Keys { admin: self.sets.get(first).and_then(|b| b.keys?.admin), ..k } } else { k };
         let late = s.received.saturating_sub(1);
-        let base = if lower { first } else { self.sets.len() };
-        let set = KeyedSet { by: Some(s.id), keys: gives.map(admin), lower, of: of.into_iter().collect(), puts, base, to: s.to().and_then(|t| self.at(t)), until: late.min(s.ts.wall_ms().0), late };
+        let base = if write { first } else { self.sets.len() };
+        let set = KeyedSet { by: Some(s.id), keys: gives.map(admin), write, of: of.into_iter().collect(), puts, base, to: s.to().and_then(|t| self.at(t)), until: late.min(s.ts.wall_ms().0), late };
         self.put(s.id, set, gives.iter().flat_map(Keys::all));
     }
 
-    fn put(&mut self, id: SuccessionId, set: KeyedSet, gives: impl Iterator<Item = ActorKeyId>) {
+    fn put(&mut self, id: SuccessionId, set: KeyedSet, gives: impl Iterator<Item = ActingKeyId>) {
         let y = self.sets.len();
         for k in gives.collect::<BTreeSet<_>>() {
             let Some(level) = set.level(&k) else { continue };
@@ -125,9 +125,9 @@ impl Form {
             g.level = g.level.max(level);
             g.sets.push(y);
         }
-        let of: BTreeSet<Ix> = if set.lower { set.of.iter().copied().collect() } else { set.of.iter().filter_map(|&x| self.sets.get(x)).map(|x| x.base).collect() };
+        let of: BTreeSet<Ix> = if set.write { set.of.iter().copied().collect() } else { set.of.iter().filter_map(|&x| self.sets.get(x)).map(|x| x.base).collect() };
         for x in of {
-            if set.lower { &mut self.lower } else { &mut self.whole }.entry(x).or_default().push(y);
+            if set.write { &mut self.write } else { &mut self.admin }.entry(x).or_default().push(y);
         }
         self.sets_of.entry(set.base).or_default().push(y);
         self.at.insert(id, y);
@@ -140,36 +140,36 @@ impl Form {
     pub fn by(&self, x: Ix) -> Option<SuccessionId> {
         self.sets.get(x)?.by
     }
-    /// The highest level of a set's own keys that `keys` hold: of a lower one, never admin.
-    fn level(&self, x: Ix, keys: &[ActorKeyId]) -> Option<Role> {
+    /// The highest level of a set's own keys that `keys` hold: of a write set, never admin.
+    fn level(&self, x: Ix, keys: &[ActingKeyId]) -> Option<Role> {
         let s = self.sets.get(x)?;
         keys.iter().filter_map(|a| s.level(a)).max()
     }
 
     /// The keys that came with set `x`.
-    fn keys_with(&self, x: Ix) -> impl Iterator<Item = ActorKeyId> + '_ {
+    fn keys_with(&self, x: Ix) -> impl Iterator<Item = ActingKeyId> + '_ {
         let s = self.sets.get(x);
         s.and_then(|s| s.keys).iter().flat_map(Keys::all).filter(|k| s.is_some_and(|s| s.level(k).is_some())).collect::<BTreeSet<_>>().into_iter()
     }
-    /// The whole sets that whole one `y` replaces.
+    /// The admin sets that admin succession `y` replaces.
     fn bases(&self, y: Ix) -> BTreeSet<Ix> {
-        self.sets.get(y).filter(|s| !s.lower).into_iter().flat_map(|s| &s.of).filter_map(|&x| self.sets.get(x)).map(|s| s.base).collect()
+        self.sets.get(y).filter(|s| !s.write).into_iter().flat_map(|s| &s.of).filter_map(|&x| self.sets.get(x)).map(|s| s.base).collect()
     }
-    /// The sets of whole one `b`, itself among them.
+    /// The sets of admin set `b`, itself among them.
     fn of_base(&self, b: Ix) -> impl Iterator<Item = Ix> + '_ {
         self.sets_of.get(&b).into_iter().flatten().copied()
     }
     /// Those that `y` replaces.
     fn replaces(&self, y: Ix) -> Vec<Ix> {
         match self.sets.get(y) {
-            Some(s) if s.lower => s.of.clone(),
+            Some(s) if s.write => s.of.clone(),
             _ => self.bases(y).into_iter().flat_map(|b| self.of_base(b)).collect(),
         }
     }
     /// Those that name set `x`.
     fn came_of(&self, x: Ix) -> impl Iterator<Item = Ix> + '_ {
         let base = self.sets.get(x).map_or(x, |s| s.base);
-        let all = self.lower.get(&x).into_iter().flatten().chain(self.whole.get(&base).into_iter().flatten().filter(move |y| self.sets.get(**y).is_some_and(|s| s.of.contains(&x))));
+        let all = self.write.get(&x).into_iter().flatten().chain(self.admin.get(&base).into_iter().flatten().filter(move |y| self.sets.get(**y).is_some_and(|s| s.of.contains(&x))));
         all.copied()
     }
 
@@ -177,8 +177,8 @@ impl Form {
     fn then(&self, x: Ix, hand: bool) -> impl Iterator<Item = Ix> + '_ {
         let ok = move |y: &Ix| hand || self.sets.get(*y).is_some_and(|s| s.to.is_none());
         let of = |m: &'_ HashMap<Ix, Vec<Ix>>, x: Ix| m.get(&x).map(|l| l.iter().copied().filter(ok).collect::<Vec<_>>()).unwrap_or_default();
-        let whole = self.sets.get(x).map(|s| of(&self.whole, s.base)).unwrap_or_default();
-        if whole.is_empty() { of(&self.lower, x) } else { whole }.into_iter().inspect(|_| walked(1))
+        let admin = self.sets.get(x).map(|s| of(&self.admin, s.base)).unwrap_or_default();
+        if admin.is_empty() { of(&self.write, x) } else { admin }.into_iter().inspect(|_| walked(1))
     }
 
     fn goes_to(&self, y: Ix) -> Ix {
@@ -261,8 +261,8 @@ impl Form {
         out
     }
 
-    /// What replaced set `z` on `line`: the lower ones that name it, else, or alone for `whole`, those of its whole one.
-    fn next(&self, z: Ix, whole: bool, line: &Line) -> Vec<Ix> {
+    /// What replaced set `z` on `line`: the write successions that name it, else, or alone for `admin`, those of its admin set.
+    fn next(&self, z: Ix, admin: bool, line: &Line) -> Vec<Ix> {
         let Some(base) = self.sets.get(z).map(|s| s.base) else { return vec![] };
         // (from whichever is less)
         let of = |all: Option<&Vec<Ix>>| -> Vec<Ix> {
@@ -273,20 +273,20 @@ impl Form {
             on
         };
         let names = |y: &Ix, ok: &dyn Fn(Ix) -> bool| self.sets.get(*y).is_some_and(|s| s.from().any(ok));
-        let low: Vec<Ix> = of(self.lower.get(&z).filter(|_| !whole)).into_iter().filter(|y| names(y, &|o| o == z)).collect();
-        if !low.is_empty() {
-            return low;
+        let write: Vec<Ix> = of(self.write.get(&z).filter(|_| !admin)).into_iter().filter(|y| names(y, &|o| o == z)).collect();
+        if !write.is_empty() {
+            return write;
         }
-        of(self.whole.get(&base)).into_iter().filter(|y| names(y, &|o| self.sets.get(o).is_some_and(|o| o.base == base))).collect()
+        of(self.admin.get(&base)).into_iter().filter(|y| names(y, &|o| self.sets.get(o).is_some_and(|o| o.base == base))).collect()
     }
 
     /// The sets that have one of `keys` at level `l`.
-    fn of_keys(&self, keys: &[ActorKeyId], l: Role) -> BTreeSet<Ix> {
+    fn of_keys(&self, keys: &[ActingKeyId], l: Role) -> BTreeSet<Ix> {
         keys.iter().filter_map(|k| self.with.get(k)).flat_map(|g| g.sets.iter().copied()).filter(|&x| self.level(x, keys) >= Some(l)).collect()
     }
 
     /// What is asked at the end of `line` of a commit signed with `keys`, which `own` on it have (spec/actors.md §4.2).
-    fn asked(&self, line: &Line, own: BTreeSet<Ix>, keys: &[ActorKeyId], l: Role) -> Vec<Ask> {
+    fn asked(&self, line: &Line, own: BTreeSet<Ix>, keys: &[ActingKeyId], l: Role) -> Vec<Ask> {
         let mut out: BTreeSet<Ix> = BTreeSet::new();
         for z in self.last(line, own) {
             let next = self.next(z, l == Role::Admin || self.level(z, keys) == Some(Role::Admin), line);
@@ -365,7 +365,7 @@ pub(super) struct Unit {
     /// Those on the lines of `ends`, and each line where something is asked of it.
     on: Line,
     lines: OnceLock<Arc<Vec<Line>>>,
-    asks: Mutex<HashMap<(ActorKeyId, Role), Auth>>,
+    asks: Mutex<HashMap<(ActingKeyId, Role), Auth>>,
     /// By the sets that what is asked came of, at admin or not.
     beside: Mutex<HashMap<CameOf, Arc<Beside>>>,
 }
@@ -415,7 +415,7 @@ impl Unit {
     }
 
     /// Whose a commit signed with `keys` is at level `l`.
-    pub fn auth(&self, keys: &[ActorKeyId], l: Role, rivals: Rivals) -> Auth {
+    pub fn auth(&self, keys: &[ActingKeyId], l: Role, rivals: Rivals) -> Auth {
         let l = l.max(Role::Read);
         match keys {
             [k] if rivals == Rivals::Own => {
@@ -432,7 +432,7 @@ impl Unit {
         }
     }
 
-    fn work_out(&self, keys: &[ActorKeyId], l: Role, rivals: Rivals) -> Auth {
+    fn work_out(&self, keys: &[ActingKeyId], l: Role, rivals: Rivals) -> Auth {
         let lines = self.lines.get_or_init(|| Arc::new(self.ends.iter().map(|&e| self.form.line([e])).collect()));
         let mine = self.form.of_keys(keys, l);
         walked(1 + mine.len() as u64);
@@ -472,11 +472,11 @@ impl Unit {
         let form = &self.form;
         let own = self.ends.clone();
         let bases = |l: &BTreeSet<Ix>| l.iter().filter_map(|&e| form.sets.get(e)).map(|s| s.base).collect::<BTreeSet<Ix>>();
-        let (own_whole, all_whole) = (bases(&own), bases(&self.all));
+        let (own_bases, all_bases) = (bases(&own), bases(&self.all));
         let at = |x: Ix, own: &BTreeSet<Ix>, all: &BTreeSet<Ix>| if own.contains(&x) { Stand::Current } else if all.contains(&x) { Stand::Astray } else { Stand::Replaced };
         let one = |(x, s): (Ix, &KeyedSet)| {
-            let low = at(x, &own, &self.all);
-            Some((s.by.unwrap_or_else(|| SuccessionId::first(f)), s.keys?, [at(s.base, &own_whole, &all_whole), low, low]))
+            let own_keys = at(x, &own, &self.all);
+            Some((s.by.unwrap_or_else(|| SuccessionId::first(f)), s.keys?, [at(s.base, &own_bases, &all_bases), own_keys, own_keys]))
         };
         form.sets.iter().enumerate().filter_map(one).collect()
     }
@@ -485,9 +485,9 @@ impl Unit {
     /// signed with that alone, does. `worded`: whether somebody speaks against a succession anywhere.
     ///
     /// Told by the sets that came on a line or left all, and not by asking of each key: n rivals ask n things of each of n keys.
-    pub fn moved_since(&self, was: &Unit, worded: &dyn Fn(&SuccessionId) -> bool) -> BTreeMap<ActorKeyId, u64> {
+    pub fn moved_since(&self, was: &Unit, worded: &dyn Fn(&SuccessionId) -> bool) -> BTreeMap<ActingKeyId, u64> {
         let form = &self.form;
-        let mut out: BTreeMap<ActorKeyId, u64> = BTreeMap::new();
+        let mut out: BTreeMap<ActingKeyId, u64> = BTreeMap::new();
         let mut tell = |x: Ix, from: u64| {
             for k in form.keys_with(x) {
                 out.entry(k).and_modify(|f| *f = from.min(*f)).or_insert(from);
@@ -498,11 +498,11 @@ impl Unit {
         let until = |y: Ix| form.sets.get(y).map_or(0, |s| if s.by.is_some_and(|s| worded(&s)) { 0 } else { s.until });
         let on = |y: &Ix| self.on.contains(y) || was.on.contains(y);
         let least = |of: Option<&Vec<Ix>>| of.into_iter().flatten().filter(|y| on(y)).map(|&y| until(y)).min().unwrap_or(u64::MAX - 1);
-        let bases: BTreeMap<Ix, u64> = moved.iter().flat_map(|&y| form.bases(y)).collect::<BTreeSet<_>>().into_iter().map(|b| (b, least(form.whole.get(&b)))).collect();
+        let bases: BTreeMap<Ix, u64> = moved.iter().flat_map(|&y| form.bases(y)).collect::<BTreeSet<_>>().into_iter().map(|b| (b, least(form.admin.get(&b)))).collect();
         let named: BTreeSet<Ix> = moved.iter().flat_map(|&y| form.replaces(y)).collect();
         for &x in &named {
-            let by_whole = form.sets.get(x).and_then(|s| bases.get(&s.base)).copied().unwrap_or(0);
-            tell(x, by_whole.min(least(form.lower.get(&x))));
+            let by_admin = form.sets.get(x).and_then(|s| bases.get(&s.base)).copied().unwrap_or(0);
+            tell(x, by_admin.min(least(form.write.get(&x))));
         }
         // and what came of that, beside them: by words alone. (One new to this, and on no line, may have made what now could have applied)
         let mut seen = HashSet::new();
@@ -519,9 +519,9 @@ impl Unit {
 
     /// Per key on a line gone by, the ms after which and by which came what it signed that one of `of` may take by its date (all: that
     /// it may turn, answered).
-    pub fn late(&self, of: impl IntoIterator<Item = Ix>, all: bool) -> Vec<(ActorKeyId, u64, u64)> {
+    pub fn late(&self, of: impl IntoIterator<Item = Ix>, all: bool) -> Vec<(ActingKeyId, u64, u64)> {
         let mut sets: BTreeMap<Ix, (u64, u64)> = BTreeMap::new();
-        let mut whole: BTreeMap<Ix, (u64, u64)> = BTreeMap::new();
+        let mut bases: BTreeMap<Ix, (u64, u64)> = BTreeMap::new();
         let join = |m: &mut BTreeMap<Ix, (u64, u64)>, x: Ix, t: (u64, u64)| _ = m.entry(x).and_modify(|h| *h = (h.0.min(t.0), h.1.max(t.1))).or_insert(t);
         for (y, s) in of.into_iter().filter(|y| self.has(*y)).filter_map(|y| Some((y, self.form.sets.get(y)?))) {
             walked(1);
@@ -529,12 +529,12 @@ impl Unit {
             if t.0 >= t.1 {
                 continue;
             }
-            if s.lower { s.of.iter().for_each(|&x| join(&mut sets, x, t)) } else { self.form.bases(y).into_iter().for_each(|b| join(&mut whole, b, t)) }
+            if s.write { s.of.iter().for_each(|&x| join(&mut sets, x, t)) } else { self.form.bases(y).into_iter().for_each(|b| join(&mut bases, b, t)) }
         }
-        for (b, t) in whole {
+        for (b, t) in bases {
             self.form.of_base(b).for_each(|x| join(&mut sets, x, t));
         }
-        let mut out: BTreeMap<ActorKeyId, (u64, u64)> = BTreeMap::new();
+        let mut out: BTreeMap<ActingKeyId, (u64, u64)> = BTreeMap::new();
         for (x, t) in sets.into_iter().filter(|x| self.has(x.0)) {
             for k in self.form.keys_with(x) {
                 out.entry(k).and_modify(|h| *h = (h.0.min(t.0), h.1.max(t.1))).or_insert(t);

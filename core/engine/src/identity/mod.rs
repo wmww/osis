@@ -1,13 +1,13 @@
-//! Who the node is (spec/actors.md §1, spec/sync-set.md §1): its own actor, a fixed one of one key whose seed never leaves the
+//! Who the node is (spec/actors.md §1, spec/sync-set.md §1): its own actor, a freestanding one of one key whose seed never leaves the
 //! node, and the node root, an ordinary thing minted with that actor. Records of new things and actors.
 
-use osis_base::{ActorId, ActorKind, ActorRecord, CreationRecord, LevelKeys, Tid};
-use osis_crypto::{ActingKeys, ActorSecret, CryptoRng, Secret32};
+use osis_base::{ActorId, ActorKind, ActorRecord, CreationRecord, ActingKeySet, Tid};
+use osis_crypto::{ActingSecrets, ActingSecret, CryptoRng, Secret32};
 
 /// The node's actor with its key, and the node root.
 #[derive(Clone)]
 pub struct Identity {
-    key: ActorSecret,
+    key: ActingSecret,
     record: ActorRecord,
     actor: ActorId,
     root: CreationRecord,
@@ -18,8 +18,8 @@ impl Identity {
     /// The node of seed `seed`, its actor of nonce `nonce`. The node root's nonce comes of the seed: who knows the actor's record
     /// knows nothing of the node root.
     pub fn node(seed: Secret32, nonce: [u8; 32]) -> Identity {
-        let key = ActorSecret::from_seed(&seed);
-        let record = ActorRecord { keys: LevelKeys::one(key.key().clone()), kind: ActorKind::Fixed, nonce };
+        let key = ActingSecret::from_seed(&seed);
+        let record = ActorRecord { keys: ActingKeySet::one(key.key().clone()), kind: ActorKind::Freestanding, nonce };
         let actor = record.id();
         let root = CreationRecord::new(actor, osis_base::hash::derive_key("osis node root", seed.expose()));
         Identity { tid: root.tid(), root, actor, key, record }
@@ -46,12 +46,12 @@ impl Identity {
     pub fn root_record(&self) -> &CreationRecord {
         &self.root
     }
-    pub fn key(&self) -> &ActorSecret {
+    pub fn key(&self) -> &ActingSecret {
         &self.key
     }
     /// What signs as the node's actor.
-    pub fn acting_keys(&self) -> Option<ActingKeys> {
-        ActingKeys::new(self.actor, [self.key.clone()])
+    pub fn acting_keys(&self) -> Option<ActingSecrets> {
+        ActingSecrets::new(self.actor, [self.key.clone()])
     }
 }
 
@@ -67,7 +67,7 @@ pub fn thing_record(admin: ActorId, expires: Option<u64>, rng: &mut dyn CryptoRn
 }
 
 /// The record of a fresh actor of `thing`, with its first keys, and what opens its commitment to it.
-pub fn actor_record(keys: LevelKeys, thing: &Tid, rng: &mut dyn CryptoRng) -> (ActorRecord, [u8; 32]) {
+pub fn actor_record(keys: ActingKeySet, thing: &Tid, rng: &mut dyn CryptoRng) -> (ActorRecord, [u8; 32]) {
     let opener = nonce(rng);
-    (ActorRecord { keys, kind: ActorKind::Managed { of: osis_crypto::actor_of(thing, &opener) }, nonce: nonce(rng) }, opener)
+    (ActorRecord { keys, kind: ActorKind::Owned { of: osis_crypto::actor_of(thing, &opener) }, nonce: nonce(rng) }, opener)
 }

@@ -8,39 +8,40 @@
 - **Two questions**: whose commit it is goes by the keys that signed it (§4); what its author may do goes by the grants on the thing written (spec/validity.md). A succession changes nothing in the second, a grant nothing in the first but who may speak a word (§5) and what a date takes (§4.2).
 - **Had in time stays**: replacing an actor's keys hides nothing for which somebody has spoken who is still in, or has the role for it on the thing written; nor, until an answer is given there (§5.3), at a node that had it in time.
 - **One out takes nobody along**: at a node that had read a thing, whoever is revoked there, has left, or was left less than what it takes to do the like, takes from nobody what they had of it by replacing keys of its own or by leaving, whatever date it writes, but where the revoke itself rests on what that takes. Then it is a fork, and the node stays on the side it was on.
-- **Replaced keys give nothing**: at a node that goes by a succession, nothing made up by the keys it replaced is authored, but by a word of one with the role for it on the thing written, on a side of a fork, or, where write keys alone went, once a whole succession comes whose author had not heard. So who holds one and somebody who may write a thing can have a text stand there as the actor's, whatever its date, and with an admin of it a grant. That gives nobody more than the helper has, falls when the helper is revoked by a list that does not name it, and those behind the actor see that who wrote it is out. All else they can do is leave a fork of the actor's keys (§3.3), or one of a thing at a node they reached first.
+- **Replaced keys give nothing**: at a node that goes by a succession, nothing made up by the keys it replaced is authored, but by a word of one with the role for it on the thing written, on a side of a fork, or, where write keys alone went, once an admin succession comes whose author had not heard. So who holds one and somebody who may write a thing can have a text stand there as the actor's, whatever its date, and with an admin of it a grant. That gives nobody more than the helper has, falls when the helper is revoked by a list that does not name it, and those behind the actor see that who wrote it is out. All else they can do is leave a fork of the actor's keys (§3.3), or one of a thing at a node they reached first.
 - **Nothing behind, nothing replaced**: nobody takes anything from anybody by replacing the keys of a node's own actor or a link's, whoever holds them.
 - **Honest successions settle**: where those left behind an actor hold the keys that successions made apart gave, the next one ends the fork at every node, with no user.
 - **Determined**: which commits are authored at a node is a function of the commits it holds, when each came, and its trust set (§3.2).
 
 ## 1. Actors and keys
 - **Actor**: whoever may hold a role on a thing. It is no thing: it holds keys, and nothing is granted on it or written to it. Its **ID** is the hash of its **record**, which holds its first **key set** (spec/wire.md §3). Text form: 43 characters of unpadded base64url.
-- Its **kind** is fixed by its record:
-  - **managed**: the actor of one thing for good, the thing **behind it**. Its record holds `of`, a hash of that thing's tid and 32 random bytes, which tells nobody else of it (§7). Its keys' seeds stand on that thing, and successions replace its keys (§2).
-  - **fixed**: any other, with nothing behind it. It keeps its first keys for good, and a succession of it is bad input. These are a node's own actor (spec/sync-set.md §1), a link's (spec/links.md §1), and **the public** (spec/permissions.md §1.1). A lost node gets a new one, a spent link a new link.
-- **Key set**: one key for each **level**, admin, write and read. The one for write may be that for admin, and the one for read that for write. Each key signs, and is sealed to (spec/crypto.md).
+- Its **kind** is set by its record:
+  - **owned**: the actor of one thing for good, the thing **behind it**. Its record holds `of`, a hash of that thing's tid and 32 random bytes, which tells nobody else of it (§7). Its keys' seeds stand on that thing, and successions replace its keys (§2).
+  - **freestanding**: any other, with nothing behind it. It keeps its first keys for good, and a succession of it is bad input. These are a node's own actor (spec/sync-set.md §1), a link's (spec/links.md §1), and **the public** (spec/permissions.md §1.1). A lost node gets a new one, a spent link a new link.
+- **Key set**: one **acting key** for each **level**, admin, write and read. The one for write may be that for admin, and the one for read that for write. Each key signs, and is sealed to (spec/crypto.md).
 - A **key** is named by its **ID**, a hash of its public keys. Its **level in a set** is the highest it stands for there.
 - **Key unit**: the record of an actor and its successions, in the clear but for what these tell (§7 Told). It is no secret to who knows the actor, though a node may refuse to give it (spec/sync-opens.md §4). It names no thing and no other actor.
 
 ## 2. Successions
-A **succession** gives a managed actor F new keys in place of some. It is an object of its own, signed by F (layout: spec/wire.md §4 Successions), and no commit. It names the sets it replaces, at least one, each by the ID of the succession that gave it, the first by F's own.
-- **Whole**: it is signed with the admin key of each set it names, and gives a new set. The whole sets that these are of go with all their keys.
-- **Lower**: it names sets of one whole set, is signed with the write key of each, and gives new keys for write and read. With that whole set's admin key these are a set too, a **lower** one, **of** that whole one. One that gives again the write key it is signed with replaces the read key alone.
-- **Closing** (§9): a whole one that gives no keys.
-- **Handing over** (§8): one signed as a whole one that names, in place of keys, another set of F's.
+A **succession** gives an owned actor F new keys in place of some. It is an object of its own, signed by F (layout: spec/wire.md §4 Successions), and no commit. It names the sets it replaces, at least one, each by the ID of the succession that gave it, the first by F's own.
+- **Admin**: it is signed with the admin key of each set it names, and gives a new **admin set**. The admin sets that these are of go with all their keys.
+- **Write**: it names sets of one admin set, is signed with the write key of each, and gives new keys for write and read. With that admin set's admin key these are a set too, a **write set**, **of** that admin set. The first set is an admin set, and each admin set is of itself.
+- **Read**: a write succession that gives again the write key it is signed with, and so replaces the read key alone. What is said of write successions holds for it.
+- **Closing** (§9): an admin succession that gives no keys.
+- **Handing over** (§8): one signed as an admin succession that names, in place of keys, another set of F's.
 - **Puts out**: it says which of the sets it names it does not go on from: not all of them.
 - One that names what it may not, or lacks a signature asked, counts for nothing. While a set it names is not held it waits. A name of a succession of another actor is bad input. So is a signature that does not verify under a key of F by those named, and a `ts` more than `MAX_DRIFT` ahead waits (spec/crdt.md §2.2). Nothing else is asked of it: no date, word, grant or other succession.
 - Several sets may have one key. It is a key of each.
 
 ## 3. The keys a node goes by
 ### 3.1 Ends
-- A set is **replaced** by the whole successions, and those that hand over, that name a set of the same whole one; where there are none, by the lower ones that name it. Several are **rivals**. A set that nothing replaces is an **end**.
+- A set is **replaced** by the admin successions, and those that hand over, that name a set of the same admin set; where there are none, by the write successions that name it. Several are **rivals**. A set that nothing replaces is an **end**.
 - From the first set a node goes on, by each succession it picks (§3.2) of those that replace the set it is at, to the set this gives or hands over to. The ends it comes to are **current** there. Where it comes to none, it goes as if nobody handed over.
 - The **line** of a set is that set and the lines of those its succession names and does not put out. A node **goes by** the successions that gave the sets on the lines of its current ones.
 
 ### 3.2 Which it picks
 Of rivals a node picks, at each set alone:
-1. **behind F** (§6), only those from which a way leads to an end that was made by one who is in, as was the whole set it is of, where there are any;
+1. **behind F** (§6), only those from which a way leads to an end that was made by one who is in, as was the admin set it is of, where there are any;
 2. of these, the ones in its trust set, where there are any;
 3. else all.
 
@@ -58,7 +59,7 @@ A node signs with the key of the lowest level that will do, of **each** end of F
 
 ### 4.2 The rule
 A commit c is **authored at level l**, for a thing T it writes, where it **passes** at each current set of F. There it is asked about the last sets of that one's line that it has a key of for l: is signed with a key of level l or above of. For each succession S on the line that replaced one of these,
-- it is not asked, where S is lower and l is admin or c is signed with the admin key of the set;
+- it is not asked, where S is a write succession and l is admin or c is signed with the admin key of the set;
 - it came **in time**: the node received c at an earlier millisecond than S, and by the `ts` of S, both by its wall clock, or S does not take it by its date (below); and S is not answered on T for the role that §5.2 asks of a word for c (§5.3);
 - or a **word** for it against S stands, at level l (§5).
 
@@ -106,14 +107,14 @@ Commits that it has the same to say of go in one vouch. It speaks as an actor wh
 
 ## 6. Who wrote it
 - **Behind an actor F** are those with a role on the thing whose actor F is (§7).
-- **Second signature**: beside the one by F's keys a commit, and what a succession tells (§7), carries another, by the actor G through which its writer has its role on the thing A behind F, made as for a commit on A, and sealed under A's read key. Where G has a thing behind it, that one carries another in turn, and so on in to an actor with none. So whoever is behind an actor knows who wrote, one step in. A commit signed by an actor with nothing behind it has none.
+- **Second signature**: beside the one by F's keys a commit, and what a succession tells (§7), carries another, by the actor G through which its writer has its role on the thing A behind F, made as for a commit on A, and sealed under A's data key. Where G has a thing behind it, that one carries another in turn, and so on in to an actor with none. So whoever is behind an actor knows who wrote, one step in. A commit signed by an actor with nothing behind it has none.
 - Who wrote c **is in**, at a node behind F, where
   - G has the role on A, by the grants there, that acting at the level of c takes; and
   - the keys of G that signed are current there or, where the node is behind G, who wrote it there is in.
 - Its sealed bytes are fixed by the header (spec/commits.md §1). A copy of a commit whose bytes are absent or do not match is bad input. One that whoever is behind F opens and finds false is by nobody who is in.
 
 ## 7. The actor of a thing
-- An admin of a thing A gives it an actor: it mints an actor F for A (§1), and writes F's ID with the 32 bytes to A's `actor.0`. An entry whose bytes and A's tid do not hash to the `of` of F's record, or whose F is fixed, is no actor of A. A thing starts with none, and may be given one at any time. A grant meant for those with a role on A names F.
+- An admin of a thing A gives it an actor: it mints an actor F for A (§1), and writes F's ID with the 32 bytes to A's `actor.0`. An entry whose bytes and A's tid do not hash to the `of` of F's record, or whose F is freestanding, is no actor of A. A thing starts with none, and may be given one at any time. A grant meant for those with a role on A names F.
 - **Named again**: where no entry naming F stands under a key of A of a floor (spec/keys.md §8) at least that of A's newest current key, an admin of A that holds one writes it again under that key, as who was let in without history opens none before it.
 - **Several**: admins may do so apart. A then has each of these actors, and all below holds for each.
 - **Seeds**: every key of F has a seed. It stands on A, sealed to each actor that is **to have it**: each with the role of its level or above on A, that has a current key of that level with a valid KEM key (spec/crypto.md §1), and is not left out (below). It is sealed to that one's current keys of the level, all together.
@@ -124,27 +125,27 @@ Commits that it has the same to say of go in one vouch. It speaks as an actor wh
   - its **causes**: the role commits on A that made it due, whole; and
   - **whose roles these took**, by actor.
 
-  It is sealed under the newest read key of A that its author held from before the causes, and where there is no cause under A's newest read key. Whoever is behind F opens the seeds, which decides nothing, and takes the causes as if they had come on A. All else it says, of seals as if its author had written them on A, counts only while who made the succession is in (§6), whether or not the node goes by it.
+  It is sealed under the newest data key of A that its author held from before the causes, and where there is no cause under A's newest data key. Whoever is behind F opens the seeds, which decides nothing, and takes the causes as if they had come on A. All else it says, of seals as if its author had written them on A, counts only while who made the succession is in (§6), whether or not the node goes by it.
   - Whoever syncs F's key unit holds it with the succession while an end (§3.1) has a key this one gave anew, and asks for it where it got the succession alone. After that nobody holds it: those behind F have it by A's own commits, and keep who made the succession. So one who syncs F alone sees how large what each current set was told with is, to a power of four.
   - A node behind F that lacks it does not take who made the succession to be out for that.
-  - So a revoker whose succession reached an outsider alone, and who is then lost, leaves the new seeds to those behind. Where two in a row are lost so, one behind F who lacks the read key that the second told under opens no new seed. It holds no key of an end, so it replaces nothing, and waits until somebody behind F, or a store of A, is up. What it writes meanwhile counts by the word it then speaks (§5.5).
+  - So a revoker whose succession reached an outsider alone, and who is then lost, leaves the new seeds to those behind. Where two in a row are lost so, one behind F who lacks the data key that the second told under opens no new seed. It holds no key of an end, so it replaces nothing, and waits until somebody behind F, or a store of A, is up. What it writes meanwhile counts by the word it then speaks (§5.5).
 - A node opens what is sealed to it, in a cause too, whether or not the commit it came in pends: opening decides nothing.
 - **Left out**: a seed of a key k is sealed to no actor G one of whose current keys, of whatever level, leads back to a key that k replaced, or that one before it replaced, or to another first given with k. A key **leads back** to each key that its own seed is sealed to, and to all that these lead back to, by what a node behind them holds. One behind G that holds no seal of a current key of G takes that key to lead back. The seal is added once it does not.
 - Whoever holds a seed of a key current there adds the seals to those that are to have it and lack one, but none of a key that is due (§8), and, while a cause of a succession that gave the key is not held, none to an actor whose role it says that these took.
-- The seeds of the read keys of the sets on the lines of F's current ones (§3.1) stand under A's read key and go with its history (spec/keys.md §7). Those of a set put out do not.
+- The seeds of the read keys of the sets on the lines of F's current ones (§3.1) stand under A's data key and go with its history (spec/keys.md §7). Those of a set put out do not.
 
 ## 8. Replacing keys
 - **Tended**: a node behind F tends the ends of F's, but not one that it does not come to and that is due by what is so in its reading but not surely (spec/validity.md §5.3): that a seal is to an actor without the role, or that who made it is out. That one is the other side's of a fork behind F.
 - **Due**: a key of an end that a node tends is due, where the node may replace it, if
   - its seed is sealed, on A, by a seal that counts, to a key of no end, or to an actor without the role of its level there;
-  - each end that has it was made by one who is out (§6), or the whole set it is of was; or
+  - each end that has it was made by one who is out (§6), or the admin set it is of was; or
   - the node acts through an actor that is to have its seed (§7), and does not open it.
 
-  Rivals by people who are in are ended by who made the latest, by (`ts`, ID): of the whole sets that they are of, or where that is one, of the lower ones. They make nothing due otherwise.
-- **Who**: where the read key alone is due, of one end, a node that holds its write key gives that one again. Else one that holds the admin key makes a whole succession, and one that holds the write key alone a lower one, in each whole set by one who is in.
-- **What**: it names each end that its writer tends and holds the key of, and no other set. It puts out those that it does not know to be made by one who is in, and of a whole set that was, but its own current one. New seeds are random, and sealed on A to the actors that have the role.
+  Rivals by people who are in are ended by who made the latest, by (`ts`, ID): of the admin sets that they are of, or where that is one, of the write sets. They make nothing due otherwise.
+- **Who**: where the read key alone is due, of one end, a node that holds its write key makes a read succession. Else one that holds the admin key makes an admin succession, and one that holds the write key alone a write succession, in each admin set by one who is in.
+- **What**: it names each end that its writer tends and holds the key of, and no other set. It puts out those that it does not know to be made by one who is in, and of an admin set that was, but its own current one. New seeds are random, and sealed on A to the actors that have the role.
 - **When**: whoever revokes or lowers on A at once: F's keys, then those of each actor that these make due and that it may replace. Anyone else after a complete pass (spec/sync-status.md §1), where it is still due.
-- **Handing over**: whoever made an end and surely is out hands it over to the end of those still in, where that is one, of another whole set. So those who had its line first come to the keys of those still in, also where none of these holds a key of it.
+- **Handing over**: whoever made an end and surely is out hands it over to the end of those still in, where that is one, of another admin set. So those who had its line first come to the keys of those still in, also where none of these holds a key of it.
 - Words come first (§5.5), then keys.
 - **Rest**: a node by itself comes to a point where it has nothing due that it may replace and no seal to add, whatever roles things have on each other.
 

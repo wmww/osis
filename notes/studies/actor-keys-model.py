@@ -6,7 +6,7 @@
     units    revokes made apart through two and three actors, each with a key unit: do they settle?
     rivals   one revoked long ago makes a rival of an actor's keys: whom does it stop?
 
-Keys are symbols. A revoked party keeps all it ever opened. actor-keys-model-reads.py has read keys and blind stores.
+Keys are symbols. A revoked party keeps all it ever opened. actor-keys-model-reads.py has data keys and blind stores.
 Left out: deputize, the public, sizes, what a node does for its user in a fork. In `units` an old commit counts for nobody until
 vouched for, where the study lets who had it go on counting it; and one revoked still hears of its own revoke.
 """

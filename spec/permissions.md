@@ -16,7 +16,7 @@ Which grants count, and since when, is spec/validity.md's. This section says wha
 
 ### 1.1 Who is granted a role
 - An **actor** (spec/actors.md §1).
-- **The public**: a fixed actor whose key everybody holds (spec/crypto.md §3), so everybody acts as it. Every node has its record, and it has no key unit. In all else it is an actor as any, but for one rule: a write by it on its own grant could never have applied (spec/validity.md §1.9). Else anybody could take from all what a thing gives it.
+- **The public**: a freestanding actor whose key everybody holds (spec/crypto.md §3), so everybody acts as it. Every node has its record, and it has no key unit. In all else it is an actor as any, but for one rule: a write by it on its own grant could never have applied (spec/validity.md §1.9). Else anybody could take from all what a thing gives it.
   - What an admin revokes of it stays revoked where that was held first. While it is an admin, or once it was, anybody may write what an admin may, dated from then on: at a node that hears of it and of its revoke at once this leaves a fork, whenever it hears.
 - No other thing is granted one: a grant meant for those with a role on a thing names the thing's actor (spec/actors.md §7).
 - A **node** acts as its own actor, of which it holds the keys (spec/sync-set.md §1), as the public, as that of each link it is redeeming (spec/links.md §2), and as each actor of a thing on which one it acts as has a role, at the lesser of that role and the level of the keys it opens.
