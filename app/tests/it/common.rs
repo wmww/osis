@@ -1,10 +1,15 @@
 //! What the two-node and two-account tests share: a node on a manual clock, and commits
 //! delivered by hand (the engine-level path of core's tests).
 use osis::internals::ManualClock;
-use osis::{GrantOpts, MemStore, Osis, Role, Store};
+use osis::{MemStore, Osis, Role, Store};
 use std::sync::Arc;
 
 /// A new node in `o` with an account of its own (osis-account), as the app makes one.
+/// A grant of `role` and no more: it reads everything, and adds nobody.
+pub fn full(role: osis::Role) -> Option<osis::Grant> {
+    Some(osis::Grant { role, may_grant: false, history: true })
+}
+
 pub fn created(o: osis::internals::Opening) -> Osis {
     let db = osis::internals::create(o).unwrap();
     osis_account::Account::make(&db).unwrap();
@@ -71,8 +76,8 @@ pub fn deliver(from: &Osis, to: &Osis) {
     let other = who != root;
     if other {
         let profile = who.realm().profile(from).unwrap().unwrap();
-        if !from.grants(profile).unwrap().contains_key(&root.actor()) {
-            osis::internals::introduced(to, root.actor(), from, || from.grant(profile, root.actor(), Role::Read, GrantOpts::default())).unwrap().unwrap();
+        if !from.at(profile, osis::core::GRANTS).get().unwrap().unwrap_or_default().contains_key(&root.actor()) {
+            osis::internals::introduced(to, root.actor(), from, || from.set_role(profile, root.actor(), crate::common::full(Role::Read), Default::default())).unwrap().unwrap();
         }
         if !to.at(root.home(), osis::core::HOLDS).get().unwrap().unwrap_or_default().contains(&osis::Ref::Strong(osis::Strong(profile))) {
             let mut w = to.write();

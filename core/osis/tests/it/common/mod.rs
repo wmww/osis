@@ -317,7 +317,7 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     })
     .unwrap();
     a.commit_with(|w| w.at(a.node_root(), osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(h))).remove()).unwrap();
-    a.grant(g, b.author(), osis::Role::Admin, Default::default()).unwrap();
+    a.set_role(g, b.author(), crate::common::full(osis::Role::Admin), Default::default()).unwrap();
     let settle_on = |d: &Osis| d.commit_with(|w| w.at(d.node_root(), osis::core::SETTINGS).set(&osis::Weak(g))).unwrap();
     settle_on(&a);
     b.commit_with(|w| w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(g))).unwrap();
@@ -370,15 +370,25 @@ pub fn commit_with(db: &Osis, f: impl FnOnce(&mut osis::Write<'_>) -> osis::Resu
 
 
 
+/// A grant of `role` and no more: it reads everything, and adds nobody.
+pub fn full(role: osis::Role) -> Option<osis::Grant> {
+    Some(osis::Grant { role, may_grant: false, history: true })
+}
+
 /// What several tests ask of a handle.
 pub trait TestReads {
     /// Whether something is written on `t`: an aspect besides its creation and its roles.
     fn has_content(&self, t: Tid) -> Result<bool>;
     /// Whether `by`'s `holds.0` holds a strong to `t`.
     fn holds(&self, by: Tid, t: Tid) -> Result<bool>;
+    /// Who has which role on `t`, as `core::GRANTS` reads it.
+    fn grants(&self, t: Tid) -> Result<std::collections::BTreeMap<ActorId, osis::Grant>>;
 }
 
 impl TestReads for osis::ReadOnly {
+    fn grants(&self, t: Tid) -> Result<std::collections::BTreeMap<ActorId, osis::Grant>> {
+        Ok(self.at(t, osis::core::GRANTS).get()?.unwrap_or_default())
+    }
     fn has_content(&self, t: Tid) -> Result<bool> {
         Ok(self.aspects(t)?.iter().any(|a| !osis::internals::core_types::engine_written(a.as_str())))
     }

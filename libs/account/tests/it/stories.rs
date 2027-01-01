@@ -6,7 +6,7 @@ use crate::{clock, drive, opening, person};
 use osis::core::NAME;
 use osis::internals::core_types::NotificationKind as N;
 use osis::internals::{ManualClock, ManualNet, record_history};
-use osis::{ActorId, GrantOpts, MemStore, Osis, Role, SetRoleOpts, Store, Tid};
+use osis::{ActorId, MemStore, Osis, Role, RoleOpts, Store, Tid};
 use osis_account::{Account, Realm};
 use std::sync::{Arc, Mutex};
 
@@ -133,7 +133,7 @@ fn an_outsider_sees_a_person_and_no_node() {
     for db in [&w.one, &w.two] {
         assert_eq!(reads(db, w.shared).as_deref(), Some("by the outsider"));
     }
-    let on = w.out.db.grants(w.shared).unwrap();
+    let on = w.out.db.at(w.shared, osis::core::GRANTS).get().unwrap().unwrap_or_default();
     assert!(on.contains_key(&w.account.actor()) && on.contains_key(&w.out.db.author()));
     let names = [node(&w.one, "one"), node(&w.two, "two"), vec![tid("the account", w.account.thing())]].concat();
     assert_eq!(found(&names, &w.out, 2, &w.frames), Vec::<String>::new());
@@ -153,7 +153,7 @@ fn a_revoke_needs_only_the_revoker() {
     w.net.set_online(1, false);
     w.net.set_online(2, false);
     w.net.advance(1_000);
-    w.account.revoke_node(&w.one, w.two.author(), SetRoleOpts { retain_copy: Some(true), ..Default::default() }).unwrap();
+    w.account.revoke_node(&w.one, w.two.author(), RoleOpts { keep_copy: Some(true), ..Default::default() }).unwrap();
     write(&w.one, w.shared, "after");
     write(&w.one, mine, "mine after");
     // it has not heard, and writes on
@@ -207,7 +207,7 @@ fn a_blind_store_carries_between_nodes_that_never_meet() {
     drive(&net, store.db.redeem(&link, sn)).unwrap();
     net.run();
     for x in [a.home(), t] {
-        one.grant(x, served, Role::Sync, GrantOpts::default()).unwrap();
+        one.set_role(x, served, crate::full(Role::Sync), Default::default()).unwrap();
         drive(&net, store.db.redeem(&one.locator(x).unwrap(), sn)).unwrap();
     }
     net.run();
@@ -226,7 +226,7 @@ fn a_blind_store_carries_between_nodes_that_never_meet() {
     up(&[3, 0]);
     up(&[1, 0]);
     assert_eq!(reads(&one, t).as_deref(), Some("by the third"));
-    a.revoke_node(&one, three.author(), SetRoleOpts::default()).unwrap();
+    a.revoke_node(&one, three.author(), RoleOpts::default()).unwrap();
     up(&[1, 0]);
     up(&[2, 0]);
     assert_eq!(reads(&two, t).as_deref(), Some("by the third"), "worded by the one who had it in time");
@@ -253,7 +253,7 @@ fn an_outsider_sees_a_team_as_one() {
     let ben_is = drive(&net, aa.realm().add_contact(&ann, &ab.realm().contact_link(&ben, None).unwrap())).unwrap();
     assert_eq!(ben_is, ab.actor());
     let team = Realm::make(&ann, aa.realm(), "Team").unwrap();
-    ann.grant(team.thing(), ben_is, Role::Write, GrantOpts::default()).unwrap();
+    ann.set_role(team.thing(), ben_is, crate::full(Role::Write), Default::default()).unwrap();
     drive(&net, ben.redeem(&ann.locator(team.thing()).unwrap(), ab.home())).unwrap();
     net.run();
     assert_eq!(Realm::of(&ben, team.thing()).unwrap(), Some(team));
@@ -288,7 +288,7 @@ fn an_outsider_sees_a_team_as_one() {
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_) | N::OwnWriteInvalid(_) | N::Refused(_)));
     net.advance(1_000);
     net.set_online(1, false);
-    ann.set_role(team.thing(), ben_is, None, SetRoleOpts::default()).unwrap();
+    ann.set_role(team.thing(), ben_is, None, RoleOpts::default()).unwrap();
     write(&ben, doc, "late");
     write(&ann, doc, "after");
     net.run();
@@ -309,7 +309,7 @@ fn two_accounts_on_one_node_are_met_apart() {
     let (other, second, _) = person(&net, 2, &c);
     let door = make(&other, &second, "door");
     drive(&net, db.redeem(&other.make_link(door, Role::Read, second.home(), Default::default()).unwrap(), db.node_root())).unwrap();
-    other.grant(second.thing(), db.node_actor(), Role::Admin, GrantOpts::default()).unwrap();
+    other.set_role(second.thing(), db.node_actor(), crate::full(Role::Admin), Default::default()).unwrap();
     drive(&net, db.redeem(&other.locator(second.thing()).unwrap(), db.node_root())).unwrap();
     net.run();
     let second_here = Realm::of(&db, second.thing()).unwrap().unwrap();

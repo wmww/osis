@@ -229,7 +229,7 @@ fn arrangement_on_what_i_cannot_write() {
     let sync = || crate::common::sync(&a.db, &b.db);
     sync();
     let t = create(&a, "tag").unwrap();
-    a.db.grant(t, crate::common::account(&b.db).unwrap(), Role::Read, osis::GrantOpts::default()).unwrap();
+    a.db.set_role(t, crate::common::account(&b.db).unwrap(), crate::common::full(Role::Read), Default::default()).unwrap();
     sync();
     b.set_arranged(t, &Arrange::Rows).unwrap();
     assert_eq!(b.arranged(t).unwrap(), Some(Arrange::Rows));

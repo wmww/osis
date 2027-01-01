@@ -2,6 +2,7 @@
 //! Watches, subscriptions, the dispatcher, notifications, two nodes (notes/api.md Watching,
 //! Notifications, Footguns closed).
 
+use crate::common::TestReads as _;
 use osis::internals::Internals as _;
 use crate::common;
 use common::*;
@@ -161,7 +162,7 @@ fn two_nodes_remote_watch() {
     let t = thing(&a);
     // b reads t
     deliver(&b, &a);
-    a.grant(t, b.author(), Role::Read, Default::default()).unwrap();
+    a.set_role(t, b.author(), crate::common::full(Role::Read), Default::default()).unwrap();
     { let mut w = b.write(); w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap(); w.commit().unwrap(); }
     crate::common::told(&a, &b, t);
     deliver(&a, &b);
@@ -560,7 +561,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
     let (seen, hid) = (thing(&db), thing(&db));
     let (client, _) = db.add_client(db.node_root(), None).unwrap();
     let (other, _) = db.add_client(db.node_root(), None).unwrap();
-    db.grant(seen, client, Role::Read, osis::GrantOpts::default()).unwrap();
+    db.set_role(seen, client, crate::common::full(Role::Read), Default::default()).unwrap();
     let a = db.acting_as(client);
     type Told = Arc<Mutex<Vec<String>>>;
     let log = |t: &Told, s: String| t.lock().unwrap().push(s);
@@ -578,20 +579,20 @@ fn a_watch_reads_as_its_acting_subscriber() {
         let x = th.clone();
         subs.push(a.on_thing_change(t, move |_, ch| log(&x, format!("{} {:?}", ch.ak, ch.value))).unwrap());
         let x = g.clone();
-        subs.push(a.on_grants_change(t, move |_, gs| log(&x, format!("{gs:?}"))).unwrap());
+        subs.push(a.at(t, osis::core::GRANTS).on_change(move |_, gs| log(&x, format!("{:?}", gs.value))).unwrap());
         let x = c.clone();
         subs.push(a.on_write(&osis::Scope::Thing(t), move |_, e| log(&x, format!("{e:?}"))).unwrap());
         watches.extend([(t, "value", v), (t, "path", p), (t, "thing", th), (t, "grants", g), (t, "writes", c)]);
         // tracked reads: a value and a thing's grants
         a.tracking(&set).at(t, k.clone()).get().unwrap();
-        a.tracking(&set).grants(t).unwrap();
+        a.tracking(&set).at(t, osis::core::GRANTS).get().unwrap();
     }
     db.settle();
     *set_fired.lock().unwrap() = 0;
     let before: Vec<usize> = watches.iter().map(|(_, _, t)| t.lock().unwrap().len()).collect();
     for t in [seen, hid] {
         db.commit_set(t, k.clone(), &Value::Int(7)).unwrap();
-        db.grant(t, other, Role::Read, osis::GrantOpts::default()).unwrap();
+        db.set_role(t, other, crate::common::full(Role::Read), Default::default()).unwrap();
     }
     db.settle();
     // the node reads the hidden thing otherwise than the client: the case is reached
@@ -612,7 +613,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
         let direct = match *what {
             "value" | "path" => format!("{:?}", Ok::<_, osis::Error>(a.at(*t, k.clone()).get().unwrap())),
             "thing" => format!("{name}{:?}", Ok::<_, osis::Error>(a.at(*t, k.clone()).get().unwrap())),
-            "grants" => format!("{:?}", Ok::<_, osis::Error>(a.grants(*t).unwrap())),
+            "grants" => format!("{:?}", a.at(*t, osis::core::GRANTS).get()),
             _ => continue,
         };
         if *last != direct {
@@ -627,7 +628,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
     db.settle();
     *set_fired.lock().unwrap() = 0;
     db.commit_set(hid, k.clone(), &Value::Int(8)).unwrap();
-    db.grant(hid, other, Role::Write, osis::GrantOpts::default()).unwrap();
+    db.set_role(hid, other, crate::common::full(Role::Write), Default::default()).unwrap();
     db.settle();
     if *set_fired.lock().unwrap() != 0 {
         bad.push("a tracked read of a hidden thing moved".into());
@@ -659,12 +660,12 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     let (brief, as_brief) = crate::common::expiring_actor(&alice, 60_000);
     // bob reads both itself: the node's view stays
     for x in [grp, t] {
-        alice.grant(x, bob.author(), Role::Read, osis::GrantOpts::default()).unwrap();
+        alice.set_role(x, bob.author(), crate::common::full(Role::Read), Default::default()).unwrap();
     }
     let as_grp = alice.make_actor(grp).unwrap();
-    alice.grant(brief, client, Role::Read, osis::GrantOpts::default()).unwrap();
-    alice.grant(grp, as_brief, Role::Read, osis::GrantOpts::default()).unwrap();
-    alice.grant(t, as_grp, Role::Read, osis::GrantOpts::default()).unwrap();
+    alice.set_role(brief, client, crate::common::full(Role::Read), Default::default()).unwrap();
+    alice.set_role(grp, as_brief, crate::common::full(Role::Read), Default::default()).unwrap();
+    alice.set_role(t, as_grp, crate::common::full(Role::Read), Default::default()).unwrap();
     deliver(&alice, &bob);
     for x in [brief, grp, t] {
         { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(x)).unwrap(); w.commit().unwrap(); }
@@ -675,7 +676,7 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     assert!(a.grants(t).unwrap().contains_key(&as_grp), "the client reads t's grants through brief and grp");
     let (atx, arx) = channel();
     let (ntx, nrx) = channel();
-    let _s = (a.on_grants_change(t, move |_, g| atx.send(g.unwrap()).unwrap()).unwrap(), bob.on_grants_change(t, move |_, g| ntx.send(g.unwrap()).unwrap()).unwrap());
+    let _s = (a.at(t, osis::core::GRANTS).on_change(move |_, g| atx.send(g.value.unwrap().unwrap_or_default()).unwrap()).unwrap(), bob.at(t, osis::core::GRANTS).on_change(move |_, g| ntx.send(g.value).unwrap()).unwrap());
     bob.settle();
     assert_eq!((arx.try_iter().count(), nrx.try_iter().count()), (1, 1));
     net.advance(90_000);
@@ -695,7 +696,7 @@ fn a_thing_watch_tells_an_aspect_it_heard_going_absent() {
     let (t, u) = (thing(&db), thing(&db));
     let (client, _) = db.add_client(db.node_root(), None).unwrap();
     for x in [t, u] {
-        db.grant(x, client, Role::Read, osis::GrantOpts::default()).unwrap();
+        db.set_role(x, client, crate::common::full(Role::Read), Default::default()).unwrap();
         db.commit_set(x, k.clone(), &Value::Int(1)).unwrap();
     }
     let a = db.acting_as(client);
@@ -709,7 +710,7 @@ fn a_thing_watch_tells_an_aspect_it_heard_going_absent() {
     told.lock().unwrap().clear();
     // t: removed; u: the client's access ends, then the node writes again
     db.commit_with(|w| w.at(t, k.clone()).remove()).unwrap();
-    db.set_role(u, client, None, osis::SetRoleOpts::default()).unwrap();
+    db.set_role(u, client, None, osis::RoleOpts::default()).unwrap();
     db.commit_set(u, k.clone(), &Value::Int(2)).unwrap();
     db.commit_set(u, k2.clone(), &Value::Int(3)).unwrap();
     db.settle();

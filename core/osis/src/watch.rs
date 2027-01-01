@@ -84,13 +84,15 @@ pub struct Change<T> {
     pub origin: Origin,
 }
 
+/// The aspect that holds a thing's grants.
+const ROLES: &str = "roles.0";
+
 /// What a subscription listens to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Filter {
     /// A value inside an aspect (`on_change` at an aspect or a path), read as its `get` reads it.
     Aspect(Tid, Ak, ReadAt),
     Thing(Tid),
-    Grants(Tid),
     /// Per commit: the commits listed at an address (`on_write`, `on_fire`).
     Commits(crate::commits::Address),
     /// How sync stands (`on_status_change`): `Delivery::Due` after each sync step.
@@ -131,7 +133,6 @@ enum Slot {
     CommitsThing(Tid),
     Status,
     CommitsOf(Tid),
-    Roles,
     Backlinks(Tid, Option<Ak>),
 }
 
@@ -139,13 +140,9 @@ impl Filter {
     /// The slots it is found at.
     fn slots(&self) -> Vec<Slot> {
         match self {
-            // grants show only to a reader of the thing (`Reader::shows_grants`), as `Grants`
-            Filter::Aspect(t, ak, _) if ak.as_str() == "roles.0" => vec![Slot::Aspect(*t, ak.clone()), Slot::Roles],
+            Filter::Aspect(t, ak, _) if ak.as_str() == ROLES => vec![Slot::Aspect(*t, ak.clone()), Slot::Grants(*t)],
             Filter::Aspect(t, ak, _) => vec![Slot::Aspect(*t, ak.clone())],
             Filter::Thing(t) | Filter::Due(Watch::Thing(t)) => vec![Slot::Thing(*t)],
-            // the grants show only to a reader of the thing (`Reader::shows_grants`): a role change
-            // anywhere may show or hide it
-            Filter::Grants(t) => vec![Slot::Grants(*t), Slot::Roles],
             Filter::Commits(crate::commits::Address::Fired(t, ak) | crate::commits::Address::Versions(t, ak, _)) => vec![Slot::Commits(*t, ak.clone())],
             Filter::Commits(crate::commits::Address::Writes(s)) => match s {
                 crate::commits::Scope::Thing(t) => vec![Slot::CommitsThing(*t)],
@@ -160,10 +157,19 @@ impl Filter {
     }
 
     /// Whether a tracked read heard here is followed as an `Effects` value too (`Dispatch::follow`):
-    /// one the role graph decides (`Watch::RoleGraph`), heard by nothing else; a grants read is
-    /// followed per thing (`Filter::Grants`), so an actor's expiry, which no event tells, reaches it.
+    /// one the role graph decides (`Watch::RoleGraph`), heard by nothing else; a read of a thing's grants is
+    /// followed per thing (`Filter::grants`), so an actor's expiry, which no event tells, reaches it.
     pub(crate) fn follows(&self) -> bool {
         matches!(self, Filter::Due(Watch::RoleGraph | Watch::Backlinks(_, _, true)))
+    }
+
+    /// The thing whose grants it listens to: they show only to a reader of it (`Reader::shows_grants`), so a role change
+    /// anywhere may show or hide them.
+    fn grants(&self) -> Option<Tid> {
+        match self {
+            Filter::Aspect(t, ak, _) if ak.as_str() == ROLES => Some(*t),
+            _ => None,
+        }
     }
 
     /// The things a commit listener is on, for the engine (`Engine::listen_commits`).
@@ -237,7 +243,6 @@ pub(crate) enum Delivery {
     /// `value` is the aspect read when the call was prepared; `origin` the last event whose
     /// effect it shows.
     Aspect { tid: Tid, ak: Ak, origin: Origin, value: Result<Option<Value>> },
-    Grants,
     /// This commit may read otherwise at the filter's address; `fired`: an ephemeral signal's
     /// commit, which nobody holds, as it arrived.
     /// `tids`: the things of its parts at the address.
@@ -358,7 +363,7 @@ impl std::fmt::Debug for Dispatcher {
 /// What the watch layer follows as `Effects` values, so that a change no event tells (an actor
 /// expiring: a role or grants read follows the memo clock up to the next such time,
 /// `Engine::clock_next`) is told (`Dispatch::moved`): each watched thing's grants
-/// (`Filter::Grants`, one key per thing and reader watching it, as that reader reads them) and each tracked read the role graph decides
+/// (`Filter::grants`, one key per thing and reader watching it, as that reader reads them) and each tracked read the role graph decides
 /// (`Filter::follows`, one key per listener, its read in `answers`).
 struct Follows {
     fx: Effects<Followed, Digest>,
@@ -493,7 +498,7 @@ impl Dispatch {
         let mut r = lock(&self.shared.registry);
         r.next += 1;
         let id = r.next;
-        if let Filter::Grants(t) = filter {
+        if let Some(t) = filter.grants() {
             follows.fx.want(Followed::Grants(t, acting));
         }
         r.insert(Arc::new(Sub { id, since: AtomicU64::new(since), filter, acting, removed: AtomicBool::new(false), cb: Mutex::new(cb) }));
@@ -613,6 +618,11 @@ enum Pre {
     Ready(Delivery),
 }
 
+/// The grants of `t` may read otherwise.
+fn grants_of(t: Tid) -> Pre {
+    Pre::Aspect { tid: t, ak: osis_schema::core_types::ROLES.name(), origin: Origin::Derived(DerivedFrom::ValidityChanged) }
+}
+
 /// Which subscriptions a message reaches: the slots it names looked up in the registry, in
 /// subscription order, O(log S + matched).
 fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
@@ -645,18 +655,13 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
                 let once = r.subs.get(&id).is_some_and(|s| matches!(s.filter, Filter::Due(_)));
                 hits.insert((id, if once { ONCE } else { i }));
             });
-            if osis_schema::core_types::is_role_aspect(ak.as_str()) {
-                r.each(&Slot::Roles, |id| {
-                    hits.insert((id, ONCE));
+            if derived && osis_schema::core_types::is_role_aspect(ak.as_str()) {
+                r.each(&Slot::Grants(*t), |id| {
+                    grants.insert((*t, id));
                 });
-                if derived {
-                    r.each(&Slot::Grants(*t), |id| {
-                        grants.insert(id);
-                    });
-                }
             }
         }
-        let told = grants.into_iter().filter_map(|id| r.sub(id, seq)).map(|s| (s, Pre::Ready(Delivery::Grants)));
+        let told = grants.into_iter().filter_map(|(t, id)| Some((r.sub(id, seq)?, grants_of(t))));
         return hits
             .into_iter()
             .filter_map(|(id, i)| {
@@ -709,9 +714,9 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
     }
     match m {
         Msg::Event(Event::Grants { thing } | Event::Created { thing }) => {
-            let mut out: Vec<_> = due(&[Slot::Grants(*thing)], Delivery::Grants);
-            out.extend(due(&[Slot::Roles], Delivery::Due));
-            out
+            let mut ids = Vec::new();
+            r.each(&Slot::Grants(*thing), |id| ids.push(id));
+            ids.into_iter().filter_map(|id| Some((r.sub(id, seq)?, grants_of(*thing)))).collect()
         }
         // a row names its target on one aspect: the watches of every aspect and of that one
         Msg::Event(Event::References(rows)) => due(&rows.iter().flat_map(|(t, ak)| [Slot::Backlinks(*t, None), Slot::Backlinks(*t, Some(ak.clone()))]).collect::<Vec<_>>(), Delivery::Due),
@@ -840,7 +845,7 @@ impl Drop for Subscription {
         let mut follows = lock(&sh.follows);
         let mut r = lock(&sh.registry);
         let Some(s) = r.remove(id) else { return };
-        if let Filter::Grants(t) = s.filter
+        if let Some(t) = s.filter.grants()
             && !r.index.get(&Slot::Grants(t)).is_some_and(|ids| ids.iter().any(|i| r.subs.get(i).is_some_and(|o| o.acting == s.acting)))
         {
             follows.fx.unwant(&Followed::Grants(t, s.acting));

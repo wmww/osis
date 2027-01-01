@@ -12,6 +12,6 @@ Waits for the design pass (issues/design-pass.md), as that changes osis-perm too
 - **Links**: L gets `limited`, so redeemers grant joiners `none` only (spec/links.md).
 - **CLI**: `--deputize none|limited|viral` in place of `--may-grant`.
 
-The flag is in: `roles.0` (schema/core.osis, spec/data-model.md, spec/wire.md, the port's codec), osis-perm (`Need`, `Lvl`), engine `flows/grants.rs`, `flows/links.rs`, `apply/validity.rs`, `GrantOpts` and `Grant`, and the word "plain reader". May-grant is an old concept still built, so its word stays until this change: never call it by a new name. Then it goes in tools/old-words.toml. Change formats in place.
+The flag is in: `roles.0` (schema/core.osis, spec/data-model.md, spec/wire.md, the port's codec), osis-perm (`Need`, `Lvl`), engine `flows/grants.rs`, `flows/links.rs`, `apply/validity.rs`, `Grant`, and the word "plain reader". May-grant is an old concept still built, so its word stays until this change: never call it by a new name. Then it goes in tools/old-words.toml. Change formats in place.
 
 roles-model first: `viral` lowered to `limited`, and a restored grant of two levels.

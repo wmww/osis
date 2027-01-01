@@ -306,13 +306,12 @@
 //! ```
 //!
 //! # Sharing
-//! A role says who may; sync says where the data goes. `grant` gives an actor a role on a thing and
-//! needs that actor known here, as one that took up a role on something this node reads is. `set_role`
-//! changes or revokes a role. A link needs nobody known: those who redeem one and its sharer know
-//! each other from then on. A grant to `ActorId::PUBLIC` gives everyone the role (`Osis::grant` says what that lets a stranger do).
+//! A role says who may; sync says where the data goes. `set_role` makes an actor's role on a thing what you say: gives, changes or revokes it. To be given one an actor
+//! has to be known here, as one that took up a role on something this node reads is. A link needs nobody known: those who redeem one and its sharer know
+//! each other from then on. A role of `ActorId::PUBLIC` is everyone's (`Osis::set_role` says what that lets a stranger do).
 //! `locator` hands out where to find a thing: nothing tells a grantee of its grant.
 //! ```
-//! # use osis::{Config, GrantOpts, MemStore, Osis, Role, Store};
+//! # use osis::{Config, Grant, MemStore, Osis, Role, RoleOpts, Store};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let mut w = db.write();
 //! let (g, team) = (w.create(db.author(), None)?, w.create(db.author(), None)?);
@@ -322,9 +321,10 @@
 //! w.commit()?;
 //! // only an actor is granted a role: those with a role on the team act as this one
 //! let us = db.make_actor(team)?;
-//! // grant, and later change or revoke with `set_role`
-//! db.grant(g, us, Role::Read, GrantOpts::default())?;
-//! assert_eq!(db.grants(g)?[&us].role, Role::Read);
+//! let reader = Grant { role: Role::Read, may_grant: false, history: true };
+//! db.set_role(g, us, Some(reader), RoleOpts::default())?;
+//! assert_eq!(db.at(g, osis::core::GRANTS).get()?.unwrap()[&us], reader);
+//! db.set_role(g, us, None, RoleOpts::default())?;
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -339,11 +339,11 @@
 //! received of the actor's work by then: their nodes vouch for it by themselves. What reached none is undone, and a new grant
 //! brings none of it back. To keep more, sync first, for at most so long:
 //! ```no_run
-//! # use osis::{ActorId, Osis, Role, SetRoleOpts, SyncScope, Tid};
+//! # use osis::{ActorId, Osis, RoleOpts, SyncScope, Tid};
 //! # use std::time::Duration;
 //! # async fn demo(db: Osis, g: Tid, bob: ActorId) -> osis::Result<()> {
 //! let _ = tokio::time::timeout(Duration::from_secs(30), db.wait_synced(SyncScope::Thing(g))).await;
-//! db.set_role(g, bob, Some(Role::Read), SetRoleOpts::default())?;
+//! db.set_role(g, bob, None, RoleOpts::default())?;
 //! # Ok(()) }
 //! ```
 //!
@@ -499,9 +499,9 @@ pub use handle::{Close, Config, AppConfig, MemStore, Osis, ReadOnly, Store, Weak
 pub use net::{Lan, Runtime};
 pub use keys::{DynamicAspectKey, core};
 pub use large::ValueStream;
-pub use read::{AspectRef, Grant, Grants, PathRef, Stamp};
+pub use read::{AspectRef, Grant, PathRef, Stamp};
 pub use retention::History;
-pub use share::{Address, GrantOpts, LinkInfo, Link, LinkOpts, Reads, SetRoleOpts, Url};
+pub use share::{Address, LinkInfo, Link, LinkOpts, RoleOpts, Url};
 pub use syncing::{Status, SyncScope, SyncState, ThingSync};
 pub use thin::{NodeLogin, socket_url};
 pub use text::{Splice, TextSession};

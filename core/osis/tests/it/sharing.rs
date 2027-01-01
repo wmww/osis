@@ -1,10 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! Sharing across nodes in process, commits carried by hand (notes/api.md Sharing and roles).
 
+use crate::common::TestReads as _;
 use osis::internals::Internals as _;
 use crate::common;
 use common::*;
-use osis::{SetRoleOpts, Error, Role};
+use osis::{RoleOpts, Error, Role};
 
 /// How many commits `db` holds: a call that writes nothing leaves it.
 fn commits(db: &osis::Osis) -> usize {
@@ -18,31 +19,33 @@ fn alice_knows_bob() -> (osis::Osis, osis::Osis) {
     (alice, bob)
 }
 
-// notes/api.md Sharing and roles: `grant` adds and raises, never lowers (`Invalid`, nothing
-// written); `set_role` to the present role writes nothing, lowers, and with `None` revokes,
+// notes/api.md Sharing and roles: `set_role` to the present grant writes nothing; it raises, lowers, and with `None` revokes,
 // after which another revoke writes nothing. Observed at the granting node.
 #[test]
-fn grant_never_lowers_and_set_role_writes_only_changes() {
+fn set_role_writes_only_changes() {
     let (alice, bob) = alice_knows_bob();
     let b = bob.author();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
     let role = |db: &osis::Osis| db.grants(g).unwrap().get(&b).map(|x| x.role);
-    alice.grant(g, b, Role::Write, Default::default()).unwrap();
+    alice.set_role(g, b, crate::common::full(Role::Write), Default::default()).unwrap();
     let n = commits(&alice);
-    assert!(matches!(alice.grant(g, b, Role::Read, Default::default()), Err(Error::Invalid(_))));
-    assert_eq!((role(&alice), commits(&alice)), (Some(Role::Write), n), "nothing written");
-    alice.set_role(g, b, Some(Role::Write), SetRoleOpts::default()).unwrap();
+    alice.set_role(g, b, crate::common::full(Role::Write), RoleOpts::default()).unwrap();
     assert_eq!(commits(&alice), n, "the same role writes nothing");
-    alice.grant(g, b, Role::Admin, Default::default()).unwrap();
+    alice.set_role(g, b, crate::common::full(Role::Admin), Default::default()).unwrap();
     assert_eq!(role(&alice), Some(Role::Admin));
-    alice.set_role(g, b, Some(Role::Read), SetRoleOpts::default()).unwrap();
+    alice.set_role(g, b, crate::common::full(Role::Read), RoleOpts::default()).unwrap();
     assert_eq!(role(&alice), Some(Role::Read));
-    assert!(matches!(alice.set_role(g, b, Some(Role::Write), SetRoleOpts { retain_copy: Some(true), ..Default::default() }), Err(Error::Invalid(_))), "retain with a role");
-    alice.set_role(g, b, None, SetRoleOpts::default()).unwrap();
+    assert!(matches!(alice.set_role(g, b, crate::common::full(Role::Write), RoleOpts { keep_copy: Some(true), ..Default::default() }), Err(Error::Invalid(_))), "retain with a role");
+    alice.set_role(g, b, None, RoleOpts::default()).unwrap();
     assert_eq!(role(&alice), None);
     let n = commits(&alice);
-    alice.set_role(g, b, None, SetRoleOpts::default()).unwrap();
+    alice.set_role(g, b, None, RoleOpts::default()).unwrap();
     assert_eq!(commits(&alice), n, "no role, nothing to revoke");
+    let may = |may_grant| Some(osis::Grant { role: Role::Write, may_grant, history: true });
+    for m in [true, false] {
+        alice.set_role(g, b, may(m), RoleOpts::default()).unwrap();
+        assert_eq!(alice.grants(g).unwrap()[&b].may_grant, m);
+    }
 }
 
 // spec/keys.md §13 Retain: only a grant at read or above retains, so revoking a sync
@@ -53,10 +56,10 @@ fn a_sync_actor_is_revoked_whatever_retain_says() {
     let b = bob.author();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
     alice.set_retain_copies_default(g, true).unwrap();
-    for retain_copy in [None, Some(true)] {
-        alice.grant(g, b, Role::Sync, Default::default()).unwrap();
-        alice.set_role(g, b, None, SetRoleOpts { retain_copy, ..Default::default() }).unwrap();
-        assert!(!alice.grants(g).unwrap().contains_key(&b), "revoked ({retain_copy:?})");
+    for keep_copy in [None, Some(true)] {
+        alice.set_role(g, b, crate::common::full(Role::Sync), Default::default()).unwrap();
+        alice.set_role(g, b, None, RoleOpts { keep_copy, ..Default::default() }).unwrap();
+        assert!(!alice.grants(g).unwrap().contains_key(&b), "revoked ({keep_copy:?})");
     }
 }
 
@@ -69,22 +72,22 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
     let g = alice.commit_with(|w| w.create_held()).unwrap();
     let (_, org) = thing_and_actor(&alice);
     let n = commits(&alice);
-    alice.leave(org, g, SetRoleOpts::default()).unwrap();
+    alice.set_role(g, org, None, RoleOpts::default()).unwrap();
     assert_eq!(commits(&alice), n, "no role held: nothing written");
     // bob's thing, alice an admin of it who makes a link: her leave ends her role only
     deliver(&alice, &bob);
     let t = bob.commit_with(|w| w.create_held()).unwrap();
-    bob.grant(t, alice.author(), Role::Admin, Default::default()).unwrap();
+    bob.set_role(t, alice.author(), crate::common::full(Role::Admin), Default::default()).unwrap();
     { let mut w = alice.write(); w.at(alice.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap(); w.commit().unwrap(); }
     crate::common::told(&bob, &alice, t);
     deliver(&bob, &alice);
     let n = commits(&alice);
-    assert!(matches!(alice.leave(bob.author(), t, SetRoleOpts::default()), Err(Error::Invalid(_) | Error::Permission { .. })));
+    assert!(matches!(bob.set_role(alice.node_root(), alice.author(), None, RoleOpts::default()), Err(Error::UnknownThing { .. })));
     assert_eq!(commits(&alice), n, "refused before anything is written");
     alice.make_link(t, Role::Read, alice.node_root(), Default::default()).unwrap();
     assert_eq!(alice.role_on(t).unwrap(), Some(Role::Admin));
     let l = alice.links_of(t).unwrap()[0].actor;
-    alice.leave(alice.author(), t, SetRoleOpts::default()).unwrap();
+    alice.set_role(t, alice.author(), None, RoleOpts::default()).unwrap();
     assert_eq!(alice.role_on(t).unwrap(), None, "no role is left");
     deliver(&alice, &bob);
     let on = bob.grants(t).unwrap();
@@ -105,8 +108,8 @@ fn forks_listed_told_and_chosen() {
     deliver(&b, &a);
     deliver(&c, &a);
     let g = a.commit_with(|w| w.create_held()).unwrap();
-    a.grant(g, b.author(), Role::Admin, Default::default()).unwrap();
-    a.grant(g, c.author(), Role::Read, Default::default()).unwrap();
+    a.set_role(g, b.author(), crate::common::full(Role::Admin), Default::default()).unwrap();
+    a.set_role(g, c.author(), crate::common::full(Role::Read), Default::default()).unwrap();
     // each writes only what it holds
     { let mut w = b.write(); w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap(); w.commit().unwrap(); }
     { let mut w = c.write(); w.at(c.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap(); w.commit().unwrap(); }
@@ -116,8 +119,8 @@ fn forks_listed_told_and_chosen() {
     crate::common::told(&a, &c, g);
     // the later of the two, held first (spec/validity.md §5.1)
     ahead.advance(1_000);
-    b.set_role(g, a.author(), None, SetRoleOpts::default()).unwrap();
-    a.set_role(g, b.author(), None, SetRoleOpts::default()).unwrap();
+    b.set_role(g, a.author(), None, RoleOpts::default()).unwrap();
+    a.set_role(g, b.author(), None, RoleOpts::default()).unwrap();
     deliver(&b, &c);
     deliver(&a, &c);
     deliver(&a, &b);
@@ -157,7 +160,7 @@ fn a_thing_pending_on_a_fork_is_not_read() {
     let (g, to) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     { let mut w = a.write(); w.at(g, osis::core::HOLDS).add(&osis::Strong(to)).unwrap(); w.at(g, untyped("t:x.0")).set(&s("on g")).unwrap(); w.commit().unwrap(); }
     for (x, role) in [(b, Role::Admin), (d, Role::Admin), (c, Role::Read)] {
-        a.grant(g, x.author(), role, Default::default()).unwrap();
+        a.set_role(g, x.author(), crate::common::full(role), Default::default()).unwrap();
         let mut w = x.write();
         w.at(x.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap();
         w.commit().unwrap();
@@ -179,7 +182,7 @@ fn a_thing_pending_on_a_fork_is_not_read() {
     asks.iter().for_each(|(name, ask)| assert!(ask().unwrap(), "{name}"));
     assert!(links());
     for (x, y) in [(a, b), (b, d), (d, a)] {
-        x.set_role(g, y.author(), None, SetRoleOpts::default()).unwrap();
+        x.set_role(g, y.author(), None, RoleOpts::default()).unwrap();
     }
     [a, b, d].iter().for_each(|x| deliver(x, c));
     c.settle();
@@ -203,7 +206,7 @@ fn minting_under_a_thing_rotates_it_not() {
     mesh(&[&alice, &bob]);
     let (g, as_g) = thing_and_actor(&alice);
     // G shared: a key of its own
-    alice.grant(g, bob.author(), Role::Read, Default::default()).unwrap();
+    alice.set_role(g, bob.author(), crate::common::full(Role::Read), Default::default()).unwrap();
     let roles = |db: &osis::Osis| db.engine(|e| e.commit_ids()).into_iter().filter(|id| db.engine(|e| e.header(id)).is_some_and(|h| h.kind.is_role())).count();
     let before = roles(&alice);
     let mint = |n: usize| (0..n).map(|_| alice.commit_with(|w| { let t = w.create_held_with_admin(as_g)?; w.at(t, untyped("t:x.0")).set(&s("v"))?; Ok(t) }).unwrap()).collect::<Vec<_>>();
@@ -239,12 +242,12 @@ fn a_reader_of_what_an_org_writes_sees_only_its_actor() {
     let all = [&alice, &bob, &carol, &dave];
     mesh(&all);
     let (m, as_m) = thing_and_actor(&bob);
-    bob.grant(m, alice.author(), Role::Write, Default::default()).unwrap();
+    bob.set_role(m, alice.author(), crate::common::full(Role::Write), Default::default()).unwrap();
     takes_up(&bob, &alice, m);
     mesh(&all);
     let g = alice.commit_with(|w| { let g = w.create_held()?; keep_all(w, g); Ok(g) }).unwrap();
-    alice.grant(g, as_m, Role::Write, Default::default()).unwrap();
-    alice.grant(g, carol.author(), Role::Read, Default::default()).unwrap();
+    alice.set_role(g, as_m, crate::common::full(Role::Write), Default::default()).unwrap();
+    alice.set_role(g, carol.author(), crate::common::full(Role::Read), Default::default()).unwrap();
     takes_up(&alice, &carol, g);
     takes_up(&alice, &bob, g);
     mesh(&all);
@@ -259,8 +262,8 @@ fn a_reader_of_what_an_org_writes_sees_only_its_actor() {
     assert_eq!(roles(), None, "nor M's `roles.0`");
     let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let h = heard.clone();
-    let _sub = carol.on_grants_change(m, move |_, r| h.lock().unwrap().push(r.unwrap())).unwrap();
-    bob.grant(m, carol.author(), Role::Read, Default::default()).unwrap();
+    let _sub = carol.at(m, osis::core::GRANTS).on_change(move |_, r| h.lock().unwrap().push(r.value.unwrap().unwrap_or_default())).unwrap();
+    bob.set_role(m, carol.author(), crate::common::full(Role::Read), Default::default()).unwrap();
     takes_up(&bob, &carol, m);
     mesh(&all);
     assert_eq!(carol.role_on(m).unwrap(), Some(Role::Read));
@@ -268,7 +271,7 @@ fn a_reader_of_what_an_org_writes_sees_only_its_actor() {
     assert!(roles().is_some(), "M's `roles.0` too");
     let last = || { carol.settle(); heard.lock().unwrap().last().cloned() };
     assert!(last().is_some_and(|g| g.contains_key(&alice.author())), "her watch heard it: {:?}", last());
-    bob.set_role(m, carol.author(), None, SetRoleOpts::default()).unwrap();
+    bob.set_role(m, carol.author(), None, RoleOpts::default()).unwrap();
     mesh(&all);
     assert_eq!(carol.role_on(m).unwrap(), None);
     assert!(carol.grants(m).unwrap().is_empty(), "no grants of M");
@@ -288,18 +291,17 @@ fn the_last_admin_is_refused_unless_meant() {
     // the thing's one admin: the account it was minted with
     let me = crate::common::me(&alice);
     let no_admin = |r: osis::Result<()>| matches!(r, Err(Error::LeavesNoAdmin { tid }) if tid == t);
-    assert!(no_admin(alice.set_role(t, me, None, SetRoleOpts::default())), "a revoke");
-    assert!(no_admin(alice.set_role(t, me, Some(Role::Write), SetRoleOpts::default())), "a lowering");
-    assert!(no_admin(alice.leave(me, t, SetRoleOpts::default())), "a leave");
+    assert!(no_admin(alice.set_role(t, me, None, RoleOpts::default())), "a revoke");
+    assert!(no_admin(alice.set_role(t, me, crate::common::full(Role::Write), RoleOpts::default())), "a lowering");
     assert_eq!(alice.role_on(t).unwrap(), Some(Role::Admin), "nothing changed");
-    alice.leave(me, t, SetRoleOpts { leave_adminless: true, ..Default::default() }).unwrap();
+    alice.set_role(t, me, None, RoleOpts { leave_adminless: true, ..Default::default() }).unwrap();
     assert_eq!(alice.role_on(t).unwrap(), None);
     assert!(alice.grants(t).unwrap().values().all(|g| g.role != Role::Admin), "no admin");
 }
 
 /// `from` grants `to` `role` on `t`, and `to` holds `t`.
 fn given(from: &osis::Osis, to: &osis::Osis, t: osis::Tid, role: Role) {
-    from.grant(t, to.author(), role, Default::default()).unwrap();
+    from.set_role(t, to.author(), crate::common::full(role), Default::default()).unwrap();
     { let mut w = to.write(); w.at(to.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap(); w.commit().unwrap(); }
     crate::common::told(from, to, t);
     deliver(from, to);
@@ -312,13 +314,13 @@ fn given(from: &osis::Osis, to: &osis::Osis, t: osis::Tid, role: Role) {
 fn a_role_change_where_no_grants_are_shown_does_not_pass_as_done() {
     let (alice, bob) = alice_knows_bob();
     let (g, x) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
-    assert!(matches!(bob.set_role(x, alice.author(), None, SetRoleOpts::default()), Err(Error::UnknownThing { tid }) if tid == x));
-    assert!(matches!(bob.leave(bob.author(), x, SetRoleOpts::default()), Err(Error::UnknownThing { tid }) if tid == x));
+    assert!(matches!(bob.set_role(x, alice.author(), None, RoleOpts::default()), Err(Error::UnknownThing { tid }) if tid == x));
+    assert!(matches!(bob.set_role(x, bob.author(), None, RoleOpts::default()), Err(Error::UnknownThing { tid }) if tid == x));
     given(&alice, &bob, g, Role::Sync);
     assert_eq!(bob.role_on(g).unwrap(), Some(Role::Sync));
     assert!(bob.grants(g).unwrap().is_empty(), "shown no grants");
-    assert!(matches!(bob.set_role(g, alice.author(), None, SetRoleOpts::default()), Err(Error::Permission { tid, needs: Role::Admin }) if tid == g));
-    bob.leave(bob.author(), g, SetRoleOpts::default()).unwrap();
+    assert!(matches!(bob.set_role(g, alice.author(), None, RoleOpts::default()), Err(Error::Permission { tid, needs: Role::Admin }) if tid == g));
+    bob.set_role(g, bob.author(), None, RoleOpts::default()).unwrap();
     assert_eq!(bob.role_on(g).unwrap(), None);
     deliver(&bob, &alice);
     assert!(!alice.grants(g).unwrap().contains_key(&bob.author()), "left");
@@ -333,9 +335,9 @@ fn links_say_the_role_they_give_now() {
     alice.make_link(g, Role::Write, crate::common::home(&alice), Default::default()).unwrap();
     let k = alice.links().unwrap()[0].actor;
     assert_eq!(alice.links().unwrap()[0].role, Role::Write);
-    alice.set_role(g, k, Some(Role::Read), SetRoleOpts::default()).unwrap();
+    alice.set_role(g, k, crate::common::full(Role::Read), RoleOpts::default()).unwrap();
     assert_eq!(alice.links().unwrap()[0].role, Role::Read);
-    alice.set_role(g, k, None, SetRoleOpts::default()).unwrap();
+    alice.set_role(g, k, None, RoleOpts::default()).unwrap();
     assert!(alice.links().unwrap().is_empty(), "it gives nothing");
 }
 
@@ -365,12 +367,12 @@ fn office() -> Office {
     mesh(&[&alice, &bob, &carol, &dave]);
     let (org, as_org) = thing_and_actor(&alice);
     for x in [&bob, &carol] {
-        alice.grant(org, x.author(), Role::Admin, Default::default()).unwrap();
+        alice.set_role(org, x.author(), crate::common::full(Role::Admin), Default::default()).unwrap();
         takes_up(&alice, x, org);
         deliver(&alice, x);
     }
     let doc = bob.commit_with(|w| { let d = w.create(as_org, None)?; w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(d))?; Ok(d) }).unwrap();
-    bob.grant(doc, dave.author(), Role::Write, Default::default()).unwrap();
+    bob.set_role(doc, dave.author(), crate::common::full(Role::Write), Default::default()).unwrap();
     takes_up(&bob, &carol, doc);
     takes_up(&bob, &dave, doc);
     deliver(&bob, &carol);
@@ -393,13 +395,13 @@ fn whom_a_revoked_admin_let_in_in_time_stays() {
     let erin = db(5);
     mesh(&[&bob, &erin]);
     clock.advance(1_000);
-    alice.set_role(org, bob.author(), None, SetRoleOpts::default()).unwrap();
+    alice.set_role(org, bob.author(), None, RoleOpts::default()).unwrap();
     assert!(alice.grants(doc).unwrap().is_empty(), "alice does not hold it");
     deliver(&alice, &dave);
     deliver(&alice, &carol);
     clock.advance(1_000);
     // he has not heard
-    bob.grant(doc, erin.author(), Role::Read, Default::default()).unwrap();
+    bob.set_role(doc, erin.author(), crate::common::full(Role::Read), Default::default()).unwrap();
     deliver(&bob, &carol);
     deliver(&bob, &dave);
     for x in [&carol, &dave] {
@@ -419,15 +421,15 @@ fn a_revokes_list_names_what_the_lists_it_names_keep() {
     mesh(&[&alice, &bob, &carol, &dave]);
     let t = alice.commit_with(|w| w.create_held()).unwrap();
     for x in [&bob, &carol] {
-        alice.grant(t, x.author(), Role::Admin, Default::default()).unwrap();
+        alice.set_role(t, x.author(), crate::common::full(Role::Admin), Default::default()).unwrap();
         takes_up(&alice, x, t);
         deliver(&alice, x);
     }
-    bob.grant(t, dave.author(), Role::Write, Default::default()).unwrap();
+    bob.set_role(t, dave.author(), crate::common::full(Role::Write), Default::default()).unwrap();
     for (from, to, out) in [(&bob, &carol, &bob), (&carol, &alice, &carol)] {
         deliver(from, to);
         clock.advance(1_000);
-        to.set_role(t, out.author(), None, SetRoleOpts::default()).unwrap();
+        to.set_role(t, out.author(), None, RoleOpts::default()).unwrap();
     }
     assert!(alice.grants(t).unwrap().contains_key(&dave.author()));
     let vouched = alice.engine(|e| e.commit_ids().iter().any(|c| e.header(c).unwrap().aspects.iter().any(|a| a.ak.as_str() == "vouches.0")));
@@ -443,17 +445,17 @@ fn one_who_gives_way_ends_the_fork_for_everybody() {
     mesh(&[&a, &b, &c, &d]);
     let g = a.commit_with(|w| w.create_held()).unwrap();
     for (x, role) in [(&b, Role::Admin), (&c, Role::Read)] {
-        a.grant(g, x.author(), role, Default::default()).unwrap();
+        a.set_role(g, x.author(), crate::common::full(role), Default::default()).unwrap();
         takes_up(&a, x, g);
         deliver(&a, x);
     }
     // a ring of three leaves whoever hears it with no side
-    a.grant(g, d.author(), Role::Admin, Default::default()).unwrap();
+    a.set_role(g, d.author(), crate::common::full(Role::Admin), Default::default()).unwrap();
     takes_up(&a, &d, g);
     [&b, &c, &d].iter().for_each(|x| deliver(&a, x));
     clock.advance(1_000);
     for (x, y) in [(&a, &b), (&b, &d), (&d, &a)] {
-        x.set_role(g, y.author(), None, SetRoleOpts::default()).unwrap();
+        x.set_role(g, y.author(), None, RoleOpts::default()).unwrap();
     }
     [&a, &b, &d].iter().for_each(|x| deliver(x, &c));
     c.settle();
@@ -479,11 +481,11 @@ fn office_with_frank(after: u64) -> (Office, osis::Osis) {
     let frank = osis::internals::create(crate::common::cfg(5, osis::MemStore::new(), &o.clock)).unwrap();
     mesh(&[&o.bob, &frank]);
     o.clock.advance(1_000);
-    o.bob.grant(o.doc, frank.author(), Role::Admin, Default::default()).unwrap();
+    o.bob.set_role(o.doc, frank.author(), crate::common::full(Role::Admin), Default::default()).unwrap();
     takes_up(&o.bob, &frank, o.doc);
     [&frank, &o.carol, &o.dave].iter().for_each(|x| deliver(&o.bob, x));
     o.clock.advance(after);
-    o.bob.set_role(o.doc, frank.author(), None, SetRoleOpts::default()).unwrap();
+    o.bob.set_role(o.doc, frank.author(), None, RoleOpts::default()).unwrap();
     (o, frank)
 }
 
@@ -498,7 +500,7 @@ fn revoke_of(db: &osis::Osis, actor: osis::ActorId) -> osis::Taking {
 fn one_gives_way_for_the_organization_they_act_by() {
     for after in [1_000, 0] {
         let (Office { bob, carol, dave, as_org: org, doc, .. }, frank) = office_with_frank(after);
-        frank.set_role(doc, org, None, SetRoleOpts::default()).unwrap();
+        frank.set_role(doc, org, None, RoleOpts::default()).unwrap();
         for (from, to) in [(&bob, &carol), (&bob, &dave), (&frank, &carol), (&frank, &dave), (&frank, &bob)] {
             deliver(from, to);
         }
@@ -522,7 +524,7 @@ fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
     mesh(&[&bob, &frank]);
     let page = bob.commit_with(|w| w.create_held()).unwrap();
     for (a, role) in [(org, Role::Admin), (frank.author(), Role::Admin), (dave.author(), Role::Read)] {
-        bob.grant(page, a, role, Default::default()).unwrap();
+        bob.set_role(page, a, crate::common::full(role), Default::default()).unwrap();
     }
     for x in [&frank, &carol, &dave] {
         takes_up(&bob, x, page);
@@ -530,10 +532,10 @@ fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
     }
     clock.advance(1_000);
     for x in [&bob, &carol] {
-        x.set_role(page, frank.author(), None, SetRoleOpts::default()).unwrap();
+        x.set_role(page, frank.author(), None, RoleOpts::default()).unwrap();
     }
     for a in [org, bob.author()] {
-        frank.set_role(page, a, None, SetRoleOpts::default()).unwrap();
+        frank.set_role(page, a, None, RoleOpts::default()).unwrap();
     }
     for (from, to) in [(&bob, &dave), (&carol, &dave), (&frank, &dave), (&carol, &bob), (&frank, &bob)] {
         deliver(from, to);
@@ -564,11 +566,11 @@ fn a_link_not_known_here_is_not_called_ended() {
     let link = a.make_link(t, Role::Read, a.node_root(), Default::default()).unwrap().actor().unwrap();
     osis::internals::introduced(&a, link, &b, || {
         assert!(b.engine(|e| e.grantable(&link)), "its keys are here");
-        assert!(matches!(b.end_link(link), Err(Error::Invalid(_))), "it works still");
+        assert!(matches!(b.set_role(t, link, None, Default::default()), Err(Error::UnknownThing { .. })), "it works still");
     })
     .unwrap();
-    a.end_link(link).unwrap();
-    a.end_link(link).unwrap();
+    a.set_role(t, link, None, Default::default()).unwrap();
+    a.set_role(t, link, None, Default::default()).unwrap();
 }
 
 /// A node, a thing of a team's that a client of the node reads, and the client's handle.
@@ -579,9 +581,9 @@ fn team_thing_read_by_a_client() -> (osis::Osis, osis::Tid, osis::ActorId, osis:
     let a = osis::internals::create(o).unwrap();
     let (_, team) = thing_and_actor(&a);
     let t = a.commit_with(|w| w.create_held()).unwrap();
-    a.grant(t, team, Role::Write, Default::default()).unwrap();
+    a.set_role(t, team, crate::common::full(Role::Write), Default::default()).unwrap();
     let (client, _) = a.add_client(a.node_root(), None).unwrap();
-    a.grant(t, client, Role::Read, Default::default()).unwrap();
+    a.set_role(t, client, crate::common::full(Role::Read), Default::default()).unwrap();
     let cl = a.acting_as(client);
     (a, t, team, cl)
 }
@@ -608,7 +610,7 @@ fn a_client_is_not_told_who_is_behind_an_author_in_one_call_for_two() {
 fn a_clients_refused_write_names_no_actor_of_the_nodes() {
     let (a, t, team, cl) = team_thing_read_by_a_client();
     let u = a.commit_with(|w| w.create_held_with_admin(team)).unwrap();
-    a.grant(u, cl.author(), Role::Read, Default::default()).unwrap();
+    a.set_role(u, cl.author(), crate::common::full(Role::Read), Default::default()).unwrap();
     let r = cl.commit_with(|w| {
         w.at(t, untyped("x:v.0")).set(&osis::Value::Int(1))?;
         w.at(u, untyped("x:v.0")).set(&osis::Value::Int(1))

@@ -21,8 +21,6 @@ pub mod method {
     pub const GET: u64 = 1;
     /// `[tid] -> [ak*]`
     pub const ASPECTS: u64 = 2;
-    /// `[tid] -> [[actor, role, may_grant, from_now]*]`
-    pub const GRANTS: u64 = 6;
     /// `[tid] -> Opt(role)`
     pub const ROLE_ON: u64 = 7;
     /// `[tid] -> Opt(stamp)`
@@ -62,20 +60,14 @@ pub mod method {
     pub const RETAINED_COPIES: u64 = 26;
     /// `[tid] -> []` (`drop_retained_copy`)
     pub const DROP_RETAINED_COPY: u64 = 28;
-    /// `[target, actor, role, opts] -> []` (`grant`)
-    pub const GRANT: u64 = 30;
     /// `[target, actor, Opt(role), opts] -> []` (`set_role`)
     pub const SET_ROLE: u64 = 31;
-    /// `[actor, target, opts] -> []` (`leave`)
-    pub const LEAVE: u64 = 32;
     /// `[tid] -> actor` (`make_actor`)
     pub const MAKE_ACTOR: u64 = 35;
     /// `[tid] -> []` (`destroy`)
     pub const DESTROY: u64 = 36;
     /// `[] -> [link info*]` (`links`)
     pub const LINKS: u64 = 37;
-    /// `[actor] -> []` (`end_link`)
-    pub const END_LINK: u64 = 38;
     /// `[[tid*]] -> []` (`publish_dial_on`)
     pub const PUBLISH_DIAL_ON: u64 = 39;
     /// `[] -> []` (`rotate_peer_address`)
@@ -107,7 +99,7 @@ pub mod method {
     /// (spec/wire.md §11.2), so a new row is main only unless listed here. A main session is the
     /// node: it calls every row.
     pub fn for_client(m: u64) -> bool {
-        m <= REDO_TARGET || matches!(m, SETTLE | STATUS | ACTORS | LISTING | LISTED_COMMIT | RETAINED_COPIES | LEAVE | DESTROY)
+        m <= REDO_TARGET || matches!(m, SETTLE | STATUS | ACTORS | LISTING | LISTED_COMMIT | RETAINED_COPIES | SET_ROLE | DESTROY)
     }
 }
 
@@ -120,8 +112,6 @@ pub mod filter {
     /// Notify `[ak, read result, origin]` when one reads otherwise, above `max_reply` `[2, [ak,
     /// max_reply]]`.
     pub const THING: u64 = 1;
-    /// `[2, tid]`: its grants, as `GRANTS` answers; a Notify when they read otherwise.
-    pub const GRANTS: u64 = 2;
     /// `[3]`: the status, as `STATUS` answers; a Notify when it reads otherwise.
     pub const STATUS: u64 = 3;
     /// `[5, method, [arg*]]`: a row that waits, run at the node; the Reply `[]`, then one Notify

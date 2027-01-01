@@ -39,7 +39,7 @@ fn compute_visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
     let (mut todo, mut seen) = (vec![t], BTreeSet::new());
     while let Some(t) = todo.pop() {
         let links = cx.links_to(t)?;
-        for (a, g) in db.grants(t)? {
+        for (a, g) in db.at(t, osis::core::GRANTS).get()?.unwrap_or_default() {
             if g.role < Role::Read || me.contains(&a) || !seen.insert(a) {
                 continue;
             }

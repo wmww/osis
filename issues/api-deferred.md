@@ -13,4 +13,3 @@
 - **Pairing without carrying texts by hand.**
 - **Who revoked this node**: the lost-access notification names only the thing.
 - **What a revoke undid**: nothing says which of the revoked party's grants and revokes fell with it (notes/vouches.md), so nobody knows to redo them. Vision asks for nothing here.
-- **`grants(t)` is empty** both for a thing nobody has a role on and for one whose grants this node is not shown. Direction: fail as `set_role` does there. `Filter::Grants` listeners that start before the thing is read rely on the empty map (pairing, in libs/account).

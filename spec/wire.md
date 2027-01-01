@@ -331,34 +331,26 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 0 | whoami | `[] -> [author, actor, root, Opt(settings)]`: the actor the session acts as, the node's actor, its node root, and the thing holding its node's settings (spec/sync-set.md §1) |
   | 1 | get | `[tid, ak, path] -> read result` |
   | 2 | aspects | `[tid] -> [ak*]` |
-  | 3 | has content | `[tid] -> bool` |
   | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md §8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the session's actor may read |
-  | 6 | grants | `[tid] -> [[actor, role, may_grant, from_now]*]` |
   | 7 | role on | `[tid] -> Opt(role)`, the session's actor's |
   | 8 | created | `[tid] -> Opt(stamp)` |
-  | 9 | changed | `[tid] -> Opt(stamp)` |
   | 10 | write | `[nonce, Opt(acts_as), [ak*], [op*]] -> Opt(commit)`, `acts_as` the actor whose commit it is to be (none: whom the node chooses), at most `MAX_WRITE_OPS` ops |
   | 11 | undo | `[nonce, scope] -> Opt(commit)`, scope `[0, tid]` or `[1, [[tid, ak]*]]` |
   | 12 | redo | `[nonce, scope] -> Opt(commit)` |
   | 13 | revert | `[nonce, commit id] -> commit` |
   | 14 | undo target | `[scope] -> Opt(commit)` |
   | 15 | redo target | `[scope] -> Opt(commit)` |
-  | 16 | listing | `[address, query] -> [[commit*], more]`, address `[0, scope]` a scope's writes, `[1, tid, ak]` a signal's fires, `[2, tid, ak, commit id]` a fire's versions; query `[from, Opt(limit), [author*], [kind*], Opt(in_effect)]`, from `[0]` newest, `[1]` oldest, `[2, position]` before, `[3, position]` after; kind 0 content, 1 revert, 2 role, 3 snapshot; at most what fits `max_reply`, `more` set when cut |
+  | 16 | listing | `[address, query] -> [[commit*], more]`, address `[0, scope]` a scope's writes, `[1, tid, ak]` a signal's fires, `[2, tid, ak, commit id]` a fire's versions; query `[from, Opt(limit), [author*], [kind*], Opt(in_effect)]`, from `[0]` newest, `[1]` oldest, `[2, position]` before, `[3, position]` after; kind 0 content, 1 revert, 2 role; at most what fits `max_reply`, `more` set when cut |
   | 17 | listed commit | `[address, commit id] -> Opt(commit)` |
   | 18 | make link | `[tid, role, kept_on, Opt(until), single_use] -> link text`, the link kept on the thing `kept_on` (spec/links.md §1); main only |
   | 19 | settle | `[] -> []`, after every Notify for changes before it |
-  | 20 | now | `[] -> wall ms` |
   | 21 | status | `[] -> [connected, [[tid, state, not_taking, [actor*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's actor only the things it may read, `connected` the connections with one of them open |
     | 23 | locator | `[tid] -> link text`; main only |
-  | 25 | holds | `[thing, tid] -> bool`: `thing`'s `holds.0` holds a strong to `tid`; false for a thing the session's actor may not read |
   | 26 | retained copies | `[] -> [tid*]`: the things retained after a revoke (spec/keys.md §13 Retain); for a client's actor those it reads |
   | 28 | drop retained copy | `[tid] -> []`; main only |
-  | 30 | grant | `[target, actor, role, opts] -> []`, opts `[may_grant, reads]`, reads 0 as kept, 1 from now, 2 all; main only |
-  | 31 | set role | `[target, actor, Opt(role), opts] -> []`, opts `[Opt(retain_copy), leave_adminless]`; main only |
-  | 32 | leave | `[actor, target, opts] -> []`, opts as row 31; a client's session only for `actor` its own (else code 20) |
+  | 31 | set role | `[target, actor, Opt(grant), opts] -> []`, grant `[role, may_grant, history]`, opts `[Opt(keep_copy), leave_adminless]`; a client's session only to take its own actor's role (another's: code 20; to give one: code 11) |
   | 35 | make actor | `[tid] -> actor`: gives the thing an actor; main only |
   | 37 | links | `[] -> [[link, target, role, Opt(until), single_use]*]`, link its actor L; main only |
-  | 38 | end link | `[link] -> []`; main only |
   | 39 | publish dial on | `[[tid*]] -> []`; main only |
   | 40 | rotate peer address | `[] -> []`; main only |
   | 41 | forks | `[] -> [[fork*], left out]`, a fork its takings (spec/validity.md §5.2), each `[commit id, thing, author, took, stands, [[actor, role]*]]`, took `[0, actor]` for a lowering or a hidden grant write of that actor, `[1]` for a succession, `thing` then the actor whose keys it replaces, the last list who would hold a grant on the thing were it chosen; main only |
@@ -377,13 +369,12 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   |---|---|---|
   | `[0, tid, ak, path]` | read result | `[read result, origin]`; `[2, max_reply]` above it |
   | `[1, tid]` | `[[ak, read result]*]`, the aspects present | `[ak, read result, origin]`; `[2, [ak, max_reply]]` above it |
-  | `[2, tid]` | as row 6 | as row 6 |
   | `[3]` | as row 21 | as row 21 |
   | `[5, method, [arg*]]` | `[]` | `[0, value]` or `[1, code, detail*]`: the row's outcome, once, whatever the room; an Unsub or the connection's end cancels it; main only |
   | `[6, address]` | `[]` | `[0, commit id, Opt(commit)]` a commit reading otherwise at the address (as row 17 reads it then), `[1]` read the address again, `[2, code, detail*]` ended |
   | `[7, tid, query]` | as row 5 | as row 5 |
 
-  Filters 0-3 and 7 are value filters (spec/sync-transport.md §6 Notifies). A Sub of a filter marked main only, from a client session, is answered `[1, 11, text]`.
+  Filters 0, 1, 3 and 7 are value filters (spec/sync-transport.md §6 Notifies). A Sub of a filter marked main only, from a client session, is answered `[1, 11, text]`.
 - **Outcome error codes**:
 
   | code | meaning | detail |

@@ -1,7 +1,7 @@
 # Rust API
 > Summary: The public surface of the `osis` crate that is being built, derived from notes/api-design.md: the whole listing, three programs against it, what goes and what apps lose, the build stages. Then the API as it stands until each stage lands.
 
-**Not built.** The listing is the target. An area's part of Today below goes as its stage lands.
+The listing is the target. Built so far: writes (`Write`, `WriteAt`) and roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`). An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
 
 # Target
 What it asks of the model is in issues/api-and-the-model.md. Each item names the statement of notes/api-design.md it follows from (**S1** to **S9**), or **F** and the footgun it closes.
@@ -200,10 +200,9 @@ let w = db.watch(move |w| {
 ```
 
 ## What goes, and into what
-- **Listeners** (`on_change` at aspect and path, `on_thing_change`, `on_grants_change`, `on_backlinks_change`, `on_status_change`, `on_write`), `ReadSet`, `tracking`, `sweep`, `Change`, `Origin`, `DerivedFrom`: `watch`.
+- **Listeners** (`on_change` at aspect and path, `on_thing_change`, `on_backlinks_change`, `on_status_change`, `on_write`), `ReadSet`, `tracking`, `sweep`, `Change`, `Origin`, `DerivedFrom`: `watch`.
 - **Waits** (`wait_synced`, `wait_known`, `SyncScope`, `Stranded`): a watch of `status` or `knows`.
-- **Roles** (`grant`, `leave`, `end_link`, `GrantOpts`, `Reads`, `SetRoleOpts`): `set_role`. A link ends as its actor's role goes.
-- **Reads** `grants`: the aspect `GRANTS`. `settings_thing`, `publish_dial_on`: aspects of the node root. `created`: the oldest of `history`.
+- **Reads** `settings_thing`, `publish_dial_on`: aspects of the node root. `created`: the oldest of `history`.
 - **Undo** (`undo`, `redo`, both targets, `reverted_by`): a library over `history` and `revert` (S9). Text sessions and `Splice`: kit.
 - **Listings** (`writes`, `fired`, `versions`, `CommitQuery`'s filters, `CommitKind`, `CommitEvent`): `history`, and the caller filters.
 - **Writes**: text sessions go to kit.
@@ -227,13 +226,17 @@ let w = db.watch(move |w| {
 - `status` of everything must say `Synced` of what no other node may hold, or a wait on it never ends.
 - A part "not here": one whose blob is still to come. It turns on what the node holds, as an absent value read does until it arrives.
 - Whether a retained copy goes once unheld, and what of one held from a thing its reader may not write.
-- `grants` and the value of `roles.0` must be one answer, forks included.
+- **`links` as `Link`s**, so that any reader of `kept_on` hands one on: the redeemer then dials the node that handed it on, which has to answer one it did not make (`HeldLink::here`).
 - **Likely to move after the design pass**: `Taking`, `choose_side`, `forks`; `Purge`; `may_grant`, which becomes deputize; `history` on `Grant`.
 
 ## Stages
 Each lands whole, callers moved, then the listing is read again. Today's order:
-2. **Roles and sharing**: `set_role`, `GRANTS`, links.
-3. **Reads and watching**: `watch`; the listeners, waits and dispatcher go; `status` of a thing.
+3. **Reads and watching**: `watch`; the listeners, waits and dispatcher go; `status` of a thing. What the code says of it:
+   - `track.rs` is nearly it: a set of listeners made by reads, each armed again by the next. A watch is one such set, swept at the end of each `read`, whose call is `f`.
+   - One moment: `locked` takes the engine's lock per read. Put the `Locked` in the mutex as an `Option<Box<_>>`; a `read` takes it out, keeps it in a thread-local, and every `locked` on that thread finds it there. So a write from inside works and no guard is held. The node waits while `f` reads: say so.
+   - A watch's read at a client: each read is a request, so the node adds it to the watch's set and answers whether an earlier one of this reading has moved since; if so the client reads again. So `read` takes an `Fn`. Once the set is the same twice, the node can send all of it at once.
+   - The kit draws from its own thread: `f` marks what it drew as stale and wakes it, and the kit calls `read` there. So `Dispatcher::Pump` goes.
+   - A read of `roles.0` is followed by the clock as well as by events (`Filter::grants`), as an actor ends with no commit.
 4. **Commits**: `history`, `revert` in a `Write`; undo and text sessions move out.
 5. **Writes and keys**: one set of acts, `Schema`, `AnyKey`.
 6. **The node root's data**: clients, dial, settings, notifications.
@@ -242,7 +245,7 @@ Each lands whole, callers moved, then the listing is read again. Today's order:
 # Today
 The surface as it stands, by area. Each contract is its rustdoc. The rules it is judged by: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's contract is its rustdoc (`core/osis/src`). Vocabulary is vision's and notes/terms.md: units, keys in use and compaction appear in nothing public.
 
-- A role says who may; `sync` says where data goes. `grant` and `share` are separate concepts.
+- A role says who may; `sync` says where data goes. giving a role and sharing are separate concepts.
 - No history is the default and unnamed. The costly choice is named for what it does (`RetentionEntry::purge_on_replace`).
 - Internals live in doc-hidden `osis::internals`, for `inspect`, tests and benches, never for apps.
 
@@ -277,7 +280,7 @@ A `Write` gathers operations, and `commit()` makes one commit of them, of any si
 - A position inside a value (`path`) takes the same acts as the whole. One into a missing map entry creates it, so two first reactions both count.
 - `create(admin, ends)` has no default admin, as where a thing lives decides its readers and its cost. The same write must hold the thing somewhere.
 - **Roles are checked before signing**, so no write is made to be rejected elsewhere. `role_on` shares the rule.
-- `db.destroy(tid)` destroys a thing: later writes are ignored, and it cannot be undone. It is a role commit (spec/history.md §11), so a call of its own, as `grant` is.
+- `db.destroy(tid)` destroys a thing: later writes are ignored, and it cannot be undone. It is a role commit (spec/history.md §11), so a call of its own, as `set_role` is.
 - Reads inside a write see committed state only.
 
 - **One write, one actor.** A write is by the actor that may make all of it: the best role, then the nearest to the node. `act_as` names another. Where nobody may make all, it is `Invalid` and says who may write which thing; naming one, in `act_as` or as a mint admin, whom this node does not act as is `NotActing`. What is written on the node root goes beside it.
@@ -303,13 +306,14 @@ A value names a thing only as `Strong` or `Weak`. `backlinks` pages the things w
 ## Sharing and roles
 Each call is one role commit made locally.
 - What a node holds is a strong in some `holds.0`. A grant alone makes no node hold anything.
-- `grant` never lowers: that takes `set_role`, which also changes keys. It needs the other known here (`UnknownActor`; `wait_known` waits for it) and tells them nothing: hand them `locator(t)`.
+- `set_role` makes a grant what it is told, each field of it: giving, raising, lowering, revoking, leaving and ending a link are one act, and who may do it follows from who asks. It needs the other known here (`UnknownActor`; `wait_known` waits for it) and tells them nothing: hand them `locator(t)`. To change one field, read the grant and change that.
 - `may_grant` is a flag, up to the actor's own role. To let someone add readers only: notes/permissions.md, May-grant.
-- `GrantOpts::reads`: a new actor reads everything by default; one granted `FromNow` is shown what came before only by `Reads::All`.
-- **A thing has grants, an actor acts**: a thing is named by a `Tid`, an actor by an `ActorId`, 43 characters of its own text form, so neither is taken for the other: by the compiler in Rust, and in the CLI by an error that says which call gives the actor. `make_actor(thing)` gives a thing one, `actors(thing)` names it, and grants go to it. A link is an actor too, and known by it (`LinkInfo::actor`, `end_link`). An actor's ID is the same to everybody, so it can be stored and handed on; the thing behind it is seen by those with a role there alone. A schema has no type for an actor: an aspect holding one is `blob`, and a library types its key itself. Rejected: showing a thing in place of its actor to those behind it. An app would store a tid that others cannot resolve, and leak the thing.
+- `Grant::history`: whether the actor reads what came before it. It has no default and is never taken back: making it `false` for one who was shown is `Invalid`.
+- `core::GRANTS` holds who has which role, read and watched as any aspect. Absent is "not shown here", never "nobody".
+- **A link is ended by taking its actor's role**, on the thing it leads to. Where its seed is not listed, this node cannot tell it from any other actor, and whoever still has its text may have let in an actor of their own by it.
+- **A thing has grants, an actor acts**: a thing is named by a `Tid`, an actor by an `ActorId`, 43 characters of its own text form, so neither is taken for the other: by the compiler in Rust, and in the CLI by an error that says which call gives the actor. `make_actor(thing)` gives a thing one, `actors(thing)` names it, and grants go to it. A link is an actor too, and known by it (`LinkInfo::actor`). An actor's ID is the same to everybody, so it can be stored and handed on; the thing behind it is seen by those with a role there alone. A schema has no type for an actor: an aspect holding one is `blob`, and a library types its key itself. Rejected: showing a thing in place of its actor to those behind it. An app would store a tid that others cannot resolve, and leak the thing.
 - **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. A link is kept on a thing the caller names (`kept_on`), and what is redeemed is held from one (`held_from`), each written as whom this node writes it; so a person's go on their home, and each of their nodes lists and ends them. Whoever joins has a grant of their own. `redeem` returns once this node holds the role.
 - **Addresses** carry the node's name for its actor (`url#key.name`), without which nobody answers there. A server granted sync is found by that.
-- `grants` lists all there is to see of a thing: each actor and its role. That none are shown it does not say (issues/api-deferred.md).
 - **Lowering and vouching**: a revoke is stamped at once, with what its writer had received, and nothing waits before it. Other nodes vouch unasked for what it left out; what reached nobody in time is lost, and a new grant brings none of it back. To keep more, `wait_synced` first, then revoke anyway. Rejected: a timeout or a sync inside the call, and backdating a revoke.
 
 ### The last admin
@@ -327,7 +331,7 @@ Settled per node, never as a data write. `forks()` lists the open ones, `choose_
 ## Errors
 Engine errors become API errors in one place. Problems that are not the caller's error, peer-caused ones among them, are signals on the node root (notes/notifications.md), never errors.
 - **A write's `Err` means it did not apply**, except `OutcomeUnknown`: it may have; read before repeating.
-- A call of several steps (`set_role`, `leave`, `remove_client`) may fail after its first ones landed. Its docs say so, and calling it again finishes it.
+- A call of several steps (`set_role`, `remove_client`) may fail after its first ones landed. Its docs say so, and calling it again finishes it.
 - **A failed durable write closes the node.** Later calls fail `Closed`; open the store again.
 - `NoStore`, from `open`, is the one failure an app answers with `create`: nothing was ever there. A store missing a file, or damaged, is `Storage`, whose text names the file and what helps. `InUse` is apart: nothing is wrong with the store, so an app must not offer to replace it.
 

@@ -197,7 +197,7 @@ fn a_joined_chat_is_here_as_the_join_ends() {
     // (who it is goes with a sync of all it holds)
     assert_eq!(me.osis(&["--dial", &at, "--timeout", "30s", "sync"]).code, 0);
     let reader = me.who("me").parse().unwrap();
-    serves.grant(kept, reader, osis::Role::Sync, Default::default()).unwrap();
+    serves.set_role(kept, reader, Some(osis::Grant { role: osis::Role::Sync, may_grant: false, history: true }), Default::default()).unwrap();
     assert_eq!(me.ok(&["--dial", &at, "join", &serves.locator(kept).unwrap().to_string()]).line(), kept.to_uri());
     drop(serves);
     std::fs::remove_dir_all(&d).unwrap();

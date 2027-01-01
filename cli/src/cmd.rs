@@ -8,7 +8,7 @@ use crate::{Ctx, Io, exit, open, opt_ts, parse_ak, usage};
 use anyhow::{Context as _, anyhow};
 use osis::internals::Internals as _;
 use osis::{
-    Change, Store, CommitId, CommitKind, CommitQuery, DynamicAspectKey, Error, GrantOpts, LinkOpts, Origin, Osis, Role, SetRoleOpts, SyncScope, Tid, Value,
+    Change, Store, CommitId, CommitKind, CommitQuery, DynamicAspectKey, Error, Grant, LinkOpts, Origin, Osis, Role, RoleOpts, SyncScope, Tid, Value,
 };
 use std::future::Future;
 use std::sync::mpsc;
@@ -32,8 +32,10 @@ pub fn parse_role(s: &str) -> anyhow::Result<Role> {
     parse_in(&Role::ALL.map(|r| (r.name(), r)), "role", s)
 }
 
-fn parse_reads(s: Option<&str>) -> anyhow::Result<osis::Reads> {
-    s.map_or(Ok(osis::Reads::Kept), |s| parse_in(&[("from-now", osis::Reads::FromNow), ("all", osis::Reads::All)], "reads", s))
+/// `actor`'s grant on `t` with `role`, the rest as it is now: a new one reads everything and adds nobody.
+pub fn with_role(db: &Osis, t: Tid, actor: osis::ActorId, role: Role) -> anyhow::Result<Grant> {
+    let cur = db.at(t, osis::core::GRANTS).get()?.unwrap_or_default().remove(&actor);
+    Ok(cur.map_or(Grant { role, may_grant: false, history: true }, |c| Grant { role, ..c }))
 }
 
 /// Prints a commit id (nothing when nothing changed).
@@ -384,7 +386,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Node(NodeCmd::Revoke { node, d, end_links }) => {
             let n = ctx.actor(&node)?;
-            let o = SetRoleOpts { retain_copy: d.retain_copy, ..SetRoleOpts::default() };
+            let o = RoleOpts { keep_copy: d.retain_copy, ..RoleOpts::default() };
             let account = ctx.account()?;
             let was = account.nodes(&db)?.iter().any(|x| x.node == n);
             let open = account.revoke_node(&db, n, o)?;
@@ -392,7 +394,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let mut failed = None;
             let mut ended = std::collections::BTreeSet::new();
             for l in open.iter().filter(|_| end_links) {
-                match db.end_link(l.actor) {
+                match db.set_role(l.target, l.actor, None, RoleOpts::default()) {
                     Ok(()) => drop(ended.insert(l.actor)),
                     Err(e) => drop(failed.get_or_insert(e)),
                 }
@@ -485,13 +487,13 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             emit_commit(ctx, Some(c.stamp.id))
         }
         Cmd::Grants { t, watch: false, .. } => {
-            let r = db.grants(ctx.tid(&t)?)?;
+            let r = db.at(ctx.tid(&t)?, osis::core::GRANTS).get()?.unwrap_or_default();
             let (l, j) = grants_out(&r);
             ctx.emit(&l, j)
         }
         Cmd::Grants { t, watch: true, count } => {
             let t = ctx.tid(&t)?;
-            watch_pages(ctx, count, grants_out, |mut f| db.on_grants_change(t, move |_, r| f(r)))
+            watch_pages(ctx, count, grants_out, |mut f| db.at(t, osis::core::GRANTS).on_change(move |_, c| f(c.value.map(Option::unwrap_or_default))))
         }
         Cmd::Actors { t } => {
             let of: Vec<String> = db.actors(ctx.tid(&t)?)?.iter().map(ToString::to_string).collect();
@@ -508,17 +510,26 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Grant { t, actor, role, may_grant, reads } => {
             let (t, m) = (ctx.tid(&t)?, ctx.actor(&actor)?);
+            let cur = db.at(t, osis::core::GRANTS).get()?.unwrap_or_default().remove(&m);
             let role = match role {
                 Some(r) => parse_role(&r)?,
-                None => db.grants(t)?.get(&m).map(|e| e.role).ok_or_else(|| exit(3, "no such grant"))?,
+                None => cur.map(|e| e.role).ok_or_else(|| exit(3, "no such grant"))?,
             };
-            db.grant(t, m, role, GrantOpts { may_grant, reads: parse_reads(reads.as_deref())? })?;
+            if cur.is_some_and(|c| role < c.role) {
+                return Err(usage("a lower role takes set-role"));
+            }
+            let history = match reads {
+                Some(s) => parse_in(&[("from-now", false), ("all", true)], "reads", &s)?,
+                None => cur.is_none_or(|c| c.history),
+            };
+            db.set_role(t, m, Some(Grant { role, may_grant, history }), RoleOpts::default())?;
             delivered(ctx, &[t])
         }
         Cmd::SetRole { t, actor, role, d, leave_adminless } => {
             let role = if role == "none" { None } else { Some(parse_role(&role)?) };
-            let (t, m, o) = (ctx.tid(&t)?, ctx.actor(&actor)?, SetRoleOpts { retain_copy: d.retain_copy, leave_adminless });
-            db.set_role(t, m, role, o)?;
+            let (t, m, o) = (ctx.tid(&t)?, ctx.actor(&actor)?, RoleOpts { keep_copy: d.retain_copy, leave_adminless });
+            let grant = role.map(|r| with_role(&db, t, m, r)).transpose()?;
+            db.set_role(t, m, grant, o)?;
             // a role given is a grant; a revoke gives nobody anything and waits for nothing
             match role {
                 Some(_) => delivered(ctx, &[t]),
@@ -527,7 +538,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Leave { t, actor, leave_adminless } => {
             let actor = actor.map_or_else(|| ctx.me(), |h| ctx.actor(&h))?;
-            Ok(db.leave(actor, ctx.tid(&t)?, SetRoleOpts { leave_adminless, ..SetRoleOpts::default() })?)
+            Ok(db.set_role(ctx.tid(&t)?, actor, None, RoleOpts { leave_adminless, ..RoleOpts::default() })?)
         }
         Cmd::Retained { drop: Some(a) } => Ok(db.drop_retained_copy(ctx.tid(&a)?)?),
         Cmd::Retained { drop: None } => ctx.list(&db.retained_copies()?.iter().map(Tid::to_uri).collect::<Vec<_>>()),
@@ -548,7 +559,9 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             ctx.emit(&lines, links_j(&ls))
         }
         Cmd::Link(LinkCmd::End { id }) => {
-            Ok(db.end_link(ctx.actor(&id)?)?)
+            let id = ctx.actor(&id)?;
+            let Some(l) = db.links()?.into_iter().find(|l| l.actor == id) else { return Err(exit(3, format!("no link {id} is listed here"))) };
+            Ok(db.set_role(l.target, id, None, RoleOpts::default())?)
         }
         Cmd::Contact(ContactCmd::Link { until }) => {
             let a = ctx.account()?.realm();
@@ -1137,11 +1150,11 @@ fn undo(ctx: &mut Ctx<'_>, s: &Scope, redo: bool) -> anyhow::Result<()> {
     }
 }
 
-fn grants_out(r: &osis::Grants) -> (Vec<String>, J) {
+fn grants_out(r: &std::collections::BTreeMap<osis::ActorId, Grant>) -> (Vec<String>, J) {
     let lines = r.iter().map(|(m, e)| {
-        format!("{} {}{}{}", m, e.role.name(), if e.may_grant { " may-grant" } else { "" }, if e.from_now { " from-now" } else { "" })
+        format!("{} {}{}{}", m, e.role.name(), if e.may_grant { " may-grant" } else { "" }, if e.history { "" } else { " from-now" })
     });
-    let j = r.iter().map(|(m, e)| J::obj([("actor", J::id(m)), ("role", J::str(e.role.name())), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(e.from_now))]));
+    let j = r.iter().map(|(m, e)| J::obj([("actor", J::id(m)), ("role", J::str(e.role.name())), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(!e.history))]));
     (lines.collect(), J::Arr(j.collect()))
 }
 
@@ -1321,7 +1334,7 @@ fn inspect(ctx: &mut Ctx<'_>, i: InspectCmd) -> anyhow::Result<()> {
             }
             let (current, opens, due, missing) = db.engine(|e| e.keys_stand(&t));
             lines.push(format!("keys: opens {opens} of {current} current, rotation due: {due}, seals to add: {missing}"));
-            for (m, e) in db.grants(t)? {
+            for (m, e) in db.at(t, osis::core::GRANTS).get()?.unwrap_or_default() {
                 lines.push(format!("actor {m} {e:?}"));
             }
         }

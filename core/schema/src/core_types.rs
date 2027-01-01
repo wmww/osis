@@ -292,7 +292,11 @@ pub type ActorNames = BTreeMap<ActorId, [u8; 32]>;
 pub type Hidden = BTreeMap<KeyId, Vec<u8>>;
 
 pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);
-pub const ROLES: Aspect<Grants> = Aspect::new("roles.0", &CORE);
+pub const ROLES: Aspect<Grants> = roles();
+/// `roles.0`, read as `T`.
+pub const fn roles<T>() -> Aspect<T> {
+    Aspect::new("roles.0", &CORE)
+}
 /// `vouches.0`: what a vouch writes (spec/actors.md §5).
 pub const VOUCHES: Aspect<Time> = Aspect::new("vouches.0", &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);

@@ -62,7 +62,7 @@ fn create_is_one_whole_commit() {
     assert_eq!(db.at(d, SETTINGS).get().unwrap().unwrap().purge, None, "author or admin");
     let other = node(2, &clock());
     deliver(&other, &db);
-    db.grant(c, other.author(), Role::Read, Default::default()).unwrap();
+    db.set_role(c, other.author(), crate::full(Role::Read), Default::default()).unwrap();
     assert!(keys(&db, c), "its first grant gives it its keys");
 }
 
@@ -107,7 +107,7 @@ fn edit_is_own_and_purges_as_the_set_lets() {
     deliver(&bob, &alice);
     for (purge_by, gone) in [(PurgeBy::Admin, false), (PurgeBy::AuthorOrAdmin, true)] {
         let c = create(&alice, &Options { purge_by, ..Options::default() }, alice.node_actor(), alice.node_root()).unwrap();
-        alice.grant(c, bob.author(), Role::Write, Default::default()).unwrap();
+        alice.set_role(c, bob.author(), crate::full(Role::Write), Default::default()).unwrap();
         // alice hands bob the channel's locator, which he redeems (a grant tells nobody)
         let link = alice.engine(|e| e.locator(&c, Vec::new())).unwrap();
         let held_from = bob.node_root();
@@ -138,7 +138,7 @@ fn since_goes_by_arrival() {
     let (alice, bob) = (node(1, &c0), node(2, &c0));
     deliver(&bob, &alice);
     let c = create(&alice, &Options::default(), alice.node_actor(), alice.node_root()).unwrap();
-    alice.grant(c, bob.author(), Role::Write, Default::default()).unwrap();
+    alice.set_role(c, bob.author(), crate::full(Role::Write), Default::default()).unwrap();
     // bob holds the chat: he writes only what he holds (spec/sync-set.md §2 Writing)
     let mut w = bob.write();
     w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(c)).unwrap();
@@ -239,7 +239,7 @@ fn a_member_joins_through_a_blind_store_each_step_its_own_run() {
     assert_eq!(first.close().unwrap(), osis::Close::Closed);
     alice.run(|db| drive(&net, me(db).realm().add_contact(db, &contact)).unwrap());
     let c = alice.run(|db| create(db, &Options { name: "room".into(), ..Options::default() }, me(db).actor(), me(db).home()).unwrap());
-    alice.run(|db| db.grant(c, shared_acc.actor(), Role::Sync, Default::default()).unwrap());
+    alice.run(|db| db.set_role(c, shared_acc.actor(), crate::full(Role::Sync), Default::default()).unwrap());
     let link = alice.run(|db| db.make_link(c, Role::Write, me(db).home(), LinkOpts::default()).unwrap());
     let locator = alice.run(|db| db.locator(c).unwrap());
     let daemon = alice.open(false);

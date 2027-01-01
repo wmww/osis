@@ -1,6 +1,7 @@
 //! The check of principle "Revoked is never held" (notes/principles.md): a node that lost a role
 //! holds, opens and is served nothing a node that never had it would.
 
+use crate::common::TestReads as _;
 use super::World;
 use osis::internals::base::{BlobId, KeyId};
 use osis::internals::engine::sync::Unit;
@@ -79,7 +80,7 @@ impl World {
             for (u, r) in roles {
                 let admin = self.log.roles[&u].iter().find(|(i, r)| **r == Role::Admin && *i != &j && self.nodes[**i].db.is_some()).map(|(i, _)| *i);
                 if let Some(a) = admin {
-                    self.grant(a, u, x, r, osis::GrantOpts::default()).unwrap();
+                    self.grant(a, u, x, r, false).unwrap();
                 }
             }
             twins.push((j, x, things.clone()));

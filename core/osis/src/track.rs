@@ -212,19 +212,18 @@ fn value_callback(gate: Arc<Gate>, set: Weak<SetInner>) -> Callback {
 /// A listener on any other read: an event there reads it again, and it is told when the answer
 /// differs from the last read.
 fn answer_callback(gate: Arc<Gate>, set: Weak<SetInner>, read: impl Fn(&mut Reader<'_>) -> Digest + Send + Sync + 'static) -> Callback {
-    Box::new(move |db, d| match d {
-        Delivery::Due | Delivery::Grants => {
+    Box::new(move |db, d| {
+        if let Delivery::Due = d {
             let now = db.read_as().read(db, |r| read(r));
             if *lock(&gate.last) != Some(now) {
                 gate.fire(&set, db);
             }
         }
-        _ => {}
     })
 }
 
 /// A digest of an answer no listener delivers: from its `Debug` text, which shows everything a
-/// `Grants`, a stamp or a role holds.
+/// set of actors, a stamp or a role holds.
 pub(crate) fn answer_digest<A: std::fmt::Debug>(a: &A) -> Digest {
     *blake3::hash(format!("{a:?}").as_bytes()).as_bytes()
 }

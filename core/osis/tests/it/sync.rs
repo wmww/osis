@@ -2,6 +2,7 @@
 //! and the client port's node side; nodes on one in-process test network
 //! (`internals::ManualNet`) with one manual clock, or with no network at all.
 
+use crate::common::TestReads as _;
 use crate::common::{Held as _, TestWrites as _};
 use crate::common::{cfg, clock, db};
 use osis::internals::proto::Msg;
@@ -268,7 +269,7 @@ fn a_clients_thing_reads_only_what_it_may() {
     assert!(ok_reply(&r[0]));
     assert_eq!(r[1], r[2], "as unknown");
     assert!(matches!(&r[3], Msg::Reply { outcome: Outcome::Err { code, .. }, .. } if *code == ApiCode::UNSUPPORTED), "{r:?}");
-    db.grant(t, client, Role::Read, osis::GrantOpts::default()).unwrap();
+    db.set_role(t, client, crate::common::full(Role::Read), Default::default()).unwrap();
     let r = osis::internals::port_answers(&db, 1, false, vec![get(t, "x:v.0")]);
     assert!(matches!(&r[0], Msg::Reply { outcome: Outcome::Ok { value: Value::List(v) }, .. } if v == &vec![Value::uint(0), Value::List(vec![Value::Int(5)])]), "granted: {r:?}");
 }
@@ -340,13 +341,13 @@ fn an_ended_links_joiner_stays_until_revoked() {
     let link = a.make_link(t, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), t);
     let id = a.links().unwrap().into_iter().find(|l| l.target == t).unwrap().actor;
-    a.end_link(id).unwrap();
+    a.set_role(t, id, None, Default::default()).unwrap();
     assert!(a.links().unwrap().is_empty(), "ended");
-    a.end_link(id).unwrap();
+    a.set_role(t, id, None, Default::default()).unwrap();
     let joiner = b.node_actor();
     let joined = |a: &Osis| a.grants(t).unwrap().contains_key(&joiner);
     assert!(joined(&a), "the joiner keeps its role");
-    a.set_role(t, joiner, None, osis::SetRoleOpts::default()).unwrap();
+    a.set_role(t, joiner, None, osis::RoleOpts::default()).unwrap();
     assert!(!joined(&a), "revoked");
 }
 
@@ -384,7 +385,7 @@ fn a_redeem_returns_once_joined() {
 // public may hold any role: with write the stranger writes as it. Revoking its grant makes the thing private again.
 #[test]
 fn the_publics_grant_round_trip() {
-    use osis::{ActorId, GrantOpts};
+    use osis::{ActorId};
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 48, &c);
@@ -397,7 +398,7 @@ fn the_publics_grant_round_trip() {
     let (client, _) = a.add_client(a.node_root(), None).unwrap();
     let client = osis::internals::Internals::acting_as(&a, client);
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "a client granted nothing");
-    a.grant(t, ActorId::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
+    a.set_role(t, ActorId::PUBLIC, crate::common::full(Role::Read), Default::default()).unwrap();
     assert!(a.grants(t).unwrap()[&ActorId::PUBLIC].role == Role::Read);
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "every party reads it");
     let link = a.locator(t).unwrap();
@@ -405,21 +406,21 @@ fn the_publics_grant_round_trip() {
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), t);
     net.run();
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "a stranger reads it by the link");
-    a.grant(t, ActorId::PUBLIC, Role::Write, GrantOpts::default()).unwrap();
+    a.set_role(t, ActorId::PUBLIC, crate::common::full(Role::Write), Default::default()).unwrap();
     net.run();
     let mut w = b.write();
     w.at(t, osis::core::NAME).set(&"anybody's".to_string()).unwrap();
     w.commit().unwrap();
     net.run();
     assert_eq!(a.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("anybody's"), "a stranger writes it");
-    a.set_role(t, ActorId::PUBLIC, None, osis::SetRoleOpts::default()).unwrap();
+    a.set_role(t, ActorId::PUBLIC, None, osis::RoleOpts::default()).unwrap();
     assert!(!a.grants(t).unwrap().contains_key(&ActorId::PUBLIC));
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "private again");
 }
 
 /// `db` grants the node `to`, a stranger, `role` on `t` (`internals::introduced`).
 fn grant_stranger(db: &Osis, t: osis::Tid, to: &Osis, role: Role) {
-    osis::internals::introduced(to, to.author(), db, || db.grant(t, to.author(), role, Default::default())).unwrap().unwrap();
+    osis::internals::introduced(to, to.author(), db, || db.set_role(t, to.author(), crate::common::full(role), Default::default())).unwrap().unwrap();
 }
 
 // spec/links.md §5 Redeeming a locator: a reader revoked and granted again reaches the thing by a
@@ -427,7 +428,7 @@ fn grant_stranger(db: &Osis, t: osis::Tid, to: &Osis, role: Role) {
 // went with its revoke, so T is outside its node closure until it learns its grant again.
 #[test]
 fn a_reader_revoked_and_granted_again_redeems_a_locator() {
-    use osis::SetRoleOpts;
+    use osis::RoleOpts;
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 54, &c);
@@ -445,7 +446,7 @@ fn a_reader_revoked_and_granted_again_redeems_a_locator() {
     net.run();
     let bn = b.node_root();
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(x) if x.thing.0 == t));
-    a.set_role(t, b.author(), None, SetRoleOpts::default()).unwrap();
+    a.set_role(t, b.author(), None, RoleOpts::default()).unwrap();
     net.run();
     assert_eq!(b.role_on(t).unwrap(), None, "revoked");
     grant_stranger(&a, t, &b, Role::Read);
@@ -459,7 +460,6 @@ fn a_reader_revoked_and_granted_again_redeems_a_locator() {
 // for, and A grants it another.
 #[test]
 fn a_grant_needs_an_actor_known_here() {
-    use osis::GrantOpts;
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 50, &c);
@@ -467,7 +467,7 @@ fn a_grant_needs_an_actor_known_here() {
     let b = on(&net, 51, &c);
     let (p, t) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     let bn = b.node_actor();
-    assert!(matches!(a.grant(t, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownActor { actor }) if actor == bn), "a stranger");
+    assert!(matches!(a.set_role(t, bn, crate::common::full(Role::Read), Default::default()), Err(Error::UnknownActor { actor }) if actor == bn), "a stranger");
     let known = std::cell::Cell::new(false);
     let mut wait = std::pin::pin!(async { known.set(a.wait_known(bn).await.is_ok()) });
     let poll = |w: std::pin::Pin<&mut _>| std::future::Future::poll(w, &mut std::task::Context::from_waker(std::task::Waker::noop())).is_ready();
@@ -476,7 +476,7 @@ fn a_grant_needs_an_actor_known_here() {
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), p);
     net.run();
     assert!(poll(wait.as_mut()) && known.get());
-    a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
+    a.set_role(t, bn, crate::common::full(Role::Read), Default::default()).unwrap();
 }
 
 // spec/links.md §2 Redeem: a link is joined unless its joiner has what it gives already. B reads T as everyone does:
@@ -489,7 +489,7 @@ fn a_link_giving_more_than_the_joiner_has_is_joined() {
     a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
     let b = on(&net, 61, &c);
     let t = a.commit_with(|w| w.create_held()).unwrap();
-    a.grant(t, osis::ActorId::PUBLIC, Role::Read, Default::default()).unwrap();
+    a.set_role(t, osis::ActorId::PUBLIC, crate::common::full(Role::Read), Default::default()).unwrap();
     assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node_root())).unwrap(), t);
     net.run();
     assert_eq!(b.role_on(t).unwrap(), Some(Role::Read));
@@ -509,7 +509,6 @@ fn a_link_giving_more_than_the_joiner_has_is_joined() {
 // may grant it another.
 #[test]
 fn a_single_use_joiner_is_known_to_the_sharer() {
-    use osis::GrantOpts;
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 50, &c);
@@ -520,5 +519,5 @@ fn a_single_use_joiner_is_known_to_the_sharer() {
     let link = a.make_link(p, Role::Read, a.node_root(), LinkOpts { until: None, single_use: true }).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), p);
     drive(&net, a.wait_known(bn)).unwrap();
-    a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
+    a.set_role(t, bn, crate::common::full(Role::Read), Default::default()).unwrap();
 }

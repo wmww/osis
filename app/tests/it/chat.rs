@@ -2,7 +2,7 @@
 //! replies and the sender's name. Redeeming a new chat's link needs a peer: checked by hand; a link
 //! to something already held does not.
 use osis::internals::Internals as _;
-use osis::{GrantOpts, LinkOpts, Osis, Role, Tid};
+use osis::{LinkOpts, Osis, Role, Tid};
 use osis::internals::ManualClock;
 use osis_app::facets::log as chat;
 use std::sync::Arc;
@@ -29,7 +29,7 @@ fn shared(opts: &osis_chat::Options) -> (Arc<ManualClock>, Osis, Osis, Tid) {
     let (a, b) = (node(1, &clock), node(2, &clock));
     sync(&a, &b);
     let c = osis_chat::create(&a, opts, crate::common::account(&a).unwrap(), crate::common::home(&a).unwrap()).unwrap();
-    a.grant(c, crate::common::account(&b).unwrap(), Role::Write, GrantOpts::default()).unwrap();
+    a.set_role(c, crate::common::account(&b).unwrap(), crate::common::full(Role::Write), Default::default()).unwrap();
     // `a` tells `b` (its locator of the chat), which `b` follows and holds the chat by
     let link = a.engine(|e| e.locator(&c, Vec::new())).unwrap();
     let held_from = crate::common::home(&b).unwrap();

@@ -70,7 +70,7 @@ fn dispatch_counts_matched_listeners_at_n_and_10n() {
                 0 => subs.push(db.at(o, untyped("t:a.0")).on_change(|_, _| {}).unwrap()),
                 1 => subs.push(db.on_thing_change(o, |_, _| {}).unwrap()),
                 2 => subs.push(db.on_write(&Scope::Thing(o), |_, _| {}).unwrap()),
-                _ => subs.push(db.on_grants_change(o, |_, _| {}).unwrap()),
+                _ => subs.push(db.at(o, osis::core::GRANTS).on_change(|_, _| {}).unwrap()),
             }
         }
         let hits = Arc::new(AtomicUsize::new(0));
@@ -216,8 +216,8 @@ fn an_actor_expiring_tells_tracked_role_reads() {
     deliver(&bob, &alice);
     let g = thing(&alice);
     let (brief, actor) = crate::common::expiring_actor(&alice, 60_000);
-    alice.grant(brief, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
-    alice.grant(g, actor, osis::Role::Read, osis::GrantOpts::default()).unwrap();
+    alice.set_role(brief, bob.author(), crate::common::full(osis::Role::Read), Default::default()).unwrap();
+    alice.set_role(g, actor, crate::common::full(osis::Role::Read), Default::default()).unwrap();
     { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap(); w.commit().unwrap(); }
     deliver(&alice, &bob);
     crate::common::told(&alice, &bob, g);
@@ -343,7 +343,7 @@ fn tracked_role_reads_follow_their_thing_at_n_and_10n() {
         }
         a.settle();
         costs::take();
-        a.grant(x, other.author(), osis::Role::Read, Default::default()).unwrap();
+        a.set_role(x, other.author(), crate::common::full(osis::Role::Read), Default::default()).unwrap();
         a.settle();
         let cs = costs::take();
         assert_eq!(fired_n.swap(0, Ordering::SeqCst), 0, "their answers stand");

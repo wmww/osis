@@ -1,5 +1,5 @@
 # Grants without history
-> Summary: A grant that hands over no earlier history (`GrantOpts::reads`, `grant --reads`): what a newcomer gets, why floors and snapshots, what was rejected. Through an actor it does not hold: issues/history-less-grant.md.
+> Summary: A grant that hands over no earlier history (`Grant::history`, `grant --reads`): what a newcomer gets, why floors and snapshots, what was rejected. Through an actor it does not hold: issues/history-less-grant.md.
 
 Rules: spec/keys.md §8, §11.
 

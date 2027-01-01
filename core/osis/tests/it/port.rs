@@ -73,7 +73,7 @@ fn world(role: Option<Role>) -> World {
     w.commit().unwrap();
     let (client, secret) = a.add_client(a.node_root(), None).unwrap();
     if let Some(r) = role {
-        a.grant(t, client, r, osis::GrantOpts::default()).unwrap();
+        a.set_role(t, client, crate::common::full(r), Default::default()).unwrap();
     }
     World { net, c, a, addr, t, client, secret, actor, home }
 }
@@ -140,8 +140,9 @@ fn a_thin_client_leaves_its_own_role() {
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     assert_eq!(cl.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
     let node = w.a.node_actor();
-    assert!(matches!(cl.leave(node, w.t, Default::default()), Err(Error::NotActing { actor }) if actor == node));
-    cl.leave(cl.author(), w.t, Default::default()).unwrap();
+    assert!(matches!(cl.set_role(w.t, node, None, Default::default()), Err(Error::NotActing { actor }) if actor == node));
+    assert!(matches!(cl.set_role(w.t, w.client, crate::common::full(Role::Admin), Default::default()), Err(Error::Unsupported(_))), "it gives no role");
+    cl.set_role(w.t, cl.author(), None, Default::default()).unwrap();
     assert!(!w.a.grants(w.t).unwrap().contains_key(&w.client), "the grant ended");
     assert_eq!(cl.at(w.t, v()).get().unwrap(), None, "hidden from the client now");
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
@@ -231,7 +232,7 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     let t = w.t;
     u(cl.add_client(cl.node_root(), None).map(drop));
     u(cl.clients().map(drop));
-    u(cl.grant(t, w.client, Role::Read, osis::GrantOpts::default()));
+    u(cl.set_role(t, w.client, crate::common::full(Role::Read), Default::default()));
     // the node root is the node's alone (notes/notifications.md, Who reads them)
     assert!(cl.at(cl.node_root(), osis::core::NOTIFICATION).fired(&Default::default()).unwrap().commits.is_empty());
     u(cl.make_link(t, Role::Read, cl.node_root(), Default::default()).map(drop));
@@ -350,7 +351,7 @@ fn ended_sessions_hold_nothing() {
     let mut clients: Vec<(ActorId, ClientSecret)> = (0..7).map(|_| w.a.add_client(w.a.node_root(), None).unwrap()).collect();
     clients.push(w.a.add_client(w.a.node_root(), Some(until)).unwrap());
     for (actor, _) in &clients {
-        w.a.grant(w.t, *actor, Role::Write, osis::GrantOpts::default()).unwrap();
+        w.a.set_role(w.t, *actor, crate::common::full(Role::Write), Default::default()).unwrap();
     }
     let mut conn = 100;
     for (i, (actor, s)) in clients.iter().enumerate() {
@@ -554,7 +555,7 @@ fn every_op_reads_alike_through_a_thin_client_notes_client_port() {
         Ok((x.create_held()?, x.create_held()?, x.create_held()?))
     })
     .unwrap();
-    w.a.grant(n_there, w.client, Role::Admin, osis::GrantOpts::default()).unwrap();
+    w.a.set_role(n_there, w.client, crate::common::full(Role::Admin), Default::default()).unwrap();
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     every_op(&w.a, here, n_here);
     every_op(&cl, w.t, n_there);
@@ -646,7 +647,7 @@ fn a_hidden_thing_notifies_nothing() {
     let seen = x.create_held().unwrap();
     x.at(seen, v()).set(&Value::Int(1)).unwrap();
     x.commit().unwrap();
-    w.a.grant(seen, w.client, Role::Read, osis::GrantOpts::default()).unwrap();
+    w.a.set_role(seen, w.client, crate::common::full(Role::Read), Default::default()).unwrap();
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let never = Tid::from_bytes([9; 24]);
     let (_a, hidden) = changes(&cl, w.t);
@@ -698,26 +699,26 @@ fn a_grants_watch_through_a_thin_client() {
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let grants = |t: Tid| {
         let (tx, rx) = channel();
-        (cl.on_grants_change(t, move |_, g| tx.send(g).unwrap()).unwrap(), rx)
+        (cl.at(t, osis::core::GRANTS).on_change(move |_, g| tx.send(g.value).unwrap()).unwrap(), rx)
     };
     let (_a, seen) = grants(w.t);
     let (_b, hid) = grants(hidden);
     let (_c, unknown) = grants(Tid::from_bytes([9; 24]));
     cl.settle();
-    assert_eq!(seen.try_recv().unwrap().unwrap(), w.a.grants(w.t).unwrap());
+    assert_eq!(seen.try_recv().unwrap().unwrap(), Some(w.a.grants(w.t).unwrap()));
     let other = w.a.add_client(w.a.node_root(), None).unwrap().0;
     osis::internals::costs::take();
-    w.a.grant(hidden, other, Role::Read, osis::GrantOpts::default()).unwrap();
+    w.a.set_role(hidden, other, crate::common::full(Role::Read), Default::default()).unwrap();
     cl.settle();
     assert_eq!(notifies(), 0, "a hidden thing's grants change tells nothing on the wire");
-    w.a.grant(w.t, other, Role::Read, osis::GrantOpts::default()).unwrap();
+    w.a.set_role(w.t, other, crate::common::full(Role::Read), Default::default()).unwrap();
     cl.settle();
     assert_eq!(notifies(), 1);
-    let now = seen.try_recv().unwrap().unwrap();
+    let now = seen.try_recv().unwrap().unwrap().unwrap();
     assert!(now.contains_key(&other));
     assert_eq!(now, w.a.grants(w.t).unwrap());
     for rx in [&hid, &unknown] {
-        assert_eq!(rx.try_recv().unwrap().unwrap(), osis::Grants::new());
+        assert_eq!(rx.try_recv().unwrap().unwrap(), None);
         assert!(rx.try_recv().is_err());
     }
 }
@@ -927,14 +928,14 @@ fn a_main_session_makes_the_nodes_calls() {
     let (x, secret) = cl.add_client(cl.node_root(), None).unwrap();
     assert_eq!(cl.clients().unwrap(), a.clients().unwrap());
     assert_ne!(cl.rotate_client_secret(x).unwrap(), secret);
-    cl.grant(t, x, Role::Read, osis::GrantOpts::default()).unwrap();
+    cl.set_role(t, x, crate::common::full(Role::Read), Default::default()).unwrap();
     assert_eq!(a.grants(t).unwrap()[&x].role, Role::Read);
-    cl.set_role(t, x, None, osis::SetRoleOpts::default()).unwrap();
+    cl.set_role(t, x, None, osis::RoleOpts::default()).unwrap();
     assert!(!a.grants(t).unwrap().contains_key(&x));
     cl.make_link(t, Role::Read, a.node_root(), Default::default()).unwrap();
     let links = cl.links().unwrap();
     assert_eq!((links.len(), &links), (1, &a.links().unwrap()));
-    cl.end_link(links[0].actor).unwrap();
+    cl.set_role(t, links[0].actor, None, Default::default()).unwrap();
     assert!(a.links().unwrap().is_empty());
     assert_eq!(cl.retained_copies().unwrap(), a.retained_copies().unwrap());
     assert_eq!(cl.forks().unwrap(), a.forks().unwrap());
@@ -959,7 +960,7 @@ fn a_clients_backlinks_list_what_it_reads() {
         x.at(hidden, osis::core::HOLDS).add(&osis::Strong(w.t))
     })
     .unwrap();
-    w.a.grant(seen, w.client, Role::Read, osis::GrantOpts::default()).unwrap();
+    w.a.set_role(seen, w.client, crate::common::full(Role::Read), Default::default()).unwrap();
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let q = osis::BacklinkQuery::default();
     let all: Vec<Tid> = w.a.backlinks(w.t, &q).unwrap().backlinks.iter().map(|b| b.tid).collect();

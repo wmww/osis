@@ -130,7 +130,7 @@ pub fn meet(db: &Osis, from: &Osis, who: crate::ActorId) -> crate::Result<()> {
             t
         }
     };
-    introduced(from, who, db, || db.grant(met, who, crate::Role::Sync, Default::default()))?
+    introduced(from, who, db, || db.set_role(met, who, Some(crate::Grant { role: crate::Role::Sync, may_grant: false, history: true }), Default::default()))?
 }
 
 /// Every commit and record `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,

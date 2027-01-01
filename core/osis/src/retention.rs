@@ -79,7 +79,7 @@ pub struct RetentionSetting {
     /// The entry for every aspect not in `rules`; none: nothing is kept there.
     pub default: Option<RetentionEntry>,
     /// An actor revoked from the thing retains a read-only copy, unless its revoker says otherwise
-    /// (`SetRoleOpts::retain_copy`).
+    /// (`RoleOpts::keep_copy`).
     pub retain_copies: bool,
     /// A strong reference in a version or fire this thing still holds in its history keeps its
     /// target held, as one in a current value does, so restoring the version finds what it names.

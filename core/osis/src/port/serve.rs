@@ -344,7 +344,6 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::WHOAMI => on(args, |()| Ok((h.author(), h.node_actor(), h.node_root(), h.settings_thing()?))),
         method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| Ok(h.read_local(|r| r.get_path(t, &crate::DynamicAspectKey::untyped(k), &p)))),
         method::ASPECTS => on(args, |(t,)| h.aspects(t)),
-        method::GRANTS => on(args, |(t,)| h.grants(t)),
         method::ROLE_ON => on(args, |(t,)| h.role_on(t)),
         method::ACTORS => on(args, |(t,)| h.actors(t)),
         method::CREATED => on(args, |(t,)| h.created(t)),
@@ -363,13 +362,10 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::BACKLINKS => on(args, |(t, q)| h.backlinks(t, &q)),
         method::RETAINED_COPIES => on(args, |()| h.retained_copies()),
         method::DROP_RETAINED_COPY => on(args, |(t,)| h.drop_retained_copy(t)),
-        method::GRANT => on(args, |(t, actor, role, o): (Tid, ActorId, _, _)| h.grant(t, actor, role, o)),
-        method::SET_ROLE => on(args, |(t, actor, role, o): (Tid, ActorId, _, _)| h.set_role(t, actor, role, o)),
-        method::LEAVE => on(args, |(actor, t, o)| h.leave(actor, t, o)),
+        method::SET_ROLE => on(args, |(t, actor, g, o)| h.set_role(t, actor, g, o)),
         method::MAKE_ACTOR => on(args, |(t,)| h.make_actor(t)),
         method::DESTROY => on(args, |(t,)| h.destroy(t)),
         method::LINKS => on(args, |()| h.links()),
-        method::END_LINK => on(args, |(id,)| h.end_link(id)),
         method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
         method::FORKS => on(args, |()| h.forks()),
@@ -533,7 +529,6 @@ fn write(db: &ReadOnly, h: &crate::Osis, who: Who, id: [u8; 16], method: u64, mu
 enum Watched {
     Value(Tid, crate::DynamicAspectKey, Path),
     Thing(Tid),
-    Grants(Tid),
     Status,
     Commits(Address),
     Backlinks(Tid, crate::BacklinkQuery),
@@ -549,7 +544,6 @@ fn watched(f: Value) -> Result<Watched> {
     match kind {
         Some(filter::VALUE) => Form::from_wire(rest).map(|(t, k, p): (Tid, Ak, Path)| Watched::Value(t, crate::DynamicAspectKey::untyped(k), p)),
         Some(filter::THING) => Form::from_wire(rest).map(|(t,)| Watched::Thing(t)),
-        Some(filter::GRANTS) => Form::from_wire(rest).map(|(t,)| Watched::Grants(t)),
         Some(filter::STATUS) => no_args(Watched::Status),
         Some(filter::COMMITS) => Form::from_wire(rest).map(|(a,)| Watched::Commits(a)),
         Some(filter::BACKLINKS) => Form::from_wire(rest).map(|(t, q)| Watched::Backlinks(t, q)),
@@ -630,11 +624,6 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
                 })
             });
             (Value::List(first), Filter::Thing(t), tell)
-        }
-        Watched::Grants(t) => {
-            let first = r.grants(t)?.to_wire();
-            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Grants | Delivery::Due), move |db| Ok(db.read_as().read(db, |r| r.grants(t))?.to_wire()));
-            (first, Filter::Grants(t), tell)
         }
         Watched::Status => {
             let first = crate::syncing::status_in(l, ra.acting)?.to_wire();

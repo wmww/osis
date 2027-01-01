@@ -373,9 +373,9 @@ fn text_session_refused_commit_keeps_edits() {
     let k = bob.aspect_key("n:body.0").unwrap();
     let role = |r: osis::Role| {
         if !alice.grants(t).unwrap().contains_key(&bob.author()) {
-            alice.grant(t, bob.author(), r, Default::default()).unwrap();
+            alice.set_role(t, bob.author(), crate::common::full(r), Default::default()).unwrap();
         }
-        alice.set_role(t, bob.author(), Some(r), osis::SetRoleOpts::default()).unwrap();
+        alice.set_role(t, bob.author(), crate::common::full(r), osis::RoleOpts::default()).unwrap();
         deliver(&alice, &bob);
         bob.settle();
     };

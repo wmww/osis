@@ -1,9 +1,10 @@
 //! Promise tests (notes/test-design.md, The world): each names the promise it shows in a
 //! `// promise: <id>` line (notes/promises.md); `tools/promises.py` lists them by promise.
 
+use crate::common::TestReads as _;
 use crate::world::{World, driver};
 use osis::internals::core_types::NotificationKind as N;
-use osis::{GrantOpts, Role, Tid, Value};
+use osis::{Role, Tid, Value};
 use std::collections::BTreeSet;
 
 // promise: convergence, one-aspect-per-key
@@ -76,7 +77,7 @@ fn a_new_grant_brings_back_no_write_a_revoke_dropped() {
     w.online(0, false);
     w.skew(0, -60_000);
     w.remove(1, t, 0).unwrap();
-    w.grant(1, t, 0, Role::Write, GrantOpts::default()).unwrap();
+    w.grant(1, t, 0, Role::Write, false).unwrap();
     w.write(0, t, 0).unwrap();
     w.quiet();
     w.check();
@@ -351,7 +352,7 @@ fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
     let mut w = World::new(28, 2);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     w.share(0, t, 1, Role::Sync).unwrap();
-    w.grant(0, u, 1, Role::Read, GrantOpts::default()).unwrap();
+    w.grant(0, u, 1, Role::Read, false).unwrap();
     let link = w.db(0).locator(u).unwrap();
     let db = w.db(1).clone();
     let (r, ms) = w.net.drive(db.redeem(&link, w.root(1)));
@@ -421,7 +422,7 @@ fn every_operation_completes_with_no_peer_online() {
     w.quiet();
     w.online(0, false);
     let u = w.mint(0).unwrap();
-    w.grant(0, u, 1, Role::Write, GrantOpts::default()).unwrap();
+    w.grant(0, u, 1, Role::Write, false).unwrap();
     let v = w.write(0, u, 0).unwrap();
     w.write(0, u, 1).unwrap();
     w.clear(0, u, 1).unwrap();
@@ -436,7 +437,7 @@ fn every_operation_completes_with_no_peer_online() {
     w.check();
     assert_eq!((w.read(1, u, 0), w.read(1, u, 1)), (Some(v), None));
     assert_eq!((w.read(1, t, 0), w.read(2, t, 0)), (None, None), "neither reads {after}, written after");
-    assert!(w.grant(2, t, 1, Role::Read, GrantOpts::default()).is_err(), "node 2 lost write");
+    assert!(w.grant(2, t, 1, Role::Read, false).is_err(), "node 2 lost write");
 }
 
 // promise: no-designated-node
@@ -503,11 +504,11 @@ fn an_actor_may_grant_up_to_its_own_role() {
     let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     let v = w.write(0, t, 0).unwrap();
-    w.grant(0, t, 1, Role::Read, GrantOpts { may_grant: true, ..Default::default() }).unwrap();
+    w.grant(0, t, 1, Role::Read, true).unwrap();
     w.hand(0, t, 1).unwrap();
     w.quiet();
-    assert!(w.grant(1, t, 2, Role::Write, GrantOpts::default()).is_err(), "write is above node 1's role");
-    w.grant(1, t, 2, Role::Read, GrantOpts::default()).unwrap();
+    assert!(w.grant(1, t, 2, Role::Write, false).is_err(), "write is above node 1's role");
+    w.grant(1, t, 2, Role::Read, false).unwrap();
     w.hand(1, t, 2).unwrap();
     w.quiet();
     w.check();
@@ -653,7 +654,7 @@ fn a_strong_holds_its_target_and_a_weak_nothing() {
     w.log.things.push((t, 0));
     w.log.roles.entry(t).or_default().insert(0, Role::Admin);
     let as_t = w.db(0).make_actor(t).unwrap();
-    w.db(0).grant(u, as_t, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).set_role(u, as_t, crate::common::full(Role::Read), Default::default()).unwrap();
     w.share(0, t, 1, Role::Read).unwrap();
     let k = crate::world::key(0);
     let write = |w: &World, v: i64| crate::common::TestWrites::commit_with(w.db(0), |x| x.at(u, k.clone()).set(&Value::Int(v))).unwrap();
@@ -685,7 +686,7 @@ fn a_strong_to_a_granted_thing_syncs_it() {
     let mut w = World::new(28, 2);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     w.share(0, t, 1, Role::Read).unwrap();
-    w.grant(0, u, 1, Role::Read, GrantOpts::default()).unwrap();
+    w.grant(0, u, 1, Role::Read, false).unwrap();
     let v = w.write(0, u, 0).unwrap();
     refer(&w, 0, t, Some(Value::Strong(u)));
     w.quiet();
@@ -842,7 +843,7 @@ fn nodes_that_cannot_dial_each_other_sync_through_a_third() {
     w.contact(1, 2).unwrap();
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Read).unwrap();
-    w.grant(0, t, 2, Role::Write, GrantOpts::default()).unwrap();
+    w.grant(0, t, 2, Role::Write, false).unwrap();
     w.hand(1, t, 2).unwrap();
     assert!(w.reached(&t, 2) && !w.log.handed.iter().any(|h| (h.1, h.2) == (0, 2)));
     let (a, b) = (w.write(0, t, 0).unwrap(), w.write(2, t, 1).unwrap());
@@ -950,7 +951,7 @@ fn a_node_revoked_on_its_side_stays_there_through_the_other_partys_grant() {
     assert_eq!(w.log.sides[&t].get(&2), Some(&1), "on the side it heard first");
     w.remove(1, t, 2).unwrap();
     w.quiet();
-    w.granting(0, t, 2, Role::Write, GrantOpts::default()).unwrap();
+    w.granting(0, t, 2, Role::Write, false).unwrap();
     let v = w.write(0, t, 0).unwrap();
     w.quiet();
     assert_eq!((w.read(0, t, 0), w.read(2, t, 0), w.pending(2, t)), (Some(v), None, false));
@@ -1173,7 +1174,7 @@ fn a_link_joiner_revoked_and_granted_again_dials_the_links_peers() {
     w.quiet();
     w.net.advance(3_600_000);
     w.run();
-    w.grant(0, t, 1, Role::Read, osis::GrantOpts::default()).unwrap();
+    w.grant(0, t, 1, Role::Read, false).unwrap();
     let v = w.write(0, t, 0).unwrap();
     w.restart(1);
     w.quiet();
@@ -1316,8 +1317,8 @@ fn a_role_through_things_is_the_least_of_each_chain() {
         w.share(0, x, 1, r).unwrap();
     }
     let [as_g, as_h] = [g, h].map(|x| w.db(0).make_actor(x).unwrap());
-    w.db(0).grant(t, as_g, Role::Read, GrantOpts::default()).unwrap();
-    w.db(0).grant(t, as_h, Role::Write, GrantOpts::default()).unwrap();
+    w.db(0).set_role(t, as_g, crate::common::full(Role::Read), Default::default()).unwrap();
+    w.db(0).set_role(t, as_h, crate::common::full(Role::Write), Default::default()).unwrap();
     w.hand(0, t, 1).unwrap();
     let k = crate::world::key(0);
     let set = |w: &World, i: usize, v: i64| crate::common::TestWrites::commit_with(w.db(i), |x| x.at(t, k.clone()).set(&Value::Int(v)));
@@ -1327,17 +1328,17 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     assert_eq!(read(&w, 1), Some(Value::Int(1)));
     assert_eq!(w.db(1).role_on(t).unwrap(), Some(Role::Read));
     assert!(matches!(set(&w, 1, 2), Err(osis::Error::Permission { .. })), "no chain gives write");
-    w.db(0).set_role(t, as_g, None, osis::SetRoleOpts::default()).unwrap();
+    w.db(0).set_role(t, as_g, None, osis::RoleOpts::default()).unwrap();
     set(&w, 0, 3).unwrap();
     w.quiet();
     assert_eq!(read(&w, 1), Some(Value::Int(3)), "through h alone");
-    w.db(0).set_role(t, as_h, None, osis::SetRoleOpts::default()).unwrap();
+    w.db(0).set_role(t, as_h, None, osis::RoleOpts::default()).unwrap();
     w.revoked_from(1, t);
     set(&w, 0, 4).unwrap();
     w.quiet();
     assert_ne!(read(&w, 1), Some(Value::Int(4)), "no chain left");
     w.check();
-    w.db(0).grant(t, osis::ActorId::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).set_role(t, osis::ActorId::PUBLIC, crate::common::full(Role::Read), Default::default()).unwrap();
     w.hand(0, t, 2).unwrap();
     set(&w, 0, 5).unwrap();
     w.quiet();
@@ -1384,7 +1385,7 @@ fn a_blind_store_learns_neither_grants_nor_content() {
 fn a_strong_decides_what_syncs_and_a_role_only_how() {
     let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
-    w.grant(0, t, 1, Role::Read, GrantOpts::default()).unwrap();
+    w.grant(0, t, 1, Role::Read, false).unwrap();
     let a = w.write(0, t, 0).unwrap();
     w.quiet();
     w.check();
@@ -1419,7 +1420,7 @@ fn data_of_a_schema_a_node_lacks_syncs_through_it() {
     w.contact(1, 2).unwrap();
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Read).unwrap();
-    w.grant(0, t, 2, Role::Read, GrantOpts::default()).unwrap();
+    w.grant(0, t, 2, Role::Read, false).unwrap();
     w.hand(1, t, 2).unwrap();
     let m = typed(&w, 0, "w:m.0");
     let n = crate::common::untyped("w:n.0");
@@ -1540,7 +1541,7 @@ fn a_second_answer_withdraws_no_first() {
         w.online(i, false);
         w.expect(i, |k| matches!(k, osis::core::NotificationKind::Fork(_) | osis::core::NotificationKind::Stranded(_)));
     });
-    let revokes = |w: &World, by: usize, whom: usize| w.db(by).set_role(t, w.party(whom), None, osis::SetRoleOpts::default()).unwrap();
+    let revokes = |w: &World, by: usize, whom: usize| w.db(by).set_role(t, w.party(whom), None, osis::RoleOpts::default()).unwrap();
     for (by, whom) in [(1, 0), (2, 0), (0, 1), (0, 2)] {
         revokes(&w, by, whom);
     }
@@ -1578,13 +1579,13 @@ fn a_leave_and_a_grant_again_leave_readers_reading() {
         w.share(0, x, 2, Role::Read).unwrap();
     }
     w.quiet();
-    let leave = |w: &World, x: Tid| w.db(1).leave(w.party(1), x, osis::SetRoleOpts::default()).unwrap();
+    let leave = |w: &World, x: Tid| w.db(1).set_role(x, w.party(1), None, osis::RoleOpts::default()).unwrap();
     leave(&w, t);
     w.quiet();
     leave(&w, u);
     let mut v = vec![];
     for x in [t, u] {
-        w.db(0).set_role(x, w.party(1), Some(Role::Read), osis::SetRoleOpts::default()).unwrap();
+        w.db(0).set_role(x, w.party(1), crate::common::full(Role::Read), osis::RoleOpts::default()).unwrap();
         v.push(w.write(0, x, 0).unwrap());
     }
     w.quiet();
@@ -1612,7 +1613,7 @@ fn a_fork_ends_once_a_party_is_revoked_on_every_side() {
     if w.log.sides[&t].get(&2) != Some(&0) {
         w.choose_side(2, t, 0);
     }
-    w.db(2).set_role(t, w.party(1), None, osis::SetRoleOpts::default()).unwrap();
+    w.db(2).set_role(t, w.party(1), None, osis::RoleOpts::default()).unwrap();
     w.quiet();
     for j in [0, 2, 3] {
         let (forks, _) = w.db(j).forks().unwrap();
@@ -1700,7 +1701,7 @@ fn an_actor_lowered_holds_what_one_given_the_lower_role_does() {
         w.write(0, t, 0).unwrap();
         w.write(2, t, 1).unwrap();
         w.quiet();
-        w.db(0).set_role(t, w.party(2), Some(to), osis::SetRoleOpts::default()).unwrap();
+        w.db(0).set_role(t, w.party(2), crate::common::full(to), osis::RoleOpts::default()).unwrap();
         w.log.roles.entry(t).or_default().insert(2, to);
         w.write(0, t, 0).unwrap();
         w.quiet();
@@ -1741,13 +1742,13 @@ fn an_actor_of_a_thing_revoked_holds_what_one_never_granted_does() {
     w.log.roles.entry(p).or_default().insert(0, Role::Admin);
     w.log.roles.entry(q).or_default().insert(0, Role::Admin);
     w.share(0, p, 1, Role::Write).unwrap();
-    w.db(0).grant(x, as_p, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).set_role(x, as_p, crate::common::full(Role::Read), Default::default()).unwrap();
     w.hand(0, x, 1).unwrap();
     w.write(0, x, 0).unwrap();
     w.quiet();
     assert!(w.read(1, x, 0).is_some(), "node 1 reads x through p");
     w.revoked_from(1, x);
-    w.db(0).set_role(x, as_p, None, osis::SetRoleOpts::default()).unwrap();
+    w.db(0).set_role(x, as_p, None, osis::RoleOpts::default()).unwrap();
     w.write(0, x, 0).unwrap();
     w.share(0, x, 2, Role::Read).unwrap();
     w.quiet();
@@ -1779,7 +1780,7 @@ fn a_reader_of_an_actor_revoked_holds_of_its_thing_what_one_never_granted_does()
     w.log.held.insert((p, 0));
     w.log.roles.entry(p).or_default().insert(0, Role::Admin);
     w.share(0, p, 1, Role::Read).unwrap();
-    w.db(0).grant(x, as_p, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).set_role(x, as_p, crate::common::full(Role::Read), Default::default()).unwrap();
     w.hand(0, x, 1).unwrap();
     w.write(0, x, 0).unwrap();
     w.quiet();
@@ -1813,7 +1814,7 @@ fn a_leave_then_a_revoke_on_another_path_tells_lost_access() {
     let (t, g, h) = (w.mint(0).unwrap(), w.mint(0).unwrap(), w.mint(0).unwrap());
     for x in [g, h] {
         let as_x = w.db(0).make_actor(x).unwrap();
-        w.db(0).grant(t, as_x, Role::Read, GrantOpts::default()).unwrap();
+        w.db(0).set_role(t, as_x, crate::common::full(Role::Read), Default::default()).unwrap();
         w.share(0, x, 1, Role::Read).unwrap();
     }
     let v = w.write(0, t, 0).unwrap();
@@ -1845,7 +1846,7 @@ fn a_record_blob_let_go_is_fetched_again_once_its_record_is_awaited() {
     w.skew(0, 6 * 3_600_000);
     // the grantee's own grant waits on the clock too
     w.expect(2, |k| matches!(k, N::Stranded(_)));
-    w.grant(0, t, 2, Role::Write, GrantOpts::default()).unwrap();
+    w.grant(0, t, 2, Role::Write, false).unwrap();
     w.quiet();
     w.net.advance(6 * 3_600_000);
     w.hand(0, t, 2).unwrap();
@@ -2086,8 +2087,8 @@ fn a_thing_whose_mint_admin_is_gone_works_as_any() {
         Ok(u)
     })
     .unwrap();
-    w.db(0).grant(u, me, Role::Admin, GrantOpts::default()).unwrap();
-    w.db(0).set_role(u, as_g, None, osis::SetRoleOpts::default()).unwrap();
+    w.db(0).set_role(u, me, crate::common::full(Role::Admin), Default::default()).unwrap();
+    w.db(0).set_role(u, as_g, None, osis::RoleOpts::default()).unwrap();
     w.log.things.push((u, 0));
     w.log.roles.entry(u).or_default().insert(0, Role::Admin);
     w.log.held.insert((u, 0));

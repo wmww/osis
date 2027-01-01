@@ -22,12 +22,12 @@ How sync is tested: notes/sync-test-harness.md. Not checked line by line against
 - A writer framing one thing's node over another thing's chunks.
 
 **Restarts and returns**
-- A device failing inside a call (`grant`, `write`, `set_role`): the harness must read after the restart what really happened.
+- A device failing inside a call (`write`, `set_role`): the harness must read after the restart what really happened.
 - A thing synced again after its release reads what a node syncing it for the first time reads, its forks' sides included.
 
 **What people do**
 - A participant kicked while offline has its late post refused, and gets it back when added again.
-- Revoking a node while a link stands: the revoked node can still join by it, and no longer after `end_link`.
+- Revoking a node while a link stands: the revoked node can still join by it, and no longer once the link's role is revoked.
 
 **Work at n and 10n**: a chat post, in history and participants; a first sync into a blind store; a reader many rotations behind; hundreds of LAN nodes; what a revoke's copy costs a unit per listed commit.
 

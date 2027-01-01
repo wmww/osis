@@ -10,6 +10,11 @@ use osis::internals::{Internals as _, ManualClock, ManualNet};
 use osis::{MemStore, Osis, Store, Time};
 use std::sync::Arc;
 
+/// A grant of `role` and no more: it reads everything, and adds nobody.
+pub fn full(role: osis::Role) -> Option<osis::Grant> {
+    Some(osis::Grant { role, may_grant: false, history: true })
+}
+
 pub const T0: u64 = 1_700_000_000_000;
 
 pub fn clock() -> Arc<ManualClock> {

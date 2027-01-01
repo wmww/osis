@@ -5,7 +5,7 @@
 use crate::stories::*;
 use crate::{clock, drive, opening, person};
 use osis::internals::ManualNet;
-use osis::{GrantOpts, Role, SetRoleOpts};
+use osis::{Role, RoleOpts};
 use osis_account::Realm;
 
 // Ann has two nodes, Ben one; Cat, a hostile member of their team with one node and no account, keeps all it is given. Ann's nodes come
@@ -23,7 +23,7 @@ fn a_member_learns_no_node_of_the_others() {
     net.run();
     let ben_is = drive(&net, aa.realm().add_contact(&ann, &ab.realm().contact_link(&ben, None).unwrap())).unwrap();
     let team = Realm::make(&ann, aa.realm(), "Team").unwrap();
-    ann.grant(team.thing(), ben_is, Role::Admin, GrantOpts::default()).unwrap();
+    ann.set_role(team.thing(), ben_is, crate::full(Role::Admin), Default::default()).unwrap();
     drive(&net, ben.redeem(&ann.locator(team.thing()).unwrap(), ab.home())).unwrap();
     net.run();
     let cat = stranger(&net, 4, &c);
@@ -43,15 +43,15 @@ fn a_member_learns_no_node_of_the_others() {
         assert_eq!(reads(&cat.db, doc), Some(format!("text {i}")));
     }
     // what Ann does with its own nodes shows as new keys alone
-    aa.revoke_node(&ann, two.author(), SetRoleOpts::default()).unwrap();
+    aa.revoke_node(&ann, two.author(), RoleOpts::default()).unwrap();
     net.run();
     net.advance(1_000);
     write(&ann, doc, "after a node of Ann's went");
     net.run();
     assert_eq!(reads(&cat.db, doc).as_deref(), Some("after a node of Ann's went"));
-    ann.set_role(team.thing(), ben_is, None, SetRoleOpts::default()).unwrap();
+    ann.set_role(team.thing(), ben_is, None, RoleOpts::default()).unwrap();
     net.run();
-    ann.set_role(team.thing(), cat.db.node_actor(), None, SetRoleOpts::default()).unwrap();
+    ann.set_role(team.thing(), cat.db.node_actor(), None, RoleOpts::default()).unwrap();
     net.run();
     net.advance(60_000);
     net.run();
@@ -83,12 +83,12 @@ fn a_contact_learns_nothing_more_as_time_goes_by() {
         net.run();
         write(&db, shared, &format!("by node {n}"));
         let team = Realm::make(&ann, aa.realm(), "Team").unwrap();
-        ann.grant(team.thing(), ben_is, Role::Write, GrantOpts::default()).unwrap();
+        ann.set_role(team.thing(), ben_is, crate::full(Role::Write), Default::default()).unwrap();
         let own = crate::account::make(&ann, &aa, "own");
         net.run();
         names.extend(node(&db, "a later node"));
         names.extend([tid("a team", team.thing()), actor("a team's actor", team.actor()), tid("a thing of its own", own)]);
-        aa.revoke_node(&ann, db.author(), SetRoleOpts::default()).unwrap();
+        aa.revoke_node(&ann, db.author(), RoleOpts::default()).unwrap();
         net.run();
         net.advance(3_600_000);
         write(&ann, shared, &format!("after {n}"));

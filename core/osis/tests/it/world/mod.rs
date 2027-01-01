@@ -7,9 +7,10 @@ pub mod check;
 pub mod driver;
 pub mod never_held;
 
+use crate::common::TestReads as _;
 use osis::internals::core_types::{NotificationKind as N, StoreReport};
 use osis::internals::{Clock, Fault, Faults, ManualClock, ManualNet};
-use osis::{ActorId, GrantOpts, MemStore, Osis, Role, SetRoleOpts, Tid, Value};
+use osis::{ActorId, MemStore, Osis, Role, RoleOpts, Tid, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -263,7 +264,7 @@ impl World {
     /// Node `j` becomes a contact of node `i`: `i` shares read on its home with `j`, so `j` can
     /// dial `i` (the home names where `i` is dialed). Outside the log's roles.
     pub fn contact(&mut self, i: usize, j: usize) -> osis::Result<()> {
-        self.granting(i, self.homes[i], j, Role::Read, GrantOpts::default())?;
+        self.granting(i, self.homes[i], j, Role::Read, false)?;
         self.hand(i, self.homes[i], j)?;
         self.log.contacts.insert((i, j));
         Ok(())
@@ -675,23 +676,23 @@ impl World {
 
     /// Admin node `i` grants node `j` `role` on `t` (`grant`) and hands it a locator (`hand`).
     pub fn share(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
-        self.grant(i, t, j, role, GrantOpts::default())?;
+        self.grant(i, t, j, role, false)?;
         self.hand(i, t, j)
     }
 
     /// `grant`'s call, node `i` knowing node `j` as a stranger `j` is introduced.
-    pub fn granting(&self, i: usize, t: Tid, j: usize, role: Role, o: GrantOpts) -> osis::Result<()> {
+    pub fn granting(&self, i: usize, t: Tid, j: usize, role: Role, may_grant: bool) -> osis::Result<()> {
         let j_ = self.party(j);
-        osis::internals::introduced(self.db(j), j_, self.db(i), || self.db(i).grant(t, j_, role, o))?
+        osis::internals::introduced(self.db(j), j_, self.db(i), || self.db(i).set_role(t, j_, Some(osis::Grant { role, may_grant, history: true }), Default::default()))?
     }
 
-    /// Node `i` grants node `j` `role` on `t` with `o`: no peer needed. The log takes the role once the grant returns: a locator `j` fails to
+    /// Node `i` grants node `j` `role` on `t`: no peer needed. The log takes the role once the grant returns: a locator `j` fails to
     /// redeem leaves it granted.
-    pub fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role, o: GrantOpts) -> osis::Result<()> {
-        self.granting(i, t, j, role, o)?;
+    pub fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role, may_grant: bool) -> osis::Result<()> {
+        self.granting(i, t, j, role, may_grant)?;
         self.given(i, t, j, role);
         self.log.revoked.entry(t).or_default().remove(&j);
-        // granted again: what came between is its to read (`Reads::Kept`)
+        // granted again: what came between is its to read
         for (x, gone) in self.log.after_revoke.iter_mut() {
             if x.0 == t {
                 gone.remove(&j);
@@ -767,9 +768,9 @@ impl World {
         self.expect(j, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
     }
 
-    /// Node `j` leaves `t`: its actor's grant there ends (`Osis::leave`).
+    /// Node `j` leaves `t`: its actor's grant there ends (a self-revoke).
     pub fn leave(&mut self, j: usize, t: Tid) -> osis::Result<()> {
-        self.db(j).leave(self.party(j), t, SetRoleOpts::default())?;
+        self.db(j).set_role(t, self.party(j), None, RoleOpts::default())?;
         self.log.roles.entry(t).or_default().remove(&j);
         self.log.revoked.entry(t).or_default().insert(j);
         self.log.pending.retain(|p| (p.0, p.4) != (t, j));
@@ -782,7 +783,10 @@ impl World {
     pub fn lower(&mut self, i: usize, t: Tid, j: usize, to: Option<Role>) -> osis::Result<()> {
         assert!(to.is_none_or(|r| r < Role::Read));
         self.revoked_from(j, t);
-        self.db(i).set_role(t, self.party(j), to, SetRoleOpts::default())?;
+        let j_ = self.party(j);
+        let cur = self.db(i).grants(t)?.get(&j_).copied();
+        let grant = to.and_then(|role| Some(osis::Grant { role, ..cur.or(crate::common::full(role))? }));
+        self.db(i).set_role(t, j_, grant, RoleOpts::default())?;
         match to {
             Some(r) => self.log.roles.entry(t).or_default().insert(j, r),
             None => self.log.roles.entry(t).or_default().remove(&j),

@@ -22,7 +22,7 @@
 use osis_base as base;
 use osis_crypto as crypto;
 use osis::core::{BODY, CAPS, DIAL, HOLDS, NAME, RETENTION, RetentionSetting, SETTINGS};
-use osis::{ActorId, Aspect, Error, GrantOpts, Link, LinkInfo, LinkOpts, Osis, ReadOnly, Result, Role, SetRoleOpts, Store, Tid, Value, Weak};
+use osis::{ActorId, Aspect, Error, Grant, Link, LinkInfo, LinkOpts, Osis, ReadOnly, Result, Role, RoleOpts, Store, Tid, Value, Weak};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
@@ -40,8 +40,8 @@ use std::collections::BTreeMap;
 const OF: Aspect<ActorId> = Aspect::new("realm:of.0", &schema::SCHEMA);
 const CONTACTS: Aspect<BTreeMap<ActorId, Weak>> = Aspect::new("realm:contacts.0", &schema::SCHEMA);
 
-/// A realm (schema/realm.osis). Members are added by `Osis::grant` on `thing` or a link to it, changed and revoked by
-/// `Osis::set_role`; a thing is shared into the realm by a grant to `actor`. Its admins are equals. An account is one
+/// A realm (schema/realm.osis). Members are added by `Osis::set_role` on `thing` or a link to it, changed and revoked by
+/// the same; a thing is shared into the realm by a grant to `actor`. Its admins are equals. An account is one
 /// (`Account::realm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Realm {
@@ -55,7 +55,7 @@ impl Realm {
     pub fn of(db: &ReadOnly, thing: Tid) -> Result<Option<Realm>> {
         let Some(Weak(home)) = db.at(thing, HOME).get()? else { return Ok(None) };
         // its admins may each have made it an actor, apart: the one its home is minted with is the realm's
-        let on = db.grants(home)?;
+        let on = db.at(home, osis::core::GRANTS).get()?.unwrap_or_default();
         let actor = db.actors(thing)?.into_iter().find(|a| on.get(a).is_some_and(|g| g.role == Role::Admin));
         Ok(actor.map(|actor| Realm { thing, actor, home }))
     }
@@ -106,14 +106,14 @@ impl Realm {
     /// their own actor, so each side knows the other and may grant it roles. A contact sees who else reads the profile, as
     /// actors. Until
     /// redeemed, whoever holds its text may read the profile: hand it over as a secret, and end
-    /// it (`Osis::end_link`, among `Osis::links`) once it is not wanted.
+    /// it (`Osis::set_role`, among `Osis::links`) once it is not wanted.
     pub fn contact_link(&self, db: &Osis, until: Option<osis::Time>) -> Result<Link> {
         let p = self.profile(db)?.ok_or_else(|| Error::Invalid("the realm has no profile here yet".into()))?;
         db.make_link(p, Role::Read, self.home, LinkOpts { until, single_use: true })
     }
 
     /// Redeems a contact link (`contact_link`) for the realm: holds the profile it names, records
-    /// it, and returns the contact's actor once it is known here, usable in `grant`. It is
+    /// it, and returns the contact's actor once it is known here, so that it can be given a role. It is
     /// the profile's `realm:of.0`, taken only where it is an admin of the profile (a writer
     /// of the profile cannot name another). Waits for the link's node meanwhile (wrap it in a
     /// timeout).
@@ -141,7 +141,7 @@ impl Realm {
             },
         )
         .await?;
-        if db.grants(p)?.get(&who).is_none_or(|g| g.role != Role::Admin) {
+        if db.at(p, osis::core::GRANTS).get()?.unwrap_or_default().get(&who).is_none_or(|g| g.role != Role::Admin) {
             return Err(Error::Invalid("contact link: its profile names one that is no admin of it".into()));
         }
         db.wait_known(who).await?;
@@ -160,7 +160,7 @@ impl Realm {
     /// What either granted the other elsewhere stays. Nothing when `actor` is no contact.
     pub fn remove_contact(&self, db: &Osis, actor: ActorId) -> Result<()> {
         let Some(p) = self.profile_of(db, actor)? else { return Ok(()) };
-        db.leave(self.actor, p, SetRoleOpts::default())?;
+        db.set_role(p, self.actor, None, RoleOpts::default())?;
         let mut w = db.write();
         w.at(self.home, osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(p))).remove()?;
         w.at(self.home, CONTACTS).path::<osis::Value>(osis::p![actor]).remove()?;
@@ -183,7 +183,7 @@ fn mint_home(db: &Osis, actor: ActorId, f: impl FnOnce(&mut osis::Write<'_>, Tid
 /// The home minted with the account's `actor` and named by nothing yet: the making was cut short there.
 fn unnamed_home(db: &Osis, actor: ActorId) -> Result<Option<Tid>> {
     for r in db.at(db.node_root(), HOLDS).get()?.unwrap_or_default() {
-        if db.at(r.tid(), PROFILE).get()?.is_some() && db.grants(r.tid())?.contains_key(&actor) {
+        if db.at(r.tid(), PROFILE).get()?.is_some() && db.at(r.tid(), osis::core::GRANTS).get()?.unwrap_or_default().contains_key(&actor) {
             return Ok(Some(r.tid()));
         }
     }
@@ -290,18 +290,18 @@ impl Account {
 
     /// The account's nodes: the nodes' actors granted write or admin on it.
     pub fn nodes(&self, db: &ReadOnly) -> Result<Vec<AccountNode>> {
-        Ok(db.grants(self.thing())?.into_iter().filter(|(_, g)| g.role >= Role::Write).map(|(node, g)| AccountNode { node, role: g.role }).collect())
+        Ok(db.at(self.thing(), osis::core::GRANTS).get()?.unwrap_or_default().into_iter().filter(|(_, g)| g.role >= Role::Write).map(|(node, g)| AccountNode { node, role: g.role }).collect())
     }
 
-    /// Revokes a node from the account (notes/accounts.md Revoking): its role revoked, erasing unless `o.retain_copy` says
-    /// retain, and at once the account's keys replaced, so it acts as the person nowhere, with no other node online. Others
+    /// Revokes a node from the account (notes/accounts.md Revoking): its role revoked, erasing unless `o.keep_copy` says
+    /// keep, and at once the account's keys replaced, so it acts as the person nowhere, with no other node online. Others
     /// see that the account's keys changed. The dial entries on the account and its profile are cleared, as none says whose
     /// it is: each node left puts its own back. It returns what is easy to forget: the
     /// account's links still working. The revoked node may have kept their text, so whoever holds it can
-    /// read and join through each until `end_link`, and ending them is the caller's choice.
+    /// read and join through each until its role is revoked, and ending them is the caller's choice.
     /// Calling it again finishes one cut short. `LeavesNoAdmin` for the last admin node, unless `o` says it is meant. `Permission` unless this node is an admin
     /// node of the account; `Unsupported` on a client with an actor of its own.
-    pub fn revoke_node(&self, db: &Osis, node: ActorId, o: SetRoleOpts) -> Result<Vec<LinkInfo>> {
+    pub fn revoke_node(&self, db: &Osis, node: ActorId, o: RoleOpts) -> Result<Vec<LinkInfo>> {
         let a = self.thing();
         let entries = || -> Result<()> {
             // each a write of its own: the account is written as the node, its profile as the account
@@ -318,9 +318,9 @@ impl Account {
         if db.role_on(a)? != Some(Role::Admin) {
             return Err(Error::Permission { tid: a, needs: Role::Admin });
         }
-        let role = || db.set_role(a, node, None, SetRoleOpts { retain_copy: Some(o.retain_copy.unwrap_or(false)), ..o });
+        let role = || db.set_role(a, node, None, RoleOpts { keep_copy: Some(o.keep_copy.unwrap_or(false)), ..o });
         if node == db.node_actor() {
-            if !o.leave_adminless && !db.grants(a)?.iter().any(|(n, g)| *n != node && g.role == Role::Admin) {
+            if !o.leave_adminless && !db.at(a, osis::core::GRANTS).get()?.unwrap_or_default().iter().any(|(n, g)| *n != node && g.role == Role::Admin) {
                 return Err(Error::LeavesNoAdmin { tid: a });
             }
             // a node revoking itself drops its entries first, while it may still write them
@@ -453,7 +453,7 @@ pub struct Offering {
 impl Drop for Offering {
     fn drop(&mut self) {
         // best effort: a node closed meanwhile keeps them, its link listed by `links`
-        let _ = self.db.end_link(self.link);
+        let _ = self.db.set_role(self.spot, self.link, None, RoleOpts::default());
         let node = self.db.node_root();
         let mut w = self.db.write();
         let _ = w.at(node, osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(self.spot))).remove();
@@ -512,9 +512,9 @@ impl Offering {
         // the grant waits for the node's join of the link: only who has the offer writes
         // one, and the request, which only another who has it could forge, names the node
         let k = self.spot;
-        until(|wake| db.on_grants_change(k, move |_, _| wake()), |_| Ok(db.grants(k)?.contains_key(&node).then_some(()))).await?;
+        until(|wake| db.at(k, osis::core::GRANTS).on_change(move |_, _| wake()), |_| Ok(db.at(k, osis::core::GRANTS).get()?.unwrap_or_default().contains_key(&node).then_some(()))).await?;
         db.wait_known(node).await?;
-        db.grant(a, node, Role::Admin, GrantOpts::default())?;
+        db.set_role(a, node, Some(Grant { role: Role::Admin, may_grant: false, history: true }), Default::default())?;
         Ok(node)
     }
 }
@@ -574,7 +574,7 @@ impl Joining {
         // the account's home names itself on it, and is read as its actor, whose keys come with the grant
         let (db, a) = (&self.db, self.account);
         let home = until(|wake| db.on_thing_change(a, move |_, _| wake()), |_| Ok(db.at(a, HOME).get()?.map(|w| w.0))).await?;
-        let realm = until(|wake| db.on_grants_change(home, move |_, _| wake()), |_| Realm::of(db, a)).await?;
+        let realm = until(|wake| db.at(home, osis::core::GRANTS).on_change(move |_, _| wake()), |_| Realm::of(db, a)).await?;
         until(|wake| db.on_thing_change(home, move |_, _| wake()), |_| realm.profile(db)).await?;
         realm.publish_dial(db)?;
         Ok((self.db, Account { realm }))

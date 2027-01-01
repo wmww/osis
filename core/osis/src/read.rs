@@ -9,22 +9,37 @@ use crate::commit_id::{CommitId, CommitPos};
 use osis_base::{ActorId, Ak, Role, Tid, Ts, Value, Time};
 use osis_engine::{Engine, Note};
 use osis_schema::{AspectKey, ValueKey};
-use crate::port::codec::Form;
 use crate::track::{thing, thing_key};
 use osis_schema::{Codec, Path, PathError, PathErrorKind, Schema, Step, Type, misplaced_link, type_at, typed_read, value_at};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// A role granted to one actor (`Osis::grants`).
+/// A role of one actor on a thing: what `Osis::set_role` makes, and `core::GRANTS` reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grant {
     /// The role.
     pub role: Role,
     /// The actor may add new actors, up to its own role.
     pub may_grant: bool,
-    /// The actor reads the values as they stood at its first grant and what was written after,
-    /// no earlier commit (`Reads::FromNow`).
-    pub from_now: bool,
+    /// Whether the actor reads what was written before its first grant. If not, it reads the thing's current values as they
+    /// stood at that grant, then every write after it, but no commit from before: no earlier version, no past
+    /// fire of a signal (a chat's past messages), no listed history, on any of its nodes nor
+    /// through anyone it grants. A shared document shows its text, not the edits that made it. A value with an end of its own
+    /// written before reads absent to it. Keeping it from an actor needs admin.
+    ///
+    /// Showing it is never undone: an actor that has read it keeps it, so making this `false` is `Invalid`.
+    pub history: bool,
+}
+
+impl Codec for Grant {
+    fn to_value(&self) -> Value {
+        // (written by nobody: `roles.0` changes by role commits)
+        osis_schema::core_types::Grant { role: self.role, may_grant: self.may_grant, floor: None }.to_value()
+    }
+    fn from_value(v: &Value) -> std::result::Result<Grant, PathError> {
+        let g = osis_schema::core_types::Grant::from_value(v)?;
+        Ok(Grant { role: g.role, may_grant: g.may_grant, history: g.floor.is_none() })
+    }
 }
 
 /// A commit's author and time, as the commit itself signs them.
@@ -83,9 +98,6 @@ pub(crate) fn made_by(e: &Engine, c: &osis_base::CommitId, author: ActorId, who:
     let clients = || e.get_typed(&e.root(), &osis_schema::core_types::CLIENTS).ok().flatten().unwrap_or_default();
     all.contains(&who) && (who != e.node_actor() || all.len() < 2 || !clients().keys().any(|k| all.contains(k)))
 }
-
-/// The grants on a thing, by actor.
-pub type Grants = BTreeMap<ActorId, Grant>;
 
 pub(crate) fn ak_of<K: AspectKey>(key: &K) -> Result<Ak> {
     Ak::new(key.ak()).map_err(|_| Error::Invalid(format!("bad AK {:?}", key.ak())))
@@ -223,7 +235,7 @@ impl Reader<'_> {
     }
 
     /// Whether `tid`'s `ak` reads as absent here: a thing hidden from the acting actor, or a
-    /// grants (`roles.0`) not shown here (`shows_grants`, as `grants`).
+    /// grants (`roles.0`) not shown here (`shows_grants`).
     fn unshown(&self, tid: Tid, ak: &Ak) -> bool {
         self.hidden(tid) || ak.as_str() == "roles.0" && !self.shows_grants(tid)
     }
@@ -368,18 +380,9 @@ impl Reader<'_> {
         Ok(if self.shows_grants(thing) { self.e.actors_of(&thing) } else { Default::default() })
     }
 
-    /// The grants on `thing`, shown only to a reader of it (`shows_grants`).
-    pub fn grants(&self, thing: Tid) -> Result<Grants> {
-        self.pending(thing)?;
-        Ok(self.grants_shown(thing))
-    }
-
-    /// `grants`, none of a thing pending on a fork.
-    pub(crate) fn grants_shown(&self, thing: Tid) -> Grants {
-        if !self.shows_grants(thing) {
-            return Grants::new();
-        }
-        self.e.grants(&thing).into_iter().map(|(m, e)| (m, Grant { role: e.role, may_grant: e.may_grant, from_now: e.floor.is_some() })).collect()
+    /// The grants on `thing` as its `roles.0` reads, none of a thing pending on a fork.
+    pub(crate) fn grants_shown(&self, thing: Tid) -> Option<impl std::fmt::Debug + use<>> {
+        (!self.e.core.fork_pending(&thing) && self.shows_grants(thing)).then(|| self.e.grants(&thing))
     }
 
     /// Whether `thing`'s grants are shown here: to a reader of it.
@@ -474,12 +477,6 @@ impl ReadOnly {
         Ok(project(s, ty, &from, field, tid, &ak, &v))
     }
 
-    /// The roles granted on `thing`, by actor; empty unless this node reads `thing`. Who is behind an actor is
-    /// seen on its thing, by those with a role there.
-    pub fn grants(&self, thing: Tid) -> Result<Grants> {
-        self.thing_read(thing, "grants", crate::port::method::GRANTS, Filter::Grants(thing), move |r| r.grants(thing))
-    }
-
     /// This node's role on `tid` now (`None`: no access). A write or admin role reads as
     /// read while this node cannot write the thing yet: how the thing keeps its history can arrive
     /// after the role, and a write before then fails `Permission`.
@@ -562,16 +559,6 @@ impl Osis {
         failed.map_or(Ok(sub), Err)
     }
 
-    /// Calls `f` with `grants(thing)` now (through the dispatcher) and on every change. On a
-    /// thin client it fails `Network` when the node cannot be reached now; a live watch hears a lost
-    /// connection as an `Err`, and the grants again once it is back.
-    pub fn on_grants_change(&self, thing: Tid, f: impl FnMut(&Osis, Result<Grants>) + Send + 'static) -> Result<Subscription> {
-        if self.remote("on_grants_change")? {
-            return self.remote_watch_whole((crate::port::filter::GRANTS, thing).to_wire(), f);
-        }
-        self.watch_whole(Filter::Grants(thing), move |r| r.grants(thing), f)
-    }
-
     /// Calls `f` with what `read` reads now (through the dispatcher), then at each event `filter`
     /// hears that leaves it reading otherwise; an error always. Fails as the first read does.
     pub(crate) fn watch_whole<R: PartialEq + Clone + Send + 'static>(&self, filter: Filter, read: impl Fn(&mut Reader<'_>) -> Result<R> + Send + 'static, mut f: impl FnMut(&Osis, Result<R>) + Send + 'static) -> Result<Subscription> {
@@ -585,7 +572,7 @@ impl Osis {
                         f(db, Ok(x));
                     }
                 }
-                Delivery::Grants | Delivery::Due => crate::watch::tell_new(&mut last, db.read_as().read(db, |r| read(r)), |x| f(db, x)),
+                Delivery::Due => crate::watch::tell_new(&mut last, db.read_as().read(db, |r| read(r)), |x| f(db, x)),
                 _ => {}
             })
         });

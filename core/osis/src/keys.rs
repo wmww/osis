@@ -97,6 +97,9 @@ pub mod core {
     /// Where each node is dialed, by a name that says of no node which it is: its entry written by `publish_dial_on`, kept
     /// by it alone; an admin drops the entry of a node that is no longer one of the thing's.
     pub use osis_schema::core_types::{DIAL, Dial};
+    /// Who has which role on a thing. Absent where this handle may not read the thing, and changed by `Osis::set_role`
+    /// alone. Who is behind an actor is seen on its thing, by those with a role there.
+    pub const GRANTS: osis_schema::Aspect<std::collections::BTreeMap<osis_base::ActorId, crate::Grant>> = osis_schema::core_types::roles();
     /// On a node root (`node_root()`): the thing this node keeps its settings on
     /// (`settings_thing()`).
     pub use osis_schema::core_types::SETTINGS;

@@ -293,7 +293,7 @@ fn share(w: &mut World, i: usize, t: osis::Tid, j: usize, role: Role) {
         && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
         && w.nodes[i].online
         && w.nodes[j].online
-        && w.grant(i, t, j, role, osis::GrantOpts::default()).is_ok()
+        && w.grant(i, t, j, role, false).is_ok()
     {
         let r = w.hand(i, t, j);
         assert!(r.is_ok(), "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
@@ -313,11 +313,11 @@ fn side_share(w: &mut World, p: usize, t: osis::Tid, j: usize, role: Role) {
         return;
     }
     if revoked.is_some_and(|q| q != p) {
-        if w.granting(p, t, j, role, osis::GrantOpts::default()).is_ok() {
+        if w.granting(p, t, j, role, false).is_ok() {
             w.log.fork_changed.insert((t, j));
         }
     } else if (revoked == Some(p) || w.log.sides[&t].get(&j) == Some(&p) && !w.log.side_revoked.contains_key(&(t, j)))
-        && w.grant(p, t, j, role, osis::GrantOpts::default()).is_ok()
+        && w.grant(p, t, j, role, false).is_ok()
     {
         w.log.fork_changed.insert((t, j));
         w.log.sides.get_mut(&t).unwrap().insert(j, p);

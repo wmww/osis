@@ -8,12 +8,12 @@
 
 use clap::{Parser, Subcommand};
 use osis::core::RETENTION;
-use osis::{ActorId, Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, GrantOpts, LinkOpts, ReadOnly, Role, SetRoleOpts, Store, Tid};
+use osis::{ActorId, Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, LinkOpts, ReadOnly, Role, RoleOpts, Store, Tid};
 use osis_chat::schema::{self, EditMode, MSG, SETTINGS};
 use osis_chat::{Cursor, Options};
 use osis_cli::args::{Global, PAGE};
 use osis_cli::json::J;
-use osis_cli::tool::{delivered, make_link, parse_id, parse_in, parse_role, redeem, stream, until};
+use osis_cli::tool::{delivered, make_link, parse_id, parse_in, parse_role, with_role, redeem, stream, until};
 use osis_cli::{Ctx, Io, Network, exit, parse_dur};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -281,7 +281,7 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Add { chat, account, role } => {
             let (t, a) = (ctx.tid(&chat)?, ctx.actor(&account)?);
-            db.grant(t, a, parse_role(&role)?, GrantOpts::default())?;
+            db.set_role(t, a, Some(with_role(&db, t, a, parse_role(&role)?)?), Default::default())?;
             delivered(ctx, &[t])
         }
         Cmd::Link { chat, role, single_use } => make_link(ctx, &chat, &role, LinkOpts { until: None, single_use }),
@@ -298,7 +298,7 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             let (t, p) = (ctx.tid(&chat)?, ctx.actor(&account)?);
             // clap keeps --erase and --retain-copy apart: at most one is given
             let retain_copy = (erase || retain_copy).then_some(retain_copy);
-            db.set_role(t, p, None, SetRoleOpts { retain_copy, ..SetRoleOpts::default() })?;
+            db.set_role(t, p, None, RoleOpts { keep_copy: retain_copy, ..RoleOpts::default() })?;
             if purge {
                 osis_chat::purge_sent(&db, t, p)?;
             }
@@ -418,14 +418,14 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             Ok(())
         }
         Cmd::Leave { chat } => {
-            db.leave(ctx.me()?, ctx.tid(&chat)?, SetRoleOpts::default())?;
+            db.set_role(ctx.tid(&chat)?, ctx.me()?, None, RoleOpts::default())?;
             Ok(())
         }
         Cmd::Participants { chat } => {
             let t = ctx.tid(&chat)?;
             // a link of this account's shows as one; another's is an actor like any
             let links: BTreeMap<ActorId, Role> = db.links()?.into_iter().filter(|l| l.target == t).map(|l| (l.actor, l.role)).collect();
-            let m: BTreeMap<ActorId, Role> = db.grants(t)?.into_iter().filter(|(a, _)| !links.contains_key(a)).map(|(a, g)| (a, g.role)).collect();
+            let m: BTreeMap<ActorId, Role> = db.at(t, osis::core::GRANTS).get()?.unwrap_or_default().into_iter().filter(|(a, _)| !links.contains_key(a)).map(|(a, g)| (a, g.role)).collect();
             let name = db.at(t, SETTINGS).get()?.map(|s| s.name).unwrap_or_default();
             let mut text: Vec<String> = m.iter().map(|(p, r)| format!("{p} {r:?}")).collect();
             text.extend(links.iter().map(|(k, r)| format!("link {k} {r:?}")));

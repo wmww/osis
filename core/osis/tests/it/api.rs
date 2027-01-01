@@ -2,6 +2,7 @@
 //! Handle, keys, reads, the `Write` commit, roles, errors (notes/api.md Handle, Keys, Reads,
 //! Writes, Errors, Footguns closed).
 
+use crate::common::TestReads as _;
 use osis::internals::CommitRaw as _;
 use osis::internals::schema::RawKey as _;
 use osis::internals::Internals as _;
@@ -393,9 +394,9 @@ fn a_write_is_by_one_actor() {
     let (_, f) = thing_and_actor(&db);
     let node = db.node_actor();
     let (own, theirs, both) = db.commit_with(|w| Ok((w.create_held()?, w.create_held()?, w.create_held()?))).unwrap();
-    db.grant(theirs, f, Role::Admin, Default::default()).unwrap();
+    db.set_role(theirs, f, crate::common::full(Role::Admin), Default::default()).unwrap();
     db.set_role(theirs, node, None, Default::default()).unwrap();
-    db.grant(both, f, Role::Admin, Default::default()).unwrap();
+    db.set_role(both, f, crate::common::full(Role::Admin), Default::default()).unwrap();
     let n = std::cell::Cell::new(0);
     let set = |ts: &[osis::Tid], by: Option<osis::ActorId>| {
         n.set(n.get() + 1);
@@ -714,11 +715,10 @@ fn edit_text_by_position() {
 #[test]
 fn waiting_calls_are_send() {
     fn send<T: Send>(_: T) {}
-    fn all(db: Osis, login: osis::NodeLogin, link: osis::Link, a: osis::ActorId, t: osis::Tid, o: osis::SetRoleOpts) {
+    fn all(db: Osis, login: osis::NodeLogin, link: osis::Link, a: osis::ActorId, t: osis::Tid, o: osis::RoleOpts) {
         send(db.wait_synced(osis::SyncScope::All));
         send(db.redeem(&link, t));
         send(db.set_role(t, a, None, o));
-        send(db.end_link(a));
         send(Osis::connect(&login, osis::AppConfig::default()));
     }
     let _ = all;
@@ -866,27 +866,21 @@ fn what_public_signatures_show_can_be_named_api_design() {
     let _: Result<osis::Tid, osis::TidParseError> = osis::Tid::parse("nope");
 }
 
-// notes/api.md (`Reads`; spec/keys.md §8 Floors): a grant without history reads back as such; a
-// later grant keeps it unless it says `Reads::All` (never by default), and asking `FromNow` of a
-// actor that reads what came before is `Invalid`.
+// notes/api.md Sharing and roles; spec/keys.md §8 Floors: a grant without history reads back as such and keeps it until one
+// shows everything, which is never undone.
 #[test]
-fn from_now_grant_is_kept_until_a_grant_shows_everything() {
+fn history_once_shown_is_not_taken_back() {
     let db = common::db(41);
     let (g, (_, n)) = (db.commit_with(|w| w.create_held()).unwrap(), thing_and_actor(&db));
-    let opts = |reads| osis::GrantOpts { reads, ..Default::default() };
-    db.grant(g, n, Role::Read, opts(osis::Reads::FromNow)).unwrap();
-    assert!(db.grants(g).unwrap()[&n].from_now, "granted from now");
-    db.grant(g, n, Role::Write, Default::default()).unwrap();
-    assert!(db.grants(g).unwrap()[&n].from_now, "a raise by default keeps it");
-    db.grant(g, n, Role::Write, opts(osis::Reads::FromNow)).unwrap();
-    assert!(db.grants(g).unwrap()[&n].from_now, "a grant saying so keeps it");
-    db.set_role(g, n, Some(Role::Admin), Default::default()).unwrap();
-    assert!(db.grants(g).unwrap()[&n].from_now, "set_role raising keeps it");
-    db.grant(g, n, Role::Admin, opts(osis::Reads::All)).unwrap();
-    assert!(!db.grants(g).unwrap()[&n].from_now, "Reads::All shows everything");
-    db.grant(g, n, Role::Admin, Default::default()).unwrap();
-    assert!(!db.grants(g).unwrap()[&n].from_now, "kept: everything");
-    assert!(matches!(db.grant(g, n, Role::Admin, opts(osis::Reads::FromNow)), Err(Error::Invalid(_))), "an actor reading what came before");
+    let set = |role, history| db.set_role(g, n, Some(osis::Grant { role, may_grant: false, history }), Default::default());
+    let shown = || db.grants(g).unwrap()[&n];
+    for role in [Role::Read, Role::Write, Role::Read, Role::Admin] {
+        set(role, false).unwrap();
+        assert_eq!((shown().role, shown().history), (role, false));
+    }
+    set(Role::Read, true).unwrap();
+    assert_eq!((shown().role, shown().history), (Role::Read, true), "lowered and shown in one call");
+    assert!(matches!(set(Role::Read, false), Err(Error::Invalid(_))));
 }
 
 // notes/api.md Errors; notes/local-store.md, Failed writes: a write whose storage fails at any

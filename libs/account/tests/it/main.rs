@@ -17,6 +17,11 @@ pub fn clock() -> Arc<ManualClock> {
     Arc::new(ManualClock::new(Time(T0)))
 }
 
+/// A grant of `role` and no more: it reads everything, and adds nobody.
+pub fn full(role: osis::Role) -> Option<osis::Grant> {
+    Some(osis::Grant { role, may_grant: false, history: true })
+}
+
 /// Whether `by`'s `holds.0` holds a strong to `t`.
 pub fn holds(db: &Osis, by: osis::Tid, t: osis::Tid) -> bool {
     db.at(by, osis::core::HOLDS).get().unwrap().unwrap_or_default().contains(&osis::Ref::Strong(osis::Strong(t)))

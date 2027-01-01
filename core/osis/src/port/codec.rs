@@ -6,8 +6,8 @@
 use crate::commit_id::{CommitFrom, CommitId, CommitPos};
 use crate::commits::{Address, Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 use crate::error::{Error, Result};
-use crate::read::{Grant, Grants, Stamp};
-use crate::share::{GrantOpts, Link, LinkInfo, Reads, SetRoleOpts};
+use crate::read::{Grant, Stamp};
+use crate::share::{Link, LinkInfo, RoleOpts};
 use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 use crate::clients::{Client, ClientSecret};
 use crate::forks::{Taking, Took};
@@ -372,10 +372,9 @@ macro_rules! form_text {
 form_text!(Link);
 
 form_place!(RefKind, "reference kind", [RefKind::Strong, RefKind::Weak]);
-form_place!(Reads, "reads", [Reads::Kept, Reads::FromNow, Reads::All]);
 
-form_struct!(GrantOpts, "grant options", [may_grant, reads]);
-form_struct!(SetRoleOpts, "role options", [retain_copy, leave_adminless]);
+form_struct!(Grant, "grant", [role, may_grant, history]);
+form_struct!(RoleOpts, "role options", [keep_copy, leave_adminless]);
 form_struct!(LinkInfo, "link info", [actor, target, role, until, single_use]);
 form_struct!(Taking, "taking", [commit, thing, author, took, stands, roles]);
 form_struct!(Client, "client", [actor, until]);
@@ -496,16 +495,6 @@ impl Form for Commit {
         let (stamp, kind, reverts, reverted_by, in_effect, parts): (_, _, _, _, _, Vec<_>) = Form::from_wire(v)?;
         let parts = parts.into_iter().map(|(t, ak, valid, body, edited)| (t, ak, Part { valid, body, edited })).collect();
         Ok(Commit::of(stamp, kind, reverts, reverted_by, in_effect, parts))
-    }
-}
-
-/// `grants`: `[[actor, role, may_grant, from_now]*]`.
-impl Form for Grants {
-    fn to_wire(&self) -> Value {
-        self.iter().map(|(h, g)| (*h, g.role, g.may_grant, g.from_now)).collect::<Vec<_>>().to_wire()
-    }
-    fn from_wire(v: Value) -> Result<Grants> {
-        Ok(Vec::from_wire(v)?.into_iter().map(|(h, role, may_grant, from_now)| (h, Grant { role, may_grant, from_now })).collect())
     }
 }
 
