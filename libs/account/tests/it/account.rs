@@ -357,3 +357,75 @@ fn a_contact_link_and_a_pairing_notify_nothing() {
     let b = crate::join(&net, &alice, &aa, o);
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
 }
+
+// notes/accounts.md Minting: an account whose making was cut short at any durable write is finished by making it again: one
+// home, held by the account alone, and the node's dial entry on the account and its profile.
+#[test]
+fn an_account_cut_short_is_finished_by_making_it_again() {
+    use osis::internals::{Fault, Faults};
+    for n in 0.. {
+        let c = clock();
+        let faults = Faults::new();
+        let store = osis::internals::faulty_store(faults.clone());
+        let on = || {
+            let mut o = opening(&ManualNet::new(c.clone()), 1, &c, Vec::new());
+            o.store = osis::Store::Memory(store.clone());
+            o
+        };
+        let db = osis::internals::create(on()).unwrap();
+        faults.at(n, Fault::Crash);
+        let whole = Account::make(&db).is_ok();
+        drop(db);
+        faults.revive();
+        let db = osis::internals::open(on()).unwrap();
+        let a = match Account::of(&db).unwrap() {
+            Some(a) => a,
+            None => Account::make(&db).unwrap(),
+        };
+        let held = db.at(db.node_root(), osis::core::HOLDS).get().unwrap().unwrap();
+        assert_eq!(held.into_iter().map(|r| r.tid()).collect::<Vec<_>>(), [a.thing()], "cut at write {n}: the node root holds the account alone");
+        assert!(db.holds(a.thing(), a.home()).unwrap());
+        for t in [a.thing(), a.realm().profile(&db).unwrap().unwrap()] {
+            assert_eq!(dials(&db, t).len(), 1, "cut at write {n}: the dial entry");
+        }
+        if whole {
+            return;
+        }
+    }
+}
+
+// notes/accounts.md Revoking: a node that is the account's last admin is refused before anything is written.
+#[test]
+fn the_last_admin_node_revoking_itself_changes_nothing() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let (db, a, _) = person(&net, 1, &c);
+    let r = a.revoke_node(&db, db.node_actor(), SetRoleOpts::default());
+    assert_eq!(r, Err(Error::LeavesNoAdmin { tid: a.thing() }));
+    assert_eq!(dials(&db, a.thing()).len(), 1, "its entry stays");
+    assert!(db.at(db.node_root(), osis::internals::core_types::DIAL_ON).get().unwrap().is_some_and(|d| !d.is_empty()), "and is kept on");
+}
+
+// notes/accounts.md Revoking: a revoke cut short after the role went is finished by revoking again.
+#[test]
+fn a_revoke_cut_short_is_finished_by_revoking_again() {
+    let (net, _, first, b) = paired();
+    let (db, a, _) = &first;
+    drive(&net, db.wait_synced(SyncScope::All)).unwrap();
+    assert_eq!(dials(db, a.thing()).len(), 2);
+    db.set_role(a.thing(), b.node_actor(), None, SetRoleOpts::default()).unwrap();
+    a.revoke_node(db, b.node_actor(), SetRoleOpts::default()).unwrap();
+    assert_eq!(dials(db, a.thing()).len(), 1, "the revoked node's entry gone");
+}
+
+// notes/accounts.md Contacts: one's own contact link makes nobody a contact.
+#[test]
+fn ones_own_contact_link_is_refused() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let (db, a, _) = person(&net, 1, &c);
+    let link = a.realm().contact_link(&db, None).unwrap();
+    assert!(matches!(drive(&net, a.realm().add_contact(&db, &link)), Err(Error::Invalid(_))));
+    assert_eq!(a.realm().profile_of(&db, a.actor()).unwrap(), None);
+    assert_eq!(db.links().unwrap().len(), 1, "not used up");
+}

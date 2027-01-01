@@ -34,7 +34,7 @@ The faults of "a judgement not made again" were each closed by moving a value in
 And of "an absence read as an answer":
 | site | now | after |
 |---|---|---|
-| `Osis::end_link` | no seed here, the link's actor known and no grant of it held: `Ok(())`, "over already" | ended only by a held fact of the end; else `Invalid`, "not here yet" |
+| `Osis::links` | a link kept here whose target is not held here is left out | says of it that it is kept, its role not known |
 | sync `unjudged_over` (`read/live.rs`) | a blob with no row counts as over; no fault known | say which of "never opened" and "row gone" is over |
 | `retention/freed.rs` | no dedup secret: `Fate::Leaves`, and the row is judged no more | waits, or leaves only once nothing can bring the secret |
 

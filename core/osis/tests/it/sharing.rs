@@ -546,3 +546,75 @@ fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
     deliver(&bob, &dave);
     assert!(dave.grants(page).unwrap().contains_key(&org));
 }
+
+// spec/sync-set.md §1 Settings: a node's caps are the entry of its actor on the thing it keeps its settings on.
+#[test]
+fn a_nodes_caps_are_its_actors_entry() {
+    use osis::internals::core_types as ct;
+    let a = db(1);
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    a.commit_with(|w| w.at(a.node_root(), ct::SETTINGS).set(&osis::Weak(t))).unwrap();
+    let caps = ct::Caps { policy: [("bytes".to_string(), 7)].into(), ..Default::default() };
+    a.commit_with(|w| w.at(t, ct::CAPS).path(osis::p![a.node_actor()]).set(&caps)).unwrap();
+    assert_eq!(a.engine(|e| e.caps()).unwrap().policy, caps.policy);
+}
+
+// notes/api-design.md, Never faked: ending a link this node knows nothing of says so, and one whose end is held is over.
+#[test]
+fn a_link_not_known_here_is_not_called_ended() {
+    let (a, b) = (db(1), db(2));
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    let link = a.make_link(t, Role::Read, a.node_root(), Default::default()).unwrap().actor().unwrap();
+    osis::internals::introduced(&a, link, &b, || {
+        assert!(b.engine(|e| e.grantable(&link)), "its keys are here");
+        assert!(matches!(b.end_link(link), Err(Error::Invalid(_))), "it works still");
+    })
+    .unwrap();
+    a.end_link(link).unwrap();
+    a.end_link(link).unwrap();
+}
+
+/// A node, a thing of a team's that a client of the node reads, and the client's handle.
+fn team_thing_read_by_a_client() -> (osis::Osis, osis::Tid, osis::ActorId, osis::Osis) {
+    use osis::internals::Internals as _;
+    let mut o = cfg(1, osis::MemStore::new(), &clock());
+    o.app.dispatch = osis::Dispatcher::Pump(std::sync::Arc::new(|| {}));
+    let a = osis::internals::create(o).unwrap();
+    let (_, team) = thing_and_actor(&a);
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    a.grant(t, team, Role::Write, Default::default()).unwrap();
+    let (client, _) = a.add_client(a.node_root(), None).unwrap();
+    a.grant(t, client, Role::Read, Default::default()).unwrap();
+    let cl = a.acting_as(client);
+    (a, t, team, cl)
+}
+
+// notes/api.md Writes (Who wrote it): a client is told who is behind an author as far as it may see, of several changes told in one call too.
+#[test]
+fn a_client_is_not_told_who_is_behind_an_author_in_one_call_for_two() {
+    let (a, t, team, cl) = team_thing_read_by_a_client();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _sub = cl.at(t, untyped("x:v.0")).on_change(move |_, c| tx.send(c.origin).unwrap()).unwrap();
+    a.settle();
+    assert_eq!(rx.try_recv().unwrap(), osis::Origin::Initial);
+    for n in 0..2 {
+        a.commit_with(|w| w.act_as(team).at(t, untyped("x:v.0")).set(&osis::Value::Int(n))).unwrap();
+    }
+    a.settle();
+    let Ok(osis::Origin::Local(by)) = rx.try_recv() else { panic!("a change") };
+    assert_eq!((by.author, by.behind), (team, vec![]));
+    assert!(rx.try_recv().is_err(), "one call for both");
+}
+
+// notes/client-port.md §3: a client that may write neither of two things is told that, never as whom the node writes each.
+#[test]
+fn a_clients_refused_write_names_no_actor_of_the_nodes() {
+    let (a, t, team, cl) = team_thing_read_by_a_client();
+    let u = a.commit_with(|w| w.create_held_with_admin(team)).unwrap();
+    a.grant(u, cl.author(), Role::Read, Default::default()).unwrap();
+    let r = cl.commit_with(|w| {
+        w.at(t, untyped("x:v.0")).set(&osis::Value::Int(1))?;
+        w.at(u, untyped("x:v.0")).set(&osis::Value::Int(1))
+    });
+    assert!(matches!(r, Err(Error::Permission { .. })), "{r:?}");
+}

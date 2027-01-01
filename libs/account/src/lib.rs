@@ -21,7 +21,7 @@
 
 use osis_base as base;
 use osis_crypto as crypto;
-use osis::core::{CAPS, DIAL, NAME, RETENTION, RetentionSetting, SETTINGS};
+use osis::core::{CAPS, DIAL, HOLDS, NAME, RETENTION, RetentionSetting, SETTINGS};
 use osis::{ActorId, Aspect, Error, GrantOpts, Link, LinkInfo, LinkOpts, Osis, ReadOnly, Result, Role, SetRoleOpts, Store, Tid, Value, Weak};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
@@ -118,6 +118,9 @@ impl Realm {
     /// of the profile cannot name another). Waits for the link's node meanwhile (wrap it in a
     /// timeout).
     pub async fn add_contact(&self, db: &Osis, link: &Link) -> Result<ActorId> {
+        if self.profile(db)? == Some(link.target()?) {
+            return Err(Error::Invalid("contact link: it is this realm's own".into()));
+        }
         let p = db.redeem(link, self.home).await?;
         // the profile's content comes with its sync, once joined. Being synced alone says nothing: another node of
         // this account reads the profile too by then, and may be the one source connected, holding nothing of it
@@ -177,14 +180,22 @@ fn mint_home(db: &Osis, actor: ActorId, f: impl FnOnce(&mut osis::Write<'_>, Tid
     Ok(home)
 }
 
-/// Has `thing` hold and name its home, with what `f` writes on it.
+/// The home minted with the account's `actor` and named by nothing yet: the making was cut short there.
+fn unnamed_home(db: &Osis, actor: ActorId) -> Result<Option<Tid>> {
+    for r in db.at(db.node_root(), HOLDS).get()?.unwrap_or_default() {
+        if db.at(r.tid(), PROFILE).get()?.is_some() && db.grants(r.tid())?.contains_key(&actor) {
+            return Ok(Some(r.tid()));
+        }
+    }
+    Ok(None)
+}
+
+/// Has `thing` hold and name its home in place of the node root, with what `f` writes on it.
 fn name_home(db: &Osis, thing: Tid, home: Tid, f: impl FnOnce(&mut osis::Write<'_>) -> Result<()>) -> Result<()> {
     let mut w = db.write();
     w.hold(thing, home)?;
     w.at(thing, HOME).set(&Weak(home))?;
     f(&mut w)?;
-    w.commit()?;
-    let mut w = db.write();
     w.unhold(db.node_root(), home)?;
     w.commit()?;
     Ok(())
@@ -232,15 +243,19 @@ impl Account {
             Some(a) => *a,
             None => db.make_actor(thing)?,
         };
-        let home = mint_home(db, actor, |w, home| {
-            let profile = w.create(actor, None)?;
-            w.hold(home, profile)?;
-            w.at(home, PROFILE).set(&Weak(profile))?;
-            w.at(profile, OF).set(&actor)
-        })?;
-        name_home(db, thing, home, |_| Ok(()))?;
+        let home = match unnamed_home(db, actor)? {
+            Some(h) => h,
+            None => mint_home(db, actor, |w, home| {
+                let profile = w.create(actor, None)?;
+                w.hold(home, profile)?;
+                w.at(home, PROFILE).set(&Weak(profile))?;
+                w.at(profile, OF).set(&actor)
+            })?,
+        };
         let realm = Realm { thing, actor, home };
         realm.publish_dial(db)?;
+        // named last: what `of` finds is whole
+        name_home(db, thing, home, |_| Ok(()))?;
         Ok(Account { realm })
     }
 
@@ -284,7 +299,7 @@ impl Account {
     /// it is: each node left puts its own back. It returns what is easy to forget: the
     /// account's links still working. The revoked node may have kept their text, so whoever holds it can
     /// read and join through each until `end_link`, and ending them is the caller's choice.
-    /// None when `node` was not one of the account's. `Permission` unless this node is an admin
+    /// Calling it again finishes one cut short. `LeavesNoAdmin` for the last admin node, unless `o` says it is meant. `Permission` unless this node is an admin
     /// node of the account; `Unsupported` on a client with an actor of its own.
     pub fn revoke_node(&self, db: &Osis, node: ActorId, o: SetRoleOpts) -> Result<Vec<LinkInfo>> {
         let a = self.thing();
@@ -300,11 +315,14 @@ impl Account {
             w.commit()?;
             Ok(())
         };
-        if !db.grants(a)?.contains_key(&node) {
-            return Ok(Vec::new());
+        if db.role_on(a)? != Some(Role::Admin) {
+            return Err(Error::Permission { tid: a, needs: Role::Admin });
         }
         let role = || db.set_role(a, node, None, SetRoleOpts { retain_copy: Some(o.retain_copy.unwrap_or(false)), ..o });
         if node == db.node_actor() {
+            if !o.leave_adminless && !db.grants(a)?.iter().any(|(n, g)| *n != node && g.role == Role::Admin) {
+                return Err(Error::LeavesNoAdmin { tid: a });
+            }
             // a node revoking itself drops its entries first, while it may still write them
             db.publish_dial_on(&[])?;
             entries()?;

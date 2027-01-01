@@ -153,9 +153,12 @@ impl Engine {
     }
 
     /// Ends the link of actor `l` (spec/links.md §4): an explicit revoke from its target of it and of everyone who may add actors by it
-    /// (`link_adders`), with this node's list. Its seed goes with it, where this node has it (`let_seeds_go`).
+    /// (`link_adders`), with this node's list. Its seed goes with it, where this node has it (`let_seeds_go`). Nothing to do without its
+    /// seed where the held role history shows it over; unknown else, as what was not heard of may work still.
     pub fn end_link(&mut self, l: &ActorId) -> Result<Done> {
-        let (target, adders) = self.link_adders(l)?.ok_or(Error::Misuse("no link whose seed is held here"))?;
+        let Some((target, adders)) = self.link_adders(l)? else {
+            return if self.link_over(l) { Ok(Done::default()) } else { Err(Error::Misuse("no link of this actor is known here")) };
+        };
         if adders.is_empty() {
             let keeps = self.keeps(l)?;
             return self.run(|tx| let_seeds_go(tx, &keeps)).map(|()| Done::default());
@@ -184,7 +187,18 @@ impl Engine {
     /// Invariant (security): whoever holds the link may hand its may-grant on to an actor of its own, so ending the link's grant
     /// alone ends nothing.
     pub fn link_adders(&mut self, l: &ActorId) -> Result<Option<(Tid, BTreeSet<ActorId>)>> {
-        let Some(t) = self.held_links()?.iter().find(|h| h.l == *l).map(|h| h.target) else { return Ok(None) };
+        let target = self.held_links()?.iter().find(|h| h.l == *l).map(|h| h.target);
+        Ok(target.map(|t| (t, self.adders_by(l, t))))
+    }
+
+    /// Whether the role history held says that link `l` had a grant, and that nobody may add actors by it any more.
+    fn link_over(&self, l: &ActorId) -> bool {
+        let on: Vec<Tid> = self.judged(|st| st.ix.held.named_on(*l).copied().collect());
+        !on.is_empty() && on.into_iter().all(|t| self.adders_by(l, t).is_empty())
+    }
+
+    /// Who may add actors on `t` by link `l` (`link_adders`).
+    fn adders_by(&self, l: &ActorId, t: Tid) -> BTreeSet<ActorId> {
         let mut named = BTreeSet::from([*l]);
         loop {
             let by: BTreeSet<ActorId> = self.core.ix.held.grants_on(&t).filter(|g| named.contains(&g.author)).flat_map(|g| g.ops.iter().filter(|(_, o)| o.value.is_some_and(|v| v.may_grant)).map(|(_, o)| o.actor).collect::<Vec<_>>()).collect();
@@ -195,7 +209,7 @@ impl Engine {
         }
         let on = self.core.perm().on(&t);
         named.retain(|a| on.unanswered(a, &t) || on.values(a, &t, None, osis_perm::Side::Own).iter().any(|g| g.lets_grant()));
-        Ok(Some((t, named)))
+        named
     }
 
     /// The links whose seed this node holds (a `link.0`, spec/links.md §1 Link; `flows::Kept::links`).

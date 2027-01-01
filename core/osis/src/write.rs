@@ -407,7 +407,8 @@ impl<'d> Write<'d> {
                 m.confine(a);
             }
             let who = named.unwrap_or(db.author());
-            let written = e.write(m).map_err(|err| told(e, err, named, &things, &created))?;
+            // a client hears nothing of whom the node writes as
+            let written = e.write(m).map_err(|err| if ra.acting.is_some() { err.into() } else { told(e, err, named, &things, &created) })?;
             let r = match written {
                 Some(w) => Some(crate::commits::written_in(&mut ra.on(e), w, who)?.reporting(db)),
                 None => None,

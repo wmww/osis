@@ -590,17 +590,14 @@ impl Osis {
     /// Ends a link: nobody can use it from now on. Those who joined by it keep their role; to revoke
     /// one, `set_role`. Writes at once: a join this node has not received yet is undone (one another
     /// writer received stands, as `set_role` says). `Permission` unless this node is an admin of
-    /// the link's target; `Unsupported` on a client with an actor of its own.
+    /// the link's target; `Invalid` where nothing held here tells of the link, which may work still; `Unsupported` on a client with an
+    /// actor of its own.
     pub fn end_link(&self, link: ActorId) -> Result<()> {
         if !self.has_store() {
             return self.forward(crate::port::method::END_LINK, (link,));
         }
-        match self.engine(|e| e.end_link(&link)) {
-            // over already, by this node or another: its actor has a role nowhere
-            Err(osis_engine::Error::Misuse(_)) if self.engine(|e| e.grantable(&link) && e.grants_of(link).is_empty()) => Ok(()),
-            Err(osis_engine::Error::Misuse(_)) => Err(Error::Invalid(format!("no link {link} here"))),
-            r => Ok(r.map(drop)?),
-        }
+        self.engine(|e| e.end_link(&link))?;
+        Ok(())
     }
 }
 
