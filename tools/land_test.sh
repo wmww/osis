@@ -102,4 +102,10 @@ git pull -q --rebase origin main && git rm -q issue && git commit -qm solved
 echo v >> f && git commit -qam forth && git checkout -q HEAD^ -- f && git commit -qam back
 "$land" 2> "$d/err" && rc=0 || rc=$?
 check "a deletion, its own commit undone: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
+# another trunk (git config osis.trunk): pushed there, and main stays
+git push -q origin HEAD:refs/heads/big && git config osis.trunk big
+before=$(tip)
+echo t >> f && git commit -qam "on big"
+"$land" 2> "$d/err" && rc=0 || rc=$?
+check "another trunk: pushed there, not to main" "$rc $(tip) $(git --git-dir="$d/origin.git" rev-parse big)" "0 $before $(git rev-parse HEAD)"
 exit $fail

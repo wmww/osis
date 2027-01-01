@@ -51,6 +51,7 @@ cd "$d/a"
 git config user.email t@t && git config user.name t
 mkdir -p tools notes core/x core/y
 cp "$tools/merge-branch" "$tools/claim" "$tools/land" "$tools/undone.py" tools/
+sed -i "s/^MAX_TREES = .*/MAX_TREES = 99/" tools/claim  # the fake wt never hands a tree out again
 # POLICY_HOOK: a command run at the first call (main moving between tools/land's fetch and its push)
 printf '%s\n' 'import os, subprocess, sys' 'h, m = os.environ.get("POLICY_HOOK"), os.environ.get("CARGO_LOG", "") + ".policy-hooked"' \
     'if h and not os.path.exists(m): open(m, "w").close(); subprocess.run(["sh", "-c", h], capture_output=True)' \

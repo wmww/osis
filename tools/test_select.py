@@ -7,7 +7,7 @@
   tools/test_select.py --steps BASE
       print the gate's steps as `core= gui= unify= tooling=`, each 1 or empty
 
-The default base is the merge base with origin/main as last fetched.
+The default base is the merge base with the trunk (tools/claim) as last fetched.
 A selected crate runs its default tests and its properties at small size: a property is an
 `#[ignore]` test whose name ends in a size word (SIZE_WORD), unless it is disabled on an issue. A GUI
 package runs its tests only on a GUI path or --all; else it is only checked (`guicheck`), so a core
@@ -39,6 +39,11 @@ TEST_FILE = re.compile(r"(^|/)tests/|/src/(.*/)?tests(_\w+)?\.rs$")
 
 def run(*cmd):
     return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+
+
+def trunk():
+    """origin's branch that work lands on (tools/claim)."""
+    return subprocess.run(["git", "config", "osis.trunk"], capture_output=True, text=True).stdout.strip() or "main"
 
 
 def changed(base):
@@ -170,7 +175,7 @@ def main(args):
         else:
             sys.exit(__doc__)
     if paths is None:
-        paths = [] if every else changed(base or run("git", "merge-base", "HEAD", "refs/remotes/origin/main").strip())
+        paths = [] if every else changed(base or run("git", "merge-base", "HEAD", "refs/remotes/origin/" + trunk()).strip())
     dirs, users, defaults = metadata()
     chosen, whole = (set(dirs), "--all") if every else select(paths, dirs, users)
     gui_touched = every or any(p.startswith(GUI) for p in paths)

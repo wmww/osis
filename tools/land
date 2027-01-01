@@ -19,9 +19,10 @@
 # push succeeded. Exit 1 refused, else git push's.
 set -eu
 del=
+trunk=$(git config osis.trunk || echo main)  # tools/claim
 if [ "${1:-}" = --delete ]; then
     del=${2:?land: --delete needs a branch name}
-    [ "$del" != main ] || { echo "land: --delete main refused" >&2; exit 1; }
+    [ "$del" != main ] && [ "$del" != "$trunk" ] || { echo "land: --delete $del refused" >&2; exit 1; }
     shift 2
 fi
 [ $# -eq 0 ] || { echo "usage: tools/land [--delete BRANCH]" >&2; exit 1; }
@@ -30,21 +31,21 @@ cd "$(git rev-parse --show-toplevel)"
     echo "land: uncommitted changes: commit or drop them (others' edits here: land from your own claimed worktree, tools/claim); not pushed" >&2; exit 1; }
 # files outside notes/, spec/, issues/, docs/ and tools/*.txt in a `git diff --name-only` list
 code() { sed '/^\(notes\|spec\|issues\|docs\)\//d; /^tools\/[^/]*\.txt$/d'; }
-# fetch; if HEAD lacks origin/main, rebase onto it, and stop when the rebase owes builds
+# fetch; if HEAD lacks origin/$trunk, rebase onto it, and stop when the rebase owes builds
 current() {
-    git fetch -q origin main
-    git merge-base --is-ancestor origin/main HEAD && return 0
-    base=$(git merge-base HEAD origin/main)
-    n=$(git rev-list --count HEAD..origin/main)
+    git fetch -q origin "$trunk"
+    git merge-base --is-ancestor origin/$trunk HEAD && return 0
+    base=$(git merge-base HEAD origin/$trunk)
+    n=$(git rev-list --count HEAD..origin/$trunk)
     ours=$(git diff --name-only "$base" HEAD | code)
-    if ! git -c rerere.enabled=false rebase -q origin/main > /dev/null 2>&1; then
+    if ! git -c rerere.enabled=false rebase -q origin/$trunk > /dev/null 2>&1; then
         files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
         git rebase --abort
-        echo "land: rebase onto origin/main ($n commits$1) conflicts in: ${files:-?}; nothing moved: \`git -c rerere.enabled=false rebase origin/main\`, resolve, then land again; not pushed" >&2
+        echo "land: rebase onto origin/$trunk ($n commits$1) conflicts in: ${files:-?}; nothing moved: \`git -c rerere.enabled=false rebase origin/$trunk\`, resolve, then land again; not pushed" >&2
         exit 1
     fi
-    echo "land: rebased onto origin/main ($n commits$1)" >&2
-    theirs=$(git diff --name-only "$base" origin/main | code)
+    echo "land: rebased onto origin/$trunk ($n commits$1)" >&2
+    theirs=$(git diff --name-only "$base" origin/$trunk | code)
     if [ -n "$ours" ] && [ -n "$theirs" ]; then
         both=$(printf '%s\n%s\n' "$ours" "$theirs" | sort | uniq -d | tr '\n' ' ')
         echo "land: the rebase brought code under this branch's code: run clippy and the tests of the crates of the files both sides changed (${both:-none}), then land again; not pushed" >&2
@@ -54,20 +55,20 @@ current() {
 current ""
 while :; do
     # a manifest or lock change can leave a lock stale (the fuzz crate's: tools/locks)
-    if git diff --name-only origin/main HEAD | grep -qE '(^|/)Cargo\.(toml|lock)$|^\.cargo/'; then
+    if git diff --name-only origin/$trunk HEAD | grep -qE '(^|/)Cargo\.(toml|lock)$|^\.cargo/'; then
         sh tools/locks || { echo "land: a stale lock (above): tools/locks --fix, then land again; not pushed" >&2; exit 1; }
     fi
-    python3 tools/undone.py origin/main || { echo "land: refused (above); not pushed" >&2; exit 1; }
+    python3 tools/undone.py origin/$trunk || { echo "land: refused (above); not pushed" >&2; exit 1; }
     python3 tools/policy.py || { echo "land: policy failed (above); not pushed" >&2; exit 1; }
     head=$(git rev-parse HEAD)
     current ", landed while policy ran"
     [ "$(git rev-parse HEAD)" != "$head" ] || break
 done
-echo "land: pushing $(git rev-list --count origin/main..HEAD) commits:" >&2
-git log --oneline origin/main..HEAD >&2
-changed=$(git diff --name-only origin/main HEAD | code)
+echo "land: pushing $(git rev-list --count origin/$trunk..HEAD) commits:" >&2
+git log --oneline origin/$trunk..HEAD >&2
+changed=$(git diff --name-only origin/$trunk HEAD | code)
 echo "land: code files changed: ${changed:+
 }${changed:-none}" >&2
-git push -q origin HEAD:main
-echo "land: main is $(git rev-parse --short HEAD)" >&2
+git push -q origin "HEAD:$trunk"
+echo "land: $trunk is $(git rev-parse --short HEAD)" >&2
 [ -z "$del" ] || { git push -q origin --delete "$del" && echo "land: deleted origin/$del" >&2; }

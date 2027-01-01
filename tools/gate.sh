@@ -77,12 +77,13 @@ if [ -n "$held" ]; then
   awk '$2 != 0 { f = 1 } END { exit f }' "$held.res"
   exit
 fi
-# The base is the merge base with origin's main, fetched: a local main lags, and diffing against it
+trunk=$(git config osis.trunk || echo main)  # tools/claim
+# The base is the merge base with origin's trunk, fetched: a local main lags, and diffing against it
 # counts other branches' merged work as this one's.
 if git remote get-url origin > /dev/null 2>&1; then
-  timeout 60 git fetch -q origin main 2>/dev/null || echo "gate: fetching origin main failed; using the last fetched one" >&2
+  timeout 60 git fetch -q origin "$trunk" 2>/dev/null || echo "gate: fetching origin $trunk failed; using the last fetched one" >&2
 fi
-om=$(git rev-parse -q --verify refs/remotes/origin/main || true)
+om=$(git rev-parse -q --verify "refs/remotes/origin/$trunk" || true)
 [ -n "$base" ] || [ -z "$om" ] || base=$(git merge-base HEAD "$om" 2>/dev/null || true)
 if [ -n "$all" ] || [ -z "$base" ] || [ "$base" = "$(git rev-parse HEAD)" ]; then
   core=1 gui=1 unify=1 tooling=1 from=--all
@@ -98,7 +99,7 @@ if [ -n "$plan" ]; then
   exit
 fi
 if [ -n "$om" ] && ! git merge-base --is-ancestor "$om" HEAD; then
-  echo "gate: HEAD does not contain origin/main ($(git rev-list --count "HEAD..$om") commits behind): git rebase origin/main" >&2; exit 2
+  echo "gate: HEAD does not contain origin/$trunk ($(git rev-list --count "HEAD..$om") commits behind): git rebase origin/$trunk" >&2; exit 2
 fi
 t0=$(date +%s)
 sel=$tmp/sel results=$tmp/sel.res

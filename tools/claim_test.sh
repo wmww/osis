@@ -69,6 +69,12 @@ t=$w5/core/test/fuzz/target
 mkdir -p "$t/release/build" "$t/x86_64-unknown-linux-gnu/release" "$t/x86_64-unknown-linux-gnu/debug" "$t/debug"
 python3 -c 'import importlib.machinery as m, sys; m.SourceFileLoader("claim", sys.argv[1]).load_module().fuzz_target(sys.argv[2])' "$claim" "$w5" 2> /dev/null
 check "release profiles dropped" "$(cd "$t" && find . -mindepth 1 | sort | tr '\n' ' ')" "./debug ./x86_64-unknown-linux-gnu ./x86_64-unknown-linux-gnu/debug "
+# another trunk (git config osis.trunk): a new branch starts there
+rm .wtclaim3  # room under the cap
+git push -q origin "$(git rev-parse task)":refs/heads/big && git config osis.trunk big
+w6=$("$claim" onbig 2> /dev/null)
+check "another trunk: new branch starts there" "$(git -C "$w6" rev-parse HEAD)" "$(git rev-parse task)"
+git config --unset osis.trunk
 # the cap on worktrees: a claim that would make a seventh is refused and makes no branch; a free one is taken
 room() { python3 -c 'import importlib.machinery as m, sys; m.SourceFileLoader("claim", sys.argv[1]).load_module().room()' "$claim" > /dev/null 2>&1 && echo ok || echo refused; }
 mkdir "$d/full"

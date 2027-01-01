@@ -40,6 +40,7 @@ def load(name):
 
 
 claim = load("claim")
+trunk = claim.trunk
 
 
 def say(msg):
@@ -101,13 +102,13 @@ def mid_rebase(w):
 
 def rebase(w, code):
     """Rebase W on origin/main; a conflict stops, the rebase left in progress, exiting CODE."""
-    r = run("git", "-c", "rerere.enabled=false", "rebase", "origin/main", cwd=w, check=False)
+    r = run("git", "-c", "rerere.enabled=false", "rebase", trunk(), cwd=w, check=False)
     if r.returncode:
         conflicts = git("diff", "--name-only", "--diff-filter=U", cwd=w).split()
-        stop(f"rebase on origin/main stopped in {w} with conflicts in: {' '.join(conflicts) or '(none listed)'}\n"
+        stop(f"rebase on {trunk()} stopped in {w} with conflicts in: {' '.join(conflicts) or '(none listed)'}\n"
              f"{(r.stderr or r.stdout).strip()}\nresolve them there (`git -c rerere.enabled=false rebase --continue`), "
              f"or `git rebase --abort`; then run this again", code)
-    say(f"rebased on origin/main: {git('log', '--oneline', '-1', cwd=w)}")
+    say(f"rebased on {trunk()}: {git('log', '--oneline', '-1', cwd=w)}")
 
 
 def manifests(paths):
@@ -145,16 +146,16 @@ def gate(name, args):
         w = r.stdout.strip().splitlines()[-1]
     git("fetch", "-q", "--prune", "origin", cwd=w)
     rebase(w, 2)
-    if not {"--base", "--all"} & set(args) and git("rev-parse", "HEAD", cwd=w) == git("rev-parse", "origin/main", cwd=w):
-        stop(f"{name} holds nothing origin/main lacks: nothing to gate (a change already on main: --base REV or --all)", 2)
+    if not {"--base", "--all"} & set(args) and git("rev-parse", "HEAD", cwd=w) == git("rev-parse", trunk(), cwd=w):
+        stop(f"{name} holds nothing {trunk()} lacks: nothing to gate (a change already on main: --base REV or --all)", 2)
     # a stale lock (the fuzz crate's goes stale on any dependency change: tools/locks) refreshed in
     # a commit of its own, so the gate does not fail on it
-    if manifests(git("diff", "--name-only", "origin/main", "HEAD", cwd=w).split()) and shown("tools/locks", "--fix", cwd=w):
+    if manifests(git("diff", "--name-only", trunk(), "HEAD", cwd=w).split()) and shown("tools/locks", "--fix", cwd=w):
         stop("tools/locks --fix failed (above); the gate did not run", 2)
     d = logs(w, name)
     n = 1 + max([int(m.group(1)) for f in os.listdir(d) if (m := re.fullmatch(r"gate-(\d+)\.log", f))], default=0)
     log = os.path.join(d, f"gate-{n}.log")
-    head, base = git("rev-parse", "HEAD", cwd=w), git("rev-parse", "origin/main", cwd=w)
+    head, base = git("rev-parse", "HEAD", cwd=w), git("rev-parse", trunk(), cwd=w)
     say(f"tools/gate.sh {' '.join(args)} in {w}, log {log}")
     with open(log, "w") as f:
         rc = subprocess.run(["sh", "tools/gate.sh", *args], cwd=w, stdout=f, stderr=subprocess.STDOUT,
@@ -198,7 +199,7 @@ def checks(w, base, head):
     changed; files outside any package are named. Nothing is owed when either side changed no code (tools/land's
     rule: anything outside notes/, spec/, issues/, docs/ and tools/*.txt). True when every one passed."""
     ours = set(git("diff", "--name-only", f"{base}..{head}", cwd=w).split())
-    theirs = set(git("diff", "--name-only", f"{base}..origin/main", cwd=w).split())
+    theirs = set(git("diff", "--name-only", f"{base}..{trunk()}", cwd=w).split())
     code = lambda files: [f for f in files if not re.match(r"(notes|spec|issues|docs)/|tools/[^/]*\.txt$", f)]
     if not code(ours) or not code(theirs):
         say("no checks owed: one side changed no code")
@@ -240,7 +241,7 @@ def land(name, fixed):
     if rec is None:
         stop(f"no gate recorded for {name} ({d}): run `tools/merge-branch gate {name}`", 1)
     git("fetch", "-q", "--prune", "origin", cwd=w)
-    main = git("rev-parse", "origin/main", cwd=w)
+    main = git("rev-parse", trunk(), cwd=w)
     if rec["exit"] != 0:
         if not fixed:
             stop(f"the last check failed ({rec['failed']}): fix it, rerun its tests by name, then land with --fixed", 1)
@@ -274,7 +275,7 @@ def land(name, fixed):
     # checks only what main changed since the last
     while True:
         while main != rec["base"]:
-            say(f"origin/main moved since the last check ({rec['base'][:9]} -> {main[:9]}): rebasing")
+            say(f"{trunk()} moved since the last check ({rec['base'][:9]} -> {main[:9]}): rebasing")
             # a conflict stops here; the next land resumes from the rebase finished by hand
             record(d, **dict(rec, rebasing=dict(head=head, onto=main)))
             rebase(w, 1)
@@ -285,25 +286,25 @@ def land(name, fixed):
             if not ok:
                 stop("not landed: fix the failure in the branch, then land with --fixed", 1)
             head = new
-            git("fetch", "-q", "origin", "main", cwd=w)
-            main = git("rev-parse", "origin/main", cwd=w)
+            git("fetch", "-q", "origin", trunk().removeprefix("origin/"), cwd=w)
+            main = git("rev-parse", trunk(), cwd=w)
         cmd = ["sh", "tools/land"] + (["--delete", pushed[0][len("origin/"):]] if pushed else [])
         if not pushed:
             say(f"no pushed copy origin/{name} or origin/*-{name} to delete")
         land_rc = shown(*cmd, cwd=w)
-        git("fetch", "-q", "origin", "main", cwd=w)
-        now = git("rev-parse", "origin/main", cwd=w)
+        git("fetch", "-q", "origin", trunk().removeprefix("origin/"), cwd=w)
+        now = git("rev-parse", trunk(), cwd=w)
         # tools/land rebases itself onto a main moved by what owes no checks (notes and the like)
         head = git("rev-parse", "HEAD", cwd=w)
         if now == head:
             break
         if not land_rc or now == main:
-            stop(f"not landed: origin/main is not HEAD {head[:9]} (tools/land exit {land_rc}, above)", 1)
+            stop(f"not landed: {trunk()} is not HEAD {head[:9]} (tools/land exit {land_rc}, above)", 1)
         main = now
     if land_rc:
         stop(f"landed, but tools/land exited {land_rc} after the push (above): its pushed copy may remain; "
              f"{w} still holds {name}", 1)
-    say(f"landed: origin/main is {git('log', '--oneline', '-1', cwd=w)}")
+    say(f"landed: {trunk()} is {git('log', '--oneline', '-1', cwd=w)}")
     shutil.rmtree(d)
     say(f"removed {d}; {w} keeps {name} at the landed commit: commit the next fix there, "
         f"or `wt release` it as your last step")
