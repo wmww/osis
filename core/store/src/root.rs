@@ -136,9 +136,15 @@ mod file {
     }
 
     /// Makes durable that `path` is there, or gone: a file's own sync says nothing of its directory.
+    /// A sync that failed is a failure. Where none can be asked for, it is as durable as that system makes it: a directory
+    /// one may write in but not open, a file system that syncs none (many network ones and those shared with a virtual machine).
     pub fn sync_parent(path: &Path) -> Result<(), BackendError> {
+        use std::io::ErrorKind::{InvalidInput, PermissionDenied, Unsupported};
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        File::open(dir).and_then(|d| d.sync_all()).map_err(io)
+        match File::open(dir).and_then(|d| d.sync_all()) {
+            Err(e) if !matches!(e.kind(), InvalidInput | PermissionDenied | Unsupported) => Err(io(e)),
+            _ => Ok(()),
+        }
     }
 
     /// Root in a file of two fixed slots overwritten in place (never renamed, so no stale copy
@@ -211,7 +217,6 @@ mod file {
             }
             Ok(())
         }
-
     }
 
     impl RootStorage for FileRoot {

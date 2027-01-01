@@ -22,21 +22,18 @@ fn a_store_it_cannot_write_names_the_path() {
     assert!(matches!(&e, Error::Storage(m) if m.contains(d.0.to_str().unwrap())), "{e:?}");
 }
 
-// A store made is there after a power cut, its folder too: where that cannot be made sure (a parent that may not be
-// opened to sync it), `create` fails, and again over the folder it left.
+// A folder one may write in and not list cannot be synced: a store is made there all the same.
 #[cfg(unix)]
 #[test]
-fn a_store_whose_folder_may_be_lost_is_not_made() {
+fn a_store_is_made_in_a_folder_one_may_only_write_in() {
     use std::os::unix::fs::PermissionsExt;
-    let d = Dir::new("folder-lost");
+    let d = Dir::new("write-only");
     std::fs::create_dir_all(&d.0).unwrap();
     let mode = |m| std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(m)).unwrap();
-    let create = || osis::internals::create(at(&d.0.join("a"), Runtime::None));
     mode(0o300);
-    let made = [create().map(drop), create().map(drop)];
+    let made = osis::internals::create(at(&d.0.join("a"), Runtime::None)).map(|db| db.close());
     mode(0o700);
-    assert!(made.iter().all(|r| matches!(r, Err(Error::Storage(_)))), "{made:?}");
-    assert_eq!(create().unwrap().close().unwrap(), osis::Close::Closed);
+    assert_eq!(made.unwrap(), Ok(osis::Close::Closed));
 }
 
 // notes/api.md Errors: a store that lost a file, or holds one of another time, is told by its files, and neither
