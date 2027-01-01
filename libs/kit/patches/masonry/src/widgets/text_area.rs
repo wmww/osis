@@ -513,13 +513,6 @@ impl<const EDITABLE: bool> TextArea<EDITABLE> {
         this.ctx.request_layout();
     }
 
-    /// Tells input methods what the text is for; the runtime equivalent of
-    /// [`with_text_input_hints`](Self::with_text_input_hints). Takes effect when the next input
-    /// method session starts.
-    pub fn set_text_input_hints(this: &mut WidgetMut<'_, Self>, hints: TextInputHints) {
-        this.widget.hints = hints;
-    }
-
     /// Configures how this text area handles the user pressing Enter <kbd>↵</kbd>.
     pub fn set_insert_newline(this: &mut WidgetMut<'_, Self>, insert_newline: InsertNewline) {
         this.widget.insert_newline = insert_newline;

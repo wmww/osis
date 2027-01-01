@@ -4,7 +4,7 @@ use super::Mark;
 use crate::text::font_stack;
 use crate::theme::{Font, HeadingMark, LabelCase, Look};
 use masonry::core::{NewWidget, Properties, StyleProperty, Widget};
-use masonry::parley::FontWeight;
+use masonry::parley::{FontWeight, OverflowWrap};
 use masonry::peniko::Color;
 use masonry::properties::{Background, BorderWidth, CaretColor, ContentColor, Padding, PlaceholderColor, SelectionColor, UnfocusedSelectionColor};
 use masonry::properties::types::CrossAxisAlignment;
@@ -46,7 +46,8 @@ pub fn role(look: &Look, t: Text) -> (f32, f32, Color, Font) {
 /// The text styles of a role, plus the underline mark on titles.
 fn styles(look: &Look, t: Text) -> Vec<StyleProperty> {
     let (size, weight, _, font) = role(look, t);
-    let mut v = vec![StyleProperty::FontSize(size), StyleProperty::FontWeight(FontWeight::new(weight)), font_stack(font)];
+    // (a word longer than its line, as a link is, goes on in the next)
+    let mut v = vec![StyleProperty::OverflowWrap(OverflowWrap::BreakWord), StyleProperty::FontSize(size), StyleProperty::FontWeight(FontWeight::new(weight)), font_stack(font)];
     if t == Text::Title && look.theme.mark == HeadingMark::Underline {
         // drawn in the text's own colour: a text area paints with one brush
         v.extend([StyleProperty::Underline(true), StyleProperty::UnderlineSize(Some(size * 0.22)), StyleProperty::UnderlineOffset(Some(size * -0.06))]);

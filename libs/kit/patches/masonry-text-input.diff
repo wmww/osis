@@ -190,21 +190,7 @@ index 249de6702..74427ebeb 100644
  
          let (fctx, lctx) = this.ctx.text_contexts();
          this.widget.editor.driver(fctx, lctx).move_to_text_end();
-@@ -374,6 +448,13 @@ impl<const EDITABLE: bool> TextArea<EDITABLE> {
-         this.ctx.request_layout();
-     }
- 
-+    /// Tells input methods what the text is for; the runtime equivalent of
-+    /// [`with_text_input_hints`](Self::with_text_input_hints). Takes effect when the next input
-+    /// method session starts.
-+    pub fn set_text_input_hints(this: &mut WidgetMut<'_, Self>, hints: TextInputHints) {
-+        this.widget.hints = hints;
-+    }
-+
-     /// Configures how this text area handles the user pressing Enter <kbd>↵</kbd>.
-     pub fn set_insert_newline(this: &mut WidgetMut<'_, Self>, insert_newline: InsertNewline) {
-         this.widget.insert_newline = insert_newline;
-@@ -399,6 +480,7 @@ impl<const EDITABLE: bool> TextArea<EDITABLE> {
+@@ -399,6 +473,7 @@ impl<const EDITABLE: bool> TextArea<EDITABLE> {
      ///
      /// No-op if either index is not a char boundary.
      pub fn select_byte_range(this: &mut WidgetMut<'_, Self>, start: usize, end: usize) {
@@ -212,7 +198,7 @@ index 249de6702..74427ebeb 100644
          let (fctx, lctx) = this.ctx.text_contexts();
          this.widget
              .editor
-@@ -494,10 +576,6 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -494,10 +569,6 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
          _props: &mut PropertiesMut<'_>,
          event: &PointerEvent,
      ) {
@@ -223,7 +209,7 @@ index 249de6702..74427ebeb 100644
          match event {
              PointerEvent::Down(PointerButtonEvent {
                  button: None | Some(PointerButton::Primary),
-@@ -522,6 +600,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -522,6 +593,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                  }
                  let new_generation = self.editor.generation();
                  if new_generation != self.rendered_generation {
@@ -231,7 +217,7 @@ index 249de6702..74427ebeb 100644
                      ctx.request_render();
                      ctx.set_ime_area(self.ime_area());
                      self.rendered_generation = new_generation;
-@@ -538,6 +617,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -538,6 +610,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                          .extend_selection_to_point(cursor_pos.x as f32, cursor_pos.y as f32);
                      let new_generation = self.editor.generation();
                      if new_generation != self.rendered_generation {
@@ -239,7 +225,7 @@ index 249de6702..74427ebeb 100644
                          ctx.request_render();
                          ctx.set_ime_area(self.ime_area());
                          self.rendered_generation = new_generation;
-@@ -561,7 +641,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -561,7 +634,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
  
          match event {
              TextEvent::Keyboard(key_event) => {
@@ -248,7 +234,7 @@ index 249de6702..74427ebeb 100644
                      return;
                  }
                  let (shift, action_mod) = (
-@@ -744,7 +824,9 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -744,7 +817,9 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                  ctx.set_handled();
                  let new_generation = self.editor.generation();
                  if new_generation != self.rendered_generation {
@@ -258,7 +244,7 @@ index 249de6702..74427ebeb 100644
                          ctx.submit_action::<Self::Action>(TextAction::Changed(
                              self.text().into_iter().collect(),
                          ));
-@@ -763,49 +845,42 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -763,49 +838,42 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
              }
  
              TextEvent::Ime(e) => {
@@ -326,7 +312,7 @@ index 249de6702..74427ebeb 100644
                      self.editor
                          .driver(fctx, lctx)
                          .insert_or_replace_selection(text);
-@@ -813,6 +888,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -813,6 +881,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                      // TODO - Factor out with other branches
                      let new_generation = self.editor.generation();
                      if new_generation != self.rendered_generation {
@@ -334,7 +320,7 @@ index 249de6702..74427ebeb 100644
                          ctx.submit_action::<Self::Action>(TextAction::Changed(
                              self.text().into_iter().collect(),
                          ));
-@@ -832,6 +908,10 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -832,6 +901,10 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
          EDITABLE
      }
  
@@ -345,7 +331,7 @@ index 249de6702..74427ebeb 100644
      fn on_access_event(
          &mut self,
          ctx: &mut EventCtx<'_>,
-@@ -839,10 +919,6 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -839,10 +912,6 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
          event: &AccessEvent,
      ) {
          if event.action == accesskit::Action::SetTextSelection {
@@ -356,7 +342,7 @@ index 249de6702..74427ebeb 100644
              if let Some(accesskit::ActionData::SetTextSelection(selection)) = &event.data {
                  let (fctx, lctx) = ctx.text_contexts();
                  self.editor
-@@ -850,6 +926,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -850,6 +919,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                      .select_from_accesskit(selection);
                  let new_generation = self.editor.generation();
                  if new_generation != self.rendered_generation {
@@ -364,7 +350,7 @@ index 249de6702..74427ebeb 100644
                      ctx.request_render();
                      ctx.set_ime_area(self.ime_area());
                      self.rendered_generation = new_generation;
-@@ -980,6 +1057,11 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -980,6 +1050,11 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
              &[text_color.color.into()],
              self.hint,
          );
@@ -376,7 +362,7 @@ index 249de6702..74427ebeb 100644
      }
  
      fn get_cursor(&self, _ctx: &QueryCtx<'_>, _pos: Point) -> CursorIcon {
-@@ -1034,6 +1116,31 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
+@@ -1034,6 +1109,31 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
      }
  }
  

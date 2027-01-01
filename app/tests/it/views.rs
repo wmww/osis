@@ -559,11 +559,14 @@ fn chat_stays_in_its_facet() {
     }
 }
 
-/// Choosing a look is a tab of the thing holding the choice; embedded or railed collections never carry it.
+/// Choosing a look is a tab of the thing holding the choice, and never the first, whatever was chosen; embedded or railed
+/// collections never carry it.
 #[test]
 fn home_offers_look_as_a_tab_of_home() {
     let d = data();
     let main = d.home().unwrap();
+    d.set_theme("velocity").unwrap();
+    d.set_mode(osis_kit::schema::Mode::Dark).unwrap();
     let state = Default::default();
     let cx = osis_kit::testing::cx(&d, &state, false);
     let page = osis_kit::views::page(&cx, main).unwrap();
