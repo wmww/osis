@@ -28,7 +28,7 @@ impl Reads {
     fn at<K: Key>(&self, thing: Tid, key: K) -> At<K>;
     fn aspects(&self, thing: Tid) -> Result<Vec<Ak>>;             // empty: nothing here
     fn backlinks(&self, thing: Tid, on: Option<&Ak>, after: Option<&Backlink>) -> Result<Page<Backlink>>;
-    fn history(&self, of: &Scope, from: From, limit: usize) -> Result<Page<Commit>>;
+    fn history(&self, of: &Scope, from: Start, limit: usize) -> Result<Page<Commit>>;
     fn role(&self, thing: Tid) -> Result<Option<Role>>;           // what this handle may do now
     fn actors(&self, thing: Tid) -> Result<BTreeSet<ActorId>>;
     fn knows(&self, actor: ActorId) -> Result<bool>;              // can be given a role here
@@ -93,7 +93,7 @@ impl Commit {
 struct Part<T> { body: Body<T>, edited: Option<Place> }       // edited: a fire replaced, then last
 enum Body<T> { Value(Option<T>), Purged(Option<ActorId>), NotHere, TooLarge }
 enum Scope { Thing(Tid), Aspects(Vec<(Tid, Ak)>), Commit(CommitId) }   // a signal's aspect: its fires; a commit: it, then what replaced its fires
-enum From { Newest, Oldest, Before(Place), After(Place) }
+enum Start { Newest, Oldest, Before(Place), After(Place) }
 impl Place { fn at(time: Time) -> Place; }
 
 // ---- roles and sharing
@@ -174,7 +174,7 @@ w.commit()?;
 **A chat.**
 ```rust
 let chat = db.redeem(&link, home).await?;
-let page = db.watch(move |w| show(w.read(|r| r.history(&Scope::Aspects(vec![(chat, MSG.name())]), From::Newest, 50))));
+let page = db.watch(move |w| show(w.read(|r| r.history(&Scope::Aspects(vec![(chat, MSG.name())]), Start::Newest, 50))));
 let mut w = db.write();
 w.at(chat, MSG).fire(&Message { text, reply_to: None })?;
 let sent = w.commit()?;
@@ -190,7 +190,7 @@ let w = db.watch(move |w| {
         for ak in r.aspects(t)? {
             match schema.key(&ak).unwrap_or(AnyKey::untyped(&ak)) {
                 AnyKey::Aspect(k) => println!("{ak} {:?}", r.at(t, k).get()?),
-                AnyKey::Signal(_) => for c in r.history(&Scope::Aspects(vec![(t, ak)]), From::Newest, 10)?.items { println!("{c:?}") },
+                AnyKey::Signal(_) => for c in r.history(&Scope::Aspects(vec![(t, ak)]), Start::Newest, 10)?.items { println!("{c:?}") },
             }
         }
         println!("you: {:?}, sync: {:?}", r.role(t)?, r.status(t)?.state);
@@ -233,9 +233,17 @@ let w = db.watch(move |w| {
 ## Stages
 Each lands whole, callers moved, then the listing is read again. What is left, in order:
 4. **Commits**: `history`, `revert` in a `Write`; undo moves out. What the code says of it:
-   - One `history` takes the place of `writes`, `fired`, `versions`, `commit` and `created` (`commits::Address` is nearly `Scope`). `on_fire` gives the same `Commit`.
-   - Undo picks by who made a commit (`read::made_by`) among those in effect. A library has `author`, `behind`, `reverts` and `in_effect`, and never sees the node's snapshots, as history lists none. Whether a commit can be reverted, a `revert` in a `Write` that is then dropped says (S4).
-   - `undo_target` inside a watch judges on the live node, not on the reading's view. It goes with undo.
+   - One `history` takes the place of `writes`, `fired`, `versions`, `commit` and `created` (`commits::Address` is nearly `Scope`). `on_fire` gives the same `Commit`. About 270 places call the old ones, half of them tests.
+   - **`From` cannot be the name**: importing it hides the trait every module uses. `Start` reads well.
+   - `Scope::Thing` stays value aspects alone: a chat's messages would hide its last edit. It is no list of `aspects`, as one removed has history too.
+   - With `kind` gone, a role commit is told by its parts, all on `GRANTS`. With `valid` gone, this node's own invalid writes leave the listing (spec/history.md §13 lists them): a notification tells of each.
+   - **`created`** has two callers: an account cut short asks who made its thing (`Account::make`), and the app never undoes a creation (`Reader::can_undo`). Check first whether `history` of the aspect `created.0` lists that commit on a thing keeping no history.
+   - **`received` goes** (S7), and with it the arrival cursor of chat (`osis_chat::since`, `osis-chat read --after`), by which one who comes and goes still sees a post made offline. An app can keep what it showed instead: per message the newest version's id, those no longer listed dropped.
+   - **Undo** picks the newest commit in effect that whoever undoes wrote, and redo the newest undo with no other commit of theirs after it. Theirs: the author or one of `behind` is the handle's actor; for a node's, none of them a client (`read::made_by`). A revert of a revert is a commit again, so the chain of `reverts` is followed.
+   - **`in_effect` stays**: a revert may write nothing where the commit was overwritten already, so it is not in that aspect's history, and undo there would pick the commit again.
+   - Whether a commit can be reverted, a `revert` in a `Write` that is then dropped says (S4), judged on the live node. Inside a watch it moves with the history and the role read beside it. Two undos at once pick one commit: the second is `NotUndoable`, and picks again.
+   - **A loss to weigh**: an aspect keeping no history lists nothing, so undo of a thing no longer sees that the newest change was there, and undoes an older one elsewhere. Today it refuses (`no_history_no_undo`).
+   - `osis writes --follow` can show late writes again: a watch per range of places, each read whole, in place of one of the newest page.
    - **Then the engine's events**: the API hears `Event::Commits` alone, and that for signals. The others, `Cause` and `Engine::watch_references` have no reader but the engine's history tests (core/engine/tests/it/history/node.rs), which hold them against what reads differ: hold `memo::Effects` over the reads against that instead. An engine landing of its own.
 5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element).
 6. **The node root's data**: clients, dial, settings, notifications.
