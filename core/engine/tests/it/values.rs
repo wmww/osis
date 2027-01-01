@@ -546,3 +546,15 @@ fn a_repair_that_had_to_wait_is_made_after() {
     assert!(after > held && p.engine.commit_ids().len() == after, "once");
     assert_eq!(p.engine.get_full(&t, &BIG.name()).unwrap(), Some(Value::Map([(s("large"), s(&text)), (s("small"), s("brief"))].into())));
 }
+
+// spec/crdt.md §9: a write that changes nothing is none, and leaves no chunk of what it was given
+#[test]
+fn a_write_that_changes_nothing_keeps_no_chunk() {
+    let (mut p, t) = one();
+    let large = s(&"large ".repeat(40_000));
+    write(&mut p, t, "t:tags.0", vec![], Op::Add(large.clone())).unwrap();
+    let held = p.backend.held_split();
+    assert!(held.1 > 0, "it is held in chunks");
+    assert_eq!(write(&mut p, t, "t:tags.0", vec![], Op::Add(large)), None, "it is a member already");
+    assert_eq!((p.backend.held_split().1, p.backend.held_split().2), (held.1, held.2));
+}

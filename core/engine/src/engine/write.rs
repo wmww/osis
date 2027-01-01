@@ -1034,7 +1034,11 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
         };
         let out = if m.sweeps.contains(&(tid, ak.clone())) { sweep_of(tx, &tid, &ak, &w2.delta_stamp())?.map(|f| (f, w2.range())) } else { out };
-        let Some((fragment, range)) = out else { continue };
+        let Some((fragment, range)) = out else {
+            // nothing holds the trees written for it
+            chunks.iter().try_for_each(|b| tx.blobs.release(b, memory))?;
+            continue;
+        };
         if form == Form::Commit {
             next_ctr = range.hi;
         }
