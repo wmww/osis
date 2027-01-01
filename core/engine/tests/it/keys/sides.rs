@@ -3,7 +3,7 @@
 use super::*;
 use osis_engine::Error;
 use osis_engine::flows::Lowering;
-use osis_engine::peer::Peer;
+use crate::common::Peer;
 use osis_schema::Codec;
 use std::collections::BTreeSet;
 

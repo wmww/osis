@@ -6,7 +6,6 @@ use crate::common::*;
 use osis_base::{CommitId, Role, Strong, Tid};
 use osis_engine::Mutation;
 use osis_engine::flows::grants::History;
-use osis_engine::peer::Package;
 use osis_schema::core_types as ct;
 
 use Role::*;

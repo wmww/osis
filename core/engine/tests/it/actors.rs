@@ -216,7 +216,7 @@ fn a_word_brings_in_what_waits_for_it() {
     w.tell();
     let (t, gone) = (w.is("T"), w.records(0, "F"));
     let [a, _, o] = &mut w.nodes[..] else { unreachable!() };
-    let on = |p: &osis_engine::peer::Peer, c: &osis_base::CommitId, t: Tid, ak: &str| p.engine.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == ak);
+    let on = |p: &crate::common::Peer, c: &osis_base::CommitId, t: Tid, ak: &str| p.engine.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == ak);
     let ids = a.engine.commit_ids();
     let one = |t, ak| ids.iter().copied().find(|c| on(a, c, t, ak)).unwrap();
     let word = one(t, "vouches.0");
@@ -531,7 +531,7 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     let first = osis_base::SuccessionId::first(&f);
     assert_eq!((all[0].body.names.clone(), all[1].body.names.iter().copied().collect()), (vec![first], BTreeSet::from([all[0].id()])));
     let mut p = was.copy().unwrap();
-    let holds = |p: &osis_engine::peer::Peer| p.engine.actor_records().contains(&osis_commit::RecordId::Succession(all[1].id()));
+    let holds = |p: &crate::common::Peer| p.engine.actor_records().contains(&osis_commit::RecordId::Succession(all[1].id()));
     take(&mut p, &Record::Succession(all[1].clone()));
     assert!(!holds(&p));
     take(&mut p, &Record::Succession(all[0].clone()));
@@ -566,7 +566,7 @@ fn a_succession_that_names_another() {
         for i in [0, 2] {
             let mut p = w.nodes[i].copy().unwrap();
             take(&mut p, &of_g);
-            let held = |p: &osis_engine::peer::Peer| p.engine.actor_records().contains(&r.id());
+            let held = |p: &crate::common::Peer| p.engine.actor_records().contains(&r.id());
             let mut wanted = p.engine.could_feed();
             let got = take(&mut p, &r);
             assert_eq!(matches!(got, Opened::Bad), bad, "node {i}, {names:?}");

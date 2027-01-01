@@ -3,7 +3,7 @@
 use super::maps::{Indexed, Table};
 use super::Engine;
 use crate::error::{Error, Result};
-use osis_base::{ActorId, Ak, CommitId, Tid};
+use osis_base::{ActorId, Ak, BlobId, CommitId, Link, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a node holds of a thing's secrets (`Engine::secrets_held`).
@@ -17,6 +17,17 @@ pub struct SecretsHeld {
     pub opens: Vec<osis_crypto::Secret32>,
 }
 
+/// A commit as it travels: its plaintext blob, the blobs it references, and the key each content part is
+/// sealed under, so floors and spent keys read as they would after a unit's blob.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Package {
+    pub id: CommitId,
+    pub bytes: Vec<u8>,
+    pub blobs: Vec<(BlobId, Vec<u8>)>,
+    pub under: crate::per_unit::opened::Under,
+}
+
 /// The family of local key `k`: up to its first `/`, else 3 bytes (`Engine::local_census`,
 /// `Engine::rows`).
 pub(crate) fn family(k: &[u8]) -> &[u8] {
@@ -25,6 +36,59 @@ pub(crate) fn family(k: &[u8]) -> &[u8] {
 }
 
 impl Engine {
+    /// Takes a package as a unit's blob brings it.
+    #[doc(hidden)]
+    pub fn take_package(&mut self, pack: &Package) -> Result<crate::Ingested> {
+        self.note_under(pack);
+        self.ingest(&pack.bytes, pack.blobs.clone())
+    }
+
+    /// Notes what the parts of `pack` came under, for the ingest that follows.
+    #[doc(hidden)]
+    pub fn note_under(&mut self, pack: &Package) {
+        if !pack.under.is_empty() {
+            self.core.units.came_under(pack.id, pack.under.clone());
+        }
+    }
+
+    /// A held or pending commit with every blob it references that this node holds (pages, chunks and
+    /// tree nodes its deltas link, header-list trees), for relaying.
+    #[doc(hidden)]
+    pub fn package(&mut self, id: &CommitId) -> Result<Option<Package>> {
+        let id = *id;
+        let held = self.read(|tx| match tx.get_commit(&id)? {
+            Some(b) => Ok(Some(b.encode())),
+            None => Ok(tx.txn.get_pending(&id)?.map(|p| p.bytes)),
+        })?;
+        let Some(bytes) = held else { return Ok(None) };
+        let mut ids: BTreeSet<BlobId> = self.body_links_of(&osis_commit::CommitBlob::decode(&bytes)?)?.blobs;
+        ids.extend(self.header_list_blobs(&id)?);
+        let mut blobs = Vec::new();
+        for b in ids {
+            blobs.extend(self.blob(&b)?.map(|x| (b, x)));
+        }
+        Ok(Some(Package { id, bytes, blobs, under: self.core.ix.opened_under.get(&id).cloned().unwrap_or_default() }))
+    }
+
+    /// The blobs of a held commit's linked header lists that this node holds.
+    #[doc(hidden)]
+    pub fn header_list_blobs(&mut self, id: &CommitId) -> Result<BTreeSet<BlobId>> {
+        struct Seen<'e>(&'e mut Engine, BTreeSet<BlobId>);
+        impl osis_commit::BlobSource for Seen<'_> {
+            fn get(&mut self, link: &Link) -> std::result::Result<Vec<u8>, osis_commit::Error> {
+                let blob = self.0.blob(&link.blob).ok().flatten().ok_or(osis_commit::Error::Missing)?;
+                self.1.insert(link.blob);
+                osis_blob::open(&blob, &osis_crypto::Secret32::from_bytes(link.key)).map(|x| x.1).map_err(|_| osis_commit::Error::Corrupt)
+            }
+        }
+        let Some(h) = self.header(id) else { return Ok(BTreeSet::new()) };
+        let mut seen = Seen(self, BTreeSet::new());
+        for l in osis_commit::ListField::ALL.iter().filter_map(|f| h.links.get(*f)) {
+            let _ = osis_commit::read_list(l, &h.list_secret(), &mut seen, osis_commit::MAX_LIST_BYTES);
+        }
+        Ok(seen.1)
+    }
+
     /// Tests only: the key unit of `f` as one that holds nothing of it is shown it (`take_shown`).
     #[doc(hidden)]
     pub fn key_unit_shown(&mut self, f: &ActorId) -> Result<osis_blob::Certificates> {
@@ -522,12 +586,6 @@ impl Engine {
     }
 
 
-    /// Aspect rebuilds run so far. Tests: a validity change on a signal rebuilds nothing.
-    #[doc(hidden)]
-    pub fn rebuilds(&self) -> u64 {
-        self.core.faults.rebuilds
-    }
-
     /// Every applied commit with its parts not received here (`commit_ids` with
     /// `Hold::Missing`): two nodes holding one commit may hold different parts of it.
     #[doc(hidden)]
@@ -623,7 +681,6 @@ impl super::Core {
         let super::Core {
             st,
             tables,
-            pend,
             duties,
             // the clock, and who this run is
             hlc: _, mono: _, place: _, session: _, expiring: _, later_sessions: _, batch: _, alone: _,
@@ -638,7 +695,7 @@ impl super::Core {
             // what faulted, tried again at an open
             drops_aside: _, covers_aside: _,
             // each with memos, and waits of this run's passes
-            flows: _, asked: _, applying: _, vouches: _, compaction: _,
+            flows: _, asked: _, applying, vouches: _, compaction: _,
             faults: _,
             #[cfg(debug_assertions)]
             unchecked: _,
@@ -648,7 +705,7 @@ impl super::Core {
         // one that stays calls for nothing: a row of a thing gone may stand until the needed table is next moved
         let acts = |n: &str, v: &str| n != "needed" || v != "Some(Stays)";
         tables.standing().into_iter().filter(|(n, _)| *n != "redeliver").for_each(|(n, of)| put(n, of.into_iter().filter(|x| acts(n, &x.1)).collect()));
-        put("pend", pend.as_ref().map(|t| t.standing()).unwrap_or_default());
+        put("pend", applying.pend.as_ref().map(|t| t.standing()).unwrap_or_default());
         put("keys owed", duties.standing());
         put("trusted", vec![(format!("{:?}", st.perm.peek().kept()), String::new())]);
         put("schemas", st.schemas.iter().map(|(k, _)| (k.clone(), String::new())).collect());

@@ -379,7 +379,7 @@ fn after_the_public(role: Role, adds: bool) -> [Vec<Has>; 2] {
     w.tick();
     w.tell();
     let friend = w.who("#4");
-    let mut made: Vec<osis_engine::peer::Package> = vec![];
+    let mut made: Vec<crate::common::Package> = vec![];
     if role >= Write {
         let c = w.writes(1, "T", "by a stranger, late").unwrap();
         made.push(w.nodes[1].engine.package(&c).unwrap().unwrap());

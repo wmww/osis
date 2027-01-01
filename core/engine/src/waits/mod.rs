@@ -18,10 +18,3 @@ pub(crate) struct Kept {
     redeliver: Stamped<CommitId, u64> = "engine: redeliver",
 }
 }
-
-impl Kept {
-    /// What a reload keeps: the commits sync still opens again.
-    pub(crate) fn carry(&mut self, was: &mut Kept) {
-        self.redeliver = std::mem::take(&mut was.redeliver);
-    }
-}

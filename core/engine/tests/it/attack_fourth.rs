@@ -4,7 +4,7 @@
 use crate::attack::*;
 use crate::common::world::World;
 use osis_base::{CommitId, Role};
-use osis_engine::peer::Package;
+use crate::common::Package;
 use osis_schema::Codec as _;
 
 use Role::*;

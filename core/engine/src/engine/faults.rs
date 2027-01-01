@@ -1,11 +1,10 @@
 //! What tests plant in an engine (`Faults`), as one field of `Core`: rules broken, work made to
-//! fail, switches and counts. Nothing sets any of it in a product.
+//! fail, and switches. Nothing sets any of it in a product, where it stays empty.
 
-use crate::sync::Unit;
 use osis_base::CommitId;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The module doc.
+/// What tests planted (the module doc).
 #[derive(Clone, Default)]
 pub struct Faults {
     /// Let local commits break the writer-side role rules (to test receivers).
@@ -19,27 +18,27 @@ pub struct Faults {
     /// Opening these blobs as entries (`Engine::open_entry`) refuses every time, with no store failure: a
     /// refusal of a peer's bytes.
     pub open_fault: BTreeSet<osis_base::BlobId>,
-    /// The step so many from now (`Tx::step`, from 0) fails by a fault of this node, before it runs or once
-    /// it ran in full (`true`); `steps` has those run.
-    pub step_fault: Option<(usize, bool)>,
-    pub steps: Vec<super::Step>,
+    /// The steps run (`Tx::step`), while a test has them listed.
+    pub steps: Option<Steps>,
     /// The list bound, instead of `MAX_LIST_BYTES`: what `receipt::fit` fits a
     /// list to and each listing is cut to; a thing list, written inline only, fits the smaller
     /// of it and `CHUNK_THRESHOLD`.
     pub list_bound: Option<usize>,
-    /// The units pulled anew (`flows::pull_anew`) since a test peer last took them
-    /// (`Engine::take_pulled_anew`; `None`: nothing kept).
-    pub pulled_anew: Option<BTreeSet<Unit>>,
-    /// Aspect rebuilds run (`apply::rebuild`): what a validity change costs.
-    pub rebuilds: u64,
+}
+
+/// The steps run since a test set it, and which of them (from 0) fails by a fault of this node: before it runs, or once
+/// it ran in full (`true`).
+#[derive(Clone, Default)]
+pub struct Steps {
+    pub run: Vec<super::Step>,
+    pub fault: Option<(usize, bool)>,
 }
 
 impl Faults {
-    /// What a reload keeps: no fault.
-    pub(super) fn reloaded(&self) -> Faults {
-        Faults {
-            skip_writer_rules: self.skip_writer_rules,
-            ..Faults::default()
-        }
+    /// Step `site` runs: whether it is to fail, and then once it ran (`true`).
+    pub(super) fn step(&mut self, site: super::Step) -> Option<bool> {
+        let s = self.steps.as_mut()?;
+        s.run.push(site);
+        s.fault.filter(|f| f.0 + 1 == s.run.len()).map(|f| f.1)
     }
 }

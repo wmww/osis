@@ -141,7 +141,7 @@ fn a_blind_store_of_one_thing_of_several_holds_the_keys_they_name() {
         w.make(0, t, "F", &[1]);
         w.actor(0, f, t);
     }
-    // each leads to the others by their actors, and who has sync alone on one reads nothing behind it
+    // each leads to the others by their actors, and who keeps one in a blind store reads nothing behind it
     for (t, a) in [("x", "Y"), ("x", "Z"), ("y", "X"), ("y", "Z"), ("z", "X"), ("z", "Y")] {
         w.grants(0, t, a, Role::Write);
     }

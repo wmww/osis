@@ -1,29 +1,16 @@
-//! A node for tests: an engine with its own `MemoryBackend`, `ManualClock` and seeded rng, taking commits
-//! as plaintext packages whose delivery and order are the caller's. A package says under which key each
-//! content part would have come, so floors and spent keys read as they would after a unit's blob.
+//! One node: an engine with its own `MemoryBackend`, `ManualClock` and seeded rng, taking commits
+//! as plaintext packages (`Package`) whose delivery and order are the caller's.
 
-use crate::engine::Engine;
-use crate::error::Result;
-use crate::events::Event;
-pub use crate::per_unit::opened::Under;
-use crate::{Ingested, Mutation};
-use osis_base::{BlobId, Clock, CommitId, Link, ManualClock, Time};
+use osis_base::{Clock, CommitId, ManualClock, Time};
 use osis_commit::CommitBlob;
 use osis_crypto::SeededRng;
+use osis_engine::engine::{Core, Package};
+use osis_engine::events::Event;
+use osis_engine::{Engine, Ingested, Mutation, Result};
 use osis_store::{BlobArea, MemoryBackend, MemoryRoot, Store, StoreConfig};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-
-/// A commit as it travels: its plaintext blob, the blobs it references, and the key each content part is
-/// sealed under.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Package {
-    pub id: CommitId,
-    pub bytes: Vec<u8>,
-    pub blobs: Vec<(BlobId, Vec<u8>)>,
-    pub under: Under,
-}
 
 fn blob_rng(seed: u64) -> Box<SeededRng> {
     Box::new(SeededRng::from_u64(seed ^ 0xb10b))
@@ -49,13 +36,6 @@ pub struct Peer {
     pub restarts: u64,
     /// What the engine threw out (`receive`), and the copies carrying a pending commit.
     pub discarded: Vec<Discarded>,
-    /// How many packages the engine threw out so far.
-    pub discards: u64,
-    /// How many carriers of a commit named for redelivery were ingested again.
-    pub redelivered: u64,
-    /// The units the engine pulled anew (`Engine::take_pulled_anew`) since a test took them: what
-    /// node-sync would fetch again from them is the test's to deliver.
-    pub pulled_anew: BTreeSet<crate::sync::Unit>,
     /// The commits of every package `receive` was given: what its sources would list again on a
     /// pull from the start (a test's to deliver).
     pub given: BTreeSet<CommitId>,
@@ -78,15 +58,8 @@ pub struct Discarded {
     carries: bool,
 }
 
-impl Discarded {
-    /// Whether this is a pending commit's carrier, not a copy of a missing part.
-    pub fn carries(&self) -> bool {
-        self.carries
-    }
-}
-
 /// Whether `b` carries a part applied commit `id` misses.
-fn misses(core: &crate::engine::Core, id: &CommitId, b: &CommitBlob) -> bool {
+fn misses(core: &Core, id: &CommitId, b: &CommitBlob) -> bool {
     core.ix.commits.get(id).is_some_and(|m| b.parts.iter().any(|p| m.missing(p.ai)))
 }
 
@@ -105,8 +78,7 @@ impl Peer {
         // a broken engine invariant leaves the commit unreceived and fails node-sync's step: in a
         // test it fails at once, not as a read difference far from its cause (a caller dropping
         // the result would never see it)
-        #[allow(clippy::panic)] // a test harness (tests, the simulator): fail loudly
-        if let Err(crate::Error::Corrupt(m)) = &r {
+        if let Err(osis_engine::Error::Corrupt(m)) = &r {
             panic!("receiving fails the node: engine invariant broken: {m}");
         }
         if let Some(b) = blob {
@@ -150,7 +122,6 @@ impl Peer {
         if !misses(&self.engine.core, &id, &blob) {
             return;
         }
-        self.discards += 1;
         self.discarded.push(Discarded { pack: pack.clone(), blob, carries: false });
     }
 
@@ -163,7 +134,6 @@ impl Peer {
         let mut guard = osis_base::loop_guard::LoopGuard::new("Peer::wake (redelivering kept carriers and copies)");
         loop {
             self.engine.reexamine()?;
-            self.pulled_anew.extend(self.engine.take_pulled_anew());
             let again: BTreeMap<CommitId, u64> = self.engine.redeliver_wanted().into_iter().collect();
             let core = &self.engine.core;
             // a commit named that is neither held nor pending (forgotten to pend again,
@@ -193,7 +163,6 @@ impl Peer {
             }
             let ingested: Vec<CommitId> = now.iter().map(|d| d.pack.id).collect();
             for d in now {
-                self.redelivered += u64::from(d.carries);
                 let r = self.engine.take_package(&d.pack);
                 self.note(&d.pack, d.blob, &r);
             }
@@ -219,9 +188,8 @@ impl Peer {
         let mut rng = SeededRng::from_u64(seed);
         let [store, blobs] = Store::create_parts(Box::new(backend.clone()), Box::new(root.clone()), cfg, &mut rng)?;
         let mut engine = Engine::create(store, BlobArea::new(blobs, blob_rng(seed)), c, Box::new(rng))?;
-        engine.take_pulled_anew();
         let events = engine.subscribe();
-        Ok(Peer { engine, clock, backend, root, cfg, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: BTreeSet::new(), given: BTreeSet::new(), entries: BTreeMap::new() })
+        Ok(Peer { engine, clock, backend, root, cfg, events, restarts: 0, discarded: Vec::new(), given: BTreeSet::new(), entries: BTreeMap::new() })
     }
 
     /// Drops the engine and opens it again over the same durable state.
@@ -247,7 +215,6 @@ impl Peer {
         let seed = seed.wrapping_add(self.restarts.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let mut engine = open(&self.backend, &self.root, cfg, c, seed)?;
         self.events = engine.subscribe();
-        engine.take_pulled_anew();
         self.engine = engine;
         Ok(())
     }
@@ -262,8 +229,7 @@ impl Peer {
         let seed = seed.wrapping_add((self.restarts + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let mut engine = open(&backend, &root, self.cfg, c, seed)?;
         let events = engine.subscribe();
-        engine.take_pulled_anew();
-        let mut p = Peer { engine, clock, backend, root, cfg: self.cfg, events, restarts: self.restarts + 1, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() };
+        let mut p = Peer { engine, clock, backend, root, cfg: self.cfg, events, restarts: self.restarts + 1, discarded: self.discarded.clone(), given: self.given.clone(), entries: self.entries.clone() };
         p.fetch_discarded()?;
         Ok(p)
     }
@@ -282,13 +248,12 @@ impl Peer {
             self.events = self.engine.test_subscribe_with(pending.clone());
             let events = engine.test_subscribe_with(pending);
             let (backend, root) = (self.backend.test_copy(), self.root.test_copy());
-            Ok(Peer { engine, clock, backend, root, cfg: self.cfg, events, restarts: self.restarts, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() })
+            Ok(Peer { engine, clock, backend, root, cfg: self.cfg, events, restarts: self.restarts, discarded: self.discarded.clone(), given: self.given.clone(), entries: self.entries.clone() })
         })
     }
 
     /// What node-sync does at a start: every awaiting entry is fetched again.
     pub fn fetch_discarded(&mut self) -> Result<()> {
-        self.engine.take_pulled_anew();
         for d in std::mem::take(&mut self.discarded) {
             // a copy refused (bad input, parked) is refused again, as node-sync's fetch takes it
             if let Err(e) = self.receive(&d.pack)
@@ -306,92 +271,5 @@ impl Peer {
 
     pub fn commit(&mut self, m: Mutation) -> Result<Option<CommitId>> {
         self.engine.commit(m)
-    }
-}
-
-impl Engine {
-    /// Takes a package as a unit's blob brings it.
-    pub fn take_package(&mut self, pack: &Package) -> Result<Ingested> {
-        self.note_under(pack);
-        self.ingest(&pack.bytes, pack.blobs.clone())
-    }
-
-    /// Notes what the parts of `pack` came under, for the ingest that follows.
-    pub fn note_under(&mut self, pack: &Package) {
-        if !pack.under.is_empty() {
-            self.core.units.came_under(pack.id, pack.under.clone());
-        }
-    }
-
-    /// A held commit with every blob it references that this node holds (pages, chunks and
-    /// tree nodes its deltas link, header-list trees), for relaying.
-    pub fn package(&mut self, id: &CommitId) -> Result<Option<Package>> {
-        Ok(self.package_with_record(id)?.map(|x| x.0))
-    }
-
-    /// `package`, with its commit decoded (the record cache's; a pending copy's bytes decoded).
-    pub fn package_with_record(&mut self, id: &CommitId) -> Result<Option<(Package, Arc<CommitBlob>)>> {
-        // a held record decoded once (the record cache), not encoded and decoded again
-        let held = {
-            let id = *id;
-            self.read(|tx| match tx.get_commit(&id)? {
-                Some(b) => Ok(Some((b.encode(), Some(b)))),
-                None => Ok(tx.txn.get_pending(&id)?.map(|p| (p.bytes, None))),
-            })?
-        };
-        let Some((bytes, record)) = held else { return Ok(None) };
-        let record = match record {
-            Some(b) => b,
-            None => Arc::new(CommitBlob::decode(&bytes)?),
-        };
-        let mut ids: BTreeSet<BlobId> = self.body_links_of(&record)?.blobs;
-        ids.extend(self.header_list_blobs(id)?);
-        let mut blobs = Vec::new();
-        for b in ids {
-            if let Some(x) = self.blob(&b)? {
-                blobs.push((b, x));
-            }
-        }
-        Ok(Some((Package { id: *id, bytes, blobs, under: self.core.ix.opened_under.get(id).cloned().unwrap_or_default() }, record)))
-    }
-
-    /// The blobs of a held commit's linked header lists that this node holds.
-    pub fn header_list_blobs(&mut self, id: &CommitId) -> Result<BTreeSet<BlobId>> {
-        let mut ids = BTreeSet::new();
-        if let Some(h) = self.header(id) {
-            let links: Vec<Link> = osis_commit::ListField::ALL.iter().filter_map(|f| h.links.get(*f).copied()).collect();
-            for l in links {
-                self.tree_blobs(&l, &h, &mut ids)?;
-            }
-        }
-        let mut out = BTreeSet::new();
-        for b in ids {
-            if self.holds_blob(&b)? {
-                out.insert(b);
-            }
-        }
-        Ok(out)
-    }
-
-    /// The blobs of linked list `root` of header `h` this node holds (keyed by `h`'s
-    /// `list_secret`).
-    pub(crate) fn tree_blobs(&mut self, root: &Link, h: &osis_commit::Header, out: &mut BTreeSet<BlobId>) -> Result<()> {
-        struct Rec<'e> {
-            e: &'e mut Engine,
-            seen: Vec<BlobId>,
-        }
-        impl osis_commit::BlobSource for Rec<'_> {
-            fn get(&mut self, link: &Link) -> std::result::Result<Vec<u8>, osis_commit::Error> {
-                self.seen.push(link.blob);
-                let blob = self.e.blob(&link.blob).map_err(|_| osis_commit::Error::Missing)?.ok_or(osis_commit::Error::Missing)?;
-                let (_, pt) = osis_blob::open(&blob, &osis_crypto::Secret32::from_bytes(link.key)).map_err(|_| osis_commit::Error::Corrupt)?;
-                Ok(pt)
-            }
-        }
-        let key = h.list_secret();
-        let mut r = Rec { e: self, seen: Vec::new() };
-        let _ = osis_commit::read_list(root, &key, &mut r, osis_commit::MAX_LIST_BYTES);
-        out.extend(r.seen);
-        Ok(())
     }
 }

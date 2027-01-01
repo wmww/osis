@@ -522,13 +522,14 @@ impl<'a> Node<'a> {
     fn give(&mut self, order: &[usize]) {
         for &i in order {
             let mut held = self.holds();
+            osis_base::costs::take();
             self.hand(i);
             // a strong asks for the record of what it names, which a thing is held from
             let mut anew = osis_commit::CommitBlob::decode(&self.source[i].bytes).is_ok_and(|b| b.header.aspects.iter().any(|a| a.ak == ct::HOLDS.name()));
             let mut rounds = 0;
             loop {
                 let now = self.holds();
-                anew |= !std::mem::take(&mut self.peer.pulled_anew).is_empty() || !now.is_subset(&held);
+                anew |= osis_base::costs::take().iter().any(|x| x.0 == "units pulled anew") || !now.is_subset(&held);
                 held = now;
                 if !std::mem::take(&mut anew) {
                     break;

@@ -5,7 +5,6 @@ use crate::common::world::World;
 use crate::common::*;
 use osis_base::{CommitId, Role};
 use osis_commit::CommitBlob;
-use osis_engine::peer::{Package, Peer};
 
 use Role::*;
 

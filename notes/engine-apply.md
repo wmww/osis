@@ -10,7 +10,7 @@
 - **Junk**: before hashes can be checked, the first copy of each part is kept unchecked, and a copy that proves itself replaces it. So junk sent first never holds a commit back. A part that matches but is bad in itself is dropped alone: only those bytes can ever match there.
 - **An applied commit all of whose held parts become unjudgeable** is forgotten as never received, and pends as if it arrived then.
 - **Writing role commits**: a local commit that breaks a role rule fails before it leaves. A received one breaking only the writer's rules is applied.
-- Tests go through `peer::Peer` (`receive`, `tick`, `reexamine`), never the engine's own calls, which skip the wakes.
+- The engine's tests go through `Peer` (tests/it/common/peer.rs: `receive`, `tick`, `reexamine`), never the engine's own calls, which skip the wakes.
 
 ## Faults set aside
 A local error that is not a store failure is a broken invariant of this build. The commit it arose in is left pending until the next open, reported, and the node goes on. It is never a judgement of what a peer sent. A store failure closes the node (notes/local-store.md, Failed writes). A fault in a table's act has no such unit: issues/local-engine-calls-without-set-aside.md.

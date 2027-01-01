@@ -52,13 +52,11 @@ impl Tx<'_> {
         let m = self.core.mark();
         let sp = self.txn.savepoint();
         let held = self.blobs.mark();
-        let n = self.core.faults.steps.len();
-        self.core.faults.steps.push(site);
         let planted = || Err(Error::Corrupt("step fault (tests)"));
-        let r = match self.core.faults.step_fault {
-            Some((at, false)) if at == n => planted(),
-            Some((at, true)) if at == n => f(self).and_then(|_| planted()),
-            _ => f(self),
+        let r = match self.core.faults.step(site) {
+            None => f(self),
+            Some(false) => planted(),
+            Some(true) => f(self).and_then(|_| planted()),
         };
         match r {
             Ok(v) => {

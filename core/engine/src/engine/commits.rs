@@ -4,18 +4,93 @@
 //! own (`Facet::Part`); the parts whole and the rest (signature verdict, repair mark) by a key
 //! each. A meta in the index carries a reader of the index's stamps, and each accessor of a
 //! mutable field records its facet as it is used, so a judgement of one part's body moves when
-//! that part's state does, not with every other part of the commit.
+//! that part's state does, not with every other part of the commit. `View` is what is read of its header.
 
 use super::maps::Indexed;
-use super::{Dropped, DropFor, Hold, Missing, View, index};
+use super::{Dropped, DropFor, Hold, Missing, index};
 use crate::events::Origin;
 use osis_base::memo::{Reader, Stamps};
 use imbl::{OrdMap, OrdSet};
-use osis_base::{Ak, BlobId, CommitId, Tid, Time};
-use osis_commit::Header;
+use osis_base::{ActorId, Ak, BlobId, CommitId, Tid, Time, Ts};
+use osis_commit::{Form, Header};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::sync::Arc;
+
+/// What the per-commit indexes (`apply::index_commit`, validity, the role filter) read of
+/// a header (`View::of`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    pub ts: Ts,
+    pub kind: osis_commit::Kind,
+    pub form: Form,
+    pub author: ActorId,
+    /// The author with the keys that signed it.
+    pub by: osis_base::SignedBy,
+    /// A memory commit (the ephemeral marker): held in memory, never durable to node-sync,
+    /// receipts or lowerings' lists.
+    pub memory: bool,
+    pub aspects: Vec<AspectView>,
+    /// A role commit's list (`validity::header_list`; perm's adaptation reads it
+    /// for lowerings); `None` on other kinds.
+    pub list: Option<Arc<osis_perm::CommitList>>,
+    /// It carries a request, a purge or a release (`Header::purge`; `retention::lasting`).
+    pub purges: bool,
+    /// The header's own-cover marker (spec/wire.md §4 field 12; `retention::others_own_cover`).
+    pub own_cover: bool,
+    /// It says who made it (spec/actors.md §6).
+    pub made: bool,
+    /// The role commits a role commit names (spec/commits.md §2).
+    pub names: Vec<CommitId>,
+    /// The actors whose revoke it says retains (spec/keys.md §13 Retain).
+    pub retains: Vec<ActorId>,
+}
+
+/// One aspect entry as `View` keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AspectView {
+    pub tid: Tid,
+    pub ak: Ak,
+    pub lo: u64,
+    pub hi: u64,
+    /// The fire it claims to replace (spec/history.md §7 Signals).
+    pub replaces: Option<CommitId>,
+    /// That fire's floor as its writer read it (`osis_commit::AspectEntry::original_floor`).
+    pub original_floor: u64,
+}
+
+impl View {
+    /// The view of `h`.
+    pub fn of(h: &Header) -> View {
+        // what `View::aspect` searches by (spec/wire.md §4)
+        debug_assert!(h.aspects.is_sorted_by_key(|a| (a.tid, a.ak.as_str().len(), a.ak.as_str().as_bytes())), "aspects sorted");
+        View {
+            ts: h.ts,
+            kind: h.kind,
+            form: h.form,
+            author: h.author(),
+            by: h.by.clone(),
+            memory: h.ephemeral.is_some(),
+            aspects: h.aspects.iter().map(|a| AspectView { tid: a.tid, ak: a.ak.clone(), lo: a.lo, hi: a.hi, replaces: a.replaces, original_floor: a.original_floor }).collect(),
+            list: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_list(h) } else { None },
+            purges: !h.purge.is_empty(),
+            own_cover: h.own_cover,
+            made: h.inner_author.is_some(),
+            names: h.role.iter().flat_map(|r| r.names()).copied().collect(),
+            retains: h.role.iter().flat_map(|r| &r.retains).copied().collect(),
+        }
+    }
+
+    /// The index of aspect `(tid, ak)`'s part (`osis_commit::aspect_position`).
+    pub fn aspect(&self, tid: &Tid, ak: &str) -> Option<usize> {
+        osis_commit::aspect_position(&self.aspects, tid, ak, |a| (&a.tid, a.ak.as_str()))
+    }
+
+    /// The indexes of its aspects on `tid` (`osis_commit::aspects_on`).
+    pub fn aspects_on(&self, tid: &Tid) -> std::ops::Range<usize> {
+        osis_commit::aspects_on(&self.aspects, tid, |a| &a.tid)
+    }
+}
 
 /// A key of a commit's mutable state in the index's stamps (the commit ID itself stands for its
 /// presence and fixed facts).

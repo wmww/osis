@@ -7,7 +7,6 @@ use osis_base::{ActorId, Tid, CommitId, Role, Strong, Time, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
-use osis_engine::peer::{Package, Peer};
 use osis_engine::Mutation;
 use osis_schema::Aspect;
 use osis_schema::core_types as ct;
@@ -35,12 +34,11 @@ const ONE_PAGE: u64 = 8 * 1024;
 
 fn measured<T>(p: &mut Peer, f: impl FnOnce(&mut Peer) -> T) -> (T, Work) {
     osis_base::costs::take();
-    let (io, handed, rebuilds) = (p.backend.io().writes, osis_store::bytes_handed(), p.engine.rebuilds());
+    let (io, handed) = (p.backend.io().writes, osis_store::bytes_handed());
     let r = f(p);
     let mut w: Work = osis_base::costs::take().into_iter().map(|(k, _, c)| (k, c)).collect();
     w.insert("store bytes handed", osis_store::bytes_handed() - handed);
     w.insert("store units written", p.backend.io().writes - io);
-    w.insert("rebuilds", p.engine.rebuilds().saturating_sub(rebuilds));
     (r, w)
 }
 

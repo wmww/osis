@@ -6,7 +6,6 @@ use osis_crdt::{Op, PathOp, PathSeg};
 use osis_crypto::{Rng, SeededRng};
 use osis_engine::Mutation;
 use osis_engine::engine::listing::{CommitFrom, CommitPos, PartBody};
-use osis_engine::peer::Peer;
 use osis_schema::core_types as ct;
 
 /// A node and a thing of its own, its history kept.

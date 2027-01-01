@@ -936,22 +936,25 @@ fn a_blobs_tombstones_are_known_by_the_blob_until_they_end() {
 // the commit came. Fails without the handover: the commit waits for good.
 #[test]
 fn a_blob_held_before_it_is_wanted_is_handed_over() {
-    let mut p = osis_engine::peer::Peer::new(1, Time(1_700_000_000_000)).unwrap();
-    let t = p.engine.root();
+    let clock = || std::sync::Arc::new(osis_base::ManualClock::new(Time(1_700_000_000_000)));
+    let rng = || Box::new(SeededRng::from_u64(1));
+    let [store, blobs] = osis_store::Store::create_parts(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), Default::default(), &mut *rng()).unwrap();
+    let mut p = osis_engine::Engine::create(store, osis_store::BlobArea::new(blobs, rng()), clock(), rng()).unwrap();
+    let t = p.root();
     // the same node before its write: what its other copy brings it
-    let mut q = p.copy().unwrap();
+    let mut q = p.test_copy(clock()).unwrap();
     let ak = osis_base::Ak::new("x:v.0").unwrap();
     // a map past several pages, whose body goes as a tree of them
     let v = osis_base::Value::Map((0..4000).map(|i| (osis_base::Value::Int(i), osis_base::Value::Str(format!("{:0>60}", i * 7919)))).collect());
     let mut m = osis_engine::Mutation::new();
     m.set(t, &ak, &v).unwrap();
     let c = p.commit(m).unwrap().unwrap();
-    let pk = p.engine.package(&c).unwrap().unwrap();
+    let pk = p.package(&c).unwrap().unwrap();
     assert!(pk.blobs.len() > 1, "pages: {}", pk.blobs.len());
 
     let dev = Dev::new();
     let (mut st, mut follow) = (dev.open(), osis_sync::store::Follow::default());
-    let e = &mut q.engine;
+    let e = &mut q;
     follow.settle(e, &mut st, Time(0)).unwrap();
     st.with_tx(|t| pk.blobs.iter().try_for_each(|(b, bytes)| t.put_blob(b, bytes.clone()))).unwrap();
     let got = e.ingest(&pk.bytes, Vec::new()).unwrap();

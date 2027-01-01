@@ -9,7 +9,6 @@ use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, Form, Kind, Record, Re
 use osis_crdt::{Delta, Op, PathOp, Writer, encode_delta};
 use osis_engine::Mutation;
 use osis_crypto::{ActingSecret, SeededRng, Secret32, ActingSecrets};
-use osis_engine::peer::{Package, Peer};
 use osis_engine::sync::Unit;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};

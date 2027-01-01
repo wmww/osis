@@ -7,9 +7,8 @@ use crate::common::*;
 use osis_base::{Tid, CommitId, Role, Strong, Value};
 use osis_commit::Record;
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_engine::engine::Step;
+use osis_engine::engine::{Step, Steps};
 use osis_engine::flows::Lowering;
-use osis_engine::peer::{Package, Peer};
 use osis_engine::{Error, Mutation, Result};
 use osis_schema::core_types as ct;
 use osis_store::{Error as Store, Fault, StoreConfig};
@@ -231,9 +230,9 @@ impl Sweep {
         let faults = |p: &Peer| p.backend.faults().clone();
         faults(&p).at(u64::MAX, Fault::Fail);
         faults(&p).fail_read(0, false);
-        p.engine.core.faults.steps.clear();
+        p.engine.core.faults.steps = Some(Default::default());
         op(&mut p).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let (writes, reads, steps) = (faults(&p).writes(), faults(&p).fail_read(0, false), p.engine.core.faults.steps.clone());
+        let (writes, reads, steps) = (faults(&p).writes(), faults(&p).fail_read(0, false), p.engine.core.faults.steps.take().unwrap_or_default().run);
         self.kinds.extend(&steps);
         assert!(writes > 0 || matches!(self.how, How::Reads(_)), "{name} writes");
         rest(&mut p, &self.made);
@@ -257,13 +256,12 @@ impl Sweep {
             match (self.how, fault) {
                 (_, Some(x)) => f.at(n, x),
                 (How::Steps, _) => {
-                    p.engine.core.faults.steps.clear();
-                    p.engine.core.faults.step_fault = Some((n as usize, flag));
-                },
+                    p.engine.core.faults.steps = Some(Steps { fault: Some((n as usize, flag)), ..Default::default() });
+                }
                 _ => drop(f.fail_read(n, flag)),
             }
             let r = op(&mut p);
-            p.engine.core.faults.step_fault = None;
+            p.engine.core.faults.steps = None;
             f.fail_read(0, false);
             let (crashed, closed) = (f.crashed(), p.engine.closed());
             f.revive();
@@ -594,7 +592,7 @@ fn a_flipped_bit_never_reads_as_something_else() {
         b.commit(batch).unwrap();
         r.store(root).unwrap();
         let clock = std::sync::Arc::new(osis_base::ManualClock::new(T0));
-        osis_engine::peer::open(&b, &r, StoreConfig::default(), clock, 1)?.get(&me, &REG.name())
+        crate::common::peer::open(&b, &r, StoreConfig::default(), clock, 1)?.get(&me, &REG.name())
     };
     assert_eq!(reads(&rows, &root).unwrap(), Some(s("value")));
     let mut caught = 0;

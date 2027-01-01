@@ -8,10 +8,10 @@ pub(crate) mod acting;
 pub(crate) mod blobs;
 pub(crate) mod clock;
 pub(crate) mod commits;
-pub use commits::{Commits, Meta};
+pub use commits::{AspectView, Commits, Meta, View};
 pub(crate) mod decoded;
 pub(crate) mod edits;
-pub(crate) mod faults;
+mod faults;
 pub(crate) mod filing;
 pub(crate) mod declare;
 pub(crate) mod checks;
@@ -23,6 +23,10 @@ pub(crate) mod judge;
 pub(crate) mod maps;
 pub(crate) mod own;
 mod notify;
+mod part;
+pub use part::{DropFor, Dropped, Hold, Missing, Owned};
+mod run;
+pub(crate) use run::sound;
 use osis_base::memo;
 pub(crate) mod pages;
 pub(crate) mod large;
@@ -45,7 +49,9 @@ pub(crate) mod work;
 pub mod write;
 
 #[doc(hidden)]
-pub use testing::{CommitDigest, IndexDigest, IndexField};
+pub use faults::Steps;
+#[doc(hidden)]
+pub use testing::{CommitDigest, IndexDigest, IndexField, Package};
 #[cfg(debug_assertions)]
 #[doc(hidden)]
 pub use explain::Row;
@@ -61,7 +67,7 @@ use crate::events::{Event, Events};
 use crate::identity::Identity;
 use clock::Hlc;
 use facts::Facts;
-use osis_commit::{CommitBlob, Form, Header};
+use osis_commit::{CommitBlob, Header};
 use osis_base::{ActorId, Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
 use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRng, SeededRng};
@@ -71,196 +77,6 @@ use osis_store::{Shred, Store};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-
-/// What a node holds of one part of an applied commit: one state, so no part is both dropped
-/// and missing, or held as its leftover and dropped.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Hold {
-    /// Its body.
-    Body,
-    /// Its leftover: the body without the writes gone here (expired, purged: its own, or copies
-    /// it carries; `retention::make_leftover`, `retention::strip_carried`), read from
-    /// `records::LEFTOVER` as the body. Held for the engine, no body for node-sync
-    /// (`Meta::body_gone`). `own_live`: none of its own writes gone (a snapshot, which has none,
-    /// always while unexpired), held so only for the copies it lost; such a leftover is a body
-    /// like a whole one for keep bounds, covering and a purge naming it. Else its own writes are
-    /// gone and it is held for the copies it carries (`Meta::own_gone`; spec/history.md §8
-    /// Dropping a body).
-    Leftover { own_live: bool },
-    /// Every delta of it dropped (as covered, expired or purged), with what it keeps.
-    Dropped(Dropped),
-    /// None of its deltas held here: a part that may still arrive late, or never, or one dropped
-    /// under a cover since turned invalid (`retention::drops`) (spec/validity.md §2.4: a
-    /// snapshot's copies of their writes count).
-    Missing(Missing),
-}
-
-/// Why a part is missing, where it matters.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Missing {
-    #[default]
-    Plain,
-    /// Reopened to be fetched again (`retention::drops`: valid again, uncovered, a
-    /// fall), memory class: a memory commit holding no part stays known while one is
-    /// (`retention::kept_invalid`), so a superseded part beside it does not take the commit, and
-    /// the part to come, with it (`retention::memory::forget_if_spent`).
-    ToFetch,
-}
-
-/// Why a part dropped, where that decides whether it can come back.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DropFor {
-    /// For its bounds or expiry.
-    #[default]
-    Other,
-    /// As covered (compaction, `Engine::drop_body`, with a coverer): it comes back as missing once
-    /// no coverer carries it.
-    Cover,
-    /// While invalid, at the end of the transaction that judged it: it comes back as missing when
-    /// it turns valid (`retention::drops`).
-    Invalid,
-    /// Its thing was destroyed (`retention::destroy`): as `Other`, but an own-gone leftover goes too.
-    Destroyed,
-    /// Every key a role commit's part on keys writes at is spent (spec/keys.md §9).
-    Spent,
-}
-
-/// What a dropped part keeps in its commit record (spec/history.md §8).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Dropped {
-    /// The held valid snapshots that covered its body when it dropped (a forgotten one carries
-    /// as the covers it dropped under do, `retention::handed`): their copies of its
-    /// writes are its writes (`apply::rebuild`); once none carries it, a part dropped as
-    /// covered is missing again (`retention::drops`).
-    pub covered_by: BTreeSet<CommitId>,
-    pub why: DropFor,
-    /// A part dropped as covered: the wall ms from which a node that may purge it may delete its body at
-    /// peers, `MAX_DRIFT` past its keep bound when it had one (0: at once). A local drop
-    /// follows this node's clock alone; a delete at peers waits for every node's clock to agree
-    /// (spec/history.md §4 Keep bounds).
-    pub peer_delete_from: u64,
-    /// A part dropped as covered: when it was replaced, judged while held (`Dating`). What its
-    /// drop rested on: it stands while out of history by it (`retention::drops`), so a setting
-    /// heard late that puts it back in history makes it missing, fetched back (spec/history.md
-    /// §4 Fetched back). No earlier than nodes holding more judge it (spec/history.md §1
-    /// Replaced at): at worst a body out of history at them is fetched back and judged again on
-    /// arrival. Goes with the header.
-    pub dated: Option<osis_base::Ts>,
-    /// A `retention^.0` part dropped as covered: the setting it read as and its timeline stamp
-    /// (`validity::note_settings`), so it stays in its thing's timeline (spec/history.md §3
-    /// In force). Goes with the header.
-    pub setting: Option<(osis_base::Ts, Arc<osis_schema::core_types::RetentionSetting>)>,
-    /// A memory part vanished as superseded (spec/sync-compaction.md §2): its drop stands until a
-    /// held part on its aspect falls here (`retention::memory::fell`). Never stored: memory
-    /// commits are not.
-    pub superseded: bool,
-    /// A part dropped as covered that its blobs drop too (spec/sync-judgement.md §3 Per blob,
-    /// `per_unit::bodies::strips`): set, for good, by the purge-on-replace verdict of its aspect
-    /// (`retention::replace`) once a held valid snapshot reaches it by its tables
-    /// while a setting purges on replace, or by a purge request standing on it
-    /// (`retention::purge::purge_one`), so a strip is an event of the transaction making it true.
-    pub strips: bool,
-}
-
-impl Dropped {
-    pub(crate) fn as_cover(&self) -> bool {
-        self.why == DropFor::Cover
-    }
-}
-
-/// A snapshot part's frontiers and `Absorbed` (commit, author).
-pub(crate) type Gives = (osis_crdt::Frontiers, Vec<(CommitId, ActorId)>, osis_crdt::Facts);
-
-impl Hold {
-    /// Part `ai` as stored: `head`'s dropped and stripped parts (its `Dropped` taken), then the
-    /// meta row's `missing` bit (`index::meta_row`).
-    pub(crate) fn stored(ai: usize, head: &mut index::RecordHead, missing: bool) -> Hold {
-        if let Some(d) = head.dropped.remove(&ai) {
-            Hold::Dropped(d)
-        } else if head.stripped.contains(&ai) {
-            Hold::Leftover { own_live: head.own_live.contains(&ai) }
-        } else if missing {
-            Hold::Missing(Missing::Plain)
-        } else {
-            Hold::Body
-        }
-    }
-}
-
-/// What the per-commit indexes (`apply::index_commit`, validity, the role filter) read of
-/// a header (`View::of`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct View {
-    pub ts: Ts,
-    pub kind: osis_commit::Kind,
-    pub form: Form,
-    pub author: ActorId,
-    /// The author with the keys that signed it.
-    pub by: osis_base::SignedBy,
-    /// A memory commit (the ephemeral marker): held in memory, never durable to node-sync,
-    /// receipts or lowerings' lists.
-    pub memory: bool,
-    pub aspects: Vec<AspectView>,
-    /// A role commit's list (`validity::header_list`; perm's adaptation reads it
-    /// for lowerings); `None` on other kinds.
-    pub list: Option<Arc<osis_perm::CommitList>>,
-    /// It carries a request, a purge or a release (`Header::purge`; `retention::lasting`).
-    pub purges: bool,
-    /// The header's own-cover marker (spec/wire.md §4 field 12; `retention::others_own_cover`).
-    pub own_cover: bool,
-    /// It says who made it (spec/actors.md §6).
-    pub made: bool,
-    /// The role commits a role commit names (spec/commits.md §2).
-    pub names: Vec<CommitId>,
-    /// The actors whose revoke it says retains (spec/keys.md §13 Retain).
-    pub retains: Vec<ActorId>,
-}
-
-/// One aspect entry as `View` keeps it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AspectView {
-    pub tid: Tid,
-    pub ak: Ak,
-    pub lo: u64,
-    pub hi: u64,
-    /// The fire it claims to replace (spec/history.md §7 Signals).
-    pub replaces: Option<CommitId>,
-    /// That fire's floor as its writer read it (`osis_commit::AspectEntry::original_floor`).
-    pub original_floor: u64,
-}
-
-impl View {
-    /// The view of `h`.
-    pub fn of(h: &Header) -> View {
-        // what `View::aspect` searches by (spec/wire.md §4)
-        debug_assert!(h.aspects.is_sorted_by_key(|a| (a.tid, a.ak.as_str().len(), a.ak.as_str().as_bytes())), "aspects sorted");
-        View {
-            ts: h.ts,
-            kind: h.kind,
-            form: h.form,
-            author: h.author(),
-            by: h.by.clone(),
-            memory: h.ephemeral.is_some(),
-            aspects: h.aspects.iter().map(|a| AspectView { tid: a.tid, ak: a.ak.clone(), lo: a.lo, hi: a.hi, replaces: a.replaces, original_floor: a.original_floor }).collect(),
-            list: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_list(h) } else { None },
-            purges: !h.purge.is_empty(),
-            own_cover: h.own_cover,
-            made: h.inner_author.is_some(),
-            names: h.role.iter().flat_map(|r| r.names()).copied().collect(),
-            retains: h.role.iter().flat_map(|r| &r.retains).copied().collect(),
-        }
-    }
-
-    /// The index of aspect `(tid, ak)`'s part (`osis_commit::aspect_position`).
-    pub fn aspect(&self, tid: &Tid, ak: &str) -> Option<usize> {
-        osis_commit::aspect_position(&self.aspects, tid, ak, |a| (&a.tid, a.ak.as_str()))
-    }
-
-    /// The indexes of its aspects on `tid` (`osis_commit::aspects_on`).
-    pub fn aspects_on(&self, tid: &Tid) -> std::ops::Range<usize> {
-        osis_commit::aspects_on(&self.aspects, tid, |a| &a.tid)
-    }
-}
 
 /// Answers of `Engine::memo`, kept per engine: one memo shared by several engines (a harness's,
 /// over its nodes) never gives one engine's answer for another's, whose own stamps may stand.
@@ -299,52 +115,6 @@ pub(crate) struct Batched {
     /// Writes of forgotten commits to take off the gone list, after the rebuild if any
     /// (`apply::unindex_commit`): until then it strips their values.
     pub unlist: Vec<Owned>,
-}
-
-/// The writes one delta holds as its own: one delta of one node (`[lo, hi)`), a commit-form commit, or exact dots of
-/// one node (writes snapshots carry, `ctrs` sorted).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Owned {
-    /// Counters `lo..hi` of a session source (session form).
-    Range { src: osis_crdt::Source, lo: u64, hi: u64 },
-    Commit(CommitId),
-    Dots { src: osis_crdt::Source, ctrs: Vec<u64> },
-}
-
-impl Owned {
-    fn of_form(form: Form, author: ActorId, id: &CommitId, lo: u64, hi: u64) -> Owned {
-        match form {
-            Form::Commit => Owned::Commit(*id),
-            f => Owned::Range { src: f.own_source(author, *id), lo, hi },
-        }
-    }
-    pub fn of(h: &Header, id: &CommitId, ai: usize) -> Option<Owned> {
-        let a = h.aspects.get(ai)?;
-        Some(Owned::of_form(h.form, h.author(), id, a.lo, a.hi))
-    }
-    /// `of` from the commit's `View`.
-    pub fn of_view(v: &View, id: &CommitId, ai: usize) -> Option<Owned> {
-        let a = v.aspects.get(ai)?;
-        Some(Owned::of_form(v.form, v.author, id, a.lo, a.hi))
-    }
-    /// Whether `d` (an origin dot, never `Derived`) belongs to this delta.
-    pub fn owns(&self, d: &Dot) -> bool {
-        match (self, d.src.kind()) {
-            (Owned::Range { src, lo, hi }, _) => d.src == *src && *lo <= d.ctr && d.ctr < *hi,
-            (Owned::Commit(c), SourceKind::Commit(x)) => c == x,
-            (Owned::Dots { src, ctrs }, _) => d.src == *src && ctrs.binary_search(&d.ctr).is_ok(),
-            _ => false,
-        }
-    }
-    /// Whether a dot of `src` with a counter in `lo..hi` belongs to this delta.
-    pub fn owns_range(&self, src: &osis_crdt::Source, lo: u64, hi: u64) -> bool {
-        match (self, src.kind()) {
-            (Owned::Range { src: s, lo: a, hi: b }, _) => s == src && lo < *b && *a < hi,
-            (Owned::Commit(c), SourceKind::Commit(x)) => c == x,
-            (Owned::Dots { src: s, ctrs }, _) => s == src && ctrs.get(ctrs.partition_point(|c| *c < lo)).is_some_and(|c| *c < hi),
-            _ => false,
-        }
-    }
 }
 
 declare::indexes! {
@@ -531,6 +301,9 @@ pub(crate) struct CoreMark {
     records: u64,
 }
 
+/// A snapshot part's frontiers and `Absorbed` (commit, author).
+pub(crate) type Gives = (osis_crdt::Frontiers, Vec<(CommitId, ActorId)>, osis_crdt::Facts);
+
 /// A held snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, author),
 /// the bounds of what its held part carries (`retention::snapshot::Carried`), and the commits it
 /// carries whose writes are purged on replace, as its `Facts` state.
@@ -584,9 +357,6 @@ pub struct Core {
     /// What this node may owe a vouch for on each thing (`flows::vouches::Owed`), followed: settled at each transaction's end
     /// that moved what it read.
     pub(crate) vouches: crate::flows::vouches::Owed,
-    /// The pend table (`pend`), its subjects the pending set's keys; out only while it
-    /// judges (`pend::due`).
-    pub(crate) pend: Option<crate::apply::pend::Table>,
     /// What tests planted.
     #[doc(hidden)]
     pub faults: faults::Faults,
@@ -991,7 +761,6 @@ impl Core {
             applying: Default::default(),
             work: Default::default(),
             vouches: Default::default(),
-            pend: None,
             faults: Default::default(),
             #[cfg(debug_assertions)]
             unchecked: Default::default(),
@@ -1017,7 +786,6 @@ impl Core {
             decoded: Default::default(),
             tables: Default::default(),
         };
-        core.pend = Some(crate::apply::pend::table(&core.ix.pending));
         core.applying = crate::apply::Kept::over(&core.st);
         core.tables = tables::Tables::new(&core.st);
         // a load judges at the time it runs
@@ -1157,168 +925,6 @@ fn nonce_count(n: &Nonce) -> u64 {
     u64::from_be_bytes(b)
 }
 
-/// `r`, then `f` while `r` is `Ok` (`f`'s error in its place): a transaction's end work, a step at a time.
-fn then<T, U>(r: Result<T>, f: impl FnOnce() -> Result<U>) -> Result<T> {
-    r.and_then(|v| f().map(|_| v))
-}
-
-/// `r`, the outcome of work that rests on the store and blob reads since `reads`: a read that
-/// failed in it is the outcome, whatever the work made of the failure (an answer, a fault).
-pub(crate) fn sound<T>(reads: &osis_store::Reads, r: Result<T>) -> Result<T> {
-    reads.sound().map_err(Error::from).and(r)
-}
-
-/// The transaction's end, steps 1 and 2 (notes/engine.md): the flows while their writes bring
-/// things into the node closure.
-fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
-    // what fell to a lowering and this node had in time gets its vouch (spec/validity.md §1.8),
-    // on what the node closure holds as this transaction leaves it (a node writes only
-    // what it holds, spec/sync-set.md §2 Writing). The flows' own writes may bring
-    // things into the node closure (a vouch makes the content it names
-    // valid, strongs included): what waits for them joins and the flows run again,
-    // until nothing enters.
-    let mut flows = osis_base::loop_guard::LoopGuard::new("Engine::run (the flows' writes bringing things into the node closure)");
-    while r.is_ok() && !tx.txn.is_memory() {
-        r = then(r, || crate::closure::settle(tx));
-        // the keys the seals held give, which paths open by and what is drawn from them is judged by
-        r = then(r, || crate::keys::open::settle(tx).map(drop));
-        // the pend table's acts: what waits to see a thing enter the node closure joins as it
-        // enters (spec/commits.md §4 Outside the node closure), and whatever else moved a stored
-        // copy's verdict in this transaction, the closure settled again
-        let mut guard = osis_base::loop_guard::LoopGuard::new("Engine::run (what waits for things entering the node closure)");
-        // each round wakes what things newly entered hold back, a thing entering as a commit
-        // pending at the start applies: rounds by those, not by what is left pending
-        let pending = tx.core.ix.pending.len() as u64;
-        while r.is_ok() {
-            match crate::apply::take_due(tx) {
-                Ok(0) => break,
-                Ok(n) => {
-                    r = then(r, || Ok(guard.round(n, || (pending + 2, format!("{pending} pending at the start")))?));
-                    r = then(r, || crate::closure::settle(tx));
-                    r = then(r, || crate::keys::open::settle(tx).map(drop));
-                }
-                Err(e) => r = Err(e),
-            }
-        }
-        // a commit pends only while carried (spec/commits.md §4 Pending storage)
-        r = then(r, || crate::apply::carriers::settle(tx));
-        r = then(r, || crate::flows::vouches::write_owed(tx));
-        r = then(r, || crate::closure::settle(tx));
-        if r.is_err() || !crate::closure::entering(tx) {
-            break;
-        }
-        // each round brings a thing in
-        r = then(r, || Ok(flows.round((), || {
-            let held = tx.core.ix.closure.things().count() as u64;
-            (held + 2, format!("{held} things in the node closure"))
-        })?));
-    }
-    r
-}
-
-/// The transaction's end, steps 3 and 4 (notes/engine.md): invalid bodies, settings, re-judging,
-/// asks and covers; then destructions and what nothing held needs any more.
-fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
-    // the drop table's acts (`retention::drops`): a body judged invalid goes at the end of the
-    // transaction that judged it (spec/history.md §10 Invalid), after this node vouched
-    // for what it had in time, and a drop no reason holds any more is fetched again; a memory
-    // transaction acts on memory parts only
-    r = then(r, || crate::retention::drops::settle(tx));
-    // each history cursor where its verdict stands, made or gone as its aspect turns dated or not
-    // (`retention::leaving`; again in step 5, after the rows are dated)
-    r = then(r, || crate::retention::leaving::settle(tx));
-    // what the steps above marked stale is judged, and the drops it moved acted on, in this
-    // transaction
-    r = then(r, || crate::retention::drops::settle(tx));
-    r = then(r, || crate::waits::missing::settle(tx));
-    // the entries owed opening again, named for sync (`waits::redeliver`)
-    r = then(r, || crate::waits::redeliver::settle(tx));
-    if !tx.txn.is_memory() {
-        // the tables below read the held writes from the rows
-        r = then(r, || crate::retention::bounds::settle_changed(tx));
-        r = then(r, || crate::retention::replace::wake_covers(tx));
-    }
-    r = then(r, || crate::retention::settle_none(tx));
-    // what turns an aspect due for the compaction trigger without a write (`retention::compact`)
-    r = then(r, || crate::retention::compact::settle(tx));
-    // the re-snapshots owed and due, each written in a step (`retention::resnapshots`)
-    r = then(r, || crate::retention::resnapshots::settle(tx));
-    // destructions and what nothing held needs any more, each letting more go
-    // (`retention::needed`), judged on the node closure as it stands
-    let mut guard = osis_base::loop_guard::LoopGuard::new("retention::needed (what nothing held needs)");
-    while r.is_ok() && !tx.txn.is_memory() {
-        if !crate::retention::needed::may_be_due(tx.core) {
-            break;
-        }
-        r = then(r, || crate::closure::settle(tx));
-        let mut acted = Vec::new();
-        r = r.and_then(|v| crate::retention::needed::settle(tx).map(|w| {
-            acted = w;
-            v
-        }));
-        if acted.is_empty() {
-            break;
-        }
-        // each thing acts at most four times (destroyed or back, a wait noted, gone or stripped, its wait dropped)
-        let n = tx.core.tables.needed.as_ref().map_or(0, |t| t.len() as u64);
-        r = then(r, || Ok(guard.round(acted, || (4 * n + 4, format!("{n} things")))?));
-    }
-    if !tx.txn.is_memory() {
-        r = then(r, || crate::actors::settle(tx));
-    }
-    then(r, || crate::retention::drops::settle(tx))
-}
-
-/// The transaction's end, step 5 (notes/engine.md): what follows every change above, settled
-/// and stored.
-fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
-    r = then(r, || crate::retention::persist_gone(tx));
-    // the listing bounds the clock passed, told (`listing::Ends`), a fire's versions refolded
-    r = then(r, || listing::settle_ends(tx));
-    r = then(r, || edits::settle(tx));
-    // freed links judged once every rebuild ran: a walked one keeps no key here
-    r = then(r, || crate::retention::freed::settle(tx));
-    r = then(r, || crate::retention::names::settle(tx));
-    r = then(r, || crate::apply::settle_forgotten(tx));
-    r = then(r, || crate::retention::handed::settle(tx));
-    // the node closure follows every change above (spec/sync-set.md §2), and holds
-    // what this transaction made
-    r = then(r, || crate::closure::settle(tx).and_then(|()| crate::closure::check_written(tx)));
-    // what stopped pending above loses its carriers
-    if !tx.txn.is_memory() {
-        r = then(r, || crate::apply::carriers::settle(tx));
-    }
-    // the blob waits of what pends no more go (`apply::walks::settle`)
-    crate::apply::walks::settle(tx);
-    // the held writes follow every change of what is held above, so a verdict reads them from
-    // the rows (`bounds::settle_changed`); then the history rows
-    r = then(r, || crate::retention::bounds::settle_changed(tx));
-    r = then(r, || crate::retention::leaving::date_due(tx));
-    // the cursors follow the rows dated last
-    r = then(r, || crate::retention::leaving::settle(tx));
-    tx.core.work.dating = Default::default();
-    r
-}
-
-/// The transaction's end, step 6 (notes/engine.md): what the steps above settled, stored.
-fn end_store<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
-    // each aspect a changed commit has a part on moves its ground mark (`per_unit::ground`)
-    if !tx.txn.is_memory() {
-        r = then(r, || {
-            crate::per_unit::ground::settle(tx);
-            Ok(())
-        });
-    }
-    // every state written above stored in its form (`Tx::settle_states`)
-    r = then(r, || tx.settle_placements().and_then(|()| tx.settle_states()));
-    let flipped = std::mem::take(&mut tx.core.work.flipped);
-    if !flipped.is_empty() {
-        tx.core.events.queue(crate::events::Event::Changed { cause: crate::events::Cause::Validity, changed: flipped.into_iter().collect() });
-    }
-    r = then(r, || listing::tell_changed(tx));
-    r
-}
-
 impl Engine {
     /// Transactions of the engine's store since the open that changed anything.
     pub fn committed(&self) -> u64 {
@@ -1346,87 +952,6 @@ impl Engine {
             true => Err(Error::Store(osis_store::Error::Broken)),
             false => Ok(()),
         }
-    }
-
-    /// Takes `units` (the pieces of work a transaction does: a commit arriving or woken, a tick's
-    /// timer, a record learned) in one transaction, `take` doing a list of them. A fault there
-    /// (`Error::is_fault`: this build's, never a store failure) is a unit's: each is taken again
-    /// alone, in a transaction of its own (`Core::alone`), and one that faults so is set aside (`aside`,
-    /// given the fault): its work is left undone until the next open, and the app told. A fault
-    /// no unit brings alone is told as well. The outputs of the transactions that committed.
-    /// `taken`: the units were taken out of memory outside the transaction (what woke pending
-    /// commits, `apply::waits::wake`; loose records come to be awaited): an error left from here
-    /// (a store failure, an `aside` failing) closes the node (`shut`), so what was taken is
-    /// derived again at the next open, never lost while the node stays up (spec/commits.md §4:
-    /// every arrival that applies examines again what waits for it).
-    pub(crate) fn take_units<U: Clone, T>(&mut self, units: Vec<U>, taken: bool, mut take: impl FnMut(&mut Tx<'_>, Vec<U>) -> Result<T>, aside: impl FnMut(&mut Engine, U, Error) -> Result<()>) -> Result<Vec<T>> {
-        self.in_step(|e| {
-            let r = match e.run(|tx| take(tx, units.clone())) {
-                Err(err) if err.is_fault() => e.split_units(units, err, Error::is_fault, take, aside),
-                r => r.map(|v| vec![v]),
-            };
-            e.shut |= taken && r.is_err();
-            r
-        })
-    }
-
-    /// `f` taking one unit alone (`Core::alone`).
-    pub(crate) fn alone<T>(&mut self, f: impl FnOnce(&mut Engine) -> T) -> T {
-        let was = std::mem::replace(&mut self.core.alone, true);
-        let r = f(self);
-        self.core.alone = was;
-        r
-    }
-
-    /// `take_units` past a transaction taking `units` together that failed for `fault`: each
-    /// taken alone (`alone`), set aside where that fails as `aside_if` says.
-    pub(crate) fn split_units<U: Clone, T>(&mut self, units: Vec<U>, fault: Error, aside_if: fn(&Error) -> bool, mut take: impl FnMut(&mut Tx<'_>, Vec<U>) -> Result<T>, mut aside: impl FnMut(&mut Engine, U, Error) -> Result<()>) -> Result<Vec<T>> {
-        // one unit too: taken together it did the work of the commits it woke
-        let mut out = Vec::new();
-        let mut told = false;
-        for u in units {
-            match self.alone(|e| e.run(|tx| take(tx, vec![u.clone()]))) {
-                Ok(v) => out.push(v),
-                Err(e) if aside_if(&e) => {
-                    aside(self, u, e)?;
-                    told = true;
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        if !told {
-            crate::apply::tell_fault(&mut self.core, None, Vec::new(), &fault);
-        }
-        Ok(out)
-    }
-
-    /// A writer step begins (a transaction, a follow, a timer): the writer's time set to the
-    /// wall clock, at which everything the step judges and stamps is (`Core::now`). The time.
-    pub(crate) fn step_to_now(&mut self) -> u64 {
-        let now = self.wall().0;
-        self.core.time.set(now);
-        self.core.mono = self.clock.mono();
-        now
-    }
-
-    /// While the guard lives, this thread judges at the later of the wall clock and the writer's
-    /// time (`memo::Clock::judging`), as a read on a view does (`View`): the writer's time and
-    /// wakes stay as they are. None inside a computation, which judges at its own time.
-    pub(crate) fn judging(&self) -> Option<memo::Judging> {
-        (!memo::computing()).then(|| self.core.time.judging(self.wall().0.max(self.core.time.writer())))
-    }
-
-    /// `f` over the stamped state, judged as a read is (`judging`): `View`'s reads of the state
-    /// alone, on the live state.
-    pub(crate) fn judged<T>(&self, f: impl FnOnce(&State) -> T) -> T {
-        let _j = self.judging();
-        f(&self.core.st)
-    }
-
-    /// `f` judged as a read is (`judging`).
-    pub(crate) fn judging_now<T>(&mut self, f: impl FnOnce(&mut Engine) -> T) -> T {
-        let _j = self.judging();
-        f(self)
     }
 
     /// `f`'s answer for `k`, kept in `memo` while everything it read stands (`osis_base::memo`):
@@ -1500,9 +1025,20 @@ impl Engine {
         {
             self.checks.load(true);
         }
-        self.reload()?;
-        // a reload inside a transaction is no step's end
-        self.settle_outside()?;
+        let rebuilt = match self.load_core(false) {
+            // a persisted index that does not decode is rebuilt from the commit records
+            Err(Error::Corrupt(_)) => self.load_core(true)?,
+            r => r?,
+        };
+        // the node closure walked afresh (`closure::settle`); where it was rebuilt, the states judged by other rules
+        // re-joined and the index persisted for the next open
+        self.run(|tx| {
+            let Some(stale) = rebuilt else { return Ok(()) };
+            for (tid, ak) in &stale {
+                crate::apply::rejoin(tx, tid, ak)?;
+            }
+            index::write_all(tx)
+        })?;
         #[cfg(debug_assertions)]
         {
             self.checks.load(false);
@@ -1588,346 +1124,10 @@ impl Engine {
         self.core.events.test_subscribe_with(pending)
     }
 
-    /// The units pulled anew since the last call (`flows::pull_anew`), keeping them from now on
-    /// (a test peer's stand-in for sync's fetch from the start).
-    #[doc(hidden)]
-    pub fn take_pulled_anew(&mut self) -> BTreeSet<crate::sync::Unit> {
-        self.core.faults.pulled_anew.replace(BTreeSet::new()).unwrap_or_default()
-    }
-
-    /// What `f` returns, run as a read: in a store transaction dropped after, and whatever `f`
-    /// changed in memory undone (`Core::rollback_to`), so it changes nothing. A read does none
-    /// of a transaction's end work (`run`): that work follows changes, and a read keeps none.
-    /// Caches it filled stay (they hold what is stored). Only for an `f` that changes nothing it
-    /// should keep: a change (a lazy take-up) would be undone, dropping every cache, at each call,
-    /// so a debug build panics at one that changed anything it undoes, the store or blobs.
-    pub(crate) fn read<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
-        self.judging_now(|e| e.read_now(f))
-    }
-
-    /// `read` at the time this thread judges at.
-    fn read_now<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
-        let _s = osis_base::costs::span("read");
-        self.open_check()?;
-        let reads = osis_store::Reads::start();
-        let stretch = memo::Undoable::start();
-        let start = self.core.mark();
-        let txn = self.store.transaction(&mut self.store_rng)?;
-        let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
-        let r = sound(&reads, f(&mut tx));
-        // a read that changed something would have its change undone, and every cache dropped, at
-        // every call
-        #[cfg(debug_assertions)]
-        {
-            let mut moved = tx.core.moved_since(&start);
-            moved.extend(tx.txn.wrote().then_some("store"));
-            moved.extend(tx.blobs.changed().then_some("blobs"));
-            assert!(moved.is_empty(), "Engine::read changed {moved:?}");
-        }
-        drop(tx);
-        self.core.rollback_to(start);
-        stretch.end(true);
-        r
-    }
-
-    /// Runs `f` in one store transaction; events go out once it is durable. The outermost
-    /// transaction of a writer step ends the step (`end_step`), committed or not, and lands with
-    /// it. `Err` only where the transaction did not land, or its outcome is unknown
-    /// (`Store(Unknown)`).
-    #[cfg_attr(debug_assertions, track_caller)]
-    pub fn run<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
-        #[cfg(debug_assertions)]
-        let caller = std::panic::Location::caller();
-        self.in_step(|e| e.run_tx(f, #[cfg(debug_assertions)] caller))
-    }
-
-    /// What this node commits from now on is seen by what follows, but nothing is durable, and no
-    /// event sent, until `land`: a sync step's (notes/sync-driver.md, The step), or an engine
-    /// call's of its own (`landing`).
-    pub fn stage(&mut self) {
-        self.store.stage();
-        self.core.events.stage();
-    }
-
-    /// Makes what was committed since `stage` durable, in this store and the ciphertext store at
-    /// once, all or none. A failure closes the node, and a node closed since lands nothing: a
-    /// commit that failed may be in one store alone, and what followed it in memory is lost.
-    pub fn land(&mut self) -> Result<()> {
-        let r = match self.shut {
-            true => Err(osis_store::Error::Broken),
-            false => self.blobs.land(&mut self.store, &mut self.store_rng),
-        };
-        self.shut |= r.is_err();
-        self.core.events.landed(r.is_ok());
-        Ok(r?)
-    }
-
-    /// `f`, what it commits landing at its end, or with the call it runs inside. What `f`
-    /// committed lands though `f` fails, unless that closed the node: each transaction stands
-    /// alone.
-    fn landing<T>(&mut self, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
-        if self.store.staging() || self.closed() {
-            return f(self);
-        }
-        self.stage();
-        let r = f(self);
-        let landed = self.land();
-        r.and_then(|v| landed.map(|()| v))
-    }
-
-    /// Begins a delivery's batch, one input: this node trusts nothing of what the writer steps take until `end_batch`
-    /// (spec/validity.md §5.1), and writes nothing of its own until then (`own`).
-    pub fn begin_batch(&mut self) {
-        self.core.batch = true;
-    }
-
-    /// Ends a delivery's batch (`begin_batch`): what stands is trusted, and what this node owes of its own is written
-    /// (`write_own`). Whether anything ran.
-    pub fn end_batch(&mut self) -> Result<bool> {
-        self.core.batch = false;
-        self.landing(Engine::batch_ends)
-    }
-
-    /// The end of a batch (`Core::batch_ends`), then this node's own writes.
-    fn batch_ends(&mut self) -> Result<bool> {
-        let moved = !self.partway() && self.core.batch_ends();
-        self.core.own_owed.ends |= moved;
-        self.write_own()
-    }
-
-    /// `f` as one writer step: its transactions end no step of their own, the step ends once
-    /// `f` returns, whatever it returns (`step_end`). A caller that takes a transaction's fault
-    /// as its own (`take_units`, `tick`, an ingest) runs so: a fault of the step's end is none of
-    /// its transactions'.
-    pub(crate) fn in_step<T>(&mut self, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
-        self.landing(|e| {
-            e.depth += 1;
-            let r = f(e);
-            e.depth -= 1;
-            e.end_step();
-            r
-        })
-    }
-
-    /// `step_end`, its failure the node's (`after_commit`). A step whose work failed ends too:
-    /// what its rollback left due (a walk taken on in it, put back) is taken there, so no work
-    /// waits for a later step. None on a closed node.
-    fn end_step(&mut self) {
-        if self.closed() {
-            return;
-        }
-        let r = self.step_end();
-        self.after_commit(r);
-    }
-
-    /// The outcome of work after a call's commit landed: a failure is the node's, never the
-    /// call's (a store failure closes the node: what the work took out of memory is derived again
-    /// at the next open; a fault is told).
-    pub(crate) fn after_commit(&mut self, r: Result<()>) {
-        let Err(e) = r else { return };
-        self.shut |= e.is_store();
-        if e.is_fault() {
-            crate::apply::tell_fault(&mut self.core, None, Vec::new(), &e);
-            self.core.events.flush();
-        }
-    }
-
-    /// The end of a writer step (the outermost `run`, or a move between transactions,
-    /// `moved_between`): the tables whose acts run outside a transaction act while any is due
-    /// (`settle_outside`), whichever entry point began the step; then, outside a delivery's
-    /// batch, the step's own writes (`write_own`). In a transaction taking one unit alone
-    /// (`Core::alone`), the step's end is no part of that unit.
-    fn step_end(&mut self) -> Result<()> {
-        if self.depth > 0 {
-            return Ok(());
-        }
-        self.depth += 1;
-        let was = std::mem::replace(&mut self.core.alone, false);
-        let r = self.settle_outside();
-        self.core.alone = was;
-        self.depth -= 1;
-        // the step is a batch of its own outside a delivery's
-        r.and_then(|()| self.batch_ends().map(drop))
-    }
-
-    /// What sync states between transactions moved (`Engine::passes_in_flight`,
-    /// ...): a transaction runs where a table acting at a transaction's end may be due, and the
-    /// step ends (`step_end`).
-    pub(crate) fn moved_between(&mut self) -> Result<()> {
-        match self.core.tables.may_be_due() {
-            true => self.run(|_| Ok(())),
-            false => self.landing(|e| {
-                e.end_step();
-                Ok(())
-            }),
-        }
-    }
-
-    /// `run`'s transaction.
-    fn run_tx<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>, #[cfg(debug_assertions)] caller: &std::panic::Location<'_>) -> Result<T> {
-        let _s = osis_base::costs::span("tx");
-        // debug builds: what the transaction notes (`osis_base::trace`) is tagged if it rolls back
-        #[cfg(debug_assertions)]
-        let trace_mark = osis_base::trace::len();
-        self.open_check()?;
-        let now = self.step_to_now();
-        let _after;
-        debug_assert!(!self.core.ix.unstored(), "a stored fact changed outside a transaction: its row is never written");
-        // changes made outside a transaction are not this one's to undo
-        self.core.committed();
-        // partway through an input past a writer step's outermost transaction (`own`)
-        self.core.work.own_wait = self.core.batch || self.depth > 1;
-        // a rolled-back transaction leaves what a computation running it read as it was
-        // (`memo::Undoable`: the indexes and the store are put back whole)
-        let reads = osis_store::Reads::start();
-        let undoable = memo::Undoable::start();
-        let start = self.core.mark();
-        // debug builds: whether the transaction changed a state or a part
-        #[cfg(debug_assertions)]
-        let mut changed = false;
-        // debug builds: how many commits it changed
-        #[cfg(debug_assertions)]
-        let mut commits_changed = 0u64;
-        // debug builds: whether the transaction was durable (the index check after it)
-        #[cfg(debug_assertions)]
-        let mut durable = false;
-        // its commit failed: one store may hold it and the other not (`land`)
-        let mut torn = false;
-        let r = match self.store.transaction(&mut self.store_rng) {
-            Ok(txn) => {
-                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
-                // the persisted index follows the in-memory indexes in the same transaction
-                let mut r = sound(&reads, f(&mut tx));
-                // a memo running `f` reads what `f` reads: the transaction's own work around it
-                // (its end's follow-ups, persisting, checks) is no part of `f`'s answer
-                _after = memo::Unrecorded::start();
-                // the end's steps run in a fixed order, and a later step's acts may move what an
-                // earlier table read: a durable transaction runs them again until no verdict's
-                // input moved and nothing entered the node closure, so it leaves no table a key
-                // due
-                let mut ends = osis_base::loop_guard::LoopGuard::new("Engine::run (the transaction's end, to a fixpoint over the verdict tables)");
-                loop {
-                    r = sound(&reads, end_flows(&mut tx, r));
-                    r = sound(&reads, end_drops(&mut tx, r));
-                    r = sound(&reads, end_settle(&mut tx, r));
-                    let moved = tx.core.tables.moved();
-                    // a memory transaction acts on memory parts alone, leaving the rest to the
-                    // next durable one
-                    if r.is_err() || tx.txn.is_memory() || (moved.is_empty() && !crate::closure::entering(&tx)) {
-                        break;
-                    }
-                    // it ends (notes/engine.md, The transaction's end): each round past the
-                    // first follows an act of a later step, and with no bytes arriving each act
-                    // loses held data, takes a pending copy in, or writes an owed own commit:
-                    // rounds by the commits held and pending, which the own writes grow
-                    r = then(r, || Ok(ends.round(moved, || {
-                        let n = (tx.core.ix.commits.len() + tx.core.ix.pending.len()) as u64;
-                        (n + 2, format!("{n} commits held and pending"))
-                    })?));
-                }
-                #[cfg(debug_assertions)]
-                {
-                    durable = !tx.txn.is_memory();
-                }
-                r = end_store(&mut tx, r);
-                #[cfg(debug_assertions)]
-                if r.is_ok() {
-                    commits_changed = tx.core.ix.commits.before().len() as u64;
-                    match crate::apply::check_rebuilt(&mut tx) {
-                        Ok(c) => changed = c && !tx.txn.is_memory(),
-                        Err(e) => r = Err(e),
-                    }
-                }
-                let persisted = {
-                    let _s = osis_base::costs::span("tx: persist index");
-                    then(then(r, || crate::sides::persist(&mut tx)), || index::persist(&mut tx))
-                };
-                match sound(&reads, persisted) {
-                    Ok(v) => {
-                        let Tx { txn, mut blobs, .. } = tx;
-                        let _s = osis_base::costs::span("tx: store commit");
-                        let r = blobs.commit().and_then(|()| txn.commit().map_err(Error::from));
-                        drop(blobs);
-                        torn = r.is_err();
-                        r.map(|()| v)
-                    }
-                    Err(e) => {
-                        self.shut |= tx.blobs.closed();
-                        Err(e)
-                    }
-                }
-            }
-            Err(e) => Err(e.into()),
-        };
-        self.shut |= torn;
-        match r {
-            Ok(v) => {
-                undoable.end(false);
-                self.core.committed();
-                let work = std::mem::take(&mut self.core.work);
-                for t in work.fell {
-                    self.core.fell.insert(t);
-                    self.core.fell.remove(&t);
-                }
-                if work.own_wait {
-                    self.core.own_partway += work.own_made;
-                }
-                // the node closure is settled as of a committed transaction (a rolled-back one
-                // undid its settle)
-                self.core.events.flush();
-                #[cfg(debug_assertions)]
-                {
-                    self.checks.committed(now, changed, commits_changed);
-                    if durable && self.checks.each_tx() {
-                        self.check_index();
-                    }
-                }
-                Ok(v)
-            }
-            Err(e) => {
-                self.core.forget_reach_since(&start);
-                self.core.rollback_to(start);
-                undoable.end(true);
-                #[cfg(debug_assertions)]
-                {
-                    osis_base::trace::mark_since(trace_mark, " (rolled back)");
-                    osis_base::trace::note(|| format!("tx rolled back at {}:{}: {e:?} ({e})", caller.file().rsplit("src/").next().unwrap_or(caller.file()), caller.line()));
-                    self.checks.rolled_back();
-                }
-                Err(e)
-            }
-        }
-    }
-
-    /// A fresh `Core` loaded from the store (`rebuild`: ignoring the persisted index); whether
-    /// it was rebuilt from the commit records.
-    fn load_fresh(&mut self, rebuild: bool) -> Result<Option<Vec<(Tid, Ak)>>> {
-        let mut fresh = self.blank_core((self.wall().0, self.clock.mono()));
-        fresh.events = std::mem::take(&mut self.core.events);
-        fresh.link_actors = std::mem::take(&mut self.core.link_actors);
-        fresh.flows.carry(&mut self.core.flows);
-        // links followed are this session's, as their keys are
-        fresh.followed = std::mem::take(&mut self.core.followed);
-        // the pass place never goes back: passes under way began at places below it
-        fresh.place = self.core.place;
-        fresh.asked.carry(&mut self.core.asked);
-        // the trigger's estimates and due aspects (in memory, an open starts them empty): a write
-        // that failed counted more than landed, which costs a weighing at most
-        fresh.compaction = std::mem::take(&mut self.core.compaction);
-        fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
-        fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
-        // the passes in flight are sync's, stated between transactions
-        fresh.flights = std::mem::take(&mut self.core.flights);
-        // loose records are carried by sync's entries, with the table judging them
-        fresh.loose = std::mem::take(&mut self.core.loose);
-        fresh.applying.carry(&mut self.core.applying);
-        // states loaded as stored: still unchecked
-        #[cfg(debug_assertions)]
-        {
-            fresh.unchecked = std::mem::take(&mut self.core.unchecked);
-        }
-        // and so is what the sync set's walk takes no path through: the fresh closure is built with the same things away
-        self.core = fresh;
+    /// The core loaded from the store into a blank one (`rebuild`: ignoring the persisted index); the aspects to join
+    /// again, where it was rebuilt from the commit records.
+    fn load_core(&mut self, rebuild: bool) -> Result<Option<Vec<(Tid, Ak)>>> {
+        self.core = self.blank_core((self.wall().0, self.clock.mono()));
         let reads = osis_store::Reads::start();
         let r = {
             let txn = self.store.transaction(&mut self.store_rng)?;
@@ -1937,47 +1137,16 @@ impl Engine {
         if r.is_ok() {
             self.core.resumed();
         }
-        crate::apply::load_waits(&mut self.core);
+        // what a load found held has not just arrived
+        self.core.ix.held.take_records();
         #[cfg(debug_assertions)]
         self.core.unchecked.perm.clear();
         self.core.committed();
         r
     }
 
-    /// An empty `Core` begun at `at` (`Core::new`) with this one's identity, sessions and settings.
+    /// An empty `Core` begun at `at` (`Core::new`) with this one's identity and sessions.
     fn blank_core(&self, at: (u64, osis_base::Mono)) -> Core {
-        let mut fresh = Core::new(self.core.id.clone(), at, self.core.session, self.core.expiring, self.store.row_changes());
-        fresh.later_sessions = self.core.later_sessions;
-        fresh.hlc = Hlc::new(self.core.hlc.last());
-        fresh.listeners = self.core.listeners.clone();
-        fresh.refs_watched = self.core.refs_watched;
-        fresh.faults = self.core.faults.reloaded();
-        fresh
-    }
-
-    /// Rebuilds every in-memory cache and index from the store, then opens what the
-    /// seals held give (keeps identity, clock and subscribers; tests call it for what an open reads).
-    #[doc(hidden)]
-    pub fn reload(&mut self) -> Result<()> {
-        let rebuilt = match self.load_fresh(false) {
-            Ok(r) => r,
-            // a persisted index that does not decode is rebuilt from the commit records
-            Err(Error::Corrupt(_)) => self.load_fresh(true)?,
-            Err(e) => return Err(e),
-        };
-        if let Some(stale) = rebuilt {
-            // states judged by other rules re-joined, then the index persisted for the next open
-            self.run(|tx| {
-                for (tid, ak) in &stale {
-                    crate::apply::rejoin(tx, tid, ak)?;
-                }
-                index::write_all(tx)
-            })?;
-        } else {
-            // the node closure walked afresh (`closure::settle`), and walks evaluated or
-            // continued at open saved for the next
-            self.run(|_| Ok(()))?;
-        }
-        Ok(())
+        Core::new(self.core.id.clone(), at, self.core.session, self.core.expiring, self.store.row_changes())
     }
 }

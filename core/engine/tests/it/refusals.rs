@@ -3,7 +3,6 @@
 use crate::common::*;
 use osis_base::{ActorId, Tid, Role, Strong, Value};
 use osis_engine::flows::Lowering;
-use osis_engine::peer::Peer;
 use osis_engine::{Error, Mutation, Result};
 use osis_schema::History;
 use osis_schema::core_types::{self as ct, RetentionEntry, RetentionSetting};

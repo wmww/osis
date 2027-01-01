@@ -6,7 +6,6 @@ use osis_base::{BlobId, ChunkParams, Classified, ErrorClass, Link, LinkSite, Tid
 use osis_blob::{BlobWriter, Class, Framing, MemoryBlobs};
 use osis_crdt::{AnyView, Dot, Fragment, PageParams, PageSink, Session, Source, Writer};
 use osis_engine::Reason;
-use osis_engine::peer::{Package, Peer};
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 

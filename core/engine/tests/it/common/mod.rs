@@ -6,12 +6,14 @@
 
 use osis_base::{Ak, Role, Tid, Time, Value};
 use osis_commit::Kind;
-use osis_engine::peer::{Package, Peer};
+pub use osis_engine::engine::Package;
+pub use peer::Peer;
 use osis_schema::core_types as ct;
 use osis_schema::{Aspect, StaticSchema};
 
 pub mod ear;
 pub mod forge;
+pub mod peer;
 pub mod world;
 
 pub const T0: Time = Time(1_700_000_000_000);
