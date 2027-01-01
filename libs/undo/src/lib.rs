@@ -45,7 +45,8 @@ pub struct Undo(Arc<Mutex<VecDeque<Act>>>);
 /// A commit made here.
 #[derive(Clone, Debug)]
 struct Act {
-    id: CommitId,
+    /// None: nobody knows whether it was made (`Error::OutcomeUnknown`), so neither that it is the last nor that one before it is.
+    id: Option<CommitId>,
     on: BTreeSet<(Tid, Ak)>,
     /// The things it made.
     made: BTreeSet<Tid>,
@@ -120,23 +121,25 @@ impl Undo {
         // (held throughout, so two steps at once take back two acts)
         let mut acts = self.acts();
         let Some((back, depth)) = next(&acts, db, db, of, step)? else { return Ok(None) };
-        let mut w = db.write();
-        w.revert(back)?;
-        let Some(id) = w.commit()? else { return Ok(None) };
-        let touched = match acts.iter().find(|a| a.id == back) {
+        let on = match acts.iter().find(|a| a.id == Some(back)) {
             Some(a) => a.on.clone(),
             None => one(db, back)?.iter().flat_map(Commit::parts).map(|(t, ak, _)| (t, ak.clone())).collect(),
         };
-        push(&mut acts, Act { id, on: touched, made: BTreeSet::new(), reverts: Some(back), depth: depth + 1 });
-        Ok(Some(id))
+        let mut w = db.write();
+        w.revert(back)?;
+        made(&mut acts, w.commit(), Act { id: None, on, made: BTreeSet::new(), reverts: Some(back), depth: depth + 1 })
     }
 }
 
-fn push(acts: &mut VecDeque<Act>, a: Act) {
-    acts.push_back(a);
-    while acts.len() > ACTS {
-        acts.pop_front();
+/// Remembers `a`, committed as `r` says: none that changed nothing or did not apply.
+fn made(acts: &mut VecDeque<Act>, r: Result<Option<CommitId>>, a: Act) -> Result<Option<CommitId>> {
+    if let Ok(Some(_)) | Err(Error::OutcomeUnknown) = r {
+        acts.push_back(Act { id: r.as_ref().ok().copied().flatten(), ..a });
+        while acts.len() > ACTS {
+            acts.pop_front();
+        }
     }
+    r
 }
 
 /// The commit `step` in `of` reverts, and how many reverts deep it is.
@@ -144,7 +147,7 @@ fn next(acts: &VecDeque<Act>, db: &Osis, r: &Reads, of: &Scope, step: Step) -> R
     // those reverted by one in effect: a revert is newer than what it reverts
     let mut out = BTreeSet::new();
     for a in acts.iter().rev() {
-        let gone = out.contains(&a.id);
+        let gone = a.id.is_some_and(|id| out.contains(&id));
         if !gone {
             out.extend(a.reverts);
         }
@@ -152,7 +155,8 @@ fn next(acts: &VecDeque<Act>, db: &Osis, r: &Reads, of: &Scope, step: Step) -> R
             continue;
         }
         match step.at(a.depth, gone, things(of).iter().any(|t| a.made.contains(t))) {
-            Found::This => return Ok(Some((a.id, a.depth))),
+            _ if a.id.is_none() => return Err(Error::NotUndoable),
+            Found::This => return Ok(a.id.map(|id| (id, a.depth))),
             Found::Nothing => return Ok(None),
             Found::Older => {}
         }
@@ -175,7 +179,7 @@ fn before(acts: &VecDeque<Act>, db: &Osis, r: &Reads, of: &Scope, step: Step) ->
         for c in &page.items {
             from = Start::Before(c.place);
             // (who holds which role is no change to take back)
-            if c.parts().all(|(_, ak, _)| *ak == GRANTS.name()) || acts.iter().any(|a| a.id == c.id) {
+            if c.parts().all(|(_, ak, _)| *ak == GRANTS.name()) || acts.iter().any(|a| a.id == Some(c.id)) {
                 continue;
             }
             if !me.made(c) {
@@ -291,10 +295,6 @@ impl<'d> Write<'d> {
     pub fn commit(self) -> Result<Option<CommitId>> {
         // Invariant: whoever sees the commit finds it here, as they wait for this lock
         let mut acts = self.undo.acts();
-        let id = self.w.commit()?;
-        if let Some(id) = id {
-            push(&mut acts, Act { id, on: self.on, made: self.made, reverts: None, depth: 0 });
-        }
-        Ok(id)
+        made(&mut acts, self.w.commit(), Act { id: None, on: self.on, made: self.made, reverts: None, depth: 0 })
     }
 }

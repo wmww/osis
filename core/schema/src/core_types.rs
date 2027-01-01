@@ -170,7 +170,8 @@ codec_struct! {
     pub struct Caps { 0 policy: BTreeMap<String, u64>, 1 things: BTreeMap<Weak, ThingCaps> }
 }
 codec_struct! {
-    /// One entry of `clients^.0` (spec/data-model.md §9): a thin client's secret hash and end.
+    /// A program that may use the node from elsewhere (`CLIENTS`): the hash of the secret it shows (`Secret::hash`), until when it may
+    /// (`None`: for good), and the thing made for it, whose actor it is.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Client { 0 secret_hash: [u8; 32], 1 until: Option<Time>, 2 thing: Weak }
 }

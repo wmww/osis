@@ -1,5 +1,5 @@
 # What the API has and the model does not
-> Summary: Seven acts or nouns of the public API that vision/abstract-model.md lacks or has otherwise, met while deriving the API from it (notes/api.md, The listing). Each is a question for Tess.
+> Summary: Eight acts or nouns of the public API that vision/abstract-model.md lacks or has otherwise, met while deriving the API from it (notes/api.md, The listing). Each is a question for Tess.
 > Priority: normal
 > Tags: api, tess-call
 
@@ -10,3 +10,4 @@
 5. **Giving a role to an actor by its ID alone.** In the model that needs nothing but the ID. As built the actor has to be met first, by a link or by a thing both read, and the API shows that (`UnknownActor`, `knows`). Should a node be able to ask for an actor it has only heard the name of?
 6. **A new address for a node** (`rotate_peer_address`). Whoever has a node's address can look for it on the network until the node changes its key. A user may want that after a falling-out. Should it stay a call, or be something the node root holds, so that writing it is how it changes? Or should it go?
 7. **A write that counts no more.** Somebody writes while offline, was put out meanwhile, and the write counts nowhere. History shows only what every node would show, so its own writer cannot read it again either, and a notification says to make it again. Should a node go on showing its user what they wrote, for as long as it holds it, apart from history?
+8. **Who is behind an actor.** A thing's grants name actors. An actor may be a team, and whoever may read the team's thing may see who is in it. But nothing leads from the actor to that thing, so to answer "who can see this?" the app asks every tag it holds which actors it has, and says "someone" for a team kept elsewhere. Should a node that reads the thing be able to go from the actor to it? It would tell nobody anything new.

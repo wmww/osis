@@ -677,7 +677,7 @@ impl Data {
 /// In `w`, by the admin creating `t`: the setting a thing kit makes starts with, keeping what any
 /// aspect replaces a day after, so Undo can write it back (without a setting nothing replaced is kept).
 pub fn start_setting(w: &mut Write<'_>, t: Tid) -> Result<()> {
-    let day = osis::History::AfterReplaced(std::time::Duration::from_secs(86_400));
+    let day = osis::core::History::AfterReplaced(std::time::Duration::from_secs(86_400));
     let entry = osis::core::RetentionEntry { history: Some(day), ..Default::default() };
     let setting = osis::core::RetentionSetting { default: Some(entry), ..Default::default() };
     w.at(t, osis::core::RETENTION).set(&setting)

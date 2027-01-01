@@ -4,7 +4,7 @@
 use crate::cbor::encode;
 use crate::ids::{ActingKeyId, CommitId};
 use crate::value::Value;
-use crate::{ErrorClass, Role, hash};
+use crate::{Role, hash};
 use std::fmt;
 use std::sync::Arc;
 
@@ -13,17 +13,21 @@ pub const ACTOR_ID_LEN: usize = 32;
 /// Characters of its text form.
 const TEXT_LEN: usize = 43;
 
-/// An actor's identity: the hash of its record (spec/wire.md §3). `Display` and `parse` give its text form.
+/// Names whoever can act and be given a role: a node, a link, those with a role on a thing (`Osis::make_actor`), or the public. The same
+/// everywhere, so it can be kept and handed on. Its text form is 43 characters.
+// The hash of its record (spec/wire.md §3).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ActorId([u8; ACTOR_ID_LEN]);
 
 impl ActorId {
-    /// The public (spec/permissions.md §1.1), as whom everybody may act: a freestanding actor whose keys everybody holds. The hash of
-    /// `osis_crypto::public_record`.
+    /// The public: everybody may act as it.
+    // A freestanding actor whose keys everybody holds (spec/permissions.md §1.1): the hash of `osis_crypto::public_record`.
     pub const PUBLIC: ActorId = ActorId([97, 176, 155, 196, 21, 85, 226, 91, 152, 97, 200, 86, 199, 112, 157, 216, 248, 167, 55, 93, 85, 199, 123, 203, 47, 98, 24, 67, 176, 45, 179, 68]);
     /// Nobody: no record hashes to it, so nothing signs as it.
+    #[doc(hidden)]
     pub const NONE: ActorId = ActorId([0; ACTOR_ID_LEN]);
 
+    /// Whether it is the public.
     pub fn is_public(&self) -> bool {
         *self == ActorId::PUBLIC
     }
@@ -31,13 +35,14 @@ impl ActorId {
     pub const fn from_bytes(b: [u8; ACTOR_ID_LEN]) -> ActorId {
         ActorId(b)
     }
+    /// Its 32 bytes.
     pub const fn as_bytes(&self) -> &[u8; ACTOR_ID_LEN] {
         &self.0
     }
     /// Parses the 43-character text form.
-    pub fn parse(s: &str) -> Result<ActorId, ActorIdParseError> {
+    pub fn parse(s: &str) -> Result<ActorId, crate::ParseError> {
         let bytes = (s.len() == TEXT_LEN).then(|| crate::base64url::decode(s)).flatten();
-        bytes.and_then(|b| b.try_into().ok()).map(ActorId).ok_or(ActorIdParseError)
+        bytes.and_then(|b| b.try_into().ok()).map(ActorId).ok_or(crate::ParseError("an actor's ID"))
     }
 }
 
@@ -55,19 +60,9 @@ impl fmt::Debug for ActorId {
 }
 
 impl std::str::FromStr for ActorId {
-    type Err = ActorIdParseError;
-    fn from_str(s: &str) -> Result<ActorId, ActorIdParseError> {
+    type Err = crate::ParseError;
+    fn from_str(s: &str) -> Result<ActorId, crate::ParseError> {
         ActorId::parse(s)
-    }
-}
-
-/// Text that names no actor.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ActorIdParseError;
-crate::impl_error!(ActorIdParseError, "invalid actor ID text form");
-impl crate::Classified for ActorIdParseError {
-    fn class(&self) -> ErrorClass {
-        ErrorClass::BadInput
     }
 }
 
@@ -378,7 +373,7 @@ mod tests {
         assert_eq!((a.to_string().len(), ActorId::parse(&a.to_string())), (43, Ok(a)));
         assert!(crate::Tid::parse(&a.to_string()).is_err());
         for bad in ["", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef", &"-".repeat(43), &"=".repeat(43)] {
-            assert_eq!(ActorId::parse(bad), Err(ActorIdParseError), "{bad}");
+            assert_eq!(ActorId::parse(bad), Err(crate::ParseError("an actor's ID")), "{bad}");
         }
     }
 

@@ -1,9 +1,9 @@
 //! Undo and redo at the osis API (notes/undo.md): the last act first, remembered or from history, and never an older one.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use osis::core::{HOLDS, RETENTION, RetentionEntry, RetentionSetting};
+use osis::core::{HOLDS, History, RETENTION, RetentionEntry, RetentionSetting};
 use osis::internals::ManualClock;
-use osis::{Ak, CommitId, Error, History, Osis, Scope, Strong, Tid, Time, Value};
+use osis::{Ak, CommitId, Error, Osis, Scope, Strong, Tid, Time, Value};
 use osis::internals::MemStore;
 use osis_undo::Undo;
 use std::sync::Arc;
@@ -267,4 +267,38 @@ fn a_clients_acts_are_its_own() {
     assert_eq!(Undo::default().undo(&db, &on), Err(Error::NotUndoable), "its own, written over, and not the client's");
     assert!(Undo::default().undo(&cl, &on).unwrap().is_some());
     assert_eq!(get(&db, t, "t:x.0"), Some(1));
+}
+
+/// A write whose outcome nobody knows may be the last act: nothing older is taken back in its place, until the user did something there again.
+#[test]
+fn a_write_of_unknown_outcome_is_not_passed_over() {
+    use osis::internals::{Fault, Faults};
+    let faults = Faults::new();
+    let store = osis::internals::faulty_store(faults.clone());
+    let (db, _) = node(&store, false);
+    let u = Undo::default();
+    let t = thing(&db, &u, &[]);
+    set(&db, &u, t, "t:x.0", 1);
+    set(&db, &u, t, "t:y.0", 1);
+    let mut n = 0;
+    // the first durable write of a commit that leaves it unknown
+    let db = loop {
+        faults.at(n, Fault::Unsynced);
+        let mut w = u.write(&db);
+        w.at(t, key("t:x.0")).set(&Value::Int(2)).unwrap();
+        let r = w.commit();
+        faults.revive();
+        if r == Err(Error::OutcomeUnknown) {
+            db.close();
+            break node(&store, true).0;
+        }
+        assert!(r.is_ok(), "{r:?}");
+        n += 1;
+    };
+    assert_eq!(u.undo(&db, &one(t, "t:x.0")), Err(Error::NotUndoable));
+    assert_eq!(u.redo(&db, &one(t, "t:x.0")), Err(Error::NotUndoable));
+    assert!(u.undo(&db, &one(t, "t:y.0")).unwrap().is_some(), "it was not on that one");
+    set(&db, &u, t, "t:x.0", 3);
+    assert!(u.undo(&db, &one(t, "t:x.0")).unwrap().is_some());
+    assert_eq!(u.undo(&db, &one(t, "t:x.0")), Err(Error::NotUndoable), "then it is the last again");
 }

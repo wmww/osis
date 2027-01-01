@@ -1,7 +1,7 @@
 use osis::internals::Internals as _;
 use super::*;
-use osis::core::RETENTION;
-use osis::{Body, CommitId, Error, History, LinkOpts, PurgeBy, Role, Scope, Start, Tid};
+use osis::core::{History, RETENTION};
+use osis::{Body, CommitId, Error, LinkOpts, PurgeBy, Role, Scope, Start, Tid};
 use osis_chat::schema::{self, Deletes, EditMode, MSG, SETTINGS};
 use osis_chat::*;
 

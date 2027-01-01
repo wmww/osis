@@ -1491,7 +1491,7 @@ fn status_says_what_is_true_now() {
 #[test]
 fn history_is_listed_only_where_retention_keeps_it() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
-    let keep = crate::common::setting(&[(crate::world::ASPECTS[0], osis::History::Forever)]);
+    let keep = crate::common::setting(&[(crate::world::ASPECTS[0], osis::core::History::Forever)]);
     crate::common::TestWrites::commit_with(w.db(0), |x| x.at(t, osis::core::RETENTION).set(&keep)).unwrap();
     w.quiet();
     let mut by = Vec::new();
@@ -2131,9 +2131,9 @@ fn a_thing_whose_mint_admin_is_gone_works_as_any() {
 fn each_history_option_keeps_its_property() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     let (kept, gone) = (crate::common::untyped("w:k.0"), crate::common::untyped("w:p.0"));
-    let mut x = crate::common::setting(&[("w:k.0", osis::History::Forever)]);
+    let mut x = crate::common::setting(&[("w:k.0", osis::core::History::Forever)]);
     // whatever the history promised beside it
-    x.rules.insert(crate::common::ak("w:p.0"), osis::core::RetentionEntry { history: Some(osis::History::Forever), purge_on_replace: true, ..Default::default() });
+    x.rules.insert(crate::common::ak("w:p.0"), osis::core::RetentionEntry { history: Some(osis::core::History::Forever), purge_on_replace: true, ..Default::default() });
     crate::common::TestWrites::commit_with(w.db(0), |c| c.at(t, osis::core::RETENTION).set(&x)).unwrap();
     w.quiet();
     for i in 0..3 {

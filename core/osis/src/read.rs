@@ -204,7 +204,7 @@ impl ReadAs {
     pub(crate) fn read<R>(self, db: &Reads, f: impl FnOnce(&mut Reader<'_>) -> Result<R>) -> Result<R> {
         let r = f(&mut self.at(&db.inner, db.shown()?));
         db.tell_found();
-        r
+        r.map_err(|e| db.why(e))
     }
 }
 

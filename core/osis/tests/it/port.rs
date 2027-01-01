@@ -855,7 +855,7 @@ fn text(x: &str) -> Value {
 /// A thing keeping its signal's fires and `x:v.0`'s writes for good: `x:v.0` set twice, the
 /// signal fired twice and its first fire replaced; the first fire's id.
 fn history(db: &Osis) -> (Tid, osis::CommitId) {
-    let keep = crate::common::setting(&[("x:log~0", osis::History::Forever), ("x:v.0", osis::History::Forever)]);
+    let keep = crate::common::setting(&[("x:log~0", osis::core::History::Forever), ("x:v.0", osis::core::History::Forever)]);
     let t = db
         .commit_with(|w| {
             let t = w.create_held()?;

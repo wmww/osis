@@ -100,21 +100,21 @@ impl Osis {
         Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: None, created: Vec::new(), refused: None }
     }
 
-    /// Destroys `tid` for everyone: every node drops the thing, whole, and ignores what is written on it later.
+    /// Destroys `thing` for everyone: every node drops it, whole, and ignores what is written on it later.
     /// It cannot be undone. What its actors wrote stands, and they act no more. Only an admin of the thing may destroy it (`Permission`
-    /// otherwise); a thing destroys itself. A thing created with an expiry is destroyed the same way then.
-    pub fn destroy(&self, tid: Tid) -> Result<()> {
+    /// otherwise). A thing created with an end (`Write::create`) is destroyed the same way then.
+    pub fn destroy(&self, thing: Tid) -> Result<()> {
         if !self.has_store() {
-            return self.forward(crate::port::method::DESTROY, (tid,));
+            return self.forward(crate::port::method::DESTROY, (thing,));
         }
         let ra = self.read_as();
         self.locked(|l| {
             let e = l.engine();
-            if e.core.created(&tid).is_none() || ra.acting.is_some() && ra.on(&self.inner, e)?.hidden(tid) {
-                return Err(Error::UnknownThing(tid));
+            if e.core.created(&thing).is_none() || ra.acting.is_some() && ra.on(&self.inner, e)?.hidden(thing) {
+                return Err(Error::UnknownThing(thing));
             }
             let mut m = Mutation::new();
-            m.destroy(tid)?;
+            m.destroy(thing)?;
             if let Some(a) = ra.acting {
                 m.confine(a);
             }
@@ -189,9 +189,8 @@ impl<'d> Write<'d> {
     /// Writes as `actor`, whom others then see as the author; this node has to be it, or have write on the thing it is
     /// the actor of. Without it, the write is by whichever actor may make all of it: with the best role, then with the
     /// fewest others between it and this node.
-    pub fn act_as(&mut self, actor: ActorId) -> &mut Self {
+    pub fn act_as(&mut self, actor: ActorId) {
         self.acts_as = Some(actor);
-        self
     }
 
     /// The things the ops name: where the write goes.
@@ -304,14 +303,12 @@ impl<'d> Write<'d> {
         i
     }
 
-    /// A new thing with admin `admin` (its mint admin), stored with this commit: an actor this node writes as
-    /// (`Invalid` at commit otherwise), `actor()` or that of a thing it has write on (`actors`). The write is by that
-    /// actor. The mint admin is an ordinary admin, removable like any
-    /// other.
+    /// A new thing with admin `admin`, made by this commit, which is by that actor. It has to be one this node writes as
+    /// (`Invalid` at commit otherwise): `actor()`, or that of a thing it has write on (`actors`). It is an admin as any,
+    /// and its role can be taken away.
     ///
     /// With `ends` the thing ends then, whole and with everything written on it, at every node,
-    /// and nothing can keep it longer: the end is part of what makes its tid. `Invalid` when the
-    /// time is not in the future.
+    /// and nothing can keep it longer or change that. `Invalid` when the time is not in the future.
     ///
     /// Whoever reads the thing `admin` is the actor of reads it, and until it is first
     /// shared directly it may be up to ten times lighter to make and sync than one shared directly.

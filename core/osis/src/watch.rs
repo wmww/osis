@@ -484,7 +484,7 @@ impl Reads {
         drop(osis_base::costs::span("read: engine"));
         let ra = self.read_as();
         let (a, what, stamp) = self.recorded(self.shown(), |seen| seen.v.clone().recorded(|| read(&mut ra.at(&self.inner, seen))))?;
-        let a = a.and_then(|a| a);
+        let a = a.and_then(|a| a).map_err(|e| self.why(e));
         let (key, last) = (key(), digest(&a));
         let id = {
             let mut new = lock(&r.new);

@@ -117,7 +117,7 @@ fn purged_part_lists_until_its_expiry() {
     let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
     let k = ak("t:x.0");
     let t = db.commit_with(|w| w.create_held()).unwrap();
-    db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&setting(&[("t:x.0", osis::History::Forever)]))).unwrap();
+    db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&setting(&[("t:x.0", osis::core::History::Forever)]))).unwrap();
     let set = |v: i64, expires: bool| {
         let mut w = db.write();
         w.at(t, crate::common::of(&k)).ends(expires.then_some(osis::Time(T0 + 60_000))).set(&Value::Int(v)).unwrap();

@@ -48,7 +48,7 @@ Leaving out something osis does is no way to be small: what an app can no longer
 **5. Say what is to be, not how to get there.** `set` makes a value equal for as long as the write lasts, `set_role` makes a grant equal. Raising, lowering, revoking, leaving and ending a link are then one act.
 - Where making equal would silently undo somebody else's work, say what you started from: `edit(base, new)`.
 
-**6. Everything here is done at once; only another node is waited for.** What is done against this node completes whoever is online. The two calls that need another node are `async`, take no timeout, and leave nothing half done when dropped.
+**6. Everything here is done at once; only another node is waited for.** What is done against this node completes whoever is online. The two calls that need another node are `async`, take no timeout, and leave nothing half done when dropped (a `redeem` is then finished without the caller).
 
 **7. What is not known is said, and nothing is told that turns on luck.** `None` is absent here, an error is "cannot say", and neither is ever a default or another source's answer.
 - Two nodes that hold the same commits and have the same roles are told the same: never what a node merely still holds, nor when something reached it.

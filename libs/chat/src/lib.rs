@@ -6,8 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use osis::core::{RETENTION, RetentionEntry, RetentionSetting};
-use osis::{ActorId, Body, Commit, CommitId, Error, History, Osis, Page, Place, Purge, PurgeBy, Reads, Result, Scope, Start, Tid, Weak, p};
+use osis::core::{History, RETENTION, RetentionEntry, RetentionSetting};
+use osis::{ActorId, Body, Commit, CommitId, Error, Osis, Page, Place, Purge, PurgeBy, Reads, Result, Scope, Start, Tid, Weak, p};
 use std::collections::BTreeMap;
 use std::time::Duration;
 

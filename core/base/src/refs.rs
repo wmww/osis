@@ -4,18 +4,20 @@
 
 use crate::{Tid, Value};
 
-/// A strong reference to a thing (spec/data-model.md §8).
+/// A strong reference: its target belongs with the thing that holds it, and is kept and synced with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Strong(pub Tid);
 
-/// A weak reference to a thing (spec/data-model.md §8).
+/// A weak reference: it points to a thing, and keeps nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Weak(pub Tid);
 
-/// A strong or a weak, the writer's choice per value (spec/data-model.md §3 `ref`).
+/// A strong or a weak, as its writer chose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Ref {
+    /// A strong.
     Strong(Strong),
+    /// A weak.
     Weak(Weak),
 }
 

@@ -123,7 +123,7 @@ impl Type { fn name(&self) -> String; fn shape(&self) -> Shape; fn at(&self, pat
 enum Error { UnknownThing(Tid), UnknownActor(ActorId), Permission { thing: Tid, needs: Role }, Pending(Tid), LeavesNoAdmin(Tid),
              NotUndoable, TooLarge, Invalid(String), Network(String), OutcomeUnknown, NoStore, InUse, Storage(String), Closed }
 ```
-**Plain values**: `Tid`, `ActorId` (`PUBLIC`), `Ak`, `Time`, `Role`, `Value`, `ValueMap`, `ValueSet`, `Float`, `Ref`, `Strong`, `Weak`, `Path`, `Step`, `p!`, `PurgeBy`, `History`, `Address`, `CommitId`, `Place`, `Shape` with `Field` and `Case`, and `Codec`, which generated types implement. Each that has a text form has it by `Display` and `FromStr`.
+**Plain values**: `Tid`, `ActorId` (`PUBLIC`), `Ak`, `Time`, `Role`, `Value`, `ValueMap`, `ValueSet`, `Float`, `Ref`, `Strong`, `Weak`, `Path`, `Step`, `p!`, `PurgeBy`, `Address`, `CommitId`, `Place`, `Shape` with `Field` and `Case`, and `Codec`, which generated types implement. Each that has a text form has it by `Display` and `FromStr`.
 
 **Core's own aspects** (`osis::core`), read, watched and where allowed written as any (S2): `NAME`, `BODY`, `TAG`, `HOLDS`, `RETENTION`; `GRANTS` (who holds which role; absent where this node is not shown it; changed by `set_role` alone); and on the node root `SETTINGS`, `DIAL_ON`, `CLIENTS`, `NOTIFICATION`. What only tools touch (`created.0`, `caps^.0`, `dial.0`) is reached by its name through core's schema.
 
@@ -200,7 +200,7 @@ What the listing does not say beside an item:
 4. Announce a node on networks a broadcast does not reach (name it to dial instead).
 5. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
 6. Set how much one read may hold in memory (`osis --limit`).
-7. As a client, learn the tid and the actor of the node that serves it.
+7. As a client, learn the actor of the node that serves it.
 8. Hear of a write that arrives late and old, without reading that part of the history again. `osis history --follow` shows what comes into the newest page; a watch per range of places, each read whole, would show late ones.
 9. See in one call how each thing syncs: `osis status` walks what the node root reaches and asks of each. So a node that keeps a thing it may not read no longer sees what lies behind it, but for the word on everything.
 10. Be told how many connected nodes take no more of a thing: whether one does.
@@ -212,6 +212,15 @@ What the listing does not say beside an item:
 16. Hold a handle that does not keep its node open: whoever means the node to end calls `close`.
 17. Tell a value that is not of its type from any other wrong argument, but by the text.
 18. See in a schema read at run time whether what several write at once is added up (`counter`) or the largest taken: it reads as the number it is.
+19. Come from an actor to the thing it is the actor of, or tell a node, a link and a team apart, but by asking `actors` of every thing held. So `osis actors T` no longer lists everybody who has a role on T with the things between, and `osis grants T` shows the actors alone (issues/api-and-the-model.md, 8).
+20. See by which link somebody joined: each has a grant of their own. `osis-chat participants` said it.
+21. Stop a thing being an actor and keep the thing: each role its actor has is taken from it, or the thing is destroyed.
+22. Give a role to somebody never met by a text that holds their keys: they redeem a link.
+23. Make a thing, its actor and what that one administers in one commit. Cut short between, the thing is there and nobody acts by it yet.
+24. Say that something ends so long from now by the node's clock, or ask for its time. A program counts by its own, and where a client's clock is behind its node's, an end soon is refused as past.
+25. Be told why a commit cannot be taken back (not kept, or overwritten since), which purge took a part, or which commits revert one, but by looking through the newer.
+26. Choose the socket by which the user's other programs use a node (`osis serve --listen unix://…`), or have a networked node without one.
+27. Tell by a case why data of another node was refused: the notification's text says it.
 
 ## Unsure
 - **A `set` over a removal that ends**: what the removal hid shows again at its end, though the set lasts longer. Mending it means reading every held body of the aspect.

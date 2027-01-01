@@ -255,7 +255,8 @@ fn a_revoked_node_no_longer_acts_through_its_client() {
     let (client, _) = osis::internals::client(&b, a.home(), None).unwrap();
     b.set_role(t, client, crate::full(Role::Write), Default::default()).unwrap();
     let mut w = b.write();
-    w.act_as(client).at(t, osis::core::NAME).set(&"by the client".to_string()).unwrap();
+    w.act_as(client);
+    w.at(t, osis::core::NAME).set(&"by the client".to_string()).unwrap();
     w.commit().unwrap();
     drive(&net, synced(&b, b.node_root()));
     drive(&net, synced(db, db.node_root()));
@@ -264,7 +265,8 @@ fn a_revoked_node_no_longer_acts_through_its_client() {
     net.expect(move |n, k| n == bn && k.kind == N::LostAccess);
     a.revoke_node(db, b.actor(), RoleOpts { keep_copy: Some(true), ..RoleOpts::default() }).unwrap();
     let mut w = b.write();
-    w.act_as(client).at(t, osis::core::NAME).set(&"after revoke".to_string()).unwrap();
+    w.act_as(client);
+    w.at(t, osis::core::NAME).set(&"after revoke".to_string()).unwrap();
     let _ = w.commit();
     // one run takes the write to db where the node administers the thing
     for _ in 0..2 {

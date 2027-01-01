@@ -251,7 +251,7 @@ fn an_edit_under_another_type_is_refused() {
         let edit = db.commit_with(|w| match &whole {
             Value::Str(_) => w.at(t, now.clone()).splice(0..0, &s("hi")),
             Value::Set(_) => w.at(t, now.clone()).add(&Value::Int(2)),
-            _ => w.at(t, now.clone()).path::<Value>(osis::p![osis::FieldId(0)]).splice(0..0, &list),
+            _ => w.at(t, now.clone()).path::<Value>(osis::p![osis::internals::schema::FieldId(0)]).splice(0..0, &list),
         });
         assert!(matches!(&edit, Err(osis::Error::Invalid(m)) if m.contains("another type")), "{edit:?}");
         assert_eq!(db.at(t, was).get().unwrap().as_ref(), Some(v));

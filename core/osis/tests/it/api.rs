@@ -187,9 +187,9 @@ fn materialization_bound() {
     w.at(t, crate::common::of(&k)).set(&Value::Map(osis_base::ValueMap::from([(Value::Int(0), big), (Value::Int(1), s("small")), (Value::Int(2), mid)]))).unwrap();
     w.commit().unwrap();
     assert_eq!(db.at(t, crate::common::of(&k)).get(), Err(Error::TooLarge));
-    assert_eq!(db.at(t, crate::common::of(&k)).path::<String>(p![osis::FieldId(1)]).get().unwrap().as_deref(), Some("small"));
-    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::FieldId(0)]).get(), Err(Error::TooLarge)));
-    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::FieldId(2)]).get(), Err(Error::TooLarge)));
+    assert_eq!(db.at(t, crate::common::of(&k)).path::<String>(p![osis::internals::schema::FieldId(1)]).get().unwrap().as_deref(), Some("small"));
+    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::internals::schema::FieldId(0)]).get(), Err(Error::TooLarge)));
+    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::internals::schema::FieldId(2)]).get(), Err(Error::TooLarge)));
 }
 
 // notes/api.md, Reading: an aspect that reads TooLarge is listed like any other.
@@ -315,7 +315,7 @@ fn an_unreadable_link_fails_only_its_position() {
         b.engine(|e| e.ingest(&pk.bytes, Vec::new()).unwrap());
     }
     assert_eq!(b.at(t, k.clone()).get().unwrap(), Some(Value::Map(osis_base::ValueMap::from([(Value::Int(1), s("small"))]))));
-    assert_eq!(b.at(t, k.clone()).path::<String>(p![osis::FieldId(1)]).get().unwrap().as_deref(), Some("small"));
+    assert_eq!(b.at(t, k.clone()).path::<String>(p![osis::internals::schema::FieldId(1)]).get().unwrap().as_deref(), Some("small"));
     assert!(crate::common::notified(&b).iter().any(|(k, _)| k.about(osis::core::NotificationKind::Unreadable, t)), "an unreadable link told");
 }
 
@@ -707,7 +707,7 @@ fn commit_places_and_text_forms_api_design() {
     let k = untyped("t:x.0");
     let mut w = db.write();
     let t = w.create_held().unwrap();
-    w.at(t, osis::core::RETENTION).set(&crate::common::setting(&[("t:x.0", osis::History::Forever)])).unwrap();
+    w.at(t, osis::core::RETENTION).set(&crate::common::setting(&[("t:x.0", osis::core::History::Forever)])).unwrap();
     w.at(t, k.clone()).set(&Value::Int(1)).unwrap();
     let done = w.commit().unwrap().unwrap();
     assert_eq!(done.to_string().parse::<osis::CommitId>().unwrap(), done);
@@ -783,11 +783,11 @@ aspect t:when.0: stamp;
 // notes/api-design.md, The model is the whole vocabulary: what a public signature shows can be named: a type in a public field or a call's error is exported
 #[test]
 fn what_public_signatures_show_can_be_named_api_design() {
-    let h = osis::History::AfterReplaced(std::time::Duration::ZERO);
+    let h = osis::core::History::AfterReplaced(std::time::Duration::ZERO);
     let _: osis::core::RetentionEntry = osis::core::RetentionEntry { history: Some(h), expires: None, refuse_replace: false, purge_on_replace: false };
     let _: osis::PathErrorKind = osis::PathError::new(osis::Path::root(), osis::PathErrorKind::Mismatch { expected: "x" }).kind;
-    let _: Result<osis::Ak, osis::AkError> = osis::Ak::new("t:x.0");
-    let _: Result<osis::Tid, osis::TidParseError> = osis::Tid::parse("nope");
+    let _: Result<osis::Ak, osis::ParseError> = osis::Ak::new("t:x.0");
+    let _: Result<osis::Tid, osis::ParseError> = osis::Tid::parse("nope");
 }
 
 // notes/api.md Roles; spec/keys.md §8 Floors: a grant without history reads back as such and keeps it until one

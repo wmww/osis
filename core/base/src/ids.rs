@@ -8,8 +8,7 @@ use crate::value::Value;
 use crate::{ErrorClass, hash};
 use std::fmt;
 
-/// A thing's identity: 192 bits, minted offline when it is created. `Display` and `parse` give its
-/// text form.
+/// A thing's identity, given as it is created, with nobody asked. Its text form is 32 characters, often written after `osis://`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Tid([u8; TID_LEN]);
 
@@ -18,6 +17,7 @@ impl Tid {
     pub const fn from_bytes(b: [u8; TID_LEN]) -> Tid {
         Tid(b)
     }
+    /// Its 24 bytes.
     pub const fn as_bytes(&self) -> &[u8; TID_LEN] {
         &self.0
     }
@@ -26,12 +26,12 @@ impl Tid {
         format!("osis://{self}")
     }
     /// Parses the 32-character text form, with or without `osis://`.
-    pub fn parse(s: &str) -> Result<Tid, TidParseError> {
+    pub fn parse(s: &str) -> Result<Tid, ParseError> {
         let s = s.strip_prefix("osis://").unwrap_or(s);
         if s.len() != TID_TEXT_LEN {
-            return Err(TidParseError);
+            return Err(NO_TID);
         }
-        let out: [u8; TID_LEN] = crate::base64url::decode(s).and_then(|b| b.try_into().ok()).ok_or(TidParseError)?;
+        let out: [u8; TID_LEN] = crate::base64url::decode(s).and_then(|b| b.try_into().ok()).ok_or(NO_TID)?;
         Ok(Tid(out))
     }
 }
@@ -50,17 +50,24 @@ impl fmt::Debug for Tid {
 }
 
 impl std::str::FromStr for Tid {
-    type Err = TidParseError;
-    fn from_str(s: &str) -> Result<Tid, TidParseError> {
+    type Err = ParseError;
+    fn from_str(s: &str) -> Result<Tid, ParseError> {
         Tid::parse(s)
     }
 }
 
-/// Text that is no tid.
+/// Text that is no thing's ID, actor's ID or aspect name, as was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TidParseError;
-crate::impl_error!(TidParseError, "invalid tid text form");
-impl crate::Classified for TidParseError {
+pub struct ParseError(pub(crate) &'static str);
+const NO_TID: ParseError = ParseError("a thing's ID");
+const NO_AK: ParseError = ParseError("an aspect's name");
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not {}", self.0)
+    }
+}
+impl std::error::Error for ParseError {}
+impl crate::Classified for ParseError {
     fn class(&self) -> ErrorClass {
         ErrorClass::BadInput
     }
@@ -234,11 +241,12 @@ const fn parse(s: &[u8]) -> Option<Parsed> {
 }
 
 impl Ak {
-    pub fn new(s: impl Into<String>) -> Result<Ak, AkError> {
+    /// The name `s`.
+    pub fn new(s: impl Into<String>) -> Result<Ak, ParseError> {
         let s = s.into();
         match parse(s.as_bytes()) {
             Some(_) => Ok(Ak(s)),
-            None => Err(AkError),
+            None => Err(NO_AK),
         }
     }
     #[doc(hidden)]
@@ -250,6 +258,7 @@ impl Ak {
         assert!(matches!(p, Some(p) if p.markers.signal == signal), "a `~` key is a signal key, any other a value key");
         s
     }
+    /// Its text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -277,12 +286,11 @@ impl Ak {
         }
         self.0.get(1..=TID_TEXT_LEN).and_then(|t| Tid::parse(t).ok())
     }
-    /// A core schema key by its form: one name segment (spec/data-model.md §2), declared there or
-    /// not.
+    /// Whether it is one of osis's own, which have one segment.
     pub fn core(&self) -> bool {
         self.segments().count() == 1
     }
-    /// The `+` marker: its writes are held in memory, never in durable commits.
+    /// The `+` marker: what is written there is held in memory, never stored.
     pub fn ephemeral(&self) -> bool {
         self.parsed().markers.ephemeral
     }
@@ -290,7 +298,7 @@ impl Ak {
     pub fn admin_only(&self) -> bool {
         self.parsed().markers.admin_only
     }
-    /// The `~` marker (in place of the `.`): it has no current value; it is only written.
+    /// The `~` marker (in place of the `.`): it is a signal, which has no current value and is fired.
     pub fn signal(&self) -> bool {
         self.parsed().markers.signal
     }
@@ -315,16 +323,6 @@ impl Ak {
 impl fmt::Display for Ak {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
-    }
-}
-
-/// Text that is no aspect key.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AkError;
-crate::impl_error!(AkError, "invalid aspect key");
-impl crate::Classified for AkError {
-    fn class(&self) -> ErrorClass {
-        ErrorClass::BadInput
     }
 }
 
@@ -431,13 +429,16 @@ impl PurgeBy {
     }
 }
 
-/// A role, ordered sync < read < write < admin. `Sync` holds and serves a thing's units and
-/// reads nothing of it (spec/permissions.md §1.1).
+/// What an actor may do with a thing. Each role may do what those before it may.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Role {
+    /// Keep the thing and pass it on, unable to read any of it: for a server.
     Sync,
+    /// Read it, with the history it keeps, and see who has which role.
     Read,
+    /// Write its aspects and fire its signals, and act as its actors.
     Write,
+    /// Give and take roles, write the aspects marked `^`, purge anybody's writes, and destroy it.
     Admin,
 }
 
@@ -445,6 +446,7 @@ impl Role {
     /// Every role, lowest first.
     pub const ALL: [Role; 4] = [Role::Sync, Role::Read, Role::Write, Role::Admin];
     /// The role's value in a structure and its byte in the nonce rule (spec/wire.md §1).
+    #[doc(hidden)]
     pub fn id(self) -> u8 {
         match self {
             Role::Read => 0,
@@ -453,10 +455,12 @@ impl Role {
             Role::Sync => 3,
         }
     }
+    /// `id` read.
+    #[doc(hidden)]
     pub fn from_id(id: u64) -> Option<Role> {
         Role::ALL.into_iter().find(|r| u64::from(r.id()) == id)
     }
-    /// Its name in a schema (the core schema's `role` enum): `sync`, `read`, `write`, `admin`.
+    /// Its name: `sync`, `read`, `write`, `admin`.
     pub fn name(self) -> &'static str {
         match self {
             Role::Sync => "sync",
@@ -489,7 +493,7 @@ mod tests {
     #[test]
     fn tid_parse_rejects() {
         for s in ["", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcde", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcde=", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcde+", "osis:/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef"] {
-            assert_eq!(Tid::parse(s), Err(TidParseError), "{s}");
+            assert_eq!(Tid::parse(s), Err(NO_TID), "{s}");
         }
     }
 
@@ -582,7 +586,7 @@ mod tests {
         }
         assert_eq!(Ak::markers_of(":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:a+^~12"), m(true, true, true));
         for bad in ["x@~0", "x@.0", "x@~", "@~0"] {
-            assert_eq!(Ak::new(bad), Err(AkError), "{bad}");
+            assert_eq!(Ak::new(bad), Err(NO_AK), "{bad}");
         }
         let max = format!("x.{}", u64::MAX);
         assert_eq!(Ak::new(max).unwrap().version(), u64::MAX);
@@ -591,7 +595,7 @@ mod tests {
             "x^^.0", "x.~0", "x~.0", "x+^", "x.0^", "x.0~", "x.0*", "x*0", "x.^", "x.0^0", "x+.0+", "x.0 ", "x.0.0", "x.18446744073709551616", "x:Y.0",
             ":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.0", ":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x.0", ":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x.0", ":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:x.0",
         ] {
-            assert_eq!(Ak::new(bad), Err(AkError), "{bad}");
+            assert_eq!(Ak::new(bad), Err(NO_AK), "{bad}");
         }
         assert!(Ak::new(":AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:x:y.0").is_ok());
         assert!(Ak::new(format!("{}.0", "a".repeat(MAX_AK_BYTES - 2))).is_ok());

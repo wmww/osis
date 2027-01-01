@@ -74,7 +74,7 @@ pub mod core {
     /// What a thing references: strongs (what belongs with it: a tag's members, what a node
     /// keeps) and weaks.
     pub use osis_schema::core_types::HOLDS;
-    pub use crate::retention::{RetentionEntry, RetentionSetting};
+    pub use crate::retention::{History, RetentionEntry, RetentionSetting};
     /// What a thing keeps of replaced content, by aspect, and the expiry its writes get. An admin
     /// sets it, at any time.
     pub const RETENTION: osis_schema::Aspect<RetentionSetting> = osis_schema::Aspect::new(osis_commit::retention::RETENTION, &osis_schema::CORE);
@@ -113,7 +113,7 @@ pub mod core {
 /// # use osis::{Scope, Start, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
-/// # let keep = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
+/// # let keep = osis::core::RetentionEntry { history: Some(osis::core::History::Forever), ..Default::default() };
 /// # w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { rules: [(osis::Ak::new("t:ping~0").unwrap(), keep)].into(), ..Default::default() }).unwrap();
 /// // what each kind takes
 /// w.at(t, N).set(&1).unwrap();

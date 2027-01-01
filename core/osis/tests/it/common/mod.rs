@@ -107,10 +107,10 @@ impl Drop for Dir {
 
 /// Kept a day after replaced: what an undo writing back a replaced value needs (spec/history.md
 /// §14 Undo).
-pub const DAY: osis::History = osis::History::AfterReplaced(std::time::Duration::from_secs(86_400));
+pub const DAY: osis::core::History = osis::core::History::AfterReplaced(std::time::Duration::from_secs(86_400));
 
 /// A thing's setting keeping each of `entries`' history (spec/history.md §3 The setting).
-pub fn setting(entries: &[(&str, osis::History)]) -> osis::core::RetentionSetting {
+pub fn setting(entries: &[(&str, osis::core::History)]) -> osis::core::RetentionSetting {
     let rules = entries.iter().map(|(a, h)| (ak(a), osis::core::RetentionEntry { history: Some(*h), ..Default::default() })).collect();
     osis::core::RetentionSetting { rules, ..Default::default() }
 }
@@ -122,7 +122,7 @@ pub fn keep_day(db: &Osis, t: Tid, aks: &[&str]) {
 }
 
 /// A thing minted and held (`create_held`) with a setting keeping each of `entries`' history.
-pub fn thing_keeping(db: &Osis, entries: &[(&str, osis::History)]) -> Tid {
+pub fn thing_keeping(db: &Osis, entries: &[(&str, osis::core::History)]) -> Tid {
     let x = setting(entries);
     db.commit_with(|w| {
         let t = w.create_held()?;

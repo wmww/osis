@@ -88,17 +88,11 @@ impl From<PathError> for Error {
     }
 }
 
-/// So that `?` takes the parse of any text form of the crate.
-macro_rules! parses {
-    ($($t:ty),+) => {$(
-        impl From<$t> for Error {
-            fn from(e: $t) -> Error {
-                Error::Invalid(e.to_string())
-            }
-        }
-    )+};
+impl From<osis_base::ParseError> for Error {
+    fn from(e: osis_base::ParseError) -> Error {
+        Error::Invalid(e.to_string())
+    }
 }
-parses!(osis_base::AkError, osis_base::TidParseError, osis_base::ActorIdParseError);
 
 #[doc(hidden)]
 impl From<osis_engine::Error> for Error {

@@ -396,7 +396,7 @@ pub struct FireArgs {
     pub ak: String,
     #[arg(allow_hyphen_values = true)]
     pub value: String,
-    /// Replace one's own fire C with VALUE (C as `fired` prints it)
+    /// Replace one's own fire C with VALUE (C as `fire` and `history` print it)
     #[arg(long, value_name = "C")]
     pub replaces: Option<String>,
     #[command(flatten)]

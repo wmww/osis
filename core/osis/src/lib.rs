@@ -25,8 +25,8 @@
 //! aspect shop:items.0: list<item>;
 //! ```
 //! ```
-//! use osis::core::{HOLDS, NAME, RETENTION, RetentionEntry, RetentionSetting};
-//! use osis::{History, LinkOpts, Net, Osis, Reads, Result, Role, RoleOpts, Strong};
+//! use osis::core::{HOLDS, History, NAME, RETENTION, RetentionEntry, RetentionSetting};
+//! use osis::{LinkOpts, Net, Osis, Reads, Result, Role, RoleOpts, Strong};
 //! use std::time::Duration;
 //! # use osis::internals::shop;
 //! use shop::{ITEMS, Item};
@@ -106,7 +106,7 @@
 //! ```
 //!
 //! # A first write
-//! A thing is minted with an admin, an actor this node acts as: here its own. A thing is minted only where something holds
+//! A thing is created with an admin, an actor this node acts as: here its own. A thing is created only where something holds
 //! it, by a strong reference from a thing this node holds, written in the same write: here the node root.
 //! ```
 //! use osis::{Osis, Strong, core};
@@ -350,9 +350,9 @@
 //! history can be taken back (`Write::revert`), and a revert is a commit like any other, so it can be taken back too.
 //! What a user's Undo takes back is for the app to say: `commit` gives the ID to remember.
 //! ```
-//! # use osis::{Osis, History, Scope, Start};
+//! # use osis::{Osis, Scope, Start};
 //! # use osis::internals::note;
-//! # use osis::core::{RETENTION, RetentionEntry, RetentionSetting};
+//! # use osis::core::{History, RETENTION, RetentionEntry, RetentionSetting};
 //! # use std::time::Duration;
 //! # let db = Osis::in_memory(None)?;
 //! # let mut w = db.write();
@@ -394,8 +394,8 @@
 //! ```
 //!
 //! A call that waits for another node is `async`, works on any runtime or none, and lasts until it is
-//! done or dropped: to give up, wrap it in your runtime's timeout. Dropping one leaves nothing half
-//! done. When it is known that it can never finish it fails instead (`Network`, `Closed`).
+//! done or dropped: to wait no longer, wrap it in your runtime's timeout. Dropping one leaves nothing half
+//! done, and a `redeem` goes on by itself. When it is known that it can never finish it fails instead (`Network`, `Closed`).
 //!
 //! What you write reaches the others by itself. To know when it has, watch the `status` of the thing, or of the node root for
 //! everything here, until it is `Synced`:
@@ -439,9 +439,9 @@
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
-//! **To share many things at once**, mint them with one actor: whoever has a role on the thing it is the actor of has it on all of
-//! them, those to come too. A commit is by one actor, and what is minted has to be held by something in the same write. So they
-//! are held from a thing that is minted with that actor too, and that one from the team:
+//! **To share many things at once**, create them with one actor as admin: whoever has a role on the thing it is the actor of has it on all of
+//! them, those to come too. A commit is by one actor, and what is created has to be held by something in the same write. So they
+//! are held from a thing that is created with that actor too, and that one from the team:
 //! ```
 //! # use osis::{Osis, Strong, core::HOLDS};
 //! # let db = Osis::in_memory(None)?;
@@ -474,7 +474,7 @@
 //! the other's ends it for everybody.
 //!
 //! Lowering or revoking a role writes at once. It keeps what this node and every other writer had
-//! received of the actor's work by then: their nodes vouch for it by themselves. What reached none is undone, and a new grant
+//! received of the actor's work by then: their nodes see to that by themselves. What reached none is undone, and a new grant
 //! brings none of it back. To keep more, wait first until the thing is synced, for as long as you care to.
 //!
 //! # Using a node from another program
@@ -543,7 +543,7 @@
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! # w.commit()?;
 //! // the thing keeps its fires for good
-//! let keep = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
+//! let keep = osis::core::RetentionEntry { history: Some(osis::core::History::Forever), ..Default::default() };
 //! let mut w = db.write();
 //! w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(keep), ..Default::default() })?;
 //! w.commit()?;
@@ -630,7 +630,6 @@ pub use net::Net;
 pub use keys::{AnyKey, Schema, core};
 pub use large::Stream;
 pub use read::{At, Grant};
-pub use retention::History;
 pub use secret::Secret;
 pub use share::{Address, Link, LinkOpts, RoleOpts};
 pub use syncing::{Status, SyncState};
@@ -641,8 +640,8 @@ pub use watch::{Hearing, Watch};
 pub use write::{Purge, Write, WriteAt};
 
 pub use osis_base::{ActorId, Ak, Float, Ref, Role, Strong, Tid, Value, ValueMap, ValueSet, Weak};
-pub use osis_base::{AkError, Time, ActorIdParseError, TidParseError};
-pub use osis_schema::{Aspect, CaseId, Codec, FieldId, Key, Path, PathError, PathErrorKind, PurgeBy, Signal, Step, p};
+pub use osis_base::{ParseError, Time};
+pub use osis_schema::{Aspect, Codec, Key, Path, PathError, PathErrorKind, PurgeBy, Signal, Step, p};
 
 /// What code generated from a schema (`osis schema gen`) refers to: `use osis::generated as
 /// osis_schema;` beside the `include!`.

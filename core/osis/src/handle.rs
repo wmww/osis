@@ -410,7 +410,8 @@ pub(crate) fn new_node_secret(e: &mut Engine, rng: &mut dyn osis_crypto::Rng) ->
 
 impl Osis {
     /// Makes a new node, its data in the directory `dir`, which is made too, and opens it. `Storage` where the directory holds a
-    /// node's data or a part of it, which is left as it is. One cut short by a crash left nothing, and is run again.
+    /// node's data or a part of it, which is left as it is. One that fails made no node, and is
+    /// run again; one cut short by a crash left none either, or a whole one that opens.
     pub fn create(dir: impl AsRef<std::path::Path>, net: Option<Net>) -> Result<Osis> {
         Osis::made(Opening::new(Place::Dir(dir.as_ref().into()), net))
     }
@@ -433,14 +434,26 @@ impl Osis {
         let (b, r) = disk(&o.place, true)?;
         let clock = clock(&o);
         let [part, sync] = osis_store::Store::create_parts(b, r, Default::default(), &mut *rng(&o, 4)).map_err(|e| told_of(&o.place, e))?;
-        let sync = osis_sync::Store::open(sync, rng(&o, 1)).map_err(sync_err)?;
-        let mut engine = Engine::create(part, sync.cipher(), clock.clone(), rng(&o, 0))?;
-        // the node root keeps its notifications (spec/sync-set.md §1): an app may change it
-        let keep = osis_schema::History::AfterReplaced(NOTIFICATION_KEEP_MS);
-        let mut m = osis_engine::Mutation::new();
-        m.set(engine.root(), &ct::RETENTION, &ct::RetentionSetting::of(ct::NOTIFICATION.name(), keep))?;
-        engine.write(m)?;
-        Osis::start(engine, sync, clock, &o, urls, 0)
+        let made = || {
+            let sync = osis_sync::Store::open(sync, rng(&o, 1)).map_err(sync_err)?;
+            let mut engine = Engine::create(part, sync.cipher(), clock.clone(), rng(&o, 0))?;
+            // the node root keeps its notifications (spec/sync-set.md §1): an app may change it
+            let keep = osis_schema::History::AfterReplaced(NOTIFICATION_KEEP_MS);
+            let mut m = osis_engine::Mutation::new();
+            m.set(engine.root(), &ct::RETENTION, &ct::RetentionSetting::of(ct::NOTIFICATION.name(), keep))?;
+            engine.write(m)?;
+            Osis::start(engine, sync, clock, &o, urls, 0)
+        };
+        // Invariant: what fails makes no node. These files are this call's own, which nobody had yet
+        made().inspect_err(|_| {
+            if let Place::Dir(p) = &o.place {
+                for f in ["root", "db.redb"] {
+                    if let Err(e) = std::fs::remove_file(p.join(f)) {
+                        tracing::warn!("{}: {e}", p.join(f).display());
+                    }
+                }
+            }
+        })
     }
 
     /// `open`, of `o`.
@@ -543,13 +556,17 @@ impl Osis {
         WeakOsis(Arc::downgrade(&self.inner))
     }
 
-    /// Closes the node, whoever else has a handle to it: when this returns its data can be opened again. Every commit is
+    /// Closes the node, whoever else has a handle to it: when this returns its data can be opened again, and where
+    /// it listened is free too (from a call of a watch, a moment later). Every commit is
     /// stored as it is made, so nothing is lost. What another handle, a watch or a stream does from then on fails `Closed`. A
     /// client ends its connection, and its node stays as it is.
     pub fn close(self) {
         crate::port::client::close(&self);
         self.locked(|l| {
             l.end_session();
+            // first, so that a read its store goes from under is told why (`Reads::why`)
+            let old = std::mem::replace(&mut *lock(&self.inner.shown), Err(Error::Closed));
+            drop(old);
             l.engine().release();
         });
         for w in std::mem::take(&mut *lock(&self.inner.waiters)) {
@@ -749,6 +766,14 @@ impl Reads {
         self.locked(STEP);
         let mut f = d.follows();
         (self.published(), f.take(id))
+    }
+
+    /// `e` of a read as its caller is told: one that storage failed as the node was closed under it is `Closed`.
+    pub(crate) fn why(&self, e: Error) -> Error {
+        match e {
+            Error::Storage(_) if matches!(*lock(&self.inner.shown), Err(Error::Closed)) => Error::Closed,
+            e => e,
+        }
     }
 
     /// This handle, reading for no watch.

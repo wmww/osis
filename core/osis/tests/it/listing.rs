@@ -23,7 +23,7 @@ fn db_at(n: u64) -> Osis {
 
 /// A thing keeping `msg` and the signal `t:log~0` for good, `t:kept.0` and `t:big.0` a day.
 fn thing(db: &Osis) -> Tid {
-    thing_keeping(db, &[("t:msg.0", osis::History::Forever), ("t:log~0", osis::History::Forever), ("t:kept.0", DAY), ("t:big.0", DAY)])
+    thing_keeping(db, &[("t:msg.0", osis::core::History::Forever), ("t:log~0", osis::core::History::Forever), ("t:kept.0", DAY), ("t:big.0", DAY)])
 }
 
 /// A write of `x` on `t`'s `msg`, its history kept for good: every one stays listed.
@@ -295,7 +295,7 @@ fn purge_takes_no_setting_expiry() {
     let a = say(&db, t, "x");
     let minute = Some(Duration::from_secs(60));
     let rules = RetentionSetting {
-        rules: [(msg(), RetentionEntry { history: Some(osis::History::Forever), expires: minute, refuse_replace: false, purge_on_replace: false })].into(),
+        rules: [(msg(), RetentionEntry { history: Some(osis::core::History::Forever), expires: minute, refuse_replace: false, purge_on_replace: false })].into(),
         default: Some(RetentionEntry { history: None, expires: minute, refuse_replace: false, purge_on_replace: false }),
         ..Default::default()
     };
@@ -330,7 +330,7 @@ fn settings_are_one_aspect_under_both_keys() {
     let ak = |s: &str| osis::Ak::new(s).unwrap();
     let rule = |history, expires| osis::core::RetentionEntry { history, expires, refuse_replace: false, purge_on_replace: false };
     let rules = osis::core::RetentionSetting {
-        rules: [(ak("app:a.0"), rule(Some(osis::History::Forever), None)), (ak("app:b.0"), rule(None, Some(Duration::from_secs(60))))].into(),
+        rules: [(ak("app:a.0"), rule(Some(osis::core::History::Forever), None)), (ak("app:b.0"), rule(None, Some(Duration::from_secs(60))))].into(),
         default: Some(rule(None, Some(Duration::from_secs(1)))),
         retain_copies: true,
         history_holds_targets: true,
@@ -346,14 +346,14 @@ fn settings_are_one_aspect_under_both_keys() {
     assert!(!db.at(t, osis::core::RETENTION).get().unwrap().unwrap().retain_copies);
     let too_long = |d| osis::core::RetentionSetting { rules: [(ak("app:c.0"), d)].into(), default: None, retain_copies: false, history_holds_targets: false };
     let held = db.at(t, osis::core::RETENTION).get().unwrap();
-    for bad in [rule(None, Some(Duration::MAX)), rule(Some(osis::History::AfterReplaced(Duration::MAX)), None)] {
+    for bad in [rule(None, Some(Duration::MAX)), rule(Some(osis::core::History::AfterReplaced(Duration::MAX)), None)] {
         let mut w = db.write();
         w.at(t, osis::core::RETENTION).set(&too_long(bad)).unwrap();
         let r = w.commit();
         assert!(matches!(r, Err(Error::Invalid(_))), "{bad:?}: {r:?}");
     }
     assert_eq!(db.at(t, osis::core::RETENTION).get().unwrap(), held, "nothing written");
-    let nothing = Some(osis::History::AfterReplaced(Duration::ZERO));
+    let nothing = Some(osis::core::History::AfterReplaced(Duration::ZERO));
     db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&too_long(rule(nothing, None)))).unwrap();
     assert_eq!(db.at(t, osis::core::RETENTION).get().unwrap().unwrap().rules[&ak("app:c.0")].history, None);
 }
@@ -380,7 +380,7 @@ fn purge_goes_under_its_thing_whatever_its_commit_writes() {
 #[test]
 fn a_signal_is_listed_while_it_has_a_fire() {
     let db = crate::common::db(3);
-    let t = crate::common::thing_keeping(&db, &[("t:said~0", osis::History::Forever)]);
+    let t = crate::common::thing_keeping(&db, &[("t:said~0", osis::core::History::Forever)]);
     let lists = || db.aspects(t).unwrap().contains(&ak("t:said~0"));
     let (_w, rx) = crate::common::follow(&db, move |r| r.aspects(t).unwrap().len());
     let before = crate::common::recv(&rx);

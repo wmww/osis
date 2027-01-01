@@ -7,15 +7,15 @@ use std::fmt;
 /// One step into a value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// Struct field ID.
+    /// A struct's field, by its number.
     Field(u64),
-    /// Payload of enum case ID.
+    /// What an enum's case holds, by the case's number.
     Case(u64),
-    /// Map entry by key.
+    /// A map's entry, by its key.
     Key(Value),
-    /// List element by index.
+    /// A list's element, by its index.
     Index(usize),
-    /// Set element by value.
+    /// A set's element, by its value: to remove it.
     Elem(Value),
 }
 
@@ -73,12 +73,15 @@ impl From<Value> for Step {
 pub struct Path(pub Vec<Step>);
 
 impl Path {
+    /// The whole value.
     pub fn root() -> Path {
         Path(Vec::new())
     }
+    /// Its steps.
     pub fn steps(&self) -> &[Step] {
         &self.0
     }
+    /// One step further in.
     pub fn push(mut self, s: impl Into<Step>) -> Path {
         self.0.push(s.into());
         self

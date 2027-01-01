@@ -273,20 +273,19 @@ impl Osis {
     ///
     /// Lowering or revoking a role writes at once and waits for nothing. Of the actor's work by it,
     /// what this node or any other writer had received by then stays. What had reached none of them
-    /// (written offline, or received by readers and blind stores alone) is undone, and a new grant
+    /// (written offline, or received by nodes alone that may not write `thing`) is undone, and a new grant
     /// brings none of it back. To keep more, wait first until the thing is synced (`status`), for
-    /// as long as you care to, and revoke anyway. One that revokes its own role leaves the
-    /// keys as they are until the thing's next writer writes.
+    /// as long as you care to, and revoke anyway. One that gives up its own role is shut out of what is written from when
+    /// somebody else next writes.
     ///
     /// It changes `actor`'s own grant and no other: who acts as another actor with a role on `thing` too keeps that one.
     /// To end a link revoke its actor's role (`Link::actor`): nobody joins by it from then on, and those who did keep theirs.
     /// Revoking one who joined by a link that still works ends the link in the same commit, as it may have kept the link's
     /// text; the link's other joiners stay. That an actor is a link is known only where its link is listed (`links`).
     ///
-    /// A writer that changed the keys so that only it can read locks the others out; revoking it,
-    /// or lowering it below write, recovers. Without the keys made by a writer that stays, the role
-    /// is lowered all the same, and nothing is written on the thing here until that writer changes
-    /// them or is revoked too.
+    /// A writer that runs an altered osis can lock the others out of what is written from then on (`SyncState::Stranded` names
+    /// it). Revoking it, or lowering it below write, lets them in again. While another such writer stays, nothing can be written
+    /// on the thing here until that one lets this node in or is revoked too.
     ///
     /// `ActorId::PUBLIC` is the public: what it is granted everybody has, and what they do by that is done as it, so nobody can
     /// tell who. What a stranger can do then:
@@ -361,16 +360,15 @@ impl Osis {
         Ok(self.engine(|e| e.make_actor(&thing))?.0)
     }
 
-    /// Redeems a link for `held_from`: reaches what it names and joins it, returning the thing.
-    /// `held_from` is a thing this node writes (`node_root()` among them): it holds what the link names by a strong from its
-    /// `holds.0`, and whichever actor this node writes `held_from` as is given the role. Returns once the join is written here; it waits for the
-    /// link's node meanwhile, for about an hour from the first call (this
-    /// node's policy), then fails with `Network` and keeps nothing: redeem it again to try again. A
-    /// link known here to give that actor no more than it has, or to have ended while it has a role, joins
-    /// nothing and returns at once. What a share link holds is kept
-    /// until the join is held elsewhere or the node gives up, a dropped call included. A locator
-    /// joins nothing: `held_from` holds the thing by its strong, written once the thing is
-    /// found public or this node is found to hold a role on it.
+    /// Comes to the thing `link` leads to, holds it here, and returns it.
+    ///
+    /// `held_from`, a thing this node writes (its `node_root()` is one), references it in its `core::HOLDS` from then on. Whom this
+    /// node writes `held_from` as is given the role of a link that shares; where that one has as much already, or the link ended
+    /// and it has a role, this returns at once. A locator gives none: the thing is held once a node that has it finds that this one
+    /// may read it, or keep it.
+    ///
+    /// Waits for a node the link names, for about an hour from the first call, and then fails `Network`: redeem it again to go on
+    /// trying. A call that is dropped goes on trying by itself as long. `Invalid` where the link has ended.
     pub async fn redeem(&self, link: &Link, held_from: Tid) -> Result<Tid> {
         if !self.has_store() {
             return self.remote_wait(crate::port::method::REDEEM, (link.clone(), held_from))?.await;

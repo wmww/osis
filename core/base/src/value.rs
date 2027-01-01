@@ -16,10 +16,15 @@ use std::cmp::Ordering;
 // The large variants are on the heap: every item of a decoded value costs this enum's size (`cbor::decode`).
 #[derive(Clone, Debug)]
 pub enum Value {
+    /// A whole number; times and lengths of time too.
     Int(i64),
+    /// A floating-point number.
     Float(Float),
+    /// True or false.
     Bool(bool),
+    /// A string, or text.
     Str(String),
+    /// A blob.
     Bytes(Vec<u8>),
     /// A strong reference (`Strong`): its target belongs with the thing holding it.
     Strong(Tid),
@@ -27,9 +32,11 @@ pub enum Value {
     Weak(Tid),
     /// Case ID and optional payload.
     Enum(u64, Option<Box<Value>>),
-    /// Also the struct representation (int keys).
+    /// A map; a struct too, by its fields' numbers.
     Map(ValueMap),
+    /// A list.
     List(Vec<Value>),
+    /// A set.
     Set(ValueSet),
     /// Never in a value the API returns: a large value's reference, replaced when read.
     #[doc(hidden)]
@@ -39,7 +46,7 @@ pub enum Value {
     Unknown(Box<Unknown>),
 }
 
-/// An f64 by bit pattern; NaN is always the canonical positive quiet NaN.
+/// An `f64` that is equal to itself, `NaN` too, so a value can be compared and be a map's key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Float(u64);
 

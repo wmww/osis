@@ -215,3 +215,101 @@ fn two_nodes_of_one_host_listen() {
         Osis::open(&d.0, None).unwrap().close();
     }
 }
+
+// notes/api.md A node: making a node that cannot listen where it is to makes none, so it can be made again.
+#[test]
+fn a_node_that_cannot_listen_is_not_made() {
+    let d = Dir::new("make-listen");
+    let taken = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let net = osis::Net { listen: vec![format!("quic://{}", taken.local_addr().unwrap())], dial: vec![], lan: false };
+    assert!(matches!(Osis::create(&d.0, Some(net.clone())).map(drop), Err(Error::Network(_))));
+    assert_eq!(Osis::open(&d.0, None).map(drop), Err(Error::NoStore));
+    Osis::create(&d.0, None).unwrap().close();
+    // one that was there stays
+    assert!(matches!(Osis::open(&d.0, Some(net)).map(drop), Err(Error::Network(_))));
+    Osis::open(&d.0, None).unwrap().close();
+}
+
+// notes/api.md A node: with reads, writes, a watch and a redeem under way at other handles, the store on disk is free as `close`
+// returns, and each of them is told.
+#[test]
+fn close_under_way_frees_the_store() {
+    let d = Dir::new("close-busy");
+    let net = osis::Net { listen: vec!["quic://127.0.0.1:0".into()], dial: vec![], lan: false };
+    let (nobody, mut db) = (Osis::in_memory(Some(net.clone())).unwrap(), Osis::create(&d.0, Some(net.clone())).unwrap());
+    let link = nobody.make_link(nobody.node_root(), osis::Role::Read, nobody.node_root(), Default::default()).unwrap();
+    nobody.close();
+    let root = db.node_root();
+    for _ in 0..8 {
+        let (tx, told) = std::sync::mpsc::channel();
+        let _watch = db.watch(move |w| drop(tx.send(w.read(|r| r.at(root, osis::core::NAME).get()))));
+        told.recv().unwrap().unwrap();
+        let (begun, go) = std::sync::mpsc::channel();
+        let until = |begun: std::sync::mpsc::Sender<()>, mut f: Box<dyn FnMut(usize) -> osis::Result<()> + Send>| std::thread::spawn(move || {
+            for i in 0.. {
+                if let Err(e) = f(i) {
+                    return e;
+                }
+                let _ = begun.send(());
+            }
+            unreachable!()
+        });
+        let mut all: Vec<_> = (0..3).map(|_| {
+            let db = db.clone();
+            until(begun.clone(), Box::new(move |_| db.at(root, osis::core::HOLDS).get().and(db.history(&osis::Scope::Thing(root), osis::Start::Newest, 9)).map(drop)))
+        }).collect();
+        let (writes, redeems, link) = (db.clone(), db.clone(), link.clone());
+        all.push(until(begun.clone(), Box::new(move |i| {
+            let mut w = writes.write();
+            w.at(root, osis::core::NAME).set(&format!("{i}"))?;
+            w.commit().map(drop)
+        })));
+        let redeem = std::thread::spawn(move || block_on(redeems.redeem(&link, root)));
+        (0..8).for_each(|_| go.recv().unwrap());
+        db.close();
+        db = Osis::open(&d.0, Some(net.clone())).expect("the store is free");
+        all.into_iter().for_each(|x| assert_eq!(x.join().unwrap(), Error::Closed));
+        assert_eq!(redeem.join().unwrap(), Err(Error::Closed));
+        assert_eq!(told.iter().find(|x| x.is_err()), Some(Err(Error::Closed)));
+    }
+    db.close();
+}
+
+// notes/client-port.md §1: a program whose node's own program was killed is told at once, opens the node itself over what was left,
+// its socket too, and a handle from before finds it again.
+#[test]
+fn the_program_that_has_the_node_is_killed() {
+    let net = osis::Net { listen: vec![], dial: vec![], lan: false };
+    if let Some(dir) = std::env::var_os("OSIS_HOLD_STORE") {
+        let _held = Osis::open(std::path::Path::new(&dir), Some(net)).unwrap();
+        println!("held");
+        let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new());
+        return;
+    }
+    let d = Dir::new("killed");
+    Osis::create(&d.0, None).unwrap().close();
+    let mut other = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "runtime::the_program_that_has_the_node_is_killed", "--nocapture", "--test-threads", "1"])
+        .env("OSIS_HOLD_STORE", &d.0)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = std::io::BufRead::lines(std::io::BufReader::new(other.stdout.take().unwrap()));
+    assert!(out.by_ref().any(|l| l.unwrap().contains("held")), "the other program opened the node");
+    let here = block_on(Osis::connect(&osis::Login::Store(d.0.clone()))).unwrap();
+    let root = here.node_root();
+    let (tx, told) = std::sync::mpsc::channel();
+    let _watch = here.watch(move |w| drop(tx.send(w.read(|r| r.at(root, osis::core::NAME).get()))));
+    assert_eq!(told.recv().unwrap(), Ok(None));
+    other.kill().unwrap();
+    other.wait().unwrap();
+    assert!(matches!(told.recv().unwrap(), Err(Error::Network(_))));
+    assert!(matches!(here.at(root, osis::core::NAME).get(), Err(Error::Network(_))));
+    let db = Osis::open(&d.0, Some(net)).unwrap();
+    let mut w = db.write();
+    w.at(root, osis::core::NAME).set(&"back".into()).unwrap();
+    w.commit().unwrap();
+    assert!(told.iter().any(|x| x == Ok(Some("back".into()))));
+    db.close();
+}

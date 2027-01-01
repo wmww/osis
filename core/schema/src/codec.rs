@@ -17,7 +17,9 @@ pub trait Codec: Sized {
     /// say; spec/data-model.md §9).
     #[doc(hidden)]
     const CHECKS_ITSELF: bool = false;
+    /// It as a value.
     fn to_value(&self) -> Value;
+    /// It of a value, or where in that it is no such thing.
     fn from_value(v: &Value) -> Result<Self, PathError>;
 }
 

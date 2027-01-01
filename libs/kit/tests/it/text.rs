@@ -27,7 +27,7 @@ fn setup_with(schema: &str) -> (Osis, Tid, osis::Aspect<Value>) {
     let mut w = db.write();
     let t = w.create(db.actor(), None).unwrap();
     w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
-    let day = osis::core::RetentionEntry { history: Some(osis::History::AfterReplaced(Duration::from_secs(86_400))), ..Default::default() };
+    let day = osis::core::RetentionEntry { history: Some(osis::core::History::AfterReplaced(Duration::from_secs(86_400))), ..Default::default() };
     w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(day), ..Default::default() }).unwrap();
     w.at(t, key("n:title.0")).set(&Value::Str("t".into())).unwrap();
     w.commit().unwrap();

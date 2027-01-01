@@ -73,7 +73,7 @@ pub fn write(db: &Osis, t: Tid, v: &str) {
 
 /// `t` keeps every write, so what changed it last is told whatever was compacted.
 pub fn keep(db: &Osis, t: Tid) {
-    let entry = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
+    let entry = osis::core::RetentionEntry { history: Some(osis::core::History::Forever), ..Default::default() };
     let mut w = db.write();
     w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(entry), ..Default::default() }).unwrap();
     w.commit().unwrap();

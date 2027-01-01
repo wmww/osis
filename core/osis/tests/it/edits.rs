@@ -18,7 +18,7 @@ fn key() -> osis::Signal<Value> {
 
 /// A thing keeping its signal's fires for good.
 fn thing(db: &Osis) -> Tid {
-    thing_keeping(db, &[(log().as_str(), osis::History::Forever)])
+    thing_keeping(db, &[(log().as_str(), osis::core::History::Forever)])
 }
 
 fn fire(db: &Osis, t: Tid, x: &str) -> CommitId {
