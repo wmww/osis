@@ -234,17 +234,27 @@ impl State {
         self.perm().grant(a, t, self.read_as(t)).map(|g| g.role)
     }
 
-    /// Whether some node other than this one may have `least` or above on `t`: by a grant to the public, to an actor that is
-    /// none of this node's, or to one of its own that others are behind.
-    fn others_may(&self, t: &Tid, least: Role, seen: &mut BTreeSet<Tid>) -> bool {
-        if !seen.insert(*t) {
-            return false;
-        }
+    /// Whether some node other than this one may have `least` or above on one of `things`: by a grant to the public, to an
+    /// actor that is none of this node's, or to one of its own that others are behind.
+    fn others_may(&self, things: impl IntoIterator<Item = Tid>, least: Role) -> bool {
         let own = self.node_actors();
-        self.grants_now(t).into_iter().filter(|(_, g)| g.role >= least).any(|(a, _)| {
-            // (as the public everybody acts, and not this node alone)
-            a != self.me() && (!own.contains_key(&a) || a.is_public() || self.link_actors.contains_key(&a) || self.things_of(&a).iter().any(|x| self.others_may(x, Role::Read, seen)))
-        })
+        let mut go: Vec<(Tid, Role)> = things.into_iter().map(|t| (t, least)).collect();
+        // the least role each thing was asked for
+        let mut asked: BTreeMap<Tid, Role> = BTreeMap::new();
+        while let Some((t, least)) = go.pop() {
+            if asked.get(&t).is_some_and(|r| *r <= least) {
+                continue;
+            }
+            asked.insert(t, least);
+            for a in self.grants_now(&t).into_iter().filter(|(a, g)| g.role >= least && *a != self.me()).map(|x| x.0) {
+                // (as the public everybody acts, and not this node alone)
+                if !own.contains_key(&a) || a.is_public() || self.link_actors.contains_key(&a) {
+                    return true;
+                }
+                go.extend(self.things_of(&a).iter().map(|x| (*x, Role::Read)));
+            }
+        }
+        false
     }
 }
 
@@ -512,7 +522,7 @@ impl Engine {
 
     /// Whether some node other than this one may have `least` or above on `t`, by its grants (`State::others_may`).
     pub fn others_may(&self, t: &Tid, least: Role) -> bool {
-        self.judged(|st| st.others_may(t, least, &mut BTreeSet::new()))
+        self.judged(|st| st.others_may([*t], least))
     }
 
     /// Whether some other node may hold `u` (spec/sync-status.md §3).
@@ -522,10 +532,7 @@ impl Engine {
             (None, _) => false,
             (Some(Holding::Kept), _) => true,
             // an actor of this node's alone: whoever has a role on a thing that names it, or on the one behind it
-            (_, Unit::Keys(f)) => self.judged(|st| {
-                let mut seen = BTreeSet::new();
-                !st.node_actors().contains_key(f) || st.ix.held.named_on(*f).chain(st.things_of(f).iter()).any(|t| st.others_may(t, Role::Sync, &mut seen))
-            }),
+            (_, Unit::Keys(f)) => self.judged(|st| !st.node_actors().contains_key(f) || st.others_may(st.ix.held.named_on(*f).chain(st.things_of(f).iter()).copied(), Role::Sync)),
             (_, Unit::Thing(t)) => self.others_may(t, Role::Read),
             (_, Unit::Kept(t)) => self.others_may(t, Role::Sync),
         })

@@ -3,7 +3,7 @@
 
 use crate::common::world::World;
 use osis_base::{ActorId, Role};
-use osis_engine::sync::role_in;
+use osis_engine::sync::{Unit, role_in};
 use std::collections::BTreeSet;
 
 /// An account `A` of nodes 0 and 1 with actor `F`, its thing `t` granted to node 2, and `d`, a diary it keeps to itself.
@@ -129,4 +129,29 @@ fn who_wrote_behind_an_actor() {
     let by = |i: usize| w.nodes[i].engine.made_by(&c);
     assert_eq!((by(0), by(1), by(2)), (vec![w.who("F"), w.who("#1")], vec![w.who("F"), w.who("#1")], vec![w.who("F")]));
     assert_eq!([0, 1, 2].map(|i| w.nodes[i].engine.made_here(&c)), [false, true, false]);
+}
+
+// spec/sync-status.md §3: a blind store of any thing that names an actor holds its keys, whatever way each thing is come to first
+#[test]
+fn a_blind_store_of_one_thing_of_several_holds_the_keys_they_name() {
+    let mut w = World::new(2);
+    w.make(0, "A", "#0", &[]);
+    w.actor(0, "F", "A");
+    for (t, f) in [("x", "X"), ("y", "Y"), ("z", "Z")] {
+        w.make(0, t, "F", &[1]);
+        w.actor(0, f, t);
+    }
+    // each leads to the others by their actors, and who has sync alone on one reads nothing behind it
+    for (t, a) in [("x", "Y"), ("x", "Z"), ("y", "X"), ("y", "Z"), ("z", "X"), ("z", "Y")] {
+        w.grants(0, t, a, Role::Write);
+    }
+    let keys = Unit::Keys(w.who("F"));
+    assert!(!w.nodes[0].engine.others_may_hold(&keys).unwrap(), "nobody else has a role on any");
+    for t in ["x", "y", "z"] {
+        let mut w = w.copy();
+        w.grants(0, t, "#1", Role::Sync);
+        let e = &mut w.nodes[0].engine;
+        assert!(e.others_may_hold(&keys).unwrap(), "a store of {t} holds them");
+        assert!(!e.others_may(&w.things[t], Role::Read));
+    }
 }
