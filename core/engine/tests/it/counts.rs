@@ -339,6 +339,27 @@ fn many_actors_on_one_thing() {
     });
 }
 
+// spec/history.md §9: writes on many aspects that end at once are taken out in one step, each at its own cost.
+#[test]
+fn many_that_end_at_once() {
+    compare("ending at once", 12, |n| {
+        let (mut nodes, t) = sharing(1, false, false);
+        let p = &mut nodes[0];
+        let at = Time(p.engine.wall().0 + 60_000);
+        let on: Vec<_> = (0..n).map(|i| ak(&format!("x:k{i}.0"))).collect();
+        for k in &on {
+            let mut m = Mutation::new();
+            m.set(t, k, &s("brief")).unwrap();
+            m.expires(t, k, at).unwrap();
+            p.commit(m).unwrap().unwrap();
+        }
+        p.clock.advance(61_000);
+        let w = measured(p, |p| p.tick().unwrap()).1;
+        assert!(on.iter().all(|k| p.engine.get(&t, k).unwrap().is_none()));
+        vec![("the end", Linear, w)]
+    });
+}
+
 // An account with many things gains a device, and loses it: what it writes does not grow with the things, which
 // nobody else reads; nor does anything done to one of them.
 #[test]

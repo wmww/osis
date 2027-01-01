@@ -311,11 +311,10 @@ pub struct Commits {
     /// The map as the last committed transaction left it.
     base: OrdMap<CommitId, Arc<Meta>>,
     stamps: Stamps,
-    /// The commits changed since.
-    touched: OrdSet<CommitId>,
-    /// The aspects the commits of `touched` have parts on, each with its count of commits
-    /// (`changed_on`).
-    on: OrdMap<(Tid, Ak), usize>,
+    /// The commits changed since, each with the place of its last change (`changes`).
+    touched: OrdMap<CommitId, usize>,
+    /// The aspects the commits of `touched` have parts on, each with those commits.
+    on: OrdMap<(Tid, Ak), OrdSet<CommitId>>,
     /// Every change of the running transaction in order (one changed twice twice), by place:
     /// the commit and its view.
     changes: OrdMap<usize, (CommitId, Arc<View>)>,
@@ -330,7 +329,7 @@ impl std::fmt::Debug for Commits {
 
 impl Default for Commits {
     fn default() -> Commits {
-        Commits { map: OrdMap::new(), base: OrdMap::new(), stamps: Stamps::of::<Commits>().restored(), touched: OrdSet::new(), on: OrdMap::new(), changes: OrdMap::new(), writes: 0 }
+        Commits { map: OrdMap::new(), base: OrdMap::new(), stamps: Stamps::of::<Commits>().restored(), touched: OrdMap::new(), on: OrdMap::new(), changes: OrdMap::new(), writes: 0 }
     }
 }
 
@@ -414,9 +413,9 @@ impl Commits {
     }
     /// Notes `c` changed (`view`: its view).
     fn note(&mut self, c: &CommitId, view: &Arc<View>) {
-        if self.touched.insert(*c).is_none() {
+        if self.touched.insert(*c, self.changes.len()).is_none() {
             for a in &view.aspects {
-                *self.on.entry((a.tid, a.ak.clone())).or_default() += 1;
+                self.on.entry((a.tid, a.ak.clone())).or_default().insert(*c);
             }
         }
         self.changes.insert(self.changes.len(), (*c, view.clone()));
@@ -458,22 +457,27 @@ impl Commits {
     /// What the running transaction changed, each commit with its meta before it.
     pub fn before(&self) -> BTreeMap<&CommitId, Option<&Meta>> {
         osis_base::costs::count("commits log entries read", self.touched.len() as u64);
-        self.touched.iter().map(|c| (c, self.base.get(c).map(|m| &**m))).collect()
+        self.touched.keys().map(|c| (c, self.base.get(c).map(|m| &**m))).collect()
     }
     /// The commits the running transaction changed.
     pub fn logged(&self) -> Vec<CommitId> {
-        self.touched.iter().copied().collect()
+        self.touched.keys().copied().collect()
     }
     /// How many changes the running transaction made so far.
     pub fn changes_len(&self) -> usize {
         self.changes.len()
     }
     /// The commits with a part on `(tid, ak)` among the transaction's changes from the `from`th
-    /// on: a reader following the changes reads each once (counted as `before`'s entries).
+    /// on, read from whichever is fewer, those changes or the changed commits there: a reader following one aspect reads each
+    /// change once, and one of each of many aspects its own commits alone (counted as `before`'s entries).
     pub fn changed_from(&self, from: usize, tid: &Tid, ak: &Ak) -> BTreeSet<CommitId> {
-        let tail = self.changes.range(from..);
-        osis_base::costs::count("commits log entries read", self.changes.len().saturating_sub(from) as u64);
-        tail.filter(|(_, (_, v))| v.aspects.iter().any(|a| a.tid == *tid && a.ak == *ak)).map(|(_, x)| x.0).collect()
+        let Some(on) = self.on.get(&(*tid, ak.clone())) else { return BTreeSet::new() };
+        let since = self.changes.len().saturating_sub(from);
+        osis_base::costs::count("commits log entries read", since.min(on.len()) as u64);
+        if on.len() < since {
+            return on.iter().filter(|c| self.touched.get(*c).is_some_and(|at| *at >= from)).copied().collect();
+        }
+        self.changes.range(from..).filter(|(_, (_, v))| v.aspects.iter().any(|a| a.tid == *tid && a.ak == *ak)).map(|(_, x)| x.0).collect()
     }
     /// The aspects the running transaction's changed commits have parts on.
     pub fn changed_aspects(&self) -> impl Iterator<Item = &(Tid, Ak)> {
@@ -486,7 +490,7 @@ impl Commits {
         let on = self.on.contains_key(&(*tid, ak.clone()));
         #[cfg(debug_assertions)]
         {
-            let scan = self.touched.iter().any(|c| self.map.get(c).into_iter().chain(self.base.get(c)).any(|m| m.aspect(tid, ak).is_some()));
+            let scan = self.touched.keys().any(|c| self.map.get(c).into_iter().chain(self.base.get(c)).any(|m| m.aspect(tid, ak).is_some()));
             assert!(on || !scan, "the changed commits' aspects miss {tid:?} {ak:?}");
         }
         on
@@ -508,7 +512,7 @@ impl Indexed for Commits {
         if self.touched.is_empty() {
             return;
         }
-        self.touched = OrdSet::new();
+        self.touched = OrdMap::new();
         self.on = OrdMap::new();
         self.changes = OrdMap::new();
         self.base = self.map.clone();
