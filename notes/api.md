@@ -235,8 +235,12 @@ let w = db.watch(move |w| {
 
 ## Stages
 Each lands whole, callers moved, then the listing is read again. What is left, in order:
-5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element).
-6. **The node root's data**: clients, dial, settings, notifications.
+5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element). What the code says of it (by reading):
+   - A generated `Aspect<T>` is `Copy` and points at a static schema. One of a schema read at run time has to hold it, so it cannot be: a key kept in a variable is then cloned, a constant is not.
+   - **Registering does more than type keys.** The store keeps the newest schema registered or written by for each aspect (`keep_schema` in osis-engine), and a revert's writes (`schema_of`), a snapshot's sweep and the references of large values go by it. A write teaches it too. So with `register_schema` gone, a node that never wrote an aspect reverts it untyped: judge first whether that differs.
+   - A write through the client port is typed again at the node, by what is registered there (`Write::from_wire`).
+   - `DynamicAspectKey` takes both kinds of call and is refused at commit. Its callers are the CLI, kit's form and text session, and most tests of `osis`.
+6. **The node root's data**: clients, dial, settings, notifications. A lead for taking a client away by one act, not checked: its entry names the thing behind its actor, and `destroy` of that thing ends the actor everywhere (spec/actors.md §9), so a session that also asks whether the thing is there ends with it, and the entry left over means nothing. osis-undo reads `clients()` to tell a client's commits from the node's.
 7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`. Then the port's rows, the crate's documentation and terms.
 
 # Today
